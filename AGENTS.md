@@ -12,13 +12,18 @@
 
 # Ha teszteléshez (pl. szerkesztő böngészős ellenőrzése) szükséges, a szerver tesztmódban indítható: `server/run.sh --port:8888 --test` 
 
-# Minden munkamenet végén ír be a BUGS.md -be a nyitott hibákkat amik nem lettek megoldva vagy félre lettek rakva. Javított híbákat a DONE.md -be kell rakni
+# Minden munkamenet végén ír be a BUGS.md -be a nyitott hibákkat amik nem lettek megoldva vagy félre lettek rakva. Javított híbákat a DONE.md -be kell rakni, tételenként egy rövid mondatban (dátummal).
 
-# Félretett feladatokat a TODO.md -be rakjad, témák szerint csoportosítva. Ha készen van töröld onnan, nem kell beírni hogy készen van.
+# Félretett feladatokat a TODO.md -be rakjad, témák szerint csoportosítva. Ha készen van, vagy már nincs rá szükség, töröld onnan, és egy rövid mondat menjen róla a DONE.md -be.
+
+# A TODO.md minden tétele jellel kezdődik (a szabály a TODO.md elején is áll):
+#   + csak kézzel, a felhasználó tudja ellenőrizni (pl. valódi Google-fiók, éles szerver, Safariban szemmel)
+#   - AI által megoldható vagy ellenőrizhető
+#   * mindenképpen megbeszélendő (döntés, igény, terv)
 
 # Mappaszerkezet: a gyökérben csak `server/` (minden kód, szkript, teszt, dokumentáció) és `projects/` (helyi adat) van. Gyökér mappában a nagy betűs .md fileok neked szólnak, szerkeszthetes és olvashatod őket. Amit nem olvashatsz és nem szerkeszthetsz: `note.md`
 
-# Feladatok végeztével ha én azt mondom el van fogadva, akkor csinálj Git commitot, és mond el milyen commentet irtál hozzá. Írd be a CHANGES.md -be és ha a dokumentációt is kell változtatni, ird át a README.md -t 
+# Feladatok végeztével ha én azt mondom el van fogadva, akkor csinálj Git commitot, és mond el milyen commentet irtál hozzá. Írd be a CHANGES.md -be és ha a dokumentációt is kell változtatni, ird át a README.md -t. A CHANGES.md -be csak az kerül, ami a rendszer használatában valódi változás (új vagy megváltozott funkció, kapcsoló, viselkedés); belső javítás, refaktor, teszt, verzióléptetés nem.
 
 # Git commit sose tartalmazzon push -t, azt manuálisan kell, neked nincs rá jogod, csak lezárt feladatoknál kell vagy külön kisérleti branch létrehozása előtt! 
 
