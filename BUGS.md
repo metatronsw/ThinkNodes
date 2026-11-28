@@ -1,5 +1,10 @@
 ## Nyitott
 
+- **YouTube-doboz (2026-11-28): kézzel nézendő**
+  - Valódi Chrome-ban ellenőrizve (`projects/Test/Youtube` a youtube worktree-ben): bélyegkép, lejátszás a dobozban, egy másik videó indítása az előzőt leállítja, bezáró gomb, vágólapról beillesztett link 16:9-es dobozként, letöltött SVG és előnézet (librsvg) beágyazott bélyegképpel. Safariban nincs megnézve (foreignObject-be tett iframe: Safariban a nagyítás / görgetés közbeni helye kérdéses).
+  - Lejátszás közben a doboz a lejátszón át nem húzható és nem jelölhető ki (az iframe kapja az egeret); előbb be kell zárni.
+  - Közös szerkesztésnél a lejátszás csak a saját böngészőben fut (nem szinkronizált).
+
 - **Log / ThinkTrack (2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban két felhasználóval végigpróbálva (létrehozás, jelölések, hozzászólás, reakció, lezárás, keresés, címkenézet, élő számlálók, postafiók, kétsávos és mobil nézet); Safariban nincs megnézve, release buildben nincs kipróbálva.
   - Az `@név` említést a szerver minden érvényes névre elfogadja (a „neked szól” számlálóba beszámít), a felület viszont csak a projekt tagjait és a csoportokat emeli ki; nem tag említése így kiemelés nélkül számít.

@@ -111,3 +111,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 + Csoport átnevezésekor a régi ticketek címzettjei és említései nem íródnak át.
 + Kipróbálni Safariban és élesben (release build, HTTPS, WebSocket proxy mögött).
 
+# YouTube-doboz
+- A lejátszó a vászon nagyításával együtt méreteződik; nagyon kicsi nagyításnál (a doboz pár képpontos) érdemes lehet a lejátszást leállítani.
+- Lehetőség: kezdési idő a linkből (`t=`, `start=`) a beágyazott lejátszónak is átadva; lejátszási lista (`list=`) támogatása.

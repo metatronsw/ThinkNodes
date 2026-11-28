@@ -74,6 +74,25 @@ actor LinkPreviews {
         return meta
     }
 
+    /// YouTube-bélyegkép (YouTube.swift): az első elérhető kép a méret forrásai közül (JPEG, legfeljebb 2 MB); nil, ha
+    /// egyik sem érhető el. Egy videóhoz és mérethez egyszerre csak egy letöltés fut.
+    func youtubeThumbnail(id: String, size: String) async -> Data? {
+        let key = "youtube\u{0}" + id + "\u{0}" + size
+        if let task = thumbnails[key] { return await task.value }
+        let task = Task<Data?, Never> {
+            for source in YouTube.sources(id: id, size: size) {
+                guard let url = URL(string: source), let (data, _) = try? await get(url, limit: 2_000_000, accept: "image/jpeg,image/*"),
+                      Self.imageExtension(data) == "jpg" else { continue }
+                return data
+            }
+            return nil
+        }
+        thumbnails[key] = task
+        defer { thumbnails[key] = nil }
+        return await task.value
+    }
+    private var thumbnails: [String: Task<Data?, Never>] = [:]
+
     /// GET legfeljebb 3 átirányítással; minden lépésben ellenőrzi a célt.
     private func get(_ start: URL, limit: Int, accept: String) async throws -> (Data, URL) {
         var url = start

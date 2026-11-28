@@ -1355,6 +1355,26 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     let linkPreviews = LinkPreviews(root: store.dataRoot, eventLoopGroup: application.eventLoopGroup)
     application.lifecycle.use(LinkPreviewShutdown(previews: linkPreviews))
+    // YouTube-doboz bélyegképe (YouTube.swift): a lap mappájában tárolva (`.youtube/`), csak először (és nagyobb méretnél
+    // újra) töltődik le. `id`: a videó azonosítója (csak a lapon linkelt videó), `size`: mq / max.
+    app.get("api", "youtube", "**") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        let path = try WorksheetPath(req.parameters.getCatchall())
+        let id = req.query[String.self, at: "id"] ?? "", size = req.query[String.self, at: "size"] ?? "mq"
+        let (file, exists) = try await req.application.threadPool.runIfActive {
+            try store.youtubeThumbnail(path, id: id, size: size, user: identity.user, unlocks: identity.unlocks)
+        }
+        if !exists {
+            guard let data = await linkPreviews.youtubeThumbnail(id: id, size: size) else { throw Abort(.notFound) }
+            try await req.application.threadPool.runIfActive { try store.storeYouTubeThumbnail(data, at: file) }
+        }
+        let response = try await req.fileio.asyncStreamFile(at: file.path)
+        response.headers.replaceOrAdd(name: .contentType, value: "image/jpeg")
+        response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        response.headers.replaceOrAdd(name: .cacheControl, value: "private, max-age=86400")
+        return response
+    }
+
     // Külső webcím előnézete: az oldal megosztási képe, vagy kártya (LinkPreview.swift). `live=0`: nem frissít.
     app.get("api", "link-preview") { req async throws -> Response in
         let identity = try session(req, store: store)

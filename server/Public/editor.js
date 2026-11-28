@@ -17,6 +17,7 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {canvasMarkdown, canvasMarkdownAvailable} from "./canvas-markdown.js";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
+import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
 import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=38";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=15";
@@ -2417,7 +2418,9 @@ createApp({
     }
 
     function addLinkBox(href, position) {
-      addNode(position, {link: {kind: "url", target: href}, width: 220, height: 90});
+      // YouTube-videó: 16:9-es doboz, a bélyegkép kitölti (youtube.js).
+      const size = youtubeID(href) ? {width: 320, height: 180} : {width: 220, height: 90};
+      addNode(position, {link: {kind: "url", target: href}, ...size});
     }
 
     async function pasteText(text, position) {
@@ -5879,6 +5882,43 @@ createApp({
     }
 
     const previewRatios = new Map();
+    // A lejátszott YouTube-videó dobozának azonosítója: egyszerre csak egy videó szól (egy új indítása a régit leállítja,
+    // a hangdobozokat szünetelteti).
+    const playingVideo = ref(null);
+    function playVideo(id) {
+      for (const audio of document.querySelectorAll("[data-audio-player] audio")) audio.pause();
+      playingVideo.value = id;
+    }
+    // YouTube-doboz (youtube.js): a bélyegképen lejátszás gomb; lejátszáskor a dobozban a beágyazott lejátszó, a doboz jobb
+    // felső sarka fölött bezáró gomb. Rendering.swift videoPlayMark a gomb párja (a letöltött SVG-ben).
+    function renderVideoControl(node, drawn, id) {
+      const stop = event => event.stopPropagation();
+      if (playingVideo.value === node.id) {
+        const radius = 11, x = drawn.width / 2 - radius, y = -drawn.height / 2 - radius - 6;
+        return h("g", {key: "video-" + node.id, class: "video-player"}, [
+          h("foreignObject", {x: -drawn.width / 2, y: -drawn.height / 2, width: Math.max(1, drawn.width), height: Math.max(1, drawn.height),
+            onPointerdown: stop, onDblclick: stop}, [
+            h("iframe", {src: youtubeEmbedURL(id), title: "YouTube-videó", allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
+              allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin",
+              style: {display: "block", width: "100%", height: "100%", border: 0, borderRadius: "5px", background: "#000"}})]),
+          h("g", {class: "video-close", role: "button", tabindex: 0, cursor: "pointer", "aria-label": "Videó bezárása",
+            transform: "translate(" + x + " " + y + ")", onPointerdown: stop, onDblclick: stop,
+            onClick: event => { stop(event); playingVideo.value = null; },
+            onKeydown: event => { if (event.key === "Enter") { stop(event); playingVideo.value = null; } }}, [
+            h("title", "Videó bezárása"),
+            h("circle", {r: radius, fill: "#000", "fill-opacity": .7}),
+            h("path", {d: "M-4 -4L4 4M4 -4L-4 4", stroke: "#fff", "stroke-width": 2, "stroke-linecap": "round"})]),
+        ]);
+      }
+      const radius = Math.min(34, Math.max(14, Math.min(drawn.width, drawn.height) * 0.16)), a = radius * 0.42;
+      return h("g", {key: "video-" + node.id, class: "video-play", role: "button", tabindex: 0, cursor: "pointer", "aria-label": "Lejátszás",
+        onPointerdown: stop, onDblclick: stop,
+        onClick: event => { stop(event); playVideo(node.id); },
+        onKeydown: event => { if (event.key === "Enter") { stop(event); playVideo(node.id); } }}, [
+        h("title", "Lejátszás"),
+        h("circle", {r: radius, fill: "#000", "fill-opacity": .6}),
+        h("path", {d: "M" + (-a * 0.7) + " " + (-a) + "L" + (a * 1.05) + " 0L" + (-a * 0.7) + " " + a + "Z", fill: "#fff"})]);
+    }
     // .web előnézet változata (a háttérben elkészült kép újratöltéséhez, web-preview-refresh.js).
     const previewVersions = ref(new Map());
     function trackWebPreview(id, source) {
@@ -5964,9 +6004,12 @@ createApp({
         queueMicrotask(() => trackWebPreview(node.id, source));
         return source;
       }
+      // YouTube-videóra mutató külső link: a lap mappájában tárolt bélyegkép (a doboz méretéhez illő felbontásban).
+      const video = node.link?.kind === "url" ? youtubeID(node.link.target) : null;
       const linkPreview = isBox(node) && destination?.preview && layout.webPreview ? h("g", {"pointer-events": "none"}, [
         h("clipPath", {id: webClip}, [h(...boxShapeGeometry(drawn))]),
-        h("image", {class: "node-link-preview node-site-preview", href: node.link.kind !== "web" ? destination.preview : webPreviewHref(node, destination),
+        h("image", {class: "node-link-preview node-site-preview", href: video ? youtubeThumbURL(path, video, node.width, node.height)
+          : node.link.kind !== "web" ? destination.preview : webPreviewHref(node, destination),
           x: -drawn.width/2, y: -drawn.height/2, width: Math.max(1, drawn.width), height: Math.max(1, drawn.height),
           preserveAspectRatio: "xMidYMid slice", "clip-path": "url(#" + webClip + ")"})])
       : isBox(node) && destination?.preview && layout.previewSpace ? h("image", {class: "node-link-preview",
@@ -6040,6 +6083,7 @@ createApp({
           node.file ? renderFileBox(node, destination) : node.type === "chart" ? renderChartBox(node) : null,
           junctionLabel,
           linkPreview,
+          video && linkPreview ? renderVideoControl(node, drawn, video) : null,
           frameOutline(drawn),
           sizeBadge,
           publicMark,

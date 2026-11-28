@@ -61,7 +61,7 @@ js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="canvas-markdown.mjs"
 js_files[editor]="gestures.mjs text-flow.mjs wires.mjs sketch.mjs"
-js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs"
+js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
 js_files[highlight]="highlight.mjs"
@@ -90,6 +90,7 @@ topics_for() {
         Public/structure-boxes.js|Public/structure-types.json|Tests/Editor/structure-boxes.mjs) echo "structure editor" ;;
         Tests/Editor/box-names.mjs|Tests/Fixtures/box-names.json) echo "render structure" ;;
         Public/geometry.js|Public/sketch.js|Tests/Fixtures/text-flow.json|Tests/Editor/text-flow.mjs|Tests/Fixtures/wires.json|Tests/Editor/wires.mjs|Tests/Fixtures/sketch.json|Tests/Editor/sketch.mjs) echo "editor render" ;;
+        Public/youtube.js|Tests/Editor/youtube.mjs|Tests/Fixtures/youtube.json) echo "render editor" ;;
         Public/log.js|Public/log-badge.js) echo track ;;
         Tests/Editor/*|Public/*.js) echo editor ;;
         Sources/*/Rendering.swift|Sources/*/Theme.swift|Sources/*/Sketch.swift|Public/themes/*|docs/theme.schema.json) echo render ;;

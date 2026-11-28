@@ -456,6 +456,26 @@ Minden hangfájl: .mp3, .wav, .ogg, .flac, .m4a, .aac, …
   Képnél, ahol alul megjegyzés is lehet, a hivatkozásjel a megjegyzés fölött van.
 - **Döntés – panel:** Link csoport: fajta, cél, megnyitás gomb; a csoport szélén [X] gomb, amely rákérdezés után törli a linket.
 
+### YouTube-videó (külső link)
+
+Nincs külön típus: a külső linkes doboz, ha a cím YouTube-videó (youtube.com/watch?v=, youtu.be/, /shorts/, /embed/,
+/live/; felismerés: `Public/youtube.js` és `Sources/ThinkCore/YouTube.swift`, közös esetek: `Tests/Fixtures/youtube.json`).
+
+- **Létrehozás:** vágólapról beillesztett (vagy behúzott) YouTube-cím 16:9-es (320 × 180) linkes dobozt ad; a Link gombbal
+  bármely dobozra tehető YouTube-link.
+- **Megjelenés:** a dobozt a videó bélyegképe tölti ki, közepén lejátszás gomb (kikapcsolt előnézetnél – `staticPreview` –
+  a szokásos linkes doboz).
+- **Lejátszás:** a gombra kattintva a dobozban a YouTube beágyazott lejátszója (`youtube-nocookie.com`, automatikus
+  indítással) fut, a doboz jobb felső sarka fölött bezáró gomb. **Egyszerre csak egy videó szól:** egy másik indítása az
+  előzőt leállítja (a lejátszó eltűnik), a hangdobozokat szünetelteti. Lejátszás közben a doboz a lejátszón át nem húzható
+  (előbb be kell zárni). Az oldal CSP-je csak ezt a lejátszót engedi (`frame-src https://www.youtube-nocookie.com`).
+- **Bélyegkép:** a lap mappájában tárolva (`.youtube/<azonosító>-<méret>.jpg`, a projektcsomagba nem kerül): csak az első
+  megjelenítéskor töltődik le (`/api/youtube/<lap>?id=&size=`), és átméretezéskor csak akkor újra, ha a doboz nagyobb
+  képet kíván (`mq` 320 × 180 legfeljebb 320 × 180-as dobozhoz, különben `max` 1280 × 720, ennek híján `mq`). A szerver
+  csak olyan videóhoz tölt le képet, amelyre a lap valamelyik doboza linkel.
+- **Önálló SVG** (letöltés, előnézet, főoldali kártya): a bélyegkép beágyazva, rajta lejátszás jel; a doboz (mint minden
+  külső linkes doboz) kattintásra a videó címét nyitja új lapon.
+
 ### .web mappa (link fajta)
 
 **Döntés:** nincs külön `web` típus; a .web mappára mutató linkes `box` veszi át.

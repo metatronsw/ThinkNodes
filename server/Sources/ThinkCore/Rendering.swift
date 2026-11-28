@@ -77,7 +77,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
         <script defer src="/vendor/commonmark.js"></script>
-        <script type="module" src="/editor.js?v=110"></script>
+        <script type="module" src="/editor.js?v=111"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -112,7 +112,7 @@ package func attachmentDisposition(_ filename: String) -> String {
 package func response(_ content: String, type: String, filename: String? = nil) -> Response {
     var headers: HTTPHeaders = ["Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"]
     headers.replaceOrAdd(name: "Content-Security-Policy",
-                         value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                         value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
     if let filename {
         headers.replaceOrAdd(name: "Content-Disposition", value: attachmentDisposition(filename))
     }
@@ -1045,11 +1045,19 @@ private func linkMarker(_ link: NodeLink, node: Idea, bottom: Double, width: Dou
     let icon = link.kind == .web ? WorksheetLink.globe : link.worksheetLink?.iconPath(siteHost: siteHost) ?? WorksheetLink.chain
     let left = -(shown + 18) / 2
     return """
-        <g class="node-link" data-link-kind="\(link.kind.rawValue)" pointer-events="none"><svg x="\(number(left))" y="\(number(bottom - 14))" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="\(escaped(node.textColor))" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="\(icon)"/></svg><text x="\(number(left + 18))" y="\(number(bottom - 2))" font-size="13" fill="\(escaped(node.textColor))">\(escaped(fitCaption(caption, size: 13, available: available)))</text></g>
+        <g class="node-link" data-link-kind="\(link.kind.rawValue)" pointer-events="none"><svg x="\(number(left))" y="\(number(bottom - 14))" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="\(escaped(node.textColor))" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="\(icon)"/></svg><text x="\(number(left + 18))" y="\(number(bottom - 2))" font-family="\(staticSans)" font-size="13" fill="\(escaped(node.textColor))">\(escaped(fitCaption(caption, size: 13, available: available)))</text></g>
         """
 }
 
-private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: VisualTheme.Graphics?, interactive: Bool, preview: String? = nil) -> String {
+/// A YouTube-doboz lejátszás jele: sötét, áttetsző kör fehér háromszöggel a doboz közepén (editor.js renderVideoControl).
+func videoPlayMark(width: Double, height: Double) -> String {
+    let r = min(34, max(14, min(width, height) * 0.16))
+    let a = r * 0.42
+    return "<g class=\"video-play\" pointer-events=\"none\"><circle r=\"\(number(r))\" fill=\"#000\" fill-opacity=\".6\"/><path d=\"M\(number(-a * 0.7)) \(number(-a))L\(number(a * 1.05)) 0L\(number(-a * 0.7)) \(number(a))Z\" fill=\"#fff\"/></g>"
+}
+
+private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: VisualTheme.Graphics?, interactive: Bool, preview: String? = nil,
+                     video: Bool = false) -> String {
     let node = drawing.node
     if node.isJunction {
         let r = node.width / 2
@@ -1137,12 +1145,14 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
         let top = -y * inset + 6, previewHeight = drawing.previewSpace - 6
         return "<image class=\"node-link-preview\" href=\"\(escaped(url))\" x=\"\(number(-x * inset + 6))\" y=\"\(number(top))\" width=\"\(number(max(1, node.width * inset - 12)))\" height=\"\(number(max(1, previewHeight)))\" preserveAspectRatio=\"xMidYMid meet\" pointer-events=\"none\"/>"
     } ?? ""
+    // YouTube-doboz: lejátszás jel a kép közepén (editor.js renderVideoControl párja).
+    let playMark = video ? videoPlayMark(width: width, height: height) : ""
     let publicMark = node.link?.kind == .web && node.webPublic == true
         ? "<svg class=\"ui-icon web-public-mark\" x=\"-10\" y=\"\(number(-y - (node.type == "preview" ? 44 : 26)))\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" color=\"\(escaped(node.textColor))\" pointer-events=\"none\"><use href=\"/icons.svg#butterfly\"/></svg>" : ""
     let contents = """
         \(elevationShadow(node, geometry: geometry, graphics: graphics))
         \(boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive))
-        \(previewImage)\(frameOutline(node))<text class="node-text" text-rendering="geometricPrecision" font-family="\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))" pointer-events="none">\(spans)</text>
+        \(previewImage)\(playMark)\(frameOutline(node))<text class="node-text" text-rendering="geometricPrecision" font-family="\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))" pointer-events="none">\(spans)</text>
         \(marker)\(noteBelow)\(publicMark)\(nameSVG(node))
         """
     return """
@@ -2007,10 +2017,20 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         } else if node.type == "chart" {
             graphic = chartBox(node, source: chartSources[node.id], sourceText: noteBase == nil ? chartSources[node.id].flatMap(fileText) : nil, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, graphics: graphics)
         } else {
-            graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? destination?.preview : nil)
+            // YouTube-videóra mutató külső link: a lap mappájában tárolt bélyegkép, rajta lejátszás jel (YouTube.swift).
+            let video = node.link?.kind == .url ? node.link.flatMap { YouTube.videoID($0.target) } : nil
+            let preview = video.map { YouTube.thumbURL(base: assetBase ?? noteBase ?? "", id: $0, width: node.width, height: node.height) } ?? destination?.preview
+            graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? preview : nil,
+                              video: video != nil && node.fillsWithPreview)
         }
         let classes = nodeClasses(node, hasChildren: containers.contains(node.id))
-        guard noteBase != nil else { return "<g class=\"\(classes)\">\(graphic)</g>" }
+        guard noteBase != nil else {
+            // Önálló SVG: a külső link kattintható (új lapon nyílik); a belső címek a fájlon kívül nem élnének.
+            if node.link?.kind == .url, case .website(let href)? = node.link?.worksheetLink {
+                return "<a href=\"\(escaped(href))\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"\(classes)\">\(graphic)</a>"
+            }
+            return "<g class=\"\(classes)\">\(graphic)</g>"
+        }
         let tag = destination == nil ? "g" : "a"
         var linked = destination.map { " data-link=\"true\" href=\"\(escaped($0.href))\"" } ?? ""
         if node.link?.kind == .web {

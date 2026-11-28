@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-11-28 – YouTube-videó linkes dobozban
+
+- **Felismerés:** a külső linkes doboz, ha a cím YouTube-videó (youtube.com/watch?v=, youtu.be/, /shorts/, /embed/, /live/), a videó bélyegképét és egy lejátszás gombot mutat (`Public/youtube.js`, `Sources/ThinkCore/YouTube.swift`, közös esetek: `Tests/Fixtures/youtube.json`). A vágólapról beillesztett vagy behúzott YouTube-cím 16:9-es (320 × 180) dobozt ad.
+- **Lejátszás:** a gombra kattintva a dobozban a YouTube beágyazott lejátszója fut (`youtube-nocookie.com`, automatikus indítással), bezáró gombbal; egyszerre csak egy videó szól (egy másik indítása az előzőt leállítja, a hangdobozokat szünetelteti). CSP: `frame-src https://www.youtube-nocookie.com`.
+- **Bélyegkép a lap mappájában** (`.youtube/<azonosító>-<méret>.jpg`, `/api/youtube/<lap>`): csak az első megjelenítéskor töltődik le, átméretezéskor csak akkor újra, ha a doboz nagyobb képet kíván (`mq` 320 × 180 / `max` 1280 × 720). A szerver csak a lapon linkelt videóhoz tölt le (a linkelőnézet biztonságos HTTP-kliensével).
+- **Önálló SVG:** a letöltésben és az előnézetben (főoldali kártya is) a bélyegkép beágyazva, rajta lejátszás jel; a külső linkes dobozok a letöltött SVG-ben kattinthatók (új lapon nyílnak). A linkfelirat betűje az önálló SVG-ben a rendszerbetű.
+- Tesztek: `YouTubeTests.swift` (felismerés, tárolás, jogosultság, előnézet, letöltés), `youtube.mjs`; 148 Swift-teszt sikeres. Valódi Chrome-ban a `Test/Youtube` lapon: lejátszás, videóváltás, bezárás, beillesztés, letöltött SVG, librsvg-előnézet. node-types.md („YouTube-videó”), README, TODO, BUGS frissítve.
+
 ## 2026-11-28 – Log (ThinkTrack): projektenkénti hibakövető és üzenőfal
 
 - **Új modul (`server/Sources/ThinkTrack`, csak Foundation, más rendszerbe is átvihető):** ticketek hat típussal (hiba, figyelmeztetés, ötlet, kérdés, megjegyzés, feladat), fontos és rögzítve jelzővel, határidővel, felelőssel, címzettekkel (felhasználók és projektenkénti csoportok); állapot (nyitott / elvégezve / inaktív, újranyitható), lomtár, végleges törlés csak a tulajdonosnak és az adminnak; egy közös hozzászólás-folyam ticketenként, reakciók, változástörténet; személyes elrejtés, olvasatlanná tétel, „Mind olvasott”.

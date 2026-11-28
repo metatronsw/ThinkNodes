@@ -1302,6 +1302,37 @@ package final class WorksheetStore: @unchecked Sendable {
         return target
     }
 
+    /// YouTube-doboz bélyegképe (YouTube.swift): a tárolt fájl helye a lap mappájában, és hogy megvan-e már. Csak olyan
+    /// videóhoz, amelyre a lap valamelyik doboza linkel (idegen azonosítóval nem lehet a mappába letöltetni).
+    package func youtubeThumbnail(_ path: WorksheetPath, id: String, size: String, user: User?, unlocks: Set<String> = []) throws -> (file: URL, exists: Bool) {
+        try lock.withLock {
+            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            guard YouTube.isValid(id), ["mq", "max"].contains(size) else { throw Abort(.badRequest) }
+            let url = try worksheetURL(path)
+            let ctx = try context(path)
+            try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
+            let sheet = try read(url)
+            guard sheet.nodes.contains(where: { $0.link?.kind == .url && $0.link.flatMap { YouTube.videoID($0.target) } == id }) else {
+                throw Abort(.notFound)
+            }
+            let folder = url.deletingLastPathComponent().appendingPathComponent(".youtube", isDirectory: true)
+            try rejectLink(folder)
+            let file = YouTube.file(in: url.deletingLastPathComponent(), id: id, size: size)
+            try rejectLink(file)
+            return (file, FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    /// A letöltött bélyegkép mentése (atomi írással; a mappa szükség szerint létrejön).
+    package func storeYouTubeThumbnail(_ data: Data, at file: URL) throws {
+        try lock.withLock {
+            let folder = file.deletingLastPathComponent()
+            try rejectLink(folder)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+        }
+    }
+
     /// Az előnézet (önálló SVG) képdobozainak képei data URI-ként a hivatkozásuk helyén; képenként legfeljebb 1,5 MB,
     /// összesen 6 MB (a nagyobb kép helye üres marad). A közös könyvtár képei kimaradnak (az előnézet nem ismeri a helyét).
     private func embeddedImages(_ svg: String, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath) -> String {
@@ -1317,6 +1348,17 @@ package final class WorksheetStore: @unchecked Sendable {
                   let data = try? Data(contentsOf: file) else { continue }
             total += size
             result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:\(type);base64,\(data.base64EncodedString())\"")
+        }
+        // YouTube-dobozok bélyegképe: a lap mappájában tárolt kép (ha már letöltődött; különben a hivatkozás marad).
+        for node in sheet.nodes where node.fillsWithPreview {
+            guard node.link?.kind == .url, let id = node.link.flatMap({ YouTube.videoID($0.target) }) else { continue }
+            let href = escaped(YouTube.thumbURL(base: "/" + path.url, id: id, width: node.width, height: node.height))
+            let file = YouTube.file(in: url.deletingLastPathComponent(), id: id, size: YouTube.thumbSize(width: node.width, height: node.height))
+            guard done.insert(href).inserted, result.contains("href=\"\(href)\""),
+                  let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, total + size <= 6_000_000,
+                  let data = try? Data(contentsOf: file) else { continue }
+            total += size
+            result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:image/jpeg;base64,\(data.base64EncodedString())\"")
         }
         return result
     }

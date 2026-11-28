@@ -1,0 +1,22 @@
+[
+  {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "id": "dQw4w9WgXcQ"},
+  {"url": "https://youtube.com/watch?v=dQw4w9WgXcQ&t=42s&list=PL123", "id": "dQw4w9WgXcQ"},
+  {"url": "https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ", "id": "dQw4w9WgXcQ"},
+  {"url": "https://music.youtube.com/watch?v=dQw4w9WgXcQ", "id": "dQw4w9WgXcQ"},
+  {"url": "https://youtu.be/dQw4w9WgXcQ?si=abc", "id": "dQw4w9WgXcQ"},
+  {"url": "http://youtu.be/dQw4w9WgXcQ", "id": "dQw4w9WgXcQ"},
+  {"url": "https://www.youtube.com/shorts/aBcDeFgHi_-", "id": "aBcDeFgHi_-"},
+  {"url": "https://www.youtube.com/embed/dQw4w9WgXcQ?start=10", "id": "dQw4w9WgXcQ"},
+  {"url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", "id": "dQw4w9WgXcQ"},
+  {"url": "https://www.youtube.com/live/dQw4w9WgXcQ", "id": "dQw4w9WgXcQ"},
+  {"url": "  https://www.youtube.com/watch?v=dQw4w9WgXcQ  ", "id": "dQw4w9WgXcQ"},
+  {"url": "https://www.youtube.com/watch?v=short", "id": null},
+  {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ%22", "id": null},
+  {"url": "https://www.youtube.com/channel/UC1234567890", "id": null},
+  {"url": "https://www.youtube.com/", "id": null},
+  {"url": "https://notyoutube.com/watch?v=dQw4w9WgXcQ", "id": null},
+  {"url": "https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ", "id": null},
+  {"url": "javascript:alert(1)//youtu.be/dQw4w9WgXcQ", "id": null},
+  {"url": "ftp://youtu.be/dQw4w9WgXcQ", "id": null},
+  {"url": "nem cím", "id": null}
+]
