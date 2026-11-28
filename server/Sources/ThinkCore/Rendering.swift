@@ -77,7 +77,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
         <script defer src="/vendor/commonmark.js"></script>
-        <script type="module" src="/editor.js?v=111"></script>
+        <script type="module" src="/editor.js?v=115"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -88,7 +88,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=85">
+          <link rel="stylesheet" href="/app.css?v=88">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -788,6 +788,11 @@ private func elevationShadow(_ node: Idea, geometry: String, graphics: VisualThe
         let lift: Double = node.elevated == true ? 2 : 1
         return "<rect class=\"fx-shadow\" x=\"\(number(-node.width / 2 - 14 * lift))\" y=\"\(number(-node.height / 2 - 2))\" width=\"\(number(node.width + 28 * lift))\" height=\"\(number(node.height + 4 + 26 * lift))\" fill=\"url(#fx-shadow)\"\(node.elevated == true ? "" : " fill-opacity=\".6\"") pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
+    // Szöveges képernyő (terminal): csak a Kiemelés alatt kemény, elmosás nélküli árnyék (editor.js terminalShadow).
+    if graphics?.effects == "terminal" {
+        guard node.elevated == true, !node.isJunction, node.isImage || [.solid, .translucent, .canvas].contains(node.resolvedBackgroundMode) else { return "" }
+        return "<\(geometry) class=\"tui-shadow\" transform=\"translate(14 14)\" fill=\"#000\" pointer-events=\"none\" aria-hidden=\"true\"/>"
+    }
     guard node.elevated == true, node.isImage || node.resolvedBackgroundMode != .free else { return "" }
     // Szabadkézi doboz: az árnyék a rajz kitöltésének alakja (editor.js elevationShadow).
     if sketchedBox(node, graphics), node.resolvedBackgroundMode != .empty, let sketch = boxSketch(node, graphics) {
@@ -994,6 +999,47 @@ private func canvasCopy(_ node: Idea, geometry: String) -> String {
     return "<clipPath id=\"\(id)\"><\(geometry)/></clipPath><g class=\"canvas-copy\" clip-path=\"url(#\(id))\" pointer-events=\"none\" aria-hidden=\"true\"><use href=\"#canvas-art\" transform=\"translate(\(number(-node.position.x)) \(number(-node.position.y)))\"/></g>"
 }
 
+/// Szöveges képernyő (terminal) belső kerete egyetlen path-ként, a doboz szélétől beljebb (editor.js terminalFrame):
+/// lekerekített doboz: egy vonal kerek sarkokkal (╭─╮), a doboz szögletes marad; téglalap: dupla vonal (╔═╗); ellipszis és
+/// sokszög: dupla vonal a forma beljebb tolt másával (a sokszög oldalai párhuzamosan, egyforma távolságra).
+func terminalFrame(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String {
+    let x = node.width / 2, y = node.height / 2, outer = min(5, x / 4, y / 4), inner = outer + min(4, x / 6, y / 6)
+    switch node.shape {
+    case .rounded:
+        let i = (outer + inner) / 2, r = min(9, (x - i) / 2, (y - i) / 2), a = -x + i, b = x - i, c = -y + i, d = y - i
+        let arc = "A\(number(r)) \(number(r)) 0 0 1 "
+        return "M\(number(a + r)) \(number(c))H\(number(b - r))" + arc + "\(number(b)) \(number(c + r))V\(number(d - r))" + arc
+            + "\(number(b - r)) \(number(d))H\(number(a + r))" + arc + "\(number(a)) \(number(d - r))V\(number(c + r))" + arc + "\(number(a + r)) \(number(c))Z"
+    case .ellipse:
+        return [outer, inner].map { i in
+            let rx = number(x - i), ry = number(y - i), arc = "A\(rx) \(ry) 0 1 0 "
+            return "M-\(rx) 0" + arc + "\(rx) 0" + arc + "-\(rx) 0Z"
+        }.joined()
+    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram:
+        let points = vertices(node.shape, graphics).map { (x: $0.x * x, y: $0.y * y) }
+        return [outer, inner].map { "M" + insetPolygon(points, $0).map { "\(number($0.x)) \(number($0.y))" }.joined(separator: "L") + "Z" }.joined()
+    case .rectangle:
+        return [outer, inner].map { i in "M\(number(-x + i)) \(number(-y + i))H\(number(x - i))V\(number(y - i))H\(number(-x + i))Z" }.joined()
+    }
+}
+
+/// Konvex, a középpontot (0, 0) tartalmazó sokszög befelé tolt mása: minden oldal `distance` távolságra, párhuzamosan
+/// (editor.js insetPolygon).
+func insetPolygon(_ points: [(x: Double, y: Double)], _ distance: Double) -> [(x: Double, y: Double)] {
+    let lines = points.indices.map { i -> (px: Double, py: Double, ex: Double, ey: Double) in
+        let p = points[i], q = points[(i + 1) % points.count], ex = q.x - p.x, ey = q.y - p.y
+        let length = max(hypot(ex, ey), 1e-9)
+        let flip: Double = ey * (p.x + q.x) - ex * (p.y + q.y) > 0 ? 1 : -1
+        return (p.x - flip * ey / length * distance, p.y + flip * ex / length * distance, ex, ey)
+    }
+    return lines.indices.map { i in
+        let a = lines[(i + lines.count - 1) % lines.count], b = lines[i], cross = a.ex * b.ey - a.ey * b.ex
+        guard abs(cross) > 1e-9 else { return (b.px, b.py) }
+        let t = ((b.px - a.px) * b.ey - (b.py - a.py) * b.ex) / cross
+        return (a.px + a.ex * t, a.py + a.ey * t)
+    }
+}
+
 private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Graphics?, interactive: Bool) -> String {
     let mode = node.resolvedBackgroundMode
     guard mode != .free else {
@@ -1031,6 +1077,13 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
         return canvasCopy(node, geometry: geometry) + sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, empty: empty, locked: locked, interactive: interactive)
     }
     let pointer = (empty || node.surfaceBorder != nil) && interactive ? " pointer-events=\"fill\"" : ""
+    // Szöveges képernyő (terminal): a sima doboz kerete dupla vonal a szöveg színében (üres doboznál a doboz színében), a
+    // felületnek nincs körvonala, csak a zárolt konténernek (editor.js shape, terminalFrame).
+    if graphics?.effects == "terminal", node.type == "box", node.file == nil, stroke != "none" {
+        let color = empty ? escaped(node.fill) : escaped(node.labelInk ?? node.textColor)
+        return canvasCopy(node, geometry: geometry) + "<\(geometry) class=\"node-surface\" fill=\"\(empty ? "none" : escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)\(pointer)/>"
+            + "<path class=\"tui-frame\" d=\"\(terminalFrame(node, graphics))\" fill=\"none\" stroke=\"\(color)\" stroke-width=\"\(number(frameWidth))\"\(dash) pointer-events=\"none\" aria-hidden=\"true\"/>"
+    }
     let surface = canvasCopy(node, geometry: geometry) + halo + "<\(geometry) class=\"node-surface\" fill=\"\(empty ? "none" : escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)\(pointer)/>"
     if liquid { return surface + "<\(geometry) class=\"fx-sheen\" fill=\"url(#fx-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" }
     return surface + (glass ? "<\(geometry) fill=\"url(#glass-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" : "")

@@ -1,0 +1,486 @@
+{
+  "version": 1,
+  "id": 8,
+  "name": "NCurses",
+  "modes": [
+    "dark"
+  ],
+  "palettes": [
+    {
+      "id": 1,
+      "name": "DOS",
+      "colors": [
+        {
+          "id": 0,
+          "name": "Kék asztal",
+          "light": "#0000aa",
+          "dark": "#0000aa"
+        },
+        {
+          "id": 1,
+          "name": "Szöveg",
+          "light": "#000000",
+          "dark": "#ffffff"
+        },
+        {
+          "id": 2,
+          "name": "Szürke ablak",
+          "light": "#aaaaaa",
+          "dark": "#aaaaaa"
+        },
+        {
+          "id": 3,
+          "name": "Fehér vonal",
+          "light": "#ffffff",
+          "dark": "#ffffff"
+        },
+        {
+          "id": 4,
+          "name": "Sárga",
+          "light": "#ffff55",
+          "dark": "#ffff55"
+        },
+        {
+          "id": 5,
+          "name": "Cián kurzor",
+          "light": "#00aaaa",
+          "dark": "#00aaaa"
+        },
+        {
+          "id": 6,
+          "name": "Zöld",
+          "light": "#00aa00",
+          "dark": "#00aa00"
+        },
+        {
+          "id": 7,
+          "name": "Piros",
+          "light": "#aa0000",
+          "dark": "#aa0000"
+        },
+        {
+          "id": 8,
+          "name": "Sötétszürke",
+          "light": "#555555",
+          "dark": "#555555"
+        },
+        {
+          "id": 9,
+          "name": "Világoskék",
+          "light": "#5555ff",
+          "dark": "#5555ff"
+        },
+        {
+          "id": 10,
+          "name": "Világoscián",
+          "light": "#55ffff",
+          "dark": "#55ffff"
+        },
+        {
+          "id": 11,
+          "name": "Világoszöld",
+          "light": "#55ff55",
+          "dark": "#55ff55"
+        },
+        {
+          "id": 12,
+          "name": "Világospiros",
+          "light": "#ff5555",
+          "dark": "#ff5555"
+        },
+        {
+          "id": 13,
+          "name": "Bíbor",
+          "light": "#aa00aa",
+          "dark": "#aa00aa"
+        },
+        {
+          "id": 14,
+          "name": "Barna",
+          "light": "#aa5500",
+          "dark": "#aa5500"
+        },
+        {
+          "id": 15,
+          "name": "Világosbíbor",
+          "light": "#ff55ff",
+          "dark": "#ff55ff"
+        },
+        {
+          "id": 16,
+          "name": "Fekete",
+          "light": "#000000",
+          "dark": "#000000"
+        },
+        {
+          "id": 17,
+          "name": "Fehér",
+          "light": "#ffffff",
+          "dark": "#ffffff"
+        },
+        {
+          "id": 18,
+          "name": "Kék",
+          "light": "#0000aa",
+          "dark": "#0000aa"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Commander",
+      "colors": [
+        {
+          "id": 0,
+          "name": "Fekete képernyő",
+          "light": "#000000",
+          "dark": "#000000"
+        },
+        {
+          "id": 1,
+          "name": "Cián szöveg",
+          "light": "#000000",
+          "dark": "#55ffff"
+        },
+        {
+          "id": 2,
+          "name": "Kék panel",
+          "light": "#0000aa",
+          "dark": "#0000aa"
+        },
+        {
+          "id": 3,
+          "name": "Cián vonal",
+          "light": "#00aaaa",
+          "dark": "#00aaaa"
+        },
+        {
+          "id": 4,
+          "name": "Sárga",
+          "light": "#ffff55",
+          "dark": "#ffff55"
+        },
+        {
+          "id": 5,
+          "name": "Cián kurzor",
+          "light": "#00aaaa",
+          "dark": "#00aaaa"
+        },
+        {
+          "id": 6,
+          "name": "Zöld",
+          "light": "#00aa00",
+          "dark": "#00aa00"
+        },
+        {
+          "id": 7,
+          "name": "Piros",
+          "light": "#aa0000",
+          "dark": "#aa0000"
+        },
+        {
+          "id": 8,
+          "name": "Sötétszürke",
+          "light": "#555555",
+          "dark": "#555555"
+        },
+        {
+          "id": 9,
+          "name": "Világoskék",
+          "light": "#5555ff",
+          "dark": "#5555ff"
+        },
+        {
+          "id": 10,
+          "name": "Világoscián",
+          "light": "#55ffff",
+          "dark": "#55ffff"
+        },
+        {
+          "id": 11,
+          "name": "Világoszöld",
+          "light": "#55ff55",
+          "dark": "#55ff55"
+        },
+        {
+          "id": 12,
+          "name": "Világospiros",
+          "light": "#ff5555",
+          "dark": "#ff5555"
+        },
+        {
+          "id": 13,
+          "name": "Bíbor",
+          "light": "#aa00aa",
+          "dark": "#aa00aa"
+        },
+        {
+          "id": 14,
+          "name": "Barna",
+          "light": "#aa5500",
+          "dark": "#aa5500"
+        },
+        {
+          "id": 15,
+          "name": "Világosbíbor",
+          "light": "#ff55ff",
+          "dark": "#ff55ff"
+        },
+        {
+          "id": 16,
+          "name": "Fehér",
+          "light": "#ffffff",
+          "dark": "#ffffff"
+        },
+        {
+          "id": 17,
+          "name": "Szürke",
+          "light": "#aaaaaa",
+          "dark": "#aaaaaa"
+        },
+        {
+          "id": 18,
+          "name": "Fekete",
+          "light": "#000000",
+          "dark": "#000000"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Foszfor",
+      "colors": [
+        {
+          "id": 0,
+          "name": "Képernyő",
+          "light": "#020d04",
+          "dark": "#020d04"
+        },
+        {
+          "id": 1,
+          "name": "Foszfor",
+          "light": "#021a07",
+          "dark": "#33ff66"
+        },
+        {
+          "id": 2,
+          "name": "Ablak",
+          "light": "#06260d",
+          "dark": "#06260d"
+        },
+        {
+          "id": 3,
+          "name": "Vonal",
+          "light": "#23c552",
+          "dark": "#23c552"
+        },
+        {
+          "id": 4,
+          "name": "Izzás",
+          "light": "#b6ffc9",
+          "dark": "#b6ffc9"
+        },
+        {
+          "id": 5,
+          "name": "Kurzor",
+          "light": "#33ff66",
+          "dark": "#33ff66"
+        },
+        {
+          "id": 6,
+          "name": "Fű",
+          "light": "#1c9e43",
+          "dark": "#1c9e43"
+        },
+        {
+          "id": 7,
+          "name": "Moha",
+          "light": "#12702e",
+          "dark": "#12702e"
+        },
+        {
+          "id": 8,
+          "name": "Árnyék",
+          "light": "#0b4019",
+          "dark": "#0b4019"
+        },
+        {
+          "id": 9,
+          "name": "Lomb",
+          "light": "#66ff8f",
+          "dark": "#66ff8f"
+        },
+        {
+          "id": 10,
+          "name": "Menta",
+          "light": "#8fffad",
+          "dark": "#8fffad"
+        },
+        {
+          "id": 11,
+          "name": "Smaragd",
+          "light": "#2bb350",
+          "dark": "#2bb350"
+        },
+        {
+          "id": 12,
+          "name": "Erdő",
+          "light": "#158536",
+          "dark": "#158536"
+        },
+        {
+          "id": 13,
+          "name": "Mély",
+          "light": "#0e5222",
+          "dark": "#0e5222"
+        },
+        {
+          "id": 14,
+          "name": "Pára",
+          "light": "#d3ffe0",
+          "dark": "#d3ffe0"
+        },
+        {
+          "id": 15,
+          "name": "Sötét",
+          "light": "#03330f",
+          "dark": "#03330f"
+        },
+        {
+          "id": 16,
+          "name": "Fekete",
+          "light": "#000000",
+          "dark": "#000000"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Borostyán",
+      "colors": [
+        {
+          "id": 0,
+          "name": "Képernyő",
+          "light": "#0d0700",
+          "dark": "#0d0700"
+        },
+        {
+          "id": 1,
+          "name": "Borostyán",
+          "light": "#1f1200",
+          "dark": "#ffb000"
+        },
+        {
+          "id": 2,
+          "name": "Ablak",
+          "light": "#2b1900",
+          "dark": "#2b1900"
+        },
+        {
+          "id": 3,
+          "name": "Vonal",
+          "light": "#d18f00",
+          "dark": "#d18f00"
+        },
+        {
+          "id": 4,
+          "name": "Izzás",
+          "light": "#ffe3a3",
+          "dark": "#ffe3a3"
+        },
+        {
+          "id": 5,
+          "name": "Kurzor",
+          "light": "#ffb000",
+          "dark": "#ffb000"
+        },
+        {
+          "id": 6,
+          "name": "Méz",
+          "light": "#e69500",
+          "dark": "#e69500"
+        },
+        {
+          "id": 7,
+          "name": "Réz",
+          "light": "#a86a00",
+          "dark": "#a86a00"
+        },
+        {
+          "id": 8,
+          "name": "Árnyék",
+          "light": "#4d3000",
+          "dark": "#4d3000"
+        },
+        {
+          "id": 9,
+          "name": "Narancs",
+          "light": "#ffc640",
+          "dark": "#ffc640"
+        },
+        {
+          "id": 10,
+          "name": "Krém",
+          "light": "#ffd77a",
+          "dark": "#ffd77a"
+        },
+        {
+          "id": 11,
+          "name": "Arany",
+          "light": "#cc8c14",
+          "dark": "#cc8c14"
+        },
+        {
+          "id": 12,
+          "name": "Bronz",
+          "light": "#8f5a00",
+          "dark": "#8f5a00"
+        },
+        {
+          "id": 13,
+          "name": "Mély",
+          "light": "#5c3a00",
+          "dark": "#5c3a00"
+        },
+        {
+          "id": 14,
+          "name": "Pára",
+          "light": "#fff0cc",
+          "dark": "#fff0cc"
+        },
+        {
+          "id": 15,
+          "name": "Sötét",
+          "light": "#3a2400",
+          "dark": "#3a2400"
+        },
+        {
+          "id": 16,
+          "name": "Fekete",
+          "light": "#000000",
+          "dark": "#000000"
+        }
+      ]
+    }
+  ],
+  "graphics": {
+    "glow": 0,
+    "selection": 4,
+    "box": "rounded",
+    "boxRadius": 0,
+    "line": "straight",
+    "junction": "rectangle",
+    "junctionSize": 10,
+    "grid": "dots",
+    "motionSpeed": 2,
+    "effects": "terminal",
+    "frame": {
+      "width": 1.5
+    },
+    "fonts": [
+      "'Px437 IBM VGA 8x16', 'Perfect DOS VGA 437', Menlo, Consolas, 'DejaVu Sans Mono', monospace",
+      "'Courier New', Courier, monospace",
+      "Monaco, 'Lucida Console', 'Andale Mono', monospace"
+    ]
+  }
+}

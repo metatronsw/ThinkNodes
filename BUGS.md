@@ -1,5 +1,15 @@
 ## Nyitott
 
+- **NCurses téma (korábban ASCII; DOS / ncurses, 2026-11-28): kézzel nézendő**
+  - Valódi Chrome-ban ellenőrizve (`projects/ascii-proba`) mind a négy palettával: vászon (formánkénti keret: lekerekített egy vonal kerek sarokkal, téglalap / ellipszis / sokszög dupla; árnyék a Kiemelésen tömör, a kijelölt objektumon kisebb, 75%), más felhasználó kijelölése körbefutó szaggatott keret a színében, a kiemelés árnyéka fölött, vonalon a vonal irányába forgatva (két Chrome-példánnyal ellenőrizve); fejléc, eszköztár, jelenlévők egyforma 44 px-es sávok, fejléc, vászonpanel, gyors eszközök, jelenlévők (jobbra lent, kerettel, kis árnyékkal), kijelölt doboz kerete. Az `app.css` (v=88) és az `editor.js` (v=115) verziószáma emelve: a régi, gyorsítótárazott CSS adhatta a jelenlévők korábbi árnyékát. Safariban nincs megnézve; a tulajdonságpanel doboz-füle, a lenyíló listák, a csevegőpanel és a keresés csak a közös szabályokból kapja a stílust, külön nem néztem meg.
+  - A más felhasználók kurzorának / kijelölésének névcímkéje (pl. „Allie”) nem fix szélességű betűvel jelenik meg.
+  - Commander palettán (fekete asztal) a Kiemelés kemény árnyéka nem látszik (fekete a feketén).
+  - A próbalapon a vonalak végpontjai furcsák (kézzel írt .thnode, valószínűleg hibás vonalmezők); a témától független, nincs kivizsgálva.
+  - A saját vonal-kijelölés továbbra is a vonal alatti áttetsző sáv (nem körbefutó keret); a keret csak más felhasználó kijelölésén van.
+  - A kijelölt doboz kerete a saját felhasználó színét kapja, ha mások is jelen vannak (mint minden témában); egyedül a paletta 4-es színét.
+  - A fájl-, táblázat- és előnézeti dobozok rx 5-ös sarka megmaradt (a `boxShapeGeometry` fix értéke), és ezek egyszerű keretet kapnak, nem duplát.
+  - Swift: a téma-tesztek zöldek; a teljes készletből (159) csak az `idleHoldsCanBeTakenAndDisconnectedPeersLeave` bukik (CollaborationTests.swift:362, 366; a téma nem érinti, közben a másik munkamenet dolgozott rajta).
+
 - **YouTube-doboz (2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban ellenőrizve (`projects/Test/Youtube` a youtube worktree-ben): bélyegkép, lejátszás a dobozban, egy másik videó indítása az előzőt leállítja, bezáró gomb, vágólapról beillesztett link 16:9-es dobozként, letöltött SVG és előnézet (librsvg) beágyazott bélyegképpel. Safariban nincs megnézve (foreignObject-be tett iframe: Safariban a nagyítás / görgetés közbeni helye kérdéses).
   - Lejátszás közben a doboz a lejátszón át nem húzható és nem jelölhető ki (az iframe kapja az egeret); előbb be kell zárni.

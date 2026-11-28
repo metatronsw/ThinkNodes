@@ -180,6 +180,46 @@ import VaporTesting
     #expect(!bad.valid)
 }
 
+/// NCurses téma (graphics.effects "terminal"): a sima doboz belső kerete egyetlen path a szöveg színében, a felületnek nincs
+/// körvonala. Lekerekített doboz: egy vonal kerek sarkokkal (a doboz szögletes, rx 0); téglalap: dupla vonal; más forma:
+/// dupla vonal a beljebb tolt formával. Kemény árnyék csak a Kiemelés alatt. Az üres doboz kerete a doboz színe. A szürke
+/// ablakon a fehér tinta helyett a fekete (a tinta nappali változata) olvasható.
+@Test func ncursesThemeDrawsShapeFramesAndHardShadow() throws {
+    let theme = try #require(Themes.catalog.first { $0.name == "NCurses" })
+    #expect(theme.valid && theme.graphics?.effects == "terminal" && theme.graphics?.glow == 0 && theme.modes == ["dark"])
+    #expect(theme.palettes.count == 4 && theme.palettes.allSatisfy { $0.colors.count >= 16 })
+    var sheet = Worksheet(title: "NCurses")
+    sheet.background = "@0"
+    sheet.appearance = Appearance(theme: theme.id, palette: 1)
+    var rectangle = Idea(id: "rect", text: "Téglalap", position: Point(x: 0, y: 200), fill: "@2", textColor: "@1")
+    rectangle.shape = .rectangle
+    rectangle.elevated = true
+    var diamond = Idea(id: "diamond", text: "Rombusz", position: Point(x: 300, y: 200), fill: "@2", textColor: "@1")
+    diamond.shape = .diamond
+    sheet.nodes = [Idea(id: "gray", text: "Ablak", position: Point(x: 0, y: 0), fill: "@2", textColor: "@1"),
+                   Idea(id: "empty", text: "Üres", position: Point(x: 300, y: 0), fill: "@4", backgroundMode: .empty, textColor: "@1"),
+                   rectangle, diamond]
+    #expect(sheet.painted(mode: "dark").nodes[0].labelInk == "#000000")
+    let svg = boardSVG(sheet, mode: "dark")
+    let frames = try NSRegularExpression(pattern: #"class="tui-frame" d="([^"]+)""#)
+    let paths = frames.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range(at: 1), in: svg)!]) }
+    #expect(paths.count == 4)
+    let subpaths = paths.map { $0.components(separatedBy: "M").count - 1 }
+    // Lekerekített (alap) doboz: egy kerek sarkú vonal; üres, téglalap, rombusz: dupla.
+    #expect(subpaths == [1, 1, 2, 2] || subpaths.sorted() == [1, 1, 2, 2])
+    #expect(paths.contains { $0.contains(" 0 0 1 ") })
+    #expect(svg.contains(##"stroke="#000000""##) && svg.contains(##"stroke="#ffff55""##))
+    // A doboz maga szögletes, árnyék csak a kiemelt téglalap alatt.
+    #expect(svg.contains(##"rx="0" class="node-surface" fill="#aaaaaa" stroke="none""##) || svg.contains(##"class="node-surface" fill="#aaaaaa" stroke="none""##))
+    #expect(!svg.contains(##"rx="12""##))
+    #expect(svg.components(separatedBy: #"class="tui-shadow""#).count - 1 == 1)
+    // A rombusz belső keretei befelé tolva: a csúcsok a doboz félméreténél közelebb vannak a középponthoz.
+    #expect(insetPolygon([(0, -10), (10, 0), (0, 10), (-10, 0)], 1).allSatisfy { abs(abs($0.x) + abs($0.y) - 8.5858) < 0.001 })
+    // Más témában a csomag egyetlen eleme sem jelenik meg.
+    sheet.appearance = Appearance(theme: 1, palette: 1)
+    #expect(!boardSVG(sheet, mode: "dark").contains("tui-"))
+}
+
 /// Olvasható szöveg (Rendering.swift labelInk, editor.js boxInk): ha a beállított szövegszín a doboz felületén (a
 /// kitöltés a vászon fölött, a téma átlátszatlanságával) nem elég kontrasztos, a téma tintájának jobb változata jön.
 @Test func unreadableBoxTextGetsThemeInk() throws {

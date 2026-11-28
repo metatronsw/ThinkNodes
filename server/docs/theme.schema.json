@@ -279,7 +279,8 @@
         },
         "effects": {
           "enum": [
-            "liquid"
+            "liquid",
+            "terminal"
           ]
         },
         "frame": {

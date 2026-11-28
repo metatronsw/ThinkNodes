@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-11-28 – NCurses téma (DOS / ncurses szöveges képernyő)
+
+- **Új téma:** `NCurses` (id 8, `Public/themes/NCurses.json`, csak sötét mód), `effects: "terminal"`. Négy paletta: DOS (kék asztal, szürke ablakok, CGA-színek), Commander, Foszfor, Borostyán. Fix szélességű betű, szögletes dobozok, pontrács.
+- **Dobozok:** a belső keret egyetlen path, karakterek nélkül: lekerekített doboz egy vonal kerek sarokkal (╭─╮), téglalap dupla vonal (╔═╗), ellipszis és sokszög dupla, befelé tolt kerettel (`insetPolygon`). Kemény, elmosás nélküli árnyék csak a Kiemelésen (tömör; kijelölve kicsit távolabb) és kicsi, 75%-os a saját kijelölésen. A letöltött SVG ugyanígy rajzol (`Rendering.swift terminalFrame`, `elevationShadow`).
+- **Kijelölés:** a saját kijelölés a keret színe és a kis árnyék; más felhasználó kijelölése körbefutó szaggatott keret az ő színében (pulzálás helyett, a Kiemelés árnyéka fölött), vonalon a vonal irányába forgatott kerettel (`wireFrame`).
+- **Felület:** az egész szerkesztőoldal DOS-stílusú (`:root[data-terminal]`, a paletta színei CSS-változókban): dupla keretes panelek, 75%-os kemény árnyékok, a fejléc csoportjai, az eszköztár és a jelenlévők sora egyforma 44 px-es sáv; a fejléc kerete nem foglal helyet, így a `header-fit.js` nem tördeli.
+- **Javítás:** a szerver a csak sötét módú témában a tinta „light” változatát is jelöltnek veszi (olvasható szöveg a világos ablakon, mint a szerkesztőben; `Theme.swift painted`).
+- `effects` sémája bővítve, `themes.md` „NCurses” fejezet, `ThemeTests.ncursesThemeDrawsShapeFramesAndHardShadow`; `app.css` v=88, `editor.js` v=115. A teljes készletből csak az `idleHoldsCanBeTakenAndDisconnectedPeersLeave` bukik (témától független).
+
 ## 2026-11-28 – Log: biztonsági tesztek és átvizsgálás
 
 - **Átvizsgálás** (`server/docs/AUDIT.md`, „Log (ThinkTrack)”): magas kockázatú hiba nincs; javaslatok súlyosság szerint: K1 tagok és adminok neve nyilvános projektnél, K2 kérés-korlátozás hiánya, K3 írás-erősítés nagy ticketnél, K4 WebSocket jogai kijelentkezés után, A1–A7 alacsony, I1–I3 funkcionális / info; javasolt sorrenddel. A javaslatok a TODO-ban.

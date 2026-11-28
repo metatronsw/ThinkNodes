@@ -450,6 +450,68 @@ function liquidShadow(node) {
     height: node.height + 4 + 26*lift, fill: "url(#fx-shadow)", "fill-opacity": node.elevated ? undefined : .6,
     "pointer-events": "none", "aria-hidden": "true"});
 }
+// Szöveges képernyő (graphics.effects = "terminal", NCurses téma): DOS / ncurses ablakok. A Kiemelés alatt kemény,
+// elmosás nélküli árnyék (a doboz alakja eltolva, egyetlen elem, szűrő nélkül); a sima doboz belső kerete a formája
+// szerint (terminalFrame). A panelek és menük megjelenése az app.css `[data-terminal]` szabályai.
+// Szerveroldali pár: Rendering.swift elevationShadow / terminalFrame / boxSurface.
+const terminal = () => graphics.value.effects === "terminal";
+// A saját kijelölés is kis kemény árnyékot kap (mint az eszköztár; `selected`, csak a szerkesztőben); a Kiemelés
+// nagyobb árnyéka ilyenkor is marad.
+function terminalShadow(node, selected = false) {
+  if (!(node.elevated || selected) || isJunction(node) || (!isImage(node) && !["solid", "translucent", "canvas"].includes(backgroundMode(node)))) return null;
+  // A Kiemelés nagy árnyéka tömör (kijelölve kicsit távolabb: 18); a kijelölésé kicsi és 75%-os, mint a paneleké.
+  const [tag, geometry] = boxShapeGeometry(node), offset = node.elevated ? selected ? 18 : 14 : 8;
+  return h(tag, {...geometry, class: "tui-shadow", transform: `translate(${offset} ${offset})`, fill: "#000", "fill-opacity": node.elevated ? 1 : .75,
+    "pointer-events": "none", "aria-hidden": "true", "data-editor-only": selected ? "" : undefined});
+}
+// Más felhasználó kijelölte vonal: a vonal irányába forgatott téglalap a vonal (és a hajlításai) körül, szaggatott,
+// körbefutó kerettel (app.css .wire-peer-frame). A görbe pontjai a vezérlőpontokból számolva (Q / C), így a keret szoros.
+function wireFrame(geometry, width) {
+  const {from, to, boundsPoints: vertices, command} = geometry;
+  const points = command === "Q" || command === "C" ? Array.from({length: 17}, (_, i) => {
+    const t = i / 16, u = 1 - t, weights = command === "Q" ? [u * u, 2 * u * t, t * t] : [u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3];
+    return {x: vertices.reduce((v, p, j) => v + p.x * weights[j], 0), y: vertices.reduce((v, p, j) => v + p.y * weights[j], 0)};
+  }) : vertices;
+  const length = Math.hypot(to.x - from.x, to.y - from.y), ux = length ? (to.x - from.x) / length : 1, uy = length ? (to.y - from.y) / length : 0;
+  const along = points.map(p => p.x * ux + p.y * uy), across = points.map(p => p.y * ux - p.x * uy), pad = width / 2 + 9;
+  const s0 = Math.min(...along) - pad, s1 = Math.max(...along) + pad, t0 = Math.min(...across) - pad, t1 = Math.max(...across) + pad;
+  const corner = (a, b) => `${Math.round((a * ux - b * uy) * 100) / 100} ${Math.round((a * uy + b * ux) * 100) / 100}`;
+  return `M${corner(s0, t0)}L${corner(s1, t0)}L${corner(s1, t1)}L${corner(s0, t1)}Z`;
+}
+// A belső keret egyetlen path, karakterek nélkül, a doboz szélétől beljebb (kis dobozon arányosan közelebb):
+// lekerekített doboz: egy vonal kerek sarkokkal (╭─╮ ╰─╯), a doboz maga szögletes marad; téglalap: dupla vonal (╔═╗);
+// ellipszis és sokszög: dupla vonal a forma beljebb tolt másával (a sokszög oldalai párhuzamosan, egyforma távolságra).
+function insetPolygon(points, distance) {
+  const lines = points.map((p, i) => {
+    const q = points[(i + 1) % points.length], ex = q[0] - p[0], ey = q[1] - p[1], length = Math.hypot(ex, ey) || 1;
+    // Befelé mutató normális: a középpont (0, 0) felé.
+    const flip = (ey * (p[0] + q[0]) - ex * (p[1] + q[1])) > 0 ? 1 : -1;
+    return [p[0] - flip * ey / length * distance, p[1] + flip * ex / length * distance, ex, ey];
+  });
+  return lines.map((b, i) => {
+    const a = lines[(i + lines.length - 1) % lines.length], cross = a[2] * b[3] - a[3] * b[2];
+    if (Math.abs(cross) < 1e-9) return [b[0], b[1]];
+    const t = ((b[0] - a[0]) * b[3] - (b[1] - a[1]) * b[2]) / cross;
+    return [a[0] + a[2] * t, a[1] + a[3] * t];
+  });
+}
+function terminalFrame(node) {
+  const x = node.width / 2, y = node.height / 2, outer = Math.min(5, x / 4, y / 4), inner = outer + Math.min(4, x / 6, y / 6);
+  const n = value => Math.round(value * 100) / 100, shape = displayShape(node.shape);
+  if (shape === "rounded") {
+    const i = (outer + inner) / 2, r = n(Math.min(9, (x - i) / 2, (y - i) / 2)), a = n(-x + i), b = n(x - i), c = n(-y + i), d = n(y - i);
+    const arc = `A${r} ${r} 0 0 1 `;
+    return `M${n(a + r)} ${c}H${n(b - r)}${arc}${b} ${n(c + r)}V${n(d - r)}${arc}${n(b - r)} ${d}H${n(a + r)}${arc}${a} ${n(d - r)}V${n(c + r)}${arc}${n(a + r)} ${c}Z`;
+  }
+  if (shape === "ellipse") {
+    const loop = i => { const rx = n(x - i), ry = n(y - i); return `M${-rx} 0A${rx} ${ry} 0 1 0 ${rx} 0A${rx} ${ry} 0 1 0 ${-rx} 0Z`; };
+    return loop(outer) + loop(inner);
+  }
+  const vertices = polygonVertices(node.shape, x, y);
+  if (vertices) return [outer, inner].map(i => "M" + insetPolygon(vertices, i).map(([px, py]) => n(px) + " " + n(py)).join("L") + "Z").join("");
+  const loop = i => `M${n(-x + i)} ${n(-y + i)}H${n(x - i)}V${n(y - i)}H${n(-x + i)}Z`;
+  return loop(outer) + loop(inner);
+}
 function liquidDefinitions(dark) {
   const stops = list => list.map(([offset, color, opacity]) => h("stop", {offset: offset + "%", "stop-color": color, "stop-opacity": opacity}));
   return [
@@ -620,6 +682,7 @@ function elevationShadow(node) {
 }
 function castShadow(node) {
   if (liquid()) return liquidShadow(node);
+  if (terminal()) return terminalShadow(node);
   if (node.elevated && sketchedBox(node) && !["free", "empty"].includes(backgroundMode(node))) {
     return h("g", {class: "node-shadow", "pointer-events": "none", "aria-hidden": "true"},
       [h("path", {d: boxSketch(node).fill, transform: "translate(10 16)", fill: "#11172b", "fill-opacity": .28})]);
@@ -695,6 +758,16 @@ function shape(node, linked, dropTarget = false) {
     "stroke-dasharray": node.computed ? "7 5" : undefined,
     "stroke-width": locked ? Math.max(6.4, frameWidth + 3) : frameWidth,
     "data-locked-outline": locked ? "" : undefined};
+  // Szöveges képernyő: a sima doboz belső kerete (terminalFrame) a szöveg színében (üres doboznál a doboz színében), a
+  // felületnek nincs körvonala (a zárolt konténer jelzése marad). Kijelöléskor a keret a kijelölés színét kapja (app.css).
+  if (terminal() && node.type === "box" && !node.file && frame !== "none") {
+    const color = empty ? frame : boxInk(node);
+    return [
+      h(tag, {...style, ...geometry, stroke: locked ? color : "none"}),
+      h("path", {class: "tui-frame", d: terminalFrame(node), fill: "none", stroke: color, "stroke-width": frameWidth,
+        "stroke-dasharray": style["stroke-dasharray"], "pointer-events": "none", "aria-hidden": "true"}),
+    ];
+  }
   if (glazed) return [
     halo,
     h(tag, {...style, ...geometry, "fill-opacity": opacity ?? (translucent ? .4 : .64)}),
@@ -5951,6 +6024,16 @@ createApp({
       const [, , inset] = shapeLabelRatios(node.shape);
       const [outline, dimensions] = selectionOutline(junction ? graphics.value.junction ?? "ellipse" : drawn.shape, drawn.width, drawn.height);
       const snapTarget = ui.snap;
+      // Más felhasználó kijelölése (és az illesztés célja). Szöveges képernyőn szaggatott, körbefutó keret (app.css), a doboz
+      // rajza fölött, hogy a Kiemelés árnyéka ne takarja ki; más témában a doboz alatt, glow-val.
+      const peerFrame = peerOwnerFrame();
+      function peerOwnerFrame() {
+        const peerOwner = ui.peerColor ? {color: ui.peerColor} : null;
+        if (!peerOwner && !snapTarget) return null;
+        const color = peerOwner ? peerOwner.color : selectionTint();
+        return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", color, filter: glow("peer", color), fill: "none",
+          stroke: color, "stroke-width": 3, "pointer-events": "none"});
+      }
       const strong = false;  // a Félkövér/Dőlt/Aláhúzott gombok megszűntek; a markdown formázás marad
       // A szöveg kulcsa a sorok tartalma: ha a tördelés megváltozik (gépelés, körbefuttatás a mozgó doboz körül), a teljes
       // <text> egy lépésben cserélődik. Soronkénti átírásnál a Safari minden beszúrt / törölt tspan után újraépítette a
@@ -6067,15 +6150,16 @@ createApp({
           if (event.key === "Enter" && event.shiftKey) openProperties("node", node.id);
         },
       }, [
-        peerOwner || snapTarget ? h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", color: peerOwner ? peerOwner.color : selectionTint(), filter: glow("peer", peerOwner ? peerOwner.color : selectionTint()), fill: "none",
-          stroke: peerOwner ? peerOwner.color : selectionTint(), "stroke-width": 3, "pointer-events": "none"}) : null,
+        terminal() ? null : peerFrame,
         // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
         // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
         ownSelected && !peerOwner && (junction || backgroundMode(node) === "free" || isImage(node) || themeFrameless())
           ? h(outline, {"data-editor-only": "", ...dimensions, class: "selection-own", filter: glow("ownFrame", selectionTint()), fill: "none", stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
         ui.candidate ? h(outline, {"data-editor-only": "", ...dimensions, class: "search-candidate", "stroke-width": 3}) : null,
         ...animateBox(isBox(node) ? node.animation : undefined, [
-          elevationShadow(drawn),
+          terminal() && ownSelected && node.elevated ? null : elevationShadow(drawn),
+          // Szöveges képernyő: a kijelölt objektum kis kemény árnyéka (terminalShadow).
+          terminal() && ownSelected ? terminalShadow(drawn, true) : null,
           shape(drawn, !!destination, ui.drop),
           // Saját kijelölés: világosabb felület, szűrő nélkül (app.css .selection-own-tint).
           ownSelected && isBox(node) && !ui.drop && !["free", "empty"].includes(backgroundMode(node)) && !sketchedBox(node)
@@ -6100,6 +6184,7 @@ createApp({
             "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: paint(node.textColor, 1)}}, [
               h("footer", {class: "node-comment align-" + (node.alignment ?? "center")}, [h(FormattedText, {source: visibleComment(node)})])])]) : null,
         ]),
+        terminal() ? peerFrame : null,
         ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)
           ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*drawn.width/2, sy*drawn.height/2, {
               cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
@@ -6272,6 +6357,8 @@ createApp({
         // Saját kijelölés: szűrő nélkül, a vonal alá rajzolt szélesebb, áttetsző sávval (wire-own-halo). A vonalankénti
         // szűrő a vonal teljes befoglaló téglalapjára számol: sok kijelölt (hosszú, átlós) vonalnál a kijelölés és a
         // csoport húzása másodperces megakadás volt, és a Safari a túl nagy szűrős vonalakat időnként nem rajzolta ki.
+        terminal() && selectionColor ? h("path", {"data-editor-only": "", class: "wire-peer-frame", d: wireFrame(geometry, paint.lineWidth),
+          fill: "none", stroke: selectionColor, "stroke-width": 2, "pointer-events": "none", "aria-hidden": "true"}) : null,
         h("g", {class: {"wire-own": local, "wire-glow": !!selectionColor},
           filter: selectionColor ? glow("peer", selectionColor) : undefined}, [
           // A szűrőterület a csoport befoglaló téglalapjához mér; vízszintes/függőleges vonalnál ez nulla vastag lenne,
@@ -7838,6 +7925,23 @@ createApp({
     // így lépcsőváltáskor egyetlen stílusérték változik, nem rajzolódik újra minden vonal.
     // A CSS-rács a rögzített nézetet, a rácsbeállításokat és a méretet követi (mozdulat közben a previewView frissíti).
     watchEffect(() => { size.value; gridSpacing.value; gridColor.value; graphics.value; gridVisible.value; gridHoles.value; plainBackground.value; darkBoard(); applyGrid(pendingView ?? view.value); }, {flush: "post"});
+    // Szöveges képernyő (NCurses téma): az egész oldal (fejléc, panelek, menük, mezők) DOS / ncurses megjelenése az app.css
+    // `:root[data-terminal]` szabályaiból. A színek a palettából: 0 asztal (mezők), 2 ablak (panelek, fejléc), 5 kurzorsáv
+    // (rámutatás, bekapcsolt gomb), 4 kiemelés; a betű a téma első betűtípusa. Témaváltáskor csak ez a néhány változó íródik.
+    watchEffect(() => {
+      const root = document.documentElement, names = ["--tui-desk", "--tui-desk-ink", "--tui-face", "--tui-face-ink", "--tui-bar", "--tui-bar-ink", "--tui-hi", "--tui-font"];
+      if (!terminal() || !activePalette.value) {
+        if (root.hasAttribute("data-terminal")) { root.removeAttribute("data-terminal"); for (const name of names) root.style.removeProperty(name); }
+        return;
+      }
+      const inks = [paint(1, 1, "dark"), paint(1, 1, "light")];
+      const readable = back => inks.map(color => [color, contrastRatio(color, back) ?? 0]).sort((a, b) => b[1] - a[1])[0][0];
+      const desk = paint(0, 0), face = paint(2, 2), bar = paint(5, 5);
+      const values = [desk, readable(desk), face, readable(face), bar, readable(bar), paint(4, 4), graphics.value.fonts?.[0] ?? "monospace"];
+      names.forEach((name, i) => root.style.setProperty(name, values[i]));
+      root.setAttribute("data-terminal", "");
+    });
+    onUnmounted(() => document.documentElement.removeAttribute("data-terminal"));
 
     return () => timed("rootRender", () => {
       if (!board.value) return h("p", {class: problem.value ? "error editor-loading" : "editor-loading"}, problem.value || "Szerkesztő betöltése…");
@@ -7850,6 +7954,8 @@ createApp({
           ...(sketching() ? {"--sketch-select": selectionTint()} : {}),
           // A látványcsomag kijelölés- és kiemelésszíne (saját szín, illetve a paletta jelzőszíne).
           ...(liquid() ? {"--fx-select": selectionTint(), "--fx-accent": paint(4, 4)} : {}),
+          // Szöveges képernyő: a kijelölt doboz dupla kerete ezt a színt kapja (app.css .tui-frame).
+          ...(terminal() ? {"--tui-select": selectionTint()} : {}),
           // Témából vastagított keretnél a saját kijelölés kerete ahhoz mérten vastagabb (app.css .own-selected).
           ...(graphics.value.frame?.width ? {"--frame-selected": graphics.value.frame.width + 2.4 + "px"} : {}),
           "--sheet-glow": (graphics.value.glow ?? 3) + "px",

@@ -168,8 +168,9 @@ package struct VisualTheme: Content, Equatable {
             func canvasLayer(dark: Bool) -> Layer? { canvas?[dark ? "dark" : "light"] }
         }
         var textures: Textures?
-        /// Látványcsomag (jelenleg: "liquid"): gazdagabb dobozfelület, háttérfények, rámutatás-, kattintás- és
-        /// kijelöléseffektek. A csomag stílusai az app.css `[data-effects]` szabályaiban vannak; téma nélküle nem fizet értük.
+        /// Látványcsomag: "liquid" gazdagabb dobozfelület, háttérfények, rámutatás-, kattintás- és kijelöléseffektek;
+        /// "terminal" szöveges képernyő (DOS / ncurses): dupla vonalú keret, kemény árnyék, egyszínű, keret- és
+        /// árnyékos panelek. A csomag stílusai az app.css `[data-effects]` / `[data-terminal]` szabályaiban vannak; téma nélküle nem fizet értük.
         var effects: String?
         var motionSpeed: Double?
         /// Három betűtípus (CSS font-family): alap, valamint két jól eltérő választható.
@@ -236,7 +237,7 @@ package struct VisualTheme: Content, Equatable {
         }
         guard graphics.frame?.valid ?? true, graphics.sketch?.valid ?? true, graphics.paper?.valid ?? true,
               graphics.textures?.valid ?? true else { return false }
-        guard (0.0...40.0).contains(graphics.boxRadius ?? 12), ["liquid"].contains(graphics.effects ?? "liquid") else { return false }
+        guard (0.0...40.0).contains(graphics.boxRadius ?? 12), ["liquid", "terminal"].contains(graphics.effects ?? "liquid") else { return false }
         let grids: [String] = ["dots", "lines", "drafting"]
         guard grids.contains(graphics.grid ?? "dots") else { return false }
         let junctions: [Shape] = [.rectangle, .ellipse, .diamond]
@@ -361,7 +362,10 @@ extension Worksheet {
         var sheet = self
         sheet.background = resolve(background, 0)
         // A téma tintájának két változata: ezek közül kap a doboz szövege, ha a beállított szín nem olvasható (labelInk).
-        let inks = ["light", "dark"].compactMap { theme.paintResolver(paletteID: appearance.palette, mode: $0)?("@1", 1) }
+        // A két változat közvetlenül a palettából (editor.js paint(1, 1, "light" / "dark")): csak sötét módú témában
+        // (pl. NCurses) is a „light” változat a második tinta, nem a mód szerinti szín.
+        let ink = theme.palettes.first { $0.id == appearance.palette }?.colors.first { $0.id == 1 }
+        let inks = [ink?.light ?? ink?.dark, ink?.dark ?? ink?.light].compactMap { $0 }
         for i in sheet.nodes.indices {
             let node = nodes[i]
             if node.isJunction { sheet.nodes[i].shape = theme.graphics?.junction ?? .ellipse }

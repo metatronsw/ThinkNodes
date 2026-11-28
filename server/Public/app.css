@@ -1737,3 +1737,105 @@ svg text { text-rendering: geometricPrecision; }
    ismétlődő textúrái: graphics.textures, .tn-texture; a rajzolt rácsvásznon editor.js drawTexture). A vászon
    színe és a rács marad. */
 .editor-workspace[data-plain] :is(.canvas-aurora, .tn-texture) { display: none; }
+
+/* ===== Szöveges képernyő (NCurses téma, graphics.effects = "terminal") =====
+   DOS / ncurses megjelenés a teljes szerkesztőoldalon (editor.js a gyökérre teszi a data-terminal jelzőt és a paletta
+   színeit: --tui-desk asztal = 0, --tui-face ablak = 2, --tui-bar kurzorsáv = 5, --tui-hi kiemelés = 4, mindegyikhez a
+   jobban olvasható tinta). Egyetlen, fix szélességű betű; szögletes sarkok; a panelek kerete dupla vonal (border-style:
+   double, karakterek nélkül); kemény, elmosás nélküli árnyék; nincs áttetszőség, háttérelmosás, átmenet és fényudvar.
+   Minden szabály olcsó (egyszínű háttér és keret, elmosás nélküli box-shadow); más témában egyik sem hat. */
+:root[data-terminal],
+:root[data-terminal] :is(.site-header, .editor-workspace, .editor-root .worksheet-nav, .canvas-controls, .canvas-area > *,
+  .quick-tools, .context-menu, .quick-flyout-list, .color-tools.floating, .chat-panel) {
+  --ink: var(--tui-face-ink); --muted: color-mix(in srgb, var(--tui-face-ink) 70%, var(--tui-face));
+  --line: var(--tui-face-ink); --accent: var(--tui-bar); --accent-ink: var(--tui-face-ink);
+  --paper: var(--tui-desk); --panel-surface: var(--tui-face); --control-hover: var(--tui-bar);
+  --btn-surface: var(--tui-face); --btn-ink: var(--tui-face-ink); --btn-line: transparent; --btn-radius: 0;
+  --btn-hover: var(--tui-bar); --btn-hover-line: var(--tui-bar);
+  --btn-on: var(--tui-bar); --btn-on-ink: var(--tui-bar-ink); --btn-on-line: var(--tui-bar);
+}
+:root[data-terminal] {
+  color-scheme: dark;
+  --tui-shadow-color: rgb(0 0 0 / .75);
+  --tui-shadow: 8px 8px 0 var(--tui-shadow-color);
+  background: var(--tui-desk); color: var(--tui-desk-ink);
+  font-family: var(--tui-font); font-variant-ligatures: none; letter-spacing: 0;
+  scrollbar-color: var(--tui-face-ink) var(--tui-face);
+}
+:root[data-terminal] * { border-radius: 0 !important; transition: none !important; }
+:root[data-terminal] :is(h1, h2, h3) { letter-spacing: 0; font-weight: 700; }
+:root[data-terminal] ::selection { background: var(--tui-bar); color: var(--tui-bar-ink); }
+/* A vászon elemein (doboz, vonal) nincs fókuszkeret: a kijelölést a doboz kerete és árnyéka jelzi. */
+:root[data-terminal] :focus-visible:not(svg, svg *) { outline: 1px dashed var(--tui-hi); outline-offset: 1px; }
+/* Fejléc: a menüsor (ablakszín, a fölső sorban). */
+:root[data-terminal] .site-header { background: var(--tui-face); color: var(--tui-face-ink); box-shadow: 0 6px 0 var(--tui-shadow-color); }
+:root[data-terminal] .site-header :is(a, .breadcrumbs a, .slash) { color: var(--tui-face-ink); }
+:root[data-terminal] .breadcrumbs .crumb[aria-current="page"] { background: var(--tui-bar); color: var(--tui-bar-ink); border-color: transparent; }
+:root[data-terminal] .brand-icon::before { border-color: var(--tui-face-ink); }
+:root[data-terminal] .brand-icon span { background: var(--tui-face-ink); }
+/* Ablakok: tömör ablakszín, dupla keret a tinta színében, kemény árnyék. */
+:root[data-terminal] :is(.panel, .inspector, .context-menu, .quick-flyout-list, .color-tools.floating, .chat-panel,
+  .canvas-empty, .quick-search, .canvas-tooltip, .canvas-status, .canvas-area > .zoom-level) {
+  background: var(--tui-face); color: var(--tui-face-ink);
+  border: 3px double var(--tui-face-ink); box-shadow: var(--tui-shadow);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+:root[data-terminal] .canvas-creator { background: none; color: var(--tui-desk-ink); }
+/* Jelenlévők: mint az eszköztár (ablakszín, dupla keret), kis kemény árnyékkal; az oldal világos / sötét módjától független. */
+:root[data-terminal] :is(.canvas-people, .passive-frame) > .participants:not(:empty) { margin-inline-end: 4px; }
+/* A fix szélességű betű szélesebb: a panel gombjai kisebb belső margóval férnek el egy sorban. */
+:root[data-terminal] .inspector .button { padding-inline: 8px; }
+/* Csoportok a panelen: egyvonalas keret, a cím a keret vonalában (mint a ┌─ Cím ─┐). */
+:root[data-terminal] .inspector-content > :is(fieldset, p) { background: transparent; border: 1px solid var(--tui-face-ink); box-shadow: none; }
+:root[data-terminal] .inspector-content > fieldset > legend,
+:root[data-terminal] .inspector :is(label > span, .color-field > span, legend) { background: var(--tui-face); color: var(--tui-face-ink); }
+:root[data-terminal] .inspector-content > * { box-shadow: none; }
+/* Gombok: keret nélkül az ablakon; rámutatáskor és bekapcsolva a kurzorsáv (inverz sor). */
+:root[data-terminal] :is(.button, .option-icon, .alignment-picker button, .color-sample, .color-presets button):not(:disabled):hover { box-shadow: none; }
+:root[data-terminal] :is(.button, .option-icon):not(.primary, :disabled):hover { color: var(--tui-bar-ink); }
+:root[data-terminal] :is(.button, .tab) { font-weight: 400; }
+:root[data-terminal] .button.primary, :root[data-terminal] .site-header .button.primary { background: var(--tui-bar); color: var(--tui-bar-ink); border-color: var(--tui-bar); box-shadow: 4px 4px 0 var(--tui-shadow-color); }
+:root[data-terminal] .context-menu .button { border-color: transparent; }
+/* Sávok: a fejléc csoportjai, a vászon eszköztára és a jelenlévők sora egyformák: ablakszín, dupla keret, 3 px belső
+   margó, 32 px-es gombok (összesen 44 px magas), kis kemény árnyék; a gombokon nincs külön keret és árnyék.
+   A fejlécben a keret nem foglal helyet (körvonal + kitöltő árnyék): így minden gomb teteje egy vonalban marad, és a
+   header-fit.js nem tördeli két sorba a fejlécet, nem rövidíti az útvonalat. */
+:root[data-terminal] { --tui-bar-shadow: 6px 6px 0 var(--tui-shadow-color); }
+:root[data-terminal] :is(.canvas-area > .canvas-controls, :is(.canvas-people, .passive-frame) > .participants:not(:empty)) {
+  display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 44px; min-height: 44px; padding: 3px; margin-block: 0;
+  background: var(--tui-face); color: var(--tui-face-ink); border: 3px double var(--tui-face-ink); box-shadow: var(--tui-bar-shadow);
+}
+:root[data-terminal] .editor-root > .worksheet-nav { inset: 10px 12px auto; gap: 18px; }
+:root[data-terminal] .editor-root .worksheet-nav > :is(.header-left, .header-actions, .worksheet-history, .header-appearance, .worksheet-close, .sidebar-open),
+:root[data-terminal] .editor-root .worksheet-nav > :is(.worksheet-close, .sidebar-open):is(:hover, :focus-visible) {
+  display: flex; align-items: center; gap: 4px; height: var(--tool-button-size); min-height: var(--tool-button-size); padding-block: 0;
+  background-color: var(--tui-face); color: var(--tui-face-ink); border: 0;
+  outline: 3px double var(--tui-face-ink); outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--tui-face), 6px 6px 0 6px var(--tui-shadow-color);
+}
+:root[data-terminal] .editor-root .worksheet-nav > :is(.worksheet-close, .sidebar-open):hover { background-color: var(--tui-bar); color: var(--tui-bar-ink); }
+:root[data-terminal] .editor-root .worksheet-nav > .header-actions { margin-inline-start: auto; }
+:root[data-terminal] .editor-root .worksheet-nav > *, :root[data-terminal] .editor-root .worksheet-nav :is(.breadcrumbs, .button) { flex: none; min-width: max-content; }
+:root[data-terminal] .editor-root .worksheet-nav .breadcrumbs a { overflow: visible; }
+:root[data-terminal] .editor-root .worksheet-nav :is(.breadcrumbs, .account, .header-user) { gap: 4px; height: 100%; }
+:root[data-terminal] :is(.editor-root .worksheet-nav > * .button, .canvas-controls .button, .participants .button) {
+  height: var(--tool-button-size); min-height: var(--tool-button-size); padding: 4px 9px; box-shadow: none;
+  font-size: .9rem; font-weight: 400; letter-spacing: 0;
+}
+/* A ThinkNodes (főoldal) és a munkalap neve ugyanolyan gomb, mint a többi. */
+:root[data-terminal] .editor-root .worksheet-nav :is(.brand, .crumb, .crumb[aria-current="page"]) { background: var(--tui-face); color: var(--tui-face-ink); border-color: transparent; }
+:root[data-terminal] .editor-root .worksheet-nav :is(.brand, .crumb):hover { background: var(--tui-bar); color: var(--tui-bar-ink); }
+/* Mezők: az asztal színe (mint a beviteli sor), keret nélkül; a kurzor a kiemelés színe. */
+:root[data-terminal] :is(input, textarea, select, .object-inspector input[type="number"]:disabled) {
+  background-color: var(--tui-desk); color: var(--tui-desk-ink); border: 1px solid var(--tui-desk); caret-color: var(--tui-hi);
+}
+:root[data-terminal] :is(input, textarea, select):focus { border-color: var(--tui-hi); outline: none; }
+:root[data-terminal] .tabs [aria-current] { background: var(--tui-bar); color: var(--tui-bar-ink); }
+:root[data-terminal] :is(.muted, .canvas-status, .canvas-controls > span) { color: var(--muted); }
+/* Vászon: a kijelölt doboz dupla kerete a kijelölés színét kapja (mint az aktív ablak kerete). */
+.editor-workspace[data-effects="terminal"] .own-selected .tui-frame { stroke: var(--tui-select); stroke-width: 2.4px; }
+/* Más felhasználó kijelölése: szaggatott keret az ő színében, amely körbefut (a pulzálás helyett; 17 lépés / mp). */
+.editor-workspace[data-effects="terminal"] .editor-canvas :is(.selection-glow, .wire-peer-frame) { opacity: 1; stroke-width: 2px; stroke-dasharray: 10 7; animation: tui-march 1s steps(17) infinite; }
+@keyframes tui-march { to { stroke-dashoffset: -17px; } }
+.editor-workspace[data-effects="terminal"]:is([data-still], [data-moving]) .editor-canvas .wire-peer-frame, .editor-workspace[data-effects="terminal"][data-still] .editor-canvas .selection-glow { animation: none; }
+@media (prefers-reduced-motion: reduce) { .editor-workspace[data-effects="terminal"] .editor-canvas :is(.selection-glow, .wire-peer-frame) { animation: none; } }
