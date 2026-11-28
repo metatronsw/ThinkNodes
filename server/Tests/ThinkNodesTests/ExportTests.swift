@@ -32,7 +32,7 @@ import VaporTesting
         #expect(response.status == .ok)
         let svg = response.body.string
         #expect(!svg.contains(#"src="/"#) && !svg.contains(#"href="/"#))
-        #expect(svg.contains("src=\"data:image/png;base64," + png.base64EncodedString() + "\""))
+        #expect(svg.contains("href=\"data:image/png;base64," + png.base64EncodedString() + "\""))
         #expect(svg.contains(#"download="jegyzet.md""#) && svg.contains(#"<symbol id="package""#) && svg.contains(##"href="#package""##))
     }
 }

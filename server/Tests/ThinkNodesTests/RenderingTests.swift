@@ -32,7 +32,7 @@ import VaporTesting
     let transparent = Worksheet(title: "Átlátszó", nodes: [note, image])
     try transparent.validate()
     let exported = boardSVG(transparent, fileText: { $0.id == "note" ? "Tartalom" : nil })
-    #expect(exported.contains("Tartalom") && exported.contains("<img"))
+    #expect(exported.contains("Tartalom") && exported.contains("<image"))
     #expect(!exported.contains("node-surface") && !exported.contains("pointer-events=\"fill\""))
     #expect(!exported.contains("background-color:") && !exported.contains("box-background-blur"))
     // A megszűnt elmosott ("blurred") mód régi munkalapból kitöltött háttérként töltődik be.
@@ -713,8 +713,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     }
 }
 
-/// Színezett kódfájl: az önálló SVG-be (letöltés, előnézeti kép) a színszabályok beágyazódnak; a megtekintő oldalon
-/// (ott az app.css adja) és színezhető kódfájl nélkül nincs beágyazott stílus.
+/// Színezett kódfájl: az önálló SVG-ben (letöltés, előnézeti kép) a színek attribútumként (kiszámolt oklab-keverék),
+/// stíluslap nélkül; a megtekintő oldalon a HTML-es változat (osztályok, app.css).
 @Test func standaloneSVGEmbedsCodeColours() throws {
     let position = Point(x: 0, y: 0)
     let code = Idea(id: "code", type: "code", file: CanvasFile(asset: "file-code", filename: "adat.json"), position: position)
@@ -722,8 +722,7 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     try sheet.validate()
     let text: (Idea) -> String? = { _ in "{\"a\": true}" }
     let exported = boardSVG(sheet, fileText: text)
-    #expect(exported.contains("<span class=\"hl-k\">true</span>"))
-    #expect(exported.contains("<style>.node-code {") && exported.contains(".hl-k { color: color-mix(in oklab, currentColor 35%, #d6336c); }"))
+    #expect(exported.contains(">true</tspan>") && !exported.contains("hl-k") && !exported.contains("<style>"))
     let viewed = boardSVG(sheet, noteBase: "/sheet", fileText: text)
     #expect(viewed.contains("<span class=\"hl-k\">true</span>") && !viewed.contains("<style>"))
     var plain = sheet
@@ -743,11 +742,9 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(saved.nodes[0].contentFit == true)
     let svg = boardSVG(saved, fileText: { _ in text })
     // 20 sor × 24 px + 1 = 481 magas; (260 - 36) / 481 = 0,4657 (a szélesség: 370 / 401 = 0,92 – a kisebb számít).
-    #expect(svg.contains(#"<g class="table-fit" transform="translate(-190.000 -112.000) scale(0.466)">"#))
-    #expect(svg.contains(#"class="table-fit-note" style="width:401.000px;height:481.000px""#))
-    #expect(svg.contains(#"<div class="node-note" data-font-size="16.000"></div>"#))
-    // A táblázat HTML-je az SVG-ben (XML) is érvényes: a <col> önlezáró (különben az előnézeti kép betölthetetlen).
-    #expect(svg.contains(#"<col style="width:80px"/>"#) && !svg.contains(#"<col style="width:80px">"#))
+    #expect(svg.contains(#"<g class="table-fit" transform="translate(-190 -112) scale(0.466)">"#))
+    // A tábla mérete a vágásban: 5 × 80 + 1 széles, 481 magas.
+    #expect(svg.contains(#"<rect width="401" height="481"/>"#))
     node.contentFit = nil
     #expect(!boardSVG(Worksheet(title: "Táblázat", nodes: [node]), fileText: { _ in text }).contains("table-fit"))
 }
@@ -767,11 +764,12 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     node.contentFit = true
     let svg = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
     // 4 sor × 24 + 1 = 97 magas; 2 × 51 + 1 = 103 széles; (200 - 36) / 97 = 1,691 (a szélesség: 250 / 103 = 2,43).
-    #expect(svg.contains(#"class="table-fit-note" style="width:103.000px;height:97.000px""#))
-    #expect(svg.contains(#"scale(1.691)"#) && svg.contains("tn-table") && !svg.contains("node-csv"))
+    #expect(svg.contains(#"<rect width="103" height="97"/>"#))
+    #expect(svg.contains(#"scale(1.691)"#) && svg.contains(">körte</text>"))
     node.contentFit = nil
     let plain = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
-    #expect(!plain.contains("table-fit") && plain.contains("node-csv"))
+    #expect(!plain.contains("table-fit") && plain.contains(">körte</text>"))
+    #expect(boardSVG(Worksheet(title: "CSV", nodes: [node]), noteBase: "/lap", fileText: { _ in text }).contains("node-csv"))
 }
 
 /// Az önálló SVG (letöltés, előnézeti kép) szigorú XML: ha bármelyik doboz HTML-je nem XHTML (pl. lezáratlan <col>),

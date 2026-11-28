@@ -1245,8 +1245,10 @@ package final class WorksheetStore: @unchecked Sendable {
             let modified = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             if let modified, let cached = try? cache.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                cached > modified && cached > Themes.loadedAt { return .drawing(try String(contentsOf: cache, encoding: .utf8)) }
-            let texts = textContents(sheet, url: url, metadata: ctx.local)
-            let svg = boardSVG(sheet, assetBase: "/" + path.url, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+            let texts = textContents(sheet, url: url, metadata: ctx.local, project: path)
+            // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
+            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } }),
+                                     sheet: sheet, url: url, metadata: ctx.local, path: path)
             try Data(svg.utf8).write(to: cache, options: .atomic)
             return .drawing(svg)
         }
@@ -1283,6 +1285,25 @@ package final class WorksheetStore: @unchecked Sendable {
         if let from = date(source), let changed = date(sheet), made > from, made > changed, made > Themes.loadedAt { return target }
         PreviewRaster.refresh(source: source, to: target)
         return target
+    }
+
+    /// Az előnézet (önálló SVG) képdobozainak képei data URI-ként a hivatkozásuk helyén; képenként legfeljebb 1,5 MB,
+    /// összesen 6 MB (a nagyobb kép helye üres marad). A közös könyvtár képei kimaradnak (az előnézet nem ismeri a helyét).
+    private func embeddedImages(_ svg: String, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath) -> String {
+        var result = svg, total = 0, done = Set<String>()
+        for node in sheet.nodes where node.isImage {
+            guard let source = node.file, !source.isCommon else { continue }
+            let href = escaped(attachmentAddress(source, base: "/" + path.url))
+            guard done.insert(href).inserted, result.contains("href=\"\(href)\"") else { continue }
+            let located: URL? = source.source == nil ? try? attachments(at: url, named: source.asset, metadata: metadata).first
+                : source.sheet(from: path).flatMap { try? sharedFile($0, named: source.asset) }
+            guard let file = located, let type = previewType(file) ?? previewType(URL(fileURLWithPath: source.filename ?? source.asset)),
+                  let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 1_500_000, total + size <= 6_000_000,
+                  let data = try? Data(contentsOf: file) else { continue }
+            total += size
+            result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:\(type);base64,\(data.base64EncodedString())\"")
+        }
+        return result
     }
 
     /// Szövegfájl-objektumok tartalma (asset → szöveg) a vászon rendereléséhez; legfeljebb 200 KB fájlonként.

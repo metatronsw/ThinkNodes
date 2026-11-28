@@ -1,5 +1,11 @@
 ## Nyitott
 
+- **Önálló SVG natív rajza: táblázat, CSV, grafikon, szöveg- és kódfájl, kép, hang, dokumentum (2026-11-28): kézzel nézendő**
+  - Valódi Chrome-ban dobozonként összevetve a szerkesztővel (azonos nagyításon: .md, kód, CSV, táblázat, grafikon, kép, hang, dokumentum; Minimalist, a, WhiteBoard, sötét mód), és librsvg-vel (főoldali kártya). Safariban, Firefoxban, Inkscape-ben nincs megnézve.
+  - Eltérések: a hang ideje „0:00” (a szerkesztőben „0:00 / hossz”); a csúszka és a gomb rajza közelítés; a megjegyzés címsorainak térköze egyszerűsített. Az élő szerkesztés közbeni (még el nem mentett) görgetés nem látszik, csak a mentett.
+  - A JS-teszt `Tests/Editor/gestures.mjs` bukik (`header-button` gomb: `Cannot read properties of undefined (reading 'props')`); a mostani változás nem érint JS-t, korábbi hiba, nincs kivizsgálva.
+  - A `idleHoldsCanBeTakenAndDisconnectedPeersLeave` Swift-teszt egyszer bukott (időzítésfüggő), újrafuttatva átment.
+
 - **Struktúra-konténer: összecsukás; objektum mindig egymás alatt (2026-11-27): kézzel nézendő**
   - Valódi Chrome-ban rövid próbával ellenőrizve (`projects/struktura-csukas`): a `tagok` tömb összecsukva („▸ 12 elem”), a tartalma rejtve, a rá mutató vonal a konténerhez fut, kibontva minden visszaáll. Safariban nem; a megtekintőben / exportban csak Swift-tesztben ellenőrizve.
   - Rejtett (összecsukott) dobozra a kereső találhat; kijelölni / szerkeszteni nem lehet, amíg a konténer össze van csukva.
@@ -84,7 +90,7 @@
   - A füzetvonal az alapvonalhoz képest a betűtípus mértékeiből becsült (k ≈ 0,36: rendszerbetű, egyenközű): Chrome-ban a vonal teteje kb. 2 px-lel, Safariban 2,5–3,5 px-lel az alapvonal alatt. A Safari „legkisebb betűméret” beállítása (itt 14 px) miatt a sorköz a tényleges betűméretből számol; a 14 px-nél kisebb címsor (h4–h6 nagyon kicsi dobozbetűnél) sávja így is eltérhet.
   - A füzetlapon a kép és a táblázat (ha a markdown ad ilyet) magassága nem a sormagasság többszöröse: utána a sorok elcsúszhatnak.
   - Kézzel nézendő: kijelölt füzetlap / cetli kerete (a textúra a keret belső felét fedi), a kódfájl doboza mostantól a szokásos szabadkézi doboz (sorvonal nélkül, sötét módban sötét).
-  - Az önálló SVG-export (/export/svg) a szerverre mutató címeket beágyazza (elemenként legfeljebb 20 MB, összesen 100 MB; ami ezen túl van, hivatkozás marad). Nagy fájlokkal (videó, nagy PDF) az SVG mérete megnő; a letöltés ideje nincs mérve. Az előnézeti képek és a megtekintő nem ágyaz be. Helyi fájlként megnyitva a fájldoboz feliratai (pl. a fájlnév) a böngésző alapbetűjével látszanak: az önálló SVG-ben az app.css általános szabályai nincsenek benne (régi állapot).
+  - Az önálló SVG-export (/export/svg) a szerverre mutató címeket beágyazza (elemenként legfeljebb 20 MB, összesen 100 MB; ami ezen túl van, hivatkozás marad). Nagy fájlokkal (videó, nagy PDF) az SVG mérete megnő; a letöltés ideje nincs mérve. Az előnézet (2026-11-28 óta) a dobozok saját képeit beágyazza (képenként 1,5 MB, összesen 6 MB alatt), a megtekintő nem.
 
 - **Kapcsolatvesztés (2026-11-26): kézzel nézendő**
   - Safariban csak a kapcsolat nélküli szakasz mérve (nincs ismétlődő DOM-írás); a szerver visszatérése utáni viselkedés (nincs újratöltés) csak Chrome-ban.

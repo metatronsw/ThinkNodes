@@ -28,8 +28,10 @@ package struct MarkdownBlock: Codable, Sendable {
     var blankLines: Int? = nil
 }
 
-package func canvasMarkdown(_ source: String) -> [MarkdownBlock] {
-    let preview = String(source.prefix(6_000))
+/// - Parameter listEnds: a lista vége (a cmark szerint a záró üres sorral együtt) is lezárja az előző blokkot – a .md
+///   fájldoboz HTML-jének (markdownHTML exactLines, markdownGaps) üres sorai így egyeznek (StaticBoxes.swift).
+package func canvasMarkdown(_ source: String, limit: Int = 6_000, listEnds: Bool = false) -> [MarkdownBlock] {
+    let preview = String(source.prefix(limit))
     return preview.withCString { bytes in
         guard let document = cmark_parse_document(bytes, preview.utf8.count, CMARK_OPT_DEFAULT) else { return [] }
         defer { cmark_node_free(document) }
@@ -111,6 +113,7 @@ package func canvasMarkdown(_ source: String) -> [MarkdownBlock] {
                     }
                     index += 1
                 }
+                if listEnds { previousEnd = max(previousEnd, Int(cmark_node_get_end_line(node))) }
             default:
                 children(node) { block($0, depth: depth + 1, quote: quote || type == CMARK_NODE_BLOCK_QUOTE, list: list) }
             }

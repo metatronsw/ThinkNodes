@@ -19,8 +19,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Szerkesztés közben minden leütés a teljes szöveget újraszínezi és újraépíti a doboz tartalmát; nagyobb (100 KB körüli) fájlnál mérendő, kell-e csak az érintett sorokat frissíteni.
 - A kódszerkesztőben nincs Shift+Tab (behúzás csökkentése) és több sor együttes behúzása.
 - A `.md` doboz szerkesztéskor nyers szövegre vált (más betű, más magasság): ez a formázott megjelenítésből adódik.
-- A letölthető SVG-ben a fájldobozok tartalma egyébként formázatlan (nincs belső térköz, a doboz betűmérete, a túlnyúló szöveg levágása; a `.txt` / `.md` doboz is ilyen): az exportba a fájldobozok alapstílusát is be kellene ágyazni.
-- Nincs ellenőrizve: az előnézeti rajz (`/api/preview`) képként (`<img>`) megjelenítve is színes-e – a válasz `style-src 'self'` szabálya a beágyazott stílust tilthatja.
 - A közös könyvtár (`@common`) kódfájljai a szerkesztőben színezetlenek (statikus címről töltődnek); a megtekintőben színesek.
 - Dobozon szerkesztés kiterjesztése más dobozokra (sima doboz szövege, megjegyzés); a külön ablakos nagyfájl-szerkesztő színezés nélküli.
 - Szemmel nézendő Safariban: a szövegmező háttere és betűje szerkesztés közben, a kurzor és a görgetés nagyított vásznon, mentetlen szöveg rövid színezetlen állapota bezárás után.
@@ -39,7 +37,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 + Mérés: a táblázatszerkesztő görgetése az új fejlécsávokkal (Safari, `perf.py --only table`); a `perf.py` `tabla` lapos futása javítandó (a keresett `n00005` doboz nincs meg).
 
 # Grafikon (Public/chart.js)
-- SVG-exportban és az előnézeti képen a grafikon doboza üres (a rajz a böngészőben készül). Megoldás lehet: a szerkesztő mentéskor a kész SVG-t is eltárolja.
 - Az „egy grafikon – egy táblázat” szabályt csak a szerkesztő tartja be; a szerver több adatvonalnál az utolsót veszi forrásnak (kézzel írt vagy importált lapnál fordulhat elő).
 - További lehetőségek: halmozott oszlop, vízszintes sáv, területdiagram, tengelycím, saját színek, sorok helyett oszlopok mint sorozatok, dátumtengely.
 - A grafikon buboréksúgója a böngésző saját `<title>` súgója; a szerkesztő közös buboréksúgójára (tooltip.js) érdemes átállni.
@@ -96,3 +93,10 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 # RAJZESZKÖZÖK (lézer, filctoll – Public/laser.js)
 - A később belépő nem látja a már meglévő filcrajzot (a szerver csak továbbít, nem tárol). Ha kell: a szobában a résztvevőnkénti utolsó filcrajz tárolása a pontkorlátig, és átadása belépéskor (mint az előadás kerete).
+
+# Önálló SVG (letöltés, előnézet; StaticBoxes.swift)
+- A hangdoboz ideje a letöltésben és az előnézetben mindig „0:00” (a szerkesztő a betöltött hang hosszát is mutatja, pl. „0:00 / 0:01”); a szerver kiolvashatná a hossz (WAV / MP3 fejléc).
+- Az előnézetbe (`/api/preview`, főoldali kártya) csak a dobozok saját képei ágyazódnak be; a közös könyvtár (`@common`) képei, az „Előnézet” doboz céllap-képe és a link / .web előnézet képe hivatkozás marad, ezért az előnézetben üres. A letöltött SVG-ben ezek is beágyazva.
+- A betűszélességek a Macen használt SF Pro Text-re mérve: Windowson (Segoe UI) és Linuxon (DejaVu Sans) a „…”-os rövidítés helye és a CSV oszlopszélessége kicsit eltér (a szöveg a cellából nem lóg ki). Ha kell, betűcsaládonként külön mérés.
+- A megjegyzésben (doboz alatt) a címsorok térköze egyszerűsített (a böngésző h1–h6 margói helyett a bekezdésé).
+- Füzetlapon (WhiteBoard) a nagyobb címsor sávja az SVG-ben max(sorköz, 1,2em), nem a sorköz egész többszöröse (app.css .paper-notebook): nagy címsor után a sorok a vonalakhoz képest elcsúszhatnak.

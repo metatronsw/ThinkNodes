@@ -171,11 +171,11 @@ import VaporTesting
         try withArchive.validate()
         let archiveSVG = boardSVG(withArchive, assetBase: "/" + path + "/terv")
         #expect(archiveSVG.contains("/api/box-file/" + path + "/terv?id=archive"))
-        #expect(archiveSVG.contains("<span>Ötletek.zip</span>"))
+        #expect(archiveSVG.contains(">Ötletek.zip</text>"))
         withArchive.nodes[0].file?.showFilename = false
         let iconOnly = boardSVG(withArchive, assetBase: "/" + path + "/terv")
         #expect(iconOnly.contains("/api/box-file/" + path + "/terv?id=archive"))
-        #expect(!iconOnly.contains("<span>Ötletek.zip</span>"))
+        #expect(!iconOnly.contains(">Ötletek.zip</text>"))
         withArchive.nodes[0].file?.asset = "../Ötletek.zip"
         #expect(throws: Abort.self) { try withArchive.validate() }
         let preview = try await browser.sendRequest(.GET, "/api/preview/" + path + "/terv")

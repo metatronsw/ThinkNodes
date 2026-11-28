@@ -207,7 +207,7 @@ package func encodeQuery(_ value: String) -> String {
 
 /// SVG-szám három tizedesjeggyel. A `String(format:locale:)` minden hívásnál ICU-számformázót hozott létre
 /// (a megtekintő oldal renderelési idejének jelentős része, docs/PLAN.md A1); a C `vsnprintf` ugyanazt a `%.3f` kimenetet adja.
-private func number(_ value: Double) -> String {
+func number(_ value: Double) -> String {
     var buffer = [CChar](repeating: 0, count: 48)
     let length = withVaList([value]) { vsnprintf(&buffer, buffer.count, "%.3f", $0) }
     guard length > 0, length < buffer.count else { return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value) }
@@ -363,7 +363,7 @@ private struct IdeaDrawing {
 }
 
 /// Becsült betűszélesség em-ben, kalibrált értékek kis ráhagyással (geometry.js letterWidth párja; pontosan egyezniük kell).
-private func letterWidth(_ letter: Character, monospace: Bool = false) -> Double {
+func letterWidth(_ letter: Character, monospace: Bool = false) -> Double {
     if monospace { return 0.62 }
     if letter == " " { return 0.28 }
     if letter == "…" { return 0.85 }
@@ -385,11 +385,11 @@ func isMonospaceFont(_ family: String) -> Bool {
     return ["mono", "menlo", "courier", "consolas"].contains { first.contains($0) }
 }
 
-private func letterMeasure(size: Double, bold: Bool, monospace: Bool) -> (Character, MarkdownFormat?) -> Double {
+func letterMeasure(size: Double, bold: Bool, monospace: Bool) -> (Character, MarkdownFormat?) -> Double {
     { letter, format in letterWidth(letter, monospace: monospace || format?.code == true) * size * (bold || format?.bold == true ? boldFactor : 1) }
 }
 
-private func textWidth(_ value: String, size: Double) -> Double {
+func textWidth(_ value: String, size: Double) -> Double {
     let measure = letterMeasure(size: size, bold: false, monospace: false)
     var width = 0.0
     for letter in value { width += measure(letter, nil) }
@@ -836,10 +836,6 @@ private func liquidDefinitions(_ board: Worksheet) -> String {
         + "<filter id=\"fx-glow\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\" color-interpolation-filters=\"sRGB\"><feGaussianBlur stdDeviation=\"5\" result=\"blur\"/><feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter>"
 }
 
-/// A füzetlap szabályai az önálló SVG-be (app.css .paper-notebook, az `@property --note-em`-től a cetliig; a kettő
-/// szó szerint egyezzen). XML-ben a `<style>` tartalma escape-elve kerül a fájlba (`syntax: "<length>"`).
-private let notebookRules = "@property --note-em { syntax: \"<length>\"; inherits: true; initial-value: 13px; } @property --pitch { syntax: \"<length>\"; inherits: true; initial-value: 20.8px; } .paper-notebook .node-note { padding: 10px 14px 10px 46px; --pitch: calc(1.6 * 1em); background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--pitch) - 1px), var(--paper-rule, #9cc3e6) calc(var(--pitch) - 1px) var(--pitch)); background-origin: content-box; background-position: 0 calc(2.5px + .36em - var(--pitch) / 2); background-attachment: local; } .paper-notebook .md-lines { font-size: 1em; } .paper-notebook :is(.node-note, .formatted-text, .md-lines) { --note-em: 1em; } .paper-notebook .node-note, .paper-notebook .node-note * { line-height: 1.6; } .paper-notebook .node-note :is(.node-code, .node-plain) { font-size: 1em; } .paper-notebook .formatted-text :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, pre, blockquote, table, hr) { margin-block: 0; } .paper-notebook .formatted-text > * + * { margin-top: var(--pitch); } .paper-notebook .node-note :is(h1, h2, h3, h4, h5, h6) { --h: round(up, max(1.2em, var(--pitch) + .72 * (1em - var(--note-em))), var(--pitch)); --d: calc((var(--h) - var(--pitch)) / 2 + .36 * (var(--note-em) - 1em)); line-height: var(--h); padding-top: var(--d); margin-bottom: calc(-1 * var(--d)); } .paper-notebook .formatted-text pre { padding: 0 8px; border-radius: 0; color: inherit; font-size: 1em; background: color-mix(in srgb, currentColor 6%, var(--tn-paper, #fbfaf4)); } .paper-notebook .formatted-text pre code { font-size: 1em; } .paper-notebook .formatted-text hr { height: var(--pitch); border: 0; opacity: .35; background: linear-gradient(currentColor, currentColor) 0 50% / 100% 1px no-repeat; } .paper-notebook .md-lines { --md-line: var(--pitch); }"
-
 /// A háttér álló fényfoltjai (a szerkesztőben lassan úsznak: app.css .canvas-aurora).
 private func liquidAurora(originX: Double, originY: Double, width: Double, height: Double) -> String {
     let spots: [(Double, Double, Double)] = [(0.18, 0.2, 0.62), (0.84, 0.3, 0.56), (0.5, 0.92, 0.66)]
@@ -1118,8 +1114,11 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     // Előnézetes doboz: a link felirata a doboz felett (mint a fájlnév), a megjegyzés alatta.
     let marker = node.link.map { linkMarker($0, node: node, bottom: node.type == "preview" ? -y - 6 : y + 20, width: node.width, siteHost: siteHost) } ?? ""
     // Kikapcsolt előnézetnél (`staticPreview`) a szöveg a dobozban van, alatta nem ismétlődik.
-    let noteBelow = node.type == "preview" && node.fillsWithPreview && !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        ? "<foreignObject x=\"\(number(-x))\" y=\"\(number(y))\" width=\"\(number(width))\" height=\"4000\" pointer-events=\"none\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-below\" style=\"color:\(escaped(node.textColor))\"><footer class=\"node-comment formatted-text align-\(node.alignment.rawValue)\">\(markdownHTML(visibleComment(node)))</footer></div></foreignObject>" : ""
+    let hasNoteBelow = node.type == "preview" && node.fillsWithPreview && !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    var local = node
+    local.position = Point(x: 0, y: 0)
+    let noteBelow = !hasNoteBelow ? "" : !interactive ? staticBelow(local, top: y, includeLink: false)
+        : "<foreignObject x=\"\(number(-x))\" y=\"\(number(y))\" width=\"\(number(width))\" height=\"4000\" pointer-events=\"none\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-below\" style=\"color:\(escaped(node.textColor))\"><footer class=\"node-comment formatted-text align-\(node.alignment.rawValue)\">\(markdownHTML(visibleComment(node)))</footer></div></foreignObject>"
     let previewImage = preview.map { url in
         if node.fillsWithPreview {
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.
@@ -1339,7 +1338,7 @@ func fileTextHTML(_ node: Idea, text: String?) -> String {
 }
 
 /// A fájl tartalmának címe. Közös fájl a projekt másik lapjáról: a tulajdonos lap címén töltődik be.
-private func attachmentAddress(_ file: CanvasFile, base: String) -> String {
+func attachmentAddress(_ file: CanvasFile, base: String) -> String {
     var fileBase = base
     if let source = file.source {
         let project: String = base.split(separator: "/").first.map(String.init) ?? ""
@@ -1352,7 +1351,13 @@ private func attachmentAddress(_ file: CanvasFile, base: String) -> String {
 /// Grafikon (docs/node-types.md): önálló objektum, az adatát a vonallal bekötött táblázat vagy CSV fájlja adja.
 /// A megtekintő szkriptje rajzolja ki (viewer.js, chart.js); szkript nélkül (SVG-export, előnézeti kép) és bekötött
 /// táblázat nélkül a doboz üres.
-private func chartBox(_ node: Idea, source: Idea?, base: String, interactive: Bool, graphics: VisualTheme.Graphics?) -> String {
+private func chartBox(_ node: Idea, source: Idea?, sourceText: String?, base: String, interactive: Bool, graphics: VisualTheme.Graphics?) -> String {
+    if !interactive {
+        let geometry = boxGeometry(node, graphics: graphics)
+        let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) + boxSurface(node, geometry: geometry, graphics: graphics, interactive: false)
+        return staticChartBox(node, source: source, sourceText: sourceText,
+                              chrome: chrome.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(chrome)</g>")
+    }
     var content = ""
     if interactive, let source, let file = source.file, let settings = try? JSONEncoder().encode(node.chart ?? ChartSettings(kind: "bar")) {
         let surface = [.free, .empty].contains(node.resolvedBackgroundMode) ? "" : node.fill
@@ -1501,7 +1506,7 @@ private func fittedTable(_ node: Idea, text: String?) -> String? {
 }
 
 private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: Bool, exported: Bool, text: String?,
-                     graphics: VisualTheme.Graphics?, siteHost: String?) -> String {
+                     graphics: VisualTheme.Graphics?, siteHost: String?, darkPage: Bool = false) -> String {
     let url = escaped(attachmentAddress(file, base: base))
     let filename = escaped(file.displayName(image: node.isImage))
     let download = escaped(file.commonURL ?? "/api/box-file" + base + "?id=" + encodeQuery(node.id))
@@ -1565,6 +1570,13 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
     // Publikus fájl: pillangó ikon a fájlnév-sor fölött középen.
     let publicMark = node.webPublic == true
         ? "<svg class=\"ui-icon web-public-mark\" x=\"\(number(node.position.x - 10))\" y=\"\(number(top - 24))\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" color=\"\(escaped(node.textColor))\" pointer-events=\"none\"><use href=\"/icons.svg#butterfly\"/></svg>" : ""
+    // Önálló SVG (letöltés, előnézet): tiszta SVG, foreignObject és stíluslap nélkül (StaticBoxes.swift).
+    if !interactive {
+        return staticFileBox(node, file: file, url: attachmentAddress(file, base: base),
+                             download: exported ? file.commonURL ?? "/api/box-file" + base + "?id=" + encodeQuery(node.id) : "",
+                             text: text, chrome: translated, framed: outline.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(outline)</g>",
+                             publicMark: publicMark, graphics: graphics, darkPage: darkPage)
+    }
     return """
         \(translated)\(publicMark)<foreignObject class="node-file-frame" x="\(number(node.position.x - node.width / 2))" y="\(number(top))" width="\(number(node.width))" height="\(number(height))"><div xmlns="http://www.w3.org/1999/xhtml" class="node-file-stack" style="color:\(escaped(node.textColor))"><div class="node-above" style="height:30px">\(header)</div><div data-file-ink="\(escaped(node.paperInk ?? node.textColor))" style="height:\(number(node.height))px\(paperStyle)" class="node-file node-\(node.root)\(paper)\(node.isImage ? "" : " mode-" + node.resolvedBackgroundMode.rawValue)"><div class="node-body">\(content)</div></div>\(underneath)</div></foreignObject>\(framed)
         """
@@ -1572,7 +1584,8 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
 
 package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, mode: String? = nil,
               fileText: (Idea) -> String? = { _ in nil }) -> String {
-    renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, fileText: fileText).svg
+    let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, fileText: fileText).svg
+    return noteBase == nil ? inlineIcons(svg) : svg
 }
 
 /// - Parameter fileText: szövegfájl-objektum (`text`, `code`, `csv`) tartalma; a vásznon csak az eleje jelenik meg.
@@ -1655,6 +1668,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             include(node.position.x, node.position.y - node.height / 2 - 30, node.width / 2 + padding, padding)
             if node.link != nil || !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 include(node.position.x, node.position.y + node.height / 2 + 60, node.width / 2 + padding, padding)
+                if noteBase == nil { include(node.position.x, node.position.y + node.height / 2 + staticBelowHeight(node, includeLink: true), node.width / 2 + padding, padding) }
             }
         } else if node.link != nil {
             include(node.position.x, node.position.y + node.height / 2 + 20, node.width / 2 + padding, padding)
@@ -1981,9 +1995,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         let graphic: String
         if let file = node.file {
             graphic = fileBox(node, file: file, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, exported: assetBase != nil,
-                              text: node.isTextFile ? fileText(node) : nil, graphics: graphics, siteHost: siteHost)
+                              text: node.isTextFile ? fileText(node) : nil, graphics: graphics, siteHost: siteHost,
+                              darkPage: darkBackground(board))
         } else if node.type == "chart" {
-            graphic = chartBox(node, source: chartSources[node.id], base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, graphics: graphics)
+            graphic = chartBox(node, source: chartSources[node.id], sourceText: noteBase == nil ? chartSources[node.id].flatMap(fileText) : nil, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, graphics: graphics)
         } else {
             graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? destination?.preview : nil)
         }
@@ -2071,15 +2086,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         + (graphics?.textures?.canvas != nil ? backdrop("url(#worksheet-texture)") : "")
         + (liquid ? liquidAurora(originX: originX, originY: originY, width: spanX, height: spanY) : "")
     let canvasFills = texturedSurfaces ? "<g id=\"canvas-art\">\(canvasArt)</g>" : ""
-    let paperStyle = noteBase == nil && board.nodes.contains(where: { paperKind($0, graphics) == "notebook" }) ? "<style>" + escaped(notebookRules) + "</style>" : ""
-    let codeStyle = noteBase == nil && board.nodes.contains(where: { node in
-        node.type == "code" && CodeHighlight.supports((node.file?.filename as NSString?)?.pathExtension ?? "")
-    }) ? "<style>.node-code { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; } "
-        + CodeHighlight.colourRules.joined(separator: " ") + "</style>" : ""
     let svg = """
         <svg xmlns="http://www.w3.org/2000/svg" class="canvas passive-canvas"\(liquid ? " data-effects=\"liquid\" style=\"--fx-accent: \(liquidAccent(board, 4))\"" : "") role="\(noteBase == nil ? "img" : "group")" aria-label="\(escaped(board.title))" width="\(width)" height="\(height)" viewBox="\(number(originX)) \(number(originY)) \(width) \(height)">
           \(noteBase == nil ? "<title>\(escaped(board.title))</title>" : "")
-          <defs>\(paperStyle)\(codeStyle)\(textureDefinitions(graphics, dark: darkBackground(board)))\(definitions.joined())\(grid)\(glassDefinitions)\(canvasFills)</defs>
+          <defs>\(textureDefinitions(graphics, dark: darkBackground(board)))\(definitions.joined())\(grid)\(glassDefinitions)\(canvasFills)</defs>
           \(canvasArt)
           \(grid.isEmpty ? "" : backdrop("url(#draft-grid)"))
           \(scene.joined(separator: "\n"))

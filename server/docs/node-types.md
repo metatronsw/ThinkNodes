@@ -44,6 +44,26 @@ A 2-es sémájú munkalap megnyitáskor és importáláskor a 3-as objektummodel
 8. **Többes kijelölés:** közös képességek egyszerre szerkeszthetők (ezért kellenek a képességek).
 9. **Vonal szabad végponttal:** most nem foglalkozunk vele.
 
+## Önálló SVG (letöltés, előnézet)
+
+A letöltött `.svg`, a munkalap előnézete (`/api/preview`) és a főoldali kártya képe (librsvg → WebP) ugyanaz a rajz
+(`boardSVG`, `noteBase` nélkül). Benne minden doboz tiszta SVG: foreignObject, HTML és stíluslap nincs
+(`Sources/ThinkCore/StaticBoxes.swift`), így bármely SVG-olvasó (böngésző `<img>`-ként is, librsvg, Inkscape) a
+szerkesztővel egyezően rajzolja.
+
+- **Táblázat, CSV:** cellánként `<text>` a szerkesztő oszlopszélességeivel és sormagasságaival, rács, fejlécsáv, cellastílus
+  (félkövér, dőlt, szín, kitöltés, keret, igazítás), „…”-os rövidítés; csak a dobozba eső (a mentett görgetés szerinti)
+  sorok és oszlopok; a cellaszöveg oszloponként a cellára vágva. „Tartalom a dobozhoz”: ugyanez skálázva.
+- **Szövegfájl (.md), kódfájl, sima szöveg:** soronként `<text>` a szerkesztő betűjével, sormagasságával és tördelésével;
+  a kód színei a `CodeHighlight.colourRules` kiszámolt (oklab) színei.
+- **Grafikon:** a `chart.js` Swift-párja. **Kép:** `<image>` a doboz alakjára vágva. **Hang, dokumentum:** a lejátszó és a
+  letöltés gomb rajza (az idő 0:00). **Fájlnév, link, megjegyzés:** `<text>` és beágyazott ikon.
+- **Betűszélesség:** a rendszerbetű (SF Pro Text) Chrome-ban mért szélességei; más betűvel (pl. Linuxon) a rövidítés helye
+  eltérhet, a szöveg akkor sem lóg ki a cellából.
+- **Képek és ikonok:** az ikonok mindig a fájlba ágyazva; a letöltésbe minden szerverre mutató cím beágyazva
+  (`selfContainedSVG`), az előnézetbe a dobozok képei (képenként 1,5 MB, összesen 6 MB alatt).
+- A megtekintő oldal (interaktív) továbbra is a HTML-es dobozokat kapja.
+
 ## Képességek (tervezet)
 
 A mai tulajdonságpanelekből kigyűjtve. Minden képesség egy panelelem és a hozzá tartozó mezők/viselkedés.
@@ -229,7 +249,8 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
 - **Frissülés:** a grafikon a forrás fájljának legfrissebb változatát olvassa (`latestRev`), szerkesztés közben a még el nem
   mentett állapotot is.
 - **Megtekintő:** a szerver helyőrzőt ír (`.node-chart`, `data-chart`, `data-chart-source`), a `viewer.js` tölti be a modult
-  és a fájlt, és rajzol. Szkript nélkül (SVG-export, előnézeti kép) a doboz üres.
+  és a fájlt, és rajzol. Az önálló SVG-ben (letöltés, előnézeti kép, főoldali kártya) a szerver rajzolja a `chart.js`
+  Swift-párjával (`Sources/ThinkCore/StaticBoxes.swift` `chartSVG`: ugyanaz a skála, tengely, jelmagyarázat és szín).
 - **Színek:** rögzített sorrendű kategóriaszínek, világos és sötét felületre külön lépcsővel; a szöveg a doboz szövegszíne.
 
 **Táblázat és CSV doboza:** 5 px-es lekerekítésű téglalap (mint a kép és az előnézet); a grafikoné a szokásos.

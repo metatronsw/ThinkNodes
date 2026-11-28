@@ -1,0 +1,1150 @@
+import Foundation
+import ThinkHighlight
+import ThinkTable
+import Vapor
+
+// Önálló SVG (letöltés, előnézet, főoldali kártya): a fájldobozok, a grafikon és a megjegyzések tiszta SVG-ként
+// (`<text>`, `<rect>`, `<image>`, `<clipPath>`), foreignObject és stíluslap nélkül. Így minden SVG-olvasó (böngésző
+// `<img>`-ként is, librsvg, Inkscape, Figma) ugyanazt rajzolja. A méretek és színek a szerkesztő CSS-ének párjai
+// (Public/app.css: .node-file, .node-note, .tn-table, .node-csv, .md-lines, .node-comment, .node-audio, .node-document;
+// Public/chart.js). A betűszélességet becsüljük (letterWidth), így a „…”-os rövidítés helye egy-két betűvel eltérhet.
+// A megtekintő (interaktív) oldal továbbra is a HTML-es változatot kapja (Rendering.swift fileBox, chartBox).
+
+let staticSans = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+/// A sima szövegfájl betűje (app.css .node-plain: SF Mono, betűszélesség 0,618 em).
+let staticPlainMono = "ui-monospace, SFMono-Regular, Menlo, monospace"
+/// A kód betűje: a böngésző `code` elemének alapbetűje (generic monospace – Macen Menlo, 0,602 em), mint a szerkesztőben
+/// (a .node-code `<code>` eleme és a markdown kódrészletei a UA-stílus szerint `monospace`).
+let staticMono = "monospace"
+let monoAdvance = 0.602, plainMonoAdvance = 0.618
+/// A kódsor magassága: a Menlo betű sora a .node-code (SF Mono, line-height 1.4) sorában kicsit magasabb (Chrome-ban mérve).
+let codeLineFactor = 1.4416
+
+/// Rövid SVG-szám: legfeljebb két tizedes, a záró nullák nélkül (a fájl mérete miatt; a rajzhoz elég pontos).
+private func n(_ value: Double) -> String {
+    let rounded = (value * 100).rounded() / 100
+    if rounded == rounded.rounded() { return String(Int(rounded)) }
+    var text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+    while text.hasSuffix("0") { text.removeLast() }
+    return text
+}
+
+// MARK: - Színek
+
+/// `#rgb`, `#rrggbb`, `#rrggbbaa` → `#rrggbb`; más alak: nil.
+func hexColor(_ value: String?) -> String? {
+    guard let value, value.hasPrefix("#"), value.dropFirst().allSatisfy(\.isHexDigit) else { return nil }
+    switch value.count {
+    case 4: return "#" + value.dropFirst().map { "\($0)\($0)" }.joined()
+    case 7: return value.lowercased()
+    case 9: return String(value.prefix(7)).lowercased()
+    default: return nil
+    }
+}
+
+private func channels(_ color: String) -> (Double, Double, Double)? {
+    guard let hex = hexColor(color), let value = Int(hex.dropFirst(), radix: 16) else { return nil }
+    return (Double((value >> 16) & 255) / 255, Double((value >> 8) & 255) / 255, Double(value & 255) / 255)
+}
+
+private func hexString(_ r: Double, _ g: Double, _ b: Double) -> String {
+    "#" + [r, g, b].map { String(format: "%02x", Int((min(1, max(0, $0)) * 255).rounded())) }.joined()
+}
+
+/// CSS `color-mix(in srgb, a amount, b)`; ha valamelyik nem `#hex`, nil.
+func mixedColor(_ a: String, _ amount: Double, _ b: String) -> String? {
+    guard let x = channels(a), let y = channels(b) else { return nil }
+    return hexString(x.0 * amount + y.0 * (1 - amount), x.1 * amount + y.1 * (1 - amount), x.2 * amount + y.2 * (1 - amount))
+}
+
+/// CSS `color-mix(in oklab, a amount, b)` (a kódszínezés színei, CodeHighlight.colourRules).
+func oklabMix(_ a: String, _ amount: Double, _ b: String) -> String? {
+    guard let x = channels(a), let y = channels(b) else { return nil }
+    func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    func gamma(_ c: Double) -> Double { c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055 }
+    func lab(_ c: (Double, Double, Double)) -> (Double, Double, Double) {
+        let (r, g, b) = (linear(c.0), linear(c.1), linear(c.2))
+        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    }
+    let p = lab(x), q = lab(y)
+    let L = p.0 * amount + q.0 * (1 - amount), A = p.1 * amount + q.1 * (1 - amount), B = p.2 * amount + q.2 * (1 - amount)
+    let l = pow(L + 0.3963377774 * A + 0.2158037573 * B, 3)
+    let m = pow(L - 0.1055613458 * A - 0.0638541728 * B, 3)
+    let s = pow(L - 0.0894841775 * A - 1.2914855480 * B, 3)
+    return hexString(gamma(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+                     gamma(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+                     gamma(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s))
+}
+
+/// Sötét-e a szín (chart.js isDarkColor).
+func isDarkColor(_ color: String?) -> Bool {
+    guard let c = channels(color ?? "") else { return false }
+    return 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2 < 0.45
+}
+
+/// Vonal a tinta és a felület keverékéből; ha a felület nem ismert, a tinta áttetszően.
+private func lineInk(_ ink: String, _ amount: Double, over paper: String?) -> String {
+    if let paper, let mixed = mixedColor(ink, amount, paper) { return "stroke=\"\(mixed)\"" }
+    return "stroke=\"\(escaped(ink))\" stroke-opacity=\"\(n(amount))\""
+}
+
+// MARK: - Szöveg
+
+/// Egy szövegcsoport közös betűje, mérete és színe: a csoport elemei csak az eltérést írják ki (a fájl mérete miatt).
+private struct TextDefaults {
+    var family: String
+    var size: Double
+    var color: String
+    func group(_ content: String) -> String {
+        content.isEmpty ? "" : "<g font-family=\"\(family)\" font-size=\"\(n(size))\" fill=\"\(escaped(color))\" xml:space=\"preserve\">\(content)</g>"
+    }
+}
+
+/// Egy `<text>` elem; a `runs` formázása (félkövér, dőlt, kód, link) `<tspan>`-ként. `defaults`: a csoport közös
+/// tulajdonságai (ezek kimaradnak).
+private func svgText(_ runs: [MarkdownRun], x: Double, y: Double, size: Double, color: String, weight: Int = 400,
+                     anchor: String = "start", family: String = staticSans, extra: String = "", defaults: TextDefaults? = nil) -> String {
+    let content = runs.map { run -> String in
+        var attributes = ""
+        if run.format.bold && weight < 700 { attributes += " font-weight=\"700\"" }
+        if run.format.italic { attributes += " font-style=\"italic\"" }
+        if run.format.code && family != staticMono { attributes += " font-family=\"\(staticMono)\"" }
+        if run.format.link { attributes += " text-decoration=\"underline\"" }
+        return attributes.isEmpty ? escaped(run.text) : "<tspan\(attributes)>\(escaped(run.text))</tspan>"
+    }.joined()
+    let anchorAttribute = anchor == "start" ? "" : " text-anchor=\"\(anchor)\""
+    let weightAttribute = weight == 400 ? "" : " font-weight=\"\(weight)\""
+    var shared = ""
+    if defaults?.family != family { shared += " font-family=\"\(family)\"" }
+    if defaults?.size != size { shared += " font-size=\"\(n(size))\"" }
+    if defaults?.color != color { shared += " fill=\"\(escaped(color))\"" }
+    if defaults == nil { shared += " xml:space=\"preserve\"" }
+    return "<text x=\"\(n(x))\" y=\"\(n(y))\"\(shared)\(weightAttribute)\(anchorAttribute)\(extra)>\(content)</text>"
+}
+
+private func plainText(_ text: String, x: Double, y: Double, size: Double, color: String, weight: Int = 400,
+                       anchor: String = "start", family: String = staticSans, extra: String = "", defaults: TextDefaults? = nil) -> String {
+    svgText([MarkdownRun(text: text)], x: x, y: y, size: size, color: color, weight: weight, anchor: anchor, family: family, extra: extra, defaults: defaults)
+}
+
+/// Felület-ikon (Public/icons.svg) a megadott helyen és méretben; az önálló SVG a szimbólumokat beágyazza (inlineIcons).
+private func staticIcon(_ name: String, x: Double, y: Double, size: Double, color: String, opacity: Double = 1) -> String {
+    "<svg x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(size))\" height=\"\(n(size))\" viewBox=\"0 0 24 24\" color=\"\(escaped(color))\"\(opacity < 1 ? " opacity=\"\(n(opacity))\"" : "")><use href=\"/icons.svg#\(name)\"/></svg>"
+}
+
+/// Rövidítés „…”-tal a megadott szélességre (text-overflow: ellipsis).
+private func fitted(_ text: String, size: Double, available: Double, weight: Int = 400) -> String {
+    if sansWidth(text, size: size, weight: weight) <= available { return text }
+    let ellipsis = sansWidth("…", size: size, weight: weight)
+    guard available > ellipsis else { return "" }
+    var result = "", used = ellipsis
+    for letter in text {
+        let size = sansWidth(String(letter), size: size, weight: weight)
+        if used + size > available { break }
+        used += size
+        result.append(letter)
+    }
+    return result + "…"
+}
+
+private func measured(_ text: String, size: Double, weight: Int = 400) -> Double { sansWidth(text, size: size, weight: weight) }
+
+/// Markdown-sor a kirajzoláshoz: a sor a blokk bal szélétől `indent`-re, a lista jele elé kerül.
+private struct StaticLine {
+    var runs: [MarkdownRun]
+    var size: Double
+    var weight: Int
+    var top: Double
+    var height: Double
+    var indent: Double
+    var width: Double
+    var marker: String?
+    var code = false
+    var rule = false
+    var codeBlock: (top: Double, height: Double)? = nil
+    /// Betűköz em-ben (app.css: h1 −0,038, h2 −0,02).
+    var tracking = 0.0
+}
+
+/// A markdown blokkjai sorokra tördelve (megjegyzés, .md fájl). `lineHeight`: a sormagasság az alapméretre;
+/// `blockGap`: a blokkok közötti térköz (megjegyzés: .35em; .md: 0, csak a forrás üres sorai).
+private func markdownLayout(_ source: String, width: Double, size: Double, lineHeight: (Double) -> Double, blockGap: Double,
+                            blankLine: Double, headingScale: (Int) -> Double, codePadding: Double, maxHeight: Double = .infinity,
+                            listEnds: Bool = false) -> (lines: [StaticLine], height: Double) {
+    var lines: [StaticLine] = [], cursor = 0.0, first = true
+    for block in canvasMarkdown(source, limit: 400_000, listEnds: listEnds) {
+        if cursor > maxHeight { break }
+        let blank = Double(block.blankLines ?? 0)
+        if !first { cursor += blockGap + max(0, blank - (blockGap > 0 ? 1 : 0)) * blankLine } else { cursor += blank * blankLine }
+        first = false
+        let heading = block.kind == .heading
+        let fontSize = heading ? size * headingScale(block.level ?? 3) : size
+        let weight = heading ? 700 : 400
+        let depth = Double(block.indent ?? 0)
+        var indent = depth * 40 + (block.kind == .quote ? 40 : 0)
+        var runs = block.runs
+        var marker: String?
+        if block.indent != nil, let head = runs.first {
+            let text = head.text
+            if text.hasPrefix("• ") { marker = "•"; runs[0].text = String(text.dropFirst(2)) }
+            else if let dot = text.firstIndex(of: "."), text[..<dot].allSatisfy(\.isNumber), text[text.index(after: dot)...].hasPrefix(" ") {
+                marker = String(text[...dot]); runs[0].text = String(text[text.index(dot, offsetBy: 2)...])
+            }
+        }
+        if block.kind == .quote, runs.first?.text.hasPrefix("› ") == true { runs[0].text = String(runs[0].text.dropFirst(2)) }
+        let rule = block.kind == .body && runs.count == 1 && runs[0].text == "────"
+        let code = block.kind == .code
+        if code { indent += codePadding }
+        let step = lineHeight(fontSize)
+        let measure = { (letter: Character, format: MarkdownFormat?) -> Double in
+            format?.code == true ? fontSize * monoAdvance : sansLetter(letter, weight: format?.bold == true ? 700 : weight) * fontSize
+        }
+        let codeTop = cursor
+        if code { cursor += codePadding }
+        let rows = rule ? [(pieces: runs, wrapped: false, width: 0.0)]
+            : wrapMarkdown(runs, limit: max(10, width - indent - (code ? codePadding : 0)), preformatted: code, width: code ? { _, _ in fontSize * monoAdvance } : measure)
+        for (index, row) in rows.enumerated() {
+            // A szavak közti szóköz a kódrészlet része, ha mindkét oldalán kód áll (a böngésző egyenközűen rajzolja).
+            var pieces = row.pieces
+            for at in pieces.indices.dropFirst().dropLast() where !pieces[at].format.code && pieces[at].text.allSatisfy({ $0 == " " })
+                && pieces[at - 1].format.code && pieces[at + 1].format.code { pieces[at].format = pieces[at - 1].format }
+            lines.append(StaticLine(runs: pieces, size: fontSize, weight: weight, top: cursor, height: step, indent: indent,
+                                    width: row.width, marker: index == 0 ? marker : nil, code: code, rule: rule,
+                                    tracking: heading && block.level == 1 ? -0.038 : heading && block.level == 2 ? -0.02 : 0))
+            cursor += step
+            if cursor > maxHeight { break }
+        }
+        if code {
+            cursor += codePadding
+            if let last = lines.indices.last { lines[last].codeBlock = (codeTop, cursor - codeTop) }
+        }
+    }
+    return (lines, cursor)
+}
+
+/// A sorok SVG-je; `left`, `top`: a terület bal felső sarka, `width`: a szélessége; `align`: left / center / right.
+private func markdownSVG(_ lines: [StaticLine], left: Double, top: Double, width: Double, align: LabelAlignment, color: String,
+                         codeFill: String?) -> String {
+    let defaults = TextDefaults(family: staticSans, size: lines.first?.size ?? 14, color: color)
+    var output = "", texts = ""
+    for line in lines {
+        if let block = line.codeBlock, let codeFill {
+            output += "<rect x=\"\(n(left))\" y=\"\(n(top + block.top))\" width=\"\(n(width))\" height=\"\(n(block.height))\" rx=\"7\" fill=\"\(codeFill)\"/>"
+        }
+    }
+    for line in lines {
+        let baseline = top + line.top + line.height / 2 + line.size * 0.35
+        if line.rule {
+            let y = top + line.top + line.height / 2
+            output += "<path d=\"M\(n(left + line.indent)) \(n(y))H\(n(left + width))\" \(lineInk(color, 0.35, over: nil))/>"
+            continue
+        }
+        let available = width - line.indent
+        let (x, anchor): (Double, String)
+        switch line.code || line.indent > 0 ? .left : align {
+        case .left: (x, anchor) = (left + line.indent, "start")
+        case .center: (x, anchor) = (left + line.indent + available / 2, "middle")
+        case .right: (x, anchor) = (left + width, "end")
+        }
+        if let marker = line.marker {
+            // A felsorolás jele (disc) kör; a számozott lista jele szöveg.
+            texts += marker == "•" ? "<circle cx=\"\(n(left + line.indent - 0.85 * line.size))\" cy=\"\(n(baseline - 0.3 * line.size))\" r=\"\(n(0.17 * line.size))\" fill=\"\(escaped(color))\"/>"
+                : plainText(marker, x: left + line.indent - 0.35 * line.size, y: baseline, size: line.size, color: color, anchor: "end", defaults: defaults)
+        }
+        guard !line.runs.isEmpty else { continue }
+        texts += svgText(line.runs, x: x, y: baseline, size: line.size, color: color, weight: line.weight, anchor: anchor,
+                         family: line.code ? staticMono : staticSans,
+                         extra: line.tracking == 0 ? "" : " letter-spacing=\"\(n(line.tracking * line.size))\"", defaults: defaults)
+    }
+    return output + defaults.group(texts)
+}
+
+private func browserHeading(_ level: Int) -> Double { [2, 1.5, 1.17, 1, 0.83, 0.67][max(1, min(6, level)) - 1] }
+
+// MARK: - A doboz alatti rész (link, megjegyzés)
+
+/// A doboz alatt: a link felirata és a megjegyzés (app.css .node-below, .node-link-caption, .node-comment).
+/// `top`: a doboz alja; a link felirat ikonja és szövege középre zárva.
+func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String {
+    let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let link = includeLink ? node.link : nil
+    guard link != nil || !comment.isEmpty else { return "" }
+    let left = node.position.x - node.width / 2, width = node.width
+    var y = top + 6, output = ""
+    if let link {
+        let caption = fitted(linkCaption(link), size: 13, available: max(10, width - 19))
+        let total = 14 + 5 + measured(caption, size: 13)
+        let start = node.position.x - total / 2, middle = y + 9.1
+        output += staticIcon(link.kind == .url ? "website" : "link", x: start, y: middle - 7, size: 14, color: node.textColor)
+            + plainText(caption, x: start + 19, y: middle + 4.5, size: 13, color: node.textColor)
+        y += 18.2 + 4
+    }
+    if !comment.isEmpty {
+        let layout = markdownLayout(visibleComment(node), width: width, size: 13, lineHeight: { $0 * 1.35 }, blockGap: 13 * 0.35,
+                                    blankLine: 13 * 1.35 + 13 * 0.35, headingScale: browserHeading, codePadding: 0)
+        output += markdownSVG(layout.lines, left: left, top: y, width: width, align: node.alignment, color: node.textColor, codeFill: nil)
+    }
+    return "<g class=\"node-below\">\(output)</g>"
+}
+
+/// A doboz alatti rész magassága a kép keretéhez (link + megjegyzés).
+func staticBelowHeight(_ node: Idea, includeLink: Bool) -> Double {
+    let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    var height = includeLink && node.link != nil ? 6 + 18.2 + 4 : 6
+    if !comment.isEmpty {
+        height += markdownLayout(visibleComment(node), width: node.width, size: 13, lineHeight: { $0 * 1.35 }, blockGap: 13 * 0.35,
+                                 blankLine: 13 * 1.35 + 13 * 0.35, headingScale: browserHeading, codePadding: 0).height
+    }
+    return height
+}
+
+// MARK: - Táblázat (.tntable, CSV)
+
+private struct GridCell {
+    var text: String
+    var anchor = "start"
+    var bold = false
+    var italic = false
+    var underline = false
+    var strike = false
+    var color: String?
+    var fill: String?
+    var fixed = false
+    var border: CellBorder?
+}
+
+/// Rajzolható rács: oszlopszélességek, sormagasságok, cellák (tn-table és node-csv közös rajzolója).
+private struct Grid {
+    var widths: [Double]
+    var heights: [Double]
+    var headerRows: Int
+    var font: Double
+    var lineAmount: Double        // a rácsvonal: a tinta ennyi része a felülettel keverve (0: nincs rács)
+    var headerAmount: Double      // a fejléc háttere: a tinta átlátszósága
+    var ellipsis: Bool
+    var more: Int = 0             // „… további N sor”
+    var cell: (Int, Int) -> GridCell?
+
+    var width: Double { widths.reduce(0, +) }
+    var height: Double { heights.reduce(0, +) + (more > 0 ? 4 + font / 0.9 * 0.8 * 1.4 : 0) }
+}
+
+private func tableGrid(_ document: TableDocument, fontSize: Double) -> Grid {
+    let rows = min(document.size.rows, TableHTML.maxPreviewRows), cols = document.size.cols
+    let widths = (0..<cols).map { Double(Int(max(16, min(document.cols?[CellAddress.columnName($0)]?.w ?? TableHTML.defaultColumnWidth, 2000)))) }
+    let heights = (0..<rows).map { max(12, min(document.rows?[String($0 + 1)]?.h ?? TableHTML.defaultRowHeight, 2000)) }
+    let headerRows = min(document.header?.rows ?? 0, rows)
+    var grid = Grid(widths: widths, heights: heights, headerRows: headerRows, font: fontSize * 0.9, lineAmount: document.grid == false ? 0 : 0.22,
+                    headerAmount: 0.09, ellipsis: true) { r, c in
+        let cell = document[CellAddress(row: r, col: c)]
+        let style = document.style(of: cell)
+        let text = TableFormat.display(cell?.v, style.fmt)
+        var result = GridCell(text: text)
+        switch cell?.v {
+        case .number?: result.anchor = "end"
+        case .bool?: result.anchor = "middle"
+        case .error?: result.anchor = "middle"; result.color = "#b00020"
+        default: break
+        }
+        if let align = style.align { result.anchor = ["left": "start", "center": "middle", "right": "end"][align] ?? result.anchor }
+        result.bold = style.b == true
+        result.italic = style.i == true
+        result.underline = style.u == true
+        result.strike = style.o == true
+        if let color = hexColor(style.color) { result.color = color }
+        result.fill = hexColor(style.fill)
+        result.fixed = cell?.fx != nil
+        result.border = style.border
+        return text.isEmpty && result.fill == nil && !result.fixed && result.border == nil ? nil : result
+    }
+    grid.more = document.size.rows - rows
+    return grid
+}
+
+private func csvGrid(_ rows: [[String]], fontSize: Double) -> Grid {
+    let font = fontSize * 0.9, cols = rows.map(\.count).max() ?? 0
+    var widths = Array(repeating: 0.0, count: cols)
+    for (r, row) in rows.enumerated() {
+        for (c, value) in row.enumerated() { widths[c] = max(widths[c], measured(value, size: font, weight: r == 0 ? 650 : 400)) }
+    }
+    return Grid(widths: widths.map { ($0 + 13).rounded() }, heights: Array(repeating: (font * 1.3 + 5).rounded(), count: rows.count),
+                headerRows: rows.isEmpty ? 0 : 1, font: font, lineAmount: 0.25, headerAmount: 0.08, ellipsis: false) { r, c in
+        guard rows.indices.contains(r), rows[r].indices.contains(c), !rows[r][c].isEmpty else { return nil }
+        return GridCell(text: rows[r][c])
+    }
+}
+
+private func borderStroke(_ line: BorderLine?) -> (width: Double, color: String, dash: String)? {
+    guard let line, let w = line.w, w > 0 else { return nil }
+    let style = line.style ?? "solid"
+    let width = style == "double" ? 3.0 : Double(min(max(w, 1), 3))
+    let dash = style == "dashed" ? " stroke-dasharray=\"\(n(width * 3)) \(n(width * 2))\"" : style == "dotted" ? " stroke-dasharray=\"\(n(width)) \(n(width))\"" : ""
+    return (width, hexColor(line.color) ?? "#000000", dash)
+}
+
+/// A rács SVG-je a tábla saját koordinátáiban (bal felső sarok: 0, 0); csak a `view` téglalapba eső sorok és oszlopok.
+private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double, y: Double, width: Double, height: Double), id gridID: String) -> String {
+    var xs = [0.0], ys = [0.0]
+    for w in grid.widths { xs.append(xs.last! + w) }
+    for h in grid.heights { ys.append(ys.last! + h) }
+    let firstCol = max(0, (xs.firstIndex { $0 > view.x } ?? xs.count) - 1)
+    let lastCol = min(grid.widths.count - 1, (xs.firstIndex { $0 >= view.x + view.width } ?? xs.count) - 1)
+    let firstRow = max(0, (ys.firstIndex { $0 > view.y } ?? ys.count) - 1)
+    let lastRow = min(grid.heights.count - 1, (ys.firstIndex { $0 >= view.y + view.height } ?? ys.count) - 1)
+    guard firstCol <= lastCol, firstRow <= lastRow else { return moreRows(grid, ink: ink, ys: ys) }
+    var fills = "", borders = ""
+    var texts = Array(repeating: "", count: grid.widths.count)
+    let textDefaults = TextDefaults(family: staticSans, size: grid.font, color: ink)
+    if grid.headerRows > firstRow {
+        let bottom = ys[min(grid.headerRows, lastRow + 1)]
+        fills += "<rect x=\"\(n(xs[firstCol]))\" y=\"\(n(ys[firstRow]))\" width=\"\(n(xs[lastCol + 1] - xs[firstCol]))\" height=\"\(n(bottom - ys[firstRow]))\" fill=\"\(escaped(ink))\" fill-opacity=\"\(n(grid.headerAmount))\"/>"
+    }
+    for r in firstRow...lastRow {
+        let header = r < grid.headerRows
+        for c in firstCol...lastCol {
+            guard let cell = grid.cell(r, c) else { continue }
+            let x = xs[c], y = ys[r], w = grid.widths[c], h = grid.heights[r]
+            if let fill = cell.fill { fills += "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(w))\" height=\"\(n(h))\" fill=\"\(fill)\"/>" }
+            if cell.fixed { fills += "<path d=\"M\(n(x + w - 7)) \(n(y))H\(n(x + w))V\(n(y + 7))Z\" fill=\"#e39a2b\"/>" }
+            if let border = cell.border {
+                for (line, d) in [(border.top, "M\(n(x)) \(n(y))H\(n(x + w))"), (border.bottom, "M\(n(x)) \(n(y + h))H\(n(x + w))"),
+                                  (border.left, "M\(n(x)) \(n(y))V\(n(y + h))"), (border.right, "M\(n(x + w)) \(n(y))V\(n(y + h))")] {
+                    if let stroke = borderStroke(line) { borders += "<path d=\"\(d)\" stroke=\"\(stroke.color)\" stroke-width=\"\(n(stroke.width))\"\(stroke.dash)/>" }
+                }
+            }
+            guard !cell.text.isEmpty else { continue }
+            let weight = cell.bold ? 700 : header ? 650 : 400
+            let text = grid.ellipsis ? fitted(cell.text, size: grid.font, available: w - 13, weight: weight) : cell.text
+            guard !text.isEmpty else { continue }
+            let tx = cell.anchor == "end" ? x + w - 6.5 : cell.anchor == "middle" ? x + w / 2 : x + 6.5
+            var extra = ""
+            if cell.italic { extra += " font-style=\"italic\"" }
+            let decorations = [cell.underline ? "underline" : nil, cell.strike ? "line-through" : nil].compactMap { $0 }
+            if !decorations.isEmpty { extra += " text-decoration=\"\(decorations.joined(separator: " "))\"" }
+            texts[c] += plainText(text, x: tx, y: y + h / 2 + grid.font * 0.35, size: grid.font, color: cell.color ?? ink, weight: weight, anchor: cell.anchor,
+                                  extra: extra, defaults: textDefaults)
+        }
+    }
+    var lines = ""
+    if grid.lineAmount > 0 {
+        let left = xs[firstCol], right = xs[lastCol + 1], top = ys[firstRow], bottom = ys[lastRow + 1]
+        var d = ""
+        for r in firstRow...(lastRow + 1) { d += "M\(n(left)) \(n(ys[r] + 0.5))H\(n(right))" }
+        for c in firstCol...(lastCol + 1) { d += "M\(n(xs[c] + 0.5)) \(n(top))V\(n(bottom))" }
+        lines = "<path d=\"\(d)\" fill=\"none\" \(lineInk(ink, grid.lineAmount, over: paper))/>"
+    }
+    // A cellák szövege oszloponként a cella szélességére vágva (más betűvel se lógjon át a szomszédba).
+    var clipped = ""
+    for c in firstCol...lastCol where !texts[c].isEmpty {
+        let clip = "\(gridID)-c\(c)"
+        clipped += "<clipPath id=\"\(clip)\"><rect x=\"\(n(xs[c] + 1))\" y=\"\(n(ys[firstRow]))\" width=\"\(n(max(0, grid.widths[c] - 1)))\" height=\"\(n(ys[lastRow + 1] - ys[firstRow]))\"/></clipPath><g clip-path=\"url(#\(clip))\">\(texts[c])</g>"
+    }
+    return fills + lines + borders + textDefaults.group(clipped) + (lastRow == grid.heights.count - 1 ? moreRows(grid, ink: ink, ys: ys) : "")
+}
+
+private func moreRows(_ grid: Grid, ink: String, ys: [Double]) -> String {
+    guard grid.more > 0 else { return "" }
+    let size = grid.font / 0.9 * 0.8
+    return plainText("… további \(grid.more) sor", x: 0, y: ys.last! + 4 + size * 1.1, size: size, color: ink, extra: " fill-opacity=\"0.7\"")
+}
+
+// MARK: - Szöveg- és kódfájl
+
+/// Egyenközű szöveg tördelése (white-space: pre-wrap, overflow-wrap: anywhere): szóhatáron, ha kell, betűnél.
+private func monoRows(_ line: [Character], columns: Int) -> [Range<Int>] {
+    guard line.count > columns, columns > 0 else { return [0..<line.count] }
+    var rows: [Range<Int>] = [], start = 0
+    while line.count - start > columns {
+        var end = start + columns
+        // A szóköz a sor végén „lóg”: a törés a sor utolsó szóköze után.
+        if let space = (start..<min(line.count, end + 1)).last(where: { line[$0] == " " || line[$0] == "\t" }), space > start {
+            end = space + 1
+            while end < line.count, line[end] == " " { end += 1 }
+        }
+        rows.append(start..<end)
+        start = end
+    }
+    rows.append(start..<line.count)
+    return rows
+}
+
+/// Kódfájl, sima szöveg: egyenközű sorok, a kódnál a szakaszok színével (CodeHighlight.colourRules párja).
+private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Double, top: Double, width: Double,
+                         size: Double, lineHeight: Double, ink: String, from viewTop: Double, to viewBottom: Double,
+                         family: String = staticMono, advance: Double = monoAdvance) -> (svg: String, height: Double) {
+    let columns = max(1, Int(width / (size * advance)))
+    // Csak annyi forrássor kell, amennyi a látható részig ér (a tördelés csak növeli a sorok számát).
+    let needed = Int(viewBottom / lineHeight) + 2
+    var prefixEnd = text.startIndex, count = 0
+    while count < needed, let newline = text[prefixEnd...].firstIndex(of: "\n") { prefixEnd = text.index(after: newline); count += 1 }
+    let source = count < needed ? text : String(text[..<prefixEnd])
+    // Betűnkénti színkategória (a szakaszok bájttartományai a betűkre vetítve).
+    var kinds: [CodeTokenKind?] = []
+    let characters = Array(source)
+    if colored, let tokens = CodeHighlight.tokens(source, ext: ext) {
+        kinds = Array(repeating: nil, count: characters.count)
+        var offsets: [Int] = [], offset = 0
+        offsets.reserveCapacity(characters.count)
+        for character in characters { offsets.append(offset); offset += character.utf8.count }
+        var index = 0
+        for token in tokens where token.range.lowerBound < CodeHighlight.colouredLimit {
+            while index < offsets.count, offsets[index] < token.range.lowerBound { index += 1 }
+            var at = index
+            while at < offsets.count, offsets[at] < token.range.upperBound { kinds[at] = token.kind; at += 1 }
+        }
+    }
+    func color(_ kind: CodeTokenKind?) -> String {
+        switch kind {
+        case .comment?, .punctuation?, nil: return ink
+        case .string?: return oklabMix(ink, 0.35, "#2f9e44") ?? ink
+        case .number?: return oklabMix(ink, 0.35, "#e8750a") ?? ink
+        case .keyword?: return oklabMix(ink, 0.35, "#d6336c") ?? ink
+        case .name?: return oklabMix(ink, 0.35, "#1c7ed6") ?? ink
+        case .type?: return oklabMix(ink, 0.35, "#0c9aa6") ?? ink
+        case .function?: return oklabMix(ink, 0.35, "#7950f2") ?? ink
+        }
+    }
+    var output = "", y = 0.0
+    var lineStart = 0
+    var breaks = characters.indices.filter { characters[$0] == "\n" }
+    breaks.append(characters.count)
+    for index in breaks {
+        let line = Array(characters[lineStart..<index])
+        for range in monoRows(line, columns: columns) {
+            defer { y += lineHeight }
+            guard y + lineHeight > viewTop, y < viewBottom, !range.isEmpty else { continue }
+            var spans = "", piece = "", current: CodeTokenKind?? = .none
+            func flush() {
+                guard !piece.isEmpty, let kind = current else { return }
+                let text = escaped(piece.replacingOccurrences(of: "\t", with: "    "))
+                if kind == nil { spans += text }
+                else {
+                    let extra = kind == .comment ? " fill-opacity=\"0.55\" font-style=\"italic\"" : kind == .punctuation ? " fill-opacity=\"0.65\"" : ""
+                    spans += "<tspan fill=\"\(color(kind))\"\(extra)>\(text)</tspan>"
+                }
+                piece = ""
+            }
+            for at in range {
+                let kind = kinds.isEmpty ? nil : kinds[lineStart + at]
+                if current == nil || current! != kind { flush(); current = .some(kind) }
+                piece.append(line[at])
+            }
+            flush()
+            let baseline = top + y + lineHeight / 2 + size * 0.35
+            output += "<text x=\"\(n(left))\" y=\"\(n(baseline))\">\(spans)</text>"
+        }
+        lineStart = index + 1
+        if y > viewBottom { break }
+    }
+    return (TextDefaults(family: family, size: size, color: ink).group(output), y)
+}
+
+// MARK: - A fájldoboz
+
+/// Fájlt tároló objektum önálló SVG-ben (Rendering.swift fileBox párja): felül a fájlnév, középen a tartalom, alul a
+/// link és a megjegyzés. `chrome`: a doboz felülete (árnyék, kitöltés), `framed`: a keret.
+func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String, text: String?, chrome: String, framed: String,
+                   publicMark: String, graphics: VisualTheme.Graphics?, darkPage: Bool) -> String {
+    let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
+    let width = node.width, height = node.height
+    let paper = paperKind(node, graphics)
+    let ink = paper != nil ? (node.paperInk ?? node.textColor) : node.textColor
+    let surface = hexColor(node.fill)
+    let id = escaped(node.id)
+    var output = chrome + publicMark
+    // Fájlnév a doboz felett (a letöltés linkje).
+    if file.showFilename != false {
+        let name = file.displayName(image: node.isImage)
+        let shown = fitted(name, size: 13, available: max(10, width - 8 - 14.3 - 5))
+        let total = 14.3 + 5 + measured(shown, size: 13)
+        let start = node.position.x - total / 2, middle = top - 15
+        output += "<a href=\"\(escaped(download))\" aria-label=\"Letöltés · \(escaped(name))\">"
+            + staticIcon("package", x: start, y: middle - 7.15, size: 14.3, color: node.textColor)
+            + plainText(shown, x: start + 19.3, y: middle + 4.5, size: 13, color: node.textColor) + "</a>"
+    }
+    let clipID = "file-clip-" + id
+    switch node.root {
+    case "image":
+        output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(left))\" y=\"\(n(top))\" width=\"\(n(width))\" height=\"\(n(height))\" rx=\"5\"/></clipPath>"
+            + "<image href=\"\(escaped(url))\" x=\"\(n(left))\" y=\"\(n(top))\" width=\"\(n(max(1, width)))\" height=\"\(n(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(clipID))\"/>"
+    case "audio":
+        // Lejátszó (app.css .node-audio): gomb, csúszka, alatta az idő; a sor középre zárva, legfeljebb 246 px széles.
+        let style = controlStyle(dark: darkPage)
+        let rowWidth = min(246.4, max(60, width - 16)), x = node.position.x - rowWidth / 2, y = top + 8
+        output += "<rect x=\"\(n(x + 0.5))\" y=\"\(n(y + 0.5))\" width=\"33\" height=\"37\" rx=\"7\" fill=\"\(style.fill)\" stroke=\"\(style.line)\"/>"
+            + staticIcon("play", x: x + 9.08, y: y + 11.08, size: 15.84, color: style.ink)
+        let trackLeft = x + 42, trackRight = x + rowWidth, middle = y + 19
+        if trackRight > trackLeft + 16 {
+            output += "<rect x=\"\(n(trackLeft + 0.5))\" y=\"\(n(middle - 3.5))\" width=\"\(n(trackRight - trackLeft - 1))\" height=\"7\" rx=\"3.5\" fill=\"\(mixedColor(ink, 0.08, surface ?? "#ffffff") ?? "none")\" \(lineInk(ink, 0.45, over: surface))/>"
+                + "<circle cx=\"\(n(trackLeft + 8))\" cy=\"\(n(middle))\" r=\"8\" fill=\"\(style.accent)\"/>"
+        }
+        output += plainText("0:00", x: node.position.x, y: y + 42 + 8.15 + 11.667 * 0.35, size: 11.667, color: ink, anchor: "middle")
+    case "text":
+        let fontSize = node.fontSize
+        let grid = node.type == "table" || node.type == "csv"
+        // .node-note: 8 px a doboz belső margója, utána a jegyzet saját belső margója.
+        let notebook = paper == "notebook"
+        let pad = notebook ? (top: 10.0, right: 14.0, bottom: 10.0, left: 46.0) : (top: 8.0, right: grid ? 10.0 : 20.0, bottom: 8.0, left: 10.0)
+        let box = (x: left + 8, y: top + 8, width: max(0, width - 16), height: max(0, height - 16))
+        let inner = (width: max(10, box.width - pad.left - pad.right), height: max(0, box.height - pad.top - pad.bottom))
+        let ext = (file.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
+        var body = "", contentWidth = inner.width, contentHeight = 0.0
+        let scroll = node.scroll ?? Point(x: 0, y: 0)
+        // A görgetés a tartalom méretéhez szorítva (mint a böngésző).
+        func clamp(_ total: Double, _ room: Double, _ value: Double) -> Double { max(0, min(value, total - room)) }
+        if node.contentFit == true, let fit = staticFittedTable(node, text: text, ink: ink, surface: surface) {
+            output += fit
+        } else if let text {
+            let preview = String(text.prefix(filePreviewLimit))
+            switch node.type {
+            case "table", "csv":
+                let made: Grid?
+                if node.type == "table" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize) } }
+                else { made = csvGrid(parseCSV(preview, separator: TableCSV.detectSeparator(preview, ext: ext)), fontSize: fontSize) }
+                if let made {
+                    contentWidth = made.width + 1
+                    contentHeight = made.height + 1
+                    let sx = clamp(contentWidth + pad.left + pad.right, box.width, scroll.x), sy = clamp(contentHeight + pad.top + pad.bottom, box.height, scroll.y)
+                    let view = (x: sx - pad.left, y: sy - pad.top, width: box.width, height: box.height)
+                    body = "<g transform=\"translate(\(n(box.x + pad.left - sx)) \(n(box.y + pad.top - sy)))\">" + gridSVG(made, ink: ink, paper: surface, view: view, id: "grid-" + id) + "</g>"
+                } else {
+                    body = plainText("A táblázat nem olvasható.", x: box.x + pad.left, y: box.y + pad.top + 14, size: fontSize, color: ink, extra: " fill-opacity=\"0.6\"")
+                }
+            case "code":
+                let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : codeLineFactor)
+                let sy = max(0, scroll.y)
+                let mono = monoTextSVG(preview, ext: ext, colored: CodeHighlight.supports(ext), left: 0, top: 0, width: inner.width, size: size,
+                                       lineHeight: step, ink: ink, from: sy - pad.top, to: sy - pad.top + box.height)
+                body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
+            default:
+                if ext == "md" || ext == "markdown" {
+                    let size = notebook ? fontSize : 14, line = notebook ? fontSize * 1.6 : 20
+                    let sy = max(0, scroll.y)
+                    let layout = markdownLayout(preview, width: inner.width, size: size, lineHeight: { max(line, $0 * 1.2) }, blockGap: 0, blankLine: line,
+                                                headingScale: browserHeading, codePadding: notebook ? 0 : 12, maxHeight: sy + box.height, listEnds: true)
+                    let visible = layout.lines.filter { $0.top + $0.height > sy - pad.top && $0.top < sy + box.height }
+                    let codeFill = mixedColor(ink, 0.06, surface ?? "#ffffff")
+                    body = "<g transform=\"translate(0 \(n(-sy)))\">" + markdownSVG(visible, left: box.x + pad.left, top: box.y + pad.top, width: inner.width,
+                                                                                          align: .left, color: ink, codeFill: codeFill) + "</g>"
+                } else {
+                    let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : 1.4)
+                    let sy = max(0, scroll.y)
+                    let mono = monoTextSVG(preview, ext: ext, colored: false, left: 0, top: 0, width: inner.width, size: size, lineHeight: step, ink: ink,
+                                           from: sy - pad.top, to: sy - pad.top + box.height, family: staticPlainMono, advance: plainMonoAdvance)
+                    body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
+                }
+            }
+        } else {
+            body = plainText("…", x: box.x + pad.left, y: box.y + pad.top + 14, size: fontSize, color: ink, extra: " fill-opacity=\"0.6\"")
+        }
+        if notebook {
+            // Füzetlap: a sorvonalak a jegyzet tartalomterületén (app.css .paper-notebook .node-note).
+            let pitch = 1.6 * fontSize, rule = graphics?.paper?.rule ?? "#9cc3e6"
+            var d = "", y = box.y + pad.top + 2.5 + 0.36 * fontSize - pitch / 2 + pitch - 0.5 - max(0, scroll.y).truncatingRemainder(dividingBy: pitch)
+            while y < box.y + box.height { if y > box.y { d += "M\(n(box.x + pad.left)) \(n(y))H\(n(box.x + box.width - pad.right))" }; y += pitch }
+            if !d.isEmpty { body = "<path d=\"\(d)\" stroke=\"\(escaped(rule))\" stroke-width=\"1\"/>" + body }
+        }
+        _ = contentWidth; _ = contentHeight
+        if !body.isEmpty {
+            output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(box.width))\" height=\"\(n(box.height))\" rx=\"7\"/></clipPath>"
+                + "<g clip-path=\"url(#\(clipID))\">\(body)</g>"
+        }
+    default:
+        // Dokumentum: ikon, kiterjesztés és a Letöltés gomb a doboz közepén (app.css .node-document).
+        let ext = ((file.filename ?? file.asset) as NSString).pathExtension.uppercased()
+        // A gomb (.node-download.button): 4 px belső margó, csomag ikon, 5 px köz, a felirat 13,6 px-es.
+        let style = controlStyle(dark: darkPage)
+        let buttonWidth = 4 + 14.96 + 5 + measured("Letöltés", size: 13.6) + 4, buttonHeight = 34.0
+        let block = 32 + 2 + 19.6 + 6 + buttonHeight
+        let y = node.position.y - block / 2, buttonTop = y + 59.6, buttonLeft = node.position.x - buttonWidth / 2
+        output += staticIcon("package", x: node.position.x - 16, y: y, size: 32, color: ink, opacity: 0.8)
+            + plainText(ext, x: node.position.x, y: y + 34 + 9.8 + 14 * 0.35, size: 14, color: ink, weight: 700, anchor: "middle")
+            + "<a href=\"\(escaped(download))\" aria-label=\"Letöltés · \(escaped(file.displayName(image: false)))\">"
+            + "<rect x=\"\(n(buttonLeft + 0.5))\" y=\"\(n(buttonTop + 0.5))\" width=\"\(n(buttonWidth - 1))\" height=\"\(n(buttonHeight - 1))\" rx=\"7\" fill=\"\(style.fill)\" stroke=\"\(style.line)\"/>"
+            + staticIcon("package", x: buttonLeft + 4, y: buttonTop + 17 - 7.48, size: 14.96, color: style.ink)
+            + plainText("Letöltés", x: buttonLeft + 4 + 14.96 + 5, y: buttonTop + 17 + 13.6 * 0.35, size: 13.6, color: style.ink) + "</a>"
+    }
+    return output + framed + staticBelow(node, top: top + height, includeLink: true)
+}
+
+/// A felület gombjainak színe (app.css .button, :root / sötét mód: --line, --ink, --accent): a szerkesztőben az oldal
+/// módja (világos / sötét) adja, itt a munkalap hátterének sötétsége.
+private func controlStyle(dark: Bool) -> (fill: String, line: String, ink: String, accent: String) {
+    return dark ? ("#253140", "#49596d", "#e4ecf7", "#a7b8ff") : ("#ffffff", "#d8e2ef", "#202d41", "#304ccc")
+}
+
+/// „Tartalom a dobozhoz” táblázat és CSV (fittedTable párja): a tábla egyenletesen nagyítva, a doboz bal felső sarkától
+/// 20 / 18 px-re, a tábla méretére vágva.
+private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface: String?) -> String? {
+    guard let text else { return nil }
+    let document: TableDocument
+    switch node.type {
+    case "table":
+        guard let decoded = try? TableDocument.decode(Data(text.utf8)) else { return nil }
+        document = decoded
+    case "csv":
+        let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
+        guard let grid = csvGridDocument(text, ext: ext) else { return nil }
+        document = grid
+    default:
+        return nil
+    }
+    let size = TableHTML.size(document), width = size.width + 1, height = size.height + 1
+    let scale = max(0.05, min(8, (node.width - 50) / width, (node.height - 36) / height))
+    let x = node.position.x - node.width / 2 + 20, y = node.position.y - node.height / 2 + 18
+    let grid = tableGrid(document, fontSize: node.fontSize)
+    let clip = "fit-clip-" + escaped(node.id)
+    return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) scale(\(number(scale)))\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
+        + gridSVG(grid, ink: ink, paper: surface, view: (0, 0, width, height), id: "fit-" + escaped(node.id)) + "</g></g>"
+}
+
+// MARK: - Grafikon (Public/chart.js párja)
+
+private enum ChartValue { case number(Double), text(String), bool(Bool), empty }
+
+private func chartRows(_ source: Idea, text: String) -> [[ChartValue]]? {
+    if source.type == "table" {
+        guard let document = try? TableDocument.decode(Data(text.utf8)) else { return nil }
+        return (0..<document.size.rows).map { r in
+            (0..<document.size.cols).map { c in
+                switch document[CellAddress(row: r, col: c)]?.v {
+                case .number(let value)?: .number(value)
+                case .text(let value)?: .text(value)
+                case .bool(let value)?: .bool(value)
+                default: .empty
+                }
+            }
+        }
+    }
+    let part = String(text.prefix(2_000_000))
+    let ext = (source.file?.filename ?? source.file?.asset ?? "").split(separator: ".").last.map(String.init) ?? ""
+    return csvEditorRows(part, separator: TableCSV.detectSeparator(part, ext: ext)).map { $0.map { .text($0) } }
+}
+
+private func jsString(_ value: Double) -> String {
+    if value == value.rounded(), abs(value) < 1e21 { return String(Int64(value)) }
+    return "\(value)"
+}
+
+private func chartText(_ value: ChartValue) -> String {
+    switch value {
+    case .number(let v): jsString(v)
+    case .text(let t): t
+    case .bool(let b): b ? "true" : "false"
+    case .empty: ""
+    }
+}
+
+private func filled(_ value: ChartValue?) -> Bool {
+    switch value {
+    case nil, .empty?: false
+    case .text(let t)?: !t.isEmpty
+    default: true
+    }
+}
+
+/// Szám a cellából: magyar és angol írásmóddal is (chart.js toNumber).
+private func chartNumber(_ value: ChartValue?) -> Double? {
+    switch value {
+    case .number(let v)?: return v.isFinite ? v : nil
+    case .text(let source)?:
+        var text = source.filter { !$0.isWhitespace && $0 != "\u{00A0}" && $0 != "\u{202F}" }
+        guard !text.isEmpty else { return nil }
+        if text.hasSuffix("%") { text.removeLast() }
+        let body = text.drop { $0 == "-" || $0 == "+" }
+        guard text.count - body.count <= 1, !body.isEmpty, body.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "." || $0 == ",") }),
+              body.contains(where: \.isNumber) else { return nil }
+        let dots = text.filter { $0 == "." }.count, commas = text.filter { $0 == "," }.count
+        if dots > 0 && commas > 0 {
+            let decimal: Character = text.lastIndex(of: ".")! > text.lastIndex(of: ",")! ? "." : ","
+            text = text.filter { $0 != (decimal == "." ? "," : ".") }
+            if text.filter({ $0 == decimal }).count > 1 { return nil }
+            text = text.replacingOccurrences(of: String(decimal), with: ".")
+        } else if commas == 1 { text = text.replacingOccurrences(of: ",", with: ".") }
+        else if commas > 1 { text = text.replacingOccurrences(of: ",", with: "") }
+        else if dots > 1 { text = text.replacingOccurrences(of: ".", with: "") }
+        if text.hasPrefix("+") { text.removeFirst() }
+        guard let number = Double(text), number.isFinite else { return nil }
+        return number
+    default: return nil
+    }
+}
+
+/// Magyar számformátum (Intl.NumberFormat("hu-HU")): nem törhető szóközzel tagolva (öt jegytől), tizedesvessző.
+func huNumber(_ value: Double, digits: Int = 2) -> String {
+    let factor = pow(10, Double(digits))
+    let rounded = (abs(value) * factor).rounded(.toNearestOrAwayFromZero) / factor
+    let negative = value < 0 && rounded > 0
+    let whole = rounded.rounded(.down)
+    var fraction = String(format: "%.\(digits)f", rounded - whole).dropFirst(2).description
+    while fraction.hasSuffix("0") { fraction.removeLast() }
+    var integer = String(Int64(whole))
+    if integer.count >= 5 {
+        var grouped = ""
+        for (index, character) in integer.reversed().enumerated() {
+            if index > 0 && index % 3 == 0 { grouped.append("\u{00A0}") }
+            grouped.append(character)
+        }
+        integer = String(grouped.reversed())
+    }
+    return (negative ? "-" : "") + integer + (fraction.isEmpty ? "" : "," + fraction)
+}
+
+/// Rövid alak (Intl compact): E, M, Mrd, B.
+private func huCompact(_ value: Double) -> String {
+    let units: [(Double, String)] = [(1e12, "B"), (1e9, "Mrd"), (1e6, "M"), (1e3, "E")]
+    for (size, unit) in units where abs(value) >= size {
+        return huNumber(value / size, digits: 1) + "\u{00A0}" + unit
+    }
+    return huNumber(value, digits: 1)
+}
+
+private let chartPalette = (light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
+                            dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"])
+
+/// d3-array tickSpec / ticks / tickIncrement és a lineáris skála nice() párja.
+private func tickSpec(_ start: Double, _ stop: Double, _ count: Double) -> (Double, Double, Double) {
+    let step = (stop - start) / max(0, count), power = floor(log10(step)), error = step / pow(10, power)
+    let factor: Double = error >= sqrt(50) ? 10 : error >= sqrt(10) ? 5 : error >= sqrt(2) ? 2 : 1
+    var i1: Double, i2: Double, inc: Double
+    if power < 0 {
+        inc = pow(10, -power) / factor
+        i1 = (start * inc).rounded(); i2 = (stop * inc).rounded()
+        if i1 / inc < start { i1 += 1 }
+        if i2 / inc > stop { i2 -= 1 }
+        inc = -inc
+    } else {
+        inc = pow(10, power) * factor
+        i1 = (start / inc).rounded(); i2 = (stop / inc).rounded()
+        if i1 * inc < start { i1 += 1 }
+        if i2 * inc > stop { i2 -= 1 }
+    }
+    if i2 < i1 && 0.5 <= count && count < 2 { return tickSpec(start, stop, count * 2) }
+    return (i1, i2, inc)
+}
+
+private func ticks(_ start: Double, _ stop: Double, _ count: Double) -> [Double] {
+    guard count > 0 else { return [] }
+    if start == stop { return [start] }
+    let (i1, i2, inc) = tickSpec(start, stop, count)
+    guard i2 >= i1 else { return [] }
+    return (0...Int(i2 - i1)).map { inc < 0 ? (i1 + Double($0)) / -inc : (i1 + Double($0)) * inc }
+}
+
+private func niceDomain(_ low: Double, _ high: Double, _ count: Double) -> (Double, Double) {
+    var start = low, stop = high, previous: Double?
+    for _ in 0..<10 {
+        let step = tickSpec(start, stop, count).2
+        if step == previous { return (start, stop) }
+        if step > 0 { start = floor(start / step) * step; stop = ceil(stop / step) * step }
+        else if step < 0 { start = ceil(start * step) / step; stop = floor(stop * step) / step }
+        else { break }
+        previous = step
+    }
+    return (start, stop)
+}
+
+private func r2(_ value: Double) -> String { n((value * 100).rounded() / 100) }
+private func chartWidth(_ text: String, _ size: Double = 11) -> Double { Double(text.count) * size * 0.56 }
+private func chartFit(_ text: String, _ width: Double, _ size: Double = 11) -> String {
+    let room = max(1, Int(floor(width / (size * 0.56))))
+    return text.count <= room ? text : room < 3 ? "" : String(text.prefix(room - 1)) + "…"
+}
+
+/// A grafikon SVG-je (chart.js chartSVG): `width` × `height` méretű beágyazott `<svg>`, a tinta a doboz szövegszíne.
+private func chartSVG(_ rows: [[ChartValue]]?, _ chart: ChartSettings, width rawWidth: Double, height rawHeight: Double,
+                      ink: String, surface: String?, dark: Bool) -> String {
+    let width = max(40, rawWidth.rounded()), height = max(30, rawHeight.rounded())
+    let separator = surface ?? (dark ? "#1a1a19" : "#ffffff")
+    func wrap(_ inner: String, _ label: String) -> String {
+        "<svg width=\"\(n(width))\" height=\"\(n(height))\" viewBox=\"0 0 \(n(width)) \(n(height))\" role=\"img\" aria-label=\"\(escaped(label))\" font-family=\"\(staticSans)\">\(inner)</svg>"
+    }
+    func message(_ text: String) -> String {
+        wrap("<text x=\"\(r2(width / 2))\" y=\"\(r2(height / 2))\" text-anchor=\"middle\" font-size=\"12\" fill=\"\(escaped(ink))\" fill-opacity=\"0.7\">\(escaped(chartFit(text, width - 12, 12)))</text>", text)
+    }
+    guard let rows else { return message("A táblázat nem olvasható.") }
+    let kinds = ["bar": "Oszlop", "line": "Vonal", "pie": "Kör", "scatter": "Pont"]
+    let kind = kinds[chart.kind] != nil ? chart.kind : "bar"
+    let scatter = kind == "scatter"
+    // Oszlopok (chartColumns).
+    let header = chart.header != false && rows.count > 1
+    let body = (header ? Array(rows.dropFirst()) : rows).filter { $0.contains(where: filled) }
+    let count = rows.prefix(5000).map(\.count).max() ?? 0
+    struct Column { var index: Int; var name: String; var numeric: Bool; var used: Int }
+    var columns: [Column] = []
+    for c in 0..<count {
+        var numbers = 0, used = 0
+        for row in body where filled(c < row.count ? row[c] : nil) {
+            used += 1
+            if chartNumber(row[c]) != nil { numbers += 1 }
+        }
+        let title = header && filled(c < rows[0].count ? rows[0][c] : nil) ? chartText(rows[0][c]).trimmingCharacters(in: .whitespaces) : ""
+        var letters = "", n = c + 1
+        while n > 0 { letters = String(UnicodeScalar(UInt8(65 + (n - 1) % 26))) + letters; n = (n - 1) / 26 }
+        columns.append(Column(index: c, name: title.isEmpty ? letters : title, numeric: numbers > 0 && numbers * 2 >= used, used: used))
+    }
+    // Adatok (chartData).
+    let valid = { (index: Int) in index >= 0 && index < columns.count }
+    var labelColumn: Int? = chart.labels.flatMap { valid($0) ? $0 : nil }
+    if chart.labels == nil {
+        let numeric = columns.filter(\.numeric)
+        labelColumn = (scatter ? numeric.first : columns.first { !$0.numeric && $0.used > 0 } ?? (numeric.count > 1 ? numeric[0] : nil))?.index
+    }
+    if scatter, let label = labelColumn, !columns[label].numeric { labelColumn = columns.first(where: \.numeric)?.index }
+    let limit = kind == "pie" ? 1 : scatter ? 3 : 8
+    let chosen = (chart.values ?? []).filter { valid($0) && columns[$0].numeric && $0 != labelColumn }
+    var unique: [Int] = []
+    for index in chosen where !unique.contains(index) { unique.append(index) }
+    let valueColumns = Array((unique.isEmpty ? columns.filter { $0.numeric && $0.index != labelColumn }.map(\.index) : unique).prefix(limit))
+    let rowLimit = ["bar": 200, "pie": 200, "line": 5000, "scatter": 5000][kind] ?? 200
+    let used = Array(body.prefix(rowLimit))
+    func at(_ row: [ChartValue], _ c: Int) -> ChartValue? { c < row.count ? row[c] : nil }
+    let labels = used.enumerated().map { index, row in labelColumn.map { filled(at(row, $0)) ? chartText(row[$0]) : "" } ?? String(index + 1) }
+    let labelName = labelColumn.map { columns[$0].name } ?? ""
+    let xs: [Double?]? = scatter && labelColumn != nil ? used.map { chartNumber(at($0, labelColumn!)) } : nil
+    let series = valueColumns.map { index in (name: columns[index].name, values: used.map { chartNumber(at($0, index)) }) }
+    guard !series.isEmpty, !labels.isEmpty else { return message("Nincs ábrázolható számoszlop.") }
+    let colors = dark ? chartPalette.dark : chartPalette.light
+    let name = (kinds[kind] ?? "") + "diagram: " + series.map(\.name).joined(separator: ", ")
+    let faint = { (amount: Double) in "fill=\"\(escaped(ink))\" fill-opacity=\"\(n(amount))\"" }
+
+    if kind == "pie" {
+        let item = series[0]
+        var slices = labels.enumerated().compactMap { index, label -> (label: String, value: Double)? in
+            guard let value = item.values[index], value > 0 else { return nil }
+            return (label.isEmpty ? String(index + 1) : label, value)
+        }
+        guard !slices.isEmpty else { return message("A kördiagramhoz pozitív számok kellenek.") }
+        if slices.count > 8 {
+            let kept = Set(slices.indices.sorted { slices[$0].value > slices[$1].value }.prefix(7))
+            let rest = slices.indices.filter { !kept.contains($0) }.reduce(0) { $0 + slices[$1].value }
+            slices = slices.indices.filter { kept.contains($0) }.map { slices[$0] } + [("Egyéb", rest)]
+        }
+        let total = slices.reduce(0) { $0 + $1.value }
+        let share = { (value: Double) in huNumber(value / total * 100, digits: 1) + "%" }
+        let beside = width >= height * 1.25 && width >= 260
+        let rowHeight = 16.0, count = Double(slices.count)
+        let keyWidth = beside ? min(width * 0.5, (slices.map { chartWidth($0.label + "  " + share($0.value)) }.max() ?? 0) + 26) : width - 12
+        let keyHeight = beside ? 0 : min(count * rowHeight + 4, height * 0.45)
+        let shown = beside ? slices.count : max(0, Int(floor((keyHeight - 4) / rowHeight)))
+        let plotWidth = beside ? width - keyWidth - 8 : width, plotHeight = height - keyHeight
+        let radius = min(plotWidth, plotHeight) / 2 - 6
+        guard radius >= 12 else { return message("Kevés a hely a grafikonhoz.") }
+        var svg = "<g transform=\"translate(\(r2(plotWidth / 2)) \(r2(plotHeight / 2)))\">"
+        var angle = 0.0
+        for (index, slice) in slices.enumerated() {
+            let sweep = slice.value / total * 2 * .pi, end = angle + sweep
+            let path: String
+            if slices.count == 1 {
+                path = "M0,\(r2(-radius))A\(r2(radius)),\(r2(radius)),0,1,1,0,\(r2(radius))A\(r2(radius)),\(r2(radius)),0,1,1,0,\(r2(-radius))Z"
+            } else {
+                path = "M\(r2(radius * sin(angle))),\(r2(-radius * cos(angle)))A\(r2(radius)),\(r2(radius)),0,\(sweep > .pi ? 1 : 0),1,\(r2(radius * sin(end))),\(r2(-radius * cos(end)))L0,0Z"
+            }
+            svg += "<path d=\"\(path)\" fill=\"\(colors[index % colors.count])\" stroke=\"\(escaped(separator))\" stroke-width=\"\(slices.count > 1 ? 2 : 0)\" stroke-linejoin=\"round\"><title>\(escaped(slice.label + ": " + huNumber(slice.value) + " (" + share(slice.value) + ")"))</title></path>"
+            angle = end
+        }
+        svg += "</g>"
+        let keyX = beside ? plotWidth + 4 : 6, keyY = beside ? max(4, (height - count * rowHeight) / 2) : plotHeight + 2
+        for (index, slice) in slices.prefix(shown).enumerated() {
+            let y = keyY + Double(index) * rowHeight, percent = share(slice.value)
+            svg += "<rect x=\"\(r2(keyX))\" y=\"\(r2(y + 1))\" width=\"10\" height=\"10\" rx=\"2\" fill=\"\(colors[index % colors.count])\"/>"
+                + "<text x=\"\(r2(keyX + 14))\" y=\"\(r2(y + 10))\" font-size=\"11\" \(faint(0.85))>\(escaped(chartFit(slice.label, keyWidth - 22 - chartWidth(percent) - 8))) <tspan fill-opacity=\"0.6\">\(escaped(percent))</tspan></text>"
+        }
+        return wrap(svg, name)
+    }
+
+    // Jelmagyarázat két vagy több sorozatnál (legend).
+    var keySVG = "", keyHeight = 0.0
+    if series.count >= 2 {
+        var x = 0.0, y = 0.0
+        for (index, item) in series.enumerated() {
+            let label = chartFit(item.name, min(160, width - 8 - 18)), size = 18 + chartWidth(label) + 12
+            if x > 0 && x + size > width - 8 { x = 0; y += 16 }
+            keySVG += "<rect x=\"\(r2(x))\" y=\"\(n(y + 2))\" width=\"10\" height=\"10\" rx=\"2\" fill=\"\(colors[index])\"/>"
+                + "<text x=\"\(r2(x + 14))\" y=\"\(n(y + 11))\" font-size=\"11\" \(faint(0.85))>\(escaped(label))</text>"
+            x += size
+        }
+        keyHeight = y + 22
+    }
+    let values = series.flatMap(\.values).compactMap { $0 }
+    guard var low = values.min(), var high = values.max() else { return message("Nincs ábrázolható számoszlop.") }
+    if kind == "bar" || (low >= 0 && low < high * 0.5) { low = min(0, low) }
+    if kind == "bar" { high = max(0, high) }
+    if low == high { low -= 1; high += 1 }
+    let top = 6 + keyHeight, bottom = height - 22
+    let yCount = max(2, floor((bottom - top) / 34))
+    let domain = niceDomain(low, high, yCount)
+    let y = { (value: Double) in bottom + (value - domain.0) / (domain.1 - domain.0) * (top - bottom) }
+    let yTicks = ticks(domain.0, domain.1, yCount)
+    let big = max(abs(domain.0), abs(domain.1)) >= 10000
+    let tickText = { (value: Double) in big ? huCompact(value) : huNumber(value) }
+    let left = min(width * 0.3, (yTicks.map { chartWidth(tickText($0)) }.max() ?? 0) + 10), right = width - 8
+    guard right - left >= 30, bottom - top >= 24 else { return message("Kevés a hely a grafikonhoz.") }
+    var svg = "<g transform=\"translate(4 0)\">\(keySVG)</g>"
+    for tick in yTicks {
+        svg += "<line x1=\"\(r2(left))\" x2=\"\(r2(right))\" y1=\"\(r2(y(tick)))\" y2=\"\(r2(y(tick)))\" stroke=\"\(escaped(ink))\" stroke-opacity=\"\(tick == 0 ? "0.45" : "0.14")\"/>"
+            + "<text x=\"\(r2(left - 5))\" y=\"\(r2(y(tick) + 3.5))\" text-anchor=\"end\" font-size=\"11\" \(faint(0.7))>\(escaped(tickText(tick)))</text>"
+    }
+    func tip(_ seriesName: String, _ label: String, _ value: Double) -> String {
+        "<title>\(escaped((series.count > 1 || label.isEmpty ? seriesName + (label.isEmpty ? "" : " · ") : "") + label + ": " + huNumber(value)))</title>"
+    }
+    func axisLabel(_ x: Double, _ text: String) -> String {
+        "<text x=\"\(r2(x))\" y=\"\(n(bottom + 14))\" text-anchor=\"middle\" font-size=\"11\" \(faint(0.7))>\(escaped(text))</text>"
+    }
+    if scatter {
+        let present = (xs ?? []).compactMap { $0 }
+        guard var from = present.min(), var to = present.max() else { return message("A pontdiagram x tengelyéhez számoszlop kell.") }
+        if from == to { from -= 1; to += 1 }
+        let xCount = max(2, floor((right - left) / 70))
+        let xDomain = niceDomain(from, to, xCount)
+        let x = { (value: Double) in left + 6 + (value - xDomain.0) / (xDomain.1 - xDomain.0) * (right - left - 12) }
+        let wide = max(abs(xDomain.0), abs(xDomain.1)) >= 1_000_000
+        for tick in ticks(xDomain.0, xDomain.1, xCount) { svg += axisLabel(x(tick), wide ? huCompact(tick) : huNumber(tick)) }
+        for (s, item) in series.enumerated() {
+            for (i, value) in item.values.enumerated() {
+                guard let value, let px = xs?[i] else { continue }
+                svg += "<circle cx=\"\(r2(x(px)))\" cy=\"\(r2(y(value)))\" r=\"4\" fill=\"\(colors[s])\" fill-opacity=\"0.8\" stroke=\"\(escaped(separator))\" stroke-width=\"1\">"
+                    + tip(item.name, (labelName.isEmpty ? "x " : labelName + " ") + huNumber(px), value) + "</circle>"
+            }
+        }
+        return wrap(svg, name)
+    }
+    let total = Double(labels.count)
+    let longest = min(90, max(labels.map { chartWidth($0) }.max() ?? 0, 8))
+    let every = max(1, Int(ceil(total * (longest + 8) / (right - left))))
+    let labelRoom = (right - left) / ceil(total / Double(every)) - 6
+    if kind == "bar" {
+        let step = (right - left) / max(1, total - 0.25 + 0.24), start = left + (right - left - step * (total - 0.25)) * 0.5
+        let bandwidth = step * 0.75
+        let slot = bandwidth / Double(series.count), bar = max(1, min(24, slot - (slot > 4 ? 2 : 0)))
+        let zero = y(max(domain.0, min(0, domain.1)))
+        for (i, label) in labels.enumerated() {
+            let band = start + step * Double(i)
+            for (s, item) in series.enumerated() {
+                guard let value = item.values[i], value != 0 else { continue }
+                let bx = band + Double(s) * slot + (slot - bar) / 2, y1 = y(value)
+                let radius = min(4, bar / 2, abs(y1 - zero)), up: Double = y1 < zero ? 1 : -1
+                let d = "M\(r2(bx)),\(r2(zero))V\(r2(y1 + up * radius))Q\(r2(bx)),\(r2(y1)) \(r2(bx + radius)),\(r2(y1))H\(r2(bx + bar - radius))Q\(r2(bx + bar)),\(r2(y1)) \(r2(bx + bar)),\(r2(y1 + up * radius))V\(r2(zero))Z"
+                svg += "<path d=\"\(d)\" fill=\"\(colors[s])\">\(tip(item.name, label, value))</path>"
+            }
+            if i % every == 0 { svg += axisLabel(band + bandwidth / 2, chartFit(label, labelRoom)) }
+        }
+        return wrap(svg, name)
+    }
+    let step = (right - left) / max(1, total - 1 + 1), start = left + (right - left - step * (total - 1)) * 0.5
+    let x = { (index: Int) in start + step * Double(index) }
+    let dots = labels.count <= 60
+    for (s, item) in series.enumerated() {
+        var d = "", open = false
+        for (i, value) in item.values.enumerated() {
+            guard let value else { open = false; continue }
+            d += (open ? "L" : "M") + "\(r2(x(i))),\(r2(y(value)))"
+            open = true
+        }
+        svg += "<path d=\"\(d)\" fill=\"none\" stroke=\"\(colors[s])\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+        for (i, value) in item.values.enumerated() {
+            guard let value else { continue }
+            svg += "<circle cx=\"\(r2(x(i)))\" cy=\"\(r2(y(value)))\" r=\"\(dots ? "3.5" : "3")\" fill=\"\(colors[s])\"\(dots ? " stroke=\"\(escaped(separator))\" stroke-width=\"1.5\"" : " fill-opacity=\"0\"")>\(tip(item.name, labels[i], value))</circle>"
+        }
+    }
+    for (i, label) in labels.enumerated() where i % every == 0 { svg += axisLabel(x(i), chartFit(label, labelRoom)) }
+    return wrap(svg, name)
+}
+
+/// Grafikon doboz önálló SVG-ben (chartBox párja): a rajz a doboz tartalomterületén (8 px belső margó), alatta a megjegyzés.
+func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, chrome: String) -> String {
+    let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
+    let ink = node.textColor
+    let surface = [.free, .empty].contains(node.resolvedBackgroundMode) ? nil : hexColor(node.fill)
+    let dark = surface.map { isDarkColor($0) } ?? (hexColor(ink) != nil && !isDarkColor(ink))
+    var content: String
+    if let source {
+        let rows = sourceText.flatMap { chartRows(source, text: $0) }
+        content = chartSVG(rows, node.chart ?? ChartSettings(kind: "bar"), width: node.width - 16, height: node.height - 16, ink: ink, surface: surface, dark: dark)
+        let width = max(40, (node.width - 16).rounded()), height = max(30, (node.height - 16).rounded())
+        content = content.replacingOccurrences(of: "<svg width=", with: "<svg x=\"\(n(node.position.x - width / 2))\" y=\"\(n(node.position.y - height / 2))\" width=")
+    } else {
+        content = plainText("Köss be egy táblázatot.", x: node.position.x, y: node.position.y + 4.5, size: 14, color: ink, anchor: "middle", extra: " fill-opacity=\"0.6\"")
+    }
+    _ = left; _ = top
+    return chrome + content + staticBelow(node, top: node.position.y + node.height / 2, includeLink: false)
+}
+
+// MARK: - Ikonok beágyazása
+
+/// A felület ikonjai (Public/icons.svg) szimbólumonként, egyszer beolvasva.
+private let iconSymbols: [String: String] = {
+    let url = URL(fileURLWithPath: DirectoryConfiguration.detect().publicDirectory).appendingPathComponent("icons.svg")
+    guard let sprite = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+    var result: [String: String] = [:]
+    var rest = sprite[...]
+    while let start = rest.range(of: "<symbol id=\""), let end = rest.range(of: "</symbol>", range: start.upperBound..<rest.endIndex) {
+        let id = rest[start.upperBound...].prefix { $0 != "\"" }
+        result[String(id)] = String(rest[start.lowerBound..<end.upperBound])
+        rest = rest[end.upperBound...]
+    }
+    return result
+}()
+
+/// Önálló SVG: a `/icons.svg#név` hivatkozások helyett a fájlba ágyazott szimbólumok (`#név`).
+func inlineIcons(_ svg: String) -> String {
+    var result = svg, symbols: [String] = []
+    var names = Set<String>(), search = svg[...]
+    while let range = search.range(of: "href=\"/icons.svg#") {
+        let name = search[range.upperBound...].prefix { $0 != "\"" }
+        names.insert(String(name))
+        search = search[range.upperBound...]
+    }
+    for name in names.sorted() {
+        guard let symbol = iconSymbols[name] else { continue }
+        symbols.append(symbol)
+        result = result.replacingOccurrences(of: "href=\"/icons.svg#\(name)\"", with: "href=\"#\(name)\"")
+    }
+    if !symbols.isEmpty, let defs = result.range(of: "<defs>") { result.insert(contentsOf: symbols.joined(), at: defs.upperBound) }
+    return result
+}
+
+// MARK: - Betűszélesség
+
+/// A rendszerbetű (Macen SF Pro Text, 12 px-en Chrome-ban mérve) betűszélessége ezredem-ben 400, 600 és 700 vastagságnál. Az önálló
+/// SVG táblázatának oszlopszélességéhez és a „…”-os rövidítéshez; más betűnél a cellák szövegét az oszlop levágja.
+private let sansWidths: [Character: (Int, Int, Int)] = [
+    " ": (281, 266, 258), "!": (311, 341, 356), "\"": (478, 539, 569), "#": (630, 658, 671), "$": (630, 658, 671), "%": (925, 999, 1036),
+    "&": (711, 733, 745), "'": (297, 331, 348), "(": (382, 413, 429), ")": (382, 413, 429), "*": (472, 480, 484), "+": (630, 658, 671),
+    ",": (297, 331, 348), "-": (472, 480, 484), ".": (297, 331, 348), "/": (305, 325, 334), "0": (630, 667, 685), "1": (464, 496, 512),
+    "2": (604, 630, 643), "3": (627, 655, 669), "4": (644, 672, 687), "5": (618, 648, 664), "6": (637, 668, 684), "7": (588, 611, 623),
+    "8": (639, 675, 694), "9": (637, 668, 684), ":": (297, 331, 348), ";": (297, 331, 348), "<": (630, 658, 671), "=": (630, 658, 671),
+    ">": (630, 658, 671), "?": (513, 542, 557), "@": (918, 924, 927), "A": (674, 713, 732), "B": (657, 681, 693), "C": (716, 733, 741),
+    "D": (727, 740, 748), "E": (596, 613, 622), "F": (572, 589, 598), "G": (747, 756, 760), "H": (742, 770, 783), "I": (268, 301, 318),
+    "J": (538, 580, 601), "K": (659, 692, 709), "L": (568, 586, 595), "M": (874, 896, 907), "N": (742, 759, 768), "O": (771, 781, 787),
+    "P": (635, 661, 674), "Q": (771, 781, 787), "R": (653, 681, 694), "S": (637, 663, 675), "T": (634, 651, 660), "U": (737, 752, 760),
+    "V": (674, 706, 721), "W": (968, 996, 1009), "X": (679, 712, 729), "Y": (655, 690, 708), "Z": (662, 671, 676), "[": (382, 413, 429),
+    "\\": (305, 325, 334), "]": (382, 413, 429), "^": (630, 658, 671), "_": (546, 576, 590), "`": (500, 500, 500), "a": (552, 577, 590),
+    "b": (614, 639, 651), "c": (560, 578, 587), "d": (614, 639, 651), "e": (571, 591, 601), "f": (362, 396, 413), "g": (609, 633, 646),
+    "h": (588, 618, 632), "i": (247, 274, 287), "j": (247, 273, 287), "k": (543, 582, 602), "l": (253, 281, 295), "m": (870, 912, 932),
+    "n": (583, 613, 627), "o": (591, 610, 620), "p": (610, 635, 647), "q": (609, 635, 647), "r": (390, 423, 440), "s": (514, 543, 557),
+    "t": (363, 399, 417), "u": (583, 613, 627), "v": (542, 569, 583), "w": (774, 823, 847), "x": (524, 562, 581), "y": (543, 579, 597),
+    "z": (539, 557, 566), "{": (382, 413, 429), "|": (259, 286, 299), "}": (382, 413, 429), "~": (630, 658, 671), "á": (552, 577, 590),
+    "é": (571, 591, 601), "í": (247, 274, 287), "ó": (591, 610, 620), "ö": (591, 610, 620), "ő": (591, 610, 620), "ú": (583, 613, 627),
+    "ü": (583, 613, 627), "ű": (583, 613, 627), "Á": (674, 713, 732), "É": (596, 613, 622), "Í": (268, 301, 318), "Ó": (771, 781, 787),
+    "Ö": (771, 781, 787), "Ő": (771, 781, 787), "Ú": (737, 752, 760), "Ü": (737, 752, 760), "Ű": (737, 752, 760), "–": (583, 613, 627),
+    "—": (874, 896, 907), "…": (805, 904, 954), "•": (472, 480, 484), "€": (630, 677, 701), "„": (459, 522, 553), "”": (459, 522, 553),
+    "’": (297, 331, 348)
+]
+
+/// Egy betű szélessége em-ben a rendszerbetűvel (`weight`: 400–700, köztes vastagság arányosan).
+func sansLetter(_ letter: Character, weight: Int = 400) -> Double {
+    guard let (a, b, c) = sansWidths[letter] else { return letterWidth(letter) * 0.9 }
+    let t = Double(max(400, min(700, weight)) - 400) / 300
+    return (t <= 2.0 / 3 ? Double(a) + (Double(b) - Double(a)) * t * 1.5 : Double(b) + (Double(c) - Double(b)) * (t - 2.0 / 3) * 3) / 1000
+}
+
+/// A szöveg szélessége képpontban a rendszerbetűvel.
+func sansWidth(_ text: String, size: Double, weight: Int = 400) -> Double {
+    text.reduce(0) { $0 + sansLetter($1, weight: weight) } * size
+}

@@ -1,0 +1,93 @@
+import Foundation
+import Testing
+@testable import ThinkCore
+
+// Önálló SVG (letöltés, előnézet): a fájldobozok, a grafikon és a megjegyzések tiszta SVG-ként (StaticBoxes.swift),
+// foreignObject és stíluslap nélkül – így librsvg (főoldali kártya), Inkscape és a böngésző <img>-ként is ugyanazt rajzolja.
+
+private let at = Point(x: 0, y: 0)
+
+@Test func standaloneSVGHasNoHTMLForAnyBoxType() throws {
+    var nodes = [
+        Idea(id: "md", type: "text", file: CanvasFile(asset: "file-md", filename: "j.md"), position: at),
+        Idea(id: "txt", type: "text", file: CanvasFile(asset: "file-txt", filename: "j.txt"), position: Point(x: 300, y: 0)),
+        Idea(id: "code", type: "code", file: CanvasFile(asset: "file-js", filename: "a.js"), position: Point(x: 600, y: 0)),
+        Idea(id: "csv", type: "csv", file: CanvasFile(asset: "file-csv", filename: "a.csv"), position: Point(x: 0, y: 300)),
+        Idea(id: "table", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.tntable"), position: Point(x: 300, y: 300)),
+        Idea(id: "image", type: "image", file: CanvasFile(asset: "kep.png", filename: "kep.png"), position: Point(x: 600, y: 300)),
+        Idea(id: "audio", type: "audio", file: CanvasFile(asset: "hang.mp3", filename: "hang.mp3"), position: Point(x: 0, y: 600)),
+        Idea(id: "doc", type: "document", file: CanvasFile(asset: "leiras.pdf", filename: "leiras.pdf"), position: Point(x: 300, y: 600)),
+        Idea(id: "chart", type: "chart", text: "Megjegyzés **félkövér**", position: Point(x: 600, y: 600)),
+    ]
+    nodes[0].text = "Alatta"
+    let table = #"{"cells":{"A1":{"v":"Fejléc"},"B2":{"v":1500}},"format":"thinknodes-table","grid":true,"header":{"rows":1,"cols":0},"id":"t","size":{"cols":3,"rows":4},"styles":[{}],"version":1}"#
+    let texts = ["md": "# Cím\n\n- a\n- b", "txt": "sima szöveg", "code": "let a = 1", "csv": "a,b\n1,2", "table": table]
+    let edges = [Connection(id: "adat", source: "csv", target: ConnectionTarget(node: "chart", point: nil))]
+    let sheet = Worksheet(title: "Mind", nodes: nodes, edges: edges)
+    let svg = boardSVG(sheet, assetBase: "/projekt/lap", fileText: { texts[$0.id] })
+    #expect(!svg.contains("foreignObject") && !svg.contains("xmlns=\"http://www.w3.org/1999/xhtml\"") && !svg.contains("<style"))
+    #expect(svg.contains(">Fejléc</text>") && svg.contains(">1500</text>") && svg.contains(">sima szöveg</text>"))
+    #expect(svg.contains("<image href=\"/api/attachment/projekt/lap?inline=1&amp;name=kep%2Epng\""))
+    #expect(svg.contains(">Cím</text>") && svg.contains(">Alatta</text>") && svg.contains(">félkövér</tspan>"))
+    // Az ikonok a fájlba ágyazva (nem a szerver /icons.svg-jére hivatkozva).
+    #expect(!svg.contains("/icons.svg#") && svg.contains("<symbol id=\"package\""))
+    // A grafikon kirajzolva (oszlopok a paletta első színével).
+    #expect(svg.contains("fill=\"#2a78d6\""))
+    let parser = XMLParser(data: Data(svg.utf8))
+    #expect(parser.parse(), "Nem érvényes XML: \(parser.parserError.map(String.init(describing:)) ?? "?")")
+    // A megtekintő (interaktív) oldal továbbra is a HTML-es dobozt kapja.
+    #expect(boardSVG(sheet, noteBase: "/projekt/lap", fileText: { texts[$0.id] }).contains("foreignObject"))
+}
+
+/// A táblázat cellái: számok jobbra, a hosszú szöveg „…”-tal rövidül, a fejléc félkövér háttérrel; a szöveg oszloponként
+/// a cellára vágva; csak a dobozba eső sorok kerülnek a fájlba.
+@Test func standaloneTableDrawsVisibleCellsOnly() throws {
+    var cells: [String] = []
+    for row in 1...300 { cells.append("\"A\(row)\":{\"v\":\"sor \(row) nagyon hosszú szöveg, ami nem fér ki\"},\"B\(row)\":{\"v\":\(row)}") }
+    let table = #"{"cells":{"# + cells.joined(separator: ",") + #"},"format":"thinknodes-table","grid":true,"header":{"rows":1,"cols":0},"id":"t","size":{"cols":2,"rows":300},"styles":[{}],"version":1}"#
+    var node = Idea(id: "tb", type: "table", file: CanvasFile(asset: "file-tb", filename: "t.tntable"), position: at)
+    node.width = 300
+    node.height = 200
+    let svg = boardSVG(Worksheet(title: "Nagy", nodes: [node]), fileText: { _ in table })
+    #expect(svg.contains("font-weight=\"650\""))
+    #expect(svg.contains("text-anchor=\"end\">2</text>"))
+    #expect(svg.contains(">sor 2 ") && svg.contains("…</text>") && !svg.contains("nem fér ki"))
+    #expect(!svg.contains("sor 20 ") && svg.contains("clip-path=\"url(#grid-tb-c0)\""))
+    // Görgetve a látható sorok jönnek.
+    node.scroll = Point(x: 0, y: 24 * 100)
+    let scrolled = boardSVG(Worksheet(title: "Nagy", nodes: [node]), fileText: { _ in table })
+    #expect(scrolled.contains("sor 102 ") && !scrolled.contains("sor 2 "))
+}
+
+@Test func standaloneCodeKeepsColoursAsAttributes() throws {
+    let code = Idea(id: "code", type: "code", file: CanvasFile(asset: "file-code", filename: "adat.json"), position: at)
+    let svg = boardSVG(Worksheet(title: "Kód", nodes: [code]), fileText: { _ in "{\"a\": true}" })
+    let ink = code.textColor
+    let keyword = try #require(oklabMix(Worksheet(title: "", nodes: [code]).painted(mode: nil).nodes[0].textColor, 0.35, "#d6336c"))
+    #expect(svg.contains("<tspan fill=\"\(keyword)\">true</tspan>"), "\(ink)")
+    #expect(svg.contains("font-family=\"monospace\""))
+}
+
+@Test func colourMixesMatchCSS() {
+    #expect(mixedColor("#000000", 0.25, "#ffffff") == "#bfbfbf")
+    #expect(oklabMix("#ffffff", 1, "#000000") == "#ffffff")
+    #expect(oklabMix("#000000", 0, "#2f9e44") == "#2f9e44")
+    #expect(hexColor("#abc") == "#aabbcc" && hexColor("#AABBCCDD") == "#aabbcc" && hexColor("red") == nil)
+}
+
+/// Intl.NumberFormat("hu-HU") párja (chart.js): öt jegytől nem törhető szóközzel tagol, tizedesvessző.
+@Test func hungarianNumbersMatchIntl() {
+    #expect(huNumber(2500) == "2500")
+    #expect(huNumber(12500) == "12\u{00A0}500")
+    #expect(huNumber(-1500.456) == "-1500,46")
+    #expect(huNumber(0.125) == "0,13")
+    #expect(huNumber(1234567) == "1\u{00A0}234\u{00A0}567")
+    #expect(huNumber(12.15, digits: 1) == "12,2")
+}
+
+/// A rendszerbetű mért szélességei: a „…”-os rövidítés és a CSV oszlopszélessége ezekből számol.
+@Test func sansWidthsAreMeasured() {
+    #expect(abs(sansWidth("Hónap", size: 1000) - sansWidth("Honap", size: 1000)) < 1)
+    #expect(sansWidth("W", size: 10) > sansWidth("i", size: 10) * 3)
+    #expect(sansWidth("a", size: 12, weight: 700) > sansWidth("a", size: 12))
+}

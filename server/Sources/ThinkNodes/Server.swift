@@ -822,7 +822,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             throw Abort(.payloadTooLarge)
         }
         return try await req.application.threadPool.runIfActive {
-            CanvasMarkdownResponse(blocks: sources.map(canvasMarkdown))
+            CanvasMarkdownResponse(blocks: sources.map { canvasMarkdown($0) })
         }
     }
 

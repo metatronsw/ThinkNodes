@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-11-28 – Letöltött SVG és előnézet: minden doboz natív SVG-ként
+
+- **Hiba:** az előnézeti képeken (főoldali kártya, munkalap-előnézet) a táblázatok, a szöveg- és kódfájlok, a képek és a grafikonok hiányoztak, a letöltött SVG pedig nem egyezett a szerkesztővel: a fájldobozok és a grafikon `foreignObject`-be ágyazott HTML-ként, stíluslap nélkül kerültek a fájlba (a librsvg ezt nem rajzolja, a böngésző stílus nélkül rajzolta, a grafikon üres volt).
+- **Új rajzoló (`Sources/ThinkCore/StaticBoxes.swift`):** az önálló SVG-ben (letöltés, előnézet) minden doboz tiszta SVG. Táblázat és CSV: cellánként `<text>` a szerkesztő oszlopszélességeivel, sormagasságával, rácsával, fejlécével és cellastílusaival, „…”-os rövidítéssel, a cellaszöveg oszloponként levágva, csak a dobozba eső (mentett görgetés szerinti) sorok; „Tartalom a dobozhoz”: ugyanez skálázva. Szöveg- (.md) és kódfájl: soronként, a szerkesztő betűjével, sorközével és tördelésével, a kódszínek kiszámolt (oklab) színként. Grafikon: a `chart.js` Swift-párja (d3 skála és tengelyosztás, magyar számformátum). Kép: `<image>`; hang, dokumentum, fájlnév, link, megjegyzés: SVG-rajz és beágyazott ikon. Betűszélesség: a rendszerbetű (SF Pro Text) Chrome-ban mért táblázata.
+- **Előnézet:** a dobozok képei beágyazva (képenként 1,5 MB, összesen 6 MB alatt); a megosztott szövegfájlok is betöltődnek. A beágyazott füzetlap- és kód-CSS megszűnt (nincs rá szükség).
+- **Méret:** közös betű- és színattribútumok csoportszinten, rövid számok: a nagy táblázatos lap letöltése 360 → 335 KB; a megtekintő oldal (interaktív) HTML-es marad.
+- Tesztek: `StaticBoxesTests.swift` (új), a HTML-es elvárások átírva (RenderingTests, ExportTests, WorksheetTests); 128 Swift-teszt sikeres. Valódi Chrome-ban dobozonként összevetve a szerkesztővel (világos és sötét mód, Minimalist, WhiteBoard, nagy táblázatos lap), librsvg-vel a főoldali kártya. node-types.md („Önálló SVG”), README, TODO, BUGS, DONE frissítve.
+
 ## 2026-11-28 – Konténer húzása drága témában: húzási réteg
 
 - **Húzási réteg (`DragLayerSvg`):** drága témában (Liquid Glass, üveg) a húzott konténer a tartalmával a húzás elején egy külön, saját rétegű SVG-be kerül a vászon fölött (ugyanabban a vászonrétegben, ugyanazzal a nézettel); képkockánként csak a réteg CSS-transzformja változik, a GPU tolja, nincs újrafestés. A modell (a konténer helye is) a mozdulat végén íródik; a csoporthoz kötött vonalak a fő jelenetben maradnak. Kapcsoló: `lift` (`"layer"`, `"dom"`, `false`).
