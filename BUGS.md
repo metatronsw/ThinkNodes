@@ -50,7 +50,7 @@ Jelölés – minden tétel ezzel kezdődik:
 + A lenyíló lista zárása (kívül kattintás, Esc) Safariban kézzel nézendő.
 
 ### Fejléc- és eszköztárgombok (2026-11-27)
-+ A tömör gombok szemmel nézendők a többi témában (Blueprint, NeonGlow, WhiteBoard, Minimalist), világos és sötét módban.
++ A tömör gombok szemmel nézendők a többi témában (Blueprint, WhiteBoard, Minimalist), világos és sötét módban.
 
 ### Érintőképernyő, mobil GPU (2026-11-27)
 * Normál módban a tableten ~40 kompozitált réteg van (LowPerformance módban 11): ha lassú / villog, érintőképernyőn alapból LowPerformance, vagy nem kompozitált animációk.

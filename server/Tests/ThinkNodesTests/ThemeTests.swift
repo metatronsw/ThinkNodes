@@ -28,7 +28,8 @@ import VaporTesting
     #expect((json["nodes"] as? [[String: Any]])?.first?["fill"] as? Int == 2)
     let dark = boardSVG(reopened, mode: "dark")
     let light = boardSVG(reopened, mode: "light")
-    #expect(dark.contains("#14273a") && light.contains("#f2f7fa"))
+    // A Blueprint egymódú (csak esti): nappali kérésre is az esti színek.
+    #expect(dark.contains("#14273a") && light.contains("#14273a") && !light.contains("#f2f7fa"))
     #expect(dark.contains(#"points="-83.000,-40.000 83.000,-40.000 88.000,-35.000 "#))
     #expect(dark.contains(##"<pattern id="draft-grid" x="-12.000" y="-12.000" width="120.000" height="120.000""##))
     #expect(dark.contains(##"M0 36.000 H120.000 M36.000 0 V120.000"##))
@@ -244,16 +245,9 @@ import VaporTesting
 }
 
 @Test func themedBoxFrame() throws {
-    let theme = try #require(Themes.catalog.first { $0.name == "NeonGlow" })
-    #expect(theme.valid && theme.graphics?.frame?.width == 4)
-    var sheet = Worksheet(title: "Neon")
+    var sheet = Worksheet(title: "Keret")
     sheet.background = "@0"
-    sheet.appearance = Appearance(theme: theme.id, palette: 1)
-    sheet.nodes = [Idea(id: "box", text: "Neon", position: Point(x: 0, y: 0), fill: "@4", textColor: "@1")]
-    let svg = boardSVG(sheet, mode: "dark")
-    // A keret a doboz saját színe, a téma vastagságával; alatta háromszoros vastagságú fényudvar.
-    #expect(svg.contains(##"fill="#fe0ca9" stroke="#fe0ca9" stroke-width="4.000" fill-opacity="0.140""##))
-    #expect(svg.contains(##"class="node-halo" fill="none" stroke="#fe0ca9" stroke-width="12.000" stroke-opacity="0.280""##))
+    sheet.nodes = [Idea(id: "box", text: "Keret", position: Point(x: 0, y: 0), fill: "@4", textColor: "@1")]
     let bad = VisualTheme.Graphics.Frame(width: 40, color: "fill", fillOpacity: nil, halo: nil)
     #expect(!bad.valid)
     // Keret nélküli témában a doboz változatlan.

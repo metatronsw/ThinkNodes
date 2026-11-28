@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-11-29 – NeonGlow törölve, Blueprint csak esti
+
+- A **NeonGlow** téma megszűnt; az ezt használó munkalapok az alaptémával nyílnak meg.
+- A **Blueprint** egymódú lett: mindig az esti (sötét tervrajz) színekkel jelenik meg, nappali módban is, a letöltött SVG-ben is.
+- Egymódú témánál (Blueprint, NCurses) a szerkesztő felülete (fejléc, panelek, gombok) is a téma módját követi, nem az oldal világos / sötét beállítását.
+
 ## 2026-11-28 – NCurses: Modern paletta
 
 - Az NCurses téma új, ötödik palettája a **Modern**: mai terminálszínek a régi CGA-színek helyett (éjkék asztal és panel, narancs keret, menta kiemelés, kék kurzorsáv, levendula, türkiz, korall, mustár). A tulajdonságpanel Megjelenés csoportjában választható.

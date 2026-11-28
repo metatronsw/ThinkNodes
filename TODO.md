@@ -128,3 +128,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Forrásnézetben a ki nem férő dobozszöveg csak lemarad (buboréksúgóban látszik); görgetés vagy „…” jelzés kellene-e.
 + Safariban szemmel nézendő: a markdown forrásnézet a vásznon (SVG-sorok, színek, szóközök megtartása).
 + Safariban szemmel nézendő: a Log forrásszerkesztője (kurzor, kijelölés, magyar ékezetes bevitel, visszavonás).
+- A dobozok megjegyzése sima szöveg: böngészőben (szerkesztő, megtekintő, buboréksúgó) még nincs ellenőrizve; a tesztek átmennek.
+- Markdown további helyeken: a tulajdonságpanel „Text” mezője (forrásszerkesztő), a nagy .md fájlok külön ablakos szerkesztője.
+* A doboz szövegének vászonrajza még a régi CommonMark-elemzővel (commonmark.js + canvasMarkdown) készül: maradjon, vagy álljon át a cmark-gfm-re?
+- A lap leírásának panelmezője (MarkdownField) böngészőben még nincs kipróbálva (a 8888-as porton más munkamenet szervere futott normál módban).

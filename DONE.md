@@ -1,3 +1,7 @@
+- 2026-11-29 · NeonGlow téma törölve; a Blueprint egymódú (csak esti), egymódú témánál a szerkesztő felülete is a téma módját kapja.
+- 2026-11-28 · NCurses: új Modern paletta mai terminálszínekkel.
+- 2026-11-28 · A lap leírása GitHub-nézetben (megtekintő), a panelen formázva, kattintásra forrásszerkesztővel; a régi markdown-HTML formázó (markdownHTML, .md-lines, a Log CommonMark-tartaléka, markdownLayout) törölve, a buboréksúgó és a dobozjegyzet is GitHub-nézet.
+- 2026-11-28 · A dobozok megjegyzése (fájl-, előnézetes, grafikondoboz) sima szöveg: szerkesztő, megtekintő, buboréksúgó és letöltött SVG.
 - 2026-11-28 · A Log listájának kivonata jelek nélküli sima szöveg (mentéskor a szerver készíti), a listában legfeljebb két sor.
 - 2026-11-28 · A Log az új markdownt használja: GitHub-nézet a bejegyzésekben és hozzászólásokban, színezett forrásszerkesztő a szövegmezők helyén.
 - 2026-11-28 · Döntés: a Mermaid-támogatás (ábra a .md-ben, export, import) elvetve; a tételek kikerültek a TODO-ból, a tanulmány és a terv jelöli.

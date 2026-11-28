@@ -3,7 +3,6 @@
   "id": 3,
   "name": "Blueprint",
   "modes": [
-    "light",
     "dark"
   ],
   "palettes": [
@@ -14,7 +13,7 @@
         {
           "id": 0,
           "name": "Papír",
-          "light": "#f2f7fa",
+          "light": "#14273a",
           "dark": "#14273a"
         },
         {
@@ -26,85 +25,85 @@
         {
           "id": 2,
           "name": "Felület",
-          "light": "#e2edf4",
+          "light": "#1d384e",
           "dark": "#1d384e"
         },
         {
           "id": 3,
           "name": "Grafit",
-          "light": "#49697f",
+          "light": "#abc5d5",
           "dark": "#abc5d5"
         },
         {
           "id": 4,
           "name": "Jelzőfény",
-          "light": "#28688a",
+          "light": "#96d0ed",
           "dark": "#96d0ed"
         },
         {
           "id": 5,
           "name": "Moha",
-          "light": "#2f766d",
+          "light": "#89c5b4",
           "dark": "#89c5b4"
         },
         {
           "id": 6,
           "name": "Arany",
-          "light": "#806744",
+          "light": "#d4bc92",
           "dark": "#d4bc92"
         },
         {
           "id": 7,
           "name": "Korall",
-          "light": "#a05047",
+          "light": "#e3a49a",
           "dark": "#e3a49a"
         },
         {
           "id": 8,
           "name": "Finom árnyék",
-          "light": "#d4e0e8",
+          "light": "#304b61",
           "dark": "#304b61"
         },
         {
           "id": 9,
           "name": "Pasztell",
-          "light": "#cfe3ef",
+          "light": "#294b63",
           "dark": "#294b63"
         },
         {
           "id": 10,
           "name": "Köd",
-          "light": "#d7ebe8",
+          "light": "#234649",
           "dark": "#234649"
         },
         {
           "id": 11,
           "name": "Kék",
-          "light": "#3f73a6",
+          "light": "#92bce5",
           "dark": "#92bce5"
         },
         {
           "id": 12,
           "name": "Cián",
-          "light": "#347c94",
+          "light": "#90c9db",
           "dark": "#90c9db"
         },
         {
           "id": 13,
           "name": "Indigó",
-          "light": "#516b9e",
+          "light": "#a9bcea",
           "dark": "#a9bcea"
         },
         {
           "id": 14,
           "name": "Türkiz",
-          "light": "#377f80",
+          "light": "#8bc9c4",
           "dark": "#8bc9c4"
         },
         {
           "id": 15,
           "name": "Írisz",
-          "light": "#625f97",
+          "light": "#b7b3e3",
           "dark": "#b7b3e3"
         }
       ]

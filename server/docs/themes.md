@@ -5,7 +5,7 @@
 | Mező | Jelentés |
 |---|---|
 | `version`, `id`, `name` | Formátumverzió (1), stabil témaazonosító, megjelenített név. |
-| `modes` | `["light","dark"]`, vagy egyetlen támogatott mód. Az első az export alapértelmezése kliensmód hiányában. Elhagyható: ilyenkor `light`, és ha bármelyik színnek van `dark` változata, `dark` is. |
+| `modes` | `["light","dark"]`, vagy egyetlen támogatott mód. Az első az export alapértelmezése kliensmód hiányában. Elhagyható: ilyenkor `light`, és ha bármelyik színnek van `dark` változata, `dark` is. Egymódú témánál (pl. Blueprint, NCurses: `["dark"]`) a szerkesztő felülete (fejléc, panelek, gombok) is ezt a módot kapja, az oldal világos / sötét beállításától függetlenül. |
 | `palettes[]` | Minden paletta saját integer ID-t, nevet és 16–64 színt kap. Az ID-k a témán belül egyediek. |
 | `colors[]` | Egyedi ID 0–63 között, fantázianév és legalább egy hatjegyű `light` vagy `dark` HEX. Egyetlen változat mindkét módban használható. |
 
