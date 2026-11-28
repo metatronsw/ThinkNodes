@@ -1,7 +1,7 @@
 // A doboz nevének tördelése (Public/geometry.js nameLayout) pontosan egyezzen a szerverével (Rendering.swift nameLayout).
 // Az elvárt eredmény: Tests/Fixtures/box-names.json – a Swift-teszt (boxNamesMatchSharedFixtures) ugyanezt ellenőrzi.
 // Futtatás a server/ mappából: node Tests/Editor/box-names.mjs; a fixture újraírása (szándékos változásnál): --write.
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 import {nameLayout, nameStyle} from "../../Public/geometry.js";
 
@@ -43,5 +43,5 @@ if (process.argv.includes("--write")) {
   console.log("box-names: fixture újraírva (" + actual.length + " eset)");
 } else {
   assert.deepEqual(actual, JSON.parse(readFileSync(fixture, "utf8")));
-  console.log("box-names: " + actual.length + " eset egyezik");
+  passed("box-names: " + actual.length + " eset egyezik");
 }

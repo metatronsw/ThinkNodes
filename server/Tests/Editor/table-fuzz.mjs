@@ -3,7 +3,7 @@
 // a Swift (Tests/ThinkTableTests/FixtureTests.swift sharedFuzzFixtures) ugyanezt kell adja.
 // Futtatás: node Tests/Editor/table-fuzz.mjs        – ellenőrzi, hogy a fixture naprakész
 //           node Tests/Editor/table-fuzz.mjs --write – újragenerálja
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 import {display, general, parseInput, roundHalfAway} from "../../Public/table/table-format.js";
 import {emptyTable, setCell} from "../../Public/table/table-document.js";
@@ -81,5 +81,5 @@ if (process.argv.includes("--write")) {
   console.log("numbers-fuzz.json: " + Object.entries(cases).map(([k, v]) => k + " " + v.length).join(", "));
 } else {
   assert.equal(readFileSync(file, "utf8"), text, "a numbers-fuzz.json elavult: node Tests/Editor/table-fuzz.mjs --write");
-  console.log("table-fuzz: a fixture naprakész (" + Object.values(cases).reduce((n, v) => n + v.length, 0) + " eset)");
+  passed("table-fuzz: a fixture naprakész (" + Object.values(cases).reduce((n, v) => n + v.length, 0) + " eset)");
 }

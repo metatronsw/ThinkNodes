@@ -1,6 +1,6 @@
 // Darabolt, folytatható csomagfeltöltés (Public/package.js uploadInChunks) utánzott szerverrel és hálózati hibákkal.
 // Futtatás a server/ mappából: node Tests/Editor/package-upload.mjs
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 
 const storage = new Map();
 globalThis.localStorage = {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)),
@@ -96,4 +96,4 @@ requests = [];
 await assert.rejects(uploadInChunks({size: maximumPackage + 1, name: "óriás.zip"}, {csrf: "t"}), /4 GiB/);
 assert.equal(requests.length, 0);
 
-console.log("Passed chunked package upload: retries, lost responses, resume and expiry.");
+passed("Passed chunked package upload: retries, lost responses, resume and expiry.");

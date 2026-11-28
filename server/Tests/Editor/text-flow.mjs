@@ -2,7 +2,7 @@
 // labelLayout, textSlot) pontosan egyezzen a szerverével (Rendering.swift ideaDrawing, textSlot). Az elvárt eredmény:
 // Tests/Fixtures/text-flow.json – a Swift-teszt (textFlowMatchesSharedFixtures) ugyanezt ellenőrzi a kirajzolt SVG-n.
 // Futtatás a server/ mappából, Node 22+. A fixture újraírása (ha a tördelés szándékosan változott): --write.
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 import {runInThisContext} from "node:vm";
 
@@ -48,5 +48,5 @@ if (process.argv.includes("--write")) {
   const cases = JSON.parse(readFileSync(fixture, "utf8"));
   assert.equal(cases.length, Object.keys(setups).length, "a fixture és az esetek száma eltér (--write)");
   for (const {name, nodes, lines: expected} of cases) assert.deepStrictEqual(lines(nodes), expected, "Eltérés: " + name);
-  console.log("Passed text flow parity (" + cases.length + " cases).");
+  passed("Passed text flow parity (" + cases.length + " cases).");
 }

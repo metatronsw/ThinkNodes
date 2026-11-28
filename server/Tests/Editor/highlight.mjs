@@ -3,7 +3,7 @@
 // (highlightMatchesSharedFixtures) ugyanezt ellenőrzi. Két rész: rövid esetek a szakaszok teljes listájával, és
 // mintafájlok (Tests/Fixtures/highlight/) a szakaszok számával és ellenőrző összegével.
 // Futtatás a server/ mappából, Node 22+. A fixture újraírása (új nyelv, új eset): --write, utána a Swift-teszt dönt.
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
 const {highlightTokens, highlightHTML, supportsHighlight} = await import("../../Public/highlight/index.js");
@@ -77,5 +77,5 @@ if (process.argv.includes("--write")) {
   assert.equal(measured.cases.length, expected.cases.length, "Az esetek száma eltér: --write, majd a Swift-teszt");
   measured.cases.forEach((item, index) => assert.deepEqual(item, expected.cases[index], item.ext + ": " + JSON.stringify(item.source.slice(0, 60))));
   assert.deepEqual(measured.samples, expected.samples);
-  console.log("Passed highlight parity (" + measured.cases.length + " cases, " + measured.samples.length + " sample files).");
+  passed("Passed highlight parity (" + measured.cases.length + " cases, " + measured.samples.length + " sample files).");
 }

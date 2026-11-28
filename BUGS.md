@@ -1,18 +1,17 @@
 ## Nyitott
 
+- **JS-tesztek hibatűrő futása és a gestures.mjs átírása (2026-11-28): nyitott apróságok**
+  - A `gestures.mjs` a megszűnt tulajdonságpanel helyett a gyors eszközökön (jobb kattintás) és a vásznon szerkesztő mezőkön fut; a panel saját viselkedését vizsgáló részek (kézi bezárás, mezőszintű visszavonás, Markdown-várakozás a szövegmezőben, a csoportos kijelölés összegzője) törölve, mert a felületen már nincs megfelelőjük. A dobozszöveg átírását a teszt nem próbálja (a dobozon szerkesztő – `renderTextEditor` – a hamis DOM-ban nem vezérelhető); a betűformázást a meglévő szövegen ellenőrzi.
+  - Az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` Swift-teszt a teljes futásban ismét egyszer bukott, újrafuttatva átment.
+
+- **Rendszeraudit (2026-11-28).** Nyitott biztonsági és működési hibák, feltételekkel és kódhelyekkel: [CODEX.md](CODEX.md). A B1, B2, B3 és B6 javítva (DONE.md); nyitott: B4–B5, B7–B11, F1–F2, a négy működési hiba, a rendszerszintű 4–5. pont és a teljesítménytételek.
+  - Javasolt következő csomag: B4 (linkelőnézet: az AsyncHTTPClient `dnsOverride`-jával az ellenőrzött IP-hez kapcsolódni) és B5 (a képernyőkép-Chromium hálózat nélkül: `--proxy-server=socks5://127.0.0.1:9 --proxy-bypass-list=<-loopback>`).
+  - Utána: B7 (`.stream` törzs, jogosultság az olvasás előtt), B8 (a meglévő `TrackRateLimiter` a bejelentkezésre és a feloldásra), B9, F1 (vonásszám-korlát a kliensen, üzenetkvóta a szerveren; a pont nélküli vonás soha nem törlődik), B10, B11, F2.
+
 - **Log: biztonsági javítások és Chat → Log (2026-11-28): részben kézzel nézendő**
   - Valódi Chrome-ban kipróbálva: a csevegő „Logba” / „→ Log” kijelölése két üzenettel, új ticket (típus, cím), hozzászólás meglévő tickethez, az idézet a Log oldalon, a régi `/_naplo` 404. A Swift-tesztek zöldek (167; az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment).
   - Böngészőben nincs megnézve: a Log oldal nyilvános projekt olvasójaként (K1), a 429-es hibaüzenet megjelenése, a WebSocket újracsatlakozása fiókváltozás és kijelentkezés után (K4); Safari.
 
-- **NCurses téma (korábban ASCII; DOS / ncurses, 2026-11-28): kézzel nézendő**
-  - Valódi Chrome-ban ellenőrizve (`projects/ascii-proba`) mind a négy palettával: vászon (formánkénti keret: lekerekített egy vonal kerek sarokkal, téglalap / ellipszis / sokszög dupla; árnyék a Kiemelésen tömör, a kijelölt objektumon kisebb, 75%), más felhasználó kijelölése körbefutó szaggatott keret a színében, a kiemelés árnyéka fölött, vonalon a vonal irányába forgatva (két Chrome-példánnyal ellenőrizve); fejléc, eszköztár, jelenlévők egyforma 44 px-es sávok, fejléc, vászonpanel, gyors eszközök, jelenlévők (jobbra lent, kerettel, kis árnyékkal), kijelölt doboz kerete. Az `app.css` (v=88) és az `editor.js` (v=115) verziószáma emelve: a régi, gyorsítótárazott CSS adhatta a jelenlévők korábbi árnyékát. Safariban nincs megnézve; a tulajdonságpanel doboz-füle, a lenyíló listák, a csevegőpanel és a keresés csak a közös szabályokból kapja a stílust, külön nem néztem meg.
-  - A más felhasználók kurzorának / kijelölésének névcímkéje (pl. „Allie”) nem fix szélességű betűvel jelenik meg.
-  - Commander palettán (fekete asztal) a Kiemelés kemény árnyéka nem látszik (fekete a feketén).
-  - A próbalapon a vonalak végpontjai furcsák (kézzel írt .thnode, valószínűleg hibás vonalmezők); a témától független, nincs kivizsgálva.
-  - A saját vonal-kijelölés továbbra is a vonal alatti áttetsző sáv (nem körbefutó keret); a keret csak más felhasználó kijelölésén van.
-  - A kijelölt doboz kerete a saját felhasználó színét kapja, ha mások is jelen vannak (mint minden témában); egyedül a paletta 4-es színét.
-  - A fájl-, táblázat- és előnézeti dobozok rx 5-ös sarka megmaradt (a `boxShapeGeometry` fix értéke), és ezek egyszerű keretet kapnak, nem duplát.
-  - Swift: a téma-tesztek zöldek; a teljes készletből (159) csak az `idleHoldsCanBeTakenAndDisconnectedPeersLeave` bukik (CollaborationTests.swift:362, 366; a téma nem érinti, közben a másik munkamenet dolgozott rajta).
 
 - **YouTube-doboz (2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban ellenőrizve (`projects/Test/Youtube` a youtube worktree-ben): bélyegkép, lejátszás a dobozban, egy másik videó indítása az előzőt leállítja, bezáró gomb, vágólapról beillesztett link 16:9-es dobozként, letöltött SVG és előnézet (librsvg) beágyazott bélyegképpel. Safariban nincs megnézve (foreignObject-be tett iframe: Safariban a nagyítás / görgetés közbeni helye kérdéses).
@@ -27,7 +26,6 @@
 - **Önálló SVG natív rajza: táblázat, CSV, grafikon, szöveg- és kódfájl, kép, hang, dokumentum (2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban dobozonként összevetve a szerkesztővel (azonos nagyításon: .md, kód, CSV, táblázat, grafikon, kép, hang, dokumentum; Minimalist, a, WhiteBoard, sötét mód), és librsvg-vel (főoldali kártya). Safariban, Firefoxban, Inkscape-ben nincs megnézve.
   - Eltérések: a csúszka és a gomb rajza közelítés (a hang hossza 2026-11-28 óta a fájl fejlécéből, „0:00 / hossz”; nyers AAC-nál a kódoló bevezető mintáival kicsit hosszabb lehet); a megjegyzés címsorainak térköze egyszerűsített. Az élő szerkesztés közbeni (még el nem mentett) görgetés nem látszik, csak a mentett.
-  - A JS-teszt `Tests/Editor/gestures.mjs` bukik (`header-button` gomb: `Cannot read properties of undefined (reading 'props')`); a mostani változás nem érint JS-t, korábbi hiba, nincs kivizsgálva.
   - A `idleHoldsCanBeTakenAndDisconnectedPeersLeave` Swift-teszt egyszer bukott (időzítésfüggő), újrafuttatva átment.
 
 - **Struktúra-konténer: összecsukás; objektum mindig egymás alatt (2026-11-27): kézzel nézendő**
@@ -50,7 +48,6 @@
   - Liquid Glass témában a nagy konténer húzása a húzási réteggel (2026-11-28) Chrome-ban 55 fps (korábban 1–2 fps); az indulás és az elengedés egyszeri akadása 0,27 / 0,4 s. Safariban nincs mérve. Húzás közben a csoporthoz kötött vonalak a csoport dobozai alatt futnak.
   - A konténerből kihúzott doboz a JSON-ból is kikerül (szándékos, kétirányú); visszavonással visszaáll. Véletlen kihúzásnál ez adatvesztésnek tűnhet.
   - A dobozleíró séma (stílusmezőkkel) megszűnt (TODO).
-  - A `Tests/Editor/gestures.mjs` továbbra is elbukik (lásd lent: a panelre épülő részei).
 
 - **Telepítő szkriptek szétválasztva (2026-11-27): a szerveren kipróbálandó**
   - `update.sh`: csak `git pull` (a régi build.sh-ból); `build.sh`: csak fordít, a bináris a `.build/release/thinknodes`-ben marad; `daemon.sh`: `update.sh` + `build.sh`, és csak sikeres build után leállítás, a bináris áthelyezése a `server/thinknodes` helyre, indítás; a unit `run.sh --binary:…/server/thinknodes`-szal indít. Helyben a `run.sh` a `.build/release/thinknodes`-t indítja.
@@ -67,7 +64,6 @@
 - **A jobb oldali tulajdonságpanel megszűnt (2026-11-27, `right-mouse-pan` ág): nyitott és kézzel nézendő**
   - A panel és a jobb felső nyitó / záró gombja törölve; minden funkciója a gyors eszközökben (jobb kattintás). A korábban csak a panelen lévő mezők mezőgombok lettek (editor.js `FieldButton`: a gombon az érték vagy ikon, kattintásra lebegő réteg a mezővel; a változás a mező elhagyásakor, választásnál azonnal mentődik): betűméret, kép keretvastagsága, csomópont elforgatása és átmérője, grafikon típusa / kategóriái / értékoszlopai (+ fejlécsor kapcsoló), link célja, weboldal neve, táblázat neve; a táblázat CSV-letöltése gomb lett. A „Szerkesztés” (panelt nyitó) művelet törölve; dupla kattintás: szerkesztés a vásznon.
   - Chrome-ban ellenőrizve: a régi panel minden kezelőeleme elérhető a gyors eszközökből (doboz, konténer, kód-, szöveg-, CSV-fájl, kép, hang, dokumentum, grafikon, csomópont, táblázat). Nem volt a mérőlapon: linkes doboz, munkalaplink, egyéb (ZIP) fájl, weboldal – kézzel nézendő. Csoportos kijelölésnél a betűméret mezőgomb kézzel nézendő.
-  - **Tesztek nincsenek hozzáigazítva** (a felhasználó kérésére kihagyva): a `Tests/Editor/gestures.mjs` panelre épülő részei (`panel()`, `sidebarToggle()`, a panelen keresett gombok és mezők, kb. 50 hely) elbuknak; át kell írni a gyors eszközökre.
   - A jobb kattintásos menü (gyors eszközök, vászonmenü, lenyíló listák, lebegő mezők) gombjai is tömörek (Chrome: alfa = 1).
 
 - **Fejléc- és eszköztárgombok tömörek, ikonos vászonmenü (2026-11-27, `right-mouse-pan` ág): kézzel nézendő**

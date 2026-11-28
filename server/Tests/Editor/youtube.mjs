@@ -1,6 +1,6 @@
 // YouTube-videó felismerése a linkből (Public/youtube.js) – a közös esetek (Tests/Fixtures/youtube.json) a Swift-párral
 // (Sources/ThinkCore/YouTube.swift, youtubeLinksMatchSharedFixtures) egyezően. Futtatás a server/ mappából: node Tests/Editor/youtube.mjs
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync} from "node:fs";
 import {youtubeEmbedURL, youtubeID, youtubeThumbSize, youtubeThumbURL} from "../../Public/youtube.js";
 
@@ -12,4 +12,4 @@ assert.equal(youtubeThumbSize(321, 180), "max");
 assert.equal(youtubeThumbSize(200, 400), "max");
 assert.equal(youtubeThumbURL("projekt/lap", "dQw4w9WgXcQ", 640, 360), "/api/youtube/projekt/lap?id=dQw4w9WgXcQ&size=max");
 assert.ok(youtubeEmbedURL("dQw4w9WgXcQ").startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?"));
-console.log("youtube.mjs: ok (" + cases.length + " eset)");
+passed("youtube.mjs: ok (" + cases.length + " eset)");

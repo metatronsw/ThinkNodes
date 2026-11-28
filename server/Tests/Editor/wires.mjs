@@ -2,7 +2,7 @@
 // a szerverével (Rendering.swift): oda-vissza kötések eltolása a vonalvastagság szerint, és a vonal vége a nyílhegy
 // talpánál. Az elvárt eredmény: Tests/Fixtures/wires.json – a Swift-teszt (wirePathsMatchSharedFixtures) ugyanezt
 // ellenőrzi a kirajzolt SVG-n. Futtatás a server/ mappából, Node 22+. A fixture újraírása: --write.
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
 const {edgeGeometry, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc} = await import("../../Public/geometry.js");
@@ -59,5 +59,5 @@ if (process.argv.includes("--write")) {
   for (const item of cases) {
     assert.deepStrictEqual(paths(item).map(({id, d}) => ({id, path: tokens(d)})), item.paths, "Eltérés: " + item.name);
   }
-  console.log("Passed wire path parity (" + cases.length + " cases).");
+  passed("Passed wire path parity (" + cases.length + " cases).");
 }

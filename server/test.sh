@@ -62,12 +62,12 @@ swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests
 js_files[markdown]="canvas-markdown.mjs"
 js_files[editor]="gestures.mjs text-flow.mjs wires.mjs sketch.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs"
-swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift"
+swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
 js_files[highlight]="highlight.mjs"
 swift_files[worksheet]="ThinkNodesTests/WorksheetTests.swift"
 swift_files[collab]="ThinkNodesTests/CollaborationTests.swift"
-swift_files[access]="ThinkNodesTests/AccessTests.swift"
+swift_files[access]="ThinkNodesTests/AccessTests.swift ThinkNodesTests/AuditFixTests.swift"
 swift_files[files]="ThinkNodesTests/AttachmentTests.swift ThinkNodesTests/SharedFilesTests.swift"
 swift_files[web]="ThinkNodesTests/WebPresentationTests.swift"
 swift_files[package]="ThinkNodesTests/ProjectPackageTests.swift"
@@ -163,6 +163,10 @@ for topic in $selected; do
 done
 ((want_swift)) || { swift_all=0; swift_list=(); }
 ((want_js)) || js_list=()
+# Több témához is tartozó teszt (pl. text-flow.mjs: editor és render) csak egyszer fut: kétszer indítva a két példány
+# ugyanabba a naplófájlba írna.
+if ((${#js_list[@]})); then mapfile -t js_list < <(printf '%s\n' "${js_list[@]}" | awk '!seen[$0]++'); fi
+if ((${#swift_list[@]})); then mapfile -t swift_list < <(printf '%s\n' "${swift_list[@]}" | awk '!seen[$0]++'); fi
 
 # A Swift Testing szűrője: a fájlokban lévő @Test függvények neve.
 swift_filter=""

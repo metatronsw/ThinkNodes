@@ -1,6 +1,6 @@
 // Grafikon (Public/chart.js): számfelismerés, oszlopok és sorozatok kiválasztása, a négy diagramtípus SVG-je.
 // Futtatás a server/ mappából: node Tests/Editor/chart.mjs
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {chartData, chartSVG, darkSurface, fileRows, tableRows, toNumber} from "../../Public/chart.js";
 
 // Számok: magyar és angol írásmód, százalék; ami nem szám, az nem lesz az.
@@ -96,4 +96,4 @@ assert.deepEqual([wire.from, wire.to], [{x: 60, y: 400}, {x: 0, y: 50}]);
 // Közönséges vonal (doboz → táblázat) nem oldalközépre megy.
 wire = edgeGeometry({source: "t", target: {node: "b"}, type: "straight"}, id => placed.get(id));
 assert.notDeepEqual(wire.to, sideMidpoint(placed.get("b"), {x: 0, y: 0}));
-console.log("chart: rendben");
+passed("chart: rendben");

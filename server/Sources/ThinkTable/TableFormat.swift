@@ -155,7 +155,12 @@ public enum TableFormat {
         Double(daysFromCivil(year, month, day) + epochOffset) + Double(hour * 3600 + minute * 60 + second) / 86400
     }
 
+    /// A megjeleníthető dátumok sorszáma: 0001.01.01. … 9999.12.31. Ezen kívül (és nem véges számnál) #NUM! – a nagy
+    /// értéket a Swift Int(…) nem ábrázolná, és leállítaná a folyamatot.
+    static let dateRange: ClosedRange<Double> = -693_593...2_958_465
+
     static func date(_ serial: Double, pattern: String) -> String {
+        guard serial.isFinite, dateRange.contains(serial.rounded(.down)) else { return "#NUM!" }
         var days = Int(floor(serial))
         var seconds = Int((serial - Double(days)) * 86400 + 0.5)
         if seconds >= 86400 { days += 1; seconds -= 86400 }

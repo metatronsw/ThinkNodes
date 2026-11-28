@@ -145,7 +145,11 @@ function civilFromDays(z0) {
 export const serial = (year, month, day, hour = 0, minute = 0, second = 0) =>
   daysFromCivil(year, month, day) + epochOffset + (hour * 3600 + minute * 60 + second) / 86400;
 
+// A megjeleníthető dátumok sorszáma: 0001.01.01. … 9999.12.31.; ezen kívül #NUM! (mint a szerveren, TableFormat.swift).
+const dateRange = [-693593, 2958465];
+
 function date(value, pattern) {
+  if (!Number.isFinite(value) || Math.floor(value) < dateRange[0] || Math.floor(value) > dateRange[1]) return "#NUM!";
   let days = Math.floor(value);
   let seconds = Math.trunc((value - days) * 86400 + 0.5);
   if (seconds >= 86400) { days += 1; seconds -= 86400; }

@@ -1,6 +1,6 @@
 // Struktúra-konténer (Public/structure-boxes.js): értékek, típusszavak, generálás, párosítás, visszafelé alakítás.
 // Futtatás a server/ mappából: node Tests/Editor/structure-boxes.mjs
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
   unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable} from "../../Public/structure-boxes.js";
 import {nameLayout} from "../../Public/geometry.js?v=38";
@@ -402,4 +402,4 @@ assert.deepEqual(second.removed, []);
   assert.deepEqual([byName(next, "a").backgroundMode, byName(next, "a").italic, byName(next, "b").backgroundMode], [undefined, undefined, "empty"]);
 }
 
-console.log("structure-boxes: rendben");
+passed("structure-boxes: rendben");

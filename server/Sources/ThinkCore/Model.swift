@@ -1061,7 +1061,11 @@ package final class WorksheetStore: @unchecked Sendable {
         let member = user.map { $0.role == .editor && names.contains($0.name) } == true
         let owner = member && user?.name == projectRule.owner
         let guest = user == nil || user?.role == .guest
-        let publicProject = projectRule.guestReadable == true
+        // Kötelező belépésnél a névtelen látogató semmit sem olvashat és szerkeszthet. Itt, központilag, hogy minden
+        // művelet (fájl publikálása, lomtárba helyezése stb.) megkapja, ne csak az, amelyik külön ellenőrzi.
+        // Olvashatatlan beállításfájlnál zárva marad.
+        let anonymousBlocked = user == nil && ((try? readSettings().requireLogin) ?? true)
+        let publicProject = projectRule.guestReadable == true && !anonymousBlocked
         let readable = admin || member || publicProject
         let editable = admin || member || (guest && publicProject)
         // Jelszó csak a projekten van; az allapok és a .web prezentációk ezt öröklik.
@@ -3081,7 +3085,10 @@ extension WorksheetStore {
         access.projectHash = rootRule.passwordHash
         if !publicWeb { access.protect(rootRule.passwordHash) }
         guard access.readable else { throw Abort(user == nil ? .unauthorized : .forbidden) }
-        return WebContext(directory: presentation, policy: policy, access: access, manageable: admin || member)
+        // Kezelni (publikálni, lomtárba tenni) csak az tudja, aki a jelszavas projektet fel is oldotta (mint az olvasásnál).
+        var protected = access
+        protected.protect(rootRule.passwordHash)
+        return WebContext(directory: presentation, policy: policy, access: access, manageable: protected.canManage(unlocks: unlocks))
     }
 
     /// `size`: a doboz mérete; `live`: generálhat-e új előnézetet. Az előnézet keresési sorrendje: WebPreview.find.

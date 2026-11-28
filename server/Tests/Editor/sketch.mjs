@@ -1,7 +1,7 @@
 // Szabadkézi rajz (Public/sketch.js) – a szerkesztő és a szerver (Sources/ThinkCore/Sketch.swift) ugyanazt a remegő
 // rajzot adja. Az elvárt eredmény: Tests/Fixtures/sketch.json; a Swift-teszt (sketchMatchesSharedFixtures) ugyanezt
 // olvassa. Új eset vagy szándékos algoritmusváltozás után: node Tests/Editor/sketch.mjs --write
-import assert from "node:assert/strict";
+import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "../../Public/sketch.js";
 
@@ -36,5 +36,5 @@ if (process.argv.includes("--write")) {
   // Ugyanaz az azonosító mindig ugyanazt rajzolja, más azonosító mást.
   assert.deepStrictEqual(draw(cases[0]), draw(cases[0]));
   assert.notDeepStrictEqual(draw(cases[0]).fill, draw({...cases[0], id: "box-b"}).fill);
-  console.log("Passed sketch parity (" + saved.cases.length + " cases).");
+  passed("Passed sketch parity (" + saved.cases.length + " cases).");
 }

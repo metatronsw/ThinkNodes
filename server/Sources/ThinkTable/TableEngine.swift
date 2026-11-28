@@ -331,7 +331,9 @@ public enum TableEngine {
             if arguments.count == 2 {
                 let d = number(scalar(arguments[1], context))
                 guard case .number(let n) = d else { return d }
-                digits = n < 0 ? -floor(-n) : floor(n)
+                guard n.isFinite else { return .error("#NUM!") }
+                // ±308 fölött a 10-hatvány már nem ábrázolható; a Swift Int(…) a nagy értéknél leállítaná a folyamatot.
+                digits = max(-308, min(308, n < 0 ? -floor(-n) : floor(n)))
             }
             return checked(TableFormat.roundHalfAway(x, Int(digits)))
         case "IF":

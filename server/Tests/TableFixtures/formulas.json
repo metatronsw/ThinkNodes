@@ -392,5 +392,22 @@
    "A5": 0,
    "A6": "1/0"
   }
+ },
+ {
+  "name": "ROUND szélsőséges jegyszámmal (nem állítja le a szervert)",
+  "cells": {
+   "A1": "=ROUND(1.5;10^300)",
+   "A2": "=ROUND(1234;0-10^300)",
+   "A3": "=ROUND(0;10^300)",
+   "A4": "=ROUND(2.5;10^400)"
+  },
+  "expect": {
+   "A1": 1.5,
+   "A2": 0,
+   "A3": 0,
+   "A4": {
+    "err": "#NUM!"
+   }
+  }
  }
 ]

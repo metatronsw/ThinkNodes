@@ -293,7 +293,9 @@ function call(name, args, context) {
       if (args.length === 2) {
         const d = number(scalar(args[1], context));
         if (d.t !== "number") return d;
-        digits = Math.trunc(d.v);
+        if (!Number.isFinite(d.v)) return err("#NUM!");
+        // ±308 fölött a 10-hatvány már nem ábrázolható (a szerver motorja is így korlátoz).
+        digits = Math.max(-308, Math.min(308, Math.trunc(d.v)));
       }
       return checked(roundHalfAway(value.v, digits));
     }

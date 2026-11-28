@@ -56,8 +56,11 @@ final class FileSessions: SessionDriver, @unchecked Sendable {
 
     func updateSession(_ sessionID: SessionID, to data: SessionData, for request: Request) -> EventLoopFuture<SessionID> {
         lock.withLock {
+            // Törölt (kijelentkezett vagy lejárt) munkamenet nem éled újra: egy a kijelentkezés előtt indult kérés
+            // (pl. a jelenlét long-pollja) a végén visszaírná a régi jogosultsággal. Új munkamenet csak createSession-nel jön létre.
+            guard let current = entries[sessionID.string] else { return }
             let snapshot = data.snapshot
-            if entries[sessionID.string]?.data != snapshot {
+            if current.data != snapshot {
                 entries[sessionID.string] = Entry(data: snapshot, seen: Date())
                 scheduleFlush()
             }

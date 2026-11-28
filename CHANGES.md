@@ -1,5 +1,18 @@
 # Változások
 
+## 2026-11-28 – Rendszeraudit 1. csomag (B1, B2, B3, B6), hibatűrő JS-tesztek, gestures.mjs a gyors eszközökön
+
+- **Audit** (`CODEX.md`, új): internetbiztonsági és működési átvizsgálás; ebből javítva:
+  - **B1:** a „Megtekintéshez is szükséges bejelentkezni” kapcsoló központilag az `accessLocked`-ben; névtelen látogató a publikus projektben sem tehet fájlt publikussá és nem tehet lomtárba (`setFilePublic`, `trashTarget`, `/api/release`). A publikus fájl és a publikussá tett .web továbbra is belépés nélkül olvasható.
+  - **B2:** a jelszavas projekt .web prezentációját publikussá tenni / lomtárba tenni csak feloldás után lehet (`canManage(unlocks:)`).
+  - **B3:** kijelentkezés után egy közben futó kérés (pl. jelenlét long-poll) nem hozza létre újra a munkamenetet (`FileSessions.updateSession`).
+  - **B6:** táblázatban a `ROUND` jegyszáma ±308-ra korlátozva, a dátumformátum 0001.01.01. … 9999.12.31. között, különben #NUM! – a Swift `Int(…)` eddig leállíthatta a szervert (Swift és JS motor egyezően).
+  - A többi tétel (B4–B5, B7–B11, F1–F2, működési hibák, teljesítmény) nyitott (BUGS).
+- **Hibatűrő JS-tesztek:** `Tests/Editor/soft-assert.mjs` – a sikertelen ellenőrzés feljegyződik és a teszt fut tovább, a végén összesítés és 1-es kilépési kód; `step()` szakaszok kivétel és időtúllépés után is továbblépnek. Minden assert-es JS-teszt erre áll át.
+- **`gestures.mjs`:** 33 szakaszra bontva, a megszűnt tulajdonságpanel helyett a gyors eszközökön (jobb kattintás) és a vásznon szerkesztő mezőkön; a hamis DOM bővítve (`hasAttribute`, `contains`, típusonként több ablakfigyelő); a csak a panelhez vagy régen megszűnt gombokhoz tartozó ellenőrzések törölve.
+- **`test.sh`:** a több témához tartozó teszt csak egyszer fut (eddig négy JS-teszt kétszer, ugyanabba a naplóba); az AuditFixTests, ExportTests, StaticBoxesTests és YouTubeTests témát kapott.
+- Tesztek: `AuditFixTests.swift` (új), `TableFixtures` szélsőértékek; `test.sh --all` zöld (Swift 170; az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment). Böngészőben nincs kipróbálva. README, BUGS, DONE frissítve.
+
 ## 2026-11-28 – Log: biztonsági javítások, Log a projektcsomagban, Chat → Log, a régi napló megszűnt
 
 - **Biztonsági javítások** (`server/docs/AUDIT.md`, mind elkészült): K1 a tagok / adminok neve és a csoportok tagsága csak írási joggal megy ki; K2 kérés-korlátozás (`TrackRateLimiter`: írás 30 / perc 10-es löket, saját állapot 120 / perc, 429; WebSocket legfeljebb 1 feliratkozás / mp késleltetve, 50 projekt); K3 1 MB / ticket; K4 jog- és fiókváltozáskor (`Collaboration.onAccessChange`) bomlanak az élő Log-kapcsolatok, kijelentkezéskor a munkamenetéi; A1 `nosniff`; A2 a `.log` almappái és a `.log-inbox` sem lehetnek hivatkozások; A3 új fiók neve nem egyezhet Log-csoport nevével; A4 említés csak ismert névre; A5 címkeindex a lapfájlok módosítási ideje szerint (`TagIndex`); A7 csak a saját függő változás megy ki; I1 az összetett emojik megmaradnak (csak az irányváltók és a láthatatlan szóközök esnek ki); I3 `THINKNODES_PUBLIC_ORIGIN`.

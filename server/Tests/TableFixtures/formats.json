@@ -313,5 +313,40 @@
    "dec": 17
   },
   "text": "0,300000000000000"
+ },
+ {
+  "value": 1e+300,
+  "fmt": {
+   "kind": "date"
+  },
+  "text": "#NUM!"
+ },
+ {
+  "value": -1e+300,
+  "fmt": {
+   "kind": "date"
+  },
+  "text": "#NUM!"
+ },
+ {
+  "value": 2958465,
+  "fmt": {
+   "kind": "date"
+  },
+  "text": "9999.12.31."
+ },
+ {
+  "value": -693593,
+  "fmt": {
+   "kind": "date"
+  },
+  "text": "1.01.01."
+ },
+ {
+  "value": 2958466,
+  "fmt": {
+   "kind": "date"
+  },
+  "text": "#NUM!"
  }
 ]
