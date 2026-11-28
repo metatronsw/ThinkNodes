@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-11-28 – Hangdoboz: a hang hossza a letöltött SVG-ben és az előnézetben
+
+- A lejátszó ideje a szerkesztőhöz hasonlóan „0:00 / hossz” (eddig csak „0:00”). A hosszt a szerver a fájl fejlécéből olvassa, dekódolás nélkül (`Sources/ThinkCore/AudioDuration.swift`): WAV (`data` / bájtsebesség), MP3 (Xing / Info / VBRI keretszám, különben CBR bitráta, ID3v2 / ID3v1 átugorva), Ogg Vorbis és Opus (utolsó lap pozíciója), FLAC (STREAMINFO), MP4 / M4A (`mvhd`), nyers AAC (ADTS keretek). A hossz a fájltartalmakkal együtt jut a rajzolóhoz (Model `textContents`).
+- Teszt: `audioDurationsComeFromHeaders` – minden formátum egy 2,5 mp-es ffmpeg-mintán (`Tests/Fixtures/audio`, összesen ~60 KB); 129 Swift-teszt sikeres. Valódi Chrome-ban: a Minimalist és a WhiteBoard hangdoboza „0:00 / 0:01” (mint a szerkesztőben).
+
 ## 2026-11-28 – Letöltött SVG és előnézet: minden doboz natív SVG-ként
 
 - **Hiba:** az előnézeti képeken (főoldali kártya, munkalap-előnézet) a táblázatok, a szöveg- és kódfájlok, a képek és a grafikonok hiányoztak, a letöltött SVG pedig nem egyezett a szerkesztővel: a fájldobozok és a grafikon `foreignObject`-be ágyazott HTML-ként, stíluslap nélkül kerültek a fájlba (a librsvg ezt nem rajzolja, a böngésző stílus nélkül rajzolta, a grafikon üres volt).

@@ -1307,18 +1307,23 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Szövegfájl-objektumok tartalma (asset → szöveg) a vászon rendereléséhez; legfeljebb 200 KB fájlonként.
+    /// Hangdoboznál a „szöveg” a hang hossza másodpercben (AudioDuration; az önálló SVG lejátszója mutatja).
     private func textContents(_ sheet: Worksheet, url: URL, metadata: DocumentPolicy, project: WorksheetPath? = nil,
                               commonDirectory: String? = nil) -> [String: String] {
         var result: [String: String] = [:]
-        for node in sheet.nodes where node.isTextFile {
+        for node in sheet.nodes where node.isTextFile || node.root == "audio" {
             guard let source = node.file, result[source.textKey] == nil else { continue }
             let asset = source.asset
             // Közös könyvtár (Public/common): bárki olvashatja; a projekt fájljai a tulajdonos lap mappájából.
             let located: URL? = source.isCommon ? commonDirectory.flatMap { CommonLibrary.file(source, publicDirectory: $0) }
                 : source.source == nil ? try? attachments(at: url, named: asset, metadata: metadata).first
                 : project.flatMap({ source.sheet(from: $0) }).flatMap({ try? sharedFile($0, named: asset) })
-            guard let file = located,
-                  let handle = try? FileHandle(forReadingFrom: file) else { continue }
+            guard let file = located else { continue }
+            if node.root == "audio" {
+                if let seconds = AudioDuration.seconds(of: file) { result[source.textKey] = String(seconds) }
+                continue
+            }
+            guard let handle = try? FileHandle(forReadingFrom: file) else { continue }
             defer { try? handle.close() }
             // A táblázat JSON-ja csak egészben olvasható; a többi szövegfájlnak elég az eleje.
             let bytes = (try? handle.read(upToCount: node.type == "table" ? TableLimits.maxBytes : 200_000)) ?? Data()

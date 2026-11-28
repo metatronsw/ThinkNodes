@@ -1995,7 +1995,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         let graphic: String
         if let file = node.file {
             graphic = fileBox(node, file: file, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, exported: assetBase != nil,
-                              text: node.isTextFile ? fileText(node) : nil, graphics: graphics, siteHost: siteHost,
+                              text: node.isTextFile || node.root == "audio" ? fileText(node) : nil, graphics: graphics, siteHost: siteHost,
                               darkPage: darkBackground(board))
         } else if node.type == "chart" {
             graphic = chartBox(node, source: chartSources[node.id], sourceText: noteBase == nil ? chartSources[node.id].flatMap(fileText) : nil, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, graphics: graphics)

@@ -95,7 +95,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A később belépő nem látja a már meglévő filcrajzot (a szerver csak továbbít, nem tárol). Ha kell: a szobában a résztvevőnkénti utolsó filcrajz tárolása a pontkorlátig, és átadása belépéskor (mint az előadás kerete).
 
 # Önálló SVG (letöltés, előnézet; StaticBoxes.swift)
-- A hangdoboz ideje a letöltésben és az előnézetben mindig „0:00” (a szerkesztő a betöltött hang hosszát is mutatja, pl. „0:00 / 0:01”); a szerver kiolvashatná a hossz (WAV / MP3 fejléc).
 - Az előnézetbe (`/api/preview`, főoldali kártya) csak a dobozok saját képei ágyazódnak be; a közös könyvtár (`@common`) képei, az „Előnézet” doboz céllap-képe és a link / .web előnézet képe hivatkozás marad, ezért az előnézetben üres. A letöltött SVG-ben ezek is beágyazva.
 - A betűszélességek a Macen használt SF Pro Text-re mérve: Windowson (Segoe UI) és Linuxon (DejaVu Sans) a „…”-os rövidítés helye és a CSV oszlopszélessége kicsit eltér (a szöveg a cellából nem lóg ki). Ha kell, betűcsaládonként külön mérés.
 - A megjegyzésben (doboz alatt) a címsorok térköze egyszerűsített (a böngésző h1–h6 margói helyett a bekezdésé).

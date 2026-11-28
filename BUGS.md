@@ -2,7 +2,7 @@
 
 - **Önálló SVG natív rajza: táblázat, CSV, grafikon, szöveg- és kódfájl, kép, hang, dokumentum (2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban dobozonként összevetve a szerkesztővel (azonos nagyításon: .md, kód, CSV, táblázat, grafikon, kép, hang, dokumentum; Minimalist, a, WhiteBoard, sötét mód), és librsvg-vel (főoldali kártya). Safariban, Firefoxban, Inkscape-ben nincs megnézve.
-  - Eltérések: a hang ideje „0:00” (a szerkesztőben „0:00 / hossz”); a csúszka és a gomb rajza közelítés; a megjegyzés címsorainak térköze egyszerűsített. Az élő szerkesztés közbeni (még el nem mentett) görgetés nem látszik, csak a mentett.
+  - Eltérések: a csúszka és a gomb rajza közelítés (a hang hossza 2026-11-28 óta a fájl fejlécéből, „0:00 / hossz”; nyers AAC-nál a kódoló bevezető mintáival kicsit hosszabb lehet); a megjegyzés címsorainak térköze egyszerűsített. Az élő szerkesztés közbeni (még el nem mentett) görgetés nem látszik, csak a mentett.
   - A JS-teszt `Tests/Editor/gestures.mjs` bukik (`header-button` gomb: `Cannot read properties of undefined (reading 'props')`); a mostani változás nem érint JS-t, korábbi hiba, nincs kivizsgálva.
   - A `idleHoldsCanBeTakenAndDisconnectedPeersLeave` Swift-teszt egyszer bukott (időzítésfüggő), újrafuttatva átment.
 

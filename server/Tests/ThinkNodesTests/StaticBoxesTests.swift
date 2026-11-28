@@ -91,3 +91,21 @@ private let at = Point(x: 0, y: 0)
     #expect(sansWidth("W", size: 10) > sansWidth("i", size: 10) * 3)
     #expect(sansWidth("a", size: 12, weight: 700) > sansWidth("a", size: 12))
 }
+
+/// Hangfájl hossza a fejlécből (AudioDuration): minden támogatott formátum egy 2,5 mp-es mintán (Tests/Fixtures/audio,
+/// ffmpeg-gel készült; a nyers AAC a kódoló bevezető mintáival hosszabb). Az önálló SVG lejátszója „0:00 / 0:02”-t mutat.
+@Test func audioDurationsComeFromHeaders() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/audio")
+    let expected = ["hang.wav": 2.5, "hang-cbr.mp3": 2.5, "hang-vbr.mp3": 2.5, "hang-noxing.mp3": 2.6, "hang.flac": 2.5,
+                    "hang.ogg": 2.5, "hang-opus.ogg": 2.5, "hang.m4a": 2.5, "hang.aac": 2.69]
+    for (name, seconds) in expected {
+        let found = try #require(AudioDuration.seconds(of: folder.appendingPathComponent(name)), "\(name)")
+        #expect(abs(found - seconds) < 0.25, "\(name): \(found)")
+    }
+    #expect(AudioDuration.seconds(of: folder.appendingPathComponent("nincs.wav")) == nil)
+    #expect(AudioDuration.clock(2.9) == "0:02" && AudioDuration.clock(83) == "1:23" && AudioDuration.clock(600) == "10:00")
+    var node = Idea(id: "hang", type: "audio", file: CanvasFile(asset: "hang.mp3", filename: "hang.mp3"), position: at)
+    node.width = 300
+    #expect(boardSVG(Worksheet(title: "Hang", nodes: [node]), fileText: { _ in "83.4" }).contains(">0:00 / 1:23</text>"))
+    #expect(boardSVG(Worksheet(title: "Hang", nodes: [node])).contains(">0:00</text>"))
+}

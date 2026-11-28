@@ -57,7 +57,8 @@ szerkesztővel egyezően rajzolja.
 - **Szövegfájl (.md), kódfájl, sima szöveg:** soronként `<text>` a szerkesztő betűjével, sormagasságával és tördelésével;
   a kód színei a `CodeHighlight.colourRules` kiszámolt (oklab) színei.
 - **Grafikon:** a `chart.js` Swift-párja. **Kép:** `<image>` a doboz alakjára vágva. **Hang, dokumentum:** a lejátszó és a
-  letöltés gomb rajza (az idő 0:00). **Fájlnév, link, megjegyzés:** `<text>` és beágyazott ikon.
+  letöltés gomb rajza; a hang ideje „0:00 / hossz”, a hossz a fájl fejlécéből (`AudioDuration.swift`: WAV, MP3, Ogg Vorbis /
+  Opus, FLAC, M4A, AAC). **Fájlnév, link, megjegyzés:** `<text>` és beágyazott ikon.
 - **Betűszélesség:** a rendszerbetű (SF Pro Text) Chrome-ban mért szélességei; más betűvel (pl. Linuxon) a rövidítés helye
   eltérhet, a szöveg akkor sem lóg ki a cellából.
 - **Képek és ikonok:** az ikonok mindig a fájlba ágyazva; a letöltésbe minden szerverre mutató cím beágyazva

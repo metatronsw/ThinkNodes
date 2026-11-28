@@ -583,7 +583,9 @@ func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String
             output += "<rect x=\"\(n(trackLeft + 0.5))\" y=\"\(n(middle - 3.5))\" width=\"\(n(trackRight - trackLeft - 1))\" height=\"7\" rx=\"3.5\" fill=\"\(mixedColor(ink, 0.08, surface ?? "#ffffff") ?? "none")\" \(lineInk(ink, 0.45, over: surface))/>"
                 + "<circle cx=\"\(n(trackLeft + 8))\" cy=\"\(n(middle))\" r=\"8\" fill=\"\(style.accent)\"/>"
         }
-        output += plainText("0:00", x: node.position.x, y: y + 42 + 8.15 + 11.667 * 0.35, size: 11.667, color: ink, anchor: "middle")
+        // Az idő: „0:00 / hossz”, ha a hossz ismert (Model textContents: a hangdoboz „szövege” a hossza másodpercben).
+        let time = text.flatMap(Double.init).map { "0:00 / " + AudioDuration.clock($0) } ?? "0:00"
+        output += plainText(time, x: node.position.x, y: y + 42 + 8.15 + 11.667 * 0.35, size: 11.667, color: ink, anchor: "middle")
     case "text":
         let fontSize = node.fontSize
         let grid = node.type == "table" || node.type == "csv"
