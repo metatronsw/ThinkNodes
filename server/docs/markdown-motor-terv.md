@@ -1,6 +1,6 @@
 # Terv: a belső Markdown-motor fejlesztése (2026-11-28)
 
-Állapot: **az 1. és a 2. lépés kész (2026-11-28), a többi terv.** A döntést igénylő kérdések a 8. pontban vannak. Kapcsolódó tanulmány:
+Állapot: **az 1. és a 2. lépés kész, a 3. lépésből a .md fájldoboz GitHub-nézete kész (2026-11-28), a többi terv.** A döntést igénylő kérdések a 8. pontban vannak. Kapcsolódó tanulmány:
 [mermaid-tanulmany.md](mermaid-tanulmany.md).
 
 ## 1. Cél
@@ -147,6 +147,15 @@ tesztkészlet (`Tests/Fixtures/source-layout.json`) továbbra is őrzi az egyez�
 - **Megtekintő**: szerveroldali HTML.
 - **Letöltött SVG és előnézet**: első körben a formázott (mai) megjelenítés marad; a Mermaid-ábra SVG-ként könnyen
   beágyazható. A táblázat és a kódblokk tiszta SVG-re rajzolása (`StaticBoxes.swift`) külön, későbbi munka.
+
+### Megvalósítva (2026-11-28): GitHub-nézet a .md fájldobozra
+
+`githubMarkdownHTML` (Rendering.swift): cmark-gfm a GFM-kiterjesztésekkel (`cmark-gfm-extensions` termék, új függőség nem
+kellett) és lábjegyzettel; a kódblokk tartalma a renderelés előtt jelölőre cserélődik, a kész HTML-ben a helyére a
+ThinkHighlight színezett kódja kerül. A szerkesztő a `POST /api/text` `github: true` kéréssel kéri, a megtekintő a
+`fileTextHTML`-ben kapja; stílus: app.css `.md-github`. Döntés: a GitHub fájlnézetének szabálya szerint a sima sortörés
+szóköz (a korábbi `.md` megjelenítésben új sor volt). Hátravan: Mermaid-ábra, a letöltött SVG / előnézet (StaticBoxes)
+GitHub-szerű rajza, a doboz saját szövege.
 
 ### Kockázatok
 

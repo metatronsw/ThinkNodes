@@ -136,8 +136,10 @@ private struct LoginForm: Content {
 
 private struct MarkdownForm: Content {
     var text: String
-    /// A forrás sorai pontosan (.md fájldoboz): markdownHTML(exactLines:).
+    /// A forrás sorai pontosan: markdownHTML(exactLines:).
     var lines: Bool?
+    /// GitHub-nézet (.md fájldoboz): githubMarkdownHTML.
+    var github: Bool?
 }
 
 private struct CanvasMarkdownRequest: Content {
@@ -789,7 +791,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let form = try req.content.decode(MarkdownForm.self)
         guard form.text.utf8.count <= 100_000 else { throw Abort(.payloadTooLarge) }
-        return response(markdownHTML(form.text, exactLines: form.lines == true), type: "text/html; charset=utf-8")
+        let html = form.github == true ? githubMarkdownHTML(form.text) : markdownHTML(form.text, exactLines: form.lines == true)
+        return response(html, type: "text/html; charset=utf-8")
     }
 
     app.post("api", "text", "canvas") { req async throws -> CanvasMarkdownResponse in

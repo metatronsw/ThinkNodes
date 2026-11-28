@@ -204,6 +204,12 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   Színek a kódszínezés kategóriáiból: halvány formázó jelek, címsor, lista- és idézetjel, kiemelt szöveg, kód, link
   szövege, cím; ismert nyelvű kódblokk (json, css, js, swift, html) a saját színezőjével. A doboz szövege a megjelenítés
   helyén és sorkörbefuttatásával marad (`editLabelLayout` `source` módja), csak a betű egyenközű.
+- GitHub-nézet (2026-11-28, 3. lépés): a `.md` fájldoboz a szerkesztőben (`POST /api/text` `github: true`) és a megtekintőben
+  (`fileTextHTML`) a `githubMarkdownHTML` (Rendering.swift) kimenetét mutatja: cmark-gfm a `table`, `strikethrough`,
+  `autolink`, `tagfilter`, `tasklist` kiterjesztéssel és lábjegyzettel, a GitHub fájlnézetének szabályai szerint (a sima
+  sortörés szóköz). Nyers HTML nem kerül át. Az ismert nyelvű kódblokkot (json, css, js / javascript, swift, html, md /
+  markdown) a ThinkHighlight színezi. Stílus: app.css `.md-github` (a github-markdown-css mintájára, a színek a doboz
+  szövegszínéből keverve). A letöltött SVG és az előnézet (StaticBoxes.swift `markdownLayout`) egyelőre a régi formázás.
 - Megjelenítés forrásnézetben (2026-11-28, 2. lépés): a „Rács és megjelenítés” csoport „Markdown forrásnézetben” kapcsolója
   (fiókhoz mentve: `UserPreferences.markdownView = "source"`) a szerkesztésen kívül is így mutatja a doboz szövegét és a
   `.md` fájlt – csak az adott felhasználó saját szerkesztőjében. A megtekintő, az előnézet, a főoldali kártya és a

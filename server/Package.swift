@@ -35,6 +35,7 @@ let package = Package(
                 "ThinkTrack",
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "cmark-gfm", package: "swift-cmark"),
+                .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "_CryptoExtras", package: "swift-crypto")
             ]

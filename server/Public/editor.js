@@ -314,8 +314,9 @@ function parseCSV(source, separator = ",") {
 }
 
 const FormattedText = {
-  // `lines`: a forrás sorai pontosan (.md fájldoboz; Rendering.swift markdownHTML exactLines, app.css .md-lines).
-  props: {source: String, justified: Boolean, lines: Boolean},
+  // `lines`: a forrás sorai pontosan (Rendering.swift markdownHTML exactLines, app.css .md-lines).
+  // `github`: GitHub-nézet (.md fájldoboz; Rendering.swift githubMarkdownHTML, app.css .md-github).
+  props: {source: String, justified: Boolean, lines: Boolean, github: Boolean},
   setup(props) {
     const html = ref(""), error = ref("");
     watch(() => props.source, (source, _, cleanup) => {
@@ -325,14 +326,14 @@ const FormattedText = {
       const timer = setTimeout(async () => {
         try {
           const response = await checked(await fetch("/api/text", {method: "POST", signal: controller.signal,
-            headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify(props.lines ? {text: source, lines: true} : {text: source})}));
+            headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify(props.github ? {text: source, github: true} : props.lines ? {text: source, lines: true} : {text: source})}));
           const rendered = await response.text();
           if (!controller.signal.aborted) html.value = rendered;
         } catch (failure) { if (!controller.signal.aborted) error.value = failure.message; }
       }, 80);
       cleanup(() => { clearTimeout(timer); controller.abort(); });
     }, {immediate: true});
-    return () => error.value ? h("p", {class: "error"}, error.value) : h("div", {class: ["formatted-text", {"justified-text": props.justified, "md-lines": props.lines}], innerHTML: html.value});
+    return () => error.value ? h("p", {class: "error"}, error.value) : h("div", {class: ["formatted-text", {"justified-text": props.justified, "md-lines": props.lines, "md-github": props.github}], innerHTML: html.value});
   },
 };
 
@@ -5864,7 +5865,7 @@ createApp({
         return h("pre", {class: "node-code"}, [html ? h("code", {key: "colour", innerHTML: html}) : h("code", {key: "plain"}, preview)]);
       }
       if ((ext === "md" || ext === "markdown") && markdownSource.value) return h("pre", {key: "md-source", class: "node-plain md-source", innerHTML: highlightHTML(preview, "md")});
-      if (ext === "md" || ext === "markdown") return h(FormattedText, {source: preview, justified: node.justified, lines: true});
+      if (ext === "md" || ext === "markdown") return h(FormattedText, {source: preview, justified: node.justified, github: true});
       return h("pre", {class: ["node-plain", {"justified-text": node.justified}]}, preview);
     }
 

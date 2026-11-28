@@ -3,6 +3,7 @@ import ThinkHighlight
 import ThinkTable
 import Vapor
 import cmark_gfm
+import cmark_gfm_extensions
 
 package func escaped(_ value: String) -> String {
     value.replacingOccurrences(of: "&", with: "&amp;")
@@ -23,6 +24,49 @@ package func markdownHTML(_ source: String, exactLines: Bool = false) -> String 
         return String(cString: html)
     }
     return exactLines ? markdownGaps(html) : html
+}
+
+/// GitHub-nézet (.md fájldoboz; docs/markdown-motor-terv.md 3. lépés): a GitHub saját motorja (cmark-gfm) a GFM-kiterjesztésekkel
+/// (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet, veszélyes HTML-címkék szűrése), a GitHub fájlnézetének
+/// szabályaival (a sima sortörés szóköz). Nyers HTML nem kerül át. Az ismert nyelvű kódblokk (json, css, js, swift, html,
+/// md) a saját színezőnkkel (ThinkHighlight) színeződik; a stílus: app.css `.md-github`.
+package func githubMarkdownHTML(_ text: String) -> String {
+    // A kódblokkok jelölőjének két magánhasználatú karaktere a forrásban nem fordulhat elő.
+    let source = text.replacingOccurrences(of: "\u{E000}", with: "\u{FFFD}").replacingOccurrences(of: "\u{E001}", with: "\u{FFFD}")
+    cmark_gfm_core_extensions_ensure_registered()
+    let options = CMARK_OPT_DEFAULT | CMARK_OPT_FOOTNOTES
+    guard let parser = cmark_parser_new(options) else { return escaped(source) }
+    defer { cmark_parser_free(parser) }
+    for name in ["table", "strikethrough", "autolink", "tagfilter", "tasklist"] {
+        if let syntax = cmark_find_syntax_extension(name) { cmark_parser_attach_syntax_extension(parser, syntax) }
+    }
+    source.withCString { cmark_parser_feed(parser, $0, source.utf8.count) }
+    guard let document = cmark_parser_finish(parser) else { return escaped(source) }
+    defer { cmark_node_free(document) }
+    // Kódblokkok: a tartalom helyére egyedi jelölő kerül (a HTML-kimenet nem változtatja meg), a kész HTML-ben a jelölő
+    // helyére a színezett kód.
+    var highlighted: [String] = []
+    if let iterator = cmark_iter_new(document) {
+        defer { cmark_iter_free(iterator) }
+        while true {
+            let event = cmark_iter_next(iterator)
+            if event == CMARK_EVENT_DONE { break }
+            guard event == CMARK_EVENT_ENTER, let node = cmark_iter_get_node(iterator), cmark_node_get_type(node) == CMARK_NODE_CODE_BLOCK,
+                  let info = cmark_node_get_fence_info(node), let literal = cmark_node_get_literal(node) else { continue }
+            let word = String(cString: info).split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "{" }).first.map { $0.lowercased() } ?? ""
+            let ext = ["javascript": "js", "markdown": "md"][word] ?? word
+            guard !ext.isEmpty, CodeHighlight.supports(ext), let html = CodeHighlight.html(String(cString: literal), ext: ext) else { continue }
+            cmark_node_set_literal(node, "\u{E000}\(highlighted.count)\u{E001}")
+            highlighted.append(html)
+        }
+    }
+    guard let rendered = cmark_render_html(document, options, cmark_parser_get_syntax_extensions(parser)) else { return "" }
+    defer { free(rendered) }
+    var html = String(cString: rendered)
+    for (index, code) in highlighted.enumerated() {
+        html = html.replacingOccurrences(of: "\u{E000}\(index)\u{E001}", with: code)
+    }
+    return html
 }
 
 /// A `data-sourcepos="a:b-c:d"` jelölések helyén `data-gap="n"`: hány üres sor áll a blokk előtt a forrásban (az előző,
@@ -85,7 +129,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
         <script defer src="/vendor/commonmark.js"></script>
-        <script type="module" src="/editor.js?v=120"></script>
+        <script type="module" src="/editor.js?v=121"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -96,7 +140,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=92">
+          <link rel="stylesheet" href="/app.css?v=93">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -1591,7 +1635,8 @@ func fileTextHTML(_ node: Idea, text: String?, markdownSource: Bool = false) -> 
             return "<pre class=\"node-plain md-source\">\(highlightedCode(preview, ext: "md") ?? escaped(preview))</pre>"
         }
         if ext == "md" || ext == "markdown" {
-            return "<div class=\"formatted-text md-lines\(node.justified == true ? " justified-text" : "")\">\(markdownHTML(preview, exactLines: true))</div>"
+            // GitHub-nézet (githubMarkdownHTML, app.css .md-github).
+            return "<div class=\"formatted-text md-github\(node.justified == true ? " justified-text" : "")\">\(githubMarkdownHTML(preview))</div>"
         }
         return "<pre class=\"node-plain\(node.justified == true ? " justified-text" : "")\">\(escaped(preview))</pre>"
     }

@@ -1578,6 +1578,41 @@ svg text { text-rendering: geometricPrecision; }
 .md-lines [data-gap="10"], .paper-notebook .md-lines [data-gap="10"] { margin-top: calc(var(--md-line) * 10); }
 .md-lines [data-gap="11"], .paper-notebook .md-lines [data-gap="11"] { margin-top: calc(var(--md-line) * 11); }
 .md-lines [data-gap="12"], .paper-notebook .md-lines [data-gap="12"] { margin-top: calc(var(--md-line) * 12); }
+/* GitHub-nézet (.md fájldoboz, docs/markdown-motor-terv.md 3. lépés; Rendering.swift githubMarkdownHTML): a github-markdown-css
+   (MIT) mintájára, a színek a doboz szövegszínéből keverve, így minden témában (világos, sötét, papír) olvasható. */
+.md-github { --md-line-color: color-mix(in srgb, currentColor 18%, transparent); --md-soft: color-mix(in srgb, currentColor 7%, transparent);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.5; overflow-wrap: break-word; }
+.md-github > :first-child { margin-top: 0; }
+.md-github > :last-child { margin-bottom: 0; }
+.md-github :is(p, blockquote, ul, ol, dl, table, pre, details) { margin: 0 0 16px; }
+.md-github :is(h1, h2, h3, h4, h5, h6) { margin: 24px 0 16px; font-weight: 600; line-height: 1.25; }
+.md-github :is(h1, h2) { padding-bottom: .3em; border-bottom: 1px solid var(--md-line-color); }
+.md-github h1 { font-size: 2em; }
+.md-github h2 { font-size: 1.5em; }
+.md-github h3 { font-size: 1.25em; }
+.md-github h4 { font-size: 1em; }
+.md-github h5 { font-size: .875em; }
+.md-github h6 { font-size: .85em; color: color-mix(in srgb, currentColor 65%, transparent); }
+.md-github :is(ul, ol) { padding-left: 2em; }
+.md-github :is(ul, ol) :is(ul, ol) { margin: 0; }
+.md-github li + li { margin-top: .25em; }
+.md-github li:has(> input[type="checkbox"]) { list-style: none; }
+.md-github li > input[type="checkbox"] { margin: 0 .3em .2em -1.4em; vertical-align: middle; }
+.md-github blockquote { padding: 0 1em; color: color-mix(in srgb, currentColor 65%, transparent); border-left: .25em solid var(--md-line-color); }
+.md-github code { padding: .2em .4em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 85%; background: var(--md-soft); border-radius: 6px; }
+.md-github pre, .node-file .md-github pre { padding: 16px; font-size: 85%; line-height: 1.45; color: inherit; background: var(--md-soft); border-radius: 6px; }
+.md-github pre code { padding: 0; font-size: 100%; background: transparent; border-radius: 0; }
+.md-github table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; border-spacing: 0; }
+.md-github :is(th, td) { padding: 6px 13px; border: 1px solid var(--md-line-color); }
+.md-github th { font-weight: 600; }
+.md-github tr:nth-child(2n) { background: var(--md-soft); }
+.md-github hr { height: .25em; margin: 24px 0; padding: 0; background: var(--md-line-color); border: 0; }
+.md-github a { color: color-mix(in oklab, currentColor 35%, #0969da); text-decoration: none; }
+.md-github a:hover { text-decoration: underline; }
+.md-github del { color: color-mix(in srgb, currentColor 65%, transparent); }
+.md-github img { max-width: 100%; }
+.md-github .footnotes { font-size: 12px; color: color-mix(in srgb, currentColor 70%, transparent); border-top: 1px solid var(--md-line-color); }
+.paper-notebook .md-github { font-size: 1em; }
 
 /* Színválasztó: közvetlen szín (rendszer színválasztó + #hex), a 0. szín (vászonszín) jelölése. */
 .color-direct { grid-column: 1 / -1; display: flex; gap: 4px; align-items: center; }

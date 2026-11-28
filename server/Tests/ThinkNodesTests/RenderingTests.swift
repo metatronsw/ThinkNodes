@@ -496,6 +496,39 @@ import VaporTesting
     #expect(source.contains("class=\"node-text md-source\"") && source.contains("<tspan class=\"hl-k\">"))
 }
 
+/// GitHub-nézet (.md fájldoboz): GFM-kiterjesztések, a saját kódszínezőnk, nyers HTML nélkül.
+@Test func githubMarkdownRendersGFM() throws {
+    let source = """
+        # Cím
+
+        | A | B |
+        |:--|--:|
+        | 1 | ~~2~~ |
+
+        - [x] kész
+        - [ ] nyitott
+
+        Lásd https://example.com és <script>alert(1)</script> \u{E000}0\u{E001}
+
+        ```swift
+        let a = 1 // x
+        ```
+
+        ```ismeretlen
+        <b>x</b>
+        ```
+        """
+    let html = githubMarkdownHTML(source)
+    #expect(html.contains("<table>") && html.contains("<th align=\"left\">A</th>") && html.contains("<del>2</del>"))
+    #expect(html.contains("<input type=\"checkbox\" checked=\"\" disabled=\"\" />") && html.contains("<a href=\"https://example.com\">"))
+    #expect(html.contains("<span class=\"hl-k\">let</span>") && html.contains("<span class=\"hl-c\">// x</span>"))
+    #expect(html.contains("&lt;b&gt;x&lt;/b&gt;") && !html.contains("<script>") && !html.contains("\u{E000}"))
+    // A .md fájldoboz ezt kapja a megtekintőben is.
+    var node = Idea(id: "md", type: "text", text: "", position: Point(x: 0, y: 0), width: 300, height: 200)
+    node.file = CanvasFile(asset: "file-1", filename: "jegyzet.md")
+    #expect(fileTextHTML(node, text: "| a |\n|---|\n| 1 |").contains("md-github") && fileTextHTML(node, text: "| a |\n|---|\n| 1 |").contains("<table>"))
+}
+
 /// A felhasználó markdown-beállítása csak a saját szerkesztőjére hat: a megtekintő és az előnézet mindig formázott.
 @Test func markdownSourcePreferenceIsEditorOnly() throws {
     let box = Idea(id: "doboz", text: "# Cím **félkövér**", position: Point(x: 0, y: 0), width: 300, height: 120)
