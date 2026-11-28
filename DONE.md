@@ -10,3 +10,9 @@
 - 2026-11-28 · BUGS-átnézés: elavult leírás törölve – az egyujjas érintéses pásztázás 2026-11-27 óta megszűnt.
 - 2026-11-28 · BUGS-átnézés: döntés, nincs teendő – a saját kijelölés fénye végtelen animáció maradhat.
 - 2026-11-28 · BUGS-átnézés: nem hiba, törölve – a `--test` helyi címe (README-ben), a struktúra-próbalap maradványai (próbalap maradhat), a .webp tartalék SVG-je; a dobozleíró séma és a megjegyzés címsorainak térköze a TODO-ban.
+- 2026-11-28 · Leálláskor a hosszú lekérdezések és az élő kapcsolatok azonnal elengednek (nincs „Server stop took too long”).
+- 2026-11-28 · A húzási rétegbe emelt csoport belső vonalai a rétegben, a dobozok fölött futnak (eddig alattuk).
+- 2026-11-28 · CSV közös görgetése: az olvasó nézet ugyanazt a sort mutatja, mint a cellaszerkesztő (sorhoz igazított átszámítás, a megtekintőben is).
+- 2026-11-28 · Sötét módban a jelenlévők sötét színű neve világosabb árnyalattal, olvashatóan látszik.
+- 2026-11-28 · Ellenőrizve Chrome-ban, rendben: filctoll-korlát (Node-teszt is), keresési előzmény törlése kijelentkezéskor, adminűrlap védelme, chat olvasottsága fiókonként, 429 a bejelentkezésnél és a Logban, Log újracsatlakozása fiókváltozáskor, doboz szövegének szerkesztése, csoportos betűméret, gyors eszközök minden doboztípuson, összecsukás a megtekintőben és az exportban, kézi konténerméret, filc és lézer a megtekintőből.
+- 2026-11-28 · Tárgytalan: a Log `@név` említése a szerveren is csak tagra és csoportra számít (A4); a táblázat legfelső sora nem kerülhet a fejlécsáv alá (külön rácssor).

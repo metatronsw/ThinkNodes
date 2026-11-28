@@ -26,6 +26,19 @@ package final class PageUpdates: @unchecked Sendable {
     private let lock = NSLock()
     private var ids: [Scope: UUID] = [:]
     private var feeds: [UUID: Feed] = [:]
+    private var closing = false
+
+    /// Leálláskor (a HTTP-szerver leállítása előtt) minden várakozó lekérdezés azonnal válaszol, és újabb nem vár: a
+    /// szerver így a 10 mp-es türelmi időn belül lezárhatja a kapcsolatokat („Server stop took too long”).
+    package func releaseAll() {
+        let waiters = lock.withLock {
+            closing = true
+            let pending = feeds.values.flatMap { $0.waiters.values }
+            for id in Array(feeds.keys) { feeds[id]?.waiters.removeAll() }
+            return pending
+        }
+        for waiter in waiters { waiter.succeed(()) }
+    }
 
     package func subscribe(_ scope: Scope) -> Subscription {
         lock.withLock {
@@ -41,7 +54,7 @@ package final class PageUpdates: @unchecked Sendable {
     package func wait(_ id: UUID, since: UUID, on loop: any EventLoop) async throws -> UUID {
         let version = try await lock.withLock {
             guard let feed = feeds[id] else { throw Abort(.gone) }
-            guard feed.version == since else { return loop.makeSucceededFuture(feed.version) }
+            guard feed.version == since, !closing else { return loop.makeSucceededFuture(feed.version) }
             let request = UUID()
             let promise = loop.makePromise(of: Void.self)
             feeds[id]?.waiters[request] = promise

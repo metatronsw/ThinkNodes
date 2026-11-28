@@ -6,18 +6,13 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Rendszeraudit (2026-11-28)
-- Böngészőben nincs kipróbálva: a filctoll vonásszám-korlátja (64 / küldő) és a félbemaradt vonások törlése, a keresési előzmény törlése kijelentkezéskor, az adminűrlap védelme másik admin változtatásakor, a chat olvasottsága fiókonként, a 429-es üzenet a bejelentkezésnél (Chrome-ban csak füstpróba volt).
 + A chat régi, fiók nélküli olvasottsági kulcsa elveszik: frissítés után egyszer olvasatlannak látszhatnak a régi üzenetek – szemmel nézendő, zavaró-e.
 * A .web prezentáció képernyőképén a CDN-ről töltött szkript, stílus és betű nem jelenik meg (a Chromium hálózat nélkül fut, B5): elfogadható-e, vagy kell engedett-cím lista.
 * A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jönne (közös keret). Lesz-e proxy élesben? Ha igen: ott korlátozni, vagy megbízható `X-Forwarded-For` kezelés.
 + Élesben (Linux, systemd) egyik audit-javítás sincs kipróbálva.
 
-### JS-tesztek (2026-11-28)
-- A `gestures.mjs` a doboz szövegének átírását nem próbálja (a dobozon szerkesztő – `renderTextEditor` – a hamis DOM-ban nem vezérelhető); valódi Chrome-ban (CDP) pótolható.
-
 ### Log / ThinkTrack (2026-11-28)
-- Chrome-ban nincs megnézve: a Log oldal nyilvános projekt olvasójaként (K1), a 429-es hibaüzenet megjelenése, a WebSocket újracsatlakozása fiókváltozás és kijelentkezés után (K4).
-- Az `@név` említést a szerver minden érvényes névre elfogadja (a „neked szól” számlálóba beszámít), a felület viszont csak a projekt tagjait és a csoportokat emeli ki; nem tag említése így kiemelés nélkül számít.
+- Chrome-ban nincs megnézve: a Log oldal nyilvános projekt nem tag olvasójaként (K1) – tesztmódban mindenki admin, ehhez külön (nem tag) fiók kell.
 + Safariban és release buildben (élesben) nincs kipróbálva.
 
 ### YouTube-doboz (2026-11-28)
@@ -32,10 +27,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Struktúra-konténer (2026-11-27)
 + Safariban nincs kipróbálva: összecsukás, Swift-forrás, elrendezés, átméretezés, kétirányú szerkesztés.
-- A megtekintőben és az exportban az összecsukás csak Swift-tesztben ellenőrizve; böngészőben is megnézendő.
-- A kézi méretét tartó nagyobb konténer és az egyetlen belső konténer kitöltése csak egységtesztben ellenőrizve, böngészőben nem.
-- JSON-számok forrásbeli alakja (39.10, nagy egész) a `JSON.parse` forrásszöveg-hozzáférésével marad meg: Chrome-ban és Node-ban igen, Safariban nincs kipróbálva (ha nincs, 39.10 → 39.1).
-- Húzás közben a csoporthoz kötött vonalak a csoport dobozai alatt futnak.
+- Az egyetlen belső konténer (pl. `{"tagok": [...]}`) kitöltése a kézzel méretezett külsőben csak egységtesztben ellenőrizve (a kézi méret tartása Chrome-ban rendben).
+- JSON-számok forrásbeli alakja (39.10, nagy egész) a `JSON.parse` forrásszöveg-hozzáférésével marad meg: Chrome-ban és Node-ban igen, Safariban nincs kipróbálva (ha nincs, 39.10 → 39.1). A Safari-automatizálás ebben a környezetben nem indul (a `safaridriver` „Operation not permitted”).
+- A húzási rétegbe emelt csoport belső vonalai (2026-11-28 óta a rétegben, a dobozok fölött): Safariban nincs mérve; a csoportból kifelé futó vonal a fő jelenetben marad, a csoport dobozainál a réteg alatt.
 - Nem teljes Swift-elemző: szokatlan szintaxisnál (makrók, `#if`, több változó egy deklarációban, `let (a, b) = …`, operátor-függvények) kimaradhat vagy rossz lehet egy tag.
 * Rejtett (összecsukott) dobozra a kereső találhat; kijelölni / szerkeszteni nem lehet, amíg a konténer össze van csukva – nyíljon-e ki a konténer a találatra.
 * Objektum / struct elemei a szélesebbre húzott konténerben is egymás alatt maradnak (a fölösleg üres); csak a tömb tölti ki a helyet.
@@ -51,8 +45,7 @@ Jelölés – minden tétel ezzel kezdődik:
 + Trackpaden a kétujjas kattintás + húzás pásztázása kézzel nézendő.
 
 ### Gyors eszközök (a tulajdonságpanel helyett, 2026-11-27)
-- Nem volt a mérőlapon: linkes doboz, munkalaplink, egyéb (ZIP) fájl, weboldal gyors eszközei; csoportos kijelölésnél a betűméret mezőgomb.
-- Ahol egy feliratos gombnak nincs saját ikonja (pl. táblázat egyes gombjai), az alapértelmezett fájl-ikon látszik, több gomb egyforma lehet.
+- A .web prezentáció (weboldal) doboza nem volt a mérőlapokon; a lenyíló csoportok gombjainak ikonja nincs végignézve (a sorokban alapértelmezett fájl-ikonos gomb nem maradt).
 * Háttér nélküli gombok tarka tartalom fölött nehezebben olvashatók.
 + A lenyíló lista zárása (kívül kattintás, Esc) Safariban kézzel nézendő.
 
@@ -71,8 +64,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Filctoll, lézer, egyszeri eszköz (2026-11-27)
 + A gomb hosszú nyomása (0,45 mp) valódi egérrel és érintéssel; Safariban az egész.
-- A megtekintőben (passive-frame) a filc és a lézer rajzolása nincs kipróbálva (rajzmódban a passive-frame saját kattintásai nem érhetők el).
-- A lézer fogadó oldali (ütemezett) csóvája két böngészővel nincs kipróbálva; Safariban nincs mérve.
+- A lézer és a filc Safariban nincs mérve (Chrome-ban két böngészővel rendben, a megtekintőből is).
 - A jelenlévők egérmutatói ([data-mouse-layer]) még a vászon-SVG-ben vannak, ugyanazzal a festési költséggel (a lézer már canvason).
 + Zoom és lézer / megosztott egérmutató Safariban valódi görgővel és trackpaddel, két böngészővel (a fogadó oldalon a mutató helye).
 * A többieknél a lézer halványuló vonala Esc-re nem törlődik azonnal, hanem 2,2 mp alatt elfogy.
@@ -82,7 +74,7 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Szerver Fedora 45-ön (2026-11-27)
 * A szerver Swift 6.3.3-mal fut, a fejlesztőgép 6.0.3-mal: a két fordító eltérhet. Átálljon-e a Mac is 6.3.3-ra?
 + Az új Fedora-telepítés teljes folyamata (`git clone` → `install.sh` → `daemon.sh`) tiszta gépen nincs végigpróbálva.
-- Újraindításkor `Could not stop HTTP server: Abort.500: Server stop took too long` (a leállás ~10 mp-ig vár, valószínűleg a nyitott hosszú lekérdezések miatt): leálláskor a hosszú lekérdezéseket le lehetne zárni.
++ Élesben megnézendő, hogy újraindításkor eltűnt-e a `Could not stop HTTP server: Abort.500: Server stop took too long` (2026-11-28 óta leálláskor a hosszú lekérdezések és az élő kapcsolatok azonnal elengednek).
 * Indításkor `Failed to set thread priority for worker thread … errno=13` (a szolgáltatás nem rootként fut): ártalmatlannak tűnik.
 + A régi `thinknodes.service.d/chromium.conf` drop-in megmaradt a szerveren (ártalmatlan, kézzel törölhető).
 + A `librsvg2-tools` és `libwebp-tools` csomag a meglévő szerveren megvan-e (nélkülük a régi SVG-előnézet megy): `dnf install librsvg2-tools libwebp-tools`.
@@ -120,8 +112,7 @@ Jelölés – minden tétel ezzel kezdődik:
 * Előadás: a megtekintő oldal (nincs nagyítás) nem követ.
 
 ### Főoldali .webp előnézetek (2026-11-26)
-+ A rámutatás-effekt világos módban és érintőképernyőn; Safariban, hogy a többi kártya nem villan fel.
-- A sötét módú, megerősített kiemelkedés-árnyék képernyőképen nincs megnézve.
++ A rámutatás-effekt világos módban és érintőképernyőn; Safariban, hogy a többi kártya nem villan fel; a sötét módú kiemelkedés-árnyék (Chrome-képernyőképen látszik) szemre.
 * Ötlet: a „További munkalapok” kártyái és a linkes dobozok képe is kaphatna `.webp` változatot (most a teljes SVG-t töltik).
 
 ### Táblázat- és CSV-szerkesztés (2026-11-24 – 2026-11-26)
@@ -130,9 +121,7 @@ Jelölés – minden tétel ezzel kezdődik:
 + A kurzorcsoport hosszú nyomása és jobb kattintása valódi egérrel; érintőképernyőn a hosszú nyomás.
 * Skálázott szerkesztésnél a fejlécsávok és a képletsor is kicsinyül, és a doboz belső margóján állnak; nagy kicsinyítésnél a képletsor nehezen olvasható.
 * „Tartalom a dobozhoz”: 200 sornál hosszabb táblázatnál és CSV-nél az olvasó nézet az első 200 sort skálázza, a szerkesztő az összeset.
-- A táblázatszerkesztő fejlécsávjai Chromiumban, CSV-szerkesztésnél, egyedi sormagasságnál és a „méretre igazítás” gombbal még nézendők; a görgetés sebessége az új szerkezettel nincs mérve.
-- Ha a megnyitott cella a rács legfelső sorába esne, a fejlécsáv alá kerülhet.
-- Közös görgetés: cellaszerkesztés közben a rács görgetési értéke változatlanul megy át az olvasó nézetekbe; a fejlécsor és a belső térköz miatt a többieknél néhány képponttal (CSV-nél többel) máshol állhat a tartalom.
+- A táblázatszerkesztő fejlécsávjai egyedi sormagasságnál és a „méretre igazítás” gombbal még nézendők; a görgetés sebessége az új szerkezettel nincs mérve.
 * A CSV olvasó nézet legfeljebb 1000 sort / 60 oszlopot és a fájl első 200 000 karakterét mutatja; az ezen kívüli cellára eső társ-kijelölés nem jelenik meg.
 - Nincs mérve: egy 1000 × 60-as CSV kirajzolásának és görgetésének ideje (Safari, megtekintő és szerkesztő).
 
@@ -159,7 +148,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * A kurzorcímke választása böngészőnként tárolódik (localStorage), nem a fiókhoz; ha fiókszintű kell, a `UserPreferences`-be tehető.
 * A ping hangjához nincs némító kapcsoló.
 - Előadás: nagyon nagy lapon a folyamatos követés teljesítménye mérendő.
-- A sötét palettaszínek (pl. `#027864`, `#6550b9`) neve sötét módban a jelenlévők között halványabban olvasható.
 
 ### Olvasható szövegszín a dobozon (2026-11-26)
 + Safariban, a többi témában és palettán szemmel nézendő.

@@ -315,3 +315,28 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     let after = try store.load(path, user: admin)
     #expect(after.nodes.contains { $0.file?.filename == "bemasolt.md" || $0.file?.asset == "bemasolt.md" })
 }
+
+/// Leálláskor a várakozó hosszú lekérdezések azonnal válaszolnak (különben a szerver leállása kivárja a 10 mp-es
+/// türelmi időt: „Server stop took too long”), és újabb lekérdezés már nem vár.
+@Test func shutdownReleasesLongPolls() async throws {
+    let (store, root) = try temporaryStore("shutdown")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let live = Collaboration(store: store)
+    let path = try WorksheetPath(["main"])
+    let anna = User(name: "anna", role: .admin, passwordHash: "")
+    _ = try store.open(path, user: anna)
+    let loop = MultiThreadedEventLoopGroup.singleton.next()
+    let first = try live.presence(path, user: anna, client: "tab", action: "select", node: nil, since: nil, loop: loop).0
+    let (_, wait) = try live.presence(path, user: anna, client: "tab", action: "poll", node: nil, since: first.version, loop: loop)
+    let pending = try #require(wait)
+    let page = live.pages.subscribe(.editor("main"))
+    let pageWait = Task { try await live.pages.wait(page.id, since: page.version, on: loop) }
+    try await Task.sleep(for: .milliseconds(50))
+    let started = ContinuousClock.now
+    live.shutdown()
+    try await pending.get()
+    _ = try await pageWait.value
+    #expect(started.duration(to: .now) < .seconds(1), "a várakozók azonnal elengednek")
+    let (_, later) = try live.presence(path, user: anna, client: "tab", action: "poll", node: nil, since: first.version, loop: loop)
+    #expect(later == nil, "leállás közben új lekérdezés nem vár")
+}

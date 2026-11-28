@@ -462,6 +462,7 @@ export function sharedLaser(send, ownColor) {
     }, {...options, capture: true});
     area.addEventListener("dblclick", event => { if (active() && inCanvas(event)) event.stopPropagation(); }, {...options, capture: true});
   }
-  return {bind, receive, retain, invalidate,
+  // `strokeCount`: az élő vonások száma (teszthez: Tests/Editor/laser.mjs).
+  return {bind, receive, retain, invalidate, strokeCount: () => strokes.size,
     stop() { listeners?.abort(); unregister?.(); unregister = null; closeMenu(); receive(null); }};
 }

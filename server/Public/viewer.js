@@ -5,7 +5,8 @@ import {bindAudioPlayers, syncAudioPlayers} from "./audio-player.js";
 import {objectURL, writeText} from "./canvas-files.js";
 import {decodeConnection} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js";
-import {sharedLaser} from "./laser.js?v=2";
+import {sharedLaser} from "./laser.js?v=3";
+import {csvToReader} from "./csv-scroll.js";
 import {sharedChat} from "./chat.js?v=3";
 import {contextMenu, documentEntries} from "./cards.js";
 import {openExternalLink} from "./links.js";
@@ -60,7 +61,7 @@ function bindCanvas() {
   // Mentett görgetési helyzet (a szerkesztőben a dobozt kijelölve görgető résztvevő állítja).
   for (const element of svg.querySelectorAll(".node-note[data-scroll-y]")) {
     element.scrollLeft = Number(element.dataset.scrollX) || 0;
-    element.scrollTop = Number(element.dataset.scrollY) || 0;
+    element.scrollTop = csvToReader(element, Number(element.dataset.scrollY) || 0);
   }
   for (const preview of svg.querySelectorAll(".node-web-preview")) {
     if (preview.complete && preview.naturalWidth) preview.dataset.ready = "";
@@ -107,7 +108,7 @@ function receiveScroll(frame) {
   const note = main.querySelector('[data-node="' + CSS.escape(frame.node) + '"] .node-note');
   if (!note) return;
   note.scrollLeft = frame.x;
-  note.scrollTop = frame.y;
+  note.scrollTop = csvToReader(note, frame.y);
 }
 
 const tooltipBoxes = new WeakSet();
@@ -313,7 +314,6 @@ function paint(peers) {
       const name = document.createElement("span");
       name.className = "participant-name";
       name.textContent = peer.name;
-      if (peer.color) name.style.color = peer.color;
       label.append(name);
       if (peer.avatar) label.prepend(avatarSymbol(peer.avatar, peer.color || "currentColor"));
       // Kattintás: a csevegés megnyílik (másik résztvevőnél a nevét megemlítve).

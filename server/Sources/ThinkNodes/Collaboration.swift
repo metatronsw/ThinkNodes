@@ -351,7 +351,7 @@ final class Collaboration: @unchecked Sendable {
                 }
             }
             var wait: EventLoopFuture<Void>?
-            if action == "poll", since == room.version {
+            if action == "poll", since == room.version, !closing {
                 let promise = loop.makePromise(of: Void.self)
                 room.peers[client]?.waiter?.succeed(())
                 room.peers[client]?.waiter = promise
@@ -620,6 +620,27 @@ final class Collaboration: @unchecked Sendable {
         lock.withLock {
             for peer in (rooms[path.url]?.peers ?? [:]).values where peer.name != nil { peer.socket?.send(message) }
         }
+    }
+
+    private var closing = false
+
+    /// Leálláskor (a HTTP-szerver leállítása előtt): a várakozó hosszú lekérdezések azonnal válaszolnak, újabb nem vár,
+    /// a WebSocketek bezárulnak, és az oldalfrissítés-figyelők is elengednek – a szerver így időben leáll.
+    func shutdown() {
+        let waiters = lock.withLock { () -> [EventLoopPromise<Void>] in
+            closing = true
+            var pending: [EventLoopPromise<Void>] = []
+            for key in Array(rooms.keys) {
+                for id in Array(rooms[key]?.peers.keys ?? [:].keys) {
+                    if let waiter = rooms[key]?.peers[id]?.waiter { pending.append(waiter) }
+                    rooms[key]?.peers[id]?.waiter = nil
+                    rooms[key]?.peers[id]?.socket?.close(promise: nil)
+                }
+            }
+            return pending
+        }
+        for waiter in waiters { waiter.succeed(()) }
+        pages.releaseAll()
     }
 
     /// Kijelentkezés (CODEX B10): a munkamenet résztvevői minden szobából kiesnek, a WebSocketjük bezárul, így a csevegés

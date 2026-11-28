@@ -371,6 +371,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("health") { _ in "ok" }
     // Napló (ThinkTrack, docs/THINKTRACK.md): oldal, API és élő értesítés (TrackRoutes.swift).
     let track = TrackLive(store: store)
+    // Leálláskor a hosszú lekérdezések és az élő kapcsolatok elengednek, mielőtt a HTTP-szerver leáll (a Vapor az
+    // életciklus-kezelőket a szerver leállítása előtt hívja).
+    application.lifecycle.use(LiveShutdown(live: live, track: track))
     track.register(app)
     live.onAccessChange = { [weak track] in track?.dropConnections() }
     application.lifecycle.use(TrackShutdown(track: track))
@@ -1847,7 +1850,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         ? "<a class=\"button small\" aria-label=\"Szülő munkalap\" title=\"Szülő munkalap\" href=\"/\(path.url.split(separator: "/").dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>" : ""
     return htmlPage(title: worksheet.title, body: """
         \(siteHeader(path: path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable))
-        <script type="module" src="/viewer.js?v=36"></script>
+        <script type="module" src="/viewer.js?v=37"></script>
         <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
           <a hidden data-current-document data-scope="\(path.parts.count == 1 ? "project" : "sheet")" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
           <div class="viewer-heading">\(parent)<h1><span aria-hidden="true">• </span>\(escaped(worksheet.title))</h1><div class="viewer-heading-credits">\(credits(worksheet, access))</div></div>
@@ -2266,4 +2269,17 @@ func utf8Prefix(of file: URL, characters: Int) -> String? {
         if let text = String(data: data.prefix(data.count - trim), encoding: .utf8) { return text }
     }
     return nil
+}
+
+/// Leálláskor (`Application.asyncShutdown`, a HTTP-szerver leállítása előtt): a várakozó hosszú lekérdezések
+/// azonnal válaszolnak, a WebSocketek bezárulnak – különben a leállás a 10 mp-es türelmi időt kivárva hibával zárul
+/// („Server stop took too long”).
+struct LiveShutdown: LifecycleHandler {
+    let live: Collaboration
+    let track: TrackLive
+
+    func shutdownAsync(_ application: Application) async {
+        live.shutdown()
+        track.dropConnections()
+    }
 }

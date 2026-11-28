@@ -7,7 +7,8 @@ import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js";
-import {sharedLaser} from "./laser.js?v=2";
+import {sharedLaser} from "./laser.js?v=3";
+import {csvFromReader, csvToReader} from "./csv-scroll.js";
 import {sharedChat} from "./chat.js?v=3";
 import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=2";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
@@ -918,6 +919,7 @@ createApp({
     // nincs újrafestés). A fő jelenetből ilyenkor kimaradnak. {ids: Set, nodes: [...]}.
     const dragLayer = shallowRef(null);
     const dragLayerElement = ref(null);
+    const dragLayerEdgesElement = ref(null);
     const orderedNodes = computed(() => {
       const ordered = layerOrder(sceneNodes.value, elevatedNodes.value, containerIDs.value, liftedNodes.value);
       const hidden = hiddenNodes.value, layered = dragLayer.value?.ids;
@@ -940,16 +942,26 @@ createApp({
       displayEdges.set(edge, {source, target, from: edge, edge: copy});
       return copy;
     }
+    // A húzási rétegbe emelt csoport belső vonalai (mindkét végük a csoportban): a réteggel együtt, a dobozai fölött
+    // rajzolódnak (DragLayerSvg), nem a fő jelenetben, ahol a réteg alá kerülnének.
+    const layerEdge = (edge, ids) => !!ids && (!edge.source || ids.has(edge.source)) && (!edge.target?.node || ids.has(edge.target.node))
+      && !!(edge.source || edge.target?.node);
     const wireLayers = computed(() => {
       const nodes = orderedNodes.value;
       const firstElevated = nodes.findIndex(node => elevatedNodes.value.has(node.id));
       const top = firstElevated >= 0 ? firstElevated : nodes.length;
       const layers = Array.from({length: nodes.length + 1}, () => []);
+      const lifted = dragLayer.value?.ids;
       for (const original of sceneEdges.value) {
         const edge = displayEdge(original);
-        if (edge) layers[dataLink(edge) ? 0 : top].push(edge);
+        if (edge && !layerEdge(edge, lifted)) layers[dataLink(edge) ? 0 : top].push(edge);
       }
       return layers;
+    });
+    const dragLayerEdges = computed(() => {
+      const lifted = dragLayer.value?.ids;
+      if (!lifted) return [];
+      return sceneEdges.value.map(displayEdge).filter(edge => edge && layerEdge(edge, lifted));
     });
     const nodeMap = computed(() => new Map(sceneNodes.value.map(node => [node.id, node])));
     // Rátakarás jelzése: csak az élő adatkapcsolatú struktúra-konténeren (be van kötve a forrásfájlhoz; sima dobozon és
@@ -1054,12 +1066,12 @@ createApp({
       const note = fileNote(frame.node);
       if (!note || held.value === frame.node) return;
       note.scrollLeft = frame.x;
-      note.scrollTop = frame.y;
+      note.scrollTop = csvToReader(note, frame.y);
     }
     const scrollSaves = new Map();
     function shareScroll(node, element) {
       if (held.value !== node.id || selected.value?.id !== node.id) return;
-      const x = Math.round(element.scrollLeft), y = Math.round(element.scrollTop);
+      const x = Math.round(element.scrollLeft), y = csvFromReader(element, Math.round(element.scrollTop));
       live.scroll(node.id, x, y);
       clearTimeout(scrollSaves.get(node.id));
       scrollSaves.set(node.id, setTimeout(() => {
@@ -1082,9 +1094,10 @@ createApp({
       if (element.__scrollKey === key) return;
       if (!mounted && held.value === node.id) { element.__scrollKey = key; return; }
       if (element.querySelector("[data-table-editor]")) return;
+      const top = csvToReader(element, y);
       element.scrollLeft = x;
-      element.scrollTop = y;
-      if (Math.abs(element.scrollLeft - x) <= 1 && Math.abs(element.scrollTop - y) <= 1) element.__scrollKey = key;
+      element.scrollTop = top;
+      if (Math.abs(element.scrollLeft - x) <= 1 && Math.abs(element.scrollTop - top) <= 1) element.__scrollKey = key;
     }
     // Szövegkörbefuttatás: a konténer szövege kikerüli a közvetlen gyermekdobozait; alapból be van kapcsolva, a
     // konténeren kikapcsolható (`textFlow: false`). Konténerenként a
@@ -2862,6 +2875,8 @@ createApp({
         liftShift.dx = dx; liftShift.dy = dy;
         const k = view.value.k, layer = dragLayerElement.value;
         if (layer) layer.style.transform = "translate(" + dx * k + "px, " + dy * k + "px)";
+        // A rétegbeli vonalak geometriája már az eltolt hellyel számol (drawnNode): a réteg saját eltolását semlegesíteni kell.
+        dragLayerEdgesElement.value?.setAttribute("transform", "translate(" + -dx + " " + -dy + ")");
         liftTick.value++;
         return;
       }
@@ -6503,7 +6518,13 @@ createApp({
         const layer = dragLayer.value;
         return h("svg", {ref: dragLayerElement, class: ["canvas", "editor-canvas", "drag-layer", {active: !!layer}], "aria-hidden": "true", "data-editor-only": ""},
           layer ? [h("g", {transform: "translate(" + margin().join(" ") + ")"}, [
-            h("g", {transform: view.value + " translate(" + center().join(" ") + ")"}, layer.nodes.map(node => h(NodeView, {key: node.id, node}))),
+            h("g", {transform: view.value + " translate(" + center().join(" ") + ")"}, [
+              ...layer.nodes.map(node => h(NodeView, {key: node.id, node})),
+              // Az eltolás a rajzoláskor érvényes értékkel (a nem reaktív liftShift-ből), utána képkockánként közvetlenül.
+              h("g", {key: "layer-edges", ref: dragLayerEdgesElement, "data-drag-edges": "",
+                transform: "translate(" + -(liftShift.dx ?? 0) + " " + -(liftShift.dy ?? 0) + ")"},
+                dragLayerEdges.value.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))),
+            ]),
           ])] : []);
       },
     };
@@ -6708,7 +6729,7 @@ createApp({
                 onClick: () => chat?.open(p.mine ? undefined : p.name)},
                 [p.avatar ? h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
                   [h("use", {href: "/icons/avatar-" + p.avatar + ".svg#a"})]) : null,
-                  h("span", {class: "participant-name", style: p.color ? {color: p.color} : undefined}, p.name)]))),
+                  h("span", {class: "participant-name"}, p.name)]))),
         ]),
         h("div", {class: "canvas-controls", "data-open": toolbarOpen.value}, [
           button("", () => { toolbarOpen.value = !toolbarOpen.value; }, {symbol: toolbarOpen.value ? "left" : "right",
