@@ -156,7 +156,14 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     let store = TrackStore(flushDelay: 60), project = try temporaryProject()
     let ticket = try create(store, project, "Törlendő")
     let base = project.directory.appendingPathComponent(".log")
-    _ = try store.perform(project, TrackRequest(action: "trash", id: ticket.id), rights: writer("bela"), members: members)
+    // Lomtárba csak a szerző és az admin teheti; más szerkesztő, a tulajdonos sem.
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "trash", id: ticket.id), rights: writer("bela"), members: members)
+    }
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "trash", id: ticket.id), rights: writer("cili", owner: true), members: members)
+    }
+    _ = try store.perform(project, TrackRequest(action: "trash", id: ticket.id), rights: writer("anna"), members: members)
     #expect(FileManager.default.fileExists(atPath: base.appendingPathComponent(".trash/\(ticket.id).json").path))
     #expect(!FileManager.default.fileExists(atPath: base.appendingPathComponent("tickets/\(ticket.id).json").path))
     #expect(throws: TrackError.self) {
@@ -166,11 +173,15 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     #expect(throws: TrackError.self) {
         try store.perform(project, TrackRequest(action: "purge", id: ticket.id), rights: writer("bela"), members: members)
     }
-    _ = try store.perform(project, TrackRequest(action: "restore", id: ticket.id), rights: writer("bela"), members: members)
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "restore", id: ticket.id), rights: writer("bela"), members: members)
+    }
+    _ = try store.perform(project, TrackRequest(action: "restore", id: ticket.id), rights: TrackRights(user: "root", read: true, write: true, admin: true),
+                          members: members)
     #expect(throws: TrackError.self) {
         try store.perform(project, TrackRequest(action: "purge", id: ticket.id), rights: writer("anna", owner: true), members: members)
     }
-    _ = try store.perform(project, TrackRequest(action: "trash", id: ticket.id), rights: writer("bela"), members: members)
+    _ = try store.perform(project, TrackRequest(action: "trash", id: ticket.id), rights: writer("anna"), members: members)
     let before = try store.snapshot(project, rights: reader("cili")).rev
     _ = try store.perform(project, TrackRequest(action: "purge", id: ticket.id), rights: TrackRights(user: "root", read: true, write: true, admin: true),
                           members: members)
@@ -440,10 +451,12 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     _ = try act(TrackRequest(action: "update", id: ticket.id, important: false))
     let written = try act(TrackRequest(action: "comment", id: ticket.id, comment: "Ideiglenes"))
     _ = try act(TrackRequest(action: "deleteComment", id: ticket.id, commentID: written.comments[0].id))
-    _ = try act(TrackRequest(action: "trash", id: ticket.id))
-    _ = try act(TrackRequest(action: "restore", id: ticket.id))
     // Amíg a felhasználó a ticketen van, más nem látja a naplóban.
     #expect(try store.ticket(project, id: ticket.id, rights: reader("cili")).history.count == 1)
+    // Más módosítása (a szerző lomtárba teszi, majd visszaállítja) előtt Béla függő változásai véglegesednek.
+    _ = try act(TrackRequest(action: "trash", id: ticket.id), "anna")
+    _ = try act(TrackRequest(action: "restore", id: ticket.id), "anna")
+    #expect(try store.ticket(project, id: ticket.id, rights: reader("cili")).history.count == 2)
     var left = try act(TrackRequest(action: "leave", id: ticket.id))
     #expect(left.history.dropFirst().map { "\($0.field):\($0.from ?? "-")>\($0.to ?? "-")" } == ["status:open>inactive"])
     // Üres kilépés: nincs változás.

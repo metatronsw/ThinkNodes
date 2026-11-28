@@ -43,7 +43,7 @@ public final class TrackStore: @unchecked Sendable {
             }
             return TrackSnapshot(rev: state.rev, full: full, tickets: tickets.sorted { $0.number > $1.number }, removed: removed,
                                  unseen: unseen.sorted(), counts: counts, groups: state.groups,
-                                 me: rights.user, writable: rights.write && rights.user != nil, manager: rights.manager)
+                                 me: rights.user, writable: rights.write && rights.user != nil, manager: rights.manager, admin: rights.admin)
         }
     }
 

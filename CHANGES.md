@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-11-28 – Log: lomtárba csak a szerző és az admin
+
+- Lomtárba tenni és visszaállítani csak a ticket szerzője és az admin tud (a szerver ellenőrzi; a projekt tulajdonosa sem, ha nem ő írta); másnak a „Lomtárba” / „Visszaállítás” gomb meg sem jelenik (`TrackSnapshot.admin`). A végleges törlés szabálya változatlan (tulajdonos, admin, csak lomtárból).
+- Tesztek igazítva (`trackTrashRestoreAndPurge`, `trackHistoryCollapsesUntilTheUserLeaves`); 154 Swift-teszt sikeres. THINKTRACK.md frissítve.
+
 ## 2026-11-28 – Log: jóváhagyás, változásnapló, szekciók, reakciók
 
 - **Állapotok:** minden típusra ugyanazok: nyitott → elvégezve → jóváhagyva (csak elvégzettből; a szerző, a tulajdonos vagy az admin), inaktív, bármelyikből újranyitható. Az újranyitott (és most nyitott) ticket rétegzett kártyaként látszik (két lap a jobb oldalon).

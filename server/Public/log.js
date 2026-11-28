@@ -140,7 +140,7 @@ async function refresh() {
       for (const ticket of snap.tickets) data.tickets.set(ticket.id, ticket);
       for (const id of snap.removed) data.tickets.delete(id);
       Object.assign(data, {rev: snap.rev, unseen: new Set(snap.unseen), groups: snap.groups, me: snap.me,
-        writable: snap.writable, manager: snap.manager, counts: snap.counts, members: listing.members,
+        writable: snap.writable, manager: snap.manager, admin: snap.admin, counts: snap.counts, members: listing.members,
         people: {...data.people, ...listing.people}});
       problem = "";
       await loadAvatars(new Set(Object.values(data.people).map(info => info.avatar)));
@@ -541,8 +541,10 @@ function metaEditor(ticket) {
 function detailActions(ticket) {
   const can = data.writable, personal = !!data.me;
   const author = ticket.author === data.me || data.manager;
+  // Lomtárba tenni (és visszaállítani) csak a ticket szerzője és az admin tudja; másnak a gomb meg sem jelenik.
+  const trasher = ticket.author === data.me || data.admin;
   if (ticket.trashed) return element("div", {class: "track-actions"}, [
-    can ? button("Visszaállítás", () => act({action: "restore", id: ticket.id})) : null,
+    can && trasher ? button("Visszaállítás", () => act({action: "restore", id: ticket.id})) : null,
     data.manager ? button("Végleges törlés", () => {
       if (confirm("Véglegesen törlöd a #" + ticket.number + " bejegyzést? Nem vonható vissza.")) act({action: "purge", id: ticket.id}).then(r => { if (r) location.hash = ""; });
     }, {class: "button danger"}) : null,
@@ -558,7 +560,7 @@ function detailActions(ticket) {
     can ? button(ticket.pinned ? "Rögzítve" : "Rögzítés felül", () => act({action: "update", id: ticket.id, pinned: !ticket.pinned}), {"aria-pressed": String(ticket.pinned)}) : null,
     personal ? button("Olvasatlan", () => act({action: "unread", id: ticket.id}).then(() => { location.hash = ""; })) : null,
     can && author && !editing ? button("Szerkesztés", () => { editing = {title: ticket.title, text: ticket.text}; render(); }) : null,
-    can ? button("Lomtárba", () => { if (confirm("Lomtárba teszed a #" + ticket.number + " bejegyzést?")) act({action: "trash", id: ticket.id}); }, {class: "button danger"}) : null,
+    can && trasher ? button("Lomtárba", () => { if (confirm("Lomtárba teszed a #" + ticket.number + " bejegyzést?")) act({action: "trash", id: ticket.id}); }, {class: "button danger"}) : null,
   ]);
 }
 

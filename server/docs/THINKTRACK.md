@@ -24,7 +24,7 @@ A befogadó rendszer három dolgot ad a modulnak: a projekt mappáját (`TrackPr
 - **Jelzők:** fontos; felülre rögzítve (közös); határidő (`ÉÉÉÉ-HH-NN`); felelős; címzettek (felhasználók és csoportok).
 - **Állapot** (minden típusra ugyanígy, egyelőre megkülönböztetés nélkül): nyitott → elvégezve → jóváhagyva; inaktív;
   bármelyikből újranyitható. Jóváhagyni csak elvégzett ticketet lehet, a szerző, a projekt tulajdonosa vagy az admin.
-  **Lomtár** külön: a lomtárból visszaállítható; végleges törlés csak lomtárból, a projekt tulajdonosa vagy az admin.
+  **Lomtár** külön (lomtárba tenni és visszaállítani a ticket szerzője és az admin tudja); végleges törlés csak lomtárból, a projekt tulajdonosa vagy az admin.
 - **Cím:** legfeljebb 128 karakter, kötelező; a hosszabb régi címek betöltéskor levágódnak.
 - **Hozzászólások:** egy közös folyam; a saját hozzászólás szerkeszthető és törölhető (törölni a tulajdonos és az admin is tud).
 - **Reakciók** a ticketen és a hozzászólásokon: 👍 👎 ❤️ 😄 😮 😢 🎉 ❓ ❗; felhasználónként egy (az új felváltja a régit). A saját
@@ -63,7 +63,8 @@ másolása** (`@/lap#doboz`). A Logban a `#címke` a címkét viselő ticketeket
 | Művelet | Ki |
 |---|---|
 | olvasás | aki a projektet látja |
-| új ticket, hozzászólás, reakció, állapot, jelzők, címzettek, lomtár / visszaállítás | a projekt szerkesztői (vendég nem) |
+| új ticket, hozzászólás, reakció, állapot, jelzők, címzettek | a projekt szerkesztői (vendég nem) |
+| lomtárba tétel és visszaállítás | a ticket szerzője és az admin (másnak a gomb meg sem jelenik) |
 | cím és szöveg módosítása | a szerző, a projekt tulajdonosa, az admin |
 | végleges törlés, csoportok kezelése | a projekt tulajdonosa, az admin |
 | jóváhagyás (csak elvégzett ticketé) | a szerző, a projekt tulajdonosa, az admin |

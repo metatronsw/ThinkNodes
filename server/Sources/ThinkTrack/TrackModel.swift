@@ -219,6 +219,8 @@ public struct TrackSnapshot: Codable, Sendable {
     public var me: String?
     public var writable: Bool
     public var manager: Bool
+    /// Admin (a lomtárba tétel a ticket szerzőjén kívül csak neki engedett).
+    public var admin: Bool
 }
 
 /// Művelet a naplón. Az `action` dönti el, mely mezők kellenek (TrackStore.perform).

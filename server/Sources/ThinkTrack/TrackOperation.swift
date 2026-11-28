@@ -1,7 +1,8 @@
 import Foundation
 
 /// Egy művelet végrehajtása a projekt zárja alatt (TrackStore.perform). Jogok:
-/// - írás (új ticket, hozzászólás, reakció, állapot, jelzők, címzettek, lomtár): a projekt írói;
+/// - írás (új ticket, hozzászólás, reakció, állapot, jelzők, címzettek): a projekt írói;
+/// - lomtárba tétel és visszaállítás: a ticket szerzője és az admin;
 /// - a cím és a szöveg módosítása, a jóváhagyás (csak elvégzett ticketé): a szerző, a projekt tulajdonosa és az admin;
 /// - hozzászólás szerkesztése: a szerzője; törlése: a szerzője, a tulajdonos és az admin;
 /// - végleges törlés (csak lomtárból) és a csoportok kezelése: a tulajdonos és az admin;
@@ -197,6 +198,9 @@ struct Operation {
     private func trash(_ into: Bool) throws -> (Ticket?, Bool, Bool) {
         try requireWrite()
         var ticket = try load()
+        guard ticket.author == user || rights.admin else {
+            throw TrackError.forbidden("Lomtárba csak a ticket szerzője és az admin teheti (és ők állíthatják vissza).")
+        }
         guard (ticket.trashed != nil) != into else { return (ticket, false, false) }
         ticket.trashed = into ? now : nil
         ticket.trashedBy = into ? user : nil
