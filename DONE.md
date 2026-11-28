@@ -3,3 +3,10 @@
 - 2026-11-28 · TODO-átnézés: a `projects/a/grafikon` próbalap már nincs meg.
 - 2026-11-28 · TODO-átnézés: a Google-hozzáférés kérelmezője nem kap levelet a döntésről – döntés, nincs teendő.
 - 2026-11-28 · TODO-átnézés: a sima doboz szövege már a dobozon szerkeszthető; a `reconcile` változatlan lapnál kimarad.
+- 2026-11-28 · BUGS-átnézés: a Log nyitott WebSocketje kijelentkezés és jogváltozás után már bomlik (K4) – a számlálók nem mennek tovább.
+- 2026-11-28 · BUGS-átnézés: a főoldali .webp előnézeten a táblázat, szövegfájl és .md dobozok már kirajzolódnak (önálló SVG natív rajza).
+- 2026-11-28 · BUGS-átnézés: az ingadozó `idleHoldsCanBeTakenAndDisconnectedPeersLeave` teszt javítva (bő időtartalék).
+- 2026-11-28 · BUGS-átnézés: tárgytalan a tulajdonságpanel megszűnése miatt – az első kijelölés 67 ms-os képkockája, a panel Text mezője, a panel színválasztójának eltolása, a „Szerkesztés” gomb próbája.
+- 2026-11-28 · BUGS-átnézés: elavult leírás törölve – az egyujjas érintéses pásztázás 2026-11-27 óta megszűnt.
+- 2026-11-28 · BUGS-átnézés: döntés, nincs teendő – a saját kijelölés fénye végtelen animáció maradhat.
+- 2026-11-28 · BUGS-átnézés: nem hiba, törölve – a `--test` helyi címe (README-ben), a struktúra-próbalap maradványai (próbalap maradhat), a .webp tartalék SVG-je; a dobozleíró séma és a megjegyzés címsorainak térköze a TODO-ban.

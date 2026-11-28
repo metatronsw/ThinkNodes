@@ -16,7 +16,7 @@
 
 # Félretett feladatokat a TODO.md -be rakjad, témák szerint csoportosítva. Ha készen van, vagy már nincs rá szükség, töröld onnan, és egy rövid mondat menjen róla a DONE.md -be.
 
-# A TODO.md minden tétele jellel kezdődik (a szabály a TODO.md elején is áll):
+# A TODO.md és a BUGS.md minden tétele jellel kezdődik (a szabály mindkét fájl elején is áll):
 #   + csak kézzel, a felhasználó tudja ellenőrizni (pl. valódi Google-fiók, éles szerver, Safariban szemmel)
 #   - AI által megoldható vagy ellenőrizhető
 #   * mindenképpen megbeszélendő (döntés, igény, terv)
