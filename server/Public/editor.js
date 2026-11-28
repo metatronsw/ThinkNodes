@@ -15,7 +15,7 @@ import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {canvasMarkdown, canvasMarkdownAvailable} from "./canvas-markdown.js";
+import {canvasMarkdown, canvasMarkdownAvailable} from "./canvas-markdown.js?v=2";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";

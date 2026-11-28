@@ -30,7 +30,7 @@ package struct MarkdownBlock: Codable, Sendable {
 
 /// - Parameter listEnds: a lista vége (a cmark szerint a záró üres sorral együtt) is lezárja az előző blokkot – a .md
 ///   fájldoboz HTML-jének (markdownHTML exactLines, markdownGaps) üres sorai így egyeznek (StaticBoxes.swift).
-package func canvasMarkdown(_ source: String, limit: Int = 6_000, listEnds: Bool = false) -> [MarkdownBlock] {
+package func canvasMarkdown(_ source: String, limit: Int = 10_000, listEnds: Bool = false) -> [MarkdownBlock] {
     let preview = String(source.prefix(limit))
     return preview.withCString { bytes in
         guard let document = cmark_parse_document(bytes, preview.utf8.count, CMARK_OPT_DEFAULT) else { return [] }

@@ -3,9 +3,9 @@
 // specifikációnak a referencia JS-megvalósítása (commonmark.js 0.29.3, Public/vendor/commonmark.js) fut.
 // Az egyezést a közös tesztkészlet őrzi: Tests/Fixtures/canvas-markdown.json (Swift- és Node-teszt is).
 
-const sourceLimit = 6000;
+const sourceLimit = 10000;
 
-// Swift `String.prefix(6000)`: grafémafürtökben számol.
+// Swift `String.prefix(10_000)`: grafémafürtökben számol.
 function prefixCharacters(source) {
   if (source.length <= sourceLimit) return source;
   if (typeof Intl !== "undefined" && Intl.Segmenter) {

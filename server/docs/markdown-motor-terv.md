@@ -59,7 +59,7 @@ Részek:
    jel, link). A színek a témából jönnek, mint a kódszíneké.
 4. **Betű**: monospace (a kódfájl betűje), egyforma méret, sorköz, nincs blokktérköz és behúzás. Igazítás: balra (lásd
    8. pont).
-5. **Korlát**: a meglévő `colouredLimit` (100 000 kódegység); a doboz szövege ma is legfeljebb 6000 karaktert dolgoz fel.
+5. **Korlát**: a meglévő `colouredLimit` (100 000 kódegység); a doboz szövegéből a formázott rajzolás legfeljebb 10 000 karaktert dolgoz fel.
    Gépelésenként a teljes szöveg újraszíneződik (ahogy a kódfájlnál) – ekkora szövegnél ez olcsó.
 
 **Következmény:** monospace betűvel a sorok tördelése szerkesztésbe lépéskor megváltozik (ma a szerkesztés pontosan a
