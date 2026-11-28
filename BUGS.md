@@ -1,5 +1,9 @@
 ## Nyitott
 
+- **Log: biztonsági javítások és Chat → Log (2026-11-28): részben kézzel nézendő**
+  - Valódi Chrome-ban kipróbálva: a csevegő „Logba” / „→ Log” kijelölése két üzenettel, új ticket (típus, cím), hozzászólás meglévő tickethez, az idézet a Log oldalon, a régi `/_naplo` 404. A Swift-tesztek zöldek (167; az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment).
+  - Böngészőben nincs megnézve: a Log oldal nyilvános projekt olvasójaként (K1), a 429-es hibaüzenet megjelenése, a WebSocket újracsatlakozása fiókváltozás és kijelentkezés után (K4); Safari.
+
 - **NCurses téma (korábban ASCII; DOS / ncurses, 2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban ellenőrizve (`projects/ascii-proba`) mind a négy palettával: vászon (formánkénti keret: lekerekített egy vonal kerek sarokkal, téglalap / ellipszis / sokszög dupla; árnyék a Kiemelésen tömör, a kijelölt objektumon kisebb, 75%), más felhasználó kijelölése körbefutó szaggatott keret a színében, a kiemelés árnyéka fölött, vonalon a vonal irányába forgatva (két Chrome-példánnyal ellenőrizve); fejléc, eszköztár, jelenlévők egyforma 44 px-es sávok, fejléc, vászonpanel, gyors eszközök, jelenlévők (jobbra lent, kerettel, kis árnyékkal), kijelölt doboz kerete. Az `app.css` (v=88) és az `editor.js` (v=115) verziószáma emelve: a régi, gyorsítótárazott CSS adhatta a jelenlévők korábbi árnyékát. Safariban nincs megnézve; a tulajdonságpanel doboz-füle, a lenyíló listák, a csevegőpanel és a keresés csak a közös szabályokból kapja a stílust, külön nem néztem meg.
   - A más felhasználók kurzorának / kijelölésének névcímkéje (pl. „Allie”) nem fix szélességű betűvel jelenik meg.

@@ -1,6 +1,7 @@
 import Crypto
 import _CryptoExtras
 import Foundation
+import ThinkTrack
 import Vapor
 
 // Projektcsomag: ZIP-export és -import (docs/migration.md).
@@ -510,6 +511,19 @@ extension WorksheetStore {
             guard var policy = policies[key] else { continue }
             if policy.mediaFiles?.isEmpty == true { policy.mediaFiles = nil }
             entries.append(.init(path: zipPath(relative, ".settings.json"), source: .data(try encoder.encode(policy) + Data([10]))))
+        }
+        // A projekt Logja (docs/THINKTRACK.md): a ticketek, a lomtár és a csoportok; az index és az olvasottság nem.
+        if path.parts.count == 1, tree {
+            let log = ctx.project.appendingPathComponent(".log")
+            for folder in ["tickets", ".trash"] {
+                let directory = log.appendingPathComponent(folder)
+                guard isPlainDirectory(directory) else { continue }
+                for file in try sortedContents(directory) where file.pathExtension == "json" && isRegularFile(file) {
+                    entries.append(.init(path: zipPath([], ".log/" + folder + "/" + file.lastPathComponent), source: .file(file)))
+                }
+            }
+            let groups = log.appendingPathComponent("groups.json")
+            if isRegularFile(groups) { entries.append(.init(path: zipPath([], ".log/groups.json"), source: .file(groups))) }
         }
         return (entries, projectRule.passwordHash)
     }
@@ -1031,6 +1045,11 @@ extension WorksheetStore {
                     }
                     continue
                 }
+                // Új projekt Logja: ellenőrzött beolvasással marad meg (a fájlok nem másolódnak át vakon).
+                if filename == ".log", sheet.relative.isEmpty, target == nil, isPlainDirectory(entry) {
+                    try sanitizeLog(entry)
+                    continue
+                }
                 if filename.hasPrefix(".") { try files.removeItem(at: entry); continue }
                 if isPlainDirectory(entry) {
                     if entry.pathExtension == "web" { try cleanWeb(entry) }
@@ -1069,6 +1088,38 @@ extension WorksheetStore {
         }
         try? files.removeItem(at: directory)
         return destination
+    }
+
+    /// Importált Log: csak az érvényes ticketek (azonosító = fájlnév, olvasható szerkezet, méretkorlát alatt) és csoportok
+    /// maradnak, újrakódolva; az index (újraépül), az olvasottság és minden más fájl kimarad.
+    private func sanitizeLog(_ directory: URL) throws {
+        let clean = directory.deletingLastPathComponent().appendingPathComponent(".log-import-" + UUID().uuidString)
+        let decoder = JSONDecoder(), encoder = JSONEncoder()
+        decoder.dateDecodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let validID = { (id: String) in !id.isEmpty && id.utf8.count <= 64 && id.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 } }
+        for folder in ["tickets", ".trash"] {
+            let source = directory.appendingPathComponent(folder)
+            guard isPlainDirectory(source) else { continue }
+            for file in try sortedContents(source) where file.pathExtension == "json" && isRegularFile(file) {
+                let id = file.deletingPathExtension().lastPathComponent
+                guard validID(id), let data = try? Data(contentsOf: file), data.count <= TrackLimits.ticketBytes * 2,
+                      let ticket = try? decoder.decode(Ticket.self, from: data), ticket.id == id, (ticket.trashed != nil) == (folder == ".trash") else { continue }
+                try files.createDirectory(at: clean.appendingPathComponent(folder), withIntermediateDirectories: true)
+                try encoder.encode(ticket).write(to: clean.appendingPathComponent(folder).appendingPathComponent(id + ".json"), options: .atomic)
+            }
+        }
+        let groupsFile = directory.appendingPathComponent("groups.json")
+        if isRegularFile(groupsFile), let data = try? Data(contentsOf: groupsFile), let groups = try? decoder.decode([TrackGroup].self, from: data) {
+            let valid = groups.filter { TrackText.isValidName($0.name) }.prefix(TrackLimits.groups)
+            if !valid.isEmpty {
+                try files.createDirectory(at: clean, withIntermediateDirectories: true)
+                try encoder.encode(Array(valid)).write(to: clean.appendingPathComponent("groups.json"), options: .atomic)
+            }
+        }
+        try files.removeItem(at: directory)
+        if files.fileExists(atPath: clean.path) { try files.moveItem(at: clean, to: directory) }
     }
 
     /// .web mappa importáláskor: a saját beállításból csak a nyilvánosság marad.

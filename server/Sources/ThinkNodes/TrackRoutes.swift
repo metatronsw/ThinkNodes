@@ -22,7 +22,11 @@ final class TrackLive: @unchecked Sendable {
     private struct Subscriber {
         let socket: WebSocket
         let user: String?
+        let session: String?
         let unlocks: Set<String>
+        /// Az utolsó feldolgozott feliratkozás ideje (legfeljebb másodpercenként egy, docs/AUDIT.md K2) és a várakozó.
+        var subscribed = Date.distantPast
+        var pending: (any Sendable)?
         var projects: [String: TrackAccess] = [:]
         var inbox = false
     }
@@ -41,10 +45,35 @@ final class TrackLive: @unchecked Sendable {
         let direct: Int
     }
 
+    /// Kérés-korlátozás (docs/AUDIT.md K2): írás 30 / perc (10-es löket), saját állapot (látta, kilépés) 120 / perc.
+    let writes = TrackRateLimiter(perMinute: 30, burst: 10)
+    let personal = TrackRateLimiter(perMinute: 120, burst: 30)
+
+    /// További engedett eredetek a WebSockethez (fordított proxy mögött, ha a `Host` eltér a böngészőétől):
+    /// `THINKNODES_PUBLIC_ORIGIN`, vesszővel elválasztva, pl. `https://thinknodes.example.org`.
+    let allowedOrigins: Set<String>
+
     init(store: WorksheetStore) {
         self.store = store
+        allowedOrigins = Set((ProcessInfo.processInfo.environment["THINKNODES_PUBLIC_ORIGIN"] ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+            .filter { !$0.isEmpty })
         inbox = TrackInbox(directory: store.dataRoot.appendingPathComponent(".log-inbox", isDirectory: true))
         track.onChange = { [weak self] change in self?.changed(change) }
+    }
+
+    /// Minden élő kapcsolat bontása (jog- vagy fiókváltozás után, docs/AUDIT.md K4): a lapok újracsatlakoznak, és a
+    /// szerver a munkamenet szerint újra megállapítja, mit láthatnak.
+    func dropConnections() {
+        let sockets = lock.withLock { subscribers.values.map(\.socket) }
+        for socket in sockets { _ = socket.close(code: .goingAway) }
+    }
+
+    /// Kijelentkezéskor a munkamenet kapcsolatai bomlanak.
+    func endSession(_ id: String?) {
+        guard let id else { return }
+        let sockets = lock.withLock { subscribers.values.filter { $0.session == id }.map(\.socket) }
+        for socket in sockets { _ = socket.close(code: .goingAway) }
     }
 
     func flush() {
@@ -134,7 +163,8 @@ final class TrackLive: @unchecked Sendable {
             }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            let response = Response(headers: ["Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"])
+            let response = Response(headers: ["Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+                                              "X-Content-Type-Options": "nosniff"])
             response.body = .init(data: try encoder.encode(value))
             return response
         }
@@ -169,15 +199,23 @@ final class TrackLive: @unchecked Sendable {
             let (access, _) = try await access(req)
             let since = req.query[Int.self, at: "since"]
             return try await run(req) {
-                let snapshot = try track.snapshot(access.project, rights: access.rights, since: since)
+                var snapshot = try track.snapshot(access.project, rights: access.rights, since: since)
                 let settings = try store.settings()
-                var names = Set(access.members)
-                for ticket in snapshot.tickets { names.insert(ticket.author); if let name = ticket.lastCommenter { names.insert(name) } }
+                // A tagok (és az adminok) neve, valamint a csoportok tagsága csak írási joggal megy ki (docs/AUDIT.md K1):
+                // nyilvános projekt olvasója, névtelen látogató ne derítse fel a fiókneveket.
+                let writer = access.rights.write && access.rights.user != nil
+                if !writer { snapshot.groups = snapshot.groups.map { TrackGroup(name: $0.name, members: []) } }
+                var names = writer ? Set(access.members) : []
+                for ticket in snapshot.tickets {
+                    names.insert(ticket.author)
+                    if let name = ticket.lastCommenter { names.insert(name) }
+                    if let name = ticket.assignee { names.insert(name) }
+                }
                 if let me = access.rights.user { names.insert(me) }
                 let people = Dictionary(uniqueKeysWithValues: names.map {
                     ($0, Person(color: settings.color(for: $0), avatar: settings.preferences?[$0]?.avatar ?? 1))
                 })
-                return Listing(snapshot: snapshot, members: access.members, people: people)
+                return Listing(snapshot: snapshot, members: writer ? access.members : [], people: people)
             }
         }
         app.get("api", "track", ":project", "ticket", ":id") { req async throws -> Response in
@@ -208,27 +246,54 @@ final class TrackLive: @unchecked Sendable {
             let (access, _) = try await access(req)
             try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
             let request = try req.content.decode(TrackRequest.self)
+            let limiter = ["seen", "unread", "readAll", "leave"].contains(request.action) ? self.personal : self.writes
+            guard limiter.allow(access.rights.user ?? req.remoteAddress?.ipAddress ?? "?") else {
+                throw Abort(.tooManyRequests, reason: "Túl sok művelet rövid idő alatt; várj egy kicsit.")
+            }
             return try await run(req) { try track.perform(access.project, request, rights: access.rights, members: access.members) }
         }
 
         // Élő értesítés. Az első üzenet: {"csrf": "…", "projects": ["a", "b"]} és / vagy {"inbox": true}. Projektenként
         // egy sor ({project, rev, unseen, direct}), a postafiókból {inbox: {projekt: {unseen, direct}}, full}; azonnal,
         // majd csak változáskor. Más eredetű lap nem csatlakozhat (Origin), és a CSRF-token is kell.
+        let origins = allowedOrigins
         app.webSocket("api", "track-live", maxFrameSize: 16_384, shouldUpgrade: { req in
-            let allowed = Self.sameOrigin(origin: req.headers.first(name: .origin), host: req.headers.first(name: .host))
+            let allowed = Self.sameOrigin(origin: req.headers.first(name: .origin), host: req.headers.first(name: .host),
+                                          allowed: origins)
             return req.eventLoop.makeSucceededFuture(allowed ? [:] : nil)
         }) { [weak self] req, socket in
             guard let self, let identity = try? session(req, store: store), let csrf = identity.csrf else { _ = socket.close(); return }
             let key = ObjectIdentifier(socket)
-            self.lock.withLock { self.subscribers[key] = Subscriber(socket: socket, user: identity.user?.name, unlocks: identity.unlocks) }
+            self.lock.withLock {
+                self.subscribers[key] = Subscriber(socket: socket, user: identity.user?.name, session: req.session.id?.string, unlocks: identity.unlocks)
+            }
             socket.onClose.whenComplete { [weak self] _ in self?.lock.withLock { _ = self?.subscribers.removeValue(forKey: key) } }
             struct Subscribe: Decodable { let csrf: String; let projects: [String]?; let inbox: Bool? }
-            socket.onText { [weak self] socket, text in
-                guard let self, let message = try? JSONDecoder().decode(Subscribe.self, from: Data(text.utf8)), message.csrf == csrf else {
-                    _ = socket.close(code: .policyViolation)
+            /// Feliratkozás feldolgozása: legfeljebb másodpercenként egy és legfeljebb 50 projekt (docs/AUDIT.md K2). A túl
+            /// sűrű üzenet nem vész el: a legutóbbi a másodperc leteltével kerül sorra.
+            @Sendable func handle(_ message: Subscribe) {
+                let now = Date()
+                let wait = self.lock.withLock { () -> TimeInterval? in
+                    guard let last = self.subscribers[key]?.subscribed else { return nil }
+                    let elapsed = now.timeIntervalSince(last)
+                    if elapsed >= 1 { self.subscribers[key]?.subscribed = now; return 0 }
+                    let scheduled = self.subscribers[key]?.pending != nil
+                    self.subscribers[key]?.pending = message
+                    return scheduled ? nil : 1 - elapsed
+                }
+                guard let wait else { return }
+                if wait > 0 {
+                    Task {
+                        try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                        guard let next = self.lock.withLock({ () -> Subscribe? in
+                            defer { self.subscribers[key]?.pending = nil }
+                            return self.subscribers[key]?.pending as? Subscribe
+                        }) else { return }
+                        handle(next)
+                    }
                     return
                 }
-                let names = Array(Set(message.projects ?? [])).prefix(200)
+                let names = Array(Set(message.projects ?? [])).prefix(50)
                 if message.inbox == true, let user = identity.user {
                     Task {
                         guard let entries = try? await req.application.threadPool.runIfActive({ self.inboxEntries(user: user, unlocks: identity.unlocks) })
@@ -250,6 +315,13 @@ final class TrackLive: @unchecked Sendable {
                     }
                 }
             }
+            socket.onText { socket, text in
+                guard let message = try? JSONDecoder().decode(Subscribe.self, from: Data(text.utf8)), message.csrf == csrf else {
+                    _ = socket.close(code: .policyViolation)
+                    return
+                }
+                handle(message)
+            }
         }
     }
 
@@ -267,8 +339,9 @@ final class TrackLive: @unchecked Sendable {
 
     /// A WebSocket csak azonos eredetű lapról csatlakozhat: ha van `Origin`, a gépneve és a portja egyezzen a `Host`-tal.
     /// `Origin` nélkül (nem böngésző) engedett; ilyenkor is kell az első üzenetben a munkamenet CSRF-tokenje.
-    static func sameOrigin(origin: String?, host: String?) -> Bool {
+    static func sameOrigin(origin: String?, host: String?, allowed: Set<String> = []) -> Bool {
         guard let origin else { return true }
+        if allowed.contains(origin.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))) { return true }
         guard let url = URLComponents(string: origin), let originHost = url.host?.lowercased(), !originHost.isEmpty else { return false }
         return (host ?? "").lowercased() == originHost + (url.port.map { ":\($0)" } ?? "")
     }

@@ -20,6 +20,8 @@ struct Operation {
 
     /// (a ticket a művelet után, saját állapot változott, közös állapot változott)
     func run() throws -> (Ticket?, Bool, Bool) {
+        // Az említés csak ismert névre (tag, csoport) számít (docs/AUDIT.md A4).
+        state.known = members.union(state.groups.map(\.name))
         switch request.action {
         case "create": return try create()
         case "update": return try update()
@@ -115,6 +117,7 @@ struct Operation {
             }
         }
         guard !events.isEmpty else { return (ticket, false, false) }
+        if request.text != nil { try checkSize(ticket) }
         pend(&ticket, events)
         try commit(&ticket, notable: notable)
         return (ticket, false, true)
@@ -130,6 +133,7 @@ struct Operation {
             let text = try cleanText(request.comment ?? "", limit: TrackLimits.comment, field: "A hozzászólás", allowEmpty: false)
             let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
             ticket.comments.append(TicketComment(id: id, author: user, created: now, text: text))
+            try checkSize(ticket)
             pend(&ticket, [TicketEvent(time: now, user: user, field: "comment", to: id)])
             try commit(&ticket, notable: true)
         case "editComment":
@@ -139,6 +143,7 @@ struct Operation {
             guard text != ticket.comments[index].text else { return (ticket, false, false) }
             ticket.comments[index].text = text
             ticket.comments[index].edited = now
+            try checkSize(ticket)
             pend(&ticket, [TicketEvent(time: now, user: user, field: "commentEdited", to: ticket.comments[index].id)])
             try commit(&ticket, notable: true)
         default:
@@ -307,6 +312,12 @@ struct Operation {
         return ticket
     }
 
+    /// A ticket fájlja nem nőhet `TrackLimits.ticketBytes` fölé tartalommal (szöveg, hozzászólás).
+    private func checkSize(_ ticket: Ticket) throws {
+        guard let size = try? ProjectState.encoder.encode(ticket).count, size > TrackLimits.ticketBytes else { return }
+        throw TrackError.tooLarge("A ticket elérte a legnagyobb méretet (1 MB); folytasd egy új ticketben.")
+    }
+
     private func pend(_ ticket: inout Ticket, _ events: [TicketEvent]) {
         ticket.pending = (ticket.pending ?? []) + events
     }
@@ -328,10 +339,22 @@ struct Operation {
         if notable { try markSeen(ticket.id) }
     }
 
+    /// A szöveg a vezérlőkarakterek (sortörés és tabulátor csak szövegben marad), az irányváltók (Trojan-Source jellegű
+    /// megtévesztés) és a láthatatlan szóközök nélkül. Az emojikhoz kellő formázók (U+200C/D, címkekarakterek) maradnak
+    /// (docs/AUDIT.md I1).
+    static func visible(_ raw: String, newlines: Bool) -> String {
+        let removed: [ClosedRange<UInt32>] = [0x061C...0x061C, 0x180E...0x180E, 0x200B...0x200B, 0x200E...0x200F, 0x202A...0x202E,
+                                              0x2060...0x2064, 0x2066...0x206F, 0xFEFF...0xFEFF, 0xFFF9...0xFFFB]
+        return raw.unicodeScalars.filter { scalar in
+            if scalar == "\n" || scalar == "\t" { return newlines }
+            if scalar.properties.generalCategory == .control { return false }
+            return !removed.contains { $0.contains(scalar.value) }
+        }.reduce(into: "") { $0.unicodeScalars.append($1) }
+    }
+
     private func cleanTitle(_ raw: String?) throws -> String {
-        let title = (raw ?? "").components(separatedBy: .newlines).joined(separator: " ")
-            .unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
-            .reduce(into: "") { $0.unicodeScalars.append($1) }.trimmingCharacters(in: .whitespaces)
+        let title = Self.visible((raw ?? "").components(separatedBy: .newlines).joined(separator: " "), newlines: false)
+            .trimmingCharacters(in: .whitespaces)
         guard !title.isEmpty else { throw TrackError.invalid("A cím nem lehet üres.") }
         guard title.count <= TrackLimits.title else { throw TrackError.tooLarge("A cím legfeljebb \(TrackLimits.title) karakter lehet.") }
         return title
@@ -339,8 +362,7 @@ struct Operation {
 
     private func cleanText(_ raw: String, limit: Int, field: String, allowEmpty: Bool) throws -> String {
         let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        let text = normalized.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0) }
-            .reduce(into: "") { $0.unicodeScalars.append($1) }.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = Self.visible(normalized, newlines: true).trimmingCharacters(in: .whitespacesAndNewlines)
         guard allowEmpty || !text.isEmpty else { throw TrackError.invalid("\(field) nem lehet üres.") }
         guard text.count <= limit else { throw TrackError.tooLarge("\(field) legfeljebb \(limit) karakter lehet.") }
         return text

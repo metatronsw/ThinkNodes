@@ -6,7 +6,7 @@ import {objectURL, writeText} from "./canvas-files.js";
 import {decodeConnection} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js";
 import {sharedLaser} from "./laser.js";
-import {sharedChat} from "./chat.js";
+import {sharedChat} from "./chat.js?v=2";
 import {contextMenu, documentEntries} from "./cards.js";
 import {openExternalLink} from "./links.js";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";

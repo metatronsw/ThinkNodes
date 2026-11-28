@@ -95,7 +95,6 @@ h2 { letter-spacing: -.02em; }
 .guest-notice .ui-icon { flex: none; width: 20px; height: 20px; margin-top: 1px; }
 /* A főoldali projektkártyák 16:9 arányúak. */
 .project-card { display: flex; min-height: 102px; aspect-ratio: 16 / 9; align-items: center; padding: 20px; gap: 16px; color: var(--ink); }
-.log-back { margin: 0 0 8px; }
 .project-card:hover { text-decoration: none; }
 .project-card h2 { margin: 0 0 5px; font-size: 1.16rem; }
 .project-glyph { display: grid; place-items: center; height: 46px; width: 46px; flex-shrink: 0; border-radius: 9px; background: #e7ecff; color: #334fc6; font-size: 1.9rem; }
@@ -532,33 +531,7 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .presentation-handle[data-corner="sw"], .presentation-handle[data-corner="se"] { margin-bottom: 2px; }
 .presentation-move { position: absolute; left: 50%; top: 50%; width: 48px; height: 10px; margin-left: -24px; border: 2px solid white; border-radius: 6px; background: var(--presentation-color); box-shadow: 0 1px 4px #0006; cursor: move; pointer-events: auto; touch-action: none; }
 .present-tool[aria-pressed="true"] { background: var(--accent); color: white; }
-/* Régi projektnapló (/_naplo/<projekt>; az új a Log, lent). */
-.log-page { max-width: 860px; }
-.log-composer { display: grid; gap: 8px; padding: 12px; margin: 12px 0; }
-.log-composer textarea, .log-edit { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
-.log-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
-.log-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 10px 0; font-size: .9rem; }
-.log-filters .muted { margin-left: auto; }
-.log-filter { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; font-weight: 500; }
-.log-filter input { margin: 0; width: auto; }
-.log-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.log-entry { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
-.log-entry[data-important] { border-left: 4px solid #ffc53d; }
-.log-entry[data-done] .log-text { text-decoration: line-through; opacity: .65; }
-.log-entry[data-inactive] { opacity: .5; }
-.log-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: .85rem; }
-.log-head .peer-avatar { width: 18px; height: 18px; }
-.log-head time { opacity: .7; }
-.log-edited { opacity: .55; font-size: .78rem; }
-.log-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.log-flags { display: flex; flex-wrap: wrap; gap: 6px; }
-.log-flag { border: 1px solid var(--line); border-radius: 12px; background: none; color: inherit; padding: 2px 9px; font: inherit; font-size: .8rem; cursor: pointer; }
-.log-flag[aria-pressed="true"][data-flag="important"] { background: #ffc53d; border-color: #ffc53d; color: #3b2a00; }
-.log-flag[aria-pressed="true"][data-flag="done"] { background: #30a46c; border-color: #30a46c; color: white; }
-.log-flag[aria-pressed="true"][data-flag="inactive"] { background: #8b8d98; border-color: #8b8d98; color: white; }
-.log-flag:disabled { cursor: default; opacity: .8; }
-.log-problem { color: #a62739; }
-/* Log (ThinkTrack, /_log/<projekt>, docs/THINKTRACK.md) és az élő számláló (log-badge.js). */
+/* Log (ThinkTrack, /<projekt>/log, docs/THINKTRACK.md) és az élő számláló (log-badge.js). */
 .log-link { position: relative; }
 .log-badge { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #536780; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; white-space: nowrap; pointer-events: none; }
 .log-badge.is-direct { background: #d93025; }
@@ -725,6 +698,25 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .chat-message:hover .chat-delete { visibility: visible; }
 .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
 .chat-empty { opacity: .6; font-size: .85rem; }
+/* Csevegésből a Logba: kijelölő mód és kis ablak (chat.js). */
+.chat-panel > header { gap: 6px; }
+.chat-panel > header > strong { margin-right: auto; }
+.chat-log-start, .chat-to-log { border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; font-size: .75rem; padding: 1px 8px; cursor: pointer; }
+.chat-to-log { visibility: hidden; margin-left: 4px; }
+.chat-message:hover .chat-to-log { visibility: visible; }
+.chat-message.is-selectable { cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
+.chat-message.is-selectable[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.chat-log-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border-top: 1px solid var(--line); font-size: .85rem; }
+.chat-log-bar[hidden] { display: none; }
+.chat-log-hint { margin-right: auto; }
+.chat-log-dialog { display: grid; gap: 6px; width: 100%; }
+.chat-log-modes { display: flex; gap: 12px; }
+.chat-form[hidden] { display: none; }
+.chat-log-choice { display: inline-flex; align-items: center; gap: 5px; }
+.chat-log-choice input { width: auto; margin: 0; }
+.chat-log-fields { display: grid; gap: 6px; }
+.chat-log-error { margin: 0; color: #c4321f; }
+.chat-log-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .chat-form { display: flex; gap: 6px; align-items: flex-end; padding: 8px; border-top: 1px solid var(--line); }
 .chat-form textarea { flex: 1; resize: none; min-height: 40px; max-height: 120px; font: inherit; font-size: .9rem; }
 .passive-frame > .chat-tool { position: absolute; bottom: 6px; left: 86px; z-index: 2; min-height: var(--tool-button-size, 32px); height: var(--tool-button-size, 32px); padding: 4px 9px; }

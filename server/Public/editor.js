@@ -8,7 +8,7 @@ import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.j
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js";
 import {sharedLaser} from "./laser.js";
-import {sharedChat} from "./chat.js";
+import {sharedChat} from "./chat.js?v=2";
 import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=2";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";

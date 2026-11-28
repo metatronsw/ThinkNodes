@@ -65,7 +65,7 @@ public final class TrackInbox: @unchecked Sendable {
             defer { dirty.removeAll() }
             return dirty.compactMap { user in boxes[user].map { (user, $0) } }
         }
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty, lock.withLock({ directoryIsSafe }) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -79,9 +79,15 @@ public final class TrackInbox: @unchecked Sendable {
 
     private func url(_ user: String) -> URL { directory.appendingPathComponent(user + ".json") }
 
+    /// A mappa nem lehet hivatkozás (docs/AUDIT.md A2).
+    private var directoryIsSafe: Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: directory.path) else { return true }
+        return attributes[.type] as? FileAttributeType == .typeDirectory
+    }
+
     private func load(_ user: String) -> [String: TrackCounts]? {
         if let box = boxes[user] { return box }
-        guard TrackText.isValidName(user), !missing.contains(user) else { return nil }
+        guard TrackText.isValidName(user), !missing.contains(user), directoryIsSafe else { return nil }
         let file = url(user)
         let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
         guard attributes?[.type] as? FileAttributeType == .typeRegular, let data = try? Data(contentsOf: file),

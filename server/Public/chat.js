@@ -4,11 +4,19 @@ import {playPingSound} from "./ping.js?v=4";
 // Csevegés munkalaponként (csak bejelentkezve). Az előzmények a szerverről jönnek (`/api/chat/<lap>`), az új és törölt
 // üzenetek a WebSocketen (`{chat: …}`). Eszköztár gomb olvasatlan-számlálóval; a panel a vászon jobb alsó részén.
 // Enter: küldés, Shift+Enter: új sor. Aki megemlít (@név), annál az üzenet kiemelt, és hangjelzés szól.
+// Logba küldés (docs/THINKTRACK.md, „Csevegésből”): meglévő üzenetek kijelölése (fejléc „Logba” gombja vagy az üzenet
+// „→ Log” művelete), majd egy kis ablakban új ticket (típus, szerkeszthető cím) vagy hozzászólás egy meglévő tickethez.
+// A szövegbe az eredeti szerzők és időpontok kerülnek, idézetként.
 export function sharedChat({path, csrf, me, admin = () => false}) {
   // A szerver újraindulása után új CSRF-token jár (setToken), újratöltés nélkül.
   let token = csrf;
   let button, badge, panel, list, input, area, listeners;
   let messages = [], loaded = false, stale = true, open = false, unread = 0;
+  const project = decodeURIComponent(path.split("/")[0]);
+  const kinds = {note: "Megjegyzés", bug: "Hiba", warning: "Figyelmeztetés", idea: "Ötlet", question: "Kérdés", task: "Feladat"};
+  // Logba küldés: kijelölő mód, a kijelölt üzenetek és a kis ablak állapota (null = még a kijelölésnél tart).
+  let selecting = false, logState = null, logBar = null, form = null;
+  const selected = new Set();
   const readKey = "thinknodes:chat-read:" + path;
   const lastRead = () => { try { return localStorage.getItem(readKey) ?? ""; } catch { return ""; } };
   const markRead = () => {
@@ -36,6 +44,16 @@ export function sharedChat({path, csrf, me, admin = () => false}) {
     const item = document.createElement("li");
     item.className = "chat-message";
     item.dataset.id = message.id;
+    if (selecting) {
+      item.classList.add("is-selectable");
+      item.setAttribute("aria-selected", String(selected.has(message.id)));
+      item.addEventListener("click", () => {
+        if (logState) return;
+        if (selected.has(message.id)) selected.delete(message.id); else selected.add(message.id);
+        renderLogBar();
+        render();
+      });
+    }
     if (message.author === me()) item.dataset.own = "";
     if (mentions(message)) item.dataset.mention = "";
     const head = document.createElement("div");
@@ -48,7 +66,17 @@ export function sharedChat({path, csrf, me, admin = () => false}) {
     when.dateTime = message.time;
     when.textContent = time(message.time);
     head.append(name, when);
-    if (message.author === me() || admin()) {
+    if (!selecting) {
+      const toLog = document.createElement("button");
+      toLog.type = "button";
+      toLog.className = "chat-to-log";
+      toLog.title = "Üzenet a Logba (több is kijelölhető)";
+      toLog.setAttribute("aria-label", toLog.title);
+      toLog.textContent = "→ Log";
+      toLog.addEventListener("click", () => startSelect(message.id));
+      head.append(toLog);
+    }
+    if (!selecting && (message.author === me() || admin())) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "chat-delete";
@@ -109,6 +137,136 @@ export function sharedChat({path, csrf, me, admin = () => false}) {
     if (mentions(message)) playPingSound();
     render();
   }
+  // MARK: Logba küldés
+  const element = (tag, props = {}, children = []) => {
+    const el = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === "class") el.className = value;
+      else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+      else if (key === "text") el.textContent = value;
+      else if (key === "value") el.value = value;
+      else if (value === true) el.setAttribute(key, "");
+      else if (value !== false && value != null) el.setAttribute(key, value);
+    }
+    el.append(...children.filter(Boolean));
+    return el;
+  };
+  const fullTime = value => new Date(value).toLocaleString("hu-HU", {year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  const picked = () => messages.filter(message => selected.has(message.id));
+  function startSelect(id) {
+    selecting = true;
+    logState = null;
+    if (id) selected.add(id);
+    renderLogBar();
+    render();
+  }
+  function stopSelect() {
+    selecting = false;
+    logState = null;
+    selected.clear();
+    renderLogBar();
+    render();
+    input?.focus();
+  }
+  async function track(body) {
+    const response = await fetch("/api/track/" + encodeURIComponent(project), body ? {method: "POST",
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": token}, body: JSON.stringify(body)} : {cache: "no-store"});
+    if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "A Log nem érhető el (" + response.status + ").");
+    return response.json();
+  }
+  async function openDialog() {
+    const first = picked()[0];
+    const line = (first?.text.split(/\r?\n/).find(row => row.trim()) ?? "").trim().slice(0, 128);
+    logState = {mode: "new", kind: "note", title: line, ticket: "", tickets: null, error: "", busy: false, done: null};
+    renderLogBar();
+    try {
+      const listing = await track();
+      if (!listing.snapshot.writable) throw Error("A Logba csak a projekt szerkesztői írhatnak.");
+      logState.tickets = listing.snapshot.tickets.filter(ticket => !ticket.trashed).sort((a, b) => b.number - a.number);
+    } catch (error) { if (logState) logState.error = error.message; }
+    renderLogBar();
+  }
+  function quote() {
+    return picked().map(message => "**" + message.author + "** · " + fullTime(message.time) + "\n"
+      + message.text.split("\n").map(row => "> " + row).join("\n")).join("\n\n");
+  }
+  async function sendToLog() {
+    if (!logState || logState.busy) return;
+    if (logState.mode === "new" && !logState.title.trim()) { logState.error = "Adj címet a ticketnek."; renderLogBar(); return; }
+    if (logState.mode === "comment" && !logState.ticket) { logState.error = "Válaszd ki a ticketet."; renderLogBar(); return; }
+    logState.busy = true;
+    logState.error = "";
+    renderLogBar();
+    try {
+      const result = await track(logState.mode === "new"
+        ? {action: "create", kind: logState.kind, title: logState.title.trim(), text: quote()}
+        : {action: "comment", id: logState.ticket, comment: quote()});
+      logState.done = result.ticket?.number ?? null;
+    } catch (error) { logState.error = error.message; }
+    if (logState) logState.busy = false;
+    renderLogBar();
+  }
+  function renderLogBar() {
+    if (!logBar) return;
+    logBar.hidden = !selecting;
+    if (form) form.hidden = selecting;
+    if (!selecting) { logBar.replaceChildren(); return; }
+    const count = selected.size;
+    if (!logState) {
+      logBar.replaceChildren(
+        element("span", {class: "chat-log-hint", text: count ? count + " üzenet kijelölve" : "Jelöld ki az üzeneteket"}),
+        element("button", {type: "button", class: "button", text: "Mégse", onclick: stopSelect}),
+        element("button", {type: "button", class: "button primary", text: "Tovább", disabled: !count, onclick: openDialog}));
+      return;
+    }
+    if (logState.done != null) {
+      logBar.replaceChildren(
+        element("span", {class: "chat-log-hint"}, ["A Logba került: ",
+          element("a", {href: "/" + encodeURIComponent(project) + "/log#" + logState.done, target: "_blank", rel: "noopener", text: "#" + logState.done})]),
+        element("button", {type: "button", class: "button primary", text: "Kész", onclick: stopSelect}));
+      return;
+    }
+    const radio = (mode, label) => {
+      const box = element("input", {type: "radio", name: "chat-log-mode", value: mode});
+      box.checked = logState.mode === mode;
+      box.addEventListener("change", () => { logState.mode = mode; logState.error = ""; renderLogBar(); });
+      return element("label", {class: "chat-log-choice"}, [box, " " + label]);
+    };
+    let fields;
+    if (logState.mode === "new") {
+      const kind = element("select", {"aria-label": "Típus"}, Object.entries(kinds).map(([value, text]) => {
+        const option = element("option", {value, text});
+        option.selected = logState.kind === value;
+        return option;
+      }));
+      kind.addEventListener("change", () => { logState.kind = kind.value; });
+      const title = element("input", {maxlength: "128", placeholder: "Cím", "aria-label": "Cím", value: logState.title});
+      title.addEventListener("input", () => { logState.title = title.value; });
+      title.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); sendToLog(); } });
+      fields = element("div", {class: "chat-log-fields"}, [kind, title]);
+    } else {
+      const ticket = element("select", {"aria-label": "Ticket"}, [element("option", {value: "", text: logState.tickets ? "Válassz ticketet…" : "Betöltés…"}),
+        ...(logState.tickets ?? []).map(item => {
+          const option = element("option", {value: item.id, text: "#" + item.number + " " + item.title});
+          option.selected = logState.ticket === item.id;
+          return option;
+        })]);
+      ticket.addEventListener("change", () => { logState.ticket = ticket.value; });
+      fields = element("div", {class: "chat-log-fields"}, [ticket]);
+    }
+    logBar.replaceChildren(element("div", {class: "chat-log-dialog", role: "group", "aria-label": "Logba küldés"}, [
+      element("strong", {text: count + " üzenet a Logba"}),
+      element("div", {class: "chat-log-modes"}, [radio("new", "Új ticket"), radio("comment", "Hozzászólás")]),
+      fields,
+      logState.error ? element("p", {class: "chat-log-error", role: "alert", text: logState.error}) : null,
+      element("div", {class: "chat-log-actions"}, [
+        element("button", {type: "button", class: "button", text: "Vissza", onclick: () => { logState = null; renderLogBar(); render(); }}),
+        element("button", {type: "button", class: "button primary", text: logState.busy ? "Küldés…" : "Küldés",
+          disabled: logState.busy || !logState.tickets, onclick: sendToLog}),
+      ]),
+    ]));
+  }
+
   function toggle(force, mention) {
     open = force ?? !open;
     panel.hidden = !open;
@@ -160,6 +318,12 @@ export function sharedChat({path, csrf, me, admin = () => false}) {
     const head = document.createElement("header");
     const title = document.createElement("strong");
     title.textContent = "Csevegés";
+    const logButton = document.createElement("button");
+    logButton.type = "button";
+    logButton.className = "chat-log-start";
+    logButton.title = "Üzenetek a Logba (kijelölés)";
+    logButton.textContent = "Logba";
+    logButton.addEventListener("click", () => (selecting ? stopSelect() : startSelect()), options);
     const close = document.createElement("button");
     close.type = "button";
     close.className = "chat-close";
@@ -167,11 +331,14 @@ export function sharedChat({path, csrf, me, admin = () => false}) {
     close.setAttribute("aria-label", "Bezárás");
     close.textContent = "×";
     close.addEventListener("click", () => toggle(false), options);
-    head.append(title, close);
+    head.append(title, logButton, close);
     list = document.createElement("ol");
     list.className = "chat-list";
-    const form = document.createElement("form");
+    form = document.createElement("form");
     form.className = "chat-form";
+    logBar = document.createElement("div");
+    logBar.className = "chat-log-bar";
+    logBar.hidden = true;
     input = document.createElement("textarea");
     input.rows = 2;
     input.maxLength = 2000;
@@ -189,7 +356,8 @@ export function sharedChat({path, csrf, me, admin = () => false}) {
       if (event.key === "Escape") toggle(false);
     }, options);
     for (const type of ["pointerdown", "wheel", "dblclick", "click", "contextmenu"]) panel.addEventListener(type, event => event.stopPropagation(), options);
-    panel.append(head, list, form);
+    panel.append(head, list, logBar, form);
+    renderLogBar();
     area.append(panel);
     render();
     if (!loaded) load().catch(() => {});

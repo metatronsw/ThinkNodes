@@ -513,3 +513,65 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     try FileManager.default.removeItem(at: project.directory.appendingPathComponent(".log/index.json"))
     #expect(try TrackStore(flushDelay: 60).snapshot(project, rights: reader("bela")).tickets.map(\.id) == [ticket.id])
 }
+
+// MARK: - Biztonsági javítások (docs/AUDIT.md)
+
+@Test func trackRateLimiterAllowsBurstThenRate() {
+    let limiter = TrackRateLimiter(perMinute: 30, burst: 10)
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect((0..<10).allSatisfy { _ in limiter.allow("anna", now: start) })
+    #expect(!limiter.allow("anna", now: start))
+    // Más felhasználó vödre független.
+    #expect(limiter.allow("bela", now: start))
+    // 2 másodperc alatt egy új egység (30 / perc).
+    #expect(limiter.allow("anna", now: start + 2))
+    #expect(!limiter.allow("anna", now: start + 2.5))
+}
+
+@Test func trackTicketSizeIsLimited() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Nagy")
+    let chunk = String(repeating: "a", count: TrackLimits.comment)
+    var rejected = false
+    for _ in 0..<(TrackLimits.ticketBytes / TrackLimits.comment + 2) {
+        do { _ = try store.perform(project, TrackRequest(action: "comment", id: ticket.id, comment: chunk), rights: writer("bela"), members: members) }
+        catch TrackError.tooLarge { rejected = true; break }
+    }
+    #expect(rejected)
+    // A korlát fölött is véglegesíthető a napló (kilépés).
+    _ = try store.perform(project, TrackRequest(action: "leave", id: ticket.id), rights: writer("bela"), members: members)
+}
+
+@Test func trackRejectsSymlinkedSubfolders() throws {
+    let project = try temporaryProject(), elsewhere = try temporaryProject()
+    try FileManager.default.createDirectory(at: project.directory.appendingPathComponent(".log"), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: project.directory.appendingPathComponent(".log/tickets"), withDestinationURL: elsewhere.directory)
+    #expect(throws: TrackError.self) { try TrackStore().snapshot(project, rights: reader("cili")) }
+    // A postafiók mappája sem lehet hivatkozás.
+    let inboxLink = elsewhere.directory.appendingPathComponent("inbox-link")
+    try FileManager.default.createSymbolicLink(at: inboxLink, withDestinationURL: project.directory)
+    let inbox = TrackInbox(directory: inboxLink, flushDelay: 60)
+    #expect(inbox.entries("anna") == nil)
+}
+
+@Test func trackMentionsCountOnlyKnownNames() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Említés", text: "@bela és @zoli figyelem")
+    let summary = try #require(store.snapshot(project, rights: reader("cili")).tickets.first { $0.id == ticket.id })
+    #expect(summary.mentions == ["bela"])
+}
+
+@Test func trackKeepsEmojiSequences() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let family = "👨\u{200D}👩\u{200D}👧", flag = "🏳️\u{200D}🌈"
+    let ticket = try create(store, project, "Csapat " + family, text: "Zászló: " + flag)
+    #expect(ticket.title == "Csapat " + family && ticket.text == "Zászló: " + flag)
+}
+
+@Test func trackSendsOnlyOwnPendingChanges() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Függő")
+    _ = try store.perform(project, TrackRequest(action: "update", id: ticket.id, pinned: true), rights: writer("bela"), members: members)
+    #expect(try store.ticket(project, id: ticket.id, rights: reader("cili")).pending == nil)
+    #expect(try store.ticket(project, id: ticket.id, rights: reader("bela")).pending?.map(\.field) == ["pinned"])
+}

@@ -169,12 +169,40 @@ A `Sources/ThinkTrack` mappa önállóan fordul (`swift build --target ThinkTrac
 `TrackStore` példány, projektenként `TrackProject` (kulcs + mappa), kérésenként `TrackRights` és a tagok listája;
 értesítéshez az `onChange` visszahívás. A modul nem tud a felhasználók tárolásáról, a munkamenetről és a HTTP-ről.
 
+## Csevegésből a Logba
+
+A munkalap csevegőjében meglévő üzenetek küldhetők a projekt Logjába (`Public/chat.js`): a fejléc „Logba” gombja vagy
+az üzenet „→ Log” művelete kijelölő módba vált, ahol egy vagy több üzenet jelölhető ki. A „Tovább” után kis ablak:
+**új ticket** (típus, szerkeszthető cím – az első üzenet első sora) vagy **hozzászólás** egy meglévő tickethez. A
+szövegbe az üzenetek idézetként kerülnek, az eredeti szerzővel és időponttal. Csak a projekt szerkesztői küldhetnek
+(a szerver ugyanúgy ellenőrzi, mint a Log oldalon).
+
 ## Biztonság
 
-A biztonsági átvizsgálás és a javaslatok: [AUDIT.md](AUDIT.md) („Log (ThinkTrack)”); a hozzá tartozó tesztek a
-`TrackSecurityTests.swift`-ben és a `TrackTests` „Biztonság” részében.
+A biztonsági átvizsgálás és a javítások: [AUDIT.md](AUDIT.md) („Log (ThinkTrack)”); a tesztek a
+`TrackSecurityTests.swift`-ben, a `TrackTests` „Biztonság” és „Biztonsági javítások” részében és a
+`ProjectPackageTests.packageCarriesTheProjectLog`-ban.
 
-## A régi napló
+- A tagok és az adminok neve, a csoportok tagsága csak írási joggal megy ki (nyilvános projekt olvasója nem látja).
+- Kérés-korlátozás felhasználónként: írás 30 / perc (10-es löket), saját állapot (látta, kilépés) 120 / perc; túllépéskor
+  429. A WebSocketen legfeljebb másodpercenként egy feliratkozás (a sűrűbb a másodperc leteltével kerül sorra) és 50
+  projekt.
+- Egy ticket fájlja legfeljebb 1 MB (fölötte új hozzászólás és szöveg nem fér bele; a napló véglegesítése és a reakció
+  igen).
+- Jog- vagy fiókváltozáskor (projektkezelés, fiókok) minden élő Log-kapcsolat bomlik, kijelentkezéskor a munkamenetéi;
+  a lapok újracsatlakoznak, és a szerver újra megállapítja a jogot.
+- Az említés csak ismert névre (tag, csoport) számít; új fiók neve nem egyezhet egy Log-csoport nevével.
+- A `.log` almappái és a `.log-inbox` sem lehetnek hivatkozások. A címkenézet a lapok címkéit a fájl módosítási ideje
+  szerint gyorsítótárazza.
+- A ticket lekérése csak a kérő saját függő változásait küldi. A szövegszűrés az irányváltókat és a láthatatlan
+  szóközöket veszi ki, az emojikhoz kellő formázókat megtartja.
+- Fordított proxy mögött: `THINKNODES_PUBLIC_ORIGIN` (vesszővel elválasztva) – további engedett eredetek a WebSockethez.
 
-A korábbi projektnapló (`/_naplo/<projekt>`, `.naplo.json`, `ProjectLog.swift`, `naplo.js`) még elérhető, de a felület
-már a Logra mutat. A régi bejegyzések nem alakultak át.
+## Projektcsomag
+
+A projekt exportja (ZIP) a Logot is viszi: a ticketeket, a lomtárat és a csoportokat (az indexet és az olvasottságot
+nem). Új projektként importálva a Log ellenőrzött beolvasással kerül át: csak az érvényes ticketek (azonosító = fájlnév,
+olvasható szerkezet, méretkorlát) és csoportok maradnak, az index újraépül. Allapként importálva a Log nem kerül át.
+
+A régi projektnapló (`/_naplo`, `ProjectLog.swift`, `naplo.js`) megszűnt; a régi `.naplo.json` adatfájlok a projektek
+mappájában maradtak (nem alakultak át).

@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-11-28 – Log: biztonsági javítások, Log a projektcsomagban, Chat → Log, a régi napló megszűnt
+
+- **Biztonsági javítások** (`server/docs/AUDIT.md`, mind elkészült): K1 a tagok / adminok neve és a csoportok tagsága csak írási joggal megy ki; K2 kérés-korlátozás (`TrackRateLimiter`: írás 30 / perc 10-es löket, saját állapot 120 / perc, 429; WebSocket legfeljebb 1 feliratkozás / mp késleltetve, 50 projekt); K3 1 MB / ticket; K4 jog- és fiókváltozáskor (`Collaboration.onAccessChange`) bomlanak az élő Log-kapcsolatok, kijelentkezéskor a munkamenetéi; A1 `nosniff`; A2 a `.log` almappái és a `.log-inbox` sem lehetnek hivatkozások; A3 új fiók neve nem egyezhet Log-csoport nevével; A4 említés csak ismert névre; A5 címkeindex a lapfájlok módosítási ideje szerint (`TagIndex`); A7 csak a saját függő változás megy ki; I1 az összetett emojik megmaradnak (csak az irányváltók és a láthatatlan szóközök esnek ki); I3 `THINKNODES_PUBLIC_ORIGIN`.
+- **Projektcsomag (I2):** az export viszi a Logot (ticketek, lomtár, csoportok; index és olvasottság nem); új projektként importálva ellenőrzött beolvasással kerül át (csak érvényes ticketek és csoportok).
+- **A régi napló megszűnt (A6):** `ProjectLog.swift`, `naplo.js`, `/_naplo`, `/api/log`, a régi CSS és teszt törölve; a `.naplo.json` adatfájlok a projektekben maradtak.
+- **Csevegésből a Logba:** a csevegő „Logba” gombja / az üzenet „→ Log” művelete kijelölő módba vált (több üzenet is), majd kis ablak: új ticket (típus, szerkeszthető cím) vagy hozzászólás egy meglévő tickethez; a szövegbe idézetként kerülnek az üzenetek az eredeti szerzővel és időponttal.
+- Tesztek: `TrackSecurityTests` (javítások a szerveren, beállított eredet), `TrackTests` (korlát, méret, symlink-almappa, említés, emojik, függő változások), `ProjectPackageTests.packageCarriesTheProjectLog`; 167 Swift-teszt sikeres (az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment). Valódi Chrome-ban a Chat → Log és a Log oldal kipróbálva; a K1 olvasói nézet, a 429-es üzenet és a K4 újracsatlakozás böngészőben nincs megnézve (BUGS). THINKTRACK.md, AUDIT.md, README, TODO, BUGS frissítve.
+
 ## 2026-11-28 – NCurses téma (DOS / ncurses szöveges képernyő)
 
 - **Új téma:** `NCurses` (id 8, `Public/themes/NCurses.json`, csak sötét mód), `effects: "terminal"`. Négy paletta: DOS (kék asztal, szürke ablakok, CGA-színek), Commander, Foszfor, Borostyán. Fix szélességű betű, szögletes dobozok, pontrács.

@@ -3,6 +3,7 @@ import Testing
 import VaporTesting
 @testable import ThinkCore
 @testable import ThinkNodes
+import ThinkTrack
 
 private func makeStore() throws -> (WorksheetStore, URL) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-package-\(UUID())")
@@ -217,4 +218,41 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
         #expect(finished.status == .ok)
         #expect(try finished.content.decode(PackageReport.self).sheets == 1)
     }
+}
+
+// A projekt Logja a csomaggal: a ticketek, a lomtár és a csoportok mennek; az index és az olvasottság nem; importkor csak
+// az érvényes ticketek maradnak (docs/AUDIT.md I2).
+@Test func packageCarriesTheProjectLog() throws {
+    let (store, root) = try makeStore()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: owner)
+    let track = TrackStore(flushDelay: 60)
+    let access = try store.trackAccess("proj", user: owner)
+    let ticket = try #require(try track.perform(access.project, TrackRequest(action: "create", title: "Átvitt", text: "Szöveg"),
+                                                rights: access.rights, members: access.members).ticket)
+    _ = try track.perform(access.project, TrackRequest(action: "groupSave", group: TrackGroup(name: "csapat", members: ["owner"])),
+                          rights: access.rights, members: access.members)
+    track.flush()
+    let log = root.appendingPathComponent("proj/.log")
+    try Data("{}".utf8).write(to: log.appendingPathComponent("tickets/ROSSZ.json"))
+    try Data(#"{"id":"masik"}"#.utf8).write(to: log.appendingPathComponent("tickets/hamis.json"))
+
+    let zip = try store.exportPackage(project, options: PackageExportRequest(), user: owner, unlocks: [])
+    let listed = try entries(zip)
+    #expect(listed.contains("proj/.log/tickets/\(ticket.id).json") && listed.contains("proj/.log/groups.json"))
+    #expect(!listed.contains { $0.contains("index.json") || $0.contains("/reads/") })
+    let bytes = try Data(contentsOf: zip)
+    try FileManager.default.removeItem(at: zip)
+
+    let report = try store.uploadPackage(bytes, target: nil, user: owner, unlocks: [])
+    let copy = try store.commitPackage(PackageCommit(token: report.token, name: "masolat"), user: owner, unlocks: [])
+    let copied = root.appendingPathComponent(copy.url + "/.log")
+    let names = try FileManager.default.contentsOfDirectory(atPath: copied.appendingPathComponent("tickets").path)
+    #expect(names == ["\(ticket.id).json"])
+    let fresh = TrackStore(flushDelay: 60)
+    let copiedAccess = try store.trackAccess(copy.url, user: owner)
+    let snapshot = try fresh.snapshot(copiedAccess.project, rights: copiedAccess.rights)
+    #expect(snapshot.tickets.map(\.title) == ["Átvitt"] && snapshot.groups.map(\.name) == ["csapat"])
 }

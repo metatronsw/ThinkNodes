@@ -57,6 +57,9 @@ public final class TrackStore: @unchecked Sendable {
             try state.loadIfNeeded()
             var ticket = try state.readTicket(id)
             TrackHistory.settle(&ticket) { _, last in now.timeIntervalSince(last) > TrackHistory.settleAfter }
+            // A függő (még nem végleges) változásokból csak a kérő sajátjai mennek ki (docs/AUDIT.md A7).
+            let own = ticket.pending?.filter { $0.user == rights.user }
+            ticket.pending = own?.isEmpty == false ? own : nil
             return ticket
         }
     }
@@ -226,6 +229,8 @@ final class ProjectState: @unchecked Sendable {
     /// Ennél régebbi verzió óta kért változáslistához már nincs meg minden törlés: teljes lista kell.
     var deletionFloor = 0
     var groups: [TrackGroup] = []
+    /// Az ismert nevek (tagok, csoportok) a legutóbbi műveletből: az említés csak ezekre számít; nil = még nincs adat.
+    var known: Set<String>?
     private var reads: [String: TrackReadState] = [:]
     private var cachedCounts: [String: TrackCounts] = [:]
     private var texts: [String: String]?
@@ -272,8 +277,15 @@ final class ProjectState: @unchecked Sendable {
 
     // MARK: Betöltés
 
+    /// A `.log` almappái sem lehetnek hivatkozások (docs/AUDIT.md A2): az írás különben a mappán kívülre vezetne.
+    func checkDirectory(_ url: URL) throws {
+        guard let attributes = try? files.attributesOfItem(atPath: url.path) else { return }
+        guard attributes[.type] as? FileAttributeType == .typeDirectory else { throw TrackError.forbidden("A napló egyik mappája nem mappa.") }
+    }
+
     func loadIfNeeded() throws {
         guard !loaded else { return }
+        for directory in [ticketsURL, trashURL, readsURL] { try checkDirectory(directory) }
         var index: IndexFile?
         if let data = try? Data(contentsOf: indexURL) { index = try? Self.decoder.decode(IndexFile.self, from: data) }
         if let index {
@@ -352,7 +364,10 @@ final class ProjectState: @unchecked Sendable {
             try files.createDirectory(at: base, withIntermediateDirectories: false)
             identity = try Self.identity(of: base)
         }
-        if url != base, !files.fileExists(atPath: url.path) { try files.createDirectory(at: url, withIntermediateDirectories: false) }
+        if url != base {
+            try checkDirectory(url)
+            if !files.fileExists(atPath: url.path) { try files.createDirectory(at: url, withIntermediateDirectories: false) }
+        }
     }
 
     func writeTicket(_ ticket: Ticket) throws {
@@ -363,7 +378,7 @@ final class ProjectState: @unchecked Sendable {
         let other = ticketURL(ticket.id, trashed: !trashed)
         if files.fileExists(atPath: other.path) { try files.removeItem(at: other) }
         let previous = summaries[ticket.id]
-        let summary = Self.summarize(ticket)
+        let summary = Self.summarize(ticket, known: known)
         summaries[ticket.id] = summary
         texts?[ticket.id] = Self.searchText(ticket)
         updateCounts(before: previous, after: summary)
@@ -497,11 +512,11 @@ final class ProjectState: @unchecked Sendable {
 
     // MARK: Összegzés
 
-    static func summarize(_ ticket: Ticket) -> TicketSummary {
-        let head = TrackText.parse(ticket.title + "\n" + ticket.text)
+    static func summarize(_ ticket: Ticket, known: Set<String>? = nil) -> TicketSummary {
+        let head = TrackText.parse(ticket.title + "\n" + ticket.text, known: known)
         var mentions = head.mentions, links = head.links
         for comment in ticket.comments {
-            let parsed = TrackText.parse(comment.text)
+            let parsed = TrackText.parse(comment.text, known: known)
             for name in parsed.mentions where !mentions.contains(name) && mentions.count < 200 { mentions.append(name) }
             for link in parsed.links where !links.contains(link) && links.count < 200 { links.append(link) }
         }

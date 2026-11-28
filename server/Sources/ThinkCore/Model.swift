@@ -2631,6 +2631,9 @@ package final class WorksheetStore: @unchecked Sendable {
             var users = try readUsers()
             if initialOnly && !users.isEmpty { throw Abort(.conflict) }
             let existing = users.first { $0.name == name }
+            if existing == nil, trackGroupNamesLocked().contains(name) {
+                throw Abort(.unprocessableEntity, reason: "Ilyen nevű csoport van egy projekt Logjában; válassz más felhasználónevet.")
+            }
             let email = requested ?? existing?.google
             if let email, users.contains(where: { $0.name != name && $0.google == email }) {
                 throw Abort(.conflict, reason: "Ez a Google-fiók már egy másik felhasználóhoz tartozik.")
@@ -2736,6 +2739,9 @@ package final class WorksheetStore: @unchecked Sendable {
                 }
                 users[index].google = email
             } else {
+                guard !trackGroupNamesLocked().contains(name) else {
+                    throw Abort(.unprocessableEntity, reason: "Ilyen nevű csoport van egy projekt Logjában; válassz más felhasználónevet.")
+                }
                 let hash = try Bcrypt.hash(Data([UInt8].random(count: 32)).base64EncodedString())
                 users.append(User(name: name, role: role, passwordHash: hash, google: email))
             }

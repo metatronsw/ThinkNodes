@@ -118,9 +118,25 @@ fordított proxy átírja a `Host`-ot, a Log élő számlálója nem csatlakozik
 - `TrackTests.trackStripsInvisibleAndControlCharacters`, `trackRejectsUnsafeNamesAndForeignFiles`, valamint a meglévők
   (jogok, saját reakció, lomtár, jóváhagyás, link-mappa).
 
-### Javasolt sorrend
+### Javítások – 2026-11-28 (mind elkészült)
 
-1. K1 (kis változtatás, közvetlen kiszivárgás) és A1.
-2. K2 (kérés-korlátozás) és K4 (WebSocket jogai).
-3. K3 (méretkorlát vagy külön fájlok) és I1 (emojik).
-4. A2–A7, I2–I3.
+| Jel | Javítás |
+|---|---|
+| K1 | A `members`, a csoportok tagsága és a többi tag `people` adata csak írási joggal megy ki; olvasónak csak a ticketekben szereplő nevek. |
+| K2 | `TrackRateLimiter`: írás 30 / perc (10-es löket), saját állapot 120 / perc, 429; WebSocket: legfeljebb 1 feliratkozás / mp (a sűrűbb késleltetve), 50 projekt. |
+| K3 | `TrackLimits.ticketBytes` = 1 MB: fölötte új hozzászólás / szöveg nem fér bele (a napló véglegesítése és a reakció igen). |
+| K4 | `Collaboration.onAccessChange` (fiókváltozás, projektkezelés) bontja az élő Log-kapcsolatokat; kijelentkezéskor a munkamenet kapcsolatai bomlanak. |
+| A1 | `X-Content-Type-Options: nosniff` a Log API válaszain. |
+| A2 | A `.log` almappái (`tickets`, `.trash`, `reads`) és a `.log-inbox` sem lehetnek hivatkozások. |
+| A3 | Új fiók neve nem egyezhet egy projekt Log-csoportjának nevével (admin általi létrehozás és Google-kérelem jóváhagyása). |
+| A4 | Az említés csak a projekt ismert neveire (tagok, csoportok) számít. |
+| A5 | Címkeindex a lapfájlok módosítási ideje szerint (`TagIndex`); a lapok joga lapról lapra. |
+| A6 | A régi napló kódja és végpontjai törölve. |
+| A7 | A ticket lekérése csak a kérő saját függő változásait küldi. |
+| I1 | A szűrés csak az irányváltókat és a láthatatlan szóközöket veszi ki; U+200C/D és a címkekarakterek maradnak. |
+| I2 | A projektcsomag viszi a Logot (ticketek, lomtár, csoportok); importkor ellenőrzött beolvasás. |
+| I3 | `THINKNODES_PUBLIC_ORIGIN`: további engedett eredetek a WebSockethez. |
+
+Tesztek: `TrackSecurityTests.trackAuditFixesOnTheServer`, `trackWebSocketAcceptsConfiguredOrigins`, `TrackTests`
+(korlát, méret, symlink-almappa, említés, emojik, függő változások), `ProjectPackageTests.packageCarriesTheProjectLog`.
+Nem tesztelt automatikusan: a WebSocket-kapcsolatok bontása (K4) és a feliratkozás késleltetése (K2, WebSocket).

@@ -128,3 +128,66 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
     #expect(!TrackLive.sameOrigin(origin: "https://pelda.hu.gonosz.example", host: "pelda.hu"))
     #expect(!TrackLive.sameOrigin(origin: "http://localhost:8888", host: nil))
 }
+
+@Test func trackAuditFixesOnTheServer() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-trackfix-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("titkos-jelszo", cost: 4)
+    for (name, role) in [("admin", Role.admin), ("owner", .editor), ("member", .editor)] { try store.setUser(name: name, role: role, passwordHash: hash) }
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let open = try WorksheetPath(["nyilt"])
+    var sheet = try store.open(open, user: owner)
+    _ = try store.manage(open, operation: DocumentAction(scope: "project", action: "grant", value: "member"), user: owner, unlocks: [])
+    _ = try store.manage(open, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: owner, unlocks: [])
+
+    // A3: csoport nevét új fiók nem kaphatja meg.
+    let track = TrackStore(flushDelay: 60)
+    let access = try store.trackAccess("nyilt", user: owner)
+    _ = try track.perform(access.project, TrackRequest(action: "groupSave", group: TrackGroup(name: "fejlesztok", members: ["member"])),
+                          rights: access.rights, members: access.members)
+    track.flush()
+    #expect(throws: Abort.self) { try store.setUser(name: "fejlesztok", role: .editor, passwordHash: hash) }
+
+    // A5: a címkenézet a lap változását követi (gyorsítótár a módosítási idő szerint).
+    sheet.nodes = [try JSONDecoder().decode(Idea.self, from: Data(##"{"id":"d1","type":"box","text":"A","pos":{"x":0,"y":0},"tags":["ui"]}"##.utf8))]
+    sheet = try store.update(open, worksheet: sheet, user: owner)
+    #expect(try store.taggedBoxes("nyilt", tag: "ui", user: owner).map(\.node) == ["d1"])
+    try await Task.sleep(nanoseconds: 1_100_000_000)
+    sheet.nodes[0].tags = ["mas"]
+    _ = try store.update(open, worksheet: sheet, user: owner)
+    #expect(try store.taggedBoxes("nyilt", tag: "ui", user: owner).isEmpty)
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let member = try await signIn(browser, "member", logOf: "nyilt")
+        let headers: HTTPHeaders = ["Cookie": member.cookie, "X-CSRF-Token": member.csrf, "Content-Type": "application/json"]
+        _ = try await browser.sendRequest(.POST, "/api/track/nyilt", headers: headers, body: ByteBuffer(string: #"{"action":"create","title":"Első"}"#))
+
+        // K1: névtelen olvasó nem kapja meg a tagok és a csoportok tagjainak nevét; az író igen.
+        let anonymous = try JSONSerialization.jsonObject(with: Data(try await browser.sendRequest(.GET, "/api/track/nyilt").body.string.utf8)) as? [String: Any]
+        #expect((anonymous?["members"] as? [String])?.isEmpty == true)
+        #expect(Set((anonymous?["people"] as? [String: Any])?.keys.map { $0 } ?? []) == ["member"])
+        let groups = (anonymous?["snapshot"] as? [String: Any])?["groups"] as? [[String: Any]]
+        #expect(groups?.first?["members"] as? [String] == [])
+        let writer = try JSONSerialization.jsonObject(with: Data(try await browser.sendRequest(.GET, "/api/track/nyilt", headers: ["Cookie": member.cookie]).body.string.utf8)) as? [String: Any]
+        #expect((writer?["members"] as? [String])?.contains("admin") == true)
+
+        // A1: nosniff.
+        #expect(try await browser.sendRequest(.GET, "/api/track/nyilt").headers.first(name: "X-Content-Type-Options") == "nosniff")
+
+        // K2: a löket (10) után 429; a saját állapot (látta) külön, bőkezűbb vödörből.
+        var statuses: [HTTPStatus] = []
+        for index in 0..<12 {
+            statuses.append(try await browser.sendRequest(.POST, "/api/track/nyilt", headers: headers,
+                                                          body: ByteBuffer(string: #"{"action":"create","title":"Sok \#(index)"}"#)).status)
+        }
+        #expect(statuses.contains(.tooManyRequests))
+        #expect(try await browser.sendRequest(.POST, "/api/track/nyilt", headers: headers, body: ByteBuffer(string: #"{"action":"readAll"}"#)).status == .ok)
+    }
+}
+
+@Test func trackWebSocketAcceptsConfiguredOrigins() {
+    #expect(TrackLive.sameOrigin(origin: "https://thinknodes.example.org", host: "127.0.0.1:8080", allowed: ["https://thinknodes.example.org"]))
+    #expect(!TrackLive.sameOrigin(origin: "https://mas.example.org", host: "127.0.0.1:8080", allowed: ["https://thinknodes.example.org"]))
+}

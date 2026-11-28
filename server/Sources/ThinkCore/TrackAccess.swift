@@ -54,20 +54,76 @@ extension WorksheetStore {
         }
     }
 
-    /// A projekt olvasható lapjain a címkét viselő dobozok (lapok sorrendjében).
+    /// A projektek Log-csoportjainak neve (a zár alatt hívandó). Új fiók neve nem egyezhet velük, különben a címzés
+    /// kétértelmű lenne (docs/AUDIT.md A3).
+    func trackGroupNamesLocked() -> Set<String> {
+        var names = Set<String>()
+        let entries = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        for project in entries {
+            let file = project.appendingPathComponent(".log/groups.json")
+            guard let data = try? Data(contentsOf: file), let groups = try? JSONDecoder().decode([TrackGroup].self, from: data) else { continue }
+            names.formUnion(groups.map(\.name))
+        }
+        return names
+    }
+
+    /// A projekt olvasható lapjain a címkét viselő dobozok (lapok sorrendjében). A lapok címkéi gyorsítótárban vannak a
+    /// fájl módosítási ideje szerint (docs/AUDIT.md A5): csak a változott lap olvasódik be újra; a jog lapról lapra.
     package func taggedBoxes(_ project: String, tag: String, user: User?, unlocks: Set<String> = []) throws -> [TaggedBox] {
         guard let tag = TrackText.normalizedTag(tag) else { throw Abort(.badRequest) }
         let root = try WorksheetPath([project])
-        let rootSheet = try load(root, user: user, unlocks: unlocks)
-        let sheets = [(path: root, worksheet: rootSheet)] + (try list(user: user, childrenOf: root, recursive: true, unlocks: unlocks))
-        var result: [TaggedBox] = []
-        for (path, sheet) in sheets {
-            for node in sheet.nodes where node.tags?.contains(tag) == true {
-                result.append(TaggedBox(sheet: path.parts.dropFirst().joined(separator: "/"), url: path.url, title: sheet.title,
-                                        node: node.id, name: node.name))
-                if result.count >= 500 { return result }
+        return try lock.withLock {
+            let ctx = try context(root)
+            try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
+            var result: [TaggedBox] = []
+            func collect(_ path: WorksheetPath) {
+                guard let file = try? worksheetURL(path), let entry = tagIndex.entry(file, read: { try? read($0) }) else { return }
+                for (node, name, tags) in entry.nodes where tags.contains(tag) && result.count < 500 {
+                    result.append(TaggedBox(sheet: path.parts.dropFirst().joined(separator: "/"), url: path.url, title: entry.title, node: node, name: name))
+                }
             }
+            func visit(_ directory: URL, _ parts: [String]) throws {
+                let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+                for child in try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+                    .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                    let info = try child.resourceValues(forKeys: keys)
+                    guard info.isDirectory == true, info.isSymbolicLink != true,
+                          let path = try? WorksheetPath(parts + [child.lastPathComponent]), let childContext = try? context(path) else { continue }
+                    let rights = accessLocked(childContext, user: user, unlocks: unlocks)
+                    guard rights.listed else { continue }
+                    collect(path)
+                    if rights.readable { try visit(child, path.parts) }
+                }
+            }
+            collect(root)
+            try visit(ctx.directory, root.parts)
+            return result
         }
-        return result
     }
 }
+
+/// A lapok címkéi a fájl módosítási ideje szerint (a címkenézet így nem olvassa be minden kérésnél a projekt összes lapját).
+final class TagIndex: @unchecked Sendable {
+    struct Entry {
+        let modified: Date
+        let title: String
+        let nodes: [(String, String, [String])]
+    }
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+
+    func entry(_ file: URL, read: (URL) -> Worksheet?) -> Entry? {
+        guard let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return nil }
+        if let cached = lock.withLock({ entries[file.path] }), cached.modified == modified { return cached }
+        guard let sheet = read(file) else { return nil }
+        let entry = Entry(modified: modified, title: sheet.title,
+                          nodes: sheet.nodes.compactMap { node in node.tags.map { (node.id, node.name, $0) } })
+        lock.withLock {
+            if entries.count > 20_000 { entries.removeAll() }
+            entries[file.path] = entry
+        }
+        return entry
+    }
+}
+
+private let tagIndex = TagIndex()

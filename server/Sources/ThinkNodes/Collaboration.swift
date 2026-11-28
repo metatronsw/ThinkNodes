@@ -615,23 +615,29 @@ final class Collaboration: @unchecked Sendable {
         }
     }
 
+    /// Jog- vagy fiókváltozás jelzése (pl. a Log élő kapcsolatainak bontására, TrackLive.dropConnections).
+    var onAccessChange: (@Sendable () -> Void)?
+
     func accountChanged() {
         lock.withLock {
             for key in Array(rooms.keys) { rooms[key]?.changed() }
             pages.publishAccountChange()
         }
+        onAccessChange?()
     }
 
     func manage(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>) throws -> WorksheetPath? {
         // A jelszó hash-e a zárakon kívül készül, különben a bcrypt idejére minden kérés megállna.
         let passwordHash = try WorksheetStore.passwordHash(for: operation)
-        return try lock.withLock {
+        let moved = try lock.withLock {
             let result = try store.manage(path, operation: operation, user: user, unlocks: unlocks, passwordHash: passwordHash)
             invalidate(path)
             pages.publish(.structure, at: path)
             if let result, result.url != path.url { pages.publish(.structure, at: result) }
             return result
         }
+        onAccessChange?()
+        return moved
     }
 
     private func invalidate(_ path: WorksheetPath) {
