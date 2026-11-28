@@ -187,7 +187,7 @@ import VaporTesting
 @Test func ncursesThemeDrawsShapeFramesAndHardShadow() throws {
     let theme = try #require(Themes.catalog.first { $0.name == "NCurses" })
     #expect(theme.valid && theme.graphics?.effects == "terminal" && theme.graphics?.glow == 0 && theme.modes == ["dark"])
-    #expect(theme.palettes.count == 4 && theme.palettes.allSatisfy { $0.colors.count >= 16 })
+    #expect(theme.palettes.count == 5 && theme.palettes.allSatisfy { $0.colors.count >= 16 })
     var sheet = Worksheet(title: "NCurses")
     sheet.background = "@0"
     sheet.appearance = Appearance(theme: theme.id, palette: 1)

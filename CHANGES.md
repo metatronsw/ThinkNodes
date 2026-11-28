@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-11-28 – NCurses: Modern paletta
+
+- Az NCurses téma új, ötödik palettája a **Modern**: mai terminálszínek a régi CGA-színek helyett (éjkék asztal és panel, narancs keret, menta kiemelés, kék kurzorsáv, levendula, türkiz, korall, mustár). A tulajdonságpanel Megjelenés csoportjában választható.
+
 ## 2026-11-28 – Log használati útmutató, README: frissítés a gitből
 
 - **Log útmutató** (`server/Public/log-utmutato.html`): tömör, magyar nyelvű használati útmutató (bejegyzés írása, jelölések, állapotok és gombok, a lista, hozzászólás és reakció, csevegésből a Logba, jogok); a Log oldal fejlécének „Súgó” gombja nyitja új lapon. A meglévő Útmutató stílusát használja (`guide.css`), sötét és mobil nézetben is; valódi Chrome-ban megnézve.

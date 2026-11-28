@@ -461,6 +461,126 @@
           "dark": "#000000"
         }
       ]
+    },
+    {
+      "id": 5,
+      "name": "Modern",
+      "colors": [
+        {
+          "id": 0,
+          "name": "Éjkék asztal",
+          "light": "#1b2129",
+          "dark": "#1b2129"
+        },
+        {
+          "id": 1,
+          "name": "Szöveg",
+          "light": "#1b2129",
+          "dark": "#d9dee5"
+        },
+        {
+          "id": 2,
+          "name": "Panel",
+          "light": "#242b35",
+          "dark": "#242b35"
+        },
+        {
+          "id": 3,
+          "name": "Narancs keret",
+          "light": "#e8996a",
+          "dark": "#e8996a"
+        },
+        {
+          "id": 4,
+          "name": "Menta kiemelés",
+          "light": "#86e5b0",
+          "dark": "#86e5b0"
+        },
+        {
+          "id": 5,
+          "name": "Kék kurzor",
+          "light": "#6cb0f5",
+          "dark": "#6cb0f5"
+        },
+        {
+          "id": 6,
+          "name": "Zöld",
+          "light": "#4fcf8a",
+          "dark": "#4fcf8a"
+        },
+        {
+          "id": 7,
+          "name": "Korall",
+          "light": "#f07468",
+          "dark": "#f07468"
+        },
+        {
+          "id": 8,
+          "name": "Palaszürke",
+          "light": "#5c6573",
+          "dark": "#5c6573"
+        },
+        {
+          "id": 9,
+          "name": "Levendula",
+          "light": "#b4b7f0",
+          "dark": "#b4b7f0"
+        },
+        {
+          "id": 10,
+          "name": "Türkiz",
+          "light": "#6dd5df",
+          "dark": "#6dd5df"
+        },
+        {
+          "id": 11,
+          "name": "Halványmenta",
+          "light": "#b5f2d0",
+          "dark": "#b5f2d0"
+        },
+        {
+          "id": 12,
+          "name": "Barack",
+          "light": "#f5b98f",
+          "dark": "#f5b98f"
+        },
+        {
+          "id": 13,
+          "name": "Orgona",
+          "light": "#c49cf2",
+          "dark": "#c49cf2"
+        },
+        {
+          "id": 14,
+          "name": "Mustár",
+          "light": "#efcf72",
+          "dark": "#efcf72"
+        },
+        {
+          "id": 15,
+          "name": "Ködszürke",
+          "light": "#9aa3b1",
+          "dark": "#9aa3b1"
+        },
+        {
+          "id": 16,
+          "name": "Fekete",
+          "light": "#0f1318",
+          "dark": "#0f1318"
+        },
+        {
+          "id": 17,
+          "name": "Fehér",
+          "light": "#f1f4f8",
+          "dark": "#f1f4f8"
+        },
+        {
+          "id": 18,
+          "name": "Mélykék",
+          "light": "#2e3746",
+          "dark": "#2e3746"
+        }
+      ]
     }
   ],
   "graphics": {
