@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-11-28 – Fordítási figyelmeztetések (Swift 6.3, Fedora)
+
+- A Fedorán (Swift 6.3.3) jelzett öt figyelmeztetés megszűnt, a macOS-es 6.0.3-mal is figyelmeztetés nélkül fordul: `String(cString:)` helyett hossz / lezáró nulla szerinti dekódolás (`Rendering.swift` `number`, `LinkPreview.swift`), `let displayedRadius`, a `changeCurrentDirectoryPath` eredménye kifejezetten eldobva (`Launch.swift`), a `chatResponse` fájlszintű függvény (`Server.swift`; helyi `@Sendable` függvényként a generikus típus elfogása figyelmeztetett). A működés nem változott; 187 Swift-teszt sikeres (az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment). Fedorán nincs újra lefordítva.
+
 ## 2026-11-28
 
 - A letöltött SVG, a munkalap előnézete és a főoldali kártya a .md fájldobozt is GitHub-nézetben rajzolja (táblázat, feladatlista, idézet, színezett kódblokk, lábjegyzet), a szerkesztővel egyezően.

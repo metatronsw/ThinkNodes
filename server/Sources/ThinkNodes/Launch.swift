@@ -155,7 +155,7 @@ enum ServerFolder {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("Public").path, isDirectory: &isDirectory),
               isDirectory.boolValue else { return }
-        FileManager.default.changeCurrentDirectoryPath(folder.path)
+        _ = FileManager.default.changeCurrentDirectoryPath(folder.path)
     }
 }
 

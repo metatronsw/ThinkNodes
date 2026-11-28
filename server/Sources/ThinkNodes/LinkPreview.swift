@@ -231,7 +231,8 @@ actor LinkPreviews {
                     if !publicIPv6(withUnsafeBytes(of: raw) { Array($0) }) { throw Abort(.forbidden) }
                     guard inet_ntop(AF_INET6, &raw, &text, socklen_t(text.count)) != nil else { throw Abort(.forbidden) }
                 } else { throw Abort(.forbidden) }
-                if chosen == nil { chosen = String(cString: text) }
+                // A lezáró nulláig (a `String(cString:)` Swift 6.3-tól elavult).
+                if chosen == nil { chosen = String(decoding: text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) }
             }
             cursor = info.pointee.ai_next
         }

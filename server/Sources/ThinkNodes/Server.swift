@@ -208,6 +208,16 @@ func verify(_ req: Request, token submitted: String?) throws {
     }
 }
 
+/// JSON-válasz ISO 8601 dátumokkal, gyorsítótár nélkül (csevegés). Fájlszintű függvény: helyi `@Sendable` függvényként a
+/// generikus típus elfogása Swift 6.3-tól figyelmeztetést ad.
+private func chatResponse<T: Encodable>(_ value: T) throws -> Response {
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    let result = Response(headers: ["Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"])
+    result.body = .init(data: try encoder.encode(value))
+    return result
+}
+
 private func redirect(_ destination: String) -> Response {
     Response(status: .seeOther, headers: ["Location": destination, "Cache-Control": "no-store"])
 }
@@ -683,13 +693,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     // Csevegés munkalaponként (csak bejelentkezve): GET az előzmények, POST {text} új üzenet, POST {delete} törlés.
     // A dátumok ISO 8601 alakban mennek; az új / törölt üzenet a WebSocketen is megy a szobának.
-    @Sendable func chatResponse<T: Encodable>(_ value: T) throws -> Response {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let result = Response(headers: ["Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"])
-        result.body = .init(data: try encoder.encode(value))
-        return result
-    }
     app.get("api", "chat", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         let path = try WorksheetPath(req.parameters.getCatchall())

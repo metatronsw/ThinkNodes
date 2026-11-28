@@ -278,7 +278,8 @@ func number(_ value: Double) -> String {
     var buffer = [CChar](repeating: 0, count: 48)
     let length = withVaList([value]) { vsnprintf(&buffer, buffer.count, "%.3f", $0) }
     guard length > 0, length < buffer.count else { return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value) }
-    let text = String(cString: buffer)
+    // A kiírt hossz ismert, így a lezáró nulla nélkül dekódolható (a `String(cString:)` Swift 6.3-tól elavult).
+    let text = String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     // Ha a folyamat C-locale-ja tizedesvesszőt használna, akkor is ponttal írjuk.
     let comma: Character = ","
     guard text.contains(comma) else { return text }
@@ -2261,7 +2262,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         let gapPadding = min(8, room / 5)
         let hasGap = inlineLabel && room >= 2 && labelRadius <= room - gapPadding - min(20, room / 3)
         var labelAttributes = ""
-        var displayedRadius = labelRadius
+        let displayedRadius = labelRadius
         if hasGap {
             let padding = gapPadding
             let gap = number(displayedRadius + padding), extent = number(
