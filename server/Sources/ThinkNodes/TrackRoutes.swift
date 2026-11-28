@@ -181,7 +181,7 @@ final class TrackLive: @unchecked Sendable {
                   <noscript>A naplóhoz JavaScript szükséges.</noscript>
                 </main>
                 <script defer src="/vendor/commonmark.js"></script>
-                <script type="module" src="/log.js?v=9"></script>
+                <script type="module" src="/log.js?v=10"></script>
                 """)
         }
 

@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- A Log használati útmutatója (a Log oldal „Súgó” gombja nyitja; részletek: docs/THINKTRACK.md). -->
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log útmutató · ThinkNodes</title>
+  <link rel="stylesheet" href="/app.css?v=90">
+  <link rel="stylesheet" href="/guide.css">
+  <script defer src="/site-mode.js"></script>
+</head>
+<body class="guide">
+  <header class="site-header">
+    <a class="button header-button brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
+    <button type="button" class="button header-button" data-site-mode-picker data-mode="auto" aria-label="Megjelenés: automatikus"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#display-auto"/></svg></button>
+    <a class="button header-button" href="/"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#left"/></svg>Munkalapok</a>
+  </header>
+  <main class="shell guide-main">
+    <h1>Log útmutató</h1>
+    <p>Minden projektnek saját Logja van: hibák, ötletek, kérdések, feladatok és üzenetek egy helyen, közös hozzászólásokkal. A projekt fejlécében a lista ikon nyitja; a szám rajta azt mutatja, hány bejegyzés új, és ebből hány szól neked.</p>
+    <nav class="guide-nav" aria-label="Az útmutató fejezetei">
+      <a href="#iras">Bejegyzés írása</a>
+      <a href="#jelolesek">Jelölések</a>
+      <a href="#allapotok">Állapotok és gombok</a>
+      <a href="#lista">A lista</a>
+      <a href="#hozzaszolas">Hozzászólás és reakció</a>
+      <a href="#csevego">Csevegésből a Logba</a>
+      <a href="#jogok">Ki mit tehet</a>
+    </nav>
+
+    <section id="iras" aria-labelledby="iras-title">
+      <h2 id="iras-title">Bejegyzés írása</h2>
+      <table class="guide-table panel" role="table" aria-labelledby="iras-title">
+        <thead role="rowgroup"><tr role="row"><th scope="col">Mező</th><th scope="col">Mire való</th><th scope="col">Megjegyzés</th><th scope="col">Tipp</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader">Új bejegyzés</th><td>A Log fejlécének gombja</td><td>Csak a projekt szerkesztői írhatnak</td><td>A Cím mező kapja a fókuszt.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Típus</th><td>Hiba, figyelmeztetés, ötlet, kérdés, megjegyzés, feladat</td><td>A kártya bal szélének színe jelzi</td><td>Hiba piros, figyelmeztetés sárga, ötlet zöld, kérdés kék, feladat lila, megjegyzés szürke.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Cím</th><td>Kötelező, legfeljebb 128 karakter</td><td>Üres címmel nem tehető közzé</td><td><span class="guide-key-group"><kbd>Enter</kbd></span> a címben: a Leírásra ugrik.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Leírás</th><td>Markdown: <code>**félkövér**</code>, listák, kód</td><td>Jelölések használhatók (lent)</td><td><span class="guide-key-group"><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd></span>: közzététel.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Címzettek</th><td>Felhasználók és csoportok</td><td>Nekik a bejegyzés „neked szól”</td><td>A csoport (👥) minden tagjának szól.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Felelős, határidő, fontos</th><td>Feladatokhoz</td><td>Később is módosíthatók</td><td>A lejárt határidő pirosan látszik; a fontos jele ★.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="jelolesek" aria-labelledby="jelolesek-title">
+      <h2 id="jelolesek-title">Jelölések a szövegben</h2>
+      <table class="guide-table panel" role="table" aria-labelledby="jelolesek-title">
+        <thead role="rowgroup"><tr role="row"><th scope="col">Jelölés</th><th scope="col">Példa</th><th scope="col">Mire mutat</th><th scope="col">Mi történik rákattintva</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader">Címke</th><td><code>#ui</code>, <code>#mentés</code></td><td>Betűvel kezdődik</td><td>A címkenézet: minden ilyen címkéjű bejegyzés és doboz a projektben.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Ticket</th><td><code>#12</code></td><td>A 12-es bejegyzés</td><td>Megnyitja.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Említés</th><td><code>@anna</code>, <code>@fejlesztok</code></td><td>Tag vagy csoport</td><td>Az említettnek a bejegyzés „neked szól” lesz.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Munkalap</th><td><code>@/lap/allap</code></td><td>Lap a projektben (<code>@/</code> a gyökérlap)</td><td>Megnyitja a lapot a szerkesztőben.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Doboz</th><td><code>@/lap#doboz-1</code></td><td>Egy doboz a lapon</td><td>Kijelöli a dobozt és középre teszi.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Pont a vásznon</th><td><code>@/lap@120,40</code>, <code>@/lap@120,40,2</code></td><td>x, y (és nagyítás)</td><td>A nézet közepe ez a pont lesz.</td></tr>
+        </tbody>
+      </table>
+      <p>A doboz hivatkozását nem kell kézzel kikeresni: a szerkesztőben a doboz gyors eszközei közül a <strong>Log-hivatkozás másolása</strong> a vágólapra teszi, a <strong>Címkék</strong> gombbal pedig a doboz is címkézhető. Kódrészletben (<code>`…`</code>) a jelölések nem működnek.</p>
+    </section>
+
+    <section id="allapotok" aria-labelledby="allapotok-title">
+      <h2 id="allapotok-title">Állapotok és gombok</h2>
+      <table class="guide-table panel" role="table" aria-labelledby="allapotok-title">
+        <thead role="rowgroup"><tr role="row"><th scope="col">Gomb</th><th scope="col">Mikor látszik</th><th scope="col">Ki használhatja</th><th scope="col">Hatása</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#check"/></svg>Elvégezve</th><td>Nyitott bejegyzésen</td><td>Szerkesztő</td><td>Az állapot: elvégezve.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#approve"/></svg>Jóváhagyás</th><td>Elvégzett bejegyzésen</td><td>A szerző, a tulajdonos, az admin</td><td>Az állapot: jóváhagyva; a lista alsó szekciójába kerül.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#undo"/></svg>Újranyitás</th><td>Nem nyitott bejegyzésen</td><td>Szerkesztő</td><td>Újra nyitott; a listában rétegzett kártyaként látszik.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#pause"/></svg>Inaktív</th><td>Nyitott bejegyzésen</td><td>Szerkesztő</td><td>Félretett; az alsó szekcióba kerül.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#star"/></svg>Fontos, <svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#pin"/></svg>Rögzítés felül</th><td>Mindig</td><td>Szerkesztő</td><td>★ a bejegyzés mellett; a rögzített mindenkinek a lista tetején áll.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#eye"/></svg>Olvasatlan</th><td>Mindig</td><td>Bárki, bejelentkezve</td><td>Csak neked lesz újra új.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#trash"/></svg>Lomtárba</th><td>Mindig</td><td>A szerző és az admin</td><td>Visszaállítható; véglegesen csak a tulajdonos és az admin törölhet, a lomtárból.</td></tr>
+        </tbody>
+      </table>
+      <p>Minden változás a bejegyzés <strong>Változásnaplójába</strong> kerül (ki, mikor, mit), a hozzászólások alatt. Csak a végleges változás látszik: amíg a bejegyzésen vagy, a módosításaid egybeolvadnak, és amikor másik bejegyzésre vagy a listára lépsz, egy sorban kerülnek be. Ami közben visszaállt, nem kerül be. A napló nem törölhető.</p>
+    </section>
+
+    <section id="lista" aria-labelledby="lista-title">
+      <h2 id="lista-title">A lista</h2>
+      <table class="guide-table panel" role="table" aria-labelledby="lista-title">
+        <thead role="rowgroup"><tr role="row"><th scope="col">Elem</th><th scope="col">Jelentés</th><th scope="col">Hol</th><th scope="col">Megjegyzés</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#eye"/></svg>Szem</th><td>Még nem láttad</td><td>A kártya bal oszlopa</td><td>Megnyitva eltűnik; a halványabb kártya már olvasott.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">@ jel</th><td>Neked szól</td><td>A cím mellett</td><td>Címzett, felelős, említett, vagy ilyen csoport tagja vagy.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Két szekció</th><td>Fölül minden teendő és új; alul a jóváhagyott, az inaktív és az olvasott megjegyzés</td><td>Az elválasztó vonal</td><td>Az alsó szekció a vonalra kattintva összecsukható.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Reakciók, 💬</th><td>A reakciók és a hozzászólások száma</td><td>A kártya jobb alsó sarka</td><td></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Szűrők</th><td>Keresés, állapot, rendezés, személy, típus</td><td>A lista fölött</td><td>A keresés a hozzászólásokban is keres, ékezet nélkül is; <code>#12</code> a sorszámra.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Mind olvasott</th><td>Mindent látottnak jelöl</td><td>A Log fejléce</td><td></td></tr>
+        </tbody>
+      </table>
+      <p>Széles képernyőn a lista és a kiválasztott bejegyzés egymás mellett látszik, mobilon külön oldalon (a „Lista” gombbal vissza). A számok élőben frissülnek, újratöltés nélkül; a főoldalon a projektkártyák is mutatják őket.</p>
+    </section>
+
+    <section id="hozzaszolas" aria-labelledby="hozzaszolas-title">
+      <h2 id="hozzaszolas-title">Hozzászólás és reakció</h2>
+      <p>Minden bejegyzés alatt egy közös beszélgetés van (válasz a válaszra nincs). A saját hozzászólásod szerkesztheted és törölheted. Reakció: 👍 👎 ❤️ 😄 😮 😢 🎉 ❓ ❗ – fejenként egy, az új felváltja a régit, újra rákattintva visszavonod. A saját bejegyzésedre és hozzászólásodra nem reagálhatsz. A reakció is bekerül a változásnaplóba.</p>
+    </section>
+
+    <section id="csevego" aria-labelledby="csevego-title">
+      <h2 id="csevego-title">Csevegésből a Logba</h2>
+      <p>A munkalap csevegőjében a <strong>Logba</strong> gomb (vagy egy üzeneten a <strong>→ Log</strong>) kijelölő módba vált: kattints a beküldendő üzenetekre, majd <strong>Tovább</strong>. A kis ablakban választhatsz: <strong>új ticket</strong> (típussal és címmel – az első üzenet első sora) vagy <strong>hozzászólás</strong> egy meglévő bejegyzéshez. Az üzenetek idézetként, az eredeti szerzővel és időponttal kerülnek a Logba.</p>
+    </section>
+
+    <section id="jogok" aria-labelledby="jogok-title">
+      <h2 id="jogok-title">Ki mit tehet</h2>
+      <table class="guide-table panel" role="table" aria-labelledby="jogok-title">
+        <thead role="rowgroup"><tr role="row"><th scope="col">Szerep</th><th scope="col">Olvasás</th><th scope="col">Írás</th><th scope="col">Továbbá</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader">Aki a projektet látja</th><td>Igen</td><td>Nem</td><td>Bejelentkezve: olvasottság, „Olvasatlan”.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">A projekt szerkesztője</th><td>Igen</td><td>Bejegyzés, hozzászólás, reakció, állapot, címzettek</td><td>Saját bejegyzés címe, szövege, lomtárba tétele, jóváhagyása.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">A projekt tulajdonosa</th><td>Igen</td><td>Mint a szerkesztő</td><td>Bármely bejegyzés címe, szövege, jóváhagyása; csoportok; végleges törlés.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Admin</th><td>Igen</td><td>Mint a tulajdonos</td><td>Bármely bejegyzés lomtárba tétele is.</td></tr>
+        </tbody>
+      </table>
+      <p>A <strong>Csoportok</strong> gombbal (a Log fejlécében) a tulajdonos és az admin csoportot hozhat létre a projekt tagjaiból; a csoport címzettként vagy <code>@csoport</code> említéssel minden tagjának szól.</p>
+    </section>
+  </main>
+</body>
+</html>

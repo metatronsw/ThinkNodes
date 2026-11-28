@@ -22,6 +22,23 @@ Mindegyik önállóan futtatható, és a `--help` kiírja a kapcsolóit.
 | `server/run.sh` | A szerver indítása (helyben és élesben). Alapból a `.build/release/thinknodes` binárist indítja; `--debug`: a debug bináris; `--binary:PATH`: megadott bináris (a systemd szolgáltatás így indítja a `server/thinknodes`-t); `--update`: előtte `deploy/update.sh` és `deploy/build.sh`. A többi kapcsoló a `thinknodes` binárisé. Indítás előtt kiírja a gépen már futó ThinkNodes-szervereket (bármely felhasználóét, a systemd-szolgáltatást is), és nem indul, ha a port foglalt, vagy egy másik példány ugyanazt az adatmappát használja. A szolgáltatás mellett tesztszerver más porton és más adatmappával futtatható (pl. `--port:8888 --project:DIR`). |
 | `server/test.sh` | Témakörönkénti tesztfuttatás: téma nélkül a commitolatlan módosításokból választja ki az érintett Swift- és JS-teszteket. `--all`: minden teszt; `--list`: csak kiírja, mit futtatna; témák (pl. `table`, `render`, `editor`): `--help`. Mindig debug buildet használ. A JS-tesztek egy sikertelen ellenőrzés után is végigfutnak (`Tests/Editor/soft-assert.mjs`), a végén az összes hibát kiírják. |
 
+### Frissítés a gitből
+
+A git-frissítést (`git pull`) csak az `update.sh` végzi; a `build.sh` nem nyúl a githez, azt fordítja, ami a mappában van.
+
+| Szkript | Frissít a gitből? | Mit csinál |
+| --- | --- | --- |
+| `sudo server/deploy/daemon.sh` | igen (`--no-pull`: nem) | `update.sh` + `build.sh` (release), majd a szolgáltatás újraindítása |
+| `server/deploy/update.sh` | igen | csak a `git pull`, nem fordít |
+| `server/run.sh --update` | igen | `update.sh` + `build.sh`, majd indítás |
+| `server/deploy/build.sh` | nem | csak fordít a helyi fájlokból |
+
+Az `update.sh` az aktuális ágat húzza le a GitHubról, csak előre léptet (fast-forward); ha a szerveren helyi módosítás vagy a GitHubon nem lévő helyi commit van, megáll és kiírja őket, magától nem írja felül (a GitHub-ág pontos másolatára állítást felajánlja). Élesítés a Fedora-szerveren (a frissen pusholt commitokat lehúzza, lefordítja és újraindítja a szolgáltatást):
+
+~~~sh
+sudo /opt/ThinkNodes/server/deploy/daemon.sh
+~~~
+
 Fejlesztés közben a debug build sokkal gyorsabb: egy Swift-fájl módosítása után kb. 10 s, a release build ehhez képest 25–65 s. Helyben ezért elég a `server/test.sh` (ez elkészíti a debug binárist is) és a `server/run.sh --debug --port:8888`; release build csak élesítés előtt kell.
 
 A Swift-kód három modulból áll (`server/Sources/`):

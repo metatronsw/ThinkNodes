@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-11-28 – Log használati útmutató, README: frissítés a gitből
+
+- **Log útmutató** (`server/Public/log-utmutato.html`): tömör, magyar nyelvű használati útmutató (bejegyzés írása, jelölések, állapotok és gombok, a lista, hozzászólás és reakció, csevegésből a Logba, jogok); a Log oldal fejlécének „Súgó” gombja nyitja új lapon. A meglévő Útmutató stílusát használja (`guide.css`), sötét és mobil nézetben is; valódi Chrome-ban megnézve.
+- **README:** „Frissítés a gitből” rész: melyik szkript húz a gitből (`daemon.sh`, `update.sh`, `run.sh --update`; a `build.sh` nem), az `update.sh` viselkedése helyi változásnál, és az élesítés parancsa a Fedora-szerveren.
+
 ## 2026-11-28 – Fordítási figyelmeztetések (Swift 6.3, Fedora)
 
 - A Fedorán (Swift 6.3.3) jelzett öt figyelmeztetés megszűnt, a macOS-es 6.0.3-mal is figyelmeztetés nélkül fordul: `String(cString:)` helyett hossz / lezáró nulla szerinti dekódolás (`Rendering.swift` `number`, `LinkPreview.swift`), `let displayedRadius`, a `changeCurrentDirectoryPath` eredménye kifejezetten eldobva (`Launch.swift`), a `chatResponse` fájlszintű függvény (`Server.swift`; helyi `@Sendable` függvényként a generikus típus elfogása figyelmeztetett). A működés nem változott; 187 Swift-teszt sikeres (az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment). Fedorán nincs újra lefordítva.

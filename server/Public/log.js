@@ -748,6 +748,8 @@ function header(current) {
     element("span", {class: "track-spacer"}),
     data.me && count.unseen ? button("Mind olvasott", () => act({action: "readAll"})) : null,
     button("Csoportok", () => { location.hash = "#groups"; }),
+    // Használati útmutató (Public/log-utmutato.html), új lapon, hogy a Log állapota megmaradjon.
+    element("a", {class: "button", href: "/log-utmutato.html", target: "_blank", rel: "noopener", title: "A Log használati útmutatója"}, [icon("file"), "Súgó"]),
     data.writable ? element("a", {class: "button primary", href: "#new"}, [icon("plus"), "Új bejegyzés"]) : null,
   ]);
 }

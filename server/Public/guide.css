@@ -3,6 +3,7 @@
 .guide-main > p { color: var(--muted); }
 .guide-main h2 { margin: 0 0 .65em; }
 .guide-main section { margin: 2rem 0; scroll-margin-top: 1rem; }
+.guide-main section > .guide-table + p { margin-top: 12px; }
 .guide-nav { display: flex; flex-wrap: wrap; gap: 7px; }
 .guide-nav a { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .guide-nav a:hover { background: #e5ecff; }
