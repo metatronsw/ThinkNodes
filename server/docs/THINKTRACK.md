@@ -1,0 +1,147 @@
+# Log – ThinkTrack (hibakövető és üzenőfal)
+
+Projektenkénti napló: hibák, figyelmeztetések, ötletek, kérdések, megjegyzések és feladatok, amelyek felhasználókhoz,
+csoportokhoz, munkalapokhoz és dobozokhoz kapcsolódhatnak. Fejlesztői hibakövető és üzenőfal egyben: minden ticket alatt
+egyetlen közös hozzászólás-folyam van (nincs többszintű válasz), és a felület jelzi, hány bejegyzést nem látott még a
+felhasználó, és ebből hány szól neki.
+
+## Felépítés
+
+| Rész | Hol | Mit csinál |
+|---|---|---|
+| `ThinkTrack` modul | `Sources/ThinkTrack/` | modell, jelölések, tárolás, jogok, olvasottság, számlálók. Csak Foundation, más rendszerbe is átvihető. |
+| Illesztés a tárolóhoz | `Sources/ThinkCore/TrackAccess.swift` | a projekt mappája, a kérő jogai (`TrackRights`) és a megszólítható tagok; címkézett dobozok keresése |
+| Szerver | `Sources/ThinkNodes/TrackRoutes.swift` | oldal, API, WebSocket-értesítés |
+| Felület | `Public/log.js`, `Public/log-badge.js` | Log oldal; élő számláló a fejlécben, a projektkártyákon és a szerkesztőben |
+| Tesztek | `Tests/ThinkTrackTests/` (csak a modul), `Tests/ThinkNodesTests/TrackRoutesTests.swift` (illesztés) | `server/test.sh track` |
+
+A befogadó rendszer három dolgot ad a modulnak: a projekt mappáját (`TrackProject`), a kérő jogait (`TrackRights`: olvas,
+ír, tulajdonos, admin) és a megszólítható tagok listáját. Minden más (adatformátum, szabályok) a modulban van.
+
+## Ticket
+
+- **Típus:** hiba, figyelmeztetés, ötlet, kérdés, megjegyzés, feladat.
+- **Jelzők:** fontos; felülre rögzítve (közös); határidő (`ÉÉÉÉ-HH-NN`); felelős; címzettek (felhasználók és csoportok).
+- **Állapot:** nyitott, elvégezve, inaktív; bármikor újranyitható. **Lomtár** külön: a lomtárból visszaállítható; végleges
+  törlés csak lomtárból, a projekt tulajdonosa vagy az admin.
+- **Hozzászólások:** egy közös folyam; a saját hozzászólás szerkeszthető és törölhető (törölni a tulajdonos és az admin is tud).
+- **Reakciók** a ticketen és a hozzászólásokon: 👍 ❤️ 😄 🎉 😮 😢.
+- **Történet:** minden változás (ki, mikor, mit, miről mire), legfeljebb 500 bejegyzés.
+- **Személyes:** elrejtés, újra olvasatlanná tétel, „Mind olvasott”.
+
+### Jelölések a szövegben (Markdown, nyers HTML nélkül)
+
+| Jelölés | Jelentés |
+|---|---|
+| `#címke` | betűvel kezdődik; betű, szám, `_`, `-`; kis- és nagybetű nem számít. A ticket címkéje a címből és a szövegből; a dobozok címkéivel közös. |
+| `#12` | hivatkozás a 12-es ticketre |
+| `@név`, `@csoport` | említés: a ticket neki / a csoport tagjainak is szól |
+| `@/lap/allap` | munkalap a projektben (`@/` a gyökérlap); a szóközös nevek százalékkódolva (`@/Új%20lap`) |
+| `@/lap#doboz` | doboz a lapon (a szerkesztő kijelöli és középre teszi) |
+| `@/lap@x,y` vagy `@/lap@x,y,nagyítás` | vászonpont a lapon (a nézet közepe) |
+
+Kódrészletben nincs jelölés, és szó, cím vagy e-mail-cím belsejében sem (`a@b.hu`, `lap#x`).
+
+A szerkesztőben a doboz gyorseszközei: **Címkék** (a doboz `tags` mezője, a vásznon nem látszik) és **Log-hivatkozás
+másolása** (`@/lap#doboz`). A Logban a `#címke` a címkét viselő ticketeket és dobozokat mutatja.
+
+## Jogok
+
+| Művelet | Ki |
+|---|---|
+| olvasás | aki a projektet látja |
+| új ticket, hozzászólás, reakció, állapot, jelzők, címzettek, lomtár / visszaállítás | a projekt szerkesztői (vendég nem) |
+| cím és szöveg módosítása | a szerző, a projekt tulajdonosa, az admin |
+| végleges törlés, csoportok kezelése | a projekt tulajdonosa, az admin |
+| saját állapot (látta, olvasatlan, elrejtés) | minden bejelentkezett olvasó |
+
+Csoport projektenként; tagja csak a projekt tagja lehet, a neve nem egyezhet felhasználónévvel. A csoport átnevezése a
+régi ticketek címzettjeit és említéseit nem írja át.
+
+## Olvasottság és számlálók
+
+- **Új** egy ticket, ha az utolsó érdemi változása (új ticket, cím, szöveg, típus, állapot, fontos, határidő, felelős,
+  címzettek, új / szerkesztett hozzászólás) óta a felhasználó nem nyitotta meg, és nem ő végezte. A reakció, a rögzítés,
+  a lomtár és a hozzászólás törlése nem tesz újjá.
+- **Neki szól**, ha címzett, felelős, említett, vagy ilyen csoport tagja.
+- A számláló a nem elrejtett, nem lomtárban lévő, új ticketeket mutatja: `új · ebből neki szól`.
+- Felhasználónként egy „eddig mindent láttam” verzió és a kivételek tárolódnak; ha minden olvasott, a kivétellista kiürül.
+
+## Tárolás
+
+A projekt gyökérmappájában (a projekttel együtt mozog, a projektlista nem látja):
+
+```
+.log/
+  index.json            ticketenként egy rövid sor (a lista ebből jön)
+  tickets/<id>.json     egy ticket teljes adata (hozzászólások, reakciók, történet)
+  .trash/<id>.json      lomtárban lévő ticketek
+  groups.json           csoportok
+  reads/<név>.json      olvasottság és elrejtés felhasználónként
+```
+
+- Futás közben az index a memóriában a mérvadó; projektenként lustán töltődik be. Változáskor csak az érintett ticket
+  fájlja íródik (atomikusan); az index és az olvasottság 2 mp csend után és leállításkor kerül lemezre.
+- Betöltéskor az index egyeztetődik a ticketfájlokkal: ami újabb vagy hiányzik, beolvasódik; ami eltűnt, kikerül. Ha az
+  index hiányzik vagy sérült, a fájlokból épül újra (összeomlás után is).
+- A számlálók felhasználónként gyorsítótárazva; egy ticket változása csak a különbséggel frissíti őket (nem számol újra
+  mindent). A keresés szövege az első kereséskor épül fel, utána a változásokkal frissül.
+- Projektenként külön zár. A `.log` mappa nem lehet szimbolikus link; ha a mappa kicserélődik (törlés, másik projekt a
+  helyén), az állapot újratöltődik.
+- Korlátok (`TrackLimits`): cím 200, szöveg 20 000, hozzászólás 10 000 karakter; ticketenként 2000 hozzászólás, 100
+  címzett; projektenként 100 000 ticket, 200 csoport.
+
+## API
+
+| Kérés | Válasz |
+|---|---|
+| `GET /<projekt>/log?from=…` | a Log oldal (`from`: a „Vissza” célja, csak a projekt saját lapja). A `log` ezért foglalt allapnév: a projekt gyökerében nem lehet ilyen nevű allap (`WorksheetPath.reservedChildren`); projekt és mélyebb allap lehet `log` nevű |
+| `GET /api/track/<projekt>` (`?since=<verzió>`) | `{snapshot, members, people}`: a lista (vagy a verzió óta változott ticketek és a törölt azonosítók), olvasatlanok, elrejtettek, számlálók, csoportok, jogok |
+| `GET /api/track/<projekt>/ticket/<id>` | a ticket teljes adata |
+| `GET /api/track/<projekt>/search?q=…` (`&trash=true`) | a találatok azonosítói (cím, szöveg, hozzászólás; ékezet és kis-nagybetű nem számít; `#12` a sorszámra) |
+| `GET /api/track/<projekt>/tag/<címke>` | `{tag, tickets, boxes}` |
+| `POST /api/track/<projekt>` (`X-CSRF-Token`) | művelet (`TrackRequest`): `create`, `update`, `comment`, `editComment`, `deleteComment`, `react`, `trash`, `restore`, `purge`, `seen`, `unread`, `hide`, `readAll`, `groupSave`, `groupDelete` → `{rev, ticket, counts}` |
+| `WS /api/track-live` | első üzenet `{csrf, projects}` és / vagy `{csrf, inbox: true}`; utána projektenként `{project, rev, unseen, direct}`, illetve a postafiókból `{inbox: {projekt: {unseen, direct}}, full}`, csak változáskor |
+
+Hibák: 401 (bejelentkezés), 403 (jog), 404, 422 (érvénytelen adat), 413 (túl nagy).
+
+## Felület
+
+- Széles képernyőn (legalább 1100 px) két sáv: balra a lista, jobbra a kiválasztott ticket (vagy az új bejegyzés, a
+  címke, a csoportok); a jobb sáv saját görgetésű, élő frissítéskor a helyén marad. Keskeny képernyőn (mobil) ezek külön
+  oldalak (`#12`, `#new`, `#tag/x`, `#groups`), a lista a „Lista” gombbal érhető el.
+- A kártyák bal oldali színes csíkja a típust jelöli: hiba piros, figyelmeztetés sárga, ötlet zöld, kérdés kék, feladat
+  lila, megjegyzés szürke. A típusszűrő gombjain ugyanez a csík.
+
+## Élő értesítés és postafiók
+
+Egy lapon egy WebSocket (`log-badge.js`), két módban:
+
+- **Projektenként** (a Log oldal, a szerkesztő, a munkalapok fejléce): a lap felsorolja a projekteket; a szerver akkor
+  küld, ha a projektben változás történt (mindenkinek, aki a projektet figyeli), vagy a felhasználó saját állapota
+  változott (csak neki).
+- **Postafiókkal** (a főoldal): a felhasználó postafiókja (`TrackInbox`, `<adatmappa>/.log-inbox/<név>.json`) csak azokat
+  a projekteket tartja, ahol van új bejegyzés, a számlálóval együtt. A főoldal egyetlen feliratkozással kapja meg, és
+  egyetlen projekt naplóját sem kell hozzá betölteni. Projektváltozáskor a szerver a projekt tulajdonosának,
+  szerkesztőinek és az adminoknak a postafiókját igazítja (a számlálójuk a gyorsítótárból jön), saját változásnál
+  (olvasás, elrejtés) csak a felhasználóét; a főoldalra csak a változott tétel megy ki.
+  - Első használatkor a postafiók egyszer felépül a felhasználónak látható projektekből (csak ekkor töltődik be minden
+    projekt naplója); a már nem látható projektek küldéskor kikerülnek belőle.
+  - Aki csak olvasója egy nyilvános projektnek (nem tag és nem admin), annak a postafiókja ebben a projektben csak a
+    saját olvasásakor frissül; a projekt saját Log-gombja mindig pontos.
+  - Kiterjeszthető: a `TrackInbox.onChange` minden tényleges változást jelez (felhasználó, projekt, számláló) – ide
+    köthető majd a levélben küldött értesítés.
+
+A szerver csak változáskor küld. Nyugalomban nincs forgalom és nincs időzítő; kapcsolatvesztéskor 1, 2,
+4, 5 mp-es szünetekkel próbál újra (PERF.md 9.). Más eredetű lap nem csatlakozhat (Origin), és a CSRF-token is kell.
+
+## Átvitel más rendszerbe
+
+A `Sources/ThinkTrack` mappa önállóan fordul (`swift build --target ThinkTrack`). A befogadó rendszernek kell:
+`TrackStore` példány, projektenként `TrackProject` (kulcs + mappa), kérésenként `TrackRights` és a tagok listája;
+értesítéshez az `onChange` visszahívás. A modul nem tud a felhasználók tárolásáról, a munkamenetről és a HTTP-ről.
+
+## A régi napló
+
+A korábbi projektnapló (`/_naplo/<projekt>`, `.naplo.json`, `ProjectLog.swift`, `naplo.js`) még elérhető, de a felület
+már a Logra mutat. A régi bejegyzések nem alakultak át.

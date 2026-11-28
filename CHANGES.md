@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-11-28 – Log (ThinkTrack): projektenkénti hibakövető és üzenőfal
+
+- **Új modul (`server/Sources/ThinkTrack`, csak Foundation, más rendszerbe is átvihető):** ticketek hat típussal (hiba, figyelmeztetés, ötlet, kérdés, megjegyzés, feladat), fontos és rögzítve jelzővel, határidővel, felelőssel, címzettekkel (felhasználók és projektenkénti csoportok); állapot (nyitott / elvégezve / inaktív, újranyitható), lomtár, végleges törlés csak a tulajdonosnak és az adminnak; egy közös hozzászólás-folyam ticketenként, reakciók, változástörténet; személyes elrejtés, olvasatlanná tétel, „Mind olvasott”.
+- **Jelölések a szövegben (Markdown):** `#címke`, `#12` (ticket), `@név` / `@csoport`, `@/lap`, `@/lap#doboz`, `@/lap@x,y[,nagyítás]`; a szerkesztő a dobozra áll, illetve a pontot teszi középre. Dobozcímkék (`Idea.tags`) a gyors eszközökkel („Címkék”, „Log-hivatkozás másolása”); a `#címke` a címkézett ticketeket és dobozokat is mutatja.
+- **Tárolás a projekt `.log/` mappájában:** ticketenként egy fájl, memóriabeli index (halasztott írás, betöltéskor egyeztetés, sérülésnél újraépítés), felhasználónkénti olvasottság, különbséggel frissülő számlálók, első kereséskor felépülő keresőszöveg, projektenkénti zár.
+- **Felület:** `/<projekt>/log` (a projekt gyökerében a `log` allapnév foglalt); széles képernyőn két sáv (lista és kiválasztott ticket), mobilon külön oldalak; a kártyák bal oldali csíkja a típus színe. Élő számláló (új · neked szól) a fejlécben, a projektkártyákon és a szerkesztőben; WebSocket, csak változáskor küld, nyugalomban nincs forgalom.
+- **Postafiók (`TrackInbox`, `projects/.log-inbox/`):** a főoldal felhasználónkénti összesítőből kapja a számlálókat, egyetlen projekt naplóját sem tölti be hozzá; levélküldés később ráköthető (`onChange`).
+- Tesztek: `Tests/ThinkTrackTests` (csak a modul) és `TrackRoutesTests` (jogok, CSRF, útvonal, címkék); `test.sh track`. A teljes Swift-készlet zöld (az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment). Valódi Chrome-ban két felhasználóval végigpróbálva; Safariban és release buildben nem. Dokumentáció: `server/docs/THINKTRACK.md`, README, node-types.md, TODO, BUGS. A régi napló (`/_naplo`) még megvan, törlése döntésre vár.
+
 ## 2026-11-28 – Hangdoboz: a hang hossza a letöltött SVG-ben és az előnézetben
 
 - A lejátszó ideje a szerkesztőhöz hasonlóan „0:00 / hossz” (eddig csak „0:00”). A hosszt a szerver a fájl fejlécéből olvassa, dekódolás nélkül (`Sources/ThinkCore/AudioDuration.swift`): WAV (`data` / bájtsebesség), MP3 (Xing / Info / VBRI keretszám, különben CBR bitráta, ID3v2 / ID3v1 átugorva), Ogg Vorbis és Opus (utolsó lap pozíciója), FLAC (STREAMINFO), MP4 / M4A (`mvhd`), nyers AAC (ADTS keretek). A hossz a fájltartalmakkal együtt jut a rajzolóhoz (Model `textContents`).

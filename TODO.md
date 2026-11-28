@@ -99,3 +99,15 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A betűszélességek a Macen használt SF Pro Text-re mérve: Windowson (Segoe UI) és Linuxon (DejaVu Sans) a „…”-os rövidítés helye és a CSV oszlopszélessége kicsit eltér (a szöveg a cellából nem lóg ki). Ha kell, betűcsaládonként külön mérés.
 - A megjegyzésben (doboz alatt) a címsorok térköze egyszerűsített (a böngésző h1–h6 margói helyett a bekezdésé).
 - Füzetlapon (WhiteBoard) a nagyobb címsor sávja az SVG-ben max(sorköz, 1,2em), nem a sorköz egész többszöröse (app.css .paper-notebook): nagy címsor után a sorok a vonalakhoz képest elcsúszhatnak.
+
+
+# LOG (ThinkTrack, server/docs/THINKTRACK.md)
+
++ Levélben küldött értesítés a postafiókból (`TrackInbox.onChange`): mikor, milyen gyakran (azonnal / napi összesítő), leiratkozás.
++ A régi projektnapló (`/_naplo`, `ProjectLog.swift`, `naplo.js`, régi `.log-*` CSS) törlése: döntésre vár (fájltörlés engedélyköteles); a régi `.naplo.json` bejegyzések nem alakultak át.
++ Dobozcímkék szerkesztése most `prompt()` ablakban: saját, kényelmesebb mező (javaslatokkal a projekt címkéiből).
++ Új bejegyzésnél és hozzászólásnál `@` / `#` / `@/` gépelésekor javaslatlista (tagok, csoportok, címkék, lapok).
++ Postafiók: a projektbe újonnan meghívott tag postafiókjába a projekt csak a következő változáskor kerül be; nyilvános projekt nem tag olvasójának postafiókja csak a saját olvasásakor frissül.
++ Csoport átnevezésekor a régi ticketek címzettjei és említései nem íródnak át.
++ Kipróbálni Safariban és élesben (release build, HTTPS, WebSocket proxy mögött).
+

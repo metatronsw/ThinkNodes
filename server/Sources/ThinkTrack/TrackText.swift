@@ -1,0 +1,186 @@
+import Foundation
+
+/// Jelölések a szövegben:
+/// - `#címke`: betűvel kezdődik, utána betű, szám, `_`, `-` (legfeljebb 64 karakter); kis- és nagybetű nem számít.
+/// - `#12`: hivatkozás a 12-es ticketre.
+/// - `@név`: felhasználó vagy csoport (betű, szám, kötőjel).
+/// - `@/lap/allap`: munkalap a projektben (`@/` a gyökérlap); utána `#doboz` vagy `@x,y` / `@x,y,nagyítás` állhat.
+///   A szóközös nevek százalékos kódolással írhatók (`@/Új%20lap`).
+/// Kódrészletben (`` `…` ``, ```` ``` ```` blokk) nincs jelölés; szó, cím vagy e-mail-cím belsejében sem (`a@b.hu`, `lap#x`).
+public enum TrackText {
+    public struct Parsed: Equatable, Sendable {
+        public var tags: [String] = []
+        public var mentions: [String] = []
+        public var links: [TrackLink] = []
+        public var refs: [Int] = []
+    }
+
+    public static let tagLimit = 64
+    public static let nameLimit = 64
+
+    /// A címke tárolt alakja (`#` nélkül, kisbetűvel), vagy nil, ha nem érvényes.
+    public static func normalizedTag(_ raw: String) -> String? {
+        var value = raw.trimmingCharacters(in: .whitespaces)
+        if value.hasPrefix("#") { value.removeFirst() }
+        value = value.lowercased()
+        guard let first = value.first, first.isLetter, value.count <= tagLimit,
+              value.allSatisfy(isTagCharacter) else { return nil }
+        return value
+    }
+
+    /// Felhasználó- vagy csoportnév: betű, szám, kötőjel; legfeljebb 64 karakter.
+    public static func isValidName(_ value: String) -> Bool {
+        !value.isEmpty && value.count <= nameLimit && value.unicodeScalars.allSatisfy(isNameScalar)
+    }
+
+    /// `known`: az elfogadott nevek (felhasználók és csoportok); nil = minden név.
+    public static func parse(_ text: String, known: Set<String>? = nil) -> Parsed {
+        let chars = Array(maskedCode(text))
+        var result = Parsed()
+        var tags = Set<String>(), mentions = Set<String>(), links = Set<TrackLink>(), refs = Set<Int>()
+        var i = 0
+        func boundary(_ index: Int) -> Bool {
+            guard index > 0 else { return true }
+            let previous = chars[index - 1]
+            return !(previous.isLetter || previous.isNumber || "_-./@:&#".contains(previous))
+        }
+        while i < chars.count {
+            let c = chars[i]
+            if c == "#", boundary(i), i + 1 < chars.count {
+                var j = i + 1
+                if chars[j].isASCII && chars[j].isNumber {
+                    while j < chars.count, chars[j].isASCII, chars[j].isNumber { j += 1 }
+                    if j == chars.count || !(chars[j].isLetter || chars[j] == "_"), let number = Int(String(chars[(i + 1)..<j])),
+                       number > 0, refs.insert(number).inserted { result.refs.append(number) }
+                    i = j
+                    continue
+                }
+                if chars[j].isLetter {
+                    while j < chars.count, isTagCharacter(chars[j]) { j += 1 }
+                    var end = j
+                    while end > i + 1, chars[end - 1] == "-" || chars[end - 1] == "_" { end -= 1 }
+                    if let tag = normalizedTag(String(chars[(i + 1)..<end])), tags.count < 50, tags.insert(tag).inserted {
+                        result.tags.append(tag)
+                    }
+                    i = j
+                    continue
+                }
+            } else if c == "@", boundary(i), i + 1 < chars.count {
+                if chars[i + 1] == "/" {
+                    let (link, next) = parseLink(chars, from: i + 1)
+                    if let link, links.count < 100, links.insert(link).inserted { result.links.append(link) }
+                    i = max(next, i + 1)
+                    continue
+                }
+                var j = i + 1
+                while j < chars.count, chars[j].unicodeScalars.count == 1, isNameScalar(chars[j].unicodeScalars.first!) { j += 1 }
+                var end = j
+                while end > i + 1, chars[end - 1] == "-" { end -= 1 }
+                let name = String(chars[(i + 1)..<end])
+                if isValidName(name), known?.contains(name) ?? true, mentions.count < 100, mentions.insert(name).inserted {
+                    result.mentions.append(name)
+                }
+                i = max(j, i + 1)
+                continue
+            }
+            i += 1
+        }
+        return result
+    }
+
+    /// Munkalap-hivatkozás szöveges alakja (a felület ezt szúrja be).
+    public static func format(_ link: TrackLink) -> String {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "#@()[]<>\"'`"))
+        var value = "@/" + link.sheet.split(separator: "/").map {
+            String($0).addingPercentEncoding(withAllowedCharacters: allowed) ?? String($0)
+        }.joined(separator: "/")
+        if let node = link.node { value += "#" + node }
+        else if let x = link.x, let y = link.y {
+            value += "@" + number(x) + "," + number(y) + (link.zoom.map { "," + number($0) } ?? "")
+        }
+        return value
+    }
+
+    // MARK: - Belső
+
+    static func isTagCharacter(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "_" || c == "-" }
+
+    static func isNameScalar(_ s: Unicode.Scalar) -> Bool {
+        (s.value >= 97 && s.value <= 122) || (s.value >= 65 && s.value <= 90) || (s.value >= 48 && s.value <= 57) || s == "-"
+    }
+
+    private static func number(_ value: Double) -> String {
+        value == value.rounded() && abs(value) < 1e15 ? String(Int(value)) : String(value)
+    }
+
+    /// A kódrészletek helyén szóköz (a hossz és a sorok megmaradnak).
+    static func maskedCode(_ text: String) -> String {
+        guard text.contains("`") else { return text }
+        var output = ""
+        output.reserveCapacity(text.count)
+        var fenced = false
+        for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            if index > 0 { output.append("\n") }
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                fenced.toggle()
+                output.append(String(repeating: " ", count: line.count))
+                continue
+            }
+            if fenced { output.append(String(repeating: " ", count: line.count)); continue }
+            var inCode = false
+            for c in line {
+                if c == "`" { inCode.toggle(); output.append(" ") }
+                else { output.append(inCode ? " " : c) }
+            }
+        }
+        return output
+    }
+
+    private static func parseLink(_ chars: [Character], from start: Int) -> (TrackLink?, Int) {
+        let stops: Set<Character> = ["#", "@", "<", ">", "(", ")", "[", "]", "\"", "'", "`", "\\"]
+        var j = start
+        while j < chars.count, !chars[j].isWhitespace, !stops.contains(chars[j]) { j += 1 }
+        var pathEnd = j
+        var link: TrackLink?
+        if j < chars.count, chars[j] == "#" {
+            var k = j + 1
+            while k < chars.count, chars[k].isASCII, chars[k].isLowercase || chars[k].isNumber || chars[k] == "-" { k += 1 }
+            var end = k
+            while end > j + 1, chars[end - 1] == "-" { end -= 1 }
+            if end > j + 1, end - j - 1 <= 64, let sheet = sheetPath(String(chars[start..<pathEnd])) {
+                link = TrackLink(sheet: sheet, node: String(chars[(j + 1)..<end]))
+                return (link, k)
+            }
+        } else if j < chars.count, chars[j] == "@" {
+            var k = j + 1
+            while k < chars.count, chars[k].isASCII, chars[k].isNumber || ".,-".contains(chars[k]) { k += 1 }
+            var end = k
+            while end > j + 1, ".,".contains(chars[end - 1]) { end -= 1 }
+            let numbers = String(chars[(j + 1)..<end]).split(separator: ",", omittingEmptySubsequences: false).map { Double($0) }
+            if (2...3).contains(numbers.count), numbers.allSatisfy({ $0?.isFinite == true }),
+               let sheet = sheetPath(String(chars[start..<pathEnd])) {
+                let zoom = numbers.count == 3 ? numbers[2]! : nil
+                if zoom.map({ $0 > 0 && $0 <= 64 }) ?? true, abs(numbers[0]!) <= 1e7, abs(numbers[1]!) <= 1e7 {
+                    return (TrackLink(sheet: sheet, x: numbers[0]!, y: numbers[1]!, zoom: zoom), end)
+                }
+            }
+        }
+        while pathEnd > start + 1, ".,;:!?".contains(chars[pathEnd - 1]) { pathEnd -= 1 }
+        if let sheet = sheetPath(String(chars[start..<pathEnd])) { link = TrackLink(sheet: sheet) }
+        return (link, pathEnd)
+    }
+
+    /// `/a/b%20c` → `a/b c`; nil, ha a rész `.`, `..`, üres kódolás vagy vezérlőkaraktert tartalmaz.
+    static func sheetPath(_ raw: String) -> String? {
+        guard raw.hasPrefix("/"), raw.utf8.count <= 1024 else { return nil }
+        var parts: [String] = []
+        for segment in raw.split(separator: "/") {
+            guard let decoded = String(segment).removingPercentEncoding, !decoded.isEmpty, decoded != ".", decoded != "..",
+                  !decoded.contains("/"), !decoded.contains("\\"),
+                  decoded.rangeOfCharacter(from: .controlCharacters) == nil, decoded.count <= 255 else { return nil }
+            parts.append(decoded)
+        }
+        guard parts.count <= 32 else { return nil }
+        return parts.joined(separator: "/")
+    }
+}

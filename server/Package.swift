@@ -22,6 +22,8 @@ let package = Package(
         .target(name: "ThinkTable"),
         // Kódszínezés (docs/node-types.md, code): Vapor-független modul; nyelvenként egy fájl.
         .target(name: "ThinkHighlight"),
+        // Napló / hibakövető (docs/THINKTRACK.md): csak Foundation-függő, más rendszerbe is átvihető.
+        .target(name: "ThinkTrack"),
         // Mag: munkalap-modell és tároló, renderelés, témák, prezentációk, csomagok. A modulhatáron átlátszó
         // deklarációk `package` láthatóságúak. Külön modul, hogy a szerverréteg módosításakor a release build
         // ne fordítsa újra (lásd README, „Szkriptek”).
@@ -30,6 +32,7 @@ let package = Package(
             dependencies: [
                 "ThinkTable",
                 "ThinkHighlight",
+                "ThinkTrack",
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "cmark-gfm", package: "swift-cmark"),
                 .product(name: "Crypto", package: "swift-crypto"),
@@ -42,6 +45,7 @@ let package = Package(
             dependencies: [
                 "ThinkCore",
                 "ThinkTable",
+                "ThinkTrack",
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
                 .product(name: "Crypto", package: "swift-crypto"),
@@ -52,9 +56,10 @@ let package = Package(
         ),
         .testTarget(
             name: "ThinkNodesTests",
-            dependencies: ["ThinkNodes", "ThinkCore", .product(name: "VaporTesting", package: "vapor")]
+            dependencies: ["ThinkNodes", "ThinkCore", "ThinkTrack", .product(name: "VaporTesting", package: "vapor")]
         ),
         .testTarget(name: "ThinkTableTests", dependencies: ["ThinkTable"]),
-        .testTarget(name: "ThinkHighlightTests", dependencies: ["ThinkHighlight"])
+        .testTarget(name: "ThinkHighlightTests", dependencies: ["ThinkHighlight"]),
+        .testTarget(name: "ThinkTrackTests", dependencies: ["ThinkTrack"])
     ]
 )

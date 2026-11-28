@@ -77,7 +77,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
         <script defer src="/vendor/commonmark.js"></script>
-        <script type="module" src="/editor.js?v=109"></script>
+        <script type="module" src="/editor.js?v=110"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -88,7 +88,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=76">
+          <link rel="stylesheet" href="/app.css?v=79">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -191,12 +191,19 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
     // Projektnapló: minden munkalap fejlécében, a projekt naplójára mutat.
     // A `from` a napló „Vissza” gombjáé: oda tér vissza (szerkesztő vagy megtekintő, az aktuális munkalap).
     let from = path.map { "?from=" + encodeQuery(base + $0) } ?? ""
-    let log = parts.first.map { "<a class=\"\(headerButtonClass) log-link\" href=\"/_naplo/\(escaped($0))\(from)\" title=\"A projekt naplója\" aria-label=\"Napló\">\(uiIcon("list"))</a>" } ?? ""
+    // Az élő számláló (Public/log-badge.js) csak bejelentkezve: új bejegyzések · ebből neki szól.
+    let live = user != nil && csrf != nil
+    let log = parts.first.map { project in
+        let name = project.removingPercentEncoding ?? project
+        let badge = live ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(name))\" hidden></span>" : ""
+        return "<a class=\"\(headerButtonClass) log-link\" href=\"/\(escaped(project))/log\(from)\" title=\"A projekt Logja\" aria-label=\"Log\">\(uiIcon("list"))\(badge)</a>"
+    } ?? (live ? "<span class=\"\(headerButtonClass) log-link log-total\" data-log-total hidden title=\"Új bejegyzések a projektek Logjában\">\(uiIcon("list"))<span class=\"log-badge\"></span></span>" : "")
+    let logScript = live ? "<script type=\"module\" src=\"/log-badge.js?v=2\"></script>" : ""
     return """
         <\(tag) class="\(navigationClass)"><div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
           <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
           \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(log)\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=2"></script>
+        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(log)\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=2"></script>\(logScript)
         """
 }
 

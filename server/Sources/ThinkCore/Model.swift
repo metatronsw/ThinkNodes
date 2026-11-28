@@ -1,4 +1,5 @@
 import Foundation
+import ThinkTrack
 #if canImport(FoundationXML)
 import FoundationXML
 #endif
@@ -331,12 +332,15 @@ package struct Idea: Codable, Equatable, Sendable {
     /// Összecsukott (struktúra-)konténer: csak a neve és az összegzése látszik; a tartalma nem rajzolódik, a rá mutató vonalak
     /// a konténerhez futnak (Rendering.swift collapsedView). Csak dobozon.
     package var collapsed: Bool?
+    /// Címkék (`#címke`, docs/THINKTRACK.md): a naplóbejegyzések ezen keresztül is a dobozhoz köthetők. Tárolt alak:
+    /// `#` nélkül, kisbetűvel (ThinkTrack `TrackText.normalizedTag`); legfeljebb 32, a vásznon nem látszanak.
+    package var tags: [String]?
     var hasFrame: Bool { isImage ? frame == true : type == "preview" && frame != false }
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, hideText, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
         case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, uppercase, frame, frameWidth, scroll, chart, contentFit
-        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed
+        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
         case fontSize = "fontSz", alignment = "align", verticalAlignment = "vAlign"
@@ -371,6 +375,13 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A doboz nevének legnagyobb hossza (karakter).
     static let nameLimit = 255
 
+    /// Érvényes, ismétlés nélküli címkék (legfeljebb 32); üres lista helyett nil.
+    package static func normalizedTags(_ raw: [String]?) -> [String]? {
+        var result: [String] = []
+        for tag in (raw ?? []).compactMap(TrackText.normalizedTag) where !result.contains(tag) && result.count < 32 { result.append(tag) }
+        return result.isEmpty ? nil : result
+    }
+
     package var isValid: Bool {
         guard NodeTypes.isKnown(type), validSlug(id), position.isValid, text.utf8.count <= 100_000,
               isJunction ? (4...128).contains(width) && height == width : (64...4096).contains(width) && (40...4096).contains(height),
@@ -383,6 +394,7 @@ package struct Idea: Codable, Equatable, Sendable {
               nameNote.map({ type == "box" && $0.count <= 24 && !$0.contains(where: \.isNewline) }) ?? true, computed == nil || type == "box",
               layoutWidth.map({ type == "box" && $0.isFinite && (64...4096).contains($0) }) ?? true,
               layoutHeight.map({ type == "box" && $0.isFinite && (40...4096).contains($0) }) ?? true, collapsed == nil || type == "box",
+              tags.map({ Idea.normalizedTags($0) == $0 }) ?? true,
               (1...10000).contains(fontSize), fontSize.rounded() == fontSize, (1...3).contains(font ?? 1),
               [fill, textColor, border].allSatisfy(validColor),
               link.map({ $0.isValid && has("link") }) ?? true,
@@ -849,11 +861,14 @@ package struct WorksheetPath: Sendable {
 
     /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
     private static let reserved = ["admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
+    /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`, docs/THINKTRACK.md).
+    private static let reservedChildren = ["log"]
 
     package init(_ raw: [String]) throws {
         let parts = raw.map(\.precomposedStringWithCanonicalMapping)
         guard let name = parts.last, let first = parts.first, parts.count <= 12,
               !Self.reserved.contains(first.lowercased()),
+              parts.count < 2 || !Self.reservedChildren.contains(parts[1].lowercased()),
               parts.allSatisfy({ part in
                   !part.isEmpty && part.utf8.count <= 180 && part.unicodeScalars.allSatisfy {
                       CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
@@ -2893,6 +2908,7 @@ extension Idea {
         layoutWidth = try? fields.decode(Double.self, forKey: .layoutWidth)
         layoutHeight = try? fields.decode(Double.self, forKey: .layoutHeight)
         collapsed = (try? fields.decode(Bool.self, forKey: .collapsed)) == true ? true : nil
+        tags = Idea.normalizedTags(try? fields.decode([String].self, forKey: .tags))
         normalizePreview()
     }
 

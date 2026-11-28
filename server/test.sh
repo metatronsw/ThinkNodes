@@ -39,6 +39,7 @@ Témák:
   chart      Grafikon (Public/chart.js)
   structure  Struktúra-konténer (Public/structure-boxes.js)
   link       Linkelőnézet
+  track      Log / hibakövető (ThinkTrack modul és szerveroldali illesztése)
   core       Minden Swift-teszt (Model.swift, Server.swift, Package.swift … módosításakor)
 
 Környezet:
@@ -74,7 +75,8 @@ js_files[package]="package-upload.mjs"
 js_files[chart]="chart.mjs"
 js_files[structure]="structure-boxes.mjs box-names.mjs"
 swift_files[link]="ThinkNodesTests/LinkPreviewTests.swift"
-all_topics="table highlight markdown editor render worksheet collab access files web package chart structure link core"
+swift_files[track]="ThinkTrackTests/*.swift ThinkNodesTests/TrackRoutesTests.swift"
+all_topics="table highlight markdown editor render worksheet collab access files web package chart structure link track core"
 
 # Módosított fájl (a server/ mappához képest) → témák. Üres eredmény: nincs hozzá teszt (dokumentáció, ikonok…).
 topics_for() {
@@ -88,6 +90,7 @@ topics_for() {
         Public/structure-boxes.js|Public/structure-types.json|Tests/Editor/structure-boxes.mjs) echo "structure editor" ;;
         Tests/Editor/box-names.mjs|Tests/Fixtures/box-names.json) echo "render structure" ;;
         Public/geometry.js|Public/sketch.js|Tests/Fixtures/text-flow.json|Tests/Editor/text-flow.mjs|Tests/Fixtures/wires.json|Tests/Editor/wires.mjs|Tests/Fixtures/sketch.json|Tests/Editor/sketch.mjs) echo "editor render" ;;
+        Public/log.js|Public/log-badge.js) echo track ;;
         Tests/Editor/*|Public/*.js) echo editor ;;
         Sources/*/Rendering.swift|Sources/*/Theme.swift|Sources/*/Sketch.swift|Public/themes/*|docs/theme.schema.json) echo render ;;
         Tests/ThinkNodesTests/RenderingTests.swift|Tests/ThinkNodesTests/ThemeTests.swift) echo render ;;
@@ -102,6 +105,7 @@ topics_for() {
         Tests/ThinkNodesTests/WebPresentationTests.swift) echo web ;;
         Sources/*/ProjectPackage.swift|Tests/ThinkNodesTests/ProjectPackageTests.swift) echo package ;;
         Sources/*/LinkPreview.swift|Tests/ThinkNodesTests/LinkPreviewTests.swift) echo link ;;
+        Sources/ThinkTrack/*|Tests/ThinkTrackTests/*|Sources/*/TrackRoutes.swift|Sources/*/TrackAccess.swift|Tests/ThinkNodesTests/TrackRoutesTests.swift) echo track ;;
         Tests/ThinkNodesTests/WorksheetTests.swift) echo worksheet ;;
         # Minden más Swift-forrás (Model, Server, WorksheetFile …), a csomagleírás és a közös tesztsegéd: minden Swift-teszt.
         Sources/*|Tests/*|Package.swift|Package.resolved|Patches/*|test.sh) echo core ;;

@@ -1212,6 +1212,15 @@ createApp({
     // vásznon szerkeszthetők. Az állapot mindig „zárt”, így minden szerkesztés a helyben szerkesztés útját járja.
     const objectPanelOpen = ref(false);
     const canvasPanelOpen = ref(false);
+    // A projekt Log-számlálója (log-badge.js, a fejléc gombjával közös WebSocket): új bejegyzések · ebből neki szól.
+    const logCount = shallowRef(null);
+    window.addEventListener("thinknodes-log-counts", event => {
+      const count = event.detail?.get?.(decodeURIComponent(path.split("/")[0]));
+      if (count?.unseen !== logCount.value?.unseen || count?.direct !== logCount.value?.direct) logCount.value = count ? {...count} : null;
+    });
+    const logBadge = () => logCount.value?.unseen ? h("span", {class: "log-badge" + (logCount.value.direct ? " is-direct" : ""),
+      title: logCount.value.unseen + " új bejegyzés" + (logCount.value.direct ? ", ebből " + logCount.value.direct + " neked szól" : "")},
+      logCount.value.direct ? logCount.value.unseen + " · " + logCount.value.direct : String(logCount.value.unseen)) : null;
     // A munkalap megjelenése (téma, paletta, háttér, rácsköz, előnézeti kép): a vászonpanel gombjára a vászon közepén
     // felugró panelben (renderAppearancePopup).
     const appearanceOpen = ref(false);
@@ -1283,6 +1292,9 @@ createApp({
     let selectionRequest = 0;
     const params = new URLSearchParams(window.location?.search);
     let initialNode = params.get("node"), initialEdge = params.get("edge");
+    // A Log munkalap-hivatkozása (@/lap@x,y,nagyítás, docs/THINKTRACK.md): a nézet közepe ez a vászonpont lesz.
+    let initialPoint = ["x", "y"].every(key => Number.isFinite(Number(params.get(key))) && params.get(key) !== null)
+      ? {x: Number(params.get("x")), y: Number(params.get("y")), k: Number(params.get("k")) || null} : null;
     const copy = value => JSON.parse(JSON.stringify(value));
     // Foglalt doboz: más fogja. A tétlen foglalás (1 perce fogja, és azóta nem csinált semmit) nem akadály: kijelöléskor
     // átvehető (Collaboration.swift select).
@@ -1587,7 +1599,15 @@ createApp({
       if (initialNode) {
         const id = initialNode;
         initialNode = null;
-        if (nodeMap.value.has(id)) openProperties("node", id);
+        if (nodeMap.value.has(id)) {
+          openProperties("node", id);
+          centerSearchSelection({nodes: new Set([id]), edges: new Set()});
+        }
+      } else if (initialPoint) {
+        const point = initialPoint;
+        initialPoint = null;
+        const [cx, cy] = center(), k = point.k > 0 && point.k <= 64 ? point.k : view.value.k;
+        d3.select(zoomHost()).call(zoom.transform, d3.zoomIdentity.translate(cx-(cx+point.x)*k, cy-(cy+point.y)*k).scale(k));
       } else if (initialEdge) {
         const id = initialEdge;
         initialEdge = null;
@@ -6591,6 +6611,22 @@ createApp({
       if (current) updateItem(current, "link", undefined);
     }
 
+    // Doboz címkéi (docs/THINKTRACK.md): `#` nélkül, kisbetűvel tárolódnak (Model.swift Idea.tags); a vásznon nem látszanak.
+    function editTags(node) {
+      const answer = prompt("A doboz címkéi (szóközzel elválasztva, pl. #hiba #ui):", (node.tags ?? []).map(tag => "#" + tag).join(" "));
+      if (answer == null) return;
+      const tags = [...new Set(answer.split(/[\s,]+/).map(tag => tag.replace(/^#/, "").toLowerCase())
+        .filter(tag => /^\p{L}[\p{L}\p{N}_-]{0,63}$/u.test(tag)))].slice(0, 32);
+      const current = nodeMap.value.get(node.id);
+      if (current) updateItem(current, "tags", tags.length ? tags : undefined);
+    }
+
+    // A doboz hivatkozása a Logba: @/lap/allap#doboz (a projekt neve nélkül; a nevek százalékkódolva).
+    function logReference(id) {
+      const encode = part => encodeURIComponent(decodeURIComponent(part)).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+      return "@/" + path.split("/").slice(1).map(encode).join("/") + "#" + id;
+    }
+
     function chooseLink(node) {
       menu.value = null;
       transfer(() => addLink(node));
@@ -6902,6 +6938,8 @@ createApp({
           else if (isJunction(node)) action("edit-name", "Címke szerkesztése", "edit", () => editInline("node", node.id));
           else action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));
           if (node.file) action("copy-link", "Link másolása", "link", () => { menu.value = null; transfer(() => writeText(objectURL(path, node.id))); });
+          action("tags", "Címkék (#címke): a Logban a címkére kattintva a doboz is megjelenik", "tag", () => { menu.value = null; editTags(node); });
+          action("log-link", "Log-hivatkozás másolása (@/lap#doboz)", "list", () => { menu.value = null; transfer(() => writeText(logReference(node.id))); });
           if (isGrid(node)) action("edit-cells", "Cellák szerkesztése", "table-grid", () => { menu.value = null; startTableEdit(node); });
           if (isGrid(node)) action("new-chart", "Grafikon létrehozása", "chart", () => { menu.value = null; addChartBox(node); }, {disabled: !online.value});
           if (isStructureFileNode(node)) action("new-structure", "Doboz-konténer létrehozása", "structure", () => { menu.value = null; transfer(() => addStructureBox(node)); }, {disabled: !online.value});
@@ -7163,7 +7201,8 @@ createApp({
         h("div", {class: "property-inline file-actions"}, [
           button("Megjelenés", () => { appearanceOpen.value = !appearanceOpen.value; if (appearanceOpen.value) loadPreviewImages(); },
             {symbol: "settings", "aria-pressed": appearanceOpen.value, title: "Téma, paletta, háttérszín, rácsköz, előnézeti kép"}),
-          h("a", {class: "button", href: "/_naplo/" + path.split("/")[0] + "?from=" + encodeURIComponent("/edit/" + path), title: "A projekt naplója"}, [icon("list"), "Napló"]),
+          h("a", {class: "button log-link", href: "/" + path.split("/")[0] + "/log?from=" + encodeURIComponent("/edit/" + path), title: "A projekt Logja"},
+            [icon("list"), "Log", logBadge()]),
         ]),
         versionGroup(),
         canManage ? packageGroup() : null,

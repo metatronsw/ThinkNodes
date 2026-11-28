@@ -272,6 +272,9 @@ Minden sima doboznak (`box`) lehet neve: `name` mező (Swiftben `Idea.boxName`),
 - **Jel a név előtt (`nameNote`):** halványan, legfeljebb 24 karakter; a struktúra-konténer adja (JSON: `Int` / `Double` /
   `Bool`, Swift: `let` / `var` / `ƒ`). Név nélkül (tömbelem) a jel egymagában áll. Kézzel nem szerkeszthető.
 - **Számított érték (`computed`):** szaggatott keret (Swift-forrás számított változója).
+- **Címkék (`tags`, minden doboztípuson):** `#` nélkül, kisbetűvel tárolt lista (legfeljebb 32; betűvel kezdődik, utána
+  betű, szám, `_`, `-`; az érvénytelen betöltéskor kimarad). A vásznon nem látszik; a gyors eszközök „Címkék” gombja
+  szerkeszti, a Log `#címke` jelölése a címkét viselő dobozokat is mutatja (docs/THINKTRACK.md).
 - Előnézetes (linkes) dobozon a név tárolható, de nem látszik (ott a link felirata áll a doboz fölött).
 
 ### Struktúra-konténer (doboz-konténer forrásfájlból: .json kétirányú, .swift csak olvasás)

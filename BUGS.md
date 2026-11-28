@@ -1,5 +1,10 @@
 ## Nyitott
 
+- **Log / ThinkTrack (2026-11-28): kézzel nézendő**
+  - Valódi Chrome-ban két felhasználóval végigpróbálva (létrehozás, jelölések, hozzászólás, reakció, lezárás, keresés, címkenézet, élő számlálók, postafiók, kétsávos és mobil nézet); Safariban nincs megnézve, release buildben nincs kipróbálva.
+  - Az `@név` említést a szerver minden érvényes névre elfogadja (a „neked szól” számlálóba beszámít), a felület viszont csak a projekt tagjait és a csoportokat emeli ki; nem tag említése így kiemelés nélkül számít.
+  - A nyitott WebSocket kijelentkezés vagy jogosultság-változás után is kapja a korábban engedélyezett projektek számlálóit (csak számok), amíg a lap újra nem csatlakozik.
+
 - **Önálló SVG natív rajza: táblázat, CSV, grafikon, szöveg- és kódfájl, kép, hang, dokumentum (2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban dobozonként összevetve a szerkesztővel (azonos nagyításon: .md, kód, CSV, táblázat, grafikon, kép, hang, dokumentum; Minimalist, a, WhiteBoard, sötét mód), és librsvg-vel (főoldali kártya). Safariban, Firefoxban, Inkscape-ben nincs megnézve.
   - Eltérések: a csúszka és a gomb rajza közelítés (a hang hossza 2026-11-28 óta a fájl fejlécéből, „0:00 / hossz”; nyers AAC-nál a kódoló bevezető mintáival kicsit hosszabb lehet); a megjegyzés címsorainak térköze egyszerűsített. Az élő szerkesztés közbeni (még el nem mentett) görgetés nem látszik, csak a mentett.

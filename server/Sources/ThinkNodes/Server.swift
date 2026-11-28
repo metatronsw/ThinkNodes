@@ -145,7 +145,7 @@ private struct CanvasMarkdownResponse: Content {
     var blocks: [[MarkdownBlock]]
 }
 
-private struct SessionInfo: Sendable {
+struct SessionInfo: Sendable {
     var user: User?
     var csrf: String?
     var unlocks: Set<String> = []
@@ -177,7 +177,7 @@ private func documentUnlocks(_ data: SessionData) -> Set<String> {
     Set((data["document-unlocks"] ?? "").split(separator: "\n").map(String.init))
 }
 
-private func session(_ req: Request, store: WorksheetStore) throws -> SessionInfo {
+func session(_ req: Request, store: WorksheetStore) throws -> SessionInfo {
     guard req.hasSession, let user = try authenticatedUser(req.session.data, store: store) else {
         if req.hasSession && req.session.data["user"] != nil { req.session.data = .init() }
         if store.testMode {
@@ -197,7 +197,7 @@ private func token(_ req: Request) -> String {
     return value
 }
 
-private func verify(_ req: Request, token submitted: String?) throws {
+func verify(_ req: Request, token submitted: String?) throws {
     guard let submitted, submitted == req.session.data["csrf"] else {
         throw Abort(.forbidden, reason: "A munkamenet megváltozott. Nyisd meg újra a lapot.")
     }
@@ -365,6 +365,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     application.routes.defaultMaxBodySize = "16mb"
 
     app.get("health") { _ in "ok" }
+    // Napló (ThinkTrack, docs/THINKTRACK.md): oldal, API és élő értesítés (TrackRoutes.swift).
+    let track = TrackLive(store: store)
+    track.register(app)
+    application.lifecycle.use(TrackShutdown(track: track))
 
     /// Hosszú lekérdezés várt „lejárt” esete (410): a kliens közben elhagyta a lapot, vagy a csatornája lejárt (pl. szerver-
     /// újraindítás után). Nem hiba, ezért nem dobjuk: a Vapor hibakezelője minden dobott hibát figyelmeztetésként naplózott
@@ -1658,7 +1662,7 @@ private func indexPage(_ items: [ProjectCard], session: SessionInfo, dataFolder:
         <a class="project-card panel layers-\(min(count, 2))" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" data-color-light="\(escaped(item.worksheet.resolvedBackground(mode: "light")))" data-color-dark="\(escaped(item.worksheet.resolvedBackground(mode: "dark")))" data-revision="\(item.worksheet.revision)" href="/\(item.path.url)">
           \(item.access.readable ? "<img class=\"project-background\(raster ? " is-raster" : "")\" loading=\"lazy\" alt=\"\" width=\"\(PreviewRaster.width)\" height=\"\(PreviewRaster.height)\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\(raster ? "&amp;format=webp" : "")\">" : "")
           <div class="project-summary"><h2>\(escaped(item.worksheet.title))</h2>
-          <span class="muted">/\(escaped(item.path.parts.joined(separator: "/")))</span> · \(count + 1) munkalap\(credits(item.worksheet, item.access))<div class="project-badges">\(projectBadges(item.access))</div></div>
+          <span class="muted">/\(escaped(item.path.parts.joined(separator: "/")))</span> · \(count + 1) munkalap\(credits(item.worksheet, item.access))<div class="project-badges">\(projectBadges(item.access))\(session.user != nil && item.access.readable ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(item.path.parts[0]))\" hidden></span>" : "")</div></div>
         </a>
         """
     }.joined()
