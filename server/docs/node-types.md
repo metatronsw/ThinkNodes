@@ -209,7 +209,10 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   `autolink`, `tagfilter`, `tasklist` kiterjesztéssel és lábjegyzettel, a GitHub fájlnézetének szabályai szerint (a sima
   sortörés szóköz). Nyers HTML nem kerül át. Az ismert nyelvű kódblokkot (json, css, js / javascript, swift, html, md /
   markdown) a ThinkHighlight színezi. Stílus: app.css `.md-github` (a github-markdown-css mintájára, a színek a doboz
-  szövegszínéből keverve). A letöltött SVG és az előnézet (StaticBoxes.swift `markdownLayout`) egyelőre a régi formázás.
+  szövegszínéből keverve). A letöltött SVG, az előnézet és a főoldali kártya ugyanezt tiszta SVG-ként rajzolja
+  (StaticBoxes.swift `githubMarkdownSVG`, ugyanaz a cmark-gfm elemzés a `gitHubDocument`-tel; a betűszélesség becsült):
+  címsorvonal, listajelek szint szerint, feladatlista-négyzet, idézetsáv, kódblokk háttérrel és kódszínekkel, táblázat
+  kerettel, igazítással és sávozással, lábjegyzet. Kép helyén az alt szöveg; füzetlap papíron a régi `markdownLayout`.
 - Megjelenítés forrásnézetben (2026-11-28, 2. lépés): a „Rács és megjelenítés” csoport „Markdown forrásnézetben” kapcsolója
   (fiókhoz mentve: `UserPreferences.markdownView = "source"`) a szerkesztésen kívül is így mutatja a doboz szövegét és a
   `.md` fájlt – csak az adott felhasználó saját szerkesztőjében. A megtekintő, az előnézet, a főoldali kártya és a

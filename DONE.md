@@ -1,3 +1,4 @@
+- 2026-11-28 · A .md GitHub-nézete a letöltött SVG-ben, az előnézetben és a főoldali kártyán is (tiszta SVG); a szerkesztőben a feladatlista-négyzet helye javítva.
 - 2026-11-28 · GitHub-nézet a .md fájldobozra: táblázat, áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokkok, GitHub-szerű stílus (szerkesztő és megtekintő).
 - 2026-11-28 · A doboz szövegének formázott megjelenítése 6000 helyett 10 000 karaktert dolgoz fel (Swift és JS); a README jelzi a korlátot.
 - 2026-11-28 · Markdown forrásnézet kapcsolója: fiókhoz mentett beállítás, a felhasználó saját szerkesztőjében a doboz szövege és a .md fájl színezett, egyenközű nyers szövegként látszik (a megtekintő és az SVG mindig formázott).

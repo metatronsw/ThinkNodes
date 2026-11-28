@@ -33,16 +33,7 @@ package func markdownHTML(_ source: String, exactLines: Bool = false) -> String 
 package func githubMarkdownHTML(_ text: String) -> String {
     // A kódblokkok jelölőjének két magánhasználatú karaktere a forrásban nem fordulhat elő.
     let source = text.replacingOccurrences(of: "\u{E000}", with: "\u{FFFD}").replacingOccurrences(of: "\u{E001}", with: "\u{FFFD}")
-    cmark_gfm_core_extensions_ensure_registered()
-    let options = CMARK_OPT_DEFAULT | CMARK_OPT_FOOTNOTES
-    guard let parser = cmark_parser_new(options) else { return escaped(source) }
-    defer { cmark_parser_free(parser) }
-    for name in ["table", "strikethrough", "autolink", "tagfilter", "tasklist"] {
-        if let syntax = cmark_find_syntax_extension(name) { cmark_parser_attach_syntax_extension(parser, syntax) }
-    }
-    source.withCString { cmark_parser_feed(parser, $0, source.utf8.count) }
-    guard let document = cmark_parser_finish(parser) else { return escaped(source) }
-    defer { cmark_node_free(document) }
+    return gitHubDocument(source) { document, parser, options in
     // Kódblokkok: a tartalom helyére egyedi jelölő kerül (a HTML-kimenet nem változtatja meg), a kész HTML-ben a jelölő
     // helyére a színezett kód.
     var highlighted: [String] = []
@@ -67,6 +58,23 @@ package func githubMarkdownHTML(_ text: String) -> String {
         html = html.replacingOccurrences(of: "\u{E000}\(index)\u{E001}", with: code)
     }
     return html
+    } ?? escaped(source)
+}
+
+/// A GitHub-nézet elemzése (githubMarkdownHTML és a letöltött SVG githubMarkdownSVG-je közös): cmark-gfm a GFM-kiterjesztésekkel
+/// és lábjegyzettel; a `body` a dokumentum gyökerét, az elemzőt és a beállításokat kapja (a hívás után felszabadulnak).
+func gitHubDocument<T>(_ source: String, _ body: (UnsafeMutablePointer<cmark_node>, UnsafeMutablePointer<cmark_parser>, Int32) -> T) -> T? {
+    cmark_gfm_core_extensions_ensure_registered()
+    let options = CMARK_OPT_DEFAULT | CMARK_OPT_FOOTNOTES
+    guard let parser = cmark_parser_new(options) else { return nil }
+    defer { cmark_parser_free(parser) }
+    for name in ["table", "strikethrough", "autolink", "tagfilter", "tasklist"] {
+        if let syntax = cmark_find_syntax_extension(name) { cmark_parser_attach_syntax_extension(parser, syntax) }
+    }
+    source.withCString { cmark_parser_feed(parser, $0, source.utf8.count) }
+    guard let document = cmark_parser_finish(parser) else { return nil }
+    defer { cmark_node_free(document) }
+    return body(document, parser, options)
 }
 
 /// A `data-sourcepos="a:b-c:d"` jelölések helyén `data-gap="n"`: hány üres sor áll a blokk előtt a forrásban (az előző,
@@ -140,7 +148,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=93">
+          <link rel="stylesheet" href="/app.css?v=94">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>

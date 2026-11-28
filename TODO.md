@@ -120,7 +120,8 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 # Markdown-motor (server/docs/markdown-motor-terv.md)
 - 3. lépés folytatása: Mermaid-ábra a .md GitHub-nézetében (SVG-ként, szerveroldali rajzolással és gyorsítótárral).
-- A .md GitHub-nézete a letöltött SVG-ben és az előnézetben (StaticBoxes markdownLayout): táblázat, kódszínek, GitHub-térközök tiszta SVG-ben.
+- A .md GitHub-nézetének SVG-je (githubMarkdownSVG): a kép az alt szövegével jelenik meg, a kép maga nincs beágyazva.
++ A letöltött SVG GitHub-nézetét szemmel összevetni a szerkesztővel Safariban és librsvg-vel (főoldali .webp kártya).
 * GitHub-nézet a doboz saját szövegére is (most csak a .md fájldoboz); nagyobb munka, mert a doboz szövege SVG-sorokból áll.
 * Füzetlap (paper-notebook) papíron a GitHub-nézet térközei nem illeszkednek a vonalazáshoz: maradjon, vagy kell vonalhoz igazított változat?
 - 4. lépés: a kijelölt dobozok, vonalak és objektumok exportja Mermaid formátumba (`Public/mermaid.js`).

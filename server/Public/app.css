@@ -1597,7 +1597,7 @@ svg text { text-rendering: geometricPrecision; }
 .md-github :is(ul, ol) :is(ul, ol) { margin: 0; }
 .md-github li + li { margin-top: .25em; }
 .md-github li:has(> input[type="checkbox"]) { list-style: none; }
-.md-github li > input[type="checkbox"] { margin: 0 .3em .2em -1.4em; vertical-align: middle; }
+.md-github li > input[type="checkbox"], :root[data-display="dark"] .md-github li > input[type="checkbox"] { width: auto; min-width: 0; margin: 0 .3em .2em -1.4em; padding: 0; vertical-align: middle; }
 .md-github blockquote { padding: 0 1em; color: color-mix(in srgb, currentColor 65%, transparent); border-left: .25em solid var(--md-line-color); }
 .md-github code { padding: .2em .4em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 85%; background: var(--md-soft); border-radius: 6px; }
 .md-github pre, .node-file .md-github pre { padding: 16px; font-size: 85%; line-height: 1.45; color: inherit; background: var(--md-soft); border-radius: 6px; }

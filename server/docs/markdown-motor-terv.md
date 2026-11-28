@@ -154,8 +154,8 @@ tesztkészlet (`Tests/Fixtures/source-layout.json`) továbbra is őrzi az egyez�
 kellett) és lábjegyzettel; a kódblokk tartalma a renderelés előtt jelölőre cserélődik, a kész HTML-ben a helyére a
 ThinkHighlight színezett kódja kerül. A szerkesztő a `POST /api/text` `github: true` kéréssel kéri, a megtekintő a
 `fileTextHTML`-ben kapja; stílus: app.css `.md-github`. Döntés: a GitHub fájlnézetének szabálya szerint a sima sortörés
-szóköz (a korábbi `.md` megjelenítésben új sor volt). Hátravan: Mermaid-ábra, a letöltött SVG / előnézet (StaticBoxes)
-GitHub-szerű rajza, a doboz saját szövege.
+szóköz (a korábbi `.md` megjelenítésben új sor volt). A letöltött SVG / előnézet ugyanezt tiszta SVG-ben rajzolja
+(StaticBoxes.swift `githubMarkdownSVG`, 2026-11-28). Hátravan: Mermaid-ábra, a doboz saját szövege, füzetlap papír.
 
 ### Kockázatok
 

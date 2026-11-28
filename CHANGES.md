@@ -2,6 +2,7 @@
 
 ## 2026-11-28
 
+- A letöltött SVG, a munkalap előnézete és a főoldali kártya a .md fájldobozt is GitHub-nézetben rajzolja (táblázat, feladatlista, idézet, színezett kódblokk, lábjegyzet), a szerkesztővel egyezően.
 - A .md fájldoboz GitHub-nézetben jelenik meg a szerkesztőben és a megtekintőben: táblázat, áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokkok, GitHub-szerű stílus. A sima sortörés a GitHubhoz hasonlóan szóköz (új sorhoz üres sor vagy két szóköz a sor végén kell).
 - A doboz szövegének formázott megjelenítése 6000 helyett az első 10 000 karaktert dolgozza fel; a korlátot a README jelzi.
 - Új kapcsoló a „Rács és megjelenítés” csoportban: „Markdown forrásnézetben”. Bekapcsolva a saját szerkesztődben a dobozok szövege és a .md fájlok színezett, egyenközű nyers szövegként látszanak; a beállítás a fiókodhoz mentődik. A megtekintő, az előnézet és a letöltött SVG mindig formázott marad.

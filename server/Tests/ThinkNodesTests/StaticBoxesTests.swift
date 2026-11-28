@@ -28,7 +28,8 @@ private let at = Point(x: 0, y: 0)
     #expect(!svg.contains("foreignObject") && !svg.contains("xmlns=\"http://www.w3.org/1999/xhtml\"") && !svg.contains("<style"))
     #expect(svg.contains(">Fejléc</text>") && svg.contains(">1500</text>") && svg.contains(">sima szöveg</text>"))
     #expect(svg.contains("<image href=\"/api/attachment/projekt/lap?inline=1&amp;name=kep%2Epng\""))
-    #expect(svg.contains(">Cím</text>") && svg.contains(">Alatta</text>") && svg.contains(">félkövér</tspan>"))
+    // A .md a GitHub-nézet rajzával (githubMarkdownSVG: darabonként tspan), a megjegyzés a régi markdownSVG-vel.
+    #expect(svg.contains(">Cím</tspan>") && svg.contains(">Alatta</text>") && svg.contains(">félkövér</tspan>"))
     // Az ikonok a fájlba ágyazva (nem a szerver /icons.svg-jére hivatkozva).
     #expect(!svg.contains("/icons.svg#") && svg.contains("<symbol id=\"package\""))
     // A grafikon kirajzolva (oszlopok a paletta első színével).
@@ -57,6 +58,24 @@ private let at = Point(x: 0, y: 0)
     node.scroll = Point(x: 0, y: 24 * 100)
     let scrolled = boardSVG(Worksheet(title: "Nagy", nodes: [node]), fileText: { _ in table })
     #expect(scrolled.contains("sor 102 ") && !scrolled.contains("sor 2 "))
+}
+
+/// A .md fájldoboz a letöltött SVG-ben is GitHub-nézetben (githubMarkdownSVG): táblázat, áthúzás, feladatlista, színezett kód.
+@Test func standaloneMarkdownUsesGitHubView() throws {
+    var node = Idea(id: "md", type: "text", file: CanvasFile(asset: "file-md", filename: "jegyzet.md"), position: at)
+    node.width = 420
+    node.height = 900
+    let source = "# Cím\n\n| A | B |\n|:--|--:|\n| 1 | ~~2~~ |\n\n- [x] kész\n- [ ] nyitott\n  1. beágyazott\n\n> idézet `kód`\n\n```swift\nlet a = 1 // x\n```\n\n---\n\nLábjegyzet[^1].\n\n[^1]: A jegyzet.\n"
+    let svg = boardSVG(Worksheet(title: "MD", nodes: [node]), fileText: { _ in source })
+    #expect(!svg.contains("foreignObject") && !svg.contains("**"))
+    #expect(svg.contains(">Cím</tspan>") && svg.contains("text-decoration=\"line-through\"") && svg.contains(">2</tspan>"))
+    #expect(svg.contains("stroke-linecap=\"round\"") && svg.contains(">1.</text>"))
+    // A kód a kódszínezés színeivel (a fájldoboz tintájából keverve).
+    #expect(svg.range(of: ##"<tspan fill="#[0-9a-f]{6}">let</tspan>"##, options: .regularExpression) != nil)
+    #expect(svg.contains(">1. A jegyzet.</tspan>"))
+    // Görgetve a tartalom eleje kimarad.
+    node.scroll = Point(x: 0, y: 400)
+    #expect(!boardSVG(Worksheet(title: "MD", nodes: [node]), fileText: { _ in source }).contains(">Cím</tspan>"))
 }
 
 @Test func standaloneCodeKeepsColoursAsAttributes() throws {

@@ -2,6 +2,8 @@ import Foundation
 import ThinkHighlight
 import ThinkTable
 import Vapor
+import cmark_gfm
+import cmark_gfm_extensions
 
 // Önálló SVG (letöltés, előnézet, főoldali kártya): a fájldobozok, a grafikon és a megjegyzések tiszta SVG-ként
 // (`<text>`, `<rect>`, `<image>`, `<clipPath>`), foreignObject és stíluslap nélkül. Így minden SVG-olvasó (böngésző
@@ -262,6 +264,335 @@ private func markdownSVG(_ lines: [StaticLine], left: Double, top: Double, width
                          extra: line.tracking == 0 ? "" : " letter-spacing=\"\(n(line.tracking * line.size))\"", defaults: defaults)
     }
     return output + defaults.group(texts)
+}
+
+// MARK: - GitHub-nézet (.md fájldoboz)
+
+/// A GitHub-nézet szövegdarabja: a formázás és (kódblokkon kívül) a lábjegyzet-hivatkozás felső indexe.
+private struct GitHubRun {
+    var text: String
+    var bold = false, italic = false, code = false, link = false, strike = false, sup = false
+    /// Kép helyettesítő szövege (alt): dőlt, halvány.
+    var image = false
+}
+
+/// A .md fájldoboz GitHub-nézete tiszta SVG-ben (Rendering.swift githubMarkdownHTML és app.css .md-github párja): ugyanaz a
+/// cmark-gfm elemzés (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet), a CSS méreteivel: 14 px-es betű,
+/// 1,5-ös sorköz, blokkok alatt 16 px, címsor 24 / 16 px, h1–h2 alatt vonal, lista 2em behúzással, idézet bal sávval,
+/// kódblokk háttérrel és a ThinkHighlight színeivel, táblázat kerettel és sávozással. A betűszélesség becsült (sansLetter).
+/// Az eredmény elemei a tartalom tetejétől mért helyükkel; a hívó a látható részt válogatja ki (görgetés).
+private func githubMarkdownSVG(_ source: String, left: Double, top: Double, width: Double, ink: String, surface: String?)
+    -> (pieces: [(top: Double, bottom: Double, svg: String)], height: Double) {
+    let paper = surface ?? "#ffffff"
+    let lineColor = mixedColor(ink, 0.18, paper) ?? ink, soft = mixedColor(ink, 0.07, paper) ?? paper
+    let dim = mixedColor(ink, 0.65, paper) ?? ink, linkColor = oklabMix(ink, 0.35, "#0969da") ?? ink
+    let base = 14.0, lineHeight = 1.5, codeSize = base * 0.85
+    var pieces: [(top: Double, bottom: Double, svg: String)] = []
+    var y = 0.0, pending = 0.0, started = false
+    var footnotes: [String: Int] = [:], definitions: [UnsafeMutablePointer<cmark_node>] = []
+
+    /// A blokk eleje: a függő (összevont) margó után; a tartalom legelején nincs margó.
+    func open(_ margin: Double) { if started { y += max(pending, margin) }; started = true; pending = 0 }
+    func text(_ node: UnsafeMutablePointer<cmark_node>) -> String { cmark_node_get_literal(node).map { String(cString: $0) } ?? "" }
+    func typeName(_ node: UnsafeMutablePointer<cmark_node>) -> String { String(cString: cmark_node_get_type_string(node)) }
+    func children(_ node: UnsafeMutablePointer<cmark_node>) -> [UnsafeMutablePointer<cmark_node>] {
+        var result: [UnsafeMutablePointer<cmark_node>] = []
+        var child = cmark_node_first_child(node)
+        while let current = child { result.append(current); child = cmark_node_next(current) }
+        return result
+    }
+    func inlines(_ node: UnsafeMutablePointer<cmark_node>, _ style: GitHubRun = GitHubRun(text: "")) -> [GitHubRun] {
+        var result: [GitHubRun] = []
+        for child in children(node) {
+            var run = style
+            switch cmark_node_get_type(child) {
+            case CMARK_NODE_TEXT: run.text = text(child); result.append(run)
+            case CMARK_NODE_CODE: run.text = text(child); run.code = true; result.append(run)
+            case CMARK_NODE_SOFTBREAK: run.text = " "; result.append(run)
+            case CMARK_NODE_LINEBREAK: run.text = "\n"; result.append(run)
+            case CMARK_NODE_EMPH: run.italic = true; result += inlines(child, run)
+            case CMARK_NODE_STRONG: run.bold = true; result += inlines(child, run)
+            case CMARK_NODE_LINK: run.link = true; result += inlines(child, run)
+            case CMARK_NODE_IMAGE: run.image = true; result += inlines(child, run)
+            case CMARK_NODE_HTML_INLINE: continue
+            case CMARK_NODE_FOOTNOTE_REFERENCE:
+                let label = text(child)
+                let number = footnotes[label] ?? (footnotes.count + 1)
+                footnotes[label] = number
+                run.text = String(number); run.sup = true; run.link = true; result.append(run)
+            default:
+                if typeName(child) == "strikethrough" { run.strike = true }
+                result += inlines(child, run)
+            }
+        }
+        return result
+    }
+    func runSize(_ run: GitHubRun, _ size: Double) -> Double { run.code ? size * 0.85 : run.sup ? size * 0.75 : size }
+    func letter(_ character: Character, _ run: GitHubRun, _ size: Double, _ weight: Int) -> Double {
+        run.code ? runSize(run, size) * monoAdvance : sansLetter(character, weight: run.bold ? 700 : weight) * runSize(run, size)
+    }
+    /// Tördelés (white-space: normal): szavanként, a túl hosszú szó betűnként; a `\n` sortörés. A sorok darabjai a
+    /// kezdő helyükkel (a beágyazott kód két oldalán .4em belső margó).
+    func wrap(_ runs: [GitHubRun], limit: Double, size: Double, weight: Int) -> [[(run: GitHubRun, x: Double)]] {
+        var lines: [[(run: GitHubRun, x: Double)]] = [[]], used = 0.0
+        let pad = size * 0.85 * 0.4
+        func append(_ piece: String, _ run: GitHubRun, _ width: Double) {
+            var piece = piece, run = run
+            if let last = lines[lines.count - 1].last, last.run.code == run.code, last.run.bold == run.bold, last.run.italic == run.italic,
+               last.run.link == run.link, last.run.strike == run.strike, last.run.sup == run.sup, last.run.image == run.image {
+                lines[lines.count - 1].removeLast()
+                piece = last.run.text + piece
+                run = last.run
+                run.text = piece
+                lines[lines.count - 1].append((run, last.x))
+            } else {
+                if run.code { used += pad }
+                run.text = piece
+                lines[lines.count - 1].append((run, used))
+            }
+            used += width
+        }
+        func newLine() { lines.append([]); used = 0 }
+        for run in runs {
+            if run.text == "\n" { newLine(); continue }
+            // Szavak és szóközök.
+            var token = "", tokenWidth = 0.0
+            func flush() {
+                guard !token.isEmpty else { return }
+                let room = limit - (run.code ? pad : 0)
+                if used + tokenWidth > room && used > 0 { newLine() }
+                if tokenWidth > room {
+                    var part = "", partWidth = 0.0
+                    for character in token {
+                        let w = letter(character, run, size, weight)
+                        if used + partWidth + w > room && (used > 0 || !part.isEmpty) { append(part, run, partWidth); newLine(); part = ""; partWidth = 0 }
+                        part.append(character); partWidth += w
+                    }
+                    append(part, run, partWidth)
+                } else {
+                    append(token, run, tokenWidth)
+                }
+                token = ""; tokenWidth = 0
+            }
+            for character in run.text {
+                if character == " " {
+                    flush()
+                    if used > 0 { append(" ", run, letter(" ", run, size, weight)) }
+                } else {
+                    token.append(character); tokenWidth += letter(character, run, size, weight)
+                }
+            }
+            flush()
+            if run.code, let last = lines[lines.count - 1].last, last.run.code { used += pad }
+        }
+        return lines.map { line in
+            // A sor végi szóköz nem számít.
+            var line = line
+            while let last = line.last, last.run.text.allSatisfy({ $0 == " " }) { line.removeLast() }
+            return line
+        }
+    }
+    /// Egy sor SVG-je: minden darab a saját helyén (`x`), a beágyazott kód háttérrel.
+    func lineSVG(_ line: [(run: GitHubRun, x: Double)], x: Double, baseline: Double, size: Double, weight: Int, color: String) -> String {
+        var backgrounds = "", spans = ""
+        for (run, offset) in line {
+            let size = runSize(run, size)
+            var attributes = " x=\"\(n(x + offset))\""
+            if run.bold && weight < 700 { attributes += " font-weight=\"700\"" }
+            if run.italic || run.image { attributes += " font-style=\"italic\"" }
+            if run.code {
+                attributes += " font-family=\"\(staticMono)\" font-size=\"\(n(size))\""
+                let width = Double(run.text.count) * size * monoAdvance
+                backgrounds += "<rect x=\"\(n(x + offset - size * 0.4))\" y=\"\(n(baseline - size * 1.05))\" width=\"\(n(width + size * 0.8))\" height=\"\(n(size * 1.45))\" rx=\"6\" fill=\"\(soft)\"/>"
+            }
+            if run.sup { attributes += " font-size=\"\(n(size))\" dy=\"\(n(-size * 0.5))\"" }
+            if run.link { attributes += " fill=\"\(escaped(linkColor))\"" } else if run.strike || run.image { attributes += " fill=\"\(escaped(dim))\"" }
+            if run.strike { attributes += " text-decoration=\"line-through\"" }
+            spans += "<tspan\(attributes)>\(escaped(run.text))</tspan>"
+            if run.sup { spans += "<tspan dy=\"\(n(size * 0.5))\"></tspan>" }
+        }
+        return backgrounds + "<text y=\"\(n(baseline))\" font-family=\"\(staticSans)\" font-size=\"\(n(size))\" font-weight=\"\(weight)\" fill=\"\(escaped(color))\" xml:space=\"preserve\">\(spans)</text>"
+    }
+    /// Bekezdés (vagy címsor) sorai; `marker`: a listaelem jele az első sor magasságában.
+    func paragraph(_ runs: [GitHubRun], x: Double, width: Double, size: Double, weight: Int, step: Double, color: String,
+                   marker: ((Double) -> String)? = nil) {
+        let lines = wrap(runs, limit: max(10, width), size: size, weight: weight)
+        for (index, line) in lines.enumerated() {
+            let baseline = y + step / 2 + size * 0.35
+            var svg = lineSVG(line, x: x, baseline: baseline, size: size, weight: weight, color: color)
+            if index == 0, let marker { svg = marker(baseline) + svg }
+            pieces.append((y, y + step, svg))
+            y += step
+        }
+    }
+    /// A listaelem jele: pötty, kör, négyzet (szint szerint), szám, vagy feladatlista-négyzet.
+    var marker: ((Double) -> String)?
+
+    func blocks(_ nodes: [UnsafeMutablePointer<cmark_node>], x: Double, width: Double, color: String, tight: Bool, listDepth: Int) {
+        var first = true
+        for node in nodes {
+            // Tárolón (idézet, listaelem) belül az első blokk felső margója nem számít.
+            if first && pending < 0 { pending = 0; started = false }
+            first = false
+            let name = typeName(node)
+            switch cmark_node_get_type(node) {
+            case CMARK_NODE_PARAGRAPH:
+                open(0)
+                let take = marker; marker = nil
+                paragraph(inlines(node), x: x, width: width, size: base, weight: 400, step: base * lineHeight, color: color, marker: take)
+                pending = tight ? 0 : 16
+            case CMARK_NODE_HEADING:
+                let level = Int(cmark_node_get_heading_level(node))
+                let size = base * [2, 1.5, 1.25, 1, 0.875, 0.85][max(1, min(6, level)) - 1]
+                open(24)
+                paragraph(inlines(node), x: x, width: width, size: size, weight: 600, step: size * 1.25, color: level == 6 ? dim : color)
+                if level <= 2 {
+                    y += size * 0.3
+                    pieces.append((y, y + 1, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"1\" fill=\"\(escaped(lineColor))\"/>"))
+                    y += 1
+                }
+                pending = 16
+            case CMARK_NODE_CODE_BLOCK:
+                open(0)
+                marker = nil
+                var literal = text(node)
+                if literal.hasSuffix("\n") { literal.removeLast() }
+                let info = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""
+                let word = info.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "{" }).first.map { $0.lowercased() } ?? ""
+                let ext = ["javascript": "js", "markdown": "md"][word] ?? word
+                let mono = monoTextSVG(literal, ext: ext, colored: !ext.isEmpty && CodeHighlight.supports(ext), left: 0, top: 0,
+                                       width: max(10, width - 32), size: codeSize, lineHeight: codeSize * 1.45, ink: color,
+                                       from: -1_000_000, to: 1_000_000)
+                let height = mono.height + 32
+                pieces.append((y, y + height, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(height))\" rx=\"6\" fill=\"\(soft)\"/>"
+                    + "<g transform=\"translate(\(n(x + 16)) \(n(y + 16)))\">\(mono.svg)</g>"))
+                y += height
+                pending = tight ? 0 : 16
+            case CMARK_NODE_THEMATIC_BREAK:
+                open(24)
+                pieces.append((y, y + 3.5, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"3.5\" fill=\"\(escaped(lineColor))\"/>"))
+                y += 3.5
+                pending = 24
+            case CMARK_NODE_BLOCK_QUOTE:
+                open(0)
+                let start = y
+                pending = -1
+                blocks(children(node), x: x + 3.5 + 14, width: width - 3.5 - 28, color: dim, tight: false, listDepth: listDepth)
+                pieces.append((start, y, "<rect x=\"\(n(x))\" y=\"\(n(start))\" width=\"3.5\" height=\"\(n(max(0, y - start)))\" fill=\"\(escaped(lineColor))\"/>"))
+                pending = 16
+            case CMARK_NODE_LIST:
+                open(listDepth > 0 ? 0 : 0)
+                let ordered = cmark_node_get_list_type(node) == CMARK_ORDERED_LIST
+                let listTight = cmark_node_get_list_tight(node) != 0
+                var number = Int(cmark_node_get_list_start(node))
+                for (index, item) in children(node).enumerated() {
+                    if index > 0 { y += max(pending, 3.5); pending = 0 }
+                    let contentX = x + 28
+                    let task = typeName(item) == "tasklist"
+                    let label = String(number)
+                    let size = base, depth = listDepth
+                    let checked = task && cmark_gfm_extensions_get_tasklist_item_checked(item)
+                    marker = { baseline in
+                        if task {
+                            let box = 13.0, bx = contentX - 19.6, by = baseline - size * 0.35 - box / 2 - 0.5
+                            return checked
+                                ? "<rect x=\"\(n(bx))\" y=\"\(n(by))\" width=\"\(n(box))\" height=\"\(n(box))\" rx=\"3\" fill=\"\(escaped(linkColor))\"/><path d=\"M\(n(bx + 3)) \(n(by + 6.8))l2.6 2.6 4.6-5.2\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+                                : "<rect x=\"\(n(bx + 0.5))\" y=\"\(n(by + 0.5))\" width=\"\(n(box - 1))\" height=\"\(n(box - 1))\" rx=\"3\" fill=\"\(escaped(paper))\" stroke=\"\(escaped(dim))\"/>"
+                        }
+                        if ordered {
+                            return "<text x=\"\(n(contentX - size * 0.35))\" y=\"\(n(baseline))\" font-family=\"\(staticSans)\" font-size=\"\(n(size))\" fill=\"\(escaped(color))\" text-anchor=\"end\">\(label).</text>"
+                        }
+                        let cx = contentX - size * 0.85, cy = baseline - size * 0.3, r = size * 0.17
+                        switch depth {
+                        case 0: return "<circle cx=\"\(n(cx))\" cy=\"\(n(cy))\" r=\"\(n(r))\" fill=\"\(escaped(color))\"/>"
+                        case 1: return "<circle cx=\"\(n(cx))\" cy=\"\(n(cy))\" r=\"\(n(r - 0.5))\" fill=\"none\" stroke=\"\(escaped(color))\"/>"
+                        default: return "<rect x=\"\(n(cx - r))\" y=\"\(n(cy - r))\" width=\"\(n(r * 2))\" height=\"\(n(r * 2))\" fill=\"\(escaped(color))\"/>"
+                        }
+                    }
+                    let itemStart = y
+                    pending = -1
+                    blocks(children(item), x: contentX, width: width - 28, color: color, tight: listTight, listDepth: listDepth + 1)
+                    if let leftover = marker {
+                        // Üres listaelem: a jel egy sor magasságában.
+                        pieces.append((itemStart, itemStart + base * lineHeight, leftover(itemStart + base * lineHeight / 2 + base * 0.35)))
+                        y = max(y, itemStart + base * lineHeight)
+                        marker = nil
+                    }
+                    number += 1
+                }
+                pending = listDepth > 0 ? 0 : 16
+            case CMARK_NODE_FOOTNOTE_DEFINITION:
+                definitions.append(node)
+            case CMARK_NODE_HTML_BLOCK:
+                continue
+            default:
+                if name == "table" {
+                    open(0)
+                    marker = nil
+                    table(node, x: x, width: width, color: color)
+                    pending = 16
+                } else {
+                    blocks(children(node), x: x, width: width, color: color, tight: tight, listDepth: listDepth)
+                }
+            }
+        }
+    }
+    /// Táblázat (width: max-content, legfeljebb a doboz szélessége; a kilógó rész levágva): cellánként 6 / 13 px belső
+    /// margó, keret, félkövér fejléc, a páros sorok sávozva, az igazítás a `:--:` jelek szerint.
+    func table(_ node: UnsafeMutablePointer<cmark_node>, x: Double, width: Double, color: String) {
+        let columns = Int(cmark_gfm_extensions_get_table_columns(node))
+        let alignments = cmark_gfm_extensions_get_table_alignments(node)
+        let rows = children(node).map { row in (header: cmark_gfm_extensions_get_table_row_is_header(row) != 0, cells: children(row).map { inlines($0) }) }
+        func measure(_ runs: [GitHubRun], _ weight: Int) -> Double {
+            runs.reduce(0) { total, run in total + run.text.reduce(0) { $0 + letter($1, run, base, weight) } + (run.code ? base * 0.85 * 0.8 : 0) }
+        }
+        var widths = [Double](repeating: 0, count: max(columns, 1))
+        for row in rows { for (index, cell) in row.cells.enumerated() where index < widths.count { widths[index] = max(widths[index], measure(cell, row.header ? 600 : 400)) } }
+        let rowHeight = base * lineHeight + 12
+        var body = 0
+        for row in rows {
+            var cellX = x
+            var svg = ""
+            if !row.header { body += 1; if body % 2 == 0 { svg += "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(widths.reduce(0) { $0 + $1 + 26 }))\" height=\"\(n(rowHeight))\" fill=\"\(soft)\"/>" } }
+            for index in 0..<widths.count {
+                let cellWidth = widths[index] + 26
+                svg += "<rect x=\"\(n(cellX + 0.5))\" y=\"\(n(y + 0.5))\" width=\"\(n(cellWidth))\" height=\"\(n(rowHeight))\" fill=\"none\" stroke=\"\(escaped(lineColor))\"/>"
+                if index < row.cells.count {
+                    let runs = row.cells[index], weight = row.header ? 600 : 400
+                    let used = measure(runs, weight)
+                    let align = alignments.map { Character(UnicodeScalar($0[index])) } ?? "l"
+                    let start = align == "r" ? cellX + 13 + widths[index] - used : align == "c" ? cellX + 13 + (widths[index] - used) / 2 : cellX + 13
+                    let line = wrap(runs, limit: .infinity, size: base, weight: weight).first ?? []
+                    svg += lineSVG(line, x: start, baseline: y + rowHeight / 2 + base * 0.35, size: base, weight: weight, color: color)
+                }
+                cellX += cellWidth
+            }
+            pieces.append((y, y + rowHeight, svg))
+            y += rowHeight
+        }
+        y += 1
+    }
+
+    gitHubDocument(source) { document, _, _ in
+        blocks(children(document), x: 0, width: width, color: ink, tight: false, listDepth: 0)
+        // Lábjegyzetek: a végén, vonal alatt, kisebb betűvel, számozva (a hivatkozás sorrendjében).
+        if !definitions.isEmpty {
+            open(16)
+            pieces.append((y, y + 1, "<rect x=\"0\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"1\" fill=\"\(escaped(lineColor))\"/>"))
+            y += 9
+            let ordered = definitions.map { (footnotes[text($0)] ?? Int.max, $0) }.sorted { $0.0 < $1.0 }
+            for (index, (number, node)) in ordered.enumerated() {
+                let label = number == Int.max ? String(index + 1) : String(number)
+                let runs = children(node).flatMap { inlines($0) }.map { run -> GitHubRun in var run = run; run.text = run.text; return run }
+                let size = 12.0
+                started = true
+                paragraph([GitHubRun(text: label + ". ")] + runs, x: 16, width: width - 16, size: size, weight: 400, step: size * lineHeight, color: dim)
+            }
+        }
+    }
+    // Minden elem a terület bal felső sarkához tolva.
+    let shift = "translate(\(n(left)) \(n(top)))"
+    return (pieces.map { ($0.top, $0.bottom, "<g transform=\"\(shift)\">\($0.svg)</g>") }, y)
 }
 
 private func browserHeading(_ level: Int) -> Double { [2, 1.5, 1.17, 1, 0.83, 0.67][max(1, min(6, level)) - 1] }
@@ -624,7 +955,13 @@ func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String
                                        lineHeight: step, ink: ink, from: sy - pad.top, to: sy - pad.top + box.height)
                 body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
             default:
-                if ext == "md" || ext == "markdown" {
+                if (ext == "md" || ext == "markdown") && !notebook {
+                    // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja).
+                    let sy = max(0, scroll.y)
+                    let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface)
+                    let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
+                    body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
+                } else if ext == "md" || ext == "markdown" {
                     let size = notebook ? fontSize : 14, line = notebook ? fontSize * 1.6 : 20
                     let sy = max(0, scroll.y)
                     let layout = markdownLayout(preview, width: inner.width, size: size, lineHeight: { max(line, $0 * 1.2) }, blockGap: 0, blankLine: line,
