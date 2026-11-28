@@ -19,9 +19,9 @@ import {canvasMarkdown, canvasMarkdownAvailable} from "./canvas-markdown.js";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
-import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=38";
+import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=39";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=15";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=16";
 import {glowFilter, glowId, glowReach, glowVNode} from "./glow.js";
 import {awaitWebPreview} from "./web-preview-refresh.js";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
@@ -31,7 +31,7 @@ import {askNewTable, askReimport, createEmptyTable, createTableFromTSV, exportUR
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {attachScrollbars, detachScrollbars} from "./scrollbar-drag.js";
-import {highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js";
+import {highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=2";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
@@ -1134,6 +1134,9 @@ createApp({
       knownObstacles = found;
       return found;
     });
+    // Markdown forrásnézet (docs/markdown-motor-terv.md 2. lépés): a doboz szövege és a .md fájl színezett, egyenközű nyers
+    // szövegként jelenik meg; fiókhoz kötött beállítás (UserPreferences.markdownView), a munkalapot nem érinti.
+    const markdownSource = ref(JSON.parse(mount.dataset.preferences || "{}").markdownView === "source");
     const nodeLayouts = new WeakMap();
     const emptyBlocks = [];
     // Gépelés közben az új szöveg feldolgozásáig az objektum utolsó ismert szövege marad látható
@@ -1149,7 +1152,10 @@ createApp({
           return blocks;
         });
         const obstacles = computed(() => node.textFlow !== false ? flowObstacles.value.get(node.id) : undefined);
-        layout = computed(() => labelLayout(node, text.value, obstacles.value));
+        // Forrásnézetben a nyers szöveg sorai a markdown-színezés szakaszaival (sourceLabelLayout); nem szöveges dobozon a rendes.
+        const tokens = computed(() => markdownSource.value && node.text ? highlightTokens(node.text, "md") ?? [] : []);
+        layout = computed(() => (markdownSource.value && sourceLabelLayout(node, node.text ?? "", obstacles.value ?? [], tokens.value))
+          || labelLayout(node, text.value, obstacles.value));
         nodeLayouts.set(node, layout);
       }
       return layout.value;
@@ -1274,12 +1280,14 @@ createApp({
     let preferenceWrite = Promise.resolve();
     function savePreferences() {
       if (!user) return;
-      const body = JSON.stringify({theme: preferences.theme, showGrid: gridVisible.value, snap: snapToGrid.value});
+      const body = JSON.stringify({theme: preferences.theme, showGrid: gridVisible.value, snap: snapToGrid.value,
+        markdownView: markdownSource.value ? "source" : undefined});
       preferenceWrite = preferenceWrite.then(async () => checked(await fetch("/api/preferences", {
         method: "POST", keepalive: true, headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body
       }))).catch(error => { problem.value = error.message; });
     }
     function toggleGrid() { gridVisible.value = !gridVisible.value; savePreferences(); }
+    function toggleMarkdownSource() { markdownSource.value = !markdownSource.value; savePreferences(); }
     // „Animációk ki” és „Háttér ki” (vezérlősáv): böngészőnként tárolt megjelenítési beállítás, a munkalapot nem érinti
     // (app.css data-still / data-plain). Gyengébb gépen vagy akkumulátorról minimális terhelés.
     const storedFlag = key => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
@@ -5559,7 +5567,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=3"),
+        import("./structure-boxes.js?v=4"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -5855,6 +5863,7 @@ createApp({
         const html = codeHighlight(node, ext);
         return h("pre", {class: "node-code"}, [html ? h("code", {key: "colour", innerHTML: html}) : h("code", {key: "plain"}, preview)]);
       }
+      if ((ext === "md" || ext === "markdown") && markdownSource.value) return h("pre", {key: "md-source", class: "node-plain md-source", innerHTML: highlightHTML(preview, "md")});
       if (ext === "md" || ext === "markdown") return h(FormattedText, {source: preview, justified: node.justified, lines: true});
       return h("pre", {class: ["node-plain", {"justified-text": node.justified}]}, preview);
     }
@@ -6080,7 +6089,8 @@ createApp({
       // A szöveg színe: a beállított szín, vagy ha a felületen nem olvasható, a téma tintájának jobb változata (boxInk).
       const labelFill = boxInk(node);
       const labels = ui.texting && editsOnBox(node) ? renderBoxEditor(node) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
-          class: "node-text", "font-family": fontFamily(node.font), "pointer-events": "none"},
+          class: layout.source ? "node-text md-source" : "node-text", "font-family": fontFamily(node.font), "pointer-events": "none",
+          "xml:space": layout.source ? "preserve" : undefined},
           layout.lines.map(line => h("tspan", {
             "data-body-row": "",
             "pointer-events": "visiblePainted",
@@ -6096,10 +6106,12 @@ createApp({
             },
             x: line.x + (textDrag ? textDrag.delta.x : 0),
             y: line.y + (textDrag ? textDrag.delta.y : 0), "text-anchor": line.anchor,
-            "data-justify": line.justifyWidth, fill: labelFill, "font-size": line.size, "font-weight": line.weight,
+            "data-justify": line.justifyWidth, fill: labelFill, color: layout.source ? labelFill : undefined, "font-size": line.size, "font-weight": line.weight,
             // Sorkizárás: a szóközök tágítása `dx` listával, a rajzolás előtt kiszámolva (Public/justify.js justifyShifts).
             ...justified(line, node),
           }, line.runs.map(run => {
+            // Forrásnézet: a szakasz a színezés osztályával (app.css .md-source).
+            if (run.kind) return h("tspan", {class: "hl-" + run.kind}, run.text);
             const format = run.format || {};
             if (!format.bold && !format.italic && !format.code && !format.link) return run.text;
             return h("tspan", {"font-weight": format.bold ? (strong ? 900 : 700) : undefined,
@@ -7041,6 +7053,7 @@ createApp({
         ["Rácsra igazítás (S)", snapToGrid.value, toggleSnap, "snap"],
         [(lined ? "Saját rács megjelenítése" : "Saját pontrács megjelenítése") + " (G)", gridVisible.value, toggleGrid, "grid"],
         ["LowPerformance mód (L): animációk és díszítő háttér ki, minimális terhelés", lowPerformance.value, toggleLowPerformance, "pause"],
+        ["Markdown forrásnézetben: a szövegek színezett, egyenközű nyers szövegként, csak a saját szerkesztődben (a fiókodhoz mentve)", markdownSource.value, toggleMarkdownSource, "code"],
       ]});
     // „Teljes vászon”: a gomb a teljes vásznat mutatja (H); a listában még a 100%-os nagyítás (Ctrl+H) és a teljes
     // képernyő (Ctrl+F).

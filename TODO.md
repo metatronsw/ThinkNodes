@@ -118,10 +118,11 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 
 # Markdown-motor (server/docs/markdown-motor-terv.md)
-- 2. lépés: felhasználói kapcsoló (`UserPreferences.markdownView`): a markdown-szövegek forrásnézetben (színezett, egyenközű) vagy formázva jelenjenek meg.
 - 3. lépés: GitHub-nézet (cmark-gfm GFM-kiterjesztésekkel, kódszínezés, GitHub-szerű stíluslap, Mermaid-ábra SVG-ként).
 - 4. lépés: a kijelölt dobozok, vonalak és objektumok exportja Mermaid formátumba (`Public/mermaid.js`).
 - Később: Mermaid-import (server/docs/mermaid-tanulmany.md).
 * A terv 8. pontjának kérdései (hatókör, kapcsoló értékei, ki nem férő tartalom, Mermaid-rajzolás helye, export szabályai).
 - A markdown forrásnézetének mérése a PERF.md szerint (gépelés hosszú dobozszövegben, Chrome és Safari).
 + Safariban szemmel nézendő: a doboz és a .md fájl színezett, egyenközű szerkesztése (kurzor, kijelölés, görgetés).
+- Forrásnézetben a ki nem férő dobozszöveg csak lemarad (buboréksúgóban látszik); görgetés vagy „…” jelzés kellene-e.
++ Safariban szemmel nézendő: a markdown forrásnézet a vásznon (SVG-sorok, színek, szóközök megtartása).

@@ -204,6 +204,13 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   Színek a kódszínezés kategóriáiból: halvány formázó jelek, címsor, lista- és idézetjel, kiemelt szöveg, kód, link
   szövege, cím; ismert nyelvű kódblokk (json, css, js, swift, html) a saját színezőjével. A doboz szövege a megjelenítés
   helyén és sorkörbefuttatásával marad (`editLabelLayout` `source` módja), csak a betű egyenközű.
+- Megjelenítés forrásnézetben (2026-11-28, 2. lépés): a „Rács és megjelenítés” csoport „Markdown forrásnézetben” kapcsolója
+  (fiókhoz mentve: `UserPreferences.markdownView = "source"`) a szerkesztésen kívül is így mutatja a doboz szövegét és a
+  `.md` fájlt – csak az adott felhasználó saját szerkesztőjében. A megtekintő, az előnézet, a főoldali kártya és a
+  letöltött SVG mindig a formázott markdownt mutatja. A doboz szövege tiszta SVG-sorokként rajzolódik, ugyanott, ahol
+  szerkesztéskor áll (`geometry.js sourceLabelLayout`); ami nem fér ki, lemarad, és buboréksúgóban látszik. A szerveroldali
+  pár (`Rendering.swift sourceLabelLines`, `renderWorksheetCanvas` `markdownSource`) megvan, de kikapcsolva marad;
+  egyezésüket a `Tests/Fixtures/source-layout.json` őrzi.
 
 **Döntések:**
 1. **Felismerés tartalom alapján:** ami UTF-8 és nincs benne NUL bájt, az `text`. A kiterjesztés csak a megjelenítést választja ki.

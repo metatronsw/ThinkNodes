@@ -3,7 +3,7 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
   unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable} from "../../Public/structure-boxes.js";
-import {nameLayout} from "../../Public/geometry.js?v=38";
+import {nameLayout} from "../../Public/geometry.js?v=39";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "adat.json", fontSize: 16};
 

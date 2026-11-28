@@ -466,6 +466,44 @@ import VaporTesting
     }
 }
 
+/// Markdown forrásnézet (sourceLabelLines) egyezzen a szerkesztőével (geometry.js sourceLabelLayout); a közös tesztkészlet:
+/// Tests/Fixtures/source-layout.json (Tests/Editor/source-layout.mjs írja és ellenőrzi). A szerveren kikapcsolva marad.
+@Test func sourceLayoutMatchesSharedFixtures() throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/source-layout.json")
+    struct Line: Decodable { let x: Double; let y: Double; let size: Double; let runs: [String] }
+    struct Layout: Decodable { let overflow: Bool; let lines: [Line] }
+    struct Case: Decodable { let name: String; let nodes: [Idea]; let layout: Layout? }
+    let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: fixture))
+    #expect(cases.count >= 14)
+    for item in cases {
+        let owner = item.nodes[0]
+        let obstacles = item.nodes.dropFirst().map { TextObstacle(x: $0.position.x - owner.position.x, y: $0.position.y - owner.position.y,
+                                                                  width: $0.width, height: $0.height) }
+        let made = sourceLabelLines(owner, obstacles: obstacles)
+        guard let expected = item.layout else { #expect(made == nil, "Nem szöveges doboz: \(item.name)"); continue }
+        let layout = try #require(made, "Hiányzó elrendezés: \(item.name)")
+        #expect(layout.overflow == expected.overflow, "Kilógás eltér: \(item.name)")
+        #expect(layout.lines.count == expected.lines.count, "Sorok száma eltér: \(item.name)")
+        for (actual, wanted) in zip(layout.lines, expected.lines) {
+            let runs = actual.runs.map { ($0.kind?.rawValue ?? "") + ":" + $0.text }
+            #expect(runs == wanted.runs && abs(actual.x - wanted.x) < 0.002 && abs(actual.y - wanted.y) < 0.002 && layout.size == wanted.size,
+                    "Eltérés: \(item.name) – \(wanted.runs) (\(wanted.x), \(wanted.y)) helyett \(runs) (\(actual.x), \(actual.y))")
+        }
+    }
+    let sheet = Worksheet(title: "Forrás", nodes: [cases[0].nodes[0]])
+    let source = renderWorksheetCanvas(sheet, noteBase: "/forras", siteHost: nil, markdownSource: true).svg
+    #expect(source.contains("class=\"node-text md-source\"") && source.contains("<tspan class=\"hl-k\">"))
+}
+
+/// A felhasználó markdown-beállítása csak a saját szerkesztőjére hat: a megtekintő és az előnézet mindig formázott.
+@Test func markdownSourcePreferenceIsEditorOnly() throws {
+    let box = Idea(id: "doboz", text: "# Cím **félkövér**", position: Point(x: 0, y: 0), width: 300, height: 120)
+    let svg = renderWorksheetCanvas(Worksheet(title: "Forrás", nodes: [box]), noteBase: "/forras", siteHost: nil).svg
+    #expect(!svg.contains("md-source") && !svg.contains("**"))
+    #expect(UserPreferences(markdownView: "source").markdownView == "source")
+}
+
 @Test func formerAutoLayoutKeyLoadsAsTextFlow() throws {
     // A 2026-11-25-i első változat `autoLayout` néven írta a szövegkörbefuttatás kapcsolóját.
     let data = Data(#"{"id":"group","type":"box","text":"Konténer","pos":{"x":0,"y":0},"w":300,"h":200,"container":true,"autoLayout":false}"#.utf8)

@@ -1,0 +1,1503 @@
+[
+ {
+  "name": "alap, középre",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 420,
+    "h": 360
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -189.4,
+     "y": -109.13,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -91.63,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -74.13,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely több sorba "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -56.63,
+     "size": 14,
+     "runs": [
+      ":tördelődik, ",
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": részekkel, "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -39.13,
+     "size": 14,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)",
+      ":."
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -21.63,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -4.13,
+     "size": 14,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 13.37,
+     "size": 14,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 30.87,
+     "size": 14,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 48.37,
+     "size": 14,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 65.87,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": 83.37,
+     "size": 14,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 100.87,
+     "size": 14,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 118.37,
+     "size": 14,
+     "runs": [
+      "o:```"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "felülre igazítva",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 420,
+    "h": 360,
+    "vAlign": "top"
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -189.4,
+     "y": -149.83,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -132.33,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -114.83,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely több sorba "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -97.33,
+     "size": 14,
+     "runs": [
+      ":tördelődik, ",
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": részekkel, "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -79.83,
+     "size": 14,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)",
+      ":."
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -62.33,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -44.83,
+     "size": 14,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -27.33,
+     "size": 14,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -9.83,
+     "size": 14,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 7.67,
+     "size": 14,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 25.17,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": 42.67,
+     "size": 14,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 60.17,
+     "size": 14,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 77.67,
+     "size": 14,
+     "runs": [
+      "o:```"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "alulra igazítva",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 420,
+    "h": 360,
+    "vAlign": "bottom"
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -189.4,
+     "y": -68.43,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -50.93,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -33.43,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely több sorba "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -15.93,
+     "size": 14,
+     "runs": [
+      ":tördelődik, ",
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": részekkel, "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 1.57,
+     "size": 14,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)",
+      ":."
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 19.07,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": 36.57,
+     "size": 14,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 54.07,
+     "size": 14,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 71.57,
+     "size": 14,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 89.07,
+     "size": 14,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 106.57,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": 124.07,
+     "size": 14,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 141.57,
+     "size": 14,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 159.07,
+     "size": 14,
+     "runs": [
+      "o:```"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "lekerekített alak",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rounded",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 420,
+    "h": 360
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -189.4,
+     "y": -109.13,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -91.63,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -74.13,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely több sorba "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -56.63,
+     "size": 14,
+     "runs": [
+      ":tördelődik, ",
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": részekkel, "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -39.13,
+     "size": 14,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)",
+      ":."
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -21.63,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -4.13,
+     "size": 14,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 13.37,
+     "size": 14,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 30.87,
+     "size": 14,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 48.37,
+     "size": 14,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 65.87,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": 83.37,
+     "size": 14,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 100.87,
+     "size": 14,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 118.37,
+     "size": 14,
+     "runs": [
+      "o:```"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "szöveg a dobozhoz",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 420,
+    "h": 360,
+    "fitText": true
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -189.4,
+     "y": -143.14,
+     "size": 17,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -121.89,
+     "size": 17,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": -100.64,
+     "size": 17,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely több "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -79.39,
+     "size": 17,
+     "runs": [
+      ":sorba tördelődik, ",
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -58.14,
+     "size": 17,
+     "runs": [
+      ":részekkel, "
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -36.89,
+     "size": 17,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)",
+      ":."
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": -15.64,
+     "size": 17,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": 5.61,
+     "size": 17,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 26.86,
+     "size": 17,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 48.11,
+     "size": 17,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 69.36,
+     "size": 17,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 90.61,
+     "size": 17,
+     "runs": []
+    },
+    {
+     "x": -189.4,
+     "y": 111.86,
+     "size": 17,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 133.11,
+     "size": 17,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -189.4,
+     "y": 154.36,
+     "size": 17,
+     "runs": [
+      "o:```"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "összecsukva",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 420,
+    "h": 360,
+    "hideText": true
+   }
+  ],
+  "layout": {
+   "overflow": true,
+   "lines": [
+    {
+     "x": -189.4,
+     "y": 4.62,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "nem fér ki",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 260,
+    "h": 120
+   }
+  ],
+  "layout": {
+   "overflow": true,
+   "lines": [
+    {
+     "x": -114.2,
+     "y": -37.03,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** "
+     ]
+    },
+    {
+     "x": -114.2,
+     "y": -19.53,
+     "size": 14,
+     "runs": [
+      "k:szóval"
+     ]
+    },
+    {
+     "x": -114.2,
+     "y": -2.03,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -114.2,
+     "y": 15.47,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, "
+     ]
+    },
+    {
+     "x": -114.2,
+     "y": 32.97,
+     "size": 14,
+     "runs": [
+      ":amely több sorba "
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "hosszú szó betűnként",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "Nagyonhosszúszóamelynemférelegysorban és utána rövid",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 200,
+    "h": 200
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -86,
+     "y": -12.88,
+     "size": 14,
+     "runs": [
+      ":Nagyonhosszúszóamel"
+     ]
+    },
+    {
+     "x": -86,
+     "y": 4.62,
+     "size": 14,
+     "runs": [
+      ":ynemférelegysorban "
+     ]
+    },
+    {
+     "x": -86,
+     "y": 22.12,
+     "size": 14,
+     "runs": [
+      ":és utána rövid"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "üres sorok és szóközök",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "\n\n  két szóközzel\n\n\nvége  ",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 300,
+    "h": 240
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -133,
+     "y": -39.13,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -133,
+     "y": -21.63,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -133,
+     "y": -4.13,
+     "size": 14,
+     "runs": [
+      ":  két szóközzel"
+     ]
+    },
+    {
+     "x": -133,
+     "y": 13.37,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -133,
+     "y": 30.87,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -133,
+     "y": 48.37,
+     "size": 14,
+     "runs": [
+      ":vége  "
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "körbefuttatás",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 520,
+    "h": 420,
+    "container": true,
+    "vAlign": "top"
+   },
+   {
+    "id": "a",
+    "type": "box",
+    "text": "",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 140,
+     "y": -80
+    },
+    "w": 160,
+    "h": 120,
+    "parent": "doboz"
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -236.4,
+     "y": -178.03,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -160.53,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -236.4,
+     "y": -143.03,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely "
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -125.53,
+     "size": 14,
+     "runs": [
+      ":több sorba tördelődik, ",
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és "
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -108.03,
+     "size": 14,
+     "runs": [
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": részekkel, "
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -90.53,
+     "size": 14,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -73.03,
+     "size": 14,
+     "runs": [
+      ":."
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -55.53,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -236.4,
+     "y": -38.03,
+     "size": 14,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -20.53,
+     "size": 14,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -3.03,
+     "size": 14,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": 14.47,
+     "size": 14,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": 31.97,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -236.4,
+     "y": 49.47,
+     "size": 14,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": 66.97,
+     "size": 14,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": 84.47,
+     "size": 14,
+     "runs": [
+      "o:```"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "körbefuttatás középre",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 520,
+    "h": 420,
+    "container": true
+   },
+   {
+    "id": "a",
+    "type": "box",
+    "text": "",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": -150,
+     "y": 40
+    },
+    "w": 140,
+    "h": 100,
+    "parent": "doboz"
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -236.4,
+     "y": -109.03,
+     "size": 14,
+     "runs": [
+      "o:#",
+      ": ",
+      "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -91.53,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -236.4,
+     "y": -74.03,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely több sorba tördelődik, "
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -56.53,
+     "size": 14,
+     "runs": [
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": részekkel, "
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -39.03,
+     "size": 14,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)",
+      ":."
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": -21.53,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -62,
+     "y": -4.03,
+     "size": 14,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -62,
+     "y": 13.47,
+     "size": 14,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -62,
+     "y": 30.97,
+     "size": 14,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -62,
+     "y": 48.47,
+     "size": 14,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": 65.97,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -62,
+     "y": 83.47,
+     "size": 14,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -62,
+     "y": 100.97,
+     "size": 14,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -236.4,
+     "y": 118.47,
+     "size": 14,
+     "runs": [
+      "o:```"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "ékezetek és emoji",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "Árvíztűrő **tükörfúrógép** 😀 és `kód` – vége",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 280,
+    "h": 160
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -123.6,
+     "y": -4.13,
+     "size": 14,
+     "runs": [
+      ":Árvíztűrő ",
+      "o:**",
+      "f:tükörfúrógép",
+      "o:**",
+      ": 😀 "
+     ]
+    },
+    {
+     "x": -123.6,
+     "y": 13.37,
+     "size": 14,
+     "runs": [
+      ":és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": – vége"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "üres szöveg",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 200,
+    "h": 100
+   }
+  ],
+  "layout": {
+   "overflow": false,
+   "lines": [
+    {
+     "x": -86,
+     "y": 4.62,
+     "size": 14,
+     "runs": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "előnézetes link",
+  "nodes": [
+   {
+    "id": "doboz",
+    "type": "box",
+    "text": "x",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 14,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 200,
+    "h": 100,
+    "link": {
+     "kind": "url",
+     "target": "https://example.com"
+    }
+   }
+  ],
+  "layout": null
+ }
+]

@@ -940,6 +940,42 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
     rows: made.rows.map(({from, to, x, width, gap}) => ({from, to, x, width, gap}))};
 }
 
+// Markdown forrásnézet a vásznon (docs/markdown-motor-terv.md 2. lépés; Rendering.swift sourceLabelLines párja, egyezésüket a
+// Tests/Fixtures/source-layout.json őrzi): a szerkesztéskor látott sorok (editLabelLayout `source` módja) álló szövegként,
+// balra zárva, egyenközű betűvel; a sorok szakaszai a színezés fajtáját viszik (`kind`, a `hl-` osztály betűje).
+// `tokens`: a teljes szöveg színezési szakaszai (Public/highlight markdown nyelve). Ami nem fér ki, lemarad (`overflow`).
+// `null`: a doboz nem szöveges (előnézettel kitöltött linkes doboz, nem doboz) – ott a rendes elrendezés marad.
+export function sourceLabelLayout(node, text = "", obstacles = [], tokens = []) {
+  if (node.type !== "box" || (node.link && (node.link.kind === "web" || !node.staticPreview))) return null;
+  // Összecsukva csak az első sor látszik.
+  const shown = node.hideText ? text.split("\n")[0] : text;
+  const made = editLabelLayout(node, shown, obstacles, {source: true});
+  const step = made.size * 1.25, top = -made.labelHeight / 2;
+  const lines = [];
+  let cursor = made.top, overflow = shown !== text, token = 0;
+  for (const row of made.rows) {
+    const rowTop = cursor + row.gap;
+    if (rowTop + step > made.labelHeight) { overflow = true; break; }
+    cursor = rowTop + step;
+    const end = row.to > row.from && shown[row.to - 1] === "\n" ? row.to - 1 : row.to;
+    const runs = [];
+    while (token < tokens.length && tokens[token].end <= row.from) token++;
+    for (let at = row.from, index = token; at < end;) {
+      const next = tokens[index];
+      if (!next || next.start >= end) { runs.push({text: shown.slice(at, end)}); break; }
+      if (next.start > at) { runs.push({text: shown.slice(at, next.start)}); at = next.start; continue; }
+      const stop = Math.min(next.end, end);
+      runs.push({text: shown.slice(at, stop), kind: next.kind});
+      at = stop;
+      if (next.end <= end) index++;
+    }
+    lines.push({text: shown.slice(row.from, end), runs, x: -made.labelWidth / 2 + row.x, y: top + rowTop + made.size * (1.25 / 2 + 0.33),
+      anchor: "start", size: made.size, weight: 400, gap: row.gap, step: step + row.gap, source: true});
+  }
+  return {width: node.width, height: node.height, extentX: node.width / 2, extentY: node.height / 2, overflow, lines,
+    labelWidth: made.labelWidth, iconSpace: 0, previewSpace: 0, source: true};
+}
+
 // A link rövid felirata a dobozon (Rendering.swift linkCaption).
 export function linkCaption(link) {
   if (link.kind === "url") { try { return new URL(link.target).host; } catch { return link.target; } }

@@ -1082,6 +1082,7 @@ body:has(#worksheet-view) .worksheet-nav .header-parent { order:1; }
 /* Markdown forrásnézete (docs/markdown-motor-terv.md): egyenközű, egyforma betű, csak a szín jelöl (Public/highlight/markdown.js). */
 .md-source, .is-uppercase .node-plain.md-source { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; font-weight: 400; text-transform: none; }
 .md-source .hl-c { font-style: normal; }
+.md-source [class^="hl-"] { fill: currentColor; }
 /* Táblázat és CSV: a jobb oldalon nincs a görgetősávnak fenntartott sáv (a tartalomhoz igazított dobozban fölösleges
    üres hely volt); a görgetősáv, ha kell, a tartalom fölött jelenik meg. */
 .node-note:has(> :is(.node-csv, .tn-table-wrap)) { padding-right: 10px; }

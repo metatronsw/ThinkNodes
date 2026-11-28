@@ -1,6 +1,6 @@
 # Terv: a belső Markdown-motor fejlesztése (2026-11-28)
 
-Állapot: **az 1. lépés kész (2026-11-28), a többi terv.** A döntést igénylő kérdések a 8. pontban vannak. Kapcsolódó tanulmány:
+Állapot: **az 1. és a 2. lépés kész (2026-11-28), a többi terv.** A döntést igénylő kérdések a 8. pontban vannak. Kapcsolódó tanulmány:
 [mermaid-tanulmany.md](mermaid-tanulmany.md).
 
 ## 1. Cél
@@ -107,6 +107,13 @@ Forrásnézetben a mai különleges tördelések (körbefuttatás a gyermekdoboz
 érvényesek; a szöveg balra zárt, monospace.
 
 Méret: **kicsi.**
+
+**Megvalósítva (2026-11-28):** `UserPreferences.markdownView` (`"source"` vagy hiányzik), kapcsoló a szerkesztő
+„Rács és megjelenítés” csoportjában (ikon: `code`). **Döntés (2026-11-28):** a beállítás csak az adott felhasználó saját
+szerkesztőjében hat; a megtekintő (külső nézet), az előnézet és a letöltött SVG mindig a formázott markdownt mutatja.
+A szerkesztő a doboz szövegét `sourceLabelLayout`-tal, a `.md` fájlt a markdown színezővel rajzolja. A szerveroldali pár
+(`Rendering.swift sourceLabelLines`, `renderWorksheetCanvas` `markdownSource`) elkészült, de kikapcsolva marad; a közös
+tesztkészlet (`Tests/Fixtures/source-layout.json`) továbbra is őrzi az egyezést.
 
 ## 5. 3. lépés: GitHub-nézet
 

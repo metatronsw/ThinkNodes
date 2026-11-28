@@ -651,14 +651,20 @@ package struct UserPreferences: Content {
     /// A felhasználó színe (#rrggbb, kisbetűvel); csak az admin állítja. `nil` = automatikus (`SiteSettings.color(for:)`).
     package var color: String?
     package var theme: String?
+    /// A markdown-szövegek megjelenése a felhasználó saját szerkesztőjében (docs/markdown-motor-terv.md 2. lépés): `source` =
+    /// forrásnézet (színezett, egyenközű nyers szöveg); `nil` = formázott. A megtekintő, az előnézet és a letöltött SVG
+    /// mindig formázott; a munkalapot nem érinti.
+    package var markdownView: String?
 
     // A memberwise inicializáló pontos mása (modulhatár).
-    package init(snap: Bool = false, showGrid: Bool = true, avatar: Int? = nil, color: String? = nil, theme: String? = nil) {
+    package init(snap: Bool = false, showGrid: Bool = true, avatar: Int? = nil, color: String? = nil, theme: String? = nil,
+                 markdownView: String? = nil) {
         self.snap = snap
         self.showGrid = showGrid
         self.avatar = avatar
         self.color = color
         self.theme = theme
+        self.markdownView = markdownView
     }
 }
 
@@ -1148,7 +1154,8 @@ package final class WorksheetStore: @unchecked Sendable {
 
     package func savePreferences(_ prefs: UserPreferences, for name: String) throws {
         guard prefs.avatar.map({ (1...avatarCount).contains($0) }) ?? true,
-              prefs.theme.map(validSlug) ?? true else { throw Abort(.badRequest) }
+              prefs.theme.map(validSlug) ?? true,
+              prefs.markdownView.map({ $0 == "source" }) ?? true else { throw Abort(.badRequest) }
         try lock.withLock {
             var settings = try readSettings()
             var entries = settings.preferences ?? [:]

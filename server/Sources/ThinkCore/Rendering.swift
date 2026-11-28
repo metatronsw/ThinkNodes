@@ -85,7 +85,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
         <script defer src="/vendor/commonmark.js"></script>
-        <script type="module" src="/editor.js?v=118"></script>
+        <script type="module" src="/editor.js?v=119"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -96,7 +96,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=91">
+          <link rel="stylesheet" href="/app.css?v=92">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -375,6 +375,8 @@ private struct IdeaDrawing {
     let lines: [IdeaLabelLine]
     var extentX: Double = 0
     var extentY: Double = 0
+    /// Markdown forrásnézet (sourceLabelLines): a sorok ezek, a `lines` üres.
+    var source: SourceLabel? = nil
 }
 
 /// Becsült betűszélesség em-ben, kalibrált értékek kis ráhagyással (geometry.js letterWidth párja; pontosan egyezniük kell).
@@ -534,8 +536,12 @@ private func textSlot(_ obstacles: [(left: Double, right: Double, top: Double, b
     return TextSlot(x: indent, width: width - indent, skip: top - start)
 }
 
-private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, obstacles: [TextObstacle] = []) -> IdeaDrawing {
+private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, obstacles: [TextObstacle] = [], markdownSource: Bool = false) -> IdeaDrawing {
     var node = idea
+    if markdownSource, let source = sourceLabelLines(idea, obstacles: obstacles) {
+        return IdeaDrawing(node: node, labelWidth: source.labelWidth, available: source.labelHeight, overflow: source.overflow, lines: [],
+                           extentX: node.width / 2, extentY: node.height / 2, source: source)
+    }
     if node.isJunction {
         if ![.ellipse,.rectangle,.diamond].contains(node.shape) { node.shape = .ellipse }
         return IdeaDrawing(node: node, labelWidth: 0, lines: [])
@@ -678,6 +684,170 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     return IdeaDrawing(node: node, labelWidth: labelWidth, iconSpace: iconSpace, previewSpace: previewSpace,
                        available: available, overflow: overflow, flow: flow, flowStart: flowStart, lines: visible,
                        extentX: node.width / 2, extentY: node.height / 2)
+}
+
+/// Markdown forrásnézet sora: a szakaszok a színezés fajtájával (`nil` = a doboz szövegszíne).
+struct SourceLabelLine {
+    var text: String
+    var runs: [(text: String, kind: CodeTokenKind?)]
+    var x: Double
+    var y: Double
+}
+
+struct SourceLabel {
+    var lines: [SourceLabelLine]
+    var size: Double
+    var overflow: Bool
+    var labelWidth: Double
+    var labelHeight: Double
+}
+
+/// A doboz szövege forrásnézetben (docs/markdown-motor-terv.md 2. lépés; geometry.js sourceLabelLayout és editLabelLayout
+/// `source` módja – pontosan egyezniük kell, a Tests/Fixtures/source-layout.json őrzi): egyenközű betű, balra zárva, a
+/// markdown-jelek színezve. Szavanként tördel, a túl hosszú szót betűnként; a körbefuttatás, a „Szöveg a dobozhoz”
+/// és a függőleges igazítás ugyanúgy hat, mint szerkesztéskor. `nil`: a doboz nem szöveges (előnézettel kitöltött link).
+/// Jelenleg kikapcsolva: a forrásnézet csak a felhasználó saját szerkesztőjében látszik, a megtekintő, az előnézet és a
+/// letöltött SVG mindig formázott (renderWorksheetCanvas `markdownSource`, alapból ki; a szerver nem kapcsolja be).
+func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> SourceLabel? {
+    guard node.type == "box", !node.fillsWithPreview else { return nil }
+    let all = Array(node.text.unicodeScalars)
+    let newline = Unicode.Scalar(10)
+    // Összecsukva csak az első sor látszik.
+    let shown = node.hideText == true ? Array(all.prefix { $0 != newline }) : all
+    let (widthRatio, heightRatio, _) = node.shape.labelRatios
+    let labelWidth = max(12, node.width * widthRatio - 16), labelHeight = max(0, node.height * heightRatio - 12)
+    let flow = !obstacles.isEmpty
+    let margin = 8.0, sideMargin = 18.0
+    let blocked = obstacles.map { o in
+        (left: o.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x + o.width / 2 + sideMargin + labelWidth / 2,
+         top: o.y - o.height / 2 - margin + labelHeight / 2, bottom: o.y + o.height / 2 + margin + labelHeight / 2)
+    }
+    struct Row { var from: Int, to: Int, x: Double, width: Double, gap: Double }
+    // Forrássorok: [eleje, vége) a sortörés nélkül.
+    var paragraphs: [(Int, Int)] = []
+    var lineStart = 0
+    for (index, scalar) in shown.enumerated() where scalar == newline { paragraphs.append((lineStart, index)); lineStart = index + 1 }
+    paragraphs.append((lineStart, shown.count))
+
+    func makeRows(_ size: Double, start: Double = 0) -> (rows: [Row], fits: Bool, height: Double) {
+        let letter = 0.62 * size, step = size * 1.25, space = letter
+        var rows: [Row] = [], cursor = start, fits = true
+        for (from, end) in paragraphs {
+            let next = end >= shown.count ? end : end + 1   // a sortörés a bekezdés utolsó sorához tartozik
+            if shown[from..<end].allSatisfy(\.properties.isWhitespace) {
+                rows.append(Row(from: from, to: next, x: 0, width: labelWidth, gap: 0))
+                cursor += step
+                continue
+            }
+            var row = from, used = 0.0, slot: TextSlot?
+            func place() -> Double {
+                guard flow else { return labelWidth }
+                if slot == nil {
+                    let found = textSlot(blocked, width: labelWidth, top: cursor, height: step, indent: 0)
+                    slot = found
+                    cursor += found.skip + step
+                }
+                return slot!.width
+            }
+            func endRow(_ to: Int) {
+                let width = place()
+                if used > width { fits = false }
+                rows.append(Row(from: row, to: to, x: slot?.x ?? 0, width: width, gap: slot?.skip ?? 0))
+                if !flow { cursor += step }
+                row = to; used = 0; slot = nil
+            }
+            var at = from, word = 0
+            func endWord(_ until: Int) {
+                guard word > 0 else { return }
+                let wordWidth = Double(word) * letter
+                if used > 0 {
+                    if used + space + wordWidth > place() { endRow(at) } else { used += space }
+                }
+                for index in at..<until {
+                    if used > 0 && used + letter > place() { endRow(index) }
+                    used += letter
+                }
+                word = 0
+            }
+            for index in from..<end {
+                if shown[index].properties.isWhitespace { endWord(index) } else {
+                    if word == 0 { at = index }
+                    word += 1
+                }
+            }
+            endWord(end)
+            endRow(next)
+        }
+        return (rows, fits, rows.reduce(0) { $0 + step + $1.gap })
+    }
+
+    var size = node.fitText == true ? 1 : node.fontSize.rounded()
+    var made: (rows: [Row], fits: Bool, height: Double)
+    if node.fitText == true {
+        var low = 1, high = Int((labelHeight / 1.25).rounded(.down))
+        made = makeRows(1)
+        while low <= high {
+            let middle = (low + high) / 2, candidate = makeRows(Double(middle))
+            if candidate.height <= labelHeight && candidate.fits { made = candidate; size = Double(middle); low = middle + 1 } else { high = middle - 1 }
+        }
+    } else {
+        made = makeRows(size)
+    }
+    let rank: Double = switch node.verticalAlignment {
+    case .top: 0
+    case .bottom: 1
+    default: 0.5
+    }
+    var flowStart = 0.0
+    if flow && rank > 0 && node.fitText != true {
+        for _ in 0..<3 {
+            let next = max(0, ((labelHeight - made.height) * rank).rounded())
+            if next == flowStart { break }
+            flowStart = next
+            made = makeRows(size, start: flowStart)
+        }
+        var attempt = 0
+        while attempt < 8 && flowStart > 0 && flowStart + made.height > labelHeight {
+            flowStart = max(0, flowStart - (flowStart + made.height - labelHeight).rounded(.up))
+            made = makeRows(size, start: flowStart)
+            attempt += 1
+        }
+    }
+
+    // A színezés szakaszai (UTF-8 bájthatárok) a betűk sorszámára vetítve.
+    let source = String(String.UnicodeScalarView(shown))
+    var offsets: [Int] = [], offset = 0
+    offsets.reserveCapacity(shown.count + 1)
+    for scalar in shown { offsets.append(offset); offset += String(scalar).utf8.count }
+    offsets.append(offset)
+    var kinds = [CodeTokenKind?](repeating: nil, count: shown.count)
+    var index = 0
+    for token in CodeHighlight.tokens(source, ext: "md") ?? [] {
+        while index < shown.count, offsets[index] < token.range.lowerBound { index += 1 }
+        var at = index
+        while at < shown.count, offsets[at] < token.range.upperBound { kinds[at] = token.kind; at += 1 }
+    }
+
+    let step = size * 1.25, top = -labelHeight / 2
+    var cursor = flow ? flowStart : max(0, (labelHeight - made.height) * rank)
+    var lines: [SourceLabelLine] = [], overflow = shown.count < all.count
+    for row in made.rows {
+        let rowTop = cursor + row.gap
+        if rowTop + step > labelHeight { overflow = true; break }
+        cursor = rowTop + step
+        let end = row.to > row.from && shown[row.to - 1] == newline ? row.to - 1 : row.to
+        var runs: [(text: String, kind: CodeTokenKind?)] = []
+        var at = row.from
+        while at < end {
+            var stop = at + 1
+            while stop < end, kinds[stop] == kinds[at] { stop += 1 }
+            runs.append((String(String.UnicodeScalarView(shown[at..<stop])), kinds[at]))
+            at = stop
+        }
+        lines.append(SourceLabelLine(text: runs.map(\.text).joined(), runs: runs, x: -labelWidth / 2 + row.x,
+                                     y: top + rowTop + size * (1.25 / 2 + 0.33)))
+    }
+    return SourceLabel(lines: lines, size: size, overflow: overflow, labelWidth: labelWidth, labelHeight: labelHeight)
 }
 
 /// Egységes vászon-osztálynév: `node is-<típus>` (+ `has-children` konténernél). Az editor.js `nodeClasses` ugyanezt adja.
@@ -1151,7 +1321,15 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     let strong = false  // a Félkövér/Dőlt/Aláhúzott gombok megszűntek; a markdown formázás marad
     let extra = drawing.available - drawing.lines.reduce(0) { $0 + $1.step }
     var offset = -(drawing.available + drawing.iconSpace + drawing.previewSpace) / 2 + drawing.previewSpace
-    let spans = drawing.lines.map { line in
+    // Markdown forrásnézet: balra zárt, egyenközű sorok, a szakaszok a kódszínezés osztályaival (app.css .md-source).
+    let sourceSpans = drawing.source.map { source in
+        let color = escaped(node.labelInk ?? node.textColor)
+        return source.lines.map { line in
+            let content = line.runs.map { run in run.kind.map { "<tspan class=\"hl-\($0.rawValue)\">\(escaped(run.text))</tspan>" } ?? escaped(run.text) }.joined()
+            return "<tspan text-anchor=\"start\" x=\"\(number(line.x))\" y=\"\(number(line.y))\" fill=\"\(color)\" color=\"\(color)\" font-size=\"\(number(source.size))\" font-weight=\"400\">\(content)</tspan>"
+        }.joined()
+    }
+    let spans = sourceSpans ?? drawing.lines.map { line in
         let top = offset + (drawing.flow ? drawing.flowStart : extra * rank)
         let textX: Double
         let anchor: String
@@ -1213,7 +1391,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     let contents = """
         \(elevationShadow(node, geometry: geometry, graphics: graphics))
         \(boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive))
-        \(previewImage)\(playMark)\(frameOutline(node))<text class="node-text" text-rendering="geometricPrecision" font-family="\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))" pointer-events="none">\(spans)</text>
+        \(previewImage)\(playMark)\(frameOutline(node))<text class="node-text\(drawing.source == nil ? "" : " md-source")" text-rendering="geometricPrecision" font-family="\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))"\(drawing.source == nil ? "" : " xml:space=\"preserve\"") pointer-events="none">\(spans)</text>
         \(marker)\(noteBelow)\(publicMark)\(nameSVG(node))
         """
     return """
@@ -1386,7 +1564,8 @@ final class RenderedTables: @unchecked Sendable {
 }
 
 /// Szövegfájl tartalmának HTML-je a vásznon: `.md` formázva, `code` egyenközű, `csv` táblázat, egyéb egyszerű szöveg.
-func fileTextHTML(_ node: Idea, text: String?) -> String {
+/// `markdownSource`: a `.md` forrásnézetben (színezett, egyenközű nyers szöveg; docs/markdown-motor-terv.md 2. lépés; kikapcsolva).
+func fileTextHTML(_ node: Idea, text: String?, markdownSource: Bool = false) -> String {
     guard let text else { return "<p class=\"muted\">…</p>" }
     let preview = String(text.prefix(filePreviewLimit))
     let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
@@ -1408,6 +1587,9 @@ func fileTextHTML(_ node: Idea, text: String?) -> String {
     case "code":
         return "<pre class=\"node-code\"><code>\(highlightedCode(preview, ext: ext) ?? escaped(preview))</code></pre>"
     default:
+        if markdownSource && (ext == "md" || ext == "markdown") {
+            return "<pre class=\"node-plain md-source\">\(highlightedCode(preview, ext: "md") ?? escaped(preview))</pre>"
+        }
         if ext == "md" || ext == "markdown" {
             return "<div class=\"formatted-text md-lines\(node.justified == true ? " justified-text" : "")\">\(markdownHTML(preview, exactLines: true))</div>"
         }
@@ -1584,7 +1766,7 @@ private func fittedTable(_ node: Idea, text: String?) -> String? {
 }
 
 private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: Bool, exported: Bool, text: String?,
-                     graphics: VisualTheme.Graphics?, siteHost: String?, darkPage: Bool = false) -> String {
+                     graphics: VisualTheme.Graphics?, siteHost: String?, darkPage: Bool = false, markdownSource: Bool = false) -> String {
     let url = escaped(attachmentAddress(file, base: base))
     let filename = escaped(file.displayName(image: node.isImage))
     let download = escaped(file.commonURL ?? "/api/box-file" + base + "?id=" + encodeQuery(node.id))
@@ -1616,7 +1798,7 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
         // A mentett görgetési helyzetet a megtekintő szkriptje állítja be (viewer.js).
         let scroll = node.scroll.map { " data-scroll-x=\"\(number($0.x))\" data-scroll-y=\"\(number($0.y))\"" } ?? ""
         // „Tartalom a dobozhoz” táblázat: a tartalom a skálázott rétegben (fittedTable), a jegyzet üres.
-        content = "<div class=\"node-note\" data-font-size=\"\(number(node.fontSize))\"\(scroll)>\(fitted == nil ? fileTextHTML(node, text: text) : "")</div>"
+        content = "<div class=\"node-note\" data-font-size=\"\(number(node.fontSize))\"\(scroll)>\(fitted == nil ? fileTextHTML(node, text: text, markdownSource: markdownSource) : "")</div>"
     default:
         content = "<div class=\"node-document\"><span class=\"node-document-icon\">\(packageIcon)<b>\(ext)</b></span>\(downloadControl("Letöltés", classes: "node-download button small"))</div>"
     }
@@ -1667,8 +1849,10 @@ package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: Str
 }
 
 /// - Parameter fileText: szövegfájl-objektum (`text`, `code`, `csv`) tartalma; a vásznon csak az eleje jelenik meg.
+/// `markdownSource`: a markdown-szövegek forrásnézetben. Kikapcsolva (alapból ki, a szerver nem kapcsolja be): a megtekintő,
+/// az előnézet és a letöltött SVG mindig formázott; a forrásnézet csak a felhasználó saját szerkesztőjében látszik.
 package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil,
-                           fileText: (Idea) -> String? = { _ in nil }) -> (svg: String, tooltipNodes: [Idea]) {
+                           fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false) -> (svg: String, tooltipNodes: [Idea]) {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
@@ -1704,7 +1888,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
                                                                width: child.width, height: child.height))
         }
     }
-    let drawings = board.nodes.map { ideaDrawing($0, graphics: graphics, obstacles: obstacles[$0.id] ?? []) }
+    let drawings = board.nodes.map { ideaDrawing($0, graphics: graphics, obstacles: obstacles[$0.id] ?? [], markdownSource: markdownSource) }
     let renderedIdeas = drawings.map(\.node)
     let nodes = Dictionary(uniqueKeysWithValues: renderedIdeas.map { ($0.id, $0) })
     // Adatvonalak: nyíl nélkül, félkoronggal; a grafikon forrása a bekötött táblázat (több közül az utolsó vonalé).
@@ -2074,7 +2258,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         if let file = node.file {
             graphic = fileBox(node, file: file, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, exported: assetBase != nil,
                               text: node.isTextFile || node.root == "audio" ? fileText(node) : nil, graphics: graphics, siteHost: siteHost,
-                              darkPage: darkBackground(board))
+                              darkPage: darkBackground(board), markdownSource: markdownSource)
         } else if node.type == "chart" {
             graphic = chartBox(node, source: chartSources[node.id], sourceText: noteBase == nil ? chartSources[node.id].flatMap(fileText) : nil, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, graphics: graphics)
         } else {
