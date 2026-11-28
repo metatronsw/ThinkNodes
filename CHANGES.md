@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-11-29 – Markdown: egységes GitHub-motor
+
+- A markdown mindenhol a GitHub motorjával (cmark-gfm) jelenik meg; a régi, egyszerű formázó megszűnt. A doboz szövege a vásznon is ezzel készül: áthúzás, feladatlista (☐ / ☑), a táblázat sorai egyszerű szövegsorként.
+- A lap leírása a megtekintőben GitHub-nézetben jelenik meg; a szerkesztő Munkalap paneljén formázva látszik, kattintásra a helyén szerkeszthető (színezett forrásnézet), kilépéskor újra formázott.
+- A dobozok megjegyzése (fájl-, előnézetes, grafikondoboz) sima szöveg, nem markdown; a csevegés is sima szöveg.
+- A buboréksúgó és a megtekintő dobozjegyzete GitHub-nézetben; több egymás utáni üres sor egyként látszik (mint a GitHubon).
+
 ## 2026-11-29 – NeonGlow törölve, Blueprint csak esti
 
 - A **NeonGlow** téma megszűnt; az ezt használó munkalapok az alaptémával nyílnak meg.

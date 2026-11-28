@@ -11,6 +11,9 @@ Jelölés – minden tétel ezzel kezdődik:
 * A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jönne (közös keret). Lesz-e proxy élesben? Ha igen: ott korlátozni, vagy megbízható `X-Forwarded-For` kezelés.
 + Élesben (Linux, systemd) egyik audit-javítás sincs kipróbálva.
 
+### Tesztek (2026-11-29)
+- `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (CollaborationTests) a teljes futás (`test.sh --all`) terhelése alatt újra ingadozik; egyedül futtatva átmegy.
+
 ### Log / ThinkTrack (2026-11-28)
 - Chrome-ban nincs megnézve: a Log oldal nyilvános projekt nem tag olvasójaként (K1) – tesztmódban mindenki admin, ehhez külön (nem tag) fiók kell.
 + Safariban és release buildben (élesben) nincs kipróbálva.

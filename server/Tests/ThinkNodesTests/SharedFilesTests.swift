@@ -154,14 +154,6 @@ import VaporTesting
     #expect(CommonLibrary.file(CanvasFile(asset: "kulso.md", source: "@common/.."), publicDirectory: assets.path) == nil)
 }
 
-/// Markdown HTML: a sima sortörés új sor, és ahány üres sor van a forrásban, annyi látszik (kódblokkon kívül).
-@Test func markdownKeepsLineBreaksAndBlankLines() {
-    #expect(markdownHTML("a\nb").contains("a<br />"))
-    let html = markdownHTML("a\n\n\n\nb")
-    #expect(html.components(separatedBy: "\u{00A0}").count - 1 == 2)
-    #expect(preservingBlankLines("```\nx\n\n\ny\n```") == "```\nx\n\n\ny\n```")
-}
-
 /// Mentett állapotok: sorszámozott mentés, visszaállítás; a lomtár ürítése megtartja a mentésben hivatkozott fájlt.
 @Test func versionsRestoreAndProtectTrashedFiles() throws {
     let fm = FileManager.default

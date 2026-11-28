@@ -13,19 +13,6 @@ package func escaped(_ value: String) -> String {
         .replacingOccurrences(of: "'", with: "&#39;")
 }
 
-/// - Parameter exactLines: a forrás sorai pontosan (a .md fájldoboz, ahol a szerkesztő nyers szöveget mutat): a blokkok
-///   között nincs saját térköz, csak annyi üres sor, ahány a forrásban áll (`data-gap`, app.css `.md-lines`); a sima
-///   sortörés új sor. Így szerkesztéskor és megjelenítéskor egyforma a sorok és az üres sorok távolsága.
-package func markdownHTML(_ source: String, exactLines: Bool = false) -> String {
-    let source = exactLines ? source : preservingBlankLines(source)
-    let html = source.withCString { bytes -> String in
-        guard let html = cmark_markdown_to_html(bytes, source.utf8.count, CMARK_OPT_DEFAULT | CMARK_OPT_HARDBREAKS | (exactLines ? CMARK_OPT_SOURCEPOS : 0)) else { return "" }
-        defer { free(html) }
-        return String(cString: html)
-    }
-    return exactLines ? markdownGaps(html) : html
-}
-
 /// GitHub-nézet (.md fájldoboz; docs/markdown-motor-terv.md 3. lépés): a GitHub saját motorja (cmark-gfm) a GFM-kiterjesztésekkel
 /// (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet, veszélyes HTML-címkék szűrése), a GitHub fájlnézetének
 /// szabályaival (a sima sortörés szóköz). Nyers HTML nem kerül át. Az ismert nyelvű kódblokk (json, css, js, swift, html,
@@ -79,67 +66,12 @@ func gitHubDocument<T>(_ source: String, _ body: (UnsafeMutablePointer<cmark_nod
     return body(document, parser, options)
 }
 
-/// A `data-sourcepos="a:b-c:d"` jelölések helyén `data-gap="n"`: hány üres sor áll a blokk előtt a forrásban (az előző,
-/// már lezárult blokk vége óta). A tartalmazó blokk és az első gyermeke ugyanabban a sorban kezdődik: csak a külső kapja.
-func markdownGaps(_ html: String) -> String {
-    let marker = " data-sourcepos=\""
-    var result = "", rest = Substring(html)
-    // A lezárult blokkok végsorai rendezve (CODEX teljesítmény 3): a kezdősor előtti legnagyobb végsor bináris kereséssel,
-    // nem a teljes lista szűrésével (hosszú szövegnél ez négyzetes volt).
-    var ends: [Int] = [], lastStart = -1
-    func firstIndex(notBelow value: Int) -> Int {
-        var low = 0, high = ends.count
-        while low < high { let middle = (low + high) / 2; if ends[middle] < value { low = middle + 1 } else { high = middle } }
-        return low
-    }
-    while let range = rest.range(of: marker) {
-        result += rest[..<range.lowerBound]
-        let tail = rest[range.upperBound...]
-        guard let close = tail.firstIndex(of: "\"") else { rest = tail; break }
-        let parts = tail[..<close].split(whereSeparator: { $0 == ":" || $0 == "-" }).compactMap { Int($0) }
-        rest = tail[tail.index(after: close)...]
-        guard parts.count == 4 else { continue }
-        let start = parts[0], end = parts[2]
-        if start != lastStart {
-            let below = firstIndex(notBelow: start)
-            let previous = below > 0 ? ends[below - 1] : 0
-            let gap = min(12, max(0, start - previous - 1))
-            if gap > 0 { result += " data-gap=\"\(gap)\"" }
-        }
-        lastStart = start
-        ends.insert(end, at: firstIndex(notBelow: end))
-    }
-    return result + rest
-}
-
-/// A markdown a több üres sort egyetlen bekezdéshatárrá vonja össze. Hogy ahány üres sor van a forrásban,
-/// annyi látsszon (mint a vásznon, CanvasMarkdown blankLines), a második és további üres sorok
-/// nem törhető szóközt kapnak (látható üres sor lesz belőlük). Kódblokkon belül nem változik semmi.
-func preservingBlankLines(_ source: String) -> String {
-    var lines = source.components(separatedBy: "\n")
-    var fence: String?
-    var previousBlank = false
-    for index in lines.indices {
-        let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-        if let marker = ["```", "~~~"].first(where: { trimmed.hasPrefix($0) }) {
-            fence = fence == nil ? marker : (fence == marker ? nil : fence)
-            previousBlank = false
-            continue
-        }
-        guard fence == nil else { continue }
-        let blank = trimmed.isEmpty
-        if blank && previousBlank { lines[index] = "\u{00A0}" }
-        previousBlank = blank
-    }
-    return lines.joined(separator: "\n")
-}
 
 package func htmlPage(title: String, body: String, scripts: Bool = false, updates: PageUpdates.Subscription? = nil) -> Response {
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-        <script defer src="/vendor/commonmark.js"></script>
-        <script type="module" src="/editor.js?v=121"></script>
+                <script type="module" src="/editor.js?v=124"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -150,7 +82,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=96">
+          <link rel="stylesheet" href="/app.css?v=98">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -922,7 +854,7 @@ func needsTextTooltip(_ node: Idea, overflow: @autoclosure () -> Bool) -> Bool {
 
 extension Idea {
     /// Megjegyzés a doboz alatt: fájldoboz és előnézetes link-doboz (a `text` mező).
-    var hasComment: Bool { file != nil || type == "preview" || type == "chart" }
+    package var hasComment: Bool { file != nil || type == "preview" || type == "chart" }
     /// Táblázat és CSV: 5 px-es lekerekítésű téglalap; a grafikon adatforrása lehet.
     var isGrid: Bool { type == "table" || type == "csv" }
 }
@@ -1412,7 +1344,8 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
             }
             if format.italic { attributes += " font-style=\"italic\"" }
             if format.code { attributes += " font-family=\"monospace\" xml:space=\"preserve\"" }
-            if format.link { attributes += " text-decoration=\"underline\"" }
+            let decoration = [format.link ? "underline" : nil, format.strike == true ? "line-through" : nil].compactMap { $0 }
+            if !decoration.isEmpty { attributes += " text-decoration=\"\(decoration.joined(separator: " "))\"" }
             return attributes.isEmpty ? escaped(run.text) : "<tspan\(attributes)>\(escaped(run.text))</tspan>"
         }.joined()
         return """
@@ -1427,7 +1360,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     var local = node
     local.position = Point(x: 0, y: 0)
     let noteBelow = !hasNoteBelow ? "" : !interactive ? staticBelow(local, top: y, includeLink: false)
-        : "<foreignObject x=\"\(number(-x))\" y=\"\(number(y))\" width=\"\(number(width))\" height=\"4000\" pointer-events=\"none\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-below\" style=\"color:\(escaped(node.textColor))\"><footer class=\"node-comment formatted-text align-\(node.alignment.rawValue)\">\(markdownHTML(visibleComment(node)))</footer></div></foreignObject>"
+        : "<foreignObject x=\"\(number(-x))\" y=\"\(number(y))\" width=\"\(number(width))\" height=\"4000\" pointer-events=\"none\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-below\" style=\"color:\(escaped(node.textColor))\"><footer class=\"node-comment plain-comment align-\(node.alignment.rawValue)\">\(escaped(visibleComment(node)))</footer></div></foreignObject>"
     let previewImage = preview.map { url in
         if node.fillsWithPreview {
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.
@@ -1682,7 +1615,7 @@ private func chartBox(_ node: Idea, source: Idea?, sourceText: String?, base: St
         content = "<div class=\"node-chart\"><p class=\"muted\">Nincs bekötött táblázat.</p></div>"
     }
     let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" :
-        "<div class=\"node-below\"><footer class=\"node-comment formatted-text align-\(node.alignment.rawValue)\">\(markdownHTML(visibleComment(node)))</footer></div>"
+        "<div class=\"node-below\"><footer class=\"node-comment plain-comment align-\(node.alignment.rawValue)\">\(escaped(visibleComment(node)))</footer></div>"
     let geometry = boxGeometry(node, graphics: graphics)
     let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) + boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive)
     let height = node.height + (comment.isEmpty ? 0 : 4000)
@@ -1862,7 +1795,7 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
         "<p class=\"node-link-caption\" data-link-kind=\"\(link.kind.rawValue)\">\(uiIcon(link.kind == .url ? "website" : "link"))<span>\(escaped(linkCaption(link)))</span></p>"
     } ?? ""
     let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" :
-        "<footer class=\"node-comment formatted-text align-\(node.alignment.rawValue)\">\(markdownHTML(visibleComment(node)))</footer>"
+        "<footer class=\"node-comment plain-comment align-\(node.alignment.rawValue)\">\(escaped(visibleComment(node)))</footer>"
     let below = marker + comment
     let geometry = boxGeometry(node, graphics: graphics)
     let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) +

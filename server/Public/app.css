@@ -1050,6 +1050,8 @@ body:has(#worksheet-view) .worksheet-nav .header-parent { order:1; }
 .node-comment.align-left { text-align: left; } .node-comment.align-center { text-align: center; } .node-comment.align-right { text-align: right; }
 .node-comment > :first-child, .node-comment .formatted-text > :first-child { margin-top: 0; }
 .node-comment > :last-child, .node-comment .formatted-text > :last-child { margin-bottom: 0; }
+/* A megjegyzés sima szöveg (nem markdown): a sortörések megmaradnak, a többszörös szóköz egy. */
+.plain-comment { white-space: pre-line; }
 .node-link-caption { flex: none; display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0; font-size: 13px; cursor: pointer; }
 .node-link-caption .ui-icon { width: 14px; height: 14px; }
 .node-link-caption span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1541,8 +1543,7 @@ svg text { text-rendering: geometricPrecision; }
 .paper-notebook .node-note { padding: 10px 14px 10px 46px; --pitch: calc(1.6 * 1em);
   background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--pitch) - 1px), var(--paper-rule, #9cc3e6) calc(var(--pitch) - 1px) var(--pitch));
   background-origin: content-box; background-position: 0 calc(2.5px + .36em - var(--pitch) / 2); background-attachment: local; }
-.paper-notebook .md-lines { font-size: 1em; }
-.paper-notebook :is(.node-note, .formatted-text, .md-lines) { --note-em: 1em; }
+.paper-notebook :is(.node-note, .formatted-text) { --note-em: 1em; }
 .paper-notebook .node-note, .paper-notebook .node-note * { line-height: 1.6; }
 .paper-notebook .node-note :is(.node-code, .node-plain) { font-size: 1em; }
 .paper-notebook .formatted-text :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, pre, blockquote, table, hr) { margin-block: 0; }
@@ -1556,29 +1557,9 @@ svg text { text-rendering: geometricPrecision; }
 .paper-notebook .formatted-text pre code { font-size: 1em; }
 .paper-notebook .formatted-text hr { height: var(--pitch); border: 0; opacity: .35;
   background: linear-gradient(currentColor, currentColor) 0 50% / 100% 1px no-repeat; }
-.paper-notebook .md-lines { --md-line: var(--pitch); }
 /* Cetli: a táblázat a papír színén, sötét tintával. */
 .paper-sticky .node-note { background: transparent; }
 
-/* .md fájldoboz (editor.js renderFileText / renderTextEditor, Rendering.swift fileBox): szerkesztéskor és megjelenítéskor
-   ugyanaz a betű és sormagasság; a blokkok között nincs saját térköz, csak a forrás üres sorai (data-gap, markdownHTML
-   exactLines). A szerkesztő a nyers szöveget mutatja (md-input), egy sortörés = egy új sor. */
-.md-lines { --md-line: 20px; font-family: system-ui, sans-serif; font-size: 14px; line-height: var(--md-line); }
-.md-lines :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, pre, blockquote, table, hr), .paper-notebook .md-lines > * + * { margin-block: 0; }
-.md-lines :is(h1, h2, h3, h4, h5, h6) { line-height: max(var(--md-line), 1.2em); }
-.md-lines.md-input { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.md-lines [data-gap="1"], .paper-notebook .md-lines [data-gap="1"] { margin-top: calc(var(--md-line) * 1); }
-.md-lines [data-gap="2"], .paper-notebook .md-lines [data-gap="2"] { margin-top: calc(var(--md-line) * 2); }
-.md-lines [data-gap="3"], .paper-notebook .md-lines [data-gap="3"] { margin-top: calc(var(--md-line) * 3); }
-.md-lines [data-gap="4"], .paper-notebook .md-lines [data-gap="4"] { margin-top: calc(var(--md-line) * 4); }
-.md-lines [data-gap="5"], .paper-notebook .md-lines [data-gap="5"] { margin-top: calc(var(--md-line) * 5); }
-.md-lines [data-gap="6"], .paper-notebook .md-lines [data-gap="6"] { margin-top: calc(var(--md-line) * 6); }
-.md-lines [data-gap="7"], .paper-notebook .md-lines [data-gap="7"] { margin-top: calc(var(--md-line) * 7); }
-.md-lines [data-gap="8"], .paper-notebook .md-lines [data-gap="8"] { margin-top: calc(var(--md-line) * 8); }
-.md-lines [data-gap="9"], .paper-notebook .md-lines [data-gap="9"] { margin-top: calc(var(--md-line) * 9); }
-.md-lines [data-gap="10"], .paper-notebook .md-lines [data-gap="10"] { margin-top: calc(var(--md-line) * 10); }
-.md-lines [data-gap="11"], .paper-notebook .md-lines [data-gap="11"] { margin-top: calc(var(--md-line) * 11); }
-.md-lines [data-gap="12"], .paper-notebook .md-lines [data-gap="12"] { margin-top: calc(var(--md-line) * 12); }
 /* GitHub-nézet (.md fájldoboz, docs/markdown-motor-terv.md 3. lépés; Rendering.swift githubMarkdownHTML): a github-markdown-css
    (MIT) mintájára, a színek a doboz szövegszínéből keverve, így minden témában (világos, sötét, papír) olvasható. */
 .md-github { --md-line-color: color-mix(in srgb, currentColor 18%, transparent); --md-soft: color-mix(in srgb, currentColor 7%, transparent);
@@ -1620,6 +1601,12 @@ svg text { text-rendering: geometricPrecision; }
   border: 1px solid #c6d4e6; border-radius: 7px; outline: 0; cursor: text; }
 .source-editor:focus { border-color: var(--accent, #2f6fd6); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #2f6fd6) 25%, transparent); }
 .source-editor[data-empty]::before { content: attr(data-placeholder); position: absolute; top: 8px; left: 9px; color: var(--muted); pointer-events: none; }
+/* Markdown mező a tulajdonságpanelen (editor.js MarkdownField, a lap leírása): formázva kattintható, szerkesztéskor forrásszerkesztő. */
+.markdown-field { max-height: 40vh; overflow: auto; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; cursor: text; }
+.markdown-field:hover, .markdown-field:focus-visible { border-color: var(--line); outline: 0; }
+.markdown-field.is-editing { padding: 0; overflow: visible; border: 0; }
+.markdown-field .md-github { font-size: 13px; }
+.markdown-field-source { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root[data-display="dark"] .source-editor { background-color: var(--panel-surface); border-color: var(--line); }
 
 /* Színválasztó: közvetlen szín (rendszer színválasztó + #hex), a 0. szín (vászonszín) jelölése. */

@@ -29,7 +29,8 @@ private let at = Point(x: 0, y: 0)
     #expect(svg.contains(">Fejléc</text>") && svg.contains(">1500</text>") && svg.contains(">sima szöveg</text>"))
     #expect(svg.contains("<image href=\"/api/attachment/projekt/lap?inline=1&amp;name=kep%2Epng\""))
     // A .md a GitHub-nézet rajzával (githubMarkdownSVG: darabonként tspan), a megjegyzés a régi markdownSVG-vel.
-    #expect(svg.contains(">Cím</tspan>") && svg.contains(">Alatta</text>") && svg.contains(">félkövér</tspan>"))
+    // A megjegyzés (itt a grafikoné) sima szöveg: a markdown-jelek változatlanul látszanak.
+    #expect(svg.contains(">Cím</tspan>") && svg.contains(">Alatta</text>") && svg.contains(">Megjegyzés **félkövér**</text>"))
     // Az ikonok a fájlba ágyazva (nem a szerver /icons.svg-jére hivatkozva).
     #expect(!svg.contains("/icons.svg#") && svg.contains("<symbol id=\"package\""))
     // A grafikon kirajzolva (oszlopok a paletta első színével).

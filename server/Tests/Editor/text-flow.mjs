@@ -4,11 +4,9 @@
 // Futtatás a server/ mappából, Node 22+. A fixture újraírása (ha a tördelés szándékosan változott): --write.
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
-import {runInThisContext} from "node:vm";
 
-globalThis.self = globalThis;
-runInThisContext(readFileSync("Public/vendor/commonmark.js", "utf8"));
-const {canvasMarkdown} = await import("../../Public/canvas-markdown.js");
+// A konténer szövegének blokkjai a tesztkészletből (a szerver canvasMarkdown-ja írja: RenderingTests.swift
+// textFlowMatchesSharedFixtures, THINKNODES_WRITE_FIXTURES=1); a böngészőben nincs markdown-elemző.
 const {labelLayout} = await import("../../Public/geometry.js");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
@@ -32,21 +30,24 @@ const setups = {
   "szöveg nem fér ki": [box("kontener", 0, 0, 520, 300, {text, container: true, align: "left", vAlign: "top"}), box("a", 120, -60, 200, 120, {parent: "kontener"})],
 };
 
-function lines(nodes) {
+function lines(nodes, blocks) {
   const [owner, ...inner] = decodeWorksheet({nodes}).nodes;
   const obstacles = owner.textFlow === false ? [] : inner.map(node => ({x: node.position.x - owner.position.x,
     y: node.position.y - owner.position.y, width: node.width, height: node.height}));
   const round = value => Math.round(value * 1000) / 1000;
-  return labelLayout(owner, canvasMarkdown(owner.text), obstacles).lines.map(line => ({text: line.text, x: round(line.x), y: round(line.y), anchor: line.anchor}));
+  return labelLayout(owner, blocks ?? [], obstacles).lines.map(line => ({text: line.text, x: round(line.x), y: round(line.y), anchor: line.anchor}));
 }
 
 const fixture = "Tests/Fixtures/text-flow.json";
 if (process.argv.includes("--write")) {
-  writeFileSync(fixture, JSON.stringify(Object.entries(setups).map(([name, nodes]) => ({name, nodes, lines: lines(nodes)})), null, 1) + "\n");
+  // A blokkok a meglévő tesztkészletből maradnak (új esetnél előbb a Swift-teszt írja: THINKNODES_WRITE_FIXTURES=1).
+  const known = new Map(JSON.parse(readFileSync(fixture, "utf8")).map(item => [item.name, item.blocks]));
+  writeFileSync(fixture, JSON.stringify(Object.entries(setups).map(([name, nodes]) => ({name, nodes, blocks: known.get(name) ?? [],
+    lines: lines(nodes, known.get(name))})), null, 1) + "\n");
   console.log("Fixture újraírva: " + fixture);
 } else {
   const cases = JSON.parse(readFileSync(fixture, "utf8"));
   assert.equal(cases.length, Object.keys(setups).length, "a fixture és az esetek száma eltér (--write)");
-  for (const {name, nodes, lines: expected} of cases) assert.deepStrictEqual(lines(nodes), expected, "Eltérés: " + name);
+  for (const {name, nodes, blocks, lines: expected} of cases) assert.deepStrictEqual(lines(nodes, blocks), expected, "Eltérés: " + name);
   passed("Passed text flow parity (" + cases.length + " cases).");
 }

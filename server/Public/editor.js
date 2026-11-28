@@ -15,7 +15,6 @@ import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {canvasMarkdown, canvasMarkdownAvailable} from "./canvas-markdown.js?v=2";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
@@ -32,6 +31,7 @@ import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {attachScrollbars, detachScrollbars} from "./scrollbar-drag.js";
 import {highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=2";
+import {sourceEditor} from "./source-editor.js";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
@@ -322,10 +322,10 @@ function parseCSV(source, separator = ",") {
   return rows.filter(r => !(r.length === 1 && r[0] === ""));
 }
 
+// GitHub-nézet (Rendering.swift githubMarkdownHTML, app.css .md-github): a szerver adja a HTML-t. `breaks`: a sima sortörés
+// új sor (a lap leírása, a doboz szövegének buboréksúgója); nélküle a GitHub fájlnézetének szabálya (.md fájldoboz).
 const FormattedText = {
-  // `lines`: a forrás sorai pontosan (Rendering.swift markdownHTML exactLines, app.css .md-lines).
-  // `github`: GitHub-nézet (.md fájldoboz; Rendering.swift githubMarkdownHTML, app.css .md-github).
-  props: {source: String, justified: Boolean, lines: Boolean, github: Boolean},
+  props: {source: String, justified: Boolean, breaks: Boolean},
   setup(props) {
     const html = ref(""), error = ref("");
     watch(() => props.source, (source, _, cleanup) => {
@@ -335,14 +335,45 @@ const FormattedText = {
       const timer = setTimeout(async () => {
         try {
           const response = await checked(await fetch("/api/text", {method: "POST", signal: controller.signal,
-            headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify(props.github ? {text: source, github: true} : props.lines ? {text: source, lines: true} : {text: source})}));
+            headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: source, breaks: props.breaks})}));
           const rendered = await response.text();
           if (!controller.signal.aborted) html.value = rendered;
         } catch (failure) { if (!controller.signal.aborted) error.value = failure.message; }
       }, 80);
       cleanup(() => { clearTimeout(timer); controller.abort(); });
     }, {immediate: true});
-    return () => error.value ? h("p", {class: "error"}, error.value) : h("div", {class: ["formatted-text", {"justified-text": props.justified, "md-lines": props.lines, "md-github": props.github}], innerHTML: html.value});
+    return () => error.value ? h("p", {class: "error"}, error.value) : h("div", {class: ["formatted-text md-github", {"justified-text": props.justified}], innerHTML: html.value});
+  },
+};
+
+// Markdown mező a tulajdonságpanelen (a lap leírása): úgy viselkedik, mint a doboz szövege. Nyugalomban formázott
+// (GitHub-nézet), a „Markdown forrásnézetben” beállításnál színezett nyers szöveg; kattintásra a helyén szerkeszthető
+// forrásnézet (Public/source-editor.js, egy rétegben), kilépéskor (jóváhagyás: fókuszvesztés vagy Esc) újra formázott.
+// A szerkesztő gyorsbillentyűi és beillesztése a mezőn belül nem futnak (az események itt megállnak).
+const MarkdownField = {
+  props: {value: String, label: String, placeholder: String, source: Boolean, justified: Boolean},
+  emits: ["change"],
+  setup(props, {emit}) {
+    const editing = ref(false);
+    const stop = event => event.stopPropagation();
+    const begin = () => { editing.value = true; };
+    return () => editing.value
+      ? h("div", {key: "edit", class: "markdown-field is-editing", onKeydown: stop, onPaste: stop, onCut: stop, onCopy: stop, onDrop: stop,
+          onVnodeMounted: ({el}) => {
+            const editor = sourceEditor({value: props.value ?? "", label: props.label, rows: 4, maxLength: 100000});
+            editor.addEventListener("input", () => emit("change", editor.value));
+            editor.addEventListener("focusout", () => { editing.value = false; });
+            editor.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); editor.blur(); } });
+            el.append(editor);
+            editor.focus();
+            editor.setSelectionRange(editor.value.length);
+          }})
+      : h("div", {key: "view", class: ["markdown-field", {"is-empty": !props.value}], tabindex: 0, role: "button",
+          "aria-label": props.label + " szerkesztése", title: "Kattints a szerkesztéshez", onClick: begin,
+          onKeydown: event => { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); begin(); } }},
+          !props.value ? h("span", {class: "muted"}, props.placeholder)
+            : props.source ? h("pre", {class: "md-source markdown-field-source", innerHTML: highlightHTML(props.value, "md")})
+            : h(FormattedText, {source: props.value, justified: props.justified, breaks: true}));
   },
 };
 
@@ -1831,19 +1862,13 @@ createApp({
     }
 
     watch(textSources, (sources, _, onCleanup) => {
-      // A markdown-feldolgozás helyben, szinkron fut (commonmark.js, Public/canvas-markdown.js): a szöveg még ugyanabban
-      // a képkockában megjelenik, kérés nélkül. Ha a commonmark.js nem töltődött be, a szerver dolgozza fel (régi út).
-      if (canvasMarkdownAvailable()) {
-        const current = new Set(sources);
-        const updated = new Map([...canvasText.value].filter(([source]) => current.has(source)));
-        for (const source of sources) if (!updated.has(source)) updated.set(source, canvasMarkdown(source));
-        canvasText.value = updated;
-        return;
-      }
+      // A dobozok szövegének blokkjait a szerver adja (CanvasMarkdown.swift canvasMarkdown, a GitHub motorja, cmark-gfm),
+      // kötegben; a böngészőben nincs külön markdown-elemző. Amíg az új blokkok nem érkeznek meg, a doboz az utolsó ismert
+      // szövegét mutatja (lastBlocksById).
       const controller = new AbortController();
       const timer = setTimeout(() => loadCanvasText(sources, controller.signal).catch(error => {
         if (!controller.signal.aborted) problem.value = error.message;
-      }), 80);
+      }), 20);
       onCleanup(() => {
         clearTimeout(timer);
         controller.abort();
@@ -5555,9 +5580,11 @@ createApp({
       return h("div", {class: "node-chart", innerHTML: html});
     }
     // A grafikon doboza: középen a rajz, alatta a megjegyzés (Rendering.swift chartBox).
+    // Megjegyzése van: fájl-, előnézetes és grafikondoboz (Rendering.swift Idea.hasComment).
+    const hasComment = node => !!node.file || node.type === "preview" || node.type === "chart";
     function renderChartBox(node) {
       const comment = node.text?.trim()
-        ? h("footer", {class: "node-comment align-" + (node.alignment ?? "center")}, [h(FormattedText, {source: visibleComment(node)})]) : null;
+        ? h("footer", {class: "node-comment plain-comment align-" + (node.alignment ?? "center")}, visibleComment(node)) : null;
       return h("foreignObject", {class: "node-file-frame", x: -node.width / 2, y: -node.height / 2, width: node.width,
         height: node.height + (comment ? belowSpace : 0)}, [
         h("div", {class: "node-file-stack", style: {color: paint(node.textColor, 1)}}, [
@@ -5874,7 +5901,7 @@ createApp({
         return h("pre", {class: "node-code"}, [html ? h("code", {key: "colour", innerHTML: html}) : h("code", {key: "plain"}, preview)]);
       }
       if ((ext === "md" || ext === "markdown") && markdownSource.value) return h("pre", {key: "md-source", class: "node-plain md-source", innerHTML: highlightHTML(preview, "md")});
-      if (ext === "md" || ext === "markdown") return h(FormattedText, {source: preview, justified: node.justified, github: true});
+      if (ext === "md" || ext === "markdown") return h(FormattedText, {source: preview, justified: node.justified});
       return h("pre", {class: ["node-plain", {"justified-text": node.justified}]}, preview);
     }
 
@@ -5909,9 +5936,9 @@ createApp({
         ]);
       }
       // A megjegyzés a legegyszerűbb formában: egy sor, formázás nélkül; a CSS rövidíti „…”-tal (Rendering.swift plainComment).
-      // Text a doboz alatt: markdown formázott (összecsukva első sor + „…”).
+      // Megjegyzés a doboz alatt: sima szöveg, a sortörések megmaradnak (összecsukva első sor + „…”).
       const comment = node.text?.trim()
-        ? h("footer", {class: "node-comment align-" + (node.alignment ?? "center")}, [h(FormattedText, {source: visibleComment(node)})]) : null;
+        ? h("footer", {class: "node-comment plain-comment align-" + (node.alignment ?? "center")}, visibleComment(node)) : null;
       const marker = node.link ? h("p", {class: "node-link-caption", "data-link-kind": node.link.kind,
         onPointerdown: e => { if (!e.altKey && !e.ctrlKey) e.stopPropagation(); },
         onClick: e => { e.stopPropagation(); if (destination) followBoxLink(destination); }},
@@ -6123,12 +6150,12 @@ createApp({
             // Forrásnézet: a szakasz a színezés osztályával (app.css .md-source).
             if (run.kind) return h("tspan", {class: "hl-" + run.kind}, run.text);
             const format = run.format || {};
-            if (!format.bold && !format.italic && !format.code && !format.link) return run.text;
+            if (!format.bold && !format.italic && !format.code && !format.link && !format.strike) return run.text;
             return h("tspan", {"font-weight": format.bold ? (strong ? 900 : 700) : undefined,
               "font-size": format.bold && strong ? line.size * 1.1 : undefined,
               "font-style": format.italic ? "italic" : undefined, "font-family": format.code ? "monospace" : undefined,
               "xml:space": format.code ? "preserve" : undefined,
-              "text-decoration": format.link ? "underline" : undefined}, run.text);
+              "text-decoration": [format.link && "underline", format.strike && "line-through"].filter(Boolean).join(" ") || undefined}, run.text);
           })))) : null;
       // A doboz neve a doboz fölött (geometry.js nameLayout); szerkesztéskor helyette a szerkeszthető felirat.
       const boxName = node.type === "box" ? (nameEdit.value === node.id ? renderBoxNameEdit(node, drawn) : renderBoxName(node, drawn)) : null;
@@ -6181,9 +6208,14 @@ createApp({
           // Buboréksúgó: túl hosszú doboz-szöveg, illetve összecsukott többsoros megjegyzés (fájl- és előnézetes doboz).
           const tooltip = node.file || node.type === "preview" || node.type === "chart" ? commentCollapsed(node) : isBox(node) && layout.overflow;
           if (!gesture.value && tooltip && node.text && tableEdit.value?.id !== node.id) showTooltip(event, async signal => {
+            // A megjegyzés sima szöveg (nincs szerveroldali feldolgozás); a doboz szövege formázott markdown.
+            if (hasComment(node)) {
+              const html = '<div class="plain-comment">' + plainHTML(node.text) + "</div>";
+              return node.uppercase ? '<div class="is-uppercase">' + html + "</div>" : html;
+            }
             const result = await checked(await fetch("/api/text", {method: "POST", signal,
-              headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: node.text})}));
-            const html = await result.text();
+              headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: node.text, breaks: true})}));
+            const html = '<div class="md-github">' + await result.text() + "</div>";
             return node.uppercase ? '<div class="is-uppercase">' + html + "</div>" : html;
           }, node.justified, {background: surfaceColor(node), color: paint(node.textColor, 1)}, node.alignment ?? "center");
         },
@@ -6242,7 +6274,7 @@ createApp({
           // Kikapcsolt előnézetnél (staticPreview) a szöveg a dobozban van, alatta nem ismétlődik (Rendering.swift noteBelow).
           node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && node.text?.trim() ? h("foreignObject", {x: -drawn.width/2, y: drawn.height/2, width: drawn.width, height: 4000,
             "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: paint(node.textColor, 1)}}, [
-              h("footer", {class: "node-comment align-" + (node.alignment ?? "center")}, [h(FormattedText, {source: visibleComment(node)})])])]) : null,
+              h("footer", {class: "node-comment plain-comment align-" + (node.alignment ?? "center")}, visibleComment(node))])]) : null,
         ]),
         terminal() ? peerFrame : null,
         ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)
@@ -7394,8 +7426,9 @@ createApp({
         h("input", {ref: attachmentInput, type: "file", multiple: true, hidden: true,
           onChange: uploadAttachments}),
         group("Cím", [input(sheet.title, value => updateItem(sheet, "title", value), {"aria-label": "Cím", maxlength: 120})]),
-        // Üresen egysoros (mint a cím), a szöveghez igazodva legfeljebb 4 sorig nő; kézzel bármekkorára húzható.
-        group("Leírás", [markdownEditor(sheet.text ?? "", value => updateItem(sheet, "text", value), 7, "Leírás", false, {empty: 1, max: 4})]),
+        // A lap leírása (a megtekintőben a vászon alatt, GitHub-nézetben): formázva látszik, kattintásra a helyén szerkeszthető.
+        group("Leírás", [h(MarkdownField, {value: sheet.text ?? "", label: "Leírás", placeholder: "Leírás hozzáadása…", source: markdownSource.value,
+          justified: sheet.textJustified === true, onChange: value => updateItem(sheet, "text", value)})]),
         h("div", {class: "property-inline file-actions"}, [
           button("Megjelenés", () => { appearanceOpen.value = !appearanceOpen.value; if (appearanceOpen.value) loadPreviewImages(); },
             {symbol: "settings", "aria-pressed": appearanceOpen.value, title: "Téma, paletta, háttérszín, rácsköz, előnézeti kép"}),

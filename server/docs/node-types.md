@@ -80,7 +80,7 @@ A mai tulajdonságpanelekből kigyűjtve. Minden képesség egy panelelem és a 
 | `link` | Hivatkozás: fajta (külső cím / munkalap / .web mappa), cél, megnyitás; hivatkozásjel és fajtafüggő megjelenés a dobozon |
 | `children` | Konténer: tartalmazhat dobozt, tartalom rögzítése |
 | `file` | Fájlnév szerkesztése, megjelenítése, letöltés |
-| `comment` | Megjegyzés: **mindig a doboz alján**, minden típusnál egyformán. Markdown; panelen balra / középre / jobbra igazítás és elrejtés gomb |
+| `comment` | Megjegyzés: **mindig a doboz alján**, minden típusnál egyformán. Sima szöveg (2026-11-28 óta nem markdown; a sortörések megmaradnak); panelen balra / középre / jobbra igazítás és elrejtés gomb |
 | `alpha` | Kép átlátszósága és háttérszíne |
 | `player` | Lejátszó |
 | `stroke` | Vonal: szín, vastagság, típus, megjelenés, animáció, nyilak, felirat |
@@ -204,6 +204,10 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   Színek a kódszínezés kategóriáiból: halvány formázó jelek, címsor, lista- és idézetjel, kiemelt szöveg, kód, link
   szövege, cím; ismert nyelvű kódblokk (json, css, js, swift, html) a saját színezőjével. A doboz szövege a megjelenítés
   helyén és sorkörbefuttatásával marad (`editLabelLayout` `source` módja), csak a betű egyenközű.
+- A doboz saját szövege a vásznon (2026-11-29): a blokkokat a szerver adja (`CanvasMarkdown.swift canvasMarkdown`, cmark-gfm a
+  GFM-kiterjesztésekkel, ugyanaz az elemző, mint a GitHub-nézeté); a szerkesztő kötegben kéri (`POST /api/text/canvas`), a
+  böngészőben nincs markdown-elemző (a commonmark.js és a `Public/canvas-markdown.js` megszűnt). Az SVG-sorok miatt: áthúzás
+  `line-through`-ként, feladatlista ☐ / ☑, táblázat soronként (`│`, fejléc félkövér), lábjegyzet `[n]`, nyers HTML nélkül.
 - GitHub-nézet (2026-11-28, 3. lépés): a `.md` fájldoboz a szerkesztőben (`POST /api/text` `github: true`) és a megtekintőben
   (`fileTextHTML`) a `githubMarkdownHTML` (Rendering.swift) kimenetét mutatja: cmark-gfm a `table`, `strikethrough`,
   `autolink`, `tagfilter`, `tasklist` kiterjesztéssel és lábjegyzettel, a GitHub fájlnézetének szabályai szerint (a sima
@@ -212,7 +216,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   szövegszínéből keverve). A letöltött SVG, az előnézet és a főoldali kártya ugyanezt tiszta SVG-ként rajzolja
   (StaticBoxes.swift `githubMarkdownSVG`, ugyanaz a cmark-gfm elemzés a `gitHubDocument`-tel; a betűszélesség becsült):
   címsorvonal, listajelek szint szerint, feladatlista-négyzet, idézetsáv, kódblokk háttérrel és kódszínekkel, táblázat
-  kerettel, igazítással és sávozással, lábjegyzet. Kép helyén az alt szöveg; füzetlap papíron a régi `markdownLayout`.
+  kerettel, igazítással és sávozással, lábjegyzet. Kép helyén az alt szöveg; füzetlap papíron is ez (a régi `markdownLayout` megszűnt).
 - Megjelenítés forrásnézetben (2026-11-28, 2. lépés): a „Rács és megjelenítés” csoport „Markdown forrásnézetben” kapcsolója
   (fiókhoz mentve: `UserPreferences.markdownView = "source"`) a szerkesztésen kívül is így mutatja a doboz szövegét és a
   `.md` fájlt – csak az adott felhasználó saját szerkesztőjében. A megtekintő, az előnézet, a főoldali kártya és a
@@ -230,7 +234,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
    - `csv` (`base: text`): táblázatként jelenik meg (olvasó nézetben legfeljebb 1000 sor × 60 oszlop). „Tartalom a dobozhoz”
      (`contentFit`, mint a táblázatnál): a szerkesztő táblázatdokumentuma arányosan a dobozhoz skálázva (`editor.js fitDocument`,
      `Rendering.swift csvGridDocument`).
-3. **Fejléc és megjegyzés:** felül a fájlnév (elrejthető), nincs külön cím. Alul megjegyzés: markdown,
+3. **Fejléc és megjegyzés:** felül a fájlnév (elrejthető), nincs külön cím. Alul megjegyzés: sima szöveg (2026-11-28 előtt markdown),
    balra / középre / jobbra igazítható, elrejthető.
 4. **Egy forrás, mentés:** egy dobozt egyszerre csak egy felhasználó foghat és szerkeszthet (a kijelölés zárol),
    így nincs szerkesztési ütközés. A szöveg a fájlban van, a panelen szerkesztve automatikusan oda mentődik;
@@ -564,13 +568,15 @@ Csomópont: vonalak találkozási pontja.
 A munkalap maga (jobb alsó nyíllal nyíló panel).
 
 **Mai állapot:**
-- Panel: Cím (egysoros, 120 karakter) → Szöveg (a munkalap leírása, a megtekintőben a vászon alatt) →
+- Panel: Cím (egysoros, 120 karakter) → Szöveg (a munkalap leírása, a megtekintőben a vászon alatt GitHub-nézetben, a sima
+  sortörés új sor; a panelen formázva látszik, kattintásra a helyén forrásnézetben szerkeszthető, kilépéskor újra formázott,
+  a „Markdown forrásnézetben” beállításnál színezett nyers szöveg – editor.js `MarkdownField`) →
   Megjelenés (téma, paletta) → Előnézeti kép (alapból a munkalap SVG-je) → Háttér (szín) → Fájl feltöltése gomb.
 - A rácsköz (`gridSpacing`) a modellben megvan, de a panelen nem állítható (alapból 32).
 
 **Döntések (elfogadva):**
 1. **Cím:** marad egysoros – ez a munkalap neve (fejléc, útvonal, listák), nem dobozszöveg.
-2. **Leírás:** a `text` képesség markdown szerkesztője és formázógombjai, tipográfia nélkül.
+2. **Leírás:** a `text` képesség markdown mezője (`MarkdownField`: formázva, kattintásra forrásszerkesztő), tipográfia nélkül.
 3. **Megjelenés csoport:** téma, paletta, háttérszín együtt.
 4. **Rács:** új mező a rácsköznek a Megjelenés csoportban.
 5. **Előnézeti kép:** marad, és a kiválasztott kép kicsiben megjelenik a panelen.

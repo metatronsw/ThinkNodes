@@ -259,7 +259,7 @@ function linkify(text) {
 // GitHub-nézet (docs/markdown-motor-terv.md; Rendering.swift githubMarkdownHTML): a szerver kötegben adja a HTML-t (táblázat,
 // áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokk, nyers HTML nélkül), a sima sortörés új sor (mint a
 // GitHub hozzászólásaiban). A kész HTML a forrás szerint tárolódik; amíg nem érkezik meg (vagy ha a kérés nem sikerül), a
-// böngésző saját CommonMark-elemzője rajzol.
+// szöveg nyersen, a sortörésekkel látszik (más markdown-formázó nincs).
 const rendered = new Map(), failed = new Set(), waiting = new Set();
 let renderTimer = null;
 function requestRendering(source) {
@@ -291,10 +291,8 @@ function richText(source) {
   if (rendered.has(source)) box.innerHTML = rendered.get(source);
   else {
     requestRendering(source);
-    if (window.commonmark) {
-      const parsed = new commonmark.Parser().parse(source);
-      box.innerHTML = new commonmark.HtmlRenderer({safe: true, softbreak: "<br>"}).render(parsed);
-    } else box.textContent = source;
+    box.classList.add("plain-comment");
+    box.textContent = source;
   }
   for (const a of box.querySelectorAll("a")) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
   const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, {acceptNode: node =>

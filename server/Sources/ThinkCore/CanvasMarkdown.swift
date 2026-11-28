@@ -1,11 +1,14 @@
 import Foundation
 import cmark_gfm
+import cmark_gfm_extensions
 
 package struct MarkdownFormat: Codable, Equatable, Sendable {
     var bold = false
     var italic = false
     var code = false
     package var link = false
+    /// Áthúzás (`~~…~~`); csak akkor kerül a JSON-ba, ha igaz.
+    var strike: Bool? = nil
 }
 
 package struct MarkdownRun: Codable, Sendable {
@@ -28,14 +31,14 @@ package struct MarkdownBlock: Codable, Sendable {
     var blankLines: Int? = nil
 }
 
-/// - Parameter listEnds: a lista vége (a cmark szerint a záró üres sorral együtt) is lezárja az előző blokkot – a .md
-///   fájldoboz HTML-jének (markdownHTML exactLines, markdownGaps) üres sorai így egyeznek (StaticBoxes.swift).
-package func canvasMarkdown(_ source: String, limit: Int = 10_000, listEnds: Bool = false) -> [MarkdownBlock] {
+/// A doboz szövegének blokkjai a vászonhoz (editor.js labelLayout, Rendering.swift ideaDrawing, StaticBoxes): a GitHub motorja
+/// (cmark-gfm a GFM-kiterjesztésekkel, `gitHubDocument`) – ugyanaz az elemző, mint a GitHub-nézeté; régi, külön markdown-
+/// formázó nincs. A szerkesztő a blokkokat a szervertől kéri (`POST /api/text/canvas`). A vászon SVG-sorai csak bekezdést,
+/// címsort, kódot és idézetet ismernek: a táblázat sorai egyszerű szövegsorok (`│` választja el a cellákat, a fejléc félkövér),
+/// a feladatlista jele ☐ / ☑, a lábjegyzet-hivatkozás `[n]`, a lábjegyzetek a végén; nyers HTML nem kerül át.
+package func canvasMarkdown(_ source: String, limit: Int = 10_000) -> [MarkdownBlock] {
     let preview = String(source.prefix(limit))
-    return preview.withCString { bytes in
-        guard let document = cmark_parse_document(bytes, preview.utf8.count, CMARK_OPT_DEFAULT) else { return [] }
-        defer { cmark_node_free(document) }
-
+    return gitHubDocument(preview) { document, _, _ -> [MarkdownBlock] in
         func children(_ node: UnsafeMutablePointer<cmark_node>, _ visit: (UnsafeMutablePointer<cmark_node>) -> Void) {
             var child = cmark_node_first_child(node)
             while let current = child {
@@ -69,13 +72,25 @@ package func canvasMarkdown(_ source: String, limit: Int = 10_000, listEnds: Boo
             case CMARK_NODE_STRONG: format.bold = true
             case CMARK_NODE_EMPH: format.italic = true
             case CMARK_NODE_LINK: format.link = true
-            default: break
+            case CMARK_NODE_HTML_INLINE: return
+            case CMARK_NODE_FOOTNOTE_REFERENCE:
+                runs.append(MarkdownRun(text: "[\(footnote(literal(node)))]", format: format))
+                return
+            default:
+                if String(cString: cmark_node_get_type_string(node)) == "strikethrough" { format.strike = true }
             }
             children(node) { inline($0, format: format, depth: depth + 1, runs: &runs) }
         }
 
         var blocks: [MarkdownBlock] = []
         var previousEnd = 0
+        // A lábjegyzetek sorszáma a hivatkozás sorrendjében.
+        var footnotes: [String: Int] = [:]
+        func footnote(_ label: String) -> Int {
+            if let number = footnotes[label] { return number }
+            footnotes[label] = footnotes.count + 1
+            return footnotes.count
+        }
         // Az új blokk elé beírja, hány üres sor volt a forrásban az előző blokk vége óta.
         func place(_ node: UnsafeMutablePointer<cmark_node>, _ item: MarkdownBlock) {
             var item = item
@@ -109,19 +124,44 @@ package func canvasMarkdown(_ source: String, limit: Int = 10_000, listEnds: Boo
                     let first = blocks.count
                     block(item, depth: depth + 1, quote: quote, list: list + 1)
                     if first < blocks.count {
-                        blocks[first].runs.insert(MarkdownRun(text: ordered ? "\(index). " : "• "), at: 0)
+                        // Feladatlista: ☐ / ☑ a pötty helyett.
+                        let task = String(cString: cmark_node_get_type_string(item)) == "tasklist"
+                        let marker = task ? (cmark_gfm_extensions_get_tasklist_item_checked(item) ? "☑ " : "☐ ") : ordered ? "\(index). " : "• "
+                        blocks[first].runs.insert(MarkdownRun(text: marker), at: 0)
                     }
                     index += 1
                 }
-                if listEnds { previousEnd = max(previousEnd, Int(cmark_node_get_end_line(node))) }
+            case CMARK_NODE_HTML_BLOCK:
+                return
+            case CMARK_NODE_FOOTNOTE_DEFINITION:
+                let first = blocks.count
+                children(node) { block($0, depth: depth + 1, quote: quote, list: list) }
+                if first < blocks.count { blocks[first].runs.insert(MarkdownRun(text: "[\(footnote(literal(node)))] "), at: 0) }
             default:
+                if String(cString: cmark_node_get_type_string(node)) == "table" {
+                    // Táblázat: soronként egy szövegsor, a cellák között `│`, a fejléc félkövér.
+                    var firstRow = true
+                    children(node) { row in
+                        let header = cmark_gfm_extensions_get_table_row_is_header(row) != 0
+                        // Az elválasztó sor (`|---|`) nem üres sor: a sorok közvetlenül egymás alatt állnak.
+                        if !firstRow { previousEnd = max(previousEnd, Int(cmark_node_get_start_line(row)) - 1) }
+                        firstRow = false
+                        var runs: [MarkdownRun] = [], first = true
+                        children(row) { cell in
+                            if !first { runs.append(MarkdownRun(text: " │ ")) }
+                            first = false
+                            inline(cell, format: MarkdownFormat(bold: header), depth: 0, runs: &runs)
+                        }
+                        place(row, MarkdownBlock(kind: quote ? .quote : .body, runs: runs, indent: list > 0 ? list : nil))
+                    }
+                    return
+                }
                 children(node) { block($0, depth: depth + 1, quote: quote || type == CMARK_NODE_BLOCK_QUOTE, list: list) }
             }
         }
 
         block(document, depth: 0)
-        // A szomszédos, azonos formázású darabok összevonva: a CommonMark-feldolgozók eltérően darabolhatják a
-        // szöveget, így a kimenet egyértelmű, és egyezik a kliens (Public/canvas-markdown.js) kimenetével.
+        // A szomszédos, azonos formázású darabok összevonva: így a kimenet egyértelmű (a szöveg darabolása az elemzőn múlik).
         return blocks.map { block in
             var block = block
             var merged: [MarkdownRun] = []
@@ -132,7 +172,7 @@ package func canvasMarkdown(_ source: String, limit: Int = 10_000, listEnds: Boo
             block.runs = merged
             return block
         }
-    }
+    } ?? []
 }
 
 func wrapMarkdown(_ runs: [MarkdownRun], columns: Int, preformatted: Bool = false) -> [(pieces: [MarkdownRun], wrapped: Bool)] {

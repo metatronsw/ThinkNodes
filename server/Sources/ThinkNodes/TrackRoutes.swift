@@ -180,8 +180,7 @@ final class TrackLive: @unchecked Sendable {
                 <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
                   <noscript>A naplóhoz JavaScript szükséges.</noscript>
                 </main>
-                <script defer src="/vendor/commonmark.js"></script>
-                <script type="module" src="/log.js?v=11"></script>
+                <script type="module" src="/log.js?v=12"></script>
                 """)
         }
 

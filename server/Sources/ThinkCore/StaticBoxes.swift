@@ -8,7 +8,7 @@ import cmark_gfm_extensions
 // Önálló SVG (letöltés, előnézet, főoldali kártya): a fájldobozok, a grafikon és a megjegyzések tiszta SVG-ként
 // (`<text>`, `<rect>`, `<image>`, `<clipPath>`), foreignObject és stíluslap nélkül. Így minden SVG-olvasó (böngésző
 // `<img>`-ként is, librsvg, Inkscape, Figma) ugyanazt rajzolja. A méretek és színek a szerkesztő CSS-ének párjai
-// (Public/app.css: .node-file, .node-note, .tn-table, .node-csv, .md-lines, .node-comment, .node-audio, .node-document;
+// (Public/app.css: .node-file, .node-note, .tn-table, .node-csv, .md-github, .node-comment, .node-audio, .node-document;
 // Public/chart.js). A betűszélességet becsüljük (letterWidth), így a „…”-os rövidítés helye egy-két betűvel eltérhet.
 // A megtekintő (interaktív) oldal továbbra is a HTML-es változatot kapja (Rendering.swift fileBox, chartBox).
 
@@ -116,7 +116,8 @@ private func svgText(_ runs: [MarkdownRun], x: Double, y: Double, size: Double, 
         if run.format.bold && weight < 700 { attributes += " font-weight=\"700\"" }
         if run.format.italic { attributes += " font-style=\"italic\"" }
         if run.format.code && family != staticMono { attributes += " font-family=\"\(staticMono)\"" }
-        if run.format.link { attributes += " text-decoration=\"underline\"" }
+        let decoration = [run.format.link ? "underline" : nil, run.format.strike == true ? "line-through" : nil].compactMap { $0 }
+        if !decoration.isEmpty { attributes += " text-decoration=\"\(decoration.joined(separator: " "))\"" }
         return attributes.isEmpty ? escaped(run.text) : "<tspan\(attributes)>\(escaped(run.text))</tspan>"
     }.joined()
     let anchorAttribute = anchor == "start" ? "" : " text-anchor=\"\(anchor)\""
@@ -156,114 +157,29 @@ private func fitted(_ text: String, size: Double, available: Double, weight: Int
 
 private func measured(_ text: String, size: Double, weight: Int = 400) -> Double { sansWidth(text, size: size, weight: weight) }
 
-/// Markdown-sor a kirajzoláshoz: a sor a blokk bal szélétől `indent`-re, a lista jele elé kerül.
+/// Sima szöveg egy sora a kirajzoláshoz (a doboz megjegyzése).
 private struct StaticLine {
     var runs: [MarkdownRun]
     var size: Double
-    var weight: Int
     var top: Double
     var height: Double
-    var indent: Double
-    var width: Double
-    var marker: String?
-    var code = false
-    var rule = false
-    var codeBlock: (top: Double, height: Double)? = nil
-    /// Betűköz em-ben (app.css: h1 −0,038, h2 −0,02).
-    var tracking = 0.0
 }
 
-/// A markdown blokkjai sorokra tördelve (megjegyzés, .md fájl). `lineHeight`: a sormagasság az alapméretre;
-/// `blockGap`: a blokkok közötti térköz (megjegyzés: .35em; .md: 0, csak a forrás üres sorai).
-private func markdownLayout(_ source: String, width: Double, size: Double, lineHeight: (Double) -> Double, blockGap: Double,
-                            blankLine: Double, headingScale: (Int) -> Double, codePadding: Double, maxHeight: Double = .infinity,
-                            listEnds: Bool = false) -> (lines: [StaticLine], height: Double) {
-    var lines: [StaticLine] = [], cursor = 0.0, first = true
-    for block in canvasMarkdown(source, limit: 400_000, listEnds: listEnds) {
-        if cursor > maxHeight { break }
-        let blank = Double(block.blankLines ?? 0)
-        if !first { cursor += blockGap + max(0, blank - (blockGap > 0 ? 1 : 0)) * blankLine } else { cursor += blank * blankLine }
-        first = false
-        let heading = block.kind == .heading
-        let fontSize = heading ? size * headingScale(block.level ?? 3) : size
-        let weight = heading ? 700 : 400
-        let depth = Double(block.indent ?? 0)
-        var indent = depth * 40 + (block.kind == .quote ? 40 : 0)
-        var runs = block.runs
-        var marker: String?
-        if block.indent != nil, let head = runs.first {
-            let text = head.text
-            if text.hasPrefix("• ") { marker = "•"; runs[0].text = String(text.dropFirst(2)) }
-            else if let dot = text.firstIndex(of: "."), text[..<dot].allSatisfy(\.isNumber), text[text.index(after: dot)...].hasPrefix(" ") {
-                marker = String(text[...dot]); runs[0].text = String(text[text.index(dot, offsetBy: 2)...])
-            }
-        }
-        if block.kind == .quote, runs.first?.text.hasPrefix("› ") == true { runs[0].text = String(runs[0].text.dropFirst(2)) }
-        let rule = block.kind == .body && runs.count == 1 && runs[0].text == "────"
-        let code = block.kind == .code
-        if code { indent += codePadding }
-        let step = lineHeight(fontSize)
-        let measure = { (letter: Character, format: MarkdownFormat?) -> Double in
-            format?.code == true ? fontSize * monoAdvance : sansLetter(letter, weight: format?.bold == true ? 700 : weight) * fontSize
-        }
-        let codeTop = cursor
-        if code { cursor += codePadding }
-        let rows = rule ? [(pieces: runs, wrapped: false, width: 0.0)]
-            : wrapMarkdown(runs, limit: max(10, width - indent - (code ? codePadding : 0)), preformatted: code, width: code ? { _, _ in fontSize * monoAdvance } : measure)
-        for (index, row) in rows.enumerated() {
-            // A szavak közti szóköz a kódrészlet része, ha mindkét oldalán kód áll (a böngésző egyenközűen rajzolja).
-            var pieces = row.pieces
-            for at in pieces.indices.dropFirst().dropLast() where !pieces[at].format.code && pieces[at].text.allSatisfy({ $0 == " " })
-                && pieces[at - 1].format.code && pieces[at + 1].format.code { pieces[at].format = pieces[at - 1].format }
-            lines.append(StaticLine(runs: pieces, size: fontSize, weight: weight, top: cursor, height: step, indent: indent,
-                                    width: row.width, marker: index == 0 ? marker : nil, code: code, rule: rule,
-                                    tracking: heading && block.level == 1 ? -0.038 : heading && block.level == 2 ? -0.02 : 0))
-            cursor += step
-            if cursor > maxHeight { break }
-        }
-        if code {
-            cursor += codePadding
-            if let last = lines.indices.last { lines[last].codeBlock = (codeTop, cursor - codeTop) }
-        }
-    }
-    return (lines, cursor)
-}
-
-/// A sorok SVG-je; `left`, `top`: a terület bal felső sarka, `width`: a szélessége; `align`: left / center / right.
-private func markdownSVG(_ lines: [StaticLine], left: Double, top: Double, width: Double, align: LabelAlignment, color: String,
-                         codeFill: String?) -> String {
-    let defaults = TextDefaults(family: staticSans, size: lines.first?.size ?? 14, color: color)
-    var output = "", texts = ""
-    for line in lines {
-        if let block = line.codeBlock, let codeFill {
-            output += "<rect x=\"\(n(left))\" y=\"\(n(top + block.top))\" width=\"\(n(width))\" height=\"\(n(block.height))\" rx=\"7\" fill=\"\(codeFill)\"/>"
-        }
-    }
-    for line in lines {
+/// Sima szövegsorok SVG-je; `left`, `top`: a terület bal felső sarka, `width`: a szélessége; `align`: left / center / right.
+private func plainLinesSVG(_ lines: [StaticLine], left: Double, top: Double, width: Double, align: LabelAlignment, color: String) -> String {
+    let defaults = TextDefaults(family: staticSans, size: lines.first?.size ?? 13, color: color)
+    var texts = ""
+    for line in lines where !line.runs.isEmpty {
         let baseline = top + line.top + line.height / 2 + line.size * 0.35
-        if line.rule {
-            let y = top + line.top + line.height / 2
-            output += "<path d=\"M\(n(left + line.indent)) \(n(y))H\(n(left + width))\" \(lineInk(color, 0.35, over: nil))/>"
-            continue
-        }
-        let available = width - line.indent
         let (x, anchor): (Double, String)
-        switch line.code || line.indent > 0 ? .left : align {
-        case .left: (x, anchor) = (left + line.indent, "start")
-        case .center: (x, anchor) = (left + line.indent + available / 2, "middle")
+        switch align {
+        case .left: (x, anchor) = (left, "start")
+        case .center: (x, anchor) = (left + width / 2, "middle")
         case .right: (x, anchor) = (left + width, "end")
         }
-        if let marker = line.marker {
-            // A felsorolás jele (disc) kör; a számozott lista jele szöveg.
-            texts += marker == "•" ? "<circle cx=\"\(n(left + line.indent - 0.85 * line.size))\" cy=\"\(n(baseline - 0.3 * line.size))\" r=\"\(n(0.17 * line.size))\" fill=\"\(escaped(color))\"/>"
-                : plainText(marker, x: left + line.indent - 0.35 * line.size, y: baseline, size: line.size, color: color, anchor: "end", defaults: defaults)
-        }
-        guard !line.runs.isEmpty else { continue }
-        texts += svgText(line.runs, x: x, y: baseline, size: line.size, color: color, weight: line.weight, anchor: anchor,
-                         family: line.code ? staticMono : staticSans,
-                         extra: line.tracking == 0 ? "" : " letter-spacing=\"\(n(line.tracking * line.size))\"", defaults: defaults)
+        texts += svgText(line.runs, x: x, y: baseline, size: line.size, color: color, anchor: anchor, defaults: defaults)
     }
-    return output + defaults.group(texts)
+    return defaults.group(texts)
 }
 
 // MARK: - GitHub-nézet (.md fájldoboz)
@@ -595,7 +511,6 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
     return (pieces.map { ($0.top, $0.bottom, "<g transform=\"\(shift)\">\($0.svg)</g>") }, y)
 }
 
-private func browserHeading(_ level: Int) -> Double { [2, 1.5, 1.17, 1, 0.83, 0.67][max(1, min(6, level)) - 1] }
 
 // MARK: - A doboz alatti rész (link, megjegyzés)
 
@@ -616,11 +531,26 @@ func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String {
         y += 18.2 + 4
     }
     if !comment.isEmpty {
-        let layout = markdownLayout(visibleComment(node), width: width, size: 13, lineHeight: { $0 * 1.35 }, blockGap: 13 * 0.35,
-                                    blankLine: 13 * 1.35 + 13 * 0.35, headingScale: browserHeading, codePadding: 0)
-        output += markdownSVG(layout.lines, left: left, top: y, width: width, align: node.alignment, color: node.textColor, codeFill: nil)
+        let layout = plainCommentLayout(visibleComment(node), width: width)
+        output += plainLinesSVG(layout.lines, left: left, top: y, width: width, align: node.alignment, color: node.textColor)
     }
     return "<g class=\"node-below\">\(output)</g>"
+}
+
+/// A megjegyzés sima szöveg (nem markdown): soronként, a doboz szélességére tördelve, 13 px-es betűvel, 1,35-ös sorközzel
+/// (app.css .node-comment.plain-comment, white-space: pre-line).
+private func plainCommentLayout(_ text: String, width: Double) -> (lines: [StaticLine], height: Double) {
+    let size = 13.0, step = size * 1.35
+    var lines: [StaticLine] = [], cursor = 0.0
+    for source in text.components(separatedBy: "\n") {
+        let runs = [MarkdownRun(text: source.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " "))]
+        let rows = wrapMarkdown(runs, limit: max(10, width), width: { letter, _ in sansLetter(letter) * size })
+        for row in rows.isEmpty ? [(pieces: [MarkdownRun](), wrapped: false, width: 0.0)] : rows {
+            lines.append(StaticLine(runs: row.pieces, size: size, top: cursor, height: step))
+            cursor += step
+        }
+    }
+    return (lines, cursor)
 }
 
 /// A doboz alatti rész magassága a kép keretéhez (link + megjegyzés).
@@ -628,8 +558,7 @@ func staticBelowHeight(_ node: Idea, includeLink: Bool) -> Double {
     let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines)
     var height = includeLink && node.link != nil ? 6 + 18.2 + 4 : 6
     if !comment.isEmpty {
-        height += markdownLayout(visibleComment(node), width: node.width, size: 13, lineHeight: { $0 * 1.35 }, blockGap: 13 * 0.35,
-                                 blankLine: 13 * 1.35 + 13 * 0.35, headingScale: browserHeading, codePadding: 0).height
+        height += plainCommentLayout(visibleComment(node), width: node.width).height
     }
     return height
 }
@@ -955,21 +884,12 @@ func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String
                                        lineHeight: step, ink: ink, from: sy - pad.top, to: sy - pad.top + box.height)
                 body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
             default:
-                if (ext == "md" || ext == "markdown") && !notebook {
-                    // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja).
+                if ext == "md" || ext == "markdown" {
+                    // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja); füzetlapon is.
                     let sy = max(0, scroll.y)
                     let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface)
                     let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
                     body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
-                } else if ext == "md" || ext == "markdown" {
-                    let size = notebook ? fontSize : 14, line = notebook ? fontSize * 1.6 : 20
-                    let sy = max(0, scroll.y)
-                    let layout = markdownLayout(preview, width: inner.width, size: size, lineHeight: { max(line, $0 * 1.2) }, blockGap: 0, blankLine: line,
-                                                headingScale: browserHeading, codePadding: notebook ? 0 : 12, maxHeight: sy + box.height, listEnds: true)
-                    let visible = layout.lines.filter { $0.top + $0.height > sy - pad.top && $0.top < sy + box.height }
-                    let codeFill = mixedColor(ink, 0.06, surface ?? "#ffffff")
-                    body = "<g transform=\"translate(0 \(n(-sy)))\">" + markdownSVG(visible, left: box.x + pad.left, top: box.y + pad.top, width: inner.width,
-                                                                                          align: .left, color: ink, codeFill: codeFill) + "</g>"
                 } else {
                     let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : 1.4)
                     let sy = max(0, scroll.y)

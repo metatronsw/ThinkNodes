@@ -1,3 +1,4 @@
+- 2026-11-29 · A doboz szövegének vászonrajza is a cmark-gfm-mel készül (szerver adja a blokkokat; áthúzás, feladatlista, táblázatsorok); a régi böngészős formázó (commonmark.js, canvas-markdown.js) törölve.
 - 2026-11-29 · NeonGlow téma törölve; a Blueprint egymódú (csak esti), egymódú témánál a szerkesztő felülete is a téma módját kapja.
 - 2026-11-28 · NCurses: új Modern paletta mai terminálszínekkel.
 - 2026-11-28 · A lap leírása GitHub-nézetben (megtekintő), a panelen formázva, kattintásra forrásszerkesztővel; a régi markdown-HTML formázó (markdownHTML, .md-lines, a Log CommonMark-tartaléka, markdownLayout) törölve, a buboréksúgó és a dobozjegyzet is GitHub-nézet.

@@ -59,7 +59,7 @@ declare -A swift_files js_files
 swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
-js_files[markdown]="canvas-markdown.mjs"
+js_files[markdown]="text-flow.mjs"
 js_files[editor]="gestures.mjs laser.mjs text-flow.mjs wires.mjs sketch.mjs source-layout.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift"
@@ -83,8 +83,8 @@ topics_for() {
     case "$1" in
         Sources/ThinkTable/*|Public/table/*|Tests/TableFixtures/*|Tests/ThinkTableTests/*|Tests/Editor/table-*) echo table ;;
         Sources/*/TableFiles.swift) echo "table files" ;;
-        Sources/*/CanvasMarkdown.swift|Public/canvas-markdown.js|Tests/Fixtures/canvas-markdown.json) echo "markdown editor" ;;
-        Tests/Editor/canvas-markdown.mjs|Tests/ThinkNodesTests/CanvasMarkdownTests.swift|Tests/ThinkNodesTests/TextNoteTests.swift) echo markdown ;;
+        Sources/*/CanvasMarkdown.swift|Tests/Fixtures/canvas-markdown.json) echo "markdown editor render" ;;
+        Tests/ThinkNodesTests/CanvasMarkdownTests.swift|Tests/ThinkNodesTests/TextNoteTests.swift) echo markdown ;;
         Public/package.js|Tests/Editor/package-upload.mjs) echo "package editor" ;;
         Public/chart.js|Public/lib/d3-chart.js|Tests/Editor/chart.mjs) echo "chart editor" ;;
         Public/structure-boxes.js|Public/structure-types.json|Tests/Editor/structure-boxes.mjs) echo "structure editor" ;;

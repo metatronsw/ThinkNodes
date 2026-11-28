@@ -81,17 +81,6 @@ import VaporTesting
     #expect(boardSVG(themed).contains(##"fill="#a1b2c3""##))
 }
 
-/// A .md fájldoboz: a sima sortörés egy új sor (nem kettő), a blokkok között annyi üres sor, ahány a forrásban.
-@Test func markdownExactLinesKeepTheSourceSpacing() {
-    let html = markdownHTML("# Cím\nelső\nmásodik\n\nharmadik\n\n\n- a\n- b", exactLines: true)
-    #expect(!html.contains("data-sourcepos"))
-    #expect(html.contains("első<br />\nmásodik"))
-    #expect(html.contains(#"<p data-gap="1">harmadik"#))
-    #expect(html.contains(#"<ul data-gap="2">"#))
-    #expect(!html.contains(#"<li data-gap"#))
-    #expect(!html.contains(#"<p data-gap="1">első"#))
-    #expect(markdownHTML("a\nb") == markdownHTML("a\nb", exactLines: false))
-}
 
 @Test func textFileBoxFrameCanBeSwitchedOffInEveryBackgroundMode() throws {
     var note = Idea(id: "note", type: "text", file: CanvasFile(asset: "file-note", filename: "jegyzet.txt"), position: Point(x: 0, y: 0))
@@ -451,6 +440,17 @@ import VaporTesting
     struct Case: Decodable { let name: String; let nodes: [Idea]; let lines: [Line] }
     let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: fixture))
     #expect(cases.count >= 10)
+    // A szerkesztő a konténer szövegének blokkjait a tesztkészletből veszi (a böngészőben nincs markdown-elemző): azok a
+    // szerver blokkjai legyenek. Újraírás: THINKNODES_WRITE_FIXTURES=1.
+    var raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [[String: Any]])
+    for index in raw.indices {
+        let blocks = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(canvasMarkdown(cases[index].nodes[0].text))) as? NSArray)
+        if ProcessInfo.processInfo.environment["THINKNODES_WRITE_FIXTURES"] != nil { raw[index]["blocks"] = blocks }
+        else { #expect(raw[index]["blocks"] as? NSArray == blocks, "Blokkok eltérnek: \(cases[index].name)") }
+    }
+    if ProcessInfo.processInfo.environment["THINKNODES_WRITE_FIXTURES"] != nil {
+        try JSONSerialization.data(withJSONObject: raw, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: fixture)
+    }
     let row = try NSRegularExpression(pattern: #"<tspan text-anchor="(start|middle|end)"(?: data-justify="[^"]*")? x="([-0-9.]+)" y="([-0-9.]+)"[^>]*>([^<]*)</tspan>"#)
     for item in cases {
         let svg = boardSVG(Worksheet(title: "Körbefuttatás", nodes: item.nodes))
@@ -529,6 +529,15 @@ import VaporTesting
     var node = Idea(id: "md", type: "text", text: "", position: Point(x: 0, y: 0), width: 300, height: 200)
     node.file = CanvasFile(asset: "file-1", filename: "jegyzet.md")
     #expect(fileTextHTML(node, text: "| a |\n|---|\n| 1 |").contains("md-github") && fileTextHTML(node, text: "| a |\n|---|\n| 1 |").contains("<table>"))
+}
+
+/// A doboz megjegyzése (fájl-, előnézetes, grafikondoboz) sima szöveg, nem markdown: a jelek változatlanul, a sortörések megmaradnak.
+@Test func boxCommentIsPlainText() throws {
+    var node = Idea(id: "fajl", type: "text", text: "**nem félkövér**\n# nem cím <b>", position: Point(x: 0, y: 0))
+    node.file = CanvasFile(asset: "file-1", filename: "jegyzet.txt")
+    let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [node]), noteBase: "/megjegyzes", fileText: { _ in "x" })
+    #expect(svg.contains("class=\"node-comment plain-comment align-center\">**nem félkövér**\n# nem cím &lt;b&gt;</footer>"))
+    #expect(!svg.contains("<strong>nem félkövér</strong>"))
 }
 
 /// A felhasználó markdown-beállítása csak a saját szerkesztőjére hat: a megtekintő és az előnézet mindig formázott.

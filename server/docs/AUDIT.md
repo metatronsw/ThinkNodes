@@ -98,8 +98,9 @@ fordított proxy átírja a `Host`-ot, a Log élő számlálója nem csatlakozik
   csoportok: tulajdonos / admin; saját ticketre nincs reakció).
 - **CSRF:** minden `POST` `X-CSRF-Token` fejlécet kér; a WebSocket első üzenete is a munkamenet tokenjét, és más eredetű
   lap nem csatlakozhat.
-- **Beszúrás (XSS):** a szerver a ticketeket sosem rajzolja HTML-be (csak JSON); a felület `textContent`-tel és a
-  commonmark biztonságos módjával dolgozik (nincs nyers HTML, `javascript:` / `data:` link kiszűrve); a CSP szigorú
+- **Beszúrás (XSS):** a ticketek listája JSON; a szöveg HTML-jét (2026-11-28 óta) a szerver a cmark-gfm biztonságos
+  módjával készíti (`githubMarkdownHTML`: nincs nyers HTML, `javascript:` / `data:` link kiszűrve), a felület egyébként
+  `textContent`-tel dolgozik; a CSP szigorú
   (`script-src 'self'`, `img-src 'self' blob:` – külső kép nem töltődik be, követőpixel sem).
 - **Fájlrendszer:** ticketazonosító `[a-z0-9-]{1,64}`, felhasználónév `[A-Za-z0-9-]{1,64}`, a `..` útvonalat a
   szerver elutasítja; a `.log` nem lehet link, a link-ticketfájl nem töltődik be; a `.log` munkalap-útvonalként nem

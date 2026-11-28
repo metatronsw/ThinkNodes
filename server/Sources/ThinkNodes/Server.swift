@@ -136,10 +136,8 @@ private struct LoginForm: Content {
 
 private struct MarkdownForm: Content {
     var text: String
-    /// A forrás sorai pontosan: markdownHTML(exactLines:).
-    var lines: Bool?
-    /// GitHub-nézet (.md fájldoboz): githubMarkdownHTML.
-    var github: Bool?
+    /// A sima sortörés új sor (a lap leírása, a doboz szövege); nélküle a GitHub fájlnézetének szabálya (.md fájldoboz).
+    var breaks: Bool?
 }
 
 /// Kötegelt GitHub-nézet (a Log bejegyzései és hozzászólásai): `breaks` = a sima sortörés új sor.
@@ -804,7 +802,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let form = try req.content.decode(MarkdownForm.self)
         guard form.text.utf8.count <= 100_000 else { throw Abort(.payloadTooLarge) }
-        let html = form.github == true ? githubMarkdownHTML(form.text) : markdownHTML(form.text, exactLines: form.lines == true)
+        // Markdown mindenhol a GitHub-nézettel (githubMarkdownHTML); régi, egyszerű formázó nincs.
+        let html = githubMarkdownHTML(form.text, hardBreaks: form.breaks == true)
         return response(html, type: "text/html; charset=utf-8")
     }
 
@@ -1831,7 +1830,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         note = """
             <article class="panel passive-note"><a class="muted" href="\(base)">Vissza a munkalaphoz</a>
               <h2>\(escaped(node.name))</h2>
-              <div class="formatted-text\(node.justified == true ? " justified-text" : "")">\(node.text.isEmpty ? "<p>Még nincs leírás.</p>" : markdownHTML(node.text))</div>
+              <div class="formatted-text md-github\(node.justified == true ? " justified-text" : "")">\(node.text.isEmpty ? "<p>Még nincs leírás.</p>" : githubMarkdownHTML(node.text, hardBreaks: true))</div>
             </article>
             """
     } else {
@@ -1846,13 +1845,15 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
     let canvas = renderWorksheetCanvas(display, noteBase: base, siteHost: host, fileText: { $0.file.flatMap { texts[$0.textKey] } })
     let tooltips = canvas.tooltipNodes.map {
         let justification = $0.justified == true ? " data-justified" : ""
-        // Text: mindenhol formázott markdown (a sima sortörés új sor).
-        let body = $0.uppercase == true ? "<div class=\"is-uppercase\">\(markdownHTML($0.text))</div>" : markdownHTML($0.text)
+        // A doboz szövege formázott markdown (a sima sortörés új sor); a megjegyzés (fájl-, előnézetes és grafikondoboz) sima szöveg.
+        let content = $0.hasComment ? "<div class=\"plain-comment\">\(escaped($0.text))</div>" : "<div class=\"md-github\">\(githubMarkdownHTML($0.text, hardBreaks: true))</div>"
+        let body = $0.uppercase == true ? "<div class=\"is-uppercase\">\(content)</div>" : content
         return "<template data-tooltip=\"\($0.id)\" data-align=\"\($0.alignment.rawValue)\"\(justification)>\(body)</template>"
     }.joined()
-    let introduction = worksheet.text.map { markdownHTML($0) } ?? ""
+    // A lap leírása GitHub-nézetben (a sima sortörés új sor).
+    let introduction = worksheet.text.map { githubMarkdownHTML($0, hardBreaks: true) } ?? ""
     let notes = introduction.isEmpty ? "" :
-        "<section class=\"panel worksheet-notes\"><div class=\"formatted-text\(worksheet.textJustified == true ? " justified-text" : "")\">\(introduction)</div></section>"
+        "<section class=\"panel worksheet-notes\"><div class=\"formatted-text md-github\(worksheet.textJustified == true ? " justified-text" : "")\">\(introduction)</div></section>"
     let external = worksheet.nodes.compactMap { node -> String? in
         guard let link = node.link?.worksheetLink, link.isExternal(siteHost: host),
               let href = link.destination(from: path) else { return nil }
