@@ -196,8 +196,14 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   Dupla kattintás nyitja (Alt-tal a panel), Esc vagy a doboz elengedése zárja. Színezhető kódfájl szerkesztés közben
   is színes, egy rétegben: maga a színezett szöveg szerkeszthető (nincs fölötte szövegmező). A színezést ilyenkor a böngésző végzi (`Public/highlight`, a Swift-modul pontos mása; egyezésüket a
   `Tests/Fixtures/highlight.json` őrzi), kilépéskor a szerver színezése váltja fel. A `.txt` és a `.md` ugyanebben az egyrétegű
-  szerkesztőben szerkeszthető (színezés nélkül; a `.md` közben nyers szövegként látszik); külön szövegmező nincs.
+  szerkesztőben szerkeszthető (a `.txt` színezés nélkül); külön szövegmező nincs.
   Nagy fájl (256 KB fölött) továbbra is külön ablakban szerkeszthető.
+- Markdown forrásnézete (2026-11-28, docs/markdown-motor-terv.md 1. lépés): a `.md` fájl és a doboz saját szövege
+  szerkesztéskor egyenközű betűvel, egyforma méretben, balra zárva, nagybetűsítés nélkül látszik; a jelölés nyersen
+  marad, csak a szín jelöl (`markdown` nyelv: `Public/highlight/markdown.js`, `Sources/ThinkHighlight/MarkdownLanguage.swift`).
+  Színek a kódszínezés kategóriáiból: halvány formázó jelek, címsor, lista- és idézetjel, kiemelt szöveg, kód, link
+  szövege, cím; ismert nyelvű kódblokk (json, css, js, swift, html) a saját színezőjével. A doboz szövege a megjelenítés
+  helyén és sorkörbefuttatásával marad (`editLabelLayout` `source` módja), csak a betű egyenközű.
 
 **Döntések:**
 1. **Felismerés tartalom alapján:** ami UTF-8 és nincs benne NUL bájt, az `text`. A kiterjesztés csak a megjelenítést választja ki.

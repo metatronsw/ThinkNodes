@@ -40,11 +40,16 @@ const sources = {
     '<script type="application/json">{"a": null}</script>', '<script type="text/plain">a < b</script><script type=module>import a from "b"</script>',
     "<p class=a data-x='1\n2' é=ő>&#123; &x; & &nbsp</p><?xml version=\"1.0\"?>", "<a <b> c=\"d", "a < b && c > d </ x", "<SCRIPT>if (a</b/) `</scr`</SCRIPT x>"],
 };
+sources.md = ["# Cím *x* ##", "Szöveg **félkövér** és *dőlt* meg _alá_húzás és ~~törölt~~", "- elem\n  * al\n1. szám\n- [x] kész\n10) tíz",
+  "> idézet `kód` és [link](https://a.hu/x \"T\") ![kép](k.png)", "```swift\nlet a = 1 // x\n```\nutána", "~~~\nnyers *x*\n", "| a | b |\n|---|:-:|\n| 1 | 2 |",
+  "---\n***\nCím\n===", "<b>x</b> <!-- m --> <https://x.hu> <a@b.hu> \\*nem\\*", "Lásd https://example.com/a(b). és [ref][r]\n[r]: http://x.hu \"t\"",
+  "a * b * c", "árvíztűrő **tükörfúrógép** _ő_", "``a ` b``", "#nem cím", "####### hét", "```js\nconst a = `${b}`\n````\nvége", "  ```\n  bent\n   ```",
+  "***félkövér dőlt*** és **nyitott", "[nyitott](link és [x]", "<a@b c> <1> </> <!-- nyitott", "https:// rövid", "> # idézett cím\n>- lista"];
 const broken = ["", "}", "{{{", "a { b: url(", "/* nyitott", '"', "a:b:c;;}}{{ @ ! # - .", "((((;;;;", "é😀{\u0000}", "x\\", "`a${`b${", '"a\\("b\\(', '#"""x',
   "<script>`${", "<style>a{", "<a b='c", "<!--", "</", "a / b /", "'\\é", '"\\é"é', "\\", "#", "@", "$", "\"\\", "é\\", "`${".repeat(200), '"\\('.repeat(200), "/*".repeat(200)];
 const cases = [];
 for (const [ext, list] of Object.entries(sources)) for (const source of [...list, ...broken]) cases.push({ext, source});
-const samples = ["sample.json", "sample.css", "sample.js", "sample.swift", "sample.html"];
+const samples = ["sample.json", "sample.css", "sample.js", "sample.swift", "sample.html", "sample.md"];
 
 function measure() {
   return {
@@ -63,7 +68,7 @@ for (const {ext, source} of cases) {
   assert.equal(plain, source, ext + ": a HTML szövege eltér a forrástól");
   assert.equal(html.match(/<span /g)?.length ?? 0, html.match(/<\/span>/g)?.length ?? 0);
 }
-assert.ok(supportsHighlight("JSON") && supportsHighlight("mjs") && !supportsHighlight("py") && !supportsHighlight(undefined));
+assert.ok(supportsHighlight("JSON") && supportsHighlight("mjs") && supportsHighlight("md") && supportsHighlight("Markdown") && !supportsHighlight("py") && !supportsHighlight(undefined));
 assert.equal(highlightHTML("a = 1", "py"), null);
 assert.equal(highlightHTML('{"<b>&": "é>"}', "json"),
   '<span class="hl-o">{</span><span class="hl-p">"&lt;b&gt;&amp;"</span><span class="hl-o">:</span> <span class="hl-s">"é&gt;"</span><span class="hl-o">}</span>');

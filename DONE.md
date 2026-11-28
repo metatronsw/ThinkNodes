@@ -1,3 +1,4 @@
+- 2026-11-28 · Markdown forrásnézet szerkesztéskor: a doboz szövege és a .md fájl egyenközű betűvel, színezett jelekkel szerkeszthető (markdown színezőnyelv Swiftben és JS-ben, közös tesztkészlettel).
 - 2026-11-28 · TODO-átnézés: a szöveg körbefuttatásának automatikus tesztje megvan (text-flow.mjs és a Swift textFlowMatchesSharedFixtures).
 - 2026-11-28 · TODO-átnézés: a tulajdonságpanel színválasztójának eltolása tárgytalan, a panel megszűnt (2026-11-27).
 - 2026-11-28 · TODO-átnézés: a `projects/a/grafikon` próbalap már nincs meg.

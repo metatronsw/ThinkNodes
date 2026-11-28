@@ -23,7 +23,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 * További nyelvek igény szerint (most: JS, JSON, CSS, HTML, Swift; kérdés: `.ts`, `.py`, `.xml` / `.svg` – az utóbbi a HTML elemzővel).
 - Szerkesztés közben minden leütés a teljes szöveget újraszínezi és újraépíti a doboz tartalmát; nagyobb (100 KB körüli) fájlnál mérendő, kell-e csak az érintett sorokat frissíteni.
 - A kódszerkesztőben nincs Shift+Tab (behúzás csökkentése) és több sor együttes behúzása (a Tab két szóközt szúr be).
-* A `.md` doboz szerkesztéskor nyers szövegre vált (más betű, más magasság): ez a formázott megjelenítésből adódik – maradjon így, vagy kell formázott szerkesztés?
 - A közös könyvtár (`@common`) kódfájljai a szerkesztőben színezetlenek (statikus címről töltődnek); a megtekintőben színesek.
 - Dobozon szerkesztés kiterjesztése a megjegyzésre (most a vásznon megjelenő mezőben szerkeszthető; a doboz saját szövege már a dobozon); a külön ablakos nagyfájl-szerkesztő (text-editor.js) színezés nélküli.
 + Szemmel nézendő Safariban: a szövegmező háttere és betűje szerkesztés közben, a kurzor és a görgetés nagyított vásznon, mentetlen szöveg rövid színezetlen állapota bezárás után.
@@ -116,3 +115,13 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # YouTube-doboz
 - A lejátszó a vászon nagyításával együtt méreteződik; nagyon kicsi nagyításnál (a doboz pár képpontos) érdemes lehet a lejátszást leállítani.
 - Lehetőség: kezdési idő a linkből (`t=`, `start=`) a beágyazott lejátszónak is átadva; lejátszási lista (`list=`) támogatása (most csak a videó azonosítója megy át).
+
+
+# Markdown-motor (server/docs/markdown-motor-terv.md)
+- 2. lépés: felhasználói kapcsoló (`UserPreferences.markdownView`): a markdown-szövegek forrásnézetben (színezett, egyenközű) vagy formázva jelenjenek meg.
+- 3. lépés: GitHub-nézet (cmark-gfm GFM-kiterjesztésekkel, kódszínezés, GitHub-szerű stíluslap, Mermaid-ábra SVG-ként).
+- 4. lépés: a kijelölt dobozok, vonalak és objektumok exportja Mermaid formátumba (`Public/mermaid.js`).
+- Később: Mermaid-import (server/docs/mermaid-tanulmany.md).
+* A terv 8. pontjának kérdései (hatókör, kapcsoló értékei, ki nem férő tartalom, Mermaid-rajzolás helye, export szabályai).
+- A markdown forrásnézetének mérése a PERF.md szerint (gépelés hosszú dobozszövegben, Chrome és Safari).
++ Safariban szemmel nézendő: a doboz és a .md fájl színezett, egyenközű szerkesztése (kurzor, kijelölés, görgetés).

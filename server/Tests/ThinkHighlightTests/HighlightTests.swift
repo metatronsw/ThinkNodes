@@ -12,7 +12,7 @@ private func marks(_ source: String, _ ext: String) -> [String] {
 
 @Test func highlightKnowsItsLanguages() {
     #expect(CodeHighlight.supports("json") && CodeHighlight.supports("CSS"))
-    for ext in ["js", "mjs", "cjs", "swift", "html", "htm"] { #expect(CodeHighlight.supports(ext)) }
+    for ext in ["js", "mjs", "cjs", "swift", "html", "htm", "md", "markdown"] { #expect(CodeHighlight.supports(ext)) }
     #expect(!CodeHighlight.supports("py") && !CodeHighlight.supports(""))
     #expect(CodeHighlight.html("a = 1", ext: "py") == nil)
 }
@@ -140,7 +140,7 @@ private func marks(_ source: String, _ ext: String) -> [String] {
     }
     let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures")
     let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: fixtures.appendingPathComponent("highlight.json")))
-    #expect(fixture.cases.count >= 150 && fixture.samples.count == 5)
+    #expect(fixture.cases.count >= 150 && fixture.samples.count == 6)
     for item in fixture.cases {
         #expect(marks(item.source, item.ext) == item.marks, "\(item.ext): \(item.source.prefix(60))")
     }

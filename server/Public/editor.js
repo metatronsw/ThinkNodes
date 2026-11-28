@@ -31,7 +31,7 @@ import {askNewTable, askReimport, createEmptyTable, createTableFromTSV, exportUR
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {attachScrollbars, detachScrollbars} from "./scrollbar-drag.js";
-import {highlightHTML, supportsHighlight} from "./highlight/index.js";
+import {highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
@@ -4734,13 +4734,15 @@ createApp({
       if (codeEdit.box) {
         // Doboz szövege: soronként egy blokk, a megjelenítéssel azonos tördelésben és helyen (editLabelLayout). A sorok
         // szövege összefűzve a teljes szöveg, így a karakterpozíciók a fájlszerkesztővel azonos módon számolhatók.
+        // Forrásnézet (docs/markdown-motor-terv.md): egyenközű betű, a markdown-jelek színezve, a szakaszok soronként vágva.
         const node = nodeMap.value.get(codeEdit.id), text = codeEdit.text, el = codeEdit.el;
         if (!node) return;
-        const made = editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : []);
+        const made = editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source: true});
+        const tokens = highlightTokens(text, "md") ?? [];
         el.style.fontSize = made.size + "px";
         el.style.paddingTop = made.top + "px";
         el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row" style="margin:' + row.gap + "px 0 0 " + row.x + "px;width:" + row.width + 'px">'
-          + plainHTML(text.slice(row.from, row.to)) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
+          + tokensHTML(text, tokens, row.from, row.to) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
         codeEdit.nodes = null;
         return;
       }
@@ -4890,15 +4892,15 @@ createApp({
     // `box`: a doboz saját szövege (nem fájl).
     function renderTextEditor(node, text, box = false) {
       const stop = e => e.stopPropagation();
-      const ext = box ? "" : (node.file.filename ?? "").split(".").pop().toLowerCase();
-      const code = !box && node.type === "code", coloured = code && supportsHighlight(ext);
-      // Ugyanazok az osztályok, mint megjelenítéskor (renderFileText): a betű és a tördelés nem változik.
-      // A .md fájl a megjelenítés betűjével és sormagasságával (app.css .md-lines): a sorok szerkesztésbe lépve nem mozdulnak.
-      const markdown = ext === "md" || ext === "markdown";
-      const look = box ? "node-box-input" : code ? "node-code" : [markdown ? "md-lines md-input" : "node-plain", {"justified-text": node.justified}];
-      // Doboz szövege: a megjelenítés betűje, színe és igazítása (sorkizárt szöveg szerkesztéskor balra zárt).
-      const style = box ? {fontFamily: fontFamily(node.font), color: boxInk(node),
-        textAlign: node.justified ? "left" : node.alignment ?? "center", textTransform: node.uppercase ? "uppercase" : undefined} : undefined;
+      const ext = box ? "md" : (node.file.filename ?? "").split(".").pop().toLowerCase();
+      // A doboz szövege és a .md fájl forrásnézetben szerkeszthető (docs/markdown-motor-terv.md, 1. lépés): egyenközű
+      // betű, egyforma méret, a markdown-jelek és a kiemelt részek színezve (Public/highlight/markdown.js), balra zárva.
+      const markdown = box || ext === "md" || ext === "markdown";
+      const code = !box && node.type === "code", coloured = (code && supportsHighlight(ext)) || markdown;
+      // Kódfájl és sima szöveg: ugyanazok az osztályok, mint megjelenítéskor (renderFileText), a betű és a tördelés nem változik.
+      const look = box ? "node-box-input md-source" : code ? "node-code" : markdown ? "node-plain md-source" : ["node-plain", {"justified-text": node.justified}];
+      // Doboz szövege: a megjelenítés színe; a forrásnézet betűje egyenközű, a szöveg balra zárt, nagybetűsítés nélkül.
+      const style = box ? {color: boxInk(node), textAlign: "left"} : undefined;
       // A tartalmat nem a Vue rajzolja (nincs gyermek és innerHTML tulajdonság): újrarajzoláskor a kurzor a helyén marad.
       return h("pre", {key: "edit-text", class: [look, "node-code-input"], style, contenteditable: "plaintext-only", role: "textbox", "aria-multiline": "true",
         "aria-label": box ? "Doboz szövege" : "Fájl tartalma", spellcheck: !code, autocapitalize: "off", autocorrect: "off",

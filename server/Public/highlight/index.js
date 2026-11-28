@@ -4,10 +4,11 @@ import {cssLanguage} from "./css.js";
 import {javaScriptLanguage} from "./javascript.js";
 import {swiftLanguage} from "./swift.js";
 import {htmlLanguage} from "./html.js";
+import {markdownLanguage} from "./markdown.js";
 
 // A színezett nyelvek (CodeHighlight.languages). Új nyelv: egy fájl itt és a Sources/ThinkHighlight mappában, egy-egy
 // sor a két listában, és esetek a közös tesztkészletben (Tests/Fixtures/highlight.json).
-const languages = [jsonLanguage, cssLanguage, javaScriptLanguage, swiftLanguage, htmlLanguage];
+const languages = [jsonLanguage, cssLanguage, javaScriptLanguage, swiftLanguage, htmlLanguage, markdownLanguage];
 const byExtension = new Map(languages.flatMap(language => language.extensions.map(ext => [ext, language])));
 
 /// E fölött (kódegység) a szakaszok már nem kapnak színt (CodeHighlight.colouredLimit).
@@ -30,13 +31,22 @@ const escaped = text => text.replace(/[&<>]/g, character => escapes[character]);
 /// A forrás HTML-ként, a szakaszok `<span class="hl-…">` elemekben; `null`, ha a kiterjesztéshez nincs nyelv.
 export function highlightHTML(text, ext) {
   const tokens = highlightTokens(text, ext);
-  if (!tokens) return null;
-  let output = "", position = 0;
-  for (const token of tokens) {
-    if (token.start < position || token.end > text.length) continue;
-    if (token.start >= colouredLimit) break;
-    output += escaped(text.slice(position, token.start)) + '<span class="hl-' + token.kind + '">' + escaped(text.slice(token.start, token.end)) + "</span>";
-    position = token.end;
+  return tokens ? tokensHTML(text, tokens) : null;
+}
+
+/// A forrás [from, to) része HTML-ként a már kiszámolt szakaszokkal (a soronként rajzolt dobozszerkesztő ezt kéri soronként).
+export function tokensHTML(text, tokens, from = 0, to = text.length) {
+  // Az első szakasz, amely a rész elejénél tovább ér (a szakaszok sorban, átfedés nélkül állnak).
+  let low = 0, high = tokens.length;
+  while (low < high) { const middle = (low + high) >> 1; if (tokens[middle].end <= from) low = middle + 1; else high = middle; }
+  let output = "", position = from;
+  for (let index = low; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.start >= to || token.start >= colouredLimit) break;
+    const start = Math.max(token.start, from), end = Math.min(token.end, to, text.length);
+    if (start < position || end <= start) continue;
+    output += escaped(text.slice(position, start)) + '<span class="hl-' + token.kind + '">' + escaped(text.slice(start, end)) + "</span>";
+    position = end;
   }
-  return output + escaped(text.slice(position));
+  return output + escaped(text.slice(position, to));
 }

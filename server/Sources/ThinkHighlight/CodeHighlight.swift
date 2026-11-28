@@ -156,7 +156,8 @@ package extension UInt8 {
 
 package enum CodeHighlight {
     /// A színezett nyelvek. Új nyelv felvétele: egy új sor.
-    static let languages: [any CodeLanguage] = [JSONLanguage(), CSSLanguage(), JavaScriptLanguage(), SwiftLanguage(), HTMLLanguage()]
+    static let languages: [any CodeLanguage] = [JSONLanguage(), CSSLanguage(), JavaScriptLanguage(), SwiftLanguage(), HTMLLanguage(),
+                                                  MarkdownLanguage()]
 
     private static let byExtension: [String: any CodeLanguage] = {
         var result: [String: any CodeLanguage] = [:]

@@ -833,19 +833,21 @@ export function labelLayout(node, blocks = [], obstacles = []) {
 // - a markdown jelölés nyersen látszik, minden sor az alapméretben.
 // Eredmény: {size, labelWidth, labelHeight, top, rows: [{from, to, x, width, gap}]}; `top`: az első sor távolsága a
 // címketerület tetejétől, `x` / `width`: a sor helye a címketerületen belül, `gap`: a sor fölötti térköz.
-export function editLabelLayout(node, text = "", obstacles = []) {
+// `source`: forrásnézet (markdown-színezéssel szerkesztett doboz, docs/markdown-motor-terv.md): egyenközű betű, a
+// tárolt betűk (nagybetűsítés nélkül).
+export function editLabelLayout(node, text = "", obstacles = [], {source = false} = {}) {
   const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
   const labelWidth = Math.max(12, node.width * widthRatio - 16);
   const labelHeight = Math.max(0, node.height * heightRatio - 12);
   const fonts = currentGraphics().fonts ?? defaultFonts;
-  const monospace = isMonospaceFont(fonts[Math.min(Math.max((node.font ?? 1) - 1, 0), fonts.length - 1)]);
+  const monospace = source || isMonospaceFont(fonts[Math.min(Math.max((node.font ?? 1) - 1, 0), fonts.length - 1)]);
   const flow = obstacles.length > 0;
   const margin = 8, sideMargin = 18;
   const blocked = obstacles.map(o => ({
     left: o.x - o.width / 2 - sideMargin + labelWidth / 2, right: o.x + o.width / 2 + sideMargin + labelWidth / 2,
     top: o.y - o.height / 2 - margin + labelHeight / 2, bottom: o.y + o.height / 2 + margin + labelHeight / 2,
   }));
-  const upper = letter => node.uppercase ? letter.toLocaleUpperCase("hu") : letter;
+  const upper = letter => node.uppercase && !source ? letter.toLocaleUpperCase("hu") : letter;
 
   function makeRows(size, start = 0) {
     const measure = letterMeasure(size, false, monospace), step = size * 1.25, space = measure(" ");
