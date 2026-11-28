@@ -1,0 +1,130 @@
+import Foundation
+import Testing
+import VaporTesting
+@testable import ThinkCore
+@testable import ThinkNodes
+import ThinkTrack
+
+// A Log (ThinkTrack) biztonsági tesztjei a szerveren át (docs/AUDIT.md): hozzáférés projektjog szerint (privát,
+// nyilvános, jelszavas), vendég, CSRF, útvonal-trükkök, méretkorlát, tárolt HTML, „Vissza” cím, WebSocket-eredet.
+
+/// Bejelentkezés jelszóval; a CSRF-token a Log oldalról (az a projekt minden olvasójának elérhető).
+private func signIn(_ browser: some TestingApplicationTester, _ name: String, logOf project: String) async throws -> (cookie: String, csrf: String) {
+    let loginPage = try await browser.sendRequest(.GET, "/login")
+    let first = try cookie(loginPage)
+    let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+    let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": first]) { request in
+        try request.content.encode(Credentials(name: name, password: "titkos-jelszo", csrf: token), as: .urlEncodedForm)
+    }
+    let session = try cookie(signedIn)
+    let page = try await browser.sendRequest(.GET, "/\(project)/log", headers: ["Cookie": session])
+    return (session, try attribute("data-csrf=\"", in: page.body.string))
+}
+
+@Test func trackEndpointsEnforceProjectAccess() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-tracksec-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("titkos-jelszo", cost: 4)
+    for (name, role) in [("admin", Role.admin), ("owner", .editor), ("member", .editor), ("outsider", .editor), ("visitor", .guest)] {
+        try store.setUser(name: name, role: role, passwordHash: hash)
+    }
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    func project(_ name: String) throws -> WorksheetPath {
+        let path = try WorksheetPath([name])
+        _ = try store.open(path, user: owner)
+        _ = try store.manage(path, operation: DocumentAction(scope: "project", action: "grant", value: "member"), user: owner, unlocks: [])
+        return path
+    }
+    _ = try project("titok")
+    let open = try project("nyilt")
+    _ = try store.manage(open, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: owner, unlocks: [])
+    let locked = try project("zart")
+    _ = try store.manage(locked, operation: DocumentAction(scope: "project", action: "password", value: "zart-jelszo"), user: owner, unlocks: [])
+    let outsiderHome = try WorksheetPath(["kint"])
+    _ = try store.open(outsiderHome, user: User(name: "outsider", role: .editor, passwordHash: ""))
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let readPaths = ["/titok/log", "/api/track/titok", "/api/track/titok/ticket/abc", "/api/track/titok/search?q=x", "/api/track/titok/tag/ui"]
+
+        // Bejelentkezés nélkül a privát projekt Logja semmilyen formában nem olvasható.
+        for path in readPaths {
+            #expect(try await browser.sendRequest(.GET, path).status == .unauthorized, "névtelen: \(path)")
+        }
+        // Más projekt szerkesztője sem olvashatja.
+        let outsider = try await signIn(browser, "outsider", logOf: "kint")
+        for path in readPaths {
+            #expect(try await browser.sendRequest(.GET, path, headers: ["Cookie": outsider.cookie]).status == .forbidden, "kívülálló: \(path)")
+        }
+        let foreign = try await browser.sendRequest(.POST, "/api/track/titok", headers: ["Cookie": outsider.cookie, "X-CSRF-Token": outsider.csrf,
+            "Content-Type": "application/json"], body: ByteBuffer(string: #"{"action":"create","title":"Betörés"}"#))
+        #expect(foreign.status == .forbidden)
+
+        // Nyilvános projekt: névtelenül olvasható, de nem írható (CSRF-token sincs).
+        #expect(try await browser.sendRequest(.GET, "/api/track/nyilt").status == .ok)
+        let anonymousWrite = try await browser.sendRequest(.POST, "/api/track/nyilt", headers: ["Content-Type": "application/json"],
+            body: ByteBuffer(string: #"{"action":"create","title":"Spam"}"#))
+        #expect(anonymousWrite.status == .forbidden)
+        // Vendég szerepkör: olvas, de érvényes tokennel sem írhat.
+        let visitor = try await signIn(browser, "visitor", logOf: "nyilt")
+        let visitorListing = try await browser.sendRequest(.GET, "/api/track/nyilt", headers: ["Cookie": visitor.cookie])
+        #expect(visitorListing.body.string.contains("\"writable\":false"))
+        let visitorWrite = try await browser.sendRequest(.POST, "/api/track/nyilt", headers: ["Cookie": visitor.cookie, "X-CSRF-Token": visitor.csrf,
+            "Content-Type": "application/json"], body: ByteBuffer(string: #"{"action":"create","title":"Vendég"}"#))
+        #expect(visitorWrite.status == .forbidden)
+
+        // Jelszavas projekt: a tag is csak feloldás után (423).
+        let member = try await signIn(browser, "member", logOf: "titok")
+        #expect(try await browser.sendRequest(.GET, "/api/track/zart", headers: ["Cookie": member.cookie]).status == .locked)
+
+        // CSRF: hiányzó vagy hibás token.
+        let json: HTTPHeaders = ["Cookie": member.cookie, "Content-Type": "application/json"]
+        var wrong = json
+        wrong.add(name: "X-CSRF-Token", value: "rossz-token")
+        for headers in [json, wrong] {
+            #expect(try await browser.sendRequest(.POST, "/api/track/titok", headers: headers,
+                                                  body: ByteBuffer(string: #"{"action":"create","title":"x"}"#)).status == .forbidden)
+        }
+        var good = json
+        good.add(name: "X-CSRF-Token", value: member.csrf)
+
+        // Útvonal-trükkök: ticketazonosító és címke.
+        for id in ["..%2F..%2Fetc%2Fpasswd", "ABC", "a%00b", String(repeating: "a", count: 65)] {
+            let status = try await browser.sendRequest(.GET, "/api/track/titok/ticket/\(id)", headers: ["Cookie": member.cookie]).status
+            // A `..` útvonalat már a statikus fájlkezelő előszűrője elutasítja (403); a többi a Log útvonaláig ér (404 / 400).
+            #expect([.notFound, .badRequest, .forbidden].contains(status), "ticket: \(id) → \(status)")
+        }
+        #expect(try await browser.sendRequest(.GET, "/api/track/titok/tag/%3Cscript%3E", headers: ["Cookie": member.cookie]).status == .badRequest)
+
+        // Méretkorlát: a kérés törzse legfeljebb 512 KB.
+        let huge = #"{"action":"create","title":"x","text":""# + String(repeating: "a", count: 600_000) + #""}"#
+        #expect(try await browser.sendRequest(.POST, "/api/track/titok", headers: good, body: ByteBuffer(string: huge)).status == .payloadTooLarge)
+
+        // Tárolt HTML: JSON-ként, szövegként jön vissza; a szerver HTML-be sosem rajzolja.
+        let payload = #"<img src=x onerror=alert(1)><script>alert(2)</script>"#
+        let created = try await browser.sendRequest(.POST, "/api/track/titok", headers: good,
+            body: ByteBuffer(string: #"{"action":"create","title":"\#(payload.replacingOccurrences(of: "\"", with: "\\\""))","text":"[x](javascript:alert(3))"}"#))
+        #expect(created.status == .ok && created.headers.first(name: .contentType)?.hasPrefix("application/json") == true)
+        let page = try await browser.sendRequest(.GET, "/titok/log", headers: ["Cookie": member.cookie])
+        #expect(!page.body.string.contains("onerror") && !page.body.string.contains("alert("))
+        #expect(page.headers.first(name: "Content-Security-Policy")?.contains("script-src 'self'") == true)
+
+        // „Vissza” cím: csak a projekt saját lapja; külső vagy trükkös cím helyett a projekt.
+        for from in ["https://gonosz.example/", "//gonosz.example", "javascript:alert(1)", "/masik", "/titok?x=1", "/titok#x"] {
+            let html = try await browser.sendRequest(.GET, "/titok/log?from=" + encodeQuery(from), headers: ["Cookie": member.cookie]).body.string
+            #expect(html.contains("data-back=\"/titok\""), "from: \(from)")
+        }
+    }
+}
+
+@Test func trackWebSocketAcceptsOnlySameOrigin() {
+    #expect(TrackLive.sameOrigin(origin: nil, host: "localhost:8888"))
+    #expect(TrackLive.sameOrigin(origin: "http://localhost:8888", host: "localhost:8888"))
+    #expect(TrackLive.sameOrigin(origin: "https://Pelda.hu", host: "pelda.hu"))
+    #expect(!TrackLive.sameOrigin(origin: "http://localhost:9999", host: "localhost:8888"))
+    #expect(!TrackLive.sameOrigin(origin: "https://gonosz.example", host: "pelda.hu"))
+    #expect(!TrackLive.sameOrigin(origin: "null", host: "pelda.hu"))
+    #expect(!TrackLive.sameOrigin(origin: "https://pelda.hu.gonosz.example", host: "pelda.hu"))
+    #expect(!TrackLive.sameOrigin(origin: "http://localhost:8888", host: nil))
+}

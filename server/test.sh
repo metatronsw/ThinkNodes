@@ -75,7 +75,7 @@ js_files[package]="package-upload.mjs"
 js_files[chart]="chart.mjs"
 js_files[structure]="structure-boxes.mjs box-names.mjs"
 swift_files[link]="ThinkNodesTests/LinkPreviewTests.swift"
-swift_files[track]="ThinkTrackTests/*.swift ThinkNodesTests/TrackRoutesTests.swift"
+swift_files[track]="ThinkTrackTests/*.swift ThinkNodesTests/TrackRoutesTests.swift ThinkNodesTests/TrackSecurityTests.swift"
 all_topics="table highlight markdown editor render worksheet collab access files web package chart structure link track core"
 
 # Módosított fájl (a server/ mappához képest) → témák. Üres eredmény: nincs hozzá teszt (dokumentáció, ikonok…).
@@ -106,7 +106,7 @@ topics_for() {
         Tests/ThinkNodesTests/WebPresentationTests.swift) echo web ;;
         Sources/*/ProjectPackage.swift|Tests/ThinkNodesTests/ProjectPackageTests.swift) echo package ;;
         Sources/*/LinkPreview.swift|Tests/ThinkNodesTests/LinkPreviewTests.swift) echo link ;;
-        Sources/ThinkTrack/*|Tests/ThinkTrackTests/*|Sources/*/TrackRoutes.swift|Sources/*/TrackAccess.swift|Tests/ThinkNodesTests/TrackRoutesTests.swift) echo track ;;
+        Sources/ThinkTrack/*|Tests/ThinkTrackTests/*|Sources/*/TrackRoutes.swift|Sources/*/TrackAccess.swift|Tests/ThinkNodesTests/TrackRoutesTests.swift|Tests/ThinkNodesTests/TrackSecurityTests.swift) echo track ;;
         Tests/ThinkNodesTests/WorksheetTests.swift) echo worksheet ;;
         # Minden más Swift-forrás (Model, Server, WorksheetFile …), a csomagleírás és a közös tesztsegéd: minden Swift-teszt.
         Sources/*|Tests/*|Package.swift|Package.resolved|Patches/*|test.sh) echo core ;;

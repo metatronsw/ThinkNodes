@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-11-28 – Log: biztonsági tesztek és átvizsgálás
+
+- **Átvizsgálás** (`server/docs/AUDIT.md`, „Log (ThinkTrack)”): magas kockázatú hiba nincs; javaslatok súlyosság szerint: K1 tagok és adminok neve nyilvános projektnél, K2 kérés-korlátozás hiánya, K3 írás-erősítés nagy ticketnél, K4 WebSocket jogai kijelentkezés után, A1–A7 alacsony, I1–I3 funkcionális / info; javasolt sorrenddel. A javaslatok a TODO-ban.
+- **Tesztek:** `TrackSecurityTests.swift` (új: hozzáférés privát / nyilvános / jelszavas projektnél, vendég, CSRF, útvonal-trükkök, méretkorlát, tárolt HTML, „Vissza” cím, WebSocket-eredet), `TrackTests` (láthatatlan és irányváltó karakterek, felhasználónév- és fájlellenőrzés); `test.sh track` bővítve. 159 Swift-teszt sikeres.
+- A WebSocket eredetellenőrzése külön függvényben (`TrackLive.sameOrigin`), a működése nem változott. THINKTRACK.md hivatkozik az átvizsgálásra.
+
 ## 2026-11-28 – Log: lomtárba csak a szerző és az admin
 
 - Lomtárba tenni és visszaállítani csak a ticket szerzője és az admin tud (a szerver ellenőrzi; a projekt tulajdonosa sem, ha nem ő írta); másnak a „Lomtárba” / „Visszaállítás” gomb meg sem jelenik (`TrackSnapshot.admin`). A végleges törlés szabálya változatlan (tulajdonos, admin, csak lomtárból).

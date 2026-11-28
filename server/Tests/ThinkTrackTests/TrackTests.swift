@@ -480,3 +480,36 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     _ = try store.perform(project, TrackRequest(action: "update", id: ticket.id, status: .open), rights: writer("bela"), members: members)
     #expect(try summary().reopened == true)
 }
+
+// MARK: - Biztonság (docs/AUDIT.md)
+
+@Test func trackStripsInvisibleAndControlCharacters() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    // Irányváltó (U+202E), nulla szélességű (U+200B) és vezérlőkarakter: a címből és a szövegből kiesik; a sortörés marad.
+    let ticket = try store.perform(project, TrackRequest(action: "create", title: "Számla\u{202E}fdp.exe\u{200B}", text: "első\u{0007}\nmásodik\u{202E}"),
+                                   rights: writer("anna"), members: members).ticket!
+    #expect(ticket.title == "Számlafdp.exe" && ticket.text == "első\nmásodik")
+    // Üres címet a láthatatlan karakter sem pótol.
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "create", title: "\u{200B}\u{202E} "), rights: writer("anna"), members: members)
+    }
+}
+
+@Test func trackRejectsUnsafeNamesAndForeignFiles() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Valódi")
+    // Érvénytelen felhasználónév nem lehet olvasottság-fájl neve.
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "seen", id: ticket.id), rights: TrackRights(user: "../../x", read: true, write: false), members: members)
+    }
+    #expect(throws: TrackError.self) { try store.ticket(project, id: "../tickets/\(ticket.id)", rights: reader("bela")) }
+    // A tickets mappába tett hivatkozás (symlink) és nem JSON fájl nem töltődik be.
+    store.flush()
+    let tickets = project.directory.appendingPathComponent(".log/tickets")
+    let outside = FileManager.default.temporaryDirectory.appendingPathComponent("thinktrack-kint-\(UUID()).json")
+    try Data(contentsOf: tickets.appendingPathComponent("\(ticket.id).json")).write(to: outside)
+    try FileManager.default.createSymbolicLink(at: tickets.appendingPathComponent("abcdef.json"), withDestinationURL: outside)
+    try Data("{}".utf8).write(to: tickets.appendingPathComponent("readme.txt"))
+    try FileManager.default.removeItem(at: project.directory.appendingPathComponent(".log/index.json"))
+    #expect(try TrackStore(flushDelay: 60).snapshot(project, rights: reader("bela")).tickets.map(\.id) == [ticket.id])
+}

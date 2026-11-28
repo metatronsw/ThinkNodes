@@ -104,6 +104,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # LOG (ThinkTrack, server/docs/THINKTRACK.md)
 
 + Állapotok típusonként: most minden típus ugyanazokat az állapotgombokat kapja (elvégezve, jóváhagyás, újranyitás, inaktív); később csoportosítani és szabályozni (pl. megjegyzésnek nincs jóváhagyása, feladatnál a felelős jelzi kész).
++ Biztonsági javaslatok (server/docs/AUDIT.md, „Log”): K1 tagok neve nyilvános projektnél, K2 kérés-korlátozás, K3 ticketméret / írás-erősítés, K4 WebSocket jogai kijelentkezés után, A1–A7, I1 összetett emojik, I2 Log a projektcsomagban, I3 proxy-eredet.
 + Levélben küldött értesítés a postafiókból (`TrackInbox.onChange`): mikor, milyen gyakran (azonnal / napi összesítő), leiratkozás.
 + A régi projektnapló (`/_naplo`, `ProjectLog.swift`, `naplo.js`, régi `.log-*` CSS) törlése: döntésre vár (fájltörlés engedélyköteles); a régi `.naplo.json` bejegyzések nem alakultak át.
 + Dobozcímkék szerkesztése most `prompt()` ablakban: saját, kényelmesebb mező (javaslatokkal a projekt címkéiből).

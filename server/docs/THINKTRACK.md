@@ -169,6 +169,11 @@ A `Sources/ThinkTrack` mappa önállóan fordul (`swift build --target ThinkTrac
 `TrackStore` példány, projektenként `TrackProject` (kulcs + mappa), kérésenként `TrackRights` és a tagok listája;
 értesítéshez az `onChange` visszahívás. A modul nem tud a felhasználók tárolásáról, a munkamenetről és a HTTP-ről.
 
+## Biztonság
+
+A biztonsági átvizsgálás és a javaslatok: [AUDIT.md](AUDIT.md) („Log (ThinkTrack)”); a hozzá tartozó tesztek a
+`TrackSecurityTests.swift`-ben és a `TrackTests` „Biztonság” részében.
+
 ## A régi napló
 
 A korábbi projektnapló (`/_naplo/<projekt>`, `.naplo.json`, `ProjectLog.swift`, `naplo.js`) még elérhető, de a felület

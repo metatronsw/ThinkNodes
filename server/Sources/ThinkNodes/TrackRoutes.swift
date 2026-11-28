@@ -215,14 +215,8 @@ final class TrackLive: @unchecked Sendable {
         // egy sor ({project, rev, unseen, direct}), a postafiókból {inbox: {projekt: {unseen, direct}}, full}; azonnal,
         // majd csak változáskor. Más eredetű lap nem csatlakozhat (Origin), és a CSRF-token is kell.
         app.webSocket("api", "track-live", maxFrameSize: 16_384, shouldUpgrade: { req in
-            if let origin = req.headers.first(name: .origin) {
-                let host = (req.headers.first(name: .host) ?? "").lowercased()
-                guard let url = URLComponents(string: origin), let originHost = url.host?.lowercased(),
-                      host == originHost + (url.port.map { ":\($0)" } ?? "") else {
-                    return req.eventLoop.makeSucceededFuture(nil)
-                }
-            }
-            return req.eventLoop.makeSucceededFuture([:])
+            let allowed = Self.sameOrigin(origin: req.headers.first(name: .origin), host: req.headers.first(name: .host))
+            return req.eventLoop.makeSucceededFuture(allowed ? [:] : nil)
         }) { [weak self] req, socket in
             guard let self, let identity = try? session(req, store: store), let csrf = identity.csrf else { _ = socket.close(); return }
             let key = ObjectIdentifier(socket)
@@ -269,6 +263,14 @@ final class TrackLive: @unchecked Sendable {
             ["/", "/edit/"].contains { prefix in from == prefix + name || from.hasPrefix(prefix + name + "/") }
         }
         return owned ? from : fallback
+    }
+
+    /// A WebSocket csak azonos eredetű lapról csatlakozhat: ha van `Origin`, a gépneve és a portja egyezzen a `Host`-tal.
+    /// `Origin` nélkül (nem böngésző) engedett; ilyenkor is kell az első üzenetben a munkamenet CSRF-tokenje.
+    static func sameOrigin(origin: String?, host: String?) -> Bool {
+        guard let origin else { return true }
+        guard let url = URLComponents(string: origin), let originHost = url.host?.lowercased(), !originHost.isEmpty else { return false }
+        return (host ?? "").lowercased() == originHost + (url.port.map { ":\($0)" } ?? "")
     }
 
     static func abort(_ error: TrackError) -> Abort {
