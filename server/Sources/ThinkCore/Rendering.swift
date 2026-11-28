@@ -30,7 +30,8 @@ package func markdownHTML(_ source: String, exactLines: Bool = false) -> String 
 /// (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet, veszélyes HTML-címkék szűrése), a GitHub fájlnézetének
 /// szabályaival (a sima sortörés szóköz). Nyers HTML nem kerül át. Az ismert nyelvű kódblokk (json, css, js, swift, html,
 /// md) a saját színezőnkkel (ThinkHighlight) színeződik; a stílus: app.css `.md-github`.
-package func githubMarkdownHTML(_ text: String) -> String {
+/// `hardBreaks`: a sima sortörés új sor (a GitHub hozzászólásainak szabálya; a Log bejegyzései és hozzászólásai).
+package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> String {
     // A kódblokkok jelölőjének két magánhasználatú karaktere a forrásban nem fordulhat elő.
     let source = text.replacingOccurrences(of: "\u{E000}", with: "\u{FFFD}").replacingOccurrences(of: "\u{E001}", with: "\u{FFFD}")
     return gitHubDocument(source) { document, parser, options in
@@ -51,7 +52,8 @@ package func githubMarkdownHTML(_ text: String) -> String {
             highlighted.append(html)
         }
     }
-    guard let rendered = cmark_render_html(document, options, cmark_parser_get_syntax_extensions(parser)) else { return "" }
+    guard let rendered = cmark_render_html(document, options | (hardBreaks ? CMARK_OPT_HARDBREAKS : 0),
+                                           cmark_parser_get_syntax_extensions(parser)) else { return "" }
     defer { free(rendered) }
     var html = String(cString: rendered)
     for (index, code) in highlighted.enumerated() {
@@ -148,7 +150,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=94">
+          <link rel="stylesheet" href="/app.css?v=95">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>

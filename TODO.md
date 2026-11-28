@@ -127,3 +127,5 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 + Safariban szemmel nézendő: a doboz és a .md fájl színezett, egyenközű szerkesztése (kurzor, kijelölés, görgetés).
 - Forrásnézetben a ki nem férő dobozszöveg csak lemarad (buboréksúgóban látszik); görgetés vagy „…” jelzés kellene-e.
 + Safariban szemmel nézendő: a markdown forrásnézet a vásznon (SVG-sorok, színek, szóközök megtartása).
+- A Log listájának kivonata még nyers markdown-jeleket mutat (pl. `# Cím| A | B |`): a kivonat a formázott szövegből készüljön.
++ Safariban szemmel nézendő: a Log forrásszerkesztője (kurzor, kijelölés, magyar ékezetes bevitel, visszavonás).

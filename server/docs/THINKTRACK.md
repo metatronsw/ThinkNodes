@@ -44,6 +44,12 @@ A befogadó rendszer három dolgot ad a modulnak: a projekt mappáját (`TrackPr
 
 ### Jelölések a szövegben (Markdown, nyers HTML nélkül)
 
+Megjelenítés: GitHub-nézet (2026-11-28; `Rendering.swift githubMarkdownHTML`, kötegben a `POST /api/text/github` adja,
+`breaks: true`): táblázat, áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokk, GitHub-szerű stílus
+(app.css `.md-github`); a GitHub hozzászólásaihoz hasonlóan a sima sortörés új sor. Amíg a HTML nem érkezik meg (vagy ha
+a kérés nem sikerül), a böngésző CommonMark-elemzője rajzol. Szerkesztés (új bejegyzés, leírás, hozzászólás): markdown
+forrásszerkesztő (`Public/source-editor.js`) – egyetlen réteg, egyenközű betű, a jelek színezve, saját visszavonással.
+
 | Jelölés | Jelentés |
 |---|---|
 | `#címke` | betűvel kezdődik; betű, szám, `_`, `-`; kis- és nagybetű nem számít. A ticket címkéje a címből és a szövegből; a dobozok címkéivel közös. |

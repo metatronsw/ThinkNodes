@@ -1,4 +1,5 @@
 import {logCounts, watchLogProject} from "./log-badge.js?v=2";
+import {sourceEditor} from "./source-editor.js";
 
 // Log oldal (/<projekt>/log, docs/THINKTRACK.md): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
 // változáskor csak a különbség (`?since=`); a változásról a log-badge.js WebSocketje szól, időzítő nincs.
@@ -255,15 +256,47 @@ function linkify(text) {
   return out;
 }
 
+// GitHub-nézet (docs/markdown-motor-terv.md; Rendering.swift githubMarkdownHTML): a szerver kötegben adja a HTML-t (táblázat,
+// áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokk, nyers HTML nélkül), a sima sortörés új sor (mint a
+// GitHub hozzászólásaiban). A kész HTML a forrás szerint tárolódik; amíg nem érkezik meg (vagy ha a kérés nem sikerül), a
+// böngésző saját CommonMark-elemzője rajzol.
+const rendered = new Map(), failed = new Set(), waiting = new Set();
+let renderTimer = null;
+function requestRendering(source) {
+  if (failed.has(source) || waiting.has(source)) return;
+  waiting.add(source);
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(async () => {
+    const sources = [...waiting];
+    waiting.clear();
+    try {
+      const response = await fetch("/api/text/github", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf ?? ""},
+        body: JSON.stringify({sources, breaks: true})});
+      if (!response.ok) throw new Error(response.status);
+      const {html} = await response.json();
+      sources.forEach((source, index) => rendered.set(source, html[index] ?? ""));
+      // Korlátos tár: a legrégebbi bejegyzések kiesnek.
+      for (const key of rendered.keys()) { if (rendered.size <= 600) break; rendered.delete(key); }
+      render();
+    } catch {
+      for (const source of sources) failed.add(source);
+    }
+  }, 0);
+}
+
 /// Markdown (nyers HTML nélkül), a jelölések kattinthatók; kódrészletben nincs jelölés.
 function richText(source) {
-  const box = element("div", {class: "track-text"});
+  const box = element("div", {class: "track-text md-github"});
   if (!source) return box;
-  if (window.commonmark) {
-    const parsed = new commonmark.Parser().parse(source);
-    box.innerHTML = new commonmark.HtmlRenderer({safe: true, softbreak: "<br>"}).render(parsed);
-    for (const a of box.querySelectorAll("a")) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
-  } else box.textContent = source;
+  if (rendered.has(source)) box.innerHTML = rendered.get(source);
+  else {
+    requestRendering(source);
+    if (window.commonmark) {
+      const parsed = new commonmark.Parser().parse(source);
+      box.innerHTML = new commonmark.HtmlRenderer({safe: true, softbreak: "<br>"}).render(parsed);
+    } else box.textContent = source;
+  }
+  for (const a of box.querySelectorAll("a")) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
   const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, {acceptNode: node =>
     node.parentElement.closest("code, pre, a") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
   const nodes = [];
@@ -460,7 +493,8 @@ const hint = () => element("p", {class: "muted track-hint", text: "Markdown. Jel
 function composerView() {
   // A cím kötelező: üresen nem lehet továbblépni (Enter) és közzétenni. Enter a címben: a Leírás következik.
   const title = element("input", {class: "track-title-input", maxlength: "128", placeholder: "Cím", value: composer.title, "aria-label": "Cím", "data-focus": "new-title", required: true});
-  const text = element("textarea", {rows: "8", maxlength: "20000", placeholder: "Leírás", "aria-label": "Leírás", "data-focus": "new-text"});
+  // Markdown forrásszerkesztő (Public/source-editor.js): színezett, egyenközű nyers szöveg, egy rétegben.
+  const text = sourceEditor({rows: 8, maxLength: 20000, placeholder: "Leírás", label: "Leírás", key: "new-text"});
   title.addEventListener("input", () => { composer.title = title.value; publish.disabled = !composer.title.trim(); });
   title.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.isComposing) return;
@@ -576,7 +610,7 @@ function commentView(ticket, comment) {
   ]);
   let body;
   if (editingComment?.id === comment.id) {
-    const area = element("textarea", {rows: "4", maxlength: "10000", "aria-label": "Hozzászólás szerkesztése", "data-focus": "comment-edit"});
+    const area = sourceEditor({rows: 4, maxLength: 10000, label: "Hozzászólás szerkesztése", key: "comment-edit"});
     area.value = editingComment.text;
     area.addEventListener("input", () => { editingComment.text = area.value; });
     body = element("div", {}, [area, element("div", {class: "track-actions"}, [
@@ -595,7 +629,7 @@ function detailView() {
   if (editing) {
     const title = element("input", {class: "track-title-input", maxlength: "128", value: editing.title, "aria-label": "Cím", "data-focus": "edit-title"});
     title.addEventListener("input", () => { editing.title = title.value; });
-    const text = element("textarea", {rows: "10", maxlength: "20000", "aria-label": "Leírás", "data-focus": "edit-text"});
+    const text = sourceEditor({rows: 10, maxLength: 20000, label: "Leírás", key: "edit-text"});
     text.value = editing.text;
     text.addEventListener("input", () => { editing.text = text.value; });
     header = element("div", {class: "track-edit"}, [title, text, hint(), element("div", {class: "track-actions"}, [
@@ -604,7 +638,7 @@ function detailView() {
     ])]);
   } else header = richText(ticket.text);
   const composerArea = data.writable && !ticket.trashed ? (() => {
-    const area = element("textarea", {rows: "3", maxlength: "10000", placeholder: "Hozzászólás… (Ctrl/⌘+Enter: küldés)", "aria-label": "Hozzászólás", "data-focus": "comment"});
+    const area = sourceEditor({rows: 3, maxLength: 10000, placeholder: "Hozzászólás… (Ctrl/⌘+Enter: küldés)", label: "Hozzászólás", key: "comment"});
     area.value = commentDraft;
     area.addEventListener("input", () => { commentDraft = area.value; });
     const send = async () => {

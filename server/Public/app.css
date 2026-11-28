@@ -1613,6 +1613,13 @@ svg text { text-rendering: geometricPrecision; }
 .md-github img { max-width: 100%; }
 .md-github .footnotes { font-size: 12px; color: color-mix(in srgb, currentColor 70%, transparent); border-top: 1px solid var(--md-line-color); }
 .paper-notebook .md-github { font-size: 1em; }
+/* Markdown forrásszerkesztő HTML-oldalon (Public/source-editor.js, a Log szövegmezői): szövegmezőnek látszik, egy rétegben. */
+.source-editor { position: relative; display: block; box-sizing: border-box; width: 100%; max-height: 60vh; margin: 0; padding: 8px 9px; overflow: auto;
+  font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: #fff;
+  border: 1px solid #c6d4e6; border-radius: 7px; outline: 0; cursor: text; }
+.source-editor:focus { border-color: var(--accent, #2f6fd6); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #2f6fd6) 25%, transparent); }
+.source-editor[data-empty]::before { content: attr(data-placeholder); position: absolute; top: 8px; left: 9px; color: var(--muted); pointer-events: none; }
+:root[data-display="dark"] .source-editor { background-color: var(--panel-surface); border-color: var(--line); }
 
 /* Színválasztó: közvetlen szín (rendszer színválasztó + #hex), a 0. szín (vászonszín) jelölése. */
 .color-direct { grid-column: 1 / -1; display: flex; gap: 4px; align-items: center; }

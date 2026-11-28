@@ -523,6 +523,8 @@ import VaporTesting
     #expect(html.contains("<input type=\"checkbox\" checked=\"\" disabled=\"\" />") && html.contains("<a href=\"https://example.com\">"))
     #expect(html.contains("<span class=\"hl-k\">let</span>") && html.contains("<span class=\"hl-c\">// x</span>"))
     #expect(html.contains("&lt;b&gt;x&lt;/b&gt;") && !html.contains("<script>") && !html.contains("\u{E000}"))
+    // A Log (GitHub-hozzászólás) szabálya: a sima sortörés új sor; a .md fájlnézetben szóköz.
+    #expect(githubMarkdownHTML("a\nb", hardBreaks: true).contains("<br />") && !githubMarkdownHTML("a\nb").contains("<br"))
     // A .md fájldoboz ezt kapja a megtekintőben is.
     var node = Idea(id: "md", type: "text", text: "", position: Point(x: 0, y: 0), width: 300, height: 200)
     node.file = CanvasFile(asset: "file-1", filename: "jegyzet.md")

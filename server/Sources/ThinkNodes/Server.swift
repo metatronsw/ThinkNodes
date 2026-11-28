@@ -142,6 +142,16 @@ private struct MarkdownForm: Content {
     var github: Bool?
 }
 
+/// Kötegelt GitHub-nézet (a Log bejegyzései és hozzászólásai): `breaks` = a sima sortörés új sor.
+private struct GitHubMarkdownRequest: Content {
+    var sources: [String]
+    var breaks: Bool?
+}
+
+private struct GitHubMarkdownResponse: Content {
+    var html: [String]
+}
+
 private struct CanvasMarkdownRequest: Content {
     var sources: [String]
 }
@@ -796,6 +806,15 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard form.text.utf8.count <= 100_000 else { throw Abort(.payloadTooLarge) }
         let html = form.github == true ? githubMarkdownHTML(form.text) : markdownHTML(form.text, exactLines: form.lines == true)
         return response(html, type: "text/html; charset=utf-8")
+    }
+
+    app.post("api", "text", "github") { req async throws -> GitHubMarkdownResponse in
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let form = try req.content.decode(GitHubMarkdownRequest.self)
+        guard form.sources.count <= 500, form.sources.allSatisfy({ $0.utf8.count <= 100_000 }) else { throw Abort(.payloadTooLarge) }
+        return try await req.application.threadPool.runIfActive {
+            GitHubMarkdownResponse(html: form.sources.map { githubMarkdownHTML($0, hardBreaks: form.breaks == true) })
+        }
     }
 
     app.post("api", "text", "canvas") { req async throws -> CanvasMarkdownResponse in
