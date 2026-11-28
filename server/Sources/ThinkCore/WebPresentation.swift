@@ -676,6 +676,14 @@ package enum WebScreenshot {
         generated(for: directory).filter(regularFile).first.flatMap(modified).map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "0"
     }
 
+    /// A feltöltött oldal helyi fájlként (file://) nyílik meg, ahol a HTTP-válasz CSP-je nem érvényesül: hálózat nélkül
+    /// fut, hogy a szervergépről elérhető (belső) szolgáltatások felé se indíthasson kérést. Minden kérés egy nem
+    /// létező proxyhoz menne (a `<-loopback>` a helyi címek alapértelmezett kivételét is visszavonja), névfeloldás nincs,
+    /// és a WebRTC sem kerülheti meg a proxyt UDP-vel. A mappa saját fájljai (file://) betöltődnek; a CDN-ről töltött
+    /// szkript, stílus és betű a képernyőképen nem jelenik meg.
+    static let offlineArguments = ["--proxy-server=socks5://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
+                                   "--host-resolver-rules=MAP * ~NOTFOUND", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
+
     private static func render(_ directory: URL, size: (width: Int, height: Int)) {
         guard let browser, let page = page(in: directory) else { return }
         let files = FileManager.default
@@ -688,7 +696,7 @@ package enum WebScreenshot {
             let shot = parent.appendingPathComponent(".tn-shot-" + UUID().uuidString + "." + format)
             defer { try? files.removeItem(at: shot) }
             guard run(browser, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--no-first-run",
-                "--disable-extensions", "--disable-background-networking", "--user-data-dir=" + profile.path,
+                "--disable-extensions", "--disable-background-networking", "--user-data-dir=" + profile.path] + Self.offlineArguments + [
                 "--virtual-time-budget=4000", "--window-size=\(size.width),\(size.height)", "--force-device-scale-factor=" + String(format: "%.3f", scale),
                 "--screenshot=" + shot.path, page.absoluteString], timeout: 30),
                   pixelSize(shot) != nil else { continue }

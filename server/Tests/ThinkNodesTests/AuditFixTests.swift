@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import VaporTesting
+import AsyncHTTPClient
 @testable import ThinkCore
 @testable import ThinkNodes
 
@@ -82,4 +83,42 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     sessions.flush()
     #expect(try await FileSessions(directory: root).readSession(id, for: request).get() == nil)
     try await app.asyncShutdown()
+}
+
+/// B4: a linkelőnézet az ellenőrzéskor kapott címhez kapcsolódik, nem egy második névfeloldáshoz. A `.invalid` gépnév
+/// sosem oldható fel: ha a kérés mégis célba ér, a kliens a rögzített címet használta.
+@Test func linkPreviewConnectsToTheCheckedAddress() async throws {
+    #expect(try LinkPreviews.checkPublic(URL(string: "http://8.8.8.8/")!) == "8.8.8.8")
+    #expect(try LinkPreviews.checkPublic(URL(string: "https://[2001:4860:4860::8888]/")!) == "2001:4860:4860::8888")
+    let configuration = LinkPreviews.pinnedConfiguration(host: "Pelda.Invalid", address: "203.0.113.7")
+    #expect(configuration.dnsOverride["Pelda.Invalid"] == "203.0.113.7" && configuration.dnsOverride["pelda.invalid"] == "203.0.113.7")
+
+    let app = try await Application.make(.testing)
+    app.get("ping") { _ in "pong" }
+    app.http.server.configuration.hostname = "127.0.0.1"
+    app.http.server.configuration.port = 0
+    try await app.server.start()
+    let port = try #require(app.http.server.shared.localAddress?.port)
+    let client = HTTPClient(eventLoopGroupProvider: .shared(app.eventLoopGroup),
+                            configuration: LinkPreviews.pinnedConfiguration(host: "rebind.invalid", address: "127.0.0.1"))
+    do {
+        let response = try await client.execute(HTTPClientRequest(url: "http://rebind.invalid:\(port)/ping"), timeout: .seconds(5))
+        let body = try await response.body.collect(upTo: 1024)
+        #expect(String(buffer: body) == "pong")
+    } catch {
+        Issue.record(error)
+    }
+    try await client.shutdown()
+    await app.server.shutdown()
+    try await app.asyncShutdown()
+}
+
+/// B5: a képernyőkép-Chromium hálózat nélkül fut (a helyi címek sem kivételek, névfeloldás nincs, WebRTC sem kerülhet
+/// meg). A tényleges hatást helyi Chromiummal és figyelő szerverrel ellenőriztük (a feltöltött oldal kérései nem érnek célba).
+@Test func screenshotBrowserRunsOffline() {
+    let arguments = WebScreenshot.offlineArguments
+    #expect(arguments.contains { $0.hasPrefix("--proxy-server=") })
+    #expect(arguments.contains("--proxy-bypass-list=<-loopback>"))
+    #expect(arguments.contains("--host-resolver-rules=MAP * ~NOTFOUND"))
+    #expect(arguments.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"))
 }

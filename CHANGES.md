@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-11-28 – Rendszeraudit 2. csomag (B4, B5): az előnézetek hálózati kijáratai
+
+- **B4 – linkelőnézet:** a `checkPublic` visszaadja az ellenőrzött címet, és minden kérés (átirányítási lépés) saját kliensen fut, a gépnév erre a címre rögzítve (`dnsOverride`); egy közben belső címet adó névszerver (DNS-rebinding) sem viheti a kérést belső gépre. A tanúsítványt a kliens a gépnévre ellenőrzi.
+- **B5 – képernyőkép-Chromium:** hálózat nélkül fut (`WebScreenshot.offlineArguments`: nem létező proxy, loopback-kivétel nélkül, névfeloldás nincs, WebRTC csak proxyn át); a feltöltött oldal nem érheti el a szervergépről elérhető szolgáltatásokat. A .web mappa saját fájljai betöltődnek; a CDN-ről töltött szkript, stílus és betű a bélyegképen nem jelenik meg.
+- **CODEX.md:** a kész, ellenőrzött tételek (B1–B6) kikerültek; csak a nyitottak állnak benne.
+- Tesztek: `AuditFixTests.linkPreviewConnectsToTheCheckedAddress` (helyi szerver sosem feloldható `.invalid` néven, a rögzített címen), `screenshotBrowserRunsOffline`; kézzel helyi Chromiummal és figyelő szerverrel (kapcsolók nélkül 3 kérés célba ért, velük egy sem). `test.sh --all` zöld (Swift 172). Élesben (Linux, systemd) nincs kipróbálva. BUGS, DONE frissítve.
+
 ## 2026-11-28 – Rendszeraudit 1. csomag (B1, B2, B3, B6), hibatűrő JS-tesztek, gestures.mjs a gyors eszközökön
 
 - **Audit** (`CODEX.md`, új): internetbiztonsági és működési átvizsgálás; ebből javítva:
