@@ -50,12 +50,40 @@ extension WorksheetStore {
         }
     }
 
+    /// Az utolsó `limit` érvényes üzenet, a fájl végéről blokkonként olvasva (CODEX teljesítmény 5): hosszú előzménynél
+    /// nem a teljes napló dekódolódik a tároló zárja alatt. Az érvénytelen (pl. félbeírt) sorok kimaradnak.
+    func readChatTail(_ url: URL, limit: Int, block: Int = 64 * 1024) throws -> [ChatMessage] {
+        guard limit > 0, files.fileExists(atPath: url.path) else { return [] }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var offset = try handle.seekToEnd()
+        var carry = Data()          // a következő (korábbi) blokkal még összefűzendő, nem teljes sor eleje
+        var found: [ChatMessage] = []  // fordított sorrendben
+        while offset > 0 && found.count < limit {
+            let size = UInt64(min(UInt64(block), offset))
+            offset -= size
+            try handle.seek(toOffset: offset)
+            var chunk = try handle.read(upToCount: Int(size)) ?? Data()
+            chunk.append(carry)
+            var lines = chunk.split(separator: 0x0a, omittingEmptySubsequences: false)
+            // Az első darab csak akkor teljes sor, ha a fájl elejéig értünk.
+            carry = offset > 0 ? Data(lines.removeFirst()) : Data()
+            for line in lines.reversed() where !line.isEmpty {
+                if let message = try? decoder.decode(ChatMessage.self, from: Data(line)) { found.append(message) }
+                if found.count == limit { break }
+            }
+        }
+        return found.reversed()
+    }
+
     /// A legutóbbi `chatHistoryLimit` üzenet, időrendben.
     package func chat(_ path: WorksheetPath, user: User?, unlocks: Set<String> = []) throws -> [ChatMessage] {
         try lock.withLock {
             try authorizeChat(path, user: user, unlocks: unlocks)
             let settings = try readSettings()
-            return try readChat(chatURL(path)).suffix(chatHistoryLimit).map { decorated($0, settings: settings) }
+            return try readChatTail(chatURL(path), limit: chatHistoryLimit).map { decorated($0, settings: settings) }
         }
     }
 

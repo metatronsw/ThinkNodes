@@ -170,7 +170,11 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     #expect(try store.appendPackageUpload(session.id, offset: Int64(half), bytes: bytes.suffix(from: half), user: owner).received == Int64(bytes.count))
     let report = try store.finishPackageUpload(session.id, user: owner, unlocks: [])
     #expect(report.sheets == 1 && !report.needsPassword)
-    #expect(throws: Abort.self) { try store.packageUploadState(session.id, user: owner) }
+    // Elveszett válasz után a befejezés ismételhető: ugyanaz a jelentés; az állapot teljesnek látszik, darab nem fűzhető.
+    #expect(try store.finishPackageUpload(session.id, user: owner, unlocks: []).token == report.token)
+    #expect(try store.packageUploadState(session.id, user: owner).received == Int64(bytes.count))
+    #expect(throws: (any Error).self) { try store.appendPackageUpload(session.id, offset: Int64(bytes.count), bytes: Data([0]), user: owner) }
+    #expect(throws: Abort.self) { try store.finishPackageUpload(session.id, user: member, unlocks: []) }
     let copy = try store.commitPackage(PackageCommit(token: report.token, name: "masolat"), user: owner, unlocks: [])
     #expect(try Data(contentsOf: root.appendingPathComponent("masolat/nagy.bin")).count == 300_000)
     #expect(copy.url == "masolat")

@@ -22,8 +22,10 @@ Run script options:
   --help            Show this help and the server options.
 
 Server options (most used):
-  --test            Every connecting browser gets admin rights. Local testing only.
+  --test            Every connecting browser gets admin rights. Local testing only
+                    (listens on 127.0.0.1 unless --host is given).
   --http            Plain HTTP instead of HTTPS.
+  --secure-cookies  Secure cookies with --http (behind a reverse proxy that terminates HTTPS).
   --port:N          Port (default 443, or 80 with --http).
   --rate:MS         Drag update interval in ms (default 33).
   --project:DIR     Project data folder (default ../projects).

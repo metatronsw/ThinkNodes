@@ -1,5 +1,19 @@
 # Változások
 
+## 2026-11-28 – Rendszeraudit 3–4. csomag: az audit minden tétele kész
+
+- **B7:** a csomag- és a webarchívum-feltöltés törzse folyamként érkezik; a munkamenet, a CSRF és a jog a beolvasás előtt dől el.
+- **B8:** jelszópróba-korlát (`PasswordAttempts`) a bejelentkezésen és a lap-, prezentáció- és csomagfeloldáson: csak a sikertelen próba fogy (címenként 10 / perc, célonként 20 / perc), utána 429, a jelszó meg sem vizsgálódik.
+- **B9:** linkelőnézet: elérhetetlen oldalnál nincs lemezbejegyzés, a tár legfeljebb 5000 bejegyzés (30 napnál régebbiek törlődnek), új cím kérőnként 30 / perc.
+- **B10:** kijelentkezéskor a munkamenet résztvevői minden szobából kiesnek (WebSocket bezárul, csevegés sem jut el hozzájuk).
+- **B11:** az előkészített export letöltésekor a lejárat (1 óra) és a projektjog is ellenőrződik.
+- **F1:** rajzeszköz-üzenetek kerete a szerveren (20 / mp résztvevőnként); a kliens küldőnként legfeljebb 64 vonást tart, a pont nélkül félbemaradt vonás törlődik.
+- **F2:** kijelentkezéskor a keresési előzmény törlődik a böngészőből.
+- **Indítás:** új `--secure-cookies` (HTTPS-t lezáró proxy mögött); a `--test` alapból csak 127.0.0.1-en figyel, nyitott címen figyelmeztet.
+- **Működési hibák:** a szövegfájl-mentések laponként sorban futnak; a csomagimport befejezése ismételhető; a chat olvasottsága fiókonként; az adminűrlap kitöltés közben nem cserélődik le.
+- **Teljesítmény:** változatlan lapnál a mappa bejárása kimarad; átfedésvizsgálat rácsindexszel (2,55 → 0,44 ms); Markdown-sorközök bináris kereséssel; a megtekintő az azonos grafikonforrást egyszer tölti le; a chatelőzmény a fájl végéről; a kódelőnézet csak a fájl elejét olvassa; az SVG-beágyazás mérethatára beolvasás előtt.
+- **Tesztek:** `AuditFixTests` bővítve, `ProjectPackageTests` (ismételt befejezés); az ingadozó `idleHoldsCanBeTakenAndDisconnectedPeersLeave` bő időtartalékkal. `test.sh --all` kétszer zöld (Swift 182). Valódi Chrome-ban füstpróba (szerkesztő, megtekintő grafikonokkal, admin); a kézzel nézendők a BUGS-ban. Szkriptverziók: editor.js v=117, viewer.js v=36, chat.js v=3, laser.js v=2, header-fit.js v=3, admin-avatars.js v=2. CODEX.md (csak a lezárás maradt), README (kapcsolók), run.sh súgó, BUGS, DONE frissítve.
+
 ## 2026-11-28 – Rendszeraudit 2. csomag (B4, B5): az előnézetek hálózati kijáratai
 
 - **B4 – linkelőnézet:** a `checkPublic` visszaadja az ellenőrzött címet, és minden kérés (átirányítási lépés) saját kliensen fut, a gépnév erre a címre rögzítve (`dnsOverride`); egy közben belső címet adó névszerver (DNS-rebinding) sem viheti a kérést belső gépre. A tanúsítványt a kliens a gépnévre ellenőrzi.

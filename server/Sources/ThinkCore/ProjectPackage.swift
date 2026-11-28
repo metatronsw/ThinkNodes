@@ -250,7 +250,7 @@ package struct PackageReport: Content {
 }
 
 package struct PackageUnlock: Content {
-    var token: String
+    package var token: String
     var password: String
 }
 
@@ -345,15 +345,19 @@ extension WorksheetStore {
     /// A csomag tartalma (zár alatt): a lapok átírt JSON-ja, a megtisztított beállítások és a fájlok helye.
     /// Az elkészült csomag letöltési azonosítója: a fájl a letöltésig (legfeljebb egy óráig) az ideiglenes mappában marad,
     /// és csak az töltheti le, aki készítette. Így a böngésző közvetlenül, lemezre tölti le (megszakadás után folytathatóan).
-    package func registerExport(_ file: URL, user: User?) throws -> (token: String, size: Int64) {
+    /// Az `.owner` fájl: a készítő neve, és a második sorban az exportált lap útvonala – letöltéskor a jog újra
+    /// ellenőrződik (CODEX B11).
+    package func registerExport(_ file: URL, path: WorksheetPath? = nil, user: User?) throws -> (token: String, size: Int64) {
         guard let user else { throw Abort(.forbidden) }
         let token = file.deletingPathExtension().lastPathComponent
-        try Data(user.name.utf8).write(to: file.appendingPathExtension("owner"))
+        try Data(([user.name] + (path.map { [$0.url] } ?? [])).joined(separator: "\n").utf8).write(to: file.appendingPathExtension("owner"))
         let size = ((try? files.attributesOfItem(atPath: file.path)[.size]) as? NSNumber)?.int64Value ?? 0
         return (token, size)
     }
 
-    package func registeredExport(_ token: String, user: User?) throws -> URL {
+    /// A letöltés feltételei: a készítő tölti le, a csomag legfeljebb egy órás, és a készítőnek a lapra most is van
+    /// exportálási joga (a jog visszavonása, a projekt jelszavának megváltozása után már nem tölthető le; CODEX B11).
+    package func registeredExport(_ token: String, user: User?, unlocks: Set<String> = [], now: Date = Date()) throws -> URL {
         let parts = token.split(separator: "-", omittingEmptySubsequences: false)
         let plain = token.hasPrefix("export-") && UUID(uuidString: String(token.dropFirst(7))) != nil
         let sealed = token.hasPrefix("export-") && token.hasSuffix("-encrypted") && UUID(uuidString: String(token.dropFirst(7).dropLast(10))) != nil
@@ -361,8 +365,22 @@ extension WorksheetStore {
         let file = stagingRoot.appendingPathComponent(token + ".zip")
         try rejectLink(file)
         guard files.fileExists(atPath: file.path) else { throw Abort(.gone, reason: "A csomag letöltési ideje lejárt; készítsd el újra.") }
-        guard let user, let owner = try? String(contentsOf: file.appendingPathExtension("owner"), encoding: .utf8), owner == user.name else {
-            throw Abort(.forbidden)
+        let lines = ((try? String(contentsOf: file.appendingPathExtension("owner"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        guard let user, lines.first == user.name else { throw Abort(.forbidden) }
+        let created = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        guard now.timeIntervalSince(created) < Self.stagingLifetime else {
+            try? files.removeItem(at: file)
+            try? files.removeItem(at: file.appendingPathExtension("owner"))
+            throw Abort(.gone, reason: "A csomag letöltési ideje lejárt; készítsd el újra.")
+        }
+        if lines.count > 1 {
+            let path = try WorksheetPath(lines[1].split(separator: "/").map { $0.removingPercentEncoding ?? String($0) })
+            try lock.withLock {
+                guard let current = try readUsers().first(where: { $0.name == user.name }), current.role != .guest else { throw Abort(.forbidden) }
+                let access = accessLocked(try context(path), user: current, unlocks: unlocks)
+                if access.locked { throw Abort(.locked, reason: "Ehhez a munkalaphoz jelszó szükséges.") }
+                guard access.manageable else { throw Abort(.forbidden, reason: "Ehhez a csomaghoz már nincs jogod.") }
+            }
         }
         return file
     }
@@ -665,7 +683,9 @@ extension WorksheetStore {
     package func packageUploadState(_ id: String, user: User?) throws -> PackageUploadState {
         try lock.withLock {
             let (directory, info) = try uploadDirectory(id, user: user)
-            return PackageUploadState(id: id, size: info.size, received: received(directory), chunk: Self.packageChunk)
+            // A már befejezett feltöltés teljesnek látszik: a kliens a befejezést kéri újra, és a kész jelentést kapja.
+            let done = files.fileExists(atPath: directory.appendingPathComponent("report.json").path)
+            return PackageUploadState(id: id, size: info.size, received: done ? info.size : received(directory), chunk: Self.packageChunk)
         }
     }
 
@@ -691,13 +711,26 @@ extension WorksheetStore {
     }
 
     /// A teljes fájl megérkezett: kicsomagolás és elemzés, ahogy az egyben feltöltött csomagnál.
+    /// Ismételhető (CODEX működési hiba): a kész jelentés a feltöltés mappájában marad (`report.json`, a darabok nélkül),
+    /// így ha a sikeres válasz elvész, és a kliens ugyanazzal az azonosítóval ismétel, ugyanazt a jelentést kapja. A mappa
+    /// a félbemaradt feltöltésekkel együtt jár le (`cleanPackageStaging`).
     package func finishPackageUpload(_ id: String, user: User?, unlocks: Set<String>) throws -> PackageReport {
         let (directory, info) = try lock.withLock { try uploadDirectory(id, user: user) }
+        let finished = directory.appendingPathComponent("report.json")
+        if let data = try? Data(contentsOf: finished), let report = try? JSONDecoder().decode(PackageReport.self, from: data) { return report }
         guard received(directory) == info.size else { throw Abort(.conflict, reason: "A feltöltés még nem teljes.") }
         let target = try info.target.map { try WorksheetPath($0.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }) }
         try checkImportRights(target, user: user, unlocks: unlocks)
-        defer { try? files.removeItem(at: directory) }
-        return try stagePackage(directory.appendingPathComponent("data.part"), target: target, user: user!)
+        let report: PackageReport
+        do {
+            report = try stagePackage(directory.appendingPathComponent("data.part"), target: target, user: user!)
+        } catch {
+            try? files.removeItem(at: directory)
+            throw error
+        }
+        try? files.removeItem(at: directory.appendingPathComponent("data.part"))
+        try? JSONEncoder().encode(report).write(to: finished, options: .atomic)
+        return report
     }
 
     package func cancelPackageUpload(_ id: String, user: User?) throws {
@@ -756,7 +789,9 @@ extension WorksheetStore {
         try files.removeItem(at: directory)
     }
 
-    private func checkImportRights(_ target: WorksheetPath?, user: User?, unlocks: Set<String>) throws {
+    /// Importálhat-e a felhasználó (új projektként, vagy a megadott lap allapjaként). A HTTP-útvonal a feltöltés törzsének
+    /// beolvasása előtt is hívja, hogy jogosulatlan kérés ne foglalhasson memóriát (CODEX B7).
+    package func checkImportRights(_ target: WorksheetPath?, user: User?, unlocks: Set<String>) throws {
         guard let user, user.role != .guest else { throw Abort(.forbidden, reason: "Importálni szerkesztő vagy admin tud.") }
         guard let target else { return }
         try lock.withLock {

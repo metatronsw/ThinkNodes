@@ -109,6 +109,11 @@ final class Collaboration: @unchecked Sendable {
         /// A tétlenség jelzése (a változáskor a szoba verziója nő, a többiek azonnal látják).
         var idle = false
         var lost: LostHold?
+        /// Rajzeszköz-üzenetek kerete (CODEX F1): a kliens 100 ms-onként küld, a keret ennek kétszerese (másodpercenként
+        /// 20, egyszerre legfeljebb 40); a fölötte érkezőket a szerver nem továbbítja.
+        var laser = MessageBudget(perSecond: 20, burst: 40)
+        /// A résztvevő munkamenete (a süti azonosítója): kijelentkezéskor ennek a résztvevőnek a kapcsolata bomlik (CODEX B10).
+        var session: String?
 
         func isIdle(_ hold: Duration) -> Bool {
             node != nil && !viewing && heldSince.duration(to: .now) >= hold && active.duration(to: .now) >= hold
@@ -207,7 +212,7 @@ final class Collaboration: @unchecked Sendable {
     func presence(_ path: WorksheetPath, user: User?, client: String, action: String, node: String?, edge: String? = nil,
                   since: String?, loop: any EventLoop, editing: Bool = false,
                   revision: Int? = nil, checkpointRevision: Int? = nil, unlocks: Set<String> = [], point: Point? = nil,
-                  away: Bool? = nil, mode: String? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
+                  away: Bool? = nil, mode: String? = nil, session: String? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
         try lock.withLock {
             expireInactiveRooms()
             var board = try store.load(path, user: user, unlocks: unlocks)
@@ -264,6 +269,7 @@ final class Collaboration: @unchecked Sendable {
                         room.changed()
                     }
                 }
+                if let session { room.peers[client]?.session = session }
                 if room.peers[client]?.avatar != user?.avatar {
                     room.peers[client]?.avatar = user?.avatar
                     room.changed()
@@ -474,7 +480,8 @@ final class Collaboration: @unchecked Sendable {
                       frame.points.allSatisfy({ $0.isFinite && abs($0) <= 100_000 }) else { return }
                 self?.lock.withLock {
                     guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.name != nil,
-                          sender.socket === socket, !sender.away, sender.seen.duration(to: .now) < .seconds(45) else { return }
+                          sender.socket === socket, !sender.away, sender.seen.duration(to: .now) < .seconds(45),
+                          self?.rooms[path.url]?.peers[client]?.laser.take() == true else { return }
                     struct Relay: Encodable { let laser: String; let color: String; let stroke: Int; let points: [Double]; let end: Bool?
                                               let kind: String?; let clear: Bool? }
                     guard let data = try? JSONEncoder().encode(Relay(laser: sender.cursorID, color: sender.color, stroke: frame.stroke,
@@ -615,6 +622,29 @@ final class Collaboration: @unchecked Sendable {
         }
     }
 
+    /// Kijelentkezés (CODEX B10): a munkamenet résztvevői minden szobából kiesnek, a WebSocketjük bezárul, így a csevegés
+    /// és a többi élő üzenet sem jut el hozzájuk többé.
+    func endSession(_ session: String?) {
+        guard let session else { return }
+        lock.withLock {
+            for key in Array(rooms.keys) {
+                guard var room = rooms[key] else { continue }
+                let leaving = room.peers.filter { $0.value.session == session }
+                guard !leaving.isEmpty else { continue }
+                for (id, peer) in leaving {
+                    room.hideCursor(peer)
+                    peer.socket?.close(promise: nil)
+                    peer.waiter?.succeed(())
+                    room.peers.removeValue(forKey: id)
+                    if room.presentation?.client == id { room.presentation = nil }
+                }
+                if !room.peers.values.contains(where: \.editing) { room.checkpoint = nil }
+                room.changed()
+                rooms[key] = room
+            }
+        }
+    }
+
     /// Jog- vagy fiókváltozás jelzése (pl. a Log élő kapcsolatainak bontására, TrackLive.dropConnections).
     var onAccessChange: (@Sendable () -> Void)?
 
@@ -655,5 +685,31 @@ final class Collaboration: @unchecked Sendable {
             invalidate(path)
             pages.publish(.structure, at: path)
         }
+    }
+}
+
+/// Üzenetkeret (token-vödör): másodpercenként `perSecond` egység töltődik vissza, legfeljebb `burst`.
+struct MessageBudget {
+    let perSecond: Double
+    let burst: Double
+    private var tokens: Double
+    private var checked: ContinuousClock.Instant
+
+    init(perSecond: Double, burst: Double, now: ContinuousClock.Instant = .now) {
+        self.perSecond = perSecond
+        self.burst = burst
+        tokens = burst
+        checked = now
+    }
+
+    /// Igaz, ha az üzenet belefér a keretbe (és levon egy egységet).
+    mutating func take(now: ContinuousClock.Instant = .now) -> Bool {
+        let elapsed = checked.duration(to: now)
+        checked = now
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        tokens = min(burst, tokens + max(0, seconds) * perSecond)
+        guard tokens >= 1 else { return false }
+        tokens -= 1
+        return true
     }
 }

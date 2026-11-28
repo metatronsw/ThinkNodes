@@ -350,7 +350,7 @@ package final class WebPresentationSessions: @unchecked Sendable {
 
 /// Feltöltött weboldal-csomag (.zip) ellenőrzése és kicsomagolása. A `unzip` parancsot használja.
 package enum WebArchive {
-    static let maximumArchive = 100 * 1024 * 1024
+    package static let maximumArchive = 100 * 1024 * 1024
     static let maximumExtracted: Int64 = 300 * 1024 * 1024
     static let maximumEntries = 5_000
 

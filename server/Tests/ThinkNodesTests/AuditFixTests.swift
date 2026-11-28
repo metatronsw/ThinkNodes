@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VaporTesting
 import AsyncHTTPClient
+import ThinkTrack
 @testable import ThinkCore
 @testable import ThinkNodes
 
@@ -121,4 +122,196 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     #expect(arguments.contains("--proxy-bypass-list=<-loopback>"))
     #expect(arguments.contains("--host-resolver-rules=MAP * ~NOTFOUND"))
     #expect(arguments.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"))
+}
+
+// MARK: 3–4. csomag (CODEX B7–B11, F1–F2, rendszerszintű pontok, működési hibák, teljesítmény)
+
+/// B7: a nagy feltöltések útvonalain a jogosultság a törzs beolvasása előtt dől el; jogos feltöltés továbbra is működik.
+@Test func largeUploadsCheckRightsBeforeReadingTheBody() async throws {
+    let (store, root) = try temporaryStore("upload-rights")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = "titkos-jelszo"
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    try store.setUser(name: "szerk", role: .editor, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let editor = try #require(try store.user(named: "szerk"))
+    let project = try WorksheetPath(["sajat"])
+    _ = try store.open(project, user: editor)
+    let zip = try Data(contentsOf: try store.exportPackage(project, options: PackageExportRequest(), user: editor, unlocks: []))
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let loginPage = try await browser.sendRequest(.GET, "/login")
+        let anonymous = try cookie(loginPage)
+        let csrf = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let junk = ByteBuffer(data: Data(repeating: 1, count: 2_000_000))
+        let headers: HTTPHeaders = ["Cookie": anonymous, "X-CSRF-Token": csrf, "Content-Type": "application/zip"]
+        // Névtelen: importálni nem tud (403), webarchívumot a nem szerkeszthető lapra nem tölthet (401 / 403).
+        #expect(try await browser.sendRequest(.POST, "/api/package/upload", headers: headers, body: junk).status == .forbidden)
+        let web = try await browser.sendRequest(.POST, "/api/web-archive/sajat?name=a.zip", headers: headers, body: junk)
+        #expect([.unauthorized, .forbidden].contains(web.status))
+        // Jogos feltöltés: a csomag átmegy.
+        let session = try await login(browser, name: "szerk", password: password, path: "sajat")
+        let uploaded = try await browser.sendRequest(.POST, "/api/package/upload", headers: [
+            "Cookie": session.cookie, "X-CSRF-Token": session.csrf, "Content-Type": "application/zip"], body: ByteBuffer(data: zip))
+        #expect(uploaded.status == .ok)
+        #expect(try uploaded.content.decode(PackageReport.self).sheets == 1)
+    }
+}
+
+/// B8: a sikertelen jelszópróbák elfogyasztják a keretet; utána a helyes jelszó sem vizsgálódik (429).
+@Test func failedPasswordAttemptsAreLimited() async throws {
+    let (store, root) = try temporaryStore("login-limit")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "anna", role: .admin, passwordHash: try Bcrypt.hash("helyes-jelszo", cost: 4))
+    try await withApp(configure: { app in
+        configure(app, store: store, secureCookies: false, passwordAttempts: PasswordAttempts(perAddress: 3, perTarget: 3))
+    }) { app in
+        let browser = try app.testing()
+        let page = try await browser.sendRequest(.GET, "/login")
+        let session = try cookie(page)
+        let csrf = try attribute("name=\"csrf\" value=\"", in: page.body.string)
+        func attempt(_ password: String) async throws -> HTTPStatus {
+            try await browser.sendRequest(.POST, "/login", headers: ["Cookie": session]) { request in
+                try request.content.encode(Credentials(name: "anna", password: password, csrf: csrf), as: .urlEncodedForm)
+            }.status
+        }
+        for _ in 0..<3 { #expect(try await attempt("rossz") == .unauthorized) }
+        #expect(try await attempt("helyes-jelszo") == .tooManyRequests)
+    }
+    // A sikeres próba nem fogy: a keret csak a sikerteleneken múlik.
+    let limiter = TrackRateLimiter(perMinute: 1, burst: 1)
+    #expect(limiter.available("x") && limiter.available("x"))
+    #expect(limiter.allow("x") && !limiter.available("x"))
+}
+
+/// B9: elérhetetlen oldalnál nincs lemezbejegyzés; a takarítás a régieket és a korlát fölöttieket törli.
+@Test func linkPreviewStorageIsBounded() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-previews-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let previews = LinkPreviews(root: root, eventLoopGroup: MultiThreadedEventLoopGroup.singleton, maxEntries: 3)
+    let directory = root.appendingPathComponent(".link-previews")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let now = Date()
+    for (index, age) in [1.0, 2, 3, 4, 40].enumerated() {
+        let meta = LinkPreviews.Meta(title: "t", host: "h", image: index == 0 ? "k0.png" : nil, fetched: now.addingTimeInterval(-age * 86_400))
+        try JSONEncoder().encode(meta).write(to: directory.appendingPathComponent("k\(index).json"))
+    }
+    try Data([1]).write(to: directory.appendingPathComponent("k0.png"))
+    await previews.prune(now: now)
+    let left = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+    #expect(left == ["k0.json", "k0.png", "k1.json", "k2.json"], "a 3 legfrissebb marad, a képével")
+    // Elérhetetlen (itt: tiltott belső) cím: kártya a gépnévvel, de lemezbejegyzés nélkül.
+    let card = try await previews.preview(for: "http://127.0.0.1/", refresh: true, requester: "teszt")
+    #expect(card.file == nil && card.meta.title == "127.0.0.1")
+    #expect(await previews.storedCount() == 3)
+}
+
+/// F1: a rajzeszköz-üzenetek kerete: löketnyi azonnal, utána csak a visszatöltődés ütemében.
+@Test func drawingMessagesHaveABudget() {
+    let start = ContinuousClock.now
+    var budget = MessageBudget(perSecond: 20, burst: 40, now: start)
+    var taken = 0
+    for _ in 0..<40 where budget.take(now: start) { taken += 1 }
+    #expect(taken == 40)
+    let overBurst = budget.take(now: start)
+    let refilled = budget.take(now: start + .milliseconds(60))
+    let again = budget.take(now: start + .milliseconds(60))
+    #expect(!overBurst && refilled && !again)
+}
+
+/// B10: kijelentkezéskor a munkamenet résztvevője minden szobából kiesik (a csevegés sem jut el hozzá).
+@Test func logoutRemovesTheSessionsPeers() throws {
+    let (store, root) = try temporaryStore("logout-peers")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let live = Collaboration(store: store)
+    let path = try WorksheetPath(["main"])
+    let anna = User(name: "anna", role: .admin, passwordHash: ""), bela = User(name: "bela", role: .admin, passwordHash: "")
+    _ = try store.open(path, user: anna)
+    let loop = MultiThreadedEventLoopGroup.singleton.next()
+    _ = try live.presence(path, user: anna, client: "anna-tab", action: "select", node: nil, since: nil, loop: loop, session: "S-anna")
+    _ = try live.presence(path, user: bela, client: "bela-tab", action: "select", node: nil, since: nil, loop: loop, session: "S-bela")
+    live.endSession("S-anna")
+    let seen = try live.presence(path, user: bela, client: "bela-tab", action: "select", node: nil, since: nil, loop: loop, session: "S-bela").0
+    #expect(seen.participants.map(\.name) == ["bela"])
+}
+
+/// B11: az előkészített export csak a készítőnek, egy órán belül, és csak amíg a lapra joga van.
+@Test func preparedExportFollowsRightsAndExpiry() throws {
+    let (store, root) = try temporaryStore("export-rights")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "owner", role: .admin, passwordHash: "unused")
+    try store.setUser(name: "tag", role: .editor, passwordHash: "unused")
+    let owner = try #require(try store.user(named: "owner")), member = try #require(try store.user(named: "tag"))
+    let project = try WorksheetPath(["kozos"])
+    _ = try store.open(project, user: owner)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: "tag"), user: owner, unlocks: [])
+    let file = try store.exportPackage(project, options: PackageExportRequest(), user: member, unlocks: [])
+    let prepared = try store.registerExport(file, path: project, user: member)
+    #expect(try store.registeredExport(prepared.token, user: member) == file)
+    #expect(throws: Abort.self) { try store.registeredExport(prepared.token, user: owner) }
+    #expect(throws: Abort.self) { try store.registeredExport(prepared.token, user: member, now: Date().addingTimeInterval(7_200)) }
+    // A lejárt csomag törlődött; újra elkészítve a jog visszavonása után sem tölthető le.
+    let again = try store.registerExport(try store.exportPackage(project, options: PackageExportRequest(), user: member, unlocks: []), path: project, user: member)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "revoke", value: "tag"), user: owner, unlocks: [])
+    #expect(throws: Abort.self) { try store.registeredExport(again.token, user: member) }
+}
+
+/// Rendszerszintű 3–4. pont: tesztmódban alapból csak a helyi gép; a `--secure-cookies` kapcsoló.
+@Test func launchDefaultsKeepTestModeLocal() throws {
+    #expect(try LaunchOptions.parse(["--test"]).effectiveHost == "127.0.0.1")
+    #expect(try LaunchOptions.parse([]).effectiveHost == "0.0.0.0")
+    let exposed = try LaunchOptions.parse(["--test", "--host:::"])
+    #expect(exposed.effectiveHost == "::" && exposed.exposedTestMode)
+    #expect(!(try LaunchOptions.parse(["--test"]).exposedTestMode))
+    #expect(try LaunchOptions.parse(["--http", "--secure-cookies"]).secureCookies)
+    #expect(throws: (any Error).self) { try LaunchOptions.parse(["--secure-cookies:1"]) }
+}
+
+/// Teljesítmény 5: a chatelőzmény a fájl végéről olvasva ugyanazt adja, mint a teljes beolvasás (hibás sorral is).
+@Test func chatHistoryReadsFromTheEnd() throws {
+    let (store, root) = try temporaryStore("chat-tail")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    var lines: [String] = []
+    var all: [ChatMessage] = []
+    for index in 0..<500 {
+        let message = ChatMessage(id: "m\(index)", author: "anna", time: Date(timeIntervalSince1970: Double(index)), text: String(repeating: "é", count: index % 37))
+        all.append(message)
+        lines.append(String(decoding: try encoder.encode(message), as: UTF8.self))
+        if index == 420 { lines.append("{hibás sor") }
+    }
+    let url = root.appendingPathComponent("chat.jsonl")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
+    for block in [7, 100, 4096, 1 << 20] {
+        #expect(try store.readChatTail(url, limit: 200, block: block).map(\.id) == all.suffix(200).map(\.id), "blokk: \(block)")
+    }
+    #expect(try store.readChatTail(url, limit: 1000, block: 64).count == 500)
+}
+
+/// Teljesítmény 6: a kódelőnézet csak a fájl elejét olvassa, UTF-8 karakterhatáron lezárva.
+@Test func codePreviewReadsOnlyThePrefix() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-prefix-\(UUID()).txt")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let text = "a" + String(repeating: "ő", count: 10)                  // 21 bájt
+    try Data(text.utf8).write(to: url)
+    // 3 karakterhez 12 bájt olvasódik: az „a”, öt „ő” és a hatodik első bájtja – ez utóbbi levágódik.
+    #expect(utf8Prefix(of: url, characters: 3) == "a" + String(repeating: "ő", count: 5))
+    #expect(utf8Prefix(of: url, characters: 100) == text)
+    try Data([0xFF, 0xFE, 0x00]).write(to: url)
+    #expect(utf8Prefix(of: url, characters: 100) == nil)
+}
+
+/// Teljesítmény 1: a változatlan lap egyeztetése kimarad, de a kívülről bemásolt fájl továbbra is dobozt kap.
+@Test func reconcileStillSeesCopiedFiles() throws {
+    let (store, root) = try temporaryStore("reconcile")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let admin = User(name: "admin", role: .admin, passwordHash: "")
+    let path = try WorksheetPath(["main"])
+    _ = try store.open(path, user: admin)
+    let first = try store.load(path, user: admin)
+    #expect(try store.load(path, user: admin).nodes.count == first.nodes.count)
+    try Data("# Jegyzet".utf8).write(to: root.appendingPathComponent("main/bemasolt.md"))
+    let after = try store.load(path, user: admin)
+    #expect(after.nodes.contains { $0.file?.filename == "bemasolt.md" || $0.file?.asset == "bemasolt.md" })
 }

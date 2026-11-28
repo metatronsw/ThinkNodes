@@ -17,9 +17,13 @@ struct LaunchOptions {
     var command = Command.serve
     var http = false
     var port: Int?
-    var host = "0.0.0.0"
+    /// A megadott cím (`--host`); nélküle `effectiveHost`.
+    var host: String?
     var rate = 33
     var test = false
+    /// `--secure-cookies`: a sütik `Secure` jelzővel mennek akkor is, ha a szerver HTTP-n fut (HTTPS-t lezáró
+    /// fordított proxy mögött; CODEX 3. pont).
+    var secureCookies = false
     var project = "../projects"
     var tlsDirectory = ".thinknodes-tls"
     var tlsCertificate: String?
@@ -28,6 +32,10 @@ struct LaunchOptions {
     var vapor: [String] = []
 
     var effectivePort: Int { port ?? (http ? 80 : 443) }
+    /// Tesztmódban (mindenki admin) alapból csak a helyi gépről érhető el; más címet a `--host` adhat meg (CODEX 4. pont).
+    var effectiveHost: String { host ?? (test ? "127.0.0.1" : "0.0.0.0") }
+    /// Tesztmód a helyi gépen kívülről is elérhető címen: induláskor figyelmeztetés.
+    var exposedTestMode: Bool { test && !["127.0.0.1", "::1", "localhost"].contains(effectiveHost) }
 
     static let help = """
         ThinkNodes collaboration server.
@@ -40,9 +48,11 @@ struct LaunchOptions {
           --help              Show this help and exit.
           --http              Serve plain HTTP instead of HTTPS (default port 80).
           --port:N            Port to listen on, 1-65535 (default 443, or 80 with --http).
-          --host:ADDR         Bind address (default 0.0.0.0; use :: for IPv4 and IPv6).
+          --host:ADDR         Bind address (default 0.0.0.0, with --test 127.0.0.1; use :: for IPv4 and IPv6).
           --rate:MS           Minimum interval between live drag updates in ms (default 33).
           --test              Test mode: every connecting browser gets admin rights. Never in production.
+                              Listens on 127.0.0.1 only, unless --host is given.
+          --secure-cookies    Mark cookies Secure even with --http (behind a reverse proxy that terminates HTTPS).
           --project:DIR       Project data directory (default ../projects, relative to the server folder).
           --tls-dir:DIR       Folder of the generated LAN certificate (default .thinknodes-tls).
                               The CA in DIR/ca.crt must be trusted on client devices.
@@ -99,6 +109,7 @@ struct LaunchOptions {
             case "-h", "--help": try flag(); options.command = .help
             case "--http": try flag(); options.http = true
             case "--test": try flag(); options.test = true
+            case "--secure-cookies": try flag(); options.secureCookies = true
             case "--port": options.port = try number(1...65_535)
             case "--rate": options.rate = try number(1...999_999_999)
             case "--host": options.host = try required()

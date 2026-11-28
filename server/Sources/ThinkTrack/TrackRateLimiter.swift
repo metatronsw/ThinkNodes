@@ -13,6 +13,14 @@ public final class TrackRateLimiter: @unchecked Sendable {
         self.burst = burst
     }
 
+    /// Van-e még egység a kulcson (levonás nélkül): a csak a sikertelen próbákat számoló korlátokhoz (jelszavak).
+    public func available(_ key: String, now: Date = Date()) -> Bool {
+        lock.withLock {
+            guard let bucket = buckets[key] else { return true }
+            return min(burst, bucket.tokens + max(0, now.timeIntervalSince(bucket.time)) * rate) >= 1
+        }
+    }
+
     /// Igaz, ha a kérés belefér (és levon egy egységet); hamis, ha túl sűrű.
     public func allow(_ key: String, now: Date = Date()) -> Bool {
         lock.withLock {

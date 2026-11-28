@@ -12,6 +12,15 @@ document.addEventListener("change", event => {
   if (button) button.disabled = !box.checked;
 });
 
+// Kitöltés alatt álló űrlap (CODEX működési hiba): ha a felhasználó gépelt vagy választott valamit, de még nem küldte el,
+// egy másik admin változtatása miatti élő frissítés nem cserélheti le a panelt (elveszne a módosítás); a frissítés a
+// beküldés (az oldal újratöltése) után, vagy a következő változásnál jön.
+const editedForms = new WeakSet();
+const markEdited = event => { const form = event.target.closest?.(".admin-shell form"); if (form) editedForms.add(form); };
+document.addEventListener("input", markEdited);
+document.addEventListener("change", markEdited);
+document.addEventListener("submit", event => editedForms.delete(event.target), true);
+
 watchPageUpdates(async (signal, incoming) => {
   const {response, page} = incoming ?? await fetchPage(signal);
   if (signal.aborted) return;
@@ -20,7 +29,9 @@ watchPageUpdates(async (signal, incoming) => {
   if (!response.ok) throw Error("A beállítások nem érhetők el.");
   const current = document.querySelector(".admin-shell");
   const passwordFields = [...current.querySelectorAll("input[type=password]")];
-  if (passwordFields.some(field => field.value)) {
+  const focused = document.activeElement;
+  const typing = current.contains(focused) && focused.matches?.("input, select, textarea");
+  if (passwordFields.some(field => field.value) || typing || [...current.querySelectorAll("form")].some(form => editedForms.has(form))) {
     throw Error("A beállítási űrlap szerkesztés alatt áll.");
   }
   updateSection(document, page, ".admin-shell");

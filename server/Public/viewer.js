@@ -5,8 +5,8 @@ import {bindAudioPlayers, syncAudioPlayers} from "./audio-player.js";
 import {objectURL, writeText} from "./canvas-files.js";
 import {decodeConnection} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js";
-import {sharedLaser} from "./laser.js";
-import {sharedChat} from "./chat.js?v=2";
+import {sharedLaser} from "./laser.js?v=2";
+import {sharedChat} from "./chat.js?v=3";
 import {contextMenu, documentEntries} from "./cards.js";
 import {openExternalLink} from "./links.js";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
@@ -33,7 +33,7 @@ const ns = "http://www.w3.org/2000/svg";
 const roster = main.querySelector(".participants");
 const mouse = sharedMouse(point => live.cursor(point));
 const laser = sharedLaser(frame => live.laser(frame), () => peers.find(peer => peer.mine)?.color);
-const chat = main.dataset.member === "true" ? sharedChat({path, csrf, me: () => peers.find(peer => peer.mine)?.name}) : null;
+const chat = main.dataset.member === "true" ? sharedChat({path, csrf, me: () => peers.find(peer => peer.mine)?.name, account: main.dataset.user ?? ""}) : null;
 function bindCanvas() {
   // A háttérben renderelt .web előnézetek elkészültükkor újratöltődnek.
   refreshWebPreviews(document);
@@ -78,11 +78,20 @@ async function drawCharts(svg) {
   if (!boxes.length) return;
   let chart;
   try { chart = await import("./chart.js"); } catch { return; }
+  // Egy rajzolási körben az azonos forrás egyszer töltődik le, és azonos típussal és fájlnévvel egyszer értelmeződik
+  // (CODEX teljesítmény 4): több grafikon egy táblázatból egy kérés és egy feldolgozás.
+  const texts = new Map(), parsed = new Map();
+  const sourceText = source => texts.get(source) ?? texts.set(source, fetch(source).then(response => {
+    if (!response.ok) throw Error("A fájl nem olvasható.");
+    return response.text();
+  })).get(source);
+  const sourceRows = (source, type, name) => {
+    const key = JSON.stringify([source, type, name]);
+    return parsed.get(key) ?? parsed.set(key, sourceText(source).then(text => chart.fileRows(type, text, name))).get(key);
+  };
   await Promise.all(boxes.map(async box => {
     try {
-      const response = await fetch(box.dataset.chartSource);
-      if (!response.ok) throw Error("A fájl nem olvasható.");
-      const rows = chart.fileRows(box.dataset.chartType, await response.text(), box.dataset.chartName);
+      const rows = await sourceRows(box.dataset.chartSource, box.dataset.chartType, box.dataset.chartName);
       const surface = box.dataset.chartSurface || undefined;
       const dark = chart.darkSurface(surface, box.closest("[data-file-ink]")?.dataset.fileInk);
       if (!box.isConnected) return;

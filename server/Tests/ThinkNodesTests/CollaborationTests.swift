@@ -316,7 +316,9 @@ import VaporTesting
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorksheetStore(root: root)
     let live = Collaboration(store: store)
-    live.idleHold = .milliseconds(120)
+    // Bő tartalékkal (teljes tesztfuttatásnál, terhelés alatt a várakozások elhúzódnak): a foglalási idő 400 ms, a
+    // tevékenység utáni ellenőrzés 250 ms-nál jön (150 ms tartalék), a tétlenség 750 ms-nál.
+    live.idleHold = .milliseconds(400)
     live.disconnectGrace = .milliseconds(80)
     let path = try WorksheetPath(["main", "idle"])
     let a = User(name: "anna", role: .admin, passwordHash: "")
@@ -333,12 +335,12 @@ import VaporTesting
     // Friss foglalás: nem vehető át.
     #expect(throws: Abort.self) { try act(b, "select", node: "box") }
     // Tevékenység közben (a foglalási időn túl is) nem vehető át.
-    try await Task.sleep(for: .milliseconds(80))
+    try await Task.sleep(for: .milliseconds(250))
     live.noteActivity(path, client: a.name)
-    try await Task.sleep(for: .milliseconds(80))
+    try await Task.sleep(for: .milliseconds(250))
     #expect(throws: Abort.self) { try act(b, "select", node: "box") }
     // Tétlen: a többiek látják (idle), és átvehető.
-    try await Task.sleep(for: .milliseconds(150))
+    try await Task.sleep(for: .milliseconds(500))
     let seen = try act(b, "poll")
     #expect(seen.participants.first { $0.name == "anna" }?.idle == true)
     let taken = try act(b, "select", node: "box")

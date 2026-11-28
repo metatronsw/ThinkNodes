@@ -63,11 +63,27 @@ export function sharedLaser(send, ownColor) {
   function clearMarker(owner, keep) {
     for (const [key, s] of strokes) if (s.kind === "marker" && s.owner === owner && key !== keep) strokes.delete(key);
   }
+  // Küldőnként legfeljebb ennyi vonás él egyszerre (CODEX F1): egy rosszindulatú résztvevő sok, soha be nem fejezett
+  // vonással sem lassíthatja a többiek rajzolását; a legrégebbi vonása tűnik el.
+  const strokeLimit = 64;
+  function limitStrokes(owner) {
+    let count = 0;
+    for (const s of strokes.values()) if (s.owner === owner) count++;
+    for (const [key, s] of strokes) {
+      if (count <= strokeLimit) break;
+      if (s.owner === owner) { strokes.delete(key); count--; }
+    }
+  }
   function add(key, owner, kind, color, points, end, spread = 0) {
     let stroke = strokes.get(key);
-    if (!stroke) strokes.set(key, stroke = {kind, owner, color, points: [], tip: null, ended: false});
-    // Egy csomag pontjai a csomag idejére elosztva kapnak időt, így a lézer vége a küldőnél látott ütemben fogy.
     const now = performance.now(), count = points.length >> 1;
+    if (!stroke) {
+      // `last`: az utolsó új pont ideje; a pont nélküli, félbemaradt vonás ehhez képest 5 mp múlva törlődik.
+      strokes.set(key, stroke = {kind, owner, color, points: [], tip: null, ended: false, last: now});
+      limitStrokes(owner);
+    }
+    if (count) stroke.last = now;
+    // Egy csomag pontjai a csomag idejére elosztva kapnak időt, így a lézer vége a küldőnél látott ütemben fogy.
     for (let i = 0; i < count; i++) stroke.points.push({x: points[2 * i], y: points[2 * i + 1], t: now - (count - 1 - i) * spread / count});
     if (kind === "marker") limitMarker(owner);
     else if (stroke.points.length > tools.laser.pointLimit) stroke.points.splice(0, stroke.points.length - tools.laser.pointLimit);
@@ -177,7 +193,8 @@ export function sharedLaser(send, ownColor) {
         } else if (expired) visible.length = 0;
         fading = true;
       } else if (!points.length && !stroke.tip) {
-        if (stroke.ended) strokes.delete(key);
+        // A befejezett és a pont nélkül félbemaradt (5 mp-e nem bővült) vonás törlődik.
+        if (stroke.ended || (stroke.owner !== "own" && now - (stroke.last ?? now) > 5000)) strokes.delete(key);
         continue;
       }
       if (stroke.tip) visible = [...visible, stroke.tip];

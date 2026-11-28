@@ -7,8 +7,8 @@ import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js";
-import {sharedLaser} from "./laser.js";
-import {sharedChat} from "./chat.js?v=2";
+import {sharedLaser} from "./laser.js?v=2";
+import {sharedChat} from "./chat.js?v=3";
 import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=2";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
@@ -965,16 +965,37 @@ createApp({
       const hidden = hiddenNodes.value, byParent = new Map();
       for (const node of nodes) if (node.parent) (byParent.get(node.parent) ?? byParent.set(node.parent, []).get(node.parent)).push(node.id);
       const box = node => ({left: node.position.x - node.width / 2, top: node.position.y - node.height / 2, right: node.position.x + node.width / 2, bottom: node.position.y + node.height / 2});
+      // Rácsindex (CODEX teljesítmény 2): a jelöltek csak a konténer cellái közül jönnek, nem a lap összes dobozából
+      // konténerenként (50 konténer × 1000 doboz = 50 000 vizsgálat helyett a közeliek). A nagyon nagy dobozok (sok
+      // cella) külön listában, minden konténernél vizsgálva. A találatok sorrendje a lap sorrendje marad.
+      const cellSize = 512, grid = new Map(), large = [], boxes = new Map();
+      const cells = (area, visit) => {
+        for (let x = Math.floor(area.left / cellSize); x <= Math.floor(area.right / cellSize); x++)
+          for (let y = Math.floor(area.top / cellSize); y <= Math.floor(area.bottom / cellSize); y++) visit(x + "," + y);
+      };
+      nodes.forEach((node, index) => {
+        if (hidden.has(node.id) || isJunction(node)) return;
+        const area = box(node);
+        boxes.set(index, area);
+        const span = (Math.floor(area.right / cellSize) - Math.floor(area.left / cellSize) + 1) * (Math.floor(area.bottom / cellSize) - Math.floor(area.top / cellSize) + 1);
+        if (span > 64) { large.push(index); return; }
+        cells(area, key => (grid.get(key) ?? grid.set(key, []).get(key)).push(index));
+      });
       const result = new Map();
       for (const container of containers) {
         const inside = new Set([container.id]), stack = [container.id];
         while (stack.length) for (const id of byParent.get(stack.pop()) ?? []) if (!inside.has(id)) { inside.add(id); stack.push(id); }
         for (const parent of ancestors(container, nodeMap.value)) inside.add(parent.id);
         const area = box(container);
-        const hits = nodes.filter(node => !inside.has(node.id) && !hidden.has(node.id) && !isJunction(node)).filter(node => {
-          const other = box(node);
+        const near = new Set(large);
+        const containerSpan = (Math.floor(area.right / cellSize) - Math.floor(area.left / cellSize) + 1) * (Math.floor(area.bottom / cellSize) - Math.floor(area.top / cellSize) + 1);
+        if (containerSpan > 4096) for (const index of boxes.keys()) near.add(index);
+        else cells(area, key => { for (const index of grid.get(key) ?? []) near.add(index); });
+        const hits = [...near].sort((a, b) => a - b).filter(index => {
+          if (inside.has(nodes[index].id)) return false;
+          const other = boxes.get(index);
           return other.left < area.right - 1 && area.left < other.right - 1 && other.top < area.bottom - 1 && area.top < other.bottom - 1;
-        });
+        }).map(index => nodes[index]);
         if (hits.length) result.set(container.id, hits.map(node => nodeName(node) || "névtelen doboz"));
       }
       const key = [...result].map(([id, names]) => id + ":" + names.join(",")).join(";");
@@ -1405,7 +1426,7 @@ createApp({
     // Aki kilépett a munkalapról, annak a rajza (lézer, filc) a többieknél eltűnik.
     watch(peers, list => laser.retain(list.map(p => p.id)));
     // Csevegés: csak bejelentkezett felhasználónak (chat.js).
-    const chat = user ? sharedChat({path, csrf, me: () => user, admin: () => pageRole === "admin"}) : null;
+    const chat = user ? sharedChat({path, csrf, me: () => user, account: user, admin: () => pageRole === "admin"}) : null;
     watch(view, () => mouse?.rescale());
     // A ténylegesen látható vászonterület: a vászon puffere miatt nagyobb az ablaknál, ezért a vászonterület (.canvas-area)
     // számít, az ablakra vágva, a fölötte lévő, nyitott tulajdonságpanelek nélkül (az üres panel-oszlop nem takar).

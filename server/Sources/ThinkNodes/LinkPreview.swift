@@ -2,6 +2,7 @@ import Foundation
 import ThinkCore
 import Vapor
 import AsyncHTTPClient
+import ThinkTrack
 #if canImport(Darwin)
 import Darwin
 #else
@@ -25,13 +26,27 @@ actor LinkPreviews {
     }
 
     static let maxAge: TimeInterval = 7 * 24 * 3600
+    /// Tárhelykorlát (CODEX B9): legfeljebb ennyi tárolt előnézet; a 30 napja nem frissített és a fölösleges (legrégebbi)
+    /// bejegyzések minden `pruneInterval`-edik új bejegyzésnél törlődnek. Elérhetetlen oldalnál nincs lemezbejegyzés:
+    /// a kártya csak a memóriában marad (`failureLifetime` ideig, legfeljebb `maxFailures` cím).
+    static let maxEntries = 5_000
+    static let pruneAge: TimeInterval = 30 * 24 * 3600
+    static let pruneInterval = 100
+    static let failureLifetime: TimeInterval = 10 * 60
+    static let maxFailures = 1_000
     private let directory: URL
     private let eventLoopGroup: EventLoopGroup
-    private var running: [String: Task<Meta, Error>] = [:]
+    private let maxEntries: Int
+    private var running: [String: Task<(meta: Meta, reached: Bool), Error>] = [:]
+    private var failures: [String: Meta] = [:]
+    private var writesSincePrune = 0
+    /// Új (nem tárolt) cím letöltése kérőnként (felhasználó vagy cím) percenként legfeljebb 30 (CODEX B9).
+    private let fetches = TrackRateLimiter(perMinute: 30, burst: 30)
 
-    init(root: URL, eventLoopGroup: EventLoopGroup) {
+    init(root: URL, eventLoopGroup: EventLoopGroup, maxEntries: Int = LinkPreviews.maxEntries) {
         directory = root.appendingPathComponent(".link-previews", isDirectory: true)
         self.eventLoopGroup = eventLoopGroup
+        self.maxEntries = maxEntries
     }
 
     /// Kérésenként saját kliens fut (a cím rögzítése a kliens beállítása), és a kérés végén leáll; itt nincs mit leállítani.
@@ -49,29 +64,72 @@ actor LinkPreviews {
         return configuration
     }
 
-    /// Előnézet a címhez: kép (fájl) vagy kártya. `refresh`: hetente frissítheti a tárolt adatot.
-    func preview(for raw: String, refresh: Bool) async throws -> (file: URL?, meta: Meta) {
+    /// Előnézet a címhez: kép (fájl) vagy kártya. `refresh`: hetente frissítheti a tárolt adatot. `requester`: a kérő
+    /// (felhasználónév vagy cím) a letöltések korlátjához.
+    func preview(for raw: String, refresh: Bool, requester: String = "") async throws -> (file: URL?, meta: Meta) {
         guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = url.host, !host.isEmpty, raw.utf8.count <= 2048 else { throw Abort(.badRequest) }
         let key = SHA256.hash(data: Data(raw.utf8)).hex
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let metaURL = directory.appendingPathComponent(key + ".json")
-        if let data = try? Data(contentsOf: metaURL), let meta = try? JSONDecoder().decode(Meta.self, from: data),
-           !refresh || Date().timeIntervalSince(meta.fetched) < Self.maxAge {
+        let stored = (try? Data(contentsOf: metaURL)).flatMap { try? JSONDecoder().decode(Meta.self, from: $0) }
+        if let meta = stored, !refresh || Date().timeIntervalSince(meta.fetched) < Self.maxAge {
             return (meta.image.map { directory.appendingPathComponent($0) }, meta)
+        }
+        if let failed = failures[key], Date().timeIntervalSince(failed.fetched) < Self.failureLifetime {
+            return stored.map { ($0.image.map { directory.appendingPathComponent($0) }, $0) } ?? (nil, failed)
+        }
+        if running[key] == nil, !fetches.allow(requester) {
+            throw Abort(.tooManyRequests, reason: "Túl sok új link-előnézet rövid idő alatt.")
         }
         let task = running[key] ?? Task { try await self.fetch(url, key: key) }
         running[key] = task
         defer { running[key] = nil }
-        let meta = try await task.value
+        let (meta, reached) = try await task.value
+        guard reached else {
+            // Frissítéskor elérhetetlen oldal: a korábbi tárolt előnézet marad.
+            if let meta = stored { return (meta.image.map { directory.appendingPathComponent($0) }, meta) }
+            // Elérhetetlen oldal: csak memóriában, rövid ideig (a lemezre nem kerül bejegyzés).
+            if failures.count >= Self.maxFailures { failures = failures.filter { Date().timeIntervalSince($0.value.fetched) < Self.failureLifetime } }
+            if failures.count >= Self.maxFailures { failures.removeAll() }
+            failures[key] = meta
+            return (nil, meta)
+        }
+        failures[key] = nil
         try JSONEncoder().encode(meta).write(to: metaURL, options: .atomic)
+        writesSincePrune += 1
+        if writesSincePrune >= Self.pruneInterval { writesSincePrune = 0; prune() }
         return (meta.image.map { directory.appendingPathComponent($0) }, meta)
     }
 
-    private func fetch(_ url: URL, key: String) async throws -> Meta {
+    /// A tárolt előnézetek takarítása: a 30 napnál régebben frissítettek, majd a `maxEntries` fölötti legrégebbiek
+    /// törlődnek (a bejegyzés és a képe).
+    func prune(now: Date = Date()) {
+        let manager = FileManager.default
+        let decoder = JSONDecoder()
+        var entries: [(key: String, meta: Meta?, fetched: Date)] = []
+        for name in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".json") {
+            let url = directory.appendingPathComponent(name)
+            let meta = (try? Data(contentsOf: url)).flatMap { try? decoder.decode(Meta.self, from: $0) }
+            entries.append((String(name.dropLast(5)), meta, meta?.fetched ?? .distantPast))
+        }
+        entries.sort { $0.fetched > $1.fetched }
+        for (index, entry) in entries.enumerated() where index >= maxEntries || now.timeIntervalSince(entry.fetched) > Self.pruneAge {
+            try? manager.removeItem(at: directory.appendingPathComponent(entry.key + ".json"))
+            if let image = entry.meta?.image { try? manager.removeItem(at: directory.appendingPathComponent(image)) }
+        }
+    }
+
+    /// A tárolt előnézetek száma (teszteléshez).
+    func storedCount() -> Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasSuffix(".json") }.count
+    }
+
+    /// `reached`: az oldal elérhető volt (csak ekkor tárolódik az eredmény).
+    private func fetch(_ url: URL, key: String) async throws -> (meta: Meta, reached: Bool) {
         let host = url.host ?? ""
         var meta = Meta(title: host, host: host, image: nil, fetched: Date())
-        guard let (page, final) = try? await get(url, limit: 512 * 1024, accept: "text/html") else { return meta }
+        guard let (page, final) = try? await get(url, limit: 512 * 1024, accept: "text/html") else { return (meta, false) }
         let html = String(decoding: page, as: UTF8.self)
         if let title = Self.metaContent(html, ["og:title", "twitter:title"]) ?? Self.titleTag(html) {
             meta.title = String(Self.decodeEntities(title).trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
@@ -79,11 +137,11 @@ actor LinkPreviews {
         guard let source = Self.metaContent(html, ["og:image", "og:image:url", "og:image:secure_url", "twitter:image"]),
               let imageURL = URL(string: Self.decodeEntities(source), relativeTo: final)?.absoluteURL,
               let (bytes, _) = try? await get(imageURL, limit: 5 * 1024 * 1024, accept: "image/*"),
-              let ext = Self.imageExtension(bytes) else { return meta }
+              let ext = Self.imageExtension(bytes) else { return (meta, true) }
         let name = key + "." + ext
         try bytes.write(to: directory.appendingPathComponent(name), options: .atomic)
         meta.image = name
-        return meta
+        return (meta, true)
     }
 
     /// YouTube-bélyegkép (YouTube.swift): az első elérhető kép a méret forrásai közül (JPEG, legfeljebb 2 MB); nil, ha

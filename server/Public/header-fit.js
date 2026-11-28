@@ -66,3 +66,12 @@ function watch(nav) {
 }
 
 document.querySelectorAll(".worksheet-nav, .site-header").forEach(watch);
+
+// Kijelentkezéskor a böngészőben tárolt keresési előzmények törlődnek (CODEX F2): közös gépen, ugyanabban a
+// böngészőprofilban a következő felhasználó ne lássa, mit keresett az előző.
+document.addEventListener("submit", event => {
+  if (!event.target?.matches?.('form[action="/logout"]')) return;
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith("thinknodes/search-history/")) localStorage.removeItem(key);
+  } catch { /* Tárhely nélkül nincs mit törölni. */ }
+}, true);

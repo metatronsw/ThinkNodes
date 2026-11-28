@@ -7,7 +7,9 @@ import {playPingSound} from "./ping.js?v=4";
 // Logba küldés (docs/THINKTRACK.md, „Csevegésből”): meglévő üzenetek kijelölése (fejléc „Logba” gombja vagy az üzenet
 // „→ Log” művelete), majd egy kis ablakban új ticket (típus, szerkeszthető cím) vagy hozzászólás egy meglévő tickethez.
 // A szövegbe az eredeti szerzők és időpontok kerülnek, idézetként.
-export function sharedChat({path, csrf, me, admin = () => false}) {
+// `account`: a bejelentkezett fiók neve – az olvasottság fiókonként tárolódik (közös böngészőprofilban az egyik fiók
+// olvasása ne tüntesse el a másik olvasatlan jelzéseit).
+export function sharedChat({path, csrf, me, account = "", admin = () => false}) {
   // A szerver újraindulása után új CSRF-token jár (setToken), újratöltés nélkül.
   let token = csrf;
   let button, badge, panel, list, input, area, listeners;
@@ -17,7 +19,7 @@ export function sharedChat({path, csrf, me, admin = () => false}) {
   // Logba küldés: kijelölő mód, a kijelölt üzenetek és a kis ablak állapota (null = még a kijelölésnél tart).
   let selecting = false, logState = null, logBar = null, form = null;
   const selected = new Set();
-  const readKey = "thinknodes:chat-read:" + path;
+  const readKey = "thinknodes:chat-read:" + (account ? account + ":" : "") + path;
   const lastRead = () => { try { return localStorage.getItem(readKey) ?? ""; } catch { return ""; } };
   const markRead = () => {
     const last = messages.at(-1);

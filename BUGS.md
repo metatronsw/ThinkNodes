@@ -2,11 +2,14 @@
 
 - **JS-tesztek hibatűrő futása és a gestures.mjs átírása (2026-11-28): nyitott apróságok**
   - A `gestures.mjs` a megszűnt tulajdonságpanel helyett a gyors eszközökön (jobb kattintás) és a vásznon szerkesztő mezőkön fut; a panel saját viselkedését vizsgáló részek (kézi bezárás, mezőszintű visszavonás, Markdown-várakozás a szövegmezőben, a csoportos kijelölés összegzője) törölve, mert a felületen már nincs megfelelőjük. A dobozszöveg átírását a teszt nem próbálja (a dobozon szerkesztő – `renderTextEditor` – a hamis DOM-ban nem vezérelhető); a betűformázást a meglévő szövegen ellenőrzi.
-  - Az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` Swift-teszt a teljes futásban ismét egyszer bukott, újrafuttatva átment.
 
-- **Rendszeraudit (2026-11-28).** Nyitott biztonsági és működési hibák, feltételekkel és kódhelyekkel: [CODEX.md](CODEX.md). A kész tételek (B1–B6) a CODEX.md-ből kikerültek (DONE.md); ott csak a nyitottak állnak: B7–B11, F1–F2, a négy működési hiba, a HTTPS-előtét és a tesztmód pontja, a teljesítménytételek.
-  - B5 mellékhatása: a .web prezentáció képernyőképén a CDN-ről töltött szkript, stílus és betű nem jelenik meg (a Chromium hálózat nélkül fut); élesben, valódi prezentációkon nincs megnézve, mennyire tér el így a bélyegkép.
-  - Javasolt következő csomag: B7 (`.stream` törzs, jogosultság az olvasás előtt), B8 (a meglévő `TrackRateLimiter` a bejelentkezésre és a feloldásra), B9, F1 (vonásszám-korlát a kliensen, üzenetkvóta a szerveren; a pont nélküli vonás soha nem törlődik), B10, B11, F2.
+- **Rendszeraudit (2026-11-28): minden tétel kész (CODEX.md, DONE.md); kézzel nézendő**
+  - Valódi Chrome-ban (debug szerver, tesztmód) csak füstpróba volt: a szerkesztő, a megtekintő és az admin oldal hiba nélkül betölt; a megtekintő 5 grafikonja 3 forráskéréssel rajzolódik ki. Safariban semmi nincs megnézve.
+  - Nincs böngészőben kipróbálva: a filctoll vonásszám-korlátja (64 / küldő) és a félbemaradt vonások törlése; a keresési előzmény törlése kijelentkezéskor; az adminűrlap védelme másik admin változtatásakor; a chat olvasottsága fiókonként (a régi, fiók nélküli kulcs egyszer elveszik: frissítés után egyszer olvasatlannak látszhatnak a régi üzenetek); a 429-es üzenet a bejelentkezésnél.
+  - B5 mellékhatása: a .web prezentáció képernyőképén a CDN-ről töltött szkript, stílus és betű nem jelenik meg; valódi prezentációkon nincs megnézve.
+  - A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jön (a címenkénti keret közös lenne) – ott a proxyban kell korlátozni, vagy megbízható `X-Forwarded-For` kezelést írni.
+  - `--test` alapból csak 127.0.0.1-en figyel: más eszközről a `--host:::` kell (a `.claude/launch.json` teszt-beállításai ezt már megadják).
+  - Élesben (Linux, systemd) egyik javítás sincs kipróbálva.
 
 - **Log: biztonsági javítások és Chat → Log (2026-11-28): részben kézzel nézendő**
   - Valódi Chrome-ban kipróbálva: a csevegő „Logba” / „→ Log” kijelölése két üzenettel, új ticket (típus, cím), hozzászólás meglévő tickethez, az idézet a Log oldalon, a régi `/_naplo` 404. A Swift-tesztek zöldek (167; az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment).
@@ -26,7 +29,6 @@
 - **Önálló SVG natív rajza: táblázat, CSV, grafikon, szöveg- és kódfájl, kép, hang, dokumentum (2026-11-28): kézzel nézendő**
   - Valódi Chrome-ban dobozonként összevetve a szerkesztővel (azonos nagyításon: .md, kód, CSV, táblázat, grafikon, kép, hang, dokumentum; Minimalist, a, WhiteBoard, sötét mód), és librsvg-vel (főoldali kártya). Safariban, Firefoxban, Inkscape-ben nincs megnézve.
   - Eltérések: a csúszka és a gomb rajza közelítés (a hang hossza 2026-11-28 óta a fájl fejlécéből, „0:00 / hossz”; nyers AAC-nál a kódoló bevezető mintáival kicsit hosszabb lehet); a megjegyzés címsorainak térköze egyszerűsített. Az élő szerkesztés közbeni (még el nem mentett) görgetés nem látszik, csak a mentett.
-  - A `idleHoldsCanBeTakenAndDisconnectedPeersLeave` Swift-teszt egyszer bukott (időzítésfüggő), újrafuttatva átment.
 
 - **Struktúra-konténer: összecsukás; objektum mindig egymás alatt (2026-11-27): kézzel nézendő**
   - Valódi Chrome-ban rövid próbával ellenőrizve (`projects/struktura-csukas`): a `tagok` tömb összecsukva („▸ 12 elem”), a tartalma rejtve, a rá mutató vonal a konténerhez fut, kibontva minden visszaáll. Safariban nem; a megtekintőben / exportban csak Swift-tesztben ellenőrizve.

@@ -1091,6 +1091,16 @@ package final class WorksheetStore: @unchecked Sendable {
         try lock.withLock { try accessLocked(context(path), user: user, unlocks: unlocks) }
     }
 
+    /// Szerkesztheti-e a felhasználó a lapot (zárolt lapnál 423, olvashatatlannál 401 / 403). A nagy feltöltések
+    /// útvonalai a törzs beolvasása előtt hívják (CODEX B7).
+    package func requireEditable(_ path: WorksheetPath, user: User?, unlocks: Set<String>) throws {
+        try lock.withLock {
+            let access = accessLocked(try context(path), user: user, unlocks: unlocks)
+            try authorize(access, user: user)
+            guard access.editable else { throw Abort(.forbidden) }
+        }
+    }
+
     func authorize(_ access: DocumentAccess, user: User?) throws {
         if access.locked { throw Abort(.locked, reason: "Ehhez a munkalaphoz jelszó szükséges.") }
         if !access.readable { throw Abort(user == nil ? .unauthorized : .forbidden) }
@@ -1777,11 +1787,29 @@ package final class WorksheetStore: @unchecked Sendable {
         return DocumentPolicy(mediaFiles: media.isEmpty ? nil : media)
     }
 
+    /// Az utolsó, változást nem hozó egyeztetés feltételei laponként (CODEX teljesítmény 1): ha a lapfájl, a mappa
+    /// (új, törölt, átnevezett fájl – a kívülről bemásolt is), a mappa beállításfájlja és a mappa függő feltöltései
+    /// (a lejáratukkal) azóta sem változtak, az egyeztetés eredménye ugyanaz lenne, a mappa bejárása kimarad. A közös
+    /// szerkesztés jelenlét-lekérdezése minden hívásnál betölti a lapot, a szobák közös zárja alatt.
+    private struct ReconcileStamp: Equatable {
+        let sheet: FileStamp?
+        let folder: FileStamp?
+        let policy: FileStamp?
+        let pending: [String: Date]
+    }
+    private var reconciled: [String: ReconcileStamp] = [:]
+
     private func reconcile(context ctx: Context, url: URL, path: WorksheetPath) throws -> Worksheet {
         let current = resolvedFileNames(try read(url), metadata: ctx.local, at: path, project: ctx.project)
         guard current.nodes.count < 2_000 else { return current }
         let now = Date()
         pendingAttachments = pendingAttachments.filter { $0.value > now }
+        let pendingPrefix = pendingFileKey("", folder: ctx.folderPath)
+        let marker = ReconcileStamp(sheet: stamp(url), folder: stamp(url.deletingLastPathComponent()),
+                                    policy: (try? settingsURL(ctx.directory)).flatMap(stamp),
+                                    pending: pendingAttachments.filter { $0.key.hasPrefix(pendingPrefix) })
+        let key = url.standardizedFileURL.path
+        if marker.sheet != nil, marker.folder != nil, reconciled[key] == marker { return current }
         var metadata = ctx.local
         var media = metadata.mediaFiles ?? [:]
         let archived = metadata.archivedFiles ?? [:]
@@ -1832,7 +1860,12 @@ package final class WorksheetStore: @unchecked Sendable {
             append(type, file: canvasFile, height: height)
             if updated.nodes.count != count { media[canvasFile.asset] = name }
         }
-        guard updated.nodes != current.nodes else { return current }
+        guard updated.nodes != current.nodes else {
+            if reconciled.count > 1_000 { reconciled.removeAll() }
+            reconciled[key] = marker
+            return current
+        }
+        reconciled[key] = nil
         updated.revision += 1
         try updated.validate()
         var next = ctx

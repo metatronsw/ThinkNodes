@@ -30,7 +30,14 @@ package func markdownHTML(_ source: String, exactLines: Bool = false) -> String 
 func markdownGaps(_ html: String) -> String {
     let marker = " data-sourcepos=\""
     var result = "", rest = Substring(html)
+    // A lezárult blokkok végsorai rendezve (CODEX teljesítmény 3): a kezdősor előtti legnagyobb végsor bináris kereséssel,
+    // nem a teljes lista szűrésével (hosszú szövegnél ez négyzetes volt).
     var ends: [Int] = [], lastStart = -1
+    func firstIndex(notBelow value: Int) -> Int {
+        var low = 0, high = ends.count
+        while low < high { let middle = (low + high) / 2; if ends[middle] < value { low = middle + 1 } else { high = middle } }
+        return low
+    }
     while let range = rest.range(of: marker) {
         result += rest[..<range.lowerBound]
         let tail = rest[range.upperBound...]
@@ -40,12 +47,13 @@ func markdownGaps(_ html: String) -> String {
         guard parts.count == 4 else { continue }
         let start = parts[0], end = parts[2]
         if start != lastStart {
-            let previous = ends.filter { $0 < start }.max() ?? 0
+            let below = firstIndex(notBelow: start)
+            let previous = below > 0 ? ends[below - 1] : 0
             let gap = min(12, max(0, start - previous - 1))
             if gap > 0 { result += " data-gap=\"\(gap)\"" }
         }
         lastStart = start
-        ends.append(end)
+        ends.insert(end, at: firstIndex(notBelow: end))
     }
     return result + rest
 }
@@ -77,7 +85,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
         <script defer src="/vendor/commonmark.js"></script>
-        <script type="module" src="/editor.js?v=116"></script>
+        <script type="module" src="/editor.js?v=117"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -203,7 +211,7 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         <\(tag) class="\(navigationClass)"><div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
           <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
           \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(log)\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=2"></script>\(logScript)
+        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(log)\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=3"></script>\(logScript)
         """
 }
 

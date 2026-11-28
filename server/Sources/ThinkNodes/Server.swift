@@ -37,7 +37,7 @@ enum ThinkNodes {
         }
 
         let port = options.effectivePort
-        let addresses = NetworkAddresses.list(bindHost: options.host)
+        let addresses = NetworkAddresses.list(bindHost: options.effectiveHost)
         var tls: TLSConfiguration?
         if !options.http {
             let certificate: String, key: String
@@ -60,6 +60,9 @@ enum ThinkNodes {
         print("Data folder: \(store.dataDirectoryPath)")
         if options.test {
             print("Test mode: every connecting browser gets admin rights.")
+            if options.exposedTestMode {
+                print("WARNING: test mode listens on \(options.effectiveHost): every device on the network gets admin rights.")
+            }
         } else if try store.allUsers().isEmpty {
             // Új (üres) adatmappa: a korábbi fiókok a régi mappa .settings.json fájljában maradtak.
             let scheme = options.http ? "http" : "https"
@@ -75,7 +78,7 @@ enum ThinkNodes {
             print("\(options.http ? "HTTP" : "HTTPS"): \(NetworkAddresses.url(scheme: options.http ? "http" : "https", address: address, port: port))")
         }
 
-        let command = [CommandLine.arguments[0], "serve", "--hostname", options.host, "--port", String(port)] + options.vapor
+        let command = [CommandLine.arguments[0], "serve", "--hostname", options.effectiveHost, "--port", String(port)] + options.vapor
         var environment = try Environment.detect(arguments: command)
         try LoggingSystem.bootstrap(from: &environment)
         let app = try await Application.make(environment)
@@ -86,7 +89,7 @@ enum ThinkNodes {
             app.http.server.configuration.responseCompression = .enabledForCompressibleTypes
             store.reconcileAtStartup()
             store.cleanPackageStaging(all: true)
-            configure(app, store: store, motionRate: options.rate, google: google)
+            configure(app, store: store, secureCookies: options.secureCookies ? true : nil, motionRate: options.rate, google: google)
             try await app.execute()
         } catch {
             try await app.asyncShutdown()
@@ -339,8 +342,9 @@ private func accessDeniedPage(_ identity: SessionInfo, updates: PageUpdates.Subs
 }
 
 func configure(_ application: Application, store: WorksheetStore, secureCookies: Bool? = nil, motionRate rate: Int = 33,
-               google: GoogleSignIn? = nil) {
+               google: GoogleSignIn? = nil, passwordAttempts: PasswordAttempts = PasswordAttempts()) {
     let live = Collaboration(store: store)
+    let textFileSaves = KeyedLocks()
     let assets = application.directory.publicDirectory
     let themeJSON = String(decoding: (try? JSONEncoder().encode(Themes.catalog)) ?? Data(), as: UTF8.self)
     let motionRate = (1...999_999_999).contains(rate) ? rate : 33
@@ -480,6 +484,14 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let form = try req.content.decode(LoginForm.self)
         try verify(req, token: form.csrf)
         let next = safeNext(form.next)
+        // Jelszópróbák korlátja (CODEX B8): elfogyott keretnél a jelszó meg sem vizsgálódik.
+        let attemptKey = "login:" + form.name.lowercased()
+        guard passwordAttempts.allowed(req, target: attemptKey) else {
+            let response = loginPage(req, next: next, message: PasswordAttempts.message,
+                                     noAccounts: try await withoutAccounts(req), google: google != nil)
+            response.status = .tooManyRequests
+            return response
+        }
         let user = try await req.application.threadPool.runIfActive { () throws -> User? in
             guard validSlug(form.name), (1...72).contains(form.password.utf8.count),
                   let user = try store.user(named: form.name),
@@ -487,6 +499,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return user
         }
         guard let user else {
+            passwordAttempts.failed(req, target: attemptKey)
             let response = loginPage(req, next: next, message: "Hibás felhasználónév vagy jelszó.",
                                      noAccounts: try await withoutAccounts(req), google: google != nil)
             response.status = .unauthorized
@@ -500,6 +513,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         struct Form: Content { var csrf: String }
         try verify(req, token: req.content.decode(Form.self).csrf)
         track.endSession(req.session.id?.string)
+        live.endSession(req.session.id?.string)
         req.session.destroy()
         return redirect("/")
     }
@@ -646,7 +660,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 return try live.presence(path, user: user, client: client, action: action,
                                   node: form.node, edge: form.edge, since: since, loop: req.eventLoop, editing: form.editing == true,
                                   revision: form.revision, checkpointRevision: form.checkpointRevision, unlocks: documentUnlocks(data), point: form.point,
-                                  away: action == "snapshot" ? nil : form.away, mode: form.mode)
+                                  away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string)
             }
         }
         var (snapshot, wait) = try await state(form.action, since: form.since)
@@ -894,8 +908,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard (1...72).contains(form.password.utf8.count) else { throw Abort(.badRequest) }
         let candidates = try WebPresentationRequest.candidates(form.target)
         let identity = try session(req, store: store)
-        let (request, hashes) = try await req.application.threadPool.runIfActive {
-            try store.unlockWeb(candidates, password: form.password, user: identity.user, unlocks: identity.unlocks)
+        let (request, hashes) = try await passwordAttempts.attempt(req, target: "web:" + form.target) {
+            try await req.application.threadPool.runIfActive {
+                try store.unlockWeb(candidates, password: form.password, user: identity.user, unlocks: identity.unlocks)
+            }
         }
         req.session.data["document-unlocks"] = identity.unlocks.union(hashes).sorted().joined(separator: "\n")
         return redirect(request.url)
@@ -908,7 +924,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let path = try WorksheetPath(req.parameters.getCatchall())
         guard (1...72).contains(form.password.utf8.count) else { throw Abort(.badRequest) }
-        let hashes = try await req.application.threadPool.runIfActive { try store.unlock(path, password: form.password, user: identity.user, attachment: form.attachment) }
+        let hashes = try await passwordAttempts.attempt(req, target: "sheet:" + path.parts[0]) {
+            try await req.application.threadPool.runIfActive { try store.unlock(path, password: form.password, user: identity.user, attachment: form.attachment) }
+        }
         req.session.data["document-unlocks"] = identity.unlocks.union(hashes).sorted().joined(separator: "\n")
         if let name = form.attachment { return redirect("/api/attachment/" + path.url + "?name=" + encodeQuery(name)) }
         return redirect((form.edit == "1" ? "/edit/" : "/") + path.url)
@@ -970,7 +988,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // `?prepare=1`: a csomag a szerveren marad, a válasz a letöltés címe – a böngésző közvetlenül, lemezre tölti le
         // (nem a lap memóriájába), és megszakadás után folytatni tudja. Enélkül a régi működés: a válasz maga a fájl.
         if req.query[String.self, at: "prepare"] == "1" {
-            let prepared = try await req.application.threadPool.runIfActive { try store.registerExport(file, user: identity.user) }
+            let prepared = try await req.application.threadPool.runIfActive { try store.registerExport(file, path: path, user: identity.user) }
             struct Prepared: Content { let url: String; let name: String; let size: Int64 }
             return try await Prepared(url: "/api/package/download/" + prepared.token + "?name=" + encodeQuery(path.name + ".zip"),
                                       name: path.name + ".zip", size: prepared.size).encodeResponse(for: req)
@@ -986,7 +1004,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("api", "package", "download", ":token") { req async throws -> Response in
         let identity = try session(req, store: store)
         let token = req.parameters.get("token") ?? ""
-        let file = try await req.application.threadPool.runIfActive { try store.registeredExport(token, user: identity.user) }
+        let file = try await req.application.threadPool.runIfActive { try store.registeredExport(token, user: identity.user, unlocks: identity.unlocks) }
         let name = req.query[String.self, at: "name"].flatMap { $0.hasSuffix(".zip") && !$0.contains("/") ? $0 : nil } ?? "csomag.zip"
         let response = try await req.fileio.asyncStreamFile(at: file.path, mediaType: .zip)
         response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
@@ -1038,19 +1056,25 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
+    // Egyben feltöltött csomag (a felület a darabolt feltöltést használja; ez szkriptekhez marad). A törzs folyamként
+    // érkezik: a munkamenet, a CSRF-token és az importálási jog a beolvasás előtt dől el, így jogosulatlan kérés nem
+    // foglalhat 200 MB memóriát (CODEX B7).
     @Sendable func uploadPackage(_ req: Request, target: WorksheetPath?) async throws -> PackageReport {
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        guard let body = req.body.data else { throw Abort(.badRequest) }
-        let bytes = Data(body.readableBytesView)
+        try await req.application.threadPool.runIfActive {
+            try store.checkImportRights(target, user: identity.user, unlocks: identity.unlocks)
+        }
+        guard let body = try await req.body.collect(max: 200 * 1024 * 1024).get() else { throw Abort(.badRequest) }
+        let bytes = Data(buffer: body)
         return try await req.application.threadPool.runIfActive {
             try store.uploadPackage(bytes, target: target, user: identity.user, unlocks: identity.unlocks)
         }
     }
-    app.on(.POST, "api", "package", "upload", body: .collect(maxSize: "200mb")) { req async throws -> PackageReport in
+    app.on(.POST, "api", "package", "upload", body: .stream) { req async throws -> PackageReport in
         try await uploadPackage(req, target: nil)
     }
-    app.on(.POST, "api", "package", "upload", "**", body: .collect(maxSize: "200mb")) { req async throws -> PackageReport in
+    app.on(.POST, "api", "package", "upload", "**", body: .stream) { req async throws -> PackageReport in
         try await uploadPackage(req, target: WorksheetPath(req.parameters.getCatchall()))
     }
 
@@ -1058,8 +1082,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let request = try req.content.decode(PackageUnlock.self)
-        return try await req.application.threadPool.runIfActive {
-            try store.unlockPackage(request, user: identity.user, unlocks: identity.unlocks)
+        return try await passwordAttempts.attempt(req, target: "package:" + request.token) {
+            try await req.application.threadPool.runIfActive {
+                try store.unlockPackage(request, user: identity.user, unlocks: identity.unlocks)
+            }
         }
     }
 
@@ -1083,14 +1109,17 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
-    app.on(.POST, "api", "web-archive", "**", body: .collect(maxSize: "100mb")) { req async throws -> WebPresentationInfo in
+    // Webarchívum (.web ZIP): a törzs folyamként érkezik, a szerkesztési jog a beolvasás előtt dől el (CODEX B7).
+    app.on(.POST, "api", "web-archive", "**", body: .stream) { req async throws -> WebPresentationInfo in
         let identity = try session(req, store: store)
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let path = try WorksheetPath(req.parameters.getCatchall())
-        guard let name = req.query[String.self, at: "name"], let body = req.body.data else { throw Abort(.badRequest) }
-        let bytes = Data(body.readableBytesView)
+        guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
+        try await req.application.threadPool.runIfActive { try store.requireEditable(path, user: user, unlocks: identity.unlocks) }
+        guard let body = try await req.body.collect(max: WebArchive.maximumArchive).get() else { throw Abort(.badRequest) }
+        let bytes = Data(buffer: body)
         let info = try await req.application.threadPool.runIfActive {
             try store.importWebArchive(bytes, named: name, at: path, user: user, unlocks: identity.unlocks)
         }
@@ -1267,7 +1296,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let path = try WorksheetPath(req.parameters.getCatchall())
         guard let id = req.query[String.self, at: "id"], validSlug(id), let base = req.query[Int.self, at: "rev"] else { throw Abort(.badRequest) }
         let bytes = req.body.data.map { Data($0.readableBytesView) } ?? Data()
-        let rev = try await req.application.threadPool.runIfActive { () throws -> Int in
+        // Laponként egyszerre egy szövegfájl-mentés fut: két párhuzamos mentésnél a vesztes ütközéskor a saját korábbi
+        // tartalmát írná vissza a nyertes új tartalmára (CODEX működési hiba). Így a második már az új számlálót látja (409).
+        let rev = try await req.application.threadPool.runIfActive { () throws -> Int in try textFileSaves.withLock(path.url) {
             var board = try store.load(path, user: user, unlocks: identity.unlocks)
             guard let index = board.nodes.firstIndex(where: { $0.id == id }), let file = board.nodes[index].file,
                   board.nodes[index].isTextFile, board.nodes[index].type != "table", !file.isCommon,
@@ -1286,7 +1317,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 throw error
             }
             return base + 1
-        }
+        } }
         live.pages.publish(.attachments, at: path)
         return ["rev": rev]
     }
@@ -1338,7 +1369,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             throw Abort(.unauthorized)
         }
         guard let target = req.query[String.self, at: "url"] else { throw Abort(.badRequest) }
-        let (file, meta) = try await linkPreviews.preview(for: target, refresh: req.query[String.self, at: "live"] != "0")
+        let (file, meta) = try await linkPreviews.preview(for: target, refresh: req.query[String.self, at: "live"] != "0",
+                                                          requester: identity.user?.name ?? req.remoteAddress?.ipAddress ?? "?")
         let response: Response
         if let file, FileManager.default.fileExists(atPath: file.path) {
             response = try await req.fileio.asyncStreamFile(at: file.path)
@@ -1380,7 +1412,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // 204: a kiterjesztéshez nincs nyelv, vagy a fájl nem szöveg – a doboz színezetlen marad.
         if let ext = req.query[String.self, at: "highlight"] {
             let html = try await req.application.threadPool.runIfActive { () -> String? in
-                guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { return nil }
+                // Csak a megjelenített eleje olvasódik be (CODEX teljesítmény 6), UTF-8 karakterhatáron lezárva.
+                guard let text = utf8Prefix(of: file, characters: filePreviewLimit) else { return nil }
                 return highlightedCode(String(text.prefix(filePreviewLimit)), ext: ext)
             }
             guard let html else { return Response(status: .noContent, headers: ["Cache-Control": "no-store"]) }
@@ -1711,7 +1744,10 @@ private func selfContainedSVG(_ svg: String, req: Request, publicDirectory: Stri
         var headers = HTTPHeaders()
         for name in ["cookie", "host", "authorization", "user-agent"] { for value in req.headers[name] { headers.add(name: name, value: value) } }
         let inner = Request(application: req.application, method: .GET, url: URI(string: address), headers: headers, remoteAddress: req.remoteAddress, logger: req.logger, on: req.eventLoop)
+        // A beágyazás mérethatára a válasz ismert hosszán már a beolvasás előtt érvényesül (CODEX teljesítmény 6): a túl
+        // nagy fájl nem kerül a memóriába.
         guard let response = try? await req.application.responder.respond(to: inner).get(), response.status == .ok,
+              response.body.count < 0 || (response.body.count <= 20_000_000 && total + response.body.count <= 100_000_000),
               let body = try? await response.body.collect(on: req.eventLoop).get(),
               body.readableBytes <= 20_000_000, total + body.readableBytes <= 100_000_000 else { continue }
         total += body.readableBytes
@@ -1811,8 +1847,8 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         ? "<a class=\"button small\" aria-label=\"Szülő munkalap\" title=\"Szülő munkalap\" href=\"/\(path.url.split(separator: "/").dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>" : ""
     return htmlPage(title: worksheet.title, body: """
         \(siteHeader(path: path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable))
-        <script type="module" src="/viewer.js?v=35"></script>
-        <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)">
+        <script type="module" src="/viewer.js?v=36"></script>
+        <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
           <a hidden data-current-document data-scope="\(path.parts.count == 1 ? "project" : "sheet")" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
           <div class="viewer-heading">\(parent)<h1><span aria-hidden="true">• </span>\(escaped(worksheet.title))</h1><div class="viewer-heading-credits">\(credits(worksheet, access))</div></div>
           <div class="passive-frame panel">
@@ -2159,7 +2195,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     }.joined()
     return htmlPage(title: "Beállítások", body: """
         \(siteHeader(user: user, csrf: csrf, showAdminLogout: true))
-        <script type="module" src="/admin-avatars.js"></script>
+        <script type="module" src="/admin-avatars.js?v=2"></script>
         <main class="shell admin-shell">
           <h1>Beállítások</h1>
           \(messagePanel)
@@ -2201,4 +2237,33 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
 private struct LinkPreviewShutdown: LifecycleHandler {
     let previews: LinkPreviews
     func shutdownAsync(_ application: Application) async { await previews.shutdown() }
+}
+
+/// Kulcsonkénti zár (pl. laponként egy szövegfájl-mentés). A zárak a kulcsok számával nőnek (laponként egy).
+final class KeyedLocks: @unchecked Sendable {
+    private let lock = NSLock()
+    private var locks: [String: NSLock] = [:]
+
+    func withLock<T>(_ key: String, _ body: () throws -> T) rethrows -> T {
+        let keyLock = lock.withLock { () -> NSLock in
+            if let existing = locks[key] { return existing }
+            let created = NSLock()
+            locks[key] = created
+            return created
+        }
+        return try keyLock.withLock(body)
+    }
+}
+
+/// A fájl eleje szövegként: legfeljebb `characters` karakternyi (UTF-8-ban legfeljebb 4 bájt / karakter) bájt olvasódik
+/// be, a végén a félbevágott karakter levágva. Nil, ha az eleje nem érvényes UTF-8.
+func utf8Prefix(of file: URL, characters: Int) -> String? {
+    guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+    defer { try? handle.close() }
+    guard let data = try? handle.read(upToCount: characters * 4) ?? Data() else { return nil }
+    let complete = data.count < characters * 4
+    for trim in 0...(complete ? 0 : 3) where data.count >= trim {
+        if let text = String(data: data.prefix(data.count - trim), encoding: .utf8) { return text }
+    }
+    return nil
 }

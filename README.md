@@ -48,9 +48,10 @@ A `thinknodes` bináris kapcsolói (a `server/run.sh` ugyanezeket adja tovább; 
 | --- | --- |
 | `--http` | HTTP HTTPS helyett |
 | `--port:N` | Port; alapból 443, `--http` mellett 80 |
-| `--host:CÍM` | Kötési cím; alapból `0.0.0.0`, IPv4 és IPv6 együtt: `::` |
+| `--host:CÍM` | Kötési cím; alapból `0.0.0.0` (`--test` mellett `127.0.0.1`), IPv4 és IPv6 együtt: `::` |
 | `--rate:MS` | A húzás közbeni előnézet két küldése közötti minimális idő (alapból 33 ms) |
-| `--test` | Minden csatlakozó adminjogot kap (Tester1, Tester2…). Élesben tilos. |
+| `--test` | Minden csatlakozó adminjogot kap (Tester1, Tester2…). Élesben tilos. Alapból csak a helyi gépről érhető el; más eszközről a `--host:::` kapcsolóval (indításkor figyelmeztet). |
+| `--secure-cookies` | `--http` mellett is `Secure` jelzős sütik: HTTPS-t lezáró fordított proxy mögött kell |
 | `--project:MAPPA` | Projektadatok mappája; alapból `../projects` a `server/` mappához képest |
 | `--tls-dir:MAPPA` | A beépített LAN-tanúsítvány mappája (alapból `server/.thinknodes-tls`) |
 | `--tls-cert:FÁJL`, `--tls-key:FÁJL` | Saját tanúsítvány és kulcs (PEM) |
