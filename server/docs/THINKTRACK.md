@@ -49,6 +49,10 @@ Megjelenítés: GitHub-nézet (2026-11-28; `Rendering.swift githubMarkdownHTML`,
 (app.css `.md-github`); a GitHub hozzászólásaihoz hasonlóan a sima sortörés új sor. Amíg a HTML nem érkezik meg (vagy ha
 a kérés nem sikerül), a böngésző CommonMark-elemzője rajzol. Szerkesztés (új bejegyzés, leírás, hozzászólás): markdown
 forrásszerkesztő (`Public/source-editor.js`) – egyetlen réteg, egyenközű betű, a jelek színezve, saját visszavonással.
+A lista kivonata (`TicketSummary.excerpt`, legfeljebb 240 karakter, a listában legfeljebb 2 sor „…”-tal) markdown-jelek nélküli
+sima szöveg: a szerver a bejegyzés létrehozásakor és szerkesztésekor egyszer készíti el (`TrackText.plainText`, soronkénti
+egyszerű szűrő, nem markdown-elemző). Ha a szabály változik (`TrackLimits.excerptRule`, az indexben `excerpts`), a régi
+bejegyzések kivonata a következő betöltéskor egyszer újraépül.
 
 | Jelölés | Jelentés |
 |---|---|

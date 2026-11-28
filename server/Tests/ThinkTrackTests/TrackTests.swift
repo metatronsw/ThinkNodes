@@ -575,3 +575,29 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     #expect(try store.ticket(project, id: ticket.id, rights: reader("cili")).pending == nil)
     #expect(try store.ticket(project, id: ticket.id, rights: reader("bela")).pending?.map(\.field) == ["pinned"])
 }
+
+/// A lista kivonata markdown-jelek nélküli sima szöveg (TrackText.plainText): létrehozáskor és szerkesztéskor egyszer
+/// készül, a lista rajzolásakor nem.
+@Test func excerptIsPlainTextWithoutMarkdown() throws {
+    let source = """
+        # Cím ##
+
+        | A | B |
+        |---|--:|
+        | 1 | ~~2~~ |
+
+        - [x] kész
+        - [ ] *nyitott* elem
+        1. **félkövér** és `kód`
+        > idézet [linkkel](https://example.com) és ![kép](k.png) <b>HTML</b>
+
+        ```swift
+        let a = 1
+        ```
+        ---
+        [r]: https://example.com
+        Lábjegyzet[^1], a 2. pont és a - b \\*védett\\*
+        """
+    #expect(TrackText.plainText(source) == "Cím A B 1 2 kész nyitott elem félkövér és kód idézet linkkel és kép HTML let a = 1 Lábjegyzet, a 2. pont és a - b *védett*")
+    #expect(TrackText.plainText("") == "")
+}

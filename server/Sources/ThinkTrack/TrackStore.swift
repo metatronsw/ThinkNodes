@@ -213,6 +213,8 @@ private struct IndexFile: Codable {
     var deletionFloor: Int
     var deletions: [Deletion]
     var tickets: [TicketSummary]
+    /// A kivonat szabályának változata (TrackLimits.excerptRule); régebbinél a kivonatok betöltéskor újraépülnek.
+    var excerpts: Int? = nil
 }
 
 final class ProjectState: @unchecked Sendable {
@@ -300,11 +302,13 @@ final class ProjectState: @unchecked Sendable {
         }
         // Egyeztetés a fájlokkal: ami újabb az indexnél vagy hiányzik belőle, beolvasódik; ami eltűnt, kikerül.
         let saved = index?.saved ?? .distantPast
+        // A kivonat szabálya változott (pl. markdown-jelek nélküli sima szöveg): minden bejegyzés egyszer újra összegződik.
+        let currentExcerpts = index?.excerpts == TrackLimits.excerptRule
         var present = Set<String>()
         for (directory, trashed) in [(ticketsURL, false), (trashURL, true)] {
             for (id, modified) in try ticketFiles(in: directory) {
                 present.insert(id)
-                if let known = summaries[id], modified < saved.addingTimeInterval(-1), (known.trashed != nil) == trashed { continue }
+                if currentExcerpts, let known = summaries[id], modified < saved.addingTimeInterval(-1), (known.trashed != nil) == trashed { continue }
                 guard let ticket = try? readTicketFile(directory.appendingPathComponent(id + ".json")), ticket.id == id else { continue }
                 summaries[id] = Self.summarize(ticket)
                 indexDirty = true
@@ -416,7 +420,7 @@ final class ProjectState: @unchecked Sendable {
         guard loaded, files.fileExists(atPath: project.directory.path) else { return }
         if indexDirty {
             let index = IndexFile(rev: rev, nextNumber: nextNumber, saved: Date(), deletionFloor: deletionFloor, deletions: deletions,
-                                  tickets: summaries.values.sorted { $0.number < $1.number })
+                                  tickets: summaries.values.sorted { $0.number < $1.number }, excerpts: TrackLimits.excerptRule)
             if (try? ensureDirectory(base)) != nil, let data = try? Self.encoder.encode(index),
                (try? data.write(to: indexURL, options: .atomic)) != nil { indexDirty = false }
         }
@@ -520,7 +524,8 @@ final class ProjectState: @unchecked Sendable {
             for name in parsed.mentions where !mentions.contains(name) && mentions.count < 200 { mentions.append(name) }
             for link in parsed.links where !links.contains(link) && links.count < 200 { links.append(link) }
         }
-        let collapsed = ticket.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // A kivonat a markdown-jelek nélküli sima szöveg (TrackText.plainText), mentéskor egyszer számolva.
+        let collapsed = TrackText.plainText(ticket.text)
         let reactions = ticket.reactions?.mapValues(\.count).filter { $0.value > 0 }
         return TicketSummary(id: ticket.id, number: ticket.number, kind: ticket.kind, title: ticket.title,
                              excerpt: String(collapsed.prefix(TrackLimits.excerpt)), author: ticket.author, created: ticket.created,

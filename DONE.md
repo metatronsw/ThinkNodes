@@ -1,3 +1,4 @@
+- 2026-11-28 · A Log listájának kivonata jelek nélküli sima szöveg (mentéskor a szerver készíti), a listában legfeljebb két sor.
 - 2026-11-28 · A Log az új markdownt használja: GitHub-nézet a bejegyzésekben és hozzászólásokban, színezett forrásszerkesztő a szövegmezők helyén.
 - 2026-11-28 · Döntés: a Mermaid-támogatás (ábra a .md-ben, export, import) elvetve; a tételek kikerültek a TODO-ból, a tanulmány és a terv jelöli.
 - 2026-11-28 · A .md GitHub-nézete a letöltött SVG-ben, az előnézetben és a főoldali kártyán is (tiszta SVG); a szerkesztőben a feladatlista-négyzet helye javítva.

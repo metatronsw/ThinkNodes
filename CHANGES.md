@@ -11,6 +11,7 @@
 
 ## 2026-11-28
 
+- A Log listájában a bejegyzés kivonata markdown-jelek nélküli sima szöveg, legfeljebb két sorban.
 - A Log bejegyzései és hozzászólásai GitHub-nézetben jelennek meg (táblázat, áthúzás, feladatlista, színezett kódblokk; a sortörés új sor), a szövegmezők helyén színezett, egyenközű markdown-szerkesztő van.
 - A letöltött SVG, a munkalap előnézete és a főoldali kártya a .md fájldobozt is GitHub-nézetben rajzolja (táblázat, feladatlista, idézet, színezett kódblokk, lábjegyzet), a szerkesztővel egyezően.
 - A .md fájldoboz GitHub-nézetben jelenik meg a szerkesztőben és a megtekintőben: táblázat, áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokkok, GitHub-szerű stílus. A sima sortörés a GitHubhoz hasonlóan szóköz (új sorhoz üres sor vagy két szóköz a sor végén kell).

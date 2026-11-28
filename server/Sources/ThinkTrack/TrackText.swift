@@ -183,4 +183,51 @@ public enum TrackText {
         guard parts.count <= 32 else { return nil }
         return parts.joined(separator: "/")
     }
+
+    /// A lista kivonatához a markdown-jelek nélküli sima szöveg (docs/THINKTRACK.md): soronkénti, egyszerű szűrő, nem
+    /// markdown-elemző – a bejegyzés mentésekor egyszer fut, a lista rajzolásakor nem. Kimarad: a címsor, lista-, feladat- és
+    /// idézetjel, a kódblokk kerítése, a vízszintes vonal, a táblázat elválasztó sora és függőleges vonalai, a
+    /// hivatkozás-definíció; a kiemelés-, kód- és áthúzásjelek; a link és a kép jelölése (a szövegük marad); a HTML-címkék.
+    public static func plainText(_ markdown: String) -> String {
+        var lines: [String] = []
+        var fence: Character?
+        for raw in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            var line = String(raw).trimmingCharacters(in: .whitespaces)
+            // Kódblokk: a kerítés kimarad, a tartalma marad.
+            if let first = line.first, first == "`" || first == "~", line.prefix(3).allSatisfy({ $0 == first }), line.count >= 3 {
+                if fence == nil { fence = first; continue }
+                if fence == first { fence = nil; continue }
+            }
+            if fence != nil { lines.append(line); continue }
+            // Vízszintes vonal, setext aláhúzás, táblázat elválasztó sora.
+            let marks = line.filter { !$0.isWhitespace }
+            if marks.count >= 3, let first = marks.first, "-*_=".contains(first), marks.allSatisfy({ $0 == first }) { continue }
+            if marks.contains("-"), marks.allSatisfy({ "|-:".contains($0) }), marks.contains("|") || marks.contains(":") { continue }
+            // Hivatkozás-definíció: `[név]: cím`.
+            if line.hasPrefix("["), line.range(of: #"^\[[^\]]+\]:\s"#, options: .regularExpression) != nil { continue }
+            // Sor eleji jelek: idézet, címsor, lista, feladatlista (többszörösen is).
+            for pattern in [#"^(>\s*)+"#, #"^#{1,6}(\s+|$)"#, #"^([-*+]|\d{1,9}[.)])\s+"#, #"^\[[ xX]\]\s+"#] {
+                line = line.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+            }
+            line = line.replacingOccurrences(of: #"\s+#+$"#, with: "", options: .regularExpression)
+            // Táblázat sora: a függőleges vonalak helyén szóköz.
+            if line.hasPrefix("|") || line.hasSuffix("|") { line = line.replacingOccurrences(of: "|", with: " ") }
+            lines.append(line)
+        }
+        var text = lines.joined(separator: " ")
+        for (pattern, replacement) in [
+            (#"!\[([^\]]*)\]\([^)]*\)"#, "$1"),          // kép: a helyettesítő szöveg
+            (#"\[([^\]]+)\]\([^)]*\)"#, "$1"),           // link: a szövege
+            (#"\[([^\]]+)\]\[[^\]]*\]"#, "$1"),          // hivatkozásos link
+            (#"\[\^[^\]]+\]"#, ""),                       // lábjegyzet-hivatkozás
+            (#"<(https?://[^>\s]+|[^>\s@]+@[^>\s]+)>"#, "$1"),  // autolink
+            (#"</?[A-Za-z][^>]*>"#, ""),                  // HTML-címke
+            (#"(\*\*|__|~~|`+)"#, ""),                    // kiemelés, kód, áthúzás
+            (#"(^|[\s(])[*_](\S(?:[^*_]*\S)?)[*_](?=[\s.,;:!?)]|$)"#, "$1$2"),  // dőlt
+            (#"\\([\\`*_{}\[\]()#+\-.!|>~])"#, "$1"),     // visszaperes escape
+        ] {
+            text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+        }
+        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
 }

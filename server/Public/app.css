@@ -610,7 +610,8 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .track-row.is-unseen .track-row-title strong { font-weight: 800; }
 .track-row-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .track-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.track-excerpt { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A kivonat legfeljebb két sor, a végén „…” (a szerver jelek nélküli sima szöveget ad: TrackText.plainText). */
+.track-excerpt { display: -webkit-box; font-size: .85rem; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .track-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: .8rem; color: var(--muted); }
 .track-person { display: inline-flex; align-items: center; gap: 4px; }
 .track-person-name { font-weight: 600; }
