@@ -32,29 +32,32 @@ public final class TrackStore: @unchecked Sendable {
             let full = since.map { $0 < state.deletionFloor || $0 > state.rev } ?? true
             let tickets = full ? Array(state.summaries.values) : state.summaries.values.filter { $0.rev > since! }
             let removed = full ? [] : state.deletions.filter { $0.rev > since! }.map(\.id)
-            var unseen: [String] = [], hidden: [String] = [], counts = TrackCounts()
+            var unseen: [String] = [], counts = TrackCounts()
             if let user = rights.user {
                 let read = try state.readState(user)
                 let mine = state.groupsOf(user)
                 for summary in state.summaries.values where state.isUnseen(summary, user: user, read: read) {
                     if summary.trashed == nil { unseen.append(summary.id) }
                 }
-                hidden = Array(read.hidden)
                 counts = state.counts(user, read: read, groups: mine)
             }
             return TrackSnapshot(rev: state.rev, full: full, tickets: tickets.sorted { $0.number > $1.number }, removed: removed,
-                                 unseen: unseen.sorted(), hidden: hidden.sorted(), counts: counts, groups: state.groups,
+                                 unseen: unseen.sorted(), counts: counts, groups: state.groups,
                                  me: rights.user, writable: rights.write && rights.user != nil, manager: rights.manager)
         }
     }
 
-    /// Egy ticket teljes adata.
+    /// Egy ticket teljes adata. A lejárt függő változások a naplóban már véglegesként látszanak (a fájlba a következő
+    /// íráskor kerülnek).
     public func ticket(_ project: TrackProject, id: String, rights: TrackRights) throws -> Ticket {
         try readable(rights)
         let state = try state(project)
+        let now = now()
         return try state.lock.withLock {
             try state.loadIfNeeded()
-            return try state.readTicket(id)
+            var ticket = try state.readTicket(id)
+            TrackHistory.settle(&ticket) { _, last in now.timeIntervalSince(last) > TrackHistory.settleAfter }
+            return ticket
         }
     }
 
@@ -278,7 +281,10 @@ final class ProjectState: @unchecked Sendable {
             nextNumber = index.nextNumber
             deletions = index.deletions
             deletionFloor = index.deletionFloor
-            for summary in index.tickets where Self.validID(summary.id) { summaries[summary.id] = summary }
+            for var summary in index.tickets where Self.validID(summary.id) {
+                if summary.title.count > TrackLimits.title { summary.title = String(summary.title.prefix(TrackLimits.title)) }
+                summaries[summary.id] = summary
+            }
         }
         // Egyeztetés a fájlokkal: ami újabb az indexnél vagy hiányzik belőle, beolvasódik; ami eltűnt, kikerül.
         let saved = index?.saved ?? .distantPast
@@ -320,8 +326,11 @@ final class ProjectState: @unchecked Sendable {
         }
     }
 
+    /// A korlátnál hosszabb régi cím betöltéskor levágódik (a következő íráskor így kerül a fájlba).
     private func readTicketFile(_ url: URL) throws -> Ticket {
-        try Self.decoder.decode(Ticket.self, from: Data(contentsOf: url))
+        var ticket = try Self.decoder.decode(Ticket.self, from: Data(contentsOf: url))
+        if ticket.title.count > TrackLimits.title { ticket.title = String(ticket.title.prefix(TrackLimits.title)) }
+        return ticket
     }
 
     func ticketURL(_ id: String, trashed: Bool) -> URL {
@@ -375,8 +384,7 @@ final class ProjectState: @unchecked Sendable {
             deletions.removeFirst(dropped.count)
         }
         for user in reads.keys {
-            if reads[user]!.seen.removeValue(forKey: id) != nil || reads[user]!.unread.remove(id) != nil
-                || reads[user]!.hidden.remove(id) != nil { dirtyReads.insert(user) }
+            if reads[user]!.seen.removeValue(forKey: id) != nil || reads[user]!.unread.remove(id) != nil { dirtyReads.insert(user) }
         }
         indexDirty = true
     }
@@ -441,7 +449,7 @@ final class ProjectState: @unchecked Sendable {
     }
 
     private func contribution(_ summary: TicketSummary?, user: String, read: TrackReadState, groups mine: Set<String>) -> TrackCounts {
-        guard let summary, summary.trashed == nil, !read.hidden.contains(summary.id),
+        guard let summary, summary.trashed == nil,
               isUnseen(summary, user: user, read: read) else { return TrackCounts() }
         return TrackCounts(unseen: 1, direct: isDirect(summary, user: user, groups: mine) ? 1 : 0)
     }
@@ -505,6 +513,7 @@ final class ProjectState: @unchecked Sendable {
                              status: ticket.status, important: ticket.important, pinned: ticket.pinned, due: ticket.due,
                              assignee: ticket.assignee, recipients: ticket.recipients, mentions: mentions, tags: head.tags,
                              links: links, comments: ticket.comments.count, lastCommenter: ticket.comments.last?.author,
-                             reactions: reactions?.isEmpty == false ? reactions : nil, trashed: ticket.trashed)
+                             reactions: reactions?.isEmpty == false ? reactions : nil, trashed: ticket.trashed,
+                             reopened: (ticket.history + (ticket.pending ?? [])).contains { $0.field == "status" && $0.to == TicketStatus.open.rawValue } ? true : nil)
     }
 }

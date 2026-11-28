@@ -591,6 +591,24 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .kind-idea { --kind-color: #30a46c; }
 .kind-question { --kind-color: #3e63dd; }
 .kind-task { --kind-color: #8e4ec6; }
+/* Olvasott ticket: halványabb háttér (az új ticketé marad a teljes). */
+.track-row.is-unseen { background: var(--panel-surface, #fff); }
+.track-row.is-read { background: color-mix(in srgb, var(--paper) 30%, transparent); }
+.track-row.is-read .track-row-title strong { font-weight: 600; }
+.track-divider { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; color: var(--muted); font-size: .85rem; }
+.track-divider::before, .track-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.track-divider-toggle { border: none; background: none; color: inherit; font: inherit; cursor: pointer; padding: 2px 6px; }
+.track-to { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.track-mention.is-group { font-weight: 600; }
+.track-changelog { margin: 4px 0 30px; font-size: .8rem; color: var(--muted); }
+.track-discussion h3, .track-changelog h3 { margin: 12px 0 8px; font-size: 1.1rem; color: var(--ink); }
+.track-changelog ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.track-changelog time { font-variant-numeric: tabular-nums; }
+.track-changelog strong { color: var(--ink); font-weight: 600; }
+.track-changelog-toggle { margin-top: 4px; border: none; background: none; padding: 0; color: var(--accent-ink); font: inherit; cursor: pointer; }
+.status-approved { color: #1d6b3b; border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, transparent); }
+/* Újranyitott (és most nyitott) ticket: rétegzett kártya, mint a főoldal projektjei, de csak a jobb oldalon (két lap). */
+.track-row.is-reopened { margin-right: 12px; box-shadow: 5px 0 0 -3px var(--panel-surface, #fff), 6px 0 0 -3px var(--line-strong, #8a99ad), 10px 0 0 -6px var(--panel-surface, #fff), 11px 0 0 -6px var(--line-strong, #8a99ad); }
 .track-row.is-selected { background: color-mix(in srgb, var(--accent) 12%, var(--paper)); border-color: var(--accent); border-left-color: var(--kind-color); }
 .track-chip { border-left: 4px solid var(--kind-color); }
 .track-page.is-wide { max-width: 1680px; }
@@ -601,7 +619,20 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .track-row.is-closed { opacity: .72; }
 .track-row-link { display: flex; gap: 10px; padding: 9px 12px; color: inherit; }
 .track-row-link:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 10px; }
-.track-dot { flex: none; width: 9px; height: 9px; margin-top: 7px; border-radius: 50%; }
+.track-seen-slot { flex: none; width: 18px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 2px; }
+.track-seen-slot .track-important { line-height: 1; font-size: 1rem; }
+.track-excerpt { padding: 3px 0; }
+.track-detail > .track-text { padding: 18px 2px; }
+.track-recipient-picker { display: grid; gap: 8px; }
+.track-recipient-section { display: grid; gap: 4px; }
+.track-recipient-label { font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.track-page .button .ui-icon { width: 16px; height: 16px; flex: none; }
+.track-page .button { display: inline-flex; align-items: center; gap: 6px; }
+.track-unseen { width: 18px; height: 18px; color: #d93025; }
+.track-stats { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; margin-left: auto; color: var(--ink); }
+.track-stat { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.track-detail-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; }
+.track-detail-foot .track-reactions, .track-comment .track-reactions { justify-content: flex-end; }
 .track-row.is-unseen .track-dot { background: #d93025; }
 .track-row.is-unseen .track-row-title strong { font-weight: 800; }
 .track-row-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
@@ -660,7 +691,7 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .track-reaction.is-empty:hover { opacity: 1; }
 .track-reaction[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .track-reaction:disabled { cursor: default; }
-.track-discussion h3 { margin: 6px 0; }
+
 .track-comments-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
 .track-comment { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
 .track-comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: .82rem; color: var(--muted); }

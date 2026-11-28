@@ -8,13 +8,16 @@ public enum TicketKind: String, Codable, Sendable, CaseIterable {
     case bug, warning, idea, question, note, task
 }
 
-/// Állapot. A lomtár külön jelző (`Ticket.trashed`), mert a lomtárból visszaállítva az előző állapot marad.
+/// Állapot: nyitott → elvégezve → jóváhagyva (csak elvégzettből, a szerző, a tulajdonos vagy az admin); inaktív; bármelyikből
+/// újranyitható. Minden típusra ugyanez. A lomtár külön jelző (`Ticket.trashed`), mert a lomtárból visszaállítva az előző
+/// állapot marad.
 public enum TicketStatus: String, Codable, Sendable, CaseIterable {
-    case open, done, inactive
+    case open, done, approved, inactive
 }
 
 /// A választható reakciók kulcsai (a felület rendel hozzájuk jelet).
-public let trackReactions: [String] = ["like", "heart", "laugh", "party", "wow", "sad"]
+/// Felhasználónként egy reakció adható egy ticketre (és egy hozzászólásra): az új felváltja a régit.
+public let trackReactions: [String] = ["like", "dislike", "heart", "laugh", "wow", "sad", "party", "question", "exclaim"]
 
 /// Hivatkozás munkalapra, és azon belül egy dobozra vagy egy pontra: `@/lap/allap`, `@/lap#doboz`, `@/lap@120,-40,1.5`.
 /// A `sheet` a projekten belüli útvonal (`""` = a projekt gyökérlapja), a részek dekódolva, `/`-rel elválasztva.
@@ -40,14 +43,18 @@ public struct TicketComment: Codable, Sendable, Equatable {
     public var reactions: [String: [String]]?
 }
 
-/// Egy változás a ticket történetében (a hozzászólás nem kerül bele, az magában is látszik).
+/// Egy bejegyzés a ticket változásnaplójában: automatikus, nem törölhető és nem rövidül (csak a ticket végleges
+/// törlésével szűnik meg).
 public struct TicketEvent: Codable, Sendable, Equatable {
     public let time: Date
     public let user: String
-    /// created, title, text, kind, status, important, pinned, due, assignee, recipients, trashed, restored
+    /// created, title, text, kind, status, important, pinned, due, assignee, recipients, trashed, restored,
+    /// comment, commentEdited, commentDeleted (a hozzászólásnál `to` a hozzászólás azonosítója),
+    /// reaction (`from` / `to`: a régi és az új reakció kulcsa, nil = nincs; `target`: a hozzászólás, ha arra szól)
     public let field: String
     public var from: String?
     public var to: String?
+    public var target: String? = nil
 }
 
 public struct Ticket: Codable, Sendable, Equatable {
@@ -81,6 +88,8 @@ public struct Ticket: Codable, Sendable, Equatable {
     public var history: [TicketEvent]
     public var trashed: Date?
     public var trashedBy: String?
+    /// Még nem végleges változások (felhasználónként, időrendben); kilépéskor kerülnek összevonva a naplóba (TrackHistory).
+    public var pending: [TicketEvent]? = nil
 }
 
 /// Ticket röviden: a lista és az index egy sora.
@@ -112,6 +121,8 @@ public struct TicketSummary: Codable, Sendable, Equatable {
     public var lastCommenter: String?
     public var reactions: [String: Int]?
     public var trashed: Date?
+    /// Volt-e már újranyitva (a felület nyitott állapotban rétegzett kártyaként jelzi).
+    public var reopened: Bool? = nil
 }
 
 public struct TrackGroup: Codable, Sendable, Equatable {
@@ -125,18 +136,17 @@ public struct TrackGroup: Codable, Sendable, Equatable {
 }
 
 /// Felhasználónkénti állapot: eddig a verzióig mindent látott (`watermark`), utána ticketenként; kézzel olvasatlanná
-/// tett és elrejtett ticketek.
+/// tett ticketek. (A korábbi `hidden` mező olvasáskor kimarad.)
 public struct TrackReadState: Codable, Sendable, Equatable {
     public var watermark = 0
     public var seen: [String: Int] = [:]
     public var unread: Set<String> = []
-    public var hidden: Set<String> = []
 
     public init() {}
 }
 
 public struct TrackCounts: Codable, Sendable, Equatable {
-    /// Nem látott (és nem elrejtett, nem lomtárban lévő) ticketek.
+    /// Nem látott (és nem lomtárban lévő) ticketek.
     public var unseen = 0
     /// Ezek közül a neki szólók (címzett, felelős, említett, vagy ilyen csoport tagja).
     public var direct = 0
@@ -204,8 +214,6 @@ public struct TrackSnapshot: Codable, Sendable {
     public var removed: [String]
     /// A kérő által nem látott ticketek (mindig a teljes lista).
     public var unseen: [String]
-    /// A kérő által elrejtett ticketek.
-    public var hidden: [String]
     public var counts: TrackCounts
     public var groups: [TrackGroup]
     public var me: String?
@@ -257,12 +265,12 @@ public struct TrackResult: Codable, Sendable {
 
 /// Korlátok (karakterben, illetve darabban).
 public enum TrackLimits {
-    public static let title = 200
+    /// A hosszabb régi címek betöltéskor levágódnak.
+    public static let title = 128
     public static let text = 20_000
     public static let comment = 10_000
     public static let comments = 2_000
     public static let recipients = 100
-    public static let history = 500
     public static let tickets = 100_000
     public static let groups = 200
     public static let groupMembers = 500

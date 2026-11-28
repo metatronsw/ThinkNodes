@@ -2,10 +2,12 @@ import Foundation
 
 /// Egy művelet végrehajtása a projekt zárja alatt (TrackStore.perform). Jogok:
 /// - írás (új ticket, hozzászólás, reakció, állapot, jelzők, címzettek, lomtár): a projekt írói;
-/// - a cím és a szöveg módosítása: a szerző, a projekt tulajdonosa és az admin;
+/// - a cím és a szöveg módosítása, a jóváhagyás (csak elvégzett ticketé): a szerző, a projekt tulajdonosa és az admin;
 /// - hozzászólás szerkesztése: a szerzője; törlése: a szerzője, a tulajdonos és az admin;
 /// - végleges törlés (csak lomtárból) és a csoportok kezelése: a tulajdonos és az admin;
-/// - saját állapot (látta, olvasatlan, elrejtés): minden bejelentkezett olvasó.
+/// - saját állapot (látta, olvasatlan): minden bejelentkezett olvasó.
+/// Minden változás automatikusan a ticket változásnaplójába kerül (`history`, nem törölhető), de csak véglegesen: amíg a
+/// felhasználó a ticketen van, a változásai függőben vannak, és kilépéskor (`leave`) összevonva kerülnek be (TrackHistory).
 struct Operation {
     let store: TrackStore
     let state: ProjectState
@@ -24,7 +26,8 @@ struct Operation {
         case "react": return try react()
         case "trash", "restore": return try trash(request.action == "trash")
         case "purge": return try purge()
-        case "seen", "unread", "hide", "readAll": return try personal()
+        case "leave": return try leave()
+        case "seen", "unread", "readAll": return try personal()
         case "groupSave", "groupDelete": return try group()
         default: throw TrackError.invalid("Ismeretlen művelet.")
         }
@@ -80,6 +83,10 @@ struct Operation {
         }
         if let kind = request.kind, kind != ticket.kind { record("kind", ticket.kind.rawValue, kind.rawValue); ticket.kind = kind }
         if let status = request.status, status != ticket.status {
+            if status == .approved {
+                guard content else { throw TrackError.forbidden("Jóváhagyni a szerző, a projekt tulajdonosa vagy az admin tud.") }
+                guard ticket.status == .done else { throw TrackError.invalid("Csak elvégzett ticket hagyható jóvá.") }
+            }
             record("status", ticket.status.rawValue, status.rawValue)
             ticket.status = status
         }
@@ -107,7 +114,7 @@ struct Operation {
             }
         }
         guard !events.isEmpty else { return (ticket, false, false) }
-        ticket.history.append(contentsOf: events)
+        pend(&ticket, events)
         try commit(&ticket, notable: notable)
         return (ticket, false, true)
     }
@@ -120,8 +127,9 @@ struct Operation {
         case "comment":
             guard ticket.comments.count < TrackLimits.comments else { throw TrackError.tooLarge("A tickethez nem fér több hozzászólás.") }
             let text = try cleanText(request.comment ?? "", limit: TrackLimits.comment, field: "A hozzászólás", allowEmpty: false)
-            ticket.comments.append(TicketComment(id: UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: ""),
-                                                 author: user, created: now, text: text))
+            let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+            ticket.comments.append(TicketComment(id: id, author: user, created: now, text: text))
+            pend(&ticket, [TicketEvent(time: now, user: user, field: "comment", to: id)])
             try commit(&ticket, notable: true)
         case "editComment":
             let index = try commentIndex(ticket)
@@ -130,13 +138,15 @@ struct Operation {
             guard text != ticket.comments[index].text else { return (ticket, false, false) }
             ticket.comments[index].text = text
             ticket.comments[index].edited = now
+            pend(&ticket, [TicketEvent(time: now, user: user, field: "commentEdited", to: ticket.comments[index].id)])
             try commit(&ticket, notable: true)
         default:
             let index = try commentIndex(ticket)
             guard ticket.comments[index].author == user || rights.manager else {
                 throw TrackError.forbidden("Csak a saját hozzászólásod törölheted.")
             }
-            ticket.comments.remove(at: index)
+            let removed = ticket.comments.remove(at: index)
+            pend(&ticket, [TicketEvent(time: now, user: user, field: "commentDeleted", from: removed.author, to: removed.id)])
             try commit(&ticket, notable: false)
         }
         return (ticket, false, true)
@@ -147,12 +157,23 @@ struct Operation {
         var ticket = try load()
         guard ticket.trashed == nil else { throw TrackError.invalid("A lomtárban lévő ticketre nem lehet reagálni.") }
         guard let reaction = request.reaction, trackReactions.contains(reaction) else { throw TrackError.invalid("Ismeretlen reakció.") }
+        let own = TrackError.forbidden("A saját bejegyzésedre nem reagálhatsz.")
+        /// A változás a naplóba: a felhasználó korábbi és új reakciója (nil = nincs).
+        var previous: String?
         func toggle(_ reactions: inout [String: [String]]?) -> Bool {
             var all = reactions ?? [:]
+            previous = all.first { $0.value.contains(user) }?.key
             var names = all[reaction] ?? []
             let on = request.value ?? !names.contains(user)
             guard on != names.contains(user) else { return false }
-            if on { names.append(user) } else { names.removeAll { $0 == user } }
+            if on {
+                // Felhasználónként egy reakció: a korábbi (más) reakciója kikerül.
+                for key in all.keys where key != reaction {
+                    all[key]?.removeAll { $0 == user }
+                    if all[key]?.isEmpty == true { all[key] = nil }
+                }
+                names.append(user)
+            } else { names.removeAll { $0 == user } }
             all[reaction] = names.isEmpty ? nil : names
             reactions = all.isEmpty ? nil : all
             return true
@@ -160,11 +181,15 @@ struct Operation {
         let changed: Bool
         if request.commentID != nil {
             let index = try commentIndex(ticket)
+            guard ticket.comments[index].author != user else { throw own }
             changed = toggle(&ticket.comments[index].reactions)
         } else {
+            guard ticket.author != user else { throw own }
             changed = toggle(&ticket.reactions)
         }
         guard changed else { return (ticket, false, false) }
+        let now = previous == reaction ? nil : reaction
+        pend(&ticket, [TicketEvent(time: self.now, user: user, field: "reaction", from: previous, to: now, target: request.commentID)])
         try commit(&ticket, notable: false)
         return (ticket, false, true)
     }
@@ -175,7 +200,7 @@ struct Operation {
         guard (ticket.trashed != nil) != into else { return (ticket, false, false) }
         ticket.trashed = into ? now : nil
         ticket.trashedBy = into ? user : nil
-        ticket.history.append(TicketEvent(time: now, user: user, field: into ? "trashed" : "restored"))
+        pend(&ticket, [TicketEvent(time: now, user: user, field: into ? "trashed" : "restored")])
         try commit(&ticket, notable: false)
         return (ticket, false, true)
     }
@@ -189,6 +214,19 @@ struct Operation {
         return (nil, false, true)
     }
 
+    /// Kilépés a ticketből: a felhasználó függő változásai véglegesen a naplóba kerülnek.
+    private func leave() throws -> (Ticket?, Bool, Bool) {
+        guard let id = request.id else { throw TrackError.invalid("Hiányzik a ticket azonosítója.") }
+        var ticket = try state.readTicket(id)
+        let now = self.now
+        guard TrackHistory.settle(&ticket, where: { name, last in name == user || now.timeIntervalSince(last) > TrackHistory.settleAfter })
+        else { return (ticket, false, false) }
+        state.rev += 1
+        ticket.rev = state.rev
+        try state.writeTicket(ticket)
+        return (ticket, false, true)
+    }
+
     // MARK: Saját állapot
 
     private func personal() throws -> (Ticket?, Bool, Bool) {
@@ -199,13 +237,8 @@ struct Operation {
             return (nil, true, false)
         default:
             guard let id = request.id, state.summaries[id] != nil else { throw TrackError.notFound }
-            switch request.action {
-            case "seen": try markSeen(id)
-            case "unread": try state.changeRead(user) { $0.unread.insert(id) }
-            default:
-                let hide = request.value ?? true
-                try state.changeRead(user) { if hide { $0.hidden.insert(id) } else { $0.hidden.remove(id) } }
-            }
+            if request.action == "seen" { try markSeen(id) }
+            else { try state.changeRead(user) { $0.unread.insert(id) } }
             return (nil, true, false)
         }
     }
@@ -260,9 +293,18 @@ struct Operation {
         guard rights.write else { throw TrackError.forbidden("A naplóba csak a projekt szerkesztői írhatnak.") }
     }
 
+    /// A ticket a módosításhoz: előbb a többiek (és a lejárt) függő változásai véglegesednek, hogy a napló sorrendje és
+    /// a szerzők helyesek maradjanak.
     private func load() throws -> Ticket {
         guard let id = request.id else { throw TrackError.invalid("Hiányzik a ticket azonosítója.") }
-        return try state.readTicket(id)
+        var ticket = try state.readTicket(id)
+        let now = self.now, user = self.user
+        TrackHistory.settle(&ticket) { name, last in name != user || now.timeIntervalSince(last) > TrackHistory.settleAfter }
+        return ticket
+    }
+
+    private func pend(_ ticket: inout Ticket, _ events: [TicketEvent]) {
+        ticket.pending = (ticket.pending ?? []) + events
     }
 
     private func commentIndex(_ ticket: Ticket) throws -> Int {
@@ -278,7 +320,6 @@ struct Operation {
             ticket.activity = state.rev
             ticket.lastActor = user
         }
-        if ticket.history.count > TrackLimits.history { ticket.history.removeFirst(ticket.history.count - TrackLimits.history) }
         try state.writeTicket(ticket)
         if notable { try markSeen(ticket.id) }
     }

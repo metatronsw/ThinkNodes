@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-11-28 – Log: jóváhagyás, változásnapló, szekciók, reakciók
+
+- **Állapotok:** minden típusra ugyanazok: nyitott → elvégezve → jóváhagyva (csak elvégzettből; a szerző, a tulajdonos vagy az admin), inaktív, bármelyikből újranyitható. Az újranyitott (és most nyitott) ticket rétegzett kártyaként látszik (két lap a jobb oldalon).
+- **Változásnapló** (külön szekció a hozzászólások alatt): automatikus, nem törölhető, nem rövidül; minden változás, a hozzászólás írása / szerkesztése / törlése és a reakciók is. Csak a végleges változás kerül bele: a felhasználó változásai a ticket elhagyásakor (másik ticket, lista, lap bezárása) mezőnként összevonva íródnak be, ami közben visszaállt, kimarad (`TrackHistory`, `leave` művelet); ha más módosítja a ticketet, vagy 10 perc eltelik, magától véglegesedik.
+- **Reakciók:** 👍 👎 ❤️ 😄 😮 😢 🎉 ❓ ❗; felhasználónként egy, saját ticketre és hozzászólásra nem lehet reagálni.
+- **Lista:** két szekció elválasztó vonallal (alul, összecsukhatóan a jóváhagyott és az inaktív ticketek és az olvasott megjegyzések), az állapotszűrő alapértéke „Minden állapot”; típusfelirat helyett a színes csík; bal oszlopban az olvasatlan jele (szem) és a fontos jele (csillag); jobb alul a reakciók és a hozzászólások száma; az olvasott ticket háttere halványabb; a címzettek (csoport 👥 jellel) a ticketen is látszanak.
+- **Megnyitott ticket:** a típuscímke jobb fent, minden gomb ikonnal, nagyobb térköz a szöveg körül, a címzettválasztóban külön a csoportok és a felhasználók; új bejegyzésnél a Cím mező kap fókuszt, Enterre a Leírásra ugrik, üres címmel nem lehet közzétenni. A cím legfeljebb 128 karakter (a régi hosszabbak betöltéskor levágódnak).
+- **Az elrejtés megszűnt** (modul, tárolás, felület). Az ikonok és az avatarok beágyazva rajzolódnak, így újrarajzoláskor nem villognak.
+- `.claude/launch.json`: új `thinknodes-debug` beállítás (debug build, teszt mód nélkül).
+- Tesztek: `ThinkTrackTests` bővítve (jóváhagyás, címkorlát, összevonás, lejárat, reakciók, újranyitás); 154 Swift-teszt sikeres (az időzítésfüggő `idleHoldsCanBeTakenAndDisconnectedPeersLeave` egyszer bukott, újrafuttatva átment). Valódi Chrome-ban végigpróbálva. THINKTRACK.md, README, TODO frissítve.
+
 ## 2026-11-28 – YouTube-videó linkes dobozban
 
 - **Felismerés:** a külső linkes doboz, ha a cím YouTube-videó (youtube.com/watch?v=, youtu.be/, /shorts/, /embed/, /live/), a videó bélyegképét és egy lejátszás gombot mutat (`Public/youtube.js`, `Sources/ThinkCore/YouTube.swift`, közös esetek: `Tests/Fixtures/youtube.json`). A vágólapról beillesztett vagy behúzott YouTube-cím 16:9-es (320 × 180) dobozt ad.

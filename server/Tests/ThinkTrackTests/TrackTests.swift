@@ -63,7 +63,10 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     let updated = try store.perform(project, TrackRequest(action: "update", id: first.id, status: .done, important: true, due: "2026-12-24",
                                                           assignee: "cili"), rights: writer("bela"), members: members).ticket!
     #expect(updated.status == .done && updated.important && updated.due == "2026-12-24" && updated.assignee == "cili")
-    #expect(updated.history.map(\.field) == ["created", "status", "important", "due", "assignee"])
+    // A napló csak kilépéskor kap bejegyzést (addig függőben).
+    #expect(updated.history.map(\.field) == ["created"] && updated.pending?.count == 4)
+    let left = try store.perform(project, TrackRequest(action: "leave", id: first.id), rights: writer("bela"), members: members).ticket!
+    #expect(left.history.map(\.field) == ["created", "status", "important", "due", "assignee"] && left.pending == nil)
     #expect(updated.lastActor == "bela")
 
     // A címet és a szöveget csak a szerző (vagy a tulajdonos, admin) módosíthatja.
@@ -116,15 +119,31 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
                                 rights: writer("bela"), members: members).ticket!
     #expect(current.comments[0].text == "Javítva" && current.comments[0].edited != nil)
 
-    current = try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "heart"), rights: writer("anna"), members: members).ticket!
+    // Saját ticketre és hozzászólásra nem lehet reagálni.
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "like"), rights: writer("anna"), members: members)
+    }
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "react", id: ticket.id, commentID: comment.id, reaction: "like"), rights: writer("bela"), members: members)
+    }
+    current = try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "heart"), rights: writer("cili"), members: members).ticket!
     current = try store.perform(project, TrackRequest(action: "react", id: ticket.id, commentID: comment.id, reaction: "like"),
                                 rights: writer("cili"), members: members).ticket!
-    #expect(current.reactions == ["heart": ["anna"]] && current.comments[0].reactions == ["like": ["cili"]])
-    current = try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "heart"), rights: writer("anna"), members: members).ticket!
+    #expect(current.reactions == ["heart": ["cili"]] && current.comments[0].reactions == ["like": ["cili"]])
+    // Felhasználónként egy reakció: az új felváltja a régit.
+    current = try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "question"), rights: writer("cili"), members: members).ticket!
+    #expect(current.reactions == ["question": ["cili"]])
+    current = try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "heart"), rights: writer("cili"), members: members).ticket!
+    #expect(current.reactions == ["heart": ["cili"]] && trackReactions.contains("dislike") && trackReactions.contains("exclaim"))
+    current = try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "heart"), rights: writer("cili"), members: members).ticket!
     #expect(current.reactions == nil)
     #expect(throws: TrackError.self) {
-        try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "nincs"), rights: writer("anna"), members: members)
+        try store.perform(project, TrackRequest(action: "react", id: ticket.id, reaction: "nincs"), rights: writer("cili"), members: members)
     }
+    // A naplóban összevonva: a ticketre adott és visszavont reakció kimarad, a hozzászólásra adott megmarad.
+    current = try store.perform(project, TrackRequest(action: "leave", id: ticket.id), rights: writer("cili"), members: members).ticket!
+    let reactionsLogged = current.history.filter { $0.field == "reaction" }
+    #expect(reactionsLogged.map { "\($0.user):\($0.from ?? "-")>\($0.to ?? "-"):\($0.target == comment.id)" } == ["cili:->like:true"])
     #expect(throws: TrackError.self) {
         try store.perform(project, TrackRequest(action: "deleteComment", id: ticket.id, commentID: comment.id), rights: writer("anna"), members: members)
     }
@@ -174,16 +193,16 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
 
     _ = try store.perform(project, TrackRequest(action: "seen", id: b.id), rights: reader("bela"), members: members)
     #expect(try store.counts(project, rights: reader("bela")) == TrackCounts(unseen: 2, direct: 1))
-    _ = try store.perform(project, TrackRequest(action: "hide", id: a.id), rights: reader("bela"), members: members)
+    _ = try store.perform(project, TrackRequest(action: "seen", id: a.id), rights: reader("bela"), members: members)
     #expect(try store.counts(project, rights: reader("bela")) == TrackCounts(unseen: 1, direct: 1))
-    #expect(try store.snapshot(project, rights: reader("bela")).hidden == [a.id])
+    #expect(try !store.snapshot(project, rights: reader("bela")).unseen.contains(a.id))
 
     // Új hozzászólás: a látott ticket újra új (a gyorsítótárban lévő számláló különbséggel frissül).
     _ = try store.perform(project, TrackRequest(action: "comment", id: b.id, comment: "Kész?"), rights: writer("anna"), members: members)
     #expect(try store.counts(project, rights: reader("bela")) == TrackCounts(unseen: 2, direct: 2))
     // A reakció és a rögzítés nem tesz újjá.
     _ = try store.perform(project, TrackRequest(action: "seen", id: b.id), rights: reader("bela"), members: members)
-    _ = try store.perform(project, TrackRequest(action: "react", id: b.id, reaction: "like"), rights: writer("anna"), members: members)
+    _ = try store.perform(project, TrackRequest(action: "react", id: b.id, reaction: "like"), rights: writer("cili"), members: members)
     _ = try store.perform(project, TrackRequest(action: "update", id: b.id, pinned: true), rights: writer("anna"), members: members)
     #expect(try store.counts(project, rights: reader("bela")) == TrackCounts(unseen: 1, direct: 1))
 
@@ -245,7 +264,7 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     let project = try temporaryProject()
     let store = TrackStore(flushDelay: 60)
     let a = try create(store, project, "Megmarad", recipients: ["bela"])
-    _ = try store.perform(project, TrackRequest(action: "hide", id: a.id), rights: reader("cili"), members: members)
+    _ = try store.perform(project, TrackRequest(action: "seen", id: a.id), rights: reader("cili"), members: members)
     store.flush()
     let base = project.directory.appendingPathComponent(".log")
     #expect(FileManager.default.fileExists(atPath: base.appendingPathComponent("index.json").path))
@@ -253,7 +272,7 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
 
     // Új példány: az indexből és az olvasottságból tölt.
     let reopened = TrackStore(flushDelay: 60)
-    #expect(try reopened.snapshot(project, rights: reader("cili")).hidden == [a.id])
+    #expect(try reopened.snapshot(project, rights: reader("cili")).unseen.isEmpty)
     #expect(try reopened.counts(project, rights: reader("bela")) == TrackCounts(unseen: 1, direct: 1))
     let b = try create(reopened, project, "Index nélkül")
     #expect(b.number == 2)
@@ -333,4 +352,118 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     _ = try create(store, project, "Belának", recipients: ["bela"])
     let counts = try store.counts(project, users: ["anna", "bela", "cili", "../x"])
     #expect(counts == ["anna": TrackCounts(), "bela": TrackCounts(unseen: 1, direct: 1), "cili": TrackCounts(unseen: 1, direct: 0)])
+}
+
+// MARK: - Jóváhagyás, címkorlát, változásnapló
+
+@Test func trackApprovalNeedsDoneAndTheRightPerson() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Jóváhagyandó", kind: .idea)
+    func status(_ value: TicketStatus, by rights: TrackRights) throws -> Ticket {
+        try store.perform(project, TrackRequest(action: "update", id: ticket.id, status: value), rights: rights, members: members).ticket!
+    }
+    // Csak elvégzett ticket hagyható jóvá; minden típusra ugyanez.
+    #expect(throws: TrackError.self) { try status(.approved, by: writer("anna")) }
+    #expect(try status(.done, by: writer("bela")).status == .done)
+    // Jóváhagyni a szerző, a tulajdonos vagy az admin tud; más szerkesztő nem.
+    #expect(throws: TrackError.self) { try status(.approved, by: writer("bela")) }
+    #expect(try status(.approved, by: writer("cili", owner: true)).status == .approved)
+    // Újranyitni bárki írhat. Más felhasználó módosítása előtt az előző függő változásai véglegesednek.
+    #expect(try status(.open, by: writer("bela")).status == .open)
+    let reopened = try store.perform(project, TrackRequest(action: "leave", id: ticket.id), rights: writer("bela"), members: members).ticket!
+    #expect(reopened.history.compactMap { $0.field == "status" ? "\($0.user):\($0.to ?? "")" : nil } == ["bela:done", "cili:approved", "bela:open"])
+}
+
+@Test func trackTitlesAreLimitedAndLongOnesCutOnLoad() throws {
+    #expect(TrackLimits.title == 128)
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, String(repeating: "a", count: 128))
+    #expect(throws: TrackError.self) {
+        try store.perform(project, TrackRequest(action: "update", id: ticket.id, title: String(repeating: "b", count: 129)),
+                          rights: writer("anna"), members: members)
+    }
+    // Régi, hosszabb cím a fájlban: betöltéskor levágódik.
+    store.flush()
+    let file = project.directory.appendingPathComponent(".log/tickets/\(ticket.id).json")
+    let raw = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: String(repeating: "a", count: 128), with: String(repeating: "c", count: 300))
+    try raw.write(to: file, atomically: true, encoding: .utf8)
+    try FileManager.default.removeItem(at: project.directory.appendingPathComponent(".log/index.json"))
+    let reloaded = TrackStore(flushDelay: 60)
+    #expect(try reloaded.ticket(project, id: ticket.id, rights: reader("bela")).title == String(repeating: "c", count: 128))
+    #expect(try reloaded.snapshot(project, rights: reader("bela")).tickets.first?.title.count == 128)
+}
+
+@Test func trackHistoryRecordsEveryChangeAndIsNeverTrimmed() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Napló")
+    var current = try store.perform(project, TrackRequest(action: "comment", id: ticket.id, comment: "Első"), rights: writer("bela"), members: members).ticket!
+    let comment = current.comments[0].id
+    current = try store.perform(project, TrackRequest(action: "editComment", id: ticket.id, commentID: comment, comment: "Javítva"),
+                                rights: writer("bela"), members: members).ticket!
+    current = try store.perform(project, TrackRequest(action: "deleteComment", id: ticket.id, commentID: comment),
+                                rights: writer("anna", owner: true), members: members).ticket!
+    current = try store.perform(project, TrackRequest(action: "leave", id: ticket.id), rights: writer("anna"), members: members).ticket!
+    // Béla írása és szerkesztése egy bejegyzés (Anna módosítása előtt véglegesedett), utána Anna törlése.
+    #expect(current.history.map(\.field) == ["created", "comment", "commentDeleted"])
+    #expect(current.history.last?.user == "anna" && current.history.last?.from == "bela")
+    // Sok változás után sem rövidül (felváltva két felhasználó, így mindegyik végleges).
+    for index in 0..<510 {
+        current = try store.perform(project, TrackRequest(action: "update", id: ticket.id, pinned: index % 2 == 0),
+                                    rights: writer(index % 2 == 0 ? "anna" : "bela"), members: members).ticket!
+    }
+    current = try store.perform(project, TrackRequest(action: "leave", id: ticket.id), rights: writer("bela"), members: members).ticket!
+    #expect(current.history.count == 513 && current.history.first?.field == "created")
+}
+
+@Test func trackOldReadStateWithHiddenStillLoads() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Régi elrejtett")
+    let reads = project.directory.appendingPathComponent(".log/reads")
+    try FileManager.default.createDirectory(at: reads, withIntermediateDirectories: true)
+    try #"{"watermark":0,"seen":{},"unread":[],"hidden":["\#(ticket.id)"]}"#.write(to: reads.appendingPathComponent("bela.json"), atomically: true, encoding: .utf8)
+    // Az elrejtés megszűnt: a korábban elrejtett ticket is számít és látszik.
+    #expect(try TrackStore(flushDelay: 60).counts(project, rights: reader("bela")) == TrackCounts(unseen: 1, direct: 0))
+}
+
+@Test func trackHistoryCollapsesUntilTheUserLeaves() throws {
+    final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+    let clock = Clock()
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    store.now = { clock.now }
+    let ticket = try create(store, project, "Összevonás")
+    func act(_ request: TrackRequest, _ user: String = "bela") throws -> Ticket {
+        try store.perform(project, request, rights: writer(user), members: members).ticket!
+    }
+    // Ugyanaz a mező többször: egy bejegyzés a kezdeti és a végső értékkel; ami visszaállt, kimarad.
+    _ = try act(TrackRequest(action: "update", id: ticket.id, status: .done))
+    _ = try act(TrackRequest(action: "update", id: ticket.id, status: .inactive, important: true))
+    _ = try act(TrackRequest(action: "update", id: ticket.id, important: false))
+    let written = try act(TrackRequest(action: "comment", id: ticket.id, comment: "Ideiglenes"))
+    _ = try act(TrackRequest(action: "deleteComment", id: ticket.id, commentID: written.comments[0].id))
+    _ = try act(TrackRequest(action: "trash", id: ticket.id))
+    _ = try act(TrackRequest(action: "restore", id: ticket.id))
+    // Amíg a felhasználó a ticketen van, más nem látja a naplóban.
+    #expect(try store.ticket(project, id: ticket.id, rights: reader("cili")).history.count == 1)
+    var left = try act(TrackRequest(action: "leave", id: ticket.id))
+    #expect(left.history.dropFirst().map { "\($0.field):\($0.from ?? "-")>\($0.to ?? "-")" } == ["status:open>inactive"])
+    // Üres kilépés: nincs változás.
+    #expect(try store.perform(project, TrackRequest(action: "leave", id: ticket.id), rights: writer("bela"), members: members).ticket?.rev == left.rev)
+    // Kilépés nélkül 10 perc után magától végleges (olvasáskor látszik, a következő íráskor a fájlba kerül).
+    _ = try act(TrackRequest(action: "update", id: ticket.id, pinned: true))
+    #expect(try store.ticket(project, id: ticket.id, rights: reader("cili")).history.count == 2)
+    clock.now += TrackHistory.settleAfter + 1
+    #expect(try store.ticket(project, id: ticket.id, rights: reader("cili")).history.last?.field == "pinned")
+    left = try act(TrackRequest(action: "update", id: ticket.id, due: "2027-01-01"), "cili")
+    #expect(left.history.last?.field == "pinned" && left.pending?.map(\.user) == ["cili"])
+}
+
+@Test func trackReopenedTicketsAreMarked() throws {
+    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    let ticket = try create(store, project, "Újranyitható")
+    func summary() throws -> TicketSummary { try #require(store.snapshot(project, rights: reader("cili")).tickets.first { $0.id == ticket.id }) }
+    #expect(try summary().reopened == nil)
+    _ = try store.perform(project, TrackRequest(action: "update", id: ticket.id, status: .done), rights: writer("bela"), members: members)
+    #expect(try summary().reopened == nil)
+    _ = try store.perform(project, TrackRequest(action: "update", id: ticket.id, status: .open), rights: writer("bela"), members: members)
+    #expect(try summary().reopened == true)
 }
