@@ -1,6 +1,6 @@
 # Tanulmány: Mermaid import / export (2026-11-28)
 
-Állapot: **tanulmány, nincs megvalósítva.** A döntést igénylő kérdések a 9. pontban vannak.
+Állapot: **elvetve (2026-11-28).** A Mermaid-támogatás (ábra, export, import) nem készül el; a tanulmány háttérként marad.
 
 ## 1. Cél és keret
 

@@ -1,6 +1,9 @@
 # Terv: a belső Markdown-motor fejlesztése (2026-11-28)
 
-Állapot: **az 1. és a 2. lépés kész, a 3. lépésből a .md fájldoboz GitHub-nézete kész (2026-11-28), a többi terv.** A döntést igénylő kérdések a 8. pontban vannak. Kapcsolódó tanulmány:
+Állapot: **az 1. és a 2. lépés kész, a 3. lépésből a .md fájldoboz GitHub-nézete kész (2026-11-28), a többi terv.**
+
+**Döntés (2026-11-28): a Mermaid-támogatás elvetve** – sem Mermaid-ábra a GitHub-nézetben, sem export, sem import. Az alábbi
+Mermaid-részek (3. lépés Mermaid-rajzolása, 4. és 7. pont) csak háttérként maradnak; a Mermaid-blokk sima kódblokként jelenik meg. A döntést igénylő kérdések a 8. pontban vannak. Kapcsolódó tanulmány:
 [mermaid-tanulmany.md](mermaid-tanulmany.md).
 
 ## 1. Cél
@@ -155,7 +158,7 @@ kellett) és lábjegyzettel; a kódblokk tartalma a renderelés előtt jelölőr
 ThinkHighlight színezett kódja kerül. A szerkesztő a `POST /api/text` `github: true` kéréssel kéri, a megtekintő a
 `fileTextHTML`-ben kapja; stílus: app.css `.md-github`. Döntés: a GitHub fájlnézetének szabálya szerint a sima sortörés
 szóköz (a korábbi `.md` megjelenítésben új sor volt). A letöltött SVG / előnézet ugyanezt tiszta SVG-ben rajzolja
-(StaticBoxes.swift `githubMarkdownSVG`, 2026-11-28). Hátravan: Mermaid-ábra, a doboz saját szövege, füzetlap papír.
+(StaticBoxes.swift `githubMarkdownSVG`, 2026-11-28). Hátravan: a doboz saját szövege, füzetlap papír (a Mermaid-ábra elvetve).
 
 ### Kockázatok
 
@@ -167,7 +170,7 @@ szóköz (a korábbi `.md` megjelenítésben új sor volt). A letöltött SVG / 
 Méret: **nagy** (külön tételek: GFM + kódszínezés; stíluslap; Mermaid-rajzolás és -gyorsítótár; szerkesztőbeli
 megjelenítés).
 
-## 6. 4. lépés: kijelölés exportja Mermaid formátumba
+## 6. 4. lépés: kijelölés exportja Mermaid formátumba (elvetve, 2026-11-28)
 
 **Hol**: a kliensen, mert a kijelölés (`selected`, `batch`) a szerkesztőben él. Tiszta, DOM nélküli modul:
 `Public/mermaid.js` (most az író, később ugyanide az elemző), teszt: `Tests/Editor/mermaid.mjs`. Ez módosítja a
@@ -188,7 +191,7 @@ Gyorsbillentyű esetén `docs/hotkeys.json` és `Public/utmutato.html` frissít�
 
 Méret: **kicsi–közepes.**
 
-## 7. Később: Mermaid-import
+## 7. Később: Mermaid-import (elvetve, 2026-11-28)
 
 A [Mermaid-tanulmány](mermaid-tanulmany.md) 5. és 8. pontja szerint: saját flowchart-elemző a `Public/mermaid.js`-ben,
 automatikus elrendezés (dagre vagy saját), beillesztés és ráhúzás, a meta-sorok visszaolvasása, párosítás

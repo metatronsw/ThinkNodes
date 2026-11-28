@@ -39,7 +39,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 * Szerver: HTTP/2 élesben, előre tömörített statikus fájlok, megtekintő oldal gyorsítótára, `usageLocked` ritkítása. (A `reconcile` változatlan lapnál már kimarad: 2026-11-28.)
 - Kliens: `modulepreload`, `commonmark.js` halasztott betöltése (most minden oldal elején `defer`-rel töltődik). (A szűkített d3-csomag kész: 2026-11-25.)
 - Mérés: a táblázatszerkesztő görgetése az új fejlécsávokkal (Safari, `perf.py --only table`); a `perf.py` `tabla` lapos futása javítandó (a keresett `n00005` doboz nincs meg).
-* Rajzolási architektúra (foreignObject nélküli HTML-dobozréteg, közös JS-jelenetleíró az exporthoz, élő megtekintő elhagyása): tanulmány kész (server/docs/rajzolas-architektura-tanulmany.md, 2026-11-28); a 8. pont kérdései döntésre várnak, utána B-prototípus és mérés kísérleti ágon.
 
 # Grafikon (Public/chart.js)
 - Az „egy grafikon – egy táblázat” szabályt csak a szerkesztő tartja be; a szerver több adatvonalnál az utolsót veszi forrásnak (kézzel írt vagy importált lapnál fordulhat elő).
@@ -119,14 +118,11 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 
 # Markdown-motor (server/docs/markdown-motor-terv.md)
-- 3. lépés folytatása: Mermaid-ábra a .md GitHub-nézetében (SVG-ként, szerveroldali rajzolással és gyorsítótárral).
 - A .md GitHub-nézetének SVG-je (githubMarkdownSVG): a kép az alt szövegével jelenik meg, a kép maga nincs beágyazva.
 + A letöltött SVG GitHub-nézetét szemmel összevetni a szerkesztővel Safariban és librsvg-vel (főoldali .webp kártya).
 * GitHub-nézet a doboz saját szövegére is (most csak a .md fájldoboz); nagyobb munka, mert a doboz szövege SVG-sorokból áll.
 * Füzetlap (paper-notebook) papíron a GitHub-nézet térközei nem illeszkednek a vonalazáshoz: maradjon, vagy kell vonalhoz igazított változat?
-- 4. lépés: a kijelölt dobozok, vonalak és objektumok exportja Mermaid formátumba (`Public/mermaid.js`).
-- Később: Mermaid-import (server/docs/mermaid-tanulmany.md).
-* A terv 8. pontjának kérdései (hatókör, kapcsoló értékei, ki nem férő tartalom, Mermaid-rajzolás helye, export szabályai).
+* A terv 8. pontjának nyitott kérdései (hatókör: a fájldoboz alatti megjegyzés is; ki nem férő tartalom).
 - A markdown forrásnézetének mérése a PERF.md szerint (gépelés hosszú dobozszövegben, Chrome és Safari).
 + Safariban szemmel nézendő: a doboz és a .md fájl színezett, egyenközű szerkesztése (kurzor, kijelölés, görgetés).
 - Forrásnézetben a ki nem férő dobozszöveg csak lemarad (buboréksúgóban látszik); görgetés vagy „…” jelzés kellene-e.
