@@ -1,3 +1,4 @@
+- 2026-11-29 · Rajzolási terv, 7. fázis: rövid mérés Chrome-ban (régi ↔ új rajzoló, `p1000` és `LiquidGlass`); eredmény a `PERF.md`-ben.
 - 2026-11-29 · Rajzolási terv, 6. fázis: `ThinkRender` modul – a rajzmodell, a témák és a rajzolók Vapor nélkül (a szerver kimenete bájtra azonos maradt).
 - 2026-11-29 · Rajzolási terv, 4. fázis: az SVG-letöltés beágyazása egymenetes (`p1000`: 18,3 → 2,7 mp).
 - 2026-11-29 · Rajzolási terv, 3. fázis: `/api/box-svg` végpont (egy doboz önálló rajza, ETag, darab-gyorsítótár) és a szerkesztő `contentRest: "img"` kapcsolója.

@@ -6,9 +6,11 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Rajzolási terv, 7. fázis – végső mérés (2026-11-29, `render-v2` ág)
-+ A végső, hiteles mérés (régi ↔ új rajzoló, élő HTML ↔ nyugalmi kép; Chrome és Safari) nem futott: mérés előtt szólni kell, a parancsok a `server/docs/render-plan.md` 7. fázisánál. Addig az új rajzoló és a nyugalmi kép kapcsoló mögött marad, alapból a régi működés él.
++ Csak rövid mérés volt (1 futás, `p1000` + `LiquidGlass`, Chrome; `PERF.md` „Régi ↔ új rajzoló – rövid mérés”). Nincs mérve: Safari, a többi lap, több futás mediánja, a nyugalmi kép (`contentRest`). Mérés előtt szólni kell; a parancsok a `server/docs/render-plan.md` 7. fázisánál. Addig az új rajzoló és a nyugalmi kép kapcsoló mögött marad.
+- Az új rajzolóval a kijelölés késése a `p1000` lapon romlott (első kijelölés 66 → 115 ms, sorozatban 38 → 82 ms): kijelöléskor a doboz elemének ráhagyása megnő (hely, méret, `viewBox`), ami újrarétegezés. Javítandó, mielőtt az új rajzoló alap lenne.
+- A mozdulatok vége (elengedés) a `p1000` lapon mindkét rajzolónál 200–260 ms.
+- A `LiquidGlass` lap üresjárata mindkét rajzolónál a 25%-os elvárás fölött van (régi 34,5%, új 29,6%).
 * A mérés után döntendő: melyik rajzoló legyen az alap, kell-e a nyugalmi kép, és törölhető-e a vesztes változat kódja (engedélyköteles).
-- Eszközpróbán (egy futás, nem hiteles) az új rajzoló üresjárata a `LiquidGlass` lapon 40% körül volt (a régi szabály szerinti elvárás ≤ 25%): a mérésnél külön nézendő (a „ring” animáció lépésenként újrarétegez).
 
 ### Rajzolási terv, 6. fázis – Swift rajzmag (2026-11-29, `render-v2` ág)
 - A `ThinkRender` rajzolója közvetlenül SVG-szöveget ír: a jelenetleírás (rajzelemek) és az SVG-író nincs szétválasztva, natív (Core Graphics) rajzoló így még nem építhető rá.
@@ -52,6 +54,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A Safari-futtató (`bench-all.py`) csak a `perf.py` régi forgatókönyveit futtatja: betöltés, gépelés, vonal átkötése és memória Safarira nincs.
 - Ingadozó teszt: `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (CollaborationTests, 250 ms-os várakozásokra épül) a teljes Swift-futásban időnként elbukik, külön futtatva átmegy; a rajzolási munka nem érinti.
 - Nyers kapcsos zárójelet tartalmazó címre (`/edit/<lap>?tnPerf={…}` kódolás nélkül) a szerver a szerkesztő helyett a főoldalt adja 200-zal; a mérőeszközök ezért kódolva küldik. A hibás cím kezelése (400 vagy a lap) tisztázandó.
+- A kétböngészős próbák két Chrome-példánya a futás után bennragadt, és 3 órán át kb. 90% CPU-t fogyasztott (a próbaszkript hibás lezárása; a mérőkészlet `chrome.mjs close`-a nem érintett, de a `bench-all` indulásakor érdemes ellenőrizni, fut-e `tn-chrome-` folyamat).
 - A rendszer ideiglenes mappájában néhány félbemaradt próbaprofil maradt (`$TMPDIR/tn-chrome-*`: a Chrome-indítás hibájának javítása előttről és a két megszakított mérésből) – törlésük engedélyre vár.
 
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)

@@ -5,8 +5,8 @@ mérőkészlete kész, **az alapmérés részleges** (Chrome: `p300`, `p1000`; a
 `PERF.md` „Új rajzolás – alapmérés”); az 1. fázis kész (egérmutatók és kijelölő téglalap canvason, `tnPerf.overlay`); **a 2. fázis
 fő része kész** kapcsoló mögött (`tnPerf.renderer = "dom"`: 2/1, 2/2, 2/3, 2/5; a 2/4, 2/6 és a Safari-ellenőrzés nyitott –
 `PERF.md` „Az új („dom”) rajzoló”); a 3. fázis kész kapcsoló mögött (`contentRest`), a 4. fázisból az export gyorsítása kész, az
-5. fázis elhalasztva, a 6. fázis (`ThinkRender` modul) kész; **a 7. fázis mérése a felhasználó jelzésére vár** (a parancsok a 7.
-fázisnál). A felhasználó utasítása (2026-11-29): a fázisok megállás és kérdés nélkül követik egymást; a hiteles mérés előtt szólni kell. Mérés előtt szólni kell, hogy a felhasználó leállíthassa a többi folyamatot.
+5. fázis elhalasztva, a 6. fázis (`ThinkRender` modul) kész; a 7. fázisból **rövid Chrome-mérés megvolt** (`PERF.md`), a teljes
+mérés és a döntés hátravan (a parancsok a 7. fázisnál). A felhasználó utasítása (2026-11-29): a fázisok megállás és kérdés nélkül követik egymást; a hiteles mérés előtt szólni kell. Mérés előtt szólni kell, hogy a felhasználó leállíthassa a többi folyamatot.
 Lépések és parancsok: **11. pont**. Mérések: `PERF.md`; WebGL / natív felmérés: `FUTURE.md`.
 
 **Módosítás (2026-11-29, a felhasználó döntése): a megtekintő rendszer most teljesen kimarad.** A lap oldala (`/mappa/Lapnev`)
@@ -251,7 +251,11 @@ A megtekintő most kimarad; a lap oldala a statikus előnézetet mutatja (lásd 
 - Döntés a változatokról; a régi rajzoló, a vesztes változatok és a kapcsolók kivezetése; `PERF.md` szabályai, `README`,
   `CHANGES`, `DONE`, `BUGS` frissítése.
 
-**A 7. fázis előkészítve (2026-11-29) – a mérés a felhasználó jelzésére vár.** Mindkét rajzoló és mindkét tartalomváltozat
+**Rövid mérés megvolt (2026-11-29, 1 futás, `p1000` + `LiquidGlass`, Chrome): eredmény a `PERF.md` „Régi ↔ új rajzoló – rövid
+mérés” fejezetében.** A nagy lapon az új rajzoló mozdulat közben 2–5-ször gyorsabb; a kijelölés késése romlott (66 → 115 ms) –
+ez javítandó a döntés előtt. A teljes mérés (több futás, minden lap, Safari, `contentRest`) és a döntés még hátravan.
+
+**A 7. fázis előkészítve (2026-11-29) – a teljes mérés a felhasználó jelzésére vár.** Mindkét rajzoló és mindkét tartalomváltozat
 ugyanabban a buildben van (kapcsolók), ezért a végső összevetés egy builden, egymás után fut; a `render-baseline` címke részleges
 alapmérése (`baseline-chrome.json`) viszonyításnak megmarad. Mérés előtt: a gépen más ne fusson, a `thinknodes-perf` szerver
 fusson friss mérőadatokkal (`node Tests/Perf/make-data.mjs` leállított szerver mellett), a Safari ablaka legyen látható.

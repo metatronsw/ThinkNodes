@@ -495,3 +495,49 @@ a 7. fázis mérése után.
 `/export/svg/p1000` 18,3 → 2,7 mp (37 MB), `/export/svg/p300` 7,2 → 1,3 mp (18 MB) – helyi, egyfutásos idők. Az export még nem a
 darab-gyorsítótárból áll össze (a terv szerint a nyereség kicsi); a képek kétszer kerülnek a fájlba (megjelenítés + letöltési link).
 
+## Régi ↔ új rajzoló – rövid mérés (2026-11-29, render-plan 7. fázis)
+
+`bench-all.mjs svg` és `bench-all.mjs dom '?tnPerf={"renderer":"dom"}'`, ugyanazon a builden (`render-v2` `d61cdc7`, tiszta munkafa),
+egymás után. **Rövid mérés: 1 futás, 2 lap, csak Chrome** (158, 1600 × 913, Retina; i5-7600, 8 GB); a gépen más nem futott, friss
+mérőadatok. Safari, a többi lap és a `contentRest` változat nincs mérve. Nyers adat: `.build/perf-results/svg-chrome.json`,
+`dom-chrome.json`. (A „régi” itt a mostani build alapbeállítása: a pötty-animáció javítása már benne van, ezért a `p1000`
+pásztázása 17,5 fps a `render-baseline` 10 fps-e helyett.)
+
+### p1000 (1202 doboz, 1434 vonal)
+
+| Mutató | Régi (svg) | Új (dom) |
+|---|---:|---:|
+| Üresjárat CPU (animációk futnak / leállítva) | 109% / 16% | 62% / 4% |
+| Összetett pásztázás, hideg: fps / max ms / > 50 ms | 17,5 / 150 / 351 | 59,2 / 117 / 3 |
+| Összetett pásztázás, meleg: fps / max ms / > 50 ms | 17,4 / 167 / 362 | 59,3 / 101 / 3 |
+| Görgős nagyítás: fps / max / a nagyítás vége | 49,6 / 151 / 118 | 58,6 / 66 / 33 |
+| Lassú nagyítás: fps / max / vége | 37 / 135 / 51 | 55,2 / 100 / 19 |
+| Gyors nagyítás: fps / max / vége | 38,7 / 151 / 33 | 46 / 117 / 19 |
+| Egy doboz húzása: fps / indulás / elengedés (ms) | 10 / 68 / 241 | 52,7 / 83 / 231 |
+| Téglalapos kijelölés: fps / max | 14,2 / 167 | 28,6 / 101 |
+| Kijelölt csoport húzása: fps / indulás / elengedés | 9 / 81 / 253 | 37,8 / 126 / 219 |
+| Konténer húzása: fps / indulás / elengedés | 9,6 / 66 / 240 | 55,1 / 78 / 203 |
+| Vonalvég áthúzása: fps | 21,4 | 52,8 |
+| Új vonal húzása: fps | 16,8 | 40 |
+| Alt / Ctrl lenyomásának késése (ms) | 220 / 168 | 113 / 81 |
+| **Első kijelölés késése (ms)** | **66** | **115** |
+| **Sorozatos kijelölés késése: medián / max (ms)** | **38 / 71** | **82 / 147** |
+| Betöltés hidegen: dobozok / kattintható (ms) | 1546 / 2751 | 1355 / 2194 |
+| Memória összesen / JS-halom (MB); DOM-elemek | 1402 / 100; 20972 | 1356 / 114; 22179 |
+
+### LiquidGlass (70 doboz, a legdrágább téma)
+
+Mindkét rajzolóval 60 fps minden mozdulatnál (pásztázás, nagyítás, doboz, konténer, vonal), a késések azonosak (kijelölés 30–32 ms).
+Eltérés: üresjárat 34,5% → 29,6%; az első (hideg) pásztázás leghosszabb képkockája 266 → 19 ms; a konténerhúzásnál az újban egy
+50 ms-os képkocka volt (a régiben 18).
+
+### Értékelés
+
+- A nagy lapon az új rajzoló mozdulat közben 2–5-ször gyorsabb, a pásztázás akadásai gyakorlatilag megszűntek (351 → 3 képkocka
+  50 ms fölött), az üresjárati terhelés közel a felére esett. Kis lapon nincs különbség (mindkettő 60 fps).
+- **Romlott: a kijelölés késése a nagy lapon** (66 → 115 ms; sorozatban 38 → 82 ms). Valószínű ok: kijelöléskor a doboz elemének
+  ráhagyása megnő (helye, mérete és `viewBox`-a változik), ami újrarétegezéssel jár. Javítandó, mielőtt az új rajzoló alap lenne.
+- A mozdulatok vége (elengedés 200–260 ms) nem javult: ott mindkét rajzolónál a modell átírása és egy újrarétegezés fut.
+- A `LiquidGlass` üresjárata mindkét rajzolónál a 25%-os elvárás fölött van (34,5% / 29,6%).
+- Szerver: SVG-export `p1000` 2,4 mp, `p1000-glass` 2,8 mp; lapoldal 20 ms; szerkesztő oldala 11 ms (a rajzolótól függetlenek).
+
