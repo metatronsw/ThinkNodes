@@ -66,11 +66,14 @@ A mappán belül közös marad: `mediaFiles`, `publicFiles`, `archivedFiles`, `.
   „Projekt átnevezése” / „Lap átnevezése”, új lap az aktuális mappába (`POST /api/sheet/<mappa>`), Új mappa, mappa
   beállításfájl nélkül, testvérlapok a „További munkalapok” között, zárolás laponként (projekt: az egész), ZIP több
   lappal és főlap-jelöléssel.
-- [~] 3. szakasz: a `reconcile` nem vesz fel dobozt, az `update` nem visz lomtárba, a törlés párbeszédablaka alapból
-  „Csak a doboz”. Hátra: „Fájlok a vászonra” a mappalistában.
+- [x] 3. szakasz: a `reconcile` nem vesz fel dobozt, az `update` nem visz lomtárba, a törlés párbeszédablaka alapból
+  „Csak a doboz”; „Fájlok a vászonra” a mappalistában.
 - [x] 4. szakasz (2026-11-29): `locate` (lap / lap nélküli mappa / fájl), közvetlen fájlcím (`directFile`,
   `directFileType`: kép, hang, videó, PDF, szöveg a helyén, a többi letöltés, `?download`; sandbox CSP a PDF
   kivételével, nosniff, a HTML `text/plain`; rejtett, beállítás- és lapfájl nem), mappalista (`folderListing`; lap
-  nélküli mappánál magától, egyébként `?list`; a megtekintőben „Mappa” gomb). Hátra: kezelő műveletek a listában.
+  nélküli mappánál magától, egyébként `?list`; a megtekintőben „Mappa” gomb). Kezelés a listából (`POST /api/folder/<mappa>`,
+  `folder-view.js`): fájl átnevezése (a doboz követi), publikus jog, lomtárba; almappa átnevezése (a beállításkulcsok
+  követik) és lomtárba; feltöltés gombbal vagy ráhúzással (lap nélküli mappába is); a lapkártyán „Fájlok a vászonra”
+  (`POST /api/place-files/<lap>`, közös szerkesztésen át mentve).
 - [ ] 5. szakasz
 - [ ] 6. szakasz

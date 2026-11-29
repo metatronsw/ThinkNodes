@@ -60,6 +60,16 @@ async function change(card, action, value, scope = card.dataset.scope) {
   } catch (error) { alert(error.message); }
 }
 
+async function placeFiles(card) {
+  try {
+    const response = await fetch("/api/place-files" + card.pathname, {method: "POST",
+      headers: {"X-CSRF-Token": card.closest("[data-csrf]")?.dataset.csrf}});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.reason || "A művelet sikertelen.");
+    alert(result.added ? result.added + " fájl került a lap vásznára." : "Minden fájl a vásznon van már.");
+  } catch (error) { alert(error.message); }
+}
+
 function passwordDialog(card) {
   const dialog = document.createElement("dialog");
   dialog.className = "panel password-dialog";
@@ -157,6 +167,8 @@ export function documentEntries(card) {
   }, "edit"]);
   // Főlap: ennek a lapnak a címe lesz a mappa címe (a projekt beállítása).
   if (card.dataset.main === "false") entries.push(["Főlap beállítása", () => change(card, "main"), "star"]);
+  // Mappalista: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
+  if (card.closest(".folder-view")) entries.push(["Fájlok a vászonra", () => placeFiles(card), "file"]);
   // Szerkesztőt csak a projekt létrehozója és az admin hívhat meg (data-invite).
   if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése", () => editorsDialog(card), "plus"]);
   if (card.dataset.scope === "project") entries.push(

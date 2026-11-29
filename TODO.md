@@ -9,13 +9,13 @@ Jelölés – minden tétel ezzel kezdődik:
 
 
 # FILE KEZELÉS
-Több lap egy mappában, vászontól független fájlok (files ág, terv: server/docs/files-plan.md; 1–2. és 4. szakasz kész 2026-11-29):
-- 3. szakasz maradéka: „Fájlok a vászonra” parancs (a mappa dobozon nem szereplő fájljai).
-- 4. szakasz maradéka: a mappalistában kezelő műveletek (feltöltés, átnevezés, lomtárba, publikus jog, Fájlok a vászonra); a kiszolgált PDF böngészőnként szemmel nézendő.
+Több lap egy mappában, vászontól független fájlok (files ág, terv: server/docs/files-plan.md; 1–4. szakasz kész 2026-11-29):
+- Mappalista: a mappára mutató laplinkek a mappa átnevezésekor nem frissülnek; nagy fájl (12 MiB fölött) feltöltése darabolva.
 - 5. szakasz: mappa átnevezése / törlése a felületen, főoldali kártya lap nélküli projektnél, „Mappa tartalma” a mappalistára.
 - 6. szakasz: ZIP-import lap nélküli almappákkal (most kimaradnak).
 - Szerkesztő: más lapról (nem főlapról) áthúzott fájldoboz forrása még a lap címéből számol (`editor.js` sourcePath), nem a mappájából.
 + Safariban és Chrome-ban szemmel: a közvetlen címen megnyitott PDF, kép, videó és szövegfájl.
++ Kipróbálni a mappalistában: feltöltés (gomb, ráhúzás), fájl átnevezése / publikussá tétele / lomtárba, mappa átnevezése / lomtárba, Fájlok a vászonra.
 + Kipróbálni a felületen: Főlap beállítása, Lap átnevezése / Projekt átnevezése, Új munkalap / Új mappa, lap törlése és visszaállítása a lomtárból.
 
 Közös fájlok / .web / lomtár – hátralévő (2026-11-23):

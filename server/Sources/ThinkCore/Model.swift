@@ -165,7 +165,7 @@ private final class SVGDocument: NSObject, XMLParserDelegate {
     }
 }
 
-private func matchesMediaHeader(_ bytes: Data, type: String) -> Bool {
+func matchesMediaHeader(_ bytes: Data, type: String) -> Bool {
     switch type {
     case "image/png": return bytes.starts(with: [137,80,78,71,13,10,26,10])
     case "image/jpeg": return bytes.starts(with: [255,216,255])
@@ -2153,7 +2153,7 @@ package final class WorksheetStore: @unchecked Sendable {
         return result
     }
 
-    private func trashDestination(_ source: URL, in ctx: Context) throws -> URL {
+    func trashDestination(_ source: URL, in ctx: Context) throws -> URL {
         let projectParts = ctx.project.resolvingSymlinksInPath().pathComponents
         let sourceParts = source.resolvingSymlinksInPath().pathComponents
         guard sourceParts.starts(with: projectParts), sourceParts.count > projectParts.count else { throw Abort(.badRequest) }
@@ -2163,7 +2163,7 @@ package final class WorksheetStore: @unchecked Sendable {
         return try projectTrashPath(".versions/" + UUID().uuidString + "/" + relative, project: ctx.project, createParents: true)
     }
 
-    private func unusedAttachment(_ name: String, in directory: URL, metadata: DocumentPolicy?,
+    func unusedAttachment(_ name: String, in directory: URL, metadata: DocumentPolicy?,
                                   status: HTTPStatus = .conflict) throws -> URL {
         guard validImageStem(name) else { throw Abort(.badRequest, reason: "Érvénytelen fájlnév.") }
         try rejectLink(directory)
@@ -2220,8 +2220,8 @@ package final class WorksheetStore: @unchecked Sendable {
     package func storeAttachment(_ bytes: Data, named name: String, at path: WorksheetPath, user: User?, unlocks: Set<String>, replaceText: Bool = false) throws -> String {
         try lock.withLock {
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            // Lap nélküli mappába is (mappalista, docs/files-plan.md): a jogot a mappa adja.
             let ctx = try context(path)
-            _ = try read(worksheetURL(path))
             let access = accessLocked(ctx, user: user, unlocks: unlocks)
             guard access.editable else { throw Abort(.forbidden) }
             guard validImageStem(name), canvasAssetType(name) == nil else {

@@ -96,3 +96,69 @@ import VaporTesting
         #expect(try await browser.sendRequest(.GET, "/proj/nincs?list").status == .notFound)
     }
 }
+
+@Test func folderListingManagesFilesAndFolders() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-manage-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: owner)
+    let folder = root.appendingPathComponent("proj")
+    try Data("jegyzet".utf8).write(to: folder.appendingPathComponent("jegyzet.txt"))
+
+    // Fájlok a vászonra: a lapon nem szereplő fájl dobozt kap (egyszer).
+    var sheet = try store.placingFolderFiles(project, user: owner, unlocks: [])
+    #expect(sheet.nodes.map { $0.file?.filename } == ["jegyzet.txt"])
+    sheet = try store.update(project, worksheet: sheet, user: owner)
+    #expect(try store.placingFolderFiles(project, user: owner, unlocks: []).nodes.count == 1)
+
+    // Átnevezés: a doboz követi; a kiterjesztés nem változhat; foglalt név nem lehet.
+    try store.renameFolderFile(project, from: "jegyzet.txt", to: "uj.txt", user: owner, unlocks: [])
+    #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("uj.txt").path))
+    #expect(try store.load(project, user: owner).nodes.first?.file?.filename == "uj.txt")
+    #expect(throws: Abort.self) { try store.renameFolderFile(project, from: "uj.txt", to: "uj.md", user: owner, unlocks: []) }
+    try Data("masik".utf8).write(to: folder.appendingPathComponent("masik.txt"))
+    #expect(throws: Abort.self) { try store.renameFolderFile(project, from: "masik.txt", to: "uj.txt", user: owner, unlocks: []) }
+    // Név szerint hivatkozó doboz (azonosító nélkül) is követi.
+    sheet = try store.load(project, user: owner)
+    sheet.nodes.append(Idea(id: "byname", type: "text", file: CanvasFile(asset: "masik.txt", filename: "masik.txt"), position: Point(x: 0, y: 400)))
+    sheet = try store.update(project, worksheet: sheet, user: owner)
+    try store.renameFolderFile(project, from: "masik.txt", to: "harmadik.txt", user: owner, unlocks: [])
+    #expect(try store.load(project, user: owner).nodes.last?.file?.filename == "harmadik.txt")
+
+    // Publikus jog és lomtár; a doboz visszavonással visszahozza a fájlt.
+    try store.setFolderFilePublic(project, named: "uj.txt", publicAccess: true, user: owner, unlocks: [])
+    #expect(try store.folderListing(project, user: owner, unlocks: []).files.first { $0.name == "uj.txt" }?.publicAccess == true)
+    try store.trashFolderFile(project, named: "uj.txt", user: owner, unlocks: [])
+    #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("uj.txt").path))
+    #expect(try store.trashContents("proj", user: owner, unlocks: []).map(\.path).contains("uj.txt"))
+
+    // Almappa: átnevezéskor a laponkénti beállítás és a főlap-jelölés követi; lomtárba a tartalmával.
+    _ = try store.open(try WorksheetPath(["proj", "al"]), user: owner)
+    _ = try store.open(WorksheetPath(folder: ["proj", "al"], sheet: "Masik", main: false), user: owner, createOnly: true)
+    _ = try store.manage(try store.sheetPath(["proj", "al", "Masik"]), operation: DocumentAction(scope: "sheet", action: "main"), user: owner, unlocks: [])
+    let renamed = try store.renameSubfolder(project, named: "al", to: "uj", user: owner, unlocks: [])
+    #expect(renamed.url == "proj/uj")
+    #expect(try store.sheetPath(["proj", "uj"]).sheet == "Masik")
+    let settings = try String(contentsOf: folder.appendingPathComponent(".settings.json"), encoding: .utf8)
+    #expect(settings.contains("\"uj/Masik.thnode\"") && settings.contains("\"uj\" : \"Masik\"") && !settings.contains("\"al/"))
+    #expect(throws: Abort.self) { _ = try store.renameSubfolder(project, named: "uj", to: "proj", user: owner, unlocks: []) }
+    try store.trashSubfolder(project, named: "uj", user: owner, unlocks: [])
+    #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("uj").path))
+    let afterTrash = try String(contentsOf: folder.appendingPathComponent(".settings.json"), encoding: .utf8)
+    #expect(!afterTrash.contains("\"uj/") && !afterTrash.contains("\"uj\" :"))
+    #expect(try store.trashContents("proj", user: owner, unlocks: []).contains { $0.path == "uj" && $0.kind == "folder" })
+}
+
+@Test func uploadIntoFolderWithoutSheets() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-upload-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root, testMode: true)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    _ = try store.open(try WorksheetPath(["proj"]), user: owner)
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("proj/fajlok"), withIntermediateDirectories: true)
+    let stored = try store.storeAttachment(Data("szöveg".utf8), named: "a.txt", at: try store.sheetPath(["proj", "fajlok"]), user: owner, unlocks: [])
+    #expect(!stored.isEmpty)
+    #expect(try store.folderListing(try WorksheetPath(["proj", "fajlok"]), user: owner, unlocks: []).files.map(\.name) == ["a.txt"])
+}

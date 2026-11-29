@@ -759,6 +759,50 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return ["path": path.url]
     }
 
+    // Mappalista kezelése (docs/files-plan.md 4. szakasz): fájl átnevezése, lomtárba tétele, publikus joga; almappa
+    // átnevezése és lomtárba tétele. A `**` a mappa címe.
+    app.post("api", "folder", "**") { req async throws -> [String: String] in
+        struct Form: Content { let action: String; let name: String; let value: String? }
+        let identity = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let form = try req.content.decode(Form.self)
+        let folder = try WorksheetPath(req.parameters.getCatchall())
+        let (user, unlocks) = (identity.user, identity.unlocks)
+        let result = try await req.application.threadPool.runIfActive { () throws -> String? in
+            switch form.action {
+            case "rename-file":
+                try store.renameFolderFile(folder, from: form.name, to: form.value ?? "", user: user, unlocks: unlocks)
+            case "trash-file":
+                try store.trashFolderFile(folder, named: form.name, user: user, unlocks: unlocks)
+            case "public-file":
+                try store.setFolderFilePublic(folder, named: form.name, publicAccess: form.value == "true", user: user, unlocks: unlocks)
+            case "rename-folder":
+                return try store.renameSubfolder(folder, named: form.name, to: form.value ?? "", user: user, unlocks: unlocks).url
+            case "trash-folder":
+                try store.trashSubfolder(folder, named: form.name, user: user, unlocks: unlocks)
+            default: throw Abort(.badRequest)
+            }
+            return nil
+        }
+        live.pages.publish(form.action.hasSuffix("folder") ? .structure : .attachments, at: folder)
+        return result.map { ["path": $0] } ?? [:]
+    }
+
+    // „Fájlok a vászonra”: a lap mappájának azon fájljai, amelyek a lapon nincsenek dobozon, új dobozként a lapra.
+    app.post("api", "place-files", "**") { req async throws -> [String: Int] in
+        let identity = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let path = try await store.sheetPath(req)
+        let added = try await req.application.threadPool.runIfActive { () throws -> Int in
+            let current = try store.load(path, user: identity.user, unlocks: identity.unlocks)
+            let placed = try store.placingFolderFiles(path, user: identity.user, unlocks: identity.unlocks)
+            guard placed.nodes.count != current.nodes.count else { return 0 }
+            _ = try live.update(path, sheet: placed, user: identity.user, client: nil, unlocks: identity.unlocks)
+            return placed.nodes.count - current.nodes.count
+        }
+        return ["added": added]
+    }
+
     app.put("api", "worksheet", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         let user = identity.user
@@ -1745,7 +1789,7 @@ private func folderPage(_ req: Request, listing: FolderListing, session: Session
         items.isEmpty ? "" : "<section class=\"worksheet-section\"><h2>\(title)</h2><ul class=\"worksheet-links\">\(items.joined())</ul></section>"
     }
     let folders = listing.folders.map {
-        "<li><a href=\"\(base)/\(WorksheetPath.encodeSegment($0))?list\">\(uiIcon("folder"))<span>\(escaped($0))</span></a></li>"
+        "<li data-folder-entry=\"\(escaped($0))\"><a href=\"\(base)/\(WorksheetPath.encodeSegment($0))?list\">\(uiIcon("folder"))<span>\(escaped($0))</span></a></li>"
     }
     let webs = listing.webs.map {
         "<li><a href=\"\(base)/web/\(WorksheetPath.encodeSegment($0))/\" target=\"_blank\" rel=\"noopener\">\(uiIcon("website"))<span>\(escaped($0))</span></a></li>"
@@ -1757,16 +1801,20 @@ private func folderPage(_ req: Request, listing: FolderListing, session: Session
         let size = fileSizeText(file.size)
         let details = [size, file.modified.map(dates.string(from:)), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
         let href = base + "/" + WebPresentationRequest.encodeAsset(file.name)
-        return "<li><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span></a> <small class=\"muted\">\(escaped(details))</small> <a class=\"button small\" href=\"\(href)?download\" aria-label=\"Letöltés: \(escaped(file.name))\" title=\"Letöltés\">\(uiIcon("download"))</a></li>"
+        return "<li data-file=\"\(escaped(file.name))\" data-public=\"\(file.publicAccess)\"><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span></a> <small class=\"muted\">\(escaped(details))</small> <a class=\"button small\" href=\"\(href)?download\" aria-label=\"Letöltés: \(escaped(file.name))\" title=\"Letöltés\">\(uiIcon("download"))</a></li>"
     }
     let parent = folder.parts.count > 1
         ? "<a class=\"button small\" aria-label=\"Szülőmappa\" title=\"Szülőmappa\" href=\"/\(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/"))?list\">\(uiIcon("parent-up"))</a>" : ""
     let empty = sheets.isEmpty && folders.isEmpty && webs.isEmpty && files.isEmpty ? "<p class=\"muted\">A mappa üres.</p>" : ""
+    // Feltöltés (szerkesztőknek): gomb vagy fájlok ráhúzása a listára (folder-view.js).
+    let upload = listing.access.editable
+        ? "<button type=\"button\" class=\"button small\" data-upload>\(uiIcon("plus"))Feltöltés</button><input type=\"file\" multiple hidden data-upload-input>" : ""
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: listing.access.editable))
-        <script type="module" src="/cards.js"></script>
-        <main class="shell folder-view" data-csrf="\(token(req))">
-          <div class="viewer-heading">\(parent)<h1>\(uiIcon("folder")) \(escaped(folder.name))</h1><div class="viewer-heading-credits muted">\(escaped(base))</div></div>
+        <script type="module" src="/folder-view.js?v=1"></script>
+        <main class="shell folder-view" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(listing.access.editable)" data-manage="\(listing.access.manageable)">
+          <div class="viewer-heading">\(parent)<h1>\(uiIcon("folder")) \(escaped(folder.name))</h1><div class="viewer-heading-credits muted">\(upload) \(escaped(base))</div></div>
+          <p class="folder-status" role="status" hidden></p>
           \(empty)\(sheetSection)\(list("Mappák", folders))\(list("Prezentációk", webs))\(list("Fájlok", files))
         </main>
         """, updates: updates)
