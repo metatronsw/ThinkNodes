@@ -32,6 +32,8 @@ Options:
   --help      Show this help.
 
 Environment:
+  THINKNODES_BUILD_SYSTEM  Linux: SwiftPM build system (default: native; Swift Build cannot read the
+                     version of the GNU linker on Fedora).
   THINKNODES_SWIFT   Swift executable to use as it is (default: the version in deploy/swift.env – Linux:
                      the newest usable /opt/swift-<version> for latest, else /opt/swift-<SWIFT_LINUX>;
                      macOS: ~/X-Code/RunTime/Swift/<SWIFT_MACOS>, swiftly or the PATH; another version
@@ -162,6 +164,11 @@ if [[ "$platform" == macOS && "$(xcrun --sdk macosx --show-sdk-version | cut -d.
 fi
 
 jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+# Linux: a SwiftPM saját (native) fordítórendszere. Az újabb Swift (6.4) alapból a Swift Buildet használja, ami a linkert
+# Apple-módra kérdezi (`ld -version_details`), és a Fedora GNU ld-jének válaszán elakad („Could not parse output … as
+# JSON”). THINKNODES_BUILD_SYSTEM-mel más is kérhető (pl. swiftbuild).
+build_system=()
+if [[ "$platform" != macOS ]]; then build_system=(--build-system "${THINKNODES_BUILD_SYSTEM:-native}"); fi
 # compile VERSIONS: VERSIONS = update (newest compatible), pinned (the Package.resolved as it is) or a saved
 # Package.resolved to start from. Then the build itself may not resolve anything further
 # (--disable-automatic-resolution). Returns 1 on failure (set -e does not apply inside a condition).
@@ -179,7 +186,7 @@ compile() {
             cp "$1" Package.resolved || return 1
             "$swift_bin" package "${swift_paths[@]}" resolve || return 1 ;;
     esac
-    "$swift_bin" build "${swift_paths[@]}" --disable-automatic-resolution -c "$configuration" -j "$jobs" --product thinknodes || return 1
+    "$swift_bin" build "${swift_paths[@]}" ${build_system[@]+"${build_system[@]}"} --disable-automatic-resolution -c "$configuration" -j "$jobs" --product thinknodes || return 1
 }
 
 if [[ "$pinned" == true ]]; then

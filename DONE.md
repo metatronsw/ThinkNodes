@@ -1,3 +1,4 @@
+- 2026-11-30 · Swift 6.4-gyel Fedorán a fordítás a Swift Build linkerlekérdezésén (`ld -version_details`) bukott: a `build.sh` Linuxon a SwiftPM native fordítórendszerét kéri.
 - 2026-11-29 · Linuxon fordult le a szerver: a `ThinkRender/DrawingModel.swift`-ből hiányzott a `FoundationXML` import (az `XMLParser` a modul áthelyezésekor került át); a `Rendering.swift` két `package` figyelmeztetése megszűnt.
 - 2026-11-29 · Naprakész Fedora-telepítés: legújabb Swift (`SWIFT_LINUX=latest`), hiányzó toolchain-könyvtárak dnf-fel, `dnf upgrade`, Linuxon `swift package update` visszaeséssel; a Mac rögzített verziókkal (`#if compiler(>=6.1)` a `Package.swift`-ben).
 - 2026-11-29 · A `render-v2` ág beolvasztva a `main`-be (rajzolási terv 0–7. fázis; az új rajzoló és a nyugalmi kép kapcsoló mögött), az ág törölve.
