@@ -2,7 +2,7 @@
 // Használat: node Tests/Perf/make-data.mjs [CÉLMAPPA]   (alapból: .build/perf-data)
 // Projektek: p300 és p1000 (dobozok + vonalak + fájldobozok), p1000-glass (a p1000 tartalma Liquid Glass témával),
 // tabla (egy nagy és egy közepes táblázat). A LiquidGlass lap kézzel kerül a mappába (docs/render-plan.md 11. pont).
-import {mkdirSync, writeFileSync} from "node:fs";
+import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {join, dirname} from "node:path";
 import {deflateSync, crc32} from "node:zlib";
 import {fileURLToPath} from "node:url";
@@ -131,4 +131,21 @@ seed = before;
 project("p1000-glass", 1000, {...large, appearance: {theme: 4, palette: 1}});
 seed = after;
 project("tabla", 12, {tables: [[1000, 30, 900, 600], [300, 12, 760, 520], [300, 12, 760, 520], [60, 8, 520, 360]]});
+// Témánkénti próbalapok a képi összevetéshez (chrome-visual.mjs): a kézzel bemásolt LiquidGlass lap tartalma minden
+// témával (`tema-<azonosító>`); csak ha a LiquidGlass lap megvan a mappában.
+const source = join(root, "LiquidGlass"), themes = join(dirname(fileURLToPath(import.meta.url)), "../../Public/themes");
+if (existsSync(join(source, "LiquidGlass.thnode"))) {
+  for (const file of readdirSync(themes).filter(name => name.endsWith(".json"))) {
+    const theme = JSON.parse(readFileSync(join(themes, file), "utf8")), name = "tema-" + theme.id, folder = join(root, name);
+    mkdirSync(folder, {recursive: true});
+    for (const item of readdirSync(source)) {
+      if (item.startsWith(".") && item !== ".settings.json") continue;   // előnézetek, csevegés, verziók nem kellenek
+      if (item === "LiquidGlass.thnode") {
+        const sheet = JSON.parse(readFileSync(join(source, item), "utf8"));
+        writeFileSync(join(folder, name + ".thnode"), JSON.stringify({...sheet, title: name, appearance: {theme: theme.id, palette: theme.palettes?.[0]?.id ?? 1}}, null, 1));
+      } else if (statSync(join(source, item)).isFile()) copyFileSync(join(source, item), join(folder, item));
+    }
+    console.log(name, "(" + theme.name + ")");
+  }
+}
 console.log("Kész:", root);

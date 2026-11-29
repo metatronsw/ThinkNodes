@@ -2536,7 +2536,9 @@ createApp({
         const masks = underMasks.value;
         if (!masks.size) return null;
         const holes = new Map(gridHoles.value.map(hole => [hole.id, hole])), reach = 200000;
-        const region = {x: -reach, y: -reach, width: 2 * reach, height: 2 * reach};
+        // "dom" rajzoló: a maszk területe a rétegek doboza (a ±200 000 egység ott óriási kompozitor-réteget adna).
+        const [left, top, width, height] = domRenderer ? layerBox.value.split(" ").map(Number) : [-reach, -reach, 2 * reach, 2 * reach];
+        const region = {x: left, y: top, width, height};
         return h("defs", {"data-editor-only": ""}, [...masks].map(([key, ids]) => h("mask", {key, id: underMaskID(key), maskUnits: "userSpaceOnUse", ...region}, [
           h("rect", {...region, fill: "#fff"}),
           ...ids.map(id => holes.get(id)).filter(Boolean).map(hole => h("path", {key: hole.id, d: hole.d, fill: "#000", transform: "translate(" + hole.x + " " + hole.y + ")"})),
@@ -6815,14 +6817,19 @@ createApp({
         const pad = (open ? Math.max(3 * nodePad, 48 / zoomScale.value) : nodePad) + (isJunction(node) && node.text ? 24 + 10 * node.text.length : 0);
         const halfWidth = Math.max(Number.isFinite(extentX) ? extentX : 0, (node.width || 1) / 2) + pad;
         const halfHeight = Math.max(Number.isFinite(extentY) ? extentY : 0, (node.height || 1) / 2) + pad;
+        // Átlátszó vászonszínű doboz alatt álló doboz: maszkos csoportban (underMasks), mint a régi rajzolónál.
+        const view = h(NodeView, {key: node.id, node});
         return h("svg", {class: "world-svg node-layer", "data-layer": "node-layer",
-          ...boxProps(node.position.x - halfWidth, node.position.y - halfHeight, 2 * halfWidth, 2 * halfHeight)}, [h(NodeView, {key: node.id, node})]);
+          ...boxProps(node.position.x - halfWidth, node.position.y - halfHeight, 2 * halfWidth, 2 * halfHeight)},
+          [underMasks.value.has(node.id) ? h("g", {key: "masked", mask: "url(#" + underMaskID(node.id) + ")"}, [view]) : view]);
       },
     };
     const DomScene = {
       setup: () => () => {
         tally("scene");
-        const layers = wireLayers.value, children = [];
+        const layers = wireLayers.value, children = [], masks = underMasks.value;
+        const wire = edge => { const view = h(EdgeView, {key: "edge/" + edge.id, edge});
+          return masks.has("edge/" + edge.id) ? h("g", {key: "masked/edge/" + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view; };
         // A mozgó vonalak (húzott dobozhoz kötöttek, vagy a végüket húzzák) a mozdulat idejére külön rétegbe kerülnek, a
         // többi vonal fölé. Ebben a rétegben nincs vágás, maszk, transzform (a mozgó vonal rajza egyszerűsített), a két
         // sarkában egy-egy szinte láthatatlan pont rögzíti a festési egység határát: így a vonalak képkockánkénti
@@ -6832,8 +6839,7 @@ createApp({
           return h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"}); };
         const wires = index => {
           const still = layers[index].filter(edge => !(edgeUiOf(edge.id).moving && moving.push(edge)));
-          if (still.length) children.push(worldSvg(index ? "wires/top" : "wires/data", "wire-layer",
-            still.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))));
+          if (still.length) children.push(worldSvg(index ? "wires/top" : "wires/data", "wire-layer", still.map(wire)));
         };
         orderedNodes.value.forEach((node, index) => {
           wires(index);
@@ -6877,7 +6883,7 @@ createApp({
     // A vászon rétege: a gyökér (események, osztályok), a közös <defs> és a jelenet – rajzolónként.
     function canvasLayer(props, defs) {
       if (domRenderer) return h("div", {class: "canvas-layer dom-layer"}, [h("div", {...props, class: [props.class, "dom-canvas"]}, [
-        h("svg", {class: "canvas-defs", "aria-hidden": "true", "data-editor-only": ""}, [defs]),
+        h("svg", {class: "canvas-defs", "aria-hidden": "true", "data-editor-only": ""}, [defs, h(UnderMasks, {key: "under-masks"})]),
         h("div", {class: "world-shift", ref: shiftElement}, [h("div", {class: "world", ref: worldElement}, [h(DomViewLayer)])]),
       ])]);
       return h("div", {class: ["canvas-layer", {"is-layer": perfOptions.layer !== "svg"}]}, [h("svg", props, [defs,
