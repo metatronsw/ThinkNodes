@@ -363,3 +363,87 @@ extension WorksheetStore {
         }
     }
 }
+
+// MARK: - Főoldal, laplinkek, nagy fájl
+
+/// A mappalistába streamelve feltölthető fájl legnagyobb mérete.
+package let folderUploadLimit: Int64 = 4 * 1024 * 1024 * 1024
+
+extension WorksheetStore {
+    /// A főoldalra: azok az olvasható projektek, amelyek gyökerében nincs lap (a kártyájuk a mappalistát nyitja).
+    package func sheetlessProjects(user: User?, unlocks: Set<String>) -> [(path: WorksheetPath, access: DocumentAccess)] {
+        lock.withLock {
+            let entries = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+            return entries.compactMap { entry -> (WorksheetPath, DocumentAccess)? in
+                guard isPlainFolder(entry), let path = try? WorksheetPath([entry.lastPathComponent.precomposedStringWithCanonicalMapping]),
+                      sheetNamesLocked(path.parts).isEmpty, let ctx = try? context(path) else { return nil }
+                let access = accessLocked(ctx, user: user, unlocks: unlocks)
+                return access.readable || access.locked ? (path, access) : nil
+            }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
+        }
+    }
+
+    /// Mappa (vagy projekt) átnevezése után a projekt lapjainak azon laplinkjei, amelyek a régi helyre (vagy azon belülre)
+    /// mutattak, az új helyre mutassanak: a lapok kiegészítve (nem mentve; a hívó közös szerkesztésen át menti). A
+    /// relatív link relatív marad, az abszolút abszolút. `oldParts` / `newParts`: a mappa útvonala előtte és utána.
+    package func folderLinkUpdates(project: String, from oldParts: [String], to newParts: [String]) -> [(path: WorksheetPath, sheet: Worksheet)] {
+        lock.withLock {
+            var result: [(path: WorksheetPath, sheet: Worksheet)] = []
+            for path in projectSheetsLocked(project) {
+                guard var sheet = try? read(worksheetURL(path)) else { continue }
+                let current = path.parts
+                let previous = current.starts(with: newParts) ? oldParts + current.dropFirst(newParts.count) : current
+                var changed = false
+                for index in sheet.nodes.indices {
+                    guard let link = sheet.nodes[index].link, link.kind == .sheet, case .worksheet(let value)? = WorksheetLink(link.target) else { continue }
+                    let destination = WorksheetLink.resolve(value, from: previous)
+                    guard destination.starts(with: oldParts) else { continue }
+                    let moved = newParts + destination.dropFirst(oldParts.count)
+                    let absolute = value.hasPrefix("/") && value != "/.." && !value.hasPrefix("/../")
+                    let target = absolute ? "/" + moved.joined(separator: "/") : WorksheetLink.relative(from: current, to: Array(moved))
+                    guard target != value, WorksheetLink(target) != nil else { continue }
+                    sheet.nodes[index].link?.target = target
+                    changed = true
+                }
+                if changed { result.append((path, sheet)) }
+            }
+            return result
+        }
+    }
+
+    /// Nagy fájl feltöltése a mappalistába, 1. lépés: jog és név ellenőrzése, ideiglenes (rejtett) fájl a mappában.
+    package func beginFolderUpload(_ folder: WorksheetPath, named name: String, user: User?, unlocks: Set<String>) throws -> URL {
+        try lock.withLock {
+            let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: false)
+            try checkUploadName(name, in: ctx.directory)
+            let temporary = ctx.directory.appendingPathComponent(".upload-" + UUID().uuidString)
+            try rejectLink(temporary)
+            guard files.createFile(atPath: temporary.path, contents: nil) else { throw Abort(.internalServerError) }
+            return temporary
+        }
+    }
+
+    /// 2. lépés: a megérkezett fájl ellenőrzése (ismert típusnál a fejléce) és a helyére tétele.
+    package func finishFolderUpload(_ folder: WorksheetPath, temporary: URL, named name: String, user: User?, unlocks: Set<String>) throws {
+        try lock.withLock {
+            let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: false)
+            try checkUploadName(name, in: ctx.directory)
+            guard temporary.deletingLastPathComponent().standardizedFileURL == ctx.directory.standardizedFileURL,
+                  temporary.lastPathComponent.hasPrefix(".upload-"), isSheetFile(temporary) else { throw Abort(.badRequest) }
+            let handle = try FileHandle(forReadingFrom: temporary)
+            let header = (try? handle.read(upToCount: 4096)) ?? Data()
+            try? handle.close()
+            guard matchesUploadHeader(header, extension: (name as NSString).pathExtension.lowercased()) else {
+                throw Abort(.unsupportedMediaType, reason: "A tartalom eltér a kiterjesztéstől.")
+            }
+            try files.moveItem(at: temporary, to: ctx.directory.appendingPathComponent(name))
+        }
+    }
+
+    private func checkUploadName(_ name: String, in directory: URL) throws {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard validImageStem(name), !name.hasPrefix("."), canvasAssetType(name) == nil else { throw Abort(.badRequest, reason: "Érvénytelen fájlnév.") }
+        guard ext != TableFiles.fileExtension else { throw Abort(.payloadTooLarge, reason: "A táblázatfájl legfeljebb 12 MiB lehet.") }
+        _ = try unusedAttachment(name, in: directory, metadata: nil)
+    }
+}

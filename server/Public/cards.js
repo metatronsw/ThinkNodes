@@ -60,6 +60,17 @@ async function change(card, action, value, scope = card.dataset.scope) {
   } catch (error) { alert(error.message); }
 }
 
+async function folderChange(card, action, value) {
+  try {
+    const response = await fetch("/api/folder/" + card.dataset.folderParent, {method: "POST",
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": card.closest("[data-csrf]")?.dataset.csrf},
+      body: JSON.stringify({action, name: card.dataset.folderName, value})});
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(result.reason || "A művelet sikertelen.");
+    location.reload();
+  } catch (error) { alert(error.message); }
+}
+
 async function placeFiles(card) {
   try {
     const response = await fetch("/api/place-files" + card.pathname, {method: "POST",
@@ -167,6 +178,15 @@ export function documentEntries(card) {
   }, "edit"]);
   // Főlap: ennek a lapnak a címe lesz a mappa címe (a projekt beállítása).
   if (card.dataset.main === "false") entries.push(["Főlap beállítása", () => change(card, "main"), "star"]);
+  // Almappa főlapjának kártyája (megtekintő): a mappa átnevezése és lomtárba tétele.
+  if (card.dataset.folderName) entries.push(
+    ["Mappa átnevezése", () => {
+      const value = window.prompt("Új mappanév", card.dataset.folderName)?.trim();
+      if (!value || value === card.dataset.folderName) return;
+      if (!/^[\p{L}\p{M}\p{Nd}_-]+$/u.test(value)) { alert("A név betűket, számokat, kötőjelet és aláhúzást tartalmazhat."); return; }
+      folderChange(card, "rename-folder", value);
+    }, "edit"],
+    ["Mappa lomtárba", () => { if (confirm("Lomtárba helyezed a mappát a tartalmával együtt: " + card.dataset.folderName + "?")) folderChange(card, "trash-folder"); }, "trash"]);
   // Mappalista: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
   if (card.closest(".folder-view")) entries.push(["Fájlok a vászonra", () => placeFiles(card), "file"]);
   // Szerkesztőt csak a projekt létrehozója és az admin hívhat meg (data-invite).

@@ -92,6 +92,11 @@ import VaporTesting
         #expect(listed.body.string.contains("(főlap)"))
         let viewer = try await browser.sendRequest(.GET, "/proj")
         #expect(viewer.body.string.contains("worksheet-view") && viewer.body.string.contains("href=\"/proj?list\""))
+        // Az almappa főlapjának kártyáján a mappa adatai (Mappa átnevezése / lomtárba a helyi menüben).
+        #expect(viewer.body.string.contains("data-folder-name=\"al\" data-folder-parent=\"proj\""))
+        // A lap API-ja a lap mappáját is megadja (áthúzott fájldoboz forrása).
+        let api = try await browser.sendRequest(.GET, "/api/worksheet/proj/Masik")
+        #expect(api.headers.first(name: "X-ThinkNodes-Folder") == "proj")
         // Nem létező mappa: 404.
         #expect(try await browser.sendRequest(.GET, "/proj/nincs?list").status == .notFound)
     }
@@ -161,4 +166,57 @@ import VaporTesting
     let stored = try store.storeAttachment(Data("szöveg".utf8), named: "a.txt", at: try store.sheetPath(["proj", "fajlok"]), user: owner, unlocks: [])
     #expect(!stored.isEmpty)
     #expect(try store.folderListing(try WorksheetPath(["proj", "fajlok"]), user: owner, unlocks: []).files.map(\.name) == ["a.txt"])
+}
+
+@Test func folderRenameUpdatesLinksAndSheetlessProjectsAreListed() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-links-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    var main = try store.open(project, user: owner)
+    var inner = try store.open(try WorksheetPath(["proj", "al"]), user: owner)
+    main.nodes = [
+        Idea(id: "rel", text: "Relatív", position: Point(x: 0, y: 0), link: NodeLink(kind: .sheet, target: "al")),
+        Idea(id: "abs", text: "Abszolút", position: Point(x: 0, y: 100), link: NodeLink(kind: .sheet, target: "/proj/al")),
+        Idea(id: "other", text: "Más", position: Point(x: 0, y: 200), link: NodeLink(kind: .sheet, target: "/proj")),
+    ]
+    main = try store.update(project, worksheet: main, user: owner)
+    inner.nodes = [Idea(id: "up", text: "Fel", position: Point(x: 0, y: 0), link: NodeLink(kind: .sheet, target: ".."))]
+    inner = try store.update(try WorksheetPath(["proj", "al"]), worksheet: inner, user: owner)
+
+    let renamed = try store.renameSubfolder(project, named: "al", to: "uj", user: owner, unlocks: [])
+    let updates = store.folderLinkUpdates(project: "proj", from: ["proj", "al"], to: renamed.parts)
+    #expect(updates.map(\.path.url) == ["proj"])
+    let links = Dictionary(uniqueKeysWithValues: updates[0].sheet.nodes.map { ($0.id, $0.link?.target ?? "") })
+    #expect(links == ["rel": "uj", "abs": "/proj/uj", "other": "/proj"])
+
+    // Lap nélküli projekt: a főoldalra mappakártyaként kerül.
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("csakfajl"), withIntermediateDirectories: true)
+    try Data(#"{"owner":"owner","guestReadable":false}"#.utf8).write(to: root.appendingPathComponent("csakfajl/.settings.json"))
+    #expect(store.sheetlessProjects(user: owner, unlocks: []).map(\.path.url) == ["csakfajl"])
+    #expect(store.sheetlessProjects(user: nil, unlocks: []).isEmpty)
+}
+
+@Test func largeUploadsStreamIntoTheFolder() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-stream-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: owner)
+    let folder = root.appendingPathComponent("proj")
+
+    let temporary = try store.beginFolderUpload(project, named: "nagy.bin", user: owner, unlocks: [])
+    #expect(temporary.lastPathComponent.hasPrefix(".upload-") && temporary.deletingLastPathComponent().lastPathComponent == "proj")
+    try Data(repeating: 7, count: 1024).write(to: temporary)
+    try store.finishFolderUpload(project, temporary: temporary, named: "nagy.bin", user: owner, unlocks: [])
+    #expect(try Data(contentsOf: folder.appendingPathComponent("nagy.bin")).count == 1024)
+    // Foglalt név, táblázatfájl, rossz fejléc (PNG-nek mondott szöveg), jogosulatlan feltöltő.
+    #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "nagy.bin", user: owner, unlocks: []) }
+    #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "tabla.tntable", user: owner, unlocks: []) }
+    let fake = try store.beginFolderUpload(project, named: "kep.png", user: owner, unlocks: [])
+    try Data("nem kep".utf8).write(to: fake)
+    #expect(throws: Abort.self) { try store.finishFolderUpload(project, temporary: fake, named: "kep.png", user: owner, unlocks: []) }
+    #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "x.bin", user: nil, unlocks: []) }
 }

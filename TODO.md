@@ -9,12 +9,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 
 # FILE KEZELÉS
-Több lap egy mappában, vászontól független fájlok (files ág, terv: server/docs/files-plan.md; 1–4. szakasz kész 2026-11-29):
-- Mappalista: a mappára mutató laplinkek a mappa átnevezésekor nem frissülnek; nagy fájl (12 MiB fölött) feltöltése darabolva.
-- 5. szakasz: mappa átnevezése / törlése a felületen, főoldali kártya lap nélküli projektnél, „Mappa tartalma” a mappalistára.
-- 6. szakasz: ZIP-import lap nélküli almappákkal (most kimaradnak).
-- Szerkesztő: más lapról (nem főlapról) áthúzott fájldoboz forrása még a lap címéből számol (`editor.js` sourcePath), nem a mappájából.
+Több lap egy mappában, vászontól független fájlok (files ág, terv: server/docs/files-plan.md; minden szakasz kész 2026-11-29):
+- A mappa átnevezésekor a laplinkek frissülnek, a Log `@/lap#doboz` hivatkozásai és más projektek abszolút linkjei nem.
+- A streamelt feltöltés (12 MiB fölött) nem folytatható megszakadás után; a félbemaradt `.upload-*` ideiglenes fájl csak hibánál törlődik (szerverösszeomlásnál a mappában marad, rejtetten).
 + Safariban és Chrome-ban szemmel: a közvetlen címen megnyitott PDF, kép, videó és szövegfájl.
++ Kipróbálni a főoldalon a lap nélküli projekt mappakártyáját, a megtekintőben az almappa kártyájának Mappa átnevezése / Mappa lomtárba parancsát, és egy 12 MiB-nál nagyobb fájl feltöltését.
 + Kipróbálni a mappalistában: feltöltés (gomb, ráhúzás), fájl átnevezése / publikussá tétele / lomtárba, mappa átnevezése / lomtárba, Fájlok a vászonra.
 + Kipróbálni a felületen: Főlap beállítása, Lap átnevezése / Projekt átnevezése, Új munkalap / Új mappa, lap törlése és visszaállítása a lomtárból.
 

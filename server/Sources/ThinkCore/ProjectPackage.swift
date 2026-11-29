@@ -403,12 +403,10 @@ extension WorksheetStore {
             for entry in try sortedContents(directory) where !entry.lastPathComponent.hasPrefix(".") && entry.pathExtension != "web" {
                 let name = entry.lastPathComponent
                 guard isPlainDirectory(entry), let folder = try? WorksheetPath(path.parts + relative + [name]) else { continue }
-                let names = sheetNamesLocked(folder.parts)
+                // Lap nélküli mappa (csak fájlok) is a csomagba kerül.
                 let child = Array(folder.parts.dropFirst(path.parts.count))
-                if !names.isEmpty {
-                    sheets.append(child)
-                    sheetNames[child.joined(separator: "/")] = names
-                }
+                sheets.append(child)
+                sheetNames[child.joined(separator: "/")] = sheetNamesLocked(folder.parts)
                 try visit(entry, child)
             }
         }
@@ -479,7 +477,8 @@ extension WorksheetStore {
             let sheetPath = try WorksheetPath(path.parts + relative)
             let directory = try folder(sheetPath)
             let key = relative.joined(separator: "/")
-            var local = try readPolicy(settingsURL(directory))
+            let settingsFile = try settingsURL(directory)
+            var local = files.fileExists(atPath: settingsFile.path) ? try readPolicy(settingsFile) : DocumentPolicy()
             local.passwordHash = nil
             if relative.isEmpty {
                 local.owner = projectRule.owner
@@ -842,9 +841,15 @@ extension WorksheetStore {
         throw Abort(.unprocessableEntity, reason: "A ZIP nem ThinkNodes-csomag: a gyökerében egy munkalap (.thnode) vagy egy munkalapot tartalmazó mappa kell legyen.")
     }
 
-    /// A csomag lapjai: mappánként (a gyökérhez viszonyítva) a `.thnode` fájlok; egy mappában több is lehet. A lap
-    /// nélküli mappák kimaradnak. A mappaneveket NFC-re hozza.
+    /// A csomag lapjai: mappánként (a gyökérhez viszonyítva) a `.thnode` fájlok; egy mappában több is lehet. A
+    /// `folders` minden átvett mappát tartalmaz (a gyökeret és a lap nélkülieket is). A mappaneveket NFC-re hozza.
     private func packageSheets(_ root: URL, stem: String, warnings: inout [String]) throws -> [(relative: [String], folder: URL, file: URL)] {
+        var folders: [(relative: [String], folder: URL)] = []
+        return try packageSheets(root, stem: stem, warnings: &warnings, folders: &folders)
+    }
+
+    private func packageSheets(_ root: URL, stem: String, warnings: inout [String],
+                               folders: inout [(relative: [String], folder: URL)]) throws -> [(relative: [String], folder: URL, file: URL)] {
         func sheetFiles(_ folder: URL) throws -> [URL] {
             try sortedContents(folder).filter {
                 $0.pathExtension.lowercased() == "thnode" && isRegularFile($0)
@@ -853,6 +858,7 @@ extension WorksheetStore {
         }
         var result = try sheetFiles(root).map { (relative: [String](), folder: root, file: $0) }
         guard !result.isEmpty else { throw Abort(.unprocessableEntity, reason: "A gyökérlap nem található.") }
+        folders = [([], root)]
         func visit(_ directory: URL, _ relative: [String]) throws {
             for var entry in try sortedContents(directory) where isPlainDirectory(entry) {
                 let raw = entry.lastPathComponent
@@ -863,12 +869,12 @@ extension WorksheetStore {
                     try files.moveItem(at: entry, to: renamed)
                     entry = renamed
                 }
-                let found = try sheetFiles(entry)
-                guard !found.isEmpty, (try? WorksheetPath(["p"] + relative + [name])) != nil, relative.count < 10 else {
-                    warnings.append("Kimarad (nem munkalap): " + (relative + [name]).joined(separator: "/"))
+                guard (try? WorksheetPath(["p"] + relative + [name])) != nil, relative.count < 10 else {
+                    warnings.append("Kimarad (érvénytelen mappanév vagy túl mély): " + (relative + [name]).joined(separator: "/"))
                     continue
                 }
-                result += found.map { (relative + [name], entry, $0) }
+                folders.append((relative + [name], entry))
+                result += try sheetFiles(entry).map { (relative + [name], entry, $0) }
                 try visit(entry, relative + [name])
             }
         }
@@ -906,16 +912,17 @@ extension WorksheetStore {
         let tree = directory.appendingPathComponent("tree")
         let (root, stem) = try packageRoot(tree)
         var warnings: [String] = []
-        let sheets = try packageSheets(root, stem: stem, warnings: &warnings)
-        let sheetSet = Set(sheets.map { $0.relative.joined(separator: "/") })
+        var folders: [(relative: [String], folder: URL)] = []
+        let sheets = try packageSheets(root, stem: stem, warnings: &warnings, folders: &folders)
+        let sheetSet = Set(folders.map { $0.relative.joined(separator: "/") })
         // A laplink célja mappa (a főlapja) vagy egy mappa megnevezett lapja lehet.
         let namedSheets = Set(sheets.map { ($0.relative + [$0.file.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping]).joined(separator: "/") })
         var policies: [String: DocumentPolicy] = [:]
         var fileCount = 0
         var bytes: Int64 = 0
-        for sheet in sheets {
-            let label = ([stem] + sheet.relative).joined(separator: "/")
-            policies[sheet.relative.joined(separator: "/")] = try packagePolicy(sheet.folder, label: label)
+        for item in folders {
+            let label = ([stem] + item.relative).joined(separator: "/")
+            policies[item.relative.joined(separator: "/")] = try packagePolicy(item.folder, label: label)
         }
         if let walker = files.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) {
             for case let url as URL in walker where isRegularFile(url) {
@@ -924,7 +931,7 @@ extension WorksheetStore {
             }
         }
         func fileExists(_ folder: String, _ asset: String) -> Bool {
-            guard let sheet = sheets.first(where: { $0.relative.joined(separator: "/") == folder }) else { return false }
+            guard let sheet = folders.first(where: { $0.relative.joined(separator: "/") == folder }) else { return false }
             let name = policies[folder]?.mediaFiles?[asset] ?? asset
             return validImageStem(name) && isRegularFile(sheet.folder.appendingPathComponent(name))
         }
@@ -950,7 +957,7 @@ extension WorksheetStore {
                         let reference = try? WebPresentationReference(link.target)
                         let folder = reference?.folders.joined(separator: "/") ?? ""
                         if reference == nil || !sheetSet.contains(folder)
-                            || !isPlainDirectory(sheets.first { $0.relative.joined(separator: "/") == folder }!.folder.appendingPathComponent(reference!.name + ".web")) {
+                            || !isPlainDirectory(folders.first { $0.relative.joined(separator: "/") == folder }!.folder.appendingPathComponent(reference!.name + ".web")) {
                             missing.insert(link.target)
                         }
                     case .url: break
@@ -1005,8 +1012,9 @@ extension WorksheetStore {
         } else { passwordHash = nil }
         let (root, stem) = try packageRoot(tree)
         var ignored: [String] = []
-        let sheets = try packageSheets(root, stem: stem, warnings: &ignored)
-        for sheet in sheets { _ = try WorksheetPath(destination.parts + sheet.relative) }
+        var folders: [(relative: [String], folder: URL)] = []
+        let sheets = try packageSheets(root, stem: stem, warnings: &ignored, folders: &folders)
+        for item in folders { _ = try WorksheetPath(destination.parts + item.relative) }
         let prefix = Array(destination.parts.dropFirst())
         let users = try lock.withLock { try readUsers() }
 
@@ -1052,8 +1060,8 @@ extension WorksheetStore {
             try files.removeItem(at: sheet.file)
             try write(adopted[index], to: sheet.folder.appendingPathComponent(sheetName + ".thnode"))
         }
-        var seen = Set<String>()
-        for sheet in sheets where seen.insert(sheet.relative.joined(separator: "/")).inserted {
+        // Mappánként (a lap nélküliek is): beállítás és tisztítás.
+        for sheet in folders {
             let key = sheet.relative.joined(separator: "/")
             let label = ([stem] + sheet.relative).joined(separator: "/")
             let own = stems[key] ?? []
@@ -1093,12 +1101,12 @@ extension WorksheetStore {
             try write(policy, to: sheet.folder.appendingPathComponent(".settings.json"))
 
             // Tisztítás: rejtett fájlok (előnézeti gyorsítótár stb.), nem munkalap mappák, hibás mentett állapotok.
-            let children = Set(sheets.filter { $0.relative.count == sheet.relative.count + 1 && $0.relative.starts(with: sheet.relative) }.map { $0.folder.lastPathComponent })
+            let children = Set(folders.filter { $0.relative.count == sheet.relative.count + 1 && $0.relative.starts(with: sheet.relative) }.map { $0.folder.lastPathComponent })
             let sheetFiles = Set(own.map { $0 + ".thnode" })
             for entry in try sortedContents(sheet.folder) {
                 let filename = entry.lastPathComponent
                 if filename == ".settings.json" || sheetFiles.contains(filename) { continue }
-                if filename == ".version", isPlainDirectory(entry) {
+                if filename == ".version", isPlainDirectory(entry), !own.isEmpty {
                     // Laponként `.version/<lap>/`; régi csomagban a mappa lapjáé közvetlenül a `.version` alatt.
                     let legacyOwner = own.first { $0 == sheet.folder.lastPathComponent.precomposedStringWithCanonicalMapping || $0 == stem } ?? own.first!
                     for version in try sortedContents(entry) where !isPlainDirectory(version) {

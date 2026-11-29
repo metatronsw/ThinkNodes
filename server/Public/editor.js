@@ -2577,7 +2577,14 @@ createApp({
       const source = text.startsWith(location.origin + "/") ? new URL(text) : null;
       if (source && /^#object-[a-z0-9-]+$/.test(source.hash)) {
         const sourcePath = source.pathname.slice(1);
-        const sheet = sourcePath === path ? board.value : decodeWorksheet(await (await checked(await fetch("/api/worksheet/" + sourcePath))).json());
+        // A forráslap mappája (egy mappában több lap lehet): a szerver a lap mellé küldi.
+        let sourceFolder = folder;
+        let sheet = board.value;
+        if (sourcePath !== path) {
+          const response = await checked(await fetch("/api/worksheet/" + sourcePath));
+          sourceFolder = response.headers.get("X-ThinkNodes-Folder") ?? sourcePath;
+          sheet = decodeWorksheet(await response.json());
+        }
         const item = sheet.nodes.find(n => n.id === source.hash.slice(8));
         if (item?.file) {
           const copied = {type: item.type, text: item.text, link: item.link, width: item.width, height: item.height,
@@ -2587,7 +2594,7 @@ createApp({
           const sameProject = sourcePath.split("/")[0] === path.split("/")[0];
           if (sourcePath !== path && (sameProject || isCommonFile(item.file))) {
             const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
-            const source = item.file.source ?? sourcePath.split("/").slice(1).map(decodeURIComponent).join("/");
+            const source = item.file.source ?? sourceFolder.split("/").slice(1).map(decodeURIComponent).join("/");
             // Ha a fájl éppen ennek a lapnak a mappájában van, a megszokott saját hivatkozás lesz belőle.
             addNode(position, {...copied, file: {...item.file, source: source === own ? undefined : source}});
             return;

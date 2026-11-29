@@ -75,5 +75,8 @@ A mappán belül közös marad: `mediaFiles`, `publicFiles`, `archivedFiles`, `.
   `folder-view.js`): fájl átnevezése (a doboz követi), publikus jog, lomtárba; almappa átnevezése (a beállításkulcsok
   követik) és lomtárba; feltöltés gombbal vagy ráhúzással (lap nélküli mappába is); a lapkártyán „Fájlok a vászonra”
   (`POST /api/place-files/<lap>`, közös szerkesztésen át mentve).
-- [ ] 5. szakasz
-- [ ] 6. szakasz
+- [x] 5. szakasz (2026-11-29): főoldali mappakártya a lap nélküli projektnek (`sheetlessProjects`), a megtekintőben az
+  almappa kártyáján Mappa átnevezése / Mappa lomtárba, „Mappa tartalma” → mappalista, áthúzott fájldoboz forrása a
+  forráslap mappájából (`X-ThinkNodes-Folder`); mappa- és projektátnevezéskor a laplinkek frissülnek
+  (`folderLinkUpdates`, közös szerkesztésen át); nagy fájl streamelt feltöltése (`/api/folder-upload`, 4 GiB).
+- [x] 6. szakasz (2026-11-29): a ZIP a lap nélküli almappákat is viszi (export és import).

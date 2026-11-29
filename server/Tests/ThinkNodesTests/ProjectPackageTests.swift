@@ -264,3 +264,30 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     let snapshot = try fresh.snapshot(copiedAccess.project, rights: copiedAccess.rights)
     #expect(snapshot.tickets.map(\.title) == ["Átvitt"] && snapshot.groups.map(\.name) == ["csapat"])
 }
+
+/// Több lap egy mappában, főlap-jelölés és lap nélküli almappa (csak fájlok): a csomag mindet viszi (docs/files-plan.md).
+@Test func packageKeepsSheetsMainAndFileFolders() throws {
+    let (store, root) = try makeStore()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let project = try WorksheetPath(["tobb"])
+    _ = try store.open(project, user: owner)
+    _ = try store.open(WorksheetPath(folder: ["tobb"], sheet: "Masik", main: false), user: owner, createOnly: true)
+    _ = try store.manage(try store.sheetPath(["tobb", "Masik"]), operation: DocumentAction(scope: "sheet", action: "main"), user: owner, unlocks: [])
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("tobb/fajlok/melyebb"), withIntermediateDirectories: true)
+    try Data("adat".utf8).write(to: root.appendingPathComponent("tobb/fajlok/adat.txt"))
+    try Data("mely".utf8).write(to: root.appendingPathComponent("tobb/fajlok/melyebb/mely.txt"))
+
+    let zip = try store.exportPackage(project, options: PackageExportRequest(), user: owner, unlocks: [])
+    let listed = try entries(zip)
+    #expect(listed.isSuperset(of: ["tobb/tobb.thnode", "tobb/Masik.thnode", "tobb/fajlok/adat.txt", "tobb/fajlok/melyebb/mely.txt"]))
+    let bytes = try Data(contentsOf: zip)
+    try FileManager.default.removeItem(at: zip)
+
+    let report = try store.uploadPackage(bytes, target: nil, user: owner, unlocks: [])
+    #expect(report.sheets == 2)
+    let copy = try store.commitPackage(PackageCommit(token: report.token, name: "masolat2"), user: owner, unlocks: [])
+    #expect(try store.sheetPath([copy.parts[0]]).sheet == "Masik")
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("masolat2/fajlok/adat.txt").path))
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("masolat2/fajlok/melyebb/mely.txt").path))
+}

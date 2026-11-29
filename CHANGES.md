@@ -12,7 +12,10 @@
 - A ZIP-csomag egy mappa minden lapját és a főlap-jelölést is viszi.
 - **Közvetlen fájlcím:** a mappa fájlja a `/projekt/mappa/fajlnev` címen akkor is elérhető, ha egyik lap vásznán sincs. Joga annak van, aki a projektet olvashatja (publikus projektben bárkinek; a külön publikussá tett fájl belépés nélkül is). A kép, hang, videó, PDF és szövegfájl a böngészőben nyílik meg (a HTML is szövegként), a többi letöltésként jön; `?download`: mindig letöltés.
 - **Mappalista:** a lap nélküli mappa címe a mappa tartalmát mutatja (lapok, almappák, prezentációk, fájlok mérettel és dátummal); lapos mappánál a `?list` cím, a megtekintőben a **Mappa** gomb nyitja meg.
-- A mappalistában a szerkesztő fájlt tölthet fel (**Feltöltés** gomb vagy ráhúzás, fájlonként legfeljebb 12 MiB), a fájl helyi menüjéből átnevezheti (a rá hivatkozó dobozok követik), publikussá teheti és lomtárba teheti; az almappa átnevezhető és lomtárba tehető. A lapkártya helyi menüjében a **Fájlok a vászonra** a mappa azon fájljait teszi dobozként a lapra, amelyek még nincsenek rajta.
+- A mappalistában a szerkesztő fájlt tölthet fel (**Feltöltés** gomb vagy ráhúzás; 12 MiB fölött streamelve, legfeljebb 4 GiB), a fájl helyi menüjéből átnevezheti (a rá hivatkozó dobozok követik), publikussá teheti és lomtárba teheti; az almappa átnevezhető és lomtárba tehető. A lapkártya helyi menüjében a **Fájlok a vászonra** a mappa azon fájljait teszi dobozként a lapra, amelyek még nincsenek rajta.
+- A lap nélküli projekt (csak fájlok, almappák) mappakártyaként jelenik meg a főoldalon, és a mappalistát nyitja. A megtekintőben az almappa kártyájának helyi menüjében **Mappa átnevezése** és **Mappa lomtárba**.
+- Mappa vagy projekt átnevezésekor a projekt lapjain a rá mutató laplinkek (relatív és abszolút) az új helyre mutatnak.
+- A ZIP-csomag a lap nélküli almappákat (csak fájlok) is viszi.
 
 ## 2026-11-29 – Markdown: egységes GitHub-motor
 

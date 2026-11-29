@@ -553,9 +553,16 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                                    count: access.readable ? try store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count : 0)
             }
         }
+        // Lap nélküli projekt (csak fájlok, almappák): mappakártya, a mappalistát nyitja.
+        let folders = try await req.application.threadPool.runIfActive {
+            store.sheetlessProjects(user: identity.user, unlocks: identity.unlocks).map { item in
+                (path: item.path, access: item.access,
+                 count: item.access.readable ? (try? store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count) ?? 0 : 0)
+            }
+        }
         // `?previews=svg`: a régi háttérkép (SVG-előnézet + CSS-elmosás) – a betöltési idő összehasonlításához (Tests/Perf/main-page.py).
         let raster = PreviewRaster.available && req.query[String.self, at: "previews"] != "svg"
-        return indexPage(projects, session: identity, dataFolder: store.dataDirectoryPath, updates: updates, raster: raster)
+        return indexPage(projects, folders: folders, session: identity, dataFolder: store.dataDirectoryPath, updates: updates, raster: raster)
     }
 
     app.get("open") { req -> Response in
@@ -632,7 +639,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let worksheet = try await req.application.threadPool.runIfActive {
             try store.load(path, user: identity.user, unlocks: identity.unlocks)
         }
-        return try worksheetResponse(worksheet)
+        let response = try worksheetResponse(worksheet)
+        // A lap mappája (egy mappában több lap lehet): a szerkesztő ebből számolja egy áthúzott fájldoboz forrását.
+        response.headers.replaceOrAdd(name: "X-ThinkNodes-Folder", value: path.folderURL)
+        return response
     }
 
     app.get("api", "worksheet-users", "**") { req async throws -> [String] in
@@ -759,6 +769,14 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return ["path": path.url]
     }
 
+    /// Mappa vagy projekt átnevezése után a rá mutató laplinkek az új helyre (közös szerkesztésen át, hogy a nyitott
+    /// szerkesztők is megkapják). Visszaadja azoknak a lapoknak a címét, amelyeket nem sikerült menteni.
+    @Sendable func updateFolderLinks(project: String, from old: [String], to new: [String], identity: SessionInfo) -> [String] {
+        store.folderLinkUpdates(project: project, from: old, to: new).compactMap { item in
+            (try? live.update(item.path, sheet: item.sheet, user: identity.user, client: nil, unlocks: identity.unlocks)) == nil ? item.path.url : nil
+        }
+    }
+
     // Mappalista kezelése (docs/files-plan.md 4. szakasz): fájl átnevezése, lomtárba tétele, publikus joga; almappa
     // átnevezése és lomtárba tétele. A `**` a mappa címe.
     app.post("api", "folder", "**") { req async throws -> [String: String] in
@@ -777,7 +795,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             case "public-file":
                 try store.setFolderFilePublic(folder, named: form.name, publicAccess: form.value == "true", user: user, unlocks: unlocks)
             case "rename-folder":
-                return try store.renameSubfolder(folder, named: form.name, to: form.value ?? "", user: user, unlocks: unlocks).url
+                let renamed = try store.renameSubfolder(folder, named: form.name, to: form.value ?? "", user: user, unlocks: unlocks)
+                let failed = updateFolderLinks(project: folder.parts[0], from: folder.parts + [form.name.precomposedStringWithCanonicalMapping],
+                                               to: renamed.parts, identity: identity)
+                if !failed.isEmpty { req.logger.warning("Folder rename: links not updated in \(failed)") }
+                return renamed.url
             case "trash-folder":
                 try store.trashSubfolder(folder, named: form.name, user: user, unlocks: unlocks)
             default: throw Abort(.badRequest)
@@ -786,6 +808,37 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
         live.pages.publish(form.action.hasSuffix("folder") ? .structure : .attachments, at: folder)
         return result.map { ["path": $0] } ?? [:]
+    }
+
+    // Nagy fájl (12 MiB fölött) feltöltése a mappalistába: a törzs streamelve kerül a lemezre (legfeljebb 4 GiB).
+    app.on(.POST, "api", "folder-upload", "**", body: .stream) { req async throws -> Response in
+        let identity = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let folder = try WorksheetPath(req.parameters.getCatchall())
+        guard let name = req.query[String.self, at: "name"]?.precomposedStringWithCanonicalMapping else { throw Abort(.badRequest) }
+        let temporary = try await req.application.threadPool.runIfActive {
+            try store.beginFolderUpload(folder, named: name, user: identity.user, unlocks: identity.unlocks)
+        }
+        do {
+            let handle = try FileHandle(forWritingTo: temporary)
+            defer { try? handle.close() }
+            var size: Int64 = 0
+            for try await chunk in req.body {
+                size += Int64(chunk.readableBytes)
+                guard size <= folderUploadLimit else { throw Abort(.payloadTooLarge, reason: "A fájl legfeljebb 4 GiB lehet.") }
+                let data = Data(buffer: chunk)
+                try await req.application.threadPool.runIfActive { try handle.write(contentsOf: data) }
+            }
+            try await req.application.threadPool.runIfActive {
+                try store.finishFolderUpload(folder, temporary: temporary, named: name, user: identity.user, unlocks: identity.unlocks)
+            }
+        } catch {
+            // Csak a saját, félbemaradt ideiglenes fájl törlődik.
+            try? FileManager.default.removeItem(at: temporary)
+            throw error
+        }
+        live.pages.publish(.attachments, at: folder)
+        return Response(status: .created)
     }
 
     // „Fájlok a vászonra”: a lap mappájának azon fájljai, amelyek a lapon nincsenek dobozon, új dobozként a lapra.
@@ -1025,8 +1078,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let path = try await store.sheetPath(req)
         let action = try req.content.decode(DocumentAction.self)
-        let result = try await req.application.threadPool.runIfActive {
-            try live.manage(path, operation: action, user: user, unlocks: identity.unlocks)
+        let result = try await req.application.threadPool.runIfActive { () throws -> WorksheetPath? in
+            let result = try live.manage(path, operation: action, user: user, unlocks: identity.unlocks)
+            // A projekt átnevezése: a projekt abszolút laplinkjei (`/regi/...`) az új névre.
+            if action.action == "rename", action.scope == "project", let result, result.parts[0] != path.parts[0] {
+                _ = updateFolderLinks(project: result.parts[0], from: [path.parts[0]], to: [result.parts[0]], identity: identity)
+            }
+            return result
         }
         return ["path": result?.url ?? ""]
     }
@@ -1876,7 +1934,17 @@ private func projectBadges(_ access: DocumentAccess) -> String {
     }.joined()
 }
 
-private func indexPage(_ items: [ProjectCard], session: SessionInfo, dataFolder: String, updates: PageUpdates.Subscription, raster: Bool) -> Response {
+private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, access: DocumentAccess, count: Int)] = [],
+                       session: SessionInfo, dataFolder: String, updates: PageUpdates.Subscription, raster: Bool) -> Response {
+    let folderCards = folders.map { item in
+        """
+        <a class="project-card panel folder-card" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
+          <span class="folder-card-icon" aria-hidden="true">\(uiIcon("folder"))</span>
+          <div class="project-summary"><h2>\(escaped(item.path.name))</h2>
+          <span class="muted">/\(escaped(item.path.name))</span> · mappa, \(item.count) munkalap<div class="project-badges">\(projectBadges(item.access))</div></div>
+        </a>
+        """
+    }
     let cards = items.map { item in
         let count = item.count
         return """
@@ -1886,7 +1954,7 @@ private func indexPage(_ items: [ProjectCard], session: SessionInfo, dataFolder:
           <span class="muted">/\(escaped(item.path.parts.joined(separator: "/")))</span> · \(count + 1) munkalap\(credits(item.worksheet, item.access))<div class="project-badges">\(projectBadges(item.access))\(session.user != nil && item.access.readable ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(item.path.parts[0]))\" hidden></span>" : "")</div></div>
         </a>
         """
-    }.joined()
+    }.joined() + folderCards.joined()
     let create = session.user == nil || session.user?.role == .guest ? "" : "<button type=\"button\" class=\"panel sub-preview new-worksheet\">\(uiIcon("plus"))Új projekt</button><button type=\"button\" class=\"panel sub-preview import-package\">\(uiIcon("download"))Projekt importálása (.zip)</button>"
     // Vendég (nincs bejelentkezve, vagy vendég szerepkör): miért nem lát minden projektet, és miért nincs létrehozás.
     let guestNotice = session.user == nil || session.user?.role == .guest
@@ -1990,7 +2058,7 @@ private func siteMode(_ req: Request) -> String? {
 private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Worksheet, session: SessionInfo, access: DocumentAccess, children: [(path: WorksheetPath, worksheet: Worksheet, access: DocumentAccess)], files: [URL], texts: [String: String] = [:], updates: PageUpdates.Subscription) throws -> Response {
     let previews = children.map { child in
         """
-        <a class="sub-preview preview-link" data-scope="\(child.path.parts.count == 1 && child.path.isMain ? "project" : "sheet")" data-main="\(child.path.isMain)" \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
+        <a class="sub-preview preview-link" data-scope="\(child.path.parts.count == 1 && child.path.isMain ? "project" : "sheet")" data-main="\(child.path.isMain)" \(child.path.parts.count > path.parts.count ? "data-folder-name=\"\(escaped(child.path.parts.last!))\" data-folder-parent=\"\(path.folderURL)\"" : "") \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
           <strong><span aria-hidden="true">• </span>\(escaped(child.worksheet.title))</strong>
           <span class="preview-frame">\(child.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>" : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(child.path.url)?v=\(child.worksheet.revision)\">")</span>
           <small>Létrehozó: \(escaped(child.worksheet.creator ?? "ismeretlen"))</small>
@@ -2057,7 +2125,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
     let childSection = previews.isEmpty ? (newPage.isEmpty ? "" : "<div class=\"viewer-new-worksheet\">\(childList)</div>")
         : "<section class=\"worksheet-section\"><h2>További munkalapok</h2>\(childList)</section>"
     let attachmentSection = attachments.isEmpty ? "" :
-        "<section class=\"worksheet-section\"><h2>Mappa tartalma</h2><ul class=\"worksheet-links\">\(attachments)</ul></section>"
+        "<section class=\"worksheet-section\"><h2><a href=\"\(base)?list\">Mappa tartalma</a></h2><ul class=\"worksheet-links\">\(attachments)</ul></section>"
     let linkSection = external.isEmpty ? "" :
         "<section class=\"worksheet-section\"><h2>Külső hivatkozások</h2><ul class=\"worksheet-links\">\(external)</ul></section>"
     let parent = path.parts.count > 1

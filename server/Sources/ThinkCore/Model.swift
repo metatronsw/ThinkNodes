@@ -188,6 +188,9 @@ let canvasMediaTypes = ["png": "image/png", "jpg": "image/jpeg", "gif": "image/g
                         "svg": "image/svg+xml", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg",
                         "flac": "audio/flac", "m4a": "audio/mp4", "aac": "audio/aac"]
 
+/// Streamelt (nagy) feltöltés: ismert típusnál a fájl eleje (fejléce) egyezzen a kiterjesztéssel.
+func matchesUploadHeader(_ header: Data, extension ext: String) -> Bool { matchesAttachmentType(header, extension: ext) }
+
 /// Csatolt (nem média) fájl ellenőrzése: szöveges típusnál a tartalom legyen szöveg, ismert bináris formátumnál a fejléc egyezzen.
 private func matchesAttachmentType(_ bytes: Data, extension ext: String) -> Bool {
     if let mime = canvasMediaTypes[ext == "jpeg" ? "jpg" : ext] {
@@ -996,7 +999,7 @@ package struct DocumentAccess: Sendable {
 
 package struct DocumentAction: Content {
     package var scope: String
-    var action: String
+    package var action: String
     var value: String?
     var filename: String? = nil
 }

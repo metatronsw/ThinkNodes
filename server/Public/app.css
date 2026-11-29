@@ -438,6 +438,9 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 /* Sötét módban az árnyék a sötét háttéren is látsszon: közel fekete, nagyobb és mélyebb. */
 :root[data-display="dark"] .project-card:is(:hover, :focus-visible) { box-shadow: var(--card-layers), 0 30px 56px 6px rgb(0 0 0 / .95), 0 10px 18px 2px rgb(0 0 0 / .85); }
 @media (prefers-reduced-motion: reduce) { .project-card:is(:hover, :focus-visible) { transform: none; } }
+/* Lap nélküli projekt (csak fájlok és almappák): mappaikon, a kártya a mappalistát nyitja. */
+.folder-card .folder-card-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; color: var(--muted, currentColor); }
+.folder-card .folder-card-icon .ui-icon { width: 48px; height: 48px; }
 /* Új projekt és projekt importálása (főoldal): rámutatáskor kiemelő színű keret (a kártyák gyors áttűnésével). */
 .panel.sub-preview:is(.new-worksheet, .import-package) { transition: border-color .09s ease, box-shadow .09s ease; }
 .panel.sub-preview:is(.new-worksheet, .import-package):is(:hover, :focus-visible) {

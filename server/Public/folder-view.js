@@ -64,14 +64,17 @@ main.addEventListener("contextmenu", event => {
   else if (sub) contextMenu(event, folderEntries(sub));
 });
 
-// Feltöltés: fájlonként a mappába (legfeljebb 12 MiB / fájl), utána újratöltés.
+// Feltöltés: fájlonként a mappába, utána újratöltés. 12 MiB-ig a megszokott ellenőrzéssel (/api/attachment), nagyobb
+// fájl streamelve (/api/folder-upload, legfeljebb 4 GiB).
+const smallUpload = 12 * 1024 * 1024;
 async function upload(files) {
   if (!editable || !files.length) return;
   const failed = [];
   for (const [index, file] of [...files].entries()) {
     show("Feltöltés: " + (index + 1) + " / " + files.length + " – " + file.name);
     try {
-      const response = await fetch("/api/attachment/" + folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
+      const endpoint = file.size <= smallUpload ? "/api/attachment/" : "/api/folder-upload/";
+      const response = await fetch(endpoint + folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
         headers: {"X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"}, body: file});
       if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "sikertelen");
     } catch (error) { failed.push(file.name + ": " + error.message); }
