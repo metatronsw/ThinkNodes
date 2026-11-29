@@ -1,13 +1,16 @@
 // Összetett pásztázás valódi Chrome-ban, 100%-os nagyításon (Tests/Perf/pan-plan.js), hideg és meleg körben.
-// Használat: node Tests/Perf/chrome-pan.mjs [LAP] [körök] [?query]
-import {launch, sleep} from "./chrome.mjs";
+// Használat: node Tests/Perf/chrome-pan.mjs [LAP] [körök] [?query]     (TN_PAN_MAX=N: legfeljebb N húzás körönként)
+import {launch, sleep, isMain, BASE} from "./chrome.mjs";
 import {readFileSync} from "node:fs";
 
-const [sheet = "LiquidGlass", rounds = "2", query = ""] = process.argv.slice(2);
-const chrome = await launch();
-const {send, js} = chrome;
 const recorder = readFileSync(new URL("./recorder.js", import.meta.url), "utf8");
 const planner = readFileSync(new URL("./pan-plan.js", import.meta.url), "utf8");
+
+// Eredmény: lapos mutatók (`pan.cold.fps` …); `log`: a körönkénti szöveges összefoglaló (közvetlen futtatáskor a kimenet).
+export async function run(sheet = "LiquidGlass", rounds = 2, query = "", {maxDrags = Number(process.env.TN_PAN_MAX) || Infinity, log = () => {}} = {}) {
+const chrome = await launch();
+const {send, js} = chrome;
+const out = {};
 const mouse = (type, x, y, buttons = 0, extra = {}) => send("Input.dispatchMouseEvent", {type, x: Math.round(x), y: Math.round(y),
   button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: type === "mouseMoved" || type === "mouseWheel" ? 0 : 1, ...extra});
 
@@ -38,12 +41,13 @@ async function pan(dx, dy) {
 }
 try {
   for (let round = 1; round <= Number(rounds); round++) {
-    await chrome.open("http://localhost:8888/edit/" + encodeURIComponent(sheet) + query);
+    await chrome.open(BASE + "/edit/" + encodeURIComponent(sheet) + query);
     await js(recorder + "; 1");
     await sleep(4000);
     const k = await zoomTo100();
     await sleep(1500);
     const plan = await js(planner + "; window.__panPlan");
+    plan.drags = plan.drags.slice(0, maxDrags);
     // TN_TRACE=1: nyomkövetés, JS-profil és hálózati napló a hideg körben (a hosszú feladatok oka).
     const trace = process.env.TN_TRACE && round === Number(process.env.TN_TRACE), events = [], requests = [];
     let traced;
@@ -67,17 +71,25 @@ try {
       const start = events.reduce((min, e) => e.ts > 0 && e.ts < min ? e.ts : min, Infinity);
       // A főszál hosszú feladatai (> 40 ms) és a bennük futó legnagyobb részfolyamatok.
       const main = events.filter(e => e.ph === "X" && e.name === "RunTask" && e.dur > 40000);
-      console.log("   hosszú főszál-feladatok:");
+      log("   hosszú főszál-feladatok:");
       for (const task of main.sort((a, b) => a.ts - b.ts)) {
         const inner = events.filter(e => e.ph === "X" && e.tid === task.tid && e.ts >= task.ts && e.ts + e.dur <= task.ts + task.dur && e.dur > 2000 && e !== task && !/RunTask|ThreadControllerImpl/.test(e.name))
           .sort((a, b) => b.dur - a.dur).slice(0, 7).map(e => e.name + (e.args?.data?.url ? "(" + e.args.data.url.replace(/^.*\//, "") + ":" + (e.args.data.lineNumber ?? "") + ")" : e.args?.data?.functionName ? "(" + e.args.data.functionName + ")" : "") + " " + (e.dur / 1000).toFixed(0));
-        console.log("    @" + ((task.ts - start) / 1000).toFixed(0).padStart(6) + " ms  " + (task.dur / 1000).toFixed(0).padStart(4) + " ms  " + inner.join(" | "));
+        log("    @" + ((task.ts - start) / 1000).toFixed(0).padStart(6) + " ms  " + (task.dur / 1000).toFixed(0).padStart(4) + " ms  " + inner.join(" | "));
       }
-      console.log("   kérések a kör alatt:", requests.map(([t, u]) => "+" + Math.round(t - p0) + " " + u).join("  "));
+      log("   kérések a kör alatt:", requests.map(([t, u]) => "+" + Math.round(t - p0) + " " + u).join("  "));
     }
-    console.log(`— kör ${round}${round === 1 ? " (hideg)" : " (meleg)"} | nagyítás ${(+k * 100).toFixed(0)}% | húzás ${done}/${plan.drags.length} | ${((Date.now() - t0) / 1000).toFixed(1)} mp`);
-    console.log(`   fps ${r.fps} | p95 ${r.p95} ms | max ${r.max} ms | >25 ms: ${r.over25} | >50 ms: ${r.over50} | >100 ms: ${r.over100} | jank ${r.jank} ms`);
-    console.log("   leglassabb képkockák (idő ms, hossz ms):", (r.slow ?? []).filter(f => f[1] > 34).sort((a, b) => b[1] - a[1]).slice(0, 10).map(f => f.map(Math.round).join("/")).join("  "));
+    log(`— kör ${round}${round === 1 ? " (hideg)" : " (meleg)"} | nagyítás ${(+k * 100).toFixed(0)}% | húzás ${done}/${plan.drags.length} | ${((Date.now() - t0) / 1000).toFixed(1)} mp`);
+    log(`   fps ${r.fps} | p95 ${r.p95} ms | max ${r.max} ms | >25 ms: ${r.over25} | >50 ms: ${r.over50} | >100 ms: ${r.over100} | jank ${r.jank} ms`);
+    log("   leglassabb képkockák (idő ms, hossz ms):", (r.slow ?? []).filter(f => f[1] > 34).sort((a, b) => b[1] - a[1]).slice(0, 10).map(f => f.map(Math.round).join("/")).join("  "));
+    const name = "pan." + (round === 1 ? "cold" : round === 2 ? "warm" : "round" + round);
+    Object.assign(out, {[name + ".fps"]: r.fps, [name + ".max"]: r.max, [name + ".p95"]: r.p95, [name + ".over25"]: r.over25, [name + ".over50"]: r.over50, [name + ".drags"]: done});
   }
-} catch (error) { console.log("HIBA:", error.message); }
-finally { await chrome.close(); }
+  return out;
+} finally { await chrome.close(); }
+}
+
+if (isMain(import.meta)) {
+  const [sheet, rounds = "2", query = ""] = process.argv.slice(2);
+  try { await run(sheet, Number(rounds), query, {log: console.log}); } catch (error) { console.log("HIBA:", error.message); }
+}

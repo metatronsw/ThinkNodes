@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 """Összetett pásztázás valódi Safariban (WebDriver, valódi egéresemények), 100%-os nagyításon (Tests/Perf/pan-plan.js).
 Kör 1: friss betöltés (a Safari folyamata már meleg lehet); kör 2: újratöltés után.
-Használat: python3 Tests/Perf/safari-pan.py [LAP] [körök] [query]
+Használat: python3 Tests/Perf/safari-pan.py [LAP] [körök] [query]     (TN_PAN_MAX=N: legfeljebb N húzás körönként)
 """
 import math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from perf import Safari, move, DOWN, UP, pause
 
-sheet = sys.argv[1] if len(sys.argv) > 1 else "LiquidGlass"
-rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 2
-query = sys.argv[3] if len(sys.argv) > 3 else ""
 recorder = open(os.path.join(HERE, "recorder.js"), encoding="utf-8").read()
 planner = open(os.path.join(HERE, "pan-plan.js"), encoding="utf-8").read()
 
@@ -38,27 +35,38 @@ def pan(s, dx, dy):
     s.pointer(acts)
     return True
 
-s = Safari()
-try:
-    for rnd in range(1, rounds + 1):
-        s.call("POST", "/url", {"url": "http://localhost:8888/edit/" + sheet + query})
-        for _ in range(60):
-            time.sleep(.5)
-            if s.js("return document.querySelectorAll('[data-node]').length") > 0: break
-        s.js(recorder + "; return 1")
-        time.sleep(4)
-        k = zoom_to_100(s)
-        time.sleep(1.5)
-        plan = s.js(planner + "; return window.__panPlan")
-        s.js("__perf.start(); return 1")
-        t0 = time.time(); done = 0
-        for d in plan["drags"]:
-            if pan(s, d["dx"], d["dy"]): done += 1
-        time.sleep(.6)
-        r = s.js("return __perf.stop()")
-        slow = sorted([f for f in (r.get("slow") or []) if f[1] > 34], key=lambda f: -f[1])[:10]
-        print("— Safari kör %d | nagyítás %.0f%% | húzás %d/%d | %.1f mp" % (rnd, k * 100, done, len(plan["drags"]), time.time() - t0), flush=True)
-        print("   fps %s | p95 %s ms | max %s ms | >25 ms: %s | >50 ms: %s | >100 ms: %s | jank %s ms" % (r["fps"], r["p95"], r["max"], r["over25"], r["over50"], r["over100"], r["jank"]), flush=True)
-        print("   leglassabb képkockák (idő/hossz ms):", "  ".join("%d/%d" % (a, b) for a, b in slow), flush=True)
-finally:
-    s.close()
+def run(sheet="LiquidGlass", rounds=2, query="", max_drags=None, log=print):
+    """Eredmény: lapos mutatók (`pan.cold.fps` …); `log`: a körönkénti szöveges összefoglaló."""
+    out = {}
+    s = Safari()
+    try:
+        for rnd in range(1, rounds + 1):
+            s.call("POST", "/url", {"url": "http://localhost:8888/edit/" + sheet + query})
+            for _ in range(60):
+                time.sleep(.5)
+                if s.js("return document.querySelectorAll('[data-node]').length") > 0: break
+            s.js(recorder + "; return 1")
+            time.sleep(4)
+            k = zoom_to_100(s)
+            time.sleep(1.5)
+            plan = s.js(planner + "; return window.__panPlan")
+            drags = plan["drags"][:max_drags] if max_drags else plan["drags"]
+            s.js("__perf.start(); return 1")
+            t0 = time.time(); done = 0
+            for d in drags:
+                if pan(s, d["dx"], d["dy"]): done += 1
+            time.sleep(.6)
+            r = s.js("return __perf.stop()")
+            slow = sorted([f for f in (r.get("slow") or []) if f[1] > 34], key=lambda f: -f[1])[:10]
+            log("— Safari kör %d | nagyítás %.0f%% | húzás %d/%d | %.1f mp" % (rnd, k * 100, done, len(drags), time.time() - t0), flush=True)
+            log("   fps %s | p95 %s ms | max %s ms | >25 ms: %s | >50 ms: %s | >100 ms: %s | jank %s ms" % (r["fps"], r["p95"], r["max"], r["over25"], r["over50"], r["over100"], r["jank"]), flush=True)
+            log("   leglassabb képkockák (idő/hossz ms):", "  ".join("%d/%d" % (a, b) for a, b in slow), flush=True)
+            name = "pan." + ("cold" if rnd == 1 else "warm" if rnd == 2 else "round%d" % rnd)
+            out.update({name + ".fps": r["fps"], name + ".max": r["max"], name + ".p95": r["p95"], name + ".over25": r["over25"], name + ".over50": r["over50"], name + ".drags": done})
+    finally:
+        s.close()
+    return out
+
+if __name__ == "__main__":
+    run(sys.argv[1] if len(sys.argv) > 1 else "LiquidGlass", int(sys.argv[2]) if len(sys.argv) > 2 else 2, sys.argv[3] if len(sys.argv) > 3 else "",
+        int(os.environ["TN_PAN_MAX"]) if os.environ.get("TN_PAN_MAX") else None)

@@ -475,6 +475,8 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 
 .canvas-background { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .passive-canvas { position: relative; }
+/* A lap oldalának statikus előnézete (sheet-view.js): a szerver rajza képként, az arányát megtartva. */
+img.passive-preview { object-fit: contain; }
 .viewer-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .viewer-heading h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: clamp(1.2rem, 3vw, 1.8rem); }
 /* A létrehozó és a szerkesztők névsora a cím sorában, a vászon jobb felső sarka felett. */

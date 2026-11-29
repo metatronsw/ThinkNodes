@@ -23,15 +23,26 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 - **Akadás:** frissen indított böngésző (hideg), majd újratöltés (meleg): első kijelölés, első mozgatás, **összetett pásztázás 100%-on** (az egész vászon bejárása oda-vissza, húzásonként rántás + lassú finomhúzás). Képkockaidő rAF-ből. Elvárás: 0 képkocka 50 ms fölött, lenyomás → képkocka < 50 ms.
 - **Ha nem teljesül:** kizárásos keresés. Változatonként kapcsolj ki egy forrást (animációk szüneteltetése, elem eltávolítása, CSS-szabály), és mérj újra; a fogyasztó az, amelyiknek a kikapcsolása visszaadja a nullát. Utána nyomkövetés (CDP Tracing / JS-profil) a hosszú feladatokra.
 - Buktatók: a beszúrt `<style>`-t a CSP tiltja (CSSOM / `Page.setBypassCSP`); a saját rAF-számláló maga is képkockát kér (CPU-mérésnél ne fusson); mérés közben ne fusson másik böngésző-teszt; a Safari WebDriverhez „Távoli automatizálás engedélyezése” kell.
+- **Mérés előtt szólni kell (AI-nak kötelező):** hiteles mérés (`bench-all`, fázisok végi mérés, régi ↔ új összevetés) előtt meg kell állni és jelezni, hogy a felhasználó leállíthassa a gépen a többi folyamatot; a mérés csak a jelzése után indul. A mérőeszközök fejlesztés közbeni rövid próbája nem mérés, a számai nem közölhetők eredményként.
+- A Safari vezérelt ablaka legyen látható (elöl, nem másik Space-en, a kijelző ne aludjon): takarva nem fut a `requestAnimationFrame` (0 képkocka), a `bench-all.py` ilyenkor megszakad. A `bench-all.py` a Safarit minden munkamenet elején előtérbe hozza (`TN_FRONT=1`).
+- Minden futás végén a böngésző előbb üres lapra lép (a `chrome.mjs` és a `perf.py` `close`-a): hirtelen leállítva a jelenléte és a kijelölt doboza foglaltsága másodpercekig megmarad, és a következő futás nem tudja kijelölni ugyanazt a dobozt.
+- A forgatókönyvek a lapot abban az állapotban hagyják, ahogy találták (oda-vissza húzás, visszavonás, a táblázat görgetése vissza a tetejére): a dobozok görgetési helyzete és minden módosítás a lapba mentődik. Ha a mérőlapok mégis elállítódtak: `node Tests/Perf/make-data.mjs` (a szerver leállítása után).
 
 **Jelenlegi eszközök (`Tests/Perf`) – mire valók, mikor avulnak el:**
 
 | Eszköz | Mire | Elavul, ha |
 |---|---|---|
-| `chrome.mjs` | valódi Chrome külön profillal, CDP, CPU a folyamatfán | a Chrome helye (`TN_CHROME`) vagy a CDP változik |
+| `bench-all.mjs CÍMKE [?query]`, `bench-all.py CÍMKE [?query]`, `compare.mjs RÉGI ÚJ` | egységes futtató Chrome-ra, illetve Safarira: minden forgatókönyv a mérőlapokon (`p300`, `p1000`, `p1000-glass`, `LiquidGlass`, `tabla`), 3 futás mediánja → `.build/perf-results/CÍMKE-chrome.json` / `-safari.json` (környezet, commit); összevetés Markdown-táblázatban. Szűkítés: `TN_RUNS`, `TN_SHEETS`, `TN_ONLY`, `TN_PAN_MAX` | változik egy forgatókönyv mutatóinak neve (a régi és az új eredmény kulcsai nem egyeznek) |
+| `chrome.mjs` | valódi Chrome külön profillal, CDP, CPU és memória a folyamatfán; közös bemenet (egér, görgő, billentyű), ráközelítés (`zoomAt`, `focusNode`), rögzített szakasz (`recorded`) | a Chrome helye (`TN_CHROME`) vagy a CDP változik |
+| `chrome-load.mjs` | betöltés hidegen és melegen: első kép, a dobozok megjelenése, kattintható állapot, átvitt adat, kérések; memória, DOM-elemszám | – |
+| `chrome-zoom.mjs` | görgős, lassú, gyors nagyítás és a nagyítás vége (az utolsó görgőesemény utáni leghosszabb képkocka) | a nagyítás nem görgő a vászon üres pontján |
+| `chrome-drag.mjs` | egy doboz, téglalapos kijelölés, csoport, konténer húzása (indulás és elengedés késése külön); Alt / Ctrl lenyomása; vonalvég áthúzása; új vonal (Ctrl + húzás) | változnak a gesztusok (útmutató) vagy a `recorder.js` segédei |
+| `chrome-table.mjs` | táblázat: görgetés megjelenítve és szerkesztve, cellakijelölés késése, tartomány húzása | a táblázat osztályai (`.tn-table-scroll`, `.tn-table.tn-editing`, `.node-note`) változnak |
+| `chrome-type.mjs` | gépelés doboz szövegében (Alt + dupla kattintás) és szövegfájlban (dupla kattintás): billentyű → képkocka | változik a helyben szerkesztés megnyitása |
 | `chrome-idle.mjs`, `safari-idle-wd.py` + `Public/bench-idle.js` | üresjárati CPU változatonként (`?bench=NÉV&list=NÉV&hold=1`) | a kikapcsolt elemek osztályai változnak (`.canvas-aurora`, `.node-motion`, `wire-motion-*`, `.canvas-grid-draw`) |
 | `chrome-pan.mjs`, `safari-pan.py` + `pan-plan.js` | összetett pásztázás 100%-on, hideg / meleg kör (`TN_TRACE=kör`: hosszú feladatok) | a pásztázás nem üres vászon húzása, vagy megszűnik a `.canvas-area.__zoom` (d3) |
 | `chrome-hitch.mjs`, `chrome-first.mjs` | első kijelölés / mozgatás / pásztázás; a legelső kattintás profilja és kérései | változik a `recorder.js` felülete (`__perf.nodes`, `emptyPoint`, `latencies`) |
+| `recorder.js` | a lapba töltött képkocka-rögzítő és **mérőfelület** (`window.__perf`): a forgatókönyvek a szerkesztő DOM-ját csak ezen át érik el | a DOM-szerződés (lent) változik – ilyenkor csak ezt a fájlt kell követni |
 | `editor-anim-probe.js` | futnak-e a `tn-*` animációk, igazítva vannak-e, a pötty a vonalon van-e | változnak az animációk osztály- vagy kulcskockanevei |
 | `anim-probe.*` + `Public/bench-anim.svg` | CSS-animációs képességek böngészőnként | csak új animációtípus bevezetésekor kell |
 | `perf.py` (+ `summary.py`) | régi Safari-forgatókönyvek nagy lapon (`p300`) | a régi forgatókönyvek elemazonosítói változnak |
@@ -41,6 +52,24 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 
 Ha egy eszköz hibát ad, vagy egy változat `[0 animáció]`-t, hiányzó elemet vagy gyanúsan 0%-ot jelez, előbb az eszközt kell javítani, csak utána szabad a számokban megbízni.
 
+**DOM-szerződés (a mérőeszközök ezt feltételezik; a rajzoló cseréjekor – `render-plan.md` 2. fázis – az új rajzolónak is tartania kell, különben a `recorder.js`-t kell hozzá igazítani):**
+
+| Elem | Mire használja a mérés |
+|---|---|
+| `.canvas-area` (a d3-zoom gazdája, `__zoom`: `k`, `x`, `y`) | nézet, a látható terület határa; a jobb oldali 420 képpontos sáv a panelé |
+| `svg.editor-canvas` (a vászon gyökere) | üres vászonpont keresése (`emptyPoint`), a görgőesemény célpontja, a pásztázási terv határai (`pan-plan.js`) |
+| `[data-node]` + `[data-type]`, benne `.node-surface` / `.junction-surface` / `.node-file` | dobozok helye és típusa (`nodes`, `node`, `firstNode`), betöltés jele (`chrome.mjs open`) |
+| `[data-node].has-children` | konténer fogási pontja (`container`) |
+| `[data-node].own-selected` | a saját kijelölés (`selectedCount`, `selectedPoint`) |
+| `[data-edge].wire`, benne `.wire-hit` (`getTotalLength`, `getPointAtLength`, `getScreenCTM`) | vonalvég fogási pontja (`edgeEnds`), vonalak száma |
+| `foreignObject` a dobozban | az üres pont keresése kihagyja |
+| `[data-node] .node-note` (görgethető tartalom), `.tn-table-scroll`, `.tn-table.tn-editing tbody td` | táblázat görgetése, cellák (`table.*`) |
+| a fókuszban lévő `textarea` / `[contenteditable]` | helyben szerkesztés (`editable`) |
+| `.canvas-aurora`, `.node-motion`, `wire-motion-*`, `.canvas-grid-draw` | az üresjárati változatok (`bench-idle.js`) |
+| `.participants`, `.connection-lost` | kapcsolatvesztés (`chrome-offline.mjs`) |
+
+Kapcsolók címből: a szerkesztő a `localStorage.tnPerf` mellett a `?tnPerf=<JSON>` címparamétert is olvassa (a cím felülír); a futtatók `[?query]` paramétere ezzel választ rajzolót és változatot (pl. `'?tnPerf={"overscan":2}'`).
+
 ---
 
 
@@ -49,8 +78,8 @@ A `perf` ágon készült, 2026-11-24-én beolvasztva a `main`-be az alapbeállí
 
 ## Hogyan mérünk
 
-- `node Tests/Perf/make-data.mjs` – mérőprojektek: `p300` (376 doboz, 434 vonal), `p1000` (1202 doboz, 1434 vonal), `tabla`
-  (1000×30-as és kisebb táblázatok). Mindegyikben doboz, konténer, kép, szöveg- és CSV-fájl, táblázat, nyíl, csomópont,
+- `node Tests/Perf/make-data.mjs` – mérőprojektek: `p300` (376 doboz, 434 vonal), `p1000` (1202 doboz, 1434 vonal), `p1000-glass`
+  (a `p1000` tartalma Liquid Glass témával), `tabla` (1000×30-as és kisebb táblázatok). Mindegyikben doboz, konténer, kép, szöveg- és CSV-fájl, táblázat, nyíl, csomópont,
   animált, áttetsző, elmosott és kiemelt elemek.
 - Szerver: `.claude/launch.json` → `thinknodes-perf` (release, `--test`, a mérő-adatmappával).
 - `python3 Tests/Perf/perf.py CÍMKE --sheet p300 [--only pan_fast,select,…] [--perf '{"overscan":0.5}']` – Safarit vezérel
@@ -325,3 +354,50 @@ dobozai alatt futnak. Mérés (valódi Chrome, Liquid Glass, 151 doboz, oda-viss
 
 Nyitva: az indulás és az elengedés egyszeri akadása (a csoport átkerül a rétegbe, illetve vissza: újrarajzolás és egyszeri
 raszterezés); Safariban nincs mérve.
+
+## Új rajzolás – alapmérés (2026-11-29, részleges)
+
+A `render-plan.md` 0. fázisának alapmérése a **régi rajzolóval** (`render-baseline` = `main` `c44aedc`; a `render-v2` ágon a rajzolás
+változatlan), `bench-all.mjs baseline`. Gép: Intel i5-7600 (4 mag), 8 GB, macOS 13; Chrome 158, 1600 × 913-as lap, Retina (2×);
+release szerver tesztmódban, friss mérőadatok. **A mérés a felhasználó döntésére félbemaradt:** kész a `p300` (3 futás mediánja,
+24 húzásos pásztázás) és a `p1000` (2 futás, 12 húzás); a `p1000-glass` lapról csak a betöltés és az üresjárat; hiányzik a
+`LiquidGlass`, a `tabla`, a szerveridők és a teljes Safari-mérés. Nyers adat: `.build/perf-results/baseline-chrome.json`
+(nincs a gitben). Pótlás az új rajzoló mérése előtt: `TN_KEEP=1 TN_SHEETS=p1000-glass,LiquidGlass,tabla node Tests/Perf/bench-all.mjs baseline`,
+majd `python3 -u Tests/Perf/bench-all.py baseline` – a `render-baseline` címkén vagy `tnPerf.renderer = "svg"` kapcsolóval.
+
+Idők ms-ban, memória MB-ban, CPU a teljes folyamatfa %-a; „késés”: lenyomás → a következő kirajzolt képkocka.
+
+| Mutató | p300 | p1000 | p1000-glass |
+|---|---:|---:|---:|
+| Betöltés hidegen: első kép / dobozok / kattintható | 448 / 921 / 1457 | 316 / 1270 / 2086 | 424 / 1480 / 2223 |
+| Betöltés melegen: kattintható | 769 | 1795 | 3296 |
+| Átvitt adat hidegen (KB) | 7157 | 13715 | 13712 |
+| Memória: JS-halom / lapfolyamatok / grafikus folyamat | 39 / 693 / 78 | 108 / 1145 / 94 | 118 / 944 / 138 |
+| DOM-elemek száma | 9995 | 20972 | 23170 |
+| Üresjárat CPU (animációk futnak) | 65% | 158% | 122% |
+| Összetett pásztázás 100%-on, hideg: fps / max / > 50 ms | 58 / 35 / 0 | 10 / 151 / 594 | – |
+| Összetett pásztázás, meleg: fps / max / > 50 ms | 57,3 / 35 / 0 | 10 / 150 / 593 | – |
+| Görgős nagyítás: fps / max / a nagyítás vége | 59,3 / 50 / 33 | 17,5 / 150 / 67 | – |
+| Lassú nagyítás: fps / max / vége | 59,6 / 33 / 19 | 17 / 149 / 67 | – |
+| Gyors nagyítás: fps / max / vége | 59,5 / 35 / 19 | 17,1 / 149 / 67 | – |
+| Első kijelölés késése; sorozatos kijelölés (medián / max) | 31; 13 / 35 | 83; 79 / 84 | – |
+| Egy doboz húzása: fps / max / indulás / elengedés | 41,8 / 51 / 37 / 60 | 9,2 / 218 / 113 / 232 | – |
+| Téglalapos kijelölés: fps / max | 57,4 / 34 | 16,9 / 150 | – |
+| Csoport húzása (4–5 doboz): fps / max / indulás / elengedés | 48,4 / 50 / 29 / 48 | 16,8 / 118 / 21 / 144 | – |
+| Konténer húzása (4 gyerek): fps / max / indulás / elengedés | 39,3 / 68 / 38 / 55 | 8,2 / 216 / 108 / 222 | – |
+| Alt / Ctrl lenyomásának késése | 65 / 39 | 177 / 171 | – |
+| Vonalvég áthúzása: fps / max | 58,5 / 52 | 31,8 / 165 | – |
+| Új vonal húzása (Ctrl + húzás): fps / max | 58,2 / 66 | 29,3 / 216 | – |
+| Táblázat görgetése megjelenítve / szerkesztve: fps (max) | 60 (19) / 53,5 (50) | – | – |
+| Cellakijelölés késése; tartomány húzása fps | 38; 48,4 | – | – |
+| Gépelés késése dobozban / szövegfájlban (medián, max) | 23, 35 / 28, 32 | – | – |
+
+Megfigyelések:
+- **A `p1000` Chrome-ban minden mozdulatnál ~10–17 fps**, a képkockák ~150 ms-osak, és **nyugalomban 158% CPU** megy el: a 60 animált
+  vonal lépései az egész (21 ezer elemes) vászon-SVG-t újrafestetik. A korábbi Chrome-mérések a `LiquidGlass` lapon (70 doboz)
+  készültek, ott a pásztázás hibátlan volt; a nagy lapon nem az. Ez a fő érv a 4. pont szerinti felépítés mellett.
+- A `p300`-on a nézet mozgatása rendben van (57–60 fps, 0 képkocka 50 ms fölött), a dobozhúzás 42 fps, a konténeré 39 fps.
+- Az „Animációk leállítása” melletti üresjárati értékek (23–68%) **nem hitelesek**: a mérő a változat újratöltése közben mért
+  (az eszköz javítva, a mérés megismétlendő).
+- Eszközpróba közben (nem hiteles mérés): a `p1000` SVG-exportja ~18 mp és 37 MB.
+

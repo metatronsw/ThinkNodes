@@ -5,6 +5,20 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Rajzolási terv, 0. fázis (2026-11-29, `render-v2` ág)
++ Az alapmérés részleges (a felhasználó döntésére félbehagyva): Chrome-ban kész a `p300` és a `p1000`; hiányzik a `p1000-glass` (csak betöltés és üresjárat van), a `LiquidGlass`, a `tabla`, a szerveridők és a teljes Safari-mérés. Az új rajzoló mérése előtt a régi rajzolóval pótolandó (`PERF.md` „Új rajzolás – alapmérés”); mérés előtt a többi folyamatot le kell állítani, a Safari ablakának látszania kell.
+- A `p1000` lap Chrome-ban a régi rajzolóval nyugalomban 158% CPU-t visz, és minden mozdulat ~10–17 fps (alapmérés); a 2. fázis célja, addig nyitott.
+- Az alapmérés „Animációk leállítása” melletti üresjárati értékei nem hitelesek (a mérő az újratöltés közben mért); a `chrome-idle.mjs` javítva, a mérés megismétlendő.
+- Az SVG-export nagy lapon nagyon lassú és nagy: a `p1000` (16 kép) exportja ~18 mp és 37 MB (eszközpróba közben mért, nem hiteles érték); a képek beágyazása (`selfContainedSVG`) címenként a teljes szöveget cseréli. A 4. fázis (export) előtt mérendő és javítandó.
+- Az előnézet (`.preview.svg`) a beágyazott képekkel nagy (`p300`: 8 MB, `p1000`: 9 MB), és a lap oldala minden megnyitáskor újra letölti (`Cache-Control: no-store`); a revízióval címzett kép gyorsítótárazható lenne.
+- A statikus lapoldalon a dobozok hivatkozásai, a buborékok és a hanglejátszó nem működnek (kép); a megjegyzés oldala (`?note=`) és a lap leírása megmaradt. Ez a döntés következménye, a megtekintő visszatéréséig így marad.
++ A statikus lapoldal Safariban szemmel nézendő (a kép aránya, teljes képernyő, sötét mód váltása).
+- A `chrome-type.mjs` a szövegfájlba gépelt szöveget visszavonja, de nem ellenőrzi, hogy a fájl tartalma valóban visszaállt-e; a `chrome-drag.mjs` vonalvég-áthúzása után sincs ellenőrzés (csak visszavonás).
+- A Safari-futtató (`bench-all.py`) csak a `perf.py` régi forgatókönyveit futtatja: betöltés, gépelés, vonal átkötése és memória Safarira nincs.
+- Ingadozó teszt: `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (CollaborationTests, 250 ms-os várakozásokra épül) a teljes Swift-futásban időnként elbukik, külön futtatva átmegy; a rajzolási munka nem érinti.
+- Nyers kapcsos zárójelet tartalmazó címre (`/edit/<lap>?tnPerf={…}` kódolás nélkül) a szerver a szerkesztő helyett a főoldalt adja 200-zal; a mérőeszközök ezért kódolva küldik. A hibás cím kezelése (400 vagy a lap) tisztázandó.
+- A rendszer ideiglenes mappájában néhány félbemaradt próbaprofil maradt (`$TMPDIR/tn-chrome-*`: a Chrome-indítás hibájának javítása előttről és a két megszakított mérésből) – törlésük engedélyre vár.
+
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
 - A lap nélküli mappa fájlja a többi lapon dobozként nem töltődik be: a `contents()` (GET `/api/attachment/<mappa>`) még lapot kér a tulajdonos mappában. Ha egy mappa utolsó lapját törlik, a máshonnan rá hivatkozó dobozok (kép, fájl) üresek lesznek. Javítás: a `contents()`-ből a lap beolvasása kimarad (a jogot a mappa adja).
 - Fájl átnevezése után a régi néven nem tölthető fel új fájl a dobozos (12 MiB alatti) úton: a `mediaFiles[régi név] = új név` megfeleltetés ütközésnek számít; a streamelt úton viszont igen, és akkor a régi névre hivatkozó dobozok az átnevezett fájlt mutatják.

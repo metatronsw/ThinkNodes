@@ -1,13 +1,16 @@
 // Akadások valódi Chrome-ban (CDP, valódi egéresemények): első kijelölés, első / második dobozmozgatás, első / második
 // pásztázás, sorozatos kijelölés. A képkockaidőket a lapba töltött Tests/Perf/recorder.js rögzíti.
 // Használat: node Tests/Perf/chrome-hitch.mjs [LAP] [ismétlés] [?query]
-import {launch, sleep} from "./chrome.mjs";
+import {launch, sleep, isMain, BASE} from "./chrome.mjs";
 import {readFileSync} from "node:fs";
 
-const [sheet = "LiquidGlass", rounds = "2", query = ""] = process.argv.slice(2);
+const recorder = readFileSync(new URL("./recorder.js", import.meta.url), "utf8");
+
+// Eredmény: lapos mutatók az első kör (friss betöltés) lépéseiről (`hitch.select.max` …); `log`: szöveges összefoglaló.
+export async function run(sheet = "LiquidGlass", rounds = 1, query = "", {log = () => {}} = {}) {
 const chrome = await launch();
 const {send, js} = chrome;
-const recorder = readFileSync(new URL("./recorder.js", import.meta.url), "utf8");
+const out = {};
 const mouse = (type, x, y, buttons = 0, button = "left") => send("Input.dispatchMouseEvent", {type, x: Math.round(x), y: Math.round(y), button: type === "mouseMoved" && !buttons ? "none" : button, buttons, clickCount: type === "mouseMoved" ? 0 : 1});
 // A vásznat a jobb gomb pásztázza (button = "right"), a dobozt a bal gomb mozgatja.
 async function drag(points, steps, hold = 120, button = "left") {
@@ -27,27 +30,33 @@ async function recorded(run) {
   const frames = await js("__perf.stop()"), lat = await js("window.__lat.stop()");
   return {...frames, latency: lat};
 }
-const show = (name, r) => console.log(name.padEnd(16), "fps", String(r.fps).padStart(5), "| max", String(r.max).padStart(6), "ms | >50ms:", String(r.over50).padStart(2),
-  "| >100ms:", String(r.over100).padStart(2), "| késés (lenyomás→képkocka):", (r.latency ?? []).slice(0, 8).join(", "), "ms");
+const show = (name, r, key, round) => { if (key && round === 1) { const lat = [...(r.latency ?? [])].sort((a, b) => a - b); Object.assign(out, {["hitch." + key + ".max"]: r.max, ["hitch." + key + ".over50"]: r.over50, ["hitch." + key + ".latency"]: lat.length ? lat[Math.floor(lat.length / 2)] : null, ["hitch." + key + ".latencyMax"]: lat.at(-1) ?? null}); } log(name.padEnd(16), "fps", String(r.fps).padStart(5), "| max", String(r.max).padStart(6), "ms | >50ms:", String(r.over50).padStart(2),
+  "| >100ms:", String(r.over100).padStart(2), "| késés (lenyomás→képkocka):", (r.latency ?? []).slice(0, 8).join(", "), "ms"); };
 try {
   for (let round = 1; round <= Number(rounds); round++) {
-    await chrome.open("http://localhost:8888/edit/" + encodeURIComponent(sheet) + query);
+    await chrome.open(BASE + "/edit/" + encodeURIComponent(sheet) + query);
     await js(recorder + "; 1");
     await sleep(5000);
-    console.log("— kör", round, "(friss betöltés, 5 mp nyugalom után)");
+    log("— kör", round, "(friss betöltés, 5 mp nyugalom után)");
     const boxes = await js("__perf.nodes('box', 8)");
     const box = boxes[0], empty = await js("__perf.emptyPoint()");
-    show("első kijelölés", await recorded(() => click(box.x, box.y)));
+    show("első kijelölés", await recorded(() => click(box.x, box.y)), "select", round);
     await sleep(1500);
-    show("első mozgatás", await recorded(() => drag([[box.x, box.y], [box.x + 220, box.y + 140], [box.x, box.y]], 30)));
+    show("első mozgatás", await recorded(() => drag([[box.x, box.y], [box.x + 220, box.y + 140], [box.x, box.y]], 30)), "move", round);
     await sleep(1500);
-    show("második mozg.", await recorded(() => drag([[box.x, box.y], [box.x + 220, box.y + 140], [box.x, box.y]], 30)));
+    show("második mozg.", await recorded(() => drag([[box.x, box.y], [box.x + 220, box.y + 140], [box.x, box.y]], 30)), "move2", round);
     await sleep(1500);
-    show("első pásztázás", await recorded(() => drag([[empty.x, empty.y], [empty.x + 500, empty.y + 250], [empty.x, empty.y]], 40, 120, "right")));
+    show("első pásztázás", await recorded(() => drag([[empty.x, empty.y], [empty.x + 500, empty.y + 250], [empty.x, empty.y]], 40, 120, "right")), "pan", round);
     await sleep(1500);
-    show("második pászt.", await recorded(() => drag([[empty.x, empty.y], [empty.x + 500, empty.y + 250], [empty.x, empty.y]], 40, 120, "right")));
+    show("második pászt.", await recorded(() => drag([[empty.x, empty.y], [empty.x + 500, empty.y + 250], [empty.x, empty.y]], 40, 120, "right")), "pan2", round);
     await sleep(1500);
-    show("kijelölések", await recorded(async () => { for (const b of boxes.slice(1)) { await click(b.x, b.y); await sleep(260); } }));
+    show("kijelölések", await recorded(async () => { for (const b of boxes.slice(1)) { await click(b.x, b.y); await sleep(260); } }), "selects", round);
   }
-} catch (error) { console.log("HIBA:", error.message); }
-finally { await chrome.close(); }
+  return out;
+} finally { await chrome.close(); }
+}
+
+if (isMain(import.meta)) {
+  const [sheet, rounds = "2", query = ""] = process.argv.slice(2);
+  try { await run(sheet, Number(rounds), query, {log: console.log}); } catch (error) { console.log("HIBA:", error.message); }
+}

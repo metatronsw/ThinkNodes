@@ -1,3 +1,10 @@
+- 2026-11-29 · Rajzolási terv, 0. fázis: részleges alapmérés Chrome-ban (`p300`, `p1000`) a `PERF.md`-ben; a futtató rövidítve (2 futás, 4 lap, 12 húzás, `TN_KEEP`).
+- 2026-11-29 · Javítva: a szerver leállt (SIGPIPE), ha a főoldali kártyakép készítésekor az `rsvg-convert` korán kilépett (nagy, beágyazott képekkel teli előnézet); a szerver a SIGPIPE-ot figyelmen kívül hagyja.
+- 2026-11-29 · Javítva: 10 MB fölötti előnézetből nem készült kártyakép (a librsvg XML-korlátja); az `rsvg-convert` `--unlimited` kapcsolóval fut.
+- 2026-11-29 · A lap oldala a megtekintő helyett a szerver statikus előnézetét mutatja (`sheet-view.js`); a régi megtekintő `?viewer=live` mögött maradt.
+- 2026-11-29 · Rajzolási terv, előkészítés: `render-baseline` címke, `render-v2` ág, `p1000-glass` mérőlap.
+- 2026-11-29 · Rajzolási terv, 0. fázis mérőkészlete: `?tnPerf=` címparaméter, új Chrome-forgatókönyvek (betöltés, nagyítás, húzás, táblázat, gépelés), `bench-all.mjs` / `bench-all.py` futtató, `compare.mjs` összevető, DOM-szerződés a `PERF.md`-ben.
+- 2026-11-29 · Mérőeszközök: a böngésző futás végén szabályosan kilép a közös szerkesztésből (korábban a beragadt jelenlét miatt a következő futás nem tudta kijelölni a dobozt); a Chrome indítása hosszabb várakozással, hibánál leállítva.
 - 2026-11-29 · Állandó lapcím: minden lap címe `mappa/lapnév` (a főlapé is), a mappa címe a főlapra irányít; a mentés és a visszaállítás csak a lap kifejezett címét fogadja el, így főlapváltás után sem írható felül másik lap (adatvesztés javítva, teszttel).
 - 2026-11-29 · A mappalista és a „További munkalapok” lapkártyáján a Törlés csak a lapot teszi lomtárba (korábban a projekt főlapjánál az egész projektet); a fel nyíl a szülőmappába visz.
 - 2026-11-29 · A régi projektekhez tartozó kód (átállítás, régi csomagforma) és a helyi mentés törölve.

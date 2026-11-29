@@ -1506,14 +1506,15 @@ package final class WorksheetStore: @unchecked Sendable {
 
     package enum Preview { case drawing(String), image(URL, String) }
 
-    package func preview(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil) throws -> Preview {
+    /// `drawing`: mindig a lap rajza, akkor is, ha a lapnak beállított előnézeti képe van (a lap oldala ezt mutatja).
+    package func preview(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil, drawing: Bool = false) throws -> Preview {
         try lock.withLock {
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
             let url = try worksheetURL(path)
             let ctx = try context(path)
             try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
             let sheet = resolvedFileNames(try read(url), metadata: ctx.local, at: path, project: ctx.project)
-            if let name = sheet.previewImage,
+            if !drawing, let name = sheet.previewImage,
                let file = try attachments(at: url, named: name, metadata: ctx.local).first,
                let mime = previewType(file) { return .image(file, mime) }
             let cache = previewCache(url, path: path, mode: mode, ext: "svg")

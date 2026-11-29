@@ -2,6 +2,8 @@
 
 Közös ötletvászon Swift 6.0.3 és Vapor szerverrel, Vue 3 szerkesztővel és D3 Zoom nagyítással. A megtekintő nézet szerveroldali HTML-t és SVG-t használ. JavaScripttel a jelenlétet és a vásznat is élőben frissíti.
 
+**Átmeneti állapot (2026-11-29, `render-v2` ág, `server/docs/render-plan.md`):** a megtekintő félre van téve. A lap oldala (`/mappa/Lapnev`) a vászon helyén a szerver statikus előnézetét mutatja képként, amely a lap mentésekor magától frissül; nincs rajta jelenlét, lézer, csevegés, buborék és kattintható doboz (a hivatkozások a szerkesztőben és a letöltött SVG-ben működnek). A kártyák, a letöltések, a teljes képernyő és a helyi menü változatlan; dupla kattintás a képen a szerkesztőt nyitja. A régi, élő megtekintő a `?viewer=live` címparaméterrel érhető el. Az alábbi leírás megtekintőre vonatkozó részei erre a régi nézetre értendők.
+
 ## Mappaszerkezet
 
 | Mappa | Tartalom |

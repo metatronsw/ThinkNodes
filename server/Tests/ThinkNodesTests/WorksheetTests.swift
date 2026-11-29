@@ -210,7 +210,20 @@ import VaporTesting
         let blockedAccounts = try await get(browser, "/api/worksheet-users/\(path)", headers: ["Cookie": admin.cookie])
         #expect(blockedAccounts.status == .forbidden)
 
-        let page = try await get(browser, "/\(path)?note=elso")
+        // A lap oldala alapból a statikus előnézetet mutatja (a megtekintő félretéve): kép a vászon helyén, viewer.js nélkül.
+        let still = try await get(browser, "/\(path)")
+        #expect(still.status == .ok)
+        #expect(still.body.string.contains("/sheet-view.js") && !still.body.string.contains("/viewer.js"))
+        #expect(still.body.string.contains(#"class="passive-canvas passive-preview""#))
+        // A kép címe a lap kifejezett (kódolt) címe a revízióval.
+        #expect(still.body.string.contains("src=\"/api/preview/") && still.body.string.contains("?drawing=1&amp;v="))
+        #expect(!still.body.string.contains("data-node=") && !still.body.string.contains(#"aria-label="Jelenlévők""#))
+        #expect(still.body.string.contains("<strong>A munkalap bevezetője</strong>") && still.body.string.contains("viewer-downloads"))
+        let drawing = try await get(browser, "/api/preview/\(path)?drawing=1")
+        #expect(drawing.status == .ok && drawing.body.string.contains("<svg"))
+
+        // A régi, élő megtekintő: `?viewer=live`.
+        let page = try await get(browser, "/\(path)?note=elso&viewer=live")
         #expect(page.status == .ok)
         #expect(page.body.string.contains("<svg"))
         #expect(page.body.string.contains("Első &lt;ötlet&gt;"))

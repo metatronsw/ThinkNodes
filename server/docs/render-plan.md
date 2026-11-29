@@ -1,6 +1,14 @@
 # Rajzolási terv (2026-11-28)
 
-Állapot: **elfogadásra vár, kód nem változott.** Végrehajtás új munkamenetben: **11. pont** (pontos lépések és parancsok). Mérések: `PERF.md`; WebGL / natív felmérés: `FUTURE.md`.
+Állapot (2026-11-29): **végrehajtás alatt a `render-v2` ágon.** Előkészítés kész (`render-baseline` címke a `main`-en); a 0. fázis
+mérőkészlete kész, **az alapmérés részleges** (Chrome: `p300`, `p1000`; a többi és a Safari a felhasználó döntésére elhalasztva –
+`PERF.md` „Új rajzolás – alapmérés”); az 1. fázis következik. Mérés előtt szólni kell, hogy a felhasználó leállíthassa a többi folyamatot.
+Lépések és parancsok: **11. pont**. Mérések: `PERF.md`; WebGL / natív felmérés: `FUTURE.md`.
+
+**Módosítás (2026-11-29, a felhasználó döntése): a megtekintő rendszer most teljesen kimarad.** A lap oldala (`/mappa/Lapnev`)
+átmenetileg a szerver statikus előnézetét mutatja képként (`<img src="/api/preview/<lap>?drawing=1&v=<revízió>">`, `sheet-view.js`):
+nincs jelenlét, lézer, csevegés, buborék, kattintható doboz. A régi megtekintő nem törlődött (`?viewer=live`, `viewer.js`). Az
+5. fázis (új, JS nélküli megtekintő) és a megtekintő mérései ezért elhalasztva; a 7. pont terve megmarad későbbre.
 
 ## 1. Döntések
 
@@ -143,6 +151,8 @@ Cél: a teljes vászon, böngészőben, JS nélkül, időnként frissülve, a le
 - Átmenetileg kapcsoló választ a régi és az új rajzolás között (`tnPerf.renderer = "svg" | "dom"`), hogy ugyanazon a
   buildön, ugyanazokkal az adatokkal mérjünk; a változatoknál is kapcsoló (`contentRest`, megtekintő `refresh`).
 - Minden fázis végén: tesztek (`test.sh`, `Tests/Editor`), mérés, rövid jelentés; commit az elfogadás után.
+- **Mérés előtt szólni kell** (alapmérés, fázisok végi mérés, az új változat mérése): a felhasználó leállítja a gépen a többi
+  folyamatot, és csak a jelzése után indul a `bench-all`. Az eszközök rövid próbája nem mérés.
 - A vesztes változatok és a régi rajzoló kódja csak a végső döntés után törlődik (engedéllyel).
 
 ### 0. fázis – mérőkészlet és alapmérés (régi rendszer)
@@ -190,7 +200,9 @@ Cél: a teljes vászon, böngészőben, JS nélkül, időnként frissülve, a le
 
 - A darab-gyorsítótár az exportban és az előnézetben (8.); export- és előnézetidő mérése régi ↔ új.
 
-### 5. fázis – új megtekintő JS nélkül (7. pont, két változat)
+### 5. fázis – új megtekintő JS nélkül (7. pont, két változat) – **elhalasztva (2026-11-29)**
+
+A megtekintő most kimarad; a lap oldala a statikus előnézetet mutatja (lásd az Állapotot). Az alábbi terv későbbre marad.
 
 - Új útvonal a régi megtekintő mellett (az félretéve, nem törlődik).
 - `refresh = "hold"` (visszatartott kérés) ↔ `"timer"` (időzített, `304`).
@@ -272,6 +284,8 @@ végpontok (5. pont `/api/box-svg`, 7. pont új megtekintő) és a mérőeszköz
 - Mérés csak valódi Chrome-ban és Safariban, elöl lévő ablakkal, más böngészős teszt nélkül (PERF.md). A beépített
   böngészőpanel és a fej nélküli Chromium nem hiteles.
 - Commit csak az elfogadás után; push soha. Fájltörlés csak engedéllyel.
+- Mérés (`bench-all.mjs`, `bench-all.py`) előtt megállni és szólni: a felhasználó leállítja a többi folyamatot, a Safari
+  ablaka legyen látható (takarva 0 képkocka). A mérés a jelzése után indul.
 - Munkamenet végén: `BUGS.md` (nyitott hibák), `DONE.md` (kész tételek, dátummal), szükség szerint `TODO.md`.
 
 ### Előkészítés
@@ -310,6 +324,13 @@ Szerver: `preview_start {name: "thinknodes-perf"}`. Ellenőrzés: `http://localh
 
 ### 0. fázis – lépések
 
+Állapot (2026-11-29): az 1–6. lépés kész (a megtekintő oldal ideje helyett a statikus lapoldalé mérődik); a 7. lépés (alapmérés)
+részleges: Chrome-ban a `p300` és a `p1000` kész, a `p1000-glass` / `LiquidGlass` / `tabla` lap, a szerveridők és a Safari
+elhalasztva (pótlandó az új rajzoló mérése előtt, a régi rajzolóval); a 8. lépés (jelentés) a meglévő adatokkal kész. A futtató
+alapbeállítása a rövidítés óta 2 futás, 4 lap (`p300` nélkül), 12 húzás. A mérőkészlet szerkezete: minden `chrome-*.mjs` közvetlenül is futtatható, és `run()`
+függvénye lapos mutatókat ad (`pan.cold.fps` …), ezeket gyűjti a `bench-all.mjs`; a forgatókönyvek a szerkesztő DOM-ját csak a
+`recorder.js` (`window.__perf`) segédein át érik el. Lapok és forgatókönyvek: a `bench-all.mjs` `PLAN` táblája.
+
 1. **Kapcsoló címből:** az `editor.js` `perfOptions` a `localStorage.tnPerf` mellett a `?tnPerf=<JSON>` címparamétert is
    olvassa (a cím felülír). Így a mérőszkriptek a meglévő `[?query]` paraméterrel választanak rajzolót és változatot.
 2. **Mérőlapok:** a `Tests/Perf/make-data.mjs` hozzon létre `p1000-glass` lapot is (a `p1000` tartalma, `appearance:
@@ -328,7 +349,8 @@ Szerver: `preview_start {name: "thinknodes-perf"}`. Ellenőrzés: `http://localh
    `server/.build/perf-results/CÍMKE-chrome.json` (böngészőverzió, felbontás, dátum, git-commit is). Safarira
    `bench-all.py CÍMKE [?query]` a `perf.py`, `safari-pan.py`, `safari-idle-wd.py` hívásával →
    `CÍMKE-safari.json`. Összevetés: `node Tests/Perf/compare.mjs RÉGI ÚJ` → Markdown-táblázat (érték, változás %).
-6. **Szerveridők:** `bench-all` részeként `curl` 5× (medián): `/export/svg/p1000`, `/api/preview/p1000`, `/p1000`.
+6. **Szerveridők:** `bench-all.mjs` részeként `curl` 5× (medián) a `p300`, `p1000`, `p1000-glass` lapra: `/export/svg/<lap>`,
+   `/api/preview/<lap>?drawing=1`, a lap oldala (`/<lap>`, statikus előnézettel) és a szerkesztő oldala (`/edit/<lap>`).
 7. **Alapmérés** a `render-baseline` állapoton (a 0. fázis mérőkódjával, a rajzoló változatlan):
 
 ```bash
@@ -336,8 +358,16 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && node Tests/Perf/bench-all.mjs bas
 ```
 
 ```bash
-cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/bench-all.py baseline
+cd /Users/Metatron/X-Code/ThinkNodes/server && python3 -u Tests/Perf/bench-all.py baseline
 ```
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes/server && node Tests/Perf/compare.mjs baseline
+```
+
+   (Node: `source ~/X-Code/RunTime/NodeJS/env.sh`. Mért idő alapbeállítással: Chrome ~45 perc (a `p1000` lapok ~13 perc / lap),
+   Safari becsülve ~30 perc. Rövid próba:
+   `TN_RUNS=1 TN_SHEETS=p300 TN_ONLY=zoom node Tests/Perf/bench-all.mjs proba`.)
 
 8. Jelentés: a két JSON összefoglalója a `PERF.md` új fejezetében („Új rajzolás – alapmérés”). **Állj meg, elfogadás.**
 
@@ -367,6 +397,6 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
 | 2 | `editor.js` (`renderCanvas`, `CanvasScene`, `NodeView`, `EdgeView`, `HandleLayer`, `DragLayerSvg`, `renderFileBox`, `renderTableFit`, szerkesztők), `app.css`, `table/table-view.js`, `scrollbar-drag.js` | `server/test.sh editor markdown table chart structure`; képernyőképek régi ↔ új minden témában Chrome-ban és Safariban | `bench-all.mjs f2 "?tnPerf={\"renderer\":\"dom\"}"` és ugyanez `svg`-vel | 2/1–2/7 alpontonként rövid jelentés; a végén teljes mérés |
 | 3 | `StaticBoxes.swift`, `Server.swift` (új végpont), `editor.js` (`contentRest`) | `server/test.sh render worksheet files` | `bench-all.mjs f3-html` és `f3-img` (`contentRest`) | képi összevetés az exporttal |
 | 4 | `Rendering.swift`, `Model.swift` (előnézet-gyorsítótár) | `server/test.sh render` | szerveridők régi ↔ új | – |
-| 5 | `Server.swift` (új útvonal, visszatartott kérés), új sablon | `server/test.sh worksheet access` | frissülés késése, kérések / perc, CPU 20 nézőnél (`Tests/Perf/viewer-load.mjs`, új) | Safariban szemmel: villanás |
+| 5 (elhalasztva) | `Server.swift` (új útvonal, visszatartott kérés), új sablon | `server/test.sh worksheet access` | frissülés késése, kérések / perc, CPU 20 nézőnél (`Tests/Perf/viewer-load.mjs`, új) | Safariban szemmel: villanás |
 | 6 | új `ThinkRender` modul, `Package.swift`, `Rendering.swift`, `StaticBoxes.swift` | `server/test.sh --swift` | exportidő | kimenet a régivel összevetve |
 | 7 | `PERF.md`, `README.md`, `CHANGES.md`, `DONE.md`, `BUGS.md` | `server/test.sh --all` | `bench-all.mjs final` + `.py final`; `compare.mjs baseline final` | összehasonlító táblázat, döntés a változatokról |
