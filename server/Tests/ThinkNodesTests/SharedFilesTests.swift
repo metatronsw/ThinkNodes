@@ -75,7 +75,7 @@ import VaporTesting
     _ = try store.open(try WorksheetPath(["egyik"]), user: owner)
     #expect(throws: Abort.self) { try store.restoreProject(first.id) }
     #expect(try store.restoreProject(store.deletedProjects()[1].id).url == "masik")
-    #expect(directory.fileExists(atPath: root.appendingPathComponent("masik/masik.thnode").path))
+    #expect(directory.fileExists(atPath: root.appendingPathComponent("masik/index.thnode").path))
     #expect(try store.open(try WorksheetPath(["masik"]), user: owner).revision >= 1)
 
     try store.purgeDeletedProjects(first.id)

@@ -97,16 +97,17 @@ Nem kötelező. Ha a szerver környezetében mindkét változó meg van adva, a 
 
 ## Munkalapok és fájlok
 
-A főoldal kártyái projektmappákat nyitnak meg. Minden munkalap a saját mappájában, a mappával azonos nevű **.thnode** fájlban található. Az **Új projekt** projektmappát, az **Új munkalap** almappát hoz létre. A szerkesztőbe feltöltött vagy a vászonra húzott **.thnode** szintén külön almappába kerül, a vásznon pedig rá mutató laplinkes doboz jelenik meg; a vászonra húzott ThinkNodes-csomag (ZIP) importálható allapként. A csomag legfeljebb 4 GiB lehet; a feltöltés darabokban megy, megszakadás után folytatható, a letöltést a böngésző közvetlenül lemezre végzi. A 256 KB-nál nagyobb szövegfájl az oldalsáv helyett külön ablakban szerkeszthető. A **common** projektnév foglalt (a közös könyvtár címe). A szerver indításkor és a lap megnyitásakor ellenőrzi a mappába másolt képeket és egyéb csatolmányokat. A támogatott fájlok előnézetet kapnak, a többiek letölthető fájldobozként jelennek meg.
+A főoldal kártyái projektmappákat nyitnak meg. A mappa főlapja az **index.thnode**; a mappa címe ezt nyitja meg, ennek hiányában ábécérendben az első nem rejtett **.thnode** fájlt. Egy mappában több lap is lehet, ezek címe `/mappa/Lapnev` (a `Lapnev.thnode` fájl); lap és almappa nem viselhet azonos nevet (régi adatban a mappa az erősebb). A lap mentett állapotai a `.version/<lap>/`, csevegése a `.<lap>.chat.jsonl` fájlban vannak. A régi elrendezésű lapokat (`X/X.thnode`) a szerver indításkor egyszer `X/index.thnode`-ra nevezi át, a hozzájuk tartozó adatokkal együtt. Terv és állapot: [files-plan.md](server/docs/files-plan.md). Az **Új projekt** projektmappát, az **Új munkalap** almappát hoz létre. A szerkesztőbe feltöltött vagy a vászonra húzott **.thnode** szintén külön almappába kerül, a vásznon pedig rá mutató laplinkes doboz jelenik meg; a vászonra húzott ThinkNodes-csomag (ZIP) importálható allapként. A csomag legfeljebb 4 GiB lehet; a feltöltés darabokban megy, megszakadás után folytatható, a letöltést a böngésző közvetlenül lemezre végzi. A 256 KB-nál nagyobb szövegfájl az oldalsáv helyett külön ablakban szerkeszthető. A **common** projektnév foglalt (a közös könyvtár címe). A szerver indításkor és a lap megnyitásakor ellenőrzi a mappába másolt képeket és egyéb csatolmányokat. A támogatott fájlok előnézetet kapnak, a többiek letölthető fájldobozként jelennek meg.
 
 Az első indításkor a szerver a régi, közös mappában tárolt munkalapokat saját almappába rendezi. Átviszi a lapbeállításokat, átmásolja a használt csatolmányokat, és az eredeti lapfájlokat a projekt **.trash/** mappájába menti.
 
 | Útvonal | Adatfájl |
 |---|---|
-| /VisualDemo | projects/VisualDemo/VisualDemo.thnode |
-| /VisualDemo/Jelmagyarazat | projects/VisualDemo/Jelmagyarazat/Jelmagyarazat.thnode |
-| /Thinking | projects/Thinking/Thinking.thnode |
-| /Thinking/Proba | projects/Thinking/Proba/Proba.thnode |
+| /VisualDemo | projects/VisualDemo/index.thnode |
+| /VisualDemo/Jelmagyarazat | projects/VisualDemo/Jelmagyarazat/index.thnode |
+| /VisualDemo/Masodik | projects/VisualDemo/Masodik.thnode (ha nincs `Masodik` almappa) |
+| /Thinking | projects/Thinking/index.thnode |
+| /Thinking/Proba | projects/Thinking/Proba/index.thnode |
 
 A munkalap JSON-formátumban tárolja a vásznat, a címét, a létrehozóját és a mentési revíziót. A projekt **.settings.json** fájljában vannak a tagság és a lapok láthatóságának beállításai. A rejtett lap közvetlen hivatkozással elérhető a jogosultaknak. A projekt főlapján beállított hozzáférést az összes allap örökli. A hozzáadott szerkesztők és az adminisztrátor kezelhetik a projektet. A vendégek nyilvános projektben szerkeszthetnek.
 
@@ -162,7 +163,7 @@ Az első szerkesztő csatlakozásakor a szerver visszaállítási pontot készí
 
 ## Dobozlinkek és allapok
 
-A doboz **Link** mezőjében a relatív út kiindulópontja maga a munkalap. A belső lapot láncszem, a webcímet földgömb jelöli a doboz jobb alsó sarkában. A hivatkozás ugyanabban a böngészőfülben nyílik meg.
+A doboz **Link** mezőjében a relatív út kiindulópontja a munkalap mappája (a mappa főlapjánál ugyanaz, mint a lap címe). A belső lapot láncszem, a webcímet földgömb jelöli a doboz jobb alsó sarkában. A hivatkozás ugyanabban a böngészőfülben nyílik meg.
 
 | Link a `/main/labor` munkalapon | Cél |
 |---|---|

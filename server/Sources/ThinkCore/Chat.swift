@@ -1,7 +1,7 @@
 import Foundation
 import Vapor
 
-/// Csevegés munkalaponként. Az üzenetek a munkalap mappájában, a `.chat.jsonl` fájlban vannak (soronként egy JSON),
+/// Csevegés munkalaponként. Az üzenetek a munkalap mappájában, a `.<lap>.chat.jsonl` fájlban vannak (soronként egy JSON),
 /// így a munkalappal együtt mozognak (átnevezés, áthelyezés, lomtár). A munkalap fájljától és verzióitól független,
 /// ezért nem ütközik a mentésekkel. Csak bejelentkezett felhasználó olvashatja és írhatja, aki a lapot is láthatja.
 package struct ChatMessage: Content, Sendable, Equatable {
@@ -22,7 +22,7 @@ package let chatHistoryLimit = 200
 
 extension WorksheetStore {
     private func chatURL(_ path: WorksheetPath) throws -> URL {
-        let url = try folder(path).appendingPathComponent(".chat.jsonl")
+        let url = try folder(path).appendingPathComponent("." + path.sheet + ".chat.jsonl")
         try rejectLink(url)
         return url
     }

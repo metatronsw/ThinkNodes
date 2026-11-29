@@ -860,31 +860,58 @@ private func validColor(_ value: String) -> Bool {
     }
 }
 
+/// Egy munkalap helye (docs/files-plan.md „Címzés”): a mappa (`parts`, a projekttel kezdve) és benne a lapfájl neve
+/// kiterjesztés nélkül (`sheet`). A mappa főlapja az `index.thnode`; a címe (`url`) a mappa címe, a többi lapé
+/// `mappa/Lapnev`. Egy mappában több lap lehet. A szegmensekből a lemez alapján a `WorksheetStore.sheetPath` dönti el,
+/// hogy az utolsó szegmens almappa vagy lap; az `init(_:)` mindig a megadott mappa főlapját adja.
 package struct WorksheetPath: Sendable {
+    /// A lapot tartalmazó mappa útvonala (projekt, almappák).
     package let parts: [String]
+    /// A lapfájl neve kiterjesztés nélkül; a mappa főlapjánál `index`.
+    package let sheet: String
+    /// Megjelenített név (letöltési fájlnév, új lap címe): a főlapnál a mappa neve, különben a lapé.
     package let name: String
+    /// Kanonikus cím a gyökér után, kódolt szegmensekkel.
     package let url: String
+
+    /// A mappa főlapjának fájlneve kiterjesztés nélkül.
+    package static let main = "index"
 
     /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
     private static let reserved = ["admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
     /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`, docs/THINKTRACK.md).
     private static let reservedChildren = ["log"]
 
+    package var isMain: Bool { sheet == Self.main }
+    /// A mappa címe (a főlapé).
+    package var folderURL: String { parts.map(Self.encodeSegment).joined(separator: "/") }
+    /// A mappa főlapja.
+    package var folderMain: WorksheetPath { isMain ? self : (try? WorksheetPath(parts)) ?? self }
+
     package init(_ raw: [String]) throws {
+        try self.init(folder: raw, sheet: Self.main)
+    }
+
+    package init(folder raw: [String], sheet rawSheet: String) throws {
         let parts = raw.map(\.precomposedStringWithCanonicalMapping)
-        guard let name = parts.last, let first = parts.first, parts.count <= 12,
+        let sheet = rawSheet.precomposedStringWithCanonicalMapping
+        let segments = sheet == Self.main ? parts : parts + [sheet]
+        guard let first = parts.first, segments.count <= 12,
               !Self.reserved.contains(first.lowercased()),
-              parts.count < 2 || !Self.reservedChildren.contains(parts[1].lowercased()),
-              parts.allSatisfy({ part in
-                  !part.isEmpty && part.utf8.count <= 180 && part.unicodeScalars.allSatisfy {
-                      CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
-                          || CharacterSet.nonBaseCharacters.contains($0) || $0 == "-" || $0 == "_"
-                  }
-              })
+              segments.count < 2 || !Self.reservedChildren.contains(segments[1].lowercased()),
+              (segments + [sheet]).allSatisfy(Self.validSegment)
         else { throw Abort(.notFound, reason: "Érvénytelen munkalapútvonal.") }
         self.parts = parts
-        self.name = name
-        self.url = parts.map(Self.encodeSegment).joined(separator: "/")
+        self.sheet = sheet
+        self.name = segments.last!
+        self.url = segments.map(Self.encodeSegment).joined(separator: "/")
+    }
+
+    static func validSegment(_ part: String) -> Bool {
+        !part.isEmpty && part.utf8.count <= 180 && part.unicodeScalars.allSatisfy {
+            CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
+                || CharacterSet.nonBaseCharacters.contains($0) || $0 == "-" || $0 == "_"
+        }
     }
 
     static func encodeSegment(_ segment: String) -> String {
@@ -1001,9 +1028,56 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     func worksheetURL(_ path: WorksheetPath) throws -> URL {
-        let url = try folder(path).appendingPathComponent(path.name).appendingPathExtension("thnode")
+        let url = try folder(path).appendingPathComponent(path.sheet).appendingPathExtension("thnode")
         try checkName(url)
         return url
+    }
+
+    /// URL-szegmensekből a lap (docs/files-plan.md „Címzés”): ha a teljes út mappa, annak alapértelmezett lapja;
+    /// különben az utolsó szegmens a szülőmappa `<név>.thnode` lapja. Nem létező célnál a mappa főlapja marad
+    /// (a hívó a szokott módon 404-et ad).
+    package func sheetPath(_ raw: [String]) throws -> WorksheetPath {
+        let path = try WorksheetPath(raw)
+        return lock.withLock { resolvedLocked(path) }
+    }
+
+    /// A kérés `**` részéből a lap; a lemezt a thread poolon nézi (az event loop nem várakozik fájlműveletre).
+    package func sheetPath(_ req: Request) async throws -> WorksheetPath {
+        let raw = req.parameters.getCatchall()
+        return try await req.application.threadPool.runIfActive { try self.sheetPath(raw) }
+    }
+
+    /// Kanonikus címből (`WorksheetPath.url`, pl. a használati listából) a lap.
+    package func sheetPath(url: String) throws -> WorksheetPath {
+        try sheetPath(url.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) })
+    }
+
+    func resolvedLocked(_ path: WorksheetPath) -> WorksheetPath {
+        guard path.isMain, let directory = try? folder(path) else { return path }
+        var isDirectory: ObjCBool = false
+        if files.fileExists(atPath: directory.path, isDirectory: &isDirectory) {
+            return isDirectory.boolValue ? (defaultSheetLocked(path) ?? path) : path
+        }
+        guard path.parts.count > 1, let sheet = try? WorksheetPath(folder: Array(path.parts.dropLast()), sheet: path.name),
+              let url = try? worksheetURL(sheet), files.fileExists(atPath: url.path) else { return path }
+        return sheet
+    }
+
+    /// A mappa alapértelmezett lapja: az `index.thnode`, különben ábécérendben az első nem rejtett `.thnode`.
+    /// `folderPath` a mappa főlapjának útvonala; nil, ha a mappában nincs (látható) lap.
+    func defaultSheetLocked(_ folderPath: WorksheetPath) -> WorksheetPath? {
+        if let url = try? worksheetURL(folderPath), files.fileExists(atPath: url.path) { return folderPath }
+        guard let directory = try? folder(folderPath) else { return nil }
+        let names = ((try? files.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { !$0.hasPrefix(".") && ($0 as NSString).pathExtension.lowercased() == "thnode" }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        for name in names {
+            guard let path = try? WorksheetPath(folder: folderPath.parts, sheet: (name as NSString).deletingPathExtension),
+                  let url = try? worksheetURL(path), (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                  (try? context(path))?.page.hidden != true else { continue }
+            return path
+        }
+        return nil
     }
 
     func settingsURL(_ directory: URL) throws -> URL {
@@ -1283,7 +1357,7 @@ package final class WorksheetStore: @unchecked Sendable {
                cached > modified && cached > Themes.loadedAt { return .drawing(try String(contentsOf: cache, encoding: .utf8)) }
             let texts = textContents(sheet, url: url, metadata: ctx.local, project: path)
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
-            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } }),
+            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } }),
                                      sheet: sheet, url: url, metadata: ctx.local, path: path)
             try Data(svg.utf8).write(to: cache, options: .atomic)
             return .drawing(svg)
@@ -1294,7 +1368,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// (svg: a rajz, webp: a főoldali kártya képe). Verziószám nem kell: a fájl csak akkor érvényes, ha újabb a lapnál és
     /// a szerver indulásánál (a rajzolás minden változása új build és újraindítás).
     private func previewCache(_ url: URL, path: WorksheetPath, mode: String?, ext: String) -> URL {
-        url.deletingLastPathComponent().appendingPathComponent("." + path.name + ".preview" + (mode == "dark" ? "-dark" : "") + "." + ext)
+        url.deletingLastPathComponent().appendingPathComponent("." + path.sheet + ".preview" + (mode == "dark" ? "-dark" : "") + "." + ext)
     }
 
     /// A főoldali kártya háttérképe (PreviewRaster): az előnézet (rajz vagy a szerkesztőben beállított előnézeti kép)
@@ -1630,7 +1704,8 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     private func moveDocument(_ path: WorksheetPath, _ ctx: Context, name: String?) throws -> WorksheetPath? {
-        let file = try worksheetURL(path)
+        // A mappa főlapjának átnevezése és törlése a mappát viszi (a lapfájl `index.thnode` marad).
+        guard path.isMain else { throw Abort(.badRequest, reason: "Ez a művelet csak a mappa főlapján érhető el.") }
         let source = ctx.directory
         let renamed = try name.map { try WorksheetPath(Array(path.parts.dropLast()) + [$0]) }
         if renamed?.url == path.url { return renamed }
@@ -1658,37 +1733,27 @@ package final class WorksheetStore: @unchecked Sendable {
             if let name {
                 var parts = key.split(separator: "/").map(String.init)
                 if !prefix.isEmpty { parts[prefix.split(separator: "/").count-1] = name }
-                if key == ctx.key { parts[parts.count-1] = name + ".thnode" }
                 pages[parts.joined(separator: "/")] = value
             }
         }
         settings.worksheets = pages
         try files.moveItem(at: source, to: destination)
-        let oldMain = destination.appendingPathComponent(file.lastPathComponent)
-        var movedMain: URL?
         do {
-            if let name {
-                let newMain = destination.appendingPathComponent(name + ".thnode")
-                guard !files.fileExists(atPath: newMain.path) else { throw Abort(.conflict) }
-                try files.moveItem(at: oldMain, to: newMain)
-                movedMain = newMain
-            }
             if ctx.directory != ctx.project || name != nil {
                 let project = ctx.directory == ctx.project ? destination : ctx.project
                 try write(settings, to: settingsURL(project))
             }
         } catch {
-            if let movedMain { try files.moveItem(at: movedMain, to: oldMain) }
             try files.moveItem(at: destination, to: source)
             throw error
         }
         // Az előnézet gyorsítótára (`.<lap>.preview[-dark].svg/.webp`) az új névvel megy tovább; a módosítás ideje
         // megmarad, így érvényes marad (sikertelen áthelyezésnél az új névre a következő kéréskor újrakészül).
-        if let renamed {
+        if let renamed, renamed.sheet != path.sheet {
             for suffix in [".preview.svg", ".preview-dark.svg", ".preview.webp", ".preview-dark.webp"] {
-                let old = destination.appendingPathComponent("." + path.name + suffix)
+                let old = destination.appendingPathComponent("." + path.sheet + suffix)
                 guard files.fileExists(atPath: old.path) else { continue }
-                try? files.moveItem(at: old, to: destination.appendingPathComponent("." + renamed.name + suffix))
+                try? files.moveItem(at: old, to: destination.appendingPathComponent("." + renamed.sheet + suffix))
             }
         }
         return renamed
@@ -2303,10 +2368,13 @@ package final class WorksheetStore: @unchecked Sendable {
             guard !files.fileExists(atPath: destination.path) else {
                 throw Abort(.conflict, reason: "Már van „\(name)” nevű projekt; előbb azt kell átnevezni.")
             }
-            guard files.fileExists(atPath: source.appendingPathComponent(name + ".thnode").path) else {
+            guard files.fileExists(atPath: source.appendingPathComponent(name + ".thnode").path)
+                    || files.fileExists(atPath: source.appendingPathComponent(WorksheetPath.main + ".thnode").path) else {
                 throw Abort(.conflict, reason: "A lomtárbeli mappa nem ThinkNodes-projekt.")
             }
             try files.moveItem(at: source, to: destination)
+            // A régen törölt projekt még a régi elrendezésű lehet (SheetLayout.swift).
+            migrateLegacyProjectLocked(destination, name: name)
             return path
         }
     }
@@ -2358,7 +2426,8 @@ package final class WorksheetStore: @unchecked Sendable {
                     if info.isDirectory == true {
                         if entry.pathExtension == "web" {
                             result.append(.init(path: path.joined(separator: "/"), original: original(path), kind: "web"))
-                        } else if files.fileExists(atPath: entry.appendingPathComponent(name + ".thnode").path) {
+                        } else if files.fileExists(atPath: entry.appendingPathComponent(name + ".thnode").path)
+                                    || files.fileExists(atPath: entry.appendingPathComponent(WorksheetPath.main + ".thnode").path) {
                             result.append(.init(path: path.joined(separator: "/"), original: original(path), kind: "folder"))
                         } else if path.count < 14 {
                             visit(entry, path)
@@ -2391,6 +2460,9 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             guard !files.fileExists(atPath: destination.path) else { throw Abort(.conflict, reason: "Az eredeti helyen már van ilyen nevű elem.") }
             try files.moveItem(at: source, to: destination)
+            // Régen törölt lapmappa: még a régi elrendezésű lehet (SheetLayout.swift).
+            var renamed: [[String]] = []
+            migrateLegacyTree(destination, name: destination.lastPathComponent, relative: [], renamed: &renamed)
             forgetArchived(in: project) { $0 == path }
         }
     }
@@ -2491,7 +2563,7 @@ package final class WorksheetStore: @unchecked Sendable {
             let order = ["folder": 0, "web": 1, "file": 2]
             entries.sort { (order[$0.kind]!, $0.name.lowercased()) < (order[$1.kind]!, $1.name.lowercased()) }
             let parent = path.parts.count > 1 ? (try? WorksheetPath(Array(path.parts.dropLast())))?.url : nil
-            return BrowseListing(path: path.url, parent: parent, manageable: access.editable, entries: entries)
+            return BrowseListing(path: path.folderURL, parent: parent, manageable: access.editable, entries: entries)
         }
     }
 
@@ -2531,7 +2603,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     // MARK: Mentett állapotok (verziók)
-    // Minden lap a saját mappájában, a `.version` alkönyvtárban tárolja:
+    // Minden lap a saját mappájában, a `.version/<lap>` alkönyvtárban tárolja:
     // `0001_20261123-142530.thnode` (sorszám, UTC időbélyeg). Nincs darabszám-korlát.
 
     package struct VersionEntry: Content {
@@ -2546,7 +2618,9 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     private func versionFolder(_ path: WorksheetPath) throws -> URL {
-        let url = try folder(path).appendingPathComponent(".version")
+        let parent = try folder(path).appendingPathComponent(".version")
+        try rejectLink(parent)
+        let url = parent.appendingPathComponent(path.sheet)
         try rejectLink(url)
         return url
     }

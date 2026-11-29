@@ -87,6 +87,8 @@ enum ThinkNodes {
             // Tömörített válaszok a szöveges típusokra (HTML, JS, CSS, JSON, SVG): a szerkesztő első betöltése
             // tömörítés nélkül kb. 1 MB; a képek és más, eleve tömörített fájlok változatlanul mennek.
             app.http.server.configuration.responseCompression = .enabledForCompressibleTypes
+            let migrated = store.migrateLegacySheets()
+            if migrated > 0 { print("Sheet layout: \(migrated) folder(s) moved to index.thnode") }
             store.reconcileAtStartup()
             store.cleanPackageStaging(all: true)
             configure(app, store: store, secureCookies: options.secureCookies ? true : nil, motionRate: options.rate, google: google)
@@ -569,7 +571,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     app.get("edit", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
-        guard let path = try? WorksheetPath(req.parameters.getCatchall()) else { return missingPage(identity, updates: live.pages.subscribe(.index)) }
+        guard let path = try? await store.sheetPath(req) else { return missingPage(identity, updates: live.pages.subscribe(.index)) }
         guard try await req.application.threadPool.runIfActive({ store.pageExists(path) }) else { return missingPage(identity, updates: live.pages.subscribe(.index)) }
         let updates = live.pages.subscribe(.editor(path.url))
         let user = identity.user
@@ -618,7 +620,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
             \(siteHeader(path: path.url, project: worksheet.title, user: user, csrf: csrf, editing: true))
-            <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)">
+            <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)">
               <p class="editor-loading">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="/\(path.url)">Megtekintés</a></noscript>
             </main></div>
@@ -627,7 +629,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     app.get("api", "worksheet", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let worksheet = try await req.application.threadPool.runIfActive {
             try store.load(path, user: identity.user, unlocks: identity.unlocks)
         }
@@ -637,7 +639,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("api", "worksheet-users", "**") { req async throws -> [String] in
         let identity = try session(req, store: store)
         let user = try identity.editor()
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         return try await req.application.threadPool.runIfActive {
             guard path.parts.count == 1 else { throw Abort(.forbidden) }
             let worksheet = try store.load(path, user: user, unlocks: identity.unlocks)
@@ -647,7 +649,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     application.webSocket("api", "motion", "**", maxFrameSize: 512) { req, socket in
-        guard let path = try? WorksheetPath(req.parameters.getCatchall()) else { socket.close(promise: nil); return }
+        guard let path = try? store.sheetPath(req.parameters.getCatchall()) else { socket.close(promise: nil); return }
         socket.onText { socket, client in live.attach(socket, path: path, client: client) }
     }
 
@@ -664,7 +666,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let away: Bool?
             let mode: String?
         }
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let sessions = req.application.sessions
         guard let cookie = req.cookies[sessions.configuration.cookieName],
               let token = req.headers.first(name: "X-CSRF-Token") else { throw Abort(.forbidden) }
@@ -703,7 +705,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // A dátumok ISO 8601 alakban mennek; az új / törölt üzenet a WebSocketen is megy a szobának.
     app.get("api", "chat", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let messages = try await req.application.threadPool.runIfActive {
             try store.chat(path, user: identity.user, unlocks: identity.unlocks)
         }
@@ -713,7 +715,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         struct Form: Content { var text: String?; var delete: String? }
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let form = try req.content.decode(Form.self)
         struct Deleted: Encodable { let id: String; let deleted = true }
         struct Frame<T: Encodable>: Encodable { let chat: T }
@@ -735,7 +737,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let user = identity.user
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let sheet = try await req.application.threadPool.runIfActive {
             try store.open(path, user: user, createOnly: true, unlocks: identity.unlocks)
         }
@@ -755,7 +757,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard match == etag(submitted.revision) else {
             throw Abort(.badRequest, reason: "Érvénytelen mentési revízió.")
         }
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let client = req.headers.first(name: "X-Worksheet-Client")
         let worksheet = try await req.application.threadPool.runIfActive { try live.update(path, sheet: submitted, user: user, client: client, unlocks: identity.unlocks) }
         return try worksheetResponse(worksheet)
@@ -764,7 +766,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Mentett állapotok: lista, új mentés, visszaállítás (admin és szerkesztő).
     app.get("api", "versions", "**") { req async throws -> WorksheetStore.VersionList in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         return try await req.application.threadPool.runIfActive {
             try store.versions(path, user: identity.user, unlocks: identity.unlocks)
         }
@@ -776,7 +778,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let body = try req.content.decode(VersionAction.self)
         switch body.action {
         case "save":
@@ -828,7 +830,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     app.get("export", ":format", "**") { req async throws -> Response in
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let identity = try session(req, store: store)
         let (worksheet, texts) = try await req.application.threadPool.runIfActive {
             let sheet = try store.load(path, user: identity.user, unlocks: identity.unlocks)
@@ -838,7 +840,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         case "svg":
             let host = req.headers.first(name: .host), mode = siteMode(req)
             let rendered = try await req.application.threadPool.runIfActive {
-                boardSVG(worksheet, siteHost: host, assetBase: "/" + path.url, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+                boardSVG(worksheet, siteHost: host, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } })
             }
             // A letöltött SVG önálló: a szerverre mutató képek, hangok, letöltések és ikonok a fájlba ágyazva.
             let svg = await selfContainedSVG(rendered, req: req, publicDirectory: assets)
@@ -864,7 +866,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("api", "preview-images", "**") { req async throws -> [String] in
         let identity = try session(req, store: store)
         if identity.user == nil, try store.settings().requireLogin { throw Abort(.unauthorized) }
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         return try await req.application.threadPool.runIfActive {
             try store.contents(path, user: identity.user, unlocks: identity.unlocks)
                 .filter { previewType($0) != nil }.map(\.lastPathComponent)
@@ -873,7 +875,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     app.get("api", "preview", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         // `format=webp`: a főoldali kártya háttere – fix méretű, elmosott kép (PreviewRaster); ha nem készíthető, SVG jön.
         if req.query[String.self, at: "format"] == "webp",
            let file = try await req.application.threadPool.runIfActive({ try store.previewWebP(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req)) }) {
@@ -909,7 +911,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     app.get("api", "web-presentations", "**") { req async throws -> [WebPresentationInfo] in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         return try await req.application.threadPool.runIfActive {
             try store.webPresentations(in: path, user: identity.user, unlocks: identity.unlocks)
         }
@@ -919,7 +921,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let user = try identity.editor()
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let settings = try req.content.decode(WebPresentationSettings.self)
         try await req.application.threadPool.runIfActive {
             try store.setWebPresentation(settings, in: path, user: user, unlocks: identity.unlocks)
@@ -949,7 +951,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard (1...72).contains(form.password.utf8.count) else { throw Abort(.badRequest) }
         let hashes = try await passwordAttempts.attempt(req, target: "sheet:" + path.parts[0]) {
             try await req.application.threadPool.runIfActive { try store.unlock(path, password: form.password, user: identity.user, attachment: form.attachment) }
@@ -963,7 +965,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let user = try identity.editor()
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let action = try req.content.decode(DocumentAction.self)
         let result = try await req.application.threadPool.runIfActive {
             try live.manage(path, operation: action, user: user, unlocks: identity.unlocks)
@@ -976,7 +978,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let body = req.body.data, let type = req.headers.first(name: .contentType) else { throw Abort(.badRequest) }
         let bytes = Data(body.readableBytesView)
         let imageName = req.query[String.self, at: "name"]
@@ -993,7 +995,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"], let body = req.body.data else { throw Abort(.badRequest) }
         let bytes = Data(body.readableBytesView)
         let file = try await req.application.threadPool.runIfActive {
@@ -1007,7 +1009,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.post("api", "package", "export", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let options = try req.content.decode(PackageExportRequest.self)
         let file = try await req.application.threadPool.runIfActive {
             try store.exportPackage(path, options: options, user: identity.user, unlocks: identity.unlocks)
@@ -1045,11 +1047,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let body = try req.content.decode(Begin.self)
-        let target = try body.target.flatMap { $0.isEmpty ? nil : $0 }.map {
-            try WorksheetPath($0.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) })
-        }
+        let raw = body.target.flatMap { $0.isEmpty ? nil : $0 }
         return try await req.application.threadPool.runIfActive {
-            try store.beginPackageUpload(size: body.size, target: target, user: identity.user, unlocks: identity.unlocks)
+            let target = try raw.map { try store.sheetPath(url: $0) }
+            return try store.beginPackageUpload(size: body.size, target: target, user: identity.user, unlocks: identity.unlocks)
         }
     }
     app.get("api", "package", "uploads", ":id") { req async throws -> WorksheetStore.PackageUploadState in
@@ -1102,7 +1103,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try await uploadPackage(req, target: nil)
     }
     app.on(.POST, "api", "package", "upload", "**", body: .stream) { req async throws -> PackageReport in
-        try await uploadPackage(req, target: WorksheetPath(req.parameters.getCatchall()))
+        try await uploadPackage(req, target: store.sheetPath(req))
     }
 
     app.post("api", "package", "unlock") { req async throws -> PackageReport in
@@ -1142,7 +1143,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         try await req.application.threadPool.runIfActive { try store.requireEditable(path, user: user, unlocks: identity.unlocks) }
         guard let body = try await req.body.collect(max: WebArchive.maximumArchive).get() else { throw Abort(.badRequest) }
@@ -1160,14 +1161,14 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let body = try req.content.decode(Rename.self)
         let reference = try await req.application.threadPool.runIfActive { () throws -> String in
             let others = store.webUsage(body.reference, project: path.parts[0]).filter { $0.sheet != path.url }
             let renamed = try store.renameWeb(body.reference, to: body.name, in: path, user: user, unlocks: identity.unlocks)
             // A többi lap linkjei is az új nevet kapják (a saját lapot a kliens frissíti).
             for usage in others {
-                guard let sheet = try? WorksheetPath(usage.sheet.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }),
+                guard let sheet = try? store.sheetPath(url: usage.sheet),
                       var board = try? store.load(sheet, user: user, unlocks: identity.unlocks) else { continue }
                 for index in board.nodes.indices where usage.nodes.contains(board.nodes[index].id) {
                     board.nodes[index].link?.target = renamed
@@ -1185,7 +1186,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let user = try identity.editor()
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let body = try req.content.decode(Trash.self)
         try await req.application.threadPool.runIfActive {
             try store.trashWeb(body.reference, in: path, user: user, unlocks: identity.unlocks)
@@ -1198,7 +1199,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         struct Change: Content { let name: String; let publicAccess: Bool }
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let change = try req.content.decode(Change.self)
         try await req.application.threadPool.runIfActive {
             try store.setFilePublic(change.name, publicAccess: change.publicAccess, in: path, user: identity.user, unlocks: identity.unlocks)
@@ -1208,7 +1209,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     app.get("api", "usage", "**") { req async throws -> [WorksheetStore.Usage] in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let id = req.query[String.self, at: "id"], validSlug(id) else { throw Abort(.badRequest) }
         return try await req.application.threadPool.runIfActive {
             try store.usage(of: id, in: path, user: identity.user, unlocks: identity.unlocks)
@@ -1223,14 +1224,14 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let body = try req.content.decode(Release.self)
         guard validSlug(body.id), ["delete", "unlink"].contains(body.mode) else { throw Abort(.badRequest) }
         let failed = try await req.application.threadPool.runIfActive { () throws -> [String] in
             var failed: [String] = []
             for usage in try store.usage(of: body.id, in: path, user: user, unlocks: identity.unlocks) where usage.sheet != path.url {
                 do {
-                    let sheet = try WorksheetPath(usage.sheet.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) })
+                    let sheet = try store.sheetPath(url: usage.sheet)
                     var board = try store.load(sheet, user: user, unlocks: identity.unlocks)
                     let ids = Set(usage.nodes)
                     if body.mode == "delete" {
@@ -1288,7 +1289,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         let bytes = req.body.data.map { Data($0.readableBytesView) } ?? Data()
         let asset = try await req.application.threadPool.runIfActive {
@@ -1303,7 +1304,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         let bytes = req.body.data.map { Data($0.readableBytesView) } ?? Data()
         _ = try await req.application.threadPool.runIfActive {
@@ -1320,7 +1321,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let id = req.query[String.self, at: "id"], validSlug(id), let base = req.query[Int.self, at: "rev"] else { throw Abort(.badRequest) }
         let bytes = req.body.data.map { Data($0.readableBytesView) } ?? Data()
         // Laponként egyszerre egy szövegfájl-mentés fut: két párhuzamos mentésnél a vesztes ütközéskor a saját korábbi
@@ -1373,7 +1374,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // újra) töltődik le. `id`: a videó azonosítója (csak a lapon linkelt videó), `size`: mq / max.
     app.get("api", "youtube", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let id = req.query[String.self, at: "id"] ?? "", size = req.query[String.self, at: "size"] ?? "mq"
         let (file, exists) = try await req.application.threadPool.runIfActive {
             try store.youtubeThumbnail(path, id: id, size: size, user: identity.user, unlocks: identity.unlocks)
@@ -1415,7 +1416,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     app.get("api", "browse", "**") { req async throws -> BrowseListing in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         return try await req.application.threadPool.runIfActive {
             try store.browse(path, user: identity.user, unlocks: identity.unlocks)
         }
@@ -1424,7 +1425,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("api", "attachment", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         // A bejelentkezést a store ellenőrzi: publikus fájl bejelentkezés nélkül is letölthető.
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         let file: URL
         do {
@@ -1467,7 +1468,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     app.get("api", "box-file", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let id = req.query[String.self, at: "id"], validSlug(id) else { throw Abort(.badRequest) }
         let source = try await req.application.threadPool.runIfActive {
             try store.boxFile(path, id: id, user: identity.user, unlocks: identity.unlocks)
@@ -1490,7 +1491,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return result
         }
         let raw = req.url.path.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
-        guard let path = try? WorksheetPath(raw) else {
+        guard let path = try? await req.application.threadPool.runIfActive({ try store.sheetPath(raw) }) else {
             if ["api", "export"].contains(raw.first?.lowercased() ?? "") { throw Abort(.notFound) }
             return missingPage(identity, updates: live.pages.subscribe(.index))
         }
@@ -1842,7 +1843,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
     let graphicsJSON = String(decoding: try JSONEncoder().encode(theme?.graphics), as: UTF8.self)
     let selectionSample = Worksheet(appearance: worksheet.appearance, title: "", background: "@\(theme?.graphics?.selection ?? 4)")
     let selectionColor = selectionSample.painted(mode: siteMode(req)).backgroundColor
-    let canvas = renderWorksheetCanvas(display, noteBase: base, siteHost: host, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+    let canvas = renderWorksheetCanvas(display, noteBase: base, siteHost: host, linkBase: path.folderURL, fileText: { $0.file.flatMap { texts[$0.textKey] } })
     let tooltips = canvas.tooltipNodes.map {
         let justification = $0.justified == true ? " data-justified" : ""
         // A doboz szövege formázott markdown (a sima sortörés új sor); a megjegyzés (fájl-, előnézetes és grafikondoboz) sima szöveg.
@@ -2080,7 +2081,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         guard let match = req.headers.first(name: .ifMatch), match.hasPrefix("\""), match.hasSuffix("\""),
               let revision = Int(match.dropFirst().dropLast()) else { throw Abort(.preconditionRequired) }
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         try await req.application.threadPool.runIfActive { try live.archive(path, expected: revision) }
         return Response(status: .noContent)
     }

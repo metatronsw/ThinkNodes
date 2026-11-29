@@ -22,7 +22,7 @@ import VaporTesting
     #expect(saved.creator == creator.name)
     let reopened = try store.load(path, user: creator)
     #expect(reopened == saved)
-    let data = try Data(contentsOf: root.appendingPathComponent("ThemeDemo/ThemeDemo.thnode"))
+    let data = try Data(contentsOf: root.appendingPathComponent("ThemeDemo/index.thnode"))
     let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     #expect(json["background"] as? Int == 0)
     #expect((json["nodes"] as? [[String: Any]])?.first?["fill"] as? Int == 2)
@@ -103,7 +103,7 @@ import VaporTesting
     sheet.appearance = Appearance(theme: 3, palette: 1)
     _ = try store.update(path, worksheet: sheet, user: creator)
     let reopened = try store.load(path, user: creator)
-    let data = try Data(contentsOf: root.appendingPathComponent("MixedPaint/MixedPaint.thnode"))
+    let data = try Data(contentsOf: root.appendingPathComponent("MixedPaint/index.thnode"))
     let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let box = try #require((json["nodes"] as? [[String: Any]])?.first)
     #expect(json["background"] as? String == "#213a57")
@@ -340,7 +340,7 @@ import VaporTesting
     sheet.nodes = [Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0), fill: "@2", textColor: "@1")]
     sheet.appearance = Appearance(theme: 3, palette: 1)
     _ = try WorksheetStore(root: root).update(path, worksheet: sheet, user: user)
-    let file = root.appendingPathComponent("Torolt/Torolt.thnode")
+    let file = root.appendingPathComponent("Torolt/index.thnode")
     func rewrite(theme: Int, palette: Int) throws {
         var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         json["appearance"] = ["theme": theme, "palette": palette]

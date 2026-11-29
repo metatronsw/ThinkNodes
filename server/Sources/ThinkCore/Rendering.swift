@@ -1831,16 +1831,19 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
         """
 }
 
-package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, mode: String? = nil,
-              fileText: (Idea) -> String? = { _ in nil }) -> String {
-    let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, fileText: fileText).svg
+package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
+              mode: String? = nil, fileText: (Idea) -> String? = { _ in nil }) -> String {
+    let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
+                                    fileText: fileText).svg
     return noteBase == nil ? inlineIcons(svg) : svg
 }
 
 /// - Parameter fileText: szövegfájl-objektum (`text`, `code`, `csv`) tartalma; a vásznon csak az eleje jelenik meg.
 /// `markdownSource`: a markdown-szövegek forrásnézetben. Kikapcsolva (alapból ki, a szerver nem kapcsolja be): a megtekintő,
 /// az előnézet és a letöltött SVG mindig formázott; a forrásnézet csak a felhasználó saját szerkesztőjében látszik.
-package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil,
+/// `linkBase`: a lap mappájának címe (`WorksheetPath.folderURL`), ehhez viszonyulnak a relatív laplinkek; nélküle a
+/// `noteBase` / `assetBase` (a mappa főlapjánál ugyanaz).
+package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
                            fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false) -> (svg: String, tooltipNodes: [Idea]) {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
@@ -2223,7 +2226,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
     }
     let base = assetBase ?? noteBase ?? ""
     let project = base.split(separator: "/").first.flatMap { $0.removingPercentEncoding }
-    let path = (noteBase ?? assetBase).flatMap { base in
+    let path = (linkBase.map { "/" + $0 } ?? noteBase ?? assetBase).flatMap { base in
         try? WorksheetPath(base.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) })
     }
     /// A link célja (href) és előnézete: .web mappánál a prezentáció, munkalapnál a céllap képe.

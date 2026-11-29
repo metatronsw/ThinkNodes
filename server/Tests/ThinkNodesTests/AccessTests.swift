@@ -79,7 +79,7 @@ import VaporTesting
     try action("rename", "uj")
     let renamed = try WorksheetPath(["uj", "child"])
     #expect(try store.load(renamed, user: editor, unlocks: keys).creator == creator.name)
-    #expect(!((try String(contentsOf: root.appendingPathComponent("uj/child/child.thnode"), encoding: .utf8)).contains("\"owner\":")))
+    #expect(!((try String(contentsOf: root.appendingPathComponent("uj/child/index.thnode"), encoding: .utf8)).contains("\"owner\":")))
 }
 
 @Test func privateCanvasMediaRequiresWorksheetAccess() throws {

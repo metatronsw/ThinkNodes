@@ -9,6 +9,13 @@ Jelölés – minden tétel ezzel kezdődik:
 
 
 # FILE KEZELÉS
+Több lap egy mappában, vászontól független fájlok (files ág, terv: server/docs/files-plan.md; 1. szakasz kész 2026-11-29):
+- 2. szakasz: lap létrehozása az aktuális mappába (új API), nem főlap átnevezése / törlése (lapfájl, `.version/<lap>`, `.<lap>.chat.jsonl`, előnézet, beállításkulcs), mappa `.settings.json` nélkül, `list` / `projectSheetsLocked` / `reconcileAtStartup` minden lapot lásson.
+- 3. szakasz: a `reconcile` ne vegyen fel dobozt, az `update` ne vigyen lomtárba; kifejezett „Fájl törlése (lomtárba)”.
+- 4. szakasz: közvetlen fájlcím (`/proj/al/kep.png`), mappalista (`?list`, lap nélküli mappánál magától).
+- 5. szakasz: felület (Új munkalap a mappába, Új mappa, További munkalapok a testvérlapokkal, főoldal, Mappa tartalma).
+- 6. szakasz: ZIP-import több lappal egy mappában (most csak a főlap és a `.version/index` marad meg), README, CHANGES.
+- Szerkesztő: más lapról (nem főlapról) áthúzott fájldoboz forrása még a lap címéből számol (`editor.js` sourcePath), nem a mappájából.
 Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Kipróbálni két szerkesztővel: törlés („lomtárba, a többi doboz törlődik / üres lesz”) és .web átnevezés, miközben a másik lapot valaki szerkeszti (kijelölt dobozt kihagy, és szól).
 - Visszavonás lomtárba tétel után: a fájl visszaáll (2026-11-24), de a többi lapon a törölt / üres dobozzá alakított dobozok nem állnak vissza. Ehhez a lomtárba tételkor fel kellene jegyezni a többi lap érintett dobozait.

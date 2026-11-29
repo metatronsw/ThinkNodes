@@ -16,16 +16,17 @@ Tervezési leírás. Itt rögzítjük a döntéseket, mielőtt a kód elkészül
 A csomag maga a mappa, ahogy a szerveren van. Két forma elfogadott:
 
 ```
-X/X.thnode          ← gyökérlap (a legfelső mappa és a vele azonos nevű .thnode)
+X/index.thnode      ← gyökérlap (a legfelső mappa főlapja; régi csomagban: X/X.thnode)
 X/.settings.json
+X/.version/index/…  ← mentett állapotok (régi csomagban: X/.version/…)
 X/<médiafájlok>, X/<név>.web/…
-X/<allap>/<allap>.thnode, …
+X/<allap>/index.thnode, …
 ```
 
-vagy ugyanez mappa nélkül (`X.thnode` a ZIP gyökerében). Így a kézzel becsomagolt projektmappa is importálható
+vagy ugyanez mappa nélkül (egy `.thnode` a ZIP gyökerében). Importáláskor a régi forma is a mappa főlapja (`index.thnode`) lesz. Így a kézzel becsomagolt projektmappa is importálható
 (pl. Finder „Tömörítés”, vagy `zip -r` a szerver adatmappájában lévő `X` mappáról).
 
-- A gyökérlap felismerése: pontosan egy legfelső mappa, benne a vele azonos nevű `.thnode`; vagy pontosan egy `.thnode` a ZIP gyökerében.
+- A gyökérlap felismerése: pontosan egy legfelső mappa, benne `index.thnode` (vagy a vele azonos nevű `.thnode`); vagy pontosan egy `.thnode` a ZIP gyökerében.
 - Sémaverzió: laponként a `.thnode` `schemaVersion` mezője. Külön csomagverzió nincs.
 - Épség: a ZIP fájlonkénti CRC-je elég.
 

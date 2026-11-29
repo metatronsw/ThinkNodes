@@ -85,7 +85,7 @@ import VaporTesting
     #expect(try store.list(user: editor, childrenOf: folder).isEmpty)
     #expect(try store.load(side, user: editor).creator == editor.name)
     let settings = try String(contentsOf: root.appendingPathComponent("Team/.settings.json"), encoding: .utf8)
-    #expect(settings.contains("Sub/Draft/Draft.thnode"))
+    #expect(settings.contains("Sub/Draft/index.thnode"))
     #expect(throws: Abort.self) { try change(folder, "revoke", editor.name) }
     #expect(!(try store.contents(side, user: editor, unlocks: [], named: "Draft.json")).isEmpty)
     try change(project, "revoke", editor.name)

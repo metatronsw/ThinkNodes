@@ -374,7 +374,7 @@ extension WorksheetStore {
             throw Abort(.gone, reason: "A csomag letöltési ideje lejárt; készítsd el újra.")
         }
         if lines.count > 1 {
-            let path = try WorksheetPath(lines[1].split(separator: "/").map { $0.removingPercentEncoding ?? String($0) })
+            let path = try sheetPath(url: lines[1])
             try lock.withLock {
                 guard let current = try readUsers().first(where: { $0.name == user.name }), current.role != .guest else { throw Abort(.forbidden) }
                 let access = accessLocked(try context(path), user: current, unlocks: unlocks)
@@ -393,7 +393,7 @@ extension WorksheetStore {
         guard access.manageable else { throw Abort(.forbidden, reason: "Exportálni a projekt szerkesztője vagy admin tud.") }
         let projectRule = ctx.rules[ctx.project]!
         let base = Array(path.parts.dropFirst())
-        let rootName = path.name
+        let rootName = path.parts.last!
 
         // A csomag lapjai a gyökérhez viszonyítva ([] = a gyökér).
         var sheets: [[String]] = [[]]
@@ -402,7 +402,7 @@ extension WorksheetStore {
                 let name = entry.lastPathComponent
                 guard isPlainDirectory(entry), let sheet = try? WorksheetPath(path.parts + relative + [name]),
                       files.fileExists(atPath: entry.appendingPathComponent(".settings.json").path),
-                      files.fileExists(atPath: entry.appendingPathComponent(name + ".thnode").path) else { continue }
+                      files.fileExists(atPath: entry.appendingPathComponent(WorksheetPath.main + ".thnode").path) else { continue }
                 sheets.append(Array(sheet.parts.dropFirst(path.parts.count)))
                 try visit(entry, sheets.last!)
             }
@@ -474,7 +474,6 @@ extension WorksheetStore {
             let sheetPath = try WorksheetPath(path.parts + relative)
             let directory = try folder(sheetPath)
             let key = relative.joined(separator: "/")
-            let name = sheetPath.name
             var local = try readPolicy(settingsURL(directory))
             local.passwordHash = nil
             if relative.isEmpty {
@@ -500,17 +499,19 @@ extension WorksheetStore {
 
             var sheet = try read(worksheetURL(sheetPath))
             try rewrite(&sheet, relative: relative, copy: copyExternal)
-            entries.append(.init(path: zipPath(relative, name + ".thnode"), source: .data(try encoded(sheet))))
+            entries.append(.init(path: zipPath(relative, sheetPath.sheet + ".thnode"), source: .data(try encoded(sheet))))
 
             for entry in try sortedContents(directory) {
                 let filename = entry.lastPathComponent
                 if filename == ".version" {
-                    guard versions, isPlainDirectory(entry) else { continue }
-                    for version in try sortedContents(entry) where version.pathExtension == "thnode" && isRegularFile(version) {
+                    // Laponként: `.version/<lap>/…` (docs/files-plan.md).
+                    let own = entry.appendingPathComponent(sheetPath.sheet)
+                    guard versions, isPlainDirectory(entry), isPlainDirectory(own) else { continue }
+                    for version in try sortedContents(own) where version.pathExtension == "thnode" && isRegularFile(version) {
                         guard let data = try? Data(contentsOf: version), var old = try? Worksheet.decodeFile(data),
                               old.schemaVersion == Worksheet.currentSchema else { continue }
                         try rewrite(&old, relative: relative, copy: false)
-                        entries.append(.init(path: zipPath(relative, ".version/" + version.lastPathComponent), source: .data(try encoded(old))))
+                        entries.append(.init(path: zipPath(relative, ".version/" + sheetPath.sheet + "/" + version.lastPathComponent), source: .data(try encoded(old))))
                     }
                     continue
                 }
@@ -597,7 +598,7 @@ extension WorksheetStore {
         let directory = try pendingDirectory(token)
         let info = try JSONDecoder().decode(PendingImport.self, from: Data(contentsOf: directory.appendingPathComponent("info.json")))
         guard let user, user.name == info.user else { throw Abort(.forbidden) }
-        let target = try info.target.map { try WorksheetPath($0.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }) }
+        let target = try info.target.map { try sheetPath(url: $0) }
         return (directory, info, target)
     }
 
@@ -719,7 +720,7 @@ extension WorksheetStore {
         let finished = directory.appendingPathComponent("report.json")
         if let data = try? Data(contentsOf: finished), let report = try? JSONDecoder().decode(PackageReport.self, from: data) { return report }
         guard received(directory) == info.size else { throw Abort(.conflict, reason: "A feltöltés még nem teljes.") }
-        let target = try info.target.map { try WorksheetPath($0.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }) }
+        let target = try info.target.map { try sheetPath(url: $0) }
         try checkImportRights(target, user: user, unlocks: unlocks)
         let report: PackageReport
         do {
@@ -807,14 +808,18 @@ extension WorksheetStore {
         try? files.removeItem(at: archive)
     }
 
-    /// A csomag gyökérlapja: egyetlen .thnode a ZIP gyökerében, vagy egyetlen mappa a vele azonos nevű .thnode-dal.
+    /// A csomag gyökérlapja: egyetlen .thnode a ZIP gyökerében, vagy egyetlen mappa `index.thnode`-dal (régi csomagban:
+    /// a mappával azonos nevű .thnode-dal). `stem`: a javasolt név.
     private func packageRoot(_ tree: URL) throws -> (folder: URL, stem: String) {
         let visible = try sortedContents(tree).filter { !$0.lastPathComponent.hasPrefix(".") && $0.lastPathComponent != "__MACOSX" }
         let sheets = visible.filter { $0.pathExtension.lowercased() == "thnode" && isRegularFile($0) }
         if sheets.count == 1 { return (tree, sheets[0].deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping) }
         if sheets.isEmpty, visible.count == 1, isPlainDirectory(visible[0]) {
             let folder = visible[0], name = folder.lastPathComponent
-            if isRegularFile(folder.appendingPathComponent(name + ".thnode")) { return (folder, name.precomposedStringWithCanonicalMapping) }
+            if isRegularFile(folder.appendingPathComponent(name + ".thnode"))
+                || isRegularFile(folder.appendingPathComponent(WorksheetPath.main + ".thnode")) {
+                return (folder, name.precomposedStringWithCanonicalMapping)
+            }
         }
         throw Abort(.unprocessableEntity, reason: "A ZIP nem ThinkNodes-csomag: a gyökerében egy munkalap (.thnode) vagy egy azonos nevű mappa kell legyen.")
     }
@@ -822,6 +827,8 @@ extension WorksheetStore {
     /// A csomag lapjai (gyökérhez viszonyítva) és a kimaradó mappák. A neveket NFC-re hozza.
     private func packageSheets(_ root: URL, stem: String, warnings: inout [String]) throws -> [(relative: [String], folder: URL, file: URL)] {
         var result: [(relative: [String], folder: URL, file: URL)] = [([], root, root.appendingPathComponent(stem + ".thnode"))]
+        let rootMain = root.appendingPathComponent(WorksheetPath.main + ".thnode")
+        if isRegularFile(rootMain) { result[0].file = rootMain }
         if !files.fileExists(atPath: result[0].file.path) {
             // NFD-ben tárolt gyökérfájlnév (pl. macOS-ről).
             guard let file = try sortedContents(root).first(where: {
@@ -839,9 +846,9 @@ extension WorksheetStore {
                     try files.moveItem(at: entry, to: renamed)
                     entry = renamed
                 }
-                let file = try sortedContents(entry).first {
-                    $0.pathExtension.lowercased() == "thnode" && $0.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping == name
-                }
+                let candidates = try sortedContents(entry).filter { $0.pathExtension.lowercased() == "thnode" && isRegularFile($0) }
+                let file = candidates.first { $0.deletingPathExtension().lastPathComponent == WorksheetPath.main }
+                    ?? candidates.first { $0.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping == name }
                 guard let file, (try? WorksheetPath(["p"] + relative + [name])) != nil, relative.count < 10 else {
                     warnings.append("Kimarad (nem munkalap): " + (relative + [name]).joined(separator: "/"))
                     continue
@@ -1022,21 +1029,23 @@ extension WorksheetStore {
         var movedPages: [String: PageSettings] = [:]
         for (index, sheet) in sheets.enumerated() {
             let label = ([stem] + sheet.relative).joined(separator: "/")
-            let sheetName = sheet.relative.last ?? name
+            // A régi csomag lapfájlja (`X/X.thnode`) is a mappa főlapja lesz (docs/files-plan.md).
+            let legacyName = sheet.file.deletingPathExtension().lastPathComponent
+            let mainFile = WorksheetPath.main + ".thnode"
             try files.removeItem(at: sheet.file)
-            try write(adopted[index], to: sheet.folder.appendingPathComponent(sheetName + ".thnode"))
+            try write(adopted[index], to: sheet.folder.appendingPathComponent(mainFile))
 
             var policy = try packagePolicy(sheet.folder, label: label)
             policy.passwordHash = nil
             if sheet.relative.isEmpty {
                 var pages: [String: PageSettings] = [:]
                 for (key, value) in policy.worksheets ?? [:] {
-                    var parts = key.split(separator: "/").map(String.init)
+                    var parts = key.split(separator: "/").map { String($0).precomposedStringWithCanonicalMapping }
                     guard let file = parts.last, sheetSet.contains(parts.dropLast().joined(separator: "/")) else { continue }
-                    if parts.count == 1 {
-                        guard file.precomposedStringWithCanonicalMapping == stem + ".thnode" else { continue }
-                        parts = [name + ".thnode"]
-                    }
+                    // Régi kulcs: a mappával azonos nevű lap → a mappa főlapja.
+                    let owner = parts.count == 1 ? [stem, legacyName.precomposedStringWithCanonicalMapping] : [parts[parts.count - 2]]
+                    guard file == mainFile || owner.contains(where: { $0 + ".thnode" == file }) else { continue }
+                    parts[parts.count - 1] = mainFile
                     pages[parts.joined(separator: "/")] = value
                 }
                 if target == nil {
@@ -1052,7 +1061,7 @@ extension WorksheetStore {
                     let base = prefix.dropLast().joined(separator: "/")
                     for (key, value) in pages {
                         let parts = key.split(separator: "/").map(String.init)
-                        let relocated = parts.count == 1 ? [name, name + ".thnode"] : [name] + parts
+                        let relocated = [name] + parts
                         movedPages[((base.isEmpty ? [] : [base]) + relocated).joined(separator: "/")] = value
                     }
                     policy.owner = nil; policy.editors = nil; policy.guestReadable = nil; policy.worksheets = nil
@@ -1066,9 +1075,20 @@ extension WorksheetStore {
             let children = Set(sheets.filter { $0.relative.count == sheet.relative.count + 1 && $0.relative.starts(with: sheet.relative) }.map { $0.folder.lastPathComponent })
             for entry in try sortedContents(sheet.folder) {
                 let filename = entry.lastPathComponent
-                if filename == ".settings.json" || filename == sheetName + ".thnode" { continue }
+                if filename == ".settings.json" || filename == mainFile { continue }
                 if filename == ".version", isPlainDirectory(entry) {
-                    for version in try sortedContents(entry) {
+                    // Régi csomag: a mentett állapotok közvetlenül a `.version` alatt → `.version/index`.
+                    let own = entry.appendingPathComponent(WorksheetPath.main)
+                    for version in try sortedContents(entry) where !isPlainDirectory(version) {
+                        if !files.fileExists(atPath: own.path) { try files.createDirectory(at: own, withIntermediateDirectories: false) }
+                        let moved = own.appendingPathComponent(version.lastPathComponent)
+                        if files.fileExists(atPath: moved.path) { try files.removeItem(at: version) }
+                        else { try files.moveItem(at: version, to: moved) }
+                    }
+                    for folder in try sortedContents(entry) where folder.lastPathComponent != WorksheetPath.main {
+                        try files.removeItem(at: folder)
+                    }
+                    for version in isPlainDirectory(own) ? try sortedContents(own) : [] {
                         guard version.pathExtension == "thnode", isRegularFile(version), (try? WorksheetPath(["p", version.deletingPathExtension().lastPathComponent])) != nil,
                               var old = try? decodePackageSheet(version, label: label) else {
                             try files.removeItem(at: version)

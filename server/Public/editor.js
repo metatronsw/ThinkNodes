@@ -35,6 +35,8 @@ import {sourceEditor} from "./source-editor.js";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
+// A lap mappájának címe (a mappa főlapjánál azonos a lapéval): ehhez viszonyulnak a relatív laplinkek és a saját fájlok.
+const folder = mount.dataset.folder ?? path;
 // A szerver újraindulása után új token jár (oldalfrissítés: watchPageUpdates); a kérések mindig az aktuálisat viszik.
 let {csrf} = mount.dataset;
 const d3 = window.d3;
@@ -2587,7 +2589,7 @@ createApp({
           // A fájl a tulajdonos lap mappájában marad; a forrás a projekten belüli lapútvonal ("" = a projekt gyökere).
           const sameProject = sourcePath.split("/")[0] === path.split("/")[0];
           if (sourcePath !== path && (sameProject || isCommonFile(item.file))) {
-            const own = path.split("/").slice(1).map(decodeURIComponent).join("/");
+            const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
             const source = item.file.source ?? sourcePath.split("/").slice(1).map(decodeURIComponent).join("/");
             // Ha a fájl éppen ennek a lapnak a mappájában van, a megszokott saját hivatkozás lesz belőle.
             addNode(position, {...copied, file: {...item.file, source: source === own ? undefined : source}});
@@ -2644,7 +2646,7 @@ createApp({
       transfer(async () => {
         const choice = await openFileBrowser(path, csrf);
         if (!choice || !online.value) return;
-        const own = path.split("/").slice(1).map(decodeURIComponent).join("/");
+        const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
         // Saját mappa: belső azonosítóval a megszokott hivatkozás; azonosító nélküli kép/hang közösként, valódi névvel.
         const source = choice.source === own && (choice.asset || !/\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|aac)$/i.test(choice.name))
           ? undefined : choice.source;
@@ -5181,7 +5183,7 @@ createApp({
       const choice = await openFileBrowser(path, csrf);
       if (!choice || choice.kind !== "file") return null;
       if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (első körben: CSV, TSV).");
-      const own = path.split("/").slice(1).map(decodeURIComponent).join("/");
+      const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
       if (!choice.common && choice.source === own) return tableFromSource(path, csrf, choice.asset ?? choice.name, target);
       const sheet = choice.common ? "" : [choice.project, ...(choice.source ? choice.source.split("/").map(encodeURIComponent) : [])].join("/");
       const url = choice.common ? fileURL("", {source: choice.source, asset: choice.asset ?? choice.name}) : assetURL(sheet, choice.asset ?? choice.name);
@@ -5328,7 +5330,7 @@ createApp({
         const href = webPresentationURL(path, link.target);
         return href ? {kind: "web", href, preview: href + "_tn-preview"} : null;
       }
-      const destination = worksheetLink(link.target, path);
+      const destination = worksheetLink(link.target, folder);
       if (!destination) return null;
       if (link.kind === "sheet") return {...destination, preview: "/api/preview" + (destination.href === "/" ? "" : destination.href) + "?fill=1"};
       return {...destination, preview: "/api/link-preview?url=" + encodeURIComponent(link.target)};
@@ -6828,7 +6830,7 @@ createApp({
         if (!target) { problem.value = "Érvénytelen webcím."; return; }
         updateItem(current, "link", {kind: "url", target});
       } else if (choice.kind === "sheet") {
-        if (worksheetLink(choice.target, path)?.kind !== "worksheet") { problem.value = "Érvénytelen hivatkozás."; return; }
+        if (worksheetLink(choice.target, folder)?.kind !== "worksheet") { problem.value = "Érvénytelen hivatkozás."; return; }
         updateItem(current, "link", {kind: "sheet", target: choice.target});
       } else updateItem(current, "link", {kind: "web", target: choice.target});
     }
@@ -7884,7 +7886,7 @@ createApp({
                 }})])) : tool("link-target", fieldButton("Link célja", {symbol: "link"}, [h("input", {"aria-label": "Link célja", value: single.link.target, maxlength: 2048,
                 onChange: event => {
                   const raw = event.target.value.trim();
-                  const target = single.link.kind === "url" ? externalURL(raw) : worksheetLink(raw, path)?.kind === "worksheet" ? raw : null;
+                  const target = single.link.kind === "url" ? externalURL(raw) : worksheetLink(raw, folder)?.kind === "worksheet" ? raw : null;
                   if (!target) { problem.value = "Érvénytelen hivatkozás."; event.target.value = single.link.target; return; }
                   change("link", {kind: single.link.kind, target});
                 }})])),

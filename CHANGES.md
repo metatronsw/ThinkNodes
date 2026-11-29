@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-11-29 – Munkalapfájl: index.thnode
+
+- A mappa főlapja mostantól az **index.thnode** (régen a mappával azonos nevű `.thnode`). A szerver a meglévő lapokat indításkor egyszer átnevezi, a mentett állapotokkal, a csevegéssel és az előnézettel együtt.
+- Egy mappában több lap is lehet: a `Lapnev.thnode` címe `/mappa/Lapnev`. A mappa címe az `index.thnode`-ot nyitja meg, ennek hiányában ábécérendben az első nem rejtett lapot.
+- A relatív laplink a lap mappájához viszonyul.
+- A ZIP-export `index.thnode`-dal készül; a régi formájú csomag továbbra is importálható.
+
 ## 2026-11-29 – Markdown: egységes GitHub-motor
 
 - A markdown mindenhol a GitHub motorjával (cmark-gfm) jelenik meg; a régi, egyszerű formázó megszűnt. A doboz szövege a vásznon is ezzel készül: áthúzás, feladatlista (☐ / ☑), a táblázat sorai egyszerű szövegsorként.
