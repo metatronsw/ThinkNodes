@@ -97,7 +97,7 @@ package func number(_ value: Double) -> String {
 
 private extension Shape {
     // Clockwise vertices relative to the center, in units of half-width and half-height.
-    package var vertices: [(x: Double, y: Double)] {
+    var vertices: [(x: Double, y: Double)] {
         switch self {
         case .diamond: [(0, -1), (1, 0), (0, 1), (-1, 0)]
         case .triangle: [(0, -1), (1, 1), (-1, 1)]
@@ -108,7 +108,7 @@ private extension Shape {
         }
     }
 
-    package var labelRatios: (width: Double, height: Double, link: Double) {
+    var labelRatios: (width: Double, height: Double, link: Double) {
         switch self {
         case .diamond: (0.50, 0.47, 0.45)
         case .ellipse: (0.72, 0.72, 0.70)

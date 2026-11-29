@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-11-29 – Naprakész szerver: mindig a legújabb Swift és csomagok a Fedorán
+
+- A `daemon.sh` minden frissítéskor lefuttatja az `install.sh`-t is: a ThinkNodes-hoz kellő Fedora-csomagok a legújabb verzióra frissülnek, és a swift.org legújabb Swift-kiadása települ (`server/deploy/swift.env`: `SWIFT_LINUX=latest`; rögzített verzió továbbra is megadható). Ha az új Swift nem használható, a korábbi marad.
+- A Swift toolchain hiányzó rendszerkönyvtárai maguktól települnek (Fedora 45: `libxml2_2.13`).
+- A szerveren a Swift-csomagok (Vapor és társai) fordításkor a legújabb kompatibilis verzióra frissülnek; ha így nem fordul, a legutóbbi működő verziókkal készül el. Új kapcsoló: `build.sh --pinned` (a gitben rögzített verziók).
+- A fejlesztőgépen (macOS) minden a régi: rögzített Swift és csomagverziók.
+- A `daemon.sh` végén kiírt frissítési parancs tartalmazza a `--dir:` kapcsolót.
+
 ## 2026-11-29 – Gyorsabb SVG-letöltés; kísérleti rajzolási kapcsolók (render-v2 ág)
 
 - A munkalap **SVG-letöltése** nagy, sok képet tartalmazó lapon sokszor gyorsabb (1000 dobozos próbalap 16 képpel: 18 mp helyett 3 mp).

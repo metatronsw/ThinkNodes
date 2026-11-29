@@ -184,7 +184,8 @@ Használati logika, érthetőség:
 * Bekapcsolt lézerrel a dobozok rámutatási kurzora (pointer, copy stb.) helyett is a pálca látszik.
 
 ### Szerver Fedora 45-ön (2026-11-27)
-* A szerver Swift 6.3.3-mal fut, a fejlesztőgép 6.0.3-mal: a két fordító eltérhet. Átálljon-e a Mac is 6.3.3-ra?
+* A szerver a legújabb Swifttel (most 6.4.3) és a legújabb csomagokkal fordul, a fejlesztőgép 6.0.3-mal és rögzített csomagokkal: a Linuxon előjövő fordítási hibák csak a szerveren derülnek ki (TODO.md, Fejlesztőgép és szerver).
++ Az új, önfrissítő telepítés (`SWIFT_LINUX=latest`, `libxml2_2.13` magától, `swift package update`, visszaesés a legutóbbi jó verziókra) csak Macen és szintaxisra ellenőrizve; Fedora 45-ön kipróbálandó.
 + Az új Fedora-telepítés teljes folyamata (`git clone` → `install.sh` → `daemon.sh`) tiszta gépen nincs végigpróbálva.
 + Élesben megnézendő, hogy újraindításkor eltűnt-e a `Could not stop HTTP server: Abort.500: Server stop took too long` (2026-11-28 óta leálláskor a hosszú lekérdezések és az élő kapcsolatok azonnal elengednek).
 * Indításkor `Failed to set thread priority for worker thread … errno=13` (a szolgáltatás nem rootként fut): ártalmatlannak tűnik.

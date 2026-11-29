@@ -4,16 +4,23 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: server/deploy/build.sh [--debug] [--help]
+Usage: server/deploy/build.sh [--debug] [--pinned] [--help]
 
 Builds the ThinkNodes server on macOS or Fedora Linux from the local files as they are
 (updating from GitHub is deploy/update.sh). The binary stays in the build folder:
 server/.build/release/thinknodes (--debug: server/.build/debug/thinknodes). run.sh starts
 it from there; deploy/daemon.sh moves it to server/thinknodes for the systemd service.
 
-The pinned package versions (Package.resolved) are kept; packages a newer Swift needs on
-top of them (e.g. Swift 6.2+ on Fedora: swift-configuration for async-http-client) are
-resolved before the build and written to the local Package.resolved.
+Package versions:
+  macOS (development machine): the pinned versions of the Package.resolved in git are kept
+    (packages a newer Swift needs on top of them are resolved and written to the local file).
+  Linux (server): always the newest compatible versions (swift package update), with the
+    newest usable Swift (deploy/swift.env SWIFT_LINUX=latest, installed by install.sh). After a
+    successful build the versions and the Swift are saved (.build/last-good.resolved,
+    .build/last-good.swift). If the build fails, it is retried with the last good versions,
+    then with the last good Swift too, and finally with the Package.resolved of git; only
+    if all of these fail does the script stop. The local Package.resolved is not committed
+    (deploy/update.sh discards it).
 
 On Linux, run as root: stale SwiftPM lock files in /tmp are removed, and if the checkout
 belongs to another user (on the server: thinknodes), the build runs as that user
@@ -21,12 +28,14 @@ belongs to another user (on the server: thinknodes), the build runs as that user
 
 Options:
   --debug     Build the debug configuration instead of release.
+  --pinned    Linux: use the Package.resolved of git as on macOS (no update, no fallback).
   --help      Show this help.
 
 Environment:
   THINKNODES_SWIFT   Swift executable to use as it is (default: the version in deploy/swift.env – Linux:
-                     /opt/swift-<SWIFT_LINUX>; macOS: ~/X-Code/RunTime/Swift/<SWIFT_MACOS>, swiftly or the
-                     PATH; another version is not picked up automatically).
+                     the newest usable /opt/swift-<version> for latest, else /opt/swift-<SWIFT_LINUX>;
+                     macOS: ~/X-Code/RunTime/Swift/<SWIFT_MACOS>, swiftly or the PATH; another version
+                     is not picked up automatically).
 EOF
 }
 
@@ -35,9 +44,11 @@ cd "$(dirname "$0")/.."
 original_args=("$@")
 
 configuration=release
+pinned=false
 while (($#)); do
     case "$1" in
         --debug) configuration=debug ;;
+        --pinned) pinned=true ;;
         -h|--help) usage; exit 0 ;;
         *) printf 'Unknown option: %s (see --help)\n' "$1" >&2; exit 1 ;;
     esac
@@ -49,6 +60,7 @@ case "$(uname -s)" in
     Linux) platform=Linux; [[ -f /etc/fedora-release ]] && platform=Fedora ;;
     *) printf 'Unsupported system: %s\n' "$(uname -s)" >&2; exit 1 ;;
 esac
+[[ "$platform" == macOS ]] && pinned=true
 
 # --- Linux, run as root --------------------------------------------------------------------
 # SwiftPM zárfájljai a /tmp-ben vannak (a .build útvonalából képzett előtaggal: …_.build.lock, …_.build_Package.resolved.lock
@@ -70,7 +82,13 @@ printf 'Platform: %s\n' "$platform"
 source deploy/swift.env
 if [[ "$platform" == macOS ]]; then swift_version="$SWIFT_MACOS"; else swift_version="$SWIFT_LINUX"; fi
 swift_bin="${THINKNODES_SWIFT:-}"
-if [[ -z "$swift_bin" ]]; then
+if [[ -z "$swift_bin" && "$platform" != macOS && "$swift_version" == latest ]]; then
+    # Az install.sh által használhatónak jelölt toolchainek közül a legújabb.
+    choice="$(for dir in /opt/swift-*; do
+        [[ -f "$dir/.thinknodes-ok" && -x "$dir/usr/bin/swift" ]] && printf '%s\n' "$dir"
+    done | sort -V | tail -1)"
+    [[ -n "$choice" ]] && swift_bin="$choice/usr/bin/swift"
+elif [[ -z "$swift_bin" ]]; then
     for candidate in "$HOME/X-Code/RunTime/Swift/$swift_version/usr/bin/swift" "/opt/swift-$swift_version/usr/bin/swift" \
                      "$HOME/.swiftly/bin/swift" "$HOME/.local/share/swiftly/bin/swift" "$(command -v swift || true)"; do
         if [[ -n "$candidate" && -x "$candidate" ]] && "$candidate" --version 2>/dev/null | grep -q "Swift version $swift_version "; then
@@ -82,18 +100,24 @@ if [[ -z "$swift_bin" ]] || ! "$swift_bin" --version 2>/dev/null | grep -Eq 'Swi
     printf 'Swift %s not found. Run server/deploy/install.sh, or set THINKNODES_SWIFT.\n' "$swift_version" >&2
     exit 1
 fi
-export PATH="$(dirname "$swift_bin"):$PATH"
-swift_line="$("$swift_bin" --version 2>&1 | grep -m1 'Swift version')"
-printf 'Swift: %s (%s)\n' "$swift_line" "$swift_bin"
-# Másik (vagy ismeretlen) fordítóval épült modulok és gyorsítótárak nem használhatók tovább: ezek törlődnek, a letöltött
-# csomagforrások (checkouts, repositories, package-cache) maradnak.
-if [[ -d .build && "$(cat .build/.swift-version 2>/dev/null)" != "$swift_line" ]]; then
-    printf 'New Swift version for this .build: compiling everything again\n'
-    find .build -mindepth 1 -maxdepth 1 ! -name checkouts ! -name repositories ! -name package-cache \
-        ! -name package-config ! -name package-security ! -name artifacts ! -name workspace-state.json -exec rm -rf {} +
-fi
-mkdir -p .build
-printf '%s\n' "$swift_line" > .build/.swift-version
+
+# A .build ehhez a fordítóhoz igazítása: másik (vagy ismeretlen) fordítóval épült modulok és gyorsítótárak nem
+# használhatók tovább, ezek törlődnek; a letöltött csomagforrások (checkouts, repositories, package-cache) maradnak.
+use_swift() {
+    swift_bin="$1"
+    export PATH="$(dirname "$swift_bin"):$PATH"
+    swift_line="$("$swift_bin" --version 2>&1 | grep -m1 'Swift version')"
+    printf 'Swift: %s (%s)\n' "$swift_line" "$swift_bin"
+    if [[ -d .build && "$(cat .build/.swift-version 2>/dev/null)" != "$swift_line" ]]; then
+        printf 'New Swift version for this .build: compiling everything again\n'
+        find .build -mindepth 1 -maxdepth 1 ! -name checkouts ! -name repositories ! -name package-cache \
+            ! -name package-config ! -name package-security ! -name artifacts ! -name workspace-state.json \
+            ! -name 'last-good.*' ! -name Package.resolved.git -exec rm -rf {} +
+    fi
+    mkdir -p .build
+    printf '%s\n' "$swift_line" > .build/.swift-version
+}
+use_swift "$swift_bin"
 
 # --- Browser libraries (served from Public/vendor) ----------------------------------------
 mkdir -p Public/vendor
@@ -137,18 +161,60 @@ if [[ "$platform" == macOS && "$(xcrun --sdk macosx --show-sdk-version | cut -d.
     done
 fi
 
-# The pinned versions are kept; a Swift version whose manifests need more packages than the pins list (e.g. Swift
-# 6.2+: async-http-client needs swift-configuration) gets them resolved here. Then the build itself may not
-# resolve anything further (--disable-automatic-resolution).
-"$swift_bin" package "${swift_paths[@]}" resolve
 jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
-"$swift_bin" build "${swift_paths[@]}" --disable-automatic-resolution -c "$configuration" -j "$jobs" --product thinknodes
+# compile VERSIONS: VERSIONS = update (newest compatible), pinned (the Package.resolved as it is) or a saved
+# Package.resolved to start from. Then the build itself may not resolve anything further
+# (--disable-automatic-resolution). Returns 1 on failure (set -e does not apply inside a condition).
+compile() {
+    case "$1" in
+        update)
+            printf '== Packages: newest compatible versions ==\n'
+            "$swift_bin" package "${swift_paths[@]}" update || return 1 ;;
+        pinned)
+            # The pinned versions are kept; a Swift version whose manifests need more packages than the pins list
+            # (e.g. Swift 6.2+: async-http-client needs swift-configuration) gets them resolved here.
+            "$swift_bin" package "${swift_paths[@]}" resolve || return 1 ;;
+        *)
+            printf '== Packages: %s ==\n' "$1"
+            cp "$1" Package.resolved || return 1
+            "$swift_bin" package "${swift_paths[@]}" resolve || return 1 ;;
+    esac
+    "$swift_bin" build "${swift_paths[@]}" --disable-automatic-resolution -c "$configuration" -j "$jobs" --product thinknodes || return 1
+}
 
+if [[ "$pinned" == true ]]; then
+    compile pinned
+else
+    # Linux: the Package.resolved of git (made on the development machine) is kept aside as the last fallback.
+    [[ -f Package.resolved ]] && cp Package.resolved .build/Package.resolved.git
+    newest_swift="$swift_bin"
+    last_good_swift="$(cat .build/last-good.swift 2>/dev/null || true)"
+    if compile update; then
+        :
+    elif [[ -f .build/last-good.resolved ]] && printf '\nBuild with the newest packages failed: retrying with the last good versions\n' >&2 &&
+         compile .build/last-good.resolved; then
+        printf 'warning: built with the last good package versions; the newest ones fail (see above)\n' >&2
+    elif [[ -f .build/last-good.resolved && -n "$last_good_swift" && "$last_good_swift" != "$newest_swift" && -x "$last_good_swift" ]] &&
+         printf '\nRetrying with the last good Swift too (%s)\n' "$last_good_swift" >&2 &&
+         use_swift "$last_good_swift" && compile .build/last-good.resolved; then
+        printf 'warning: built with the last good Swift and package versions; Swift %s fails (see above)\n' "$newest_swift" >&2
+    elif [[ -f .build/Package.resolved.git ]] && printf '\nRetrying with the Package.resolved of git\n' >&2 &&
+         use_swift "$newest_swift" && compile .build/Package.resolved.git; then
+        printf 'warning: built with the package versions of git; the newest ones fail (see above)\n' >&2
+    else
+        printf '\nThe build failed with every combination tried (see above).\n' >&2
+        exit 1
+    fi
+fi
 built=".build/$configuration/thinknodes"
 [[ -x "$built" ]] || { printf 'Build finished, but %s is missing.\n' "$built" >&2; exit 1; }
 if [[ "$platform" != macOS ]] && command -v ldd >/dev/null && ldd "$built" | grep -q 'not found'; then
     printf 'Missing shared libraries:\n' >&2
     ldd "$built" | grep 'not found' >&2
     exit 1
+fi
+if [[ "$pinned" == false ]]; then
+    cp Package.resolved .build/last-good.resolved
+    printf '%s\n' "$swift_bin" > .build/last-good.swift
 fi
 printf '\nBuilt: %s/%s\n' "$PWD" "$built"

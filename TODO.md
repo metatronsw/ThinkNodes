@@ -3,6 +3,11 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Fejlesztőgép és szerver
+* A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.
+* A `daemon.sh` csere előtt indítsa-e el az új binárist egy másik porton, és csak válasz esetén cserélje az élőt (a fordítás sikere nem jelenti, hogy működik is).
+* A szerver nem futtathat JS-t, de az `install.sh` még telepíti a `chromium-headless`-t, a `daemon.sh` beállítja a `THINKNODES_CHROMIUM`-ot, és a `WebPresentation.swift` használja a web-előnézethez: kivezetendő?
+
 # project migráció
 + A darabolt feltöltés kipróbálása valódi, több GB-os csomaggal és megszakított hálózattal (eddig tesztek és kis csomag).
 - A `.web` ZIP (100 MiB) és a `.thnode` (12 MiB) feltöltése továbbra is egyben megy; darabolt (folytatható) feltöltésre átállítható, mint a csomagé.

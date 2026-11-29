@@ -1,3 +1,5 @@
+- 2026-11-29 · Linuxon fordult le a szerver: a `ThinkRender/DrawingModel.swift`-ből hiányzott a `FoundationXML` import (az `XMLParser` a modul áthelyezésekor került át); a `Rendering.swift` két `package` figyelmeztetése megszűnt.
+- 2026-11-29 · Naprakész Fedora-telepítés: legújabb Swift (`SWIFT_LINUX=latest`), hiányzó toolchain-könyvtárak dnf-fel, `dnf upgrade`, Linuxon `swift package update` visszaeséssel; a Mac rögzített verziókkal (`#if compiler(>=6.1)` a `Package.swift`-ben).
 - 2026-11-29 · A `render-v2` ág beolvasztva a `main`-be (rajzolási terv 0–7. fázis; az új rajzoló és a nyugalmi kép kapcsoló mögött), az ág törölve.
 - 2026-11-29 · Beolvasztás előtti ellenőrzés: Swift-tesztek (199-ből 198; a bukó az ismert időzítésfüggő teszt, külön futtatva átmegy), minden JS-teszt, a régi ↔ új rajzoló összevetése Chrome-ban 9 lapon (239 egyezés, 0 eltérés; névszerkesztés, táblázat, szövegfájl is), konténer-újratördelés.
 - 2026-11-29 · A félbemaradt próbaprofilok (`$TMPDIR/tn-chrome-*`, 28 mappa, 3,1 GB) törölve.

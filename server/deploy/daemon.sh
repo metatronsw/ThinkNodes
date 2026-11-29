@@ -13,7 +13,11 @@ Sets up and updates ThinkNodes as a systemd service on Fedora Linux:
     the Google sign-in is switched on there, see server/deploy/GOOGLE.md
   - clones the repository to the install folder (default /opt/ThinkNodes) if it is not there yet,
     otherwise updates it from GitHub (deploy/update.sh)
-  - builds a new release binary as the thinknodes user (deploy/build.sh); if the build fails,
+  - updates the environment (deploy/install.sh): the system packages ThinkNodes needs to their
+    newest version, and the newest Swift from swift.org (deploy/swift.env SWIFT_LINUX=latest);
+    if the new Swift cannot be used, the previous one stays
+  - builds a new release binary as the thinknodes user (deploy/build.sh) with the newest
+    compatible Swift packages (if they fail: the last good versions); if the build fails,
     the running service and its binary are left as they are
   - installs and enables thinknodes.service (HTTPS on port 443), then stops it, moves the new
     binary to server/thinknodes and starts it again
@@ -92,6 +96,12 @@ if [[ "$pull" == true ]]; then
     fi
 fi
 
+printf '== Environment (install.sh) ==\n'
+# Rendszercsomagok és a legújabb Swift. Ha nem sikerül (pl. nincs hálózat), a build a meglévő Swifttel próbálkozik.
+"$install_dir/server/deploy/install.sh" ||
+    printf 'warning: install.sh failed (see above): building with the Swift already installed\n' >&2
+chown -R thinknodes:thinknodes "$install_dir"
+
 printf '== Build ==\n'
 # Ha a fordítás nem sikerül, a futó szolgáltatás és a bináris érintetlen marad (set -e).
 "$install_dir/server/deploy/build.sh"
@@ -161,7 +171,7 @@ ThinkNodes runs as a systemd service (HTTPS, port 443).
   Certificates:  $data_dir/tls (trust ca.crt on client devices, or use your own: --tls-cert:/--tls-key: in $unit)
 
 Admin account:   sudo runuser -u thinknodes -- $install_dir/server/run.sh --binary:$binary user admin admin --project:$data_dir/Projects
-Update:          sudo $install_dir/server/deploy/daemon.sh   (git pull, build; if it succeeds: stop, new binary, start)
+Update:          sudo $install_dir/server/deploy/daemon.sh --dir:$install_dir   (git pull, newest packages and Swift, build; if it succeeds: stop, new binary, start)
 Logs:            sudo journalctl -u thinknodes -f
 Stop / start:    sudo systemctl stop thinknodes / sudo systemctl start thinknodes
 EOF

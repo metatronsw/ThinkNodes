@@ -1,6 +1,17 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// Csomagverziók: a szerveren (Fedora, mindig a legújabb Swift) a legújabb kompatibilis kiadás, a build.sh Linuxon
+// `swift package update`-tel frissít. A fejlesztőgépen (macOS 13, Swift 6.0.x) az újabb Vapor / swift-nio már nem
+// fordul, ott a kipróbált, rögzített verziók és a gitben lévő Package.resolved érvényes.
+#if compiler(>=6.1)
+let vapor: Package.Dependency = .package(url: "https://github.com/vapor/vapor.git", from: "4.122.4")
+let cmark: Package.Dependency = .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.6.0")
+#else
+let vapor: Package.Dependency = .package(url: "https://github.com/vapor/vapor.git", exact: "4.122.4")
+let cmark: Package.Dependency = .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.6.0")
+#endif
+
 let package = Package(
     name: "ThinkNodes",
     platforms: [.macOS(.v13)],
@@ -9,9 +20,9 @@ let package = Package(
         .executable(name: "thinknodes", targets: ["ThinkNodes"])
     ],
     dependencies: [
-        .package(url: "https://github.com/vapor/vapor.git", exact: "4.122.4"),
+        vapor,
         .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.36.1"),
-        .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.6.0"),
+        cmark,
         .package(url: "https://github.com/apple/swift-crypto.git", "3.8.0"..<"5.0.0"),
         // Beépített LAN-tanúsítvány (HTTPS openssl nélkül).
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.18.0"),

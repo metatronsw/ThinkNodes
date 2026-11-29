@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML // Linuxon az XMLParser külön modulban van (macOS-en a Foundation része).
+#endif
 import ThinkTable
 import ThinkTrack
 
