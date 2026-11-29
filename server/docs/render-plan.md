@@ -2,8 +2,10 @@
 
 Állapot (2026-11-29): **végrehajtás alatt a `render-v2` ágon.** Előkészítés kész (`render-baseline` címke a `main`-en); a 0. fázis
 mérőkészlete kész, **az alapmérés részleges** (Chrome: `p300`, `p1000`; a többi és a Safari a felhasználó döntésére elhalasztva –
-`PERF.md` „Új rajzolás – alapmérés”); **az 1. fázis kész** (egérmutatók és kijelölő téglalap canvason, kapcsoló: `tnPerf.overlay`;
-mérése elhalasztva), elfogadásra vár; utána a 2. fázis. Mérés előtt szólni kell, hogy a felhasználó leállíthassa a többi folyamatot.
+`PERF.md` „Új rajzolás – alapmérés”); az 1. fázis kész (egérmutatók és kijelölő téglalap canvason, `tnPerf.overlay`); **a 2. fázis
+fő része kész** kapcsoló mögött (`tnPerf.renderer = "dom"`: 2/1, 2/2, 2/3, 2/5; a 2/4, 2/6 és a Safari-ellenőrzés nyitott –
+`PERF.md` „Az új („dom”) rajzoló”). A felhasználó utasítása (2026-11-29): a fázisok megállás és kérdés nélkül követik egymást; a
+hiteles mérés a végén, előtte szólni kell. Mérés előtt szólni kell, hogy a felhasználó leállíthassa a többi folyamatot.
 Lépések és parancsok: **11. pont**. Mérések: `PERF.md`; WebGL / natív felmérés: `FUTURE.md`.
 
 **Módosítás (2026-11-29, a felhasználó döntése): a megtekintő rendszer most teljesen kimarad.** A lap oldala (`/mappa/Lapnev`)
@@ -193,6 +195,14 @@ Cél: a teljes vászon, böngészőben, JS nélkül, időnként frissülve, a le
 6. Effektek: átlátszó / vászonszínű dobozok maszkja, kijelölés-glow, Liquid Glass, üveg, szabadkézi, szöveges képernyő;
    animációk (CSS `steps()`, közös ütem) változatlan szabállyal.
 7. Ellenőrzés: minden téma, minden dobozfajta képernyőképe régi ↔ új (Chrome és Safari); `Tests/Editor`; mérés.
+
+Állapot (2026-11-29, `tnPerf.renderer = "dom"`): kész az 1. (világkonténer, dobozonként külön SVG a saját helyén, közös `<defs>`,
+vonal-, fogantyú- és ideiglenes réteg), a 2. (koordináták az élő nézetből, találat, lézer / egér / ping mátrixa), a 3. (a húzott
+doboz, konténer és kijelölt csoport a saját rétegén mozog; a `DragLayerSvg` az új rajzolónál nem fut) és az 5. lépés (távoli
+dobozok kihagyása). Eltérés a tervtől: a doboz eleme nem `div`, hanem maga a doboz SVG-je (a rajz kódja így változatlan), és
+`content-visibility: auto` helyett saját kihagyás van; a nézetet és a húzott elemet szüneteltetett animáció mozgatja, mert a
+Chrome-ban a közvetlenül írt transzform újrarétegez. Nyitott: 4. (HTML-tartalom `foreignObject` nélkül), 6. (vászonszínű doboz
+maszkja; a többi effekt a rajz kódjával együtt működik), 7. (minden téma képe, Safari). Részletek és számok: `PERF.md`.
 
 ### 3. fázis – tartalmas dobozok nyugalmi képe (5. pont, két változat)
 

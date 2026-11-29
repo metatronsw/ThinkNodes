@@ -6,13 +6,14 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 
 **Szabályok – ezeket ne írd át mérés nélkül:**
 1. **Nyugalomban nincs munka.** Mozdulat nélkül nem futhat végtelen animáció, időzítő vagy rAF-ciklus, ami rajzoltat. Kivétel csak a tartalom-animáció (2.) és a saját kijelölés fénye.
-2. **Tartalom-animáció (doboz, vonal) a szerkesztőben csak CSS:** `app.css` „Tartalom-animációk”, `steps()`, minden szakasz 50 ms egész többszöröse, közös ütem (`editor.js queueMotionAlign`). SMIL a szerkesztőben tilos (Safariban animációnként 14–19% CPU). Csak `transform`, `opacity`, `stroke-width`, `stroke-dashoffset`, `offset-distance` animálható; CSS `d` tilos (Safari). Nincs elemenként eltérő ütem (pl. téma sebességszorzó).
+2. **Tartalom-animáció (doboz, vonal) a szerkesztőben csak CSS:** `app.css` „Tartalom-animációk”, `steps()`, minden szakasz 50 ms egész többszöröse, közös ütem (`editor.js queueMotionAlign`). SMIL a szerkesztőben tilos (Safariban animációnként 14–19% CPU). Csak `transform` (forgatás nélkül), `opacity`, `stroke-width`, `stroke-dashoffset` animálható; CSS `d` tilos (Safari), **`offset-distance` / `offset-path` és a forgatás tilos** (Chrome: minden lépésük a teljes lap újrarétegezése, lásd 10.). Nincs elemenként eltérő ütem (pl. téma sebességszorzó).
 3. **A letölthető SVG önálló:** SMIL maradhat benne; a látvány egyezzen a szerkesztővel, az időzítés nem. Minden tartalma a fájlban van: a képek, hangok, letölthető fájlok, ikonok és textúrák data URL-ként / beágyazott szimbólumként (Server.swift `selfContainedSVG`); a szerverre mutató cím nem maradhat benne.
 4. **Kapcsolók:** minden új folyamatos animáció kerüljön a `[data-still]` („Animációk leállítása”), minden díszítő háttér / textúra a `[data-plain]` („Díszítő háttér kikapcsolása”) szabály alá. Díszítő háttér nem animált.
 5. **Nézet:** mozdulat közben csak a réteg CSS-transzformja változik; a `view` rögzítése halasztott (`wheelCommit`, `panCommit`). A vászon gyökerén mozdulat közben ne változzon stílus / attribútum; `transform: none ↔ matrix` váltás tilos (`restingTransform`).
 6. **Eseménykezelő (pointerdown stb.) kritikus útján nincs drága szinkron munka:** pl. `new AudioContext()` (290 ms volt), nagy fetch / parse, ciklusban kényszerített elrendezés (`getBoundingClientRect`, `getScreenCTM`), első modulbetöltés.
 7. **Célzott újrarajzolás:** doboz / vonal csak a saját állapotát olvassa (`nodeUi` / `edgeUi` / `syncUi`); globális állapot (`view`, `gesture`, kijelölés) olvasása rajzoláskor minden elemet újrarajzoltat.
 8. **CSP** (`style-src 'self'`): beszúrt `<style>` és inline `style` attribútum nem működik; dinamikus stílus Vue `style`-lal vagy CSSOM-mal.
+10. **Chrome – újrarétegezés (`PaintArtifactCompositor::Update`):** a teljes lap minden rajzelemét újra bejárja (p300: 9–50 ms, p1000: 40–150 ms), ezért mozdulat és animáció közben nem futhat le képkockánként. Kiváltja: bármely elem `transform`-jának változása JS-ből (SVG `transform` attribútum, CSS `transform` – saját rétegen, `will-change` mellett is), `offset-distance`, forgató animáció, vágóút (`clipPath`) és maszk tartalmának változása, láthatatlan (átlátszó, csak találatra szolgáló) alakzat útjának változása, és ha egy festési egység határa megváltozik. Nem váltja ki: látható alakzat útjának (`d`), szaggatásának, színének változása a határon belül; natív görgetés; **szüneteltetett animáció kulcskockáinak cseréje** (`editor.js steadyTransform`: így mozog a nézet és a húzott doboz). Új mozgó elemnél `node Tests/Perf/chrome-trace.mjs` mutatja meg, fut-e újrarétegezés; `chrome-layers.mjs` a kompozitor-rétegek számát (túllógó, `overflow: visible` elemek a mozgatott réteg alatt dobozonként külön réteget adnak).
 9. **Kapcsolatvesztés:** kapcsolat nélkül a lap álló kép marad, és működik (pásztázás, nézés): nincs teljes újratöltés, nincs ismétlődő DOM-írás (a jelzés egyszer jelenik meg), az újrapróbálkozás fokozatosan ritkul (1, 2, 4, 5 mp). Visszatéréskor újratöltés csak akkor, ha a jogosultság változott; a munkamenet tartós (`FileSessions`), a token újraindítás után sem változik.
 
 **Mérés – minden rajzolást, animációt, témát, effektet vagy eseménykezelőt érintő változás után:**
@@ -34,6 +35,8 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 |---|---|---|
 | `bench-all.mjs CÍMKE [?query]`, `bench-all.py CÍMKE [?query]`, `compare.mjs RÉGI ÚJ` | egységes futtató Chrome-ra, illetve Safarira: minden forgatókönyv a mérőlapokon (`p300`, `p1000`, `p1000-glass`, `LiquidGlass`, `tabla`), 3 futás mediánja → `.build/perf-results/CÍMKE-chrome.json` / `-safari.json` (környezet, commit); összevetés Markdown-táblázatban. Szűkítés: `TN_RUNS`, `TN_SHEETS`, `TN_ONLY`, `TN_PAN_MAX` | változik egy forgatókönyv mutatóinak neve (a régi és az új eredmény kulcsai nem egyeznek) |
 | `chrome.mjs` | valódi Chrome külön profillal, CDP, CPU és memória a folyamatfán; közös bemenet (egér, görgő, billentyű), ráközelítés (`zoomAt`, `focusNode`), rögzített szakasz (`recorded`) | a Chrome helye (`TN_CHROME`) vagy a CDP változik |
+| `chrome-trace.mjs LAP [?query] [mp] [idle\|pan\|zoom] [nagyítás]` | hol megy el az idő: az események saját ideje szálanként (főszál: stílus, festés, **újrarétegezés**; raszter, kompozitor) | a Chrome nyomkövetési eseménynevei változnak |
+| `chrome-layers.mjs LAP [?query]` | kompozitor-rétegek száma és a legnagyobb rétegek nyugalomban és kijelölés után | a CDP `LayerTree` változik |
 | `chrome-load.mjs` | betöltés hidegen és melegen: első kép, a dobozok megjelenése, kattintható állapot, átvitt adat, kérések; memória, DOM-elemszám | – |
 | `chrome-zoom.mjs` | görgős, lassú, gyors nagyítás és a nagyítás vége (az utolsó görgőesemény utáni leghosszabb képkocka) | a nagyítás nem görgő a vászon üres pontján |
 | `chrome-drag.mjs` | egy doboz, téglalapos kijelölés, csoport, konténer húzása (indulás és elengedés késése külön); Alt / Ctrl lenyomása; vonalvég áthúzása; új vonal (Ctrl + húzás) | változnak a gesztusok (útmutató) vagy a `recorder.js` segédei |
@@ -57,7 +60,7 @@ Ha egy eszköz hibát ad, vagy egy változat `[0 animáció]`-t, hiányzó eleme
 | Elem | Mire használja a mérés |
 |---|---|
 | `.canvas-area` (a d3-zoom gazdája, `__zoom`: `k`, `x`, `y`) | nézet, a látható terület határa; a jobb oldali 420 képpontos sáv a panelé |
-| `svg.editor-canvas` (a vászon gyökere) | üres vászonpont keresése (`emptyPoint`), a görgőesemény célpontja, a pásztázási terv határai (`pan-plan.js`) |
+| `.editor-canvas` (a vászon gyökere: a régi rajzolónál a vászon-SVG, az újnál a látható területet kitöltő elem; nem `.drag-layer`) | üres vászonpont keresése (`emptyPoint`), a görgőesemény célpontja, a pásztázási terv határai (`pan-plan.js`) |
 | `[data-node]` + `[data-type]`, benne `.node-surface` / `.junction-surface` / `.node-file` | dobozok helye és típusa (`nodes`, `node`, `firstNode`), betöltés jele (`chrome.mjs open`) |
 | `[data-node].has-children` | konténer fogási pontja (`container`) |
 | `[data-node].own-selected` | a saját kijelölés (`selectedCount`, `selectedPoint`) |
@@ -134,6 +137,9 @@ lenyomástól a következő kirajzolt képkockáig.
 | `pause` | `true` | `false`: az animációk mozgás közben is futnak (régi). |
 | `lift` | `true` | Konténer húzása (legalább 4 tagú csoport): alapból drága témában (Liquid Glass, üveg) húzási réteg, egyébként a tartalom DOM-transzformmal mozog. `"layer"`: mindig húzási réteg; `"dom"`: mindig DOM-transzform; `false`: minden képkockán a modellben mozog, és minden gyermek újrarajzolódik (régi). |
 | `overlay` | `"canvas"` | A többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a lézer canvasa, `laser.js addPainter`). `"svg"`: a vászon-SVG-ben (régi; minden mozdulatuk a vászon festését váltja ki). |
+| `renderer` | `"svg"` | `"dom"`: az új rajzoló (render-plan 2. fázis): világkonténer, dobozonként külön SVG-elem a saját helyén, vonalrétegek; a nézetet és a húzott dobozt a grafikus kártya mozgatja. Kísérleti; lásd „Az új („dom”) rajzoló”. |
+| `steady` | `true` | (`dom`) `false`: a rétegek transzformja közvetlen stílusírással (Chrome-ban képkockánként újrarétegezés). |
+| `cull` | `true` | (`dom`) `false`: a képernyőtől távoli dobozok is rajzolódnak. |
 | `sharp` | `true` | `false`: 100% fölötti nagyításnál is megmarad az előre raszterizált réteg (gyorsabb mozdulatindítás, de a táblázat / CSV / szövegfájl életlen). |
 
 A régi viselkedéshez legközelebb: `{"rest":false,"layer":"svg","shield":false,"moving":"all","grid":"separate","coalesce":false,"pause":false}`
@@ -412,4 +418,59 @@ Megfigyelések:
   SVG-jelölőket használ.
 - **Mérés nincs** (a felhasználó döntésére elhalasztva): pótlandó `bench-all.mjs f1` és `'?tnPerf={"overlay":"svg"}'` összevetésével
   (`drag.rectangle`); a másik résztvevő kurzorának hatására nincs forgatókönyv a Chrome-készletben (Safarira: `perf.py --only peers` + `peer.js`).
+
+## Az új („dom”) rajzoló – 2026-11-29 (render-plan 2. fázis, kapcsoló: `tnPerf.renderer = "dom"`)
+
+**Felépítés** (`editor.js canvasLayer`, `DomViewLayer`, `DomScene`, `NodeBox`; `app.css` „dom rajzoló”):
+
+```
+.editor-canvas.dom-canvas (a látható terület; események)
+├─ svg.canvas-defs (közös <defs>)
+└─ .world-shift (will-change; eltolás + a mozdulat közbeni nagyítás – steadyTransform)
+   └─ .world (a rögzített nagyítás és a középpont)
+      ├─ svg.mark-layer, svg.wire-layer (adatvonalak)
+      ├─ svg.node-layer × doboz (a doboz helyén, ráhagyással; viewBox = munkalap-koordináták; overflow: hidden)
+      ├─ svg.wire-layer (vonalak), svg.wire-layer.moving (mozgó vonalak, csak húzás közben)
+      ├─ svg.node-layer × Kiemelt doboz, svg.handle-layer, svg.overlay-layer (előnézetek, ping, egérréteg)
+```
+
+A doboz és a vonal rajza (`renderNode`, `renderEdge`) ugyanaz, mint a régi rajzolónál; a koordináták (`world`) a nem mozgó
+vászonterülethez és az élő nézethez mérnek (DOM-mátrix nélkül).
+
+**Amit a Chrome-ról megtudtunk** (próbalapokkal és nyomkövetéssel; ezek a 10. szabály alapjai):
+
+| Megfigyelés | Következmény |
+|---|---|
+| A vonalon futó pötty `offset-distance` animációja lépésenként a teljes lapot újrarétegezte (p300, 11 pötty: ~290 ms / mp a főszálon) | A pötty a vonal útjára fektetett, nulla hosszú, kerek végű szaggatás; a szaggatás eltolása viszi (mindkét rajzolónál). Üresjárat a főszálon p300-on: ~400 → 117 ms / mp (régi), 57 (új) |
+| A réteg JS-ből írt transzformja saját rétegen is újrarétegez (a régi rajzolónál is: pásztázás p1000-en 10 fps) | `steadyTransform`: szüneteltetett animáció kulcskockáinak cseréje – 0 újrarétegezés, nyugalomban nem fut |
+| Az origóba tett, túllógó SVG-gyökerek a mozgatott réteg alatt dobozonként külön kompozitor-réteget adtak (p300: 1017 réteg a 43 helyett; újrarétegezésenként 200 ms) | Minden SVG a tartalma helyén és méretében áll, `overflow: hidden`; a kijelölt doboz ráhagyása nagyobb (51 réteg) |
+| A kijelölt vonal áttetsző sávjának maszkja ±200 000 egység volt (800 000 képpontos réteg), és húzás közben képkockánként változott | A maszk a vonal befoglaló doboza; húzás közben a sáv nem rajzolódik (új rajzoló) |
+| SVG `transform` attribútum, vágóút, láthatatlan találati alakzat változása újrarétegez; látható út változása a festési egység határán belül nem | Új rajzoló: nyílhegy és fogantyú transzform nélkül (kiszámított út); a mozgó vonal külön rétegben, rögzített határral (két sarokpont), címke, címkekivágás és fogantyú nélkül, a találati sávja a mozdulat végéig a régi helyén |
+| A régi rajzolónál a transzform nélküli nyílhegyek / fogantyúk nagy festési egységekbe olvadnak: egy elem változása az egész egység összevetése (konténerhúzás 24 → 72 ms újrarétegezésenként) | A régi rajzolónál a nyílhegy és a fogantyú transzformos maradt |
+| `content-visibility: auto` a dobozokon: az újrarétegezés p1000-en 39 → 6 ms, de pásztázás közben folyamatosan kapcsolgat (59 → 50 fps) | Saját kihagyás (`cullNodes`): a látható terület körüli 3 × 3 képernyőnyi rész rajzolódik, a váltás a nézet rögzítésekor vagy a puffer szélén |
+| Húzás közben képkockánként a teljes lapra futott: a tartalom befoglaló doboza (az új rétegdoboz miatt), a konténer-célpontok, a jelzők szinkronizálása | A rétegdoboz mozdulat közben nem számolódik újra; a célpontok halmaza változatlanul ugyanaz az objektum (mindkét rajzolónál) |
+
+**Tájékoztató összevetés** (nem hiteles mérés: egy futás, a gépen más is futott; a hiteles mérés a 7. fázis). Chrome 158, 100%-os
+nagyítás, fps; a régi rajzoló oszlopa a `p1000`-nél az alapmérés:
+
+| Forgatókönyv | p300 régi | p300 új | p1000 régi | p1000 új |
+|---|---:|---:|---:|---:|
+| Összetett pásztázás | 54 | 60 | 10 | 58 |
+| Görgős / lassú nagyítás | 59 / 58 | 60 / 60 | 17,5 / 17 | 56 / 55 |
+| Egy doboz húzása | 35 | 56 | 9,2 | 52 |
+| Téglalapos kijelölés | 51 | 51 | 16,9 | 24 |
+| Kijelölt csoport húzása | 35 | 56 | 16,8 | 35 |
+| Konténer húzása | 34 | 58 | 8,2 | 54 |
+| Vonalvég áthúzása / új vonal | 50 / 47 | 57 / 57 | 31,8 / 29,3 | 52 / 38 |
+
+**Nyitott (új rajzoló):**
+- Safariban nincs kipróbálva (a `steadyTransform` ott közvetlen stílusírás; a túllógó SVG-tartalom találata, a `viewBox`-os
+  dobozok és a `content-visibility` ellenőrizendő).
+- A HTML-tartalom (táblázat, fájl) még a doboz SVG-jében, `foreignObject`-ben van (2/4. lépés); az átlátszó, vászonszínű
+  doboz alatti maszkolás (`underMasks`) nincs meg (2/6. lépés).
+- A mozdulatok eleje és vége p1000-en 90–340 ms (egy újrarétegezés + a modell átírása); a „ring” (forgató) dobozanimáció
+  lépésenként újrarétegez; a téglalapos kijelölés p1000-en JS-kötött (a találatok képkockánként minden dobozra és vonalra).
+- A húzott doboz a mozdulat alatt a helyén marad a rétegsorrendben, a hozzá kötött mozgó vonalak a dobozok fölé kerülnek;
+  a mozgó vonal felirata a mozdulat végéig nem látszik.
+- Más felhasználó élő mozgatása (`motions`) a doboz csoportjának transzformját írja: képkockánként újrarétegez.
 

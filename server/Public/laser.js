@@ -46,7 +46,7 @@ const toolOf = kind => tools[kind] ?? tools.laser;
 export function sharedLaser(send, ownColor) {
   // kulcs: "küldő:vonás" → {kind, owner, color, points: [{x, y, t}], tip, ended, last}; a saját vonások küldője "own".
   const strokes = new Map();
-  let layer, root, overlay, context, listeners, button, frame = 0, drawing = null, pending = [], timer, counter = 0;
+  let layer, root, overlay, context, listeners, button, frame = 0, drawing = null, pending = [], timer, counter = 0, matrixSource = null;
   let tool = "laser", enabled = false, once = false, markerEnded = -Infinity, menu = null, oneShot = null, unregister = null;
   const active = () => enabled || once;
   // Festők: {active(): van-e rajzolnivaló, paint(context, env): rajzol; igazat ad, ha a következő képkockára is szükség van}.
@@ -167,7 +167,7 @@ export function sharedLaser(send, ownColor) {
   function tick() {
     frame = 0;
     // Kötés előtt (vagy leválasztott rétegnél) nincs hová rajzolni; a bind újraindítja.
-    if (!overlay || !layer?.isConnected) return;
+    if (!overlay || !(matrixSource ? root : layer)?.isConnected) return;
     if (!strokes.size && !painting()) { resize(0, 0); return; }
     const now = performance.now();
     // Egyszeri olvasás a képkocka elején, írás előtt: a munkalap képernyő-mátrixa és a canvas helye.
@@ -292,7 +292,8 @@ export function sharedLaser(send, ownColor) {
     if (pending.length >= batch * 2) flush();
     else if (!timer) timer = setTimeout(flush, sendInterval);
   }
-  function screenMatrix() { return screenMatrixOf(layer, root); }
+  // `matrixSource` (bind): a munkalap → képernyő mátrixot a szerkesztő adja (a "dom" rajzolónál nincs SVG-gyökér).
+  function screenMatrix() { return matrixSource ? matrixSource() : screenMatrixOf(layer, root); }
   function world(event) {
     const matrix = screenMatrix();
     if (!matrix) return null;
@@ -343,7 +344,8 @@ export function sharedLaser(send, ownColor) {
   }
   // `svg`: a vászon; `parent`: a munkalap-koordinátás réteg szülője; `area`: a vászon tárolója (itt fogjuk el az
   // eseményeket, mielőtt a szerkesztő kijelölne / pásztázna); `controls`: az eszköztár (a gomb ide kerül).
-  function bind(svg, parent, area, controls, before = null) {
+  function bind(svg, parent, area, controls, before = null, matrix = null) {
+    matrixSource = matrix;
     listeners?.abort();
     unregister?.();
     unregister = null;

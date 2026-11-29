@@ -1,3 +1,8 @@
+- 2026-11-29 · Rajzolási terv, 2. fázis (kapcsoló mögött): új „dom” rajzoló – dobozonként külön SVG-elem, vonalrétegek, a nézetet és a húzott dobozt a grafikus kártya mozgatja, távoli dobozok kihagyása.
+- 2026-11-29 · A vonalon futó pötty animációja a szaggatás eltolásával megy (a Chrome-ban az `offset-distance` lépésenként a teljes lapot újrarétegezte); mindkét rajzolónál.
+- 2026-11-29 · A kijelölt vonal áttetsző sávjának maszkja a vonal területére szűkült (±200 000 egység helyett).
+- 2026-11-29 · Húzás közben a konténer-célpontok változatlan halmaza nem futtatja újra a jelzők szinkronizálását.
+- 2026-11-29 · Mérőeszközök: `chrome-trace.mjs` (hol megy el az idő), `chrome-layers.mjs` (kompozitor-rétegek száma).
 - 2026-11-29 · Rajzolási terv, 1. fázis: a többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a vászon-SVG nem festődik újra); a régi út `tnPerf.overlay = "svg"` kapcsolóval megmaradt.
 - 2026-11-29 · Rajzolási terv, 0. fázis: részleges alapmérés Chrome-ban (`p300`, `p1000`) a `PERF.md`-ben; a futtató rövidítve (2 futás, 4 lap, 12 húzás, `TN_KEEP`).
 - 2026-11-29 · Javítva: a szerver leállt (SIGPIPE), ha a főoldali kártyakép készítésekor az `rsvg-convert` korán kilépett (nagy, beágyazott képekkel teli előnézet); a szerver a SIGPIPE-ot figyelmen kívül hagyja.

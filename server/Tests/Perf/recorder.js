@@ -40,7 +40,8 @@ window.__perf = (() => {
     [SVGTextContentElement.prototype, ["getComputedTextLength", "getSubStringLength"]], [SVGGeometryElement.prototype, ["getTotalLength", "getPointAtLength"]],
     [HTMLElement.prototype, ["focus"]], [SVGElement.prototype, ["focus"]], [Document.prototype, ["elementFromPoint"]]]) for (const method of methods) wrap(proto, method);
   const hit = (x, y) => document.elementFromPoint(x, y);
-  const canvas = () => document.querySelector("svg.editor-canvas");
+  // A vászon gyökere: a régi rajzolónál a vászon-SVG, a "dom" rajzolónál a látható területet kitöltő elem.
+  const canvas = () => document.querySelector(".editor-canvas:not(.drag-layer)");
   const area = () => document.querySelector(".canvas-area").getBoundingClientRect();
   const rectOf = el => { const b = el.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2, l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
   const visible = b => { const a = area(); return b.l > a.left + 10 && b.r < a.right - 10 && b.t > a.top + 60 && b.b < a.bottom - 60; };

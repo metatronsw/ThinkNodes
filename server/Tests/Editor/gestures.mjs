@@ -1524,15 +1524,17 @@ await step("Vonal beállításai", async () => {
   await press("Animáció bekapcsolása");
   assert.equal(button("Animáció bekapcsolása").props["aria-pressed"], true);
   // Sima animált vonal: egy kis pötty fut végig a vonalon a nyíl irányában (a korábbi gradiens animáció megszűnt);
-  // két nyílnál oda-vissza (editor.js animatedWire: CSS offset-path, 20 lépés/mp; Rendering.swift wireAnimation: SMIL).
-  const wireDot = () => find(n => n.tag === "circle" && n.props.class === "wire-dot", oneWire());
+  // két nyílnál oda-vissza (editor.js animatedWire: a vonal útjára fektetett nulla hosszú, kerek végű szaggatás, amelyet
+  // a szaggatás eltolása visz végig, 20 lépés/mp; Rendering.swift wireAnimation: SMIL).
+  const wireDot = () => find(n => n.tag === "path" && n.props.class === "wire-dot", oneWire());
   const wireMotion = () => wireDot().props.style.animation;
   assert.ok(wireDot(), "az animált sima vonalon pötty fut");
   assert.ok(!find(n => n.tag === "linearGradient", oneWire()), "nincs gradiens animáció");
   assert.ok(!find(n => n.tag?.startsWith("animate"), oneWire()), "a szerkesztőben nincs SMIL");
-  assert.match(wireDot().props.style.offsetPath, /^path\('M /);
+  assert.match(wireDot().props.d, /^M /);
+  assert.deepEqual([wireDot().props.pathLength, wireDot().props["stroke-dasharray"], wireDot().props["stroke-linecap"]], [1, "0 2", "round"]);
   assert.match(wireMotion(), /^tn-dot [\d.]+s steps\(\d+\) infinite$/);
-  assert.ok(wireDot().props.fill !== "#0090ff", "a kijelölt vonal pöttye a vonal saját színét tartja; csak a glow kapja a felhasználó színét");
+  assert.ok(wireDot().props.stroke !== "#0090ff", "a kijelölt vonal pöttye a vonal saját színét tartja; csak a glow kapja a felhasználó színét");
   const oneWay = parseFloat(wireMotion().split(" ")[1]);
   await press("Nyíl a vonal elején");
   assert.match(wireMotion(), / alternate$/);

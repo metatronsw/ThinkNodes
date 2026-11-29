@@ -5,6 +5,19 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Rajzolási terv, 2. fázis – az új („dom”) rajzoló (2026-11-29, `render-v2` ág, kapcsoló: `?tnPerf={"renderer":"dom"}`)
++ Safariban nincs kipróbálva (a vezérelt ablak takarva volt): kirajzolás, kattintás a dobozokra (az SVG-k levágó dobozai), pásztázás / nagyítás, húzás, táblázat és szövegfájl szerkesztése.
++ Hiteles mérés nincs (csak tájékoztató, egyfutásos próbák a `PERF.md`-ben); a 7. fázis mérése előtt szólni kell.
+- A HTML-tartalom (táblázat, fájl, hang, YouTube) még `foreignObject`-ben van a doboz SVG-jében (terv 2/4); a Safari-kerülőutak ezért megmaradtak.
+- Az átlátszó, vászonszínű doboz alatti elemek maszkolása (`underMasks`) az új rajzolóban nincs meg: az ilyen doboz alatt látszanak az alatta lévő dobozok és vonalak (terv 2/6).
+- Húzás közben a dobozhoz kötött vonal felirata és fogantyúi nem látszanak, a vonal a dobozok fölé kerül, a kijelölt vonal áttetsző sávja eltűnik; a mozdulat végén visszaáll. Elfogadható-e, a felhasználó dönt (a Chrome-ban ezek képkockánként újrarétegeznének).
+- A mozdulatok eleje és vége a `p1000` lapon 90–340 ms (egy újrarétegezés és a modell átírása); a téglalapos kijelölés ott 24 fps (a találatok keresése képkockánként minden dobozra és vonalra fut).
+- A „ring” (forgató) dobozanimáció a Chrome-ban lépésenként a teljes lapot újrarétegezi (mindkét rajzolónál); átírandó forgatás nélkülire, vagy saját rétegre.
+- Más felhasználó élő dobozmozgatása (`motions`) a doboz csoportjának transzformját írja át képkockánként (újrarétegezés); a saját húzás már rétegmozgatás.
+- A dobozok ráhagyása 80 képpont (kijelölve 240): az ennél messzebb kilógó rajz (pl. nagyon nagy árnyék, hosszú csomópontfelirat becsült szélessége) le van vágva.
+- Sorozatos kijelölésnél egyszer 416 ms-os képkocka volt a `LiquidGlass` lapon (egyszeri, ok ismeretlen).
+- A `p300` mérőlapon két korábbi próbafelhasználó (Tester11, Tester12) jelenléte megmaradt a szerver újraindításáig (a megszakított mérésekből).
+
 ### Rajzolási terv, 1. fázis (2026-11-29, `render-v2` ág)
 + Az egérmutatók és a kijelölő téglalap canvasos rajza Safariban nincs kipróbálva (a vezérelt Safari-ablak takarva volt): szemmel nézendő a mutató helye pásztázás és nagyítás közben, a név / avatar címke és a szaggatott keret. Ha baj van: `tnPerf.overlay = "svg"`.
 + Az 1. fázis mérése elmaradt (a felhasználó döntésére): `bench-all.mjs f1` ↔ `'?tnPerf={"overlay":"svg"}'`, mérés előtt szólni kell.

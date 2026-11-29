@@ -11,7 +11,7 @@ export function sharedMouse(send) {
   const ns = "http://www.w3.org/2000/svg";
   // SVG-módban a jelölő elemek, canvas-módban {point, peer} leírók, küldőnként.
   const cursors = new Map();
-  let layer, root, enabled = false, pending, timer, listeners, modeList = null, host = null;
+  let layer, root, enabled = false, pending, timer, listeners, modeList = null, host = null, matrixSource = null;
   let labelMode = cursorLabelMode();
   // --- Canvas-mód ---
   const ARROW = typeof Path2D === "function" ? new Path2D("M0 0L4 18L8 12L15 10Z") : null;
@@ -70,7 +70,7 @@ export function sharedMouse(send) {
   }
   function screenScale() {
     // A jelölők a vászonnal együtt skálázódnak; a képernyő-lépték a Safari-biztos leképezésből (screen-matrix.js).
-    const matrix = screenMatrix(layer, root);
+    const matrix = matrixSource ? matrixSource() : screenMatrix(layer, root);
     return matrix?.a ? 1 / matrix.a : 1;
   }
   function place(marker, scale = screenScale()) {
@@ -190,18 +190,20 @@ export function sharedMouse(send) {
     list.style.top = Math.max(8, box.top - list.offsetHeight - 6) + "px";
     list.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
   }
-  function bind(svg, parent, controls, before = null) {
+  // `matrix`: a munkalap → képernyő mátrix forrása (a szerkesztő "dom" rajzolója adja); enélkül a réteg SVG-mátrixa.
+  function bind(svg, parent, controls, before = null, matrix = null) {
     listeners?.abort();
     hide();
     listeners = new AbortController();
     const options = {signal: listeners.signal};
     root = svg;
+    matrixSource = matrix;
     layer?.remove();
     layer = document.createElementNS(ns, "g");
     layer.setAttribute("data-editor-only", "");
     layer.setAttribute("pointer-events", "none");
     layer.setAttribute("aria-hidden", "true");
-    parent.append(layer);
+    parent?.append(layer);
     // Canvas-módban a réteg csak a saját mutató helyének átszámításához kell (képernyő → munkalap).
     if (!host) {
       layer.append(...cursors.values());
@@ -246,7 +248,7 @@ export function sharedMouse(send) {
       // Nem aktív ablak fölött is jön pointermove (macOS): ilyenkor a kurzor nem látszik a többieknél.
       if (!enabled || event.pointerType === "touch" || document.hidden || !document.hasFocus()) return;
       if (!overCanvas(event)) { hide(); return; }
-      const matrix = screenMatrix(layer, root);
+      const matrix = matrixSource ? matrixSource() : screenMatrix(layer, root);
       if (!matrix) return;
       const {x, y} = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
       pending = {x, y};
