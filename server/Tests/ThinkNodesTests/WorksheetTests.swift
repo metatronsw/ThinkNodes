@@ -222,6 +222,13 @@ import VaporTesting
         let drawing = try await get(browser, "/api/preview/\(path)?drawing=1")
         #expect(drawing.status == .ok && drawing.body.string.contains("<svg"))
 
+        // Egy doboz önálló rajza (a szerkesztő nyugalmi képe): a doboz területe, vászonháttér nélkül; ETag-gel 304.
+        let piece = try await get(browser, "/api/box-svg/\(path)?id=elso")
+        #expect(piece.status == .ok && piece.body.string.contains("<svg") && piece.body.string.contains("Első"))
+        let pieceTag = try #require(piece.headers.first(name: .eTag))
+        #expect(try await get(browser, "/api/box-svg/\(path)?id=elso", headers: ["If-None-Match": pieceTag]).status == .notModified)
+        #expect(try await get(browser, "/api/box-svg/\(path)?id=nincs-ilyen").status == .notFound)
+
         // A régi, élő megtekintő: `?viewer=live`.
         let page = try await get(browser, "/\(path)?note=elso&viewer=live")
         #expect(page.status == .ok)

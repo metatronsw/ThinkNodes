@@ -1027,6 +1027,23 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     }
 
+    // Egy doboz önálló rajza (a tartalmas dobozok nyugalmi képe a szerkesztőben; docs/render-plan.md 5. pont): `?id=<doboz>`.
+    // Az ETag a rajz tartalmi kulcsa: változatlan doboznál 304; a szerkesztő a címbe is beleteszi a saját kulcsát (`v`).
+    app.get("api", "box-svg", "**") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        let path = try await store.sheetPath(req)
+        guard let id = req.query[String.self, at: "id"], validSlug(id) else { throw Abort(.badRequest) }
+        let mode = siteMode(req)
+        let (svg, tag) = try await req.application.threadPool.runIfActive {
+            try store.boxDrawing(path, node: id, user: identity.user, unlocks: identity.unlocks, mode: mode)
+        }
+        let etag = "\"" + tag + "\""
+        let result = req.headers.first(name: .ifNoneMatch) == etag ? Response(status: .notModified) : response(svg, type: "image/svg+xml; charset=utf-8")
+        result.headers.replaceOrAdd(name: .eTag, value: etag)
+        result.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
+        return result
+    }
+
     app.get("api", "web-presentations", "**") { req async throws -> [WebPresentationInfo] in
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
@@ -2029,9 +2046,12 @@ private func selfContainedSVG(_ svg: String, req: Request, publicDirectory: Stri
     }
     // Saját szerverre mutató címek (egy / jellel kezdődő, nem // protokoll-relatív): belső kéréssel beágyazva.
     let linkPattern = try! NSRegularExpression(pattern: ##"(src|href)="(/[^/"#][^"]*)""##)
-    let addresses = Set(linkPattern.matches(in: result, range: NSRange(result.startIndex..., in: result)).compactMap { match in
-        Range(match.range(at: 2), in: result).map { String(result[$0]) }
-    })
+    let source = result as NSString
+    let matches = linkPattern.matches(in: result, range: NSRange(location: 0, length: source.length))
+    let addresses = Set(matches.map { source.substring(with: $0.range(at: 2)) })
+    // Címenként egyszer töltődik le; a csere egyetlen menetben történik. (Korábban címenként a teljes szöveg kétszer
+    // cserélődött: 24 beágyazott fájlnál és 18 MB-os kimenetnél ez 7 mp volt, 16 képnél 18 mp.)
+    var embedded: [String: (data: String, download: String)] = [:]
     var total = 0
     for escapedAddress in addresses.sorted() {
         let address = escapedAddress.replacingOccurrences(of: "&amp;", with: "&")
@@ -2058,10 +2078,23 @@ private func selfContainedSVG(_ svg: String, req: Request, publicDirectory: Stri
             }
             if let name, !name.isEmpty { download = " download=\"" + escaped(name) + "\"" }
         }
-        result = result.replacingOccurrences(of: "src=\"\(escapedAddress)\"", with: "src=\"\(data)\"")
-        result = result.replacingOccurrences(of: "href=\"\(escapedAddress)\"", with: "href=\"\(data)\"" + download)
+        embedded[escapedAddress] = (data, download)
     }
-    return result
+    guard !embedded.isEmpty else { return result }
+    // Egy menetben: a találatok közti szöveg változatlanul, a beágyazott címek helyén a data URL (href-nél a letöltési névvel).
+    var output = ""
+    output.reserveCapacity(source.length + embedded.values.reduce(0) { $0 + $1.data.utf8.count })
+    var position = 0
+    for match in matches {
+        let address = source.substring(with: match.range(at: 2))
+        guard let item = embedded[address] else { continue }
+        output += source.substring(with: NSRange(location: position, length: match.range.location - position))
+        let attribute = source.substring(with: match.range(at: 1))
+        output += attribute + "=\"" + item.data + "\"" + (attribute == "href" ? item.download : "")
+        position = match.range.location + match.range.length
+    }
+    output += source.substring(from: position)
+    return output
 }
 
 private func siteMode(_ req: Request) -> String? {

@@ -209,10 +209,15 @@ maszkja; a többi effekt a rajz kódjával együtt működik), 7. (minden téma 
 - Swift: `GET /api/box-svg/…` (a `StaticBoxes` rajza), tartalmi kulcs, `ETag`, darab-gyorsítótár.
 - Szerkesztő: `contentRest = "html"` (élő HTML) ↔ `"img"` (szerver képe, élő HTML csak szerkesztéskor / görgetéskor).
 - Mérés mindkettővel; összevetés az exporttal (képi eltérés tűréssel).
+- Állapot (2026-11-29): a végpont (`/api/box-svg`, ETag, darab-gyorsítótár) és a szerkesztő kapcsolója (`contentRest`) kész,
+  mindkét rajzolóval működik; képi eltérés mérve (`chrome-visual.mjs`); sebességmérés a 7. fázisban. Részletek: `PERF.md`.
 
 ### 4. fázis – export
 
 - A darab-gyorsítótár az exportban és az előnézetben (8.); export- és előnézetidő mérése régi ↔ új.
+- Állapot (2026-11-29): az export lassúságának valódi oka a képek beágyazása volt (címenként a teljes szöveg cseréje) –
+  egymenetesre átírva `p1000`: 18,3 → 2,7 mp. A darab-gyorsítótár a doboz-rajz végpontot szolgálja; az export és az előnézet
+  még nem ebből áll össze (nyitott, a nyereség a terv szerint kicsi).
 
 ### 5. fázis – új megtekintő JS nélkül (7. pont, két változat) – **elhalasztva (2026-11-29)**
 

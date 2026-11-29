@@ -1,4 +1,5 @@
 import Foundation
+import Crypto
 import ThinkTrack
 #if canImport(FoundationXML)
 import FoundationXML
@@ -1011,6 +1012,9 @@ package final class WorksheetStore: @unchecked Sendable {
     package var dataDirectoryPath: String { root.path }
     package let testMode: Bool
     private var testerCount = 0
+    /// Dobozok önálló rajzainak gyorsítótára (boxDrawing), tartalmi kulcs szerint.
+    private var boxDrawings: [String: String] = [:]
+    private var boxDrawingOrder: [String] = []
 
     package func nextTester() -> String {
         lock.withLock { testerCount += 1; return "Tester" + String(testerCount) }
@@ -1528,6 +1532,43 @@ package final class WorksheetStore: @unchecked Sendable {
                                      sheet: sheet, url: url, metadata: ctx.local, path: path)
             try Data(svg.utf8).write(to: cache, options: .atomic)
             return .drawing(svg)
+        }
+    }
+
+    /// Egy doboz önálló rajza (docs/render-plan.md 5. pont): a lap rajzolója csak ezzel a dobozzal (grafikonnál az
+    /// adatforrásával és az adatvonalával), a doboz saját területére vágva, átlátszó háttérrel. A szerkesztő a tartalmas
+    /// dobozok (táblázat, szöveg-, kód-, CSV-fájl, grafikon) nyugalmi képeként teszi ki; ugyanaz a rajz, mint az exportban.
+    /// `tag`: a rajz tartalmi kulcsa (a doboz tulajdonságai, a fájl szövege, a megjelenés, a mód) – ETag és a
+    /// darab-gyorsítótár kulcsa; a változatlan doboz nem rajzolódik újra.
+    package func boxDrawing(_ path: WorksheetPath, node id: String, user: User?, unlocks: Set<String> = [], mode: String? = nil) throws -> (svg: String, tag: String) {
+        try lock.withLock {
+            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            let url = try worksheetURL(path)
+            let ctx = try context(path)
+            try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
+            let sheet = resolvedFileNames(try read(url), metadata: ctx.local, at: path, project: ctx.project)
+            guard let node = sheet.nodes.first(where: { $0.id == id }) else { throw Abort(.notFound) }
+            var piece = sheet
+            // Grafikon: az adatforrás a hozzá kötött doboz (a vonal jelöli ki), ezért a vonalai és a túlsó végük is kell.
+            piece.edges = node.type == "chart" ? sheet.edges.filter { $0.origin.node == id || $0.target.node == id } : []
+            let kept = Set(piece.edges.flatMap { [$0.origin.node, $0.target.node].compactMap { $0 } } + [id])
+            piece.nodes = sheet.nodes.filter { kept.contains($0.id) }
+            piece.text = nil
+            let texts = textContents(piece, url: url, metadata: ctx.local, project: path)
+            // Tartalmi kulcs: a megmaradt dobozok és vonalak, a fájlszövegek, a megjelenés, a mód és a témák betöltési ideje.
+            var hasher = SHA256()
+            hasher.update(data: (try? JSONEncoder().encode(piece)) ?? Data())
+            for key in texts.keys.sorted() { hasher.update(data: Data((key + "\u{0}" + (texts[key] ?? "") + "\u{0}").utf8)) }
+            hasher.update(data: Data("\(mode ?? "")|\(Themes.loadedAt.timeIntervalSince1970)".utf8))
+            let tag = hasher.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
+            if let cached = boxDrawings[tag] { return (cached, tag) }
+            let frame = (x: node.position.x - node.width / 2, y: node.position.y - node.height / 2, width: max(1, node.width), height: max(1, node.height))
+            let svg = boardSVG(piece, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, frame: frame, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+            // Darab-gyorsítótár: legfeljebb 256 rajz, a legrégebbi esik ki.
+            if boxDrawingOrder.count >= 256 { boxDrawings[boxDrawingOrder.removeFirst()] = nil }
+            boxDrawings[tag] = svg
+            boxDrawingOrder.append(tag)
+            return (svg, tag)
         }
     }
 

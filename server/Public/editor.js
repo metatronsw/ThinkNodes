@@ -48,7 +48,7 @@ const timed = (name, run) => window.__perf ? window.__perf.time(name, run) : run
 // Teszt ág: üresjárati mérés Safariban (Public/bench-idle.js, Tests/Perf/safari-idle.py).
 if (new URLSearchParams(location.search).has("bench")) import("./bench-idle.js");
 // A `?tnPerf=<JSON>` címparaméter felülírja a localStorage értékeit (a mérőszkriptek így választanak rajzolót és változatot).
-const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, grid: "draw", layer: "wrapper", coalesce: true, pause: true, sharp: true, lift: true, overlay: "canvas", renderer: "svg",
+const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, grid: "draw", layer: "wrapper", coalesce: true, pause: true, sharp: true, lift: true, overlay: "canvas", renderer: "svg", contentRest: "html",
   ...(() => { try { return JSON.parse(localStorage.getItem("tnPerf") || "{}"); } catch { return {}; } })(),
   ...(() => { try { return JSON.parse(new URLSearchParams(location.search).get("tnPerf") || "{}"); } catch { return {}; } })()};
 // Rajzoló (docs/render-plan.md 2. fázis): "svg" – egy nagy vászon-SVG (régi, alap); "dom" – világkonténer, dobozonként
@@ -5763,7 +5763,7 @@ createApp({
         height: node.height + (comment ? belowSpace : 0)}, [
         h("div", {class: "node-file-stack", style: {color: paint(node.textColor, 1)}}, [
           h("div", {class: "node-file node-chart-box", style: {height: node.height + "px", color: paint(node.textColor, 1)}},
-            [h("div", {class: "node-body"}, [renderChart(node)])]),
+            [h("div", {class: "node-body"}, [restingBox(node) ? restImage(node, String(board.value.revision ?? "")) : renderChart(node)])]),
           comment ? h("div", {class: "node-below"}, [comment]) : null,
         ]),
       ]);
@@ -6081,6 +6081,24 @@ createApp({
 
     // Fájlt tároló objektum (Rendering.swift fileBox): felül fájlnév, középen tartalom, alul megjegyzés.
     const fileNameSpace = 30, belowSpace = 400;
+    // Tartalmas doboz nyugalmi képe a szervertől (docs/render-plan.md 5. pont; perfOptions.contentRest = "img", alap:
+    // "html"): a szöveg-, kód-, CSV-, táblázatfájl és a grafikon tartalma nyugalomban egyetlen kép (`/api/box-svg`, a
+    // szerver ugyanazzal rajzolja, mint az exportot), élő HTML csak akkor, ha a dobozt valaki kijelölte vagy szerkeszti.
+    // A kép címe a doboz tartalmi kulcsát viszi (a helye nélkül): változatlan doboznál a böngésző a tárolt képet mutatja.
+    const restImages = perfOptions.contentRest === "img";
+    function restingBox(node) {
+      if (!restImages) return false;
+      const ui = nodeUiOf(node.id);
+      return !(ui.own || ui.single || ui.claimed || ui.editing || ui.texting || ui.resizing
+        || tableEdit.value?.id === node.id || textEdit.value === node.id || nameEdit.value === node.id);
+    }
+    function restImage(node, extra = "") {
+      const text = JSON.stringify({...node, position: undefined}) + "|" + JSON.stringify(board.value.appearance ?? null) + "|" + extra;
+      let key = 5381;
+      for (let i = 0; i < text.length; i++) key = (key * 33 ^ text.charCodeAt(i)) >>> 0;
+      return h("img", {key: "rest", class: "node-rest", alt: "", draggable: false,
+        src: "/api/box-svg/" + path + "?id=" + encodeURIComponent(node.id) + "&mode=" + mode.value + "&v=" + key.toString(36)});
+    }
     function renderFileBox(node, destination) {
       const file = node.file, root = rootType(node.type);
       let content;
@@ -6096,6 +6114,8 @@ createApp({
           h("small", {"data-audio-time": ""}, "0:00"),
           h("small", {"data-audio-status": "", role: "status"}),
         ]);
+      } else if (root === "text" && !fittedTable(node) && restingBox(node)) {
+        content = restImage(node);
       } else if (root === "text") {
         content = h("div", {class: "node-note", style: {fontSize: (node.fontSize ?? 13) + "px"},
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),

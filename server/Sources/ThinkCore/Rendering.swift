@@ -71,7 +71,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=127"></script>
+                <script type="module" src="/editor.js?v=128"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -82,7 +82,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
           \(live)
-          <link rel="stylesheet" href="/app.css?v=100">
+          <link rel="stylesheet" href="/app.css?v=101">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -1831,10 +1831,12 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
         """
 }
 
+/// `frame`: a kép területe a munkalap koordinátáiban (egy doboz önálló rajzához, WorksheetStore.boxDrawing); ilyenkor a
+/// vászon háttere és rácsa nem rajzolódik (átlátszó), a kép pontosan ezt a területet mutatja.
 package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
-              mode: String? = nil, fileText: (Idea) -> String? = { _ in nil }) -> String {
+              mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, fileText: (Idea) -> String? = { _ in nil }) -> String {
     let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
-                                    fileText: fileText).svg
+                                    frame: frame, fileText: fileText).svg
     return noteBase == nil ? inlineIcons(svg) : svg
 }
 
@@ -1844,6 +1846,7 @@ package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: Str
 /// `linkBase`: a lap mappájának címe (`WorksheetPath.folderURL`), ehhez viszonyulnak a relatív laplinkek; nélküle a
 /// `noteBase` / `assetBase` (a mappa főlapjánál ugyanaz).
 package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
+                           frame: (x: Double, y: Double, width: Double, height: Double)? = nil,
                            fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false) -> (svg: String, tooltipNodes: [Idea]) {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
@@ -2288,8 +2291,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
     if bounds.minX > bounds.maxX { bounds = (-360, -240, 360, 240) }
     // Legalább 720 × 480-as kép, a tartalom közepére igazítva.
     let centerX = (bounds.minX + bounds.maxX) / 2, centerY = (bounds.minY + bounds.maxY) / 2
-    let spanX = max(720, bounds.maxX - bounds.minX), spanY = max(480, bounds.maxY - bounds.minY)
-    let originX = centerX - spanX / 2, originY = centerY - spanY / 2
+    // Megadott keretnél (egy doboz önálló rajza) a kép területe a keret.
+    let spanX = frame?.width ?? max(720, bounds.maxX - bounds.minX), spanY = frame?.height ?? max(480, bounds.maxY - bounds.minY)
+    let originX = frame?.x ?? centerX - spanX / 2, originY = frame?.y ?? centerY - spanY / 2
     let width = number(spanX)
     let height = number(spanY)
     let step = board.gridSpacing ?? 32
@@ -2354,8 +2358,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         <svg xmlns="http://www.w3.org/2000/svg" class="canvas passive-canvas"\(liquid ? " data-effects=\"liquid\" style=\"--fx-accent: \(liquidAccent(board, 4))\"" : "") role="\(noteBase == nil ? "img" : "group")" aria-label="\(escaped(board.title))" width="\(width)" height="\(height)" viewBox="\(number(originX)) \(number(originY)) \(width) \(height)">
           \(noteBase == nil ? "<title>\(escaped(board.title))</title>" : "")
           <defs>\(textureDefinitions(graphics, dark: darkBackground(board)))\(definitions.joined())\(grid)\(glassDefinitions)\(canvasFills)</defs>
-          \(canvasArt)
-          \(grid.isEmpty ? "" : backdrop("url(#draft-grid)"))
+          \(frame == nil ? canvasArt : "")
+          \(grid.isEmpty || frame != nil ? "" : backdrop("url(#draft-grid)"))
           \(scene.joined(separator: "\n"))
         </svg>
         """

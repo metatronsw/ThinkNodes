@@ -5,6 +5,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Rajzolási terv, 3–4. fázis – nyugalmi képek, export (2026-11-29, `render-v2` ág)
+* A szerver képe a táblázatoknál láthatóan eltér az élő HTML-től (sormagasság, tördelés; a táblázatos képrészek 20–32%-a más): elfogadható-e nyugalmi képként, a felhasználó dönt (`contentRest`, alapból ki).
+- Nyugalmi képnél a doboz mentett görgetési helyzete és a kijelöléskori váltás (kép → élő HTML) villanása nincs ellenőrizve; a „Tartalom a dobozhoz” táblázat mindig élő.
+- A grafikon nyugalmi képéhez a szerver az adatforrás dobozát is kirajzolja (a képen kívülre esik, de a válaszban benne van); a grafikon képe minden mentés után újra letöltődik (a címe a lap revízióját viszi).
+- Az export és az előnézet még nem a darab-gyorsítótárból áll össze; a letöltött SVG-be a képek kétszer kerülnek (megjelenítés + letöltési link: `p300` 18 MB, `p1000` 37 MB).
+
 ### Rajzolási terv, 2. fázis – az új („dom”) rajzoló (2026-11-29, `render-v2` ág, kapcsoló: `?tnPerf={"renderer":"dom"}`)
 + Safariban nincs kipróbálva (a vezérelt ablak takarva volt): kirajzolás, kattintás a dobozokra (az SVG-k levágó dobozai), pásztázás / nagyítás, húzás, táblázat és szövegfájl szerkesztése.
 + Hiteles mérés nincs (csak tájékoztató, egyfutásos próbák a `PERF.md`-ben); a 7. fázis mérése előtt szólni kell.

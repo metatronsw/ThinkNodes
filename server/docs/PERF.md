@@ -37,6 +37,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome.mjs` | valódi Chrome külön profillal, CDP, CPU és memória a folyamatfán; közös bemenet (egér, görgő, billentyű), ráközelítés (`zoomAt`, `focusNode`), rögzített szakasz (`recorded`) | a Chrome helye (`TN_CHROME`) vagy a CDP változik |
 | `chrome-trace.mjs LAP [?query] [mp] [idle\|pan\|zoom] [nagyítás]` | hol megy el az idő: az események saját ideje szálanként (főszál: stílus, festés, **újrarétegezés**; raszter, kompozitor) | a Chrome nyomkövetési eseménynevei változnak |
 | `chrome-layers.mjs LAP [?query]` | kompozitor-rétegek száma és a legnagyobb rétegek nyugalomban és kijelölés után | a CDP `LayerTree` változik |
+| `chrome-visual.mjs [LAP ...]` | képi összevetés két beállítás között (alapból régi ↔ új rajzoló; `TN_A` / `TN_B`: tetszőleges `tnPerf`): az eltérő képpontok aránya és helye | – |
 | `chrome-load.mjs` | betöltés hidegen és melegen: első kép, a dobozok megjelenése, kattintható állapot, átvitt adat, kérések; memória, DOM-elemszám | – |
 | `chrome-zoom.mjs` | görgős, lassú, gyors nagyítás és a nagyítás vége (az utolsó görgőesemény utáni leghosszabb képkocka) | a nagyítás nem görgő a vászon üres pontján |
 | `chrome-drag.mjs` | egy doboz, téglalapos kijelölés, csoport, konténer húzása (indulás és elengedés késése külön); Alt / Ctrl lenyomása; vonalvég áthúzása; új vonal (Ctrl + húzás) | változnak a gesztusok (útmutató) vagy a `recorder.js` segédei |
@@ -140,6 +141,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `renderer` | `"svg"` | `"dom"`: az új rajzoló (render-plan 2. fázis): világkonténer, dobozonként külön SVG-elem a saját helyén, vonalrétegek; a nézetet és a húzott dobozt a grafikus kártya mozgatja. Kísérleti; lásd „Az új („dom”) rajzoló”. |
 | `steady` | `true` | (`dom`) `false`: a rétegek transzformja közvetlen stílusírással (Chrome-ban képkockánként újrarétegezés). |
 | `cull` | `true` | (`dom`) `false`: a képernyőtől távoli dobozok is rajzolódnak. |
+| `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
 | `sharp` | `true` | `false`: 100% fölötti nagyításnál is megmarad az előre raszterizált réteg (gyorsabb mozdulatindítás, de a táblázat / CSV / szövegfájl életlen). |
 
 A régi viselkedéshez legközelebb: `{"rest":false,"layer":"svg","shield":false,"moving":"all","grid":"separate","coalesce":false,"pause":false}`
@@ -473,4 +475,23 @@ nagyítás, fps; a régi rajzoló oszlopa a `p1000`-nél az alapmérés:
 - A húzott doboz a mozdulat alatt a helyén marad a rétegsorrendben, a hozzá kötött mozgó vonalak a dobozok fölé kerülnek;
   a mozgó vonal felirata a mozdulat végéig nem látszik.
 - Más felhasználó élő mozgatása (`motions`) a doboz csoportjának transzformját írja: képkockánként újrarétegez.
+
+## Tartalmas dobozok nyugalmi képe és az export – 2026-11-29 (render-plan 3. és 4. fázis)
+
+**Végpont:** `GET /api/box-svg/<lap>?id=<doboz>[&mode=…]` – a doboz önálló rajza a saját területén, átlátszó háttérrel, ugyanazzal a
+rajzolóval, mint az export (`WorksheetStore.boxDrawing`, `boardSVG(frame:)`). `ETag` = tartalmi kulcs (a doboz, grafikonnál az
+adatforrása és vonala, a fájl szövege, megjelenés, mód); változatlan doboznál `304`. Darab-gyorsítótár a memóriában (256 rajz).
+Helyi idők (release, `p300`): 200 × 12-es táblázat első rajza 71 ms (14 KB), szövegfájl 16 ms; gyorsítótárból 5 ms.
+
+**Szerkesztő:** `contentRest = "img"` – a doboz tartalma nyugalomban `<img>`; kijelöléskor (bárki), szerkesztéskor élő HTML.
+`p300`: a DOM elemszáma nyugalomban 9995 → 5083 (a nagy táblázat 2400 cellája csak kijelölve épül fel). Mindkét rajzolóval működik.
+
+**Képi eltérés** élő HTML ↔ szerver képe (`TN_A='{"contentRest":"html"}' TN_B='{"contentRest":"img"}' chrome-visual.mjs`): az eltérő
+képpontok aránya `tabla` 4,0%, `p300` 1,3%, `tema-4` 1,7%; a táblázatos képrészekben 20–32% (sormagasság, tördelés, betűszélesség –
+a szerver saját szövegmérése). A régi ↔ új rajzoló között ugyanez 0,1–1,2% (csak a szöveg élsimítása). A változatok közti döntés
+a 7. fázis mérése után.
+
+**Export:** a letöltött SVG beágyazása (`selfContainedSVG`) címenként a teljes szöveget cserélte; egymenetesre átírva
+`/export/svg/p1000` 18,3 → 2,7 mp (37 MB), `/export/svg/p300` 7,2 → 1,3 mp (18 MB) – helyi, egyfutásos idők. Az export még nem a
+darab-gyorsítótárból áll össze (a terv szerint a nyereség kicsi); a képek kétszer kerülnek a fájlba (megjelenítés + letöltési link).
 

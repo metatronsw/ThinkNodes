@@ -1,3 +1,6 @@
+- 2026-11-29 · Rajzolási terv, 4. fázis: az SVG-letöltés beágyazása egymenetes (`p1000`: 18,3 → 2,7 mp).
+- 2026-11-29 · Rajzolási terv, 3. fázis: `/api/box-svg` végpont (egy doboz önálló rajza, ETag, darab-gyorsítótár) és a szerkesztő `contentRest: "img"` kapcsolója.
+- 2026-11-29 · Mérőeszköz: `chrome-visual.mjs` (képi összevetés két beállítás között), témánkénti próbalapok.
 - 2026-11-29 · Rajzolási terv, 2. fázis (kapcsoló mögött): új „dom” rajzoló – dobozonként külön SVG-elem, vonalrétegek, a nézetet és a húzott dobozt a grafikus kártya mozgatja, távoli dobozok kihagyása.
 - 2026-11-29 · A vonalon futó pötty animációja a szaggatás eltolásával megy (a Chrome-ban az `offset-distance` lépésenként a teljes lapot újrarétegezte); mindkét rajzolónál.
 - 2026-11-29 · A kijelölt vonal áttetsző sávjának maszkja a vonal területére szűkült (±200 000 egység helyett).
