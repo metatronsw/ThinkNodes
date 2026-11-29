@@ -5,6 +5,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Rajzolási terv, 7. fázis – végső mérés (2026-11-29, `render-v2` ág)
++ A végső, hiteles mérés (régi ↔ új rajzoló, élő HTML ↔ nyugalmi kép; Chrome és Safari) nem futott: mérés előtt szólni kell, a parancsok a `server/docs/render-plan.md` 7. fázisánál. Addig az új rajzoló és a nyugalmi kép kapcsoló mögött marad, alapból a régi működés él.
+* A mérés után döntendő: melyik rajzoló legyen az alap, kell-e a nyugalmi kép, és törölhető-e a vesztes változat kódja (engedélyköteles).
+- Eszközpróbán (egy futás, nem hiteles) az új rajzoló üresjárata a `LiquidGlass` lapon 40% körül volt (a régi szabály szerinti elvárás ≤ 25%): a mérésnél külön nézendő (a „ring” animáció lépésenként újrarétegez).
+
 ### Rajzolási terv, 6. fázis – Swift rajzmag (2026-11-29, `render-v2` ág)
 - A `ThinkRender` rajzolója közvetlenül SVG-szöveget ír: a jelenetleírás (rajzelemek) és az SVG-író nincs szétválasztva, natív (Core Graphics) rajzoló így még nem építhető rá.
 - A modul fordítása Swift 5.9-es manifesttel / Xcode 15 alatt nincs ellenőrizve (a 6.0.3-as eszközzel fordul); a `Public` mappa helyét a natív kliensnek a `RenderResources.publicDirectory`-n át kell megadnia.
