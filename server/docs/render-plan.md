@@ -236,30 +236,32 @@ Cél: a teljes vászon, böngészőben, JS nélkül, időnként frissülve, a le
 
 > Olvasd el a `server/docs/render-plan.md`-t (főleg a 9. és a 11. pontot), a `server/docs/PERF.md`-t, a
 > `server/docs/files-plan.md`-t és az `AGENTS.md`-t; nézd át a megváltozott szerveroldali fájlkezelés és lapmegjelenítés kódját.
-> Kezdd a 11. pont „Előkészítés” lépéseivel, majd a 0. fázissal. Minden fázis végén állj meg, jelents, és várj az
-> elfogadásomra.
+> Kezdd a 11. pont „Előkészítés” lépéseivel a `main` ágról, majd a 0. fázissal. Minden fázis végén állj meg, jelents,
+> és várj az elfogadásomra.
 
 ### Változott szerveroldali szabályok – kezdés előtt nézd át a kódot
 
-A terv írása óta (2026-11-29) a szerver fájlkezelése és lapmegjelenítése megváltozott, és a munka még folyik. A 0. fázis
-előtt át kell nézni, mert a mérőlapok címe, az előnézetek helye, az új végpontok (5. pont `/api/box-svg`, 7. pont új
-megtekintő) és a mérőeszközök címei erre épülnek.
+A terv írása közben a szerver fájl- és munkalapkezelése megváltozott; ez a munka lezárult, és a `files` ág beolvadt a
+`main`-be (`e8db999`, 2026-11-29). A 0. fázis előtt át kell nézni, mert a mérőlapok címe, az előnézetek helye, az új
+végpontok (5. pont `/api/box-svg`, 7. pont új megtekintő) és a mérőeszközök címei erre épülnek.
 
-- **Több lap egy mappában:** `server/docs/files-plan.md` (irányadó; a `75f00c2` commit üzenetében még szereplő
-  `index.thnode` helyett a döntés: főlap a projekt `.settings.json` `mainSheets` mezőjéből, különben a legrégebbi lap; a
-  régi `X/X.thnode` érvényes marad). Kód: `WorksheetPath(folder:sheet:main:)`, `WorksheetStore.sheetPath` (feloldó minden
-  útvonalon), `SheetLayout.swift`, `Server.swift`, `Model.swift`, `ProjectPackage.swift`.
-- **Címek:** főlap = a mappa címe, más lap = `mappa/Lapnev`, mappalista `?list`; a relatív laplink a lap mappájához
+- **Több lap egy mappában:** `server/docs/files-plan.md` (irányadó): főlap a projekt `.settings.json` `mainSheets`
+  mezőjéből, különben a legrégebbi lap; a régi `X/X.thnode` érvényes marad. Kód: `WorksheetPath` és
+  `WorksheetStore.sheetPath` / `exactSheetPath` (`Sources/ThinkCore/Model.swift`), `locate` és mappalista
+  (`Sources/ThinkCore/FolderFiles.swift`), `Sources/ThinkNodes/Server.swift`, `Sources/ThinkCore/ProjectPackage.swift`.
+  A régi `SheetLayout.swift` törölve (`7e9745c`).
+- **Címek:** minden lap címe `mappa/Lapnev` (a főlapé is); a mappa címe a főlapra irányít (303), mappalista `?list`, a
+  mentés csak a kifejezett lapcímet fogadja el (`exactSheetPath`, különben 409); a relatív laplink a lap mappájához
   viszonyul (`linkBase`, `data-folder`). Az új végpontok és a megtekintő ugyanezt a feloldót használják.
 - **Laponként tárolt adatok:** előnézet `.<lap>.preview*.svg/.webp`, verziók `.version/<lap>/`, csevegés
   `.<lap>.chat.jsonl` – a 8. pont darab-gyorsítótára is laponként.
 - **Vászon és fájl leválasztva:** a `reconcile` nem vesz fel dobozt, a doboz törlése nem viszi lomtárba a fájlt.
 - **Markdown a szerveren:** a doboz szövegének blokkjai `POST /api/text/canvas` (cmark-gfm); a JS-oldali markdown-pár
   megszűnt – az ikerkód listája ennyivel rövidebb. NeonGlow téma törölve.
-- **Folyamatban lévő munka:** a `files-plan.md` 3–6. szakasza nyitott, és lehet commitolatlan változás a munkafában
-  (`git status`). A `render-baseline` címke és a `render-v2` ág csak akkor készüljön, ha ez lezárult vagy a felhasználó
-  másként dönt; más feladat változását ne commitold ebben a munkában.
-- Ellenőrizd: a `Tests/Perf` szkriptjei (`/edit/<lap>` címek, `make-data.mjs` mappaszerkezete) a mostani címzéssel működnek-e.
+- **Munkafa:** a `render-baseline` címke és a `render-v2` ág előtt a `git status` legyen tiszta; ha nem az, kérdezz,
+  és más feladat változását ne commitold ebben a munkában.
+- Ellenőrizd: a `Tests/Perf` szkriptjei (`/edit/<lap>` címek – a főlapnál a 303-as átirányítás –, `make-data.mjs`
+  mappaszerkezete) a mostani címzéssel működnek-e.
 
 ### Rögzített szabályok (minden fázisra)
 
@@ -276,13 +278,11 @@ megtekintő) és a mérőeszközök címei erre épülnek.
 
 ```bash
 cd /Users/Metatron/X-Code/ThinkNodes
+git switch main
 git status --short
 ```
 
-```bash
-git add server/docs/render-plan.md && git commit -m "Rajzolási terv (server/docs/render-plan.md)"
-```
-(csak a felhasználó engedélyével; az üzenet végén a társszerző sora)
+(A `render-plan.md` már commitolva van a `main`-en; ha a `git status` nem tiszta, kérdezz, mielőtt továbblépsz.)
 
 ```bash
 git tag render-baseline
