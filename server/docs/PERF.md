@@ -133,6 +133,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `coalesce` | `true` | `false`: minden egérmozdulat külön feldolgozva (régi). |
 | `pause` | `true` | `false`: az animációk mozgás közben is futnak (régi). |
 | `lift` | `true` | Konténer húzása (legalább 4 tagú csoport): alapból drága témában (Liquid Glass, üveg) húzási réteg, egyébként a tartalom DOM-transzformmal mozog. `"layer"`: mindig húzási réteg; `"dom"`: mindig DOM-transzform; `false`: minden képkockán a modellben mozog, és minden gyermek újrarajzolódik (régi). |
+| `overlay` | `"canvas"` | A többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a lézer canvasa, `laser.js addPainter`). `"svg"`: a vászon-SVG-ben (régi; minden mozdulatuk a vászon festését váltja ki). |
 | `sharp` | `true` | `false`: 100% fölötti nagyításnál is megmarad az előre raszterizált réteg (gyorsabb mozdulatindítás, de a táblázat / CSV / szövegfájl életlen). |
 
 A régi viselkedéshez legközelebb: `{"rest":false,"layer":"svg","shield":false,"moving":"all","grid":"separate","coalesce":false,"pause":false}`
@@ -400,4 +401,15 @@ Megfigyelések:
 - Az „Animációk leállítása” melletti üresjárati értékek (23–68%) **nem hitelesek**: a mérő a változat újratöltése közben mért
   (az eszköz javítva, a mérés megismétlendő).
 - Eszközpróba közben (nem hiteles mérés): a `p1000` SVG-exportja ~18 mp és 37 MB.
+
+## Egérmutatók és kijelölő téglalap: SVG helyett canvas – 2026-11-29 (render-plan 1. fázis)
+
+- A többiek egérmutatói (`mouse.js`) és a téglalapos kijelölés kerete (`editor.js`) a lézer canvasára kerültek (`laser.js addPainter`:
+  a canvas csak akkor kap háttértárat és képkockát, ha van rajzolnivaló). Kapcsoló: `overlay` (fent).
+- Működési próba valódi Chrome-ban (LiquidGlass lap, két böngésző): a kép a régivel egyezik (név, avatar, csak avatar; folytonos és
+  szaggatott keret); canvas-módban a vászon-SVG-ben nincs kurzor- és keretelem, a nézetréteg (`ViewLayer`) a téglalap húzása közben
+  egyszer sem rajzolódik újra (SVG-módban egérmozdulatonként egyszer: 20 mozdulat → 20). A megtekintő (`viewer.js`) változatlanul
+  SVG-jelölőket használ.
+- **Mérés nincs** (a felhasználó döntésére elhalasztva): pótlandó `bench-all.mjs f1` és `'?tnPerf={"overlay":"svg"}'` összevetésével
+  (`drag.rectangle`); a másik résztvevő kurzorának hatására nincs forgatókönyv a Chrome-készletben (Safarira: `perf.py --only peers` + `peer.js`).
 

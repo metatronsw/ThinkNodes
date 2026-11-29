@@ -2,7 +2,8 @@
 
 Állapot (2026-11-29): **végrehajtás alatt a `render-v2` ágon.** Előkészítés kész (`render-baseline` címke a `main`-en); a 0. fázis
 mérőkészlete kész, **az alapmérés részleges** (Chrome: `p300`, `p1000`; a többi és a Safari a felhasználó döntésére elhalasztva –
-`PERF.md` „Új rajzolás – alapmérés”); az 1. fázis következik. Mérés előtt szólni kell, hogy a felhasználó leállíthassa a többi folyamatot.
+`PERF.md` „Új rajzolás – alapmérés”); **az 1. fázis kész** (egérmutatók és kijelölő téglalap canvason, kapcsoló: `tnPerf.overlay`;
+mérése elhalasztva), elfogadásra vár; utána a 2. fázis. Mérés előtt szólni kell, hogy a felhasználó leállíthassa a többi folyamatot.
 Lépések és parancsok: **11. pont**. Mérések: `PERF.md`; WebGL / natív felmérés: `FUTURE.md`.
 
 **Módosítás (2026-11-29, a felhasználó döntése): a megtekintő rendszer most teljesen kimarad.** A lap oldala (`/mappa/Lapnev`)
@@ -177,6 +178,9 @@ Cél: a teljes vászon, böngészőben, JS nélkül, időnként frissülve, a le
 ### 1. fázis – gyors, független javítás
 
 - Egérmutatók és téglalapos kijelölés canvasra (a lézer mintájára). Mérés.
+- Állapot (2026-11-29): kész. A lézer canvasa festőket fogad (`laser.js addPainter`); erre rajzol a `mouse.js` (`paintOn`) és a
+  kijelölő téglalap (`editor.js`). Régi út: `tnPerf.overlay = "svg"`; a megtekintő változatlan. Működési próba Chrome-ban kész,
+  a mérés és a Safari-ellenőrzés elhalasztva (`PERF.md`, `BUGS.md`).
 
 ### 2. fázis – új szerkesztő-vászon (4. pont)
 

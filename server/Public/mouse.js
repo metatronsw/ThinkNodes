@@ -3,11 +3,65 @@ import {screenMatrix} from "./screen-matrix.js";
 
 // The layer's coordinate system is the worksheet, including the editor's pan and zoom. The markers keep their
 // screen size (counter-scaled by the zoom), so the name or avatar beside them stays readable at any zoom level.
+// Két rajzolási mód: SVG-jelölők a munkalap rétegében (megtekintő; a szerkesztőben `tnPerf.overlay = "svg"`), vagy
+// `paintOn(host)` után a vászon fölötti canvasra (laser.js `addPainter`). A szerkesztő vászon-SVG-jében minden
+// kurzormozdulat (másodpercenként ~20 üzenet résztvevőnként) az egész vászon festését és rétegezését váltotta ki; a
+// canvasra rajzolt mutató nem ér a vászonhoz.
 export function sharedMouse(send) {
   const ns = "http://www.w3.org/2000/svg";
+  // SVG-módban a jelölő elemek, canvas-módban {point, peer} leírók, küldőnként.
   const cursors = new Map();
-  let layer, root, enabled = false, pending, timer, listeners, modeList = null;
+  let layer, root, enabled = false, pending, timer, listeners, modeList = null, host = null;
   let labelMode = cursorLabelMode();
+  // --- Canvas-mód ---
+  const ARROW = typeof Path2D === "function" ? new Path2D("M0 0L4 18L8 12L15 10Z") : null;
+  // Avatar képként: az ikonkészlet szimbóluma önálló SVG-ként, a felhasználó színével és fehér szegéllyel (blob: a CSP engedi).
+  const avatars = new Map();
+  function avatarImage(avatar, color) {
+    const tint = /^[#\w(),.% -]+$/.test(color ?? "") ? color : "#4168e9", key = (avatar || 1) + "|" + tint;
+    let entry = avatars.get(key);
+    if (entry) return entry.ready ? entry.image : null;
+    avatars.set(key, entry = {image: new Image(), ready: false});
+    fetch("/icons/avatar-" + (avatar || 1) + ".svg").then(response => response.ok ? response.text() : Promise.reject()).then(text => {
+      const inner = text.slice(text.indexOf(">", text.indexOf("<svg")) + 1, text.lastIndexOf("</svg>"));
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="72" height="72" fill="' + tint +
+        '" stroke="white" stroke-width="3" paint-order="stroke" stroke-linejoin="round">' + inner + "</svg>";
+      entry.image.onload = () => { entry.ready = true; host?.invalidate(); };
+      entry.image.src = URL.createObjectURL(new Blob([svg], {type: "image/svg+xml"}));
+    }).catch(() => {});
+    return null;
+  }
+  function paint(context, {matrix, ratio, left, top}) {
+    const only = labelMode === "avatar-only";
+    for (const {point, peer} of cursors.values()) {
+      // A mutató a képernyőn állandó méretű: a hegye a munkalap pontjának képernyőhelyén van.
+      const x = matrix.a * point.x + matrix.c * point.y + matrix.e - left, y = matrix.b * point.x + matrix.d * point.y + matrix.f - top;
+      context.setTransform(ratio, 0, 0, ratio, ratio * x, ratio * y);
+      if (!only && ARROW) {
+        context.fillStyle = peer.color; context.fill(ARROW);
+        context.strokeStyle = "white"; context.lineWidth = 1; context.stroke(ARROW);
+      }
+      if (labelMode === "avatar" || only) {
+        const image = avatarImage(peer.avatar, peer.color);
+        if (image) context.drawImage(image, only ? -3 : 11, only ? -3 : 13, only ? 24 : 20, only ? 24 : 20);
+      } else if (peer.name) {
+        context.font = "650 11px system-ui, sans-serif";
+        const width = Math.ceil(context.measureText(peer.name).width) + 12;
+        context.fillStyle = peer.color;
+        context.beginPath();
+        if (context.roundRect) context.roundRect(13, 16, width, 17, 4); else context.rect(13, 16, width, 17);
+        context.fill();
+        context.fillStyle = "white";
+        context.fillText(peer.name, 19, 28);
+      }
+    }
+    return false;
+  }
+  // A mutatók ezentúl a `host` canvasára rajzolódnak (laser.js `addPainter`); a kötés (bind) előtt hívandó.
+  function paintOn(target) {
+    host = target;
+    host.addPainter({active: () => cursors.size > 0, paint});
+  }
   function hide() {
     clearTimeout(timer);
     timer = undefined;
@@ -53,6 +107,13 @@ export function sharedMouse(send) {
     marker.append(group);
   }
   function receive(frame) {
+    if (host) {
+      if (!frame) cursors.clear();
+      else if (!frame.point) cursors.delete(frame.cursor);
+      else cursors.set(frame.cursor, {point: frame.point, peer: {name: frame.name ?? "", avatar: frame.avatar, color: frame.color || "#4168e9"}});
+      host.invalidate();
+      return;
+    }
     if (!frame) {
       cursors.clear();
       layer?.replaceChildren();
@@ -85,6 +146,7 @@ export function sharedMouse(send) {
   }
   // A nézet (nagyítás) változásakor a kurzorok mérete a képernyőn változatlan marad.
   function rescale() {
+    if (host) { host.invalidate(); return; }
     const scale = screenScale();
     for (const marker of cursors.values()) place(marker, scale);
   }
@@ -116,7 +178,7 @@ export function sharedMouse(send) {
       option.addEventListener("click", () => {
         labelMode = mode;
         setCursorLabelMode(mode);
-        for (const marker of cursors.values()) label(marker);
+        if (host) host.invalidate(); else for (const marker of cursors.values()) label(marker);
         closeModes();
       });
       list.append(option);
@@ -140,8 +202,11 @@ export function sharedMouse(send) {
     layer.setAttribute("pointer-events", "none");
     layer.setAttribute("aria-hidden", "true");
     parent.append(layer);
-    layer.append(...cursors.values());
-    for (const marker of cursors.values()) label(marker);
+    // Canvas-módban a réteg csak a saját mutató helyének átszámításához kell (képernyő → munkalap).
+    if (!host) {
+      layer.append(...cursors.values());
+      for (const marker of cursors.values()) label(marker);
+    }
     rescale();
     if (!controls) return;
     const button = document.createElement("button");
@@ -192,5 +257,5 @@ export function sharedMouse(send) {
     document.addEventListener("visibilitychange", () => { if (document.hidden) hide(); }, options);
     window.addEventListener("pagehide", hide, options);
   }
-  return {bind, receive, rescale, stop() { hide(); closeModes(); listeners?.abort(); receive(null); }};
+  return {bind, receive, rescale, paintOn, stop() { hide(); closeModes(); listeners?.abort(); receive(null); }};
 }

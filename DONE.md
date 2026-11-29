@@ -1,3 +1,4 @@
+- 2026-11-29 · Rajzolási terv, 1. fázis: a többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a vászon-SVG nem festődik újra); a régi út `tnPerf.overlay = "svg"` kapcsolóval megmaradt.
 - 2026-11-29 · Rajzolási terv, 0. fázis: részleges alapmérés Chrome-ban (`p300`, `p1000`) a `PERF.md`-ben; a futtató rövidítve (2 futás, 4 lap, 12 húzás, `TN_KEEP`).
 - 2026-11-29 · Javítva: a szerver leállt (SIGPIPE), ha a főoldali kártyakép készítésekor az `rsvg-convert` korán kilépett (nagy, beágyazott képekkel teli előnézet); a szerver a SIGPIPE-ot figyelmen kívül hagyja.
 - 2026-11-29 · Javítva: 10 MB fölötti előnézetből nem készült kártyakép (a librsvg XML-korlátja); az `rsvg-convert` `--unlimited` kapcsolóval fut.

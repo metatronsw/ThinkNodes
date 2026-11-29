@@ -6,8 +6,8 @@ import {hasTrait, rootType, traits, typeLabel} from "./node-types.js";
 import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
-import {sharedMouse} from "./mouse.js";
-import {sharedLaser} from "./laser.js?v=3";
+import {sharedMouse} from "./mouse.js?v=2";
+import {sharedLaser} from "./laser.js?v=4";
 import {csvFromReader, csvToReader} from "./csv-scroll.js";
 import {sharedChat} from "./chat.js?v=3";
 import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=2";
@@ -48,7 +48,7 @@ const timed = (name, run) => window.__perf ? window.__perf.time(name, run) : run
 // Teszt ág: üresjárati mérés Safariban (Public/bench-idle.js, Tests/Perf/safari-idle.py).
 if (new URLSearchParams(location.search).has("bench")) import("./bench-idle.js");
 // A `?tnPerf=<JSON>` címparaméter felülírja a localStorage értékeit (a mérőszkriptek így választanak rajzolót és változatot).
-const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, grid: "draw", layer: "wrapper", coalesce: true, pause: true, sharp: true, lift: true,
+const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, grid: "draw", layer: "wrapper", coalesce: true, pause: true, sharp: true, lift: true, overlay: "canvas",
   ...(() => { try { return JSON.parse(localStorage.getItem("tnPerf") || "{}"); } catch { return {}; } })(),
   ...(() => { try { return JSON.parse(new URLSearchParams(location.search).get("tnPerf") || "{}"); } catch { return {}; } })()};
 const {cloneVNode, createApp, computed, getCurrentInstance, h, markRaw, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, shallowRef, toRaw, watch, watchEffect} = window.Vue;
@@ -1489,6 +1489,10 @@ createApp({
 
     const mouse = sharedMouse(point => live.cursor(point));
     const laser = sharedLaser(frame => live.laser(frame), () => peers.value.find(p => p.mine)?.color);
+    // Ideiglenes rajz a vászon fölötti canvason (perfOptions.overlay = "canvas", alap; "svg": a vászon-SVG-ben, régi):
+    // a többiek egérmutatói és a kijelölő téglalap. A vászon-SVG-ben minden változásuk a vászon festését váltotta ki.
+    const overlayCanvas = perfOptions.overlay !== "svg";
+    if (overlayCanvas) mouse.paintOn(laser);
     // Aki kilépett a munkalapról, annak a rajza (lézer, filc) a többieknél eltűnik.
     watch(peers, list => laser.retain(list.map(p => p.id)));
     // Csevegés: csak bejelentkezett felhasználónak (chat.js).
@@ -3654,6 +3658,24 @@ createApp({
 
     // Húzás közben a téglalapba eső objektumok már kiemelve látszanak.
     const marqueeHits = computed(() => gesture.value?.type === "rectangle" ? rectangleMembers(gesture.value) : null);
+    // A kijelölő téglalap a vászon fölötti canvasra rajzolódik (a munkalap koordinátáiban; a keret a képernyőn 1 képpont,
+    // érintéses kijelölésnél szaggatott), így húzás közben a vászon-SVG és a ViewLayer nem változik.
+    if (overlayCanvas) {
+      let marquee = null;
+      laser.addPainter({active: () => !!marquee, paint(context, {scale}) {
+        context.fillStyle = "#4168e922";
+        context.fillRect(marquee.x, marquee.y, marquee.width, marquee.height);
+        context.strokeStyle = "#4168e9";
+        context.lineWidth = 1 / scale;
+        context.setLineDash(marquee.touching ? [6 / scale, 4 / scale] : []);
+        context.strokeRect(marquee.x, marquee.y, marquee.width, marquee.height);
+        return false;
+      }});
+      watch(() => {
+        const drag = gesture.value;
+        return drag?.type === "rectangle" ? {...rectangle(drag.initial, drag.point), touching: rectangleTouches(drag)} : null;
+      }, value => { marquee = value; laser.invalidate(); });
+    }
 
     // A saját kijelölés színe: a felhasználó színe (ha a munkamenetben van), különben a témabeli kijelölési szín.
     // Számított érték: a jelenlévők listájának frissülése (ugyanazzal a színnel) nem rajzol újra semmit.
@@ -6640,7 +6662,7 @@ createApp({
                 "stroke-width": (Number(shown.stroke["stroke-width"]) || 2) + 3, "vector-effect": "non-scaling-stroke"}),
               h("path", shown.stroke),
               renderArrow(shown.ends.source, shown.paint.color), renderArrow(shown.ends.target, shown.paint.color)]) : null,
-            gesture.value?.type === "rectangle" ? h("rect", {class: "marquee", ...rectangle(gesture.value.initial,gesture.value.point),
+            !overlayCanvas && gesture.value?.type === "rectangle" ? h("rect", {class: "marquee", ...rectangle(gesture.value.initial,gesture.value.point),
               "stroke-dasharray": rectangleTouches(gesture.value) ? "6 4" : undefined,
               fill: "#4168e922", stroke: "#4168e9", "vector-effect": "non-scaling-stroke", "pointer-events": "none"}) : null,
             presentationFrame(),

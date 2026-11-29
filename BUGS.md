@@ -5,6 +5,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Rajzolási terv, 1. fázis (2026-11-29, `render-v2` ág)
++ Az egérmutatók és a kijelölő téglalap canvasos rajza Safariban nincs kipróbálva (a vezérelt Safari-ablak takarva volt): szemmel nézendő a mutató helye pásztázás és nagyítás közben, a név / avatar címke és a szaggatott keret. Ha baj van: `tnPerf.overlay = "svg"`.
++ Az 1. fázis mérése elmaradt (a felhasználó döntésére): `bench-all.mjs f1` ↔ `'?tnPerf={"overlay":"svg"}'`, mérés előtt szólni kell.
+- A Chrome-mérőkészletben nincs forgatókönyv arra, hogy másik résztvevő kurzora mozog, miközben figyelünk (a canvasos mutató fő haszna); a `chrome-drag.mjs` mintájára két böngészővel megírandó.
+- Canvas-módban a kurzor avatarja az első megjelenéskor egy pillanattal később rajzolódik ki (az ikon betöltéséig csak a nyíl látszik).
+
 ### Rajzolási terv, 0. fázis (2026-11-29, `render-v2` ág)
 + Az alapmérés részleges (a felhasználó döntésére félbehagyva): Chrome-ban kész a `p300` és a `p1000`; hiányzik a `p1000-glass` (csak betöltés és üresjárat van), a `LiquidGlass`, a `tabla`, a szerveridők és a teljes Safari-mérés. Az új rajzoló mérése előtt a régi rajzolóval pótolandó (`PERF.md` „Új rajzolás – alapmérés”); mérés előtt a többi folyamatot le kell állítani, a Safari ablakának látszania kell.
 - A `p1000` lap Chrome-ban a régi rajzolóval nyugalomban 158% CPU-t visz, és minden mozdulat ~10–17 fps (alapmérés); a 2. fázis célja, addig nyitott.
