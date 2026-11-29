@@ -1,0 +1,372 @@
+# Rajzolási terv (2026-11-28)
+
+Állapot: **elfogadásra vár, kód nem változott.** Végrehajtás új munkamenetben: **11. pont** (pontos lépések és parancsok). Mérések: `PERF.md`; WebGL / natív felmérés: `FUTURE.md`.
+
+## 1. Döntések
+
+1. **A szerver soha nem futtat JavaScriptet** (QuickJS, Node, fej nélküli Chromium-rajzolás sem). JS csak a kliensen.
+2. **Az SVG a szerveren készül, önállóan** (Swift), kliens nélkül is: letöltés, előnézet, kártya, ZIP, később az
+   iOS-kliens kérései.
+3. **A mostani megtekintő félretéve** (nem törlődik, de a tervezésben nem szempont). Helyette új, **JS nélküli
+   megtekintő** (7. pont).
+4. **Pixelpontosság nem kötelező** a szerkesztő és az export között, ha az ára jelentős gyorsulás. A cél: ugyanaz a
+   kép, apró eltérés (betűszélesség, élsimítás) megengedett.
+5. **Később iOS-kliens** csatlakozik a szerverhez (Swift, natív rajz).
+
+Következmény: két rajzoló marad – **Swift** (szerver, később iOS) és **JS** (webszerkesztő). A Swift a *referencia*, a
+JS az ikerpár; az egyezést közös tesztkészletek őrzik (`Tests/Fixtures`), nem képpontos összevetés.
+
+## 2. Hogyan rajzol a böngésző
+
+| Lépés | Mit csinál | Ár |
+|---|---|---|
+| Stílus | minden elem színe, vastagsága | sok elemnél drága (Alt/Ctrl ma ~30 ms) |
+| Elrendezés | HTML: mi hol van (tördelés, táblázat) | HTML-nél drága, SVG-nél alig |
+| Festés | a rajz képpontokká alakítása, csempékre | **a legdrágább**, a festett területtel arányos |
+| Kompozitálás | a kész rétegeket a GPU egymásra rakja, eltolja | **szinte ingyen** |
+
+- Saját rétegben lévő elem mozgatása csak kompozitálás (nincs festés). Réteg ára: memória (200 × 100-as doboz Retinán
+  ~320 KB; 1000 doboz külön rétegben ~320 MB) → csak a mozgó elem kapjon réteget.
+- **Egy `<svg>`-n belül nincs külön réteg:** az egész SVG egy festési egység; ha benne egy doboz mozdul, a régi és az új
+  helyén minden (alatta, fölötte) újrafestődik.
+
+## 3. Mai működés és gondjai
+
+- Egy nagy SVG (3 × 3 képernyőnyi réteg), benne minden doboz és vonal, akkor is, ha nem látszik (`p1000` ~20 ezer elem).
+- Pásztázás / nagyítás: a réteget a GPU tolja (gyors); a nézet rögzítésekor a teljes réteg újrafestődik (80–190 ms).
+- Doboz húzása: képkockánként a régi + új hely és a kötött vonalak sávja festődik. Drága témában (Liquid Glass) ez lassú;
+  nagy csoportra ezért van külön SVG-réteg (`DragLayerSvg`: 55 fps, de 266 / 400 ms indulás / elengedés).
+- HTML-tartalom (táblázat, szöveg-, kód-, md-fájl, hang, YouTube, szerkesztők) foreignObject-ben: 26 Safari-kerülőút,
+  táblázatszerkesztés ~50 fps.
+- Ideiglenes rajz (egérmutatók, téglalapos kijelölés) a vászon-SVG-ben.
+- Ikerkód: `editor.js` / `geometry.js` / `app.css` ↔ `Rendering.swift` / `StaticBoxes.swift` (+ `sketch`, `highlight`,
+  `table`). A doboz markdown-blokkjait 2026-11-29 óta a szerver adja (cmark-gfm, `POST /api/text/canvas`); a
+  `canvas-markdown.js` és a `commonmark.js` megszűnt.
+
+## 4. Webszerkesztő: dobozonként külön elem
+
+```
+világkonténer (div, CSS-transzform = nézet)
+├─ adatvonalak       (SVG)
+├─ dobozok           (div-ek a rétegsorrend szerint; mindegyikben a doboz kis SVG-je + HTML-tartalom)
+├─ vonalak           (SVG)
+├─ kiemelt dobozok   (div-ek)
+├─ fogantyúk         (SVG)
+└─ ideiglenes rajz   (canvas: lézer, egérmutatók, téglalapos kijelölés)
+```
+
+- A rétegszabály ma is csak három vonalszint (`wireLayers`, `containers.js layerOrder`): leképezhető.
+- **Doboz** = `div` (`position: absolute; transform: translate()`), `contain: layout paint`, `content-visibility: auto`
+  (a képernyőn kívüli doboz nem festődik). Benne: alak, keret, árnyék, szöveg sorai kis inline SVG-ben (a mai
+  `renderNode`-kimenet); a közös `<defs>` (glow, liquid, üveg, textúra) egy rejtett SVG-ben.
+- **Húzás:** a húzott doboz / csoport a mozdulat idejére saját réteget kap (`will-change: transform`) – minden húzásnál,
+  nem csak drága témában; `DragLayerSvg` megszűnik.
+- **Vonalak:** áthúzáskor, átkötéskor csak a vonalréteg érintett része festődik; vonalon nincs szűrő.
+- **HTML-tartalom** közvetlenül a `div`-ben, foreignObject nélkül: a Safari-kerülőutak, `scrollbar-drag.js`, a megnövelt
+  keretek, a `htmlBusy`-kivétel megszűnnek.
+- Kényes: átlátszó, vászonszínű doboz maszkja (`underMasks`) → CSS `mask` / háttérmásolat; sok kis SVG-gyökér költsége
+  Safariban mérendő.
+- Nem érdemes: SVG `<symbol>` / `<use>` (nem ad réteget, Safariban lassú).
+
+## 5. Tartalmas dobozok nyugalmi képe a szervertől
+
+A táblázat, szöveg-, kód-, md-fájl, grafikon **nyugalmi képét a szerver rajzolja** (a `StaticBoxes` meglévő kódjával); a
+szerkesztő csak elhelyezi. Élő HTML csak szerkesztéskor (dupla kattintás), görgetéskor és a hang / videó vezérlőjén.
+
+- Végpont: `GET /api/box-svg/<lap>?id=…` – a válasz egy önálló SVG-darab; `ETag` = a darab tartalmi kulcsa (doboz
+  tulajdonságai a hely nélkül + fájl-revízió + téma + mód). A szerkesztő `<img src>`-ként teszi a dobozba.
+- `<img>`-ként a böngésző egyszer dekódolja és képként tartja: a legolcsóbb festés; a lap CSP-je sem érinti.
+- \+ Pontos egyezés az exporttal ezekre a dobozokra; nyugalomban nincs HTML a vásznon; a `StaticBoxes` JS-párja nem kell.
+  (Az iOS-nek nem kell: ő a közös Swift kódból helyben rajzol, 6. pont.)
+- − Tartalomváltozás után új kérés (helyben ~10–50 ms, becslés); görgetés nyugalomban nem a képen, hanem élő HTML-re
+  váltással; szöveg kijelölése / linkre kattintás csak élő módban; kapcsolat nélkül a gyorsítótárazott kép marad.
+- A sima dobozok szövegét, alakját és a vonalakat továbbra is a kliens rajzolja (gépelés, átméretezés azonnali).
+
+## 6. iOS-kliens
+
+- **Közös Swift rajzmag** (új modul, pl. `ThinkRender`, Vapor nélkül): modell, geometria, szöveg-elrendezés, jelenetleírás
+  (rajzelemek: alak, út, szövegsor, kép, réteg). Kimenetei: SVG-író (szerver) és később Core Graphics / Core Animation
+  rajzoló (iOS). Ma a `ThinkCore` 12 fájlja a Vaporra épül (`Content`, `Abort`) – a modellt ki kell emelni.
+- Az iOS a jelenetet **helyben** rajzolja a közös Swift kódból (nem SVG-t tölt le: iOS-en nincs beépített SVG-rajzoló,
+  csak WKWebView). A szerver felé JSON-API (meglévő) + a 5. pont végpontja nem kell neki.
+- Az iOS rétegfa (dobozonként `CALayer`, vonalak külön rétegben, mozgatás = rétegeltolás) **ugyanaz a modell, mint a 4.
+  pont webes felépítése** – a két kliens viselkedése (rétegsorrend, húzás) egy terv szerint épül.
+- Ikerkód ezután: Swift rajzmag (szerver + iOS) ↔ JS (webszerkesztő). Három rajzoló helyett kettő.
+- Fordítás: a `Package.swift` `swift-tools-version: 6.0`, a gépen Xcode 15 (Swift 5.9): a közös modulnak 5.9-es manifest
+  vagy újabb Xcode kell (`FUTURE.md`).
+
+## 7. Új megtekintő JavaScript nélkül
+
+Cél: a teljes vászon, böngészőben, JS nélkül, időnként frissülve, a lehető legkisebb munkával.
+
+- **Oldal:** fejléc + egy `<iframe>` a vászonnak. Az iframe dokumentuma a szerver SVG-je **az oldalba ágyazva** (a dobozok
+  linkjei `target="_top"`-pal kattinthatók). Méret: `viewBox` + `width: 100%` → az egész vászon a képernyőn; „1:1”
+  link: természetes méret, natív görgetéssel. Nagyítás a böngésző nagyításával.
+- **Frissítés push-szerűen, JS nélkül (hosszú lekérdezés):** az iframe dokumentumában
+  `<meta http-equiv="refresh" content="1;url=/view-frame/<lap>?after=<revízió>">`. A szerver ezt a kérést **visszatartja**,
+  amíg a revízió nem nő, legfeljebb ~50 mp-ig; változáskor azonnal, egyébként a lejáratkor válaszol. Navigáció közben a
+  régi kép látszik (nincs villanás: a böngésző a válaszig a régi dokumentumot mutatja). Nyugalomban 50 mp-enként egy kérés,
+  változáskor ~azonnali frissülés.
+- **Szerver:** a kész SVG revízió + mód + téma szerint gyorsítótárazva (a mai előnézet-gyorsítótár mintájára); sok néző
+  egy rajzolást használ. A képek **nem beágyazva** (nem `selfContainedSVG`), hanem címmel, hosszú cache-sel: a frissítés
+  csak a vászon szövegét viszi. Tömörítés megvan.
+- Ellenőrizendő: Safari a visszatartott navigáció alatt valóban a régi képet mutatja-e; háttérlapon a `refresh` időzítője
+  ritkul (nem baj); kapcsolatonként egy nyitott kérés nézőnként (HTTP/1.1-en a 6-os korlát nem érinti, egy iframe = egy).
+- Tartalék: sima `refresh` 10–30 mp-enként `ETag` / `304`-gyel (egyszerűbb, de a néző lapja minden körben újrafeldolgoz).
+- Nincs: jelenlét, lézer, csevegés, hanglejátszás, görgetés a dobozokban, súgó.
+
+## 8. Export
+
+- A dobozok SVG-darabjai a 5. pont tartalmi kulcsával gyorsítótárazva; az export ezekből áll össze eltolással, csak a
+  változott doboz rajzolódik újra. Nyereség kicsi (a teljes lap ma ~15–20 ms), de ugyanaz a gyorsítótár szolgálja a
+  szerkesztőt és a megtekintőt.
+- Önálló (beágyazott képek, SMIL) marad (`PERF.md` 3. szabály).
+
+## 9. Megvalósítási terv
+
+### Új szempontok és megoldások (összefoglaló)
+
+| Szempont | Megoldás |
+|---|---|
+| Szerkesztő: sebesség az első | dobozonként külön elem (`div` + kis SVG), vonalak külön SVG-rétegekben, foreignObject nélkül (4.) |
+| Mozgatás, átkötés olcsó legyen | a mozgó elem a mozdulat idejére saját réteget kap; a többi nem festődik újra |
+| Csak a látható dolgozzon | `content-visibility` / `contain` dobozonként; ideiglenes rajz canvason |
+| Szerver JS nélkül, önállóan rajzol | Swift marad a referencia-rajzoló; később Vapor-független rajzmag (iOS) (6.) |
+| Pixelpontosság nem kötelező | közös tesztkészletek őrzik az egyezést; képi összevetés tűréssel |
+| Tartalmas dobozok | **két változat, mindkettő kipróbálva:** élő HTML ↔ szerveren rajzolt nyugalmi kép (`<img>`) (5.) |
+| Megtekintő | a régi félretéve; új, JS nélküli megtekintő **két frissítési változattal**: hosszú lekérdezés ↔ időzített (7.) |
+| Döntés mérés alapján | régi és új rendszer ugyanazzal a mérőkészlettel, a végén összehasonlítás |
+
+### Munkamód
+
+- Külön kísérleti ág (`render-v2`), előtte commit a `main`-en. A régi rendszer a `render-baseline` címkén marad mérhető.
+- Átmenetileg kapcsoló választ a régi és az új rajzolás között (`tnPerf.renderer = "svg" | "dom"`), hogy ugyanazon a
+  buildön, ugyanazokkal az adatokkal mérjünk; a változatoknál is kapcsoló (`contentRest`, megtekintő `refresh`).
+- Minden fázis végén: tesztek (`test.sh`, `Tests/Editor`), mérés, rövid jelentés; commit az elfogadás után.
+- A vesztes változatok és a régi rajzoló kódja csak a végső döntés után törlődik (engedéllyel).
+
+### 0. fázis – mérőkészlet és alapmérés (régi rendszer)
+
+- Egységes, rajzolótól független mérőkészlet: a mérőszkriptek ne DOM-osztályokra (`.canvas-area.__zoom`, `[data-node]`
+  az SVG-ben), hanem a szerkesztő mérőfelületére (`window.__perf`: dobozok helye, nézet, mozdulat indítása) épüljenek.
+- Egy futtató (`Tests/Perf/bench-all.mjs` Chrome-ra, `bench-all.py` Safarira), eredmény JSON-ban
+  (`Tests/Perf/results/<címke>-<böngésző>.json`), összevető szkript táblázattal.
+- Forgatókönyvek (`p300`, `p1000`, `tabla`; ThinkDefault és Liquid Glass téma):
+  - betöltés: első kép, első kattintható állapot, letöltött adat;
+  - üresjárat: CPU a teljes folyamatfán (animációval és „Animációk leállítása” mellett);
+  - összetett pásztázás 100%-on, hideg és meleg kör; nagyítás (görgő, gyors, lassú) és **a nagyítás vége**;
+  - kijelölés késése; Alt / Ctrl lenyomása; téglalapos kijelölés;
+  - egy doboz, csoport, konténer húzása (mindkét témában); vonal átkötése; vonal húzása dobozhoz;
+  - táblázat: görgetés, szerkesztés, cellakijelölés, tartomány húzása; gépelés dobozban és szövegfájlban;
+  - memória (a lap és a grafikus folyamat), DOM-elemek száma;
+  - szerver: export, előnézet, megtekintő oldal ideje.
+- Mutatók: fps, képkockák > 25 / 50 ms, leghosszabb képkocka, lenyomás → képkocka, CPU %, MB.
+- Módszer (PERF.md): release build, `--test`, mérő-adatmappa, valódi Chrome és Safari, elöl lévő ablak, 3 futás mediánja,
+  a gép más terhelés nélkül; a környezet (böngészőverzió, felbontás) a JSON-ban.
+
+### 1. fázis – gyors, független javítás
+
+- Egérmutatók és téglalapos kijelölés canvasra (a lézer mintájára). Mérés.
+
+### 2. fázis – új szerkesztő-vászon (4. pont)
+
+1. Világkonténer, doboz-`div` + kis SVG, közös `<defs>`, rétegszintek (adatvonal / doboz / vonal / kiemelt / fogantyú).
+2. Koordináták és találat: `world()`, `getScreenCTM`-használat, rácsra illesztés, ejtés, kábel-előnézet az új rétegeken.
+3. Húzás: mozgó elem saját réteggel; a `DragLayerSvg` és a `lift` változatai megszűnnek.
+4. HTML-tartalom foreignObject nélkül: fájl-, táblázat-, CSV-, kód-, md-, hang-, YouTube-doboz, helyben szerkesztők, név
+   szerkesztése; a Safari-kerülőutak (`scrollbar-drag.js`, megnövelt keretek, `htmlBusy`, táblázat SVG-`scale()`) kivezetése.
+5. Láthatósági vágás (`content-visibility`, `contain`); a nyugalmi transzform és az élesítés (`rest`, `sharp`) újramérve.
+6. Effektek: átlátszó / vászonszínű dobozok maszkja, kijelölés-glow, Liquid Glass, üveg, szabadkézi, szöveges képernyő;
+   animációk (CSS `steps()`, közös ütem) változatlan szabállyal.
+7. Ellenőrzés: minden téma, minden dobozfajta képernyőképe régi ↔ új (Chrome és Safari); `Tests/Editor`; mérés.
+
+### 3. fázis – tartalmas dobozok nyugalmi képe (5. pont, két változat)
+
+- Swift: `GET /api/box-svg/…` (a `StaticBoxes` rajza), tartalmi kulcs, `ETag`, darab-gyorsítótár.
+- Szerkesztő: `contentRest = "html"` (élő HTML) ↔ `"img"` (szerver képe, élő HTML csak szerkesztéskor / görgetéskor).
+- Mérés mindkettővel; összevetés az exporttal (képi eltérés tűréssel).
+
+### 4. fázis – export
+
+- A darab-gyorsítótár az exportban és az előnézetben (8.); export- és előnézetidő mérése régi ↔ új.
+
+### 5. fázis – új megtekintő JS nélkül (7. pont, két változat)
+
+- Új útvonal a régi megtekintő mellett (az félretéve, nem törlődik).
+- `refresh = "hold"` (visszatartott kérés) ↔ `"timer"` (időzített, `304`).
+- Mérés: frissülés késése, kérések / perc és szerver-CPU sok (pl. 20) nézőnél, villanás és görgetési hely Chrome-ban és
+  Safariban, adatforgalom.
+
+### 6. fázis – Swift rajzmag (iOS előfeltétele)
+
+- Vapor-független modul (`ThinkRender`): modell, geometria, szöveg-elrendezés, jelenetleírás → SVG-író. A `Rendering.swift`
+  és a `StaticBoxes.swift` erre épül át; a kimenet a régivel összevetve (meglévő Swift-tesztek, képi összevetés).
+- Fordíthatóság a mostani eszközzel (Swift 5.9-es manifest a modulnak) ellenőrizve.
+
+### 7. fázis – végső mérés és összehasonlítás
+
+- A 0. fázis teljes készlete a `render-baseline` és az új rendszeren, Chrome és Safari; táblázat a `PERF.md`-ben
+  („Új rajzolás – 2026-…”): régi, új, változás %-ban, a változatok (`contentRest`, `refresh`) külön sorban.
+- Elvárás (javaslat): pásztázásban 0 képkocka > 50 ms; nagyítás vége < 50 ms; doboz- és csoporthúzás ~60 fps mindkét
+  témában; kijelölés < 30 ms; táblázatszerkesztés ~60 fps; üresjárat és memória nem rosszabb.
+- Döntés a változatokról; a régi rajzoló, a vesztes változatok és a kapcsolók kivezetése; `PERF.md` szabályai, `README`,
+  `CHANGES`, `DONE`, `BUGS` frissítése.
+
+### Becslés
+
+| Fázis | Idő (durva becslés) |
+|---|---|
+| 0 | 1 hét |
+| 1 | 1–2 nap |
+| 2 | 3–5 hét |
+| 3 | 1–2 hét |
+| 4 | 2–3 nap |
+| 5 | 1 hét |
+| 6 | 2–3 hét |
+| 7 | 3–5 nap |
+
+## 10. Nyitott kérdések
+
+1. Az új megtekintő címe (pl. `/view/<lap>`), és ki láthatja (ugyanaz a jogosultság, mint a mostani megtekintőnél?).
+2. A 6. fázis (Swift rajzmag) most készüljön, vagy csak az iOS-munka kezdetekor?
+
+## 11. Végrehajtás lépésről lépésre (új munkamenethez)
+
+### Kezdő utasítás az új munkamenetnek
+
+> Olvasd el a `server/docs/render-plan.md`-t (főleg a 9. és a 11. pontot), a `server/docs/PERF.md`-t, a
+> `server/docs/files-plan.md`-t és az `AGENTS.md`-t; nézd át a megváltozott szerveroldali fájlkezelés és lapmegjelenítés kódját.
+> Kezdd a 11. pont „Előkészítés” lépéseivel, majd a 0. fázissal. Minden fázis végén állj meg, jelents, és várj az
+> elfogadásomra.
+
+### Változott szerveroldali szabályok – kezdés előtt nézd át a kódot
+
+A terv írása óta (2026-11-29) a szerver fájlkezelése és lapmegjelenítése megváltozott, és a munka még folyik. A 0. fázis
+előtt át kell nézni, mert a mérőlapok címe, az előnézetek helye, az új végpontok (5. pont `/api/box-svg`, 7. pont új
+megtekintő) és a mérőeszközök címei erre épülnek.
+
+- **Több lap egy mappában:** `server/docs/files-plan.md` (irányadó; a `75f00c2` commit üzenetében még szereplő
+  `index.thnode` helyett a döntés: főlap a projekt `.settings.json` `mainSheets` mezőjéből, különben a legrégebbi lap; a
+  régi `X/X.thnode` érvényes marad). Kód: `WorksheetPath(folder:sheet:main:)`, `WorksheetStore.sheetPath` (feloldó minden
+  útvonalon), `SheetLayout.swift`, `Server.swift`, `Model.swift`, `ProjectPackage.swift`.
+- **Címek:** főlap = a mappa címe, más lap = `mappa/Lapnev`, mappalista `?list`; a relatív laplink a lap mappájához
+  viszonyul (`linkBase`, `data-folder`). Az új végpontok és a megtekintő ugyanezt a feloldót használják.
+- **Laponként tárolt adatok:** előnézet `.<lap>.preview*.svg/.webp`, verziók `.version/<lap>/`, csevegés
+  `.<lap>.chat.jsonl` – a 8. pont darab-gyorsítótára is laponként.
+- **Vászon és fájl leválasztva:** a `reconcile` nem vesz fel dobozt, a doboz törlése nem viszi lomtárba a fájlt.
+- **Markdown a szerveren:** a doboz szövegének blokkjai `POST /api/text/canvas` (cmark-gfm); a JS-oldali markdown-pár
+  megszűnt – az ikerkód listája ennyivel rövidebb. NeonGlow téma törölve.
+- **Folyamatban lévő munka:** a `files-plan.md` 3–6. szakasza nyitott, és lehet commitolatlan változás a munkafában
+  (`git status`). A `render-baseline` címke és a `render-v2` ág csak akkor készüljön, ha ez lezárult vagy a felhasználó
+  másként dönt; más feladat változását ne commitold ebben a munkában.
+- Ellenőrizd: a `Tests/Perf` szkriptjei (`/edit/<lap>` címek, `make-data.mjs` mappaszerkezete) a mostani címzéssel működnek-e.
+
+### Rögzített szabályok (minden fázisra)
+
+- Szerveren nincs JS; az export Swiftben készül. A régi megtekintő nem törlődik.
+- Egyszerre egy szerver fut (8888-as kapu). Indítás a `.claude/launch.json` szerint az eszköz `preview_start`
+  hívásával (nem Bash-sel): mérésre `thinknodes-perf` (release, `--test`, `server/.build/perf-data`), működési
+  ellenőrzésre `thinknodes-debug-test`. Swift-változás után release build, újraindítás, és szólni róla.
+- Mérés csak valódi Chrome-ban és Safariban, elöl lévő ablakkal, más böngészős teszt nélkül (PERF.md). A beépített
+  böngészőpanel és a fej nélküli Chromium nem hiteles.
+- Commit csak az elfogadás után; push soha. Fájltörlés csak engedéllyel.
+- Munkamenet végén: `BUGS.md` (nyitott hibák), `DONE.md` (kész tételek, dátummal), szükség szerint `TODO.md`.
+
+### Előkészítés
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes
+git status --short
+```
+
+```bash
+git add server/docs/render-plan.md && git commit -m "Rajzolási terv (server/docs/render-plan.md)"
+```
+(csak a felhasználó engedélyével; az üzenet végén a társszerző sora)
+
+```bash
+git tag render-baseline
+```
+
+```bash
+git switch -c render-v2
+```
+
+```bash
+server/deploy/build.sh
+```
+
+```bash
+cd server && node Tests/Perf/make-data.mjs
+```
+
+A `LiquidGlass` lap a mérő-adatmappában kézzel van (a `make-data.mjs` nem hozza létre); ha hiányzik:
+
+```bash
+cp -R /Users/Metatron/X-Code/ThinkNodes/projects/LiquidGlass /Users/Metatron/X-Code/ThinkNodes/server/.build/perf-data/
+```
+
+Szerver: `preview_start {name: "thinknodes-perf"}`. Ellenőrzés: `http://localhost:8888/edit/p1000` betölt.
+
+### 0. fázis – lépések
+
+1. **Kapcsoló címből:** az `editor.js` `perfOptions` a `localStorage.tnPerf` mellett a `?tnPerf=<JSON>` címparamétert is
+   olvassa (a cím felülír). Így a mérőszkriptek a meglévő `[?query]` paraméterrel választanak rajzolót és változatot.
+2. **Mérőlapok:** a `Tests/Perf/make-data.mjs` hozzon létre `p1000-glass` lapot is (a `p1000` tartalma, `appearance:
+   {theme: 4, palette: 1}` – Liquid Glass).
+3. **DOM-szerződés** (a 2. fázisban az új rajzolónak is meg kell tartania, hogy a mérőeszközök változatlanul fussanak):
+   `[data-node]`, `[data-edge]`, `[data-type]`, `.own-selected`, `.canvas-area` (d3-zoom gazdája, `__zoom`), a
+   `bench-idle.js` osztályai (`.canvas-aurora`, `.node-motion`, `wire-motion-*`, `.canvas-grid-draw`), `recorder.js`
+   (`__perf.nodes`, `emptyPoint`, `latencies`, `drive`, `wheel`, `selectedCount`). Leírása a `PERF.md` eszköztáblájába.
+4. **Hiányzó forgatókönyvek Chrome-ra** (új szkriptek a meglévők mintájára, `chrome.mjs`-re építve):
+   `chrome-zoom.mjs` (görgős, gyors, lassú nagyítás + a nagyítás vége képkocka), `chrome-drag.mjs` (egy doboz, csoport,
+   konténer húzása; vonal átkötése), `chrome-table.mjs` (táblázat görgetése, szerkesztése, cellakijelölés, tartomány),
+   `chrome-type.mjs` (gépelés dobozban és szövegfájlban), `chrome-load.mjs` (első kép, kattintható állapot, átvitt adat,
+   memória, DOM-elemszám).
+5. **Egységes futtató:** `Tests/Perf/bench-all.mjs CÍMKE [?query]` – a Chrome-szkripteket sorban futtatja a lapokon
+   (`p300`, `p1000`, `p1000-glass`, `LiquidGlass`, `tabla`), 3 futás mediánja, eredmény:
+   `server/.build/perf-results/CÍMKE-chrome.json` (böngészőverzió, felbontás, dátum, git-commit is). Safarira
+   `bench-all.py CÍMKE [?query]` a `perf.py`, `safari-pan.py`, `safari-idle-wd.py` hívásával →
+   `CÍMKE-safari.json`. Összevetés: `node Tests/Perf/compare.mjs RÉGI ÚJ` → Markdown-táblázat (érték, változás %).
+6. **Szerveridők:** `bench-all` részeként `curl` 5× (medián): `/export/svg/p1000`, `/api/preview/p1000`, `/p1000`.
+7. **Alapmérés** a `render-baseline` állapoton (a 0. fázis mérőkódjával, a rajzoló változatlan):
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes/server && node Tests/Perf/bench-all.mjs baseline
+```
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/bench-all.py baseline
+```
+
+8. Jelentés: a két JSON összefoglalója a `PERF.md` új fejezetében („Új rajzolás – alapmérés”). **Állj meg, elfogadás.**
+
+Meglévő eszközök közvetlenül (ellenőrzéshez):
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes/server && node Tests/Perf/chrome-idle.mjs LiquidGlass 10
+```
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes/server && node Tests/Perf/chrome-pan.mjs p1000 2
+```
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes/server && node Tests/Perf/chrome-hitch.mjs LiquidGlass 2
+```
+
+```bash
+cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseline-p1000 --sheet p1000
+```
+
+### 1–7. fázis – lépések röviden
+
+| Fázis | Fő fájlok | Ellenőrzés | Mérés | Vége |
+|---|---|---|---|---|
+| 1 | `mouse.js`, `editor.js` (`ViewLayer`: téglalapos kijelölés) | `server/test.sh editor` | `bench-all.mjs f1` | jelentés, elfogadás |
+| 2 | `editor.js` (`renderCanvas`, `CanvasScene`, `NodeView`, `EdgeView`, `HandleLayer`, `DragLayerSvg`, `renderFileBox`, `renderTableFit`, szerkesztők), `app.css`, `table/table-view.js`, `scrollbar-drag.js` | `server/test.sh editor markdown table chart structure`; képernyőképek régi ↔ új minden témában Chrome-ban és Safariban | `bench-all.mjs f2 "?tnPerf={\"renderer\":\"dom\"}"` és ugyanez `svg`-vel | 2/1–2/7 alpontonként rövid jelentés; a végén teljes mérés |
+| 3 | `StaticBoxes.swift`, `Server.swift` (új végpont), `editor.js` (`contentRest`) | `server/test.sh render worksheet files` | `bench-all.mjs f3-html` és `f3-img` (`contentRest`) | képi összevetés az exporttal |
+| 4 | `Rendering.swift`, `Model.swift` (előnézet-gyorsítótár) | `server/test.sh render` | szerveridők régi ↔ új | – |
+| 5 | `Server.swift` (új útvonal, visszatartott kérés), új sablon | `server/test.sh worksheet access` | frissülés késése, kérések / perc, CPU 20 nézőnél (`Tests/Perf/viewer-load.mjs`, új) | Safariban szemmel: villanás |
+| 6 | új `ThinkRender` modul, `Package.swift`, `Rendering.swift`, `StaticBoxes.swift` | `server/test.sh --swift` | exportidő | kimenet a régivel összevetve |
+| 7 | `PERF.md`, `README.md`, `CHANGES.md`, `DONE.md`, `BUGS.md` | `server/test.sh --all` | `bench-all.mjs final` + `.py final`; `compare.mjs baseline final` | összehasonlító táblázat, döntés a változatokról |
