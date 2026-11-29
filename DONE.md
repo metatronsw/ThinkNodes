@@ -1,3 +1,13 @@
+- 2026-11-29 · Beolvasztás előtti ellenőrzés: Swift-tesztek (199-ből 198; a bukó az ismert időzítésfüggő teszt, külön futtatva átmegy), minden JS-teszt, a régi ↔ új rajzoló összevetése Chrome-ban 9 lapon (239 egyezés, 0 eltérés; névszerkesztés, táblázat, szövegfájl is), konténer-újratördelés.
+- 2026-11-29 · A félbemaradt próbaprofilok (`$TMPDIR/tn-chrome-*`, 28 mappa, 3,1 GB) törölve.
+- 2026-11-29 · Az új rajzolóban a kijelölés már nem rétegezteti újra a lapot a Chrome-ban (`p1000`: kattintásonként 2–3 × ~37 ms volt): a doboz ráhagyása állandó, a festési egység határát két szinte láthatatlan pont rögzíti, a menet közben megjelenő kitöltött téglalapok lekerekítettek.
+- 2026-11-29 · Az új rajzolóban a kijelölt doboz sarokfogója a kitöltés / körvonal átlátszóságával tűnik elő (a CSS `opacity` áttűnése a sarok fölé érve és onnan elmenve 2–2 újrarétegezést kért).
+- 2026-11-29 · Mérőkészlet: a próba-Chrome a szkript kilépésekor mindig leáll (levágott kimenet, megszakítás, kivétel), és nem indul új példány, ha már fut egy – bennragadt példányok túlterhelték a gépet.
+- 2026-11-29 · Mérőeszköz: `chrome-parity.mjs` (a régi és az új rajzoló összevetése Chrome-ban 9 lapon, állapotonként: helyek, találatok, kép); a Safari-ellenőrzővel közös segédek: `parity.js`.
+- 2026-11-29 · Az új rajzoló Safariban géppel ellenőrizve két lapon (`tema-4`, `p300`): kirajzolás, találatok, kijelölés, pásztázás, nagyítás, húzás egyezik a régi rajzolóval; a teljes kör a `BUGS.md`-ben.
+- 2026-11-29 · Javítva: az új rajzolóval lassú volt a kijelölés a nagy lapon – minden lenyomás és felengedés minden dobozt újrarajzolt (a doboz rajza a közös `gesture` állapotot olvasta); most csak a saját jelzőjét olvassa.
+- 2026-11-29 · Javítva: az új rajzolóban a vonalak találati sávja, a vonalvég- és csomópont-fogantyúk, a befogadó-jelzés és az előadás kerete a nagyítással együtt nőtt / zsugorodott; most nagyítástól független, mint a régi rajzolónál.
+- 2026-11-29 · Mérőeszközök: `chrome-click.mjs` (mi fut egy kijelölő kattintás kezelőiben), `chrome-trace.mjs … select` (újrarétegezések kattintásonként), `safari-dom.py` (az új rajzoló működési ellenőrzése Safariban, a régivel összevetve).
 - 2026-11-29 · Javítva: a konténer szövege húzás közben újratördelődött (Liquid Glass és üveg témában a húzási rétegnél, az új rajzolónál minden témában): a körbefuttatás a konténer közös eltolásával is számol.
 - 2026-11-29 · Rajzolási terv, 7. fázis: rövid mérés Chrome-ban (régi ↔ új rajzoló, `p1000` és `LiquidGlass`); eredmény a `PERF.md`-ben.
 - 2026-11-29 · Rajzolási terv, 6. fázis: `ThinkRender` modul – a rajzmodell, a témák és a rajzolók Vapor nélkül (a szerver kimenete bájtra azonos maradt).

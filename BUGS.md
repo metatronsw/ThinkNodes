@@ -10,10 +10,24 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Rajzolási terv, 7. fázis – végső mérés (2026-11-29, `render-v2` ág)
 + Csak rövid mérés volt (1 futás, `p1000` + `LiquidGlass`, Chrome; `PERF.md` „Régi ↔ új rajzoló – rövid mérés”). Nincs mérve: Safari, a többi lap, több futás mediánja, a nyugalmi kép (`contentRest`). Mérés előtt szólni kell; a parancsok a `server/docs/render-plan.md` 7. fázisánál. Addig az új rajzoló és a nyugalmi kép kapcsoló mögött marad.
-- Az új rajzolóval a kijelölés késése a `p1000` lapon romlott (első kijelölés 66 → 115 ms, sorozatban 38 → 82 ms): kijelöléskor a doboz elemének ráhagyása megnő (hely, méret, `viewBox`), ami újrarétegezés. Javítandó, mielőtt az új rajzoló alap lenne.
-- A mozdulatok vége (elengedés) a `p1000` lapon mindkét rajzolónál 200–260 ms.
++ Az új rajzoló kijelölési késése javítva (az ok nem a ráhagyás volt, hanem hogy minden kattintás minden dobozt újrarajzolt); csak tájékoztató próbával ellenőrizve (`chrome-hitch.mjs p1000`: az új rajzoló késése már nem nagyobb a réginél). Hiteles mérés a felhasználó jelzésére (`PERF.md` „Régi ↔ új rajzoló” táblájának két kijelölési sora frissítendő).
+- Kijelöléskor a `p1000` lapon a **régi** rajzolónál kattintásonként 2–3 újrarétegezés fut (egyenként ~40 ms); az új rajzolónál megszűnt (az ok: a doboz festési egységének határa változott, illetve kitöltött sima téglalap jelent meg – `PERF.md` 10. szabály). A régi rajzolón a javítás nincs meg (döntésig nem változik).
+- Az új rajzolóban még újrarétegez: vonal kijelölése (az áttetsző sáv és a maszk megjelenése), más felhasználó jelölése és a keret nélküli / kép / csomópont saját kijelölése (SVG-szűrő), animált doboz (`node-motion`) kijelölése, szerkesztés és átméretezés kezdete (nagyobb ráhagyás). Nincs mérve, melyik mennyit számít.
+- A festési határ rögzítése után a kompozitor-rétegek száma kicsit nőtt (`p300` 51 → 54, `p1000` 32 → 41, `LiquidGlass` 59); a rögzítő pontok távolságától nem függ, az ok nincs felderítve.
+- Nagyon kicsinyítve (kb. 17% alatt) a kijelölt doboz sarokfogójának fogható területe a doboz 80 képpontos ráhagyásánál levágódik (az új rajzolóban; korábban a kijelölt doboz ráhagyása megnőtt).
+- A mozdulatok vége (elengedés) a `p1000` lapon a régi rajzolónál 200–260 ms. Az új rajzolónál a kijelölés javítása ezt is gyorsította (tájékoztató próba: doboz / csoport / konténer elengedése ~135–150 ms, indulása 20–75 ms); a maradék a kezelő (~25 ms), egy újrarétegezés (~45 ms) és a teljes vonalréteg újrafestése (~40 ms: az 1434 vonal egy festési egység – vonalvég áthúzásánál és új vonalnál ezért még 200–230 ms). Irány: a vonalréteg felosztása több festési egységre.
 - A `LiquidGlass` lap üresjárata mindkét rajzolónál a 25%-os elvárás fölött van (régi 34,5%, új 29,6%).
 * A mérés után döntendő: melyik rajzoló legyen az alap, kell-e a nyugalmi kép, és törölhető-e a vesztes változat kódja (engedélyköteles).
+
+### Az új rajzoló találati méretei és a Safari-ellenőrzés (2026-11-29, `render-v2` ág)
+* Erősen kicsinyített nézetben (kb. 35% alatt) a 10 képpont sugarú vonalvég-fogantyú lefedi az apró dobozok közepét: a kattintás a vonalvéget fogja meg, nem a dobozt jelöli ki. Chrome-ban mindkét rajzolónál így van; Safariban a régi rajzolónál nem (ott a Safari a fogantyút a nagyítással arányosan kisebbnek találja – `p300`, 21%: 2 képpont), az újnál igen. Döntendő: maradjon állandó a fogantyú, vagy kis nagyításon zsugorodjon / kapcsoljon ki (mindkét rajzolónál, mindkét böngészőben egyformán).
+- Az új rajzolóban a húzott vonal előnézetének fehér szegélye (`non-scaling-stroke`, a vonal vastagsága + 3) a nagyítással együtt skálázódik (a régi rajzolónál állandó); csak látvány, húzás közben.
+- A szerver a munkamenet közben egyszer leállt (a 8888-as kapun semmi nem válaszolt; összeomlási jelentés nincs, a leállás oka ismeretlen – valószínűleg az előző munkamenet indítója zárta le). Újraindítva hibátlanul futott; ha megismétlődik, a naplóból keresendő az ok.
++ Beolvasztás előtt Safariban szemmel nézendő (géppel nem sikerült: a képernyő zárolva volt / rendszerablak takarta a Safarit): az alapból élő változások – a többiek egérmutatója és a kijelölő téglalap (canvas), a statikus lapoldal, a konténer húzása hosszan; az új rajzoló (`?tnPerf={"renderer":"dom"}`) a legutóbbi kijelölési javítás óta Safariban nem futott.
+- A `safari-dom.py` csak akkor fut végig, ha a vezérelt Safari-ablak végig látszik (kb. 8 perc a 9 lapra); takarásnál megáll („0 képkocka”).
+
+- A mérőkészlet futásai tesztmódban „Tester” felhasználókat hagynak a szerveren, ha a böngésző nem szabályosan zárul (a szerver újraindításáig).
+- A szerver ebben a munkamenetben kétszer állt le észrevétlenül (másodszor a gép túlterhelésekor); az ok nincs meg (összeomlási jelentés nincs).
 
 ### Rajzolási terv, 6. fázis – Swift rajzmag (2026-11-29, `render-v2` ág)
 - A `ThinkRender` rajzolója közvetlenül SVG-szöveget ír: a jelenetleírás (rajzelemek) és az SVG-író nincs szétválasztva, natív (Core Graphics) rajzoló így még nem építhető rá.
@@ -27,7 +41,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - Az export és az előnézet még nem a darab-gyorsítótárból áll össze; a letöltött SVG-be a képek kétszer kerülnek (megjelenítés + letöltési link: `p300` 18 MB, `p1000` 37 MB).
 
 ### Rajzolási terv, 2. fázis – az új („dom”) rajzoló (2026-11-29, `render-v2` ág, kapcsoló: `?tnPerf={"renderer":"dom"}`)
-+ Safariban nincs kipróbálva (a vezérelt ablak takarva volt): kirajzolás, kattintás a dobozokra (az SVG-k levágó dobozai), pásztázás / nagyítás, húzás, táblázat és szövegfájl szerkesztése.
+- Safariban az új rajzoló géppel két lapon ellenőrizve (`safari-dom.py`: `tema-4`, `p300` – kirajzolás, találatok, kijelölés, pásztázás, nagyítás, doboz- és konténerhúzás, szövegfájl rendben). Hátravan a teljes kör (a többi `tema-*`, `LiquidGlass`, `tabla`; a táblázat szerkesztése még egy lapon sem futott le): kétszer megszakadt, mert a képernyő zárolva volt. Feloldott képernyővel, a Safari-ablakot elöl hagyva futtatandó (~8 perc).
++ Safariban szemmel nézendő az új rajzolóval: a lézer és a többiek egérmutatójának helye pásztázás / nagyítás közben, és a táblázat cellaszerkesztése nagyított vásznon.
 + Hiteles mérés nincs (csak tájékoztató, egyfutásos próbák a `PERF.md`-ben); a 7. fázis mérése előtt szólni kell.
 - A HTML-tartalom (táblázat, fájl, hang, YouTube) még `foreignObject`-ben van a doboz SVG-jében (terv 2/4); a Safari-kerülőutak ezért megmaradtak.
 - Az átlátszó, vászonszínű doboz alatti elemek maszkolása (`underMasks`) az új rajzolóban nincs meg: az ilyen doboz alatt látszanak az alatta lévő dobozok és vonalak (terv 2/6).
@@ -35,7 +50,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A mozdulatok eleje és vége a `p1000` lapon 90–340 ms (egy újrarétegezés és a modell átírása); a téglalapos kijelölés ott 24 fps (a találatok keresése képkockánként minden dobozra és vonalra fut).
 - A „ring” (forgató) dobozanimáció a Chrome-ban lépésenként a teljes lapot újrarétegezi (mindkét rajzolónál); átírandó forgatás nélkülire, vagy saját rétegre.
 - Más felhasználó élő dobozmozgatása (`motions`) a doboz csoportjának transzformját írja át képkockánként (újrarétegezés); a saját húzás már rétegmozgatás.
-- A dobozok ráhagyása 80 képpont (kijelölve 240): az ennél messzebb kilógó rajz (pl. nagyon nagy árnyék, hosszú csomópontfelirat becsült szélessége) le van vágva.
+- A dobozok ráhagyása állandó 80 képpont (szerkesztés és átméretezés közben 240): az ennél messzebb kilógó rajz (pl. nagyon nagy árnyék, hosszú csomópontfelirat becsült szélessége) le van vágva.
 - Sorozatos kijelölésnél egyszer 416 ms-os képkocka volt a `LiquidGlass` lapon (egyszeri, ok ismeretlen).
 - A `p300` mérőlapon két korábbi próbafelhasználó (Tester11, Tester12) jelenléte megmaradt a szerver újraindításáig (a megszakított mérésekből).
 
@@ -58,7 +73,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - Ingadozó teszt: `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (CollaborationTests, 250 ms-os várakozásokra épül) a teljes Swift-futásban időnként elbukik, külön futtatva átmegy; a rajzolási munka nem érinti.
 - Nyers kapcsos zárójelet tartalmazó címre (`/edit/<lap>?tnPerf={…}` kódolás nélkül) a szerver a szerkesztő helyett a főoldalt adja 200-zal; a mérőeszközök ezért kódolva küldik. A hibás cím kezelése (400 vagy a lap) tisztázandó.
 - A kétböngészős próbák két Chrome-példánya a futás után bennragadt, és 3 órán át kb. 90% CPU-t fogyasztott (a próbaszkript hibás lezárása; a mérőkészlet `chrome.mjs close`-a nem érintett, de a `bench-all` indulásakor érdemes ellenőrizni, fut-e `tn-chrome-` folyamat).
-- A rendszer ideiglenes mappájában néhány félbemaradt próbaprofil maradt (`$TMPDIR/tn-chrome-*`: a Chrome-indítás hibájának javítása előttről és a két megszakított mérésből) – törlésük engedélyre vár.
 
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
 - A lap nélküli mappa fájlja a többi lapon dobozként nem töltődik be: a `contents()` (GET `/api/attachment/<mappa>`) még lapot kér a tulajdonos mappában. Ha egy mappa utolsó lapját törlik, a máshonnan rá hivatkozó dobozok (kép, fájl) üresek lesznek. Javítás: a `contents()`-ből a lap beolvasása kimarad (a jogot a mappa adja).

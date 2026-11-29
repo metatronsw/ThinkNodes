@@ -455,10 +455,11 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
 
 ### Kezdő utasítás az új munkamenetnek
 
-> Olvasd el a `server/docs/render-plan.md` 12. pontját, a `server/docs/PERF.md` irányelveit (főleg a 10. szabályt) és az „Az új
-> („dom”) rajzoló” fejezetét, a `BUGS.md` elejét és az `AGENTS.md`-t. A `render-v2` ágon dolgozz. Az 1. hiba már javítva van;
-> javítsd a 12. pont többi hibáját a megadott sorrendben (a 2. hibával kezdve); mindegyik után futtasd a megadott ellenőrzést,
-> és írd be a `DONE.md`-be / `BUGS.md`-be.
+> Olvasd el a `server/docs/render-plan.md` 12. pontját, a `server/docs/PERF.md` irányelveit (főleg a 7. és a 10. szabályt) és az
+> „Az új („dom”) rajzoló” fejezetét, a `BUGS.md` elejét és az `AGENTS.md`-t. A `render-v2` ágon dolgozz. Az 1., a 2. és a 2/b hiba
+> javítva van; folytasd a 3. ponttal (a teljes Safari-kör: `safari-dom.py`, feloldott képernyővel, látható Safari-ablakkal),
+> majd a 4. pont tételeivel a megadott sorrendben; mindegyik után futtasd a megadott ellenőrzést, és írd be a `DONE.md`-be /
+> `BUGS.md`-be.
 
 ### Állapot röviden
 
@@ -466,8 +467,9 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
 - Két rajzoló él egy buildben: `svg` (alap, a régi) és `dom` (`/edit/<lap>?tnPerf={"renderer":"dom"}`). Az új rajzoló kódja:
   `editor.js` `canvasLayer`, `DomViewLayer`, `DomScene`, `NodeBox`, `placeWorld`, `steadyTransform`, `cullNodes`, a `moveGroupLive`
   és a `commitLift` `dom` ága, `batchShift`, `renderPosition`, a `renderEdge` `lean` ága; stílus: `app.css` „dom rajzoló”.
-- Rövid mérés (Chrome, `p1000`): az új rajzoló mozdulat közben 2–5-ször gyorsabb; a kijelölés lassabb lett (2. hiba).
-- Safariban az új rajzoló nincs gépileg kipróbálva. A felhasználó által talált hiba (1. hiba) Chrome-ban is reprodukálható.
+- Rövid mérés (Chrome, `p1000`): az új rajzoló mozdulat közben 2–5-ször gyorsabb; a kijelölés lassabb volt (2. hiba, javítva –
+  a hiteles mérés megismétlendő).
+- Safariban az új rajzoló két lapon gépileg ellenőrizve (`tema-4`, `p300`), a teljes kör hátravan (3. pont).
 
 ### 1. hiba – konténer mozgatása közben újratördelődik benne a szöveg – **JAVÍTVA (2026-11-29)**
 
@@ -509,41 +511,69 @@ kezdetivel: true”; `p300` egy konténerével is (`chrome-reflow.mjs p300 c0000
 Safariban a felhasználóval. Megjegyzés: az „utána egyezik” a próbában lehet `false` akkor is, ha a hiba javítva van – a konténer
 ejtéskor befogadhatja az alatta lévő dobozokat (új gyerekek, jogos újratördelés); a próba a végén visszavon (Ctrl+Z).
 
-### 2. hiba – az új rajzolóval lassabb a kijelölés a nagy lapon
+### 2. hiba – az új rajzolóval lassabb a kijelölés a nagy lapon – **JAVÍTVA (2026-11-29)**
 
-**Mérés:** `p1000`, első kijelölés 66 → 115 ms, sorozatos 38 → 82 ms (`PERF.md` „Régi ↔ új rajzoló – rövid mérés”).
+**Mérés (a javítás előtt):** `p1000`, első kijelölés 66 → 115 ms, sorozatos 38 → 82 ms (`PERF.md` „Régi ↔ új rajzoló – rövid mérés”).
 
-**Valószínű ok:** `NodeBox` – kijelöléskor (`open`) a doboz elemének ráhagyása 80-ról 240 képpontra nő: változik a `left / top /
-width / height` és a `viewBox`, ami elrendezés + teljes újrarétegezés (`PaintArtifactCompositor::Update`, PERF 10. szabály).
-Előbb igazolni: `node Tests/Perf/chrome-trace.mjs p1000 '?tnPerf={"renderer":"dom"}'` mintájára egy kattintás nyomkövetése
-(a `chrome-hitch.mjs` „kijelölések” lépése), és megnézni, fut-e `PaintArtifactCompositor::Update` kattintásonként.
+**A valódi ok (nem a feltételezett):** a doboz rajza (`renderNode` → `renderPosition`) a közös `gesture` állapotot olvasta, ezért
+minden lenyomás és felengedés mind az 1202 dobozt újrarajzolta (2 × ~35 ms a kezelőben; `chrome-click.mjs`: `EventDispatch`
+~75 ms a régi rajzoló ~13 ms-a helyett; a rögzítő számlálója: `node` 1204 / 1202 a 3 / 1 helyett). Javítás: a doboz a saját
+`batch` jelzőjét olvassa (`syncUi`), a `PERF.md` 7. szabálya szerint.
 
-**Javítási irányok (a legegyszerűbbtől):** (a) a ráhagyás ne függjön a kijelöléstől: legyen állandó (pl. 80), és ami azon kívülre
-rajzolódna (méretezőfogók, más felhasználó jelölésének fénye), az a fogantyúrétegbe (`handle-layer`) vagy az ideiglenes rétegbe
-(`overlay-layer`) kerüljön; (b) ha marad a változó ráhagyás, a váltás ne a kattintás képkockájában történjen (halasztva, nyugalomban).
-Figyelem: túllógó (`overflow: visible`) doboz-SVG nem megoldás – egyetlen ilyen után minden későbbi doboz külön kompozitor-rétegbe
-kerül (`node Tests/Perf/chrome-layers.mjs p300 '?tnPerf={"renderer":"dom"}'`: 51 réteg a jó; 235+ a robbanás).
+**A feltételezés cáfolva:** a doboz ráhagyásának változása (80 → 240) kattintásonként csak egy ~3 ms-os elrendezés; állandó
+ráhagyással ugyanannyi újrarétegezés fut (`chrome-trace.mjs p1000 … 6 select`: 37 újrarétegezés 14 kattintásra mindkét esetben,
+és a régi rajzolónál is 30 / 15). A ráhagyás így maradt. A kattintásonkénti 2–3 újrarétegezés oka nincs felderítve (`BUGS.md`).
 
-**Ellenőrzés:** `chrome-hitch.mjs p1000 1 '?tnPerf={"renderer":"dom"}'` (kijelölés késése ≤ a régié), `chrome-layers.mjs`,
-`chrome-visual.mjs` (a kijelölt doboz képe ne változzon), `server/test.sh --js editor`.
+**Ellenőrizve (Chrome, tájékoztató próbák – nem hiteles mérés):** `chrome-hitch.mjs p1000 1`: az új rajzoló kijelölési késése
+már nem nagyobb a réginél; `chrome-layers.mjs p300`: 51 réteg; `chrome-visual.mjs p300 tema-4`: 0,4% / 0,7% (változatlan);
+a kijelölt csoport húzása mindkét rajzolónál helyes (a tagok az egérrel mozognak, visszavonás után a helyükön);
+`server/test.sh --js editor`. **Hátravan:** a hiteles mérés megismétlése a felhasználó jelzésére.
 
-### 3. Safari – az új rajzoló általános ellenőrzése (eddig elmaradt)
+### 2/b hiba – az új rajzolóban a találati méretek a nagyítással változtak – **JAVÍTVA (2026-11-29)**
 
-Kirajzolás minden témában (`tema-*` lapok), kattintás a dobozokra és vonalakra (a doboz-SVG-k levágó dobozai, `pointer-events`),
-pásztázás / nagyítás (Safariban a `steadyTransform` közvetlen stílusírás: `steadyEngine` csak Chromium), dobozhúzás (a doboz
-elemén `will-change` + `transform`), táblázat és szövegfájl szerkesztése (`foreignObject` a doboz saját SVG-jében), a lézer /
-egérmutatók canvasának helye (`worldScreenMatrix`), `content-visibility: hidden` a távoli dobozokon (`cullNodes`). Mérés:
+A Safari-ellenőrzés (3. pont) találta, de Chrome-ban is megvolt: a `vector-effect: non-scaling-stroke` a világ CSS-nagyítását
+nem ellensúlyozza, ezért a vonalvég-fogantyú találati sugara 50%-on 5, 200%-on 20 képpont volt (a régi rajzolónál állandó 10);
+ugyanígy a vonal találati sávja, a csomópont-fogantyú, a befogadó-jelzés és az előadás kerete. Javítás: `--world-k` változó a
+világon (`placeWorld`, csak a nagyítás rögzítésekor változik), a vastagságok ebből számolnak (`app.css` „dom rajzoló”).
+Ellenőrizve Chrome-ban 21%–200% között (sáv 7, fogantyú 10 képpont mindkét rajzolónál) és Safariban (`safari-dom.py`).
+
+### 3. Safari – az új rajzoló általános ellenőrzése – **részben kész (2026-11-29)**
+
+**Eszköz:** `python3 -u Tests/Perf/safari-dom.py [LAP ...]` (alapból a `tema-*` lapok, `LiquidGlass`, `p300`, `tabla`; ~8 perc).
+Mindkét rajzolóval ugyanazokat a lépéseket járja be valódi egéreseményekkel, és összeveti: dobozhelyek, találat a dobozok és
+vonalak közepén, kép (negyed felbontáson), kijelölés (doboz, vonal), pásztázás a jobb gombbal (közben és utána), görgős
+nagyítás, találati méretek, doboz- és konténerhúzás (visszavonva), táblázat szerkesztése nagyított vásznon, szövegfájl
+megnyitása, a távoli dobozok elrejtése (`content-visibility`). Nem mérés, csak egyezést / eltérést ad.
+
+**Eredmény eddig:** `tema-4` – minden lépés egyezik (képi eltérés 0,03%); `p300` – minden egyezik (kép 0,02%, szövegfájl is),
+kivéve a kicsinyített nézet fogantyú-eltérését (lásd a `BUGS.md` döntendő tételét: a Safari a régi rajzolónál a fogantyút a
+nagyítással arányosan kisebbnek találja; az új rajzoló a Chrome-mal egyezik). A `p300` lapon a konténerhúzás lépése kimaradt
+(a próba nem talált megfelelő konténert a látható területen – a próba hiányossága, mindkét rajzolónál).
+
+**Hátravan:** a teljes kör (a többi `tema-*`, `LiquidGlass`, `tabla` – a táblázat szerkesztése eddig egy lapon sem futott le).
+Kétszer megszakadt: a képernyő zárolva volt (a lap `visibilityState`-je `hidden`, 0 képkocka – a szkript ilyenkor megáll és
+megmondja, mi van elöl). Feloldott képernyővel, a Safari-ablakot elöl hagyva kell futtatni. Nem ellenőrzi: a lézer / egérmutatók
+canvasának helyét (`worldScreenMatrix`) – az szemmel nézendő. Mérés (csak a felhasználó jelzésére):
 `python3 -u Tests/Perf/bench-all.py dom '?tnPerf={"renderer":"dom"}'` (rövidítve: `TN_RUNS=1 TN_SHEETS=p1000,LiquidGlass`).
 
 ### 4. További nyitott tételek (a `BUGS.md` szerint, fontossági sorrendben)
 
-1. A mozdulatok vége (elengedés) a nagy lapon 200–260 ms mindkét rajzolónál: a `commitLift` / `finishBatch` utáni teljes
-   újrarétegezés és a modell átírása (nyomkövetéssel megnézni, mi fut az elengedés képkockájában).
-2. A „ring” (forgató) dobozanimáció és más felhasználó élő mozgatása (`motions`) képkockánként újrarétegez.
-3. A 2/4. lépés: HTML-tartalom `foreignObject` nélkül (a doboz eleme `div` + SVG lenne; a Safari-kerülőutak kivezetése).
-4. A felhasználó döntései: a húzás közbeni egyszerűsített vonalrajz (felirat, fogantyú, sáv nélkül), a nyugalmi kép
-   (`contentRest`) eltérése a táblázatoknál, az alaprajzoló, a vesztes kód törlése.
-5. Teljes mérés (több futás, minden lap, Safari, `contentRest`) – csak a felhasználó jelzésére.
+1. A mozdulatok vége (elengedés) a nagy lapon. Az új rajzolónál a 2. hiba javítása ezt is gyorsította (tájékoztató próba:
+   ~230 → ~135–150 ms; a régi rajzolónál változatlanul 200–260 ms). Ami maradt (`chrome-click.mjs p1000 '?tnPerf=…' 3 drag`):
+   a kezelő ~25 ms, egy újrarétegezés ~45 ms, és a teljes vonalréteg újrafestése ~40 ms (az 1434 vonal egy festési egység;
+   vonalvég áthúzásánál és új vonalnál ezért még 200–230 ms). Irány: a vonalréteg felosztása több festési egységre (pl. 100
+   vonalanként külön SVG), előtte `chrome-layers.mjs`-sel ellenőrizve, hogy nem nő a rétegszám. Figyelem: a `chrome-click.mjs`
+   „utána 400 ms-ig” oszlopában a futó animációk lépései is benne vannak (a `p1000` pöttyei: ~2600 stílusszámítás / mp).
+2. Kijelölés újrarétegezése: az új rajzolónál a doboz kijelölése **javítva** (0 újrarétegezés; `PERF.md` 10. szabály és „Az új
+   („dom”) rajzoló” táblája). Maradt: vonal kijelölése, más felhasználó jelölése, szűrős kijelölés (kép, csomópont, keret
+   nélküli téma), animált doboz; a régi rajzoló változatlan. A rétegszám kis növekedése (`p1000` 32 → 41) felderítendő.
+3. A „ring” (forgató, `tn-rock`) dobozanimáció és más felhasználó élő mozgatása (`motions`) képkockánként újrarétegez.
+4. A 2/4. lépés: HTML-tartalom `foreignObject` nélkül (a doboz eleme `div` + SVG lenne; a Safari-kerülőutak kivezetése).
+5. A felhasználó döntései: a vonalvég-fogantyú mérete kicsinyített nézetben (`BUGS.md`), a húzás közbeni egyszerűsített
+   vonalrajz (felirat, fogantyú, sáv nélkül), a nyugalmi kép (`contentRest`) eltérése a táblázatoknál, az alaprajzoló, a
+   vesztes kód törlése.
+6. Hiteles mérés a javítások után (a kijelölés két sora a `PERF.md`-ben), majd a teljes mérés (több futás, minden lap, Safari,
+   `contentRest`) – csak a felhasználó jelzésére.
 
 ### Munkaszabályok és buktatók (ebből a munkamenetből)
 
@@ -559,4 +589,12 @@ egérmutatók canvasának helye (`worldScreenMatrix`), `content-visibility: hidd
 - A Chrome-ra vonatkozó tudás (mi vált ki újrarétegezést, mi nem) a `PERF.md` 10. szabályában és „Az új („dom”) rajzoló” táblájában
   van; új mozgó elemnél előbb `chrome-trace.mjs`, és csak utána a kód.
 - A régi rajzoló viselkedését ne változtasd (a `domRenderer` feltétel mögé tedd az újat), amíg a döntés meg nem születik.
+- **Mielőtt egy feltételezett okot javítanál, számold meg, mi rajzolódik újra** (a rögzítő számlálói: `__perf.start()` …
+  `__perf.stop().counters` – `node`, `edge`, `scene`), és nézd meg a kezelő JS-profilját (`chrome-click.mjs`): a 2. hibánál a
+  tervben leírt ok (a ráhagyás változása) nem volt igaz, a valódi (minden doboz újrarajzolása) egy számlálóból látszott.
+- **Egyszerre egy böngésző fusson** (a felhasználó kérése): egy parancsban egy próba, a kimenet fájlba (ne `| head`), utána
+  `pgrep -f tn-chrome-` legyen 0. A `chrome.mjs` ezt már maga is védi, de ciklusba fűzött indítás ne legyen.
+- Böngészős próba előtt: fut-e a szerver (`curl -s -o /dev/null -w '%{http_code}' http://localhost:8888/`), és nincs-e zárolva a
+  képernyő (`lsappinfo info -only name "$(lsappinfo front)"` → `loginwindow`). A Safari ilyenkor 0 képkockát ad, a hibalap
+  pedig félrevezető hibákat (a rögzítő a hibalapra is betöltődik). A Chrome-próbák zárolt képernyőn is futnak.
 

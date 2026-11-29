@@ -1265,9 +1265,10 @@ createApp({
     const liftMinimum = 4;
     // "dom" rajzoló: a kijelölt csoport húzásakor (batch) a dobozok a saját elemükön kapnak eltolást (batchShift), a doboz
     // rajza a helyén marad – a rajzolás ezért nem a húzás eltolásával számol (a vonalak a drawnNode-dal igen).
+    // A doboz csak a saját jelzőjét olvassa (`batch`, syncUi): a közös `gesture` olvasása minden dobozt újrarajzoltatna
+    // minden lenyomáskor és felengedéskor (p1000: 2 × 35 ms a kijelölés késésében; docs/PERF.md 7. szabály).
     function renderPosition(node) {
-      const drag = domRenderer && gesture.value?.type === "batch" ? gesture.value : null;
-      return drag?.members.has(node.id) ? node.position : displayPosition(node);
+      return domRenderer && nodeUiOf(node.id).batch ? node.position : displayPosition(node);
     }
     function displayPosition(node) {
       if (!nodeUiOf(node.id).shifted) return node.position;
@@ -1790,7 +1791,9 @@ createApp({
         const {x, y} = new DOMPoint(target.point.x, target.point.y).matrixTransform(matrix);
         return new DOMRect(x - 12, y - 12, 24, 24);
       }
-      return canvas.value?.querySelector('[data-node="' + CSS.escape(target.node) + '"]')?.getBoundingClientRect() ?? null;
+      // A doboz felülete (a csoport doboza a "dom" rajzolónál a rögzítő pontok miatt a doboz elemének teljes területe lenne).
+      const group = canvas.value?.querySelector('[data-node="' + CSS.escape(target.node) + '"]');
+      return (domRenderer && group?.querySelector(".node-surface, .junction-surface, .node-file, :scope > [data-editor-only]:not(.node-pins)") || group)?.getBoundingClientRect() ?? null;
     }
     const live = liveConnection(path, csrf, async state => {
       if (!online.value) {
@@ -2278,6 +2281,9 @@ createApp({
         if (worldScale == null || commit) worldScale = transform.k;
         worldCenter = key;
         worldBox.style.transform = "scale(" + worldScale + ") translate(" + centerX + "px, " + centerY + "px)";
+        // A nagyítástól független vastagságok (találati sávok, fogantyúk, keretek) ebből számolnak (app.css „dom rajzoló”):
+        // a `non-scaling-stroke` a világ CSS-nagyítását nem ellensúlyozza. Csak a nagyítás rögzítésekor változik.
+        if (worldBox.style.getPropertyValue("--world-k") !== String(worldScale)) worldBox.style.setProperty("--world-k", String(worldScale));
       }
       const scale = transform.k / worldScale;
       steadyTransform(shift, "matrix(" + scale + ",0,0," + scale + "," + transform.x + "," + transform.y + ")");
@@ -6292,7 +6298,12 @@ createApp({
       const key = family + "|" + line.size + "|" + runs.map(run => (run.italic ? "i" : "") + run.weight + (run.family === family ? "" : "m") + ":" + run.text).join("|");
       return {"data-justify-key": key, dx: justifyShifts(runs, line.size, line.justifyWidth, key)};
     }
-    function renderNode(node) {
+    // `reachX`, `reachY` ("dom" rajzoló): a doboz elemének fél mérete – a doboz festési egységének határát két szinte
+    // láthatatlan pont rögzíti az elem sarkaiban. A Chrome minden olyan újrafestésnél a teljes lapot újrarétegezi, ahol
+    // egy festési egység határa megváltozik (vastagabb keret, megjelenő fogó vagy jelölés); rögzített határral a
+    // kijelölés csak újrafestés. Ugyanezért a menet közben megjelenő kitöltött téglalapok lekerekítettek (`softRect`):
+    // a sima kitöltött téglalap megjelenése / eltűnése is újrarétegezés (docs/PERF.md 10. szabály).
+    function renderNode(node, reachX, reachY) {
       const drawn = node;
       const layout = nodeLayout(node);
       const position = renderPosition(node);
@@ -6441,6 +6452,8 @@ createApp({
           if (event.key === "Enter" && event.shiftKey) openProperties("node", node.id);
         },
       }, [
+        reachX ? h("path", {key: "pins", class: "node-pins", "data-editor-only": "", d: "M" + (1 - reachX) + " " + (1 - reachY) + "h1M" + (reachX - 2) + " " + (reachY - 2) + "h1",
+          stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, fill: "none", "pointer-events": "none"}) : null,
         terminal() ? null : peerFrame,
         // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
         // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
@@ -6454,7 +6467,7 @@ createApp({
           shape(drawn, !!destination, ui.drop),
           // Saját kijelölés: világosabb felület, szűrő nélkül (app.css .selection-own-tint).
           ownSelected && isBox(node) && !ui.drop && !["free", "empty"].includes(backgroundMode(node)) && !sketchedBox(node)
-            ? h(boxShapeGeometry(drawn)[0], {...boxShapeGeometry(drawn)[1], "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
+            ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
           node.file ? renderFileBox(node, destination) : node.type === "chart" ? renderChartBox(node) : null,
           junctionLabel,
           linkPreview,
@@ -6488,7 +6501,9 @@ createApp({
             const k = zoomScale.value, reach = 14 / k, x = drawn.width / 2, y = drawn.height / 2;
             return [
               h("rect", {key: "grip-hit", "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
-                fill: "transparent", cursor: "nwse-resize", onPointerdown: e => pressCorner(e, node, 1, 1, true)}),
+                // "dom" rajzoló: a fogható terület nem festődik (kitöltés nélkül, `pointer-events: all`), így kicsinyítve sem
+                // növeli a doboz festési egységének határát (lásd renderNode: rögzítő pontok).
+                ...(domRenderer ? {fill: "none", "pointer-events": "all"} : {fill: "transparent"}), cursor: "nwse-resize", onPointerdown: e => pressCorner(e, node, 1, 1, true)}),
               resizeHandle(x, y, {key: "grip", class: "node-grip", "pointer-events": "none"}),
             ];
           })() : []),
@@ -6503,8 +6518,10 @@ createApp({
       const common = {"data-editor-only": "", ...attributes, class: ["node-handle", "handle-" + kind, attributes.class], "stroke-width": 1.4 / k};
       if (kind === "circle" || kind === "dot") return h("circle", {...common, cx: x, cy: y, r: r * 1.1});
       if (kind === "diamond") return h("path", {...common, d: `M${x} ${y - r * 1.3}L${x + r * 1.3} ${y}L${x} ${y + r * 1.3}L${x - r * 1.3} ${y}Z`});
-      return h("rect", {...common, x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: kind === "rounded" ? 2.5 / k : 0});
+      return h("rect", {...common, x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: kind === "rounded" ? 2.5 / k : domRenderer ? .01 : 0});
     }
+    // "dom" rajzoló: a menet közben megjelenő kitöltött téglalap alig észrevehetően lekerekített (lásd renderNode).
+    function softRect(tag, attributes) { return domRenderer && tag === "rect" && !attributes.rx ? {...attributes, rx: .01} : attributes; }
 
     function renderJunctionHandles() {
       // Transparent centers keep junctions reachable under the wires' wider hit areas.
@@ -6738,14 +6755,14 @@ createApp({
     // Dobozonként külön komponens: a doboz csak akkor rajzolódik újra, ha a saját adatai vagy az általa olvasott
     // állapot változik (gépelés, húzás egy dobozon nem építi újra a többi doboz virtuális DOM-ját). docs/PLAN.md C1.
     const NodeView = {
-      props: {node: Object},
+      props: {node: Object, reachX: Number, reachY: Number},
       setup(props) {
         const instance = getCurrentInstance();
         // Sorkizárás pontosítása a böngésző mérésével (Public/justify.js); mozdulat közben nem fut, a végén a teljes vászonra.
         const justify = () => { if (!gesture.value?.moved) justifyRows(instance.proxy.$el); };
         onMounted(justify);
         onUpdated(justify);
-        return () => { tally("node"); return timed("nodeRender", () => renderNode(props.node)); };
+        return () => { tally("node"); return timed("nodeRender", () => renderNode(props.node, props.reachX, props.reachY)); };
       },
     };
 
@@ -6827,23 +6844,29 @@ createApp({
     });
     const worldSvg = (key, kind, children) => h("svg", {key, class: "world-svg " + kind, "data-layer": kind, ...boxProps(...layerBox.value.split(" ").map(Number))}, children);
     // Egy doboz eleme: a saját helyén, a doboz (és a szövege) kiterjedésénél `nodePad` képponttal nagyobb területen, amelyen
-    // túl a rajz le van vágva (árnyék, név a doboz fölött, fájlnév, jelölők beleférnek). A levágás kell: a túllógó dobozokat
-    // a Chrome a mozgatott réteg alatt nem vonja össze – egyetlen túllógó doboz után is minden későbbi doboz külön
-    // kompozitor-rétegbe kerül (p300: 235–351 réteg a 46–70 helyett). Amíg a dobozon a területén kívül is lehet rajz
-    // (kijelölés kerete és nagyítástól független méretű fogói, más felhasználó jelölése, szerkesztés), a ráhagyás nagyobb;
-    // a csomópont felirata a szöveg hosszával növeli.
-    // Csak akkor rajzolódik újra, ha a doboz helye, mérete vagy ez az állapota változik (a tartalma – NodeView – a sajátja szerint).
+    // túl a rajz le van vágva (árnyék, név a doboz fölött, fájlnév, jelölők, a kijelölés kerete és fogói, más felhasználó
+    // jelölése beleférnek). A levágás kell: a túllógó dobozokat a Chrome a mozgatott réteg alatt nem vonja össze – egyetlen
+    // túllógó doboz után is minden későbbi doboz külön kompozitor-rétegbe kerül (p300: 235–351 réteg a 46–70 helyett).
+    // A csomópont felirata a szöveg hosszával növeli a ráhagyást.
+    // Csak akkor rajzolódik újra, ha a doboz helye, mérete vagy az állapota változik (a tartalma – NodeView – a sajátja szerint).
+    // A ráhagyás a kijelöléstől nem függ: a doboz elemének mérete, `viewBox`-a és a festési egység határa (renderNode:
+    // rögzítő pontok a doboz elemének sarkaiban) így kijelöléskor nem változik – a Chrome különben minden kijelölésnél a
+    // teljes lapot újrarétegezné (docs/PERF.md 10. szabály). Csak szerkesztés és átméretezés közben nagyobb (a dobozon
+    // túlnyúló szerkesztőmező, méretjelzés). Nagyobb állandó ráhagyással a szomszédos dobozok elemei jobban átfednek, és a
+    // Chrome több kompozitor-rétegre bontja őket (p300: 80-nál 54, 240-nél 145 réteg; a rögzítő pontok nélkül 51 volt).
+    // Nagyon kicsinyítve (kb. 17% alatt) a nagyítástól független méretű sarokfogó fogható területe a ráhagyásnál levágódik.
     const nodePad = 80;
     const NodeBox = {
       props: {node: Object},
       setup: props => () => {
         const node = props.node, ui = nodeUiOf(node.id), {extentX, extentY} = nodeLayout(node);
-        const open = !!(ui.own || ui.claimed || ui.peerColor || ui.snap || ui.resize || ui.resizing || ui.editing || ui.texting || ui.textDrag);
-        const pad = (open ? Math.max(3 * nodePad, 48 / zoomScale.value) : nodePad) + (isJunction(node) && node.text ? 24 + 10 * node.text.length : 0);
+        // A név szerkesztőmezője (a doboz fölött) és a táblázat cellaszerkesztője a doboznál szélesebb lehet.
+        const wide = !!(ui.resizing || ui.editing || ui.texting || ui.textDrag || nameEdit.value === node.id || tableEdit.value?.id === node.id);
+        const pad = (wide ? 3 * nodePad : nodePad) + (isJunction(node) && node.text ? 24 + 10 * node.text.length : 0);
         const halfWidth = Math.max(Number.isFinite(extentX) ? extentX : 0, (node.width || 1) / 2) + pad;
         const halfHeight = Math.max(Number.isFinite(extentY) ? extentY : 0, (node.height || 1) / 2) + pad;
         // Átlátszó vászonszínű doboz alatt álló doboz: maszkos csoportban (underMasks), mint a régi rajzolónál.
-        const view = h(NodeView, {key: node.id, node});
+        const view = h(NodeView, {key: node.id, node, reachX: halfWidth, reachY: halfHeight});
         return h("svg", {class: "world-svg node-layer", "data-layer": "node-layer",
           ...boxProps(node.position.x - halfWidth, node.position.y - halfHeight, 2 * halfWidth, 2 * halfHeight)},
           [underMasks.value.has(node.id) ? h("g", {key: "masked", mask: "url(#" + underMaskID(node.id) + ")"}, [view]) : view]);
@@ -8343,6 +8366,7 @@ createApp({
           container: containers.has(id), drop: drops.has(id), resize: resize === id,
           single: !group && item?.kind === "node" && item.id === id && held.value === id,
           textDrag: drag?.type === "text" && drag.nodeID === id, resizing: drag?.type === "resize" && drag.nodeID === id,
+          batch: domRenderer && !!members?.has(id),
           shifted: !!members?.has(id) || (moving.size > 0 && (moving.has(id) || (!!node.parent && ancestors(node, index).some(parent => moving.has(parent.id))))),
         });
       }

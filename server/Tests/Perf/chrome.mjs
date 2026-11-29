@@ -10,12 +10,26 @@ export const CHROME = process.env.TN_CHROME ?? "/Applications/Downloaded/Google 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function launch({width = 1600, height = 1000} = {}) {
+  // Egyszerre egy próbaböngésző: ha egy korábbi futásból maradt példány (tn-chrome- profillal), nem indul új – a
+  // bennragadt példányok a gépet túlterhelik és a méréseket elrontják. Ugyanazon a szkripten belül több példány (két
+  // résztvevős próbák) indulhat; más esetben TN_MULTI=1 engedi.
+  if (!launch.count && !process.env.TN_MULTI) {
+    let running = "";
+    try { running = execFileSync("pgrep", ["-f", "tn-chrome-"], {encoding: "utf8"}).trim(); } catch {}   // nincs találat: kilépési kód 1
+    if (running) throw new Error("Már fut próba-Chrome (" + running.split("\n").length + " folyamat): előbb állítsd le (pkill -f tn-chrome-).");
+  }
   const profile = mkdtempSync(join(tmpdir(), "tn-chrome-"));
   // Folyamatonként több példány is indulhat: mindegyik saját vezérlőportot kap.
   const port = 9300 + ((process.pid + (launch.count = (launch.count ?? 0) + 1) * 37) % 600);
   const proc = spawn(CHROME, ["--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
     "--window-position=40,40", "--window-size=" + width + "," + height, "about:blank"], {stdio: "ignore"});
+  // Ha a szkript a lezárás (`close`) előtt lép ki – kivétel, megszakítás, vagy a kimenet levágása (`| head`: a lezárt
+  // csatornára írva a Node kilép) –, a Chrome nem maradhat futva: a kilépéskor mindig leáll.
+  const reap = () => { try { proc.kill("SIGKILL"); } catch {} };
+  process.once("exit", reap);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => { reap(); process.exit(1); });
+  if (!launch.guarded) { launch.guarded = true; process.stdout.on("error", () => process.exit(1)); }
   let target;
   // Az első indítás (hideg gép, friss profil) fél percnél is tovább tarthat; ha a vezérlőkapu nem áll fel, a példány leáll.
   for (let i = 0; i < 240 && !target; i++) { await sleep(250); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === "page"); } catch {} }

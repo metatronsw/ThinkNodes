@@ -189,6 +189,15 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .world-svg { position: absolute; overflow: hidden; pointer-events: none; }
 /* Az SVG-gyökér doboza (a rétegeknél az egész tartalom területe) nem fog egeret; a benne lévő dobozok, vonalak, fogantyúk igen. */
 .world-svg:is(.node-layer, .wire-layer, .handle-layer) > g { pointer-events: auto; }
+/* Nagyítástól független vastagságok: a `vector-effect: non-scaling-stroke` csak az SVG-n belüli nagyítást ellensúlyozza, a
+   világ CSS-nagyítását (`.world`) nem – nélküle a találati sávok és fogantyúk a nagyítással együtt nőnének (200%-on 20
+   képpontos sugarú fogantyú a 10 helyett). A `--world-k` a világ rögzített nagyítása (editor.js placeWorld). */
+.dom-canvas .wire-hit { stroke-width: calc(14px / var(--world-k, 1)); }
+.dom-canvas .wire-handle { stroke-width: calc(20px / var(--world-k, 1)); }
+.dom-canvas .junction-handle { stroke-width: calc(26px / var(--world-k, 1)); }
+.dom-canvas .marquee { stroke-width: calc(1px / var(--world-k, 1)); }
+.dom-canvas .drop-target { stroke-width: calc(3px / var(--world-k, 1)); stroke-dasharray: calc(10px / var(--world-k, 1)) calc(7px / var(--world-k, 1)); }
+.dom-canvas .presentation-frame { stroke-width: calc(2px / var(--world-k, 1)); stroke-dasharray: calc(10px / var(--world-k, 1)) calc(7px / var(--world-k, 1)); }
 /* Minden SVG levág a saját (ráhagyásos) dobozán túl (editor.js NodeBox, layerBox): a túllógó elemeket a Chrome külön
    kompozitor-rétegekbe tenné. */
 /* A képernyőtől távoli dobozokat a szerkesztő kihagyja a rajzolásból (editor.js cullNodes: content-visibility: hidden a
@@ -1699,6 +1708,10 @@ svg text { text-rendering: geometricPrecision; }
 .editor-workspace[data-glass] .node-handle:not(.handle-dot) { fill: var(--glass-surface, #fff); stroke: var(--accent); }
 .node-grip { opacity: 0; transition: opacity .12s ease; }
 .node-grip-hit:hover + .node-grip { opacity: 1; }
+/* "dom" rajzoló: a fogó a kitöltés és a körvonal átlátszóságával tűnik elő. A CSS `opacity` áttűnése a Chrome-ban az elején
+   és a végén is a teljes lapot újrarétegezi (a sarok fölé érve és onnan elmenve 2–2 alkalommal; docs/PERF.md 10. szabály). */
+.dom-canvas .node-grip { opacity: 1; fill-opacity: 0; stroke-opacity: 0; transition: fill-opacity .12s ease, stroke-opacity .12s ease; }
+.dom-canvas .node-grip-hit:hover + .node-grip { opacity: 1; fill-opacity: 1; stroke-opacity: 1; }
 
 /* A kurzorgomb csoportja (mouse.js openModes): rögzített réteg a gomb fölött. */
 .cursor-modes, .draw-tools { z-index: 30; }
