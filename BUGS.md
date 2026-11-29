@@ -5,6 +5,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Beolvasztás után (2026-11-29)
++ A `render-v2` ág beolvadt a `main`-be (helyben; push nem volt). Az alábbi tételek „`render-v2` ág” megjelölése a keletkezésük helye, mind a `main`-re érvényes. Élesítés előtt: Safariban szemmel a lent `+` jellel jelölt tételek, és próbafordítás az éles szerverrel azonos Linuxon.
+
 ### Konténer szövege – javítás után szemmel nézendő (2026-11-29)
 + A konténer szövegének újratördelődése húzás közben javítva (Chrome-ban géppel ellenőrizve, mindkét rajzolóval); Safariban a felhasználónak szemmel kell megnéznie a `LiquidGlass` lap „Konténer” dobozán, hosszú húzással.
 

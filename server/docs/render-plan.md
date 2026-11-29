@@ -1,6 +1,6 @@
 # Rajzolási terv (2026-11-28)
 
-Állapot (2026-11-29): **végrehajtás alatt a `render-v2` ágon.** Előkészítés kész (`render-baseline` címke a `main`-en); a 0. fázis
+Állapot (2026-11-29): **a `render-v2` ág beolvasztva a `main`-be (az ág törölve); a munka a `main`-en folytatódik.** Előkészítés kész (`render-baseline` címke a `main`-en); a 0. fázis
 mérőkészlete kész, **az alapmérés részleges** (Chrome: `p300`, `p1000`; a többi és a Safari a felhasználó döntésére elhalasztva –
 `PERF.md` „Új rajzolás – alapmérés”); az 1. fázis kész (egérmutatók és kijelölő téglalap canvason, `tnPerf.overlay`); **a 2. fázis
 fő része kész** kapcsoló mögött (`tnPerf.renderer = "dom"`: 2/1, 2/2, 2/3, 2/5; a 2/4, 2/6 és a Safari-ellenőrzés nyitott –
@@ -456,14 +456,14 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
 ### Kezdő utasítás az új munkamenetnek
 
 > Olvasd el a `server/docs/render-plan.md` 12. pontját, a `server/docs/PERF.md` irányelveit (főleg a 7. és a 10. szabályt) és az
-> „Az új („dom”) rajzoló” fejezetét, a `BUGS.md` elejét és az `AGENTS.md`-t. A `render-v2` ágon dolgozz. Az 1., a 2. és a 2/b hiba
+> „Az új („dom”) rajzoló” fejezetét, a `BUGS.md` elejét és az `AGENTS.md`-t. A `main` ágon dolgozz (a `render-v2` beolvadt). Az 1., a 2. és a 2/b hiba
 > javítva van; folytasd a 3. ponttal (a teljes Safari-kör: `safari-dom.py`, feloldott képernyővel, látható Safari-ablakkal),
 > majd a 4. pont tételeivel a megadott sorrendben; mindegyik után futtasd a megadott ellenőrzést, és írd be a `DONE.md`-be /
 > `BUGS.md`-be.
 
 ### Állapot röviden
 
-- Ág: `render-v2` (a `main`-ből, `render-baseline` címke). Utolsó commitok: `87d7e36` (0. fázis) … `f35a961` (rövid mérés) + ez.
+- Ág: a `render-v2` 2026-11-29-én beolvadt a `main`-be, és törölve lett (a `render-baseline` címke megmaradt). A korábbi commitok: `87d7e36` (0. fázis) … `f35a961` (rövid mérés) + ez.
 - Két rajzoló él egy buildben: `svg` (alap, a régi) és `dom` (`/edit/<lap>?tnPerf={"renderer":"dom"}`). Az új rajzoló kódja:
   `editor.js` `canvasLayer`, `DomViewLayer`, `DomScene`, `NodeBox`, `placeWorld`, `steadyTransform`, `cullNodes`, a `moveGroupLive`
   és a `commitLift` `dom` ága, `batchShift`, `renderPosition`, a `renderEdge` `lean` ága; stílus: `app.css` „dom rajzoló”.
