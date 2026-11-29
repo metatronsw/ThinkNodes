@@ -450,3 +450,106 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
 | 5 (elhalasztva) | `Server.swift` (új útvonal, visszatartott kérés), új sablon | `server/test.sh worksheet access` | frissülés késése, kérések / perc, CPU 20 nézőnél (`Tests/Perf/viewer-load.mjs`, új) | Safariban szemmel: villanás |
 | 6 | új `ThinkRender` modul, `Package.swift`, `Rendering.swift`, `StaticBoxes.swift` | `server/test.sh --swift` | exportidő | kimenet a régivel összevetve |
 | 7 | `PERF.md`, `README.md`, `CHANGES.md`, `DONE.md`, `BUGS.md` | `server/test.sh --all` | `bench-all.mjs final` + `.py final`; `compare.mjs baseline final` | összehasonlító táblázat, döntés a változatokról |
+
+## 12. Következő munkamenet (2026-11-29 után) – javítandó hibák és teendők
+
+### Kezdő utasítás az új munkamenetnek
+
+> Olvasd el a `server/docs/render-plan.md` 12. pontját, a `server/docs/PERF.md` irányelveit (főleg a 10. szabályt) és az „Az új
+> („dom”) rajzoló” fejezetét, a `BUGS.md` elejét és az `AGENTS.md`-t. A `render-v2` ágon dolgozz. Javítsd a 12. pont hibáit a
+> megadott sorrendben; mindegyik után futtasd a megadott ellenőrzést, és írd be a `DONE.md`-be / `BUGS.md`-be.
+
+### Állapot röviden
+
+- Ág: `render-v2` (a `main`-ből, `render-baseline` címke). Utolsó commitok: `87d7e36` (0. fázis) … `f35a961` (rövid mérés) + ez.
+- Két rajzoló él egy buildben: `svg` (alap, a régi) és `dom` (`/edit/<lap>?tnPerf={"renderer":"dom"}`). Az új rajzoló kódja:
+  `editor.js` `canvasLayer`, `DomViewLayer`, `DomScene`, `NodeBox`, `placeWorld`, `steadyTransform`, `cullNodes`, a `moveGroupLive`
+  és a `commitLift` `dom` ága, `batchShift`, `renderPosition`, a `renderEdge` `lean` ága; stílus: `app.css` „dom rajzoló”.
+- Rövid mérés (Chrome, `p1000`): az új rajzoló mozdulat közben 2–5-ször gyorsabb; a kijelölés lassabb lett (2. hiba).
+- Safariban az új rajzoló nincs gépileg kipróbálva; a felhasználó szemmel talált hibát (1. hiba).
+
+### 1. hiba – Safari: konténer mozgatása közben újratördelődik benne a szöveg
+
+**Jelenség:** a konténer szövege körbefutja a benne ülő dobozokat; a konténert húzva a sorok tördelése változik (ugrál).
+
+**Reprodukálás (előbb ezt):** Safariban, mindkét rajzolóval (`/edit/LiquidGlass` és `…?tnPerf={"renderer":"dom"}`), a „Konténer”
+doboz (`cont`) húzása a felső margójánál fogva; illetve a `p300` egy konténere (négy gyerekkel). Gépi próba Chrome-ra:
+`node Tests/Perf/chrome-reflow.mjs [LAP] [konténer]` (a sorok szövege a mozdulat előtt / közben / után) – Chrome-ban mindkét
+rajzolóval hibátlan, ezért Safarira ugyanezt meg kell írni a `Tests/Perf/perf.py` `Safari` osztályával (a vezérelt ablak legyen
+látható, különben 0 képkocka). Ha a felhasználó az alap rajzolóval látta, a 2. gyanú a valószínűbb.
+
+**1. gyanú (új rajzoló, valós következetlenség):** `editor.js` `flowObstacles` (a `const lifted = liftShift.members?.has(child.id)`
+sor): a gyerek helyéhez hozzáadódik a közös eltolás (`liftShift.dx / dy`), a szülő konténeréhez nem. A régi rajzolónál a csoport
+gyökere (a konténer) a modellben mozog, a tagok a `liftShift`-tel – a különbség állandó. Az új rajzolónál (`moveGroupLive` `dom`
+ága) **a gyökér is tag**, a modellbeli helye a mozdulat végéig nem változik: ha a `flowObstacles` húzás közben újraszámolódik (a
+`liftedNodes` változása a mozdulat elején, vagy bármely függősége – ez időzítésfüggő, Chrome-ban a próbán nem futott újra), a
+gyerekek a teljes elmozdulással eltolódnak a konténerhez képest.
+
+**Javítás:** az akadály helye legyen mindkét doboz eltolásával számolva (így a régi és az új rajzolónál is állandó):
+
+```js
+const shift = id => liftShift.members?.has(id) && liftTick.value >= 0 ? liftShift : null;
+const own = shift(child.id), outer = shift(parent.id);
+// x: child.position.x + (own?.dx ?? 0) - parent.position.x - (outer?.dx ?? 0)   (y ugyanígy)
+```
+
+**2. gyanú (mindkét rajzoló):** a `child.position − parent.position` különbség mozgatás közben lebegőpontos zajjal változik
+(pl. 120 helyett 119,99999999999997), ezért a `knownObstacles` összevetése (`o.x === list[i].x`) nem egyezik, új akadálylista
+keletkezik, a szöveg elrendezése újrafut, és határesetben más sorra tör. **Javítás:** az akadály `x` / `y` értékét a különbség
+kiszámítása után kerekíteni (pl. `Math.round(v * 100) / 100`), a `place(…)` előtt.
+
+**Ellenőrzés:** `server/test.sh --js editor`; `chrome-reflow.mjs` mindkét rajzolóval; a Safari-próba; szemmel Safariban a
+felhasználóval. Ha az 1. javítás után is megmarad, a `nodeLayout` / szövegelrendezés függőségeit kell nézni (mi olvas a mozdulat
+alatt változó állapotot: `liftTick`, `gesture.value`, `motions`).
+
+### 2. hiba – az új rajzolóval lassabb a kijelölés a nagy lapon
+
+**Mérés:** `p1000`, első kijelölés 66 → 115 ms, sorozatos 38 → 82 ms (`PERF.md` „Régi ↔ új rajzoló – rövid mérés”).
+
+**Valószínű ok:** `NodeBox` – kijelöléskor (`open`) a doboz elemének ráhagyása 80-ról 240 képpontra nő: változik a `left / top /
+width / height` és a `viewBox`, ami elrendezés + teljes újrarétegezés (`PaintArtifactCompositor::Update`, PERF 10. szabály).
+Előbb igazolni: `node Tests/Perf/chrome-trace.mjs p1000 '?tnPerf={"renderer":"dom"}'` mintájára egy kattintás nyomkövetése
+(a `chrome-hitch.mjs` „kijelölések” lépése), és megnézni, fut-e `PaintArtifactCompositor::Update` kattintásonként.
+
+**Javítási irányok (a legegyszerűbbtől):** (a) a ráhagyás ne függjön a kijelöléstől: legyen állandó (pl. 80), és ami azon kívülre
+rajzolódna (méretezőfogók, más felhasználó jelölésének fénye), az a fogantyúrétegbe (`handle-layer`) vagy az ideiglenes rétegbe
+(`overlay-layer`) kerüljön; (b) ha marad a változó ráhagyás, a váltás ne a kattintás képkockájában történjen (halasztva, nyugalomban).
+Figyelem: túllógó (`overflow: visible`) doboz-SVG nem megoldás – egyetlen ilyen után minden későbbi doboz külön kompozitor-rétegbe
+kerül (`node Tests/Perf/chrome-layers.mjs p300 '?tnPerf={"renderer":"dom"}'`: 51 réteg a jó; 235+ a robbanás).
+
+**Ellenőrzés:** `chrome-hitch.mjs p1000 1 '?tnPerf={"renderer":"dom"}'` (kijelölés késése ≤ a régié), `chrome-layers.mjs`,
+`chrome-visual.mjs` (a kijelölt doboz képe ne változzon), `server/test.sh --js editor`.
+
+### 3. Safari – az új rajzoló általános ellenőrzése (eddig elmaradt)
+
+Kirajzolás minden témában (`tema-*` lapok), kattintás a dobozokra és vonalakra (a doboz-SVG-k levágó dobozai, `pointer-events`),
+pásztázás / nagyítás (Safariban a `steadyTransform` közvetlen stílusírás: `steadyEngine` csak Chromium), dobozhúzás (a doboz
+elemén `will-change` + `transform`), táblázat és szövegfájl szerkesztése (`foreignObject` a doboz saját SVG-jében), a lézer /
+egérmutatók canvasának helye (`worldScreenMatrix`), `content-visibility: hidden` a távoli dobozokon (`cullNodes`). Mérés:
+`python3 -u Tests/Perf/bench-all.py dom '?tnPerf={"renderer":"dom"}'` (rövidítve: `TN_RUNS=1 TN_SHEETS=p1000,LiquidGlass`).
+
+### 4. További nyitott tételek (a `BUGS.md` szerint, fontossági sorrendben)
+
+1. A mozdulatok vége (elengedés) a nagy lapon 200–260 ms mindkét rajzolónál: a `commitLift` / `finishBatch` utáni teljes
+   újrarétegezés és a modell átírása (nyomkövetéssel megnézni, mi fut az elengedés képkockájában).
+2. A „ring” (forgató) dobozanimáció és más felhasználó élő mozgatása (`motions`) képkockánként újrarétegez.
+3. A 2/4. lépés: HTML-tartalom `foreignObject` nélkül (a doboz eleme `div` + SVG lenne; a Safari-kerülőutak kivezetése).
+4. A felhasználó döntései: a húzás közbeni egyszerűsített vonalrajz (felirat, fogantyú, sáv nélkül), a nyugalmi kép
+   (`contentRest`) eltérése a táblázatoknál, az alaprajzoló, a vesztes kód törlése.
+5. Teljes mérés (több futás, minden lap, Safari, `contentRest`) – csak a felhasználó jelzésére.
+
+### Munkaszabályok és buktatók (ebből a munkamenetből)
+
+- **Mérés előtt szólni kell**, és a felhasználó a rövid mérést kéri (1 futás, 2 lap, előre megmondott idő).
+- Mérés és próba előtt: `pgrep -fl tn-chrome-` – bennragadt próbaböngésző nem futhat (kétböngészős próbáknál mindkettőt
+  `finally`-ben, külön `try`-jal kell lezárni; egyszer két példány 3 órán át 90% CPU-t fogyasztott, és elrontotta a próbák számait).
+- Node: `source ~/X-Code/RunTime/NodeJS/env.sh`. Swift-változás után `server/deploy/build.sh` (~5 perc), majd a szerver
+  újraindítása a `thinknodes-perf` indítóval (`preview_stop` / `preview_start`), és szólni róla. Statikus JS / CSS azonnal él, de
+  az `editor.js` / `app.css` verziószáma a `ThinkCore/Pages.swift`-ben van (`?v=`), a modulimportoké (`laser.js?v=`, `mouse.js?v=`)
+  az `editor.js` elején.
+- Tesztek: `server/test.sh --js editor` (4 mp), `server/test.sh --swift core` (minden Swift-teszt, ~3–4 perc; a
+  `idleHoldsCanBeTakenAndDisconnectedPeersLeave` időzítésfüggő, terhelt gépen elbukhat).
+- A Chrome-ra vonatkozó tudás (mi vált ki újrarétegezést, mi nem) a `PERF.md` 10. szabályában és „Az új („dom”) rajzoló” táblájában
+  van; új mozgó elemnél előbb `chrome-trace.mjs`, és csak utána a kód.
+- A régi rajzoló viselkedését ne változtasd (a `domRenderer` feltétel mögé tedd az újat), amíg a döntés meg nem születik.
+

@@ -5,6 +5,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Safari – a felhasználó jelentése (2026-11-29)
+- **Konténer mozgatása közben újratördelődik benne a szöveg (Safari).** A felhasználó szemmel látta; hogy melyik rajzolóval (alap `svg` vagy `?tnPerf={"renderer":"dom"}`), nem tudni – előbb Safariban reprodukálni kell mindkettővel. Chrome-ban a `Tests/Perf/chrome-reflow.mjs` egyik rajzolóval sem mutatja. Valószínű ok (új rajzoló): az `editor.js` `flowObstacles` a gyerekdoboz helyéhez hozzáadja a közös eltolást (`liftShift`), a szülő konténeréhez nem; az új rajzolónál a konténer maga is a `liftShift.members` tagja (a modellbeli helye húzás közben nem változik), így ha a számítás húzás közben újrafut, a gyerekek a teljes elmozdulással eltolódnak a konténerhez képest, és a szöveg újratördelődik. Másodlagos gyanú (mindkét rajzoló): a gyerek és a konténer helyének különbsége lebegőpontos zajjal változik, ezért az akadálylista nem egyezik az előzővel. Teendő és javítás: `server/docs/render-plan.md` 12. pont.
+
 ### Rajzolási terv, 7. fázis – végső mérés (2026-11-29, `render-v2` ág)
 + Csak rövid mérés volt (1 futás, `p1000` + `LiquidGlass`, Chrome; `PERF.md` „Régi ↔ új rajzoló – rövid mérés”). Nincs mérve: Safari, a többi lap, több futás mediánja, a nyugalmi kép (`contentRest`). Mérés előtt szólni kell; a parancsok a `server/docs/render-plan.md` 7. fázisánál. Addig az új rajzoló és a nyugalmi kép kapcsoló mögött marad.
 - Az új rajzolóval a kijelölés késése a `p1000` lapon romlott (első kijelölés 66 → 115 ms, sorozatban 38 → 82 ms): kijelöléskor a doboz elemének ráhagyása megnő (hely, méret, `viewBox`), ami újrarétegezés. Javítandó, mielőtt az új rajzoló alap lenne.
