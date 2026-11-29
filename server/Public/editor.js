@@ -1911,9 +1911,6 @@ createApp({
         problem.value = "A művelet ütközik a munkalap jelenlegi állapotával vagy egy másik szerkesztő foglalásával.";
         return;
       }
-      const retained = new Set(next.nodes.flatMap(node => node.file ? [node.file.asset] : []));
-      const removedFiles = board.value.nodes.filter(node => node.file && !retained.has(node.file.asset));
-      if (!confirmFileRemoval(removedFiles)) return;
       board.value = next;
       historyBase = copy(next);
       destination.value = [...destination.value, entry];
@@ -2699,9 +2696,10 @@ createApp({
       if (isImage(node)) transfer(() => copyBox(node));
     }
 
+    // Új munkalap a lap mappájába (`Lapnev.thnode`, docs/files-plan.md).
     async function addSubworksheet() {
       menu.value = null;
-      const name = window.prompt("Új munkalap útvonalneve")?.trim();
+      const name = window.prompt("Új munkalap neve")?.trim();
       if (!name) return;
       if (!/^[\p{L}\p{M}\p{Nd}_-]+$/u.test(name)) {
         problem.value = "A név betűt, számot, kötőjelet és aláhúzást tartalmazhat.";
@@ -2709,11 +2707,10 @@ createApp({
       }
       try {
         await enqueue(commit);
-        const child = path + "/" + encodeURIComponent(name);
-        await checked(await fetch("/api/subworksheet/" + child, {
-          method: "POST", headers: {"X-CSRF-Token": csrf},
-        }));
-        location.assign("/edit/" + child);
+        const result = await (await checked(await fetch("/api/sheet/" + folder, {
+          method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({name}),
+        }))).json();
+        location.assign("/edit/" + result.path);
       } catch (error) { problem.value = error.message; }
     }
 
@@ -2785,14 +2782,9 @@ createApp({
       board.value.edges = board.value.edges.filter(e => e.id !== shorter.id);
     }
 
-    function confirmFileRemoval(nodes) {
-      if (!nodes.length) return true;
-      const names = new Set(nodes.map(nodeName));
-      return confirm("Lomtárba helyezed a fájlokat és törlöd a dobozaikat?\n" + [...names].join("\n"));
-    }
-
-    // Fájl- és .web-doboz törlése (közös elemek): ha más lap is használja, három lehetőség közül választhat
-    // (csak a doboz / elem lomtárba + a többi doboz törlése / elem lomtárba + a többi üres doboz); ha nem, rákérdezés után lomtárba.
+    // Fájl- és .web-doboz törlése (közös elemek): alapból csak a doboz törlődik, a fájl a mappában marad
+    // (docs/files-plan.md 2. döntés); választható a lomtárba tétel is (ha más lap is használja: a többi doboz törlésével
+    // vagy üres dobozzá alakításával).
     function deleteObjects(ids, preserve, edges = new Set()) {
       const shared = [...ids].map(id => nodeMap.value.get(id)).filter(node => (node?.file && !isCommonFile(node.file)) || node?.link?.kind === "web");
       if (!shared.length) { removeObjects(ids, preserve, edges); return; }

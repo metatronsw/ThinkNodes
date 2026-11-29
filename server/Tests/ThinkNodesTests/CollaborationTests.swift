@@ -305,7 +305,7 @@ import VaporTesting
     try store.deleteChat(path, id: first.id, user: admin)
     #expect(try store.chat(path, user: anna).isEmpty)
     _ = try store.postChat(path, text: "Marad", user: anna)
-    #expect(FileManager.default.fileExists(atPath: try store.folder(path).appendingPathComponent(".index.chat.jsonl").path))
+    #expect(FileManager.default.fileExists(atPath: try store.folder(path).appendingPathComponent("." + path.name + ".chat.jsonl").path))
 }
 
 /// Tétlen foglalás és szakadt kapcsolat: a legalább `idleHold` ideje fogott dobozt, ha a gazdája azóta nem csinált semmit,

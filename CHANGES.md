@@ -1,11 +1,15 @@
 # Változások
 
-## 2026-11-29 – Munkalapfájl: index.thnode
+## 2026-11-29 – Több munkalap egy mappában, főlap
 
-- A mappa főlapja mostantól az **index.thnode** (régen a mappával azonos nevű `.thnode`). A szerver a meglévő lapokat indításkor egyszer átnevezi, a mentett állapotokkal, a csevegéssel és az előnézettel együtt.
-- Egy mappában több lap is lehet: a `Lapnev.thnode` címe `/mappa/Lapnev`. A mappa címe az `index.thnode`-ot nyitja meg, ennek hiányában ábécérendben az első nem rejtett lapot.
+- Egy mappában több munkalap is lehet: a `Lapnev.thnode` címe `/mappa/Lapnev`. A megtekintő **Új munkalap** kártyája és a szerkesztő **Új munkalap** parancsa az aktuális mappába tesz új lapot; almappát az **Új mappa** kártya hoz létre.
+- A mappa címe a **főlapot** nyitja meg: a megtekintőben a kártya vagy a vászon helyi menüjének **Főlap beállítása** parancsával jelölhető ki (a projekt beállításában tárolódik); ennek hiányában a mappa legrégebbi, nem rejtett lapja.
+- Minden lap, a főlap is átnevezhető, a mappa neve nem változik; a projekt nevét a **Projekt átnevezése** változtatja (a projekt főlapján a **Lap átnevezése** a lapot nevezi át). A lap törlése csak a lapot teszi lomtárba (mentett állapotaival, csevegésével együtt), a mappát nem.
+- A **Szerkesztés zárolása** laponként szól; a projektkártyán és a projekt főlapján az egész projektet zárolja.
+- A mappába tett fájl nem kerül magától dobozként a vászonra. A fájldoboz törlésekor alapból csak a doboz törlődik, a fájl a mappában marad; a lomtárba tétel külön választás.
+- A mentett állapotok és a csevegés laponként tárolódnak; a régi, mappaszintűeket a szerver indításkor a mappa főlapjához rendeli.
 - A relatív laplink a lap mappájához viszonyul.
-- A ZIP-export `index.thnode`-dal készül; a régi formájú csomag továbbra is importálható.
+- A ZIP-csomag egy mappa minden lapját és a főlap-jelölést is viszi.
 
 ## 2026-11-29 – Markdown: egységes GitHub-motor
 

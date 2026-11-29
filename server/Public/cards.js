@@ -43,15 +43,17 @@ export function contextMenu(event, entries) {
 let menu;
 function close() { menu?.remove(); menu = null; }
 
-async function change(card, action, value) {
+// `scope`: alapból a kártyáé; a projekt főlapján a „Lap átnevezése” a lapfájlra szól (scope: sheet), nem a projektre.
+async function change(card, action, value, scope = card.dataset.scope) {
   const csrf = card.closest("[data-csrf]")?.dataset.csrf;
   try {
     const response = await fetch("/api/document" + (card.dataset.document ? "/" + card.dataset.document : card.pathname), {method: "POST", headers: {
       "Content-Type": "application/json", "X-CSRF-Token": csrf,
-    }, body: JSON.stringify({scope: card.dataset.scope, filename: card.dataset.filename, action, value})});
+    }, body: JSON.stringify({scope, filename: card.dataset.filename, action, value})});
     const result = await response.json();
     if (!response.ok) throw Error(result.reason || "A művelet sikertelen.");
-    if (action === "rename" && card.matches("[data-current-document]")) location.assign("/" + result.path);
+    // Átnevezés és főlappá tétel után a lap címe változhat (a főlap címe a mappáé).
+    if ((action === "rename" || action === "main") && card.matches("[data-current-document]")) location.assign("/" + result.path);
     else if (action === "delete" && card.matches("[data-current-document]")) {
       location.assign(card.pathname.slice(0, card.pathname.lastIndexOf("/")) || "/");
     } else location.reload();
@@ -146,8 +148,15 @@ export function documentEntries(card) {
   );
   entries.push(
     [card.dataset.frozen === "true" ? "Szerkesztés feloldása" : "Szerkesztés zárolása", () => change(card, "freeze"), "hand"],
-    input("Átnevezés", "rename", "Új útvonalnév", "edit"),
+    input(card.dataset.scope === "project" ? "Projekt átnevezése" : "Átnevezés", "rename", card.dataset.scope === "project" ? "Új projektnév" : "Új lapnév", "edit"),
   );
+  // A projekt főlapjának saját neve (a projektmappa neve nem változik); csak a lapon magán (megtekintő).
+  if (card.dataset.scope === "project" && card.matches("[data-current-document]")) entries.push(["Lap átnevezése", () => {
+    const value = window.prompt("Új lapnév");
+    if (value != null) change(card, "rename", value.trim(), "sheet");
+  }, "edit"]);
+  // Főlap: ennek a lapnak a címe lesz a mappa címe (a projekt beállítása).
+  if (card.dataset.main === "false") entries.push(["Főlap beállítása", () => change(card, "main"), "star"]);
   // Szerkesztőt csak a projekt létrehozója és az admin hívhat meg (data-invite).
   if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése", () => editorsDialog(card), "plus"]);
   if (card.dataset.scope === "project") entries.push(
@@ -184,18 +193,27 @@ document.addEventListener("click", async event => {
   }
   const button = event.target.closest(".new-worksheet");
   if (!button) return;
+  // `data-current-sheet`: a lap mappájának címe. Új munkalap: ebbe a mappába; Új mappa / Új projekt: új mappa az első lappal.
   const parent = button.closest("[data-current-sheet]")?.dataset.currentSheet;
-  const name = window.prompt(parent ? "Új munkalap útvonalneve" : "Új projekt útvonalneve")?.trim();
+  const kind = parent ? button.dataset.kind ?? "folder" : "project";
+  const name = window.prompt({sheet: "Új munkalap neve", folder: "Új mappa neve", project: "Új projekt útvonalneve"}[kind])?.trim();
   if (!name) return;
   if (!/^[\p{L}\p{M}\p{Nd}_-]+$/u.test(name)) {
-    alert("Az útvonalnév betűket, számokat, kötőjelet és aláhúzást tartalmazhat.");
+    alert("A név betűket, számokat, kötőjelet és aláhúzást tartalmazhat.");
     return;
   }
-  const path = (parent ? parent + "/" : "") + encodeURIComponent(name);
+  const csrf = button.closest("[data-csrf]").dataset.csrf;
   try {
-    const response = await fetch("/api/subworksheet/" + path, {method: "POST", headers: {
-      "X-CSRF-Token": button.closest("[data-csrf]").dataset.csrf,
-    }});
+    if (kind === "sheet") {
+      const response = await fetch("/api/sheet/" + parent, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+        body: JSON.stringify({name})});
+      const result = await response.json();
+      if (!response.ok) throw Error(result.reason || "A létrehozás sikertelen.");
+      location.assign("/edit/" + result.path);
+      return;
+    }
+    const path = (parent ? parent + "/" : "") + encodeURIComponent(name);
+    const response = await fetch("/api/subworksheet/" + path, {method: "POST", headers: {"X-CSRF-Token": csrf}});
     if (!response.ok) throw Error((await response.json()).reason || "A létrehozás sikertelen.");
     location.assign("/edit/" + path);
   } catch (error) { alert(error.message); }

@@ -88,8 +88,7 @@ enum ThinkNodes {
             // tömörítés nélkül kb. 1 MB; a képek és más, eleve tömörített fájlok változatlanul mennek.
             app.http.server.configuration.responseCompression = .enabledForCompressibleTypes
             let migrated = store.migrateLegacySheets()
-            if migrated > 0 { print("Sheet layout: \(migrated) folder(s) moved to index.thnode") }
-            store.reconcileAtStartup()
+            if migrated > 0 { print("Sheet layout: \(migrated) folder(s) moved to per-sheet versions and chat") }
             store.cleanPackageStaging(all: true)
             configure(app, store: store, secureCookies: options.secureCookies ? true : nil, motionRate: options.rate, google: google)
             try await app.execute()
@@ -743,6 +742,21 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
         live.pages.publish(.structure, at: path)
         return try worksheetResponse(sheet)
+    }
+
+    // Új munkalap egy meglévő mappában (`Lapnev.thnode`, docs/files-plan.md); a `**` a mappa címe.
+    app.post("api", "sheet", "**") { req async throws -> [String: String] in
+        struct Form: Content { let name: String }
+        let identity = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let name = try req.content.decode(Form.self).name.trimmingCharacters(in: .whitespaces)
+        let folder = req.parameters.getCatchall()
+        let path = try await req.application.threadPool.runIfActive { () throws -> WorksheetPath in
+            _ = try store.open(WorksheetPath(folder: folder, sheet: name, main: false), user: identity.user, createOnly: true, unlocks: identity.unlocks)
+            return try store.sheetPath(folder + [name])
+        }
+        live.pages.publish(.structure, at: path)
+        return ["path": path.url]
     }
 
     app.put("api", "worksheet", "**") { req async throws -> Response in
@@ -1806,7 +1820,7 @@ private func siteMode(_ req: Request) -> String? {
 private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Worksheet, session: SessionInfo, access: DocumentAccess, children: [(path: WorksheetPath, worksheet: Worksheet, access: DocumentAccess)], files: [URL], texts: [String: String] = [:], updates: PageUpdates.Subscription) throws -> Response {
     let previews = children.map { child in
         """
-        <a class="sub-preview preview-link" data-scope="\(child.path.parts.count == 1 ? "project" : "sheet")" \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
+        <a class="sub-preview preview-link" data-scope="\(child.path.parts.count == 1 && child.path.isMain ? "project" : "sheet")" data-main="\(child.path.isMain)" \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
           <strong><span aria-hidden="true">• </span>\(escaped(child.worksheet.title))</strong>
           <span class="preview-frame">\(child.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>" : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(child.path.url)?v=\(child.worksheet.revision)\">")</span>
           <small>Létrehozó: \(escaped(child.worksheet.creator ?? "ismeretlen"))</small>
@@ -1865,8 +1879,11 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         return "<li><a data-scope=\"attachment\" data-manage=\"\(access.manageable)\" data-document=\"\(path.url)\" data-filename=\"\(escaped(name))\" href=\"/api/attachment/\(path.url)?name=\(encodeQuery(name))\">\(uiIcon("download"))<span>\(escaped(name))</span></a></li>"
     }.joined()
     // Az „Új munkalap” ugyanolyan kártya, mint a további munkalapoké: cím, előnézet helye, alsó sor.
-    let newPage = access.editable ? "<button type=\"button\" class=\"sub-preview preview-link new-worksheet new-sheet-card\"><strong><span aria-hidden=\"true\">• </span>Új munkalap</strong><span class=\"preview-frame new-sheet-preview\">\(uiIcon("plus"))</span><small>&#160;</small></button>" : ""
-    let childList = "<div class=\"project-list\" data-current-sheet=\"\(path.url)\">\(previews)\(newPage)</div>"
+    // Új munkalap: ebbe a mappába; Új mappa: almappa a saját első lapjával.
+    let newPage = access.editable ? [("sheet", "Új munkalap", "plus"), ("folder", "Új mappa", "folder")].map { kind, label, icon in
+        "<button type=\"button\" class=\"sub-preview preview-link new-worksheet new-sheet-card\" data-kind=\"\(kind)\"><strong><span aria-hidden=\"true\">• </span>\(label)</strong><span class=\"preview-frame new-sheet-preview\">\(uiIcon(icon))</span><small>&#160;</small></button>"
+    }.joined() : ""
+    let childList = "<div class=\"project-list\" data-current-sheet=\"\(path.folderURL)\">\(previews)\(newPage)</div>"
     let childSection = previews.isEmpty ? (newPage.isEmpty ? "" : "<div class=\"viewer-new-worksheet\">\(childList)</div>")
         : "<section class=\"worksheet-section\"><h2>További munkalapok</h2>\(childList)</section>"
     let attachmentSection = attachments.isEmpty ? "" :
@@ -1879,7 +1896,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         \(siteHeader(path: path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable))
         <script type="module" src="/viewer.js?v=38"></script>
         <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
-          <a hidden data-current-document data-scope="\(path.parts.count == 1 ? "project" : "sheet")" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
+          <a hidden data-current-document data-scope="\(path.parts.count == 1 && path.isMain ? "project" : "sheet")" data-main="\(path.isMain)" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
           <div class="viewer-heading">\(parent)<h1><span aria-hidden="true">• </span>\(escaped(worksheet.title))</h1><div class="viewer-heading-credits">\(credits(worksheet, access))</div></div>
           <div class="passive-frame panel">
             <svg class="canvas-background" aria-hidden="true"><rect width="100%" height="100%" fill="\(display.backgroundColor)"/></svg>

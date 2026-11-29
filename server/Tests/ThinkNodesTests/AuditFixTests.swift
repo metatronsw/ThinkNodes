@@ -302,18 +302,16 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     #expect(utf8Prefix(of: url, characters: 100) == nil)
 }
 
-/// Teljesítmény 1: a változatlan lap egyeztetése kimarad, de a kívülről bemásolt fájl továbbra is dobozt kap.
-@Test func reconcileStillSeesCopiedFiles() throws {
+/// A kívülről bemásolt fájl nem kap magától dobozt (docs/files-plan.md 4. döntés), a mappa tartalmában látszik.
+@Test func copiedFilesStayOffTheCanvas() throws {
     let (store, root) = try temporaryStore("reconcile")
     defer { try? FileManager.default.removeItem(at: root) }
     let admin = User(name: "admin", role: .admin, passwordHash: "")
     let path = try WorksheetPath(["main"])
     _ = try store.open(path, user: admin)
-    let first = try store.load(path, user: admin)
-    #expect(try store.load(path, user: admin).nodes.count == first.nodes.count)
     try Data("# Jegyzet".utf8).write(to: root.appendingPathComponent("main/bemasolt.md"))
-    let after = try store.load(path, user: admin)
-    #expect(after.nodes.contains { $0.file?.filename == "bemasolt.md" || $0.file?.asset == "bemasolt.md" })
+    #expect(try store.load(path, user: admin).nodes.isEmpty)
+    #expect(try store.contents(path, user: admin, unlocks: []).map(\.lastPathComponent) == ["bemasolt.md"])
 }
 
 /// Leálláskor a várakozó hosszú lekérdezések azonnal válaszolnak (különben a szerver leállása kivárja a 10 mp-es

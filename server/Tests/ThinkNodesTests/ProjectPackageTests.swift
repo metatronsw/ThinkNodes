@@ -30,20 +30,24 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     try Data("ékezet".utf8).write(to: root.appendingPathComponent("proj/sub/árvíztűrő.txt"))
     try FileManager.default.createDirectory(at: root.appendingPathComponent("proj/w.web"), withIntermediateDirectories: true)
     try Data("<title>web</title>".utf8).write(to: root.appendingPathComponent("proj/w.web/index.html"))
-    try Data("cache".utf8).write(to: root.appendingPathComponent("proj/.index.preview.svg"))
+    try Data("cache".utf8).write(to: root.appendingPathComponent("proj/.proj.preview.svg"))
     board.nodes = [
         Idea(id: "tosub", text: "Allap", position: Point(x: 0, y: 0), link: NodeLink(kind: .sheet, target: "/proj/sub")),
         Idea(id: "toweb", text: "Web", position: Point(x: 0, y: 200), link: NodeLink(kind: .web, target: "w.web")),
     ]
     _ = try store.update(project, worksheet: board, user: owner)
+    // A mappába tett fájl nem kerül magától a vászonra: a doboz hivatkozik rá.
+    var subBoard = try store.load(sub, user: owner)
+    subBoard.nodes = [Idea(id: "note", type: "text", file: CanvasFile(asset: "note.txt", filename: "note.txt"), position: Point(x: 0, y: 0))]
+    _ = try store.update(sub, worksheet: subBoard, user: owner)
     let subSheet = try store.load(sub, user: owner)
     #expect(subSheet.nodes.contains { $0.file?.filename == "note.txt" })
 
     // Export: a teljes projekt, rejtett gyorsítótár és hash nélkül.
     let zip = try store.exportPackage(project, options: PackageExportRequest(), user: member, unlocks: [])
     let listed = try entries(zip)
-    #expect(listed.isSuperset(of: ["proj/index.thnode", "proj/.settings.json", "proj/sub/index.thnode", "proj/sub/note.txt", "proj/w.web/index.html"]))
-    #expect(!listed.contains("proj/.index.preview.svg"))
+    #expect(listed.isSuperset(of: ["proj/proj.thnode", "proj/.settings.json", "proj/sub/sub.thnode", "proj/sub/note.txt", "proj/w.web/index.html"]))
+    #expect(!listed.contains("proj/.proj.preview.svg"))
     let bytes = try Data(contentsOf: zip)
     try FileManager.default.removeItem(at: zip)
     #expect(throws: Abort.self) { try store.exportPackage(project, options: PackageExportRequest(), user: nil, unlocks: []) }

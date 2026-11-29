@@ -13,7 +13,7 @@ import VaporTesting
 
     let route = try WorksheetPath(["gondolatok", "mégnincsilyen"])
     let path = route.url
-    let file = root.appendingPathComponent("gondolatok/mégnincsilyen/index.thnode")
+    let file = root.appendingPathComponent("gondolatok/mégnincsilyen/mégnincsilyen.thnode")
     let password = UUID().uuidString
     let hash = try Bcrypt.hash(password, cost: 4)
     try store.setUser(name: "admin", role: .admin, passwordHash: hash)
@@ -47,7 +47,7 @@ import VaporTesting
         // A fő munkalap mappa-ikonja megszűnt; a cím sorában a létrehozó és a szerkesztők névsora áll.
         #expect(!newParent.body.string.contains("main-worksheet-indicator") && newParent.body.string.contains("viewer-heading-credits"))
         #expect(FileManager.default.fileExists(atPath: file.path))
-        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/index.thnode").path))
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/gondolatok.thnode").path))
         let index = try await browser.sendRequest(.GET, "/")
         #expect(index.body.string.contains("project-card panel layers-1"))
         #expect(index.body.string.contains("class=\"button header-button\" href=\"/utmutato.html\""))
@@ -180,14 +180,14 @@ import VaporTesting
         #expect(throws: Abort.self) { try withArchive.validate() }
         let preview = try await browser.sendRequest(.GET, "/api/preview/" + path + "/terv")
         #expect(preview.status == .ok && preview.body.string.contains("<svg"))
-        #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.index.preview.svg").path))
+        #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.svg").path))
         // A főoldali kártya háttere: fix méretű, elmosott .webp (PreviewRaster); eszköz nélkül SVG jön helyette.
         let raster = try await browser.sendRequest(.GET, "/api/preview/" + path + "/terv?format=webp")
         #expect(raster.status == .ok)
         if PreviewRaster.available {
             #expect(raster.headers.contentType?.description == "image/webp")
             #expect(String(decoding: Data(raster.body.readableBytesView).prefix(4), as: UTF8.self) == "RIFF")
-            #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.index.preview.webp").path))
+            #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.webp").path))
         } else { #expect(raster.body.string.contains("<svg")) }
         try await checkPreviewAndPreferences(browser, path: path + "/terv", sheet: child, session: shared, png: png)
         let parent = try await browser.sendRequest(.GET, "/" + path)
@@ -303,13 +303,13 @@ import VaporTesting
         #expect(privatePage.status == .seeOther)
         let blockedCreate = try await browser.sendRequest(.GET, "/gondolatok/masik")
         #expect(blockedCreate.status == .notFound)
-        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/masik/index.thnode").path))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/masik/masik.thnode").path))
         let missingAuthenticated = try await browser.sendRequest(.GET, "/gondolatok/masik", headers: ["Cookie": editor.cookie])
         #expect(missingAuthenticated.status == .notFound)
         let authenticatedCreate = try await browser.sendRequest(.POST, "/api/subworksheet/gondolatok/masik",
             headers: ["Cookie": editor.cookie, "X-CSRF-Token": editor.csrf])
         #expect(authenticatedCreate.status == .ok)
-        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/masik/index.thnode").path))
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/masik/masik.thnode").path))
 
         let adminDelete = try await remove(browser, path: path, session: admin)
         #expect(adminDelete.status == .noContent)
@@ -405,7 +405,7 @@ import VaporTesting
     let project = try WorksheetPath(["project"])
     let child = try WorksheetPath(["project", "child"])
     let sheet = try store.open(child, user: owner)
-    #expect(files.fileExists(atPath: root.appendingPathComponent("project/index.thnode").path))
+    #expect(files.fileExists(atPath: root.appendingPathComponent("project/project.thnode").path))
     if case .drawing(let svg) = try store.preview(project, user: owner) { #expect(svg.contains("<svg")) } else { Issue.record("Expected worksheet SVG") }
     _ = try store.manage(child, operation: DocumentAction(scope: "sheet", action: "freeze"), user: owner, unlocks: [])
     try store.archive(child, expected: sheet.revision)
@@ -458,19 +458,22 @@ import VaporTesting
     let source = try JSONEncoder().encode(Worksheet(title: "Importált", nodes: [note]))
     let imported = try store.importWorksheet(source, named: "lap.thnode", at: project, user: owner, unlocks: [])
     #expect(imported.url == "project/lap")
-    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/index.thnode").path))
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/lap.thnode").path))
     #expect(try store.load(project, user: owner).nodes.isEmpty)
     #expect(try store.list(user: owner, childrenOf: project).map(\.path.url) == [imported.url])
     #expect(try store.contents(imported, user: owner, unlocks: [], named: attachment).first?.lastPathComponent == "note.txt")
     _ = try store.preview(imported, user: owner)
-    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.index.preview.svg").path))
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.lap.preview.svg").path))
+    // A lap átnevezése a mappát nem érinti (a mappa főlapja marad, a címe a mappáé).
     let renamed = try #require(try store.manage(imported, operation: DocumentAction(scope: "sheet", action: "rename", value: "uj"), user: owner, unlocks: []))
+    #expect(renamed.url == "project/lap" && renamed.sheet == "uj")
     #expect(try store.load(renamed, user: owner).title == "Importált")
-    // A mappa átnevezésével az előnézet gyorsítótára (a főlap nevén) a mappával megy.
-    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/uj/.index.preview.svg").path))
+    // Az előnézet gyorsítótára az új névvel megy tovább, a régi nevű nem marad a mappában.
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.uj.preview.svg").path))
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.lap.preview.svg").path))
     #expect(try store.load(project, user: owner).nodes.isEmpty)
     try store.archive(renamed, expected: 1)
-    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/.trash/uj/index.thnode").path))
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/.trash/lap/uj.thnode").path))
 }
 
 @Test func legacyWorksheetsOpenInCurrentSchema() throws {
@@ -482,7 +485,7 @@ import VaporTesting
     _ = try store.open(project, user: owner)
     try Data("""
         {"schemaVersion":2,"title":"Régi lap","nodes":[{"id":"note","title":"Jegyzet","pos":{"x":0,"y":0}}]}
-        """.utf8).write(to: root.appendingPathComponent("project/index.thnode"))
+        """.utf8).write(to: root.appendingPathComponent("project/project.thnode"))
     let loaded = try store.load(project, user: owner)
     #expect(loaded.schemaVersion == Worksheet.currentSchema)
     #expect(loaded.nodes.first?.text == "Jegyzet")

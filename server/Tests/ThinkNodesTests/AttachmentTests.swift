@@ -85,7 +85,7 @@ import VaporTesting
     #expect(try store.list(user: editor, childrenOf: folder).isEmpty)
     #expect(try store.load(side, user: editor).creator == editor.name)
     let settings = try String(contentsOf: root.appendingPathComponent("Team/.settings.json"), encoding: .utf8)
-    #expect(settings.contains("Sub/Draft/index.thnode"))
+    #expect(settings.contains("Sub/Draft/Draft.thnode"))
     #expect(throws: Abort.self) { try change(folder, "revoke", editor.name) }
     #expect(!(try store.contents(side, user: editor, unlocks: [], named: "Draft.json")).isEmpty)
     try change(project, "revoke", editor.name)
@@ -101,6 +101,8 @@ import VaporTesting
     #expect(try store.load(side, user: editor).creator == editor.name)
 }
 
+/// A mappába kívülről tett fájl nem kerül magától a vászonra (docs/files-plan.md 4. döntés); dobozzal hivatkozva
+/// átnevezhető, a doboz törlése nem viszi lomtárba (2. döntés), a kifejezett lomtárba tétel után visszavonással visszaáll.
 @Test func externalFilesAreListedRenamedTrashedAndRestored() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-external-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -112,18 +114,14 @@ import VaporTesting
     let original = directory.appendingPathComponent("adat.bin")
     try Data([1, 2, 3]).write(to: original)
     try Data("Szöveg".utf8).write(to: directory.appendingPathComponent("jegyzet.txt"))
-    store.reconcileAtStartup()
     var sheet = try store.load(folder, user: owner)
-    #expect(sheet.nodes.map { $0.file?.filename } == ["adat.bin", "jegyzet.txt"])
-    #expect(sheet.nodes[0].position.x == sheet.nodes[1].position.x)
-    #expect(sheet.nodes[0].position.y < sheet.nodes[1].position.y)
-    #expect(sheet.nodes.map(\.type) == ["document", "text"])
-    let externalFolder = directory.appendingPathComponent("ujmappa")
-    try FileManager.default.createDirectory(at: externalFolder, withIntermediateDirectories: false)
-    try Data([7]).write(to: externalFolder.appendingPathComponent("kulso.dat"))
-    sheet = try store.load(folder, user: owner)
-    #expect(sheet.nodes.allSatisfy { $0.link == nil })
+    #expect(sheet.nodes.isEmpty)
+    #expect(try store.browse(folder, user: owner, unlocks: []).entries.map(\.name) == ["adat.bin", "jegyzet.txt"])
     #expect(throws: Abort.self) { try store.load(WorksheetPath(["project", "folder", "ujmappa"]), user: owner) }
+
+    sheet.nodes = [Idea(id: "adat", type: "document", file: CanvasFile(asset: "adat.bin", filename: "adat.bin", showFilename: true),
+                        position: Point(x: 0, y: 0))]
+    sheet = try store.update(folder, worksheet: sheet, user: owner)
     let id = sheet.nodes[0].id
     sheet.nodes[0].file?.filename = "rossz.txt"
     #expect(throws: Abort.self) { try store.update(folder, worksheet: sheet, user: owner) }
@@ -135,12 +133,19 @@ import VaporTesting
     if case .disk(let download) = try store.boxFile(folder, id: id, user: owner, unlocks: []) {
         #expect(download.lastPathComponent == "új.bin")
     } else { Issue.record("A bináris fájl nem tölthető le.") }
+
+    // A doboz törlése: a fájl marad.
     let removed = sheet.nodes.removeFirst()
     sheet = try store.update(folder, worksheet: sheet, user: owner)
-    #expect(!FileManager.default.fileExists(atPath: renamed.path))
+    #expect(FileManager.default.fileExists(atPath: renamed.path))
+    // Kifejezett lomtárba tétel (a doboz menüjéből), majd visszavonás: a fájl visszaáll.
+    sheet.nodes.insert(removed, at: 0)
+    sheet = try store.update(folder, worksheet: sheet, user: owner)
+    try store.trashTarget(of: id, in: folder, user: owner, unlocks: [])
     let archived = root.appendingPathComponent("project/.trash/folder/új.bin")
     #expect(try Data(contentsOf: archived) == Data([1, 2, 3]))
-    #expect(try store.load(folder, user: owner).nodes.count == 1)
+    sheet.nodes.removeFirst()
+    sheet = try store.update(folder, worksheet: sheet, user: owner)
     sheet.nodes.insert(removed, at: 0)
     _ = try store.update(folder, worksheet: sheet, user: owner, restoring: true)
     #expect(try Data(contentsOf: renamed) == Data([1, 2, 3]))

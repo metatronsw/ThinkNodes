@@ -75,7 +75,7 @@ import VaporTesting
     _ = try store.open(try WorksheetPath(["egyik"]), user: owner)
     #expect(throws: Abort.self) { try store.restoreProject(first.id) }
     #expect(try store.restoreProject(store.deletedProjects()[1].id).url == "masik")
-    #expect(directory.fileExists(atPath: root.appendingPathComponent("masik/index.thnode").path))
+    #expect(directory.fileExists(atPath: root.appendingPathComponent("masik/masik.thnode").path))
     #expect(try store.open(try WorksheetPath(["masik"]), user: owner).revision >= 1)
 
     try store.purgeDeletedProjects(first.id)
@@ -172,9 +172,12 @@ import VaporTesting
     #expect(try store.saveVersion(project, user: owner, unlocks: []).number == 1)
     #expect(try !store.versions(project, user: owner, unlocks: []).changed)
 
-    // Egy másik fájl is lomtárba kerül, de arra egyik mentés sem hivatkozik.
+    // Mindkét fájl lomtárba kerül (kifejezett lomtárba tétel, docs/files-plan.md 2. döntés); a másodikra egyik mentés
+    // sem hivatkozik.
+    try store.trashTarget(of: "a", in: project, user: owner, unlocks: [])
     sheet.nodes = [Idea(id: "b", type: "text", file: CanvasFile(asset: gone, filename: "torlodik.txt"), position: Point(x: 0, y: 0))]
     sheet = try store.update(project, worksheet: sheet, user: owner)
+    try store.trashTarget(of: "b", in: project, user: owner, unlocks: [])
     sheet.nodes = []
     sheet = try store.update(project, worksheet: sheet, user: owner)
     #expect(try store.saveVersion(project, user: owner, unlocks: []).number == 2)

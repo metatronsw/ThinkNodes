@@ -22,7 +22,7 @@ package let chatHistoryLimit = 200
 
 extension WorksheetStore {
     private func chatURL(_ path: WorksheetPath) throws -> URL {
-        let url = try folder(path).appendingPathComponent("." + path.sheet + ".chat.jsonl")
+        let url = try folder(path).appendingPathComponent("." + sheetName(path) + ".chat.jsonl")
         try rejectLink(url)
         return url
     }

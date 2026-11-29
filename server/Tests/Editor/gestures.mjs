@@ -122,8 +122,9 @@ globalThis.fetch = async (url, options) => {
   if (url === "/api/worksheet-file/test?name=lap.thnode" && options?.method === "POST") {
     return Response.json({path: "test/lap"});
   }
-  if (url === "/api/subworksheet/test/jegyzet" && options?.method === "POST") {
-    return Response.json({title: "Jegyzet"});
+  // Új munkalap a lap mappájába (docs/files-plan.md).
+  if (url === "/api/sheet/test" && options?.method === "POST" && JSON.parse(options.body).name === "jegyzet") {
+    return Response.json({path: "test/jegyzet"});
   }
   if (url === "/api/media/test?filename=pelda.png" && options?.method === "POST") {
     return Response.json({asset: "pelda.png"});
@@ -1830,7 +1831,7 @@ await step("Fájldoboz törlése lomtárba", async () => {
   removalDialog = null;
   await properties(archiveNode.id);
   await press("Törlés");
-  dialogButton(await removalShown(), "Lomtárba").handlers.click();
+  dialogButton(await removalShown(), "A fájl is a lomtárba kerül").handlers.click();
   await tick(); await tick(); await save();
   assert.equal(model(archiveNode.id), undefined);
 });

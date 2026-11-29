@@ -1,4 +1,5 @@
-- 2026-11-29 · files ág, 1. szakasz: a lap címe mappa + lapnév (a mappa főlapja `index.thnode`, más lap `mappa/Lapnev`), közös feloldó minden útvonalon, a régi `X/X.thnode` indításkor átáll, verziók és csevegés laponként, a relatív laplink a lap mappájához viszonyul.
+- 2026-11-29 · files ág: több lap egy mappában; a főlap a projekt beállításából (Főlap beállítása), különben a legrégebbi lap; lap átnevezése és törlése a mappa nélkül; új lap a mappába, Új mappa; laponkénti verzió, csevegés és zárolás; a fájl nem kerül magától a vászonra, a doboz törlése nem viszi lomtárba; ZIP több lappal.
+- 2026-11-29 · Az `index.thnode` koncepció elvetve (a főlapot a projekt beállítása adja); a helyi projektek visszanevezve.
 - 2026-11-29 · Döntés: a régi szerverrel való visszafelé kompatibilitás (régi elrendezés, régi szerver ZIP-importja) nem kell.
 - 2026-11-29 · A doboz szövegének vászonrajza is a cmark-gfm-mel készül (szerver adja a blokkokat; áthúzás, feladatlista, táblázatsorok); a régi böngészős formázó (commonmark.js, canvas-markdown.js) törölve.
 - 2026-11-29 · NeonGlow téma törölve; a Blueprint egymódú (csak esti), egymódú témánál a szerkesztő felülete is a téma módját kapja.
