@@ -25,8 +25,8 @@ import ThinkTrack
     _ = try store.open(try WorksheetPath(["sajat"]), user: User(name: "outsider", role: .editor, passwordHash: ""))
 
     // A `log` foglalt allapnév (a Log címe `/<projekt>/log`); projekt és mélyebb allap lehet ilyen nevű.
-    #expect(throws: Abort.self) { try WorksheetPath(["main", "log"]) }
-    #expect(throws: Abort.self) { try WorksheetPath(["main", "Log", "x"]) }
+    #expect(throws: RenderError.self) { try WorksheetPath(["main", "log"]) }
+    #expect(throws: RenderError.self) { try WorksheetPath(["main", "Log", "x"]) }
     #expect((try? WorksheetPath(["log"])) != nil && (try? WorksheetPath(["main", "a", "log"])) != nil)
 
     // Címkézett doboz: a címke tárolt alakja kisbetűs, `#` nélküli; az érvénytelen kimarad.

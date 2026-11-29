@@ -1,7 +1,8 @@
 // Mérő-adatkönyvtár a szerkesztő teljesítményméréséhez (docs/PLAN.md: sosem a valódi `projects`).
 // Használat: node Tests/Perf/make-data.mjs [CÉLMAPPA]   (alapból: .build/perf-data)
-// Projektek: p300 és p1000 (dobozok + vonalak + fájldobozok), tabla (egy nagy és egy közepes táblázat).
-import {mkdirSync, writeFileSync} from "node:fs";
+// Projektek: p300 és p1000 (dobozok + vonalak + fájldobozok), p1000-glass (a p1000 tartalma Liquid Glass témával),
+// tabla (egy nagy és egy közepes táblázat). A LiquidGlass lap kézzel kerül a mappába (docs/render-plan.md 11. pont).
+import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {join, dirname} from "node:path";
 import {deflateSync, crc32} from "node:zlib";
 import {fileURLToPath} from "node:url";
@@ -48,7 +49,7 @@ function csv(rows, cols) {
   return Array.from({length: rows}, (_, r) => Array.from({length: cols}, (_, c) => r === 0 ? "Fejléc " + (c + 1) : c % 3 ? Math.round(random() * 1000) : sentence(2)).join(",")).join("\n");
 }
 
-function project(name, boxes, {files = 0, tables = [], images = 0, containers = 0, junctions = 0} = {}) {
+function project(name, boxes, {files = 0, tables = [], images = 0, containers = 0, junctions = 0, appearance = {theme: 1, palette: 1}} = {}) {
   const folder = join(root, name);
   mkdirSync(folder, {recursive: true});
   const nodes = [], edges = [], media = {};
@@ -113,7 +114,7 @@ function project(name, boxes, {files = 0, tables = [], images = 0, containers = 
   tables.forEach(([rows, cols, w, h], i) =>
     addFile("table", `tabla-${i}-${rows}x${cols}.tntable`, JSON.stringify(tableDocument(rows, cols)), -500 - i * 900, -700, w, h));
   writeFileSync(join(folder, name + ".thnode"), JSON.stringify({schemaVersion: 3, revision: 1, title: name, creator: "Tester1",
-    appearance: {theme: 1, palette: 1}, nodes, edges}, null, 1));
+    appearance, nodes, edges}, null, 1));
   writeFileSync(join(folder, ".settings.json"), JSON.stringify({guestReadable: false, owner: "Tester1", mediaFiles: media}, null, 1));
   console.log(name, "dobozok:", nodes.length, "vonalak:", edges.length);
 }
@@ -121,6 +122,30 @@ function project(name, boxes, {files = 0, tables = [], images = 0, containers = 
 mkdirSync(root, {recursive: true});
 writeFileSync(join(root, ".settings.json"), JSON.stringify({requireLogin: false, users: []}, null, 1));
 project("p300", 300, {files: 6, tables: [[200, 12, 760, 520], [60, 8, 520, 360]], images: 8, containers: 8, junctions: 20});
-project("p1000", 1000, {files: 6, tables: [[200, 12, 760, 520], [60, 8, 520, 360]], images: 16, containers: 24, junctions: 60});
+// A p1000-glass ugyanabból a véletlen-állapotból készül, mint a p1000: a tartalom azonos, csak a téma más (4 = Liquid Glass).
+const large = {files: 6, tables: [[200, 12, 760, 520], [60, 8, 520, 360]], images: 16, containers: 24, junctions: 60};
+const before = seed;
+project("p1000", 1000, large);
+const after = seed;
+seed = before;
+project("p1000-glass", 1000, {...large, appearance: {theme: 4, palette: 1}});
+seed = after;
 project("tabla", 12, {tables: [[1000, 30, 900, 600], [300, 12, 760, 520], [300, 12, 760, 520], [60, 8, 520, 360]]});
+// Témánkénti próbalapok a képi összevetéshez (chrome-visual.mjs): a kézzel bemásolt LiquidGlass lap tartalma minden
+// témával (`tema-<azonosító>`); csak ha a LiquidGlass lap megvan a mappában.
+const source = join(root, "LiquidGlass"), themes = join(dirname(fileURLToPath(import.meta.url)), "../../Public/themes");
+if (existsSync(join(source, "LiquidGlass.thnode"))) {
+  for (const file of readdirSync(themes).filter(name => name.endsWith(".json"))) {
+    const theme = JSON.parse(readFileSync(join(themes, file), "utf8")), name = "tema-" + theme.id, folder = join(root, name);
+    mkdirSync(folder, {recursive: true});
+    for (const item of readdirSync(source)) {
+      if (item.startsWith(".") && item !== ".settings.json") continue;   // előnézetek, csevegés, verziók nem kellenek
+      if (item === "LiquidGlass.thnode") {
+        const sheet = JSON.parse(readFileSync(join(source, item), "utf8"));
+        writeFileSync(join(folder, name + ".thnode"), JSON.stringify({...sheet, title: name, appearance: {theme: theme.id, palette: theme.palettes?.[0]?.id ?? 1}}, null, 1));
+      } else if (statSync(join(source, item)).isFile()) copyFileSync(join(source, item), join(folder, item));
+    }
+    console.log(name, "(" + theme.name + ")");
+  }
+}
 console.log("Kész:", root);

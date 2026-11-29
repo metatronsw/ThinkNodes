@@ -5,16 +5,16 @@ import Foundation
 // rajza egyezik (Tests/Fixtures/sketch.json). A kattintható terület és a szöveg helye a szabályos alak marad.
 
 /// Az azonosító 32 bites hash-e (FNV-1a; sketch.js sketchSeed).
-func sketchSeed(_ text: String) -> UInt32 {
+package func sketchSeed(_ text: String) -> UInt32 {
     var hash: UInt32 = 2166136261
     for byte in text.utf8 { hash ^= UInt32(byte); hash = hash &* 16777619 }
     return hash
 }
 
 /// Mulberry32 álvéletlen-generátor (sketch.js generator).
-struct SketchRandom {
-    var state: UInt32
-    mutating func next() -> Double {
+package struct SketchRandom {
+    package var state: UInt32
+    package mutating func next() -> Double {
         state &+= 0x6D2B79F5
         var t = state
         t = (t ^ (t >> 15)) &* (t | 1)
@@ -31,10 +31,10 @@ private func sketchNumber(_ value: Double) -> String {
 }
 private func sketchPair(_ x: Double, _ y: Double) -> String { sketchNumber(x) + " " + sketchNumber(y) }
 
-enum SketchOutline: Equatable {
+package enum SketchOutline: Equatable {
     case points([(x: Double, y: Double)])
     case ellipse(Double, Double)
-    static func == (a: SketchOutline, b: SketchOutline) -> Bool {
+    package static func == (a: SketchOutline, b: SketchOutline) -> Bool {
         switch (a, b) {
         case let (.ellipse(x1, y1), .ellipse(x2, y2)): x1 == x2 && y1 == y2
         case let (.points(p), .points(q)): p.count == q.count && zip(p, q).allSatisfy { $0.x == $1.x && $0.y == $1.y }
@@ -44,7 +44,7 @@ enum SketchOutline: Equatable {
 }
 
 /// A lekerekített doboz szabadkézi változata enyhén letört sarkú (sketch.js sketchOutline).
-func sketchOutline(_ shape: Shape, width: Double, height: Double, vertices: [(x: Double, y: Double)]?) -> SketchOutline {
+package func sketchOutline(_ shape: Shape, width: Double, height: Double, vertices: [(x: Double, y: Double)]?) -> SketchOutline {
     let x = width / 2, y = height / 2
     if shape == .ellipse { return .ellipse(x, y) }
     if let vertices, !vertices.isEmpty { return .points(vertices) }
@@ -53,8 +53,8 @@ func sketchOutline(_ shape: Shape, width: Double, height: Double, vertices: [(x:
         : [(-x,-y), (x,-y), (x,y), (-x,y)])
 }
 
-struct SketchPen {
-    var random: SketchRandom
+package struct SketchPen {
+    package var random: SketchRandom
 
     private struct Side { var a: (Double, Double); var b: (Double, Double); var c1: (Double, Double); var c2: (Double, Double) }
 
@@ -121,7 +121,7 @@ struct SketchPen {
     }
 
     /// A kitöltés zárt alakja és a `passes` darab körvonal-útvonal (sketch.js sketchPaths).
-    static func paths(seed: UInt32, outline: SketchOutline, rough: Double, passes: Int) -> (fill: String, strokes: [String]) {
+    package static func paths(seed: UInt32, outline: SketchOutline, rough: Double, passes: Int) -> (fill: String, strokes: [String]) {
         var pen = SketchPen(random: SketchRandom(state: seed))
         switch outline {
         case let .ellipse(rx, ry):
@@ -140,18 +140,18 @@ struct SketchPen {
 }
 
 /// A vonal második húzásának eltolása (sketch.js sketchShift).
-func sketchShift(_ seed: UInt32, rough: Double) -> (Double, Double) {
+package func sketchShift(_ seed: UInt32, rough: Double) -> (Double, Double) {
     var random = SketchRandom(state: seed ^ 0x9E3779B9)
     let x = (random.next() - 0.5) * 2.4 * rough, y = (random.next() - 0.5) * 2.4 * rough
     return ((x * 10 + 0.5).rounded(.down) / 10, (y * 10 + 0.5).rounded(.down) / 10)
 }
-func sketchShiftText(_ seed: UInt32, rough: Double) -> String {
+package func sketchShiftText(_ seed: UInt32, rough: Double) -> String {
     let (x, y) = sketchShift(seed, rough: rough)
     return sketchNumber(x) + " " + sketchNumber(y)
 }
 
 /// A cetli színe: a szín fehérrel félig keverve (sketch.js stickyColor).
-func stickyColor(_ hex: String) -> String {
+package func stickyColor(_ hex: String) -> String {
     guard hex.count == 7, let value = Int(hex.dropFirst(), radix: 16) else { return hex }
     return "#" + [16, 8, 0].map { shift in
         let channel = Double((value >> shift) & 255) * 0.5 + 255 * 0.5
@@ -161,7 +161,7 @@ func stickyColor(_ hex: String) -> String {
 
 /// Papírfajta: táblázat és CSV → cetli, szövegfájl (.md, .txt) → füzetlap (editor.js paperKind). A kódfájl nem papír:
 /// a téma szokásos (szabadkézi) dobozán áll, sorvonalak nélkül.
-func paperKind(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String? {
+package func paperKind(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String? {
     guard let paper = graphics?.paper, node.file != nil, ![.empty, .free].contains(node.resolvedBackgroundMode) else { return nil }
     if node.type == "table" || node.type == "csv" { return paper.grid == "sticky" ? "sticky" : nil }
     return node.type == "text" && paper.text == "notebook" ? "notebook" : nil

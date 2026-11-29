@@ -1,6 +1,6 @@
 // YouTube-videó linkes dobozban (docs/node-types.md, link képesség): a külső link, ha YouTube-videóra mutat, a dobozon a
 // videó bélyegképét és egy lejátszás gombot mutat; lejátszáskor a dobozban a YouTube beágyazott lejátszója fut (egyszerre
-// csak egy). A Swift párja: Sources/ThinkCore/YouTube.swift (ugyanaz a felismerés és méretválasztás; közös esetek:
+// csak egy). A Swift párja: Sources/ThinkRender/YouTube.swift (ugyanaz a felismerés és méretválasztás; közös esetek:
 // Tests/Fixtures/youtube.json).
 
 const idPattern = /^[A-Za-z0-9_-]{11}$/;

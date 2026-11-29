@@ -177,7 +177,7 @@ import VaporTesting
         #expect(iconOnly.contains("/api/box-file/" + path + "/terv?id=archive"))
         #expect(!iconOnly.contains(">Ötletek.zip</text>"))
         withArchive.nodes[0].file?.asset = "../Ötletek.zip"
-        #expect(throws: Abort.self) { try withArchive.validate() }
+        #expect(throws: RenderError.self) { try withArchive.validate() }
         let preview = try await get(browser, "/api/preview/" + path + "/terv")
         #expect(preview.status == .ok && preview.body.string.contains("<svg"))
         #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.svg").path))
@@ -210,7 +210,27 @@ import VaporTesting
         let blockedAccounts = try await get(browser, "/api/worksheet-users/\(path)", headers: ["Cookie": admin.cookie])
         #expect(blockedAccounts.status == .forbidden)
 
-        let page = try await get(browser, "/\(path)?note=elso")
+        // A lap oldala alapból a statikus előnézetet mutatja (a megtekintő félretéve): kép a vászon helyén, viewer.js nélkül.
+        let still = try await get(browser, "/\(path)")
+        #expect(still.status == .ok)
+        #expect(still.body.string.contains("/sheet-view.js") && !still.body.string.contains("/viewer.js"))
+        #expect(still.body.string.contains(#"class="passive-canvas passive-preview""#))
+        // A kép címe a lap kifejezett (kódolt) címe a revízióval.
+        #expect(still.body.string.contains("src=\"/api/preview/") && still.body.string.contains("?drawing=1&amp;v="))
+        #expect(!still.body.string.contains("data-node=") && !still.body.string.contains(#"aria-label="Jelenlévők""#))
+        #expect(still.body.string.contains("<strong>A munkalap bevezetője</strong>") && still.body.string.contains("viewer-downloads"))
+        let drawing = try await get(browser, "/api/preview/\(path)?drawing=1")
+        #expect(drawing.status == .ok && drawing.body.string.contains("<svg"))
+
+        // Egy doboz önálló rajza (a szerkesztő nyugalmi képe): a doboz területe, vászonháttér nélkül; ETag-gel 304.
+        let piece = try await get(browser, "/api/box-svg/\(path)?id=elso")
+        #expect(piece.status == .ok && piece.body.string.contains("<svg") && piece.body.string.contains("Első"))
+        let pieceTag = try #require(piece.headers.first(name: .eTag))
+        #expect(try await get(browser, "/api/box-svg/\(path)?id=elso", headers: ["If-None-Match": pieceTag]).status == .notModified)
+        #expect(try await get(browser, "/api/box-svg/\(path)?id=nincs-ilyen").status == .notFound)
+
+        // A régi, élő megtekintő: `?viewer=live`.
+        let page = try await get(browser, "/\(path)?note=elso&viewer=live")
         #expect(page.status == .ok)
         #expect(page.body.string.contains("<svg"))
         #expect(page.body.string.contains("Első &lt;ötlet&gt;"))

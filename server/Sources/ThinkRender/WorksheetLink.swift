@@ -4,7 +4,7 @@ package enum WorksheetLink {
     case website(String)
     case worksheet(String)
 
-    init?(_ raw: String) {
+    package init?(_ raw: String) {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.utf8.count <= 2048,
               value.rangeOfCharacter(from: .controlCharacters) == nil, !value.contains("\\") else { return nil }
@@ -23,7 +23,7 @@ package enum WorksheetLink {
     }
 
     /// Laplink célja útvonalrészekként (projekt az első elem); a `from` a hivatkozó lap útvonala.
-    static func resolve(_ value: String, from base: [String]) -> [String] {
+    package static func resolve(_ value: String, from base: [String]) -> [String] {
         let relative = !value.hasPrefix("/") || value == "/.." || value.hasPrefix("/../")
         var parts = relative ? base : []
         for segment in value.split(separator: "/") {
@@ -34,7 +34,7 @@ package enum WorksheetLink {
     }
 
     /// Relatív laplink `from` lapról `to` lapra (mindkettő teljes útvonal, projekttel).
-    static func relative(from: [String], to: [String]) -> String {
+    package static func relative(from: [String], to: [String]) -> String {
         var common = 0
         while common < from.count, common < to.count, from[common] == to[common] { common += 1 }
         let parts = Array(repeating: "..", count: from.count - common) + to[common...]
@@ -56,7 +56,7 @@ package enum WorksheetLink {
         }
     }
 
-    func iconPath(siteHost: String?) -> String {
+    package func iconPath(siteHost: String?) -> String {
         if case .website(let value) = self, let url = URLComponents(string: value),
            let host = url.host, let siteHost,
            (host + (url.port.map { ":\($0)" } ?? "")).lowercased() == siteHost.lowercased() {
@@ -72,8 +72,8 @@ package enum WorksheetLink {
     }
 
     /// Prezentáció (.web mappa) jele: monitor.
-    static let globe = "M3 4h18v12H3zM8 20h8M12 16v4"
-    static let chain = "m10 13 4-4m-5 6-2 2a3.5 3.5 0 0 1-5-5l5-5a3.5 3.5 0 0 1 5 0m0 10a3.5 3.5 0 0 0 5 0l5-5a3.5 3.5 0 0 0-5-5l-2 2"
+    package static let globe = "M3 4h18v12H3zM8 20h8M12 16v4"
+    package static let chain = "m10 13 4-4m-5 6-2 2a3.5 3.5 0 0 1-5-5l5-5a3.5 3.5 0 0 1 5 0m0 10a3.5 3.5 0 0 0 5 0l5-5a3.5 3.5 0 0 0-5-5l-2 2"
 
     private var iconPath: String {
         switch self {

@@ -3,17 +3,17 @@ import cmark_gfm
 import cmark_gfm_extensions
 
 package struct MarkdownFormat: Codable, Equatable, Sendable {
-    var bold = false
-    var italic = false
-    var code = false
+    package var bold = false
+    package var italic = false
+    package var code = false
     package var link = false
     /// Áthúzás (`~~…~~`); csak akkor kerül a JSON-ba, ha igaz.
-    var strike: Bool? = nil
+    package var strike: Bool? = nil
 }
 
 package struct MarkdownRun: Codable, Sendable {
     package var text: String
-    var format = MarkdownFormat()
+    package var format = MarkdownFormat()
 }
 
 package struct MarkdownBlock: Codable, Sendable {
@@ -21,14 +21,14 @@ package struct MarkdownBlock: Codable, Sendable {
         case body, heading, code, quote
     }
 
-    var kind: Kind
-    var runs: [MarkdownRun]
+    package var kind: Kind
+    package var runs: [MarkdownRun]
     /// Címsorszint (1–6), csak `heading` blokknál.
-    var level: Int? = nil
+    package var level: Int? = nil
     /// Listaelem mélysége (1 = legfelső szint).
-    var indent: Int? = nil
+    package var indent: Int? = nil
     /// A blokk előtti üres sorok száma a forrásban: ahány sortörés, annyi üres sor marad a dobozon.
-    var blankLines: Int? = nil
+    package var blankLines: Int? = nil
 }
 
 /// A doboz szövegének blokkjai a vászonhoz (editor.js labelLayout, Rendering.swift ideaDrawing, StaticBoxes): a GitHub motorja
@@ -175,28 +175,28 @@ package func canvasMarkdown(_ source: String, limit: Int = 10_000) -> [MarkdownB
     } ?? []
 }
 
-func wrapMarkdown(_ runs: [MarkdownRun], columns: Int, preformatted: Bool = false) -> [(pieces: [MarkdownRun], wrapped: Bool)] {
+package func wrapMarkdown(_ runs: [MarkdownRun], columns: Int, preformatted: Bool = false) -> [(pieces: [MarkdownRun], wrapped: Bool)] {
     wrapMarkdown(runs, limit: Double(columns), preformatted: preformatted) { _, _ in 1 }.map { ($0.pieces, $0.wrapped) }
 }
 
 /// Tördelés becsült szélesség szerint (geometry.js wrapRuns párja; a két oldalnak pontosan egyeznie kell).
 /// `width(betű, formátum)` egy betű szélessége, `limit` a sor szélessége; a szóköz formátuma `nil`.
-func wrapMarkdown(_ runs: [MarkdownRun], limit: Double, preformatted: Bool = false,
+package func wrapMarkdown(_ runs: [MarkdownRun], limit: Double, preformatted: Bool = false,
                   width: (Character, MarkdownFormat?) -> Double) -> [(pieces: [MarkdownRun], wrapped: Bool, width: Double)] {
     wrapMarkdown(runs, limit: limit, slots: nil, preformatted: preformatted, width: width).map { ($0.pieces, $0.wrapped, $0.width) }
 }
 
 /// Körbefuttatott szöveg egy sorának helye a címketerületen (geometry.js textSlot).
-struct TextSlot: Equatable {
-    var x: Double
-    var width: Double
+package struct TextSlot: Equatable {
+    package var x: Double
+    package var width: Double
     /// Ennyivel csúszott lejjebb a sor az útban lévő akadály miatt.
-    var skip: Double
+    package var skip: Double
 }
 
 /// Mint fent; `slots` megadásakor a sorok szélességét soronként az adja (a sor az első tartalma előtt, legkésőbb a
 /// lezárásakor kéri el, soronként egyszer), és a sor a kapott helyet magával viszi (geometry.js wrapRuns).
-func wrapMarkdown(_ runs: [MarkdownRun], limit: Double, slots: (() -> TextSlot)?, preformatted: Bool = false,
+package func wrapMarkdown(_ runs: [MarkdownRun], limit: Double, slots: (() -> TextSlot)?, preformatted: Bool = false,
                   width: (Character, MarkdownFormat?) -> Double) -> [(pieces: [MarkdownRun], wrapped: Bool, width: Double, slot: TextSlot?)] {
     var rows: [(pieces: [MarkdownRun], wrapped: Bool, width: Double, slot: TextSlot?)] = []
     var line: [MarkdownRun] = []

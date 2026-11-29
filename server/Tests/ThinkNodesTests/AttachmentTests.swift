@@ -52,7 +52,7 @@ import VaporTesting
     #expect(svg.contains("<span>Új név.png</span>"))
     #expect(svg.contains("node-comment") && svg.contains("Csak mutatáskor"))
     sheet.nodes[0].file?.filename = "../tiltott"
-    #expect(throws: Abort.self) { try store.update(path, worksheet: sheet, user: owner) }
+    #expect(throws: RenderError.self) { try store.update(path, worksheet: sheet, user: owner) }
     #expect(FileManager.default.fileExists(atPath: renamed.path))
 }
 

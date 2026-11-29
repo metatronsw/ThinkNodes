@@ -1,7 +1,9 @@
-// A mért lapba fecskendezett képkocka-rögzítő és segédek (Tests/Perf/perf.py tölti be).
+// A mért lapba fecskendezett képkocka-rögzítő és segédek (Tests/Perf/perf.py és a chrome-*.mjs tölti be).
 // A requestAnimationFrame-időközöket rögzíti: ami 16,7 ms-nál hosszabb, az kihagyott képkocka (akadás).
+// Mérőfelület: a forgatókönyvek a szerkesztő DOM-ját csak ezen a fájlon át érik el (`__perf.…`), így a rajzoló cseréjekor
+// (docs/render-plan.md 2. fázis) elég itt követni a változást. A feltételezett DOM-szerződés: docs/PERF.md „DOM-szerződés”.
 window.__perf = (() => {
-  let frames = [], running = false, counters = {}, generation = 0, events = [], origin = 0;
+  let frames = [], running = false, counters = {}, generation = 0, events = [], origin = 0, marks = {};
   // Idővonal: a bemeneti események és a ritka (nézet-, gyökér-) újrarajzolások ideje, hogy a hosszú képkockák okához köthetők legyenek.
   const note = name => { if (running && events.length < 400) events.push([Math.round(performance.now() - origin), name]); };
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "keydown", "keyup"]) window.addEventListener(type, () => note(type), true);
@@ -38,15 +40,20 @@ window.__perf = (() => {
     [SVGTextContentElement.prototype, ["getComputedTextLength", "getSubStringLength"]], [SVGGeometryElement.prototype, ["getTotalLength", "getPointAtLength"]],
     [HTMLElement.prototype, ["focus"]], [SVGElement.prototype, ["focus"]], [Document.prototype, ["elementFromPoint"]]]) for (const method of methods) wrap(proto, method);
   const hit = (x, y) => document.elementFromPoint(x, y);
-  const canvas = () => document.querySelector("svg.editor-canvas");
+  // A vászon gyökere: a régi rajzolónál a vászon-SVG, a "dom" rajzolónál a látható területet kitöltő elem.
+  const canvas = () => document.querySelector(".editor-canvas:not(.drag-layer)");
   const area = () => document.querySelector(".canvas-area").getBoundingClientRect();
   const rectOf = el => { const b = el.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2, l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
   const visible = b => { const a = area(); return b.l > a.left + 10 && b.r < a.right - 10 && b.t > a.top + 60 && b.b < a.bottom - 60; };
   return {
-    start() { frames = []; counters = {}; events = []; eventTimes = []; origin = performance.now(); for (const key in spent) delete spent[key]; running = true; requestAnimationFrame(loop(++generation)); },
+    start() { frames = []; counters = {}; events = []; eventTimes = []; marks = {}; origin = performance.now(); for (const key in spent) delete spent[key]; running = true; requestAnimationFrame(loop(++generation)); },
     stop() { running = false; const gaps = []; for (let i = 1; i < frames.length; i++) gaps.push(frames[i] - frames[i - 1]);
       const slow = []; for (let i = 1; i < frames.length; i++) if (frames[i] - frames[i - 1] > 30) slow.push([Math.round(frames[i - 1] - origin), Math.round(frames[i] - frames[i - 1])]);
-      return {...stats(gaps), slow: slow.slice(0, 60), events, handlers: eventTimes.length ? stats(eventTimes) : undefined, counters, spent: Object.fromEntries(Object.entries(spent).map(([k, v]) => [k, Math.round(v)]))}; },
+      // Jelölőnként (mark) a jelölő után befejeződő képkockák: pl. a nagyítás vége (az utolsó görgőesemény utáni rögzítés).
+      const tail = {};
+      for (const [name, at] of Object.entries(marks)) { const after = []; for (let i = 1; i < frames.length; i++) if (frames[i] > at) after.push(frames[i] - frames[i - 1]); tail[name] = stats(after); }
+      return {...stats(gaps), slow: slow.slice(0, 60), events, tail, handlers: eventTimes.length ? stats(eventTimes) : undefined, counters, spent: Object.fromEntries(Object.entries(spent).map(([k, v]) => [k, Math.round(v)]))}; },
+    mark(name) { marks[name] = performance.now(); note("mark:" + name); return 1; },
     time(name, run) { const from = performance.now(); try { return run(); } finally { add(name, performance.now() - from); } },
     count(name) { counters[name] = (counters[name] ?? 0) + 1; if (name === "view" || name === "root" || name === "scene") note(name); },
     stats,
@@ -109,5 +116,86 @@ window.__perf = (() => {
       (target && canvas().contains(target) ? target : canvas()).dispatchEvent(new WheelEvent("wheel", {bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, deltaY, deltaMode: 0, ctrlKey}));
     },
     selectedCount() { return document.querySelectorAll("[data-node].own-selected").length; },
+    // --- A Chrome-forgatókönyvek (chrome-zoom / drag / table / type / load) segédei ---
+    // A nézet: nagyítás és eltolás (d3-zoom állapota a vászon gazdáján).
+    view() { const t = document.querySelector(".canvas-area").__zoom; return t ? {k: t.k, x: t.x, y: t.y} : null; },
+    // A vászon látható, szabad területe képernyő-koordinátában (a jobb oldali panel sávja nélkül).
+    area() { const a = area(); return {left: a.left, top: a.top, right: a.right, bottom: a.bottom, cx: Math.round(a.left + (a.width - 420) / 2), cy: Math.round(a.top + a.height / 2)}; },
+    // Egy doboz képernyőhelye azonosító szerint (akkor is, ha nem látszik; `hit`: a közepén valóban ő van-e felül).
+    node(id) {
+      const g = document.querySelector('[data-node="' + CSS.escape(id) + '"]');
+      if (!g) return null;
+      const b = rectOf(g.querySelector(".node-surface, .junction-surface, .node-file") ?? g);
+      return {id, type: g.dataset.type, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), top: Math.round(b.t), visible: visible(b), hit: hit(b.x, b.y)?.closest("[data-node]") === g};
+    },
+    // Az első doboz azonosítója a megadott típusból (és előtaggal), a dokumentum sorrendjében – akkor is, ha nem látszik.
+    firstNode(type, prefix = "") {
+      for (const g of document.querySelectorAll('[data-node][data-type="' + type + '"]')) if (g.dataset.node.startsWith(prefix)) return g.dataset.node;
+      return null;
+    },
+    // Konténer (van gyereke) fogási pontja: a felső margója, ahol nincs gyerekdoboz. `id` nélkül az első látható.
+    container(id) {
+      const list = id ? [document.querySelector('[data-node="' + CSS.escape(id) + '"]')] : [...document.querySelectorAll("[data-node].has-children")];
+      for (const g of list) {
+        if (!g) continue;
+        const b = rectOf(g.querySelector(".node-surface") ?? g), x = b.x, y = b.t + Math.min(14, b.h * .08);
+        const out = {id: g.dataset.node, x: Math.round(x), y: Math.round(y), cx: Math.round(b.x), cy: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), visible: visible(b), hit: hit(x, y)?.closest("[data-node]") === g};
+        if (id || (out.visible && out.hit)) return out;
+      }
+      return null;
+    },
+    // Látható, mindkét végén dobozhoz kötött vonalak a végük közelében (a hossz 12%-ánál: a szerkesztő ott a közelebbi
+    // végpontot fogja meg) – a végpont áthúzásához.
+    edgeEnds(limit = 6) {
+      const out = [], a = area();
+      for (const g of document.querySelectorAll("[data-edge].wire")) {
+        const path = g.querySelector(".wire-hit");
+        if (!path) continue;
+        const length = path.getTotalLength();
+        if (length < 60) continue;
+        const p = path.getPointAtLength(length * .12).matrixTransform(path.getScreenCTM());
+        if (p.x < a.left + 40 || p.x > a.right - 460 || p.y < a.top + 80 || p.y > a.bottom - 80) continue;
+        if (hit(p.x, p.y)?.closest("[data-edge]") !== g) continue;
+        out.push({id: g.dataset.edge, x: Math.round(p.x), y: Math.round(p.y), length: Math.round(length)});
+        if (out.length >= limit) break;
+      }
+      return out;
+    },
+    // A fókuszban lévő szerkeszthető elem (doboz szövege, szövegfájl): van-e, és mi az.
+    editable() {
+      const el = document.activeElement;
+      if (!el || !el.matches?.("input, textarea, [contenteditable]")) return null;
+      const b = rectOf(el);
+      const text = el.value ?? el.textContent ?? "";
+      return {tag: el.tagName.toLowerCase(), cls: String(el.className).slice(0, 80), x: Math.round(b.x), y: Math.round(b.y), length: text.length, text: text.length > 400 ? text.slice(0, 200) + text.slice(-200) : text};
+    },
+    // Táblázat: a megjelenített (nem szerkesztett) doboz görgethető része, a szerkesztő görgetője és a látható cellák.
+    table: {
+      scroller(id) { const el = document.querySelector('[data-node="' + CSS.escape(id) + '"] .node-note'); return el ? {...rectOf(el), top: el.scrollTop, range: el.scrollHeight - el.clientHeight} : null; },
+      editing() { const el = document.querySelector(".tn-table-scroll"); return el ? {...rectOf(el), top: el.scrollTop, range: el.scrollHeight - el.clientHeight} : null; },
+      cells(limit = 12) {
+        const out = [];
+        for (const td of document.querySelectorAll(".tn-table.tn-editing tbody td")) {
+          const b = rectOf(td);
+          if (b.w > 8 && hit(b.x, b.y) === td) out.push({x: Math.round(b.x), y: Math.round(b.y)});
+          if (out.length >= limit * 5) break;
+        }
+        return out.filter((_, i) => i % 5 === 0);
+      },
+      corners() {
+        const cells = [...document.querySelectorAll(".tn-table.tn-editing tbody td")].map(td => [td, rectOf(td)]).filter(([td, b]) => b.w > 8 && hit(b.x, b.y) === td);
+        return cells.length < 4 ? null : [cells[0][1], cells.at(-1)[1]].map(b => ({x: Math.round(b.x), y: Math.round(b.y)}));
+      },
+    },
+    // Egy saját kijelölésű doboz fogási pontja (a csoport húzásához), amelyik látszik és felül van.
+    selectedPoint() {
+      for (const g of document.querySelectorAll("[data-node].own-selected")) {
+        const b = rectOf(g.querySelector(".node-surface, .node-file") ?? g);
+        if (visible(b) && hit(b.x, b.y)?.closest("[data-node]") === g) return {id: g.dataset.node, x: Math.round(b.x), y: Math.round(b.y)};
+      }
+      return null;
+    },
+    // Méretek: dobozok, vonalak és a teljes DOM elemszáma.
+    counts() { return {nodes: document.querySelectorAll("[data-node]").length, edges: document.querySelectorAll("[data-edge].wire").length, elements: document.getElementsByTagName("*").length, canvas: canvas()?.getElementsByTagName("*").length ?? 0}; },
   };
 })();

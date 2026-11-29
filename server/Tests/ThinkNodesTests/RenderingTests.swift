@@ -118,7 +118,7 @@ import VaporTesting
     edge.appearance = .thick
     #expect(boardSVG(Worksheet(title: "Vonal", edges: [edge])).contains(#"values="21.000;30.450;21.000""#))
     edge.size = 4
-    #expect(throws: Abort.self) { try Worksheet(title: "Vonal", edges: [edge]).validate() }
+    #expect(throws: RenderError.self) { try Worksheet(title: "Vonal", edges: [edge]).validate() }
 }
 
 @Test func svgShortensBoxLabelsWithoutClipping() throws {
@@ -158,7 +158,7 @@ import VaporTesting
     var duplicate = line
     duplicate.id = "parallel"
     legacy.edges.append(duplicate)
-    #expect(throws: Abort.self) { try legacy.validate() }
+    #expect(throws: RenderError.self) { try legacy.validate() }
     let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(board))
     try saved.validate()
     #expect(saved.nodes.first?.parent == container.id)
@@ -188,17 +188,17 @@ import VaporTesting
     #expect(!plain.contains("worksheet-grid"))
     #expect(!plain.contains("stroke=\"none\"/>"))
     board.edges = [line]
-    #expect(throws: Abort.self) { try board.validate() }
+    #expect(throws: RenderError.self) { try board.validate() }
     board.edges = []
     board.nodes = [container]
     container.parent = container.id
     board.nodes[0] = container
-    #expect(throws: Abort.self) { try board.validate() }
+    #expect(throws: RenderError.self) { try board.validate() }
     board.nodes[0].parent = "missing"
-    #expect(throws: Abort.self) { try board.validate() }
+    #expect(throws: RenderError.self) { try board.validate() }
     var fileLink = Worksheet(title: "Link", nodes: [Idea(id: "doc", type: "document", file: CanvasFile(asset: "file-doc", filename: "a.pdf"),
                                                      position: origin, link: NodeLink(kind: .url, target: "https://example.org"))])
-    #expect(throws: Abort.self) { try fileLink.validate() }
+    #expect(throws: RenderError.self) { try fileLink.validate() }
     fileLink.nodes[0].link = nil
     try fileLink.validate()
 }
@@ -222,7 +222,7 @@ import VaporTesting
     let childLayer = try #require(svg.range(of: #"data-node="child""#))
     #expect(ordinaryLayer.lowerBound < raisedLayer.lowerBound && raisedLayer.lowerBound < childLayer.lowerBound)
     sheet.nodes[1].elevated = true
-    #expect(throws: Abort.self) { try sheet.validate() }
+    #expect(throws: RenderError.self) { try sheet.validate() }
 }
 
 @Test func codeBlockWhitespace() throws {

@@ -1,5 +1,19 @@
 # Változások
 
+## 2026-11-29 – Gyorsabb SVG-letöltés; kísérleti rajzolási kapcsolók (render-v2 ág)
+
+- A munkalap **SVG-letöltése** nagy, sok képet tartalmazó lapon sokszor gyorsabb (1000 dobozos próbalap 16 képpel: 18 mp helyett 3 mp).
+- Új végpont: `/api/box-svg/<lap>?id=<doboz>` – egy doboz önálló rajza (SVG) a doboz területén, a lap olvasási jogával.
+- Kísérleti kapcsolók a szerkesztő címében (`/edit/<lap>?tnPerf=<JSON>`, leírás: `server/docs/PERF.md`): `"renderer":"dom"` – az új rajzoló (dobozonként külön elem; nagy lapon sokkal gyorsabb pásztázás, nagyítás, húzás); `"contentRest":"img"` – a táblázat-, szöveg- és kódfájl-dobozok, grafikonok nyugalomban a szerver képét mutatják; `"overlay":"svg"` – az egérmutatók és a kijelölő téglalap a régi módon. Alapból minden a megszokott módon működik.
+- A vonalon futó pötty animációja a szerkesztőben más technikával készül (a látvány ugyanaz, a gép terhelése kisebb).
+
+## 2026-11-29 – A lap oldala statikus előnézettel (render-v2 ág)
+
+- A lap oldala (`/mappa/Lapnev`) a vászon helyén átmenetileg a szerver **statikus előnézetét** mutatja képként; a kép a lap mentésekor magától frissül. Nincs rajta jelenlét, lézer, csevegés, buborék, hanglejátszó és kattintható doboz. A kártyák, a letöltések, a **Mappa** gomb, a teljes képernyő és a lap helyi menüje megmaradt; dupla kattintás a képen a szerkesztőt nyitja.
+- A régi, élő megtekintő a `?viewer=live` címparaméterrel továbbra is elérhető.
+- Az előnézet `drawing=1` paraméterrel (`/api/preview/<lap>?drawing=1`) mindig a lap rajzát adja, akkor is, ha a lapnak beállított előnézeti képe van.
+- A szerkesztő teljesítmény-kapcsolói címből is megadhatók: `/edit/<lap>?tnPerf=<JSON>` (felülírja a `localStorage.tnPerf` értékeit; `server/docs/PERF.md`).
+
 ## 2026-11-29 – Több munkalap egy mappában, főlap
 
 - Egy mappában több munkalap is lehet: a `Lapnev.thnode` címe `/mappa/Lapnev`. A lap címe állandó, a főlapé is (`/mappa/Lapnev`); a mappa címe (`/mappa`) a főlapra irányít. A megtekintő **Új munkalap** kártyája és a szerkesztő **Új munkalap** parancsa az aktuális mappába tesz új lapot; almappát az **Új mappa** kártya hoz létre.

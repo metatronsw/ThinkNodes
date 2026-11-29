@@ -3,8 +3,8 @@ import Foundation
 /// Hangfájl hossza a fájl fejlécéből (dekódolás nélkül), az önálló SVG lejátszójához („0:00 / 1:23”, mint a szerkesztőben
 /// a betöltött hang hossza). WAV, MP3 (CBR, Xing / Info / VBRI), Ogg Vorbis / Opus, FLAC, MP4 / M4A, ADTS AAC.
 /// nil: ismeretlen vagy sérült fájl. Csak a fájl elejét és végét olvassa (legfeljebb néhány száz KB-ot).
-enum AudioDuration {
-    static func seconds(of url: URL) -> Double? {
+package enum AudioDuration {
+    package static func seconds(of url: URL) -> Double? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd(), size > 12 else { return nil }
@@ -26,16 +26,16 @@ enum AudioDuration {
     }
 
     /// A szerkesztő órája (audio-player.js clock): perc:másodperc, a másodperc lefelé kerekítve.
-    static func clock(_ seconds: Double) -> String {
+    package static func clock(_ seconds: Double) -> String {
         let whole = Int(max(0, seconds).rounded(.down))
         return "\(whole / 60):" + (whole % 60 < 10 ? "0" : "") + "\(whole % 60)"
     }
 
     /// Bájtok a fájl adott helyéről.
-    struct Reader {
-        let handle: FileHandle
-        let size: Int
-        func read(_ offset: Int, _ count: Int) -> [UInt8] {
+    package struct Reader {
+        package let handle: FileHandle
+        package let size: Int
+        package func read(_ offset: Int, _ count: Int) -> [UInt8] {
             guard offset >= 0, offset < size, count > 0 else { return [] }
             guard (try? handle.seek(toOffset: UInt64(offset))) != nil,
                   let data = try? handle.read(upToCount: min(count, size - offset)) else { return [] }
@@ -43,12 +43,12 @@ enum AudioDuration {
         }
     }
 
-    static func le(_ bytes: [UInt8], _ at: Int, _ count: Int) -> UInt64 {
+    package static func le(_ bytes: [UInt8], _ at: Int, _ count: Int) -> UInt64 {
         guard at >= 0, at + count <= bytes.count else { return 0 }
         return (0..<count).reduce(UInt64(0)) { $0 | UInt64(bytes[at + $1]) << (8 * UInt64($1)) }
     }
 
-    static func be(_ bytes: [UInt8], _ at: Int, _ count: Int) -> UInt64 {
+    package static func be(_ bytes: [UInt8], _ at: Int, _ count: Int) -> UInt64 {
         guard at >= 0, at + count <= bytes.count else { return 0 }
         return (0..<count).reduce(UInt64(0)) { $0 << 8 | UInt64(bytes[at + $1]) }
     }
@@ -59,7 +59,7 @@ enum AudioDuration {
     }
 
     /// WAV: a `data` darab mérete / a `fmt ` darab bájtsebessége.
-    static func wav(_ file: Reader) -> Double? {
+    package static func wav(_ file: Reader) -> Double? {
         var offset = 12, byteRate: UInt64 = 0
         for _ in 0..<64 {
             let header = file.read(offset, 8)
@@ -79,7 +79,7 @@ enum AudioDuration {
     }
 
     /// FLAC: a STREAMINFO blokk mintavételi gyakorisága (20 bit) és a minták száma (36 bit).
-    static func flac(_ file: Reader) -> Double? {
+    package static func flac(_ file: Reader) -> Double? {
         let info = file.read(8, 18)
         guard info.count == 18 else { return nil }
         let rate = be(info, 10, 3) >> 4
@@ -89,7 +89,7 @@ enum AudioDuration {
     }
 
     /// Ogg (Vorbis, Opus): az utolsó lap pozíciója (minták) / a mintavételi gyakoriság az azonosító fejlécből.
-    static func ogg(_ file: Reader) -> Double? {
+    package static func ogg(_ file: Reader) -> Double? {
         let first = file.read(0, 512)
         guard first.count > 27 else { return nil }
         let segments = Int(first[26]), packet = 27 + segments
@@ -110,7 +110,7 @@ enum AudioDuration {
     }
 
     /// MP4 / M4A: a `moov` → `mvhd` doboz időegysége és hossza (a `moov` a fájl végén is lehet).
-    static func mp4(_ file: Reader) -> Double? {
+    package static func mp4(_ file: Reader) -> Double? {
         func boxes(from start: Int, to end: Int, _ visit: (String, Int, Int) -> Double?) -> Double? {
             var offset = start
             for _ in 0..<256 where offset + 8 <= end {
@@ -139,7 +139,7 @@ enum AudioDuration {
     }
 
     /// Nyers AAC (ADTS): a keretek száma × 1024 minta; nagy fájlnál az első keretek átlagos méretéből becsülve.
-    static func adts(_ file: Reader) -> Double? {
+    package static func adts(_ file: Reader) -> Double? {
         let rates: [Double] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
         let span = min(file.size, 4 * 1024 * 1024), data = file.read(0, span)
         var offset = 0, frames = 0, rate = 0.0
@@ -158,7 +158,7 @@ enum AudioDuration {
     }
 
     /// MP3: az első keret fejléce; VBR-nél a Xing / Info vagy VBRI fejléc keretszáma, különben a bitrátából (CBR).
-    static func mp3(_ file: Reader) -> Double? {
+    package static func mp3(_ file: Reader) -> Double? {
         var start = 0
         let id3 = file.read(0, 10)
         if text(id3, 0, 3) == "ID3", id3.count == 10 {

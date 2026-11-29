@@ -175,6 +175,33 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 /* Húzási réteg (editor.js DragLayerSvg): a fő vászon fölött, saját rétegen; csak húzás közben van tartalma és látszik. */
 .editor-canvas.drag-layer { position: absolute; left: 0; top: 0; pointer-events: none; visibility: hidden; }
 .editor-canvas.drag-layer.active { visibility: visible; will-change: transform; }
+/* Tartalmas doboz nyugalmi képe a szervertől (editor.js restImage): a doboz területét kitöltő kép. */
+.node-rest { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
+/* "dom" rajzoló (editor.js canvasLayer; docs/render-plan.md 4. pont): a gyökér a látható terület, benne a mozdulat rétege
+   (csak eltolás és a mozdulat közbeni nagyítás: a grafikus kártya tolja) és a világkonténer (a rögzített nagyítás). A világ
+   minden gyereke egy SVG a tartalma helyén és méretében (a viewBox a munkalap koordinátáit adja), amelyen a tartalma
+   túllóghat: dobozonként, vonalrétegenként külön festési egység. */
+.canvas-layer.dom-layer { left: 0; top: 0; width: 100%; height: 100%; }
+.dom-canvas { position: relative; overflow: hidden; }
+.canvas-defs { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+.world-shift, .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.world-shift { will-change: transform; }
+.world-svg { position: absolute; overflow: hidden; pointer-events: none; }
+/* Az SVG-gyökér doboza (a rétegeknél az egész tartalom területe) nem fog egeret; a benne lévő dobozok, vonalak, fogantyúk igen. */
+.world-svg:is(.node-layer, .wire-layer, .handle-layer) > g { pointer-events: auto; }
+/* Nagyítástól független vastagságok: a `vector-effect: non-scaling-stroke` csak az SVG-n belüli nagyítást ellensúlyozza, a
+   világ CSS-nagyítását (`.world`) nem – nélküle a találati sávok és fogantyúk a nagyítással együtt nőnének (200%-on 20
+   képpontos sugarú fogantyú a 10 helyett). A `--world-k` a világ rögzített nagyítása (editor.js placeWorld). */
+.dom-canvas .wire-hit { stroke-width: calc(14px / var(--world-k, 1)); }
+.dom-canvas .wire-handle { stroke-width: calc(20px / var(--world-k, 1)); }
+.dom-canvas .junction-handle { stroke-width: calc(26px / var(--world-k, 1)); }
+.dom-canvas .marquee { stroke-width: calc(1px / var(--world-k, 1)); }
+.dom-canvas .drop-target { stroke-width: calc(3px / var(--world-k, 1)); stroke-dasharray: calc(10px / var(--world-k, 1)) calc(7px / var(--world-k, 1)); }
+.dom-canvas .presentation-frame { stroke-width: calc(2px / var(--world-k, 1)); stroke-dasharray: calc(10px / var(--world-k, 1)) calc(7px / var(--world-k, 1)); }
+/* Minden SVG levág a saját (ráhagyásos) dobozán túl (editor.js NodeBox, layerBox): a túllógó elemeket a Chrome külön
+   kompozitor-rétegekbe tenné. */
+/* A képernyőtől távoli dobozokat a szerkesztő kihagyja a rajzolásból (editor.js cullNodes: content-visibility: hidden a
+   dobozon), hogy a festés és az újrarétegezés a látható környezettel legyen arányos, ne a lap méretével. */
 .editor-canvas :is(.node, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-handle) { cursor: pointer; }
 .sidebar-open { position: absolute; top: 8px; right: 12px; z-index: 5; box-shadow: 0 4px 14px #1c31531b; }
 .sidebar-open-canvas { right: auto; left: 12px; }
@@ -475,6 +502,8 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 
 .canvas-background { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .passive-canvas { position: relative; }
+/* A lap oldalának statikus előnézete (sheet-view.js): a szerver rajza képként, az arányát megtartva. */
+img.passive-preview { object-fit: contain; }
 .viewer-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .viewer-heading h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: clamp(1.2rem, 3vw, 1.8rem); }
 /* A létrehozó és a szerkesztők névsora a cím sorában, a vászon jobb felső sarka felett. */
@@ -1679,6 +1708,10 @@ svg text { text-rendering: geometricPrecision; }
 .editor-workspace[data-glass] .node-handle:not(.handle-dot) { fill: var(--glass-surface, #fff); stroke: var(--accent); }
 .node-grip { opacity: 0; transition: opacity .12s ease; }
 .node-grip-hit:hover + .node-grip { opacity: 1; }
+/* "dom" rajzoló: a fogó a kitöltés és a körvonal átlátszóságával tűnik elő. A CSS `opacity` áttűnése a Chrome-ban az elején
+   és a végén is a teljes lapot újrarétegezi (a sarok fölé érve és onnan elmenve 2–2 alkalommal; docs/PERF.md 10. szabály). */
+.dom-canvas .node-grip { opacity: 1; fill-opacity: 0; stroke-opacity: 0; transition: fill-opacity .12s ease, stroke-opacity .12s ease; }
+.dom-canvas .node-grip-hit:hover + .node-grip { opacity: 1; fill-opacity: 1; stroke-opacity: 1; }
 
 /* A kurzorgomb csoportja (mouse.js openModes): rögzített réteg a gomb fölött. */
 .cursor-modes, .draw-tools { z-index: 30; }
@@ -1753,11 +1786,11 @@ svg text { text-rendering: geometricPrecision; }
 .editor-canvas .wire-motion-dash.is-round-trip { animation-direction: alternate; }
 .editor-canvas .wire-motion-thick { animation: tn-thick 1.5s steps(30) infinite alternate; }
 .editor-canvas .wire-motion-taper { stroke-width: 0; stroke-linejoin: round; animation: tn-thick 1.5s steps(30) infinite alternate; }
-.editor-canvas .wire-dot { offset-rotate: 0deg; }
+/* A futó pötty: nulla hosszú, kerek végű szaggatás a vonal útján (editor.js animatedWire), az eltolása viszi végig. */
 .editor-canvas .wire-arrow-pulse { animation: tn-arrow 1.5s steps(30) infinite alternate; }
 @keyframes tn-dash { to { stroke-dashoffset: var(--tn-shift); } }
 @keyframes tn-thick { to { stroke-width: var(--tn-pulse); } }
-@keyframes tn-dot { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@keyframes tn-dot { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -1; } }
 @keyframes tn-arrow { to { transform: scale(1.12); } }
 
 /* „Animációk ki” (vezérlősáv; böngészőnként tárolva): minden folyamatos animáció leáll a vásznon (tartalom, kijelölés

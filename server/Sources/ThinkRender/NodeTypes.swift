@@ -1,22 +1,21 @@
 import Foundation
-import Vapor
 
 /// Vászonobjektum-típusok regisztere: `Public/node-types.json` (docs/node-types.md).
 /// Az alkategória (`base`) örökli az alaptípus képességeit; a `traits` felülírja, az `addTraits` bővíti.
 package struct NodeTypeDefinition: Codable, Sendable {
-    var label: String?
-    var base: String?
+    package var label: String?
+    package var base: String?
     package var file: String?
-    var extensions: [String]?
-    var traits: [String]?
-    var addTraits: [String]?
+    package var extensions: [String]?
+    package var traits: [String]?
+    package var addTraits: [String]?
 }
 
 package enum NodeTypes {
     private struct Registry: Codable { var types: [String: NodeTypeDefinition] }
 
-    static let definitions: [String: NodeTypeDefinition] = {
-        let url = URL(fileURLWithPath: DirectoryConfiguration.detect().publicDirectory).appendingPathComponent("node-types.json")
+    package static let definitions: [String: NodeTypeDefinition] = {
+        let url = URL(fileURLWithPath: RenderResources.publicDirectory).appendingPathComponent("node-types.json")
         do { return try JSONDecoder().decode(Registry.self, from: Data(contentsOf: url)).types }
         catch {
             print("ThinkNodes: invalid node type registry: \(error)")
@@ -42,16 +41,16 @@ package enum NodeTypes {
         "junction": .init(traits: ["label", "diameter", "color"]),
     ]
 
-    static func isKnown(_ type: String) -> Bool { definitions[type] != nil }
+    package static func isKnown(_ type: String) -> Bool { definitions[type] != nil }
 
     /// Az öröklési lánc gyökere: `code` → `text`.
-    static func root(_ type: String) -> String {
+    package static func root(_ type: String) -> String {
         var current = type, seen = Set<String>()
         while let base = definitions[current]?.base, seen.insert(current).inserted { current = base }
         return current
     }
 
-    static func traits(_ type: String) -> Set<String> {
+    package static func traits(_ type: String) -> Set<String> {
         guard let definition = definitions[type] else { return [] }
         var result = definition.base.map(traits) ?? []
         if let own = definition.traits { result = Set(own) }
@@ -59,10 +58,10 @@ package enum NodeTypes {
         return result
     }
 
-    static func has(_ type: String, _ trait: String) -> Bool { traits(type).contains(trait) }
+    package static func has(_ type: String, _ trait: String) -> Bool { traits(type).contains(trait) }
 
     /// Fájlt tárol-e a típus (és milyen módon: `text`, `media`, `binary`).
-    static func fileKind(_ type: String) -> String? {
+    package static func fileKind(_ type: String) -> String? {
         var current: String? = type, seen = Set<String>()
         while let id = current, seen.insert(id).inserted {
             if let file = definitions[id]?.file { return file }
@@ -72,7 +71,7 @@ package enum NodeTypes {
     }
 
     /// Importált fájl típusa: médiánál kiterjesztés, egyébként tartalom alapján (UTF-8, NUL bájt nélkül → szöveg).
-    static func classify(filename: String, bytes: Data) -> String {
+    package static func classify(filename: String, bytes: Data) -> String {
         let ext = (filename as NSString).pathExtension.lowercased()
         for media in ["image", "audio", "document"] where definitions[media]?.extensions?.contains(ext) == true {
             return media
@@ -86,7 +85,7 @@ package enum NodeTypes {
     }
 
     /// Szöveg: érvényes UTF-8, és a tabulátoron, soremelésen, lapdobáson kívül nincs benne vezérlőkarakter.
-    static func isPlainText(_ bytes: Data) -> Bool {
+    package static func isPlainText(_ bytes: Data) -> Bool {
         !bytes.contains { ($0 < 0x20 && ![9, 10, 12, 13].contains($0)) || $0 == 0x7f } && String(data: bytes, encoding: .utf8) != nil
     }
 }

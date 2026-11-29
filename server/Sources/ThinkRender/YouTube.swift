@@ -34,7 +34,7 @@ package enum YouTube {
     }
 
     /// A bélyegkép címe a szerveren (`base`: a lap címe, pl. `/projekt/lap`).
-    static func thumbURL(base: String, id: String, width: Double, height: Double) -> String {
+    package static func thumbURL(base: String, id: String, width: Double, height: Double) -> String {
         "/api/youtube" + base + "?id=" + id + "&size=" + thumbSize(width: width, height: height)
     }
 
@@ -45,7 +45,7 @@ package enum YouTube {
     }
 
     /// A tárolt kép helye a lap mappájában.
-    static func file(in folder: URL, id: String, size: String) -> URL {
+    package static func file(in folder: URL, id: String, size: String) -> URL {
         folder.appendingPathComponent(".youtube", isDirectory: true).appendingPathComponent(id + "-" + size + ".jpg")
     }
 }

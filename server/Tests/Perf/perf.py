@@ -3,7 +3,7 @@
 
 Előfeltétel: release szerver tesztmódban a mérő-adatmappával (Tests/Perf/make-data.mjs), Safariban engedélyezett
 távoli automatizálás. Használat:
-    python3 Tests/Perf/perf.py CÍMKE [--base http://localhost:8888] [--only pan,zoom,...] [--sheet p300]
+    python3 Tests/Perf/perf.py CÍMKE [--base http://localhost:8888] [--only pan,zoom,...] [--sheet p300] [--query '?tnPerf={…}']
 Az eredmény: .build/perf-results/CÍMKE.json és egy összefoglaló a kimeneten.
 """
 import json, os, subprocess, sys, time, urllib.request, urllib.error
@@ -32,6 +32,9 @@ class Safari:
         value = self.raw("POST", "http://localhost:%d/session" % PORT, {"capabilities": {"alwaysMatch": {"browserName": "safari"}}})
         self.base = "http://localhost:%d/session/%s" % (PORT, value["sessionId"])
         self.call("POST", "/window/rect", {"x": 40, "y": 40, "width": 1600, "height": 1000})
+        # TN_FRONT=1 (bench-all.py): a Safari előtérbe kerül. Takart ablakban nem fut a requestAnimationFrame (0 képkocka,
+        # a képkockánként hajtott forgatókönyvek időtúllépéssel állnak le), és a CSS-animációk is megállnak.
+        if os.environ.get("TN_FRONT") == "1": subprocess.run(["open", "-a", "Safari"]); time.sleep(.8)
         self.call("POST", "/timeouts", {"script": 120000})
 
     def raw(self, method, url, body=None):
@@ -41,7 +44,10 @@ class Safari:
         except urllib.error.HTTPError as error:
             raise RuntimeError(error.read().decode()[:600])
 
-    def call(self, method, path, body=None): return self.raw(method, self.base + path, body)
+    def call(self, method, path, body=None):
+        # A címben a JSON-jelek (`?tnPerf={"…":…}`) kódolva mennek: nyers kapcsos zárójellel a szerver nem a szerkesztőt adja.
+        if path == "/url" and body: body = {**body, "url": "".join(urllib.request.quote(c) if c in '{}"<>|\\^` ' else c for c in body["url"])}
+        return self.raw(method, self.base + path, body)
     def js(self, code, *args): return self.call("POST", "/execute/sync", {"script": code, "args": list(args)})
     def wait(self, code, *args):
         """Promise-t adó kifejezés eredménye (aszinkron végrehajtás)."""
@@ -64,6 +70,9 @@ class Safari:
         self.call("POST", "/actions", {"actions": sources})
 
     def close(self):
+        # Előbb üres lapra lép: a szerkesztő szabályosan kilép a közös szerkesztésből (a kijelölt doboza nem marad foglalt).
+        try: self.call("POST", "/url", {"url": "about:blank"}); time.sleep(.4)
+        except Exception: pass
         try: self.call("DELETE", "")
         finally: self.driver.terminate()
 
@@ -250,7 +259,8 @@ def peers_idle(s):
     frames["peers"] = s.js("return document.querySelectorAll('.participants .participant').length")
     return frames
 
-def run(label, base, sheet, only, options=None):
+def run(label, base, sheet, only, options=None, query=""):
+    """`query`: címparaméterek (pl. `?tnPerf={…}`: rajzoló és változat, docs/render-plan.md)."""
     s = Safari()
     results = {"label": label, "sheet": sheet, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
     def step(name, fn, *args):
@@ -259,7 +269,7 @@ def run(label, base, sheet, only, options=None):
         except Exception as error: results[name] = {"error": str(error)[:300]}
         print(name, json.dumps(results[name], ensure_ascii=False), flush=True)
     try:
-        s.open(base + "/edit/" + sheet, options)
+        s.open(base + "/edit/" + sheet + query, options)
         results["options"] = options
         results["agent"] = s.js("return navigator.userAgent")
         results["nodes"] = s.js("return [document.querySelectorAll('[data-node]').length, document.querySelectorAll('[data-edge]').length]")
@@ -308,4 +318,4 @@ if __name__ == "__main__":
     label = args[0] if args and not args[0].startswith("--") else "meres"
     option = lambda name, default: args[args.index(name) + 1] if name in args else default
     only = set(option("--only", "").split(",")) - {""}
-    run(label, option("--base", "http://localhost:8888"), option("--sheet", "p300"), only, option("--perf", None))
+    run(label, option("--base", "http://localhost:8888"), option("--sheet", "p300"), only, option("--perf", None), option("--query", ""))

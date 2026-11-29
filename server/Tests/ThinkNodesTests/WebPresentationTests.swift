@@ -102,7 +102,8 @@ import VaporTesting
         let projectURL = "/demoproject/web/masik/"
         let opened = try await get(browser, projectURL + "app.js")
         #expect(opened.status == .ok && opened.body.string.contains("protectedResource"))
-        let page = try await get(browser, "/demoproject")
+        // A doboz hivatkozása a régi, élő megtekintő vásznán van (a lap oldala alapból statikus előnézet).
+        let page = try await get(browser, "/demoproject?viewer=live")
         #expect(page.body.string.contains(#"href="/demoproject/anyagok/web/nested/" data-web-presentation="true" target="_blank""#))
         _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "internal"), user: owner, unlocks: [])
         // Zárt projektben a publikusnak jelölt .web kívülről is elérhető marad, a többi nem.

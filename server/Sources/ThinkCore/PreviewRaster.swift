@@ -76,7 +76,9 @@ package enum PreviewRaster {
     private static func pipeline(_ tools: (rsvg: String, cwebp: String), svg: Data, output: URL) -> Bool {
         let render = Process(), encode = Process()
         render.executableURL = URL(fileURLWithPath: tools.rsvg)
-        render.arguments = ["-w", String(width + 2 * margin), "-h", String(height + 2 * margin), "-f", "png"]
+        // `--unlimited`: a burkoló SVG a forrást data URI-ként viszi; 10 MB fölött (beágyazott képekkel teli előnézet) a
+        // librsvg XML-korlátja miatt a konvertálás különben meghiúsul.
+        render.arguments = ["--unlimited", "-w", String(width + 2 * margin), "-h", String(height + 2 * margin), "-f", "png"]
         encode.executableURL = URL(fileURLWithPath: tools.cwebp)
         encode.arguments = ["-quiet", "-q", String(quality), "-m", "4", "-crop", String(margin), String(margin), String(width), String(height),
                             "-o", output.path, "--", "-"]

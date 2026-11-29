@@ -124,8 +124,8 @@ import VaporTesting
 
 /// A `common` első szegmens foglalt: a közös könyvtár címe (`/common/...`), projekt nem kaphatja meg.
 @Test func commonIsNotAProjectName() {
-    #expect(throws: Abort.self) { try WorksheetPath(["common"]) }
-    #expect(throws: Abort.self) { try WorksheetPath(["Common", "lap"]) }
+    #expect(throws: RenderError.self) { try WorksheetPath(["common"]) }
+    #expect(throws: RenderError.self) { try WorksheetPath(["Common", "lap"]) }
     #expect((try? WorksheetPath(["commons"])) != nil)
     #expect((try? WorksheetPath(["projekt", "common"])) != nil)
     #expect(CanvasFile.validSource("@common/ikonok"))

@@ -1,3 +1,32 @@
+- 2026-11-29 · Beolvasztás előtti ellenőrzés: Swift-tesztek (199-ből 198; a bukó az ismert időzítésfüggő teszt, külön futtatva átmegy), minden JS-teszt, a régi ↔ új rajzoló összevetése Chrome-ban 9 lapon (239 egyezés, 0 eltérés; névszerkesztés, táblázat, szövegfájl is), konténer-újratördelés.
+- 2026-11-29 · A félbemaradt próbaprofilok (`$TMPDIR/tn-chrome-*`, 28 mappa, 3,1 GB) törölve.
+- 2026-11-29 · Az új rajzolóban a kijelölés már nem rétegezteti újra a lapot a Chrome-ban (`p1000`: kattintásonként 2–3 × ~37 ms volt): a doboz ráhagyása állandó, a festési egység határát két szinte láthatatlan pont rögzíti, a menet közben megjelenő kitöltött téglalapok lekerekítettek.
+- 2026-11-29 · Az új rajzolóban a kijelölt doboz sarokfogója a kitöltés / körvonal átlátszóságával tűnik elő (a CSS `opacity` áttűnése a sarok fölé érve és onnan elmenve 2–2 újrarétegezést kért).
+- 2026-11-29 · Mérőkészlet: a próba-Chrome a szkript kilépésekor mindig leáll (levágott kimenet, megszakítás, kivétel), és nem indul új példány, ha már fut egy – bennragadt példányok túlterhelték a gépet.
+- 2026-11-29 · Mérőeszköz: `chrome-parity.mjs` (a régi és az új rajzoló összevetése Chrome-ban 9 lapon, állapotonként: helyek, találatok, kép); a Safari-ellenőrzővel közös segédek: `parity.js`.
+- 2026-11-29 · Az új rajzoló Safariban géppel ellenőrizve két lapon (`tema-4`, `p300`): kirajzolás, találatok, kijelölés, pásztázás, nagyítás, húzás egyezik a régi rajzolóval; a teljes kör a `BUGS.md`-ben.
+- 2026-11-29 · Javítva: az új rajzolóval lassú volt a kijelölés a nagy lapon – minden lenyomás és felengedés minden dobozt újrarajzolt (a doboz rajza a közös `gesture` állapotot olvasta); most csak a saját jelzőjét olvassa.
+- 2026-11-29 · Javítva: az új rajzolóban a vonalak találati sávja, a vonalvég- és csomópont-fogantyúk, a befogadó-jelzés és az előadás kerete a nagyítással együtt nőtt / zsugorodott; most nagyítástól független, mint a régi rajzolónál.
+- 2026-11-29 · Mérőeszközök: `chrome-click.mjs` (mi fut egy kijelölő kattintás kezelőiben), `chrome-trace.mjs … select` (újrarétegezések kattintásonként), `safari-dom.py` (az új rajzoló működési ellenőrzése Safariban, a régivel összevetve).
+- 2026-11-29 · Javítva: a konténer szövege húzás közben újratördelődött (Liquid Glass és üveg témában a húzási rétegnél, az új rajzolónál minden témában): a körbefuttatás a konténer közös eltolásával is számol.
+- 2026-11-29 · Rajzolási terv, 7. fázis: rövid mérés Chrome-ban (régi ↔ új rajzoló, `p1000` és `LiquidGlass`); eredmény a `PERF.md`-ben.
+- 2026-11-29 · Rajzolási terv, 6. fázis: `ThinkRender` modul – a rajzmodell, a témák és a rajzolók Vapor nélkül (a szerver kimenete bájtra azonos maradt).
+- 2026-11-29 · Rajzolási terv, 4. fázis: az SVG-letöltés beágyazása egymenetes (`p1000`: 18,3 → 2,7 mp).
+- 2026-11-29 · Rajzolási terv, 3. fázis: `/api/box-svg` végpont (egy doboz önálló rajza, ETag, darab-gyorsítótár) és a szerkesztő `contentRest: "img"` kapcsolója.
+- 2026-11-29 · Mérőeszköz: `chrome-visual.mjs` (képi összevetés két beállítás között), témánkénti próbalapok.
+- 2026-11-29 · Rajzolási terv, 2. fázis (kapcsoló mögött): új „dom” rajzoló – dobozonként külön SVG-elem, vonalrétegek, a nézetet és a húzott dobozt a grafikus kártya mozgatja, távoli dobozok kihagyása.
+- 2026-11-29 · A vonalon futó pötty animációja a szaggatás eltolásával megy (a Chrome-ban az `offset-distance` lépésenként a teljes lapot újrarétegezte); mindkét rajzolónál.
+- 2026-11-29 · A kijelölt vonal áttetsző sávjának maszkja a vonal területére szűkült (±200 000 egység helyett).
+- 2026-11-29 · Húzás közben a konténer-célpontok változatlan halmaza nem futtatja újra a jelzők szinkronizálását.
+- 2026-11-29 · Mérőeszközök: `chrome-trace.mjs` (hol megy el az idő), `chrome-layers.mjs` (kompozitor-rétegek száma).
+- 2026-11-29 · Rajzolási terv, 1. fázis: a többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a vászon-SVG nem festődik újra); a régi út `tnPerf.overlay = "svg"` kapcsolóval megmaradt.
+- 2026-11-29 · Rajzolási terv, 0. fázis: részleges alapmérés Chrome-ban (`p300`, `p1000`) a `PERF.md`-ben; a futtató rövidítve (2 futás, 4 lap, 12 húzás, `TN_KEEP`).
+- 2026-11-29 · Javítva: a szerver leállt (SIGPIPE), ha a főoldali kártyakép készítésekor az `rsvg-convert` korán kilépett (nagy, beágyazott képekkel teli előnézet); a szerver a SIGPIPE-ot figyelmen kívül hagyja.
+- 2026-11-29 · Javítva: 10 MB fölötti előnézetből nem készült kártyakép (a librsvg XML-korlátja); az `rsvg-convert` `--unlimited` kapcsolóval fut.
+- 2026-11-29 · A lap oldala a megtekintő helyett a szerver statikus előnézetét mutatja (`sheet-view.js`); a régi megtekintő `?viewer=live` mögött maradt.
+- 2026-11-29 · Rajzolási terv, előkészítés: `render-baseline` címke, `render-v2` ág, `p1000-glass` mérőlap.
+- 2026-11-29 · Rajzolási terv, 0. fázis mérőkészlete: `?tnPerf=` címparaméter, új Chrome-forgatókönyvek (betöltés, nagyítás, húzás, táblázat, gépelés), `bench-all.mjs` / `bench-all.py` futtató, `compare.mjs` összevető, DOM-szerződés a `PERF.md`-ben.
+- 2026-11-29 · Mérőeszközök: a böngésző futás végén szabályosan kilép a közös szerkesztésből (korábban a beragadt jelenlét miatt a következő futás nem tudta kijelölni a dobozt); a Chrome indítása hosszabb várakozással, hibánál leállítva.
 - 2026-11-29 · Állandó lapcím: minden lap címe `mappa/lapnév` (a főlapé is), a mappa címe a főlapra irányít; a mentés és a visszaállítás csak a lap kifejezett címét fogadja el, így főlapváltás után sem írható felül másik lap (adatvesztés javítva, teszttel).
 - 2026-11-29 · A mappalista és a „További munkalapok” lapkártyáján a Törlés csak a lapot teszi lomtárba (korábban a projekt főlapjánál az egész projektet); a fel nyíl a szülőmappába visz.
 - 2026-11-29 · A régi projektekhez tartozó kód (átállítás, régi csomagforma) és a helyi mentés törölve.

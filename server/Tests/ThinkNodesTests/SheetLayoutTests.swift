@@ -39,9 +39,9 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     #expect(other.folderMain.url == "proj/al" && other.folderMain.sheet == nil)
     #expect(try WorksheetPath(folder: ["proj", "al"], sheet: "Terv", main: true).url == "proj/al/Terv")
     // A projekt gyökerében `log` nevű (nem fő)lap nem lehet (a Log címe), és a lapnév is csak érvényes szegmens.
-    #expect(throws: Abort.self) { try WorksheetPath(folder: ["proj"], sheet: "log", main: false) }
-    #expect(throws: Abort.self) { try WorksheetPath(folder: ["proj"], sheet: "a.b", main: false) }
-    #expect(throws: Abort.self) { try WorksheetPath(folder: Array(repeating: "m", count: 12), sheet: "lap", main: false) }
+    #expect(throws: RenderError.self) { try WorksheetPath(folder: ["proj"], sheet: "log", main: false) }
+    #expect(throws: RenderError.self) { try WorksheetPath(folder: ["proj"], sheet: "a.b", main: false) }
+    #expect(throws: RenderError.self) { try WorksheetPath(folder: Array(repeating: "m", count: 12), sheet: "lap", main: false) }
 }
 
 @Test func mainSheetFollowsProjectSettingThenOldest() throws {

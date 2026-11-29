@@ -1,5 +1,4 @@
 import Foundation
-import Vapor
 
 // Color references travel as integers. Old documents may still contain literal colors.
 @propertyWrapper package struct StoredPaint: Codable, Equatable, Sendable {
@@ -17,7 +16,7 @@ import Vapor
     }
 }
 
-func paintID(_ value: String) -> Int? {
+package func paintID(_ value: String) -> Int? {
     guard value.first == "@", let id = Int(value.dropFirst()), (0..<64).contains(id) else { return nil }
     return id
 }
@@ -32,7 +31,7 @@ func paintID(_ value: String) -> Int? {
     }
 }
 extension KeyedDecodingContainer {
-    func decode(_ type: OptionalPaint.Type, forKey key: Key) throws -> OptionalPaint {
+    package func decode(_ type: OptionalPaint.Type, forKey key: Key) throws -> OptionalPaint {
         try decodeIfPresent(type, forKey: key) ?? OptionalPaint(wrappedValue: nil)
     }
 }
@@ -44,24 +43,33 @@ extension KeyedEncodingContainer {
 
 package struct Appearance: Codable, Equatable, Sendable {
     package var theme = 1
-    var palette = 1
+    package var palette = 1
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(theme: Int = 1, palette: Int = 1) {
+        self.theme = theme; self.palette = palette
+    }
 }
-package struct VisualTheme: Content, Equatable {
-    package struct Color: Codable, Equatable, Sendable { var id: Int; var name: String; var light: String?; var dark: String? }
+package struct VisualTheme: Codable, Sendable, Equatable {
+    package struct Color: Codable, Equatable, Sendable {
+        package var id: Int; package var name: String; package var light: String?; package var dark: String?
+        package init(id: Int, name: String, light: String? = nil, dark: String? = nil) { self.id = id; self.name = name; self.light = light; self.dark = dark }
+    }
     package struct Palette: Codable, Equatable, Sendable {
-        var id: Int; var name: String; var colors: [Color]
+        package var id: Int; package var name: String; package var colors: [Color]
+        package init(id: Int, name: String, colors: [Color]) { self.id = id; self.name = name; self.colors = colors }
         /// Van-e a palettának esti színe; ha nincs, sötét módban is a nappali színek látszanak.
-        var hasDark: Bool { colors.contains { $0.dark != nil } }
+        package var hasDark: Bool { colors.contains { $0.dark != nil } }
     }
     package struct Graphics: Codable, Equatable, Sendable {
-        var glow: Double?
+        package var glow: Double?
         package var selection: Int?
         // Clockwise convex contour in units of half the box dimensions.
-        var contour: [Point]?
-        var linePoints: [Point]?
-        var box: Shape?
-        var boxChamfer: Double?
-        var validGeometry: Bool {
+        package var contour: [Point]?
+        package var linePoints: [Point]?
+        package var box: Shape?
+        package var boxChamfer: Double?
+        package var validGeometry: Bool {
             if let linePoints, linePoints.isEmpty || linePoints.count > 12 ||
                 !linePoints.allSatisfy({ (0...1).contains($0.x) && (-1...1).contains($0.y) }) { return false }
             guard let contour else { return true }
@@ -75,19 +83,19 @@ package struct VisualTheme: Content, Equatable {
             }
             return true
         }
-        var line: ConnectionType?
-        var lineArc: Double?
-        var roundedWires: Bool?
-        var junction: Shape?
-        var grid: String?
-        var glass: Bool?
-        var junctionSize: Double?
+        package var line: ConnectionType?
+        package var lineArc: Double?
+        package var roundedWires: Bool?
+        package var junction: Shape?
+        package var grid: String?
+        package var glass: Bool?
+        package var junctionSize: Double?
         /// Vonalvastagság-szorzók vonaltípusonként (straight, sCurve, zigzag, lightning, arc, rope) és megjelenésenként
         /// (plain, thick, dashed, dotted). Egy típus értéke egyetlen szám (minden megjelenésre) vagy megjelenésenkénti
         /// szorzók. A vonal vastagsága = a méret alapvastagsága × a szorzó (vastag megjelenésnél ennek kétszerese).
-        var lineScale: [String: LineScale]?
+        package var lineScale: [String: LineScale]?
         /// A lekerekített doboz sarkának sugara vászonegységben (alap: 12).
-        var boxRadius: Double?
+        package var boxRadius: Double?
         /// A doboz kerete a témából (nélküle: 1,6 vastag, a kitöltésből számolt színnel). `width`: vastagság; `color`:
         /// "fill" = a doboz saját színe, kitöltött dobozon is; `fillOpacity`: a kitöltött felület átlátszatlansága
         /// (áttetsző módban a fele); `halo`: a keret körüli fényudvar átlátszatlansága (háromszoros vastagságú körvonal).
@@ -95,45 +103,48 @@ package struct VisualTheme: Content, Equatable {
         /// (az üres háttérmódú dobozé és a zárolt konténer jelzése marad; editor.js shape, Rendering.swift boxSurface).
         /// Későbbi bővítésre fenntartva pl. "side": a doboz oldalának színezése keret helyett.
         package struct Frame: Codable, Equatable, Sendable {
-            var width: Double?
-            var color: String?
-            var fillOpacity: Double?
-            var halo: Double?
-            var kind: String?
-            var valid: Bool {
+            package var width: Double?
+            package var color: String?
+            package var fillOpacity: Double?
+            package var halo: Double?
+            package var kind: String?
+            package init(width: Double? = nil, color: String? = nil, fillOpacity: Double? = nil, halo: Double? = nil, kind: String? = nil) {
+                self.width = width; self.color = color; self.fillOpacity = fillOpacity; self.halo = halo; self.kind = kind
+            }
+            package var valid: Bool {
                 (0.5...16.0).contains(width ?? 1.6) && ["auto", "fill"].contains(color ?? "auto")
                     && (0.0...1.0).contains(fillOpacity ?? 1) && (0.0...1.0).contains(halo ?? 0)
                     && ["outline", "none"].contains(kind ?? "outline")
             }
             /// Kitöltött dobozon nincs keret.
-            var hidden: Bool { kind == "none" }
+            package var hidden: Bool { kind == "none" }
         }
-        var frame: Frame?
+        package var frame: Frame?
         /// Szabadkézi rajz (sketch.js, Rendering.swift SketchPen): `roughness` a remegés mértéke vászonegységben (0–5,
         /// alap 1,2), `passes` a körvonal húzásainak száma (1–3, alap 2). Sötét módban ugyanígy rajzol, csak a színek mások.
         package struct Sketch: Codable, Equatable, Sendable {
-            var roughness: Double?
-            var passes: Int?
-            var valid: Bool { (0.0...5.0).contains(roughness ?? 1.2) && (1...3).contains(passes ?? 2) }
+            package var roughness: Double?
+            package var passes: Int?
+            package var valid: Bool { (0.0...5.0).contains(roughness ?? 1.2) && (1...3).contains(passes ?? 2) }
         }
-        var sketch: Sketch?
+        package var sketch: Sketch?
         /// Papírfelületek: `grid` (táblázat, CSV) "sticky" = cetli, `text` (szöveg- és kódfájl) "notebook" = füzetlap;
         /// `sheet` a füzetlap, `ink` a papíron álló szöveg, `rule` a sorvonalak, `margin` a margóvonal színe.
         package struct Paper: Codable, Equatable, Sendable {
-            var grid: String?
-            var text: String?
-            var sheet: String?
-            var ink: String?
-            var rule: String?
-            var margin: String?
-            var valid: Bool {
+            package var grid: String?
+            package var text: String?
+            package var sheet: String?
+            package var ink: String?
+            package var rule: String?
+            package var margin: String?
+            package var valid: Bool {
                 ["sticky", "plain"].contains(grid ?? "plain") && ["notebook", "plain"].contains(text ?? "plain")
                     && [sheet, ink, rule, margin].allSatisfy { color in
                         color.map { $0.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil } ?? true
                     }
             }
         }
-        var paper: Paper?
+        package var paper: Paper?
         /// Ismétlődő raszteres textúrák (editor.js textureLayer / drawTexture / textureDefinitions, Rendering.swift
         /// textureDefinitions): `images` név → a téma JSON-ja mellett álló képfájl neve (pl. `WhiteBoard.paper.webp`;
         /// webp, png vagy jpg, alkönyvtár nélkül), a szerkesztő a `/themes/<fájl>` címről tölti (gyorsítótárazható); az
@@ -144,18 +155,18 @@ package struct VisualTheme: Content, Equatable {
         /// nem kap külön textúrát (a felülete halvány tónus, a vászoné átlátszik). A „Díszítő háttér kikapcsolása” elrejti őket.
         package struct Textures: Codable, Equatable, Sendable {
             package struct Layer: Codable, Equatable, Sendable {
-                var image: String
-                var opacity: Double?
+                package var image: String
+                package var opacity: Double?
             }
-            var size: Double?
-            var images: [String: String]
-            var canvas: [String: Layer]?
-            var paper: Layer?
+            package var size: Double?
+            package var images: [String: String]
+            package var canvas: [String: Layer]?
+            package var paper: Layer?
             /// A képek data URL-ként (név → `data:…;base64,…`): a témakatalógus betöltése tölti ki, az SVG-export használja.
-            var embedded: [String: String] = [:]
+            package var embedded: [String: String] = [:]
             private enum CodingKeys: String, CodingKey { case size, images, canvas, paper }
-            var layers: [Layer] { Array((canvas ?? [:]).values) + (paper.map { [$0] } ?? []) }
-            var valid: Bool {
+            package var layers: [Layer] { Array((canvas ?? [:]).values) + (paper.map { [$0] } ?? []) }
+            package var valid: Bool {
                 guard (32.0...4096.0).contains(size ?? 256), !images.isEmpty, images.count <= 8 else { return false }
                 guard Set((canvas ?? [:]).keys).isSubset(of: ["light", "dark"]) else { return false }
                 guard images.allSatisfy({ name, file in
@@ -165,23 +176,23 @@ package struct VisualTheme: Content, Equatable {
                 return layers.allSatisfy { images[$0.image] != nil && (0.0...1.0).contains($0.opacity ?? 1) }
             }
             /// A módhoz tartozó réteg (sötét: a vászon háttere sötét).
-            func canvasLayer(dark: Bool) -> Layer? { canvas?[dark ? "dark" : "light"] }
+            package func canvasLayer(dark: Bool) -> Layer? { canvas?[dark ? "dark" : "light"] }
         }
-        var textures: Textures?
+        package var textures: Textures?
         /// Látványcsomag: "liquid" gazdagabb dobozfelület, háttérfények, rámutatás-, kattintás- és kijelöléseffektek;
         /// "terminal" szöveges képernyő (DOS / ncurses): dupla vonalú keret, kemény árnyék, egyszínű, keret- és
         /// árnyékos panelek. A csomag stílusai az app.css `[data-effects]` / `[data-terminal]` szabályaiban vannak; téma nélküle nem fizet értük.
-        var effects: String?
-        var motionSpeed: Double?
+        package var effects: String?
+        package var motionSpeed: Double?
         /// Három betűtípus (CSS font-family): alap, valamint két jól eltérő választható.
-        var fonts: [String]?
+        package var fonts: [String]?
     }
     package var version: Int
     package var id: Int
     package var name: String
     /// A támogatott módok. Elhagyható: ilyenkor "light", és ha bármelyik színnek van esti változata, "dark" is.
-    var modes: [String]
-    var palettes: [Palette]
+    package var modes: [String]
+    package var palettes: [Palette]
     package var graphics: Graphics?
 
     private enum CodingKeys: String, CodingKey { case version, id, name, modes, palettes, graphics }
@@ -196,7 +207,7 @@ package struct VisualTheme: Content, Equatable {
         modes = try fields.decodeIfPresent([String].self, forKey: .modes) ?? (hasDark ? ["light", "dark"] : ["light"])
     }
     // Lépésenkénti guard: az egyetlen hosszú `&&`-lánc típusellenőrzése ~2 s fordítási időt vitt el.
-    var valid: Bool {
+    package var valid: Bool {
         guard version == 1, !name.isEmpty, !modes.isEmpty, !palettes.isEmpty else { return false }
         let modeSet = Set<String>(modes)
         guard modeSet.count == modes.count, modeSet.isSubset(of: ["light", "dark"]) else { return false }
@@ -268,13 +279,13 @@ package enum LineScale: Codable, Equatable, Sendable {
         case .byAppearance(let factors): try field.encode(factors)
         }
     }
-    func factor(_ appearance: ConnectionAppearance) -> Double {
+    package func factor(_ appearance: ConnectionAppearance) -> Double {
         switch self {
         case .uniform(let factor): factor
         case .byAppearance(let factors): factors[appearance.rawValue] ?? 1
         }
     }
-    var valid: Bool {
+    package var valid: Bool {
         switch self {
         case .uniform(let factor): (0.1...10.0).contains(factor)
         case .byAppearance(let factors):
@@ -284,9 +295,9 @@ package enum LineScale: Codable, Equatable, Sendable {
 }
 
 extension VisualTheme.Graphics {
-    static let defaultFonts = ["system-ui, sans-serif", "Georgia, 'Times New Roman', serif", "'Chalkboard SE', 'Comic Sans MS', cursive"]
+    package static let defaultFonts = ["system-ui, sans-serif", "Georgia, 'Times New Roman', serif", "'Chalkboard SE', 'Comic Sans MS', cursive"]
     /// A doboz betűtípusa a téma három betűtípusa közül (1-től számozva).
-    func fontFamily(_ index: Int?) -> String {
+    package func fontFamily(_ index: Int?) -> String {
         let list = fonts ?? Self.defaultFonts
         return list[min(max((index ?? 1) - 1, 0), list.count - 1)]
     }
@@ -294,20 +305,20 @@ extension VisualTheme.Graphics {
 
 package enum Themes {
     // Theme files are reloaded on startup; previews from a previous catalog must be redrawn.
-    static let loadedAt = Date()
+    package static let loadedAt = Date()
     package static let catalog: [VisualTheme] = {
-        let dir = URL(fileURLWithPath: DirectoryConfiguration.detect().publicDirectory).appendingPathComponent("themes")
+        let dir = URL(fileURLWithPath: RenderResources.publicDirectory).appendingPathComponent("themes")
         var result = [VisualTheme]()
         for url in ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).sorted(by: { $0.path < $1.path }) where url.pathExtension == "json" {
             do {
                 var theme = try JSONDecoder().decode(VisualTheme.self, from: Data(contentsOf: url))
-                guard theme.valid, !result.contains(where: { $0.id == theme.id }) else { throw Abort(.unprocessableEntity) }
+                guard theme.valid, !result.contains(where: { $0.id == theme.id }) else { throw RenderError(.invalid) }
                 // A textúrák képfájljai a téma JSON-ja mellett; az SVG-exporthoz egyszer beolvasva (legfeljebb 2 MB / kép).
                 if let images = theme.graphics?.textures?.images {
                     var embedded = [String: String]()
                     for (name, file) in images {
                         let data = try Data(contentsOf: dir.appendingPathComponent(file))
-                        guard data.count <= 2_000_000 else { throw Abort(.payloadTooLarge) }
+                        guard data.count <= 2_000_000 else { throw RenderError(.tooLarge) }
                         let ext = (file as NSString).pathExtension.lowercased()
                         let mime = ext == "png" ? "image/png" : ext == "webp" ? "image/webp" : "image/jpeg"
                         embedded[name] = "data:" + mime + ";base64," + data.base64EncodedString()
