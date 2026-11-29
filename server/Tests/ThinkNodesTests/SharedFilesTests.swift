@@ -103,7 +103,7 @@ import VaporTesting
                 try request.content.encode(form, as: .urlEncodedForm)
             }.status
         }
-        let page = try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": session.cookie]).body.string
+        let page = try await get(browser, "/admin", headers: ["Cookie": session.cookie]).body.string
         #expect(page.contains("Törölt projektek (1)") && page.contains("<strong>torolt</strong>"))
         // Megerősítés nélkül nincs végleges törlés; hibás CSRF-fel semmi.
         #expect(try await post(Form(id: id, action: "purge", confirm: nil, csrf: session.csrf)) == .badRequest)
@@ -112,7 +112,7 @@ import VaporTesting
         #expect(try await post(Form(id: id, action: "restore", confirm: nil, csrf: session.csrf)) == .seeOther)
         let restored = try WorksheetPath(["torolt"])
         #expect(store.deletedProjects().isEmpty && store.pageExists(restored))
-        let after = try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": session.cookie]).body.string
+        let after = try await get(browser, "/admin", headers: ["Cookie": session.cookie]).body.string
         #expect(!after.contains("Törölt projektek"))
 
         try store.archive(restored, expected: try store.load(restored, user: admin).revision)
@@ -172,9 +172,12 @@ import VaporTesting
     #expect(try store.saveVersion(project, user: owner, unlocks: []).number == 1)
     #expect(try !store.versions(project, user: owner, unlocks: []).changed)
 
-    // Egy másik fájl is lomtárba kerül, de arra egyik mentés sem hivatkozik.
+    // Mindkét fájl lomtárba kerül (kifejezett lomtárba tétel, docs/files-plan.md 2. döntés); a másodikra egyik mentés
+    // sem hivatkozik.
+    try store.trashTarget(of: "a", in: project, user: owner, unlocks: [])
     sheet.nodes = [Idea(id: "b", type: "text", file: CanvasFile(asset: gone, filename: "torlodik.txt"), position: Point(x: 0, y: 0))]
     sheet = try store.update(project, worksheet: sheet, user: owner)
+    try store.trashTarget(of: "b", in: project, user: owner, unlocks: [])
     sheet.nodes = []
     sheet = try store.update(project, worksheet: sheet, user: owner)
     #expect(try store.saveVersion(project, user: owner, unlocks: []).number == 2)

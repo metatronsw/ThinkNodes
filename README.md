@@ -97,16 +97,16 @@ Nem kötelező. Ha a szerver környezetében mindkét változó meg van adva, a 
 
 ## Munkalapok és fájlok
 
-A főoldal kártyái projektmappákat nyitnak meg. Minden munkalap a saját mappájában, a mappával azonos nevű **.thnode** fájlban található. Az **Új projekt** projektmappát, az **Új munkalap** almappát hoz létre. A szerkesztőbe feltöltött vagy a vászonra húzott **.thnode** szintén külön almappába kerül, a vásznon pedig rá mutató laplinkes doboz jelenik meg; a vászonra húzott ThinkNodes-csomag (ZIP) importálható allapként. A csomag legfeljebb 4 GiB lehet; a feltöltés darabokban megy, megszakadás után folytatható, a letöltést a böngésző közvetlenül lemezre végzi. A 256 KB-nál nagyobb szövegfájl az oldalsáv helyett külön ablakban szerkeszthető. A **common** projektnév foglalt (a közös könyvtár címe). A szerver indításkor és a lap megnyitásakor ellenőrzi a mappába másolt képeket és egyéb csatolmányokat. A támogatott fájlok előnézetet kapnak, a többiek letölthető fájldobozként jelennek meg.
+A főoldal kártyái projektmappákat nyitnak meg. Egy mappában több munkalap (**.thnode**) is lehet. Minden lap címe állandó: `/mappa/Lapnev` (a `Lapnev.thnode` fájl), a főlapé is; a mappa címe (`/mappa`) a **főlapra** irányít. A szerkesztő mindig a lap saját címén menti a lapot, így a főlap váltása nem érinti a nyitott szerkesztőket. A főlapot a projekt beállítása adja (a megtekintőben a kártya vagy a vászon helyi menüje: **Főlap beállítása**), ennek hiányában a mappa legrégebbi, nem rejtett lapja. Minden lap, a főlap is átnevezhető; a mappa neve ettől nem változik (a projekt nevét a **Projekt átnevezése** változtatja). Lap és almappa nem viselhet azonos nevet. A lap törlése csak a lapot (és a mentett állapotait, csevegését) teszi a lomtárba, a mappát és a fájlokat nem. A lap mentett állapotai a `.version/<lap>/`, csevegése a `.<lap>.chat.jsonl` fájlban vannak. Terv és állapot: [files-plan.md](server/docs/files-plan.md). Az **Új projekt** projektmappát hoz létre, az **Új munkalap** új lapot az aktuális mappába, az **Új mappa** almappát a saját első lapjával. A mappába tett fájl nem kerül magától a vászonra; a fájldoboz törlése alapból csak a dobozt törli, a fájlt kifejezetten kell lomtárba tenni.
 
-Az első indításkor a szerver a régi, közös mappában tárolt munkalapokat saját almappába rendezi. Átviszi a lapbeállításokat, átmásolja a használt csatolmányokat, és az eredeti lapfájlokat a projekt **.trash/** mappájába menti.
+A mappa fájljai közvetlen címen is elérhetők (`/projekt/mappa/fajlnev`), akkor is, ha egyik lap vásznán sincsenek; joga annak van, aki a projektet olvashatja (publikus projektben bárkinek, a publikussá tett fájlhoz belépés sem kell). A kép, hang, videó, PDF és szövegfájl a böngészőben nyílik meg, a többi letöltésként jön (`?download`: mindig letöltés). A fájl kódja soha nem fut a ThinkNodes címén: a szöveg (a HTML is) `text/plain`, a többi elkülönített (`sandbox`) dokumentum, `nosniff` fejléccel; rejtett fájl, beállításfájl és lapfájl nem szolgálható ki. A lap nélküli mappa címe a **mappalistát** mutatja (lapok, almappák, prezentációk, fájlok); lapos mappánál a `?list` cím (a megtekintőben a **Mappa** gomb) nyitja meg. A mappalistában a szerkesztő fájlt tölthet fel (gombbal vagy ráhúzással), a fájlok és almappák helyi menüjéből átnevezhet, publikussá tehet és lomtárba tehet; a lapkártya **Fájlok a vászonra** parancsa a mappa még vásznon nem lévő fájljait teszi dobozként a lapra. Nagy fájl (12 MiB fölött, legfeljebb 4 GiB) streamelve töltődik fel. A mappa (vagy a projekt) átnevezésekor a benne lévő lapok beállításai és a projekt lapjainak rá mutató laplinkjei is követik. A lap nélküli projekt a főoldalon mappakártyaként jelenik meg; a megtekintőben az almappa kártyájának helyi menüje is átnevezi vagy lomtárba teszi a mappát. A ZIP-csomag a lap nélküli almappákat is viszi. A szerkesztőbe feltöltött vagy a vászonra húzott **.thnode** szintén külön almappába kerül, a vásznon pedig rá mutató laplinkes doboz jelenik meg; a vászonra húzott ThinkNodes-csomag (ZIP) importálható allapként. A csomag legfeljebb 4 GiB lehet; a feltöltés darabokban megy, megszakadás után folytatható, a letöltést a böngésző közvetlenül lemezre végzi. A 256 KB-nál nagyobb szövegfájl az oldalsáv helyett külön ablakban szerkeszthető. A **common** projektnév foglalt (a közös könyvtár címe). A támogatott fájlok előnézetet kapnak, a többiek letölthető fájldobozként jelennek meg.
 
 | Útvonal | Adatfájl |
 |---|---|
-| /VisualDemo | projects/VisualDemo/VisualDemo.thnode |
-| /VisualDemo/Jelmagyarazat | projects/VisualDemo/Jelmagyarazat/Jelmagyarazat.thnode |
-| /Thinking | projects/Thinking/Thinking.thnode |
-| /Thinking/Proba | projects/Thinking/Proba/Proba.thnode |
+| /VisualDemo/VisualDemo | projects/VisualDemo/VisualDemo.thnode |
+| /VisualDemo/Masodik | projects/VisualDemo/Masodik.thnode |
+| /VisualDemo | átirányítás a `projects/VisualDemo` mappa főlapjára |
+| /VisualDemo/Jelmagyarazat | almappa: átirányítás a főlapjára, lap nélkül a mappalista |
 
 A munkalap JSON-formátumban tárolja a vásznat, a címét, a létrehozóját és a mentési revíziót. A projekt **.settings.json** fájljában vannak a tagság és a lapok láthatóságának beállításai. A rejtett lap közvetlen hivatkozással elérhető a jogosultaknak. A projekt főlapján beállított hozzáférést az összes allap örökli. A hozzáadott szerkesztők és az adminisztrátor kezelhetik a projektet. A vendégek nyilvános projektben szerkeszthetnek.
 
@@ -162,7 +162,7 @@ Az első szerkesztő csatlakozásakor a szerver visszaállítási pontot készí
 
 ## Dobozlinkek és allapok
 
-A doboz **Link** mezőjében a relatív út kiindulópontja maga a munkalap. A belső lapot láncszem, a webcímet földgömb jelöli a doboz jobb alsó sarkában. A hivatkozás ugyanabban a böngészőfülben nyílik meg.
+A doboz **Link** mezőjében a relatív út kiindulópontja a munkalap mappája (a mappa főlapjánál ugyanaz, mint a lap címe). A belső lapot láncszem, a webcímet földgömb jelöli a doboz jobb alsó sarkában. A hivatkozás ugyanabban a böngészőfülben nyílik meg.
 
 | Link a `/main/labor` munkalapon | Cél |
 |---|---|

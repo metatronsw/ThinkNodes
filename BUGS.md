@@ -5,11 +5,48 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
+- A lap nélküli mappa fájlja a többi lapon dobozként nem töltődik be: a `contents()` (GET `/api/attachment/<mappa>`) még lapot kér a tulajdonos mappában. Ha egy mappa utolsó lapját törlik, a máshonnan rá hivatkozó dobozok (kép, fájl) üresek lesznek. Javítás: a `contents()`-ből a lap beolvasása kimarad (a jogot a mappa adja).
+- Fájl átnevezése után a régi néven nem tölthető fel új fájl a dobozos (12 MiB alatti) úton: a `mediaFiles[régi név] = új név` megfeleltetés ütközésnek számít; a streamelt úton viszont igen, és akkor a régi névre hivatkozó dobozok az átnevezett fájlt mutatják.
+- Lap átnevezésekor a rá mutató laplinkek (`mappa/lapnév`) nem frissülnek, eltörnek (a mappa átnevezésénél frissülnek); a régi cím nem irányít az újra.
+- A Log címkekeresése (`TrackAccess` `visit`) csak a mappák főlapjait nézi, a többi lap dobozainak `#címke`-it nem.
+- Lap nélküli projekt ZIP-exportja elkészül, de nem importálható (a gyökérben lap kell); a mappakártya „Elrejtés” parancsa hatástalan.
+- A mappaműveletek és a feltöltés joga a mappa főlapjáé: ha a főlap zárolt (laponkénti zárolás), a nem tulajdonos szerkesztő a mappa fájljait sem kezelheti.
+- A Tallózó (beillesztés más mappából) csak a `.settings.json`-os mappákat mutatja; a kézzel bemásolt mappák fájljai onnan nem érhetők el (a mappalistában igen).
+- Teljesítmény: a lap feloldása (`sheetPath`, minden API-kérés, a jelenlét lekérdezése is) mappabejárással és fájlonkénti időlekérdezéssel jár; a `projectSheetsLocked` laponként újra bejárja a mappát (használatkeresés, lomtár). Nagy projektnél mérendő, kell-e gyorsítótár.
+* Biztonság: publikus projektben a vendég (belépés nélkül is) szerkeszthet, így a streamelt feltöltéssel 4 GiB-os fájlokat is feltölthet, darabszám-korlát nélkül. Kell-e a nagy feltöltést tagokra / adminra szűkíteni, vagy kvóta?
+* A közvetlen címen a PDF elkülönítés (sandbox CSP) nélkül nyílik meg, mert különben a böngésző nem mutatja; a PDF-be ágyazott szkript a böngésző PDF-nézőjében fut, nem a webcímen. Elfogadható-e?
+- A lap nélküli gyökérmappában (publikus projekt) belépés nélküli vendég is létrehozhat lapot (a `/api/subworksheet` az első lapot hozza létre); korábban projektet csak belépve lehetett.
+
 ### Rendszeraudit (2026-11-28)
 + A chat régi, fiók nélküli olvasottsági kulcsa elveszik: frissítés után egyszer olvasatlannak látszhatnak a régi üzenetek – szemmel nézendő, zavaró-e.
 * A .web prezentáció képernyőképén a CDN-ről töltött szkript, stílus és betű nem jelenik meg (a Chromium hálózat nélkül fut, B5): elfogadható-e, vagy kell engedett-cím lista.
 * A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jönne (közös keret). Lesz-e proxy élesben? Ha igen: ott korlátozni, vagy megbízható `X-Forwarded-For` kezelés.
 + Élesben (Linux, systemd) egyik audit-javítás sincs kipróbálva.
+
+### Fájl- és munkalapkezelés – használati logika és felhasználói élmény (2026-11-29)
+Elméleti hibák (a működés logikájából adódnak):
+- A lap címe állandó (`mappa/lapnév`), de a régebbi, mappára mutató laplinkek és Log-hivatkozások (`@/al#doboz`) továbbra is a mindenkori főlapra visznek; főlapváltáskor ezek más lapot nyitnak, a `#doboz` eltörik. A Tallózó „Link erre a lapra” is a mappát adja, nem egy lapot: a link-választóban a lapok is legyenek választhatók.
+- A lomtárból visszaállított régi főlap nem lesz újra főlap (a jelölés törléskor megszűnt), és a létrehozási ideje is elveszett (a fájl ideje számít).
+- A rejtett lap a mappalistában sem látszik, a kezelőnek sem; visszakapcsolni csak a közvetlen címéről lehet.
+- A mappa átnevezése frissíti a rá mutató linkeket, a lap átnevezése nem: ugyanaz a felhasználói szándék kétféle eredményt ad.
+- A lap nélkül maradt almappa (az utolsó lapja törölve) eltűnik a megtekintő „További munkalapok” részéből (az csak almappa-főlapot mutat); csak a mappalistából érhető el.
+- Lap vagy fájl mappák közötti áthelyezése nincs (csak a mappán belüli átnevezés); átrendezni csak ZIP-pel lehet.
+
+Használati logika, érthetőség:
+- Két név él egymás mellett: a lap **címe** (a kártyán ez látszik) és a **lapnév** (fájlnév, a címben ez van). Az „Átnevezés” a lapnevet változtatja, a kártyán ezért semmi sem változik, csak a cím. A prompt nincs előtöltve, és a lapnév nem tartalmazhat szóközt / ékezetes írásjelet, ami az „Új munkalap” névnél is meglepő („Első terv” hibát ad). Javaslat: a felhasználó címet adjon, a lapnév ebből képződjön; átnevezéskor a cím is változzon, ha a régi névvel egyezett.
+- A „További munkalapok” kártyái egyformák: nem látszik, melyik testvérlap ebben a mappában és melyik egy almappa főlapja. Javaslat: két csoport („Ebben a mappában”, „Almappák”) vagy mappajel az almappa kártyáján.
+- A megtekintőben nem látszik, hogy az aktuális lap a mappa főlapja-e (a mappalistában igen: „(főlap)”).
+- A „Törlés” megerősítése („Lomtárba helyezed?”) nem mondja meg, mi törlődik (lap, mappa vagy az egész projekt), holott a projektkártyán az egész projektet viszi.
+- A „Szerkesztés zárolása” felirat ugyanaz lapnál és projektnél, de a projekt főlapján az egész projektet zárolja.
+- A szerkesztő „Új munkalap” parancsa most testvérlapot hoz létre; almappát a szerkesztőből nem lehet (csak a megtekintőből / mappalistából).
+- A mappába feltöltött fájl egyik lapra sem kerül fel; a „Fájlok a vászonra” csak a mappalista lapkártyájának helyi menüjében van, nehezen található. A szerkesztőből nem érhető el.
+- A tervben szereplő „nem használt fájl” jelölés a mappalistában hiányzik: a doboz törlése után megmaradó fájlok gyűlnek, nem látszik, melyik árva.
+- Eltérő méretkorlát: a mappalistában 4 GiB (stream), a szerkesztőbe húzva 12 MiB.
+- A megtekintő „Mappa tartalma” listája letöltésre visz (`/api/attachment`), a mappalista ugyanazt a fájlt a böngészőben nyitja meg: ugyanaz a fájl kétféleképp viselkedik.
+- Publikus projektben a mappába tett minden fájl a közvetlen címen nyilvános, akkor is, ha egyik lapon sincs; a mappalista erre nem figyelmeztet.
+- A mappalista és a megtekintő „További munkalapok” része két külön felület ugyanarra (lapok, Új munkalap, Új mappa); a kettő közti váltás a „Mappa” gombbal és a „Mappa tartalma” címmel nem egyértelmű.
+* Döntendő: kell-e lap és fájl áthelyezése mappák között (húzással a mappalistában).
 
 ### Tesztek (2026-11-29)
 - `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (CollaborationTests) a teljes futás (`test.sh --all`) terhelése alatt újra ingadozik; egyedül futtatva átmegy.

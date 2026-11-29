@@ -139,7 +139,7 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     let zip = try Data(contentsOf: try store.exportPackage(project, options: PackageExportRequest(), user: editor, unlocks: []))
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
-        let loginPage = try await browser.sendRequest(.GET, "/login")
+        let loginPage = try await get(browser, "/login")
         let anonymous = try cookie(loginPage)
         let csrf = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
         let junk = ByteBuffer(data: Data(repeating: 1, count: 2_000_000))
@@ -166,7 +166,7 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
         configure(app, store: store, secureCookies: false, passwordAttempts: PasswordAttempts(perAddress: 3, perTarget: 3))
     }) { app in
         let browser = try app.testing()
-        let page = try await browser.sendRequest(.GET, "/login")
+        let page = try await get(browser, "/login")
         let session = try cookie(page)
         let csrf = try attribute("name=\"csrf\" value=\"", in: page.body.string)
         func attempt(_ password: String) async throws -> HTTPStatus {
@@ -302,18 +302,16 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     #expect(utf8Prefix(of: url, characters: 100) == nil)
 }
 
-/// Teljesítmény 1: a változatlan lap egyeztetése kimarad, de a kívülről bemásolt fájl továbbra is dobozt kap.
-@Test func reconcileStillSeesCopiedFiles() throws {
+/// A kívülről bemásolt fájl nem kap magától dobozt (docs/files-plan.md 4. döntés), a mappa tartalmában látszik.
+@Test func copiedFilesStayOffTheCanvas() throws {
     let (store, root) = try temporaryStore("reconcile")
     defer { try? FileManager.default.removeItem(at: root) }
     let admin = User(name: "admin", role: .admin, passwordHash: "")
     let path = try WorksheetPath(["main"])
     _ = try store.open(path, user: admin)
-    let first = try store.load(path, user: admin)
-    #expect(try store.load(path, user: admin).nodes.count == first.nodes.count)
     try Data("# Jegyzet".utf8).write(to: root.appendingPathComponent("main/bemasolt.md"))
-    let after = try store.load(path, user: admin)
-    #expect(after.nodes.contains { $0.file?.filename == "bemasolt.md" || $0.file?.asset == "bemasolt.md" })
+    #expect(try store.load(path, user: admin).nodes.isEmpty)
+    #expect(try store.contents(path, user: admin, unlocks: []).map(\.lastPathComponent) == ["bemasolt.md"])
 }
 
 /// Leálláskor a várakozó hosszú lekérdezések azonnal válaszolnak (különben a szerver leállása kivárja a 10 mp-es

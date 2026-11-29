@@ -78,7 +78,7 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
     app.on(.POST, "api", "table", "**", body: .collect(maxSize: "12mb")) { req async throws -> TableImportResult in
         let who = try identity(req)
         try verify(req)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         let from = req.query[String.self, at: "from"]
         let uploadName = req.query[String.self, at: "name"]
         let body = req.body.data.map { Data($0.readableBytesView) }
@@ -122,7 +122,7 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
     // Letöltés: `GET /api/table-export/<lap>?name=<x.tntable>&format=csv` (a második körben xlsx, xls).
     app.get("api", "table-export", "**") { req async throws -> Response in
         let who = try identity(req)
-        let path = try WorksheetPath(req.parameters.getCatchall())
+        let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         guard (req.query[String.self, at: "format"] ?? "csv") == "csv" else { throw Abort(.badRequest, reason: "Ismeretlen formátum.") }
         let (data, stem) = try await req.application.threadPool.runIfActive {

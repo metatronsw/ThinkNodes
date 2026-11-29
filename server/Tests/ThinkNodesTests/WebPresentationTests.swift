@@ -56,59 +56,59 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store, secureCookies: true) }) { app in
         let browser = try app.testing()
         let base = "/demoproject/web/prezi/"
-        let index = try await browser.sendRequest(.GET, base + "index.html")
+        let index = try await get(browser, base + "index.html")
         #expect(index.status == .ok && index.body.string.contains("Public prezi"))
         #expect(index.headers.first(name: .cacheControl) == "no-store")
         #expect(index.headers.first(name: "X-Content-Type-Options") == "nosniff")
         let csp = try #require(index.headers.first(name: "Content-Security-Policy"))
         #expect(csp.contains("sandbox allow-scripts") && !csp.contains("allow-same-origin"))
-        let directoryIndex = try await browser.sendRequest(.GET, String(base.dropLast()))
+        let directoryIndex = try await get(browser, String(base.dropLast()))
         #expect(directoryIndex.headers.first(name: .location) == base)
         #expect(csp.contains("https:") && csp.contains("'unsafe-eval'"))
-        let hosted = try await browser.sendRequest(.GET, base, headers: ["Host": "192.168.1.20:8080"])
+        let hosted = try await get(browser, base, headers: ["Host": "192.168.1.20:8080"])
         #expect(hosted.headers.first(name: "Content-Security-Policy")?.contains("img-src 'self' http://192.168.1.20:8080 ") == true)
         #expect(csp.contains("script-src") && csp.contains("frame-ancestors 'none'"))
-        let export = try await browser.sendRequest(.GET, "/demoproject/web/export/")
+        let export = try await get(browser, "/demoproject/web/export/")
         #expect(export.status == .ok && export.body.string.contains("Stitch export"))
-        let fallback = try await browser.sendRequest(.GET, "/demoproject/web/export/_tn-preview")
+        let fallback = try await get(browser, "/demoproject/web/export/_tn-preview")
         #expect(fallback.status == .ok && fallback.headers.first(name: .contentType) == "image/svg+xml")
-        let slide = try await browser.sendRequest(.GET, base + "slides/")
+        let slide = try await get(browser, base + "slides/")
         #expect(slide.status == .ok && slide.body.string.contains("Nested slide"))
-        let preview = try await browser.sendRequest(.GET, base + "_tn-preview")
+        let preview = try await get(browser, base + "_tn-preview")
         #expect(preview.status == .ok && preview.body.string == "export-screenshot")
         #expect(preview.headers.first(name: .contentType) == "image/png")
         try write("preferred-screenshot", prezi, "preview.png")
-        #expect(try await browser.sendRequest(.GET, base + "_tn-preview").body.string == "preferred-screenshot")
-        let css = try await browser.sendRequest(.GET, base + "css/main.css")
+        #expect(try await get(browser, base + "_tn-preview").body.string == "preferred-screenshot")
+        let css = try await get(browser, base + "css/main.css")
         #expect(css.status == .ok && css.body.string == "body{color:red}")
         #expect(css.headers.first(name: .contentType)?.hasPrefix("text/css") == true)
-        let clip = try await browser.sendRequest(.GET, base + "clip.webm", headers: ["Range": "bytes=2-5"])
+        let clip = try await get(browser, base + "clip.webm", headers: ["Range": "bytes=2-5"])
         #expect(clip.status == .partialContent && clip.body.string == "2345")
         #expect(clip.headers.first(name: .contentType) == "video/webm")
         for file in [".settings.json", ".private", "%2E%2E/outside.txt", "css%2fmain.css", "css%5Cmain.css",
                      "css%00main.css", "css//main.css", "missing", "css/", "symlink.txt", "symlink-dir/outside.txt"] {
-            let response = try await browser.sendRequest(.GET, base + file)
+            let response = try await get(browser, base + file)
             #expect(response.status == .notFound || response.status == .forbidden)
             #expect(!response.body.string.contains("outside-secret"))
         }
-        let linkedFolder = try await browser.sendRequest(.GET, "/demoproject/web/link/index.html")
+        let linkedFolder = try await get(browser, "/demoproject/web/link/index.html")
         #expect(linkedFolder.status == .notFound || linkedFolder.status == .forbidden)
-        #expect(try await browser.sendRequest(.GET, "/demoproject/web/ordinary").status == .ok)
+        #expect(try await get(browser, "/demoproject/web/ordinary").status == .ok)
         // Egyszerűsített jogok: a mappák és a .web oldalak saját korlátozásai (szerkesztők, jelszó) nem számítanak;
         // a publikusnak jelölt .web bárkinek elérhető.
-        let publicNested = try await browser.sendRequest(.GET, "/demoproject/anyagok/web/nested/")
+        let publicNested = try await get(browser, "/demoproject/anyagok/web/nested/")
         #expect(publicNested.status == .ok && publicNested.body.string.contains("nested-private"))
 
         let projectURL = "/demoproject/web/masik/"
-        let opened = try await browser.sendRequest(.GET, projectURL + "app.js")
+        let opened = try await get(browser, projectURL + "app.js")
         #expect(opened.status == .ok && opened.body.string.contains("protectedResource"))
-        let page = try await browser.sendRequest(.GET, "/demoproject")
+        let page = try await get(browser, "/demoproject")
         #expect(page.body.string.contains(#"href="/demoproject/anyagok/web/nested/" data-web-presentation="true" target="_blank""#))
         _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "internal"), user: owner, unlocks: [])
         // Zárt projektben a publikusnak jelölt .web kívülről is elérhető marad, a többi nem.
-        let stillPublic = try await browser.sendRequest(.GET, base + "css/main.css")
+        let stillPublic = try await get(browser, base + "css/main.css")
         #expect(stillPublic.status == .ok && stillPublic.body.string.contains("color:red"))
-        let newlyPrivate = try await browser.sendRequest(.GET, projectURL + "app.js")
+        let newlyPrivate = try await get(browser, projectURL + "app.js")
         #expect(newlyPrivate.status == .seeOther && !newlyPrivate.body.string.contains("protectedResource"))
 
     }
@@ -131,22 +131,22 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
-        let login = try await browser.sendRequest(.GET, "/login")
+        let login = try await get(browser, "/login")
         let cookie = try #require(login.headers.first(name: .setCookie)).split(separator: ";")[0]
         let csrf = try #require(login.body.string.components(separatedBy: #"name="csrf" value=""#).last).split(separator: "\"")[0]
         let signIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": String(cookie)]) { request in
             try request.content.encode(["csrf": String(csrf), "name": "owner", "password": "owner-password", "next": "/"], as: .urlEncodedForm)
         }
         let session = (signIn.headers.first(name: .setCookie)?.split(separator: ";")[0]).map(String.init) ?? String(cookie)
-        let page = try await browser.sendRequest(.GET, "/lan/web/prezi/", headers: ["Cookie": session])
+        let page = try await get(browser, "/lan/web/prezi/", headers: ["Cookie": session])
         #expect(page.status == .ok)
         #expect(!page.headers[.setCookie].contains { $0.hasPrefix("thinknodes_web_asset=") })
         let basePart = try #require(page.body.string.components(separatedBy: #"<base href=""#).dropFirst().first)
         let assetURL = String(basePart.split(separator: "\"")[0]) + "pic.png"
         // A sandboxed page sends no cookies on plain HTTP; the session-bound lease alone must work.
-        let image = try await browser.sendRequest(.GET, assetURL)
+        let image = try await get(browser, assetURL)
         #expect(image.status == .ok && image.body.string == "png-bytes")
-        #expect(try await browser.sendRequest(.GET, "/lan/web/prezi/pic.png").status != .ok)
+        #expect(try await get(browser, "/lan/web/prezi/pic.png").status != .ok)
     }
 }
 
@@ -189,54 +189,54 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
-        let login = try await browser.sendRequest(.GET, "/login")
+        let login = try await get(browser, "/login")
         let cookie = try #require(login.headers.first(name: .setCookie)).split(separator: ";")[0]
         let csrf = try #require(login.body.string.components(separatedBy: #"name="csrf" value=""#).last).split(separator: "\"")[0]
         let signIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": String(cookie)]) { request in
             try request.content.encode(["csrf": String(csrf), "name": "owner", "password": "owner-password", "next": "/"], as: .urlEncodedForm)
         }
         let session = (signIn.headers.first(name: .setCookie)?.split(separator: ";")[0]).map(String.init) ?? String(cookie)
-        let page = try await browser.sendRequest(.GET, "/proj/anyag/web/prezi/", headers: ["Cookie": session])
+        let page = try await get(browser, "/proj/anyag/web/prezi/", headers: ["Cookie": session])
         #expect(page.status == .ok)
         let base = try baseHref(page.body.string)
         #expect(base.hasSuffix("/anyag/prezi.web/"))
         // A homokozó cookie nélkül kér: a bérletes cím önmagában elég.
         for (reference, body) in [("pic.png", "own-pic"), ("../sibling.png", "sibling-pic"), ("../../top.png", "top-pic"),
                                   ("../../kepek/logo.png", "logo-pic"), ("../prezi.web/pic.png", "own-pic")] {
-            let response = try await browser.sendRequest(.GET, try resolve(reference, against: base))
+            let response = try await get(browser, try resolve(reference, against: base))
             #expect(response.status == .ok && response.body.string == body, "\(reference)")
         }
         for reference in ["../../../outside.txt", "../../../../outside.txt", "../../../../../x", "../../proj.thnode",
                           "../../.settings.json", "../../kepek/.secret.png", "../../kepek/link.png", "../../page.html",
                           "../../kepek/", "../../kepek", "../../%2E%2E/outside.txt"] {
-            let response = try await browser.sendRequest(.GET, try resolve(reference, against: base))
+            let response = try await get(browser, try resolve(reference, against: base))
             #expect(response.status != .ok, "\(reference)")
             #expect(!response.body.string.contains("outside-secret") && !response.body.string.contains("steal"))
         }
         // Almappa oldala: a base az almappát tükrözi.
-        let sub = try await browser.sendRequest(.GET, "/proj/anyag/web/prezi/sub/", headers: ["Cookie": session])
+        let sub = try await get(browser, "/proj/anyag/web/prezi/sub/", headers: ["Cookie": session])
         let subBase = try baseHref(sub.body.string)
         #expect(subBase.hasSuffix("/anyag/prezi.web/sub/"))
-        #expect(try await browser.sendRequest(.GET, try resolve("../../../top.png", against: subBase)).body.string == "top-pic")
+        #expect(try await get(browser, try resolve("../../../top.png", against: subBase)).body.string == "top-pic")
         // Bérletes HTML-cím visszairányít a természetes címre.
-        let mirroredPage = try await browser.sendRequest(.GET, try resolve("sub/index.html", against: base))
+        let mirroredPage = try await get(browser, try resolve("sub/index.html", against: base))
         #expect(mirroredPage.status == .seeOther || mirroredPage.status == .found || mirroredPage.status == .temporaryRedirect)
 
         // Zárt projekt: publikus jelölővel, bejelentkezés nélkül a projekt fájljai nem érhetők el.
-        #expect(try await browser.sendRequest(.GET, "/proj/anyag/web/prezi/_tn-assets/public/top.png").status != .ok)
-        #expect(try await browser.sendRequest(.GET, "/proj/anyag/web/prezi/_tn-assets/public/anyag/prezi.web/pic.png").status != .ok)
+        #expect(try await get(browser, "/proj/anyag/web/prezi/_tn-assets/public/top.png").status != .ok)
+        #expect(try await get(browser, "/proj/anyag/web/prezi/_tn-assets/public/anyag/prezi.web/pic.png").status != .ok)
 
         // Publikus .web zárt projektben: a saját fájljai igen, a projekt többi fájlja nem.
         try write(#"{"guestReadable":true}"#, "proj/anyag/prezi.web/.settings.json")
-        let publicWeb = try await browser.sendRequest(.GET, "/proj/anyag/web/prezi/")
+        let publicWeb = try await get(browser, "/proj/anyag/web/prezi/")
         let publicBase = try baseHref(publicWeb.body.string)
         #expect(publicBase.contains("/_tn-assets/public/"))
-        #expect(try await browser.sendRequest(.GET, try resolve("pic.png", against: publicBase)).body.string == "own-pic")
-        #expect(try await browser.sendRequest(.GET, try resolve("../../top.png", against: publicBase)).status != .ok)
+        #expect(try await get(browser, try resolve("pic.png", against: publicBase)).body.string == "own-pic")
+        #expect(try await get(browser, try resolve("../../top.png", against: publicBase)).status != .ok)
 
         // Publikus projekt: bárki számára feloldódik a `../`.
         _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: owner, unlocks: [])
-        #expect(try await browser.sendRequest(.GET, try resolve("../../top.png", against: publicBase)).body.string == "top-pic")
-        #expect(try await browser.sendRequest(.GET, try resolve("../../../outside.txt", against: publicBase)).status != .ok)
+        #expect(try await get(browser, try resolve("../../top.png", against: publicBase)).body.string == "top-pic")
+        #expect(try await get(browser, try resolve("../../../outside.txt", against: publicBase)).status != .ok)
     }
 }

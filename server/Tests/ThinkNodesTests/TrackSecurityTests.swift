@@ -10,14 +10,14 @@ import ThinkTrack
 
 /// Bejelentkezés jelszóval; a CSRF-token a Log oldalról (az a projekt minden olvasójának elérhető).
 private func signIn(_ browser: some TestingApplicationTester, _ name: String, logOf project: String) async throws -> (cookie: String, csrf: String) {
-    let loginPage = try await browser.sendRequest(.GET, "/login")
+    let loginPage = try await get(browser, "/login")
     let first = try cookie(loginPage)
     let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
     let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": first]) { request in
         try request.content.encode(Credentials(name: name, password: "titkos-jelszo", csrf: token), as: .urlEncodedForm)
     }
     let session = try cookie(signedIn)
-    let page = try await browser.sendRequest(.GET, "/\(project)/log", headers: ["Cookie": session])
+    let page = try await get(browser, "/\(project)/log", headers: ["Cookie": session])
     return (session, try attribute("data-csrf=\"", in: page.body.string))
 }
 
@@ -50,25 +50,25 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
 
         // Bejelentkezés nélkül a privát projekt Logja semmilyen formában nem olvasható.
         for path in readPaths {
-            #expect(try await browser.sendRequest(.GET, path).status == .unauthorized, "névtelen: \(path)")
+            #expect(try await get(browser, path).status == .unauthorized, "névtelen: \(path)")
         }
         // Más projekt szerkesztője sem olvashatja.
         let outsider = try await signIn(browser, "outsider", logOf: "kint")
         for path in readPaths {
-            #expect(try await browser.sendRequest(.GET, path, headers: ["Cookie": outsider.cookie]).status == .forbidden, "kívülálló: \(path)")
+            #expect(try await get(browser, path, headers: ["Cookie": outsider.cookie]).status == .forbidden, "kívülálló: \(path)")
         }
         let foreign = try await browser.sendRequest(.POST, "/api/track/titok", headers: ["Cookie": outsider.cookie, "X-CSRF-Token": outsider.csrf,
             "Content-Type": "application/json"], body: ByteBuffer(string: #"{"action":"create","title":"Betörés"}"#))
         #expect(foreign.status == .forbidden)
 
         // Nyilvános projekt: névtelenül olvasható, de nem írható (CSRF-token sincs).
-        #expect(try await browser.sendRequest(.GET, "/api/track/nyilt").status == .ok)
+        #expect(try await get(browser, "/api/track/nyilt").status == .ok)
         let anonymousWrite = try await browser.sendRequest(.POST, "/api/track/nyilt", headers: ["Content-Type": "application/json"],
             body: ByteBuffer(string: #"{"action":"create","title":"Spam"}"#))
         #expect(anonymousWrite.status == .forbidden)
         // Vendég szerepkör: olvas, de érvényes tokennel sem írhat.
         let visitor = try await signIn(browser, "visitor", logOf: "nyilt")
-        let visitorListing = try await browser.sendRequest(.GET, "/api/track/nyilt", headers: ["Cookie": visitor.cookie])
+        let visitorListing = try await get(browser, "/api/track/nyilt", headers: ["Cookie": visitor.cookie])
         #expect(visitorListing.body.string.contains("\"writable\":false"))
         let visitorWrite = try await browser.sendRequest(.POST, "/api/track/nyilt", headers: ["Cookie": visitor.cookie, "X-CSRF-Token": visitor.csrf,
             "Content-Type": "application/json"], body: ByteBuffer(string: #"{"action":"create","title":"Vendég"}"#))
@@ -76,7 +76,7 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
 
         // Jelszavas projekt: a tag is csak feloldás után (423).
         let member = try await signIn(browser, "member", logOf: "titok")
-        #expect(try await browser.sendRequest(.GET, "/api/track/zart", headers: ["Cookie": member.cookie]).status == .locked)
+        #expect(try await get(browser, "/api/track/zart", headers: ["Cookie": member.cookie]).status == .locked)
 
         // CSRF: hiányzó vagy hibás token.
         let json: HTTPHeaders = ["Cookie": member.cookie, "Content-Type": "application/json"]
@@ -91,11 +91,11 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
 
         // Útvonal-trükkök: ticketazonosító és címke.
         for id in ["..%2F..%2Fetc%2Fpasswd", "ABC", "a%00b", String(repeating: "a", count: 65)] {
-            let status = try await browser.sendRequest(.GET, "/api/track/titok/ticket/\(id)", headers: ["Cookie": member.cookie]).status
+            let status = try await get(browser, "/api/track/titok/ticket/\(id)", headers: ["Cookie": member.cookie]).status
             // A `..` útvonalat már a statikus fájlkezelő előszűrője elutasítja (403); a többi a Log útvonaláig ér (404 / 400).
             #expect([.notFound, .badRequest, .forbidden].contains(status), "ticket: \(id) → \(status)")
         }
-        #expect(try await browser.sendRequest(.GET, "/api/track/titok/tag/%3Cscript%3E", headers: ["Cookie": member.cookie]).status == .badRequest)
+        #expect(try await get(browser, "/api/track/titok/tag/%3Cscript%3E", headers: ["Cookie": member.cookie]).status == .badRequest)
 
         // Méretkorlát: a kérés törzse legfeljebb 512 KB.
         let huge = #"{"action":"create","title":"x","text":""# + String(repeating: "a", count: 600_000) + #""}"#
@@ -106,13 +106,13 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
         let created = try await browser.sendRequest(.POST, "/api/track/titok", headers: good,
             body: ByteBuffer(string: #"{"action":"create","title":"\#(payload.replacingOccurrences(of: "\"", with: "\\\""))","text":"[x](javascript:alert(3))"}"#))
         #expect(created.status == .ok && created.headers.first(name: .contentType)?.hasPrefix("application/json") == true)
-        let page = try await browser.sendRequest(.GET, "/titok/log", headers: ["Cookie": member.cookie])
+        let page = try await get(browser, "/titok/log", headers: ["Cookie": member.cookie])
         #expect(!page.body.string.contains("onerror") && !page.body.string.contains("alert("))
         #expect(page.headers.first(name: "Content-Security-Policy")?.contains("script-src 'self'") == true)
 
         // „Vissza” cím: csak a projekt saját lapja; külső vagy trükkös cím helyett a projekt.
         for from in ["https://gonosz.example/", "//gonosz.example", "javascript:alert(1)", "/masik", "/titok?x=1", "/titok#x"] {
-            let html = try await browser.sendRequest(.GET, "/titok/log?from=" + encodeQuery(from), headers: ["Cookie": member.cookie]).body.string
+            let html = try await get(browser, "/titok/log?from=" + encodeQuery(from), headers: ["Cookie": member.cookie]).body.string
             #expect(html.contains("data-back=\"/titok\""), "from: \(from)")
         }
     }
@@ -165,16 +165,16 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
         _ = try await browser.sendRequest(.POST, "/api/track/nyilt", headers: headers, body: ByteBuffer(string: #"{"action":"create","title":"Első"}"#))
 
         // K1: névtelen olvasó nem kapja meg a tagok és a csoportok tagjainak nevét; az író igen.
-        let anonymous = try JSONSerialization.jsonObject(with: Data(try await browser.sendRequest(.GET, "/api/track/nyilt").body.string.utf8)) as? [String: Any]
+        let anonymous = try JSONSerialization.jsonObject(with: Data(try await get(browser, "/api/track/nyilt").body.string.utf8)) as? [String: Any]
         #expect((anonymous?["members"] as? [String])?.isEmpty == true)
         #expect(Set((anonymous?["people"] as? [String: Any])?.keys.map { $0 } ?? []) == ["member"])
         let groups = (anonymous?["snapshot"] as? [String: Any])?["groups"] as? [[String: Any]]
         #expect(groups?.first?["members"] as? [String] == [])
-        let writer = try JSONSerialization.jsonObject(with: Data(try await browser.sendRequest(.GET, "/api/track/nyilt", headers: ["Cookie": member.cookie]).body.string.utf8)) as? [String: Any]
+        let writer = try JSONSerialization.jsonObject(with: Data(try await get(browser, "/api/track/nyilt", headers: ["Cookie": member.cookie]).body.string.utf8)) as? [String: Any]
         #expect((writer?["members"] as? [String])?.contains("admin") == true)
 
         // A1: nosniff.
-        #expect(try await browser.sendRequest(.GET, "/api/track/nyilt").headers.first(name: "X-Content-Type-Options") == "nosniff")
+        #expect(try await get(browser, "/api/track/nyilt").headers.first(name: "X-Content-Type-Options") == "nosniff")
 
         // K2: a löket (10) után 429; a saját állapot (látta) külön, bőkezűbb vödörből.
         var statuses: [HTTPStatus] = []

@@ -1,5 +1,23 @@
 # Változások
 
+## 2026-11-29 – Több munkalap egy mappában, főlap
+
+- Egy mappában több munkalap is lehet: a `Lapnev.thnode` címe `/mappa/Lapnev`. A lap címe állandó, a főlapé is (`/mappa/Lapnev`); a mappa címe (`/mappa`) a főlapra irányít. A megtekintő **Új munkalap** kártyája és a szerkesztő **Új munkalap** parancsa az aktuális mappába tesz új lapot; almappát az **Új mappa** kártya hoz létre.
+- A mappa címe a **főlapot** nyitja meg: a megtekintőben a kártya vagy a vászon helyi menüjének **Főlap beállítása** parancsával jelölhető ki (a projekt beállításában tárolódik); ennek hiányában a mappa legrégebbi, nem rejtett lapja.
+- Minden lap, a főlap is átnevezhető, a mappa neve nem változik; a projekt nevét a **Projekt átnevezése** változtatja (a projekt főlapján a **Lap átnevezése** a lapot nevezi át). A lap törlése csak a lapot teszi lomtárba (mentett állapotaival, csevegésével együtt), a mappát nem.
+- A lapkártyák (mappalista, További munkalapok) **Törlés** parancsa csak a lapot teszi lomtárba; a projektet a főoldali kártya vagy a projekt főlapjának saját menüje törli. A megtekintő fel nyila a szülőmappába visz.
+- A **Szerkesztés zárolása** laponként szól; a projektkártyán és a projekt főlapján az egész projektet zárolja.
+- A mappába tett fájl nem kerül magától dobozként a vászonra. A fájldoboz törlésekor alapból csak a doboz törlődik, a fájl a mappában marad; a lomtárba tétel külön választás.
+- A mentett állapotok és a csevegés laponként tárolódnak (`.version/<lap>/`, `.<lap>.chat.jsonl`). A régi projektekhez nincs átállítás.
+- A relatív laplink a lap mappájához viszonyul.
+- A ZIP-csomag egy mappa minden lapját és a főlap-jelölést is viszi.
+- **Közvetlen fájlcím:** a mappa fájlja a `/projekt/mappa/fajlnev` címen akkor is elérhető, ha egyik lap vásznán sincs. Joga annak van, aki a projektet olvashatja (publikus projektben bárkinek; a külön publikussá tett fájl belépés nélkül is). A kép, hang, videó, PDF és szövegfájl a böngészőben nyílik meg (a HTML is szövegként), a többi letöltésként jön; `?download`: mindig letöltés.
+- **Mappalista:** a lap nélküli mappa címe a mappa tartalmát mutatja (lapok, almappák, prezentációk, fájlok mérettel és dátummal); lapos mappánál a `?list` cím, a megtekintőben a **Mappa** gomb nyitja meg.
+- A mappalistában a szerkesztő fájlt tölthet fel (**Feltöltés** gomb vagy ráhúzás; 12 MiB fölött streamelve, legfeljebb 4 GiB), a fájl helyi menüjéből átnevezheti (a rá hivatkozó dobozok követik), publikussá teheti és lomtárba teheti; az almappa átnevezhető és lomtárba tehető. A lapkártya helyi menüjében a **Fájlok a vászonra** a mappa azon fájljait teszi dobozként a lapra, amelyek még nincsenek rajta.
+- A lap nélküli projekt (csak fájlok, almappák) mappakártyaként jelenik meg a főoldalon, és a mappalistát nyitja. A megtekintőben az almappa kártyájának helyi menüjében **Mappa átnevezése** és **Mappa lomtárba**.
+- Mappa vagy projekt átnevezésekor a projekt lapjain a rá mutató laplinkek (relatív és abszolút) az új helyre mutatnak.
+- A ZIP-csomag a lap nélküli almappákat (csak fájlok) is viszi.
+
 ## 2026-11-29 – Markdown: egységes GitHub-motor
 
 - A markdown mindenhol a GitHub motorjával (cmark-gfm) jelenik meg; a régi, egyszerű formázó megszűnt. A doboz szövege a vásznon is ezzel készül: áthúzás, feladatlista (☐ / ☑), a táblázat sorai egyszerű szövegsorként.

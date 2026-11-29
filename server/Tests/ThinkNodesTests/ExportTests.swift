@@ -28,7 +28,7 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "admin", password: password, path: project.url)
-        let response = try await browser.sendRequest(.GET, "/export/svg/" + project.url, headers: ["Cookie": session.cookie])
+        let response = try await get(browser, "/export/svg/" + project.url, headers: ["Cookie": session.cookie])
         #expect(response.status == .ok)
         let svg = response.body.string
         #expect(!svg.contains(#"src="/"#) && !svg.contains(#"href="/"#))

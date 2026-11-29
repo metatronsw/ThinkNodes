@@ -36,6 +36,10 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
         Idea(id: "toweb", text: "Web", position: Point(x: 0, y: 200), link: NodeLink(kind: .web, target: "w.web")),
     ]
     _ = try store.update(project, worksheet: board, user: owner)
+    // A mappába tett fájl nem kerül magától a vászonra: a doboz hivatkozik rá.
+    var subBoard = try store.load(sub, user: owner)
+    subBoard.nodes = [Idea(id: "note", type: "text", file: CanvasFile(asset: "note.txt", filename: "note.txt"), position: Point(x: 0, y: 0))]
+    _ = try store.update(sub, worksheet: subBoard, user: owner)
     let subSheet = try store.load(sub, user: owner)
     #expect(subSheet.nodes.contains { $0.file?.filename == "note.txt" })
 
@@ -196,12 +200,12 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
         #expect(prepared.status == .ok)
         let link = try prepared.content.decode(Prepared.self)
         #expect(link.size == Int64(bytes.count) && link.name == "darabolt.zip")
-        let whole = try await browser.sendRequest(.GET, link.url, headers: ["Cookie": login.cookie])
+        let whole = try await get(browser, link.url, headers: ["Cookie": login.cookie])
         #expect(whole.status == .ok && whole.body.readableBytes == bytes.count)
         #expect(whole.headers.first(name: .contentDisposition)?.contains("darabolt.zip") == true)
-        let tail = try await browser.sendRequest(.GET, link.url, headers: ["Cookie": login.cookie, "Range": "bytes=\(bytes.count - 100)-"])
+        let tail = try await get(browser, link.url, headers: ["Cookie": login.cookie, "Range": "bytes=\(bytes.count - 100)-"])
         #expect(tail.status == .partialContent && tail.body.readableBytes == 100)
-        #expect(try await browser.sendRequest(.GET, link.url).status != .ok)
+        #expect(try await get(browser, link.url).status != .ok)
 
         struct Begin: Content { let size: Int64; let target: String? }
         let begun = try await browser.sendRequest(.POST, "/api/package/uploads", headers: headers) { request in
@@ -214,7 +218,7 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
         // Ugyanaz a darab még egyszer (a kliens nem kapta meg a választ): 409 és a tényleges állás.
         let repeated = try await browser.sendRequest(.PUT, "/api/package/uploads/\(state.id)?offset=0", headers: binary, body: ByteBuffer(data: bytes.prefix(half)))
         #expect(repeated.status == .conflict && repeated.headers.first(name: "X-ThinkNodes-Received") == String(half))
-        let status = try await browser.sendRequest(.GET, "/api/package/uploads/\(state.id)", headers: ["Cookie": login.cookie])
+        let status = try await get(browser, "/api/package/uploads/\(state.id)", headers: ["Cookie": login.cookie])
         #expect(try status.content.decode(WorksheetStore.PackageUploadState.self).received == Int64(half))
         let second = try await browser.sendRequest(.PUT, "/api/package/uploads/\(state.id)?offset=\(half)", headers: binary, body: ByteBuffer(data: bytes.suffix(from: half)))
         #expect(second.status == .ok)
@@ -259,4 +263,31 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     let copiedAccess = try store.trackAccess(copy.url, user: owner)
     let snapshot = try fresh.snapshot(copiedAccess.project, rights: copiedAccess.rights)
     #expect(snapshot.tickets.map(\.title) == ["Átvitt"] && snapshot.groups.map(\.name) == ["csapat"])
+}
+
+/// Több lap egy mappában, főlap-jelölés és lap nélküli almappa (csak fájlok): a csomag mindet viszi (docs/files-plan.md).
+@Test func packageKeepsSheetsMainAndFileFolders() throws {
+    let (store, root) = try makeStore()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let project = try WorksheetPath(["tobb"])
+    _ = try store.open(project, user: owner)
+    _ = try store.open(WorksheetPath(folder: ["tobb"], sheet: "Masik", main: false), user: owner, createOnly: true)
+    _ = try store.manage(try store.sheetPath(["tobb", "Masik"]), operation: DocumentAction(scope: "sheet", action: "main"), user: owner, unlocks: [])
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("tobb/fajlok/melyebb"), withIntermediateDirectories: true)
+    try Data("adat".utf8).write(to: root.appendingPathComponent("tobb/fajlok/adat.txt"))
+    try Data("mely".utf8).write(to: root.appendingPathComponent("tobb/fajlok/melyebb/mely.txt"))
+
+    let zip = try store.exportPackage(project, options: PackageExportRequest(), user: owner, unlocks: [])
+    let listed = try entries(zip)
+    #expect(listed.isSuperset(of: ["tobb/tobb.thnode", "tobb/Masik.thnode", "tobb/fajlok/adat.txt", "tobb/fajlok/melyebb/mely.txt"]))
+    let bytes = try Data(contentsOf: zip)
+    try FileManager.default.removeItem(at: zip)
+
+    let report = try store.uploadPackage(bytes, target: nil, user: owner, unlocks: [])
+    #expect(report.sheets == 2)
+    let copy = try store.commitPackage(PackageCommit(token: report.token, name: "masolat2"), user: owner, unlocks: [])
+    #expect(try store.sheetPath([copy.parts[0]]).sheet == "Masik")
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("masolat2/fajlok/adat.txt").path))
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("masolat2/fajlok/melyebb/mely.txt").path))
 }

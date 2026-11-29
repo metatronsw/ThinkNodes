@@ -194,7 +194,7 @@ export function openFileBrowser(path, csrf, {link = false} = {}) {
 }
 
 // Törlés közös elemnél. `others`: a többi lap, ahol használják ({title, count}); `local`: dobozok száma ezen a lapon.
-// Ha más lap nem használja, csak a „Lomtárba” megerősítés (és Mégse) jelenik meg.
+// Alapból csak a doboz törlődik, a fájl a mappában marad (docs/files-plan.md 2. döntés); a lomtárba tétel külön választás.
 // Válasz: "keep" | "delete" | "unlink" | null (Mégse).
 export function chooseRemoval(names, others, local = 1) {
   return new Promise(resolve => {
@@ -220,9 +220,10 @@ export function chooseRemoval(names, others, local = 1) {
         choice("Lomtárba, a többi doboz üres doboz lesz", "unlink", "button danger"),
         choice("Mégse", null));
     } else {
-      dialog.append(element("h3", "Lomtárba helyezed?"), element("p", names.join(", ")),
+      dialog.append(element("h3", "Doboz törlése"), element("p", names.join(", ")),
         element("p", "Más lapon nincs használva." + (here ? " " + here : "")), actions);
-      actions.append(choice("Lomtárba", "delete", "button danger"), choice("Mégse", null));
+      actions.append(choice("Csak a doboz törlődik (a fájl marad)", "keep", "button primary"),
+        choice("A fájl is a lomtárba kerül", "delete", "button danger"), choice("Mégse", null));
     }
     dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); }, {once: true});
     document.body.append(dialog);

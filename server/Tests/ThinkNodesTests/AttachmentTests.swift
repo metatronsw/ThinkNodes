@@ -101,6 +101,8 @@ import VaporTesting
     #expect(try store.load(side, user: editor).creator == editor.name)
 }
 
+/// A mappába kívülről tett fájl nem kerül magától a vászonra (docs/files-plan.md 4. döntés); dobozzal hivatkozva
+/// átnevezhető, a doboz törlése nem viszi lomtárba (2. döntés), a kifejezett lomtárba tétel után visszavonással visszaáll.
 @Test func externalFilesAreListedRenamedTrashedAndRestored() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-external-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -112,18 +114,14 @@ import VaporTesting
     let original = directory.appendingPathComponent("adat.bin")
     try Data([1, 2, 3]).write(to: original)
     try Data("Szöveg".utf8).write(to: directory.appendingPathComponent("jegyzet.txt"))
-    store.reconcileAtStartup()
     var sheet = try store.load(folder, user: owner)
-    #expect(sheet.nodes.map { $0.file?.filename } == ["adat.bin", "jegyzet.txt"])
-    #expect(sheet.nodes[0].position.x == sheet.nodes[1].position.x)
-    #expect(sheet.nodes[0].position.y < sheet.nodes[1].position.y)
-    #expect(sheet.nodes.map(\.type) == ["document", "text"])
-    let externalFolder = directory.appendingPathComponent("ujmappa")
-    try FileManager.default.createDirectory(at: externalFolder, withIntermediateDirectories: false)
-    try Data([7]).write(to: externalFolder.appendingPathComponent("kulso.dat"))
-    sheet = try store.load(folder, user: owner)
-    #expect(sheet.nodes.allSatisfy { $0.link == nil })
+    #expect(sheet.nodes.isEmpty)
+    #expect(try store.browse(folder, user: owner, unlocks: []).entries.map(\.name) == ["adat.bin", "jegyzet.txt"])
     #expect(throws: Abort.self) { try store.load(WorksheetPath(["project", "folder", "ujmappa"]), user: owner) }
+
+    sheet.nodes = [Idea(id: "adat", type: "document", file: CanvasFile(asset: "adat.bin", filename: "adat.bin", showFilename: true),
+                        position: Point(x: 0, y: 0))]
+    sheet = try store.update(folder, worksheet: sheet, user: owner)
     let id = sheet.nodes[0].id
     sheet.nodes[0].file?.filename = "rossz.txt"
     #expect(throws: Abort.self) { try store.update(folder, worksheet: sheet, user: owner) }
@@ -135,12 +133,19 @@ import VaporTesting
     if case .disk(let download) = try store.boxFile(folder, id: id, user: owner, unlocks: []) {
         #expect(download.lastPathComponent == "új.bin")
     } else { Issue.record("A bináris fájl nem tölthető le.") }
+
+    // A doboz törlése: a fájl marad.
     let removed = sheet.nodes.removeFirst()
     sheet = try store.update(folder, worksheet: sheet, user: owner)
-    #expect(!FileManager.default.fileExists(atPath: renamed.path))
+    #expect(FileManager.default.fileExists(atPath: renamed.path))
+    // Kifejezett lomtárba tétel (a doboz menüjéből), majd visszavonás: a fájl visszaáll.
+    sheet.nodes.insert(removed, at: 0)
+    sheet = try store.update(folder, worksheet: sheet, user: owner)
+    try store.trashTarget(of: id, in: folder, user: owner, unlocks: [])
     let archived = root.appendingPathComponent("project/.trash/folder/új.bin")
     #expect(try Data(contentsOf: archived) == Data([1, 2, 3]))
-    #expect(try store.load(folder, user: owner).nodes.count == 1)
+    sheet.nodes.removeFirst()
+    sheet = try store.update(folder, worksheet: sheet, user: owner)
     sheet.nodes.insert(removed, at: 0)
     _ = try store.update(folder, worksheet: sheet, user: owner, restoring: true)
     #expect(try Data(contentsOf: renamed) == Data([1, 2, 3]))
@@ -218,7 +223,7 @@ import VaporTesting
     parent = try store.update(project, worksheet: parent, user: admin)
     sub.nodes = [Idea(id: "childfile", type: "text", file: CanvasFile(asset: asset, source: "", filename: "jegyzet.md"), position: Point(x: 0, y: 0), width: 340, height: 240)]
     sub = try store.update(child, worksheet: sub, user: admin)
-    #expect(try store.usage(of: "childfile", in: child, user: admin, unlocks: []).map(\.sheet).sorted() == ["kozos", "kozos/al"])
+    #expect(try store.usage(of: "childfile", in: child, user: admin, unlocks: []).map(\.sheet).sorted() == ["kozos/al/al", "kozos/kozos"])
 
     // Az allap dobozának törlése (mentéssel) nem viszi lomtárba a szülőlap fájlját.
     var trimmed = sub
@@ -303,10 +308,10 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "admin", password: password, path: project.url)
-        let page = try await browser.sendRequest(.GET, "/edit/szoveg?text=doboz", headers: ["Cookie": session.cookie])
+        let page = try await get(browser, "/edit/szoveg?text=doboz", headers: ["Cookie": session.cookie])
         #expect(page.status == .ok && page.body.string.contains("id=\"text-editor\"") && page.body.string.contains("data-rev=\"0\""))
         #expect(page.body.string.contains("nagy.md") && page.body.string.contains("/text-editor.js"))
-        #expect(try await browser.sendRequest(.GET, "/edit/szoveg?text=sima", headers: ["Cookie": session.cookie]).status == .notFound)
+        #expect(try await get(browser, "/edit/szoveg?text=sima", headers: ["Cookie": session.cookie]).status == .notFound)
 
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "Content-Type": "text/plain; charset=utf-8"]
         func put(_ text: String, rev: Int, id: String = "doboz", headers: HTTPHeaders = headers) async throws -> TestingHTTPResponse {

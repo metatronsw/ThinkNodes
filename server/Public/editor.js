@@ -35,6 +35,8 @@ import {sourceEditor} from "./source-editor.js";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
+// A lap mappájának címe (a mappa főlapjánál azonos a lapéval): ehhez viszonyulnak a relatív laplinkek és a saját fájlok.
+const folder = mount.dataset.folder ?? path;
 // A szerver újraindulása után új token jár (oldalfrissítés: watchPageUpdates); a kérések mindig az aktuálisat viszik.
 let {csrf} = mount.dataset;
 const d3 = window.d3;
@@ -1909,9 +1911,6 @@ createApp({
         problem.value = "A művelet ütközik a munkalap jelenlegi állapotával vagy egy másik szerkesztő foglalásával.";
         return;
       }
-      const retained = new Set(next.nodes.flatMap(node => node.file ? [node.file.asset] : []));
-      const removedFiles = board.value.nodes.filter(node => node.file && !retained.has(node.file.asset));
-      if (!confirmFileRemoval(removedFiles)) return;
       board.value = next;
       historyBase = copy(next);
       destination.value = [...destination.value, entry];
@@ -2578,7 +2577,14 @@ createApp({
       const source = text.startsWith(location.origin + "/") ? new URL(text) : null;
       if (source && /^#object-[a-z0-9-]+$/.test(source.hash)) {
         const sourcePath = source.pathname.slice(1);
-        const sheet = sourcePath === path ? board.value : decodeWorksheet(await (await checked(await fetch("/api/worksheet/" + sourcePath))).json());
+        // A forráslap mappája (egy mappában több lap lehet): a szerver a lap mellé küldi.
+        let sourceFolder = folder;
+        let sheet = board.value;
+        if (sourcePath !== path) {
+          const response = await checked(await fetch("/api/worksheet/" + sourcePath));
+          sourceFolder = response.headers.get("X-ThinkNodes-Folder") ?? sourcePath;
+          sheet = decodeWorksheet(await response.json());
+        }
         const item = sheet.nodes.find(n => n.id === source.hash.slice(8));
         if (item?.file) {
           const copied = {type: item.type, text: item.text, link: item.link, width: item.width, height: item.height,
@@ -2587,8 +2593,8 @@ createApp({
           // A fájl a tulajdonos lap mappájában marad; a forrás a projekten belüli lapútvonal ("" = a projekt gyökere).
           const sameProject = sourcePath.split("/")[0] === path.split("/")[0];
           if (sourcePath !== path && (sameProject || isCommonFile(item.file))) {
-            const own = path.split("/").slice(1).map(decodeURIComponent).join("/");
-            const source = item.file.source ?? sourcePath.split("/").slice(1).map(decodeURIComponent).join("/");
+            const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
+            const source = item.file.source ?? sourceFolder.split("/").slice(1).map(decodeURIComponent).join("/");
             // Ha a fájl éppen ennek a lapnak a mappájában van, a megszokott saját hivatkozás lesz belőle.
             addNode(position, {...copied, file: {...item.file, source: source === own ? undefined : source}});
             return;
@@ -2644,7 +2650,7 @@ createApp({
       transfer(async () => {
         const choice = await openFileBrowser(path, csrf);
         if (!choice || !online.value) return;
-        const own = path.split("/").slice(1).map(decodeURIComponent).join("/");
+        const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
         // Saját mappa: belső azonosítóval a megszokott hivatkozás; azonosító nélküli kép/hang közösként, valódi névvel.
         const source = choice.source === own && (choice.asset || !/\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|aac)$/i.test(choice.name))
           ? undefined : choice.source;
@@ -2697,9 +2703,10 @@ createApp({
       if (isImage(node)) transfer(() => copyBox(node));
     }
 
+    // Új munkalap a lap mappájába (`Lapnev.thnode`, docs/files-plan.md).
     async function addSubworksheet() {
       menu.value = null;
-      const name = window.prompt("Új munkalap útvonalneve")?.trim();
+      const name = window.prompt("Új munkalap neve")?.trim();
       if (!name) return;
       if (!/^[\p{L}\p{M}\p{Nd}_-]+$/u.test(name)) {
         problem.value = "A név betűt, számot, kötőjelet és aláhúzást tartalmazhat.";
@@ -2707,11 +2714,10 @@ createApp({
       }
       try {
         await enqueue(commit);
-        const child = path + "/" + encodeURIComponent(name);
-        await checked(await fetch("/api/subworksheet/" + child, {
-          method: "POST", headers: {"X-CSRF-Token": csrf},
-        }));
-        location.assign("/edit/" + child);
+        const result = await (await checked(await fetch("/api/sheet/" + folder, {
+          method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({name}),
+        }))).json();
+        location.assign("/edit/" + result.path);
       } catch (error) { problem.value = error.message; }
     }
 
@@ -2783,14 +2789,9 @@ createApp({
       board.value.edges = board.value.edges.filter(e => e.id !== shorter.id);
     }
 
-    function confirmFileRemoval(nodes) {
-      if (!nodes.length) return true;
-      const names = new Set(nodes.map(nodeName));
-      return confirm("Lomtárba helyezed a fájlokat és törlöd a dobozaikat?\n" + [...names].join("\n"));
-    }
-
-    // Fájl- és .web-doboz törlése (közös elemek): ha más lap is használja, három lehetőség közül választhat
-    // (csak a doboz / elem lomtárba + a többi doboz törlése / elem lomtárba + a többi üres doboz); ha nem, rákérdezés után lomtárba.
+    // Fájl- és .web-doboz törlése (közös elemek): alapból csak a doboz törlődik, a fájl a mappában marad
+    // (docs/files-plan.md 2. döntés); választható a lomtárba tétel is (ha más lap is használja: a többi doboz törlésével
+    // vagy üres dobozzá alakításával).
     function deleteObjects(ids, preserve, edges = new Set()) {
       const shared = [...ids].map(id => nodeMap.value.get(id)).filter(node => (node?.file && !isCommonFile(node.file)) || node?.link?.kind === "web");
       if (!shared.length) { removeObjects(ids, preserve, edges); return; }
@@ -5181,7 +5182,7 @@ createApp({
       const choice = await openFileBrowser(path, csrf);
       if (!choice || choice.kind !== "file") return null;
       if (!importableExtensions.has(extensionOf(choice.name))) throw Error("Ebből a fájltípusból még nem készíthető táblázat (első körben: CSV, TSV).");
-      const own = path.split("/").slice(1).map(decodeURIComponent).join("/");
+      const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
       if (!choice.common && choice.source === own) return tableFromSource(path, csrf, choice.asset ?? choice.name, target);
       const sheet = choice.common ? "" : [choice.project, ...(choice.source ? choice.source.split("/").map(encodeURIComponent) : [])].join("/");
       const url = choice.common ? fileURL("", {source: choice.source, asset: choice.asset ?? choice.name}) : assetURL(sheet, choice.asset ?? choice.name);
@@ -5328,7 +5329,7 @@ createApp({
         const href = webPresentationURL(path, link.target);
         return href ? {kind: "web", href, preview: href + "_tn-preview"} : null;
       }
-      const destination = worksheetLink(link.target, path);
+      const destination = worksheetLink(link.target, folder);
       if (!destination) return null;
       if (link.kind === "sheet") return {...destination, preview: "/api/preview" + (destination.href === "/" ? "" : destination.href) + "?fill=1"};
       return {...destination, preview: "/api/link-preview?url=" + encodeURIComponent(link.target)};
@@ -6828,7 +6829,7 @@ createApp({
         if (!target) { problem.value = "Érvénytelen webcím."; return; }
         updateItem(current, "link", {kind: "url", target});
       } else if (choice.kind === "sheet") {
-        if (worksheetLink(choice.target, path)?.kind !== "worksheet") { problem.value = "Érvénytelen hivatkozás."; return; }
+        if (worksheetLink(choice.target, folder)?.kind !== "worksheet") { problem.value = "Érvénytelen hivatkozás."; return; }
         updateItem(current, "link", {kind: "sheet", target: choice.target});
       } else updateItem(current, "link", {kind: "web", target: choice.target});
     }
@@ -7884,7 +7885,7 @@ createApp({
                 }})])) : tool("link-target", fieldButton("Link célja", {symbol: "link"}, [h("input", {"aria-label": "Link célja", value: single.link.target, maxlength: 2048,
                 onChange: event => {
                   const raw = event.target.value.trim();
-                  const target = single.link.kind === "url" ? externalURL(raw) : worksheetLink(raw, path)?.kind === "worksheet" ? raw : null;
+                  const target = single.link.kind === "url" ? externalURL(raw) : worksheetLink(raw, folder)?.kind === "worksheet" ? raw : null;
                   if (!target) { problem.value = "Érvénytelen hivatkozás."; event.target.value = single.link.target; return; }
                   change("link", {kind: single.link.kind, target});
                 }})])),
