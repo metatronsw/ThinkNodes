@@ -25,13 +25,13 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         // Belső projekt: belépés nélkül a belépőoldalra irányít.
-        let anonymous = try await browser.sendRequest(.GET, "/proj/al/k%C3%A9p.png")
+        let anonymous = try await get(browser, "/proj/al/k%C3%A9p.png")
         #expect(anonymous.status == .seeOther)
         #expect(anonymous.headers.first(name: .location)?.hasPrefix("/login?next=") == true)
 
         _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: owner, unlocks: [])
         // Publikus projekt: a fájl vászon nélkül is elérhető, a böngészőben nyílik meg, elkülönítve.
-        let image = try await browser.sendRequest(.GET, "/proj/al/k%C3%A9p.png")
+        let image = try await get(browser, "/proj/al/k%C3%A9p.png")
         #expect(image.status == .ok)
         #expect(image.headers.first(name: .contentType) == "image/png")
         #expect(image.headers.first(name: .contentDisposition) == "inline")
@@ -39,21 +39,21 @@ import VaporTesting
         #expect(image.headers.first(name: "Content-Security-Policy")?.hasPrefix("sandbox") == true)
         #expect(Data(image.body.readableBytesView) == Data([0x89, 0x50, 0x4E, 0x47]))
         // A HTML szövegként jön, soha nem fut; az ismeretlen típus letöltés; `?download` mindig letöltés.
-        let html = try await browser.sendRequest(.GET, "/proj/al/oldal.html")
+        let html = try await get(browser, "/proj/al/oldal.html")
         #expect(html.headers.first(name: .contentType) == "text/plain; charset=utf-8")
-        let binary = try await browser.sendRequest(.GET, "/proj/al/adat.bin")
+        let binary = try await get(browser, "/proj/al/adat.bin")
         #expect(binary.headers.first(name: .contentType) == "application/octet-stream")
         #expect(binary.headers.first(name: .contentDisposition)?.hasPrefix("attachment") == true)
-        let forced = try await browser.sendRequest(.GET, "/proj/al/k%C3%A9p.png?download")
+        let forced = try await get(browser, "/proj/al/k%C3%A9p.png?download")
         #expect(forced.headers.first(name: .contentDisposition)?.hasPrefix("attachment") == true)
         // Rejtett fájl, beállításfájl, lapfájl és kifelé mutató út nem szolgálható ki.
         for path in ["/proj/al/.rejtett", "/proj/al/.settings.json", "/proj/al/al.thnode", "/proj/al/..%2F..%2F.settings.json", "/proj/al/nincs.txt"] {
-            let status = try await browser.sendRequest(.GET, path).status
+            let status = try await get(browser, path).status
             // A kifelé mutató utat már a Vapor elutasítja (403), a többit az útvonal (404).
             #expect([.notFound, .forbidden].contains(status), "\(path): \(status)")
         }
         // A lap címe továbbra is a lap.
-        let sheet = try await browser.sendRequest(.GET, "/proj/al")
+        let sheet = try await get(browser, "/proj/al")
         #expect(sheet.status == .ok && sheet.body.string.contains("worksheet-view"))
     }
 }
@@ -74,31 +74,31 @@ import VaporTesting
 
     // Tárolói szinten: a főlap elöl, mappák, fájlok.
     let listing = try store.folderListing(project, user: owner, unlocks: [])
-    #expect(listing.sheets.map(\.path.url) == ["proj", "proj/Masik"])
+    #expect(listing.sheets.map(\.path.url) == ["proj/proj", "proj/Masik"])
     #expect(listing.folders == ["al", "fajlok"])
     #expect(try store.folderListing(try WorksheetPath(["proj", "fajlok"]), user: owner, unlocks: []).files.map(\.name) == ["jegyzet.txt"])
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         // Lap nélküli mappa: a címe a mappalista.
-        let plain = try await browser.sendRequest(.GET, "/proj/fajlok")
+        let plain = try await get(browser, "/proj/fajlok")
         #expect(plain.status == .ok)
         #expect(plain.body.string.contains("folder-view") && plain.body.string.contains("jegyzet.txt"))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/belso?list\""))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\""))
         // Lapos mappa: `?list` (bármely lapjáról) a mappalista, nélküle a lap.
-        let listed = try await browser.sendRequest(.GET, "/proj/Masik?list")
+        let listed = try await get(browser, "/proj/Masik?list")
         #expect(listed.body.string.contains("folder-view") && listed.body.string.contains("href=\"/proj/Masik\""))
         #expect(listed.body.string.contains("(főlap)"))
-        let viewer = try await browser.sendRequest(.GET, "/proj")
-        #expect(viewer.body.string.contains("worksheet-view") && viewer.body.string.contains("href=\"/proj?list\""))
+        let viewer = try await get(browser, "/proj")
+        #expect(viewer.body.string.contains("worksheet-view") && viewer.body.string.contains("href=\"/proj/proj?list\""))
         // Az almappa főlapjának kártyáján a mappa adatai (Mappa átnevezése / lomtárba a helyi menüben).
         #expect(viewer.body.string.contains("data-folder-name=\"al\" data-folder-parent=\"proj\""))
         // A lap API-ja a lap mappáját is megadja (áthúzott fájldoboz forrása).
-        let api = try await browser.sendRequest(.GET, "/api/worksheet/proj/Masik")
+        let api = try await get(browser, "/api/worksheet/proj/Masik")
         #expect(api.headers.first(name: "X-ThinkNodes-Folder") == "proj")
         // Nem létező mappa: 404.
-        #expect(try await browser.sendRequest(.GET, "/proj/nincs?list").status == .notFound)
+        #expect(try await get(browser, "/proj/nincs?list").status == .notFound)
     }
 }
 
@@ -187,7 +187,7 @@ import VaporTesting
 
     let renamed = try store.renameSubfolder(project, named: "al", to: "uj", user: owner, unlocks: [])
     let updates = store.folderLinkUpdates(project: "proj", from: ["proj", "al"], to: renamed.parts)
-    #expect(updates.map(\.path.url) == ["proj"])
+    #expect(updates.map(\.path.url) == ["proj/proj"])
     let links = Dictionary(uniqueKeysWithValues: updates[0].sheet.nodes.map { ($0.id, $0.link?.target ?? "") })
     #expect(links == ["rel": "uj", "abs": "/proj/uj", "other": "/proj"])
 
@@ -219,4 +219,44 @@ import VaporTesting
     try Data("nem kep".utf8).write(to: fake)
     #expect(throws: Abort.self) { try store.finishFolderUpload(project, temporary: fake, named: "kep.png", user: owner, unlocks: []) }
     #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "x.bin", user: nil, unlocks: []) }
+}
+
+/// Állandó lapcím (docs/files-plan.md): a mappa címe a főlapra irányít; a mentés csak a lap kifejezett címére megy, így
+/// főlapváltás után a régi főlap szerkesztője nem írhatja felül az új főlapot (a BUGS.md adatvesztéses esete).
+@Test func stableSheetAddressesPreventOverwritesAfterMainChange() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-stable-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root, testMode: true)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: owner)
+    _ = try store.open(WorksheetPath(folder: ["proj"], sheet: "Masik", main: false), user: owner, createOnly: true)
+
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        // A mappa címe a főlap kifejezett címére irányít (a megtekintő és a szerkesztő is).
+        let folder = try await browser.sendRequest(.GET, "/proj?note=x")
+        #expect(folder.status == .seeOther && folder.headers.first(name: .location) == "/proj/proj?note=x")
+        let editorRedirect = try await browser.sendRequest(.GET, "/edit/proj")
+        #expect(editorRedirect.headers.first(name: .location) == "/edit/proj/proj")
+        let page = try await get(browser, "/edit/proj")
+        #expect(page.body.string.contains("data-path=\"proj/proj\""))
+        let session = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
+
+        // A régi főlap szerkesztője betöltötte a lapot, közben a Masik lett a főlap.
+        var oldMain = try store.load(try store.sheetPath(["proj", "proj"]), user: owner)
+        _ = try store.manage(try store.sheetPath(["proj", "Masik"]), operation: DocumentAction(scope: "sheet", action: "main"), user: owner, unlocks: [])
+        oldMain.title = "A régi főlap mentése"
+        // A mappacímre küldött mentés nem jut el az új főlapra.
+        let viaFolder = try await browser.sendRequest(.PUT, "/api/worksheet/proj", headers: [
+            "Cookie": session.cookie, "If-Match": "\"\(oldMain.revision)\"", "X-CSRF-Token": session.csrf,
+        ]) { try $0.content.encode(oldMain) }
+        #expect(viaFolder.status == .conflict)
+        #expect(try store.load(try store.sheetPath(["proj", "Masik"]), user: owner).title == "Masik")
+        // A kifejezett címre küldött mentés a saját lapot menti.
+        let explicit = try await save(browser, path: "proj/proj", worksheet: oldMain, session: session)
+        #expect(explicit.status == .ok)
+        #expect(try store.load(try store.sheetPath(["proj", "proj"]), user: owner).title == "A régi főlap mentése")
+        #expect(try store.load(try store.sheetPath(["proj", "Masik"]), user: owner).title == "Masik")
+    }
 }

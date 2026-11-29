@@ -103,7 +103,7 @@ import VaporTesting
                 try request.content.encode(form, as: .urlEncodedForm)
             }.status
         }
-        let page = try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": session.cookie]).body.string
+        let page = try await get(browser, "/admin", headers: ["Cookie": session.cookie]).body.string
         #expect(page.contains("Törölt projektek (1)") && page.contains("<strong>torolt</strong>"))
         // Megerősítés nélkül nincs végleges törlés; hibás CSRF-fel semmi.
         #expect(try await post(Form(id: id, action: "purge", confirm: nil, csrf: session.csrf)) == .badRequest)
@@ -112,7 +112,7 @@ import VaporTesting
         #expect(try await post(Form(id: id, action: "restore", confirm: nil, csrf: session.csrf)) == .seeOther)
         let restored = try WorksheetPath(["torolt"])
         #expect(store.deletedProjects().isEmpty && store.pageExists(restored))
-        let after = try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": session.cookie]).body.string
+        let after = try await get(browser, "/admin", headers: ["Cookie": session.cookie]).body.string
         #expect(!after.contains("Törölt projektek"))
 
         try store.archive(restored, expected: try store.load(restored, user: admin).revision)

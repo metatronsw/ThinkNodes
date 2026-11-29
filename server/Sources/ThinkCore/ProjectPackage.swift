@@ -1107,15 +1107,8 @@ extension WorksheetStore {
                 let filename = entry.lastPathComponent
                 if filename == ".settings.json" || sheetFiles.contains(filename) { continue }
                 if filename == ".version", isPlainDirectory(entry), !own.isEmpty {
-                    // Laponként `.version/<lap>/`; régi csomagban a mappa lapjáé közvetlenül a `.version` alatt.
-                    let legacyOwner = own.first { $0 == sheet.folder.lastPathComponent.precomposedStringWithCanonicalMapping || $0 == stem } ?? own.first!
-                    for version in try sortedContents(entry) where !isPlainDirectory(version) {
-                        let target = entry.appendingPathComponent(legacyOwner)
-                        if !files.fileExists(atPath: target.path) { try files.createDirectory(at: target, withIntermediateDirectories: false) }
-                        let moved = target.appendingPathComponent(version.lastPathComponent)
-                        if files.fileExists(atPath: moved.path) { try files.removeItem(at: version) }
-                        else { try files.moveItem(at: version, to: moved) }
-                    }
+                    // Laponként `.version/<lap>/`; minden más elem kimarad.
+                    for version in try sortedContents(entry) where !isPlainDirectory(version) { try files.removeItem(at: version) }
                     for folder in try sortedContents(entry) {
                         guard own.contains(folder.lastPathComponent.precomposedStringWithCanonicalMapping), isPlainDirectory(folder) else {
                             try files.removeItem(at: folder)

@@ -87,8 +87,6 @@ enum ThinkNodes {
             // Tömörített válaszok a szöveges típusokra (HTML, JS, CSS, JSON, SVG): a szerkesztő első betöltése
             // tömörítés nélkül kb. 1 MB; a képek és más, eleve tömörített fájlok változatlanul mennek.
             app.http.server.configuration.responseCompression = .enabledForCompressibleTypes
-            let migrated = store.migrateLegacySheets()
-            if migrated > 0 { print("Sheet layout: \(migrated) folder(s) moved to per-sheet versions and chat") }
             store.cleanPackageStaging(all: true)
             configure(app, store: store, secureCookies: options.secureCookies ? true : nil, motionRate: options.rate, google: google)
             try await app.execute()
@@ -579,6 +577,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         guard let path = try? await store.sheetPath(req) else { return missingPage(identity, updates: live.pages.subscribe(.index)) }
         guard try await req.application.threadPool.runIfActive({ store.pageExists(path) }) else { return missingPage(identity, updates: live.pages.subscribe(.index)) }
+        // A szerkesztő mindig a lap kifejezett címén fut (`/edit/mappa/lapnév`): a mentés ide megy, nem a mappa címére.
+        if req.parameters.getCatchall().map(\.precomposedStringWithCanonicalMapping) != path.parts + [path.sheet ?? ""] {
+            return redirect("/edit/" + path.url + (req.url.query.map { "?" + $0 } ?? ""))
+        }
         let updates = live.pages.subscribe(.editor(path.url))
         let user = identity.user
         let worksheet: Worksheet
@@ -609,7 +611,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let name = file.displayName(image: false)
             return htmlPage(title: name, body: """
                 <div class="editor-root">
-                \(siteHeader(path: path.url, project: worksheet.title, user: user, csrf: csrf, editing: true))
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true))
                 <main id="text-editor" class="text-editor" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(file.rev ?? 0)" data-name="\(escaped(name))" data-limit="\(largeTextLimit)">
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">Betöltés…</span>
                     <button type="button" class="button primary" data-save disabled>\(uiIcon("save"))Mentés</button>
@@ -625,7 +627,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let preferences = String(decoding: try JSONEncoder().encode(prefs), as: UTF8.self)
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
-            \(siteHeader(path: path.url, project: worksheet.title, user: user, csrf: csrf, editing: true))
+            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true))
             <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)">
               <p class="editor-loading">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="/\(path.url)">Megtekintés</a></noscript>
@@ -868,7 +870,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard match == etag(submitted.revision) else {
             throw Abort(.badRequest, reason: "Érvénytelen mentési revízió.")
         }
-        let path = try await store.sheetPath(req)
+        let path = try await store.exactSheetPath(req)
         let client = req.headers.first(name: "X-Worksheet-Client")
         let worksheet = try await req.application.threadPool.runIfActive { try live.update(path, sheet: submitted, user: user, client: client, unlocks: identity.unlocks) }
         return try worksheetResponse(worksheet)
@@ -889,7 +891,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = identity.user
         guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try await store.sheetPath(req)
+        let path = try await store.exactSheetPath(req)
         let body = try req.content.decode(VersionAction.self)
         switch body.action {
         case "save":
@@ -1618,11 +1620,15 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         case .file(let folder, let name):
             return try await folderFileResponse(req, folder: folder, name: name, identity: identity, store: store)
         case .folder(let folder):
-            return try await folderResponse(req, folder: folder, identity: identity, store: store, updates: live.pages.subscribe(.viewer(folder.url)))
+            return try await folderResponse(req, folder: folder, identity: identity, store: store, updates: live.pages.subscribe(.viewer(folder.folderURL + "/~")))
         case .sheet(let sheet) where listRequested:
             return try await folderResponse(req, folder: sheet.folderMain, identity: identity, store: store,
-                                            updates: live.pages.subscribe(.viewer(sheet.folderURL)))
+                                            updates: live.pages.subscribe(.viewer(sheet.folderURL + "/~")))
         case .sheet(let sheet):
+            // A lap címe mindig `mappa/lapnév`: a mappa címe (és bármely más alak) arra irányít.
+            if raw.map(\.precomposedStringWithCanonicalMapping) != sheet.parts + [sheet.sheet ?? ""] {
+                return redirect("/" + sheet.url + (req.url.query.map { "?" + $0 } ?? ""))
+            }
             path = sheet
         }
         let updates = live.pages.subscribe(.viewer(path.url))
@@ -1831,7 +1837,7 @@ private func folderPage(_ req: Request, listing: FolderListing, session: Session
     let base = "/" + folder.folderURL
     let sheets = listing.sheets.map { item in
         """
-        <a class="sub-preview preview-link" data-scope="\(item.path.parts.count == 1 && item.path.isMain ? "project" : "sheet")" data-main="\(item.path.isMain)" \(menuState(item.access.sheetRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
+        <a class="sub-preview preview-link" data-scope="sheet" data-main="\(item.path.isMain)" \(menuState(item.access.sheetRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
           <strong><span aria-hidden="true">• </span>\(escaped(item.worksheet.title))\(item.path.isMain ? " <small class=\"muted\">(főlap)</small>" : "")</strong>
           <span class="preview-frame">\(item.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>" : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\">")</span>
           <small>\(escaped(item.path.sheet ?? item.path.name)).thnode · Létrehozó: \(escaped(item.worksheet.creator ?? "ismeretlen"))</small>
@@ -1948,7 +1954,7 @@ private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, a
     let cards = items.map { item in
         let count = item.count
         return """
-        <a class="project-card panel layers-\(min(count, 2))" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" data-color-light="\(escaped(item.worksheet.resolvedBackground(mode: "light")))" data-color-dark="\(escaped(item.worksheet.resolvedBackground(mode: "dark")))" data-revision="\(item.worksheet.revision)" href="/\(item.path.url)">
+        <a class="project-card panel layers-\(min(count, 2))" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" data-color-light="\(escaped(item.worksheet.resolvedBackground(mode: "light")))" data-color-dark="\(escaped(item.worksheet.resolvedBackground(mode: "dark")))" data-revision="\(item.worksheet.revision)" href="/\(item.path.folderURL)">
           \(item.access.readable ? "<img class=\"project-background\(raster ? " is-raster" : "")\" loading=\"lazy\" alt=\"\" width=\"\(PreviewRaster.width)\" height=\"\(PreviewRaster.height)\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\(raster ? "&amp;format=webp" : "")\">" : "")
           <div class="project-summary"><h2>\(escaped(item.worksheet.title))</h2>
           <span class="muted">/\(escaped(item.path.parts.joined(separator: "/")))</span> · \(count + 1) munkalap\(credits(item.worksheet, item.access))<div class="project-badges">\(projectBadges(item.access))\(session.user != nil && item.access.readable ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(item.path.parts[0]))\" hidden></span>" : "")</div></div>
@@ -2058,7 +2064,7 @@ private func siteMode(_ req: Request) -> String? {
 private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Worksheet, session: SessionInfo, access: DocumentAccess, children: [(path: WorksheetPath, worksheet: Worksheet, access: DocumentAccess)], files: [URL], texts: [String: String] = [:], updates: PageUpdates.Subscription) throws -> Response {
     let previews = children.map { child in
         """
-        <a class="sub-preview preview-link" data-scope="\(child.path.parts.count == 1 && child.path.isMain ? "project" : "sheet")" data-main="\(child.path.isMain)" \(child.path.parts.count > path.parts.count ? "data-folder-name=\"\(escaped(child.path.parts.last!))\" data-folder-parent=\"\(path.folderURL)\"" : "") \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
+        <a class="sub-preview preview-link" data-scope="sheet" data-main="\(child.path.isMain)" \(child.path.parts.count > path.parts.count ? "data-folder-name=\"\(escaped(child.path.parts.last!))\" data-folder-parent=\"\(path.folderURL)\"" : "") \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
           <strong><span aria-hidden="true">• </span>\(escaped(child.worksheet.title))</strong>
           <span class="preview-frame">\(child.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>" : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(child.path.url)?v=\(child.worksheet.revision)\">")</span>
           <small>Létrehozó: \(escaped(child.worksheet.creator ?? "ismeretlen"))</small>
@@ -2128,10 +2134,11 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         "<section class=\"worksheet-section\"><h2><a href=\"\(base)?list\">Mappa tartalma</a></h2><ul class=\"worksheet-links\">\(attachments)</ul></section>"
     let linkSection = external.isEmpty ? "" :
         "<section class=\"worksheet-section\"><h2>Külső hivatkozások</h2><ul class=\"worksheet-links\">\(external)</ul></section>"
+    // Fel: a szülőmappa (főlapja); a projekt gyökerének lapjainál nincs.
     let parent = path.parts.count > 1
-        ? "<a class=\"button small\" aria-label=\"Szülő munkalap\" title=\"Szülő munkalap\" href=\"/\(path.url.split(separator: "/").dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>" : ""
+        ? "<a class=\"button small\" aria-label=\"Szülőmappa\" title=\"Szülőmappa\" href=\"/\(path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/"))\">\(uiIcon("parent-up"))</a>" : ""
     return htmlPage(title: worksheet.title, body: """
-        \(siteHeader(path: path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable))
+        \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable))
         <script type="module" src="/viewer.js?v=38"></script>
         <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
           <a hidden data-current-document data-scope="\(path.parts.count == 1 && path.isMain ? "project" : "sheet")" data-main="\(path.isMain)" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>

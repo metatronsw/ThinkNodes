@@ -55,7 +55,8 @@ async function change(card, action, value, scope = card.dataset.scope) {
     // Átnevezés és főlappá tétel után a lap címe változhat (a főlap címe a mappáé).
     if ((action === "rename" || action === "main") && card.matches("[data-current-document]")) location.assign("/" + result.path);
     else if (action === "delete" && card.matches("[data-current-document]")) {
-      location.assign(card.pathname.slice(0, card.pathname.lastIndexOf("/")) || "/");
+      // A projekt törlése után a főoldal; a lap törlése után a mappa (főlapja vagy listája).
+      location.assign(scope === "project" ? "/" : card.pathname.slice(0, card.pathname.lastIndexOf("/")) || "/");
     } else location.reload();
   } catch (error) { alert(error.message); }
 }

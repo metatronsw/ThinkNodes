@@ -41,11 +41,11 @@ import ThinkTrack
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "Content-Type": "application/json"]
 
         // Oldal és a fejléc Log-gombja élő számlálóval.
-        let page = try await browser.sendRequest(.GET, "/main/log?from=/edit/main/lap", headers: headers)
+        let page = try await get(browser, "/main/log?from=/edit/main/lap", headers: headers)
         #expect(page.status == .ok && page.body.string.contains("id=\"track\"") && page.body.string.contains("data-back=\"/edit/main/lap\""))
         // A munkalap-útvonal nem sérül: a projekt allapja továbbra is a megtekintőben nyílik.
-        #expect(try await browser.sendRequest(.GET, "/main/lap", headers: headers).body.string.contains("id=\"track\"") == false)
-        let editor = try await browser.sendRequest(.GET, "/edit/main/lap", headers: headers)
+        #expect(try await get(browser, "/main/lap", headers: headers).body.string.contains("id=\"track\"") == false)
+        let editor = try await get(browser, "/edit/main/lap", headers: headers)
         #expect(editor.body.string.contains("href=\"/main/log?from=") && editor.body.string.contains("data-log-badge=\"main\""))
 
         // Új ticket: CSRF nélkül elutasítva.
@@ -60,7 +60,7 @@ import ThinkTrack
         let stranger = #"{"action":"create","title":"x","recipients":["senki"]}"#
         #expect(try await browser.sendRequest(.POST, "/api/track/main", headers: headers, body: ByteBuffer(string: stranger)).status == .unprocessableEntity)
 
-        let listing = try await browser.sendRequest(.GET, "/api/track/main", headers: headers)
+        let listing = try await get(browser, "/api/track/main", headers: headers)
         #expect(listing.status == .ok)
         let text = listing.body.string
         let json = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
@@ -68,19 +68,19 @@ import ThinkTrack
         #expect((json["snapshot"] as? [String: Any])?["writable"] as? Bool == true)
         #expect((json["people"] as? [String: Any])?["owner"] != nil)
 
-        let tagged = try await browser.sendRequest(.GET, "/api/track/main/tag/UI", headers: headers)
+        let tagged = try await get(browser, "/api/track/main/tag/UI", headers: headers)
         #expect(tagged.body.string.contains("\"node\":\"doboz-1\"") && tagged.body.string.contains("\"sheet\":\"lap\""))
         #expect(tagged.body.string.contains("Mentés hiba"))
 
         // Kívülálló szerkesztő: nem látja a projekt naplóját.
         let outsider = try await login(browser, name: "outsider", password: "titkos-jelszo", path: "sajat")
-        #expect(try await browser.sendRequest(.GET, "/api/track/main", headers: ["Cookie": outsider.cookie]).status == .forbidden)
+        #expect(try await get(browser, "/api/track/main", headers: ["Cookie": outsider.cookie]).status == .forbidden)
         // Bejelentkezés nélkül: nem nyilvános projekt.
-        #expect(try await browser.sendRequest(.GET, "/api/track/main").status == .unauthorized)
+        #expect(try await get(browser, "/api/track/main").status == .unauthorized)
 
         // A tulajdonos számlálója: neki szól (címzett és említés).
         let ownerSession = try await login(browser, name: "owner", password: "titkos-jelszo", path: "main/lap")
-        let ownerListing = try await browser.sendRequest(.GET, "/api/track/main", headers: ["Cookie": ownerSession.cookie])
+        let ownerListing = try await get(browser, "/api/track/main", headers: ["Cookie": ownerSession.cookie])
         let ownerJSON = try #require(JSONSerialization.jsonObject(with: Data(ownerListing.body.string.utf8)) as? [String: Any])
         let counts = (ownerJSON["snapshot"] as? [String: Any])?["counts"] as? [String: Int]
         #expect(counts == ["unseen": 1, "direct": 1])

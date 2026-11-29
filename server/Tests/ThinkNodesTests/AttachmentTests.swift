@@ -223,7 +223,7 @@ import VaporTesting
     parent = try store.update(project, worksheet: parent, user: admin)
     sub.nodes = [Idea(id: "childfile", type: "text", file: CanvasFile(asset: asset, source: "", filename: "jegyzet.md"), position: Point(x: 0, y: 0), width: 340, height: 240)]
     sub = try store.update(child, worksheet: sub, user: admin)
-    #expect(try store.usage(of: "childfile", in: child, user: admin, unlocks: []).map(\.sheet).sorted() == ["kozos", "kozos/al"])
+    #expect(try store.usage(of: "childfile", in: child, user: admin, unlocks: []).map(\.sheet).sorted() == ["kozos/al/al", "kozos/kozos"])
 
     // Az allap dobozának törlése (mentéssel) nem viszi lomtárba a szülőlap fájlját.
     var trimmed = sub
@@ -308,10 +308,10 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "admin", password: password, path: project.url)
-        let page = try await browser.sendRequest(.GET, "/edit/szoveg?text=doboz", headers: ["Cookie": session.cookie])
+        let page = try await get(browser, "/edit/szoveg?text=doboz", headers: ["Cookie": session.cookie])
         #expect(page.status == .ok && page.body.string.contains("id=\"text-editor\"") && page.body.string.contains("data-rev=\"0\""))
         #expect(page.body.string.contains("nagy.md") && page.body.string.contains("/text-editor.js"))
-        #expect(try await browser.sendRequest(.GET, "/edit/szoveg?text=sima", headers: ["Cookie": session.cookie]).status == .notFound)
+        #expect(try await get(browser, "/edit/szoveg?text=sima", headers: ["Cookie": session.cookie]).status == .notFound)
 
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "Content-Type": "text/plain; charset=utf-8"]
         func put(_ text: String, rev: Int, id: String = "doboz", headers: HTTPHeaders = headers) async throws -> TestingHTTPResponse {

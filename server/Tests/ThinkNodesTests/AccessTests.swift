@@ -23,7 +23,7 @@ import VaporTesting
         _ = try store.manage(project, operation: DocumentAction(scope: "project", action: action, value: value), user: creator, unlocks: [])
     }
     func listed(for user: User?) throws -> Bool {
-        try store.list(user: user, rootsOnly: true).contains { $0.path.url == project.url }
+        try store.list(user: user, rootsOnly: true).contains { $0.path.folderURL == project.url }
     }
     try action("mode", "public")
     #expect(try listed(for: nil))
@@ -59,7 +59,7 @@ import VaporTesting
     try membership("revoke", "third", by: User(name: "admin", role: .admin, passwordHash: ""))
     #expect(try !listed(for: editor))
     #expect(try store.access(nested, sheet: nestedSheet, user: editor).editable)
-    #expect(try store.list(user: editor, childrenOf: subfolder).map(\.path.url) == [nested.url])
+    #expect(try store.list(user: editor, childrenOf: subfolder).map(\.path.folderURL) == [nested.url])
     #expect(throws: Abort.self) {
         try store.manage(subfolder, operation: DocumentAction(scope: "sheet", action: "revoke", value: editor.name), user: editor, unlocks: [])
     }
@@ -166,10 +166,10 @@ private func queryValue(_ name: String, in url: String) -> String? {
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false, google: google) }) { app in
         let browser = try app.testing()
-        #expect(try await browser.sendRequest(.GET, "/login").body.string.contains("/login/google?next="))
+        #expect(try await get(browser, "/login").body.string.contains("/login/google?next="))
 
         func start(next: String = "/") async throws -> (cookie: String, state: String, nonce: String) {
-            let started = try await browser.sendRequest(.GET, "/login/google?next=" + next, headers: host)
+            let started = try await get(browser, "/login/google?next=" + next, headers: host)
             #expect(started.status == .seeOther)
             let location = try #require(started.headers.first(name: .location))
             #expect(location.hasPrefix("https://accounts.google.com/o/oauth2/v2/auth?"))
@@ -181,7 +181,7 @@ private func queryValue(_ name: String, in url: String) -> String? {
         func finish(_ flow: (cookie: String, state: String, nonce: String), claims: [String: Any], state: String? = nil) async throws -> TestingHTTPResponse {
             var headers = host
             headers.add(name: "Cookie", value: flow.cookie)
-            return try await browser.sendRequest(.GET, "/login/google/callback?state=\(state ?? flow.state)&code=\(try googleToken(claims))", headers: headers)
+            return try await get(browser, "/login/google/callback?state=\(state ?? flow.state)&code=\(try googleToken(claims))", headers: headers)
         }
         func claims(_ nonce: String, email: String = "Anna@example.com") -> [String: Any] {
             ["iss": "https://accounts.google.com", "aud": google.clientID, "exp": Date().timeIntervalSince1970 + 600,
@@ -195,7 +195,7 @@ private func queryValue(_ name: String, in url: String) -> String? {
         #expect(signedIn.headers.first(name: .location) == "/admin")
         let session = try cookie(signedIn)
         #expect(session != flow.cookie)
-        #expect(try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": session]).status == .forbidden)
+        #expect(try await get(browser, "/admin", headers: ["Cookie": session]).status == .forbidden)
         // A kód nem váltható be újra ugyanazzal a state értékkel.
         #expect(try await finish(flow, claims: claims(flow.nonce)).status == .unauthorized)
 
@@ -222,14 +222,14 @@ private func queryValue(_ name: String, in url: String) -> String? {
 
         // A Google-fiók leválasztása a Google-lal indult munkamenetet is lezárja.
         try store.setUser(name: "anna", role: .guest, passwordHash: nil, google: .some(nil))
-        #expect(try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": session]).status == .seeOther)
+        #expect(try await get(browser, "/admin", headers: ["Cookie": session]).status == .seeOther)
     }
 
     // Beállítás nélkül nincs Google-gomb és útvonal.
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
-        #expect(try await !browser.sendRequest(.GET, "/login").body.string.contains("/login/google"))
-        #expect(try await browser.sendRequest(.GET, "/login/google").status != .seeOther)
+        #expect(try await !get(browser, "/login").body.string.contains("/login/google"))
+        #expect(try await get(browser, "/login/google").status != .seeOther)
     }
 }
 
@@ -282,23 +282,23 @@ private func queryValue(_ name: String, in url: String) -> String? {
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false, google: google) }) { app in
         let browser = try app.testing()
         func signIn(_ email: String) async throws -> (response: TestingHTTPResponse, cookie: String) {
-            let started = try await browser.sendRequest(.GET, "/login/google", headers: host)
+            let started = try await get(browser, "/login/google", headers: host)
             let location = try #require(started.headers.first(name: .location))
             let session = try cookie(started)
             let token = try googleToken(["iss": "https://accounts.google.com", "aud": "kliens", "exp": Date().timeIntervalSince1970 + 600,
                                          "nonce": try #require(queryValue("nonce", in: location)), "email": email, "email_verified": true])
             var headers = host
             headers.add(name: "Cookie", value: session)
-            let done = try await browser.sendRequest(.GET, "/login/google/callback?state=\(try #require(queryValue("state", in: location)))&code=\(token)", headers: headers)
+            let done = try await get(browser, "/login/google/callback?state=\(try #require(queryValue("state", in: location)))&code=\(token)", headers: headers)
             return (done, (try? cookie(done)) ?? session)
         }
         // Kérelem oldal csak a Google-től visszatért munkamenetben van.
-        #expect(try await browser.sendRequest(.GET, "/login/request").headers.first(name: .location) == "/login")
+        #expect(try await get(browser, "/login/request").headers.first(name: .location) == "/login")
         #expect(try await signIn("valaki@idegen.org").response.status == .unauthorized)
 
         let visitor = try await signIn("Anna.Kis@ceg.hu")
         #expect(visitor.response.headers.first(name: .location) == "/login/request")
-        let page = try await browser.sendRequest(.GET, "/login/request", headers: ["Cookie": visitor.cookie])
+        let page = try await get(browser, "/login/request", headers: ["Cookie": visitor.cookie])
         #expect(page.body.string.contains("anna.kis@ceg.hu"))
         #expect(page.body.string.contains(#"value="anna-kis""#))
         let csrf = try attribute("name=\"csrf\" value=\"", in: page.body.string)
@@ -313,23 +313,23 @@ private func queryValue(_ name: String, in url: String) -> String? {
         #expect(taken.status == .unprocessableEntity)
         #expect(taken.body.string.contains("foglalt"))
         #expect(try await submit("anna", csrf: csrf).status == .seeOther)
-        #expect(try await browser.sendRequest(.GET, "/login/request", headers: ["Cookie": visitor.cookie]).body.string.contains("elbírálásra vár"))
+        #expect(try await get(browser, "/login/request", headers: ["Cookie": visitor.cookie]).body.string.contains("elbírálásra vár"))
         // A kérelem önmagában nem ad hozzáférést.
-        #expect(try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": visitor.cookie]).status == .seeOther)
+        #expect(try await get(browser, "/admin", headers: ["Cookie": visitor.cookie]).status == .seeOther)
 
         // Az admin látja és jóváhagyja; utána a Google-belépés sikerül.
         _ = try store.open(try WorksheetPath(["main"]), user: User(name: "admin", role: .admin, passwordHash: ""))
         let admin = try await login(browser, name: "admin", password: "titkos-jelszo", path: "main")
-        let adminPage = try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": admin.cookie])
+        let adminPage = try await get(browser, "/admin", headers: ["Cookie": admin.cookie])
         #expect(adminPage.body.string.contains("Hozzáférési kérelmek (1)"))
         #expect(adminPage.body.string.contains("anna.kis@ceg.hu"))
         // Adminisztrátori jelzés: jelvény a fejléc Admin gombján (minden oldalon) és teendőlista az adminoldalon.
         #expect(try store.adminMessages() == [AdminMessage(kind: .accessRequests, count: 1, text: "1 hozzáférési kérelem vár elbírálásra", link: "/admin#access-requests")])
         #expect(adminPage.body.string.contains(#"id="admin-messages""#))
-        let index = try await browser.sendRequest(.GET, "/", headers: ["Cookie": admin.cookie])
+        let index = try await get(browser, "/", headers: ["Cookie": admin.cookie])
         #expect(index.body.string.contains(#"href="/admin#admin-messages""#))
         #expect(index.body.string.contains("admin-badge"))
-        #expect(try await !browser.sendRequest(.GET, "/", headers: ["Cookie": visitor.cookie]).body.string.contains("admin-badge"))
+        #expect(try await !get(browser, "/", headers: ["Cookie": visitor.cookie]).body.string.contains("admin-badge"))
         struct Decision: Content { var email: String; var name: String?; var role: String?; var action: String; var csrf: String }
         func decide(_ decision: Decision, cookie: String) async throws -> HTTPStatus {
             try await browser.sendRequest(.POST, "/admin/requests", headers: ["Cookie": cookie]) { request in
@@ -340,8 +340,8 @@ private func queryValue(_ name: String, in url: String) -> String? {
         #expect(try await decide(Decision(email: "anna.kis@ceg.hu", name: "anna", role: "editor", action: "approve", csrf: admin.csrf), cookie: admin.cookie) == .seeOther)
         #expect(try store.user(named: "anna")?.role == .editor)
         #expect(try store.adminMessages().isEmpty)
-        #expect(try await !browser.sendRequest(.GET, "/", headers: ["Cookie": admin.cookie]).body.string.contains("admin-badge"))
-        #expect(try await browser.sendRequest(.GET, "/login/request", headers: ["Cookie": visitor.cookie]).headers.first(name: .location) == "/login/google")
+        #expect(try await !get(browser, "/", headers: ["Cookie": admin.cookie]).body.string.contains("admin-badge"))
+        #expect(try await get(browser, "/login/request", headers: ["Cookie": visitor.cookie]).headers.first(name: .location) == "/login/google")
         #expect(try await signIn("anna.kis@ceg.hu").response.headers.first(name: .location) == "/")
 
         // Elutasítás: a cím nem kérhet újra, amíg az admin fel nem oldja.
@@ -349,7 +349,7 @@ private func queryValue(_ name: String, in url: String) -> String? {
         #expect(other.response.headers.first(name: .location) == "/login/request")
         try store.requestAccess(email: "bela@ceg.hu", name: "bela")
         #expect(try await decide(Decision(email: "bela@ceg.hu", action: "reject", csrf: admin.csrf), cookie: admin.cookie) == .seeOther)
-        #expect(try await browser.sendRequest(.GET, "/login/request", headers: ["Cookie": other.cookie]).body.string.contains("elutasította"))
+        #expect(try await get(browser, "/login/request", headers: ["Cookie": other.cookie]).body.string.contains("elutasította"))
         #expect(try await decide(Decision(email: "bela@ceg.hu", action: "forget", csrf: admin.csrf), cookie: admin.cookie) == .seeOther)
         #expect(try store.accessRequestState(email: "bela@ceg.hu") == .open)
 

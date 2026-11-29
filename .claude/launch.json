@@ -10,7 +10,7 @@
         "--host:::"
       ],
       "port": 8888,
-      "url": "http://mtrn.local:8888",
+      "url": "http://localhost:8888",
       "autoPort": false
     },
     {
@@ -23,7 +23,7 @@
         "--test"
       ],
       "port": 8888,
-      "url": "http://mtrn.local:8888",
+      "url": "http://localhost:8888",
       "autoPort": false
     },
     {

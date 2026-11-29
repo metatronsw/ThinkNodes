@@ -77,16 +77,23 @@ package final class PageUpdates: @unchecked Sendable {
         waiter?.succeed(())
     }
 
+    /// A lap (`mappa/lapnév`) vagy a mappa (feloldatlan főlap) változása. A megtekintő akkor frissül, ha ugyanazt a lapot,
+    /// egy testvérlapot (azonos mappa) vagy a szülőmappa egy lapját mutatja; a mappalista feliratkozási címe
+    /// `mappa/~`, így a mappája szerint ugyanígy. A szerkesztő a saját lapja, illetve a mappája változására frissül.
     package func publish(_ change: Change, at path: WorksheetPath) {
-        let parent = path.url.split(separator: "/").dropLast().joined(separator: "/")
+        let folder = path.folderURL
+        let parentFolder = path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")
+        func folderOf(_ url: String) -> String { url.split(separator: "/").dropLast().joined(separator: "/") }
         wake { scope in
             switch scope {
             case .index: change == .structure || path.parts.count == 1
             case .admin: false
             case .viewer(let url):
-                url == path.url || url == parent || (change == .structure && url.hasPrefix(path.url + "/"))
+                url == path.url || folderOf(url) == folder || folderOf(url) == parentFolder
+                    || (change == .structure && url.hasPrefix(folder + "/"))
             case .editor(let url):
-                change != .content && (url == path.url || (change == .structure && url.hasPrefix(path.url + "/")))
+                change != .content && (url == path.url || (path.sheet == nil && (folderOf(url) == folder
+                    || (change == .structure && url.hasPrefix(folder + "/")))))
             }
         }
     }

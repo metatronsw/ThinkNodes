@@ -18,7 +18,7 @@ A csomag maga a mappa, ahogy a szerveren van. Két forma elfogadott:
 ```
 X/<lap>.thnode, …   ← a gyökérmappa lapjai (egy vagy több; a főlap a beállításból, különben a legrégebbi)
 X/.settings.json    ← a gyökérben a laponkénti beállítás és a főlap-jelölés (mainSheets) is
-X/.version/<lap>/…  ← mentett állapotok laponként (régi csomagban: X/.version/…, a mappa lapjáé)
+X/.version/<lap>/…  ← mentett állapotok laponként
 X/<médiafájlok>, X/<név>.web/…
 X/<almappa>/<lap>.thnode, …
 ```

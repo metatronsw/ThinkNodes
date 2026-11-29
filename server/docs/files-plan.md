@@ -14,13 +14,14 @@ Tervezési leírás, 2026-11-29. A döntések a felhasználóval egyeztetve.
 ## Döntések
 
 1. Nincs `index.thnode`: a főlapot a projekt `.settings.json`-ja adja (`mainSheets`: mappa → lapnév), ennek hiányában
-   a legrégebbi lap (`PageSettings.created`; régi vagy kézzel bemásolt lapnál a fájl ideje, amelyet egy második lap
-   létrehozásakor, illetve indításkor a több lapos mappákban rögzít a szerver). A régi `X/X.thnode` így változatlanul
-   érvényes; csak a mappaszintű verziók és csevegés kerülnek a főlaphoz (indításkor egyszer).
+   a legrégebbi lap (`PageSettings.created`; kézzel bemásolt lapnál a fájl ideje, amelyet egy újabb lap létrehozásakor
+   rögzít a szerver). A régi projektek törlődnek: átállítás, régi formák kezelése nincs.
 2. A doboz törlése a fájlt nem viszi lomtárba; a fájl törlése külön, kifejezett parancs.
 3. A mappalistát az láthatja, aki a projektet olvashatja (publikus: bárki; belső: tag és admin).
 4. A mappába tett fájl nem kerül magától a vászonra; helyette „Fájlok a vászonra” parancs a mappalistában.
-5. Nem főlap címe: `/proj/al/Lapnev` (kiterjesztés nélkül). A főlap címe a mappa címe (`/proj/al/Lapnev` is működik).
+5. Állandó lapcím (2026-11-29, a „mappa címe = főlap” helyett): minden lap címe `/proj/al/Lapnev`, a főlapé is; a mappa
+   címe (`/proj/al`) a főlapra irányít (megtekintő, szerkesztő: 303; API: feloldás). A mentés és a visszaállítás csak a
+   kifejezett címet fogadja el (`exactSheetPath`, különben 409), így főlapváltás után sem írható felül másik lap.
 6. Lap törlése csak a lapfájlt és a saját adatait viszi lomtárba; mappát külön parancs töröl.
 7. A mappalista címe: `/proj/al?list`.
 8. Az alapértelmezett lap kiválasztásakor a rejtett lapok kimaradnak.
@@ -28,23 +29,23 @@ Tervezési leírás, 2026-11-29. A döntések a felhasználóval egyeztetve.
 ## Címzés
 
 - `WorksheetPath`: `parts` (a mappa útvonala) + `sheet` (a lapfájl neve kiterjesztés nélkül; nil: „a mappa főlapja”,
-  a tároló keresi meg) + `isMain`. Kanonikus cím (`url`): főlap → a mappa címe; más lap → `mappa/Lapnev`. Közös
-  szerkesztés, élő frissítés, Log mind a kanonikus címet használja, így egy laphoz egy szoba tartozik.
+  a tároló keresi meg) + `isMain`. Kanonikus cím (`url`): mindig `mappa/Lapnev`. Közös szerkesztés, élő frissítés, Log
+  mind ezt használja, így egy laphoz egy, a főlapváltástól független szoba tartozik.
 - Feloldás (`WorksheetStore.sheetPath`): almappa → `<név>.thnode` a szülőben → (később) fájl. Mappánál a főlap
   (`mainSheetLocked`) → (később) mappalista.
-- Lap és almappa nem viselhet azonos nevet (létrehozáskor, átnevezéskor ellenőrizve); régi adatban a mappa erősebb.
+- Lap és almappa nem viselhet azonos nevet (létrehozáskor, átnevezéskor ellenőrizve); ha mégis (kézzel), a mappa erősebb.
 - Lapnévre ugyanazok a szabályok, mint egy útvonalszegmensre; a projekt gyökerében `log` nem lehet.
 
 ## Laponként tárolt adatok
 
-| Régi | Új |
+| Adat | Hely |
 |---|---|
-| `X/X.thnode` | változatlan (más lap: `X/Lapnev.thnode`) |
-| `.version/0001_….thnode` | `.version/<lap>/0001_….thnode` |
-| `.chat.jsonl` | `.<lap>.chat.jsonl` |
-| `.X.preview*.svg/.webp` | `.<lap>.preview*.svg/.webp` |
-| `worksheets["al/al.thnode"]` | változatlan, új mező: `created` |
-| – | projekt `.settings.json`: `mainSheets` |
+| lap | `X/<lap>.thnode` (az új mappa első lapja: `X/X.thnode`) |
+| mentett állapotok | `.version/<lap>/0001_….thnode` |
+| csevegés | `.<lap>.chat.jsonl` |
+| előnézet | `.<lap>.preview*.svg/.webp` |
+| laponkénti beállítás | projekt `.settings.json`: `worksheets["al/<lap>.thnode"]` (`hidden`, `frozen`, `created`) |
+| főlap | projekt `.settings.json`: `mainSheets["al"] = "<lap>"` |
 
 A mappán belül közös marad: `mediaFiles`, `publicFiles`, `archivedFiles`, `.youtube/`, a mappa `frozen` jelzése.
 
@@ -55,12 +56,12 @@ A mappán belül közös marad: `mediaFiles`, `publicFiles`, `archivedFiles`, `.
 3. Vászon és fájl leválasztása (`reconcile` nem vesz fel dobozt, `update` nem visz lomtárba); kifejezett fájltörlés.
 4. Közvetlen fájlcím (inline csak biztonságos típusoknál, CSP sandbox, nosniff; HTML soha nem fut); mappalista oldal.
 5. Felület: Új munkalap (az aktuális mappába), Új mappa, További munkalapok, főoldal, Mappa tartalma.
-6. ZIP export / import (`index.thnode` és régi `X/X.thnode` is), dokumentáció.
+6. ZIP export / import több lappal, lap nélküli almappákkal, dokumentáció.
 
 ## Állapot
 
 - [x] 1. szakasz (2026-11-29): `WorksheetPath(folder:sheet:main:)`, `sheetPath` feloldó minden útvonalon,
-  laponkénti verzió és csevegés (`SheetLayout.swift` a régi mappaszintűeket átállítja), `linkBase` / `data-folder`.
+  laponkénti verzió és csevegés, `linkBase` / `data-folder`.
 - [x] 2. szakasz (2026-11-29): főlap a projekt beállításából, különben a legrégebbi; „Főlap beállítása” (kártya és
   vászon helyi menüje), lap átnevezése és törlése a mappa nélkül (kísérő fájlokkal, lomtárból visszaállítható),
   „Projekt átnevezése” / „Lap átnevezése”, új lap az aktuális mappába (`POST /api/sheet/<mappa>`), Új mappa, mappa
@@ -80,3 +81,4 @@ A mappán belül közös marad: `mediaFiles`, `publicFiles`, `archivedFiles`, `.
   forráslap mappájából (`X-ThinkNodes-Folder`); mappa- és projektátnevezéskor a laplinkek frissülnek
   (`folderLinkUpdates`, közös szerkesztésen át); nagy fájl streamelt feltöltése (`/api/folder-upload`, 4 GiB).
 - [x] 6. szakasz (2026-11-29): a ZIP a lap nélküli almappákat is viszi (export és import).
+- [x] Állandó lapcím (2026-11-29): `mappa/lapnév` minden lapnak, a mappa címe továbbít; kifejezett címre mentés.

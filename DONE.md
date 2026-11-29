@@ -1,3 +1,6 @@
+- 2026-11-29 · Állandó lapcím: minden lap címe `mappa/lapnév` (a főlapé is), a mappa címe a főlapra irányít; a mentés és a visszaállítás csak a lap kifejezett címét fogadja el, így főlapváltás után sem írható felül másik lap (adatvesztés javítva, teszttel).
+- 2026-11-29 · A mappalista és a „További munkalapok” lapkártyáján a Törlés csak a lapot teszi lomtárba (korábban a projekt főlapjánál az egész projektet); a fel nyíl a szülőmappába visz.
+- 2026-11-29 · A régi projektekhez tartozó kód (átállítás, régi csomagforma) és a helyi mentés törölve.
 - 2026-11-29 · files ág, 5–6. szakasz: főoldali mappakártya lap nélküli projektnek, mappa átnevezése / lomtárba a megtekintő kártyáján, laplinkek frissítése mappa- és projektátnevezéskor, nagy fájl streamelt feltöltése, áthúzott fájldoboz forrása a mappából, ZIP lap nélküli almappákkal.
 - 2026-11-29 · files ág: a mappalistából kezelhetők a fájlok (feltöltés, átnevezés, publikus jog, lomtárba) és az almappák (átnevezés, lomtárba), a lapkártyán „Fájlok a vászonra”.
 - 2026-11-29 · files ág, 4. szakasz: közvetlen fájlcím (`/projekt/mappa/fajl`, a projekt jogaival, elkülönítve) és mappalista (lap nélküli mappánál, illetve `?list`).

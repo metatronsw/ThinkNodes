@@ -200,12 +200,12 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
         #expect(prepared.status == .ok)
         let link = try prepared.content.decode(Prepared.self)
         #expect(link.size == Int64(bytes.count) && link.name == "darabolt.zip")
-        let whole = try await browser.sendRequest(.GET, link.url, headers: ["Cookie": login.cookie])
+        let whole = try await get(browser, link.url, headers: ["Cookie": login.cookie])
         #expect(whole.status == .ok && whole.body.readableBytes == bytes.count)
         #expect(whole.headers.first(name: .contentDisposition)?.contains("darabolt.zip") == true)
-        let tail = try await browser.sendRequest(.GET, link.url, headers: ["Cookie": login.cookie, "Range": "bytes=\(bytes.count - 100)-"])
+        let tail = try await get(browser, link.url, headers: ["Cookie": login.cookie, "Range": "bytes=\(bytes.count - 100)-"])
         #expect(tail.status == .partialContent && tail.body.readableBytes == 100)
-        #expect(try await browser.sendRequest(.GET, link.url).status != .ok)
+        #expect(try await get(browser, link.url).status != .ok)
 
         struct Begin: Content { let size: Int64; let target: String? }
         let begun = try await browser.sendRequest(.POST, "/api/package/uploads", headers: headers) { request in
@@ -218,7 +218,7 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
         // Ugyanaz a darab még egyszer (a kliens nem kapta meg a választ): 409 és a tényleges állás.
         let repeated = try await browser.sendRequest(.PUT, "/api/package/uploads/\(state.id)?offset=0", headers: binary, body: ByteBuffer(data: bytes.prefix(half)))
         #expect(repeated.status == .conflict && repeated.headers.first(name: "X-ThinkNodes-Received") == String(half))
-        let status = try await browser.sendRequest(.GET, "/api/package/uploads/\(state.id)", headers: ["Cookie": login.cookie])
+        let status = try await get(browser, "/api/package/uploads/\(state.id)", headers: ["Cookie": login.cookie])
         #expect(try status.content.decode(WorksheetStore.PackageUploadState.self).received == Int64(half))
         let second = try await browser.sendRequest(.PUT, "/api/package/uploads/\(state.id)?offset=\(half)", headers: binary, body: ByteBuffer(data: bytes.suffix(from: half)))
         #expect(second.status == .ok)

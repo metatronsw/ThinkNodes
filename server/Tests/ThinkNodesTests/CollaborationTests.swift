@@ -95,14 +95,14 @@ import VaporTesting
     let store = try WorksheetStore(root: root, testMode: true)
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        let first = try await browser.sendRequest(.GET, "/")
-        let second = try await browser.sendRequest(.GET, "/")
+        let first = try await get(browser, "/")
+        let second = try await get(browser, "/")
         #expect(first.body.string.contains("Tester1") && second.body.string.contains("Tester2"))
         let cookie = try cookie(first)
         let csrf = try attribute("data-csrf=\"", in: first.body.string)
         let created = try await browser.sendRequest(.POST, "/api/subworksheet/proba", headers: ["Cookie": cookie, "X-CSRF-Token": csrf])
         #expect(created.status == .ok)
-        let page = try await browser.sendRequest(.GET, "/edit/proba", headers: ["Cookie": cookie])
+        let page = try await get(browser, "/edit/proba", headers: ["Cookie": cookie])
         #expect(page.status == .ok && page.body.string.contains("data-user=\"Tester1\""))
         #expect(page.body.string.contains("data-role=\"admin\""))
         #expect(try store.allUsers().isEmpty)
@@ -132,20 +132,20 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         let administrator = try await login(browser, name: "admin", password: password, path: project.url)
-        let loginForm = try await browser.sendRequest(.GET, "/login")
+        let loginForm = try await get(browser, "/login")
         let loginCookie = try cookie(loginForm)
         let loginToken = try attribute(#"name="csrf" value=""#, in: loginForm.body.string)
         let memberLogin = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": loginCookie]) { request in
             try request.content.encode(Credentials(name: "member", password: password, csrf: loginToken), as: .urlEncodedForm)
         }
         let memberCookie = try cookie(memberLogin)
-        let guestHome = try await browser.sendRequest(.GET, "/")
-        let memberHome = try await browser.sendRequest(.GET, "/", headers: ["Cookie": memberCookie])
+        let guestHome = try await get(browser, "/")
+        let memberHome = try await get(browser, "/", headers: ["Cookie": memberCookie])
         #expect(!guestHome.body.string.contains("href=\"/live-project\""))
         #expect(!memberHome.body.string.contains("href=\"/live-project\""))
 
         let homeWatch = try watchURL(guestHome)
-        async let homeEvent = browser.sendRequest(.GET, homeWatch)
+        async let homeEvent = get(browser, homeWatch)
         let published = try await browser.sendRequest(.POST, "/api/document/" + project.url, headers: [
             "Cookie": administrator.cookie, "X-CSRF-Token": administrator.csrf,
         ]) { request in
@@ -154,26 +154,26 @@ import VaporTesting
         #expect(published.status == .ok)
         let notice = try await homeEvent
         #expect(notice.status == .ok && !homeWatch.hasSuffix(notice.body.string))
-        let freshGuest = try await browser.sendRequest(.GET, "/")
-        let freshMember = try await browser.sendRequest(.GET, "/", headers: ["Cookie": memberCookie])
+        let freshGuest = try await get(browser, "/")
+        let freshMember = try await get(browser, "/", headers: ["Cookie": memberCookie])
         #expect(freshGuest.body.string.contains("href=\"/live-project\""))
         #expect(freshMember.body.string.contains("href=\"/live-project\""))
 
-        let childPage = try await browser.sendRequest(.GET, "/" + child.url)
+        let childPage = try await get(browser, "/" + child.url)
         let html = childPage.body.string
         #expect(!html.contains("<h2>További munkalapok</h2>"))
         #expect(!html.contains("<h2>Mappa tartalma</h2>"))
         #expect(!html.contains("<h2>Külső hivatkozások</h2>"))
         #expect(html.contains("viewer-edit-slot"))
-        let projectPage = try await browser.sendRequest(.GET, "/" + project.url)
+        let projectPage = try await get(browser, "/" + project.url)
         let projectWatch = try watchURL(projectPage)
-        async let projectEvent = browser.sendRequest(.GET, projectWatch)
+        async let projectEvent = get(browser, projectWatch)
         var changed = try store.load(child, user: admin)
         changed.title = "Élő előnézet"
         #expect(try await save(browser, path: child.url, worksheet: changed, session: administrator).status == .ok)
         let parentNotice = try await projectEvent
         #expect(parentNotice.status == .ok && !projectWatch.hasSuffix(parentNotice.body.string))
-        #expect(try await browser.sendRequest(.GET, "/" + project.url).body.string.contains("Élő előnézet"))
+        #expect(try await get(browser, "/" + project.url).body.string.contains("Élő előnézet"))
     }
 }
 
@@ -189,7 +189,7 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        let page = try await browser.sendRequest(.GET, "/edit/" + folder.url)
+        let page = try await get(browser, "/edit/" + folder.url)
         #expect(page.status == .ok)
         let session = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf]

@@ -28,10 +28,14 @@ func login(_ browser: some TestingApplicationTester, name: String, password: Str
     #expect(signedIn.status == .seeOther)
     let signedInCookie = try cookie(signedIn)
     #expect(sessionCookie != signedInCookie)
-    let editor = try await browser.sendRequest(.GET, "/edit/\(path)", headers: ["Cookie": signedInCookie])
+    // A szerkesztő a lap kifejezett címére irányít (`mappa/lapnév`), ha mappacímmel nyitják.
+    var editor = try await browser.sendRequest(.GET, "/edit/\(path)", headers: ["Cookie": signedInCookie])
+    if editor.status == .seeOther, let location = editor.headers.first(name: .location) {
+        editor = try await browser.sendRequest(.GET, location, headers: ["Cookie": signedInCookie])
+    }
     if !canEdit {
         #expect(editor.status == .forbidden)
-        let viewer = try await browser.sendRequest(.GET, "/" + path, headers: ["Cookie": signedInCookie])
+        let viewer = try await browser.sendRequest(.GET, "/" + sheetURL(path), headers: ["Cookie": signedInCookie])
         return (signedInCookie, try attribute("data-csrf=\"", in: viewer.body.string))
     }
     #expect(editor.status == .ok)
@@ -67,9 +71,30 @@ func checkPreviewAndPreferences(_ browser: some TestingApplicationTester, path: 
     #expect(!page.body.string.contains("&quot;avatar&quot;:12"))
 }
 
+/// GET, amely a lap kanonikus címére irányítást követi (a mappacím `mappa/lapnév` alakra bővül, docs/files-plan.md);
+/// a többi átirányítást (pl. a belépésre) nem.
+func get(_ browser: some TestingApplicationTester, _ url: String, headers: HTTPHeaders = [:]) async throws -> TestingHTTPResponse {
+    let response = try await browser.sendRequest(.GET, url, headers: headers)
+    let path = url.split(separator: "?", maxSplits: 1).first.map(String.init) ?? url
+    let prefix = (path.hasSuffix("/") ? String(path.dropLast()) : path) + "/"
+    guard response.status == .seeOther, let location = response.headers.first(name: .location), location.hasPrefix(prefix),
+          let extra = location.dropFirst(prefix.count).split(separator: "?", omittingEmptySubsequences: false).first, !extra.isEmpty
+    else { return response }
+    return try await browser.sendRequest(.GET, location, headers: headers)
+}
+
+/// A tesztek lapjai a mappájuk első lapjai (a lapnév a mappa neve): a lap kifejezett címe `mappa/lapnév`. A már
+/// kifejezett címet (az utolsó két szegmens azonos) változatlanul hagyja.
+func sheetURL(_ path: String) -> String {
+    let parts = path.split(separator: "/")
+    guard let last = parts.last else { return path }
+    return parts.count > 1 && parts[parts.count - 2] == last ? path : path + "/" + last
+}
+
+/// Mentés a lap kifejezett címére (a mappacímre küldött mentést a szerver 409-cel elutasítja).
 func save(_ browser: some TestingApplicationTester, path: String, worksheet: Worksheet,
                   session: (cookie: String, csrf: String)) async throws -> TestingHTTPResponse {
-    try await browser.sendRequest(.PUT, "/api/worksheet/\(path)", headers: [
+    try await browser.sendRequest(.PUT, "/api/worksheet/\(sheetURL(path))", headers: [
         "Cookie": session.cookie, "If-Match": "\"\(worksheet.revision)\"", "X-CSRF-Token": session.csrf
     ]) { request in
         try request.content.encode(worksheet)

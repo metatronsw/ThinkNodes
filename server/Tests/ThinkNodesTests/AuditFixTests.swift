@@ -139,7 +139,7 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     let zip = try Data(contentsOf: try store.exportPackage(project, options: PackageExportRequest(), user: editor, unlocks: []))
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
-        let loginPage = try await browser.sendRequest(.GET, "/login")
+        let loginPage = try await get(browser, "/login")
         let anonymous = try cookie(loginPage)
         let csrf = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
         let junk = ByteBuffer(data: Data(repeating: 1, count: 2_000_000))
@@ -166,7 +166,7 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
         configure(app, store: store, secureCookies: false, passwordAttempts: PasswordAttempts(perAddress: 3, perTarget: 3))
     }) { app in
         let browser = try app.testing()
-        let page = try await browser.sendRequest(.GET, "/login")
+        let page = try await get(browser, "/login")
         let session = try cookie(page)
         let csrf = try attribute("name=\"csrf\" value=\"", in: page.body.string)
         func attempt(_ password: String) async throws -> HTTPStatus {

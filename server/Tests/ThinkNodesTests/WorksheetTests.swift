@@ -23,13 +23,13 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        let beforeOpen = try await browser.sendRequest(.GET, "/api/worksheet/\(path)")
+        let beforeOpen = try await get(browser, "/api/worksheet/\(path)")
         #expect(beforeOpen.status == .notFound)
-        let guestOpen = try await browser.sendRequest(.GET, "/\(path)")
+        let guestOpen = try await get(browser, "/\(path)")
         #expect(guestOpen.status == .notFound)
         #expect(guestOpen.body.string.contains("Ez az oldal nem létezik"))
         #expect(guestOpen.body.string.contains("href=\"/login\""))
-        let invalid = try await browser.sendRequest(.GET, "/nincs.ilyen")
+        let invalid = try await get(browser, "/nincs.ilyen")
         #expect(invalid.status == .notFound)
         #expect(invalid.headers.first(name: .contentType)?.hasPrefix("text/html") == true)
         #expect(invalid.body.string.contains("href=\"/\""))
@@ -42,21 +42,21 @@ import VaporTesting
         }
         _ = try store.open(route, user: creator)
         let editor = try await login(browser, name: "editor", password: password, path: path)
-        let newParent = try await browser.sendRequest(.GET, "/gondolatok", headers: ["Cookie": editor.cookie])
+        let newParent = try await get(browser, "/gondolatok", headers: ["Cookie": editor.cookie])
         #expect(newParent.status == .ok)
         // A fő munkalap mappa-ikonja megszűnt; a cím sorában a létrehozó és a szerkesztők névsora áll.
         #expect(!newParent.body.string.contains("main-worksheet-indicator") && newParent.body.string.contains("viewer-heading-credits"))
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/gondolatok.thnode").path))
-        let index = try await browser.sendRequest(.GET, "/")
+        let index = try await get(browser, "/")
         #expect(index.body.string.contains("project-card panel layers-1"))
         #expect(index.body.string.contains("class=\"button header-button\" href=\"/utmutato.html\""))
-        let guide = try await browser.sendRequest(.GET, "/utmutato.html")
+        let guide = try await get(browser, "/utmutato.html")
         #expect(guide.status == .ok && guide.body.string.contains("Példák a vásznon"))
         #expect(guide.body.string.contains("<kbd>Ctrl</kbd>") && guide.body.string.contains("/site-mode.js"))
-        let openedAgain = try await browser.sendRequest(.GET, "/\(path)", headers: ["Cookie": editor.cookie])
+        let openedAgain = try await get(browser, "/\(path)", headers: ["Cookie": editor.cookie])
         #expect(openedAgain.status == .ok)
-        let guestPrivate = try await browser.sendRequest(.GET, "/export/svg/\(path)")
+        let guestPrivate = try await get(browser, "/export/svg/\(path)")
         #expect(guestPrivate.status == .ok)
 
         let owner = try #require(try store.user(named: "editor"))
@@ -114,15 +114,15 @@ import VaporTesting
         #expect(try await upload("hamis.png", headers: attachmentHeaders) == .unsupportedMediaType)
         #expect(try await upload("adat.json", headers: attachmentHeaders) == .created)
         #expect(try await upload("adat.json", headers: attachmentHeaders) == .conflict)
-        let downloaded = try await browser.sendRequest(.GET, attachmentURL + "adat.json&inline=1")
+        let downloaded = try await get(browser, attachmentURL + "adat.json&inline=1")
         #expect(downloaded.status == .ok && downloaded.body.string == source)
         #expect(downloaded.headers.first(name: .contentDisposition)?.hasPrefix("attachment;") == true)
-        #expect(try await browser.sendRequest(.GET, "/api/worksheet/" + path + "/terv/adat").status == .notFound)
+        #expect(try await get(browser, "/api/worksheet/" + path + "/terv/adat").status == .notFound)
         let flatDocument = file.deletingLastPathComponent().appendingPathComponent("terv/adat.json")
         #expect(try String(contentsOf: flatDocument, encoding: .utf8) == source)
         #expect(!FileManager.default.fileExists(atPath: flatDocument.deletingLastPathComponent().appendingPathComponent(".attachments").path))
         #expect(try await browser.sendRequest(.POST, "/api/subworksheet/" + path + "/terv/adat", headers: headers).status == .ok)
-        let childView = try await browser.sendRequest(.GET, "/" + path + "/terv")
+        let childView = try await get(browser, "/" + path + "/terv")
         #expect(childView.body.string.contains("adat.json"))
         let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII="))
         var mediaHeaders = headers
@@ -131,7 +131,7 @@ import VaporTesting
             request.body = ByteBuffer(bytes: png)
         }
         let mediaAsset = try #require(try media.content.decode([String: String].self)["asset"])
-        let inline = try await browser.sendRequest(.GET, attachmentURL + encodeQuery(mediaAsset) + "&inline=1")
+        let inline = try await get(browser, attachmentURL + encodeQuery(mediaAsset) + "&inline=1")
         #expect(inline.status == .ok && inline.headers.first(name: .contentType) == "image/png")
         #expect(try Data(contentsOf: flatDocument.deletingLastPathComponent().appendingPathComponent("Kép.png")) == png)
         let animation = """
@@ -150,7 +150,7 @@ import VaporTesting
         #expect(svgUpload.status == .ok)
         let svgAsset = try #require(try svgUpload.content.decode([String: String].self)["asset"])
         #expect(svgAsset.hasSuffix(".svg"))
-        let inlineSVG = try await browser.sendRequest(.GET, attachmentURL + encodeQuery(svgAsset) + "&inline=1")
+        let inlineSVG = try await get(browser, attachmentURL + encodeQuery(svgAsset) + "&inline=1")
         #expect(inlineSVG.body.string == animation)
         #expect(inlineSVG.headers.first(name: .contentType) == "image/svg+xml")
         #expect(inlineSVG.headers.first(name: .contentDisposition) == "inline")
@@ -178,11 +178,11 @@ import VaporTesting
         #expect(!iconOnly.contains(">Ötletek.zip</text>"))
         withArchive.nodes[0].file?.asset = "../Ötletek.zip"
         #expect(throws: Abort.self) { try withArchive.validate() }
-        let preview = try await browser.sendRequest(.GET, "/api/preview/" + path + "/terv")
+        let preview = try await get(browser, "/api/preview/" + path + "/terv")
         #expect(preview.status == .ok && preview.body.string.contains("<svg"))
         #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.svg").path))
         // A főoldali kártya háttere: fix méretű, elmosott .webp (PreviewRaster); eszköz nélkül SVG jön helyette.
-        let raster = try await browser.sendRequest(.GET, "/api/preview/" + path + "/terv?format=webp")
+        let raster = try await get(browser, "/api/preview/" + path + "/terv?format=webp")
         #expect(raster.status == .ok)
         if PreviewRaster.available {
             #expect(raster.headers.contentType?.description == "image/webp")
@@ -190,27 +190,27 @@ import VaporTesting
             #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.webp").path))
         } else { #expect(raster.body.string.contains("<svg")) }
         try await checkPreviewAndPreferences(browser, path: path + "/terv", sheet: child, session: shared, png: png)
-        let parent = try await browser.sendRequest(.GET, "/" + path)
+        let parent = try await get(browser, "/" + path)
         #expect(parent.body.string.contains("További munkalapok") && parent.body.string.contains("Létrehozó: shared"))
         #expect(try await browser.sendRequest(.POST, childURL, headers: headers).status == .conflict)
         for cookie in [editor.cookie, admin.cookie, shared.cookie] {
-            let home = try await browser.sendRequest(.GET, "/", headers: ["Cookie": cookie])
+            let home = try await get(browser, "/", headers: ["Cookie": cookie])
             #expect(!home.body.string.contains("href=\"/" + path + "\""))
         }
-        let outsidersView = try await browser.sendRequest(.GET, "/\(path)", headers: ["Cookie": outsider.cookie])
+        let outsidersView = try await get(browser, "/\(path)", headers: ["Cookie": outsider.cookie])
         #expect(outsidersView.status == .ok)
         #expect(!outsidersView.body.string.contains("aria-label=\"Szerkesztés\""))
         let tampered = try await save(browser, path: path, worksheet: worksheet, session: outsider)
         #expect(tampered.status == .forbidden)
         // A meghívott szerkesztő nem kezelheti a szerkesztőket; a létrehozó és az admin igen.
-        #expect(try await browser.sendRequest(.GET, "/api/worksheet-users/" + project.url, headers: ["Cookie": shared.cookie]).status == .forbidden)
-        let accounts = try await browser.sendRequest(.GET, "/api/worksheet-users/" + project.url, headers: ["Cookie": admin.cookie])
+        #expect(try await get(browser, "/api/worksheet-users/" + project.url, headers: ["Cookie": shared.cookie]).status == .forbidden)
+        let accounts = try await get(browser, "/api/worksheet-users/" + project.url, headers: ["Cookie": admin.cookie])
         #expect(accounts.status == .ok)
         #expect(try accounts.content.decode([String].self).contains("shared"))
-        let blockedAccounts = try await browser.sendRequest(.GET, "/api/worksheet-users/\(path)", headers: ["Cookie": admin.cookie])
+        let blockedAccounts = try await get(browser, "/api/worksheet-users/\(path)", headers: ["Cookie": admin.cookie])
         #expect(blockedAccounts.status == .forbidden)
 
-        let page = try await browser.sendRequest(.GET, "/\(path)?note=elso")
+        let page = try await get(browser, "/\(path)?note=elso")
         #expect(page.status == .ok)
         #expect(page.body.string.contains("<svg"))
         #expect(page.body.string.contains("Első &lt;ötlet&gt;"))
@@ -219,7 +219,7 @@ import VaporTesting
         #expect(page.body.string.contains("/viewer.js"))
         #expect(page.body.string.contains(#"class="button header-button brand" href="/""#))
         #expect(page.body.string.contains("• </span>mégnincsilyen</h1>"))
-        #expect(page.body.string.contains(#"title="Szülő munkalap" href="/gondolatok""#))
+        #expect(page.body.string.contains(#"title="Szülőmappa" href="/gondolatok""#))
         #expect(!page.body.string.contains("main-worksheet-indicator"))
         #expect(page.body.string.contains("/icons.svg#download"))
         #expect(!page.body.string.contains("worksheet-grid"))
@@ -233,7 +233,7 @@ import VaporTesting
         // The roster sits inside the canvas frame (lower right); the credits row follows the worksheet text.
         #expect(fullscreen.lowerBound < roster.lowerBound && roster.lowerBound < notes.lowerBound && notes.lowerBound < meta.lowerBound)
 
-        let svg = try await browser.sendRequest(.GET, "/export/svg/\(path)")
+        let svg = try await get(browser, "/export/svg/\(path)")
         #expect(svg.status == .ok)
         #expect(svg.headers.first(name: .contentDisposition)?.contains(".svg") == true)
         // A kép kerete a tartalom széleihez igazodik (a szabad vonal -410…810 között fut), nem az origó köré szimmetrikus.
@@ -247,7 +247,7 @@ import VaporTesting
         #expect(svg.body.string.contains(">Szabad vonal</text>"))
         #expect(!svg.body.string.contains("<a href="))
 
-        let markdown = try await browser.sendRequest(.GET, "/export/text/\(path)")
+        let markdown = try await get(browser, "/export/text/\(path)")
         #expect(markdown.status == .ok)
         #expect(markdown.body.string.contains("**Szöveg**"))
         #expect(markdown.body.string.contains("**A munkalap bevezetője**"))
@@ -265,7 +265,7 @@ import VaporTesting
         #expect(blocks?.first?.kind == .heading)
         #expect(blocks?.last?.runs.first?.format.bold == true)
 
-        let json = try await browser.sendRequest(.GET, "/export/json/\(path)")
+        let json = try await get(browser, "/export/json/\(path)")
         #expect(try json.content.decode(Worksheet.self).nodes.count == 2)
         #expect(json.body.string.contains("\"pos\""))
         #expect(!json.body.string.contains("\"position\""))
@@ -273,9 +273,9 @@ import VaporTesting
         #expect(!json.body.string.contains("\"editors\""))
         #expect(!json.body.string.contains("\"owner\""))
 
-        let unauthorizedAdmin = try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": editor.cookie])
+        let unauthorizedAdmin = try await get(browser, "/admin", headers: ["Cookie": editor.cookie])
         #expect(unauthorizedAdmin.status == .forbidden)
-        let adminPage = try await browser.sendRequest(.GET, "/admin", headers: ["Cookie": admin.cookie])
+        let adminPage = try await get(browser, "/admin", headers: ["Cookie": admin.cookie])
         #expect(adminPage.status == .ok)
         #expect(adminPage.body.string.contains("Felhasználók"))
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("admin.json").path))
@@ -297,14 +297,14 @@ import VaporTesting
             try request.content.encode(["requireLogin": "on", "csrf": admin.csrf], as: .urlEncodedForm)
         }
         #expect(settings.status == .seeOther)
-        let privateExport = try await browser.sendRequest(.GET, "/export/json/\(path)")
+        let privateExport = try await get(browser, "/export/json/\(path)")
         #expect(privateExport.status == .unauthorized)
-        let privatePage = try await browser.sendRequest(.GET, "/\(path)")
+        let privatePage = try await get(browser, "/\(path)")
         #expect(privatePage.status == .seeOther)
-        let blockedCreate = try await browser.sendRequest(.GET, "/gondolatok/masik")
+        let blockedCreate = try await get(browser, "/gondolatok/masik")
         #expect(blockedCreate.status == .notFound)
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/masik/masik.thnode").path))
-        let missingAuthenticated = try await browser.sendRequest(.GET, "/gondolatok/masik", headers: ["Cookie": editor.cookie])
+        let missingAuthenticated = try await get(browser, "/gondolatok/masik", headers: ["Cookie": editor.cookie])
         #expect(missingAuthenticated.status == .notFound)
         let authenticatedCreate = try await browser.sendRequest(.POST, "/api/subworksheet/gondolatok/masik",
             headers: ["Cookie": editor.cookie, "X-CSRF-Token": editor.csrf])
@@ -327,7 +327,7 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        let empty = try await browser.sendRequest(.GET, "/login")
+        let empty = try await get(browser, "/login")
         #expect(empty.status == .ok)
         #expect(empty.body.string.contains(notice))
         // Sikertelen belépés után is látszik.
@@ -339,7 +339,7 @@ import VaporTesting
         #expect(failed.body.string.contains(notice))
 
         try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
-        let ready = try await browser.sendRequest(.GET, "/login")
+        let ready = try await get(browser, "/login")
         #expect(!ready.body.string.contains(notice))
     }
 }
@@ -460,13 +460,13 @@ import VaporTesting
     #expect(imported.url == "project/lap")
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/lap.thnode").path))
     #expect(try store.load(project, user: owner).nodes.isEmpty)
-    #expect(try store.list(user: owner, childrenOf: project).map(\.path.url) == [imported.url])
+    #expect(try store.list(user: owner, childrenOf: project).map(\.path.url) == ["project/lap/lap"])
     #expect(try store.contents(imported, user: owner, unlocks: [], named: attachment).first?.lastPathComponent == "note.txt")
     _ = try store.preview(imported, user: owner)
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.lap.preview.svg").path))
     // A lap átnevezése a mappát nem érinti (a mappa főlapja marad, a címe a mappáé).
     let renamed = try #require(try store.manage(imported, operation: DocumentAction(scope: "sheet", action: "rename", value: "uj"), user: owner, unlocks: []))
-    #expect(renamed.url == "project/lap" && renamed.sheet == "uj")
+    #expect(renamed.url == "project/lap/uj" && renamed.sheet == "uj")
     #expect(try store.load(renamed, user: owner).title == "Importált")
     // Az előnézet gyorsítótára az új névvel megy tovább, a régi nevű nem marad a mappában.
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.uj.preview.svg").path))

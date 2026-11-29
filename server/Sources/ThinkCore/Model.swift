@@ -864,20 +864,20 @@ private func validColor(_ value: String) -> Bool {
 }
 
 /// Egy munkalap helye (docs/files-plan.md „Címzés”): a mappa (`parts`, a projekttel kezdve) és benne a lapfájl neve
-/// kiterjesztés nélkül (`sheet`). Egy mappában több lap lehet; közülük a főlap (a projekt beállítása szerint, ennek
-/// hiányában a legrégebbi) címe (`url`) a mappa címe, a többié `mappa/Lapnev`. Az `init(_:)` „a mappa főlapja”
-/// (`sheet == nil`): a lapfájlt a tároló a lemez alapján keresi meg. A címből a `WorksheetStore.sheetPath` dönti el,
-/// hogy az utolsó szegmens almappa vagy lap, és kitölti a lapnevet.
+/// kiterjesztés nélkül (`sheet`). Egy mappában több lap lehet. A lap címe (`url`) mindig `mappa/lapnév`, a főlapé is:
+/// állandó, a főlap váltása nem változtatja. A mappa címe csak a főlapra irányít (a projekt beállítása szerint, ennek
+/// hiányában a legrégebbi lap). Az `init(_:)` a mappa maga (`sheet == nil`, „a mappa főlapja”): a lapfájlt a tároló a
+/// lemez alapján keresi meg. A címből a `WorksheetStore.sheetPath` dönti el, hogy az utolsó szegmens almappa vagy lap.
 package struct WorksheetPath: Sendable {
     /// A lapot tartalmazó mappa útvonala (projekt, almappák).
     package let parts: [String]
     /// A lapfájl neve kiterjesztés nélkül; nil: a mappa főlapja, még feloldatlanul.
     package let sheet: String?
-    /// A mappa főlapja-e (a címe a mappa címe).
+    /// A mappa főlapja-e (a mappa címe erre irányít).
     package let isMain: Bool
     /// Megjelenített név (letöltési fájlnév, új lap címe): a lap neve, feloldatlan főlapnál a mappáé.
     package let name: String
-    /// Kanonikus cím a gyökér után, kódolt szegmensekkel.
+    /// Kanonikus cím a gyökér után, kódolt szegmensekkel: lapnál `mappa/lapnév`, feloldatlan főlapnál a mappa címe.
     package let url: String
 
     /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
@@ -901,11 +901,11 @@ package struct WorksheetPath: Sendable {
         self.url = parts.map(Self.encodeSegment).joined(separator: "/")
     }
 
-    /// A mappa egy megnevezett lapja; `main`: ez a mappa főlapja (a címe a mappáé).
+    /// A mappa egy megnevezett lapja; `main`: ez a mappa főlapja.
     package init(folder raw: [String], sheet rawSheet: String, main: Bool) throws {
         let parts = raw.map(\.precomposedStringWithCanonicalMapping)
         let sheet = rawSheet.precomposedStringWithCanonicalMapping
-        let segments = main ? parts : parts + [sheet]
+        let segments = parts + [sheet]
         try Self.check(segments)
         guard Self.validSegment(sheet) else { throw Abort(.notFound, reason: "Érvénytelen munkalapútvonal.") }
         self.parts = parts
@@ -1075,6 +1075,17 @@ package final class WorksheetStore: @unchecked Sendable {
     package func sheetPath(_ req: Request) async throws -> WorksheetPath {
         let raw = req.parameters.getCatchall()
         return try await req.application.threadPool.runIfActive { try self.sheetPath(raw) }
+    }
+
+    /// Mint a `sheetPath(_:)`, de csak a lap kifejezett címét (`mappa/lapnév`) fogadja el: a mentés és a visszaállítás
+    /// így soha nem írhat egy mappacímen át más lapot (pl. ha közben más lett a főlap). Mappacímnél 409.
+    package func exactSheetPath(_ req: Request) async throws -> WorksheetPath {
+        let raw = req.parameters.getCatchall().map(\.precomposedStringWithCanonicalMapping)
+        let path = try await sheetPath(req)
+        guard let sheet = path.sheet, raw == path.parts + [sheet] else {
+            throw Abort(.conflict, reason: "A lap címe megváltozott; töltsd újra az oldalt.")
+        }
+        return path
     }
 
     /// Kanonikus címből (`WorksheetPath.url`, pl. a használati listából) a lap.
@@ -2468,8 +2479,6 @@ package final class WorksheetStore: @unchecked Sendable {
                 throw Abort(.conflict, reason: "A lomtárbeli mappa nem ThinkNodes-projekt.")
             }
             try files.moveItem(at: source, to: destination)
-            // A régen törölt projekt mentett állapotai és csevegése még mappaszintű lehet (SheetLayout.swift).
-            migrateLegacyFolderData(destination, folder: [name])
             return path
         }
     }
@@ -2566,9 +2575,6 @@ package final class WorksheetStore: @unchecked Sendable {
                     try? files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try? files.moveItem(at: from, to: to)
                 }
-            } else if (try? destination.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                // Régen törölt lapmappa: mappaszintű mentett állapotok és csevegés (SheetLayout.swift).
-                migrateLegacyFolderData(destination, folder: [project] + target)
             }
             forgetArchived(in: project) { $0 == path }
         }

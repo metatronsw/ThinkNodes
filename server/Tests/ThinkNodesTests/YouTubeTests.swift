@@ -72,12 +72,12 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "admin", password: password, path: project.url)
-        let stored = try await browser.sendRequest(.GET, "/api/youtube/" + project.url + "?id=dQw4w9WgXcQ&size=mq", headers: ["Cookie": session.cookie])
+        let stored = try await get(browser, "/api/youtube/" + project.url + "?id=dQw4w9WgXcQ&size=mq", headers: ["Cookie": session.cookie])
         #expect(stored.status == .ok && stored.headers.first(name: .contentType) == "image/jpeg" && Data(buffer: stored.body) == jpeg)
-        let foreign = try await browser.sendRequest(.GET, "/api/youtube/" + project.url + "?id=aaaaaaaaaaa&size=mq", headers: ["Cookie": session.cookie])
+        let foreign = try await get(browser, "/api/youtube/" + project.url + "?id=aaaaaaaaaaa&size=mq", headers: ["Cookie": session.cookie])
         #expect(foreign.status == .notFound)
         // A letöltött SVG is beágyazza.
-        let svg = try await browser.sendRequest(.GET, "/export/svg/" + project.url, headers: ["Cookie": session.cookie]).body.string
+        let svg = try await get(browser, "/export/svg/" + project.url, headers: ["Cookie": session.cookie]).body.string
         #expect(svg.contains("href=\"data:image/jpeg;base64," + jpeg.base64EncodedString() + "\"") && svg.contains("video-play"))
     }
 }
