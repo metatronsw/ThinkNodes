@@ -466,41 +466,42 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
   `editor.js` `canvasLayer`, `DomViewLayer`, `DomScene`, `NodeBox`, `placeWorld`, `steadyTransform`, `cullNodes`, a `moveGroupLive`
   és a `commitLift` `dom` ága, `batchShift`, `renderPosition`, a `renderEdge` `lean` ága; stílus: `app.css` „dom rajzoló”.
 - Rövid mérés (Chrome, `p1000`): az új rajzoló mozdulat közben 2–5-ször gyorsabb; a kijelölés lassabb lett (2. hiba).
-- Safariban az új rajzoló nincs gépileg kipróbálva; a felhasználó szemmel talált hibát (1. hiba).
+- Safariban az új rajzoló nincs gépileg kipróbálva. A felhasználó által talált hiba (1. hiba) Chrome-ban is reprodukálható.
 
-### 1. hiba – Safari: konténer mozgatása közben újratördelődik benne a szöveg
+### 1. hiba – konténer mozgatása közben újratördelődik benne a szöveg (ok megerősítve)
 
-**Jelenség:** a konténer szövege körbefutja a benne ülő dobozokat; a konténert húzva a sorok tördelése változik (ugrál).
+**Jelenség:** a `LiquidGlass` lap „Konténer” dobozát (`cont`) nagy területen, sokat mozgatva a benne lévő szöveg húzás közben
+folyamatosan újratördelődik. A felhasználó Safariban látta, de **Chrome-ban is előjön, a régi és az új rajzolóval is** – nem
+Safari-hiba, és nem az új rajzoló hozta (a régi rajzolóban a húzási réteg bevezetése, 2026-11-28 óta megvan).
 
-**Reprodukálás (előbb ezt):** Safariban, mindkét rajzolóval (`/edit/LiquidGlass` és `…?tnPerf={"renderer":"dom"}`), a „Konténer”
-doboz (`cont`) húzása a felső margójánál fogva; illetve a `p300` egy konténere (négy gyerekkel). Gépi próba Chrome-ra:
-`node Tests/Perf/chrome-reflow.mjs [LAP] [konténer]` (a sorok szövege a mozdulat előtt / közben / után) – Chrome-ban mindkét
-rajzolóval hibátlan, ezért Safarira ugyanezt meg kell írni a `Tests/Perf/perf.py` `Safari` osztályával (a vezérelt ablak legyen
-látható, különben 0 képkocka). Ha a felhasználó az alap rajzolóval látta, a 2. gyanú a valószínűbb.
+**Reprodukálás:** `node Tests/Perf/chrome-reflow.mjs` (a konténert kétszer körbehúzza a látható területen, és a szövegsorokat
+figyeli). Mostani kimenet mindkét rajzolóval: „különböző tördelés húzás közben: 8 | egyezik a kezdetivel: false”. Kis
+elmozdulásnál (200 képpont) nem jön elő. A gyerekdobozok rajzolt helye a konténerhez képest közben nem változik – csak a szöveg
+körbefuttatása számol rossz akadályhelyekkel.
 
-**1. gyanú (új rajzoló, valós következetlenség):** `editor.js` `flowObstacles` (a `const lifted = liftShift.members?.has(child.id)`
-sor): a gyerek helyéhez hozzáadódik a közös eltolás (`liftShift.dx / dy`), a szülő konténeréhez nem. A régi rajzolónál a csoport
-gyökere (a konténer) a modellben mozog, a tagok a `liftShift`-tel – a különbség állandó. Az új rajzolónál (`moveGroupLive` `dom`
-ága) **a gyökér is tag**, a modellbeli helye a mozdulat végéig nem változik: ha a `flowObstacles` húzás közben újraszámolódik (a
-`liftedNodes` változása a mozdulat elején, vagy bármely függősége – ez időzítésfüggő, Chrome-ban a próbán nem futott újra), a
-gyerekek a teljes elmozdulással eltolódnak a konténerhez képest.
+**Ok:** `editor.js` `flowObstacles` (a `const lifted = liftShift.members?.has(child.id) …` sor): a gyerek helyéhez hozzáadódik a
+közös eltolás (`liftShift.dx / dy`), a szülő konténeréhez nem. Három húzási út van (`moveGroupLive`):
+- kis csoport / olcsó téma, régi rajzoló: a gyökér (a konténer) a modellben mozog, a tagok a `liftShift`-tel → a különbség állandó (jó);
+- **húzási réteg** (régi rajzoló, Liquid Glass és üveg téma; `overlay: true`): `members` a teljes csoport, **a gyökérrel együtt**, a
+  modell a mozdulat végéig nem változik → a gyerekek a teljes elmozdulással eltolódnak a konténerhez képest (hibás);
+- **új rajzoló** (`dom: true`, minden témában): ugyanígy a gyökér is tag (hibás).
 
-**Javítás:** az akadály helye legyen mindkét doboz eltolásával számolva (így a régi és az új rajzolónál is állandó):
+**Javítás:** az akadály helye mindkét doboz eltolásával számoljon (mindhárom útnál helyes):
 
 ```js
 const shift = id => liftShift.members?.has(id) && liftTick.value >= 0 ? liftShift : null;
 const own = shift(child.id), outer = shift(parent.id);
-// x: child.position.x + (own?.dx ?? 0) - parent.position.x - (outer?.dx ?? 0)   (y ugyanígy)
+found.get(parent.id).push({x: place(child.position.x + (own?.dx ?? 0) - parent.position.x - (outer?.dx ?? 0), coarse),
+  y: place(child.position.y + (own?.dy ?? 0) - parent.position.y - (outer?.dy ?? 0), coarse), width: child.width, height: child.height});
 ```
 
-**2. gyanú (mindkét rajzoló):** a `child.position − parent.position` különbség mozgatás közben lebegőpontos zajjal változik
-(pl. 120 helyett 119,99999999999997), ezért a `knownObstacles` összevetése (`o.x === list[i].x`) nem egyezik, új akadálylista
-keletkezik, a szöveg elrendezése újrafut, és határesetben más sorra tör. **Javítás:** az akadály `x` / `y` értékét a különbség
-kiszámítása után kerekíteni (pl. `Math.round(v * 100) / 100`), a `place(…)` előtt.
+Érdemes mellé: a különbséget két tizedesre kerekíteni (`Math.round(v * 100) / 100`), hogy a lebegőpontos zaj ne adjon új
+akadálylistát (a `knownObstacles` összevetése pontos egyezést néz) – ez a régi, modellben mozgó útnál számít.
 
-**Ellenőrzés:** `server/test.sh --js editor`; `chrome-reflow.mjs` mindkét rajzolóval; a Safari-próba; szemmel Safariban a
-felhasználóval. Ha az 1. javítás után is megmarad, a `nodeLayout` / szövegelrendezés függőségeit kell nézni (mi olvas a mozdulat
-alatt változó állapotot: `liftTick`, `gesture.value`, `motions`).
+**Ellenőrzés:** `node Tests/Perf/chrome-reflow.mjs` → mindkét rajzolónál „különböző tördelés húzás közben: 1 | egyezik a
+kezdetivel: true”; `p300` egy konténerével is (`chrome-reflow.mjs p300 c00000`); `server/test.sh --js editor`; utána szemmel
+Safariban a felhasználóval. Megjegyzés: az „utána egyezik” a próbában lehet `false` akkor is, ha a hiba javítva van – a konténer
+ejtéskor befogadhatja az alatta lévő dobozokat (új gyerekek, jogos újratördelés); a próba a végén visszavon (Ctrl+Z).
 
 ### 2. hiba – az új rajzolóval lassabb a kijelölés a nagy lapon
 
