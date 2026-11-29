@@ -6,29 +6,6 @@ import Darwin
 import Glibc
 #endif
 
-package struct WebPresentationReference: Sendable {
-    let folders: [String]
-    package let name: String
-
-    init(_ reference: String) throws {
-        let parts: [String] = reference.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard let directory = parts.last, directory.hasSuffix(".web") else { throw Abort(.notFound) }
-        var segments: [String] = ["project"]
-        segments.append(contentsOf: parts.dropLast())
-        segments.append(String(directory.dropLast(4)))
-        let checked = try WorksheetPath(segments)
-        let folders = Array(checked.parts.dropFirst().dropLast())
-        guard !folders.contains("web") else { throw Abort(.notFound) }
-        self.folders = folders
-        name = checked.name
-    }
-
-    var relativePath: String { (folders + [name + ".web"]).joined(separator: "/") }
-
-    package func url(in project: String) -> String {
-        "/" + ([project] + folders + ["web", name]).map(WorksheetPath.encodeSegment).joined(separator: "/") + "/"
-    }
-}
 
 /// A .web oldalba injektált `<base>` alatti címek: `{scope}_tn-assets/{lease vagy public}/{a projekten belüli útvonal}`.
 /// Az útvonal a lemezt tükrözi (`mappa/név.web/...`), így a böngésző által feloldott `../` hivatkozás
@@ -120,9 +97,7 @@ package struct WebPresentationRequest: Sendable {
         }
     }
 
-    package static func encodeAsset(_ value: String) -> String {
-        WorksheetPath.encodeSegment(value).replacingOccurrences(of: "%2E", with: ".")
-    }
+    package static func encodeAsset(_ value: String) -> String { encodeWebAsset(value) }
 
     private static func validAssetSegment(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 255 && !value.hasPrefix(".") &&
@@ -484,11 +459,7 @@ package enum WebScreenshot {
     static let previewNames = ["preview", "screen", "screenshot", "thumbnail", "thumb", "site", "cover", "og-image", "social", "poster"]
 
     /// Előnézet mérete: a doboz mérete vászonegységben (= CSS-pixel a 0-s szinten), 8-as lépésekre kerekítve.
-    package static func boxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? {
-        guard let width, let height, width.isFinite, height.isFinite else { return nil }
-        func step(_ value: Double) -> Int { Int((min(max(value, 64), 4096) / 8).rounded()) * 8 }
-        return (step(width), step(height))
-    }
+    package static func boxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? { webPreviewBoxSize(width: width, height: height) }
 
     /// Azonnal válaszol: friss kép, ha van; különben ütemezi a renderelést, és addig a meglévő képet adja.
     static func find(in directory: URL, size: (width: Int, height: Int)?) -> WebAsset? {

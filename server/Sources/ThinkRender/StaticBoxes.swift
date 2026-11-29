@@ -1,7 +1,6 @@
 import Foundation
 import ThinkHighlight
 import ThinkTable
-import Vapor
 import cmark_gfm
 import cmark_gfm_extensions
 
@@ -12,15 +11,15 @@ import cmark_gfm_extensions
 // Public/chart.js). A betűszélességet becsüljük (letterWidth), így a „…”-os rövidítés helye egy-két betűvel eltérhet.
 // A megtekintő (interaktív) oldal továbbra is a HTML-es változatot kapja (Rendering.swift fileBox, chartBox).
 
-let staticSans = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+package let staticSans = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 /// A sima szövegfájl betűje (app.css .node-plain: SF Mono, betűszélesség 0,618 em).
-let staticPlainMono = "ui-monospace, SFMono-Regular, Menlo, monospace"
+package let staticPlainMono = "ui-monospace, SFMono-Regular, Menlo, monospace"
 /// A kód betűje: a böngésző `code` elemének alapbetűje (generic monospace – Macen Menlo, 0,602 em), mint a szerkesztőben
 /// (a .node-code `<code>` eleme és a markdown kódrészletei a UA-stílus szerint `monospace`).
-let staticMono = "monospace"
-let monoAdvance = 0.602, plainMonoAdvance = 0.618
+package let staticMono = "monospace"
+package let monoAdvance = 0.602, plainMonoAdvance = 0.618
 /// A kódsor magassága: a Menlo betű sora a .node-code (SF Mono, line-height 1.4) sorában kicsit magasabb (Chrome-ban mérve).
-let codeLineFactor = 1.4416
+package let codeLineFactor = 1.4416
 
 /// Rövid SVG-szám: legfeljebb két tizedes, a záró nullák nélkül (a fájl mérete miatt; a rajzhoz elég pontos).
 private func n(_ value: Double) -> String {
@@ -34,7 +33,7 @@ private func n(_ value: Double) -> String {
 // MARK: - Színek
 
 /// `#rgb`, `#rrggbb`, `#rrggbbaa` → `#rrggbb`; más alak: nil.
-func hexColor(_ value: String?) -> String? {
+package func hexColor(_ value: String?) -> String? {
     guard let value, value.hasPrefix("#"), value.dropFirst().allSatisfy(\.isHexDigit) else { return nil }
     switch value.count {
     case 4: return "#" + value.dropFirst().map { "\($0)\($0)" }.joined()
@@ -54,13 +53,13 @@ private func hexString(_ r: Double, _ g: Double, _ b: Double) -> String {
 }
 
 /// CSS `color-mix(in srgb, a amount, b)`; ha valamelyik nem `#hex`, nil.
-func mixedColor(_ a: String, _ amount: Double, _ b: String) -> String? {
+package func mixedColor(_ a: String, _ amount: Double, _ b: String) -> String? {
     guard let x = channels(a), let y = channels(b) else { return nil }
     return hexString(x.0 * amount + y.0 * (1 - amount), x.1 * amount + y.1 * (1 - amount), x.2 * amount + y.2 * (1 - amount))
 }
 
 /// CSS `color-mix(in oklab, a amount, b)` (a kódszínezés színei, CodeHighlight.colourRules).
-func oklabMix(_ a: String, _ amount: Double, _ b: String) -> String? {
+package func oklabMix(_ a: String, _ amount: Double, _ b: String) -> String? {
     guard let x = channels(a), let y = channels(b) else { return nil }
     func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
     func gamma(_ c: Double) -> Double { c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055 }
@@ -84,7 +83,7 @@ func oklabMix(_ a: String, _ amount: Double, _ b: String) -> String? {
 }
 
 /// Sötét-e a szín (chart.js isDarkColor).
-func isDarkColor(_ color: String?) -> Bool {
+package func isDarkColor(_ color: String?) -> Bool {
     guard let c = channels(color ?? "") else { return false }
     return 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2 < 0.45
 }
@@ -99,10 +98,10 @@ private func lineInk(_ ink: String, _ amount: Double, over paper: String?) -> St
 
 /// Egy szövegcsoport közös betűje, mérete és színe: a csoport elemei csak az eltérést írják ki (a fájl mérete miatt).
 private struct TextDefaults {
-    var family: String
-    var size: Double
-    var color: String
-    func group(_ content: String) -> String {
+    package var family: String
+    package var size: Double
+    package var color: String
+    package func group(_ content: String) -> String {
         content.isEmpty ? "" : "<g font-family=\"\(family)\" font-size=\"\(n(size))\" fill=\"\(escaped(color))\" xml:space=\"preserve\">\(content)</g>"
     }
 }
@@ -159,10 +158,10 @@ private func measured(_ text: String, size: Double, weight: Int = 400) -> Double
 
 /// Sima szöveg egy sora a kirajzoláshoz (a doboz megjegyzése).
 private struct StaticLine {
-    var runs: [MarkdownRun]
-    var size: Double
-    var top: Double
-    var height: Double
+    package var runs: [MarkdownRun]
+    package var size: Double
+    package var top: Double
+    package var height: Double
 }
 
 /// Sima szövegsorok SVG-je; `left`, `top`: a terület bal felső sarka, `width`: a szélessége; `align`: left / center / right.
@@ -186,10 +185,10 @@ private func plainLinesSVG(_ lines: [StaticLine], left: Double, top: Double, wid
 
 /// A GitHub-nézet szövegdarabja: a formázás és (kódblokkon kívül) a lábjegyzet-hivatkozás felső indexe.
 private struct GitHubRun {
-    var text: String
-    var bold = false, italic = false, code = false, link = false, strike = false, sup = false
+    package var text: String
+    package var bold = false, italic = false, code = false, link = false, strike = false, sup = false
     /// Kép helyettesítő szövege (alt): dőlt, halvány.
-    var image = false
+    package var image = false
 }
 
 /// A .md fájldoboz GitHub-nézete tiszta SVG-ben (Rendering.swift githubMarkdownHTML és app.css .md-github párja): ugyanaz a
@@ -516,7 +515,7 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
 
 /// A doboz alatt: a link felirata és a megjegyzés (app.css .node-below, .node-link-caption, .node-comment).
 /// `top`: a doboz alja; a link felirat ikonja és szövege középre zárva.
-func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String {
+package func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String {
     let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines)
     let link = includeLink ? node.link : nil
     guard link != nil || !comment.isEmpty else { return "" }
@@ -554,7 +553,7 @@ private func plainCommentLayout(_ text: String, width: Double) -> (lines: [Stati
 }
 
 /// A doboz alatti rész magassága a kép keretéhez (link + megjegyzés).
-func staticBelowHeight(_ node: Idea, includeLink: Bool) -> Double {
+package func staticBelowHeight(_ node: Idea, includeLink: Bool) -> Double {
     let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines)
     var height = includeLink && node.link != nil ? 6 + 18.2 + 4 : 6
     if !comment.isEmpty {
@@ -566,32 +565,32 @@ func staticBelowHeight(_ node: Idea, includeLink: Bool) -> Double {
 // MARK: - Táblázat (.tntable, CSV)
 
 private struct GridCell {
-    var text: String
-    var anchor = "start"
-    var bold = false
-    var italic = false
-    var underline = false
-    var strike = false
-    var color: String?
-    var fill: String?
-    var fixed = false
-    var border: CellBorder?
+    package var text: String
+    package var anchor = "start"
+    package var bold = false
+    package var italic = false
+    package var underline = false
+    package var strike = false
+    package var color: String?
+    package var fill: String?
+    package var fixed = false
+    package var border: CellBorder?
 }
 
 /// Rajzolható rács: oszlopszélességek, sormagasságok, cellák (tn-table és node-csv közös rajzolója).
 private struct Grid {
-    var widths: [Double]
-    var heights: [Double]
-    var headerRows: Int
-    var font: Double
-    var lineAmount: Double        // a rácsvonal: a tinta ennyi része a felülettel keverve (0: nincs rács)
-    var headerAmount: Double      // a fejléc háttere: a tinta átlátszósága
-    var ellipsis: Bool
-    var more: Int = 0             // „… további N sor”
-    var cell: (Int, Int) -> GridCell?
+    package var widths: [Double]
+    package var heights: [Double]
+    package var headerRows: Int
+    package var font: Double
+    package var lineAmount: Double        // a rácsvonal: a tinta ennyi része a felülettel keverve (0: nincs rács)
+    package var headerAmount: Double      // a fejléc háttere: a tinta átlátszósága
+    package var ellipsis: Bool
+    package var more: Int = 0             // „… további N sor”
+    package var cell: (Int, Int) -> GridCell?
 
-    var width: Double { widths.reduce(0, +) }
-    var height: Double { heights.reduce(0, +) + (more > 0 ? 4 + font / 0.9 * 0.8 * 1.4 : 0) }
+    package var width: Double { widths.reduce(0, +) }
+    package var height: Double { heights.reduce(0, +) + (more > 0 ? 4 + font / 0.9 * 0.8 * 1.4 : 0) }
 }
 
 private func tableGrid(_ document: TableDocument, fontSize: Double) -> Grid {
@@ -808,7 +807,7 @@ private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Doubl
 
 /// Fájlt tároló objektum önálló SVG-ben (Rendering.swift fileBox párja): felül a fájlnév, középen a tartalom, alul a
 /// link és a megjegyzés. `chrome`: a doboz felülete (árnyék, kitöltés), `framed`: a keret.
-func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String, text: String?, chrome: String, framed: String,
+package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String, text: String?, chrome: String, framed: String,
                    publicMark: String, graphics: VisualTheme.Graphics?, darkPage: Bool) -> String {
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
     let width = node.width, height = node.height
@@ -1035,7 +1034,7 @@ private func chartNumber(_ value: ChartValue?) -> Double? {
 }
 
 /// Magyar számformátum (Intl.NumberFormat("hu-HU")): nem törhető szóközzel tagolva (öt jegytől), tizedesvessző.
-func huNumber(_ value: Double, digits: Int = 2) -> String {
+package func huNumber(_ value: Double, digits: Int = 2) -> String {
     let factor = pow(10, Double(digits))
     let rounded = (abs(value) * factor).rounded(.toNearestOrAwayFromZero) / factor
     let negative = value < 0 && rounded > 0
@@ -1316,7 +1315,7 @@ private func chartSVG(_ rows: [[ChartValue]]?, _ chart: ChartSettings, width raw
 }
 
 /// Grafikon doboz önálló SVG-ben (chartBox párja): a rajz a doboz tartalomterületén (8 px belső margó), alatta a megjegyzés.
-func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, chrome: String) -> String {
+package func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, chrome: String) -> String {
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
     let ink = node.textColor
     let surface = [.free, .empty].contains(node.resolvedBackgroundMode) ? nil : hexColor(node.fill)
@@ -1338,7 +1337,7 @@ func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, chrome: St
 
 /// A felület ikonjai (Public/icons.svg) szimbólumonként, egyszer beolvasva.
 private let iconSymbols: [String: String] = {
-    let url = URL(fileURLWithPath: DirectoryConfiguration.detect().publicDirectory).appendingPathComponent("icons.svg")
+    let url = URL(fileURLWithPath: RenderResources.publicDirectory).appendingPathComponent("icons.svg")
     guard let sprite = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
     var result: [String: String] = [:]
     var rest = sprite[...]
@@ -1351,7 +1350,7 @@ private let iconSymbols: [String: String] = {
 }()
 
 /// Önálló SVG: a `/icons.svg#név` hivatkozások helyett a fájlba ágyazott szimbólumok (`#név`).
-func inlineIcons(_ svg: String) -> String {
+package func inlineIcons(_ svg: String) -> String {
     var result = svg, symbols: [String] = []
     var names = Set<String>(), search = svg[...]
     while let range = search.range(of: "href=\"/icons.svg#") {
@@ -1397,13 +1396,13 @@ private let sansWidths: [Character: (Int, Int, Int)] = [
 ]
 
 /// Egy betű szélessége em-ben a rendszerbetűvel (`weight`: 400–700, köztes vastagság arányosan).
-func sansLetter(_ letter: Character, weight: Int = 400) -> Double {
+package func sansLetter(_ letter: Character, weight: Int = 400) -> Double {
     guard let (a, b, c) = sansWidths[letter] else { return letterWidth(letter) * 0.9 }
     let t = Double(max(400, min(700, weight)) - 400) / 300
     return (t <= 2.0 / 3 ? Double(a) + (Double(b) - Double(a)) * t * 1.5 : Double(b) + (Double(c) - Double(b)) * (t - 2.0 / 3) * 3) / 1000
 }
 
 /// A szöveg szélessége képpontban a rendszerbetűvel.
-func sansWidth(_ text: String, size: Double, weight: Int = 400) -> Double {
+package func sansWidth(_ text: String, size: Double, weight: Int = 400) -> Double {
     text.reduce(0) { $0 + sansLetter($1, weight: weight) } * size
 }

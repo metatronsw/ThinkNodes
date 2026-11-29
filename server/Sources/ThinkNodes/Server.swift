@@ -405,7 +405,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     /// (lapbezárásonként egy sor). A kliens ugyanúgy kezeli (jelenlét: újracsatlakozik, lapváltozás: újratölti az oldalt).
     @Sendable func goneResponse() -> Response { Response(status: .gone, headers: ["Cache-Control": "no-store"]) }
     @Sendable func quietGone(_ body: () async throws -> Response) async throws -> Response {
-        do { return try await body() } catch let error as Abort where error.status == .gone { return goneResponse() }
+        do { return try await body() } catch let error as any AbortError where error.status == .gone { return goneResponse() }
     }
     application.get("api", "page-changes", ":id") { req async throws -> Response in
         guard let id = req.parameters.get("id").flatMap(UUID.init(uuidString:)),
@@ -589,13 +589,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let worksheet: Worksheet
         do {
             worksheet = try await req.application.threadPool.runIfActive { try store.load(path, user: user, unlocks: identity.unlocks) }
-        } catch let error as Abort where error.status == .notFound {
+        } catch let error as any AbortError where error.status == .notFound {
             return missingPage(identity, updates: live.pages.subscribe(.index))
-        } catch let error as Abort where error.status == .unauthorized {
+        } catch let error as any AbortError where error.status == .unauthorized {
             return redirect("/login?next=/edit/" + path.url)
-        } catch let error as Abort where error.status == .forbidden {
+        } catch let error as any AbortError where error.status == .forbidden {
             return accessDeniedPage(identity, updates: live.pages.subscribe(.index))
-        } catch let error as Abort where error.status == .locked {
+        } catch let error as any AbortError where error.status == .locked {
             return unlockPage(req, path: path, identity: identity, editing: true, updates: live.pages.subscribe(.index))
         }
         let (access, local, storedPrefs) = try await req.application.threadPool.runIfActive {
@@ -707,7 +707,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             try await wait.get()
             // A várakozás alatt a kliens elhagyta a lapot (leave, újratöltés) vagy a szobája lejárt: csendes 410 (goneResponse).
             do { snapshot = try await state("snapshot", since: nil).0 }
-            catch let error as Abort where error.status == .gone { return goneResponse() }
+            catch let error as any AbortError where error.status == .gone { return goneResponse() }
         }
         let result = Response()
         try result.content.encode(snapshot)
@@ -1573,7 +1573,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 try store.contents(path, user: identity.user, unlocks: identity.unlocks, named: name).first
             }) else { throw Abort(.notFound) }
             file = match
-        } catch let error as Abort where error.status == .locked {
+        } catch let error as any AbortError where error.status == .locked {
             return unlockPage(req, path: path, identity: identity, attachment: name)
         }
         // `highlight=<kiterjesztés>`: a kódfájl vásznon megjelenő eleje színezett HTML-ként (a szerkesztő doboza kéri).
@@ -1659,13 +1659,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             worksheet = try await req.application.threadPool.runIfActive {
                 try store.load(path, user: identity.user, unlocks: identity.unlocks)
             }
-        } catch let error as Abort where error.status == .notFound {
+        } catch let error as any AbortError where error.status == .notFound {
             return missingPage(identity, updates: live.pages.subscribe(.index))
-        } catch let error as Abort where error.status == .unauthorized {
+        } catch let error as any AbortError where error.status == .unauthorized {
             return redirect("/login?next=/" + path.url)
-        } catch let error as Abort where error.status == .forbidden {
+        } catch let error as any AbortError where error.status == .forbidden {
             return accessDeniedPage(identity, updates: live.pages.subscribe(.index))
-        } catch let error as Abort where error.status == .locked {
+        } catch let error as any AbortError where error.status == .locked {
             return unlockPage(req, path: path, identity: identity, updates: live.pages.subscribe(.index))
         }
         // A lap oldala alapból a szerver statikus előnézetét mutatja (docs/render-plan.md: a megtekintő félretéve);
@@ -1685,7 +1685,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
         do {
             return try passivePage(req, path: path, worksheet: worksheet, session: identity, access: access, children: pages, files: files, texts: texts, live: liveViewer, updates: updates)
-        } catch let error as Abort where error.status == .notFound {
+        } catch let error as any AbortError where error.status == .notFound {
             return missingPage(identity, updates: live.pages.subscribe(.index))
         }
     }
@@ -1776,9 +1776,9 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
                     path: candidate.assetScope(grant.id), isSecure: true, isHTTPOnly: true, sameSite: HTTPCookies.SameSitePolicy.none)
             }
             return result
-        } catch let error as Abort where error.status == .unauthorized && !candidate.mirrored {
+        } catch let error as any AbortError where error.status == .unauthorized && !candidate.mirrored {
             return redirect("/login?next=" + encodeQuery(candidate.url))
-        } catch let error as Abort where error.status == .locked && !candidate.mirrored {
+        } catch let error as any AbortError where error.status == .locked && !candidate.mirrored {
             let page = htmlPage(title: "Prezentáció feloldása", body: """
                 \(siteHeader(user: identity.user, csrf: identity.csrf))
                 <main class="shell narrow"><h1>Prezentáció feloldása</h1>
@@ -1805,9 +1805,9 @@ private func folderFileResponse(_ req: Request, folder: WorksheetPath, name: Str
         file = try await req.application.threadPool.runIfActive {
             try store.directFile(folder, named: name, user: identity.user, unlocks: identity.unlocks)
         }
-    } catch let error as Abort where error.status == .unauthorized {
+    } catch let error as any AbortError where error.status == .unauthorized {
         return redirect("/login?next=" + encodeQuery(req.url.path))
-    } catch let error as Abort where error.status == .locked {
+    } catch let error as any AbortError where error.status == .locked {
         return unlockPage(req, path: folder, identity: identity)
     }
     let (mime, inline) = directFileType(name)
@@ -1833,11 +1833,11 @@ private func folderResponse(_ req: Request, folder: WorksheetPath, identity: Ses
         listing = try await req.application.threadPool.runIfActive {
             try store.folderListing(folder, user: identity.user, unlocks: identity.unlocks)
         }
-    } catch let error as Abort where error.status == .unauthorized {
+    } catch let error as any AbortError where error.status == .unauthorized {
         return redirect("/login?next=" + encodeQuery(req.url.path + (req.url.query.map { "?" + $0 } ?? "")))
-    } catch let error as Abort where error.status == .forbidden {
+    } catch let error as any AbortError where error.status == .forbidden {
         return accessDeniedPage(identity, updates: updates)
-    } catch let error as Abort where error.status == .locked {
+    } catch let error as any AbortError where error.status == .locked {
         return unlockPage(req, path: folder, identity: identity, updates: updates)
     }
     return folderPage(req, listing: listing, session: identity, updates: updates)

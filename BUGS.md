@@ -5,6 +5,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Rajzolási terv, 6. fázis – Swift rajzmag (2026-11-29, `render-v2` ág)
+- A `ThinkRender` rajzolója közvetlenül SVG-szöveget ír: a jelenetleírás (rajzelemek) és az SVG-író nincs szétválasztva, natív (Core Graphics) rajzoló így még nem építhető rá.
+- A modul fordítása Swift 5.9-es manifesttel / Xcode 15 alatt nincs ellenőrizve (a 6.0.3-as eszközzel fordul); a `Public` mappa helyét a natív kliensnek a `RenderResources.publicDirectory`-n át kell megadnia.
+- A rajzmodell hibái mostantól `RenderError` típusúak (a szerver `AbortError`-ként kezeli: 422 / 404 / 413); a típus szerinti hibakezelés a szerverben `any AbortError`-ra általánosítva – a 199 teszt átmegy, de éles használatban nem volt kipróbálva.
+
 ### Rajzolási terv, 3–4. fázis – nyugalmi képek, export (2026-11-29, `render-v2` ág)
 * A szerver képe a táblázatoknál láthatóan eltér az élő HTML-től (sormagasság, tördelés; a táblázatos képrészek 20–32%-a más): elfogadható-e nyugalmi képként, a felhasználó dönt (`contentRest`, alapból ki).
 - Nyugalmi képnél a doboz mentett görgetési helyzete és a kijelöléskori váltás (kép → élő HTML) villanása nincs ellenőrizve; a „Tartalom a dobozhoz” táblázat mindig élő.

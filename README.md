@@ -43,15 +43,16 @@ sudo /opt/ThinkNodes/server/deploy/daemon.sh
 
 Fejlesztés közben a debug build sokkal gyorsabb: egy Swift-fájl módosítása után kb. 10 s, a release build ehhez képest 25–65 s. Helyben ezért elég a `server/test.sh` (ez elkészíti a debug binárist is) és a `server/run.sh --debug --port:8888`; release build csak élesítés előtt kell.
 
-A Swift-kód három modulból áll (`server/Sources/`):
+A Swift-kód fő moduljai (`server/Sources/`; mellettük a `ThinkHighlight` kódszínező és a `ThinkTrack` naplómodul):
 
 | Modul | Tartalom |
 | --- | --- |
 | `ThinkTable` | Táblázatmotor, Vapor nélkül |
-| `ThinkCore` | Munkalap-modell és tároló, renderelés, témák, prezentációk, csomagok |
+| `ThinkRender` | Rajzmag, Vapor nélkül: a rajzmodell (munkalap, doboz, vonal, útvonal), témák, geometria, szöveg-elrendezés, SVG-rajzoló – a szerver és később a natív kliens közös kódja |
+| `ThinkCore` | Tároló és jogosultság, oldalsablonok, prezentációk, csomagok; a `ThinkRender`-t továbbadja (`@_exported import`) |
 | `ThinkNodes` | A futtatható szerver: útvonalak, közös szerkesztés, linkelőnézet, indítás, LAN-tanúsítvány |
 
-A `ThinkCore` deklarációi, amelyeket a szerver használ, `package` láthatóságúak; új, a szerverből is használt típus, függvény vagy tag is így kell. A struktúrák szintetizált memberwise inicializálója modulhatáron túl nem látszik, ezért ilyenkor explicit `package init` kell. A szerverréteg módosítása után a release build kb. 25 s, a `ThinkCore` módosítása után kb. 65 s.
+A `ThinkRender` és a `ThinkCore` deklarációi, amelyeket más modul használ, `package` láthatóságúak; új, a szerverből is használt típus, függvény vagy tag is így kell. A struktúrák szintetizált memberwise inicializálója modulhatáron túl nem látszik, ezért ilyenkor explicit `package init` kell. A szerverréteg módosítása után a release build kb. 25 s, a `ThinkCore` módosítása után kb. 65 s.
 
 ## Indítás
 
@@ -186,7 +187,7 @@ A vágólapról beillesztett YouTube-link (vagy egy doboz YouTube-linkje) a dobo
 
 ### Letöltött SVG és előnézet
 
-A letöltött `.svg`, a munkalap előnézete és a főoldali kártya képe ugyanaz a rajz, és a szerkesztő hű másolata: minden doboz tiszta SVG (`<text>`, `<rect>`, `<image>`), beágyazott HTML (`foreignObject`) és stíluslap nélkül (`server/Sources/ThinkCore/StaticBoxes.swift`). A táblázat és a CSV a szerkesztő oszlopszélességeivel, rácsával és cellastílusaival, „…”-os rövidítéssel, csak a dobozba eső (a mentett görgetés szerinti) sorokkal; a szöveg- és kódfájl a szerkesztő betűjével és kódszíneivel; a grafikon a `chart.js` szerveroldali párjával rajzolódik. A YouTube-videóra mutató linkes doboz bélyegképpel és lejátszás jellel kerül bele, és a videóra linkel. A hangdoboz a hang hosszát is mutatja („0:00 / 1:23”; a szerver a fájl fejlécéből olvassa: WAV, MP3, Ogg, FLAC, M4A, AAC). A letöltés önálló: a képek, ikonok és letölthető fájlok beágyazva. A betűszélességek a Macen használt rendszerbetűre (SF Pro) mérve; más rendszeren a rövidítés helye kicsit eltérhet. A megtekintő oldal a HTML-es dobozokat kapja. Részletek: [server/docs/node-types.md](server/docs/node-types.md) „Önálló SVG”.
+A letöltött `.svg`, a munkalap előnézete és a főoldali kártya képe ugyanaz a rajz, és a szerkesztő hű másolata: minden doboz tiszta SVG (`<text>`, `<rect>`, `<image>`), beágyazott HTML (`foreignObject`) és stíluslap nélkül (`server/Sources/ThinkRender/StaticBoxes.swift`). A táblázat és a CSV a szerkesztő oszlopszélességeivel, rácsával és cellastílusaival, „…”-os rövidítéssel, csak a dobozba eső (a mentett görgetés szerinti) sorokkal; a szöveg- és kódfájl a szerkesztő betűjével és kódszíneivel; a grafikon a `chart.js` szerveroldali párjával rajzolódik. A YouTube-videóra mutató linkes doboz bélyegképpel és lejátszás jellel kerül bele, és a videóra linkel. A hangdoboz a hang hosszát is mutatja („0:00 / 1:23”; a szerver a fájl fejlécéből olvassa: WAV, MP3, Ogg, FLAC, M4A, AAC). A letöltés önálló: a képek, ikonok és letölthető fájlok beágyazva. A betűszélességek a Macen használt rendszerbetűre (SF Pro) mérve; más rendszeren a rövidítés helye kicsit eltérhet. A megtekintő oldal a HTML-es dobozokat kapja. Részletek: [server/docs/node-types.md](server/docs/node-types.md) „Önálló SVG”.
 
 A szerkesztő bal alsó eszköztárán az **Animációk leállítása** minden folyamatos animációt megállít a vásznon (minimális terhelés), a **Díszítő háttér kikapcsolása** a téma díszítő háttereit (Liquid Glass fényei, a téma ismétlődő textúrái) rejti el. Mindkettőt a saját böngésző menti, a munkalapot nem érinti. A szerkesztőben a doboz- és vonalanimációk CSS-ből futnak, 20 lépés/mp-re korlátozva; a letölthető SVG önállóan működik, és ugyanezeket SMIL-lel tartalmazza (az időzítés nem kulcskocka-pontos, a látvány egyezik). Mérések és háttér: [server/docs/PERF.md](server/docs/PERF.md) „Üresjárat”.
 

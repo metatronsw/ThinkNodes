@@ -48,7 +48,7 @@ A 2-es sémájú munkalap megnyitáskor és importáláskor a 3-as objektummodel
 
 A letöltött `.svg`, a munkalap előnézete (`/api/preview`) és a főoldali kártya képe (librsvg → WebP) ugyanaz a rajz
 (`boardSVG`, `noteBase` nélkül). Benne minden doboz tiszta SVG: foreignObject, HTML és stíluslap nincs
-(`Sources/ThinkCore/StaticBoxes.swift`), így bármely SVG-olvasó (böngésző `<img>`-ként is, librsvg, Inkscape) a
+(`Sources/ThinkRender/StaticBoxes.swift`), így bármely SVG-olvasó (böngésző `<img>`-ként is, librsvg, Inkscape) a
 szerkesztővel egyezően rajzolja.
 
 - **Táblázat, CSV:** cellánként `<text>` a szerkesztő oszlopszélességeivel és sormagasságaival, rács, fejlécsáv, cellastílus
@@ -277,7 +277,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   mentett állapotot is.
 - **Megtekintő:** a szerver helyőrzőt ír (`.node-chart`, `data-chart`, `data-chart-source`), a `viewer.js` tölti be a modult
   és a fájlt, és rajzol. Az önálló SVG-ben (letöltés, előnézeti kép, főoldali kártya) a szerver rajzolja a `chart.js`
-  Swift-párjával (`Sources/ThinkCore/StaticBoxes.swift` `chartSVG`: ugyanaz a skála, tengely, jelmagyarázat és szín).
+  Swift-párjával (`Sources/ThinkRender/StaticBoxes.swift` `chartSVG`: ugyanaz a skála, tengely, jelmagyarázat és szín).
 - **Színek:** rögzített sorrendű kategóriaszínek, világos és sötét felületre külön lépcsővel; a szöveg a doboz szövegszíne.
 
 **Táblázat és CSV doboza:** 5 px-es lekerekítésű téglalap (mint a kép és az előnézet); a grafikoné a szokásos.
@@ -485,7 +485,7 @@ Minden hangfájl: .mp3, .wav, .ogg, .flac, .m4a, .aac, …
 ### YouTube-videó (külső link)
 
 Nincs külön típus: a külső linkes doboz, ha a cím YouTube-videó (youtube.com/watch?v=, youtu.be/, /shorts/, /embed/,
-/live/; felismerés: `Public/youtube.js` és `Sources/ThinkCore/YouTube.swift`, közös esetek: `Tests/Fixtures/youtube.json`).
+/live/; felismerés: `Public/youtube.js` és `Sources/ThinkRender/YouTube.swift`, közös esetek: `Tests/Fixtures/youtube.json`).
 
 - **Létrehozás:** vágólapról beillesztett (vagy behúzott) YouTube-cím 16:9-es (320 × 180) linkes dobozt ad; a Link gombbal
   bármely dobozra tehető YouTube-link.

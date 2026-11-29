@@ -233,6 +233,13 @@ A megtekintő most kimarad; a lap oldala a statikus előnézetet mutatja (lásd 
 - Vapor-független modul (`ThinkRender`): modell, geometria, szöveg-elrendezés, jelenetleírás → SVG-író. A `Rendering.swift`
   és a `StaticBoxes.swift` erre épül át; a kimenet a régivel összevetve (meglévő Swift-tesztek, képi összevetés).
 - Fordíthatóság a mostani eszközzel (Swift 5.9-es manifest a modulnak) ellenőrizve.
+- Állapot (2026-11-29): a `ThinkRender` modul kész és Vapor nélkül fordul (függőségei: `ThinkTable`, `ThinkHighlight`, `ThinkTrack`,
+  cmark-gfm): rajzmodell (`DrawingModel.swift`: a `Model.swift`-ből kiemelve, `WorksheetPath`-szal és az érvényesítéssel), témák,
+  `Rendering.swift`, `StaticBoxes.swift`, vázlat, markdown, linkek, dobozfajták. A szerver felé híd: `ThinkCore/RenderBridge.swift`
+  (`Content`-megfelelés, `RenderError` → HTTP-állapot), az oldalsablonok a `ThinkCore/Pages.swift`-ben maradtak. A rajzoló kimenete
+  a régi binárisével bájtra azonos (előnézet, export, doboz-rajz 5 lapon), mind a 199 Swift-teszt átmegy. **Nyitott:** a
+  jelenetleírás (rajzelemek) és az SVG-író szétválasztása – a rajzoló ma közvetlenül SVG-szöveget ír –, valamint a Swift 5.9-es
+  manifest / Xcode 15 alatti fordítás ellenőrzése (a modul a 6.0.3-as eszközzel fordul).
 
 ### 7. fázis – végső mérés és összehasonlítás
 

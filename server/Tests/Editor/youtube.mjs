@@ -1,5 +1,5 @@
 // YouTube-videó felismerése a linkből (Public/youtube.js) – a közös esetek (Tests/Fixtures/youtube.json) a Swift-párral
-// (Sources/ThinkCore/YouTube.swift, youtubeLinksMatchSharedFixtures) egyezően. Futtatás a server/ mappából: node Tests/Editor/youtube.mjs
+// (Sources/ThinkRender/YouTube.swift, youtubeLinksMatchSharedFixtures) egyezően. Futtatás a server/ mappából: node Tests/Editor/youtube.mjs
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync} from "node:fs";
 import {youtubeEmbedURL, youtubeID, youtubeThumbSize, youtubeThumbURL} from "../../Public/youtube.js";

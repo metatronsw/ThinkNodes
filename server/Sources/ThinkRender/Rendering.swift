@@ -1,7 +1,6 @@
 import Foundation
 import ThinkHighlight
 import ThinkTable
-import Vapor
 import cmark_gfm
 import cmark_gfm_extensions
 
@@ -52,7 +51,7 @@ package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> Str
 
 /// A GitHub-nézet elemzése (githubMarkdownHTML és a letöltött SVG githubMarkdownSVG-je közös): cmark-gfm a GFM-kiterjesztésekkel
 /// és lábjegyzettel; a `body` a dokumentum gyökerét, az elemzőt és a beállításokat kapja (a hívás után felszabadulnak).
-func gitHubDocument<T>(_ source: String, _ body: (UnsafeMutablePointer<cmark_node>, UnsafeMutablePointer<cmark_parser>, Int32) -> T) -> T? {
+package func gitHubDocument<T>(_ source: String, _ body: (UnsafeMutablePointer<cmark_node>, UnsafeMutablePointer<cmark_parser>, Int32) -> T) -> T? {
     cmark_gfm_core_extensions_ensure_registered()
     let options = CMARK_OPT_DEFAULT | CMARK_OPT_FOOTNOTES
     guard let parser = cmark_parser_new(options) else { return nil }
@@ -67,56 +66,6 @@ func gitHubDocument<T>(_ source: String, _ body: (UnsafeMutablePointer<cmark_nod
 }
 
 
-package func htmlPage(title: String, body: String, scripts: Bool = false, updates: PageUpdates.Subscription? = nil) -> Response {
-    let assets = scripts ? """
-        <script defer src="/vendor/vue.js"></script>
-        <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=128"></script>
-        """ : ""
-    let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
-    return response("""
-        <!doctype html>
-        <html lang="hu">
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>\(escaped(title)) · ThinkNodes</title>
-          \(live)
-          <link rel="stylesheet" href="/app.css?v=101">
-          <script defer src="/site-mode.js"></script>
-          \(assets)
-        </head>
-        <body>\(body)</body>
-        </html>
-        """, type: "text/html; charset=utf-8")
-}
-
-/// `Content-Disposition` letöltéshez; nem ASCII névnél tartalék név + UTF-8 név.
-package func attachmentDisposition(_ filename: String) -> String {
-    let encoded = filename.utf8.map { byte in
-        switch byte {
-        case 48...57, 65...90, 97...122, 45, 46, 95: String(UnicodeScalar(byte))
-        default: String(format: "%%%02X", byte)
-        }
-    }.joined()
-    let fallback = encoded.contains("%") ? "munkalap." + (filename.split(separator: ".").last.map(String.init) ?? "txt") : encoded
-    return "attachment; filename=\"\(fallback)\"; filename*=UTF-8''\(encoded)"
-}
-
-package func response(_ content: String, type: String, filename: String? = nil) -> Response {
-    var headers: HTTPHeaders = ["Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"]
-    headers.replaceOrAdd(name: "Content-Security-Policy",
-                         value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-    if let filename {
-        headers.replaceOrAdd(name: "Content-Disposition", value: attachmentDisposition(filename))
-    }
-    return Response(status: .ok, headers: headers, body: .init(string: content))
-}
-
-package func csrfInput(_ token: String) -> String {
-    "<input type=\"hidden\" name=\"csrf\" value=\"\(escaped(token))\">"
-}
-
 package func uiIcon(_ symbol: String) -> String {
     "<svg class=\"ui-icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\"><use href=\"/icons.svg#\(symbol)\"/></svg>"
 }
@@ -127,80 +76,6 @@ package func avatarSymbol(_ number: Int, color: String, classes: String = "avata
     "<svg class=\"\(classes)\" viewBox=\"0 0 24 24\" fill=\"\(color)\" aria-hidden=\"true\"><use href=\"/icons/avatar-\(number).svg#a\"/></svg>"
 }
 
-package let headerButtonClass = "button header-button"
-
-package func buttonLink(_ url: String, _ label: String, symbol: String, classes: String) -> String {
-    "<a class=\"\(classes)\" href=\"\(escaped(url))\">\(uiIcon(symbol))\(escaped(label))</a>"
-}
-
-package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false) -> String {
-    let parts = path?.split(separator: "/").map(String.init) ?? []
-    let base = editing ? "/edit/" : "/"
-    // Útvonal: munkalaponként egy gomb a mappa (könyvtár) nevével; a gombok ugyanabban a módban
-    // (szerkesztő vagy megtekintő) nyitják meg a munkalapot. Az aktuális munkalap nem link.
-    let crumb = parts.indices.map { i in
-        let name = parts[i].removingPercentEncoding ?? parts[i]
-        let separator = "<span class=\"crumb-sep\" aria-hidden=\"true\">›</span>"
-        // Szűk fejlécben (header-fit.js) a név helyett a sorszám látszik; a név a súgóban és az akadálymentes névben marad.
-        let label = "<span class=\"crumb-name\">\(escaped(name))</span><span class=\"crumb-number\" aria-hidden=\"true\">\(i + 1)</span>"
-        let named = "title=\"\(escaped(name))\" aria-label=\"\(escaped(name))\""
-        if i == parts.count - 1 {
-            return separator + "<span class=\"\(headerButtonClass) crumb\" aria-current=\"page\" \(named)>\(label)</span>"
-        }
-        return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped(base + parts[...i].joined(separator: "/")))\">\(label)</a>"
-    }.joined()
-    let parent = editing && parts.count > 1
-        ? "<a class=\"\(headerButtonClass)\" aria-label=\"Szülő munkalap\" title=\"Szülő munkalap\" href=\"/edit/\(parts.dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>"
-        : ""
-    let session: String
-    if let user, let csrf {
-        let logout = (user.role != .admin || showAdminLogout) ? "<button class=\"\(headerButtonClass)\" type=\"submit\" aria-label=\"Kijelentkezés\" title=\"Kijelentkezés\">\(uiIcon("logout"))</button>" : ""
-        session = """
-            <form method="post" action="/logout" class="account">
-              \(csrfInput(csrf))
-              \(isTesterName(user.name) ? buttonLink("/login", "Bejelentkezés", symbol: "login", classes: headerButtonClass) : "")
-              \(user.role == .admin && user.name.lowercased() == "admin" ? "" : "<span>\(escaped(user.name))</span>")\(logout)
-            </form>
-            """
-    } else {
-        session = buttonLink("/login" + (path.map { "?next=/\($0)" } ?? ""), "Bejelentkezés", symbol: "login", classes: headerButtonClass)
-    }
-    let tag = path == nil ? "header" : "div"
-    // Admin gomb; jelvény mutatja, hány adminisztrátori jelzés (AdminMessage) vár, pl. új hozzáférés-kérelem.
-    let waiting = user?.adminMessages ?? 0
-    let badge = waiting > 0 ? "<span class=\"admin-badge\" title=\"\(waiting) elintézendő jelzés\"><span class=\"visually-hidden\">, </span>\(waiting > 99 ? "99+" : String(waiting))<span class=\"visually-hidden\"> elintézendő jelzés</span></span>" : ""
-    let admin = user?.role == .admin
-        ? "<a class=\"\(headerButtonClass) admin-link\" href=\"/admin\(waiting > 0 ? "#admin-messages" : "")\">\(uiIcon("settings"))Admin\(badge)</a>" : ""
-    // Névtér-azonosító (Public/ui-names.js): csak bejelentkezett adminoknak.
-    let names = user?.role == .admin ? """
-        <button type="button" class="\(headerButtonClass) ui-names-toggle" data-ui-names aria-pressed="false" aria-label="Névtér-azonosító" title="Névtér-azonosító: az elemek neve és class-a">\(uiIcon("namespace"))</button><script defer src="/ui-names.js?v=2"></script>
-        """ : ""
-    let appearanceActions = """
-        <div class="header-appearance">
-          <button type="button" class="\(headerButtonClass)" data-site-mode-picker data-mode="auto" aria-label="Megjelenés: automatikus">\(uiIcon("display-auto"))</button>
-          \(names)\(admin)
-        </div>
-        """
-    let navigationClass = path == nil ? "site-header" : "worksheet-nav"
-    // Projektnapló: minden munkalap fejlécében, a projekt naplójára mutat.
-    // A `from` a napló „Vissza” gombjáé: oda tér vissza (szerkesztő vagy megtekintő, az aktuális munkalap).
-    let from = path.map { "?from=" + encodeQuery(base + $0) } ?? ""
-    // Az élő számláló (Public/log-badge.js) csak bejelentkezve: új bejegyzések · ebből neki szól.
-    let live = user != nil && csrf != nil
-    let log = parts.first.map { project in
-        let name = project.removingPercentEncoding ?? project
-        let badge = live ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(name))\" hidden></span>" : ""
-        return "<a class=\"\(headerButtonClass) log-link\" href=\"/\(escaped(project))/log\(from)\" title=\"A projekt Logja\" aria-label=\"Log\">\(uiIcon("list"))\(badge)</a>"
-    } ?? (live ? "<span class=\"\(headerButtonClass) log-link log-total\" data-log-total hidden title=\"Új bejegyzések a projektek Logjában\">\(uiIcon("list"))<span class=\"log-badge\"></span></span>" : "")
-    let logScript = live ? "<script type=\"module\" src=\"/log-badge.js?v=2\"></script>" : ""
-    return """
-        <\(tag) class="\(navigationClass)"><div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
-          <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
-          \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(log)\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=3"></script>\(logScript)
-        """
-}
-
 /// URL-lekérdezés értéke: minden nem alfanumerikus karakter százalékkódolva.
 package func encodeQuery(_ value: String) -> String {
     value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
@@ -208,7 +83,7 @@ package func encodeQuery(_ value: String) -> String {
 
 /// SVG-szám három tizedesjeggyel. A `String(format:locale:)` minden hívásnál ICU-számformázót hozott létre
 /// (a megtekintő oldal renderelési idejének jelentős része, docs/PLAN.md A1); a C `vsnprintf` ugyanazt a `%.3f` kimenetet adja.
-func number(_ value: Double) -> String {
+package func number(_ value: Double) -> String {
     var buffer = [CChar](repeating: 0, count: 48)
     let length = withVaList([value]) { vsnprintf(&buffer, buffer.count, "%.3f", $0) }
     guard length > 0, length < buffer.count else { return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value) }
@@ -222,7 +97,7 @@ func number(_ value: Double) -> String {
 
 private extension Shape {
     // Clockwise vertices relative to the center, in units of half-width and half-height.
-    var vertices: [(x: Double, y: Double)] {
+    package var vertices: [(x: Double, y: Double)] {
         switch self {
         case .diamond: [(0, -1), (1, 0), (0, 1), (-1, 0)]
         case .triangle: [(0, -1), (1, 1), (-1, 1)]
@@ -233,7 +108,7 @@ private extension Shape {
         }
     }
 
-    var labelRatios: (width: Double, height: Double, link: Double) {
+    package var labelRatios: (width: Double, height: Double, link: Double) {
         switch self {
         case .diamond: (0.50, 0.47, 0.45)
         case .ellipse: (0.72, 0.72, 0.70)
@@ -330,44 +205,44 @@ private func roundedWireCorners(_ vertices: [Point], wide: Bool) -> [(entry: Poi
 
 private struct IdeaLabelLine {
     package var text: String
-    let size: Double
-    let weight: Int
-    let color: String
-    var runs: [MarkdownRun] = []
-    var gap: Double = 0
-    var justify = false
-    var wrapped = false
-    var indent: Double = 0
-    var code = false
+    package let size: Double
+    package let weight: Int
+    package let color: String
+    package var runs: [MarkdownRun] = []
+    package var gap: Double = 0
+    package var justify = false
+    package var wrapped = false
+    package var indent: Double = 0
+    package var code = false
     /// Becsült sorszélesség (a tördelés mérte).
-    var width: Double = 0
+    package var width: Double = 0
     /// Körbefuttatott sor helye a címketerület bal széléhez mérve (nil = a teljes szélesség).
-    var slotX: Double?
-    var slotWidth: Double?
+    package var slotX: Double?
+    package var slotWidth: Double?
 
-    var step: Double { size * 1.25 + gap }
+    package var step: Double { size * 1.25 + gap }
 }
 
 private struct IdeaDrawing {
     package var node: Idea
-    let labelWidth: Double
-    var iconSpace: Double = 0
-    var previewSpace: Double = 0
-    var available: Double = 0
-    var overflow = false
+    package let labelWidth: Double
+    package var iconSpace: Double = 0
+    package var previewSpace: Double = 0
+    package var available: Double = 0
+    package var overflow = false
     /// A szöveg kikerüli a konténer gyermekdobozait: felülről folyik, a függőleges igazítás nem hat.
-    var flow = false
+    package var flow = false
     /// Körbefuttatásnál a szöveg kezdete a címketerület tetejétől (a függőleges igazításból).
-    var flowStart: Double = 0
-    let lines: [IdeaLabelLine]
-    var extentX: Double = 0
-    var extentY: Double = 0
+    package var flowStart: Double = 0
+    package let lines: [IdeaLabelLine]
+    package var extentX: Double = 0
+    package var extentY: Double = 0
     /// Markdown forrásnézet (sourceLabelLines): a sorok ezek, a `lines` üres.
-    var source: SourceLabel? = nil
+    package var source: SourceLabel? = nil
 }
 
 /// Becsült betűszélesség em-ben, kalibrált értékek kis ráhagyással (geometry.js letterWidth párja; pontosan egyezniük kell).
-func letterWidth(_ letter: Character, monospace: Bool = false) -> Double {
+package func letterWidth(_ letter: Character, monospace: Bool = false) -> Double {
     if monospace { return 0.62 }
     if letter == " " { return 0.28 }
     if letter == "…" { return 0.85 }
@@ -384,16 +259,16 @@ func letterWidth(_ letter: Character, monospace: Bool = false) -> Double {
 private let boldFactor = 1.07
 
 /// A téma betűcsaládja rögzített szélességű-e (geometry.js isMonospaceFont).
-func isMonospaceFont(_ family: String) -> Bool {
+package func isMonospaceFont(_ family: String) -> Bool {
     let first = (family.split(separator: ",").first.map(String.init) ?? family).lowercased()
     return ["mono", "menlo", "courier", "consolas"].contains { first.contains($0) }
 }
 
-func letterMeasure(size: Double, bold: Bool, monospace: Bool) -> (Character, MarkdownFormat?) -> Double {
+package func letterMeasure(size: Double, bold: Bool, monospace: Bool) -> (Character, MarkdownFormat?) -> Double {
     { letter, format in letterWidth(letter, monospace: monospace || format?.code == true) * size * (bold || format?.bold == true ? boldFactor : 1) }
 }
 
-func textWidth(_ value: String, size: Double) -> Double {
+package func textWidth(_ value: String, size: Double) -> Double {
     let measure = letterMeasure(size: size, bold: false, monospace: false)
     var width = 0.0
     for letter in value { width += measure(letter, nil) }
@@ -401,12 +276,12 @@ func textWidth(_ value: String, size: Double) -> Double {
 }
 
 /// A doboz nevének betűmérete, sormagassága és távolsága a doboztól (geometry.js nameStyle).
-let nameFontSize = 13.0, nameLineHeight = 17.0, nameGap = 4.0
+package let nameFontSize = 13.0, nameLineHeight = 17.0, nameGap = 4.0
 
 /// A doboz neve a doboz fölött (geometry.js nameLayout párja; pontosan egyezniük kell): félkövér, a doboz szélességére
 /// (8 képpont ráhagyással) tördelve. Struktúra-konténernél utána halvány jel: `[]` tömb, `{}` objektum.
 /// Előtte halvány jel is állhat (`nameNote`, pl. Swift-forrásnál `let` / `var` / `ƒ`).
-func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marker: String?, note: String?)? {
+package func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marker: String?, note: String?)? {
     guard node.type == "box" else { return nil }
     let name = (node.boxName ?? "").trimmingCharacters(in: .whitespaces)
     let noteText = (node.nameNote ?? "").trimmingCharacters(in: .whitespaces)
@@ -443,7 +318,7 @@ private func nameSVG(_ node: Idea) -> String {
 }
 
 /// Egysoros felirat (link, fájlnév, címke): ha nem fér el, „…”-tal rövidül (geometry.js fitCaption).
-func fitCaption(_ text: String, size: Double, available: Double) -> String {
+package func fitCaption(_ text: String, size: Double, available: Double) -> String {
     if textWidth(text, size: size) <= available { return text }
     let line = IdeaLabelLine(text: text, size: size, weight: 400, color: "")
     return shortenLine(line, width: available, measure: letterMeasure(size: size, bold: false, monospace: false)).text
@@ -475,7 +350,7 @@ private func shortenLine(_ line: IdeaLabelLine, width: Double, measure: (Charact
 }
 
 /// Címsor mérete az alapméret arányában (docs/node-types.md, Text képesség).
-func headingScale(_ level: Int?) -> Double {
+package func headingScale(_ level: Int?) -> Double {
     switch level ?? 3 {
     case 1: 1.6
     case 2: 1.3
@@ -484,7 +359,7 @@ func headingScale(_ level: Int?) -> Double {
 }
 
 /// A link rövid felirata a dobozon: domain, munkalap-útvonal vagy .web mappa neve.
-func linkCaption(_ link: NodeLink) -> String {
+package func linkCaption(_ link: NodeLink) -> String {
     switch link.kind {
     case .url: URLComponents(string: link.target)?.host ?? link.target
     case .sheet: link.target
@@ -493,11 +368,12 @@ func linkCaption(_ link: NodeLink) -> String {
 }
 
 /// A konténer szövegét kikerülendő gyermekdoboz: közepe a konténer közepéhez mérve, és a mérete.
-struct TextObstacle {
-    var x: Double
-    var y: Double
-    var width: Double
-    var height: Double
+package struct TextObstacle {
+    package var x: Double
+    package var y: Double
+    package var width: Double
+    package var height: Double
+    package init(x: Double, y: Double, width: Double, height: Double) { self.x = x; self.y = y; self.width = width; self.height = height }
 }
 
 /// Körbefuttatott szöveg egy sorának helye (geometry.js textSlot párja; pontosan egyezniük kell).
@@ -674,19 +550,19 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
 }
 
 /// Markdown forrásnézet sora: a szakaszok a színezés fajtájával (`nil` = a doboz szövegszíne).
-struct SourceLabelLine {
-    var text: String
-    var runs: [(text: String, kind: CodeTokenKind?)]
-    var x: Double
-    var y: Double
+package struct SourceLabelLine {
+    package var text: String
+    package var runs: [(text: String, kind: CodeTokenKind?)]
+    package var x: Double
+    package var y: Double
 }
 
-struct SourceLabel {
-    var lines: [SourceLabelLine]
-    var size: Double
-    var overflow: Bool
-    var labelWidth: Double
-    var labelHeight: Double
+package struct SourceLabel {
+    package var lines: [SourceLabelLine]
+    package var size: Double
+    package var overflow: Bool
+    package var labelWidth: Double
+    package var labelHeight: Double
 }
 
 /// A doboz szövege forrásnézetben (docs/markdown-motor-terv.md 2. lépés; geometry.js sourceLabelLayout és editLabelLayout
@@ -695,7 +571,7 @@ struct SourceLabel {
 /// és a függőleges igazítás ugyanúgy hat, mint szerkesztéskor. `nil`: a doboz nem szöveges (előnézettel kitöltött link).
 /// Jelenleg kikapcsolva: a forrásnézet csak a felhasználó saját szerkesztőjében látszik, a megtekintő, az előnézet és a
 /// letöltött SVG mindig formázott (renderWorksheetCanvas `markdownSource`, alapból ki; a szerver nem kapcsolja be).
-func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> SourceLabel? {
+package func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> SourceLabel? {
     guard node.type == "box", !node.fillsWithPreview else { return nil }
     let all = Array(node.text.unicodeScalars)
     let newline = Unicode.Scalar(10)
@@ -838,7 +714,7 @@ func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> SourceLabel? {
 }
 
 /// Egységes vászon-osztálynév: `node is-<típus>` (+ `has-children` konténernél). Az editor.js `nodeClasses` ugyanezt adja.
-func nodeClasses(_ node: Idea, hasChildren: Bool = false) -> String {
+package func nodeClasses(_ node: Idea, hasChildren: Bool = false) -> String {
     var classes = "node is-" + node.type
     if node.root != node.type { classes += " is-" + node.root }
     if node.link != nil { classes += " has-link" }
@@ -847,7 +723,7 @@ func nodeClasses(_ node: Idea, hasChildren: Bool = false) -> String {
     return classes
 }
 
-func needsTextTooltip(_ node: Idea, overflow: @autoclosure () -> Bool) -> Bool {
+package func needsTextTooltip(_ node: Idea, overflow: @autoclosure () -> Bool) -> Bool {
     if node.hasComment { return commentCollapsed(node) }
     return node.isBox && !node.text.isEmpty && overflow()
 }
@@ -856,11 +732,11 @@ extension Idea {
     /// Megjegyzés a doboz alatt: fájldoboz és előnézetes link-doboz (a `text` mező).
     package var hasComment: Bool { file != nil || type == "preview" || type == "chart" }
     /// Táblázat és CSV: 5 px-es lekerekítésű téglalap; a grafikon adatforrása lehet.
-    var isGrid: Bool { type == "table" || type == "csv" }
+    package var isGrid: Bool { type == "table" || type == "csv" }
 }
 
 /// Összecsukott (elrejtett) megjegyzés, amelynek több sora van: a teljes szöveg buboréksúgóban.
-func commentCollapsed(_ node: Idea) -> Bool {
+package func commentCollapsed(_ node: Idea) -> Bool {
     node.hideText == true && commentLines(node.text).count > 1
 }
 
@@ -869,13 +745,13 @@ private func commentLines(_ text: String) -> [String] {
 }
 
 /// A doboz alatt látható megjegyzés: sima szöveg, minden sora; összecsukva az első sor és alatta „…”.
-func visibleComment(_ node: Idea) -> String {
+package func visibleComment(_ node: Idea) -> String {
     let lines = commentLines(node.text)
     guard node.hideText == true, lines.count > 1 else { return lines.joined(separator: "\n") }
     return lines[0] + "\n…"
 }
 
-func needsTextTooltip(_ node: Idea) -> Bool {
+package func needsTextTooltip(_ node: Idea) -> Bool {
     needsTextTooltip(node, overflow: ideaDrawing(node).overflow)
 }
 
@@ -1040,10 +916,10 @@ private func sketchedBox(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> Boo
 
 /// A legkisebb elfogadott kontraszt (WCAG-arány) a doboz szövege és a felülete között; alatta a szöveg a téma
 /// tintájának jobban olvasható változatát kapja (editor.js boxInk).
-let minimumTextContrast = 3.0
+package let minimumTextContrast = 3.0
 
 /// `#rrggbb` relatív fénysűrűsége (WCAG); más alakú színnél nil.
-func relativeLuminance(_ color: String) -> Double? {
+package func relativeLuminance(_ color: String) -> Double? {
     guard color.count == 7, color.hasPrefix("#"), let value = Int(color.dropFirst(), radix: 16) else { return nil }
     return [(value >> 16) & 255, (value >> 8) & 255, value & 255].enumerated().reduce(0.0) { sum, item in
         let srgb = Double(item.element) / 255
@@ -1052,13 +928,13 @@ func relativeLuminance(_ color: String) -> Double? {
     }
 }
 
-func contrastRatio(_ first: String, _ second: String) -> Double? {
+package func contrastRatio(_ first: String, _ second: String) -> Double? {
     guard let a = relativeLuminance(first), let b = relativeLuminance(second) else { return nil }
     return (max(a, b) + 0.05) / (min(a, b) + 0.05)
 }
 
 /// `top` szín `alpha` átlátszatlansággal `bottom` fölött (mindkettő `#rrggbb`).
-func blendedColor(_ top: String, over bottom: String, alpha: Double) -> String? {
+package func blendedColor(_ top: String, over bottom: String, alpha: Double) -> String? {
     guard top.count == 7, bottom.count == 7, let a = Int(top.dropFirst(), radix: 16), let b = Int(bottom.dropFirst(), radix: 16) else { return nil }
     return "#" + [16, 8, 0].map { shift in
         let channel = Double((a >> shift) & 255) * alpha + Double((b >> shift) & 255) * (1 - alpha)
@@ -1067,7 +943,7 @@ func blendedColor(_ top: String, over bottom: String, alpha: Double) -> String? 
 }
 
 /// A doboz kitöltésének átlátszatlansága a téma szerint (boxSurface, sketchSurface; editor.js boxFillOpacity).
-func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> Double {
+package func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> Double {
     let mode = node.resolvedBackgroundMode
     if mode == .canvas { return 1 }
     if sketchedBox(node, graphics) {
@@ -1084,7 +960,7 @@ func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> Double {
 /// a vászon fölött, a téma átlátszatlanságával) `minimumTextContrast` alatt van, a jelöltek (a téma tintájának nappali
 /// és esti változata) közül a jobban olvasható. Csak a dobozon álló szövegre: sima doboz, előnézeti kép nélkül,
 /// kitöltött háttérrel. A konténerbe tett doboz alatt is a vászon színével számol. nil: nem kell változtatni.
-func labelInk(_ node: Idea, background: String, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
+package func labelInk(_ node: Idea, background: String, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
     guard node.type == "box", !node.fillsWithPreview, [.solid, .translucent, .canvas].contains(node.resolvedBackgroundMode) else { return nil }
     let surface = node.resolvedBackgroundMode == .canvas ? background
         : blendedColor(node.fill, over: background, alpha: boxFillOpacity(node, graphics)) ?? node.fill
@@ -1167,7 +1043,7 @@ private func canvasCopy(_ node: Idea, geometry: String) -> String {
 /// Szöveges képernyő (terminal) belső kerete egyetlen path-ként, a doboz szélétől beljebb (editor.js terminalFrame):
 /// lekerekített doboz: egy vonal kerek sarkokkal (╭─╮), a doboz szögletes marad; téglalap: dupla vonal (╔═╗); ellipszis és
 /// sokszög: dupla vonal a forma beljebb tolt másával (a sokszög oldalai párhuzamosan, egyforma távolságra).
-func terminalFrame(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String {
+package func terminalFrame(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String {
     let x = node.width / 2, y = node.height / 2, outer = min(5, x / 4, y / 4), inner = outer + min(4, x / 6, y / 6)
     switch node.shape {
     case .rounded:
@@ -1190,7 +1066,7 @@ func terminalFrame(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String {
 
 /// Konvex, a középpontot (0, 0) tartalmazó sokszög befelé tolt mása: minden oldal `distance` távolságra, párhuzamosan
 /// (editor.js insetPolygon).
-func insetPolygon(_ points: [(x: Double, y: Double)], _ distance: Double) -> [(x: Double, y: Double)] {
+package func insetPolygon(_ points: [(x: Double, y: Double)], _ distance: Double) -> [(x: Double, y: Double)] {
     let lines = points.indices.map { i -> (px: Double, py: Double, ex: Double, ey: Double) in
         let p = points[i], q = points[(i + 1) % points.count], ex = q.x - p.x, ey = q.y - p.y
         let length = max(hypot(ex, ey), 1e-9)
@@ -1268,7 +1144,7 @@ private func linkMarker(_ link: NodeLink, node: Idea, bottom: Double, width: Dou
 }
 
 /// A YouTube-doboz lejátszás jele: sötét, áttetsző kör fehér háromszöggel a doboz közepén (editor.js renderVideoControl).
-func videoPlayMark(width: Double, height: Double) -> String {
+package func videoPlayMark(width: Double, height: Double) -> String {
     let r = min(34, max(14, min(width, height) * 0.16))
     let a = r * 0.42
     return "<g class=\"video-play\" pointer-events=\"none\"><circle r=\"\(number(r))\" fill=\"#000\" fill-opacity=\".6\"/><path d=\"M\(number(-a * 0.7)) \(number(-a))L\(number(a * 1.05)) 0L\(number(-a * 0.7)) \(number(a))Z\" fill=\"#fff\"/></g>"
@@ -1366,7 +1242,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.
             let clip = "web-clip-" + node.id
             let url = node.link?.kind != .web ? url
-                : url + (WebScreenshot.boxSize(width: width, height: height).map { "?w=\($0.width)&h=\($0.height)" } ?? "") + (node.staticPreview == true ? "&live=0" : "")
+                : url + (webPreviewBoxSize(width: width, height: height).map { "?w=\($0.width)&h=\($0.height)" } ?? "") + (node.staticPreview == true ? "&live=0" : "")
             return "<clipPath id=\"\(escaped(clip))\"><\(geometry)/></clipPath><image class=\"node-link-preview node-site-preview\" href=\"\(escaped(url))\" x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(max(1, width)))\" height=\"\(number(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(escaped(clip)))\" pointer-events=\"none\"/>"
         }
         let top = -y * inset + 6, previewHeight = drawing.previewSpace - 6
@@ -1477,7 +1353,7 @@ private func wireAnimation(_ edge: Connection, from: Point, to: Point, path: Str
 package let csvPreviewRows = 1000, csvPreviewColumns = 60
 
 /// Egyszerű CSV/TSV feldolgozás a táblázatnézethez (idézőjeles mezők, legfeljebb csvPreviewRows × csvPreviewColumns).
-func parseCSV(_ source: String, separator: Character = ",") -> [[String]] {
+package func parseCSV(_ source: String, separator: Character = ",") -> [[String]] {
     var rows: [[String]] = [], row: [String] = [], field = "", quoted = false
     var iterator = source.makeIterator()
     while let character = iterator.next(), rows.count < csvPreviewRows {
@@ -1517,17 +1393,17 @@ package func highlightedCode(_ text: String, ext: String) -> String? {
 package let filePreviewLimit = 200_000
 
 /// Táblázat dobozok kész HTML-je a `.tntable` fájl szövege szerint (a legutóbb használt néhány táblázat).
-final class RenderedTables: @unchecked Sendable {
-    static let shared = RenderedTables()
+package final class RenderedTables: @unchecked Sendable {
+    package static let shared = RenderedTables()
     /// Színezett kódfájlok (highlightedCode): külön tár, hogy a táblázatokat ne szorítsa ki.
-    static let code = RenderedTables()
+    package static let code = RenderedTables()
     private let lock = NSLock()
     private var entries: [String: String] = [:]
     private var order: [String] = []      // a legrégebben használt elöl
     private var bytes = 0
     private let maximumEntries = 32, maximumBytes = 48 * 1024 * 1024
 
-    func html(for text: String, render: () -> String) -> String {
+    package func html(for text: String, render: () -> String) -> String {
         lock.lock()
         if let known = entries[text] {
             if let index = order.firstIndex(of: text) { order.append(order.remove(at: index)) }
@@ -1553,7 +1429,7 @@ final class RenderedTables: @unchecked Sendable {
 
 /// Szövegfájl tartalmának HTML-je a vásznon: `.md` formázva, `code` egyenközű, `csv` táblázat, egyéb egyszerű szöveg.
 /// `markdownSource`: a `.md` forrásnézetben (színezett, egyenközű nyers szöveg; docs/markdown-motor-terv.md 2. lépés; kikapcsolva).
-func fileTextHTML(_ node: Idea, text: String?, markdownSource: Bool = false) -> String {
+package func fileTextHTML(_ node: Idea, text: String?, markdownSource: Bool = false) -> String {
     guard let text else { return "<p class=\"muted\">…</p>" }
     let preview = String(text.prefix(filePreviewLimit))
     let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
@@ -1587,7 +1463,7 @@ func fileTextHTML(_ node: Idea, text: String?, markdownSource: Bool = false) -> 
 }
 
 /// A fájl tartalmának címe. Közös fájl a projekt másik lapjáról: a tulajdonos lap címén töltődik be.
-func attachmentAddress(_ file: CanvasFile, base: String) -> String {
+package func attachmentAddress(_ file: CanvasFile, base: String) -> String {
     var fileBase = base
     if let source = file.source {
         let project: String = base.split(separator: "/").first.map(String.init) ?? ""
@@ -1627,7 +1503,7 @@ private func chartBox(_ node: Idea, source: Idea?, sourceText: String?, base: St
 /// Összecsukott konténer (`collapsed`, struktúra-konténer) nézete: a leszármazottai kimaradnak, a rájuk mutató vonalak a
 /// legközelebbi látható ősre (az összecsukott konténerre) futnak; ha egy vonal mindkét vége ugyanoda kerülne, kimarad
 /// (editor.js hiddenNodes, displayEdge).
-func collapsedView(_ board: Worksheet) -> Worksheet {
+package func collapsedView(_ board: Worksheet) -> Worksheet {
     let collapsed = board.nodes.filter { $0.collapsed == true }.map(\.id)
     guard !collapsed.isEmpty else { return board }
     var children: [String: [String]] = [:]
@@ -1660,7 +1536,7 @@ func collapsedView(_ board: Worksheet) -> Worksheet {
 /// Adatvonal: táblázatot (vagy CSV-t) és grafikont, illetve struktúra-forrást (.json) és struktúra-konténert összekötő
 /// vonal. Nem tárolt tulajdonság, a két végpont adja; nyíl helyett a két végén félkorong áll (geometry.js isDataLink,
 /// plugTransform).
-func isDataLink(_ edge: Connection, nodes: [String: Idea]) -> Bool {
+package func isDataLink(_ edge: Connection, nodes: [String: Idea]) -> Bool {
     guard let a = edge.source.flatMap({ nodes[$0] }), let b = edge.target.node.flatMap({ nodes[$0] }) else { return false }
     return (a.type == "chart" && b.isGrid) || (b.type == "chart" && a.isGrid)
         || (a.structure != nil && b.isStructureSource) || (b.structure != nil && a.isStructureSource)
@@ -1685,7 +1561,7 @@ private func plugMarkup(_ end: String, node: Idea, tip: Point, width: Double, co
 
 /// CSV → mezők soronként, pontosan úgy, mint a szerkesztő (table-csv.js parseCSVRows): a záró üres sorok is sorok, csak a
 /// fájl végi sorvég nem nyit újat. (A TableCSV.rows az importhoz a záró üres sorokat elhagyja, ezért itt nem az kell.)
-func csvEditorRows(_ text: String, separator: Character) -> [[String]] {
+package func csvEditorRows(_ text: String, separator: Character) -> [[String]] {
     var rows: [[String]] = [], row: [String] = [], field = "", quoted = false, wasQuoted = false
     var characters = Array(text)[...]
     while let character = characters.popFirst() {
@@ -1707,7 +1583,7 @@ func csvEditorRows(_ text: String, separator: Character) -> [[String]] {
 /// A CSV táblázatdokumentuma (editor.js csvDocument párja): szöveges cellák formázás nélkül, alaprács, egy fejlécsor, az
 /// oszlopszélesség az első 300 sor leghosszabb mezője (13 px-es betűvel mérve, +20, 48 és 420 között). A szerkesztő ezt
 /// szerkeszti, és ezzel rajzolja a „Tartalom a dobozhoz” nézetet; nil, ha a CSV nagyobb a táblázat korlátainál.
-func csvGridDocument(_ text: String, ext: String) -> TableDocument? {
+package func csvGridDocument(_ text: String, ext: String) -> TableDocument? {
     let rows = csvEditorRows(text, separator: TableCSV.detectSeparator(text, ext: ext))
     let cols = max(1, rows.map(\.count).max() ?? 0)
     guard rows.count <= TableLimits.maxRows, cols <= TableLimits.maxCols else { return nil }

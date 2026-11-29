@@ -1,4 +1,4 @@
-// Szabadkézi rajz (Public/sketch.js) – a szerkesztő és a szerver (Sources/ThinkCore/Sketch.swift) ugyanazt a remegő
+// Szabadkézi rajz (Public/sketch.js) – a szerkesztő és a szerver (Sources/ThinkRender/Sketch.swift) ugyanazt a remegő
 // rajzot adja. Az elvárt eredmény: Tests/Fixtures/sketch.json; a Swift-teszt (sketchMatchesSharedFixtures) ugyanezt
 // olvassa. Új eset vagy szándékos algoritmusváltozás után: node Tests/Editor/sketch.mjs --write
 import {assert, passed} from "./soft-assert.mjs";

@@ -28,7 +28,7 @@ Sorrend:
 
 | Rész | Hol | Mit csinál |
 |---|---|---|
-| Doboz szövege, megjelenítés | `Public/canvas-markdown.js` (commonmark.js 0.29) és `Sources/ThinkCore/CanvasMarkdown.swift` (cmark-gfm) | blokkokra bontja (body, heading, code, quote; futamok: félkövér, dőlt, kód, link); a rajzolás saját tördeléssel megy (`geometry.js labelLayout`, körbefuttatás a gyermekdobozok körül). Közös tesztkészlet: `Tests/Fixtures/canvas-markdown.json` |
+| Doboz szövege, megjelenítés | `Public/canvas-markdown.js` (commonmark.js 0.29) és `Sources/ThinkRender/CanvasMarkdown.swift` (cmark-gfm) | blokkokra bontja (body, heading, code, quote; futamok: félkövér, dőlt, kód, link); a rajzolás saját tördeléssel megy (`geometry.js labelLayout`, körbefuttatás a gyermekdobozok körül). Közös tesztkészlet: `Tests/Fixtures/canvas-markdown.json` |
 | .md fájldoboz, megjelenítés | `Rendering.swift markdownHTML(exactLines:)` | cmark-gfm HTML, **GFM-kiterjesztések nélkül** (`CMARK_OPT_DEFAULT`), `.md-lines` stílus |
 | Szerkesztés a dobozon | `editor.js` `codeEdit`, `renderTextEditor` | egyetlen réteg: a megjelenített `<pre contenteditable="plaintext-only">` maga szerkeszthető; minden bevitelt a `beforeinput` fog el, a szöveget a kód írja át és rajzolja újra. Doboz szövegénél és .md fájlnál ma **nyers, színezetlen** szöveg, a megjelenítés betűjével és tördelésével (a sorok nem mozdulnak) |
 | Kódszínezés | `Sources/ThinkHighlight/` és `Public/highlight/` (JSON, CSS, JS, Swift, HTML) | saját, könnyű, nem nyelvtani elemző; `hl-*` CSS-osztályok; Swift és JS pár közös tesztkészlettel (`Tests/Fixtures/highlight.json`). A kódfájl szerkesztése **már most színezett**, ugyanabban az elemben |

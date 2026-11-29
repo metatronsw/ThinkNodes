@@ -1,0 +1,897 @@
+import Foundation
+import ThinkTable
+import ThinkTrack
+
+// A rajzmodell (docs/render-plan.md 6. pont): a munkalap, a dobozok és a vonalak adatai, az útvonal és az érvényesítés –
+// Vapor nélkül, hogy a szerver és később a natív (iOS) kliens ugyanebből rajzoljon. A szerveroldali kiegészítések
+// (Content-megfelelés, a hibák HTTP-állapota) a ThinkCore-ban vannak (RenderBridge.swift).
+
+/// A rajzmodell és a rajzolás hibája. A szerver HTTP-hibává alakítja (ThinkCore: `RenderError: AbortError`).
+package struct RenderError: Error, Sendable {
+    package enum Kind: Sendable { case invalid, notFound, tooLarge }
+    package let kind: Kind
+    package let reason: String
+    package init(_ kind: Kind, reason: String = "") { self.kind = kind; self.reason = reason }
+}
+
+package struct Point: Codable, Equatable, Sendable {
+    package var x: Double
+    package var y: Double
+
+    package var isValid: Bool {
+        x.isFinite && y.isFinite && abs(x) <= 100_000 && abs(y) <= 100_000
+    }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(x: Double, y: Double) {
+        self.x = x; self.y = y
+    }
+}
+
+package func automaticBorder(_ fill: String) -> String {
+    guard let rgb = Int(fill.dropFirst(), radix: 16) else { return "#526982" }
+    // Kézi hex-írás: a String(format:) dobozonként, sokszor hívva drága volt.
+    let digits = Array("0123456789abcdef")
+    var result = "#"
+    for channel in [(rgb >> 16) * 2 / 3, ((rgb >> 8) & 255) * 2 / 3, (rgb & 255) * 2 / 3] {
+        result.append(digits[channel >> 4]); result.append(digits[channel & 15])
+    }
+    return result
+}
+
+package enum Shape: String, Codable, Sendable {
+    case rounded, rectangle, ellipse, diamond
+    case triangle, pentagon, hexagon, parallelogram
+}
+
+package enum LabelAlignment: String, Codable, Sendable {
+    case left, center, right
+}
+
+package enum VerticalAlignment: String, Codable, Sendable { case top, middle, bottom }
+
+/// Objektum hivatkozása (`link` képesség): külső cím, munkalap vagy .web mappa.
+package enum NodeLinkKind: String, Codable, Sendable { case url, sheet, web }
+
+package struct NodeLink: Codable, Equatable, Sendable {
+    package var kind: NodeLinkKind
+    package var target: String
+
+    package var worksheetLink: WorksheetLink? { kind == .web ? nil : WorksheetLink(target) }
+    package var webReference: WebPresentationReference? { kind == .web ? try? WebPresentationReference(target) : nil }
+
+    package var isValid: Bool {
+        switch (kind, WorksheetLink(target)) {
+        case (.url, .website?), (.sheet, .worksheet?): true
+        case (.web, _): webReference != nil
+        default: false
+        }
+    }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(kind: NodeLinkKind, target: String) {
+        self.kind = kind; self.target = target
+    }
+}
+
+/// Nagy szövegfájl határa (docs/node-types.md, text típus): e fölött a vásznon csak az eleje látszik, és a tartalom
+/// nem az oldalsávon, hanem külön ablakban szerkeszthető. A kliens párja: editor.js `largeTextLimit`.
+package let largeTextLimit = 256 * 1024
+
+/// A fájlt tároló objektumok (`text`, `code`, `csv`, `image`, `audio`, `document`) fájlja.
+package struct CanvasFile: Codable, Equatable, Sendable {
+    package var asset: String
+    /// Másik munkalap mappájában lévő fájl a projekten belül: a munkalap útvonala a projekt után
+    /// ("" = a projekt gyökere). nil: a saját lap mappája. A mentés csak a saját mappás fájlokat kezeli.
+    package var source: String?
+    package var filename: String?
+    package var showFilename: Bool?
+    package var fileExtension: String?
+    package var alphaEnabled: Bool?
+    @OptionalPaint package var alphaBackground: String? = nil
+    /// Szövegfájl változásszámlálója: mentés után nő, a többi kliens ebből tudja, hogy újra kell tölteni.
+    package var rev: Int?
+
+    /// Közös könyvtár (Public/common): minden projekt olvashatja, senki nem módosíthatja.
+    package static let common = "@common"
+
+    package static func validSource(_ source: String) -> Bool {
+        if source == common { return true }
+        let path = source.hasPrefix(common + "/") ? String(source.dropFirst(common.count + 1)) : source
+        if path.isEmpty { return true }
+        var segments: [String] = ["project"]
+        segments.append(contentsOf: path.split(separator: "/", omittingEmptySubsequences: false).map(String.init))
+        return (try? WorksheetPath(segments)) != nil
+    }
+
+    /// A szövegtartalom kulcsa (WorksheetStore.fileTexts): a forrással együtt, mert két lap mappájában lehet
+    /// azonos nevű fájl, és egy lapon mindkettőre mutathat doboz.
+    package var textKey: String { source.map { $0 + "\u{0}" + asset } ?? asset }
+
+    package var isCommon: Bool { source == Self.common || source?.hasPrefix(Self.common + "/") == true }
+
+    /// Közös könyvtárbeli fájl címe (`/common/...`), nyilvános statikus fájlként.
+    package var commonURL: String? {
+        guard isCommon, let source else { return nil }
+        var segments: [String] = ["common"]
+        segments.append(contentsOf: source.split(separator: "/").dropFirst().map { WorksheetPath.encodeSegment(String($0)) })
+        segments.append(encodeWebAsset(asset))
+        return "/" + segments.joined(separator: "/")
+    }
+
+    /// A fájlt tároló mappa (főlapjának) útvonala; `own` a doboz saját lapja. Közös könyvtárnál nil.
+    package func sheet(from own: WorksheetPath) -> WorksheetPath? {
+        guard !isCommon else { return nil }
+        guard let source else { return own.folderMain }
+        var segments: [String] = [own.parts[0]]
+        if !source.isEmpty { segments.append(contentsOf: source.split(separator: "/").map(String.init)) }
+        return try? WorksheetPath(segments)
+    }
+
+    package var imageStem: String {
+        filename ?? (asset as NSString).deletingPathExtension
+    }
+
+    /// Megjelenített fájlnév; képnél a tárolt tő + kiterjesztés.
+    package func displayName(image: Bool) -> String {
+        if image {
+            let ext = fileExtension ?? (asset as NSString).pathExtension
+            return ext.isEmpty ? imageStem : imageStem + "." + ext
+        }
+        return filename ?? asset
+    }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(asset: String, source: String? = nil, filename: String? = nil, showFilename: Bool? = nil, fileExtension: String? = nil, alphaEnabled: Bool? = nil, alphaBackground: String? = nil, rev: Int? = nil) {
+        self.asset = asset; self.source = source; self.filename = filename; self.showFilename = showFilename; self.fileExtension = fileExtension; self.alphaEnabled = alphaEnabled; self.alphaBackground = alphaBackground; self.rev = rev
+    }
+}
+
+package func validImageStem(_ value: String) -> Bool {
+    !value.isEmpty && value.utf8.count <= 200 && !value.hasPrefix(".")
+        && value == value.trimmingCharacters(in: .whitespacesAndNewlines)
+        && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) || "/\\:".unicodeScalars.contains($0) }
+}
+
+package func canvasAssetType(_ name: String) -> String? {
+    let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 2, let id = UUID(uuidString: String(parts[0])),
+          id.uuidString.lowercased() == parts[0] else { return nil }
+    return canvasMediaTypes[String(parts[1])]
+}
+
+private final class SVGDocument: NSObject, XMLParserDelegate {
+    private var hasSVGRoot = false
+
+    package static func matches(_ bytes: Data) -> Bool {
+        let document = SVGDocument()
+        let parser = XMLParser(data: bytes)
+        parser.shouldProcessNamespaces = true
+        parser.externalEntityResolvingPolicy = .never
+        parser.delegate = document
+        return parser.parse() && document.hasSVGRoot
+    }
+
+    package func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String]) {
+        guard !hasSVGRoot else { return }
+        hasSVGRoot = elementName == "svg" && namespaceURI == "http://www.w3.org/2000/svg"
+        if !hasSVGRoot { parser.abortParsing() }
+    }
+
+    package func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) {
+        parser.abortParsing()
+    }
+
+    package func parser(_ parser: XMLParser, foundExternalEntityDeclarationWithName name: String, publicID: String?, systemID: String?) {
+        parser.abortParsing()
+    }
+}
+
+package func matchesMediaHeader(_ bytes: Data, type: String) -> Bool {
+    switch type {
+    case "image/png": return bytes.starts(with: [137,80,78,71,13,10,26,10])
+    case "image/jpeg": return bytes.starts(with: [255,216,255])
+    case "image/gif": return bytes.starts(with: "GIF87a".utf8) || bytes.starts(with: "GIF89a".utf8)
+    case "image/webp": return bytes.starts(with: "RIFF".utf8) && bytes.dropFirst(8).starts(with: "WEBP".utf8)
+    case "image/svg+xml": return SVGDocument.matches(bytes)
+    case "audio/mpeg":
+        return bytes.starts(with: "ID3".utf8) || (bytes.count >= 4 && bytes[0] == 255 && bytes[1] & 0xe6 == 0xe2)
+    case "audio/wav": return bytes.starts(with: "RIFF".utf8) && bytes.dropFirst(8).starts(with: "WAVE".utf8)
+    case "audio/ogg": return bytes.starts(with: "OggS".utf8)
+    case "audio/flac": return bytes.starts(with: "fLaC".utf8)
+    case "audio/mp4": return bytes.dropFirst(4).starts(with: "ftyp".utf8)
+    case "audio/aac":
+        return bytes.starts(with: "ID3".utf8) || (bytes.count >= 2 && bytes[0] == 255 && bytes[1] & 0xf6 == 0xf0)
+    default: return false
+    }
+}
+
+package let canvasMediaTypes = ["png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
+                        "svg": "image/svg+xml", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg",
+                        "flac": "audio/flac", "m4a": "audio/mp4", "aac": "audio/aac"]
+
+/// Streamelt (nagy) feltöltés: ismert típusnál a fájl eleje (fejléce) egyezzen a kiterjesztéssel.
+package func matchesUploadHeader(_ header: Data, extension ext: String) -> Bool { matchesAttachmentType(header, extension: ext) }
+
+/// Csatolt (nem média) fájl ellenőrzése: szöveges típusnál a tartalom legyen szöveg, ismert bináris formátumnál a fejléc egyezzen.
+package func matchesAttachmentType(_ bytes: Data, extension ext: String) -> Bool {
+    if let mime = canvasMediaTypes[ext == "jpeg" ? "jpg" : ext] {
+        return matchesMediaHeader(bytes, type: mime)
+    }
+    switch ext {
+    case "pdf": return bytes.starts(with: "%PDF-".utf8)
+    case "zip", "docx", "xlsx", "pptx":
+        return bytes.starts(with: [0x50, 0x4b, 0x03, 0x04]) || bytes.starts(with: [0x50, 0x4b, 0x05, 0x06])
+    default: return ext != "thnode"
+    }
+}
+
+package enum BoxAnimation: String, Codable, Sendable {
+    case none, pulse, blink, rock, hop
+}
+
+package enum BoxBackgroundMode: String, Codable, Sendable {
+    /// canvas: a háttér a munkalap háttérszíne, a vászon rácsa nélkül. Tárolva nem fordul elő (betöltéskor 0. színű
+    /// kitöltés lesz belőle); a rajzolás jelzi vele a 0. színű, kitöltött dobozt (Worksheet.painted).
+    case solid, free, empty, translucent, canvas
+}
+
+/// A grafikon (`chart` típusú objektum) beállítása (Public/chart.js). Az adat a vonallal bekötött táblázatból jön.
+package struct ChartSettings: Codable, Equatable, Sendable {
+    package static let kinds: Set<String> = ["bar", "line", "pie", "scatter"]
+    package static let maximumSeries = 8
+
+    package var kind: String
+    /// A kategóriák (pontdiagramnál az x értékek) oszlopa; nil: automatikus, -1: a sorok sorszáma.
+    package var labels: Int?
+    /// Az értékoszlopok; nil: minden számoszlop.
+    package var values: [Int]?
+    /// false: az első sor is adat (nincs fejlécsor).
+    package var header: Bool?
+
+    package var isValid: Bool {
+        Self.kinds.contains(kind) && (labels.map { (-1..<16384).contains($0) } ?? true)
+            && (values.map { !$0.isEmpty && $0.count <= Self.maximumSeries && $0.allSatisfy((0..<16384).contains) } ?? true)
+    }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(kind: String, labels: Int? = nil, values: [Int]? = nil, header: Bool? = nil) {
+        self.kind = kind; self.labels = labels; self.values = values; self.header = header
+    }
+}
+
+/// Struktúra-konténer beállítása (Public/structure-boxes.js): a vonallal bekötött forrásfájllal (.json) kétirányúan
+/// összekötött dobozok konténere. A dobozok valódi dobozok: a név (`Idea.boxName`) a kulcs, a szöveg az érték, a
+/// konténer `list` jelzője dönti el, hogy objektum vagy tömb. A szinkront a szerkesztő végzi.
+package struct StructureSettings: Codable, Equatable, Sendable {
+    /// A forrás ujjlenyomata az utolsó szinkronkor (structure-boxes.js textDigest); nil: még nem generált.
+    package var digest: String?
+    /// A dobozokból képzett JSON ujjlenyomata az utolsó szinkronkor: ha eltér, a dobozok változtak, és a forrás frissül.
+    package var boxes: String?
+
+    package var isValid: Bool { (digest.map(validSlug) ?? true) && (boxes.map(validSlug) ?? true) }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(digest: String? = nil, boxes: String? = nil) {
+        self.digest = digest; self.boxes = boxes
+    }
+}
+
+package struct Idea: Codable, Equatable, Sendable {
+    package var id: String
+    /// Típus a regiszterből (`Public/node-types.json`): box, text, code, csv, image, audio, document, junction.
+    package var type = "box"
+    /// box: markdown szöveg; junction: címke; fájltípusok: megjegyzés.
+    package var text = ""
+    package var file: CanvasFile?
+    /// box: összecsukás (csak az első sor); fájltípus: megjegyzés elrejtése.
+    package var hideText: Bool?
+    package var position: Point
+    package var width: Double = 176
+    package var height: Double = 80
+    package var shape: Shape = .rounded
+    @StoredPaint package var fill = "#dce9ff"
+    package var backgroundMode: BoxBackgroundMode?
+    package var resolvedBackgroundMode: BoxBackgroundMode { backgroundMode ?? .solid }
+    package var animation: BoxAnimation?
+    @StoredPaint package var textColor = "#182335"
+    package var border: String { surfaceBorder ?? automaticBorder(fill) }
+    package var fitText: Bool?
+    package var fontSize: Double = 16
+    package var bold: Bool?
+    package var italic: Bool?
+    package var underline: Bool?
+    /// A téma három betűtípusa közül a választott (1 = alap; nil = 1).
+    package var font: Int?
+    package var justified: Bool?
+    package var alignment: LabelAlignment = .center
+    package var verticalAlignment: VerticalAlignment?
+    package var link: NodeLink?
+    /// junction: a címke elforgatása fokban a középpont körül.
+    package var angle: Double?
+    package var parent: String?
+    /// box: konténer jelző. Konténer az a doboz, amiben éppen van másik objektum; a szerkesztő a jelzőt ehhez igazítja
+    /// mentéskor, a rajzolás és az ellenőrzés viszont a tényleges szülő–gyermek kapcsolatból dolgozik (a jelző lehet elavult).
+    package var container: Bool?
+    package var locked: Bool?
+    /// konténer: szövegkörbefuttatás, alapból bekapcsolva (nil vagy true); false kapcsolja ki. A konténer saját szövege felülről folyik, és soronként kikerüli a közvetlen
+    /// gyermekdobozokat (geometry.js labelLayout, Rendering.swift ideaDrawing); a gyermekek helye kézi marad.
+    /// A fájlban `textFlow`; a 2026-11-25-i első változat `autoLayout` néven írta, azt a név olvasáskor még elfogadjuk.
+    package var textFlow: Bool?
+    package var elevated: Bool?
+    /// .web doboz: true = nincs új előnézet-generálás, a meglévő kép vágódik a doboz arányára.
+    /// Munkalap- és külső link: true = nincs előnézet, a doboz szövege látszik.
+    package var staticPreview: Bool?
+    /// .web doboz: a mappa publikus (pillangó ikon a doboz felett); az igazság a .web mappa .settings.json-ja.
+    package var webPublic: Bool?
+    /// Text NAGYBETŰS megjelenítése (doboz szövege, doboz alatti Text, szövegfájl); a tárolt szöveg nem változik.
+    package var uppercase: Bool?
+    /// Kép és előnézetes doboz kerete: kép alapból ki (true = be), előnézet alapból be (false = ki); színe a doboz színe.
+    package var frame: Bool?
+    /// A keret vastagsága (nil = 1,6, mint minden doboz kerete).
+    package var frameWidth: Double?
+    /// Táblázatdoboz: a tartalom arányos (torzítás nélküli) nagyítással a dobozhoz igazodik (editor.js tableFitZoom,
+    /// viewer.js); a tárolt oszlopszélességek és sormagasságok nem változnak.
+    package var contentFit: Bool?
+    /// Papírfelület (téma `paper`) szövegszíne; nem tárolt mező, a `Worksheet.painted` tölti ki (Rendering.swift fileBox).
+    package var paperInk: String? = nil
+    /// A doboz szövegének olvasható színe, ha a beállított szín a felületen nem elég kontrasztos; nem tárolt mező,
+    /// a `Worksheet.painted` tölti ki (Rendering.swift labelInk).
+    package var labelInk: String? = nil
+    /// Kiemelt szabadkézi doboz alapszíne (a tábla színe); nem tárolt mező, a renderWorksheetCanvas tölti ki.
+    package var sketchBase: String? = nil
+    /// Vászonszínű felület textúrás vásznon: a keret színe a vászonszínből (a kitöltés ilyenkor mintára mutat);
+    /// nem tárolt mező, a renderWorksheetCanvas tölti ki.
+    package var surfaceBorder: String? = nil
+    /// Görgethető tartalom (szövegfájl, CSV, táblázat) mentett görgetési helyzete képpontban: minden résztvevő és a
+    /// megtekintő is ezt látja. Az állítja, aki a dobozt kijelölve görget.
+    package var scroll: Point?
+    /// Grafikon (`chart` típus) beállítása: fajta, kategória- és értékoszlopok.
+    package var chart: ChartSettings?
+    /// Struktúra-konténer (sima doboz): a bekötött forrásfájllal való szinkron állapota.
+    package var structure: StructureSettings?
+    /// Doboz neve (a fájlban `name`): a doboz fölött áll, mint a fájlnév, tördelve, a szöveg igazításával (nameLayout).
+    /// Struktúra-konténerben a JSON-kulcs. Legfeljebb 255 karakter, egy bekezdés (sortörés nélkül).
+    package var boxName: String?
+    /// Struktúra-konténerben a konténer fajtája: true = tömb, false = objektum; nil = nem struktúra része.
+    package var list: Bool?
+    /// A név előtt halványan álló jel (pl. Swift-forrásnál `let`, `var`, `ƒ`); legfeljebb 24 karakter, csak dobozon.
+    package var nameNote: String?
+    /// Számított érték (Swift-forrás számított változója): szaggatott keret; csak dobozon.
+    package var computed: Bool?
+    /// Struktúra-konténerben kézzel beállított szélesség (átméretezés): a konténer ehhez igazítja az oszlopai számát, a
+    /// doboz szövege ehhez tördel (Public/structure-boxes.js). 64–4096; csak dobozon.
+    package var layoutWidth: Double?
+    /// Struktúra-konténerben kézzel beállított magasság: a doboz / konténer legalább ilyen magas marad. 40–4096; csak dobozon.
+    package var layoutHeight: Double?
+    /// Összecsukott (struktúra-)konténer: csak a neve és az összegzése látszik; a tartalma nem rajzolódik, a rá mutató vonalak
+    /// a konténerhez futnak (Rendering.swift collapsedView). Csak dobozon.
+    package var collapsed: Bool?
+    /// Címkék (`#címke`, docs/THINKTRACK.md): a naplóbejegyzések ezen keresztül is a dobozhoz köthetők. Tárolt alak:
+    /// `#` nélkül, kisbetűvel (ThinkTrack `TrackText.normalizedTag`); legfeljebb 32, a vásznon nem látszanak.
+    package var tags: [String]?
+    package var hasFrame: Bool { isImage ? frame == true : type == "preview" && frame != false }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, type, text, file, hideText, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
+        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
+        case boxName = "name"
+        case position = "pos", width = "w", height = "h", textColor = "textCol"
+        case fontSize = "fontSz", alignment = "align", verticalAlignment = "vAlign"
+    }
+
+    package var root: String { NodeTypes.root(type) }
+    /// Linkes doboz előnézettel: a kép kitölti a dobozt, a szöveg buboréksúgóban (geometry.js labelLayout).
+    /// .web-nél mindig; munkalap- és külső linknél, ha az előnézet nincs kikapcsolva (`staticPreview`).
+    package var fillsWithPreview: Bool {
+        guard let link else { return false }
+        return link.kind == .web || staticPreview != true
+    }
+    package var isJunction: Bool { root == "junction" }
+    package var isBox: Bool { root == "box" }
+    package var isContainer: Bool { isBox && container == true }
+    package var isImage: Bool { root == "image" }
+    package var isAudio: Bool { root == "audio" }
+    package var isTextFile: Bool { root == "text" }
+    /// Struktúra-konténer forrása: .json vagy .swift szövegfájl-doboz (geometry.js isStructureFileNode).
+    package var isStructureSource: Bool {
+        guard let file, type == "code" || type == "text" else { return false }
+        return ["json", "swift"].contains(((file.filename ?? file.asset) as NSString).pathExtension.lowercased())
+    }
+    package func has(_ trait: String) -> Bool { NodeTypes.has(type, trait) }
+
+    /// Rövid név (kereső, akadálymentes felirat, listák): fájlnév, illetve a szöveg első sora formázójelek nélkül.
+    package var name: String {
+        if let file { return file.displayName(image: isImage) }
+        if let boxName, !boxName.trimmingCharacters(in: .whitespaces).isEmpty { return String(boxName.prefix(120)) }
+        return plainFirstLine(text)
+    }
+    /// A doboz nevének legnagyobb hossza (karakter).
+    package static let nameLimit = 255
+
+    /// Érvényes, ismétlés nélküli címkék (legfeljebb 32); üres lista helyett nil.
+    package static func normalizedTags(_ raw: [String]?) -> [String]? {
+        var result: [String] = []
+        for tag in (raw ?? []).compactMap(TrackText.normalizedTag) where !result.contains(tag) && result.count < 32 { result.append(tag) }
+        return result.isEmpty ? nil : result
+    }
+
+    package var isValid: Bool {
+        guard NodeTypes.isKnown(type), validSlug(id), position.isValid, text.utf8.count <= 100_000,
+              isJunction ? (4...128).contains(width) && height == width : (64...4096).contains(width) && (40...4096).contains(height),
+              elevated != true || (parent == nil && !isJunction),
+              frameWidth.map({ (0.5...32).contains($0) }) ?? true,
+              scroll.map({ $0.isValid && $0.x >= 0 && $0.y >= 0 }) ?? true,
+              chart.map({ $0.isValid && type == "chart" }) ?? true,
+              structure.map({ $0.isValid && type == "box" }) ?? true, list == nil || type == "box",
+              boxName.map({ root == "box" && $0.count <= Self.nameLimit && !$0.contains(where: \.isNewline) }) ?? true,
+              nameNote.map({ type == "box" && $0.count <= 24 && !$0.contains(where: \.isNewline) }) ?? true, computed == nil || type == "box",
+              layoutWidth.map({ type == "box" && $0.isFinite && (64...4096).contains($0) }) ?? true,
+              layoutHeight.map({ type == "box" && $0.isFinite && (40...4096).contains($0) }) ?? true, collapsed == nil || type == "box",
+              tags.map({ Idea.normalizedTags($0) == $0 }) ?? true,
+              (1...10000).contains(fontSize), fontSize.rounded() == fontSize, (1...3).contains(font ?? 1),
+              [fill, textColor, border].allSatisfy(validColor),
+              link.map({ $0.isValid && has("link") }) ?? true,
+              angle.map({ $0.isFinite && isJunction }) ?? true, container != true || isBox,
+              !isJunction || (text.count <= 120 && !text.contains("\n")) else { return false }
+        guard let kind = NodeTypes.fileKind(type) else { return file == nil }
+        guard let file, validImageStem(file.asset), file.filename.map(validImageStem) ?? true,
+              file.fileExtension.map({ !$0.isEmpty && !$0.contains(".") && validImageStem($0) }) ?? true,
+              (file.rev ?? 0) >= 0, file.alphaBackground.map(validColor) ?? true,
+              file.source.map(CanvasFile.validSource) ?? true else { return false }
+        switch kind {
+        case "media":
+            // Közös (másik lapról vagy tallózóból beillesztett) fájl valódi névvel is hivatkozhat.
+            let byName = file.source != nil ? canvasMediaTypes[(file.asset as NSString).pathExtension.lowercased()] : nil
+            return (canvasAssetType(file.asset) ?? byName)?.hasPrefix(root + "/") == true
+        default:
+            return canvasAssetType(file.asset) == nil && (file.asset as NSString).pathExtension.lowercased() != "thnode"
+        }
+    }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, hideText: Bool? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil) {
+        self.id = id; self.type = type; self.text = text; self.file = file; self.hideText = hideText; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags
+    }
+}
+
+/// A markdown szöveg első nem üres sora, formázójelek nélkül.
+package func plainFirstLine(_ text: String) -> String {
+    let line = text.split(whereSeparator: \.isNewline).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+    var value = String(line).trimmingCharacters(in: .whitespaces)
+    while let first = value.first, "#>-*+ ".contains(first) { value.removeFirst() }
+    if let match = value.range(of: #"^\d+[.)]\s+"#, options: .regularExpression) { value.removeSubrange(match) }
+    value = value.replacingOccurrences(of: #"[*_`~]|\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+    return String(value.trimmingCharacters(in: .whitespaces).prefix(120))
+}
+
+package enum ConnectionType: String, Codable, CaseIterable, Sendable {
+    case straight, sCurve, zigzag, lightning, arc, rope
+
+    package var label: String {
+        switch self {
+        case .straight: "Egyenes"
+        case .sCurve: "S-forma"
+        case .zigzag: "Villám"
+        case .lightning: "Zigzag"
+        case .arc: "Íves"
+        case .rope: "Kötél"
+        }
+    }
+}
+
+package enum ConnectionAppearance: String, Codable, CaseIterable, Sendable {
+    case plain, thick, dashed, dotted
+}
+
+package struct ConnectionTarget: Equatable, Codable, Sendable {
+    package var node: String?
+    package var point: Point?
+
+    package func isValid(in nodeIDs: Set<String>) -> Bool {
+        if let node {
+            return point == nil && nodeIDs.contains(node)
+        }
+        return point?.isValid == true
+    }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(node: String? = nil, point: Point? = nil) {
+        self.node = node; self.point = point
+    }
+}
+
+extension ConnectionTarget {
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        node = try? fields.decode(String.self, forKey: .node)
+        point = try? fields.decode(Point.self, forKey: .point)
+    }
+}
+
+package struct Connection: Equatable, Codable, Sendable {
+    package var id: String
+    package var source: String?
+    package var sourcePoint: Point?
+    package var target: ConnectionTarget
+    package var type: ConnectionType = .straight
+    package var appearance: ConnectionAppearance = .plain
+    package var animated: Bool?
+    @OptionalPaint package var color: String? = nil
+    /// Vonalméret: 1 (vékony, alapértelmezett), 2 (közepes), 3 (vastag). A tényleges vastagság a méret alapértéke
+    /// (`baseWidths`) szorozva a téma vonaltípusonkénti szorzójával (`Graphics.lineScale`, geometry.js edgePaint). Az egyedi vastagság
+    /// (régi `w` mező) megszűnt.
+    package var size: Int?
+    /// A témából feloldott vonalvastagság (nem tárolt mező; renderWorksheetCanvas tölti ki).
+    package var width: Double?
+    package var startArrow: Bool?
+    package var endArrow: Bool?
+    package var label: String?
+    package var labelInLine: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine
+        case sourcePoint = "srcPt"
+    }
+
+    package var origin: ConnectionTarget { ConnectionTarget(node: source, point: sourcePoint) }
+    package var strokeColor: String { color ?? "#526982" }
+    package static let maximumWidth: Double = 32
+    /// A három méret alapvastagsága (geometry.js lineBaseWidths; egyezniük kell).
+    package static let baseWidths: [Double] = [2, 5, 10.5]
+    package var sizeIndex: Int { min(3, max(1, size ?? 1)) - 1 }
+    /// A vastagság a téma szorzójával (`scale`: vonaltípus neve → szorzó, akár megjelenésenként; híján 1); a vastag
+    /// megjelenés mindig kétszeres.
+    package func scaledWidth(_ scale: [String: LineScale]?) -> Double {
+        min(Self.maximumWidth, Self.baseWidths[sizeIndex] * (appearance == .thick ? 2 : 1) * (scale?[type.rawValue]?.factor(appearance) ?? 1))
+    }
+    package var strokeWidth: Double { width ?? scaledWidth(nil) }
+    package var lineWidth: Double { min(Self.maximumWidth, strokeWidth * (appearance == .dotted ? 2 : 1)) }
+    package var pulseWidth: Double { min(Self.maximumWidth, lineWidth * 1.45) }
+    package var hasStartArrow: Bool { startArrow ?? false }
+    package var hasEndArrow: Bool { endArrow ?? true }
+
+    /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
+    package init(id: String, source: String? = nil, sourcePoint: Point? = nil, target: ConnectionTarget, type: ConnectionType = .straight, appearance: ConnectionAppearance = .plain, animated: Bool? = nil, color: String? = nil, size: Int? = nil, width: Double? = nil, startArrow: Bool? = nil, endArrow: Bool? = nil, label: String? = nil, labelInLine: Bool? = nil) {
+        self.id = id; self.source = source; self.sourcePoint = sourcePoint; self.target = target; self.type = type; self.appearance = appearance; self.animated = animated; self.color = color; self.size = size; self.width = width; self.startArrow = startArrow; self.endArrow = endArrow; self.label = label; self.labelInLine = labelInLine
+    }
+}
+
+extension Connection {
+    private enum LegacyKey: String, CodingKey { case style, w }
+    private enum LegacyStyle: String, Decodable { case arrow, both, solid, dashed, rope }
+
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let legacy = try? decoder.container(keyedBy: LegacyKey.self).decodeIfPresent(LegacyStyle.self, forKey: .style)
+        id = (try? fields.decode(String.self, forKey: .id)) ?? "line-\(decoder.codingPath.last?.intValue ?? 0)"
+        source = (try? fields.decode(String.self, forKey: .source))
+        sourcePoint = (try? fields.decode(Point.self, forKey: .sourcePoint))
+        target = (try? fields.decode(ConnectionTarget.self, forKey: .target)) ?? ConnectionTarget()
+        if target.node == nil && target.point == nil { target.point = Point(x: 0, y: 0) }
+        if source == nil && sourcePoint == nil { sourcePoint = Point(x: 0, y: 0) }
+        type = (try? fields.decode(ConnectionType.self, forKey: .type)) ?? (legacy == .rope ? .rope : .straight)
+        appearance = (try? fields.decode(ConnectionAppearance.self, forKey: .appearance)) ?? (legacy == .dashed ? .dashed : .plain)
+        animated = try? fields.decode(Bool.self, forKey: .animated)
+        color = (try? fields.decode(StoredPaint.self, forKey: .color).wrappedValue)
+        // Régi egyedi vastagság (`w`): a legközelebbi méretre vált (az eddigi alapértelmezett 2 a vékony).
+        let oldWidth = try? decoder.container(keyedBy: LegacyKey.self).decodeIfPresent(Double.self, forKey: .w)
+        size = (try? fields.decode(Int.self, forKey: .size)) ?? oldWidth.map { $0 <= 3.5 ? 1 : $0 <= 7.5 ? 2 : 3 }
+        if size == 1 { size = nil }
+        startArrow = (try? fields.decode(Bool.self, forKey: .startArrow)) ?? (legacy == .both ? true : nil)
+        endArrow = (try? fields.decode(Bool.self, forKey: .endArrow)) ?? (legacy == .rope || legacy == .solid ? false : nil)
+        label = (try? fields.decode(String.self, forKey: .label))
+        labelInLine = try? fields.decode(Bool.self, forKey: .labelInLine)
+    }
+}
+
+package struct Worksheet: Codable, Sendable, Equatable {
+    package var appearance: Appearance?
+    package var schemaVersion = Worksheet.currentSchema
+    package var revision = 1
+    package var resetRevision: Int?
+    package var title: String
+    package var text: String?
+    package var previewImage: String?
+    package var textJustified: Bool?
+    @OptionalPaint package var background: String? = nil
+    package var gridSpacing: Double?
+    package var creator: String?
+    package var nodes: [Idea] = []
+    package var edges: [Connection] = []
+
+    // A memberwise inicializáló pontos mása: modulhatáron túl (ThinkNodes) a szintetizált `internal` maradna.
+    package init(appearance: Appearance? = nil, schemaVersion: Int = Worksheet.currentSchema, revision: Int = 1,
+                 resetRevision: Int? = nil, title: String, text: String? = nil, previewImage: String? = nil,
+                 textJustified: Bool? = nil, background: String? = nil, gridSpacing: Double? = nil,
+                 creator: String? = nil, nodes: [Idea] = [], edges: [Connection] = []) {
+        self.appearance = appearance
+        self.schemaVersion = schemaVersion
+        self.revision = revision
+        self.resetRevision = resetRevision
+        self.title = title
+        self.text = text
+        self.previewImage = previewImage
+        self.textJustified = textJustified
+        self.background = background
+        self.gridSpacing = gridSpacing
+        self.creator = creator
+        self.nodes = nodes
+        self.edges = edges
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case appearance, schemaVersion, revision, resetRevision, title, text, textJustified, background
+        case creator, nodes, edges, previewImage
+        case gridSpacing = "gridStep"
+    }
+
+    /// 3: egységes objektumtípusok (docs/node-types.md). Régebbi munkalapot nem töltünk be, migráció nincs.
+    package static let currentSchema = 3
+
+    package var backgroundColor: String { background ?? "#f5f8fc" }
+
+    private var junctionDegrees: [String: Int] {
+        var counts: [String: Int] = [:]
+        for edge in edges {
+            if let source = edge.source { counts[source, default: 0] += 1 }
+            if let target = edge.target.node, target != edge.source { counts[target, default: 0] += 1 }
+        }
+        return counts
+    }
+
+    private var duplicateConnections: [Int] {
+        var pairs = Set<[String]>()
+        return edges.indices.filter { i in
+            guard let from = edges[i].source, let to = edges[i].target.node else { return false }
+            return !pairs.insert([from, to]).inserted
+        }
+    }
+
+    package func validate() throws {
+        guard duplicateConnections.isEmpty else {
+            throw RenderError(.invalid, reason: "Ezen az útvonalon már van kábel.")
+        }
+        if let appearance {
+            guard let theme = Themes.catalog.first(where: { $0.id == appearance.theme }),
+                  theme.palettes.contains(where: { $0.id == appearance.palette }) else {
+                throw RenderError(.invalid, reason: "Érvénytelen munkalaptéma, paletta vagy mód.")
+            }
+        }
+        let nodeIDs = Set(nodes.map(\.id))
+        guard schemaVersion == Worksheet.currentSchema, revision > 0, revision < Int.max, validTitle(title),
+              (text?.utf8.count ?? 0) <= 100_000, validColor(backgroundColor),
+              (6...160).contains(gridSpacing ?? 32),
+              nodes.count <= 2_000, edges.count <= 4_000,
+              nodeIDs.count == nodes.count, Set(edges.map(\.id)).count == edges.count,
+              nodes.allSatisfy(\.isValid), edges.allSatisfy({
+                  validSlug($0.id) && $0.origin.isValid(in: nodeIDs) && $0.target.isValid(in: nodeIDs)
+                      && ($0.source == nil || $0.source != $0.target.node)
+                      && validColor($0.strokeColor) && (1...3).contains($0.size ?? 1)
+                      && validComment($0.label) && ($0.label?.utf16.count ?? 0) <= 120
+              })
+        else {
+            throw RenderError(.invalid, reason: "Érvénytelen munkalapadat.")
+        }
+        let byID = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+        let degrees = junctionDegrees
+        var checked = Set<String>()
+        for node in nodes {
+            if node.isJunction && degrees[node.id, default: 0] < 2 {
+                throw RenderError(.invalid, reason: "A csomóponthoz legalább két vonal szükséges.")
+            }
+            var path = Set<String>()
+            var current = node
+            while let id = current.parent, !checked.contains(current.id) {
+                guard path.insert(current.id).inserted, let parent = byID[id], parent.isBox else {
+                    throw RenderError(.invalid, reason: "Érvénytelen konténerkapcsolat.")
+                }
+                current = parent
+            }
+            checked.formUnion(path)
+        }
+    }
+}
+
+
+package func validSlug(_ value: String) -> Bool {
+    !value.isEmpty && value.utf8.count <= 64 && value.utf8.allSatisfy {
+        (97...122).contains($0) || (48...57).contains($0) || $0 == 45
+    }
+}
+
+private func validTitle(_ value: String) -> Bool {
+    !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && value.count <= 120
+        && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+}
+
+private func validComment(_ value: String?) -> Bool {
+    guard let value else { return true }
+    return value.utf16.count <= 500 && !value.unicodeScalars.contains {
+        CharacterSet.controlCharacters.contains($0)
+    }
+}
+
+private func validColor(_ value: String) -> Bool {
+    paintID(value) != nil || value.utf8.count == 7 && value.first == "#" && value.dropFirst().utf8.allSatisfy {
+        (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+    }
+}
+
+/// Egy munkalap helye (docs/files-plan.md „Címzés”): a mappa (`parts`, a projekttel kezdve) és benne a lapfájl neve
+/// kiterjesztés nélkül (`sheet`). Egy mappában több lap lehet. A lap címe (`url`) mindig `mappa/lapnév`, a főlapé is:
+/// állandó, a főlap váltása nem változtatja. A mappa címe csak a főlapra irányít (a projekt beállítása szerint, ennek
+/// hiányában a legrégebbi lap). Az `init(_:)` a mappa maga (`sheet == nil`, „a mappa főlapja”): a lapfájlt a tároló a
+/// lemez alapján keresi meg. A címből a `WorksheetStore.sheetPath` dönti el, hogy az utolsó szegmens almappa vagy lap.
+package struct WorksheetPath: Sendable {
+    /// A lapot tartalmazó mappa útvonala (projekt, almappák).
+    package let parts: [String]
+    /// A lapfájl neve kiterjesztés nélkül; nil: a mappa főlapja, még feloldatlanul.
+    package let sheet: String?
+    /// A mappa főlapja-e (a mappa címe erre irányít).
+    package let isMain: Bool
+    /// Megjelenített név (letöltési fájlnév, új lap címe): a lap neve, feloldatlan főlapnál a mappáé.
+    package let name: String
+    /// Kanonikus cím a gyökér után, kódolt szegmensekkel: lapnál `mappa/lapnév`, feloldatlan főlapnál a mappa címe.
+    package let url: String
+
+    /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
+    private static let reserved = ["admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
+    /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`, docs/THINKTRACK.md).
+    private static let reservedChildren = ["log"]
+
+    /// A mappa címe (a főlapé).
+    package var folderURL: String { parts.map(Self.encodeSegment).joined(separator: "/") }
+    /// A mappa főlapja (feloldatlanul).
+    package var folderMain: WorksheetPath { sheet == nil ? self : (try? WorksheetPath(parts)) ?? self }
+
+    /// A mappa főlapja (a lapfájlt a tároló keresi meg).
+    package init(_ raw: [String]) throws {
+        let parts = raw.map(\.precomposedStringWithCanonicalMapping)
+        try Self.check(parts)
+        self.parts = parts
+        self.sheet = nil
+        self.isMain = true
+        self.name = parts.last!
+        self.url = parts.map(Self.encodeSegment).joined(separator: "/")
+    }
+
+    /// A mappa egy megnevezett lapja; `main`: ez a mappa főlapja.
+    package init(folder raw: [String], sheet rawSheet: String, main: Bool) throws {
+        let parts = raw.map(\.precomposedStringWithCanonicalMapping)
+        let sheet = rawSheet.precomposedStringWithCanonicalMapping
+        let segments = parts + [sheet]
+        try Self.check(segments)
+        guard Self.validSegment(sheet) else { throw RenderError(.notFound, reason: "Érvénytelen munkalapútvonal.") }
+        self.parts = parts
+        self.sheet = sheet
+        self.isMain = main
+        self.name = sheet
+        self.url = segments.map(Self.encodeSegment).joined(separator: "/")
+    }
+
+    private static func check(_ segments: [String]) throws {
+        guard let first = segments.first, segments.count <= 12,
+              !reserved.contains(first.lowercased()),
+              segments.count < 2 || !reservedChildren.contains(segments[1].lowercased()),
+              segments.allSatisfy(validSegment)
+        else { throw RenderError(.notFound, reason: "Érvénytelen munkalapútvonal.") }
+    }
+
+    package static func validSegment(_ part: String) -> Bool {
+        !part.isEmpty && part.utf8.count <= 180 && part.unicodeScalars.allSatisfy {
+            CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
+                || CharacterSet.nonBaseCharacters.contains($0) || $0 == "-" || $0 == "_"
+        }
+    }
+
+    package static func encodeSegment(_ segment: String) -> String {
+        segment.utf8.map { byte in
+            switch byte {
+            case 48...57, 65...90, 97...122, 45, 95: String(UnicodeScalar(byte))
+            default: String(format: "%%%02X", byte)
+            }
+        }.joined()
+    }
+}
+
+
+extension Idea {
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        type = try fields.decode(String.self, forKey: .type)
+        text = (try? fields.decode(String.self, forKey: .text)) ?? ""
+        file = try fields.decodeIfPresent(CanvasFile.self, forKey: .file)
+        hideText = try? fields.decode(Bool.self, forKey: .hideText)
+        position = (try? fields.decode(Point.self, forKey: .position)) ?? Point(x: 0, y: 0)
+        let junction = NodeTypes.root(type) == "junction"
+        width = (try? fields.decode(Double.self, forKey: .width)) ?? (junction ? 12 : 176)
+        height = (try? fields.decode(Double.self, forKey: .height)) ?? (junction ? width : 80)
+        shape = (try? fields.decode(Shape.self, forKey: .shape)) ?? .rounded
+        fill = (try? fields.decode(StoredPaint.self, forKey: .fill).wrappedValue) ?? "#dce9ff"
+        // Ismeretlen mód (pl. a megszűnt "blurred") kitöltött háttérként töltődik be.
+        backgroundMode = (try? fields.decodeIfPresent(String.self, forKey: .backgroundMode)).flatMap { $0 }.flatMap(BoxBackgroundMode.init(rawValue:))
+        // A régi, külön „vászonszín” háttérmód helyett a paletta 0. színe (a téma vászonszíne) a vászonszínű felület.
+        if backgroundMode == .canvas { backgroundMode = nil; fill = "@0" }
+        animation = try? fields.decode(BoxAnimation.self, forKey: .animation)
+        textColor = (try? fields.decode(StoredPaint.self, forKey: .textColor).wrappedValue) ?? "#182335"
+        fitText = try? fields.decode(Bool.self, forKey: .fitText)
+        fontSize = (try? fields.decode(Double.self, forKey: .fontSize)) ?? 16
+        bold = try? fields.decode(Bool.self, forKey: .bold)
+        italic = try? fields.decode(Bool.self, forKey: .italic)
+        underline = try? fields.decode(Bool.self, forKey: .underline)
+        font = try? fields.decode(Int.self, forKey: .font)
+        justified = try? fields.decode(Bool.self, forKey: .justified)
+        alignment = (try? fields.decode(LabelAlignment.self, forKey: .alignment)) ?? .center
+        verticalAlignment = try? fields.decode(VerticalAlignment.self, forKey: .verticalAlignment)
+        link = try fields.decodeIfPresent(NodeLink.self, forKey: .link)
+        angle = try? fields.decode(Double.self, forKey: .angle)
+        parent = try? fields.decode(String.self, forKey: .parent)
+        container = try? fields.decode(Bool.self, forKey: .container)
+        locked = try? fields.decode(Bool.self, forKey: .locked)
+        enum FormerKey: String, CodingKey { case autoLayout }
+        textFlow = (try? fields.decode(Bool.self, forKey: .textFlow))
+            ?? (try? decoder.container(keyedBy: FormerKey.self).decode(Bool.self, forKey: .autoLayout))
+        elevated = try? fields.decode(Bool.self, forKey: .elevated)
+        staticPreview = try? fields.decode(Bool.self, forKey: .staticPreview)
+        webPublic = try? fields.decode(Bool.self, forKey: .webPublic)
+        uppercase = try? fields.decode(Bool.self, forKey: .uppercase)
+        frame = try? fields.decode(Bool.self, forKey: .frame)
+        frameWidth = try? fields.decode(Double.self, forKey: .frameWidth)
+        contentFit = (try? fields.decode(Bool.self, forKey: .contentFit)) == true ? true : nil
+        scroll = try? fields.decode(Point.self, forKey: .scroll)
+        chart = try? fields.decode(ChartSettings.self, forKey: .chart)
+        structure = try? fields.decode(StructureSettings.self, forKey: .structure)
+        boxName = (try? fields.decode(String.self, forKey: .boxName)).flatMap { $0.isEmpty ? nil : $0 }
+        list = try? fields.decode(Bool.self, forKey: .list)
+        nameNote = (try? fields.decode(String.self, forKey: .nameNote)).flatMap { $0.isEmpty ? nil : $0 }
+        computed = (try? fields.decode(Bool.self, forKey: .computed)) == true ? true : nil
+        layoutWidth = try? fields.decode(Double.self, forKey: .layoutWidth)
+        layoutHeight = try? fields.decode(Double.self, forKey: .layoutHeight)
+        collapsed = (try? fields.decode(Bool.self, forKey: .collapsed)) == true ? true : nil
+        tags = Idea.normalizedTags(try? fields.decode([String].self, forKey: .tags))
+        normalizePreview()
+    }
+
+    /// Előnézetes link-doboz (`preview`): minden linkes doboz ez, mindig téglalap (5 px lekerekítés), animáció nélkül.
+    /// A régi, linkes `box` betöltéskor átáll; link nélkül a `preview` visszaáll `box`-ra.
+    package mutating func normalizePreview() {
+        if type == "box", link != nil { type = "preview" }
+        if type == "preview", link == nil { type = "box" }
+        if type == "preview" { shape = .rectangle; animation = nil }
+    }
+}
+
+extension Worksheet {
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        appearance = try fields.decodeIfPresent(Appearance.self, forKey: .appearance)
+        schemaVersion = (try? fields.decode(Int.self, forKey: .schemaVersion)) ?? 0
+        revision = (try? fields.decode(Int.self, forKey: .revision)) ?? 1
+        resetRevision = try? fields.decode(Int.self, forKey: .resetRevision)
+        title = (try? fields.decode(String.self, forKey: .title)) ?? "Munkalap"
+        text = try? fields.decode(String.self, forKey: .text)
+        previewImage = try? fields.decode(String.self, forKey: .previewImage)
+        textJustified = try? fields.decode(Bool.self, forKey: .textJustified)
+        background = try? fields.decode(StoredPaint.self, forKey: .background).wrappedValue
+        gridSpacing = try? fields.decode(Double.self, forKey: .gridSpacing)
+        creator = try? fields.decode(String.self, forKey: .creator)
+        if schemaVersion != Worksheet.currentSchema {
+            throw RenderError(.invalid, reason: "Régi formátumú vagy ismeretlen sémájú munkalap.")
+        }
+        nodes = try fields.decode([Idea].self, forKey: .nodes)
+        edges = fields.contains(.edges) ? try fields.decode([Connection].self, forKey: .edges) : []
+    }
+}
+
+extension Point {
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        x = (try? fields.decode(Double.self, forKey: .x)) ?? 0
+        y = (try? fields.decode(Double.self, forKey: .y)) ?? 0
+    }
+}
+

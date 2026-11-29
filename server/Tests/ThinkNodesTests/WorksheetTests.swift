@@ -177,7 +177,7 @@ import VaporTesting
         #expect(iconOnly.contains("/api/box-file/" + path + "/terv?id=archive"))
         #expect(!iconOnly.contains(">Ötletek.zip</text>"))
         withArchive.nodes[0].file?.asset = "../Ötletek.zip"
-        #expect(throws: Abort.self) { try withArchive.validate() }
+        #expect(throws: RenderError.self) { try withArchive.validate() }
         let preview = try await get(browser, "/api/preview/" + path + "/terv")
         #expect(preview.status == .ok && preview.body.string.contains("<svg"))
         #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.svg").path))
