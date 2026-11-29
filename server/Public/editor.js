@@ -1198,9 +1198,14 @@ createApp({
         if (!parent || isJunction(child) || hidden.has(child.id)) continue;
         if (!found.has(parent.id)) found.set(parent.id, []);
         const coarse = moving.has(child.id) && !moving.has(parent.id);
-        const lifted = liftShift.members?.has(child.id) && liftTick.value >= 0, sx = lifted ? liftShift.dx : 0, sy = lifted ? liftShift.dy : 0;
-        found.get(parent.id).push({x: place(child.position.x + sx - parent.position.x, coarse), y: place(child.position.y + sy - parent.position.y, coarse),
-          width: child.width, height: child.height});
+        // Közös eltolás (liftShift): a gyereké és a szülőé is számít. A húzási rétegnél (drága témák) és a "dom" rajzolónál a
+        // konténer maga is a közösen eltolt csoport tagja (a modellbeli helye a mozdulat végéig nem változik); ha csak a
+        // gyerek kapná meg az eltolást, az akadályok a teljes elmozdulással elcsúsznának a konténerhez képest, és a szöveg
+        // húzás közben folyamatosan újratördelődne. Két tizedesre kerekítve: a lebegőpontos zaj ne adjon új akadálylistát.
+        const shift = id => liftShift.members?.has(id) && liftTick.value >= 0 ? liftShift : null;
+        const own = shift(child.id), outer = shift(parent.id), exact = value => Math.round(value * 100) / 100;
+        found.get(parent.id).push({x: place(exact(child.position.x + (own?.dx ?? 0) - parent.position.x - (outer?.dx ?? 0)), coarse),
+          y: place(exact(child.position.y + (own?.dy ?? 0) - parent.position.y - (outer?.dy ?? 0)), coarse), width: child.width, height: child.height});
       }
       for (const [id, list] of found) {
         const known = knownObstacles.get(id);

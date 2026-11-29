@@ -456,8 +456,9 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
 ### Kezdő utasítás az új munkamenetnek
 
 > Olvasd el a `server/docs/render-plan.md` 12. pontját, a `server/docs/PERF.md` irányelveit (főleg a 10. szabályt) és az „Az új
-> („dom”) rajzoló” fejezetét, a `BUGS.md` elejét és az `AGENTS.md`-t. A `render-v2` ágon dolgozz. Javítsd a 12. pont hibáit a
-> megadott sorrendben; mindegyik után futtasd a megadott ellenőrzést, és írd be a `DONE.md`-be / `BUGS.md`-be.
+> („dom”) rajzoló” fejezetét, a `BUGS.md` elejét és az `AGENTS.md`-t. A `render-v2` ágon dolgozz. Az 1. hiba már javítva van;
+> javítsd a 12. pont többi hibáját a megadott sorrendben (a 2. hibával kezdve); mindegyik után futtasd a megadott ellenőrzést,
+> és írd be a `DONE.md`-be / `BUGS.md`-be.
 
 ### Állapot röviden
 
@@ -468,7 +469,12 @@ cd /Users/Metatron/X-Code/ThinkNodes/server && python3 Tests/Perf/perf.py baseli
 - Rövid mérés (Chrome, `p1000`): az új rajzoló mozdulat közben 2–5-ször gyorsabb; a kijelölés lassabb lett (2. hiba).
 - Safariban az új rajzoló nincs gépileg kipróbálva. A felhasználó által talált hiba (1. hiba) Chrome-ban is reprodukálható.
 
-### 1. hiba – konténer mozgatása közben újratördelődik benne a szöveg (ok megerősítve)
+### 1. hiba – konténer mozgatása közben újratördelődik benne a szöveg – **JAVÍTVA (2026-11-29)**
+
+A lenti javítás bekerült (`flowObstacles`: a szülő közös eltolása is számít, két tizedesre kerekítve). Ellenőrizve Chrome-ban:
+`chrome-reflow.mjs` a `LiquidGlass` (`cont`) és a `p300` (`c00000`) konténerével, mindkét rajzolóval „1 tördelés, egyezik a
+kezdetivel”; a kiinduló helyre visszaejtve a tördelés azonos. **Hátravan:** szemmel Safariban a felhasználóval. A leírás
+tájékoztatásul marad.
 
 **Jelenség:** a `LiquidGlass` lap „Konténer” dobozát (`cont`) nagy területen, sokat mozgatva a benne lévő szöveg húzás közben
 folyamatosan újratördelődik. A felhasználó Safariban látta, de **Chrome-ban is előjön, a régi és az új rajzolóval is** – nem

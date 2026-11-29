@@ -5,10 +5,8 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
-### Konténer szövege újratördelődik mozgatás közben – a felhasználó jelentése (2026-11-29), ok megerősítve
-- **Jelenség:** a `LiquidGlass` lap „Konténer” dobozát (`cont`) nagy területen, sokat mozgatva a benne lévő szöveg húzás közben folyamatosan újratördelődik (a felhasználó Safariban látta). **Chrome-ban is előjön, mindkét rajzolóval** – nem Safari-hiba és nem az új rajzoló hibája: `node Tests/Perf/chrome-reflow.mjs` (hosszú húzás) 8 különböző tördelést mutat, miközben a gyerekdobozok rajzolt helye a konténerhez képest nem változik.
-- **Ok:** `editor.js` `flowObstacles` – a gyerekdoboz helyéhez hozzáadja a közös eltolást (`liftShift.dx / dy`), a szülő konténeréhez nem. A húzási rétegnél (régi rajzoló, drága témák: Liquid Glass, üveg; `moveGroupLive` `overlay` ága, 2026-11-28 óta) és az új rajzolónál (minden témában; `dom` ág) a konténer maga is a `liftShift.members` tagja, a modellbeli helye a mozdulat végéig nem változik: az akadályok a teljes elmozdulással eltolódnak a konténerhez képest, és a szöveg annál jobban átrendeződik, minél messzebb jár a konténer. (Kis elmozdulásnál nem látszik.)
-- **Javítás** (nincs megcsinálva): az akadály helyénél a szülő eltolását is le kell vonni; pontos kód és ellenőrzés: `server/docs/render-plan.md` 12. pont, 1. hiba.
+### Konténer szövege – javítás után szemmel nézendő (2026-11-29)
++ A konténer szövegének újratördelődése húzás közben javítva (Chrome-ban géppel ellenőrizve, mindkét rajzolóval); Safariban a felhasználónak szemmel kell megnéznie a `LiquidGlass` lap „Konténer” dobozán, hosszú húzással.
 
 ### Rajzolási terv, 7. fázis – végső mérés (2026-11-29, `render-v2` ág)
 + Csak rövid mérés volt (1 futás, `p1000` + `LiquidGlass`, Chrome; `PERF.md` „Régi ↔ új rajzoló – rövid mérés”). Nincs mérve: Safari, a többi lap, több futás mediánja, a nyugalmi kép (`contentRest`). Mérés előtt szólni kell; a parancsok a `server/docs/render-plan.md` 7. fázisánál. Addig az új rajzoló és a nyugalmi kép kapcsoló mögött marad.

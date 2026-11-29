@@ -1,3 +1,4 @@
+- 2026-11-29 · Javítva: a konténer szövege húzás közben újratördelődött (Liquid Glass és üveg témában a húzási rétegnél, az új rajzolónál minden témában): a körbefuttatás a konténer közös eltolásával is számol.
 - 2026-11-29 · Rajzolási terv, 7. fázis: rövid mérés Chrome-ban (régi ↔ új rajzoló, `p1000` és `LiquidGlass`); eredmény a `PERF.md`-ben.
 - 2026-11-29 · Rajzolási terv, 6. fázis: `ThinkRender` modul – a rajzmodell, a témák és a rajzolók Vapor nélkül (a szerver kimenete bájtra azonos maradt).
 - 2026-11-29 · Rajzolási terv, 4. fázis: az SVG-letöltés beágyazása egymenetes (`p1000`: 18,3 → 2,7 mp).
