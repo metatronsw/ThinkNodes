@@ -68,6 +68,9 @@ A mappán belül közös marad: `mediaFiles`, `publicFiles`, `archivedFiles`, `.
   lappal és főlap-jelöléssel.
 - [~] 3. szakasz: a `reconcile` nem vesz fel dobozt, az `update` nem visz lomtárba, a törlés párbeszédablaka alapból
   „Csak a doboz”. Hátra: „Fájlok a vászonra” a mappalistában.
-- [ ] 4. szakasz
+- [x] 4. szakasz (2026-11-29): `locate` (lap / lap nélküli mappa / fájl), közvetlen fájlcím (`directFile`,
+  `directFileType`: kép, hang, videó, PDF, szöveg a helyén, a többi letöltés, `?download`; sandbox CSP a PDF
+  kivételével, nosniff, a HTML `text/plain`; rejtett, beállítás- és lapfájl nem), mappalista (`folderListing`; lap
+  nélküli mappánál magától, egyébként `?list`; a megtekintőben „Mappa” gomb). Hátra: kezelő műveletek a listában.
 - [ ] 5. szakasz
 - [ ] 6. szakasz

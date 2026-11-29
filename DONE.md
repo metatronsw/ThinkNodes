@@ -1,3 +1,4 @@
+- 2026-11-29 · files ág, 4. szakasz: közvetlen fájlcím (`/projekt/mappa/fajl`, a projekt jogaival, elkülönítve) és mappalista (lap nélküli mappánál, illetve `?list`).
 - 2026-11-29 · files ág: több lap egy mappában; a főlap a projekt beállításából (Főlap beállítása), különben a legrégebbi lap; lap átnevezése és törlése a mappa nélkül; új lap a mappába, Új mappa; laponkénti verzió, csevegés és zárolás; a fájl nem kerül magától a vászonra, a doboz törlése nem viszi lomtárba; ZIP több lappal.
 - 2026-11-29 · Az `index.thnode` koncepció elvetve (a főlapot a projekt beállítása adja); a helyi projektek visszanevezve.
 - 2026-11-29 · Döntés: a régi szerverrel való visszafelé kompatibilitás (régi elrendezés, régi szerver ZIP-importja) nem kell.

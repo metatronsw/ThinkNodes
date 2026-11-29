@@ -1505,11 +1505,24 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return result
         }
         let raw = req.url.path.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
-        guard let path = try? await req.application.threadPool.runIfActive({ try store.sheetPath(raw) }) else {
+        // Lap, lap nélküli mappa (mappalista) vagy a mappa egy fájlja (közvetlen fájlcím; docs/files-plan.md).
+        guard let location = try await req.application.threadPool.runIfActive({ store.locate(raw) }) else {
             if ["api", "export"].contains(raw.first?.lowercased() ?? "") { throw Abort(.notFound) }
             return missingPage(identity, updates: live.pages.subscribe(.index))
         }
-        guard try await req.application.threadPool.runIfActive({ store.pageExists(path) }) else { return missingPage(identity, updates: live.pages.subscribe(.index)) }
+        let listRequested = req.url.query?.split(separator: "&").contains { $0 == "list" || $0.hasPrefix("list=") } == true
+        let path: WorksheetPath
+        switch location {
+        case .file(let folder, let name):
+            return try await folderFileResponse(req, folder: folder, name: name, identity: identity, store: store)
+        case .folder(let folder):
+            return try await folderResponse(req, folder: folder, identity: identity, store: store, updates: live.pages.subscribe(.viewer(folder.url)))
+        case .sheet(let sheet) where listRequested:
+            return try await folderResponse(req, folder: sheet.folderMain, identity: identity, store: store,
+                                            updates: live.pages.subscribe(.viewer(sheet.folderURL)))
+        case .sheet(let sheet):
+            path = sheet
+        }
         let updates = live.pages.subscribe(.viewer(path.url))
         let worksheet: Worksheet
         do {
@@ -1648,6 +1661,115 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
         }
     }
     return nil
+}
+
+/// Közvetlen fájlcím (docs/files-plan.md 4. szakasz): a böngészőben megnyitható típus (kép, hang, videó, PDF, szöveg)
+/// a helyén nyílik meg, a többi letöltésként jön (`?download`: mindig letöltés). A fájl soha nem fut a ThinkNodes címén:
+/// a szöveg (a HTML is) `text/plain`, a többi elkülönített (sandbox) dokumentum, tartalomtípus-találgatás nélkül.
+private func folderFileResponse(_ req: Request, folder: WorksheetPath, name: String, identity: SessionInfo, store: WorksheetStore) async throws -> Response {
+    let file: URL
+    do {
+        file = try await req.application.threadPool.runIfActive {
+            try store.directFile(folder, named: name, user: identity.user, unlocks: identity.unlocks)
+        }
+    } catch let error as Abort where error.status == .unauthorized {
+        return redirect("/login?next=" + encodeQuery(req.url.path))
+    } catch let error as Abort where error.status == .locked {
+        return unlockPage(req, path: folder, identity: identity)
+    }
+    let (mime, inline) = directFileType(name)
+    let download = req.url.query?.split(separator: "&").contains { $0 == "download" || $0.hasPrefix("download=") } == true
+    let result = try await req.fileio.asyncStreamFile(at: file.path)
+    result.headers.replaceOrAdd(name: .contentType, value: inline && !download ? mime : "application/octet-stream")
+    result.headers.replaceOrAdd(name: .contentDisposition, value: inline && !download ? "inline" : attachmentDisposition(name))
+    result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+    result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+    // A PDF-nézőt a böngésző elkülönített (sandbox) dokumentumban nem nyitja meg; a PDF a webcím kódját amúgy sem futtatja.
+    if mime != "application/pdf" || download {
+        let svg = mime == "image/svg+xml" ? "; style-src 'unsafe-inline'; img-src data:; font-src data:" : ""
+        result.headers.replaceOrAdd(name: "Content-Security-Policy", value: "sandbox; default-src 'none'" + svg)
+    }
+    return result
+}
+
+/// Mappalista: a lap nélküli mappa címe, illetve bármely lap `?list` címe (docs/files-plan.md 4. szakasz).
+private func folderResponse(_ req: Request, folder: WorksheetPath, identity: SessionInfo, store: WorksheetStore,
+                            updates: PageUpdates.Subscription) async throws -> Response {
+    let listing: FolderListing
+    do {
+        listing = try await req.application.threadPool.runIfActive {
+            try store.folderListing(folder, user: identity.user, unlocks: identity.unlocks)
+        }
+    } catch let error as Abort where error.status == .unauthorized {
+        return redirect("/login?next=" + encodeQuery(req.url.path + (req.url.query.map { "?" + $0 } ?? "")))
+    } catch let error as Abort where error.status == .forbidden {
+        return accessDeniedPage(identity, updates: updates)
+    } catch let error as Abort where error.status == .locked {
+        return unlockPage(req, path: folder, identity: identity, updates: updates)
+    }
+    return folderPage(req, listing: listing, session: identity, updates: updates)
+}
+
+/// Fájlméret magyarul: 940 B, 12,3 KB, 4,5 MB, 1,2 GB (1000-es váltószámmal, mint a Finder).
+private func fileSizeText(_ bytes: Int64) -> String {
+    guard bytes >= 1000 else { return "\(bytes) B" }
+    var value = Double(bytes) / 1000
+    for unit in ["KB", "MB", "GB"] {
+        if value < 1000 || unit == "GB" {
+            let text = value < 10 ? String(format: "%.1f", value) : String(format: "%.0f", value)
+            return text.replacingOccurrences(of: ".", with: ",") + " " + unit
+        }
+        value /= 1000
+    }
+    return "\(bytes) B"
+}
+
+private func folderPage(_ req: Request, listing: FolderListing, session: SessionInfo, updates: PageUpdates.Subscription) -> Response {
+    let folder = listing.folder
+    let base = "/" + folder.folderURL
+    let sheets = listing.sheets.map { item in
+        """
+        <a class="sub-preview preview-link" data-scope="\(item.path.parts.count == 1 && item.path.isMain ? "project" : "sheet")" data-main="\(item.path.isMain)" \(menuState(item.access.sheetRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
+          <strong><span aria-hidden="true">• </span>\(escaped(item.worksheet.title))\(item.path.isMain ? " <small class=\"muted\">(főlap)</small>" : "")</strong>
+          <span class="preview-frame">\(item.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>" : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\">")</span>
+          <small>\(escaped(item.path.sheet ?? item.path.name)).thnode · Létrehozó: \(escaped(item.worksheet.creator ?? "ismeretlen"))</small>
+        </a>
+        """
+    }.joined()
+    let newCards = listing.access.editable ? [("sheet", "Új munkalap", "plus"), ("folder", "Új mappa", "folder")].map { kind, label, icon in
+        "<button type=\"button\" class=\"sub-preview preview-link new-worksheet new-sheet-card\" data-kind=\"\(kind)\"><strong><span aria-hidden=\"true\">• </span>\(label)</strong><span class=\"preview-frame new-sheet-preview\">\(uiIcon(icon))</span><small>&#160;</small></button>"
+    }.joined() : ""
+    let sheetSection = sheets.isEmpty && newCards.isEmpty ? ""
+        : "<section class=\"worksheet-section\"><h2>Munkalapok</h2><div class=\"project-list\" data-current-sheet=\"\(folder.folderURL)\">\(sheets)\(newCards)</div></section>"
+    func list(_ title: String, _ items: [String]) -> String {
+        items.isEmpty ? "" : "<section class=\"worksheet-section\"><h2>\(title)</h2><ul class=\"worksheet-links\">\(items.joined())</ul></section>"
+    }
+    let folders = listing.folders.map {
+        "<li><a href=\"\(base)/\(WorksheetPath.encodeSegment($0))?list\">\(uiIcon("folder"))<span>\(escaped($0))</span></a></li>"
+    }
+    let webs = listing.webs.map {
+        "<li><a href=\"\(base)/web/\(WorksheetPath.encodeSegment($0))/\" target=\"_blank\" rel=\"noopener\">\(uiIcon("website"))<span>\(escaped($0))</span></a></li>"
+    }
+    let dates = DateFormatter()
+    dates.locale = Locale(identifier: "hu_HU")
+    dates.dateFormat = "yyyy. MM. dd. HH:mm"
+    let files = listing.files.map { file in
+        let size = fileSizeText(file.size)
+        let details = [size, file.modified.map(dates.string(from:)), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
+        let href = base + "/" + WebPresentationRequest.encodeAsset(file.name)
+        return "<li><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span></a> <small class=\"muted\">\(escaped(details))</small> <a class=\"button small\" href=\"\(href)?download\" aria-label=\"Letöltés: \(escaped(file.name))\" title=\"Letöltés\">\(uiIcon("download"))</a></li>"
+    }
+    let parent = folder.parts.count > 1
+        ? "<a class=\"button small\" aria-label=\"Szülőmappa\" title=\"Szülőmappa\" href=\"/\(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/"))?list\">\(uiIcon("parent-up"))</a>" : ""
+    let empty = sheets.isEmpty && folders.isEmpty && webs.isEmpty && files.isEmpty ? "<p class=\"muted\">A mappa üres.</p>" : ""
+    return htmlPage(title: folder.name, body: """
+        \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: listing.access.editable))
+        <script type="module" src="/cards.js"></script>
+        <main class="shell folder-view" data-csrf="\(token(req))">
+          <div class="viewer-heading">\(parent)<h1>\(uiIcon("folder")) \(escaped(folder.name))</h1><div class="viewer-heading-credits muted">\(escaped(base))</div></div>
+          \(empty)\(sheetSection)\(list("Mappák", folders))\(list("Prezentációk", webs))\(list("Fájlok", files))
+        </main>
+        """, updates: updates)
 }
 
 private func unlockPage(_ req: Request, path: WorksheetPath, identity: SessionInfo, editing: Bool = false, attachment: String? = nil, updates: PageUpdates.Subscription? = nil) -> Response {
@@ -1833,7 +1955,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         : "<button type=\"button\" class=\"button small viewer-edit\" disabled>\(uiIcon("edit"))Szerkesztés</button>"
     let manageEditors = path.parts.count == 1 && access.invitable
         ? "<button type=\"button\" class=\"button small\" data-manage-editors>Szerkesztők kezelése</button>" : ""
-    let downloads = [
+    let downloads = buttonLink("/" + path.url + "?list", "Mappa", symbol: "folder", classes: "button small") + [
         ("svg", "SVG"), ("thnode", "ThinkNodes"), ("text", "Text"),
     ].map { format, title in
         buttonLink("/export/" + format + "/" + path.url, title, symbol: "download", classes: "button small")

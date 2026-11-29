@@ -10,6 +10,8 @@
 - A mentett állapotok és a csevegés laponként tárolódnak; a régi, mappaszintűeket a szerver indításkor a mappa főlapjához rendeli.
 - A relatív laplink a lap mappájához viszonyul.
 - A ZIP-csomag egy mappa minden lapját és a főlap-jelölést is viszi.
+- **Közvetlen fájlcím:** a mappa fájlja a `/projekt/mappa/fajlnev` címen akkor is elérhető, ha egyik lap vásznán sincs. Joga annak van, aki a projektet olvashatja (publikus projektben bárkinek; a külön publikussá tett fájl belépés nélkül is). A kép, hang, videó, PDF és szövegfájl a böngészőben nyílik meg (a HTML is szövegként), a többi letöltésként jön; `?download`: mindig letöltés.
+- **Mappalista:** a lap nélküli mappa címe a mappa tartalmát mutatja (lapok, almappák, prezentációk, fájlok mérettel és dátummal); lapos mappánál a `?list` cím, a megtekintőben a **Mappa** gomb nyitja meg.
 
 ## 2026-11-29 – Markdown: egységes GitHub-motor
 

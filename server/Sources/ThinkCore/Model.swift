@@ -927,7 +927,7 @@ package struct WorksheetPath: Sendable {
         }
     }
 
-    static func encodeSegment(_ segment: String) -> String {
+    package static func encodeSegment(_ segment: String) -> String {
         segment.utf8.map { byte in
             switch byte {
             case 48...57, 65...90, 97...122, 45, 95: String(UnicodeScalar(byte))
@@ -2289,7 +2289,7 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
-    private func isPublic(_ name: String, metadata: DocumentPolicy) -> Bool {
+    func isPublic(_ name: String, metadata: DocumentPolicy) -> Bool {
         let filename = metadata.mediaFiles?[name] ?? name
         return metadata.publicFiles?.contains(filename) == true
     }
