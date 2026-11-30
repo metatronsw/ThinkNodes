@@ -44,8 +44,8 @@ import VaporTesting
         let editor = try await login(browser, name: "editor", password: password, path: path)
         let newParent = try await get(browser, "/gondolatok", headers: ["Cookie": editor.cookie])
         #expect(newParent.status == .ok)
-        // A fő munkalap mappa-ikonja megszűnt; a cím sorában a létrehozó és a szerkesztők névsora áll.
-        #expect(!newParent.body.string.contains("main-worksheet-indicator") && newParent.body.string.contains("viewer-heading-credits"))
+        // A mappa oldaltérképe: a cím sorában nincs útvonal-kiírás (a fejléc útvonala mutatja).
+        #expect(!newParent.body.string.contains("main-worksheet-indicator") && newParent.body.string.contains("id=\"sitemap\"") && !newParent.body.string.contains("viewer-heading-credits"))
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/gondolatok.thnode").path))
         let index = try await get(browser, "/")
@@ -191,7 +191,9 @@ import VaporTesting
         } else { #expect(raster.body.string.contains("<svg")) }
         try await checkPreviewAndPreferences(browser, path: path + "/terv", sheet: child, session: shared, png: png)
         let parent = try await get(browser, "/" + path)
-        #expect(parent.body.string.contains("További munkalapok") && parent.body.string.contains("Létrehozó: shared"))
+        // A mappa címe az oldaltérkép: a fában az almappa és a lapja.
+        #expect(parent.body.string.contains("data-sitemap-tree") && parent.body.string.contains("<summary><a href=\"/" + path + "/terv\">"))
+        #expect(try await get(browser, "/" + path + "?viewer=static").body.string.contains("Létrehozó: shared"))
         #expect(try await browser.sendRequest(.POST, childURL, headers: headers).status == .conflict)
         for cookie in [editor.cookie, admin.cookie, shared.cookie] {
             let home = try await get(browser, "/", headers: ["Cookie": cookie])
@@ -210,8 +212,16 @@ import VaporTesting
         let blockedAccounts = try await get(browser, "/api/worksheet-users/\(path)", headers: ["Cookie": admin.cookie])
         #expect(blockedAccounts.status == .forbidden)
 
-        // A lap oldala alapból a statikus előnézetet mutatja (a megtekintő félretéve): kép a vászon helyén, viewer.js nélkül.
-        let still = try await get(browser, "/\(path)")
+        // A mappa oldaltérképe: jobb oldalon a főlap megtekintő módban (kép a szervertől; szkript nélkül a megtekintő keret).
+        let map = try await get(browser, "/\(path)")
+        #expect(map.status == .ok)
+        #expect(map.body.string.contains("/sitemap.js") && !map.body.string.contains("/viewer.js"))
+        #expect(map.body.string.contains(#"class="sitemap-frame panel""#) && map.body.string.contains("<noscript><iframe class=\"sitemap-iframe\""))
+        #expect(map.body.string.contains("?drawing=1&amp;v=") && !map.body.string.contains("data-node="))
+        #expect(map.body.string.contains("<strong>A munkalap bevezetője</strong>") && map.body.string.contains("sitemap-downloads"))
+        #expect(map.body.string.contains("data-sitemap-files") && map.body.string.contains("data-sitemap-settings"))
+        // A régi lapoldal (`?viewer=static`): statikus előnézet, viewer.js nélkül.
+        let still = try await get(browser, "/\(path)?viewer=static")
         #expect(still.status == .ok)
         #expect(still.body.string.contains("/sheet-view.js") && !still.body.string.contains("/viewer.js"))
         #expect(still.body.string.contains(#"class="passive-canvas passive-preview""#))
@@ -487,12 +497,13 @@ import VaporTesting
     // A lap átnevezése a mappát nem érinti (a mappa főlapja marad, a címe a mappáé).
     let renamed = try #require(try store.manage(imported, operation: DocumentAction(scope: "sheet", action: "rename", value: "uj"), user: owner, unlocks: []))
     #expect(renamed.url == "project/lap/uj" && renamed.sheet == "uj")
-    #expect(try store.load(renamed, user: owner).title == "Importált")
+    // A lap címe az átnevezéskor megadott név (új revízióval).
+    #expect(try store.load(renamed, user: owner).title == "uj")
     // Az előnézet gyorsítótára az új névvel megy tovább, a régi nevű nem marad a mappában.
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.uj.preview.svg").path))
     #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap/.lap.preview.svg").path))
     #expect(try store.load(project, user: owner).nodes.isEmpty)
-    try store.archive(renamed, expected: 1)
+    try store.archive(renamed, expected: 2)
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/.trash/lap/uj.thnode").path))
 }
 

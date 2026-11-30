@@ -116,7 +116,8 @@ import VaporTesting
     try Data("Szöveg".utf8).write(to: directory.appendingPathComponent("jegyzet.txt"))
     var sheet = try store.load(folder, user: owner)
     #expect(sheet.nodes.isEmpty)
-    #expect(try store.browse(folder, user: owner, unlocks: []).entries.map(\.name) == ["adat.bin", "jegyzet.txt"])
+    // A tallózó a mappa lapját is felsorolja (link tallózásakor választható), utána a fájlokat.
+    #expect(try store.browse(folder, user: owner, unlocks: []).entries.map(\.name) == ["folder", "adat.bin", "jegyzet.txt"])
     #expect(throws: Abort.self) { try store.load(WorksheetPath(["project", "folder", "ujmappa"]), user: owner) }
 
     sheet.nodes = [Idea(id: "adat", type: "document", file: CanvasFile(asset: "adat.bin", filename: "adat.bin", showFilename: true),

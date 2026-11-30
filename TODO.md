@@ -3,6 +3,16 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Oldaltérkép (server/docs/sitemap-plan.md)
++ Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
+- 2. lépés: csak olvasható szerkesztő – a publikus projektet a vendég megnyithassa a szerkesztőben, de ne módosíthassa (ma a vendég publikus projektben szerkeszthet is: `accessLocked`). Szerver: az `editable`-ből kikerül a vendég, a `/edit/…` olvasási joggal is megnyílik; kliens: `readOnly` mód az `editor.js`-ben.
+* A 2. lépés viselkedésváltozás a meglévő publikus projekteknél (a vendég nem szerkeszthet többé): megerősítendő, mielőtt elkészül.
+- 3. lépés: a feltöltés és a fájlkezelés (ma a `?list` mappalistán) kerüljön az oldaltérkép beállításaiba; utána a régi mappalista, a régi lapoldal és a `sheet-view.js` megszüntethető (törlés engedéllyel).
+- 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
+* Az oldaltérkép beállításai most: állapot (nyilvános / zárt, jelszó, zárolás, tulajdonos, szerkesztők), Mappa kezelése, Új munkalap / mappa, Szerkesztők kezelése, ZIP. Mi kerüljön még ide?
+* A szerkesztő fejlécében az útvonal gombjai a mappák oldaltérképére visznek (eddig a mappa főlapját nyitották a szerkesztőben), a „Fel” nyitja a szülő munkalapot a szerkesztőben. Megfelel-e így, vagy az útvonal maradjon szerkesztőn belüli?
+* A letölthető fájlok felső része a jobb oldalon *mutatott lap* mappájának fájljait adja (ha az almappa lapja van kijelölve, az almappáét), nem mindig az oldal mappájáét. Így értette?
+
 # Fejlesztőgép és szerver
 * A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.
 * A `daemon.sh` csere előtt indítsa-e el az új binárist egy másik porton, és csak válasz esetén cserélje az élőt (a fordítás sikere nem jelenti, hogy működik is).

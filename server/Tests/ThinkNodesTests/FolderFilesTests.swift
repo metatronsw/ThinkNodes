@@ -52,9 +52,10 @@ import VaporTesting
             // A kifelé mutató utat már a Vapor elutasítja (403), a többit az útvonal (404).
             #expect([.notFound, .forbidden].contains(status), "\(path): \(status)")
         }
-        // A lap címe továbbra is a lap.
+        // A mappa címe a mappa oldaltérképe (docs/sitemap-plan.md), a fájlja a letölthető fájlok között.
         let sheet = try await get(browser, "/proj/al")
-        #expect(sheet.status == .ok && sheet.body.string.contains("worksheet-view"))
+        #expect(sheet.status == .ok && sheet.body.string.contains("id=\"sitemap\""))
+        #expect(sheet.body.string.contains("href=\"/proj/al/oldal.html\""))
     }
 }
 
@@ -80,18 +81,48 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        // Lap nélküli mappa: a címe a mappalista.
+        // Lap nélküli mappa: a címe az oldaltérkép (az almappa a fában, a fájl a letölthető fájlok között); `?list`: a mappalista.
         let plain = try await get(browser, "/proj/fajlok")
         #expect(plain.status == .ok)
-        #expect(plain.body.string.contains("folder-view") && plain.body.string.contains("jegyzet.txt"))
-        #expect(plain.body.string.contains("href=\"/proj/fajlok/belso?list\""))
+        #expect(plain.body.string.contains("id=\"sitemap\"") && plain.body.string.contains("jegyzet.txt"))
+        #expect(plain.body.string.contains("href=\"/proj/fajlok/belso\""))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\""))
+        let plainList = try await get(browser, "/proj/fajlok?list")
+        #expect(plainList.body.string.contains("folder-view") && plainList.body.string.contains("href=\"/proj/fajlok/belso?list\""))
         // Lapos mappa: `?list` (bármely lapjáról) a mappalista, nélküle a lap.
         let listed = try await get(browser, "/proj/Masik?list")
         #expect(listed.body.string.contains("folder-view") && listed.body.string.contains("href=\"/proj/Masik\""))
         #expect(listed.body.string.contains("(főlap)"))
         let viewer = try await get(browser, "/proj")
-        #expect(viewer.body.string.contains("worksheet-view") && viewer.body.string.contains("href=\"/proj/proj?list\""))
+        #expect(viewer.body.string.contains("id=\"sitemap\"") && viewer.body.string.contains("href=\"/proj?list\""))
+        // A fa: a mappa lapjai kártyán (a lap címe a szerkesztőt nyitja), az almappa a saját oldaltérképére mutat, a más
+        // mappában lévő fájl mellett az útvonala áll.
+        // A nem kijelölt lap kártyája a megtekintésére visz (`?sheet=`), a kijelölté (itt a főlapé) a lap címére (szerkesztő).
+        #expect(viewer.body.string.contains("data-path=\"proj/Masik\"") && viewer.body.string.contains("href=\"/proj?sheet=Masik\""))
+        #expect(viewer.body.string.contains("data-path=\"proj/proj\"") && viewer.body.string.contains("aria-current=\"true\" href=\"/proj/proj\""))
+        #expect(!viewer.body.string.contains("megtekintés"))
+        // Az almappa lapja is kijelölhető az útvonalával; a fájlok között fölül a mutatott lap mappája.
+        #expect(viewer.body.string.contains("href=\"/proj?sheet=al%2Fal\""))
+        let deep = try await get(browser, "/proj?sheet=al%2Fal")
+        #expect(deep.body.string.contains("src=\"/view-frame/proj/al/al\"") && deep.body.string.contains("aria-current=\"true\" href=\"/proj/al/al\""))
+        #expect(viewer.body.string.contains("<summary><a href=\"/proj/al\">"))
+        #expect(viewer.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\"") && viewer.body.string.contains("href=\"/proj/fajlok\">fajlok/</a>"))
+        // A megtekintő keret szkript nélkül: a mappa főlapja; `?sheet=`: a megnevezett lap.
+        #expect(viewer.body.string.contains("<noscript><iframe class=\"sitemap-iframe\" title=\"proj\" src=\"/view-frame/proj/proj\""))
+        let other = try await get(browser, "/proj?sheet=Masik")
+        #expect(other.body.string.contains("src=\"/view-frame/proj/Masik\""))
+        // A lap kifejezett címe a szerkesztőt nyitja; a régi lapoldal `?viewer=static` mögött maradt.
+        let direct = try await get(browser, "/proj/Masik")
+        #expect(direct.status == .seeOther && direct.headers.first(name: .location) == "/edit/proj/Masik")
+        let legacy = try await get(browser, "/proj/Masik?viewer=static")
+        #expect(legacy.body.string.contains("worksheet-view"))
+        // A keret dokumentuma: a lap képe és a következő (visszatartott) kérés címe; a kép változatlan lapnál 304.
+        let frame = try await get(browser, "/view-frame/proj/Masik")
+        #expect(frame.status == .ok && frame.body.string.contains("http-equiv=\"refresh\"") && frame.body.string.contains("/view-frame/proj/Masik?v="))
+        #expect(frame.headers.first(name: "Content-Security-Policy")?.contains("frame-ancestors 'self'") == true)
+        let picture = try await get(browser, "/api/preview/proj/Masik?drawing=1")
+        let tag = try #require(picture.headers.first(name: .eTag))
+        #expect(try await get(browser, "/api/preview/proj/Masik?drawing=1", headers: ["If-None-Match": tag]).status == .notModified)
         // Az almappa főlapjának kártyáján a mappa adatai (Mappa átnevezése / lomtárba a helyi menüben).
         #expect(viewer.body.string.contains("data-folder-name=\"al\" data-folder-parent=\"proj\""))
         // A lap API-ja a lap mappáját is megadja (áthúzott fájldoboz forrása).
@@ -258,5 +289,118 @@ import VaporTesting
         #expect(explicit.status == .ok)
         #expect(try store.load(try store.sheetPath(["proj", "proj"]), user: owner).title == "A régi főlap mentése")
         #expect(try store.load(try store.sheetPath(["proj", "Masik"]), user: owner).title == "Masik")
+    }
+}
+
+@Test func newItemsGetCleanLowercaseNamesAndNumbers() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-names-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    // A fizikai név csak ASCII: kisbetű, ékezet nélkül, a szóköz `_`, más jel kimarad; a megadott név a cím marad.
+    #expect(WorksheetPath.slug("  Új  Projekt / 2026: Terv!  ") == "uj_projekt_2026_terv")
+    #expect(WorksheetPath.slug("Árvíztűrő Tükörfúrógép") == "arvizturo_tukorfurogep")
+    #expect(WorksheetPath.slug("Kötő-jel és_alá") == "koto-jel_es_ala")
+    #expect(WorksheetPath.slug("?! ...") == "")
+    let project = try store.createNamed(.project, in: [], name: "Új Projekt", user: owner)
+    #expect(project.parts == ["uj_projekt"] && project.url == "uj_projekt/uj_projekt")
+    #expect(try store.load(project, user: owner).title == "Új Projekt")
+    // A mappa megjelenített neve a beállításfájlban; a fejléc és az oldaltérkép ezt mutatja.
+    #expect(store.folderTitles(["uj_projekt"]) == ["Új Projekt"])
+    // Foglalt név (kis- és nagybetűtől függetlenül): sorszámot kap.
+    #expect(try store.createNamed(.project, in: [], name: "új projekt", user: owner).parts == ["uj_projekt-2"])
+    let sheet = try store.createNamed(.sheet, in: ["uj_projekt"], name: "Heti Terv", user: owner)
+    let sheetTitle = try store.load(sheet, user: owner).title
+    #expect(sheet.sheet == "heti_terv" && sheetTitle == "Heti Terv")
+    #expect(try store.createNamed(.sheet, in: ["uj_projekt"], name: "HETI terv", user: owner).sheet == "heti_terv-2")
+    // Lap és mappa nem viselhet azonos nevet: a mappa is sorszámot kap.
+    let folder = try store.createNamed(.folder, in: ["uj_projekt"], name: "Heti terv", user: owner)
+    #expect(folder.parts == ["uj_projekt", "heti_terv-3"] && folder.sheet == "heti_terv-3")
+    #expect(store.folderTitles(["uj_projekt", "heti_terv-3"]) == ["Új Projekt", "Heti terv"])
+    // Foglalt cím (pl. `admin`, a projekt alatt `log`) is sorszámot kap; használható betű nélkül hiba.
+    #expect(try store.createNamed(.project, in: [], name: "Admin", user: owner).parts == ["admin-2"])
+    #expect(try store.createNamed(.folder, in: ["uj_projekt"], name: "Log", user: owner).parts == ["uj_projekt", "log-2"])
+    #expect(throws: Abort.self) { try store.createNamed(.sheet, in: ["uj_projekt"], name: "  !!  ", user: owner) }
+    // Ellenőrzés a jóváhagyás előtt: létrehozásnál a sorszámos alak, átnevezésnél a foglalt név hiba.
+    #expect(try store.checkName(.sheet, in: ["uj_projekt"], name: "Heti terv", current: nil, user: owner) == ("heti_terv-4", true, "Már van ilyen nevű; sorszámot kap: heti_terv-4"))
+    #expect(try store.checkName(.sheet, in: ["uj_projekt"], name: "Heti terv", current: "heti_terv-2", user: owner).available == false)
+    #expect(try store.checkName(.sheet, in: ["uj_projekt"], name: "HETI-terv 2", current: "heti_terv-2", user: owner).available)
+    #expect(try store.checkName(.folder, in: ["uj_projekt"], name: "Új név", current: "heti_terv-3", user: owner) == ("uj_nev", true, nil))
+    // Mappa átnevezése: a megjelenített és a fizikai név is változik; foglalt névre hiba.
+    let moved = try store.renameSubfolder(try WorksheetPath(["uj_projekt"]), named: "heti_terv-3", to: "Új Név", user: owner, unlocks: [])
+    #expect(moved.parts == ["uj_projekt", "uj_nev"] && store.folderTitles(moved.parts) == ["Új Projekt", "Új Név"])
+    #expect(throws: Abort.self) { try store.renameSubfolder(try WorksheetPath(["uj_projekt"]), named: "uj_nev", to: "Heti terv", user: owner, unlocks: []) }
+}
+
+@Test func socialPreviewOnlyForPublicProjects() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-social-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let open = try WorksheetPath(["nyilt"]), closed = try WorksheetPath(["zart"])
+    _ = try store.open(open, user: owner)
+    _ = try store.open(closed, user: owner)
+    _ = try store.manage(open, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: owner, unlocks: [])
+    #expect(store.publiclyReadable(open) && !store.publiclyReadable(closed))
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        // Főoldal: fix kép; a publikus projekt oldaltérképe: a fő munkalap képe; a zárté: nincs közösségi előnézet.
+        let home = try await get(browser, "/", headers: ["Host": "think.test"])
+        #expect(home.body.string.contains(#"<meta property="og:image" content="http://think.test/social.png">"#))
+        let publicMap = try await get(browser, "/nyilt", headers: ["Host": "think.test"])
+        if SocialImage.available {
+            #expect(publicMap.body.string.contains(#"<meta property="og:image" content="http://think.test/api/social/nyilt/nyilt?v="#))
+            let image = try await get(browser, "/api/social/nyilt/nyilt")
+            #expect(image.status == .ok && image.headers.contentType?.description == "image/png")
+        }
+        let closedMap = try await get(browser, "/zart", headers: ["Host": "think.test", "Cookie": ""])
+        #expect(!closedMap.body.string.contains("og:image"))
+        // A zárt projekt képe a kérő fiókjától függetlenül nem adható ki (a közösségi oldalak belépés nélkül kérik).
+        #expect(try await get(browser, "/api/social/zart/zart").status == .notFound)
+    }
+}
+
+@Test func legacyNamesMigrateToASCIIWithLinksAndRedirects() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-migrate-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    // Régi, ékezetes / nagybetűs nevek: projekt, almappa (a főlapjával), egy második lap.
+    let project = try WorksheetPath(["Régi Projekt".replacingOccurrences(of: " ", with: "")])   // "RégiProjekt"
+    _ = try store.open(project, user: owner)
+    let sub = try WorksheetPath(["RégiProjekt", "Dokumentáció"])
+    _ = try store.open(sub, user: owner)
+    _ = try store.open(WorksheetPath(folder: ["RégiProjekt"], sheet: "Második", main: false), user: owner, createOnly: true)
+    var board = try store.load(project, user: owner)
+    board.nodes = [
+        Idea(id: "abs", text: "Abszolút", position: Point(x: 0, y: 0), link: NodeLink(kind: .sheet, target: "/RégiProjekt/Dokumentáció")),
+        Idea(id: "rel", text: "Relatív", position: Point(x: 0, y: 100), link: NodeLink(kind: .sheet, target: "Második")),
+    ]
+    _ = try store.update(project, worksheet: board, user: owner)
+    #expect(store.legacyNames() == ["RégiProjekt/", "RégiProjekt/Második", "RégiProjekt/RégiProjekt", "RégiProjekt/Dokumentáció/", "RégiProjekt/Dokumentáció/Dokumentáció"])
+
+    let changes = try store.migrateNamesToASCII()
+    #expect(changes.map(\.to) == ["RégiProjekt/dokumentacio", "RégiProjekt/masodik", "RégiProjekt/regiprojekt", "regiprojekt"]
+            || changes.contains { $0.to == "regiprojekt" })
+    #expect(store.legacyNames().isEmpty)
+    let files = FileManager.default
+    for path in ["regiprojekt/regiprojekt.thnode", "regiprojekt/masodik.thnode", "regiprojekt/dokumentacio/dokumentacio.thnode"] {
+        #expect(files.fileExists(atPath: root.appendingPathComponent(path).path), "\(path)")
+    }
+    // A régi név a megjelenített név; a lapok címe marad.
+    #expect(store.folderTitles(["regiprojekt", "dokumentacio"]) == ["RégiProjekt", "Dokumentáció"])
+    let migrated = try store.load(try store.sheetPath(["regiprojekt"]), user: owner)
+    #expect(migrated.title == "RégiProjekt")
+    // A doboz-linkek az új címre mutatnak (abszolút és relatív is).
+    #expect(migrated.nodes.first { $0.id == "abs" }?.link?.target == "/regiprojekt/dokumentacio")
+    #expect(migrated.nodes.first { $0.id == "rel" }?.link?.target == "masodik")
+    // Ismételhető: már nincs mit átnevezni.
+    #expect(try store.migrateNamesToASCII().isEmpty)
+    // A régi cím az újra irányít.
+    #expect(store.migratedAddress(["RégiProjekt", "Dokumentáció"]) == ["regiprojekt", "dokumentacio"])
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        let old = try await get(browser, "/R%C3%A9giProjekt/Dokument%C3%A1ci%C3%B3")
+        #expect(old.status == .seeOther && old.headers.first(name: .location) == "/regiprojekt/dokumentacio")
     }
 }

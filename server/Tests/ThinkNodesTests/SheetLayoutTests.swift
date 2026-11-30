@@ -69,12 +69,12 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     let settings = try String(contentsOf: folder.appendingPathComponent(".settings.json"), encoding: .utf8)
     #expect(settings.contains("\"mainSheets\"") && settings.contains("\"Bbb\""))
 
-    // A főlap átnevezése a mappát nem érinti, és főlap marad.
-    let renamed = try #require(try manage(store, try store.sheetPath(["proj"]), "rename", "Kezdo"))
-    #expect(renamed.url == "proj/Kezdo" && renamed.isMain)
-    #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Kezdo.thnode").path))
+    // A főlap átnevezése a mappát nem érinti, és főlap marad. A megadott név a lap címe, a fájlnév az ASCII alakja.
+    let renamed = try #require(try manage(store, try store.sheetPath(["proj"]), "rename", "Kezdő lap"))
+    #expect(renamed.url == "proj/kezdo_lap" && renamed.isMain)
+    #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("kezdo_lap.thnode").path))
     #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("Bbb.thnode").path))
-    #expect(try store.load(renamed, user: admin).title == "Bbb")
+    #expect(try store.load(renamed, user: admin).title == "Kezdő lap")
     // Ütköző név: másik lap vagy almappa.
     #expect(throws: Abort.self) { try manage(store, renamed, "rename", "proj") }
     _ = try store.open(try WorksheetPath(["proj", "al"]), user: admin)
@@ -129,19 +129,19 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     }
 
     // Átnevezéskor a kísérő fájlok az új nevet kapják.
-    let renamed = try #require(try manage(store, other, "rename", "Uj"))
-    #expect(renamed.url == "proj/Uj")
+    let renamed = try #require(try manage(store, other, "rename", "uj"))
+    #expect(renamed.url == "proj/uj")
     #expect(try store.versions(renamed, user: admin, unlocks: []).versions.count == 2)
     #expect(try store.chat(renamed, user: admin).map(\.text) == ["Szia"])
     #expect(!files.fileExists(atPath: folder.appendingPathComponent(".Masik.chat.jsonl").path))
 
     // Lomtárba a kísérő fájlokkal együtt, visszaállításkor velük jön vissza.
     #expect(try manage(store, renamed, "delete") == nil)
-    #expect(!files.fileExists(atPath: folder.appendingPathComponent("Uj.thnode").path))
-    #expect(!files.fileExists(atPath: folder.appendingPathComponent(".version/Uj").path))
-    let entry = try #require(try store.trashContents("proj", user: admin, unlocks: []).first { $0.original == "Uj.thnode" })
+    #expect(!files.fileExists(atPath: folder.appendingPathComponent("uj.thnode").path))
+    #expect(!files.fileExists(atPath: folder.appendingPathComponent(".version/uj").path))
+    let entry = try #require(try store.trashContents("proj", user: admin, unlocks: []).first { $0.original == "uj.thnode" })
     try store.restoreTrash("proj", path: entry.path, user: admin, unlocks: [])
-    let restored = try store.sheetPath(["proj", "Uj"])
+    let restored = try store.sheetPath(["proj", "uj"])
     #expect(try store.versions(restored, user: admin, unlocks: []).versions.count == 2)
     #expect(try store.chat(restored, user: admin).map(\.text) == ["Szia"])
 }

@@ -34,8 +34,11 @@ func login(_ browser: some TestingApplicationTester, name: String, password: Str
         editor = try await browser.sendRequest(.GET, location, headers: ["Cookie": signedInCookie])
     }
     if !canEdit {
-        #expect(editor.status == .forbidden)
-        let viewer = try await browser.sendRequest(.GET, "/" + sheetURL(path), headers: ["Cookie": signedInCookie])
+        // Aki a lapot olvashatja, de nem szerkesztheti, a mappa oldaltérképére kerül a lappal (docs/sitemap-plan.md 2. pont).
+        #expect(editor.status == .seeOther)
+        let address = try #require(editor.headers.first(name: .location))
+        #expect(address.contains("?sheet="))
+        let viewer = try await browser.sendRequest(.GET, address, headers: ["Cookie": signedInCookie])
         return (signedInCookie, try attribute("data-csrf=\"", in: viewer.body.string))
     }
     #expect(editor.status == .ok)

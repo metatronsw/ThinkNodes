@@ -5,6 +5,35 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Oldaltérkép, 1. lépés (2026-11-30, `sitemap` ág)
+- A névátállítás a dobozok laplinkjeit frissíti, a Log bejegyzéseinek munkalap-hivatkozásait (`@/lap/allap`) és a mappák fájljainak nevét nem (a régi címek átirányítása miatt a Log hivatkozásai működnek, amíg nincs ütköző új név). A régi címek átirányítása csak akkor lép életbe, ha a régi cím nem létezik – macOS-en (kis- és nagybetűt nem megkülönböztető fájlrendszer) a csak kisbetűsre változott név régi címe átirányítás nélkül is megnyílik, Linuxon átirányít.
+- A főoldali Log-postafiók (`.log-inbox`) a régi projektnévvel tárolt számlálókat a következő csatlakozáskor dobja el; addig a régi név jelvénye nem látszik.
+- A régi mappalista (`?list`) „Új mappanév” átnevezése még egyszerű kérdéssel megy (névellenőrzés nélkül; a szerver ott is ASCII nevet képez, foglaltnál hibát ad).
+- A lap átnevezése a lap címét is átírja (új revízióval); ha közben valaki szerkeszti, a közös szerkesztés a műveletkor lezárja a kapcsolatát (eddig is így volt az átnevezésnél).
+- A főoldali projektkártya a projekt főlapjának címét mutatja, nem a projekt megjelenített nevét (`title`); a kettő létrehozáskor azonos, átnevezés után eltérhet.
+- Az oldaltérkép újratöltés nélküli mappaváltásánál a fejléc elemei cserélődnek; a fejléc tördelése (`header-fit.js`, keskeny ablakban rövidített útvonal) az új fejlécre csak a következő ablakméretezéskor fut le – keskeny ablakban szemmel nézendő.
+- A csomópont címkéjének javítása és a lapléptető csak JS-tesztekkel és Chrome-ban géppel (a lapléptető) van ellenőrizve; a címke gépelését böngészőben kézzel nem próbáltam.
+- A Projekt beállítások gombjai (nyilvános / belső mód, jelszó, zárolás, elrejtés) a kártyamenü meglévő műveleteit hívják; böngészőben csak a megjelenésük van ellenőrizve, a kattintásuk nem (a műveletek maguk a régi menüből működtek).
+- A Log gombja a fejlécből kikerült, így a szerkesztőből és a régi lapoldalról a Log közvetlenül nem érhető el (csak az oldaltérképről, a főoldali kártya jelvényéről és a címből). A főoldal élő Log-összesítője (`data-log-total`) is megszűnt; a projektkártyák jelvénye marad.
+- A Log oldal részletnézetében keskeny jobb sávnál a „Kezelés” csoport (Szerkesztés, Lomtárba) új sorba törik.
+- A főoldal új kártyaárnyéka világos és sötét módban csak a stílusban van ellenőrizve: a próbaszkript a főoldal megnyitásánál elakadt (a főoldal maga válaszol, 200), képernyőkép nem készült. Az oldaltérképen a Log-kártya árnyéka és kiemelése géppel ellenőrizve.
+- A megtekintő keret méretaránya szkript nélkül a lap előnézet-gyorsítótárából jön (ha még nincs, 16 : 10, amíg az előnézet el nem készül); a nagyon keskeny / magas rajzok aránya 1 : 3 és 3 : 1 közé van szorítva, hogy a keret ne legyen extrém magas.
+- A régi `/api/sheet` és `/api/subworksheet` végpont megmaradt (régi kliensek, tesztek): ezek nem tisztítják a nevet. Az átnevezés (lap, mappa, projekt) sem tisztít.
++ A közösségi előnézet valódi Facebook / LinkedIn / X megosztással nincs kipróbálva (helyben nem érhetők el a lapok); élesítés után a Facebook „Sharing Debugger”-ével nézendő meg. A kép címe a kérés `Host` fejlécéből és a TLS / `X-Forwarded-Proto` alapján készül: fordított proxy mögött a proxynak ezeket tovább kell adnia.
+- A közösségi kép (`.<lap>.social.png`) az első kéréskor készül (`rsvg-convert`, néhány száz ms); a librsvg a dobozok HTML-tartalmát (táblázat, szövegfájl) nem rajzolja ki. A főoldal fix képének felirata a gép betűjével készült (`Public/social.svg` → `social.png`).
+- A `favicon.ico` valójában PNG (a böngészők elfogadják); valódi ICO-hoz nincs eszköz a gépen.
++ Safariban szemmel nézendő: az oldaltérkép elrendezése, a fa összecsukása, és kikapcsolt JavaScripttel a megtekintő keret – a visszatartott frissítés alatt látszik-e a kép villanás nélkül, és mutat-e a lapfül közben betöltésjelzőt (Chrome-ban géppel ellenőrizve: a kép 6 mp-nél is látszik; a betöltésjelző nincs ellenőrizve). Ha zavaró: időzített frissítés (30 mp) a terv 4. pontja szerint.
+- Vendégként (belépés nélkül, publikus és zárt projekten) az oldaltérkép csak tesztekkel van ellenőrizve, böngészőben nem (a helyi próba tesztmódban futott, ahol mindenki admin).
+- A lap rajzának `ETag`-je a lap revíziójából, a módból és a szerver indulásából áll: ha a rajz a revízió változása nélkül változik (pl. egy fájl cseréje a mappában, amelyet a lap mutat), a böngésző a régi képet tartja a szerver újraindításáig vagy a lap következő mentéséig.
+- Az oldaltérkép változásfigyelése a mappa és a közvetlen almappák lapjaira ébred; a mélyebb szintek tartalmi változása (pl. új kép a kártyán) csak újratöltéskor látszik.
+- A változásfigyelő csatornák (`PageUpdates` `feeds`) soha nem ürülnek: minden megnyitott cím (mappa, lap, keret) egy bejegyzést hagy a szerver memóriájában az újraindításig (régi viselkedés, a keret új címei növelik).
+- A Log oldalán a sorok ideje (`<time>`) és a nevek színe szkriptből frissül; az oldaltérképen az eltelt idő az oldal készítésekori érték (változáskor az oldal amúgy is frissül). A Log oldalán a csoportok tagjainak listája a sor súgójában a lista letöltésekori állapot.
+- A Logban a ticket megnyitása (`#sorszám`) JavaScriptet igényel (a Log oldala maga is).
+- A szerkesztő „Vissza” gombja a böngésző előzményeit használja: ha a szerkesztőt közvetlenül (új lapon, könyvjelzőből) nyitották, az oldaltérképre visz. A fejléc gombjainak ikonja („Vissza”: `left`) szemmel nézendő.
+- Az oldaltérkép kártyáinak helyi menüje (átnevezés, főlap stb.) és a mutatott lap helyben váltása csak Chrome-ban, kézi próba nélkül van ellenőrizve (a kattintások géppel, a menü nem).
+- A régi lapoldal (`?viewer=static`) kártyái és „Vissza a munkalaphoz” linkje a lap címére mutatnak, ami most a szerkesztőt nyitja.
+- Nagy projekten (több száz lap) az oldal készítési ideje nincs megnézve; a korlát 400 lap / 150 mappa / 600 fájl.
+
 ### Beolvasztás után (2026-11-29)
 + A `render-v2` ág beolvadt a `main`-be (helyben; push nem volt). Az alábbi tételek „`render-v2` ág” megjelölése a keletkezésük helye, mind a `main`-re érvényes. Élesítés előtt: Safariban szemmel a lent `+` jellel jelölt tételek, és próbafordítás az éles szerverrel azonos Linuxon.
 
@@ -84,7 +113,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - A Log címkekeresése (`TrackAccess` `visit`) csak a mappák főlapjait nézi, a többi lap dobozainak `#címke`-it nem.
 - Lap nélküli projekt ZIP-exportja elkészül, de nem importálható (a gyökérben lap kell); a mappakártya „Elrejtés” parancsa hatástalan.
 - A mappaműveletek és a feltöltés joga a mappa főlapjáé: ha a főlap zárolt (laponkénti zárolás), a nem tulajdonos szerkesztő a mappa fájljait sem kezelheti.
-- A Tallózó (beillesztés más mappából) csak a `.settings.json`-os mappákat mutatja; a kézzel bemásolt mappák fájljai onnan nem érhetők el (a mappalistában igen).
 - Teljesítmény: a lap feloldása (`sheetPath`, minden API-kérés, a jelenlét lekérdezése is) mappabejárással és fájlonkénti időlekérdezéssel jár; a `projectSheetsLocked` laponként újra bejárja a mappát (használatkeresés, lomtár). Nagy projektnél mérendő, kell-e gyorsítótár.
 * Biztonság: publikus projektben a vendég (belépés nélkül is) szerkeszthet, így a streamelt feltöltéssel 4 GiB-os fájlokat is feltölthet, darabszám-korlát nélkül. Kell-e a nagy feltöltést tagokra / adminra szűkíteni, vagy kvóta?
 * A közvetlen címen a PDF elkülönítés (sandbox CSP) nélkül nyílik meg, mert különben a böngésző nem mutatja; a PDF-be ágyazott szkript a böngésző PDF-nézőjében fut, nem a webcímen. Elfogadható-e?

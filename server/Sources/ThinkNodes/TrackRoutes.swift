@@ -7,6 +7,107 @@ import Vapor
 /// értesítés (`/api/track-live` WebSocket). A jogokat a munkalap-tároló adja (WorksheetStore.trackAccess); a napló
 /// adatai a projekt mappájában, a `.log/` alatt vannak.
 ///
+// MARK: A Log sora – egyetlen helyen (a Log oldala és az oldaltérkép is ezt a HTML-t használja)
+
+/// Amiből egy sor készül: a kérő olvasatlanjai, a személyek színe és avatarja, a csoportok és a kérő neve.
+struct TrackRowContext: Sendable {
+    struct Person: Encodable, Sendable {
+        let color: String
+        let avatar: Int
+    }
+    var unseen: Set<String>
+    var people: [String: Person]
+    var groups: [TrackGroup]
+    var me: String?
+    /// A sor linkje: `linkBase + "#<sorszám>"` (a Log oldalán üres: az oldalon belüli ugrás; máshol `/<projekt>/log`).
+    var linkBase = ""
+    var today = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
+    var now = Date()
+}
+
+private let trackStatusNames: [TicketStatus: String] = [.open: "Nyitott", .done: "Elvégezve", .approved: "Jóváhagyva", .inactive: "Inaktív"]
+private let trackReactionSigns: [(String, String)] = [("like", "👍"), ("dislike", "👎"), ("heart", "❤️"), ("laugh", "😄"), ("wow", "😮"), ("sad", "😢"),
+                                                      ("party", "🎉"), ("question", "❓"), ("exclaim", "❗")]
+
+/// Mennyi ideje: „most”, „5 perce”, „3 órája”, „2 napja”, egy hétnél régebbinél a dátum. (A Log oldalán a böngésző a
+/// `<time datetime>` alapján frissíti, hogy nyitva hagyott lapon se maradjon régi.)
+func trackAgoText(_ date: Date, now: Date = Date()) -> String {
+    let seconds = now.timeIntervalSince(date)
+    if seconds < 60 { return "most" }
+    if seconds < 3600 { return "\(Int(seconds / 60)) perce" }
+    if seconds < 86400 { return "\(Int(seconds / 3600)) órája" }
+    if seconds < 86400 * 7 { return "\(Int(seconds / 86400)) napja" }
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "hu_HU")
+    format.dateFormat = "yyyy. MMM d."
+    return format.string(from: date)
+}
+
+/// A sor bal oszlopának egy jelzője: ikon (icons.svg) súgóval; `kind`: pin | important | unseen. A Log oldala (log.js) az
+/// olvasatlan jelét ugyanezzel a felépítéssel teszi rá / veszi le.
+func trackFlag(_ kind: String, _ label: String) -> String {
+    let symbol = ["pin": "pin", "important": "star", "unseen": "eye"][kind] ?? kind
+    return "<span class=\"track-flag flag-\(kind)\" role=\"img\" title=\"\(label)\" aria-label=\"\(label)\"><svg class=\"ui-icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\"><use href=\"/icons.svg#\(symbol)\"/></svg></span>"
+}
+
+/// Egy ticket sora a listában (`<li class="track-row …">`). Ez az egyetlen sorépítő: a Log oldala a kész HTML-t illeszti
+/// be (Public/log.js `row`), az oldaltérkép ugyanezt írja az oldalba (Server.swift sitemapPage). A stílus: app.css `.track-…`.
+/// A böngészőben csak az változhat rajta, ami a lap életében változik: az olvasatlan jele, a kijelölés és az eltelt idő.
+func trackRowHTML(_ ticket: TicketSummary, _ context: TrackRowContext) -> String {
+    let unseen = context.unseen.contains(ticket.id)
+    let groupNames = Set(context.groups.map(\.name))
+    let mine = Set(context.groups.filter { group in context.me.map(group.members.contains) ?? false }.map(\.name))
+    let addressed = Set(ticket.recipients + ticket.mentions + [ticket.assignee].compactMap { $0 })
+    let direct = context.me.map { addressed.contains($0) || !addressed.isDisjoint(with: mine) } ?? false
+    func person(_ name: String) -> String {
+        let info = context.people[name] ?? .init(color: "#888888", avatar: 1)
+        // A név színe szkripttel kerül rá (`data-color`): a stílus-attribútumot az oldalak tartalombiztonsági szabálya tiltja.
+        return "<span class=\"track-person\" title=\"\(escaped(name))\">\(avatarSymbol(info.avatar, color: info.color, classes: "track-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(info.color))\">\(escaped(name))</span></span>"
+    }
+    let classes = ["track-row", "kind-" + ticket.kind.rawValue, unseen ? "is-unseen" : "is-read", ticket.pinned ? "is-pinned" : nil,
+                   ticket.status != .open ? "is-closed" : nil, ticket.reopened == true && ticket.status == .open ? "is-reopened" : nil].compactMap { $0 }.joined(separator: " ")
+    // Bal oszlop, egymás alatt: a sorszám, majd a jelzők egyforma méretű ikonnal és súgóval – rögzítve, fontos, olvasatlan.
+    let side = "<span class=\"track-side\"><span class=\"track-number\">\(ticket.number).</span>"
+        + (ticket.pinned ? trackFlag("pin", "Rögzítve") : "") + (ticket.important ? trackFlag("important", "Fontos") : "")
+        + (unseen ? trackFlag("unseen", "Olvasatlan") : "") + "</span>"
+    // A kivonat a markdown jelei nélkül (félkövér, áthúzás, kód, link).
+    let excerpt = ticket.excerpt.replacingOccurrences(of: #"(\*\*|__|~~|`+)"#, with: "", options: .regularExpression)
+        .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+    let stamp = ISO8601DateFormatter().string(from: ticket.updated)
+    let exact = DateFormatter()
+    exact.locale = Locale(identifier: "hu_HU")
+    exact.dateFormat = "yyyy. MM. dd. HH:mm"
+    var meta = [person(ticket.author),
+                "<time datetime=\"\(stamp)\" title=\"Módosítva: \(exact.string(from: ticket.updated))\">\(trackAgoText(ticket.updated, now: context.now))</time>"]
+    if ticket.status != .open { meta.append("<span class=\"track-status status-\(ticket.status.rawValue)\">\(trackStatusNames[ticket.status] ?? ticket.status.rawValue)</span>") }
+    if let due = ticket.due, !due.isEmpty {
+        let late = ticket.status == .open && due < context.today
+        meta.append("<span class=\"track-due\(late ? " is-late" : "")\" title=\"Határidő\">⏱ \(escaped(due))</span>")
+    }
+    if let assignee = ticket.assignee { meta.append("<span class=\"track-assignee\" title=\"Felelős\">→ \(person(assignee))</span>") }
+    if !ticket.recipients.isEmpty {
+        // Címzettek: a csoport 👥 jellel (a tagjai a súgóban, ha a kérő láthatja őket); a kérőnek (vagy a csoportjának) szóló kiemelve.
+        let names = ticket.recipients.map { name -> String in
+            let group = groupNames.contains(name)
+            let members = context.groups.first { $0.name == name }?.members ?? []
+            let title = group ? " title=\"Csoport: \(escaped(members.isEmpty ? "—" : members.joined(separator: ", ")))\"" : ""
+            return "<span class=\"track-mention\(group ? " is-group" : "")\(name == context.me || mine.contains(name) ? " is-me" : "")\"\(title)>\(group ? "👥 " : "")\(escaped(name))</span>"
+        }
+        meta.append("<span class=\"track-to\" title=\"Címzettek\">✉ \(names.joined())</span>")
+    }
+    meta += ticket.tags.prefix(6).map { "<span class=\"track-tag\">#\(escaped($0))</span>" }
+    var stats = trackReactionSigns.compactMap { key, sign in (ticket.reactions?[key]).flatMap { $0 > 0 ? "<span class=\"track-stat\">\(sign) \($0)</span>" : nil } }
+    if ticket.comments > 0 { stats.append("<span class=\"track-stat\" title=\"\(ticket.comments) hozzászólás\">💬 \(ticket.comments)</span>") }
+    if !stats.isEmpty { meta.append("<span class=\"track-stats\">\(stats.joined())</span>") }
+    let title = "<strong\(ticket.important ? " class=\"is-important\"" : "")>\(escaped(ticket.title))</strong>"
+        + (direct ? "<span class=\"track-direct\" title=\"Neked szól\">@</span>" : "")
+    return "<li class=\"\(classes)\" data-ticket=\"\(escaped(ticket.id))\"><a class=\"track-row-link\" href=\"\(escaped(context.linkBase))#\(ticket.number)\">"
+        + side
+        + "<span class=\"track-row-main\"><span class=\"track-row-title\">\(title)</span>"
+        + (excerpt.isEmpty ? "" : "<span class=\"track-excerpt muted\">\(escaped(excerpt))</span>")
+        + "<span class=\"track-row-meta\">\(meta.joined())</span></span></a></li>"
+}
+
 /// Értesítés két módon, mindkettő csak tényleges változáskor küld, és csak az érintetteknek (nyugalomban nincs forgalom
 /// és nincs időzítő):
 /// - projektenként (a Log oldal, a szerkesztő): a lap felsorolja a projekteket, a szerver projektenként küld;
@@ -176,23 +277,22 @@ final class TrackLive: @unchecked Sendable {
             let project = access.project.key
             let back = Self.returnAddress(req.query[String.self, at: "from"], project: project)
             return htmlPage(title: "Log · \(project)", body: """
-                \(siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf))
+                \(siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: store.folderTitles([project])))
                 <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
                   <noscript>A naplóhoz JavaScript szükséges.</noscript>
                 </main>
-                <script type="module" src="/log.js?v=12"></script>
+                <script type="module" src="/log.js?v=16"></script>
                 """)
         }
 
-        struct Person: Encodable, Sendable {
-            let color: String
-            let avatar: Int
-        }
+        typealias Person = TrackRowContext.Person
         struct Listing: Encodable, Sendable {
             let snapshot: TrackSnapshot
             let members: [String]
             /// A tagok és a listában szereplő szerzők színe és avatarja (a beállításokból).
             let people: [String: Person]
+            /// A küldött ticketek kész sora (ticket-azonosító → HTML; `trackRowHTML`): a Log oldala ezt illeszti be.
+            let rows: [String: String]
         }
         app.get("api", "track", ":project") { req async throws -> Response in
             let (access, _) = try await access(req)
@@ -203,7 +303,11 @@ final class TrackLive: @unchecked Sendable {
                 // A tagok (és az adminok) neve, valamint a csoportok tagsága csak írási joggal megy ki (docs/AUDIT.md K1):
                 // nyilvános projekt olvasója, névtelen látogató ne derítse fel a fiókneveket.
                 let writer = access.rights.write && access.rights.user != nil
+                // A „neked szól” jelhez a kérő csoportjai kellenek (a teljes tagsággal számolva); a sorokba a tagok neve
+                // csak annak kerül, aki a tagságot amúgy is megkapja.
+                let ownGroups = snapshot.groups.filter { group in snapshot.me.map(group.members.contains) ?? false }
                 if !writer { snapshot.groups = snapshot.groups.map { TrackGroup(name: $0.name, members: []) } }
+                let rowGroups = writer ? snapshot.groups : snapshot.groups.map { group in ownGroups.first { $0.name == group.name } ?? group }
                 var names = writer ? Set(access.members) : []
                 for ticket in snapshot.tickets {
                     names.insert(ticket.author)
@@ -214,7 +318,9 @@ final class TrackLive: @unchecked Sendable {
                 let people = Dictionary(uniqueKeysWithValues: names.map {
                     ($0, Person(color: settings.color(for: $0), avatar: settings.preferences?[$0]?.avatar ?? 1))
                 })
-                return Listing(snapshot: snapshot, members: writer ? access.members : [], people: people)
+                let context = TrackRowContext(unseen: Set(snapshot.unseen), people: people, groups: rowGroups, me: snapshot.me)
+                let rows = Dictionary(uniqueKeysWithValues: snapshot.tickets.map { ($0.id, trackRowHTML($0, context)) })
+                return Listing(snapshot: snapshot, members: writer ? access.members : [], people: people, rows: rows)
             }
         }
         app.get("api", "track", ":project", "ticket", ":id") { req async throws -> Response in
@@ -232,13 +338,25 @@ final class TrackLive: @unchecked Sendable {
             let tag: String
             let tickets: [TicketSummary]
             let boxes: [TaggedBox]
+            /// A ticketek kész sora (mint a listában).
+            let rows: [String: String]
         }
         app.get("api", "track", ":project", "tag", ":tag") { req async throws -> Response in
             let (access, identity) = try await access(req)
             guard let raw = req.parameters.get("tag"), let tag = TrackText.normalizedTag(raw) else { throw Abort(.badRequest) }
             return try await run(req) {
-                Tagged(tag: tag, tickets: try track.tagged(access.project, tag: tag, rights: access.rights),
-                       boxes: try store.taggedBoxes(access.project.key, tag: tag, user: identity.user, unlocks: identity.unlocks))
+                let tickets = try track.tagged(access.project, tag: tag, rights: access.rights)
+                let snapshot = try track.snapshot(access.project, rights: access.rights, since: nil)
+                let settings = try store.settings()
+                let names = Set(tickets.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } })
+                let people = Dictionary(uniqueKeysWithValues: names.map { ($0, Person(color: settings.color(for: $0), avatar: settings.preferences?[$0]?.avatar ?? 1)) })
+                let own = snapshot.groups.filter { group in snapshot.me.map(group.members.contains) ?? false }
+                let writer = access.rights.write && access.rights.user != nil
+                let groups = writer ? snapshot.groups : snapshot.groups.map { group in own.first { $0.name == group.name } ?? TrackGroup(name: group.name, members: []) }
+                let context = TrackRowContext(unseen: Set(snapshot.unseen), people: people, groups: groups, me: snapshot.me)
+                return Tagged(tag: tag, tickets: tickets,
+                              boxes: try store.taggedBoxes(access.project.key, tag: tag, user: identity.user, unlocks: identity.unlocks),
+                              rows: Dictionary(uniqueKeysWithValues: tickets.map { ($0.id, trackRowHTML($0, context)) }))
             }
         }
         app.on(.POST, "api", "track", ":project", body: .collect(maxSize: "512kb")) { req async throws -> Response in

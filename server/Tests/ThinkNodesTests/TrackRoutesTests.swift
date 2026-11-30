@@ -43,10 +43,13 @@ import ThinkTrack
         // Oldal és a fejléc Log-gombja élő számlálóval.
         let page = try await get(browser, "/main/log?from=/edit/main/lap", headers: headers)
         #expect(page.status == .ok && page.body.string.contains("id=\"track\"") && page.body.string.contains("data-back=\"/edit/main/lap\""))
+        // A Vissza gomb a közös fejlécben (Pages.swift siteHeader `back`).
+        #expect(page.body.string.contains(#"class="button header-button nav-back" href="/edit/main/lap""#))
         // A munkalap-útvonal nem sérül: a projekt allapja továbbra is a megtekintőben nyílik.
         #expect(try await get(browser, "/main/lap", headers: headers).body.string.contains("id=\"track\"") == false)
         let editor = try await get(browser, "/edit/main/lap", headers: headers)
-        #expect(editor.body.string.contains("href=\"/main/log?from=") && editor.body.string.contains("data-log-badge=\"main\""))
+        // A Log gombja nincs a fejlécben (a Log az oldaltérképről érhető el).
+        #expect(!editor.body.string.contains("href=\"/main/log?from=") && !editor.body.string.contains("data-log-badge=\"main\""))
 
         // Új ticket: CSRF nélkül elutasítva.
         let body = ##"{"action":"create","title":"Mentés hiba","text":"#ui @owner @/lap#doboz-1","kind":"bug","recipients":["owner"]}"##
@@ -67,10 +70,22 @@ import ThinkTrack
         #expect(json["members"] as? [String] == ["admin", "member", "owner"])
         #expect((json["snapshot"] as? [String: Any])?["writable"] as? Bool == true)
         #expect((json["people"] as? [String: Any])?["owner"] != nil)
+        // A sorok kész HTML-je a szervertől (az egyetlen sorépítő: trackRowHTML): a Log oldala és az oldaltérkép is ezt használja.
+        let rows = try #require(json["rows"] as? [String: String])
+        let row = try #require(rows.values.first)
+        #expect(rows.count == 1 && row.hasPrefix("<li class=\"track-row kind-bug ") && row.contains("href=\"#1\""))
+        #expect(row.contains("<strong>Mentés hiba</strong>") && row.contains("class=\"track-tag\">#ui") && row.contains("track-person-name"))
+        // Az oldaltérképen (olvasatlan és kitűzött bejegyzések) ugyanez a sor, a Log címére mutató linkkel: kitűzve megjelenik.
+        let ticketID = try #require(rows.keys.first)
+        #expect(try await get(browser, "/main", headers: headers).body.string.contains("Nincs olvasatlan vagy kitűzött bejegyzés."))
+        let pin = "{\"action\":\"update\",\"id\":\"\(ticketID)\",\"pinned\":true}"
+        #expect(try await browser.sendRequest(.POST, "/api/track/main", headers: headers, body: ByteBuffer(string: pin)).status == .ok)
+        let map = try await get(browser, "/main", headers: headers)
+        #expect(map.body.string.contains("<ol class=\"track-list\"><li class=\"track-row kind-bug ") && map.body.string.contains("href=\"/main/log?from=%2Fmain#1\""))
 
         let tagged = try await get(browser, "/api/track/main/tag/UI", headers: headers)
         #expect(tagged.body.string.contains("\"node\":\"doboz-1\"") && tagged.body.string.contains("\"sheet\":\"lap\""))
-        #expect(tagged.body.string.contains("Mentés hiba"))
+        #expect(tagged.body.string.contains("Mentés hiba") && tagged.body.string.contains("\"rows\"") && tagged.body.string.contains("track-row kind-bug"))
 
         // Kívülálló szerkesztő: nem látja a projekt naplóját.
         let outsider = try await login(browser, name: "outsider", password: "titkos-jelszo", path: "sajat")

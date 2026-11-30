@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <!-- A főoldal közösségi előnézete (Open Graph): a ThinkNodes jele és neve. Forrása a Public/social.png-nek
+       (rsvg-convert -w 1200 -h 630 social.svg -o social.png). -->
+  <rect width="1200" height="630" fill="#141b2d"/>
+  <g transform="translate(150 175) scale(8.75)">
+    <rect width="32" height="32" rx="7" fill="#1d2740"/>
+    <path d="M16 9.5 9.5 21.5M16 9.5 22.5 21.5" fill="none" stroke="#aebdff" stroke-width="1.8" stroke-linecap="round"/>
+    <rect x="12" y="5.5" width="8" height="8" rx="2.2" fill="#aebdff"/>
+    <rect x="5.5" y="17.5" width="8" height="8" rx="2.2" fill="#aebdff"/>
+    <rect x="18.5" y="17.5" width="8" height="8" rx="2.2" fill="#76d9c1"/>
+  </g>
+  <text x="500" y="318" fill="#ffffff" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="96" font-weight="700">ThinkNodes</text>
+  <text x="503" y="384" fill="#aebdff" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="34">Közös ötletvászon</text>
+</svg>

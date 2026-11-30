@@ -30,6 +30,8 @@ package struct FolderListing: Sendable {
         package let publicAccess: Bool
     }
     package let folder: WorksheetPath
+    /// A mappa megjelenített neve (DocumentPolicy.title), hiányában nil (a fizikai név látszik).
+    package let title: String?
     package let access: DocumentAccess
     /// A mappa lapjai (a főlap elöl), a látható (nem rejtett) lapokkal.
     package let sheets: [Sheet]
@@ -40,7 +42,41 @@ package struct FolderListing: Sendable {
     package let files: [File]
 }
 
+/// A mappa részfája az oldaltérképhez (docs/sitemap-plan.md): a mappa listája és az olvasható almappák, rekurzívan.
+package struct FolderTree: Sendable {
+    package let listing: FolderListing
+    package let children: [FolderTree]
+    /// A korlát miatt kimaradt almappák (a gyökérben összesítve: a mélyebb szintek a saját oldalukon látszanak).
+    package let omitted: Int
+
+    /// A részfa minden mappája, a gyökérrel kezdve, mélységi sorrendben.
+    package var folders: [FolderListing] { [listing] + children.flatMap(\.folders) }
+}
+
 extension WorksheetStore {
+    /// A mappa részfája: mappánként egy könyvtárlista, a lapok a gyorsítótárból. Korlát: legfeljebb `maxSheets` lap és
+    /// `maxFolders` mappa (a szerver terhelése a részfa méretével arányos; fölötte a mélyebb mappák kimaradnak).
+    /// A gyökérmappa jogosultsági hibája továbbmegy (401 / 403 / 423); a nem olvasható almappa kimarad.
+    package func folderTree(_ folder: WorksheetPath, user: User?, unlocks: Set<String>, maxSheets: Int = 400, maxFolders: Int = 150) throws -> FolderTree {
+        try lock.withLock {
+            var sheets = 0, folders = 0, omitted = 0
+            func visit(_ path: WorksheetPath) throws -> FolderTree {
+                let listing = try folderListingLocked(path, user: user, unlocks: unlocks)
+                folders += 1
+                sheets += listing.sheets.count
+                var children: [FolderTree] = []
+                for name in listing.folders {
+                    guard sheets < maxSheets, folders < maxFolders else { omitted += 1; continue }
+                    guard let sub = try? WorksheetPath(path.parts + [name]), let child = try? visit(sub) else { continue }
+                    children.append(child)
+                }
+                return FolderTree(listing: listing, children: children, omitted: 0)
+            }
+            let tree = try visit(folder)
+            return FolderTree(listing: tree.listing, children: tree.children, omitted: omitted)
+        }
+    }
+
     /// A cím szegmenseiből: lap (almappa főlapja vagy a szülőmappa `<név>.thnode` lapja), lap nélküli mappa, vagy a
     /// szülőmappa egy fájlja. nil: nincs ilyen (vagy érvénytelen) cím.
     package func locate(_ raw: [String]) -> FolderLocation? {
@@ -124,7 +160,7 @@ extension WorksheetStore {
             }
         }
         let order: (String, String) -> Bool = { $0.localizedStandardCompare($1) == .orderedAscending }
-        return FolderListing(folder: folder, access: access, sheets: sheets, folders: folders.sorted(by: order),
+        return FolderListing(folder: folder, title: ctx.local.title.flatMap { $0.isEmpty ? nil : $0 }, access: access, sheets: sheets, folders: folders.sorted(by: order),
                              webs: webs.sorted(by: order), files: found.sorted { order($0.name, $1.name) })
     }
 }
@@ -263,14 +299,19 @@ extension WorksheetStore {
         settings.mainSheets = mains.isEmpty ? nil : mains
     }
 
-    /// Almappa átnevezése; a benne lévő lapok beállításai és főlap-jelölései az új névvel mennek tovább.
+    /// Almappa átnevezése (`newName`: a megjelenített név; a könyvtár neve az ASCII alakja); a benne lévő lapok beállításai
+    /// és főlap-jelölései az új névvel mennek tovább.
     /// A mappára mutató laplinkek nem frissülnek.
     package func renameSubfolder(_ folder: WorksheetPath, named name: String, to newName: String, user: User?, unlocks: Set<String>) throws -> WorksheetPath {
         try lock.withLock {
             let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: true)
             let (source, path) = try subfolderLocked(ctx, folder.folderMain, name)
-            let renamed = try WorksheetPath(folder.folderMain.parts + [newName.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespaces)])
-            guard renamed.url != path.url else { return renamed }
+            // A megadott név a megjelenített név; a mappa fizikai neve az ASCII alakja (WorksheetPath.slug).
+            let title = Self.displayName(newName)
+            let slug = WorksheetPath.slug(title)
+            guard !slug.isEmpty else { throw Abort(.badRequest, reason: "A névben nincs betű vagy számjegy.") }
+            let renamed = try WorksheetPath(folder.folderMain.parts + [slug])
+            guard renamed.url != path.url else { try writeFolderTitle(source, title); return renamed }
             let destination = try self.folder(renamed)
             let caseOnly = renamed.name.caseInsensitiveCompare(path.name) == .orderedSame
             guard caseOnly || (!files.fileExists(atPath: destination.path)
@@ -284,6 +325,7 @@ extension WorksheetStore {
             movePolicyKeys(&settings, from: path.parts.dropFirst().joined(separator: "/"), to: renamed.parts.dropFirst().joined(separator: "/"))
             do { try write(settings, to: settingsURL(ctx.project)) }
             catch { try? files.moveItem(at: destination, to: source); throw error }
+            try? writeFolderTitle(destination, title)
             return renamed
         }
     }
@@ -387,7 +429,11 @@ extension WorksheetStore {
     /// mutattak, az új helyre mutassanak: a lapok kiegészítve (nem mentve; a hívó közös szerkesztésen át menti). A
     /// relatív link relatív marad, az abszolút abszolút. `oldParts` / `newParts`: a mappa útvonala előtte és utána.
     package func folderLinkUpdates(project: String, from oldParts: [String], to newParts: [String]) -> [(path: WorksheetPath, sheet: Worksheet)] {
-        lock.withLock {
+        lock.withLock { folderLinkUpdatesLocked(project: project, from: oldParts, to: newParts) }
+    }
+
+    func folderLinkUpdatesLocked(project: String, from oldParts: [String], to newParts: [String]) -> [(path: WorksheetPath, sheet: Worksheet)] {
+        do {
             var result: [(path: WorksheetPath, sheet: Worksheet)] = []
             for path in projectSheetsLocked(project) {
                 guard var sheet = try? read(worksheetURL(path)) else { continue }
@@ -409,6 +455,11 @@ extension WorksheetStore {
             }
             return result
         }
+    }
+
+    /// A mappa beállításkulcsainak áthelyezése (a projekt beállításában) – az egyszeri névátállításhoz (Model.swift).
+    func movePolicyKeysLocked(_ settings: inout DocumentPolicy, from prefix: String, to newPrefix: String) {
+        movePolicyKeys(&settings, from: prefix, to: newPrefix)
     }
 
     /// Nagy fájl feltöltése a mappalistába, 1. lépés: jog és név ellenőrzése, ideiglenes (rejtett) fájl a mappában.

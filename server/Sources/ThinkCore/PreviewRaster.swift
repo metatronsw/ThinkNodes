@@ -114,6 +114,60 @@ package enum PreviewRaster {
     }
 }
 
+/// Közösségi előnézet (Facebook, LinkedIn, X stb.: Open Graph `og:image`): a lap rajza 1200 × 630-as PNG-ként, a laphoz
+/// illesztve (egészében, középre, a lap háttérszínén). Csak `rsvg-convert` kell hozzá; ha nincs, a hívó nem ad képet.
+package enum SocialImage {
+    package static let width = 1200, height = 630
+
+    static let rsvg: String? = {
+        let path = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        let folders = path + ["/opt/local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        return folders.map { $0 + "/rsvg-convert" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }()
+
+    package static var available: Bool { rsvg != nil }
+
+    /// `source`: az SVG-előnézet; `background`: a lap háttérszíne; `target`: a kész PNG helye (atomi cserével).
+    @discardableResult
+    package static func render(source: URL, background: String, to target: URL) -> Bool {
+        guard let rsvg, let content = try? Data(contentsOf: source) else { return false }
+        let href = "data:image/svg+xml;base64," + content.base64EncodedString()
+        let color = background.range(of: #"^#[0-9a-fA-F]{3,8}$"#, options: .regularExpression) != nil ? background : "#ffffff"
+        let wrapper = """
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="\(width)" height="\(height)" viewBox="0 0 \(width) \(height)">
+              <rect width="100%" height="100%" fill="\(color)"/>
+              <image x="30" y="30" width="\(width - 60)" height="\(height - 60)" preserveAspectRatio="xMidYMid meet" href="\(href)" xlink:href="\(href)"/>
+            </svg>
+            """
+        let manager = FileManager.default
+        let staged = target.deletingLastPathComponent().appendingPathComponent(".tmp-" + UUID().uuidString + ".png")
+        defer { try? manager.removeItem(at: staged) }
+        let process = Process(), input = Pipe()
+        process.executableURL = URL(fileURLWithPath: rsvg)
+        process.arguments = ["--unlimited", "-w", String(width), "-h", String(height), "-f", "png", "-o", staged.path]
+        process.standardInput = input
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let finished = DispatchGroup()
+        finished.enter()
+        process.terminationHandler = { _ in finished.leave() }
+        do { try process.run() } catch { return false }
+        try? input.fileHandleForReading.close()
+        let writer = input.fileHandleForWriting
+        DispatchQueue.global(qos: .utility).async {
+            try? writer.write(contentsOf: Data(wrapper.utf8))
+            try? writer.close()
+        }
+        if finished.wait(timeout: .now() + 20) == .timedOut { process.terminate(); return false }
+        guard process.terminationReason == .exit, process.terminationStatus == 0, manager.fileExists(atPath: staged.path) else { return false }
+        do {
+            if manager.fileExists(atPath: target.path) { _ = try manager.replaceItemAt(target, withItemAt: staged) }
+            else { try manager.moveItem(at: staged, to: target) }
+        } catch { return false }
+        return true
+    }
+}
+
 /// Egyszerű zárolt érték (a háttérben futó konvertálások nyilvántartásához).
 final class Locked<Value>: @unchecked Sendable {
     private var value: Value

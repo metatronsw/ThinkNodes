@@ -151,7 +151,7 @@ export function openFileBrowser(path, csrf, {link = false} = {}) {
         location.textContent = common ? "Közös könyvtár /" + parts.slice(1).join("/") : "/" + parts.join("/");
         const rows = [];
         if (link && !common) {
-          rows.push(row("Link erre a lapra: " + parts.join("/"), "link", () => {
+          rows.push(row("Link a mappára (a főlapjára): " + parts.join("/"), "link", () => {
             chosen = {kind: "sheet", target: "/" + parts.join("/")};
             dialog.close();
           }));
@@ -164,6 +164,9 @@ export function openFileBrowser(path, csrf, {link = false} = {}) {
           const mark = entry.publicAccess ? [icon("butterfly")] : [];
           if (entry.kind === "folder") {
             rows.push(row(entry.name, "folder", () => show(listing.path + "/" + encodeURIComponent(entry.name))));
+          } else if (entry.kind === "sheet") {
+            // A mappa lapjai: link módban választhatók (a lap címe `mappa/lapnév`); fájl tallózásakor nem látszanak.
+            if (link) rows.push(row(entry.name, "link", () => { chosen = {kind: "sheet", target: "/" + [...parts, entry.name].join("/")}; dialog.close(); }));
           } else if (link && entry.kind === "file") {
             continue;   // link módban csak munkalap, .web és külső cím választható
           } else if (link && entry.kind === "web") {

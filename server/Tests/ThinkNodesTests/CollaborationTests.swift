@@ -159,13 +159,14 @@ import VaporTesting
         #expect(freshGuest.body.string.contains("href=\"/live-project\""))
         #expect(freshMember.body.string.contains("href=\"/live-project\""))
 
-        let childPage = try await get(browser, "/" + child.url)
+        // A régi lapoldal (`?viewer=static`; a lap címe magában a szerkesztőt nyitja: docs/sitemap-plan.md).
+        let childPage = try await get(browser, "/" + child.url + "?viewer=static")
         let html = childPage.body.string
         #expect(!html.contains("<h2>További munkalapok</h2>"))
         #expect(!html.contains("<h2>Mappa tartalma</h2>"))
         #expect(!html.contains("<h2>Külső hivatkozások</h2>"))
         #expect(html.contains("viewer-edit-slot"))
-        let projectPage = try await get(browser, "/" + project.url)
+        let projectPage = try await get(browser, "/" + project.url + "?viewer=static")
         let projectWatch = try watchURL(projectPage)
         async let projectEvent = get(browser, projectWatch)
         var changed = try store.load(child, user: admin)
@@ -173,7 +174,8 @@ import VaporTesting
         #expect(try await save(browser, path: child.url, worksheet: changed, session: administrator).status == .ok)
         let parentNotice = try await projectEvent
         #expect(parentNotice.status == .ok && !projectWatch.hasSuffix(parentNotice.body.string))
-        #expect(try await get(browser, "/" + project.url).body.string.contains("Élő előnézet"))
+        // A mappa oldaltérképén a fa kártyája is az új címet mutatja.
+        #expect(try await get(browser, "/" + project.folderURL).body.string.contains("Élő előnézet"))
     }
 }
 
