@@ -3,11 +3,34 @@ import Vapor
 
 // Oldalsablonok és HTTP-válaszok (a Vaporra épülnek; a rajzolás a ThinkRender modulban van).
 
-package func htmlPage(title: String, body: String, scripts: Bool = false, updates: PageUpdates.Subscription? = nil) -> Response {
+/// Közösségi előnézet (Open Graph, X-kártya) a lap fejébe: cím, leírás, abszolút oldal- és képcím.
+package struct SocialMeta: Sendable {
+    package var title: String
+    package var description: String
+    package var url: String
+    package var image: String
+    package var imageWidth = 1200, imageHeight = 630
+
+    package init(title: String, description: String, url: String, image: String, imageWidth: Int = 1200, imageHeight: Int = 630) {
+        self.title = title; self.description = description; self.url = url; self.image = image
+        self.imageWidth = imageWidth; self.imageHeight = imageHeight
+    }
+
+    var tags: String {
+        let text = String(description.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200))
+        return [("og:type", "website"), ("og:site_name", "ThinkNodes"), ("og:title", title), ("og:description", text), ("og:url", url),
+                ("og:image", image), ("og:image:width", String(imageWidth)), ("og:image:height", String(imageHeight))]
+            .map { "<meta property=\"\($0.0)\" content=\"\(escaped($0.1))\">" }.joined(separator: "\n  ")
+            + "\n  <meta name=\"twitter:card\" content=\"summary_large_image\">"
+            + "\n  <meta name=\"description\" content=\"\(escaped(text))\">"
+    }
+}
+
+package func htmlPage(title: String, body: String, scripts: Bool = false, updates: PageUpdates.Subscription? = nil, social: SocialMeta? = nil) -> Response {
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=132"></script>
+                <script type="module" src="/editor.js?v=137"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -17,8 +40,12 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>\(escaped(title)) · ThinkNodes</title>
+          \(social?.tags ?? "")
           \(live)
-          <link rel="stylesheet" href="/app.css?v=103">
+          <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+          <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+          <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+          <link rel="stylesheet" href="/app.css?v=110">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -42,7 +69,7 @@ package func attachmentDisposition(_ filename: String) -> String {
 package func response(_ content: String, type: String, filename: String? = nil) -> Response {
     var headers: HTTPHeaders = ["Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"]
     headers.replaceOrAdd(name: "Content-Security-Policy",
-                         value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                         value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
     if let filename {
         headers.replaceOrAdd(name: "Content-Disposition", value: attachmentDisposition(filename))
     }
@@ -59,13 +86,17 @@ package func buttonLink(_ url: String, _ label: String, symbol: String, classes:
     "<a class=\"\(classes)\" href=\"\(escaped(url))\">\(uiIcon(symbol))\(escaped(label))</a>"
 }
 
-package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false) -> String {
+/// A közös fejléc minden oldalon: bal szélen a ThinkNodes, az útvonal és a navigáció (Vissza / Fel), jobb szélen a
+/// műveletek, a fiók, majd legszélén az Admin és a megjelenés (világos / sötét). `back`: a Vissza gomb címe (pl. a Log
+/// oldalán: ahonnan jött); a szerkesztőben a Vissza gombot a szerkesztő szkriptje kezeli.
+package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
     let base = editing ? "/edit/" : "/"
-    // Útvonal: munkalaponként egy gomb a mappa (könyvtár) nevével; a gombok ugyanabban a módban
-    // (szerkesztő vagy megtekintő) nyitják meg a munkalapot. Az aktuális munkalap nem link.
+    // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (a szerkesztőben is:
+    // docs/sitemap-plan.md). Az aktuális mappa / lap nem link.
     let crumb = parts.indices.map { i in
-        let name = parts[i].removingPercentEncoding ?? parts[i]
+        // A gomb felirata a megjelenített név (`labels`: a mappák címe, a lap címe), hiányában a fizikai név.
+        let name = labels.flatMap { i < $0.count ? $0[i] : nil } ?? parts[i].removingPercentEncoding ?? parts[i]
         let separator = "<span class=\"crumb-sep\" aria-hidden=\"true\">›</span>"
         // Szűk fejlécben (header-fit.js) a név helyett a sorszám látszik; a név a súgóban és az akadálymentes névben marad.
         let label = "<span class=\"crumb-name\">\(escaped(name))</span><span class=\"crumb-number\" aria-hidden=\"true\">\(i + 1)</span>"
@@ -73,11 +104,18 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         if i == parts.count - 1 {
             return separator + "<span class=\"\(headerButtonClass) crumb\" aria-current=\"page\" \(named)>\(label)</span>"
         }
-        return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped(base + parts[...i].joined(separator: "/")))\">\(label)</a>"
+        return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped("/" + parts[...i].joined(separator: "/")))\">\(label)</a>"
     }.joined()
-    let parent = editing && parts.count > 1
-        ? "<a class=\"\(headerButtonClass)\" aria-label=\"Szülő munkalap\" title=\"Szülő munkalap\" href=\"/edit/\(parts.dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>"
-        : ""
+    // Szerkesztő: „Vissza” (az előző oldal a böngésző előzményeiből; a szerkesztő szkriptje kezeli, mentés után) és „Fel”
+    // (a szülő munkalap a szerkesztőben: a mappa főlapja, főlapnál a szülőmappa főlapja; a projekt főlapjánál nincs).
+    let backButton = editing
+        ? "<button type=\"button\" class=\"\(headerButtonClass) nav-back\" data-nav-back aria-label=\"Vissza\" title=\"Vissza az előző oldalra\">\(uiIcon("left"))</button>"
+        : back.map { "<a class=\"\(headerButtonClass) nav-back\" href=\"\(escaped($0))\" aria-label=\"Vissza\" title=\"Vissza\">\(uiIcon("left"))</a>" } ?? ""
+    let parent = backButton + (editing
+        ? (parts.count > 1
+            ? "<a class=\"\(headerButtonClass) nav-up\" data-nav-up aria-label=\"Fel\" title=\"Fel: a szülő munkalap\" href=\"/edit/\(parts.dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>"
+            : "<span class=\"\(headerButtonClass) nav-up\" aria-disabled=\"true\" title=\"Ez a projekt főlapja\">\(uiIcon("parent-up"))</span>")
+        : up.map { "<a class=\"\(headerButtonClass) nav-up\" href=\"\(escaped($0))\" aria-label=\"Fel\" title=\"Fel: a szülőmappa\">\(uiIcon("parent-up"))</a>" } ?? "")
     let session: String
     if let user, let csrf {
         let logout = (user.role != .admin || showAdminLogout) ? "<button class=\"\(headerButtonClass)\" type=\"submit\" aria-label=\"Kijelentkezés\" title=\"Kijelentkezés\">\(uiIcon("logout"))</button>" : ""
@@ -108,22 +146,15 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         </div>
         """
     let navigationClass = path == nil ? "site-header" : "worksheet-nav"
-    // Projektnapló: minden munkalap fejlécében, a projekt naplójára mutat.
-    // A `from` a napló „Vissza” gombjáé: oda tér vissza (szerkesztő vagy megtekintő, az aktuális munkalap).
-    let from = path.map { "?from=" + encodeQuery(base + $0) } ?? ""
-    // Az élő számláló (Public/log-badge.js) csak bejelentkezve: új bejegyzések · ebből neki szól.
+    // A Log gombja nincs a fejlécben (a Log az oldaltérképről és a projektkártyák jelvényéről érhető el); az élő
+    // számláló szkriptje (log-badge.js) marad, az frissíti a kártyák Log-jelvényét.
     let live = user != nil && csrf != nil
-    let log = parts.first.map { project in
-        let name = project.removingPercentEncoding ?? project
-        let badge = live ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(name))\" hidden></span>" : ""
-        return "<a class=\"\(headerButtonClass) log-link\" href=\"/\(escaped(project))/log\(from)\" title=\"A projekt Logja\" aria-label=\"Log\">\(uiIcon("list"))\(badge)</a>"
-    } ?? (live ? "<span class=\"\(headerButtonClass) log-link log-total\" data-log-total hidden title=\"Új bejegyzések a projektek Logjában\">\(uiIcon("list"))<span class=\"log-badge\"></span></span>" : "")
     let logScript = live ? "<script type=\"module\" src=\"/log-badge.js?v=2\"></script>" : ""
     return """
         <\(tag) class="\(navigationClass)"><div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
           <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
           \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(log)\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=3"></script>\(logScript)
+        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=3"></script>\(logScript)
         """
 }
 

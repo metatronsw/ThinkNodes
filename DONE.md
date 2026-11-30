@@ -1,3 +1,32 @@
+- 2026-11-30 · Egyszeri névátállítás ASCII-ra (admin művelet, `migrateNamesToASCII`: belülről kifelé, laplinkek, beállításkulcsok, kísérő fájlok, régi címek átirányítása); a helyi `projects` mappán lefuttatva (23 név, mentés a munkamenet ideiglenes mappájában).
+- 2026-11-30 · ASCII fizikai nevek (szóköz → `_`, ékezet nélkül), megjelenített név a mappa beállításfájljában (`title`), névellenőrzés a jóváhagyás előtt (`/api/name-check`, `name-dialog.js`), átnevezés a megjelenített és a fizikai névre.
+- 2026-11-30 · Oldaltérkép: mappaváltás szkripttel újratöltés nélkül (a változásfigyelés átiratkozik, előzmény), szkript nélkül sima link; Fel gomb a közös fejlécben (`up`); útvonal-kiírás ki; fájlcímke és térközök a fában.
+- 2026-11-30 · Javítva: a Log oldalán kattintáskor az avatarok és a nevek felvillantak (minden sor újraépült, az avatar külső `<use>`-zal töltődött); a sorok elemei megmaradnak, az avatar beágyazva.
+- 2026-11-30 · Log: reakciók saját szekcióban, látható / összes, sorszám ponttal.
+- 2026-11-30 · Szerkesztő: Ctrl + húzás szabad vonalvégen új vonalat indít, a vég csomóponttá válik (szerkesztő-teszttel és valódi Chrome-ban ellenőrizve).
+- 2026-11-30 · Oldaltérkép: a megtekintő keret magassága legfeljebb a látható magasság (CSS `100dvh`, szkript nélkül is); a magas rajz egészében látszik.
+- 2026-11-30 · Szélességkorlátok `rem`-ben (a felhasználó választása a pont / képpont / felezés / rem lehetőségek közül).
+- 2026-11-30 · Szerkesztő: lapléptető nyilak a fejléc közepén (ábécérend, körbe, mentés léptetés előtt).
+- 2026-11-30 · Javítva: új csomópont címkéjének szerkesztőmezője a 12 egységes csomópont szélességű volt, a begépelt szöveg nem látszott.
+- 2026-11-30 · Oldaltérkép: fájlsorok rácsban (útvonal, név, méret); fájlok a fában.
+- 2026-11-30 · Egységes fejléc (két szélre igazítva, Admin és megjelenés jobbra, Log gomb nélkül, Vissza gomb a `back` paraméterrel); javítva: üres középső résznél a jobb oldali gombok nem a szélen álltak.
+- 2026-11-30 · Log oldal: szélesség 4096 px, a fejsáv és a bejegyzés gombjai csoportosítva (web-design review alapján), Vissza a fejlécben.
+- 2026-11-30 · Oldaltérkép: Projekt beállítások (állapot + gombok), mappakezelés a fában, a keret alatt szerkesztés / letöltés, mobil sorrend, szélességkorlátok, fájllista letöltésgomb nélkül.
+- 2026-11-30 · Közösségi előnézet (Open Graph, X-kártya): főoldal fix képpel (`social.png`), publikus projekt oldaltérképe a fő munkalap 1200 × 630-as PNG-jével (`/api/social/…`, csak belépés nélkül olvasható lapra).
+- 2026-11-30 · Új projekt / mappa / munkalap: a név szóközzel is megadható, a mappa- és fájlnév tisztított, kisbetűs alakja lesz, foglaltnál sorszámmal (`/api/create`, `createNamed`).
+- 2026-11-30 · Egyetlen kártyaszabály (árnyék, kiemelés, sötét módban fele) a főoldali, a munkalap- és a Log-kártyákra; a korábbi külön rámutatás-szabályok megszűntek.
+- 2026-11-30 · A Log sorának bal oszlopa: sorszám, rögzítve / fontos / olvasatlan ikon egymás alatt, súgóval (egy helyen, a szerver sorépítőjében).
+- 2026-11-30 · Favicon (SVG, 32 px PNG, `favicon.ico`, Apple-ikon) minden oldal fejében.
+- 2026-11-30 · Oldaltérkép: a megtekintő a rajz méretarányával, korlát nélkül; a Log és a megtekintő teteje egy vonalban; beállítások jobbra a fájlok fölé; kártyákon nincs fájlnév; a Log fejlécében látható / összes.
+- 2026-11-30 · A Log sora egyetlen helyen készül (szerver, `trackRowHTML`): a Log oldala a kész HTML-t illeszti be, az oldaltérkép ugyanezt írja az oldalba; a `log.js` saját sorépítője megszűnt, az oldaltérképen is megjelent a „neked szól”, a csoportok jele és a lejárt határidő.
+- 2026-11-30 · Oldaltérkép: a Log sorai a Log oldal felépítésével és stílusával; egy kattintás kijelöli a lapot (az almappáét is, helyben), a kijelöltre kattintva / dupla kattintásra a szerkesztő nyílik; a fájlok a megtekintő alatt két részben.
+- 2026-11-30 · Szerkesztő fejléce: Vissza és Fel gomb, az útvonal és a bezárás az oldaltérképre visz (a bezárás eddig a lap címére mutatott, ami az új szabállyal visszadobott volna a szerkesztőbe).
+- 2026-11-30 · Linktallózó: a mappa lapjai is választhatók, és a beállításfájl nélküli almappák is látszanak.
+- 2026-11-30 · Javítva: a csak fájlokat tartalmazó mappa az oldaltérkép fájában „üresnek” látszott.
+- 2026-11-30 · Oldaltérkép, 1. lépés (`sitemap` ág): a mappa címe JavaScript nélkül is használható navigációs oldal (Log olvasatlan + kitűzött, fa, megtekintő, letölthető fájlok, beállítások); a lap címe a szerkesztőt nyitja.
+- 2026-11-30 · Megtekintő keret (`/view-frame/…`): a lap képe JavaScript nélkül frissül, a szerver a kérést a változásig (legfeljebb 50 mp-ig) visszatartja.
+- 2026-11-30 · A lap rajza (`/api/preview/…?drawing=1`) `ETag`-et kap: változatlan lapnál a böngésző `304`-et kap, a kép nem megy át újra.
+- 2026-11-30 · Terv: `server/docs/sitemap-plan.md` (címek, oldalfelépítés, megtekintő keret, szerverterhelés, további lépések).
 - 2026-11-30 · Swift 6.4-gyel Fedorán a fordítás a Swift Build linkerlekérdezésén (`ld -version_details`) bukott: a `build.sh` Linuxon a SwiftPM native fordítórendszerét kéri.
 - 2026-11-29 · Linuxon fordult le a szerver: a `ThinkRender/DrawingModel.swift`-ből hiányzott a `FoundationXML` import (az `XMLParser` a modul áthelyezésekor került át); a `Rendering.swift` két `package` figyelmeztetése megszűnt.
 - 2026-11-29 · Naprakész Fedora-telepítés: legújabb Swift (`SWIFT_LINUX=latest`), hiányzó toolchain-könyvtárak dnf-fel, `dnf upgrade`, Linuxon `swift package update` visszaeséssel; a Mac rögzített verziókkal (`#if compiler(>=6.1)` a `Package.swift`-ben).

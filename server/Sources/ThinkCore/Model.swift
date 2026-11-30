@@ -215,13 +215,16 @@ package struct DocumentPolicy: Codable, Sendable, Equatable {
     /// Csak a projekt beállításában: mappánként a főlap neve (kulcs: a mappa útvonala a projekt után, "" = a projekt
     /// gyökere; érték: a lapfájl neve kiterjesztés nélkül). Ahol nincs megadva, a mappa legrégebbi lapja a főlap.
     var mainSheets: [String: String]?
+    /// A mappa (projekt) megjelenített neve – ékezettel, nagybetűvel, szóközzel; a fizikai (könyvtár)neve ASCII
+    /// (WorksheetPath.slug). Hiányában a fizikai név látszik (régi vagy kézzel bemásolt mappa).
+    package var title: String?
 }
 
 /// Tallózó: egy munkalap mappájának tartalma (csak a projekten belül).
 package struct BrowseListing: Content {
     package struct Entry: Content {
         package let name: String
-        let kind: String        // "folder", "file", "web"
+        let kind: String        // "folder", "sheet", "file", "web"
         let publicAccess: Bool
         /// Kép/hang belső azonosítója (a mappa mediaFiles táblájából), ha van; a doboz ezzel hivatkozik rá.
         package var asset: String? = nil
@@ -647,7 +650,222 @@ package final class WorksheetStore: @unchecked Sendable {
         try lock.withLock { try openLocked(path, user: user, createOnly: createOnly, unlocks: unlocks) }
     }
 
-    private func openLocked(_ path: WorksheetPath, user: User?, createOnly: Bool, unlocks: Set<String>, imported: Worksheet? = nil) throws -> Worksheet {
+    package enum NewItem: String, Sendable { case project, folder, sheet }
+
+    /// A megjelenített név egységes alakja: a szóközök összevonva, legfeljebb 120 karakter.
+    package static func displayName(_ raw: String) -> String {
+        String(raw.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(120))
+    }
+
+    /// A szülőmappa foglalt nevei (könyvtárak és lapfájlok töve, kisbetűvel) és egy név érvényessége (foglalt cím, pl.
+    /// `admin`, a projekt alatt `log`). `current`: átnevezésnél a saját mostani név – az nem számít foglaltnak.
+    private func takenNamesLocked(_ kind: NewItem, in parent: [String], current: String?) throws -> (taken: Set<String>, valid: (String) -> Bool) {
+        let directory = parent.isEmpty ? root : try folder(WorksheetPath(parent))
+        var taken = Set(((try? files.contentsOfDirectory(atPath: directory.path)) ?? []).map {
+            ($0.lowercased().hasSuffix(".thnode") ? String($0.dropLast(7)) : $0).precomposedStringWithCanonicalMapping.lowercased()
+        })
+        if let current { taken.remove(current.precomposedStringWithCanonicalMapping.lowercased()) }
+        let valid: (String) -> Bool = { name in
+            kind == .sheet ? (try? WorksheetPath(folder: parent, sheet: name, main: false)) != nil : (try? WorksheetPath(parent + [name])) != nil
+        }
+        return (taken, valid)
+    }
+
+    /// Név ellenőrzése még a jóváhagyás előtt (a névadó párbeszédablak, Public/name-dialog.js): a fizikai név, és szabad-e.
+    /// Létrehozásnál (`current` nil) foglalt névnél a sorszámos alakot adja (`nev-2`), és szabadnak jelzi; átnevezésnél a
+    /// foglalt név hiba (a felhasználó változtathat rajta). Joga annak van, aki a szülőmappát olvashatja.
+    package func checkName(_ kind: NewItem, in parent: [String], name raw: String, current: String?, user: User?, unlocks: Set<String> = []) throws
+        -> (name: String, available: Bool, reason: String?) {
+        let base = WorksheetPath.slug(raw)
+        guard (kind == .project) == parent.isEmpty else { throw Abort(.badRequest) }
+        return try lock.withLock {
+            if parent.isEmpty {
+                guard let user, user.role != .guest else { throw Abort(.forbidden) }
+            } else {
+                let ctx = try context(WorksheetPath(parent))
+                try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
+            }
+            guard !base.isEmpty else { return (base, false, "A névben nincs betű vagy számjegy.") }
+            let (taken, valid) = try takenNamesLocked(kind, in: parent, current: current)
+            if current != nil {
+                if taken.contains(base) { return (base, false, "Ebben a mappában már van ilyen nevű lap vagy mappa: " + base) }
+                if !valid(base) { return (base, false, "Ez a név foglalt (a rendszer saját címe): " + base) }
+                return (base, true, nil)
+            }
+            let name = try freeName(base, taken: taken, valid: valid)
+            return (name, true, name == base ? nil : "Már van ilyen nevű; sorszámot kap: " + name)
+        }
+    }
+
+    private func freeName(_ base: String, taken: Set<String>, valid: (String) -> Bool) throws -> String {
+        func candidate(_ number: Int) -> String {
+            guard number > 1 else { return base }
+            let suffix = "-\(number)"
+            var stem = base
+            while stem.utf8.count + suffix.utf8.count > 180 { stem.removeLast() }
+            return stem + suffix
+        }
+        var number = 1
+        while taken.contains(candidate(number)) || !valid(candidate(number)) {
+            number += 1
+            guard number < 1000 else { throw Abort(.conflict, reason: "Ilyen nevű munkalapból vagy mappából túl sok van.") }
+        }
+        return candidate(number)
+    }
+
+    /// Új projekt, mappa vagy munkalap a megadott névből: a név (ékezettel, szóközzel is) a megjelenített név lesz – a lap
+    /// címe, mappánál és projektnél a beállításfájl `title` mezője is –, a fizikai név pedig az ASCII alakja
+    /// (`WorksheetPath.slug`). Ha már van ilyen nevű lap vagy mappa, sorszámot kap: `nev-2`, `nev-3` … Eredmény: az új lap útvonala.
+    package func createNamed(_ kind: NewItem, in parent: [String], name rawName: String, user: User?, unlocks: Set<String> = []) throws -> WorksheetPath {
+        let title = Self.displayName(rawName)
+        let base = WorksheetPath.slug(title)
+        guard !base.isEmpty else { throw Abort(.badRequest, reason: "A névben nincs betű vagy számjegy.") }
+        guard (kind == .project) == parent.isEmpty else { throw Abort(.badRequest) }
+        return try lock.withLock {
+            let (taken, valid) = try takenNamesLocked(kind, in: parent, current: nil)
+            let name = try freeName(base, taken: taken, valid: valid)
+            let path = kind == .sheet ? try WorksheetPath(folder: parent, sheet: name, main: false) : try WorksheetPath(parent + [name])
+            _ = try openLocked(path, user: user, createOnly: true, unlocks: unlocks, title: title)
+            return kind == .sheet ? path : try namedSheetLocked(path.parts, name)
+        }
+    }
+
+    /// A mappák megjelenített neve az útvonal mentén (projekt, almappák): a beállításfájl `title` mezője, hiányában a
+    /// fizikai név. A fejléc útvonala és az oldaltérkép ezt mutatja.
+    package func folderTitles(_ parts: [String]) -> [String] {
+        lock.withLock {
+            var directory = root
+            return parts.map { part in
+                directory = directory.appendingPathComponent(part)
+                guard let url = try? settingsURL(directory), files.fileExists(atPath: url.path), let rule = try? readPolicy(url) else { return part }
+                return rule.title.flatMap { $0.isEmpty ? nil : $0 } ?? part
+            }
+        }
+    }
+
+    // MARK: Egyszeri névátállítás (ASCII fizikai nevek)
+
+    /// Egy átnevezés az egyszeri névátállításból (a régi és az új útvonal a gyökér után).
+    package struct NameChange: Sendable {
+        package let from: String
+        package let to: String
+        package let folder: Bool
+    }
+
+    /// A nem ASCII (ékezetes, nagybetűs, szóközös) nevű projektek, mappák és lapok útvonala – az admin oldal ebből tudja,
+    /// kell-e átállítás.
+    package func legacyNames() -> [String] {
+        lock.withLock {
+            var found: [String] = []
+            func visit(_ parts: [String]) {
+                guard let directory = try? folder(WorksheetPath(parts)) else { return }
+                for name in sheetNamesLocked(parts) where WorksheetPath.slug(name) != name { found.append((parts + [name]).joined(separator: "/")) }
+                for child in childFolderNames(directory, parts) {
+                    if WorksheetPath.slug(child) != child { found.append((parts + [child]).joined(separator: "/") + "/") }
+                    visit(parts + [child])
+                }
+            }
+            for project in childFolderNames(root, []) {
+                if WorksheetPath.slug(project) != project { found.append(project + "/") }
+                visit([project])
+            }
+            return found
+        }
+    }
+
+    /// A könyvtár almappáinak neve (rejtett, `.web` és link nélkül; csak érvényes útvonal-szegmens).
+    private func childFolderNames(_ directory: URL, _ parts: [String]) -> [String] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
+        return ((try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []).compactMap { url in
+            guard let info = try? url.resourceValues(forKeys: Set(keys)), info.isDirectory == true, info.isSymbolicLink != true,
+                  url.pathExtension != "web" else { return nil }
+            let name = url.lastPathComponent.precomposedStringWithCanonicalMapping
+            if parts.isEmpty { guard files.fileExists(atPath: url.appendingPathComponent(".settings.json").path) else { return nil } }
+            return (try? WorksheetPath(parts + [name])) != nil ? name : nil
+        }.sorted()
+    }
+
+    /// Egyszeri névátállítás: minden projekt, mappa és lap fizikai neve az ASCII alakjára (WorksheetPath.slug), ütközésnél
+    /// sorszámmal. A mappák (projektek) régi neve a megjelenített nevük lesz (`title`, ha még nincs), a lapok címe marad.
+    /// A mappa beállításkulcsai, a lapok kísérő fájljai (mentett állapotok, csevegés, előnézet) és a projekt laplinkjei
+    /// (dobozok linkje) az új nevet követik. Belülről kifelé halad (előbb a lapok és almappák, a végén a projekt), és minden
+    /// lépés után a linkeket is átírja, így a relatív linkek mindig a pillanatnyi helyükről oldódnak fel. Ismételhető: a már
+    /// ASCII nevekhez nem nyúl. A nyitott szerkesztőket a hívó (Collaboration) zárja le.
+    package func migrateNamesToASCII() throws -> [NameChange] {
+        try lock.withLock {
+            var changes: [NameChange] = []
+            func relink(_ project: String, _ from: [String], _ to: [String]) throws {
+                for (path, var sheet) in folderLinkUpdatesLocked(project: project, from: from, to: to) {
+                    sheet.revision += 1
+                    try write(sheet, to: worksheetURL(path))
+                }
+            }
+            func unique(_ name: String, in parts: [String], sheet: Bool) throws -> String {
+                let (taken, valid) = try takenNamesLocked(sheet ? .sheet : (parts.isEmpty ? .project : .folder), in: parts, current: name)
+                return try freeName(WorksheetPath.slug(name), taken: taken, valid: valid)
+            }
+            // Egy mappa tartalma (a mappa maga a hívónál): almappák, majd a lapok.
+            func migrate(_ parts: [String]) throws {
+                let directory = try folder(WorksheetPath(parts))
+                for child in childFolderNames(directory, parts) {
+                    try migrate(parts + [child])
+                    let target = try unique(child, in: parts, sheet: false)
+                    guard target != child, !WorksheetPath.slug(child).isEmpty else { continue }
+                    let source = directory.appendingPathComponent(child), destination = directory.appendingPathComponent(target)
+                    let intermediate = directory.appendingPathComponent(".rename-" + UUID().uuidString)
+                    try files.moveItem(at: source, to: intermediate)
+                    try files.moveItem(at: intermediate, to: destination)
+                    let ctx = try context(WorksheetPath([parts[0]]))
+                    var settings = ctx.rules[ctx.project]!
+                    movePolicyKeysLocked(&settings, from: (parts + [child]).dropFirst().joined(separator: "/"), to: (parts + [target]).dropFirst().joined(separator: "/"))
+                    try write(settings, to: settingsURL(ctx.project))
+                    let url = try settingsURL(destination)
+                    let hasTitle = files.fileExists(atPath: url.path) ? (try readPolicy(url)).title != nil : false
+                    if !hasTitle { try writeFolderTitle(destination, child) }
+                    try relink(parts[0], parts + [child], parts + [target])
+                    changes.append(NameChange(from: (parts + [child]).joined(separator: "/"), to: (parts + [target]).joined(separator: "/"), folder: true))
+                }
+                for sheet in sheetNamesLocked(parts) {
+                    let target = try unique(sheet, in: parts, sheet: true)
+                    guard target != sheet, !WorksheetPath.slug(sheet).isEmpty else { continue }
+                    let path = try namedSheetLocked(parts, sheet)
+                    _ = try moveSheet(path, try context(path), name: nil, physical: target)
+                    try relink(parts[0], parts + [sheet], parts + [target])
+                    changes.append(NameChange(from: (parts + [sheet]).joined(separator: "/"), to: (parts + [target]).joined(separator: "/"), folder: false))
+                }
+            }
+            for project in childFolderNames(root, []) {
+                try migrate([project])
+                let target = try unique(project, in: [], sheet: false)
+                guard target != project, !WorksheetPath.slug(project).isEmpty else { continue }
+                let source = root.appendingPathComponent(project), destination = root.appendingPathComponent(target)
+                let intermediate = root.appendingPathComponent(".rename-" + UUID().uuidString)
+                try files.moveItem(at: source, to: intermediate)
+                try files.moveItem(at: intermediate, to: destination)
+                if (try readPolicy(settingsURL(destination))).title == nil { try writeFolderTitle(destination, project) }
+                try relink(target, [project], [target])
+                changes.append(NameChange(from: project, to: target, folder: true))
+            }
+            return changes
+        }
+    }
+
+    /// Régi (az átállítás előtti) cím: ha a cím szegmensei nem léteznek, de az ASCII alakjuk igen, az új cím (átirányításhoz).
+    package func migratedAddress(_ raw: [String]) -> [String]? {
+        let slugs = raw.map(WorksheetPath.slug)
+        guard slugs != raw, !slugs.contains(where: \.isEmpty) else { return nil }
+        return locate(slugs) != nil ? slugs : nil
+    }
+
+    /// A mappa megjelenített nevének írása (a mappa saját beállításfájljába; ha nincs, létrejön).
+    func writeFolderTitle(_ directory: URL, _ title: String) throws {
+        let url = try settingsURL(directory)
+        var rule = files.fileExists(atPath: url.path) ? try readPolicy(url) : DocumentPolicy()
+        rule.title = title
+        try write(rule, to: url)
+    }
+
+    private func openLocked(_ path: WorksheetPath, user: User?, createOnly: Bool, unlocks: Set<String>, imported: Worksheet? = nil, title: String? = nil) throws -> Worksheet {
         if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
         let entry = try folder(path)
         if let url = try? worksheetURL(path), files.fileExists(atPath: url.path) {
@@ -657,7 +875,7 @@ package final class WorksheetStore: @unchecked Sendable {
             return try reconcile(context: ctx, url: url, path: path)
         }
         if let name = path.sheet {
-            return try createSheetLocked(path, name: name, user: user, unlocks: unlocks, imported: imported)
+            return try createSheetLocked(path, name: name, user: user, unlocks: unlocks, imported: imported, title: title)
         }
         // Lap nélküli (pl. kiürült) mappa: az első lapja a mappa nevét kapja.
         var isDirectory: ObjCBool = false
@@ -671,7 +889,7 @@ package final class WorksheetStore: @unchecked Sendable {
         }
         var policy = path.parts.count == 1 ? DocumentPolicy(owner: user?.name, guestReadable: false) : DocumentPolicy()
         var importSource: (URL, DocumentPolicy)?
-        var sheet = imported ?? Worksheet(appearance: Appearance(), title: String(path.name.prefix(120)))
+        var sheet = imported ?? Worksheet(appearance: Appearance(), title: String((title ?? path.name).prefix(120)))
         sheet.creator = user?.name ?? "Vendég"
         if path.parts.count > 1 {
             let parent = try WorksheetPath(Array(path.parts.dropLast()))
@@ -699,6 +917,7 @@ package final class WorksheetStore: @unchecked Sendable {
             if let (source, metadata) = importSource {
                 policy = try copyReferencedAttachments(in: sheet, from: source, metadata: metadata, to: entry)
             }
+            if let title { policy.title = title }
             try write(policy, to: settingsURL(entry))
             let url = try worksheetURL(path)
             try write(sheet, to: url)
@@ -712,7 +931,7 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Új, megnevezett lap egy meglévő mappában (`Lapnev.thnode`); a mappa főlapjának megjelenését örökli.
     private func createSheetLocked(_ path: WorksheetPath, name: String, user: User?, unlocks: Set<String>,
-                                   imported: Worksheet?) throws -> Worksheet {
+                                   imported: Worksheet?, title: String? = nil) throws -> Worksheet {
         let folderPath = path.folderMain
         let directory = try folder(folderPath)
         var isDirectory: ObjCBool = false
@@ -725,7 +944,7 @@ package final class WorksheetStore: @unchecked Sendable {
         guard !files.fileExists(atPath: url.path), !files.fileExists(atPath: directory.appendingPathComponent(name).path) else {
             throw Abort(.conflict, reason: "Ilyen nevű munkalap vagy mappa már van ebben a mappában.")
         }
-        var sheet = imported ?? Worksheet(appearance: Appearance(), title: String(name.prefix(120)))
+        var sheet = imported ?? Worksheet(appearance: Appearance(), title: String((title ?? name).prefix(120)))
         sheet.creator = user?.name ?? "Vendég"
         if imported == nil, let main = try? read(worksheetURL(folderPath)) {
             sheet.appearance = main.appearance ?? Appearance()
@@ -834,6 +1053,22 @@ package final class WorksheetStore: @unchecked Sendable {
     /// Az előnézet gyorsítótár-fájlja a lap mellett: `.<lap>.preview.<ext>`, sötét módban `.<lap>.preview-dark.<ext>`
     /// (svg: a rajz, webp: a főoldali kártya képe). Verziószám nem kell: a fájl csak akkor érvényes, ha újabb a lapnál és
     /// a szerver indulásánál (a rajzolás minden változása új build és újraindítás).
+    /// A lap rajzának méretaránya (szélesség / magasság) a meglévő előnézet-gyorsítótárból (`viewBox`; csak a fájl eleje):
+    /// az oldaltérkép megtekintő kerete ehhez igazítja a magasságát. nil: még nincs (friss) rajz.
+    package func cachedPreviewAspect(_ path: WorksheetPath, mode: String?) -> Double? {
+        lock.withLock {
+            guard let url = try? worksheetURL(path) else { return nil }
+            let cache = previewCache(url, path: path, mode: mode, ext: "svg")
+            guard let handle = try? FileHandle(forReadingFrom: cache) else { return nil }
+            defer { try? handle.close() }
+            guard let data = try? handle.read(upToCount: 2048), let head = String(data: data, encoding: .utf8) ?? String(data: data.prefix(1000), encoding: .utf8),
+                  let range = head.range(of: #"viewBox="[^"]*""#, options: .regularExpression) else { return nil }
+            let numbers = head[range].dropFirst(9).dropLast().split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }
+            guard numbers.count == 4, numbers[2] > 0, numbers[3] > 0 else { return nil }
+            return numbers[2] / numbers[3]
+        }
+    }
+
     private func previewCache(_ url: URL, path: WorksheetPath, mode: String?, ext: String) -> URL {
         url.deletingLastPathComponent().appendingPathComponent("." + url.deletingPathExtension().lastPathComponent + ".preview" + (mode == "dark" ? "-dark" : "") + "." + ext)
     }
@@ -862,6 +1097,34 @@ package final class WorksheetStore: @unchecked Sendable {
         if let from = date(source), let changed = date(sheet), made > from, made > changed, made > Themes.loadedAt { return target }
         PreviewRaster.refresh(source: source, to: target)
         return target
+    }
+
+    /// Közösségi előnézet (Open Graph): a lap rajza 1200 × 630-as PNG-ként (`.<lap>.social.png`), **csak belépés nélkül is
+    /// olvasható (publikus) lapra** – a jogot névtelen látogatóként nézi, a kérő fiókjától függetlenül, mert a közösségi
+    /// oldalak a képet belépés nélkül kérik le és teszik közzé. Újrakészül, ha a lap, a rajz vagy a szerver indulása újabb.
+    /// nil: nem publikus, vagy nincs hozzá eszköz.
+    package func socialImage(_ path: WorksheetPath) throws -> URL? {
+        guard SocialImage.available else { return nil }
+        guard case .drawing = try preview(path, user: nil, drawing: true) else { return nil }
+        let (source, target, sheet, background) = try lock.withLock { () throws -> (URL, URL, URL, String) in
+            let url = try worksheetURL(path)
+            let target = previewCache(url, path: path, mode: nil, ext: "png").deletingLastPathComponent()
+                .appendingPathComponent("." + url.deletingPathExtension().lastPathComponent + ".social.png")
+            try rejectLink(target)
+            return (previewCache(url, path: path, mode: nil, ext: "svg"), target, url, try read(url).painted(mode: nil).backgroundColor)
+        }
+        let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        if let made = date(target), let from = date(source), let changed = date(sheet), made > from, made > changed, made > Themes.loadedAt { return target }
+        return SocialImage.render(source: source, background: background, to: target) ? target : nil
+    }
+
+    /// Belépés nélkül is olvasható-e a lap (publikus projekt, jelszó nélkül, nem kötelező a belépés): a közösségi előnézet
+    /// (Open Graph címkék) csak ilyenkor kerül az oldalra.
+    package func publiclyReadable(_ path: WorksheetPath) -> Bool {
+        lock.withLock {
+            guard (try? readSettings().requireLogin) == false, let ctx = try? context(path) else { return false }
+            return accessLocked(ctx, user: nil, unlocks: []).readable
+        }
     }
 
     /// YouTube-doboz bélyegképe (YouTube.swift): a tárolt fájl helye a lap mappájában, és hogy megvan-e már. Csak olyan
@@ -1159,7 +1422,9 @@ package final class WorksheetStore: @unchecked Sendable {
                 try persist(next, previous: ctx)
                 return try WorksheetPath(folder: path.parts, sheet: name, main: true)
             case "rename", "delete":
-                let name = operation.action == "rename" ? (operation.value ?? "").trimmingCharacters(in: .whitespaces) : nil
+                // Átnevezés: a megadott név a megjelenített név, a fizikai név annak ASCII alakja (WorksheetPath.slug).
+                let name = operation.action == "rename" ? Self.displayName(operation.value ?? "") : nil
+                if let name, WorksheetPath.slug(name).isEmpty { throw Abort(.badRequest, reason: "A névben nincs betű vagy számjegy.") }
                 // A projektkártya (főoldal) a projektmappát nevezi át / teszi lomtárba; minden más a lapfájlt.
                 if operation.scope == "project" && path.parts.count == 1 && path.isMain { return try moveProject(path, ctx, name: name) }
                 return try moveSheet(path, ctx, name: name)
@@ -1171,22 +1436,26 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
-    /// A projektmappa átnevezése (`name`) vagy a gyökér lomtárába tétele (nil).
+    /// A projektmappa átnevezése (`name`: a megjelenített név; a mappa fizikai neve az ASCII alakja) vagy a gyökér
+    /// lomtárába tétele (nil).
     private func moveProject(_ path: WorksheetPath, _ ctx: Context, name: String?) throws -> WorksheetPath? {
         let source = ctx.project
         let destination: URL
-        let renamed = try name.map { try WorksheetPath([$0]) }
-        if let renamed {
-            if renamed.url == path.folderURL { return renamed }
+        let renamed = try name.map { try WorksheetPath([WorksheetPath.slug($0)]) }
+        if let renamed, let name {
+            if renamed.url == path.folderURL { try writeFolderTitle(source, name); return renamed }
             destination = try folder(renamed)
             let caseOnly = renamed.name.caseInsensitiveCompare(path.parts[0]) == .orderedSame
-            guard caseOnly || !files.fileExists(atPath: destination.path) else { throw Abort(.conflict) }
+            guard caseOnly || !files.fileExists(atPath: destination.path) else { throw Abort(.conflict, reason: "Már van ilyen nevű projekt: " + renamed.name) }
             if caseOnly {
                 let intermediate = root.appendingPathComponent(".rename-" + UUID().uuidString)
                 try files.moveItem(at: source, to: intermediate)
                 try files.moveItem(at: intermediate, to: destination)
-                return renamed
+            } else {
+                try files.moveItem(at: source, to: destination)
             }
+            try? writeFolderTitle(destination, name)
+            return renamed
         } else {
             let trash = root.appendingPathComponent(".trash")
             try rejectLink(trash)
@@ -1205,7 +1474,10 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Egy lap átnevezése (`name`; a mappa neve nem változik) vagy lomtárba tétele (nil) a kísérő fájljaival együtt.
     /// A laponkénti beállítás és a főlap-jelölés az új névvel megy tovább; törlésnél a főlap-jelölés megszűnik.
-    private func moveSheet(_ path: WorksheetPath, _ ctx: Context, name: String?) throws -> WorksheetPath? {
+    private func moveSheet(_ path: WorksheetPath, _ ctx: Context, name displayName: String?, physical: String? = nil) throws -> WorksheetPath? {
+        // A fizikai név a megjelenített név ASCII alakja (vagy a megadott, `physical`); a lap címe a megjelenített név lesz
+        // (a végén) – az egyszeri névátállításnál (`physical`) a cím marad.
+        let name = physical ?? displayName.map(WorksheetPath.slug)
         let file = try worksheetURL(path)
         guard files.fileExists(atPath: file.path) else { throw Abort(.notFound) }
         let directory = ctx.directory
@@ -1227,7 +1499,7 @@ package final class WorksheetStore: @unchecked Sendable {
         do {
             if let name {
                 renamed = try WorksheetPath(folder: path.parts, sheet: name, main: false)
-                if name == old { return path }
+                if name == old { if physical == nil { try retitleSheet(file, displayName ?? name) }; return path }
                 let target = directory.appendingPathComponent(name + ".thnode")
                 let caseOnly = name.caseInsensitiveCompare(old) == .orderedSame
                 guard caseOnly || (!files.fileExists(atPath: target.path) && !files.fileExists(atPath: directory.appendingPathComponent(name).path))
@@ -1272,7 +1544,18 @@ package final class WorksheetStore: @unchecked Sendable {
             throw error
         }
         guard let name else { return nil }
+        if physical == nil { try? retitleSheet(directory.appendingPathComponent(name + ".thnode"), displayName ?? name) }
         return (try? namedSheetLocked(path.parts, name)) ?? renamed
+    }
+
+    /// A lap címe az átnevezéskor megadott név (a lapfájlban, új revízióval; a nyitott szerkesztőket a közös szerkesztés
+    /// a művelet után lezárja).
+    private func retitleSheet(_ url: URL, _ title: String) throws {
+        var sheet = try read(url)
+        guard sheet.title != title else { return }
+        sheet.title = String(title.prefix(120))
+        sheet.revision += 1
+        try write(sheet, to: url)
     }
 
     /// Visszavonás után visszakerülő közös fájldoboz (másik lap mappájának fájlja): ha a fájl közben lomtárba került
@@ -1965,8 +2248,8 @@ package final class WorksheetStore: @unchecked Sendable {
                     if url.pathExtension == "web" {
                         let publicWeb = (try? webPolicy(at: url))??.guestReadable == true
                         entries.append(.init(name: name, kind: "web", publicAccess: publicWeb))
-                    } else if (try? WorksheetPath(path.parts + [name])) != nil,
-                              files.fileExists(atPath: url.appendingPathComponent(".settings.json").path) {
+                    } else if (try? WorksheetPath(path.parts + [name])) != nil {
+                        // Minden almappa (a kézzel bemásolt, beállításfájl nélküli is): a tallózó végigjárható.
                         entries.append(.init(name: name, kind: "folder", publicAccess: false))
                     }
                 } else if info.isRegularFile == true, url.pathExtension.lowercased() != "thnode", validImageStem(name) {
@@ -1974,7 +2257,13 @@ package final class WorksheetStore: @unchecked Sendable {
                     entries.append(.init(name: name, kind: "file", publicAccess: publicFiles.contains(name), asset: ref))
                 }
             }
-            let order = ["folder": 0, "web": 1, "file": 2]
+            // A mappa lapjai (a főlap is): a link tallózásakor választhatók (file-browser.js).
+            for sheet in sheetNamesLocked(path.parts) {
+                guard let sheetPath = try? namedSheetLocked(path.parts, sheet), let sheetContext = try? context(sheetPath),
+                      accessLocked(sheetContext, user: user, unlocks: unlocks).listed else { continue }
+                entries.append(.init(name: sheet, kind: "sheet", publicAccess: false))
+            }
+            let order = ["folder": 0, "sheet": 1, "web": 2, "file": 3]
             entries.sort { (order[$0.kind]!, $0.name.lowercased()) < (order[$1.kind]!, $1.name.lowercased()) }
             let parent = path.parts.count > 1 ? (try? WorksheetPath(Array(path.parts.dropLast())))?.url : nil
             return BrowseListing(path: path.folderURL, parent: parent, manageable: access.editable, entries: entries)

@@ -4,6 +4,7 @@ import {bindAudioPlayers} from "./audio-player.js";
 import {assetURL, attachmentURL, checkText, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
 import {hasTrait, rootType, traits, typeLabel} from "./node-types.js";
 import {chooseRemoval, openFileBrowser} from "./file-browser.js";
+import {askName} from "./name-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js?v=3";
@@ -37,6 +38,8 @@ const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
 // A lap mappájának címe (a mappa főlapjánál azonos a lapéval): ehhez viszonyulnak a relatív laplinkek és a saját fájlok.
 const folder = mount.dataset.folder ?? path;
+// A mappa oldaltérképe ezzel a lappal a megtekintőben: ide visz a bezárás (docs/sitemap-plan.md).
+const sitemapAddress = "/" + folder + (path.length > folder.length ? "?sheet=" + path.slice(folder.length + 1) : "");
 // A szerver újraindulása után új token jár (oldalfrissítés: watchPageUpdates); a kérések mindig az aktuálisat viszik.
 let {csrf} = mount.dataset;
 const d3 = window.d3;
@@ -2837,16 +2840,16 @@ createApp({
     // Új munkalap a lap mappájába (`Lapnev.thnode`, docs/files-plan.md).
     async function addSubworksheet() {
       menu.value = null;
-      const name = window.prompt("Új munkalap neve")?.trim();
+      // A név bármi lehet (szóközzel is): a lap címe lesz; a fájlnevet a szerver képzi belőle (Server.swift createNamed).
+      // Böngészőben a névadó ablak (élő névellenőrzéssel); ahol nincs <dialog> (szerkesztő-tesztek), egyszerű kérdés.
+      const name = typeof HTMLDialogElement === "function"
+        ? await askName({heading: "Új munkalap", label: "Név", kind: "sheet", parent: folder, confirm: "Létrehozás"})
+        : window.prompt("Új munkalap neve")?.trim();
       if (!name) return;
-      if (!/^[\p{L}\p{M}\p{Nd}_-]+$/u.test(name)) {
-        problem.value = "A név betűt, számot, kötőjelet és aláhúzást tartalmazhat.";
-        return;
-      }
       try {
         await enqueue(commit);
-        const result = await (await checked(await fetch("/api/sheet/" + folder, {
-          method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({name}),
+        const result = await (await checked(await fetch("/api/create/" + folder, {
+          method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({kind: "sheet", name}),
         }))).json();
         location.assign("/edit/" + result.path);
       } catch (error) { problem.value = error.message; }
@@ -3457,6 +3460,17 @@ createApp({
       event.preventDefault();
       event.stopPropagation();
       menu.value = null;
+      // Ctrl + bal egér egy szabad (sem dobozhoz, sem csomóponthoz nem kötött) vonalvégen: új vonal indul onnan, és a vég
+      // az elengedéskor csomóponttá válik – a két vonal ebben találkozik (finishPointer, "cable"). Kötött végnél a Ctrl-os
+      // húzás marad a leválasztás. Csak kattintásra (húzás nélkül) nem változik semmi.
+      if (event.ctrlKey && !event.altKey && event.button === 0 && !fromShaft && !original.node) {
+        const source = {point: {...position}};
+        gesture.value = {type: "cable", source, branch: {edgeID: edge.id, end, point: {...position}},
+          pointer: event.pointerId, initial, screen: [event.clientX, event.clientY], moved: false};
+        preview.value = {edge: cablePreview(source, initial)};
+        capturePointer(canvas.value, event.pointerId);
+        return;
+      }
       event.currentTarget.focus({preventScroll: true});
       selectNode(null, edge.id);
       selected.value = {kind: "endpoint", id: edge.id, end};
@@ -3728,6 +3742,16 @@ createApp({
         const endpoint = endpointAt(world(event), edge, "target", true);
         if (endpoint.blocked) problem.value = endpoint.blocked;
         else {
+          // Szabad vonalvégről indított új vonal: a vég csomóponttá válik, a két vonal ebben találkozik.
+          const branch = operation.branch && edgeMap.value.get(operation.branch.edgeID);
+          if (branch && !edgeEndpoint(branch, operation.branch.end).node) {
+            const junction = {...makeNode(operation.branch.point, "junction"),
+              shape: "ellipse", fill: branch.color ?? 3, width: graphics.value.junctionSize ?? 12, height: graphics.value.junctionSize ?? 12};
+            board.value.nodes.push(junction);
+            dropParent(junction);
+            setEndpoint(branch, operation.branch.end, {node: junction.id});
+            setEndpoint(edge, "source", {node: junction.id});
+          }
           setEndpoint(edge, "target", endpoint);
           board.value.edges.push(edge);
           modified();
@@ -4551,6 +4575,21 @@ createApp({
       await save();
       if (!dirty.value) location.assign(target);
     }
+    // A fejléc navigációja (Pages.swift siteHeader): „Vissza” – az előző oldal a böngésző előzményeiből (ha nincs: az
+    // oldaltérkép); „Fel” és az útvonal gombjai – sima linkek. Mindegyik előtt mentés, ha van mentetlen változás.
+    async function headerNavigation(event) {
+      const back = event.target.closest?.("[data-nav-back]"), link = back ? null : event.target.closest?.("a[data-nav-up], a.crumb, a[data-sheet-nav]");
+      if ((!back && !link) || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!back && !dirty.value) return;
+      event.preventDefault();
+      if (dirty.value) await save();
+      if (dirty.value) return;
+      if (link) location.assign(link.href);
+      else if (history.length > 1) history.back();
+      else location.assign(sitemapAddress);
+    }
+    onMounted(() => document.querySelector?.(".worksheet-nav")?.addEventListener?.("click", headerNavigation));
+    onUnmounted(() => document.querySelector?.(".worksheet-nav")?.removeEventListener?.("click", headerNavigation));
 
     function beforeUnload(event) {
       if (!dirty.value) return;
@@ -6479,9 +6518,11 @@ createApp({
           labels,
           boxName,
           overlapMark,
-          ui.editing ? editOverlay(node, -drawn.width/2,
+          // Csomópont: a mező a felirat helyén (a kör jobb oldalán), a felirat hosszához elég széles – a csomópont maga
+          // csak 12 egység, abban a begépelt szöveg nem látszott (csak az Enter után, a mentett feliratban).
+          ui.editing ? editOverlay(node, junction ? drawn.width/2 + 2 : -drawn.width/2,
             junction ? -14 : (layout.lines[0]?.y ?? (node.file ? drawn.height/2 - 20 : 0)) - 18,
-            drawn.width, editKey.value === "text" && !junction ? Math.max(34, drawn.height/2) : 28) : null,
+            junction ? 180 : drawn.width, editKey.value === "text" && !junction ? Math.max(34, drawn.height/2) : 28) : null,
           isBox(node) && node.link ? renderLinkMarker(drawn, destination, node.type === "preview") : null,
           // Kikapcsolt előnézetnél (staticPreview) a szöveg a dobozban van, alatta nem ismétlődik (Rendering.swift noteBelow).
           node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && node.text?.trim() ? h("foreignObject", {x: -drawn.width/2, y: drawn.height/2, width: drawn.width, height: 4000,
@@ -8441,7 +8482,8 @@ createApp({
           renderSearch(),
           h(topRow ? window.Vue.Teleport : "div", topRow ? {to: topRow} : {}, [
           renderHeader(),
-          h("a", {class: [headerButtonClass, "worksheet-close"], href: "/" + path, title: "Szerkesztő bezárása", "aria-label": "Bezárás", onClick: switchToViewer}, [icon("close")]),
+          // Bezárás: a mappa oldaltérképe, ezzel a lappal a megtekintőben (docs/sitemap-plan.md).
+          h("a", {class: [headerButtonClass, "worksheet-close"], href: sitemapAddress, title: "Szerkesztő bezárása: vissza az oldaltérképre", "aria-label": "Bezárás", onClick: switchToViewer}, [icon("close")]),
           headerButton(() => { finishField(); canvasPanelOpen.value = !canvasPanelOpen.value; if (canvasPanelOpen.value) loadPreviewImages(); }, {
             class: "sidebar-open sidebar-open-canvas",
             "aria-expanded": canvasPanelOpen.value,

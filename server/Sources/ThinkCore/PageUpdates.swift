@@ -51,18 +51,24 @@ package final class PageUpdates: @unchecked Sendable {
         }
     }
 
-    package func wait(_ id: UUID, since: UUID, on loop: any EventLoop) async throws -> UUID {
+    /// A feliratkozás (`subscribe`) óta történt változásra vár, legfeljebb `timeout` mp-ig (a megtekintő keret hosszú,
+    /// visszatartott kérése: docs/sitemap-plan.md 4. pont).
+    package func wait(_ subscription: Subscription, on loop: any EventLoop, timeout: Int64) async throws -> UUID {
+        try await wait(subscription.id, since: subscription.version, on: loop, timeout: timeout)
+    }
+
+    package func wait(_ id: UUID, since: UUID, on loop: any EventLoop, timeout: Int64 = 20) async throws -> UUID {
         let version = try await lock.withLock {
             guard let feed = feeds[id] else { throw Abort(.gone) }
             guard feed.version == since, !closing else { return loop.makeSucceededFuture(feed.version) }
             let request = UUID()
             let promise = loop.makePromise(of: Void.self)
             feeds[id]?.waiters[request] = promise
-            let timeout = loop.scheduleTask(in: .seconds(20)) { [weak self] in
+            let expiry = loop.scheduleTask(in: .seconds(timeout)) { [weak self] in
                 self?.finishWait(id, request: request)
             }
             return promise.futureResult.flatMapThrowing { [self] in
-                timeout.cancel()
+                expiry.cancel()
                 return try lock.withLock {
                     guard let version = feeds[id]?.version else { throw Abort(.gone) }
                     return version

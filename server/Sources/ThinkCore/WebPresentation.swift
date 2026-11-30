@@ -249,7 +249,7 @@ package struct WebAsset: Sendable {
     }
 
     /// Origin of the server as the browser addressed it, as a CSP host source.
-    static func origin(of req: Request) -> String? {
+    package static func origin(of req: Request) -> String? {
         guard let host = req.headers.first(name: .host), !host.isEmpty, host.utf8.count <= 255,
               host.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || ".-:[]".unicodeScalars.contains($0) })
         else { return nil }

@@ -1,3 +1,4 @@
+import {askName} from "./name-dialog.js";
 import {fetchPage, updateSection, watchPageUpdates} from "./page-updates.js";
 import {chooseZip, exportPackage, importPackage} from "./package.js";
 function updateCardColors() {
@@ -21,6 +22,10 @@ if (document.querySelector("#worksheet-cards")) {
     updateCardColors();
   });
 }
+
+// A kártya lapjának útvonala (`/mappa/lapnév`): az oldaltérkép kártyáin a `data-path` adja (ott a kártya címe a lap
+// megtekintése is lehet: sitemap.js), máshol a link címe.
+const pathOf = card => card.dataset.path ? "/" + card.dataset.path : card.pathname;
 
 export function contextMenu(event, entries) {
   event.preventDefault();
@@ -47,7 +52,7 @@ function close() { menu?.remove(); menu = null; }
 async function change(card, action, value, scope = card.dataset.scope) {
   const csrf = card.closest("[data-csrf]")?.dataset.csrf;
   try {
-    const response = await fetch("/api/document" + (card.dataset.document ? "/" + card.dataset.document : card.pathname), {method: "POST", headers: {
+    const response = await fetch("/api/document" + (card.dataset.document ? "/" + card.dataset.document : pathOf(card)), {method: "POST", headers: {
       "Content-Type": "application/json", "X-CSRF-Token": csrf,
     }, body: JSON.stringify({scope, filename: card.dataset.filename, action, value})});
     const result = await response.json();
@@ -56,7 +61,7 @@ async function change(card, action, value, scope = card.dataset.scope) {
     if ((action === "rename" || action === "main") && card.matches("[data-current-document]")) location.assign("/" + result.path);
     else if (action === "delete" && card.matches("[data-current-document]")) {
       // A projekt törlése után a főoldal; a lap törlése után a mappa (főlapja vagy listája).
-      location.assign(scope === "project" ? "/" : card.pathname.slice(0, card.pathname.lastIndexOf("/")) || "/");
+      location.assign(scope === "project" ? "/" : pathOf(card).slice(0, pathOf(card).lastIndexOf("/")) || "/");
     } else location.reload();
   } catch (error) { alert(error.message); }
 }
@@ -74,7 +79,7 @@ async function folderChange(card, action, value) {
 
 async function placeFiles(card) {
   try {
-    const response = await fetch("/api/place-files" + card.pathname, {method: "POST",
+    const response = await fetch("/api/place-files" + pathOf(card), {method: "POST",
       headers: {"X-CSRF-Token": card.closest("[data-csrf]")?.dataset.csrf}});
     const result = await response.json();
     if (!response.ok) throw Error(result.reason || "A művelet sikertelen.");
@@ -113,7 +118,7 @@ function passwordDialog(card) {
 
 async function editorsDialog(card) {
   try {
-    const response = await fetch("/api/worksheet-users" + card.pathname);
+    const response = await fetch("/api/worksheet-users" + pathOf(card));
     if (!response.ok) throw Error("A szerkesztőfiókok listája nem érhető el.");
     const accounts = await response.json();
     const members = new Set(card.dataset.editors.split(" ").filter(Boolean));
@@ -151,14 +156,14 @@ async function editorsDialog(card) {
 }
 
 export function documentEntries(card) {
-  const entries = [["Megnyitás", () => location.assign(card.href), "folder"]];
+  const entries = [["Megnyitás", () => location.assign(pathOf(card)), "folder"]];
   if (card.dataset.manage !== "true") return entries;
   const input = (label, action, question, icon) => [label, () => {
     const value = window.prompt(question);
     if (value != null) change(card, action, value.trim());
   }, icon];
   if (card.dataset.scope === "attachment") return entries;
-  entries.push(["Letöltés (.zip)", () => exportPackage({path: card.pathname.slice(1), csrf: card.closest("[data-csrf]")?.dataset.csrf,
+  entries.push(["Letöltés (.zip)", () => exportPackage({path: pathOf(card).slice(1), csrf: card.closest("[data-csrf]")?.dataset.csrf,
     protected: card.dataset.password === "true"}), "download"]);
   entries.push(
     ["Törlés", () => { if (confirm("Lomtárba helyezed?")) change(card, "delete"); }, "trash"],
@@ -168,24 +173,32 @@ export function documentEntries(card) {
   if (card.dataset.scope === "project") entries.push(
     card.dataset.password === "true" ? ["Jelszár feloldása", () => change(card, "password", ""), "unlock"] : ["Jelszár beállítása", () => passwordDialog(card), "lock"],
   );
+  // Átnevezés: a megadott név a megjelenített név, a mappa- / fájlnév az ASCII alakja; a névadó ablak (name-dialog.js) a
+  // jóváhagyás előtt jelzi, ha foglalt.
+  const segments = pathOf(card).slice(1).split("/");
+  const renameSheet = async () => {
+    const value = await askName({heading: "Munkalap átnevezése", label: "Új név", initial: card.dataset.title ?? decodeURIComponent(segments.at(-1)),
+      kind: "sheet", parent: segments.slice(0, -1).join("/"), current: decodeURIComponent(segments.at(-1))});
+    if (value) change(card, "rename", value, "sheet");
+  };
   entries.push(
     [card.dataset.frozen === "true" ? "Szerkesztés feloldása" : "Szerkesztés zárolása", () => change(card, "freeze"), "hand"],
-    input(card.dataset.scope === "project" ? "Projekt átnevezése" : "Átnevezés", "rename", card.dataset.scope === "project" ? "Új projektnév" : "Új lapnév", "edit"),
+    card.dataset.scope === "project" ? ["Projekt átnevezése", async () => {
+      const value = await askName({heading: "Projekt átnevezése", label: "Új név", initial: card.dataset.title ?? decodeURIComponent(segments[0]),
+        kind: "project", parent: "", current: decodeURIComponent(segments[0])});
+      if (value) change(card, "rename", value);
+    }, "edit"] : ["Átnevezés", renameSheet, "edit"],
   );
   // A projekt főlapjának saját neve (a projektmappa neve nem változik); csak a lapon magán (megtekintő).
-  if (card.dataset.scope === "project" && card.matches("[data-current-document]")) entries.push(["Lap átnevezése", () => {
-    const value = window.prompt("Új lapnév");
-    if (value != null) change(card, "rename", value.trim(), "sheet");
-  }, "edit"]);
+  if (card.dataset.scope === "project" && card.matches("[data-current-document]") && segments.length > 1) entries.push(["Lap átnevezése", renameSheet, "edit"]);
   // Főlap: ennek a lapnak a címe lesz a mappa címe (a projekt beállítása).
   if (card.dataset.main === "false") entries.push(["Főlap beállítása", () => change(card, "main"), "star"]);
   // Almappa főlapjának kártyája (megtekintő): a mappa átnevezése és lomtárba tétele.
   if (card.dataset.folderName) entries.push(
-    ["Mappa átnevezése", () => {
-      const value = window.prompt("Új mappanév", card.dataset.folderName)?.trim();
-      if (!value || value === card.dataset.folderName) return;
-      if (!/^[\p{L}\p{M}\p{Nd}_-]+$/u.test(value)) { alert("A név betűket, számokat, kötőjelet és aláhúzást tartalmazhat."); return; }
-      folderChange(card, "rename-folder", value);
+    ["Mappa átnevezése", async () => {
+      const value = await askName({heading: "Mappa átnevezése", label: "Új név", initial: card.dataset.folderTitle ?? card.dataset.folderName,
+        kind: "folder", parent: card.dataset.folderParent, current: card.dataset.folderName});
+      if (value) folderChange(card, "rename-folder", value);
     }, "edit"],
     ["Mappa lomtárba", () => { if (confirm("Lomtárba helyezed a mappát a tartalmával együtt: " + card.dataset.folderName + "?")) folderChange(card, "trash-folder"); }, "trash"]);
   // Mappalista: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
@@ -206,6 +219,16 @@ document.addEventListener("pointerdown", event => { if (menu && !menu.contains(e
 document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
 
 document.addEventListener("click", async event => {
+  // Projekt beállítások (oldaltérkép): ugyanazok a műveletek, mint a kártya helyi menüjében, a mappa / projekt dokumentumán.
+  const setting = event.target.closest("[data-document-action]");
+  if (setting) {
+    const card = document.querySelector("[data-current-document]");
+    if (!card) return;
+    const {documentAction: action, value} = setting.dataset;
+    if (action === "password" && value === undefined) passwordDialog(card);
+    else change(card, action, value);
+    return;
+  }
   if (event.target.closest("[data-manage-editors]")) {
     const card = document.querySelector("[data-current-document][data-scope=project][data-invite=true]");
     if (card) await editorsDialog(card);
@@ -214,7 +237,7 @@ document.addEventListener("click", async event => {
   const packageExport = event.target.closest("[data-package-export]");
   if (packageExport) {
     const card = document.querySelector("[data-current-document]");
-    exportPackage({path: card.pathname.slice(1), csrf: packageExport.closest("[data-csrf]")?.dataset.csrf, protected: card.dataset.password === "true"});
+    exportPackage({path: pathOf(card).slice(1), csrf: packageExport.closest("[data-csrf]")?.dataset.csrf, protected: card.dataset.password === "true"});
     return;
   }
   if (event.target.closest(".import-package")) {
@@ -229,25 +252,17 @@ document.addEventListener("click", async event => {
   // `data-current-sheet`: a lap mappájának címe. Új munkalap: ebbe a mappába; Új mappa / Új projekt: új mappa az első lappal.
   const parent = button.closest("[data-current-sheet]")?.dataset.currentSheet;
   const kind = parent ? button.dataset.kind ?? "folder" : "project";
-  const name = window.prompt({sheet: "Új munkalap neve", folder: "Új mappa neve", project: "Új projekt útvonalneve"}[kind])?.trim();
+  // A név bármi lehet (szóközzel is): ez lesz a lap címe; a mappa- és fájlnevet a szerver képzi belőle (kisbetűs, szóköz
+  // és nem odavaló jelek nélkül, foglaltnál sorszámmal).
+  const name = await askName({heading: {sheet: "Új munkalap", folder: "Új mappa", project: "Új projekt"}[kind], label: "Név",
+    kind, parent: parent ?? "", confirm: "Létrehozás"});
   if (!name) return;
-  if (!/^[\p{L}\p{M}\p{Nd}_-]+$/u.test(name)) {
-    alert("A név betűket, számokat, kötőjelet és aláhúzást tartalmazhat.");
-    return;
-  }
   const csrf = button.closest("[data-csrf]").dataset.csrf;
   try {
-    if (kind === "sheet") {
-      const response = await fetch("/api/sheet/" + parent, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
-        body: JSON.stringify({name})});
-      const result = await response.json();
-      if (!response.ok) throw Error(result.reason || "A létrehozás sikertelen.");
-      location.assign("/edit/" + result.path);
-      return;
-    }
-    const path = (parent ? parent + "/" : "") + encodeURIComponent(name);
-    const response = await fetch("/api/subworksheet/" + path, {method: "POST", headers: {"X-CSRF-Token": csrf}});
-    if (!response.ok) throw Error((await response.json()).reason || "A létrehozás sikertelen.");
-    location.assign("/edit/" + path);
+    const response = await fetch("/api/create" + (parent ? "/" + parent : ""), {method: "POST",
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({kind, name})});
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(result.reason || "A létrehozás sikertelen.");
+    location.assign("/edit/" + result.path);
   } catch (error) { alert(error.message); }
 });

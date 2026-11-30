@@ -783,6 +783,24 @@ package struct WorksheetPath: Sendable {
         else { throw RenderError(.notFound, reason: "Érvénytelen munkalapútvonal.") }
     }
 
+    /// Mappa- és lapfájlnév (fizikai név) a megadott névből (új vagy átnevezett projekt, mappa, munkalap): csak ASCII –
+    /// kisbetű, számjegy, `-` és `_`; az ékezetes betű ékezet nélkül (`á` → `a`, `ő` → `o`), a szóközök (egymás után
+    /// többé is) egy `_`, minden más jel kimarad. Így a címekben soha nincs százalékos kódolás. Legfeljebb 180 karakter;
+    /// használható betű nélkül üres szöveg. A megjelenített név (cím) a megadott név marad (DocumentPolicy.title, a lap címe).
+    package static func slug(_ name: String) -> String {
+        let folded = name.precomposedStringWithCanonicalMapping
+            .folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        var result = "", space = false
+        for scalar in folded.unicodeScalars {
+            if scalar.properties.isWhitespace { space = !result.isEmpty; continue }
+            guard scalar.isASCII, CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_" else { continue }
+            if space { result += "_"; space = false }
+            result.unicodeScalars.append(scalar)
+            if result.count >= 180 { break }
+        }
+        return result.lowercased()
+    }
+
     package static func validSegment(_ part: String) -> Bool {
         !part.isEmpty && part.utf8.count <= 180 && part.unicodeScalars.allSatisfy {
             CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)

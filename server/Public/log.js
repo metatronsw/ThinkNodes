@@ -24,7 +24,7 @@ let view = {...defaults};
 try { view = {...view, ...JSON.parse(localStorage.getItem(prefsKey) ?? "{}")}; } catch {}
 const saveView = () => { try { localStorage.setItem(prefsKey, JSON.stringify(view)); } catch {} };
 
-const data = {rev: -1, tickets: new Map(), unseen: new Set(), groups: [], members: [], people: {}, me: null,
+const data = {rev: -1, tickets: new Map(), rows: new Map(), unseen: new Set(), groups: [], members: [], people: {}, me: null,
   writable: false, manager: false, counts: {unseen: 0, direct: 0}};
 let detail = null, tagView = null, problem = "", loading = true, query = "", searchIDs = null, limit = 100;
 let editing = null; // {title, text} a ticket szerkesztésekor
@@ -137,9 +137,11 @@ async function refresh() {
     try {
       const listing = await request(data.rev >= 0 ? "?since=" + data.rev : "");
       const snap = listing.snapshot;
-      if (snap.full) data.tickets.clear();
+      if (snap.full) { data.tickets.clear(); data.rows.clear(); }
       for (const ticket of snap.tickets) data.tickets.set(ticket.id, ticket);
-      for (const id of snap.removed) data.tickets.delete(id);
+      // A sorok kész HTML-je a szervertől (lásd row).
+      for (const [id, html] of Object.entries(listing.rows ?? {})) data.rows.set(id, html);
+      for (const id of snap.removed) { data.tickets.delete(id); data.rows.delete(id); }
       Object.assign(data, {rev: snap.rev, unseen: new Set(snap.unseen), groups: snap.groups, me: snap.me,
         writable: snap.writable, manager: snap.manager, admin: snap.admin, counts: snap.counts, members: listing.members,
         people: {...data.people, ...listing.people}});
@@ -333,30 +335,12 @@ function ordered(list) {
 }
 
 // A kivonat a lista sorában: a Markdown kiemelő- és kódjelei nélkül.
-const plain = text => text.replace(/(\*\*|__|~~|`+)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
 
 function kindBadge(kind) { return element("span", {class: "track-kind kind-" + kind, text: kinds[kind] ?? kind}); }
 function dueBadge(due, status) {
   if (!due) return null;
   const late = status === "open" && due < new Date().toISOString().slice(0, 10);
   return element("span", {class: "track-due" + (late ? " is-late" : ""), title: "Határidő", text: "⏱ " + due});
-}
-
-// Olvasatlan jele: szem (icons.svg#eye).
-function eyeIcon() {
-  const svg = icon("eye", "track-unseen");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Olvasatlan");
-  svg.removeAttribute("aria-hidden");
-  return svg;
-}
-
-// A ticket jobb alsó sarka: a reakciók a számukkal és a hozzászólások száma.
-function stats(counts, comments) {
-  const items = Object.entries(reactions).filter(([key]) => counts?.[key] > 0)
-    .map(([key, symbol]) => element("span", {class: "track-stat", text: symbol + " " + counts[key]}));
-  if (comments) items.push(element("span", {class: "track-stat", title: comments + " hozzászólás", text: "💬 " + comments}));
-  return items.length ? element("span", {class: "track-stats"}, items) : null;
 }
 
 // Címzettek: a csoport 👥 jellel; a nekem (vagy a csoportomnak) szóló kiemelve.
@@ -367,36 +351,44 @@ function recipientList(names) {
     text: (groups.has(name) ? "👥 " : "") + name}));
 }
 
-function row(ticket) {
-  const unseen = data.unseen.has(ticket.id), direct = isDirect(ticket);
-  const selected = detail?.id === ticket.id && route().name === "ticket";
-  return element("li", {class: "track-row kind-" + ticket.kind + (unseen ? " is-unseen" : " is-read") + (ticket.pinned ? " is-pinned" : "")
-    + (ticket.status !== "open" ? " is-closed" : "") + (selected ? " is-selected" : "") + (ticket.reopened && ticket.status === "open" ? " is-reopened" : ""), "aria-current": selected ? "true" : null}, [
-    element("a", {class: "track-row-link", href: "#" + ticket.number}, [
-      // Bal oszlop: az olvasatlan jele (szem) és alatta a fontos jele (csillag).
-      element("span", {class: "track-seen-slot"}, [unseen ? eyeIcon() : null,
-        ticket.important ? element("span", {class: "track-important", title: "Fontos", text: "★"}) : null]),
-      element("span", {class: "track-row-main"}, [
-        element("span", {class: "track-row-title"}, [
-          ticket.pinned ? element("span", {class: "track-pin", title: "Rögzítve", text: "📌"}) : null,
-          element("span", {class: "track-number", text: "#" + ticket.number}),
-          element("strong", {class: ticket.important ? "is-important" : null, text: ticket.title}),
-          direct ? element("span", {class: "track-direct", title: "Neked szól", text: "@"}) : null,
-        ]),
-        ticket.excerpt ? element("span", {class: "track-excerpt muted", text: plain(ticket.excerpt)}) : null,
-        element("span", {class: "track-row-meta"}, [
-          person(ticket.author),
-          element("time", {datetime: ticket.updated, title: "Módosítva: " + when(ticket.updated), text: ago(ticket.updated)}),
-          ticket.status !== "open" ? element("span", {class: "track-status status-" + ticket.status, text: statuses[ticket.status]}) : null,
-          dueBadge(ticket.due, ticket.status),
-          ticket.assignee ? element("span", {class: "track-assignee", title: "Felelős"}, ["→ ", person(ticket.assignee)]) : null,
-          ticket.recipients.length ? element("span", {class: "track-to", title: "Címzettek"}, ["✉ ", ...recipientList(ticket.recipients)]) : null,
-          ...ticket.tags.slice(0, 6).map(tag => element("span", {class: "track-tag", text: "#" + tag})),
-          stats(ticket.reactions, ticket.comments),
-        ]),
-      ]),
-    ]),
-  ]);
+// Egy ticket sora a listában. A sort a szerver készíti (TrackRoutes.swift trackRowHTML – ugyanezt írja az oldaltérkép is
+// az oldalba): itt csak az kerül rá, ami a lap életében változik – az olvasatlan jele, a kijelölés, az eltelt idő –,
+// és a nevek színe (a stílus-attribútum tiltott, ezért szkript teszi rá).
+// A kész sorok elemei azonosítónként megőrizve: ha a sor HTML-je, az olvasatlansága és a kijelölése nem változott, ugyanaz a
+// DOM-elem kerül vissza (újrarajzoláskor nem cserélődik, így az avatarok és a nevek nem villannak fel). Az avatar a
+// betöltött jelből beágyazva (avatarIcon), nem külső `<use>` hivatkozással, amely minden új elemnél újra feloldódik.
+const rowCache = new Map();
+function row(ticket, rows = data.rows) {
+  const html = rows.get(ticket.id) ?? "";
+  const unseenNow = data.unseen.has(ticket.id), selectedNow = detail?.id === ticket.id && route().name === "ticket";
+  const key = html + "|" + unseenNow + "|" + selectedNow + "|" + ago(ticket.updated);
+  const cached = rowCache.get(ticket.id);
+  if (cached?.key === key && html) return cached.item;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const item = template.content.firstElementChild;
+  if (item) {
+    for (const svg of item.querySelectorAll("svg.track-avatar")) {
+      const number = Number(/avatar-(\d+)/.exec(svg.querySelector("use")?.getAttribute("href") ?? "")?.[1]);
+      if (number && avatars.get(number)) svg.replaceWith(avatarIcon(number, svg.getAttribute("fill")));
+    }
+    rowCache.set(ticket.id, {key, item});
+  }
+  if (!item) return element("li", {class: "track-row kind-" + ticket.kind}, [element("a", {class: "track-row-link", href: "#" + ticket.number, text: "#" + ticket.number + " " + ticket.title})]);
+  const unseen = data.unseen.has(ticket.id), selected = detail?.id === ticket.id && route().name === "ticket";
+  item.classList.toggle("is-unseen", unseen);
+  item.classList.toggle("is-read", !unseen);
+  item.classList.toggle("is-selected", selected);
+  if (selected) item.setAttribute("aria-current", "true");
+  // Az olvasatlan jele a bal oszlop végén (a szerver jelzőjével azonos felépítés: TrackRoutes.swift trackFlag).
+  const side = item.querySelector(".track-side"), eye = side?.querySelector(".flag-unseen");
+  if (unseen && side && !eye) side.insertAdjacentHTML("beforeend", '<span class="track-flag flag-unseen" role="img" title="Olvasatlan" aria-label="Olvasatlan">'
+    + '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="/icons.svg#eye"/></svg></span>');
+  else if (!unseen) eye?.remove();
+  for (const name of item.querySelectorAll(".track-person-name[data-color]")) name.style.color = name.dataset.color;
+  const time = item.querySelector("time");
+  if (time) time.textContent = ago(time.dateTime);
+  return item;
 }
 
 function filterBar() {
@@ -446,14 +438,16 @@ function listView() {
   const empty = element("li", {class: "muted track-empty", text: loading ? "" : "Nincs megjeleníthető bejegyzés."});
   return [
     filterBar(),
-    element("p", {class: "muted track-summary", text: loading ? "Betöltés…" : list.length + " bejegyzés" + (hidden > 0 ? ", " + hidden + " még nem látszik" : "")}),
-    element("ol", {class: "track-list"}, upper.length ? upper.map(row) : (sections[1].length ? [] : [empty])),
+    element("p", {class: "muted track-summary", text: loading ? "Betöltés…"
+      : (list.length - hidden) + " látható · összesen " + [...data.tickets.values()].filter(ticket => !ticket.trashed).length + " bejegyzés"
+        + (list.length - hidden < list.length ? " (a szűrésnek " + list.length + " felel meg)" : "")}),
+    element("ol", {class: "track-list"}, upper.length ? upper.map(ticket => row(ticket)) : (sections[1].length ? [] : [empty])),
     sections[1].length ? element("div", {class: "track-divider"}, [
       element("button", {type: "button", class: "track-divider-toggle", "aria-expanded": String(view.lowerOpen),
         onclick: () => { view.lowerOpen = !view.lowerOpen; saveView(); render(); }},
         [(view.lowerOpen ? "▾ " : "▸ ") + "Lezárt és olvasott (" + sections[1].length + ")"]),
     ]) : null,
-    lower.length ? element("ol", {class: "track-list track-list-lower"}, lower.map(row)) : null,
+    lower.length ? element("ol", {class: "track-list track-list-lower"}, lower.map(ticket => row(ticket))) : null,
     hidden > 0 ? button("Továbbiak", () => { limit += 100; render(); }, {class: "button track-more"}) : null,
   ];
 }
@@ -581,18 +575,28 @@ function detailActions(ticket) {
       if (confirm("Véglegesen törlöd a #" + ticket.number + " bejegyzést? Nem vonható vissza.")) act({action: "purge", id: ticket.id}).then(r => { if (r) location.hash = ""; });
     }, {class: "button danger"}) : null,
   ]);
-  return element("div", {class: "track-actions"}, [
+  // Három csoport, balról jobbra: az állapot (a fő lépés kiemelve), a jelölések (be / ki kapcsolók), és jobbra a
+  // kezelés (szerkesztés, lomtárba). Üres csoport nem jelenik meg.
+  const group = (label, items) => items.some(Boolean) ? element("div", {class: "track-action-group", role: "group", "aria-label": label}, items) : null;
+  return element("div", {class: "track-actions track-detail-actions"}, [
     // Állapotgombok, minden típusra ugyanígy: nyitott → elvégezve → jóváhagyva (a szerző, a tulajdonos vagy az admin);
     // bármelyikből újranyitható.
-    can && ticket.status === "open" ? button("Elvégezve", () => act({action: "update", id: ticket.id, status: "done"}), {class: "button primary"}) : null,
-    can && author && ticket.status === "done" ? button("Jóváhagyás", () => act({action: "update", id: ticket.id, status: "approved"}), {class: "button primary"}) : null,
-    can && ticket.status !== "open" ? button("Újranyitás", () => act({action: "update", id: ticket.id, status: "open"})) : null,
-    can && ticket.status === "open" ? button("Inaktív", () => act({action: "update", id: ticket.id, status: "inactive"})) : null,
-    can ? button("Fontos", () => act({action: "update", id: ticket.id, important: !ticket.important}), {"aria-pressed": String(ticket.important)}) : null,
-    can ? button(ticket.pinned ? "Rögzítve" : "Rögzítés felül", () => act({action: "update", id: ticket.id, pinned: !ticket.pinned}), {"aria-pressed": String(ticket.pinned)}) : null,
-    personal ? button("Olvasatlan", () => act({action: "unread", id: ticket.id}).then(() => { location.hash = ""; })) : null,
-    can && author && !editing ? button("Szerkesztés", () => { editing = {title: ticket.title, text: ticket.text}; render(); }) : null,
-    can && trasher ? button("Lomtárba", () => { if (confirm("Lomtárba teszed a #" + ticket.number + " bejegyzést?")) act({action: "trash", id: ticket.id}); }, {class: "button danger"}) : null,
+    group("Állapot", [
+      can && ticket.status === "open" ? button("Elvégezve", () => act({action: "update", id: ticket.id, status: "done"}), {class: "button primary"}) : null,
+      can && author && ticket.status === "done" ? button("Jóváhagyás", () => act({action: "update", id: ticket.id, status: "approved"}), {class: "button primary"}) : null,
+      can && ticket.status !== "open" ? button("Újranyitás", () => act({action: "update", id: ticket.id, status: "open"})) : null,
+      can && ticket.status === "open" ? button("Inaktív", () => act({action: "update", id: ticket.id, status: "inactive"})) : null,
+    ]),
+    group("Jelölés", [
+      can ? button("Fontos", () => act({action: "update", id: ticket.id, important: !ticket.important}), {"aria-pressed": String(ticket.important)}) : null,
+      can ? button(ticket.pinned ? "Rögzítve" : "Rögzítés felül", () => act({action: "update", id: ticket.id, pinned: !ticket.pinned}), {"aria-pressed": String(ticket.pinned)}) : null,
+      personal ? button("Olvasatlan", () => act({action: "unread", id: ticket.id}).then(() => { location.hash = ""; })) : null,
+    ]),
+    element("span", {class: "track-spacer"}),
+    group("Kezelés", [
+      can && author && !editing ? button("Szerkesztés", () => { editing = {title: ticket.title, text: ticket.text}; render(); }) : null,
+      can && trasher ? button("Lomtárba", () => { if (confirm("Lomtárba teszed a #" + ticket.number + " bejegyzést?")) act({action: "trash", id: ticket.id}); }, {class: "button danger"}) : null,
+    ]),
   ]);
 }
 
@@ -651,7 +655,7 @@ function detailView() {
     element("div", {class: "track-detail-head"}, [
       ticket.pinned ? element("span", {class: "track-pin", title: "Rögzítve", text: "📌"}) : null,
       ticket.important ? element("span", {class: "track-important", title: "Fontos", text: "★"}) : null,
-      element("span", {class: "track-number", text: "#" + ticket.number}),
+      element("span", {class: "track-number", text: ticket.number + "."}),
       element("h2", {class: ticket.important ? "is-important" : null, text: ticket.title}),
       element("span", {class: "track-status status-" + ticket.status, text: ticket.trashed ? "Lomtárban" : statuses[ticket.status]}),
       kindBadge(ticket.kind),
@@ -660,10 +664,11 @@ function detailView() {
       dueBadge(ticket.due, ticket.status)]),
     header,
     detailActions(ticket),
-    element("div", {class: "track-detail-foot"}, [ticket.trashed ? null : reactionBar(ticket.reactions, undefined, ticket.author),
-      ticket.comments.length ? element("span", {class: "track-stat", title: ticket.comments.length + " hozzászólás", text: "💬 " + ticket.comments.length}) : null]),
   ]),
   metaEditor(ticket),
+  // Reakciók: saját szekció a hozzászólások fölött (nem a műveletgombok alatt).
+  ticket.trashed ? null : element("section", {class: "track-reaction-section panel", "aria-label": "Reakciók"}, [
+    element("h3", {text: "Reakciók"}), reactionBar(ticket.reactions, undefined, ticket.author)]),
   element("section", {class: "track-discussion"}, [
     element("h3", {text: ticket.comments.length ? ticket.comments.length + " hozzászólás" : "Hozzászólások"}),
     element("ol", {class: "track-comments-list"}, ticket.comments.map(comment => commentView(ticket, comment))),
@@ -711,7 +716,7 @@ function tagViewPanel() {
   return [element("section", {class: "panel track-tag-view"}, [
     element("h2", {text: "#" + tagView.tag}),
     element("h3", {text: "Bejegyzések (" + tagView.tickets.length + ")"}),
-    tagView.tickets.length ? element("ol", {class: "track-list"}, tagView.tickets.map(row)) : element("p", {class: "muted", text: "Nincs ilyen címkéjű bejegyzés."}),
+    tagView.tickets.length ? element("ol", {class: "track-list"}, tagView.tickets.map(ticket => row(ticket, new Map(Object.entries(tagView.rows ?? {}))))) : element("p", {class: "muted", text: "Nincs ilyen címkéjű bejegyzés."}),
     element("h3", {text: "Dobozok (" + tagView.boxes.length + ")"}),
     tagView.boxes.length ? element("ul", {class: "track-boxes"}, tagView.boxes.map(box => element("li", {}, [
       element("a", {class: "track-sheet-link", href: sheetHref({sheet: box.sheet, node: box.node})}, [box.name || "(névtelen doboz)"]),
@@ -770,19 +775,26 @@ const wideQuery = matchMedia("(min-width: 1100px)");
 const wide = () => wideQuery.matches;
 wideQuery.addEventListener("change", () => render());
 
+// A Log fejsávja: a cím és az új bejegyzések száma (mellette a „Mind olvasott”), jobbra a kiegészítő eszközök (Csoportok,
+// Súgó) és a fő művelet (Új bejegyzés). A Vissza gomb a közös fejlécben van (Pages.swift siteHeader); keskeny képernyőn a
+// részletnézetből a „Lista” visz vissza a listára.
 function header(current) {
   const count = data.counts;
   const home = wide() || current.name === "list";
   return element("div", {class: "track-header"}, [
-    element("a", {class: "button", href: home ? back : "#"}, [icon("left"), home ? "Vissza" : "Lista"]),
+    home ? null : element("a", {class: "button", href: "#"}, [icon("left"), "Lista"]),
     element("h1", {text: "Log · " + project}),
-    element("span", {class: "track-counts", text: count.unseen ? count.unseen + " új" + (count.direct ? ", " + count.direct + " neked szól" : "") : ""}),
+    element("span", {class: "track-counts"}, [
+      count.unseen ? count.unseen + " új" + (count.direct ? ", " + count.direct + " neked szól" : "") : "",
+      data.me && count.unseen ? button("Mind olvasott", () => act({action: "readAll"}), {class: "button track-small"}) : null,
+    ]),
     element("span", {class: "track-spacer"}),
-    data.me && count.unseen ? button("Mind olvasott", () => act({action: "readAll"})) : null,
-    button("Csoportok", () => { location.hash = "#groups"; }),
-    // Használati útmutató (Public/log-utmutato.html), új lapon, hogy a Log állapota megmaradjon.
-    element("a", {class: "button", href: "/log-utmutato.html", target: "_blank", rel: "noopener", title: "A Log használati útmutatója"}, [icon("file"), "Súgó"]),
-    data.writable ? element("a", {class: "button primary", href: "#new"}, [icon("plus"), "Új bejegyzés"]) : null,
+    element("div", {class: "track-tools"}, [
+      button("Csoportok", () => { location.hash = "#groups"; }, {title: "Csoportok"}),
+      // Használati útmutató (Public/log-utmutato.html), új lapon, hogy a Log állapota megmaradjon.
+      element("a", {class: "button", href: "/log-utmutato.html", target: "_blank", rel: "noopener", title: "A Log használati útmutatója"}, [icon("file"), "Súgó"]),
+    ]),
+    data.writable ? element("a", {class: "button primary track-new", href: "#new"}, [icon("plus"), "Új bejegyzés"]) : null,
   ]);
 }
 

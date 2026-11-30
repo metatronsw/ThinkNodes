@@ -67,5 +67,15 @@ export function watchPageUpdates(onChange) {
 
   window.addEventListener("pagehide", () => controller?.abort());
   window.addEventListener("pageshow", event => { if (event.persisted) start(); });
+  // Újratöltés nélküli oldalváltás után (pl. az oldaltérkép mappái között): a dokumentum új feliratkozására vált.
+  resubscribe = () => {
+    const current = document.querySelector('meta[name="thinknodes-updates"]');
+    if (!current?.dataset?.id) { controller?.abort(); return; }
+    id = current.dataset.id;
+    since = current.content;
+    start();
+  };
   start();
 }
+let resubscribe = () => {};
+export function restartPageUpdates() { resubscribe(); }

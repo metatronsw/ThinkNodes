@@ -451,29 +451,29 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 
 .project-card { position: relative; background: var(--sheet-color, var(--paper)); }
 /* Rétegzett „papírlap” (allapok száma) a --card-layers árnyékban: a rámutatás árnyéka mellé is megmarad. */
-.project-card { --card-layers: 0 0 #0000; box-shadow: var(--card-layers), 0 0 0 -12px rgb(10 20 40 / 0); }
+.project-card { --card-layers: 0 0 #0000; }
 .project-card.layers-1 { --card-layers: 3px 3px var(--sheet-color), 4px 4px var(--line); }
 .project-card.layers-2 { --card-layers: 3px 3px var(--sheet-color), 4px 4px var(--line), 7px 7px var(--sheet-color), 8px 8px var(--line); }
-/* Rámutatás (főoldal, projekt választása): a kártya kiemelkedik, alatta árnyék. Kivilágosodás nincs: Safariban a
-   felület / háttérkép áttűnése a többi kártyát is felvillantotta. A kártyák saját rétegen (will-change), így a
-   kiemelkedés nem festi újra a szomszédokat. */
-.project-card { will-change: transform; transition: transform .09s ease, box-shadow .09s ease; }
-.project-card:is(:hover, :focus-visible) {
-  transform: translateY(-4px);
-  box-shadow: var(--card-layers), 0 18px 32px -12px rgb(10 20 40 / .5);
+/* ===== Kártyák – közös árnyék és kiemelés (egyetlen szabály minden kártyára) =====
+   Főoldali projektkártya, az „Új projekt” / importálás kártyája, a munkalapok kártyája (a képkerete) és a Log sora.
+   Alapból minimális árnyék alattuk; rámutatáskor (és fókusznál) kicsit kiemelkednek, az árnyék erősebb, a keret a
+   kiemelő szín. Sötét módban az árnyék a fele. A főoldali kártya rétegzett „papírlapjai” (--card-layers) megmaradnak.
+   Kivilágosodás nincs: Safariban a felület áttűnése a szomszédos kártyákat is felvillantotta; a kiemelkedés saját
+   rétegen (will-change), így a szomszédokat nem festi újra. */
+:root { --card-shadow: 0 1px 3px rgb(10 20 40 / .14); --card-shadow-hover: 0 6px 16px -4px rgb(10 20 40 / .32); }
+:root[data-display="dark"] { --card-shadow: 0 1px 2px rgb(0 0 0 / .35); --card-shadow-hover: 0 3px 8px -2px rgb(0 0 0 / .5); }
+:is(.project-card, .panel.new-worksheet, .panel.import-package, .preview-link .preview-frame, .track-row) {
+  box-shadow: var(--card-layers, 0 0 #0000), var(--card-shadow);
+  will-change: transform; transition: transform .09s ease, box-shadow .09s ease, border-color .09s ease;
 }
-/* Sötét módban az árnyék a sötét háttéren is látsszon: közel fekete, nagyobb és mélyebb. */
-:root[data-display="dark"] .project-card:is(:hover, :focus-visible) { box-shadow: var(--card-layers), 0 30px 56px 6px rgb(0 0 0 / .95), 0 10px 18px 2px rgb(0 0 0 / .85); }
-@media (prefers-reduced-motion: reduce) { .project-card:is(:hover, :focus-visible) { transform: none; } }
+:is(.project-card, .panel.new-worksheet, .panel.import-package, .track-row):is(:hover, :focus-within),
+.preview-link:is(:hover, :focus-visible) .preview-frame {
+  transform: translateY(-2px); box-shadow: var(--card-layers, 0 0 #0000), var(--card-shadow-hover); border-color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) { :is(.project-card, .panel.new-worksheet, .panel.import-package, .track-row, .preview-frame) { transform: none !important; } }
 /* Lap nélküli projekt (csak fájlok és almappák): mappaikon, a kártya a mappalistát nyitja. */
 .folder-card .folder-card-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; color: var(--muted, currentColor); }
 .folder-card .folder-card-icon .ui-icon { width: 48px; height: 48px; }
-/* Új projekt és projekt importálása (főoldal): rámutatáskor kiemelő színű keret (a kártyák gyors áttűnésével). */
-.panel.sub-preview:is(.new-worksheet, .import-package) { transition: border-color .09s ease, box-shadow .09s ease; }
-.panel.sub-preview:is(.new-worksheet, .import-package):is(:hover, :focus-visible) {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
 .inspector :is(label > span, .color-field > span, legend) { font-family: inherit; font-size: .78rem; font-weight: 600; line-height: 1.3; color: var(--muted); }
 .node-ping { transform-box: fill-box; transform-origin: center; animation: node-ping var(--ping-duration) ease-out forwards; }
 :root { --ping-duration: 2s; }
@@ -509,7 +509,7 @@ img.passive-preview { object-fit: contain; }
 /* A létrehozó és a szerkesztők névsora a cím sorában, a vászon jobb felső sarka felett. */
 .viewer-heading-credits { margin-inline-start: auto; max-width: 60%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 1em; font-size: .85rem; line-height: 1.35; overflow-wrap: anywhere; }
 .viewer-heading-credits .card-meta { margin: 0; }
-#worksheet-view.shell { width: min(90%, 4096px); padding-inline: 0; }
+#worksheet-view.shell { width: min(90%, 256rem); padding-inline: 0; }
 .viewer-downloads { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .viewer-edit-slot { position: absolute; inset: 8px 8px auto auto; }
 .viewer-edit { font-weight: 750; }
@@ -569,9 +569,28 @@ img.passive-preview { object-fit: contain; }
 .log-badge.is-direct { background: #d93025; }
 .log-badge[hidden] { display: none; }
 .project-badges .log-badge { position: static; display: inline-block; margin-left: 4px; }
-.track-page { max-width: 980px; }
+/* Legfeljebb 256 betűméretnyi (rem; alapbetűnél 4096 CSS-képpont) széles, mint az oldaltérkép bal sávja. */
+.shell.track-page { width: calc(100% - 40px); max-width: 256rem; }
 .track-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; }
 .track-header h1 { margin: 0; font-size: 1.6rem; }
+/* Fejsáv: a szám mellett a „Mind olvasott”; jobbra a kiegészítő eszközök, legszélén a fő művelet (Új bejegyzés). */
+.track-counts { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.track-tools { display: flex; gap: 6px; }
+/* Részletnézet: állapot | jelölés | (jobbra) kezelés – csoportonként egy sorban, a csoportok között nagyobb köz. */
+.track-detail-actions { justify-content: flex-start; gap: 10px 18px; }
+.track-action-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.track-page .button.danger { color: #c4321f; }
+:root[data-display="dark"] .track-page .button.danger { color: #ff8a80; }
+@media (max-width: 600px) {
+  /* Telefonon a fejsáv: cím és szám egy sorban, alatta a fő művelet kitölti a sort, mellette a két eszköz csak ikonnal. */
+  .track-header h1 { font-size: 1.35rem; }
+  .track-header .track-spacer { display: none; }
+  .track-header .track-new { flex: 1 1 auto; order: 5; }
+  .track-tools { order: 6; }
+  .track-tools .button { font-size: 0; gap: 0; padding-inline: 10px; }
+  .track-tools .button .ui-icon { width: 18px; height: 18px; }
+  .track-detail-actions .track-spacer { display: none; }
+}
 .track-counts { color: var(--muted); font-size: .9rem; }
 .track-spacer { flex: 1; }
 .track-problem { color: #a62739; }
@@ -616,16 +635,22 @@ img.passive-preview { object-fit: contain; }
 .track-row.is-reopened { margin-right: 12px; box-shadow: 5px 0 0 -3px var(--panel-surface, #fff), 6px 0 0 -3px var(--line-strong, #8a99ad), 10px 0 0 -6px var(--panel-surface, #fff), 11px 0 0 -6px var(--line-strong, #8a99ad); }
 .track-row.is-selected { background: color-mix(in srgb, var(--accent) 12%, var(--paper)); border-color: var(--accent); border-left-color: var(--kind-color); }
 .track-chip { border-left: 4px solid var(--kind-color); }
-.track-page.is-wide { max-width: 1680px; }
 .track-columns { display: grid; grid-template-columns: minmax(400px, 5fr) 7fr; gap: 16px; align-items: start; }
 .track-column-list { min-width: 0; }
 .track-column-detail { position: sticky; top: 8px; min-width: 0; max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; }
 .track-placeholder { padding: 48px 16px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
 .track-row.is-closed { opacity: .72; }
 .track-row-link { display: flex; gap: 10px; padding: 9px 12px; color: inherit; }
-.track-row-link:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 10px; }
-.track-seen-slot { flex: none; width: 18px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 2px; }
-.track-seen-slot .track-important { line-height: 1; font-size: 1rem; }
+.track-row:is(:hover, :focus-within) { border-left-color: var(--kind-color); }
+/* Bal oszlop, egymás alatt: a sorszám, majd az egyforma méretű jelzők (rögzítve, fontos, olvasatlan) súgóval. */
+.track-side { flex: none; min-width: 2.4rem; display: flex; flex-direction: column; align-items: center; gap: 3px; padding-top: 1px; }
+.track-side .track-number { font-size: .8rem; line-height: 1.25; }
+.track-flag { display: grid; place-items: center; width: 18px; height: 18px; }
+.track-flag > .ui-icon { width: 16px; height: 16px; }
+.flag-pin { color: var(--accent); }
+.flag-important { color: #e2a500; }
+.flag-important > .ui-icon { fill: currentColor; }
+.flag-unseen { color: #d93025; }
 .track-excerpt { padding: 3px 0; }
 .track-detail > .track-text { padding: 18px 2px; }
 .track-recipient-picker { display: grid; gap: 8px; }
@@ -633,12 +658,13 @@ img.passive-preview { object-fit: contain; }
 .track-recipient-label { font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .track-page .button .ui-icon { width: 16px; height: 16px; flex: none; }
 .track-page .button { display: inline-flex; align-items: center; gap: 6px; }
-.track-unseen { width: 18px; height: 18px; color: #d93025; }
 .track-stats { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; margin-left: auto; color: var(--ink); }
 .track-stat { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .track-detail-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; }
+/* Reakciók: saját szekció a bejegyzés adatai és a hozzászólások között. */
+.track-reaction-section { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; margin-bottom: 10px; }
+.track-reaction-section h3 { margin: 0; font-size: 1rem; color: var(--ink); }
 .track-detail-foot .track-reactions, .track-comment .track-reactions { justify-content: flex-end; }
-.track-row.is-unseen .track-dot { background: #d93025; }
 .track-row.is-unseen .track-row-title strong { font-weight: 800; }
 .track-row-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .track-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -841,6 +867,10 @@ img.passive-preview { object-fit: contain; }
 }
 
 .worksheet-nav { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:4px 12px; }
+/* A gombok a két szélre igazítva: balra az útvonal, jobbra a műveletek, legszélén az Admin és a megjelenés – akkor is,
+   ha a középső rész üres (a rács harmadik oszlopa). */
+.worksheet-nav .header-left { grid-column:1; }
+.worksheet-nav .header-actions { grid-column:3; }
 .worksheet-nav .breadcrumbs a { color:var(--ink); }
 .worksheet-nav .breadcrumbs { min-width:0; }
 .header-open, .worksheet-history, .avatar-picker { display:flex; align-items:center; gap:4px; }
@@ -853,6 +883,9 @@ body:has(#worksheet-view) .worksheet-nav .header-left { flex:1; min-width:0; }
 body:has(#worksheet-view) .worksheet-nav .header-parent { order:1; }
 .worksheet-nav .header-parent:empty { display:none; }
 .editor-root .worksheet-nav .header-parent { order:4; }
+/* Lapléptető (a mappa előző / következő lapja) a szerkesztő fejlécének közepén. */
+.sheet-nav { display:flex; gap:4px; }
+.editor-root .worksheet-nav > .header-parent:has(.sheet-nav) { position:absolute; left:50%; top:0; transform:translateX(-50%); order:0; }
 .current-avatar { align-self: center; }
 .avatar-dialog { max-width: calc(100% - 24px); padding: 16px; color: var(--ink); }
 .avatar-dialog::backdrop { background: #18233580; }
@@ -1904,3 +1937,101 @@ svg text { text-rendering: geometricPrecision; }
 @keyframes tui-march { to { stroke-dashoffset: -17px; } }
 .editor-workspace[data-effects="terminal"]:is([data-still], [data-moving]) .editor-canvas .wire-peer-frame, .editor-workspace[data-effects="terminal"][data-still] .editor-canvas .selection-glow { animation: none; }
 @media (prefers-reduced-motion: reduce) { .editor-workspace[data-effects="terminal"] .editor-canvas :is(.selection-glow, .wire-peer-frame) { animation: none; } }
+
+/* ===== Oldaltérkép (Server.swift sitemapPage; docs/sitemap-plan.md) =====
+   A mappa oldala: bal oldalon a Log (olvasatlan + kitűzött) és a fa, jobb oldalon (50%) az aktuális lap megtekintő módban,
+   alul a letölthető fájlok és a beállítások. Szkript nélkül is teljes: a fa `<details>`, a megtekintő `<iframe>`. */
+.shell.sitemap { width: 96%; }
+/* Bal sáv legfeljebb 256, a Log-kártyák legfeljebb 128 betűméretnyi (rem; alapbetűnél 4096 / 2048 CSS-képpont)
+   szélesek: a korlát a böngésző betűméretével és nagyításával arányosan nő, a kijelző felbontásától független. */
+.sitemap-main { max-width: 256rem; }
+.sitemap-log .track-list { max-width: 128rem; }
+.sitemap-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.sitemap-section { margin-top: 1.6rem; }
+.sitemap-main > .sitemap-section:first-child { margin-top: 0; }
+/* A két oszlop első fejléce azonos magasságú: a legfelső Log-kártya és a megtekintő keret teteje egy vonalba esik. */
+.sitemap-section > h2, .sitemap-view-head { box-sizing: border-box; min-height: 2.4rem; margin: 0 0 .6rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 1.15rem; }
+.sitemap-section > h2 small { font-size: .8rem; font-weight: 400; }
+.sitemap-log .track-list { margin: 0; }
+/* Jobb oszlop: a megtekintő (a rajz méretarányával, korlát nélkül), a beállítások és a letölthető fájlok. */
+.sitemap-side, .sitemap-view { min-width: 0; }
+.sitemap-view-head h2 { margin: 0; min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
+.sitemap-frame { position: relative; overflow: hidden; background: var(--paper); }
+/* A keret magassága a rajz méretarányából: a mérethordozó SVG `viewBox`-a (Server.swift; a stílus-attribútum tiltott). */
+.sitemap-sizer { display: block; width: 100%; height: auto; }
+/* A keret legfeljebb a böngésző látható magasságáig nő (a fejléc, a cím és a keret alatti gombsor levonásával): nagyon
+   magas rajznál sem kell görgetni, a rajz egészében látszik (a kép a kereten belül arányosan kicsinyedik). Szkript nélkül
+   is működik, és ablakméretezéskor magától követi a magasságot. A `dvh` a telefon böngészősávjával is számol. */
+.sitemap-sizer { max-height: max(240px, calc(100vh - 15rem)); max-height: max(240px, calc(100dvh - 15rem)); }
+/* Szkript nélkül a keret a `<noscript>` gyereke (nem a doboz közvetlen gyereke): leszármazottként címezve. */
+.sitemap-frame :is(.sitemap-iframe, .sitemap-picture) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.sitemap-picture > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* A keret alatt: balra a Szerkesztés, jobbra a letöltések. */
+.sitemap-view-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-top: .6rem; }
+.sitemap-downloads { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.sitemap-notes { margin-top: 1rem; }
+.sitemap-empty { margin: 0; padding: 2rem; text-align: center; }
+/* A Log sorai a Log oldal osztályaival és stílusával rajzolódnak (`.track-list`, `.track-row` …: lásd „Napló” feljebb). */
+/* Fa: mappánként a lapok kártyái (a meglévő kártyaforma kisebb rácsban), alattuk behúzva az almappák. */
+.tree-sheets { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; align-items: start; }
+.tree-sheet { min-width: 0; }
+.tree-sheet .preview-frame { height: 96px; }
+.tree-sheet.is-current .preview-frame { outline: 2px solid var(--accent, #4168e9); outline-offset: 1px; }
+.tree-sheet.is-current .sub-preview > strong { color: var(--accent, #4168e9); }
+.tree-folder { margin: .5rem 0; }
+.tree-folder > summary { cursor: pointer; padding: 4px 0; margin-bottom: .5em; font-size: 1.05rem; }
+.tree-folder > summary > a { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.tree-folder > summary small { font-size: .8rem; }
+.tree-children { margin-inline-start: 9px; padding-inline-start: 16px; border-inline-start: 2px solid var(--line); }
+.tree-webs { margin: 0 0 .6rem; }
+/* Fájlok (a megtekintő alatt: a mutatott lap mappája, majd vonallal elválasztva a többi) és beállítások. */
+.sitemap-files h3 { display: flex; align-items: center; gap: 6px; margin: .8rem 0 .3rem; font-size: 1rem; }
+.sitemap-files h3 small { font-weight: 400; }
+.sitemap-files .worksheet-links { margin: 0; }
+.sitemap-files .worksheet-links a { font-size: 1rem; }
+.sitemap-files .file-path { font-size: .85rem; }
+/* Fájlsorok rácsban: [útvonal] név méret · dátum – az oszlopok soronként egy vonalban, bő térközzel. */
+.file-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; gap: 6px 1.6rem; }
+.file-grid.with-path { grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); }
+.file-grid > li { display: contents; }
+.file-grid .file-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.file-grid .file-name .ui-icon { flex: none; align-self: center; }
+.file-grid .file-name:hover { text-decoration: none; }
+.file-grid .file-name:is(:hover, :focus-visible) > span { text-decoration: underline; }
+.file-grid .file-meta { font-size: .85rem; white-space: nowrap; }
+.file-grid .file-path { font-size: .9rem; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .file-grid .file-meta { white-space: normal; } }
+/* Projekt beállítások: soronként a beállítás, az állapota és (kezelőnek) a gombja. */
+.setting-list { display: grid; gap: 6px; margin: .8rem 0 0; }
+.setting-row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 10px; align-items: center; }
+.setting-row dt { color: var(--muted); font-size: .9rem; }
+.setting-row dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.tree-tools { margin: 1.2rem 0 1.2rem; }
+.tree-files-label { margin-top: .3rem; font-size: .85rem; }
+.sitemap-rule { border: 0; border-top: 2px solid var(--line); margin: 1rem 0 .4rem; }
+.sitemap-facts { margin: 0 0 .8rem; padding-inline-start: 1.2rem; }
+.sitemap-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 900px) {
+  .sitemap-columns { grid-template-columns: minmax(0, 1fr); }
+  /* Keskeny képernyőn egy oszlop ebben a sorrendben: Log, előnézet, beállítások, oldaltérkép, fájlok. */
+  .sitemap-main, .sitemap-side { display: contents; }
+  .sitemap-log { order: 1; }
+  .sitemap-view { order: 2; }
+  .sitemap-settings { order: 3; }
+  .sitemap-tree { order: 4; }
+  .sitemap-files { order: 5; }
+  /* A térközt a rács adja (a dobozok itt a rács közvetlen elemei). */
+  .sitemap-columns .sitemap-section { margin-top: 0; }
+  .setting-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+/* Névadó párbeszédablak (Public/name-dialog.js): a megjelenített név, alatta a fizikai név vagy a hiba. */
+.name-dialog { width: min(420px, calc(100vw - 32px)); padding: 18px 20px; color: var(--ink); }
+.name-dialog::backdrop { background: #18233580; }
+.name-dialog h3 { margin: 0 0 12px; }
+.name-dialog-field { display: grid; gap: 4px; }
+.name-dialog-field input { width: 100%; box-sizing: border-box; }
+.name-dialog-status { min-height: 1.4em; margin: 8px 0 12px; font-size: .88rem; overflow-wrap: anywhere; }
+.name-dialog-status.is-error { color: #c4321f; }
+:root[data-display="dark"] .name-dialog-status.is-error { color: #ff8a80; }
+.name-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }

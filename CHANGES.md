@@ -1,5 +1,50 @@
 # Változások
 
+## 2026-11-30 – Csak ASCII mappa- és fájlnevek, megjelenített név, névadó ablak (sitemap ág)
+
+- Új projekt, mappa és munkalap fizikai neve (a könyvtár, illetve a `.thnode` fájl neve, így a címe is) csak ASCII: kisbetű, számjegy, `-`, `_`; az ékezetes betű ékezet nélkül, a szóköz `_` (pl. „Heti Áttekintés 2026” → `heti_attekintes_2026`). A címekben így nincs százalékos kódolás. Foglalt névnél sorszámot kap (`tervek-2`).
+- A megadott név (ékezettel, nagybetűvel, szóközzel) a megjelenített név: a mappáé és a projekté a mappa beállításfájljában (`title`), a lapé a lap címe. Az oldaltérkép fája és címsora, valamint a fejléc útvonala ezt mutatja.
+- Átnevezés (projekt, mappa, munkalap): a megjelenített és a fizikai név is változik.
+- Új névadó ablak létrehozáshoz és átnevezéshez: gépelés közben mutatja a keletkező mappa- / fájlnevet, és még a jóváhagyás előtt jelzi, ha foglalt – átnevezésnél foglalt névvel nem hagyható jóvá, létrehozásnál kiírja a sorszámos nevet.
+- A meglévő (ékezetes, nagybetűs, szóközös) projektek, mappák és lapok egyszerre átállíthatók: **Admin → Mappa- és fájlnevek ASCII-ra** (a panel csak akkor látszik, ha van ilyen név). A régi név a megjelenített név marad, a laplinkek az új címre mutatnak, és a régi címek (az oldalé és a szerkesztőé is) átirányítanak az újra. Ismételhető; a nyitott szerkesztők kapcsolata lezárul. A mappák fájljainak (képek, dokumentumok) neve nem változik.
+
+## 2026-11-30 – Egységes fejléc, Projekt beállítások, rendezett Log oldal (sitemap ág)
+
+- A fejléc minden oldalon egységes: balra a ThinkNodes, az útvonal és a Vissza / Fel gomb, jobbra a műveletek és a fiók, a jobb szélén az Admin és a világos / sötét mód. A Log gombja kikerült a fejlécből (a Log az oldaltérképről érhető el).
+- Log oldal: a Vissza gomb a fejlécben; a lap szélessége legfeljebb 4096 képpont (eddig 980, két sávos nézetben 1680). A fejsávban a „Mind olvasott” a számláló mellett, jobbra a Csoportok és a Súgó, legszélén az Új bejegyzés; telefonon az Új bejegyzés kitölti a sort, a két eszköz ikonként mellette. A bejegyzés gombjai csoportokban: állapot, jelölés, és jobbra a kezelés (szerkesztés, lomtárba – piros).
+- Oldaltérkép: a megtekintő alatt balra a Szerkesztés, jobbra a letöltések; a bal sáv legfeljebb 4096, a Log-kártyák legfeljebb 2048 képpont szélesek; telefonon a sorrend: Log, előnézet, beállítások, oldaltérkép, fájlok.
+- Oldaltérkép, **Projekt beállítások**: a láthatóság (nyilvános / belső), a jelszó, a szerkesztés zárolása és a főoldali megjelenés állapota, a projekt oldalán a kezelőnek gombokkal is; elöl a Szerkesztők kezelése (ikonnal) és a Letöltés (.zip). Almappán az állapot és egy link a projekt beállításaira.
+- Oldaltérkép: a megtekintő legfeljebb a böngésző látható magasságáig nő, így a nagyon magas rajz is egészében látszik görgetés nélkül (JavaScript nélkül is).
+- A szélességkorlátok a betűmérethez kötöttek (`rem`): az oldaltérkép bal sávja legfeljebb 256, a Log-kártyák 128, a Log oldala 256 betűméretnyi (alapbetűnél 4096 / 2048 / 4096 CSS-képpont); a böngésző nagyításával arányosan nőnek.
+- Oldaltérkép: a mappák között (a fa mappái, a fájlok útvonala, a fejléc útvonala és Fel gombja) újratöltés nélkül lehet váltani; JavaScript nélkül ugyanezek sima linkek. A Fel gomb a közös fejlécbe került; a címsorban nincs útvonal-kiírás. A fában a mappák fájljai fölött „Letölthető fájlok (N)”, a mappa neve alatt nagyobb térköz.
+- Log: a bejegyzés reakciói saját szekcióban, a hozzászólások fölött; a lista fölött „N látható · összesen M bejegyzés”; a sorszám `#` nélkül, ponttal (`4.`). Kattintáskor a lista nem villan fel (a sorok megmaradnak).
+- Szerkesztő: Ctrl + bal egér húzás egy **szabad** (sem dobozhoz, sem csomóponthoz nem kötött) vonalvégen új vonalat indít onnan, a meglévő vonal vége pedig csomóponttá válik – a két vonal abban találkozik. Kötött végnél a Ctrl-os húzás marad a vég leválasztása.
+- Szerkesztő: a fejléc közepén lapléptető nyilak – a mappa előző / következő lapja ábécérendben, körbe (két lapnál csak a jobbra nyíl); a súgóban a lap címe.
+- Szerkesztő: új csomópont címkéjének gépelése közben a szöveg látszik (eddig csak az Enter után).
+- Oldaltérkép: a letölthető fájlok soraiban balra az útvonal, utána a név, majd a méret és a dátum, oszlopba rendezve; a fában a mappák fájljai is megjelennek (csak a nevük).
+- Oldaltérkép: a Mappa kezelése, az Új munkalap és az Új mappa gomb a fában van, a mappa lapjai alatt, az almappák fölött. A fájllistában nincs külön letöltés gomb; a fájl neve rámutatáskor aláhúzott.
+
+## 2026-11-30 – Névadás szóközzel, egységes kártyák, favicon, oldaltérkép-elrendezés (sitemap ág)
+
+- Új projekt, mappa és munkalap neve bármi lehet (szóközzel, nagybetűvel, írásjellel): ez lesz a lap címe. A mappa- és fájlnév ebből képződik (lásd fent: csak ASCII). Ha már van ilyen nevű lap vagy mappa, sorszámot kap (`nev-2`, `nev-3` …).
+- A kártyák (főoldali projektkártya, „Új projekt” / importálás, a munkalapok kártyái, a Log bejegyzései) egységes, minimális árnyékot kapnak; rámutatáskor kicsit kiemelkednek, a keretük a kiemelő szín. Sötét módban az árnyék a fele.
+- A Log bejegyzéseinek bal oszlopában egymás alatt: a sorszám, majd a rögzítés, a fontos és az olvasatlan jele – egyforma méretű ikonok, súgóval.
+- Favicon minden oldalon (és ikon a telefon kezdőképernyőjére mentéshez).
+- Közösségi előnézet (Facebook, LinkedIn, X stb.): a főoldal megosztásakor fix kép (a ThinkNodes jele és neve); egy **publikus** projekt mappájának megosztásakor a mappa fő munkalapjának képe, címe és leírása. Zárt (vagy jelszavas) projekt oldalán nincs előnézet, és a képe sem kérhető le.
+- Oldaltérkép: a jobb oszlop (megtekintő, beállítások, letölthető fájlok) nincs korlátozva; a megtekintő a lap rajzának méretarányát veszi fel. A legfelső Log-bejegyzés és a megtekintő teteje egy vonalban. A beállítások a jobb oszlopba kerültek, a letölthető fájlok fölé. A kártyákon nincs fájlnév. A Log fejlécében: hány bejegyzés látható, és hány van összesen.
+
+## 2026-11-30 – Oldaltérkép: a mappa címe navigációs oldal, a lap címe a szerkesztő (sitemap ág)
+
+- Minden mappa címe (`/projekt/mappa/almappa`) a mappa oldaltérképe; JavaScript nélkül is használható. Eddig a mappa címe a főlap oldalára irányított, a lap nélküli mappáé a mappalista volt.
+- Az oldaltérkép részei: a Log olvasatlan és kitűzött bejegyzései (a link a Logban azt a bejegyzést nyitja meg), a fa (almappák rekurzívan, összecsukhatóan, a lapok kártyáival), jobb oldalon az aktuális munkalap megtekintő módban, alul a részfa összes letölthető fájlja (útvonallal) és a beállítások.
+- A jobb oldalon mutatott lap: a mappa főlapja, vagy a fában **egy kattintással** kijelölt lap (az almappák lapjai is). A kijelölt lapra újra kattintva, illetve bármelyik lapra duplán kattintva a szerkesztő nyílik meg. Cím szerint: `?sheet=Lapnev`, `?sheet=almappa/Lapnev`. A kép a lap mentésekor magától frissül, JavaScript nélkül is.
+- A letölthető fájlok a megtekintő alatt: fölül a mutatott lap mappájának fájljai, vonal alatt a részfa többi fájlja az útvonalával.
+- A Log bejegyzései az oldaltérképen ugyanúgy néznek ki, mint a Log oldalán.
+- Szerkesztő, fejléc: az útvonal gombjai a mappák oldaltérképére visznek; új **Vissza** gomb (az előző oldal), a **Fel** a szülő munkalapot nyitja a szerkesztőben, a bezárás (×) a mappa oldaltérképére visz.
+- Szerkesztő, linktallózó: a mappa lapjai is választhatók (nem csak a mappa főlapja), és minden almappába be lehet lépni (a beállításfájl nélkülibe is).
+- A lap közvetlen címe (`/mappa/Lapnev`) a szerkesztőt nyitja meg, nem a lap oldalát. Aki a lapot olvashatja, de nem szerkesztheti, a mappa oldaltérképére kerül a lappal.
+- A régi nézetek címparaméterrel elérhetők: mappalista `?list`, lapoldal `?viewer=static`, élő megtekintő `?viewer=live`.
+
 ## 2026-11-29 – Naprakész szerver: mindig a legújabb Swift és csomagok a Fedorán
 
 - A `daemon.sh` minden frissítéskor lefuttatja az `install.sh`-t is: a ThinkNodes-hoz kellő Fedora-csomagok a legújabb verzióra frissülnek, és a swift.org legújabb Swift-kiadása települ (`server/deploy/swift.env`: `SWIFT_LINUX=latest`; rögzített verzió továbbra is megadható). Ha az új Swift nem használható, a korábbi marad.

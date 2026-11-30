@@ -122,8 +122,8 @@ globalThis.fetch = async (url, options) => {
   if (url === "/api/worksheet-file/test?name=lap.thnode" && options?.method === "POST") {
     return Response.json({path: "test/lap"});
   }
-  // Új munkalap a lap mappájába (docs/files-plan.md).
-  if (url === "/api/sheet/test" && options?.method === "POST" && JSON.parse(options.body).name === "jegyzet") {
+  // Új munkalap a lap mappájába (docs/files-plan.md): névvel, a fájlnevet a szerver képzi (Server.swift createNamed).
+  if (url === "/api/create/test" && options?.method === "POST" && JSON.parse(options.body).kind === "sheet" && JSON.parse(options.body).name === "jegyzet") {
     return Response.json({path: "test/jegyzet"});
   }
   if (url === "/api/media/test?filename=pelda.png" && options?.method === "POST") {
@@ -807,6 +807,25 @@ await step("Vonalvégek és csomópontok", async () => {
   await save();
   assert.ok(edge("one").target.point);
   assert.ok(model(junction.id));
+  // Ctrl + húzás a szabad vonalvégen: új vonal indul onnan, a vég csomóponttá válik, a két vonal abban találkozik.
+  {
+    const free = endpoint("one", "target");
+    assert.equal(free.props.class, "wire-handle", "free end");
+    const [, fx, fy] = /translate\(([^ ]+) ([^)]+)\)/.exec(free.props.transform);
+    const before = {edges: sheet.edges.length, nodes: sheet.nodes.length};
+    toggle("Control", true); await tick();
+    await drag(free, +fx, +fy, +fx + 120, +fy + 80, {ctrlKey: true});
+    toggle("Control", false); await tick();
+    await save();
+    assert.equal(sheet.edges.length, before.edges + 1);
+    assert.equal(sheet.nodes.length, before.nodes + 1);
+    const joint = model(edge("one").target.node);
+    assert.equal(joint?.type, "junction");
+    assert.deepEqual(joint.position, {x: +fx, y: +fy});
+    assert.equal(sheet.edges.at(-1).source, joint.id);
+    await press("Visszavonás"); await save();
+    assert.ok(edge("one").target.point && sheet.edges.length === before.edges && sheet.nodes.length === before.nodes);
+  }
   await detachDrag(secondID, "target", 430, 290);
 
   await save();
