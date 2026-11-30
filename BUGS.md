@@ -5,6 +5,19 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Design és felhasználók (2026-11-30)
+- A Fiókom oldal (`/account`) űrlapjai (avatar, szín, jelszócsere) csak Swift-tesztekkel vannak ellenőrizve; böngészőben csak a tesztmódos (tárolt fiók nélküli) változata látszott. Valódi fiókkal szemmel nézendő, világos és sötét módban.
+- A régi, 12 karakternél hosszabb vagy kisbetűs nevek érvényesek maradnak; a csak kis- és nagybetűben eltérő régi nevek (ha volnának) közül a bejelentkezés a pontos egyezést választja, ennek híján az elsőt.
+- Az oldaltérkép letölthető fájljainál a „saját mappa” és „a többi mappa” két külön rács: a dátum- és méretoszlopok a két rész között nem feltétlenül esnek egy vonalba.
+- A `account` szó mostantól foglalt projektnév (a `/account` oldal miatt); egy ilyen nevű meglévő projekt címe a Fiókom oldalt nyitná (helyben nincs ilyen).
+- A Szerkesztők kezelése panel (oldaltérkép) űrlapküldéssel működik: minden hozzáadás / eltávolítás teljes oldalbetöltés (a panelhez görget). A régi `/api/worksheet-users` végpont megmaradt (a kliens már nem használja).
+- Laplink bélyegképe: a doboz arányára vágva készül, arány-sávonként (kb. 9%-os lépés) egy változat céllaponként; a sávon belüli kis eltérésnél a kivágás néhány százalékkal eltérhet a szerkesztőétől. Az elavult (a céllapnál régebbi) változatok a következő bélyegkép készítésekor törlődnek, a még friss, de már nem használt arányok képei megmaradnak a céllap következő változásáig.
+- Laplink bélyegképe: ha a céllapnak beállított előnézeti képe van, és csak a képfájl cserélődik (a lap nem), a bélyegkép a céllap következő mentéséig a régi marad.
+- Laplink bélyegképe: az előnézet gyorsítótára akkor is újraépül, ha egy céllap változott – sűrűn szerkesztett céllapnál a hivatkozó lap képe gyakran készül újra (kérésenként legfeljebb 8 új bélyegkép). Másik projekt (nem nyilvános) céllapjának képe az előnézetbe nem kerül, csak a letöltött SVG-be (a kérő jogával).
+- A Log szűrőgombjainak és a fontos ticketek halványsárga hátterének kinézete Chrome-ban világos és sötét módban ellenőrizve; Safariban nem.
+- Az oldaltérkép lapváltása eltérő szerkezetnél (megtekintő keret megjelenik / eltűnik, leírás megjelenik / eltűnik) is helyben cserél; böngészőben csak az azonos szerkezetű váltás van kipróbálva.
+- Az admin oldal két sávja és a felhasználók új sorelrendezése Chrome-ban 1440 és 375 px-en szemmel ellenőrizve; tesztmódban (a saját fiók nincs a listában), így a letiltott saját Törlés gomb csak Swift-tesztben látszott.
+
 ### Oldaltérkép, 1. lépés (2026-11-30, `sitemap` ág)
 - A névátállítás a dobozok laplinkjeit frissíti, a Log bejegyzéseinek munkalap-hivatkozásait (`@/lap/allap`) és a mappák fájljainak nevét nem (a régi címek átirányítása miatt a Log hivatkozásai működnek, amíg nincs ütköző új név). A régi címek átirányítása csak akkor lép életbe, ha a régi cím nem létezik – macOS-en (kis- és nagybetűt nem megkülönböztető fájlrendszer) a csak kisbetűsre változott név régi címe átirányítás nélkül is megnyílik, Linuxon átirányít.
 - A főoldali Log-postafiók (`.log-inbox`) a régi projektnévvel tárolt számlálókat a következő csatlakozáskor dobja el; addig a régi név jelvénye nem látszik.

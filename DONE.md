@@ -100,3 +100,18 @@
 - 2026-11-28 · Sötét módban a jelenlévők sötét színű neve világosabb árnyalattal, olvashatóan látszik.
 - 2026-11-28 · Ellenőrizve Chrome-ban, rendben: filctoll-korlát (Node-teszt is), keresési előzmény törlése kijelentkezéskor, adminűrlap védelme, chat olvasottsága fiókonként, 429 a bejelentkezésnél és a Logban, Log újracsatlakozása fiókváltozáskor, doboz szövegének szerkesztése, csoportos betűméret, gyors eszközök minden doboztípuson, összecsukás a megtekintőben és az exportban, kézi konténerméret, filc és lézer a megtekintőből.
 - 2026-11-28 · Tárgytalan: a Log `@név` említése a szerveren is csak tagra és csoportra számít (A4); a táblázat legfelső sora nem kerülhet a fejlécsáv alá (külön rácssor).
+- 2026-11-30 · Oldaltérkép: a letölthető fájlok sorában elöl a fájlnév, utána a dátum, a méret és a végén az útvonal.
+- 2026-11-30 · Oldaltérkép: a Projekt beállítások sorában balra a gomb, utána a beállítás neve és az állapota.
+- 2026-11-30 · Fejléc: az aktuális mappa (lap) gombja a szerkesztőből, a Logból és a régi lap- / mappaoldalról a mappa oldaltérképére visz, mint a bezárás (X); az útvonal szerkesztőbeli viselkedésének kérdése ezzel eldőlt.
+- 2026-11-30 · Szerkesztő: a projekt főlapján nincs „Fel” gomb (eddig letiltva látszott).
+- 2026-11-30 · Log: a megnyitott ticket gombjai a kártya alatti szekcióba kerültek; a szöveg függőleges térközt és üresen is legkisebb magasságot kapott.
+- 2026-11-30 · Felhasználónév: nagybetű is lehet, újnál legfeljebb 12 karakter, kis- és nagybetűtől függetlenül egyedi; a bejelentkezés a kis- és nagybetűt nem nézi.
+- 2026-11-30 · Fiókom oldal (`/account`, a fejlécben az avatar és a név): a felhasználó maga állítja az avatarját, a színét és a jelszavát.
+- 2026-11-30 · Szerkesztők kezelése: az oldaltérkép Projekt beállításaiban lenyitható panel, szkript nélkül; hozzáadás / eltávolítás után nyitva marad, egymás után több fiók kezelhető (a főoldali kártyamenü is ide visz).
+- 2026-11-30 · Laplinkes előnézet-doboz: az előnézeti és a letöltött SVG a céllap 512 px-es, a doboz arányára vágott WebP bélyegképét ágyazza be (gyorsítótárazva) a teljes rajza helyett.
+- 2026-11-30 · Admin oldal: széles képernyőn két sáv (Törölt projektek, Felhasználók); a felhasználó sorában a Törlés a név mellett, a saját fióknál letiltva a helyén – a sorok nem csúsznak el.
+- 2026-11-30 · Főoldal: a projekt elöl rögzíthető (kártyamenü és az oldaltérkép beállításai), tű ikonnal, mint a Logban.
+- 2026-11-30 · Oldaltérkép: a lapváltás eltérő szerkezetű lapok között (leírással / anélkül, üres mappa) sem tölti újra az oldalt.
+- 2026-11-30 · Oldaltérkép: a beállító gombok mellett nincs külön címke; a létrehozó és a szerkesztők a Szerkesztők kezelése mellett, a projekt letöltése a szekció alján.
+- 2026-11-30 · Log: a fontos ticketek halványsárga hátterűek; az Állapot és a Rendezés választói ikonos gombsorok, csoportfelirattal.
+- 2026-11-30 · Döntés: a főoldali rögzítés közös marad (mindenki ugyanazt a sorrendet látja).

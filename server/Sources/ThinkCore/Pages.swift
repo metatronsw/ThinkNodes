@@ -45,7 +45,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon.svg" type="image/svg+xml">
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-          <link rel="stylesheet" href="/app.css?v=110">
+          <link rel="stylesheet" href="/app.css?v=115">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -89,11 +89,21 @@ package func buttonLink(_ url: String, _ label: String, symbol: String, classes:
 /// A közös fejléc minden oldalon: bal szélen a ThinkNodes, az útvonal és a navigáció (Vissza / Fel), jobb szélen a
 /// műveletek, a fiók, majd legszélén az Admin és a megjelenés (világos / sötét). `back`: a Vissza gomb címe (pl. a Log
 /// oldalán: ahonnan jött); a szerkesztőben a Vissza gombot a szerkesztő szkriptje kezeli.
-package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil) -> String {
+/// A fejléc felhasználó-gombja: avatar és név, a Fiókom oldalra (avatar, szín, jelszó). A tesztmód „Tester” látogatójának
+/// nincs fiókja: nála csak a név látszik. Az „admin” nevű adminnál a név nem látszik (az Admin gomb mellette van).
+private func accountLink(_ user: User) -> String {
+    let name = user.role == .admin && user.name.lowercased() == "admin" ? "" : "<span>\(escaped(user.name))</span>"
+    if isTesterName(user.name) { return name }
+    let avatar = avatarSymbol(user.avatar ?? 1, color: user.color ?? "currentColor", classes: "avatar-symbol account-avatar")
+    return "<a class=\"account-link\" href=\"/account\" title=\"Fiókom: avatar, szín, jelszó\" aria-label=\"Fiókom · \(escaped(user.name))\">\(avatar)\(name)</a>"
+}
+
+package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
     let base = editing ? "/edit/" : "/"
     // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (a szerkesztőben is:
-    // docs/sitemap-plan.md). Az aktuális mappa / lap nem link.
+    // docs/sitemap-plan.md). Az aktuális mappa / lap az oldaltérképen nem link; más nézetben (szerkesztő, Log, régi
+    // lapoldal) a `here` címre visz: a mappa oldaltérképére, mint a szerkesztő bezárás (X) gombja.
     let crumb = parts.indices.map { i in
         // A gomb felirata a megjelenített név (`labels`: a mappák címe, a lap címe), hiányában a fizikai név.
         let name = labels.flatMap { i < $0.count ? $0[i] : nil } ?? parts[i].removingPercentEncoding ?? parts[i]
@@ -102,19 +112,22 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         let label = "<span class=\"crumb-name\">\(escaped(name))</span><span class=\"crumb-number\" aria-hidden=\"true\">\(i + 1)</span>"
         let named = "title=\"\(escaped(name))\" aria-label=\"\(escaped(name))\""
         if i == parts.count - 1 {
+            if let here {
+                return separator + "<a class=\"\(headerButtonClass) crumb\" aria-current=\"location\" \(named) href=\"\(escaped(here))\">\(label)</a>"
+            }
             return separator + "<span class=\"\(headerButtonClass) crumb\" aria-current=\"page\" \(named)>\(label)</span>"
         }
         return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped("/" + parts[...i].joined(separator: "/")))\">\(label)</a>"
     }.joined()
     // Szerkesztő: „Vissza” (az előző oldal a böngésző előzményeiből; a szerkesztő szkriptje kezeli, mentés után) és „Fel”
-    // (a szülő munkalap a szerkesztőben: a mappa főlapja, főlapnál a szülőmappa főlapja; a projekt főlapjánál nincs).
+    // (a szülő munkalap a szerkesztőben: a mappa főlapja, főlapnál a szülőmappa főlapja; a projekt főlapjánál nincs gomb).
     let backButton = editing
         ? "<button type=\"button\" class=\"\(headerButtonClass) nav-back\" data-nav-back aria-label=\"Vissza\" title=\"Vissza az előző oldalra\">\(uiIcon("left"))</button>"
         : back.map { "<a class=\"\(headerButtonClass) nav-back\" href=\"\(escaped($0))\" aria-label=\"Vissza\" title=\"Vissza\">\(uiIcon("left"))</a>" } ?? ""
     let parent = backButton + (editing
         ? (parts.count > 1
             ? "<a class=\"\(headerButtonClass) nav-up\" data-nav-up aria-label=\"Fel\" title=\"Fel: a szülő munkalap\" href=\"/edit/\(parts.dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>"
-            : "<span class=\"\(headerButtonClass) nav-up\" aria-disabled=\"true\" title=\"Ez a projekt főlapja\">\(uiIcon("parent-up"))</span>")
+            : "")
         : up.map { "<a class=\"\(headerButtonClass) nav-up\" href=\"\(escaped($0))\" aria-label=\"Fel\" title=\"Fel: a szülőmappa\">\(uiIcon("parent-up"))</a>" } ?? "")
     let session: String
     if let user, let csrf {
@@ -123,7 +136,7 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
             <form method="post" action="/logout" class="account">
               \(csrfInput(csrf))
               \(isTesterName(user.name) ? buttonLink("/login", "Bejelentkezés", symbol: "login", classes: headerButtonClass) : "")
-              \(user.role == .admin && user.name.lowercased() == "admin" ? "" : "<span>\(escaped(user.name))</span>")\(logout)
+              \(accountLink(user))\(logout)
             </form>
             """
     } else {

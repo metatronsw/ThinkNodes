@@ -64,7 +64,7 @@ func trackRowHTML(_ ticket: TicketSummary, _ context: TrackRowContext) -> String
         // A név színe szkripttel kerül rá (`data-color`): a stílus-attribútumot az oldalak tartalombiztonsági szabálya tiltja.
         return "<span class=\"track-person\" title=\"\(escaped(name))\">\(avatarSymbol(info.avatar, color: info.color, classes: "track-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(info.color))\">\(escaped(name))</span></span>"
     }
-    let classes = ["track-row", "kind-" + ticket.kind.rawValue, unseen ? "is-unseen" : "is-read", ticket.pinned ? "is-pinned" : nil,
+    let classes = ["track-row", "kind-" + ticket.kind.rawValue, unseen ? "is-unseen" : "is-read", ticket.pinned ? "is-pinned" : nil, ticket.important ? "is-important" : nil,
                    ticket.status != .open ? "is-closed" : nil, ticket.reopened == true && ticket.status == .open ? "is-reopened" : nil].compactMap { $0 }.joined(separator: " ")
     // Bal oszlop, egymás alatt: a sorszám, majd a jelzők egyforma méretű ikonnal és súgóval – rögzítve, fontos, olvasatlan.
     let side = "<span class=\"track-side\"><span class=\"track-number\">\(ticket.number).</span>"
@@ -277,11 +277,11 @@ final class TrackLive: @unchecked Sendable {
             let project = access.project.key
             let back = Self.returnAddress(req.query[String.self, at: "from"], project: project)
             return htmlPage(title: "Log · \(project)", body: """
-                \(siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: store.folderTitles([project])))
+                \(siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: store.folderTitles([project]), here: "/" + WorksheetPath.encodeSegment(project)))
                 <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
                   <noscript>A naplóhoz JavaScript szükséges.</noscript>
                 </main>
-                <script type="module" src="/log.js?v=16"></script>
+                <script type="module" src="/log.js?v=18"></script>
                 """)
         }
 

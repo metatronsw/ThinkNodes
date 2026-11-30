@@ -45,6 +45,8 @@ func login(_ browser: some TestingApplicationTester, name: String, password: Str
     #expect(editor.body.string.contains("worksheet-nav"))
     #expect(editor.body.string.contains(#"class="button header-button brand" href="/""#))
     #expect(editor.body.string.contains("brand-icon"))
+    // Az útvonal utolsó gombja a szerkesztőben a mappa oldaltérképére visz (mint a bezárás).
+    #expect(editor.body.string.contains("aria-current=\"location\""))
     let token = try attribute("data-csrf=\"", in: editor.body.string)
     return (signedInCookie, token)
 }

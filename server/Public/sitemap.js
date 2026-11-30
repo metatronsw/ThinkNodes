@@ -45,9 +45,24 @@ const sections = ["[data-current-document]", ".viewer-heading", "[data-sitemap-l
 function adopt(page) {
   const next = page.querySelector("#sitemap");
   if (!next) return false;
-  // Ha a megtekintő megjelent vagy megszűnt, vagy a leírás része változott, a jobb oldal szerkezete más: teljes újratöltés.
-  for (const selector of [".sitemap-frame", ".sitemap-notes"]) if (!!next.querySelector(selector) !== !!main.querySelector(selector)) return false;
+  // Más szerkezetű jobb oldal (a megtekintő keret megjelent vagy megszűnt: jelszavas / üres mappa): a nézet egészében
+  // cserélődik (a <noscript> nélkül, a képet a mountView teszi ki); a lap leírása megjelenik / eltűnik a keret alatt.
+  // Így a lapváltás sosem tölti újra az oldalt.
+  const view = main.querySelector("[data-sitemap-view]"), nextView = next.querySelector("[data-sitemap-view]");
+  if (!view || !nextView) return false;
+  if (!!nextView.querySelector(".sitemap-frame") !== !!view.querySelector(".sitemap-frame")) {
+    for (const element of nextView.querySelectorAll("noscript")) element.remove();
+    view.replaceWith(nextView);
+  } else {
+    const notes = view.querySelector(".sitemap-notes"), nextNotes = nextView.querySelector(".sitemap-notes");
+    if (notes && !nextNotes) notes.remove();
+    else if (!notes && nextNotes) view.append(nextNotes);
+  }
+  // A Szerkesztők kezelése panel nyitva marad, ha a felhasználó lenyitotta (az élő frissítés nem csukja be).
+  const editorsOpen = main.querySelector("[data-editor-manager]")?.open;
   for (const selector of sections) updateSection(main, next, selector);
+  const editors = main.querySelector("[data-editor-manager]");
+  if (editors && editorsOpen) editors.open = true;
   mountView(next);
   paintPeople();
   Object.assign(main.dataset, next.dataset);

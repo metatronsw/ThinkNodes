@@ -104,7 +104,7 @@ import VaporTesting
             }.status
         }
         let page = try await get(browser, "/admin", headers: ["Cookie": session.cookie]).body.string
-        #expect(page.contains("Törölt projektek (1)") && page.contains("<strong>torolt</strong>"))
+        #expect(page.contains("Törölt projektek <small class=\"muted\">1</small>") && page.contains("<strong>torolt</strong>"))
         // Megerősítés nélkül nincs végleges törlés; hibás CSRF-fel semmi.
         #expect(try await post(Form(id: id, action: "purge", confirm: nil, csrf: session.csrf)) == .badRequest)
         #expect(try await post(Form(id: id, action: "restore", confirm: nil, csrf: "hibas")) != .seeOther)

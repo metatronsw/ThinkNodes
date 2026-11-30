@@ -120,7 +120,7 @@ enum ThinkNodes {
     }
 
     private static func addUser(name: String, role rawRole: String, store: WorksheetStore) throws {
-        guard validSlug(name), let role = Role(rawValue: rawRole),
+        guard validUserName(name), let role = Role(rawValue: rawRole),
               let password = readLine(), (8...72).contains(password.utf8.count) else {
             throw Abort(.badRequest, reason: "Usage: thinknodes user NAME admin|editor|guest (password on stdin, 8-72 bytes).")
         }
@@ -301,10 +301,10 @@ private func loginPage(_ req: Request, next: String, message: String? = nil, noA
 private func accessRequestPage(_ req: Request, email: String, state: AccessRequestState, message: String? = nil,
                                name: String? = nil) -> Response {
     let problem = message.map { "<p class=\"error\" role=\"alert\">\(escaped($0))</p>" } ?? ""
-    // Javasolt felhasználónév az e-mail-cím elejéből (kisbetű, szám, kötőjel).
+    // Javasolt felhasználónév az e-mail-cím elejéből (betű, szám, kötőjel; legfeljebb 12 karakter).
     let local = email.split(separator: "@").first.map(String.init) ?? ""
-    let suggested = String(local.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
-        .split(separator: "-").joined(separator: "-")
+    let suggested = String(String(local.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+        .split(separator: "-").joined(separator: "-").prefix(userNameLimit)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     let body: String
     switch state {
     case .pending(let request):
@@ -318,7 +318,7 @@ private func accessRequestPage(_ req: Request, email: String, state: AccessReque
             <p>Ehhez a Google-fiókhoz még nem tartozik ThinkNodes-fiók. Kérhetsz hozzáférést; az adminisztrátor jóváhagyása után a Google-fiókoddal tudsz belépni.</p>
             <form method="post" action="/login/request" class="stack panel">
               \(csrfInput(token(req)))
-              <label>Kért felhasználónév<input name="name" pattern="[a-z0-9-]+" maxlength="64" value="\(escaped(name ?? suggested))" required autofocus></label>
+              <label>Kért felhasználónév<input name="name" pattern="[A-Za-z0-9-]+" maxlength="\(userNameLimit)" value="\(escaped(name ?? suggested))" required autofocus></label>
               <button class="button primary" type="submit">\(uiIcon("login"))Hozzáférés kérése</button>
             </form>
             """
@@ -519,8 +519,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return response
         }
         let user = try await req.application.threadPool.runIfActive { () throws -> User? in
-            guard validSlug(form.name), (1...72).contains(form.password.utf8.count),
-                  let user = try store.user(named: form.name),
+            guard validUserName(form.name), (1...72).contains(form.password.utf8.count),
+                  let user = try store.user(named: form.name, ignoringCase: true),
                   try Bcrypt.verify(form.password, created: user.passwordHash) else { return nil }
             return user
         }
@@ -581,6 +581,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     configureAdmin(app, store: store, live: live, google: google != nil)
+    configureAccount(app, store: store, live: live, passwordAttempts: passwordAttempts)
 
     app.get("edit", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
@@ -645,7 +646,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let name = file.displayName(image: false)
             return htmlPage(title: name, body: """
                 <div class="editor-root">
-                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true))
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, here: viewAddress))
                 <main id="text-editor" class="text-editor" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(file.rev ?? 0)" data-name="\(escaped(name))" data-limit="\(largeTextLimit)">
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">Betöltés…</span>
                     <button type="button" class="button primary" data-save disabled>\(uiIcon("save"))Mentés</button>
@@ -661,7 +662,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let preferences = String(decoding: try JSONEncoder().encode(prefs), as: UTF8.self)
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
-            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, labels: labels))
+            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, labels: labels, here: viewAddress))
             <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)">
               <p class="editor-loading">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(viewAddress))">Megtekintés</a></noscript>
@@ -1023,7 +1024,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         case "svg":
             let host = req.headers.first(name: .host), mode = siteMode(req)
             let rendered = try await req.application.threadPool.runIfActive {
-                boardSVG(worksheet, siteHost: host, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+                var svg = boardSVG(worksheet, siteHost: host, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+                // Laplinkes előnézet-dobozok: a céllap bélyegképe (a doboz arányára vágva, 512 px, WebP) a teljes rajza helyett.
+                svg = PreviewRaster.replaceLinkThumbs(svg, images: store.linkThumbnails(path, sheet: worksheet, user: identity.user, unlocks: identity.unlocks, mode: mode))
+                return svg
             }
             // A letöltött SVG önálló: a szerverre mutató képek, hangok, letöltések és ikonok a fájlba ágyazva.
             let svg = await selfContainedSVG(rendered, req: req, publicDirectory: assets)
@@ -1209,6 +1213,29 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return result
         }
         return ["path": result?.url ?? ""]
+    }
+
+    // Szerkesztők kezelése űrlappal (oldaltérkép, szkript nélkül is): hozzáadás / eltávolítás, utána vissza az
+    // oldaltérképre nyitott panellel, így egymás után több fiók kezelhető. Hibánál ugyanide, a hiba szövegével.
+    app.post("api", "editors", ":project") { req async throws -> Response in
+        struct Form: Content { var name: String; var action: String; var sheet: String?; var csrf: String }
+        let identity = try session(req, store: store)
+        let user = try identity.editor()
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        guard ["grant", "revoke"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
+        let path = try store.sheetPath([raw])
+        let sheet = form.sheet.map { "&sheet=" + encodeQuery($0) } ?? ""
+        let back = "/" + path.folderURL + "?editors="
+        do {
+            _ = try await req.application.threadPool.runIfActive {
+                try live.manage(path, operation: DocumentAction(scope: "project", action: form.action, value: form.name), user: user, unlocks: identity.unlocks)
+            }
+        } catch let error as any AbortError where error.status != .internalServerError {
+            req.logger.notice("Editor \(form.action) failed: \(error.reason)")
+            return redirect(back + encodeQuery("!" + form.name) + sheet + "#sitemap-editors")
+        }
+        return redirect(back + encodeQuery((form.action == "grant" ? "+" : "-") + form.name) + sheet + "#sitemap-editors")
     }
 
     app.post("api", "media", "**") { req async throws -> [String: String] in
@@ -2044,7 +2071,7 @@ private func folderPage(_ req: Request, listing: FolderListing, session: Session
     let upload = listing.access.editable
         ? "<button type=\"button\" class=\"button small\" data-upload>\(uiIcon("plus"))Feltöltés</button><input type=\"file\" multiple hidden data-upload-input>" : ""
     return htmlPage(title: folder.name, body: """
-        \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: listing.access.editable))
+        \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: listing.access.editable, here: "/" + folder.folderURL))
         <script type="module" src="/folder-view.js?v=1"></script>
         <main class="shell folder-view" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(listing.access.editable)" data-manage="\(listing.access.manageable)">
           <div class="viewer-heading">\(parent)<h1>\(uiIcon("folder")) \(escaped(folder.name))</h1><div class="viewer-heading-credits muted">\(upload) \(escaped(base))</div></div>
@@ -2122,7 +2149,11 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, identity: Se
     } catch let error as any AbortError where error.status == .locked {
         return unlockPage(req, path: folder, identity: identity, updates: updates)
     }
-    return sitemapPage(req, tree: tree, log: log, aspect: aspect, social: social, labels: labels, session: identity, updates: updates)
+    // A szerkesztők kezeléséhez (a projekt gyökerén, a meghívási joggal): a szerkesztő szerepkörű fiókok.
+    let accounts = folder.parts.count == 1 && tree.listing.access.invitable
+        ? try await req.application.threadPool.runIfActive { try store.allUsers().filter { $0.role == .editor }.map(\.name) } : []
+    return sitemapPage(req, tree: tree, log: log, aspect: aspect, social: social, labels: labels, session: identity, updates: updates,
+                       editorAccounts: accounts)
 }
 
 /// A lap leírása egy sorban, a markdown jelei nélkül (közösségi előnézet leírása).
@@ -2137,7 +2168,7 @@ private func sheetRelative(_ path: WorksheetPath, to folder: WorksheetPath) -> S
     (path.parts.dropFirst(folder.parts.count) + [path.sheet ?? path.name]).joined(separator: "/")
 }
 
-private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, aspect: Double?, social: SocialMeta? = nil, labels: [String] = [], session: SessionInfo, updates: PageUpdates.Subscription) -> Response {
+private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, aspect: Double?, social: SocialMeta? = nil, labels: [String] = [], session: SessionInfo, updates: PageUpdates.Subscription, editorAccounts: [String] = []) -> Response {
     let listing = tree.listing, folder = listing.folder, access = listing.access
     let base = "/" + folder.folderURL
     let mode = siteMode(req)
@@ -2281,12 +2312,13 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
             fileCount += 1
             guard ownRows.count + otherRows.count < fileLimit else { continue }
             let href = "/" + url + "/" + WebPresentationRequest.encodeAsset(file.name)
-            let details = [fileSizeText(file.size), file.modified.map(dates.string(from:)), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
+            let date = file.modified.map(dates.string(from:)) ?? ""
+            let size = [fileSizeText(file.size), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
             let own = url == ownFolder
-            // Egy sor: balra az útvonal (a többi mappa fájljainál), utána a név, majd a méret és a dátum – rácsban, így az
-            // oszlopok soronként egy vonalba esnek.
+            // Egy sor: balra a név, utána a dátum és a méret, a végén az útvonal (a többi mappa fájljainál) – rácsban, így
+            // az oszlopok soronként egy vonalba esnek.
             let pathCell = own ? "" : "<a class=\"file-path muted\" href=\"/\(url)\">\(escaped(place.isEmpty ? folder.name : place))/</a>"
-            let row = "<li>\(pathCell)<a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span></a><small class=\"file-meta muted\">\(escaped(details))</small></li>"
+            let row = "<li><a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span></a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small>\(pathCell)</li>"
             if own { ownRows.append(row) } else { otherRows.append(row) }
         }
     }
@@ -2307,8 +2339,11 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     // és egy link a projekt oldalára. A szerkesztők neve csak annak megy ki, aki kezelheti őket.
     let rule = access.projectRule
     let atRoot = folder.parts.count == 1, controls = atRoot && access.manageable
+    // Soronként: kezelőnek balra a gomb és utána az állapot (`[Elrejtés] Látható` – a gomb maga mondja, mire való, külön
+    // címke nincs); a többieknek a beállítás neve és az állapota.
     func setting(_ label: String, _ state: String, _ button: String = "") -> String {
-        "<div class=\"setting-row\"><dt>\(label)</dt><dd><span class=\"setting-state\">\(escaped(state))</span>\(controls ? button : "")</dd></div>"
+        let head = controls ? "<span class=\"setting-control\">\(button)</span>" : "<span class=\"setting-label\">\(label)</span>"
+        return "<div class=\"setting-row\" role=\"listitem\">\(head)<span class=\"setting-state\">\(escaped(state))</span></div>"
     }
     func action(_ label: String, _ action: String, _ value: String? = nil, icon: String) -> String {
         "<button type=\"button\" class=\"button small\" data-document-action=\"\(action)\"\(value.map { " data-value=\"\($0)\"" } ?? "")>\(uiIcon(icon))\(label)</button>"
@@ -2321,19 +2356,63 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
                 access.protectedByPassword ? action("Jelszó feloldása", "password", "", icon: "unlock") : action("Jelszó beállítása", "password", icon: "lock")),
         setting("Szerkesztés", access.frozen ? "Zárolva (csak a tulajdonos és az admin szerkeszthet)" : "Szabad",
                 action(access.frozen ? "Szerkesztés feloldása" : "Szerkesztés zárolása", "freeze", icon: "hand")),
-        setting("Főoldalon", access.hidden ? "Rejtett" : "Látható",
+        setting("Főoldalon", access.hidden ? "Rejtett a főoldalon" : "Látható a főoldalon",
                 action(access.hidden ? "Megjelenítés" : "Elrejtés", "hide", icon: "eye")),
+        setting("Rögzítés", rule.pinned == true ? "Elöl rögzítve a főoldalon" : "Nincs rögzítve",
+                action(rule.pinned == true ? "Rögzítés feloldása" : "Rögzítés elöl", "pin", icon: "pin")),
     ]
-    if access.manageable {
-        let editors = access.editorNames.filter { $0 != rule.owner }
-        rows.insert(setting("Tulajdonos", rule.owner ?? "—"), at: 0)
-        rows.insert(setting("Szerkesztők", editors.isEmpty ? "—" : editors.joined(separator: ", ")), at: 1)
+    // A létrehozó és a szerkesztők: a beállító gomboknál a Szerkesztők kezelése mellett (lent), máshol (almappa) sorként.
+    let ownerName = rule.owner ?? "—"
+    let editorNames = access.editorNames.filter { $0 != rule.owner }
+    let people = "<span class=\"editor-people\">Létrehozó: <strong>\(escaped(ownerName))</strong> · Szerkesztők: \(editorNames.isEmpty ? "—" : editorNames.map(escaped).joined(separator: ", "))</span>"
+    if access.manageable && !controls {
+        rows.insert(setting("Tulajdonos", ownerName), at: 0)
+        rows.insert(setting("Szerkesztők", editorNames.isEmpty ? "—" : editorNames.joined(separator: ", ")), at: 1)
     }
     let realUser = session.user != nil && session.user?.role != .guest
     var actions: [String] = []
-    // A szerkesztők kezelése az első (a projekt létrehozója és az admin).
-    if atRoot && access.invitable { actions.append("<button type=\"button\" class=\"button small\" data-manage-editors>\(uiIcon("users"))Szerkesztők kezelése</button>") }
-    if access.manageable && realUser { actions.append("<button type=\"button\" class=\"button small\" data-package-export>\(uiIcon("download"))Letöltés (.zip)</button>") }
+    // A szerkesztők kezelése (a projekt létrehozója és az admin): lenyitható panel a beállítások alján, soronként egy
+    // fiók és egy űrlapgomb (Hozzáadás / Eltávolítás). Szkript nélkül működik: a gomb elküldi az űrlapot, a szerver
+    // visszairányít ide (`?editors=1`), és a panel nyitva marad – egymás után több fiók is kezelhető.
+    var editorManager = ""
+    if atRoot && access.invitable {
+        let owner = rule.owner
+        let members = access.editorNames.filter { $0 != owner }
+        let others = editorAccounts.filter { $0 != owner && !members.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let back = req.query[String.self, at: "sheet"].map { "<input type=\"hidden\" name=\"sheet\" value=\"\(escaped($0))\">" } ?? ""
+        func row(_ name: String, member: Bool) -> String {
+            let label = member ? "Eltávolítás" : "Hozzáadás"
+            return """
+                <li class="editor-membership\(member ? " is-member" : "")"><span class="editor-name">\(uiIcon(member ? "edit" : "users"))\(escaped(name))</span>\
+                <form method="post" action="/api/editors/\(WorksheetPath.encodeSegment(folder.parts[0]))">\(csrfInput(token(req)))\(back)\
+                <input type="hidden" name="name" value="\(escaped(name))"><input type="hidden" name="action" value="\(member ? "revoke" : "grant")">\
+                <button class="button small\(member ? "" : " primary")" type="submit" aria-label="\(label) · \(escaped(name))">\(uiIcon(member ? "close" : "plus"))\(label)</button></form></li>
+                """
+        }
+        let list = members.map { row($0, member: true) } + others.map { row($0, member: false) }
+        let open = req.query[String.self, at: "editors"] != nil
+        // Az előző művelet eredménye (`?editors=+név`, `-név`, hibánál `!név`); a szöveg rögzített, csak a név jön a címből.
+        let notice = req.query[String.self, at: "editors"].flatMap { value -> String? in
+            guard let mark = value.first, "+-!".contains(mark) else { return nil }
+            let name = escaped(String(value.dropFirst().prefix(64)))
+            if mark == "!" { return "<p class=\"error\" role=\"alert\">\(name): a módosítás nem sikerült (csak szerkesztő szerepkörű fiók adható hozzá).</p>" }
+            return "<p class=\"editor-notice\" role=\"status\">\(name) \(mark == "+" ? "hozzáadva a szerkesztőkhöz" : "eltávolítva a szerkesztők közül").</p>"
+        } ?? ""
+        editorManager = """
+            <details class="editor-manager" id="sitemap-editors" data-editor-manager\(open ? " open" : "")>
+              <summary><span class="button small">\(uiIcon("users"))Szerkesztők kezelése</span>\(people)</summary>
+              <div class="editor-manager-body">
+                \(notice)
+                \(list.isEmpty ? "<p class=\"muted\">Nincs hozzáadható szerkesztő szerepkörű fiók.</p>" : "<ul class=\"editor-list\">\(list.joined())</ul>")
+                <p class="muted editor-hint">Csak szerkesztő szerepkörű fiók adható hozzá; szerepkört az adminisztrátor ad.</p>
+              </div>
+            </details>
+            """
+    }
+    if controls && !access.invitable { editorManager = "<p class=\"editor-manager\">\(people)</p>" }
+    // A projekt letöltése a szekció legalján.
+    let download = access.manageable && realUser
+        ? "<div class=\"sitemap-actions sitemap-download\"><button type=\"button\" class=\"button small\" data-package-export>\(uiIcon("download"))Projekt letöltése (.zip)</button></div>" : ""
     if !atRoot { actions.append(buttonLink("/" + WorksheetPath.encodeSegment(folder.parts[0]), "A projekt beállításai", symbol: "settings", classes: "button small")) }
     // A kártyák menüjének és a gomboknak a mappa (illetve a mutatott lap) adatai; a szerkesztők neve csak a kezelőnek megy ki.
     let document = "<a hidden data-current-document data-title=\"\(escaped(listing.title ?? current?.worksheet.title ?? folder.name))\" data-scope=\"\(atRoot ? "project" : "sheet")\" data-main=\"true\" \(access.manageable ? editorMembership(access) : "") \(menuState(access.sheetRule)) data-manage=\"\(access.manageable)\" href=\"/\(current?.path.url ?? folder.folderURL)\">Mappa</a>"
@@ -2341,7 +2420,9 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         <section class="sitemap-section sitemap-settings" data-sitemap-settings>
           <h2>Projekt beállítások</h2>
           \(actions.isEmpty ? "" : "<div class=\"sitemap-actions\">\(actions.joined())</div>")
-          <dl class="setting-list">\(rows.joined())</dl>
+          <div class="setting-list\(controls ? " with-controls" : "")" role="list">\(rows.joined())</div>
+          \(editorManager)
+          \(download)
           <noscript><p class="muted">A böngészés JavaScript nélkül is működik; a beállítások módosításához JavaScript kell.</p></noscript>
         </section>
         """
@@ -2350,7 +2431,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     let parentFolder = folder.parts.count > 1 ? "/" + folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=5"></script>
+        <script type="module" src="/sitemap.js?v=7"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)">
           \(document)
           <div class="viewer-heading"><h1>\(uiIcon("folder")) \(escaped(listing.title ?? folder.name))</h1></div>
@@ -2419,7 +2500,7 @@ private struct ProjectCard: Sendable {
 }
 
 private func menuState(_ rule: DocumentPolicy) -> String {
-    "data-hidden=\"\(rule.hidden == true)\" data-frozen=\"\(rule.frozen == true)\" data-password=\"\(rule.passwordHash != nil)\" data-public=\"\(rule.guestReadable == true)\""
+    "data-pinned=\"\(rule.pinned == true)\" data-hidden=\"\(rule.hidden == true)\" data-frozen=\"\(rule.frozen == true)\" data-password=\"\(rule.passwordHash != nil)\" data-public=\"\(rule.guestReadable == true)\""
 }
 
 private func editorMembership(_ access: DocumentAccess) -> String {
@@ -2433,7 +2514,7 @@ private func credits(_ sheet: Worksheet, _ access: DocumentAccess) -> String {
 }
 
 private func projectBadges(_ access: DocumentAccess) -> String {
-    let states = [(access.protectedByPassword, "lock", "Jelszóval védett"), (access.hidden, "eye", "Rejtett"),
+    let states = [(access.projectRule.pinned == true, "pin", "Rögzítve elöl"), (access.protectedByPassword, "lock", "Jelszóval védett"), (access.hidden, "eye", "Rejtett"),
                   (access.frozen, "hand", "Zárolt szerkesztés"), (access.projectRule.guestReadable == true, "butterfly", "Nyilvános")]
     return states.filter { $0.0 }.map { _, icon, label in
         "<span role=\"img\" aria-label=\"\(label)\" title=\"\(label)\">\(uiIcon(icon))</span>"
@@ -2442,6 +2523,11 @@ private func projectBadges(_ access: DocumentAccess) -> String {
 
 private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, access: DocumentAccess, count: Int)] = [],
                        session: SessionInfo, dataFolder: String, updates: PageUpdates.Subscription, raster: Bool, social: SocialMeta? = nil) -> Response {
+    // Rögzített projektek elöl (a projekt beállítása, mindenkinek; a Log rögzített ticketjeihez hasonlóan), a sorrend
+    // egyébként változatlan – a mappakártyák a lapos projektek után, szintén a rögzítettek elöl.
+    func pinnedFirst<T>(_ list: [T], _ pinned: (T) -> Bool) -> [T] { list.filter(pinned) + list.filter { !pinned($0) } }
+    let items = pinnedFirst(items) { $0.access.projectRule.pinned == true }
+    let folders = pinnedFirst(folders) { $0.access.projectRule.pinned == true }
     let folderCards = folders.map { item in
         """
         <a class="project-card panel folder-card" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
@@ -2659,7 +2745,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
     // Statikus előnézet: mindig a lap rajza (`drawing=1`: a kártyákhoz beállított előnézeti kép helyett is), a revízióval címezve.
     let picture = "<img class=\"passive-canvas passive-preview\" alt=\"\(escaped(worksheet.title))\" src=\"/api/preview/\(path.url)?drawing=1&amp;v=\(worksheet.revision)\(siteMode(req).map { "&amp;mode=" + $0 } ?? "")\">"
     return htmlPage(title: worksheet.title, body: """
-        \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable))
+        \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable, here: "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)))
         \(live ? "<script type=\"module\" src=\"/viewer.js?v=38\"></script>" : "<script type=\"module\" src=\"/sheet-view.js?v=1\"></script>")
         <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
           <a hidden data-current-document data-scope="\(path.parts.count == 1 && path.isMain ? "project" : "sheet")" data-main="\(path.isMain)" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
@@ -2721,7 +2807,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
             let form = localSetup(req) ? """
                 <form method="post" action="/admin/setup" class="stack panel">
                   \(csrfInput(token(req)))
-                  <label>Felhasználónév<input name="name" autocomplete="username" pattern="[a-z0-9-]+" required></label>
+                  <label>Felhasználónév<input name="name" autocomplete="username" pattern="[A-Za-z0-9-]+" maxlength="\(userNameLimit)" required></label>
                   <label>Jelszó<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
                   <button class="button primary" type="submit">\(uiIcon("plus"))Adminisztrátor létrehozása</button>
                 </form>
@@ -2906,7 +2992,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
           <form method="post" action="/admin/requests" class="account-fields with-google request-fields">
             \(csrfInput(csrf))<input type="hidden" name="email" value="\(escaped(request.email))">
             <strong>\(escaped(request.email))<br><small class="muted">\(day.string(from: Date(timeIntervalSince1970: request.date)))</small></strong>
-            <label>Felhasználónév<input name="name" pattern="[a-z0-9-]+" maxlength="64" value="\(escaped(request.name))" required></label>
+            <label>Felhasználónév<input name="name" pattern="[A-Za-z0-9-]+" maxlength="64" value="\(escaped(request.name))" required></label>
             <label>Szerepkör\(roles(.guest))</label>
             <button class="button primary" type="submit" name="action" value="approve">\(uiIcon("plus"))Jóváhagyás</button>
             <button class="button danger" type="submit" name="action" value="reject" formnovalidate>\(uiIcon("trash"))Elutasítás</button>
@@ -2939,7 +3025,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     }.joined()
     let deletedPanel = deleted.isEmpty ? "" : """
         <section class="panel admin-panel" id="deleted-projects">
-          <h2>Törölt projektek (\(deleted.count))</h2>
+          <h2>Törölt projektek <small class="muted">\(deleted.count)</small></h2>
           <p class="muted">A törölt projektek a projektmappa <code>.trash</code> mappájában vannak. A visszaállítás az eredeti néven történik; a végleges törlés nem vonható vissza.</p>
           \(deletedRows)
           <form method="post" action="/admin/trash" class="rejected-request deleted-project">
@@ -2955,7 +3041,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     // Egyszeri névátállítás: ha van még nem ASCII nevű projekt, mappa vagy lap (vagy most futott le).
     let legacyList = legacyNames.prefix(40).map { "<li><code>\(escaped($0))</code></li>" }.joined()
     let namePanel = legacyNames.isEmpty && renamed == nil ? "" : """
-        <section class="panel admin-panel" id="name-migration">
+        <section class="panel admin-panel admin-wide" id="name-migration">
           <h2>Mappa- és fájlnevek ASCII-ra</h2>
           \(renamed.map { "<p role=\"status\"><strong>Kész: \($0) név átállítva.</strong></p>" } ?? "")
           \(legacyNames.isEmpty ? "<p class=\"muted\">Minden projekt, mappa és lap neve ASCII.</p>" : """
@@ -2971,13 +3057,13 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         """
     // Adminisztrátori jelzések (AdminMessage): a fejléc jelvénye ide vezet.
     let messagePanel = messages.isEmpty ? "" : """
-        <section class="panel admin-panel admin-messages" id="admin-messages">
+        <section class="panel admin-panel admin-messages admin-wide" id="admin-messages">
           <h2>Teendők</h2>
           <ul>\(messages.map { "<li data-kind=\"\($0.kind.rawValue)\"><a href=\"\(escaped($0.link))\">\(escaped($0.text))</a></li>" }.joined())</ul>
         </section>
         """
     let requestPanel = requests.pending.isEmpty && requests.rejected.isEmpty && !(google && access.requests) ? "" : """
-        <section class="panel admin-panel" id="access-requests">
+        <section class="panel admin-panel admin-wide" id="access-requests">
           <h2>Hozzáférési kérelmek\(requests.pending.isEmpty ? "" : " (\(requests.pending.count))")</h2>
           \(requests.pending.isEmpty ? "<p class=\"muted\">Nincs függő kérelem.</p>" : "<p class=\"muted\">Meglévő, Google-fiók nélküli felhasználó nevét megadva a cím hozzá kapcsolódik, a szerepköre nem változik.</p>" + pendingRows)
           \(requests.rejected.isEmpty ? "" : "<details class=\"new-account\"><summary>Elutasított címek (\(requests.rejected.count))</summary>\(rejectedRows)</details>")
@@ -2996,38 +3082,26 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         let currentColor = settings.color(for: account.name)
         let avatarIcon = avatarSymbol(currentAvatar, color: currentColor)
         let dialogID = "avatar-" + escaped(account.name)
-        let avatars = (1...avatarCount).map { number in
-            "<button name='avatar' value='\(number)' aria-label='Avatar \(number)' aria-pressed='\(currentAvatar == number)'>\(avatarSymbol(number, color: currentColor))</button>"
-        }.joined()
-        let swatches = userPalette.map { color in
-            "<button name='color' value='\(color)' aria-label='Szín \(color)' aria-pressed='\(explicitColor == color)'><svg viewBox='0 0 1 1' aria-hidden='true'><rect width='1' height='1' rx='.2' fill='\(color)'/></svg></button>"
-        }.joined()
-        let delete = user.name == account.name ? "" : """
-            <form method="post" action="/admin/users/delete">
+        // A Törlés helye minden sorban megvan (a saját fióknál letiltott gomb), így a sorok egy rácsba esnek.
+        let delete = user.name == account.name
+            ? "<div class=\"account-delete\"><button class=\"button danger\" type=\"button\" disabled title=\"A saját fiókodat nem törölheted\">\(uiIcon("trash"))Törlés</button></div>"
+            : """
+            <form method="post" action="/admin/users/delete" class="account-delete">
               \(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
-              <button class="button danger" type="submit">\(uiIcon("trash"))Törlés</button>
+              <button class="button danger" type="submit" aria-label="Törlés · \(escaped(account.name))">\(uiIcon("trash"))Törlés</button>
             </form>
             """
         return """
-            <div class="account-row">
+            <div class="account-row user-row">
               <button type="button" class="button current-avatar" data-avatar-dialog="\(dialogID)" aria-haspopup="dialog" aria-label="Avatar kiválasztása · \(escaped(account.name))">\(avatarIcon)</button>
               <dialog id="\(dialogID)" class="panel avatar-dialog" aria-labelledby="\(dialogID)-title">
                 <h3 id="\(dialogID)-title">Avatar és szín · \(escaped(account.name))</h3>
-                <form class="avatar-picker" method="post" action="/admin/avatar">\(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">\(avatars)</form>
-                <h4>Szín\(explicitColor == nil ? " (automatikus)" : "")</h4>
-                <form class="color-picker" method="post" action="/admin/color">\(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">\(swatches)</form>
-                <form class="color-custom" method="post" action="/admin/color">\(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
-                  <label>Egyedi szín<input type="color" name="color" value="\(currentColor)"></label>
-                  <button class="button" type="submit">Beállítás</button>
-                </form>
-                <form class="color-custom" method="post" action="/admin/color">\(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))"><input type="hidden" name="color" value="">
-                  <button class="button" type="submit"\(explicitColor == nil ? " disabled" : "")>Automatikus szín</button>
-                </form>
+                \(appearanceForms(name: account.name, avatar: currentAvatar, color: currentColor, explicitColor: explicitColor, csrf: csrf, base: "/admin"))
                 <form method="dialog"><button class="button">Bezárás</button></form>
               </dialog>
-              <form method="post" action="/admin/users" class="\(fieldsClass)">
+              <form method="post" action="/admin/users" class="\(fieldsClass) user-fields">
                 \(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
-                <strong>\(escaped(account.name))</strong>
+                <strong>\(escaped(account.name))\(user.name == account.name ? " <small class=\"muted\">(te)</small>" : "")</strong>
                 <label>Szerepkör\(roles(account.role))</label>
                 <label>Új jelszó<input name="password" type="password" autocomplete="new-password" minlength="10" placeholder="Változatlan"></label>
                 \(googleField(account.google))
@@ -3042,6 +3116,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         <script type="module" src="/admin-avatars.js?v=2"></script>
         <main class="shell admin-shell">
           <h1>Beállítások</h1>
+          <div class="admin-columns">
           \(messagePanel)
           <section class="panel admin-panel">
             <h2>Hozzáférés</h2>
@@ -3052,22 +3127,22 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
               <button class="button primary" type="submit">\(uiIcon("save"))Beállítások mentése</button>
             </form>
           </section>
-          \(requestPanel)
           <section class="panel admin-panel">
             <h2>Projektmappa</h2>
             <p>Az aktív projektadatok teljes elérési útja:</p>
             <code class="admin-path">\(escaped(dataDirectoryPath))</code>
           </section>
+          \(requestPanel)
           \(namePanel)
           \(deletedPanel)
-          <section class="panel admin-panel">
-            <h2>Felhasználók</h2>
+          <section class="panel admin-panel admin-users\(deleted.isEmpty ? " admin-wide" : "")" id="users">
+            <h2>Felhasználók <small class="muted">\(users.count)</small></h2>
             \(accountRows)
             <details class="new-account">
-              <summary>Új felhasználó</summary>
-              <form method="post" action="/admin/users" class="\(fieldsClass)">
+              <summary class="button">\(uiIcon("plus"))Új felhasználó</summary>
+              <form method="post" action="/admin/users" class="\(fieldsClass) user-fields">
                 \(csrfInput(csrf))
-                <label>Név<input name="name" pattern="[a-z0-9-]+" required></label>
+                <label>Név<input name="name" pattern="[A-Za-z0-9-]+" maxlength="\(userNameLimit)" title="Ékezet nélküli betű, szám, kötőjel; legfeljebb \(userNameLimit) karakter" required></label>
                 <label>Szerepkör\(roles(.editor))</label>
                 <label>Jelszó<input name="password" type="password" autocomplete="new-password" minlength="10"\(google ? " placeholder=\"Google-fiókkal elhagyható\"" : " required")></label>
                 \(googleField(nil))
@@ -3075,8 +3150,152 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
               </form>
             </details>
           </section>
+          </div>
         </main>
         """, updates: updates)
+}
+
+/// Avatar- és színválasztó űrlapok (az admin felhasználólistájának párbeszédablaka és a Fiókom oldal közös része).
+/// `base`: `/admin` (a `name` mezővel jelölt felhasználónak) vagy `/account` (a bejelentkezett felhasználónak, név nélkül).
+private func appearanceForms(name: String, avatar: Int, color: String, explicitColor: String?, csrf: String, base: String) -> String {
+    let target = base == "/admin" ? "<input type=\"hidden\" name=\"name\" value=\"\(escaped(name))\">" : ""
+    let avatars = (1...avatarCount).map { number in
+        "<button name='avatar' value='\(number)' aria-label='Avatar \(number)' aria-pressed='\(avatar == number)'>\(avatarSymbol(number, color: color))</button>"
+    }.joined()
+    let swatches = userPalette.map { swatch in
+        "<button name='color' value='\(swatch)' aria-label='Szín \(swatch)' aria-pressed='\(explicitColor == swatch)'><svg viewBox='0 0 1 1' aria-hidden='true'><rect width='1' height='1' rx='.2' fill='\(swatch)'/></svg></button>"
+    }.joined()
+    return """
+        <form class="avatar-picker" method="post" action="\(base)/avatar">\(csrfInput(csrf))\(target)\(avatars)</form>
+        <h4>Szín\(explicitColor == nil ? " (automatikus)" : "")</h4>
+        <form class="color-picker" method="post" action="\(base)/color">\(csrfInput(csrf))\(target)\(swatches)</form>
+        <form class="color-custom" method="post" action="\(base)/color">\(csrfInput(csrf))\(target)
+          <label>Egyedi szín<input type="color" name="color" value="\(color)"></label>
+          <button class="button" type="submit">Beállítás</button>
+        </form>
+        <form class="color-custom" method="post" action="\(base)/color">\(csrfInput(csrf))\(target)<input type="hidden" name="color" value="">
+          <button class="button" type="submit"\(explicitColor == nil ? " disabled" : "")>Automatikus szín</button>
+        </form>
+        """
+}
+
+/// Fiókom (`/account`): a bejelentkezett felhasználó maga állítja az avatarját, a színét és a jelszavát. A szerepkört, a
+/// nevet és a Google-fiókot továbbra is az admin kezeli. Szkript nélkül is működik (sima űrlapok, átirányítás).
+private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, passwordAttempts: PasswordAttempts) {
+    /// A bejelentkezett, tárolt fiókkal rendelkező felhasználó (a tesztmód névtelen „Tester” látogatójának nincs fiókja).
+    @Sendable func member(_ req: Request) throws -> (SessionInfo, User, String) {
+        let identity = try session(req, store: store)
+        guard let user = identity.user, let csrf = identity.csrf else { throw Abort(.unauthorized) }
+        return (identity, user, csrf)
+    }
+
+    app.get("account") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        guard let user = identity.user, let csrf = identity.csrf else { return redirect("/login?next=/account") }
+        let stored = try await req.application.threadPool.runIfActive { try store.user(named: user.name) != nil }
+        let settings = try store.settings()
+        return accountPage(user: user, stored: stored, settings: settings, csrf: csrf, notice: req.query[String.self, at: "saved"])
+    }
+
+    app.post("account", "avatar") { req -> Response in
+        struct Form: Content { var avatar: Int; var csrf: String }
+        let (_, user, _) = try member(req)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        try store.assignAvatar(form.avatar, to: user.name)
+        live.accountChanged()
+        return redirect("/account?saved=avatar")
+    }
+
+    app.post("account", "color") { req -> Response in
+        struct Form: Content { var color: String; var csrf: String }
+        let (_, user, _) = try member(req)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        try store.assignColor(form.color.isEmpty ? nil : form.color, to: user.name)
+        live.accountChanged()
+        return redirect("/account?saved=color")
+    }
+
+    app.post("account", "password") { req async throws -> Response in
+        struct Form: Content { var current: String?; var password: String; var confirm: String; var csrf: String }
+        let (_, user, csrf) = try member(req)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        func failure(_ status: HTTPResponseStatus, _ message: String) throws -> Response {
+            let page = accountPage(user: user, stored: true, settings: try store.settings(), csrf: csrf, problem: message)
+            page.status = status
+            return page
+        }
+        guard form.password == form.confirm else { return try failure(.unprocessableEntity, "Az új jelszó és a megismétlése nem egyezik.") }
+        let attemptKey = "account:" + user.name.lowercased()
+        guard passwordAttempts.allowed(req, target: attemptKey) else { return try failure(.tooManyRequests, PasswordAttempts.message) }
+        do {
+            let updated = try await req.application.threadPool.runIfActive { () throws -> User in
+                guard let hash = try hashPassword(form.password) else {
+                    throw Abort(.unprocessableEntity, reason: "Az új jelszó nem lehet üres.")
+                }
+                return try store.changeOwnPassword(name: user.name, current: form.current, newHash: hash)
+            }
+            // A saját munkamenet az új jelszóval él tovább; a többi (régi jelszóval indult) munkamenet kilép.
+            try await signIn(req, user: updated, google: req.session.data["google"])
+            live.accountChanged()
+            return redirect("/account?saved=password")
+        } catch let error as any AbortError where error.status == .forbidden {
+            passwordAttempts.failed(req, target: attemptKey)
+            return try failure(.forbidden, error.reason)
+        } catch let error as any AbortError where error.status != .internalServerError {
+            return try failure(error.status, error.reason)
+        }
+    }
+}
+
+private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf: String, notice: String? = nil, problem: String? = nil) -> Response {
+    let explicitColor = settings.preferences?[user.name]?.color
+    let color = settings.color(for: user.name)
+    let avatar = settings.preferences?[user.name]?.avatar ?? 1
+    let notices = ["avatar": "Az avatar elmentve.", "color": "A szín elmentve.", "password": "Az új jelszó elmentve; a többi eszközön újra be kell jelentkezni."]
+    let message = problem.map { "<p class=\"error\" role=\"alert\">\(escaped($0))</p>" }
+        ?? notice.flatMap { notices[$0] }.map { "<p class=\"account-notice\" role=\"status\">\(escaped($0))</p>" } ?? ""
+    let roles: [Role: String] = [.admin: "adminisztrátor", .editor: "szerkesztő", .guest: "vendég"]
+    let body: String
+    if stored {
+        // A Google-fiókhoz kötött fióknak lehet, hogy nincs ismert jelszava (véletlen értékkel jött létre): ott a jelenlegi
+        // jelszó elhagyható (Model.swift changeOwnPassword).
+        let currentField = user.google == nil
+            ? "<label>Jelenlegi jelszó<input name=\"current\" type=\"password\" autocomplete=\"current-password\" required></label>"
+            : "<label>Jelenlegi jelszó <small class=\"muted\">(ha van; Google-fiókkal elhagyható)</small><input name=\"current\" type=\"password\" autocomplete=\"current-password\"></label>"
+        body = """
+            <section class="panel account-panel">
+              <h2>Avatar és szín</h2>
+              <p class="account-preview">\(avatarSymbol(avatar, color: color))<strong>\(escaped(user.name))</strong></p>
+              \(appearanceForms(name: user.name, avatar: avatar, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account"))
+            </section>
+            <section class="panel account-panel">
+              <h2>Jelszó</h2>
+              <form method="post" action="/account/password" class="stack">
+                \(csrfInput(csrf))
+                <input type="text" name="username" autocomplete="username" value="\(escaped(user.name))" hidden>
+                \(currentField)
+                <label>Új jelszó<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+                <label>Új jelszó még egyszer<input name="confirm" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+                <p class="muted account-hint">10–72 karakter. A csere után a többi eszközön újra be kell jelentkezni.</p>
+                <button class="button primary" type="submit">\(uiIcon("save"))Jelszó mentése</button>
+              </form>
+            </section>
+            """
+    } else {
+        body = "<p class=\"muted panel\">Ehhez a belépéshez (tesztmód) nem tartozik tárolt fiók, így nincs mit beállítani.</p>"
+    }
+    return htmlPage(title: "Fiókom", body: """
+        \(siteHeader(user: user, csrf: csrf))
+        <main class="shell narrow account-page">
+          <h1>Fiókom</h1>
+          <p class="muted">Felhasználónév: <strong>\(escaped(user.name))</strong> · \(roles[user.role] ?? user.role.rawValue)\(user.google.map { " · Google-fiók: " + escaped($0) } ?? "")</p>
+          \(message)
+          \(body)
+        </main>
+        """)
 }
 
 private struct LinkPreviewShutdown: LifecycleHandler {

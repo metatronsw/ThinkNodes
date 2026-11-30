@@ -116,45 +116,6 @@ function passwordDialog(card) {
   dialog.showModal();
 }
 
-async function editorsDialog(card) {
-  try {
-    const response = await fetch("/api/worksheet-users" + pathOf(card));
-    if (!response.ok) throw Error("A szerkesztőfiókok listája nem érhető el.");
-    const accounts = await response.json();
-    const members = new Set(card.dataset.editors.split(" ").filter(Boolean));
-    const dialog = document.createElement("dialog");
-    dialog.className = "panel password-dialog";
-    dialog.setAttribute("aria-label", "Szerkesztők kezelése");
-    const heading = document.createElement("h3");
-    heading.textContent = "Szerkesztők kezelése";
-    const rows = document.createElement("div");
-    rows.className = "stack";
-    for (const name of new Set([...members, ...accounts])) {
-      if (name === card.dataset.owner) continue;
-      const row = document.createElement("div");
-      row.className = "editor-membership";
-      const label = document.createElement("span");
-      label.textContent = name;
-      const button = document.createElement("button");
-      button.className = "button small";
-      button.textContent = members.has(name) ? "Eltávolítás" : "Hozzáadás";
-      button.setAttribute("aria-label", button.textContent + " · " + name);
-      button.onclick = () => change(card, members.has(name) ? "revoke" : "grant", name);
-      row.append(label, button);
-      rows.append(row);
-    }
-    if (!rows.childElementCount) rows.textContent = "Nincs hozzáadható szerkesztőfiók.";
-    const close = document.createElement("button");
-    close.className = "button";
-    close.textContent = "Bezárás";
-    close.onclick = () => dialog.close();
-    dialog.append(heading, rows, close);
-    dialog.addEventListener("close", () => dialog.remove(), {once: true});
-    document.body.append(dialog);
-    dialog.showModal();
-  } catch (error) { alert(error.message); }
-}
-
 export function documentEntries(card) {
   const entries = [["Megnyitás", () => location.assign(pathOf(card)), "folder"]];
   if (card.dataset.manage !== "true") return entries;
@@ -204,7 +165,12 @@ export function documentEntries(card) {
   // Mappalista: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
   if (card.closest(".folder-view")) entries.push(["Fájlok a vászonra", () => placeFiles(card), "file"]);
   // Szerkesztőt csak a projekt létrehozója és az admin hívhat meg (data-invite).
-  if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése", () => editorsDialog(card), "plus"]);
+  // A kezelés a projekt oldaltérképén, a Projekt beállítások lenyitott paneljén történik (szkript nélkül is működik).
+  if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése",
+    () => location.assign("/" + segments[0] + "?editors=1#sitemap-editors"), "plus"]);
+  // Főoldali rögzítés (a Log „Rögzítés felül” párja, ugyanazzal az ikonnal): a projekt elöl áll mindenkinek.
+  if (card.dataset.scope === "project" && segments.length === 1) entries.push(
+    card.dataset.pinned === "true" ? ["Rögzítés feloldása", () => change(card, "pin"), "pin"] : ["Rögzítés elöl", () => change(card, "pin"), "pin"]);
   if (card.dataset.scope === "project") entries.push(
     card.dataset.public === "true" ? ["Belső mód", () => change(card, "mode", "internal"), "folder"] : ["Nyilvános mód", () => change(card, "mode", "public"), "butterfly"],
   );
@@ -227,11 +193,6 @@ document.addEventListener("click", async event => {
     const {documentAction: action, value} = setting.dataset;
     if (action === "password" && value === undefined) passwordDialog(card);
     else change(card, action, value);
-    return;
-  }
-  if (event.target.closest("[data-manage-editors]")) {
-    const card = document.querySelector("[data-current-document][data-scope=project][data-invite=true]");
-    if (card) await editorsDialog(card);
     return;
   }
   const packageExport = event.target.closest("[data-package-export]");

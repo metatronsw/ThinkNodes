@@ -195,6 +195,32 @@ package func normalizedGoogleEmail(_ raw: String) throws -> String? {
     return email
 }
 
+/// Új felhasználónév leghosszabb hossza (karakter). A korábban létrehozott, hosszabb nevek érvényesek maradnak.
+package let userNameLimit = 12
+
+/// Felhasználónév: ékezet nélküli kis- és nagybetű, szám, kötőjel; legfeljebb 64 bájt (a régi, hosszabb nevek miatt –
+/// új névnél `checkNewUserName` a 12 karakteres korlátot is nézi).
+package func validUserName(_ value: String) -> Bool {
+    !value.isEmpty && value.utf8.count <= 64 && value.utf8.allSatisfy {
+        (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45
+    }
+}
+
+/// Új felhasználónév ellenőrzése (fiók létrehozása, hozzáférés-kérés): betű, szám, kötőjel, legfeljebb 12 karakter.
+package func checkNewUserName(_ value: String) throws {
+    guard validUserName(value) else {
+        throw Abort(.unprocessableEntity, reason: "A felhasználónév ékezet nélküli betűket, számokat és kötőjelet tartalmazhat.")
+    }
+    guard value.count <= userNameLimit else {
+        throw Abort(.unprocessableEntity, reason: "A felhasználónév legfeljebb \(userNameLimit) karakter lehet.")
+    }
+}
+
+/// Két felhasználónév kis- és nagybetűtől függetlenül azonos-e (a nevek egyedisége és a bejelentkezés így számol).
+package func sameUserName(_ a: String, _ b: String) -> Bool {
+    a.caseInsensitiveCompare(b) == .orderedSame
+}
+
 package func isTesterName(_ value: String) -> Bool {
     guard value.hasPrefix("Tester"), let number = Int(value.dropFirst(6)), number > 0 else { return false }
     return value == "Tester" + String(number)
@@ -202,6 +228,8 @@ package func isTesterName(_ value: String) -> Bool {
 
 package struct DocumentPolicy: Codable, Sendable, Equatable {
     package var hidden: Bool?
+    /// Csak a projekt beállításában: a projekt a főoldalon elöl, rögzítve (mindenkinek), mint a Log rögzített ticketjei.
+    package var pinned: Bool?
     package var frozen: Bool?
     package var owner: String?
     var editors: [String]?
@@ -265,6 +293,13 @@ package struct DocumentAction: Content {
     package var action: String
     var value: String?
     var filename: String? = nil
+
+    package init(scope: String, action: String, value: String? = nil, filename: String? = nil) {
+        self.scope = scope
+        self.action = action
+        self.value = value
+        self.filename = filename
+    }
 }
 
 package final class WorksheetStore: @unchecked Sendable {
@@ -507,6 +542,7 @@ package final class WorksheetStore: @unchecked Sendable {
         menu.passwordHash = projectRule.passwordHash
         menu.owner = projectRule.owner
         menu.guestReadable = projectRule.guestReadable
+        menu.pinned = projectRule.pinned
         return DocumentAccess(readable: readable && !locked, editable: editable && !locked && (!frozen || admin || owner),
             manageable: (admin || member) && !locked, invitable: (admin || owner) && !locked, listed: readable && !page.hidden,
             locked: readable && locked, hidden: page.hidden, projectRule: menu, sheetRule: menu,
@@ -989,28 +1025,163 @@ package final class WorksheetStore: @unchecked Sendable {
     package enum Preview { case drawing(String), image(URL, String) }
 
     /// `drawing`: mindig a lap rajza, akkor is, ha a lapnak beállított előnézeti képe van (a lap oldala ezt mutatja).
+    ///
+    /// A laplinkes előnézet-dobozok (a céllap képe a dobozban) a rajzba a céllap bélyegképével kerülnek (PreviewRaster
+    /// `thumbnail`, legfeljebb 512 × 512, WebP 75%): az előnézet önálló kép, külső címet nem tölt be. A már elkészült
+    /// bélyegkép megy; a hiányzó vagy elavult a zár nélkül készül el (kérésenként legfeljebb `thumbnailBatch`), és csak
+    /// azonos projektbeli vagy belépés nélkül is olvasható céllapé (a gyorsítótárazott rajzot a lap minden olvasója kapja).
+    /// A rajz gyorsítótára akkor érvényes, ha újabb a lapnál, a céllapoknál és a bélyegképeiknél is.
     package func preview(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil, drawing: Bool = false) throws -> Preview {
+        let first = try previewStep(path, access: (user, unlocks), mode: mode, drawing: drawing, generate: true)
+        if let result = first.preview { return result }
+        for link in first.pending.prefix(Self.thumbnailBatch) { makeThumbnail(link, mode: mode) }
+        return try previewStep(path, access: (user, unlocks), mode: mode, drawing: drawing, generate: false).preview!
+    }
+
+    /// Egy kérés legfeljebb ennyi bélyegképet készít (a többi a következő kéréseknél).
+    static let thumbnailBatch = 8
+
+    /// Laplinkes előnézet-doboz célja: a rajzban szereplő cím, a céllap, a lapfájl és a bélyegkép helye.
+    struct LinkThumb {
+        let href: String, target: WorksheetPath, sheetFile: URL, thumb: URL
+        /// A bélyegkép mérete (a doboz arányának sávja: PreviewRaster `thumbnailSize`).
+        let size: (width: Int, height: Int)
+        var key: String { PreviewRaster.linkThumbKey(href, size) }
+    }
+
+    /// A sikertelen bélyegkép-készítések ideje: 10 percig nem próbálja újra, és a rajz nem vár rá.
+    private let failedThumbs = Locked<[String: Date]>([:])
+    private func thumbFailed(_ thumb: URL) -> Bool {
+        failedThumbs.withLock { $0[thumb.path].map { Date().timeIntervalSince($0) < 600 } ?? false }
+    }
+
+    /// `access`: nil = a jogot a hívó már ellenőrizte (bélyegkép készítése). `generate`: hiányzó bélyegképeknél a rajz
+    /// helyett a listájukat adja (a hívó a zár nélkül elkészíti őket, majd újra kéri).
+    private func previewStep(_ path: WorksheetPath, access: (user: User?, unlocks: Set<String>)?, mode: String?, drawing: Bool,
+                             generate: Bool) throws -> (preview: Preview?, pending: [LinkThumb]) {
         try lock.withLock {
-            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            let settings = try readSettings()
+            if let access, settings.requireLogin && access.user == nil { throw Abort(.unauthorized) }
             let url = try worksheetURL(path)
             let ctx = try context(path)
-            try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
+            if let access { try authorize(accessLocked(ctx, user: access.user, unlocks: access.unlocks), user: access.user) }
             let sheet = resolvedFileNames(try read(url), metadata: ctx.local, at: path, project: ctx.project)
             if !drawing, let name = sheet.previewImage,
                let file = try attachments(at: url, named: name, metadata: ctx.local).first,
-               let mime = previewType(file) { return .image(file, mime) }
+               let mime = previewType(file) { return (.image(file, mime), []) }
             let cache = previewCache(url, path: path, mode: mode, ext: "svg")
             try rejectLink(cache)
-            let modified = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            if let modified, let cached = try? cache.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-               cached > modified && cached > Themes.loadedAt { return .drawing(try String(contentsOf: cache, encoding: .utf8)) }
+            // Bélyegkép: azonos projekt, vagy belépés nélkül is olvasható céllap.
+            let links = linkThumbsLocked(sheet, path: path, mode: mode) { target in
+                target.project == ctx.project || (!settings.requireLogin && self.accessLocked(target, user: nil, unlocks: []).readable)
+            }
+            let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+            let wanted = links.filter { PreviewRaster.available && !thumbFailed($0.thumb) }
+            if let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.loadedAt,
+               links.allSatisfy({ date($0.sheetFile).map { $0 < cached } ?? true }),
+               wanted.allSatisfy({ date($0.thumb).map { $0 < cached } ?? false }) {
+                return (.drawing(try String(contentsOf: cache, encoding: .utf8)), [])
+            }
+            if generate {
+                let pending = wanted.filter { link in
+                    guard let made = date(link.thumb) else { return true }
+                    return made <= Themes.loadedAt || (date(link.sheetFile).map { made <= $0 } ?? false)
+                }
+                if !pending.isEmpty { return (nil, pending) }
+            }
             let texts = textContents(sheet, url: url, metadata: ctx.local, project: path)
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
             let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } }),
-                                     sheet: sheet, url: url, metadata: ctx.local, path: path)
+                                     sheet: sheet, url: url, metadata: ctx.local, path: path, thumbs: links)
             try Data(svg.utf8).write(to: cache, options: .atomic)
-            return .drawing(svg)
+            return (.drawing(svg), [])
         }
+    }
+
+    /// A lap laplinkes előnézet-dobozai (a céllap képével kitöltve): céllaponként és arány-sávonként egy bélyegkép,
+    /// legfeljebb 32; `allowed`: a céllap képe beágyazható-e.
+    private func linkThumbsLocked(_ sheet: Worksheet, path: WorksheetPath, mode: String?, allowed: (Context) -> Bool) -> [LinkThumb] {
+        guard let base = try? WorksheetPath(path.parts) else { return [] }
+        var result: [LinkThumb] = [], seen = Set<String>(), checked: [String: (WorksheetPath, URL)?] = [:]
+        for node in sheet.nodes where node.fillsWithPreview && node.link?.kind == .sheet {
+            guard result.count < 32, let destination = node.link?.worksheetLink?.destination(from: base), destination != "/" else { continue }
+            // A rajzoló (Rendering.swift `target`) ugyanígy képzi a címet.
+            let href = escaped("/api/preview" + destination + "?fill=1")
+            let size = PreviewRaster.thumbnailSize(width: max(1, node.width), height: max(1, node.height))
+            guard seen.insert(PreviewRaster.linkThumbKey(href, size)).inserted else { continue }
+            if checked[href] == nil {
+                checked[href] = .some({ () -> (WorksheetPath, URL)? in
+                    guard let raw = try? WorksheetPath(destination.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }) else { return nil }
+                    let target = resolvedLocked(raw)
+                    guard target.url != path.url, let file = try? worksheetURL(target), files.fileExists(atPath: file.path),
+                          let ctx = try? context(target), allowed(ctx) else { return nil }
+                    return (target, file)
+                }())
+            }
+            guard let (target, file) = checked[href] ?? nil else { continue }
+            result.append(LinkThumb(href: href, target: target, sheetFile: file,
+                                    thumb: previewCache(file, path: target, mode: mode, ext: "thumb-\(size.width)x\(size.height).webp"), size: size))
+        }
+        return result
+    }
+
+    /// A lap bélyegkép-változatai a mappájában (`.<lap>.preview[-dark].thumb-<sz>x<m>.webp`).
+    private func thumbnailVariants(of sheet: String, in directory: URL) -> [URL] {
+        let prefix = "." + sheet + ".preview"
+        return ((try? files.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { $0.hasPrefix(prefix) && $0.contains(".thumb-") && $0.hasSuffix(".webp") }
+            .map { directory.appendingPathComponent($0) }
+    }
+
+    /// A céllap bélyegképe (zár nélkül fut; a céllap rajza a meglévő bélyegképekkel készül, így nincs körbehivatkozás).
+    private func makeThumbnail(_ link: LinkThumb, mode: String?) {
+        guard PreviewRaster.available, !thumbFailed(link.thumb),
+              PreviewRaster.running.withLock({ $0.insert(link.thumb.path).inserted }) else { return }
+        defer { PreviewRaster.running.withLock { _ = $0.remove(link.thumb.path) } }
+        var made = false
+        if let step = try? previewStep(link.target, access: nil, mode: mode, drawing: false, generate: false), let preview = step.preview {
+            let source: URL?
+            switch preview {
+            case .image(let file, _): source = file
+            case .drawing: source = lock.withLock { (try? worksheetURL(link.target)).map { previewCache($0, path: link.target, mode: mode, ext: "svg") } }
+            }
+            if let source, (try? rejectLink(link.thumb)) != nil { made = PreviewRaster.thumbnail(source: source, to: link.thumb, size: link.size) }
+        }
+        if !made { failedThumbs.withLock { $0[link.thumb.path] = Date() }; return }
+        // A céllap elavult (a lapnál régebbi) változatai törlődnek: a már nem használt arányok képei nem gyűlnek; a még
+        // használtak a következő rajzoláskor újrakészülnek.
+        let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        guard let changed = date(link.sheetFile) else { return }
+        let sheet = link.sheetFile.deletingPathExtension().lastPathComponent
+        lock.withLock {
+            for variant in thumbnailVariants(of: sheet, in: link.sheetFile.deletingLastPathComponent())
+            where variant.lastPathComponent != link.thumb.lastPathComponent && (date(variant).map { $0 <= changed } ?? false) {
+                try? files.removeItem(at: variant)
+            }
+        }
+    }
+
+    /// A letöltött SVG laplinkes előnézet-dobozainak bélyegképe (`LinkThumb.key` → data URI; PreviewRaster `replaceLinkThumbs`): a kérő által olvasható céllapoké; a hiányzó
+    /// vagy elavult bélyegkép itt készül el. Üres, ha nincs hozzá eszköz (ilyenkor a hívó a régi módon ágyaz be).
+    package func linkThumbnails(_ path: WorksheetPath, sheet: Worksheet, user: User?, unlocks: Set<String>, mode: String?) -> [String: String] {
+        guard PreviewRaster.available else { return [:] }
+        let links: [LinkThumb] = lock.withLock {
+            let login = (try? readSettings().requireLogin) ?? true
+            return linkThumbsLocked(sheet, path: path, mode: mode) { target in
+                !(login && user == nil) && self.accessLocked(target, user: user, unlocks: unlocks).readable
+            }
+        }
+        let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        var result: [String: String] = [:], total = 0
+        for (index, link) in links.enumerated() {
+            if let made = date(link.thumb), made > Themes.loadedAt, date(link.sheetFile).map({ made > $0 }) ?? true {
+                // friss
+            } else if index < Self.thumbnailBatch * 2 { makeThumbnail(link, mode: mode) }
+            guard let data = try? Data(contentsOf: link.thumb), total + data.count <= 8_000_000 else { continue }
+            total += data.count
+            result[link.key] = "data:image/webp;base64," + data.base64EncodedString()
+        }
+        return result
     }
 
     /// Egy doboz önálló rajza (docs/render-plan.md 5. pont): a lap rajzolója csak ezzel a dobozzal (grafikonnál az
@@ -1160,8 +1331,17 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Az előnézet (önálló SVG) képdobozainak képei data URI-ként a hivatkozásuk helyén; képenként legfeljebb 1,5 MB,
     /// összesen 6 MB (a nagyobb kép helye üres marad). A közös könyvtár képei kimaradnak (az előnézet nem ismeri a helyét).
-    private func embeddedImages(_ svg: String, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath) -> String {
+    private func embeddedImages(_ svg: String, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath,
+                                thumbs: [LinkThumb] = []) -> String {
         var result = svg, total = 0, done = Set<String>()
+        // Laplinkes előnézet-dobozok: a céllap meglévő, a doboz arányára vágott bélyegképe (ha még nincs, a cím marad).
+        var linkImages: [String: String] = [:]
+        for link in thumbs {
+            guard let data = try? Data(contentsOf: link.thumb), total + data.count <= 6_000_000 else { continue }
+            total += data.count
+            linkImages[link.key] = "data:image/webp;base64," + data.base64EncodedString()
+        }
+        result = PreviewRaster.replaceLinkThumbs(result, images: linkImages)
         for node in sheet.nodes where node.isImage {
             guard let source = node.file, !source.isCommon else { continue }
             let href = escaped(attachmentAddress(source, base: "/" + path.url))
@@ -1377,6 +1557,9 @@ package final class WorksheetStore: @unchecked Sendable {
             var page = ctx.page
             switch operation.action {
             case "hide": page.hidden.toggle()
+            case "pin":
+                guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest, reason: "Csak a projekt rögzíthető a főoldalon.") }
+                next.rules[ctx.project]?.pinned = ctx.rules[ctx.project]?.pinned == true ? nil : true
             case "freeze" where operation.scope == "project" && path.parts.count == 1:
                 // A projekt zárolása: az egész projekt (minden mappa, minden lap).
                 next.rules[ctx.project]?.frozen = ctx.rules[ctx.project]?.frozen == true ? nil : true
@@ -1511,6 +1694,8 @@ package final class WorksheetStore: @unchecked Sendable {
                 } else {
                     try move(file, target)
                 }
+                // A bélyegkép-változatok gyorsítótárak: átnevezéskor törlődnek (az új néven újrakészülnek).
+                for variant in thumbnailVariants(of: old, in: directory) { try? files.removeItem(at: variant) }
                 for (from, to) in zip(sheetCompanions(old), sheetCompanions(name)) {
                     let source = directory.appendingPathComponent(from)
                     let destination = directory.appendingPathComponent(to)
@@ -1527,6 +1712,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 let trashed = try trashDestination(file, in: ctx)
                 try move(file, trashed)
                 // A kísérő fájlok a lomtárban a lapfájl mellé kerülnek; visszaállításkor vele jönnek (restoreTrash).
+                for variant in thumbnailVariants(of: old, in: directory) { try? files.removeItem(at: variant) }
                 for companion in sheetCompanions(old) {
                     let source = directory.appendingPathComponent(companion)
                     let destination = trashed.deletingLastPathComponent().appendingPathComponent(companion)
@@ -2419,13 +2605,42 @@ package final class WorksheetStore: @unchecked Sendable {
         try lock.withLock { try readUsers().sorted { $0.name < $1.name } }
     }
 
-    package func user(named name: String) throws -> User? {
+    /// `ignoringCase`: pontos egyezés híján a kis- és nagybetűtől független egyezés (bejelentkezés: `gabor` → `Gabor`).
+    package func user(named name: String, ignoringCase: Bool = false) throws -> User? {
         try lock.withLock {
             let settings = try readSettings()
             var user = settings.users?.first { $0.name == name }
-            user?.avatar = settings.preferences?[name]?.avatar
-            user?.color = settings.color(for: name)
+            if user == nil && ignoringCase { user = settings.users?.first { sameUserName($0.name, name) } }
+            if let found = user?.name {
+                user?.avatar = settings.preferences?[found]?.avatar
+                user?.color = settings.color(for: found)
+            }
             return user
+        }
+    }
+
+    /// A felhasználó saját jelszavának cseréje. A jelenlegi jelszó kell (Google-fiókhoz kötött fióknál elhagyható: ott a
+    /// jelszó addig véletlen érték volt). A régi jelszóval indult többi munkamenet ezzel érvénytelen lesz
+    /// (`authenticatedUser`: a munkamenet a jelszó hash-ével azonosít). Hibás jelenlegi jelszónál 403.
+    package func changeOwnPassword(name: String, current: String?, newHash: String) throws -> User {
+        // A bcrypt-ellenőrzés a záron kívül fut (lassú); a csere előtt a hash-t újra összeveti.
+        guard let user = try user(named: name) else { throw Abort(.notFound) }
+        if user.google == nil || !(current ?? "").isEmpty {
+            guard let current, (1...72).contains(current.utf8.count), try Bcrypt.verify(current, created: user.passwordHash) else {
+                throw Abort(.forbidden, reason: "A jelenlegi jelszó hibás.")
+            }
+        }
+        return try lock.withLock {
+            var users = try readUsers()
+            guard let index = users.firstIndex(where: { $0.name == name }), users[index].passwordHash == user.passwordHash else {
+                throw Abort(.conflict, reason: "A fiók közben megváltozott; próbáld újra.")
+            }
+            users[index].passwordHash = newHash
+            try writeUsers(users)
+            var updated = users[index]
+            updated.avatar = user.avatar
+            updated.color = user.color
+            return updated
         }
     }
 
@@ -2445,15 +2660,22 @@ package final class WorksheetStore: @unchecked Sendable {
     /// e-mail-cím = hozzárendelés. Új fiók jelszó nélkül csak Google-fiókkal hozható létre (ekkor a jelszavas
     /// belépés egy véletlen, senki által nem ismert jelszó miatt nem használható, amíg az admin nem ad jelszót).
     package func setUser(name: String, role: Role, passwordHash: String?, google: String?? = nil, initialOnly: Bool = false) throws {
-        guard validSlug(name) else {
-            throw Abort(.unprocessableEntity, reason: "A felhasználónév kisbetűket, számokat és kötőjelet tartalmazhat.")
+        guard validUserName(name) else {
+            throw Abort(.unprocessableEntity, reason: "A felhasználónév ékezet nélküli betűket, számokat és kötőjelet tartalmazhat.")
         }
         let requested = try google.map { try $0.flatMap(normalizedGoogleEmail) }
         try lock.withLock {
             var users = try readUsers()
             if initialOnly && !users.isEmpty { throw Abort(.conflict) }
             let existing = users.first { $0.name == name }
-            if existing == nil, trackGroupNamesLocked().contains(name) {
+            // Új fiók: legfeljebb 12 karakter, és kis- és nagybetűtől függetlenül sem egyezhet meglévő névvel.
+            if existing == nil {
+                try checkNewUserName(name)
+                if users.contains(where: { sameUserName($0.name, name) }) {
+                    throw Abort(.conflict, reason: "Ez a felhasználónév (kis- és nagybetűtől függetlenül) már foglalt.")
+                }
+            }
+            if existing == nil, trackGroupNamesLocked().contains(where: { sameUserName($0, name) }) {
                 throw Abort(.unprocessableEntity, reason: "Ilyen nevű csoport van egy projekt Logjában; válassz más felhasználónevet.")
             }
             let email = requested ?? existing?.google
@@ -2517,9 +2739,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// Kérelem beadása a Google által igazolt címmel; címenként egy kérelem él (az új a régit váltja).
     package func requestAccess(email raw: String, name: String, now: Date = Date()) throws {
         guard let email = try normalizedGoogleEmail(raw) else { throw Abort(.badRequest) }
-        guard validSlug(name) else {
-            throw Abort(.unprocessableEntity, reason: "A felhasználónév kisbetűket, számokat és kötőjelet tartalmazhat.")
-        }
+        try checkNewUserName(name)
         try lock.withLock {
             var settings = try readSettings()
             let users = settings.users ?? []
@@ -2529,7 +2749,7 @@ package final class WorksheetStore: @unchecked Sendable {
             case .rejected: throw Abort(.forbidden, reason: "A kérelmedet az adminisztrátor elutasította.")
             case .open, .pending: break
             }
-            guard !users.contains(where: { $0.name == name }) else {
+            guard !users.contains(where: { sameUserName($0.name, name) }) else {
                 throw Abort(.unprocessableEntity, reason: "Ez a felhasználónév már foglalt, válassz másikat.")
             }
             var requests = liveRequests(settings, now: now).filter { $0.email != email }
@@ -2546,8 +2766,8 @@ package final class WorksheetStore: @unchecked Sendable {
     /// vagy ha a név egy meglévő, Google-fiók nélküli felhasználóé, a cím hozzá kapcsolódik (a szerepköre marad).
     package func approveAccess(email raw: String, name: String, role: Role, now: Date = Date()) throws {
         guard let email = try normalizedGoogleEmail(raw) else { throw Abort(.badRequest) }
-        guard validSlug(name) else {
-            throw Abort(.unprocessableEntity, reason: "A felhasználónév kisbetűket, számokat és kötőjelet tartalmazhat.")
+        guard validUserName(name) else {
+            throw Abort(.unprocessableEntity, reason: "A felhasználónév ékezet nélküli betűket, számokat és kötőjelet tartalmazhat.")
         }
         try lock.withLock {
             var users = try readUsers()
@@ -2561,7 +2781,11 @@ package final class WorksheetStore: @unchecked Sendable {
                 }
                 users[index].google = email
             } else {
-                guard !trackGroupNamesLocked().contains(name) else {
+                try checkNewUserName(name)
+                guard !users.contains(where: { sameUserName($0.name, name) }) else {
+                    throw Abort(.conflict, reason: "Ez a felhasználónév (kis- és nagybetűtől függetlenül) már foglalt.")
+                }
+                guard !trackGroupNamesLocked().contains(where: { sameUserName($0, name) }) else {
                     throw Abort(.unprocessableEntity, reason: "Ilyen nevű csoport van egy projekt Logjában; válassz más felhasználónevet.")
                 }
                 let hash = try Bcrypt.hash(Data([UInt8].random(count: 32)).base64EncodedString())

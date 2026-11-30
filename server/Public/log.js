@@ -414,16 +414,26 @@ function filterBar() {
     element("button", {type: "button", class: "track-chip kind-" + kind, "aria-pressed": String(view.kinds.includes(kind)), text: label,
       onclick: () => { view.kinds = view.kinds.includes(kind) ? view.kinds.filter(k => k !== kind) : [...view.kinds, kind]; saveView(); render(); }})));
   const people = {"": "Mindenki", ...Object.fromEntries([...new Set([...data.members, ...data.groups.map(g => g.name)])].sort().map(n => [n, n]))};
+  // Az állapot és a rendezés választói ikonos gombsorok (egyszerre egy nyomott gomb); a csoport neve kis felirat előttük.
+  const choice = (key, label, options) => {
+    const buttons = options.map(([value, text, symbol]) => element("button", {type: "button", class: "button small track-choice",
+      "aria-pressed": String(view[key] === value), "data-focus": key + "-" + value,
+      onclick: () => { if (view[key] === value) return; view[key] = value; limit = 100; saveView(); if (key === "status" && query) runSearch(); else render(); }},
+      [icon(symbol), text]));
+    return element("div", {class: "track-filter-group"}, [element("span", {class: "track-filter-label", text: label}),
+      element("div", {class: "track-choices", role: "group", "aria-label": label}, buttons)]);
+  };
+  const cleared = JSON.stringify({...view, lowerOpen: true}) !== JSON.stringify({...defaults}) || query;
   return element("div", {class: "track-filters panel"}, [
-    element("div", {class: "track-filter-row"}, [search,
-      select("status", {all: "Minden állapot", open: "Nyitott", done: "Elvégezve", approved: "Jóváhagyva", inactive: "Inaktív", trash: "Lomtár"}, "Állapot"),
-      select("sort", {updated: "Legutóbb módosított", created: "Legújabb", due: "Határidő szerint"}, "Rendezés"),
-      select("person", people, "Személy vagy csoport")]),
-    kindChips,
-    element("div", {class: "track-filter-row"}, [toggle("mine", "Nekem szól"), toggle("unread", "Olvasatlan"), toggle("important", "Fontos"),
-      JSON.stringify({...view, lowerOpen: true}) !== JSON.stringify({...defaults}) || query ? button("Szűrők törlése", () => {
+    element("div", {class: "track-filter-row track-filter-top"}, [search, select("person", people, "Személy vagy csoport")]),
+    choice("status", "Állapot", [["all", "Mind", "list"], ["open", "Nyitott", "play"], ["done", "Elvégezve", "check"],
+      ["approved", "Jóváhagyva", "approve"], ["inactive", "Inaktív", "pause"], ["trash", "Lomtár", "trash"]]),
+    choice("sort", "Rendezés", [["updated", "Legutóbb módosított", "edit"], ["created", "Legújabb", "plus"], ["due", "Határidő szerint", "clock"]]),
+    element("div", {class: "track-filter-group"}, [element("span", {class: "track-filter-label", text: "Típus"}), kindChips]),
+    element("div", {class: "track-filter-row track-filter-toggles"}, [toggle("mine", "Nekem szól"), toggle("unread", "Olvasatlan"), toggle("important", "Fontos"),
+      cleared ? button("Szűrők törlése", () => {
         view = {...defaults, lowerOpen: view.lowerOpen}; query = ""; searchIDs = null; saveView(); render();
-      }, {class: "button track-clear"}) : null]),
+      }, {class: "button small track-clear"}) : null]),
   ]);
 }
 
@@ -553,7 +563,9 @@ function metaEditor(ticket) {
   assignee.disabled = !can;
   const recipients = can ? element("details", {class: "track-recipient-edit"}, [element("summary", {text: "Címzettek módosítása"}),
     recipientPicker(ticket.recipients, list => act({action: "update", id: ticket.id, recipients: list}))]) : null;
+  // A műveletgombok (állapot, jelölés, kezelés) a ticket kártyája alatt, ennek a szekciónak az elején.
   return element("div", {class: "track-meta panel"}, [
+    detailActions(ticket),
     element("div", {class: "track-form-row"}, [
       element("label", {}, ["Típus ", kind]), element("label", {}, ["Állapot ", status]),
       element("label", {}, ["Felelős ", assignee]), element("label", {}, ["Határidő ", due]),
@@ -569,7 +581,7 @@ function detailActions(ticket) {
   const author = ticket.author === data.me || data.manager;
   // Lomtárba tenni (és visszaállítani) csak a ticket szerzője és az admin tudja; másnak a gomb meg sem jelenik.
   const trasher = ticket.author === data.me || data.admin;
-  if (ticket.trashed) return element("div", {class: "track-actions"}, [
+  if (ticket.trashed) return element("div", {class: "track-actions track-detail-actions"}, [
     can && trasher ? button("Visszaállítás", () => act({action: "restore", id: ticket.id})) : null,
     data.manager ? button("Végleges törlés", () => {
       if (confirm("Véglegesen törlöd a #" + ticket.number + " bejegyzést? Nem vonható vissza.")) act({action: "purge", id: ticket.id}).then(r => { if (r) location.hash = ""; });
@@ -578,7 +590,7 @@ function detailActions(ticket) {
   // Három csoport, balról jobbra: az állapot (a fő lépés kiemelve), a jelölések (be / ki kapcsolók), és jobbra a
   // kezelés (szerkesztés, lomtárba). Üres csoport nem jelenik meg.
   const group = (label, items) => items.some(Boolean) ? element("div", {class: "track-action-group", role: "group", "aria-label": label}, items) : null;
-  return element("div", {class: "track-actions track-detail-actions"}, [
+  const groups = [
     // Állapotgombok, minden típusra ugyanígy: nyitott → elvégezve → jóváhagyva (a szerző, a tulajdonos vagy az admin);
     // bármelyikből újranyitható.
     group("Állapot", [
@@ -597,7 +609,10 @@ function detailActions(ticket) {
       can && author && !editing ? button("Szerkesztés", () => { editing = {title: ticket.title, text: ticket.text}; render(); }) : null,
       can && trasher ? button("Lomtárba", () => { if (confirm("Lomtárba teszed a #" + ticket.number + " bejegyzést?")) act({action: "trash", id: ticket.id}); }, {class: "button danger"}) : null,
     ]),
-  ]);
+  ];
+  // Gomb nélkül (pl. csak olvasó tag) nincs gombsor.
+  return groups.some(group => group && !group.classList.contains("track-spacer"))
+    ? element("div", {class: "track-actions track-detail-actions"}, groups) : null;
 }
 
 function commentView(ticket, comment) {
@@ -651,7 +666,7 @@ function detailView() {
     area.addEventListener("keydown", event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) send(); });
     return element("div", {class: "track-comment-composer"}, [area, element("div", {class: "track-actions"}, [button("Küldés", send, {class: "button primary"})])]);
   })() : null;
-  return [element("article", {class: "track-detail panel kind-" + ticket.kind + (unseen ? " is-unseen" : "")}, [
+  return [element("article", {class: "track-detail panel kind-" + ticket.kind + (unseen ? " is-unseen" : "") + (ticket.important ? " is-important" : "")}, [
     element("div", {class: "track-detail-head"}, [
       ticket.pinned ? element("span", {class: "track-pin", title: "Rögzítve", text: "📌"}) : null,
       ticket.important ? element("span", {class: "track-important", title: "Fontos", text: "★"}) : null,
@@ -663,7 +678,6 @@ function detailView() {
     element("div", {class: "track-row-meta"}, [person(ticket.author), element("time", {datetime: ticket.created, title: when(ticket.created), text: when(ticket.created)}),
       dueBadge(ticket.due, ticket.status)]),
     header,
-    detailActions(ticket),
   ]),
   metaEditor(ticket),
   // Reakciók: saját szekció a hozzászólások fölött (nem a műveletgombok alatt).

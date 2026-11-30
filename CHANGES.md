@@ -1,5 +1,18 @@
 # Változások
 
+## 2026-11-30 – Fiókom oldal, felhasználónevek, szerkesztők kezelése, rögzítés a főoldalon, Log-szűrők, admin oldal
+
+- **Fiókom** (`/account`; a fejlécben az avatar és a név): a felhasználó maga állítja az avatarját, a színét és a jelszavát (a jelenlegi jelszóval; Google-fiókhoz kötött fióknál elhagyható). Jelszócsere után a többi eszközön újra be kell lépni.
+- Felhasználónév: nagybetű is lehet; új név legfeljebb 12 karakter (ékezet nélküli betű, szám, kötőjel), és kis- és nagybetűtől függetlenül egyedi. A bejelentkezésnél a kis- és nagybetű nem számít. A korábbi, hosszabb nevek érvényesek maradnak. Az `account` foglalt projektnév.
+- Főoldal: a projekt **elöl rögzíthető** (kártyamenü: Rögzítés elöl / Rögzítés feloldása, és az oldaltérkép Projekt beállításaiban), tű ikonnal, mint a Logban. A rögzítés közös: mindenki ugyanazt a sorrendet látja.
+- Oldaltérkép, **Szerkesztők kezelése**: a Projekt beállítások lenyitható panelje (JavaScript nélkül is működik); hozzáadás / eltávolítás után nyitva marad, egymás után több fiók kezelhető. Mellette a létrehozó és a szerkesztők neve. A főoldali kártyamenü is ide visz.
+- Oldaltérkép, Projekt beállítások: a gombok mellett nincs külön címke (a gomb és az állapot, pl. „[Elrejtés] Látható a főoldalon”); a Projekt letöltése (.zip) a szekció alján.
+- Oldaltérkép: a letölthető fájlok soraiban elöl a fájlnév, utána a dátum, a méret és a végén az útvonal. A lapváltás eltérő szerkezetű lapok között sem tölti újra az oldalt.
+- Fejléc: az útvonal aktuális mappa- / lapgombja a szerkesztőből, a Logból és a régi lapoldalakról a mappa oldaltérképére visz (mint a szerkesztő bezárás gombja). A szerkesztőben a projekt főlapján nincs „Fel” gomb.
+- Log: a megnyitott bejegyzés gombjai a kártya alatti szekcióban; a szöveg nagyobb térközt és legkisebb magasságot kapott. A fontos (csillagos) bejegyzések halványsárga hátterűek. Az Állapot és a Rendezés választói ikonos gombsorok (a „Határidő szerint” óra ikonnal).
+- Letöltött SVG és előnézet: a laplinkes előnézet-doboz a céllap bélyegképét tartalmazza (a doboz arányára vágva, a hosszabb oldala 512 képpont, WebP 75%), a céllap teljes rajza helyett; a kép gyorsítótárból jön, és csak a céllap változásakor készül újra.
+- Admin oldal: széles képernyőn két sáv (Törölt projektek és Felhasználók egymás mellett); a felhasználó sorában a Törlés a név mellett, a saját fióknál letiltva a helyén, így a sorok nem csúsznak el.
+
 ## 2026-11-30 – Csak ASCII mappa- és fájlnevek, megjelenített név, névadó ablak (sitemap ág)
 
 - Új projekt, mappa és munkalap fizikai neve (a könyvtár, illetve a `.thnode` fájl neve, így a címe is) csak ASCII: kisbetű, számjegy, `-`, `_`; az ékezetes betű ékezet nélkül, a szóköz `_` (pl. „Heti Áttekintés 2026” → `heti_attekintes_2026`). A címekben így nincs százalékos kódolás. Foglalt névnél sorszámot kap (`tervek-2`).

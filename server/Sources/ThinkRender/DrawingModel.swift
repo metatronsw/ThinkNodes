@@ -741,7 +741,7 @@ package struct WorksheetPath: Sendable {
     package let url: String
 
     /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
-    private static let reserved = ["admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
+    private static let reserved = ["account", "admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
     /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`, docs/THINKTRACK.md).
     private static let reservedChildren = ["log"]
 

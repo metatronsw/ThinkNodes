@@ -10,8 +10,14 @@ Jelölés – minden tétel ezzel kezdődik:
 - 3. lépés: a feltöltés és a fájlkezelés (ma a `?list` mappalistán) kerüljön az oldaltérkép beállításaiba; utána a régi mappalista, a régi lapoldal és a `sheet-view.js` megszüntethető (törlés engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 * Az oldaltérkép beállításai most: állapot (nyilvános / zárt, jelszó, zárolás, tulajdonos, szerkesztők), Mappa kezelése, Új munkalap / mappa, Szerkesztők kezelése, ZIP. Mi kerüljön még ide?
-* A szerkesztő fejlécében az útvonal gombjai a mappák oldaltérképére visznek (eddig a mappa főlapját nyitották a szerkesztőben), a „Fel” nyitja a szülő munkalapot a szerkesztőben. Megfelel-e így, vagy az útvonal maradjon szerkesztőn belüli?
 * A letölthető fájlok felső része a jobb oldalon *mutatott lap* mappájának fájljait adja (ha az almappa lapja van kijelölve, az almappáét), nem mindig az oldal mappájáét. Így értette?
+
+# Felhasználók
+* E-mail-cím tárolása a fiókhoz (jelszó-visszaállítás, értesítések) – GDPR-kérdések (adatkezelési tájékoztató, törlés, export), vagy helyette csak a Google-fiók (ma az admin köti a fiókhoz, a cím tárolódik). Megbeszélendő.
+- A Fiókom oldalról a saját fiók Google-összekötése / leválasztása (most csak az admin teheti).
+* Laplink bélyegképe: kell-e a szerkesztőben / megtekintőben is a bélyegkép (most ott a céllap teljes SVG-je töltődik)? Elég-e az 512 px nagy dobozokhoz?
+* Főoldali rögzítés: ki rögzíthet – a projekt tagjai (most), vagy csak a létrehozó és az admin?
+- A felhasználónév megváltoztatása (most nincs: a név a projektek tulajdonos- és szerkesztőlistájának, a Log bejegyzéseinek és a beállításoknak a kulcsa; átnevezéshez mindet át kellene írni).
 
 # Fejlesztőgép és szerver
 * A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.

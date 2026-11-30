@@ -70,18 +70,89 @@ package enum PreviewRaster {
             running.withLock { _ = $0.remove(target.path) }
         }
     }
-    private static let running = Locked<Set<String>>([])
+    static let running = Locked<Set<String>>([])
 
-    /// A két program csővel összekötve, legfeljebb 20 mp-ig; siker: mindkettő 0-s kilépési kóddal.
-    private static func pipeline(_ tools: (rsvg: String, cwebp: String), svg: Data, output: URL) -> Bool {
+    // MARK: Laplink bélyegképe
+
+    /// A laplinkes előnézet-doboz képe az előnézeti és a letöltött SVG-ben: a céllap előnézete (rajz vagy beállított kép)
+    /// elmosás nélkül, **a doboz arányára vágva** (középről, mint a szerkesztőben a `slice`), a hosszabbik oldalán
+    /// 512 képpont, WebP 75%-os minőséggel (`.<lap>.preview[-dark].thumb-<sz>x<m>.webp`).
+    package static let thumbnailSide = 512, thumbnailQuality = 75
+
+    /// A bélyegkép mérete a doboz arányából. Az arány sávokra kerekítve (log2 skálán 1/8-os lépés, kb. 9%; 1:8 és 8:1
+    /// között), így egy céllapnak csak néhány változata készül, és a doboz kis átméretezése nem kér újat.
+    package static func thumbnailSize(width: Double, height: Double) -> (width: Int, height: Int) {
+        let ratio = width > 0 && height > 0 ? width / height : 1
+        let band = pow(2, min(3, max(-3, (log2(ratio) * 8).rounded() / 8)))
+        let side = Double(thumbnailSide)
+        return band >= 1 ? (thumbnailSide, max(1, Int((side / band).rounded()))) : (max(1, Int((side * band).rounded())), thumbnailSide)
+    }
+
+    /// `source`: SVG-előnézet vagy kép (PNG, JPEG, GIF, SVG); `target`: a kész `.webp` (atomi cserével); `size`: a kép
+    /// mérete (a forrás középről vágva tölti ki).
+    @discardableResult
+    package static func thumbnail(source: URL, to target: URL, size: (width: Int, height: Int)) -> Bool {
+        guard let tools, let content = try? Data(contentsOf: source) else { return false }
+        let types = ["svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif"]
+        guard let type = types[source.pathExtension.lowercased()] else { return false }
+        let href = "data:" + type + ";base64," + content.base64EncodedString()
+        let wrapper = """
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="\(size.width)" height="\(size.height)" viewBox="0 0 \(size.width) \(size.height)">
+              <image width="\(size.width)" height="\(size.height)" preserveAspectRatio="xMidYMid slice" href="\(href)" xlink:href="\(href)"/>
+            </svg>
+            """
+        let manager = FileManager.default
+        let staged = target.deletingLastPathComponent().appendingPathComponent(".tmp-" + UUID().uuidString + ".webp")
+        defer { try? manager.removeItem(at: staged) }
+        guard pipeline(tools, svg: Data(wrapper.utf8), output: staged, size: (size.width, size.height), crop: nil, quality: thumbnailQuality),
+              manager.fileExists(atPath: staged.path) else { return false }
+        do {
+            if manager.fileExists(atPath: target.path) { _ = try manager.replaceItemAt(target, withItemAt: staged) }
+            else { try manager.moveItem(at: staged, to: target) }
+        } catch { return false }
+        return true
+    }
+
+    /// A rajzban a laplinkes előnézet-dobozok képcímeinek cseréje dobozonként: `images` kulcsa a cím és a bélyegkép mérete
+    /// (`linkThumbKey`), értéke a data URI. A doboz mérete a képelem `width` / `height` attribútumából (Rendering.swift
+    /// `nodeSVG`: a kép a dobozt tölti ki), így két, ugyanarra a lapra mutató, más arányú doboz más képet kap.
+    package static func replaceLinkThumbs(_ svg: String, images: [String: String]) -> String {
+        guard !images.isEmpty else { return svg }
+        let pattern = try! NSRegularExpression(pattern: #"href="(/api/preview/[^"]*\?fill=1)" x="[^"]*" y="[^"]*" width="([0-9.]+)" height="([0-9.]+)""#)
+        let source = svg as NSString
+        var output = "", position = 0
+        for match in pattern.matches(in: svg, range: NSRange(location: 0, length: source.length)) {
+            let href = source.substring(with: match.range(at: 1))
+            guard let width = Double(source.substring(with: match.range(at: 2))), let height = Double(source.substring(with: match.range(at: 3))),
+                  let data = images[linkThumbKey(href, thumbnailSize(width: width, height: height))] else { continue }
+            let hrefRange = NSRange(location: match.range(at: 1).location - 6, length: match.range(at: 1).length + 7)
+            output += source.substring(with: NSRange(location: position, length: hrefRange.location - position))
+            output += "href=\"" + data + "\""
+            position = hrefRange.location + hrefRange.length
+        }
+        guard position > 0 else { return svg }
+        return output + source.substring(from: position)
+    }
+
+    package static func linkThumbKey(_ href: String, _ size: (width: Int, height: Int)) -> String {
+        href + "|" + String(size.width) + "x" + String(size.height)
+    }
+
+    /// A két program csővel összekötve, legfeljebb 20 mp-ig; siker: mindkettő 0-s kilépési kóddal. `size`: a rajz mérete;
+    /// `crop`: a WebP-be kerülő rész (nil: az egész).
+    private static func pipeline(_ tools: (rsvg: String, cwebp: String), svg: Data, output: URL,
+                                 size: (Int, Int) = (width + 2 * margin, height + 2 * margin),
+                                 crop: (x: Int, y: Int, width: Int, height: Int)? = (margin, margin, width, height),
+                                 quality: Int = quality) -> Bool {
         let render = Process(), encode = Process()
         render.executableURL = URL(fileURLWithPath: tools.rsvg)
         // `--unlimited`: a burkoló SVG a forrást data URI-ként viszi; 10 MB fölött (beágyazott képekkel teli előnézet) a
         // librsvg XML-korlátja miatt a konvertálás különben meghiúsul.
-        render.arguments = ["--unlimited", "-w", String(width + 2 * margin), "-h", String(height + 2 * margin), "-f", "png"]
+        render.arguments = ["--unlimited", "-w", String(size.0), "-h", String(size.1), "-f", "png"]
         encode.executableURL = URL(fileURLWithPath: tools.cwebp)
-        encode.arguments = ["-quiet", "-q", String(quality), "-m", "4", "-crop", String(margin), String(margin), String(width), String(height),
-                            "-o", output.path, "--", "-"]
+        encode.arguments = ["-quiet", "-q", String(quality), "-m", "4"]
+            + (crop.map { ["-crop", String($0.x), String($0.y), String($0.width), String($0.height)] } ?? [])
+            + ["-o", output.path, "--", "-"]
         let input = Pipe(), between = Pipe()
         render.standardInput = input
         render.standardOutput = between

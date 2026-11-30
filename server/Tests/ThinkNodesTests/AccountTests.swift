@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+import VaporTesting
+@testable import ThinkCore
+@testable import ThinkNodes
+
+// Felhasználónevek (nagybetű, legfeljebb 12 karakter) és a Fiókom oldal (saját avatar, szín, jelszó).
+
+@Test func userNamesAllowCapitalsUpToTwelveCharacters() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-names-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let hash = try Bcrypt.hash("titkos-jelszo")
+    try store.setUser(name: "admin", role: .admin, passwordHash: hash)
+    try store.setUser(name: "Gabor-Kis12", role: .editor, passwordHash: hash)
+    #expect(try store.user(named: "Gabor-Kis12") != nil)
+    // 13 karakter, ékezet, szóköz: nem lehet új név.
+    #expect(throws: Abort.self) { try store.setUser(name: "Abcdefghijklm", role: .editor, passwordHash: hash) }
+    #expect(throws: Abort.self) { try store.setUser(name: "Gábor", role: .editor, passwordHash: hash) }
+    #expect(throws: Abort.self) { try store.setUser(name: "Kis Anna", role: .editor, passwordHash: hash) }
+    // Kis- és nagybetűtől függetlenül egyedi.
+    #expect(throws: Abort.self) { try store.setUser(name: "gabor-kis12", role: .editor, passwordHash: hash) }
+    #expect(throws: Abort.self) { try store.setUser(name: "ADMIN", role: .editor, passwordHash: hash) }
+    // A bejelentkezés kis- és nagybetűtől függetlenül megtalálja a fiókot; pontos egyezés nélkül csak kérésre.
+    #expect(try store.user(named: "gabor-kis12") == nil)
+    #expect(try store.user(named: "gabor-kis12", ignoringCase: true)?.name == "Gabor-Kis12")
+}
+
+@Test func accountPageChangesOwnPasswordAvatarAndColor() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-account-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        #expect(try await get(browser, "/account").status == .seeOther)
+
+        // Belépés kisbetűs névvel: a tárolt (nagybetűs) fiók nyílik.
+        let loginPage = try await get(browser, "/login")
+        let sessionCookie = try cookie(loginPage)
+        let loginToken = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": sessionCookie]) { request in
+            try request.content.encode(Credentials(name: "anna", password: "anna-jelszava", csrf: loginToken), as: .urlEncodedForm)
+        }
+        #expect(signedIn.status == .seeOther)
+        let session = try cookie(signedIn)
+        let page = try await get(browser, "/account", headers: ["Cookie": session])
+        #expect(page.status == .ok)
+        #expect(page.body.string.contains("<h1>Fiókom</h1>"))
+        #expect(page.body.string.contains("href=\"/account\""))
+        let csrf = try attribute("name=\"csrf\" value=\"", in: page.body.string)
+
+        struct Avatar: Content { var avatar: Int; var csrf: String }
+        let avatar = try await browser.sendRequest(.POST, "/account/avatar", headers: ["Cookie": session]) { request in
+            try request.content.encode(Avatar(avatar: 7, csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(avatar.status == .seeOther)
+        #expect(try store.user(named: "Anna")?.avatar == 7)
+
+        struct Color: Content { var color: String; var csrf: String }
+        let color = try await browser.sendRequest(.POST, "/account/color", headers: ["Cookie": session]) { request in
+            try request.content.encode(Color(color: "#12AB34", csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(color.status == .seeOther)
+        #expect(try store.settings().preferences?["Anna"]?.color == "#12ab34")
+
+        struct Password: Content { var current: String; var password: String; var confirm: String; var csrf: String }
+        func change(_ current: String, _ password: String, _ confirm: String, cookie: String) async throws -> TestingHTTPResponse {
+            try await browser.sendRequest(.POST, "/account/password", headers: ["Cookie": cookie]) { request in
+                try request.content.encode(Password(current: current, password: password, confirm: confirm, csrf: csrf), as: .urlEncodedForm)
+            }
+        }
+        // Hibás jelenlegi jelszó, eltérő ismétlés, rövid jelszó: marad a régi.
+        #expect(try await change("rossz-jelszo", "uj-jelszo-123", "uj-jelszo-123", cookie: session).status == .forbidden)
+        #expect(try await change("anna-jelszava", "uj-jelszo-123", "uj-jelszo-124", cookie: session).status == .unprocessableEntity)
+        #expect(try await change("anna-jelszava", "rovid", "rovid", cookie: session).status == .unprocessableEntity)
+        let changed = try await change("anna-jelszava", "uj-jelszo-123", "uj-jelszo-123", cookie: session)
+        #expect(changed.status == .seeOther)
+        let stored = try #require(try store.user(named: "Anna"))
+        #expect(try Bcrypt.verify("uj-jelszo-123", created: stored.passwordHash))
+        // A saját munkamenet él tovább (új sütivel).
+        let renewed = try cookie(changed)
+        #expect(try await get(browser, "/account", headers: ["Cookie": renewed]).status == .ok)
+        // A régi munkamenet kilépett.
+        #expect(try await get(browser, "/account", headers: ["Cookie": session]).status == .seeOther)
+    }
+}
+
+@Test func editorManagerWorksWithPlainForms() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-editors-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "Owner", role: .editor, passwordHash: try Bcrypt.hash("owner-jelszava"))
+    try store.setUser(name: "Bea", role: .editor, passwordHash: "unused")
+    try store.setUser(name: "Cili", role: .editor, passwordHash: "unused")
+    try store.setUser(name: "Vendeg", role: .guest, passwordHash: "unused")
+    let owner = try #require(try store.user(named: "Owner"))
+    _ = try store.open(try WorksheetPath(["proj"]), user: owner)
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let loginPage = try await get(browser, "/login")
+        let loginToken = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
+            try request.content.encode(Credentials(name: "Owner", password: "owner-jelszava", csrf: loginToken), as: .urlEncodedForm)
+        }
+        let session = try cookie(signedIn)
+        // A panel szkript nélkül: űrlapok a fiókokkal; alapból csukva, `?editors=1`-gyel nyitva.
+        let closed = try await get(browser, "/proj", headers: ["Cookie": session])
+        #expect(closed.body.string.contains("data-editor-manager>"))
+        #expect(closed.body.string.contains("aria-label=\"Hozzáadás · Bea\"") && closed.body.string.contains("aria-label=\"Hozzáadás · Cili\""))
+        #expect(!closed.body.string.contains("Hozzáadás · Vendeg") && !closed.body.string.contains("Hozzáadás · Owner"))
+        let csrf = try attribute("name=\"csrf\" value=\"", in: closed.body.string)
+
+        struct Change: Content { var name: String; var action: String; var csrf: String }
+        func send(_ name: String, _ action: String) async throws -> String {
+            let response = try await browser.sendRequest(.POST, "/api/editors/proj", headers: ["Cookie": session]) { request in
+                try request.content.encode(Change(name: name, action: action, csrf: csrf), as: .urlEncodedForm)
+            }
+            #expect(response.status == .seeOther)
+            return try #require(response.headers.first(name: .location))
+        }
+        // Egymás után két fiók; a visszairányítás nyitott panelre visz, az eredmény szövegével.
+        let first = try await send("Bea", "grant")
+        #expect(first.hasPrefix("/proj?editors=") && first.hasSuffix("#sitemap-editors"))
+        _ = try await send("Cili", "grant")
+        let reopened = try await get(browser, first, headers: ["Cookie": session])
+        #expect(reopened.body.string.contains("data-editor-manager open>"))
+        #expect(reopened.body.string.contains("Bea hozzáadva a szerkesztőkhöz"))
+        #expect(reopened.body.string.contains("aria-label=\"Eltávolítás · Bea\"") && reopened.body.string.contains("aria-label=\"Eltávolítás · Cili\""))
+        // Vendég szerepkör nem adható hozzá: hibaszöveg, a panel nyitva.
+        let failed = try await send("Vendeg", "grant")
+        #expect(try await get(browser, failed, headers: ["Cookie": session]).body.string.contains("a módosítás nem sikerült"))
+        _ = try await send("Bea", "revoke")
+        let after = try await get(browser, "/proj", headers: ["Cookie": session])
+        #expect(after.body.string.contains("aria-label=\"Hozzáadás · Bea\"") && after.body.string.contains("aria-label=\"Eltávolítás · Cili\""))
+        // Rossz CSRF: tiltva.
+        let forged = try await browser.sendRequest(.POST, "/api/editors/proj", headers: ["Cookie": session]) { request in
+            try request.content.encode(Change(name: "Bea", action: "grant", csrf: "hamis"), as: .urlEncodedForm)
+        }
+        #expect(forged.status == .forbidden)
+
+        // Admin oldal: a saját fiók Törlés gombja a helyén van, letiltva (a sorok egy rácsba esnek).
+        let adminLoginPage = try await get(browser, "/login")
+        let adminToken = try attribute("name=\"csrf\" value=\"", in: adminLoginPage.body.string)
+        let adminSignedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(adminLoginPage)]) { request in
+            try request.content.encode(Credentials(name: "admin", password: "titkos-jelszo", csrf: adminToken), as: .urlEncodedForm)
+        }
+        let adminPage = try await get(browser, "/admin", headers: ["Cookie": try cookie(adminSignedIn)])
+        #expect(adminPage.body.string.contains("disabled title=\"A saját fiókodat nem törölheted\""))
+        #expect(adminPage.body.string.contains("aria-label=\"Törlés · Owner\""))
+        #expect(adminPage.body.string.contains("class=\"admin-columns\""))
+    }
+}
