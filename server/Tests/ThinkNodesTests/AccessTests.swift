@@ -35,7 +35,8 @@ import VaporTesting
     #expect(try !listed(for: nil))
     try action("mode", "internal")
     #expect(try !listed(for: editor))
-    #expect(try !listed(for: creator))
+    // A rejtett projektet a főoldalon a létrehozója (és az admin) látja.
+    #expect(try listed(for: creator))
     #expect(throws: Abort.self) { try store.load(child, user: editor) }
     let subfolder = try WorksheetPath(["main", "subfolder"])
     let nested = try WorksheetPath(["main", "subfolder", "nested"])

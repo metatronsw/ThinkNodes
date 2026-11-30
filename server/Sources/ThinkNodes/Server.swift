@@ -655,7 +655,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                   <noscript><p>A szerkesztőhöz JavaScript szükséges.</p></noscript>
                 </main></div>
                 <script type="module" src="/text-editor.js?v=1"></script>
-                """)
+                """, footer: false)
         }
         let loading = local ? "Szerkesztő betöltése…" : "A szerkesztőhöz futtasd a teljes ./build.sh parancsot."
         let prefs = storedPrefs ?? UserPreferences()
@@ -667,7 +667,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
               <p class="editor-loading">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(viewAddress))">Megtekintés</a></noscript>
             </main></div>
-            """, scripts: local, updates: updates)
+            """, scripts: local, updates: updates, footer: false)
     }
 
     app.get("api", "worksheet", "**") { req async throws -> Response in
@@ -1236,6 +1236,27 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return redirect(back + encodeQuery("!" + form.name) + sheet + "#sitemap-editors")
         }
         return redirect(back + encodeQuery((form.action == "grant" ? "+" : "-") + form.name) + sheet + "#sitemap-editors")
+    }
+
+    // A Projekt beállítások gombjai űrlappal (oldaltérkép, szkript nélkül is): láthatóság, jelszó, zárolás, elrejtés,
+    // rögzítés – a projekt főlapján (a projekt szabálya). Utána vissza az oldaltérképre; hibánál `?settings=error`.
+    app.post("api", "document-form", ":project") { req async throws -> Response in
+        struct Form: Content { var action: String; var value: String?; var sheet: String?; var csrf: String }
+        let identity = try session(req, store: store)
+        let user = try identity.editor()
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        guard ["mode", "password", "freeze", "hide", "pin"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
+        let path = try store.sheetPath([raw])
+        let back = "/" + path.folderURL + (form.sheet.map { "?sheet=" + encodeQuery($0) } ?? "")
+        let operation = DocumentAction(scope: "project", action: form.action, value: form.action == "password" ? form.value ?? "" : form.value)
+        do {
+            _ = try await req.application.threadPool.runIfActive { try live.manage(path, operation: operation, user: user, unlocks: identity.unlocks) }
+        } catch let error as any AbortError where error.status != .internalServerError {
+            req.logger.notice("Project setting \(form.action) failed: \(error.reason)")
+            return redirect(back + (back.contains("?") ? "&" : "?") + "settings=error#sitemap-settings")
+        }
+        return redirect(back + "#sitemap-settings")
     }
 
     app.post("api", "media", "**") { req async throws -> [String: String] in
@@ -2152,8 +2173,11 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, identity: Se
     // A szerkesztők kezeléséhez (a projekt gyökerén, a meghívási joggal): a szerkesztő szerepkörű fiókok.
     let accounts = folder.parts.count == 1 && tree.listing.access.invitable
         ? try await req.application.threadPool.runIfActive { try store.allUsers().filter { $0.role == .editor }.map(\.name) } : []
+    // A lapokon használt fájlok (a letölthető fájlok közül a lapra nem tettek jelöléséhez).
+    let linked = tree.folders.contains(where: { !$0.files.isEmpty })
+        ? try await req.application.threadPool.runIfActive { store.linkedFiles(project: folder.parts[0]) } : []
     return sitemapPage(req, tree: tree, log: log, aspect: aspect, social: social, labels: labels, session: identity, updates: updates,
-                       editorAccounts: accounts)
+                       editorAccounts: accounts, linkedFiles: linked)
 }
 
 /// A lap leírása egy sorban, a markdown jelei nélkül (közösségi előnézet leírása).
@@ -2168,7 +2192,8 @@ private func sheetRelative(_ path: WorksheetPath, to folder: WorksheetPath) -> S
     (path.parts.dropFirst(folder.parts.count) + [path.sheet ?? path.name]).joined(separator: "/")
 }
 
-private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, aspect: Double?, social: SocialMeta? = nil, labels: [String] = [], session: SessionInfo, updates: PageUpdates.Subscription, editorAccounts: [String] = []) -> Response {
+private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, aspect: Double?, social: SocialMeta? = nil, labels: [String] = [], session: SessionInfo, updates: PageUpdates.Subscription, editorAccounts: [String] = [],
+                         linkedFiles: Set<String> = []) -> Response {
     let listing = tree.listing, folder = listing.folder, access = listing.access
     let base = "/" + folder.folderURL
     let mode = siteMode(req)
@@ -2210,16 +2235,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     func branch(_ node: FolderTree, root: Bool) -> String {
         let list = node.listing, url = list.folder.folderURL
         let sheets = list.sheets.isEmpty ? "" : "<ul class=\"tree-sheets\" data-current-sheet=\"\(url)\">\(list.sheets.map(card).joined())</ul>"
-        // A mappa prezentációi és fájljai (a fában csak a név; a részletek a letölthető fájlok között).
+        // A mappa prezentációi (a fában csak a név).
         let webItems: [String] = list.webs.map {
             "<li><a href=\"/\(url)/web/\(WorksheetPath.encodeSegment($0))/\" target=\"_blank\" rel=\"noopener\">\(uiIcon("website"))<span>\(escaped($0))</span></a></li>"
         }
-        let fileItems: [String] = list.files.prefix(100).map {
-            "<li><a href=\"/\(url)/\(WebPresentationRequest.encodeAsset($0.name))\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped($0.name))</span></a></li>"
-        }
-        let moreFiles: String = list.files.count > 100 ? "<li class=\"muted\">… és még \(list.files.count - 100) fájl</li>" : ""
-        let fileLabel = list.files.isEmpty ? "" : "<li class=\"tree-files-label muted\">Letölthető fájlok (\(list.files.count))</li>"
-        let webs: String = webItems.isEmpty && fileItems.isEmpty ? "" : "<ul class=\"worksheet-links tree-webs\">" + webItems.joined() + fileLabel + fileItems.joined() + moreFiles + "</ul>"
+        // A mappa fájljai itt nem szerepelnek (csak a jobb oldali letölthető fájlok között).
+        let webs: String = webItems.isEmpty ? "" : "<ul class=\"worksheet-links tree-webs\">" + webItems.joined() + "</ul>"
         let subfolders = node.children.map { branch($0, root: false) }.joined()
         if root {
             // A mappa kezelése: a mappa lapjai alatt, az almappák fölött.
@@ -2236,7 +2257,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         return """
             <details class="tree-folder" open>
               <summary><a href="/\(url)">\(uiIcon("folder"))<span>\(escaped(list.title ?? list.folder.name))</span></a> <small class="muted">\(count == 0 ? "nincs lap" : "\(count) lap")\(list.files.isEmpty ? "" : ", \(list.files.count) fájl")</small></summary>
-              <div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">\(list.files.isEmpty ? "Üres mappa." : "Csak fájlok: \(list.files.count) (lent, a letölthető fájlok között).")</p>" : inner)</div>
+              <div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">\(list.files.isEmpty ? "Üres mappa." : "Csak fájlok: \(list.files.count) (a letölthető fájlok között).")</p>" : inner)</div>
             </details>
             """
     }
@@ -2318,7 +2339,10 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
             // Egy sor: balra a név, utána a dátum és a méret, a végén az útvonal (a többi mappa fájljainál) – rácsban, így
             // az oszlopok soronként egy vonalba esnek.
             let pathCell = own ? "" : "<a class=\"file-path muted\" href=\"/\(url)\">\(escaped(place.isEmpty ? folder.name : place))/</a>"
-            let row = "<li><a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span></a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small>\(pathCell)</li>"
+            // Egyik lapon sincs rajta (nincs doboza, és nem előnézeti kép): jelölve.
+            let unlinked = !linkedFiles.contains(url + "/" + file.name)
+            let mark = unlinked ? "<span class=\"file-unlinked\" title=\"Egyik lapon sincs rajta\">nincs lapon</span>" : ""
+            let row = "<li\(unlinked ? " class=\"is-unlinked\"" : "")><a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span>\(mark)</a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small>\(pathCell)</li>"
             if own { ownRows.append(row) } else { otherRows.append(row) }
         }
     }
@@ -2345,15 +2369,26 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         let head = controls ? "<span class=\"setting-control\">\(button)</span>" : "<span class=\"setting-label\">\(label)</span>"
         return "<div class=\"setting-row\" role=\"listitem\">\(head)<span class=\"setting-state\">\(escaped(state))</span></div>"
     }
+    // A beállító gombok sima űrlapok (JavaScript nélkül is működnek; a szerver visszairányít ide); szkripttel a
+    // sitemap.js újratöltés nélkül küldi el őket, és csak az oldal részeit cseréli.
+    let settingsTarget = "/api/document-form/" + WorksheetPath.encodeSegment(folder.parts[0])
+    let sheetField = req.query[String.self, at: "sheet"].map { "<input type=\"hidden\" name=\"sheet\" value=\"\(escaped($0))\">" } ?? ""
     func action(_ label: String, _ action: String, _ value: String? = nil, icon: String) -> String {
-        "<button type=\"button\" class=\"button small\" data-document-action=\"\(action)\"\(value.map { " data-value=\"\($0)\"" } ?? "")>\(uiIcon(icon))\(label)</button>"
+        "<form method=\"post\" action=\"\(settingsTarget)\" class=\"setting-form\">\(csrfInput(token(req)))\(sheetField)<input type=\"hidden\" name=\"action\" value=\"\(action)\">\(value.map { "<input type=\"hidden\" name=\"value\" value=\"\(escaped($0))\">" } ?? "")<button type=\"submit\" class=\"button small\" data-document-action=\"\(action)\">\(uiIcon(icon))\(label)</button></form>"
     }
+    // Jelszó beállítása: lenyíló kis űrlap a jelszómezővel.
+    let passwordForm = """
+        <details class="setting-password"><summary class="button small" data-document-action="password">\(uiIcon("lock"))Jelszó beállítása</summary>\
+        <form method="post" action="\(settingsTarget)" class="setting-password-form">\(csrfInput(token(req)))\(sheetField)<input type="hidden" name="action" value="password">\
+        <input type="password" name="value" required maxlength="72" autocomplete="new-password" aria-label="Új jelszó" placeholder="Új jelszó">\
+        <button type="submit" class="button small primary">\(uiIcon("save"))Mentés</button></form></details>
+        """
     let isPublic = rule.guestReadable == true
     var rows = [
         setting("Láthatóság", isPublic ? "Nyilvános: belépés nélkül is olvasható" : "Belső: csak a tagok látják",
                 isPublic ? action("Belső mód", "mode", "internal", icon: "folder") : action("Nyilvános mód", "mode", "public", icon: "butterfly")),
         setting("Jelszó", access.protectedByPassword ? "Jelszóval védett" : "Nincs jelszó",
-                access.protectedByPassword ? action("Jelszó feloldása", "password", "", icon: "unlock") : action("Jelszó beállítása", "password", icon: "lock")),
+                access.protectedByPassword ? action("Jelszó feloldása", "password", "", icon: "unlock") : passwordForm),
         setting("Szerkesztés", access.frozen ? "Zárolva (csak a tulajdonos és az admin szerkeszthet)" : "Szabad",
                 action(access.frozen ? "Szerkesztés feloldása" : "Szerkesztés zárolása", "freeze", icon: "hand")),
         setting("Főoldalon", access.hidden ? "Rejtett a főoldalon" : "Látható a főoldalon",
@@ -2379,7 +2414,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         let owner = rule.owner
         let members = access.editorNames.filter { $0 != owner }
         let others = editorAccounts.filter { $0 != owner && !members.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let back = req.query[String.self, at: "sheet"].map { "<input type=\"hidden\" name=\"sheet\" value=\"\(escaped($0))\">" } ?? ""
+        let back = sheetField
         func row(_ name: String, member: Bool) -> String {
             let label = member ? "Eltávolítás" : "Hozzáadás"
             return """
@@ -2417,13 +2452,13 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     // A kártyák menüjének és a gomboknak a mappa (illetve a mutatott lap) adatai; a szerkesztők neve csak a kezelőnek megy ki.
     let document = "<a hidden data-current-document data-title=\"\(escaped(listing.title ?? current?.worksheet.title ?? folder.name))\" data-scope=\"\(atRoot ? "project" : "sheet")\" data-main=\"true\" \(access.manageable ? editorMembership(access) : "") \(menuState(access.sheetRule)) data-manage=\"\(access.manageable)\" href=\"/\(current?.path.url ?? folder.folderURL)\">Mappa</a>"
     let settingsSection = """
-        <section class="sitemap-section sitemap-settings" data-sitemap-settings>
+        <section class="sitemap-section sitemap-settings" id="sitemap-settings" data-sitemap-settings>
           <h2>Projekt beállítások</h2>
+          \(req.query[String.self, at: "settings"] == "error" ? "<p class=\"error\" role=\"alert\">A beállítás nem sikerült.</p>" : "")
           \(actions.isEmpty ? "" : "<div class=\"sitemap-actions\">\(actions.joined())</div>")
           <div class="setting-list\(controls ? " with-controls" : "")" role="list">\(rows.joined())</div>
           \(editorManager)
           \(download)
-          <noscript><p class="muted">A böngészés JavaScript nélkül is működik; a beállítások módosításához JavaScript kell.</p></noscript>
         </section>
         """
 
@@ -2431,7 +2466,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     let parentFolder = folder.parts.count > 1 ? "/" + folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=7"></script>
+        <script type="module" src="/sitemap.js?v=8"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)">
           \(document)
           <div class="viewer-heading"><h1>\(uiIcon("folder")) \(escaped(listing.title ?? folder.name))</h1></div>
@@ -3114,7 +3149,8 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     return htmlPage(title: "Beállítások", body: """
         \(siteHeader(user: user, csrf: csrf, showAdminLogout: true))
         <script type="module" src="/admin-avatars.js?v=2"></script>
-        <main class="shell admin-shell">
+        <script type="module" src="/inplace-forms.js?v=1"></script>
+        <main class="shell admin-shell" data-inplace=".admin-shell, .site-header .header-actions">
           <h1>Beállítások</h1>
           <div class="admin-columns">
           \(messagePanel)
@@ -3289,7 +3325,8 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
     }
     return htmlPage(title: "Fiókom", body: """
         \(siteHeader(user: user, csrf: csrf))
-        <main class="shell narrow account-page">
+        <script type="module" src="/inplace-forms.js?v=1"></script>
+        <main class="shell narrow account-page" data-inplace=".account-page, .site-header .account">
           <h1>Fiókom</h1>
           <p class="muted">Felhasználónév: <strong>\(escaped(user.name))</strong> · \(roles[user.role] ?? user.role.rawValue)\(user.google.map { " · Google-fiók: " + escaped($0) } ?? "")</p>
           \(message)

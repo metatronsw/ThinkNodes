@@ -281,7 +281,7 @@ final class TrackLive: @unchecked Sendable {
                 <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
                   <noscript>A naplóhoz JavaScript szükséges.</noscript>
                 </main>
-                <script type="module" src="/log.js?v=18"></script>
+                <script type="module" src="/log.js?v=19"></script>
                 """)
         }
 

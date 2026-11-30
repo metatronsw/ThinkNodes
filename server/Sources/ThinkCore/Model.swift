@@ -580,7 +580,8 @@ package final class WorksheetStore: @unchecked Sendable {
         return hashes
     }
 
-    /// Lapok listája a látható (nem rejtett, olvasható) lapokkal, mappa szerint, a főlap elöl:
+    /// Lapok listája a látható (nem rejtett, olvasható) lapokkal, mappa szerint, a főlap elöl (a főoldalon az admin és a
+    /// létrehozó a rejtett projekteket is kapja):
     /// - `parent` nélkül: minden lap (`rootsOnly`: csak a projektek főlapja);
     /// - `parent`-tel: a lap mappájának többi lapja és az almappák főlapja (`recursive`: az almappák minden lapja).
     package func list(user: User?, childrenOf parent: WorksheetPath? = nil, rootsOnly: Bool = false, recursive: Bool = false, unlocks: Set<String> = []) throws -> [(path: WorksheetPath, worksheet: Worksheet)] {
@@ -588,8 +589,12 @@ package final class WorksheetStore: @unchecked Sendable {
             var result: [(path: WorksheetPath, worksheet: Worksheet)] = []
             func add(_ folder: [String], _ names: [String]) {
                 for name in names {
-                    guard let path = try? namedSheetLocked(folder, name), let ctx = try? context(path),
-                          accessLocked(ctx, user: user, unlocks: unlocks).listed, let sheet = try? read(worksheetURL(path)) else { continue }
+                    guard let path = try? namedSheetLocked(folder, name), let ctx = try? context(path) else { continue }
+                    // A főoldalon (`rootsOnly`) a rejtett projektet az admin és a létrehozó (meghívási jog) is látja – a
+                    // kártyán a „Rejtett” jelvénnyel; másnak és máshol rejtett marad.
+                    let rights = accessLocked(ctx, user: user, unlocks: unlocks)
+                    guard rights.listed || (rootsOnly && rights.hidden && rights.readable && rights.invitable),
+                          let sheet = try? read(worksheetURL(path)) else { continue }
                     result.append((path, sheet))
                 }
             }
@@ -2139,6 +2144,29 @@ package final class WorksheetStore: @unchecked Sendable {
             guard let board = try? read(worksheetURL(sheet)) else { return nil }
             let ids = board.nodes.filter { targetLocked(of: $0, at: sheet) == target }.map(\.id)
             return ids.isEmpty ? nil : Usage(sheet: sheet.url, title: board.title, nodes: ids)
+        }
+    }
+
+    /// A projekt lapjain használt fájlok (`<mappa-URL>/<fájlnév>`): dobozként a vásznon, vagy a lap beállított előnézeti
+    /// képeként. Az oldaltérkép ezzel jelöli a letölthető fájlok közül azokat, amelyek egyik lapon sincsenek rajta.
+    package func linkedFiles(project: String) -> Set<String> {
+        lock.withLock {
+            var result = Set<String>(), media: [String: [String: String]] = [:]
+            func mediaFiles(_ owner: WorksheetPath) -> [String: String] {
+                if let known = media[owner.folderURL] { return known }
+                let found = (try? context(owner))?.local.mediaFiles ?? [:]
+                media[owner.folderURL] = found
+                return found
+            }
+            for sheet in projectSheetsLocked(project) {
+                guard let board = try? read(worksheetURL(sheet)) else { continue }
+                if let image = board.previewImage { result.insert(sheet.folderURL + "/" + image) }
+                for node in board.nodes {
+                    guard let file = node.file, !file.isCommon, let owner = file.sheet(from: sheet) else { continue }
+                    result.insert(owner.folderURL + "/" + (mediaFiles(owner)[file.asset] ?? file.asset))
+                }
+            }
+            return result
         }
     }
 

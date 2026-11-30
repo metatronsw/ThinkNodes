@@ -19,6 +19,14 @@ Jelölés – minden tétel ezzel kezdődik:
 * Főoldali rögzítés: ki rögzíthet – a projekt tagjai (most), vagy csak a létrehozó és az admin?
 - A felhasználónév megváltoztatása (most nincs: a név a projektek tulajdonos- és szerkesztőlistájának, a Log bejegyzéseinek és a beállításoknak a kulcsa; átnevezéshez mindet át kellene írni).
 
+# Szkript nélküli működés (felmérés: 2026-11-30)
+Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért újratöltés nélküli változatuk sem készült:
+* A Log oldal egésze (szkriptből rajzolódik); szkript nélküli, csak olvasható listanézet kellene-e?
+- Főoldal és oldaltérkép: Új projekt, Projekt importálása (.zip), Új munkalap, Új mappa (névadó ablak) – szkript nélkül sima űrlap lehetne.
+- Kártyák helyi menüje (átnevezés, főlap, lomtárba, rögzítés stb.): csak jobb klikkel; a projektszintű beállítások szkript nélkül az oldaltérkép Projekt beállításaiban elérhetők, a lapszintűek (átnevezés, főlap, lap lomtárba) nem.
+- Projekt letöltése (.zip): a gomb szkripttel indítja a csomagolást; szkript nélkül nincs letöltés.
+- A régi mappalista (`?list`) és lapoldal (`?viewer=static`) műveletei teljes újratöltéssel mennek – ezek kivezetésre várnak (oldaltérkép 3. lépés), nem alakítottam át őket.
+
 # Fejlesztőgép és szerver
 * A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.
 * A `daemon.sh` csere előtt indítsa-e el az új binárist egy másik porton, és csak válasz esetén cserélje az élőt (a fordítás sikere nem jelenti, hogy működik is).

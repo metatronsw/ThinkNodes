@@ -716,9 +716,11 @@ img.passive-preview { object-fit: contain; }
 .track-stats { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; margin-left: auto; color: var(--ink); }
 .track-stat { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .track-detail-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; }
+/* A megnyitott ticket alja: balra az adatok, jobbra a reakciók; a szöveg fölötte. */
+.track-detail > .track-detail-foot { justify-content: space-between; padding-top: 10px; border-top: 1px solid var(--line); }
+.track-detail > .track-detail-foot > .track-row-meta { margin-right: auto; }
+.track-detail > .track-detail-foot > .track-reactions { margin-left: auto; }
 /* Reakciók: saját szekció a bejegyzés adatai és a hozzászólások között. */
-.track-reaction-section { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; margin-bottom: 10px; }
-.track-reaction-section h3 { margin: 0; font-size: 1rem; color: var(--ink); }
 .track-detail-foot .track-reactions, .track-comment .track-reactions { justify-content: flex-end; }
 .track-row.is-unseen .track-row-title strong { font-weight: 800; }
 .track-row-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
@@ -2056,6 +2058,9 @@ svg text { text-rendering: geometricPrecision; }
 .file-grid .file-name:hover { text-decoration: none; }
 .file-grid .file-name:is(:hover, :focus-visible) > span { text-decoration: underline; }
 .file-grid .file-meta { font-size: .85rem; white-space: nowrap; }
+/* Egyik lapon sincs rajta: halványabb név, mellette kis jelzés. */
+.file-grid .is-unlinked .file-name > span { opacity: .75; }
+.file-unlinked { margin-left: 6px; padding: 1px 6px; border: 1px dashed var(--line-strong, #8a99ad); border-radius: 999px; font-size: .72rem; color: var(--muted); white-space: nowrap; }
 .file-grid .file-path { font-size: .9rem; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .file-grid .file-meta { white-space: normal; } }
 /* Projekt beállítások: soronként (kezelőnek) balra a gomb, utána a beállítás neve és az állapota – közös rácsban, így a
@@ -2065,6 +2070,15 @@ svg text { text-rendering: geometricPrecision; }
 .setting-row { display: contents; }
 .setting-control { display: flex; }
 .setting-control .button { flex: 1; justify-content: flex-start; }
+.setting-control > .setting-form { display: flex; flex: 1; margin: 0; }
+/* Jelszó beállítása: lenyíló kis űrlap a gomb alatt. */
+.setting-password { flex: 1; }
+.setting-password > summary { list-style: none; }
+.setting-password > summary::-webkit-details-marker { display: none; }
+.setting-password[open] > summary { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.setting-password-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.setting-password-form input { width: 12rem; }
+.setting-password-form .button { flex: none; }
 .setting-label { color: var(--muted); font-size: .9rem; }
 .tree-tools { margin: 1.2rem 0 1.2rem; }
 .tree-files-label { margin-top: .3rem; font-size: .85rem; }
@@ -2113,3 +2127,6 @@ p.editor-manager { margin-bottom: 0; }
 .name-dialog-status.is-error { color: #c4321f; }
 :root[data-display="dark"] .name-dialog-status.is-error { color: #ff8a80; }
 .name-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Lábléc a verziószámmal (Pages.swift htmlPage; a szerkesztőben nincs). */
+.site-footer { margin: 32px auto 20px; text-align: center; font-size: .75rem; color: var(--muted); letter-spacing: .02em; }

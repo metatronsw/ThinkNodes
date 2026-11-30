@@ -20,9 +20,22 @@ export function updateSection(current, incoming, selector) {
   });
 }
 
+// Azonnali frissítés (pl. egy menüművelet után): ugyanaz, mint egy élő változáskor – az oldal újra lekérve, a részei
+// helyben cserélve. `false`: az oldal nem figyel változásra (a hívó újratölt).
+let manualRefresh = null;
+export async function refreshPage() {
+  if (!manualRefresh) return false;
+  await manualRefresh();
+  return true;
+}
+
 export function watchPageUpdates(onChange) {
   const meta = document.querySelector('meta[name="thinknodes-updates"]');
   if (!meta?.dataset?.id) return;
+  manualRefresh = async () => {
+    const signal = new AbortController().signal;
+    await onChange(signal, await fetchPage(signal));
+  };
   let {id} = meta.dataset;
   let since = meta.content;
   let controller;

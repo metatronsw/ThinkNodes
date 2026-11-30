@@ -2,6 +2,7 @@
 // fokozatos javítás van – a jobb oldali megtekintő keret (`<noscript><iframe>`) helyén sima kép, az oldal részei
 // változáskor teljes újratöltés nélkül cserélődnek, és a kártyák helyi menüje (cards.js).
 import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
+import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js";
 
 let main = document.querySelector("#sitemap");
@@ -158,3 +159,11 @@ document.addEventListener("click", event => {
   openFolder(link.href, true);
 });
 window.addEventListener("popstate", () => openFolder(location.href, false));
+
+// A Projekt beállítások űrlapjai (beállító gombok, jelszó, Szerkesztők kezelése): JavaScript nélkül sima űrlapok (a
+// szerver ide irányít vissza); szkripttel újratöltés nélkül mennek, és a válaszoldalból az oldal részei cserélődnek.
+document.addEventListener("submit", event => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || event.defaultPrevented || !isPost(form) || !form.closest("#sitemap [data-sitemap-settings]")) return;
+  submitInPlace(event, page => adopt(page));
+});

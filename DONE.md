@@ -115,3 +115,9 @@
 - 2026-11-30 · Oldaltérkép: a beállító gombok mellett nincs külön címke; a létrehozó és a szerkesztők a Szerkesztők kezelése mellett, a projekt letöltése a szekció alján.
 - 2026-11-30 · Log: a fontos ticketek halványsárga hátterűek; az Állapot és a Rendezés választói ikonos gombsorok, csoportfelirattal.
 - 2026-11-30 · Döntés: a főoldali rögzítés közös marad (mindenki ugyanazt a sorrendet látja).
+- 2026-11-30 · Főoldal: a rejtett projektet az admin és a létrehozója is látja („Rejtett” jelvénnyel).
+- 2026-11-30 · Oldaltérkép: a fában nincs fájllista; a jobb oldali letölthető fájlok közül az egyik lapon sem szereplő fájl „nincs lapon” jelet kap.
+- 2026-11-30 · Log: a megnyitott ticket kártyáján felül a cím, alatta a tartalom, alul balra az adatok, jobbra a reakciók (a külön Reakciók szekció megszűnt).
+- 2026-11-30 · Verziószám a lapok láblécében (a szerkesztőben nem): `server/VERSION`, léptetés a `deploy/version.sh`-val; a „push” folyamata az AGENTS.md-ben.
+- 2026-11-30 · Újratöltés nélküli űrlapok szkripttel (szkript nélkül változatlanul működnek): oldaltérkép Projekt beállításai és Szerkesztők kezelése, admin oldal, Fiókom; a kártyamenü műveletei után az oldal helyben frissül.
+- 2026-11-30 · Oldaltérkép: a Projekt beállítások gombjai (láthatóság, jelszó, zárolás, elrejtés, rögzítés) szkript nélkül is működnek (űrlapok).

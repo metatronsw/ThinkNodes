@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-11-30 – Verziószám a láblécben, újratöltés nélküli űrlapok, rejtett projekt a létrehozónak, Log-kártya
+
+- A lapok láblécében a ThinkNodes verziószáma (a szerkesztőben nincs lábléc).
+- Oldaltérkép, Projekt beállítások: a gombok (láthatóság, jelszó, zárolás, elrejtés, rögzítés) JavaScript nélkül is működnek; a jelszó beállítása egy lenyíló kis űrlap.
+- Újratöltés nélkül (JavaScripttel; nélküle változatlanul): a Projekt beállítások és a Szerkesztők kezelése, az admin oldal és a Fiókom űrlapjai csak az érintett részt frissítik; a kártyák helyi menüjének műveletei után az oldal helyben frissül.
+- Főoldal: a rejtett projektet az admin és a létrehozója is látja („Rejtett” jelvénnyel).
+- Oldaltérkép: a fában nincs fájllista; a jobb oldali letölthető fájlok közül az egyik lapon sem szereplő fájl „nincs lapon” jelet kap.
+- Log: a megnyitott bejegyzés kártyáján felül a cím, alatta a tartalom, alul balra az adatok (szerző, idő, határidő), jobbra a reakciók; a külön Reakciók szekció megszűnt.
+
 ## 2026-11-30 – Fiókom oldal, felhasználónevek, szerkesztők kezelése, rögzítés a főoldalon, Log-szűrők, admin oldal
 
 - **Fiókom** (`/account`; a fejlécben az avatar és a név): a felhasználó maga állítja az avatarját, a színét és a jelszavát (a jelenlegi jelszóval; Google-fiókhoz kötött fióknál elhagyható). Jelszócsere után a többi eszközön újra be kell lépni.

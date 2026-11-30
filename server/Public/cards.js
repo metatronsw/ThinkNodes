@@ -1,5 +1,5 @@
 import {askName} from "./name-dialog.js";
-import {fetchPage, updateSection, watchPageUpdates} from "./page-updates.js";
+import {fetchPage, refreshPage, updateSection, watchPageUpdates} from "./page-updates.js";
 import {chooseZip, exportPackage, importPackage} from "./package.js";
 function updateCardColors() {
   const dark = document.documentElement.dataset.display === "dark";
@@ -62,7 +62,7 @@ async function change(card, action, value, scope = card.dataset.scope) {
     else if (action === "delete" && card.matches("[data-current-document]")) {
       // A projekt törlése után a főoldal; a lap törlése után a mappa (főlapja vagy listája).
       location.assign(scope === "project" ? "/" : pathOf(card).slice(0, pathOf(card).lastIndexOf("/")) || "/");
-    } else location.reload();
+    } else if (!(await refreshPage())) location.reload();  // az oldal részei helyben frissülnek (élő frissítés)
   } catch (error) { alert(error.message); }
 }
 
@@ -73,7 +73,7 @@ async function folderChange(card, action, value) {
       body: JSON.stringify({action, name: card.dataset.folderName, value})});
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(result.reason || "A művelet sikertelen.");
-    location.reload();
+    if (!(await refreshPage())) location.reload();
   } catch (error) { alert(error.message); }
 }
 
@@ -132,7 +132,7 @@ export function documentEntries(card) {
   );
   // Jelszót csak a projekt kaphat; az allapok és a .web prezentációk ezt öröklik.
   if (card.dataset.scope === "project") entries.push(
-    card.dataset.password === "true" ? ["Jelszár feloldása", () => change(card, "password", ""), "unlock"] : ["Jelszár beállítása", () => passwordDialog(card), "lock"],
+    card.dataset.password === "true" ? ["Jelszó feloldása", () => change(card, "password", ""), "unlock"] : ["Jelszó beállítása", () => passwordDialog(card), "lock"],
   );
   // Átnevezés: a megadott név a megjelenített név, a mappa- / fájlnév az ASCII alakja; a névadó ablak (name-dialog.js) a
   // jóváhagyás előtt jelzi, ha foglalt.
@@ -185,16 +185,6 @@ document.addEventListener("pointerdown", event => { if (menu && !menu.contains(e
 document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
 
 document.addEventListener("click", async event => {
-  // Projekt beállítások (oldaltérkép): ugyanazok a műveletek, mint a kártya helyi menüjében, a mappa / projekt dokumentumán.
-  const setting = event.target.closest("[data-document-action]");
-  if (setting) {
-    const card = document.querySelector("[data-current-document]");
-    if (!card) return;
-    const {documentAction: action, value} = setting.dataset;
-    if (action === "password" && value === undefined) passwordDialog(card);
-    else change(card, action, value);
-    return;
-  }
   const packageExport = event.target.closest("[data-package-export]");
   if (packageExport) {
     const card = document.querySelector("[data-current-document]");

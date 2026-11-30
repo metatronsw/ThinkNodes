@@ -675,14 +675,15 @@ function detailView() {
       element("span", {class: "track-status status-" + ticket.status, text: ticket.trashed ? "Lomtárban" : statuses[ticket.status]}),
       kindBadge(ticket.kind),
     ]),
-    element("div", {class: "track-row-meta"}, [person(ticket.author), element("time", {datetime: ticket.created, title: when(ticket.created), text: when(ticket.created)}),
-      dueBadge(ticket.due, ticket.status)]),
     header,
+    // Alul, mint a lista kis kártyáján: balra az adatok (szerző, idő, határidő), jobbra a reakciók.
+    element("footer", {class: "track-detail-foot"}, [
+      element("div", {class: "track-row-meta"}, [person(ticket.author), element("time", {datetime: ticket.created, title: when(ticket.created), text: when(ticket.created)}),
+        dueBadge(ticket.due, ticket.status)]),
+      ticket.trashed ? null : reactionBar(ticket.reactions, undefined, ticket.author),
+    ]),
   ]),
   metaEditor(ticket),
-  // Reakciók: saját szekció a hozzászólások fölött (nem a műveletgombok alatt).
-  ticket.trashed ? null : element("section", {class: "track-reaction-section panel", "aria-label": "Reakciók"}, [
-    element("h3", {text: "Reakciók"}), reactionBar(ticket.reactions, undefined, ticket.author)]),
   element("section", {class: "track-discussion"}, [
     element("h3", {text: ticket.comments.length ? ticket.comments.length + " hozzászólás" : "Hozzászólások"}),
     element("ol", {class: "track-comments-list"}, ticket.comments.map(comment => commentView(ticket, comment))),

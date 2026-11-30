@@ -27,6 +27,8 @@
 
 # Git commit sose tartalmazzon push -t, azt manuálisan kell, neked nincs rá jogod, csak lezárt feladatoknál kell vagy külön kisérleti branch létrehozása előtt! 
 
+# Ha azt mondom „push” (csak a main ág): 1. `server/deploy/version.sh` lépteti a verziót (1.4 → 1.5; a fő verziót csak én változtatom: `--major N`), 2. release build: `server/deploy/build.sh` – ha nem sikerül, megállsz és szólsz, 3. commit a verzióváltással („Verzió 1.5”), 4. `git push`. A verziószám a `server/VERSION` fájlban és a `server/Sources/ThinkCore/Version.swift`-ben van, a lapok láblécében látszik (a szerkesztőben nem). A verzióléptetés nem kerül a CHANGES.md-be.
+
 # Külső szerverre csak külön utasításra, engedéllyel csatlakozhatsz. 
 
 # File törlése minden esetben engedély köteles.
