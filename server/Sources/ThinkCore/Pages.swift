@@ -47,7 +47,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon.svg" type="image/svg+xml">
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-          <link rel="stylesheet" href="/app.css?v=117">
+          <link rel="stylesheet" href="/app.css?v=118">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -169,7 +169,7 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         <\(tag) class="\(navigationClass)"><div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
           <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
           \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=3"></script>\(logScript)
+        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=4"></script>\(logScript)
         """
 }
 

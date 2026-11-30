@@ -53,19 +53,35 @@ function fit(nav) {
 
 function watch(nav) {
   let queued = false;
+  const resize = new ResizeObserver(() => schedule()), mutation = new MutationObserver(() => schedule());
   const schedule = () => {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; fit(nav); });
+    requestAnimationFrame(() => {
+      queued = false;
+      // A lecserélt (az oldalból kikerült) fejléc figyelése megszűnik.
+      if (!nav.isConnected) { resize.disconnect(); mutation.disconnect(); window.removeEventListener("resize", schedule); return; }
+      fit(nav);
+    });
   };
-  new ResizeObserver(schedule).observe(nav.parentElement ?? nav);
-  new MutationObserver(schedule).observe(nav, {childList: true, subtree: true, characterData: true});
+  resize.observe(nav.parentElement ?? nav);
+  mutation.observe(nav, {childList: true, subtree: true, characterData: true});
   window.addEventListener("resize", schedule);
   document.fonts?.ready?.then(schedule);
   schedule();
 }
 
-document.querySelectorAll(".worksheet-nav, .site-header").forEach(watch);
+const watched = new WeakSet();
+function watchAll() {
+  for (const nav of document.querySelectorAll(".worksheet-nav, .site-header")) {
+    if (watched.has(nav)) continue;
+    watched.add(nav);
+    watch(nav);
+  }
+}
+watchAll();
+// Újratöltés nélküli oldalváltás (az oldaltérkép mappái között) után a fejléc új elem: azonnal az is tördelődik.
+new MutationObserver(watchAll).observe(document.body, {childList: true});
 
 // Kijelentkezéskor a böngészőben tárolt keresési előzmények törlődnek (CODEX F2): közös gépen, ugyanabban a
 // böngészőprofilban a következő felhasználó ne lássa, mit keresett az előző.

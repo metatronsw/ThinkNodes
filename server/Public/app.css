@@ -610,6 +610,8 @@ img.passive-preview { object-fit: contain; }
 .project-badges .log-badge { position: static; display: inline-block; margin-left: 4px; }
 /* Legfeljebb 256 betűméretnyi (rem; alapbetűnél 4096 CSS-képpont) széles, mint az oldaltérkép bal sávja. */
 .shell.track-page { width: calc(100% - 40px); max-width: 256rem; }
+/* A Log szkriptből rajzolódik: betöltés alatt is kitölti a képernyőt, így a lábléc nem villan fel fent. */
+.shell.track-page { min-height: calc(100vh - 8rem); }
 .track-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; }
 .track-header h1 { margin: 0; font-size: 1.6rem; }
 /* Fejsáv: a szám mellett a „Mind olvasott”; jobbra a kiegészítő eszközök, legszélén a fő művelet (Új bejegyzés). */
@@ -2053,6 +2055,9 @@ svg text { text-rendering: geometricPrecision; }
 .file-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); align-items: baseline; gap: 6px 1.6rem; }
 .file-grid.with-path { grid-template-columns: minmax(0, max-content) max-content max-content minmax(0, 1fr); }
 .file-grid > li { display: contents; }
+/* Csoportcím (a mutatott lap mappája, a többi mappa) a rács teljes szélességében. */
+.file-grid > li.file-group { display: block; grid-column: 1 / -1; }
+.file-grid > li.file-group-rule { margin-top: .6rem; padding-top: .2rem; border-top: 2px solid var(--line); }
 .file-grid .file-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .file-grid .file-name .ui-icon { flex: none; align-self: center; }
 .file-grid .file-name:hover { text-decoration: none; }

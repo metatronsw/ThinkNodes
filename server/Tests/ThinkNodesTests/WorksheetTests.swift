@@ -205,12 +205,11 @@ import VaporTesting
         let tampered = try await save(browser, path: path, worksheet: worksheet, session: outsider)
         #expect(tampered.status == .forbidden)
         // A meghívott szerkesztő nem kezelheti a szerkesztőket; a létrehozó és az admin igen.
-        #expect(try await get(browser, "/api/worksheet-users/" + project.url, headers: ["Cookie": shared.cookie]).status == .forbidden)
-        let accounts = try await get(browser, "/api/worksheet-users/" + project.url, headers: ["Cookie": admin.cookie])
-        #expect(accounts.status == .ok)
-        #expect(try accounts.content.decode([String].self).contains("shared"))
-        let blockedAccounts = try await get(browser, "/api/worksheet-users/\(path)", headers: ["Cookie": admin.cookie])
-        #expect(blockedAccounts.status == .forbidden)
+        // (Az oldaltérkép Szerkesztők kezelése panelje: csak a létrehozónak és az adminnak, a projekt gyökerén.)
+        #expect(!(try await get(browser, "/" + project.url, headers: ["Cookie": shared.cookie]).body.string.contains("data-editor-manager")))
+        let managed = try await get(browser, "/" + project.url, headers: ["Cookie": admin.cookie]).body.string
+        #expect(managed.contains("data-editor-manager") && managed.contains("· shared\""))
+        #expect(!(try await get(browser, "/\(path)", headers: ["Cookie": admin.cookie]).body.string.contains("data-editor-manager")))
 
         // A mappa oldaltérképe: jobb oldalon a főlap megtekintő módban (kép a szervertől; szkript nélkül a megtekintő keret).
         let map = try await get(browser, "/\(path)")

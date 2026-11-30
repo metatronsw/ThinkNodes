@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-11-30 – Javítások a hibalista átnézése után
+
+- A lap nélküli mappa fájljai is betöltődnek a rájuk hivatkozó dobozokban (eddig kiürültek, ha a mappa utolsó lapját törölték).
+- Az értelmezhetetlen cím (kódolatlan `{`, `"`, szóköz) „Hibás cím” oldalt ad (400) a főoldal helyett.
+- A főoldali projektkártya a projekt nevét mutatja (átnevezés után eddig a főlap címét).
+- A törlés megerősítése megmondja, mi kerül a lomtárba: az egész projekt, vagy csak a munkalap (a mappa és a fájlok maradnak).
+- Oldaltérkép: a letölthető fájlok két része (a mutatott lap mappája és a többi mappa) egy rácsban, egy vonalba eső oszlopokkal; mappaváltás után keskeny ablakban a fejléc azonnal tömörödik.
+
 ## 2026-11-30 – Verziószám a láblécben, újratöltés nélküli űrlapok, rejtett projekt a létrehozónak, Log-kártya
 
 - A lapok láblécében a ThinkNodes verziószáma (a szerkesztőben nincs lábléc).

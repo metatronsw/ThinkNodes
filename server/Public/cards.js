@@ -127,7 +127,14 @@ export function documentEntries(card) {
   entries.push(["Letöltés (.zip)", () => exportPackage({path: pathOf(card).slice(1), csrf: card.closest("[data-csrf]")?.dataset.csrf,
     protected: card.dataset.password === "true"}), "download"]);
   entries.push(
-    ["Törlés", () => { if (confirm("Lomtárba helyezed?")) change(card, "delete"); }, "trash"],
+    // A megerősítés megmondja, mi kerül a lomtárba: az egész projekt, vagy csak a lap (a mappa és a fájlok maradnak).
+    ["Törlés", () => {
+      const name = card.dataset.title || decodeURIComponent(pathOf(card).split("/").pop() || "");
+      const question = card.dataset.scope === "project"
+        ? "Lomtárba helyezed az egész projektet – minden mappájával, lapjával és fájljával: " + name + "?"
+        : "Lomtárba helyezed a munkalapot: " + name + "?\nA mappa és a fájlok megmaradnak.";
+      if (confirm(question)) change(card, "delete");
+    }, "trash"],
     [card.dataset.hidden === "true" ? "Megjelenítés" : "Elrejtés", () => change(card, "hide"), "eye"],
   );
   // Jelszót csak a projekt kaphat; az allapok és a .web prezentációk ezt öröklik.

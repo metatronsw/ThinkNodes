@@ -387,6 +387,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
     application.middleware = middlewares
     #endif
+    application.middleware.use(InvalidAddressMiddleware())
     application.middleware.use(ThinkNodesPublicFiles(directory: assets))
     let app = application.grouped(application.sessions.middleware)
     application.routes.defaultMaxBodySize = "16mb"
@@ -552,7 +553,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             try store.list(user: identity.user, rootsOnly: true, unlocks: identity.unlocks).map { item -> ProjectCard in
                 let access = try store.access(item.path, sheet: item.worksheet, user: identity.user, unlocks: identity.unlocks)
                 return ProjectCard(path: item.path, worksheet: item.worksheet, access: access,
-                                   count: access.readable ? try store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count : 0)
+                                   count: access.readable ? try store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count : 0,
+                                   title: store.folderTitles([item.path.parts[0]]).first.flatMap { $0 == item.path.parts[0] ? nil : $0 } ?? item.worksheet.title)
             }
         }
         // Lap nélküli projekt (csak fájlok, almappák): mappakártya, a mappalistát nyitja.
@@ -680,18 +682,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // A lap mappája (egy mappában több lap lehet): a szerkesztő ebből számolja egy áthúzott fájldoboz forrását.
         response.headers.replaceOrAdd(name: "X-ThinkNodes-Folder", value: path.folderURL)
         return response
-    }
-
-    app.get("api", "worksheet-users", "**") { req async throws -> [String] in
-        let identity = try session(req, store: store)
-        let user = try identity.editor()
-        let path = try await store.sheetPath(req)
-        return try await req.application.threadPool.runIfActive {
-            guard path.parts.count == 1 else { throw Abort(.forbidden) }
-            let worksheet = try store.load(path, user: user, unlocks: identity.unlocks)
-            guard try store.access(path, sheet: worksheet, user: user, unlocks: identity.unlocks).invitable else { throw Abort(.forbidden) }
-            return try store.allUsers().filter { $0.role == .editor }.map(\.name)
-        }
     }
 
     application.webSocket("api", "motion", "**", maxFrameSize: 512) { req, socket in
@@ -1892,6 +1882,23 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
 }
 
+/// Értelmezhetetlen cím (pl. kódolatlan `{`, `"` a lekérdezésben: `/edit/lap?tnPerf={"renderer":"dom"}`): a Vapor ilyenkor
+/// üres címet kap, és a főoldalt adná 200-zal. Helyette 400 és egy rövid hibaoldal (a kódolt cím működik).
+private struct InvalidAddressMiddleware: AsyncMiddleware {
+    func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
+        guard request.url.string.isEmpty else { return try await next.respond(to: request) }
+        let page = htmlPage(title: "Hibás cím", body: """
+            <main class="shell narrow" data-page-status="bad-address">
+              <h1>Hibás cím</h1>
+              <p>A cím olyan karaktert tartalmaz, amelyet kódolni kell (pl. <code>{</code>, <code>"</code>, szóköz). Másold be újra a címet, vagy kezdd a főoldalról.</p>
+              <p><a href="/">Vissza a főoldalra</a></p>
+            </main>
+            """)
+        page.status = .badRequest
+        return page
+    }
+}
+
 private struct ThinkNodesPublicFiles: AsyncMiddleware {
     let files: FileMiddleware
 
@@ -2338,7 +2345,8 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
             let own = url == ownFolder
             // Egy sor: balra a név, utána a dátum és a méret, a végén az útvonal (a többi mappa fájljainál) – rácsban, így
             // az oszlopok soronként egy vonalba esnek.
-            let pathCell = own ? "" : "<a class=\"file-path muted\" href=\"/\(url)\">\(escaped(place.isEmpty ? folder.name : place))/</a>"
+            // A saját mappa soraiban üres útvonal-cella: a két rész egy rácsban van, az oszlopok egy vonalba esnek.
+            let pathCell = own ? "<span class=\"file-path\"></span>" : "<a class=\"file-path muted\" href=\"/\(url)\">\(escaped(place.isEmpty ? folder.name : place))/</a>"
             // Egyik lapon sincs rajta (nincs doboza, és nem előnézeti kép): jelölve.
             let unlinked = !linkedFiles.contains(url + "/" + file.name)
             let mark = unlinked ? "<span class=\"file-unlinked\" title=\"Egyik lapon sincs rajta\">nincs lapon</span>" : ""
@@ -2352,9 +2360,11 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     let filesSection = """
         <section class="sitemap-section sitemap-files" data-sitemap-files>
           <h2>Letölthető fájlok <small class="muted">\(fileCount)</small></h2>
-          <h3>\(uiIcon("folder"))\(escaped(ownName)) <small class="muted">\(ownRows.count)</small></h3>
-          \(ownRows.isEmpty ? "<p class=\"muted\">Ebben a mappában nincs fájl.</p>" : "<ul class=\"file-grid\">\(ownRows.joined())</ul>")
-          \(otherRows.isEmpty ? "" : "<hr class=\"sitemap-rule\"><h3>A többi mappa fájljai <small class=\"muted\">\(otherRows.count)</small></h3><ul class=\"file-grid with-path\">\(otherRows.joined())</ul>")\(filesMore)
+          <ul class="file-grid with-path">
+            <li class="file-group"><h3>\(uiIcon("folder"))\(escaped(ownName)) <small class="muted">\(ownRows.count)</small></h3></li>
+            \(ownRows.isEmpty ? "<li class=\"file-group muted\">Ebben a mappában nincs fájl.</li>" : ownRows.joined())
+            \(otherRows.isEmpty ? "" : "<li class=\"file-group file-group-rule\"><h3>A többi mappa fájljai <small class=\"muted\">\(otherRows.count)</small></h3></li>" + otherRows.joined())
+          </ul>\(filesMore)
         </section>
         """
 
@@ -2532,6 +2542,8 @@ private struct ProjectCard: Sendable {
     let worksheet: Worksheet
     let access: DocumentAccess
     let count: Int
+    /// A projekt megjelenített neve (a mappa `title`-je); átnevezés után eltérhet a főlap címétől.
+    let title: String
 }
 
 private func menuState(_ rule: DocumentPolicy) -> String {
@@ -2575,9 +2587,9 @@ private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, a
     let cards = items.map { item in
         let count = item.count
         return """
-        <a class="project-card panel layers-\(min(count, 2))" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" data-color-light="\(escaped(item.worksheet.resolvedBackground(mode: "light")))" data-color-dark="\(escaped(item.worksheet.resolvedBackground(mode: "dark")))" data-revision="\(item.worksheet.revision)" href="/\(item.path.folderURL)">
+        <a class="project-card panel layers-\(min(count, 2))" data-scope="project" data-title="\(escaped(item.title))" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" data-color-light="\(escaped(item.worksheet.resolvedBackground(mode: "light")))" data-color-dark="\(escaped(item.worksheet.resolvedBackground(mode: "dark")))" data-revision="\(item.worksheet.revision)" href="/\(item.path.folderURL)">
           \(item.access.readable ? "<img class=\"project-background\(raster ? " is-raster" : "")\" loading=\"lazy\" alt=\"\" width=\"\(PreviewRaster.width)\" height=\"\(PreviewRaster.height)\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\(raster ? "&amp;format=webp" : "")\">" : "")
-          <div class="project-summary"><h2>\(escaped(item.worksheet.title))</h2>
+          <div class="project-summary"><h2>\(escaped(item.title))</h2>
           <span class="muted">/\(escaped(item.path.parts.joined(separator: "/")))</span> · \(count + 1) munkalap\(credits(item.worksheet, item.access))<div class="project-badges">\(projectBadges(item.access))\(session.user != nil && item.access.readable ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(item.path.parts[0]))\" hidden></span>" : "")</div></div>
         </a>
         """

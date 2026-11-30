@@ -118,3 +118,38 @@ import VaporTesting
         #expect(map.contains("<li><a class=\"file-name\" href=\"/rejtett/lapon.txt\""))
     }
 }
+
+@Test func badAddressesAndSheetlessFolderFiles() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-bugs-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = "titkos-jelszo"
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    _ = try store.open(try WorksheetPath(["proj"]), user: admin)
+    // Lap nélküli almappa egy fájllal: a fájl a mappa jogával betölthető (a rá hivatkozó dobozok nem ürülnek ki).
+    let bare = root.appendingPathComponent("proj/csak_fajl")
+    try FileManager.default.createDirectory(at: bare, withIntermediateDirectories: true)
+    try Data("tartalom".utf8).write(to: bare.appendingPathComponent("adat.txt"))
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let loginPage = try await get(browser, "/login")
+        let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
+            try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
+        }
+        let session = try cookie(signedIn)
+        let file = try await get(browser, "/api/attachment/proj/csak_fajl?name=adat.txt", headers: ["Cookie": session])
+        #expect(file.status == .ok && file.body.string == "tartalom")
+        #expect(try await get(browser, "/api/attachment/proj/nincs_ilyen?name=adat.txt", headers: ["Cookie": session]).status == .notFound)
+        // Értelmezhetetlen cím (kódolatlan kapcsos zárójel): 400, nem a főoldal. Ahol a Foundation magától kódolja, ott a lap jön.
+        let raw = #"/edit/proj?tnPerf={"renderer":"dom"}"#
+        let bad = try await get(browser, raw, headers: ["Cookie": session])
+        if URL(string: raw) == nil {
+            #expect(bad.status == .badRequest && bad.body.string.contains("Hibás cím"))
+        } else {
+            #expect(bad.status != .badRequest)
+        }
+    }
+}

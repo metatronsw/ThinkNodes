@@ -2488,7 +2488,12 @@ package final class WorksheetStore: @unchecked Sendable {
         try lock.withLock {
             let url = try worksheetURL(path)
             let ctx = try context(path)
-            _ = try read(worksheetURL(path))
+            // A jogot a mappa adja, a lapnak nem kell léteznie: a lap nélküli mappa fájljai is betölthetők (a máshonnan rá
+            // hivatkozó dobozok nem ürülnek ki, ha a mappa utolsó lapját törlik).
+            var isDirectory: ObjCBool = false
+            guard files.fileExists(atPath: url.deletingLastPathComponent().path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                throw Abort(.notFound)
+            }
             if let name, isPublic(name, metadata: ctx.local) {
                 // Publikus fájl: bárki letöltheti, bejelentkezés és jelszó nélkül is.
                 return try attachments(at: url, named: name, metadata: ctx.local)

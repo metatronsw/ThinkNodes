@@ -7,46 +7,24 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Design és felhasználók (2026-11-30)
 - A Fiókom oldal (`/account`) űrlapjai (avatar, szín, jelszócsere) csak Swift-tesztekkel vannak ellenőrizve; böngészőben csak a tesztmódos (tárolt fiók nélküli) változata látszott. Valódi fiókkal szemmel nézendő, világos és sötét módban.
-- A régi, 12 karakternél hosszabb vagy kisbetűs nevek érvényesek maradnak; a csak kis- és nagybetűben eltérő régi nevek (ha volnának) közül a bejelentkezés a pontos egyezést választja, ennek híján az elsőt.
-- Az oldaltérkép letölthető fájljainál a „saját mappa” és „a többi mappa” két külön rács: a dátum- és méretoszlopok a két rész között nem feltétlenül esnek egy vonalba.
-- A `account` szó mostantól foglalt projektnév (a `/account` oldal miatt); egy ilyen nevű meglévő projekt címe a Fiókom oldalt nyitná (helyben nincs ilyen).
-- A Szerkesztők kezelése panel (oldaltérkép) űrlapküldéssel működik: minden hozzáadás / eltávolítás teljes oldalbetöltés (a panelhez görget). A régi `/api/worksheet-users` végpont megmaradt (a kliens már nem használja).
-- Laplink bélyegképe: a doboz arányára vágva készül, arány-sávonként (kb. 9%-os lépés) egy változat céllaponként; a sávon belüli kis eltérésnél a kivágás néhány százalékkal eltérhet a szerkesztőétől. Az elavult (a céllapnál régebbi) változatok a következő bélyegkép készítésekor törlődnek, a még friss, de már nem használt arányok képei megmaradnak a céllap következő változásáig.
 - Laplink bélyegképe: ha a céllapnak beállított előnézeti képe van, és csak a képfájl cserélődik (a lap nem), a bélyegkép a céllap következő mentéséig a régi marad.
-- Laplink bélyegképe: az előnézet gyorsítótára akkor is újraépül, ha egy céllap változott – sűrűn szerkesztett céllapnál a hivatkozó lap képe gyakran készül újra (kérésenként legfeljebb 8 új bélyegkép). Másik projekt (nem nyilvános) céllapjának képe az előnézetbe nem kerül, csak a letöltött SVG-be (a kérő jogával).
 - A lapra nem tett fájl jelölése (oldaltérkép) a projekt minden lapját beolvassa (a gyorsítótárból); nagy projektnél a mappaoldal készítési ideje nincs megmérve. A más projektből (abszolút linkkel) használt fájl „nincs lapon” jelet kap; a szöveges laplinkek (`@/…`, URL-ek a dobozok szövegében) nem számítanak használatnak.
-- A rejtett projekt a főoldalon az adminnak és a létrehozónak látszik („Rejtett” jelvénnyel); a projekt más tagjainak nem. Az oldaltérkép fájában a rejtés változatlanul mindenkire érvényes; a főoldali Log-jelvény számlálója az adminnak és a létrehozónak a rejtett projektet is számolja.
-- Újratöltés nélküli űrlapok (`inplace-forms.js`): a szerver hibája (JSON) szkripttel felugró üzenetként jelenik meg, szkript nélkül a böngésző a nyers hibaszöveget mutatja. Szkript nélkül böngészőben nincs kipróbálva (csak Swift-tesztekkel: az űrlapok és az átirányítások); szkripttel Chrome-ban: oldaltérkép (rögzítés, Szerkesztők kezelése), admin (Hozzáférés mentése), főoldali kártyamenü. A Fiókom oldal űrlapjai szkripttel csak valódi fiókkal próbálhatók (tesztmódban nincs fiók).
-- Az oldaltérkép „Jelszó beállítása” lenyíló kis űrlapja és a többi új beállító űrlap böngészőben csak a rögzítésnél van kipróbálva.
-- A Log szűrőgombjainak és a fontos ticketek halványsárga hátterének kinézete Chrome-ban világos és sötét módban ellenőrizve; Safariban nem.
-- Az oldaltérkép lapváltása eltérő szerkezetnél (megtekintő keret megjelenik / eltűnik, leírás megjelenik / eltűnik) is helyben cserél; böngészőben csak az azonos szerkezetű váltás van kipróbálva.
+- Újratöltés nélküli űrlapok (`inplace-forms.js`): a szerver hibája (JSON) szkripttel felugró üzenetként jelenik meg, szkript nélkül a böngésző a nyers hibaszöveget mutatja. Szkript nélkül böngészőben nincs kipróbálva (csak Swift-tesztekkel: az űrlapok és az átirányítások); szkripttel Chrome-ban: oldaltérkép (rögzítés, zárolás, jelszó-űrlap, Szerkesztők kezelése, lapváltás eltérő szerkezetnél), admin (Hozzáférés mentése), főoldali kártyamenü. A Fiókom oldal űrlapjai szkripttel csak valódi fiókkal próbálhatók (tesztmódban nincs fiók).
++ A Log szűrőgombjainak és a fontos ticketek halványsárga hátterének kinézete Chrome-ban világos és sötét módban ellenőrizve; Safariban szemmel nézendő.
 - Az admin oldal két sávja és a felhasználók új sorelrendezése Chrome-ban 1440 és 375 px-en szemmel ellenőrizve; tesztmódban (a saját fiók nincs a listában), így a letiltott saját Törlés gomb csak Swift-tesztben látszott.
 
 ### Oldaltérkép, 1. lépés (2026-11-30, `sitemap` ág)
 - A névátállítás a dobozok laplinkjeit frissíti, a Log bejegyzéseinek munkalap-hivatkozásait (`@/lap/allap`) és a mappák fájljainak nevét nem (a régi címek átirányítása miatt a Log hivatkozásai működnek, amíg nincs ütköző új név). A régi címek átirányítása csak akkor lép életbe, ha a régi cím nem létezik – macOS-en (kis- és nagybetűt nem megkülönböztető fájlrendszer) a csak kisbetűsre változott név régi címe átirányítás nélkül is megnyílik, Linuxon átirányít.
-- A főoldali Log-postafiók (`.log-inbox`) a régi projektnévvel tárolt számlálókat a következő csatlakozáskor dobja el; addig a régi név jelvénye nem látszik.
 - A régi mappalista (`?list`) „Új mappanév” átnevezése még egyszerű kérdéssel megy (névellenőrzés nélkül; a szerver ott is ASCII nevet képez, foglaltnál hibát ad).
-- A lap átnevezése a lap címét is átírja (új revízióval); ha közben valaki szerkeszti, a közös szerkesztés a műveletkor lezárja a kapcsolatát (eddig is így volt az átnevezésnél).
-- A főoldali projektkártya a projekt főlapjának címét mutatja, nem a projekt megjelenített nevét (`title`); a kettő létrehozáskor azonos, átnevezés után eltérhet.
-- Az oldaltérkép újratöltés nélküli mappaváltásánál a fejléc elemei cserélődnek; a fejléc tördelése (`header-fit.js`, keskeny ablakban rövidített útvonal) az új fejlécre csak a következő ablakméretezéskor fut le – keskeny ablakban szemmel nézendő.
 - A csomópont címkéjének javítása és a lapléptető csak JS-tesztekkel és Chrome-ban géppel (a lapléptető) van ellenőrizve; a címke gépelését böngészőben kézzel nem próbáltam.
-- A Projekt beállítások gombjai (nyilvános / belső mód, jelszó, zárolás, elrejtés) a kártyamenü meglévő műveleteit hívják; böngészőben csak a megjelenésük van ellenőrizve, a kattintásuk nem (a műveletek maguk a régi menüből működtek).
 - A Log gombja a fejlécből kikerült, így a szerkesztőből és a régi lapoldalról a Log közvetlenül nem érhető el (csak az oldaltérképről, a főoldali kártya jelvényéről és a címből). A főoldal élő Log-összesítője (`data-log-total`) is megszűnt; a projektkártyák jelvénye marad.
-- A Log oldal részletnézetében keskeny jobb sávnál a „Kezelés” csoport (Szerkesztés, Lomtárba) új sorba törik.
-- A főoldal új kártyaárnyéka világos és sötét módban csak a stílusban van ellenőrizve: a próbaszkript a főoldal megnyitásánál elakadt (a főoldal maga válaszol, 200), képernyőkép nem készült. Az oldaltérképen a Log-kártya árnyéka és kiemelése géppel ellenőrizve.
-- A megtekintő keret méretaránya szkript nélkül a lap előnézet-gyorsítótárából jön (ha még nincs, 16 : 10, amíg az előnézet el nem készül); a nagyon keskeny / magas rajzok aránya 1 : 3 és 3 : 1 közé van szorítva, hogy a keret ne legyen extrém magas.
 - A régi `/api/sheet` és `/api/subworksheet` végpont megmaradt (régi kliensek, tesztek): ezek nem tisztítják a nevet. Az átnevezés (lap, mappa, projekt) sem tisztít.
 + A közösségi előnézet valódi Facebook / LinkedIn / X megosztással nincs kipróbálva (helyben nem érhetők el a lapok); élesítés után a Facebook „Sharing Debugger”-ével nézendő meg. A kép címe a kérés `Host` fejlécéből és a TLS / `X-Forwarded-Proto` alapján készül: fordított proxy mögött a proxynak ezeket tovább kell adnia.
-- A közösségi kép (`.<lap>.social.png`) az első kéréskor készül (`rsvg-convert`, néhány száz ms); a librsvg a dobozok HTML-tartalmát (táblázat, szövegfájl) nem rajzolja ki. A főoldal fix képének felirata a gép betűjével készült (`Public/social.svg` → `social.png`).
-- A `favicon.ico` valójában PNG (a böngészők elfogadják); valódi ICO-hoz nincs eszköz a gépen.
 + Safariban szemmel nézendő: az oldaltérkép elrendezése, a fa összecsukása, és kikapcsolt JavaScripttel a megtekintő keret – a visszatartott frissítés alatt látszik-e a kép villanás nélkül, és mutat-e a lapfül közben betöltésjelzőt (Chrome-ban géppel ellenőrizve: a kép 6 mp-nél is látszik; a betöltésjelző nincs ellenőrizve). Ha zavaró: időzített frissítés (30 mp) a terv 4. pontja szerint.
 - Vendégként (belépés nélkül, publikus és zárt projekten) az oldaltérkép csak tesztekkel van ellenőrizve, böngészőben nem (a helyi próba tesztmódban futott, ahol mindenki admin).
 - A lap rajzának `ETag`-je a lap revíziójából, a módból és a szerver indulásából áll: ha a rajz a revízió változása nélkül változik (pl. egy fájl cseréje a mappában, amelyet a lap mutat), a böngésző a régi képet tartja a szerver újraindításáig vagy a lap következő mentéséig.
 - Az oldaltérkép változásfigyelése a mappa és a közvetlen almappák lapjaira ébred; a mélyebb szintek tartalmi változása (pl. új kép a kártyán) csak újratöltéskor látszik.
 - A változásfigyelő csatornák (`PageUpdates` `feeds`) soha nem ürülnek: minden megnyitott cím (mappa, lap, keret) egy bejegyzést hagy a szerver memóriájában az újraindításig (régi viselkedés, a keret új címei növelik).
-- A Log oldalán a sorok ideje (`<time>`) és a nevek színe szkriptből frissül; az oldaltérképen az eltelt idő az oldal készítésekori érték (változáskor az oldal amúgy is frissül). A Log oldalán a csoportok tagjainak listája a sor súgójában a lista letöltésekori állapot.
-- A Logban a ticket megnyitása (`#sorszám`) JavaScriptet igényel (a Log oldala maga is).
-- A szerkesztő „Vissza” gombja a böngésző előzményeit használja: ha a szerkesztőt közvetlenül (új lapon, könyvjelzőből) nyitották, az oldaltérképre visz. A fejléc gombjainak ikonja („Vissza”: `left`) szemmel nézendő.
 - Az oldaltérkép kártyáinak helyi menüje (átnevezés, főlap stb.) és a mutatott lap helyben váltása csak Chrome-ban, kézi próba nélkül van ellenőrizve (a kattintások géppel, a menü nem).
 - A régi lapoldal (`?viewer=static`) kártyái és „Vissza a munkalaphoz” linkje a lap címére mutatnak, ami most a szerkesztőt nyitja.
 - Nagy projekten (több száz lap) az oldal készítési ideje nincs megnézve; a korlát 400 lap / 150 mappa / 600 fájl.
@@ -71,17 +49,14 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Az új rajzoló találati méretei és a Safari-ellenőrzés (2026-11-29, `render-v2` ág)
 * Erősen kicsinyített nézetben (kb. 35% alatt) a 10 képpont sugarú vonalvég-fogantyú lefedi az apró dobozok közepét: a kattintás a vonalvéget fogja meg, nem a dobozt jelöli ki. Chrome-ban mindkét rajzolónál így van; Safariban a régi rajzolónál nem (ott a Safari a fogantyút a nagyítással arányosan kisebbnek találja – `p300`, 21%: 2 képpont), az újnál igen. Döntendő: maradjon állandó a fogantyú, vagy kis nagyításon zsugorodjon / kapcsoljon ki (mindkét rajzolónál, mindkét böngészőben egyformán).
 - Az új rajzolóban a húzott vonal előnézetének fehér szegélye (`non-scaling-stroke`, a vonal vastagsága + 3) a nagyítással együtt skálázódik (a régi rajzolónál állandó); csak látvány, húzás közben.
-- A szerver a munkamenet közben egyszer leállt (a 8888-as kapun semmi nem válaszolt; összeomlási jelentés nincs, a leállás oka ismeretlen – valószínűleg az előző munkamenet indítója zárta le). Újraindítva hibátlanul futott; ha megismétlődik, a naplóból keresendő az ok.
 + Beolvasztás előtt Safariban szemmel nézendő (géppel nem sikerült: a képernyő zárolva volt / rendszerablak takarta a Safarit): az alapból élő változások – a többiek egérmutatója és a kijelölő téglalap (canvas), a statikus lapoldal, a konténer húzása hosszan; az új rajzoló (`?tnPerf={"renderer":"dom"}`) a legutóbbi kijelölési javítás óta Safariban nem futott.
 - A `safari-dom.py` csak akkor fut végig, ha a vezérelt Safari-ablak végig látszik (kb. 8 perc a 9 lapra); takarásnál megáll („0 képkocka”).
 
 - A mérőkészlet futásai tesztmódban „Tester” felhasználókat hagynak a szerveren, ha a böngésző nem szabályosan zárul (a szerver újraindításáig).
-- A szerver ebben a munkamenetben kétszer állt le észrevétlenül (másodszor a gép túlterhelésekor); az ok nincs meg (összeomlási jelentés nincs).
 
 ### Rajzolási terv, 6. fázis – Swift rajzmag (2026-11-29, `render-v2` ág)
 - A `ThinkRender` rajzolója közvetlenül SVG-szöveget ír: a jelenetleírás (rajzelemek) és az SVG-író nincs szétválasztva, natív (Core Graphics) rajzoló így még nem építhető rá.
 - A modul fordítása Swift 5.9-es manifesttel / Xcode 15 alatt nincs ellenőrizve (a 6.0.3-as eszközzel fordul); a `Public` mappa helyét a natív kliensnek a `RenderResources.publicDirectory`-n át kell megadnia.
-- A rajzmodell hibái mostantól `RenderError` típusúak (a szerver `AbortError`-ként kezeli: 422 / 404 / 413); a típus szerinti hibakezelés a szerverben `any AbortError`-ra általánosítva – a 199 teszt átmegy, de éles használatban nem volt kipróbálva.
 
 ### Rajzolási terv, 3–4. fázis – nyugalmi képek, export (2026-11-29, `render-v2` ág)
 * A szerver képe a táblázatoknál láthatóan eltér az élő HTML-től (sormagasság, tördelés; a táblázatos képrészek 20–32%-a más): elfogadható-e nyugalmi képként, a felhasználó dönt (`contentRest`, alapból ki).
@@ -101,7 +76,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - Más felhasználó élő dobozmozgatása (`motions`) a doboz csoportjának transzformját írja át képkockánként (újrarétegezés); a saját húzás már rétegmozgatás.
 - A dobozok ráhagyása állandó 80 képpont (szerkesztés és átméretezés közben 240): az ennél messzebb kilógó rajz (pl. nagyon nagy árnyék, hosszú csomópontfelirat becsült szélessége) le van vágva.
 - Sorozatos kijelölésnél egyszer 416 ms-os képkocka volt a `LiquidGlass` lapon (egyszeri, ok ismeretlen).
-- A `p300` mérőlapon két korábbi próbafelhasználó (Tester11, Tester12) jelenléte megmaradt a szerver újraindításáig (a megszakított mérésekből).
 
 ### Rajzolási terv, 1. fázis (2026-11-29, `render-v2` ág)
 + Az egérmutatók és a kijelölő téglalap canvasos rajza Safariban nincs kipróbálva (a vezérelt Safari-ablak takarva volt): szemmel nézendő a mutató helye pásztázás és nagyítás közben, a név / avatar címke és a szaggatott keret. Ha baj van: `tnPerf.overlay = "svg"`.
@@ -113,18 +87,12 @@ Jelölés – minden tétel ezzel kezdődik:
 + Az alapmérés részleges (a felhasználó döntésére félbehagyva): Chrome-ban kész a `p300` és a `p1000`; hiányzik a `p1000-glass` (csak betöltés és üresjárat van), a `LiquidGlass`, a `tabla`, a szerveridők és a teljes Safari-mérés. Az új rajzoló mérése előtt a régi rajzolóval pótolandó (`PERF.md` „Új rajzolás – alapmérés”); mérés előtt a többi folyamatot le kell állítani, a Safari ablakának látszania kell.
 - A `p1000` lap Chrome-ban a régi rajzolóval nyugalomban 158% CPU-t visz, és minden mozdulat ~10–17 fps (alapmérés); a 2. fázis célja, addig nyitott.
 - Az alapmérés „Animációk leállítása” melletti üresjárati értékei nem hitelesek (a mérő az újratöltés közben mért); a `chrome-idle.mjs` javítva, a mérés megismétlendő.
-- Az SVG-export nagy lapon nagyon lassú és nagy: a `p1000` (16 kép) exportja ~18 mp és 37 MB (eszközpróba közben mért, nem hiteles érték); a képek beágyazása (`selfContainedSVG`) címenként a teljes szöveget cseréli. A 4. fázis (export) előtt mérendő és javítandó.
-- Az előnézet (`.preview.svg`) a beágyazott képekkel nagy (`p300`: 8 MB, `p1000`: 9 MB), és a lap oldala minden megnyitáskor újra letölti (`Cache-Control: no-store`); a revízióval címzett kép gyorsítótárazható lenne.
 - A statikus lapoldalon a dobozok hivatkozásai, a buborékok és a hanglejátszó nem működnek (kép); a megjegyzés oldala (`?note=`) és a lap leírása megmaradt. Ez a döntés következménye, a megtekintő visszatéréséig így marad.
 + A statikus lapoldal Safariban szemmel nézendő (a kép aránya, teljes képernyő, sötét mód váltása).
 - A `chrome-type.mjs` a szövegfájlba gépelt szöveget visszavonja, de nem ellenőrzi, hogy a fájl tartalma valóban visszaállt-e; a `chrome-drag.mjs` vonalvég-áthúzása után sincs ellenőrzés (csak visszavonás).
 - A Safari-futtató (`bench-all.py`) csak a `perf.py` régi forgatókönyveit futtatja: betöltés, gépelés, vonal átkötése és memória Safarira nincs.
-- Ingadozó teszt: `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (CollaborationTests, 250 ms-os várakozásokra épül) a teljes Swift-futásban időnként elbukik, külön futtatva átmegy; a rajzolási munka nem érinti.
-- Nyers kapcsos zárójelet tartalmazó címre (`/edit/<lap>?tnPerf={…}` kódolás nélkül) a szerver a szerkesztő helyett a főoldalt adja 200-zal; a mérőeszközök ezért kódolva küldik. A hibás cím kezelése (400 vagy a lap) tisztázandó.
-- A kétböngészős próbák két Chrome-példánya a futás után bennragadt, és 3 órán át kb. 90% CPU-t fogyasztott (a próbaszkript hibás lezárása; a mérőkészlet `chrome.mjs close`-a nem érintett, de a `bench-all` indulásakor érdemes ellenőrizni, fut-e `tn-chrome-` folyamat).
 
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
-- A lap nélküli mappa fájlja a többi lapon dobozként nem töltődik be: a `contents()` (GET `/api/attachment/<mappa>`) még lapot kér a tulajdonos mappában. Ha egy mappa utolsó lapját törlik, a máshonnan rá hivatkozó dobozok (kép, fájl) üresek lesznek. Javítás: a `contents()`-ből a lap beolvasása kimarad (a jogot a mappa adja).
 - Fájl átnevezése után a régi néven nem tölthető fel új fájl a dobozos (12 MiB alatti) úton: a `mediaFiles[régi név] = új név` megfeleltetés ütközésnek számít; a streamelt úton viszont igen, és akkor a régi névre hivatkozó dobozok az átnevezett fájlt mutatják.
 - Lap átnevezésekor a rá mutató laplinkek (`mappa/lapnév`) nem frissülnek, eltörnek (a mappa átnevezésénél frissülnek); a régi cím nem irányít az újra.
 - A Log címkekeresése (`TrackAccess` `visit`) csak a mappák főlapjait nézi, a többi lap dobozainak `#címke`-it nem.
@@ -147,26 +115,15 @@ Elméleti hibák (a működés logikájából adódnak):
 - A lomtárból visszaállított régi főlap nem lesz újra főlap (a jelölés törléskor megszűnt), és a létrehozási ideje is elveszett (a fájl ideje számít).
 - A rejtett lap a mappalistában sem látszik, a kezelőnek sem; visszakapcsolni csak a közvetlen címéről lehet.
 - A mappa átnevezése frissíti a rá mutató linkeket, a lap átnevezése nem: ugyanaz a felhasználói szándék kétféle eredményt ad.
-- A lap nélkül maradt almappa (az utolsó lapja törölve) eltűnik a megtekintő „További munkalapok” részéből (az csak almappa-főlapot mutat); csak a mappalistából érhető el.
 - Lap vagy fájl mappák közötti áthelyezése nincs (csak a mappán belüli átnevezés); átrendezni csak ZIP-pel lehet.
 
 Használati logika, érthetőség:
-- Két név él egymás mellett: a lap **címe** (a kártyán ez látszik) és a **lapnév** (fájlnév, a címben ez van). Az „Átnevezés” a lapnevet változtatja, a kártyán ezért semmi sem változik, csak a cím. A prompt nincs előtöltve, és a lapnév nem tartalmazhat szóközt / ékezetes írásjelet, ami az „Új munkalap” névnél is meglepő („Első terv” hibát ad). Javaslat: a felhasználó címet adjon, a lapnév ebből képződjön; átnevezéskor a cím is változzon, ha a régi névvel egyezett.
-- A „További munkalapok” kártyái egyformák: nem látszik, melyik testvérlap ebben a mappában és melyik egy almappa főlapja. Javaslat: két csoport („Ebben a mappában”, „Almappák”) vagy mappajel az almappa kártyáján.
-- A megtekintőben nem látszik, hogy az aktuális lap a mappa főlapja-e (a mappalistában igen: „(főlap)”).
-- A „Törlés” megerősítése („Lomtárba helyezed?”) nem mondja meg, mi törlődik (lap, mappa vagy az egész projekt), holott a projektkártyán az egész projektet viszi.
 - A „Szerkesztés zárolása” felirat ugyanaz lapnál és projektnél, de a projekt főlapján az egész projektet zárolja.
 - A szerkesztő „Új munkalap” parancsa most testvérlapot hoz létre; almappát a szerkesztőből nem lehet (csak a megtekintőből / mappalistából).
 - A mappába feltöltött fájl egyik lapra sem kerül fel; a „Fájlok a vászonra” csak a mappalista lapkártyájának helyi menüjében van, nehezen található. A szerkesztőből nem érhető el.
-- A tervben szereplő „nem használt fájl” jelölés a mappalistában hiányzik: a doboz törlése után megmaradó fájlok gyűlnek, nem látszik, melyik árva.
 - Eltérő méretkorlát: a mappalistában 4 GiB (stream), a szerkesztőbe húzva 12 MiB.
-- A megtekintő „Mappa tartalma” listája letöltésre visz (`/api/attachment`), a mappalista ugyanazt a fájlt a böngészőben nyitja meg: ugyanaz a fájl kétféleképp viselkedik.
 - Publikus projektben a mappába tett minden fájl a közvetlen címen nyilvános, akkor is, ha egyik lapon sincs; a mappalista erre nem figyelmeztet.
-- A mappalista és a megtekintő „További munkalapok” része két külön felület ugyanarra (lapok, Új munkalap, Új mappa); a kettő közti váltás a „Mappa” gombbal és a „Mappa tartalma” címmel nem egyértelmű.
 * Döntendő: kell-e lap és fájl áthelyezése mappák között (húzással a mappalistában).
-
-### Tesztek (2026-11-29)
-- `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (CollaborationTests) a teljes futás (`test.sh --all`) terhelése alatt újra ingadozik; egyedül futtatva átmegy.
 
 ### Log / ThinkTrack (2026-11-28)
 - Chrome-ban nincs megnézve: a Log oldal nyilvános projekt nem tag olvasójaként (K1) – tesztmódban mindenki admin, ehhez külön (nem tag) fiók kell.
@@ -260,7 +217,6 @@ Használati logika, érthetőség:
 
 ### Üresjárati terhelés és akadások (2026-11-26; server/docs/PERF.md „Üresjárat”)
 * A Liquid Glass lapon 9 futó animációval Chrome ~17–21%, Safari ~25% + 5% WindowServer: ha sok, kevesebb lépés/mp vagy csak a látható animációk.
-- Egy mérésnél (Chrome, meleg kör) 1,4 és 1,6 mp-es fagyás volt, nem reprodukálható: megfigyelendő.
 + Firefox nincs a gépen: a CSS-animációk (offset-path a futó pöttyön) ott nincsenek kipróbálva.
 + Szemmel nézendő Chrome-ban és Safariban: a LowPerformance mód, a dobozanimációk látványa a letöltött SVG-hez mérten, a kúpos vastag vonal lüktetése.
 * A mérőeszközök a `Public/`-ban is hagytak fájlt (`bench-idle.js`, `bench-anim.svg`, `bench-dot.html`), élesben is kiszolgálódnak: törlés / áthelyezés.
