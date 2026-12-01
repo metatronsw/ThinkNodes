@@ -97,28 +97,32 @@ Jelölés – minden tétel ezzel kezdődik:
 - A `Tests/Perf/main-page.py` a régi főoldali kártyát (`.project-card img.project-background`, `?previews=svg`) méri: elavult.
 - Az élő frissítés ritkítása (3 mp csend, legfeljebb 10 mp) csak egy-egy húzással van kipróbálva, folyamatos, több perces szerkesztéssel nem; a ritkítás csak az oldaltérképen van, a többi oldal (főoldal, megtekintő) minden változásra azonnal frissül.
 
-### Beolvasztás után (2026-11-29)
-+ A `render-v2` ág beolvadt a `main`-be (helyben; push nem volt). Az alábbi tételek „`render-v2` ág” megjelölése a keletkezésük helye, mind a `main`-re érvényes. Élesítés előtt: Safariban szemmel a lent `+` jellel jelölt tételek, és próbafordítás az éles szerverrel azonos Linuxon.
-
-### Konténer szövege – javítás után szemmel nézendő (2026-11-29)
-+ A konténer szövegének újratördelődése húzás közben javítva (Chrome-ban géppel ellenőrizve, mindkét rajzolóval); Safariban a felhasználónak szemmel kell megnéznie a `LiquidGlass` lap „Konténer” dobozán, hosszú húzással.
-
-### Rajzolási terv, 7. fázis – végső mérés (2026-11-29, `render-v2` ág)
-+ Csak rövid mérés volt (1 futás, `p1000` + `LiquidGlass`, Chrome; `PERF.md` „Régi ↔ új rajzoló – rövid mérés”). Nincs mérve: Safari, a többi lap, több futás mediánja, a nyugalmi kép (`contentRest`). Mérés előtt szólni kell. Addig az új rajzoló és a nyugalmi kép kapcsoló mögött marad.
-+ Az új rajzoló kijelölési késése javítva (az ok nem a ráhagyás volt, hanem hogy minden kattintás minden dobozt újrarajzolt); csak tájékoztató próbával ellenőrizve (`chrome-hitch.mjs p1000`: az új rajzoló késése már nem nagyobb a réginél). Hiteles mérés a felhasználó jelzésére (`PERF.md` „Régi ↔ új rajzoló” táblájának két kijelölési sora frissítendő).
-- Az új rajzolóban még újrarétegez: vonal kijelölése (az áttetsző sáv és a maszk megjelenése), más felhasználó jelölése és a keret nélküli / kép / csomópont saját kijelölése (SVG-szűrő), animált doboz (`node-motion`) kijelölése, szerkesztés és átméretezés kezdete (nagyobb ráhagyás). Nincs mérve, melyik mennyit számít.
-- A festési határ rögzítése után a kompozitor-rétegek száma kicsit nőtt (`p300` 51 → 54, `p1000` 32 → 41, `LiquidGlass` 59); a rögzítő pontok távolságától nem függ, az ok nincs felderítve.
-- Nagyon kicsinyítve (kb. 17% alatt) a kijelölt doboz sarokfogójának fogható területe a doboz 80 képpontos ráhagyásánál levágódik (az új rajzolóban; korábban a kijelölt doboz ráhagyása megnőtt).
-- A mozdulatok vége (elengedés) a `p1000` lapon a régi rajzolónál 200–260 ms. Az új rajzolónál a kijelölés javítása ezt is gyorsította (tájékoztató próba: doboz / csoport / konténer elengedése ~135–150 ms, indulása 20–75 ms); a maradék a kezelő (~25 ms), egy újrarétegezés (~45 ms) és a teljes vonalréteg újrafestése (~40 ms: az 1434 vonal egy festési egység – vonalvég áthúzásánál és új vonalnál ezért még 200–230 ms). Irány: a vonalréteg felosztása több festési egységre.
-- A `LiquidGlass` lap üresjárata mindkét rajzolónál a 25%-os elvárás fölött van (régi 34,5%, új 29,6%).
-
-### Az új rajzoló találati méretei és a Safari-ellenőrzés (2026-11-29, `render-v2` ág)
-* Erősen kicsinyített nézetben (kb. 35% alatt) a 10 képpont sugarú vonalvég-fogantyú lefedi az apró dobozok közepét: a kattintás a vonalvéget fogja meg, nem a dobozt jelöli ki. Chrome-ban mindkét rajzolónál így van; Safariban a régi rajzolónál nem (ott a Safari a fogantyút a nagyítással arányosan kisebbnek találja – `p300`, 21%: 2 képpont), az újnál igen. Döntendő: maradjon állandó a fogantyú, vagy kis nagyításon zsugorodjon / kapcsoljon ki (mindkét rajzolónál, mindkét böngészőben egyformán). Ugyanez áll a csomópont 13 képpontos fogható sávjára (`.junction-handle`): kicsinyítve (p300, 21%) a csomóponthoz kötött rövid vonal közepén a csomópont van felül, nem a vonal (2026-12-01: ez volt a `safari-dom.py` „doboz van felül a vonal közepén” eltérése).
-- Az új rajzolóban a húzott vonal előnézetének fehér szegélye (`non-scaling-stroke`, a vonal vastagsága + 3) a nagyítással együtt skálázódik (a régi rajzolónál állandó); csak látvány, húzás közben.
-+ Beolvasztás előtt Safariban szemmel nézendő (géppel nem sikerült: a képernyő zárolva volt / rendszerablak takarta a Safarit): az alapból élő változások – a többiek egérmutatója és a kijelölő téglalap (canvas), a statikus lapoldal, a konténer húzása hosszan; az új rajzoló (`?tnPerf={"renderer":"dom"}`) a legutóbbi kijelölési javítás óta Safariban nem futott.
-- A `safari-dom.py` csak akkor fut végig, ha a vezérelt Safari-ablak végig látszik (kb. 8 perc a 9 lapra); takarásnál megáll („0 képkocka”).
-
+### A rajzoló (2026-11-29 – 2026-12-01; a régi rajzoló 2026-12-01-én törölve, egyetlen rajzoló van)
++ A konténer szövegének újratördelődése húzás közben javítva (Chrome-ban géppel ellenőrizve); Safariban a felhasználónak szemmel kell megnéznie a `LiquidGlass` lap „Konténer” dobozán, hosszú húzással.
++ Safariban szemmel nézendő: a lézer, a többiek egérmutatója és a kijelölő téglalap (canvas) helye pásztázás és nagyítás közben (a név / avatar címke, a szaggatott keret), a táblázat cellaszerkesztése nagyított vásznon, a konténer hosszú húzása. Ha a mutatókkal baj van: `tnPerf.overlay = "svg"`.
++ Hiteles mérés az egyetlen rajzolóval nincs Safariban (csak tájékoztató próbák és működési ellenőrzés); Chrome-ban a 2026-12-01-i rövid mérés (PERF.md). Mérés előtt szólni kell.
+- Safariban a működési kör (`safari-dom.py`) csak a `p300` és a `tema-4` lapon futott hiba nélkül (2026-12-01); hátra a többi `tema-*`, a `LiquidGlass` és a `tabla` (a táblázat szerkesztése). A Safari ablakának végig látszania kell (kb. 1 perc laponként), takarásnál megáll („0 képkocka”). Az összevető lépései a régi rajzoló törlése óta önmagukkal vetnek össze (TODO.md).
+- Még újrarétegez: vonal kijelölése (az áttetsző sáv és a maszk megjelenése), más felhasználó jelölése és a keret nélküli / kép / csomópont saját kijelölése (SVG-szűrő), animált doboz (`node-motion`) kijelölése, szerkesztés és átméretezés kezdete (nagyobb ráhagyás). Nincs mérve, melyik mennyit számít.
+- A mozdulatok vége (elengedés) a `p1000` lapon 130–250 ms (a kezelő ~25 ms, egy újrarétegezés ~40 ms, a teljes vonalréteg újrafestése ~40 ms: az 1434 vonal egy festési egység; vonalvég áthúzásánál és új vonalnál ezért 200–250 ms). Irány: a vonalréteg felosztása több festési egységre. A téglalapos kijelölés a `p1000` lapon ~29 fps (a találatok keresése képkockánként minden dobozra és vonalra fut).
+- A festési határ rögzítése után a kompozitor-rétegek száma kicsit nőtt (`p300` 51 → 54, `p1000` 32 → 41, `LiquidGlass` 59); az ok nincs felderítve.
+- Nagyon kicsinyítve (kb. 17% alatt) a kijelölt doboz sarokfogójának fogható területe a doboz 80 képpontos ráhagyásánál levágódik. A dobozok ráhagyása állandó 80 képpont (szerkesztés és átméretezés közben 240): az ennél messzebb kilógó rajz (nagyon nagy árnyék, hosszú csomópontfelirat) le van vágva.
+- A `LiquidGlass` lap üresjárata a 25%-os elvárás fölött van (~30%).
+* Erősen kicsinyített nézetben (kb. 35% alatt) a 10 képpont sugarú vonalvég-fogantyú lefedi az apró dobozok közepét: a kattintás a vonalvéget fogja meg, nem a dobozt jelöli ki (Chrome-ban és Safariban egyformán). Ugyanez a csomópont 13 képpontos fogható sávjára (`.junction-handle`): kicsinyítve a csomóponthoz kötött rövid vonal közepén a csomópont van felül (2026-12-01: ez volt a `safari-dom.py` „doboz van felül a vonal közepén” eltérése). Döntendő: maradjon állandó a fogantyú, vagy kis nagyításon zsugorodjon / kapcsoljon ki.
+- A húzott vonal előnézetének fehér szegélye (`non-scaling-stroke`, a vonal vastagsága + 3) a nagyítással együtt skálázódik; csak látvány, húzás közben.
+* Húzás közben a dobozhoz kötött vonal felirata és fogantyúi nem látszanak, a vonal a dobozok fölé kerül, a kijelölt vonal áttetsző sávja eltűnik; a mozdulat végén visszaáll (a Chrome-ban ezek képkockánként újrarétegeznének). Elfogadható-e? (Összefügg a húzás indulásának maradékával, lent.)
+- A HTML-tartalom (táblázat, fájl, hang, YouTube) még `foreignObject`-ben van a doboz SVG-jében (terv 2/4); a Safari-kerülőutak ezért megmaradtak.
+- A „ring” (forgató) dobozanimáció a Chrome-ban lépésenként a teljes lapot újrarétegezi; átírandó forgatás nélkülire, vagy saját rétegre.
+- Más felhasználó élő dobozmozgatása (`motions`) a doboz csoportjának transzformját írja át képkockánként (újrarétegezés); a saját húzás már rétegmozgatás.
+- Sorozatos kijelölésnél egyszer 416 ms-os képkocka volt a `LiquidGlass` lapon (egyszeri, ok ismeretlen).
+- A Chrome-mérőkészletben nincs forgatókönyv arra, hogy másik résztvevő kurzora mozog, miközben figyelünk (a canvasos mutató fő haszna); a `chrome-drag.mjs` mintájára két böngészővel megírandó.
+- Canvas-módban a kurzor avatarja az első megjelenéskor egy pillanattal később rajzolódik ki (az ikon betöltéséig csak a nyíl látszik).
+- A `chrome-type.mjs` a szövegfájlba gépelt szöveget visszavonja, de nem ellenőrzi, hogy a fájl tartalma valóban visszaállt-e; a `chrome-drag.mjs` vonalvég-áthúzása után sincs ellenőrzés (csak visszavonás).
+- A Safari-futtató (`bench-all.py`) csak a `perf.py` régi forgatókönyveit futtatja: betöltés, gépelés, vonal átkötése és memória Safarira nincs.
 - A mérőkészlet futásai tesztmódban „Tester” felhasználókat hagynak a szerveren, ha a böngésző nem szabályosan zárul (a szerver újraindításáig).
+
+### Statikus lapoldal (2026-11-29; a megtekintő félretéve)
+- A statikus lapoldalon a dobozok hivatkozásai, a buborékok és a hanglejátszó nem működnek (kép); a megjegyzés oldala (`?note=`) és a lap leírása megmaradt. Ez a döntés következménye, a megtekintő visszatéréséig így marad.
++ A statikus lapoldal Safariban szemmel nézendő (a kép aránya, teljes képernyő, sötét mód váltása).
 
 ### Rajzolási terv, 6. fázis – Swift rajzmag (2026-11-29, `render-v2` ág)
 - A `ThinkRender` rajzolója közvetlenül SVG-szöveget ír: a jelenetleírás (rajzelemek) és az SVG-író nincs szétválasztva, natív (Core Graphics) rajzoló így még nem építhető rá.
@@ -129,33 +133,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - Nyugalmi képnél a doboz mentett görgetési helyzete és a kijelöléskori váltás (kép → élő HTML) villanása nincs ellenőrizve; a „Tartalom a dobozhoz” táblázat mindig élő.
 - A grafikon nyugalmi képéhez a szerver az adatforrás dobozát is kirajzolja (a képen kívülre esik, de a válaszban benne van); a grafikon képe minden mentés után újra letöltődik (a címe a lap revízióját viszi).
 - Az export és az előnézet még nem a darab-gyorsítótárból áll össze; a letöltött SVG-be a képek kétszer kerülnek (megjelenítés + letöltési link: `p300` 18 MB, `p1000` 37 MB).
-
-### Rajzolási terv, 2. fázis – az új („dom”) rajzoló (2026-11-29, `render-v2` ág, kapcsoló: `?tnPerf={"renderer":"dom"}`)
-- Safariban az új rajzoló géppel két lapon ellenőrizve (`safari-dom.py`: `tema-4`, `p300` – kirajzolás, találatok, kijelölés, pásztázás, nagyítás, doboz- és konténerhúzás, szövegfájl rendben). Hátravan a teljes kör (a többi `tema-*`, `LiquidGlass`, `tabla`; a táblázat szerkesztése még egy lapon sem futott le): kétszer megszakadt, mert a képernyő zárolva volt. Feloldott képernyővel, a Safari-ablakot elöl hagyva futtatandó (~8 perc).
-+ Safariban szemmel nézendő az új rajzolóval: a lézer és a többiek egérmutatójának helye pásztázás / nagyítás közben, és a táblázat cellaszerkesztése nagyított vásznon.
-+ Hiteles mérés nincs (csak tájékoztató, egyfutásos próbák a `PERF.md`-ben); a 7. fázis mérése előtt szólni kell.
-- A HTML-tartalom (táblázat, fájl, hang, YouTube) még `foreignObject`-ben van a doboz SVG-jében (terv 2/4); a Safari-kerülőutak ezért megmaradtak.
-- Az átlátszó, vászonszínű doboz alatti elemek maszkolása (`underMasks`) az új rajzolóban nincs meg: az ilyen doboz alatt látszanak az alatta lévő dobozok és vonalak (terv 2/6).
-- Húzás közben a dobozhoz kötött vonal felirata és fogantyúi nem látszanak, a vonal a dobozok fölé kerül, a kijelölt vonal áttetsző sávja eltűnik; a mozdulat végén visszaáll. Elfogadható-e, a felhasználó dönt (a Chrome-ban ezek képkockánként újrarétegeznének).
-- A mozdulatok eleje és vége a `p1000` lapon 90–340 ms (egy újrarétegezés és a modell átírása); a téglalapos kijelölés ott 24 fps (a találatok keresése képkockánként minden dobozra és vonalra fut).
-- A „ring” (forgató) dobozanimáció a Chrome-ban lépésenként a teljes lapot újrarétegezi (mindkét rajzolónál); átírandó forgatás nélkülire, vagy saját rétegre.
-- Más felhasználó élő dobozmozgatása (`motions`) a doboz csoportjának transzformját írja át képkockánként (újrarétegezés); a saját húzás már rétegmozgatás.
-- A dobozok ráhagyása állandó 80 képpont (szerkesztés és átméretezés közben 240): az ennél messzebb kilógó rajz (pl. nagyon nagy árnyék, hosszú csomópontfelirat becsült szélessége) le van vágva.
-- Sorozatos kijelölésnél egyszer 416 ms-os képkocka volt a `LiquidGlass` lapon (egyszeri, ok ismeretlen).
-
-### Rajzolási terv, 1. fázis (2026-11-29, `render-v2` ág)
-+ Az egérmutatók és a kijelölő téglalap canvasos rajza Safariban nincs kipróbálva (a vezérelt Safari-ablak takarva volt): szemmel nézendő a mutató helye pásztázás és nagyítás közben, a név / avatar címke és a szaggatott keret. Ha baj van: `tnPerf.overlay = "svg"`.
-+ Az 1. fázis mérése elmaradt (a felhasználó döntésére): `bench-all.mjs f1` ↔ `'?tnPerf={"overlay":"svg"}'`, mérés előtt szólni kell.
-- A Chrome-mérőkészletben nincs forgatókönyv arra, hogy másik résztvevő kurzora mozog, miközben figyelünk (a canvasos mutató fő haszna); a `chrome-drag.mjs` mintájára két böngészővel megírandó.
-- Canvas-módban a kurzor avatarja az első megjelenéskor egy pillanattal később rajzolódik ki (az ikon betöltéséig csak a nyíl látszik).
-
-### Rajzolási terv, 0. fázis (2026-11-29, `render-v2` ág)
-+ Az alapmérés részleges (a felhasználó döntésére félbehagyva): Chrome-ban kész a `p300` és a `p1000`; hiányzik a `p1000-glass` (csak betöltés és üresjárat van), a `LiquidGlass`, a `tabla`, a szerveridők és a teljes Safari-mérés. Az új rajzoló mérése előtt a régi rajzolóval pótolandó (`PERF.md` „Új rajzolás – alapmérés”); mérés előtt a többi folyamatot le kell állítani, a Safari ablakának látszania kell.
-- Az alapmérés „Animációk leállítása” melletti üresjárati értékei nem hitelesek (a mérő az újratöltés közben mért); a `chrome-idle.mjs` javítva, a mérés megismétlendő.
-- A statikus lapoldalon a dobozok hivatkozásai, a buborékok és a hanglejátszó nem működnek (kép); a megjegyzés oldala (`?note=`) és a lap leírása megmaradt. Ez a döntés következménye, a megtekintő visszatéréséig így marad.
-+ A statikus lapoldal Safariban szemmel nézendő (a kép aránya, teljes képernyő, sötét mód váltása).
-- A `chrome-type.mjs` a szövegfájlba gépelt szöveget visszavonja, de nem ellenőrzi, hogy a fájl tartalma valóban visszaállt-e; a `chrome-drag.mjs` vonalvég-áthúzása után sincs ellenőrzés (csak visszavonás).
-- A Safari-futtató (`bench-all.py`) csak a `perf.py` régi forgatókönyveit futtatja: betöltés, gépelés, vonal átkötése és memória Safarira nincs.
 
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
 - Fájl átnevezése után a régi néven nem tölthető fel új fájl a dobozos (12 MiB alatti) úton: a `mediaFiles[régi név] = új név` megfeleltetés ütközésnek számít; a streamelt úton viszont igen, és akkor a régi névre hivatkozó dobozok az átnevezett fájlt mutatják.
