@@ -111,7 +111,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # HÁTTEREK ÉS MEGJELENÍTÉS
 
 - Könyvtárra bontott témák: `Public/themes/<Név>/theme.json`, mellette a téma képei és hangjai (most a képek `Public/themes/<Téma>.<név>.webp` néven a JSON mellett állnak). Utána témánkénti hang (pl. `sounds.ping`). Érinti: betöltő (Theme.swift `Themes.catalog`), editor.js `textureURL`, a témák áthelyezése, tesztek (gestures.mjs, test.sh), themes.md / séma.
-* A megtekintő (`?viewer=live`, viewer.js) nem szűnik meg, átdolgozzuk (a felhasználó döntése, 2026-12-01). Megbeszélendő: mit tudjon (JS nélküli kliensek oldala?), és hogy a JS nélküli böngészőt a szerkesztő ide irányítsa-e.
+* A megtekintő (`?viewer=live`, viewer.js) nem szűnik meg, átdolgozzuk (a felhasználó döntése, 2026-12-01). A JS nélküli böngésző a szerkesztőből már ide kerül (`<noscript>` átirányítás); megbeszélendő, mit tudjon JS nélkül (a rajz, a letöltések, a leírás), és kell-e a „van JS, de a szerkesztő nem indul” esetre időzített átirányítás.
 
 
 # ÚJ DOBOZ SZÍNE

@@ -680,8 +680,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             }
             return "<nav class=\"sheet-nav\" aria-label=\"Lapok a mappában\">" + (siblings.count > 2 ? arrow(-1, "left", "Előző lap") : "") + arrow(1, "right", "Következő lap") + "</nav>"
         }()
-        // A lap oldaltérképes nézete: ide mutat a szkript nélküli látogató linkje és a bezárás.
+        // A lap oldaltérképes nézete: ide mutat a bezárás.
         let viewAddress = "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)
+        // JavaScript nélkül a szerkesztő nem működik: a látogató azonnal a lap megtekintőjére kerül (`<noscript>` + meta
+        // refresh a fejben, htmlPage `noScript`), a megtekintő a szerver rajzát mutatja.
+        let liveViewerAddress = "/" + path.url + "?viewer=live"
         // Aki olvashatja, de nem szerkesztheti (vendég publikus projektben, zárolt lap): csak olvasható szerkesztő
         // (`data-readonly`). Az író végpontok a szerveren is szerkesztési jogot kérnek.
         let readOnly = !access.editable
@@ -724,9 +727,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, up: upAddress, labels: labels, here: viewAddress, showBack: showBack))
             <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)" data-readonly="\(readOnly)"\(readOnly ? " data-readonly-reason=\"" + escaped(access.editDenial(user: user) ?? "") + "\"" : "")>
               <p class="canvas-status editor-loading" role="status">\(loading)</p>
-              <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(viewAddress))">Megtekintés</a></noscript>
+              <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(liveViewerAddress))">Megtekintés</a></noscript>
             </main></div>
-            """, scripts: local, updates: updates, footer: false)
+            """, scripts: local, updates: updates, footer: false, noScript: liveViewerAddress)
     }
 
     app.get("api", "worksheet", "**") { req async throws -> Response in

@@ -1,3 +1,4 @@
+- 2026-12-01 · JavaScript nélkül a szerkesztő címe azonnal a lap megtekintőjére (`?viewer=live`) visz (`<noscript>` + meta refresh a fejben, `htmlPage(noScript:)`); Swift-teszttel és Chrome-ban kikapcsolt JS-sel ellenőrizve.
 - 2026-12-01 · Log: a doboz címkéi saját párbeszédablakban szerkeszthetők (chipek, javaslat a lap címkéiből, hibás címke jelzése) a `prompt()` helyett; a sima doboz gyorseszközei közé bekerült a Címkék és a Logba gomb (eddig csak a többi dobozfajtánál volt).
 - 2026-12-01 · Log: javaslatlista a szövegmezőkben – `@` a tagok és csoportok, `#` a Log címkéi, `@/` a projekt lapjai és mappái (a tallózón át); ↑ / ↓, Enter / Tab, Esc.
 - 2026-12-01 · Élő weboldal: a pillanatkép sorosított oldala csak az alapértéktől és a szülőtől eltérő stílusokat viszi (a webes próbalapon 3631 → 816 KB, képpé alakítás 1214 → 554 ms, a kép azonos); az átméretezés tájékoztató próbája ~45 fps.

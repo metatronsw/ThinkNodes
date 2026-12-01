@@ -280,6 +280,8 @@ import VaporTesting
         #expect(editorRedirect.headers.first(name: .location) == "/edit/proj/proj")
         let page = try await get(browser, "/edit/proj")
         #expect(page.body.string.contains("data-path=\"proj/proj\""))
+        // JavaScript nélkül a szerkesztő a lap megtekintőjére ugrik (`<noscript>` + meta refresh a fejben).
+        #expect(page.body.string.contains(#"<noscript><meta http-equiv="refresh" content="0; url=/proj/proj?viewer=live"></noscript>"#))
         let session = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
 
         // A régi főlap szerkesztője betöltötte a lapot, közben a Masik lett a főlap.

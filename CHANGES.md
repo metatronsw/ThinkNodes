@@ -12,6 +12,7 @@
 - **Címkék a dobozon saját ablakban:** a doboz címkéi chipként látszanak, a lap többi címkéje javaslatként; a hibás címkét az ablak jelzi. A sima dobozon is elérhető a Címkék és a Logba gomb (jobb kattintás).
 - **Javaslatlista a Logban:** új bejegyzés, hozzászólás és szerkesztés közben `@` gépelésére a tagok és csoportok, `#`-re a Log címkéi, `@/`-re a projekt lapjai és mappái jelennek meg (↑ / ↓, Enter vagy Tab: beillesztés, Esc: bezárás).
 - **Gyorsabb pillanatkép az élő weboldalról:** a kép készítése a kisebb sorosított oldal miatt kb. kétszer gyorsabb.
+- **JavaScript nélkül a lap megtekintője nyílik:** ha a böngészőben ki van kapcsolva a JavaScript, a szerkesztő címe azonnal a lap megtekintőjére (`?viewer=live`) visz.
 
 ## 2026-12-01 – Azonnali dobozhúzás, új rajzoló
 

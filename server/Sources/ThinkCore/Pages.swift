@@ -27,8 +27,10 @@ package struct SocialMeta: Sendable {
 }
 
 /// `footer`: a lábléc a verziószámmal (`thinkNodesVersion`, Version.swift); a szerkesztőben nincs.
+/// `noScript`: ha a böngészőben nincs JavaScript, az oldal azonnal erre a címre ugrik (`<noscript>` a fejben, meta refresh –
+/// szkript nélkül is működik); a szerkesztő így a lap megtekintőjére küldi a JS nélküli látogatót.
 package func htmlPage(title: String, body: String, scripts: Bool = false, updates: PageUpdates.Subscription? = nil, social: SocialMeta? = nil,
-                      footer: Bool = true) -> Response {
+                      footer: Bool = true, noScript: String? = nil) -> Response {
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
@@ -44,6 +46,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <title>\(escaped(title)) · ThinkNodes</title>
           \(social?.tags ?? "")
           \(live)
+          \(noScript.map { "<noscript><meta http-equiv=\"refresh\" content=\"0; url=\(escaped($0))\"></noscript>" } ?? "")
           <link rel="icon" href="/favicon.svg" type="image/svg+xml">
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
