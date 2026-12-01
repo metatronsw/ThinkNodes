@@ -53,14 +53,6 @@ a fájl törölhető (engedéllyel).
   (`projects/panteszt`, `p100` lap: tökéletes). Hátra: élesítés után az éles szerveren megnézni; textúrás téma és
   vászonszínű dobozok (BUGS.md).
 
-### 2. Safari-eltérés az új rajzolón: doboz van felül a vonal közepén (BUGS.md)
-- `python3 -u server/Tests/Perf/safari-dom.py p300`: a futás végén (táblázatszerkesztés után) 9 vonal közepén a régi
-  rajzolónál a vonal, az újnál egy doboz van felül (`e00331`, `e00344`, `e00362`, `e00386`, `e00399`, `e00409` …).
-  A 2026-12-01-i húzás-javítás előtti kóddal is így volt; Chrome-ban (`chrome-parity.mjs`) nincs eltérés.
-- Kivizsgálandó: melyik doboz eleme takarja a vonalat (valószínűleg egy szerkesztés után szélesebb ráhagyású
-  `NodeBox` – `wide` – vagy a táblázat HTML-tartalma a doboz SVG-jében), és Safariban a találatkeresés miért őt adja.
-  A régi rajzoló törlésének egyik előfeltétele (TODO.md „Új rajzoló”).
-
 ### 3. Teljesítmény, 2. kör (a főoldal és az oldaltérkép nagy adatnál)
 - Mérőeszköz: `python3 server/Tests/Perf/make-structure.py <mappa> <bcrypt-hash>` (61 projekt, 1161 lap, 2610 fájl),
   majd a szerver `--project:<mappa>`-val, és `python3 server/Tests/Perf/server-pages.py <jelszó> [--runs 7]`.
@@ -79,8 +71,8 @@ a fájl törölhető (engedéllyel).
 - Valódi Google-fiókkal csak a felhasználó tudja kipróbálni: a kódot tesztekkel fedd le, a próbát kérd tőle.
 
 ### 5. Kisebb, önállóan megoldható tételek (TODO.md / BUGS.md `-` jelűek közül a hasznosabbak)
-- A régi („svg”) rajzoló törlése (engedélyezve; TODO.md „Új rajzoló”): előbb az 1. és 2. pont, mert a régi rajzoló
-  most az egyetlen összevetési alap (`?tnPerf={"renderer":"svg"}`); utána a `chrome-parity.mjs` / `safari-dom.py` sorsa.
+- A régi („svg”) rajzoló törlése (engedélyezve; TODO.md „Új rajzoló”): a Safari-eltérés tisztázva (2026-12-01: nem rajzolási hiba), a pásztázás
+  javítva; a régi rajzoló most az egyetlen összevetési alap (`?tnPerf={"renderer":"svg"}`); utána a `chrome-parity.mjs` / `safari-dom.py` sorsa.
 - A húzás indulása nagy lapon (p1000: ~100 ms): a húzott doboz rétegének „előmelegítése” mérve (PERF.md „A húzás
   indulása”); a `chrome-drag.mjs` / `chrome-hitch.mjs` ellenőrizze, hogy a doboz tényleg elmozdult.
 - Élő weboldal: az átméretezés képkockaidejének mérése; a sorosított oldal méretének csökkentése (BUGS.md).

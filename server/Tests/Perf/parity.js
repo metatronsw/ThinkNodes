@@ -37,7 +37,9 @@ window.__parity = {
         else { const q = p.matrixTransform(line.getScreenCTM()); x = q.x; y = q.y; }
         if (!inside(x, y)) continue;
         const under = document.elementFromPoint(x, y);
-        out.edges[g.dataset.edge] = [Math.round(x), Math.round(y), under?.closest(".wire-handle") ? "fogantyú" : under?.closest("[data-edge]")?.dataset.edge ?? (under?.closest("[data-node]") ? "doboz" : null)];
+        // A csomópont 13 képpontos fogható sávja (`.junction-handle`) is fogantyú: kicsinyítve a csomóponthoz kötött rövid
+        // vonal közepe ezen belül esik (a vonalvég 10 képpontos fogantyúján kívül), ilyenkor nem doboz takarja a vonalat.
+        out.edges[g.dataset.edge] = [Math.round(x), Math.round(y), under?.closest(".wire-handle, .junction-handle") ? "fogantyú" : under?.closest("[data-edge]")?.dataset.edge ?? (under?.closest("[data-node]") ? "doboz" : null)];
       }
       return out;
   },
