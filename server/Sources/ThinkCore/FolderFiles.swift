@@ -330,6 +330,7 @@ extension WorksheetStore {
             do { try write(settings, to: settingsURL(ctx.project)) }
             catch { try? files.moveItem(at: destination, to: source); throw error }
             try? writeFolderTitle(destination, title)
+            recordRenameLocked(from: path.parts, to: renamed.parts)
             return renamed
         }
     }

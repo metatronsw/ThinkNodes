@@ -263,6 +263,14 @@ package struct BrowseListing: Content {
     let entries: [Entry]
 }
 
+/// A lomtárba tett lap beállításai (`.<lap>.trash.json` a lapfájl mellett a lomtárban): visszaállításkor a lap újra főlap
+/// lesz (ha az volt, és közben nem lett más kifejezett főlap), és megkapja a laponkénti beállításait (létrehozás ideje,
+/// rejtés, zárolás).
+struct TrashedSheetInfo: Codable {
+    var main: Bool?
+    var page: PageSettings?
+}
+
 package struct PageSettings: Codable, Sendable, Equatable {
     package var hidden = false
     package var frozen: Bool?
@@ -1793,6 +1801,7 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             try? writeFolderTitle(destination, name)
             renameMentionedProject(from: path.parts[0], to: renamed.name)
+            recordRenameLocked(from: [path.parts[0]], to: renamed.parts)
             return renamed
         } else {
             let trash = root.appendingPathComponent(".trash")
@@ -1872,6 +1881,12 @@ package final class WorksheetStore: @unchecked Sendable {
                     try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try move(source, destination)
                 }
+                // A főlap-jelölés és a laponkénti beállítások a lap mellé (visszaállításkor visszakerülnek: restoreTrash).
+                let info = TrashedSheetInfo(main: explicitMain ? true : nil, page: page)
+                if info.main != nil || info.page != nil {
+                    let note = trashed.deletingLastPathComponent().appendingPathComponent("." + old + ".trash.json")
+                    if (try? rejectLink(note)) != nil { try? JSONEncoder().encode(info).write(to: note, options: .atomic) }
+                }
                 if explicitMain { mains.removeValue(forKey: folderKey) }
             }
             settings.worksheets = pages.isEmpty ? nil : pages
@@ -1882,6 +1897,8 @@ package final class WorksheetStore: @unchecked Sendable {
             throw error
         }
         guard let name else { return nil }
+        // A régi cím az újra irányít (átnevezési napló, Renames.swift).
+        if name != old { recordRenameLocked(from: path.parts + [old], to: path.parts + [name]) }
         if physical == nil { try? retitleSheet(directory.appendingPathComponent(name + ".thnode"), displayName ?? name) }
         return (try? namedSheetLocked(path.parts, name)) ?? renamed
     }
@@ -2405,23 +2422,46 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
-    /// Törölt projekt visszaállítása az eredeti nevén; ha a név közben foglalt lett vagy érvénytelen, hiba.
+    /// Törölt projekt visszaállítása az eredeti nevén, vagy – ha `newName` meg van adva (pl. mert az eredeti közben foglalt
+    /// lett) – új néven: ekkor a megadott név a megjelenített név, a mappa neve az ASCII alakja, a projekt abszolút laplinkjei
+    /// (`/regi/...`) az új névre íródnak, és a régi cím az újra irányít. Foglalt vagy érvénytelen névnél hiba.
     @discardableResult
-    package func restoreProject(_ id: String) throws -> WorksheetPath {
+    package func restoreProject(_ id: String, as newName: String? = nil) throws -> WorksheetPath {
         try lock.withLock {
             let source = try deletedProjectURL(id)
-            let name = Self.deletedProjectName(source.lastPathComponent.precomposedStringWithCanonicalMapping)
-            guard let path = try? WorksheetPath([name]) else {
-                throw Abort(.conflict, reason: "A projekt neve (\(name)) már nem használható; a mappát kézzel kell átnevezni.")
+            let original = Self.deletedProjectName(source.lastPathComponent.precomposedStringWithCanonicalMapping)
+            let title = newName.map(Self.displayName).flatMap { $0.isEmpty ? nil : $0 }
+            let name = title.map(WorksheetPath.slug) ?? original
+            guard !name.isEmpty, let path = try? WorksheetPath([name]) else {
+                throw Abort(.conflict, reason: title == nil ? "A projekt neve (\(original)) már nem használható: adj meg új nevet."
+                                                           : "Ez a név nem használható projektnévként.")
             }
             let destination = root.appendingPathComponent(name, isDirectory: true)
             guard !files.fileExists(atPath: destination.path) else {
-                throw Abort(.conflict, reason: "Már van „\(name)” nevű projekt; előbb azt kell átnevezni.")
+                throw Abort(.conflict, reason: "Már van „\(name)” nevű projekt: adj meg másik nevet.")
             }
             guard files.fileExists(atPath: source.appendingPathComponent(".settings.json").path) else {
                 throw Abort(.conflict, reason: "A lomtárbeli mappa nem ThinkNodes-projekt.")
             }
+            // A régi név csak akkor irányít az újra, ha szabad (nem egy azóta létrejött projekté).
+            let originalFree = !files.fileExists(atPath: root.appendingPathComponent(original).path)
             try files.moveItem(at: source, to: destination)
+            if let title {
+                try? writeFolderTitle(destination, title)
+                if name != original {
+                    // A projekt nincs nyitva (a lomtárban volt): a laplinkek közvetlenül íródnak, új revízióval.
+                    for (sheetPath, var sheet) in folderLinkUpdatesLocked(project: name, from: [original], to: [name]) {
+                        sheet.revision += 1
+                        try? write(sheet, to: worksheetURL(sheetPath))
+                    }
+                    // Az említések és a régi cím csak akkor követik, ha a régi név szabad (különben egy másik, azóta
+                    // létrejött projekté).
+                    if originalFree {
+                        renameMentionedProject(from: original, to: name)
+                        recordRenameLocked(from: [original], to: [name])
+                    }
+                }
+            }
             return path
         }
     }
@@ -2517,6 +2557,18 @@ package final class WorksheetStore: @unchecked Sendable {
                           files.fileExists(atPath: from.path), !files.fileExists(atPath: to.path) else { continue }
                     try? files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try? files.moveItem(at: from, to: to)
+                }
+                // A lomtárba tételkor félretett főlap-jelölés és laponkénti beállítások (TrashedSheetInfo).
+                let note = source.deletingLastPathComponent().appendingPathComponent("." + sheet + ".trash.json")
+                if (try? rejectLink(note)) != nil, let data = try? Data(contentsOf: note),
+                   let info = try? JSONDecoder().decode(TrashedSheetInfo.self, from: data), var settings = ctx.rules[ctx.project] {
+                    let key = target.joined(separator: "/"), folderKey = target.dropLast().joined(separator: "/")
+                    if let page = info.page { settings.worksheets = (settings.worksheets ?? [:]).merging([key: page]) { $1 } }
+                    if info.main == true, settings.mainSheets?[folderKey] == nil {
+                        settings.mainSheets = (settings.mainSheets ?? [:]).merging([folderKey: sheet]) { $1 }
+                    }
+                    try write(settings, to: settingsURL(ctx.project))
+                    try? files.removeItem(at: note)
                 }
             }
             forgetArchived(in: project) { $0 == path }

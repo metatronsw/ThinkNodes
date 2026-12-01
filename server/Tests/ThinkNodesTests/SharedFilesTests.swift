@@ -71,14 +71,17 @@ import VaporTesting
     let first = try #require(store.deletedProjects().first)
     #expect(throws: Abort.self) { try store.restoreProject("../" + first.id) }
     #expect(throws: Abort.self) { try store.restoreProject("nincs-ilyen") }
-    // Foglalt név: a visszaállítás nem írja felül az azonos nevű új projektet.
+    // Foglalt név: a visszaállítás nem írja felül az azonos nevű új projektet; új néven viszont visszaállítható.
     _ = try store.open(try WorksheetPath(["egyik"]), user: owner)
     #expect(throws: Abort.self) { try store.restoreProject(first.id) }
-    #expect(try store.restoreProject(store.deletedProjects()[1].id).url == "masik")
+    #expect(throws: Abort.self) { try store.restoreProject(first.id, as: "Egyik") }
+    let renamed = try store.restoreProject(first.id, as: "Régi egyik")
+    #expect(renamed.url == "regi_egyik" && store.folderTitles(["regi_egyik"]).first == "Régi egyik")
+    #expect(store.renamedAddress(["egyik_torolt_nincs"]) == nil)
+    #expect(try store.restoreProject(try #require(store.deletedProjects().first).id).url == "masik")
     #expect(directory.fileExists(atPath: root.appendingPathComponent("masik/masik.thnode").path))
     #expect(try store.open(try WorksheetPath(["masik"]), user: owner).revision >= 1)
 
-    try store.purgeDeletedProjects(first.id)
     #expect(store.deletedProjects().isEmpty)
 }
 
@@ -192,4 +195,60 @@ import VaporTesting
     _ = try store.update(project, worksheet: restored, user: owner, restoring: true)
     #expect(fm.fileExists(atPath: root.appendingPathComponent("verzio/marad.txt").path))
     #expect(try store.load(project, user: owner).nodes.map(\.id) == ["a"])
+}
+
+/// Átnevezés után a régi cím az újra visz (átnevezési napló, Renames.swift): lap, lánc (A → B → C), mappa, projekt; a régi
+/// néven újonnan létrehozott elem elsőbbséget kap. A lomtárból visszaállított lap újra főlap, és megkapja a beállításait.
+@Test func renamedAddressesRedirectAndTrashKeepsMainSheet() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-renames-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let password = UUID().uuidString
+    try store.setUser(name: "owner", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let owner = try #require(try store.user(named: "owner"))
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: owner)
+    let sheet = try WorksheetPath(folder: ["proj"], sheet: "regi", main: false)
+    _ = try store.open(sheet, user: owner)
+    _ = try store.open(try WorksheetPath(["proj", "al"]), user: owner)
+    func rename(_ path: WorksheetPath, _ name: String, scope: String = "sheet") throws -> WorksheetPath {
+        try #require(try store.manage(path, operation: DocumentAction(scope: scope, action: "rename", value: name), user: owner, unlocks: []))
+    }
+    // Lap, majd lánc: a legelső név is a legújabbra visz.
+    let second = try rename(try store.sheetPath(["proj", "regi"]), "Masodik")
+    #expect(store.renamedAddress(["proj", "regi"]) == ["proj", "masodik"])
+    _ = try rename(second, "Harmadik")
+    #expect(store.renamedAddress(["proj", "regi"]) == ["proj", "harmadik"])
+    #expect(store.renamedAddress(["proj", "masodik"]) == ["proj", "harmadik"])
+    // Mappa: a benne lévő lap régi címe is.
+    _ = try store.renameSubfolder(project, named: "al", to: "Új al", user: owner, unlocks: [])
+    #expect(store.renamedAddress(["proj", "al", "al"]) == ["proj", "uj_al", "al"])
+    // A régi néven új lap jön létre: az létezik, az átirányítás nem kell (a hívó csak hiányzó címnél kérdez).
+    _ = try store.open(try WorksheetPath(folder: ["proj"], sheet: "regi", main: false), user: owner)
+    #expect(store.locate(["proj", "regi"]) != nil)
+
+    // Projekt átnevezése, és a HTTP-átirányítás (lap címe és szerkesztő).
+    let moved = try rename(try store.sheetPath(["proj"]), "Uj projekt", scope: "project")
+    #expect(moved.parts == ["uj_projekt"])
+    #expect(store.renamedAddress(["proj", "harmadik"]) == ["uj_projekt", "harmadik"])
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "owner", password: password, path: "uj_projekt")
+        let page = try await get(browser, "/proj/regi", headers: ["Cookie": session.cookie])
+        #expect(page.headers.first(name: .location) == "/uj_projekt/harmadik")
+        let editor = try await get(browser, "/edit/proj/masodik", headers: ["Cookie": session.cookie])
+        #expect(editor.headers.first(name: .location) == "/edit/uj_projekt/harmadik")
+    }
+
+    // Lomtár: a kifejezetten beállított főlap a visszaállítás után újra főlap, a létrehozás ideje megmarad.
+    let current = try store.sheetPath(["uj_projekt", "harmadik"])
+    _ = try store.manage(current, operation: DocumentAction(scope: "sheet", action: "main", value: nil), user: owner, unlocks: [])
+    let createdBefore = try store.folderListing(try WorksheetPath(["uj_projekt"]), user: owner, unlocks: []).sheets.first { $0.path.sheet == "harmadik" }
+    #expect(createdBefore?.path.isMain == true)
+    let main = try store.sheetPath(["uj_projekt"])
+    _ = try store.manage(main, operation: DocumentAction(scope: "sheet", action: "delete", value: nil), user: owner, unlocks: [])
+    #expect(try store.sheetPath(["uj_projekt"]).sheet != "harmadik")
+    let entry = try #require(try store.trashContents("uj_projekt", user: owner, unlocks: []).first { $0.path.hasSuffix("harmadik.thnode") })
+    try store.restoreTrash("uj_projekt", path: entry.path, user: owner, unlocks: [])
+    #expect(try store.sheetPath(["uj_projekt"]).sheet == "harmadik")
 }

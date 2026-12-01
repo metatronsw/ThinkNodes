@@ -615,8 +615,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let existing: WorksheetPath? = try? await store.sheetPath(req)
         let found = existing == nil ? false : try await req.application.threadPool.runIfActive { store.pageExists(existing!) }
         guard let path = existing, found else {
-            // Az ASCII-névátállítás előtti cím: átirányítás az újra.
-            if let moved = try await req.application.threadPool.runIfActive({ store.migratedAddress(rawEdit) }) {
+            // Átnevezett lap / mappa / projekt régi címe, vagy az ASCII-névátállítás előtti cím: átirányítás az újra.
+            if let moved = try await req.application.threadPool.runIfActive({ store.renamedAddress(rawEdit) ?? store.migratedAddress(rawEdit) }) {
                 return redirect("/edit/" + moved.map(WorksheetPath.encodeSegment).joined(separator: "/") + (req.url.query.map { "?" + $0 } ?? ""))
             }
             return missingPage(identity, updates: live.pages.subscribe(.index))
@@ -2013,8 +2013,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // Lap, lap nélküli mappa (mappalista) vagy a mappa egy fájlja (közvetlen fájlcím; docs/files-plan.md).
         guard let location = try await req.application.threadPool.runIfActive({ store.locate(raw) }) else {
             if ["api", "export"].contains(raw.first?.lowercased() ?? "") { throw Abort(.notFound) }
-            // Az ASCII-névátállítás előtti cím: átirányítás az újra.
-            if let moved = try await req.application.threadPool.runIfActive({ store.migratedAddress(raw) }) {
+            // Átnevezett lap / mappa / projekt régi címe, vagy az ASCII-névátállítás előtti cím: átirányítás az újra.
+            if let moved = try await req.application.threadPool.runIfActive({ store.renamedAddress(raw) ?? store.migratedAddress(raw) }) {
                 return redirect("/" + moved.map(WorksheetPath.encodeSegment).joined(separator: "/") + (req.url.query.map { "?" + $0 } ?? ""))
             }
             return missingPage(identity, updates: live.pages.subscribe(.index))
@@ -3389,7 +3389,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
 
     // Törölt projektek (a gyökér lomtára): visszaállítás, végleges törlés, ürítés.
     app.post("admin", "trash") { req async throws -> Response in
-        struct Form: Content { var id: String?; var action: String; var confirm: String?; var csrf: String }
+        struct Form: Content { var id: String?; var action: String; var confirm: String?; var name: String?; var csrf: String }
         _ = try requireAdmin(req, store: store)
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
@@ -3401,7 +3401,9 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
             switch form.action {
             case "restore":
                 guard let id = form.id else { throw Abort(.badRequest) }
-                return try store.restoreProject(id)
+                // Új név (nem kötelező): ha az eredeti közben foglalt lett, vagy más néven kell vissza.
+                let name = form.name?.trimmingCharacters(in: .whitespaces)
+                return try store.restoreProject(id, as: name?.isEmpty == false ? name : nil)
             case "purge":
                 guard let id = form.id else { throw Abort(.badRequest) }
                 try store.purgeDeletedProjects(id)
@@ -3484,6 +3486,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
           \(csrfInput(csrf))<input type="hidden" name="id" value="\(escaped(project.id))">
           <span><strong>\(escaped(project.name))</strong>\(project.date.map { " <small class=\"muted\">\(day.string(from: $0))</small>" } ?? "")</span>
           <span class="deleted-actions">
+            <input type="text" name="name" maxlength="180" class="deleted-rename" placeholder="Új név (nem kötelező)" aria-label="Visszaállítás új néven · \(escaped(project.name))">
             <button class="button" type="submit" name="action" value="restore">\(uiIcon("restore"))Visszaállítás</button>
             <label class="check"><input type="checkbox" name="confirm" data-enables="purge">Végleg</label>
             <button class="button danger" type="submit" name="action" value="purge" data-purge disabled>\(uiIcon("trash"))Törlés</button>
@@ -3494,7 +3497,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     let deletedPanel = deleted.isEmpty ? "" : """
         <section class="panel admin-panel" id="deleted-projects">
           <h2>Törölt projektek <small class="muted">\(deleted.count)</small></h2>
-          <p class="muted">A törölt projektek a projektmappa <code>.trash</code> mappájában vannak. A visszaállítás az eredeti néven történik; a végleges törlés nem vonható vissza.</p>
+          <p class="muted">A törölt projektek a projektmappa <code>.trash</code> mappájában vannak. A visszaállítás az eredeti néven történik, vagy – ha megadsz új nevet (pl. mert az eredeti közben foglalt lett) – azon; a végleges törlés nem vonható vissza.</p>
           \(deletedRows)
           <form method="post" action="/admin/trash" class="rejected-request deleted-project">
             \(csrfInput(csrf))

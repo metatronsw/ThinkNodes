@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-01 – Régi címek átirányítása, visszaállítás a lomtárból
+
+- Lap, mappa vagy projekt átnevezése után a régi cím (könyvjelző, külső link, a Log `@/lap#doboz` hivatkozásai) az új címre visz, amíg a régi néven nem jön létre új elem.
+- A lomtárból visszaállított lap újra főlap lesz, ha az volt (és közben nem lett más főlap), és visszakapja a laponkénti beállításait (létrehozás ideje, rejtés, zárolás).
+- Admin oldal, Törölt projektek: a projekt új néven is visszaállítható (például ha az eredeti név közben foglalt lett); a projekt saját laplinkjei az új névre íródnak.
+
 ## 2026-12-01 – Fájlkezelés az oldaltérképen, érthető hibaüzenet jogosulatlan feltöltésnél
 
 - **Fájlok az oldaltérképen**: a Fájlok szekcióban feltöltés (gombbal vagy a fájlokat az oldalra húzva; JavaScript nélkül is, fájlonként 12 MiB-ig) és fájlonként egy „⋯” menü: átnevezés, publikussá tétel / visszavonás, lomtárba (megerősítéssel). A „Fájlok a vászonra” a lapkártyák helyi menüjében.

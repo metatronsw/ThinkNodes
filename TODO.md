@@ -38,7 +38,7 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 
 # FILE KEZELÉS
 Több lap egy mappában, vászontól független fájlok (files ág, terv: server/docs/files-plan.md; minden szakasz kész 2026-11-29):
-- A mappa átnevezésekor a laplinkek frissülnek, a Log `@/lap#doboz` hivatkozásai és más projektek abszolút linkjei nem.
+- A mappa átnevezésekor a laplinkek frissülnek; a Log `@/lap#doboz` hivatkozásai és más projektek abszolút linkjei nem íródnak át, de a régi cím az átnevezési napló szerint az újra irányít (2026-12-01), amíg ugyanilyen nevű új elem nem jön létre.
 - A streamelt feltöltés (12 MiB fölött) nem folytatható megszakadás után; a félbemaradt `.upload-*` ideiglenes fájl csak hibánál törlődik (szerverösszeomlásnál a mappában marad, rejtetten).
 + Safariban és Chrome-ban szemmel: a közvetlen címen megnyitott PDF, kép, videó és szövegfájl.
 + Kipróbálni a főoldalon a lap nélküli projekt mappakártyáját, az oldaltérképen az almappa kártyájának Mappa átnevezése / Mappa lomtárba parancsát, és egy 12 MiB-nál nagyobb fájl feltöltését.
@@ -49,7 +49,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Kipróbálni két szerkesztővel: törlés („lomtárba, a többi doboz törlődik / üres lesz”) és .web átnevezés, miközben a másik lapot valaki szerkeszti (kijelölt dobozt kihagy, és szól).
 - Visszavonás lomtárba tétel után: a fájl visszaáll (2026-11-24), de a többi lapon a törölt / üres dobozzá alakított dobozok nem állnak vissza. Ehhez a lomtárba tételkor fel kellene jegyezni a többi lap érintett dobozait.
 - A pillangó ikon és az átnevezett fájlnév a többi lapon a következő betöltéskor frissül (a szerver olvasáskor adja); nyitott szerkesztőben azonnali frissítéshez értesítés kellene a többi lapnak.
-- Törölt projekt visszaállítása más néven (most csak az eredeti néven, ha szabad).
 * .web élő ablak a dobozban (előnézet helyett futó oldal, átméretezés = ablakméretezés): tanulmány kész (server/docs/web-elo-ablak-tanulmany.md, 2026-11-26); a 9. pont kérdései döntésre várnak, utána Safari-prototípus és mérés.
 
 

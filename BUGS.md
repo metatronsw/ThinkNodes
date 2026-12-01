@@ -5,6 +5,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Átnevezési napló, lomtár, projekt visszaállítása (2026-12-01)
+- A régi cím (lap, mappa, projekt) csak a lapcímen és a szerkesztőben irányít át; az oldaltérkép `?sheet=<régi lapnév>` paramétere és az `/api/…` végpontok nem követik az átnevezést.
+- Az átnevezési napló (`.renames.json`) legfeljebb 2000 bejegyzést tart; a lap lomtárba tételekor a rá mutató bejegyzések megmaradnak (a lap visszaállítása után újra működnek).
+- A lomtárból visszaállított lap csak a kifejezett főlap-jelölést és a laponkénti beállításokat kapja vissza; ha közben más lett a kifejezett főlap, az marad. A korábban (2026-12-01 előtt) lomtárba tett lapoknál nincs ilyen adat.
+- Az admin oldalon az új néven való visszaállítás foglalt névnél hibaoldalt ad (nem az űrlapot hibával) – Chrome-ban géppel kipróbálva a sikeres eset.
+
 ### Oldaltérkép 3. lépés: fájlkezelés (2026-12-01)
 - Chrome-ban géppel, szerkesztőként ellenőrizve: feltöltés a fájlválasztóval, átnevezés, publikussá tétel, lomtárba (megerősítéssel), mind újratöltés nélkül; a `?list` gomb eltűnt. Nincs kipróbálva böngészőben: ráhúzásos és 12 MiB fölötti (streamelt) feltöltés, szkript nélküli feltöltés (csak Swift-tesztben), „Fájlok a vászonra” az oldaltérkép kártyamenüjéből.
 - A fájlkezelés csak a mutatott lap mappájának fájljaira van (a Fájlok szekcióban); a többi mappa fájljai a `/<projekt>/files` oldalon csak letölthetők, ott nincs kezelés.
@@ -128,7 +134,6 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
 - Fájl átnevezése után a régi néven nem tölthető fel új fájl a dobozos (12 MiB alatti) úton: a `mediaFiles[régi név] = új név` megfeleltetés ütközésnek számít; a streamelt úton viszont igen, és akkor a régi névre hivatkozó dobozok az átnevezett fájlt mutatják.
-- Lap átnevezésekor a régi cím nem irányít az újra (a rá mutató laplinkek 2026-12-01 óta frissülnek, a Log `@/lap` hivatkozásai nem).
 - A Log címkekeresése (`TrackAccess` `visit`) csak a mappák főlapjait nézi, a többi lap dobozainak `#címke`-it nem.
 - Lap nélküli projekt ZIP-exportja elkészül, de nem importálható (a gyökérben lap kell); a mappakártya „Elrejtés” parancsa hatástalan.
 - A mappaműveletek és a feltöltés joga a mappa főlapjáé: ha a főlap zárolt (laponkénti zárolás), a nem tulajdonos szerkesztő a mappa fájljait sem kezelheti.
@@ -144,7 +149,6 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Fájl- és munkalapkezelés – használati logika és felhasználói élmény (2026-11-29)
 Elméleti hibák (a működés logikájából adódnak):
 - A lap címe állandó (`mappa/lapnév`), de a régebbi, mappára mutató laplinkek és Log-hivatkozások (`@/al#doboz`) továbbra is a mindenkori főlapra visznek; főlapváltáskor ezek más lapot nyitnak, a `#doboz` eltörik. A Tallózó „Link erre a lapra” is a mappát adja, nem egy lapot: a link-választóban a lapok is legyenek választhatók.
-- A lomtárból visszaállított régi főlap nem lesz újra főlap (a jelölés törléskor megszűnt), és a létrehozási ideje is elveszett (a fájl ideje számít).
 - A rejtett lap a mappalistában sem látszik, a kezelőnek sem; visszakapcsolni csak a közvetlen címéről lehet.
 - Lap vagy fájl mappák közötti áthelyezése nincs (csak a mappán belüli átnevezés); átrendezni csak ZIP-pel lehet.
 

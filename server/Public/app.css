@@ -430,9 +430,12 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .admin-columns { display: grid; gap: 16px; align-items: start; }
 .admin-columns > .admin-panel { margin-bottom: 0; min-width: 0; }
 .admin-panel h2 small { font-size: .9rem; font-weight: 500; }
-/* Törölt projekt sora: balra a név (törhet), jobbra a gombok egy sorban. */
-.deleted-project > span:first-of-type { min-width: 0; }
-.deleted-project .deleted-actions { flex: none; }
+/* Törölt projekt sora: balra a név (legalább 8rem, nem törik betűnként), jobbra az új név mezője és a gombok; ha nem
+   férnek el, a gombsor a név alá kerül. */
+.deleted-project { flex-wrap: wrap; }
+.deleted-project > span:first-of-type { flex: 1 0 8rem; min-width: 8rem; overflow-wrap: normal; }
+.deleted-project .deleted-actions { flex: 0 1 auto; margin-left: auto; }
+.deleted-project .deleted-rename { width: 12rem; max-width: 100%; }
 @media (min-width: 1280px) {
   .shell.admin-shell { width: min(1480px, calc(100% - 40px)); max-width: none; }
   .admin-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
