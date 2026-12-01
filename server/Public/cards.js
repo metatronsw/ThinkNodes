@@ -160,8 +160,8 @@ export function documentEntries(card) {
       if (value) folderChange(card, "rename-folder", value);
     }, "edit"],
     ["Mappa lomtárba", () => { if (confirm("Lomtárba helyezed a mappát a tartalmával együtt: " + card.dataset.folderName + "?")) folderChange(card, "trash-folder"); }, "trash"]);
-  // Mappalista: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
-  if (card.closest(".folder-view")) entries.push(["Fájlok a vászonra", () => placeFiles(card), "file"]);
+  // Oldaltérkép: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
+  if (card.closest("#sitemap") && card.dataset.scope === "sheet") entries.push(["Fájlok a vászonra", () => placeFiles(card), "file"]);
   // Szerkesztőt csak a projekt létrehozója és az admin hívhat meg (data-invite).
   // A kezelés a projekt oldaltérképén, a Projekt beállítások lenyitott paneljén történik (szkript nélkül is működik).
   if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése",

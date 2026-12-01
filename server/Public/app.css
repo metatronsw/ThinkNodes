@@ -2118,6 +2118,17 @@ svg text { text-rendering: geometricPrecision; }
 .file-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); align-items: baseline; gap: 6px 1.6rem; }
 .file-grid.with-path { grid-template-columns: minmax(0, max-content) max-content max-content minmax(0, 1fr); }
 .file-grid > li { display: contents; }
+/* Oldaltérkép, szerkesztési joggal: a sor végén a kezelés (lenyíló kis menü: átnevezés, publikus jog, lomtár). */
+.file-grid.with-actions { grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr) auto; align-items: center; }
+.file-actions { position: relative; justify-self: end; }
+.file-actions > summary { list-style: none; cursor: pointer; padding-inline: 6px; }
+.file-actions > summary::-webkit-details-marker { display: none; }
+.file-actions-panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 6px; padding: 10px; min-width: 340px; }
+.file-actions-panel form { display: flex; gap: 6px; align-items: center; margin: 0; }
+.file-actions-panel input[type=text] { flex: 1; min-width: 0; }
+.file-upload { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 .8rem; }
+.file-upload input[type=file] { width: auto; flex: 0 1 auto; max-width: 100%; min-width: 0; font-size: .85rem; padding: 4px 6px; }
+.sitemap-files.is-drop-target { outline: 2px dashed var(--accent, #4a7bd8); outline-offset: 4px; border-radius: 8px; }
 /* Csoportcím (a mutatott lap mappája, a többi mappa) a rács teljes szélességében. */
 .file-grid > li.file-group { display: block; grid-column: 1 / -1; }
 .file-grid > li.file-group-rule { margin-top: .6rem; padding-top: .2rem; border-top: 2px solid var(--line); }

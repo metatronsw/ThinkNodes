@@ -159,14 +159,14 @@ import VaporTesting
         #expect(freshGuest.body.string.contains("href=\"/live-project\""))
         #expect(freshMember.body.string.contains("href=\"/live-project\""))
 
-        // A régi lapoldal (`?viewer=static`; a lap címe magában a szerkesztőt nyitja: docs/sitemap-plan.md).
-        let childPage = try await get(browser, "/" + child.url + "?viewer=static")
+        // A régi, élő lapoldal (`?viewer=live`; a lap címe magában a szerkesztőt nyitja: docs/sitemap-plan.md).
+        let childPage = try await get(browser, "/" + child.url + "?viewer=live")
         let html = childPage.body.string
         #expect(!html.contains("<h2>További munkalapok</h2>"))
         #expect(!html.contains("<h2>Mappa tartalma</h2>"))
         #expect(!html.contains("<h2>Külső hivatkozások</h2>"))
         #expect(html.contains("viewer-edit-slot"))
-        let projectPage = try await get(browser, "/" + project.url + "?viewer=static")
+        let projectPage = try await get(browser, "/" + project.url + "?viewer=live")
         let projectWatch = try watchURL(projectPage)
         async let projectEvent = get(browser, projectWatch)
         var changed = try store.load(child, user: admin)
@@ -449,8 +449,19 @@ import VaporTesting
         let address = try await get(browser, "/nyilt/nyilt")
         #expect(address.status == .seeOther || address.status == .found)
         #expect(address.headers.first(name: .location)?.hasPrefix("/edit/nyilt") == true)
+        // A csak olvasható szerkesztő megkapja az okot (a ráhúzott fájl elutasításának üzenetéhez).
+        #expect(page.body.string.contains("data-readonly-reason=\"Belépés nélkül ezt a projektet csak olvashatod"))
         // A vendég mentése elutasítódik.
         let guest = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
+        // A vendég feltöltése is, érthető okkal.
+        let upload = try await browser.sendRequest(.POST, "/api/attachment/nyilt?name=kep.txt", headers: [
+            "Cookie": guest.cookie, "X-CSRF-Token": guest.csrf, "Content-Type": "application/octet-stream"]) { request in
+            request.body = ByteBuffer(string: "tartalom")
+        }
+        #expect(upload.status == .forbidden && upload.body.string.contains("Belépés nélkül ezt a projektet csak olvashatod"))
+        // Az oldaltérkép Fájlok szekciója is hordozza az okot (ráhúzásnál ezt látja).
+        let map = try await get(browser, "/nyilt", headers: ["Cookie": guest.cookie])
+        #expect(map.body.string.contains("data-upload-denied=\"Belépés nélkül") && !map.body.string.contains("data-file-upload"))
         var changed = sheet
         changed.nodes[0].text = "Vendég írta"
         let saved = try await save(browser, path: project.url, worksheet: changed, session: guest)

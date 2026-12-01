@@ -196,7 +196,7 @@ import VaporTesting
         let parent = try await get(browser, "/" + path)
         // A mappa címe az oldaltérkép: a fában az almappa és a lapja.
         #expect(parent.body.string.contains("data-sitemap-tree") && parent.body.string.contains("<summary><a href=\"/" + path + "/terv\">"))
-        #expect(try await get(browser, "/" + path + "?viewer=static").body.string.contains("Létrehozó: shared"))
+        #expect(try await get(browser, "/" + path + "?viewer=live").body.string.contains("Létrehozó: shared"))
         #expect(try await browser.sendRequest(.POST, childURL, headers: headers).status == .conflict)
         for cookie in [editor.cookie, admin.cookie, shared.cookie] {
             let home = try await get(browser, "/", headers: ["Cookie": cookie])
@@ -225,15 +225,12 @@ import VaporTesting
         #expect(map.body.string.contains("<strong>A munkalap bevezetője</strong>") && map.body.string.contains("sitemap-downloads"))
         // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
         #expect(map.body.string.contains("data-sitemap-files") && !map.body.string.contains("data-sitemap-settings"))
-        // A régi lapoldal (`?viewer=static`): statikus előnézet, viewer.js nélkül.
+        // A régi, statikus lapoldal (`?viewer=static`) megszűnt (docs/sitemap-plan.md 6/3): a mappa címén az oldaltérkép,
+        // a lap kifejezett címén a szerkesztő.
         let still = try await get(browser, "/\(path)?viewer=static")
-        #expect(still.status == .ok)
-        #expect(still.body.string.contains("/sheet-view.js") && !still.body.string.contains("/viewer.js"))
-        #expect(still.body.string.contains(#"class="passive-canvas passive-preview""#))
-        // A kép címe a lap kifejezett (kódolt) címe a revízióval.
-        #expect(still.body.string.contains("src=\"/api/preview/") && still.body.string.contains("?v="))
-        #expect(!still.body.string.contains("data-node=") && !still.body.string.contains(#"aria-label="Jelenlévők""#))
-        #expect(still.body.string.contains("<strong>A munkalap bevezetője</strong>") && still.body.string.contains("viewer-downloads"))
+        #expect(still.status == .ok && still.body.string.contains("id=\"sitemap\""))
+        let stillSheet = try await get(browser, "/\(path)/\(path.split(separator: "/").last!)?viewer=static")
+        #expect(stillSheet.status == .seeOther && stillSheet.headers.first(name: .location)?.hasPrefix("/edit/") == true)
         let drawing = try await get(browser, "/api/preview/\(path)")
         #expect(drawing.status == .ok && drawing.body.string.contains("<svg"))
 

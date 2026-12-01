@@ -191,7 +191,9 @@ extension WorksheetStore {
         let ctx = try context(folder.folderMain)
         let access = accessLocked(ctx, user: user, unlocks: unlocks)
         try authorize(access, user: user)
-        guard manage ? access.manageable : access.editable else { throw Abort(.forbidden) }
+        guard manage ? access.manageable : access.editable else {
+            throw Abort(.forbidden, reason: access.editDenial(user: user) ?? "Ehhez a művelethez a projekt kezelési joga kell (szerkesztő vagy admin).")
+        }
         return ctx
     }
 

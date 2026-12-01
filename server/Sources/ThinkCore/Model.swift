@@ -286,6 +286,24 @@ package struct DocumentAccess: Sendable {
     package var protectedByPassword = false
     package var frozen = false
     var passwordRequired = false
+
+    /// Miért nem szerkesztheti (és nem tölthet fel fájlt) a felhasználó: a hibaüzenetekhez és a csak olvasható szerkesztő
+    /// jelzéséhez, hogy a felhasználó tudja, mi a teendő. Szerkesztési jognál nil.
+    package func editDenial(user: User?) -> String? {
+        guard !editable else { return nil }
+        if locked { return "A projekt jelszóval védett: előbb oldd fel a jelszóval." }
+        if frozen, readable, let user, editorNames.contains(user.name) {
+            return "A lap szerkesztése zárolva van (Szerkesztés zárolása): csak a projekt létrehozója és az admin módosíthatja."
+        }
+        let owner = projectRule.owner.map { " (" + $0 + ")" } ?? ""
+        guard let user else {
+            return "Belépés nélkül ezt a projektet csak olvashatod: módosítani és fájlt feltölteni a projekt szerkesztői tudnak. Ha szerkesztő vagy, jelentkezz be."
+        }
+        if user.role == .guest {
+            return "Vendégfiókkal ezt a projektet csak olvashatod: módosítani és fájlt feltölteni a projekt szerkesztői tudnak."
+        }
+        return "Nem vagy ennek a projektnek a szerkesztője, ezért csak olvashatod: módosítani és fájlt feltölteni a szerkesztők tudnak. Szerkesztési jogot a projekt létrehozójától\(owner) vagy az admintól kérhetsz."
+    }
 }
 
 package struct DocumentAction: Content {
@@ -560,7 +578,7 @@ package final class WorksheetStore: @unchecked Sendable {
         try lock.withLock {
             let access = accessLocked(try context(path), user: user, unlocks: unlocks)
             try authorize(access, user: user)
-            guard access.editable else { throw Abort(.forbidden) }
+            guard access.editable else { throw Abort(.forbidden, reason: access.editDenial(user: user) ?? "Nincs jogod ehhez a művelethez.") }
         }
     }
 
@@ -2140,7 +2158,7 @@ package final class WorksheetStore: @unchecked Sendable {
             // Lap nélküli mappába is (mappalista, docs/files-plan.md): a jogot a mappa adja.
             let ctx = try context(path)
             let access = accessLocked(ctx, user: user, unlocks: unlocks)
-            guard access.editable else { throw Abort(.forbidden) }
+            guard access.editable else { throw Abort(.forbidden, reason: access.editDenial(user: user) ?? "Nincs jogod fájlt feltölteni.") }
             guard validImageStem(name), canvasAssetType(name) == nil else {
                 throw Abort(.badRequest, reason: "Érvénytelen fájlnév.")
             }

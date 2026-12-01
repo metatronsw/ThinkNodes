@@ -5,6 +5,13 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Oldaltérkép 3. lépés: fájlkezelés (2026-12-01)
+- Chrome-ban géppel, szerkesztőként ellenőrizve: feltöltés a fájlválasztóval, átnevezés, publikussá tétel, lomtárba (megerősítéssel), mind újratöltés nélkül; a `?list` gomb eltűnt. Nincs kipróbálva böngészőben: ráhúzásos és 12 MiB fölötti (streamelt) feltöltés, szkript nélküli feltöltés (csak Swift-tesztben), „Fájlok a vászonra” az oldaltérkép kártyamenüjéből.
+- A fájlkezelés csak a mutatott lap mappájának fájljaira van (a Fájlok szekcióban); a többi mappa fájljai a `/<projekt>/files` oldalon csak letölthetők, ott nincs kezelés.
+- Hibánál (foglalt / érvénytelen név, túl nagy fájl) szkript nélkül csak általános hibaüzenet jelenik meg („A fájlművelet nem sikerült…”), az ok nem.
+- Jogosulatlan feltöltés: a ráhúzott (szerkesztőben a beillesztett) fájlnál az ok megjelenik (szerkesztő: üzenetsáv 8 mp-ig; oldaltérkép: piros sáv a Fájlok szekcióban 10 mp-ig). Chrome-ban géppel csak vendégként (belépés nélkül) ellenőrizve; a többi ok (vendégfiók, nem tag, zárolt lap) Swift-tesztben. A szerkesztőben a vásznon kívülre (pl. a fejlécre) ejtett fájlt a böngésző továbbra is megnyitja.
+- A régi `?note=<doboz>` megjegyzésoldal még a régi, statikus lapoldalt (`passivePage`, `sheet-view.js`) használja.
+
 ### Csak olvasható szerkesztő (2026-12-01)
 - Vendégként csak Chrome-ban, géppel ellenőrizve (`picsa`): kijelölés, húzás, dupla kattintás, Delete, jobb klikk, a „Csak olvasható” jelzés, az Előadás gomb hiánya; a revízió nem változott, konzolhiba nem volt. Nincs kipróbálva: táblázat / CSV és szövegfájl görgetése, előnézetes doboz linkjének követése, keresés, előadás követése, lézer.
 + Safariban, érintőképernyőn és valódi vendégként (másik böngészőben, belépés nélkül) szemmel nézendő a csak olvasható szerkesztő.
@@ -36,7 +43,6 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Oldaltérkép, 1. lépés (2026-11-30, `sitemap` ág)
 - A névátállítás a dobozok laplinkjeit frissíti, a Log bejegyzéseinek munkalap-hivatkozásait (`@/lap/allap`) és a mappák fájljainak nevét nem (a régi címek átirányítása miatt a Log hivatkozásai működnek, amíg nincs ütköző új név). A régi címek átirányítása csak akkor lép életbe, ha a régi cím nem létezik – macOS-en (kis- és nagybetűt nem megkülönböztető fájlrendszer) a csak kisbetűsre változott név régi címe átirányítás nélkül is megnyílik, Linuxon átirányít.
-- A régi mappalista (`?list`) „Új mappanév” átnevezése még egyszerű kérdéssel megy (névellenőrzés nélkül; a szerver ott is ASCII nevet képez, foglaltnál hibát ad).
 - A csomópont címkéjének javítása és a lapléptető csak JS-tesztekkel és Chrome-ban géppel (a lapléptető) van ellenőrizve; a címke gépelését böngészőben kézzel nem próbáltam.
 - A Log gombja a fejlécből kikerült, így a szerkesztőből és a régi lapoldalról a Log közvetlenül nem érhető el (csak az oldaltérképről, a főoldali kártya jelvényéről és a címből). A főoldal élő Log-összesítője (`data-log-total`) is megszűnt; a projektkártyák jelvénye marad.
 - A régi `/api/sheet` és `/api/subworksheet` végpont megmaradt (régi kliensek, tesztek): ezek nem tisztítják a nevet. Az átnevezés (lap, mappa, projekt) sem tisztít.
@@ -46,7 +52,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - A lap rajzának `ETag`-je a lap revíziójából, a módból és a szerver indulásából áll: ha a rajz a revízió változása nélkül változik (pl. egy fájl cseréje a mappában, amelyet a lap mutat), a böngésző a régi képet tartja a szerver újraindításáig vagy a lap következő mentéséig.
 - Az oldaltérkép változásfigyelése a mappa és a közvetlen almappák lapjaira ébred; a mélyebb szintek tartalmi változása (pl. új kép a kártyán) csak újratöltéskor látszik.
 - Az oldaltérkép kártyáinak helyi menüje (átnevezés, főlap stb.) és a mutatott lap helyben váltása csak Chrome-ban, kézi próba nélkül van ellenőrizve (a kattintások géppel, a menü nem).
-- A régi lapoldal (`?viewer=static`) kártyái és „Vissza a munkalaphoz” linkje a lap címére mutatnak, ami most a szerkesztőt nyitja.
 - Nagy projekten (több száz lap) az oldal készítési ideje nincs megnézve; a korlát 400 lap / 150 mappa / 600 fájl.
 - A szerkesztő laplinkes előnézet-dobozai most a bélyegképet (WebP) mutatják az SVG helyett: böngészőben nincs megnézve (csak a szerveroldali beágyazás van tesztelve).
 - A „projekt elhagyása” a szobák kiürülésén múlik: bezárt ablaknál a kapcsolat türelmi ideje és a 45 mp-es takarítás után (a következő jelenlét-kéréskor) számít elhagyottnak, ezért az azonnali bélyegkép ilyenkor késhet; ha senki más nincs a szerveren, a 30 mp-es időzítés hozza.
@@ -145,11 +150,11 @@ Elméleti hibák (a működés logikájából adódnak):
 
 Használati logika, érthetőség:
 - A „Szerkesztés zárolása” felirat ugyanaz lapnál és projektnél, de a projekt főlapján az egész projektet zárolja.
-- A szerkesztő „Új munkalap” parancsa most testvérlapot hoz létre; almappát a szerkesztőből nem lehet (csak a megtekintőből / mappalistából).
-- A mappába feltöltött fájl egyik lapra sem kerül fel; a „Fájlok a vászonra” csak a mappalista lapkártyájának helyi menüjében van, nehezen található. A szerkesztőből nem érhető el.
-- Eltérő méretkorlát: a mappalistában 4 GiB (stream), a szerkesztőbe húzva 12 MiB.
-- Publikus projektben a mappába tett minden fájl a közvetlen címen nyilvános, akkor is, ha egyik lapon sincs; a mappalista erre nem figyelmeztet.
-* Döntendő: kell-e lap és fájl áthelyezése mappák között (húzással a mappalistában).
+- A szerkesztő „Új munkalap” parancsa most testvérlapot hoz létre; almappát a szerkesztőből nem lehet (csak az oldaltérképről).
+- A mappába feltöltött fájl egyik lapra sem kerül fel; a „Fájlok a vászonra” csak az oldaltérkép lapkártyáinak helyi menüjében van (jobb klikk), nehezen található. A szerkesztőből nem érhető el.
+- Eltérő méretkorlát: az oldaltérképen szkripttel 4 GiB (stream), szkript nélkül (űrlap) fájlonként 12 MiB, a szerkesztőbe húzva 12 MiB.
+- Publikus projektben a mappába tett minden fájl a közvetlen címen nyilvános, akkor is, ha egyik lapon sincs; az oldaltérkép erre csak a „publikus” és a „nincs lapon” jelöléssel figyelmeztet.
+* Döntendő: kell-e lap és fájl áthelyezése mappák között (húzással az oldaltérképen).
 
 ### Log / ThinkTrack (2026-11-28)
 - Chrome-ban nincs megnézve: a Log oldal nyilvános projekt nem tag olvasójaként (K1) – tesztmódban mindenki admin, ehhez külön (nem tag) fiók kell.

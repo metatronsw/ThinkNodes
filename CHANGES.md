@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-01 – Fájlkezelés az oldaltérképen, érthető hibaüzenet jogosulatlan feltöltésnél
+
+- **Fájlok az oldaltérképen**: a Fájlok szekcióban feltöltés (gombbal vagy a fájlokat az oldalra húzva; JavaScript nélkül is, fájlonként 12 MiB-ig) és fájlonként egy „⋯” menü: átnevezés, publikussá tétel / visszavonás, lomtárba (megerősítéssel). A „Fájlok a vászonra” a lapkártyák helyi menüjében.
+- A régi mappalista megszűnt: a `?list` cím a mappa oldaltérképének Fájlok szekciójára, a régi lapoldal (`?viewer=static`) a szerkesztőre visz. A „Mappa kezelése” gomb megszűnt.
+- Akinek nincs joga feltölteni (belépés nélkül, vendégfiókkal, nem tagként, zárolt lapon), és mégis ráhúz egy fájlt a szerkesztő vásznára vagy az oldaltérképre, üzenetben megkapja az okát és a teendőt; a böngésző nem nyitja meg magát a fájlt. A szerver elutasító hibaüzenetei is megmondják az okot.
+
 ## 2026-12-01 – A fejléc jelvénye az említéseket is számolja
 
 - A fejléc felhasználó-gombjának piros jelvénye az olvasatlan Log-bejegyzések mellett az olvasatlan csevegés-említéseket (@név) is számolja, minden projektből, élőben; a súgóban külön-külön látszik a kettő.

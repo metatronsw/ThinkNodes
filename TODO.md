@@ -5,7 +5,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Oldaltérkép (server/docs/sitemap-plan.md)
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
-- 3. lépés: a feltöltés és a fájlkezelés (ma a `?list` mappalistán) kerüljön az oldaltérkép beállításaiba; utána a régi mappalista, a régi lapoldal és a `sheet-view.js` megszüntethető (törlés engedéllyel).
+- 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve. Maradék: a `passivePage` statikus ága és a `sheet-view.js` addig marad, amíg a megjegyzés oldala (`?note=`) használja – a megjegyzésoldal átírása után törölhető (engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
 # Csevegés
@@ -24,7 +24,6 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 - Főoldal és oldaltérkép: Új projekt, Projekt importálása (.zip), Új munkalap, Új mappa (névadó ablak) – szkript nélkül sima űrlap lehetne.
 - Kártyák helyi menüje (átnevezés, főlap, lomtárba, rögzítés stb.): csak jobb klikkel; a projektszintű beállítások szkript nélkül az oldaltérkép Projekt beállításaiban elérhetők, a lapszintűek (átnevezés, főlap, lap lomtárba) nem.
 - Projekt letöltése (.zip): a gomb szkripttel indítja a csomagolást; szkript nélkül nincs letöltés.
-- A régi mappalista (`?list`) és lapoldal (`?viewer=static`) műveletei teljes újratöltéssel mennek – ezek kivezetésre várnak (oldaltérkép 3. lépés), nem alakítottam át őket.
 
 # Fejlesztőgép és szerver
 - Jelszópróba-korlát fordított proxy mögött: kapcsoló (alapból ki), amellyel a szerver az `X-Forwarded-For` fejlécet csak a helyi (127.0.0.1 / ::1) proxytól fogadja el, és abból számolja a korlátot (döntés: 2026-12-01; az, hogy élesben lesz-e proxy, még nyitott).
@@ -43,7 +42,7 @@ Több lap egy mappában, vászontól független fájlok (files ág, terv: server
 - A streamelt feltöltés (12 MiB fölött) nem folytatható megszakadás után; a félbemaradt `.upload-*` ideiglenes fájl csak hibánál törlődik (szerverösszeomlásnál a mappában marad, rejtetten).
 + Safariban és Chrome-ban szemmel: a közvetlen címen megnyitott PDF, kép, videó és szövegfájl.
 + Kipróbálni a főoldalon a lap nélküli projekt mappakártyáját, az oldaltérképen az almappa kártyájának Mappa átnevezése / Mappa lomtárba parancsát, és egy 12 MiB-nál nagyobb fájl feltöltését.
-+ Kipróbálni a mappalistában: feltöltés (gomb, ráhúzás), fájl átnevezése / publikussá tétele / lomtárba, mappa átnevezése / lomtárba, Fájlok a vászonra.
++ Kipróbálni az oldaltérkép Fájlok szekciójában: feltöltés ráhúzással és 12 MiB fölötti fájllal, szkript nélkül (űrlap), mappa átnevezése / lomtárba (kártyamenü), Fájlok a vászonra (lapkártya menüje); Safariban az egész.
 + Kipróbálni a felületen: Főlap beállítása, Lap átnevezése / Projekt átnevezése, Új munkalap / Új mappa, lap törlése és visszaállítása a lomtárból.
 
 Közös fájlok / .web / lomtár – hátralévő (2026-11-23):

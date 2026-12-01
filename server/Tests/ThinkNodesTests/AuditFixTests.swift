@@ -341,3 +341,37 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     let (_, later) = try live.presence(path, user: anna, client: "tab", action: "poll", node: nil, since: first.version, loop: loop)
     #expect(later == nil, "leállás közben új lekérdezés nem vár")
 }
+
+/// A jogosulatlan módosítás / feltöltés oka érthető üzenetben jön (DocumentAccess.editDenial): belépés nélkül, vendégfiókkal,
+/// nem tagként (a létrehozó nevével), zárolt lapnál; szerkesztőnek nincs ok.
+@Test func editDenialExplainsWhyUploadIsRefused() throws {
+    let (store, root) = try temporaryStore("edit-denial")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    try store.setUser(name: "tag", role: .editor, passwordHash: "unused")
+    try store.setUser(name: "kulso", role: .editor, passwordHash: "unused")
+    try store.setUser(name: "vendeg", role: .guest, passwordHash: "unused")
+    let admin = try #require(try store.user(named: "admin")), member = try #require(try store.user(named: "tag"))
+    let outsider = try #require(try store.user(named: "kulso")), guest = try #require(try store.user(named: "vendeg"))
+    let project = try WorksheetPath(["nyilvanos"])
+    let sheet = try store.open(project, user: admin)
+    for (action, value) in [("mode", "public"), ("grant", "tag")] {
+        _ = try store.manage(project, operation: DocumentAction(scope: "project", action: action, value: value), user: admin, unlocks: [])
+    }
+    func denial(_ user: User?) throws -> String? { try store.access(project, sheet: sheet, user: user).editDenial(user: user) }
+    #expect(try denial(admin) == nil && denial(member) == nil)
+    #expect(try denial(nil)?.hasPrefix("Belépés nélkül") == true)
+    #expect(try denial(guest)?.hasPrefix("Vendégfiókkal") == true)
+    #expect(try denial(outsider)?.contains("Nem vagy ennek a projektnek a szerkesztője") == true)
+    #expect(try denial(outsider)?.contains("(admin)") == true)
+    // Zárolt lap: a tag sem szerkesztheti, az ok a zárolás.
+    _ = try store.manage(project, operation: DocumentAction(scope: "sheet", action: "freeze", value: nil), user: admin, unlocks: [])
+    #expect(try denial(member)?.contains("zárolva") == true)
+    // A feltöltés hibája ugyanezt az okot hozza.
+    do {
+        _ = try store.storeAttachment(Data("x".utf8), named: "a.txt", at: project, user: outsider, unlocks: [])
+        Issue.record("A nem tag feltöltése nem utasítódott el.")
+    } catch let error as Abort {
+        #expect(error.status == .forbidden && error.reason.contains("Nem vagy ennek a projektnek a szerkesztője"))
+    }
+}

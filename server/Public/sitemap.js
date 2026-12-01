@@ -258,6 +258,18 @@ window.addEventListener("popstate", () => openFolder(location.href, false));
 // szerver ide irányít vissza); szkripttel újratöltés nélkül mennek, és a válaszoldalból az oldal részei cserélődnek.
 document.addEventListener("submit", event => {
   const form = event.target;
+  // Megerősítést kérő űrlap (pl. fájl lomtárba): elutasításnál nem megy el.
+  if (form instanceof HTMLFormElement && form.dataset.confirm && form.closest("#sitemap") && !confirm(form.dataset.confirm)) {
+    event.preventDefault();
+    return;
+  }
+  // Feltöltés: fájlonként, a szekció frissítésével (lent, `uploadFiles`); a többi fájlűrlap a szokott módon, helyben.
+  if (form instanceof HTMLFormElement && form.matches("#sitemap [data-file-upload]")) {
+    event.preventDefault();
+    const input = form.querySelector("input[type=file]");
+    uploadFiles(form, input?.files ?? []).finally(() => { if (input) input.value = ""; });
+    return;
+  }
   // Az átnevezés űrlapja (`data-full-submit`) rendesen megy: utána a projekt új címe töltődik be.
   if (!(form instanceof HTMLFormElement) || event.defaultPrevented || !isPost(form) || form.matches("[data-full-submit]")
     || !form.closest("#sitemap :is([data-sitemap-settings], [data-sitemap-chat], [data-sitemap-files])")) return;
@@ -326,3 +338,70 @@ visit();
 setInterval(() => visit(), 20000);
 window.addEventListener("pagehide", () => visit(true));
 window.addEventListener("pageshow", event => { if (event.persisted) visit(); });
+
+// Feltöltés a lap mappájába (a régi mappalista helyett; Server.swift `upload` űrlap). Fájlonként: 12 MiB-ig a megszokott
+// ellenőrzéssel (/api/attachment), nagyobb fájl streamelve (/api/folder-upload, legfeljebb 4 GiB); utána a Fájlok szekció
+// helyben frissül. A szekcióra húzott fájlok is ide kerülnek. Szkript nélkül az űrlap a szervernek megy (12 MiB-ig).
+const smallUpload = 12 * 1024 * 1024;
+let uploading = false;
+async function uploadFiles(form, files) {
+  if (uploading || !files.length) return;
+  uploading = true;
+  const status = form.querySelector(".file-upload-status"), button = form.querySelector("button[type=submit]");
+  if (button) button.disabled = true;
+  const failed = [];
+  try {
+    for (const [index, file] of [...files].entries()) {
+      if (status) status.textContent = "Feltöltés: " + (index + 1) + " / " + files.length + " – " + file.name;
+      try {
+        const endpoint = file.size <= smallUpload ? "/api/attachment/" : "/api/folder-upload/";
+        const response = await fetch(endpoint + form.dataset.folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
+          headers: {"X-CSRF-Token": main.dataset.csrf ?? "", "Content-Type": "application/octet-stream"}, body: file});
+        if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "sikertelen");
+      } catch (error) { failed.push(file.name + ": " + error.message); }
+    }
+    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.join("\n"));
+    const current = await fetchPage();
+    if (!adopt(current.page)) location.reload();
+  } finally {
+    uploading = false;
+    if (button?.isConnected) button.disabled = false;
+    if (status?.isConnected) status.textContent = "";
+  }
+}
+// Ráhúzás az oldaltérkép bármely részére: szerkesztőnél a lap mappájába töltődik fel (a Fájlok szekció kiemelve); akinek
+// nincs joga (vendég, nem tag, zárolt lap – a szerver adja az okot: `data-upload-denied`), az a Fájlok szekcióban kap
+// üzenetet. Mindkét esetben a böngésző nem nyitja meg magát a fájlt.
+const dragsFiles = event => !!event.dataTransfer?.types.includes("Files") && !!event.target.closest?.("#sitemap");
+function showUploadDenied(section) {
+  let note = section.querySelector(".file-upload-denied");
+  if (!note) {
+    note = document.createElement("p");
+    note.className = "error file-upload-denied";
+    note.setAttribute("role", "alert");
+    section.querySelector("h2")?.after(note);
+  }
+  note.textContent = "Nem tölthetsz fel fájlt. " + section.dataset.uploadDenied;
+  clearTimeout(showUploadDenied.timer);
+  showUploadDenied.timer = setTimeout(() => note.remove(), 10000);
+  section.scrollIntoView?.({block: "nearest", behavior: "smooth"});
+}
+document.addEventListener("dragover", event => {
+  if (!dragsFiles(event)) return;
+  event.preventDefault();
+  const section = main.querySelector("[data-sitemap-files]");
+  if (section && main.querySelector("[data-file-upload]")) section.classList.add("is-drop-target");
+});
+document.addEventListener("dragleave", event => {
+  const section = main.querySelector("[data-sitemap-files]");
+  if (section && !main.contains(event.relatedTarget)) section.classList.remove("is-drop-target");
+});
+document.addEventListener("drop", event => {
+  if (!dragsFiles(event)) return;
+  event.preventDefault();
+  const section = main.querySelector("[data-sitemap-files]"), form = main.querySelector("[data-file-upload]");
+  section?.classList.remove("is-drop-target");
+  if (!event.dataTransfer.files.length || !section) return;
+  if (form) uploadFiles(form, event.dataTransfer.files);
+  else showUploadDenied(section);
+});

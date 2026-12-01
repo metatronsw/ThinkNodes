@@ -87,15 +87,15 @@ import VaporTesting
         #expect(plain.body.string.contains("id=\"sitemap\"") && plain.body.string.contains("jegyzet.txt"))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/belso\""))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\""))
+        // A régi mappalista (`?list`) megszűnt: a mappa oldaltérképének Fájlok szekciójára irányít (docs/sitemap-plan.md 6/3).
         let plainList = try await get(browser, "/proj/fajlok?list")
-        #expect(plainList.body.string.contains("folder-view") && plainList.body.string.contains("href=\"/proj/fajlok/belso?list\""))
-        // Lapos mappa: `?list` (bármely lapjáról) a mappalista, nélküle a lap.
+        #expect(plainList.headers.first(name: .location) == "/proj/fajlok#sitemap-files")
         let listed = try await get(browser, "/proj/Masik?list")
-        #expect(listed.body.string.contains("folder-view") && listed.body.string.contains("href=\"/proj/Masik\""))
-        // A főlap jele ⦿ (a többi lapé •), felirat nélkül.
-        #expect(listed.body.string.contains(">⦿ </span>") && !listed.body.string.contains("(főlap)"))
+        #expect(listed.headers.first(name: .location) == "/proj?sheet=Masik#sitemap-files")
         let viewer = try await get(browser, "/proj")
-        #expect(viewer.body.string.contains("id=\"sitemap\"") && viewer.body.string.contains("href=\"/proj?list\""))
+        #expect(viewer.body.string.contains("id=\"sitemap\"") && !viewer.body.string.contains("?list"))
+        // A főlap jele ⦿ (a többi lapé •), felirat nélkül.
+        #expect(viewer.body.string.contains("⦿") && !viewer.body.string.contains("(főlap)"))
         // A fa: a mappa lapjai kártyán (a lap címe a szerkesztőt nyitja), az almappa a saját oldaltérképére mutat, a más
         // mappában lévő fájl mellett az útvonala áll.
         // A nem kijelölt lap kártyája a megtekintésére visz (`?sheet=`), a kijelölté (itt a főlapé) a lap címére (szerkesztő).
@@ -116,11 +116,11 @@ import VaporTesting
         #expect(viewer.body.string.contains("<noscript><iframe class=\"sitemap-iframe\" title=\"proj\" src=\"/view-frame/proj/proj\""))
         let other = try await get(browser, "/proj?sheet=Masik")
         #expect(other.body.string.contains("src=\"/view-frame/proj/Masik\""))
-        // A lap kifejezett címe a szerkesztőt nyitja; a régi lapoldal `?viewer=static` mögött maradt.
+        // A lap kifejezett címe a szerkesztőt nyitja; a régi statikus lapoldal (`?viewer=static`) is oda irányít.
         let direct = try await get(browser, "/proj/Masik")
         #expect(direct.status == .seeOther && direct.headers.first(name: .location) == "/edit/proj/Masik")
         let legacy = try await get(browser, "/proj/Masik?viewer=static")
-        #expect(legacy.body.string.contains("worksheet-view"))
+        #expect(legacy.headers.first(name: .location) == "/edit/proj/Masik?viewer=static")
         // A keret dokumentuma: a lap képe és a következő (visszatartott) kérés címe; a kép változatlan lapnál 304.
         let frame = try await get(browser, "/view-frame/proj/Masik")
         #expect(frame.status == .ok && frame.body.string.contains("http-equiv=\"refresh\"") && frame.body.string.contains("/view-frame/proj/Masik?v="))
@@ -407,5 +407,61 @@ import VaporTesting
         let browser = try app.testing()
         let old = try await get(browser, "/R%C3%A9giProjekt/Dokument%C3%A1ci%C3%B3")
         #expect(old.status == .seeOther && old.headers.first(name: .location) == "/regiprojekt/dokumentacio")
+    }
+}
+
+/// Oldaltérkép 3. lépés (docs/sitemap-plan.md 6/3): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában,
+/// szkript nélkül is (űrlapok, a szerver az oldaltérképre irányít vissza); a régi lapoldal a szerkesztőre irányít.
+@Test func sitemapManagesFolderFiles() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sitemap-files-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let password = UUID().uuidString
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: admin)
+    try Data("szöveg".utf8).write(to: root.appendingPathComponent("proj/jegyzet.txt"))
+    let names = { try store.folderListing(project, user: admin, unlocks: []).files.map(\.name) }
+
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "admin", password: password, path: project.url)
+        let page = try await get(browser, "/proj", headers: ["Cookie": session.cookie])
+        let html = page.body.string
+        #expect(html.contains("data-file-upload") && html.contains("action=\"/api/folder-form/proj\"") && html.contains("Kezelés · jegyzet.txt"))
+        let csrf = try attribute("data-csrf=\"", in: html)
+        struct Action: Content { let action: String; let name: String; let value: String?; let page: String; let csrf: String }
+        func act(_ action: String, _ name: String, _ value: String? = nil) async throws -> TestingHTTPResponse {
+            try await browser.sendRequest(.POST, "/api/folder-form/proj", headers: ["Cookie": session.cookie]) { request in
+                try request.content.encode(Action(action: action, name: name, value: value, page: "proj", csrf: csrf), as: .urlEncodedForm)
+            }
+        }
+        // Átnevezés, publikus jog, lomtár – mindegyik után vissza az oldaltérkép Fájlok szekciójához.
+        let renamed = try await act("rename-file", "jegyzet.txt", "uj.txt")
+        #expect(renamed.status == .seeOther && renamed.headers.first(name: .location) == "/proj#sitemap-files")
+        #expect(try names() == ["uj.txt"])
+        _ = try await act("public-file", "uj.txt", "true")
+        #expect(try store.folderListing(project, user: admin, unlocks: []).files.first?.publicAccess == true)
+        // Hibás név: a szekció hibával tér vissza, a fájl változatlan.
+        let invalid = try await act("rename-file", "uj.txt", "../x")
+        #expect(invalid.headers.first(name: .location) == "/proj?files=error#sitemap-files")
+        #expect(try names() == ["uj.txt"])
+        _ = try await act("trash-file", "uj.txt")
+        #expect(try names().isEmpty)
+
+        // Feltöltés űrlappal (multipart, szkript nélkül).
+        struct Upload: Content { let files: [File]; let page: String; let csrf: String }
+        let uploaded = try await browser.sendRequest(.POST, "/api/upload-form/proj", headers: ["Cookie": session.cookie]) { request in
+            try request.content.encode(Upload(files: [File(data: "első", filename: "a.txt"), File(data: "második", filename: "b.txt")], page: "proj", csrf: csrf), as: .formData)
+        }
+        #expect(uploaded.status == .seeOther && uploaded.headers.first(name: .location) == "/proj#sitemap-files")
+        #expect(try names() == ["a.txt", "b.txt"])
+
+        // A régi, statikus lapoldal a szerkesztőre irányít; a régi élő megtekintő marad.
+        let legacy = try await get(browser, "/proj/proj?viewer=static", headers: ["Cookie": session.cookie])
+        #expect(legacy.headers.first(name: .location)?.hasPrefix("/edit/proj/proj") == true)
+        let live = try await get(browser, "/proj/proj?viewer=live", headers: ["Cookie": session.cookie])
+        #expect(live.status == .ok)
     }
 }

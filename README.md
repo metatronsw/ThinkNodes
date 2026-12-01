@@ -116,7 +116,7 @@ A mappa fájljai közvetlen címen is elérhetők (`/projekt/mappa/fajlnev`), ak
 | /VisualDemo/VisualDemo | projects/VisualDemo/VisualDemo.thnode |
 | /VisualDemo/Masodik | projects/VisualDemo/Masodik.thnode |
 | /VisualDemo | átirányítás a `projects/VisualDemo` mappa főlapjára |
-| /VisualDemo/Jelmagyarazat | almappa: átirányítás a főlapjára, lap nélkül a mappalista |
+| /VisualDemo/Jelmagyarazat | almappa: a mappa oldaltérképe (a fájlok kezelése is itt) |
 
 A munkalap JSON-formátumban tárolja a vásznat, a címét, a létrehozóját és a mentési revíziót. A projekt **.settings.json** fájljában vannak a tagság és a lapok láthatóságának beállításai. A rejtett lap közvetlen hivatkozással elérhető a jogosultaknak. A projekt főlapján beállított hozzáférést az összes allap örökli. A hozzáadott szerkesztők és az adminisztrátor kezelhetik a projektet. A vendégek a nyilvános projektet csak olvashatják: a szerkesztő nekik (és mindenkinek, aki a lapot olvashatja, de nem szerkesztheti, pl. zárolt lapnál) csak olvasható módban nyílik meg – pásztázás, nagyítás, kijelölés, keresés, linkek, előadás követése, módosítás nélkül.
 

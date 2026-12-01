@@ -41,6 +41,9 @@ const {path, user, motionRate, role: pageRole} = mount.dataset;
 // követése és a csevegés; nincs húzás, átméretezés, szövegszerkesztés, létrehozás, törlés, beillesztés, mentés. A
 // szerver az író kéréseket ettől függetlenül elutasítja.
 const readOnly = mount.dataset.readonly === "true";
+// Miért csak olvasható (a szerver adja: belépés nélkül, vendégfiók, nem tag, zárolt lap) – a ráhúzott / beillesztett fájl
+// elutasításakor ezt látja a felhasználó.
+const readOnlyReason = mount.dataset.readonlyReason || "Ezt a lapot csak olvashatod.";
 // A lap mappájának címe (a mappa főlapjánál azonos a lapéval): ehhez viszonyulnak a relatív laplinkek és a saját fájlok.
 const folder = mount.dataset.folder ?? path;
 // A mappa oldaltérképe ezzel a lappal a megtekintőben: ide visz a bezárás (docs/sitemap-plan.md).
@@ -2807,8 +2810,17 @@ createApp({
     }
 
     const editingText = target => target?.closest?.("input, textarea, select, [contenteditable=true]");
+    // Jogosulatlan feltöltés (csak olvasható szerkesztő): az üzenetsávban az ok, 8 mp-ig (ha közben más üzenet nem jött).
+    function refuseUpload() {
+      const message = "Nem tölthetsz fel fájlt erre a lapra. " + readOnlyReason;
+      problem.value = message;
+      setTimeout(() => { if (problem.value === message) problem.value = ""; }, 8000);
+    }
     function onPaste(event) {
-      if (readOnly) return;
+      if (readOnly) {
+        if (event.clipboardData?.files?.length) refuseUpload();
+        return;
+      }
       if (editingText(event.target) || !online.value) return;
       const files = Array.from(event.clipboardData.files);
       const text = event.clipboardData.getData("text/plain") || event.clipboardData.getData("text/markdown");
@@ -7154,13 +7166,14 @@ createApp({
             addNode(world(event));
           },
           onDragover: event => {
-            if (readOnly) return;
             const types = event.dataTransfer.types;
+            // Olvasóként is el kell fogadni a ráhúzást (különben a böngésző magát a fájlt nyitná meg): az ejtéskor üzenet jön.
+            if (readOnly) { if (types.includes("Files")) event.preventDefault(); return; }
             if (types.includes("Files") || types.includes("text/uri-list") || types.includes("text/plain")) event.preventDefault();
           },
           onDrop: event => {
             event.preventDefault();
-            if (readOnly) return;
+            if (readOnly) { if (event.dataTransfer.files.length) refuseUpload(); return; }
             const files = Array.from(event.dataTransfer.files), point = world(event);
             if (files.length) { transfer(() => importFiles(files, point)); return; }
             const dropped = (event.dataTransfer.getData("text/uri-list") || event.dataTransfer.getData("text/plain"))

@@ -43,7 +43,7 @@ szerkesztőben), a bezárás (×) a mappa oldaltérképe ezzel a lappal. A linkt
 | `/<mappa…>/<lapnév>` (létező lap) | Szerkesztő: átirányítás `/edit/<mappa…>/<lapnév>`-re. Aki nem szerkesztheti, a csak olvasható szerkesztőt kapja (`data-readonly`) |
 | `/<mappa…>/<fájl>` | A mappa fájlja (változatlan, `docs/files-plan.md`) |
 | `/view-frame/<mappa…>/<lapnév>` | A megtekintő keret dokumentuma (lásd 4. pont) |
-| `…?list` | A régi mappalista (feltöltés, fájlkezelés) – megmarad, a beállításokból érhető el |
+| `…?list` | Átirányítás a mappa oldaltérképének Fájlok szekciójára (a régi mappalista megszűnt, 2026-12-01) |
 | `…/<lapnév>?viewer=live`, `?viewer=static`, `?note=<doboz>` | A régi megtekintő / lapoldal / megjegyzésoldal (nem törlődött) |
 
 Ütközés: ha ugyanazon a néven könyvtár és a szülőben `<név>.thnode` is van, a könyvtár nyer (eddig is így volt).
@@ -113,8 +113,8 @@ Beállítások
    - Kliens (`editor.js`): `readOnly` – nincs húzás, átméretezés, szövegszerkesztés, létrehozás, törlés, beillesztés, mentés;
      marad a nézet (pásztázás, nagyítás), a kijelölés, a linkek követése, az export. A panel csak megjelenít.
    - Ez viselkedésváltozás a meglévő publikus projekteknél – a `CHANGES.md`-be kerül.
-3. **A régi lapoldal és mappalista kivezetése** (terv, törlés engedéllyel): a feltöltés és a fájlkezelés átkerül az
-   oldaltérkép beállításaiba; a `?list`, a `passivePage` statikus ága és a `sheet-view.js` megszűnhet.
+3. **A régi lapoldal és mappalista kivezetése** (2026-12-01: a fájlkezelés és a feltöltés az oldaltérkép Fájlok
+   szekciójában, a `?list` és a `?viewer=static` átirányít; a régi kód törlése engedélyre vár): a `?list`, a `passivePage` statikus ága és a `sheet-view.js` megszűnhet.
 4. **Finomítás** (terv): a kész oldal gyorsítótára, a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása.
 
 ## 7. Ami változik a meglévő viselkedésben (1. lépés)
