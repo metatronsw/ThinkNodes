@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A verziószám léptetése: server/VERSION (fő.al), és ugyanez a Sources/ThinkCore/Version.swift állandójába
-# (a lapok lábléce ebből, fordításkor kerül a binárisba). Push előtt fut, a release build előtt.
+# (a lapok lábléce ebből, fordításkor kerül a binárisba). Push előtt fut.
 set -euo pipefail
 
 usage() {
@@ -13,7 +13,7 @@ Usage: server/deploy/version.sh [--major N | --set X.Y | --show | --help]
   --show       print the current version, change nothing
 
 Writes server/VERSION and server/Sources/ThinkCore/Version.swift, and prints the new version.
-A release build (deploy/build.sh) is needed afterwards for the server to show it.
+The server shows it after its next build (deploy/update.sh on the server).
 USAGE
 }
 
@@ -40,7 +40,7 @@ esac
 printf '%s\n' "$next" > "$file"
 cat > "$swift" <<SWIFT
 // A ThinkNodes verziószáma (a lapok láblécében). Ne kézzel írd: a \`server/deploy/version.sh\` állítja a \`server/VERSION\`
-// fájlból, push előtt, a release build előtt. Fordításkor kerül a binárisba.
+// fájlból, push előtt. Fordításkor kerül a binárisba.
 package let thinkNodesVersion = "$next"
 SWIFT
 echo "$next"

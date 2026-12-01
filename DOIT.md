@@ -8,7 +8,7 @@ a fájl törölhető (engedéllyel).
 
 - Ág: `main`. Az utolsó push az **1.6** verzió (`22c3cea`, 2026-12-01 este): benne az élő weboldal a vásznon, az
   azonnali dobozhúzás és az új rajzoló mint alap. Azóta helyi commit vár élesítésre (nincs push). Élesítés csak a
-  felhasználó „push” szavára: `server/deploy/version.sh` → `server/deploy/build.sh` → „Verzió X.Y” commit → `git push`.
+  felhasználó „push” szavára: `server/deploy/version.sh` → „Verzió X.Y” commit → `git push` (helyi release build nem kell).
 - Tesztek: `server/test.sh --all` – 231 Swift-teszt és a JS-készlet, mind zöld (a gesztusteszt 34 szakasza már az
   új rajzolóval fut).
 - A 2026-12-01 esti munkamenetben kész (részletek: CHANGES.md, DONE.md, PERF.md, `server/docs/web-elo-ablak-plan.md`
@@ -108,7 +108,7 @@ a fájl törölhető (engedéllyel).
 - A TODO.md és a BUGS.md `*` jelű tételei (struktúra-konténer, YouTube, témák, Log-állapotok, levélküldés stb.).
 
 ## A felhasználó kezében (`+` jelű tételek)
-- Élesítés: „push” (verzióléptetés + release build); utána az éles szerveren: az ASCII-névátállítás (Admin), a régi
+- Élesítés: „push” (verzióléptetés, commit, push); utána az éles szerveren: az ASCII-névátállítás (Admin), a régi
   laponkénti csevegésfájlok törlése, `grep -rl autoLayout /var/lib/thinknodes/Projects`, a `librsvg2-tools` és
   `libwebp-tools` csomag megléte.
 - Safari / valódi mobil / érintőképernyő szemrevételezés (BUGS.md `+` tételei), valódi Google OAuth-próba.
