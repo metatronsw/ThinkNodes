@@ -2285,3 +2285,6 @@ p.editor-manager { margin-bottom: 0; }
 .package-export-form > summary { list-style: none; }
 .package-export-form > summary::-webkit-details-marker { display: none; }
 .sitemap-view-head .sheet-actions { flex: none; }
+/* Az almappa „⋯” menüje a mappa sorának jobb szélén (nem foglal külön sort). */
+.tree-folder { position: relative; }
+.tree-folder > .folder-actions { position: absolute; top: 0; right: 0; }

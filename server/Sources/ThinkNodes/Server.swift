@@ -1042,6 +1042,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                     try store.setFolderFilePublic(folder, named: form.name, publicAccess: form.value == "true", user: user, unlocks: unlocks)
                 case "trash-file":
                     try store.trashFolderFile(folder, named: form.name, user: user, unlocks: unlocks)
+                case "rename-folder":
+                    // A megadott név a megjelenített név; a mappára mutató laplinkek az új címet kapják.
+                    let renamed = try store.renameSubfolder(folder, named: form.name, to: form.value ?? "", user: user, unlocks: unlocks)
+                    _ = updateFolderLinks(project: folder.parts[0], from: folder.parts + [form.name.precomposedStringWithCanonicalMapping],
+                                          to: renamed.parts, identity: identity)
+                case "trash-folder":
+                    try store.trashSubfolder(folder, named: form.name, user: user, unlocks: unlocks)
                 default: throw Abort(.badRequest)
                 }
             }
@@ -1049,7 +1056,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             req.logger.notice("Folder form \(form.action) failed: \(error.reason)")
             return sitemapReturn(form.page, form.sheet, failed: true)
         }
-        live.pages.publish(.attachments, at: folder)
+        live.pages.publish(form.action.hasSuffix("folder") ? .structure : .attachments, at: folder)
         return sitemapReturn(form.page, form.sheet, failed: false)
     }
     // Feltöltés űrlappal (szkript nélkül; fájlonként legfeljebb 12 MiB, együtt 64 MiB): a fájlok a mappába kerülnek.
@@ -1415,7 +1422,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = try identity.editor()
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
-        guard ["rename", "main", "delete"].contains(form.action) else { throw Abort(.badRequest) }
+        guard ["rename", "main", "delete", "hide", "freeze"].contains(form.action) else { throw Abort(.badRequest) }
         let path = try await store.sheetPath(req)
         let page = form.page.flatMap { try? WorksheetPath($0.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }) } ?? path.folderMain
         func address(_ sheet: WorksheetPath?, failed: Bool = false) -> String {
@@ -2618,7 +2625,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         return """
             <li class="tree-sheet\(here ? " is-current" : "")">
               <a class="sub-preview preview-link" data-scope="sheet" data-main="\(item.path.isMain)" data-path="\(item.path.url)" \(titleData) \(folderData) \(menuState(item.access.sheetRule)) data-manage="\(item.access.manageable)"\(here ? " aria-current=\"true\"" : "") href="\(here ? "/" + item.path.url : escaped(viewAddress(item.path)))" title="\(here ? "Megnyitás a szerkesztőben" : "Megtekintés (még egy kattintás vagy dupla kattintás: szerkesztő)")">
-                <strong>\(sheetMark(item.path.isMain))\(escaped(item.worksheet.title))</strong>
+                <strong>\(sheetMark(item.path.isMain))\(escaped(item.worksheet.title))\(item.access.hidden ? " <small class=\"muted\">· rejtett</small>" : "")</strong>
                 \(thumbnailFrame(item.path, revision: item.worksheet.revision, stamp: item.thumbnail, locked: item.access.locked))
               </a>
             </li>
@@ -2652,10 +2659,23 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         }
         let inner = sheets + webs + subfolders
         let count = list.sheets.count
+        // Az almappa kezelése (átnevezés, lomtárba) szkript nélkül is: „⋯” menü a mappa sora alatt (`/api/folder-form` a
+        // szülőmappán; a kártyák helyi menüjében szkripttel ugyanez).
+        var folderActions = ""
+        if list.access.manageable && session.user != nil && session.user?.role != .guest, let parent = try? WorksheetPath(Array(list.folder.parts.dropLast())) {
+            let target = "/api/folder-form/" + parent.folderURL
+            let fields = csrfInput(token(req)) + "<input type=\"hidden\" name=\"page\" value=\"\(escaped(folder.folderURL))\"><input type=\"hidden\" name=\"name\" value=\"\(escaped(list.folder.name))\">"
+            let name = list.title ?? list.folder.name
+            folderActions = """
+                <details class="file-actions folder-actions"><summary class="button small" aria-label="A mappa műveletei · \(escaped(name))" title="A mappa műveletei">\(uiIcon("more"))</summary><div class="file-actions-panel panel">\
+                <form method="post" action="\(target)">\(fields)<input type="hidden" name="action" value="rename-folder"><input type="text" name="value" required maxlength="180" value="\(escaped(name))" aria-label="A mappa új neve"><button type="submit" class="button small">\(uiIcon("edit"))Átnevezés</button></form>\
+                <form method="post" action="\(target)" data-confirm="\(escaped("Lomtárba helyezed a mappát a tartalmával együtt: " + name + "?"))">\(fields)<input type="hidden" name="action" value="trash-folder"><button type="submit" class="button small">\(uiIcon("trash"))Mappa lomtárba</button></form></div></details>
+                """
+        }
         return """
             <details class="tree-folder" open>
               <summary><a href="/\(url)">\(uiIcon("folder"))<span>\(escaped(list.title ?? list.folder.name))</span></a> <small class="muted">\(count == 0 ? "nincs lap" : "\(count) lap")\(list.files.isEmpty ? "" : ", \(list.files.count) fájl")</small></summary>
-              <div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">\(list.files.isEmpty ? "Üres mappa." : "Csak fájlok: \(list.files.count) (a letölthető fájlok között).")</p>" : inner)</div>
+              \(folderActions)<div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">\(list.files.isEmpty ? "Üres mappa." : "Csak fájlok: \(list.files.count) (a letölthető fájlok között).")</p>" : inner)</div>
             </details>
             """
     }
@@ -2707,6 +2727,8 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         let sheetActions = canManageSheet ? "<details class=\"file-actions sheet-actions\"><summary class=\"button small\" aria-label=\"A lap műveletei\" title=\"A lap műveletei\">\(uiIcon("more"))</summary><div class=\"file-actions-panel panel\">"
             + sheetForm("rename", "<input type=\"text\" name=\"value\" required maxlength=\"180\" value=\"\(escaped(sheet.title))\" aria-label=\"A lap új neve\"><button type=\"submit\" class=\"button small\">\(uiIcon("edit"))Átnevezés</button>")
             + (current.path.isMain ? "" : sheetForm("main", "<button type=\"submit\" class=\"button small\">\(uiIcon("main-sheet"))Főlap beállítása</button>"))
+            + sheetForm("hide", "<button type=\"submit\" class=\"button small\">\(uiIcon("eye"))\(current.access.hidden ? "Megjelenítés" : "Elrejtés")</button>")
+            + sheetForm("freeze", "<button type=\"submit\" class=\"button small\">\(uiIcon("hand"))\(current.access.sheetRule.frozen == true ? "Szerkesztés feloldása" : "Szerkesztés zárolása")</button>")
             + sheetForm("delete", "<button type=\"submit\" class=\"button small\">\(uiIcon("trash"))Lomtárba</button>",
                         confirm: "Lomtárba helyezed a munkalapot: " + sheet.title + "?\nA mappa és a fájlok megmaradnak.")
             + "</div></details>" : ""
@@ -2714,7 +2736,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         viewSection = """
             <aside class="sitemap-view" data-sitemap-view aria-label="Az aktuális munkalap">
               <div class="sitemap-view-head">
-                <h2>\(sheetMark(current.path.isMain))\(escaped(sheet.title))</h2>\(sheetActions)
+                <h2>\(sheetMark(current.path.isMain))\(escaped(sheet.title))\(current.access.hidden ? " <small class=\"muted\">· rejtett</small>" : "")</h2>\(sheetActions)
               </div>\(sheetFailed)
               <div class="sitemap-frame panel" data-view-src="\(escaped(source))" data-view-href="\(escaped(open))" data-view-title="\(escaped(sheet.title))">
                 <svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 16 10"></svg>

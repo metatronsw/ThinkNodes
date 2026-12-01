@@ -141,7 +141,8 @@ extension WorksheetStore {
         for name in sheetNamesLocked(folder.parts) {
             guard let path = try? namedSheetLocked(folder.parts, name), let sheetContext = try? context(path) else { continue }
             let rights = accessLocked(sheetContext, user: user, unlocks: unlocks)
-            guard rights.listed, let worksheet = try? read(worksheetURL(path)) else { continue }
+            // A rejtett lap a kezelőjének is látszik (jelölve), hogy vissza tudja kapcsolni; másnak nem.
+            guard rights.listed || (rights.readable && rights.manageable), let worksheet = try? read(worksheetURL(path)) else { continue }
             sheets.append(.init(path: path, worksheet: worksheet, access: rights, thumbnail: thumbnailStampLocked(path)))
         }
         sheets.sort { (a: FolderListing.Sheet, b: FolderListing.Sheet) -> Bool in

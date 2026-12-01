@@ -507,6 +507,24 @@ import VaporTesting
         #expect(deleted.headers.first(name: .location) == "/proj")
         #expect(try store.sheetPath(["proj"]).sheet == "proj")
 
+        // Rejtés és zárolás: a rejtett lap a kezelőnek továbbra is látszik (jelölve), így vissza tudja kapcsolni.
+        _ = try await post("/api/create-form/proj", Create(kind: "sheet", name: "Negyedik", back: "/proj", csrf: csrf))
+        _ = try await post("/api/sheet-form/proj/negyedik", SheetAction(action: "hide", value: nil, page: "proj", csrf: csrf))
+        let hidden = try await get(browser, "/proj?sheet=negyedik", headers: ["Cookie": session.cookie]).body.string
+        #expect(hidden.contains("· rejtett") && hidden.contains("Megjelenítés"))
+        #expect(!(try await get(browser, "/proj").body.string.contains("data-path=\"proj/negyedik\"")))
+        _ = try await post("/api/sheet-form/proj/negyedik", SheetAction(action: "freeze", value: nil, page: "proj", csrf: csrf))
+        #expect(try await get(browser, "/proj?sheet=negyedik", headers: ["Cookie": session.cookie]).body.string.contains("Szerkesztés feloldása"))
+
+        // Almappa: átnevezés és lomtárba a szülőmappa űrlapjával.
+        _ = try await post("/api/create-form/proj", Create(kind: "folder", name: "Al", back: "/proj", csrf: csrf))
+        #expect(try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string.contains("A mappa műveletei · Al"))
+        struct FolderAction: Content { let action: String; let name: String; let value: String?; let page: String; let csrf: String }
+        _ = try await post("/api/folder-form/proj", FolderAction(action: "rename-folder", name: "al", value: "Új al", page: "proj", csrf: csrf))
+        #expect(store.locate(["proj", "uj_al"]) != nil && store.renamedAddress(["proj", "al"]) == ["proj", "uj_al"])
+        _ = try await post("/api/folder-form/proj", FolderAction(action: "trash-folder", name: "uj_al", value: nil, page: "proj", csrf: csrf))
+        #expect(store.locate(["proj", "uj_al"]) == nil)
+
         // Letöltés: a válasz a ZIP; rövid csomagjelszónál vissza a beállításokhoz.
         struct Export: Content { let scope: String; let external: String; let password: String; let again: String; let csrf: String }
         let zip = try await post("/api/package/export-form/proj", Export(scope: "tree", external: "keep", password: "", again: "", csrf: csrf))

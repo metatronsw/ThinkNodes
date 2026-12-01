@@ -7,6 +7,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Szkript nélküli űrlapok (2026-12-01)
 - Chrome-ban kikapcsolt JavaScripttel géppel ellenőrizve: Új projekt, Új munkalap, a lap átnevezése / főlap / lomtárba, ZIP-letöltés (a válasz a fájl, rövid jelszónál hibaüzenet); szkripttel a gombok a megszokott ablakokat nyitják. Az Új mappa űrlapja szkript nélkül nincs külön kipróbálva (ugyanaz az út, mint az Új munkalapé).
+- Szkript nélkül géppel ellenőrizve (Chrome) a lap rejtése / megjelenítése és zárolása, az almappa átnevezése és lomtárba tétele is. Fájl- és mappaműveletnél a hibaüzenet (szkript nélkül) a Fájlok szekcióban, általános szöveggel jelenik meg.
 - Szkript nélkül a lomtárba tétel nem kér megerősítést (az űrlap azonnal megy; a lomtárból visszaállítható).
 - A ZIP-letöltés szkript nélkül egyben jön (nem a szerveren előkészített, folytatható letöltés).
 
@@ -154,7 +155,6 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Fájl- és munkalapkezelés – használati logika és felhasználói élmény (2026-11-29)
 Elméleti hibák (a működés logikájából adódnak):
 - A lap címe állandó (`mappa/lapnév`), de a régebbi, mappára mutató laplinkek és Log-hivatkozások (`@/al#doboz`) továbbra is a mindenkori főlapra visznek; főlapváltáskor ezek más lapot nyitnak, a `#doboz` eltörik. A Tallózó „Link erre a lapra” is a mappát adja, nem egy lapot: a link-választóban a lapok is legyenek választhatók.
-- A rejtett lap a mappalistában sem látszik, a kezelőnek sem; visszakapcsolni csak a közvetlen címéről lehet.
 - Lap vagy fájl mappák közötti áthelyezése nincs (csak a mappán belüli átnevezés); átrendezni csak ZIP-pel lehet.
 
 Használati logika, érthetőség:

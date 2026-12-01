@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-01 – Rejtés, zárolás és almappák szkript nélkül; a rejtett lap a kezelőnek látszik
+
+- JavaScript nélkül is: a lap elrejtése / megjelenítése és a szerkesztés zárolása / feloldása (az oldaltérképen a lap „⋯” menüje), valamint az almappa átnevezése és lomtárba helyezése (a Mappák szekcióban a mappa „⋯” menüje).
+- A rejtett lap a kezelőjének (szerkesztő, admin) az oldaltérképen „rejtett” jelöléssel látszik, így vissza tudja kapcsolni; másnak továbbra is rejtett.
+
 ## 2026-12-01 – Szkript nélküli űrlapok
 
 - JavaScript nélkül is működik: Új projekt, Új munkalap és Új mappa (lenyíló kis űrlap a névvel), a mutatott lap átnevezése, főlappá tétele és lomtárba helyezése (az oldaltérképen a lap címe melletti „⋯” menü), valamint a projekt letöltése ZIP-ként (a Projekt beállításokban, ugyanazokkal a lehetőségekkel). JavaScripttel a megszokott ablakok nyílnak.
