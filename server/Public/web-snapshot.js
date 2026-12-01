@@ -1,0 +1,192 @@
+// .web oldal képe a kliensen (docs/web-elo-ablak-plan.md 5.6): a híd (web-bridge.js) által sorosított oldalból kép.
+// A híd a DOM-ot a számított stílusokkal küldi; az erőforrások (kép, háttér, betű) címét itt töltjük le (azonos origin,
+// sütivel), `data:` URL-re cseréljük, SVG `foreignObject`-be csomagoljuk, képként betöltjük és canvasra rajzoljuk.
+// Az SVG képként nem futtat szkriptet, és nem tölt külső erőforrást.
+
+import {frameAttributes, liveFrames} from "./web-live.js";
+
+const limits = {resources: 200, bytes: 20 << 20, pixels: 4096};
+// Safari: az SVG-képbe ágyazott képek és betűk a betöltés jelzése után, késve készülnek el (rasterize `settle`).
+const settleTime = typeof navigator !== "undefined" && /\bSafari\//.test(navigator.userAgent ?? "") && !/\bChrom(e|ium)\//.test(navigator.userAgent ?? "") ? 600 : 0;
+
+const dataURL = blob => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+const escapeXML = value => value.replace(/[&<>"]/g, character => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[character]));
+
+// Csak a saját szerver címei tölthetők le (a .web oldal hamis címet is küldhet).
+function ownURL(value, base) {
+  try {
+    const url = new URL(value, base);
+    return url.origin === location.origin ? url.href : null;
+  } catch { return null; }
+}
+
+// A `captured` üzenetből önálló SVG-szöveg: minden erőforrás beágyazva.
+export async function selfContained(captured, {fetcher = fetch} = {}) {
+  const loaded = new Map();
+  let bytes = 0;
+  async function embed(address, base) {
+    const url = address.startsWith("data:") ? null : ownURL(address, base);
+    if (!url) return null;
+    if (!loaded.has(url)) loaded.set(url, (async () => {
+      if (loaded.size > limits.resources) return null;
+      try {
+        const response = await fetcher(url, {credentials: "same-origin"});
+        if (!response.ok) return null;
+        const blob = await response.blob();
+        bytes += blob.size;
+        return bytes > limits.bytes ? null : await dataURL(blob);
+      } catch { return null; }
+    })());
+    return loaded.get(url);
+  }
+  // CSS-szöveg `url(…)` hivatkozásainak beágyazása; a nem letölthető hivatkozás üres lesz.
+  async function embedCSS(css, base) {
+    const found = [...css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/g)];
+    const values = await Promise.all(found.map(match => {
+      const address = match[1] ?? match[2] ?? match[3] ?? "";
+      return address.startsWith("data:") ? address : embed(address, base);
+    }));
+    let index = 0;
+    return css.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)\s]*)\s*\)/g, () => 'url("' + (values[index++] ?? "") + '")');
+  }
+  // A betűk: a lapok stíluslapjainak @font-face szabályai (a híd a más originű lapot nem olvashatja).
+  const faces = [];
+  const collect = (css, base) => { for (const match of css.matchAll(/@font-face\s*\{[^}]*\}/g)) faces.push(embedCSS(match[0], base)); };
+  await Promise.all(captured.sheets.map(async address => {
+    const url = ownURL(address, captured.base);
+    if (!url) return;
+    try { const response = await fetcher(url, {credentials: "same-origin"}); if (response.ok) collect(await response.text(), url); } catch { /* kimarad */ }
+  }));
+  captured.inline.forEach(css => collect(css, captured.base));
+  const fonts = (await Promise.all(faces)).join("\n");
+
+  // A jelölés: `src="…"` attribútumok és a stílusok `url(…)` hivatkozásai. A jelölés XML-ként sorosított, az
+  // attribútumokban az idézőjel `&quot;`.
+  const document = new DOMParser().parseFromString(captured.markup, "application/xhtml+xml");
+  if (document.querySelector("parsererror")) throw new Error("A sorosított oldal nem érvényes XML.");
+  const work = [];
+  for (const element of document.querySelectorAll("*")) {
+    // Szkript és eseménykezelő nem maradhat (a híd sem küld ilyet; az oldal saját szkriptje küldhet hamis üzenetet).
+    if (/^(script|iframe|object|embed|link|meta|base)$/i.test(element.localName)) { element.remove(); continue; }
+    for (const attribute of [...element.attributes]) if (/^on/i.test(attribute.name)) element.removeAttribute(attribute.name);
+    const source = element.getAttribute("src");
+    if (source && !source.startsWith("data:")) work.push(embed(source, captured.base).then(value => value ? element.setAttribute("src", value) : element.removeAttribute("src")));
+    for (const name of ["href", "xlink:href"]) {
+      const value = element.getAttribute(name);
+      if (value && !value.startsWith("#") && !value.startsWith("data:")) element.removeAttribute(name);
+    }
+    const style = element.getAttribute("style");
+    if (style?.includes("url(")) work.push(embedCSS(style, captured.base).then(value => element.setAttribute("style", value)));
+  }
+  await Promise.all(work);
+  const rules = await embedCSS(captured.rules, captured.base);
+  const [width, height] = captured.size;
+  const markup = new XMLSerializer().serializeToString(document.documentElement);
+  return {width, height, bytes, resources: loaded.size,
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height + '">' +
+      // Az animációk és áttűnések állnak a képen (a számított stílus a pillanatnyi állapotot már tartalmazza); futó animáció
+      // a kép betöltését és rajzolását is lassítja.
+      "<foreignObject x=\"0\" y=\"0\" width=\"100%\" height=\"100%\"><style xmlns=\"http://www.w3.org/1999/xhtml\">" +
+      escapeXML("*,*::before,*::after{animation:none!important;transition:none!important}\n" + fonts + "\n" + rules) + "</style>" +
+      markup + "</foreignObject></svg>"};
+}
+
+// SVG-szövegből kép (WebP, tartalékként PNG). `density`: képpont / CSS-képpont; a hosszabb oldal legfeljebb 4096.
+// Eredmény: {blob, type, width, height} vagy {tainted: true}, ha a böngésző a canvast szennyezettnek veszi
+// (foreignObject-es SVG: a canvas nem olvasható ki).
+export async function rasterize({svg, width, height}, density = 2, settle = 0) {
+  const scale = Math.min(density, limits.pixels / Math.max(width, height));
+  // `data:` cím kell: a `blob:` címről töltött, foreignObject-es SVG-t a Chrome szennyezettnek veszi (a canvas nem
+  // olvasható ki), a `data:` címűt nem. A szerkesztő CSP-je ezért engedi a `data:` képet (Pages.swift).
+  const address = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  const times = {}, clock = () => performance.now();
+  let from = clock();
+  const image = new Image();
+  await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error("Az SVG nem tölthető be képként.")); image.src = address; });
+  times.load = Math.round(clock() - from); from = clock();
+  // Safari: az SVG-képbe ágyazott képek és betűk a betöltés jelzése után, késve készülnek el; `settle` ms várakozás.
+  if (settle) await new Promise(resolve => setTimeout(resolve, settle));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  times.draw = Math.round(clock() - from); from = clock();
+  const encode = type => new Promise((resolve, reject) => { try { canvas.toBlob(resolve, type, .9); } catch (error) { reject(error); } });
+  try {
+    let blob = await encode("image/webp");
+    if (!blob || blob.type !== "image/webp") blob = await encode("image/png");
+    times.encode = Math.round(clock() - from);
+    return {blob, type: blob.type, width: canvas.width, height: canvas.height, times};
+  } catch (error) {
+    if (error?.name === "SecurityError") return {tainted: true, width: canvas.width, height: canvas.height, times};
+    throw error;
+  }
+}
+
+// A horgonyok helye arányokban (0–1) a nézetablakhoz mérve: a kép kísérő adatai (a Swift-rajzoló és az alvó doboz ezzel
+// rajzolja a horgonyos vonalat). A nem található elem kimarad.
+export function anchorRatios(captured) {
+  const [width, height] = captured.size, out = {};
+  for (const [selector, rect] of Object.entries(captured.rects ?? {})) {
+    if (rect && width > 0 && height > 0) out[selector] = [rect[0] / width, rect[1] / height, rect[2] / width, rect[3] / height].map(value => Math.round(value * 1e5) / 1e5);
+  }
+  return out;
+}
+
+// Kép egy futó élő ablakból (a látott állapot: aloldal, görgetés). `frames`: a szerkesztő liveFrames kezelője.
+// Eredmény: {blob, type, width, height, anchors} vagy {error}.
+export async function captureFrame(frames, id, {anchors = [], density = 2} = {}) {
+  const captured = await frames.request(id, "capture", "captured", {anchors});
+  if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
+  const image = await rasterize(await selfContained(captured), density, settleTime);
+  if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
+  return {...image, anchors: anchorRatios(captured)};
+}
+
+// Kép a .web kezdőlapjáról egy rejtett iframe-ben (az előnézet generálása, a Chromium helyett). `width` × `height`: a
+// doboz mérete vászonegységben; `scale`: oldalnagyítás. A rejtett iframe a látható területen áll, átlátszóan, a tartalom
+// alatt: képernyőn kívül vagy `display: none` mellett a böngésző nem futtatja a képkockáit.
+// Egyszerre egy készül (sor). Eredmény: {blob, type, width, height, anchors} vagy {error}.
+let queue = Promise.resolve();
+export function capturePage(href, options) {
+  const task = queue.then(() => capturePageNow(href, options), () => capturePageNow(href, options));
+  queue = task.catch(() => {});
+  return task;
+}
+async function capturePageNow(href, {width, height, scale = 1, anchors = [], wait = 1500, timeout = 15000, density = 2} = {}) {
+  const holder = document.createElement("div"), frame = document.createElement("iframe");
+  Object.assign(holder.style, {position: "fixed", left: "0", top: "0", opacity: "0", zIndex: "-1", pointerEvents: "none"});
+  for (const [name, value] of Object.entries(frameAttributes)) frame.setAttribute(name, value);
+  frame.setAttribute("tabindex", "-1");
+  frame.setAttribute("aria-hidden", "true");
+  Object.assign(frame.style, {width: Math.round(width / scale) + "px", height: Math.round(height / scale) + "px", border: "0"});
+  holder.appendChild(frame);
+  let ready;
+  const loaded = new Promise(resolve => { ready = resolve; });
+  const frames = liveFrames({onState: (id, state) => { if (state === "ready" || state === "failed") ready(state); }});
+  try {
+    document.body.appendChild(holder);
+    frames.attach("page", frame);
+    frame.src = href;
+    const state = await Promise.race([loaded, new Promise(resolve => setTimeout(() => resolve("timeout"), timeout))]);
+    if (state !== "ready") return {error: "Az oldal nem töltődött be."};
+    // Az oldal saját indulása (betűk, animációk első állapota): rövid várakozás a kép előtt.
+    await new Promise(resolve => setTimeout(resolve, wait));
+    const captured = await frames.request("page", "capture", "captured", {anchors}, timeout);
+    if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
+    // A kép a doboz méretében készül: az oldal CSS-mérete (doboz / nagyítás) × nagyítás × sűrűség.
+    const image = await rasterize(await selfContained(captured), density * scale, settleTime);
+    if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
+    return {...image, anchors: anchorRatios(captured)};
+  } catch (error) {
+    return {error: String(error?.message ?? error)};
+  } finally {
+    frames.detach("page", frame);
+    holder.remove();
+  }
+}

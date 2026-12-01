@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-01 – Élő weboldal a vásznon (`web-live` ág)
+
+- **A .web oldal belső oldal lett:** csak a saját szerver erőforrásait éri el. A külső forrásból (CDN: Tailwind, Google Fonts stb.) töltött szkript, stílus, betű és kép **nem töltődik be többé** – ezeket a .web mappába kell másolni. Felugró ablakot sem nyithat.
+- **Élő weboldal a dobozban** (egyelőre csak az új rajzolóval: `?tnPerf={"renderer":"dom"}`): a .web doboz jobb kattintásos eszközeiben a **Megjelenés** gombbal a dobozban maga az oldal fut. Dupla kattintás vagy Enter a kijelölt dobozon: az oldal kattintható, görgethető; Esc vagy kattintás kívül: kilépés. Egyszerre legfeljebb három fut, a látható területről kiesett ablak 10 mp után elalszik. Új gombok: Oldalnagyítás (25–200%), Újratöltés, Kezdőlap.
+- **Nyíl az oldal egy elemére:** új vonal húzásakor (Ctrl + húzás) vagy vonalvég áthúzásakor az élő doboz fölött kiemelődik a mutató alatti elem, és a vonal ahhoz kötődik (görgetéskor követi); Alt-tal a doboz egészéhez. A vonal eszközei között a horgony leválasztható.
+- **Pillanatkép:** az élő ablak látott állapota (aloldal, görgetés) a doboz saját képe lehet – ez látszik alvó állapotban és a letöltött SVG-ben is; törölhető.
+- **Előnézet a böngészőből:** a .web doboz előnézeti képét a szerkesztő készíti és tölti fel; a szerver nem indít böngészőt. A korábbi Chromium-előnézet ki van kapcsolva (`THINKNODES_CHROMIUM_PREVIEW=1` kapcsolja vissza). A lapoldal letöltés gombja a letöltés előtt frissíti az elavult előnézeteket.
+- **Előadáskor** a követők élő ablakai a vezető aloldalát és görgetését mutatják.
+
 ## 2026-12-01 – Frissítés az update.sh-val
 
 - Élesítés a szerveren: `update.sh` (rootként): `git pull`, release build, és ha a szolgáltatás fut, leállítja, kicseréli a binárist és újraindítja; ha a fordítás nem sikerül, a futó szerver érintetlen marad. A `daemon.sh` a telepítésre és a teljes frissítésre (csomagok, Swift, szolgáltatásfájl) való, a végén ő is az `update.sh`-t hívja.

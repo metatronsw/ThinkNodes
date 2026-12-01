@@ -406,13 +406,13 @@ import VaporTesting
         }
     }
     struct Path: Decodable { let id: String; let path: [Token] }
-    struct Case: Decodable { let name: String; let nodes: [Idea]; let edges: [Connection]; let paths: [Path] }
+    struct Case: Decodable { let name: String; let nodes: [Idea]; let edges: [Connection]; let paths: [Path]; let anchors: WebAnchors? }
     let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: fixture))
-    #expect(cases.count >= 12)
+    #expect(cases.count >= 17)
     let line = try NSRegularExpression(pattern: #"<path class="wire-line"[^>]* d="([^"]*)""#)
     let piece = try NSRegularExpression(pattern: #"[A-Za-z]|-?[0-9]+(?:\.[0-9]+)?"#)
     for item in cases {
-        let svg = boardSVG(Worksheet(title: "Vonalak", nodes: item.nodes, edges: item.edges))
+        let svg = boardSVG(Worksheet(title: "Vonalak", nodes: item.nodes, edges: item.edges), anchors: item.anchors ?? [:])
         let drawn = line.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range(at: 1), in: svg)!]) }
         #expect(drawn.count == item.paths.count, "Vonalak száma eltér: \(item.name)")
         for (d, expected) in zip(drawn, item.paths) {

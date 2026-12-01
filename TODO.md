@@ -27,7 +27,7 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 - Jelszópróba-korlát fordított proxy mögött: kapcsoló (alapból ki), amellyel a szerver az `X-Forwarded-For` fejlécet csak a helyi (127.0.0.1 / ::1) proxytól fogadja el, és abból számolja a korlátot (döntés: 2026-12-01; az, hogy élesben lesz-e proxy, még nyitott).
 * A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.
 * A `daemon.sh` csere előtt indítsa-e el az új binárist egy másik porton, és csak válasz esetén cserélje az élőt (a fordítás sikere nem jelenti, hogy működik is).
-* A szerver nem futtathat JS-t, de az `install.sh` még telepíti a `chromium-headless`-t, a `daemon.sh` beállítja a `THINKNODES_CHROMIUM`-ot, és a `WebPresentation.swift` használja a web-előnézethez. Döntés (2026-12-01): egyelőre marad; később visszatérni rá.
+* A szerver nem futtathat JS-t, de az `install.sh` még telepíti a `chromium-headless`-t, a `daemon.sh` beállítja a `THINKNODES_CHROMIUM`-ot, a `WebPresentation.swift` Chromium-kódja pedig megmaradt. A `web-live` ágon (2026-12-01) a szerver már nem indít böngészőt (az előnézetet a kliens készíti; `THINKNODES_CHROMIUM_PREVIEW=1` kapcsolja vissza); a kód és a telepítés törlése külön döntés.
 
 # project migráció
 + A darabolt feltöltés kipróbálása valódi, több GB-os csomaggal és megszakított hálózattal (eddig tesztek és kis csomag).
@@ -47,7 +47,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Kipróbálni két szerkesztővel: törlés („lomtárba, a többi doboz törlődik / üres lesz”) és .web átnevezés, miközben a másik lapot valaki szerkeszti (kijelölt dobozt kihagy, és szól).
 - Visszavonás lomtárba tétel után: a fájl visszaáll (2026-11-24), de a többi lapon a törölt / üres dobozzá alakított dobozok nem állnak vissza. Ehhez a lomtárba tételkor fel kellene jegyezni a többi lap érintett dobozait.
 - A pillangó ikon és az átnevezett fájlnév a többi lapon a következő betöltéskor frissül (a szerver olvasáskor adja); nyitott szerkesztőben azonnali frissítéshez értesítés kellene a többi lapnak.
-* .web élő ablak a dobozban (előnézet helyett futó oldal, átméretezés = ablakméretezés): tanulmány kész (server/docs/web-elo-ablak-plan.md, 2026-11-26); a 9. pont kérdései döntésre várnak, utána Safari-prototípus és mérés.
+- .web élő ablak a dobozban (`server/docs/web-elo-ablak-plan.md`): a `web-live` ágon a terv 1–12. fázisa elkészült (állapot és eltérések: a terv 8/b. pontja); nyitott kérdések a `BUGS.md` „Élő weboldal a vásznon” szakaszában. Hátra: az új rajzoló alapértelmezése (döntés), beolvasztás a `main`-be.
 
 
 # Kódszínezés (server/Sources/ThinkHighlight) és dobozon szerkesztés

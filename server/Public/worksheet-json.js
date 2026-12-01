@@ -8,6 +8,7 @@ const shortKeys = new Map(Object.entries({
   fontSize: "fontSz",
   gridSpacing: "gridStep",
   sourcePoint: "srcPt",
+  sourceAnchor: "srcAnchor",
 }));
 const modelKeys = new Map([...shortKeys].map(([name, key]) => [key, name]));
 

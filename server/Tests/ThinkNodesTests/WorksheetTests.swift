@@ -542,3 +542,42 @@ import VaporTesting
     #expect(big.count == csvPreviewRows && big.allSatisfy { $0.count == csvPreviewColumns })
     #expect(plainFirstLine("\n# **Cím** [link](https://x)\nmásodik") == "Cím link")
 }
+
+// Élő weboldal: a doboz új mezői (webView, webScale, webSnapshot) és a vonalvég horgonya (docs/web-elo-ablak-plan.md).
+@Test func liveWebFieldsAndAnchors() throws {
+    let document = Data(#"""
+    {"schemaVersion":3,"revision":1,"title":"t","nodes":[
+      {"id":"web","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webView":"live","webScale":0.5,"webSnapshot":"v12-ab"},
+      {"id":"bad","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webView":"other","webScale":7,"webSnapshot":"../x"},
+      {"id":"one","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webScale":1},
+      {"id":"box","type":"box","pos":{"x":0,"y":0},"w":100,"h":60,"webView":"live","webScale":0.5,"webSnapshot":"v1"}],
+     "edges":[
+      {"id":"e1","source":"box","srcAnchor":"#gomb","target":{"node":"web","anchor":"main > button:nth-of-type(1)"}},
+      {"id":"e2","source":"box","target":{"node":"web","anchor":"#masik"}},
+      {"id":"e3","srcPt":{"x":1,"y":2},"srcAnchor":"#x","target":{"point":{"x":5,"y":5},"anchor":"#y"}},
+      {"id":"e4","source":"bad","target":{"node":"web","anchor":"a\u0001b"}}]}
+    """#.utf8)
+    let sheet = try JSONDecoder().decode(Worksheet.self, from: document)
+    let node = { (id: String) in sheet.nodes.first { $0.id == id }! }
+    #expect(node("web").webView == "live" && node("web").webScale == 0.5 && node("web").webSnapshot == "v12-ab")
+    #expect(node("bad").webView == nil && node("bad").webScale == nil && node("bad").webSnapshot == nil)
+    #expect(node("one").webScale == nil)
+    #expect(node("box").webView == nil && node("box").webScale == nil && node("box").webSnapshot == nil)
+    let edge = { (id: String) in sheet.edges.first { $0.id == id }! }
+    #expect(edge("e1").sourceAnchor == "#gomb" && edge("e1").target.anchor == "main > button:nth-of-type(1)")
+    #expect(edge("e1").origin.anchor == "#gomb")
+    // Pontra kötött végen és érvénytelen választóval nincs horgony.
+    #expect(edge("e3").sourceAnchor == nil && edge("e3").target.anchor == nil)
+    #expect(edge("e4").target.anchor == nil)
+    // Ugyanarra a dobozra két vonal mehet, ha más elemhez kötött.
+    try sheet.validate()
+    let ids = Set(sheet.nodes.map(\.id))
+    #expect(ConnectionTarget(node: "web", anchor: "#a").isValid(in: ids))
+    #expect(!ConnectionTarget(point: Point(x: 0, y: 0), anchor: "#a").isValid(in: ids))
+    #expect(!ConnectionTarget(node: "web", anchor: "").isValid(in: ids))
+    // Körút: a mezők megmaradnak a fájlban (`srcAnchor` kulccsal).
+    let encoded = try JSONEncoder().encode(sheet)
+    let text = String(decoding: encoded, as: UTF8.self)
+    #expect(text.contains(##""srcAnchor":"#gomb""##) && text.contains(##""webView":"live""##))
+    #expect(try JSONDecoder().decode(Worksheet.self, from: encoded) == sheet)
+}

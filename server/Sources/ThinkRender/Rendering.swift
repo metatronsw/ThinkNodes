@@ -1220,7 +1220,8 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
         if node.fillsWithPreview {
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.
             let clip = "web-clip-" + node.id
-            let url = node.link?.kind != .web ? url
+            // A doboz saját pillanatképe (`/api/web-snapshot`) kész kép: nem kap méretet.
+            let url = node.link?.kind != .web || url.hasPrefix("/api/web-snapshot/") ? url
                 : url + (webPreviewBoxSize(width: width, height: height).map { "?w=\($0.width)&h=\($0.height)" } ?? "") + (node.staticPreview == true ? "&live=0" : "")
             return "<clipPath id=\"\(escaped(clip))\"><\(geometry)/></clipPath><image class=\"node-link-preview node-site-preview\" href=\"\(escaped(url))\" x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(max(1, width)))\" height=\"\(number(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(escaped(clip)))\" pointer-events=\"none\"/>"
         }
@@ -1690,11 +1691,29 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
 /// vászon háttere és rácsa nem rajzolódik (átlátszó), a kép pontosan ezt a területet mutatja.
 /// `aspect`: a kép szélesség / magasság aránya (az előnézet: 16 : 10); a tartalom közepén marad, a vászon háttere a
 /// kibővített területet is kitölti. nil: a tartalomhoz igazodik.
+/// Élő .web dobozok tárolt horgony-helyei (docs/web-elo-ablak-plan.md 5.5): doboz → választó → [x, y, szélesség,
+/// magasság] a doboz méretéhez viszonyított arányokban (0–1, a bal felső saroktól). A pillanatkép vagy az előnézet
+/// kísérő fájljából jön; ami hiányzik, annál a vonal a doboz széléhez csatlakozik.
+package typealias WebAnchors = [String: [String: [Double]]]
+
+/// Horgonyos vonalvég ál-doboza: a horgony téglalapja a dobozra vágva (geometry.js anchorBox párja). Ha a horgony
+/// teljesen a dobozon kívül esik (kigörgetett elem), a doboz szélének hozzá legközelebbi pontja.
+package func anchorBox(_ node: Idea, ratios: [Double]?) -> Idea {
+    guard let ratios, ratios.count == 4, ratios.allSatisfy(\.isFinite) else { return node }
+    let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
+    func clamp(_ value: Double, _ low: Double, _ high: Double) -> Double { min(max(value, low), high) }
+    let x0 = clamp(left + ratios[0] * node.width, left, left + node.width)
+    let x1 = clamp(left + (ratios[0] + ratios[2]) * node.width, left, left + node.width)
+    let y0 = clamp(top + ratios[1] * node.height, top, top + node.height)
+    let y1 = clamp(top + (ratios[1] + ratios[3]) * node.height, top, top + node.height)
+    return Idea(id: node.id, position: Point(x: (x0 + x1) / 2, y: (y0 + y1) / 2), width: max(1, x1 - x0), height: max(1, y1 - y0), shape: .rectangle)
+}
+
 package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
               mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
-              fileText: (Idea) -> String? = { _ in nil }) -> String {
+              fileText: (Idea) -> String? = { _ in nil }, anchors: WebAnchors = [:]) -> String {
     let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
-                                    frame: frame, aspect: aspect, fileText: fileText).svg
+                                    frame: frame, aspect: aspect, fileText: fileText, anchors: anchors).svg
     return noteBase == nil ? inlineIcons(svg) : svg
 }
 
@@ -1705,7 +1724,8 @@ package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: Str
 /// `noteBase` / `assetBase` (a mappa főlapjánál ugyanaz).
 package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
                            frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
-                           fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false) -> (svg: String, tooltipNodes: [Idea]) {
+                           fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false,
+                           anchors: WebAnchors = [:]) -> (svg: String, tooltipNodes: [Idea]) {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
@@ -1851,7 +1871,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
     let edges = board.edges.compactMap { edge -> (layer: Int, markup: String)? in
         var sourceNode = edge.source.flatMap { nodes[$0] }
         var targetNode = edge.target.node.flatMap { nodes[$0] }
-        if let from = sourceNode, let to = targetNode, from.id != to.id, let partner = routes[to.id + ">" + from.id],
+        // Horgonyos vonalnál az oda-vissza pár eltolása nem kell (geometry.js / editor.js wireGeometry).
+        let anchored = (edge.sourceAnchor != nil && sourceNode != nil) || (edge.target.anchor != nil && targetNode != nil)
+        if !anchored, let from = sourceNode, let to = targetNode, from.id != to.id, let partner = routes[to.id + ">" + from.id],
            !dataLinks.contains(edge.id), !isInside(to, from), !isInside(from, to) {
             let across = to.position.x - from.position.x, down = to.position.y - from.position.y
             let length = (across * across + down * down).squareRoot()
@@ -1865,6 +1887,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
                 targetNode?.position = Point(x: to.position.x + shift.x, y: to.position.y + shift.y)
             }
         }
+        // Horgonyos vég: a doboz helyett a horgony téglalapja, ha van tárolt helye.
+        let nesting = (sourceNode, targetNode)
+        if let anchor = edge.sourceAnchor, let node = sourceNode { sourceNode = anchorBox(node, ratios: anchors[node.id]?[anchor]) }
+        if let anchor = edge.target.anchor, let node = targetNode { targetNode = anchorBox(node, ratios: anchors[node.id]?[anchor]) }
         guard let source = sourceNode?.position ?? edge.sourcePoint,
               let target = targetNode?.position ?? edge.target.point else { return nil }
         let command: String
@@ -1884,8 +1910,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             points = [arcControl(source, target)]
         } else { (command, points) = edgeRoute(edge.type, from: source, to: target) }
         let multiBend = edge.type == .lightning && custom == nil
-        let targetInside = isInside(targetNode, sourceNode)
-        let sourceInside = isInside(sourceNode, targetNode)
+        let targetInside = isInside(nesting.1, nesting.0)
+        let sourceInside = isInside(nesting.0, nesting.1)
         let centeredDirection = Point(x: source.x + 1, y: source.y)
         let beginning: Point
         let ending: Point
@@ -2117,7 +2143,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         } else {
             // YouTube-videóra mutató külső link: a lap mappájában tárolt bélyegkép, rajta lejátszás jel (YouTube.swift).
             let video = node.link?.kind == .url ? node.link.flatMap { YouTube.videoID($0.target) } : nil
-            let preview = video.map { YouTube.thumbURL(base: assetBase ?? noteBase ?? "", id: $0, width: node.width, height: node.height) } ?? destination?.preview
+            // .web doboz pillanatképe (a lap mappájában) megelőzi a .web közös előnézetét (docs/web-elo-ablak-plan.md 5.7).
+            let snapshot = node.link?.kind == .web ? node.webSnapshot.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&v=" + $0 } : nil
+            let preview = video.map { YouTube.thumbURL(base: assetBase ?? noteBase ?? "", id: $0, width: node.width, height: node.height) } ?? snapshot ?? destination?.preview
             graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? preview : nil,
                               video: video != nil && node.fillsWithPreview)
         }
@@ -2250,7 +2278,8 @@ package func worksheetMarkdown(_ worksheet: Worksheet) -> String {
         sections.append("## Kapcsolatok\n")
         let names = Dictionary(uniqueKeysWithValues: worksheet.nodes.map { ($0.id, inline($0.name)) })
         func endpoint(_ endpoint: ConnectionTarget) -> String {
-            if let id = endpoint.node, let name = names[id] { return name }
+            // Horgonyos vég (élő .web doboz eleme): a doboz neve után a választó.
+            if let id = endpoint.node, let name = names[id] { return endpoint.anchor.map { name + " › `" + $0.replacingOccurrences(of: "`", with: "'") + "`" } ?? name }
             return endpoint.point.map { "(\(number($0.x)), \(number($0.y)))" } ?? ""
         }
         for edge in worksheet.edges {

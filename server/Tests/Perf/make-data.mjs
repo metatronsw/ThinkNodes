@@ -131,6 +131,69 @@ seed = before;
 project("p1000-glass", 1000, {...large, appearance: {theme: 4, palette: 1}});
 seed = after;
 project("tabla", 12, {tables: [[1000, 30, 900, 600], [300, 12, 760, 520], [300, 12, 760, 520], [60, 8, 520, 360]]});
+// Élő weboldalak próbalapja (docs/web-elo-ablak-plan.md): három .web oldal (statikus képpel, betűvel és vászonnal;
+// animált; reszponzív, gombokkal és aloldallal) egy-egy dobozban, köztük átfedő doboz és vonalak.
+function webLive() {
+  const name = "web-live", folder = join(root, name);
+  const page = (web, file, html) => { mkdirSync(dirname(join(folder, web + ".web", file)), {recursive: true}); writeFileSync(join(folder, web + ".web", file), html); };
+  // Az oldalak a próbaszkriptnek közvetlenül jeleznek (`{probe: …}`): a szülő a homokozóba nem lát bele.
+  const report = `<script>let frames=0,ticks=0,clicks=0,last="";const tell=()=>parent.postMessage({probe:document.title,frames,ticks,clicks,last,path:location.pathname,scroll:scrollY,width:innerWidth},"*");
+(function loop(){frames++;requestAnimationFrame(loop)})();setInterval(()=>{ticks++;tell()},250);addEventListener("click",e=>{clicks++;last=e.target.id||e.target.tagName;tell()});</script>`;
+  // Webbetű: egy jól felismerhető rendszerbetű másolata (macOS); ha nincs, az oldal a tartalék betűvel jelenik meg.
+  const font = "/System/Library/Fonts/Supplemental/Chalkduster.ttf";
+  mkdirSync(join(folder, "statikus.web"), {recursive: true});
+  if (existsSync(font)) copyFileSync(font, join(folder, "statikus.web", "betu.ttf"));
+  writeFileSync(join(folder, "statikus.web", "kep.png"), png(320, 180, 2));
+  writeFileSync(join(folder, "statikus.web", "hatter.png"), png(64, 64, 4));
+  page("statikus", "stilus.css", `@font-face{font-family:Proba;src:url(betu.ttf) format("truetype")}
+body{margin:0;font:16px/1.4 Proba,Georgia,serif;background:#f4efe6 url(hatter.png);color:#243}
+h1{margin:12px 16px 4px;font-size:26px;color:#a33}h1::before{content:"★ ";color:#e90}
+.sor{display:flex;gap:12px;padding:8px 16px;align-items:center}img{border-radius:12px;box-shadow:0 4px 12px #0006;width:160px}
+canvas{border:2px solid #243}.jel{display:inline-block;padding:4px 10px;border-radius:14px;background:linear-gradient(90deg,#4168e9,#0a8);color:#fff}`);
+  page("statikus", "index.html", `<!doctype html><html lang="hu"><meta charset="utf-8"><title>statikus</title><link rel="stylesheet" href="stilus.css">
+<h1 id="cim">Statikus próbaoldal</h1><div class="sor"><img id="kep" src="kep.png" alt="kép"><canvas id="rajz" width="140" height="90"></canvas></div>
+<div class="sor"><span class="jel" data-anchor="jel">Színátmenet</span><button id="gomb">Gomb</button><input value="mező" size="8"></div>
+<p style="padding:0 16px">Árvíztűrő tükörfúrógép – ÁRVÍZTŰRŐ TÜKÖRFÚRÓGÉP 0123456789</p>
+<script>const c=document.getElementById("rajz").getContext("2d");c.fillStyle="#fd6";c.fillRect(0,0,140,90);c.fillStyle="#a33";c.beginPath();c.arc(70,45,30,0,7);c.fill();c.fillStyle="#243";c.font="14px sans-serif";c.fillText("canvas",46,84);</script>${report}`);
+  page("animalt", "index.html", `<!doctype html><html lang="hu"><meta charset="utf-8"><title>animalt</title>
+<style>body{margin:0;background:#102030;color:#fff;font:15px system-ui;overflow:hidden}.kor{position:absolute;width:60px;height:60px;border-radius:50%;background:#f63;animation:megy 2s linear infinite alternate}
+.kor+.kor{top:90px;background:#3cf;animation-duration:3.1s}@keyframes megy{to{transform:translateX(240px)}}p{position:absolute;bottom:0;margin:8px}</style>
+<div class="kor"></div><div class="kor"></div><p id="szam">0</p><script>const p=document.getElementById("szam");(function f(t){p.textContent=Math.round(t);requestAnimationFrame(f)})(0)</script>${report}`);
+  const responsive = (title, body) => `<!doctype html><html lang="hu"><meta charset="utf-8"><title>${title}</title>
+<style>body{margin:0;font:15px system-ui;background:#fff}nav{display:flex;gap:8px;padding:8px;background:#243;position:sticky;top:0}nav a,button{padding:6px 12px;border-radius:6px;border:0;background:#4168e9;color:#fff;text-decoration:none;font:inherit;cursor:pointer}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;padding:8px}main div{height:70px;border-radius:8px;background:#dce9ff;display:grid;place-items:center}
+@media (max-width:260px){nav{flex-direction:column}main div{background:#ffe2c4}}#ki{padding:8px;font-weight:700}</style>
+<nav><a id="fooldal" href="index.html">Főoldal</a><a id="masik" href="masik.html">Másik</a><button id="szamlalo">Kattintás: 0</button></nav><div id="ki">${body}</div>
+<main>${Array.from({length: 40}, (_, i) => `<div id="kartya${i}">${i + 1}</div>`).join("")}</main>
+<script>let n=0;document.getElementById("szamlalo").onclick=e=>{e.target.textContent="Kattintás: "+(++n)}</script>${report}`;
+  page("reszponziv", "index.html", responsive("reszponziv", "Főoldal"));
+  page("reszponziv", "masik.html", responsive("reszponziv-masik", "Másik oldal"));
+  const box = (id, text, x, y, w = 170, h = 80, more = {}) => ({id, type: "box", text, shape: "rounded", fill: 3, textCol: 1, fontSz: 16, align: "center", pos: {x, y}, w, h, ...more});
+  const web = (id, target, x, y, w, h) => ({id, type: "preview", text: target, shape: "rectangle", fill: 2, textCol: 1, fontSz: 16, align: "center", pos: {x, y}, w, h, link: {kind: "web", target: target + ".web"}, webView: "live"});
+  const nodes = [
+    box("alatta", "Az élő doboz alatt", -330, -60, 200, 90),
+    web("w-statikus", "statikus", -200, 0, 400, 300),
+    web("w-animalt", "animalt", 260, 0, 360, 240),
+    web("w-reszponziv", "reszponziv", 40, 330, 420, 280),
+    web("w-negyedik", "animalt", 760, 0, 300, 200),
+    box("folotte", "Az élő doboz fölött", -40, 110, 200, 80, {fill: 5}),
+    box("kiemelt", "Kiemelt", 400, 110, 150, 70, {fill: 6, elevated: true}),
+    box("tavoli", "Távoli doboz", 700, 380, 160, 70),
+  ];
+  const edges = [
+    {id: "e-1", source: "tavoli", target: {node: "w-reszponziv"}, type: "straight"},
+    {id: "e-2", source: "alatta", target: {node: "w-animalt"}, type: "sCurve"},
+    {id: "e-3", source: "kiemelt", target: {node: "w-statikus"}, type: "arc", label: "takaró vonal"},
+    // Horgonyos vonalak: az oldal egy-egy elemére kötve (azonosító, data-anchor, kigörgetett elem).
+    {id: "e-4", source: "folotte", target: {node: "w-reszponziv", anchor: "#szamlalo"}, type: "straight"},
+    {id: "e-5", source: "tavoli", target: {node: "w-statikus", anchor: '[data-anchor="jel"]'}, type: "straight"},
+    {id: "e-6", source: "kiemelt", target: {node: "w-reszponziv", anchor: "#kartya30"}, type: "straight"},
+  ];
+  writeFileSync(join(folder, name + ".thnode"), JSON.stringify({schemaVersion: 3, revision: 1, title: name, creator: "Tester1", appearance: {theme: 1, palette: 1}, nodes, edges}, null, 1));
+  writeFileSync(join(folder, ".settings.json"), JSON.stringify({guestReadable: false, owner: "Tester1", mediaFiles: {}}, null, 1));
+  console.log(name, "dobozok:", nodes.length, "vonalak:", edges.length);
+}
+webLive();
 // Témánkénti próbalapok a képi összevetéshez (chrome-visual.mjs): a kézzel bemásolt LiquidGlass lap tartalma minden
 // témával (`tema-<azonosító>`); csak ha a LiquidGlass lap megvan a mappában.
 const source = join(root, "LiquidGlass"), themes = join(dirname(fileURLToPath(import.meta.url)), "../../Public/themes");

@@ -64,10 +64,18 @@ import VaporTesting
         #expect(csp.contains("sandbox allow-scripts") && !csp.contains("allow-same-origin"))
         let directoryIndex = try await get(browser, String(base.dropLast()))
         #expect(directoryIndex.headers.first(name: .location) == base)
-        #expect(csp.contains("https:") && csp.contains("'unsafe-eval'"))
+        // Belső oldal: nincs külső forrás és felugró ablak; beágyazni csak a kiszolgáló originje tudja.
+        #expect(!csp.contains("https:") && !csp.contains("allow-popups") && csp.contains("'unsafe-eval'"))
+        #expect(index.headers.first(name: "X-Frame-Options") == nil)
+        #expect(index.body.string.contains(#"<script src="/web-bridge.js"></script>"#))
+        #expect(index.body.string.range(of: #"<base href="[^"]*"><script src="/web-bridge.js"></script>"#, options: .regularExpression) != nil)
+        #expect(index.body.string.hasPrefix("<!doctype html><base href="))
+        let sheet = try await get(browser, base + "css/main.css")
+        #expect(sheet.status == .ok && sheet.body.string == "body{color:red}")
         let hosted = try await get(browser, base, headers: ["Host": "192.168.1.20:8080"])
         #expect(hosted.headers.first(name: "Content-Security-Policy")?.contains("img-src 'self' http://192.168.1.20:8080 ") == true)
-        #expect(csp.contains("script-src") && csp.contains("frame-ancestors 'none'"))
+        #expect(csp.contains("script-src") && csp.contains("frame-ancestors ") && !csp.contains("frame-ancestors 'none'"))
+        #expect(hosted.headers.first(name: "Content-Security-Policy")?.hasSuffix("frame-ancestors http://192.168.1.20:8080") == true)
         let export = try await get(browser, "/demoproject/web/export/")
         #expect(export.status == .ok && export.body.string.contains("Stitch export"))
         let fallback = try await get(browser, "/demoproject/web/export/_tn-preview")
@@ -239,5 +247,122 @@ import VaporTesting
         _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: owner, unlocks: [])
         #expect(try await get(browser, try resolve("../../top.png", against: publicBase)).body.string == "top-pic")
         #expect(try await get(browser, try resolve("../../../outside.txt", against: publicBase)).status != .ok)
+    }
+}
+
+/// Hamis PNG a megadott mérettel: a szerver csak a fejlécből olvas méretet (WebScreenshot.pixelSize).
+private func fakePNG(_ width: Int, _ height: Int) -> Data {
+    func be(_ value: Int) -> [UInt8] { [UInt8(value >> 24 & 0xff), UInt8(value >> 16 & 0xff), UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }
+    var bytes: [UInt8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    bytes += be(13)
+    bytes += Array("IHDR".utf8)
+    bytes += be(width)
+    bytes += be(height)
+    bytes += [8, 6, 0, 0, 0]
+    bytes += [UInt8](repeating: 0, count: 16)
+    return Data(bytes)
+}
+
+/// Az előnézetet a kliens készíti és tölti fel (docs/web-elo-ablak-plan.md 5.6–5.8): jog, méret, formátum, elavulás,
+/// a kísérő horgony-helyek az exportban, a doboz pillanatképe és takarítása, a letöltés előtti lista.
+@Test func clientWebPreviewsSnapshotsAndAnchors() async throws {
+    let directory = FileManager.default
+    let root = directory.temporaryDirectory.appendingPathComponent("thinknodes-web-client-\(UUID())")
+    defer { try? directory.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("owner-password", cost: 4)
+    try store.setUser(name: "owner", role: .admin, passwordHash: hash)
+    try store.setUser(name: "outsider", role: .editor, passwordHash: hash)
+    let owner = try #require(try store.user(named: "owner")), outsider = try #require(try store.user(named: "outsider"))
+    let project = try WorksheetPath(["demo"])
+    var board = try store.open(project, user: owner)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: owner, unlocks: [])
+    let prezi = root.appendingPathComponent("demo/prezi.web")
+    try directory.createDirectory(at: prezi, withIntermediateDirectories: true)
+    try Data("<!doctype html><button id=\"gomb\">Gomb</button>".utf8).write(to: prezi.appendingPathComponent("index.html"))
+    board.nodes = [Idea(id: "web", text: "Oldal", position: Point(x: 0, y: 0), width: 320, height: 200, link: NodeLink(kind: .web, target: "prezi.web")),
+                   Idea(id: "box", text: "Doboz", position: Point(x: -400, y: 0), width: 120, height: 80, shape: .rectangle)]
+    board.edges = [Connection(id: "wire", source: "box", target: ConnectionTarget(node: "web", anchor: "#gomb"))]
+    board = try store.update(project, worksheet: board, user: owner)
+    let request = try #require(try WebPresentationRequest.candidates("/demo/web/prezi/_tn-preview").first { $0.asset == ["_tn-preview"] })
+    let size = (width: 320, height: 200), anchors = ["#gomb": [0.1, 0.2, 0.25, 0.1]]
+
+    // Kezdetben nincs generált kép: elavult.
+    var state = try #require(try store.webPreviewState(request, user: owner, unlocks: [], size: size))
+    #expect(state.stale && state.version == "0" && !state.pending && state.anchors.isEmpty)
+    // Feltöltés: csak tag vagy admin; vendég és nem tag nem.
+    #expect(throws: (any Error).self) { try store.storeWebPreview(request, user: outsider, unlocks: [], size: size, scale: 1, image: fakePNG(640, 400), anchors: anchors) }
+    #expect(throws: (any Error).self) { try store.storeWebPreview(request, user: nil, unlocks: [], size: size, scale: 1, image: fakePNG(640, 400), anchors: anchors) }
+    // Hibás kép és rossz méret elutasítva (a kép a doboz méretének kétszerese: 640 × 400).
+    #expect(throws: (any Error).self) { try store.storeWebPreview(request, user: owner, unlocks: [], size: size, scale: 1, image: Data("nem kép, csak szöveg, de elég hosszú hozzá".utf8), anchors: [:]) }
+    #expect(throws: (any Error).self) { try store.storeWebPreview(request, user: owner, unlocks: [], size: size, scale: 1, image: fakePNG(100, 100), anchors: [:]) }
+    #expect(try store.webPreviewState(request, user: owner, unlocks: [], size: size)?.version == "0")
+    let version = try #require(try store.storeWebPreview(request, user: owner, unlocks: [], size: size, scale: 1, image: fakePNG(640, 400),
+                                                         anchors: anchors.merging(["rossz\u{1}": [0, 0, 1, 1], "#rovid": [1, 2]]) { first, _ in first }))
+    #expect(version != "0")
+    state = try #require(try store.webPreviewState(request, user: outsider, unlocks: [], size: size))
+    #expect(!state.stale && state.version == version && state.anchors == anchors)
+    // A kép kiszolgálható (a kísérő JSON nem számít képnek), és egy kép marad.
+    let served = try #require(try store.webAsset(request, user: owner, unlocks: [], size: size))
+    #expect(served.asset?.isHTML == false)
+    let hidden = try directory.contentsOfDirectory(atPath: root.appendingPathComponent("demo").path).filter { $0.hasPrefix(".prezi.web.tn-preview") }.sorted()
+    #expect(hidden == [".prezi.web.tn-preview.json", ".prezi.web.tn-preview.png"])
+    // Más méret, más oldalnagyítás, vagy az oldal módosítása után elavult.
+    #expect(try store.webPreviewState(request, user: owner, unlocks: [], size: (width: 400, height: 200))?.stale == true)
+    #expect(try store.webPreviewState(request, user: owner, unlocks: [], size: size, scale: 0.5)?.stale == true)
+    // A lap horgony-helyei a rajzolónak: az exportban a vonal a horgonyhoz fut (más, mint a doboz széléhez).
+    #expect(store.webAnchors(board, at: project) == ["web": anchors])
+    let line = try NSRegularExpression(pattern: #"<path class="wire-line"[^>]* d="([^"]*)""#)
+    func wire(_ svg: String) -> String? { line.firstMatch(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range(at: 1), in: svg)!]) } }
+    let plain = wire(boardSVG(board, assetBase: "/demo")), anchored = wire(boardSVG(board, assetBase: "/demo", anchors: store.webAnchors(board, at: project)))
+    #expect(plain != nil && anchored != nil && plain != anchored)
+    #expect(worksheetMarkdown(board).contains("› `#gomb`"))
+
+    // Pillanatkép: a lap szerkesztője mentheti; a doboz mezője után az exportban ez a kép és ezek a horgonyok érvényesek.
+    #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "web", image: fakePNG(640, 400), anchors: [:], user: outsider, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "box", image: fakePNG(640, 400), anchors: [:], user: owner, unlocks: []) }
+    let shot = try store.storeWebSnapshot(project, node: "web", image: fakePNG(640, 400), anchors: ["#gomb": [0.5, 0.5, 0.2, 0.2]], user: owner, unlocks: [])
+    #expect(Idea.validWebSnapshot(shot))
+    #expect(try store.webSnapshot(project, node: "web", user: outsider, unlocks: []).type == "image/png")
+    #expect(try store.webSnapshotAnchors(project, node: "web", user: owner, unlocks: []) == ["#gomb": [0.5, 0.5, 0.2, 0.2]])
+    board.nodes[0].webSnapshot = shot
+    board = try store.update(project, worksheet: board, user: owner)
+    #expect(store.webAnchors(board, at: project) == ["web": ["#gomb": [0.5, 0.5, 0.2, 0.2]]])
+    #expect(boardSVG(board, assetBase: "/demo").contains("/api/web-snapshot/demo?id=web&amp;v=" + shot))
+    // A pillanatképes doboz nem kér új előnézetet a letöltés előtt.
+    try directory.setAttributes([.modificationDate: Date().addingTimeInterval(3600)], ofItemAtPath: prezi.appendingPathComponent("index.html").path)
+    #expect(try store.webPreviewState(request, user: owner, unlocks: [], size: size)?.stale == true)
+    #expect(try store.staleWebPreviews(project, user: owner, unlocks: []).isEmpty)
+    // A mező kikerül: a kép törlődik, a doboz az előnézetre esik vissza, és az elavult előnézet a listára kerül.
+    board.nodes[0].webSnapshot = nil
+    board = try store.update(project, worksheet: board, user: owner)
+    #expect(throws: (any Error).self) { try store.webSnapshot(project, node: "web", user: owner, unlocks: []) }
+    #expect(store.webAnchors(board, at: project) == ["web": anchors])
+    let stale = try store.staleWebPreviews(project, user: owner, unlocks: [])
+    #expect(stale == [WorksheetStore.StaleWebPreview(href: "/demo/web/prezi/", width: 320, height: 200, scale: 1, anchors: ["#gomb"])])
+    // Aki nem szerkesztheti a lapot, annak a lista üres (a letöltés a meglévő képpel megy).
+    #expect(try store.staleWebPreviews(project, user: outsider, unlocks: []).isEmpty)
+    // Doboz törlése: a pillanatképe is törlődik.
+    let again = try store.storeWebSnapshot(project, node: "web", image: fakePNG(320, 200), anchors: [:], user: owner, unlocks: [])
+    board.nodes[0].webSnapshot = again
+    board = try store.update(project, worksheet: board, user: owner)
+    board.nodes.removeFirst(); board.edges = []
+    board = try store.update(project, worksheet: board, user: owner)
+    #expect((try? directory.contentsOfDirectory(atPath: root.appendingPathComponent("demo/.tn-web").path))?.isEmpty != false)
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: true) }) { app in
+        let browser = try app.testing()
+        // Az állapot JSON-ja a kliensnek, és a kép híján adott helyettesítő kártya.
+        let reply = try await get(browser, "/demo/web/prezi/_tn-preview?w=320&h=200&state=1")
+        #expect(reply.status == .ok && reply.body.string.contains("\"stale\":true") && reply.body.string.contains("\"anchors\":{\"#gomb\""))
+        try directory.createDirectory(at: root.appendingPathComponent("demo/ures.web"), withIntermediateDirectories: true)
+        try Data("<!doctype html><p>x</p>".utf8).write(to: root.appendingPathComponent("demo/ures.web/index.html"))
+        let card = try await get(browser, "/demo/web/ures/_tn-preview?w=320&h=200")
+        #expect(card.headers.first(name: .contentType) == "image/svg+xml" && card.body.string.contains("Élő weboldal"))
+        // Feltöltés munkamenet (CSRF) nélkül elutasítva.
+        let denied = try await browser.sendRequest(.PUT, "/api/web-preview?target=/demo/web/prezi/&w=320&h=200", headers: ["Content-Type": "image/png"]) { request in
+            request.body = ByteBuffer(data: fakePNG(640, 400))
+        }
+        #expect(denied.status == .forbidden)
     }
 }

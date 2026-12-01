@@ -26,7 +26,11 @@ export async function launch({width = 1600, height = 1000} = {}) {
     "--window-position=40,40", "--window-size=" + width + "," + height, "about:blank"], {stdio: "ignore"});
   // Ha a szkript a lezárás (`close`) előtt lép ki – kivétel, megszakítás, vagy a kimenet levágása (`| head`: a lezárt
   // csatornára írva a Node kilép) –, a Chrome nem maradhat futva: a kilépéskor mindig leáll.
-  const reap = () => { try { proc.kill("SIGKILL"); } catch {} };
+  // A kijelző maradjon ébren a futás alatt (macOS): alvó kijelzőnél a képkockák üteme nem a kijelzőé (a rAF több száz
+  // képkocka / mp-cel futhat), a mérés nem hiteles. A gépnél mérés közben senki nem ül: 10 perc után elaludna.
+  let awake = null;
+  if (process.platform === "darwin") { try { awake = spawn("/usr/bin/caffeinate", ["-d", "-u", "-w", String(proc.pid)], {stdio: "ignore"}); awake.on("error", () => {}); } catch {} }
+  const reap = () => { try { proc.kill("SIGKILL"); } catch {} try { awake?.kill(); } catch {} };
   process.once("exit", reap);
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => { reap(); process.exit(1); });
   if (!launch.guarded) { launch.guarded = true; process.stdout.on("error", () => process.exit(1)); }

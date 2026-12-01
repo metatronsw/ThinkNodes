@@ -5,6 +5,20 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Élő weboldal a vásznon (2026-12-01, `web-live` ág; csak az új rajzolón: `?tnPerf={"renderer":"dom"}`)
+* Az új rajzoló legyen-e az alapértelmezett (a terv 6. fázisa)? A mérés a PERF.md-ben; amíg a régi az alap, az élő nézet csak a kapcsolóval érhető el.
+* Chrome-ban a .web oldal webbetűje a homokozóban nem töltődik be (CORS; a felhasználó döntése: marad CORS nélkül), Safariban igen. A pillanatkép és az előnézet viszont beágyazza a betűt, így Chrome-ban a kép betűje eltér az élő oldalétól.
+* A Chromium-előnézet ki van kapcsolva, de a kódja és a telepítése (`install.sh` `chromium-headless`, `daemon.sh` `THINKNODES_CHROMIUM`) megmaradt; ha végleg nem kell, külön engedéllyel törölhető.
+- A lapoldal élő megtekintőjében (`?viewer=live`) a horgonyos vonal a doboz széléhez fut (az exportban és a lap előnézeti képén a tárolt horgony-helyekhez).
+- Ugyanarra a .web-re mutató, eltérő méretű dobozok közös előnézeti képe a legutóbb generált méretű (egy kép van); a másik doboz vágva mutatja.
+- A pillanatkép és a generált előnézet nem kerül a ZIP-csomagba (rejtett fájlok): importálás után a szerkesztő újra elkészíti az előnézetet, a pillanatkép elvész.
+- A sorosított oldal nagy (elemenként a teljes számított stílus): sok elemű oldalnál a kép készítése lassú lehet; az alapértékektől eltérő tulajdonságokra szűkíthető.
+- Az új rajzolón a 2026-12-01-i mérésben rosszabb lett: a lassú / gyors nagyítás végének leghosszabb képkockája (34 → 100 ms, 33 → 50 ms) és a kijelölt csoport húzásának indulása (79 → 96 ms) a `p1000` lapon – egy futás, megismétlendő (PERF.md).
+- Élő ablak átméretezése képkockánként újrarendezi az oldalt; a terv szerinti mérés (átméretezés képkockaideje reszponzív oldallal) nem készült el.
++ Az élő ablak Safariban szemmel: kattintás és görgetés nagyított / kicsinyített vásznon (géppel csak 100%-on ellenőrizve), horgonyválasztás húzás közben.
++ Előadás-szinkron két böngészővel: a követő ablaka követi-e a vezető aloldalát és görgetését (géppel csak a keretek ellenőrzése és a híd üzenetei vannak tesztelve).
++ A lapoldal letöltés gombja valódi fiókkal: frissíti-e az elavult előnézeteket a letöltés előtt (tesztmódban géppel ellenőrizve a lista és a feltöltés).
+
 ### Szkript nélküli űrlapok (2026-12-01)
 - Chrome-ban kikapcsolt JavaScripttel géppel ellenőrizve: Új projekt, Új munkalap, a lap átnevezése / főlap / lomtárba, ZIP-letöltés (a válasz a fájl, rövid jelszónál hibaüzenet); szkripttel a gombok a megszokott ablakokat nyitják. Az Új mappa űrlapja szkript nélkül nincs külön kipróbálva (ugyanaz az út, mint az Új munkalapé).
 - Szkript nélkül géppel ellenőrizve (Chrome) a lap rejtése / megjelenítése és zárolása, az almappa átnevezése és lomtárba tétele is. Fájl- és mappaműveletnél a hibaüzenet (szkript nélkül) a Fájlok szekcióban, általános szöveggel jelenik meg.

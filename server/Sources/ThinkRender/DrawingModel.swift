@@ -328,6 +328,13 @@ package struct Idea: Codable, Equatable, Sendable {
     package var staticPreview: Bool?
     /// .web doboz: a mappa publikus (pillangó ikon a doboz felett); az igazság a .web mappa .settings.json-ja.
     package var webPublic: Bool?
+    /// .web doboz megjelenése: `"live"` = élő weboldal a szerkesztő új rajzolójában (docs/web-elo-ablak-plan.md);
+    /// hiányzik = előnézeti kép. Más érték olvasáskor eldobva.
+    package var webView: String?
+    /// .web doboz oldalnagyítása (0,25–2); hiányzik = 1. Az élő oldalra és az előnézetre is érvényes.
+    package var webScale: Double?
+    /// .web doboz saját pillanatképének változata (a kép a lap mappájában: `.tn-web/<doboz>.webp`); hiányzik = nincs.
+    package var webSnapshot: String?
     /// Text NAGYBETŰS megjelenítése (doboz szövege, doboz alatti Text, szövegfájl); a tárolt szöveg nem változik.
     package var uppercase: Bool?
     /// Kép és előnézetes doboz kerete: kép alapból ki (true = be), előnézet alapból be (false = ki); színe a doboz színe.
@@ -375,10 +382,14 @@ package struct Idea: Codable, Equatable, Sendable {
     /// `#` nélkül, kisbetűvel (ThinkTrack `TrackText.normalizedTag`); legfeljebb 32, a vásznon nem látszanak.
     package var tags: [String]?
     package var hasFrame: Bool { isImage ? frame == true : type == "preview" && frame != false }
+    /// A pillanatkép változata: rövid, betűkből, számokból és kötőjelből álló jel (címbe és fájlnévbe kerül).
+    package static func validWebSnapshot(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 40 && value.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 45 }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, hideText, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webView, webScale, webSnapshot, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -453,8 +464,8 @@ package struct Idea: Codable, Equatable, Sendable {
     }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, hideText: Bool? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil) {
-        self.id = id; self.type = type; self.text = text; self.file = file; self.hideText = hideText; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags
+    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, hideText: Bool? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, webView: String? = nil, webScale: Double? = nil, webSnapshot: String? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil) {
+        self.id = id; self.type = type; self.text = text; self.file = file; self.hideText = hideText; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.webView = webView; self.webScale = webScale; self.webSnapshot = webSnapshot; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags
     }
 }
 
@@ -490,17 +501,27 @@ package enum ConnectionAppearance: String, Codable, CaseIterable, Sendable {
 package struct ConnectionTarget: Equatable, Codable, Sendable {
     package var node: String?
     package var point: Point?
+    /// Élő .web doboz egy elemére kötött vég: az elem CSS-választója az oldalon (docs/web-elo-ablak-plan.md 5.5).
+    /// Csak `node` mellett érvényes; a hely az oldalból (élő) vagy a tárolt horgony-helyekből jön, híján a doboz széle.
+    package var anchor: String?
 
     package func isValid(in nodeIDs: Set<String>) -> Bool {
         if let node {
-            return point == nil && nodeIDs.contains(node)
+            return point == nil && nodeIDs.contains(node) && anchor.map(Self.validAnchor) != false
         }
-        return point?.isValid == true
+        return anchor == nil && point?.isValid == true
+    }
+
+    /// A horgony választója: nem üres, legfeljebb 256 karakter, vezérlőkarakter nélkül. A 2026 eleji kísérleti
+    /// formátum égtáj-horgonyai (`n`, `sw`, …) nem választók: eldobva, a vég a doboz egészéhez kötődik.
+    package static func validAnchor(_ value: String) -> Bool {
+        !value.isEmpty && value.count <= 256 && !value.unicodeScalars.contains { $0.value < 32 || $0.value == 127 }
+            && !["n", "ne", "e", "se", "s", "sw", "w", "nw", "c"].contains(value)
     }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(node: String? = nil, point: Point? = nil) {
-        self.node = node; self.point = point
+    package init(node: String? = nil, point: Point? = nil, anchor: String? = nil) {
+        self.node = node; self.point = point; self.anchor = anchor
     }
 }
 
@@ -509,6 +530,9 @@ extension ConnectionTarget {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         node = try? fields.decode(String.self, forKey: .node)
         point = try? fields.decode(Point.self, forKey: .point)
+        // Érvénytelen horgony eldobva: a vég a doboz egészéhez kötődik.
+        let selector = try? fields.decode(String.self, forKey: .anchor)
+        anchor = node != nil && selector.map(Self.validAnchor) == true ? selector : nil
     }
 }
 
@@ -516,6 +540,8 @@ package struct Connection: Equatable, Codable, Sendable {
     package var id: String
     package var source: String?
     package var sourcePoint: Point?
+    /// A forrásvég horgonya (`ConnectionTarget.anchor` párja); csak `source` mellett érvényes.
+    package var sourceAnchor: String?
     package var target: ConnectionTarget
     package var type: ConnectionType = .straight
     package var appearance: ConnectionAppearance = .plain
@@ -534,10 +560,10 @@ package struct Connection: Equatable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine
-        case sourcePoint = "srcPt"
+        case sourcePoint = "srcPt", sourceAnchor = "srcAnchor"
     }
 
-    package var origin: ConnectionTarget { ConnectionTarget(node: source, point: sourcePoint) }
+    package var origin: ConnectionTarget { ConnectionTarget(node: source, point: sourcePoint, anchor: sourceAnchor) }
     package var strokeColor: String { color ?? "#526982" }
     package static let maximumWidth: Double = 32
     /// A három méret alapvastagsága (geometry.js lineBaseWidths; egyezniük kell).
@@ -555,8 +581,8 @@ package struct Connection: Equatable, Codable, Sendable {
     package var hasEndArrow: Bool { endArrow ?? true }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(id: String, source: String? = nil, sourcePoint: Point? = nil, target: ConnectionTarget, type: ConnectionType = .straight, appearance: ConnectionAppearance = .plain, animated: Bool? = nil, color: String? = nil, size: Int? = nil, width: Double? = nil, startArrow: Bool? = nil, endArrow: Bool? = nil, label: String? = nil, labelInLine: Bool? = nil) {
-        self.id = id; self.source = source; self.sourcePoint = sourcePoint; self.target = target; self.type = type; self.appearance = appearance; self.animated = animated; self.color = color; self.size = size; self.width = width; self.startArrow = startArrow; self.endArrow = endArrow; self.label = label; self.labelInLine = labelInLine
+    package init(id: String, source: String? = nil, sourcePoint: Point? = nil, sourceAnchor: String? = nil, target: ConnectionTarget, type: ConnectionType = .straight, appearance: ConnectionAppearance = .plain, animated: Bool? = nil, color: String? = nil, size: Int? = nil, width: Double? = nil, startArrow: Bool? = nil, endArrow: Bool? = nil, label: String? = nil, labelInLine: Bool? = nil) {
+        self.id = id; self.source = source; self.sourcePoint = sourcePoint; self.sourceAnchor = sourceAnchor; self.target = target; self.type = type; self.appearance = appearance; self.animated = animated; self.color = color; self.size = size; self.width = width; self.startArrow = startArrow; self.endArrow = endArrow; self.label = label; self.labelInLine = labelInLine
     }
 }
 
@@ -570,6 +596,8 @@ extension Connection {
         id = (try? fields.decode(String.self, forKey: .id)) ?? "line-\(decoder.codingPath.last?.intValue ?? 0)"
         source = (try? fields.decode(String.self, forKey: .source))
         sourcePoint = (try? fields.decode(Point.self, forKey: .sourcePoint))
+        let anchor = try? fields.decode(String.self, forKey: .sourceAnchor)
+        sourceAnchor = source != nil && anchor.map(ConnectionTarget.validAnchor) == true ? anchor : nil
         target = (try? fields.decode(ConnectionTarget.self, forKey: .target)) ?? ConnectionTarget()
         if target.node == nil && target.point == nil { target.point = Point(x: 0, y: 0) }
         if source == nil && sourcePoint == nil { sourcePoint = Point(x: 0, y: 0) }
@@ -645,7 +673,8 @@ package struct Worksheet: Codable, Sendable, Equatable {
         var pairs = Set<[String]>()
         return edges.indices.filter { i in
             guard let from = edges[i].source, let to = edges[i].target.node else { return false }
-            return !pairs.insert([from, to]).inserted
+            // Horgonyos vég (élő .web doboz eleme): ugyanarra a dobozra több vonal is mehet, ha más elemhez kötött.
+            return !pairs.insert([from, edges[i].sourceAnchor ?? "", to, edges[i].target.anchor ?? ""]).inserted
         }
     }
 
@@ -856,6 +885,13 @@ extension Idea {
         elevated = try? fields.decode(Bool.self, forKey: .elevated)
         staticPreview = try? fields.decode(Bool.self, forKey: .staticPreview)
         webPublic = try? fields.decode(Bool.self, forKey: .webPublic)
+        // Az élő nézet mezői csak .web linken és érvényes értékkel maradnak meg.
+        let web = (try? fields.decodeIfPresent(NodeLink.self, forKey: .link))?.kind == .web
+        webView = web && (try? fields.decode(String.self, forKey: .webView)) == "live" ? "live" : nil
+        let scale = try? fields.decode(Double.self, forKey: .webScale)
+        webScale = web && scale.map({ $0.isFinite && $0 >= 0.25 && $0 <= 2 && $0 != 1 }) == true ? scale : nil
+        let snapshot = try? fields.decode(String.self, forKey: .webSnapshot)
+        webSnapshot = web && snapshot.map(Self.validWebSnapshot) == true ? snapshot : nil
         uppercase = try? fields.decode(Bool.self, forKey: .uppercase)
         frame = try? fields.decode(Bool.self, forKey: .frame)
         frameWidth = try? fields.decode(Double.self, forKey: .frameWidth)

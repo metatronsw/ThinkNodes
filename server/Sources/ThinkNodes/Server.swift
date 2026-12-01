@@ -1246,7 +1246,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         case "svg":
             let host = req.headers.first(name: .host), mode = siteMode(req)
             let rendered = try await req.application.threadPool.runIfActive {
-                var svg = boardSVG(worksheet, siteHost: host, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+                // A horgonyos vonalak a tárolt horgony-helyekkel (pillanatkép, ennek híján a .web előnézete).
+                var svg = boardSVG(worksheet, siteHost: host, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } },
+                                   anchors: store.webAnchors(worksheet, at: path))
                 // Laplinkes előnézet-dobozok: a céllap bélyegképe (WebP) a teljes rajza helyett.
                 svg = PreviewRaster.replaceLinkThumbs(svg, images: store.linkThumbnails(path, sheet: worksheet, user: identity.user, unlocks: identity.unlocks, mode: mode))
                 return svg
@@ -2004,6 +2006,74 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return response
     }
 
+    // .web előnézet feltöltése (docs/web-elo-ablak-plan.md 5.6): a képet a kliens készíti (web-snapshot.js), a szerver
+    // nem futtat böngészőt. `target`: a .web címe, `w` / `h`: a doboz mérete, `s`: oldalnagyítás; a törzs WebP vagy PNG.
+    app.on(.PUT, "api", "web-preview", body: .collect(maxSize: "8mb")) { req async throws -> [String: String] in
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let identity = try session(req, store: store)
+        guard let target = req.query[String.self, at: "target"], target.hasPrefix("/"), target.hasSuffix("/"),
+              let size = WebScreenshot.boxSize(width: req.query[Double.self, at: "w"], height: req.query[Double.self, at: "h"]),
+              let buffer = req.body.data, buffer.readableBytes > 0 else { throw Abort(.badRequest) }
+        let candidates = try WebPresentationRequest.candidates(target + "_tn-preview").filter { $0.asset == ["_tn-preview"] && $0.lease == nil }
+        let image = Data(buffer.readableBytesView), anchors = uploadedAnchors(req), scale = webPageScale(req.query[Double.self, at: "s"])
+        let version: String? = try await req.application.threadPool.runIfActive {
+            for candidate in candidates {
+                if let version = try store.storeWebPreview(candidate, user: identity.user, unlocks: identity.unlocks, size: size, scale: scale, image: image, anchors: anchors) { return version }
+            }
+            return nil
+        }
+        guard let version else { throw Abort(.notFound) }
+        return ["version": version]
+    }
+
+    // .web doboz pillanatképe (5.7): a lap mappájában tárolt kép dobozonként. `id`: a doboz; `anchors=1`: a horgony-helyek.
+    app.get("api", "web-snapshot", "**") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        let path = try await store.sheetPath(req)
+        let id = req.query[String.self, at: "id"] ?? ""
+        if req.query[String.self, at: "anchors"] == "1" {
+            let anchors = try await req.application.threadPool.runIfActive { try store.webSnapshotAnchors(path, node: id, user: identity.user, unlocks: identity.unlocks) }
+            let result = response(String(decoding: try JSONEncoder().encode(anchors), as: UTF8.self), type: "application/json")
+            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+            return result
+        }
+        let (file, type) = try await req.application.threadPool.runIfActive { try store.webSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks) }
+        let result = try await req.fileio.asyncStreamFile(at: file.path)
+        result.headers.replaceOrAdd(name: .contentType, value: type)
+        result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        // A cím a változattal (`v`) egyedi; változat nélkül mindig friss.
+        result.headers.replaceOrAdd(name: .cacheControl, value: req.query[String.self, at: "v"] == nil ? "no-store" : "private, max-age=86400")
+        return result
+    }
+    app.on(.PUT, "api", "web-snapshot", "**", body: .collect(maxSize: "8mb")) { req async throws -> [String: String] in
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let identity = try session(req, store: store)
+        let path = try await store.sheetPath(req)
+        guard let id = req.query[String.self, at: "id"], let buffer = req.body.data, buffer.readableBytes > 0 else { throw Abort(.badRequest) }
+        let image = Data(buffer.readableBytesView), anchors = uploadedAnchors(req)
+        let version = try await req.application.threadPool.runIfActive {
+            try store.storeWebSnapshot(path, node: id, image: image, anchors: anchors, user: identity.user, unlocks: identity.unlocks)
+        }
+        return ["version": version]
+    }
+    app.delete("api", "web-snapshot", "**") { req async throws -> HTTPStatus in
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let identity = try session(req, store: store)
+        let path = try await store.sheetPath(req)
+        let id = req.query[String.self, at: "id"] ?? ""
+        try await req.application.threadPool.runIfActive { try store.removeWebSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks) }
+        return .noContent
+    }
+    // A lap elavult .web előnézetei (5.8 b): a lapoldal letöltés gombja ezeket frissíti a letöltés előtt (web-refresh.js).
+    app.get("api", "web-stale", "**") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        let path = try await store.sheetPath(req)
+        let stale = try await req.application.threadPool.runIfActive { try store.staleWebPreviews(path, user: identity.user, unlocks: identity.unlocks) }
+        let result = response(String(decoding: try JSONEncoder().encode(stale), as: UTF8.self), type: "application/json")
+        result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return result
+    }
+
     // Külső webcím előnézete: az oldal megosztási képe, vagy kártya (LinkPreview.swift). `live=0`: nem frissít.
     app.get("api", "link-preview") { req async throws -> Response in
         let identity = try session(req, store: store)
@@ -2258,6 +2328,20 @@ private struct ThinkNodesPublicFiles: AsyncMiddleware {
     }
 }
 
+/// Oldalnagyítás a kérésből: 0,25–2, egyébként 1.
+func webPageScale(_ value: Double?) -> Double {
+    guard let value, value.isFinite, value >= 0.25, value <= 2 else { return 1 }
+    return value
+}
+
+/// A feltöltött kép kísérő horgonyai az `X-ThinkNodes-Anchors` fejlécből (URL-kódolt JSON: választó → [x, y, sz, m]).
+func uploadedAnchors(_ req: Request) -> [String: [Double]] {
+    guard let header = req.headers.first(name: "X-ThinkNodes-Anchors"), header.utf8.count <= 32_768,
+          let text = header.removingPercentEncoding,
+          let anchors = try? JSONDecoder().decode([String: [Double]].self, from: Data(text.utf8)) else { return [:] }
+    return anchors
+}
+
 private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRequest], identity: SessionInfo, store: WorksheetStore,
                                   webSessions: WebPresentationSessions) async throws -> Response? {
     let sessions = req.application.sessions
@@ -2275,10 +2359,14 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
                 viewer = identity
             }
             if candidate.asset == ["_tn-preview"], req.query[String.self, at: "state"] == "1" {
+                let size = WebScreenshot.boxSize(width: req.query[Double.self, at: "w"], height: req.query[Double.self, at: "h"])
+                let scale = webPageScale(req.query[Double.self, at: "s"])
                 guard let state = try await req.application.threadPool.runIfActive({
-                    try store.webPreviewState(candidate, user: viewer.user, unlocks: viewer.unlocks)
+                    try store.webPreviewState(candidate, user: viewer.user, unlocks: viewer.unlocks, size: size, scale: scale)
                 }) else { continue }
-                let result = response("{\"pending\":\(state.pending),\"version\":\"\(state.version)\"}", type: "application/json")
+                struct State: Encodable { let pending: Bool; let stale: Bool; let version: String; let page: String; let anchors: [String: [Double]] }
+                let body = try JSONEncoder().encode(State(pending: state.pending, stale: state.stale, version: state.version, page: state.page, anchors: state.anchors))
+                let result = response(String(decoding: body, as: UTF8.self), type: "application/json")
                 result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
                 return result
             }
@@ -2296,8 +2384,8 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
                         <circle cx="120" cy="52" r="1.5"/><circle cx="128" cy="52" r="1.5"/>
                         <path d="M145 76l30 26M175 76l-30 26"/>
                       </g>
-                      <text x="160" y="150" fill="#c9d6e3" text-anchor="middle" font-family="sans-serif" font-size="16">Nincs elérhető előnézet</text>
-                      <text x="160" y="172" fill="#8aa0b6" text-anchor="middle" font-family="sans-serif" font-size="13">\(name)</text>
+                      <text x="160" y="150" fill="#c9d6e3" text-anchor="middle" font-family="sans-serif" font-size="16">\(name)</text>
+                      <text x="160" y="172" fill="#8aa0b6" text-anchor="middle" font-family="sans-serif" font-size="13">Élő weboldal – nincs elérhető előnézet</text>
                     </svg>
                     """, type: "image/svg+xml")
             }

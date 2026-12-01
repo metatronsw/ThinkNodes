@@ -150,6 +150,14 @@
      "link-remove"
     ],
     [
+     "web-live",
+     "web-scale",
+     "web-reload",
+     "web-home",
+     "web-snapshot",
+     "web-snapshot-remove"
+    ],
+    [
      "structure-regenerate",
      "structure-detach",
      "structure-auto",
@@ -194,7 +202,9 @@
      "arrow-start",
      "arrow-end",
      "endpoint-source",
-     "endpoint-target"
+     "endpoint-target",
+     "anchor-source",
+     "anchor-target"
     ],
     [
      "tags",
@@ -261,6 +271,8 @@
   "text-flow": "Szöveg körbefuttatása (csak konténeren)",
   "link-add": "Link hozzáadása (ha még nincs link)",
   "link-preview, link-public, link-open, link-remove": "Link: előnézet, publikus, megnyitás, törlés (ha van link)",
+  "web-live, web-scale, web-reload, web-home, web-snapshot, web-snapshot-remove": ".web doboz: megjelenés (előnézet / élő weboldal – csak az új rajzolón), oldalnagyítás, élő módban újratöltés, kezdőlap, pillanatkép; pillanatkép törlése (ha van)",
+  "anchor-source, anchor-target": "Vonal: az élő weboldal egy eleméhez kötött vég (horgony) leválasztása – a vég a doboz egészéhez kötődik (ha van horgony)",
   "lineType-<típus>, lineAppearance-<megjelenés>": "Vonal típusa és megjelenése",
   "delete": "Törlés (minden objektumon)",
   "ping": "Ping (minden objektumon; vonalnál a kattintás pontja)",

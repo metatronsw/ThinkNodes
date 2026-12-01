@@ -153,8 +153,22 @@ export function edgePaint(edge) {
 }
 
 
+// Horgonyos vonalvég (élő .web doboz egy eleme, docs/web-elo-ablak-plan.md 5.5): a doboz helyett egy ál-doboz, a horgony
+// téglalapja (`rect`: {x, y, width, height} a munkalap koordinátáiban, bal felső sarokkal). A dobozból kilógó rész
+// levágva; ha a horgony teljesen kívül esik (kigörgetett elem), a doboz szélének hozzá legközelebbi pontja.
+// A Rendering.swift anchorBox párja.
+export function anchorBox(node, rect) {
+  if (!node || !rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return node;
+  const left = node.position.x - node.width / 2, top = node.position.y - node.height / 2;
+  const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+  const x0 = clamp(rect.x, left, left + node.width), x1 = clamp(rect.x + rect.width, left, left + node.width);
+  const y0 = clamp(rect.y, top, top + node.height), y1 = clamp(rect.y + rect.height, top, top + node.height);
+  return {id: node.id, type: "box", shape: "rectangle", position: {x: (x0 + x1) / 2, y: (y0 + y1) / 2},
+    width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0)};
+}
+
 export function edgeEndpoint(edge, end) {
-  return end === "source" ? {node: edge.source, point: edge.sourcePoint} : edge.target;
+  return end === "source" ? {node: edge.source, point: edge.sourcePoint, ...(edge.sourceAnchor ? {anchor: edge.sourceAnchor} : {})} : edge.target;
 }
 
 function route(type, source, target) {
