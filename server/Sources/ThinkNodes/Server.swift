@@ -595,7 +595,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             SocialMeta(title: "ThinkNodes", description: "Közös ötletvászon: munkalapok, dobozok és vonalak, közös szerkesztéssel.",
                        url: $0 + "/", image: $0 + "/social.png")
         }
-        return indexPage(projects, folders: folders, session: identity, dataFolder: store.dataDirectoryPath, updates: updates, social: social)
+        return indexPage(projects, folders: folders, session: identity, dataFolder: store.dataDirectoryPath, updates: updates, social: social,
+                         createFailed: req.query[String.self, at: "create"] == "error")
     }
 
     app.get("open") { req -> Response in
@@ -916,6 +917,28 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
     app.post("api", "create", use: createNamed)
     app.post("api", "create", "**", use: createNamed)
+    // Ugyanez űrlappal (szkript nélkül): siker után a szerkesztő, hibánál vissza (`back`, `create=error`).
+    @Sendable func createForm(_ req: Request) async throws -> Response {
+        struct Form: Content { let kind: String; let name: String; let back: String?; let csrf: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        guard let kind = WorksheetStore.NewItem(rawValue: form.kind) else { throw Abort(.badRequest) }
+        let parent = req.parameters.getCatchall().map { $0.removingPercentEncoding ?? $0 }
+        let back = form.back.flatMap { $0.hasPrefix("/") && !$0.hasPrefix("//") && !$0.contains("\\") ? $0 : nil } ?? "/"
+        do {
+            let path = try await req.application.threadPool.runIfActive {
+                try store.createNamed(kind, in: parent, name: form.name, user: identity.user, unlocks: identity.unlocks)
+            }
+            live.pages.publish(.structure, at: path)
+            return redirect("/edit/" + path.url)
+        } catch let error as any AbortError where error.status != .internalServerError {
+            if error.status == .unauthorized { return redirect("/login?next=" + encodeQuery(back)) }
+            return redirect(back + (back.contains("?") ? "&" : "?") + "create=error")
+        }
+    }
+    app.post("api", "create-form", use: createForm)
+    app.post("api", "create-form", "**", use: createForm)
     // Név ellenőrzése a jóváhagyás előtt (Public/name-dialog.js): `?kind=project|folder|sheet&name=…[&current=<mostani fizikai név>]`
     // → {name: fizikai név, available, reason}. Átnevezésnél a foglalt név hiba; létrehozásnál a sorszámos alak.
     @Sendable func checkName(_ req: Request) async throws -> Response {
@@ -1384,6 +1407,38 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return ["path": result?.url ?? ""]
     }
 
+    // A lap műveletei űrlappal (az oldaltérkép mutatott lapjának „⋯” menüje, szkript nélkül is): átnevezés, főlap,
+    // lomtárba. Utána vissza az oldaltérképre (`page`), a lappal; hibánál `sheetaction=error`.
+    app.post("api", "sheet-form", "**") { req async throws -> Response in
+        struct Form: Content { let action: String; let value: String?; let page: String?; let csrf: String }
+        let identity = try session(req, store: store)
+        let user = try identity.editor()
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        guard ["rename", "main", "delete"].contains(form.action) else { throw Abort(.badRequest) }
+        let path = try await store.sheetPath(req)
+        let page = form.page.flatMap { try? WorksheetPath($0.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }) } ?? path.folderMain
+        func address(_ sheet: WorksheetPath?, failed: Bool = false) -> String {
+            var query = sheet.map { ["sheet=" + encodeQuery(sheetRelative($0, to: page))] } ?? []
+            if failed { query.append("sheetaction=error") }
+            return "/" + page.folderURL + (query.isEmpty ? "" : "?" + query.joined(separator: "&"))
+        }
+        do {
+            let result = try await req.application.threadPool.runIfActive { () throws -> WorksheetPath? in
+                let result = try live.manage(path, operation: DocumentAction(scope: "sheet", action: form.action, value: form.value), user: user, unlocks: identity.unlocks)
+                // Átnevezés: a rá mutató laplinkek is az új nevet kapják (mint az /api/document-nél).
+                if form.action == "rename", let result, result.parts == path.parts, let old = path.sheet, let new = result.sheet, old != new {
+                    _ = updateFolderLinks(project: path.parts[0], from: path.parts + [old], to: path.parts + [new], identity: identity)
+                }
+                return result
+            }
+            return redirect(address(form.action == "delete" ? nil : (result ?? path)))
+        } catch let error as any AbortError where error.status != .internalServerError && error.status != .unauthorized {
+            req.logger.notice("Sheet form \(form.action) failed: \(error.reason)")
+            return redirect(address(path, failed: true))
+        }
+    }
+
     // Szerkesztők kezelése űrlappal (oldaltérkép, szkript nélkül is): hozzáadás / eltávolítás, utána vissza az
     // oldaltérképre nyitott panellel, így egymás után több fiók kezelhető. Hibánál ugyanide, a hiba szövegével.
     app.post("api", "editors", ":project") { req async throws -> Response in
@@ -1492,6 +1547,36 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             struct Prepared: Content { let url: String; let name: String; let size: Int64 }
             return try await Prepared(url: "/api/package/download/" + prepared.token + "?name=" + encodeQuery(path.name + ".zip"),
                                       name: path.name + ".zip", size: prepared.size).encodeResponse(for: req)
+        }
+        let response = try await req.fileio.asyncStreamFile(at: file.path, mediaType: .zip) { _ in
+            try? FileManager.default.removeItem(at: file)
+        }
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        response.headers.replaceOrAdd(name: .contentDisposition, value: attachmentDisposition(path.name + ".zip"))
+        return response
+    }
+
+    // Projektcsomag letöltése űrlappal (szkript nélkül, a Projekt beállításokból): a válasz maga a ZIP; hibánál vissza a
+    // beállításokhoz (`package=error`).
+    app.post("api", "package", "export-form", "**") { req async throws -> Response in
+        struct Form: Content { var scope: String?; var versions: String?; var external: String?; var password: String?; var again: String?; var csrf: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let path = try await store.sheetPath(req)
+        let back = "/" + path.folderURL + "?panel=settings&package=error#sitemap-settings"
+        let password = form.password.flatMap { $0.isEmpty ? nil : $0 }
+        if let password, password.count < 12 || password != form.again { return redirect(back) }
+        let options = PackageExportRequest(scope: form.scope == "sheet" ? "sheet" : "tree", versions: form.versions == "true",
+                                           external: form.external == "copy" ? "copy" : "keep", password: password)
+        let file: URL
+        do {
+            file = try await req.application.threadPool.runIfActive {
+                try store.exportPackage(path, options: options, user: identity.user, unlocks: identity.unlocks)
+            }
+        } catch let error as any AbortError where error.status != .internalServerError && error.status != .unauthorized {
+            req.logger.notice("Package export form failed: \(error.reason)")
+            return redirect(back)
         }
         let response = try await req.fileio.asyncStreamFile(at: file.path, mediaType: .zip) { _ in
             try? FileManager.default.removeItem(at: file)
@@ -2260,6 +2345,21 @@ private func fileSizeText(_ bytes: Int64) -> String {
 }
 
 
+// MARK: Szkript nélküli űrlapok (Új projekt / mappa / munkalap)
+
+/// „Új projekt / mappa / munkalap”: lenyíló kis űrlap (név + Létrehozás), JavaScript nélkül is (`/api/create-form`, utána a
+/// szerkesztő nyílik). Szkripttel a gombra kattintva a névadó ablak jön (cards.js `.new-worksheet`), az űrlap nem nyílik le.
+/// `parent`: a szülőmappa címe (projektnél nil), `back`: hibánál ide tér vissza (`create=error`).
+private func newItemControl(kind: String, label: String, icon: String, parent: String?, csrf: String, back: String, summaryClass: String) -> String {
+    let target = "/api/create-form" + (parent.map { "/" + $0 } ?? "")
+    return """
+        <details class="new-item"><summary class="\(summaryClass) new-worksheet" data-kind="\(kind)">\(uiIcon(icon))\(label)</summary>\
+        <form method="post" action="\(target)" class="new-item-form panel">\(csrfInput(csrf))<input type="hidden" name="kind" value="\(kind)">\
+        <input type="hidden" name="back" value="\(escaped(back))"><input type="text" name="name" required maxlength="180" placeholder="Név" aria-label="\(label): név">\
+        <button type="submit" class="button small primary">\(uiIcon("plus"))Létrehozás</button></form></details>
+        """
+}
+
 // MARK: Letölthető fájlok
 
 /// A letölthető fájlok egy sora (az oldaltérképen és a fájlok oldalán, `.file-grid` rácsban): a név a fájl közvetlen
@@ -2538,8 +2638,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
             // A mappa kezelése: a mappa lapjai alatt, az almappák fölött.
             var tools: [String] = []
             if access.editable {
-                tools.append("<button type=\"button\" class=\"button small new-worksheet\" data-kind=\"sheet\">\(uiIcon("plus"))Új munkalap</button>")
-                tools.append("<button type=\"button\" class=\"button small new-worksheet\" data-kind=\"folder\">\(uiIcon("folder"))Új mappa</button>")
+                let back = "/" + folder.folderURL + (req.query[String.self, at: "sheet"].map { "?sheet=" + encodeQuery($0) } ?? "")
+                tools.append(newItemControl(kind: "sheet", label: "Új munkalap", icon: "plus", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
+                tools.append(newItemControl(kind: "folder", label: "Új mappa", icon: "folder", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
+                if req.query[String.self, at: "create"] == "error" {
+                    tools.append("<p class=\"error\" role=\"alert\">A létrehozás nem sikerült (érvénytelen név, vagy nincs jogod).</p>")
+                }
             }
             // A gyökér: a mappa lapjainak kártyái (a vászon alatt), a prezentációk és a mappa kezelése; az almappák
             // külön szekcióban (`subfolderTree`).
@@ -2594,11 +2698,24 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         let introduction = sheet.text.map { githubMarkdownHTML($0, hardBreaks: true) } ?? ""
         let notes = introduction.isEmpty ? "" :
             "<div class=\"sitemap-notes formatted-text md-github\(sheet.textJustified == true ? " justified-text" : "")\">\(introduction)</div>"
+        // A lap műveletei (átnevezés, főlap, lomtárba) – a kártyák helyi menüje mellett szkript nélkül is (`/api/sheet-form`).
+        let canManageSheet = current.access.manageable && session.user != nil && session.user?.role != .guest
+        let sheetFields = csrfInput(token(req)) + "<input type=\"hidden\" name=\"page\" value=\"\(escaped(folder.folderURL))\">"
+        func sheetForm(_ action: String, _ inner: String, confirm: String? = nil) -> String {
+            "<form method=\"post\" action=\"/api/sheet-form/\(url)\"\(confirm.map { " data-confirm=\"\(escaped($0))\"" } ?? "")>\(sheetFields)<input type=\"hidden\" name=\"action\" value=\"\(action)\">\(inner)</form>"
+        }
+        let sheetActions = canManageSheet ? "<details class=\"file-actions sheet-actions\"><summary class=\"button small\" aria-label=\"A lap műveletei\" title=\"A lap műveletei\">\(uiIcon("more"))</summary><div class=\"file-actions-panel panel\">"
+            + sheetForm("rename", "<input type=\"text\" name=\"value\" required maxlength=\"180\" value=\"\(escaped(sheet.title))\" aria-label=\"A lap új neve\"><button type=\"submit\" class=\"button small\">\(uiIcon("edit"))Átnevezés</button>")
+            + (current.path.isMain ? "" : sheetForm("main", "<button type=\"submit\" class=\"button small\">\(uiIcon("main-sheet"))Főlap beállítása</button>"))
+            + sheetForm("delete", "<button type=\"submit\" class=\"button small\">\(uiIcon("trash"))Lomtárba</button>",
+                        confirm: "Lomtárba helyezed a munkalapot: " + sheet.title + "?\nA mappa és a fájlok megmaradnak.")
+            + "</div></details>" : ""
+        let sheetFailed = req.query[String.self, at: "sheetaction"] == "error" ? "<p class=\"error\" role=\"alert\">A lapművelet nem sikerült (pl. foglalt név).</p>" : ""
         viewSection = """
             <aside class="sitemap-view" data-sitemap-view aria-label="Az aktuális munkalap">
               <div class="sitemap-view-head">
-                <h2>\(sheetMark(current.path.isMain))\(escaped(sheet.title))</h2>
-              </div>
+                <h2>\(sheetMark(current.path.isMain))\(escaped(sheet.title))</h2>\(sheetActions)
+              </div>\(sheetFailed)
               <div class="sitemap-frame panel" data-view-src="\(escaped(source))" data-view-href="\(escaped(open))" data-view-title="\(escaped(sheet.title))">
                 <svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 16 10"></svg>
                 <svg class="canvas-background" aria-hidden="true"><rect width="100%" height="100%" fill="\(sheet.painted(mode: mode).backgroundColor)"/></svg>
@@ -2789,8 +2906,23 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
     }
     if controls && !access.invitable { editorManager = "<p class=\"editor-manager\">\(people)</p>" }
     // A projekt letöltése a szekció legalján.
-    let download = access.manageable && realUser
-        ? "<div class=\"sitemap-actions sitemap-download\"><button type=\"button\" class=\"button small\" data-package-export>\(uiIcon("download"))Projekt letöltése (.zip)</button></div>" : ""
+    // Szkript nélkül lenyíló űrlap (a válasz maga a fájl); szkripttel a gombra a megszokott ablak nyílik (cards.js, package.js).
+    let locked = access.protectedByPassword
+    let packageFailed = req.query[String.self, at: "package"] == "error"
+        ? "<p class=\"error\" role=\"alert\">A csomag nem készült el (a csomagjelszó legalább 12 karakter, a kettő egyezzen\(locked ? "; jelszavas projektnél kötelező" : "")).</p>" : ""
+    let download = access.manageable && realUser ? """
+        <div class="sitemap-actions sitemap-download">\(packageFailed)<details class="setting-password package-export-form"\(packageFailed.isEmpty ? "" : " open")>\
+        <summary class="button small" data-package-export>\(uiIcon("download"))Projekt letöltése (.zip)</summary>\
+        <form method="post" action="/api/package/export-form/\(folder.folderURL)" class="setting-password-form package-form" data-full-submit>\(csrfInput(token(req)))\
+        <fieldset><legend>Tartalom</legend><label><input type="radio" name="scope" value="tree" checked> A lap az allapjaival</label>\
+        <label><input type="radio" name="scope" value="sheet"> Csak ez a lap</label></fieldset>\
+        <label><input type="checkbox" name="versions" value="true"> Mentett állapotok (.version) is</label>\
+        <fieldset><legend>Más lapok fájljai</legend><label><input type="radio" name="external" value="keep" checked> Hivatkozás marad</label>\
+        <label><input type="radio" name="external" value="copy"> Bemásolás a csomagba</label></fieldset>\
+        <label>Csomagjelszó\(locked ? " (jelszavas projektnél kötelező)" : " (nem kötelező)") <input type="password" name="password" autocomplete="new-password" minlength="12"\(locked ? " required" : "")></label>\
+        <label>Csomagjelszó újra <input type="password" name="again" autocomplete="new-password"></label>\
+        <button type="submit" class="button small primary">\(uiIcon("download"))Letöltés</button></form></details></div>
+        """ : ""
     if !atRoot { actions.append(buttonLink("/" + WorksheetPath.encodeSegment(folder.parts[0]) + "?panel=settings", "A projekt beállításai", symbol: "settings", classes: "button small")) }
     // A kártyák menüjének és a gomboknak a mappa (illetve a mutatott lap) adatai; a szerkesztők neve csak a kezelőnek megy ki.
     let document = "<a hidden data-current-document data-title=\"\(escaped(listing.title ?? current?.worksheet.title ?? folder.name))\" data-scope=\"\(atRoot ? "project" : "sheet")\" data-main=\"true\" \(access.manageable ? editorMembership(access) : "") \(menuState(access.sheetRule)) data-manage=\"\(access.manageable)\" href=\"/\(current?.path.url ?? folder.folderURL)\">Mappa</a>"
@@ -2967,7 +3099,7 @@ private func projectBadges(_ access: DocumentAccess) -> String {
 }
 
 private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, access: DocumentAccess, count: Int)] = [],
-                       session: SessionInfo, dataFolder: String, updates: PageUpdates.Subscription, social: SocialMeta? = nil) -> Response {
+                       session: SessionInfo, dataFolder: String, updates: PageUpdates.Subscription, social: SocialMeta? = nil, createFailed: Bool = false) -> Response {
     // Rögzített projektek elöl (a projekt beállítása, mindenkinek; a Log rögzített ticketjeihez hasonlóan), a sorrend
     // egyébként változatlan – a mappakártyák a lapos projektek után, szintén a rögzítettek elöl.
     func pinnedFirst<T>(_ list: [T], _ pinned: (T) -> Bool) -> [T] { list.filter(pinned) + list.filter { !pinned($0) } }
@@ -3015,7 +3147,8 @@ private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, a
         </a>
         """
     }.joined() + folderCards.joined()
-    let create = session.user == nil || session.user?.role == .guest ? "" : "<button type=\"button\" class=\"panel sub-preview new-worksheet\">\(uiIcon("plus"))Új projekt</button><button type=\"button\" class=\"panel sub-preview import-package\">\(uiIcon("download"))Projekt importálása (.zip)</button>"
+    let create = session.user == nil || session.user?.role == .guest ? "" : newItemControl(kind: "project", label: "Új projekt", icon: "plus", parent: nil, csrf: session.csrf ?? "", back: "/", summaryClass: "panel sub-preview")
+        + (createFailed ? "<p class=\"error\" role=\"alert\">A projekt nem jött létre (érvénytelen név, vagy nincs jogod).</p>" : "") + "<button type=\"button\" class=\"panel sub-preview import-package\" hidden>\(uiIcon("download"))Projekt importálása (.zip)</button>"
     // Vendég (nincs bejelentkezve, vagy vendég szerepkör): miért nem lát minden projektet, és miért nincs létrehozás.
     let guestNotice = session.user == nil || session.user?.role == .guest
         ? "<p class=\"guest-notice\" role=\"note\">\(uiIcon("butterfly"))<span>Projektek létrehozásához és szerkesztéséhez be kell jelentkezni. Jelenleg csak a szerkesztők által publikusra állított projektek láthatók.</span></p>" : ""

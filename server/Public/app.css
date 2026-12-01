@@ -2266,3 +2266,22 @@ p.editor-manager { margin-bottom: 0; }
 
 /* Lábléc a verziószámmal (Pages.swift htmlPage; a szerkesztőben nincs). */
 .site-footer { margin: 32px auto 20px; text-align: center; font-size: .75rem; color: var(--muted); letter-spacing: .02em; }
+
+/* Szkript nélküli űrlapok (2026-12-01): „Új projekt / mappa / munkalap” lenyíló űrlapja (Server.swift newItemControl),
+   a ZIP-letöltés beállításai és a mutatott lap műveletei (oldaltérkép). Szkripttel a fejükre kattintva ablak nyílik. */
+.new-item { position: relative; }
+.new-item > summary { list-style: none; }
+.new-item > summary::-webkit-details-marker { display: none; }
+.project-list > .new-item { display: grid; }
+.project-list > .new-item > summary { height: 100%; box-sizing: border-box; }
+.new-item-form { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: flex; gap: 6px; align-items: center; padding: 10px; min-width: 300px; }
+.new-item-form input[type=text] { flex: 1; min-width: 0; }
+.setting-password-form.package-form { display: grid; gap: 10px; }
+.package-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 4px; }
+.package-form legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.package-form label { display: flex; gap: 6px; align-items: center; }
+.package-form label input[type=password] { flex: 1; min-width: 0; }
+.package-form .button { justify-self: start; }
+.package-export-form > summary { list-style: none; }
+.package-export-form > summary::-webkit-details-marker { display: none; }
+.sitemap-view-head .sheet-actions { flex: none; }

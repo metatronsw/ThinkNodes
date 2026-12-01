@@ -465,3 +465,53 @@ import VaporTesting
         #expect(live.status == .ok)
     }
 }
+
+/// Szkript nélküli űrlapok (2026-12-01): Új projekt / munkalap (`/api/create-form`), a lap műveletei (`/api/sheet-form`:
+/// átnevezés, főlap, lomtárba) és a projekt letöltése (`/api/package/export-form`, a válasz maga a ZIP).
+@Test func noScriptFormsCreateManageAndExport() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-noscript-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let password = UUID().uuidString
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    _ = try store.open(try WorksheetPath(["proj"]), user: admin)
+
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "admin", password: password, path: "proj")
+        let home = try await get(browser, "/", headers: ["Cookie": session.cookie]).body.string
+        #expect(home.contains("action=\"/api/create-form\"") && home.contains("import-package\" hidden"))
+        let csrf = try attribute("data-csrf=\"", in: try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string)
+        struct Create: Content { let kind: String; let name: String; let back: String; let csrf: String }
+        func post<T: Content>(_ url: String, _ form: T) async throws -> TestingHTTPResponse {
+            try await browser.sendRequest(.POST, url, headers: ["Cookie": session.cookie]) { try $0.content.encode(form, as: .urlEncodedForm) }
+        }
+        // Új projekt és új munkalap: utána a szerkesztő; üres névnél vissza hibával.
+        let project = try await post("/api/create-form", Create(kind: "project", name: "Űrlapos projekt", back: "/", csrf: csrf))
+        #expect(project.headers.first(name: .location) == "/edit/urlapos_projekt/urlapos_projekt")
+        let sheet = try await post("/api/create-form/proj", Create(kind: "sheet", name: "Második lap", back: "/proj", csrf: csrf))
+        #expect(sheet.headers.first(name: .location) == "/edit/proj/masodik_lap")
+        let empty = try await post("/api/create-form/proj", Create(kind: "sheet", name: "!!!", back: "/proj", csrf: csrf))
+        #expect(empty.headers.first(name: .location) == "/proj?create=error")
+        let page = try await get(browser, "/proj?sheet=masodik_lap", headers: ["Cookie": session.cookie]).body.string
+        #expect(page.contains("action=\"/api/sheet-form/proj/masodik_lap\"") && page.contains("Főlap beállítása"))
+
+        // A lap műveletei: átnevezés, főlap, lomtárba – mindegyik után vissza az oldaltérképre.
+        struct SheetAction: Content { let action: String; let value: String?; let page: String; let csrf: String }
+        let renamed = try await post("/api/sheet-form/proj/masodik_lap", SheetAction(action: "rename", value: "Harmadik", page: "proj", csrf: csrf))
+        #expect(renamed.headers.first(name: .location)?.hasPrefix("/proj?sheet=harmadik") == true)
+        _ = try await post("/api/sheet-form/proj/harmadik", SheetAction(action: "main", value: nil, page: "proj", csrf: csrf))
+        #expect(try store.sheetPath(["proj"]).sheet == "harmadik")
+        let deleted = try await post("/api/sheet-form/proj/harmadik", SheetAction(action: "delete", value: nil, page: "proj", csrf: csrf))
+        #expect(deleted.headers.first(name: .location) == "/proj")
+        #expect(try store.sheetPath(["proj"]).sheet == "proj")
+
+        // Letöltés: a válasz a ZIP; rövid csomagjelszónál vissza a beállításokhoz.
+        struct Export: Content { let scope: String; let external: String; let password: String; let again: String; let csrf: String }
+        let zip = try await post("/api/package/export-form/proj", Export(scope: "tree", external: "keep", password: "", again: "", csrf: csrf))
+        #expect(zip.status == .ok && zip.headers.contentType == .zip && Array(zip.body.readableBytesView.prefix(2)) == [0x50, 0x4b])
+        let short = try await post("/api/package/export-form/proj", Export(scope: "tree", external: "keep", password: "rovid", again: "rovid", csrf: csrf))
+        #expect(short.headers.first(name: .location)?.contains("package=error") == true)
+    }
+}

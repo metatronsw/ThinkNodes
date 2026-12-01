@@ -229,6 +229,13 @@ package struct PackageExportRequest: Content {
     /// "copy": a csomagon kívüli fájlok bemásolása; "keep": hivatkozás marad (alapértelmezett).
     var external: String?
     var password: String?
+
+    package init(scope: String? = nil, versions: Bool? = nil, external: String? = nil, password: String? = nil) {
+        self.scope = scope
+        self.versions = versions
+        self.external = external
+        self.password = password
+    }
 }
 
 package struct PackageEditor: Content {

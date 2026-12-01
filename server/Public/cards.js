@@ -182,9 +182,16 @@ document.addEventListener("contextmenu", event => {
 document.addEventListener("pointerdown", event => { if (menu && !menu.contains(event.target)) close(); });
 document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
 
+// A projektcsomag importálása csak szkripttel megy (darabolt feltöltés): a kártyája szkript nélkül rejtve marad.
+const showImport = () => { for (const button of document.querySelectorAll(".import-package[hidden]")) button.hidden = false; };
+showImport();
+window.addEventListener("thinknodes-page-updated", showImport);
+
 document.addEventListener("click", async event => {
   const packageExport = event.target.closest("[data-package-export]");
   if (packageExport) {
+    // A gomb szkript nélkül egy lenyíló űrlap feje (Server.swift): szkripttel az ablak nyílik, az űrlap nem.
+    event.preventDefault();
     const card = document.querySelector("[data-current-document]");
     exportPackage({path: pathOf(card).slice(1), csrf: packageExport.closest("[data-csrf]")?.dataset.csrf, protected: card.dataset.password === "true"});
     return;
@@ -198,6 +205,8 @@ document.addEventListener("click", async event => {
   }
   const button = event.target.closest(".new-worksheet");
   if (!button) return;
+  // Szkript nélkül lenyíló űrlap (név + Létrehozás, Server.swift `newItemControl`); szkripttel a névadó ablak.
+  event.preventDefault();
   // `data-current-sheet`: a lap mappájának címe. Új munkalap: ebbe a mappába; Új mappa / Új projekt: új mappa az első lappal.
   const parent = button.closest("[data-current-sheet]")?.dataset.currentSheet;
   const kind = parent ? button.dataset.kind ?? "folder" : "project";

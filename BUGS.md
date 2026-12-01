@@ -5,6 +5,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Szkript nélküli űrlapok (2026-12-01)
+- Chrome-ban kikapcsolt JavaScripttel géppel ellenőrizve: Új projekt, Új munkalap, a lap átnevezése / főlap / lomtárba, ZIP-letöltés (a válasz a fájl, rövid jelszónál hibaüzenet); szkripttel a gombok a megszokott ablakokat nyitják. Az Új mappa űrlapja szkript nélkül nincs külön kipróbálva (ugyanaz az út, mint az Új munkalapé).
+- Szkript nélkül a lomtárba tétel nem kér megerősítést (az űrlap azonnal megy; a lomtárból visszaállítható).
+- A ZIP-letöltés szkript nélkül egyben jön (nem a szerveren előkészített, folytatható letöltés).
+
 ### Átnevezési napló, lomtár, projekt visszaállítása (2026-12-01)
 - A régi cím (lap, mappa, projekt) csak a lapcímen és a szerkesztőben irányít át; az oldaltérkép `?sheet=<régi lapnév>` paramétere és az `/api/…` végpontok nem követik az átnevezést.
 - Az átnevezési napló (`.renames.json`) legfeljebb 2000 bejegyzést tart; a lap lomtárba tételekor a rá mutató bejegyzések megmaradnak (a lap visszaállítása után újra működnek).

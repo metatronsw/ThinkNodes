@@ -8,6 +8,9 @@ Jelölés – minden tétel ezzel kezdődik:
 - 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve. Maradék: a `passivePage` statikus ága és a `sheet-view.js` addig marad, amíg a megjegyzés oldala (`?note=`) használja – a megjegyzésoldal átírása után törölhető (engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
+# WhiteBoard (server/docs/whiteboard-plan.md)
+* Egylapos, egyszerűsített projekttípus (megnyitáskor szerkesztő, nincs oldaltérkép, a vászonról lekerült fájl törlődik): a terv kész (2026-12-01), a „Nyitott döntések” egyeztetendők; a megvalósítás a futó átnevezési fejlesztés beolvadása után indulhat.
+
 # Csevegés
 + Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
 
@@ -21,9 +24,8 @@ Jelölés – minden tétel ezzel kezdődik:
 # Szkript nélküli működés (felmérés: 2026-11-30)
 Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért újratöltés nélküli változatuk sem készült:
 * A Log oldal egésze (szkriptből rajzolódik); szkript nélküli, csak olvasható listanézet kellene-e?
-- Főoldal és oldaltérkép: Új projekt, Projekt importálása (.zip), Új munkalap, Új mappa (névadó ablak) – szkript nélkül sima űrlap lehetne.
-- Kártyák helyi menüje (átnevezés, főlap, lomtárba, rögzítés stb.): csak jobb klikkel; a projektszintű beállítások szkript nélkül az oldaltérkép Projekt beállításaiban elérhetők, a lapszintűek (átnevezés, főlap, lap lomtárba) nem.
-- Projekt letöltése (.zip): a gomb szkripttel indítja a csomagolást; szkript nélkül nincs letöltés.
+* Projekt importálása (.zip) szkript nélkül: most csak szkripttel (darabolt, folytatható feltöltés); szkript nélkül a kártyája rejtve. Kell-e űrlapos változat méretkorláttal (a nagy csomag egyben nem küldhető biztonságosan)?
+- Kártyák helyi menüje: a lap átnevezése, főlap, lomtárba szkript nélkül is megy (az oldaltérképen a mutatott lap „⋯” menüje, 2026-12-01); a laponkénti rejtés és zárolás, valamint az almappa átnevezése / lomtárba még csak a jobb kattintásos menüben.
 
 # Fejlesztőgép és szerver
 - Jelszópróba-korlát fordított proxy mögött: kapcsoló (alapból ki), amellyel a szerver az `X-Forwarded-For` fejlécet csak a helyi (127.0.0.1 / ::1) proxytól fogadja el, és abból számolja a korlátot (döntés: 2026-12-01; az, hogy élesben lesz-e proxy, még nyitott).

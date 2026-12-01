@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-01 – Szkript nélküli űrlapok
+
+- JavaScript nélkül is működik: Új projekt, Új munkalap és Új mappa (lenyíló kis űrlap a névvel), a mutatott lap átnevezése, főlappá tétele és lomtárba helyezése (az oldaltérképen a lap címe melletti „⋯” menü), valamint a projekt letöltése ZIP-ként (a Projekt beállításokban, ugyanazokkal a lehetőségekkel). JavaScripttel a megszokott ablakok nyílnak.
+- A „Projekt importálása (.zip)” kártya JavaScript nélkül nem jelenik meg (az importáláshoz szkript kell).
+
 ## 2026-12-01 – Régi címek átirányítása, visszaállítás a lomtárból
 
 - Lap, mappa vagy projekt átnevezése után a régi cím (könyvjelző, külső link, a Log `@/lap#doboz` hivatkozásai) az új címre visz, amíg a régi néven nem jön létre új elem.
