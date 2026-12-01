@@ -43,7 +43,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - Chrome-ban géppel, szerkesztőként ellenőrizve: feltöltés a fájlválasztóval, átnevezés, publikussá tétel, lomtárba (megerősítéssel), mind újratöltés nélkül; a `?list` gomb eltűnt. Nincs kipróbálva böngészőben: ráhúzásos és 12 MiB fölötti (streamelt) feltöltés, szkript nélküli feltöltés (csak Swift-tesztben), „Fájlok a vászonra” az oldaltérkép kártyamenüjéből.
 - A fájlkezelés csak a mutatott lap mappájának fájljaira van (a Fájlok szekcióban); a többi mappa fájljai a `/<projekt>/files` oldalon csak letölthetők, ott nincs kezelés.
 - Jogosulatlan feltöltés: a ráhúzott (szerkesztőben a beillesztett) fájlnál az ok megjelenik (szerkesztő: üzenetsáv 8 mp-ig; oldaltérkép: piros sáv a Fájlok szekcióban 10 mp-ig). Chrome-ban géppel csak vendégként (belépés nélkül) ellenőrizve; a többi ok (vendégfiók, nem tag, zárolt lap) Swift-tesztben. A szerkesztőben a vásznon kívülre (pl. a fejlécre) ejtett fájlt a böngésző továbbra is megnyitja.
-- A régi `?note=<doboz>` megjegyzésoldal még a régi, statikus lapoldalt (`passivePage`, `sheet-view.js`) használja.
 
 ### Csak olvasható szerkesztő (2026-12-01)
 - Vendégként csak Chrome-ban, géppel ellenőrizve (`picsa`): kijelölés, húzás, dupla kattintás, Delete, jobb klikk, a „Csak olvasható” jelzés, az Előadás gomb hiánya; a revízió nem változott, konzolhiba nem volt. Nincs kipróbálva: táblázat / CSV és szövegfájl görgetése, előnézetes doboz linkjének követése, keresés, előadás követése, lézer.
@@ -93,7 +92,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - A Felhasználók szekcióban az oldaltérképet nézők szkript nélkül nem látszanak; a lapfül bezárása után (ha a kijelentkezés nem ért át) legfeljebb 45 mp-ig még látszanak. Egy vendég, aki egyszerre szerkesztőben és oldaltérképen is van, kétszer számít.
 - A projekt saját képének választója csak a projekt gyökérmappájának képeit (PNG, JPEG, GIF, SVG) kínálja, feltöltés nincs; az állapot csak „Saját kép”, a forrás neve nem tárolódik.
 - Az `editedSheetThumbnailIsMadeAfterThePause` teszt egyszer elbukott teljes tesztterhelésnél (az időzített bélyegkép 20 mp alatt sem készült el); utána négy teljes futás hibátlan – figyelendő.
-- A `Tests/Perf/main-page.py` a régi főoldali kártyát (`.project-card img.project-background`, `?previews=svg`) méri: elavult.
 - Az élő frissítés ritkítása (3 mp csend, legfeljebb 10 mp) csak egy-egy húzással van kipróbálva, folyamatos, több perces szerkesztéssel nem; a ritkítás csak az oldaltérképen van, a többi oldal (főoldal, megtekintő) minden változásra azonnal frissül.
 
 ### A rajzoló (2026-11-29 – 2026-12-01; a régi rajzoló 2026-12-01-én törölve, egyetlen rajzoló van)
@@ -118,10 +116,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - A `chrome-type.mjs` a szövegfájlba gépelt szöveget visszavonja, de nem ellenőrzi, hogy a fájl tartalma valóban visszaállt-e; a `chrome-drag.mjs` vonalvég-áthúzása után sincs ellenőrzés (csak visszavonás).
 - A Safari-futtató (`bench-all.py`) csak a `perf.py` régi forgatókönyveit futtatja: betöltés, gépelés, vonal átkötése és memória Safarira nincs.
 - A mérőkészlet futásai tesztmódban „Tester” felhasználókat hagynak a szerveren, ha a böngésző nem szabályosan zárul (a szerver újraindításáig).
-
-### Statikus lapoldal (2026-11-29; a megtekintő félretéve)
-- A statikus lapoldalon a dobozok hivatkozásai, a buborékok és a hanglejátszó nem működnek (kép); a megjegyzés oldala (`?note=`) és a lap leírása megmaradt. Ez a döntés következménye, a megtekintő visszatéréséig így marad.
-+ A statikus lapoldal Safariban szemmel nézendő (a kép aránya, teljes képernyő, sötét mód váltása).
 
 ### Rajzolási terv, 6. fázis – Swift rajzmag (2026-11-29, `render-v2` ág)
 - A `ThinkRender` rajzolója közvetlenül SVG-szöveget ír: a jelenetleírás (rajzelemek) és az SVG-író nincs szétválasztva, natív (Core Graphics) rajzoló így még nem építhető rá.

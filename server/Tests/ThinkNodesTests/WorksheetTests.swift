@@ -242,11 +242,10 @@ import VaporTesting
         #expect(try await get(browser, "/api/box-svg/\(path)?id=nincs-ilyen").status == .notFound)
 
         // A régi, élő megtekintő: `?viewer=live`.
-        let page = try await get(browser, "/\(path)?note=elso&viewer=live")
+        let page = try await get(browser, "/\(path)?viewer=live")
         #expect(page.status == .ok)
         #expect(page.body.string.contains("<svg"))
         #expect(page.body.string.contains("Első &lt;ötlet&gt;"))
-        #expect(page.body.string.contains("<strong>Szöveg</strong>"))
         #expect(page.body.string.contains("<strong>A munkalap bevezetője</strong>"))
         #expect(page.body.string.contains("/viewer.js"))
         #expect(page.body.string.contains(#"class="button header-button brand" href="/""#))

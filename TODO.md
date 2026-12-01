@@ -5,7 +5,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Oldaltérkép
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
-- 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve. Maradék: a `passivePage` statikus ága és a `sheet-view.js` addig marad, amíg a megjegyzés oldala (`?note=`) használja – a megjegyzésoldal átírása után törölhető (engedéllyel).
+- 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve.
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
 # Csevegés
@@ -31,7 +31,7 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 
 # project migráció
 + A darabolt feltöltés kipróbálása valódi, több GB-os csomaggal és megszakított hálózattal (eddig tesztek és kis csomag).
-- A `.web` ZIP (100 MiB) és a `.thnode` (12 MiB) feltöltése továbbra is egyben megy; darabolt (folytatható) feltöltésre átállítható, mint a csomagé.
+- A `.web` ZIP (100 MiB) és a `.thnode` (12 MiB) feltöltése továbbra is egyben megy; darabolt (folytatható) feltöltésre átállítható, mint a csomagé. Későbbre téve (a felhasználó döntése, 2026-12-01).
 
 
 # FILE KEZELÉS
@@ -78,7 +78,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # Grafikon (Public/chart.js)
 - Az „egy grafikon – egy táblázat” szabályt csak a szerkesztő tartja be; a szerver több adatvonalnál az utolsót veszi forrásnak (kézzel írt vagy importált lapnál fordulhat elő).
 * További lehetőségek: halmozott oszlop, vízszintes sáv, területdiagram, tengelycím, saját színek, sorok helyett oszlopok mint sorozatok, dátumtengely.
-- A grafikon buboréksúgója a böngésző saját `<title>` súgója; a szerkesztő közös buboréksúgójára (tooltip.js) érdemes átállni.
 
 # Struktúra-konténer (Public/structure-boxes.js)
 - Konténer húzása drága témában (húzási réteg, 2026-11-28): az indulás (~0,27 s) és az elengedés (~0,4 s) egyszeri akadása 150 dobozos konténernél; Safariban mérni. Lehetőség: a csoport már a lenyomáskor (a mozgás előtt) átkerülhet a rétegbe.

@@ -76,14 +76,10 @@ a fájl törölhető (engedéllyel).
   (TODO.md).
 - A húzás indulása nagy lapon: részben kész (2026-12-01; animált vonalak; mérőeszközök); a maradék döntésre vár (BUGS.md `*`).
 - Élő weboldal: az átméretezés képkockaidejének mérése; a sorosított oldal méretének csökkentése (BUGS.md).
-- A `.web` ZIP (100 MiB) és a `.thnode` (12 MiB) darabolt, folytatható feltöltése (mint a projektcsomagé).
 - Log: dobozcímkék saját mezője a `prompt()` helyett; `@` / `#` / `@/` javaslatlista új bejegyzésnél.
-- A grafikon súgója a közös súgóra (tooltip.js) a böngésző `<title>`-je helyett.
-- `server/Tests/Perf/main-page.py` elavult (a régi főoldali kártyát méri).
-- A régi `?note=<doboz>` megjegyzésoldal még a régi statikus lapoldalt (`passivePage`, `sheet-view.js`) használja;
-  átírása után a statikus ág és a `sheet-view.js` törölhető (engedéllyel).
 
 ### 6. Félretéve (a felhasználó döntése alapján később)
+- A `.web` ZIP (100 MiB) és a `.thnode` (12 MiB) darabolt, folytatható feltöltése (2026-12-01: későbbre téve).
 - Jelszópróba-korlát fordított proxy mögött: kapcsoló (alapból ki), `X-Forwarded-For` csak a helyi proxytól.
 
 ## Döntésre vár (kérdés-panelen kérdezd meg; a felhasználó ezt kérte az eldöntendőkhöz)

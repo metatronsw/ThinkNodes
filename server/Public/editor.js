@@ -125,6 +125,8 @@ function keepUnchanged(previous, next) {
 }
 const endpoint = "/api/worksheet/" + path;
 
+const escapeHTML = text => String(text).replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"})[ch]);
+
 function icon(name) {
   return h("svg", {class: "ui-icon", "aria-hidden": "true", viewBox: "0 0 24 24"}, [
     h("use", {href: "/icons.svg#" + name}),
@@ -5856,11 +5858,27 @@ createApp({
         const cached = chartViews.get(node.id);
         if (cached?.rows === rows && cached.key === key) html = cached.html;
         else {
-          html = module.chartSVG(rows, node.chart ?? {kind: "bar"}, options);
+          // A pontok súgója a közös buboréksúgó (tooltip.js): a `<title>` helyett `data-tip` (a böngésző saját súgója
+          // kicsi, késve jelenik meg, és nem a doboz színében). A szöveg már kódolt (chart.js escapeXML), attribútumként is jó.
+          html = module.chartSVG(rows, node.chart ?? {kind: "bar"}, options)
+            .replace(/(<(?:path|circle|rect)\b[^>]*?)>\s*<title>([^<]*)<\/title>/g, '$1 data-tip="$2">');
           chartViews.set(node.id, {rows, key, html});
         }
       }
-      return h("div", {class: "node-chart", innerHTML: html});
+      return h("div", {class: "node-chart", innerHTML: html, onPointerover: event => chartTip(event, node), onPointerout: chartTipLeave});
+    }
+    // A grafikon pontja / oszlopa / cikke fölött a közös buboréksúgó, a doboz színeivel; mozdulat közben nem.
+    function chartTip(event, node) {
+      const target = event.target?.closest?.("[data-tip]");
+      if (!target || gesture.value || event.pointerType === "touch") return;
+      const text = target.getAttribute("data-tip");
+      const surface = ["free", "empty"].includes(backgroundMode(node)) ? undefined : surfaceColor(node);
+      showTooltip({currentTarget: target, clientX: event.clientX, clientY: event.clientY, type: "pointerover"},
+        async () => "<p>" + escapeHTML(text) + "</p>", false, {background: surface, color: paint(node.textColor, 1)}, "left");
+    }
+    function chartTipLeave(event) {
+      const from = event.target?.closest?.("[data-tip]");
+      if (from && !from.contains(event.relatedTarget)) hideTooltip({type: "pointerleave", relatedTarget: event.relatedTarget});
     }
     // A grafikon doboza: középen a rajz, alatta a megjegyzés (Rendering.swift chartBox).
     // Megjegyzése van: fájl-, előnézetes és grafikondoboz (Rendering.swift Idea.hasComment).

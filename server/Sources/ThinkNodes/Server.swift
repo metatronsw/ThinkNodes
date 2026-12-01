@@ -2216,9 +2216,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return missingPage(identity, updates: live.pages.subscribe(.index))
         }
         let listRequested = req.url.query?.split(separator: "&").contains { $0 == "list" || $0.hasPrefix("list=") } == true
-        // Címek: a mappa címe a mappa oldaltérképe; a lap címe a szerkesztőt nyitja. A régi
-        // mappalista (`?list`) és a régi lapoldal (`?viewer=live|static`, `?note=<doboz>`) megmaradt.
-        let legacyView = req.query[String.self, at: "viewer"] != nil || req.query[String.self, at: "note"] != nil
+        // Címek: a mappa címe a mappa oldaltérképe; a lap címe a szerkesztőt nyitja. A régi élő megtekintő
+        // (`?viewer=live`) megmaradt (félretéve); minden más régi lapoldal-cím a szerkesztőbe visz.
+        let liveViewer = req.query[String.self, at: "viewer"] == "live"
         func sitemap(_ folder: WorksheetPath) async throws -> Response {
             try await sitemapResponse(req, folder: folder, identity: identity, store: store, track: track.track,
                                       updates: live.pages.subscribe(.viewer(folder.folderURL + "/~")), pages: live.pages,
@@ -2238,11 +2238,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         case .sheet(let sheet):
             let address = raw.map(\.precomposedStringWithCanonicalMapping)
             let query = req.url.query.map { "?" + $0 } ?? ""
-            // A régi, statikus lapoldal (`?viewer=static` és minden más `viewer`, a `live` kivételével) helyett a
-            // szerkesztő (olvasónak csak olvasható módban); a régi élő megtekintő (`?viewer=live`) és a megjegyzés oldala
-            // (`?note=`) marad.
-            let staticView = req.query[String.self, at: "viewer"].map { $0 != "live" } == true && req.query[String.self, at: "note"] == nil
-            if !legacyView || staticView {
+            // A régi, statikus lapoldal (`?viewer=static` és minden más `viewer`) és a megszűnt megjegyzésoldal
+            // (`?note=<doboz>`, 2026-12-01-én törölve) helyett a szerkesztő (olvasónak csak olvasható módban).
+            if !liveViewer {
                 // A mappa címe (a főlapja helyett) az oldaltérkép; a lap kifejezett címe a szerkesztő.
                 if address == sheet.parts { return try await sitemap(sheet.folderMain) }
                 return redirect("/edit/" + sheet.url + query)
@@ -2266,15 +2264,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         } catch let error as any AbortError where error.status == .locked {
             return unlockPage(req, path: path, identity: identity, updates: live.pages.subscribe(.index))
         }
-        // A lap oldala alapból a szerver statikus előnézetét mutatja (a megtekintő félretéve);
         // `?viewer=live`: a régi, élő megtekintő (viewer.js) – nem törlődött, de a rajzolás tervezésében nem szempont.
-        let liveViewer = req.query[String.self, at: "viewer"] == "live"
         // Minden fájlművelet a thread poolon fut, nem az event loopon.
         let (access, files, texts, pages) = try await req.application.threadPool.runIfActive {
             let children = try store.list(user: identity.user, childrenOf: path, unlocks: identity.unlocks)
             let access = try store.access(path, sheet: worksheet, user: identity.user, unlocks: identity.unlocks)
             let files = try store.contents(path, user: identity.user, unlocks: identity.unlocks)
-            let texts = liveViewer ? try store.fileTexts(path, sheet: worksheet, user: identity.user, unlocks: identity.unlocks, commonDirectory: assets) : [:]
+            let texts = try store.fileTexts(path, sheet: worksheet, user: identity.user, unlocks: identity.unlocks, commonDirectory: assets)
             let pages = try children.map { child in
                 (path: child.path, worksheet: child.worksheet,
                  access: try store.access(child.path, sheet: child.worksheet, user: identity.user, unlocks: identity.unlocks))
@@ -2282,7 +2278,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return (access, files, texts, pages)
         }
         do {
-            return try passivePage(req, path: path, worksheet: worksheet, session: identity, access: access, children: pages, files: files, texts: texts, live: liveViewer, updates: updates)
+            return try passivePage(req, path: path, worksheet: worksheet, session: identity, access: access, children: pages, files: files, texts: texts, updates: updates)
         } catch let error as any AbortError where error.status == .notFound {
             return missingPage(identity, updates: live.pages.subscribe(.index))
         }
@@ -3408,10 +3404,8 @@ private func siteMode(_ req: Request) -> String? {
     return value == "light" || value == "dark" ? value : nil
 }
 
-/// A lap oldala. Alapból (`live == false`) a vászon helyén a szerver statikus előnézete áll (`/api/preview/<lap>`,
-/// `<img>`): nincs jelenlét, lézer, csevegés, buborék, kattintható doboz; az oldalt a `sheet-view.js` frissíti. `live`: a
-/// régi megtekintő (a vászon SVG-je az oldalban, `viewer.js`).
-private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Worksheet, session: SessionInfo, access: DocumentAccess, children: [(path: WorksheetPath, worksheet: Worksheet, access: DocumentAccess)], files: [URL], texts: [String: String] = [:], live: Bool = false, updates: PageUpdates.Subscription) throws -> Response {
+/// A lap régi, élő megtekintője (`?viewer=live`, viewer.js; félretéve, nem törlődött).
+private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Worksheet, session: SessionInfo, access: DocumentAccess, children: [(path: WorksheetPath, worksheet: Worksheet, access: DocumentAccess)], files: [URL], texts: [String: String] = [:], updates: PageUpdates.Subscription) throws -> Response {
     let previews = children.map { child in
         """
         <a class="sub-preview preview-link" data-scope="sheet" data-main="\(child.path.isMain)" \(child.path.parts.count > path.parts.count ? "data-folder-name=\"\(escaped(child.path.parts.last!))\" data-folder-parent=\"\(path.folderURL)\"" : "") \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
@@ -3433,26 +3427,14 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         buttonLink("/export/" + format + "/" + path.url, title, symbol: "download", classes: "button small")
     }.joined() + (access.manageable && session.user != nil && session.user?.role != .guest
         ? "<button type=\"button\" class=\"button small\" data-package-export>\(uiIcon("download"))ZIP</button>" : "")
-    let note: String
-    if let noteID = req.query[String.self, at: "note"] {
-        guard let node = worksheet.nodes.first(where: { $0.id == noteID && !$0.isJunction }) else { throw Abort(.notFound) }
-        note = """
-            <article class="panel passive-note"><a class="muted" href="\(base)">Vissza a munkalaphoz</a>
-              <h2>\(escaped(node.name))</h2>
-              <div class="formatted-text md-github\(node.justified == true ? " justified-text" : "")">\(node.text.isEmpty ? "<p>Még nincs leírás.</p>" : githubMarkdownHTML(node.text, hardBreaks: true))</div>
-            </article>
-            """
-    } else {
-        note = ""
-    }
     let host = req.headers.first(name: .host)
     let display = worksheet.painted(mode: siteMode(req))
     let theme = Themes.catalog.first { $0.id == worksheet.appearance?.theme }
     let graphicsJSON = String(decoding: try JSONEncoder().encode(theme?.graphics), as: UTF8.self)
     let selectionSample = Worksheet(appearance: worksheet.appearance, title: "", background: "@\(theme?.graphics?.selection ?? 4)")
     let selectionColor = selectionSample.painted(mode: siteMode(req)).backgroundColor
-    let canvas = live ? renderWorksheetCanvas(display, noteBase: base, siteHost: host, linkBase: path.folderURL, fileText: { $0.file.flatMap { texts[$0.textKey] } }) : nil
-    let tooltips = (canvas?.tooltipNodes ?? []).map {
+    let canvas = renderWorksheetCanvas(display, noteBase: base, siteHost: host, linkBase: path.folderURL, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+    let tooltips = canvas.tooltipNodes.map {
         let justification = $0.justified == true ? " data-justified" : ""
         // A doboz szövege formázott markdown (a sima sortörés új sor); a megjegyzés (fájl-, előnézetes és grafikondoboz) sima szöveg.
         let content = $0.hasComment ? "<div class=\"plain-comment\">\(escaped($0.text))</div>" : "<div class=\"md-github\">\(githubMarkdownHTML($0.text, hardBreaks: true))</div>"
@@ -3487,22 +3469,20 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
     // Fel: a szülőmappa (főlapja); a projekt gyökerének lapjainál nincs.
     let parent = path.parts.count > 1
         ? "<a class=\"button small\" aria-label=\"Szülőmappa\" title=\"Szülőmappa\" href=\"/\(path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/"))\">\(uiIcon("parent-up"))</a>" : ""
-    // Statikus előnézet: mindig a lap rajza (a kártyákhoz beállított előnézeti kép helyett is), a revízióval címezve.
-    let picture = "<img class=\"passive-canvas passive-preview\" alt=\"\(escaped(worksheet.title))\" src=\"/api/preview/\(path.url)?v=\(worksheet.revision)\(siteMode(req).map { "&amp;mode=" + $0 } ?? "")\">"
     return htmlPage(title: worksheet.title, body: """
         \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable, here: "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)))
-        \(live ? "<script type=\"module\" src=\"/viewer.js?v=40\"></script>" : "<script type=\"module\" src=\"/sheet-view.js?v=2\"></script>")
+        <script type="module" src="/viewer.js?v=40"></script>
         <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
           <a hidden data-current-document data-scope="\(path.parts.count == 1 && path.isMain ? "project" : "sheet")" data-main="\(path.isMain)" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
           <div class="viewer-heading">\(parent)<h1>\(sheetMark(path.isMain))\(escaped(worksheet.title))</h1><div class="viewer-heading-credits">\(credits(worksheet, access))</div></div>
           <div class="passive-frame panel">
             <svg class="canvas-background" aria-hidden="true"><rect width="100%" height="100%" fill="\(display.backgroundColor)"/></svg>
-            \(canvas?.svg ?? picture)
+            \(canvas.svg)
             <div class="viewer-edit-slot">\(edit)</div>
             <button class="button fullscreen" type="button" aria-label="Teljes képernyő">\(uiIcon("fit"))</button>
-            \(live ? "<div class=\"participants\" aria-label=\"Jelenlévők\"></div>" : "")
+            <div class="participants" aria-label="Jelenlévők"></div>
           </div>
-          <div data-viewer-notes>\(tooltips)\(notes)\(note)</div>
+          <div data-viewer-notes>\(tooltips)\(notes)</div>
           <div class="viewer-meta">
             <div class="viewer-credits">\(manageEditors)</div>
             <nav class="viewer-downloads" aria-label="Letöltések">\(downloads)</nav>

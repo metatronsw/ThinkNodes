@@ -270,9 +270,12 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        // A mappa címe a főlap kifejezett címére irányít (a megtekintő és a szerkesztő is).
-        let folder = try await browser.sendRequest(.GET, "/proj?note=x")
-        #expect(folder.status == .seeOther && folder.headers.first(name: .location) == "/proj/proj?note=x")
+        // A mappa címe a főlap kifejezett címére irányít (a régi élő megtekintő és a szerkesztő is).
+        let folder = try await browser.sendRequest(.GET, "/proj?viewer=live")
+        #expect(folder.status == .seeOther && folder.headers.first(name: .location) == "/proj/proj?viewer=live")
+        // A megszűnt megjegyzésoldal (`?note=`) címe a lap szerkesztőjébe visz.
+        let note = try await browser.sendRequest(.GET, "/proj/proj?note=x")
+        #expect(note.status == .seeOther && note.headers.first(name: .location)?.hasPrefix("/edit/proj/proj") == true)
         let editorRedirect = try await browser.sendRequest(.GET, "/edit/proj")
         #expect(editorRedirect.headers.first(name: .location) == "/edit/proj/proj")
         let page = try await get(browser, "/edit/proj")

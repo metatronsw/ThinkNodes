@@ -7,6 +7,8 @@
 - **A régi rajzoló megszűnt:** a `?tnPerf={"renderer":"svg"}` címparaméter és a hozzá tartozó kapcsolók (`overscan`, `rest`, `layer`, `sharp`) már nem hatnak; a szerkesztő mindig az új rajzolóval fut.
 - **A háttérrács nem lassítja a pásztázást:** mozdulat közben a rács képe a nézettel együtt mozog, nem rajzolódik újra (új kapcsoló: `gridPad`); kikapcsolt rácsnál – textúra nélküli témában – a rács rétege nem is készül el.
 - **Szkript nélkül is látszik, miért nem sikerült egy fájlművelet** az oldaltérkép Fájlok szekciójában (foglalt vagy érvénytelen név, nem változtatható kiterjesztés, nem támogatott fájltípus, túl nagy fájl, hiányzó jog, közben eltűnt fájl).
+- **A grafikon súgója** (az oszlop, pont vagy cikk értéke) a szerkesztő buboréksúgójában jelenik meg, a doboz színeivel – nem a böngésző apró súgójaként.
+- **Megszűnt a régi megjegyzésoldal** (`?note=<doboz>`) és a lap statikus, képes oldala: ezek a címek a lap szerkesztőjébe visznek (olvasónak csak olvasható módban).
 
 ## 2026-12-01 – Azonnali dobozhúzás, új rajzoló
 
