@@ -29,7 +29,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Szkript nélküli űrlapok (2026-12-01)
 - Chrome-ban kikapcsolt JavaScripttel géppel ellenőrizve: Új projekt, Új munkalap, a lap átnevezése / főlap / lomtárba, ZIP-letöltés (a válasz a fájl, rövid jelszónál hibaüzenet); szkripttel a gombok a megszokott ablakokat nyitják. Az Új mappa űrlapja szkript nélkül nincs külön kipróbálva (ugyanaz az út, mint az Új munkalapé).
-- Szkript nélkül géppel ellenőrizve (Chrome) a lap rejtése / megjelenítése és zárolása, az almappa átnevezése és lomtárba tétele is. Fájl- és mappaműveletnél a hibaüzenet (szkript nélkül) a Fájlok szekcióban, általános szöveggel jelenik meg.
+- Szkript nélkül géppel ellenőrizve (Chrome) a lap rejtése / megjelenítése és zárolása, az almappa átnevezése és lomtárba tétele is. Fájl- és mappaműveletnél a hibaüzenet (szkript nélkül) a Fájlok szekcióban az okkal együtt jelenik meg (2026-12-01; Swift-tesztben ellenőrizve, böngészőben JS nélkül nem).
 - Szkript nélkül a lomtárba tétel nem kér megerősítést (az űrlap azonnal megy; a lomtárból visszaállítható).
 - A ZIP-letöltés szkript nélkül egyben jön (nem a szerveren előkészített, folytatható letöltés).
 
@@ -42,7 +42,6 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Oldaltérkép 3. lépés: fájlkezelés (2026-12-01)
 - Chrome-ban géppel, szerkesztőként ellenőrizve: feltöltés a fájlválasztóval, átnevezés, publikussá tétel, lomtárba (megerősítéssel), mind újratöltés nélkül; a `?list` gomb eltűnt. Nincs kipróbálva böngészőben: ráhúzásos és 12 MiB fölötti (streamelt) feltöltés, szkript nélküli feltöltés (csak Swift-tesztben), „Fájlok a vászonra” az oldaltérkép kártyamenüjéből.
 - A fájlkezelés csak a mutatott lap mappájának fájljaira van (a Fájlok szekcióban); a többi mappa fájljai a `/<projekt>/files` oldalon csak letölthetők, ott nincs kezelés.
-- Hibánál (foglalt / érvénytelen név, túl nagy fájl) szkript nélkül csak általános hibaüzenet jelenik meg („A fájlművelet nem sikerült…”), az ok nem.
 - Jogosulatlan feltöltés: a ráhúzott (szerkesztőben a beillesztett) fájlnál az ok megjelenik (szerkesztő: üzenetsáv 8 mp-ig; oldaltérkép: piros sáv a Fájlok szekcióban 10 mp-ig). Chrome-ban géppel csak vendégként (belépés nélkül) ellenőrizve; a többi ok (vendégfiók, nem tag, zárolt lap) Swift-tesztben. A szerkesztőben a vásznon kívülre (pl. a fejlécre) ejtett fájlt a böngésző továbbra is megnyitja.
 - A régi `?note=<doboz>` megjegyzésoldal még a régi, statikus lapoldalt (`passivePage`, `sheet-view.js`) használja.
 

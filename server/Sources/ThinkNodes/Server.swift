@@ -1035,12 +1035,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     // Az oldaltérkép fájlkezelő űrlapjai (szkript nélkül is): vissza az oldaltérképre (`page`: a mappa címe, `sheet`: a
-    // mutatott lap) a Fájlok szekcióhoz; hibánál `files=error`.
-    @Sendable func sitemapReturn(_ page: String?, _ sheet: String?, failed: Bool) -> Response {
+    // mutatott lap) a Fájlok szekcióhoz; hibánál `files=<ok>` (FileFailure: rögzített kódok, a címből szöveg nem kerül az
+    // oldalra).
+    @Sendable func sitemapReturn(_ page: String?, _ sheet: String?, failed: FileFailure? = nil) -> Response {
         let folder = page.flatMap { try? WorksheetPath($0.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }) }
         var address = "/" + (folder?.folderURL ?? "")
         var query = sheet.map { ["sheet=" + encodeQuery($0)] } ?? []
-        if failed { query.append("files=error") }
+        if let failed { query.append("files=" + failed.rawValue) }
         if !query.isEmpty { address += "?" + query.joined(separator: "&") }
         return redirect(address + "#sitemap-files")
     }
@@ -1075,10 +1076,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             }
         } catch let error as any AbortError where error.status != .internalServerError && error.status != .unauthorized {
             req.logger.notice("Folder form \(form.action) failed: \(error.reason)")
-            return sitemapReturn(form.page, form.sheet, failed: true)
+            return sitemapReturn(form.page, form.sheet, failed: FileFailure(error))
         }
         live.pages.publish(form.action.hasSuffix("folder") ? .structure : .attachments, at: folder)
-        return sitemapReturn(form.page, form.sheet, failed: false)
+        return sitemapReturn(form.page, form.sheet)
     }
     // Feltöltés űrlappal (szkript nélkül; fájlonként legfeljebb 12 MiB, együtt 64 MiB): a fájlok a mappába kerülnek.
     // Szkripttel a sitemap.js fájlonként tölt fel (/api/attachment, nagy fájlnál /api/folder-upload).
@@ -1090,8 +1091,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try verify(req, token: form.csrf)
         let path = try await store.sheetPath(req)
         let files = (form.files ?? []).filter { !$0.filename.isEmpty }
+        if files.isEmpty { return sitemapReturn(form.page, form.sheet, failed: .empty) }
+        if !files.allSatisfy({ $0.data.readableBytes <= 12 * 1024 * 1024 }) { return sitemapReturn(form.page, form.sheet, failed: .large) }
         do {
-            guard !files.isEmpty, files.allSatisfy({ $0.data.readableBytes <= 12 * 1024 * 1024 }) else { throw Abort(.badRequest) }
             try await req.application.threadPool.runIfActive {
                 for file in files {
                     _ = try store.storeAttachment(Data(buffer: file.data), named: file.filename, at: path, user: identity.user, unlocks: identity.unlocks)
@@ -1099,10 +1101,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             }
         } catch let error as any AbortError where error.status != .internalServerError {
             req.logger.notice("Upload form failed: \(error.reason)")
-            return sitemapReturn(form.page, form.sheet, failed: true)
+            return sitemapReturn(form.page, form.sheet, failed: FileFailure(error))
         }
         live.pages.publish(.attachments, at: path)
-        return sitemapReturn(form.page, form.sheet, failed: false)
+        return sitemapReturn(form.page, form.sheet)
     }
 
     // Nagy fájl (12 MiB fölött) feltöltése a mappalistába: a törzs streamelve kerül a lemezre (legfeljebb 4 GiB).
@@ -2925,8 +2927,8 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         <input type="file" name="files" multiple required aria-label="Feltöltendő fájlok"><button type="submit" class="button small">\(uiIcon("plus"))Feltöltés</button>\
         <span class="muted file-upload-status" role="status"></span></form>
         """ : ""
-    let filesFailed = req.query[String.self, at: "files"] == "error"
-        ? "<p class=\"error\" role=\"alert\">A fájlművelet nem sikerült (pl. foglalt vagy érvénytelen név, túl nagy fájl).</p>" : ""
+    let filesFailed = req.query[String.self, at: "files"].map { FileFailure(rawValue: $0) ?? .other }
+        .map { "<p class=\"error\" role=\"alert\">\(escaped($0.message))</p>" } ?? ""
     // Saját szekció a lapkártyák után, a mappák fája előtt.
     let filesSection = """
         <section class="sitemap-section sitemap-files" id="sitemap-files" data-sitemap-files\(uploadDenied)>
@@ -4250,5 +4252,38 @@ struct LiveShutdown: LifecycleHandler {
     func shutdownAsync(_ application: Application) async {
         live.shutdown()
         track.dropConnections()
+    }
+}
+
+/// A szkript nélküli fájl- és mappaműveletek (oldaltérkép, Fájlok szekció) hibájának oka a visszairányítás címében
+/// (`?files=<kód>`): rögzített kódok és szövegek, így a címbe írt szöveg nem kerülhet az oldalra.
+enum FileFailure: String {
+    case taken, invalid, extensionChange = "extension", type, large, empty, denied, missing, other = "error"
+
+    init(_ error: any AbortError) {
+        switch error.status {
+        case .conflict: self = .taken
+        case .badRequest: self = .invalid
+        case .unprocessableEntity: self = .extensionChange
+        case .unsupportedMediaType: self = .type
+        case .payloadTooLarge: self = .large
+        case .forbidden, .locked: self = .denied
+        case .notFound, .gone: self = .missing
+        default: self = .other
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .taken: "A fájlművelet nem sikerült: ilyen nevű fájl vagy mappa már van ebben a mappában."
+        case .invalid: "A fájlművelet nem sikerült: a név nem használható (üres, nincs benne betű vagy számjegy, vagy tiltott karaktert tartalmaz)."
+        case .extensionChange: "A fájlművelet nem sikerült: a fájl kiterjesztése nem változtatható meg."
+        case .type: "A feltöltés nem sikerült: a fájltípus nem támogatott, vagy a tartalom eltér a kiterjesztéstől."
+        case .large: "A feltöltés nem sikerült: űrlappal fájlonként legfeljebb 12 MiB tölthető fel (szkripttel, a fájlválasztóval vagy ráhúzással 4 GiB)."
+        case .empty: "Nincs kiválasztott fájl."
+        case .denied: "A fájlművelet nem sikerült: ehhez nincs jogod, vagy a lap szerkesztése zárolt."
+        case .missing: "A fájlművelet nem sikerült: a fájl vagy mappa már nem található (közben átnevezték vagy lomtárba került)."
+        case .other: "A fájlművelet nem sikerült (pl. foglalt vagy érvénytelen név, túl nagy fájl)."
+        }
     }
 }

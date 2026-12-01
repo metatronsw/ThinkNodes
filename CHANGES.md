@@ -6,6 +6,7 @@
 - **Az előnézeti képek rács nélkül készülnek** (bélyegkép, oldaltérkép, főoldali és lapelőnézet); a letöltött SVG-ben a téma rácsa megmarad. A meglévő előnézetek a szerver újraindítása után frissülnek.
 - **A régi rajzoló megszűnt:** a `?tnPerf={"renderer":"svg"}` címparaméter és a hozzá tartozó kapcsolók (`overscan`, `rest`, `layer`, `sharp`) már nem hatnak; a szerkesztő mindig az új rajzolóval fut.
 - **A háttérrács nem lassítja a pásztázást:** mozdulat közben a rács képe a nézettel együtt mozog, nem rajzolódik újra (új kapcsoló: `gridPad`); kikapcsolt rácsnál – textúra nélküli témában – a rács rétege nem is készül el.
+- **Szkript nélkül is látszik, miért nem sikerült egy fájlművelet** az oldaltérkép Fájlok szekciójában (foglalt vagy érvénytelen név, nem változtatható kiterjesztés, nem támogatott fájltípus, túl nagy fájl, hiányzó jog, közben eltűnt fájl).
 
 ## 2026-12-01 – Azonnali dobozhúzás, új rajzoló
 

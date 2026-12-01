@@ -445,8 +445,18 @@ import VaporTesting
         #expect(try store.folderListing(project, user: admin, unlocks: []).files.first?.publicAccess == true)
         // Hibás név: a szekció hibával tér vissza, a fájl változatlan.
         let invalid = try await act("rename-file", "uj.txt", "../x")
-        #expect(invalid.headers.first(name: .location) == "/proj?files=error#sitemap-files")
+        #expect(invalid.headers.first(name: .location) == "/proj?files=invalid#sitemap-files")
         #expect(try names() == ["uj.txt"])
+        // A hiba oka az oldalon: rögzített szöveg a kód szerint; ismeretlen kódnál az általános üzenet (a címbe írt szöveg
+        // nem kerül az oldalra).
+        let reason = try await get(browser, "/proj?files=invalid", headers: ["Cookie": session.cookie]).body.string
+        #expect(reason.contains("a név nem használható"))
+        let changed = try await act("rename-file", "uj.txt", "uj.pdf")
+        #expect(changed.headers.first(name: .location) == "/proj?files=extension#sitemap-files")
+        let missing = try await act("trash-file", "nincs-ilyen.txt")
+        #expect(missing.headers.first(name: .location) == "/proj?files=missing#sitemap-files")
+        let forged = try await get(browser, "/proj?files=%3Cb%3Ehamis%3C/b%3E", headers: ["Cookie": session.cookie]).body.string
+        #expect(forged.contains("A fájlművelet nem sikerült (pl.") && !forged.contains("hamis"))
         _ = try await act("trash-file", "uj.txt")
         #expect(try names().isEmpty)
 
@@ -457,6 +467,11 @@ import VaporTesting
         }
         #expect(uploaded.status == .seeOther && uploaded.headers.first(name: .location) == "/proj#sitemap-files")
         #expect(try names() == ["a.txt", "b.txt"])
+        // Foglalt név feltöltésnél: az ok a címben.
+        let taken = try await browser.sendRequest(.POST, "/api/upload-form/proj", headers: ["Cookie": session.cookie]) { request in
+            try request.content.encode(Upload(files: [File(data: "újra", filename: "a.txt")], page: "proj", csrf: csrf), as: .formData)
+        }
+        #expect(taken.headers.first(name: .location) == "/proj?files=taken#sitemap-files")
 
         // A régi, statikus lapoldal a szerkesztőre irányít; a régi élő megtekintő marad.
         let legacy = try await get(browser, "/proj/proj?viewer=static", headers: ["Cookie": session.cookie])

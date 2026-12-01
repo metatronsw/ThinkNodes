@@ -80,7 +80,6 @@ a fájl törölhető (engedéllyel).
 - Log: dobozcímkék saját mezője a `prompt()` helyett; `@` / `#` / `@/` javaslatlista új bejegyzésnél.
 - A grafikon súgója a közös súgóra (tooltip.js) a böngésző `<title>`-je helyett.
 - `server/Tests/Perf/main-page.py` elavult (a régi főoldali kártyát méri).
-- Szkript nélkül a fájl- és mappaműveletek hibaüzenete általános: a hiba okát is megmutatni.
 - A régi `?note=<doboz>` megjegyzésoldal még a régi statikus lapoldalt (`passivePage`, `sheet-view.js`) használja;
   átírása után a statikus ág és a `sheet-view.js` törölhető (engedéllyel).
 
