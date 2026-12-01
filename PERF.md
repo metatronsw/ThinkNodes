@@ -12,6 +12,14 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 5. **Nézet:** mozdulat közben csak a réteg CSS-transzformja változik; a `view` rögzítése halasztott (`wheelCommit`, `panCommit`). A vászon gyökerén mozdulat közben ne változzon stílus / attribútum; `transform: none ↔ matrix` váltás tilos (`restingTransform`).
 6. **Eseménykezelő (pointerdown stb.) kritikus útján nincs drága szinkron munka:** pl. `new AudioContext()` (290 ms volt), nagy fetch / parse, ciklusban kényszerített elrendezés (`getBoundingClientRect`, `getScreenCTM`), első modulbetöltés.
 7. **Célzott újrarajzolás:** doboz / vonal csak a saját állapotát olvassa (`nodeUi` / `edgeUi` / `syncUi`); globális állapot (`view`, `gesture`, kijelölés) olvasása rajzoláskor minden elemet újrarajzoltat.
+11. **A doboz megfogása és a húzás indulása a legfontosabb élmény: a lenyomás és az első mozduló képkocka között nem lehet
+    hálózati várakozás, a lap méretével arányos munka pedig csak mérve.** A doboz a szerver foglalásának megérkezése előtt
+    is mozdul és kijelöltnek látszik (`editor.js claimGesture`: optimista indulás; a modellbe és a többiekhez a foglalás után
+    kerül). Mozdulat indulásakor és végén a munkaterület gyökerén (vagy más közös ősön) **nem változhat olyan osztály /
+    attribútum, amelyre a dobozok vagy vonalak CSS-szabálya hivatkozik** (a `data-moving` váltása p1000-en 2594 elem stílusát
+    számoltatta újra: ~50 ms) – a jelző a mozgó elemre kerül (`steadyLift`). A rétegsorrendet mozdulat közben `z-index`
+    adja, nem a DOM átrendezése. Globális `computed` (pl. a lap határa) nem függhet a kijelölés jelzőitől. Mérés:
+    `chrome-dragdelay.mjs` (lenyomás → mozduló doboz), bontás: `chrome-dragstart.mjs`.
 8. **CSP** (`style-src 'self'`): beszúrt `<style>` és inline `style` attribútum nem működik; dinamikus stílus Vue `style`-lal vagy CSSOM-mal.
 10. **Chrome – újrarétegezés (`PaintArtifactCompositor::Update`):** a teljes lap minden rajzelemét újra bejárja (p300: 9–50 ms, p1000: 40–150 ms), ezért mozdulat és animáció közben nem futhat le képkockánként. Kiváltja: bármely elem `transform`-jának változása JS-ből (SVG `transform` attribútum, CSS `transform` – saját rétegen, `will-change` mellett is), `offset-distance`, forgató animáció, vágóút (`clipPath`) és maszk tartalmának változása, láthatatlan (átlátszó, csak találatra szolgáló) alakzat útjának változása, és ha egy festési egység határa megváltozik. Nem váltja ki: látható alakzat útjának (`d`), szaggatásának, színének változása a határon belül; natív görgetés; **szüneteltetett animáció kulcskockáinak cseréje** (`editor.js steadyTransform`: így mozog a nézet és a húzott doboz). **Kijelölés, rámutatás (2026-11-29, kísérlettel igazolva):** újrarétegez, ha egy festési egység (pl. egy doboz) határa megváltozik – vastagabb körvonal, a határon túlra kerülő fogó vagy jelölés; ha kitöltött sima `<rect>` (lekerekítés nélkül) jelenik meg, tűnik el, vagy az átlátszatlansága pontosan 1-re vált; ha CSS `opacity` áttűnés indul vagy ér véget; ha az elem SVG-jének mérete / `viewBox`-a változik. Nem rétegez újra: szín, körvonal-átlátszóság, 1 alatti kitöltés-átlátszóság változása; kör, út vagy lekerekített (`rx` ≥ 0,01) téglalap megjelenése; kitöltés nélküli, `pointer-events: all` találati alakzat – ha közben a határ nem változik. A határ két szinte láthatatlan ponttal rögzíthető (`renderNode` rögzítő pontjai, a mozgó vonalak rétege). Új mozgó elemnél `node Tests/Perf/chrome-trace.mjs` mutatja meg, fut-e újrarétegezés; `chrome-layers.mjs` a kompozitor-rétegek számát (túllógó, `overflow: visible` elemek a mozgatott réteg alatt dobozonként külön réteget adnak).
 9. **Kapcsolatvesztés:** kapcsolat nélkül a lap álló kép marad, és működik (pásztázás, nézés): nincs teljes újratöltés, nincs ismétlődő DOM-írás (a jelzés egyszer jelenik meg), az újrapróbálkozás fokozatosan ritkul (1, 2, 4, 5 mp). Visszatéréskor újratöltés csak akkor, ha a jogosultság változott; a munkamenet tartós (`FileSessions`), a token újraindítás után sem változik.
@@ -44,6 +52,8 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome-visual.mjs [LAP ...]` | képi összevetés két beállítás között (alapból régi ↔ új rajzoló; `TN_A` / `TN_B`: tetszőleges `tnPerf`): az eltérő képpontok aránya és helye | – |
 | `chrome-load.mjs` | betöltés hidegen és melegen: első kép, a dobozok megjelenése, kattintható állapot, átvitt adat, kérések; memória, DOM-elemszám | – |
 | `chrome-zoom.mjs` | görgős, lassú, gyors nagyítás és a nagyítás vége (az utolsó görgőesemény utáni leghosszabb képkocka) | a nagyítás nem görgő a vászon üres pontján |
+| `chrome-dragdelay.mjs [LAP] [?query] [darab]` | **a húzás indulási késése**: lenyomás → az első képkocka, amelyen a doboz elmozdult, és → amelyen kijelöltnek látszik (medián, max); `TN_LAG=ms`: mesterséges hálózati késés a foglalás kérésére (`/api/presence`) | változik a foglalás címe vagy a doboz `own-selected` jelzője |
+| `chrome-dragstart.mjs [LAP] [?query] [darab] [ablak ms] [tartás ms]` | mi fut a lenyomás utáni első ~350 ms-ban: a főszál lépései időrendben (eseménykezelő, képkocka-visszahívás, stílus – elemszámmal –, elrendezés, festés, újrarétegezés), a JS vezető függvényei és a stílusváltozás kiváltói (`TN_MIN` µs: a kiírás küszöbe, `TN_TOP`: függvények száma) | a Chrome nyomkövetési eseménynevei változnak |
 | `chrome-drag.mjs` | egy doboz, téglalapos kijelölés, csoport, konténer húzása (indulás és elengedés késése külön); Alt / Ctrl lenyomása; vonalvég áthúzása; új vonal (Ctrl + húzás) | változnak a gesztusok (útmutató) vagy a `recorder.js` segédei |
 | `chrome-table.mjs` | táblázat: görgetés megjelenítve és szerkesztve, cellakijelölés késése, tartomány húzása | a táblázat osztályai (`.tn-table-scroll`, `.tn-table.tn-editing`, `.node-note`) változnak |
 | `chrome-type.mjs` | gépelés doboz szövegében (Alt + dupla kattintás) és szövegfájlban (dupla kattintás): billentyű → képkocka | változik a helyben szerkesztés megnyitása |
@@ -145,7 +155,8 @@ lenyomástól a következő kirajzolt képkockáig.
 | `pause` | `true` | `false`: az animációk mozgás közben is futnak (régi). |
 | `lift` | `true` | Konténer húzása (legalább 4 tagú csoport): alapból drága témában (Liquid Glass, üveg) húzási réteg, egyébként a tartalom DOM-transzformmal mozog. `"layer"`: mindig húzási réteg; `"dom"`: mindig DOM-transzform; `false`: minden képkockán a modellben mozog, és minden gyermek újrarajzolódik (régi). |
 | `overlay` | `"canvas"` | A többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a lézer canvasa, `laser.js addPainter`). `"svg"`: a vászon-SVG-ben (régi; minden mozdulatuk a vászon festését váltja ki). |
-| `renderer` | `"svg"` | `"dom"`: az új rajzoló (render-plan 2. fázis): világkonténer, dobozonként külön SVG-elem a saját helyén, vonalrétegek; a nézetet és a húzott dobozt a grafikus kártya mozgatja. Kísérleti; lásd „Az új („dom”) rajzoló”. |
+| `renderer` | `"dom"` | Az új rajzoló (2026-12-01 óta az alap): világkonténer, dobozonként külön SVG-elem a saját helyén, vonalrétegek; a nézetet és a húzott dobozt a grafikus kártya mozgatja; lásd „Az új („dom”) rajzoló”. `"svg"`: a régi rajzoló (egy vászon-SVG). |
+| `optimistic` | `true` | (`dom`) `false`: a doboz húzása és a kijelölés megjelenése megvárja a szerver foglalását (régi; méréshez). |
 | `steady` | `true` | (`dom`) `false`: a rétegek transzformja közvetlen stílusírással (Chrome-ban képkockánként újrarétegezés). |
 | `cull` | `true` | (`dom`) `false`: a képernyőtől távoli dobozok is rajzolódnak. |
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
@@ -644,3 +655,37 @@ próbalapon a nézet közepéhez legközelebbi ablakok futnak), az üresjárat e
 - **Buktató (új):** alvó kijelzőnél a Safari ablaka nem fut (időzítő 1 / mp, 0 képkocka), a Chrome rAF-je pedig a kijelző
   üteme helyett több száz képkocka / mp-cel futhat – a `perf.py` és a `chrome.mjs` ezért `caffeinate -d -u`-val ébren
   tartja a kijelzőt a futás alatt.
+
+## A húzás indulása – 2026-12-01 (lenyomástól a mozduló dobozig)
+
+**Kérés:** a doboz megfogásakor és mozgatásakor ne legyen késés – ez a legfontosabb élmény (11. szabály).
+
+**Mérés** (`chrome-dragdelay.mjs`, Chrome 158, új rajzoló, 5 húzás mediánja; a lenyomás után 16 ms-onként jön mozdulat;
+a „régi” a `608599f` commit kódja; `TN_LAG=150`: 150 ms mesterséges késés a foglalás kérésén). Tájékoztató: egy futás.
+
+| Lap, hálózat | Régi: mozdul / kijelöltnek látszik | Új: mozdul / kijelöltnek látszik |
+|---|---:|---:|
+| `p300`, helyi szerver | 74 / 74 ms | 40 / 13 ms |
+| `p300`, +150 ms | 188 / 188 ms | 39 / 12 ms |
+| `p1000`, helyi szerver | 194 / 194 ms | 104 / 21 ms |
+| `p1000`, +150 ms | 262 / 262 ms | 96 / 21 ms |
+
+**Okok és javítások** (bontás: `chrome-dragstart.mjs`):
+
+| Ok | Mennyi | Javítás |
+|---|---|---|
+| **A húzás megvárta a szerver foglalását:** a lenyomáskor a szerkesztő foglalást kér (`selectNode` → `POST /api/presence`), és a válaszig a mozdulatot csak feljegyezte – a doboz nem mozdult, és kijelöltnek sem látszott | helyben 60–180 ms, távoli szerveren a teljes hálózati késés (előtte a függő mentés is lefut) | Optimista indulás (`claimGesture`): az új rajzolón a húzás a végéig csak látvány (`liftShift`), ezért azonnal indul; a kijelölés jelzője is (`pendingClaim`). A többiekhez és a modellbe a foglalás után kerül; megtagadott foglalásnál a doboz visszaugrik |
+| A `data-moving` jelző a munkaterület gyökerén: a váltása a lap minden `.node-surface` és `.wire-hit` elemének stílusát újraszámoltatta, induláskor és elengedéskor is | p1000: 2594 elem, 45–55 ms; p300: 806 elem, 14 ms | A jelző a mozgó doboz elemén van (`steadyLift`, `.world-svg[data-moving]`); a gyökéren csak a panelek jelzője (`data-moving-panels`), amelyre dobozszabály nem hivatkozik |
+| A húzott doboz a rétegsorrend tetejére került: a teljes sorrend újraszámolása, a jelenet újrarajzolása és az elem áthelyezése a DOM-ban (induláskor és a végén) | p1000: az első képkocka-visszahívás 50 → 18–28 ms | A sorrend nem változik: a húzott elem `z-index`-szel kerül a többi fölé (`data-lifted`; a vonalak felső rétege és a Kiemelt dobozok állandó `upper` szinten). Futó élő weboldal mellett marad a csere |
+| A lap határa (`contentBox`) minden kijelölésre újraszámolódott: a vonalak geometriája a dobozok jelzőit is olvassa, így bármely jelző változása az összes vonalat bejárta | p1000: 15–18 ms a lenyomás kezelőjében (kattintásonként is) | A határ számítása nem iratkozik fel a jelzőkre (`untrackedUi`) |
+
+**Ami maradt** (p1000, ~100 ms; p300, ~40 ms): a lenyomás kezelője (p1000: 15 ms – `syncUi` minden dobozra és vonalra), az
+első mozdulat képkocka-visszahívása (18–28 ms), és **egy újrarétegezés, amikor a húzott doboz saját réteget kap** (p1000:
+~37 ms, p300: ~14 ms – a lap méretével arányos, a Chrome minden rétegváltozásnál a teljes lapot bejárja). Lehetőség: a
+megfogott doboz rétege már a lenyomás utáni képkockában elkészül („előmelegítés”), így az első mozdulat azonnali – ára
+kattintásonként egy fölösleges újrarétegezés; mérés után dönthető el. Az elengedés (130–250 ms a p1000-en: a modell
+átírása, mentés előkészítése, újrarétegezés) külön téma.
+
+**Eszközhiba, amit a mérés felfedett:** a `__perf.nodes('box')` első dobozai a `p1000` lapon rögzített konténer tartalmai –
+ezek nem mozdíthatók, a „húzásuk” semmit nem mozgat. Az új eszközök csak a ténylegesen elmozdult dobozokat számolják; a
+`chrome-drag.mjs` / `chrome-hitch.mjs` „doboz húzása” mutatói ezt nem ellenőrzik (megvizsgálandó).

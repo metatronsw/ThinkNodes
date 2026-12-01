@@ -270,6 +270,12 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 /* „Animációk leállítása”: nincs élő ablak (a szerkesztő el is altatja őket: allocateLive). */
 [data-still] .web-live { display: none; }
 .web-probe-shot { position: fixed; right: 8px; bottom: 8px; max-width: 420px; max-height: 320px; border: 2px solid #4168e9; background: #fff; z-index: 1000; pointer-events: none; }
+/* Rétegsorrend a húzott dobozhoz: a vonalak felső rétege és ami fölötte áll (`upper`: Kiemelt dobozok, mozgó vonalak,
+   fogantyúk, ideiglenes rajz) állandóan a többi fölött; a húzott doboz (`data-lifted`, editor.js steadyLift) a nem
+   kiemelt dobozok fölé kerül, a felső rétegek alá – a DOM átrendezése nélkül. Futó élő weboldal mellett a jelenet
+   elemei beírt `z-index`-et kapnak (withLiveFrames), az felülírja ezeket. */
+.world > .upper { z-index: 2; }
+.world > [data-lifted]:not(.upper) { z-index: 1; }
 /* Az SVG-gyökér doboza (a rétegeknél az egész tartalom területe) nem fog egeret; a benne lévő dobozok, vonalak, fogantyúk igen. */
 .world-svg:is(.node-layer, .wire-layer, .handle-layer) > g { pointer-events: auto; }
 /* Nagyítástól független vastagságok: a `vector-effect: non-scaling-stroke` csak az SVG-n belüli nagyítást ellensúlyozza, a
@@ -1477,7 +1483,15 @@ svg text { text-rendering: geometricPrecision; }
   filter: none;
   animation: none;
 }
-.editor-workspace[data-moving][data-glass] :is(.inspector, .quick-search, .canvas-controls, .canvas-empty, .participants) {
+/* Új rajzoló: dobozmozdulatnál a jelző a mozgó doboz elemén van (editor.js steadyLift), nem a munkaterület gyökerén –
+   a gyökér jelzőjének váltása a lap minden dobozfelületének és vonalának stílusát újraszámoltatta (p1000: ~50 ms a húzás
+   indulásakor és végén). A mozgó vonalak rétege (`.wire-layer.moving`) eleve csak a mozdulat alatt létezik. */
+.world-svg[data-moving] :is(.node-surface[filter], .selection-glow, .selection-own, .search-candidate),
+.wire-layer.moving :is(.wire-glow, .wire-selected) {
+  filter: none;
+  animation: none;
+}
+.editor-workspace:is([data-moving], [data-moving-panels])[data-glass] :is(.inspector, .quick-search, .canvas-controls, .canvas-empty, .participants) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -1696,6 +1710,9 @@ svg text { text-rendering: geometricPrecision; }
 
 /* Mozgás közben (húzás, pásztázás, nagyítás) nincs áttűnés és lélegzés: csak a mozgó elemek festődnek újra. */
 .editor-workspace[data-moving][data-effects] .editor-canvas :is(.fx-sheen, .fx-shadow, .node-surface, .selection-own-tint, .selection-own, .wire-own-halo, .wire-hit) {
+  transition: none; animation: none; }
+.editor-workspace[data-effects] .world-svg[data-moving] :is(.fx-sheen, .fx-shadow, .node-surface, .selection-own-tint, .selection-own),
+.editor-workspace[data-effects] .wire-layer.moving :is(.wire-own-halo, .wire-hit) {
   transition: none; animation: none; }
 @media (prefers-reduced-motion: reduce) {
   [data-effects="liquid"] :is(.selection-own-tint, .selection-own, .wire-own-halo, .selection-glow) { animation: none; }

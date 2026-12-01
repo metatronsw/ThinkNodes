@@ -88,6 +88,11 @@ globalThis.window = {getSelection: () => ({rangeCount: 0, setBaseAndExtent() {}}
     select: () => ({call(fn, ...args) { fn(this, ...args); return this; }, on() { return this; }})}};
 globalThis.addEventListener = listen;
 globalThis.removeEventListener = unlisten;
+// Ezek az ellenőrzések a régi („svg”) rajzoló rajzfáján dolgoznak (egy vászon-SVG; az ál-DOM nem ismeri a világkonténer
+// elemkeresését és animációit). 2026-12-01 óta az új („dom”) rajzoló az alap: itt a régit kérjük, amíg a keret át nem áll
+// (TODO.md „Új rajzoló” – a régi rajzoló törlésének előfeltétele). A mozdulatok logikája a két rajzolónál közös.
+storage.set("tnPerf", JSON.stringify({renderer: "svg"}));
+globalThis.localStorage = window.localStorage;
 globalThis.NodeFilter = {SHOW_TEXT: 4};
 globalThis.ResizeObserver = class { observe() {} };
 globalThis.confirm = () => true;

@@ -152,7 +152,7 @@ A szerkesztő vásznának helyi menüjében a **Prezentáció beszúrása** para
 
 **Előnézet:** a doboz képét a szerkesztő készíti el a böngészőben (az oldalt egy rejtett ablakban megnyitja, képet készít róla, és feltölti); a szerver nem futtat böngészőt. Új kép készül, ha még nincs, ha a doboz mérete vagy az oldalnagyítás változott, vagy ha az oldal módosult. Amíg nincs ilyen kép, a mappába tett `preview.png` / `screen.png` (vagy az első kép) látszik, ennek híján egy helyettesítő kártya. A lapoldal **letöltés** gombja a letöltés előtt frissíti az elavult előnézeteket (ha a lapot szerkesztheted). A korábbi, szerveroldali (fej nélküli Chromium) előnézet ki van kapcsolva; a `THINKNODES_CHROMIUM_PREVIEW=1` környezeti változóval visszakapcsolható.
 
-**Élő weboldal a vásznon** (csak a szerkesztő új rajzolójával: `?tnPerf={"renderer":"dom"}`): a doboz paneljén a **Megjelenés** gombbal a dobozban maga az oldal fut. A doboz mérete a böngészőablak mérete; az **Oldalnagyítás** (25–200%) kicsinyíti vagy nagyítja az oldalt a dobozban.
+**Élő weboldal a vásznon:** a doboz jobb kattintásos eszközei között a **Megjelenés** gombbal a dobozban maga az oldal fut. A doboz mérete a böngészőablak mérete; az **Oldalnagyítás** (25–200%) kicsinyíti vagy nagyítja az oldalt a dobozban.
 
 - Alapból a vászoné az egér (kijelölés, húzás, átméretezés, vonal, filctoll). **Dupla kattintás** vagy **Enter** a kijelölt dobozon: az oldal interaktív (kattintható, görgethető, gépelhető); **Esc** vagy kattintás az oldalon kívül: kilépés.
 - Egyszerre legfeljebb három élő ablak fut (az interaktív, a kijelölt, majd a nézet közepéhez legközelebbiek); a látható területről kiesett ablak 10 másodperc után elalszik, és az előnézeti képet mutatja. „Animációk leállítása” mellett nincs élő ablak.

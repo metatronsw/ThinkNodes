@@ -47,6 +47,8 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Kipróbálni két szerkesztővel: törlés („lomtárba, a többi doboz törlődik / üres lesz”) és .web átnevezés, miközben a másik lapot valaki szerkeszti (kijelölt dobozt kihagy, és szól).
 - Visszavonás lomtárba tétel után: a fájl visszaáll (2026-11-24), de a többi lapon a törölt / üres dobozzá alakított dobozok nem állnak vissza. Ehhez a lomtárba tételkor fel kellene jegyezni a többi lap érintett dobozait.
 - A pillangó ikon és az átnevezett fájlnév a többi lapon a következő betöltéskor frissül (a szerver olvasáskor adja); nyitott szerkesztőben azonnali frissítéshez értesítés kellene a többi lapnak.
+- Új rajzoló (2026-12-01 óta az alap): a régi („svg”) rajzoló törlése engedélyezett, előfeltétele a `Tests/Editor/gestures.mjs` keretének átállítása az új rajzolóra (most a régit kéri: 33 szakasz az egy vászon-SVG rajzfáján dolgozik), a `chrome-parity.mjs` / `safari-dom.py` összevető eszközök sorsának eldöntése, és a BUGS.md Safari-eltérésének kivizsgálása.
+- Chromium: akkor törölhető (kód + `install.sh` / `daemon.sh`), ha a külső weboldalak (URL-link) előnézeti képe is megoldható a kliensről, mint a .web-é (felhasználói feltétel, 2026-12-01). Megjegyzés: a külső oldal más origin, a böngészőből nem sorosítható úgy, mint a saját .web – ez külön vizsgálat.
 - .web élő ablak a dobozban (`server/docs/web-elo-ablak-plan.md`): a `web-live` ágon a terv 1–12. fázisa elkészült (állapot és eltérések: a terv 8/b. pontja); nyitott kérdések a `BUGS.md` „Élő weboldal a vásznon” szakaszában. Hátra: az új rajzoló alapértelmezése (döntés), beolvasztás a `main`-be.
 
 
