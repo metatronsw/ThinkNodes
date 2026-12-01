@@ -71,7 +71,7 @@ package func attachmentDisposition(_ filename: String) -> String {
 package func response(_ content: String, type: String, filename: String? = nil) -> Response {
     var headers: HTTPHeaders = ["Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"]
     headers.replaceOrAdd(name: "Content-Security-Policy",
-                         value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                         value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
     if let filename {
         headers.replaceOrAdd(name: "Content-Disposition", value: attachmentDisposition(filename))
     }

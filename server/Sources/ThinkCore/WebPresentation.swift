@@ -205,26 +205,28 @@ package struct WebAsset: Sendable {
             // Keep a leading BOM and doctype ahead of the injected base element.
             let initial = start.range(of: #"(?is)\A(?:\x{FEFF}|[ \t\r\n]|<!--.*?-->)*(?:<!doctype\s[^>]*>)?"#, options: .regularExpression)
             let offset = min(sample.count, initial.map { start[..<$0.upperBound].utf8.count } ?? 0)
-            prefix = sample.prefix(offset) + Data("<base href=\"\(escaped(baseURL))\">".utf8) + sample.dropFirst(offset)
+            // A híd (Public/web-bridge.js) minden .web oldalba bekerül; csak a szerkesztő kézfogására indul el.
+            prefix = sample.prefix(offset) + Data("<base href=\"\(escaped(baseURL))\"><script src=\"/web-bridge.js\"></script>".utf8) + sample.dropFirst(offset)
             consumed = sample.count
         } else {
             prefix = Data()
             consumed = 0
         }
         var headers: HTTPHeaders = ["Content-Type": mime, "Cache-Control": "no-store",
-                                    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-                                    "X-Frame-Options": "DENY"]
+                                    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"]
         if baseURL == nil { headers.replaceOrAdd(name: .acceptRanges, value: "bytes") }
-        // The sandbox gives the document an opaque origin, where some browsers no longer
-        // match 'self' against the server. Name the serving origin explicitly; remote
-        // HTTPS resources (CDN scripts, web fonts) stay usable inside the sandbox.
-        let own = Self.origin(of: req).map { "'self' " + $0 } ?? "'self'"
+        // A .web belső oldal: csak a saját szerver erőforrásait éri el (nincs `https:` forrás, nincs felugró ablak).
+        // A homokozó átlátszatlan originjére a 'self' nem minden böngészőben illeszkedik, ezért a kiszolgáló originje
+        // név szerint is szerepel. Beágyazni csak a saját szerver lapja tudja (élő weboldal a vásznon); az
+        // `X-Frame-Options` ezért nincs, a `frame-ancestors` a mérvadó.
+        let origin = Self.origin(of: req)
+        let own = origin.map { "'self' " + $0 } ?? "'self'"
         headers.replaceOrAdd(name: "Content-Security-Policy", value: """
-            sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; \
-            script-src \(own) 'unsafe-inline' 'unsafe-eval' https:; style-src \(own) 'unsafe-inline' https:; \
-            img-src \(own) data: blob: https:; font-src \(own) data: https:; media-src \(own) blob: https:; \
-            connect-src \(own) https:; object-src 'none'; base-uri \(baseURL == nil ? "'none'" : own); \
-            form-action 'none'; frame-ancestors 'none'
+            sandbox allow-scripts; default-src 'none'; \
+            script-src \(own) 'unsafe-inline' 'unsafe-eval'; style-src \(own) 'unsafe-inline'; \
+            img-src \(own) data: blob:; font-src \(own) data:; media-src \(own) blob:; \
+            connect-src \(own); object-src 'none'; base-uri \(baseURL == nil ? "'none'" : own); \
+            form-action 'none'; frame-ancestors \(origin ?? "'self'")
             """)
         if let range { headers.replaceOrAdd(name: .contentRange, value: "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(size)") }
         let bytes = range ?? 0..<size
@@ -461,9 +463,15 @@ package enum WebScreenshot {
     /// Előnézet mérete: a doboz mérete vászonegységben (= CSS-pixel a 0-s szinten), 8-as lépésekre kerekítve.
     package static func boxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? { webPreviewBoxSize(width: width, height: height) }
 
-    /// Azonnal válaszol: friss kép, ha van; különben ütemezi a renderelést, és addig a meglévő képet adja.
+    /// A szerver nem futtat böngészőt (docs/web-elo-ablak-plan.md): az előnézetet a kliens készíti és tölti fel
+    /// (`store`). A fej nélküli Chromium-renderelés ki van kapcsolva; a kódja megmaradt, és a
+    /// `THINKNODES_CHROMIUM_PREVIEW=1` környezeti változóval visszakapcsolható.
+    static let chromiumEnabled = ProcessInfo.processInfo.environment["THINKNODES_CHROMIUM_PREVIEW"] == "1"
+
+    /// Azonnal válaszol a meglévő (akár elavult) képpel; új képet a kliens tölt fel. Bekapcsolt Chromium mellett
+    /// (lásd `chromiumEnabled`) elavult képnél a háttérben renderelést ütemez.
     static func find(in directory: URL, size: (width: Int, height: Int)?) -> WebAsset? {
-        if let size {
+        if let size, chromiumEnabled {
             if let current = fresh(directory, size: size) { return asset(current) }
             schedule(directory, size: size)
         }
@@ -528,11 +536,74 @@ package enum WebScreenshot {
         return candidates.first(where: FileManager.default.isExecutableFile)
     }()
 
-    /// Az egyetlen generált kép: `.név.web.tn-preview.webp` (tartalék: `.jpg`).
+    /// Az egyetlen generált kép: `.név.web.tn-preview.webp` (vagy `.png`, `.jpg`). A kísérő `.json` nem kép.
     private static func generated(for directory: URL) -> [URL] {
-        let parent = directory.deletingLastPathComponent(), prefix = "." + directory.lastPathComponent + marker
+        let parent = directory.deletingLastPathComponent(), prefix = "." + directory.lastPathComponent + marker + "."
         return ((try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? [])
-            .filter { $0.hasPrefix(prefix) }.map { parent.appendingPathComponent($0) }
+            .filter { $0.hasPrefix(prefix) && imageExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+            .map { parent.appendingPathComponent($0) }
+    }
+
+    /// A kép kísérője (`.név.web.tn-preview.json`): a kép készítésének mérete, oldalnagyítása és a horgonyok helye
+    /// arányokban (választó → [x, y, szélesség, magasság] a nézetablakhoz mérve).
+    package struct Companion: Codable, Equatable, Sendable {
+        package var width: Int
+        package var height: Int
+        package var scale: Double?
+        package var anchors: [String: [Double]]
+
+        package init(width: Int, height: Int, scale: Double? = nil, anchors: [String: [Double]] = [:]) {
+            self.width = width; self.height = height; self.scale = scale; self.anchors = anchors
+        }
+        /// Csak érvényes horgonyok maradnak: legfeljebb 64, választó legfeljebb 256 karakter, négy véges szám.
+        package static func cleaned(_ anchors: [String: [Double]]) -> [String: [Double]] {
+            Dictionary(uniqueKeysWithValues: anchors.filter { ConnectionTarget.validAnchor($0.key) && $0.value.count == 4 && $0.value.allSatisfy { $0.isFinite && abs($0) <= 1000 } }
+                .sorted { $0.key < $1.key }.prefix(64).map { ($0.key, $0.value) })
+        }
+    }
+    private static func companionURL(_ directory: URL) -> URL {
+        directory.deletingLastPathComponent().appendingPathComponent("." + directory.lastPathComponent + marker + ".json")
+    }
+    package static func companion(_ directory: URL) -> Companion? {
+        (try? Data(contentsOf: companionURL(directory))).flatMap { try? JSONDecoder().decode(Companion.self, from: $0) }
+    }
+
+    /// Az oldal változata (az index fájl és a .web mappa módosítási ideje): a kliens ezzel jegyzi meg, mihez készített már képet.
+    package static func pageVersion(_ directory: URL) -> String {
+        let latest = ([page(in: directory), directory] as [URL?]).compactMap { $0 }.compactMap(modified).max()
+        return latest.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "0"
+    }
+
+    /// Elavult-e az előnézet ehhez a mérethez és oldalnagyításhoz: nincs generált kép, más a mérete vagy a nagyítása,
+    /// vagy az oldal újabb nála.
+    package static func stale(_ directory: URL, size: (width: Int, height: Int), scale: Double) -> Bool {
+        guard page(in: directory) != nil else { return false }   // HTML oldal nélkül nincs mit generálni
+        guard fresh(directory, size: size) != nil else { return true }
+        return abs((companion(directory)?.scale ?? 1) - scale) > 0.001
+    }
+
+    package enum StoreError: Error { case invalidImage, wrongSize }
+
+    /// Feltöltött előnézet tárolása (a kliens készíti: web-snapshot.js). A kép WebP vagy PNG, a mérete a doboz
+    /// méretéhez tartozó képméret (±2 képpont, `plan`). Írás ideiglenes fájlba, majd csere; egy kép marad.
+    @discardableResult
+    package static func store(_ data: Data, in directory: URL, size: (width: Int, height: Int), scale: Double, anchors: [String: [Double]]) throws -> String {
+        let files = FileManager.default, parent = directory.deletingLastPathComponent()
+        let png = data.starts(with: [0x89, 0x50, 0x4e, 0x47]), webp = data.count > 12 && data[0..<4].elementsEqual("RIFF".utf8) && data[8..<12].elementsEqual("WEBP".utf8)
+        guard png || webp else { throw StoreError.invalidImage }
+        let shot = parent.appendingPathComponent(".tn-shot-" + UUID().uuidString + (png ? ".png" : ".webp"))
+        try data.write(to: shot)
+        defer { try? files.removeItem(at: shot) }
+        guard let pixels = pixelSize(shot) else { throw StoreError.invalidImage }
+        let expected = plan(size).pixels
+        guard abs(pixels.width - expected.0) <= 2, abs(pixels.height - expected.1) <= 2 else { throw StoreError.wrongSize }
+        let target = parent.appendingPathComponent("." + directory.lastPathComponent + marker + (png ? ".png" : ".webp"))
+        for old in generated(for: directory) where old.lastPathComponent != target.lastPathComponent { try? files.removeItem(at: old) }
+        _ = try files.replaceItemAt(target, withItemAt: shot)
+        // A horgonyok: az új kép készítésekor kértek; a korábbiak a régi képhez tartoztak, nem öröklődnek.
+        let record = Companion(width: size.width, height: size.height, scale: abs(scale - 1) > 0.001 ? scale : nil, anchors: Companion.cleaned(anchors))
+        try JSONEncoder().encode(record).write(to: companionURL(directory), options: .atomic)
+        return version(directory)
     }
 
     /// Képméret a fájl fejlécéből (PNG, WebP VP8 / VP8L / VP8X).
@@ -612,7 +683,7 @@ package enum WebScreenshot {
 
     /// Renderelés ütemezése a háttérben; a kérés sosem vár rá.
     static func schedule(_ directory: URL, size: (width: Int, height: Int)) {
-        guard browser != nil, page(in: directory) != nil else { return }
+        guard chromiumEnabled, browser != nil, page(in: directory) != nil else { return }
         let key = directory.path
         let start: Bool = stateLock.withLock {
             let waiting = pending[key] != nil

@@ -60,7 +60,7 @@ swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs"
-js_files[editor]="gestures.mjs laser.mjs text-flow.mjs wires.mjs sketch.mjs source-layout.mjs"
+js_files[editor]="gestures.mjs laser.mjs text-flow.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
@@ -70,6 +70,7 @@ swift_files[collab]="ThinkNodesTests/CollaborationTests.swift"
 swift_files[access]="ThinkNodesTests/AccessTests.swift ThinkNodesTests/AuditFixTests.swift"
 swift_files[files]="ThinkNodesTests/AttachmentTests.swift ThinkNodesTests/SharedFilesTests.swift"
 swift_files[web]="ThinkNodesTests/WebPresentationTests.swift"
+js_files[web]="web-live.mjs"
 swift_files[package]="ThinkNodesTests/ProjectPackageTests.swift"
 js_files[package]="package-upload.mjs"
 js_files[chart]="chart.mjs"
@@ -92,6 +93,7 @@ topics_for() {
         Public/geometry.js|Public/sketch.js|Tests/Fixtures/text-flow.json|Tests/Editor/text-flow.mjs|Tests/Fixtures/source-layout.json|Tests/Editor/source-layout.mjs|Tests/Fixtures/wires.json|Tests/Editor/wires.mjs|Tests/Fixtures/sketch.json|Tests/Editor/sketch.mjs) echo "editor render" ;;
         Public/youtube.js|Tests/Editor/youtube.mjs|Tests/Fixtures/youtube.json) echo "render editor" ;;
         Public/log.js|Public/log-badge.js) echo track ;;
+        Public/web-live.js|Public/web-bridge.js|Public/web-snapshot.js|Tests/Editor/web-live.mjs) echo "web editor" ;;
         Tests/Editor/*|Public/*.js) echo editor ;;
         Sources/*/Rendering.swift|Sources/*/Theme.swift|Sources/*/Sketch.swift|Public/themes/*|docs/theme.schema.json) echo render ;;
         Tests/ThinkNodesTests/RenderingTests.swift|Tests/ThinkNodesTests/ThemeTests.swift) echo render ;;

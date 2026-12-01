@@ -1,0 +1,215 @@
+// Híd a .web oldal és a szerkesztő között (docs/web-elo-ablak-plan.md 5.4). A szerver minden .web HTML-be beszúrja
+// (WebPresentation.swift WebAsset.response). Ha az oldal nem iframe-ben fut, vagy nem kap kézfogást (`hello`), semmit
+// nem csinál. A homokozó miatt a szülő nem lát bele az oldalba: minden üzenet `{tn: 1, type, …}` alakú, és csak a
+// szülő ablaktól fogadjuk el. Az oldal originje átlátszatlan ("null"), ezért a célorigin "*"; titok nem megy át.
+(() => {
+  "use strict";
+  if (window.parent === window) return;
+  const parent = window.parent;
+  let started = false;
+  const send = (type, body = {}) => parent.postMessage({tn: 1, type, ...body}, "*");
+  // Az aloldal útvonala a .web-en belül: a `<base>` a tükrözött címtérre mutat, a lap saját címe a valódi.
+  const path = () => location.pathname + location.search;
+
+  function start() {
+    if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); return; }
+    started = true;
+    window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented) send("escape"); });
+    window.addEventListener("scroll", tellNav, {capture: true, passive: true});
+    const ready = () => { send("ready", {path: path(), title: document.title.slice(0, 200)}); tellNav(); };
+    if (document.readyState === "complete") ready(); else window.addEventListener("load", ready, {once: true});
+  }
+
+  // --- Horgonyok (5.4, 5.5): a szerkesztő választókat figyeltet, a híd a helyüket küldi a nézetablakban (CSS-képpont).
+  // Csak változáskor és képkockánként legfeljebb egyszer; figyelt választó nélkül semmi nem fut.
+  let watched = [], lastRects = "", scheduled = false, observers = null;
+  const find = selector => { try { return document.querySelector(selector); } catch { return null; } };
+  const rectOf = element => { const box = element.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map(value => Math.round(value * 10) / 10); };
+  function report() {
+    scheduled = false;
+    if (!watched.length) return;
+    const rects = {};
+    for (const selector of watched) { const element = find(selector); rects[selector] = element ? rectOf(element) : null; }
+    const body = {viewport: [window.innerWidth, window.innerHeight], scroll: [window.scrollX, window.scrollY], rects};
+    const key = JSON.stringify(body);
+    if (key === lastRects) return;
+    lastRects = key;
+    send("rects", body);
+  }
+  const schedule = () => { if (!scheduled && watched.length) { scheduled = true; requestAnimationFrame(report); } };
+  function watch(selectors) {
+    watched = selectors;
+    lastRects = "";
+    if (watched.length && !observers) {
+      const resize = new ResizeObserver(schedule), mutation = new MutationObserver(schedule);
+      resize.observe(document.documentElement);
+      if (document.body) resize.observe(document.body);
+      mutation.observe(document.documentElement, {subtree: true, childList: true, attributes: true, characterData: true});
+      window.addEventListener("scroll", schedule, {capture: true, passive: true});
+      window.addEventListener("resize", schedule);
+      observers = () => { resize.disconnect(); mutation.disconnect(); window.removeEventListener("scroll", schedule, {capture: true}); window.removeEventListener("resize", schedule); };
+    } else if (!watched.length && observers) { observers(); observers = null; }
+    schedule();
+  }
+
+  // --- Elemválasztás vonalhúzás közben: a mutató alatti választható elem, kiemelve.
+  const choosable = "a, button, input, select, textarea, [role=button], [id], [data-anchor]";
+  const blocks = "div, section, article, li, img, figure";
+  const large = element => { const box = element.getBoundingClientRect(); return box.width >= 8 && box.height >= 8; };
+  const escapeCSS = value => window.CSS?.escape ? CSS.escape(value) : value.replace(/[^\w-]/g, character => "\\" + character);
+  const unique = selector => { try { return document.querySelectorAll(selector).length === 1; } catch { return false; } };
+  function selectorOf(element) {
+    if (element.id && unique("#" + escapeCSS(element.id))) return "#" + escapeCSS(element.id);
+    const anchor = element.getAttribute("data-anchor");
+    if (anchor && unique('[data-anchor="' + anchor.replace(/["\\]/g, "\\$&") + '"]')) return '[data-anchor="' + anchor.replace(/["\\]/g, "\\$&") + '"]';
+    const name = element.getAttribute("name");
+    if (name && unique(element.localName + '[name="' + name.replace(/["\\]/g, "\\$&") + '"]')) return element.localName + '[name="' + name.replace(/["\\]/g, "\\$&") + '"]';
+    // Szerkezeti út, legfeljebb 8 szint; azonosítós ősnél megáll.
+    const parts = [];
+    for (let current = element; current && current !== document.documentElement && parts.length < 8; current = current.parentElement) {
+      if (current !== element && current.id && unique("#" + escapeCSS(current.id))) { parts.unshift("#" + escapeCSS(current.id)); break; }
+      if (current === document.body) { parts.unshift("body"); break; }
+      let index = 1;
+      for (let sibling = current.previousElementSibling; sibling; sibling = sibling.previousElementSibling) if (sibling.localName === current.localName) index++;
+      parts.unshift(current.localName + ":nth-of-type(" + index + ")");
+    }
+    const selector = parts.join(" > ");
+    return selector.length <= 256 && find(selector) === element ? selector : null;
+  }
+  const labelOf = element => (element.getAttribute("aria-label") || element.innerText || element.value || element.getAttribute("title") || element.getAttribute("alt") || element.localName)
+    .replace(/\s+/g, " ").trim().slice(0, 40);
+  let marker = null;
+  function mark(rect) {
+    if (!rect) { marker?.remove(); marker = null; return; }
+    if (!marker) {
+      marker = document.createElement("div");
+      marker.setAttribute("data-tn-pick", "");
+      marker.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #4168e9;background:#4168e926;border-radius:4px;margin:0;padding:0;";
+      document.documentElement.appendChild(marker);
+    }
+    marker.style.left = rect[0] - 2 + "px"; marker.style.top = rect[1] - 2 + "px";
+    marker.style.width = rect[2] + 4 + "px"; marker.style.height = rect[3] + 4 + "px";
+  }
+  function pick(point) {
+    if (!point) { mark(null); return; }
+    const hit = document.elementFromPoint(point.x, point.y);
+    const element = hit && hit !== marker ? [hit.closest(choosable), hit.closest(blocks)].find(candidate => candidate && candidate !== document.documentElement && candidate !== document.body && large(candidate)) : null;
+    const selector = element ? selectorOf(element) : null;
+    if (!selector) { mark(null); send("picked", {target: null}); return; }
+    const rect = rectOf(element);
+    mark(rect);
+    send("picked", {target: {selector, label: labelOf(element), rect}});
+  }
+
+  // --- Navigáció jelzése és vezérlése (előadás-szinkron, Kezdőlap): ritkítva, 200 ms.
+  let navTimer = 0;
+  const tellNav = () => { if (!navTimer) navTimer = setTimeout(() => { navTimer = 0; send("nav", {path: path(), scroll: [window.scrollX, window.scrollY]}); }, 200); };
+
+  // --- Pillanatkép: a DOM sorosítása a számított stílusokkal (5.6). Az erőforrások (kép, háttér, betű) címét a szülő
+  // tölti le és ágyazza be: innen (átlátszatlan origin) a letöltött bájtok nem olvashatók.
+  const skipped = new Set(["SCRIPT", "NOSCRIPT", "TEMPLATE", "LINK", "META", "BASE", "TITLE", "HEAD", "STYLE", "IFRAME", "OBJECT", "EMBED"]);
+  const xhtml = "http://www.w3.org/1999/xhtml";
+  function styleText(element, pseudo) {
+    const computed = getComputedStyle(element, pseudo);
+    let text = "";
+    for (let index = 0; index < computed.length; index++) {
+      const name = computed[index], value = computed.getPropertyValue(name);
+      if (value) text += name + ":" + value + ";";
+    }
+    return text;
+  }
+  function copy(element, output, rules, counter) {
+    if (skipped.has(element.tagName) || element === marker) return null;
+    let clone;
+    if (element instanceof HTMLCanvasElement) {
+      clone = output.createElementNS(xhtml, "img");
+      try { clone.setAttribute("src", element.toDataURL()); } catch { /* szennyezett vászon: üres hely marad */ }
+    } else if (element instanceof HTMLVideoElement) {
+      clone = output.createElementNS(xhtml, "div");
+    } else if (element.namespaceURI === xhtml) {
+      // A html és a body helyett div: a rajz egy foreignObject belsejébe kerül.
+      const tag = element === document.documentElement || element === document.body ? "div" : element.localName;
+      clone = output.createElementNS(xhtml, tag);
+      for (const name of ["src", "alt", "type", "value", "placeholder", "rows", "cols", "colspan", "rowspan", "width", "height", "checked", "selected", "disabled"]) {
+        if (element.hasAttribute(name)) clone.setAttribute(name, element.getAttribute(name));
+      }
+      if (element instanceof HTMLImageElement && element.currentSrc) clone.setAttribute("src", element.currentSrc);
+      if (element instanceof HTMLInputElement) { clone.setAttribute("value", element.value); if (element.checked) clone.setAttribute("checked", ""); }
+    } else {
+      // SVG és más névtér: a szerkezet és az attribútumok változatlanul.
+      clone = output.createElementNS(element.namespaceURI, element.localName);
+      for (const attribute of element.attributes) {
+        if (!/^on/i.test(attribute.name)) try { clone.setAttribute(attribute.name, attribute.value); } catch { /* érvénytelen név */ }
+      }
+    }
+    clone.setAttribute("style", styleText(element));
+    // Az ál-elemek (::before, ::after) tartalma osztályszabályként megy át: inline stílusban nem adható meg.
+    for (const pseudo of ["::before", "::after"]) {
+      const content = getComputedStyle(element, pseudo).content;
+      if (!content || content === "none" || content === "normal") continue;
+      const name = "tn-p" + counter.next++;
+      clone.setAttribute("class", ((clone.getAttribute("class") ?? "") + " " + name).trim());
+      rules.push("." + name + pseudo + "{" + styleText(element, pseudo) + "}");
+    }
+    if (element instanceof HTMLTextAreaElement) { clone.textContent = element.value; return clone; }
+    for (const child of element.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) clone.appendChild(output.createTextNode(child.nodeValue));
+      else if (child.nodeType === Node.ELEMENT_NODE) { const made = copy(child, output, rules, counter); if (made) clone.appendChild(made); }
+    }
+    return clone;
+  }
+  function capture(anchors = []) {
+    const began = performance.now();
+    // A kért horgonyok helye a nézetablakban (a kép kísérő adataihoz).
+    const rects = {};
+    for (const selector of anchors) { const element = find(selector); rects[selector] = element ? rectOf(element) : null; }
+    const output = document.implementation.createDocument(xhtml, "div", null), rules = [];
+    const root = copy(document.documentElement, output, rules, {next: 0});
+    const width = window.innerWidth, height = window.innerHeight;
+    // A látott állapot: a nézetablak mérete, a görgetés eltolásával.
+    const frame = output.documentElement;
+    frame.setAttribute("style", "width:" + width + "px;height:" + height + "px;overflow:hidden;position:relative;margin:0;");
+    const shift = output.createElementNS(xhtml, "div");
+    shift.setAttribute("style", "position:absolute;left:" + -window.scrollX + "px;top:" + -window.scrollY + "px;width:" +
+      document.documentElement.scrollWidth + "px;");
+    shift.appendChild(root);
+    frame.appendChild(shift);
+    // A betűk (@font-face) a lapok stíluslapjaiban vannak: innen nem olvashatók (más origin), a szülő tölti le őket.
+    const sheets = [], inline = [];
+    for (const sheet of document.styleSheets) {
+      if (sheet.href) sheets.push(sheet.href); else if (sheet.ownerNode?.textContent) inline.push(sheet.ownerNode.textContent);
+    }
+    return {markup: new XMLSerializer().serializeToString(frame), rules: rules.join("\n"), sheets, inline, base: document.baseURI,
+      size: [width, height], scroll: [window.scrollX, window.scrollY], rects, elements: document.getElementsByTagName("*").length,
+      ms: Math.round(performance.now() - began)};
+  }
+
+  window.addEventListener("message", event => {
+    if (event.source !== parent) return;
+    const message = event.data;
+    if (!message || message.tn !== 1 || typeof message.type !== "string") return;
+    if (message.type === "hello") { start(); return; }
+    if (!started) return;
+    if (message.type === "watch" && Array.isArray(message.selectors)) {
+      watch(message.selectors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64));
+      return;
+    }
+    if (message.type === "pick") {
+      const point = message.point;
+      pick(point && Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null);
+      return;
+    }
+    if (message.type === "reload") { location.reload(); return; }
+    if (message.type === "goto") {
+      // Aloldal: csak ugyanezen a szerveren, a .web-en belüli útvonal (a szülő is ellenőrzi); utána a görgetés.
+      if (typeof message.path === "string" && message.path.startsWith("/") && !message.path.startsWith("//") && message.path !== path()) { location.assign(message.path); return; }
+      if (Array.isArray(message.scroll) && message.scroll.every(Number.isFinite)) window.scrollTo(message.scroll[0], message.scroll[1]);
+      return;
+    }
+    if (message.type === "capture") {
+      const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
+      const done = () => { try { send("captured", capture(anchors)); } catch (error) { send("captured", {error: String(error).slice(0, 200)}); } };
+      (document.fonts?.ready ?? Promise.resolve()).then(done, done);
+    }
+  });
+})();

@@ -1159,8 +1159,9 @@ package final class WorksheetStore: @unchecked Sendable {
                 if !pending.isEmpty { return (nil, pending) }
             }
             let texts = textContents(sheet, url: url, metadata: ctx.local, project: path)
+            let anchors = webAnchorsLocked(sheet, at: path)
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
-            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect, fileText: { $0.file.flatMap { texts[$0.textKey] } }),
+            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect, fileText: { $0.file.flatMap { texts[$0.textKey] } }, anchors: anchors),
                                      sheet: sheet, url: url, metadata: ctx.local, path: path, thumbs: links)
             try Data(svg.utf8).write(to: cache, options: .atomic)
             return (svg, [])
@@ -1562,6 +1563,136 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
+    // MARK: .web doboz pillanatképe (docs/web-elo-ablak-plan.md 5.7)
+
+    /// A pillanatkép fájljainak közös neve (kiterjesztés nélkül) a lap mappájában: `.tn-web/<lap>~<doboz>`.
+    private func webSnapshotBase(_ sheet: URL, node: String) -> URL {
+        sheet.deletingLastPathComponent().appendingPathComponent(".tn-web", isDirectory: true)
+            .appendingPathComponent(sheet.deletingPathExtension().lastPathComponent + "~" + node)
+    }
+    private static let snapshotTypes = ["webp": "image/webp", "png": "image/png"]
+    private func webSnapshotImage(_ base: URL) -> URL? {
+        Self.snapshotTypes.keys.sorted().map { base.appendingPathExtension($0) }.first { files.fileExists(atPath: $0.path) }
+    }
+    private func removeWebSnapshotFiles(_ base: URL) {
+        for ext in Array(Self.snapshotTypes.keys) + ["json"] { try? files.removeItem(at: base.appendingPathExtension(ext)) }
+    }
+
+    /// Jogosultság és a doboz ellenőrzése: a lapot olvashatja (íráshoz: szerkesztheti), és a doboz .web linkes.
+    private func webSnapshotLocation(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, writing: Bool) throws -> URL {
+        if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+        let url = try worksheetURL(path)
+        let access = accessLocked(try context(path), user: user, unlocks: unlocks)
+        try authorize(access, user: user)
+        if writing { guard access.editable else { throw Abort(.forbidden) } }
+        guard validSlug(node), try read(url).nodes.contains(where: { $0.id == node && $0.link?.kind == .web }) else { throw Abort(.notFound) }
+        let base = webSnapshotBase(url, node: node)
+        try rejectLink(base.deletingLastPathComponent())
+        return base
+    }
+
+    /// Pillanatkép mentése: WebP vagy PNG, legfeljebb 4096 képpont oldalanként. Eredmény: a változat (a doboz
+    /// `webSnapshot` mezőjébe kerül; a kliens menti a lappal).
+    package func storeWebSnapshot(_ path: WorksheetPath, node: String, image: Data, anchors: [String: [Double]], user: User?, unlocks: Set<String>) throws -> String {
+        try lock.withLock {
+            let base = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: true)
+            let png = image.starts(with: [0x89, 0x50, 0x4e, 0x47])
+            let webp = image.count > 12 && image[image.startIndex..<image.startIndex + 4].elementsEqual("RIFF".utf8)
+            guard png || webp else { throw Abort(.unsupportedMediaType, reason: "A pillanatkép WebP vagy PNG kép lehet.") }
+            try files.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let file = base.appendingPathExtension(png ? "png" : "webp")
+            let draft = base.appendingPathExtension("tmp-" + UUID().uuidString)
+            try image.write(to: draft)
+            defer { try? files.removeItem(at: draft) }
+            guard let pixels = WebScreenshot.pixelSize(draft), (1...4096).contains(pixels.width), (1...4096).contains(pixels.height) else {
+                throw Abort(.unprocessableEntity, reason: "Érvénytelen pillanatkép.")
+            }
+            removeWebSnapshotFiles(base)
+            try files.moveItem(at: draft, to: file)
+            try JSONEncoder().encode(WebScreenshot.Companion(width: pixels.width, height: pixels.height, anchors: WebScreenshot.Companion.cleaned(anchors)))
+                .write(to: base.appendingPathExtension("json"), options: .atomic)
+            return "s" + String(Int(Date().timeIntervalSince1970 * 1000))
+        }
+    }
+
+    /// A pillanatkép fájlja és típusa (nincs: 404).
+    package func webSnapshot(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>) throws -> (file: URL, type: String) {
+        try lock.withLock {
+            let base = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: false)
+            guard let file = webSnapshotImage(base), let type = Self.snapshotTypes[file.pathExtension] else { throw Abort(.notFound) }
+            return (file, type)
+        }
+    }
+
+    /// A pillanatkép horgony-helyei (a kép kísérője).
+    package func webSnapshotAnchors(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>) throws -> [String: [Double]] {
+        try lock.withLock {
+            let base = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: false)
+            return (try? Data(contentsOf: base.appendingPathExtension("json"))).flatMap { try? JSONDecoder().decode(WebScreenshot.Companion.self, from: $0) }?.anchors ?? [:]
+        }
+    }
+
+    package func removeWebSnapshot(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>) throws {
+        try lock.withLock { removeWebSnapshotFiles(try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: true)) }
+    }
+
+    /// A lap .web dobozainak tárolt horgony-helyei a rajzolónak (export, előnézet, lapoldal): a doboz pillanatképéé, ennek
+    /// híján a .web közös előnézetéé. Csak olyan dobozhoz, amelyre horgonyos vonal fut. A zárat a hívó tartja (`locked`),
+    /// vagy kívülről hívható (`webAnchors`).
+    func webAnchorsLocked(_ sheet: Worksheet, at path: WorksheetPath) -> WebAnchors {
+        let anchored = Set(sheet.edges.flatMap { [$0.sourceAnchor != nil ? $0.source : nil, $0.target.anchor != nil ? $0.target.node : nil] }.compactMap { $0 })
+        guard !anchored.isEmpty, let url = try? worksheetURL(path), let project = path.parts.first else { return [:] }
+        var result: WebAnchors = [:]
+        for node in sheet.nodes where anchored.contains(node.id) {
+            guard let reference = node.link?.webReference else { continue }
+            if node.webSnapshot != nil, let data = try? Data(contentsOf: webSnapshotBase(url, node: node.id).appendingPathExtension("json")),
+               let stored = try? JSONDecoder().decode(WebScreenshot.Companion.self, from: data) {
+                result[node.id] = stored.anchors
+            } else if let stored = WebScreenshot.companion(root.appendingPathComponent(project, isDirectory: true).appendingPathComponent(reference.relativePath, isDirectory: true)) {
+                result[node.id] = stored.anchors
+            }
+        }
+        return result
+    }
+    package func webAnchors(_ sheet: Worksheet, at path: WorksheetPath) -> WebAnchors {
+        lock.withLock { webAnchorsLocked(sheet, at: path) }
+    }
+
+    /// A lap elavult .web előnézetei a letöltés előtti frissítéshez (web-refresh.js): csak annak, aki a lapot
+    /// szerkesztheti; pillanatképes és kikapcsolt előnézetű (`staticPreview`) doboz kimarad.
+    package struct StaleWebPreview: Codable, Equatable, Sendable {
+        package var href: String
+        package var width: Int
+        package var height: Int
+        package var scale: Double
+        package var anchors: [String]
+    }
+    package func staleWebPreviews(_ path: WorksheetPath, user: User?, unlocks: Set<String>) throws -> [StaleWebPreview] {
+        try lock.withLock {
+            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            let access = accessLocked(try context(path), user: user, unlocks: unlocks)
+            try authorize(access, user: user)
+            guard access.editable, let project = path.parts.first else { return [] }
+            let sheet = try read(try worksheetURL(path))
+            var seen = Set<String>(), result: [StaleWebPreview] = []
+            // Egy .web-nek egy közös képe van: a rá mutató dobozok közül a legnagyobb méretében készül (editor.js previewOwner).
+            let candidates = sheet.nodes.filter { $0.staticPreview != true && $0.webSnapshot == nil && $0.link?.kind == .web }
+                .sorted { ($0.width * $0.height, $1.id) > ($1.width * $1.height, $0.id) }
+            for node in candidates {
+                guard let reference = node.link?.webReference, let size = WebScreenshot.boxSize(width: node.width, height: node.height) else { continue }
+                let directory = root.appendingPathComponent(project, isDirectory: true).appendingPathComponent(reference.relativePath, isDirectory: true)
+                let scale = node.webScale ?? 1
+                guard seen.insert(reference.relativePath).inserted, files.fileExists(atPath: directory.path),
+                      WebScreenshot.stale(directory, size: size, scale: scale) else { continue }
+                let anchors = Set(sheet.edges.flatMap { edge -> [String] in
+                    [edge.source == node.id ? edge.sourceAnchor : nil, edge.target.node == node.id ? edge.target.anchor : nil].compactMap { $0 }
+                })
+                result.append(StaleWebPreview(href: reference.url(in: project), width: size.width, height: size.height, scale: scale, anchors: anchors.sorted()))
+            }
+            return result
+        }
+    }
+
     /// A letöltött bélyegkép mentése (atomi írással; a mappa szükség szerint létrejön).
     package func storeYouTubeThumbnail(_ data: Data, at file: URL) throws {
         try lock.withLock {
@@ -1773,6 +1904,9 @@ package final class WorksheetStore: @unchecked Sendable {
                 try persist(next, previous: ctx)
                 do { try write(updated, to: url) }
                 catch { try persist(ctx, previous: next); throw error }
+                // .web pillanatképek takarítása: a törölt doboz és a kikerült `webSnapshot` mező képe törlődik.
+                let kept = Set(updated.nodes.filter { $0.webSnapshot != nil }.map(\.id))
+                for node in current.nodes where node.webSnapshot != nil && !kept.contains(node.id) { removeWebSnapshotFiles(webSnapshotBase(url, node: node.id)) }
             } catch {
                 for move in moved.reversed() { try files.moveItem(at: move.to, to: move.from) }
                 throw error
@@ -3375,14 +3509,35 @@ extension WorksheetStore {
         return found
     }
 
-    /// .web előnézet állapota: fut-e a háttérben renderelés, és a kész kép változata (a kliens ezzel tölti újra).
-    package func webPreviewState(_ request: WebPresentationRequest, user: User?, unlocks: Set<String>) throws -> (pending: Bool, version: String)? {
+    /// .web előnézet állapota a kliensnek: elavult-e a kép a doboz méretéhez és oldalnagyításához (ilyenkor a
+    /// szerkesztő újat készít és feltölt), a kész kép változata (ezzel tölti újra), az oldal változata és a kép
+    /// kísérőjében tárolt horgony-helyek.
+    package func webPreviewState(_ request: WebPresentationRequest, user: User?, unlocks: Set<String>, size: (width: Int, height: Int)? = nil,
+                                 scale: Double = 1) throws -> (pending: Bool, stale: Bool, version: String, page: String, anchors: [String: [Double]])? {
         let directory: URL? = try lock.withLock {
             guard let context = try webContext(project: request.project, reference: request.reference, user: user, unlocks: unlocks) else { return nil }
             try context.access.authorize(user, unlocks: unlocks)
             return context.directory
         }
-        return directory.map { (WebScreenshot.isPending($0), WebScreenshot.version($0)) }
+        guard let directory else { return nil }
+        return (WebScreenshot.isPending(directory), size.map { WebScreenshot.stale(directory, size: $0, scale: scale) } ?? false,
+                WebScreenshot.version(directory), WebScreenshot.pageVersion(directory), WebScreenshot.companion(directory)?.anchors ?? [:])
+    }
+
+    /// A kliens által készített .web előnézet feltöltése. Jog: aki a .web-et olvashatja (feloldott jelszóval), és a
+    /// projekt tagja vagy admin – vendég és csak olvasó nem tölthet fel. Eredmény: az új kép változata.
+    package func storeWebPreview(_ request: WebPresentationRequest, user: User?, unlocks: Set<String>, size: (width: Int, height: Int), scale: Double,
+                                 image: Data, anchors: [String: [Double]]) throws -> String? {
+        let directory: URL? = try lock.withLock {
+            guard let context = try webContext(project: request.project, reference: request.reference, user: user, unlocks: unlocks) else { return nil }
+            try context.access.authorize(user, unlocks: unlocks)
+            guard context.access.admin || context.access.projectMember else { throw Abort(.forbidden) }
+            return context.directory
+        }
+        guard let directory else { return nil }
+        do { return try WebScreenshot.store(image, in: directory, size: size, scale: scale, anchors: anchors) }
+        catch WebScreenshot.StoreError.wrongSize { throw Abort(.unprocessableEntity, reason: "A kép mérete nem egyezik a doboz méretével.") }
+        catch is WebScreenshot.StoreError { throw Abort(.unsupportedMediaType, reason: "Az előnézet WebP vagy PNG kép lehet.") }
     }
 
     package func unlockWeb(_ requests: [WebPresentationRequest], password: String, user: User?, unlocks: Set<String>) throws -> (WebPresentationRequest, [String]) {

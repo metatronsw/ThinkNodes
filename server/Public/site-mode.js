@@ -37,7 +37,10 @@
       if (img.getAttribute("src") !== source) img.setAttribute("src", source);
     }
     window.dispatchEvent(new Event("thinknodes-display"));
+    // Letöltés gomb a lapon: a letöltés előtt az elavult .web előnézetek frissülnek (web-refresh.js, csak ilyen lapon töltődik).
+    if (!refreshLoaded && document.querySelector('a[href^="/export/svg/"]')) { refreshLoaded = true; import("/web-refresh.js").catch(() => { refreshLoaded = false; }); }
   }
+  let refreshLoaded = false;
   document.addEventListener("click", event => {
     if (!event.target.closest?.("[data-site-mode-picker]")) return;
     localStorage.setItem(settingKey, modes[(modes.indexOf(setting) + 1) % modes.length]);

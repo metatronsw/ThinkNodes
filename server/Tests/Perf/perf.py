@@ -14,6 +14,15 @@ ALT = "\uE00A"   # WebDriver Alt (láthatatlan magánhasználatú jel volt a for
 
 class Safari:
     def __init__(self):
+        # A kijelző maradjon ébren a futás alatt: alvó kijelzőnél a Safari ablaka nem fut (időzítő 1 / mp, 0 képkocka),
+        # a kattintások és a képkockánként hajtott lépések elakadnak (a gépnél senki nem ül: 10 perc után elalszik).
+        # Az ébresztés az ablak előtérbe hozása ELŐTT kell: az ébredő kijelző elveszi a fókuszt, és a fókusz nélküli
+        # ablak nem kapja meg a szimulált egéreseményeket (document.hasFocus() hamis, a kattintások elvesznek).
+        try:
+            asleep = '"CurrentPowerState"=4' not in subprocess.run(["/usr/sbin/ioreg", "-n", "IODisplayWrangler", "-r", "-d", "1"], capture_output=True, text=True, timeout=10).stdout
+            self.awake = subprocess.Popen(["/usr/bin/caffeinate", "-d", "-u"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(8 if asleep else 1)
+        except Exception: self.awake = None
         # A nemrég használt kapura az illesztő egy ideig nem tud ráállni ("Operation not permitted"): több kaput próbálunk.
         global PORT
         for attempt in range(12):
@@ -62,6 +71,11 @@ class Safari:
             time.sleep(.5)
             if self.js("return document.querySelectorAll('[data-node]').length") > 0: break
         time.sleep(2.5)
+        # Fókusz nélkül (pl. frissen ébredt kijelző után) a szimulált egéresemények elvesznek: az ablakot újra előtérbe hozzuk.
+        for _ in range(6):
+            if self.js("return document.hasFocus()"): break
+            subprocess.run(["open", "-a", "Safari"]); time.sleep(2)
+        else: print("FIGYELEM: a Safari ablaka nincs fókuszban – a kattintások elveszhetnek.", flush=True)
         self.js(open(os.path.join(HERE, "recorder.js"), encoding="utf-8").read() + "; return 1")
 
     def pointer(self, actions, keys=None):
@@ -74,7 +88,9 @@ class Safari:
         try: self.call("POST", "/url", {"url": "about:blank"}); time.sleep(.4)
         except Exception: pass
         try: self.call("DELETE", "")
-        finally: self.driver.terminate()
+        finally:
+            self.driver.terminate()
+            if getattr(self, "awake", None): self.awake.terminate()
 
 def move(x, y, duration=16): return {"type": "pointerMove", "duration": duration, "x": max(2, min(1560, round(x))), "y": max(2, min(880, round(y)))}
 DOWN, UP = {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}

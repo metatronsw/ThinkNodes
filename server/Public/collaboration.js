@@ -23,6 +23,10 @@ export function rebaseWorksheet(base, local, remote) {
       edge.source = edited.source;
       edge.sourcePoint = edited.sourcePoint;
     }
+    // A forrásvég horgonya (élő .web doboz eleme) a forrással együtt változik.
+    if (before.source !== edited.source || before.sourceAnchor !== edited.sourceAnchor) {
+      if (edited.sourceAnchor && edge.source) edge.sourceAnchor = edited.sourceAnchor; else delete edge.sourceAnchor;
+    }
     if (!equal(before.target, edited.target)) edge.target = edited.target;
     return edge;
   }
@@ -47,7 +51,9 @@ export function rebaseWorksheet(base, local, remote) {
       edge.sourcePoint = lastKnown.get(edge.source).position;
       delete edge.source;
     }
-    const pair = edge.source && edge.target.node ? JSON.stringify([edge.source, edge.target.node]) : null;
+    if (!edge.source) delete edge.sourceAnchor;
+    // Ugyanarra a dobozra több vonal is mehet, ha más elemhez (horgonyhoz) kötött – ezek nem ismétlődő útvonalak.
+    const pair = edge.source && edge.target.node ? JSON.stringify([edge.source, edge.sourceAnchor ?? null, edge.target.node, edge.target.anchor ?? null]) : null;
     if (edge.target.node && (!present.has(edge.target.node) || edge.target.node === edge.source || pairs.has(pair))) {
       edge.target = {point: lastKnown.get(edge.target.node).position};
     } else if (pair) pairs.add(pair);
@@ -70,7 +76,7 @@ export function rebaseWorksheet(base, local, remote) {
   return result;
 }
 
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onLaser, onPresent, onChat, rate = 33} = {}) {
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onLaser, onPresent, onChat, onWeb, rate = 33} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -129,6 +135,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       else if (frame.chat) onChat?.(frame.chat);
       else if (frame.cells) onCells?.(frame);
       else if (frame.scroll) onScroll?.(frame);
+      else if (frame.webPreview || frame.webNav) onWeb?.(frame);
       else onMotion(frame); };
     opened.onclose = () => {
       if (socket === opened) { socket = null; onMotion(null); onCursor?.(null); onCells?.(null); onLaser?.(null); onChat?.(null); }
@@ -158,6 +165,11 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       scrollFrame = null;
       if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
     }, 50);
+  }
+  // Élő weboldal (docs/web-elo-ablak-plan.md): elkészült előnézet (`{webPreview: cím, version}`) és előadás közben a
+  // vezető aloldala / görgetése (`{webNav: doboz, path, scroll}`). Átmeneti üzenetek, a szerver ellenőrzi és továbbítja.
+  function web(frame) {
+    if (socket?.readyState === 1) socket.send(JSON.stringify(frame));
   }
   function sendPending() {
     timer = null;
@@ -240,7 +252,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   }
   // A szerver újraindulása után (a munkamenet memóriában volt) új CSRF-token jár; a kapcsolat ezt veszi át, újratöltés nélkül.
   const setToken = token => { headers["X-CSRF-Token"] = token; };
-  return {client, start, stop, cursor, cells, scroll, laser, present, setToken,
+  return {client, start, stop, cursor, cells, scroll, web, laser, present, setToken,
     presentStart: mode => request("present", {mode}), presentStop: () => request("unpresent", {}), motion, flushMotion, endMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
     checkpoint: (action, revision, checkpointRevision) => request(action, {revision, checkpointRevision}),
     viewSelect: node => request("view-select", {node}),

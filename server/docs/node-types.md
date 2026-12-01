@@ -512,6 +512,30 @@ Nincs külön típus: a külső linkes doboz, ha a cím YouTube-videó (youtube.
   alatta a Text. Kattintásra (megtekintőben) / hivatkozásjelre (szerkesztőben) megnyílik a prezentáció.
 - **Panel:** a Link csoportban a mappa kiválasztása (a mai Kiválasztás gomb).
 - **Munkalap linknél ugyanígy:** a dobozon a céllap előnézeti képe (a szerver már készít ilyet) – javaslat.
+- **Belső oldal (2026-12-01):** a .web kizárólag a saját szerver erőforrásait éri el – a CSP-ben nincs `https:`
+  forrás (CDN-ről töltött szkript, stílus, betű, kép nem töltődik be), nincs felugró ablak; beágyazni (iframe) csak
+  a saját szerver lapja tudja. A szerver minden .web HTML-be beszúrja a hidat (`/web-bridge.js`), amely csak a
+  szerkesztő kézfogására indul el (`docs/web-elo-ablak-plan.md`).
+- **Élő weboldal (2026-12-01, csak a szerkesztő új rajzolóján):** a doboz `webView: "live"` mezőjével a dobozban az
+  oldal fut (homokozóban, `sandbox="allow-scripts"` iframe-ben). Passzívan a vászoné az egér; dupla kattintás vagy Enter
+  a kijelölt dobozon: az oldal interaktív (Esc / kattintás kívül: kilépés). Egyszerre legfeljebb 3 fut; a látható
+  területről kiesett ablak 10 mp után elalszik (az állapota elvész, az előnézeti kép látszik). A régi rajzolón, a
+  megtekintőben, az exportban és „Animációk leállítása” mellett az előnézeti kép látszik.
+  - `webScale` (0,25–2; hiányzik = 1): oldalnagyítás – az oldal a doboz méreténél ennyiszer kisebb / nagyobb
+    nézetablakot kap.
+  - `webSnapshot`: a doboz saját pillanatképének változata. A kép a lap mappájában van
+    (`.tn-web/<lap>~<doboz>.webp|png`, mellette `.json` a horgony-helyekkel); megelőzi a .web közös előnézetét. A mező
+    törlésekor és a doboz törlésekor a szerver a lap mentésekor törli a képet; visszavonáskor a kép nem jön vissza
+    (a doboz az előnézetre esik vissza). A ZIP-csomag nem viszi (rejtett mappa).
+  - **Előnézet:** a képet a szerkesztő készíti a böngészőben (rejtett iframe → kép), és feltölti
+    (`PUT /api/web-preview?target=<.web cím>&w=&h=&s=`); a szerver nem futtat böngészőt. Elavult a kép, ha nincs, más
+    a doboz mérete vagy az oldalnagyítás, vagy az oldal újabb nála. A kép mellett kísérő
+    `.név.web.tn-preview.json` tárolja a horgonyok helyét.
+- **Horgonyos vonalvég (2026-12-01):** a vonal vége élő .web doboz egy eleméhez köthető: `target.anchor`, illetve a
+  forrásvégen `srcAnchor` – az elem CSS-választója az oldalon (`#id`, `[data-anchor="…"]`, `tag[name="…"]` vagy
+  szerkezeti út). A hely élő dobozon az oldalból jön (görgetéskor követi), alvó dobozon és az exportban a pillanatkép
+  vagy az előnézet kísérőjéből; ha nem ismert vagy az elem nincs meg, a vonal a doboz széléhez csatlakozik. Az oldal
+  átalakítása után a szerkezeti út más elemre mutathat: tartós horgonyhoz adj az elemnek `id`-t vagy `data-anchor`-t.
 - **Fájlhivatkozások a .web oldalból (2026-11-26):**
   - saját fájl: relatív cím (`css/main.css`, `kepek/a.png`);
   - a projektmappa többi fájlja: `../` hivatkozás, a lemez szerint (pl. `anyag/prezi.web` oldalából `../../kepek/logo.png`
