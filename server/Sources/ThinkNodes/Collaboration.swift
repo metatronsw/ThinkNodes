@@ -207,7 +207,10 @@ final class Collaboration: @unchecked Sendable {
             let before = peopleKeyLocked(key)
             expireVisitorsLocked()
             if leaving { visitors[key]?.removeValue(forKey: client) }
-            else { visitors[key, default: [:]][client] = Visitor(name: user?.name, color: color, avatar: avatar) }
+            // Projektenként legfeljebb 200 lapfül (a vendég jelentkezése belépés nélküli: ne lehessen végtelen sokat felvenni).
+            else if visitors[key]?[client] != nil || (visitors[key]?.count ?? 0) < 200 {
+                visitors[key, default: [:]][client] = Visitor(name: user?.name, color: color, avatar: avatar)
+            }
             if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
             if peopleKeyLocked(key) != before, let root = try? WorksheetPath([project]) { pages.publish(.chat, at: root) }
         }

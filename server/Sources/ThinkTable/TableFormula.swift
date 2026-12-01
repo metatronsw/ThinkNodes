@@ -54,7 +54,6 @@ public enum TableFormula {
     public static let aliases: [String: String] = [
         "SZUM": "SUM", "ÁTLAG": "AVERAGE", "DARAB": "COUNT", "KEREKÍTÉS": "ROUND", "HA": "IF",
     ]
-    public static let functions: Set<String> = ["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "ROUND", "IF"]
     static let errorCodes = ["#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#CIRC!", "#NULL!"]
 
     public struct SyntaxError: Error, Equatable {}

@@ -1040,6 +1040,15 @@ package final class WorksheetStore: @unchecked Sendable {
         return try previewStep(path, access: (user, unlocks), mode: mode, generate: false).preview!
     }
 
+    /// Mint a `preview`, de a kész (akár több tíz MB-os) rajzot nem olvassa be: csak gondoskodik róla, hogy a gyorsítótár
+    /// friss legyen – a bélyegkép és a közösségi kép forrásához (ezek a fájlból dolgoznak).
+    private func ensurePreview(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil) throws {
+        let first = try previewStep(path, access: (user, unlocks), mode: mode, generate: true, content: false)
+        if first.preview != nil { return }
+        for link in first.pending.prefix(Self.thumbnailBatch) { makeThumbnail(link, mode: mode) }
+        _ = try previewStep(path, access: (user, unlocks), mode: mode, generate: false, content: false)
+    }
+
     /// Egy kérés legfeljebb ennyi bélyegképet készít (a többi a következő kéréseknél).
     static let thumbnailBatch = 8
 
@@ -1060,7 +1069,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// `access`: nil = a jogot a hívó már ellenőrizte (bélyegkép készítése). `generate`: hiányzó bélyegképeknél a rajz
     /// helyett a listájukat adja (a hívó a zár nélkül elkészíti őket, majd újra kéri).
     private func previewStep(_ path: WorksheetPath, access: (user: User?, unlocks: Set<String>)?, mode: String?,
-                             generate: Bool) throws -> (preview: String?, pending: [LinkThumb]) {
+                             generate: Bool, content: Bool = true) throws -> (preview: String?, pending: [LinkThumb]) {
         try lock.withLock {
             let settings = try readSettings()
             if let access, settings.requireLogin && access.user == nil { throw Abort(.unauthorized) }
@@ -1079,7 +1088,7 @@ package final class WorksheetStore: @unchecked Sendable {
             if let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.renderEpoch,
                links.allSatisfy({ date($0.sheetFile).map { $0 < cached } ?? true }),
                wanted.allSatisfy({ date($0.thumb).map { $0 < cached } ?? false }) {
-                return (try String(contentsOf: cache, encoding: .utf8), [])
+                return (content ? try String(contentsOf: cache, encoding: .utf8) : "", [])
             }
             if generate {
                 let pending = wanted.filter { link in
@@ -1130,10 +1139,10 @@ package final class WorksheetStore: @unchecked Sendable {
               PreviewRaster.running.withLock({ $0.insert(link.thumb.path).inserted }) else { return }
         defer { PreviewRaster.running.withLock { _ = $0.remove(link.thumb.path) } }
         var made = false
-        if links, let first = try? previewStep(link.target, access: nil, mode: mode, generate: true), first.preview == nil {
+        if links, let first = try? previewStep(link.target, access: nil, mode: mode, generate: true, content: false), first.preview == nil {
             for inner in first.pending.prefix(Self.thumbnailBatch) where inner.thumb != link.thumb { makeThumbnail(inner, mode: mode) }
         }
-        if (try? previewStep(link.target, access: nil, mode: mode, generate: false))?.preview != nil,
+        if (try? previewStep(link.target, access: nil, mode: mode, generate: false, content: false))?.preview != nil,
            let source = lock.withLock({ (try? worksheetURL(link.target)).map { previewCache($0, path: link.target, mode: mode, ext: "svg") } }),
            (try? rejectLink(link.thumb)) != nil {
             made = PreviewRaster.thumbnail(source: source, to: link.thumb)
@@ -1218,7 +1227,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// előnézetet adja.
     package func thumbnail(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil) throws -> URL? {
         guard PreviewRaster.available else { return nil }
-        _ = try preview(path, user: user, unlocks: unlocks, mode: mode)
+        try ensurePreview(path, user: user, unlocks: unlocks, mode: mode)
         let (source, target, sheet) = try lock.withLock { () throws -> (URL, URL, URL) in
             let url = try worksheetURL(path)
             let target = thumbnailFile(url, path: path, mode: mode)
@@ -1368,7 +1377,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// nil: nem publikus, vagy nincs hozzá eszköz.
     package func socialImage(_ path: WorksheetPath) throws -> URL? {
         guard SocialImage.available else { return nil }
-        _ = try preview(path, user: nil)
+        try ensurePreview(path, user: nil)
         let (source, target, sheet, background) = try lock.withLock { () throws -> (URL, URL, URL, String) in
             let url = try worksheetURL(path)
             let target = previewCache(url, path: path, mode: nil, ext: "png").deletingLastPathComponent()
@@ -1762,6 +1771,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 try files.moveItem(at: source, to: destination)
             }
             try? writeFolderTitle(destination, name)
+            renameMentionedProject(from: path.parts[0], to: renamed.name)
             return renamed
         } else {
             let trash = root.appendingPathComponent(".trash")

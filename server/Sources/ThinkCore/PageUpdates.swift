@@ -24,7 +24,14 @@ package final class PageUpdates: @unchecked Sendable {
         package let scope: Scope
         package var version = UUID()
         var waiters: [UUID: EventLoopPromise<Void>] = [:]
+        /// Utolsó használat (feliratkozás vagy várakozás): a régóta senki által nem figyelt csatorna törlődik (`prune`).
+        var used = ContinuousClock.now
     }
+
+    /// Ennyi ideig használatlan, várakozó nélküli csatorna törlődik; a később érkező kérés 410-et kap, és a kliens
+    /// (page-updates.js, sitemap.js) újratölti a részt az új csatornával.
+    private static let idleLimit: Duration = .seconds(30 * 60)
+    private var lastPrune = ContinuousClock.now
 
     private let lock = NSLock()
     private var ids: [Scope: UUID] = [:]
@@ -45,12 +52,25 @@ package final class PageUpdates: @unchecked Sendable {
 
     package func subscribe(_ scope: Scope) -> Subscription {
         lock.withLock {
+            pruneLocked()
             let id = ids[scope] ?? UUID()
             if feeds[id] == nil {
                 ids[scope] = id
                 feeds[id] = Feed(scope: scope)
             }
+            feeds[id]?.used = .now
             return Subscription(id: id, version: feeds[id]!.version)
+        }
+    }
+
+    /// A régóta használatlan csatornák törlése (percenként legfeljebb egyszer): minden megnyitott cím (mappa, lap, keret)
+    /// különben a szerver újraindításáig a memóriában maradna.
+    private func pruneLocked() {
+        guard lastPrune.duration(to: .now) > .seconds(60) else { return }
+        lastPrune = .now
+        for (id, feed) in feeds where feed.waiters.isEmpty && feed.used.duration(to: .now) > Self.idleLimit {
+            feeds.removeValue(forKey: id)
+            if ids[feed.scope] == id { ids.removeValue(forKey: feed.scope) }
         }
     }
 
@@ -63,6 +83,7 @@ package final class PageUpdates: @unchecked Sendable {
     package func wait(_ id: UUID, since: UUID, on loop: any EventLoop, timeout: Int64 = 20) async throws -> UUID {
         let version = try await lock.withLock {
             guard let feed = feeds[id] else { throw Abort(.gone) }
+            feeds[id]?.used = .now
             guard feed.version == since, !closing else { return loop.makeSucceededFuture(feed.version) }
             let request = UUID()
             let promise = loop.makePromise(of: Void.self)

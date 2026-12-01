@@ -799,27 +799,6 @@ private func boxGeometry(_ node: Idea, graphics: VisualTheme.Graphics?) -> Strin
     }
 }
 
-private func boxOutline(_ node: Idea, graphics: VisualTheme.Graphics?) -> String {
-    let x = node.width / 2, y = node.height / 2
-    if let chamfer = chamferedBox(node, graphics) {
-        return "M" + chamfer.map { "\(number($0.x)) \(number($0.y))" }.joined(separator: " L") + "Z"
-    }
-    switch node.shape {
-    case .rectangle, .rounded:
-        let r: Double = node.type == "preview" || node.isGrid ? 5 : node.shape == .rounded ? 12 : 0
-        return "M\(number(-x+r)) \(number(-y))H\(number(x-r))Q\(number(x)) \(number(-y)) \(number(x)) \(number(-y+r))"
-            + "V\(number(y-r))Q\(number(x)) \(number(y)) \(number(x-r)) \(number(y))"
-            + "H\(number(-x+r))Q\(number(-x)) \(number(y)) \(number(-x)) \(number(y-r))"
-            + "V\(number(-y+r))Q\(number(-x)) \(number(-y)) \(number(-x+r)) \(number(-y))Z"
-    case .ellipse:
-        let arc = "A\(number(x)) \(number(y)) 0 1 0 "
-        return "M\(number(-x)) 0" + arc + "\(number(x)) 0" + arc + "\(number(-x)) 0Z"
-    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram:
-        let points = vertices(node.shape, graphics).map { "\(number($0.x*x)) \(number($0.y*y))" }
-        return "M" + points.joined(separator: " L") + "Z"
-    }
-}
-
 private func elevationShadow(_ node: Idea, geometry: String, graphics: VisualTheme.Graphics?) -> String {
     // Képnél a láthatósági mód nem számít: a Kiemelés árnyéka mindig a teljes kép alatt van.
     // Látványcsomag (liquid): minden kitöltött doboz alatt puha árnyék, a Kiemelés erősebb (editor.js liquidShadow).

@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-01 – Átnevezés: laplinkek és említések
+
+- Munkalap átnevezésekor a rá mutató laplinkek (dobozok linkje) az új nevet kapják, mint a mappa átnevezésénél.
+- A Projekt beállítások ablakában átnevezett projekt abszolút laplinkjei is frissülnek, és a csevegés olvasatlan említései az új projektnévvel is megmaradnak.
+
 ## 2026-12-01 – Projektszintű csevegés, egységes bélyegkép, Projekt beállítások ablak, Fájlok oldal
 
 - **Csevegés projektenként**: egy közös csevegés a projekt minden lapjához (a régi, laponkénti csevegések megszűntek). Az oldaltérképen saját Csevegés szekció (JavaScript nélkül is, élő frissítéssel; Enter: küldés), fölötte a **Felhasználók**: a projekt lapjain és oldaltérképén jelenlévők avatarral (rájuk kattintva @névvel megemlíthetők), a vendégek csak számként.

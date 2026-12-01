@@ -9,12 +9,6 @@ public protocol TableResolver {
     func bounds(table: String) -> TableSize?
 }
 
-/// Függőségi csúcs: (táblázat-id, cella). A gráf így később több táblázatra is kiterjeszthető.
-public struct CellKey: Hashable, Sendable {
-    public var table: String
-    public var address: CellAddress
-}
-
 public enum TableEngine {
     /// Belső érték: a cellaérték, kiegészítve az üres cellával és a tartománnyal.
     enum Value: Equatable {

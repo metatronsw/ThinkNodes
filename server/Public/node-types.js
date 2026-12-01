@@ -21,7 +21,6 @@ export function traits(type) {
 }
 
 export const hasTrait = (node, trait) => traits(node?.type).has(trait);
-export const isType = (node, type) => rootType(node?.type) === type;
 
 export function fileKind(type) {
   const seen = new Set();

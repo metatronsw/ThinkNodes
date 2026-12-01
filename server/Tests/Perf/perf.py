@@ -10,7 +10,7 @@ import json, os, subprocess, sys, time, urllib.request, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 4460 + os.getpid() % 400   # futásonként más kapu: a leállított illesztő kapuja egy ideig foglalt marad
-ALT = ""
+ALT = "\uE00A"   # WebDriver Alt (láthatatlan magánhasználatú jel volt a forrásban): Alt+húzás = téglalapos kijelölés
 
 class Safari:
     def __init__(self):

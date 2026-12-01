@@ -7,8 +7,6 @@ import Vapor
 
 package enum TableFiles {
     static let fileExtension = "tntable"
-    /// Táblázattá alakítható forrásfájlok (első kör: CSV/TSV; a második körben xlsx, xls, ods).
-    static let importable: Set<String> = ["csv", "tsv"]
 
     static func isTable(_ name: String) -> Bool { (name as NSString).pathExtension.lowercased() == fileExtension }
 

@@ -5,6 +5,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Swift-átnézés (2026-12-01)
+- A főoldal minden projektkártyájához a `lastEdited` a projekt teljes mappafáját bejárja (zár nélkül, fájlonként időlekérdezéssel); sok projektnél és nagy projektnél a főoldal készítési ideje nincs megmérve, gyorsítótár kellhet.
+- Az oldaltérkép-jelenlét (`/api/sitemap-presence`) vendégként belépés és CSRF nélkül is jelentkezhet (publikus projektben); projektenként legfeljebb 200 lapfül számít, így a vendégszám felfújható, de a memória nem.
+- A lap- és projekt-átnevezés utáni laplink-frissítés a nyitott szerkesztőkön át megy (`live.update`); ha egy lap éppen zárolt vagy hibás, annak linkjei nem frissülnek (a szerver naplóz, a felhasználó nem kap jelzést).
+- A régi változásfigyelő csatornák 30 perc használatlanság után törlődnek (2026-12-01): az ennél tovább alvó lapfül a következő kérésnél 410-et kap, és újratölti a figyelt részt – böngészőben (alvó laptop) nincs kipróbálva.
+
 ### Design és felhasználók (2026-11-30)
 - A Fiókom oldal (`/account`) űrlapjai (avatar, szín, jelszócsere) csak Swift-tesztekkel vannak ellenőrizve; böngészőben csak a tesztmódos (tárolt fiók nélküli) változata látszott. Valódi fiókkal szemmel nézendő, világos és sötét módban.
 - Laplink bélyegképe: ha a céllapnak beállított előnézeti képe van, és csak a képfájl cserélődik (a lap nem), a bélyegkép a céllap következő mentéséig a régi marad.
@@ -16,7 +22,7 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Fejléc és Fiókom (2026-11-30)
 - A fejléc piros jelvénye csak a Log olvasatlanjait számolja (az olvasatlan csevegés-említéseket nem), és szkripttel jön (szkript nélkül nincs). A Fiókom projektblokkjai szkript nélkül is teljesek; projektenként legfeljebb 3 ticket és 3 említés látszik.
 - A Fiókom csak azokat a projekteket mutatja, ahol a felhasználó létrehozó vagy szerkesztő; az admin (ha nem tag) üres listát lát.
-- Csevegés-említés: az üzenet elküldésekor kerül a megemlített gyűjteményébe (`.mentions/<név>.json`), a projekt csevegésének megnyitásakor kerül ki. A projektszintű csevegés előtti (laponkénti) említések elvesztek; csoport (`@csoport`) említése nem számít. Projekt átnevezésekor a gyűjtemény régi projektnévvel tárolt említései nem követik az új nevet.
+- Csevegés-említés: az üzenet elküldésekor kerül a megemlített gyűjteményébe (`.mentions/<név>.json`), a projekt csevegésének megnyitásakor kerül ki. A projektszintű csevegés előtti (laponkénti) említések elvesztek; csoport (`@csoport`) említése nem számít.
 - Az oldaltérkép csevegés-szekciója a projekt legutóbbi 30 üzenetét mutatja; az üzenetek törlése és a „Logba” küldés csak a szerkesztő csevegőjéből érhető el.
 - A Vissza gomb elrejtése a `Referer` fejlécből dönt: ha a böngésző nem küldi (szigorú adatvédelmi beállítás), a Vissza sosem jelenik meg (az X ugyanoda visz).
 + Safariban és valódi mobilon szemmel nézendő: a fejléc új sorrendje, a felhasználó-gomb jelvénye, a Fiókom profil-kártyája és felugró ablakai.
@@ -33,7 +39,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - Vendégként (belépés nélkül, publikus és zárt projekten) az oldaltérkép csak tesztekkel van ellenőrizve, böngészőben nem (a helyi próba tesztmódban futott, ahol mindenki admin).
 - A lap rajzának `ETag`-je a lap revíziójából, a módból és a szerver indulásából áll: ha a rajz a revízió változása nélkül változik (pl. egy fájl cseréje a mappában, amelyet a lap mutat), a böngésző a régi képet tartja a szerver újraindításáig vagy a lap következő mentéséig.
 - Az oldaltérkép változásfigyelése a mappa és a közvetlen almappák lapjaira ébred; a mélyebb szintek tartalmi változása (pl. új kép a kártyán) csak újratöltéskor látszik.
-- A változásfigyelő csatornák (`PageUpdates` `feeds`) soha nem ürülnek: minden megnyitott cím (mappa, lap, keret) egy bejegyzést hagy a szerver memóriájában az újraindításig (régi viselkedés, a keret új címei növelik).
 - Az oldaltérkép kártyáinak helyi menüje (átnevezés, főlap stb.) és a mutatott lap helyben váltása csak Chrome-ban, kézi próba nélkül van ellenőrizve (a kattintások géppel, a menü nem).
 - A régi lapoldal (`?viewer=static`) kártyái és „Vissza a munkalaphoz” linkje a lap címére mutatnak, ami most a szerkesztőt nyitja.
 - Nagy projekten (több száz lap) az oldal készítési ideje nincs megnézve; a korlát 400 lap / 150 mappa / 600 fájl.
@@ -114,7 +119,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
 - Fájl átnevezése után a régi néven nem tölthető fel új fájl a dobozos (12 MiB alatti) úton: a `mediaFiles[régi név] = új név` megfeleltetés ütközésnek számít; a streamelt úton viszont igen, és akkor a régi névre hivatkozó dobozok az átnevezett fájlt mutatják.
-- Lap átnevezésekor a rá mutató laplinkek (`mappa/lapnév`) nem frissülnek, eltörnek (a mappa átnevezésénél frissülnek); a régi cím nem irányít az újra.
+- Lap átnevezésekor a régi cím nem irányít az újra (a rá mutató laplinkek 2026-12-01 óta frissülnek, a Log `@/lap` hivatkozásai nem).
 - A Log címkekeresése (`TrackAccess` `visit`) csak a mappák főlapjait nézi, a többi lap dobozainak `#címke`-it nem.
 - Lap nélküli projekt ZIP-exportja elkészül, de nem importálható (a gyökérben lap kell); a mappakártya „Elrejtés” parancsa hatástalan.
 - A mappaműveletek és a feltöltés joga a mappa főlapjáé: ha a főlap zárolt (laponkénti zárolás), a nem tulajdonos szerkesztő a mappa fájljait sem kezelheti.
@@ -134,7 +139,6 @@ Elméleti hibák (a működés logikájából adódnak):
 - A lap címe állandó (`mappa/lapnév`), de a régebbi, mappára mutató laplinkek és Log-hivatkozások (`@/al#doboz`) továbbra is a mindenkori főlapra visznek; főlapváltáskor ezek más lapot nyitnak, a `#doboz` eltörik. A Tallózó „Link erre a lapra” is a mappát adja, nem egy lapot: a link-választóban a lapok is legyenek választhatók.
 - A lomtárból visszaállított régi főlap nem lesz újra főlap (a jelölés törléskor megszűnt), és a létrehozási ideje is elveszett (a fájl ideje számít).
 - A rejtett lap a mappalistában sem látszik, a kezelőnek sem; visszakapcsolni csak a közvetlen címéről lehet.
-- A mappa átnevezése frissíti a rá mutató linkeket, a lap átnevezése nem: ugyanaz a felhasználói szándék kétféle eredményt ad.
 - Lap vagy fájl mappák közötti áthelyezése nincs (csak a mappán belüli átnevezés); átrendezni csak ZIP-pel lehet.
 
 Használati logika, érthetőség:

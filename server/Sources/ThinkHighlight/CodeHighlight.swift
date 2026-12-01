@@ -67,14 +67,6 @@ package struct CodeScanner {
         return index < end ? bytes[index] : 0
     }
 
-    /// Az utoljára megjelölt szakasz az aktuális pozíció előtt, a köztes szóközöket átlépve; `nil`, ha jelöletlen szöveg áll ott.
-    package var previousToken: CodeToken? {
-        var index = position
-        while index > 0, bytes[index - 1].isSpace { index -= 1 }
-        guard let last = tokens.last, last.range.upperBound == index else { return nil }
-        return last
-    }
-
     package var atEnd: Bool { position >= end }
     /// Az aktuális bájt, a végén 0.
     package var current: UInt8 { position < end ? bytes[position] : 0 }

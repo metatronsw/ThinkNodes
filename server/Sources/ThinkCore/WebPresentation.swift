@@ -528,12 +528,6 @@ package enum WebScreenshot {
         return candidates.first(where: FileManager.default.isExecutableFile)
     }()
 
-    /// Arány (szélesség / magasság) 0,05-ös lépésekben, hogy átméretezéskor ne keletkezzen túl sok kép.
-    static func quantized(_ ratio: Double) -> Double {
-        guard ratio.isFinite else { return 1.6 }
-        return (min(max(ratio, 0.25), 6) * 20).rounded() / 20
-    }
-
     /// Az egyetlen generált kép: `.név.web.tn-preview.webp` (tartalék: `.jpg`).
     private static func generated(for directory: URL) -> [URL] {
         let parent = directory.deletingLastPathComponent(), prefix = "." + directory.lastPathComponent + marker

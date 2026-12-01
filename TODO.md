@@ -107,9 +107,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 * Nyilak konténerben: a konténerből a saját belső dobozára húzott (beágyazott) vonal a konténer szélétől a dobozig tart; ha a doboz a szél közelében van, a vonal nagyon rövid. Lehetőség: más kiindulópont (pl. a konténer címsora vagy közepe felől).
 - Nagy csoport (150+ doboz és 200+ vonal) húzása lassú (Safari: 14 képkocka/mp): olcsó témában minden kijelölt doboz és vonal képkockánként újrarajzolódik, a végpontfogantyúkkal együtt (drága témában már a húzási rétegben megy). Lehetőség: a csoport együtt mozgatása egy közös transzformációval minden témában; mérni.
 * Konténer ráhúzása kint lévő csomópontra: a konténer a dobozokat befogja, a csomópontokat nem – így maradjon?
-- A régebbi munkamenet-mentés maradéka az `editor.js`-ben (`checkpointState` – írja a `receiveCheckpoint`, de senki nem olvassa –, `checkpointBusy` – sosem állítódik): törölhető.
 - Modulverziók (`?v=`) kézi léptetése (szerkesztő, megtekintő és a modulimportok): automatizálható (a szerver adja a verziót).
-- `perf.py`: a téglalap-kijelölő lépés Alt nélkül fut (`ALT = ""`), így alapból nem kijelölést mér.
 - A `gestures.mjs`-ből kimaradt a „csomópont tartalmas konténerre ejtve a tartalma lesz” eset (Safariban kézi szkripttel ellenőrizve); pótolandó.
 
 

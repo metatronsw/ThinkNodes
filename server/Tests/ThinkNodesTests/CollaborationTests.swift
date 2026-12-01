@@ -386,3 +386,35 @@ import VaporTesting
     people = live.projectPeople("proj")
     #expect(people.guests == 0 && people.users.count == 1)
 }
+
+@Test func sheetRenameUpdatesLinksPointingToIt() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sheet-rename-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let password = UUID().uuidString
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    let project = try WorksheetPath(["proj"])
+    var main = try store.open(project, user: admin)
+    let other = try WorksheetPath(folder: ["proj"], sheet: "masik", main: false)
+    _ = try store.open(other, user: admin)
+    main.nodes = [
+        Idea(id: "rel", text: "Relatív", position: Point(x: 0, y: 0), link: NodeLink(kind: .sheet, target: "masik")),
+        Idea(id: "abs", text: "Abszolút", position: Point(x: 0, y: 100), link: NodeLink(kind: .sheet, target: "/proj/masik")),
+        Idea(id: "folder", text: "Mappa", position: Point(x: 0, y: 200), link: NodeLink(kind: .sheet, target: "/proj")),
+    ]
+    _ = try store.update(project, worksheet: main, user: admin)
+
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "admin", password: password, path: project.url)
+        let renamed = try await browser.sendRequest(.POST, "/api/document/" + other.url, headers: [
+            "Cookie": session.cookie, "X-CSRF-Token": session.csrf,
+        ]) { request in
+            try request.content.encode(DocumentAction(scope: "sheet", action: "rename", value: "Új lap"))
+        }
+        #expect(renamed.status == .ok && renamed.body.string.contains("uj_lap"))
+        let links = Dictionary(uniqueKeysWithValues: try store.load(project, user: admin).nodes.map { ($0.id, $0.link?.target ?? "") })
+        #expect(links == ["rel": "uj_lap", "abs": "/proj/uj_lap", "folder": "/proj"])
+    }
+}

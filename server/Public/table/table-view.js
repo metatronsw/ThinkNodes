@@ -54,14 +54,6 @@ export function tableWidth(doc, withHeader = false) {
   return width;
 }
 
-// Egy cella bal felső sarka a szerkesztő rácsán belül (az oszlopfejléc sora és a sorfejléc oszlopa után).
-export function gridOffset(doc, r, c) {
-  let top = defaultRowHeight, left = rowHeadWidth;
-  for (let row = 0; row < r; row++) top += rowHeight(doc, row);
-  for (let col = 0; col < c; col++) left += columnWidth(doc, col);
-  return {top, left};
-}
-
 function colgroup(h, doc, withHeader) {
   const cols = [];
   if (withHeader) cols.push(h("col", {style: {width: rowHeadWidth + "px"}}));

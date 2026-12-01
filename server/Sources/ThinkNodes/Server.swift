@@ -773,11 +773,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Csevegés projektenként (csak bejelentkezve): GET az előzmények, POST {text} új üzenet, POST {delete} törlés.
     // A dátumok ISO 8601 alakban mennek; az új / törölt üzenet a WebSocketen is megy a projekt szobáinak, és az
     // oldaltérképek csevegés-csatornáját is ébreszti.
-    func chatProject(_ req: Request) throws -> String {
+    @Sendable func chatProject(_ req: Request) throws -> String {
         guard let raw = req.parameters.get("project") else { throw Abort(.notFound) }
         return try store.sheetPath([raw]).parts[0]
     }
-    func announceChat<T: Encodable>(_ project: String, _ chat: T) throws {
+    @Sendable func announceChat<T: Encodable>(_ project: String, _ chat: T) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         live.broadcastChat(project: project, message: String(decoding: try encoder.encode(["chat": chat]), as: UTF8.self))
@@ -1307,6 +1307,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             if action.action == "rename", action.scope == "project", let result, result.parts[0] != path.parts[0] {
                 _ = updateFolderLinks(project: result.parts[0], from: [path.parts[0]], to: [result.parts[0]], identity: identity)
             }
+            // Lap átnevezése: a rá mutató laplinkek (`mappa/lapnév`) az új nevet kapják, mint a mappa átnevezésénél.
+            if action.action == "rename", let result, result.parts == path.parts, let old = path.sheet, let new = result.sheet, old != new {
+                let failed = updateFolderLinks(project: path.parts[0], from: path.parts + [old], to: path.parts + [new], identity: identity)
+                if !failed.isEmpty { req.logger.warning("Sheet rename: links not updated in \(failed)") }
+            }
             return result
         }
         return ["path": result?.url ?? ""]
@@ -1354,7 +1359,14 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 try await req.application.threadPool.runIfActive { try store.setProjectPicture(path.parts[0], file: name, user: user, unlocks: identity.unlocks) }
                 live.pages.publish(.structure, at: try WorksheetPath([path.parts[0]]))
             } else {
-                let moved = try await req.application.threadPool.runIfActive { try live.manage(path, operation: operation, user: user, unlocks: identity.unlocks) }
+                let moved = try await req.application.threadPool.runIfActive { () throws -> WorksheetPath? in
+                    let moved = try live.manage(path, operation: operation, user: user, unlocks: identity.unlocks)
+                    // A projekt átnevezése: a projekt abszolút laplinkjei (`/regi/...`) az új névre (mint az /api/document-nél).
+                    if form.action == "rename", let moved, moved.parts[0] != path.parts[0] {
+                        _ = updateFolderLinks(project: moved.parts[0], from: [path.parts[0]], to: [moved.parts[0]], identity: identity)
+                    }
+                    return moved
+                }
                 // Átnevezés után a projekt új címe (a mappa neve is változik).
                 if form.action == "rename", let moved { back = "/" + WorksheetPath.encodeSegment(moved.parts[0]) }
             }
@@ -2380,10 +2392,6 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, identity: Se
         (tree, log, social, labels, chat, picture, trash) = try await req.application.threadPool.runIfActive {
             let tree = try store.folderTree(folder, user: identity.user, unlocks: identity.unlocks)
             let labels = store.folderTitles(folder.parts)
-            // A mutatott lap rajzának méretaránya (a megtekintő keret magasságához; szkript nélkül is): a gyorsítótárból.
-            let wanted = req.query[String.self, at: "sheet"]?.precomposedStringWithCanonicalMapping
-            let shown = wanted.flatMap { name in tree.folders.lazy.flatMap(\.sheets).first { sheetRelative($0.path, to: folder) == name } }
-                ?? tree.listing.sheets.first { $0.path.isMain } ?? tree.listing.sheets.first
             // Közösségi előnézet csak belépés nélkül is olvasható (publikus) mappán: a mappa fő munkalapjának képével.
             let main = tree.listing.sheets.first { $0.path.isMain } ?? tree.listing.sheets.first
             let social: SocialMeta? = main.flatMap { item in

@@ -1456,7 +1456,6 @@ createApp({
       }
     }, {flush: "sync"});
     const preview = ref(null);
-    const checkpointState = ref({revision: 0, changed: false});
     const problem = ref("");
     const saving = ref(false);
     const generation = ref(0);
@@ -1476,12 +1475,6 @@ createApp({
     let heldEdge = null;
     const online = ref(false);
     let baseline;
-    let checkpointRevision;
-    function receiveCheckpoint(state) {
-      checkpointRevision = state.checkpointRevision;
-      checkpointState.value = {revision: state.revision, changed: state.checkpointChanged};
-    }
-    const checkpointBusy = ref(false);
     function discardDrafts(latest) {
       insertion.value = null;
       batch.value = null;
@@ -1799,7 +1792,6 @@ createApp({
         heldEdge = mine?.edge ?? null;
       }
       online.value = true;
-      receiveCheckpoint(state);
       // A dobozomat más vette át (tétlen voltam): a fogás és a szerkesztés megszűnik, értesítés.
       const lost = state.participants.find(p => p.mine)?.lost;
       if (lost && held.value === lost.node) {
@@ -1963,7 +1955,7 @@ createApp({
     }
 
     function replay(forward) {
-      if (gesture.value || !online.value || checkpointBusy.value) return;
+      if (gesture.value || !online.value) return;
       finishField();
       const source = forward ? redo : undo, destination = forward ? undo : redo;
       const entry = source.value.at(-1);
@@ -4346,7 +4338,7 @@ createApp({
       return (await checked(await fetch(versionEndpoint, {headers: {Accept: "application/json"}}))).json();
     }
     async function versionTask(task) {
-      if (!online.value || versionBusy.value || checkpointBusy.value || gesture.value) return;
+      if (!online.value || versionBusy.value || gesture.value) return;
       versionBusy.value = true;
       problem.value = "";
       try { await enqueue(async () => { await commit(); await task(); }); }

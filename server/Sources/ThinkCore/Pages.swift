@@ -32,7 +32,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=143"></script>
+                <script type="module" src="/editor.js?v=144"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -104,7 +104,6 @@ private func accountLink(_ user: User) -> String {
 
 package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, showBack: Bool = true) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
-    let base = editing ? "/edit/" : "/"
     // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (a szerkesztőben is:
     // docs/sitemap-plan.md). Az aktuális mappa / lap az oldaltérképen nem link; más nézetben (szerkesztő, Log, régi
     // lapoldal) a `here` címre visz: a mappa oldaltérképére, mint a szerkesztő bezárás (X) gombja.

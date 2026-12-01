@@ -359,7 +359,7 @@ extension WorksheetStore {
             let current = try read(url)
             var media = ctx.local.mediaFiles ?? [:]
             let archived = ctx.local.archivedFiles ?? [:]
-            var referenced = Set(current.nodes.compactMap { $0.file?.source == nil ? $0.file?.asset : nil }.map { media[$0] ?? $0 })
+            let referenced = Set(current.nodes.compactMap { $0.file?.source == nil ? $0.file?.asset : nil }.map { media[$0] ?? $0 })
             var updated = current
             let x = current.nodes.isEmpty ? 0 : min(99_000, current.nodes.map { $0.position.x - $0.width / 2 }.min()! + 160)
             var bottom = current.nodes.map { $0.position.y + $0.height / 2 }.max() ?? -140

@@ -394,9 +394,7 @@ package struct Idea: Codable, Equatable, Sendable {
     }
     package var isJunction: Bool { root == "junction" }
     package var isBox: Bool { root == "box" }
-    package var isContainer: Bool { isBox && container == true }
     package var isImage: Bool { root == "image" }
-    package var isAudio: Bool { root == "audio" }
     package var isTextFile: Bool { root == "text" }
     /// Struktúra-konténer forrása: .json vagy .swift szövegfájl-doboz (geometry.js isStructureFileNode).
     package var isStructureSource: Bool {

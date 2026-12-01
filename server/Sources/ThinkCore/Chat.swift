@@ -178,6 +178,21 @@ extension WorksheetStore {
         }
     }
 
+    /// A projekt átnevezése után (zár alatt hívva) a felhasználók említés-gyűjteményében a régi projektnév az újra cserélődik,
+    /// így az olvasatlan említések az átnevezett projektnél is látszanak.
+    func renameMentionedProject(from old: String, to new: String) {
+        let directory = root.appendingPathComponent(".mentions")
+        guard old != new, (try? rejectLink(directory)) != nil,
+              let names = try? files.contentsOfDirectory(atPath: directory.path) else { return }
+        for file in names where file.hasSuffix(".json") {
+            let user = String(file.dropLast(5))
+            let mentions = storedMentions(user)
+            guard mentions.contains(where: { $0.project == old }) else { continue }
+            let moved = mentions.map { $0.project == old ? StoredMention(id: $0.id, project: new, author: $0.author, time: $0.time, text: $0.text) : $0 }
+            try? saveMentions(moved, for: user)
+        }
+    }
+
     /// A projekt csevegése olvasva eddig az időpontig: a felhasználó gyűjteményéből kikerülnek a projekt eddigi említései.
     package func markChatRead(project: String, time: Date, user: User?, unlocks: Set<String> = []) throws {
         try lock.withLock {

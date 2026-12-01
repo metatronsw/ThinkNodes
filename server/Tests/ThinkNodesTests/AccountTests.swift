@@ -258,4 +258,9 @@ import VaporTesting
     try store.markChatRead(project: "proj", time: second.time, user: proba)
     #expect(store.unreadMentions(project: "proj", user: proba).isEmpty)
     #expect(store.unreadMentions(project: "proj", user: pro).count == 1)
+    // A projekt átnevezése után az említés az új néven is megvan.
+    let moved = try #require(try store.manage(project, operation: DocumentAction(scope: "project", action: "rename", value: "Új projekt"), user: admin, unlocks: []))
+    #expect(moved.parts[0] == "uj_projekt")
+    #expect(store.unreadMentions(project: "uj_projekt", user: pro).count == 1)
+    #expect(store.unreadMentions(project: "proj", user: pro).isEmpty)
 }

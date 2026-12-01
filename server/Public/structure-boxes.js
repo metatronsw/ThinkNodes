@@ -389,12 +389,7 @@ function stack(columns) {
   }
   return {slots, width: Math.max(0, x - gap), height: Math.max(0, ...columns.map(column => column.height))};
 }
-// Sorrendtartó oszlopokra bontás `count` oszlopra (oszloponként nagyjából egyenlő elemszám), illetve magasság szerint.
-const splitEven = (children, count) => {
-  const per = Math.ceil(children.length / count), groups = [];
-  for (let i = 0; i < children.length; i += per) groups.push(children.slice(i, i + per));
-  return groups;
-};
+// Sorrendtartó oszlopokra bontás magasság szerint.
 function splitByHeight(children) {
   const groups = [];
   let group = null, height = 0;
