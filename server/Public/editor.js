@@ -64,7 +64,7 @@ const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, g
   ...(() => { try { return JSON.parse(localStorage.getItem("tnPerf") || "{}"); } catch { return {}; } })(),
   ...(() => { try { return JSON.parse(new URLSearchParams(location.search).get("tnPerf") || "{}"); } catch { return {}; } })()};
 // Rajzoló: "dom" (alap, 2026-12-01 óta) – világkonténer, dobozonként külön elem, a vonalak külön SVG-rétegekben;
-// "svg" – egy nagy vászon-SVG (régi; a törlése előtt a Tests/Editor/gestures.mjs keretét át kell állítani).
+// "svg" – egy nagy vászon-SVG (régi; törölhető: TODO.md „Új rajzoló”).
 const domRenderer = perfOptions.renderer === "dom";
 // Élő weboldal a vásznon (docs/web-elo-ablak-plan.md): csak az új rajzolón. `tnPerf.webProbe`: mérőfelület a
 // próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép).

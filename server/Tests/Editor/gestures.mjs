@@ -17,9 +17,53 @@ runInThisContext(read("vue"));
 // A d3 szűkített csomagja (zoom, zoomIdentity, select, pointer): Public/lib/d3-zoom.js, deploy/d3-slim.sh.
 runInThisContext(readFileSync("Public/lib/d3-zoom.js", "utf8"));
 const {Vue, d3} = globalThis;
+// Ál-DOM. A Vue egyéni megjelenítője (lent) ebbe ír: az attribútumok és eseménykezelők a `props`-ban állnak. Az új
+// („dom”) rajzoló a saját elemeit közvetlenül is kezeli (a húzott doboz eleme, a világkonténer, a távoli dobozok
+// elrejtése), ezért az elem ismeri azt a keveset, amit a szerkesztő használ: beírt stílus (`style`, CSS-változókkal),
+// attribútumok írása, és egyszerű elemkeresés (`querySelector(All)`, `closest`, `matches`: címke, `.osztály`,
+// `[attr]` / `[attr="érték"]` összetett választó, vesszővel elválasztott lista; kombinátor nélkül).
+const classList = c => typeof c === "string" ? c.split(/\s+/).filter(Boolean) : Array.isArray(c) ? c.flatMap(classList) : c && typeof c === "object" ? Object.keys(c).filter(k => c[k]) : [];
+function compound(selector) {
+  const parts = selector.trim().match(/^[a-zA-Z*][\w-]*|\.[\w-]+|\[[^\]]+\]/g) ?? [];
+  return node => parts.every(part => {
+    if (part === "*") return true;
+    if (part[0] === ".") return classList(node.props?.class).includes(part.slice(1));
+    if (part[0] === "[") {
+      const [, name, value] = part.match(/^\[([\w:-]+)(?:=["']?([^"'\]]*)["']?)?\]$/) ?? [];
+      const actual = node.props?.[name];
+      return value === undefined ? actual !== undefined && actual !== null && actual !== false : String(actual) === value;
+    }
+    return node.tag === part;
+  });
+}
+const matcher = selector => { const tests = selector.split(",").map(compound); return node => !!node?.props && tests.some(test => test(node)); };
+function styleObject() {
+  const variables = new Map();
+  return {getPropertyValue: name => variables.get(name) ?? "", setProperty(name, value) { variables.set(name, String(value)); }, removeProperty(name) { variables.delete(name); }};
+}
 function element(tag, text) {
-  return Vue.markRaw({tag, text, children: [], props: {}, style: {}, clientWidth: 1200, clientHeight: 800,
-    querySelector() { return null; }, focus() {}, setPointerCapture() {},
+  return Vue.markRaw({tag, text, children: [], props: {}, style: styleObject(), clientWidth: 1200, clientHeight: 800,
+    focus() {}, blur() {}, scrollIntoView() {}, setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false, isConnected: true,
+    matches(selector) { return matcher(selector)(this); },
+    closest(selector) { const test = matcher(selector); for (let at = this; at; at = at.parent) if (test(at)) return at; return null; },
+    querySelectorAll(selector) {
+      const test = matcher(selector), found = [];
+      const visit = node => { for (const child of node.children) { if (test(child)) found.push(child); visit(child); } };
+      visit(this);
+      return found;
+    },
+    querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
+    setAttribute(name, value) { this.props[name] = String(value); },
+    getAttribute(name) { return this.props[name] ?? null; },
+    hasAttribute(name) { return this.props[name] !== undefined; },
+    removeAttribute(name) { delete this.props[name]; },
+    toggleAttribute(name, on = this.props[name] === undefined) { if (on) this.props[name] = ""; else delete this.props[name]; return on; },
+    get parentElement() { return this.parent ?? null; },
+    get dataset() { return this.datasetValue ?? new Proxy({}, {get: (_, key) => this.props["data-" + String(key).replace(/[A-Z]/g, c => "-" + c.toLowerCase())]}); },
+    set dataset(value) { this.datasetValue = value; },
+    // A távoli dobozok elrejtése (cullNodes) a doboz SVG-jének `viewBox`-át olvassa.
+    get viewBox() { const [x, y, width, height] = String(this.props.viewBox ?? "0 0 0 0").split(" ").map(Number); return {baseVal: {x, y, width, height}}; },
+    getBoundingClientRect: () => ({left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800, x: 0, y: 0}),
     // A tesztek eseménycéljai gyakran csak `closest`-tel bíró álobjektumok (a vászon egy pontja): ezeket a vászon
     // tartalmazza, a lebegő mezők (mezőgomb) viszont nem – azokon kívüli kattintásnak számítanak.
     contains(other) {
@@ -88,12 +132,14 @@ globalThis.window = {getSelection: () => ({rangeCount: 0, setBaseAndExtent() {}}
     select: () => ({call(fn, ...args) { fn(this, ...args); return this; }, on() { return this; }})}};
 globalThis.addEventListener = listen;
 globalThis.removeEventListener = unlisten;
-// Ezek az ellenőrzések a régi („svg”) rajzoló rajzfáján dolgoznak (egy vászon-SVG; az ál-DOM nem ismeri a világkonténer
-// elemkeresését és animációit). 2026-12-01 óta az új („dom”) rajzoló az alap: itt a régit kérjük, amíg a keret át nem áll
-// (TODO.md „Új rajzoló” – a régi rajzoló törlésének előfeltétele). A mozdulatok logikája a két rajzolónál közös.
-storage.set("tnPerf", JSON.stringify({renderer: "svg"}));
+// A szerkesztő az alapértelmezett, új („dom”) rajzolóval fut (2026-12-01-ig a keret a régi, egy vászon-SVG-s rajzfán
+// dolgozott). `TN_RENDERER=svg`: a régi rajzolóval – a rajzolófüggő segédek (committedView, paintOrder, handleAt) az újhoz
+// készültek, a régivel ezek ellenőrzései hibát adnak.
+if (process.env.TN_RENDERER) storage.set("tnPerf", JSON.stringify({renderer: process.env.TN_RENDERER}));
 globalThis.localStorage = window.localStorage;
 globalThis.NodeFilter = {SHOW_TEXT: 4};
+// Az új rajzoló az elemeit azonosító szerint keresi ki (`CSS.escape`); az ál-DOM-ban nincs elemkeresés.
+globalThis.CSS = {escape: value => String(value)};
 globalThis.ResizeObserver = class { observe() {} };
 globalThis.confirm = () => true;
 globalThis.getComputedStyle = () => ({lineHeight: "20px", fontSize: "14px", paddingTop: "0px", paddingBottom: "0px"});
@@ -112,7 +158,7 @@ globalThis.location = new URL("http://localhost/test");
 globalThis.WebSocket = window.WebSocket = class {
   constructor() { socket = this; }
 };
-let selectedNode, archiveNode;
+let selectedNode, archiveNode, holdSelect = null, denySelect = false;
 let writes = 0;
 const attachmentUploads = [];
 let svgUpload;
@@ -146,7 +192,12 @@ globalThis.fetch = async (url, options) => {
   if (url.includes("/presence/")) {
     const {action, node, since} = JSON.parse(options.body);
     if (since) return new Promise(resolve => { finishPoll = resolve; });
-    if (action === "select") selectedNode = node;
+    if (action === "select") {
+      // A foglalás válasza visszatartható (`holdSelect`) és megtagadható (`denySelect`): az azonnali húzás próbájához.
+      if (holdSelect) await holdSelect;
+      if (denySelect) return Response.json({reason: "Más már megfogta ezt a dobozt."}, {status: 409});
+      selectedNode = node;
+    }
     if (action === "checkpoint") checkpoint = structuredClone(sheet);
     if (action === "resign") {
       const revision = sheet.revision + 1;
@@ -184,7 +235,6 @@ function find(test, rootNode = root) {
 const prop = (key, value, scope) => find(n => n.props[key] === value, scope);
 const graphic = id => prop("data-node", id);
 // A saját kijelölés a doboz "own-selected" osztálya (világosabb, vastagabb keret); a glow a többi felhasználóé.
-const classList = c => typeof c === "string" ? c.split(/\s+/) : Array.isArray(c) ? c.flatMap(classList) : c && typeof c === "object" ? Object.keys(c).filter(k => c[k]) : [];
 const ownSelected = id => classList(graphic(id).props.class).includes("own-selected") && !prop("class", "selection-glow", graphic(id));
 const canvas = () => prop("aria-label", "Ötletvászon");
 const text = n => n.text ?? n.children.map(text).join("");
@@ -266,8 +316,8 @@ async function detachDrag(id, end, x, y, cancel = false) {
   toggle("Control", true); await tick();
   const handle = endpoint(id, end);
   assert.equal(handle.props.class, "wire-handle is-attached");
-  const [,cx,cy] = /translate\(([^ ]+) ([^)]+)\)/.exec(handle.props.transform);
-  await drag(handle, +cx, +cy, x, y, {ctrlKey: true}, cancel);
+  const [cx, cy] = handleAt(handle);
+  await drag(handle, cx, cy, x, y, {ctrlKey: true}, cancel);
   toggle("Control", false); await tick();
 }
 
@@ -325,10 +375,34 @@ const plainPress = {button: 0, type: "mousedown", target: {closest: () => null}}
 const rightPan = {...plainPress, button: 2};
 const touches = (coordinates) => ({preventDefault() {}, touches: coordinates.map(([clientX, clientY], identifier) =>
   ({identifier, clientX, clientY}))});
+// A rögzített nézet [x, y, k]. Új rajzoló: a világkonténer a rögzített nagyítást hordozza (`.world`: scale(k₀) …), a
+// rétege az eltolást és a mozdulat közbeni arányt (`.world-shift`: matrix(k / k₀, 0, 0, k / k₀, x, y)); editor.js placeWorld.
 const committedView = () => {
-  const g = find(n => n.tag === "g" && /^translate\([^)]*\) scale\(/.test(String(n.props?.transform ?? "")));
-  const [, x, y, k] = String(g.props.transform).match(/^translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/);
-  return [+(+x).toFixed(3), +(+y).toFixed(3), +(+k).toFixed(3)];
+  const world = find(n => classList(n.props.class).includes("world")), shift = world.parent;
+  // Az első nézetváltásig a világ nincs elhelyezve (a keret nagyítás-pótlása nem ad eseményt): ez az alapnézet.
+  if (!world.style.transform || !shift.style.transform) return [0, 0, 1];
+  const scale = Number(/^scale\(([-\d.e]+)\)/.exec(String(world.style.transform))[1]);
+  const numbers = /^matrix\(([^)]*)\)/.exec(String(shift.style.transform))[1].split(",").map(Number);
+  const ratio = numbers[0], x = numbers[4], y = numbers[5];
+  return [+x.toFixed(3), +y.toFixed(3), +(ratio * scale).toFixed(3)];
+};
+// Rétegsorrend az új rajzolón: a világkonténer közvetlen gyermekei sorban; a felső szint (`upper`: a vonalak felső
+// rétege, a Kiemelt dobozok, a fogantyúk) mindig a többi fölött áll, a húzott doboz (`data-lifted`) közéjük kerül
+// (app.css `.world > .upper`, `[data-lifted]`). Eredmény: összehasonlítható sorszám.
+const paintOrder = node => {
+  let top = node;
+  while (top.parent && !classList(top.parent.props.class).includes("world")) top = top.parent;
+  const level = classList(top.props.class).includes("upper") ? 2 : top.props["data-lifted"] !== undefined ? 1 : 0;
+  return level * 100000 + top.parent.children.indexOf(top);
+};
+// A fogantyú helye a munkalapon: az új rajzolón a fogantyú útja maga hordozza („M x y h.01”, transzform nélkül).
+const handleAt = handle => { const [, x, y] = /^M([-\d.e]+) ([-\d.e]+)/.exec(handle.props.d); return [+x, +y]; };
+// A doboz megjelenített helye „translate(x y)” alakban: a rajza a modell szerinti helyen áll, a húzás közbeni eltolást
+// az eleme (`.world-svg`) hordozza beírt transzformként (editor.js steadyLift / steadyTransform), a végén kerül a modellbe.
+const shownAt = id => {
+  const g = graphic(id), [, x, y] = /translate\(([^ ]+) ([^)]+)\)/.exec(g.props.transform);
+  const lifted = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/.exec(String(g.closest(".world-svg")?.style.transform ?? ""));
+  return "translate(" + (+x + (lifted ? +lifted[1] : 0)) + " " + (+y + (lifted ? +lifted[2] : 0)) + ")";
 };
 const contextMenuOpen = () => !!button("Objektum létrehozása");
 const rightAt = (x, y, extra = {}) => event(canvas(), x, y, {button: 2, target: {closest: () => null}, ...extra});
@@ -501,6 +575,63 @@ await step("Húzás és visszavonás", async () => {
   await save();
 });
 
+// Azonnali (optimista) húzás az új rajzolón (editor.js claimGesture): a doboz a szerver foglalásának megérkezése előtt
+// mozdul és kijelöltnek látszik; a húzás a végéig csak látvány (az elem beírt transzformja), a modellbe a foglalás után,
+// a felengedéskor kerül. A „mozgás” jelző a mozgó elemen van, nem a munkaterület gyökerén; a húzott doboz a rétegsorrendben
+// a helyén marad (`data-lifted`: z-index emeli).
+await step("Azonnali húzás a foglalás előtt", async () => {
+  const box = () => graphic("outside").closest(".world-svg");
+  const workspace = find(n => classList(n.props.class).includes("editor-workspace"));
+  const start = structuredClone(model("outside").position), order = paintOrder(graphic("outer"));
+  // A dobozok elemeinek sorrendje a világkonténerben (a mozgó vonalak külön rétege a húzás idejére jön létre).
+  const siblings = () => box().parent.children.filter(child => child.props["data-layer"] === "node-layer").map(child => find(n => n.props["data-node"], child)?.props["data-node"]);
+  const arranged = siblings().join(",");
+  let grant;
+  holdSelect = new Promise(resolve => { grant = resolve; });
+  graphic("outside").props.onPointerdown(event(graphic("outside"), start.x, start.y));
+  await tick();
+  assert.ok(classList(graphic("outside").props.class).includes("own-selected"), "a megfogott doboz a foglalás előtt is kijelöltnek látszik");
+  assert.notEqual(selectedNode, "outside", "a szerver még nem adta meg a foglalást");
+  canvas().props.onPointermove(event(canvas(), start.x + 40, start.y + 30)); await tick();
+  assert.equal(box().style.transform, "translate(40px, 30px)", "a doboz a foglalás előtt is mozdul");
+  assert.equal(box().props["data-lifted"], "", "a húzott elem z-index-szel emelkedik");
+  assert.equal(box().props["data-moving"], "", "a mozgás jelzője a mozgó elemen van");
+  assert.equal(workspace.props["data-moving"], undefined, "a munkaterület gyökerén nincs mozgás-jelző (teljes lapos stílusszámítás lenne)");
+  assert.equal(siblings().join(","), arranged, "a húzás nem rendezi át a dobozok elemeit");
+  assert.ok(paintOrder(graphic("outside")) > order, "a húzott doboz a nem kiemelt dobozok fölött áll");
+  assert.equal(graphic("outside").props.transform, "translate(" + start.x + " " + start.y + ")", "a doboz rajza a modell szerinti helyén marad");
+  assert.equal(shownAt("outside"), "translate(" + (start.x + 40) + " " + (start.y + 30) + ")");
+  const written = writes;
+  canvas().props.onPointerup(event(canvas(), start.x + 40, start.y + 30)); await tick();
+  assert.equal(writes, written, "a felengedés megvárja a foglalást: addig nincs mentés");
+  holdSelect = null; grant(); await save();
+  assert.equal(selectedNode, "outside");
+  assert.deepEqual(model("outside").position, {x: start.x + 40, y: start.y + 30}, "a foglalás után a doboz az új helyére kerül");
+  assert.ok(!box().style.transform && box().props["data-lifted"] === undefined && box().props["data-moving"] === undefined, "a végén az elem jelzői lekerülnek");
+  await press("Visszavonás"); await save();
+  assert.deepEqual(model("outside").position, start);
+
+  // Megtagadott foglalás (közben más fogta meg): a doboz visszaugrik, a lap nem változik.
+  toggle("Escape", true); await tick();
+  graphic("outer").props.onPointerdown(event(graphic("outer"), 0, 0)); await tick();
+  canvas().props.onPointerup(event(canvas(), 0, 0)); await save();
+  holdSelect = new Promise(resolve => { grant = resolve; });
+  denySelect = true;
+  const before = writes;
+  graphic("outside").props.onPointerdown(event(graphic("outside"), start.x, start.y)); await tick();
+  canvas().props.onPointermove(event(canvas(), start.x + 60, start.y + 10)); await tick();
+  assert.equal(box().style.transform, "translate(60px, 10px)");
+  holdSelect = null; grant(); await tick(); await tick();
+  assert.ok(!box().style.transform && box().props["data-lifted"] === undefined, "megtagadott foglalásnál a doboz visszaugrik");
+  assert.ok(!classList(graphic("outside").props.class).includes("own-selected"), "és nem látszik kijelöltnek");
+  canvas().props.onPointermove(event(canvas(), start.x + 90, start.y + 10)); await tick();
+  assert.ok(!box().style.transform, "a megtagadott húzás nem mozgat tovább");
+  canvas().props.onPointerup(event(canvas(), start.x + 90, start.y + 10)); await save();
+  denySelect = false;
+  assert.equal(writes, before, "a megtagadott húzás nem ment");
+  assert.deepEqual(model("outside").position, start);
+});
+
 await step("Másolás Alt-tal", async () => {
   // Duplicate connections and the box as one operation, and discard a cancelled drag.
   const sourceBeforeClone = structuredClone(model("outside"));
@@ -637,10 +768,10 @@ await step("Konténerek", async () => {
   await save();
   const innerWire = sheet.edges.find(e => e.source === "outer" && e.target.node === "child");
   assert.ok(innerWire, "an inward drag connects to the innermost box");
-  const orderedScene = graphic("outer").parent.children;
   const wireGraphic = prop("data-edge", innerWire.id);
-  assert.ok(orderedScene.indexOf(wireGraphic) > orderedScene.indexOf(graphic("inner")), "the wire paints over both containers");
-  assert.ok(orderedScene.indexOf(wireGraphic) > orderedScene.indexOf(graphic("child")), "the wire paints over the inner box too");
+  assert.ok(paintOrder(wireGraphic) > paintOrder(graphic("inner")), "the wire paints over both containers");
+  assert.ok(paintOrder(wireGraphic) > paintOrder(graphic("outer")), "the wire paints over both containers");
+  assert.ok(paintOrder(wireGraphic) > paintOrder(graphic("child")), "the wire paints over the inner box too");
   await press("Visszavonás"); await save();
   // A konténer a szövegének első sorát mutatja (a panel szövegmezője – és vele a Markdown-várakozás próbája – megszűnt).
   const renderedBody = () => prop("data-body-row", "", graphic("outer"));
@@ -694,7 +825,7 @@ await step("Konténerek", async () => {
   assert.equal(find(n => n.props.stroke !== undefined, shadow), undefined);
   assert.equal(text(button("Kiemelés")), "");
   assert.equal(prop("id", "elevated-box-shadow"), undefined);
-  assert.ok(graphic("outside").parent.children.indexOf(graphic("outside")) > graphic("outer").parent.children.indexOf(graphic("outer")));
+  assert.ok(paintOrder(graphic("outside")) > paintOrder(graphic("outer")));
   await drag(graphic("outside"), 180, 30, 300, 40); await save();
   assert.equal(model("outside").parent, undefined, "an elevated box cannot be dropped into a container");
   await press("Visszavonás"); await save();
@@ -749,9 +880,8 @@ await step("Vonalvégek és csomópontok", async () => {
   assert.ok(["circle", "path"].includes(free.tag));
   assert.ok(["all", "stroke"].includes(free.props["pointer-events"]));
   const attached = endpoint("one", "source");
-  const endpointLayer = attached.parent;
-  assert.ok(endpointLayer.parent.children.indexOf(endpointLayer) > endpointLayer.parent.children.indexOf(graphic("outside")));
-  const [, attachedX, attachedY] = /translate\(([^ ]+) ([^)]+)\)/.exec(attached.props.transform);
+  assert.ok(paintOrder(attached) > paintOrder(graphic("outside")), "a fogantyúk a dobozok fölött állnak");
+  const [attachedX, attachedY] = handleAt(attached);
   const anchor = model("outside");
   const dx = +attachedX - anchor.position.x, dy = +attachedY - anchor.position.y;
   const outward = Math.abs(dx) / anchor.width >= Math.abs(dy) / anchor.height
@@ -815,7 +945,7 @@ await step("Vonalvégek és csomópontok", async () => {
   {
     const free = endpoint("one", "target");
     assert.equal(free.props.class, "wire-handle", "free end");
-    const [, fx, fy] = /translate\(([^ ]+) ([^)]+)\)/.exec(free.props.transform);
+    const [fx, fy] = handleAt(free);
     const before = {edges: sheet.edges.length, nodes: sheet.nodes.length};
     toggle("Control", true); await tick();
     await drag(free, +fx, +fy, +fx + 120, +fy + 80, {ctrlKey: true});
@@ -866,7 +996,8 @@ await step("Vonalvégek és csomópontok", async () => {
   assert.deepEqual(sheet.edges.at(-1).target.point, {x: -510, y: -315});
   assert.equal(sheet.edges.at(-1).endArrow, true);
   const freeWire = find(n => n.tag === "g" && n.props["data-edge"] === sheet.edges.at(-1).id);
-  assert.ok(find(n => n.props.d === "M0 0L-1 -.5V.5Z" && n.props.transform.startsWith("translate(-510 -315)"),freeWire));
+  // A nyílhegy háromszöge a munkalap koordinátáiban, a csúcsával kezdve (editor.js arrowPath: transzform nélkül).
+  assert.ok(find(n => n.props.class === "wire-arrow" && String(n.props.d).startsWith("M-510.00 -315.00L"), freeWire));
   const freeShaft = find(n => n.props.class === "wire-line", freeWire);
   assert.equal(freeShaft.props["stroke-linecap"], "butt");
   const shaftEnd = freeShaft.props.d.split(" ").slice(-2).map(Number);

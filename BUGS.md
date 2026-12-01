@@ -9,7 +9,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Safari, új rajzoló (2026-12-01-től az alap), `safari-dom.py p300`: a futás végén (táblázatszerkesztés után) 9 vonal közepén a régi rajzolónál a vonal, az újnál egy doboz van felül; a régi kóddal is így volt (nem a húzás-javítástól), Chrome-ban nincs eltérés. Kivizsgálandó.
 - A húzás indulása a `p1000` lapon még ~100 ms (p300: ~40 ms): a maradék fő tétele a húzott doboz saját rétegének létrehozása (újrarétegezés, ~37 ms). Lehetőség: a réteg „előmelegítése” a lenyomás után (PERF.md „A húzás indulása”).
 - A `chrome-drag.mjs` / `chrome-hitch.mjs` „doboz húzása” forgatókönyve nem ellenőrzi, hogy a doboz tényleg elmozdult-e (a `p1000` első dobozai rögzített konténerben vannak): a korábbi `drag.box` számok megvizsgálandók.
-- A megtagadott foglalás utáni visszaugrás (optimista húzás) géppel nincs ellenőrizve (két böngésző kell hozzá, amelyek egyszerre fogják meg ugyanazt a dobozt).
++ A megtagadott foglalás utáni visszaugrás (optimista húzás) böngészőben, két résztvevővel nincs kipróbálva; a logikáját a `Tests/Editor/gestures.mjs` „Azonnali húzás a foglalás előtt” szakasza ellenőrzi (visszatartott és megtagadott foglalással).
 * Chrome-ban a .web oldal webbetűje a homokozóban nem töltődik be (CORS; a felhasználó döntése: marad CORS nélkül), Safariban igen. A pillanatkép és az előnézet viszont beágyazza a betűt, így Chrome-ban a kép betűje eltér az élő oldalétól.
 * A Chromium-előnézet ki van kapcsolva, de a kódja és a telepítése (`install.sh` `chromium-headless`, `daemon.sh` `THINKNODES_CHROMIUM`) megmaradt; ha végleg nem kell, külön engedéllyel törölhető.
 - A lapoldal élő megtekintőjében (`?viewer=live`) a horgonyos vonal a doboz széléhez fut (az exportban és a lap előnézeti képén a tárolt horgony-helyekhez).
