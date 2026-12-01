@@ -2,7 +2,8 @@
 // - postafiók (van `[data-log-total]` elem: a fejléc felhasználó-gombjának jelvénye, minden belépett oldalon): egy
 //   üzenetben jön minden projekt, ahol van új bejegyzés, és a szerver egyetlen projekt naplóját sem tölti be hozzá;
 // - mellette a `[data-log-badge="projekt"]` elemek (és a `watchLogProject`) projektjei, projektenként a változásszámmal.
-// A `[data-log-total]` elem a postafiók összegét mutatja. A szerver csak változáskor küld,
+// A `[data-log-total]` elem a postafiók összegét mutatja, hozzáadva az olvasatlan csevegés-említéseket (a szerver a
+// postafiókkal együtt küldi: {mentions: N}). A szerver csak változáskor küld,
 // nyugalomban nincs forgalom és nincs időzítő. Kapcsolatvesztéskor 1, 2, 4, 5 mp-es szünetekkel próbál újra (PERF.md 9.).
 // Más modul a `thinknodes-log-counts` eseményből (detail: Map projekt → {rev, unseen, direct}) olvashat, vagy a
 // `logCounts`-ból; a `watchLogProject` további projektet kér (pl. a Log oldal a sajátját).
@@ -10,6 +11,8 @@ export const logCounts = new Map();
 // A postafiók (minden projekt összesítve, a fejléc felhasználó-gombjának jelvénye): külön tárolva, a projektenkénti
 // értesítések (rev) mellett – a kettő egyszerre fut.
 const inboxCounts = new Map();
+// Olvasatlan csevegés-említések minden projektből (a fejléc jelvényébe számít bele).
+let mentionCount = 0;
 const extra = new Set();
 let socket = null, subscribed = "", retry = 0, timer = null;
 
@@ -37,12 +40,17 @@ function render() {
   for (const el of document.querySelectorAll("[data-log-badge]")) paint(el, logCounts.get(el.dataset.logBadge) ?? inboxCounts.get(el.dataset.logBadge));
   const total = {unseen: 0, direct: 0};
   for (const count of inboxCounts.values()) { total.unseen += count.unseen; total.direct += count.direct; }
-  // A fejléc felhasználó-gombjának piros jelvénye: az összes olvasatlan bejegyzés minden projektből (a súgóban, mennyi szól neki).
+  // A fejléc felhasználó-gombjának piros jelvénye: az összes olvasatlan Log-bejegyzés minden projektből és az olvasatlan
+  // csevegés-említések együtt (a súgóban külön-külön, és hogy a bejegyzésekből mennyi szól neki).
+  const sum = total.unseen + mentionCount;
+  const parts = [];
+  if (total.unseen) parts.push(`${total.unseen} olvasatlan bejegyzés a Logokban` + (total.direct ? ` (ebből ${total.direct} neked szól)` : ""));
+  if (mentionCount) parts.push(`${mentionCount} olvasatlan említés a csevegésekben`);
   for (const el of document.querySelectorAll("[data-log-total]")) {
-    const text = total.unseen ? (total.unseen > 99 ? "99+" : String(total.unseen)) : "";
+    const text = sum ? (sum > 99 ? "99+" : String(sum)) : "";
     if (el.textContent !== text) el.textContent = text;
     el.hidden = !text;
-    el.title = text ? `${total.unseen} olvasatlan bejegyzés a Logokban` + (total.direct ? `, ebből ${total.direct} neked szól` : "") : "";
+    el.title = parts.join(", ");
   }
   // A projektenkénti számok, ahol nincs: a postafiókéi (pl. a szerkesztő projekt-jelvényéhez).
   window.dispatchEvent(new CustomEvent("thinknodes-log-counts", {detail: new Map([...inboxCounts, ...logCounts])}));
@@ -67,6 +75,11 @@ function subscribe() {
   socket.addEventListener("message", event => {
     let notice;
     try { notice = JSON.parse(event.data); } catch { return; }
+    if (typeof notice?.mentions === "number") {
+      mentionCount = Math.max(0, notice.mentions);
+      render();
+      return;
+    }
     if (notice?.inbox && typeof notice.inbox === "object") {
       if (notice.full) inboxCounts.clear();
       for (const [project, count] of Object.entries(notice.inbox)) {

@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-01 – A fejléc jelvénye az említéseket is számolja
+
+- A fejléc felhasználó-gombjának piros jelvénye az olvasatlan Log-bejegyzések mellett az olvasatlan csevegés-említéseket (@név) is számolja, minden projektből, élőben; a súgóban külön-külön látszik a kettő.
+
 ## 2026-12-01 – Csak olvasható szerkesztő
 
 - **A vendég publikus projektben csak olvas**: nem szerkeszthet, nem tölthet fel fájlt és nem hozhat létre lapot (eddig mindezt megtehette). Szerkeszteni az admin és a projekt tagjai tudnak.

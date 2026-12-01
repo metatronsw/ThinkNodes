@@ -777,7 +777,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // oldaltérképek csevegés-csatornáját is ébreszti.
     @Sendable func chatProject(_ req: Request) throws -> String {
         guard let raw = req.parameters.get("project") else { throw Abort(.notFound) }
-        return try store.sheetPath([raw]).parts[0]
+        let path = try store.sheetPath([raw])
+        return path.parts[0]
     }
     @Sendable func announceChat<T: Encodable>(_ project: String, _ chat: T) throws {
         let encoder = JSONEncoder()

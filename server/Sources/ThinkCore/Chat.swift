@@ -141,6 +141,12 @@ extension WorksheetStore {
 
     private func saveMentions(_ mentions: [StoredMention], for user: String) throws {
         let url = mentionsURL(user)
+        // A jelvény frissítése a zár elengedése után (a figyelő a tárolót újra olvassa).
+        defer {
+            if let handler = mentionsChangedHandler.withLock({ $0 }) {
+                DispatchQueue.global(qos: .utility).async { handler(user) }
+            }
+        }
         if mentions.isEmpty {
             if files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
             return
@@ -213,6 +219,23 @@ extension WorksheetStore {
                   accessLocked(ctx, user: user, unlocks: unlocks).readable else { return [] }
             return mine.sorted { $0.time > $1.time }.map { ChatMessage(id: $0.id, author: $0.author, time: $0.time, text: $0.text) }
         }
+    }
+
+    /// Az olvasatlan említések száma a felhasználó által ma is olvasható projektekből (a fejléc piros jelvényéhez).
+    package func unreadMentionCount(user: User, unlocks: Set<String> = []) -> Int {
+        lock.withLock {
+            let byProject = Dictionary(grouping: storedMentions(user.name), by: \.project)
+            return byProject.reduce(0) { total, entry in
+                guard let ctx = try? context(WorksheetPath([entry.key])), accessLocked(ctx, user: user, unlocks: unlocks).readable else { return total }
+                return total + entry.value.count
+            }
+        }
+    }
+
+    /// Az említés-gyűjtemény változásának figyelője (a felhasználó neve; háttérszálon hívódik).
+    package var mentionsChanged: (@Sendable (String) -> Void)? {
+        get { mentionsChangedHandler.withLock { $0 } }
+        set { mentionsChangedHandler.withLock { $0 = newValue } }
     }
 
     /// Üzenet törlése: a szerzője vagy admin törölheti.

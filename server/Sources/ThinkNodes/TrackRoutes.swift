@@ -139,6 +139,11 @@ final class TrackLive: @unchecked Sendable {
         let full: Bool
     }
 
+    /// Az olvasatlan csevegés-említések száma (minden projektből) a fejléc jelvényéhez; a postafiókkal együtt megy.
+    private struct MentionNotice: Encodable {
+        let mentions: Int
+    }
+
     private struct Notice: Encodable {
         let project: String
         let rev: Int
@@ -161,6 +166,16 @@ final class TrackLive: @unchecked Sendable {
             .filter { !$0.isEmpty })
         inbox = TrackInbox(directory: store.dataRoot.appendingPathComponent(".log-inbox", isDirectory: true))
         track.onChange = { [weak self] change in self?.changed(change) }
+        store.mentionsChanged = { [weak self] user in self?.mentionsChanged(user) }
+    }
+
+    /// A felhasználó említés-gyűjteménye változott: a postafiókot figyelő lapjai megkapják az új számot.
+    private func mentionsChanged(_ name: String) {
+        let targets = lock.withLock { subscribers.values.filter { $0.inbox && $0.user == name } }
+        guard !targets.isEmpty, let user = try? store.user(named: name) else { return }
+        for subscriber in targets {
+            send(subscriber.socket, MentionNotice(mentions: store.unreadMentionCount(user: user, unlocks: subscriber.unlocks)))
+        }
     }
 
     /// Minden élő kapcsolat bontása (jog- vagy fiókváltozás után, docs/AUDIT.md K4): a lapok újracsatlakoznak, és a
@@ -281,7 +296,7 @@ final class TrackLive: @unchecked Sendable {
                 <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
                   <noscript>A naplóhoz JavaScript szükséges.</noscript>
                 </main>
-                <script type="module" src="/log.js?v=21"></script>
+                <script type="module" src="/log.js?v=22"></script>
                 """)
         }
 
@@ -415,8 +430,10 @@ final class TrackLive: @unchecked Sendable {
                     Task {
                         guard let entries = try? await req.application.threadPool.runIfActive({ self.inboxEntries(user: user, unlocks: identity.unlocks) })
                         else { return }
+                        let mentions = (try? await req.application.threadPool.runIfActive({ store.unreadMentionCount(user: user, unlocks: identity.unlocks) })) ?? 0
                         self.lock.withLock { self.subscribers[key]?.inbox = true }
                         self.send(socket, InboxNotice(inbox: entries, full: true))
+                        self.send(socket, MentionNotice(mentions: mentions))
                     }
                 }
                 guard !names.isEmpty else { return }

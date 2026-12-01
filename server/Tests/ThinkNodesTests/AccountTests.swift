@@ -264,3 +264,33 @@ import VaporTesting
     #expect(store.unreadMentions(project: "uj_projekt", user: pro).count == 1)
     #expect(store.unreadMentions(project: "proj", user: pro).isEmpty)
 }
+
+/// A fejléc jelvénye: az olvasatlan említések száma (csak a ma is olvasható projektekből), és a változásfigyelő az
+/// érintett felhasználóval hívódik (TrackLive ezzel küldi el az új számot).
+@Test func unreadMentionCountFeedsTheHeaderBadge() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mention-count-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    try store.setUser(name: "anna", role: .editor, passwordHash: "unused")
+    let admin = try #require(try store.user(named: "admin")), anna = try #require(try store.user(named: "anna"))
+    let changed = Locked<[String]>([])
+    store.mentionsChanged = { name in changed.withLock { $0.append(name) } }
+    for name in ["egy", "ketto"] {
+        let project = try WorksheetPath([name])
+        _ = try store.open(project, user: admin)
+        _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: "anna"), user: admin, unlocks: [])
+    }
+    let first = try store.postChat(project: "egy", text: "@anna nézd", user: admin)
+    _ = try store.postChat(project: "ketto", text: "@Anna ez is", user: admin)
+    _ = try store.postChat(project: "ketto", text: "és ez @anna", user: admin)
+    #expect(store.unreadMentionCount(user: anna) == 3)
+    // A projektből kikerülve (már nem olvashatja) az ottani említés nem számít.
+    _ = try store.manage(try WorksheetPath(["ketto"]), operation: DocumentAction(scope: "project", action: "revoke", value: "anna"), user: admin, unlocks: [])
+    #expect(store.unreadMentionCount(user: anna) == 1)
+    try store.markChatRead(project: "egy", time: first.time, user: anna)
+    #expect(store.unreadMentionCount(user: anna) == 0)
+    // A figyelő háttérszálon fut: rövid várakozás után mind a négy változás (3 új, 1 olvasás) megérkezett.
+    for _ in 0..<50 where changed.withLock({ $0.count }) < 4 { try await Task.sleep(nanoseconds: 20_000_000) }
+    #expect(changed.withLock { $0 } == ["anna", "anna", "anna", "anna"])
+}

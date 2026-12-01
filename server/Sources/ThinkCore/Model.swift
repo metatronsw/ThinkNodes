@@ -1063,6 +1063,8 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A szerkesztési szünetre várakozó bélyegképek (a lap címe → a lap és a tervezett idő; `scheduleThumbnail`).
     private let pendingThumbs = Locked<[String: (path: WorksheetPath, due: Date)]>([:])
     private let thumbnailMadeHandler = Locked<(@Sendable (WorksheetPath) -> Void)?>(nil)
+    /// A felhasználó említés-gyűjteménye megváltozott (Chat.swift `saveMentions`): a fejléc jelvényéhez (TrackLive).
+    let mentionsChangedHandler = Locked<(@Sendable (String) -> Void)?>(nil)
     private func thumbFailed(_ thumb: URL) -> Bool {
         failedThumbs.withLock { $0[thumb.path].map { Date().timeIntervalSince($0) < 600 } ?? false }
     }

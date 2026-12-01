@@ -126,7 +126,7 @@ A projekt gyökérmappájában (a projekttel együtt mozog, a projektlista nem l
 | `GET /api/track/<projekt>/search?q=…` (`&trash=true`) | a találatok azonosítói (cím, szöveg, hozzászólás; ékezet és kis-nagybetű nem számít; `#12` a sorszámra) |
 | `GET /api/track/<projekt>/tag/<címke>` | `{tag, tickets, boxes}` |
 | `POST /api/track/<projekt>` (`X-CSRF-Token`) | művelet (`TrackRequest`): `create`, `update`, `comment`, `editComment`, `deleteComment`, `react`, `trash`, `restore`, `purge`, `leave`, `seen`, `unread`, `readAll`, `groupSave`, `groupDelete` → `{rev, ticket, counts}` |
-| `WS /api/track-live` | első üzenet `{csrf, projects}` és / vagy `{csrf, inbox: true}`; utána projektenként `{project, rev, unseen, direct}`, illetve a postafiókból `{inbox: {projekt: {unseen, direct}}, full}`, csak változáskor |
+| `WS /api/track-live` | első üzenet `{csrf, projects}` és / vagy `{csrf, inbox: true}`; utána projektenként `{project, rev, unseen, direct}`, illetve a postafiókból `{inbox: {projekt: {unseen, direct}}, full}`, mellette az olvasatlan csevegés-említések száma `{mentions: N}` (a fejléc jelvényéhez), csak változáskor |
 
 Hibák: 401 (bejelentkezés), 403 (jog), 404, 422 (érvénytelen adat), 413 (túl nagy).
 

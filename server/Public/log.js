@@ -1,4 +1,4 @@
-import {logCounts, watchLogProject} from "./log-badge.js?v=3";
+import {logCounts, watchLogProject} from "./log-badge.js?v=4";
 import {sourceEditor} from "./source-editor.js";
 
 // Log oldal (/<projekt>/log, docs/THINKTRACK.md): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),

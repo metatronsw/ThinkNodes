@@ -97,7 +97,8 @@ private func accountLink(_ user: User) -> String {
     let name = "<span>\(escaped(user.name))</span>"
     if isTesterName(user.name) { return name }
     let avatar = avatarSymbol(user.avatar ?? 1, color: user.color ?? "currentColor", classes: "avatar-symbol account-avatar")
-    // Piros jelvény: az olvasatlan Log-bejegyzések száma minden projektből (log-badge.js postafiók; szkript nélkül nincs).
+    // Piros jelvény: az olvasatlan Log-bejegyzések és csevegés-említések száma minden projektből (log-badge.js postafiók;
+    // szkript nélkül nincs).
     let badge = "<b class=\"log-badge account-badge\" data-log-total hidden></b>"
     return "<a class=\"\(headerButtonClass) account-link\" href=\"/account\" title=\"Fiókom: olvasatlan üzenetek, avatar, szín, jelszó\" aria-label=\"Fiókom · \(escaped(user.name))\">\(avatar)\(name)\(badge)</a>"
 }
@@ -169,7 +170,7 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
     // A Log gombja nincs a fejlécben (a Log az oldaltérképről és a projektkártyák jelvényéről érhető el); az élő
     // számláló szkriptje (log-badge.js) marad, az frissíti a kártyák Log-jelvényét.
     let live = user != nil && csrf != nil
-    let logScript = live ? "<script type=\"module\" src=\"/log-badge.js?v=3\"></script>" : ""
+    let logScript = live ? "<script type=\"module\" src=\"/log-badge.js?v=4\"></script>" : ""
     // A szerkesztőben a vászonmenü (hamburger) gombjának helye már a szerver HTML-jében megvan (azonos ikonnal, inaktívan):
     // a szerkesztő betöltésekor így nem ugrik el a ThinkNodes gomb; amint a valódi gomb megjelenik, ez eltűnik (app.css).
     let menuPlaceholder = editing ? "<span class=\"\(headerButtonClass) sidebar-placeholder\" aria-hidden=\"true\">\(uiIcon("canvas-menu"))</span>" : ""

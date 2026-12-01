@@ -12,7 +12,6 @@ Jelölés – minden tétel ezzel kezdődik:
 + Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
 
 # Felhasználók
-- A fejléc piros jelvénye az olvasatlan Log-bejegyzések mellett az olvasatlan csevegés-említéseket is számolja (döntés: 2026-12-01; most csak a Log).
 * E-mail-cím tárolása a fiókhoz (jelszó-visszaállítás, értesítések) – GDPR-kérdések (adatkezelési tájékoztató, törlés, export), vagy helyette csak a Google-fiók (ma az admin köti a fiókhoz, a cím tárolódik). Megbeszélendő.
 - A Fiókom oldalról a saját fiók Google-összekötése / leválasztása (most csak az admin teheti).
 * Laplink bélyegképe: kell-e a szerkesztőben / megtekintőben is a bélyegkép (most ott a céllap teljes SVG-je töltődik)? Elég-e az 512 px nagy dobozokhoz?

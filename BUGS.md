@@ -26,7 +26,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Az admin oldal két sávja és a felhasználók új sorelrendezése Chrome-ban 1440 és 375 px-en szemmel ellenőrizve; tesztmódban (a saját fiók nincs a listában), így a letiltott saját Törlés gomb csak Swift-tesztben látszott.
 
 ### Fejléc és Fiókom (2026-11-30)
-- A fejléc piros jelvénye szkripttel jön (szkript nélkül nincs; az említések beszámítása a TODO-ban). A Fiókom projektblokkjai szkript nélkül is teljesek; projektenként legfeljebb 3 ticket és 3 említés látszik.
+- A fejléc piros jelvénye (olvasatlan Log-bejegyzések + csevegés-említések) szkripttel jön, szkript nélkül nincs. Chrome-ban géppel ellenőrizve csak említésekkel (élő növekedés, olvasáskor eltűnik); a Log-bejegyzésekkel együtt nem. A Fiókom projektblokkjai szkript nélkül is teljesek; projektenként legfeljebb 3 ticket és 3 említés látszik.
 - A Fiókom csak azokat a projekteket mutatja, ahol a felhasználó létrehozó vagy szerkesztő; az admin (ha nem tag) üres listát lát.
 - Csevegés-említés: az üzenet elküldésekor kerül a megemlített gyűjteményébe (`.mentions/<név>.json`), a projekt csevegésének megnyitásakor kerül ki. A projektszintű csevegés előtti (laponkénti) említések elvesztek; csoport (`@csoport`) említése nem számít.
 - Az oldaltérkép csevegés-szekciója a projekt legutóbbi 30 üzenetét mutatja; az üzenetek törlése és a „Logba” küldés csak a szerkesztő csevegőjéből érhető el.
