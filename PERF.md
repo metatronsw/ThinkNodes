@@ -60,7 +60,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 
 Ha egy eszköz hibát ad, vagy egy változat `[0 animáció]`-t, hiányzó elemet vagy gyanúsan 0%-ot jelez, előbb az eszközt kell javítani, csak utána szabad a számokban megbízni.
 
-**DOM-szerződés (a mérőeszközök ezt feltételezik; a rajzoló cseréjekor – `render-plan.md` 2. fázis – az új rajzolónak is tartania kell, különben a `recorder.js`-t kell hozzá igazítani):**
+**DOM-szerződés (a mérőeszközök ezt feltételezik; a rajzoló cseréjekor az új rajzolónak is tartania kell, különben a `recorder.js`-t kell hozzá igazítani):**
 
 | Elem | Mire használja a mérés |
 |---|---|
@@ -370,7 +370,7 @@ raszterezés); Safariban nincs mérve.
 
 ## Új rajzolás – alapmérés (2026-11-29, részleges)
 
-A `render-plan.md` 0. fázisának alapmérése a **régi rajzolóval** (`render-baseline` = `main` `c44aedc`; a `render-v2` ágon a rajzolás
+A rajzolási terv 0. fázisának alapmérése a **régi rajzolóval** (`render-baseline` = `main` `c44aedc`; a `render-v2` ágon a rajzolás
 változatlan), `bench-all.mjs baseline`. Gép: Intel i5-7600 (4 mag), 8 GB, macOS 13; Chrome 158, 1600 × 913-as lap, Retina (2×);
 release szerver tesztmódban, friss mérőadatok. **A mérés a felhasználó döntésére félbemaradt:** kész a `p300` (3 futás mediánja,
 24 húzásos pásztázás) és a `p1000` (2 futás, 12 húzás); a `p1000-glass` lapról csak a betöltés és az üresjárat; hiányzik a

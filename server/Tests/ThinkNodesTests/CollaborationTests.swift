@@ -159,7 +159,7 @@ import VaporTesting
         #expect(freshGuest.body.string.contains("href=\"/live-project\""))
         #expect(freshMember.body.string.contains("href=\"/live-project\""))
 
-        // A régi, élő lapoldal (`?viewer=live`; a lap címe magában a szerkesztőt nyitja: docs/sitemap-plan.md).
+        // A régi, élő lapoldal (`?viewer=live`; a lap címe magában a szerkesztőt nyitja).
         let childPage = try await get(browser, "/" + child.url + "?viewer=live")
         let html = childPage.body.string
         #expect(!html.contains("<h2>További munkalapok</h2>"))
@@ -179,7 +179,7 @@ import VaporTesting
     }
 }
 
-/// Publikus projektben a vendég olvas, de nem ír: sem mentés, sem új lap (docs/sitemap-plan.md 6/2).
+/// Publikus projektben a vendég olvas, de nem ír: sem mentés, sem új lap.
 @Test func publicGuestReadsButCannotEdit() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-guest-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
@@ -420,7 +420,7 @@ import VaporTesting
     }
 }
 
-/// Oldaltérkép 2. lépés (docs/sitemap-plan.md 6/2): publikus projektben a vendég a szerkesztőt csak olvasható módban kapja,
+/// Oldaltérkép 2. lépés: publikus projektben a vendég a szerkesztőt csak olvasható módban kapja,
 /// és a mentése elutasítódik; a tag szerkeszt.
 @Test func guestsOpenPublicSheetsReadOnly() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-readonly-\(UUID())")

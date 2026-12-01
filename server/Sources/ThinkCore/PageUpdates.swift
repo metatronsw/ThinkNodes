@@ -75,7 +75,7 @@ package final class PageUpdates: @unchecked Sendable {
     }
 
     /// A feliratkozás (`subscribe`) óta történt változásra vár, legfeljebb `timeout` mp-ig (a megtekintő keret hosszú,
-    /// visszatartott kérése: docs/sitemap-plan.md 4. pont).
+    /// visszatartott kérése).
     package func wait(_ subscription: Subscription, on loop: any EventLoop, timeout: Int64) async throws -> UUID {
         try await wait(subscription.id, since: subscription.version, on: loop, timeout: timeout)
     }

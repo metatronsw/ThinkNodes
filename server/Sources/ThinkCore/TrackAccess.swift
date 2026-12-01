@@ -55,7 +55,7 @@ extension WorksheetStore {
     }
 
     /// A projektek Log-csoportjainak neve (a zár alatt hívandó). Új fiók neve nem egyezhet velük, különben a címzés
-    /// kétértelmű lenne (docs/AUDIT.md A3).
+    /// kétértelmű lenne.
     func trackGroupNamesLocked() -> Set<String> {
         var names = Set<String>()
         let entries = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
@@ -68,7 +68,7 @@ extension WorksheetStore {
     }
 
     /// A projekt olvasható lapjain a címkét viselő dobozok (lapok sorrendjében). A lapok címkéi gyorsítótárban vannak a
-    /// fájl módosítási ideje szerint (docs/AUDIT.md A5): csak a változott lap olvasódik be újra; a jog lapról lapra.
+    /// fájl módosítási ideje szerint: csak a változott lap olvasódik be újra; a jog lapról lapra.
     package func taggedBoxes(_ project: String, tag: String, user: User?, unlocks: Set<String> = []) throws -> [TaggedBox] {
         guard let tag = TrackText.normalizedTag(tag) else { throw Abort(.badRequest) }
         let root = try WorksheetPath([project])

@@ -36,7 +36,7 @@ import {sourceEditor} from "./source-editor.js";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
-// Csak olvasható szerkesztő (docs/sitemap-plan.md 6/2): aki a lapot olvashatja, de nem szerkesztheti (vendég publikus
+// Csak olvasható szerkesztő: aki a lapot olvashatja, de nem szerkesztheti (vendég publikus
 // projektben, zárolt lap). Marad a nézet (pásztázás, nagyítás), a kijelölés, a linkek követése, a keresés, az előadás
 // követése és a csevegés; nincs húzás, átméretezés, szövegszerkesztés, létrehozás, törlés, beillesztés, mentés. A
 // szerver az író kéréseket ettől függetlenül elutasítja.
@@ -46,7 +46,7 @@ const readOnly = mount.dataset.readonly === "true";
 const readOnlyReason = mount.dataset.readonlyReason || "Ezt a lapot csak olvashatod.";
 // A lap mappájának címe (a mappa főlapjánál azonos a lapéval): ehhez viszonyulnak a relatív laplinkek és a saját fájlok.
 const folder = mount.dataset.folder ?? path;
-// A mappa oldaltérképe ezzel a lappal a megtekintőben: ide visz a bezárás (docs/sitemap-plan.md).
+// A mappa oldaltérképe ezzel a lappal a megtekintőben: ide visz a bezárás.
 const sitemapAddress = "/" + folder + (path.length > folder.length ? "?sheet=" + path.slice(folder.length + 1) : "");
 // A szerver újraindulása után új token jár (oldalfrissítés: watchPageUpdates); a kérések mindig az aktuálisat viszik.
 let {csrf} = mount.dataset;
@@ -62,7 +62,7 @@ if (new URLSearchParams(location.search).has("bench")) import("./bench-idle.js")
 const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, grid: "draw", layer: "wrapper", coalesce: true, pause: true, sharp: true, lift: true, overlay: "canvas", renderer: "svg", contentRest: "html",
   ...(() => { try { return JSON.parse(localStorage.getItem("tnPerf") || "{}"); } catch { return {}; } })(),
   ...(() => { try { return JSON.parse(new URLSearchParams(location.search).get("tnPerf") || "{}"); } catch { return {}; } })()};
-// Rajzoló (docs/render-plan.md 2. fázis): "svg" – egy nagy vászon-SVG (régi, alap); "dom" – világkonténer, dobozonként
+// Rajzoló: "svg" – egy nagy vászon-SVG (régi, alap); "dom" – világkonténer, dobozonként
 // külön elem, a vonalak külön SVG-rétegekben (új, kísérleti).
 const domRenderer = perfOptions.renderer === "dom";
 // Réteg transzformja újrarétegezés nélkül. A Chrome-ban a JS-ből írt `transform` – saját rétegen (will-change) is – a teljes
@@ -1225,7 +1225,7 @@ createApp({
       knownObstacles = found;
       return found;
     });
-    // Markdown forrásnézet (docs/markdown-motor-terv.md 2. lépés): a doboz szövege és a .md fájl színezett, egyenközű nyers
+    // Markdown forrásnézet: a doboz szövege és a .md fájl színezett, egyenközű nyers
     // szövegként jelenik meg; fiókhoz kötött beállítás (UserPreferences.markdownView), a munkalapot nem érinti.
     const markdownSource = ref(JSON.parse(mount.dataset.preferences || "{}").markdownView === "source");
     const nodeLayouts = new WeakMap();
@@ -2844,7 +2844,7 @@ createApp({
       if (isImage(node)) transfer(() => copyBox(node));
     }
 
-    // Új munkalap a lap mappájába (`Lapnev.thnode`, docs/files-plan.md).
+    // Új munkalap a lap mappájába (`Lapnev.thnode`).
     async function addSubworksheet() {
       menu.value = null;
       // A név bármi lehet (szóközzel is): a lap címe lesz; a fájlnevet a szerver képzi belőle (Server.swift createNamed).
@@ -2933,7 +2933,7 @@ createApp({
     }
 
     // Fájl- és .web-doboz törlése (közös elemek): alapból csak a doboz törlődik, a fájl a mappában marad
-    // (docs/files-plan.md 2. döntés); választható a lomtárba tétel is (ha más lap is használja: a többi doboz törlésével
+    // – választható a lomtárba tétel is (ha más lap is használja: a többi doboz törlésével
     // vagy üres dobozzá alakításával).
     function deleteObjects(ids, preserve, edges = new Set()) {
       const shared = [...ids].map(id => nodeMap.value.get(id)).filter(node => (node?.file && !isCommonFile(node.file)) || node?.link?.kind === "web");
@@ -4438,7 +4438,7 @@ createApp({
       ]);
     }
 
-    // Projektcsomag (docs/migration.md): a lap letöltése ZIP-ben, illetve csomag importálása allapként, laplinkes dobozzal.
+    // Projektcsomag: a lap letöltése ZIP-ben, illetve csomag importálása allapként, laplinkes dobozzal.
     const canManage = mount.dataset.manage === "true";
     // Csomag importálása allapként; a kész allapra laplinkes doboz mutat a megadott helyen.
     async function importPackageFile(file, position = worldAtCenter()) {
@@ -5033,7 +5033,7 @@ createApp({
       if (codeEdit.box) {
         // Doboz szövege: soronként egy blokk, a megjelenítéssel azonos tördelésben és helyen (editLabelLayout). A sorok
         // szövege összefűzve a teljes szöveg, így a karakterpozíciók a fájlszerkesztővel azonos módon számolhatók.
-        // Forrásnézet (docs/markdown-motor-terv.md): egyenközű betű, a markdown-jelek színezve, a szakaszok soronként vágva.
+        // Forrásnézet: egyenközű betű, a markdown-jelek színezve, a szakaszok soronként vágva.
         const node = nodeMap.value.get(codeEdit.id), text = codeEdit.text, el = codeEdit.el;
         if (!node) return;
         const made = editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source: true});
@@ -5192,7 +5192,7 @@ createApp({
     function renderTextEditor(node, text, box = false) {
       const stop = e => e.stopPropagation();
       const ext = box ? "md" : (node.file.filename ?? "").split(".").pop().toLowerCase();
-      // A doboz szövege és a .md fájl forrásnézetben szerkeszthető (docs/markdown-motor-terv.md, 1. lépés): egyenközű
+      // A doboz szövege és a .md fájl forrásnézetben szerkeszthető: egyenközű
       // betű, egyforma méret, a markdown-jelek és a kiemelt részek színezve (Public/highlight/markdown.js), balra zárva.
       const markdown = box || ext === "md" || ext === "markdown";
       const code = !box && node.type === "code", coloured = (code && supportsHighlight(ext)) || markdown;
@@ -6165,7 +6165,7 @@ createApp({
 
     // Fájlt tároló objektum (Rendering.swift fileBox): felül fájlnév, középen tartalom, alul megjegyzés.
     const fileNameSpace = 30, belowSpace = 400;
-    // Tartalmas doboz nyugalmi képe a szervertől (docs/render-plan.md 5. pont; perfOptions.contentRest = "img", alap:
+    // Tartalmas doboz nyugalmi képe a szervertől (perfOptions.contentRest = "img", alap:
     // "html"): a szöveg-, kód-, CSV-, táblázatfájl és a grafikon tartalma nyugalomban egyetlen kép (`/api/box-svg`, a
     // szerver ugyanazzal rajzolja, mint az exportot), élő HTML csak akkor, ha a dobozt valaki kijelölte vagy szerkeszti.
     // A kép címe a doboz tartalmi kulcsát viszi (a helye nélkül): változatlan doboznál a böngésző a tárolt képet mutatja.
@@ -6892,7 +6892,7 @@ createApp({
       },
     };
 
-    // --- "dom" rajzoló (docs/render-plan.md 4. pont) ---
+    // --- "dom" rajzoló ---
     // A világkonténer gyerekei a rétegsorrend szerint: minden doboz saját SVG-ben (NodeBox), a vonalak két SVG-rétegben
     // (adatvonalak a dobozok alatt, a többi a Kiemelt dobozok alatt), fölöttük a fogantyúk. Az elemek külön festési
     // egységek: egy doboz vagy vonal változása nem festeti újra a többit, a húzott doboz saját réteget kaphat, és a
@@ -8519,7 +8519,7 @@ createApp({
           renderSearch(),
           h(topRow ? window.Vue.Teleport : "div", topRow ? {to: topRow} : {}, [
           renderHeader(),
-          // Bezárás: a mappa oldaltérképe, ezzel a lappal a megtekintőben (docs/sitemap-plan.md).
+          // Bezárás: a mappa oldaltérképe, ezzel a lappal a megtekintőben.
           h("a", {class: [headerButtonClass, "worksheet-close"], href: sitemapAddress, title: "Szerkesztő bezárása: vissza az oldaltérképre", "aria-label": "Bezárás", onClick: switchToViewer}, [icon("close")]),
           readOnly ? null : headerButton(() => { finishField(); canvasPanelOpen.value = !canvasPanelOpen.value; }, {
             class: "sidebar-open sidebar-open-canvas",

@@ -175,7 +175,7 @@ import VaporTesting
     #expect(try store.saveVersion(project, user: owner, unlocks: []).number == 1)
     #expect(try !store.versions(project, user: owner, unlocks: []).changed)
 
-    // Mindkét fájl lomtárba kerül (kifejezett lomtárba tétel, docs/files-plan.md 2. döntés); a másodikra egyik mentés
+    // Mindkét fájl lomtárba kerül (kifejezett lomtárba tétel); a másodikra egyik mentés
     // sem hivatkozik.
     try store.trashTarget(of: "a", in: project, user: owner, unlocks: [])
     sheet.nodes = [Idea(id: "b", type: "text", file: CanvasFile(asset: gone, filename: "torlodik.txt"), position: Point(x: 0, y: 0))]

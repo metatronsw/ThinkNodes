@@ -57,7 +57,7 @@ public final class TrackStore: @unchecked Sendable {
             try state.loadIfNeeded()
             var ticket = try state.readTicket(id)
             TrackHistory.settle(&ticket) { _, last in now.timeIntervalSince(last) > TrackHistory.settleAfter }
-            // A függő (még nem végleges) változásokból csak a kérő sajátjai mennek ki (docs/AUDIT.md A7).
+            // A függő (még nem végleges) változásokból csak a kérő sajátjai mennek ki.
             let own = ticket.pending?.filter { $0.user == rights.user }
             ticket.pending = own?.isEmpty == false ? own : nil
             return ticket
@@ -279,7 +279,7 @@ final class ProjectState: @unchecked Sendable {
 
     // MARK: Betöltés
 
-    /// A `.log` almappái sem lehetnek hivatkozások (docs/AUDIT.md A2): az írás különben a mappán kívülre vezetne.
+    /// A `.log` almappái sem lehetnek hivatkozások: az írás különben a mappán kívülre vezetne.
     func checkDirectory(_ url: URL) throws {
         guard let attributes = try? files.attributesOfItem(atPath: url.path) else { return }
         guard attributes[.type] as? FileAttributeType == .typeDirectory else { throw TrackError.forbidden("A napló egyik mappája nem mappa.") }

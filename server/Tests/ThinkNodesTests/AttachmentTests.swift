@@ -101,7 +101,7 @@ import VaporTesting
     #expect(try store.load(side, user: editor).creator == editor.name)
 }
 
-/// A mappába kívülről tett fájl nem kerül magától a vászonra (docs/files-plan.md 4. döntés); dobozzal hivatkozva
+/// A mappába kívülről tett fájl nem kerül magától a vászonra; dobozzal hivatkozva
 /// átnevezhető, a doboz törlése nem viszi lomtárba (2. döntés), a kifejezett lomtárba tétel után visszavonással visszaáll.
 @Test func externalFilesAreListedRenamedTrashedAndRestored() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-external-" + UUID().uuidString)

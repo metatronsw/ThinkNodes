@@ -1,4 +1,4 @@
-// Egységes futtató valódi Chrome-ra (docs/render-plan.md 0. fázis): a forgatókönyveket sorban futtatja a mérőlapokon,
+// Egységes futtató valódi Chrome-ra: a forgatókönyveket sorban futtatja a mérőlapokon,
 // futásonként friss böngészővel, és a futások mediánját JSON-ba írja: .build/perf-results/CÍMKE-chrome.json.
 // Használat: node Tests/Perf/bench-all.mjs CÍMKE [?query]
 //   TN_RUNS=2            futások száma (medián; 2 futásnál a kisebb érték)

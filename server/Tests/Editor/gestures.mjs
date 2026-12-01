@@ -121,7 +121,7 @@ globalThis.fetch = async (url, options) => {
   if (url === "/api/worksheet-file/test?name=lap.thnode" && options?.method === "POST") {
     return Response.json({path: "test/lap"});
   }
-  // Új munkalap a lap mappájába (docs/files-plan.md): névvel, a fájlnevet a szerver képzi (Server.swift createNamed).
+  // Új munkalap a lap mappájába: névvel, a fájlnevet a szerver képzi (Server.swift createNamed).
   if (url === "/api/create/test" && options?.method === "POST" && JSON.parse(options.body).kind === "sheet" && JSON.parse(options.body).name === "jegyzet") {
     return Response.json({path: "test/jegyzet"});
   }

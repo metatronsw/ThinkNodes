@@ -1,4 +1,4 @@
-// Projektcsomag (docs/migration.md): letöltés ZIP-ben és importálás (új projektként vagy allapként).
+// Projektcsomag: letöltés ZIP-ben és importálás (új projektként vagy allapként).
 
 function el(tag, attributes = {}, children = []) {
   const node = document.createElement(tag);
@@ -285,7 +285,7 @@ export async function uploadInChunks(file, {target = null, csrf, signal, progres
   return finished.json();
 }
 
-/// ThinkNodes-csomag-e a ZIP (docs/migration.md): titkosított csomag (`thinknodes-encrypted.json`), vagy nyitott csomag,
+/// ThinkNodes-csomag-e a ZIP: titkosított csomag (`thinknodes-encrypted.json`), vagy nyitott csomag,
 /// amelynek gyökerében `Név/Név.thnode` van. Csak a ZIP tartalomjegyzékét olvassa (a fájl végéről), a tartalmat nem.
 export async function isPackageZip(blob) {
   try {

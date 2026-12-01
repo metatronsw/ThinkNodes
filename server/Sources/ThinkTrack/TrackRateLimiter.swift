@@ -1,6 +1,6 @@
 import Foundation
 
-/// Kérés-korlátozás felhasználónként (token-vödör, docs/AUDIT.md K2): `perMinute` ütem, legfeljebb `burst` egyszerre.
+/// Kérés-korlátozás felhasználónként (token-vödör): `perMinute` ütem, legfeljebb `burst` egyszerre.
 /// A vödör kulcsonként (pl. felhasználónév) a memóriában van; a teli vödrök időnként kikerülnek.
 public final class TrackRateLimiter: @unchecked Sendable {
     private let rate: Double

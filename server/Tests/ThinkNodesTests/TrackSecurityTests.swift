@@ -5,7 +5,7 @@ import VaporTesting
 @testable import ThinkNodes
 import ThinkTrack
 
-// A Log (ThinkTrack) biztonsági tesztjei a szerveren át (docs/AUDIT.md): hozzáférés projektjog szerint (privát,
+// A Log (ThinkTrack) biztonsági tesztjei a szerveren át: hozzáférés projektjog szerint (privát,
 // nyilvános, jelszavas), vendég, CSRF, útvonal-trükkök, méretkorlát, tárolt HTML, „Vissza” cím, WebSocket-eredet.
 
 /// Bejelentkezés jelszóval; a CSRF-token a Log oldalról (az a projekt minden olvasójának elérhető).

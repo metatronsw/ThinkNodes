@@ -229,7 +229,7 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
 }
 
 // A projekt Logja a csomaggal: a ticketek, a lomtár és a csoportok mennek; az index és az olvasottság nem; importkor csak
-// az érvényes ticketek maradnak (docs/AUDIT.md I2).
+// az érvényes ticketek maradnak.
 @Test func packageCarriesTheProjectLog() throws {
     let (store, root) = try makeStore()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -265,7 +265,7 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     #expect(snapshot.tickets.map(\.title) == ["Átvitt"] && snapshot.groups.map(\.name) == ["csapat"])
 }
 
-/// Több lap egy mappában, főlap-jelölés és lap nélküli almappa (csak fájlok): a csomag mindet viszi (docs/files-plan.md).
+/// Több lap egy mappában, főlap-jelölés és lap nélküli almappa (csak fájlok): a csomag mindet viszi.
 @Test func packageKeepsSheetsMainAndFileFolders() throws {
     let (store, root) = try makeStore()
     defer { try? FileManager.default.removeItem(at: root) }

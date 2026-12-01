@@ -249,7 +249,7 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .editor-canvas.drag-layer.active { visibility: visible; will-change: transform; }
 /* Tartalmas doboz nyugalmi képe a szervertől (editor.js restImage): a doboz területét kitöltő kép. */
 .node-rest { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
-/* "dom" rajzoló (editor.js canvasLayer; docs/render-plan.md 4. pont): a gyökér a látható terület, benne a mozdulat rétege
+/* "dom" rajzoló (editor.js canvasLayer): a gyökér a látható terület, benne a mozdulat rétege
    (csak eltolás és a mozdulat közbeni nagyítás: a grafikus kártya tolja) és a világkonténer (a rögzített nagyítás). A világ
    minden gyereke egy SVG a tartalma helyén és méretében (a viewBox a munkalap koordinátáit adja), amelyen a tartalma
    túllóghat: dobozonként, vonalrétegenként külön festési egység. */
@@ -1273,7 +1273,7 @@ body:has(#worksheet-view) .worksheet-nav .header-parent { order:1; }
 .box-edit-scroll::-webkit-scrollbar { display: none; }
 .node-box-input { margin: 0; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; }
 .box-edit-row { display: block; }
-/* Markdown forrásnézete (docs/markdown-motor-terv.md): egyenközű, egyforma betű, csak a szín jelöl (Public/highlight/markdown.js). */
+/* Markdown forrásnézete: egyenközű, egyforma betű, csak a szín jelöl (Public/highlight/markdown.js). */
 .md-source, .is-uppercase .node-plain.md-source { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; font-weight: 400; text-transform: none; }
 .md-source .hl-c { font-style: normal; }
 .md-source [class^="hl-"] { fill: currentColor; }
@@ -1751,7 +1751,7 @@ svg text { text-rendering: geometricPrecision; }
 /* Cetli: a táblázat a papír színén, sötét tintával. */
 .paper-sticky .node-note { background: transparent; }
 
-/* GitHub-nézet (.md fájldoboz, docs/markdown-motor-terv.md 3. lépés; Rendering.swift githubMarkdownHTML): a github-markdown-css
+/* GitHub-nézet (.md fájldoboz; Rendering.swift githubMarkdownHTML): a github-markdown-css
    (MIT) mintájára, a színek a doboz szövegszínéből keverve, így minden témában (világos, sötét, papír) olvasható. */
 .md-github { --md-line-color: color-mix(in srgb, currentColor 18%, transparent); --md-soft: color-mix(in srgb, currentColor 7%, transparent);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.5; overflow-wrap: break-word; }
@@ -2064,7 +2064,7 @@ svg text { text-rendering: geometricPrecision; }
 .editor-workspace[data-effects="terminal"]:is([data-still], [data-moving]) .editor-canvas .wire-peer-frame, .editor-workspace[data-effects="terminal"][data-still] .editor-canvas .selection-glow { animation: none; }
 @media (prefers-reduced-motion: reduce) { .editor-workspace[data-effects="terminal"] .editor-canvas :is(.selection-glow, .wire-peer-frame) { animation: none; } }
 
-/* ===== Oldaltérkép (Server.swift sitemapPage; docs/sitemap-plan.md) =====
+/* ===== Oldaltérkép (Server.swift sitemapPage) =====
    A mappa oldala: bal oldalon (kétharmad) az aktuális lap megtekintő módban, alatta a fa és a fájlok, jobb oldalon a
    csevegés, a Log és a Projekt beállítások,
    alul a letölthető fájlok és a beállítások. Szkript nélkül is teljes: a fa `<details>`, a megtekintő `<iframe>`. */

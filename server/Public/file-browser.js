@@ -197,7 +197,7 @@ export function openFileBrowser(path, csrf, {link = false} = {}) {
 }
 
 // Törlés közös elemnél. `others`: a többi lap, ahol használják ({title, count}); `local`: dobozok száma ezen a lapon.
-// Alapból csak a doboz törlődik, a fájl a mappában marad (docs/files-plan.md 2. döntés); a lomtárba tétel külön választás.
+// Alapból csak a doboz törlődik, a fájl a mappában marad; a lomtárba tétel külön választás.
 // Válasz: "keep" | "delete" | "unlink" | null (Mégse).
 export function chooseRemoval(names, others, local = 1) {
   return new Promise(resolve => {

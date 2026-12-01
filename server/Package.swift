@@ -35,7 +35,7 @@ let package = Package(
         .target(name: "ThinkHighlight"),
         // Napló / hibakövető: csak Foundation-függő, más rendszerbe is átvihető.
         .target(name: "ThinkTrack"),
-        // Rajzmag (docs/render-plan.md 6. pont): rajzmodell, témák, geometria, szöveg-elrendezés, SVG-rajzoló – Vapor nélkül,
+        // Rajzmag: rajzmodell, témák, geometria, szöveg-elrendezés, SVG-rajzoló – Vapor nélkül,
         // hogy a szerver és később a natív (iOS) kliens ugyanebből rajzoljon.
         .target(
             name: "ThinkRender",

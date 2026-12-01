@@ -12,7 +12,7 @@ package func escaped(_ value: String) -> String {
         .replacingOccurrences(of: "'", with: "&#39;")
 }
 
-/// GitHub-nézet (.md fájldoboz; docs/markdown-motor-terv.md 3. lépés): a GitHub saját motorja (cmark-gfm) a GFM-kiterjesztésekkel
+/// GitHub-nézet (.md fájldoboz): a GitHub saját motorja (cmark-gfm) a GFM-kiterjesztésekkel
 /// (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet, veszélyes HTML-címkék szűrése), a GitHub fájlnézetének
 /// szabályaival (a sima sortörés szóköz). Nyers HTML nem kerül át. Az ismert nyelvű kódblokk (json, css, js, swift, html,
 /// md) a saját színezőnkkel (ThinkHighlight) színeződik; a stílus: app.css `.md-github`.
@@ -565,7 +565,7 @@ package struct SourceLabel {
     package var labelHeight: Double
 }
 
-/// A doboz szövege forrásnézetben (docs/markdown-motor-terv.md 2. lépés; geometry.js sourceLabelLayout és editLabelLayout
+/// A doboz szövege forrásnézetben (geometry.js sourceLabelLayout és editLabelLayout
 /// `source` módja – pontosan egyezniük kell, a Tests/Fixtures/source-layout.json őrzi): egyenközű betű, balra zárva, a
 /// markdown-jelek színezve. Szavanként tördel, a túl hosszú szót betűnként; a körbefuttatás, a „Szöveg a dobozhoz”
 /// és a függőleges igazítás ugyanúgy hat, mint szerkesztéskor. `nil`: a doboz nem szöveges (előnézettel kitöltött link).
@@ -1407,7 +1407,7 @@ package final class RenderedTables: @unchecked Sendable {
 }
 
 /// Szövegfájl tartalmának HTML-je a vásznon: `.md` formázva, `code` egyenközű, `csv` táblázat, egyéb egyszerű szöveg.
-/// `markdownSource`: a `.md` forrásnézetben (színezett, egyenközű nyers szöveg; docs/markdown-motor-terv.md 2. lépés; kikapcsolva).
+/// `markdownSource`: a `.md` forrásnézetben (színezett, egyenközű nyers szöveg; kikapcsolva).
 package func fileTextHTML(_ node: Idea, text: String?, markdownSource: Bool = false) -> String {
     guard let text else { return "<p class=\"muted\">…</p>" }
     let preview = String(text.prefix(filePreviewLimit))

@@ -15,7 +15,7 @@ package struct UserPreferences: Content {
     /// A felhasználó színe (#rrggbb, kisbetűvel); csak az admin állítja. `nil` = automatikus (`SiteSettings.color(for:)`).
     package var color: String?
     package var theme: String?
-    /// A markdown-szövegek megjelenése a felhasználó saját szerkesztőjében (docs/markdown-motor-terv.md 2. lépés): `source` =
+    /// A markdown-szövegek megjelenése a felhasználó saját szerkesztőjében: `source` =
     /// forrásnézet (színezett, egyenközű nyers szöveg); `nil` = formázott. A megtekintő, az előnézet és a letöltött SVG
     /// mindig formázott; a munkalapot nem érinti.
     package var markdownView: String?
@@ -390,7 +390,7 @@ package final class WorksheetStore: @unchecked Sendable {
         try path.sheet ?? worksheetURL(path).deletingPathExtension().lastPathComponent
     }
 
-    /// URL-szegmensekből a lap (docs/files-plan.md „Címzés”): ha a teljes út mappa, annak főlapja; különben az utolsó
+    /// URL-szegmensekből a lap: ha a teljes út mappa, annak főlapja; különben az utolsó
     /// szegmens a szülőmappa `<név>.thnode` lapja. Nem létező célnál a mappa (feloldatlan) főlapja marad, a hívó a
     /// szokott módon 404-et ad.
     package func sheetPath(_ raw: [String]) throws -> WorksheetPath {
@@ -554,7 +554,7 @@ package final class WorksheetStore: @unchecked Sendable {
         let publicProject = projectRule.guestReadable == true && !anonymousBlocked
         let readable = admin || member || publicProject
         // A publikus projektet a vendég (belépés nélkül vagy vendégfiókkal) csak olvassa: a szerkesztő csak olvasható
-        // módban nyílik meg neki (docs/sitemap-plan.md 6/2). Írni csak az admin és a projekt tagja tud.
+        // módban nyílik meg neki. Írni csak az admin és a projekt tagja tud.
         let editable = admin || member
         // Jelszó csak a projekten van; az allapok és a .web prezentációk ezt öröklik.
         let protected = projectRule.passwordHash != nil
@@ -1234,7 +1234,7 @@ package final class WorksheetStore: @unchecked Sendable {
         return result
     }
 
-    /// Egy doboz önálló rajza (docs/render-plan.md 5. pont): a lap rajzolója csak ezzel a dobozzal (grafikonnál az
+    /// Egy doboz önálló rajza: a lap rajzolója csak ezzel a dobozzal (grafikonnál az
     /// adatforrásával és az adatvonalával), a doboz saját területére vágva, átlátszó háttérrel. A szerkesztő a tartalmas
     /// dobozok (táblázat, szöveg-, kód-, CSV-fájl, grafikon) nyugalmi képeként teszi ki; ugyanaz a rajz, mint az exportban.
     /// `tag`: a rajz tartalmi kulcsa (a doboz tulajdonságai, a fájl szövege, a megjelenés, a mód) – ETag és a
@@ -1762,7 +1762,7 @@ package final class WorksheetStore: @unchecked Sendable {
                     guard node.file?.source == nil, let ref = node.file?.asset, let name = renames[ref] else { continue }
                     updated.nodes[index].file?.filename = node.isImage ? (name as NSString).deletingPathExtension : name
                 }
-                // A doboz törlése a fájlt nem viszi lomtárba (docs/files-plan.md 2. döntés): a fájl a mappában marad, a
+                // A doboz törlése a fájlt nem viszi lomtárba: a fájl a mappában marad, a
                 // lomtárba tétel külön, kifejezett művelet (trashTarget).
                 if media != (metadata.mediaFiles ?? [:]) || archived != (metadata.archivedFiles ?? [:]) {
                     metadata.mediaFiles = media.isEmpty ? nil : media
@@ -1838,7 +1838,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 } else { editors.remove(name) }
                 next.rules[ctx.project]?.editors = editors.sorted()
             case "main":
-                // A lap legyen a mappája főlapja (a projekt beállításában, docs/files-plan.md).
+                // A lap legyen a mappája főlapja (a projekt beállításában).
                 let name = try sheetName(path)
                 var mains = next.rules[ctx.project]?.mainSheets ?? [:]
                 mains[path.parts.dropFirst().joined(separator: "/")] = name
@@ -2074,7 +2074,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Olvasáskor a doboz a tulajdonos mappa aktuális állapotát kapja (fájlnév, publikus jog; `resolvedFileNames`).
-    /// A mappába tett fájl nem kerül magától a vászonra (docs/files-plan.md 4. döntés): a mappa fájljai a lapoktól
+    /// A mappába tett fájl nem kerül magától a vászonra: a mappa fájljai a lapoktól
     /// függetlenek, egy mappában több lap is lehet.
     private func reconcile(context ctx: Context, url: URL, path: WorksheetPath) throws -> Worksheet {
         resolvedFileNames(try read(url), metadata: ctx.local, at: path, project: ctx.project)
@@ -2252,7 +2252,7 @@ package final class WorksheetStore: @unchecked Sendable {
     package func storeAttachment(_ bytes: Data, named name: String, at path: WorksheetPath, user: User?, unlocks: Set<String>, replaceText: Bool = false) throws -> String {
         try lock.withLock {
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
-            // Lap nélküli mappába is (mappalista, docs/files-plan.md): a jogot a mappa adja.
+            // Lap nélküli mappába is (mappalista): a jogot a mappa adja.
             let ctx = try context(path)
             let access = accessLocked(ctx, user: user, unlocks: unlocks)
             guard access.editable else { throw Abort(.forbidden, reason: access.editDenial(user: user) ?? "Nincs jogod fájlt feltölteni.") }

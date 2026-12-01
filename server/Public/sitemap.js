@@ -1,4 +1,4 @@
-// A mappa oldaltérképe (Server.swift sitemapPage; docs/sitemap-plan.md). Az oldal szkript nélkül is teljes: itt csak a
+// A mappa oldaltérképe (Server.swift sitemapPage). Az oldal szkript nélkül is teljes: itt csak a
 // fokozatos javítás van – a jobb oldali megtekintő keret (`<noscript><iframe>`) helyén sima kép, az oldal részei
 // változáskor teljes újratöltés nélkül cserélődnek, és a kártyák helyi menüje (cards.js).
 import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";

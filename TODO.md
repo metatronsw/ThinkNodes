@@ -3,7 +3,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
-# Oldaltérkép (server/docs/sitemap-plan.md)
+# Oldaltérkép
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
 - 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve. Maradék: a `passivePage` statikus ága és a `sheet-view.js` addig marad, amíg a megjegyzés oldala (`?note=`) használja – a megjegyzésoldal átírása után törölhető (engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
@@ -35,7 +35,7 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 
 
 # FILE KEZELÉS
-Több lap egy mappában, vászontól független fájlok (files ág, terv: server/docs/files-plan.md; minden szakasz kész 2026-11-29):
+Több lap egy mappában, vászontól független fájlok (files ág, minden szakasz kész 2026-11-29):
 - A mappa átnevezésekor a laplinkek frissülnek; a Log `@/lap#doboz` hivatkozásai és más projektek abszolút linkjei nem íródnak át, de a régi cím az átnevezési napló szerint az újra irányít (2026-12-01), amíg ugyanilyen nevű új elem nem jön létre.
 - A streamelt feltöltés (12 MiB fölött) nem folytatható megszakadás után; a félbemaradt `.upload-*` ideiglenes fájl csak hibánál törlődik (szerverösszeomlásnál a mappában marad, rejtetten).
 + Safariban és Chrome-ban szemmel: a közvetlen címen megnyitott PDF, kép, videó és szövegfájl.
@@ -47,7 +47,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Kipróbálni két szerkesztővel: törlés („lomtárba, a többi doboz törlődik / üres lesz”) és .web átnevezés, miközben a másik lapot valaki szerkeszti (kijelölt dobozt kihagy, és szól).
 - Visszavonás lomtárba tétel után: a fájl visszaáll (2026-11-24), de a többi lapon a törölt / üres dobozzá alakított dobozok nem állnak vissza. Ehhez a lomtárba tételkor fel kellene jegyezni a többi lap érintett dobozait.
 - A pillangó ikon és az átnevezett fájlnév a többi lapon a következő betöltéskor frissül (a szerver olvasáskor adja); nyitott szerkesztőben azonnali frissítéshez értesítés kellene a többi lapnak.
-* .web élő ablak a dobozban (előnézet helyett futó oldal, átméretezés = ablakméretezés): tanulmány kész (server/docs/web-elo-ablak-tanulmany.md, 2026-11-26); a 9. pont kérdései döntésre várnak, utána Safari-prototípus és mérés.
+* .web élő ablak a dobozban (előnézet helyett futó oldal, átméretezés = ablakméretezés): tanulmány kész (server/docs/web-elo-ablak-plan.md, 2026-11-26); a 9. pont kérdései döntésre várnak, utána Safari-prototípus és mérés.
 
 
 # Kódszínezés (server/Sources/ThinkHighlight) és dobozon szerkesztés
@@ -148,7 +148,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Lehetőség: kezdési idő a linkből (`t=`, `start=`) a beágyazott lejátszónak is átadva; lejátszási lista (`list=`) támogatása (most csak a videó azonosítója megy át).
 
 
-# Markdown-motor (server/docs/markdown-motor-terv.md)
+# Markdown-motor
 - A .md GitHub-nézetének SVG-je (githubMarkdownSVG): a kép az alt szövegével jelenik meg, a kép maga nincs beágyazva.
 + A letöltött SVG GitHub-nézetét szemmel összevetni a szerkesztővel Safariban és librsvg-vel (főoldali .webp kártya).
 * GitHub-nézet a doboz saját szövegére is (most csak a .md fájldoboz); nagyobb munka, mert a doboz szövege SVG-sorokból áll.

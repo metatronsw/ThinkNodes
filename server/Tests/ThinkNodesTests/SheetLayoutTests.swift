@@ -3,7 +3,7 @@ import Testing
 import Vapor
 @testable import ThinkCore
 
-// Több lap egy mappában (docs/files-plan.md): címzés, főlap (projektbeállítás, különben a legrégebbi lap), lap
+// Több lap egy mappában: címzés, főlap (projektbeállítás, különben a legrégebbi lap), lap
 // átnevezése és törlése a mappa nélkül, laponkénti verzió és csevegés.
 
 private func makeStore() throws -> (WorksheetStore, URL) {

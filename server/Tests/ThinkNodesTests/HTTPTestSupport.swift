@@ -34,7 +34,7 @@ func login(_ browser: some TestingApplicationTester, name: String, password: Str
         editor = try await browser.sendRequest(.GET, location, headers: ["Cookie": signedInCookie])
     }
     if !canEdit {
-        // Aki a lapot olvashatja, de nem szerkesztheti, a csak olvasható szerkesztőt kapja (docs/sitemap-plan.md 6/2).
+        // Aki a lapot olvashatja, de nem szerkesztheti, a csak olvasható szerkesztőt kapja.
         #expect(editor.status == .ok)
         #expect(editor.body.string.contains("data-readonly=\"true\""))
         return (signedInCookie, try attribute("data-csrf=\"", in: editor.body.string))
@@ -78,7 +78,7 @@ func checkPreviewAndPreferences(_ browser: some TestingApplicationTester, path: 
     #expect(!page.body.string.contains("&quot;avatar&quot;:12"))
 }
 
-/// GET, amely a lap kanonikus címére irányítást követi (a mappacím `mappa/lapnév` alakra bővül, docs/files-plan.md);
+/// GET, amely a lap kanonikus címére irányítást követi (a mappacím `mappa/lapnév` alakra bővül);
 /// a többi átirányítást (pl. a belépésre) nem.
 func get(_ browser: some TestingApplicationTester, _ url: String, headers: HTTPHeaders = [:]) async throws -> TestingHTTPResponse {
     let response = try await browser.sendRequest(.GET, url, headers: headers)

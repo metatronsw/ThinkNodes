@@ -125,7 +125,7 @@ final class TrackLive: @unchecked Sendable {
         let user: String?
         let session: String?
         let unlocks: Set<String>
-        /// Az utolsó feldolgozott feliratkozás ideje (legfeljebb másodpercenként egy, docs/AUDIT.md K2) és a várakozó.
+        /// Az utolsó feldolgozott feliratkozás ideje (legfeljebb másodpercenként egy) és a várakozó.
         var subscribed = Date.distantPast
         var pending: (any Sendable)?
         var projects: [String: TrackAccess] = [:]
@@ -151,7 +151,7 @@ final class TrackLive: @unchecked Sendable {
         let direct: Int
     }
 
-    /// Kérés-korlátozás (docs/AUDIT.md K2): írás 30 / perc (10-es löket), saját állapot (látta, kilépés) 120 / perc.
+    /// Kérés-korlátozás: írás 30 / perc (10-es löket), saját állapot (látta, kilépés) 120 / perc.
     let writes = TrackRateLimiter(perMinute: 30, burst: 10)
     let personal = TrackRateLimiter(perMinute: 120, burst: 30)
 
@@ -178,7 +178,7 @@ final class TrackLive: @unchecked Sendable {
         }
     }
 
-    /// Minden élő kapcsolat bontása (jog- vagy fiókváltozás után, docs/AUDIT.md K4): a lapok újracsatlakoznak, és a
+    /// Minden élő kapcsolat bontása (jog- vagy fiókváltozás után): a lapok újracsatlakoznak, és a
     /// szerver a munkamenet szerint újra megállapítja, mit láthatnak.
     func dropConnections() {
         let sockets = lock.withLock { subscribers.values.map(\.socket) }
@@ -315,7 +315,7 @@ final class TrackLive: @unchecked Sendable {
             return try await run(req) {
                 var snapshot = try track.snapshot(access.project, rights: access.rights, since: since)
                 let settings = try store.settings()
-                // A tagok (és az adminok) neve, valamint a csoportok tagsága csak írási joggal megy ki (docs/AUDIT.md K1):
+                // A tagok (és az adminok) neve, valamint a csoportok tagsága csak írási joggal megy ki:
                 // nyilvános projekt olvasója, névtelen látogató ne derítse fel a fiókneveket.
                 let writer = access.rights.write && access.rights.user != nil
                 // A „neked szól” jelhez a kérő csoportjai kellenek (a teljes tagsággal számolva); a sorokba a tagok neve
@@ -401,7 +401,7 @@ final class TrackLive: @unchecked Sendable {
             }
             socket.onClose.whenComplete { [weak self] _ in self?.lock.withLock { _ = self?.subscribers.removeValue(forKey: key) } }
             struct Subscribe: Decodable { let csrf: String; let projects: [String]?; let inbox: Bool? }
-            /// Feliratkozás feldolgozása: legfeljebb másodpercenként egy és legfeljebb 50 projekt (docs/AUDIT.md K2). A túl
+            /// Feliratkozás feldolgozása: legfeljebb másodpercenként egy és legfeljebb 50 projekt. A túl
             /// sűrű üzenet nem vész el: a legutóbbi a másodperc leteltével kerül sorra.
             @Sendable func handle(_ message: Subscribe) {
                 let now = Date()

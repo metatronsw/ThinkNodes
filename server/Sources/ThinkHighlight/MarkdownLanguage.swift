@@ -1,4 +1,4 @@
-/// Markdown: a szerkesztő forrásnézete (docs/markdown-motor-terv.md, 1. lépés; böngészőbeli párja:
+/// Markdown: a szerkesztő forrásnézete (böngészőbeli párja:
 /// Public/highlight/markdown.js, ugyanazzal a felépítéssel és nevekkel). Soronként olvas, nem teljes CommonMark-elemzés:
 /// a tévedés legfeljebb rossz szín.
 ///

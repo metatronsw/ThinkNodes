@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Egységes futtató valódi Safarira (docs/render-plan.md 0. fázis): a perf.py forgatókönyveit, az összetett pásztázást
+"""Egységes futtató valódi Safarira: a perf.py forgatókönyveit, az összetett pásztázást
 (safari-pan.py) és az üresjárati CPU-mérést (safari-idle-wd.py) futtatja a mérőlapokon, és a futások mediánját JSON-ba
 írja: .build/perf-results/CÍMKE-safari.json (ugyanaz a forma, mint a bench-all.mjs kimenete; összevetés: compare.mjs).
 

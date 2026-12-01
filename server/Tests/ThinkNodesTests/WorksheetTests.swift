@@ -225,7 +225,7 @@ import VaporTesting
         #expect(map.body.string.contains("<strong>A munkalap bevezetője</strong>") && map.body.string.contains("sitemap-downloads"))
         // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
         #expect(map.body.string.contains("data-sitemap-files") && !map.body.string.contains("data-sitemap-settings"))
-        // A régi, statikus lapoldal (`?viewer=static`) megszűnt (docs/sitemap-plan.md 6/3): a mappa címén az oldaltérkép,
+        // A régi, statikus lapoldal (`?viewer=static`) megszűnt: a mappa címén az oldaltérkép,
         // a lap kifejezett címén a szerkesztő.
         let still = try await get(browser, "/\(path)?viewer=static")
         #expect(still.status == .ok && still.body.string.contains("id=\"sitemap\""))

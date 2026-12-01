@@ -4,7 +4,7 @@ import Foundation
 import ThinkTrack
 import Vapor
 
-// Projektcsomag: ZIP-export és -import (docs/migration.md).
+// Projektcsomag: ZIP-export és -import.
 //
 // Nyitott csomag: maga a laphierarchia (`Név/Név.thnode`, `.settings.json`, fájlok, `.web`, allapok), manifest nélkül.
 // Titkosított csomag: `thinknodes-encrypted.json` (nyitott fejléc) + `content.bin` (a nyitott ZIP, titkosítva).
@@ -528,7 +528,7 @@ extension WorksheetStore {
             for entry in try sortedContents(directory) {
                 let filename = entry.lastPathComponent
                 if filename == ".version" {
-                    // Laponként: `.version/<lap>/…` (docs/files-plan.md).
+                    // Laponként: `.version/<lap>/…`.
                     guard versions, isPlainDirectory(entry) else { continue }
                     for name in names {
                         let own = entry.appendingPathComponent(name)

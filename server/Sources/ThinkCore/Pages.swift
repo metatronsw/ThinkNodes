@@ -105,8 +105,8 @@ private func accountLink(_ user: User) -> String {
 
 package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, showBack: Bool = true) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
-    // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (a szerkesztőben is:
-    // docs/sitemap-plan.md). Az aktuális mappa / lap az oldaltérképen nem link; más nézetben (szerkesztő, Log, régi
+    // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (a szerkesztőben is).
+    // Az aktuális mappa / lap az oldaltérképen nem link; más nézetben (szerkesztő, Log, régi
     // lapoldal) a `here` címre visz: a mappa oldaltérképére, mint a szerkesztő bezárás (X) gombja.
     let crumb = parts.indices.map { i in
         // A gomb felirata a megjelenített név (`labels`: a mappák címe, a lap címe), hiányában a fizikai név.

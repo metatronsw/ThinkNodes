@@ -1,7 +1,7 @@
 import Foundation
 import Vapor
 
-// Mappaszintű címek (docs/files-plan.md 4. szakasz): a mappa fájljainak közvetlen címe (`/projekt/mappa/kep.png`) és a
+// Mappaszintű címek: a mappa fájljainak közvetlen címe (`/projekt/mappa/kep.png`) és a
 // mappalista (lap nélküli mappánál magától, egyébként `?list`). A fájl a lapoktól független: akkor is elérhető, ha
 // egyik lap vásznán sincs. Joga annak van, aki a projektet olvashatja (publikus projektben bárkinek); a külön publikussá
 // tett fájl (`publicFiles`) belépés és jelszó nélkül is letölthető.
@@ -44,7 +44,7 @@ package struct FolderListing: Sendable {
     package let files: [File]
 }
 
-/// A mappa részfája az oldaltérképhez (docs/sitemap-plan.md): a mappa listája és az olvasható almappák, rekurzívan.
+/// A mappa részfája az oldaltérképhez: a mappa listája és az olvasható almappák, rekurzívan.
 package struct FolderTree: Sendable {
     package let listing: FolderListing
     package let children: [FolderTree]

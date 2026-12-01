@@ -25,7 +25,7 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
     let name = try store.storeAttachment(Data("melléklet".utf8), named: "jegyzet.txt", at: project, user: admin, unlocks: [])
 
-    // Belépés nélküli webhely: a publikus projekt vendégként olvasható, de nem szerkeszthető (docs/sitemap-plan.md 6/2),
+    // Belépés nélküli webhely: a publikus projekt vendégként olvasható, de nem szerkeszthető,
     // a fájl publikussá tétele sem megy.
     let guestAccess = try store.access(project, sheet: sheet, user: nil)
     #expect(guestAccess.readable && !guestAccess.editable)
@@ -305,7 +305,7 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     #expect(utf8Prefix(of: url, characters: 100) == nil)
 }
 
-/// A kívülről bemásolt fájl nem kap magától dobozt (docs/files-plan.md 4. döntés), a mappa tartalmában látszik.
+/// A kívülről bemásolt fájl nem kap magától dobozt, a mappa tartalmában látszik.
 @Test func copiedFilesStayOffTheCanvas() throws {
     let (store, root) = try temporaryStore("reconcile")
     defer { try? FileManager.default.removeItem(at: root) }

@@ -5,7 +5,7 @@ import FoundationXML // Linuxon az XMLParser külön modulban van (macOS-en a Fo
 import ThinkTable
 import ThinkTrack
 
-// A rajzmodell (docs/render-plan.md 6. pont): a munkalap, a dobozok és a vonalak adatai, az útvonal és az érvényesítés –
+// A rajzmodell: a munkalap, a dobozok és a vonalak adatai, az útvonal és az érvényesítés –
 // Vapor nélkül, hogy a szerver és később a natív (iOS) kliens ugyanebből rajzoljon. A szerveroldali kiegészítések
 // (Content-megfelelés, a hibák HTTP-állapota) a ThinkCore-ban vannak (RenderBridge.swift).
 
@@ -719,7 +719,7 @@ private func validColor(_ value: String) -> Bool {
     }
 }
 
-/// Egy munkalap helye (docs/files-plan.md „Címzés”): a mappa (`parts`, a projekttel kezdve) és benne a lapfájl neve
+/// Egy munkalap helye: a mappa (`parts`, a projekttel kezdve) és benne a lapfájl neve
 /// kiterjesztés nélkül (`sheet`). Egy mappában több lap lehet. A lap címe (`url`) mindig `mappa/lapnév`, a főlapé is:
 /// állandó, a főlap váltása nem változtatja. A mappa címe csak a főlapra irányít (a projekt beállítása szerint, ennek
 /// hiányában a legrégebbi lap). Az `init(_:)` a mappa maga (`sheet == nil`, „a mappa főlapja”): a lapfájlt a tároló a

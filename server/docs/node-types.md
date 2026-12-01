@@ -198,7 +198,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   `Tests/Fixtures/highlight.json` őrzi), kilépéskor a szerver színezése váltja fel. A `.txt` és a `.md` ugyanebben az egyrétegű
   szerkesztőben szerkeszthető (a `.txt` színezés nélkül); külön szövegmező nincs.
   Nagy fájl (256 KB fölött) továbbra is külön ablakban szerkeszthető.
-- Markdown forrásnézete (2026-11-28, docs/markdown-motor-terv.md 1. lépés): a `.md` fájl és a doboz saját szövege
+- Markdown forrásnézete (2026-11-28): a `.md` fájl és a doboz saját szövege
   szerkesztéskor egyenközű betűvel, egyforma méretben, balra zárva, nagybetűsítés nélkül látszik; a jelölés nyersen
   marad, csak a szín jelöl (`markdown` nyelv: `Public/highlight/markdown.js`, `Sources/ThinkHighlight/MarkdownLanguage.swift`).
   Színek a kódszínezés kategóriáiból: halvány formázó jelek, címsor, lista- és idézetjel, kiemelt szöveg, kód, link

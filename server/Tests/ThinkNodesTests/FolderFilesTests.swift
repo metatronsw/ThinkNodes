@@ -4,7 +4,7 @@ import VaporTesting
 @testable import ThinkCore
 @testable import ThinkNodes
 
-// Közvetlen fájlcím és mappalista (docs/files-plan.md 4. szakasz).
+// Közvetlen fájlcím és mappalista.
 
 @Test func directFileURLFollowsProjectRights() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-direct-\(UUID().uuidString)")
@@ -52,7 +52,7 @@ import VaporTesting
             // A kifelé mutató utat már a Vapor elutasítja (403), a többit az útvonal (404).
             #expect([.notFound, .forbidden].contains(status), "\(path): \(status)")
         }
-        // A mappa címe a mappa oldaltérképe (docs/sitemap-plan.md), a fájlja a letölthető fájlok között.
+        // A mappa címe a mappa oldaltérképe, a fájlja a letölthető fájlok között.
         let sheet = try await get(browser, "/proj/al")
         #expect(sheet.status == .ok && sheet.body.string.contains("id=\"sitemap\""))
         #expect(sheet.body.string.contains("href=\"/proj/al/oldal.html\""))
@@ -87,7 +87,7 @@ import VaporTesting
         #expect(plain.body.string.contains("id=\"sitemap\"") && plain.body.string.contains("jegyzet.txt"))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/belso\""))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\""))
-        // A régi mappalista (`?list`) megszűnt: a mappa oldaltérképének Fájlok szekciójára irányít (docs/sitemap-plan.md 6/3).
+        // A régi mappalista (`?list`) megszűnt: a mappa oldaltérképének Fájlok szekciójára irányít.
         let plainList = try await get(browser, "/proj/fajlok?list")
         #expect(plainList.headers.first(name: .location) == "/proj/fajlok#sitemap-files")
         let listed = try await get(browser, "/proj/Masik?list")
@@ -257,7 +257,7 @@ import VaporTesting
     #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "x.bin", user: nil, unlocks: []) }
 }
 
-/// Állandó lapcím (docs/files-plan.md): a mappa címe a főlapra irányít; a mentés csak a lap kifejezett címére megy, így
+/// Állandó lapcím: a mappa címe a főlapra irányít; a mentés csak a lap kifejezett címére megy, így
 /// főlapváltás után a régi főlap szerkesztője nem írhatja felül az új főlapot (a BUGS.md adatvesztéses esete).
 @Test func stableSheetAddressesPreventOverwritesAfterMainChange() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-stable-\(UUID().uuidString)")
@@ -410,7 +410,7 @@ import VaporTesting
     }
 }
 
-/// Oldaltérkép 3. lépés (docs/sitemap-plan.md 6/3): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában,
+/// Oldaltérkép 3. lépés: a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában,
 /// szkript nélkül is (űrlapok, a szerver az oldaltérképre irányít vissza); a régi lapoldal a szerkesztőre irányít.
 @Test func sitemapManagesFolderFiles() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sitemap-files-\(UUID().uuidString)")

@@ -481,7 +481,7 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     #expect(try summary().reopened == true)
 }
 
-// MARK: - Biztonság (docs/AUDIT.md)
+// MARK: - Biztonság
 
 @Test func trackStripsInvisibleAndControlCharacters() throws {
     let store = TrackStore(flushDelay: 60), project = try temporaryProject()
@@ -514,7 +514,7 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     #expect(try TrackStore(flushDelay: 60).snapshot(project, rights: reader("bela")).tickets.map(\.id) == [ticket.id])
 }
 
-// MARK: - Biztonsági javítások (docs/AUDIT.md)
+// MARK: - Biztonsági javítások
 
 @Test func trackRateLimiterAllowsBurstThenRate() {
     let limiter = TrackRateLimiter(perMinute: 30, burst: 10)

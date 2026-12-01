@@ -1,5 +1,5 @@
 // Képi összevetés valódi Chrome-ban: ugyanaz a lap a régi ("svg") és az új ("dom") rajzolóval, azonos nézetben, álló
-// animációkkal; a két képernyőkép vászonterületének eltérése képpontonként (docs/render-plan.md 2/7).
+// animációkkal; a két képernyőkép vászonterületének eltérése képpontonként.
 // Használat: node Tests/Perf/chrome-visual.mjs [LAP ...]      (alapból: a tema-* lapok, p300, tabla)
 //   TN_SHOTS=MAPPA   a képernyőképek (LAP-svg.png, LAP-dom.png) ide mentve
 //   TN_A, TN_B       a két összevetett változat tnPerf-beállítása JSON-ként (alap: {"renderer":"svg"} és {"renderer":"dom"}),

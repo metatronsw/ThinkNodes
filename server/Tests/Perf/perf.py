@@ -260,7 +260,7 @@ def peers_idle(s):
     return frames
 
 def run(label, base, sheet, only, options=None, query=""):
-    """`query`: címparaméterek (pl. `?tnPerf={…}`: rajzoló és változat, docs/render-plan.md)."""
+    """`query`: címparaméterek (pl. `?tnPerf={…}`: rajzoló és változat)."""
     s = Safari()
     results = {"label": label, "sheet": sheet, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
     def step(name, fn, *args):

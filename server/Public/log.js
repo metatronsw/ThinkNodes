@@ -258,7 +258,7 @@ function linkify(text) {
   return out;
 }
 
-// GitHub-nézet (docs/markdown-motor-terv.md; Rendering.swift githubMarkdownHTML): a szerver kötegben adja a HTML-t (táblázat,
+// GitHub-nézet (Rendering.swift githubMarkdownHTML): a szerver kötegben adja a HTML-t (táblázat,
 // áthúzás, feladatlista, automatikus link, lábjegyzet, színezett kódblokk, nyers HTML nélkül), a sima sortörés új sor (mint a
 // GitHub hozzászólásaiban). A kész HTML a forrás szerint tárolódik; amíg nem érkezik meg (vagy ha a kérés nem sikerül), a
 // szöveg nyersen, a sortörésekkel látszik (más markdown-formázó nincs).

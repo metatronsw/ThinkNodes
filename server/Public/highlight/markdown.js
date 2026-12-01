@@ -5,7 +5,7 @@ import {javaScriptLanguage} from "./javascript.js";
 import {swiftLanguage} from "./swift.js";
 import {htmlLanguage} from "./html.js";
 
-// Markdown (MarkdownLanguage.swift): a szerkesztő forrásnézete (docs/markdown-motor-terv.md, 1. lépés). Soronként
+// Markdown (MarkdownLanguage.swift): a szerkesztő forrásnézete. Soronként
 // olvas, nem teljes CommonMark-elemzés: a tévedés legfeljebb rossz szín. A jelek ASCII-k, a döntések csak ASCII
 // egységeken születnek, így a szakaszok szövege a Swift-párral azonos.
 //

@@ -1,4 +1,4 @@
-// A markdown forrásnézete a vásznon (docs/markdown-motor-terv.md 2. lépés): a szerkesztő (Public/geometry.js
+// A markdown forrásnézete a vásznon: a szerkesztő (Public/geometry.js
 // sourceLabelLayout, editLabelLayout `source` módja, Public/highlight markdown nyelve) pontosan egyezzen a szerverével
 // (Rendering.swift sourceLabelLines). Az elvárt eredmény: Tests/Fixtures/source-layout.json – a Swift-teszt
 // (sourceLayoutMatchesSharedFixtures) ugyanezt ellenőrzi. Futtatás a server/ mappából, Node 22+. Újraírás: --write.

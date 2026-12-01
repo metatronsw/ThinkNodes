@@ -1,4 +1,4 @@
-// Markdown forrásszerkesztő HTML-oldalakra (a Log bejegyzései és hozzászólásai; docs/markdown-motor-terv.md): egyetlen
+// Markdown forrásszerkesztő HTML-oldalakra (a Log bejegyzései és hozzászólásai): egyetlen
 // réteg – maga a színezett szöveg szerkeszthető (`contenteditable`), nincs fölötte szövegmező. Egyenközű, egyforma betű,
 // a markdown-jelek színezve (Public/highlight/markdown.js), mint a vászon dobozainak szerkesztésekor (editor.js codeEdit).
 //

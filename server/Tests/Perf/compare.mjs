@@ -1,4 +1,4 @@
-// Két mérés összevetése (docs/render-plan.md 0. fázis): Markdown-táblázat lapok szerint (érték, változás %-ban).
+// Két mérés összevetése: Markdown-táblázat lapok szerint (érték, változás %-ban).
 // Használat: node Tests/Perf/compare.mjs RÉGI ÚJ [chrome|safari] [szűrő]
 //   pl. node Tests/Perf/compare.mjs baseline f2            (mindkét böngésző, ha van eredmény)
 //       node Tests/Perf/compare.mjs baseline f2 chrome pan (csak a `pan` kezdetű mutatók)

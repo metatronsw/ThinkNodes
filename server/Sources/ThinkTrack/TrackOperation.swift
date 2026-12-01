@@ -20,7 +20,7 @@ struct Operation {
 
     /// (a ticket a művelet után, saját állapot változott, közös állapot változott)
     func run() throws -> (Ticket?, Bool, Bool) {
-        // Az említés csak ismert névre (tag, csoport) számít (docs/AUDIT.md A4).
+        // Az említés csak ismert névre (tag, csoport) számít.
         state.known = members.union(state.groups.map(\.name))
         switch request.action {
         case "create": return try create()
@@ -341,7 +341,7 @@ struct Operation {
 
     /// A szöveg a vezérlőkarakterek (sortörés és tabulátor csak szövegben marad), az irányváltók (Trojan-Source jellegű
     /// megtévesztés) és a láthatatlan szóközök nélkül. Az emojikhoz kellő formázók (U+200C/D, címkekarakterek) maradnak
-    /// (docs/AUDIT.md I1).
+    ///.
     static func visible(_ raw: String, newlines: Bool) -> String {
         let removed: [ClosedRange<UInt32>] = [0x061C...0x061C, 0x180E...0x180E, 0x200B...0x200B, 0x200E...0x200F, 0x202A...0x202E,
                                               0x2060...0x2064, 0x2066...0x206F, 0xFEFF...0xFEFF, 0xFFF9...0xFFFB]

@@ -833,7 +833,7 @@ export function labelLayout(node, blocks = [], obstacles = []) {
 // - a markdown jelölés nyersen látszik, minden sor az alapméretben.
 // Eredmény: {size, labelWidth, labelHeight, top, rows: [{from, to, x, width, gap}]}; `top`: az első sor távolsága a
 // címketerület tetejétől, `x` / `width`: a sor helye a címketerületen belül, `gap`: a sor fölötti térköz.
-// `source`: forrásnézet (markdown-színezéssel szerkesztett doboz, docs/markdown-motor-terv.md): egyenközű betű, a
+// `source`: forrásnézet (markdown-színezéssel szerkesztett doboz): egyenközű betű, a
 // tárolt betűk (nagybetűsítés nélkül).
 export function editLabelLayout(node, text = "", obstacles = [], {source = false} = {}) {
   const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
@@ -940,7 +940,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
     rows: made.rows.map(({from, to, x, width, gap}) => ({from, to, x, width, gap}))};
 }
 
-// Markdown forrásnézet a vásznon (docs/markdown-motor-terv.md 2. lépés; Rendering.swift sourceLabelLines párja, egyezésüket a
+// Markdown forrásnézet a vásznon (Rendering.swift sourceLabelLines párja, egyezésüket a
 // Tests/Fixtures/source-layout.json őrzi): a szerkesztéskor látott sorok (editLabelLayout `source` módja) álló szövegként,
 // balra zárva, egyenközű betűvel; a sorok szakaszai a színezés fajtáját viszik (`kind`, a `hl-` osztály betűje).
 // `tokens`: a teljes szöveg színezési szakaszai (Public/highlight markdown nyelve). Ami nem fér ki, lemarad (`overflow`).

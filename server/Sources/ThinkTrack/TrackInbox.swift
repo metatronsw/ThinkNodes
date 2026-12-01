@@ -79,7 +79,7 @@ public final class TrackInbox: @unchecked Sendable {
 
     private func url(_ user: String) -> URL { directory.appendingPathComponent(user + ".json") }
 
-    /// A mappa nem lehet hivatkozás (docs/AUDIT.md A2).
+    /// A mappa nem lehet hivatkozás.
     private var directoryIsSafe: Bool {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: directory.path) else { return true }
         return attributes[.type] as? FileAttributeType == .typeDirectory

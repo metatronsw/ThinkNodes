@@ -1,7 +1,7 @@
 // Mérő-adatkönyvtár a szerkesztő teljesítményméréséhez.
 // Használat: node Tests/Perf/make-data.mjs [CÉLMAPPA]   (alapból: .build/perf-data)
 // Projektek: p300 és p1000 (dobozok + vonalak + fájldobozok), p1000-glass (a p1000 tartalma Liquid Glass témával),
-// tabla (egy nagy és egy közepes táblázat). A LiquidGlass lap kézzel kerül a mappába (docs/render-plan.md 11. pont).
+// tabla (egy nagy és egy közepes táblázat). A LiquidGlass lap kézzel kerül a mappába.
 import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {join, dirname} from "node:path";
 import {deflateSync, crc32} from "node:zlib";

@@ -683,7 +683,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // A lap oldaltérképes nézete: ide mutat a szkript nélküli látogató linkje és a bezárás.
         let viewAddress = "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)
         // Aki olvashatja, de nem szerkesztheti (vendég publikus projektben, zárolt lap): csak olvasható szerkesztő
-        // (docs/sitemap-plan.md 6/2; `data-readonly`). Az író végpontok a szerveren is szerkesztési jogot kérnek.
+        // (`data-readonly`). Az író végpontok a szerveren is szerkesztési jogot kérnek.
         let readOnly = !access.editable
         // Fejléc: a „Fel” a szülőmappába visz, csak almappában; a „Vissza” csak akkor, ha nem a lap mappájának
         // oldaltérképéről (és nem kívülről / közvetlenül) nyitották – különben ugyanoda vinne, mint a bezárás (X).
@@ -920,7 +920,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return try worksheetResponse(sheet)
     }
 
-    // Új munkalap egy meglévő mappában (`Lapnev.thnode`, docs/files-plan.md); a `**` a mappa címe.
+    // Új munkalap egy meglévő mappában (`Lapnev.thnode`); a `**` a mappa címe.
     // Új projekt, mappa vagy munkalap névvel (`{"kind": "project" | "folder" | "sheet", "name": "Bármilyen név"}`): a név a
     // lap címe, a mappa- és fájlnév a tisztított, kisbetűs, szóköz nélküli alakja, foglaltnál sorszámmal (createNamed).
     @Sendable func createNamed(_ req: Request) async throws -> [String: String] {
@@ -1001,7 +1001,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
     }
 
-    // Mappalista kezelése (docs/files-plan.md 4. szakasz): fájl átnevezése, lomtárba tétele, publikus joga; almappa
+    // Mappalista kezelése: fájl átnevezése, lomtárba tétele, publikus joga; almappa
     // átnevezése és lomtárba tétele. A `**` a mappa címe.
     app.post("api", "folder", "**") { req async throws -> [String: String] in
         struct Form: Content { let action: String; let name: String; let value: String? }
@@ -1355,7 +1355,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return result
     }
 
-    // Egy doboz önálló rajza (a tartalmas dobozok nyugalmi képe a szerkesztőben; docs/render-plan.md 5. pont): `?id=<doboz>`.
+    // Egy doboz önálló rajza (a tartalmas dobozok nyugalmi képe a szerkesztőben): `?id=<doboz>`.
     // Az ETag a rajz tartalmi kulcsa: változatlan doboznál 304; a szerkesztő a címbe is beleteszi a saját kulcsát (`v`).
     app.get("api", "box-svg", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
@@ -1570,7 +1570,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return ["path": file.url]
     }
 
-    // Projektcsomag (docs/migration.md): export, valamint import feltöltés → (jelszó) → jóváhagyás lépésekben.
+    // Projektcsomag: export, valamint import feltöltés → (jelszó) → jóváhagyás lépésekben.
     app.post("api", "package", "export", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
@@ -2098,7 +2098,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
     }
 
-    // A megtekintő keret (docs/sitemap-plan.md 4. pont): az oldaltérkép jobb oldala szkript nélkül. Ha a kérés a mostani
+    // A megtekintő keret: az oldaltérkép jobb oldala szkript nélkül. Ha a kérés a mostani
     // állapotot ismeri (`v`: a változáscsatorna állása, `rev`: a lap revíziója), a válasz a lap változásáig, legfeljebb
     // 50 mp-ig vár – szál nem áll, a kérés az eseményhurkon várakozik. Nyugalomban nézőnként 50 mp-enként egy kérés.
     app.get("view-frame", "**") { req async throws -> Response in
@@ -2134,7 +2134,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return result
         }
         let raw = req.url.path.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
-        // Lap, lap nélküli mappa (mappalista) vagy a mappa egy fájlja (közvetlen fájlcím; docs/files-plan.md).
+        // Lap, lap nélküli mappa (mappalista) vagy a mappa egy fájlja (közvetlen fájlcím).
         guard let location = try await req.application.threadPool.runIfActive({ store.locate(raw) }) else {
             if ["api", "export"].contains(raw.first?.lowercased() ?? "") { throw Abort(.notFound) }
             // Átnevezett lap / mappa / projekt régi címe, vagy az ASCII-névátállítás előtti cím: átirányítás az újra.
@@ -2144,7 +2144,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return missingPage(identity, updates: live.pages.subscribe(.index))
         }
         let listRequested = req.url.query?.split(separator: "&").contains { $0 == "list" || $0.hasPrefix("list=") } == true
-        // Címek (docs/sitemap-plan.md 2. pont): a mappa címe a mappa oldaltérképe; a lap címe a szerkesztőt nyitja. A régi
+        // Címek: a mappa címe a mappa oldaltérképe; a lap címe a szerkesztőt nyitja. A régi
         // mappalista (`?list`) és a régi lapoldal (`?viewer=live|static`, `?note=<doboz>`) megmaradt.
         let legacyView = req.query[String.self, at: "viewer"] != nil || req.query[String.self, at: "note"] != nil
         func sitemap(_ folder: WorksheetPath) async throws -> Response {
@@ -2156,7 +2156,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         switch location {
         case .file(let folder, let name):
             return try await folderFileResponse(req, folder: folder, name: name, identity: identity, store: store)
-        // A régi mappalista (`?list`) helyett a mappa oldaltérképének Fájlok szekciója (docs/sitemap-plan.md 6/3).
+        // A régi mappalista (`?list`) helyett a mappa oldaltérképének Fájlok szekciója.
         case .folder(let folder) where listRequested:
             return redirect("/" + folder.folderURL + "#sitemap-files")
         case .folder(let folder):
@@ -2194,7 +2194,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         } catch let error as any AbortError where error.status == .locked {
             return unlockPage(req, path: path, identity: identity, updates: live.pages.subscribe(.index))
         }
-        // A lap oldala alapból a szerver statikus előnézetét mutatja (docs/render-plan.md: a megtekintő félretéve);
+        // A lap oldala alapból a szerver statikus előnézetét mutatja (a megtekintő félretéve);
         // `?viewer=live`: a régi, élő megtekintő (viewer.js) – nem törlődött, de a rajzolás tervezésében nem szempont.
         let liveViewer = req.query[String.self, at: "viewer"] == "live"
         // Minden fájlművelet a thread poolon fut, nem az event loopon.
@@ -2339,7 +2339,7 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
     return nil
 }
 
-/// Közvetlen fájlcím (docs/files-plan.md 4. szakasz): a böngészőben megnyitható típus (kép, hang, videó, PDF, szöveg)
+/// Közvetlen fájlcím: a böngészőben megnyitható típus (kép, hang, videó, PDF, szöveg)
 /// a helyén nyílik meg, a többi letöltésként jön (`?download`: mindig letöltés). A fájl soha nem fut a ThinkNodes címén:
 /// a szöveg (a HTML is) `text/plain`, a többi elkülönített (sandbox) dokumentum, tartalomtípus-találgatás nélkül.
 private func folderFileResponse(_ req: Request, folder: WorksheetPath, name: String, identity: SessionInfo, store: WorksheetStore) async throws -> Response {
@@ -2456,7 +2456,7 @@ private func filesPage(project: String, title: String, tree: FolderTree, linked:
         """)
 }
 
-// MARK: Oldaltérkép (docs/sitemap-plan.md)
+// MARK: Oldaltérkép
 
 /// A rajzolás alapjának jele a képek `ETag`-jében (Themes.renderEpoch): új rajzoló vagy új témák után a böngésző újra
 /// letölti a rajzot; sima újraindítás után nem.
@@ -2569,7 +2569,7 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, identity: Se
                 for name in Set(shown.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } }) {
                     people[name] = .init(color: settings?.color(for: name) ?? "#888888", avatar: settings?.preferences?[name]?.avatar ?? 1)
                 }
-                // A csoportok tagsága csak annak megy ki, aki írhat (docs/AUDIT.md K1); a kérő saját csoportjai a „neked szól” jelhez kellenek.
+                // A csoportok tagsága csak annak megy ki, aki írhat; a kérő saját csoportjai a „neked szól” jelhez kellenek.
                 let writer = access.rights.write && access.rights.user != nil
                 let groups = snapshot.groups.map { group in
                     writer || (snapshot.me.map(group.members.contains) ?? false) ? group : TrackGroup(name: group.name, members: [])
@@ -3043,7 +3043,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         """, updates: updates, social: social)
 }
 
-/// A megtekintő keret dokumentuma (docs/sitemap-plan.md 4. pont): a lap képe és egy `refresh`, amely a keretet a következő
+/// A megtekintő keret dokumentuma: a lap képe és egy `refresh`, amely a keretet a következő
 /// (a szerver által a változásig visszatartott) kérésre viszi. Szkript nincs benne; a kép a szerkesztőre mutat.
 private func viewFrame(title: String, body: String, refresh: String?) -> Response {
     let result = Response(status: .ok, headers: [
@@ -3894,7 +3894,7 @@ private func accountInbox(store: WorksheetStore, track: TrackStore, user: User, 
             for person in Set(tickets.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } }) {
                 people[person] = .init(color: settings?.color(for: person) ?? "#888888", avatar: settings?.preferences?[person]?.avatar ?? 1)
             }
-            // A csoportok tagsága csak annak megy ki, aki írhat (docs/AUDIT.md K1); a saját csoportjai a „neked szól” jelhez kellenek.
+            // A csoportok tagsága csak annak megy ki, aki írhat; a saját csoportjai a „neked szól” jelhez kellenek.
             let writer = trackAccess.rights.write
             let groups = snapshot.groups.map { writer || $0.members.contains(me) ? $0 : TrackGroup(name: $0.name, members: []) }
             context = TrackRowContext(unseen: unseen, people: people, groups: groups, me: me,
