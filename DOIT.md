@@ -53,17 +53,12 @@ a fájl törölhető (engedéllyel).
   (`projects/panteszt`, `p100` lap: tökéletes). Hátra: élesítés után az éles szerveren megnézni; textúrás téma és
   vászonszínű dobozok (BUGS.md).
 
-### 2. KÖVETKEZŐ – pásztázás tartalmas lapon (felhasználói jelentés, 2026-12-01; kezdés előtt rákérdezni)
-- Élesben (1.7) a pásztázás jelentősen javult, de **textúrás témán, képekkel, .web dobozzal és átlátszó vászonszínű
-  dobozokkal még lassú / utánhúz** (sima lapon helyben tökéletes). A szerver válaszideje a pásztázást nem érinti
-  (mozdulat közben nincs kérés); az elején az érkező képek / előnézetek dekódolása számíthat.
-- Gyanúk: a rács kivágásai (`cutGridHoles`) és a textúra (`drawTexture`) – a rács vászoneleme ráhagyással mozog, de
-  a kivágások csoporthúzáskor képkockánként rajzolnak; az átlátszó dobozok maszkjai (`underMasks`); képek dekódolása a
-  kihagyott (`content-visibility`) dobozok előbukkanásakor; élő .web ablakok (Safariban közös szál). Kizárásos keresés
-  kapcsolókkal (`grid: "none"`, `webLive: false`, „Díszítő háttér kikapcsolása”), Safariban szemmel a felhasználóval.
-- Ugyanitt kis javítás: kikapcsolt rácsnál, textúra és kivágás nélkül a rács vászoneleme el is hagyható (most csak
-  a pontok maradnak el).
-- Utána: a régi rajzoló törlése (lent, 5. pont), majd a többi.
+### 2. Pásztázás tartalmas lapon – elkészült (2026-12-01), a felhasználó ellenőrzésére vár
+- .web: az élő oldalak a szerkesztő mozdulatai alatt megállnak (PERF.md „Élő weboldal pásztázás közben”); a rács
+  kikapcsolva nem rajzol; az előnézeti képek rács nélkül készülnek. Próbalapok helyben: `panteszt/weblap`,
+  `pan-media`, `pan-whiteboard`, `pan-glass` (a p300 tartalma három témával: képek, táblázat, CSV, szövegfájl, áttetsző
+  és vászonszínű dobozok). Géppel Safariban 56–60 fps; az utánhúzást a felhasználó nézi meg szemmel (BUGS.md).
+- KÖVETKEZŐ: a régi („svg”) rajzoló törlése (engedélyezve; lent, 5. pont), majd a többi.
 
 ### 3. Teljesítmény, 2. kör (a főoldal és az oldaltérkép nagy adatnál)
 - Mérőeszköz: `python3 server/Tests/Perf/make-structure.py <mappa> <bcrypt-hash>` (61 projekt, 1161 lap, 2610 fájl),

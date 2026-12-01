@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-01 – Pásztázás: háttérrács, élő weboldal, rács nélküli előnézetek
+
+- **Az élő weboldal megáll, amíg a szerkesztőben dolgozol:** pásztázás, nagyítás, dobozhúzás, lenyomott egérgomb, gépelés és a vászon fölött mozgó egér alatt az élő .web dobozok animációi szünetelnek, fél másodperc nyugalom után onnan folytatódnak. Az éppen használt (interaktív) ablak nem áll meg. Safariban egy animált oldal eddig a pásztázást is akasztotta. Kikapcsolható: `?tnPerf={"webFreeze":false}`.
+- **Az előnézeti képek rács nélkül készülnek** (bélyegkép, oldaltérkép, főoldali és lapelőnézet); a letöltött SVG-ben a téma rácsa megmarad. A meglévő előnézetek a szerver újraindítása után frissülnek.
+- **A háttérrács nem lassítja a pásztázást:** mozdulat közben a rács képe a nézettel együtt mozog, nem rajzolódik újra (új kapcsoló: `gridPad`); kikapcsolt rácsnál – textúra nélküli témában – a rács rétege nem is készül el.
+
 ## 2026-12-01 – Azonnali dobozhúzás, új rajzoló
 
 - **A doboz megfogáskor azonnal mozdul és kijelöltnek látszik:** eddig a húzás és a kijelölés megvárta a szerver válaszát (lassabb hálózaton érezhető késéssel). Ha a dobozt közben más fogta meg, a doboz visszaugrik a helyére.

@@ -2693,6 +2693,15 @@ createApp({
     function applyGrid(transform, redraw = true) {
       const element = gridElement.value;
       if (element?.getContext) {
+        // Kikapcsolt rács, textúra és kivágás nélkül: a vászonelemnek nincs háttértára, nem jelenik meg, és nem rajzol.
+        if (!redraw && gridDrawn?.empty) return;
+        if (!gridVisible.value && (plainBackground.value || !textureLayer("canvas"))) {
+          if (element.width || element.height) element.width = element.height = 0;
+          if (element.style) element.style.display = "none";
+          gridDrawn = {empty: true};
+          return;
+        }
+        if (gridDrawn?.empty && element.style) element.style.display = "";
         const {width, height} = size.value;
         const moved = !redraw && gridDrawn && gridDrawn.width === width && gridDrawn.height === height ? gridShift(transform) : null;
         if (moved) { steadyTransform(element, moved); return; }
@@ -4169,9 +4178,41 @@ createApp({
     // A vonalak animációi (SMIL) mozgás közben állnak: futó animáció mellett a vászonréteg minden képkockában újrafestődne,
     // pásztázás és nagyítás közben is. A szüneteltetés nem változtat stílust, így maga nem okoz megakadást.
     const animationPausers = new Set();
+    // Az élő weboldalak (LiveFrame) a mozdulat idejére megállnak (web-bridge.js `freeze`: animációk és képkocka-
+    // visszahívások), utána rövid nyugalom után folytatódnak. Safariban az oldal a szerkesztővel közös szálon fut: egy
+    // folyamatosan animált oldal mellett a pásztázás 12 képkocka / mp volt (PERF.md „Élő weboldal pásztázás közben”). Az
+    // interaktív (éppen használt) ablak nem áll meg. Kapcsoló: tnPerf.webFreeze = false.
+    const liveFreezers = new Set();
+    let liveFrozen = false, liveThaw = null;
+    function freezeLive(source, on) {
+      if (!webLiveEnabled || perfOptions.webFreeze === false) return;
+      if (on) liveFreezers.add(source); else liveFreezers.delete(source);
+      clearTimeout(liveThaw);
+      if (!liveFreezers.size) { liveThaw = setTimeout(() => { liveFrozen = false; for (const id of liveAwake.value) webFrames.send(id, "freeze", {on: false}); }, 500); return; }
+      if (liveFrozen || !liveAwake.value.size) return;
+      liveFrozen = true;
+      for (const id of liveAwake.value) if (id !== liveActive.value) webFrames.send(id, "freeze", {on: true});
+    }
+    // Már a lenyomáskor és a billentyűleütéskor megáll (nem csak az első mozdulatnál): a húzás indulása, a kijelölés és a
+    // gépelés se várjon az oldal képkockáira. Az interaktív ablakon belüli lenyomás nem jut ide (az iframe-é).
+    if (webLiveEnabled && perfOptions.webFreeze !== false && typeof window.addEventListener === "function") {
+      let keyThaw = null;
+      window.addEventListener("pointerdown", () => freezeLive("press", true), {capture: true, passive: true});
+      // A felengedés elveszhet (az interaktív ablak fölött az iframe kapja): az ablak fókuszvesztése is elenged.
+      for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, () => freezeLive("press", false), {capture: true, passive: true});
+      // A vászon fölött mozgó egér is megállít (a nyugalom után 400 ms-mal enged el): így a lenyomás pillanatában az oldal
+      // már áll – különben a lenyomás az oldal éppen futó (akár 80 ms-os) képkockáját várja ki.
+      let hoverThaw = null;
+      window.addEventListener("pointermove", event => {
+        if (!liveAwake.value.size || !event.target?.closest?.(".canvas-area")) return;
+        freezeLive("hover", true); clearTimeout(hoverThaw); hoverThaw = setTimeout(() => freezeLive("hover", false), 400);
+      }, {capture: true, passive: true});
+      window.addEventListener("keydown", () => { freezeLive("key", true); clearTimeout(keyThaw); keyThaw = setTimeout(() => freezeLive("key", false), 300); }, {capture: true, passive: true});
+    }
     function pauseAnimations(source, active) {
       if (!perfOptions.pause) return;
       if (active) animationPausers.add(source); else animationPausers.delete(source);
+      freezeLive("motion", animationPausers.size > 0);
       const svg = canvas.value;
       if (!svg?.pauseAnimations) return;
       if (animationPausers.size) svg.pauseAnimations(); else svg.unpauseAnimations();

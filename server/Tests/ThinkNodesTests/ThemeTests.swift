@@ -32,6 +32,8 @@ import VaporTesting
     #expect(dark.contains("#14273a") && light.contains("#14273a") && !light.contains("#f2f7fa"))
     #expect(dark.contains(#"points="-83.000,-40.000 83.000,-40.000 88.000,-35.000 "#))
     #expect(dark.contains(##"<pattern id="draft-grid" x="-12.000" y="-12.000" width="120.000" height="120.000""##))
+    // Az előnézeti képek (bélyegkép, oldaltérkép, főoldal) rács nélkül készülnek.
+    #expect(!boardSVG(reopened, mode: "dark", grid: false).contains("draft-grid"))
     #expect(dark.contains(##"M0 36.000 H120.000 M36.000 0 V120.000"##))
     #expect(dark.contains(##"M0 108.000 H120.000 M108.000 0 V120.000" stroke="#789bb0" stroke-opacity=".08""##))
     #expect(dark.contains(##"M0 12.000 H120.000 M12.000 0 V120.000" stroke="#789bb0" stroke-opacity=".22""##))

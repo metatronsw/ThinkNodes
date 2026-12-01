@@ -1711,9 +1711,9 @@ package func anchorBox(_ node: Idea, ratios: [Double]?) -> Idea {
 
 package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
               mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
-              fileText: (Idea) -> String? = { _ in nil }, anchors: WebAnchors = [:]) -> String {
+              fileText: (Idea) -> String? = { _ in nil }, anchors: WebAnchors = [:], grid: Bool = true) -> String {
     let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
-                                    frame: frame, aspect: aspect, fileText: fileText, anchors: anchors).svg
+                                    frame: frame, aspect: aspect, fileText: fileText, anchors: anchors, showGrid: grid).svg
     return noteBase == nil ? inlineIcons(svg) : svg
 }
 
@@ -1725,7 +1725,7 @@ package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: Str
 package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
                            frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
                            fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false,
-                           anchors: WebAnchors = [:]) -> (svg: String, tooltipNodes: [Idea]) {
+                           anchors: WebAnchors = [:], showGrid: Bool = true) -> (svg: String, tooltipNodes: [Idea]) {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
@@ -2190,7 +2190,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
     let liquid = graphics?.effects == "liquid"
     let glass = graphics?.glass == true
     let grid: String
-    switch graphics?.grid {
+    // `showGrid: false` (előnézeti képek, bélyegképek): nincs háttérrács – kis képen csak zaj, és a kép rajzolását lassítja.
+    switch showGrid ? graphics?.grid : "none" {
     case "drafting":
         let size = number(step * 5)
         func gridLine(_ index: Int) -> String {
@@ -2208,7 +2209,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         grid = """
             <pattern id="draft-grid" width="\(size)" height="\(size)" patternUnits="userSpaceOnUse"><path d="M \(size) 0 H 0 V \(size)" stroke="#789BB0" stroke-opacity=".22" fill="none"/></pattern>
             """
-    case _ where glass:
+    case _ where glass && showGrid:
         let halfStep = number(step / 2)
         let size = number(step)
         grid = """

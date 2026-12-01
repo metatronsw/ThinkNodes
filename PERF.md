@@ -163,6 +163,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
 | `webLive` | `true` | (`dom`) `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
 | `webLimit` | `3` | (`dom`) az egyszerre futó élő weboldalak száma (0–8); méréshez. |
+| `webFreeze` | `true` | (`dom`) `false`: az élő weboldalak a szerkesztő mozdulatai alatt sem állnak meg (régi). |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-live-probe.mjs`). |
 | `sharp` | `true` | `false`: 100% fölötti nagyításnál is megmarad az előre raszterizált réteg (gyorsabb mozdulatindítás, de a táblázat / CSV / szövegfájl életlen). |
 
@@ -719,3 +720,33 @@ Safariban a lemaradást csak szemmel lehet megítélni.
 területű canvas képkockánkénti újrarajzolása Safariban késleltetést ad, amit a képkockaidő nem mutat. Ugyanez a gyanú áll
 a rács kivágásaira (`cutGridHoles`) és a textúrára csoporthúzás közben, valamint a lézer / egérmutatók canvasára
 (`laser.invalidate` minden nézetmozdulatra – az csak akkor rajzol, ha van mit).
+
+## Élő weboldal pásztázás közben – 2026-12-01 (Safari: 13 képkocka / mp, erős utánhúzás)
+
+**Tünet (felhasználói jelentés):** .web megjelenítős lapon a pásztázás katasztrofálisan lassú, erős utánhúzással
+(`panteszt/weblap`: két élő doboz ugyanarra az oldalra, egy kép).
+
+**Ok:** Safariban az élő oldal a szerkesztővel közös szálon fut. A próbaoldalon egy végtelen CSS-animáció
+(`drift 46s infinite`) mozgat két elmosott SVG-csoportot (`feGaussianBlur stdDeviation="18"`): a Safari a szűrőt
+szoftveresen, minden képkockában újraszámolja (minta: `SVGFilter::apply` → `vBoxConvolve`, képkockánként ~75 ms). A lap
+**mozdulat nélkül is ~186% processzort** vitt (WebContent), a szerkesztő 13 képkockát kapott másodpercenként. Chrome-ban
+az oldal külön folyamatban fut, ott a pásztázás 60 fps volt.
+
+**Javítás:** a szerkesztő mozdulatai alatt az élő oldalak megállnak (`editor.js freezeLive` → `web-bridge.js freeze`): az
+időalapú animációk szünetelnek (`document.getAnimations()`; a görgetéshez kötöttek nem), a `requestAnimationFrame`
+visszahívásai várnak; 500 ms nyugalom után onnan folytatódnak. Megállít: a pásztázás / nagyítás / dobozmozdulat
+(`pauseAnimations`), a lenyomás (a felengedésig), a billentyűleütés (300 ms), és a vászon fölött mozgó egér (400 ms) –
+az utóbbi azért, hogy a lenyomás pillanatában az oldal már álljon. Az interaktív (éppen használt) ablak nem áll meg.
+
+**Mérés** (tájékoztató; Safari 18.6, `panteszt/weblap`, hat jobb gombos húzás, saját szkript: rAF + folyamatonkénti CPU):
+
+| Változat | fps | képkocka > 50 ms | WebContent CPU húzás közben |
+|---|---:|---:|---:|
+| megállítás nélkül (`webFreeze: false`) | 13,5 | 325 | 182% |
+| megállítással (alap) | 57,7 | 4–5 (mind a mozdulat előtt / az elengedés után) | 22% |
+| élő oldal nélkül (`webLive: false`) | 60 | 0 | 9% |
+
+**Ami marad:** nyugalomban az oldal ugyanúgy terhel (a felhasználó választása: animált oldal élőben; „Animációk
+leállítása” mellett nincs élő ablak) – amíg az egér nem mozdul a vászon fölött, a szerkesztő képkockái is lassúak (pl. más
+résztvevő mozgatásának követése). Az elengedés utáni első képkocka hosszú (~130 ms: az oldal újraindul). JS-időzítővel
+(`setInterval`) hajtott animációt és videót a megállítás nem érint.

@@ -1161,7 +1161,7 @@ package final class WorksheetStore: @unchecked Sendable {
             let texts = textContents(sheet, url: url, metadata: ctx.local, project: path)
             let anchors = webAnchorsLocked(sheet, at: path)
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
-            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect, fileText: { $0.file.flatMap { texts[$0.textKey] } }, anchors: anchors),
+            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect, fileText: { $0.file.flatMap { texts[$0.textKey] } }, anchors: anchors, grid: false),
                                      sheet: sheet, url: url, metadata: ctx.local, path: path, thumbs: links)
             try Data(svg.utf8).write(to: cache, options: .atomic)
             return (svg, [])

@@ -184,6 +184,33 @@
       ms: Math.round(performance.now() - began)};
   }
 
+  // --- Megállítás a szerkesztő mozdulatai alatt (`freeze`): Safariban az oldal a szerkesztővel közös szálon fut, egy
+  // folyamatosan animált oldal (pl. elmosott, mozgó SVG-háttér) a pásztázást és a húzást is akasztja. Megállítva az
+  // időalapú animációk szünetelnek (a görgetéshez kötöttek nem: azok maguktól állnak), a képkocka-visszahívások várnak;
+  // elengedéskor onnan folytatódnak. A visszahívások csomagolása a híd betöltésekor történik (az oldal szkriptjei előtt),
+  // megállítás nélkül csak továbbad.
+  const nativeFrame = window.requestAnimationFrame.bind(window), nativeCancel = window.cancelAnimationFrame.bind(window);
+  let frozen = false, heldID = 0;
+  const held = new Map(), paused = new Set();
+  window.requestAnimationFrame = callback => { if (!frozen) return nativeFrame(callback); held.set(--heldID, callback); return heldID; };
+  window.cancelAnimationFrame = id => { if (id < 0) held.delete(id); else nativeCancel(id); };
+  function freeze(on) {
+    if (on === frozen) return;
+    frozen = on;
+    if (on) {
+      for (const animation of document.getAnimations?.() ?? []) {
+        if (animation.playState !== "running" || (animation.timeline && !(animation.timeline instanceof DocumentTimeline))) continue;
+        try { animation.pause(); paused.add(animation); } catch {}
+      }
+      return;
+    }
+    for (const animation of paused) { try { if (animation.playState === "paused") animation.play(); } catch {} }
+    paused.clear();
+    const waiting = [...held.values()];
+    held.clear();
+    for (const callback of waiting) nativeFrame(callback);
+  }
+
   window.addEventListener("message", event => {
     if (event.source !== parent) return;
     const message = event.data;
@@ -199,6 +226,7 @@
       pick(point && Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null);
       return;
     }
+    if (message.type === "freeze") { freeze(message.on === true); return; }
     if (message.type === "reload") { location.reload(); return; }
     if (message.type === "goto") {
       // Aloldal: csak ugyanezen a szerveren, a .web-en belüli útvonal (a szülő is ellenőrzi); utána a görgetés.
