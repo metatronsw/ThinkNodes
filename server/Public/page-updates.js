@@ -29,7 +29,9 @@ export async function refreshPage() {
   return true;
 }
 
-export function watchPageUpdates(onChange) {
+// `quiet` (ms): a változás után ennyi csendet vár a frissítéssel (a közben érkező változások egybeolvadnak), de
+// legfeljebb `maxWait` ms-ig – szerkesztés közben így nem minden mentés hoz új oldalt.
+export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
   const meta = document.querySelector('meta[name="thinknodes-updates"]');
   if (!meta?.dataset?.id) return;
   manualRefresh = async () => {
@@ -65,9 +67,11 @@ export function watchPageUpdates(onChange) {
           const version = await response.text();
           failures = 0;
           if (!signal.aborted && version !== since) {
+            const latest = quiet > 0 ? await settle(version, signal) : version;
+            if (signal.aborted) return;
             await onChange(signal);
             if (signal.aborted) return;
-            since = version;
+            since = latest;
           }
         }
       } catch (error) {
@@ -76,6 +80,26 @@ export function watchPageUpdates(onChange) {
         continue;
       }
     }
+  }
+
+  // Csendre várás: újabb változás a `quiet` időn belül újraindítja, a `maxWait` lejártáig. Az utolsó látott változatot adja.
+  async function settle(version, signal) {
+    const deadline = Date.now() + maxWait;
+    while (!signal.aborted) {
+      const wait = Math.min(quiet, deadline - Date.now());
+      if (wait <= 0) break;
+      const poll = new AbortController(), stop = () => poll.abort();
+      signal.addEventListener("abort", stop, {once: true});
+      const timer = setTimeout(stop, wait);
+      try {
+        const response = await fetch("/api/page-changes/" + id + "?since=" + version, {cache: "no-store", signal: poll.signal});
+        const next = response.ok ? await response.text() : version;
+        if (next === version) break;
+        version = next;
+      } catch { break; }
+      finally { clearTimeout(timer); signal.removeEventListener("abort", stop); }
+    }
+    return version;
   }
 
   window.addEventListener("pagehide", () => controller?.abort());

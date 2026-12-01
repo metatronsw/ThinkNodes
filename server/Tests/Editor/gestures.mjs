@@ -114,7 +114,6 @@ let svgUpload;
 let checkpoint = structuredClone(sheet);
 let savedPreferences;
 globalThis.fetch = async (url, options) => {
-  if (url.startsWith("/api/preview-images/")) return Response.json([]);
   if (url === "/api/preferences") {
     savedPreferences = JSON.parse(options.body);
     return new Response(null, {status: 204});

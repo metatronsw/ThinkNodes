@@ -92,7 +92,8 @@ import VaporTesting
         // Lapos mappa: `?list` (bármely lapjáról) a mappalista, nélküle a lap.
         let listed = try await get(browser, "/proj/Masik?list")
         #expect(listed.body.string.contains("folder-view") && listed.body.string.contains("href=\"/proj/Masik\""))
-        #expect(listed.body.string.contains("(főlap)"))
+        // A főlap jele ⦿ (a többi lapé •), felirat nélkül.
+        #expect(listed.body.string.contains(">⦿ </span>") && !listed.body.string.contains("(főlap)"))
         let viewer = try await get(browser, "/proj")
         #expect(viewer.body.string.contains("id=\"sitemap\"") && viewer.body.string.contains("href=\"/proj?list\""))
         // A fa: a mappa lapjai kártyán (a lap címe a szerkesztőt nyitja), az almappa a saját oldaltérképére mutat, a más
@@ -106,7 +107,11 @@ import VaporTesting
         let deep = try await get(browser, "/proj?sheet=al%2Fal")
         #expect(deep.body.string.contains("src=\"/view-frame/proj/al/al\"") && deep.body.string.contains("aria-current=\"true\" href=\"/proj/al/al\""))
         #expect(viewer.body.string.contains("<summary><a href=\"/proj/al\">"))
-        #expect(viewer.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\"") && viewer.body.string.contains("href=\"/proj/fajlok\">fajlok/</a>"))
+        // A projekt összes fájlja külön oldalon (`/proj/files`): mappánként, egymás alatt; az oldaltérképen csak a lap mappájáé.
+        #expect(!viewer.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\"") && viewer.body.string.contains("href=\"/proj/files?from="))
+        let filesPage = try await get(browser, "/proj/files").body.string
+        #expect(filesPage.contains("href=\"/proj/fajlok/jegyzet.txt\"") && filesPage.contains("<a href=\"/proj/fajlok\">"))
+        #expect(filesPage.contains("class=\"site-header\""))
         // A megtekintő keret szkript nélkül: a mappa főlapja; `?sheet=`: a megnevezett lap.
         #expect(viewer.body.string.contains("<noscript><iframe class=\"sitemap-iframe\" title=\"proj\" src=\"/view-frame/proj/proj\""))
         let other = try await get(browser, "/proj?sheet=Masik")
@@ -120,9 +125,9 @@ import VaporTesting
         let frame = try await get(browser, "/view-frame/proj/Masik")
         #expect(frame.status == .ok && frame.body.string.contains("http-equiv=\"refresh\"") && frame.body.string.contains("/view-frame/proj/Masik?v="))
         #expect(frame.headers.first(name: "Content-Security-Policy")?.contains("frame-ancestors 'self'") == true)
-        let picture = try await get(browser, "/api/preview/proj/Masik?drawing=1")
+        let picture = try await get(browser, "/api/preview/proj/Masik")
         let tag = try #require(picture.headers.first(name: .eTag))
-        #expect(try await get(browser, "/api/preview/proj/Masik?drawing=1", headers: ["If-None-Match": tag]).status == .notModified)
+        #expect(try await get(browser, "/api/preview/proj/Masik", headers: ["If-None-Match": tag]).status == .notModified)
         // Az almappa főlapjának kártyáján a mappa adatai (Mappa átnevezése / lomtárba a helyi menüben).
         #expect(viewer.body.string.contains("data-folder-name=\"al\" data-folder-parent=\"proj\""))
         // A lap API-ja a lap mappáját is megadja (áthúzott fájldoboz forrása).

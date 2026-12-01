@@ -30,7 +30,7 @@
       url.searchParams.set("mode", mode);
       link.setAttribute("href", url.pathname + url.search + url.hash);
     }
-    for (const img of document.querySelectorAll('img[src^="/api/preview/"]')) {
+    for (const img of document.querySelectorAll('img:is([src^="/api/preview/"], [src^="/api/thumbnail/"])')) {
       const url = new URL(img.src);
       url.searchParams.set("mode", mode);
       const source = url.pathname + url.search;

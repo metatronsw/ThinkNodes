@@ -1,8 +1,9 @@
 import {avatarSymbol} from "./presence.js";
 import {playPingSound} from "./ping.js?v=4";
 
-// Csevegés munkalaponként (csak bejelentkezve). Az előzmények a szerverről jönnek (`/api/chat/<lap>`), az új és törölt
-// üzenetek a WebSocketen (`{chat: …}`). Eszköztár gomb olvasatlan-számlálóval; a panel a vászon jobb alsó részén.
+// A projekt csevegése (csak bejelentkezve; a projekt minden lapján ugyanaz). Az előzmények a szerverről jönnek
+// (`/api/chat/<projekt>`), az új és törölt üzenetek a WebSocketen (`{chat: …}`). `path`: a lap címe, ennek első szegmense
+// a projekt. Eszköztár gomb olvasatlan-számlálóval; a panel a vászon jobb alsó részén.
 // Enter: küldés, Shift+Enter: új sor. Aki megemlít (@név), annál az üzenet kiemelt, és hangjelzés szól.
 // Logba küldés (docs/THINKTRACK.md, „Csevegésből”): meglévő üzenetek kijelölése (fejléc „Logba” gombja vagy az üzenet
 // „→ Log” művelete), majd egy kis ablakban új ticket (típus, szerkeszthető cím) vagy hozzászólás egy meglévő tickethez.
@@ -14,16 +15,23 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
   let token = csrf;
   let button, badge, panel, list, input, area, listeners;
   let messages = [], loaded = false, stale = true, open = false, unread = 0;
-  const project = decodeURIComponent(path.split("/")[0]);
+  const key = path.split("/")[0], project = decodeURIComponent(key);
   const kinds = {note: "Megjegyzés", bug: "Hiba", warning: "Figyelmeztetés", idea: "Ötlet", question: "Kérdés", task: "Feladat"};
   // Logba küldés: kijelölő mód, a kijelölt üzenetek és a kis ablak állapota (null = még a kijelölésnél tart).
   let selecting = false, logState = null, logBar = null, form = null;
   const selected = new Set();
-  const readKey = "thinknodes:chat-read:" + (account ? account + ":" : "") + path;
+  const readKey = "thinknodes:chat-read:" + (account ? account + ":" : "") + key;
   const lastRead = () => { try { return localStorage.getItem(readKey) ?? ""; } catch { return ""; } };
+  // Az olvasottság a szervernek is megy (a Fiókom oldal olvasatlan említéseihez), üzenetenként egyszer.
+  let reported = "";
   const markRead = () => {
     const last = messages.at(-1);
     if (last) try { localStorage.setItem(readKey, last.time); } catch {}
+    if (last && last.time > reported) {
+      reported = last.time;
+      fetch("/api/chat-read/" + key, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": token},
+        body: JSON.stringify({time: last.time})}).catch(() => { reported = ""; });
+    }
     unread = 0;
     showBadge();
   };
@@ -101,13 +109,13 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
     if (!messages.length) {
       const empty = document.createElement("li");
       empty.className = "chat-empty";
-      empty.textContent = "Még nincs üzenet ezen a lapon.";
+      empty.textContent = "Még nincs üzenet a projektben.";
       list.append(empty);
     }
     if (atBottom || open) list.scrollTop = list.scrollHeight;
   }
   async function load() {
-    const response = await fetch("/api/chat/" + path, {headers: {Accept: "application/json"}});
+    const response = await fetch("/api/chat/" + key, {headers: {Accept: "application/json"}});
     if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "A csevegés nem érhető el.");
     messages = await response.json();
     loaded = true;
@@ -119,7 +127,7 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
     render();
   }
   async function send(body) {
-    const response = await fetch("/api/chat/" + path, {method: "POST",
+    const response = await fetch("/api/chat/" + key, {method: "POST",
       headers: {"Content-Type": "application/json", "X-CSRF-Token": token}, body: JSON.stringify(body)});
     if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "Az üzenet nem ment el.");
     return response.json();
@@ -303,7 +311,7 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
     button = document.createElement("button");
     button.type = "button";
     button.className = "button chat-tool";
-    button.title = "Csevegés (ezen a lapon)";
+    button.title = "Csevegés (a projekt)";
     button.setAttribute("aria-pressed", "false");
     button.innerHTML = '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="/icons.svg#comment"/></svg>';
     badge = document.createElement("span");

@@ -281,9 +281,9 @@ import VaporTesting
     #expect(try act(bela, "poll").presentation == nil)
 }
 
-// Csevegés: csak bejelentkezve; az üzenet a munkalap mappájában tárolódik (vele mozog), a szerző színével / avatarjával
+// Csevegés: csak bejelentkezve; az üzenet a projekt mappájában tárolódik (vele mozog), a szerző színével / avatarjával
 // olvasható; törölni a szerző vagy admin tud; üres és túl hosszú üzenet nem megy.
-@Test func worksheetChat() throws {
+@Test func projectChat() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-chat-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorksheetStore(root: root)
@@ -291,23 +291,22 @@ import VaporTesting
     for name in ["anna", "bela"] { try store.setUser(name: name, role: .editor, passwordHash: "x") }
     let anna = try #require(try store.user(named: "anna")), bela = try #require(try store.user(named: "bela"))
     let admin = try #require(try store.user(named: "admin"))
-    let path = try WorksheetPath(["main", "beszelgetes"])
-    _ = try store.open(path, user: admin)
+    _ = try store.open(try WorksheetPath(["main", "beszelgetes"]), user: admin)
     _ = try store.manage(WorksheetPath(["main"]), operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
-    #expect(throws: Abort.self) { try store.chat(path, user: nil) }
-    #expect(throws: Abort.self) { try store.postChat(path, text: "szia", user: nil) }
-    #expect(throws: Abort.self) { try store.postChat(path, text: "   ", user: anna) }
-    #expect(throws: Abort.self) { try store.postChat(path, text: String(repeating: "a", count: chatMessageLimit + 1), user: anna) }
-    let first = try store.postChat(path, text: "  Szia @bela!\nMásodik sor  ", user: anna)
+    #expect(throws: Abort.self) { try store.chat(project: "main", user: nil) }
+    #expect(throws: Abort.self) { try store.postChat(project: "main", text: "szia", user: nil) }
+    #expect(throws: Abort.self) { try store.postChat(project: "main", text: "   ", user: anna) }
+    #expect(throws: Abort.self) { try store.postChat(project: "main", text: String(repeating: "a", count: chatMessageLimit + 1), user: anna) }
+    let first = try store.postChat(project: "main", text: "  Szia @bela!\nMásodik sor  ", user: anna)
     #expect(first.text == "Szia @bela!\nMásodik sor" && first.author == "anna" && first.color == anna.color)
-    let second = try store.postChat(path, text: "Helló", user: bela)
-    #expect(try store.chat(path, user: bela).map(\.id) == [first.id, second.id])
-    #expect(throws: Abort.self) { try store.deleteChat(path, id: first.id, user: bela) }
-    try store.deleteChat(path, id: second.id, user: bela)
-    try store.deleteChat(path, id: first.id, user: admin)
-    #expect(try store.chat(path, user: anna).isEmpty)
-    _ = try store.postChat(path, text: "Marad", user: anna)
-    #expect(FileManager.default.fileExists(atPath: try store.folder(path).appendingPathComponent("." + path.name + ".chat.jsonl").path))
+    let second = try store.postChat(project: "main", text: "Helló", user: bela)
+    #expect(try store.chat(project: "main", user: bela).map(\.id) == [first.id, second.id])
+    #expect(throws: Abort.self) { try store.deleteChat(project: "main", id: first.id, user: bela) }
+    try store.deleteChat(project: "main", id: second.id, user: bela)
+    try store.deleteChat(project: "main", id: first.id, user: admin)
+    #expect(try store.chat(project: "main", user: anna).isEmpty)
+    _ = try store.postChat(project: "main", text: "Marad", user: anna)
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("main/.chat.jsonl").path))
 }
 
 /// Tétlen foglalás és szakadt kapcsolat: a legalább `idleHold` ideje fogott dobozt, ha a gazdája azóta nem csinált semmit,
@@ -365,4 +364,25 @@ import VaporTesting
     let after = try act(b, "select", node: "other")
     #expect(!after.participants.contains { $0.name == "anna" })
     #expect(after.participants.first { $0.name == "bela" }?.node == "other")
+}
+
+/// Az oldaltérkép nézője is a projekt jelenlévője (Felhasználók szekció): név szerint egyszer, a vendég csak számként;
+/// kijelentkezéskor kikerül.
+@Test func sitemapVisitorsArePresentInTheProject() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-visit-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    try store.setUser(name: "admin", role: .admin, passwordHash: "x")
+    try store.setUser(name: "anna", role: .editor, passwordHash: "x")
+    let anna = try #require(try store.user(named: "anna"))
+    let live = Collaboration(store: store)
+    live.visit(project: "proj", client: "a1", user: anna, color: "#123456", avatar: 3, leaving: false)
+    live.visit(project: "proj", client: "a2", user: anna, color: "#123456", avatar: 3, leaving: false)
+    live.visit(project: "proj", client: "g1", user: nil, color: "#888888", avatar: 1, leaving: false)
+    live.visit(project: "masik", client: "b1", user: anna, color: "#123456", avatar: 3, leaving: false)
+    var people = live.projectPeople("proj")
+    #expect(people.users.map(\.name) == ["anna"] && people.users.first?.avatar == 3 && people.guests == 1)
+    live.visit(project: "proj", client: "g1", user: nil, color: "#888888", avatar: 1, leaving: true)
+    people = live.projectPeople("proj")
+    #expect(people.guests == 0 && people.users.count == 1)
 }

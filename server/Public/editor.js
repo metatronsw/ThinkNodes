@@ -10,7 +10,7 @@ import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js?v=3";
 import {sharedLaser} from "./laser.js?v=5";
 import {csvFromReader, csvToReader} from "./csv-scroll.js";
-import {sharedChat} from "./chat.js?v=3";
+import {sharedChat} from "./chat.js?v=5";
 import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=2";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
@@ -1361,12 +1361,6 @@ createApp({
     const fullscreen = ref(!!document.fullscreenElement);
     document.addEventListener?.("fullscreenchange", () => { fullscreen.value = !!document.fullscreenElement; });
     const snapToGrid = ref(preferences.snap ?? false);
-    const previewImages = ref([]);
-    async function loadPreviewImages() {
-      try {
-        previewImages.value = await (await checked(await fetch("/api/preview-images/" + path))).json();
-      } catch (error) { problem.value = error.message; }
-    }
     let preferenceWrite = Promise.resolve();
     function savePreferences() {
       if (!user) return;
@@ -1412,7 +1406,6 @@ createApp({
       const saved = JSON.parse(window.localStorage?.getItem(searchHistoryKey) ?? "[]");
       if (Array.isArray(saved)) searchHistory = saved.filter(term => typeof term === "string" && term.trim()).slice(0, searchHistoryLimit);
     } catch { /* History is still available in this tab. */ }
-    const toolbarOpen = ref(true);
     const editingObject = ref(null);
     // A jobb oldali tulajdonságpanel megszűnt (2026-11-27): a mezői a gyors eszközökben vannak (FieldButton); a nevek a
     // vásznon szerkeszthetők. Az állapot mindig „zárt”, így minden szerkesztés a helyben szerkesztés útját járja.
@@ -4634,7 +4627,6 @@ createApp({
           if (editor && editor.dataset.csrf === csrf) {
             updateSection(document, page, ".worksheet-nav .header-actions");
             live.start();
-            if (canvasPanelOpen.value) await loadPreviewImages();
           } else if (!dirty.value) {
             location.reload();
           } else {
@@ -4651,7 +4643,11 @@ createApp({
           laser.bind(canvas.value, canvas.value.querySelector("[data-mouse-layer]"), canvas.value.closest(".canvas-area") ?? mount,
             controls, controls?.querySelector("[data-canvas-fullscreen]"), matrix);
           if (domRenderer) { placeWorld(view.value, true); nextTick(() => cullNodes(view.value)); }
-          chat?.bind(canvas.value.closest(".canvas-area") ?? mount, controls, controls?.querySelector("[data-canvas-fullscreen]"));
+          // A csevegés gombja a jobb alsó sarokban, a jelenlévők után (rájuk kattintva is a csevegés nyílik, a nevükkel).
+          const people = mount.querySelector(".canvas-people .chat-slot");
+          chat?.bind(canvas.value.closest(".canvas-area") ?? mount, people ?? controls, people ? null : controls?.querySelector("[data-canvas-fullscreen]"));
+          // `?chat`: nyitott csevegővel (a Fiókom oldal említéseiből).
+          if (new URLSearchParams(location.search).has("chat")) chat?.open();
           zoomHost()?.addEventListener("pointerdown", overlayPress, true);
           zoomHost()?.addEventListener("contextmenu", overlayContext);
         }
@@ -5554,7 +5550,7 @@ createApp({
       }
       const destination = worksheetLink(link.target, folder);
       if (!destination) return null;
-      if (link.kind === "sheet") return {...destination, preview: "/api/preview" + (destination.href === "/" ? "" : destination.href) + "?fill=1"};
+      if (link.kind === "sheet") return {...destination, preview: "/api/thumbnail" + (destination.href === "/" ? "" : destination.href)};
       return {...destination, preview: "/api/link-preview?url=" + encodeURIComponent(link.target)};
     }
 
@@ -7181,8 +7177,10 @@ createApp({
         ...(presentationOverlay() ?? []),
         presentationBar(),
         h("div", {class: "canvas-people"}, [
-          h("div", {class: "participants", "aria-label": "Jelenlévők"},
-            !online.value && problem.value ? h("span", {class: "connection-lost", role: "status"}, "Kapcsolat megszakadt") : peers.value.map((p, index) =>
+          // A jelenlévők és a csevegés gombja egy csoportban (a keretes témáknál egy keretben); a csevegés gombját a
+          // chat.js teszi a `chat-slot` helyre.
+          h("div", {class: "participants", "aria-label": "Jelenlévők"}, [
+            ...(!online.value && problem.value ? [h("span", {key: "lost", class: "connection-lost", role: "status"}, "Kapcsolat megszakadt")] : peers.value.map((p, index) =>
               // A jelenlévők gombok; egyelőre nem csinálnak semmit (később: chatüzenet küldése). A név és az avatar a
               // felhasználó színével látszik; aki nem nézi a lapot, annak a gombja szürke (a sajátod soha).
               h("button", {key: (p.id ?? index) + ":" + (pingFlashes.value.get(p.id) ?? 0), type: "button",
@@ -7194,10 +7192,10 @@ createApp({
                 [p.avatar ? h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
                   [h("use", {href: "/icons/avatar-" + p.avatar + ".svg#a"})]) : null,
                   h("span", {class: "participant-name"}, p.name)]))),
+            chat ? h("span", {key: "chat-slot", class: "chat-slot"}) : null,
+          ]),
         ]),
-        h("div", {class: "canvas-controls", "data-open": toolbarOpen.value}, [
-          button("", () => { toolbarOpen.value = !toolbarOpen.value; }, {symbol: toolbarOpen.value ? "left" : "right",
-            "aria-label": "Eszköztár", "aria-expanded": toolbarOpen.value}),
+        h("div", {class: "canvas-controls"}, [
           renderViewGroup(lined),
           renderFitGroup(),
           button("", () => { if (presenting.value) stopPresentation(); else presentChooser.value = !presentChooser.value; }, {
@@ -7838,8 +7836,8 @@ createApp({
         group("Leírás", [h(MarkdownField, {value: sheet.text ?? "", label: "Leírás", placeholder: "Leírás hozzáadása…", source: markdownSource.value,
           justified: sheet.textJustified === true, onChange: value => updateItem(sheet, "text", value)})]),
         h("div", {class: "property-inline file-actions"}, [
-          button("Megjelenés", () => { appearanceOpen.value = !appearanceOpen.value; if (appearanceOpen.value) loadPreviewImages(); },
-            {symbol: "settings", "aria-pressed": appearanceOpen.value, title: "Téma, paletta, háttérszín, rácsköz, előnézeti kép"}),
+          button("Megjelenés", () => { appearanceOpen.value = !appearanceOpen.value; },
+            {symbol: "settings", "aria-pressed": appearanceOpen.value, title: "Téma, paletta, háttérszín, rácsköz"}),
           h("a", {class: "button log-link", href: "/" + path.split("/")[0] + "/log?from=" + encodeURIComponent("/edit/" + path), title: "A projekt Logja"},
             [icon("list"), "Log", logBadge()]),
         ]),
@@ -7864,13 +7862,6 @@ createApp({
             value => updateItem(sheet, "background", value), "worksheet/background", false, false, 0),
           field("Rácsköz", numeric(sheet.gridSpacing ?? 32, value => updateItem(sheet, "gridSpacing", Math.round(value)), 6, 160,
             {...controlName("Rácsköz"), step: 1, clampValue: true})),
-          // Előnézeti kép (a Megjelenés szekció része).
-          field("Előnézeti kép", h("select", {"aria-label": "Előnézeti kép", value: previewImages.value.includes(sheet.previewImage) ? sheet.previewImage : "",
-            onFocus: loadPreviewImages, onChange: e => updateItem(sheet, "previewImage", e.target.value || undefined)}, [
-            h("option", {value: ""}, "Default · Munkalap SVG"), ...previewImages.value.map(name => h("option", {value: name}, name))
-          ])),
-          h("img", {class: "canvas-preview-thumbnail", alt: "Előnézet", loading: "lazy",
-            src: "/api/preview/" + path + "?v=" + sheet.revision + "&image=" + encodeURIComponent(sheet.previewImage ?? "")}),
         ]),
         h("div", {class: "property-inline file-actions"}, [button("Bezárás", () => { appearanceOpen.value = false; }, {symbol: "close", title: "Bezárás (Esc)"})]),
       ], true)]);
@@ -8457,7 +8448,8 @@ createApp({
     onUnmounted(() => document.documentElement.removeAttribute("data-terminal"));
 
     return () => timed("rootRender", () => {
-      if (!board.value) return h("p", {class: problem.value ? "error editor-loading" : "editor-loading"}, problem.value || "Szerkesztő betöltése…");
+      // Betöltés közben az üzenet a közös üzenetsávban (`canvas-status`), ahol a szerkesztő többi üzenete is megjelenik.
+      if (!board.value) return h("p", {class: ["canvas-status", "editor-loading", {error: problem.value}], role: "status"}, problem.value || "Szerkesztő betöltése…");
       const currentStatus = reconnect.value ? "Kattints az új célra vagy a vászonra. Esc a megszakításhoz."
         : "";
       return [
@@ -8484,7 +8476,7 @@ createApp({
           renderHeader(),
           // Bezárás: a mappa oldaltérképe, ezzel a lappal a megtekintőben (docs/sitemap-plan.md).
           h("a", {class: [headerButtonClass, "worksheet-close"], href: sitemapAddress, title: "Szerkesztő bezárása: vissza az oldaltérképre", "aria-label": "Bezárás", onClick: switchToViewer}, [icon("close")]),
-          headerButton(() => { finishField(); canvasPanelOpen.value = !canvasPanelOpen.value; if (canvasPanelOpen.value) loadPreviewImages(); }, {
+          headerButton(() => { finishField(); canvasPanelOpen.value = !canvasPanelOpen.value; }, {
             class: "sidebar-open sidebar-open-canvas",
             "aria-expanded": canvasPanelOpen.value,
             "aria-label": canvasPanelOpen.value ? "Vászonbeállítások bezárása" : "Vászonbeállítások megnyitása",

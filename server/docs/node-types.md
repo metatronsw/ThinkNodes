@@ -571,7 +571,7 @@ A munkalap maga (jobb alsó nyíllal nyíló panel).
 - Panel: Cím (egysoros, 120 karakter) → Szöveg (a munkalap leírása, a megtekintőben a vászon alatt GitHub-nézetben, a sima
   sortörés új sor; a panelen formázva látszik, kattintásra a helyén forrásnézetben szerkeszthető, kilépéskor újra formázott,
   a „Markdown forrásnézetben” beállításnál színezett nyers szöveg – editor.js `MarkdownField`) →
-  Megjelenés (téma, paletta) → Előnézeti kép (alapból a munkalap SVG-je) → Háttér (szín) → Fájl feltöltése gomb.
+  Megjelenés (téma, paletta) → Háttér (szín) → Fájl feltöltése gomb.
 - A rácsköz (`gridSpacing`) a modellben megvan, de a panelen nem állítható (alapból 32).
 
 **Döntések (elfogadva):**
@@ -579,6 +579,6 @@ A munkalap maga (jobb alsó nyíllal nyíló panel).
 2. **Leírás:** a `text` képesség markdown mezője (`MarkdownField`: formázva, kattintásra forrásszerkesztő), tipográfia nélkül.
 3. **Megjelenés csoport:** téma, paletta, háttérszín együtt.
 4. **Rács:** új mező a rácsköznek a Megjelenés csoportban.
-5. **Előnézeti kép:** marad, és a kiválasztott kép kicsiben megjelenik a panelen.
+5. **Előnézeti kép:** megszűnt (2026-11-30); a lap bélyegképe mindig automatikus (a 16 : 10-es előnézeti rajzból).
 6. **Fájl feltöltése:** marad a panel alján (a vászonra húzás és a helyi menü mellett).
-7. **Panel:** Cím → Leírás → Megjelenés (téma, paletta, háttér, rácsköz) → Előnézeti kép → Fájl feltöltése.
+7. **Panel:** Cím → Leírás → Megjelenés (téma, paletta, háttér, rácsköz) → Fájl feltöltése.

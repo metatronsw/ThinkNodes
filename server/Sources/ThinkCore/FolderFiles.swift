@@ -22,6 +22,8 @@ package struct FolderListing: Sendable {
         package let path: WorksheetPath
         package let worksheet: Worksheet
         package let access: DocumentAccess
+        /// A lap bélyegképének változata (a fájl ideje; a kép címében: új kép után a böngésző újra kéri).
+        package let thumbnail: Int
     }
     package struct File: Sendable {
         package let name: String
@@ -140,7 +142,7 @@ extension WorksheetStore {
             guard let path = try? namedSheetLocked(folder.parts, name), let sheetContext = try? context(path) else { continue }
             let rights = accessLocked(sheetContext, user: user, unlocks: unlocks)
             guard rights.listed, let worksheet = try? read(worksheetURL(path)) else { continue }
-            sheets.append(.init(path: path, worksheet: worksheet, access: rights))
+            sheets.append(.init(path: path, worksheet: worksheet, access: rights, thumbnail: thumbnailStampLocked(path)))
         }
         sheets.sort { (a: FolderListing.Sheet, b: FolderListing.Sheet) -> Bool in
             if a.path.isMain != b.path.isMain { return a.path.isMain }
@@ -358,7 +360,6 @@ extension WorksheetStore {
             var media = ctx.local.mediaFiles ?? [:]
             let archived = ctx.local.archivedFiles ?? [:]
             var referenced = Set(current.nodes.compactMap { $0.file?.source == nil ? $0.file?.asset : nil }.map { media[$0] ?? $0 })
-            if let preview = current.previewImage { referenced.insert(media[preview] ?? preview) }
             var updated = current
             let x = current.nodes.isEmpty ? 0 : min(99_000, current.nodes.map { $0.position.x - $0.width / 2 }.min()! + 160)
             var bottom = current.nodes.map { $0.position.y + $0.height / 2 }.max() ?? -140

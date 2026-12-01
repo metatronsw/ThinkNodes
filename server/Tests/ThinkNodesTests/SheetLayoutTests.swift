@@ -108,7 +108,7 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     #expect(try store.load(try store.sheetPath(["proj", "kezi"]), user: admin).title == "Lap")
 }
 
-@Test func versionsChatAndPreviewFollowTheSheet() throws {
+@Test func versionsAndPreviewFollowTheSheet() throws {
     let (store, root) = try makeStore()
     defer { try? FileManager.default.removeItem(at: root) }
     _ = try store.open(try WorksheetPath(["proj"]), user: admin)
@@ -117,14 +117,12 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     _ = try store.saveVersion(main, user: admin, unlocks: [])
     _ = try store.saveVersion(other, user: admin, unlocks: [])
     _ = try store.saveVersion(other, user: admin, unlocks: [])
-    _ = try store.postChat(other, text: "Szia", user: admin)
     _ = try store.preview(other, user: admin)
     #expect(try store.versions(main, user: admin, unlocks: []).versions.count == 1)
     #expect(try store.versions(other, user: admin, unlocks: []).versions.count == 2)
-    #expect(try store.chat(main, user: admin).isEmpty)
     let folder = root.appendingPathComponent("proj")
     let files = FileManager.default
-    for path in [".Masik.chat.jsonl", ".Masik.preview.svg", ".version/Masik", ".version/proj"] {
+    for path in [".Masik.preview.svg", ".version/Masik", ".version/proj"] {
         #expect(files.fileExists(atPath: folder.appendingPathComponent(path).path), "\(path)")
     }
 
@@ -132,8 +130,7 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     let renamed = try #require(try manage(store, other, "rename", "uj"))
     #expect(renamed.url == "proj/uj")
     #expect(try store.versions(renamed, user: admin, unlocks: []).versions.count == 2)
-    #expect(try store.chat(renamed, user: admin).map(\.text) == ["Szia"])
-    #expect(!files.fileExists(atPath: folder.appendingPathComponent(".Masik.chat.jsonl").path))
+    #expect(!files.fileExists(atPath: folder.appendingPathComponent(".Masik.preview.svg").path))
 
     // Lomtárba a kísérő fájlokkal együtt, visszaállításkor velük jön vissza.
     #expect(try manage(store, renamed, "delete") == nil)
@@ -143,5 +140,4 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     try store.restoreTrash("proj", path: entry.path, user: admin, unlocks: [])
     let restored = try store.sheetPath(["proj", "uj"])
     #expect(try store.versions(restored, user: admin, unlocks: []).versions.count == 2)
-    #expect(try store.chat(restored, user: admin).map(\.text) == ["Szia"])
 }

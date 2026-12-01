@@ -281,7 +281,7 @@ final class TrackLive: @unchecked Sendable {
                 <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
                   <noscript>A naplóhoz JavaScript szükséges.</noscript>
                 </main>
-                <script type="module" src="/log.js?v=19"></script>
+                <script type="module" src="/log.js?v=21"></script>
                 """)
         }
 
@@ -451,7 +451,8 @@ final class TrackLive: @unchecked Sendable {
         let owned = [project, encoded].contains { name in
             ["/", "/edit/"].contains { prefix in from == prefix + name || from.hasPrefix(prefix + name + "/") }
         }
-        return owned ? from : fallback
+        // A Fiókom oldal (olvasatlan üzenetek) is visszavárja a Logból.
+        return owned || from == "/account" ? from : fallback
     }
 
     /// A WebSocket csak azonos eredetű lapról csatlakozhat: ha van `Origin`, a gépneve és a portja egyezzen a `Host`-tal.

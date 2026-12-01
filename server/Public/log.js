@@ -1,4 +1,4 @@
-import {logCounts, watchLogProject} from "./log-badge.js?v=2";
+import {logCounts, watchLogProject} from "./log-badge.js?v=3";
 import {sourceEditor} from "./source-editor.js";
 
 // Log oldal (/<projekt>/log, docs/THINKTRACK.md): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
@@ -786,7 +786,7 @@ function route() {
 
 // Széles képernyőn két sáv: balra a lista, jobbra a kiválasztott ticket (vagy az új bejegyzés, a címke, a csoportok);
 // keskeny képernyőn (mobil) mindez külön oldal, mint eddig.
-const wideQuery = matchMedia("(min-width: 1100px)");
+const wideQuery = matchMedia("(min-width: 1024px)");
 const wide = () => wideQuery.matches;
 wideQuery.addEventListener("change", () => render());
 

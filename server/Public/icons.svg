@@ -95,4 +95,5 @@
 <symbol id="distribute-x" viewBox="0 0 24 24"><path d="M3 3v18M21 3v18M6 8h3v8H6zM10.5 8h3v8h-3zM15 8h3v8h-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="distribute-y" viewBox="0 0 24 24"><path d="M3 3h18M3 21h18M8 6h8v3H8zM8 10.5h8v3H8zM8 15h8v3H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="main-sheet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></symbol>
 </svg>

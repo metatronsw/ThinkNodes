@@ -7,7 +7,7 @@ import {decodeConnection} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js";
 import {sharedLaser} from "./laser.js?v=3";
 import {csvToReader} from "./csv-scroll.js";
-import {sharedChat} from "./chat.js?v=3";
+import {sharedChat} from "./chat.js?v=5";
 import {contextMenu, documentEntries} from "./cards.js";
 import {openExternalLink} from "./links.js";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
@@ -515,8 +515,8 @@ function refreshPage(signal, incoming) {
       paintedWireOwners.clear();
     }
     if (document.title !== page.title) document.title = page.title;
-    const header = document.querySelector(".worksheet-nav");
-    const nextHeader = page.querySelector(".worksheet-nav");
+    const header = document.querySelector(".site-header");
+    const nextHeader = page.querySelector(".site-header");
     for (const selector of [".header-left", ".header-parent", ".header-actions"]) {
       updateSection(header, nextHeader, selector);
     }

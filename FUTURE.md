@@ -2,13 +2,6 @@
 + admin lássa a fő oldalon hogy hány bejelentkezett felhasználó és vendég van
 
 
-# NAPLÓ
-
-- Hozzá kapcsolni @ jellel adott laphoz a bejegyzést
-- legyenek csoportok, fejlesztő, stb .. azokra szűrni, azok kapják az értesítőt akiknek szól a ticket
-- Legyen általánosan #tag amit napló és doboz is kaphat 
-- 
-
 # instance 
 - lehessen létrehozni instanced klónokat dobozokról, ha az egyik változtatva van a másik is kövesse a változást.
 - kell egy ID minden doboznak (vonal,csomópont egyedi lesz, annak nem kell) vagy már most is van ? 
@@ -39,9 +32,7 @@ SPACE INSERT:
 + svg -nél beágyazható legyen mentéskor a kép
 + svg üres háttér kezelése
 + elkerülő úton haladó kábel, sosem keresztezi a dobozokat
-+ project letöltése zip formtumba
-+ sitemap , gráf alapon mutassa a linkeket 
-+ javascript nélkül is működjön a statikus oldal megtekintés
+
 
 
 

@@ -9,15 +9,16 @@ Jelölés – minden tétel ezzel kezdődik:
 * A 2. lépés viselkedésváltozás a meglévő publikus projekteknél (a vendég nem szerkeszthet többé): megerősítendő, mielőtt elkészül.
 - 3. lépés: a feltöltés és a fájlkezelés (ma a `?list` mappalistán) kerüljön az oldaltérkép beállításaiba; utána a régi mappalista, a régi lapoldal és a `sheet-view.js` megszüntethető (törlés engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
-* Az oldaltérkép beállításai most: állapot (nyilvános / zárt, jelszó, zárolás, tulajdonos, szerkesztők), Mappa kezelése, Új munkalap / mappa, Szerkesztők kezelése, ZIP. Mi kerüljön még ide?
-* A letölthető fájlok felső része a jobb oldalon *mutatott lap* mappájának fájljait adja (ha az almappa lapja van kijelölve, az almappáét), nem mindig az oldal mappájáét. Így értette?
+
+# Csevegés
++ Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
 
 # Felhasználók
 * E-mail-cím tárolása a fiókhoz (jelszó-visszaállítás, értesítések) – GDPR-kérdések (adatkezelési tájékoztató, törlés, export), vagy helyette csak a Google-fiók (ma az admin köti a fiókhoz, a cím tárolódik). Megbeszélendő.
 - A Fiókom oldalról a saját fiók Google-összekötése / leválasztása (most csak az admin teheti).
 * Laplink bélyegképe: kell-e a szerkesztőben / megtekintőben is a bélyegkép (most ott a céllap teljes SVG-je töltődik)? Elég-e az 512 px nagy dobozokhoz?
 * Főoldali rögzítés: ki rögzíthet – a projekt tagjai (most), vagy csak a létrehozó és az admin?
-- A felhasználónév megváltoztatása (most nincs: a név a projektek tulajdonos- és szerkesztőlistájának, a Log bejegyzéseinek és a beállításoknak a kulcsa; átnevezéshez mindet át kellene írni).
+* A felhasználónév megváltoztatása (most nincs: a név a projektek tulajdonos- és szerkesztőlistájának, a lapok létrehozójának, a Log bejegyzéseinek, a csevegésnek és a beállításoknak a kulcsa). Javaslat (2026-11-30, egyelőre elhalasztva): a belépési név marad azonosító, mellé saját megjelenített név a Fiókom oldalon.
 
 # Szkript nélküli működés (felmérés: 2026-11-30)
 Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért újratöltés nélküli változatuk sem készült:
@@ -42,7 +43,7 @@ Több lap egy mappában, vászontól független fájlok (files ág, terv: server
 - A mappa átnevezésekor a laplinkek frissülnek, a Log `@/lap#doboz` hivatkozásai és más projektek abszolút linkjei nem.
 - A streamelt feltöltés (12 MiB fölött) nem folytatható megszakadás után; a félbemaradt `.upload-*` ideiglenes fájl csak hibánál törlődik (szerverösszeomlásnál a mappában marad, rejtetten).
 + Safariban és Chrome-ban szemmel: a közvetlen címen megnyitott PDF, kép, videó és szövegfájl.
-+ Kipróbálni a főoldalon a lap nélküli projekt mappakártyáját, a megtekintőben az almappa kártyájának Mappa átnevezése / Mappa lomtárba parancsát, és egy 12 MiB-nál nagyobb fájl feltöltését.
++ Kipróbálni a főoldalon a lap nélküli projekt mappakártyáját, az oldaltérképen az almappa kártyájának Mappa átnevezése / Mappa lomtárba parancsát, és egy 12 MiB-nál nagyobb fájl feltöltését.
 + Kipróbálni a mappalistában: feltöltés (gomb, ráhúzás), fájl átnevezése / publikussá tétele / lomtárba, mappa átnevezése / lomtárba, Fájlok a vászonra.
 + Kipróbálni a felületen: Főlap beállítása, Lap átnevezése / Projekt átnevezése, Új munkalap / Új mappa, lap törlése és visszaállítása a lomtárból.
 
@@ -68,13 +69,12 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 + Kipróbálás valódi Google OAuth-klienssel (Cloud Console: kliens létrehozása, visszatérési cím felvétele), helyben `http://localhost:8888`-on és élesben.
 * Lehetőség: további adminisztrátori jelzések (AdminMessage.Kind, most csak a hozzáférés-kérelmek), pl. lemezhely, hibás mentés.
-* Lehetőség: a felhasználó maga kösse össze / válassza le a Google-fiókját (most csak az admin teheti).
 - A Google `sub` azonosítójának rögzítése az e-mail-cím mellé (most csak az e-mail-cím köti a fiókot).
 
 # Teljesítmény (server/docs/PERF.md „Betöltés és szerver – 2026-11-25”)
 
-* Szerver: HTTP/2 élesben, előre tömörített statikus fájlok, megtekintő oldal gyorsítótára, `usageLocked` ritkítása. (A `reconcile` változatlan lapnál már kimarad: 2026-11-28.)
-- Kliens: `modulepreload`, `commonmark.js` halasztott betöltése (most minden oldal elején `defer`-rel töltődik). (A szűkített d3-csomag kész: 2026-11-25.)
+* Szerver: HTTP/2 élesben, előre tömörített statikus fájlok, `usageLocked` ritkítása. (A `reconcile` változatlan lapnál már kimarad: 2026-11-28.)
+- Kliens: `modulepreload` a modulláncokhoz (oldaltérkép, szerkesztő).
 - Mérés: a táblázatszerkesztő görgetése az új fejlécsávokkal (Safari, `perf.py --only table`); a `perf.py` `tabla` lapos futása javítandó (a keresett `n00005` doboz nincs meg).
 
 # Grafikon (Public/chart.js)
@@ -99,7 +99,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A sor a doboz mellett a legszélesebb szabad szakaszt használja; egy rövid sorvég így a doboz túloldalára kerülhet. Lehetőség: a megkezdett bekezdés maradjon ugyanazon az oldalon.
 - Csak a közvetlen gyermekeket kerüli ki, a befoglaló téglalapjuk szerint (nem téglalap alakú gyermeknél is).
 - A szövegszerkesztő mező a vásznon (gépelés közben) nem követi a körbefuttatást.
-* A régi `autoLayout` kulcs olvasása (`Model.swift` `FormerKey`) törölhető, ha már egyik (éles) szerveren sincs ilyen lap.
+* A régi `autoLayout` kulcs olvasása (`DrawingModel.swift` `FormerKey`) törölhető, ha már egyik (éles) szerveren sincs ilyen lap.
 - Sebesség, további lehetőségek (2026-11-25):
   - csak az érintett bekezdések újratördelése és külön `<text>` bekezdésenként (kisebb csere);
   - a `dx` lista rövidítése (az utolsó szóköz utáni nullák elhagyása).
@@ -133,7 +133,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 * A később belépő nem látja a már meglévő filcrajzot (a szerver csak továbbít, nem tárol). Ha kell: a szobában a résztvevőnkénti utolsó filcrajz tárolása a pontkorlátig, és átadása belépéskor (mint az előadás kerete).
 
 # Önálló SVG (letöltés, előnézet; StaticBoxes.swift)
-- Az előnézetbe (`/api/preview`, főoldali kártya) csak a dobozok saját képei ágyazódnak be; a közös könyvtár (`@common`) képei, az „Előnézet” doboz céllap-képe és a link / .web előnézet képe hivatkozás marad, ezért az előnézetben üres. A letöltött SVG-ben ezek is beágyazva.
+- Az előnézetbe (`/api/preview`, főoldali kártya) a dobozok saját képei és a laplinkes doboz céllap-bélyegképe ágyazódik be; a közös könyvtár (`@common`) képei és a külső link / .web előnézet képe hivatkozás marad, ezért az előnézetben üres. A letöltött SVG-ben ezek is beágyazva.
 * A betűszélességek a Macen használt SF Pro Text-re mérve: Windowson (Segoe UI) és Linuxon (DejaVu Sans) a „…”-os rövidítés helye és a CSV oszlopszélessége kicsit eltér (a szöveg a cellából nem lóg ki). Kell-e betűcsaládonként külön mérés?
 - A megjegyzésben (doboz alatt) a címsorok térköze egyszerűsített (a böngésző h1–h6 margói helyett a bekezdésé).
 - Füzetlapon (WhiteBoard) a nagyobb címsor sávja az SVG-ben max(sorköz, 1,2em), nem a sorköz egész többszöröse (app.css .paper-notebook): nagy címsor után a sorok a vonalakhoz képest elcsúszhatnak.
@@ -165,5 +165,5 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Forrásnézetben a ki nem férő dobozszöveg csak lemarad (buboréksúgóban látszik); görgetés vagy „…” jelzés kellene-e.
 + Safariban szemmel nézendő: a markdown forrásnézet a vásznon (SVG-sorok, színek, szóközök megtartása).
 + Safariban szemmel nézendő: a Log forrásszerkesztője (kurzor, kijelölés, magyar ékezetes bevitel, visszavonás).
-- Markdown további helyeken: a tulajdonságpanel „Text” mezője (forrásszerkesztő), a nagy .md fájlok külön ablakos szerkesztője.
+- Markdown további helyen: a nagy .md fájlok külön ablakos szerkesztője (forrásszerkesztő, színezés).
 - A dobozszöveg blokkjai most a szervertől jönnek: nagy lapon (`p300` / `p1000`) mérni a betöltést és a gépelés utáni frissítést (PERF.md).

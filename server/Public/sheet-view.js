@@ -1,5 +1,5 @@
 // A lap oldala statikus előnézettel (docs/render-plan.md: a megtekintő félretéve). A vászon helyén a szerver rajza áll
-// (`<img src="/api/preview/<lap>?drawing=1&v=<revízió>">`); itt csak az oldal frissítése, a teljes képernyő, a dupla
+// (`<img src="/api/preview/<lap>?v=<revízió>">`); itt csak az oldal frissítése, a teljes képernyő, a dupla
 // kattintás (szerkesztés) és a lap helyi menüje van. A kártyák menüjét és az oldal gombjait a cards.js adja.
 // Nincs: jelenlét, lézer, csevegés, buborék, kattintható doboz – ezek a régi megtekintőben vannak (`?viewer=live`, viewer.js).
 import {fetchPage, updateSection, watchPageUpdates} from "./page-updates.js";
@@ -49,6 +49,6 @@ watchPageUpdates(async (signal, incoming) => {
   }
   Object.assign(main.dataset, next.dataset);
   if (document.title !== page.title) document.title = page.title;
-  const header = document.querySelector(".worksheet-nav"), nextHeader = page.querySelector(".worksheet-nav");
+  const header = document.querySelector(".site-header"), nextHeader = page.querySelector(".site-header");
   if (header && nextHeader) for (const selector of [".header-left", ".header-parent", ".header-actions"]) updateSection(header, nextHeader, selector);
 });

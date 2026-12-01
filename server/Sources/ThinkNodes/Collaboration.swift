@@ -194,6 +194,32 @@ final class Collaboration: @unchecked Sendable {
     private let lock = NSLock()
     private var rooms: [String: Room] = [:]
 
+    /// Az oldaltérképet nézők (nem szobatagok): projektenként (kódolt projektnév) a lapfülek azonosítója szerint. A
+    /// sitemap.js 20 mp-enként jelentkezik; 45 mp jelentkezés nélkül kiesik.
+    private struct Visitor { let name: String?; let color: String; let avatar: Int; var seen = ContinuousClock.now }
+    private var visitors: [String: [String: Visitor]] = [:]
+
+    /// Oldaltérkép-látogató jelentkezése (`leaving`: a lap bezárult). A projekt jelenlévőinek változásakor az
+    /// oldaltérképek Felhasználók szekciója frissül (a csevegés csatornáján).
+    func visit(project: String, client: String, user: User?, color: String, avatar: Int, leaving: Bool) {
+        let key = WorksheetPath.encodeSegment(project)
+        lock.withLock {
+            let before = peopleKeyLocked(key)
+            expireVisitorsLocked()
+            if leaving { visitors[key]?.removeValue(forKey: client) }
+            else { visitors[key, default: [:]][client] = Visitor(name: user?.name, color: color, avatar: avatar) }
+            if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
+            if peopleKeyLocked(key) != before, let root = try? WorksheetPath([project]) { pages.publish(.chat, at: root) }
+        }
+    }
+
+    private func expireVisitorsLocked() {
+        for key in Array(visitors.keys) {
+            visitors[key] = visitors[key]?.filter { $0.value.seen.duration(to: .now) <= .seconds(45) }
+            if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
+        }
+    }
+
     private var lastSweep = ContinuousClock.now
 
     private func expireInactiveRooms() {
@@ -201,8 +227,45 @@ final class Collaboration: @unchecked Sendable {
         lastSweep = .now
         for key in Array(rooms.keys) {
             rooms[key]?.expire(hold: idleHold, grace: disconnectGrace)
-            if rooms[key]?.peers.isEmpty == true { rooms.removeValue(forKey: key) }
+            if rooms[key]?.peers.isEmpty == true {
+                rooms.removeValue(forKey: key)
+                roomClosed(key)
+            }
         }
+    }
+
+    /// A projekt jelenlévői (a projekt minden szobájából, az oldaltérkép Felhasználók szekciójához): a bejelentkezettek
+    /// nevenként egyszer (színnel, avatarral), név szerint rendezve, és a vendégek (fiók nélküliek) száma.
+    func projectPeople(_ project: String) -> (users: [(name: String, color: String, avatar: Int)], guests: Int) {
+        lock.withLock { peopleLocked(WorksheetPath.encodeSegment(project)) }
+    }
+
+    private func peopleLocked(_ key: String) -> (users: [(name: String, color: String, avatar: Int)], guests: Int) {
+        var users: [String: (name: String, color: String, avatar: Int)] = [:], guests = 0
+        for (roomKey, room) in rooms where roomKey.split(separator: "/").first.map(String.init) == key {
+            for peer in room.peers.values {
+                if let name = peer.name { users[name] = (name, peer.color, peer.avatar ?? 1) } else { guests += 1 }
+            }
+        }
+        // Az oldaltérképet nézők is (a lejártak nélkül).
+        for visitor in (visitors[key] ?? [:]).values where visitor.seen.duration(to: .now) <= .seconds(45) {
+            if let name = visitor.name { users[name] = users[name] ?? (name, visitor.color, visitor.avatar) } else { guests += 1 }
+        }
+        return (users.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, guests)
+    }
+
+    private func peopleKeyLocked(_ key: String) -> String {
+        let people = peopleLocked(key)
+        return people.users.map(\.name).joined(separator: "\n") + "|" + String(people.guests)
+    }
+
+    /// Egy szoba kiürült (zár alatt hívva): ha a projekt minden szobája üres (az utolsó felhasználó is elhagyta a
+    /// projektet), a projekt főlapjának várakozó bélyegképe azonnal elkészül (WorksheetStore.flushProjectThumbnail).
+    private func roomClosed(_ key: String) {
+        let project = String(key.split(separator: "/").first ?? "")
+        guard !project.isEmpty, !rooms.keys.contains(where: { $0.split(separator: "/").first.map(String.init) == project }) else { return }
+        let store = self.store, name = project.removingPercentEncoding ?? project
+        DispatchQueue.global(qos: .utility).async { store.flushProjectThumbnail(name) }
     }
 
     init(store: WorksheetStore) {
@@ -215,6 +278,14 @@ final class Collaboration: @unchecked Sendable {
                   away: Bool? = nil, mode: String? = nil, session: String? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
         try lock.withLock {
             expireInactiveRooms()
+            // A projekt jelenlévőinek változásakor (belépés, kilépés) az oldaltérképek Felhasználók szekciója frissül.
+            let project = String(path.url.split(separator: "/").first ?? "")
+            let peopleBefore = peopleKeyLocked(project)
+            defer {
+                if peopleKeyLocked(project) != peopleBefore, let root = try? WorksheetPath([project.removingPercentEncoding ?? project]) {
+                    pages.publish(.chat, at: root)
+                }
+            }
             var board = try store.load(path, user: user, unlocks: unlocks)
             let access = try store.access(path, sheet: board, user: user, unlocks: unlocks)
             var room = rooms[path.url] ?? Room()
@@ -242,6 +313,7 @@ final class Collaboration: @unchecked Sendable {
                         board = try store.update(path, worksheet: checkpoint, user: user, restoring: true, unlocks: unlocks)
                         room.revision = board.revision
                         pages.publish(.content, at: path)
+                        store.scheduleThumbnail(path)
                         for id in Array(room.peers.keys) {
                             room.peers[id]?.node = nil
                             room.peers[id]?.edge = nil
@@ -381,6 +453,7 @@ final class Collaboration: @unchecked Sendable {
                                                        rect: presentation.rect)
             }
             rooms[path.url] = room.peers.isEmpty ? nil : room
+            if room.peers.isEmpty { roomClosed(path.url) }
             return (state, wait)
         }
     }
@@ -424,6 +497,8 @@ final class Collaboration: @unchecked Sendable {
                 rooms[path.url] = room
             }
             pages.publish(.content, at: path)
+            // A bélyegkép a szerkesztés szünetében készül (nem mentésenként).
+            store.scheduleThumbnail(path)
             return saved
         }
     }
@@ -615,10 +690,14 @@ final class Collaboration: @unchecked Sendable {
         }
     }
 
-    /// Csevegés: az új vagy törölt üzenet azonnal megy a szoba bejelentkezett résztvevőinek (a vendég nem kapja).
-    func broadcastChat(_ path: WorksheetPath, message: String) {
+    /// Csevegés: az új vagy törölt üzenet azonnal megy a projekt minden szobájának bejelentkezett résztvevőinek (a vendég
+    /// nem kapja). A szoba kulcsa a lap címe, ennek első szegmense a projekt.
+    func broadcastChat(project: String, message: String) {
+        let prefix = WorksheetPath.encodeSegment(project) + "/"
         lock.withLock {
-            for peer in (rooms[path.url]?.peers ?? [:]).values where peer.name != nil { peer.socket?.send(message) }
+            for (key, room) in rooms where key.hasPrefix(prefix) || key + "/" == prefix {
+                for peer in room.peers.values where peer.name != nil { peer.socket?.send(message) }
+            }
         }
     }
 

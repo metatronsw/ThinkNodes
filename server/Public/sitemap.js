@@ -11,10 +11,8 @@ let main = document.querySelector("#sitemap");
 function mountView(source = main) {
   const frame = main.querySelector(".sitemap-frame"), from = source.querySelector(".sitemap-frame");
   if (!frame || !from) return;
-  for (const key of ["viewSrc", "viewHref", "viewTitle", "viewRatio"]) frame.dataset[key] = from.dataset[key] ?? "";
-  // A keret magassága a rajz méretarányából (a szerver adja; a kép betöltése után a valódi arány).
-  const sizer = frame.querySelector(".sitemap-sizer");
-  if (sizer && frame.dataset.viewRatio) sizer.setAttribute("viewBox", "0 0 " + frame.dataset.viewRatio);
+  // A keret mérete állandó (16 : 10, Server.swift): csak a kép cserélődik, a rajz arányosan illeszkedik bele.
+  for (const key of ["viewSrc", "viewHref", "viewTitle"]) frame.dataset[key] = from.dataset[key] ?? "";
   let link = frame.querySelector("a.sitemap-picture");
   if (!link) {
     link = document.createElement("a");
@@ -27,10 +25,6 @@ function mountView(source = main) {
   link.title = "Megnyitás";
   image.alt = frame.dataset.viewTitle;
   if (image.getAttribute("src") !== frame.dataset.viewSrc) image.setAttribute("src", frame.dataset.viewSrc);
-  image.onload = () => {
-    const ratio = image.naturalWidth / image.naturalHeight;
-    if (sizer && ratio > 0 && Number.isFinite(ratio)) sizer.setAttribute("viewBox", "0 0 1000 " + Math.round(1000 / Math.min(3, Math.max(1 / 3, ratio))));
-  };
   const background = frame.querySelector(".canvas-background rect"), next = from.querySelector(".canvas-background rect");
   if (background && next) background.setAttribute("fill", next.getAttribute("fill"));
 }
@@ -40,9 +34,93 @@ mountView();
 function paintPeople() { for (const name of main.querySelectorAll(".track-person-name[data-color]")) name.style.color = name.dataset.color; }
 paintPeople();
 
+// Csevegés-szekció: a lista az aljára görgetve (a legújabb üzenet látszik), és a látott üzenetek olvasottak – a Fiókom
+// oldal említései ettől tűnnek el (TrackRoutes / Chat.swift `markChatRead`).
+let reportedChat = "";
+function mountChat() {
+  const section = main.querySelector("[data-sitemap-chat]");
+  const list = section?.querySelector("[data-chat-list]");
+  if (list) list.scrollTop = list.scrollHeight;
+  // A projekt csevegés-csatornája: ha a szekció új feliratkozást hozott, a figyelés átáll.
+  if ((section?.dataset.updatesId ?? "") !== watchedChat) watchChat();
+  const last = section?.dataset.last, project = section?.dataset.chatProject;
+  if (!last || !project || reportedChat === project + "|" + last) return;
+  reportedChat = project + "|" + last;
+  fetch("/api/chat-read/" + project, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": main.dataset.csrf ?? ""},
+    body: JSON.stringify({time: last})}).catch(() => { reportedChat = ""; });
+}
+
+// A szekció cseréje egy új példányra: a félig megírt üzenet (és a fókusz) megmarad, ha ugyanannak a projektnek a csevegése.
+function replaceChat(current, next) {
+  const typing = current.querySelector("textarea");
+  // Az elküldött szöveg nem marad meg, a fókusz igen (lehet folytatni a gépelést).
+  const keep = typing && current.dataset.chatProject === next.dataset.chatProject
+    ? {text: typing.dataset.sending ? "" : typing.value, focused: document.activeElement === typing || !!typing.dataset.sending} : null;
+  current.replaceWith(next);
+  const area = next.querySelector("textarea");
+  if (area && keep?.text) area.value = keep.text;
+  if (area && keep?.focused) { area.focus(); area.setSelectionRange(area.value.length, area.value.length); }
+  paintPeople();
+}
+
+// Új üzenet (bárhonnan, a szerkesztőből is): a projekt csevegés-csatornája (PageUpdates `chat`) jelez, és csak a csevegés-
+// szekció kerül újra lekérésre (`/api/chat-section/…`) – az oldal többi része nem, és a szerver sem rajzolja újra.
+let chatWatch = null, watchedChat = "";
+async function refreshChat(signal) {
+  const current = main.querySelector("[data-sitemap-chat]");
+  if (!current) return;
+  const query = current.dataset.sheet ? "?sheet=" + encodeURIComponent(current.dataset.sheet) : "";
+  const response = await fetch("/api/chat-section/" + current.dataset.chatProject + query, {cache: "no-store", signal});
+  if (!response.ok || signal?.aborted) return;
+  const fragment = new DOMParser().parseFromString(await response.text(), "text/html");
+  const next = fragment.querySelector("[data-sitemap-chat]");
+  const now = main.querySelector("[data-sitemap-chat]");
+  if (!next || !now || now.dataset.chatProject !== next.dataset.chatProject) return;
+  // A Felhasználók szekció ugyanazzal a csatornával frissül (belépés, kilépés).
+  const users = main.querySelector("[data-sitemap-users]"), nextUsers = fragment.querySelector("[data-sitemap-users]");
+  if (users && nextUsers && !users.isEqualNode(nextUsers)) users.replaceWith(nextUsers);
+  replaceChat(now, next);
+  mountChat();
+}
+function watchChat() {
+  chatWatch?.abort();
+  const section = main.querySelector("[data-sitemap-chat]");
+  watchedChat = section?.dataset.updatesId ?? "";
+  if (!watchedChat) { chatWatch = null; return; }
+  const controller = chatWatch = new AbortController(), signal = controller.signal;
+  const id = watchedChat;
+  let since = section.dataset.updatesVersion;
+  (async () => {
+    let failures = 0;
+    while (!signal.aborted) {
+      try {
+        const response = await fetch("/api/page-changes/" + id + "?since=" + since, {cache: "no-store", signal});
+        if (response.status === 410) { watchedChat = ""; await refreshChat(signal); return; }
+        if (!response.ok) throw Error("A csevegés frissítése nem érhető el.");
+        const version = await response.text();
+        failures = 0;
+        if (version !== since && !signal.aborted) { since = version; await refreshChat(signal); }
+      } catch {
+        if (signal.aborted) return;
+        await new Promise(resolve => setTimeout(resolve, Math.min(5000, 1000 * 2 ** failures++)));
+      }
+    }
+  })();
+}
+window.addEventListener("pagehide", () => chatWatch?.abort());
+window.addEventListener("pageshow", event => { if (event.persisted) { watchedChat = ""; mountChat(); } });
+mountChat();
+// Enter: küldés, Shift+Enter: új sor (mint a szerkesztő csevegőjében).
+document.addEventListener("keydown", event => {
+  const area = event.target.closest?.("#sitemap .sitemap-chat-form textarea");
+  if (!area || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  if (area.value.trim()) area.form.requestSubmit();
+});
+
 // Az oldal részeinek cseréje egy lekért oldalból (változáskor, illetve a mutatott lap váltásakor).
-const sections = ["[data-current-document]", ".viewer-heading", "[data-sitemap-log]", "[data-sitemap-tree]", ".sitemap-view-head",
-  ".sitemap-view-foot", ".sitemap-notes", "[data-sitemap-files]", "[data-sitemap-settings]"];
+const sections = ["[data-current-document]", ".viewer-heading", "[data-sitemap-log]", "[data-sitemap-tree]", "[data-sitemap-folders]", "[data-sitemap-users]", ".sitemap-view-head",
+  ".sitemap-view-foot", ".sitemap-notes", "[data-sitemap-files]", "[data-sitemap-settings]", "[data-sitemap-chat]"];
 function adopt(page) {
   const next = page.querySelector("#sitemap");
   if (!next) return false;
@@ -59,13 +137,27 @@ function adopt(page) {
     if (notes && !nextNotes) notes.remove();
     else if (!notes && nextNotes) view.append(nextNotes);
   }
+  // A csevegés-szekció megjelenik / eltűnik (pl. kijelentkezve): a jobb sáv tetejére kerül, illetve kikerül.
+  const chat = main.querySelector("[data-sitemap-chat]"), nextChat = next.querySelector("[data-sitemap-chat]");
+  if (chat && !nextChat) chat.remove();
+  else if (!chat && nextChat) main.querySelector(".sitemap-main")?.prepend(nextChat);
+  const users = main.querySelector("[data-sitemap-users]"), nextUsers = next.querySelector("[data-sitemap-users]");
+  if (users && !nextUsers) users.remove();
+  else if (!users && nextUsers) main.querySelector(".sitemap-main")?.prepend(nextUsers);
   // A Szerkesztők kezelése panel nyitva marad, ha a felhasználó lenyitotta (az élő frissítés nem csukja be).
   const editorsOpen = main.querySelector("[data-editor-manager]")?.open;
+  // A csevegés félig megírt üzenete (és a fókusz) megmarad, ha közben más üzenete érkezik – ugyanabban a projektben.
+  const typing = main.querySelector("[data-sitemap-chat] textarea");
+  const draft = typing && !typing.dataset.sending && nextChat?.dataset.chatProject === chat?.dataset.chatProject ? {text: typing.value, focused: document.activeElement === typing} : null;
   for (const selector of sections) updateSection(main, next, selector);
   const editors = main.querySelector("[data-editor-manager]");
   if (editors && editorsOpen) editors.open = true;
   mountView(next);
   paintPeople();
+  const area = main.querySelector("[data-sitemap-chat] textarea");
+  if (area && draft?.text && !area.value) area.value = draft.text;
+  if (area && draft?.focused) area.focus();
+  mountChat();
   Object.assign(main.dataset, next.dataset);
   if (document.title !== page.title) document.title = page.title;
   return true;
@@ -101,7 +193,8 @@ document.addEventListener("dblclick", event => {
 });
 
 // Változáskor az oldal újra lekérve, a részei helyben cserélve. A megtekintő keretét nem cseréljük (a lekért lapban a
-// `<noscript>` tartalma élő elemként érkezne): csak a kép címe frissül.
+// `<noscript>` tartalma élő elemként érkezne): csak a kép címe frissül. Szerkesztés közben ritkítva: a frissítés a
+// változások után 3 mp csendet vár, de folyamatos szerkesztésnél is legalább 10 mp-enként megjön.
 watchPageUpdates(async (signal, incoming) => {
   const {response, page} = incoming ?? await fetchPage(signal);
   if (signal?.aborted) return;
@@ -110,9 +203,9 @@ watchPageUpdates(async (signal, incoming) => {
   if (response.redirected || !next) { location.reload(); return; }
   if (next.dataset.editable !== main.dataset.editable || next.dataset.member !== main.dataset.member) { location.reload(); return; }
   if (!adopt(page)) { location.reload(); return; }
-  const header = document.querySelector(".worksheet-nav"), nextHeader = page.querySelector(".worksheet-nav");
+  const header = document.querySelector(".site-header"), nextHeader = page.querySelector(".site-header");
   if (header && nextHeader) for (const selector of [".header-left", ".header-parent", ".header-actions"]) updateSection(header, nextHeader, selector);
-});
+}, {quiet: 3000, maxWait: 10000});
 
 // Mappaváltás újratöltés nélkül: a fa mappái, a fájlok útvonala, a fejléc útvonala és Fel gombja egy másik mappa
 // oldaltérképére visznek. Szkripttel az oldal lekérve, a fő rész és a fejléc helyben cserélődik (a változásfigyelés az új
@@ -121,7 +214,7 @@ watchPageUpdates(async (signal, incoming) => {
 const folderLink = event => {
   const link = event.target.closest?.("a[href]");
   if (!link || link.target || link.origin !== location.origin) return null;
-  return link.matches("#sitemap .tree-folder > summary > a, #sitemap a.file-path, .worksheet-nav a.crumb, .worksheet-nav a.nav-up") ? link : null;
+  return link.matches("#sitemap .tree-folder > summary > a, #sitemap a.file-path, .site-header a.crumb, .site-header a.nav-up") ? link : null;
 };
 let navigating = null;
 async function openFolder(address, push) {
@@ -138,7 +231,8 @@ async function openFolder(address, push) {
     main = next;
     mountView();
     paintPeople();
-    const header = document.querySelector(".worksheet-nav"), nextHeader = page.querySelector(".worksheet-nav");
+    mountChat();
+    const header = document.querySelector(".site-header"), nextHeader = page.querySelector(".site-header");
     if (header && nextHeader) header.replaceWith(nextHeader);
     const meta = document.querySelector('meta[name="thinknodes-updates"]'), nextMeta = page.querySelector('meta[name="thinknodes-updates"]');
     if (meta && nextMeta) meta.replaceWith(nextMeta);
@@ -160,10 +254,75 @@ document.addEventListener("click", event => {
 });
 window.addEventListener("popstate", () => openFolder(location.href, false));
 
-// A Projekt beállítások űrlapjai (beállító gombok, jelszó, Szerkesztők kezelése): JavaScript nélkül sima űrlapok (a
+// A Projekt beállítások űrlapjai (beállító gombok, jelszó, Szerkesztők kezelése) és a csevegés: JavaScript nélkül sima űrlapok (a
 // szerver ide irányít vissza); szkripttel újratöltés nélkül mennek, és a válaszoldalból az oldal részei cserélődnek.
 document.addEventListener("submit", event => {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement) || event.defaultPrevented || !isPost(form) || !form.closest("#sitemap [data-sitemap-settings]")) return;
+  // Az átnevezés űrlapja (`data-full-submit`) rendesen megy: utána a projekt új címe töltődik be.
+  if (!(form instanceof HTMLFormElement) || event.defaultPrevented || !isPost(form) || form.matches("[data-full-submit]")
+    || !form.closest("#sitemap :is([data-sitemap-settings], [data-sitemap-chat], [data-sitemap-files])")) return;
+  // Csevegés: szkripttel a könnyű csevegés-címre megy (nem az űrlap visszairányítása, ami az egész oldalt adná vissza),
+  // utána csak a szekció frissül.
+  const chatSection = form.closest("[data-sitemap-chat]");
+  if (chatSection) {
+    event.preventDefault();
+    const area = form.querySelector("textarea"), button = form.querySelector("button[type=submit]");
+    const text = area?.value.trim();
+    if (!text || button?.disabled) return;
+    area.dataset.sending = "1";
+    if (button) button.disabled = true;
+    fetch("/api/chat/" + chatSection.dataset.chatProject, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": main.dataset.csrf ?? ""},
+      body: JSON.stringify({text})}).then(async response => {
+      if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "Az üzenet nem ment el.");
+      await refreshChat();
+    }).catch(error => {
+      alert(error.message);
+      delete area.dataset.sending;
+      if (button?.isConnected) button.disabled = false;
+    });
+    return;
+  }
   submitInPlace(event, page => adopt(page));
 });
+
+// A Projekt beállítások ablaka (`?panel=settings`, account.js teszi modálissá): bezáráskor a cím `panel` paramétere
+// lekerül, így az élő frissítés nem nyitja újra.
+document.addEventListener("close", event => {
+  // A modálissá tétel (account.js: close + showModal) is kivált egy „close” eseményt: akkor az ablak már újra nyitva.
+  if (!(event.target instanceof HTMLDialogElement) || event.target.id !== "project-settings" || event.target.open) return;
+  const url = new URL(location.href);
+  if (!url.searchParams.has("panel")) return;
+  url.searchParams.delete("panel");
+  url.searchParams.delete("settings");
+  url.searchParams.delete("editors");
+  history.replaceState(history.state, "", url.pathname + url.search);
+}, true);
+
+// Felhasználók: a jelenlévő gombja a nevét megemlítve (@név) a csevegés üzenetmezőjébe teszi, mint a szerkesztőben.
+document.addEventListener("click", event => {
+  const person = event.target.closest?.("#sitemap [data-mention]");
+  const area = main.querySelector("[data-sitemap-chat] textarea");
+  if (!person || !area) return;
+  const mention = "@" + person.dataset.mention + " ";
+  const before = area.value && !/\s$/.test(area.value) ? " " : "";
+  if (!area.value.includes(mention.trim())) area.value += before + mention;
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+});
+
+// Jelenlét: az oldaltérkép nézője is látszik a projekt Felhasználók szekciójában (Collaboration `visit`). 20 mp-enként
+// jelentkezik (rejtett lapfülön is, ritkábban nem kell); a lap bezárásakor kijelentkezik (sendBeacon). Mappaváltáskor a
+// projekt az új címből jön.
+const visitClient = crypto.randomUUID?.() ?? String(Math.random()).slice(2);
+const projectOf = () => location.pathname.split("/")[1] ?? "";
+function visit(leave = false) {
+  const project = projectOf();
+  if (!project) return;
+  const body = new URLSearchParams({client: visitClient, csrf: main.dataset.csrf ?? ""});
+  if (leave) { body.set("leave", "1"); navigator.sendBeacon?.("/api/sitemap-presence/" + project, body); return; }
+  fetch("/api/sitemap-presence/" + project, {method: "POST", body, cache: "no-store"}).catch(() => {});
+}
+visit();
+setInterval(() => visit(), 20000);
+window.addEventListener("pagehide", () => visit(true));
+window.addEventListener("pageshow", event => { if (event.persisted) visit(); });

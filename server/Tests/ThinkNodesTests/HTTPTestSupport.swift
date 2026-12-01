@@ -54,18 +54,10 @@ func login(_ browser: some TestingApplicationTester, name: String, password: Str
 func checkPreviewAndPreferences(_ browser: some TestingApplicationTester, path: String, sheet: Worksheet,
                                         session: (cookie: String, csrf: String), png: Data) async throws {
     let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf]
-    let options = try await browser.sendRequest(.GET, "/api/preview-images/" + path, headers: headers)
-    #expect(try options.content.decode([String].self).contains("Kép.png"))
-    var selected = sheet
-    selected.previewImage = "Kép.png"
-    let saved = try await save(browser, path: path, worksheet: selected, session: session)
-    #expect(saved.status == .ok)
-    let image = try await browser.sendRequest(.GET, "/api/preview/" + path)
-    #expect(image.headers.first(name: .contentType) == "image/png")
-    #expect(Data(image.body.readableBytesView) == png)
-    selected.revision += 1
-    selected.previewImage = "hiányzó.svg"
-    #expect(try await save(browser, path: path, worksheet: selected, session: session).status == .ok)
+    // A bélyegkép mindig automatikus (a lap rajzából); eszköz nélkül maga a rajz megy.
+    let image = try await browser.sendRequest(.GET, "/api/thumbnail/" + path)
+    if PreviewRaster.available { #expect(image.headers.first(name: .contentType) == "image/webp") }
+    else { #expect(image.body.string.contains("<svg")) }
     #expect(try await browser.sendRequest(.GET, "/api/preview/" + path).body.string.contains("<svg"))
     let preferences = UserPreferences(snap: true, showGrid: false, avatar: 12)
     let result = try await browser.sendRequest(.POST, "/api/preferences", headers: headers) { request in

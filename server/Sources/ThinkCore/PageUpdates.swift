@@ -5,15 +5,18 @@ package final class PageUpdates: @unchecked Sendable {
     package init() {}
 
     package enum Scope: Hashable {
-        case index, admin, viewer(String), editor(String)
+        /// `chat(projekt)`: csak a projekt csevegése (az oldaltérkép csevegés-szekciója saját csatornán frissül, nem az egész oldal).
+        case index, admin, viewer(String), editor(String), chat(String)
     }
 
     package enum Change {
-        case content, attachments, structure
+        /// `chat`: új / törölt csevegés-üzenet – csak a projekt csevegés-csatornáját (`Scope.chat`) ébreszti: sem az oldaltérkép
+        /// egészét, sem a szerkesztőt (ott a csevegés a saját WebSocketjén jön), sem a főoldalt.
+        case content, attachments, structure, chat
     }
 
     package struct Subscription {
-        let id: UUID
+        package let id: UUID
         package let version: UUID
     }
 
@@ -92,14 +95,16 @@ package final class PageUpdates: @unchecked Sendable {
         func folderOf(_ url: String) -> String { url.split(separator: "/").dropLast().joined(separator: "/") }
         wake { scope in
             switch scope {
-            case .index: change == .structure || path.parts.count == 1
+            case .index: change != .chat && (change == .structure || path.parts.count == 1)
             case .admin: false
             case .viewer(let url):
-                url == path.url || folderOf(url) == folder || folderOf(url) == parentFolder
-                    || (change == .structure && url.hasPrefix(folder + "/"))
+                change != .chat && (url == path.url || folderOf(url) == folder || folderOf(url) == parentFolder
+                    || (change == .structure && url.hasPrefix(folder + "/")))
             case .editor(let url):
-                change != .content && (url == path.url || (path.sheet == nil && (folderOf(url) == folder
+                change != .content && change != .chat && (url == path.url || (path.sheet == nil && (folderOf(url) == folder
                     || (change == .structure && url.hasPrefix(folder + "/")))))
+            case .chat(let project):
+                change == .chat && project == path.parts[0]
             }
         }
     }

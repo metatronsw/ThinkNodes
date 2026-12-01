@@ -66,7 +66,7 @@ import VaporTesting
     try store.storeYouTubeThumbnail(jpeg, at: file)
     #expect(try store.youtubeThumbnail(project, id: "dQw4w9WgXcQ", size: "mq", user: admin).exists)
     // Az előnézet a tárolt képet beágyazza.
-    guard case .drawing(let preview) = try store.preview(project, user: admin) else { Issue.record("nincs rajz"); return }
+    let preview = try store.preview(project, user: admin)
     #expect(preview.contains("href=\"data:image/jpeg;base64," + jpeg.base64EncodedString() + "\"") && !preview.contains("/api/youtube"))
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in

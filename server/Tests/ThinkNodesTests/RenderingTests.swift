@@ -881,17 +881,17 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(parsed, "Az önálló SVG nem érvényes XML: \(parser.parserError.map(String.init(describing:)) ?? "?") (sor \(parser.lineNumber))")
 }
 
-/// A projektkártya háttere (PreviewRaster): fix 640 × 360-as, elmosott .webp az előnézeti SVG-ből. Csak ha a gépen van
-/// `rsvg-convert` és `cwebp` (különben a szerver az SVG-előnézetet adja).
+/// A lap bélyegképe (PreviewRaster): fix méretű (16 : 10), elmosás nélküli .webp az előnézeti SVG-ből. Csak ha a gépen
+/// van `rsvg-convert` és `cwebp` (különben a szerver az SVG-előnézetet adja).
 @Test(.enabled(if: PreviewRaster.available)) func previewRasterIsAFixedSizeWebP() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("raster-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     let source = folder.appendingPathComponent("lap.svg"), target = folder.appendingPathComponent("lap.webp")
-    // Szándékosan más arányú (magas) rajz: a kép kitölti a 16:9-et, levágva.
+    // Szándékosan más arányú (magas) rajz: a kép kitölti a 16 : 10-et, levágva.
     try Data(boardSVG(Worksheet(title: "Raszter", nodes: [Idea(id: "a", text: "Doboz", position: Point(x: 0, y: 0)),
         Idea(id: "b", text: "Másik", position: Point(x: 0, y: 900))])).utf8).write(to: source)
-    #expect(PreviewRaster.render(source: source, to: target))
+    #expect(PreviewRaster.thumbnail(source: source, to: target))
     let data = try Data(contentsOf: target)
     #expect(String(decoding: data.prefix(4), as: UTF8.self) == "RIFF" && String(decoding: data[8..<12], as: UTF8.self) == "WEBP")
     #expect(data.count < 60_000)
@@ -907,7 +907,7 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     // Egyetlen statikus képkocka: nincs animációs blokk (ANIM / ANMF), és a VP8X animáció-jelzője (0x02) sincs beállítva.
     #expect(data.range(of: Data("ANIM".utf8)) == nil && data.range(of: Data("ANMF".utf8)) == nil)
     if chunk == "VP8X" { #expect(data[20] & 0x02 == 0) }
-    // A rajz teljesen fedi a képet (az elmosás pereme a képen kívül): nincs átlátszósági réteg.
+    // A rajz teljesen fedi a képet: nincs átlátszósági réteg.
     #expect(data.range(of: Data("ALPH".utf8)) == nil)
     if chunk == "VP8X" { #expect(data[20] & 0x10 == 0) }
 }

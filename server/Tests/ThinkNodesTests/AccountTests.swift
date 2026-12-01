@@ -125,7 +125,7 @@ import VaporTesting
         }
         // Egymás után két fiók; a visszairányítás nyitott panelre visz, az eredmény szövegével.
         let first = try await send("Bea", "grant")
-        #expect(first.hasPrefix("/proj?editors=") && first.hasSuffix("#sitemap-editors"))
+        #expect(first.hasPrefix("/proj?panel=settings&editors=") && first.hasSuffix("#sitemap-editors"))
         _ = try await send("Cili", "grant")
         let reopened = try await get(browser, first, headers: ["Cookie": session])
         #expect(reopened.body.string.contains("data-editor-manager open>"))
@@ -154,4 +154,108 @@ import VaporTesting
         #expect(adminPage.body.string.contains("aria-label=\"Törlés · Owner\""))
         #expect(adminPage.body.string.contains("class=\"admin-columns\""))
     }
+}
+
+@Test func accountPageListsUnreadTicketsPerProject() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-inbox-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = "titkos-jelszo"
+    let hash = try Bcrypt.hash(password, cost: 4)
+    try store.setUser(name: "admin", role: .admin, passwordHash: hash)
+    try store.setUser(name: "anna", role: .editor, passwordHash: hash)
+    let admin = try #require(try store.user(named: "admin"))
+    for name in ["alfa", "beta"] {
+        let project = try WorksheetPath([name])
+        _ = try store.open(project, user: admin)
+        _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: "anna"), user: admin, unlocks: [])
+    }
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        func signIn(_ name: String) async throws -> (cookie: String, csrf: String) {
+            let loginPage = try await get(browser, "/login")
+            let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+            let response = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
+                try request.content.encode(Credentials(name: name, password: password, csrf: token), as: .urlEncodedForm)
+            }
+            let session = try cookie(response)
+            let page = try await get(browser, "/account", headers: ["Cookie": session])
+            return (session, try attribute("name=\"csrf\" value=\"", in: page.body.string))
+        }
+        // Az admin két projektben ír: egy Annának szóló és egy általános bejegyzést, illetve egy harmadikat a másikban.
+        let writer = try await signIn("admin")
+        struct Post: Content { var action = "create"; var kind = "note"; var title: String; var text = ""; var recipients: [String] }
+        for (project, title, recipients) in [("alfa", "Neked szól", ["anna"]), ("alfa", "Általános", []), ("beta", "Másik projekt", [])] {
+            let created = try await browser.sendRequest(.POST, "/api/track/\(project)", headers: ["Cookie": writer.cookie, "X-CSRF-Token": writer.csrf]) { request in
+                try request.content.encode(Post(title: title, recipients: recipients), as: .json)
+            }
+            #expect(created.status == .ok, "\(project) \(title): \(created.body.string)")
+        }
+        // Az admin a csevegésben megemlíti Annát (és egy másik üzenetet is ír).
+        struct Chat: Content { var text: String }
+        for text in ["@anna nézd meg ezt", "általános üzenet"] {
+            let sent = try await browser.sendRequest(.POST, "/api/chat/alfa", headers: ["Cookie": writer.cookie, "X-CSRF-Token": writer.csrf]) { request in
+                try request.content.encode(Chat(text: text), as: .json)
+            }
+            #expect(sent.status == .ok, "\(sent.body.string)")
+        }
+        let reader = try await signIn("anna")
+        let page = try await get(browser, "/account", headers: ["Cookie": reader.cookie]).body.string
+        #expect(page.contains("<strong>3</strong> olvasatlan Log-bejegyzés") && page.contains("<strong>1</strong> neked szól"))
+        #expect(page.contains("<strong>1</strong> olvasatlan említés") && page.contains("@anna nézd meg ezt") && !page.contains("általános üzenet"))
+        // A beállítások felugró ablakban; szkript nélkül a gomb a `?panel=` címre visz, ahol az ablak nyitva jön.
+        #expect(page.contains("href=\"/account?panel=password\" data-dialog=\"account-password\"") && !page.contains("id=\"account-password\" aria-labelledby=\"account-password-title\" open"))
+        let opened = try await get(browser, "/account?panel=password", headers: ["Cookie": reader.cookie]).body.string
+        #expect(opened.contains("id=\"account-password\" aria-labelledby=\"account-password-title\" open>"))
+        #expect(page.contains("href=\"/alfa#sitemap-chat\""))
+        // Anna szerkesztőként van a két projektben: a „Szerkesztőként” csoportban két blokk, a főlap kártyájával.
+        #expect(page.components(separatedBy: "class=\"account-project\"").count == 3)
+        #expect(page.contains("account-project-card\" href=\"/alfa\""))
+        // A neki szóló elöl; a kártya a projekt Logjában nyitja meg a bejegyzést, onnan vissza a Fiókom oldalra.
+        let first = try #require(page.range(of: "Neked szól")), general = try #require(page.range(of: "Általános"))
+        #expect(first.lowerBound < general.lowerBound)
+        #expect(page.contains("href=\"/alfa/log?from=%2Faccount#"))
+        #expect(page.contains("data-log-total"))
+        let log = try await get(browser, "/alfa/log?from=%2Faccount", headers: ["Cookie": reader.cookie]).body.string
+        #expect(log.contains("data-back=\"/account\""))
+        // A csevegés olvasása (chat.js `markRead`) után az említés eltűnik.
+        let history = try await get(browser, "/api/chat/alfa", headers: ["Cookie": reader.cookie]).body.string
+        let tail = try #require(history.components(separatedBy: "\"time\":\"").last)
+        let last = try #require(tail.split(separator: "\"").first)
+        struct Read: Content { var time: String }
+        let marked = try await browser.sendRequest(.POST, "/api/chat-read/alfa", headers: ["Cookie": reader.cookie, "X-CSRF-Token": reader.csrf]) { request in
+            try request.content.encode(Read(time: String(last)), as: .json)
+        }
+        #expect(marked.status == .noContent)
+        let after = try await get(browser, "/account", headers: ["Cookie": reader.cookie]).body.string
+        #expect(after.contains("<strong>0</strong> olvasatlan említés") && !after.contains("@anna nézd meg ezt"))
+    }
+}
+
+@Test func chatMentionsAreCollectedWhenWritten() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mentions-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    for name in ["Pro", "Proba"] { try store.setUser(name: name, role: .editor, passwordHash: "unused") }
+    let admin = try #require(try store.user(named: "admin"))
+    let pro = try #require(try store.user(named: "Pro")), proba = try #require(try store.user(named: "Proba"))
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: admin)
+    for name in ["Pro", "Proba"] {
+        _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: name), user: admin, unlocks: [])
+    }
+    // Az üzenet elküldésekor kerül a megemlített gyűjteményébe; a `@Proba` nem említi `Pro`-t (szóhatár).
+    let first = try store.postChat(project: "proj", text: "Szia @proba, nézd meg!", user: admin)
+    #expect(store.unreadMentions(project: "proj", user: proba).map(\.id) == [first.id])
+    #expect(store.unreadMentions(project: "proj", user: pro).isEmpty)
+    // A törölt üzenet említése kikerül.
+    try store.deleteChat(project: "proj", id: first.id, user: admin)
+    #expect(store.unreadMentions(project: "proj", user: proba).isEmpty)
+    // Olvasáskor (a projekt csevegése eddig az időpontig) kikerül; az utána érkező megmarad.
+    let second = try store.postChat(project: "proj", text: "@Proba és @Pro", user: admin)
+    #expect(store.unreadMentions(project: "proj", user: pro).count == 1)
+    try store.markChatRead(project: "proj", time: second.time, user: proba)
+    #expect(store.unreadMentions(project: "proj", user: proba).isEmpty)
+    #expect(store.unreadMentions(project: "proj", user: pro).count == 1)
 }

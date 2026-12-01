@@ -597,7 +597,6 @@ package struct Worksheet: Codable, Sendable, Equatable {
     package var resetRevision: Int?
     package var title: String
     package var text: String?
-    package var previewImage: String?
     package var textJustified: Bool?
     @OptionalPaint package var background: String? = nil
     package var gridSpacing: Double?
@@ -607,7 +606,7 @@ package struct Worksheet: Codable, Sendable, Equatable {
 
     // A memberwise inicializáló pontos mása: modulhatáron túl (ThinkNodes) a szintetizált `internal` maradna.
     package init(appearance: Appearance? = nil, schemaVersion: Int = Worksheet.currentSchema, revision: Int = 1,
-                 resetRevision: Int? = nil, title: String, text: String? = nil, previewImage: String? = nil,
+                 resetRevision: Int? = nil, title: String, text: String? = nil,
                  textJustified: Bool? = nil, background: String? = nil, gridSpacing: Double? = nil,
                  creator: String? = nil, nodes: [Idea] = [], edges: [Connection] = []) {
         self.appearance = appearance
@@ -616,7 +615,6 @@ package struct Worksheet: Codable, Sendable, Equatable {
         self.resetRevision = resetRevision
         self.title = title
         self.text = text
-        self.previewImage = previewImage
         self.textJustified = textJustified
         self.background = background
         self.gridSpacing = gridSpacing
@@ -627,7 +625,7 @@ package struct Worksheet: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case appearance, schemaVersion, revision, resetRevision, title, text, textJustified, background
-        case creator, nodes, edges, previewImage
+        case creator, nodes, edges
         case gridSpacing = "gridStep"
     }
 
@@ -742,8 +740,9 @@ package struct WorksheetPath: Sendable {
 
     /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
     private static let reserved = ["account", "admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
-    /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`, docs/THINKTRACK.md).
-    private static let reservedChildren = ["log"]
+    /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`, docs/THINKTRACK.md), `files` – a
+    /// projekt letölthető fájljai (`/<projekt>/files`).
+    private static let reservedChildren = ["log", "files"]
 
     /// A mappa címe (a főlapé).
     package var folderURL: String { parts.map(Self.encodeSegment).joined(separator: "/") }
@@ -895,7 +894,6 @@ extension Worksheet {
         resetRevision = try? fields.decode(Int.self, forKey: .resetRevision)
         title = (try? fields.decode(String.self, forKey: .title)) ?? "Munkalap"
         text = try? fields.decode(String.self, forKey: .text)
-        previewImage = try? fields.decode(String.self, forKey: .previewImage)
         textJustified = try? fields.decode(Bool.self, forKey: .textJustified)
         background = try? fields.decode(StoredPaint.self, forKey: .background).wrappedValue
         gridSpacing = try? fields.decode(Double.self, forKey: .gridSpacing)

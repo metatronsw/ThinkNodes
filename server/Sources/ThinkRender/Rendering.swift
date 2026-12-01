@@ -1709,10 +1709,13 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
 
 /// `frame`: a kép területe a munkalap koordinátáiban (egy doboz önálló rajzához, WorksheetStore.boxDrawing); ilyenkor a
 /// vászon háttere és rácsa nem rajzolódik (átlátszó), a kép pontosan ezt a területet mutatja.
+/// `aspect`: a kép szélesség / magasság aránya (az előnézet: 16 : 10); a tartalom közepén marad, a vászon háttere a
+/// kibővített területet is kitölti. nil: a tartalomhoz igazodik.
 package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
-              mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, fileText: (Idea) -> String? = { _ in nil }) -> String {
+              mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
+              fileText: (Idea) -> String? = { _ in nil }) -> String {
     let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
-                                    frame: frame, fileText: fileText).svg
+                                    frame: frame, aspect: aspect, fileText: fileText).svg
     return noteBase == nil ? inlineIcons(svg) : svg
 }
 
@@ -1722,7 +1725,7 @@ package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: Str
 /// `linkBase`: a lap mappájának címe (`WorksheetPath.folderURL`), ehhez viszonyulnak a relatív laplinkek; nélküle a
 /// `noteBase` / `assetBase` (a mappa főlapjánál ugyanaz).
 package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
-                           frame: (x: Double, y: Double, width: Double, height: Double)? = nil,
+                           frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
                            fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false) -> (svg: String, tooltipNodes: [Idea]) {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
@@ -2116,7 +2119,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             return (url, url + "_tn-preview")
         case .sheet:
             guard let path, let href = link.worksheetLink?.destination(from: path) else { return nil }
-            return (href, "/api/preview" + (href == "/" ? "" : href) + "?fill=1")
+            return (href, "/api/thumbnail" + (href == "/" ? "" : href))
         case .url:
             guard let path, let href = link.worksheetLink?.destination(from: path) else { return nil }
             return (href, "/api/link-preview?url=" + encodeQuery(link.target))
@@ -2168,7 +2171,11 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
     // Legalább 720 × 480-as kép, a tartalom közepére igazítva.
     let centerX = (bounds.minX + bounds.maxX) / 2, centerY = (bounds.minY + bounds.maxY) / 2
     // Megadott keretnél (egy doboz önálló rajza) a kép területe a keret.
-    let spanX = frame?.width ?? max(720, bounds.maxX - bounds.minX), spanY = frame?.height ?? max(480, bounds.maxY - bounds.minY)
+    var spanX = frame?.width ?? max(720, bounds.maxX - bounds.minX), spanY = frame?.height ?? max(480, bounds.maxY - bounds.minY)
+    // Megadott arány (előnézet): a rövidebb irány bővül, a tartalom középen marad.
+    if frame == nil, let aspect, aspect > 0 {
+        if spanX / spanY < aspect { spanX = spanY * aspect } else { spanY = spanX / aspect }
+    }
     let originX = frame?.x ?? centerX - spanX / 2, originY = frame?.y ?? centerY - spanY / 2
     let width = number(spanX)
     let height = number(spanY)

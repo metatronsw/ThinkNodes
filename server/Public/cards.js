@@ -1,14 +1,6 @@
 import {askName} from "./name-dialog.js";
 import {fetchPage, refreshPage, updateSection, watchPageUpdates} from "./page-updates.js";
 import {chooseZip, exportPackage, importPackage} from "./package.js";
-function updateCardColors() {
-  const dark = document.documentElement.dataset.display === "dark";
-  for (const card of document.querySelectorAll(".project-card")) {
-    card.style.setProperty("--sheet-color", dark ? card.dataset.colorDark : card.dataset.colorLight);
-  }
-}
-window.addEventListener("thinknodes-display", updateCardColors);
-updateCardColors();
 
 if (document.querySelector("#worksheet-cards")) {
   watchPageUpdates(async (signal, incoming) => {
@@ -19,7 +11,6 @@ if (document.querySelector("#worksheet-cards")) {
     if (!response.ok) throw Error("A projektlista nem érhető el.");
     updateSection(document, page, "#worksheet-cards");
     updateSection(document, page, ".site-header .header-actions");
-    updateCardColors();
   });
 }
 
@@ -160,7 +151,7 @@ export function documentEntries(card) {
   // A projekt főlapjának saját neve (a projektmappa neve nem változik); csak a lapon magán (megtekintő).
   if (card.dataset.scope === "project" && card.matches("[data-current-document]") && segments.length > 1) entries.push(["Lap átnevezése", renameSheet, "edit"]);
   // Főlap: ennek a lapnak a címe lesz a mappa címe (a projekt beállítása).
-  if (card.dataset.main === "false") entries.push(["Főlap beállítása", () => change(card, "main"), "star"]);
+  if (card.dataset.main === "false") entries.push(["Főlap beállítása", () => change(card, "main"), "main-sheet"]);
   // Almappa főlapjának kártyája (megtekintő): a mappa átnevezése és lomtárba tétele.
   if (card.dataset.folderName) entries.push(
     ["Mappa átnevezése", async () => {

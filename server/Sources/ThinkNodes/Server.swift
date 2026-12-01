@@ -367,6 +367,9 @@ private func accessDeniedPage(_ identity: SessionInfo, updates: PageUpdates.Subs
 func configure(_ application: Application, store: WorksheetStore, secureCookies: Bool? = nil, motionRate rate: Int = 33,
                google: GoogleSignIn? = nil, passwordAttempts: PasswordAttempts = PasswordAttempts()) {
     let live = Collaboration(store: store)
+    // Az időzítve elkészült bélyegkép után a lapot mutató oldalak (főoldal, oldaltérkép) újra lekérik a kártyákat.
+    let pages = live.pages
+    store.thumbnailMade = { path in pages.publish(.content, at: path) }
     let textFileSaves = KeyedLocks()
     let assets = application.directory.publicDirectory
     let themeJSON = String(decoding: (try? JSONEncoder().encode(Themes.catalog)) ?? Data(), as: UTF8.self)
@@ -399,6 +402,29 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // életciklus-kezelőket a szerver leállítása előtt hívja).
     application.lifecycle.use(LiveShutdown(live: live, track: track))
     track.register(app)
+
+    // A projekt letölthető fájljai külön oldalon (`/<projekt>/files`; a `files` allapnév foglalt, mint a `log`).
+    app.get(":web-parent-0", "files") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        guard let raw = req.parameters.get("web-parent-0") else { throw Abort(.notFound) }
+        let root = try WorksheetPath([store.sheetPath([raw]).parts[0]])
+        let project = root.parts[0]
+        let back = TrackLive.returnAddress(req.query[String.self, at: "from"], project: project)
+        let updates = live.pages.subscribe(.index)
+        do {
+            let (tree, linked, labels) = try await req.application.threadPool.runIfActive { () throws -> (FolderTree, Set<String>, [String]) in
+                let tree = try store.folderTree(root, user: identity.user, unlocks: identity.unlocks)
+                return (tree, store.linkedFiles(project: project), store.folderTitles([project]))
+            }
+            return filesPage(project: project, title: tree.listing.title ?? project, tree: tree, linked: linked, session: identity, back: back, labels: labels)
+        } catch let error as any AbortError where error.status == .unauthorized {
+            return redirect("/login?next=" + encodeQuery(req.url.path))
+        } catch let error as any AbortError where error.status == .forbidden {
+            return accessDeniedPage(identity, updates: updates)
+        } catch let error as any AbortError where error.status == .locked {
+            return unlockPage(req, path: root, identity: identity, updates: updates)
+        }
+    }
     live.onAccessChange = { [weak track] in track?.dropConnections() }
     application.lifecycle.use(TrackShutdown(track: track))
 
@@ -552,7 +578,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let projects = try await req.application.threadPool.runIfActive {
             try store.list(user: identity.user, rootsOnly: true, unlocks: identity.unlocks).map { item -> ProjectCard in
                 let access = try store.access(item.path, sheet: item.worksheet, user: identity.user, unlocks: identity.unlocks)
-                return ProjectCard(path: item.path, worksheet: item.worksheet, access: access,
+                return ProjectCard(path: item.path, worksheet: item.worksheet, access: access, edited: store.lastEdited(project: item.path.parts[0]), picture: store.projectPictureDate(item.path.parts[0]), thumbnail: store.thumbnailStamp(item.path),
                                    count: access.readable ? try store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count : 0,
                                    title: store.folderTitles([item.path.parts[0]]).first.flatMap { $0 == item.path.parts[0] ? nil : $0 } ?? item.worksheet.title)
             }
@@ -564,14 +590,12 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                  count: item.access.readable ? (try? store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count) ?? 0 : 0)
             }
         }
-        // `?previews=svg`: a régi háttérkép (SVG-előnézet + CSS-elmosás) – a betöltési idő összehasonlításához (Tests/Perf/main-page.py).
-        let raster = PreviewRaster.available && req.query[String.self, at: "previews"] != "svg"
         // Közösségi előnézet: a főoldalon fix kép (Public/social.png), tartalom nélkül.
         let social = WebAsset.origin(of: req).map {
             SocialMeta(title: "ThinkNodes", description: "Közös ötletvászon: munkalapok, dobozok és vonalak, közös szerkesztéssel.",
                        url: $0 + "/", image: $0 + "/social.png")
         }
-        return indexPage(projects, folders: folders, session: identity, dataFolder: store.dataDirectoryPath, updates: updates, raster: raster, social: social)
+        return indexPage(projects, folders: folders, session: identity, dataFolder: store.dataDirectoryPath, updates: updates, social: social)
     }
 
     app.get("open") { req -> Response in
@@ -583,7 +607,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     configureAdmin(app, store: store, live: live, google: google != nil)
-    configureAccount(app, store: store, live: live, passwordAttempts: passwordAttempts)
+    configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts)
 
     app.get("edit", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
@@ -638,6 +662,15 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // docs/sitemap-plan.md 6/2), és ide mutat a szkript nélküli látogató linkje.
         let viewAddress = "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)
         guard access.editable else { return redirect(viewAddress) }
+        // Fejléc: a „Fel” a szülőmappába visz, csak almappában; a „Vissza” csak akkor, ha nem a lap mappájának
+        // oldaltérképéről (és nem kívülről / közvetlenül) nyitották – különben ugyanoda vinne, mint a bezárás (X).
+        let upAddress = path.parts.count > 1 ? "/edit/" + path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") : nil
+        let showBack: Bool = {
+            guard let raw = req.headers.first(name: .referer), let referer = URLComponents(string: raw),
+                  let host = req.headers.first(name: .host),
+                  (referer.host.map { $0 + (referer.port.map { ":\($0)" } ?? "") })?.lowercased() == host.lowercased() else { return false }
+            return referer.path != "/" + path.parts.joined(separator: "/")
+        }()
         let csrf = token(req)
         // Nagy szövegfájl külön ablakos szerkesztője (docs/node-types.md, text típus 5. pont): `?text=<doboz>`.
         if let nodeID = req.query[String.self, at: "text"] {
@@ -648,7 +681,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let name = file.displayName(image: false)
             return htmlPage(title: name, body: """
                 <div class="editor-root">
-                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, here: viewAddress))
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, showBack: showBack))
                 <main id="text-editor" class="text-editor" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(file.rev ?? 0)" data-name="\(escaped(name))" data-limit="\(largeTextLimit)">
                   <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">Betöltés…</span>
                     <button type="button" class="button primary" data-save disabled>\(uiIcon("save"))Mentés</button>
@@ -664,9 +697,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let preferences = String(decoding: try JSONEncoder().encode(prefs), as: UTF8.self)
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
-            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, labels: labels, here: viewAddress))
+            \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, up: upAddress, labels: labels, here: viewAddress, showBack: showBack))
             <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)">
-              <p class="editor-loading">\(loading)</p>
+              <p class="canvas-status editor-loading" role="status">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(viewAddress))">Megtekintés</a></noscript>
             </main></div>
             """, scripts: local, updates: updates, footer: false)
@@ -737,36 +770,117 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return result
     }
 
-    // Csevegés munkalaponként (csak bejelentkezve): GET az előzmények, POST {text} új üzenet, POST {delete} törlés.
-    // A dátumok ISO 8601 alakban mennek; az új / törölt üzenet a WebSocketen is megy a szobának.
-    app.get("api", "chat", "**") { req async throws -> Response in
+    // Csevegés projektenként (csak bejelentkezve): GET az előzmények, POST {text} új üzenet, POST {delete} törlés.
+    // A dátumok ISO 8601 alakban mennek; az új / törölt üzenet a WebSocketen is megy a projekt szobáinak, és az
+    // oldaltérképek csevegés-csatornáját is ébreszti.
+    func chatProject(_ req: Request) throws -> String {
+        guard let raw = req.parameters.get("project") else { throw Abort(.notFound) }
+        return try store.sheetPath([raw]).parts[0]
+    }
+    func announceChat<T: Encodable>(_ project: String, _ chat: T) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        live.broadcastChat(project: project, message: String(decoding: try encoder.encode(["chat": chat]), as: UTF8.self))
+        live.pages.publish(.chat, at: try WorksheetPath([project]))
+    }
+    app.get("api", "chat", ":project") { req async throws -> Response in
         let identity = try session(req, store: store)
-        let path = try await store.sheetPath(req)
+        let project = try chatProject(req)
         let messages = try await req.application.threadPool.runIfActive {
-            try store.chat(path, user: identity.user, unlocks: identity.unlocks)
+            try store.chat(project: project, user: identity.user, unlocks: identity.unlocks)
         }
         return try chatResponse(messages)
     }
-    app.post("api", "chat", "**") { req async throws -> Response in
+    app.post("api", "chat", ":project") { req async throws -> Response in
         struct Form: Content { var text: String?; var delete: String? }
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try await store.sheetPath(req)
+        let project = try chatProject(req)
         let form = try req.content.decode(Form.self)
         struct Deleted: Encodable { let id: String; let deleted = true }
-        struct Frame<T: Encodable>: Encodable { let chat: T }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
         if let id = form.delete {
-            try await req.application.threadPool.runIfActive { try store.deleteChat(path, id: id, user: identity.user, unlocks: identity.unlocks) }
-            live.broadcastChat(path, message: String(decoding: try encoder.encode(Frame(chat: Deleted(id: id))), as: UTF8.self))
+            try await req.application.threadPool.runIfActive { try store.deleteChat(project: project, id: id, user: identity.user, unlocks: identity.unlocks) }
+            try announceChat(project, Deleted(id: id))
             return try chatResponse(Deleted(id: id))
         }
         let message = try await req.application.threadPool.runIfActive {
-            try store.postChat(path, text: form.text ?? "", user: identity.user, unlocks: identity.unlocks)
+            try store.postChat(project: project, text: form.text ?? "", user: identity.user, unlocks: identity.unlocks)
         }
-        live.broadcastChat(path, message: String(decoding: try encoder.encode(Frame(chat: message)), as: UTF8.self))
+        try announceChat(project, message)
         return try chatResponse(message)
+    }
+
+    // Csevegés űrlappal (az oldaltérkép csevegés-szekciója, szkript nélkül is), utána vissza az oldaltérképre (`sheet`: a
+    // mutatott lap). Saját üzenetnél a projekt csevegése olvasott.
+    app.post("api", "chat-form", ":project") { req async throws -> Response in
+        struct Form: Content { var text: String; var sheet: String?; var csrf: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let project = try chatProject(req)
+        let back = "/" + WorksheetPath.encodeSegment(project) + (form.sheet.map { "?sheet=" + encodeQuery($0) } ?? "")
+        do {
+            let message = try await req.application.threadPool.runIfActive { () throws -> ChatMessage in
+                let message = try store.postChat(project: project, text: form.text, user: identity.user, unlocks: identity.unlocks)
+                try? store.markChatRead(project: project, time: message.time, user: identity.user, unlocks: identity.unlocks)
+                return message
+            }
+            try announceChat(project, message)
+        } catch let error as any AbortError where error.status != .internalServerError && error.status != .unauthorized {
+            return redirect(back + (back.contains("?") ? "&" : "?") + "chat=error#sitemap-chat")
+        }
+        return redirect(back + "#sitemap-chat")
+    }
+
+    // Oldaltérkép-látogató jelentkezése (sitemap.js, 20 mp-enként; `leave`: a lap bezárult – sendBeacon, ezért a CSRF a
+    // törzsben). A Felhasználók szekcióban ő is látszik; vendég csak a számban. Csak aki a projektet olvashatja.
+    app.post("api", "sitemap-presence", ":project") { req async throws -> HTTPStatus in
+        struct Form: Content { var client: String; var leave: String?; var csrf: String? }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        if identity.user != nil { try verify(req, token: form.csrf) }
+        guard form.client.count <= 64, form.client.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { throw Abort(.badRequest) }
+        let project = try chatProject(req)
+        let (readable, color, avatar) = try await req.application.threadPool.runIfActive { () -> (Bool, String, Int) in
+            let readable = store.projectReadable(project, user: identity.user, unlocks: identity.unlocks)
+            let settings = try? store.settings()
+            let name = identity.user?.name
+            return (readable, name.flatMap { settings?.color(for: $0) } ?? "#888888", name.flatMap { settings?.preferences?[$0]?.avatar } ?? 1)
+        }
+        guard readable else { throw Abort(.forbidden) }
+        live.visit(project: project, client: form.client, user: identity.user, color: color, avatar: avatar, leaving: form.leave == "1")
+        return .noContent
+    }
+
+    // Az oldaltérkép csevegés-szekciója önmagában (HTML-darab): új üzenetnél a sitemap.js csak ezt kéri le, nem az egész
+    // oldalt. `?sheet=`: a mutatott lap (az űrlap visszatérési címéhez).
+    app.get("api", "chat-section", ":project") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        guard let me = identity.user?.name else { throw Abort(.unauthorized) }
+        let project = try chatProject(req)
+        let chat = try await req.application.threadPool.runIfActive { () throws -> SitemapChat in
+            let messages = try store.chat(project: project, user: identity.user, unlocks: identity.unlocks)
+            var chat = SitemapChat(project: project, messages: Array(messages.suffix(30)), updates: live.pages.subscribe(.chat(project)))
+            let people = live.projectPeople(project)
+            chat.people = people.users.map { SitemapPerson(name: $0.name, color: $0.color, avatar: $0.avatar) }
+            chat.guests = people.guests
+            return chat
+        }
+        let result = response(sitemapChatSection(chat, me: me, sheet: req.query[String.self, at: "sheet"], csrf: token(req)), type: "text/html; charset=utf-8")
+        result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return result
+    }
+
+    // A projekt csevegése olvasva eddig az üzenetig ({time: ISO 8601}): a Fiókom oldal olvasatlan említéseihez (chat.js `markRead`).
+    app.post("api", "chat-read", ":project") { req async throws -> HTTPStatus in
+        struct Form: Content { var time: String }
+        let identity = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let project = try chatProject(req)
+        let form = try req.content.decode(Form.self)
+        guard let time = ISO8601DateFormatter().date(from: form.time) else { throw Abort(.badRequest) }
+        try await req.application.threadPool.runIfActive { try store.markChatRead(project: project, time: time, user: identity.user, unlocks: identity.unlocks) }
+        return .noContent
     }
 
     app.post("api", "subworksheet", "**") { req async throws -> Response in
@@ -1015,7 +1129,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let host = req.headers.first(name: .host), mode = siteMode(req)
             let rendered = try await req.application.threadPool.runIfActive {
                 var svg = boardSVG(worksheet, siteHost: host, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, fileText: { $0.file.flatMap { texts[$0.textKey] } })
-                // Laplinkes előnézet-dobozok: a céllap bélyegképe (a doboz arányára vágva, 512 px, WebP) a teljes rajza helyett.
+                // Laplinkes előnézet-dobozok: a céllap bélyegképe (WebP) a teljes rajza helyett.
                 svg = PreviewRaster.replaceLinkThumbs(svg, images: store.linkThumbnails(path, sheet: worksheet, user: identity.user, unlocks: identity.unlocks, mode: mode))
                 return svg
             }
@@ -1040,71 +1154,64 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
-    app.get("api", "preview-images", "**") { req async throws -> [String] in
-        let identity = try session(req, store: store)
-        if identity.user == nil, try store.settings().requireLogin { throw Abort(.unauthorized) }
-        let path = try await store.sheetPath(req)
-        return try await req.application.threadPool.runIfActive {
-            try store.contents(path, user: identity.user, unlocks: identity.unlocks)
-                .filter { previewType($0) != nil }.map(\.lastPathComponent)
-        }
-    }
-
+    // A lap 16 : 10-es rajza (az oldaltérkép kerete, a lap oldala, a megtekintő keret), a revízióval, a móddal és a szerver
+    // indulásával azonosítva: változatlan lapnál a böngésző 304-et kap, a több megabájtos kép nem készül el és nem megy át
+    // újra.
     app.get("api", "preview", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
-        // `format=webp`: a főoldali kártya háttere – fix méretű, elmosott kép (PreviewRaster); ha nem készíthető, SVG jön.
-        if req.query[String.self, at: "format"] == "webp",
-           let file = try await req.application.threadPool.runIfActive({ try store.previewWebP(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req)) }) {
-            let result = try await req.fileio.asyncStreamFile(at: file.path)
-            result.headers.replaceOrAdd(name: .contentType, value: "image/webp")
-            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
-            return result
+        let revision = try await req.application.threadPool.runIfActive { try store.load(path, user: identity.user, unlocks: identity.unlocks).revision }
+        let tag = "\"d\(revision)-\(siteMode(req) ?? "auto")-\(serverStartTag)\""
+        if req.headers.first(name: .ifNoneMatch) == tag {
+            return Response(status: .notModified, headers: ["ETag": tag, "Cache-Control": "private, no-cache"])
         }
-        // `drawing=1`: mindig a lap rajza (a lap oldala), a szerkesztőben beállított előnézeti kép helyett is.
-        let drawing = req.query[String.self, at: "drawing"] == "1"
-        // A lap rajza (az oldaltérkép és a megtekintő keret képe) a revízióval, a móddal és a szerver indulásával azonosítva:
-        // változatlan lapnál a böngésző 304-et kap, a több megabájtos kép nem készül el és nem megy át újra.
-        let drawingTag: String?
-        if drawing {
-            let revision = try await req.application.threadPool.runIfActive { try store.load(path, user: identity.user, unlocks: identity.unlocks).revision }
-            let tag = "\"d\(revision)-\(siteMode(req) ?? "auto")-\(serverStartTag)\""
+        let svg = try await req.application.threadPool.runIfActive {
+            try store.preview(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req))
+        }
+        let result = response(svg, type: "image/svg+xml; charset=utf-8")
+        result.headers.replaceOrAdd(name: .eTag, value: tag)
+        result.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
+        return result
+    }
+
+    // A lap bélyegképe (PreviewRaster, 16 : 10, fix méret): minden kártya és a laplinkes előnézet-doboz képe. A fájl
+    // idejével és méretével azonosítva (304, ha nem változott). Eszköz nélkül a lap rajza megy helyette.
+    app.get("api", "thumbnail", "**") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        let path = try await store.sheetPath(req)
+        if let file = try await req.application.threadPool.runIfActive({ try store.thumbnail(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req)) }) {
+            let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let tag = "\"t\(Int((values?.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000))-\(values?.fileSize ?? 0)\""
             if req.headers.first(name: .ifNoneMatch) == tag {
                 return Response(status: .notModified, headers: ["ETag": tag, "Cache-Control": "private, no-cache"])
             }
-            drawingTag = tag
-        } else {
-            drawingTag = nil
-        }
-        func tagged(_ result: Response) -> Response {
-            guard let drawingTag else { return result }
-            result.headers.replaceOrAdd(name: .eTag, value: drawingTag)
+            let result = try await req.fileio.asyncStreamFile(at: file.path)
+            result.headers.replaceOrAdd(name: .contentType, value: "image/webp")
+            result.headers.replaceOrAdd(name: .eTag, value: tag)
             result.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
             return result
         }
-        switch try await req.application.threadPool.runIfActive({ try store.preview(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req), drawing: drawing) }) {
-        case .drawing(let svg):
-            // `fill=1`: az előnézetes doboz teljesen kitöltése (levágva), a rajz saját arányától függetlenül.
-            guard req.query[String.self, at: "fill"] == "1", let range = svg.range(of: "<svg "),
-                  !svg[range.lowerBound...].prefix(while: { $0 != ">" }).contains("preserveAspectRatio") else {
-                return tagged(response(svg, type: "image/svg+xml; charset=utf-8"))
-            }
-            return tagged(response(svg.replacingCharacters(in: range, with: "<svg preserveAspectRatio=\"xMidYMid slice\" "), type: "image/svg+xml; charset=utf-8"))
-        case .image(let file, let mime):
-            if req.query[String.self, at: "fill"] == "1", mime.hasPrefix("image/svg"),
-               let text = try? await req.application.threadPool.runIfActive({ try String(contentsOf: file, encoding: .utf8) }),
-               let range = text.range(of: "<svg "), !(text[range.lowerBound...].prefix(while: { $0 != ">" }).contains("preserveAspectRatio")) {
-                let result = response(text.replacingCharacters(in: range, with: "<svg preserveAspectRatio=\"xMidYMid slice\" "), type: mime)
-                result.headers.replaceOrAdd(name: "Content-Security-Policy", value: "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
-                return result
-            }
-            let result = try await req.fileio.asyncStreamFile(at: file.path)
-            result.headers.replaceOrAdd(name: .contentType, value: mime)
-            result.headers.replaceOrAdd(name: "Content-Security-Policy", value: "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
-            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
-            return result
-        }
+        let svg = try await req.application.threadPool.runIfActive { try store.preview(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req)) }
+        return response(svg, type: "image/svg+xml; charset=utf-8")
+    }
 
+    // A projekt saját képe (Projekt beállítások; a főoldal és a Fiókom kártyája), a fájl idejével azonosítva.
+    app.get("api", "project-picture", ":project") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        guard let raw = req.parameters.get("project") else { throw Abort(.notFound) }
+        let project = try store.sheetPath([raw]).parts[0]
+        guard let file = try await req.application.threadPool.runIfActive({ try store.projectPicture(project, user: identity.user, unlocks: identity.unlocks) })
+        else { throw Abort(.notFound) }
+        let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let tag = "\"p\(Int((values?.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000))-\(values?.fileSize ?? 0)\""
+        if req.headers.first(name: .ifNoneMatch) == tag {
+            return Response(status: .notModified, headers: ["ETag": tag, "Cache-Control": "private, no-cache"])
+        }
+        let result = try await req.fileio.asyncStreamFile(at: file.path)
+        result.headers.replaceOrAdd(name: .contentType, value: "image/webp")
+        result.headers.replaceOrAdd(name: .eTag, value: tag)
+        result.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
+        return result
     }
 
     // Közösségi előnézet képe (Open Graph `og:image`): a lap rajza 1200 × 630-as PNG-ként, csak belépés nélkül is olvasható
@@ -1216,7 +1323,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard ["grant", "revoke"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
         let path = try store.sheetPath([raw])
         let sheet = form.sheet.map { "&sheet=" + encodeQuery($0) } ?? ""
-        let back = "/" + path.folderURL + "?editors="
+        let back = "/" + path.folderURL + "?panel=settings&editors="
         do {
             _ = try await req.application.threadPool.runIfActive {
                 try live.manage(path, operation: DocumentAction(scope: "project", action: form.action, value: form.name), user: user, unlocks: identity.unlocks)
@@ -1236,17 +1343,26 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = try identity.editor()
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
-        guard ["mode", "password", "freeze", "hide", "pin"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
+        guard ["mode", "password", "freeze", "hide", "pin", "picture", "rename"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
         let path = try store.sheetPath([raw])
-        let back = "/" + path.folderURL + (form.sheet.map { "?sheet=" + encodeQuery($0) } ?? "")
+        var back = "/" + path.folderURL + (form.sheet.map { "?sheet=" + encodeQuery($0) } ?? "")
         let operation = DocumentAction(scope: "project", action: form.action, value: form.action == "password" ? form.value ?? "" : form.value)
         do {
-            _ = try await req.application.threadPool.runIfActive { try live.manage(path, operation: operation, user: user, unlocks: identity.unlocks) }
+            if form.action == "picture" {
+                // A projekt saját képe: a választott képből átméretezett önálló másolat; üres érték: automatikus.
+                let name = form.value.flatMap { $0.isEmpty ? nil : $0 }
+                try await req.application.threadPool.runIfActive { try store.setProjectPicture(path.parts[0], file: name, user: user, unlocks: identity.unlocks) }
+                live.pages.publish(.structure, at: try WorksheetPath([path.parts[0]]))
+            } else {
+                let moved = try await req.application.threadPool.runIfActive { try live.manage(path, operation: operation, user: user, unlocks: identity.unlocks) }
+                // Átnevezés után a projekt új címe (a mappa neve is változik).
+                if form.action == "rename", let moved { back = "/" + WorksheetPath.encodeSegment(moved.parts[0]) }
+            }
         } catch let error as any AbortError where error.status != .internalServerError {
             req.logger.notice("Project setting \(form.action) failed: \(error.reason)")
-            return redirect(back + (back.contains("?") ? "&" : "?") + "settings=error#sitemap-settings")
+            return redirect(back + (back.contains("?") ? "&" : "?") + "panel=settings&settings=error")
         }
-        return redirect(back + "#sitemap-settings")
+        return redirect(back + (back.contains("?") ? "&" : "?") + "panel=settings")
     }
 
     app.post("api", "media", "**") { req async throws -> [String: String] in
@@ -1560,6 +1676,25 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
+    // Visszaállítás a lomtárból űrlappal (az oldaltérkép fájljai alatt, szkript nélkül is); utána vissza az oldaltérképre.
+    app.post("api", "trash-form", ":project") { req async throws -> Response in
+        struct Form: Content { var path: String; var sheet: String?; var csrf: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let projectPath = try WorksheetPath([req.parameters.get("project") ?? ""])
+        let back = "/" + projectPath.folderURL + (form.sheet.map { "?sheet=" + encodeQuery($0) } ?? "")
+        do {
+            try await req.application.threadPool.runIfActive {
+                try store.restoreTrash(projectPath.parts[0], path: form.path, user: identity.user, unlocks: identity.unlocks)
+            }
+        } catch let error as any AbortError where error.status != .internalServerError {
+            return redirect(back + (back.contains("?") ? "&" : "?") + "trash=error#sitemap-trash")
+        }
+        live.pages.publish(.structure, at: projectPath)
+        return redirect(back + "#sitemap-trash")
+    }
+
     app.post("api", "attachment", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         let user = identity.user
@@ -1782,7 +1917,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let mode = siteMode(req)
         let version = live.pages.subscribe(.viewer(path.url)).version
         let next = "/view-frame/\(path.url)?v=\(version)&rev=\(worksheet.revision)\(mode.map { "&mode=" + $0 } ?? "")"
-        let picture = "/api/preview/\(path.url)?drawing=1&amp;v=\(worksheet.revision)\(mode.map { "&amp;mode=" + $0 } ?? "")"
+        let picture = "/api/preview/\(path.url)?v=\(worksheet.revision)\(mode.map { "&amp;mode=" + $0 } ?? "")"
         return viewFrame(title: worksheet.title, body: """
             <svg class="background" aria-hidden="true"><rect width="100%" height="100%" fill="\(worksheet.painted(mode: mode).backgroundColor)"/></svg>
             <a href="/\(path.url)" target="_top" title="Megnyitás"><img alt="\(escaped(worksheet.title))" src="\(picture)"></a>
@@ -1811,7 +1946,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let legacyView = req.query[String.self, at: "viewer"] != nil || req.query[String.self, at: "note"] != nil
         func sitemap(_ folder: WorksheetPath) async throws -> Response {
             try await sitemapResponse(req, folder: folder, identity: identity, store: store, track: track.track,
-                                      updates: live.pages.subscribe(.viewer(folder.folderURL + "/~")))
+                                      updates: live.pages.subscribe(.viewer(folder.folderURL + "/~")), pages: live.pages,
+                                      people: { live.projectPeople($0) })
         }
         let path: WorksheetPath
         switch location {
@@ -2063,14 +2199,14 @@ private func folderPage(_ req: Request, listing: FolderListing, session: Session
     let sheets = listing.sheets.map { item in
         """
         <a class="sub-preview preview-link" data-scope="sheet" data-main="\(item.path.isMain)" \(menuState(item.access.sheetRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
-          <strong><span aria-hidden="true">• </span>\(escaped(item.worksheet.title))\(item.path.isMain ? " <small class=\"muted\">(főlap)</small>" : "")</strong>
-          <span class="preview-frame">\(item.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>" : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\">")</span>
+          <strong>\(sheetMark(item.path.isMain))\(escaped(item.worksheet.title))</strong>
+          \(thumbnailFrame(item.path, revision: item.worksheet.revision, stamp: item.thumbnail, locked: item.access.locked))
           <small>\(escaped(item.path.sheet ?? item.path.name)).thnode · Létrehozó: \(escaped(item.worksheet.creator ?? "ismeretlen"))</small>
         </a>
         """
     }.joined()
     let newCards = listing.access.editable ? [("sheet", "Új munkalap", "plus"), ("folder", "Új mappa", "folder")].map { kind, label, icon in
-        "<button type=\"button\" class=\"sub-preview preview-link new-worksheet new-sheet-card\" data-kind=\"\(kind)\"><strong><span aria-hidden=\"true\">• </span>\(label)</strong><span class=\"preview-frame new-sheet-preview\">\(uiIcon(icon))</span><small>&#160;</small></button>"
+        "<button type=\"button\" class=\"sub-preview preview-link new-worksheet new-sheet-card\" data-kind=\"\(kind)\"><strong><span aria-hidden=\"true\">• </span>\(label)</strong><span class=\"preview-frame new-sheet-preview\">\(frameSizer)\(uiIcon(icon))</span><small>&#160;</small></button>"
     }.joined() : ""
     let sheetSection = sheets.isEmpty && newCards.isEmpty ? ""
         : "<section class=\"worksheet-section\"><h2>Munkalapok</h2><div class=\"project-list\" data-current-sheet=\"\(folder.folderURL)\">\(sheets)\(newCards)</div></section>"
@@ -2109,10 +2245,115 @@ private func folderPage(_ req: Request, listing: FolderListing, session: Session
         """, updates: updates)
 }
 
+// MARK: Letölthető fájlok
+
+/// A letölthető fájlok egy sora (az oldaltérképen és a fájlok oldalán, `.file-grid` rácsban): a név a fájl közvetlen
+/// címével, a dátum, a méret (publikus jelzéssel), és ha egyik lapon sincs rajta (`linked`: a lapokon használt fájlok), jelölés.
+private func downloadRow(_ file: FolderListing.File, folderURL: String, linked: Set<String>) -> String {
+    let dates = DateFormatter()
+    dates.locale = Locale(identifier: "hu_HU")
+    dates.dateFormat = "yyyy. MM. dd. HH:mm"
+    let href = "/" + folderURL + "/" + WebPresentationRequest.encodeAsset(file.name)
+    let date = file.modified.map(dates.string(from:)) ?? ""
+    let size = [fileSizeText(file.size), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
+    let unlinked = !linked.contains(folderURL + "/" + file.name)
+    let mark = unlinked ? "<span class=\"file-unlinked\" title=\"Egyik lapon sincs rajta\">nincs lapon</span>" : ""
+    return "<li\(unlinked ? " class=\"is-unlinked\"" : "")><a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span>\(mark)</a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small></li>"
+}
+
+/// A projekt letölthető fájljai külön oldalon (`/<projekt>/files`, a Loghoz hasonlóan: közös fejléc, Vissza): mappánként a
+/// fájlok listája, egymás alatt. Aki a projektet olvashatja, láthatja – publikus projektnél belépés nélkül is.
+private func filesPage(project: String, title: String, tree: FolderTree, linked: Set<String>, session: SessionInfo, back: String, labels: [String]) -> Response {
+    let groups = tree.folders.filter { !$0.files.isEmpty }.map { list -> String in
+        let url = list.folder.folderURL
+        let place = list.folder.parts.count == 1 ? (list.title ?? title) : (list.title ?? list.folder.name)
+        let path = list.folder.parts.dropFirst().joined(separator: "/")
+        return """
+            <section class="files-group">
+              <h2><a href="/\(url)">\(uiIcon("folder"))<span>\(escaped(place))</span></a> <small class="muted">\(path.isEmpty ? "" : escaped(path) + " · ")\(list.files.count) fájl</small></h2>
+              <ul class="file-grid">\(list.files.map { downloadRow($0, folderURL: url, linked: linked) }.joined())</ul>
+            </section>
+            """
+    }
+    let total = tree.folders.reduce(0) { $0 + $1.files.count }
+    let omitted = tree.omitted > 0 ? "<p class=\"muted\">… és még \(tree.omitted) almappa, ezek fájljai a mappák oldalán.</p>" : ""
+    return htmlPage(title: "Fájlok · \(title)", body: """
+        \(siteHeader(path: WorksheetPath.encodeSegment(project), project: project, user: session.user, csrf: session.csrf, back: back, labels: labels, here: "/" + WorksheetPath.encodeSegment(project)))
+        <main class="shell files-page" id="files">
+          <div class="page-heading"><h1>Letölthető fájlok <small class="muted">\(total)</small></h1></div>
+          \(groups.isEmpty ? "<p class=\"muted\">A projektben nincs letölthető fájl.</p>" : groups.joined())
+          \(omitted)
+        </main>
+        """)
+}
+
 // MARK: Oldaltérkép (docs/sitemap-plan.md)
 
-/// A szerver indulásának jele a képek `ETag`-jében: új szerver (új rajzoló, új témák) után a böngésző újra letölti a rajzot.
-private let serverStartTag = String(Int(Date().timeIntervalSince1970), radix: 36)
+/// A rajzolás alapjának jele a képek `ETag`-jében (Themes.renderEpoch): új rajzoló vagy új témák után a böngésző újra
+/// letölti a rajzot; sima újraindítás után nem.
+private let serverStartTag = String(Int(Themes.renderEpoch.timeIntervalSince1970), radix: 36)
+
+/// A projekt egy jelenlévője az oldaltérkép Felhasználók szekciójában.
+private struct SitemapPerson: Sendable {
+    let name: String, color: String, avatar: Int
+}
+
+/// Az oldaltérkép csevegés-szekciója: a projekt csevegésének legutóbbi üzenetei.
+private struct SitemapChat: Sendable {
+    let project: String
+    let messages: [ChatMessage]
+    /// A projekt jelenlévői (Collaboration.projectPeople): a Felhasználók szekcióhoz.
+    var people: [SitemapPerson] = []
+    var guests = 0
+    /// A projekt csevegés-csatornája (`PageUpdates.Scope.chat`): új üzenetnél csak ez a szekció frissül, nem az egész oldal.
+    let updates: PageUpdates.Subscription
+}
+
+/// Az oldaltérkép csevegés-szekciója (a teljes oldalban és külön, a `/api/chat-section/…` címen is): a projekt legutóbbi
+/// üzenetei és az űrlap. Szkript nélkül sima űrlap (a szerver visszairányít); szkripttel a sitemap.js helyben küldi, és a
+/// projekt csevegés-csatornájára (`data-updates-*`) figyelve új üzenetnél csak ezt a szekciót kéri le újra.
+private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?, csrf: String, failed: Bool = false) -> String {
+    let times = DateFormatter()
+    times.locale = Locale(identifier: "hu_HU")
+    times.dateFormat = "MMM d. HH:mm"
+    let needle = "@" + me.lowercased()
+    let lines = chat.messages.map { message in
+        let mentioned = message.author != me && message.text.lowercased().contains(needle)
+        return """
+            <li class="sitemap-chat-line\(message.author == me ? " is-mine" : "")\(mentioned ? " is-mention" : "")">\
+            <span class="sitemap-chat-head">\(avatarSymbol(message.avatar ?? 1, color: message.color ?? "#888888", classes: "track-avatar"))\
+            <strong class="track-person-name" data-color="\(escaped(message.color ?? ""))">\(escaped(message.author))</strong>\
+            <time datetime="\(ISO8601DateFormatter().string(from: message.time))">\(times.string(from: message.time))</time></span>\
+            <span class="sitemap-chat-text">\(escaped(message.text))</span></li>
+            """
+    }.joined()
+    let sheetField = sheet.map { "<input type=\"hidden\" name=\"sheet\" value=\"\(escaped($0))\">" } ?? ""
+    let last = chat.messages.last.map { " data-last=\"\(ISO8601DateFormatter().string(from: $0.time))\"" } ?? ""
+    let sheetQuery = sheet.map { " data-sheet=\"\(escaped($0))\"" } ?? ""
+    // Felhasználók: a projektben most jelen lévők (a projekt lapjainak szobáiból) avataros gombként; a gomb a nevét
+    // megemlítve (@név) a csevegés üzenetmezőjébe teszi (sitemap.js). A vendégek nem csevegnek: csak a számuk látszik.
+    let people = chat.people.map { person in
+        "<button type=\"button\" class=\"button small participant\" data-mention=\"\(escaped(person.name))\" title=\"\(escaped(person.name)): megemlítés a csevegésben\">\(avatarSymbol(person.avatar, color: person.color, classes: "peer-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(person.color))\">\(escaped(person.name))</span></button>"
+    }.joined()
+    let guests = chat.guests > 0 ? "<span class=\"muted sitemap-guests\">+ \(chat.guests) vendég</span>" : ""
+    let usersSection = """
+        <section class="sitemap-section sitemap-users" data-sitemap-users>
+          <h2>Felhasználók <small class="muted">\(chat.people.count + chat.guests)</small></h2>
+          \(people.isEmpty && guests.isEmpty ? "<p class=\"muted\">Most senki sincs a projekt lapjain.</p>" : "<div class=\"sitemap-people\">\(people)\(guests)</div>")
+        </section>
+        """
+    return usersSection + """
+        <section class="sitemap-section sitemap-chat" id="sitemap-chat" data-sitemap-chat data-chat-project="\(escaped(WorksheetPath.encodeSegment(chat.project)))"\(last)\(sheetQuery) \
+        data-updates-id="\(chat.updates.id.uuidString)" data-updates-version="\(chat.updates.version.uuidString)">
+          <h2>Csevegés</h2>
+          \(failed ? "<p class=\"error\" role=\"alert\">Az üzenet nem ment el.</p>" : "")
+          \(lines.isEmpty ? "<p class=\"muted\">Még nincs üzenet a projektben.</p>" : "<ol class=\"sitemap-chat-list\" data-chat-list>\(lines)</ol>")
+          <form method="post" action="/api/chat-form/\(WorksheetPath.encodeSegment(chat.project))" class="sitemap-chat-form">\(csrfInput(csrf))\(sheetField)\
+          <textarea name="text" rows="2" maxlength="\(chatMessageLimit)" required aria-label="Üzenet" placeholder="Üzenet… (Enter: küldés, Shift+Enter: új sor; @név: megemlítés)"></textarea>\
+          <button class="button" type="submit">\(uiIcon("send"))Küldés</button></form>
+        </section>
+        """
+}
 
 /// A Log sorai az oldaltérképen: a kérőnek olvasatlan és a kitűzött ticketek (a Log első szekciója), a lomtár nélkül.
 private struct SitemapLog: Sendable {
@@ -2128,17 +2369,21 @@ private struct SitemapLog: Sendable {
 /// A mappa oldaltérképe: a mappa címe (`/<projekt>/<mappa>/<almappa>`). Szkript nélkül is teljes; a hibák, mint a
 /// mappalistánál (belépés, tiltás, jelszó).
 private func sitemapResponse(_ req: Request, folder: WorksheetPath, identity: SessionInfo, store: WorksheetStore, track: TrackStore,
-                             updates: PageUpdates.Subscription) async throws -> Response {
-    let tree: FolderTree, log: SitemapLog?, aspect: Double?, social: SocialMeta?, labels: [String]
+                             updates: PageUpdates.Subscription, pages: PageUpdates,
+                             people: @escaping @Sendable (String) -> (users: [(name: String, color: String, avatar: Int)], guests: Int) = { _ in ([], 0) }) async throws -> Response {
+    let tree: FolderTree, log: SitemapLog?, social: SocialMeta?, labels: [String], chat: SitemapChat?
+    // A projekt saját képe (Projekt beállítások): van-e, és a választható képek (csak kezelési joggal).
+    let picture: (current: Date?, sources: [String])
+    // A projekt lomtára (a projekt oldalán, szerkesztési joggal).
+    let trash: [WorksheetStore.TrashEntry]
     do {
-        (tree, log, aspect, social, labels) = try await req.application.threadPool.runIfActive {
+        (tree, log, social, labels, chat, picture, trash) = try await req.application.threadPool.runIfActive {
             let tree = try store.folderTree(folder, user: identity.user, unlocks: identity.unlocks)
             let labels = store.folderTitles(folder.parts)
             // A mutatott lap rajzának méretaránya (a megtekintő keret magasságához; szkript nélkül is): a gyorsítótárból.
             let wanted = req.query[String.self, at: "sheet"]?.precomposedStringWithCanonicalMapping
             let shown = wanted.flatMap { name in tree.folders.lazy.flatMap(\.sheets).first { sheetRelative($0.path, to: folder) == name } }
                 ?? tree.listing.sheets.first { $0.path.isMain } ?? tree.listing.sheets.first
-            let aspect = shown.flatMap { store.cachedPreviewAspect($0.path, mode: siteMode(req)) }
             // Közösségi előnézet csak belépés nélkül is olvasható (publikus) mappán: a mappa fő munkalapjának képével.
             let main = tree.listing.sheets.first { $0.path.isMain } ?? tree.listing.sheets.first
             let social: SocialMeta? = main.flatMap { item in
@@ -2168,7 +2413,20 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, identity: Se
                                  context: TrackRowContext(unseen: unseen, people: people, groups: groups, me: snapshot.me,
                                                           linkBase: "/" + WorksheetPath.encodeSegment(folder.parts[0]) + "/log?from=" + encodeQuery("/" + folder.folderURL)))
             }
-            return (tree, log, aspect, social, labels)
+            // A projekt csevegése (csak belépve; a legutóbbi 30 üzenet).
+            let project = folder.parts[0]
+            let chat: SitemapChat? = identity.user == nil ? nil
+                : (try? store.chat(project: project, user: identity.user, unlocks: identity.unlocks)).map {
+                    var chat = SitemapChat(project: project, messages: Array($0.suffix(30)), updates: pages.subscribe(.chat(project)))
+                    let present = people(project)
+                    chat.people = present.users.map { SitemapPerson(name: $0.name, color: $0.color, avatar: $0.avatar) }
+                    chat.guests = present.guests
+                    return chat
+                }
+            let picture = (current: store.projectPictureDate(project),
+                           sources: folder.parts.count == 1 ? store.projectPictureSources(project, user: identity.user, unlocks: identity.unlocks) : [])
+            let trash = folder.parts.count == 1 ? ((try? store.trashContents(project, user: identity.user, unlocks: identity.unlocks)) ?? []) : []
+            return (tree, log, social, labels, chat, picture, trash)
         }
     } catch let error as any AbortError where error.status == .unauthorized {
         return redirect("/login?next=" + encodeQuery(req.url.path + (req.url.query.map { "?" + $0 } ?? "")))
@@ -2183,8 +2441,9 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, identity: Se
     // A lapokon használt fájlok (a letölthető fájlok közül a lapra nem tettek jelöléséhez).
     let linked = tree.folders.contains(where: { !$0.files.isEmpty })
         ? try await req.application.threadPool.runIfActive { store.linkedFiles(project: folder.parts[0]) } : []
-    return sitemapPage(req, tree: tree, log: log, aspect: aspect, social: social, labels: labels, session: identity, updates: updates,
-                       editorAccounts: accounts, linkedFiles: linked)
+    let projectDates = folder.parts.count == 1 ? store.projectDates(folder.parts[0]) : (created: nil, edited: nil)
+    return sitemapPage(req, tree: tree, log: log, social: social, labels: labels, picture: picture, trash: trash, projectDates: projectDates, session: identity, updates: updates,
+                       editorAccounts: accounts, linkedFiles: linked, chat: chat)
 }
 
 /// A lap leírása egy sorban, a markdown jelei nélkül (közösségi előnézet leírása).
@@ -2199,8 +2458,10 @@ private func sheetRelative(_ path: WorksheetPath, to folder: WorksheetPath) -> S
     (path.parts.dropFirst(folder.parts.count) + [path.sheet ?? path.name]).joined(separator: "/")
 }
 
-private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, aspect: Double?, social: SocialMeta? = nil, labels: [String] = [], session: SessionInfo, updates: PageUpdates.Subscription, editorAccounts: [String] = [],
-                         linkedFiles: Set<String> = []) -> Response {
+private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, social: SocialMeta? = nil, labels: [String] = [],
+                         picture: (current: Date?, sources: [String]) = (nil, []), trash: [WorksheetStore.TrashEntry] = [],
+                         projectDates: (created: Date?, edited: Date?) = (nil, nil), session: SessionInfo, updates: PageUpdates.Subscription, editorAccounts: [String] = [],
+                         linkedFiles: Set<String> = [], chat: SitemapChat? = nil) -> Response {
     let listing = tree.listing, folder = listing.folder, access = listing.access
     let base = "/" + folder.folderURL
     let mode = siteMode(req)
@@ -2228,13 +2489,11 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
             ? "data-folder-title=\"\(escaped(folderTitle))\" data-folder-name=\"\(escaped(item.path.parts.last!))\" data-folder-parent=\"\(item.path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/"))\"" : ""
         // Az átnevezés kezdőértéke: a lap címe (a mappáé a beállításfájlból jön, a fában).
         let titleData = "data-title=\"\(escaped(item.worksheet.title))\""
-        let picture = item.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>"
-            : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\">"
         return """
             <li class="tree-sheet\(here ? " is-current" : "")">
               <a class="sub-preview preview-link" data-scope="sheet" data-main="\(item.path.isMain)" data-path="\(item.path.url)" \(titleData) \(folderData) \(menuState(item.access.sheetRule)) data-manage="\(item.access.manageable)"\(here ? " aria-current=\"true\"" : "") href="\(here ? "/" + item.path.url : escaped(viewAddress(item.path)))" title="\(here ? "Megnyitás a szerkesztőben" : "Megtekintés (még egy kattintás vagy dupla kattintás: szerkesztő)")">
-                <strong><span aria-hidden="true">• </span>\(escaped(item.worksheet.title))\(item.path.isMain ? " <small class=\"muted\">(főlap)</small>" : "")</strong>
-                <span class="preview-frame">\(picture)</span>
+                <strong>\(sheetMark(item.path.isMain))\(escaped(item.worksheet.title))</strong>
+                \(thumbnailFrame(item.path, revision: item.worksheet.revision, stamp: item.thumbnail, locked: item.access.locked))
               </a>
             </li>
             """
@@ -2256,8 +2515,10 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
                 tools.append("<button type=\"button\" class=\"button small new-worksheet\" data-kind=\"sheet\">\(uiIcon("plus"))Új munkalap</button>")
                 tools.append("<button type=\"button\" class=\"button small new-worksheet\" data-kind=\"folder\">\(uiIcon("folder"))Új mappa</button>")
             }
-            let empty = sheets.isEmpty && webs.isEmpty && subfolders.isEmpty ? "<p class=\"muted\">A mappában nincs munkalap és almappa.</p>" : ""
-            return sheets + webs + empty + "<div class=\"sitemap-actions tree-tools\" data-current-sheet=\"\(folder.folderURL)\">\(tools.joined())</div>" + subfolders
+            // A gyökér: a mappa lapjainak kártyái (a vászon alatt), a prezentációk és a mappa kezelése; az almappák
+            // külön szekcióban (`subfolderTree`).
+            let empty = sheets.isEmpty && webs.isEmpty ? "<p class=\"muted\">A mappában nincs munkalap.</p>" : ""
+            return sheets + webs + empty + "<div class=\"sitemap-actions tree-tools\" data-current-sheet=\"\(folder.folderURL)\">\(tools.joined())</div>"
         }
         let inner = sheets + webs + subfolders
         let count = list.sheets.count
@@ -2269,7 +2530,11 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
             """
     }
     let omitted = tree.omitted > 0 ? "<p class=\"muted\">… és még \(tree.omitted) almappa: a saját oldalukon láthatók.</p>" : ""
-    let treeSection = "<section class=\"sitemap-section sitemap-tree\" data-sitemap-tree><h2>Oldaltérkép</h2>\(branch(tree, root: true))\(omitted)</section>"
+    // A vászon alatt a mappa lapjainak kártyái (cím nélkül); utána a Fájlok, végül külön szekcióban az almappák fája.
+    let treeSection = "<section class=\"sitemap-section sitemap-tree\" data-sitemap-tree>\(branch(tree, root: true))</section>"
+    let subfolders = tree.children.map { branch($0, root: false) }.joined()
+    let foldersSection = subfolders.isEmpty && omitted.isEmpty ? ""
+        : "<section class=\"sitemap-section sitemap-folders\" data-sitemap-folders><h2>Mappák <small class=\"muted\">\(tree.children.count + tree.omitted)</small></h2>\(subfolders)\(omitted)</section>"
 
     // Log: az olvasatlan és a kitűzött ticketek; a link a Log oldalán nyitja meg a ticketet (`#<sorszám>`). A sor ugyanaz a
     // HTML, amit a Log oldala használ (TrackRoutes.swift trackRowHTML): egy helyen készül, a stílusa is közös.
@@ -2293,11 +2558,9 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     let viewSection: String
     if let current, !current.access.locked {
         let sheet = current.worksheet, url = current.path.url
-        let source = "/api/preview/\(url)?drawing=1&v=\(sheet.revision)\(mode.map { "&mode=" + $0 } ?? "")"
-        // A keret a rajz méretarányát veszi fel (szélesség 1000, a magasság arányos; a stílus-attribútum tiltott, ezért egy
-        // `viewBox`-os SVG adja a magasságot). Ismeretlen aránynál 16 : 10; a nagyon keskeny / magas rajz 1 : 3 és 3 : 1 közé szorítva.
-        let ratio = min(3, max(1.0 / 3, aspect ?? 1.6))
-        let ratioBox = "1000 \(Int((1000 / ratio).rounded()))"
+        let source = "/api/preview/\(url)?v=\(sheet.revision)\(mode.map { "&mode=" + $0 } ?? "")"
+        // A keret mindig 16 : 10-es (egy `viewBox`-os SVG adja a magasságot; a stílus-attribútum tiltott), a rajz benne
+        // arányosan kicsinyedik: szerkesztés közben a rajz méretaránya változhat, a keret és az alatta lévő rész nem ugrál.
         let open = "/" + url
         let exports = [("svg", "SVG"), ("thnode", "ThinkNodes"), ("text", "Text")].map { format, title in
             buttonLink("/export/" + format + "/" + url, title, symbol: "download", classes: "button small")
@@ -2308,10 +2571,10 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         viewSection = """
             <aside class="sitemap-view" data-sitemap-view aria-label="Az aktuális munkalap">
               <div class="sitemap-view-head">
-                <h2><span aria-hidden="true">• </span>\(escaped(sheet.title))</h2>
+                <h2>\(sheetMark(current.path.isMain))\(escaped(sheet.title))</h2>
               </div>
-              <div class="sitemap-frame panel" data-view-src="\(escaped(source))" data-view-href="\(escaped(open))" data-view-title="\(escaped(sheet.title))" data-view-ratio="\(ratioBox)">
-                <svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 \(ratioBox)"></svg>
+              <div class="sitemap-frame panel" data-view-src="\(escaped(source))" data-view-href="\(escaped(open))" data-view-title="\(escaped(sheet.title))">
+                <svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 16 10"></svg>
                 <svg class="canvas-background" aria-hidden="true"><rect width="100%" height="100%" fill="\(sheet.painted(mode: mode).backgroundColor)"/></svg>
                 <noscript><iframe class="sitemap-iframe" title="\(escaped(sheet.title))" src="/view-frame/\(url)\(mode.map { "?mode=" + $0 } ?? "")"></iframe></noscript>
               </div>
@@ -2328,43 +2591,42 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         viewSection = "<aside class=\"sitemap-view\" data-sitemap-view><p class=\"muted panel sitemap-empty\">Ebben a mappában nincs munkalap.</p></aside>"
     }
 
-    // Letölthető fájlok a megtekintő alatt, két részben: fölül a mutatott lap mappájának fájljai, alatta (vonallal
-    // elválasztva) a részfa összes többi fájlja, az útvonalukkal. Minden fájl a közvetlen címével.
-    let fileLimit = 600
+    // A mutatott lap fájljai (a lap mappájának letölthető fájljai) a megtekintő alatt, a fa fölött; a projekt összes fájlja
+    // külön oldalon (`/<projekt>/files`).
     let ownFolder = current?.path.folderMain.folderURL ?? folder.folderURL
-    var ownRows: [String] = [], otherRows: [String] = [], fileCount = 0
-    for list in tree.folders {
-        let url = list.folder.folderURL
-        let place = list.folder.parts.dropFirst(folder.parts.count).joined(separator: "/")
-        for file in list.files {
-            fileCount += 1
-            guard ownRows.count + otherRows.count < fileLimit else { continue }
-            let href = "/" + url + "/" + WebPresentationRequest.encodeAsset(file.name)
-            let date = file.modified.map(dates.string(from:)) ?? ""
-            let size = [fileSizeText(file.size), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
-            let own = url == ownFolder
-            // Egy sor: balra a név, utána a dátum és a méret, a végén az útvonal (a többi mappa fájljainál) – rácsban, így
-            // az oszlopok soronként egy vonalba esnek.
-            // A saját mappa soraiban üres útvonal-cella: a két rész egy rácsban van, az oszlopok egy vonalba esnek.
-            let pathCell = own ? "<span class=\"file-path\"></span>" : "<a class=\"file-path muted\" href=\"/\(url)\">\(escaped(place.isEmpty ? folder.name : place))/</a>"
-            // Egyik lapon sincs rajta (nincs doboza, és nem előnézeti kép): jelölve.
-            let unlinked = !linkedFiles.contains(url + "/" + file.name)
-            let mark = unlinked ? "<span class=\"file-unlinked\" title=\"Egyik lapon sincs rajta\">nincs lapon</span>" : ""
-            let row = "<li\(unlinked ? " class=\"is-unlinked\"" : "")><a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span>\(mark)</a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small>\(pathCell)</li>"
-            if own { ownRows.append(row) } else { otherRows.append(row) }
-        }
+    let ownList = tree.folders.first { $0.folder.folderURL == ownFolder }
+    let ownRows = (ownList?.files ?? []).prefix(200).map { downloadRow($0, folderURL: ownFolder, linked: linkedFiles) }
+    let fileCount = tree.folders.reduce(0) { $0 + $1.files.count }
+    let filesPageLink = "/" + WorksheetPath.encodeSegment(folder.parts[0]) + "/files?from=" + encodeQuery("/" + folder.folderURL)
+    // Lomtár (a projekt oldalán, szerkesztési joggal, ha nem üres): a törölt fájlok, mappák, lapok és prezentációk eredeti
+    // helyükkel, mindegyik mellett egy Visszaállítás űrlapgomb (szkript nélkül is; a szerver ide irányít vissza).
+    var trashBlock = ""
+    if !trash.isEmpty {
+        let target = "/api/trash-form/" + WorksheetPath.encodeSegment(folder.parts[0])
+        let back = req.query[String.self, at: "sheet"].map { "<input type=\"hidden\" name=\"sheet\" value=\"\(escaped($0))\">" } ?? ""
+        let icons = ["web": "website", "folder": "folder"]
+        let items = trash.prefix(40).map { entry in
+            """
+            <li class="trash-entry"><span class="trash-name">\(uiIcon(icons[entry.kind] ?? "file"))<span>\(escaped(entry.original))</span></span>\
+            <form method="post" action="\(target)">\(csrfInput(token(req)))\(back)<input type="hidden" name="path" value="\(escaped(entry.path))">\
+            <button type="submit" class="button small" aria-label="Visszaállítás · \(escaped(entry.original))">\(uiIcon("restore"))Visszaállítás</button></form></li>
+            """
+        }.joined()
+        let failed = req.query[String.self, at: "trash"] == "error" ? "<p class=\"error\" role=\"alert\">A visszaállítás nem sikerült (talán már van ilyen nevű elem).</p>" : ""
+        let more = trash.count > 40 ? "<p class=\"muted\">… és még \(trash.count - 40) elem.</p>" : ""
+        trashBlock = """
+            <details class="sitemap-trash" id="sitemap-trash"\(req.query[String.self, at: "trash"] != nil ? " open" : "")>
+              <summary><span class="button small">\(uiIcon("trash"))Lomtár <small class="muted">\(trash.count)</small></span></summary>
+              \(failed)<ul class="trash-list">\(items)</ul>\(more)
+            </details>
+            """
     }
-    let shownFiles = ownRows.count + otherRows.count
-    let filesMore = fileCount > shownFiles ? "<p class=\"muted\">… és még \(fileCount - shownFiles) fájl az almappák oldalán.</p>" : ""
-    let ownName = (current?.path.folderMain ?? folder).name
+    // Saját szekció a lapkártyák után, a mappák fája előtt.
     let filesSection = """
         <section class="sitemap-section sitemap-files" data-sitemap-files>
-          <h2>Letölthető fájlok <small class="muted">\(fileCount)</small></h2>
-          <ul class="file-grid with-path">
-            <li class="file-group"><h3>\(uiIcon("folder"))\(escaped(ownName)) <small class="muted">\(ownRows.count)</small></h3></li>
-            \(ownRows.isEmpty ? "<li class=\"file-group muted\">Ebben a mappában nincs fájl.</li>" : ownRows.joined())
-            \(otherRows.isEmpty ? "" : "<li class=\"file-group file-group-rule\"><h3>A többi mappa fájljai <small class=\"muted\">\(otherRows.count)</small></h3></li>" + otherRows.joined())
-          </ul>\(filesMore)
+          <h2>Fájlok <small class="muted">\(ownRows.count)</small>\(buttonLink(filesPageLink, "Összes letölthető fájl (\(fileCount))", symbol: "download", classes: "button small files-all"))</h2>
+          \(ownRows.isEmpty ? "<p class=\"muted\">A lap mappájában nincs fájl.</p>" : "<ul class=\"file-grid\">\(ownRows.joined())</ul>")
+          \(trashBlock)
         </section>
         """
 
@@ -2393,8 +2655,18 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         <input type="password" name="value" required maxlength="72" autocomplete="new-password" aria-label="Új jelszó" placeholder="Új jelszó">\
         <button type="submit" class="button small primary">\(uiIcon("save"))Mentés</button></form></details>
         """
+    // Projekt átnevezése: lenyíló kis űrlap a névvel (a megjelenített név; a mappa neve az ASCII alakja). Szkript nélkül is
+    // működik; utána a projekt új címére visz (teljes oldalbetöltéssel: a cím változik).
+    let projectTitle = listing.title ?? folder.name
+    let renameForm = """
+        <details class="setting-password setting-rename"><summary class="button small" data-document-action="rename">\(uiIcon("edit"))Projekt átnevezése</summary>\
+        <form method="post" action="\(settingsTarget)" class="setting-password-form" data-full-submit>\(csrfInput(token(req)))<input type="hidden" name="action" value="rename">\
+        <input type="text" name="value" required maxlength="180" value="\(escaped(projectTitle))" aria-label="A projekt új neve">\
+        <button type="submit" class="button small primary">\(uiIcon("save"))Mentés</button></form></details>
+        """
     let isPublic = rule.guestReadable == true
     var rows = [
+        setting("Név", projectTitle, renameForm),
         setting("Láthatóság", isPublic ? "Nyilvános: belépés nélkül is olvasható" : "Belső: csak a tagok látják",
                 isPublic ? action("Belső mód", "mode", "internal", icon: "folder") : action("Nyilvános mód", "mode", "public", icon: "butterfly")),
         setting("Jelszó", access.protectedByPassword ? "Jelszóval védett" : "Nincs jelszó",
@@ -2406,6 +2678,19 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
         setting("Rögzítés", rule.pinned == true ? "Elöl rögzítve a főoldalon" : "Nincs rögzítve",
                 action(rule.pinned == true ? "Rögzítés feloldása" : "Rögzítés elöl", "pin", icon: "pin")),
     ]
+    // A projekt képe (a főoldal és a Fiókom kártyáján): automatikus (a főlap bélyegképe) vagy a projekt mappájának egy
+    // képe, amelyből a szerver a bélyegkép méretére átméretezett önálló másolatot készít (a forrás utána törölhető).
+    // Lenyíló kis űrlap: a képek listája és Mentés; az „Automatikus” visszaáll a főlap képére.
+    let pictureOptions = (["<option value=\"\">Automatikus (a főlap képe)</option>"]
+        + picture.sources.map { "<option value=\"\(escaped($0))\">\(escaped($0))</option>" }).joined()
+    let pictureForm = """
+        <details class="setting-password setting-picture"><summary class="button small" data-document-action="picture">\(uiIcon("camera"))Projekt képe</summary>\
+        <form method="post" action="\(settingsTarget)" class="setting-password-form">\(csrfInput(token(req)))\(sheetField)<input type="hidden" name="action" value="picture">\
+        <select name="value" aria-label="A projekt képe">\(pictureOptions)</select>\
+        <button type="submit" class="button small primary">\(uiIcon("save"))Mentés</button></form>\
+        \(picture.sources.isEmpty ? "<p class=\"muted setting-hint\">A projekt mappájában nincs kép (PNG, JPEG, GIF, SVG).</p>" : "")</details>
+        """
+    rows.append(setting("Projekt képe", picture.current == nil ? "Automatikus (a főlap képe)" : "Saját kép", pictureForm))
     // A létrehozó és a szerkesztők: a beállító gomboknál a Szerkesztők kezelése mellett (lent), máshol (almappa) sorként.
     let ownerName = rule.owner ?? "—"
     let editorNames = access.editorNames.filter { $0 != rule.owner }
@@ -2458,31 +2743,67 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, asp
     // A projekt letöltése a szekció legalján.
     let download = access.manageable && realUser
         ? "<div class=\"sitemap-actions sitemap-download\"><button type=\"button\" class=\"button small\" data-package-export>\(uiIcon("download"))Projekt letöltése (.zip)</button></div>" : ""
-    if !atRoot { actions.append(buttonLink("/" + WorksheetPath.encodeSegment(folder.parts[0]), "A projekt beállításai", symbol: "settings", classes: "button small")) }
+    if !atRoot { actions.append(buttonLink("/" + WorksheetPath.encodeSegment(folder.parts[0]) + "?panel=settings", "A projekt beállításai", symbol: "settings", classes: "button small")) }
     // A kártyák menüjének és a gomboknak a mappa (illetve a mutatott lap) adatai; a szerkesztők neve csak a kezelőnek megy ki.
     let document = "<a hidden data-current-document data-title=\"\(escaped(listing.title ?? current?.worksheet.title ?? folder.name))\" data-scope=\"\(atRoot ? "project" : "sheet")\" data-main=\"true\" \(access.manageable ? editorMembership(access) : "") \(menuState(access.sheetRule)) data-manage=\"\(access.manageable)\" href=\"/\(current?.path.url ?? folder.folderURL)\">Mappa</a>"
-    let settingsSection = """
-        <section class="sitemap-section sitemap-settings" id="sitemap-settings" data-sitemap-settings>
-          <h2>Projekt beállítások</h2>
-          \(req.query[String.self, at: "settings"] == "error" ? "<p class=\"error\" role=\"alert\">A beállítás nem sikerült.</p>" : "")
-          \(actions.isEmpty ? "" : "<div class=\"sitemap-actions\">\(actions.joined())</div>")
-          <div class="setting-list\(controls ? " with-controls" : "")" role="list">\(rows.joined())</div>
-          \(editorManager)
-          \(download)
-        </section>
-        """
+    // Projekt beállítások: felugró ablakban, csak bejelentkezett szerkesztőknek. Fölül az összesítő (lapok, mappák, fájlok,
+    // létrehozás, utolsó szerkesztés), alatta a beállítások. Szkript nélkül a gomb a `?panel=settings` címre visz, ahol az
+    // ablak nyitva jön; a beállító űrlapok ide irányítanak vissza (account.js teszi modálissá, sitemap.js veszi le a címről).
+    var settingsSection = ""
+    if realUser && access.editable {
+        let panelOpen = req.query[String.self, at: "panel"] == "settings"
+        let closeAddress = "/" + folder.folderURL + (req.query[String.self, at: "sheet"].map { "?sheet=" + encodeQuery($0) } ?? "")
+        let openAddress = closeAddress + (closeAddress.contains("?") ? "&" : "?") + "panel=settings"
+        let sheetCount = tree.folders.reduce(0) { $0 + $1.sheets.count }
+        let folderCount = tree.folders.count - 1 + tree.omitted
+        let infoDates = DateFormatter()
+        infoDates.locale = Locale(identifier: "hu_HU")
+        infoDates.dateFormat = "yyyy. MM. dd. HH:mm"
+        func fact(_ label: String, _ value: String) -> String { "<div><dt>\(label)</dt><dd>\(escaped(value))</dd></div>" }
+        let summary = atRoot ? """
+            <dl class="project-facts">\(fact("Munkalap", "\(sheetCount)"))\(fact("Mappa", "\(folderCount)"))\(fact("Fájl", "\(fileCount)"))\
+            \(fact("Létrehozva", projectDates.created.map(infoDates.string(from:)) ?? "—"))\(fact("Utoljára szerkesztve", projectDates.edited.map(infoDates.string(from:)) ?? "—"))</dl>
+            """ : ""
+        let error = req.query[String.self, at: "settings"] == "error" ? "<p class=\"error\" role=\"alert\">A beállítás nem sikerült.</p>" : ""
+        let dialog = atRoot ? """
+            <dialog class="panel account-dialog settings-dialog" id="project-settings" aria-labelledby="project-settings-title"\(panelOpen ? " open" : "")>
+              <header class="account-dialog-head"><h2 id="project-settings-title">Projekt beállítások</h2>\
+            <a class="button small" href="\(escaped(closeAddress))" data-dialog-close aria-label="Bezárás">\(uiIcon("close"))</a></header>
+              \(summary)
+              \(error)
+              <div class="setting-list\(controls ? " with-controls" : "")" role="list">\(rows.joined())</div>
+              \(editorManager)
+              \(download)
+            </dialog>
+            """ : ""
+        let opener = atRoot ? openAddress : "/" + WorksheetPath.encodeSegment(folder.parts[0]) + "?panel=settings"
+        settingsSection = """
+            <section class="sitemap-section sitemap-settings" id="sitemap-settings" data-sitemap-settings>
+              <a class="button small settings-open" href="\(escaped(opener))"\(atRoot ? " data-dialog=\"project-settings\"" : "")>\(uiIcon("settings"))Projekt beállítások</a>
+              \(dialog)
+            </section>
+            """
+    }
+
+    // Csevegés (a jobb sáv tetején, alatta a Log): a projekt csevegésének legutóbbi üzenetei és egy űrlap. Szkript nélkül sima űrlap (a
+    // szerver visszairányít ide); szkripttel a sitemap.js helyben küldi, és új üzenetnél az oldal élő frissítése hozza.
+    var chatSection = ""
+    if let chat, let me = session.user?.name {
+        chatSection = sitemapChatSection(chat, me: me, sheet: req.query[String.self, at: "sheet"], csrf: token(req),
+                                         failed: req.query[String.self, at: "chat"] == "error")
+    }
 
     // Fel: a szülőmappa oldaltérképe – a közös fejlécben (Pages.swift siteHeader `up`), mint minden oldalon.
     let parentFolder = folder.parts.count > 1 ? "/" + folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=8"></script>
+        <script type="module" src="/sitemap.js?v=18"></script>
+        <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)">
           \(document)
-          <div class="viewer-heading"><h1>\(uiIcon("folder")) \(escaped(listing.title ?? folder.name))</h1></div>
           <div class="sitemap-columns">
-            <div class="sitemap-main">\(logSection)\(treeSection)</div>
-            <div class="sitemap-side">\(viewSection)\(settingsSection)\(filesSection)</div>
+            <div class="sitemap-side">\(viewSection)\(treeSection)\(filesSection)\(foldersSection)</div>
+            <div class="sitemap-main">\(chatSection)\(logSection)\(settingsSection)</div>
           </div>
         </main>
         """, updates: updates, social: social)
@@ -2537,10 +2858,39 @@ private func worksheetResponse(_ worksheet: Worksheet, filename: String? = nil) 
     return result
 }
 
+/// A lap jele a címe előtt: a mappa főlapjánál ⦿, a többinél • (a fában, a lapkártyákon és a lap címében; a főoldalon nem).
+private func sheetMark(_ main: Bool) -> String {
+    "<span class=\"sheet-mark\"\(main ? " title=\"Főlap\"" : " aria-hidden=\"true\"")>\(main ? "⦿" : "•") </span>"
+}
+
+/// A bélyegkép keretének magassága (16 : 10): egy `viewBox`-os SVG adja, mint az oldaltérkép keretén (a Safari rácsban
+/// az `aspect-ratio`-s magasságot a sor méretezésekor nem mindig veszi figyelembe; a stílus-attribútumot a CSP tiltja).
+private let frameSizer = "<svg class=\"frame-sizer\" aria-hidden=\"true\" viewBox=\"0 0 16 10\"></svg>"
+
+/// A lap bélyegképe kártyán (PreviewRaster: minden laphoz egy, 16 : 10, fix méret): a főoldal, az oldaltérkép, a Fiókom
+/// és a mappalista kártyái mind ezt használják. Zárt lapnál felirat a kép helyett.
+/// `revision` és `stamp` (a bélyegkép fájlideje, WorksheetStore.thumbnailStamp): a kép címének változata – az időzítve
+/// elkészült új kép után a cím változik, a böngésző újra kéri. `picture`: a projekt saját képének ideje (a projektkártyán
+/// a főlap bélyegképe helyett ez látszik).
+/// `badge`: a képen, jobb alul (a főoldalon a projekt Log-jelvénye).
+private func thumbnailFrame(_ path: WorksheetPath, revision: Int, stamp: Int = 0, locked: Bool = false, picture: Date? = nil, badge: String = "") -> String {
+    let source = picture.map { "/api/project-picture/\(WorksheetPath.encodeSegment(path.parts[0]))?v=\(Int($0.timeIntervalSince1970))" }
+        ?? "/api/thumbnail/\(path.url)?v=\(revision)\(stamp == 0 ? "" : "-\(stamp)")"
+    let content = locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>"
+        : "<img loading=\"lazy\" alt=\"\" width=\"\(PreviewRaster.width)\" height=\"\(PreviewRaster.height)\" src=\"\(source)\">"
+    return "<span class=\"preview-frame\">\(frameSizer)\(content)\(badge)</span>"
+}
+
 private struct ProjectCard: Sendable {
     let path: WorksheetPath
     let worksheet: Worksheet
     let access: DocumentAccess
+    /// A projekt legutóbb módosított lapjának ideje.
+    let edited: Date?
+    /// A projekt saját képének ideje (Projekt beállítások); nil: a főlap bélyegképe.
+    let picture: Date?
+    /// A főlap bélyegképének változata (WorksheetStore.thumbnailStamp).
+    let thumbnail: Int
     let count: Int
     /// A projekt megjelenített neve (a mappa `title`-je); átnevezés után eltérhet a főlap címétől.
     let title: String
@@ -2569,28 +2919,51 @@ private func projectBadges(_ access: DocumentAccess) -> String {
 }
 
 private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, access: DocumentAccess, count: Int)] = [],
-                       session: SessionInfo, dataFolder: String, updates: PageUpdates.Subscription, raster: Bool, social: SocialMeta? = nil) -> Response {
+                       session: SessionInfo, dataFolder: String, updates: PageUpdates.Subscription, social: SocialMeta? = nil) -> Response {
     // Rögzített projektek elöl (a projekt beállítása, mindenkinek; a Log rögzített ticketjeihez hasonlóan), a sorrend
     // egyébként változatlan – a mappakártyák a lapos projektek után, szintén a rögzítettek elöl.
     func pinnedFirst<T>(_ list: [T], _ pinned: (T) -> Bool) -> [T] { list.filter(pinned) + list.filter { !pinned($0) } }
     let items = pinnedFirst(items) { $0.access.projectRule.pinned == true }
     let folders = pinnedFirst(folders) { $0.access.projectRule.pinned == true }
+    // Kártya (mint a Fiókom oldalon): fent a projekt neve, alatta a főlap bélyegképe, alatta tömören az utolsó szerkesztés
+    // ideje és a létrehozó (elöl, kiemelve), utána a szerkesztők. A jelvények (rögzítve, jelszó stb.) a név sorában.
+    let times = DateFormatter(), dates = DateFormatter()
+    times.locale = Locale(identifier: "hu_HU")
+    times.dateFormat = "MMM d. HH:mm"
+    dates.locale = times.locale
+    dates.dateFormat = "y. MMM d."
+    let year = Calendar.current.component(.year, from: Date())
+    func facts(_ access: DocumentAccess, creator: String?, edited: Date?) -> String {
+        let owner = access.projectRule.owner ?? creator
+        let editors = access.editorNames.filter { $0 != owner }.map(escaped)
+        let people = ((owner.map { ["<strong>\(escaped($0))</strong>"] } ?? []) + editors).joined(separator: ", ")
+        let when = edited.map { date in
+            let text = Calendar.current.component(.year, from: date) == year ? times.string(from: date) : dates.string(from: date)
+            return "<span title=\"Utolsó szerkesztés\">\(uiIcon("clock"))<time datetime=\"\(ISO8601DateFormatter().string(from: date))\">\(text)</time></span>"
+        } ?? ""
+        return "<span class=\"card-facts\">\(when)\(people.isEmpty ? "" : "<span title=\"Létrehozó és szerkesztők\">\(uiIcon("users"))<span>\(people)</span></span>")</span>"
+    }
+    // A név után zárójelben a projekt munkalapjainak száma; a Log-jelvény (olvasatlan bejegyzések) a képen, jobb alul.
+    func heading(_ title: String, _ access: DocumentAccess, sheets: Int?) -> String {
+        let count = sheets.map { " <span class=\"card-count\">(\($0))</span>" } ?? ""
+        return "<strong class=\"card-title\"><span class=\"card-name\"><span aria-hidden=\"true\">• </span>\(escaped(title))\(count)</span><span class=\"project-badges\">\(projectBadges(access))</span></strong>"
+    }
     let folderCards = folders.map { item in
         """
-        <a class="project-card panel folder-card" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
-          <span class="folder-card-icon" aria-hidden="true">\(uiIcon("folder"))</span>
-          <div class="project-summary"><h2>\(escaped(item.path.name))</h2>
-          <span class="muted">/\(escaped(item.path.name))</span> · mappa, \(item.count) munkalap<div class="project-badges">\(projectBadges(item.access))</div></div>
+        <a class="sub-preview preview-link home-card" data-scope="project" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" href="/\(item.path.url)">
+          \(heading(item.path.name, item.access, sheets: item.count))
+          <span class="preview-frame folder-preview">\(frameSizer)\(uiIcon("folder"))</span>
+          \(facts(item.access, creator: nil, edited: nil))
         </a>
         """
     }
     let cards = items.map { item in
-        let count = item.count
-        return """
-        <a class="project-card panel layers-\(min(count, 2))" data-scope="project" data-title="\(escaped(item.title))" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" data-color-light="\(escaped(item.worksheet.resolvedBackground(mode: "light")))" data-color-dark="\(escaped(item.worksheet.resolvedBackground(mode: "dark")))" data-revision="\(item.worksheet.revision)" href="/\(item.path.folderURL)">
-          \(item.access.readable ? "<img class=\"project-background\(raster ? " is-raster" : "")\" loading=\"lazy\" alt=\"\" width=\"\(PreviewRaster.width)\" height=\"\(PreviewRaster.height)\" src=\"/api/preview/\(item.path.url)?v=\(item.worksheet.revision)\(raster ? "&amp;format=webp" : "")\">" : "")
-          <div class="project-summary"><h2>\(escaped(item.title))</h2>
-          <span class="muted">/\(escaped(item.path.parts.joined(separator: "/")))</span> · \(count + 1) munkalap\(credits(item.worksheet, item.access))<div class="project-badges">\(projectBadges(item.access))\(session.user != nil && item.access.readable ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(item.path.parts[0]))\" hidden></span>" : "")</div></div>
+        """
+        <a class="sub-preview preview-link home-card" data-scope="project" data-title="\(escaped(item.title))" \(editorMembership(item.access)) \(menuState(item.access.projectRule)) data-manage="\(item.access.manageable)" data-revision="\(item.worksheet.revision)" href="/\(item.path.folderURL)">
+          \(heading(item.title, item.access, sheets: item.access.readable ? item.count + 1 : nil))
+          \(thumbnailFrame(item.path, revision: item.worksheet.revision, stamp: item.thumbnail, locked: !item.access.readable || item.access.locked, picture: item.picture,
+                          badge: session.user != nil && item.access.readable ? "<span class=\"log-badge\" data-log-badge=\"\(escaped(item.path.parts[0]))\" hidden></span>" : ""))
+          \(facts(item.access, creator: item.worksheet.creator, edited: item.edited))
         </a>
         """
     }.joined() + folderCards.joined()
@@ -2710,15 +3083,15 @@ private func siteMode(_ req: Request) -> String? {
     return value == "light" || value == "dark" ? value : nil
 }
 
-/// A lap oldala. Alapból (`live == false`) a vászon helyén a szerver statikus előnézete áll (`/api/preview/<lap>?drawing=1`,
+/// A lap oldala. Alapból (`live == false`) a vászon helyén a szerver statikus előnézete áll (`/api/preview/<lap>`,
 /// `<img>`): nincs jelenlét, lézer, csevegés, buborék, kattintható doboz; az oldalt a `sheet-view.js` frissíti. `live`: a
 /// régi megtekintő (a vászon SVG-je az oldalban, `viewer.js`).
 private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Worksheet, session: SessionInfo, access: DocumentAccess, children: [(path: WorksheetPath, worksheet: Worksheet, access: DocumentAccess)], files: [URL], texts: [String: String] = [:], live: Bool = false, updates: PageUpdates.Subscription) throws -> Response {
     let previews = children.map { child in
         """
         <a class="sub-preview preview-link" data-scope="sheet" data-main="\(child.path.isMain)" \(child.path.parts.count > path.parts.count ? "data-folder-name=\"\(escaped(child.path.parts.last!))\" data-folder-parent=\"\(path.folderURL)\"" : "") \(menuState(child.access.sheetRule)) data-manage="\(child.access.manageable)" href="/\(child.path.url)">
-          <strong><span aria-hidden="true">• </span>\(escaped(child.worksheet.title))</strong>
-          <span class="preview-frame">\(child.access.locked ? "<span class=\"locked-preview\">Jelszó szükséges</span>" : "<img loading=\"lazy\" alt=\"\" src=\"/api/preview/\(child.path.url)?v=\(child.worksheet.revision)\">")</span>
+          <strong>\(sheetMark(child.path.isMain))\(escaped(child.worksheet.title))</strong>
+          \(thumbnailFrame(child.path, revision: child.worksheet.revision, locked: child.access.locked))
           <small>Létrehozó: \(escaped(child.worksheet.creator ?? "ismeretlen"))</small>
         </a>
         """
@@ -2777,7 +3150,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
     // Az „Új munkalap” ugyanolyan kártya, mint a további munkalapoké: cím, előnézet helye, alsó sor.
     // Új munkalap: ebbe a mappába; Új mappa: almappa a saját első lapjával.
     let newPage = access.editable ? [("sheet", "Új munkalap", "plus"), ("folder", "Új mappa", "folder")].map { kind, label, icon in
-        "<button type=\"button\" class=\"sub-preview preview-link new-worksheet new-sheet-card\" data-kind=\"\(kind)\"><strong><span aria-hidden=\"true\">• </span>\(label)</strong><span class=\"preview-frame new-sheet-preview\">\(uiIcon(icon))</span><small>&#160;</small></button>"
+        "<button type=\"button\" class=\"sub-preview preview-link new-worksheet new-sheet-card\" data-kind=\"\(kind)\"><strong><span aria-hidden=\"true\">• </span>\(label)</strong><span class=\"preview-frame new-sheet-preview\">\(frameSizer)\(uiIcon(icon))</span><small>&#160;</small></button>"
     }.joined() : ""
     let childList = "<div class=\"project-list\" data-current-sheet=\"\(path.folderURL)\">\(previews)\(newPage)</div>"
     let childSection = previews.isEmpty ? (newPage.isEmpty ? "" : "<div class=\"viewer-new-worksheet\">\(childList)</div>")
@@ -2789,14 +3162,14 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
     // Fel: a szülőmappa (főlapja); a projekt gyökerének lapjainál nincs.
     let parent = path.parts.count > 1
         ? "<a class=\"button small\" aria-label=\"Szülőmappa\" title=\"Szülőmappa\" href=\"/\(path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/"))\">\(uiIcon("parent-up"))</a>" : ""
-    // Statikus előnézet: mindig a lap rajza (`drawing=1`: a kártyákhoz beállított előnézeti kép helyett is), a revízióval címezve.
-    let picture = "<img class=\"passive-canvas passive-preview\" alt=\"\(escaped(worksheet.title))\" src=\"/api/preview/\(path.url)?drawing=1&amp;v=\(worksheet.revision)\(siteMode(req).map { "&amp;mode=" + $0 } ?? "")\">"
+    // Statikus előnézet: mindig a lap rajza (a kártyákhoz beállított előnézeti kép helyett is), a revízióval címezve.
+    let picture = "<img class=\"passive-canvas passive-preview\" alt=\"\(escaped(worksheet.title))\" src=\"/api/preview/\(path.url)?v=\(worksheet.revision)\(siteMode(req).map { "&amp;mode=" + $0 } ?? "")\">"
     return htmlPage(title: worksheet.title, body: """
         \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable, here: "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)))
-        \(live ? "<script type=\"module\" src=\"/viewer.js?v=38\"></script>" : "<script type=\"module\" src=\"/sheet-view.js?v=1\"></script>")
+        \(live ? "<script type=\"module\" src=\"/viewer.js?v=40\"></script>" : "<script type=\"module\" src=\"/sheet-view.js?v=2\"></script>")
         <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
           <a hidden data-current-document data-scope="\(path.parts.count == 1 && path.isMain ? "project" : "sheet")" data-main="\(path.isMain)" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
-          <div class="viewer-heading">\(parent)<h1><span aria-hidden="true">• </span>\(escaped(worksheet.title))</h1><div class="viewer-heading-credits">\(credits(worksheet, access))</div></div>
+          <div class="viewer-heading">\(parent)<h1>\(sheetMark(path.isMain))\(escaped(worksheet.title))</h1><div class="viewer-heading-credits">\(credits(worksheet, access))</div></div>
           <div class="passive-frame panel">
             <svg class="canvas-background" aria-hidden="true"><rect width="100%" height="100%" fill="\(display.backgroundColor)"/></svg>
             \(canvas?.svg ?? picture)
@@ -3161,7 +3534,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     return htmlPage(title: "Beállítások", body: """
         \(siteHeader(user: user, csrf: csrf, showAdminLogout: true))
         <script type="module" src="/admin-avatars.js?v=2"></script>
-        <script type="module" src="/inplace-forms.js?v=1"></script>
+        <script type="module" src="/inplace-forms.js?v=2"></script>
         <main class="shell admin-shell" data-inplace=".admin-shell, .site-header .header-actions">
           <h1>Beállítások</h1>
           <div class="admin-columns">
@@ -3229,7 +3602,75 @@ private func appearanceForms(name: String, avatar: Int, color: String, explicitC
 
 /// Fiókom (`/account`): a bejelentkezett felhasználó maga állítja az avatarját, a színét és a jelszavát. A szerepkört, a
 /// nevet és a Google-fiókot továbbra is az admin kezeli. Szkript nélkül is működik (sima űrlapok, átirányítás).
-private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, passwordAttempts: PasswordAttempts) {
+/// A Fiókom oldal projektjei: amelyekben a kérő létrehozó vagy szerkesztő. Projektenként a főlap (kártyához), az olvasatlan
+/// Log-bejegyzések (a neki szólók elöl) és a csevegések olvasatlan említései.
+private struct AccountInbox: Sendable {
+    struct Project: Sendable {
+        let key: String
+        let title: String
+        let main: WorksheetPath
+        let revision: Int
+        /// A projekt saját képének ideje; nil: a főlap bélyegképe.
+        let picture: Date?
+        /// A főlap bélyegképének változata (WorksheetStore.thumbnailStamp).
+        let thumbnail: Int
+        let owner: Bool
+        let tickets: [TicketSummary]
+        let more: Int
+        let context: TrackRowContext
+        let mentions: [ChatMessage]
+    }
+    var projects: [Project] = []
+    var unseen = 0
+    var direct = 0
+    var mentions = 0
+}
+
+private func accountInbox(store: WorksheetStore, track: TrackStore, user: User, unlocks: Set<String>) -> AccountInbox {
+    var result = AccountInbox()
+    let settings = try? store.settings()
+    let mains = ((try? store.list(user: user, rootsOnly: true, unlocks: unlocks)) ?? [])
+        .sorted { $0.path.parts[0].localizedStandardCompare($1.path.parts[0]) == .orderedAscending }
+    for item in mains {
+        let name = item.path.parts[0]
+        guard let access = try? store.access(item.path, sheet: item.worksheet, user: user, unlocks: unlocks) else { continue }
+        let owner = access.projectRule.owner == user.name
+        guard owner || access.editorNames.contains(user.name) else { continue }
+        var tickets: [TicketSummary] = [], listedCount = 0
+        var context = TrackRowContext(unseen: [], people: [:], groups: [], me: user.name)
+        if let trackAccess = try? store.trackAccess(name, user: user, unlocks: unlocks),
+           let snapshot = try? track.snapshot(trackAccess.project, rights: trackAccess.rights), let me = snapshot.me {
+            let unseen = Set(snapshot.unseen)
+            let mine = Set(snapshot.groups.filter { $0.members.contains(me) }.map(\.name))
+            func direct(_ ticket: TicketSummary) -> Bool {
+                let names = Set(ticket.recipients + ticket.mentions + [ticket.assignee].compactMap { $0 })
+                return names.contains(me) || !names.isDisjoint(with: mine)
+            }
+            let listed = snapshot.tickets.filter { $0.trashed == nil && unseen.contains($0.id) }
+                .sorted { a, b in direct(a) != direct(b) ? direct(a) : a.updated > b.updated }
+            result.unseen += listed.count
+            result.direct += listed.filter(direct).count
+            listedCount = listed.count
+            tickets = Array(listed.prefix(3))
+            var people: [String: TrackRowContext.Person] = [:]
+            for person in Set(tickets.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } }) {
+                people[person] = .init(color: settings?.color(for: person) ?? "#888888", avatar: settings?.preferences?[person]?.avatar ?? 1)
+            }
+            // A csoportok tagsága csak annak megy ki, aki írhat (docs/AUDIT.md K1); a saját csoportjai a „neked szól” jelhez kellenek.
+            let writer = trackAccess.rights.write
+            let groups = snapshot.groups.map { writer || $0.members.contains(me) ? $0 : TrackGroup(name: $0.name, members: []) }
+            context = TrackRowContext(unseen: unseen, people: people, groups: groups, me: me,
+                                      linkBase: "/" + WorksheetPath.encodeSegment(name) + "/log?from=" + encodeQuery("/account"))
+        }
+        let mentions = store.unreadMentions(project: name, user: user, unlocks: unlocks)
+        result.mentions += mentions.count
+        result.projects.append(.init(key: name, title: store.folderTitles([name]).first ?? name, main: item.path, revision: item.worksheet.revision,
+                                     picture: store.projectPictureDate(name), thumbnail: store.thumbnailStamp(item.path), owner: owner, tickets: tickets, more: listedCount - tickets.count, context: context, mentions: mentions))
+    }
+    return result
+}
+
+private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, track: TrackStore, passwordAttempts: PasswordAttempts) {
     /// A bejelentkezett, tárolt fiókkal rendelkező felhasználó (a tesztmód névtelen „Tester” látogatójának nincs fiókja).
     @Sendable func member(_ req: Request) throws -> (SessionInfo, User, String) {
         let identity = try session(req, store: store)
@@ -3240,9 +3681,12 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
     app.get("account") { req async throws -> Response in
         let identity = try session(req, store: store)
         guard let user = identity.user, let csrf = identity.csrf else { return redirect("/login?next=/account") }
-        let stored = try await req.application.threadPool.runIfActive { try store.user(named: user.name) != nil }
+        let (stored, inbox) = try await req.application.threadPool.runIfActive {
+            (try store.user(named: user.name) != nil, accountInbox(store: store, track: track, user: user, unlocks: identity.unlocks))
+        }
         let settings = try store.settings()
-        return accountPage(user: user, stored: stored, settings: settings, csrf: csrf, notice: req.query[String.self, at: "saved"])
+        return accountPage(user: user, stored: stored, settings: settings, csrf: csrf, notice: req.query[String.self, at: "saved"],
+                           panel: req.query[String.self, at: "panel"], inbox: inbox)
     }
 
     app.post("account", "avatar") { req -> Response in
@@ -3271,7 +3715,8 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
         func failure(_ status: HTTPResponseStatus, _ message: String) throws -> Response {
-            let page = accountPage(user: user, stored: true, settings: try store.settings(), csrf: csrf, problem: message)
+            let page = accountPage(user: user, stored: true, settings: try store.settings(), csrf: csrf, problem: message, panel: "password",
+                                   inbox: accountInbox(store: store, track: track, user: user, unlocks: []))
             page.status = status
             return page
         }
@@ -3298,7 +3743,10 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
     }
 }
 
-private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf: String, notice: String? = nil, problem: String? = nil) -> Response {
+/// `panel`: nyitva adott beállító ablak (`avatar` / `password`) – szkript nélkül a gombok ide visznek (`?panel=…`); hibás
+/// jelszócserénél a jelszó ablaka nyitva marad.
+private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf: String, notice: String? = nil, problem: String? = nil,
+                         panel: String? = nil, inbox: AccountInbox = AccountInbox()) -> Response {
     let explicitColor = settings.preferences?[user.name]?.color
     let color = settings.color(for: user.name)
     let avatar = settings.preferences?[user.name]?.avatar ?? 1
@@ -3306,43 +3754,128 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
     let message = problem.map { "<p class=\"error\" role=\"alert\">\(escaped($0))</p>" }
         ?? notice.flatMap { notices[$0] }.map { "<p class=\"account-notice\" role=\"status\">\(escaped($0))</p>" } ?? ""
     let roles: [Role: String] = [.admin: "adminisztrátor", .editor: "szerkesztő", .guest: "vendég"]
-    let body: String
+    // Felül a profil: nagy avatar, név, szerepkör; mellette a két beállítás gombja (felugró ablak – szkript nélkül a gomb
+    // a `?panel=` címre visz, ott az ablak nyitva jön) és az olvasatlanok száma.
+    func dialog(_ id: String, _ title: String, _ content: String) -> String {
+        """
+        <dialog class="panel account-dialog" id="account-\(id)" aria-labelledby="account-\(id)-title"\(panel == id ? " open" : "")>
+          <header class="account-dialog-head"><h2 id="account-\(id)-title">\(title)</h2>\
+        <a class="button small" href="/account" data-dialog-close aria-label="Bezárás" title="Bezárás">\(uiIcon("close"))</a></header>
+          \(panel == id ? message : "")
+          \(content)
+        </dialog>
+        """
+    }
+    var actions = "", dialogs = ""
     if stored {
         // A Google-fiókhoz kötött fióknak lehet, hogy nincs ismert jelszava (véletlen értékkel jött létre): ott a jelenlegi
         // jelszó elhagyható (Model.swift changeOwnPassword).
         let currentField = user.google == nil
             ? "<label>Jelenlegi jelszó<input name=\"current\" type=\"password\" autocomplete=\"current-password\" required></label>"
             : "<label>Jelenlegi jelszó <small class=\"muted\">(ha van; Google-fiókkal elhagyható)</small><input name=\"current\" type=\"password\" autocomplete=\"current-password\"></label>"
-        body = """
-            <section class="panel account-panel">
-              <h2>Avatar és szín</h2>
-              <p class="account-preview">\(avatarSymbol(avatar, color: color))<strong>\(escaped(user.name))</strong></p>
-              \(appearanceForms(name: user.name, avatar: avatar, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account"))
-            </section>
-            <section class="panel account-panel">
-              <h2>Jelszó</h2>
-              <form method="post" action="/account/password" class="stack">
-                \(csrfInput(csrf))
-                <input type="text" name="username" autocomplete="username" value="\(escaped(user.name))" hidden>
-                \(currentField)
-                <label>Új jelszó<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
-                <label>Új jelszó még egyszer<input name="confirm" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
-                <p class="muted account-hint">10–72 karakter. A csere után a többi eszközön újra be kell jelentkezni.</p>
-                <button class="button primary" type="submit">\(uiIcon("save"))Jelszó mentése</button>
-              </form>
-            </section>
+        actions = """
+            <div class="account-actions">
+              <a class="button" href="/account?panel=avatar" data-dialog="account-avatar">\(avatarSymbol(avatar, color: color, classes: "avatar-symbol account-action-avatar"))Avatar és szín</a>
+              <a class="button" href="/account?panel=password" data-dialog="account-password">\(uiIcon("lock"))Jelszó módosítása</a>
+            </div>
             """
+        dialogs = dialog("avatar", "Avatar és szín",
+                         appearanceForms(name: user.name, avatar: avatar, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account"))
+            + dialog("password", "Jelszó módosítása", """
+                <form method="post" action="/account/password" class="stack">
+                  \(csrfInput(csrf))
+                  <input type="text" name="username" autocomplete="username" value="\(escaped(user.name))" hidden>
+                  \(currentField)
+                  <label>Új jelszó<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+                  <label>Új jelszó még egyszer<input name="confirm" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+                  <p class="muted account-hint">10–72 karakter. A csere után a többi eszközön újra be kell jelentkezni.</p>
+                  <button class="button primary" type="submit">\(uiIcon("save"))Jelszó mentése</button>
+                </form>
+                """)
     } else {
-        body = "<p class=\"muted panel\">Ehhez a belépéshez (tesztmód) nem tartozik tárolt fiók, így nincs mit beállítani.</p>"
+        actions = "<p class=\"muted\">Ehhez a belépéshez (tesztmód) nem tartozik tárolt fiók, így nincs mit beállítani.</p>"
     }
+    func stat(_ count: Int, _ label: String, _ highlight: Bool = false) -> String {
+        "<li class=\"account-stat\(highlight && count > 0 ? " is-highlight" : "")\"><strong>\(count)</strong> \(label)</li>"
+    }
+    let profile = """
+        <section class="panel account-profile">
+          <div class="account-identity">
+            \(avatarSymbol(avatar, color: color, classes: "avatar-symbol account-big-avatar"))
+            <div>
+              <h2>\(escaped(user.name))</h2>
+              <p class="muted">\(roles[user.role] ?? user.role.rawValue)\(user.google.map { " · Google-fiók: " + escaped($0) } ?? "")</p>
+            </div>
+          </div>
+          <ul class="account-stats" aria-label="Olvasatlanok a projektjeidben">
+            \(stat(inbox.unseen, "olvasatlan Log-bejegyzés"))\(stat(inbox.direct, "neked szól", true))\(stat(inbox.mentions, "olvasatlan említés", true))
+          </ul>
+          \(actions)
+          \(panel == nil || problem == nil ? message : "")
+          \(dialogs)
+        </section>
+        """
+    // Projektek: amelyekben létrehozó vagy szerkesztő – két csoportban, vonallal elválasztva. Blokkonként a projekt főlapjának
+    // kártyája (az oldaltérképre visz), alatta az olvasatlan Log-bejegyzések (a projekt Logjában nyílnak) és a csevegések
+    // olvasatlan említései (a lap szerkesztőjében, nyitott csevegővel).
+    let times = DateFormatter()
+    times.locale = Locale(identifier: "hu_HU")
+    times.dateFormat = "MMM d. HH:mm"
+    func block(_ project: AccountInbox.Project) -> String {
+        let key = WorksheetPath.encodeSegment(project.key)
+        let card = """
+            <a class="sub-preview preview-link account-project-card" href="/\(key)">
+              <strong><span aria-hidden="true">• </span>\(escaped(project.title))</strong>
+              \(thumbnailFrame(project.main, revision: project.revision, stamp: project.thumbnail, picture: project.picture))
+            </a>
+            """
+        let ticketCount = project.tickets.count + project.more
+        let tickets = project.tickets.isEmpty ? "<p class=\"muted\">Nincs olvasatlan bejegyzés.</p>"
+            : "<ol class=\"track-list\">\(project.tickets.map { trackRowHTML($0, project.context) }.joined())</ol>"
+            + (project.more > 0 ? "<p class=\"muted account-more\"><a href=\"/\(key)/log?from=\(encodeQuery("/account"))\">… és még \(project.more) bejegyzés a Logban</a></p>" : "")
+        let allMentions = project.mentions
+        let mentionCount = allMentions.count
+        // Projektenként legfeljebb 3 említés (a legutóbbiak, a projekt csevegésére mutatva); a többit „… és még” jelzi.
+        let mentionItems = allMentions.prefix(3).map { message in
+            let excerpt = message.text.count > 160 ? String(message.text.prefix(160)) + "…" : message.text
+            return """
+                <li><a href="/\(key)#sitemap-chat"><span class="account-mention-head"><strong>\(escaped(message.author))</strong> · <time datetime="\(ISO8601DateFormatter().string(from: message.time))">\(times.string(from: message.time))</time></span>\
+                <span class="account-mention-text">\(escaped(excerpt))</span></a></li>
+                """
+        }.joined()
+        let moreMentions = allMentions.count - min(3, allMentions.count)
+        let mentions = allMentions.isEmpty ? "<p class=\"muted\">Nincs olvasatlan említés.</p>"
+            : "<ul class=\"account-mentions\">\(mentionItems)</ul>" + (moreMentions > 0 ? "<p class=\"muted account-more\">… és még \(moreMentions) említés</p>" : "")
+        return """
+            <article class="account-project">
+              \(card)
+              <h4>\(uiIcon("list"))Log <small class="muted">\(ticketCount)</small></h4>
+              \(tickets)
+              <h4>\(uiIcon("comment"))Említések a csevegésben <small class="muted">\(mentionCount)</small></h4>
+              \(mentions)
+            </article>
+            """
+    }
+    let own = inbox.projects.filter(\.owner), shared = inbox.projects.filter { !$0.owner }
+    func group(_ title: String, _ projects: [AccountInbox.Project], empty: String) -> String {
+        "<section class=\"account-project-group\"><h2>\(title) <small class=\"muted\">\(projects.count)</small></h2>"
+            + (projects.isEmpty ? "<p class=\"muted\">\(empty)</p>" : "<div class=\"account-projects\">\(projects.map(block).joined())</div>") + "</section>"
+    }
+    let projectsSection = """
+        <div class="account-project-groups">
+          \(group("Saját projektek", own, empty: "Még nem hoztál létre projektet."))
+          <hr class="account-rule">
+          \(group("Szerkesztőként", shared, empty: "Más projektjébe még nem hívtak meg szerkesztőnek."))
+        </div>
+        """
     return htmlPage(title: "Fiókom", body: """
         \(siteHeader(user: user, csrf: csrf))
-        <script type="module" src="/inplace-forms.js?v=1"></script>
-        <main class="shell narrow account-page" data-inplace=".account-page, .site-header .account">
+        <script type="module" src="/inplace-forms.js?v=2"></script>
+        <script type="module" src="/account.js?v=4"></script>
+        <main class="shell account-page" data-inplace=".account-profile, .site-header .account">
           <h1>Fiókom</h1>
-          <p class="muted">Felhasználónév: <strong>\(escaped(user.name))</strong> · \(roles[user.role] ?? user.role.rawValue)\(user.google.map { " · Google-fiók: " + escaped($0) } ?? "")</p>
-          \(message)
-          \(body)
+          \(profile)
+          \(projectsSection)
         </main>
         """)
 }

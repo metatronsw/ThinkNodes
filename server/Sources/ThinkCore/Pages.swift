@@ -32,7 +32,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=137"></script>
+                <script type="module" src="/editor.js?v=143"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -47,7 +47,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon.svg" type="image/svg+xml">
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-          <link rel="stylesheet" href="/app.css?v=118">
+          <link rel="stylesheet" href="/app.css?v=136">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -92,15 +92,17 @@ package func buttonLink(_ url: String, _ label: String, symbol: String, classes:
 /// műveletek, a fiók, majd legszélén az Admin és a megjelenés (világos / sötét). `back`: a Vissza gomb címe (pl. a Log
 /// oldalán: ahonnan jött); a szerkesztőben a Vissza gombot a szerkesztő szkriptje kezeli.
 /// A fejléc felhasználó-gombja: avatar és név, a Fiókom oldalra (avatar, szín, jelszó). A tesztmód „Tester” látogatójának
-/// nincs fiókja: nála csak a név látszik. Az „admin” nevű adminnál a név nem látszik (az Admin gomb mellette van).
+/// nincs fiókja: nála csak a név látszik.
 private func accountLink(_ user: User) -> String {
-    let name = user.role == .admin && user.name.lowercased() == "admin" ? "" : "<span>\(escaped(user.name))</span>"
+    let name = "<span>\(escaped(user.name))</span>"
     if isTesterName(user.name) { return name }
     let avatar = avatarSymbol(user.avatar ?? 1, color: user.color ?? "currentColor", classes: "avatar-symbol account-avatar")
-    return "<a class=\"account-link\" href=\"/account\" title=\"Fiókom: avatar, szín, jelszó\" aria-label=\"Fiókom · \(escaped(user.name))\">\(avatar)\(name)</a>"
+    // Piros jelvény: az olvasatlan Log-bejegyzések száma minden projektből (log-badge.js postafiók; szkript nélkül nincs).
+    let badge = "<b class=\"log-badge account-badge\" data-log-total hidden></b>"
+    return "<a class=\"\(headerButtonClass) account-link\" href=\"/account\" title=\"Fiókom: olvasatlan üzenetek, avatar, szín, jelszó\" aria-label=\"Fiókom · \(escaped(user.name))\">\(avatar)\(name)\(badge)</a>"
 }
 
-package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil) -> String {
+package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, showBack: Bool = true) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
     let base = editing ? "/edit/" : "/"
     // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (a szerkesztőben is:
@@ -122,29 +124,34 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped("/" + parts[...i].joined(separator: "/")))\">\(label)</a>"
     }.joined()
     // Szerkesztő: „Vissza” (az előző oldal a böngésző előzményeiből; a szerkesztő szkriptje kezeli, mentés után) és „Fel”
-    // (a szülő munkalap a szerkesztőben: a mappa főlapja, főlapnál a szülőmappa főlapja; a projekt főlapjánál nincs gomb).
-    let backButton = editing
+    // (`up`: a szülőmappa főlapja a szerkesztőben).
+    // `showBack: false`: a szerkesztőt a mappa oldaltérképéről (vagy közvetlenül) nyitották – a Vissza ugyanoda vinne,
+    // mint a bezárás (X), ezért nem jelenik meg.
+    let backButton = editing && !showBack ? "" : editing
         ? "<button type=\"button\" class=\"\(headerButtonClass) nav-back\" data-nav-back aria-label=\"Vissza\" title=\"Vissza az előző oldalra\">\(uiIcon("left"))</button>"
         : back.map { "<a class=\"\(headerButtonClass) nav-back\" href=\"\(escaped($0))\" aria-label=\"Vissza\" title=\"Vissza\">\(uiIcon("left"))</a>" } ?? ""
+    // Fel a szerkesztőben: a szülőmappa (főlapja) – csak almappában; a projekt (legfelső) mappájában nincs.
     let parent = backButton + (editing
-        ? (parts.count > 1
-            ? "<a class=\"\(headerButtonClass) nav-up\" data-nav-up aria-label=\"Fel\" title=\"Fel: a szülő munkalap\" href=\"/edit/\(parts.dropLast().joined(separator: "/"))\">\(uiIcon("parent-up"))</a>"
-            : "")
+        ? up.map { "<a class=\"\(headerButtonClass) nav-up\" data-nav-up aria-label=\"Fel\" title=\"Fel: a szülőmappa\" href=\"\(escaped($0))\">\(uiIcon("parent-up"))</a>" } ?? ""
         : up.map { "<a class=\"\(headerButtonClass) nav-up\" href=\"\(escaped($0))\" aria-label=\"Fel\" title=\"Fel: a szülőmappa\">\(uiIcon("parent-up"))</a>" } ?? "")
+    // Jobbról balra: Admin, Kijelentkezés, a felhasználó gombja – kis rés –, világos / sötét mód, majd a többi. A
+    // Kijelentkezés felirata keskeny (mobil) nézetben elmarad, csak az ikon látszik (app.css `.account span`).
     let session: String
     if let user, let csrf {
-        let logout = (user.role != .admin || showAdminLogout) ? "<button class=\"\(headerButtonClass)\" type=\"submit\" aria-label=\"Kijelentkezés\" title=\"Kijelentkezés\">\(uiIcon("logout"))</button>" : ""
+        let tester = isTesterName(user.name)
+        let logout = tester ? "" : "<button class=\"\(headerButtonClass) logout-button\" type=\"submit\" aria-label=\"Kijelentkezés\" title=\"Kijelentkezés\">\(uiIcon("logout"))<span>Kijelentkezés</span></button>"
         session = """
             <form method="post" action="/logout" class="account">
               \(csrfInput(csrf))
-              \(isTesterName(user.name) ? buttonLink("/login", "Bejelentkezés", symbol: "login", classes: headerButtonClass) : "")
+              \(tester ? buttonLink("/login", "Bejelentkezés", symbol: "login", classes: headerButtonClass) : "")
               \(accountLink(user))\(logout)
             </form>
             """
     } else {
         session = buttonLink("/login" + (path.map { "?next=/\($0)" } ?? ""), "Bejelentkezés", symbol: "login", classes: headerButtonClass)
     }
-    let tag = path == nil ? "header" : "div"
+    // Minden oldalon a főoldal kék fejléce (azonos méret és elrendezés), csak a szerkesztőé más (a vászon fölött lebegő sor).
+    let tag = editing ? "div" : "header"
     // Admin gomb; jelvény mutatja, hány adminisztrátori jelzés (AdminMessage) vár, pl. új hozzáférés-kérelem.
     let waiting = user?.adminMessages ?? 0
     let badge = waiting > 0 ? "<span class=\"admin-badge\" title=\"\(waiting) elintézendő jelzés\"><span class=\"visually-hidden\">, </span>\(waiting > 99 ? "99+" : String(waiting))<span class=\"visually-hidden\"> elintézendő jelzés</span></span>" : ""
@@ -156,20 +163,22 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         """ : ""
     let appearanceActions = """
         <div class="header-appearance">
-          <button type="button" class="\(headerButtonClass)" data-site-mode-picker data-mode="auto" aria-label="Megjelenés: automatikus">\(uiIcon("display-auto"))</button>
-          \(names)\(admin)
+          \(names)<button type="button" class="\(headerButtonClass)" data-site-mode-picker data-mode="auto" aria-label="Megjelenés: automatikus">\(uiIcon("display-auto"))</button>
         </div>
         """
-    let navigationClass = path == nil ? "site-header" : "worksheet-nav"
+    let navigationClass = editing ? "worksheet-nav" : "site-header"
     // A Log gombja nincs a fejlécben (a Log az oldaltérképről és a projektkártyák jelvényéről érhető el); az élő
     // számláló szkriptje (log-badge.js) marad, az frissíti a kártyák Log-jelvényét.
     let live = user != nil && csrf != nil
-    let logScript = live ? "<script type=\"module\" src=\"/log-badge.js?v=2\"></script>" : ""
+    let logScript = live ? "<script type=\"module\" src=\"/log-badge.js?v=3\"></script>" : ""
+    // A szerkesztőben a vászonmenü (hamburger) gombjának helye már a szerver HTML-jében megvan (azonos ikonnal, inaktívan):
+    // a szerkesztő betöltésekor így nem ugrik el a ThinkNodes gomb; amint a valódi gomb megjelenik, ez eltűnik (app.css).
+    let menuPlaceholder = editing ? "<span class=\"\(headerButtonClass) sidebar-placeholder\" aria-hidden=\"true\">\(uiIcon("canvas-menu"))</span>" : ""
     return """
-        <\(tag) class="\(navigationClass)"><div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
+        <\(tag) class="\(navigationClass)">\(menuPlaceholder)<div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
           <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
           \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)<div class="header-user">\(session)</div>\(editing ? "" : appearanceActions)</div>\(editing ? appearanceActions : "")</\(tag)><script defer src="/header-fit.js?v=4"></script>\(logScript)
+        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)\(appearanceActions)<div class="header-user">\(session)\(admin)</div></div></\(tag)><script defer src="/header-fit.js?v=4"></script>\(logScript)
         """
 }
 

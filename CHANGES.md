@@ -1,5 +1,17 @@
 # Változások
 
+## 2026-12-01 – Projektszintű csevegés, egységes bélyegkép, Projekt beállítások ablak, Fájlok oldal
+
+- **Csevegés projektenként**: egy közös csevegés a projekt minden lapjához (a régi, laponkénti csevegések megszűntek). Az oldaltérképen saját Csevegés szekció (JavaScript nélkül is, élő frissítéssel; Enter: küldés), fölötte a **Felhasználók**: a projekt lapjain és oldaltérképén jelenlévők avatarral (rájuk kattintva @névvel megemlíthetők), a vendégek csak számként.
+- **Fiókom**: felül profil-kártya (avatar, név, szerepkör, olvasatlanok), az „Avatar és szín” és a „Jelszó módosítása” felugró ablakban; alatta a projektek (saját / szerkesztőként) a főlap kártyájával, legfeljebb 3 olvasatlan Log-bejegyzéssel és 3 csevegés-említéssel. A fejléc felhasználó-gombján piros jelvény mutatja az olvasatlan Log-bejegyzések számát.
+- **Bélyegkép**: laponként egyetlen, fix méretű (16 : 10) kép minden kártyán (főoldal, oldaltérkép, Fiókom, mappalista) és a laplinkes előnézet-dobozban; szerkesztés után 30 mp csend után frissül, és ha mindenki elhagyta a projektet, azonnal. A laponkénti előnézeti kép beállítása megszűnt; helyette a **projekt saját képe** választható a projekt mappájának képeiből.
+- **Projekt beállítások** felugró ablakban (csak bejelentkezett szerkesztőknek; JavaScript nélkül a `?panel=settings` címen): fölül összesítő (lapok, mappák, fájlok, létrehozás, utolsó szerkesztés), benne a projekt átnevezése és a projekt képe.
+- **Letölthető fájlok** külön oldalon (`/<projekt>/files`), mappánként; az oldaltérképen a mutatott lap mappájának fájljai és a **lomtár** Visszaállítás gombokkal. A `files` foglalt allapnév lett.
+- Oldaltérkép új elrendezése: balra a megtekintő, alatta a mappa lapkártyái, a Fájlok és a Mappák; jobbra a Felhasználók, a Csevegés és a Log. A megtekintő keret állandóan 16 : 10-es.
+- Minden oldalon (a szerkesztő kivételével) a főoldal kék fejléce; a fejléc jobb szélén Admin, Kijelentkezés (felirattal), a felhasználó gombja és a megjelenés. A szerkesztőben a Vissza gomb nem jelenik meg, ha a lapot a mappája oldaltérképéről nyitották; a Fel a szülőmappába visz.
+- A főlap jele ⦿; a lapkártyák mindenhol egyforma, fix szélességűek. A főoldalon a projekt neve után a munkalapok száma, a Log-jelvény a kép jobb alsó sarkában.
+- Szerkesztő: a csevegés gombja a jobb alsó sarokban, előtte a jelenlévők; a betöltés üzenete a közös üzenetsávban.
+
 ## 2026-11-30 – Javítások a hibalista átnézése után
 
 - A lap nélküli mappa fájljai is betöltődnek a rájuk hivatkozó dobozokban (eddig kiürültek, ha a mappa utolsó lapját törölték).

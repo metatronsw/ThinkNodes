@@ -59,7 +59,7 @@ import VaporTesting
             }
         }
         let unpinned = try await set("pin", sheet: "szilva")
-        #expect(unpinned.status == .seeOther && unpinned.headers.first(name: .location) == "/szilva?sheet=szilva#sitemap-settings")
+        #expect(unpinned.status == .seeOther && unpinned.headers.first(name: .location) == "/szilva?sheet=szilva&panel=settings")
         let after = try await get(browser, "/", headers: ["Cookie": session]).body.string
         #expect(!after.contains("data-pinned=\"true\""))
         // Jelszó beállítása és feloldása; hibás érték: vissza a hibajelzéssel; ismeretlen művelet: 400.
@@ -69,8 +69,11 @@ import VaporTesting
         #expect(try protected())
         #expect(try await set("password", "").status == .seeOther)
         #expect(try !protected())
-        #expect(try await set("mode", "bármi").headers.first(name: .location) == "/szilva?settings=error#sitemap-settings")
-        #expect(try await get(browser, "/szilva?settings=error", headers: ["Cookie": session]).body.string.contains("A beállítás nem sikerült."))
+        #expect(try await set("mode", "bármi").headers.first(name: .location) == "/szilva?panel=settings&settings=error")
+        // A beállítások ablaka nyitva jön, a hibajelzéssel.
+        let failed = try await get(browser, "/szilva?panel=settings&settings=error", headers: ["Cookie": session]).body.string
+        #expect(failed.contains("A beállítás nem sikerült.") && failed.contains("id=\"project-settings\" aria-labelledby=\"project-settings-title\" open>"))
+        #expect(failed.contains("<dt>Munkalap</dt>") && failed.contains("<dt>Utoljára szerkesztve</dt>"))
         #expect(try await set("delete").status == .badRequest)
     }
 }
@@ -151,5 +154,120 @@ import VaporTesting
         } else {
             #expect(bad.status != .badRequest)
         }
+    }
+}
+
+@Test func editorHeaderBackAndUpButtons() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-navs-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = "titkos-jelszo"
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    _ = try store.open(try WorksheetPath(["proj"]), user: admin)
+    _ = try store.open(try WorksheetPath(["proj", "al"]), user: admin)
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let loginPage = try await get(browser, "/login")
+        let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
+            try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
+        }
+        let session = try cookie(signedIn)
+        func editor(_ path: String, referer: String?) async throws -> String {
+            var headers: HTTPHeaders = ["Cookie": session, "Host": "localhost:8080"]
+            if let referer { headers.add(name: .referer, value: "http://localhost:8080" + referer) }
+            var response = try await get(browser, "/edit/" + path, headers: headers)
+            if response.status == .seeOther, let location = response.headers.first(name: .location) { response = try await get(browser, location, headers: headers) }
+            return response.body.string
+        }
+        // A projekt (legfelső) mappájában nincs Fel; az almappában a szülőmappába visz.
+        #expect(!(try await editor("proj", referer: nil)).contains("data-nav-up"))
+        #expect(try await editor("proj/al", referer: nil).contains("data-nav-up aria-label=\"Fel\" title=\"Fel: a szülőmappa\" href=\"/edit/proj\""))
+        // Vissza: közvetlenül vagy a lap mappájának oldaltérképéről nyitva nincs (az X ugyanoda vinne); máshonnan van.
+        #expect(!(try await editor("proj/al", referer: nil)).contains("data-nav-back"))
+        #expect(!(try await editor("proj/al", referer: "/proj/al?sheet=al")).contains("data-nav-back"))
+        #expect(try await editor("proj/al", referer: "/edit/proj").contains("data-nav-back"))
+        #expect(try await editor("proj/al", referer: "/proj").contains("data-nav-back"))
+        // Fejléc: a felhasználó gombja (jelvénnyel), Kijelentkezés felirattal, az Admin a szélén.
+        let home = try await get(browser, "/", headers: ["Cookie": session]).body.string
+        let user = try #require(home.range(of: "account-link")), logout = try #require(home.range(of: "<span>Kijelentkezés</span>")),
+            adminLink = try #require(home.range(of: "admin-link")), mode = try #require(home.range(of: "data-site-mode-picker"))
+        #expect(mode.lowerBound < user.lowerBound && user.lowerBound < logout.lowerBound && logout.lowerBound < adminLink.lowerBound)
+        #expect(home.contains("data-log-total hidden"))
+    }
+}
+
+@Test func sitemapChatSectionWorksWithPlainForms() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sitechat-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = "titkos-jelszo"
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    _ = try store.open(try WorksheetPath(["proj"]), user: admin)
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        // Belépés nélkül nincs csevegés-szekció.
+        #expect(!(try await get(browser, "/proj").body.string.contains("data-sitemap-chat")))
+        let loginPage = try await get(browser, "/login")
+        let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
+            try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
+        }
+        let session = try cookie(signedIn)
+        let map = try await get(browser, "/proj", headers: ["Cookie": session]).body.string
+        #expect(map.contains("data-sitemap-chat") && map.contains("Még nincs üzenet a projektben."))
+        // A csevegés fölött a Felhasználók (most senki sincs a projekt lapjain); a Küldés gomb nem kiemelt.
+        #expect(map.contains("data-sitemap-users") && map.contains("Most senki sincs a projekt lapjain."))
+        #expect(map.contains("<button class=\"button\" type=\"submit\">") && !map.contains("viewer-heading"))
+        // Balra a megtekintő, a fa és a fájlok; jobbra a csevegés, a Log és a beállítások.
+        let side = try #require(map.range(of: "class=\"sitemap-side\"")), tree = try #require(map.range(of: "data-sitemap-tree")),
+            chatSection = try #require(map.range(of: "data-sitemap-chat"))
+        let settings = try #require(map.range(of: "data-sitemap-settings")), log = try #require(map.range(of: "data-sitemap-log"))
+        #expect(side.lowerBound < tree.lowerBound && tree.lowerBound < chatSection.lowerBound && chatSection.lowerBound < log.lowerBound && log.lowerBound < settings.lowerBound)
+        let csrf = try attribute("name=\"csrf\" value=\"", in: map)
+        struct Message: Content { var text: String; var sheet: String?; var csrf: String }
+        let sent = try await browser.sendRequest(.POST, "/api/chat-form/proj", headers: ["Cookie": session]) { request in
+            try request.content.encode(Message(text: "Helló <mindenki>!", sheet: "proj", csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(sent.status == .seeOther && sent.headers.first(name: .location) == "/proj?sheet=proj#sitemap-chat")
+        let after = try await get(browser, "/proj", headers: ["Cookie": session]).body.string
+        #expect(after.contains("<span class=\"sitemap-chat-text\">Helló &lt;mindenki&gt;!</span>"))
+        // Üres üzenet: vissza a hibajelzéssel.
+        let empty = try await browser.sendRequest(.POST, "/api/chat-form/proj", headers: ["Cookie": session]) { request in
+            try request.content.encode(Message(text: "   ", sheet: nil, csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(empty.headers.first(name: .location) == "/proj?chat=error#sitemap-chat")
+        #expect(try await get(browser, "/proj?chat=error", headers: ["Cookie": session]).body.string.contains("Az üzenet nem ment el."))
+    }
+}
+
+/// Projekt átnevezése a Projekt beállításokból (űrlappal, szkript nélkül): utána a projekt új címére visz.
+@Test func projectRenameWorksFromTheSitemapSettings() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-rename-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = "titkos-jelszo"
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    _ = try store.open(try WorksheetPath(["proj"]), user: admin)
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let loginPage = try await get(browser, "/login")
+        let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
+            try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
+        }
+        let session = try cookie(signedIn)
+        let map = try await get(browser, "/proj", headers: ["Cookie": session]).body.string
+        #expect(map.contains("Projekt átnevezése") && map.contains("data-full-submit"))
+        let csrf = try attribute("name=\"csrf\" value=\"", in: map)
+        struct Rename: Content { var action = "rename"; var value: String; var csrf: String }
+        let renamed = try await browser.sendRequest(.POST, "/api/document-form/proj", headers: ["Cookie": session]) { request in
+            try request.content.encode(Rename(value: "Új név", csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(renamed.status == .seeOther && renamed.headers.first(name: .location) == "/uj_nev?panel=settings")
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("uj_nev").path))
     }
 }

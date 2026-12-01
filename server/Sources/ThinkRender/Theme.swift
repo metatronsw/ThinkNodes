@@ -304,8 +304,20 @@ extension VisualTheme.Graphics {
 }
 
 package enum Themes {
-    // Theme files are reloaded on startup; previews from a previous catalog must be redrawn.
-    package static let loadedAt = Date()
+    /// A rajzolás alapjának utolsó változása: a futó program (új build), a témák és az ikonkészlet fájljainak legkésőbbi
+    /// módosítási ideje. Az ennél régebbi előnézet és bélyegkép újrakészül; sima újraindításkor (változatlan program és
+    /// témák) a gyorsítótár megmarad, a szervernek nem kell mindent újrarajzolnia.
+    package static let renderEpoch: Date = {
+        var latest = Date.distantPast
+        func consider(_ url: URL) {
+            if let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date > latest { latest = date }
+        }
+        if let program = Bundle.main.executableURL { consider(program.resolvingSymlinksInPath()) }
+        let folder = URL(fileURLWithPath: RenderResources.publicDirectory)
+        for url in (try? FileManager.default.contentsOfDirectory(at: folder.appendingPathComponent("themes"), includingPropertiesForKeys: nil)) ?? [] { consider(url) }
+        consider(folder.appendingPathComponent("icons.svg"))
+        return latest == .distantPast ? Date() : min(latest, Date())
+    }()
     package static let catalog: [VisualTheme] = {
         let dir = URL(fileURLWithPath: RenderResources.publicDirectory).appendingPathComponent("themes")
         var result = [VisualTheme]()

@@ -1,18 +1,21 @@
 // Élő Log-számlálók (docs/THINKTRACK.md, TrackRoutes.swift `/api/track-live`). Két mód:
-// - főoldal (van `[data-log-total]` elem): a felhasználó postafiókjára iratkozik fel – egy üzenetben jön minden projekt,
-//   ahol van új bejegyzés, és a szerver egyetlen projekt naplóját sem tölti be hozzá;
-// - minden más lap: a `[data-log-badge="projekt"]` elemek projektjeire iratkozik fel.
-// A `[data-log-total]` elem az összeget mutatja. A szerver csak változáskor küld,
+// - postafiók (van `[data-log-total]` elem: a fejléc felhasználó-gombjának jelvénye, minden belépett oldalon): egy
+//   üzenetben jön minden projekt, ahol van új bejegyzés, és a szerver egyetlen projekt naplóját sem tölti be hozzá;
+// - mellette a `[data-log-badge="projekt"]` elemek (és a `watchLogProject`) projektjei, projektenként a változásszámmal.
+// A `[data-log-total]` elem a postafiók összegét mutatja. A szerver csak változáskor küld,
 // nyugalomban nincs forgalom és nincs időzítő. Kapcsolatvesztéskor 1, 2, 4, 5 mp-es szünetekkel próbál újra (PERF.md 9.).
 // Más modul a `thinknodes-log-counts` eseményből (detail: Map projekt → {rev, unseen, direct}) olvashat, vagy a
 // `logCounts`-ból; a `watchLogProject` további projektet kér (pl. a Log oldal a sajátját).
 export const logCounts = new Map();
+// A postafiók (minden projekt összesítve, a fejléc felhasználó-gombjának jelvénye): külön tárolva, a projektenkénti
+// értesítések (rev) mellett – a kettő egyszerre fut.
+const inboxCounts = new Map();
 const extra = new Set();
 let socket = null, subscribed = "", retry = 0, timer = null;
 
 const csrf = () => document.querySelector('.account input[name="csrf"]')?.value ?? document.querySelector("[data-csrf]")?.dataset.csrf ?? "";
 const inboxMode = () => !!document.querySelector("[data-log-total]");
-const wanted = () => inboxMode() ? [] : [...new Set([...document.querySelectorAll("[data-log-badge]")].map(el => el.dataset.logBadge).concat([...extra]))].sort();
+const wanted = () => [...new Set([...document.querySelectorAll("[data-log-badge]")].map(el => el.dataset.logBadge).concat([...extra]))].sort();
 
 function label(count) {
   if (!count?.unseen) return "";
@@ -31,20 +34,24 @@ function paint(el, count) {
   if (el.title !== hint) el.title = hint;
 }
 function render() {
-  for (const el of document.querySelectorAll("[data-log-badge]")) paint(el, logCounts.get(el.dataset.logBadge));
+  for (const el of document.querySelectorAll("[data-log-badge]")) paint(el, logCounts.get(el.dataset.logBadge) ?? inboxCounts.get(el.dataset.logBadge));
   const total = {unseen: 0, direct: 0};
-  for (const count of logCounts.values()) { total.unseen += count.unseen; total.direct += count.direct; }
+  for (const count of inboxCounts.values()) { total.unseen += count.unseen; total.direct += count.direct; }
+  // A fejléc felhasználó-gombjának piros jelvénye: az összes olvasatlan bejegyzés minden projektből (a súgóban, mennyi szól neki).
   for (const el of document.querySelectorAll("[data-log-total]")) {
-    el.hidden = !total.unseen;
-    const badge = el.querySelector(".log-badge");
-    if (badge) paint(badge, total);
+    const text = total.unseen ? (total.unseen > 99 ? "99+" : String(total.unseen)) : "";
+    if (el.textContent !== text) el.textContent = text;
+    el.hidden = !text;
+    el.title = text ? `${total.unseen} olvasatlan bejegyzés a Logokban` + (total.direct ? `, ebből ${total.direct} neked szól` : "") : "";
   }
-  window.dispatchEvent(new CustomEvent("thinknodes-log-counts", {detail: logCounts}));
+  // A projektenkénti számok, ahol nincs: a postafiókéi (pl. a szerkesztő projekt-jelvényéhez).
+  window.dispatchEvent(new CustomEvent("thinknodes-log-counts", {detail: new Map([...inboxCounts, ...logCounts])}));
 }
 
+const subscriptionKey = () => (inboxMode() ? "inbox|" : "") + wanted().join("\n");
 function subscribe() {
   const projects = wanted();
-  const key = inboxMode() ? "inbox" : projects.join("\n");
+  const key = subscriptionKey();
   if ((!projects.length && !inboxMode()) || !csrf()) return;
   if (socket?.readyState === WebSocket.OPEN) {
     if (key !== subscribed) { socket.send(JSON.stringify({csrf: csrf(), projects, inbox: inboxMode()})); subscribed = key; }
@@ -54,17 +61,17 @@ function subscribe() {
   socket = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/track-live");
   socket.addEventListener("open", () => {
     retry = 0;
-    subscribed = inboxMode() ? "inbox" : wanted().join("\n");
+    subscribed = subscriptionKey();
     socket.send(JSON.stringify({csrf: csrf(), projects: wanted(), inbox: inboxMode()}));
   });
   socket.addEventListener("message", event => {
     let notice;
     try { notice = JSON.parse(event.data); } catch { return; }
     if (notice?.inbox && typeof notice.inbox === "object") {
-      if (notice.full) logCounts.clear();
+      if (notice.full) inboxCounts.clear();
       for (const [project, count] of Object.entries(notice.inbox)) {
-        if (count.unseen > 0) logCounts.set(project, {rev: logCounts.get(project)?.rev ?? 0, unseen: count.unseen, direct: count.direct});
-        else logCounts.delete(project);
+        if (count.unseen > 0) inboxCounts.set(project, {unseen: count.unseen, direct: count.direct});
+        else inboxCounts.delete(project);
       }
       render();
       return;

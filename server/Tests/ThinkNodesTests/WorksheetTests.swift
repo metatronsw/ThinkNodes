@@ -49,7 +49,10 @@ import VaporTesting
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("gondolatok/gondolatok.thnode").path))
         let index = try await get(browser, "/")
-        #expect(index.body.string.contains("project-card panel layers-1"))
+        // A főoldali kártya: név, a főlap bélyegképe (16 : 10), az utolsó szerkesztés ideje, a létrehozó és a szerkesztők.
+        #expect(index.body.string.contains("class=\"sub-preview preview-link home-card\""))
+        #expect(index.body.string.contains("src=\"/api/thumbnail/gondolatok/gondolatok?v=") && index.body.string.contains("title=\"Utolsó szerkesztés\""))
+        #expect(!index.body.string.contains("project-background"))
         #expect(index.body.string.contains("class=\"button header-button\" href=\"/utmutato.html\""))
         let guide = try await get(browser, "/utmutato.html")
         #expect(guide.status == .ok && guide.body.string.contains("Példák a vásznon"))
@@ -181,13 +184,13 @@ import VaporTesting
         let preview = try await get(browser, "/api/preview/" + path + "/terv")
         #expect(preview.status == .ok && preview.body.string.contains("<svg"))
         #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.svg").path))
-        // A főoldali kártya háttere: fix méretű, elmosott .webp (PreviewRaster); eszköz nélkül SVG jön helyette.
-        let raster = try await get(browser, "/api/preview/" + path + "/terv?format=webp")
+        // A lap bélyegképe: fix méretű (16 : 10) .webp (PreviewRaster); eszköz nélkül SVG jön helyette.
+        let raster = try await get(browser, "/api/thumbnail/" + path + "/terv")
         #expect(raster.status == .ok)
         if PreviewRaster.available {
             #expect(raster.headers.contentType?.description == "image/webp")
             #expect(String(decoding: Data(raster.body.readableBytesView).prefix(4), as: UTF8.self) == "RIFF")
-            #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.webp").path))
+            #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.thumb.webp").path))
         } else { #expect(raster.body.string.contains("<svg")) }
         try await checkPreviewAndPreferences(browser, path: path + "/terv", sheet: child, session: shared, png: png)
         let parent = try await get(browser, "/" + path)
@@ -216,19 +219,22 @@ import VaporTesting
         #expect(map.status == .ok)
         #expect(map.body.string.contains("/sitemap.js") && !map.body.string.contains("/viewer.js"))
         #expect(map.body.string.contains(#"class="sitemap-frame panel""#) && map.body.string.contains("<noscript><iframe class=\"sitemap-iframe\""))
-        #expect(map.body.string.contains("?drawing=1&amp;v=") && !map.body.string.contains("data-node="))
+        // A megtekintő keret állandó 16 : 10-es (szerkesztés közben sem ugrál).
+        #expect(map.body.string.contains(#"<svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 16 10"></svg>"#))
+        #expect(map.body.string.contains("data-view-src=\"/api/preview/") && !map.body.string.contains("data-node="))
         #expect(map.body.string.contains("<strong>A munkalap bevezetője</strong>") && map.body.string.contains("sitemap-downloads"))
-        #expect(map.body.string.contains("data-sitemap-files") && map.body.string.contains("data-sitemap-settings"))
+        // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
+        #expect(map.body.string.contains("data-sitemap-files") && !map.body.string.contains("data-sitemap-settings"))
         // A régi lapoldal (`?viewer=static`): statikus előnézet, viewer.js nélkül.
         let still = try await get(browser, "/\(path)?viewer=static")
         #expect(still.status == .ok)
         #expect(still.body.string.contains("/sheet-view.js") && !still.body.string.contains("/viewer.js"))
         #expect(still.body.string.contains(#"class="passive-canvas passive-preview""#))
         // A kép címe a lap kifejezett (kódolt) címe a revízióval.
-        #expect(still.body.string.contains("src=\"/api/preview/") && still.body.string.contains("?drawing=1&amp;v="))
+        #expect(still.body.string.contains("src=\"/api/preview/") && still.body.string.contains("?v="))
         #expect(!still.body.string.contains("data-node=") && !still.body.string.contains(#"aria-label="Jelenlévők""#))
         #expect(still.body.string.contains("<strong>A munkalap bevezetője</strong>") && still.body.string.contains("viewer-downloads"))
-        let drawing = try await get(browser, "/api/preview/\(path)?drawing=1")
+        let drawing = try await get(browser, "/api/preview/\(path)")
         #expect(drawing.status == .ok && drawing.body.string.contains("<svg"))
 
         // Egy doboz önálló rajza (a szerkesztő nyugalmi képe): a doboz területe, vászonháttér nélkül; ETag-gel 304.
@@ -247,7 +253,7 @@ import VaporTesting
         #expect(page.body.string.contains("<strong>A munkalap bevezetője</strong>"))
         #expect(page.body.string.contains("/viewer.js"))
         #expect(page.body.string.contains(#"class="button header-button brand" href="/""#))
-        #expect(page.body.string.contains("• </span>mégnincsilyen</h1>"))
+        #expect(page.body.string.contains("</span>mégnincsilyen</h1>"))
         #expect(page.body.string.contains(#"title="Szülőmappa" href="/gondolatok""#))
         #expect(!page.body.string.contains("main-worksheet-indicator"))
         #expect(page.body.string.contains("/icons.svg#download"))
@@ -435,7 +441,7 @@ import VaporTesting
     let child = try WorksheetPath(["project", "child"])
     let sheet = try store.open(child, user: owner)
     #expect(files.fileExists(atPath: root.appendingPathComponent("project/project.thnode").path))
-    if case .drawing(let svg) = try store.preview(project, user: owner) { #expect(svg.contains("<svg")) } else { Issue.record("Expected worksheet SVG") }
+    #expect(try store.preview(project, user: owner).contains("<svg"))
     _ = try store.manage(child, operation: DocumentAction(scope: "sheet", action: "freeze"), user: owner, unlocks: [])
     try store.archive(child, expected: sheet.revision)
     let recreated = try store.open(child, user: owner)

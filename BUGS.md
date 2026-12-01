@@ -13,6 +13,15 @@ Jelölés – minden tétel ezzel kezdődik:
 + A Log szűrőgombjainak és a fontos ticketek halványsárga hátterének kinézete Chrome-ban világos és sötét módban ellenőrizve; Safariban szemmel nézendő.
 - Az admin oldal két sávja és a felhasználók új sorelrendezése Chrome-ban 1440 és 375 px-en szemmel ellenőrizve; tesztmódban (a saját fiók nincs a listában), így a letiltott saját Törlés gomb csak Swift-tesztben látszott.
 
+### Fejléc és Fiókom (2026-11-30)
+- A fejléc piros jelvénye csak a Log olvasatlanjait számolja (az olvasatlan csevegés-említéseket nem), és szkripttel jön (szkript nélkül nincs). A Fiókom projektblokkjai szkript nélkül is teljesek; projektenként legfeljebb 3 ticket és 3 említés látszik.
+- A Fiókom csak azokat a projekteket mutatja, ahol a felhasználó létrehozó vagy szerkesztő; az admin (ha nem tag) üres listát lát.
+- Csevegés-említés: az üzenet elküldésekor kerül a megemlített gyűjteményébe (`.mentions/<név>.json`), a projekt csevegésének megnyitásakor kerül ki. A projektszintű csevegés előtti (laponkénti) említések elvesztek; csoport (`@csoport`) említése nem számít. Projekt átnevezésekor a gyűjtemény régi projektnévvel tárolt említései nem követik az új nevet.
+- Az oldaltérkép csevegés-szekciója a projekt legutóbbi 30 üzenetét mutatja; az üzenetek törlése és a „Logba” küldés csak a szerkesztő csevegőjéből érhető el.
+- A Vissza gomb elrejtése a `Referer` fejlécből dönt: ha a böngésző nem küldi (szigorú adatvédelmi beállítás), a Vissza sosem jelenik meg (az X ugyanoda visz).
++ Safariban és valódi mobilon szemmel nézendő: a fejléc új sorrendje, a felhasználó-gomb jelvénye, a Fiókom profil-kártyája és felugró ablakai.
+- A `previewRasterIsAFixedSizeWebP` teszt egyszer elbukott közvetlenül egy fordítás után (a külső `rsvg-convert` / `cwebp` a gép terhelésekor); külön és újra a teljes készlettel zöld. Ha megismétlődik: a 20 mp-es időkorlát vagy a párhuzamos futás az ok.
+
 ### Oldaltérkép, 1. lépés (2026-11-30, `sitemap` ág)
 - A névátállítás a dobozok laplinkjeit frissíti, a Log bejegyzéseinek munkalap-hivatkozásait (`@/lap/allap`) és a mappák fájljainak nevét nem (a régi címek átirányítása miatt a Log hivatkozásai működnek, amíg nincs ütköző új név). A régi címek átirányítása csak akkor lép életbe, ha a régi cím nem létezik – macOS-en (kis- és nagybetűt nem megkülönböztető fájlrendszer) a csak kisbetűsre változott név régi címe átirányítás nélkül is megnyílik, Linuxon átirányít.
 - A régi mappalista (`?list`) „Új mappanév” átnevezése még egyszerű kérdéssel megy (névellenőrzés nélkül; a szerver ott is ASCII nevet képez, foglaltnál hibát ad).
@@ -28,6 +37,17 @@ Jelölés – minden tétel ezzel kezdődik:
 - Az oldaltérkép kártyáinak helyi menüje (átnevezés, főlap stb.) és a mutatott lap helyben váltása csak Chrome-ban, kézi próba nélkül van ellenőrizve (a kattintások géppel, a menü nem).
 - A régi lapoldal (`?viewer=static`) kártyái és „Vissza a munkalaphoz” linkje a lap címére mutatnak, ami most a szerkesztőt nyitja.
 - Nagy projekten (több száz lap) az oldal készítési ideje nincs megnézve; a korlát 400 lap / 150 mappa / 600 fájl.
+- A szerkesztő laplinkes előnézet-dobozai most a bélyegképet (WebP) mutatják az SVG helyett: böngészőben nincs megnézve (csak a szerveroldali beágyazás van tesztelve).
+- A „projekt elhagyása” a szobák kiürülésén múlik: bezárt ablaknál a kapcsolat türelmi ideje és a 45 mp-es takarítás után (a következő jelenlét-kéréskor) számít elhagyottnak, ezért az azonnali bélyegkép ilyenkor késhet; ha senki más nincs a szerveren, a 30 mp-es időzítés hozza.
++ Éles szerveren ellenőrizendő: a `files` most foglalt allapnév (a fájlok oldala, `/<projekt>/files`): ha valamelyik projektben van `files` nevű almappa, az a címén nem érhető el.
+- A helyi picsa projektben maradt egy próbafájl (`proba.txt`) és egy üres `.trash` mappa a lomtár-visszaállítás kipróbálásából; törlés engedéllyel.
+- A Projekt beállítások ablaka csak szerkesztési joggal látszik; a csak olvasó tagok (és a vendégek) már nem látják a projekt állapotát (nyilvános, zárolt stb.) az oldaltérképen.
+- A Felhasználók szekcióban az oldaltérképet nézők szkript nélkül nem látszanak; a lapfül bezárása után (ha a kijelentkezés nem ért át) legfeljebb 45 mp-ig még látszanak. Egy vendég, aki egyszerre szerkesztőben és oldaltérképen is van, kétszer számít.
+- A projekt saját képének választója csak a projekt gyökérmappájának képeit (PNG, JPEG, GIF, SVG) kínálja, feltöltés nincs; az állapot csak „Saját kép”, a forrás neve nem tárolódik.
+- Az `editedSheetThumbnailIsMadeAfterThePause` teszt egyszer elbukott teljes tesztterhelésnél (az időzített bélyegkép 20 mp alatt sem készült el); utána négy teljes futás hibátlan – figyelendő.
+- A régi bélyegkép-gyorsítótárak (`.<lap>.preview[-dark].webp`, `.<lap>.preview[-dark].thumb-<sz>x<m>.webp`) a projektmappákban maradtak (helyben 14 fájl); törlésük engedélyre vár.
+- A `Tests/Perf/main-page.py` a régi főoldali kártyát (`.project-card img.project-background`, `?previews=svg`) méri: elavult.
+- Az élő frissítés ritkítása (3 mp csend, legfeljebb 10 mp) csak egy-egy húzással van kipróbálva, folyamatos, több perces szerkesztéssel nem; a ritkítás csak az oldaltérképen van, a többi oldal (főoldal, megtekintő) minden változásra azonnal frissül.
 
 ### Beolvasztás után (2026-11-29)
 + A `render-v2` ág beolvadt a `main`-be (helyben; push nem volt). Az alábbi tételek „`render-v2` ág” megjelölése a keletkezésük helye, mind a `main`-re érvényes. Élesítés előtt: Safariban szemmel a lent `+` jellel jelölt tételek, és próbafordítás az éles szerverrel azonos Linuxon.
@@ -104,7 +124,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A lap nélküli gyökérmappában (publikus projekt) belépés nélküli vendég is létrehozhat lapot (a `/api/subworksheet` az első lapot hozza létre); korábban projektet csak belépve lehetett.
 
 ### Rendszeraudit (2026-11-28)
-+ A chat régi, fiók nélküli olvasottsági kulcsa elveszik: frissítés után egyszer olvasatlannak látszhatnak a régi üzenetek – szemmel nézendő, zavaró-e.
++ A chat olvasottsági kulcsa projektenkénti lett: frissítés után egyszer olvasatlannak látszhatnak a projekt csevegésének üzenetei – szemmel nézendő, zavaró-e.
 * A .web prezentáció képernyőképén a CDN-ről töltött szkript, stílus és betű nem jelenik meg (a Chromium hálózat nélkül fut, B5): elfogadható-e, vagy kell engedett-cím lista.
 * A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jönne (közös keret). Lesz-e proxy élesben? Ha igen: ott korlátozni, vagy megbízható `X-Forwarded-For` kezelés.
 + Élesben (Linux, systemd) egyik audit-javítás sincs kipróbálva.
