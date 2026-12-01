@@ -5,8 +5,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Oldaltérkép (server/docs/sitemap-plan.md)
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
-- 2. lépés: csak olvasható szerkesztő – a publikus projektet a vendég megnyithassa a szerkesztőben, de ne módosíthassa (ma a vendég publikus projektben szerkeszthet is: `accessLocked`). Szerver: az `editable`-ből kikerül a vendég, a `/edit/…` olvasási joggal is megnyílik; kliens: `readOnly` mód az `editor.js`-ben.
-* A 2. lépés viselkedésváltozás a meglévő publikus projekteknél (a vendég nem szerkeszthet többé): megerősítendő, mielőtt elkészül.
+- 2. lépés: csak olvasható szerkesztő – a publikus projektet a vendég megnyithassa a szerkesztőben, de ne módosíthassa (ma a vendég publikus projektben szerkeszthet is: `accessLocked`). Szerver: az `editable`-ből kikerül a vendég, a `/edit/…` olvasási joggal is megnyílik; kliens: `readOnly` mód az `editor.js`-ben. Döntés (2026-12-01): jóváhagyva – a vendég publikus projektben csak olvas (nem szerkeszt, nem tölt fel, nem hoz létre lapot).
 - 3. lépés: a feltöltés és a fájlkezelés (ma a `?list` mappalistán) kerüljön az oldaltérkép beállításaiba; utána a régi mappalista, a régi lapoldal és a `sheet-view.js` megszüntethető (törlés engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
@@ -14,6 +13,7 @@ Jelölés – minden tétel ezzel kezdődik:
 + Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
 
 # Felhasználók
+- A fejléc piros jelvénye az olvasatlan Log-bejegyzések mellett az olvasatlan csevegés-említéseket is számolja (döntés: 2026-12-01; most csak a Log).
 * E-mail-cím tárolása a fiókhoz (jelszó-visszaállítás, értesítések) – GDPR-kérdések (adatkezelési tájékoztató, törlés, export), vagy helyette csak a Google-fiók (ma az admin köti a fiókhoz, a cím tárolódik). Megbeszélendő.
 - A Fiókom oldalról a saját fiók Google-összekötése / leválasztása (most csak az admin teheti).
 * Laplink bélyegképe: kell-e a szerkesztőben / megtekintőben is a bélyegkép (most ott a céllap teljes SVG-je töltődik)? Elég-e az 512 px nagy dobozokhoz?
@@ -29,9 +29,10 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 - A régi mappalista (`?list`) és lapoldal (`?viewer=static`) műveletei teljes újratöltéssel mennek – ezek kivezetésre várnak (oldaltérkép 3. lépés), nem alakítottam át őket.
 
 # Fejlesztőgép és szerver
+- Jelszópróba-korlát fordított proxy mögött: kapcsoló (alapból ki), amellyel a szerver az `X-Forwarded-For` fejlécet csak a helyi (127.0.0.1 / ::1) proxytól fogadja el, és abból számolja a korlátot (döntés: 2026-12-01; az, hogy élesben lesz-e proxy, még nyitott).
 * A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.
 * A `daemon.sh` csere előtt indítsa-e el az új binárist egy másik porton, és csak válasz esetén cserélje az élőt (a fordítás sikere nem jelenti, hogy működik is).
-* A szerver nem futtathat JS-t, de az `install.sh` még telepíti a `chromium-headless`-t, a `daemon.sh` beállítja a `THINKNODES_CHROMIUM`-ot, és a `WebPresentation.swift` használja a web-előnézethez: kivezetendő?
+* A szerver nem futtathat JS-t, de az `install.sh` még telepíti a `chromium-headless`-t, a `daemon.sh` beállítja a `THINKNODES_CHROMIUM`-ot, és a `WebPresentation.swift` használja a web-előnézethez. Döntés (2026-12-01): egyelőre marad; később visszatérni rá.
 
 # project migráció
 + A darabolt feltöltés kipróbálása valódi, több GB-os csomaggal és megszakított hálózattal (eddig tesztek és kis csomag).
@@ -99,7 +100,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A sor a doboz mellett a legszélesebb szabad szakaszt használja; egy rövid sorvég így a doboz túloldalára kerülhet. Lehetőség: a megkezdett bekezdés maradjon ugyanazon az oldalon.
 - Csak a közvetlen gyermekeket kerüli ki, a befoglaló téglalapjuk szerint (nem téglalap alakú gyermeknél is).
 - A szövegszerkesztő mező a vásznon (gépelés közben) nem követi a körbefuttatást.
-* A régi `autoLayout` kulcs olvasása (`DrawingModel.swift` `FormerKey`) törölhető, ha már egyik (éles) szerveren sincs ilyen lap.
++ A régi `autoLayout` kulcs olvasása (`DrawingModel.swift` `FormerKey`): élesben ellenőrizni (`grep -rl autoLayout /var/lib/thinknodes/Projects`); ha nincs találat, törölhető (döntés: 2026-12-01).
 - Sebesség, további lehetőségek (2026-11-25):
   - csak az érintett bekezdések újratördelése és külön `<text>` bekezdésenként (kisebb csere);
   - a `dx` lista rövidítése (az utolsó szóköz utáni nullák elhagyása).

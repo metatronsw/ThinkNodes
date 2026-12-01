@@ -20,7 +20,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Az admin oldal két sávja és a felhasználók új sorelrendezése Chrome-ban 1440 és 375 px-en szemmel ellenőrizve; tesztmódban (a saját fiók nincs a listában), így a letiltott saját Törlés gomb csak Swift-tesztben látszott.
 
 ### Fejléc és Fiókom (2026-11-30)
-- A fejléc piros jelvénye csak a Log olvasatlanjait számolja (az olvasatlan csevegés-említéseket nem), és szkripttel jön (szkript nélkül nincs). A Fiókom projektblokkjai szkript nélkül is teljesek; projektenként legfeljebb 3 ticket és 3 említés látszik.
+- A fejléc piros jelvénye szkripttel jön (szkript nélkül nincs; az említések beszámítása a TODO-ban). A Fiókom projektblokkjai szkript nélkül is teljesek; projektenként legfeljebb 3 ticket és 3 említés látszik.
 - A Fiókom csak azokat a projekteket mutatja, ahol a felhasználó létrehozó vagy szerkesztő; az admin (ha nem tag) üres listát lát.
 - Csevegés-említés: az üzenet elküldésekor kerül a megemlített gyűjteményébe (`.mentions/<név>.json`), a projekt csevegésének megnyitásakor kerül ki. A projektszintű csevegés előtti (laponkénti) említések elvesztek; csoport (`@csoport`) említése nem számít.
 - Az oldaltérkép csevegés-szekciója a projekt legutóbbi 30 üzenetét mutatja; az üzenetek törlése és a „Logba” küldés csak a szerkesztő csevegőjéből érhető el.
@@ -45,12 +45,10 @@ Jelölés – minden tétel ezzel kezdődik:
 - A szerkesztő laplinkes előnézet-dobozai most a bélyegképet (WebP) mutatják az SVG helyett: böngészőben nincs megnézve (csak a szerveroldali beágyazás van tesztelve).
 - A „projekt elhagyása” a szobák kiürülésén múlik: bezárt ablaknál a kapcsolat türelmi ideje és a 45 mp-es takarítás után (a következő jelenlét-kéréskor) számít elhagyottnak, ezért az azonnali bélyegkép ilyenkor késhet; ha senki más nincs a szerveren, a 30 mp-es időzítés hozza.
 + Éles szerveren ellenőrizendő: a `files` most foglalt allapnév (a fájlok oldala, `/<projekt>/files`): ha valamelyik projektben van `files` nevű almappa, az a címén nem érhető el.
-- A helyi picsa projektben maradt egy próbafájl (`proba.txt`) és egy üres `.trash` mappa a lomtár-visszaállítás kipróbálásából; törlés engedéllyel.
 - A Projekt beállítások ablaka csak szerkesztési joggal látszik; a csak olvasó tagok (és a vendégek) már nem látják a projekt állapotát (nyilvános, zárolt stb.) az oldaltérképen.
 - A Felhasználók szekcióban az oldaltérképet nézők szkript nélkül nem látszanak; a lapfül bezárása után (ha a kijelentkezés nem ért át) legfeljebb 45 mp-ig még látszanak. Egy vendég, aki egyszerre szerkesztőben és oldaltérképen is van, kétszer számít.
 - A projekt saját képének választója csak a projekt gyökérmappájának képeit (PNG, JPEG, GIF, SVG) kínálja, feltöltés nincs; az állapot csak „Saját kép”, a forrás neve nem tárolódik.
 - Az `editedSheetThumbnailIsMadeAfterThePause` teszt egyszer elbukott teljes tesztterhelésnél (az időzített bélyegkép 20 mp alatt sem készült el); utána négy teljes futás hibátlan – figyelendő.
-- A régi bélyegkép-gyorsítótárak (`.<lap>.preview[-dark].webp`, `.<lap>.preview[-dark].thumb-<sz>x<m>.webp`) a projektmappákban maradtak (helyben 14 fájl); törlésük engedélyre vár.
 - A `Tests/Perf/main-page.py` a régi főoldali kártyát (`.project-card img.project-background`, `?previews=svg`) méri: elavult.
 - Az élő frissítés ritkítása (3 mp csend, legfeljebb 10 mp) csak egy-egy húzással van kipróbálva, folyamatos, több perces szerkesztéssel nem; a ritkítás csak az oldaltérképen van, a többi oldal (főoldal, megtekintő) minden változásra azonnal frissül.
 
@@ -124,14 +122,14 @@ Jelölés – minden tétel ezzel kezdődik:
 - Lap nélküli projekt ZIP-exportja elkészül, de nem importálható (a gyökérben lap kell); a mappakártya „Elrejtés” parancsa hatástalan.
 - A mappaműveletek és a feltöltés joga a mappa főlapjáé: ha a főlap zárolt (laponkénti zárolás), a nem tulajdonos szerkesztő a mappa fájljait sem kezelheti.
 - Teljesítmény: a lap feloldása (`sheetPath`, minden API-kérés, a jelenlét lekérdezése is) mappabejárással és fájlonkénti időlekérdezéssel jár; a `projectSheetsLocked` laponként újra bejárja a mappát (használatkeresés, lomtár). Nagy projektnél mérendő, kell-e gyorsítótár.
-* Biztonság: publikus projektben a vendég (belépés nélkül is) szerkeszthet, így a streamelt feltöltéssel 4 GiB-os fájlokat is feltölthet, darabszám-korlát nélkül. Kell-e a nagy feltöltést tagokra / adminra szűkíteni, vagy kvóta?
+- Biztonság: publikus projektben a vendég (belépés nélkül is) szerkeszthet, így a streamelt feltöltéssel 4 GiB-os fájlokat is feltölthet, darabszám-korlát nélkül. Döntés (2026-12-01): a vendég csak olvas – az oldaltérkép 2. lépésével (TODO) megszűnik.
 * A közvetlen címen a PDF elkülönítés (sandbox CSP) nélkül nyílik meg, mert különben a böngésző nem mutatja; a PDF-be ágyazott szkript a böngésző PDF-nézőjében fut, nem a webcímen. Elfogadható-e?
-- A lap nélküli gyökérmappában (publikus projekt) belépés nélküli vendég is létrehozhat lapot (a `/api/subworksheet` az első lapot hozza létre); korábban projektet csak belépve lehetett.
+- A lap nélküli gyökérmappában (publikus projekt) belépés nélküli vendég is létrehozhat lapot (a `/api/subworksheet` az első lapot hozza létre); az oldaltérkép 2. lépésével (vendég csak olvas) megszűnik.
 
 ### Rendszeraudit (2026-11-28)
 + A chat olvasottsági kulcsa projektenkénti lett: frissítés után egyszer olvasatlannak látszhatnak a projekt csevegésének üzenetei – szemmel nézendő, zavaró-e.
 * A .web prezentáció képernyőképén a CDN-ről töltött szkript, stílus és betű nem jelenik meg (a Chromium hálózat nélkül fut, B5): elfogadható-e, vagy kell engedett-cím lista.
-* A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jönne (közös keret). Lesz-e proxy élesben? Ha igen: ott korlátozni, vagy megbízható `X-Forwarded-For` kezelés.
+- A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jönne (közös keret). A proxy még nem eldöntött; a kapcsolóval megoldható változat a TODO-ban.
 + Élesben (Linux, systemd) egyik audit-javítás sincs kipróbálva.
 
 ### Fájl- és munkalapkezelés – használati logika és felhasználói élmény (2026-11-29)
@@ -243,7 +241,6 @@ Használati logika, érthetőség:
 * A Liquid Glass lapon 9 futó animációval Chrome ~17–21%, Safari ~25% + 5% WindowServer: ha sok, kevesebb lépés/mp vagy csak a látható animációk.
 + Firefox nincs a gépen: a CSS-animációk (offset-path a futó pöttyön) ott nincsenek kipróbálva.
 + Szemmel nézendő Chrome-ban és Safariban: a LowPerformance mód, a dobozanimációk látványa a letöltött SVG-hez mérten, a kúpos vastag vonal lüktetése.
-* A mérőeszközök a `Public/`-ban is hagytak fájlt (`bench-idle.js`, `bench-anim.svg`, `bench-dot.html`), élesben is kiszolgálódnak: törlés / áthelyezés.
 
 ### Megtekintő (megszűnik; 2026-11-26)
 * A megtekintőben az animációk SMIL-esek (Safariban ~44–48% üresjáratban), és minden betöltéskor ~122 CSP-hiba („Applying inline style violates…”): a megtekintő megszüntetésével (TODO) megoldódik; addig javítsuk-e.
