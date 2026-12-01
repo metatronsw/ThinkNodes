@@ -6,7 +6,9 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Élő weboldal a vásznon és az új rajzoló (2026-12-01, `web-live` ág; az új rajzoló az alap)
-- **ELSŐDLEGES (DOIT.md 1.):** publikus felhasználóként az éles szerveren Safariban a pásztázás elviselhetetlenül lassú és laggos, Chrome-ban néha akadozik, majd kisimul (felhasználói jelentés, 2026-12-01, 1.6-os verzió). Safariban az új rajzolóval és publikus felhasználóval nincs mérés.
+- A rács kivágásai (átlátszó vászonszínű doboz textúrás vásznon: `cutGridHoles`) és a vászontextúra csoporthúzás közben továbbra is képkockánként újrarajzolják a rács vászonelemét; Safariban ez ugyanazt a lemaradást okozhatja, mint a rács okozta pásztázásnál (PERF.md „A háttérrács pásztázás közben”) – textúrás témán (WhiteBoard) nincs kipróbálva.
+- A `safari-pan.py` / `chrome-pan.mjs` képkockaidőt mér (rAF): a kép egér mögötti lemaradását (a grafikus folyamat késését) nem látja – a rács hibáját 60 fps-nek mutatta. Olyan mérés kellene, amely a megjelenített képet veti össze az egér helyével (pl. képernyőfelvételből).
++ Az éles szerveren (Safari, publikus felhasználó) a következő élesítés után megnézendő, hogy a pásztázás ott is rendben van-e (helyben, a `panteszt/p100` lapon a felhasználó szerint tökéletes).
 - Safari, új rajzoló (2026-12-01-től az alap), `safari-dom.py p300`: a futás végén (táblázatszerkesztés után) 9 vonal közepén a régi rajzolónál a vonal, az újnál egy doboz van felül; a régi kóddal is így volt (nem a húzás-javítástól), Chrome-ban nincs eltérés. Kivizsgálandó (DOIT.md 2.).
 - A húzás indulása a `p1000` lapon még ~100 ms (p300: ~40 ms): a maradék fő tétele a húzott doboz saját rétegének létrehozása (újrarétegezés, ~37 ms). Lehetőség: a réteg „előmelegítése” a lenyomás után (PERF.md „A húzás indulása”).
 - A `chrome-drag.mjs` / `chrome-hitch.mjs` „doboz húzása” forgatókönyve nem ellenőrzi, hogy a doboz tényleg elmozdult-e (a `p1000` első dobozai rögzített konténerben vannak): a korábbi `drag.box` számok megvizsgálandók.
@@ -334,3 +336,7 @@ Használati logika, érthetőség:
 ### Szűkített d3-csomag, külön ablakos szerkesztő (2026-11-25)
 + A pásztázás, az érintéses nagyítás és a „Mind” gomb szemmel nézendő (az automatizált húzás egyik d3-csomaggal sem mozdította a nézetet a vezérelt Safariban).
 + A külön ablakos szövegszerkesztő és a csomag-párbeszéd (folyamatjelző, „Folytatás” gomb) kinézete szemmel nézendő.
+
+### Fedora szerver – a release build figyelmeztetései (2026-12-01)
+- `Server.swift:808` (`live.broadcastChat(… try encoder.encode(["chat": chat]) …)`): „capture of non-Sendable type 'T.Type' in an isolated local function [#SendableMetatypes]” – csak a szerver újabb Swiftjével (6.4) jön elő, a fejlesztőgép 6.0.3-as fordítója nem jelzi; a kódolás kiemelendő az izolált helyi függvényből (vagy a generikus típus `Sendable` megkötést kap), és a szerveren kell újrafordítani az ellenőrzéshez.
+- A build végén: „'--build-system native' has been deprecated and will be removed in a future release” – a `build.sh` Linuxon szándékosan `native`-val fordít (lásd „Szerver Fedora 45-ön”); mielőtt a SwiftPM kivezeti, ki kell próbálni az alapértelmezett build rendszert (`THINKNODES_BUILD_SYSTEM=swiftbuild`).

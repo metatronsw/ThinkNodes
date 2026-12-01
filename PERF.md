@@ -151,6 +151,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `shield` | `true` | `false`: húzás-kurzor a vászon attribútumával (régi). |
 | `moving` | `"gesture"` | `"all"`: pásztázásnál és nagyításnál is (régi); `"none"`: soha. |
 | `grid` | `"draw"` | `"css"`: csempézett CSS-háttér (2026-11-24-ig az alap; Safariban nagyítás közben ugrál, mert a csempe mérete egész képpontra kerekül); `"separate"`: külön SVG-réteg (régi); `"canvas"`: a vászon rétegében; `"none"`: nincs rács. |
+| `gridPad` | `200` | (`grid: "draw"`) a rajzolt rács vászoneleme oldalanként ennyi képponttal nagyobb a látható területnél; mozdulat közben a CSS-transzformja követi a nézetet, újra csak akkor rajzolódik, ha a látható terület kilógna belőle vagy a nagyítás érdemben eltér. `0`: minden képkockában újrarajzol (régi). |
 | `coalesce` | `true` | `false`: minden egérmozdulat külön feldolgozva (régi). |
 | `pause` | `true` | `false`: az animációk mozgás közben is futnak (régi). |
 | `lift` | `true` | Konténer húzása (legalább 4 tagú csoport): alapból drága témában (Liquid Glass, üveg) húzási réteg, egyébként a tartalom DOM-transzformmal mozog. `"layer"`: mindig húzási réteg; `"dom"`: mindig DOM-transzform; `false`: minden képkockán a modellben mozog, és minden gyermek újrarajzolódik (régi). |
@@ -689,3 +690,32 @@ kattintásonként egy fölösleges újrarétegezés; mérés után dönthető el
 **Eszközhiba, amit a mérés felfedett:** a `__perf.nodes('box')` első dobozai a `p1000` lapon rögzített konténer tartalmai –
 ezek nem mozdíthatók, a „húzásuk” semmit nem mozgat. Az új eszközök csak a ténylegesen elmozdult dobozokat számolják; a
 `chrome-drag.mjs` / `chrome-hitch.mjs` „doboz húzása” mutatói ezt nem ellenőrzik (megvizsgálandó).
+
+## A háttérrács pásztázás közben – 2026-12-01 (Safari: a kép lemarad az egér mögött)
+
+**Tünet (felhasználói jelentés):** Safariban, jobb gombos húzásnál a vászon késve követi az egeret, kicsinyítve sokkal
+rosszabb; Chrome-ban az elején akadozik, utána kisimul. Helyben, bejelentkezve, 100 sima dobozos lapon is (`panteszt/p100`),
+tehát nem a hálózat és nem a publikus felhasználó. Rács nélkül (`?tnPerf={"grid":"none"}`) a felhasználó szerint tökéletes.
+
+**Ok:** a rajzolt rács (`grid: "draw"`, `drawGrid`) a teljes látható területű vászonelemet minden egérmozdulatra törölte és
+újrarajzolta – pontonként külön kitöltéssel (2500 pontig), fölötte mintás kitöltéssel, textúrás témában még két teljes
+mintás kitöltéssel. Safariban a canvas parancsait a grafikus folyamat hajtja végre: a szerkesztő képkockái közben időben
+elkészültek, ezért **a `requestAnimationFrame`-alapú mérés ezt nem látja** (`safari-pan.py`: 60 fps, 0 hosszú képkocka,
+miközben a kép szemmel láthatóan lemaradt).
+
+**Javítás:** (1) a pontok egy útba kerülnek, képkockánként egy kitöltés; (2) a rács mozdulat közben nem rajzolódik újra:
+a vászonelem a látható területnél oldalanként 200 képponttal nagyobb (`gridPad`), a nézetet a CSS-transzformja követi
+(`applyGrid`, `gridShift`, `steadyTransform`) – eltolás és a mozdulat közbeni nagyítás is; újrarajzolás csak akkor, ha a
+látható terület kilógna belőle, ha a nagyítás a kirajzolt 0,8–1,5-szörösén kívül esik, a nézet rögzítésekor (ha a nagyítás
+változott), és ha a rács tartalma változik (rácsköz, szín, kivágások, méret). Ára: a rács vászoneleme nagyobb
+(1600 × 913-as lapnál 3200 × 1826 helyett 4000 × 2626 eszközképpont).
+
+**Ellenőrzés** (tájékoztató, nem hiteles mérés): Chrome-ban a mozgatott és a képkockánként újrarajzolt rács képe húzás
+közben, a ráhagyáson túli húzásnál, nagyítás közben és utána képpontra egyezik (legnagyobb csatornakülönbség 1–2);
+`chrome-pan.mjs panteszt/p100` hideg körben 0 képkocka 25 ms fölött (előtte 5, max 117 ms – az a futás nyomkövetéssel).
+Safariban a lemaradást csak szemmel lehet megítélni.
+
+**Tanulság:** ami a nézettel együtt mozog, azt mozdulat közben a grafikus kártya mozgassa (5. szabály) – a teljes
+területű canvas képkockánkénti újrarajzolása Safariban késleltetést ad, amit a képkockaidő nem mutat. Ugyanez a gyanú áll
+a rács kivágásaira (`cutGridHoles`) és a textúrára csoporthúzás közben, valamint a lézer / egérmutatók canvasára
+(`laser.invalidate` minden nézetmozdulatra – az csak akkor rajzol, ha van mit).

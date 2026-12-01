@@ -41,7 +41,7 @@ async function pan(dx, dy) {
 }
 try {
   for (let round = 1; round <= Number(rounds); round++) {
-    await chrome.open(BASE + "/edit/" + encodeURIComponent(sheet) + query);
+    await chrome.open(BASE + "/edit/" + sheet.split("/").map(encodeURIComponent).join("/") + query);
     await js(recorder + "; 1");
     await sleep(4000);
     const k = await zoomTo100();

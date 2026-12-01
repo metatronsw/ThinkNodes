@@ -46,33 +46,12 @@ a fájl törölhető (engedéllyel).
 
 ## Hátra – fontossági sorrendben
 
-### 1. ELSŐDLEGES – a pásztázás lassú és akadozik az éles szerveren (felhasználói hibajelentés, 2026-12-01)
-- **Tünet:** publikus (be nem lépett / csak olvasó) felhasználóként az éles Fedora release szerveren – nem helyi
-  hálózaton – **Safariban a pásztázás elviselhetetlenül lassú és laggos**; **Chrome-ban néha akadozik, majd kisimul**.
-  „Még mindig bizonytalan a pásztázás.” A dobozok első mozgatása viszont már hibátlannak tűnik (az optimista húzás óta).
-- **Ami tudható:** az 1.6-os verzió óta az új („dom”) rajzoló az alap. A helyi, Chrome-os mérésekben a pásztázás
-  hibátlan (p1000: 59 fps), de **Safariban az új rajzolóval nem volt mérés** (PERF.md „Nyitott (új rajzoló)”), és
-  publikus, csak olvasható felhasználóval sem. A publikus felhasználó a szerkesztőt csak
-  olvashatóként kapja (`editor.js readOnly`) – előbb tisztázni, a szerkesztőben vagy a lap oldalán jön-e elő. A hálózati távolság a pásztázást elvileg nem érinti (kliensoldali) – ha mégis, valami
-  mozdulat közben a szerverre vár vagy onnan tölt.
-- **Első lépések (kizárásos keresés, PERF.md „Ha nem teljesül”):**
-  1. Reprodukálás helyben, **Safariban**, publikus felhasználóként (tesztmód nélkül: ideiglenes adatmappa, publikus
-     projekt, belépés nélkül), a felhasználó lapjához hasonló tartalommal; `safari-pan.py`, majd ugyanez
-     `?tnPerf={"renderer":"svg"}`-vel: az új rajzoló okozza-e. A felhasználótól megkérdezni, melyik lapon / témával
-     jön elő, és van-e rajta élő .web doboz, kép, táblázat, animált vonal.
-  2. Safari-gyanúk az új rajzolón: a réteg transzformja Safariban közvetlen stílusírás (`steadyTransform` csak
-     Chrome-ban animációs); a világkonténer sok SVG-eleme és a `content-visibility` (cullNodes) viselkedése; a
-     `.world > .upper` állandó `z-index` szintjei (2026-12-01-i újdonság: Safariban rétegeket szülhet); a rács
-     (`grid: "draw"`); a téma effektjei (Liquid Glass elmosás).
-  3. Hálózati gyanúk (mert az éles szerveren rosszabb): mozdulat közben induló kérések – bélyegképek / előnézeti képek
-     (`_tn-preview`, `&state=1` lekérdezések dobozonként: `trackWebPreview` csak olvasóként is kérdez), a jelenlét
-     hosszú lekérdezése, a `HEAD`-ek; képek dekódolása pásztázás közben (nagy képdobozok). Chrome-ban a „néha akadozik,
-     majd kisimul” betöltés közbeni munkára utal (képek, előnézetek, betűk érkezése) – `chrome-pan.mjs` hideg kör
-     `TN_TRACE=1`-gyel, és a hálózat lassítva (CDP `Network.emulateNetworkConditions`).
-  4. Élő .web dobozok a lapon: Safariban az oldal a szerkesztővel közös szálon fut (PERF.md „Élő weboldal a vásznon”) –
-     kizárás: `?tnPerf={"webLive":false}`.
-- **Mérce:** összetett pásztázás 100%-on, 0 képkocka 50 ms fölött, Safariban és Chrome-ban, publikus felhasználóval is
-  (PERF.md „Akadás”). Mérés előtt a kijelző legyen ébren (a mérőeszközök `caffeinate`-tel tartják).
+### 1. Pásztázás – megoldva helyben (2026-12-01), élesítés után ellenőrizendő
+- Az ok a háttérrács volt (minden egérmozdulatra újrarajzolta a teljes vászonelemet; Safariban a kép lemaradt az egér
+  mögött) – nem a hálózat és nem a publikus felhasználó. Javítva: a rácsot mozdulat közben a grafikus kártya mozgatja
+  (PERF.md „A háttérrács pásztázás közben”, kapcsoló: `gridPad`). A felhasználó helyben, Safariban ellenőrizte
+  (`projects/panteszt`, `p100` lap: tökéletes). Hátra: élesítés után az éles szerveren megnézni; textúrás téma és
+  vászonszínű dobozok (BUGS.md).
 
 ### 2. Safari-eltérés az új rajzolón: doboz van felül a vonal közepén (BUGS.md)
 - `python3 -u server/Tests/Perf/safari-dom.py p300`: a futás végén (táblázatszerkesztés után) 9 vonal közepén a régi
@@ -94,7 +73,7 @@ a fájl törölhető (engedéllyel).
 - A bélyegkép-sor (Model.swift `thumbnailState` / `queueThumbnail`) új: nagy adatmappán, böngészőben nézd meg, hogy
   a helyettesítő képek után a kártyák tényleg frissülnek-e (élő frissítés, 1,5 mp-es összevonás a Server.swift-ben).
 
-### 4. Google-bejelentkezés
+### 4. Google-bejelentkezés – a felhasználó döntése (2026-12-01): most kimarad
 - A Google-fiók `sub` azonosítójának rögzítése az e-mail-cím mellé (most csak az e-mail köti a fiókot).
 - A Fiókom oldalon a saját fiók Google-összekötése / leválasztása (most csak az admin teheti).
 - Valódi Google-fiókkal csak a felhasználó tudja kipróbálni: a kódot tesztekkel fedd le, a próbát kérd tőle.

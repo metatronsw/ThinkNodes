@@ -2439,7 +2439,7 @@ createApp({
       // A rács nem skálázódik a réteggel: a mintája közvetlenül az élő nézetet követi.
       const [centerX, centerY] = center();
       if (perfOptions.grid === "separate") for (const id of ["#worksheet-grid", "#worksheet-texture"]) zoomHost()?.querySelector?.(id)?.setAttribute("patternTransform", transform + " translate(" + centerX + " " + centerY + ")");
-      else if (perfOptions.grid === "css" || perfOptions.grid === "draw") applyGrid(transform);
+      else if (perfOptions.grid === "css" || perfOptions.grid === "draw") applyGrid(transform, false);
     }
     // Háttérrács CSS-háttérként, saját rétegben (perfOptions.grid = "css", alap). Az SVG-minta festése Safariban drága:
     // külön SVG-rétegként ("separate") minden képkockában újrafestődött, a vászon rétegében ("canvas") pedig a nézet minden
@@ -2476,10 +2476,10 @@ createApp({
     // ezért Safariban nagyítás közben a rács ugrált – kis nagyításnál (sok csempe) jobban, nagynál kevésbé. Itt minden pont
     // és vonal a saját, pontos helyére kerül. Sok pontnál (kis nagyítás) egy mintával töltünk, amelynek a léptéke tört is lehet.
     let gridTile = null;
-    function drawGrid(element, transform) {
+    function drawGrid(element, transform, width, height) {
       const context = element.getContext?.("2d");
       if (!context) return;
-      const {width, height} = size.value, ratio = window.devicePixelRatio || 1;
+      const ratio = window.devicePixelRatio || 1;
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (element.width !== w || element.height !== h) { element.width = w; element.height = h; }
       context.setTransform(1, 0, 0, 1, 0, 0);
@@ -2507,15 +2507,19 @@ createApp({
       const hex = glass ? "#a397bf" : gridColor.value, alpha = glass ? .24 : .28;
       const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(",");
       // Képpontnál kisebb pont: egy képpontnyi négyzet, a területével arányosan halványítva (különben eltűnne vagy vibrálna).
+      // A pontok egyetlen útba kerülnek, és egy kitöltés rajzolja ki őket: pontonként külön kitöltéssel (akár 2500 képkockánként)
+      // Safariban – ahol a canvas parancsait külön folyamat hajtja végre – a kép a mozdulat mögött lemaradt (kicsinyítve jobban).
       const dot = (target, x, y) => {
-        if (radius >= .75) { target.beginPath(); target.arc(x, y, radius, 0, 2 * Math.PI); target.fill(); }
-        else target.fillRect(x - .5, y - .5, 1, 1);
+        if (radius >= .75) { target.moveTo(x + radius, y); target.arc(x, y, radius, 0, 2 * Math.PI); }
+        else target.rect(x - .5, y - .5, 1, 1);
       };
       const color = "rgba(" + rgb + "," + (radius >= .75 ? alpha : alpha * Math.min(1, Math.max(.2, Math.PI * radius * radius))) + ")";
       if ((w / period) * (h / period) <= 2500) {
         context.fillStyle = color;
+        context.beginPath();
         for (let x = first(originX, period); x < w + period; x += period)
           for (let y = first(originY, period); y < h + period; y += period) dot(context, x, y);
+        context.fill();
         return;
       }
       // Sok pont: egyetlen kitöltés mintával. A csempe egész képpontos, a minta transzformja adja a pontos (tört) rácsközt.
@@ -2526,7 +2530,9 @@ createApp({
         tile.width = tile.height = tileSize;
         const tileContext = tile.getContext("2d");
         tileContext.fillStyle = color;
+        tileContext.beginPath();
         dot(tileContext, tileSize / 2, tileSize / 2);
+        tileContext.fill();
         gridTile = {key, tile};
       }
       const pattern = context.createPattern(gridTile.tile, "repeat");
@@ -2670,9 +2676,33 @@ createApp({
       fill(size * 2 ** (n + 1), front < 1 ? opacity * t / (1 - front) : 0);
       context.restore();
     }
-    function applyGrid(transform) {
-      if (gridElement.value?.getContext) {
-        drawGrid(gridElement.value, transform); cutGridHoles(gridElement.value.getContext("2d"), transform); drawTexture(gridElement.value, transform);
+    // A rajzolt rács (canvas) mozdulat közben nem rajzolódik újra: a vászonelem a látható területnél oldalanként `gridPad`
+    // képponttal nagyobb, és a nézetet a CSS-transzformja követi (a grafikus kártya tolja / skálázza, mint a világot). Újra
+    // csak akkor rajzolódik, ha a látható terület kilógna belőle, ha a nagyítás érdemben eltér a kirajzolttól, a nézet
+    // rögzítésekor (ha közben nagyítás volt), és ha a tartalma változik (`redraw`). Képkockánkénti újrarajzolással a teljes
+    // vászon minden egérmozdulatra újratöltődött: Safariban a kép a mozdulat mögött lemaradt, rács nélkül nem (2026-12-01).
+    const gridPad = Number(perfOptions.gridPad ?? 200);
+    let gridDrawn = null;
+    function gridShift(transform) {
+      const {width, height} = size.value, r = transform.k / gridDrawn.k;
+      const tx = gridPad - r * (gridPad + gridDrawn.x) + transform.x, ty = gridPad - r * (gridPad + gridDrawn.y) + transform.y;
+      const covered = r > .8 && r < 1.5 && tx - gridPad <= 0 && ty - gridPad <= 0
+        && tx - gridPad + r * (width + 2 * gridPad) >= width && ty - gridPad + r * (height + 2 * gridPad) >= height;
+      return covered ? "matrix(" + r + ",0,0," + r + "," + tx + "," + ty + ")" : null;
+    }
+    function applyGrid(transform, redraw = true) {
+      const element = gridElement.value;
+      if (element?.getContext) {
+        const {width, height} = size.value;
+        const moved = !redraw && gridDrawn && gridDrawn.width === width && gridDrawn.height === height ? gridShift(transform) : null;
+        if (moved) { steadyTransform(element, moved); return; }
+        const w = width + 2 * gridPad, h = height + 2 * gridPad;
+        if (element.style && (gridDrawn?.width !== width || gridDrawn?.height !== height))
+          Object.assign(element.style, {left: -gridPad + "px", top: -gridPad + "px", right: "auto", bottom: "auto", width: w + "px", height: h + "px", transformOrigin: "0 0"});
+        const shifted = {k: transform.k, x: transform.x + gridPad, y: transform.y + gridPad};
+        drawGrid(element, shifted, w, h); cutGridHoles(element.getContext("2d"), shifted); drawTexture(element, shifted);
+        gridDrawn = {k: transform.k, x: transform.x, y: transform.y, width, height};
+        if (element.style) steadyTransform(element, "matrix(1,0,0,1,0,0)");
         return;
       }
       const style = gridElement.value?.style;
@@ -2689,6 +2719,8 @@ createApp({
       restLayer((transform ?? view.value).k);
       if (transform && (transform.k !== view.value.k || transform.x !== view.value.x || transform.y !== view.value.y)) view.value = transform;
       if (domRenderer) { placeWorld(view.value, true); nextTick(() => cullNodes(view.value)); }
+      // A rács a rögzítéskor csak akkor rajzolódik újra, ha a kirajzolt nagyítása eltér (skálázva életlen lenne).
+      if (perfOptions.grid === "draw" && gridDrawn) applyGrid(view.value, gridDrawn.k !== view.value.k);
       // A rögzített nézet a következő képkockában érvényes (Vue): a rajzeszközök canvasa utána rajzol újra.
       nextTick(() => laser.invalidate());
     }
