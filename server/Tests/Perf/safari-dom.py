@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """A szerkesztő rajzolójának működési ellenőrzése Safariban (WebDriver, valódi egéresemények). A régi („svg”) rajzoló
-megszűnt (2026-12-01): az összevető lépések önmagukkal vetnek össze, a működési lépések érvényesek.
+megszűnt (2026-12-01): az összevetés helyett a működési lépések eredménye.
 
 Lépések laponként: kirajzolás (dobozok helye, kép), találat a dobozok és vonalak közepén, kijelölés kattintással,
 pásztázás (jobb gomb; mozdulat közben és utána), görgős nagyítás, a vonalak és fogantyúk találati mérete, doboz és
 konténer húzása (visszavonva), táblázat
 szerkesztése nagyított vásznon (cellák kattinthatók-e), szövegfájl megnyitása, a távoli dobozok elrejtése
-(`content-visibility`). Nem mérés: számokat nem, csak egyezést / eltérést ad.
+(`content-visibility`). Nem mérés: számokat nem, csak megfelelt / nem felelt meg.
 
 Előfeltétel: szerver tesztmódban a mérő-adatmappával, Safariban engedélyezett távoli automatizálás, a Safari ablaka
 látható (takarva nem fut a requestAnimationFrame). Használat:
     python3 -u Tests/Perf/safari-dom.py [LAP ...]        (alapból: tema-*, LiquidGlass, p300, tabla)
-    TN_SHOTS=MAPPA   a képernyőképek (LAP-svg.png, LAP-dom.png) ide mentve
 """
-import base64, json, os, struct, subprocess, sys, tempfile, time
+import os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -22,7 +21,6 @@ from perf import Safari, move, DOWN, UP, pause, path   # noqa: E402
 
 BASE = os.environ.get("TN_BASE", "http://localhost:8888")
 SHEETS = sys.argv[1:] or ["tema-1", "tema-3", "tema-4", "tema-6", "tema-7", "tema-8", "LiquidGlass", "p300", "tabla"]
-SHOTS = os.environ.get("TN_SHOTS")
 RIGHT_DOWN, RIGHT_UP = {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}
 
 # A lapon belüli segédek (dobozhelyek, találatok, találati méretek) a Chrome-ellenőrzővel közösek: Tests/Perf/parity.js.
@@ -72,43 +70,10 @@ def alive(s, where):
     """Fut-e még a képkocka-ütem (látszik-e az ablak); ha nem, a lap ellenőrzése megszakad."""
     if not s.wait(FRAMES_SAFE): raise RuntimeError("0 képkocka (%s): a Safari ablaka takarásba került." % where)
 
-def pixels(s, name):
-    """Képernyőkép negyed felbontáson (sips), nyers képpontokként: (szélesség, magasság, bájtok soronként felülről)."""
-    data = base64.b64decode(s.call("GET", "/screenshot"))
-    folder = SHOTS or tempfile.mkdtemp(prefix="tn-safari-dom-")
-    os.makedirs(folder, exist_ok=True)
-    png, bmp = os.path.join(folder, name + ".png"), os.path.join(folder, name + ".bmp")
-    with open(png, "wb") as f: f.write(data)
-    subprocess.run(["sips", "-s", "format", "bmp", "-Z", "800", png, "--out", bmp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-    raw = open(bmp, "rb").read()
-    offset, width, height, depth = struct.unpack_from("<I", raw, 10)[0], *struct.unpack_from("<ii", raw, 18), struct.unpack_from("<H", raw, 28)[0]
-    os.remove(bmp)
-    if not SHOTS: os.remove(png); os.rmdir(folder)
-    step, row = depth // 8, (width * depth // 8 + 3) & ~3
-    rows = [raw[offset + i * row: offset + i * row + width * step] for i in range(abs(height))]
-    if height > 0: rows.reverse()
-    return width, abs(height), step, rows
-
-def differing(a, b, area):
-    """Az eltérő képpontok aránya a vászonterületen (csatornánként 24-nél nagyobb különbség)."""
-    width, height, step, rows_a = a
-    rows_b = b[3]
-    if (width, height) != (b[0], b[1]): return None
-    x0, x1, y0, y1 = int(area[0] * width), int(area[1] * width), int(area[2] * height), int(area[3] * height)
-    bad = total = 0
-    for y in range(y0, y1):
-        ra, rb = rows_a[y], rows_b[y]
-        if ra == rb: total += x1 - x0; continue
-        for x in range(x0, x1):
-            i = x * step
-            total += 1
-            if abs(ra[i] - rb[i]) > 24 or abs(ra[i + 1] - rb[i + 1]) > 24 or abs(ra[i + 2] - rb[i + 2]) > 24: bad += 1
-    return bad / max(1, total)
-
-def probe(s, sheet, renderer):
+def probe(s, sheet):
     """Egy lap bejárása egy rajzolóval; az eredmény a két rajzoló összevetéséhez."""
     out = {}
-    s.open(BASE + "/edit/" + sheet, json.dumps({"renderer": renderer}))
+    s.open(BASE + "/edit/" + sheet, "{}")
     s.js(PARITY + "; return 1")
     out["frames"] = s.wait(FRAMES_SAFE)
     for _ in range(2):   # takart ablak: még kétszer előtérbe hozzuk
@@ -121,7 +86,7 @@ def probe(s, sheet, renderer):
     out["counts"] = s.js("return __perf.counts()")
     s.js(STILL); time.sleep(.6)
     a = s.js("const r = document.querySelector('.canvas-area').getBoundingClientRect(); return [r.left / innerWidth, (r.right - 430) / innerWidth, (r.top + 70) / innerHeight, (r.bottom - 70) / innerHeight]")
-    out["area"], out["image"] = a, pixels(s, sheet + "-" + renderer)
+    out["area"] = a
     rest = out["rest"] = state(s)
     out["hitRest"] = s.js(HITSIZE)
     ids = list(rest["nodes"])[:12]
@@ -215,62 +180,40 @@ def probe(s, sheet, renderer):
     out["types"] = sorted({str(n[5]) for n in rest["nodes"].values()})
     return out
 
-def same_places(sheet, label, a, b, slack=1.5):
-    """A két rajzoló dobozhelyei és találatai ugyanabban az állapotban."""
-    ids = set(a["nodes"]) & set(b["nodes"])
-    only = set(a["nodes"]) ^ set(b["nodes"])
-    off = [i for i in ids if any(abs(a["nodes"][i][k] - b["nodes"][i][k]) > slack for k in range(4))]
-    hits = [i for i in ids if a["nodes"][i][4] != b["nodes"][i][4] and "fogantyú" not in (a["nodes"][i][4], b["nodes"][i][4])]
-    handles = [i for i in ids if a["nodes"][i][4] != b["nodes"][i][4] and "fogantyú" in (a["nodes"][i][4], b["nodes"][i][4])]
-    edges = set(a["edges"]) & set(b["edges"])
-    edge_off = [i for i in edges if abs(a["edges"][i][0] - b["edges"][i][0]) > 3 or abs(a["edges"][i][1] - b["edges"][i][1]) > 3]
-    edge_hits = [i for i in edges if a["edges"][i][2] != b["edges"][i][2] and "fogantyú" not in (a["edges"][i][2], b["edges"][i][2])]
-    handles += [i for i in edges if a["edges"][i][2] != b["edges"][i][2] and "fogantyú" in (a["edges"][i][2], b["edges"][i][2])]
-    text = "%s: %d doboz, %d vonal" % (label, len(ids), len(edges))
-    problems = []
-    if only: problems.append("csak az egyik rajzolónál látható doboz: %d (%s)" % (len(only), ", ".join(sorted(only)[:4])))
-    if off: problems.append("eltérő dobozhely: %d (%s)" % (len(off), ", ".join("%s svg %s ↔ dom %s" % (i, a["nodes"][i][:4], b["nodes"][i][:4]) for i in off[:3])))
-    if hits: problems.append("eltérő találat a doboz közepén: %d (%s)" % (len(hits), ", ".join("%s svg→%s dom→%s" % (i, a["nodes"][i][4], b["nodes"][i][4]) for i in hits[:4])))
-    if edge_off: problems.append("eltérő vonalközép: %d (%s)" % (len(edge_off), ", ".join("%s svg %s ↔ dom %s" % (i, a["edges"][i][:2], b["edges"][i][:2]) for i in edge_off[:3])))
-    if edge_hits: problems.append("eltérő találat a vonal közepén: %d (%s)" % (len(edge_hits), ", ".join("%s svg→%s dom→%s" % (i, a["edges"][i][2], b["edges"][i][2]) for i in edge_hits[:4])))
-    if problems: note(sheet, "hiba", text + " – " + "; ".join(problems))
-    else: note(sheet, "ok", text + " – a helyek és a találatok egyeznek")
-    # Kicsinyített nézetben a Safari a régi rajzolónál a vonalvég-fogantyút a nagyítással arányosan kisebbnek találja (az
-    # új rajzolónál és a Chrome-ban állandó, 10 képpont sugarú): az apró dobozok közepén ezért más lehet felül.
-    if handles: note(sheet, "figyelem", "%s: %d helyen csak az egyik rajzolónál van vonalvég-fogantyú felül (%s)" % (label, len(handles), ", ".join(handles[:4])))
+def hits(sheet, label, state):
+    """A látható dobozok közepén a doboz maga (vagy egy vonalvég-fogantyú) van-e felül, és a vonalak közepén a vonal."""
+    nodes, edges = state["nodes"], state["edges"]
+    other = [i for i, n in nodes.items() if n[4] not in (i, "fogantyú", None)]
+    lost = [i for i, e in edges.items() if e[2] not in (i, "fogantyú")]
+    # Átfedő dobozok és a dobozok fölött futó vonalak miatt a „más van felül” nem feltétlenül hiba: tájékoztató.
+    note(sheet, "ok", "%s: %d doboz, %d vonal; a közepén más elem van felül: %d doboz (%s), %d vonal (%s)" % (
+        label, len(nodes), len(edges), len(other), ", ".join(other[:4]), len(lost), ", ".join(lost[:4])))
 
-def compare(sheet, svg, dom):
-    if svg["counts"]["nodes"] != dom["counts"]["nodes"] or svg["counts"]["edges"] != dom["counts"]["edges"]:
-        note(sheet, "hiba", "eltérő elemszám: svg %s ↔ dom %s" % (svg["counts"], dom["counts"]))
-    same_places(sheet, "nyugalomban", svg["rest"], dom["rest"])
-    ratio = differing(svg["image"], dom["image"], dom["area"])
-    if ratio is None: note(sheet, "figyelem", "a két kép mérete eltér, nincs képi összevetés")
-    else: note(sheet, "ok" if ratio < .03 else "hiba", "képi eltérés (negyed felbontáson): %.2f%%" % (100 * ratio))
+def check(sheet, r):
+    """A rajzoló működése egy lapon (a régi rajzolóval való összevetés 2026-12-01-én megszűnt)."""
+    note(sheet, "ok", "elemszám: %s" % r["counts"])
+    hits(sheet, "nyugalomban", r["rest"])
     for key, text in (("select", "doboz kijelölése kattintással"), ("selectEdge", "vonal kijelölése kattintással"), ("file", "szövegfájl megnyitása dupla kattintással")):
-        if key in dom or key in svg:
-            good = dom.get(key)
-            note(sheet, "ok" if good else ("hiba" if svg.get(key) else "figyelem"), text + (": rendben" if good else ": nem sikerült (svg: %s, dom: %s)" % (svg.get(key), dom.get(key))))
+        if key in r: note(sheet, "ok" if r[key] else "hiba", text + (": rendben" if r[key] else ": nem sikerült"))
     for key, want, text in (("panDuring", (160, 90), "pásztázás közben"), ("panAfter", (160, 90), "pásztázás után"), ("panBack", (0, 0), "pásztázás vissza"),
                             ("dragDuring", (120, 80), "dobozhúzás közben"), ("dragAfter", (120, 80), "dobozhúzás után"), ("dragUndo", (0, 0), "dobozhúzás visszavonva"),
                             ("containerDuring", (100, 60), "konténerhúzás közben (a tartalmával)"), ("containerUndo", (0, 0), "konténerhúzás visszavonva")):
-        if key not in dom and key not in svg: continue
-        good, reference = near(dom.get(key), *want), near(svg.get(key), *want)
-        if good: note(sheet, "ok", "%s: elmozdulás %s" % (text, want))
-        else: note(sheet, "hiba" if reference else "figyelem", "%s: várt %s, dom %s, svg %s" % (text, want, dom.get(key), svg.get(key)))
-    if "panState" in svg and "panState" in dom: same_places(sheet, "pásztázás után", svg["panState"], dom["panState"])
-    same_places(sheet, "nagyítás után", svg["zoom"], dom["zoom"])
+        if key not in r: continue
+        if near(r.get(key), *want): note(sheet, "ok", "%s: elmozdulás %s" % (text, want))
+        else: note(sheet, "hiba" if r.get(key) else "figyelem", "%s: várt %s, kapott %s" % (text, want, r.get(key)))
+    if "panState" in r: hits(sheet, "pásztázás után", r["panState"])
+    hits(sheet, "nagyítás után", r["zoom"])
     for key, text in (("hitRest", "nyugalomban"), ("hitZoom", "nagyítás után")):
-        a, b = svg[key], dom[key]
-        # Az elvárt méret állandó (sáv 7, fogantyú 10 képpont); a régi rajzoló Safariban kicsinyítve ettől eltér (lásd fent).
+        b = r[key]
+        # Az elvárt méret állandó: a vonal találati sávja 7, a vonalvég-fogantyú 10 képpont (nagyítástól függetlenül).
         off = [name for name, want in (("band", 7), ("handle", 10)) if b[name] is not None and abs(b[name] - want) > 1.5]
-        sizes = "nagyítás %s: vonalsáv svg %s ↔ dom %s, fogantyú svg %s ↔ dom %s" % (b["k"], a["band"], b["band"], a["handle"], b["handle"])
-        note(sheet, "hiba" if off else "ok", "találati méretek %s (képpont; %s)" % (text, sizes))
-    same_places(sheet, "a végén", svg["end"], dom["end"])
-    if "table" in dom or "table" in svg:
-        t, r = dom.get("table") or {}, svg.get("table") or {}
+        note(sheet, "hiba" if off else "ok", "találati méretek %s (képpont; nagyítás %s: vonalsáv %s, fogantyú %s)" % (text, b["k"], b["band"], b["handle"]))
+    hits(sheet, "a végén", r["end"])
+    if "table" in r:
+        t = r["table"] or {}
         good = t.get("editing") and t.get("cells", 0) > 0 and t.get("stillEditing")
-        note(sheet, "ok" if good else ("hiba" if r.get("cells", 0) > 0 else "figyelem"), "táblázat szerkesztése nagyított vásznon: dom %s, svg %s" % (t, r))
-    cull = dom["cull"]
+        note(sheet, "ok" if good else "hiba", "táblázat szerkesztése nagyított vásznon: %s" % t)
+    cull = r["cull"]
     if not cull["supported"]: note(sheet, "figyelem", "a content-visibility nincs támogatva: a távoli dobozok nem maradnak ki")
     elif cull["hiddenVisible"]: note(sheet, "hiba", "látható területen elrejtett doboz: %d" % cull["hiddenVisible"])
     else: note(sheet, "ok", "távoli dobozok elrejtve: %d / %d, látható területen egy sem" % (cull["hidden"], cull["layers"]))
@@ -281,12 +224,7 @@ def main():
         for sheet in SHEETS:
             print("== " + sheet, flush=True)
             try:
-                results = {}
-                # A régi („svg”) rajzoló 2026-12-01-én megszűnt: egy bejárás van, az összevető lépések (helyek, találatok,
-                # kép) önmagával vetik össze – a működési lépések (kijelölés, pásztázás, húzás, táblázat, fájl) érvényesek.
-                print("   … bejárás", flush=True)
-                results["dom"] = results["svg"] = probe(s, sheet, "dom")
-                compare(sheet, results["svg"], results["dom"])
+                check(sheet, probe(s, sheet))
             except Exception as error:   # egy lap hibája nem állítja meg a többit
                 note(sheet, "hiba", "megszakadt: " + str(error)[:300])
                 if os.environ.get("TN_DEBUG"): import traceback; traceback.print_exc()

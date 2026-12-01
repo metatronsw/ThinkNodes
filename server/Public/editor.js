@@ -5,6 +5,7 @@ import {assetURL, attachmentURL, checkText, fileSheet, fileURL, isCommonFile, sh
 import {hasTrait, rootType, traits, typeLabel} from "./node-types.js";
 import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {askName} from "./name-dialog.js";
+import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js?v=3";
@@ -7537,12 +7538,12 @@ createApp({
       if (current) updateItem(current, "link", undefined);
     }
 
-    // Doboz címkéi: `#` nélkül, kisbetűvel tárolódnak (Model.swift Idea.tags); a vásznon nem látszanak.
-    function editTags(node) {
-      const answer = prompt("A doboz címkéi (szóközzel elválasztva, pl. #hiba #ui):", (node.tags ?? []).map(tag => "#" + tag).join(" "));
-      if (answer == null) return;
-      const tags = [...new Set(answer.split(/[\s,]+/).map(tag => tag.replace(/^#/, "").toLowerCase())
-        .filter(tag => /^\p{L}[\p{L}\p{N}_-]{0,63}$/u.test(tag)))].slice(0, 32);
+    // Doboz címkéi: `#` nélkül, kisbetűvel tárolódnak (Model.swift Idea.tags); a vásznon nem látszanak. Saját párbeszédablak
+    // (tag-dialog.js): a címkék chipként, javaslatként a lap többi dobozának címkéi.
+    async function editTags(node) {
+      const known = [...new Set((board.value?.nodes ?? []).flatMap(item => item.tags ?? []))].sort((a, b) => a.localeCompare(b, "hu"));
+      const tags = await askTags({tags: node.tags ?? [], known});
+      if (tags == null) return;
       const current = nodeMap.value.get(node.id);
       if (current) updateItem(current, "tags", tags.length ? tags : undefined);
     }

@@ -71,12 +71,11 @@ a fájl törölhető (engedéllyel).
 - A Fiókom oldalon a saját fiók Google-összekötése / leválasztása (most csak az admin teheti).
 - Valódi Google-fiókkal csak a felhasználó tudja kipróbálni: a kódot tesztekkel fedd le, a próbát kérd tőle.
 
-### 5. Kisebb, önállóan megoldható tételek (TODO.md / BUGS.md `-` jelűek közül a hasznosabbak)
-- A régi („svg”) rajzoló törölve (2026-12-01); hátra a `safari-dom.py` összevető lépéseinek kivezetése
-  (TODO.md).
-- A húzás indulása nagy lapon: részben kész (2026-12-01; animált vonalak; mérőeszközök); a maradék döntésre vár (BUGS.md `*`).
-- Élő weboldal: az átméretezés képkockaidejének mérése; a sorosított oldal méretének csökkentése (BUGS.md).
-- Log: dobozcímkék saját mezője a `prompt()` helyett; `@` / `#` / `@/` javaslatlista új bejegyzésnél.
+### 5. Kisebb, önállóan megoldható tételek – elkészültek (2026-12-01)
+- Log: dobozcímkék saját ablaka (`tag-dialog.js`), javaslatlista (`mention-suggest.js`); a sima doboz gyorseszközei
+  közé bekerült a Címkék és a Logba gomb; az élő weboldal pillanatképe szűkítve (3631 → 816 KB); az átméretezés
+  tájékoztató próbája (~45 fps); a `safari-dom.py` működési ellenőrzés lett.
+- A húzás indulásának maradéka döntésre vár (BUGS.md `*`).
 
 ### 6. Félretéve (a felhasználó döntése alapján később)
 - A `.web` ZIP (100 MiB) és a `.thnode` (12 MiB) darabolt, folytatható feltöltése (2026-12-01: későbbre téve).

@@ -1,5 +1,6 @@
 import {logCounts, watchLogProject} from "./log-badge.js?v=4";
 import {sourceEditor} from "./source-editor.js";
+import {attachSuggestions} from "./mention-suggest.js";
 
 // Log oldal (/<projekt>/log): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
 // változáskor csak a különbség (`?since=`); a változásról a log-badge.js WebSocketje szól, időzítő nincs.
@@ -490,6 +491,21 @@ function kindSelect(value, onchange) {
   el.addEventListener("change", () => onchange(el.value));
   return el;
 }
+// Javaslatlista a szövegmezőkhöz (mention-suggest.js): `@` a tagok és csoportok, `#` a Log címkéi, `@/` a projekt lapjai
+// és mappái (a tallózón át, /api/browse – csak amit a felhasználó olvashat).
+const browsed = new Map();
+async function browseFolder(folder) {
+  if (!browsed.has(folder)) browsed.set(folder, fetch("/api/browse/" + [project, ...folder.split("/").filter(Boolean)].map(encodeURIComponent).join("/"), {cache: "no-store"})
+    .then(response => response.ok ? response.json() : {entries: []})
+    .then(listing => (listing.entries ?? []).filter(entry => entry.kind === "sheet" || entry.kind === "folder").map(entry => ({name: entry.name, folder: entry.kind === "folder"})))
+    .catch(() => { browsed.delete(folder); return []; }));
+  return browsed.get(folder);
+}
+const suggest = editor => attachSuggestions(editor, {
+  people: () => [...data.members, ...data.groups.map(group => group.name)],
+  tags: () => [...data.tickets.values()].flatMap(ticket => ticket.tags ?? []),
+  sheets: browseFolder,
+});
 const hint = () => element("p", {class: "muted track-hint", text: "Markdown. Jelölések: #címke, @név vagy @csoport, @/lap/allap, @/lap#doboz, @/lap@x,y, #12 (ticket)."});
 
 function composerView() {
@@ -497,6 +513,7 @@ function composerView() {
   const title = element("input", {class: "track-title-input", maxlength: "128", placeholder: "Cím", value: composer.title, "aria-label": "Cím", "data-focus": "new-title", required: true});
   // Markdown forrásszerkesztő (Public/source-editor.js): színezett, egyenközű nyers szöveg, egy rétegben.
   const text = sourceEditor({rows: 8, maxLength: 20000, placeholder: "Leírás", label: "Leírás", key: "new-text"});
+  suggest(text);
   title.addEventListener("input", () => { composer.title = title.value; publish.disabled = !composer.title.trim(); });
   title.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.isComposing) return;
@@ -628,6 +645,7 @@ function commentView(ticket, comment) {
   let body;
   if (editingComment?.id === comment.id) {
     const area = sourceEditor({rows: 4, maxLength: 10000, label: "Hozzászólás szerkesztése", key: "comment-edit"});
+    suggest(area);
     area.value = editingComment.text;
     area.addEventListener("input", () => { editingComment.text = area.value; });
     body = element("div", {}, [area, element("div", {class: "track-actions"}, [
@@ -647,6 +665,7 @@ function detailView() {
     const title = element("input", {class: "track-title-input", maxlength: "128", value: editing.title, "aria-label": "Cím", "data-focus": "edit-title"});
     title.addEventListener("input", () => { editing.title = title.value; });
     const text = sourceEditor({rows: 10, maxLength: 20000, label: "Leírás", key: "edit-text"});
+    suggest(text);
     text.value = editing.text;
     text.addEventListener("input", () => { editing.text = text.value; });
     header = element("div", {class: "track-edit"}, [title, text, hint(), element("div", {class: "track-actions"}, [
@@ -656,6 +675,7 @@ function detailView() {
   } else header = richText(ticket.text);
   const composerArea = data.writable && !ticket.trashed ? (() => {
     const area = sourceEditor({rows: 3, maxLength: 10000, placeholder: "Hozzászólás… (Ctrl/⌘+Enter: küldés)", label: "Hozzászólás", key: "comment"});
+    suggest(area);
     area.value = commentDraft;
     area.addEventListener("input", () => { commentDraft = area.value; });
     const send = async () => {

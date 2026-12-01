@@ -9,6 +9,9 @@
 - **Szkript nélkül is látszik, miért nem sikerült egy fájlművelet** az oldaltérkép Fájlok szekciójában (foglalt vagy érvénytelen név, nem változtatható kiterjesztés, nem támogatott fájltípus, túl nagy fájl, hiányzó jog, közben eltűnt fájl).
 - **A grafikon súgója** (az oszlop, pont vagy cikk értéke) a szerkesztő buboréksúgójában jelenik meg, a doboz színeivel – nem a böngésző apró súgójaként.
 - **Megszűnt a régi megjegyzésoldal** (`?note=<doboz>`) és a lap statikus, képes oldala: ezek a címek a lap szerkesztőjébe visznek (olvasónak csak olvasható módban).
+- **Címkék a dobozon saját ablakban:** a doboz címkéi chipként látszanak, a lap többi címkéje javaslatként; a hibás címkét az ablak jelzi. A sima dobozon is elérhető a Címkék és a Logba gomb (jobb kattintás).
+- **Javaslatlista a Logban:** új bejegyzés, hozzászólás és szerkesztés közben `@` gépelésére a tagok és csoportok, `#`-re a Log címkéi, `@/`-re a projekt lapjai és mappái jelennek meg (↑ / ↓, Enter vagy Tab: beillesztés, Esc: bezárás).
+- **Gyorsabb pillanatkép az élő weboldalról:** a kép készítése a kisebb sorosított oldal miatt kb. kétszer gyorsabb.
 
 ## 2026-12-01 – Azonnali dobozhúzás, új rajzoló
 

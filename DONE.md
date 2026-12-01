@@ -1,3 +1,7 @@
+- 2026-12-01 · Log: a doboz címkéi saját párbeszédablakban szerkeszthetők (chipek, javaslat a lap címkéiből, hibás címke jelzése) a `prompt()` helyett; a sima doboz gyorseszközei közé bekerült a Címkék és a Logba gomb (eddig csak a többi dobozfajtánál volt).
+- 2026-12-01 · Log: javaslatlista a szövegmezőkben – `@` a tagok és csoportok, `#` a Log címkéi, `@/` a projekt lapjai és mappái (a tallózón át); ↑ / ↓, Enter / Tab, Esc.
+- 2026-12-01 · Élő weboldal: a pillanatkép sorosított oldala csak az alapértéktől és a szülőtől eltérő stílusokat viszi (a webes próbalapon 3631 → 816 KB, képpé alakítás 1214 → 554 ms, a kép azonos); az átméretezés tájékoztató próbája ~45 fps.
+- 2026-12-01 · A `safari-dom.py` működési ellenőrzés lett (a régi rajzolóval való összevetés kikerült).
 - 2026-12-01 · A grafikon pontjai, oszlopai és cikkei fölött a szerkesztő közös buboréksúgója jelenik meg (a doboz színeivel) a böngésző saját `<title>` súgója helyett.
 - 2026-12-01 · Törölve a 2026-11-19 óta nem használt `?note=<doboz>` megjegyzésoldal és a régi statikus lapoldal (a lap oldala képként, `sheet-view.js`): minden régi lapoldal-cím a szerkesztőbe visz, csak a félretett élő megtekintő (`?viewer=live`) maradt.
 - 2026-12-01 · Az elavult `Tests/Perf/main-page.py` (a régi főoldali kártyaképet mérte) törölve; a szerveroldali időt a `server-pages.py` méri.

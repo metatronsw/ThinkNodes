@@ -802,3 +802,13 @@ mindegyik látható viselkedést érint (a vonal felirata, a fogantyúk), ezért
 **Eszközjavítás:** a `chrome-drag.mjs` és a `chrome-hitch.mjs` a dobozlista végéről választ (az eleje rögzített konténer
 tartalma lehet), és a `chrome-drag.mjs` ellenőrzi, hogy a doboz a húzás közben elmozdult (`drag.box.moved`).
 
+## Élő weboldal: pillanatkép mérete és átméretezés – 2026-12-01 (tájékoztató próbák, Chrome)
+
+- **Pillanatkép:** a híd (`web-bridge.js styleText`) elemenként a teljes számított stílust írta ki. Most egy tulajdonság
+  kimarad, ha az értéke a tag alapértéke (árnyék-gyökérbeli mintaelem, `all: initial` gazdán – az oldal stíluslapjai nem
+  érik el) és a szülőétől sem tér el; a gyökér és az SVG mindent visz. `panteszt/weblap`: sorosított oldal 3631 → 816 KB,
+  SVG 3985 → 1083 KB, sorosítás 1017 → 659 ms, képpé alakítás 1214 → 554 ms; a két kép 0,002%-ban tér el (élsimítás).
+  `web-live-probe.mjs`: 36 / 36 rendben.
+- **Átméretezés:** a `web-live` lapon a reszponzív élő ablak sarokfogós átméretezése (Alt + húzás, 80 lépés), három futó
+  ablakkal: ~45 fps, p95 34 ms, a képkockák ~33 ms-osak (az oldal minden képkockában újrarendeződik), 50 ms fölött egy sincs.
+

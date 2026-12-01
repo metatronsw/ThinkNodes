@@ -154,6 +154,8 @@ export function sourceEditor({value = "", key = "", label = "", placeholder = ""
   Object.defineProperty(el, "selectionStart", {get: () => selection()[0]});
   Object.defineProperty(el, "selectionEnd", {get: () => selection()[1]});
   el.setSelectionRange = (start, end = start) => select(Math.min(start ?? 0, text.length), Math.min(end ?? 0, text.length));
+  // A [start, end) rész cseréje kívülről (javaslatlista: mention-suggest.js) – visszavonható lépésként, `input` eseménnyel.
+  el.replaceRange = (start, end, insert) => replace(Math.max(0, start), Math.min(end, text.length), String(insert), "insert");
   render();
   return el;
 }

@@ -109,17 +109,47 @@
   // tölti le és ágyazza be: innen (átlátszatlan origin) a letöltött bájtok nem olvashatók.
   const skipped = new Set(["SCRIPT", "NOSCRIPT", "TEMPLATE", "LINK", "META", "BASE", "TITLE", "HEAD", "STYLE", "IFRAME", "OBJECT", "EMBED"]);
   const xhtml = "http://www.w3.org/1999/xhtml";
-  function styleText(element, pseudo) {
+  // A számított stílus sorosítása, szűkítve (BUGS.md „A sorosított oldal nagy”): egy tulajdonság kimarad, ha az értéke a
+  // tag alapértéke (`baseline`: ugyanilyen elem egy árnyék-gyökérben, ahová az oldal stíluslapjai nem érnek el, a gazdáján
+  // `all: initial`) ÉS a szülő értéke is ugyanez. Így a pillanatképben öröklődve és alapértékként is ugyanaz jön ki, akár
+  // öröklődő a tulajdonság, akár nem. A gyökérelem (és az SVG) mindent visz: azt a vászon környezete venné körül.
+  let baselineHost = null;
+  const baselines = new Map();
+  function baseline(element, pseudo) {
+    const key = element.localName + "|" + (pseudo ?? "");
+    if (baselines.has(key)) return baselines.get(key);
+    let values = null;
+    try {
+      if (!baselineHost) {
+        baselineHost = document.createElement("div");
+        baselineHost.setAttribute("data-tn-baseline", "");
+        baselineHost.style.cssText = "all:initial;position:absolute;left:-10000px;top:0;width:0;height:0;overflow:hidden;visibility:hidden;";
+        baselineHost.attachShadow({mode: "open"});
+        document.documentElement.appendChild(baselineHost);
+      }
+      const sample = document.createElementNS(xhtml, element.localName === "html" || element.localName === "body" ? "div" : element.localName);
+      baselineHost.shadowRoot.replaceChildren(sample);
+      const computed = getComputedStyle(sample, pseudo);
+      values = new Map();
+      for (let index = 0; index < computed.length; index++) values.set(computed[index], computed.getPropertyValue(computed[index]));
+    } catch { values = null; }
+    baselines.set(key, values);
+    return values;
+  }
+  function styleText(element, pseudo, parentStyle) {
     const computed = getComputedStyle(element, pseudo);
+    const defaults = parentStyle && element.namespaceURI === xhtml ? baseline(element, pseudo) : null;
     let text = "";
     for (let index = 0; index < computed.length; index++) {
       const name = computed[index], value = computed.getPropertyValue(name);
-      if (value) text += name + ":" + value + ";";
+      if (!value) continue;
+      if (defaults && defaults.get(name) === value && parentStyle.getPropertyValue(name) === value) continue;
+      text += name + ":" + value + ";";
     }
     return text;
   }
-  function copy(element, output, rules, counter) {
-    if (skipped.has(element.tagName) || element === marker) return null;
+  function copy(element, output, rules, counter, parentStyle = null) {
+    if (skipped.has(element.tagName) || element === marker || element === baselineHost) return null;
     let clone;
     if (element instanceof HTMLCanvasElement) {
       clone = output.createElementNS(xhtml, "img");
@@ -142,19 +172,20 @@
         if (!/^on/i.test(attribute.name)) try { clone.setAttribute(attribute.name, attribute.value); } catch { /* érvénytelen név */ }
       }
     }
-    clone.setAttribute("style", styleText(element));
+    clone.setAttribute("style", styleText(element, null, parentStyle));
+    const ownStyle = getComputedStyle(element);
     // Az ál-elemek (::before, ::after) tartalma osztályszabályként megy át: inline stílusban nem adható meg.
     for (const pseudo of ["::before", "::after"]) {
       const content = getComputedStyle(element, pseudo).content;
       if (!content || content === "none" || content === "normal") continue;
       const name = "tn-p" + counter.next++;
       clone.setAttribute("class", ((clone.getAttribute("class") ?? "") + " " + name).trim());
-      rules.push("." + name + pseudo + "{" + styleText(element, pseudo) + "}");
+      rules.push("." + name + pseudo + "{" + styleText(element, pseudo, ownStyle) + "}");
     }
     if (element instanceof HTMLTextAreaElement) { clone.textContent = element.value; return clone; }
     for (const child of element.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) clone.appendChild(output.createTextNode(child.nodeValue));
-      else if (child.nodeType === Node.ELEMENT_NODE) { const made = copy(child, output, rules, counter); if (made) clone.appendChild(made); }
+      else if (child.nodeType === Node.ELEMENT_NODE) { const made = copy(child, output, rules, counter, ownStyle); if (made) clone.appendChild(made); }
     }
     return clone;
   }
@@ -165,6 +196,8 @@
     for (const selector of anchors) { const element = find(selector); rects[selector] = element ? rectOf(element) : null; }
     const output = document.implementation.createDocument(xhtml, "div", null), rules = [];
     const root = copy(document.documentElement, output, rules, {next: 0});
+    baselineHost?.remove();
+    baselineHost = null;
     const width = window.innerWidth, height = window.innerHeight;
     // A látott állapot: a nézetablak mérete, a görgetés eltolásával.
     const frame = output.documentElement;

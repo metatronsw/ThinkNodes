@@ -2278,6 +2278,17 @@ p.editor-manager { margin-bottom: 0; }
 .name-dialog-status.is-error { color: #c4321f; }
 :root[data-display="dark"] .name-dialog-status.is-error { color: #ff8a80; }
 .name-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* Javaslatlista a Log szövegmezőihez (Public/mention-suggest.js): a kurzor alatt. */
+.mention-suggest { position: fixed; z-index: 2000; min-width: 180px; max-width: 360px; margin: 0; padding: 4px; list-style: none; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #1c315333; font-size: .92rem; }
+.mention-suggest li { padding: 4px 8px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-suggest li.is-active, .mention-suggest li:hover { background: #4168e922; }
+/* A doboz címkéinek ablaka (Public/tag-dialog.js): a címkék és a javaslatok chipként. */
+.tag-dialog-chips, .tag-dialog-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.tag-dialog-suggestions:empty { display: none; }
+.tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; }
+.tag-chip:hover { border-color: #4168e9; }
+.tag-dialog-chips .tag-chip { background: #4168e91a; }
+.tag-chip-remove { opacity: .6; }
 
 /* Lábléc a verziószámmal (Pages.swift htmlPage; a szerkesztőben nincs). */
 .site-footer { margin: 32px auto 20px; text-align: center; font-size: .75rem; color: var(--muted); letter-spacing: .02em; }
