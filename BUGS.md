@@ -250,7 +250,7 @@ Használati logika, érthetőség:
 + Szemmel nézendő Chrome-ban és Safariban: a LowPerformance mód, a dobozanimációk látványa a letöltött SVG-hez mérten, a kúpos vastag vonal lüktetése.
 
 ### Megtekintő (megszűnik; 2026-11-26)
-* A megtekintőben az animációk SMIL-esek (Safariban ~44–48% üresjáratban), és minden betöltéskor ~122 CSP-hiba („Applying inline style violates…”): a megtekintő megszüntetésével (TODO) megoldódik; addig javítsuk-e.
+* A megtekintőben az animációk SMIL-esek (Safariban ~44–48% üresjáratban), és minden betöltéskor ~122 CSP-hiba („Applying inline style violates…”): a megtekintő átdolgozásakor javítandó (nem szűnik meg, 2026-12-01).
 - A Safaris saját görgetősáv (`attachScrollbars`) a megtekintőben nincs kipróbálva.
 * Előadás: a megtekintő oldal (nincs nagyítás) nem követ.
 

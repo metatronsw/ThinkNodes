@@ -88,8 +88,8 @@ a fájl törölhető (engedéllyel).
   külső címről (Tailwind CDN, Google Fonts) hivatkozott részek nem jelennek meg – a fájlokat a mappába kell másolni.
 - Chromium törlése: a felhasználó feltétele, hogy előbb a külső weboldalak (URL-link) előnézete is megoldható legyen
   böngésző nélkül (TODO.md).
-- A régi megtekintő (viewer.js) megszüntetésének sorrendje (a csak olvasható szerkesztőből hiányzik: exportok menü,
-  napló, a bejelentkezett olvasó kijelölése a többieknek).
+- A régi megtekintő (`?viewer=live`, viewer.js) nem szűnik meg, átdolgozzuk (a felhasználó döntése, 2026-12-01); a terv
+  és a JS nélküli kliensek átirányítása megbeszélendő.
 - E-mail-cím tárolása a fiókhoz (GDPR) vagy csak Google-fiók; ki rögzíthet projektet a főoldalon; felhasználónév-váltás
   (javaslat: megjelenített név a belépési név mellett).
 - Projektimport (.zip) szkript nélkül, méretkorláttal – kell-e.
