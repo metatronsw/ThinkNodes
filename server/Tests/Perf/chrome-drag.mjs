@@ -20,10 +20,16 @@ export async function run(sheet = "p300", query = "") {
     const middle = all.reduce((best, n) => Math.hypot(n.x - area.cx, n.y - area.cy) < Math.hypot(best.x - area.cx, best.y - area.cy) ? n : best);
     await focusNode(chrome, io, middle.id, 1);
     out["drag.zoom"] = +(await js("__perf.view()")).k.toFixed(3);
-    const boxes = await js("__perf.nodes('box', 12)");
+    // A lista vége (a rétegsorrend teteje): az eleje rögzített konténer tartalma lehet, amely nem mozdítható.
+    const boxes = (await js("__perf.nodes('box', 90)")).slice(-12);
     const box = boxes[0];
     if (box) {
+      // Ellenőrzés: a doboz a húzás közben tényleg elmozdult (az út oda-vissza tart; különben a mutatók semmit sem mérnek).
+      await js(`(() => { const g = document.querySelector('[data-node="' + CSS.escape(${JSON.stringify(box.id)}) + '"]'), start = g.getBoundingClientRect();
+        window.__moved = 0; const tick = () => { const r = g.getBoundingClientRect(); __moved = Math.max(__moved, Math.hypot(r.left - start.left, r.top - start.top)); if (!window.__movedStop) requestAnimationFrame(tick); };
+        window.__movedStop = false; requestAnimationFrame(tick); return 1; })()`);
       Object.assign(out, metrics("drag.box", await recorded(chrome, () => io.drag(there(box, 220, 140), 30), {latency: ["pointerdown", "pointerup"]}), {ends: true}));
+      out["drag.box.moved"] = await js("window.__movedStop = true, __moved >= 2");
       await sleep(600);
     } else out["drag.box.skipped"] = "nincs látható doboz 100%-on";
     // Kijelölés megszüntetése, majd téglalapos kijelölés üres pontból.

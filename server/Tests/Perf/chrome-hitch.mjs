@@ -38,7 +38,8 @@ try {
     await js(recorder + "; 1");
     await sleep(5000);
     log("— kör", round, "(friss betöltés, 5 mp nyugalom után)");
-    const boxes = await js("__perf.nodes('box', 8)");
+    // A lista vége (a rétegsorrend teteje): az eleje rögzített konténer tartalma lehet, amely nem mozdítható.
+    const boxes = (await js("__perf.nodes('box', 90)")).slice(-8);
     const box = boxes[0], empty = await js("__perf.emptyPoint()");
     show("első kijelölés", await recorded(() => click(box.x, box.y)), "select", round);
     await sleep(1500);

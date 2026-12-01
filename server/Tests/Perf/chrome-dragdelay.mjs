@@ -2,11 +2,13 @@
 // doboz már elmozdult; mellette a kijelölés megjelenésének késése (a doboz `own-selected` jelzője) kattintásnál.
 // A felhasználó azonnal húz: a lenyomás után 16 ms-onként érkezik egy mozdulat. Csak a ténylegesen elmozdult dobozok
 // számítanak (rögzített konténer tartalma nem mozdítható). `TN_LAG=ms`: mesterséges hálózati késés a foglalás
-// (`/api/presence`) kérésére – így látszik, mennyit vár a húzás a szerverre.
+// (`/api/presence`) kérésére – így látszik, mennyit vár a húzás a szerverre. `TN_HOLD=ms`: ennyi ideig tartja lenyomva
+// a gombot az első mozdulat előtt (emberi húzás: a megfogás és az elindulás között jellemzően 80–200 ms telik el); ilyenkor
+// a késést az első mozdulattól is méri (`moveFromFirst`).
 // Használat: node Tests/Perf/chrome-dragdelay.mjs [LAP] [?query] [darab]
 import {launch, sleep, input, openEditor, isMain} from "./chrome.mjs";
 
-export async function run(sheet = "p300", query = "", count = 6, {lag = Number(process.env.TN_LAG ?? 0), log = () => {}} = {}) {
+export async function run(sheet = "p300", query = "", count = 6, {lag = Number(process.env.TN_LAG ?? 0), hold = Number(process.env.TN_HOLD ?? 0), log = () => {}} = {}) {
   const chrome = await launch();
   const {js, send} = chrome;
   const median = values => { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null; };
@@ -21,12 +23,13 @@ export async function run(sheet = "p300", query = "", count = 6, {lag = Number(p
     // A lapon: a lenyomás ideje és az első képkocka, amelyen a doboz elmozdult / kijelöltnek látszik.
     await js(`window.__delay = {watch(id) {
       const g = document.querySelector('[data-node="' + CSS.escape(id) + '"]'), start = g.getBoundingClientRect();
-      const state = this.state = {press: null, moved: null, selected: null};
+      const state = this.state = {press: null, moved: null, selected: null, first: null};
+      window.addEventListener("pointermove", () => { if (state.press !== null && state.first === null) state.first = performance.now(); }, {capture: true});
       window.addEventListener("pointerdown", () => { state.press = performance.now(); }, {capture: true, once: true});
       const tick = () => {
         if (state.press !== null) {
           const now = g.getBoundingClientRect();
-          if (state.moved === null && Math.hypot(now.left - start.left, now.top - start.top) >= 2) state.moved = performance.now() - state.press;
+          if (state.moved === null && Math.hypot(now.left - start.left, now.top - start.top) >= 2) { state.moved = performance.now() - state.press; state.fromFirst = performance.now() - (state.first ?? state.press); }
           if (state.selected === null && g.classList.contains("own-selected")) state.selected = performance.now() - state.press;
         }
         if (!state.done) requestAnimationFrame(tick);
@@ -34,23 +37,25 @@ export async function run(sheet = "p300", query = "", count = 6, {lag = Number(p
       requestAnimationFrame(tick);
     }}; 1`);
     const boxes = (await js("__perf.nodes('box', 90)")).slice(-(count + 8));
-    const moved = [], selected = [];
+    const moved = [], selected = [], fromFirst = [];
     for (const b of boxes) {
       if (moved.length >= count) break;
       const empty = await js("__perf.emptyPoint()"); await io.click(empty.x, empty.y); await sleep(700);
       await js(`__delay.watch(${JSON.stringify(b.id)}), 1`);
       await io.mouse("mouseMoved", b.x, b.y); await sleep(250);
       await io.mouse("mousePressed", b.x, b.y, 1);
+      if (hold) await sleep(hold);
       for (let i = 1; i <= 16; i++) { await io.mouse("mouseMoved", b.x + 7 * i, b.y + 4 * i, 1); await sleep(16); }
       await sleep(500 + lag);
       const state = await js("__delay.state.done = true, __delay.state");
       for (let i = 15; i >= 0; i--) { await io.mouse("mouseMoved", b.x + 7 * i, b.y + 4 * i, 1); await sleep(16); }
       await sleep(150); await io.mouse("mouseReleased", b.x, b.y, 0); await sleep(900 + lag);
-      if (state.moved !== null) { moved.push(state.moved); if (state.selected !== null) selected.push(state.selected); }
+      if (state.moved !== null) { moved.push(state.moved); fromFirst.push(state.fromFirst); if (state.selected !== null) selected.push(state.selected); }
     }
     const round = value => value === null ? null : Math.round(value);
-    const out = {"dragdelay.move": round(median(moved)), "dragdelay.moveMax": round(Math.max(...moved)), "dragdelay.select": round(median(selected)), "dragdelay.count": moved.length};
+    const out = {"dragdelay.move": round(median(moved)), "dragdelay.moveMax": round(Math.max(...moved)), "dragdelay.select": round(median(selected)), "dragdelay.count": moved.length, "dragdelay.moveFromFirst": round(median(fromFirst))};
     log(`${sheet} ${query}${lag ? " (+" + lag + " ms hálózat)" : ""}: lenyomás → mozduló doboz ${out["dragdelay.move"]} ms (max ${out["dragdelay.moveMax"]}), → kijelöltnek látszik ${out["dragdelay.select"]} ms | ${moved.length} húzás`);
+    if (hold) log(`  (${hold} ms tartás után) első mozdulat → mozduló doboz ${out["dragdelay.moveFromFirst"]} ms`);
     return out;
   } finally { await chrome.close(); }
 }

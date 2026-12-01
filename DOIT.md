@@ -74,8 +74,7 @@ a fájl törölhető (engedéllyel).
 ### 5. Kisebb, önállóan megoldható tételek (TODO.md / BUGS.md `-` jelűek közül a hasznosabbak)
 - A régi („svg”) rajzoló törölve (2026-12-01); hátra a `safari-dom.py` összevető lépéseinek kivezetése
   (TODO.md).
-- A húzás indulása nagy lapon (p1000: ~100 ms): a húzott doboz rétegének „előmelegítése” mérve (PERF.md „A húzás
-  indulása”); a `chrome-drag.mjs` / `chrome-hitch.mjs` ellenőrizze, hogy a doboz tényleg elmozdult.
+- A húzás indulása nagy lapon: részben kész (2026-12-01; animált vonalak; mérőeszközök); a maradék döntésre vár (BUGS.md `*`).
 - Élő weboldal: az átméretezés képkockaidejének mérése; a sorosított oldal méretének csökkentése (BUGS.md).
 - A `.web` ZIP (100 MiB) és a `.thnode` (12 MiB) darabolt, folytatható feltöltése (mint a projektcsomagé).
 - Log: dobozcímkék saját mezője a `prompt()` helyett; `@` / `#` / `@/` javaslatlista új bejegyzésnél.

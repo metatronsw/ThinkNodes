@@ -775,3 +775,30 @@ következő kérésben látszik.
 **Ami maradt:** a főoldal ~1 s ezen az adatmappán – projektkártyánként külön lapszámlálás és `lastEdited` mappabejárás,
 laponként a jogok összeállítása (`context`). Tovább csak tartós gyorsítótárral (mappa + változásszám szerint) csökkenthető.
 
+## A húzás indulása nagy lapon, 2. kör – 2026-12-01 (p1000, Chrome)
+
+Tájékoztató próbák (`chrome-dragdelay.mjs`, `chrome-dragstart.mjs`, egy futás; nem hiteles mérés). Új: `TN_HOLD=ms` – a gomb
+ennyi ideig lenyomva az első mozdulat előtt (emberi húzás), és mellette az első mozdulattól mért késés.
+
+| | lenyomás → mozduló doboz | 150 ms tartás után: első mozdulat → mozduló doboz |
+|---|---:|---:|
+| előtte | 107 ms | 84 ms |
+| a pöttyös javítás után | 98 ms | 80 ms |
+
+**Talált ok és javítás:** a vonal rajza a közös `gesture.moved` állapotot olvasta (7. szabály): az első mozdulatnál a lap
+**minden** animált vonala újrarajzolódott, és a 38 futó pötty kikerült a DOM-ból (újrarétegezés). Most csak a mozgó vonal
+(`edgeUi.moving`) animációja áll meg.
+
+**Kizárásos próbák (nem segítettek vagy keveset):** a húzott doboz rétegének előmelegítése (`will-change` a lenyomás utáni
+második képkockában; az első mozdulat újrarétegezése megmaradt, és minden kattintás kapott volna egy plusz rétegezést –
+elvetve), a transzform-animáció előre létrehozása (rosszabb), a `data-moving` / `data-lifted` jelző, a húzás-kurzor pajzs,
+az animációk szüneteltetése, a konténer-célpontok jelzése (~10 ms), a vonalak újraszámolása.
+
+**Ami maradt (a DOM-változások naplója szerint, az első mozdulatnál):** a húzott dobozhoz kötött vonalak átkerülnek a
+mozgó vonalak rétegébe (új SVG), a vonalvég-fogantyúik és a doboz sarokfogója kikerül. Mindegyik szerkezeti változás, a
+Chrome-ban a teljes lap újrarétegezése (p1000, teljes nézet: ~35–40 ms). Ezek együttes kiiktatása kísérletben 80 → ~65 ms;
+mindegyik látható viselkedést érint (a vonal felirata, a fogantyúk), ezért döntésre vár (BUGS.md).
+
+**Eszközjavítás:** a `chrome-drag.mjs` és a `chrome-hitch.mjs` a dobozlista végéről választ (az eleje rögzített konténer
+tartalma lehet), és a `chrome-drag.mjs` ellenőrzi, hogy a doboz a húzás közben elmozdult (`drag.box.moved`).
+

@@ -6838,9 +6838,11 @@ createApp({
       const gap = label?.clip && !lean;
       const clipPath = gap ? "url(#" + clipId + ")" : undefined;
       const mine = ui.mine;
-      // Húzás közben (doboz, végpont, csoport, átméretezés) a vonal animációja szünetel: a futó animáció (pötty, lüktető
-      // nyíl) Safariban a régi helyén maradt és megállt. Csak az animált vonal figyeli a húzást.
-      const still = !!edge.animated && !!gesture.value?.moved;
+      // Húzás közben a mozgó vonal (húzott dobozhoz kötött, vagy a végét húzzák) animációja szünetel: a futó animáció
+      // (pötty, lüktető nyíl) Safariban a régi helyén maradt és megállt. A többi animált vonal fut tovább: korábban a közös
+      // `gesture` olvasása miatt az első mozdulatnál a lap minden animált vonala újrarajzolódott, a pöttyük kikerült a
+      // DOM-ból, és ez a Chrome-ban a teljes lap újrarétegezése volt (p1000: 38 pötty; PERF.md 7. és 10. szabály).
+      const still = !!edge.animated && ui.moving;
       const animatedArrows = !still && edge.animated && edge.appearance === "thick";
       // Saját kijelölés: világosabb és vastagabb vonal; más felhasználó kijelölése: az ő színű glow.
       const local = mine || ui.local;
