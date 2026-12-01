@@ -5,7 +5,6 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Oldaltérkép (server/docs/sitemap-plan.md)
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
-- 2. lépés: csak olvasható szerkesztő – a publikus projektet a vendég megnyithassa a szerkesztőben, de ne módosíthassa (ma a vendég publikus projektben szerkeszthet is: `accessLocked`). Szerver: az `editable`-ből kikerül a vendég, a `/edit/…` olvasási joggal is megnyílik; kliens: `readOnly` mód az `editor.js`-ben. Döntés (2026-12-01): jóváhagyva – a vendég publikus projektben csak olvas (nem szerkeszt, nem tölt fel, nem hoz létre lapot).
 - 3. lépés: a feltöltés és a fájlkezelés (ma a `?list` mappalistán) kerüljön az oldaltérkép beállításaiba; utána a régi mappalista, a régi lapoldal és a `sheet-view.js` megszüntethető (törlés engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
@@ -115,7 +114,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # HÁTTEREK ÉS MEGJELENÍTÉS
 
 - Könyvtárra bontott témák: `Public/themes/<Név>/theme.json`, mellette a téma képei és hangjai (most a képek `Public/themes/<Téma>.<név>.webp` néven a JSON mellett állnak). Utána témánkénti hang (pl. `sounds.ping`). Érinti: betöltő (Theme.swift `Themes.catalog`), editor.js `textureURL`, a témák áthelyezése, tesztek (gestures.mjs, test.sh), themes.md / séma.
-* A megtekintő megszűnik: a vendégeknek és a csak olvasási joggal rendelkezőknek a szerkesztő csak olvasható módja kell (exportok, előadás követése, csevegés, napló, élő kijelölések). Utána a viewer.js, a passivePage és a megtekintő-specifikus szerveroldali rajzolás törölhető. Megbeszélendő a sorrend és a terjedelem.
+* A megtekintő megszűnik: a csak olvasható szerkesztő elkészült (2026-12-01); hiányzik még belőle az exportok menüje, a napló, és a bejelentkezett olvasó kijelölése nem látszik a többieknek. Utána a viewer.js, a passivePage és a megtekintő-specifikus szerveroldali rajzolás törölhető. Megbeszélendő a sorrend és a terjedelem.
 
 
 # ÚJ DOBOZ SZÍNE

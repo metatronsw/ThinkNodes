@@ -5,6 +5,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Csak olvasható szerkesztő (2026-12-01)
+- Vendégként csak Chrome-ban, géppel ellenőrizve (`picsa`): kijelölés, húzás, dupla kattintás, Delete, jobb klikk, a „Csak olvasható” jelzés, az Előadás gomb hiánya; a revízió nem változott, konzolhiba nem volt. Nincs kipróbálva: táblázat / CSV és szövegfájl görgetése, előnézetes doboz linkjének követése, keresés, előadás követése, lézer.
++ Safariban, érintőképernyőn és valódi vendégként (másik böngészőben, belépés nélkül) szemmel nézendő a csak olvasható szerkesztő.
+- Zárolt lapot (Szerkesztés zárolása) a nem tulajdonos tag is a csak olvasható szerkesztőben kapja (eddig az oldaltérképre került); bejelentkezett olvasóként a „view-select” (más szemében látszó kijelölés) nem megy ki, a kijelölés csak helyi.
+- Olvasóként az üres vászonra adott dupla kattintás a böngésző szövegkijelölését teheti a közeli feliratra (pl. a jobb alsó „Vendég” gombra); csak látvány.
+
 ### Swift-átnézés (2026-12-01)
 - A főoldal minden projektkártyájához a `lastEdited` a projekt teljes mappafáját bejárja (zár nélkül, fájlonként időlekérdezéssel); sok projektnél és nagy projektnél a főoldal készítési ideje nincs megmérve, gyorsítótár kellhet.
 - Az oldaltérkép-jelenlét (`/api/sitemap-presence`) vendégként belépés és CSRF nélkül is jelentkezhet (publikus projektben); projektenként legfeljebb 200 lapfül számít, így a vendégszám felfújható, de a memória nem.
@@ -122,9 +128,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Lap nélküli projekt ZIP-exportja elkészül, de nem importálható (a gyökérben lap kell); a mappakártya „Elrejtés” parancsa hatástalan.
 - A mappaműveletek és a feltöltés joga a mappa főlapjáé: ha a főlap zárolt (laponkénti zárolás), a nem tulajdonos szerkesztő a mappa fájljait sem kezelheti.
 - Teljesítmény: a lap feloldása (`sheetPath`, minden API-kérés, a jelenlét lekérdezése is) mappabejárással és fájlonkénti időlekérdezéssel jár; a `projectSheetsLocked` laponként újra bejárja a mappát (használatkeresés, lomtár). Nagy projektnél mérendő, kell-e gyorsítótár.
-- Biztonság: publikus projektben a vendég (belépés nélkül is) szerkeszthet, így a streamelt feltöltéssel 4 GiB-os fájlokat is feltölthet, darabszám-korlát nélkül. Döntés (2026-12-01): a vendég csak olvas – az oldaltérkép 2. lépésével (TODO) megszűnik.
 * A közvetlen címen a PDF elkülönítés (sandbox CSP) nélkül nyílik meg, mert különben a böngésző nem mutatja; a PDF-be ágyazott szkript a böngésző PDF-nézőjében fut, nem a webcímen. Elfogadható-e?
-- A lap nélküli gyökérmappában (publikus projekt) belépés nélküli vendég is létrehozhat lapot (a `/api/subworksheet` az első lapot hozza létre); az oldaltérkép 2. lépésével (vendég csak olvas) megszűnik.
 
 ### Rendszeraudit (2026-11-28)
 + A chat olvasottsági kulcsa projektenkénti lett: frissítés után egyszer olvasatlannak látszhatnak a projekt csevegésének üzenetei – szemmel nézendő, zavaró-e.

@@ -179,7 +179,8 @@ import VaporTesting
     }
 }
 
-@Test func publicGuestCanEditWithoutProjectManagement() async throws {
+/// Publikus projektben a vendég olvas, de nem ír: sem mentés, sem új lap (docs/sitemap-plan.md 6/2).
+@Test func publicGuestReadsButCannotEdit() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-guest-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorksheetStore(root: root)
@@ -192,13 +193,13 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         let page = try await get(browser, "/edit/" + folder.url)
-        #expect(page.status == .ok)
+        #expect(page.status == .ok && page.body.string.contains("data-readonly=\"true\""))
         let session = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf]
         var edited = draft
         edited.title = "Vendég szerkesztése"
-        #expect(try await save(browser, path: folder.url, worksheet: edited, session: session).status == .ok)
-        #expect(try await browser.sendRequest(.POST, "/api/subworksheet/" + folder.url + "/new-page", headers: headers).status == .ok)
+        #expect(try await save(browser, path: folder.url, worksheet: edited, session: session).status == .forbidden)
+        #expect(try await browser.sendRequest(.POST, "/api/subworksheet/" + folder.url + "/new-page", headers: headers).status == .forbidden)
         #expect(try await browser.sendRequest(.POST, "/api/subworksheet/new-project", headers: headers).status == .unauthorized)
         #expect(try await remove(browser, path: project.url, session: session).status == .unauthorized)
 
@@ -416,5 +417,52 @@ import VaporTesting
         #expect(renamed.status == .ok && renamed.body.string.contains("uj_lap"))
         let links = Dictionary(uniqueKeysWithValues: try store.load(project, user: admin).nodes.map { ($0.id, $0.link?.target ?? "") })
         #expect(links == ["rel": "uj_lap", "abs": "/proj/uj_lap", "folder": "/proj"])
+    }
+}
+
+/// Oldaltérkép 2. lépés (docs/sitemap-plan.md 6/2): publikus projektben a vendég a szerkesztőt csak olvasható módban kapja,
+/// és a mentése elutasítódik; a tag szerkeszt.
+@Test func guestsOpenPublicSheetsReadOnly() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-readonly-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let password = UUID().uuidString
+    let hash = try Bcrypt.hash(password, cost: 4)
+    try store.setUser(name: "admin", role: .admin, passwordHash: hash)
+    try store.setUser(name: "member", role: .editor, passwordHash: hash)
+    let admin = try #require(try store.user(named: "admin"))
+    let project = try WorksheetPath(["nyilt"])
+    var sheet = try store.open(project, user: admin)
+    sheet.nodes = [Idea(id: "a", text: "Doboz", position: Point(x: 0, y: 0))]
+    sheet = try store.update(project, worksheet: sheet, user: admin)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: "member"), user: admin, unlocks: [])
+    _ = try store.open(try WorksheetPath(["zart"]), user: admin)
+
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        // Vendég: a szerkesztő megnyílik, csak olvashatóan.
+        let page = try await get(browser, "/edit/nyilt")
+        #expect(page.status == .ok)
+        #expect(page.body.string.contains("data-readonly=\"true\""))
+        // A lap címe is a szerkesztőbe visz (nem az oldaltérképre).
+        let address = try await get(browser, "/nyilt/nyilt")
+        #expect(address.status == .seeOther || address.status == .found)
+        #expect(address.headers.first(name: .location)?.hasPrefix("/edit/nyilt") == true)
+        // A vendég mentése elutasítódik.
+        let guest = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
+        var changed = sheet
+        changed.nodes[0].text = "Vendég írta"
+        let saved = try await save(browser, path: project.url, worksheet: changed, session: guest)
+        #expect(saved.status == .forbidden)
+        #expect(try store.load(project, user: admin).nodes.first?.text == "Doboz")
+        // Nem publikus projekt vendégként: belépés kell.
+        let closed = try await get(browser, "/edit/zart")
+        #expect(closed.headers.first(name: .location)?.hasPrefix("/login") == true)
+        // A tag szerkeszti.
+        let member = try await login(browser, name: "member", password: password, path: project.url)
+        let memberPage = try await get(browser, "/edit/nyilt", headers: ["Cookie": member.cookie])
+        #expect(memberPage.body.string.contains("data-readonly=\"false\""))
+        #expect(try await save(browser, path: project.url, worksheet: changed, session: member).status == .ok)
     }
 }

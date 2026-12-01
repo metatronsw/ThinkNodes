@@ -40,7 +40,7 @@ szerkesztőben), a bezárás (×) a mappa oldaltérképe ezzel a lappal. A linkt
 |---|---|
 | `/<mappa…>` (létező könyvtár) | A mappa oldaltérképe; jobb oldalon a mappa főlapja |
 | `/<mappa…>?sheet=<lapnév>`, `?sheet=<almappa>/<lapnév>` | Ugyanaz, jobb oldalon a megnevezett lap (a mappa vagy a részfa egy lapja) |
-| `/<mappa…>/<lapnév>` (létező lap) | Szerkesztő: átirányítás `/edit/<mappa…>/<lapnév>`-re. Aki nem szerkesztheti (amíg nincs csak olvasható szerkesztő): `/<mappa…>?sheet=<lapnév>` |
+| `/<mappa…>/<lapnév>` (létező lap) | Szerkesztő: átirányítás `/edit/<mappa…>/<lapnév>`-re. Aki nem szerkesztheti, a csak olvasható szerkesztőt kapja (`data-readonly`) |
 | `/<mappa…>/<fájl>` | A mappa fájlja (változatlan, `docs/files-plan.md`) |
 | `/view-frame/<mappa…>/<lapnév>` | A megtekintő keret dokumentuma (lásd 4. pont) |
 | `…?list` | A régi mappalista (feltöltés, fájlkezelés) – megmarad, a beállításokból érhető el |
@@ -105,8 +105,8 @@ Beállítások
 
 1. **Mappaoldal** (kész): `folderTree` a tárolóban, `sitemapPage`, a címek átállítása, a megtekintő keret, a kép `ETag`-je,
    `sitemap.js` (frissítés szkripttel), stílus (`app.css` „Oldaltérkép”), tesztek.
-2. **Csak olvasható szerkesztő** (terv): ma a publikus projektet a vendég *szerkesztheti* is (`accessLocked`: `editable` =
-   admin, tag, vagy vendég publikus projektben). Az új szabály: vendég publikus projektben **olvas**, nem ír.
+2. **Csak olvasható szerkesztő** (kész, 2026-12-01): korábban a publikus projektet a vendég *szerkeszthette* is (`accessLocked`:
+   `editable` = admin, tag, vagy vendég publikus projektben). Az új szabály: vendég publikus projektben **olvas**, nem ír.
    - Szerver: az `editable`-ből kikerül a vendég; a `/edit/…` olvasási joggal is megnyílik (`data-readonly`); a mentés, a
      feltöltés és a többi író végpont már ma is `editable`-t kér. A közös szerkesztés csatornája olvasóként: jelenlét igen,
      módosítás nem.

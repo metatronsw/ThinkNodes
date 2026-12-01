@@ -987,6 +987,11 @@ img.passive-preview { object-fit: contain; }
 .header-open input { width:clamp(8rem,18vw,19rem); }
 .worksheet-history, .worksheet-close { position:absolute; top:8px; z-index:5; }
 .worksheet-history { right:58px; }
+/* Csak olvasható szerkesztő (vendég publikus projektben, zárolt lap): a visszavonás helyén a jelzés. */
+.worksheet-readonly { display:inline-flex; align-items:center; gap:6px; padding:0 10px; min-height:32px; border-radius:999px;
+  font-size:.85rem; font-weight:600; color:var(--muted, #667); background:color-mix(in srgb, currentColor 8%, transparent); white-space:nowrap; }
+.worksheet-readonly svg { width:15px; height:15px; }
+.editor-root .worksheet-nav > .worksheet-readonly { position:static; flex:none; pointer-events:auto; }
 .worksheet-close { left:58px; }
 body:has(#worksheet-view) .worksheet-nav { display:flex; }
 body:has(#worksheet-view) .worksheet-nav .header-left { flex:1; min-width:0; }

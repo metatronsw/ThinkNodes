@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-01 – Csak olvasható szerkesztő
+
+- **A vendég publikus projektben csak olvas**: nem szerkeszthet, nem tölthet fel fájlt és nem hozhat létre lapot (eddig mindezt megtehette). Szerkeszteni az admin és a projekt tagjai tudnak.
+- A szerkesztő mindenkinek megnyílik, aki a lapot olvashatja; aki nem szerkesztheti (vendég, zárolt lapnál a nem tulajdonos tag), **csak olvasható módban** kapja: pásztázás, nagyítás, kijelölés, keresés, linkek, előadás követése és csevegés, módosítás nélkül. A fejlécben „Csak olvasható” jelzés áll. Eddig ilyenkor az oldaltérkép nyílt meg.
+
 ## 2026-12-01 – Átnevezés: laplinkek és említések
 
 - Munkalap átnevezésekor a rá mutató laplinkek (dobozok linkje) az új nevet kapják, mint a mappa átnevezésénél.

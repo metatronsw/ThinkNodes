@@ -25,9 +25,12 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
     let name = try store.storeAttachment(Data("melléklet".utf8), named: "jegyzet.txt", at: project, user: admin, unlocks: [])
 
-    // Belépés nélküli webhely: a publikus projekt vendégként szerkeszthető, a fájl publikussá tehető.
-    #expect(try store.access(project, sheet: sheet, user: nil).editable)
-    try store.setFilePublic(name, publicAccess: true, in: project, user: nil, unlocks: [])
+    // Belépés nélküli webhely: a publikus projekt vendégként olvasható, de nem szerkeszthető (docs/sitemap-plan.md 6/2),
+    // a fájl publikussá tétele sem megy.
+    let guestAccess = try store.access(project, sheet: sheet, user: nil)
+    #expect(guestAccess.readable && !guestAccess.editable)
+    #expect(throws: Abort.self) { try store.setFilePublic(name, publicAccess: true, in: project, user: nil, unlocks: []) }
+    try store.setFilePublic(name, publicAccess: true, in: project, user: admin, unlocks: [])
 
     try store.setSettings(SiteSettings(requireLogin: true))
     let access = try store.access(project, sheet: sheet, user: nil)

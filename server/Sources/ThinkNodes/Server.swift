@@ -658,10 +658,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             }
             return "<nav class=\"sheet-nav\" aria-label=\"Lapok a mappában\">" + (siblings.count > 2 ? arrow(-1, "left", "Előző lap") : "") + arrow(1, "right", "Következő lap") + "</nav>"
         }()
-        // A lap oldaltérképes nézete: ide kerül, aki a lapot olvashatja, de nem szerkesztheti (a csak olvasható szerkesztőig:
-        // docs/sitemap-plan.md 6/2), és ide mutat a szkript nélküli látogató linkje.
+        // A lap oldaltérképes nézete: ide mutat a szkript nélküli látogató linkje és a bezárás.
         let viewAddress = "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)
-        guard access.editable else { return redirect(viewAddress) }
+        // Aki olvashatja, de nem szerkesztheti (vendég publikus projektben, zárolt lap): csak olvasható szerkesztő
+        // (docs/sitemap-plan.md 6/2; `data-readonly`). Az író végpontok a szerveren is szerkesztési jogot kérnek.
+        let readOnly = !access.editable
         // Fejléc: a „Fel” a szülőmappába visz, csak almappában; a „Vissza” csak akkor, ha nem a lap mappájának
         // oldaltérképéről (és nem kívülről / közvetlenül) nyitották – különben ugyanoda vinne, mint a bezárás (X).
         let upAddress = path.parts.count > 1 ? "/edit/" + path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") : nil
@@ -674,6 +675,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let csrf = token(req)
         // Nagy szövegfájl külön ablakos szerkesztője (docs/node-types.md, text típus 5. pont): `?text=<doboz>`.
         if let nodeID = req.query[String.self, at: "text"] {
+            guard !readOnly else { return redirect("/edit/" + path.url) }
             guard validSlug(nodeID), let node = worksheet.nodes.first(where: { $0.id == nodeID }), let file = node.file,
                   node.isTextFile, node.type != "table", !file.isCommon else {
                 return missingPage(identity, updates: live.pages.subscribe(.index))
@@ -698,7 +700,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
             \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, up: upAddress, labels: labels, here: viewAddress, showBack: showBack))
-            <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)">
+            <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)" data-readonly="\(readOnly)">
               <p class="canvas-status editor-loading" role="status">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(viewAddress))">Megtekintés</a></noscript>
             </main></div>
