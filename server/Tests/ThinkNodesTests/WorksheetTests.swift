@@ -185,7 +185,7 @@ import VaporTesting
         #expect(preview.status == .ok && preview.body.string.contains("<svg"))
         #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.svg").path))
         // A lap bélyegképe: fix méretű (16 : 10) .webp (PreviewRaster); eszköz nélkül SVG jön helyette.
-        let raster = try await get(browser, "/api/thumbnail/" + path + "/terv")
+        let raster = try await thumbnailWhenReady(browser, path + "/terv")
         #expect(raster.status == .ok)
         if PreviewRaster.available {
             #expect(raster.headers.contentType?.description == "image/webp")

@@ -5,7 +5,7 @@ import {playPingSound} from "./ping.js?v=4";
 // (`/api/chat/<projekt>`), az új és törölt üzenetek a WebSocketen (`{chat: …}`). `path`: a lap címe, ennek első szegmense
 // a projekt. Eszköztár gomb olvasatlan-számlálóval; a panel a vászon jobb alsó részén.
 // Enter: küldés, Shift+Enter: új sor. Aki megemlít (@név), annál az üzenet kiemelt, és hangjelzés szól.
-// Logba küldés (docs/THINKTRACK.md, „Csevegésből”): meglévő üzenetek kijelölése (fejléc „Logba” gombja vagy az üzenet
+// Logba küldés („Csevegésből”): meglévő üzenetek kijelölése (fejléc „Logba” gombja vagy az üzenet
 // „→ Log” művelete), majd egy kis ablakban új ticket (típus, szerkeszthető cím) vagy hozzászólás egy meglévő tickethez.
 // A szövegbe az eredeti szerzők és időpontok kerülnek, idézetként.
 // `account`: a bejelentkezett fiók neve – az olvasottság fiókonként tárolódik (közös böngészőprofilban az egyik fiók

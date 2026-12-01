@@ -480,6 +480,9 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "admin", password: password, path: "proj")
+        // Az élő-e figyelés (`HEAD /`) a főoldal elkészítése nélkül válaszol.
+        let head = try await browser.sendRequest(.HEAD, "/")
+        #expect(head.status == .ok && head.body.readableBytes == 0)
         let home = try await get(browser, "/", headers: ["Cookie": session.cookie]).body.string
         #expect(home.contains("action=\"/api/create-form\"") && home.contains("import-package\" hidden"))
         let csrf = try attribute("data-csrf=\"", in: try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string)
@@ -532,4 +535,25 @@ import VaporTesting
         let short = try await post("/api/package/export-form/proj", Export(scope: "tree", external: "keep", password: "rovid", again: "rovid", csrf: csrf))
         #expect(short.headers.first(name: .location)?.contains("package=error") == true)
     }
+}
+
+/// A főoldal lapszáma beolvasás nélkül (`childSheetCount`) ugyanannyi, mint a lapok listája (rejtett lap, almappák,
+/// vendég és kezelő szemével).
+@Test func childSheetCountMatchesTheRecursiveList() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-count-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let admin = User(name: "admin", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: admin)
+    for name in ["egy", "ketto"] { _ = try store.open(WorksheetPath(folder: ["proj"], sheet: name, main: false), user: admin, createOnly: true) }
+    _ = try store.open(try WorksheetPath(["proj", "al"]), user: admin)
+    _ = try store.open(WorksheetPath(folder: ["proj", "al"], sheet: "harom", main: false), user: admin, createOnly: true)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+    _ = try store.manage(try store.sheetPath(["proj", "ketto"]), operation: DocumentAction(scope: "sheet", action: "hide", value: nil), user: admin, unlocks: [])
+    for user in [admin, nil] as [User?] {
+        let listed = try store.list(user: user, childrenOf: project, recursive: true, unlocks: []).count
+        #expect(try store.childSheetCount(project, user: user) == listed)
+    }
+    #expect(try store.childSheetCount(project, user: admin) == 3)
 }

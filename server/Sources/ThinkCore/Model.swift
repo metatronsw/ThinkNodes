@@ -611,6 +611,38 @@ package final class WorksheetStore: @unchecked Sendable {
     /// létrehozó a rejtett projekteket is kapja):
     /// - `parent` nélkül: minden lap (`rootsOnly`: csak a projektek főlapja);
     /// - `parent`-tel: a lap mappájának többi lapja és az almappák főlapja (`recursive`: az almappák minden lapja).
+    /// Mint a `list(user:childrenOf:recursive: true)` darabszáma, de a lapfájlok beolvasása nélkül (a főoldal kártyáinak
+    /// lapszámához): csak a nevek és a jogok számítanak. Nagy projektnél a beolvasás és a JSON-értelmezés volt a főoldal
+    /// készítési idejének nagy része (2026-12-01).
+    package func childSheetCount(_ parent: WorksheetPath, user: User?, unlocks: Set<String> = []) throws -> Int {
+        try lock.withLock {
+            var count = 0
+            func add(_ folder: [String], _ names: [String]) {
+                for name in names {
+                    guard let path = try? namedSheetLocked(folder, name), let ctx = try? context(path),
+                          accessLocked(ctx, user: user, unlocks: unlocks).listed else { continue }
+                    count += 1
+                }
+            }
+            func visit(_ directory: URL, _ parts: [String]) throws {
+                let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+                for entry in try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) {
+                    let info = try entry.resourceValues(forKeys: keys)
+                    guard info.isDirectory == true, info.isSymbolicLink != true, entry.pathExtension != "web",
+                          let folder = try? WorksheetPath(parts + [entry.lastPathComponent]), let ctx = try? context(folder) else { continue }
+                    add(folder.parts, sheetNamesLocked(folder.parts))
+                    if accessLocked(ctx, user: user, unlocks: unlocks).readable { try visit(entry, folder.parts) }
+                }
+            }
+            let ctx = try context(parent)
+            try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
+            let own = try sheetName(parent)
+            add(parent.parts, sheetNamesLocked(parent.parts).filter { $0 != own })
+            try visit(ctx.directory, parent.parts)
+            return count
+        }
+    }
+
     package func list(user: User?, childrenOf parent: WorksheetPath? = nil, rootsOnly: Bool = false, recursive: Bool = false, unlocks: Set<String> = []) throws -> [(path: WorksheetPath, worksheet: Worksheet)] {
         try lock.withLock {
             var result: [(path: WorksheetPath, worksheet: Worksheet)] = []
@@ -1270,6 +1302,54 @@ package final class WorksheetStore: @unchecked Sendable {
         if pendingThumbs.withLock({ $0[path.url] != nil }) { return target }
         PreviewRaster.refresh(source: source, to: target)
         return target
+    }
+
+    /// A bélyegkép kérésének eredménye (a kérést nem tartja fel a készítés): kész (esetleg elavult – ilyenkor az új a
+    /// háttérben készül), készül (a háttérsorban; a hívó helyettesítő képet ad, és az elkészülte után a `thumbnailMade`
+    /// figyelő ébreszti a lapot mutató oldalakat), vagy nincs (nincs eszköz / nem sikerült: a hívó az előnézetet adja).
+    package enum ThumbnailState { case ready(URL), pending, unavailable }
+
+    /// Mint a `thumbnail`, de várakozás nélkül: a hiányzó bélyegkép a háttérsorban (`thumbnailQueue`, egyszerre legfeljebb
+    /// kettő) készül, így sok egyszerre kért kártya sem foglalja le a szerver munkaszálait (PERF.md, 2026-12-01).
+    package func thumbnailState(_ path: WorksheetPath, user: User?, unlocks: Set<String> = [], mode: String? = nil) throws -> ThumbnailState {
+        guard PreviewRaster.available else { return .unavailable }
+        let (sheetFile, preview, target) = try lock.withLock { () throws -> (URL, URL, URL) in
+            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            try authorize(accessLocked(context(path), user: user, unlocks: unlocks), user: user)
+            let url = try worksheetURL(path)
+            let target = thumbnailFile(url, path: path, mode: mode)
+            try rejectLink(target)
+            return (url, previewCache(url, path: path, mode: mode, ext: "svg"), target)
+        }
+        let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        if let made = date(target) {
+            let fresh = date(preview).map { made > $0 } ?? false && date(sheetFile).map { made > $0 } ?? false && made > Themes.renderEpoch
+            if !fresh && !pendingThumbs.withLock({ $0[path.url] != nil }) { queueThumbnail(path, sheetFile: sheetFile, target: target, mode: mode) }
+            return .ready(target)
+        }
+        if thumbFailed(target) { return .unavailable }
+        queueThumbnail(path, sheetFile: sheetFile, target: target, mode: mode)
+        return .pending
+    }
+
+    /// A háttérben készülő bélyegképek sora (a már sorban lévő cél nem kerül be újra).
+    private static let thumbnailQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "ThinkNodes.thumbnails"
+        queue.maxConcurrentOperationCount = 2
+        queue.qualityOfService = .utility
+        return queue
+    }()
+    private static let queuedThumbs = Locked<Set<String>>([])
+
+    private func queueThumbnail(_ path: WorksheetPath, sheetFile: URL, target: URL, mode: String?) {
+        guard Self.queuedThumbs.withLock({ $0.insert(target.path).inserted }) else { return }
+        Self.thumbnailQueue.addOperation { [weak self] in
+            defer { _ = Self.queuedThumbs.withLock { $0.remove(target.path) } }
+            guard let self else { return }
+            self.makeThumbnail(LinkThumb(href: "", target: path, sheetFile: sheetFile, thumb: target), mode: mode, links: true)
+            if self.files.fileExists(atPath: target.path) { self.thumbnailMade?(path) }
+        }
     }
 
     // MARK: A projekt saját képe
@@ -3091,7 +3171,7 @@ package final class WorksheetStore: @unchecked Sendable {
         return try cached(settingsFile, in: &settingsCache) { try JSONDecoder().decode(SiteSettings.self, from: $0) }
     }
 
-    // MARK: Memóriabeli gyorsítótár (docs/PLAN.md A1)
+    // MARK: Memóriabeli gyorsítótár
     // A munkalapok, a mappánkénti házirendek és a webhely-beállítások dekódolt (és validált) példánya a fájl
     // módosítási ideje és mérete szerint érvényes. Az adatkönyvtárat egyelőre csak a szerver írja; ha kézzel
     // módosul, a megváltozott időbélyeg miatt újraolvasódik. A tárolón keresztüli írás azonnal érvényteleníti.

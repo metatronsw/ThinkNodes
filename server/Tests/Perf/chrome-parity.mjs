@@ -131,7 +131,7 @@ function places(a, b, moving = false, slack = 1.5) {
   const out = [], ids = Object.keys(a.nodes).filter(id => b.nodes[id]), only = [...Object.keys(a.nodes).filter(id => !b.nodes[id]), ...Object.keys(b.nodes).filter(id => !a.nodes[id])];
   const off = ids.filter(id => [0, 1, 2, 3].some(k => Math.abs(a.nodes[id][k] - b.nodes[id][k]) > slack));
   const hits = ids.filter(id => a.nodes[id][4] !== b.nodes[id][4]);
-  // Húzás közben az új rajzolónál a mozgó vonal találati sávja a mozdulat végéig a régi helyén marad (docs/PERF.md): ott
+  // Húzás közben az új rajzolónál a mozgó vonal találati sávja a mozdulat végéig a régi helyén marad (PERF.md): ott
   // a vonalak közepe nem vethető össze.
   const edges = moving ? [] : Object.keys(a.edges).filter(id => b.edges[id]);
   const edgeOff = edges.filter(id => Math.abs(a.edges[id][0] - b.edges[id][0]) > 3 || Math.abs(a.edges[id][1] - b.edges[id][1]) > 3);

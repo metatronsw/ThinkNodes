@@ -369,7 +369,23 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     let live = Collaboration(store: store)
     // Az időzítve elkészült bélyegkép után a lapot mutató oldalak (főoldal, oldaltérkép) újra lekérik a kártyákat.
     let pages = live.pages
-    store.thumbnailMade = { path in pages.publish(.content, at: path) }
+    // Sok egyszerre elkészülő kép (pl. a főoldal első betöltése) egy frissítésbe vonva: 1,5 mp csend után.
+    let madeThumbs = Locked<(paths: [String: WorksheetPath], scheduled: Bool)>(([:], false))
+    store.thumbnailMade = { path in
+        let schedule = madeThumbs.withLock { state -> Bool in
+            state.paths[path.url] = path
+            defer { state.scheduled = true }
+            return !state.scheduled
+        }
+        guard schedule else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.5) {
+            let paths = madeThumbs.withLock { state -> [WorksheetPath] in
+                defer { state = ([:], false) }
+                return Array(state.paths.values)
+            }
+            for path in paths { pages.publish(.content, at: path) }
+        }
+    }
     let textFileSaves = KeyedLocks()
     let assets = application.directory.publicDirectory
     let themeJSON = String(decoding: (try? JSONEncoder().encode(Themes.catalog)) ?? Data(), as: UTF8.self)
@@ -396,7 +412,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     application.routes.defaultMaxBodySize = "16mb"
 
     app.get("health") { _ in "ok" }
-    // Napló (ThinkTrack, docs/THINKTRACK.md): oldal, API és élő értesítés (TrackRoutes.swift).
+    // Napló (ThinkTrack): oldal, API és élő értesítés (TrackRoutes.swift).
     let track = TrackLive(store: store)
     // Leálláskor a hosszú lekérdezések és az élő kapcsolatok elengednek, mielőtt a HTTP-szerver leáll (a Vapor az
     // életciklus-kezelőket a szerver leállítása előtt hívja).
@@ -571,6 +587,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return redirect("/")
     }
 
+    // `HEAD /` (élő-e figyelés: a fejlesztői előnézet, egy monitor): azonnal válaszol, a főoldalt nem készíti el. Enélkül
+    // a GET kezelője futna, és sok projektnél a másodpercenkénti figyelés is lefoglalná a szervert (2026-12-01).
+    app.on(.HEAD) { _ -> Response in
+        Response(status: .ok, headers: ["Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"])
+    }
     app.get { req async throws -> Response in
         let identity = try session(req, store: store)
         if try await req.application.threadPool.runIfActive({ try store.settings().requireLogin }) && identity.user == nil { return redirect("/login") }
@@ -579,7 +600,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             try store.list(user: identity.user, rootsOnly: true, unlocks: identity.unlocks).map { item -> ProjectCard in
                 let access = try store.access(item.path, sheet: item.worksheet, user: identity.user, unlocks: identity.unlocks)
                 return ProjectCard(path: item.path, worksheet: item.worksheet, access: access, edited: store.lastEdited(project: item.path.parts[0]), picture: store.projectPictureDate(item.path.parts[0]), thumbnail: store.thumbnailStamp(item.path),
-                                   count: access.readable ? try store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count : 0,
+                                   count: access.readable ? try store.childSheetCount(item.path, user: identity.user, unlocks: identity.unlocks) : 0,
                                    title: store.folderTitles([item.path.parts[0]]).first.flatMap { $0 == item.path.parts[0] ? nil : $0 } ?? item.worksheet.title)
             }
         }
@@ -587,7 +608,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let folders = try await req.application.threadPool.runIfActive {
             store.sheetlessProjects(user: identity.user, unlocks: identity.unlocks).map { item in
                 (path: item.path, access: item.access,
-                 count: item.access.readable ? (try? store.list(user: identity.user, childrenOf: item.path, recursive: true, unlocks: identity.unlocks).count) ?? 0 : 0)
+                 count: item.access.readable ? (try? store.childSheetCount(item.path, user: identity.user, unlocks: identity.unlocks)) ?? 0 : 0)
             }
         }
         // Közösségi előnézet: a főoldalon fix kép (Public/social.png), tartalom nélkül.
@@ -1276,7 +1297,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("api", "thumbnail", "**") { req async throws -> Response in
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
-        if let file = try await req.application.threadPool.runIfActive({ try store.thumbnail(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req)) }) {
+        let mode = siteMode(req)
+        switch try await req.application.threadPool.runIfActive({ try store.thumbnailState(path, user: identity.user, unlocks: identity.unlocks, mode: mode) }) {
+        case .ready(let file):
             let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
             let tag = "\"t\(Int((values?.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000))-\(values?.fileSize ?? 0)\""
             if req.headers.first(name: .ifNoneMatch) == tag {
@@ -1287,9 +1310,18 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             result.headers.replaceOrAdd(name: .eTag, value: tag)
             result.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
             return result
+        case .pending:
+            // A kép a háttérben készül: addig egy üres, 16 : 10-es helyettesítő (nem tárolható); az elkészülte után az
+            // oldal élő frissítése az új címmel kéri újra.
+            let result = response(##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 10" width="400" height="250"><rect width="16" height="10" fill="#8882"/></svg>"##,
+                                  type: "image/svg+xml; charset=utf-8")
+            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+            return result
+        case .unavailable:
+            // Eszköz nélkül (vagy sikertelen konvertálásnál) a lap rajza megy helyette.
+            let svg = try await req.application.threadPool.runIfActive { try store.preview(path, user: identity.user, unlocks: identity.unlocks, mode: mode) }
+            return response(svg, type: "image/svg+xml; charset=utf-8")
         }
-        let svg = try await req.application.threadPool.runIfActive { try store.preview(path, user: identity.user, unlocks: identity.unlocks, mode: siteMode(req)) }
-        return response(svg, type: "image/svg+xml; charset=utf-8")
     }
 
     // A projekt saját képe (Projekt beállítások; a főoldal és a Fiókom kártyája), a fájl idejével azonosítva.
@@ -3052,7 +3084,7 @@ private func etag(_ revision: Int) -> String { "\"\(revision)\"" }
 
 private func worksheetResponse(_ worksheet: Worksheet, filename: String? = nil) throws -> Response {
     let encoder = JSONEncoder()
-    // A letöltött .thnode fájl olvasható (formázott); az API-válasz tömör, mert azt csak a szerkesztő olvassa (docs/PLAN.md A1).
+    // A letöltött .thnode fájl olvasható (formázott); az API-válasz tömör, mert azt csak a szerkesztő olvassa.
     encoder.outputFormatting = filename == nil ? [.withoutEscapingSlashes] : [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     let json = String(decoding: try encoder.encode(worksheet), as: UTF8.self) + "\n"
     let result = response(json, type: "application/json; charset=utf-8", filename: filename)

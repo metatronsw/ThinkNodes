@@ -8,10 +8,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve. Maradék: a `passivePage` statikus ága és a `sheet-view.js` addig marad, amíg a megjegyzés oldala (`?note=`) használja – a megjegyzésoldal átírása után törölhető (engedéllyel).
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
-# WhiteBoard (server/docs/whiteboard-plan.md)
-- Egylapos, egyszerűsített projekttípus külön adatmappában (`--whiteboards:DIR`, megnyitáskor szerkesztő, nincs oldaltérkép, a vásznon nem szereplő fájl a munkamenet végén törlődik): a terv és a döntések kész (2026-12-01); a megvalósítás a futó átnevezési fejlesztés beolvadása után indulhat.
-* A terv végén három kisebb nyitott kérdés (ZIP beolvasztása, export csevegéssel / verziókkal, a WhiteBoard leírása).
-
 # Csevegés
 + Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
 
@@ -70,9 +66,10 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 * Lehetőség: további adminisztrátori jelzések (AdminMessage.Kind, most csak a hozzáférés-kérelmek), pl. lemezhely, hibás mentés.
 - A Google `sub` azonosítójának rögzítése az e-mail-cím mellé (most csak az e-mail-cím köti a fiókot).
 
-# Teljesítmény (server/docs/PERF.md „Betöltés és szerver – 2026-11-25”)
+# Teljesítmény (PERF.md „Betöltés és szerver – 2026-11-25”)
 
 * Szerver: HTTP/2 élesben, előre tömörített statikus fájlok, `usageLocked` ritkítása. (A `reconcile` változatlan lapnál már kimarad: 2026-11-28.)
+- Szerver, nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl): tájékoztató próbán (debug build) a főoldal ~7 s, a nagy projekt oldaltérképe ~6,5 s. Hátra: hiteles mérés (release build, előtte szólni), majd a maradék költség felderítése – a projektkártyánkénti `lastEdited` mappabejárás, a jog- és beállításolvasás (`context`) lapozásonként, a főlapok beolvasása, az oldaltérképen a lapokon használt fájlok keresése (minden lap beolvasása); gyorsítótár (mappa + változásszám).
 - Kliens: `modulepreload` a modulláncokhoz (oldaltérkép, szerkesztő).
 - Mérés: a táblázatszerkesztő görgetése az új fejlécsávokkal (Safari, `perf.py --only table`); a `perf.py` `tabla` lapos futása javítandó (a keresett `n00005` doboz nincs meg).
 
@@ -136,7 +133,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Füzetlapon (WhiteBoard) a nagyobb címsor sávja az SVG-ben max(sorköz, 1,2em), nem a sorköz egész többszöröse (app.css .paper-notebook): nagy címsor után a sorok a vonalakhoz képest elcsúszhatnak.
 
 
-# LOG (ThinkTrack, server/docs/THINKTRACK.md)
+# LOG (ThinkTrack)
 
 * Állapotok típusonként: most minden típus ugyanazokat az állapotgombokat kapja (elvégezve, jóváhagyás, újranyitás, inaktív); később csoportosítani és szabályozni (pl. megjegyzésnek nincs jóváhagyása, feladatnál a felelős jelzi kész).
 * Levélben küldött értesítés a postafiókból (`TrackInbox.onChange`): mikor, milyen gyakran (azonnal / napi összesítő), leiratkozás. (Levélküldés még nincs a szerverben.)

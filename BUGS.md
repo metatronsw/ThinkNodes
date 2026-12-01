@@ -255,7 +255,7 @@ Használati logika, érthetőség:
 * A „Kiemelés” árnyéka a témától független (tömör, eltolt); a Minimalistban halványíthatná / kikapcsolhatná a téma.
 * A Pasztell paletta közép-tónusú színei világos módban gyengébben válnak el a vászontól (2,3:1, a többi paletta 3,3–3,6:1).
 
-### Üresjárati terhelés és akadások (2026-11-26; server/docs/PERF.md „Üresjárat”)
+### Üresjárati terhelés és akadások (2026-11-26; PERF.md „Üresjárat”)
 * A Liquid Glass lapon 9 futó animációval Chrome ~17–21%, Safari ~25% + 5% WindowServer: ha sok, kevesebb lépés/mp vagy csak a látható animációk.
 + Firefox nincs a gépen: a CSS-animációk (offset-path a futó pöttyön) ott nincsenek kipróbálva.
 + Szemmel nézendő Chrome-ban és Safariban: a LowPerformance mód, a dobozanimációk látványa a letöltött SVG-hez mérten, a kúpos vastag vonal lüktetése.
@@ -309,7 +309,7 @@ Használati logika, érthetőség:
 * Csak a sima doboz szövegére hat; az üres és szabad háttérmódú doboz, a fájldobozok, a vonalcímkék és a megjegyzés szövege változatlan.
 
 ### Teljesítmény: nagyítás, éles kirajzolás (2026-11-24)
-- A nagyítás végén 80–190 ms-os képkocka és a táblázatszerkesztés görgetése (~50 fps) nem javult eleget (server/docs/PERF.md „Ami nem javult vagy nyitva maradt”); a `contain: strict` Safariban a foreignObject kattinthatóságát rontotta.
+- A nagyítás végén 80–190 ms-os képkocka és a táblázatszerkesztés görgetése (~50 fps) nem javult eleget (PERF.md „Ami nem javult vagy nyitva maradt”); a `contain: strict` Safariban a foreignObject kattinthatóságát rontotta.
 - 100% fölött a nyugalmi réteg megszűnik (`restLayer`): Safariban mérendő a pásztázás / nagyítás indulásakor a megakadás (40–70 ms lehet).
 + 100% fölött a táblázat / CSV / szövegfájl élessége Safariban szemmel.
 

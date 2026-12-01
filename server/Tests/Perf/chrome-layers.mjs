@@ -1,5 +1,5 @@
 // Kompozitor-rétegek száma valódi Chrome-ban (CDP LayerTree): nyugalomban, egy doboz kijelölése és téglalapos kijelölés után,
-// a legnagyobb rétegekkel. A rétegrobbanás (dobozonként külön réteg) az újrarétegezést sokszorosára drágítja (docs/PERF.md).
+// a legnagyobb rétegekkel. A rétegrobbanás (dobozonként külön réteg) az újrarétegezést sokszorosára drágítja (PERF.md).
 // Használat: node Tests/Perf/chrome-layers.mjs [LAP] [?query]
 import {launch, sleep, input, openEditor, focusNode} from "./chrome.mjs";
 const [sheet = "p300", query = ""] = process.argv.slice(2);

@@ -1,7 +1,7 @@
 // A mért lapba fecskendezett képkocka-rögzítő és segédek (Tests/Perf/perf.py és a chrome-*.mjs tölti be).
 // A requestAnimationFrame-időközöket rögzíti: ami 16,7 ms-nál hosszabb, az kihagyott képkocka (akadás).
 // Mérőfelület: a forgatókönyvek a szerkesztő DOM-ját csak ezen a fájlon át érik el (`__perf.…`), így a rajzoló cseréjekor
-// (docs/render-plan.md 2. fázis) elég itt követni a változást. A feltételezett DOM-szerződés: docs/PERF.md „DOM-szerződés”.
+// (docs/render-plan.md 2. fázis) elég itt követni a változást. A feltételezett DOM-szerződés: PERF.md „DOM-szerződés”.
 window.__perf = (() => {
   let frames = [], running = false, counters = {}, generation = 0, events = [], origin = 0, marks = {};
   // Idővonal: a bemeneti események és a ritka (nézet-, gyökér-) újrarajzolások ideje, hogy a hosszú képkockák okához köthetők legyenek.

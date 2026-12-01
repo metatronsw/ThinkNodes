@@ -49,11 +49,23 @@ func login(_ browser: some TestingApplicationTester, name: String, password: Str
     return (signedInCookie, token)
 }
 
+/// A lap bélyegképe: az első kérés a helyettesítőt kaphatja (a kép a háttérsorban készül, Model.swift `thumbnailState`),
+/// ezért legfeljebb 30 mp-ig újrakéri, amíg kész nem lesz. Eszköz nélkül az első válasz (a lap rajza) megy vissza.
+func thumbnailWhenReady(_ browser: some TestingApplicationTester, _ path: String, headers: HTTPHeaders = [:]) async throws -> TestingHTTPResponse {
+    var image = try await browser.sendRequest(.GET, "/api/thumbnail/" + path, headers: headers)
+    guard PreviewRaster.available else { return image }
+    for _ in 0..<150 where image.headers.contentType?.description != "image/webp" {
+        try await Task.sleep(nanoseconds: 200_000_000)
+        image = try await browser.sendRequest(.GET, "/api/thumbnail/" + path, headers: headers)
+    }
+    return image
+}
+
 func checkPreviewAndPreferences(_ browser: some TestingApplicationTester, path: String, sheet: Worksheet,
                                         session: (cookie: String, csrf: String), png: Data) async throws {
     let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf]
     // A bélyegkép mindig automatikus (a lap rajzából); eszköz nélkül maga a rajz megy.
-    let image = try await browser.sendRequest(.GET, "/api/thumbnail/" + path)
+    let image = try await thumbnailWhenReady(browser, path)
     if PreviewRaster.available { #expect(image.headers.first(name: .contentType) == "image/webp") }
     else { #expect(image.body.string.contains("<svg")) }
     #expect(try await browser.sendRequest(.GET, "/api/preview/" + path).body.string.contains("<svg"))

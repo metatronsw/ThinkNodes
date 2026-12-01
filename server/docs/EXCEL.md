@@ -67,7 +67,7 @@ A táblázat önálló modulcsoport. A szerkesztő, a renderelő és a szerver c
 | `TableExport*.swift` | `TableExportCSV` (első kör), `TableExportXLSX`, `TableExportXLS` (második kör) |
 
 A Vapor oldal (`Sources/ThinkNodes/`) csak összeköt: import végpont, fájlmentés, `fileBox`-ból a `TableHTML` hívása.
-Az önálló target a `docs/PLAN.md` natív kliensében is újrahasznosítható.
+
 
 ### JavaScript: `Public/table/`
 

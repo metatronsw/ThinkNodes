@@ -184,7 +184,7 @@ public enum TrackText {
         return parts.joined(separator: "/")
     }
 
-    /// A lista kivonatához a markdown-jelek nélküli sima szöveg (docs/THINKTRACK.md): soronkénti, egyszerű szűrő, nem
+    /// A lista kivonatához a markdown-jelek nélküli sima szöveg: soronkénti, egyszerű szűrő, nem
     /// markdown-elemző – a bejegyzés mentésekor egyszer fut, a lista rajzolásakor nem. Kimarad: a címsor, lista-, feladat- és
     /// idézetjel, a kódblokk kerítése, a vízszintes vonal, a táblázat elválasztó sora és függőleges vonalai, a
     /// hivatkozás-definíció; a kiemelés-, kód- és áthúzásjelek; a link és a kép jelölése (a szövegük marad); a HTML-címkék.

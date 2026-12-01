@@ -1,4 +1,4 @@
-// Élő Log-számlálók (docs/THINKTRACK.md, TrackRoutes.swift `/api/track-live`). Két mód:
+// Élő Log-számlálók (TrackRoutes.swift `/api/track-live`). Két mód:
 // - postafiók (van `[data-log-total]` elem: a fejléc felhasználó-gombjának jelvénye, minden belépett oldalon): egy
 //   üzenetben jön minden projekt, ahol van új bejegyzés, és a szerver egyetlen projekt naplóját sem tölti be hozzá;
 // - mellette a `[data-log-badge="projekt"]` elemek (és a `watchLogProject`) projektjei, projektenként a változásszámmal.

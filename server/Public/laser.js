@@ -19,7 +19,7 @@ import {registerOneShot, oneShotUsed, oneShotArmed} from "./one-shot.js";
 // (p1000: rajzolás közben ~38 fps); a canvas tartalma ezek nélkül frissül. Képkocka csak változáskor kell (új pont, a
 // nézet változása: invalidate), folyamatosan csak amíg lézervonal fogy; vonal nélkül a canvasnak nincs háttértára.
 // Ugyanerre a canvasra más ideiglenes rajz is kerülhet (`addPainter`: a többiek egérmutatói – mouse.js –, a kijelölő
-// téglalap – editor.js): képkockánként változó, nem mentett rajz ne a vászon-SVG-ben legyen (docs/PERF.md).
+// téglalap – editor.js): képkockánként változó, nem mentett rajz ne a vászon-SVG-ben legyen (PERF.md).
 const minDistance = 12;     // képpont: ennél kisebb elmozdulás nem ad új pontot
 const minInterval = 40;     // ms: két pont között legalább ennyi idő (lassú mozgásnál)
 const fastInterval = 100;   // ms: nagyon gyors mozgásnál ennyi

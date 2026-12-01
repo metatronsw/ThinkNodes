@@ -558,7 +558,7 @@ extension WorksheetStore {
             if policy.mediaFiles?.isEmpty == true { policy.mediaFiles = nil }
             entries.append(.init(path: zipPath(relative, ".settings.json"), source: .data(try encoder.encode(policy) + Data([10]))))
         }
-        // A projekt Logja (docs/THINKTRACK.md): a ticketek, a lomtár és a csoportok; az index és az olvasottság nem.
+        // A projekt Logja: a ticketek, a lomtár és a csoportok; az index és az olvasottság nem.
         if path.parts.count == 1, tree {
             let log = ctx.project.appendingPathComponent(".log")
             for folder in ["tickets", ".trash"] {

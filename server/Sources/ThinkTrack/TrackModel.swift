@@ -1,6 +1,6 @@
 import Foundation
 
-// ThinkTrack: projektenkénti hibakövető és üzenőfal (docs/THINKTRACK.md). Csak Foundation-függő, így más rendszerbe is
+// ThinkTrack: projektenkénti hibakövető és üzenőfal. Csak Foundation-függő, így más rendszerbe is
 // átvihető: a felhasználót, a jogokat és a projekt mappáját a befogadó rendszer adja (`TrackRights`, `TrackProject`).
 
 /// A ticket típusa. A „fontos” nem típus, hanem jelző (`Ticket.important`).

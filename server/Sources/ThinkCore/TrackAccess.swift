@@ -2,7 +2,7 @@ import Foundation
 import ThinkTrack
 import Vapor
 
-/// A napló (ThinkTrack, docs/THINKTRACK.md) és a munkalap-tároló kapcsolata: a projekt mappája, a kérő jogai és a
+/// A napló (ThinkTrack) és a munkalap-tároló kapcsolata: a projekt mappája, a kérő jogai és a
 /// projektben megszólítható felhasználók.
 package struct TrackAccess: Sendable {
     package let project: TrackProject

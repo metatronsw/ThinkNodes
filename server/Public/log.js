@@ -1,7 +1,7 @@
 import {logCounts, watchLogProject} from "./log-badge.js?v=4";
 import {sourceEditor} from "./source-editor.js";
 
-// Log oldal (/<projekt>/log, docs/THINKTRACK.md): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
+// Log oldal (/<projekt>/log): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
 // változáskor csak a különbség (`?since=`); a változásról a log-badge.js WebSocketje szól, időzítő nincs.
 // Útvonalak a címsor `#` része után: üres = lista, `12` = a 12-es ticket, `new` = új bejegyzés, `tag/x` = címke, `groups`.
 const main = document.querySelector("#track");

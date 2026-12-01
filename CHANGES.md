@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-01 – Gyorsabb főoldal sok projekttel
+
+- A még el nem készült bélyegképek helyén szürke helyettesítő jelenik meg, a kép a háttérben készül, és elkészülte után a kártya magától frissül; eddig a sok egyszerre készülő kép a többi oldalt is lelassította.
+- A főoldal sok projektnél és lapnál gyorsabban készül el (a lapszámokhoz nem olvassa be a lapokat).
+
 ## 2026-12-01 – Rejtés, zárolás és almappák szkript nélkül; a rejtett lap a kezelőnek látszik
 
 - JavaScript nélkül is: a lap elrejtése / megjelenítése és a szerkesztés zárolása / feloldása (az oldaltérképen a lap „⋯” menüje), valamint az almappa átnevezése és lomtárba helyezése (a Mappák szekcióban a mappa „⋯” menüje).
@@ -135,7 +140,7 @@
 
 - A munkalap **SVG-letöltése** nagy, sok képet tartalmazó lapon sokszor gyorsabb (1000 dobozos próbalap 16 képpel: 18 mp helyett 3 mp).
 - Új végpont: `/api/box-svg/<lap>?id=<doboz>` – egy doboz önálló rajza (SVG) a doboz területén, a lap olvasási jogával.
-- Kísérleti kapcsolók a szerkesztő címében (`/edit/<lap>?tnPerf=<JSON>`, leírás: `server/docs/PERF.md`): `"renderer":"dom"` – az új rajzoló (dobozonként külön elem; nagy lapon sokkal gyorsabb pásztázás, nagyítás, húzás); `"contentRest":"img"` – a táblázat-, szöveg- és kódfájl-dobozok, grafikonok nyugalomban a szerver képét mutatják; `"overlay":"svg"` – az egérmutatók és a kijelölő téglalap a régi módon. Alapból minden a megszokott módon működik.
+- Kísérleti kapcsolók a szerkesztő címében (`/edit/<lap>?tnPerf=<JSON>`, leírás: `PERF.md`): `"renderer":"dom"` – az új rajzoló (dobozonként külön elem; nagy lapon sokkal gyorsabb pásztázás, nagyítás, húzás); `"contentRest":"img"` – a táblázat-, szöveg- és kódfájl-dobozok, grafikonok nyugalomban a szerver képét mutatják; `"overlay":"svg"` – az egérmutatók és a kijelölő téglalap a régi módon. Alapból minden a megszokott módon működik.
 - A vonalon futó pötty animációja a szerkesztőben más technikával készül (a látvány ugyanaz, a gép terhelése kisebb).
 
 ## 2026-11-29 – A lap oldala statikus előnézettel (render-v2 ág)
@@ -143,7 +148,7 @@
 - A lap oldala (`/mappa/Lapnev`) a vászon helyén átmenetileg a szerver **statikus előnézetét** mutatja képként; a kép a lap mentésekor magától frissül. Nincs rajta jelenlét, lézer, csevegés, buborék, hanglejátszó és kattintható doboz. A kártyák, a letöltések, a **Mappa** gomb, a teljes képernyő és a lap helyi menüje megmaradt; dupla kattintás a képen a szerkesztőt nyitja.
 - A régi, élő megtekintő a `?viewer=live` címparaméterrel továbbra is elérhető.
 - Az előnézet `drawing=1` paraméterrel (`/api/preview/<lap>?drawing=1`) mindig a lap rajzát adja, akkor is, ha a lapnak beállított előnézeti képe van.
-- A szerkesztő teljesítmény-kapcsolói címből is megadhatók: `/edit/<lap>?tnPerf=<JSON>` (felülírja a `localStorage.tnPerf` értékeit; `server/docs/PERF.md`).
+- A szerkesztő teljesítmény-kapcsolói címből is megadhatók: `/edit/<lap>?tnPerf=<JSON>` (felülírja a `localStorage.tnPerf` értékeit; `PERF.md`).
 
 ## 2026-11-29 – Több munkalap egy mappában, főlap
 

@@ -2,7 +2,7 @@
 
 # Script futtatása tesztelés céljából mindig engedélyezett helyi mappákat érintő feladatban
 
-# Vapor szerver indítása helyben: mindig a 8888-as porton történjen: run.sh --port:8888
+# Vapor szerver indítása helyben: mindig a 8888-as porton történjen: `run.sh --port:8888`
 
 # Vaport mindig csak egy szerver fusson egyszerre!
 
@@ -12,31 +12,35 @@
 
 # Ha teszteléshez (pl. szerkesztő böngészős ellenőrzése) szükséges, a szerver tesztmódban indítható: `server/run.sh --port:8888 --test` 
 
-# Minden munkamenet végén ír be a BUGS.md -be a nyitott hibákkat amik nem lettek megoldva vagy félre lettek rakva. Javított híbákat a DONE.md -be kell rakni, tételenként egy rövid mondatban (dátummal).
+# Minden munkamenet végén ír be a `BUGS.md` -be a nyitott hibákkat amik nem lettek megoldva vagy félre lettek rakva. Javított híbákat a `DONE.md` -be kell rakni, tételenként egy rövid mondatban (dátummal).
 
-# Félretett feladatokat a TODO.md -be rakjad, témák szerint csoportosítva. Ha készen van, vagy már nincs rá szükség, töröld onnan, és egy rövid mondat menjen róla a DONE.md -be.
+# Félretett feladatokat a `TODO.md` -be rakjad, témák szerint csoportosítva. Ha készen van, vagy már nincs rá szükség, töröld onnan, és egy rövid mondat menjen róla a `DONE.md` -be.
 
-# A TODO.md és a BUGS.md minden tétele jellel kezdődik (a szabály mindkét fájl elején is áll):
-#   + csak kézzel, a felhasználó tudja ellenőrizni (pl. valódi Google-fiók, éles szerver, Safariban szemmel)
-#   - AI által megoldható vagy ellenőrizhető
-#   * mindenképpen megbeszélendő (döntés, igény, terv)
+# A `TODO.md` és a `BUGS.md` minden tétele jellel kezdődik (a szabály mindkét fájl elején is áll):
+#   `+` csak kézzel, a felhasználó tudja ellenőrizni (pl. valódi Google-fiók, éles szerver, Safariban szemmel)
+#   `-` AI által megoldható vagy ellenőrizhető
+#   `*` mindenképpen megbeszélendő (döntés, igény, terv)
 
-# Mappaszerkezet: a gyökérben csak `server/` (minden kód, szkript, teszt, dokumentáció) és `projects/` (helyi adat) van. Gyökér mappában a nagy betűs .md fileok neked szólnak, szerkeszthetes és olvashatod őket. Amit nem olvashatsz és nem szerkeszthetsz: `note.md`
+# Rendszert mélyen érintő változások előtt vagy animációk esetén olvasd el a `PERF.md` 
 
-# Feladatok végeztével ha én azt mondom el van fogadva, akkor csinálj Git commitot, és mond el milyen commentet irtál hozzá. Írd be a CHANGES.md -be és ha a dokumentációt is kell változtatni, ird át a README.md -t. A CHANGES.md -be csak az kerül, ami a rendszer használatában valódi változás (új vagy megváltozott funkció, kapcsoló, viselkedés); belső javítás, refaktor, teszt, verzióléptetés nem.
+# A `FUTURE.md` nekem szól, ne olvasd és ne módosítsd! 
 
-# Git commit sose tartalmazzon push -t, azt manuálisan kell, neked nincs rá jogod, csak lezárt feladatoknál kell vagy külön kisérleti branch létrehozása előtt! 
+# Minden terv vagy tanulmány amit készítesz a `server/docs` alatt legyen ás kapjon `-plan.md` utótagot.
 
-# Ha azt mondom „push” (csak a main ág): 1. `server/deploy/version.sh` lépteti a verziót (1.4 → 1.5; a fő verziót csak én változtatom: `--major N`), 2. release build: `server/deploy/build.sh` – ha nem sikerül, megállsz és szólsz, 3. commit a verzióváltással („Verzió 1.5”), 4. `git push`. A verziószám a `server/VERSION` fájlban és a `server/Sources/ThinkCore/Version.swift`-ben van, a lapok láblécében látszik (a szerkesztőben nem). A verzióléptetés nem kerül a CHANGES.md-be.
+
+# Mappaszerkezet: a gyökérben csak `server/` (minden kód, szkript, teszt, dokumentáció) és `projects/` (helyi adat) van. Gyökér mappában a nagy betűs .md fileok neked szólnak, szerkeszthetes és olvashatod őket. 
+
+# Feladatok végeztével ha én azt mondom el van fogadva, akkor csinálj Git commitot, és mond el milyen commentet irtál hozzá. Írd be a `CHANGES.md` -be és ha a dokumentációt is kell változtatni, ird át a `README.md` -t. A `CHANGES.md` -be csak az kerül, ami a rendszer használatában valódi változás (új vagy megváltozott funkció, kapcsoló, viselkedés); belső javítás, refaktor, teszt, verzióléptetés nem.
+
+# Git commit sose tartalmazzon `push` -t, azt manuálisan kell, neked nincs rá jogod, csak lezárt feladatoknál kell vagy külön kisérleti branch létrehozása előtt! 
+
+# Ha azt mondom „push” (csak a main ág): 1. `server/deploy/version.sh` lépteti a verziót (1.4 → 1.5; a fő verziót csak én változtatom: `--major N`), 2. release build: `server/deploy/build.sh` – ha nem sikerül, megállsz és szólsz, 3. commit a verzióváltással („Verzió 1.5”), 4. `git push`. A verziószám a `server/VERSION` fájlban és a `server/Sources/ThinkCore/Version.swift`-ben van, a lapok láblécében látszik (a szerkesztőben nem). A verzióléptetés nem kerül a `CHANGES.md` -be.
 
 # Külső szerverre csak külön utasításra, engedéllyel csatlakozhatsz. 
 
 # File törlése minden esetben engedély köteles.
 
-# Projectek szabadon törölhetőek és módosíthatóak, ha a default indítás van és a project/ mappa van használva. Ha  --proroject kapcsoló aktív, éles project mappa van használva akkor csak engedélyel módosíthatsz.
-
-# Rendszert mélyen érintő változások előtt vagy animációk esetén olvasd el a PERF.md 
-
+# Projectek szabadon törölhetőek és módosíthatóak, minden csak teszt jelleggel van a lokális gépen. Szerveren SSH kapcsolatnál minden engedély köteles!
 
 
 

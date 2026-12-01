@@ -82,7 +82,7 @@ package func encodeQuery(_ value: String) -> String {
 }
 
 /// SVG-szám három tizedesjeggyel. A `String(format:locale:)` minden hívásnál ICU-számformázót hozott létre
-/// (a megtekintő oldal renderelési idejének jelentős része, docs/PLAN.md A1); a C `vsnprintf` ugyanazt a `%.3f` kimenetet adja.
+/// (a megtekintő oldal renderelési idejének jelentős része); a C `vsnprintf` ugyanazt a `%.3f` kimenetet adja.
 package func number(_ value: Double) -> String {
     var buffer = [CChar](repeating: 0, count: 48)
     let length = withVaList([value]) { vsnprintf(&buffer, buffer.count, "%.3f", $0) }

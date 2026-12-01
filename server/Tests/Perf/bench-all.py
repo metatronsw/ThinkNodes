@@ -8,7 +8,7 @@ Használat: python3 -u Tests/Perf/bench-all.py CÍMKE [?query]
     TN_SHEETS=p300,tabla  csak ezek a lapok (alapból: p1000, p1000-glass, LiquidGlass, tabla; a p300 csak kérésre)
     TN_ONLY=perf,pan      csak ezek a részek (perf, pan, idle)
     TN_PAN_MAX=12         húzások száma körönként az összetett pásztázásban
-Előfeltétel (docs/PERF.md): release szerver tesztmódban a mérő-adatmappával; a Safariban „Távoli automatizálás
+Előfeltétel (PERF.md): release szerver tesztmódban a mérő-adatmappával; a Safariban „Távoli automatizálás
 engedélyezése”; a vezérelt Safari-ablak elöl (takart ablakban a Safari a CSS-animációt leállítja); a gépen más nem fut.
 """
 import importlib.util, json, os, platform, subprocess, sys, time

@@ -371,7 +371,7 @@ package struct Idea: Codable, Equatable, Sendable {
     /// Összecsukott (struktúra-)konténer: csak a neve és az összegzése látszik; a tartalma nem rajzolódik, a rá mutató vonalak
     /// a konténerhez futnak (Rendering.swift collapsedView). Csak dobozon.
     package var collapsed: Bool?
-    /// Címkék (`#címke`, docs/THINKTRACK.md): a naplóbejegyzések ezen keresztül is a dobozhoz köthetők. Tárolt alak:
+    /// Címkék (`#címke`): a naplóbejegyzések ezen keresztül is a dobozhoz köthetők. Tárolt alak:
     /// `#` nélkül, kisbetűvel (ThinkTrack `TrackText.normalizedTag`); legfeljebb 32, a vásznon nem látszanak.
     package var tags: [String]?
     package var hasFrame: Bool { isImage ? frame == true : type == "preview" && frame != false }
@@ -738,7 +738,7 @@ package struct WorksheetPath: Sendable {
 
     /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
     private static let reserved = ["account", "admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
-    /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`, docs/THINKTRACK.md), `files` – a
+    /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`), `files` – a
     /// projekt letölthető fájljai (`/<projekt>/files`).
     private static let reservedChildren = ["log", "files"]
 

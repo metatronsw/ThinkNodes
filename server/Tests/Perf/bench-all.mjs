@@ -7,7 +7,7 @@
 //   TN_PAN_MAX=12        húzások száma körönként az összetett pásztázásban
 //   TN_KEEP=1            a meglévő CÍMKE-chrome.json megmarad, csak a most futó lapok és a szerveridők cserélődnek
 // Teljes futás alapbeállítással kb. 25 perc (2026-11-29-ig 3 futás, 5 lap, 24 húzás: kb. 60 perc).
-// Előfeltétel (docs/PERF.md): release szerver tesztmódban a mérő-adatmappával, a Chrome ablaka elöl, a gépen más nem fut.
+// Előfeltétel (PERF.md): release szerver tesztmódban a mérő-adatmappával, a Chrome ablaka elöl, a gépen más nem fut.
 // Összevetés: node Tests/Perf/compare.mjs RÉGI ÚJ
 import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";

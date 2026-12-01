@@ -662,7 +662,7 @@ img.passive-preview { object-fit: contain; }
 .presentation-handle[data-corner="sw"], .presentation-handle[data-corner="se"] { margin-bottom: 2px; }
 .presentation-move { position: absolute; left: 50%; top: 50%; width: 48px; height: 10px; margin-left: -24px; border: 2px solid white; border-radius: 6px; background: var(--presentation-color); box-shadow: 0 1px 4px #0006; cursor: move; pointer-events: auto; touch-action: none; }
 .present-tool[aria-pressed="true"] { background: var(--accent); color: white; }
-/* Log (ThinkTrack, /<projekt>/log, docs/THINKTRACK.md) és az élő számláló (log-badge.js). */
+/* Log (ThinkTrack, /<projekt>/log) és az élő számláló (log-badge.js). */
 .log-link { position: relative; }
 .log-badge { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #536780; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; white-space: nowrap; pointer-events: none; }
 .log-badge.is-direct { background: #d93025; }
@@ -969,7 +969,7 @@ img.passive-preview { object-fit: contain; }
 @keyframes search-button-pulse {
   50% { box-shadow: 0 0 16px #cf8200; }
 }
-/* Csak az átlátszóság pulzál: a szűrő (drop-shadow) animálása minden képkockán újra elmosná a glow-t. docs/PLAN.md C4. */
+/* Csak az átlátszóság pulzál: a szűrő (drop-shadow) animálása minden képkockán újra elmosná a glow-t. */
 @keyframes selection-pulse {
   50% { opacity: .45; }
 }
@@ -1459,7 +1459,7 @@ svg text { text-rendering: geometricPrecision; }
 .canvas-people { bottom: 6px; inset-inline: 6px; }
 .passive-frame > .participants { right: 6px; bottom: 6px; }
 
-/* Mozgás közben (pásztázás, nagyítás, húzás) a drága szűrők ki vannak kapcsolva; a mozgás végén visszaállnak. docs/PLAN.md C4. */
+/* Mozgás közben (pásztázás, nagyítás, húzás) a drága szűrők ki vannak kapcsolva; a mozgás végén visszaállnak. */
 /* Mozgás közben a saját kijelölés glow-ja is kikapcsol (a vastagabb keret jelzi a kijelölést): csoport húzásakor
    elemenként egy SVG-szűrőt kellett minden képkockában újraszámolni (17 doboz + 30 vonal: ~100 ms képkockánként). */
 .editor-workspace[data-moving] .editor-canvas :is(.node-surface[filter], .selection-glow, .selection-own, .search-candidate, .wire-glow, .wire-selected) {
@@ -1635,7 +1635,7 @@ svg text { text-rendering: geometricPrecision; }
    editor.js liquid… függvényei és a Rendering.swift adják. Safariban SVG elemen a CSS drop-shadow() nem rajzolódik ki:
    a fényhatás áttetsző körvonalakból, átmenetekből és (rövid életű elemen) hivatkozott SVG-szűrőből áll. */
 /* Háttérfények: három álló folt a vászon alatt. (2026-11-26-ig lassan úsztak: a végtelen animáció Chrome-ban üresjáratban
-   is ~17% CPU-t vitt, a mozgás pedig nem is volt észrevehető; docs/PERF.md „Üresjárat”.) */
+   is ~17% CPU-t vitt, a mozgás pedig nem is volt észrevehető; PERF.md „Üresjárat”.) */
 .canvas-aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .canvas-aurora > i { position: absolute; width: 74%; aspect-ratio: 1; border-radius: 50%; transform: translate3d(1%, 1%, 0) scale(1.1);
   background: radial-gradient(closest-side, color-mix(in srgb, var(--fx-spot) 36%, transparent), color-mix(in srgb, var(--fx-spot) 12%, transparent) 56%, transparent); }
@@ -1868,7 +1868,7 @@ svg text { text-rendering: geometricPrecision; }
 .node-grip { opacity: 0; transition: opacity .12s ease; }
 .node-grip-hit:hover + .node-grip { opacity: 1; }
 /* "dom" rajzoló: a fogó a kitöltés és a körvonal átlátszóságával tűnik elő. A CSS `opacity` áttűnése a Chrome-ban az elején
-   és a végén is a teljes lapot újrarétegezi (a sarok fölé érve és onnan elmenve 2–2 alkalommal; docs/PERF.md 10. szabály). */
+   és a végén is a teljes lapot újrarétegezi (a sarok fölé érve és onnan elmenve 2–2 alkalommal; PERF.md 10. szabály). */
 .dom-canvas .node-grip { opacity: 1; fill-opacity: 0; stroke-opacity: 0; transition: fill-opacity .12s ease, stroke-opacity .12s ease; }
 .dom-canvas .node-grip-hit:hover + .node-grip { opacity: 1; fill-opacity: 1; stroke-opacity: 1; }
 
@@ -1913,7 +1913,7 @@ svg text { text-rendering: geometricPrecision; }
    CSS-animáció 20 lépés/mp-re korlátozva (steps, minden szakasz 50 ms egész többszöröse), a szerkesztő a közös idővonal
    nullpontjához igazítja őket (editor.js alignMotion): így másodpercenként legfeljebb 20 képkocka kell, akárhány animáció
    fut. A korábbi SMIL Safariban animációnként 14–19% CPU-t vitt, Chrome-ban minden 60 Hz-es animáció a teljes vásznat
-   rajzoltatta (docs/PERF.md „Üresjárat”). A letölthető SVG SMIL-t használ (Rendering.swift), ugyanezekkel a mértékekkel;
+   rajzoltatta (PERF.md „Üresjárat”). A letölthető SVG SMIL-t használ (Rendering.swift), ugyanezekkel a mértékekkel;
    az időzítés nem kulcskocka-pontos, a látvány egyezik. A téma sebességét (motionSpeed) csak az SVG alkalmazza: a szerkesztőben
    minden lépés 50 ms marad, különben az eltérő ütemek kétszer annyi képkockát kérnének. */
 .editor-canvas .node-motion { transform-box: view-box; transform-origin: 0 0; }

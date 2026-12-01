@@ -300,7 +300,7 @@ Minden sima doboznak (`box`) lehet neve: `name` mező (Swiftben `Idea.boxName`),
 - **Számított érték (`computed`):** szaggatott keret (Swift-forrás számított változója).
 - **Címkék (`tags`, minden doboztípuson):** `#` nélkül, kisbetűvel tárolt lista (legfeljebb 32; betűvel kezdődik, utána
   betű, szám, `_`, `-`; az érvénytelen betöltéskor kimarad). A vásznon nem látszik; a gyors eszközök „Címkék” gombja
-  szerkeszti, a Log `#címke` jelölése a címkét viselő dobozokat is mutatja (docs/THINKTRACK.md).
+  szerkeszti, a Log `#címke` jelölése a címkét viselő dobozokat is mutatja.
 - Előnézetes (linkes) dobozon a név tárolható, de nem látszik (ott a link felirata áll a doboz fölött).
 
 ### Struktúra-konténer (doboz-konténer forrásfájlból: .json kétirányú, .swift csak olvasás)
@@ -406,7 +406,7 @@ valódi dobozokként jelenik meg benne, és a dobozok szerkesztése visszaíród
   struktúra-konténeren, `structure-auto`): a kézi méretek törlése a konténerben és a dobozain.
 - **Bővítés:** a forrásformátum a `formats` jegyzékben bővíthető (kiterjesztés → `parse` + `write`, vagy `tree`); a
   kiterjesztés a `geometry.js` `structureSourcePattern` és a `Model.swift` `isStructureSource` listájába is kell.
-- **Húzás:** a konténer a tartalmával közös eltolással mozog (docs/PERF.md „Konténer húzása”).
+- **Húzás:** a konténer a tartalmával közös eltolással mozog (PERF.md „Konténer húzása”).
 
 ### image
 

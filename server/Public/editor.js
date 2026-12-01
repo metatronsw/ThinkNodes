@@ -54,7 +54,7 @@ const d3 = window.d3;
 // Mérés (Tests/Perf): a mérőszkript által betöltött rögzítő számolja, melyik komponens hányszor rajzolódott újra.
 const tally = name => window.__perf?.count(name);
 const timed = (name, run) => window.__perf ? window.__perf.time(name, run) : run();
-// Teljesítmény-kapcsolók kísérletezéshez (docs/PERF.md): localStorage.tnPerf = '{"overscan":0.5,"moving":"all",…}', majd újratöltés.
+// Teljesítmény-kapcsolók kísérletezéshez (PERF.md): localStorage.tnPerf = '{"overscan":0.5,"moving":"all",…}', majd újratöltés.
 // Alapértékek: a mérések szerint legjobb beállítás; a kapcsolókkal a korábbi viselkedés visszaállítható és összemérhető.
 // Teszt ág: üresjárati mérés Safariban (Public/bench-idle.js, Tests/Perf/safari-idle.py).
 if (new URLSearchParams(location.search).has("bench")) import("./bench-idle.js");
@@ -67,7 +67,7 @@ const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, g
 const domRenderer = perfOptions.renderer === "dom";
 // Réteg transzformja újrarétegezés nélkül. A Chrome-ban a JS-ből írt `transform` – saját rétegen (will-change) is – a teljes
 // lap újrarétegezését váltja ki (PaintArtifactCompositor::Update: a lap minden rajzelemét újra bejárja; p300-on 25–50 ms
-// képkockánként, docs/PERF.md). Kivétel, ha az elemen transzform-animáció van: ezért a transzformot egy szüneteltetett
+// képkockánként, PERF.md). Kivétel, ha az elemen transzform-animáció van: ezért a transzformot egy szüneteltetett
 // animáció hordozza, amelynek a kulcskockáit cseréljük (nyugalomban nem fut, nem kerül semmibe). Más motorban (Safari) a
 // stílus közvetlen írása olcsó, ott az marad. Kapcsoló: tnPerf.steady = false (mindenhol stílus).
 const steadyAnimations = new WeakMap();
@@ -474,7 +474,7 @@ function animateBox(mode, contents) {
   return [h("g", {class: "node-motion", "data-box-animation": mode}, contents)];
 }
 // A CSS-animációk lépései (50 ms) a közös idővonal nullpontjához igazítva: így minden animáció ugyanazokban a
-// pillanatokban lép, és másodpercenként legfeljebb 20 képkocka kell, akárhány animáció fut (docs/PERF.md „Üresjárat”).
+// pillanatokban lép, és másodpercenként legfeljebb 20 képkocka kell, akárhány animáció fut (PERF.md „Üresjárat”).
 let motionAlignQueued = false;
 function queueMotionAlign() {
   if (motionAlignQueued || typeof requestAnimationFrame !== "function") return;
@@ -906,7 +906,7 @@ function animatedWire(edge, paint, from, to, taper, shaftPath, route) {
   // A futó pötty a vonal útjára fektetett, nulla hosszú, kerek végű szaggatás, amelyet a szaggatás eltolása visz végig
   // (app.css tn-dot; az út hossza 1-re normálva: pathLength). Körként, `offset-path`-szal mozgatva a Chrome-ban minden
   // lépése a teljes lap újrarétegezését váltotta ki (PaintArtifactCompositor::Update: p300-on 11 pötty ~290 ms / mp,
-  // docs/PERF.md); a szaggatás eltolása csak a vonalat festi újra.
+  // PERF.md); a szaggatás eltolása csak a vonalat festi újra.
   return {dot: h("path", {key: "dot:" + route, class: "wire-dot", d: route, pathLength: 1, fill: "none", stroke: paint.color,
     "stroke-width": 2 * Math.max(3, paint.lineWidth * 1.3), "stroke-linecap": "round", "stroke-dasharray": "0 2", "pointer-events": "none",
     style: {animation: "tn-dot " + seconds + "s steps(" + Math.round(seconds * 20) + ") infinite" + (roundTrip ? " alternate" : reverse ? " reverse" : "")}})};
@@ -1000,7 +1000,7 @@ createApp({
       while (current && hidden.has(current)) current = nodeMap.value.get(current)?.parent;
       return current;
     }
-    // Húzási réteg (docs/PERF.md „Konténer húzása”): drága témában (Liquid Glass, üveg) a húzott konténer a tartalmával egy
+    // Húzási réteg (PERF.md „Konténer húzása”): drága témában (Liquid Glass, üveg) a húzott konténer a tartalmával egy
     // külön, saját rétegű SVG-be kerül a vászon fölött; képkockánként csak ennek a CSS-transzformja változik (a GPU tolja,
     // nincs újrafestés). A fő jelenetből ilyenkor kimaradnak. {ids: Set, nodes: [...]}.
     const dragLayer = shallowRef(null);
@@ -1251,7 +1251,7 @@ createApp({
       }
       return layout.value;
     }
-    // Célzott állapot dobozonként és vonalanként (docs/PLAN.md C9). A dobozok és vonalak rajzolása korábban közvetlenül
+    // Célzott állapot dobozonként és vonalanként. A dobozok és vonalak rajzolása korábban közvetlenül
     // olvasta a közös állapotot (kijelölés, jelenlévők, mozdulat, keresés …), ezért bármelyik változására a teljes vászon
     // újrarajzolódott. Most egy összesítő (syncUi) számolja ki elemenként a rájuk vonatkozó jelzőket, és csak annak a
     // kulcsnak szól, amelyiknek a jelzői tényleg megváltoztak; a rajzolás a saját kulcsára iratkozik fel.
@@ -1266,7 +1266,7 @@ createApp({
     let nodeIndex = new Map();
     // Rajzolás közben a nem reaktív tükör, egyébként a mindig friss nodeMap.
     const nodeLookup = () => getCurrentInstance() ? nodeIndex : nodeMap.value;
-    // Konténer húzása (docs/PERF.md „Konténer húzása”): sok tartalmú konténernél képkockánként csak a konténer helye
+    // Konténer húzása (PERF.md „Konténer húzása”): sok tartalmú konténernél képkockánként csak a konténer helye
     // változik a modellben; a tartalma (a leszármazottai) a DOM-ban kap közös eltolást (a `transform` attribútum
     // közvetlen átírásával, Vue-újrarajzolás nélkül). A modellbe a mozdulat végén íródik (commitLift).
     // `liftShift`: {members: Set, dx, dy, elements: Map, base: Map}; `liftTick`: képkockánként nő (a vonalak ebből
@@ -1277,7 +1277,7 @@ createApp({
     // "dom" rajzoló: a kijelölt csoport húzásakor (batch) a dobozok a saját elemükön kapnak eltolást (batchShift), a doboz
     // rajza a helyén marad – a rajzolás ezért nem a húzás eltolásával számol (a vonalak a drawnNode-dal igen).
     // A doboz csak a saját jelzőjét olvassa (`batch`, syncUi): a közös `gesture` olvasása minden dobozt újrarajzoltatna
-    // minden lenyomáskor és felengedéskor (p1000: 2 × 35 ms a kijelölés késésében; docs/PERF.md 7. szabály).
+    // minden lenyomáskor és felengedéskor (p1000: 2 × 35 ms a kijelölés késésében; PERF.md 7. szabály).
     function renderPosition(node) {
       return domRenderer && nodeUiOf(node.id).batch ? node.position : displayPosition(node);
     }
@@ -1442,7 +1442,7 @@ createApp({
     const view = shallowRef(d3.zoomIdentity);
     const zoomScale = computed(() => view.value.k);
     // A nagyítás 25%-os lépcsőkre kerekítve: a fogantyúk mérete és a vonalak találati szélessége csak lépcsőváltáskor
-    // változik, így a legtöbb nagyítási lépés nem rajzol újra vonalat és fogantyút (docs/PLAN.md C2).
+    // változik, így a legtöbb nagyítási lépés nem rajzol újra vonalat és fogantyút.
     const zoomStep = computed(() => Math.pow(1.25, Math.round(Math.log(view.value.k) / Math.log(1.25))));
     const panning = ref(false);
     const size = ref({width: 0, height: 0});
@@ -1508,7 +1508,7 @@ createApp({
     let selectionRequest = 0;
     const params = new URLSearchParams(window.location?.search);
     let initialNode = params.get("node"), initialEdge = params.get("edge");
-    // A Log munkalap-hivatkozása (@/lap@x,y,nagyítás, docs/THINKTRACK.md): a nézet közepe ez a vászonpont lesz.
+    // A Log munkalap-hivatkozása (@/lap@x,y,nagyítás): a nézet közepe ez a vászonpont lesz.
     let initialPoint = ["x", "y"].every(key => Number.isFinite(Number(params.get(key))) && params.get(key) !== null)
       ? {x: Number(params.get("x")), y: Number(params.get("y")), k: Number(params.get("k")) || null} : null;
     const copy = value => JSON.parse(JSON.stringify(value));
@@ -1844,7 +1844,7 @@ createApp({
     }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, rate: Number(motionRate) || 33});
 
     // Mentés ütemezése. Mezőszerkesztés (gépelés) közben a mentés a szünetre vár (0,5 mp), de legfeljebb 2 mp-et,
-    // így nem megy ki minden leütés után a teljes munkalap; egyébként (húzás, gomb) 70 ms után ment. docs/PLAN.md C5.
+    // így nem megy ki minden leütés után a teljes munkalap; egyébként (húzás, gomb) 70 ms után ment.
     let saveDue = null;
     function fireSave() { saveTimer = null; saveDue = null; save(); }
     function scheduleSave() {
@@ -2261,7 +2261,7 @@ createApp({
       fit();
     }
 
-    // Nagyítás és pásztázás a grafikus kártyán (docs/PLAN.md C3/C6): mozdulat közben a teljes vászon-SVG egy CSS-transzformmal
+    // Nagyítás és pásztázás a grafikus kártyán: mozdulat közben a teljes vászon-SVG egy CSS-transzformmal
     // skálázódik és tolódik, újrarajzolás és SVG-újraelrendezés nélkül; a valódi nézet a mozdulat végén egyszer frissül.
     // A pontkoordináták (world) közben is helyesek, mert a getScreenCTM a CSS-transzformot is tartalmazza.
     function zoomHost() { return canvas.value?.closest?.(".canvas-area") ?? canvas.value?.parentElement; }
@@ -4036,7 +4036,7 @@ createApp({
     }
 
     // Mozgás közben (pásztázás, nagyítás, húzás) a drága szűrők (elmosás, glow, üvegpanelek) ki vannak kapcsolva;
-    // a jelzés DOM-attribútum (data-moving), nem Vue-állapot, így nem rajzol újra semmit (docs/PLAN.md C4).
+    // a jelzés DOM-attribútum (data-moving), nem Vue-állapot, így nem rajzol újra semmit.
     const movingSources = new Set();
     // Nagyítás értéke a vászon alján középen, amíg a nagyítás tart (utána rövid idővel eltűnik).
     // Szint: 1,25-ös lépések, a 0-s szint a natív méret (1 vászonegység = 1 CSS-pixel).
@@ -6375,7 +6375,7 @@ createApp({
     // láthatatlan pont rögzíti az elem sarkaiban. A Chrome minden olyan újrafestésnél a teljes lapot újrarétegezi, ahol
     // egy festési egység határa megváltozik (vastagabb keret, megjelenő fogó vagy jelölés); rögzített határral a
     // kijelölés csak újrafestés. Ugyanezért a menet közben megjelenő kitöltött téglalapok lekerekítettek (`softRect`):
-    // a sima kitöltött téglalap megjelenése / eltűnése is újrarétegezés (docs/PERF.md 10. szabály).
+    // a sima kitöltött téglalap megjelenése / eltűnése is újrarétegezés (PERF.md 10. szabály).
     function renderNode(node, reachX, reachY) {
       const drawn = node;
       const layout = nodeLayout(node);
@@ -6628,7 +6628,7 @@ createApp({
     }
     // "dom" rajzoló: a nyílhegy háromszöge a munkalap koordinátáiban (a `translate(x y) rotate(szög) scale(hossz)` helyett
     // kiszámítva). SVG-elem `transform` attribútumának változása a Chrome-ban a teljes lap újrarétegezését váltja ki
-    // (docs/PERF.md); így a húzott dobozhoz kötött vonal nyila képkockánként csak az útját (`d`) cseréli. A régi rajzolónál
+    // (PERF.md); így a húzott dobozhoz kötött vonal nyila képkockánként csak az útját (`d`) cseréli. A régi rajzolónál
     // marad a transzform: ott a transzform nélküli elemek egy nagy festési egységbe olvadnának, amelynek minden változása
     // az egész egység összevetését kéri (konténerhúzás: 24 helyett 72 ms újrarétegezésenként).
     function arrowPath(transform) {
@@ -6683,7 +6683,7 @@ createApp({
       const clipId = "editor-wire-gap-" + edge.id;
       const ui = edgeUiOf(original.id);
       // A címke helyén a vonal ki van vágva (clipPath). Amíg a vonal mozog (húzott dobozhoz kötött), a kivágás elmarad:
-      // a képkockánként változó vágóút a Chrome-ban minden képkockán a teljes lap újrarétegezését váltja ki (docs/PERF.md).
+      // a képkockánként változó vágóút a Chrome-ban minden képkockán a teljes lap újrarétegezését váltja ki (PERF.md).
       // (Csak a "dom" rajzolónál; a régi a mozgó vonalat is teljes rajzzal mutatja.)
       const lean = domRenderer && ui.moving && perfOptions.gap !== "keep";
       const gap = label?.clip && !lean;
@@ -6757,7 +6757,7 @@ createApp({
         // Találati sáv: nagyítástól független, 14 képpont széles (non-scaling-stroke), így nagyításkor semmit sem kell
         // újrarajzolni vagy újrastílusozni. Erős nagyításnál a vonal maga szélesebb ennél: ott a látható vonal fogja a kattintást.
         // Mozgó vonalnál (húzott dobozhoz kötött) a találati sáv a mozdulat elején érvényes útján marad: a láthatatlan
-        // alakzat képkockánkénti változása újrarétegezés (docs/PERF.md); a mozdulat végén a helyére kerül.
+        // alakzat képkockánkénti változása újrarétegezés (PERF.md); a mozdulat végén a helyére kerül.
         h("path", {"data-editor-only": "", d: lean ? heldPath(original.id, d) : releasePath(original.id, d), stroke: "transparent", "stroke-width": 14, "vector-effect": "non-scaling-stroke",
           "pointer-events": "stroke", class: "wire-hit"}),
         // Más felhasználó kijelölése: a meglévő vonal, nyilak és animáció kap árnyék alapú glow-t (SVG-szűrő).
@@ -6778,7 +6778,7 @@ createApp({
           // Kijelölés-sáv: egyenletes körvonal a szár és a nyílhegyek körül (kerek illesztés); ami a csatlakozó dobozokba
           // esne, azt a maszk levágja (a sáv nem lóg a dobozba). Egy csoport, közös átlátszósággal: az átfedések nem sötétebbek.
           // Húzás közben (a vonal a csoporttal mozog, vagy a végét húzzák) a sáv nem rajzolódik: a maszkja képkockánként
-          // változna, ami a Chrome-ban minden képkockán a teljes lap újrarétegezése (docs/PERF.md). A maszk területe a vonal
+          // változna, ami a Chrome-ban minden képkockán a teljes lap újrarétegezése (PERF.md). A maszk területe a vonal
           // befoglaló doboza ráhagyással – a korábbi ±200 000 egység 800 000 képpontos kompozitor-réteget adott.
           local && !selectionColor && !(domRenderer && ui.dragged) ? (() => {
             const maskID = "wire-halo-" + edge.id;
@@ -6828,7 +6828,7 @@ createApp({
     }
 
     // Dobozonként külön komponens: a doboz csak akkor rajzolódik újra, ha a saját adatai vagy az általa olvasott
-    // állapot változik (gépelés, húzás egy dobozon nem építi újra a többi doboz virtuális DOM-ját). docs/PLAN.md C1.
+    // állapot változik (gépelés, húzás egy dobozon nem építi újra a többi doboz virtuális DOM-ját).
     const NodeView = {
       props: {node: Object, reachX: Number, reachY: Number},
       setup(props) {
@@ -6841,7 +6841,7 @@ createApp({
       },
     };
 
-    // Vonalanként külön komponens: húzáskor csak a mozgatott dobozhoz kötött vonalak rajzolódnak újra. docs/PLAN.md C1.
+    // Vonalanként külön komponens: húzáskor csak a mozgatott dobozhoz kötött vonalak rajzolódnak újra.
     const EdgeView = {
       props: {edge: Object},
       setup: props => () => { tally("edge"); return timed("edgeRender", () => renderEdge(props.edge)); },
@@ -6855,7 +6855,7 @@ createApp({
       setup: props => () => {
         tally("edgeHandles");
         // Mozgó vonalnál (húzott dobozhoz kötött) a fogantyúk nem rajzolódnak: a láthatatlan találati alakzat
-        // képkockánkénti változása a Chrome-ban a teljes lap újrarétegezése (docs/PERF.md); a vonal ilyenkor nem fogható.
+        // képkockánkénti változása a Chrome-ban a teljes lap újrarétegezése (PERF.md); a vonal ilyenkor nem fogható.
         if (domRenderer && edgeUiOf(props.edge.id).moving && !edgeUiOf(props.edge.id).dragged) return null;
         const {from, to} = wireGeometry(displayedEdge(props.edge));
         return [endpointHandle(props.edge, "source", from), endpointHandle(props.edge, "target", to)];
@@ -6900,7 +6900,7 @@ createApp({
     // Minden SVG a tartalma helyén és méretében áll (left / top / width / height), a `viewBox` pedig a munkalap
     // koordinátáit adja vissza benne – így a rajz változatlanul a munkalap koordinátáiban készül. Az origóba tett, 1 × 1
     // képpontos, túllógó SVG-kkel a Chrome a mozgatott réteg alatt minden dobozt külön kompozitor-rétegbe tett (p300:
-    // 1017 réteg a 43 helyett, újrarétegezésenként 200 ms; docs/PERF.md).
+    // 1017 réteg a 43 helyett, újrarétegezésenként 200 ms; PERF.md).
     const boxProps = (left, top, width, height) => ({viewBox: left + " " + top + " " + width + " " + height, preserveAspectRatio: "none",
       style: {left: left + "px", top: top + "px", width: width + "px", height: height + "px"}});
     // A rétegek (vonalak, fogantyúk, ideiglenes rajz) doboza a tartalom befoglaló doboza egy ráhagyással, 512-es lépcsőkre
@@ -6926,7 +6926,7 @@ createApp({
     // Csak akkor rajzolódik újra, ha a doboz helye, mérete vagy az állapota változik (a tartalma – NodeView – a sajátja szerint).
     // A ráhagyás a kijelöléstől nem függ: a doboz elemének mérete, `viewBox`-a és a festési egység határa (renderNode:
     // rögzítő pontok a doboz elemének sarkaiban) így kijelöléskor nem változik – a Chrome különben minden kijelölésnél a
-    // teljes lapot újrarétegezné (docs/PERF.md 10. szabály). Csak szerkesztés és átméretezés közben nagyobb (a dobozon
+    // teljes lapot újrarétegezné (PERF.md 10. szabály). Csak szerkesztés és átméretezés közben nagyobb (a dobozon
     // túlnyúló szerkesztőmező, méretjelzés). Nagyobb állandó ráhagyással a szomszédos dobozok elemei jobban átfednek, és a
     // Chrome több kompozitor-rétegre bontja őket (p300: 80-nál 54, 240-nél 145 réteg; a rögzítő pontok nélkül 51 volt).
     // Nagyon kicsinyítve (kb. 17% alatt) a nagyítástól független méretű sarokfogó fogható területe a ráhagyásnál levágódik.
@@ -7065,7 +7065,7 @@ createApp({
     }
 
     // A nézet (pásztázás, nagyítás) és a húzás közbeni előnézetek külön komponensben: így a nagyítás és a
-    // pásztázás nem rajzolja újra a teljes felületet (fejléc, panelek, ellenőrző). docs/PLAN.md C2/C3.
+    // pásztázás nem rajzolja újra a teljes felületet (fejléc, panelek, ellenőrző).
     const ViewLayer = {
       setup: () => () => {
         tally("view");
@@ -7288,7 +7288,7 @@ createApp({
       if (current) updateItem(current, "link", undefined);
     }
 
-    // Doboz címkéi (docs/THINKTRACK.md): `#` nélkül, kisbetűvel tárolódnak (Model.swift Idea.tags); a vásznon nem látszanak.
+    // Doboz címkéi: `#` nélkül, kisbetűvel tárolódnak (Model.swift Idea.tags); a vásznon nem látszanak.
     function editTags(node) {
       const answer = prompt("A doboz címkéi (szóközzel elválasztva, pl. #hiba #ui):", (node.tags ?? []).map(tag => "#" + tag).join(" "));
       if (answer == null) return;
