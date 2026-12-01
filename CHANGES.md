@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-01 – Szerverfrissítés `--dir` nélkül
+
+- A `daemon.sh` a telepített checkoutból futtatva (pl. `/opt/thinknodes/server/deploy/daemon.sh`) `--dir` nélkül is azt a telepítést frissíti; eddig ilyenkor az alapértelmezett `/opt/ThinkNodes` mappába próbált klónozni, és „dubious ownership” hibával leállt.
+
 ## 2026-12-01 – Gyorsabb főoldal sok projekttel
 
 - A még el nem készült bélyegképek helyén szürke helyettesítő jelenik meg, a kép a háttérben készül, és elkészülte után a kártya magától frissül; eddig a sok egyszerre készülő kép a többi oldalt is lelassította.

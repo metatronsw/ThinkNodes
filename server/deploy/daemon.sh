@@ -11,7 +11,8 @@ Sets up and updates ThinkNodes as a systemd service on Fedora Linux:
   - creates the data folders /var/lib/thinknodes/Projects and /var/lib/thinknodes/tls
   - creates the settings file /var/lib/thinknodes/thinknodes.env if it is missing (an existing one is kept);
     the Google sign-in is switched on there, see server/deploy/GOOGLE.md
-  - clones the repository to the install folder (default /opt/ThinkNodes) if it is not there yet,
+  - clones the repository to the install folder (default: the checkout the script runs from, if it is
+    already an installed one – owned by the 'thinknodes' user –, otherwise /opt/ThinkNodes) if it is not there yet,
     otherwise updates it from GitHub (deploy/update.sh)
   - updates the environment (deploy/install.sh): the system packages ThinkNodes needs to their
     newest version, and the newest Swift from swift.org (deploy/swift.env SWIFT_LINUX=latest);
@@ -25,13 +26,13 @@ and finally prints how to add an admin account, update and follow the logs.
 Run server/deploy/install.sh first. Running it again is the update.
 
 Options:
-  --dir:PATH  Install folder of the checkout (default /opt/ThinkNodes).
+  --dir:PATH  Install folder of the checkout (default: this checkout if it is an installed one, else /opt/ThinkNodes).
   --no-pull   Skip the GitHub update and build the checkout as it is.
   --help      Show this help.
 EOF
 }
 
-install_dir=/opt/ThinkNodes
+install_dir=""
 pull=true
 original_args=("$@")
 while (($#)); do
@@ -54,6 +55,16 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 source_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+# Telepítési mappa: a megadott (`--dir:`), különben az a checkout, amelyből a szkript fut, ha az már telepített (a
+# thinknodes felhasználóé, pl. /opt/thinknodes) – így a frissítés `--dir` nélkül is a futó telepítést frissíti –,
+# egyébként /opt/ThinkNodes.
+if [[ -z "$install_dir" ]]; then
+    if [[ -d "$source_dir/.git" && "$(stat -c %U "$source_dir" 2>/dev/null)" == thinknodes ]]; then
+        install_dir="$source_dir"
+    else
+        install_dir=/opt/ThinkNodes
+    fi
+fi
 data_dir=/var/lib/thinknodes
 unit=/etc/systemd/system/thinknodes.service
 env_file="$data_dir/thinknodes.env"
@@ -82,7 +93,16 @@ chmod 0600 "$env_file"
 
 printf '== Checkout: %s ==\n' "$install_dir"
 if [[ ! -d "$install_dir/.git" ]]; then
-    git clone "$(git -C "$source_dir" remote get-url origin)" "$install_dir"
+    # A forrás-checkout más felhasználóé is lehet (pl. a thinknodes felhasználóé): rootként a git ezt „dubious
+    # ownership”-nek veszi, ezért erre az egy lekérdezésre megbízhatónak jelöljük.
+    origin="$(git -c safe.directory="$source_dir" -C "$source_dir" remote get-url origin 2>/dev/null || true)"
+    if [[ -z "$origin" ]]; then
+        printf 'Cannot read the GitHub address (origin) of %s.
+If ThinkNodes is already installed elsewhere, give its folder: %s --dir:/opt/thinknodes
+' "$source_dir" "$0" >&2
+        exit 1
+    fi
+    git clone "$origin" "$install_dir"
 fi
 chown -R thinknodes:thinknodes "$install_dir"
 # Az update.sh és a build.sh root-ként hívva maguk adják át a futást a checkout tulajdonosának (deploy/as-owner.sh).
