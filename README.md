@@ -18,9 +18,9 @@ Mindegyik önállóan futtatható, és a `--help` kiírja a kapcsolóit.
 | Szkript | Feladat |
 | --- | --- |
 | `server/deploy/install.sh` | Ellenőrzi és telepíti a fejlesztéshez és futtatáshoz szükséges környezetet (Swift – a verzió a `server/deploy/swift.env`-ben; Linuxon a swift.org hivatalos csomagja a `/opt/swift-<verzió>` mappában, aláírás-ellenőrzéssel és C++-fejléc-próbával –, rendszerkönyvtárak, Node.js, Python, Chromium, Vapor-csomagok). Csak a hiányzót telepíti; `--force`: mindent újra. |
-| `server/deploy/update.sh` | `git pull` (csak fast-forward). Ha a frissítés nem megy, vagy a követett fájlokban helyi változás van, felajánlja a GitHub-ág pontos másolatára állítást. Linuxon root-ként a checkout tulajdonosa nevében fut (`runuser`). |
+| `server/deploy/update.sh` | A mindennapi frissítés: `git pull` (csak fast-forward; ha nem megy, vagy a követett fájlokban helyi változás van, felajánlja a GitHub-ág pontos másolatára állítást), release build, és ha a `thinknodes` szolgáltatás ebből a checkoutból fut és fut: leállítja, az új binárist a `server/thinknodes` helyére teszi, újraindítja. Ha a fordítás nem sikerül, a futó szolgáltatás érintetlen marad. Ha maga az `update.sh` változott a pull-lal, az új változattal folytatja. Linuxon root-ként a pull és a fordítás a checkout tulajdonosa nevében fut (`runuser`), a csere root-ként. `--no-pull`, `--no-build` (csak a pull), `--start` (akkor is indít, ha nem futott). |
 | `server/deploy/build.sh` | Csak fordít, a helyi fájlokból (macOS, Fedora). A bináris a build mappában marad: `server/.build/release/thinknodes` (`--debug`: `.build/debug/thinknodes`). Linuxon root-ként indítva törli a SwiftPM régi `/tmp`-beli zárfájljait, és ha a checkout nem a rooté (szerveren: `thinknodes`), a tulajdonos nevében fordít (`runuser`). |
-| `server/deploy/daemon.sh` | Fedorán telepítés és frissítés: `thinknodes` felhasználó, adatmappák, checkout a `/opt/ThinkNodes` alá (vagy frissítése: `update.sh`), új build (`build.sh`). Ha a build sikerült: a szolgáltatás leáll, az új bináris a `server/thinknodes` helyére kerül, a szolgáltatás újraindul; ha nem, a futó szolgáltatás érintetlen. Végül kiírja a teendőket. `--no-pull`: frissítés nélkül. |
+| `server/deploy/daemon.sh` | Fedorán telepítés: `thinknodes` felhasználó, adatmappák, beállításfájl, checkout a `/opt/ThinkNodes` alá (vagy a már telepített checkout, amelyből fut), a rendszercsomagok és a Swift frissítése (`install.sh`), a szolgáltatásfájl; a pullt, a fordítást és a cserét az `update.sh` végzi. Újrafuttatva a csomagokat, a Swiftet és a szolgáltatásfájlt is frissíti. Végül kiírja a teendőket. `--no-pull`: frissítés nélkül. |
 | `server/run.sh` | A szerver indítása (helyben és élesben). Alapból a `.build/release/thinknodes` binárist indítja; `--debug`: a debug bináris; `--binary:PATH`: megadott bináris (a systemd szolgáltatás így indítja a `server/thinknodes`-t); `--update`: előtte `deploy/update.sh` és `deploy/build.sh`. A többi kapcsoló a `thinknodes` binárisé. Indítás előtt kiírja a gépen már futó ThinkNodes-szervereket (bármely felhasználóét, a systemd-szolgáltatást is), és nem indul, ha a port foglalt, vagy egy másik példány ugyanazt az adatmappát használja. A szolgáltatás mellett tesztszerver más porton és más adatmappával futtatható (pl. `--port:8888 --project:DIR`). |
 | `server/deploy/version.sh` | A verziószám léptetése: `server/VERSION` (fő.al; kapcsoló nélkül az alszám nő, `--major N`: új fő verzió, `--set X.Y`, `--show`), és ugyanez a `server/Sources/ThinkCore/Version.swift` állandójába. A szám fordításkor kerül a binárisba, és a lapok láblécében látszik (a szerkesztőben nem). Push előtt fut, utána release build (lásd az AGENTS.md „push” szabályát). |
 | `server/test.sh` | Témakörönkénti tesztfuttatás: téma nélkül a commitolatlan módosításokból választja ki az érintett Swift- és JS-teszteket. `--all`: minden teszt; `--list`: csak kiírja, mit futtatna; témák (pl. `table`, `render`, `editor`): `--help`. Mindig debug buildet használ. A JS-tesztek egy sikertelen ellenőrzés után is végigfutnak (`Tests/Editor/soft-assert.mjs`), a végén az összes hibát kiírják. |
@@ -31,16 +31,18 @@ A git-frissítést (`git pull`) csak az `update.sh` végzi; a `build.sh` nem ny�
 
 | Szkript | Frissít a gitből? | Mit csinál |
 | --- | --- | --- |
-| `sudo server/deploy/daemon.sh` | igen (`--no-pull`: nem) | `update.sh` + `build.sh` (release), majd a szolgáltatás újraindítása |
-| `server/deploy/update.sh` | igen | csak a `git pull`, nem fordít |
-| `server/run.sh --update` | igen | `update.sh` + `build.sh`, majd indítás |
+| `sudo server/deploy/update.sh` | igen (`--no-pull`: nem) | `git pull`, release build, és ha fut: a szolgáltatás leállítása, az új bináris, újraindítás (`--no-build`: csak a pull) |
+| `sudo server/deploy/daemon.sh` | igen (`--no-pull`: nem) | telepítés / teljes frissítés: csomagok, Swift, szolgáltatásfájl, majd `update.sh` |
+| `server/run.sh --update` | igen | `update.sh --no-build` + `build.sh`, majd indítás |
 | `server/deploy/build.sh` | nem | csak fordít a helyi fájlokból |
 
-Az `update.sh` az aktuális ágat húzza le a GitHubról, csak előre léptet (fast-forward); ha a szerveren helyi módosítás vagy a GitHubon nem lévő helyi commit van, megáll és kiírja őket, magától nem írja felül (a GitHub-ág pontos másolatára állítást felajánlja). Élesítés a Fedora-szerveren (a frissen pusholt commitokat lehúzza, lefordítja és újraindítja a szolgáltatást):
+Az `update.sh` az aktuális ágat húzza le a GitHubról, csak előre léptet (fast-forward); ha a szerveren helyi módosítás vagy a GitHubon nem lévő helyi commit van, megáll és kiírja őket, magától nem írja felül (a GitHub-ág pontos másolatára állítást felajánlja). Élesítés a Fedora-szerveren (a frissen pusholt commitokat lehúzza, lefordítja és újraindítja a szolgáltatást; a telepítési mappa a szerveren `/opt/thinknodes`):
 
 ~~~sh
-sudo /opt/ThinkNodes/server/deploy/daemon.sh
+sudo /opt/ThinkNodes/server/deploy/update.sh
 ~~~
+
+A rendszercsomagok, a Swift és a szolgáltatásfájl frissítéséhez a `daemon.sh` kell (ez a végén az `update.sh`-t is lefuttatja).
 
 Fejlesztés közben a debug build sokkal gyorsabb: egy Swift-fájl módosítása után kb. 10 s, a release build ehhez képest 25–65 s. Helyben ezért elég a `server/test.sh` (ez elkészíti a debug binárist is) és a `server/run.sh --debug --port:8888`; release build csak élesítés előtt kell.
 

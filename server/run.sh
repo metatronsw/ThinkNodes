@@ -83,7 +83,7 @@ done
 build_args=()
 [[ "$configuration" == debug ]] && build_args+=(--debug)
 if [[ "$update" == true ]]; then
-    ./deploy/update.sh
+    ./deploy/update.sh --no-build
     ./deploy/build.sh ${build_args[@]+"${build_args[@]}"}
 fi
 

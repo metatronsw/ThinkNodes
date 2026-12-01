@@ -13,17 +13,18 @@ Sets up and updates ThinkNodes as a systemd service on Fedora Linux:
     the Google sign-in is switched on there, see server/deploy/GOOGLE.md
   - clones the repository to the install folder (default: the checkout the script runs from, if it is
     already an installed one – owned by the 'thinknodes' user –, otherwise /opt/ThinkNodes) if it is not there yet,
-    otherwise updates it from GitHub (deploy/update.sh)
+    otherwise updates it from GitHub (deploy/update.sh --no-build)
   - updates the environment (deploy/install.sh): the system packages ThinkNodes needs to their
     newest version, and the newest Swift from swift.org (deploy/swift.env SWIFT_LINUX=latest);
     if the new Swift cannot be used, the previous one stays
-  - builds a new release binary as the thinknodes user (deploy/build.sh) with the newest
-    compatible Swift packages (if they fail: the last good versions); if the build fails,
-    the running service and its binary are left as they are
-  - installs and enables thinknodes.service (HTTPS on port 443), then stops it, moves the new
-    binary to server/thinknodes and starts it again
+  - installs and enables thinknodes.service (HTTPS on port 443)
+  - builds and replaces the binary with deploy/update.sh --no-pull --start: a new release build
+    as the thinknodes user with the newest compatible Swift packages (if they fail: the last good
+    versions); if the build succeeds: stop, the new binary to server/thinknodes, start; if it
+    fails, the running service and its binary are left as they are
 and finally prints how to add an admin account, update and follow the logs.
-Run server/deploy/install.sh first. Running it again is the update.
+Run server/deploy/install.sh first. For everyday updates deploy/update.sh is enough (git pull,
+build, restart); run daemon.sh again to also update the packages, Swift and the service file.
 
 Options:
   --dir:PATH  Install folder of the checkout (default: this checkout if it is an installed one, else /opt/ThinkNodes).
@@ -105,11 +106,11 @@ If ThinkNodes is already installed elsewhere, give its folder: %s --dir:/opt/thi
     git clone "$origin" "$install_dir"
 fi
 chown -R thinknodes:thinknodes "$install_dir"
-# Az update.sh és a build.sh root-ként hívva maguk adják át a futást a checkout tulajdonosának (deploy/as-owner.sh).
+# Az update.sh root-ként hívva a git pullt és a fordítást a checkout tulajdonosaként végzi (deploy/as-owner.sh).
 if [[ "$pull" == true ]]; then
     self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
     before="$(cksum < "$self")"
-    "$install_dir/server/deploy/update.sh"
+    "$install_dir/server/deploy/update.sh" --no-build
     if [[ "$self" == "$install_dir/server/deploy/daemon.sh" && "$(cksum < "$self")" != "$before" ]]; then
         printf 'daemon.sh changed with the update: continuing with the new version\n'
         exec "$self" --no-pull ${original_args[@]+"${original_args[@]}"}
@@ -122,14 +123,8 @@ printf '== Environment (install.sh) ==\n'
     printf 'warning: install.sh failed (see above): building with the Swift already installed\n' >&2
 chown -R thinknodes:thinknodes "$install_dir"
 
-printf '== Build ==\n'
-# Ha a fordítás nem sikerül, a futó szolgáltatás és a bináris érintetlen marad (set -e).
-"$install_dir/server/deploy/build.sh"
-built="$install_dir/server/.build/release/thinknodes"
 binary="$install_dir/server/thinknodes"
-[[ -x "$built" ]] || { printf 'Build finished, but %s is missing.\n' "$built" >&2; exit 1; }
-
-printf '== Service ==\n'
+printf '== Service file ==\n'
 chromium=""
 for candidate in /usr/lib64/chromium-browser/headless_shell /usr/bin/chromium-browser /usr/bin/chromium; do
     [[ -x "$candidate" ]] && { chromium="$candidate"; break; }
@@ -171,11 +166,9 @@ rm -f /etc/systemd/system/thinknodes.service.d/install.conf
 rmdir /etc/systemd/system/thinknodes.service.d 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable thinknodes
-# Csere: leállítás, az új bináris a server/thinknodes helyére, indítás.
-systemctl stop thinknodes
-mv -f "$built" "$binary" || { systemctl start thinknodes; printf 'Could not replace %s: the old binary was started again.\n' "$binary" >&2; exit 1; }
-systemctl start thinknodes
-systemctl --no-pager --lines=5 status thinknodes || true
+# Fordítás és csere (update.sh): ha a fordítás sikerült, leállítás, az új bináris a server/thinknodes helyére,
+# indítás; ha nem, a futó szolgáltatás érintetlen marad (set -e: itt megáll).
+"$install_dir/server/deploy/update.sh" --no-pull --start
 
 google_state="off (to switch it on: $install_dir/server/deploy/GOOGLE.md)"
 if grep -Eq '^THINKNODES_GOOGLE_CLIENT_ID=.+' "$env_file" && grep -Eq '^THINKNODES_GOOGLE_CLIENT_SECRET=.+' "$env_file"; then
@@ -191,7 +184,8 @@ ThinkNodes runs as a systemd service (HTTPS, port 443).
   Certificates:  $data_dir/tls (trust ca.crt on client devices, or use your own: --tls-cert:/--tls-key: in $unit)
 
 Admin account:   sudo runuser -u thinknodes -- $install_dir/server/run.sh --binary:$binary user admin admin --project:$data_dir/Projects
-Update:          sudo $install_dir/server/deploy/daemon.sh --dir:$install_dir   (git pull, newest packages and Swift, build; if it succeeds: stop, new binary, start)
+Update:          sudo $install_dir/server/deploy/update.sh   (git pull, build; if it succeeds: stop, new binary, start)
+Full update:     sudo $install_dir/server/deploy/daemon.sh   (also the newest packages, Swift and the service file)
 Logs:            sudo journalctl -u thinknodes -f
 Stop / start:    sudo systemctl stop thinknodes / sudo systemctl start thinknodes
 EOF

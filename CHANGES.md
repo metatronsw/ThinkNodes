@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-01 – Frissítés az update.sh-val
+
+- Élesítés a szerveren: `update.sh` (rootként): `git pull`, release build, és ha a szolgáltatás fut, leállítja, kicseréli a binárist és újraindítja; ha a fordítás nem sikerül, a futó szerver érintetlen marad. A `daemon.sh` a telepítésre és a teljes frissítésre (csomagok, Swift, szolgáltatásfájl) való, a végén ő is az `update.sh`-t hívja.
+- Az `update.sh` új kapcsolói: `--no-pull`, `--no-build` (csak a pull), `--start`.
+
 ## 2026-12-01 – Szerverfrissítés `--dir` nélkül
 
 - A `daemon.sh` a telepített checkoutból futtatva (pl. `/opt/thinknodes/server/deploy/daemon.sh`) `--dir` nélkül is azt a telepítést frissíti; eddig ilyenkor az alapértelmezett `/opt/ThinkNodes` mappába próbált klónozni, és „dubious ownership” hibával leállt.
