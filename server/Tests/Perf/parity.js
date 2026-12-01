@@ -1,5 +1,5 @@
 // A régi („svg”) és az új („dom”) rajzoló összevetésének lapon belüli segédei (`window.__parity`): a Safari- és a
-// Chrome-ellenőrző (safari-dom.py, chrome-parity.mjs) ugyanezt tölti be a rögzítő (recorder.js, `__perf`) után.
+// Chrome-ellenőrző (safari-dom.py) ugyanezt tölti be a rögzítő (recorder.js, `__perf`) után.
 // Egy doboz képernyődoboza: a felülete; felület nélküli doboznál (szabad doboz, cím) a csoport elemeinek közös doboza az új
 // rajzoló rögzítő pontjai (`.node-pins`: a festési egység határa) nélkül.
 const box = g => {

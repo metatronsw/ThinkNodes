@@ -2,7 +2,7 @@
 // animációkkal; a két képernyőkép vászonterületének eltérése képpontonként.
 // Használat: node Tests/Perf/chrome-visual.mjs [LAP ...]      (alapból: a tema-* lapok, p300, tabla)
 //   TN_SHOTS=MAPPA   a képernyőképek (LAP-svg.png, LAP-dom.png) ide mentve
-//   TN_A, TN_B       a két összevetett változat tnPerf-beállítása JSON-ként (alap: {"renderer":"svg"} és {"renderer":"dom"}),
+//   TN_A, TN_B       a két összevetett változat tnPerf-beállítása JSON-ként (alap: {} és {"contentRest":"img"}; a régi rajzoló 2026-12-01-én megszűnt),
 //                    pl. TN_A='{"contentRest":"html"}' TN_B='{"contentRest":"img"}' – élő HTML ↔ a szerver nyugalmi képe
 // Eredmény laponként: az eltérő képpontok aránya (csatornánként 24-nél nagyobb különbség) és a legnagyobb különbség.
 import {launch, sleep, BASE, isMain} from "./chrome.mjs";
@@ -16,7 +16,7 @@ export async function run(sheets, {shots = process.env.TN_SHOTS, log = () => {}}
     for (const sheet of sheets) {
       const images = {};
       let clip;
-      for (const [renderer, options] of [["svg", process.env.TN_A ?? '{"renderer":"svg"}'], ["dom", process.env.TN_B ?? '{"renderer":"dom"}']]) {
+      for (const [renderer, options] of [["svg", process.env.TN_A ?? '{}'], ["dom", process.env.TN_B ?? '{"contentRest":"img"}']]) {
         await chrome.open(BASE + "/edit/" + encodeURIComponent(sheet) + "?tnPerf=" + options);
         // Álló animációk és rejtett egyedi elemek (jelenlévők neve): a két kép csak a rajzolásban térhet el.
         await chrome.js(`(() => { const s = document.createElement("style"); s.textContent = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}.canvas-people,.canvas-aurora{visibility:hidden!important}"; document.head.append(s); })()`);

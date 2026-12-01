@@ -55,23 +55,22 @@ const d3 = window.d3;
 // Mérés (Tests/Perf): a mérőszkript által betöltött rögzítő számolja, melyik komponens hányszor rajzolódott újra.
 const tally = name => window.__perf?.count(name);
 const timed = (name, run) => window.__perf ? window.__perf.time(name, run) : run();
-// Teljesítmény-kapcsolók kísérletezéshez (PERF.md): localStorage.tnPerf = '{"overscan":0.5,"moving":"all",…}', majd újratöltés.
+// Teljesítmény-kapcsolók kísérletezéshez (PERF.md): localStorage.tnPerf = '{"grid":"none","moving":"all",…}', majd újratöltés.
 // Alapértékek: a mérések szerint legjobb beállítás; a kapcsolókkal a korábbi viselkedés visszaállítható és összemérhető.
 // Teszt ág: üresjárati mérés Safariban (Public/bench-idle.js, Tests/Perf/safari-idle.py).
 if (new URLSearchParams(location.search).has("bench")) import("./bench-idle.js");
-// A `?tnPerf=<JSON>` címparaméter felülírja a localStorage értékeit (a mérőszkriptek így választanak rajzolót és változatot).
-const perfOptions = {overscan: 1, moving: "gesture", shield: true, rest: true, grid: "draw", layer: "wrapper", coalesce: true, pause: true, sharp: true, lift: true, overlay: "canvas", renderer: "dom", contentRest: "html",
+// A `?tnPerf=<JSON>` címparaméter felülírja a localStorage értékeit (a mérőszkriptek így választanak változatot).
+const perfOptions = {moving: "gesture", shield: true, grid: "draw", coalesce: true, pause: true, lift: true, overlay: "canvas", contentRest: "html",
   ...(() => { try { return JSON.parse(localStorage.getItem("tnPerf") || "{}"); } catch { return {}; } })(),
   ...(() => { try { return JSON.parse(new URLSearchParams(location.search).get("tnPerf") || "{}"); } catch { return {}; } })()};
-// Rajzoló: "dom" (alap, 2026-12-01 óta) – világkonténer, dobozonként külön elem, a vonalak külön SVG-rétegekben;
-// "svg" – egy nagy vászon-SVG (régi; törölhető: TODO.md „Új rajzoló”).
-const domRenderer = perfOptions.renderer === "dom";
-// Élő weboldal a vásznon (docs/web-elo-ablak-plan.md): csak az új rajzolón. `tnPerf.webProbe`: mérőfelület a
+// A rajzoló: világkonténer, dobozonként külön SVG-elem a saját helyén, a vonalak külön SVG-rétegekben (PERF.md
+// „Az új („dom”) rajzoló”). A régi, egy nagy vászon-SVG-s rajzoló 2026-12-01-én megszűnt.
+// Élő weboldal a vásznon (docs/web-elo-ablak-plan.md). `tnPerf.webProbe`: mérőfelület a
 // próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép).
 const webProbe = !!perfOptions.webProbe;
 // `tnPerf.webLive: false`: nincs élő ablak (minden .web doboz az előnézeti képet mutatja); `tnPerf.webLimit`: az egyszerre
 // futó élő ablakok száma (alap: 3) – méréshez (PERF.md).
-const webLiveEnabled = domRenderer && perfOptions.webLive !== false;
+const webLiveEnabled = perfOptions.webLive !== false;
 const webLiveLimit = Number.isInteger(perfOptions.webLimit) && perfOptions.webLimit >= 0 && perfOptions.webLimit <= 8 ? perfOptions.webLimit : undefined;
 // Réteg transzformja újrarétegezés nélkül. A Chrome-ban a JS-ből írt `transform` – saját rétegen (will-change) is – a teljes
 // lap újrarétegezését váltja ki (PaintArtifactCompositor::Update: a lap minden rajzelemét újra bejárja; p300-on 25–50 ms
@@ -1023,21 +1022,15 @@ createApp({
       while (current && hidden.has(current)) current = nodeMap.value.get(current)?.parent;
       return current;
     }
-    // Húzási réteg (PERF.md „Konténer húzása”): drága témában (Liquid Glass, üveg) a húzott konténer a tartalmával egy
-    // külön, saját rétegű SVG-be kerül a vászon fölött; képkockánként csak ennek a CSS-transzformja változik (a GPU tolja,
-    // nincs újrafestés). A fő jelenetből ilyenkor kimaradnak. {ids: Set, nodes: [...]}.
-    const dragLayer = shallowRef(null);
-    const dragLayerElement = ref(null);
-    const dragLayerEdgesElement = ref(null);
     const orderedNodes = computed(() => {
       // Új rajzoló: a húzott doboz a sorrendben a helyén marad, és `z-index` emeli a többi fölé (steadyLift, app.css
       // `[data-lifted]`). A sorrend cseréje a húzás indulásakor és végén a teljes sorrendet újraszámolta, a jelenetet
       // újrarajzolta és a doboz elemét a DOM-ban áthelyezte (p1000: ~30 ms az első mozduló képkocka előtt). Futó élő
       // weboldal mellett a jelenet `z-index`-e a sorrendből jön (withLiveFrames): ott marad a sorrend cseréje.
-      const zLift = domRenderer && !!perfOptions.lift && !liveAwake.value.size;
+      const zLift = !!perfOptions.lift && !liveAwake.value.size;
       const ordered = layerOrder(sceneNodes.value, elevatedNodes.value, containerIDs.value, zLift ? noLift : liftedNodes.value);
-      const hidden = hiddenNodes.value, layered = dragLayer.value?.ids;
-      return hidden.size || layered ? ordered.filter(node => !hidden.has(node.id) && !layered?.has(node.id)) : ordered;
+      const hidden = hiddenNodes.value;
+      return hidden.size ? ordered.filter(node => !hidden.has(node.id)) : ordered;
     });
     // Vonalak rétege – egyetlen szabály: minden vonal minden doboz fölött fut (konténer, a tartalma és a sima dobozok
     // fölött is), kivéve a Kiemelt objektumokat: azok a vonalak fölött vannak. Egyetlen kivétel a data-connection
@@ -1056,26 +1049,16 @@ createApp({
       displayEdges.set(edge, {source, target, from: edge, edge: copy});
       return copy;
     }
-    // A húzási rétegbe emelt csoport belső vonalai (mindkét végük a csoportban): a réteggel együtt, a dobozai fölött
-    // rajzolódnak (DragLayerSvg), nem a fő jelenetben, ahol a réteg alá kerülnének.
-    const layerEdge = (edge, ids) => !!ids && (!edge.source || ids.has(edge.source)) && (!edge.target?.node || ids.has(edge.target.node))
-      && !!(edge.source || edge.target?.node);
     const wireLayers = computed(() => {
       const nodes = orderedNodes.value;
       const firstElevated = nodes.findIndex(node => elevatedNodes.value.has(node.id));
       const top = firstElevated >= 0 ? firstElevated : nodes.length;
       const layers = Array.from({length: nodes.length + 1}, () => []);
-      const lifted = dragLayer.value?.ids;
       for (const original of sceneEdges.value) {
         const edge = displayEdge(original);
-        if (edge && !layerEdge(edge, lifted)) layers[dataLink(edge) ? 0 : top].push(edge);
+        if (edge) layers[dataLink(edge) ? 0 : top].push(edge);
       }
       return layers;
-    });
-    const dragLayerEdges = computed(() => {
-      const lifted = dragLayer.value?.ids;
-      if (!lifted) return [];
-      return sceneEdges.value.map(displayEdge).filter(edge => edge && layerEdge(edge, lifted));
     });
     const nodeMap = computed(() => new Map(sceneNodes.value.map(node => [node.id, node])));
     // Rátakarás jelzése: csak az élő adatkapcsolatú struktúra-konténeren (be van kötve a forrásfájlhoz; sima dobozon és
@@ -1304,13 +1287,12 @@ createApp({
     // tudják, hogy újra kell számolniuk).
     let liftShift = {};
     const liftTick = ref(0);
-    const liftMinimum = 4;
     // "dom" rajzoló: a kijelölt csoport húzásakor (batch) a dobozok a saját elemükön kapnak eltolást (batchShift), a doboz
     // rajza a helyén marad – a rajzolás ezért nem a húzás eltolásával számol (a vonalak a drawnNode-dal igen).
     // A doboz csak a saját jelzőjét olvassa (`batch`, syncUi): a közös `gesture` olvasása minden dobozt újrarajzoltatna
     // minden lenyomáskor és felengedéskor (p1000: 2 × 35 ms a kijelölés késésében; PERF.md 7. szabály).
     function renderPosition(node) {
-      return domRenderer && nodeUiOf(node.id).batch ? node.position : displayPosition(node);
+      return nodeUiOf(node.id).batch ? node.position : displayPosition(node);
     }
     function displayPosition(node) {
       if (!nodeUiOf(node.id).shifted) return node.position;
@@ -1490,7 +1472,7 @@ createApp({
     const gesture = ref(null);
     // "dom" rajzoló: a kijelölt csoport húzásakor a tagok a saját elemükön kapnak eltolást (lásd renderPosition).
     const batchShift = new Map();
-    if (domRenderer) watch(() => { const drag = gesture.value; return drag?.type === "batch" && drag.moved !== false ? drag.delta : null; }, delta => {
+    watch(() => { const drag = gesture.value; return drag?.type === "batch" && drag.moved !== false ? drag.delta : null; }, delta => {
       const drag = gesture.value;
       if (!delta || !drag) { for (const elements of batchShift.values()) elements.forEach(steadyRelease); batchShift.clear(); return; }
       for (const id of drag.members) {
@@ -1825,14 +1807,14 @@ createApp({
     // A ping helye a képernyőn: pontnál a pont körüli kis négyzet, doboznál a doboz.
     function pingRect(target) {
       if (target.point) {
-        const matrix = domRenderer ? worldScreenMatrix() : canvas.value?.querySelector("[data-scene]")?.getScreenCTM();
+        const matrix = worldScreenMatrix();
         if (!matrix) return null;
         const {x, y} = new DOMPoint(target.point.x, target.point.y).matrixTransform(matrix);
         return new DOMRect(x - 12, y - 12, 24, 24);
       }
       // A doboz felülete (a csoport doboza a "dom" rajzolónál a rögzítő pontok miatt a doboz elemének teljes területe lenne).
       const group = canvas.value?.querySelector('[data-node="' + CSS.escape(target.node) + '"]');
-      return (domRenderer && group?.querySelector(".node-surface, .junction-surface, .node-file, :scope > [data-editor-only]:not(.node-pins)") || group)?.getBoundingClientRect() ?? null;
+      return (group?.querySelector(".node-surface, .junction-surface, .node-file, :scope > [data-editor-only]:not(.node-pins)") || group)?.getBoundingClientRect() ?? null;
     }
     const live = liveConnection(path, csrf, async state => {
       if (!online.value) {
@@ -2094,21 +2076,14 @@ createApp({
       return {x: x - centerX, y: y - centerY};
     };
 
-    // A vászonréteg a látható területnél nagyobb (overscan); a jelenet origója a látható terület bal felső sarka.
-    // A pontokat ehhez a csoporthoz mérjük, így az eltolás és a mozdulat közbeni CSS-transzform is benne van.
-    // Puffer a látható terület körül, a látható méret arányában, oldalanként (CSS: --overscan).
-    // A "dom" rajzolónál nincs előre kirajzolt puffer: a világkonténer bármekkora lehet, a böngésző csempézi.
-    const overscan = domRenderer ? 0 : Math.min(3, Math.max(0, Number(perfOptions.overscan) || 0));
-    const sceneOrigin = ref(null);
     // "dom" rajzoló: a mozdulat közbeni réteg (csak eltolás és a rögzítetthez mért nagyítás) és benne a világkonténer
     // (a rögzített nagyítás és a középpont eltolása). A stílusukat nem a Vue, hanem a placeWorld állítja.
     const shiftElement = ref(null), worldElement = ref(null);
-    const margin = () => [size.value.width * overscan, size.value.height * overscan];
 
     function world(event) {
       // "dom": a nem mozgó vászonterülethez mérve, az élő (mozdulat közbeni) nézettel – DOM-mátrix lekérdezése nélkül.
-      const [px, py] = d3.pointer(event, domRenderer ? zoomHost() ?? canvas.value : sceneOrigin.value ?? canvas.value);
-      const [x, y] = (domRenderer ? pendingView ?? view.value : view.value).invert([px, py]);
+      const [px, py] = d3.pointer(event, zoomHost() ?? canvas.value);
+      const [x, y] = (pendingView ?? view.value).invert([px, py]);
       const [centerX, centerY] = center();
       return {x: x - centerX, y: y - centerY};
     }
@@ -2144,7 +2119,7 @@ createApp({
     }
 
     function measure() {
-      // A látható terület a vászon szülője (a vászonréteg maga nagyobb, lásd overscan).
+      // A látható terület a vászon szülője.
       const area = zoomHost() ?? canvas.value;
       if (area) size.value = {width: area.clientWidth, height: area.clientHeight};
     }
@@ -2176,10 +2151,10 @@ createApp({
     const pinchStart = distance => Math.max(30, distance * .15);
     let touchView;
     // Az ujjak helye a vászon nem mozgó tárolójához (.canvas-area) mérve – ugyanez a koordinátarendszer, amelyben a nézet
-    // transzformja értelmezett. A jelenet csoportjához (sceneOrigin) mérve a csípés előnézete alatt (a réteg CSS-transzformja
+    // transzformja értelmezett. A mozgó réteghez mérve a csípés előnézete alatt (a réteg CSS-transzformja
     // mozog) visszacsatolás lett: kettős kép, megforduló irány, végül „elszaladó” nézet.
     function touchPair(event) {
-      const frame = zoomHost() ?? sceneOrigin.value ?? canvas.value;
+      const frame = zoomHost() ?? canvas.value;
       const points = [...event.touches].sort((a, b) => a.identifier - b.identifier)
         .slice(0, 2).map(touch => d3.pointer(touch, frame));
       const [[ax, ay], [bx, by]] = points;
@@ -2308,7 +2283,7 @@ createApp({
     // A pontkoordináták (world) közben is helyesek, mert a getScreenCTM a CSS-transzformot is tartalmazza.
     function zoomHost() { return canvas.value?.closest?.(".canvas-area") ?? canvas.value?.parentElement; }
     // A réteg, amelyen a mozdulat közbeni CSS-transzform van.
-    function layerElement() { return domRenderer ? shiftElement.value : perfOptions.layer === "svg" ? canvas.value : canvas.value?.parentElement; }
+    function layerElement() { return shiftElement.value; }
     // "dom" rajzoló – a nézet elhelyezése: világ = scale(k₀) translate(közép), ahol k₀ a rögzített nagyítás; réteg =
     // translate(x, y) scale(k / k₀). Pásztázáskor csak a réteg eltolása változik (a grafikus kártya tolja, a már kirajzolt
     // csempékkel; nincs újrafestés és nincs rögzítési lépés); nagyítás közben a réteg a kész képet skálázza, a világ
@@ -2368,44 +2343,6 @@ createApp({
       const t = pendingView ?? view.value, [centerX, centerY] = center();
       return new DOMMatrix([t.k, 0, 0, t.k, area.left + t.x + t.k * centerX, area.top + t.y + t.k * centerY]);
     }
-    const restingTransform = "matrix(1,0,0,1,0,0)";
-    // Nyugalmi transzform: egységmátrix, hogy a pásztázás és a nagyítás megakadás nélkül induljon. Kivétel, amíg a vásznon
-    // HTML-tartalom változik sűrűn (táblázat cellaszerkesztése, helyben szerkesztés, fájlszöveg gépelése, hanglejátszás):
-    // transzformált réteg alatt a Safari a foreignObject minden változására a teljes réteget újrafesti (táblázatgörgetés:
-    // 17 fps a 40 helyett), ezért ilyenkor nincs transzform – cserébe ott a pásztázás indulása akad meg egy pillanatra.
-    const htmlTyping = ref(false), mediaPlaying = ref(0);
-    const htmlBusy = computed(() => !!tableEdit.value || !!textEdit.value || !!editingObject.value || htmlTyping.value || mediaPlaying.value > 0);
-    // A médiaesemények nem buborékolnak: elfogási fázisban figyeljük a vászon hanglejátszóit.
-    const playing = new Set();
-    for (const type of ["play", "pause", "ended", "emptied"]) document.addEventListener?.(type, event => {
-      if (!canvas.value?.contains?.(event.target)) return;
-      if (type === "play") playing.add(event.target); else playing.delete(event.target);
-      mediaPlaying.value = playing.size;
-    }, true);
-    const resting = () => perfOptions.rest && !(perfOptions.rest !== "always" && htmlBusy.value) ? restingTransform : "none";
-    // Éles kirajzolás nagyítva (perfOptions.sharp): az előre raszterizált réteg (will-change) a görgethető HTML-tartalmat
-    // (táblázat, CSV, szövegfájl) a 100%-os felbontásában tartja, ezért 100% fölött életlen volt. Nyugalomban, 100% fölötti
-    // nagyításnál a réteg ezért nem marad külön réteg; a következő mozdulat elején visszakapja (ez ott egy rövid megakadás).
-    // Az élesítés nem a mozdulat végén, hanem utána, rövid nyugalom után történik: nagyítás közben a nézet többször is
-    // rögzül (görgőszünet, a kirajzolt réteg szélének elérése), és a réteg minden ki- és bekapcsolása megakadás – Safariban
-    // ettől ugrált a rács nagyítás közben.
-    let sharpTimer = null;
-    function restLayer(k = view.value.k) {
-      if (domRenderer) return;   // a réteg mindig külön réteg (csak eltolás van rajta), a világ a saját nagyításán éles
-      const style = layerElement()?.style;
-      if (!style) return;
-      clearTimeout(sharpTimer);
-      const sharp = perfOptions.sharp && k > 1;
-      if (!sharp) { style.willChange = ""; style.transform = resting(); return; }
-      // Ha a réteg már éles állapotban van (nem volt közben mozdulat), úgy is marad.
-      if (style.willChange === "auto") { style.transform = "none"; return; }
-      style.transform = resting();
-      sharpTimer = setTimeout(() => {
-        if (pendingView || gesture.value || !(perfOptions.sharp && view.value.k > 1)) return;
-        style.willChange = "auto";
-        style.transform = "none";
-      }, 600);
-    }
     let pendingView = null;
     // A görgős nagyítás halasztott rögzítése (lásd a zoom "end" kezelőjét); kattintás előtt azonnal lefut (flushView).
     const wheelCommitDelay = Number(perfOptions.wheelCommit ?? 300), panCommitDelay = Number(perfOptions.panCommit ?? 400);
@@ -2415,31 +2352,13 @@ createApp({
       clearTimeout(commitTimer);
       commitTimer = null;
       pendingView = transform;
-      const svg = layerElement(), current = view.value;
-      if (!svg?.style) return;
-      clearTimeout(sharpTimer);
-      if (svg.style.willChange) svg.style.willChange = "";
-      if (domRenderer) { placeWorld(transform); cullNodes(transform); }
-      else {
-      const scale = transform.k / current.k;
-      const shiftX = transform.x - scale * current.x, shiftY = transform.y - scale * current.y;
-      // Az origó a látható terület bal felső sarka a (nagyobb) rétegen belül.
-      const [marginX, marginY] = margin();
-      const {width, height} = size.value;
-      // Hibrid: ha a látható terület kilógna az előre kirajzolt rétegből, azonnal valódi újrarajzolás jön
-      // (egy lassabb képkocka), így levágott doboz sosem látszik. Utána az eltolás az új nézethez képest folytatódik.
-      const covered = shiftX - scale * marginX <= 0 && shiftY - scale * marginY <= 0 &&
-        shiftX + scale * (width + marginX) >= width && shiftY + scale * (height + marginY) >= height;
-      if (!covered) { commitView(transform); return; }
-      svg.style.transformOrigin = marginX + "px " + marginY + "px";
-      svg.style.transform = `matrix(${scale},0,0,${scale},${shiftX},${shiftY})`;
-      }
+      if (!layerElement()?.style) return;
+      placeWorld(transform); cullNodes(transform);
       // A rajzeszközök (filc) canvasa a vászon fölött van: a nézettel együtt újrarajzolódik (csak ha van mit).
       laser.invalidate();
       // A rács nem skálázódik a réteggel: a mintája közvetlenül az élő nézetet követi.
       const [centerX, centerY] = center();
-      if (perfOptions.grid === "separate") for (const id of ["#worksheet-grid", "#worksheet-texture"]) zoomHost()?.querySelector?.(id)?.setAttribute("patternTransform", transform + " translate(" + centerX + " " + centerY + ")");
-      else if (perfOptions.grid === "css" || perfOptions.grid === "draw") applyGrid(transform, false);
+      if (perfOptions.grid === "css" || perfOptions.grid === "draw") applyGrid(transform, false);
     }
     // Háttérrács CSS-háttérként, saját rétegben (perfOptions.grid = "css", alap). Az SVG-minta festése Safariban drága:
     // külön SVG-rétegként ("separate") minden képkockában újrafestődött, a vászon rétegében ("canvas") pedig a nézet minden
@@ -2601,7 +2520,7 @@ createApp({
         if (!masks.size) return null;
         const holes = new Map(gridHoles.value.map(hole => [hole.id, hole])), reach = 200000;
         // "dom" rajzoló: a maszk területe a rétegek doboza (a ±200 000 egység ott óriási kompozitor-réteget adna).
-        const [left, top, width, height] = domRenderer ? layerBox.value.split(" ").map(Number) : [-reach, -reach, 2 * reach, 2 * reach];
+        const [left, top, width, height] = layerBox.value.split(" ").map(Number);
         const region = {x: left, y: top, width, height};
         return h("defs", {"data-editor-only": ""}, [...masks].map(([key, ids]) => h("mask", {key, id: underMaskID(key), maskUnits: "userSpaceOnUse", ...region}, [
           h("rect", {...region, fill: "#fff"}),
@@ -2631,7 +2550,7 @@ createApp({
       }
       context.restore();
     }
-    // A vászon textúrája a rajzolt rács mögé (graphics.textures.canvas; az SVG-rácsos módokban a GridLayer mintája): a
+    // A vászon textúrája a rajzolt rács mögé (graphics.textures.canvas): a
     // rács és a kivágott lyukak után "destination-over"-rel, így a vászonszínű dobozok helyén is látszik. Vászonegységben
     // áll, a tartalommal együtt mozog és nagyul (nincs ugrás a nagyítás rögzítésekor). Részletességi szintek (LOD, mint a
     // Blender rácsa vagy a „zoomable texturing”): a csempe vászonbeli mérete `size` · 2^n, és mindig két szomszédos
@@ -2723,11 +2642,8 @@ createApp({
       clearTimeout(commitTimer);
       commitTimer = null;
       pendingView = null;
-      // A réteg nyugalomban is transzformált (egységmátrix, app.css): Safariban a transzform be- és kikapcsolása
-      // (none ↔ matrix) 40–70 ms-os megakadás, a mátrixról mátrixra váltás viszont ingyen van.
-      restLayer((transform ?? view.value).k);
       if (transform && (transform.k !== view.value.k || transform.x !== view.value.x || transform.y !== view.value.y)) view.value = transform;
-      if (domRenderer) { placeWorld(view.value, true); nextTick(() => cullNodes(view.value)); }
+      placeWorld(view.value, true); nextTick(() => cullNodes(view.value));
       // A rács a rögzítéskor csak akkor rajzolódik újra, ha a kirajzolt nagyítása eltér (skálázva életlen lenne).
       if (perfOptions.grid === "draw" && gridDrawn) applyGrid(view.value, gridDrawn.k !== view.value.k);
       // A rögzített nézet a következő képkockában érvényes (Vue): a rajzeszközök canvasa utána rajzol újra.
@@ -3138,14 +3054,14 @@ createApp({
       // "dom" rajzoló: minden húzott doboz (egy doboz is, a csoport gyökere is) a saját elemén kap eltolást, amelyet a
       // grafikus kártya mozgat (steadyTransform: nincs újrafestés és újrarétegezés); a modellbe a mozdulat végén kerül
       // (commitLift). A vonalak és a ledobás a `drawnNode` eltolt helyével számolnak (liftTick).
-      if (domRenderer && perfOptions.lift) {
+      if (perfOptions.lift) {
         for (const {x, y} of group) {
           dx = limit(dx, -100000-x, 100000-x);
           dy = limit(dy, -100000-y, 100000-y);
         }
         if (liftShift.group !== group) {
           if (liftShift.members) commitLift(false);
-          liftShift = {operation, group, dom: true, members: new Set(group.map(member => member.id)), elements: new Map(), base: new Map(group.map(member => [member.id, member]))};
+          liftShift = {operation, group, members: new Set(group.map(member => member.id)), elements: new Map(), base: new Map(group.map(member => [member.id, member]))};
           for (const member of group) {
             nodeElements(member.id).forEach((element, index) => { steadyLift(element); liftShift.elements.set(index ? "live/" + member.id : member.id, element); });
           }
@@ -3155,42 +3071,7 @@ createApp({
         liftTick.value++;
         return;
       }
-      if (!perfOptions.lift || group.length < liftMinimum || group.some(member => isJunction(nodeMap.value.get(member.id)))) { translateGroup(group, dx, dy); return; }
-      for (const {x, y} of group) {
-        dx = limit(dx, -100000-x, 100000-x);
-        dy = limit(dy, -100000-y, 100000-y);
-      }
-      // Drága témában (vagy `lift: "layer"`): a csoport (a konténerrel együtt) a húzási rétegben, a modell a végén íródik.
-      if (!domRenderer && (perfOptions.lift === "layer" || (perfOptions.lift !== "dom" && (liquid() || graphics.value.glass)))) {
-        if (liftShift.group !== group) {
-          if (liftShift.members) commitLift(false);
-          const ids = new Set(group.map(member => member.id));
-          liftShift = {operation, group, overlay: true, members: ids, elements: new Map(), base: new Map(group.map(member => [member.id, member]))};
-          dragLayer.value = {ids, nodes: orderedNodes.value.filter(node => ids.has(node.id))};
-        }
-        liftShift.dx = dx; liftShift.dy = dy;
-        const k = view.value.k, layer = dragLayerElement.value;
-        if (layer) layer.style.transform = "translate(" + dx * k + "px, " + dy * k + "px)";
-        // A rétegbeli vonalak geometriája már az eltolt hellyel számol (drawnNode): a réteg saját eltolását semlegesíteni kell.
-        dragLayerEdgesElement.value?.setAttribute("transform", "translate(" + -dx + " " + -dy + ")");
-        liftTick.value++;
-        return;
-      }
-      const [root, ...members] = group;
-      nodeMap.value.get(root.id).position = {x: root.x + dx, y: root.y + dy};
-      if (liftShift.group !== group) {
-        if (liftShift.members) commitLift(false);
-        liftShift = {operation, group, members: new Set(members.map(member => member.id)), elements: new Map(), base: new Map(members.map(member => [member.id, member]))};
-      }
-      liftShift.dx = dx; liftShift.dy = dy;
-      // A dobozok csoportjai: a régi rajzolónál a jelenet csoportjában, a "dom" rajzolónál a vászon saját elemeiben.
-      const scene = domRenderer ? canvas.value : mount.querySelector?.("[data-scene]");
-      for (const member of members) {
-        let element = liftShift.elements.get(member.id);
-        if (!element?.isConnected) { element = scene?.querySelector('g[data-node="' + member.id + '"]'); liftShift.elements.set(member.id, element); }
-        element?.setAttribute("transform", "translate(" + (member.x + dx) + " " + (member.y + dy) + ")");
-      }
-      liftTick.value++;
+      translateGroup(group, dx, dy);
     }
     // A közös eltolás vége: `apply` – a tartalom a modellben is a helyére kerül; egyébként (megszakítás) visszaáll.
     function commitLift(apply) {
@@ -3198,25 +3079,8 @@ createApp({
       if (!shift.members) return;
       liftShift = {};
       if (apply) translateGroup(shift.group, shift.dx, shift.dy);
-      if (shift.dom) {
-        // A dobozok a modellben a helyükre kerültek (a Vue ugyanebben a képkockában írja át a helyüket); az eltolás lekerül.
-        for (const element of shift.elements.values()) steadyRelease(element);
-        liftTick.value++;
-        return;
-      }
-      if (shift.overlay) {
-        // A csoport visszakerül a fő jelenetbe (a modellben már a helyén); a réteg kiürül.
-        dragLayer.value = null;
-        if (dragLayerElement.value) dragLayerElement.value.style.transform = "";
-        liftTick.value++;
-        return;
-      }
-      for (const [id, element] of shift.elements) {
-        const base = shift.base.get(id), node = nodeMap.value.get(id);
-        if (!element?.isConnected || !node) continue;
-        element.setAttribute("transform", "translate(" + node.position.x + " " + node.position.y + ")");
-        if (!apply && base) element.setAttribute("transform", "translate(" + base.x + " " + base.y + ")");
-      }
+      // A dobozok a modellben a helyükre kerültek (a Vue ugyanebben a képkockában írja át a helyüket); az eltolás lekerül.
+      for (const element of shift.elements.values()) steadyRelease(element);
       liftTick.value++;
     }
     watch(gesture, value => { if (!value && liftShift.members) commitLift(false); });
@@ -3545,7 +3409,7 @@ createApp({
     function claimGesture(node) {
       const operation = gesture.value;
       operation.waiting = true;
-      operation.optimistic = domRenderer && !!perfOptions.lift && perfOptions.optimistic !== false && operation.type === "move";
+      operation.optimistic = !!perfOptions.lift && perfOptions.optimistic !== false && operation.type === "move";
       if (perfOptions.optimistic !== false) pendingClaim.value = node.id;
       if (inspector.value?.kind === "node" && inspector.value.id !== node.id) inspectNothing();
       selectNode(node.id).then(granted => {
@@ -3975,7 +3839,7 @@ createApp({
     // Húzás közben a téglalapba eső objektumok már kiemelve látszanak.
     const marqueeHits = computed(() => gesture.value?.type === "rectangle" ? rectangleMembers(gesture.value) : null);
     // A kijelölő téglalap a vászon fölötti canvasra rajzolódik (a munkalap koordinátáiban; a keret a képernyőn 1 képpont,
-    // érintéses kijelölésnél szaggatott), így húzás közben a vászon-SVG és a ViewLayer nem változik.
+    // érintéses kijelölésnél szaggatott), így húzás közben a jelenet nem változik.
     if (overlayCanvas) {
       let marquee = null;
       laser.addPainter({active: () => !!marquee, paint(context, {scale}) {
@@ -4228,7 +4092,7 @@ createApp({
       if (active) movingSources.add(source); else movingSources.delete(source);
       const workspace = canvas.value?.closest?.(".editor-workspace");
       if (!workspace?.toggleAttribute) return;
-      if (domRenderer && perfOptions.moving !== "all") {
+      if (perfOptions.moving !== "all") {
         workspace.toggleAttribute("data-moving-panels", movingSources.size > 0);
         workspace.toggleAttribute("data-moving", movingSources.has("zoom"));
         // Nem húzott, de a mozdulat alatt képkockánként újrarajzolt doboz (átméretezés, szöveg húzása): az eleme kap jelzőt.
@@ -4836,11 +4700,11 @@ createApp({
         if (canvas.value.addEventListener) audioControls = bindAudioPlayers(canvas.value);
         if (canvas.value.querySelector) {
           const controls = mount.querySelector(".canvas-controls");
-          const matrix = domRenderer ? worldScreenMatrix : undefined;
+          const matrix = worldScreenMatrix;
           mouse.bind(canvas.value, canvas.value.querySelector("[data-mouse-layer]"), controls, controls?.querySelector("[data-canvas-fullscreen]"), matrix);
           laser.bind(canvas.value, canvas.value.querySelector("[data-mouse-layer]"), canvas.value.closest(".canvas-area") ?? mount,
             controls, controls?.querySelector("[data-canvas-fullscreen]"), matrix);
-          if (domRenderer) { placeWorld(view.value, true); nextTick(() => cullNodes(view.value)); }
+          placeWorld(view.value, true); nextTick(() => cullNodes(view.value));
           // A csevegés gombja a jobb alsó sarokban, a jelenlévők után (rájuk kattintva is a csevegés nyílik, a nevükkel).
           const people = mount.querySelector(".canvas-people .chat-slot");
           chat?.bind(canvas.value.closest(".canvas-area") ?? mount, people ?? controls, people ? null : controls?.querySelector("[data-canvas-fullscreen]"));
@@ -4912,7 +4776,6 @@ createApp({
     // `delay`: a mentés késleltetése. Gépelésnél (szövegfájl) 1,5 mp; cellaszerkesztésnél rövid, mert ott a változás
     // már elfogadott érték, és a többi résztvevő csak a mentés után látja.
     function editFileText(node, text, delay = 1500) {
-      htmlTyping.value = true;
       const key = fileTextKey(node);
       fileTexts.value = new Map(fileTexts.value).set(key, text);
       unsavedTexts.add(key);
@@ -4995,7 +4858,6 @@ createApp({
       const id = textEdit.value;
       if (!id) return;
       textEdit.value = null;
-      htmlTyping.value = false;
       // Doboz szövege: a gépelés egyetlen visszavonási lépés, a szerkesztés végén rögzítve.
       if (codeEdit.box && codeEdit.id === id) finishField();
       if (pendingFileSaves.has(id)) transfer(() => saveFileText(id));
@@ -6866,7 +6728,7 @@ createApp({
               h("rect", {key: "grip-hit", "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
                 // "dom" rajzoló: a fogható terület nem festődik (kitöltés nélkül, `pointer-events: all`), így kicsinyítve sem
                 // növeli a doboz festési egységének határát (lásd renderNode: rögzítő pontok).
-                ...(domRenderer ? {fill: "none", "pointer-events": "all"} : {fill: "transparent"}), cursor: "nwse-resize", onPointerdown: e => pressCorner(e, node, 1, 1, true)}),
+                fill: "none", "pointer-events": "all", cursor: "nwse-resize", onPointerdown: e => pressCorner(e, node, 1, 1, true)}),
               resizeHandle(x, y, {key: "grip", class: "node-grip", "pointer-events": "none"}),
             ];
           })() : []),
@@ -6881,10 +6743,10 @@ createApp({
       const common = {"data-editor-only": "", ...attributes, class: ["node-handle", "handle-" + kind, attributes.class], "stroke-width": 1.4 / k};
       if (kind === "circle" || kind === "dot") return h("circle", {...common, cx: x, cy: y, r: r * 1.1});
       if (kind === "diamond") return h("path", {...common, d: `M${x} ${y - r * 1.3}L${x + r * 1.3} ${y}L${x} ${y + r * 1.3}L${x - r * 1.3} ${y}Z`});
-      return h("rect", {...common, x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: kind === "rounded" ? 2.5 / k : domRenderer ? .01 : 0});
+      return h("rect", {...common, x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: kind === "rounded" ? 2.5 / k : .01});
     }
     // "dom" rajzoló: a menet közben megjelenő kitöltött téglalap alig észrevehetően lekerekített (lásd renderNode).
-    function softRect(tag, attributes) { return domRenderer && tag === "rect" && !attributes.rx ? {...attributes, rx: .01} : attributes; }
+    function softRect(tag, attributes) { return tag === "rect" && !attributes.rx ? {...attributes, rx: .01} : attributes; }
 
     function renderJunctionHandles() {
       // Transparent centers keep junctions reachable under the wires' wider hit areas.
@@ -6911,7 +6773,6 @@ createApp({
         return h("g", {transform: head.transform, "pointer-events": "none"},
           [h("path", {class: "wire-arrow wire-arrow-pulse", stroke: "none", fill: color, d: "M0 0L-1 -.5V.5Z"})]);
       }
-      if (!domRenderer) return h("path", {class: "wire-arrow", transform: head.transform, stroke: "none", fill: color, "pointer-events": "none", d: "M0 0L-1 -.5V.5Z"});
       return h("path", {class: "wire-arrow", stroke: "none", fill: color, "pointer-events": "none", d: arrowPath(head.transform)});
     }
     // "dom" rajzoló: a nyílhegy háromszöge a munkalap koordinátáiban (a `translate(x y) rotate(szög) scale(hossz)` helyett
@@ -6930,7 +6791,7 @@ createApp({
     function endpointHandle(edge, end, point) {
       // Nagyítástól független, 20 képpont átmérőjű fogantyú: nulla hosszú, kerek végű, nem skálázódó körvonalú vonal.
       // Így nagyításkor sem a fogantyút, sem a stílusát nem kell frissíteni; Alt alatt a CSS kapcsolja ki (app.css).
-      return h("path", {key: end + "/" + edge.id, ...(domRenderer ? {d: "M" + point.x + " " + point.y + "h.01"} : {transform: "translate(" + point.x + " " + point.y + ")", d: "M0 0h.01"}),
+      return h("path", {key: end + "/" + edge.id, d: "M" + point.x + " " + point.y + "h.01",
         fill: "none", stroke: "transparent", "stroke-width": 20, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke",
         tabindex: -1, "pointer-events": "stroke",
         "data-edge": edge.id, "data-endpoint": end, class: edgeEndpoint(edge, end).node ? "wire-handle is-attached" : "wire-handle",
@@ -6973,7 +6834,7 @@ createApp({
       // A címke helyén a vonal ki van vágva (clipPath). Amíg a vonal mozog (húzott dobozhoz kötött), a kivágás elmarad:
       // a képkockánként változó vágóút a Chrome-ban minden képkockán a teljes lap újrarétegezését váltja ki (PERF.md).
       // (Csak a "dom" rajzolónál; a régi a mozgó vonalat is teljes rajzzal mutatja.)
-      const lean = domRenderer && ui.moving && perfOptions.gap !== "keep";
+      const lean = ui.moving && perfOptions.gap !== "keep";
       const gap = label?.clip && !lean;
       const clipPath = gap ? "url(#" + clipId + ")" : undefined;
       const mine = ui.mine;
@@ -7068,7 +6929,7 @@ createApp({
           // Húzás közben (a vonal a csoporttal mozog, vagy a végét húzzák) a sáv nem rajzolódik: a maszkja képkockánként
           // változna, ami a Chrome-ban minden képkockán a teljes lap újrarétegezése (PERF.md). A maszk területe a vonal
           // befoglaló doboza ráhagyással – a korábbi ±200 000 egység 800 000 képpontos kompozitor-réteget adott.
-          local && !selectionColor && !(domRenderer && ui.dragged) ? (() => {
+          local && !selectionColor && !ui.dragged ? (() => {
             const maskID = "wire-halo-" + edge.id;
             const points = [from, to, ...(geometry.boundsPoints ?? [])], pad = paint.lineWidth + 64;
             const area = {x: Math.min(...points.map(p => p.x)) - pad, y: Math.min(...points.map(p => p.y)) - pad};
@@ -7084,9 +6945,7 @@ createApp({
               h("g", {mask: holes.length ? "url(#" + maskID + ")" : undefined, fill: "none", stroke: paint.color, "stroke-linejoin": "round", "stroke-linecap": "round"}, [
                 h("path", {d: taper ? d : stroke.d, "stroke-width": paint.lineWidth + 8}),
                 ...[ends.source, ends.target].map(head => {
-                  const scale = Number(/scale\(([^)]+)\)/.exec(head.transform)?.[1]) || 1;
-                  return !head.visible ? null : domRenderer ? h("path", {class: "wire-arrow-halo", d: arrowPath(head.transform), fill: paint.color, "stroke-width": 8})
-                    : h("path", {class: "wire-arrow-halo", transform: head.transform, d: "M0 0L-1 -.5V.5Z", fill: paint.color, "stroke-width": 8 / scale});
+                  return !head.visible ? null : h("path", {class: "wire-arrow-halo", d: arrowPath(head.transform), fill: paint.color, "stroke-width": 8});
                 }),
               ]),
             ]);
@@ -7144,7 +7003,7 @@ createApp({
         tally("edgeHandles");
         // Mozgó vonalnál (húzott dobozhoz kötött) a fogantyúk nem rajzolódnak: a láthatatlan találati alakzat
         // képkockánkénti változása a Chrome-ban a teljes lap újrarétegezése (PERF.md); a vonal ilyenkor nem fogható.
-        if (domRenderer && edgeUiOf(props.edge.id).moving && !edgeUiOf(props.edge.id).dragged) return null;
+        if (edgeUiOf(props.edge.id).moving && !edgeUiOf(props.edge.id).dragged) return null;
         const {from, to} = wireGeometry(displayedEdge(props.edge));
         return [endpointHandle(props.edge, "source", from), endpointHandle(props.edge, "target", to)];
       },
@@ -7159,24 +7018,6 @@ createApp({
         // Keep the clickable endpoints above the boxes without changing the wire's paint order.
         return [h("g", {"data-editor-only": "", "data-endpoint-handles": ""},
           ordered.map(edge => h(EdgeHandles, {key: edge.id, edge}))), h(JunctionHandles)];
-      },
-    };
-
-    const CanvasScene = {
-      setup: () => () => {
-        tally("scene");
-        const layers = wireLayers.value, masks = underMasks.value;
-        const children = masks.size ? [h(UnderMasks, {key: "under-masks"})] : [];
-        // Átlátszó vászonszínű doboz alatt álló elem: maszkos csoportban (underMasks).
-        const add = (key, vnode) => children.push(masks.has(key) ? h("g", {key: "masked/" + key, mask: "url(#" + underMaskID(key) + ")"}, [vnode]) : vnode);
-        const addEdge = edge => add("edge/" + edge.id, h(EdgeView, {key: "edge/" + edge.id, edge}));
-        orderedNodes.value.forEach((node, index) => {
-          layers[index].forEach(addEdge);
-          add(node.id, h(NodeView, {key: node.id, node}));
-        });
-        layers.at(-1).forEach(addEdge);
-        children.push(h(HandleLayer, {key: "handles"}));
-        return h("g", {"data-scene": ""}, children);
       },
     };
 
@@ -7248,7 +7089,7 @@ createApp({
     const livePicked = shallowRef(null);           // vonalhúzás közben a mutató alatti elem: {node, selector, label, rect}
     const liveWebNode = node => webLiveEnabled && node?.type === "preview" && node.link?.kind === "web" && node.webView === "live" && !!linkDestination(node.link);
     const webScaleOf = node => { const scale = Number(node.webScale); return scale >= .25 && scale <= 2 ? scale : 1; };
-    const liveNodes = computed(() => domRenderer ? orderedNodes.value.filter(liveWebNode) : []);
+    const liveNodes = computed(() => orderedNodes.value.filter(liveWebNode));
     const webFrames = liveFrames({
       onState: (id, state) => {
         if (state === "sleep") { liveStates.delete(id); liveAnchors.delete(id); return; }
@@ -7298,7 +7139,7 @@ createApp({
       if (awake.length !== current.size || awake.some(id => !current.has(id))) liveAwake.value = new Set(awake);
       if (liveActive.value && !awake.includes(liveActive.value)) leaveLive();
     }
-    if (domRenderer) {
+    {
       watch(() => [liveNodes.value.map(node => node.id + ":" + node.position.x + ":" + node.position.y + ":" + node.width + ":" + node.height).join("|"),
         view.value, size.value.width, size.value.height, selected.value, batch.value, liveActive.value, motionOff.value], allocateLive, {immediate: true});
       // A figyelt horgonyok dobozonként: a rá kötött vonalvégek választói (a híd csak ezek helyét küldi).
@@ -7345,9 +7186,8 @@ createApp({
       return livePicked.value?.node === node.id ? livePicked.value.selector : undefined;
     }
     // A mozdulat végén a kiemelés lekerül az oldalról.
-    if (domRenderer) watch(gesture, current => { if (!current && pickingNode) pickAnchor(null); });
+    watch(gesture, current => { if (!current && pickingNode) pickAnchor(null); });
     // Élő nézet be / ki a dobozon (közös a lap minden szerkesztőjének; a modellben tárolódik).
-    const liveHelp = "Az élő nézethez az új rajzoló kell";
     const liveMounted = id => ({el}) => webFrames.attach(id, el);
     const liveUnmounted = id => ({el}) => webFrames.detach(id, el);
     // Egy élő ablak: csak a saját doboza állapotát olvassa (PERF.md 7. szabály). A húzott doboz csomagolója a doboz
@@ -7387,7 +7227,7 @@ createApp({
         liveAwake.value.has(id) ? canvas.value?.querySelector?.('.web-live[data-live="' + escaped + '"]') : null].filter(Boolean);
     }
     // Mérőfelület a próbaszkripteknek (Tests/Perf/web-live-probe.mjs): állapotok, pillanatkép az élő iframe-ből.
-    if (webProbe && domRenderer) {
+    if (webProbe) {
       window.__webProbe = {
         states: () => Object.fromEntries([...webFrames.frames].map(([id, entry]) => [id, {state: entry.state, path: entry.path, loads: entry.loads}])),
         active: () => liveActive.value,
@@ -7487,32 +7327,11 @@ createApp({
     };
     // A vászon rétege: a gyökér (események, osztályok), a közös <defs> és a jelenet – rajzolónként.
     function canvasLayer(props, defs) {
-      if (domRenderer) return h("div", {class: "canvas-layer dom-layer"}, [h("div", {...props, class: [props.class, "dom-canvas"]}, [
+      return h("div", {class: "canvas-layer dom-layer"}, [h("div", {...props, class: [props.class, "dom-canvas"]}, [
         h("svg", {class: "canvas-defs", "aria-hidden": "true", "data-editor-only": ""}, [defs, h(UnderMasks, {key: "under-masks"})]),
         h("div", {class: "world-shift", ref: shiftElement}, [h("div", {class: "world", ref: worldElement}, [h(DomViewLayer)])]),
       ])]);
-      return h("div", {class: ["canvas-layer", {"is-layer": perfOptions.layer !== "svg"}]}, [h("svg", props, [defs,
-        h("g", {ref: sceneOrigin, transform: "translate(" + margin().join(" ") + ")"}, [perfOptions.grid === "canvas" || perfOptions.grid === "none" ? h(GridLayer) : null, h(ViewLayer)]),
-      ]), h(DragLayerSvg)]);
     }
-
-    // A húzási réteg SVG-je (a fő vászon mellett, ugyanabban a vászonrétegben, ugyanazzal a nézettel); nyugalomban üres és
-    // láthatatlan (nem fest).
-    const DragLayerSvg = {
-      setup: () => () => {
-        const layer = dragLayer.value;
-        return h("svg", {ref: dragLayerElement, class: ["canvas", "editor-canvas", "drag-layer", {active: !!layer}], "aria-hidden": "true", "data-editor-only": ""},
-          layer ? [h("g", {transform: "translate(" + margin().join(" ") + ")"}, [
-            h("g", {transform: view.value + " translate(" + center().join(" ") + ")"}, [
-              ...layer.nodes.map(node => h(NodeView, {key: node.id, node})),
-              // Az eltolás a rajzoláskor érvényes értékkel (a nem reaktív liftShift-ből), utána képkockánként közvetlenül.
-              h("g", {key: "layer-edges", ref: dragLayerEdgesElement, "data-drag-edges": "",
-                transform: "translate(" + -(liftShift.dx ?? 0) + " " + -(liftShift.dy ?? 0) + ")"},
-                dragLayerEdges.value.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))),
-            ]),
-          ])] : []);
-      },
-    };
 
     // Húzás közbeni kurzor. A vászon gyökerén váltott attribútum (régi megoldás) Safariban a teljes vászon stílusát
     // újraszámoltatja (30–60 ms megakadás a húzás elején és végén), ezért a kurzort egy átlátszó pajzs adja a vászon fölött
@@ -7546,77 +7365,6 @@ createApp({
       return panning.value ? "grabbing" : undefined;
     }
 
-    // A nézet (pásztázás, nagyítás) és a húzás közbeni előnézetek külön komponensben: így a nagyítás és a
-    // pásztázás nem rajzolja újra a teljes felületet (fejléc, panelek, ellenőrző).
-    const ViewLayer = {
-      setup: () => () => {
-        tally("view");
-        const [centerX, centerY] = center();
-        const cable = preview.value?.edge;
-        const shown = cable ? wireDrawing({...cable, color: "#4168e9"}, wireGeometry(cable)) : null;
-        return h("g", {transform: view.value + " translate(" + centerX + " " + centerY + ")"}, [
-            h("path", {"data-editor-only": "", "pointer-events": "none", stroke: "#aab9cf", "stroke-width": 1,
-              d: "M -8 0 H 8 M 0 -8 V 8"}),
-            h(CanvasScene),
-            preview.value?.junction ? h("circle", {"data-editor-only": "", cx: preview.value.junction.x, cy: preview.value.junction.y,
-              r: 9 / view.value.k, stroke: "#078469", fill: "#b9f3e1", "stroke-width": 2 / view.value.k, "pointer-events": "none"}) : null,
-            // Az előnézeti vonal világos szegélyt kap: a kék vonal sötétkék dobozon (konténeren belül húzva) nem látszott.
-            shown ? h("g", {"pointer-events": "none"}, [
-              h("path", {...shown.stroke, stroke: "#ffffff", "stroke-opacity": .85, "stroke-dasharray": undefined,
-                "stroke-width": (Number(shown.stroke["stroke-width"]) || 2) + 3, "vector-effect": "non-scaling-stroke"}),
-              h("path", shown.stroke),
-              renderArrow(shown.ends.source, shown.paint.color), renderArrow(shown.ends.target, shown.paint.color)]) : null,
-            !overlayCanvas && gesture.value?.type === "rectangle" ? h("rect", {class: "marquee", ...rectangle(gesture.value.initial,gesture.value.point),
-              "stroke-dasharray": rectangleTouches(gesture.value) ? "6 4" : undefined,
-              fill: "#4168e922", stroke: "#4168e9", "vector-effect": "non-scaling-stroke", "pointer-events": "none"}) : null,
-            presentationFrame(),
-            mouse ? h("g", {class: "peer-cursors", "data-mouse-layer": ""}) : null,
-          ]);
-      },
-    };
-
-    // A háttérrács külön SVG-réteg a vászon alatt: nagyítás/pásztázás közben a mintája közvetlenül követi a mozdulatot
-    // (previewView), így a vászonréteg szélén is mindig látszik.
-    const GridLayer = {
-      setup: () => () => {
-        const [centerX, centerY] = center();
-        const spacing = gridSpacing.value;
-        const {grid, glass} = graphics.value;
-        const drafting = grid === "drafting";
-        const lined = drafting || grid === "lines";
-        const gridSize = drafting ? spacing * 5 : spacing;
-        const gridLine = at => `M0 ${at} H${gridSize} M${at} 0 V${gridSize}`;
-        const gridStroke = {stroke: "#789bb0", fill: "none"};
-        // A rács a vászon rétegében (alap): a mintát csak a nézet rögzítésekor kell újrafesteni; mozdulat közben a réteggel
-        // együtt mozog és skálázódik. Külön rétegben (régi mód, perfOptions.grid = "separate") minden képkockában újrafestődött,
-        // ami nagyításnál a fő lassító volt.
-        const inside = perfOptions.grid !== "separate";
-        const [marginX, marginY] = margin();
-        // A vászon textúrája (graphics.textures.canvas) a rács alatt, ugyanúgy a nézettel transzformált mintával: mozdulat
-        // közben a réteggel együtt mozog, újrafestés csak a nézet rögzítésekor (vászonegységes csempe, szintek nélkül).
-        const texture = textureLayer("canvas"), tile = graphics.value.textures?.size ?? 256;
-        return h(inside ? "g" : "svg", inside ? {"aria-hidden": "true", "data-editor-only": "", "pointer-events": "none"}
-          : {class: "canvas-grid-layer", "aria-hidden": "true", "data-editor-only": ""}, [
-          h("defs", [
-            texture ? h("pattern", {id: "worksheet-texture", patternUnits: "userSpaceOnUse", width: tile, height: tile,
-              patternTransform: view.value + " translate(" + centerX + " " + centerY + ")"}, [
-              h("image", {href: textureURL(texture.image), width: tile, height: tile, preserveAspectRatio: "none"})]) : null,
-            h("pattern", {id: "worksheet-grid", patternUnits: "userSpaceOnUse", x: -spacing/2, y: -spacing/2, width: gridSize, height: gridSize,
-              patternTransform: view.value + " translate(" + centerX + " " + centerY + ")"}, [
-              ...(drafting ? [h("path", {...gridStroke, "stroke-opacity": .08, d: [1, 2, 3, 4].map(i => gridLine((i + .5) * spacing)).join(" ")})] : []),
-              lined
-                ? h("path", {...gridStroke, "stroke-opacity": .22, d: gridLine(spacing/2)})
-                : h("circle", {cx: spacing/2, cy: spacing/2, r: glass ? 1 : 1.1, fill: glass ? "#a397bf" : gridColor.value,
-                  "fill-opacity": glass ? .24 : .28}),
-            ]),
-          ]),
-          texture ? h("rect", {class: "tn-texture canvas-texture", ...(inside ? {x: -marginX, y: -marginY} : {}), width: "100%", height: "100%",
-            fill: "url(#worksheet-texture)", "fill-opacity": texture.opacity ?? 1}) : null,
-          gridVisible.value && perfOptions.grid !== "none" ? h("rect", {class: "canvas-grid", ...(inside ? {x: -marginX, y: -marginY} : {}), width: "100%", height: "100%", fill: "url(#worksheet-grid)"}) : null,
-        ]);
-      },
-    };
-
     function renderCanvas() {
       tally("root");
       const {grid, glass} = graphics.value;
@@ -7625,16 +7373,15 @@ createApp({
       // A vászonterület nem görgethető (overflow: hidden), de a böngésző fókuszáláskor mégis elgörgetheti: Safariban a
       // táblázatszerkesztő megnyitása (a foreignObject-beli fókusz) egy teljes képernyőnyit görgetett rajta, a nézet elugrott.
       const keepUnscrolled = event => { const area = event.currentTarget; if (area.scrollLeft || area.scrollTop) { area.scrollLeft = 0; area.scrollTop = 0; } };
-      return h("div", {class: "canvas-area", onScroll: keepUnscrolled, style: {background: paint(board.value.background, 0), "--overscan": overscan}}, [
+      return h("div", {class: "canvas-area", onScroll: keepUnscrolled, style: {background: paint(board.value.background, 0)}}, [
         // Látványcsomag: lassan úszó fényfoltok a vászon alatt (app.css .canvas-aurora); csak a transzformjuk animált.
         liquid() ? h("div", {class: "canvas-aurora", "aria-hidden": "true", "data-editor-only": "",
           style: {"--fx-a": paint(4, 4), "--fx-b": paint(5, 5), "--fx-c": paint(7, 7)}}, [h("i"), h("i"), h("i")]) : null,
-        perfOptions.grid === "separate" ? h(GridLayer) : null,
         perfOptions.grid === "css" ? h("div", {class: "canvas-grid-css", ref: gridElement, "aria-hidden": "true", "data-editor-only": ""}) : null,
         perfOptions.grid === "draw" ? h("canvas", {class: "canvas-grid-css canvas-grid-draw", ref: gridElement, "aria-hidden": "true", "data-editor-only": ""}) : null,
         // A mozdulat közbeni CSS-transzform a vásznat körülvevő rétegen van ("wrapper", alap), nem magán az SVG-n: a
         // transzformált SVG-gyökérben Safari minden HTML-változásra (táblázat, szövegfájl) a teljes réteget újrafestette.
-        canvasLayer({ref: canvas, class: ["canvas", "editor-canvas", {"is-layer": !domRenderer && perfOptions.layer === "svg", "ctrl-held": ctrl.value, "alt-held": alt.value}],
+        canvasLayer({ref: canvas, class: ["canvas", "editor-canvas", {"ctrl-held": ctrl.value, "alt-held": alt.value}],
           "data-drag-cursor": perfOptions.shield ? undefined : dragCursor(), "aria-label": "Ötletvászon",
           onContextmenu: event => context(event),
           onClick: event => {
@@ -8822,8 +8569,8 @@ createApp({
             single.link.kind === "web" ? tool("link-public", iconToggle(single.webPublic ? "Publikus: bárki megnézheti" : "Publikus: ki",
               !!single.webPublic, () => toggleWebPublic(single), icon("butterfly"), !online.value)) : null,
             // .web: Megjelenés (előnézeti kép / élő weboldal), oldalnagyítás; élő módban újratöltés és kezdőlap.
-            single.link.kind === "web" ? tool("web-live", iconToggle(!domRenderer ? "Megjelenés: előnézet (" + liveHelp + ")" : single.webView === "live" ? "Megjelenés: élő weboldal" : "Megjelenés: előnézet",
-              single.webView === "live", () => change("webView", single.webView === "live" ? undefined : "live"), icon("play"), !domRenderer)) : null,
+            single.link.kind === "web" ? tool("web-live", iconToggle(single.webView === "live" ? "Megjelenés: élő weboldal" : "Megjelenés: előnézet",
+              single.webView === "live", () => change("webView", single.webView === "live" ? undefined : "live"), icon("play"))) : null,
             // Oldalnagyítás (25–200%): az oldal a doboz méreténél ennyiszer kisebb / nagyobb nézetablakot kap.
             single.link.kind === "web" ? tool("web-scale", fieldButton("Oldalnagyítás (%)", {value: Math.round(webScaleOf(single) * 100)}, [
               numeric(Math.round(webScaleOf(single) * 100), v => change("webScale", v === 100 ? undefined : v / 100), 25, 200,
@@ -8926,7 +8673,7 @@ createApp({
       // A megfogott doboz a foglalás megérkezéséig is kijelöltnek látszik (claimGesture).
       const claiming = pendingClaim.value;
       // A mozdulattal éppen mozgó dobozok (kijelölt csoport, illetve egy doboz / konténer a tartalmával).
-      const movingNodes = !domRenderer || !drag?.moved ? null : members ?? (drag.group ? new Set(drag.group.map(member => member.id)) : null);
+      const movingNodes = !drag?.moved ? null : members ?? (drag.group ? new Set(drag.group.map(member => member.id)) : null);
       const index = nodeIndex = nodeMap.value;
       const nodes = new Map(), edges = new Map();
       for (const node of sceneNodes.value) {
@@ -8943,7 +8690,7 @@ createApp({
           container: containers.has(id), drop: drops.has(id), resize: resize === id,
           single: !group && item?.kind === "node" && item.id === id && held.value === id,
           textDrag: drag?.type === "text" && drag.nodeID === id, resizing: drag?.type === "resize" && drag.nodeID === id,
-          batch: domRenderer && !!members?.has(id),
+          batch: !!members?.has(id),
           shifted: !!members?.has(id) || (moving.size > 0 && (moving.has(id) || (!!node.parent && ancestors(node, index).some(parent => moving.has(parent.id))))),
         });
       }
@@ -8956,16 +8703,13 @@ createApp({
           candidate: found.has("edge/" + id), editing: editing === id,
           dragged: drag?.edgeID === id || (!!members && !!group?.edges.has(id)),
           // A vonal egy éppen húzott dobozhoz kötött (vagy maga mozog): a rajza egyszerűsödik (lásd renderEdge).
-          moving: perfOptions.movingWires !== false && domRenderer && (drag?.edgeID === id || (!!members && !!group?.edges.has(id))) || (!!movingNodes && (movingNodes.has(edge.source) || movingNodes.has(edge.target?.node))),
+          moving: perfOptions.movingWires !== false && (drag?.edgeID === id || (!!members && !!group?.edges.has(id))) || (!!movingNodes && (movingNodes.has(edge.source) || movingNodes.has(edge.target?.node))),
         });
       }
       applyUi(nodeUi, nodes);
       applyUi(edgeUi, edges);
     }
     watchEffect(() => timed("syncUi", syncUi));
-    // A nyugalmi transzform követi a HTML-szerkesztés állapotát (mozdulat közben nem nyúlunk hozzá: azt a commitView zárja).
-    watch(htmlBusy, () => { if (!pendingView) restLayer(); }, {flush: "post"});
-    watch(selected, () => { htmlTyping.value = false; });
     watch(() => perfOptions.shield ? dragCursor() : undefined, cursor => {
       if (capturing?.style && capturing !== canvas.value) capturing.style.cursor = cursor ?? "";
       if (!cursor) capturing = null;

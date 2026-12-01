@@ -132,10 +132,7 @@ globalThis.window = {getSelection: () => ({rangeCount: 0, setBaseAndExtent() {}}
     select: () => ({call(fn, ...args) { fn(this, ...args); return this; }, on() { return this; }})}};
 globalThis.addEventListener = listen;
 globalThis.removeEventListener = unlisten;
-// A szerkesztő az alapértelmezett, új („dom”) rajzolóval fut (2026-12-01-ig a keret a régi, egy vászon-SVG-s rajzfán
-// dolgozott). `TN_RENDERER=svg`: a régi rajzolóval – a rajzolófüggő segédek (committedView, paintOrder, handleAt) az újhoz
-// készültek, a régivel ezek ellenőrzései hibát adnak.
-if (process.env.TN_RENDERER) storage.set("tnPerf", JSON.stringify({renderer: process.env.TN_RENDERER}));
+// A szerkesztő egyetlen rajzolója a világkonténeres („dom”) rajzoló; a régi, egy vászon-SVG-s rajzoló megszűnt (2026-12-01).
 globalThis.localStorage = window.localStorage;
 globalThis.NodeFilter = {SHOW_TEXT: 4};
 // Az új rajzoló az elemeit azonosító szerint keresi ki (`CSS.escape`); az ál-DOM-ban nincs elemkeresés.

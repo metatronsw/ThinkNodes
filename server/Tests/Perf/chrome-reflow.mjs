@@ -5,7 +5,7 @@
 // Elvárás: húzás közben egyetlen tördelés, amely egyezik a kezdetivel. Safarira ugyanez a perf.py Safari osztályával írandó meg.
 import {launch, sleep, input, openEditor, focusNode} from "./chrome.mjs";
 const [sheet = "LiquidGlass", container = "cont"] = process.argv.slice(2);
-for (const query of ["", '?tnPerf={"renderer":"dom"}']) {
+for (const query of [""]) {
   const chrome = await launch();
   try {
     const io = input(chrome), {js} = chrome;

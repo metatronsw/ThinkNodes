@@ -58,7 +58,6 @@ a fájl törölhető (engedéllyel).
   kikapcsolva nem rajzol; az előnézeti képek rács nélkül készülnek. Próbalapok helyben: `panteszt/weblap`,
   `pan-media`, `pan-whiteboard`, `pan-glass` (a p300 tartalma három témával: képek, táblázat, CSV, szövegfájl, áttetsző
   és vászonszínű dobozok). Géppel Safariban 56–60 fps; az utánhúzást a felhasználó nézi meg szemmel (BUGS.md).
-- KÖVETKEZŐ: a régi („svg”) rajzoló törlése (engedélyezve; lent, 5. pont), majd a többi.
 
 ### 3. Teljesítmény, 2. kör (a főoldal és az oldaltérkép nagy adatnál)
 - Mérőeszköz: `python3 server/Tests/Perf/make-structure.py <mappa> <bcrypt-hash>` (61 projekt, 1161 lap, 2610 fájl),
@@ -78,8 +77,8 @@ a fájl törölhető (engedéllyel).
 - Valódi Google-fiókkal csak a felhasználó tudja kipróbálni: a kódot tesztekkel fedd le, a próbát kérd tőle.
 
 ### 5. Kisebb, önállóan megoldható tételek (TODO.md / BUGS.md `-` jelűek közül a hasznosabbak)
-- A régi („svg”) rajzoló törlése (engedélyezve; TODO.md „Új rajzoló”): a Safari-eltérés tisztázva (2026-12-01: nem rajzolási hiba), a pásztázás
-  javítva; a régi rajzoló most az egyetlen összevetési alap (`?tnPerf={"renderer":"svg"}`); utána a `chrome-parity.mjs` / `safari-dom.py` sorsa.
+- A régi („svg”) rajzoló törölve (2026-12-01); hátra a `safari-dom.py` összevető lépéseinek kivezetése
+  (TODO.md).
 - A húzás indulása nagy lapon (p1000: ~100 ms): a húzott doboz rétegének „előmelegítése” mérve (PERF.md „A húzás
   indulása”); a `chrome-drag.mjs` / `chrome-hitch.mjs` ellenőrizze, hogy a doboz tényleg elmozdult.
 - Élő weboldal: az átméretezés képkockaidejének mérése; a sorosított oldal méretének csökkentése (BUGS.md).
@@ -101,7 +100,6 @@ a fájl törölhető (engedéllyel).
   külső címről (Tailwind CDN, Google Fonts) hivatkozott részek nem jelennek meg – a fájlokat a mappába kell másolni.
 - Chromium törlése: a felhasználó feltétele, hogy előbb a külső weboldalak (URL-link) előnézete is megoldható legyen
   böngésző nélkül (TODO.md).
-- Melyik rajzoló legyen az alap (`renderer` "svg" / "dom"), kell-e a nyugalmi kép – előbb mérés (PERF.md).
 - A régi megtekintő (viewer.js) megszüntetésének sorrendje (a csak olvasható szerkesztőből hiányzik: exportok menü,
   napló, a bejelentkezett olvasó kijelölése a többieknek).
 - E-mail-cím tárolása a fiókhoz (GDPR) vagy csak Google-fiók; ki rögzíthet projektet a főoldalon; felhasználónév-váltás

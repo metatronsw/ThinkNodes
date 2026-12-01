@@ -45,11 +45,10 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome.mjs` | valódi Chrome külön profillal, CDP, CPU és memória a folyamatfán; közös bemenet (egér, görgő, billentyű), ráközelítés (`zoomAt`, `focusNode`), rögzített szakasz (`recorded`) | a Chrome helye (`TN_CHROME`) vagy a CDP változik |
 | `chrome-trace.mjs LAP [?query] [mp] [idle\|pan\|zoom\|select] [nagyítás]` | hol megy el az idő: az események saját ideje szálanként (főszál: stílus, festés, **újrarétegezés**; raszter, kompozitor); `select`: sorozatos kijelölés, a főszál lépéseinek darabszáma és átlagos ideje kattintásonként | a Chrome nyomkövetési eseménynevei változnak |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
-| `chrome-parity.mjs [LAP ...]` | a régi és az új rajzoló **viselkedésének** összevetése Chrome-ban (nem mérés): állapotonként (nagyítások, kijelölés, csoport, húzás közben / után, visszavonás, szövegszerkesztés) a dobozhelyek, a találatok és a kép; a lapon belüli segédek a `parity.js`-ben (a Safari-ellenőrzővel közösek) | a DOM-szerződés változik |
-| `safari-dom.py [LAP ...]` | az új rajzoló **működési** ellenőrzése Safariban (nem mérés), a régi rajzolóval összevetve: dobozhelyek, találatok, kép, kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
-| `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben (mindkét rajzolóval) | a konténer szövegének elemei (`g[data-node] text`) változnak |
+| `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
+| `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
 | `chrome-layers.mjs LAP [?query]` | kompozitor-rétegek száma és a legnagyobb rétegek nyugalomban és kijelölés után | a CDP `LayerTree` változik |
-| `chrome-visual.mjs [LAP ...]` | képi összevetés két beállítás között (alapból régi ↔ új rajzoló; `TN_A` / `TN_B`: tetszőleges `tnPerf`): az eltérő képpontok aránya és helye | – |
+| `chrome-visual.mjs [LAP ...]` | képi összevetés két beállítás között (alapból élő HTML ↔ nyugalmi kép; `TN_A` / `TN_B`: tetszőleges `tnPerf`): az eltérő képpontok aránya és helye | – |
 | `chrome-load.mjs` | betöltés hidegen és melegen: első kép, a dobozok megjelenése, kattintható állapot, átvitt adat, kérések; memória, DOM-elemszám | – |
 | `chrome-zoom.mjs` | görgős, lassú, gyors nagyítás és a nagyítás vége (az utolsó görgőesemény utáni leghosszabb képkocka) | a nagyítás nem görgő a vászon üres pontján |
 | `chrome-dragdelay.mjs [LAP] [?query] [darab]` | **a húzás indulási késése**: lenyomás → az első képkocka, amelyen a doboz elmozdult, és → amelyen kijelöltnek látszik (medián, max); `TN_LAG=ms`: mesterséges hálózati késés a foglalás kérésére (`/api/presence`) | változik a foglalás címe vagy a doboz `own-selected` jelzője |
@@ -77,7 +76,7 @@ Ha egy eszköz hibát ad, vagy egy változat `[0 animáció]`-t, hiányzó eleme
 | Elem | Mire használja a mérés |
 |---|---|
 | `.canvas-area` (a d3-zoom gazdája, `__zoom`: `k`, `x`, `y`) | nézet, a látható terület határa; a jobb oldali 420 képpontos sáv a panelé |
-| `.editor-canvas` (a vászon gyökere: a régi rajzolónál a vászon-SVG, az újnál a látható területet kitöltő elem; nem `.drag-layer`) | üres vászonpont keresése (`emptyPoint`), a görgőesemény célpontja, a pásztázási terv határai (`pan-plan.js`) |
+| `.editor-canvas` (a vászon gyökere: a látható területet kitöltő elem) | üres vászonpont keresése (`emptyPoint`), a görgőesemény célpontja, a pásztázási terv határai (`pan-plan.js`) |
 | `[data-node]` + `[data-type]`, benne `.node-surface` / `.junction-surface` / `.node-file` | dobozok helye és típusa (`nodes`, `node`, `firstNode`), betöltés jele (`chrome.mjs open`) |
 | `[data-node].has-children` | konténer fogási pontja (`container`) |
 | `[data-node].own-selected` | a saját kijelölés (`selectedCount`, `selectedPoint`) |
@@ -145,30 +144,25 @@ lenyomástól a következő kirajzolt képkockáig.
 
 | Kulcs | Alap | Más értékek |
 |---|---|---|
-| `overscan` | `1` | 0–3: az előre kirajzolt puffer a látható terület körül, oldalanként (1 = 3×3 képernyőnyi réteg). Nagyobb érték: ritkább újrarajzolás gyors pásztázásnál, több memória (2 = 5×5). |
-| `rest` | `true` | `false`: nincs nyugalmi transzform (régi); `"always"`: táblázatszerkesztés közben is marad. |
-| `layer` | `"wrapper"` | `"svg"`: a transzform magán az SVG-n (régi). |
 | `shield` | `true` | `false`: húzás-kurzor a vászon attribútumával (régi). |
 | `moving` | `"gesture"` | `"all"`: pásztázásnál és nagyításnál is (régi); `"none"`: soha. |
-| `grid` | `"draw"` | `"css"`: csempézett CSS-háttér (2026-11-24-ig az alap; Safariban nagyítás közben ugrál, mert a csempe mérete egész képpontra kerekül); `"separate"`: külön SVG-réteg (régi); `"canvas"`: a vászon rétegében; `"none"`: nincs rács. |
+| `grid` | `"draw"` | `"css"`: csempézett CSS-háttér (2026-11-24-ig az alap; Safariban nagyítás közben ugrál, mert a csempe mérete egész képpontra kerekül); `"none"`: nincs rács. |
 | `gridPad` | `200` | (`grid: "draw"`) a rajzolt rács vászoneleme oldalanként ennyi képponttal nagyobb a látható területnél; mozdulat közben a CSS-transzformja követi a nézetet, újra csak akkor rajzolódik, ha a látható terület kilógna belőle vagy a nagyítás érdemben eltér. `0`: minden képkockában újrarajzol (régi). |
 | `coalesce` | `true` | `false`: minden egérmozdulat külön feldolgozva (régi). |
 | `pause` | `true` | `false`: az animációk mozgás közben is futnak (régi). |
-| `lift` | `true` | Konténer húzása (legalább 4 tagú csoport): alapból drága témában (Liquid Glass, üveg) húzási réteg, egyébként a tartalom DOM-transzformmal mozog. `"layer"`: mindig húzási réteg; `"dom"`: mindig DOM-transzform; `false`: minden képkockán a modellben mozog, és minden gyermek újrarajzolódik (régi). |
+| `lift` | `true` | A húzott dobozok (egy doboz, csoport, konténer a tartalmával) a saját elemükön kapnak eltolást, amelyet a grafikus kártya mozgat; a modellbe a mozdulat végén kerülnek. `false`: minden képkockán a modellben mozognak, és újrarajzolódnak. |
 | `overlay` | `"canvas"` | A többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a lézer canvasa, `laser.js addPainter`). `"svg"`: a vászon-SVG-ben (régi; minden mozdulatuk a vászon festését váltja ki). |
-| `renderer` | `"dom"` | Az új rajzoló (2026-12-01 óta az alap): világkonténer, dobozonként külön SVG-elem a saját helyén, vonalrétegek; a nézetet és a húzott dobozt a grafikus kártya mozgatja; lásd „Az új („dom”) rajzoló”. `"svg"`: a régi rajzoló (egy vászon-SVG). |
-| `optimistic` | `true` | (`dom`) `false`: a doboz húzása és a kijelölés megjelenése megvárja a szerver foglalását (régi; méréshez). |
-| `steady` | `true` | (`dom`) `false`: a rétegek transzformja közvetlen stílusírással (Chrome-ban képkockánként újrarétegezés). |
-| `cull` | `true` | (`dom`) `false`: a képernyőtől távoli dobozok is rajzolódnak. |
+| `renderer` | – | Megszűnt (2026-12-01): egyetlen rajzoló van (világkonténer, dobozonként külön SVG-elem, vonalrétegek; lásd „Az új („dom”) rajzoló”). A régi, egy vászon-SVG-s rajzoló kódja és a kapcsolói (`overscan`, `rest`, `layer`, `sharp`, a `grid` `"separate"` / `"canvas"` módja, a húzási réteg) törölve; a lenti régebbi mérések „régi” oszlopai erre vonatkoznak. |
+| `optimistic` | `true` | `false`: a doboz húzása és a kijelölés megjelenése megvárja a szerver foglalását (régi; méréshez). |
+| `steady` | `true` | `false`: a rétegek transzformja közvetlen stílusírással (Chrome-ban képkockánként újrarétegezés). |
+| `cull` | `true` | `false`: a képernyőtől távoli dobozok is rajzolódnak. |
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
-| `webLive` | `true` | (`dom`) `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
-| `webLimit` | `3` | (`dom`) az egyszerre futó élő weboldalak száma (0–8); méréshez. |
-| `webFreeze` | `true` | (`dom`) `false`: az élő weboldalak a szerkesztő mozdulatai alatt sem állnak meg (régi). |
+| `webLive` | `true` | `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
+| `webLimit` | `3` | az egyszerre futó élő weboldalak száma (0–8); méréshez. |
+| `webFreeze` | `true` | `false`: az élő weboldalak a szerkesztő mozdulatai alatt sem állnak meg (régi). |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-live-probe.mjs`). |
-| `sharp` | `true` | `false`: 100% fölötti nagyításnál is megmarad az előre raszterizált réteg (gyorsabb mozdulatindítás, de a táblázat / CSV / szövegfájl életlen). |
 
-A régi viselkedéshez legközelebb: `{"rest":false,"layer":"svg","shield":false,"moving":"all","grid":"separate","coalesce":false,"pause":false}`
-(az A változat és a nagyítástól független fogantyúk nem kapcsolhatók ki).
+A régi, egy vászon-SVG-s rajzoló és a hozzá tartozó kapcsolók 2026-12-01-én megszűntek (nem kapcsolhatók vissza).
 
 ## Eredmények (régi = `main` kliens, új = `perf` alapbeállításokkal)
 

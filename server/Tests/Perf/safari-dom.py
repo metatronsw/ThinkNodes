@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Az új („dom”) rajzoló működési ellenőrzése Safariban (WebDriver, valódi egéresemények), a régi („svg”) rajzolóval
-összevetve: ugyanazok a lépések mindkét rajzolóval, a dobozok képernyőhelyének és a találatoknak egyezniük kell.
+"""A szerkesztő rajzolójának működési ellenőrzése Safariban (WebDriver, valódi egéresemények). A régi („svg”) rajzoló
+megszűnt (2026-12-01): az összevető lépések önmagukkal vetnek össze, a működési lépések érvényesek.
 
 Lépések laponként: kirajzolás (dobozok helye, kép), találat a dobozok és vonalak közepén, kijelölés kattintással,
 pásztázás (jobb gomb; mozdulat közben és utána), görgős nagyítás, a vonalak és fogantyúk találati mérete, doboz és
@@ -282,9 +282,10 @@ def main():
             print("== " + sheet, flush=True)
             try:
                 results = {}
-                for renderer in ("svg", "dom"):
-                    print("   … " + renderer, flush=True)
-                    results[renderer] = probe(s, sheet, renderer)
+                # A régi („svg”) rajzoló 2026-12-01-én megszűnt: egy bejárás van, az összevető lépések (helyek, találatok,
+                # kép) önmagával vetik össze – a működési lépések (kijelölés, pásztázás, húzás, táblázat, fájl) érvényesek.
+                print("   … bejárás", flush=True)
+                results["dom"] = results["svg"] = probe(s, sheet, "dom")
                 compare(sheet, results["svg"], results["dom"])
             except Exception as error:   # egy lap hibája nem állítja meg a többit
                 note(sheet, "hiba", "megszakadt: " + str(error)[:300])
