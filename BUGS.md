@@ -53,7 +53,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Olvasóként az üres vászonra adott dupla kattintás a böngésző szövegkijelölését teheti a közeli feliratra (pl. a jobb alsó „Vendég” gombra); csak látvány.
 
 ### Swift-átnézés (2026-12-01)
-- A főoldal minden projektkártyájához a `lastEdited` a projekt teljes mappafáját bejárja (zár nélkül, fájlonként időlekérdezéssel); sok projektnél és nagy projektnél a főoldal készítési ideje nincs megmérve, gyorsítótár kellhet.
+- A főoldal minden projektkártyájához a `lastEdited` és a lapszámlálás külön bejárja a projekt mappafáját; nagy adatmappán (61 projekt, 1161 lap) a főoldal release builddel ~1 s (2026-12-01, korábban 3,9 s; PERF.md „Szerver, 2. kör”).
 - Az oldaltérkép-jelenlét (`/api/sitemap-presence`) vendégként belépés és CSRF nélkül is jelentkezhet (publikus projektben); projektenként legfeljebb 200 lapfül számít, így a vendégszám felfújható, de a memória nem.
 - A lap- és projekt-átnevezés utáni laplink-frissítés a nyitott szerkesztőkön át megy (`live.update`); ha egy lap éppen zárolt vagy hibás, annak linkjei nem frissülnek (a szerver naplóz, a felhasználó nem kap jelzést).
 - A régi változásfigyelő csatornák 30 perc használatlanság után törlődnek (2026-12-01): az ennél tovább alvó lapfül a következő kérésnél 410-et kap, és újratölti a figyelt részt – böngészőben (alvó laptop) nincs kipróbálva.

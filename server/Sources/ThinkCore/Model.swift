@@ -369,10 +369,41 @@ package final class WorksheetStore: @unchecked Sendable {
 
     func checkName(_ url: URL) throws {
         try rejectLink(url)
-        if files.fileExists(atPath: url.path),
-           !(try files.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)).contains(url.lastPathComponent) {
+        if files.fileExists(atPath: url.path), try !directoryEntries(url.deletingLastPathComponent()).contains(url.lastPathComponent) {
             throw Abort(.notFound)
         }
+    }
+
+    // MARK: Olvasási menet
+    // Egy csak olvasó művelet (főoldal, lapszámlálás, oldaltérkép, a projekt lapjainak bejárása) a tároló zárja alatt
+    // ugyanazokat a mappákat sokszor listázza: laponként a főlap kikereséséhez (`mainSheetLocked` → `sheetNamesLocked`)
+    // és az útvonal minden szintjén a név ellenőrzéséhez (`checkName`). 1161 lapos adatmappán a főoldal ideje ~95%-ban
+    // ez volt (PERF.md „Szerver, 2. kör”). A menet idejére a mappák tartalma, a lapnevek és a főlapok megmaradnak; a
+    // menet a zár alatt fut, közben a tároló nem ír, ezért nem avulhat el. Menet nélkül minden hívás a lemezt nézi.
+    final class Scan {
+        var entries: [String: Set<String>] = [:]
+        var sheetNames: [String: [String]] = [:]
+        var mains: [String: String?] = [:]
+        /// A beállítás- és lapfájlok dátuma és mérete (a gyorsítótár érvényessége), és hogy az út hivatkozás-e.
+        var stamps: [String: (modified: Date?, size: Int?)?] = [:]
+        var links: [String: Bool] = [:]
+    }
+    private var scan: Scan?
+
+    /// Csak olvasó művelet a zár alatt, megjegyzett mappalistákkal (egymásba ágyazva a külső menet érvényes).
+    func scanning<T>(_ body: () throws -> T) rethrows -> T {
+        if scan != nil { return try body() }
+        scan = Scan()
+        defer { scan = nil }
+        return try body()
+    }
+
+    private func directoryEntries(_ directory: URL) throws -> Set<String> {
+        let key = directory.path
+        if let known = scan?.entries[key] { return known }
+        let found = Set(try files.contentsOfDirectory(atPath: key))
+        scan?.entries[key] = found
+        return found
     }
 
     /// A lap fájlja. Feloldatlan főlapnál (`sheet == nil`) a mappa főlapja; ha a mappában nincs lap, a mappával azonos
@@ -441,12 +472,16 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// A mappa lapjainak neve (a `.thnode` fájlok töve), ábécérendben.
     func sheetNamesLocked(_ folder: [String]) -> [String] {
+        let key = folder.joined(separator: "/")
+        if let known = scan?.sheetNames[key] { return known }
         guard let path = try? WorksheetPath(folder), let directory = try? self.folder(path) else { return [] }
-        return ((try? files.contentsOfDirectory(atPath: directory.path)) ?? [])
+        let names = ((try? files.contentsOfDirectory(atPath: directory.path)) ?? [])
             .filter { !$0.hasPrefix(".") && ($0 as NSString).pathExtension == "thnode" }
             .map { ($0 as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping }
             .filter { WorksheetPath.validSegment($0) && isSheetFile(directory.appendingPathComponent($0 + ".thnode")) }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        scan?.sheetNames[key] = names
+        return names
     }
 
     func isSheetFile(_ url: URL) -> Bool {
@@ -465,6 +500,14 @@ package final class WorksheetStore: @unchecked Sendable {
     /// (ha minden lap rejtett, a legrégebbi). A lap ideje a rögzített létrehozási idő (`PageSettings.created`); ennek
     /// hiányában (kézzel bemásolt vagy régi lap) a fájl létrehozási, illetve módosítási ideje. nil: a mappában nincs lap.
     func mainSheetLocked(_ folder: [String]) -> String? {
+        let key = folder.joined(separator: "/")
+        if let known = scan?.mains[key] { return known }
+        let main = findMainSheetLocked(folder)
+        scan?.mains[key] = .some(main)
+        return main
+    }
+
+    private func findMainSheetLocked(_ folder: [String]) -> String? {
         let names = sheetNamesLocked(folder)
         guard let first = names.first else { return nil }
         if names.count == 1 { return first }
@@ -615,7 +658,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// lapszámához): csak a nevek és a jogok számítanak. Nagy projektnél a beolvasás és a JSON-értelmezés volt a főoldal
     /// készítési idejének nagy része (2026-12-01).
     package func childSheetCount(_ parent: WorksheetPath, user: User?, unlocks: Set<String> = []) throws -> Int {
-        try lock.withLock {
+        try lock.withLock { try scanning {
             var count = 0
             func add(_ folder: [String], _ names: [String]) {
                 for name in names {
@@ -640,11 +683,11 @@ package final class WorksheetStore: @unchecked Sendable {
             add(parent.parts, sheetNamesLocked(parent.parts).filter { $0 != own })
             try visit(ctx.directory, parent.parts)
             return count
-        }
+        } }
     }
 
     package func list(user: User?, childrenOf parent: WorksheetPath? = nil, rootsOnly: Bool = false, recursive: Bool = false, unlocks: Set<String> = []) throws -> [(path: WorksheetPath, worksheet: Worksheet)] {
-        try lock.withLock {
+        try lock.withLock { try scanning {
             var result: [(path: WorksheetPath, worksheet: Worksheet)] = []
             func add(_ folder: [String], _ names: [String]) {
                 for name in names {
@@ -683,7 +726,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 if a.path.isMain != b.path.isMain { return a.path.isMain }
                 return (a.path.sheet ?? "").localizedStandardCompare(b.path.sheet ?? "") == .orderedAscending
             }
-        }
+        } }
     }
 
     package func settings() throws -> SiteSettings {
@@ -2527,7 +2570,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A projekt lapjain használt fájlok (`<mappa-URL>/<fájlnév>`): dobozként a vásznon, vagy a lap beállított előnézeti
     /// képeként. Az oldaltérkép ezzel jelöli a letölthető fájlok közül azokat, amelyek egyik lapon sincsenek rajta.
     package func linkedFiles(project: String) -> Set<String> {
-        lock.withLock {
+        lock.withLock { scanning {
             var result = Set<String>(), media: [String: [String: String]] = [:]
             func mediaFiles(_ owner: WorksheetPath) -> [String: String] {
                 if let known = media[owner.folderURL] { return known }
@@ -2543,7 +2586,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 }
             }
             return result
-        }
+        } }
     }
 
     /// .web hivatkozás használata a projekt lapjain (átnevezéskor ezek linkjei frissülnek).
@@ -3316,8 +3359,12 @@ package final class WorksheetStore: @unchecked Sendable {
     private var settingsCache: [String: (stamp: FileStamp, value: SiteSettings)] = [:]
 
     private func stamp(_ url: URL) -> FileStamp? {
-        guard let attributes = try? files.attributesOfItem(atPath: url.path) else { return nil }
-        return FileStamp(modified: attributes[.modificationDate] as? Date, size: (attributes[.size] as? NSNumber)?.intValue)
+        if let known = scan?.stamps[url.path] { return known.map { FileStamp(modified: $0.modified, size: $0.size) } }
+        let found: FileStamp? = (try? files.attributesOfItem(atPath: url.path)).map {
+            FileStamp(modified: $0[.modificationDate] as? Date, size: ($0[.size] as? NSNumber)?.intValue)
+        }
+        scan?.stamps[url.path] = .some(found.map { (modified: $0.modified, size: $0.size) })
+        return found
     }
 
     private func cached<Value>(_ url: URL, in cache: inout [String: (stamp: FileStamp, value: Value)],
@@ -3379,15 +3426,21 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     func write(_ value: some Encodable, to url: URL) throws {
+        // Írásnál az olvasási menet megjegyzett adatai elavulhatnak (a menet csak olvasó műveletekre való; biztonsági háló).
+        if scan != nil { scan = Scan() }
         invalidate(url)
         defer { invalidate(url) }
         try (encoder.encode(value) + Data([10])).write(to: url, options: .atomic)
     }
 
     func rejectLink(_ url: URL) throws {
-        if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
-            throw Abort(.notFound)
+        let link: Bool
+        if let known = scan?.links[url.path] { link = known }
+        else {
+            link = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+            scan?.links[url.path] = link
         }
+        if link { throw Abort(.notFound) }
     }
 }
 

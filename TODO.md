@@ -71,7 +71,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # Teljesítmény (PERF.md „Betöltés és szerver – 2026-11-25”)
 
 * Szerver: HTTP/2 élesben, előre tömörített statikus fájlok, `usageLocked` ritkítása. (A `reconcile` változatlan lapnál már kimarad: 2026-11-28.)
-- Szerver, nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl): tájékoztató próbán (debug build) a főoldal ~7 s, a nagy projekt oldaltérképe ~6,5 s. Hátra: hiteles mérés (release build, előtte szólni), majd a maradék költség felderítése – a projektkártyánkénti `lastEdited` mappabejárás, a jog- és beállításolvasás (`context`) lapozásonként, a főlapok beolvasása, az oldaltérképen a lapokon használt fájlok keresése (minden lap beolvasása); gyorsítótár (mappa + változásszám).
+- Szerver, nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl), release builddel mérve 2026-12-01: a főoldal 3,9 → 1,0 s, a nagy oldaltérkép 3,2 → 0,7 s (olvasási menet, PERF.md „Szerver, 2. kör”). Hátra: tartós gyorsítótár (mappa + változásszám), ha a maradék (projektkártyánként lapszámlálás és `lastEdited` bejárás, laponként a jogok összeállítása) még sok; a bélyegkép-sor böngészős ellenőrzése nagy adatmappán.
 - Kliens: `modulepreload` a modulláncokhoz (oldaltérkép, szerkesztő).
 - Mérés: a táblázatszerkesztő görgetése az új fejlécsávokkal (Safari, `perf.py --only table`); a `perf.py` `tabla` lapos futása javítandó (a keresett `n00005` doboz nincs meg).
 

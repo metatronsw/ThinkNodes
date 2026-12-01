@@ -59,17 +59,12 @@ a fájl törölhető (engedéllyel).
   `pan-media`, `pan-whiteboard`, `pan-glass` (a p300 tartalma három témával: képek, táblázat, CSV, szövegfájl, áttetsző
   és vászonszínű dobozok). Géppel Safariban 56–60 fps; az utánhúzást a felhasználó nézi meg szemmel (BUGS.md).
 
-### 3. Teljesítmény, 2. kör (a főoldal és az oldaltérkép nagy adatnál)
-- Mérőeszköz: `python3 server/Tests/Perf/make-structure.py <mappa> <bcrypt-hash>` (61 projekt, 1161 lap, 2610 fájl),
-  majd a szerver `--project:<mappa>`-val, és `python3 server/Tests/Perf/server-pages.py <jelszó> [--runs 7]`.
-- Tájékoztató próba (debug build, nem hiteles): a főoldal ~13 s → ~7 s lett, a nagy projekt oldaltérképe ~6,5 s.
-- Teendő: előbb hiteles mérés **release builddel** (szólj előtte, a release build ~6 perc), utána a maradék költség:
-  a projektkártyánkénti `lastEdited` mappabejárás (Model.swift), a `context()` / jogolvasás laponként, a főlapok
-  beolvasása (`list(rootsOnly:)`), az oldaltérképen a lapokon használt fájlok keresése (`linkedFiles`: minden lap
-  beolvasása), `folderTree`. Irány: gyorsítótár mappa + változásszám szerint (TODO.md „Teljesítmény”); a lap
-  feloldása (`sheetPath`) mappabejárással jár – mérni, kell-e gyorsítótár.
-- A bélyegkép-sor (Model.swift `thumbnailState` / `queueThumbnail`) új: nagy adatmappán, böngészőben nézd meg, hogy
-  a helyettesítő képek után a kártyák tényleg frissülnek-e (élő frissítés, 1,5 mp-es összevonás a Server.swift-ben).
+### 3. Teljesítmény, 2. kör – elkészült (2026-12-01)
+- Release builddel mérve (PERF.md „Szerver, 2. kör”): főoldal 3,9 → 1,0 s, nagy oldaltérkép 3,2 → 0,7 s, fájlok oldala
+  3,2 → 0,65 s, almappa 1,3 → 0,2 s. Javítás: olvasási menet (`scanning`) – a mappalisták és a főlapok egy olvasó
+  művelet idejére megjegyezve.
+- Hátra (TODO.md „Teljesítmény”): tartós gyorsítótár (mappa + változásszám), ha az 1 s-os főoldal még sok; a
+  bélyegkép-sor böngészős ellenőrzése nagy adatmappán.
 
 ### 4. Google-bejelentkezés – a felhasználó döntése (2026-12-01): most kimarad
 - A Google-fiók `sub` azonosítójának rögzítése az e-mail-cím mellé (most csak az e-mail köti a fiókot).

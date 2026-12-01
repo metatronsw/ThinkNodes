@@ -744,3 +744,34 @@ az utóbbi azért, hogy a lenyomás pillanatában az oldal már álljon. Az inte
 leállítása” mellett nincs élő ablak) – amíg az egér nem mozdul a vászon fölött, a szerkesztő képkockái is lassúak (pl. más
 résztvevő mozgatásának követése). Az elengedés utáni első képkocka hosszú (~130 ms: az oldal újraindul). JS-időzítővel
 (`setInterval`) hajtott animációt és videót a megállítás nem érint.
+
+## Szerver, 2. kör – főoldal és oldaltérkép nagy adatnál (2026-12-01)
+
+**Mérés:** release build, normál mód, a `make-structure.py` adatmappáján (61 projekt, 1161 lap, 2610 fájl), bejelentkezve
+adminként, `server-pages.py --runs 7` (címenként 7 lekérés mediánja, bemelegítés után; a háttérben induló bélyegkép-készítés
+lecsengése után). A gépen más nem futott.
+
+| Cím | Előtte | 1. javítás | 2. javítás |
+|---|---:|---:|---:|
+| főoldal | 3889 ms | 1229 ms | 1001 ms |
+| oldaltérkép: kis projekt | 117 ms | 49 ms | 46 ms |
+| oldaltérkép: nagy projekt (400 lap) | 3215 ms | 686 ms | 701 ms |
+| oldaltérkép: almappa | 1284 ms | 205 ms | 207 ms |
+| szerkesztő: lap | 114 ms | 39 ms | 45 ms |
+| lap JSON | 8,6 ms | 8,4 ms | 9,3 ms |
+| fájlok oldala | 3189 ms | 671 ms | 645 ms |
+
+**Ok (mintavétel, `sample`):** a főoldal idejének ~95%-a a projektkártyák lapszámlálása (`childSheetCount`) volt: laponként
+a főlap kikeresése (`mainSheetLocked` → `sheetNamesLocked`: a mappa listázása és minden lapfájl vizsgálata) és az útvonal
+minden szintjén a szülőmappa listázása (`checkName`: kis- és nagybetű-ellenőrzés). Egy 19 lapos mappánál ez laponként több
+teljes mappalistázás. Az oldaltérképen (`folderTree` → `folderListingLocked`) és a fájlok oldalán ugyanez.
+
+**Javítás – olvasási menet (`WorksheetStore.scanning`):** egy csak olvasó művelet (lapszámlálás, `list`, `folderTree`,
+`folderListing`, `linkedFiles`) idejére a mappák tartalma, a lapnevek, a főlapok (1. javítás), a fájlok dátuma / mérete és a
+hivatkozás-ellenőrzés eredménye (2. javítás) megmarad. A menet a tároló zárja alatt fut, közben nincs írás (íráskor a menet
+adatai biztonsági hálóként törlődnek); a menet végén eldobja őket – tartós gyorsítótár nincs, a lemez változása a
+következő kérésben látszik.
+
+**Ami maradt:** a főoldal ~1 s ezen az adatmappán – projektkártyánként külön lapszámlálás és `lastEdited` mappabejárás,
+laponként a jogok összeállítása (`context`). Tovább csak tartós gyorsítótárral (mappa + változásszám szerint) csökkenthető.
+

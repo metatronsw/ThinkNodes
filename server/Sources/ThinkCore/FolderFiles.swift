@@ -60,7 +60,7 @@ extension WorksheetStore {
     /// `maxFolders` mappa (a szerver terhelése a részfa méretével arányos; fölötte a mélyebb mappák kimaradnak).
     /// A gyökérmappa jogosultsági hibája továbbmegy (401 / 403 / 423); a nem olvasható almappa kimarad.
     package func folderTree(_ folder: WorksheetPath, user: User?, unlocks: Set<String>, maxSheets: Int = 400, maxFolders: Int = 150) throws -> FolderTree {
-        try lock.withLock {
+        try lock.withLock { try scanning {
             var sheets = 0, folders = 0, omitted = 0
             func visit(_ path: WorksheetPath) throws -> FolderTree {
                 let listing = try folderListingLocked(path, user: user, unlocks: unlocks)
@@ -76,7 +76,7 @@ extension WorksheetStore {
             }
             let tree = try visit(folder)
             return FolderTree(listing: tree.listing, children: tree.children, omitted: omitted)
-        }
+        } }
     }
 
     /// A cím szegmenseiből: lap (almappa főlapja vagy a szülőmappa `<név>.thnode` lapja), lap nélküli mappa, vagy a
@@ -128,7 +128,7 @@ extension WorksheetStore {
 
     /// A mappa tartalma a mappalistához (aki a projektet olvashatja).
     package func folderListing(_ folder: WorksheetPath, user: User?, unlocks: Set<String>) throws -> FolderListing {
-        try lock.withLock { try folderListingLocked(folder, user: user, unlocks: unlocks) }
+        try lock.withLock { try scanning { try folderListingLocked(folder, user: user, unlocks: unlocks) } }
     }
 
     private func folderListingLocked(_ folder: WorksheetPath, user: User?, unlocks: Set<String>) throws -> FolderListing {
