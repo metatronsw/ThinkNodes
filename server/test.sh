@@ -60,7 +60,7 @@ swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs"
-js_files[editor]="gestures.mjs laser.mjs text-flow.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs"
+js_files[editor]="gestures.mjs laser.mjs text-flow.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
@@ -94,6 +94,7 @@ topics_for() {
         Public/youtube.js|Tests/Editor/youtube.mjs|Tests/Fixtures/youtube.json) echo "render editor" ;;
         Public/log.js|Public/log-badge.js) echo track ;;
         Public/web-live.js|Public/web-bridge.js|Public/web-snapshot.js|Tests/Editor/web-live.mjs) echo "web editor" ;;
+        docs/hotkeys.json|docs/guide.template.html|Public/utmutato.html|tools/generate-guide.py) echo editor ;;
         Tests/Editor/*|Public/*.js) echo editor ;;
         Sources/*/Rendering.swift|Sources/*/Theme.swift|Sources/*/Sketch.swift|Public/themes/*|docs/theme.schema.json) echo render ;;
         Tests/ThinkNodesTests/RenderingTests.swift|Tests/ThinkNodesTests/ThemeTests.swift) echo render ;;

@@ -865,9 +865,18 @@ await step("Kapcsolat húzása dobozra", async () => {
   typeInline("Új kapcsolat");
   await save();
   assert.equal(sheet.edges.at(-1).source, "outside");
+  // A Ctrl a húzás közben felengedve (a mozdulat Ctrl nélkül): a doboz széle.
   assert.deepEqual(sheet.edges.at(-1).target, {node: "auto"});
   assert.equal(sheet.edges.at(-1).label, "Új kapcsolat");
   await press("Visszavonás"); await save();
+  await press("Visszavonás"); await save();
+  // A Ctrl a végéig nyomva: kötés a dobozon belül, a mutató helyén (itt a közepén).
+  graphic("outside").props.onPointerdown(event(graphic("outside"), 180, 30, {ctrlKey: true}));
+  const held = event(canvas(), -420, 0, {ctrlKey: true});
+  canvas().props.onPointermove(held); await tick();
+  canvas().props.onPointerup(held); await tick(); await save();
+  assert.equal(sheet.edges.at(-1).source, "outside");
+  assert.deepEqual(sheet.edges.at(-1).target, {node: "auto", at: [0.5, 0.5]});
   await press("Visszavonás"); await save();
 });
 

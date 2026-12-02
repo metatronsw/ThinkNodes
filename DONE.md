@@ -1,3 +1,16 @@
+- 2026-12-02 · Vonalvég kötése: a Ctrl felengedése / újbóli lenyomása húzás közben álló egérrel is azonnal átvált a doboz széle és a dobozon belüli hely között (a megfordított Ctrl-szabályt a felhasználó kérésére visszaállítottuk).
+- 2026-12-02 · Oldaltérkép: Alt-tal áthúzva a lap másolata kerül a célmappába (a saját mappájába is), a mutató a másoló kurzor; a Visszavonás a másolatot a lomtárba teszi.
+- 2026-12-02 · Javítva: az oldaltérképen a lap áthúzásakor a célmappa kiemelése késett (a `dragenter` nem fogadta el a célt, így a böngésző egy ideig a `body`-t tekintette célnak).
+- 2026-12-02 · Élő oldal elemének kiemelése vonalhúzás közben a szerkesztő rétegébe került (az oldalba írt kiemelő elem Safariban újrafestést kért); a válaszig a vég nem ragad az elhagyott elemre.
+- 2026-12-02 · Élő oldal kis elemén (gomb, link, mező) a vonalvég az elem közepére kötődik (eddig az elem szélére).
+- 2026-12-02 · Javítva: élő ablakos lapon a húzott vonal előnézete a dobozok mögé került (a réteg z-indexét egy erősebb szabály felülírta), így a dobozba húzott nyíl csak elengedés után látszott.
+- 2026-12-02 · Javítva (Safariban nem mérve): .web dobozba húzott vonalnál a híd saját jelölője újramérést indított, és változatlan téglalapnál is újraíródott.
+- 2026-12-02 · Oldaltérkép: a mappa főlapja is áthúzható (és áthelyezhető) másik mappába; a célmappában nem lesz főlap, a régi mappa főlapja a következő legrégebbi lap, lap nélkül maradt mappa címe az oldaltérképe (fájlok a szokott joggal, szerkesztő nincs).
+- 2026-12-02 · Élő weboldal megállítása: a kijelöletlen (álló) oldalon a `setInterval`, az 1–100 ms-os `setTimeout` és a később indított `element.animate()` animáció is vár; a 0 ms-os és hosszabb `setTimeout` fut (a betöltés befejeződik).
+- 2026-12-02 · Javítva: elemre kötéskor a húzott vonal előnézete álló egérrel is a most jelzett elemre frissül (lassú oldalon / Safariban eddig a régi elemen maradt a következő mozdulatig).
+- 2026-12-02 · Javítva: kizoomolva a vonal találati sávjának kerek vége a dobozba nyúlt, és a doboz széle elől elvitte a kattintást; a sáv vége egyenes lett.
+- 2026-12-02 · Útmutató: a `tools/generate-guide.py` pótolva (a `docs/hotkeys.json` és a sablon alapján írja a `Public/utmutato.html`-t), a JSON a kézzel írt HTML-hez igazítva; a `guide.mjs` teszt jelzi, ha eltérnek.
+- 2026-12-02 · Safari-próba (`safari-web-live-rest.py`) kibővítve a Chrome-próba tételeivel; a kábelhúzás egy WebDriver-hívásban megy (két hívásra bontva a Safari elengedéskor nem kötött).
 - 2026-12-02 · Élő weboldal elemre kötése Ctrl-lal: nagy elemen (kártya, kép, blokk, legalább 80×40 képpont) a vég az elemen belül, a mutató helyén marad (százalékosan, `anchor` + `at`); gombon, linken, mezőn az elem szélén.
 - 2026-12-02 · Vonalvég kötése Ctrl-lal a SHIFT helyett: a Ctrl a húzás végéig nyomva szabad pontra / az élő oldal elemére köt, felengedve a doboz szélére; Ctrl-lal másik vonal fölé ejtve a vonalon csomópont lesz, és az új vonal abba fut.
 - 2026-12-02 · Javítva: kötés közben a húzott vonal az élő ablakok (és futó élő ablak mellett minden doboz) alá került; most minden fölött látszik.

@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-02 – Főlap áthúzása, lap klónozása, nyílkötés finomítása (`javitasok-1.13` ág)
+
+- **Oldaltérkép: a főlap is áthúzható** másik mappába (és a helyi menü „Áthelyezés…” pontjával áthelyezhető). A célmappában nem lesz főlap; a régi mappa főlapja a következő legrégebbi lap. Ha a mappában nem marad lap, a címe a mappa oldaltérképe: a fájlok a szokott olvasási joggal listázódnak, szerkesztő azon a címen nem nyílik.
+- **Oldaltérkép: lap klónozása Alt-tal** – áthúzáskor Alt-tal (a mutató a másoló kurzor) a lap másolata kerül a célmappába, a saját mappájába is; a Visszavonás a másolatot a lomtárba teszi.
+- **Oldaltérkép: a célmappa kiemelése azonnal megjelenik** lap áthúzásakor (eddig késett, főleg Safariban).
+- **Nyílkötés:** kis oldalelemen (gomb, link, mező) a nyílvég az elem közepére kötődik; a Ctrl felengedése / újbóli lenyomása húzás közben, álló egérrel is azonnal átvált a doboz széle és a dobozon belüli hely között; a húzott nyíl élő ablakos lapon is a dobozok fölött látszik. Élő weboldal fölött a kiemelt elemet a szerkesztő rajzolja, és a nyílvég nem ragad a már elhagyott elemre (Safariban gyorsabb).
+
 ## 2026-12-02 – Élő weboldal egy kattintásra, Ctrl-os nyílkötés, görgő és görgetősáv (`javitasok-1.13` ág)
 
 - **Élő weboldal egy kattintásra:** a kijelölt élő webdobozra kattintva interaktív lesz (a dupla kattintás és az „Élő – Esc” felirat megszűnt); a húzás továbbra is a dobozt mozgatja. Interaktív dobozt a keretéről lehet húzni, a sarkairól méretezni; Esc: vissza a kijelölt állapotba.

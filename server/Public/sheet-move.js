@@ -1,4 +1,4 @@
-// Lap áthelyezése a projekt egy másik mappájába (Server.swift /api/document, `move`): az oldaltérképen a kártya
+// Lap áthelyezése a projekt egy másik mappájába (Server.swift /api/document, `move`; másolás: `copy`): az oldaltérképen a kártya
 // áthúzása (sitemap.js) és a kártya helyi menüjének „Áthelyezés…” pontja (cards.js) használja. Utána az oldal helyben
 // frissül, és alul rövid üzenet jelenik meg Visszavonás gombbal (a lap visszakerül a régi mappájába).
 import {refreshPage} from "./page-updates.js";
@@ -26,6 +26,33 @@ export async function moveSheet(path, folder, {csrf, title, undo = true} = {}) {
     alert((title ? title + ": " : "") + error.message);
     return null;
   }
+}
+
+// A lap másolata a célmappában (Alt + áthúzás az oldaltérképen; a saját mappájába is). A Visszavonás a másolatot a
+// lomtárba teszi. Visszaadja a másolat címét.
+export async function copySheet(path, folder, {csrf, title} = {}) {
+  if (!folder) return null;
+  try {
+    const result = await documentAction(path, {scope: "sheet", action: "copy", value: folder}, csrf);
+    if (!(await refreshPage())) location.reload();
+    notice("Másolat ide: " + folderTitle(result.folder || folder), async () => {
+      try { await documentAction(result.path, {scope: "sheet", action: "delete"}, csrf); } catch (error) { alert(error.message); return; }
+      if (!(await refreshPage())) location.reload();
+      notice("A másolat a lomtárba került.");
+    });
+    return result.path;
+  } catch (error) {
+    alert((title ? title + ": " : "") + error.message);
+    return null;
+  }
+}
+
+async function documentAction(path, body, csrf) {
+  const response = await fetch("/api/document/" + path, {method: "POST",
+    headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf ?? ""}, body: JSON.stringify(body)});
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(result.reason || "A művelet nem sikerült.");
+  return result;
 }
 
 // Az oldaltérkép megtekintője (`?sheet=`) az áthelyezett lapot mutatta: a cím az új helyére mutasson, ha az az oldal

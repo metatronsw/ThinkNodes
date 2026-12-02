@@ -79,34 +79,23 @@
   }
   const labelOf = element => (element.getAttribute("aria-label") || element.innerText || element.value || element.getAttribute("title") || element.getAttribute("alt") || element.localName)
     .replace(/\s+/g, " ").trim().slice(0, 40);
-  let marker = null;
-  function mark(rect) {
-    if (!rect) { marker?.remove(); marker = null; return; }
-    if (!marker) {
-      marker = document.createElement("div");
-      marker.setAttribute("data-tn-pick", "");
-      marker.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #4168e9;background:#4168e926;border-radius:4px;margin:0;padding:0;";
-      document.documentElement.appendChild(marker);
-    }
-    marker.style.left = rect[0] - 2 + "px"; marker.style.top = rect[1] - 2 + "px";
-    marker.style.width = rect[2] + 4 + "px"; marker.style.height = rect[3] + 4 + "px";
-  }
+  // Az oldal DOM-ját a választás nem írja: a kiemelést a szerkesztő rajzolja a saját rétegében (editor.js pickHighlight) –
+  // az oldalba írt kiemelő elem az oldal újrafestését kérte (Safariban a szerkesztő szálán).
   // Ugyanazon az elemen a választó és a felirat nem számolódik újra (a `unique` próbái nagy oldalon drágák), és ha a helye
   // sem változott, válasz sem megy – a szerkesztő ilyenkor a korábbit használja (editor.js pickAnchor: egyszerre egy kérés).
   let lastElement = null, lastPick = null, lastRect = "";
   function pick(point) {
-    if (!point) { mark(null); lastElement = null; lastPick = null; lastRect = ""; return; }
+    if (!point) { lastElement = null; lastPick = null; lastRect = ""; return; }
     const hit = document.elementFromPoint(point.x, point.y);
-    const element = hit && hit !== marker ? [hit.closest(choosable), hit.closest(blocks)].find(candidate => candidate && candidate !== document.documentElement && candidate !== document.body && large(candidate)) : null;
+    const element = hit ? [hit.closest(choosable), hit.closest(blocks)].find(candidate => candidate && candidate !== document.documentElement && candidate !== document.body && large(candidate)) : null;
     if (element !== lastElement) {
       lastElement = element;
       const selector = element ? selectorOf(element) : null;
       lastPick = selector ? {selector, label: labelOf(element)} : null;
       lastRect = "";
     }
-    if (!lastPick) { mark(null); send("picked", {target: null}); return; }
+    if (!lastPick) { send("picked", {target: null}); return; }
     const rect = rectOf(element), key = rect.join();
-    mark(rect);
     send("picked", {target: {...lastPick, rect}, same: key === lastRect});
     lastRect = key;
   }
@@ -187,7 +176,7 @@
     return text;
   }
   function copy(element, output, rules, counter, parentStyle = null) {
-    if (skipped.has(element.tagName) || element === marker || element === baselineHost) return null;
+    if (skipped.has(element.tagName) || element === baselineHost) return null;
     let clone;
     if (element instanceof HTMLCanvasElement) {
       clone = output.createElementNS(xhtml, "img");
@@ -266,7 +255,34 @@
   const held = new Map(), paused = new Set();
   window.requestAnimationFrame = callback => { if (!frozen) return nativeFrame(callback); held.set(--heldID, callback); return heldID; };
   window.cancelAnimationFrame = id => { if (id < 0) held.delete(id); else nativeCancel(id); };
-  // A megállított oldalon induló animáció (CSS-animáció, átmenet) és lejátszás (videó, hang) is azonnal megáll.
+  // Időzítők: a megállított oldalon az ismétlődő időzítő (`setInterval`: óra, számláló, körhinta) és a rövid, 1–100 ms-os
+  // `setTimeout` (időzítős animációs ciklus) visszahívása vár, elengedéskor egyszer lefut (az ismétlődő a közben kimaradt
+  // ütemek helyett egyszer). A 0 ms-os és a hosszabb `setTimeout` (indulás, hálózat, újrapróbálás) fut tovább: az oldal
+  // betöltése megállítva is befejeződik. Az azonosítók a böngészőéi maradnak (a törlés ugyanúgy működik).
+  const nativeTimeout = window.setTimeout.bind(window), nativeClearTimeout = window.clearTimeout.bind(window);
+  const nativeInterval = window.setInterval.bind(window), nativeClearInterval = window.clearInterval.bind(window);
+  const heldTimers = new Map();
+  window.setTimeout = function (callback, delay, ...rest) {
+    if (typeof callback !== "function") return nativeTimeout(callback, delay, ...rest);
+    const short = Number(delay) >= 1 && Number(delay) <= 100;
+    const id = nativeTimeout(() => { if (frozen && short) heldTimers.set(id, () => callback(...rest)); else callback(...rest); }, delay);
+    return id;
+  };
+  window.setInterval = function (callback, delay, ...rest) {
+    if (typeof callback !== "function") return nativeInterval(callback, delay, ...rest);
+    const id = nativeInterval(() => { if (frozen) heldTimers.set(id, () => callback(...rest)); else callback(...rest); }, delay);
+    return id;
+  };
+  window.clearTimeout = id => { heldTimers.delete(id); nativeClearTimeout(id); };
+  window.clearInterval = id => { heldTimers.delete(id); nativeClearInterval(id); };
+  // A megállított oldalon induló animáció (CSS-animáció, átmenet, `element.animate()`) és lejátszás (videó, hang) is
+  // azonnal megáll.
+  const nativeAnimate = Element.prototype.animate;
+  if (nativeAnimate) Element.prototype.animate = function (...parameters) {
+    const animation = nativeAnimate.apply(this, parameters);
+    if (frozen) { try { animation.pause(); paused.add(animation); } catch {} }
+    return animation;
+  };
   const pausedMedia = new Set();
   function holdAnimations() {
     for (const animation of document.getAnimations?.() ?? []) {
@@ -292,6 +308,9 @@
     const waiting = [...held.values()];
     held.clear();
     for (const callback of waiting) nativeFrame(callback);
+    const timers = [...heldTimers.values()];
+    heldTimers.clear();
+    for (const callback of timers) nativeTimeout(callback, 0);
   }
 
   window.addEventListener("message", event => {

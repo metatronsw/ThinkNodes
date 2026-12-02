@@ -152,7 +152,8 @@ try {
     await io.key("Escape"); await sleep(300);
     note("görgetéskor a horgonyos vonal követi az elemet", !!card && !!moved && card[1] !== moved[1] && before6 !== after6, `elem y: ${card?.[1]} → ${moved?.[1]}`);
 
-    // Új vonal (Ctrl + húzás, a Ctrl a végéig nyomva) élő doboz fölé: az oldalon kiemelt elemhez kötődik. Utána visszavonva.
+    // Új vonal (Ctrl + húzás, a Ctrl a végéig nyomva) élő doboz fölé: az oldalon kiemelt elemhez kötődik, kis elemen (gomb)
+    // a közepén. Utána visszavonva.
     const from = await js(`__perf.node("tavoli")`), count = (await js("__webProbe.edges()")).length;
     const target = [frame.x + 214, frame.y + 24];
     await io.down("Control");
@@ -165,7 +166,7 @@ try {
     await shot("5-elemvalasztas");
     await io.mouse("mouseReleased", target[0], target[1], 0); await io.up("Control"); await sleep(700);
     const edges = await js("__webProbe.edges()"), made = edges.find(e => e.source === "tavoli" && e.target.node === "w-reszponziv" && e.target.anchor);
-    note("új vonal az oldal elemére köthető (kiemeléssel)", picked?.selector === "#szamlalo" && edges.length === count + 1 && made?.target.anchor === "#szamlalo",
+    note("új vonal az oldal elemére köthető (kiemeléssel)", picked?.selector === "#szamlalo" && edges.length === count + 1 && made?.target.anchor === "#szamlalo" && Object.values(made?.target.at ?? {}).join() === "0.5,0.5",
       JSON.stringify({picked: picked?.selector, label: picked?.label, made: made?.target}));
     // Takarítás: a próbában létrehozott vonal törlése (a lap maradjon, ahogy volt).
     if (made) await js(`__webProbe.removeEdge(${JSON.stringify(made.id)})`);
@@ -242,7 +243,10 @@ try {
     make("átlátszó, a vászon alatt", {left: "200px", top: "200px", opacity: "0", zIndex: "-1"});
     make("képernyőn kívül", {left: "-5000px", top: "0"});
     make("display: none", {display: "none"});
-    make("visibility: hidden", {left: "200px", top: "200px", visibility: "hidden"}); return 1; })()`);
+    make("visibility: hidden", {left: "200px", top: "200px", visibility: "hidden"});
+    make("opacity 0.01, a vászon alatt", {left: "200px", top: "200px", opacity: "0.01", zIndex: "-1"});
+    make("opacity 0.01, felül", {left: "200px", top: "200px", opacity: "0.01", zIndex: "2147483647"});
+    make("látható, a vászon alatt", {left: "200px", top: "200px", zIndex: "-1"}); return 1; })()`);
   await sleep(3000);
   const sample = () => js(`Object.fromEntries(Object.entries(window.__hidden).map(([name, f]) => { const d = window.__sources.get(f.contentWindow); return [name, d ? [d.frames, d.ticks] : null]; }))`);
   const first = await sample(); await sleep(3000); const second = await sample();

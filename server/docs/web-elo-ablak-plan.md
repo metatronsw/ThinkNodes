@@ -80,7 +80,7 @@ Az alábbi szöveg egy az egyben bemásolható egy új munkamenet első üzenet�
 |---|---|---|---|
 | alvó | előnézeti kép (pillanatkép, ha van) | a vászoné | a 3-as korlát fölött, 10 mp-e a látható területen kívül, a képernyőn 160 px-nél kisebb, „Animációk leállítása” bekapcsolva, a régi rajzoló, vagy zárt (fel nem oldott) .web |
 | betöltés | előnézeti kép, majd áttűnés az oldalra | a vászoné | az iframe `ready` üzenetéig, legfeljebb 10 mp-ig; utána is az oldal látszik |
-| passzív | 2026-12-02 óta: kijelöletlenül álló oldal (animáció, képkocka-visszahívás, videó, hang szünetel); kijelölve fut (a vászon mozdulata alatt áll), saját görgetősávval a jobb szélen / alul | a vászoné: kijelölés, húzás, átméretezés, vonal, filctoll; a görgetősáv az oldalé | alapállapot élő módban |
+| passzív | 2026-12-02 óta: kijelöletlenül álló oldal (animáció – `element.animate()` is –, képkocka-visszahívás, `setInterval` és 1–100 ms-os `setTimeout`, videó, hang szünetel; a 0 ms-os és hosszabb `setTimeout` fut, így a betöltés befejeződik); kijelölve fut (a vászon mozdulata alatt áll), saját görgetősávval a jobb szélen / alul | a vászoné: kijelölés, húzás, átméretezés, vonal, filctoll; a görgetősáv az oldalé | alapállapot élő módban |
 | interaktív | futó oldal, kiemelt (kék) keret; az „Élő – Esc: kilépés” felirat 2026-12-02-én megszűnt | az oldalé: kattintás, görgetés, gépelés; a keret (szél, sarkok) a vászoné | egy kattintás, vagy Enter a kijelölt dobozon |
 
 - Élő módú dobozon a dupla kattintás **nem** nyitja meg a .web-et új lapon. A megnyitás a hivatkozásikonnal marad
@@ -90,10 +90,12 @@ Az alábbi szöveg egy az egyben bemásolható egy új munkamenet első üzenet�
 
 **Nyíl egy elemre:** új vonal húzásakor (Ctrl + húzás) vagy vonalvég áthúzásakor, ha a mutató egy élő (passzív) doboz
 fölött áll, az oldalon kiemelődik az alatta lévő elem (gomb, link, beviteli mező, `id`-s vagy `data-anchor` elem, egyéb
-blokkelem). A **Ctrl** a húzás végéig nyomva (2026-12-02 óta, korábban SHIFT) elengedéskor a vonalvég ehhez az elemhez
-kötődik – nagy elemen (legalább 80×40 képpont: kártya, kép, blokk) az elemen belül, a mutató helyén (százalékosan), kisebb
-elemen (gomb, link, mező) az elem szélén; a Ctrl-t felengedve a doboz széléhez. Ha a mutató alatt nincs választható elem, vagy a doboz nem élő (statikus raszterkép), Ctrl-lal a vég a dobozon
-belüli szabad helyhez kötődik (százalékos pont). Alt ehhez sehol nem kell (2026-12-02, felhasználói döntés).
+blokkelem). A **Ctrl** a húzás végéig nyomva (2026-12-02 óta, korábban SHIFT) elengedéskor a
+vonalvég ehhez az elemhez kötődik – nagy elemen (legalább 80×40 képpont: kártya, kép, blokk) az elemen belül, a mutató
+helyén (százalékosan), kisebb elemen (gomb, link, mező) mindig az elem közepén (`at: [0.5, 0.5]`). Ha a mutató alatt nincs
+választható elem, vagy a doboz nem élő (statikus raszterkép), a vég a dobozon belüli szabad helyhez kötődik (százalékos
+pont). **Ctrl nélkül** (közben felengedve) a doboz széle. A Ctrl váltása húzás közben azonnal újraszámolja a véget az utolsó
+mutatóhellyel (`modifiers` → `updatePointer`). Alt ehhez sehol nem kell (2026-12-02, felhasználói döntés).
 
 ## 4. Mai állapot (kódhelyek, 2026-12-01)
 
@@ -248,8 +250,11 @@ szerkezeti út (`main > section:nth-of-type(2) > button:nth-of-type(1)`), legfel
   határán belül; a mozgó vonalak rétege nem kell (PERF.md 10. szabály).
 - **Választás:** új vonal (Ctrl + húzás) és vonalvég-húzás közben, ha a mutató élő, passzív doboz fölött áll, a
   szerkesztő képkockánként egyszer `pick`-et küld; a válasz (`picked`) jelzi a célt. Elengedéskor a vég
-  `{node, anchor}` lesz – csak Ctrl-lal (a húzás végéig nyomva); nélküle a doboz széle. Az Alt kivétel megszűnt, a SHIFT helyett Ctrl (2026-12-02).
+  `{node, anchor}` lesz – csak Ctrl-lal (`insideBinding`, a húzás végéig nyomva); nélküle a doboz széle. Az Alt kivétel megszűnt (2026-12-02).
   Egyszerre egy `pick` kérés megy (a válaszig csak a legutolsó hely vár); a híd elemenként egyszer számol választót.
+  A kiemelést a szerkesztő rajzolja a saját rétegében (`pickHighlight`, 2026-12-02; korábban a híd az oldalba írt egy
+  kiemelő elemet, ami Safariban az oldal újrafestését kérte a szerkesztő szálán). A legutóbbi válasz eleme csak addig
+  számít, amíg a mutató az elem téglalapján belül van: a válaszig a vég nem ragad az elhagyott elemre.
 - **Szabad pont (Ctrl, 2026-12-02):** Ctrl-lal bármely dobozon (élő webdobozon elem híján, vagy raszterképes
   webdobozon) a vég `{node, at: [x, y]}` lesz, az arányok 0–1 között, a doboz bal felső sarkától, 4 tizedesre kerekítve
   (`placeWithin`). A forrásvégen `Connection.sourceAt`, JSON-kulcsa `srcAt`. Érvényes csak `node` mellett
@@ -258,12 +263,14 @@ szerkezeti út (`main > section:nth-of-type(2) > button:nth-of-type(1)`), legfel
   mehet, ha a horgonyuk vagy a szabad helyük más (szerver `duplicateConnections`, `collaboration.js`, a visszavonás
   `replayChanges`-e). Panel: végenként „Rögzített pont: 30% · 40%” és leválasztás. Markdown: `név › 90% · 10%`.
 - **Hely az elemen belül (Ctrl, 2026-12-02):** nagy elemen (a híd `picked` téglalapja legalább 80×40 oldal-képpont) a vég
-  `{node, anchor, at}`: az `at` itt az elem téglalapjához mért arány (`placeWithinPicked`). Rajz: előbb a horgony ál-doboza,
+  `{node, anchor, at}`: az `at` itt az elem téglalapjához mért arány (`placeWithinPicked`); kisebb elemen `at: [0.5, 0.5]`. Rajz: előbb a horgony ál-doboza,
   benne a pontnyi ál-doboz; ha a horgony helye nem ismert (sem élő, sem tárolt), az `at` nem számít (az elem, híján a doboz
   széle). A régi megtekintő (`?viewer=live`) húzáskor az ilyen véget a doboz egészéhez igazítja. Panel: „Horgony: választó,
   75% · 25%”; Markdown: `név › \`választó\` · 75% · 25%`. Húzás közben az előnézet a most jelzett elem téglalapjából rajzol.
 - **Vonal fölött (Ctrl, 2026-12-02):** a vonal kettéválik egy csomóponttal, az új vég abba fut (a túlsó végből induló vonal
-  nem cél: kettős útvonal lenne). A húzott vonal előnézete (`overlay-layer`) minden élő ablak fölött.
+  nem cél: kettős útvonal lenne). A húzott vonal előnézete (`overlay-layer`) minden élő ablak és doboz fölött
+  (`.world > .world-svg.overlay-layer`: a korábbi szabályt a `.world > .upper` z-indexe felülírta, élő ablakos lapon a
+  dobozok mögé került).
 - **Görgetősáv (2026-12-02):** kijelöletlen élő ablakon is (a doboz rétegében), alvó dobozon az utolsó ismert méretből.
 - **Futási szabály (2026-12-02):** a kijelölt élő doboz mindig fut, kivéve a vászon görgetése (pásztázás, kerekes
   nagyítás) és az objektummozgatás alatt (lenyomás a dobozon felengedésig, húzás, csoportos, klónozó és méretező
@@ -417,7 +424,7 @@ Eredmény a 8. pontba. Ha a 2. pont Safariban nem megy, a tartalék (5.6, 5. lé
   húzás közben, panel.
 - Swift: a horgonyos vég geometriája a tárolt helyekkel (a 7. fázis kísérő JSON-ja, addig a doboz széle). Teszt:
   `RenderingTests.swift` (horgony arányokkal → csatlakozási pont; hiányzó horgony → doboz széle).
-- JS-teszt (`wires.mjs`): ál-doboz geometria, kigörgetett elem, szabad pont (Ctrl).
+- JS-teszt (`wires.mjs`): ál-doboz geometria, kigörgetett elem, szabad pont.
 
 ### 6. fázis – az új rajzoló alapértelmezése (döntés)
 

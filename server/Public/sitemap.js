@@ -5,7 +5,7 @@ import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./
 import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js";
 import {importPackage, isPackageZip} from "./package.js";
-import {moveSheet} from "./sheet-move.js";
+import {copySheet, moveSheet} from "./sheet-move.js";
 import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
 
 let main = document.querySelector("#sitemap");
@@ -507,9 +507,12 @@ document.addEventListener("click", event => {
   input.click();
 });
 
-// Lap áthelyezése áthúzással (sheet-move.js): a kezelhető, nem főlap kártya a vászon alatti lapsorra (a megnyitott
+// Lap áthelyezése áthúzással (sheet-move.js): a kezelhető kártya (a főlapé is) a vászon alatti lapsorra (a megnyitott
 // mappa), a Mappák fájának egy mappájára vagy a fejléc útvonalának egy mappájára (Fel gomb is) húzható. A célpont
-// kiemelődik; a lap saját mappája nem célpont. Szkript nélkül nincs húzás (a kártya helyi menüjében sincs áthelyezés).
+// kiemelődik; a lap saját mappája nem célpont. Alt-tal (elengedéskor nyomva) a lap másolata kerül oda – a saját mappájába
+// is –, a mutató a böngésző másoló kurzora (mint a szerkesztőben a doboz klónozásakor). Szkript nélkül nincs húzás.
+// A célpont a `dragenter`-ben is elfogad: enélkül a böngésző (a szabvány szerint, a Safari szigorúan) a `body`-t tekinti
+// célnak, és a `dragover` késve, csak a következő elemváltáskor ér a mappához – a kiemelés késett.
 const sheetType = "application/x-thinknodes-sheet";
 let draggedSheet = null;
 const crumbFolder = link => {
@@ -519,10 +522,11 @@ const crumbFolder = link => {
 };
 function sheetDropTarget(event) {
   if (!draggedSheet) return null;
-  const crumb = event.target.closest?.(".site-header a.crumb, .site-header a.nav-up");
-  const holder = crumb ?? event.target.closest?.("#sitemap [data-drop-folder]");
+  const element = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+  const crumb = element?.closest(".site-header a.crumb, .site-header a.nav-up");
+  const holder = crumb ?? element?.closest("#sitemap [data-drop-folder]");
   const folder = crumb ? crumbFolder(crumb) : holder?.dataset.dropFolder;
-  return holder && folder && folder !== draggedSheet.folder ? {holder, folder} : null;
+  return holder && folder && (folder !== draggedSheet.folder || event.altKey) ? {holder, folder} : null;
 }
 let highlighted = null;
 function highlight(element) {
@@ -533,26 +537,30 @@ function highlight(element) {
 }
 document.addEventListener("dragstart", event => {
   const card = cardOf(event);
-  if (!card || card.dataset.main !== "false" || card.dataset.manage !== "true") return;
+  if (!card || !card.dataset.path || card.dataset.manage !== "true") return;
   const path = card.dataset.path;
   draggedSheet = {path, folder: path.split("/").slice(0, -1).join("/"), title: card.dataset.title};
   event.dataTransfer.setData(sheetType, path);
-  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.effectAllowed = "copyMove";
   main.classList.add("is-moving-sheet");
 });
-document.addEventListener("dragover", event => {
+function overSheetTarget(event) {
+  if (!draggedSheet) return;
   const target = sheetDropTarget(event);
   highlight(target?.holder ?? null);
   if (!target) return;
   event.preventDefault();
-  event.dataTransfer.dropEffect = "move";
-});
+  event.dataTransfer.dropEffect = event.altKey ? "copy" : "move";
+}
+document.addEventListener("dragenter", overSheetTarget);
+document.addEventListener("dragover", overSheetTarget);
 document.addEventListener("drop", event => {
   const target = sheetDropTarget(event);
   if (!target) return;
   event.preventDefault();
   const sheet = draggedSheet;
-  moveSheet(sheet.path, target.folder, {csrf: main.dataset.csrf, title: sheet.title});
+  const options = {csrf: main.dataset.csrf, title: sheet.title};
+  if (event.altKey) copySheet(sheet.path, target.folder, options); else moveSheet(sheet.path, target.folder, options);
 });
 document.addEventListener("dragend", () => {
   draggedSheet = null;

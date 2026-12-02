@@ -776,7 +776,8 @@ final class Collaboration: @unchecked Sendable {
         let passwordHash = try WorksheetStore.passwordHash(for: operation)
         let moved = try lock.withLock {
             let result = try store.manage(path, operation: operation, user: user, unlocks: unlocks, passwordHash: passwordHash)
-            invalidate(path)
+            // A másolás az eredeti lapot nem érinti: a nyitott szerkesztői maradnak.
+            if operation.action != "copy" { invalidate(path) }
             pages.publish(.structure, at: path)
             if let result, result.url != path.url { pages.publish(.structure, at: result) }
             return result

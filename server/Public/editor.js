@@ -3345,6 +3345,9 @@ createApp({
       if (inspector.value?.kind === "node" && !nodeMap.value.has(inspector.value.id)) inspectNothing();
     }
 
+    // Vonalvég kötése: Ctrl-lal (a húzás végéig nyomva) a dobozon belül (arányos hely, élő weboldalon az oldal eleme),
+    // nélküle a doboz széle. Húzás közben a Ctrl váltása azonnal újraszámolja a véget (`modifiers`).
+    const insideBinding = () => ctrl.value;
     function snap(point, exclude, releaseFrom, inside) {
       const padding = 8 / zoomScale.value, band = 18 / zoomScale.value;
       const node = orderedNodes.value.findLast(node => {
@@ -3353,8 +3356,9 @@ createApp({
         if (shapeDistance(drawn, point, node.id === releaseFrom ? 0 : padding) > 1) return false;
         // Konténer, amiben van doboz: csak a széle körüli sávban cél. A belsejében a nyíl a benne lévő dobozokra ugrik
         // (vagy szabadon áll), így a belső dobozból kifelé és a kívülről befelé húzott nyíl sem ragad a konténerre.
-        // Ctrl (kötés a dobozon belül: szabad hely vagy az élő oldal eleme): a konténer belseje is cél.
-        if (!containerIDs.value.has(node.id) || node.id === releaseFrom || ctrl.value) return true;
+        // Kötés a dobozon belül (Ctrl-lal: szabad hely vagy az élő oldal eleme): a konténer belseje is cél; Ctrl nélkül a
+        // belsejében a nyíl szabadon áll.
+        if (!containerIDs.value.has(node.id) || node.id === releaseFrom || insideBinding()) return true;
         return shapeDistance(drawn, point, -Math.min(band, drawn.width / 4, drawn.height / 4)) > 1;
       });
       if (node) return {node: node.id};
@@ -3652,12 +3656,12 @@ createApp({
       }
       const target = snap(point, opposite, releaseFrom, inside);
       if (inside && !target) return {point, blocked: "A dobozon belül egy belső dobozt válassz."};
-      // Ctrl nyomva (a vonalhúzás végéig, vonalvég áthúzásakor elengedéskor): élő (futó) .web doboz fölött a vég az oldal
-      // alatta lévő eleméhez kötődik – nagy elemen (kártya, kép, blokk: legalább 80×40 képpont) a mutató helyén, az elemen
-      // belüli arányos helyen is (`anchor` + `at`), kisebben (gomb, link, mező) az elem szélén; más dobozon, statikus képes
-      // webdobozon, vagy ha nincs elem a mutató alatt, a mutató helyén rögzül a dobozon belül (`at`). Ctrl nélkül a doboz
-      // széléhez.
-      const binding = ctrl.value;
+      // Kötés a dobozon belül (Ctrl-lal; elengedéskor a Ctrl állapota számít, húzás közben váltva azonnal látszik): élő
+      // (futó) .web doboz fölött a vég az oldal alatta lévő eleméhez kötődik – nagy elemen (kártya, kép, blokk: legalább
+      // 80×40 képpont) a mutató helyén, az elemen belüli arányos helyen (`anchor` + `at`), kisebben (gomb, link, mező) az
+      // elem közepén; más dobozon, statikus képes webdobozon, vagy ha nincs elem a mutató alatt, a mutató helyén rögzül a
+      // dobozon belül (`at`). Ctrl nélkül a hagyományos kötés: a doboz széle. Csomóponton nincs belső hely.
+      const binding = insideBinding() && !isJunction(nodeMap.value.get(target?.node));
       const anchor = pickAnchor(binding ? target?.node : null, point);
       if (target?.node && anchor) {
         target.anchor = anchor;
@@ -3740,7 +3744,7 @@ createApp({
     function updatePointer(event) {
       if (!board.value) return;
       modifiers(event);
-      pointerScreen = {x: event.clientX, y: event.clientY};
+      pointerScreen = {x: event.clientX, y: event.clientY, pointerId: event.pointerId};
       const operation = gesture.value;
       if (!operation && !reconnect.value) return;
       if (operation && operation.pointer !== event.pointerId) return;
@@ -4679,9 +4683,13 @@ createApp({
     }
 
     function modifiers(event) {
+      // A Ctrl váltása húzás közben (vonal, vonalvég): a vég azonnal a doboz szélére ugrik, vagy vissza a mutatóhoz.
+      const toggled = event.type?.startsWith?.("key") && ctrl.value !== event.ctrlKey && pointerScreen &&
+        (["cable", "endpoint"].includes(gesture.value?.type) || (!gesture.value && reconnect.value));
       ctrl.value = event.ctrlKey;
       alt.value = event.altKey;
       shift.value = event.shiftKey;
+      if (toggled) updatePointer({clientX: pointerScreen.x, clientY: pointerScreen.y, pointerId: pointerScreen.pointerId, ctrlKey: ctrl.value, altKey: alt.value, shiftKey: shift.value});
     }
     function clearModifiers() { ctrl.value = false; alt.value = false; shift.value = false; panning.value = false; }
 
@@ -7110,8 +7118,10 @@ createApp({
         // újrarajzolni vagy újrastílusozni. Erős nagyításnál a vonal maga szélesebb ennél: ott a látható vonal fogja a kattintást.
         // Mozgó vonalnál (húzott dobozhoz kötött) a találati sáv a mozdulat elején érvényes útján marad: a láthatatlan
         // alakzat képkockánkénti változása újrarétegezés (PERF.md); a mozdulat végén a helyére kerül.
+        // Egyenes (butt) végű: a csoport kerek végét örökölve a sáv vége félszélességnyit a dobozba nyúlt, és kizoomolva (50%
+        // alatt 28 világegység széles) a doboz széle elől elvitte a kattintást.
         h("path", {"data-editor-only": "", d: lean ? heldPath(original.id, d) : releasePath(original.id, d), stroke: "transparent", "stroke-width": 14, "vector-effect": "non-scaling-stroke",
-          "pointer-events": "stroke", class: "wire-hit"}),
+          "stroke-linecap": "butt", "pointer-events": "stroke", class: "wire-hit"}),
         // Más felhasználó kijelölése: a meglévő vonal, nyilak és animáció kap árnyék alapú glow-t (SVG-szűrő).
         // Saját kijelölés: szűrő nélkül, a vonal alá rajzolt szélesebb, áttetsző sávval (wire-own-halo). A vonalankénti
         // szűrő a vonal teljes befoglaló téglalapjára számol: sok kijelölt (hosszú, átlós) vonalnál a kijelölés és a
@@ -7322,8 +7332,13 @@ createApp({
       onRects: (id, message) => liveAnchors.set(id, markRaw({viewport: message.viewport, rects: message.rects})),
       onPicked: (id, target) => {
         const current = livePicked.value;
-        if (!(target && current?.node === id && current.selector === target.selector && current.rect?.join() === target.rect?.join()))
+        if (!(target && current?.node === id && current.selector === target.selector && current.rect?.join() === target.rect?.join())) {
           livePicked.value = target ? {node: id, ...target} : null;
+          // A válasz az utolsó egérmozdulat után is jöhet (lassú oldal, Safari): a húzott vonal előnézete az álló mutatóval
+          // is a most jelzett elemre (és benne a helyre) frissül, nem csak a következő mozdulatnál.
+          if (pointerScreen && (["cable", "endpoint"].includes(gesture.value?.type) || (!gesture.value && reconnect.value)) && pickingNode === id)
+            updatePointer({clientX: pointerScreen.x, clientY: pointerScreen.y, pointerId: pointerScreen.pointerId, ctrlKey: ctrl.value, altKey: alt.value, shiftKey: shift.value});
+        }
         // Egyszerre egy kérés megy az oldalnak (pickAnchor): a válasz után a közben gyűlt legutolsó hely következik.
         const pending = pickPending.get(id);
         pickPending.delete(id);
@@ -7418,9 +7433,11 @@ createApp({
     // A horgony téglalapja a munkalap koordinátáiban (`node`: a rajzolt doboz); null, ha nincs ismert helye – ilyenkor a
     // vonal a doboz széléhez csatlakozik. Élő dobozon a híd `rects` üzenetéből (a nézetablak CSS-képpontjai × oldalnagyítás).
     function anchorRect(node, selector) {
-      // Vonalhúzás közben a most jelzett elem helye (még nem figyelt választó) a híd `picked` üzenetéből.
-      const picked = livePicked.value;
-      const rect = liveAnchors.get(node.id)?.rects[selector] ?? (picked?.node === node.id && picked.selector === selector ? picked.rect : undefined);
+      // Vonalhúzás közben a most jelzett elem helye (még nem figyelt választó) a híd `picked` üzenetéből. Csak ilyenkor
+      // olvasva: a többi horgonyos vonal így nem függ a jelzéstől (nem rajzolódik újra minden egérmozdulatnál).
+      const known = liveAnchors.get(node.id)?.rects[selector];
+      const picked = known ? null : livePicked.value;
+      const rect = known ?? (picked?.node === node.id && picked.selector === selector ? picked.rect : undefined);
       if (!rect) {
         // Alvó dobozon a kép kísérőjéből (arányok a doboz méretéhez).
         // Elsőbbség: a doboz pillanatképe, majd a .web közös előnézete.
@@ -7451,7 +7468,26 @@ createApp({
       const pending = pickPending.get(node.id);
       if (pending && performance.now() - pending.at < 300) pending.next = at;
       else sendPick(node.id, at);
-      return livePicked.value?.node === node.id ? livePicked.value.selector : undefined;
+      // A legutóbbi válasz eleme csak addig érvényes, amíg a mutató rajta van: a válaszig (lassú oldal, Safari) a vég nem
+      // ragad a már elhagyott elemre, hanem a dobozon belül a mutatót követi.
+      const picked = livePicked.value, rect = picked?.node === node.id ? picked.rect : null;
+      if (!Array.isArray(rect) || at.x < rect[0] - 2 || at.y < rect[1] - 2 || at.x > rect[0] + rect[2] + 2 || at.y > rect[1] + rect[3] + 2) return undefined;
+      return picked.selector;
+    }
+    // A mutató alatti oldalelem kiemelése vonalhúzás közben, a szerkesztő rétegében (DomViewLayer). Nem az oldalban: ott a
+    // kiemelő elem írása az oldal stílusszámolását és újrafestését kérte – Safariban a szerkesztő szálán, mozdulatonként.
+    function pickHighlight() {
+      const picked = livePicked.value, rect = picked?.rect;
+      if (!Array.isArray(rect) || picked.node !== pickingNode) return null;
+      const node = drawnNode(picked.node);
+      if (!node) return null;
+      const scale = webScaleOf(node), left = node.position.x - node.width / 2, top = node.position.y - node.height / 2;
+      const x0 = Math.max(left, left + rect[0] * scale), y0 = Math.max(top, top + rect[1] * scale);
+      const x1 = Math.min(left + node.width, left + (rect[0] + rect[2]) * scale), y1 = Math.min(top + node.height, top + (rect[1] + rect[3]) * scale);
+      if (x1 <= x0 || y1 <= y0) return null;
+      const pad = 2 / zoomScale.value;
+      return h("rect", {"data-editor-only": "", "pointer-events": "none", x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad,
+        rx: 4 / zoomScale.value, fill: "#4168e926", stroke: "#4168e9", "stroke-width": 2, "vector-effect": "non-scaling-stroke"});
     }
     const pickPending = new Map();
     function sendPick(id, point) {
@@ -7464,12 +7500,13 @@ createApp({
       const ratio = (value, start, size) => size > 0 ? Math.round(Math.min(1, Math.max(0, (value - start) / size)) * 10000) / 10000 : .5;
       return [ratio(point.x, node.position.x - node.width / 2, node.width), ratio(point.y, node.position.y - node.height / 2, node.height)];
     }
-    // Nagy weboldal-elemre kötött vég (CTRL): a pont aránya az elem téglalapjához (a híd `picked` üzenete, az oldal képpontjaiban),
-    // ha az elem legalább 80×40 képpont – kisebb elemen (gomb, link, mező) nincs arány, a vég az elem szélén áll.
+    // Weboldal-elemre kötött vég: nagy elemen (legalább 80×40 képpont) a pont aránya az elem téglalapjához (a híd `picked`
+    // üzenete, az oldal képpontjaiban); kisebb elemen (gomb, link, mező) mindig az elem közepe.
     const PLACE_MIN = [80, 40];
     function placeWithinPicked(nodeID, selector, point) {
       const picked = livePicked.value, rect = picked?.node === nodeID && picked.selector === selector ? picked.rect : null;
-      if (!Array.isArray(rect) || rect[2] < PLACE_MIN[0] || rect[3] < PLACE_MIN[1]) return null;
+      if (!Array.isArray(rect)) return null;
+      if (rect[2] < PLACE_MIN[0] || rect[3] < PLACE_MIN[1]) return [.5, .5];
       const node = drawnNode(nodeID), scale = webScaleOf(node);
       const ratio = (value, start, size) => Math.round(Math.min(1, Math.max(0, (value - start) / size)) * 10000) / 10000;
       return [ratio((point.x - node.position.x + node.width / 2) / scale, rect[0], rect[2]), ratio((point.y - node.position.y + node.height / 2) / scale, rect[1], rect[3])];
@@ -7703,6 +7740,7 @@ createApp({
           h(DomScene, {key: "scene"}),
           // Ideiglenes rajz a jelenet fölött: csomópont- és vonalelőnézet, előadás kerete, ping (data-scene), egérréteg.
           worldSvg("overlay", "overlay-layer", [
+            pickHighlight(),
             preview.value?.junction ? h("circle", {"data-editor-only": "", cx: preview.value.junction.x, cy: preview.value.junction.y,
               r: 9 / zoomScale.value, stroke: "#078469", fill: "#b9f3e1", "stroke-width": 2 / zoomScale.value, "pointer-events": "none"}) : null,
             shown ? h("g", {"pointer-events": "none", fill: "none"}, [

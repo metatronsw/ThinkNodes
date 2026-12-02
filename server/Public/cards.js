@@ -163,8 +163,9 @@ export function documentEntries(card) {
     ["Mappa lomtárba", () => { if (confirm("Lomtárba helyezed a mappát a tartalmával együtt: " + card.dataset.folderName + "?")) folderChange(card, "trash-folder"); }, "trash"]);
   // Oldaltérkép: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
   if (card.closest("#sitemap") && card.dataset.scope === "sheet") entries.push(["Fájlok a vászonra", () => placeFiles(card), "file"]);
-  // Áthelyezés másik mappába (az oldaltérképen áthúzással is: sitemap.js); a mappa főlapja nem helyezhető át.
-  if (card.closest("#sitemap") && card.dataset.scope === "sheet" && card.dataset.main === "false") entries.push(["Áthelyezés…", async () => {
+  // Áthelyezés másik mappába (az oldaltérképen áthúzással is: sitemap.js); a főlap is áthelyezhető (a célmappában nem
+  // lesz főlap, a régi mappa főlapja a következő legrégebbi lap; ha nem marad lapja, a címe a mappa oldaltérképe).
+  if (card.closest("#sitemap") && card.dataset.scope === "sheet" && card.dataset.path) entries.push(["Áthelyezés…", async () => {
     const path = pathOf(card).slice(1), title = card.dataset.title;
     const folder = await chooseFolder(path, {title});
     if (folder) moveSheet(path, folder, {csrf: card.closest("[data-csrf]")?.dataset.csrf, title});

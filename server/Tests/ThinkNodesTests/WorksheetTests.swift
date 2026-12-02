@@ -561,9 +561,8 @@ import VaporTesting
     #expect(loaded.nodes.first { $0.id == "kep" }?.file?.source == "")
     #expect(loaded.nodes.first { $0.id == "link" }?.link?.target == ".")
     #expect(store.renamedAddress(["project", "lap"]) == ["project", "sub", "lap"])
-    // A főlap nem helyezhető át; a projekten kívülre sem; vissza a gyökérbe igen, és a gyökér főlapja marad.
+    // A projekten kívülre nem helyezhető át; vissza a gyökérbe igen, és a gyökér főlapja marad.
     let main = try store.sheetPath(["project"])
-    #expect(throws: Abort.self) { try store.manage(main, operation: DocumentAction(scope: "sheet", action: "move", value: "project/sub"), user: owner, unlocks: []) }
     _ = try store.open(try WorksheetPath(["masik"]), user: owner)
     let second = try store.uploadSheet(bytes, named: "lap.thnode", in: ["project", "sub"], user: owner, unlocks: [])
     #expect(throws: Abort.self) { try store.manage(second, operation: DocumentAction(scope: "sheet", action: "move", value: "masik"), user: owner, unlocks: []) }
@@ -571,6 +570,59 @@ import VaporTesting
     #expect(second.sheet == "lap-2" && back.parts == ["project"] && back.sheet == "lap-2" && !back.isMain)
     #expect(try store.sheetPath(["project"]).sheet == main.sheet)
     #expect(try store.projectFolders("project", user: owner, unlocks: []).map(\.path.url) == ["project", "project/sub"])
+    // Az almappa főlapja is áthelyezhető: a célmappában nem főlap, az almappa lap nélkül marad (a címe a mappa, a
+    // fájljai listázhatók), szerkeszteni a címén nem lehet.
+    try Data("adat".utf8).write(to: root.appendingPathComponent("project/sub/adat.txt"))
+    let subMain = try store.sheetPath(["project", "sub"])
+    #expect(subMain.isMain && subMain.sheet == "lap")
+    let out = try #require(try store.manage(subMain, operation: DocumentAction(scope: "sheet", action: "move", value: "project"), user: owner, unlocks: []))
+    #expect(out.parts == ["project"] && out.sheet == "lap" && !out.isMain)
+    #expect(try store.sheetPath(["project"]).sheet == main.sheet)
+    guard case .folder? = store.locate(["project", "sub"]) else { Issue.record("a lap nélküli almappa címe nem mappa"); return }
+    #expect(try store.folderListing(try WorksheetPath(["project", "sub"]), user: owner, unlocks: []).files.map(\.name) == ["adat.txt"])
+    #expect(!store.pageExists(try store.sheetPath(["project", "sub"])))
+    // A gyökér főlapja, ha van más lapja is: a gyökér főlapja a következő legrégebbi lap lesz.
+    let rootMain = try #require(try store.manage(main, operation: DocumentAction(scope: "sheet", action: "move", value: "project/sub"), user: owner, unlocks: []))
+    #expect(rootMain.parts == ["project", "sub"] && rootMain.sheet == main.sheet && rootMain.isMain)
+    #expect(try store.sheetPath(["project"]).sheet != main.sheet && store.pageExists(try store.sheetPath(["project"])))
+    // A gyökér utolsó lapja is: a lap nélküli projekt a főoldalon mappakártya.
+    for _ in 0..<2 {
+        let next = try store.sheetPath(["project"])
+        _ = try #require(try store.manage(next, operation: DocumentAction(scope: "sheet", action: "move", value: "project/sub"), user: owner, unlocks: []))
+    }
+    guard case .folder? = store.locate(["project"]) else { Issue.record("a lap nélküli projekt címe nem mappa"); return }
+    #expect(store.sheetlessProjects(user: owner, unlocks: []).map(\.path.parts).contains(["project"]))
+    #expect(try store.sheetPath(["project", "sub"]).sheet == main.sheet)
+}
+
+@Test func sheetCopiesToAnotherFolderAndItsOwn() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sheet-copy-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    _ = try store.open(try WorksheetPath(["project"]), user: owner)
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("project/sub"), withIntermediateDirectories: true)
+    let picture = Idea(id: "kep", type: "document", file: CanvasFile(asset: "adat.bin", filename: "adat.bin"), position: Point(x: 0, y: 0))
+    var link = Idea(id: "link", text: "Almappa", position: Point(x: 0, y: 100))
+    link.link = NodeLink(kind: .sheet, target: "sub")
+    let bytes = try JSONEncoder().encode(Worksheet(title: "Lap", nodes: [picture, link]))
+    let sheet = try store.uploadSheet(bytes, named: "lap.thnode", in: ["project"], user: owner, unlocks: [])
+    let main = try store.sheetPath(["project"])
+    // Másik mappába: az eredeti marad, a másolat a régi mappa fájljára és az új helyről ugyanoda mutat.
+    let copied = try #require(try store.manage(sheet, operation: DocumentAction(scope: "sheet", action: "copy", value: "project/sub"), user: owner, unlocks: []))
+    #expect(copied.parts == ["project", "sub"] && copied.sheet == "lap")
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap.thnode").path))
+    let loaded = try store.load(copied, user: owner)
+    #expect(loaded.title == "Lap" && loaded.revision == 1 && loaded.creator == "owner")
+    #expect(loaded.nodes.first { $0.id == "kep" }?.file?.source == "")
+    #expect(loaded.nodes.first { $0.id == "link" }?.link?.target == ".")
+    #expect(store.renamedAddress(["project", "lap"]) == nil)
+    // A saját mappájába: sorszámos név, a mappa főlapja nem változik.
+    let twin = try #require(try store.manage(sheet, operation: DocumentAction(scope: "sheet", action: "copy", value: "project"), user: owner, unlocks: []))
+    #expect(twin.parts == ["project"] && twin.sheet == "lap-2" && !twin.isMain)
+    #expect(try store.load(twin, user: owner).nodes.first { $0.id == "kep" }?.file?.source == nil)
+    #expect(try store.sheetPath(["project"]).sheet == main.sheet)
+    #expect(throws: Abort.self) { try store.manage(sheet, operation: DocumentAction(scope: "sheet", action: "copy", value: "masik"), user: owner, unlocks: []) }
 }
 
 @Test func legacyWorksheetsOpenInCurrentSchema() throws {

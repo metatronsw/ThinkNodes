@@ -250,7 +250,9 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .world-svg { position: absolute; overflow: hidden; pointer-events: none; }
 /* A vonal- és csomópont-előnézet (húzott vonal) minden fölött: az élő ablakok és a jelenet `z-index`-es elemei fölött is
    (editor.js withLiveFrames), különben kötés közben a vonal a doboz alá kerülne. */
-.world-svg.overlay-layer { z-index: 2147483300; }
+/* A `.world > .upper` (z-index: 2) után is érvényes: erősebb választó. Élő ablakos lapon a dobozok saját rétegszámot kapnak
+   (withLiveFrames), az előnézet (húzott vonal) e nélkül alájuk került. */
+.world > .world-svg.overlay-layer { z-index: 2147483300; }
 /* Élő weboldal a vásznon (editor.js LiveFrame, docs/web-elo-ablak-plan.md): a doboz helyén álló csomagoló, benne az
    iframe. Betöltésig (és ha a híd nem jelentkezik) láthatatlan: alatta a doboz előnézeti képe látszik. Passzívan a
    vászoné az egér (kijelölés, húzás, vonal); interaktívan (dupla kattintás, Enter) az oldalé. */

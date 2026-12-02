@@ -2057,6 +2057,9 @@ package final class WorksheetStore: @unchecked Sendable {
             case "move":
                 guard operation.scope == "sheet" else { throw Abort(.badRequest) }
                 return try relocateSheet(path, ctx, to: operation.value ?? "", user: user, unlocks: unlocks)
+            case "copy":
+                guard operation.scope == "sheet" else { throw Abort(.badRequest) }
+                return try copySheet(path, ctx, to: operation.value ?? "", user: user, unlocks: unlocks)
             case "rename", "delete":
                 // Átnevezés: a megadott név a megjelenített név, a fizikai név annak ASCII alakja (WorksheetPath.slug).
                 let name = operation.action == "rename" ? Self.displayName(operation.value ?? "") : nil
@@ -2198,18 +2201,14 @@ package final class WorksheetStore: @unchecked Sendable {
     /// áthúzása és a kártya „Áthelyezés…” menüpontja). A lap a kísérő fájljaival (mentett állapotok, előnézetek, a
     /// .web dobozok pillanatképei) és a laponkénti beállításaival költözik; foglalt névnél sorszámot kap (`nev-2`).
     /// A lap saját mappás fájljai a régi mappában maradnak: a dobozaik onnan hivatkoznak rájuk (`source`), a relatív
-    /// laplinkjei az új helyről mutatnak ugyanoda. A régi cím az újra irányít (átnevezési napló). A mappa főlapja nem
-    /// helyezhető át (a kártyája a mappát jelenti); a célmappa főlapja nem változik.
+    /// laplinkjei az új helyről mutatnak ugyanoda. A régi cím az újra irányít (átnevezési napló). A célmappa főlapja nem
+    /// változik: az áthelyezett főlap elveszti a főlap jellegét (lap nélküli célmappában egyetlen lapként főlap lesz). A régi
+    /// mappa főlapja ilyenkor a következő legrégebbi lap; ha nem marad lapja, a mappa címe az oldaltérképe (Fájlok a
+    /// szokott olvasási szabállyal), szerkesztő ott nem nyílik; a lap nélküli projekt a főoldalon mappakártya.
     private func relocateSheet(_ path: WorksheetPath, _ ctx: Context, to raw: String, user: User, unlocks: Set<String>) throws -> WorksheetPath {
-        let parts = raw.split(separator: "/").map { (String($0).removingPercentEncoding ?? String($0)).precomposedStringWithCanonicalMapping }
-        let target = try WorksheetPath(parts)
-        guard target.parts[0] == path.parts[0] else { throw Abort(.badRequest, reason: "Lap csak a projekten belül helyezhető át.") }
+        let target = try sheetTargetFolder(path, raw, verb: "helyezhető át")
         guard target.parts != path.parts else { return path }
-        guard !target.parts.contains(where: { $0.lowercased().hasSuffix(".web") }) else { throw Abort(.badRequest, reason: "Prezentáció mappájába nem kerülhet lap.") }
-        guard !path.isMain else { throw Abort(.conflict, reason: "A mappa főlapja nem helyezhető át (előbb jelölj ki másik főlapot).") }
         let targetDirectory = try folder(target)
-        var isDirectory: ObjCBool = false
-        guard files.fileExists(atPath: targetDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue else { throw Abort(.notFound, reason: "Nincs ilyen mappa.") }
         _ = try folderContextLocked(target, user: user, unlocks: unlocks, manage: true)
         let old = try sheetName(path)
         let file = try worksheetURL(path)
@@ -2248,17 +2247,7 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             // A lap tartalma: a saját mappás fájlok a régi mappából, a relatív laplinkek az új helyről.
             var sheet = try read(destination)
-            for index in sheet.nodes.indices {
-                if var canvasFile = sheet.nodes[index].file, !canvasFile.isCommon {
-                    if canvasFile.source == nil { canvasFile.source = sourceKey } else if canvasFile.source == targetKey { canvasFile.source = nil }
-                    sheet.nodes[index].file = canvasFile
-                }
-                guard let link = sheet.nodes[index].link, link.kind == .sheet, case .worksheet(let value)? = WorksheetLink(link.target),
-                      !value.hasPrefix("/") || value == "/.." || value.hasPrefix("/../") else { continue }
-                let resolved = WorksheetLink.resolve(value, from: path.parts)
-                let relinked = WorksheetLink.relative(from: target.parts, to: resolved == path.parts + [old] ? target.parts + [name] : resolved)
-                if WorksheetLink(relinked) != nil { sheet.nodes[index].link?.target = relinked }
-            }
+            rebase(&sheet, from: path, old, to: target, name)
             sheet.revision += 1
             try write(sheet, to: destination)
             settings.worksheets = pages.isEmpty ? nil : pages
@@ -2269,6 +2258,70 @@ package final class WorksheetStore: @unchecked Sendable {
             throw error
         }
         recordRenameLocked(from: path.parts + [old], to: target.parts + [name])
+        return try namedSheetLocked(target.parts, name)
+    }
+
+    /// Áthelyezés / másolás célmappája (`raw`: a mappa útvonala a projekttel, `/`-rel): a projekten belül, nem prezentáció
+    /// mappája, létező mappa.
+    private func sheetTargetFolder(_ path: WorksheetPath, _ raw: String, verb: String) throws -> WorksheetPath {
+        let parts = raw.split(separator: "/").map { (String($0).removingPercentEncoding ?? String($0)).precomposedStringWithCanonicalMapping }
+        let target = try WorksheetPath(parts)
+        guard target.parts[0] == path.parts[0] else { throw Abort(.badRequest, reason: "Lap csak a projekten belül \(verb).") }
+        guard !target.parts.contains(where: { $0.lowercased().hasSuffix(".web") }) else { throw Abort(.badRequest, reason: "Prezentáció mappájába nem kerülhet lap.") }
+        var isDirectory: ObjCBool = false
+        guard files.fileExists(atPath: try folder(target).path, isDirectory: &isDirectory), isDirectory.boolValue else { throw Abort(.notFound, reason: "Nincs ilyen mappa.") }
+        return target
+    }
+
+    /// Másik mappába kerülő lap tartalma (áthelyezés, másolás): a saját mappás fájlok a régi mappából (`source`), a
+    /// relatív laplinkek az új helyről mutatnak ugyanoda (a lap önmagára mutató linkje az új lapra).
+    private func rebase(_ sheet: inout Worksheet, from path: WorksheetPath, _ old: String, to target: WorksheetPath, _ name: String) {
+        let sourceKey = path.parts.dropFirst().joined(separator: "/"), targetKey = target.parts.dropFirst().joined(separator: "/")
+        for index in sheet.nodes.indices {
+            if target.parts != path.parts, var canvasFile = sheet.nodes[index].file, !canvasFile.isCommon {
+                if canvasFile.source == nil { canvasFile.source = sourceKey } else if canvasFile.source == targetKey { canvasFile.source = nil }
+                sheet.nodes[index].file = canvasFile
+            }
+            guard let link = sheet.nodes[index].link, link.kind == .sheet, case .worksheet(let value)? = WorksheetLink(link.target),
+                  !value.hasPrefix("/") || value == "/.." || value.hasPrefix("/../") else { continue }
+            let resolved = WorksheetLink.resolve(value, from: path.parts)
+            let relinked = WorksheetLink.relative(from: target.parts, to: resolved == path.parts + [old] ? target.parts + [name] : resolved)
+            if WorksheetLink(relinked) != nil { sheet.nodes[index].link?.target = relinked }
+        }
+    }
+
+    /// Lap másolata (az oldaltérképen Alt + áthúzás): új lap a célmappában (a saját mappájában is) a lap mostani
+    /// tartalmával, foglalt névnél sorszámmal (`nev-2`); a létrehozója a másoló, a revíziója 1. A mentett állapotok, a
+    /// csevegés és a laponkénti beállítások nem jönnek; a .web dobozok pillanatképei igen. A célmappa főlapja nem változik.
+    private func copySheet(_ path: WorksheetPath, _ ctx: Context, to raw: String, user: User, unlocks: Set<String>) throws -> WorksheetPath {
+        let target = try sheetTargetFolder(path, raw, verb: "másolható")
+        let targetDirectory = try folder(target)
+        _ = try folderContextLocked(target, user: user, unlocks: unlocks, manage: true)
+        let old = try sheetName(path)
+        let file = try worksheetURL(path)
+        guard files.fileExists(atPath: file.path) else { throw Abort(.notFound) }
+        var sheet = try read(file)
+        let (taken, valid) = try takenNamesLocked(.sheet, in: target.parts, current: nil)
+        let name = try freeName(old, taken: taken, valid: valid)
+        rebase(&sheet, from: path, old, to: target, name)
+        sheet.revision = 1
+        sheet.resetRevision = nil
+        var settings = ctx.rules[ctx.project]!
+        let targetKey = target.parts.dropFirst().joined(separator: "/")
+        // A célmappa főlapja maradjon az, ami volt (a másolat újabb, de a főlap rögzítése a beállításban egyértelmű).
+        if let main = mainSheetLocked(target.parts), settings.mainSheets?[targetKey] != main {
+            settings.mainSheets = (settings.mainSheets ?? [:]).merging([targetKey: main]) { $1 }
+            try write(settings, to: settingsURL(ctx.project))
+        }
+        let copy = try WorksheetPath(folder: target.parts, sheet: name, main: false)
+        _ = try openLocked(copy, user: user, createOnly: true, unlocks: unlocks, imported: sheet)
+        let snapshots = ctx.directory.appendingPathComponent(".tn-web", isDirectory: true)
+        for entry in (try? files.contentsOfDirectory(atPath: snapshots.path)) ?? [] where entry.hasPrefix(old + "~") {
+            let to = targetDirectory.appendingPathComponent(".tn-web/" + name + entry.dropFirst(old.count))
+            guard !files.fileExists(atPath: to.path) else { continue }
+            try? files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? files.copyItem(at: snapshots.appendingPathComponent(entry), to: to)
+        }
         return try namedSheetLocked(target.parts, name)
     }
 

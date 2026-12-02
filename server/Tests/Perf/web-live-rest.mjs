@@ -6,8 +6,9 @@
 //  - élő dobozon a saját görgetősáv kijelöletlenül is látszik (húzva kijelöl és görget); a hüvelyk húzása görgeti az
 //    oldalt, a doboz nem mozdul;
 //  - a kijelölt a vászon pásztázása és a doboz húzása alatt áll, vonalhúzás közben fut;
-//  - vonalvég Ctrl-lal (a húzás végéig nyomva): sima dobozon szabad hely (`at`), élő webdobozon az oldal eleme (`anchor`),
-//    másik vonal fölött csomópont; Ctrl nélkül a doboz széle. A próba a létrehozott vonalakat a végén visszavonja.
+//  - vonalvég Ctrl-lal (a húzás végéig nyomva): sima dobozon szabad hely (`at`), élő webdobozon az oldal eleme
+//    (`anchor`, kis elemen a közepe), másik vonal fölött csomópont; Ctrl nélkül (közben felengedve) a doboz széle; a Ctrl
+//    váltása húzás közben azonnal látszik. A próba a létrehozott vonalakat a végén visszavonja.
 // Használat: node Tests/Perf/web-live-rest.mjs [KÉPEK MAPPÁJA]
 import {mkdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -31,8 +32,15 @@ try {
   await js(collect);
   await sleep(4000);
   // 1. Nyugalom: az animált oldal passzívan áll.
+  // Az oldal a jelentését 250 ms-os `setInterval`-ból küldi: megállítva az időzítő is vár (a jelentés is szünetel).
+  const tickAt = async () => (await js("window.__pages")).animalt?.ticks ?? null;
+  const ticks0 = await tickAt();
   const passive = await frames("animalt");
-  note("passzív élő ablak áll", passive !== null && passive <= 2, `${passive} képkocka / mp`);
+  const ticks1 = await tickAt();
+  // Ha az oldal a megállítás előtt még nem jelentett, nincs is jelentése: ez is álló időzítő (a doboz élő ablaka kész).
+  const silent = passive === null && ticks1 === null && (await js("__webProbe.states()"))["w-animalt"]?.state === "ready";
+  note("passzív élő ablak áll (képkocka és időzítő)", silent || (passive !== null && passive <= 2 && ticks1 !== null && ticks1 - ticks0 <= 1),
+    silent ? "kész, de nem jelentett" : `${passive} képkocka / mp, időzítő ${ticks0} → ${ticks1}`);
   const node = await js(`__perf.node("w-animalt")`);
   await io.click(node.x, node.y); await sleep(600);
   const active = await frames("animalt");
@@ -95,19 +103,19 @@ try {
   // 1c. Vonalvégek (Ctrl): a Ctrl elengedéskori állapota számít.
   const edges = async () => { await sleep(2600); return (await js(`fetch("/api/worksheet/web-live", {cache: "no-store"}).then(r => r.json()).then(d => d.edges)`)) ?? []; };
   const known = new Set((await edges()).map(edge => edge.id));
-  // Vonalhúzás: Ctrl + húzás a forrásdobozról. `bind`: a Ctrl a végéig nyomva (kötés a dobozon belül: szabad hely vagy az
-  // oldal eleme; vonal fölött csomópont); nélküle a Ctrl a húzás közben felenged (a doboz széle).
-  const cable = async (from, to, {bind = false, during} = {}) => {
+  // Vonalhúzás: Ctrl + húzás a forrásdobozról; a Ctrl a húzás közben felenged (a doboz széle). `holdCtrl`: a Ctrl a végéig
+  // nyomva (kötés a dobozon belül: szabad hely vagy az oldal eleme; vonal fölött csomópont).
+  const cable = async (from, to, {holdCtrl = false, during} = {}) => {
     const a = typeof from === "string" ? await js(`__perf.node(${JSON.stringify(from)})`) : from;
     await io.down("Control");
     await io.mouse("mouseMoved", a.x, a.y); await io.mouse("mousePressed", a.x, a.y, 1, "left"); await sleep(120);
     for (let i = 1; i <= 6; i++) { await io.mouse("mouseMoved", a.x + (to.x - a.x) * i / 8, a.y + (to.y - a.y) * i / 8, 1, "left"); await sleep(16); }
-    if (!bind) await io.up("Control");
+    if (!holdCtrl) await io.up("Control");
     for (let i = 7; i <= 10; i++) { await io.mouse("mouseMoved", a.x + (to.x - a.x) * Math.min(1, i / 8), a.y + (to.y - a.y) * Math.min(1, i / 8), 1, "left"); await sleep(40); }
     const measured = during ? await during() : null;
     await io.mouse("mouseMoved", to.x, to.y, 1, "left"); await sleep(250);
     await io.mouse("mouseReleased", to.x, to.y, 0, "left");
-    if (bind) await io.up("Control");
+    if (holdCtrl) await io.up("Control");
     await sleep(300);
     return measured;
   };
@@ -118,17 +126,33 @@ try {
   const cabling = await cable("w-animalt", {x: far.x, y: far.y}, {during: () => frames("animalt", 600)});
   note("vonalhúzás közben a kijelölt fut", cabling > 20, `${cabling} képkocka / mp`);
   const kiemelt = await js(`__perf.node("kiemelt")`);
-  await cable("folotte", {x: kiemelt.x + kiemelt.w * -0.25, y: kiemelt.y + kiemelt.h * 0.25}, {bind: true});
+  await cable("folotte", {x: kiemelt.x + kiemelt.w * -0.25, y: kiemelt.y + kiemelt.h * 0.25}, {holdCtrl: true});
   await cable("folotte", {x: kiemelt.x, y: kiemelt.y});
   // Élő webdobozon: a bal alsó számlálóra (`#szam`) ejtve az elemhez kötődik; a közepén csak a `body` van – ott szabad hely.
   const live = await js(`__perf.node("w-animalt")`);
-  await cable("alatta", {x: live.x - live.w / 2 + 16, y: live.y + live.h / 2 - 18}, {bind: true});
-  await cable("folotte", {x: live.x, y: live.y - 40}, {bind: true});
+  await cable("alatta", {x: live.x - live.w / 2 + 16, y: live.y + live.h / 2 - 18}, {holdCtrl: true});
+  await cable("folotte", {x: live.x, y: live.y - 40}, {holdCtrl: true});
   // Nagy elemen (a reszponzív oldal egy kártyája, ≥ 80×40 képpont) az elem mellett a helye is (% az elemen belül); az előnézet
   // vonala is oda mutat. A kis számláló (`#szam`) fent csak elemhez kötődött.
   const resp = await js(`__perf.node("w-reszponziv")`);
   const cardPoint = {x: resp.x - resp.w / 2 + resp.w * .17, y: resp.y - resp.h / 2 + resp.h * .33};
-  const cardPreview = await cable("tavoli", cardPoint, {bind: true, during: async () => { await sleep(400); return js("(t => t && {...t, at: t.at && [...t.at]})(__webProbe.cable()?.target) ?? null"); }});
+  const cardPreview = await cable("tavoli", cardPoint, {holdCtrl: true, during: async () => { await sleep(400); return js("(t => t && {...t, at: t.at && [...t.at]})(__webProbe.cable()?.target) ?? null"); }});
+  // A Ctrl váltása húzás közben, álló egérrel: Ctrl-lal a vég a mutatónál (a dobozon belül), felengedve azonnal a doboz
+  // szélére ugrik, újra lenyomva vissza a mutatóhoz.
+  {
+    const a = await js(`__perf.node("alatta")`), to = {x: kiemelt.x + kiemelt.w * .3, y: kiemelt.y - kiemelt.h * .2};
+    const target = () => js("(t => t && {...t, at: t.at && [...t.at]})(__webProbe.cable()?.target) ?? null");
+    await io.down("Control");
+    await io.mouse("mouseMoved", a.x, a.y); await io.mouse("mousePressed", a.x, a.y, 1, "left"); await sleep(120);
+    for (let i = 1; i <= 8; i++) { await io.mouse("mouseMoved", a.x + (to.x - a.x) * i / 8, a.y + (to.y - a.y) * i / 8, 1, "left"); await sleep(20); }
+    await sleep(200); const held = await target();
+    await io.up("Control"); await sleep(200); const released = await target();
+    await io.down("Control"); await sleep(200); const again = await target();
+    await io.up("Control"); await sleep(100);
+    await io.key("Escape"); await io.mouse("mouseReleased", to.x, to.y, 0, "left"); await sleep(300);
+    note("Ctrl váltása húzás közben azonnal látszik (hely ↔ szél)", held?.node === "kiemelt" && !!held.at && released?.node === "kiemelt" && !released.at && again?.node === "kiemelt" && !!again.at,
+      JSON.stringify({held, released, again}));
+  }
   const created = (await edges()).filter(edge => !known.has(edge.id));
   const blankPointFor = await js("__perf.emptyPoint()");
   const toTavoli = created.find(edge => edge.source === "w-animalt" && edge.target.node === "tavoli");
@@ -136,9 +160,9 @@ try {
   const freeEnds = created.filter(edge => edge.source === "folotte" && edge.target.node === "kiemelt");
   const placed = freeEnds.find(edge => edge.target.at), plain = freeEnds.find(edge => !edge.target.at && !edge.target.anchor);
   note("Ctrl-lal szabad hely a dobozon belül", !!placed && Math.abs(placed.target.at[0] - .25) < .05 && Math.abs(placed.target.at[1] - .75) < .05, JSON.stringify(placed?.target));
-  note("ugyanarra a dobozra Ctrl nélkül is köthető (más útvonal)", !!plain);
+  note("ugyanarra a dobozra Ctrl nélkül a szélére is köthető (más útvonal)", !!plain);
   const anchored = created.find(edge => edge.source === "alatta" && edge.target.node === "w-animalt");
-  note("Ctrl-lal élő webdobozon az oldal eleme (kis elemen hely nélkül)", anchored?.target.anchor === "#szam" && !anchored.target.at, JSON.stringify(anchored?.target));
+  note("Ctrl-lal élő webdobozon az oldal eleme (kis elemen a közepe)", anchored?.target.anchor === "#szam" && anchored.target.at?.join() === "0.5,0.5", JSON.stringify(anchored?.target));
   const onCard = created.find(edge => edge.source === "tavoli" && edge.target.node === "w-reszponziv");
   const inside = at => Array.isArray(at) && at.every(value => value > .05 && value < .95);
   note("Ctrl-lal nagy elemen az elem és benne a hely (%)", /^#kartya\d+$/.test(onCard?.target.anchor ?? "") && inside(onCard.target.at), JSON.stringify(onCard?.target));
@@ -159,7 +183,7 @@ try {
     const ends = (await sheet()).edges.find(edge => edge.id === onWire.id);
     const fromID = ["tavoli", "kiemelt", "folotte", "alatta"].find(id => id !== ends.source && id !== ends.target?.node);
     const fromBox = await js(`__perf.node(${JSON.stringify(fromID)})`);
-    const seen = await cable({x: fromBox.x, y: fromBox.y + fromBox.h / 2 - 6}, {x: onWire.x, y: onWire.y}, {bind: true, during: () => js("__webProbe.cable()?.target.junction ?? null")});
+    const seen = await cable({x: fromBox.x, y: fromBox.y + fromBox.h / 2 - 6}, {x: onWire.x, y: onWire.y}, {holdCtrl: true, during: () => js("__webProbe.cable()?.target.junction ?? null")});
     const after = await sheet();
     const joints = after.nodes.filter(node => node.type === "junction" && !before.nodes.some(old => old.id === node.id));
     const joint = joints[0]?.id, split = after.edges.find(edge => edge.id === onWire.id);
