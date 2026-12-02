@@ -160,6 +160,21 @@ enum ServerFolder {
               isDirectory.boolValue else { return }
         _ = FileManager.default.changeCurrentDirectoryPath(folder.path)
     }
+
+    /// A kiszolgált böngészős fájlok (JS, CSS, ikonok) mappája, `/`-re végződve. Ha a bináris mellett van
+    /// `<bináris neve>.public` mappa (a szerveren a deploy/update.sh teszi oda a binárissal együtt: `server/thinknodes` és
+    /// `server/thinknodes.public`), az; különben a munkakönyvtár `Public` mappája. Így a `git pull` utáni fordítás alatt a
+    /// még futó régi szerver a saját, régi fájljait adja, nem az újakat.
+    static func publicDirectory() -> String {
+        if let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() {
+            let deployed = executable.deletingLastPathComponent().appendingPathComponent(executable.lastPathComponent + ".public")
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: deployed.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                return deployed.path + "/"
+            }
+        }
+        return FileManager.default.currentDirectoryPath + "/Public/"
+    }
 }
 
 enum NetworkAddresses {

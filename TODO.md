@@ -52,6 +52,9 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 * Projekt importálása (.zip) szkript nélkül: most csak szkripttel (darabolt, folytatható feltöltés); szkript nélkül a kártyája rejtve. Kell-e űrlapos változat méretkorláttal (a nagy csomag egyben nem küldhető biztonságosan)?
 
 # Fejlesztőgép és szerver
++ Kíméletes frissítés élesben: `update.sh` nyitott szerkesztőkkel (több felhasználó) – megjelenik-e az újraindulás üzenete, átmegy-e a mentés, újratöltenek-e a lapok, és a `server/thinknodes.public` a helyén van-e. Az első frissítés erre a változatra még a régi módon áll le.
+- Kíméletes frissítés: a külön ablakos szövegszerkesztő (`text-editor.js`) és a LOG (ThinkTrack) oldalai nem kapják meg az újraindulás jelzését / az új változat miatti újratöltést – ellenőrizni, kell-e.
+* A szerveren a `Public/common` (közös könyvtár) kézi változása mostantól csak a következő `update.sh` után látszik (a szerver a telepített másolatot szolgálja ki) – megfelel-e így.
 - Jelszópróba-korlát fordított proxy mögött: kapcsoló (alapból ki), amellyel a szerver az `X-Forwarded-For` fejlécet csak a helyi (127.0.0.1 / ::1) proxytól fogadja el, és abból számolja a korlátot (döntés: 2026-12-01; az, hogy élesben lesz-e proxy, még nyitott).
 * A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.
 * A `daemon.sh` csere előtt indítsa-e el az új binárist egy másik porton, és csak válasz esetén cserélje az élőt (a fordítás sikere nem jelenti, hogy működik is).

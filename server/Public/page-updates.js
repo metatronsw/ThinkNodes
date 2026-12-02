@@ -29,6 +29,26 @@ export async function refreshPage() {
   return true;
 }
 
+// Frissítés után a szerver más változata fut (a `thinknodes-updates` meta `data-build` értéke más): a lapon még a régi
+// JS fut, ezért újra kell tölteni. Alapból azonnal újratölt, de ha éppen egy beviteli mezőben gépelnek, megvárja, amíg
+// elhagyják. A szerkesztő saját kezelőt ad (`onNewBuild`): előbb ment, és csak szerkesztésen kívül tölt újra.
+let newBuildHandler = null;
+export function onNewBuild(handler) { newBuildHandler = handler; }
+function reloadWhenIdle() {
+  const active = document.activeElement;
+  if (active?.matches?.("input, textarea, select, [contenteditable]:not([contenteditable=false])")) {
+    active.addEventListener("blur", () => setTimeout(reloadWhenIdle), {once: true});
+    return;
+  }
+  location.reload();
+}
+let reloading = false;
+function newBuild() {
+  if (reloading) return;
+  reloading = true;
+  (newBuildHandler ?? reloadWhenIdle)();
+}
+
 // `quiet` (ms): a változás után ennyi csendet vár a frissítéssel (a közben érkező változások egybeolvadnak), de
 // legfeljebb `maxWait` ms-ig – szerkesztés közben így nem minden mentés hoz új oldalt.
 export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
@@ -38,6 +58,7 @@ export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
     const signal = new AbortController().signal;
     await onChange(signal, await fetchPage(signal));
   };
+  const build = meta.dataset.build;
   let {id} = meta.dataset;
   let since = meta.content;
   let controller;
@@ -58,6 +79,7 @@ export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
             return;
           }
           await onChange(signal, current);
+          if (build && replacement.dataset.build && replacement.dataset.build !== build) newBuild();
           if (signal.aborted) return;
           id = replacement.dataset.id;
           since = replacement.content;

@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-02 – Kíméletes frissítés (`update.sh`)
+
+- **Frissítés munka közben:** leállításkor a szerver szól a nyitott szerkesztőknek, azok azonnal mentenek (a szerver legfeljebb 5 mp-et vár), és az újraindulásig „A szerver frissítés miatt újraindul…” üzenetet mutatnak; senkit nem léptet ki.
+- **Automatikus újratöltés új változatnál:** újraindulás után, ha új szerverváltozat fut, minden nyitott lap magától újratölt (a szerkesztő csak mentés után, szerkesztésen kívül); sima újraindításnál nincs újratöltés.
+- **`update.sh`:** a böngészős fájlok másolata a binárissal együtt kerül a helyére (`server/thinknodes.public`), a szerver ezt szolgálja ki – a fordítás alatt a régi szerver nem ad ki új JS-t. A szerveren a `Public/common` kézi változása így csak a következő `update.sh` után látszik.
+
 ## 2026-12-02 – Főlap áthúzása, lap klónozása, nyílkötés finomítása (`javitasok-1.13` ág)
 
 - **Oldaltérkép: a főlap is áthúzható** másik mappába (és a helyi menü „Áthelyezés…” pontjával áthelyezhető). A célmappában nem lesz főlap; a régi mappa főlapja a következő legrégebbi lap. Ha a mappában nem marad lap, a címe a mappa oldaltérképe: a fájlok a szokott olvasási joggal listázódnak, szerkesztő azon a címen nem nyílik.

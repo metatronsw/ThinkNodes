@@ -45,6 +45,10 @@ struct LiveState: Content {
     let checkpointChanged: Bool
     let participants: [Participant]
     var presentation: PresentationState? = nil
+    /// A futó szerverfolyamat azonosítója (indításonként új): a kliens ebből látja, hogy frissítés után már az új szerver válaszol.
+    var server: String = ""
+    /// A szerver leállni készül (frissítés): a szerkesztő azonnal ment, jelzi (`ready`), és az újraindulásig nem szerkeszt.
+    var restarting: Bool? = nil
 }
 
 /// Selection, revision checks and writes share one critical section.
@@ -425,8 +429,9 @@ final class Collaboration: @unchecked Sendable {
                     }
                 }
             }
+            if action == "ready", restarting { restartReady.insert(path.url + "\n" + client) }
             var wait: EventLoopFuture<Void>?
-            if action == "poll", since == room.version, !closing {
+            if action == "poll", since == room.version, !closing, !restarting {
                 let promise = loop.makePromise(of: Void.self)
                 room.peers[client]?.waiter?.succeed(())
                 room.peers[client]?.waiter = promise
@@ -455,6 +460,8 @@ final class Collaboration: @unchecked Sendable {
                                                        avatar: presenter.avatar ?? (presenter.name == nil ? nil : 1), mode: presentation.mode,
                                                        rect: presentation.rect)
             }
+            state.server = instance
+            if restarting { state.restarting = true }
             rooms[path.url] = room.peers.isEmpty ? nil : room
             if room.peers.isEmpty { roomClosed(path.url) }
             return (state, wait)
@@ -717,6 +724,46 @@ final class Collaboration: @unchecked Sendable {
     }
 
     private var closing = false
+
+    /// A szerverfolyamat azonosítója (`LiveState.server`).
+    let instance = UUID().uuidString
+    /// Leállás előtti szakasz (`announceRestart`): a hosszú lekérdezések azonnal válaszolnak `restarting`-gal, újabb nem vár.
+    private var restarting = false
+    /// A mentésüket befejező szerkesztők (`ready` kérés): szoba + "\n" + kliens.
+    private var restartReady: Set<String> = []
+
+    /// Frissítés előtt (a leállás legelején, amíg a HTTP-szerver még fogad kéréseket): minden résztvevő azonnal megtudja,
+    /// hogy a szerver újraindul; a szerkesztők elküldik a még mentetlen változásaikat, és `ready`-vel jelzik, hogy végeztek.
+    /// Igaz, ha van kire várni (szerkesztő résztvevő).
+    func announceRestart() -> Bool {
+        let (waiters, editors) = lock.withLock { () -> ([EventLoopPromise<Void>], Bool) in
+            restarting = true
+            var pending: [EventLoopPromise<Void>] = []
+            var editors = false
+            for key in Array(rooms.keys) {
+                for id in Array(rooms[key]?.peers.keys ?? [:].keys) {
+                    guard let peer = rooms[key]?.peers[id] else { continue }
+                    if peer.editing { editors = true }
+                    if let waiter = peer.waiter { pending.append(waiter) }
+                    rooms[key]?.peers[id]?.waiter = nil
+                }
+            }
+            return (pending, editors)
+        }
+        for waiter in waiters { waiter.succeed(()) }
+        return editors
+    }
+
+    /// Minden még élő szerkesztő jelezte, hogy a mentését befejezte (`announceRestart` után).
+    func restartSettled() -> Bool {
+        lock.withLock {
+            rooms.allSatisfy { key, room in
+                room.peers.allSatisfy { id, peer in
+                    !peer.editing || peer.seen.duration(to: .now) > .seconds(45) || restartReady.contains(key + "\n" + id)
+                }
+            }
+        }
+    }
 
     /// Leálláskor (a HTTP-szerver leállítása előtt): a várakozó hosszú lekérdezések azonnal válaszolnak, újabb nem vár,
     /// a WebSocketek bezárulnak, és az oldalfrissítés-figyelők is elengednek – a szerver így időben leáll.

@@ -1,3 +1,6 @@
+- 2026-12-02 · Kíméletes frissítés: leálláskor a szerver szól a nyitott szerkesztőknek, azok azonnal elküldik a mentetlen változást (a szerver legfeljebb 5 mp-et vár rájuk), és újraindulásig „A szerver frissítés miatt újraindul…” üzenetet mutatnak; új szerverváltozatnál minden nyitott lap magától újratölt (a szerkesztő csak mentés után, szerkesztésen kívül).
+- 2026-12-02 · `update.sh`: a szerver a binárissal együtt telepített böngészős fájlokat (`server/thinknodes.public`) szolgálja ki, így a `git pull` utáni fordítás alatt a régi szerver nem ad ki új JS-t.
+- 2026-12-02 · Leálláskor a munkamenetek (`.sessions.json`) azonnal kiíródnak.
 - 2026-12-02 · Vonalvég kötése: a Ctrl felengedése / újbóli lenyomása húzás közben álló egérrel is azonnal átvált a doboz széle és a dobozon belüli hely között (a megfordított Ctrl-szabályt a felhasználó kérésére visszaállítottuk).
 - 2026-12-02 · Oldaltérkép: Alt-tal áthúzva a lap másolata kerül a célmappába (a saját mappájába is), a mutató a másoló kurzor; a Visszavonás a másolatot a lomtárba teszi.
 - 2026-12-02 · Javítva: az oldaltérképen a lap áthúzásakor a célmappa kiemelése késett (a `dragenter` nem fogadta el a célt, így a böngésző egy ideig a `body`-t tekintette célnak).

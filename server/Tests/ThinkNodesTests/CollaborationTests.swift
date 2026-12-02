@@ -500,3 +500,36 @@ import VaporTesting
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/","scroll":[0]}"#) == nil)
     #expect(WebLiveFrame(#"{"scroll":true,"node":"n","x":1,"y":2}"#) == nil)
 }
+
+/// Frissítés előtti leállás (RestartNotice): a várakozó hosszú lekérdezés azonnal válaszol `restarting`-gal, újabb nem
+/// vár; a szerkesztő mentése még átmegy, és a `ready` után a szerver nem vár tovább rá. A néző nem számít.
+@Test func restartNoticeWaitsForEditors() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-restart-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let live = Collaboration(store: store)
+    let path = try WorksheetPath(["main", "restart"])
+    let anna = User(name: "anna", role: .admin, passwordHash: "")
+    var sheet = try store.open(path, user: anna)
+    sheet.nodes = [Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0))]
+    sheet = try store.update(path, worksheet: sheet, user: anna)
+    let loop = MultiThreadedEventLoopGroup.singleton.next()
+    #expect(!live.announceRestart())   // nincs kire várni
+    let fresh = Collaboration(store: store)
+    let first = try fresh.presence(path, user: anna, client: "editor", action: "poll", node: nil, since: nil, loop: loop, editing: true).0
+    #expect(first.server == fresh.instance && first.restarting == nil)
+    let latest = try fresh.presence(path, user: anna, client: "viewer", action: "poll", node: nil, since: nil, loop: loop).0
+    let waiting = try #require(try fresh.presence(path, user: anna, client: "editor", action: "poll", node: nil,
+                                                  since: latest.version, loop: loop, editing: true).1)
+    #expect(fresh.announceRestart())
+    try await waiting.get()
+    let during = try fresh.presence(path, user: anna, client: "editor", action: "poll", node: nil, since: latest.version, loop: loop, editing: true)
+    #expect(during.0.restarting == true && during.1 == nil)
+    #expect(!fresh.restartSettled())
+    sheet.nodes[0].position.x = 40
+    _ = try fresh.update(path, sheet: sheet, user: anna, client: "editor")
+    _ = try fresh.presence(path, user: anna, client: "editor", action: "ready", node: nil, since: nil, loop: loop)
+    #expect(fresh.restartSettled())
+    #expect(try store.load(path, user: anna).nodes[0].position.x == 40)
+    #expect(Collaboration(store: store).instance != fresh.instance)
+}

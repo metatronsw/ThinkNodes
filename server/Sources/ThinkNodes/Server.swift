@@ -32,6 +32,8 @@ enum ThinkNodes {
         }
         // A relatív alapértékek (Public, ../projects, .thinknodes-tls) a szerver mappájához képest értendők.
         ServerFolder.enter()
+        let publicDirectory = ServerFolder.publicDirectory()
+        RenderResources.publicDirectory = publicDirectory
         let dataFolder = URL(fileURLWithPath: options.project, isDirectory: true)
         warnIfNewDataFolder(dataFolder)
         let store = try WorksheetStore(root: dataFolder, testMode: options.test)
@@ -87,6 +89,9 @@ enum ThinkNodes {
         try LoggingSystem.bootstrap(from: &environment)
         let app = try await Application.make(environment)
         do {
+            app.directory.publicDirectory = publicDirectory
+            BuildStamp.current = BuildStamp.compute(publicDirectory: publicDirectory)
+            if publicDirectory != app.directory.workingDirectory + "Public/" { print("Web files: \(publicDirectory)") }
             app.http.server.configuration.tlsConfiguration = tls
             // Tömörített válaszok a szöveges típusokra (HTML, JS, CSS, JSON, SVG): a szerkesztő első betöltése
             // tömörítés nélkül kb. 1 MB; a képek és más, eleve tömörített fájlok változatlanul mennek.
@@ -396,6 +401,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Tartós munkamenetek (FileSessions): újraindítás után sem lép ki senki, a token sem változik (nincs lapújratöltés).
     let sessionStore = FileSessions(directory: store.dataRoot)
     application.sessions.use { _ in sessionStore }
+    // Leálláskor (a többi leállító lépés után) a munkamenetek azonnal kiíródnak; különben az utolsó másodperc
+    // be- és kijelentkezése elveszhetne (a fájl összevonva, 1 mp késéssel íródik).
+    application.lifecycle.use(SessionsShutdown(sessions: sessionStore))
     application.sessions.configuration = .init(cookieName: "thinknodes_session") { sessionID in
         .init(string: sessionID.string, path: "/", isSecure: secure, isHTTPOnly: true, sameSite: .lax)
     }
@@ -767,7 +775,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard let cookie = req.cookies[sessions.configuration.cookieName],
               let token = req.headers.first(name: "X-CSRF-Token") else { throw Abort(.forbidden) }
         let form = try req.content.decode(Form.self)
-        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "unpresent"].contains(form.action),
+        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "unpresent", "ready"].contains(form.action),
               let client = req.headers.first(name: "X-Worksheet-Client"),
               client.count == 32, validSlug(client) else { throw Abort(.badRequest) }
         @Sendable func state(_ action: String, since: String?) async throws -> (LiveState, EventLoopFuture<Void>?) {
@@ -2349,6 +2357,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // A .web oldalak (`/projekt/mappa/név.web/...`) is ide futnak be: a cím a lemezen lévő útvonal.
     app.get("**", use: worksheetOrPresentation)
 
+    // Utolsóként regisztrálva: a leállás első lépése (RestartNotice).
+    application.lifecycle.use(RestartNotice(live: live))
 }
 
 /// Értelmezhetetlen cím (pl. kódolatlan `{`, `"` a lekérdezésben: `/edit/lap?tnPerf={"renderer":"dom"}`): a Vapor ilyenkor
@@ -4300,6 +4310,29 @@ func utf8Prefix(of file: URL, characters: Int) -> String? {
         if let text = String(data: data.prefix(data.count - trim), encoding: .utf8) { return text }
     }
     return nil
+}
+
+/// Frissítés előtti türelmi idő: a leállás legelső lépése (ezért a `configure` végén regisztrált – a Vapor fordított sorrendben
+/// hívja a leállítókat), amíg a HTTP-szerver még fogad kéréseket. A szerkesztők értesülnek az újraindulásról, elküldik a
+/// mentetlen változásaikat, és jelzik, hogy végeztek; legfeljebb `limit` ideig vár rájuk (a systemd 30 mp-et ad a leállásra).
+struct RestartNotice: LifecycleHandler {
+    let live: Collaboration
+    var limit: Duration = .seconds(5)
+
+    func shutdownAsync(_ application: Application) async {
+        guard live.announceRestart() else { return }
+        let deadline = ContinuousClock.now + limit
+        // A szerkesztők kérése (mentés, `ready`) legkorábban a hosszú lekérdezésük válasza után jön.
+        try? await Task.sleep(for: .milliseconds(200))
+        while ContinuousClock.now < deadline, !live.restartSettled() {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+}
+
+struct SessionsShutdown: LifecycleHandler {
+    let sessions: FileSessions
+    func shutdownAsync(_ application: Application) async { sessions.flush() }
 }
 
 /// Leálláskor (`Application.asyncShutdown`, a HTTP-szerver leállítása előtt): a várakozó hosszú lekérdezések

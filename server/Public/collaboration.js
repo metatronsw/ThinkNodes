@@ -79,7 +79,10 @@ export function rebaseWorksheet(base, local, remote) {
   return result;
 }
 
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onLaser, onPresent, onChat, onWeb, rate = 33} = {}) {
+// `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
+// azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
+// és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onLaser, onPresent, onChat, onWeb, onRestart, rate = 33} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -206,6 +209,15 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     }
     return response.json();
   }
+  // A leálló szerver azonosítója a frissítés alatt (amíg ez válaszol, a kapcsolat nem él újra).
+  let restartFrom = null;
+  const restartError = () => new Error("A szerver frissítés miatt újraindul, rövidesen újra elérhető…");
+  async function restart(signal) {
+    try { await onRestart?.(); } catch {}
+    if (signal.aborted) return;
+    request("ready", {}).catch(() => {});
+    onError(restartError());
+  }
   async function start() {
     controller?.abort();
     const active = controller = new AbortController();
@@ -215,6 +227,17 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
         watchAway();
         const state = await request("poll", {since, editing, away}, {signal: active.signal});
         if (active.signal.aborted) return;
+        if (state.restarting || (restartFrom && state.server === restartFrom)) {
+          if (!restartFrom) {
+            restartFrom = state.server;
+            await restart(active.signal);
+          }
+          // Leállás közben a szerver azonnal válaszol: másodpercenként nézzük, mikor szűnik meg (utána az új szerver jön).
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          since = undefined;
+          continue;
+        }
+        restartFrom = null;
         audience = state.participants.length > 1;
         openSocket();
         await onState(state);
@@ -222,7 +245,9 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
         failures = 0;
       } catch (error) {
         if (active.signal.aborted) return;
-        onError(error);
+        // Frissítés alatt a szerver nem érhető el: a hibaüzenet a frissítésről szól. Ha már válaszol (hibakóddal), az az új szerver.
+        if (restartFrom && error.status) restartFrom = null;
+        onError(restartFrom ? restartError() : error);
         if ([401, 403, 404, 423].includes(error.status)) return;
         // Kapcsolat nélkül fokozatosan ritkuló újrapróbálkozás (1, 2, 4, 5 mp): offline állapotban kevesebb kérés és munka.
         await new Promise(resolve => setTimeout(resolve, Math.min(5000, 1000 * 2 ** failures++)));

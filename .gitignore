@@ -3,6 +3,8 @@
 /projects/
 /Data/
 /server/thinknodes
+/server/thinknodes.public/
+/server/thinknodes.public.new/
 /server/.build/
 /server/.swiftpm/
 /server/Public/vendor/

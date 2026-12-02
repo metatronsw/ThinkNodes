@@ -26,6 +26,33 @@ package struct SocialMeta: Sendable {
     }
 }
 
+/// A futó szerver változatának jele (a lapok `thinknodes-updates` metájában, `data-build`): a verziószám, a bináris
+/// módosítási ideje és a kiszolgált Public mappa tartalma együtt. Frissítés után (új bináris vagy új böngészős fájlok) más
+/// lesz; a nyitott lap ebből tudja, hogy a betöltött JS már régi, és újratölt (page-updates.js). Indításkor áll be.
+package enum BuildStamp {
+    nonisolated(unsafe) package static var current = ""
+
+    package static func compute(publicDirectory: String) -> String {
+        var hasher = SHA256()
+        hasher.update(data: Data(thinkNodesVersion.utf8))
+        if let executable = Bundle.main.executableURL?.resolvingSymlinksInPath(),
+           let date = (try? FileManager.default.attributesOfItem(atPath: executable.path))?[.modificationDate] as? Date {
+            hasher.update(data: Data(String(date.timeIntervalSince1970).utf8))
+        }
+        let root = URL(fileURLWithPath: publicDirectory, isDirectory: true).standardizedFileURL
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])?
+            .compactMap { $0 as? URL }
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+            .map { $0.standardizedFileURL.path }
+            .sorted() ?? []
+        for path in files {
+            hasher.update(data: Data(path.dropFirst(root.path.count).utf8))
+            if let data = FileManager.default.contents(atPath: path) { hasher.update(data: data) }
+        }
+        return hasher.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// `footer`: a lábléc a verziószámmal (`thinkNodesVersion`, Version.swift); a szerkesztőben nincs.
 /// `noScript`: ha a böngészőben nincs JavaScript, az oldal azonnal erre a címre ugrik (`<noscript>` a fejben, meta refresh –
 /// szkript nélkül is működik); a szerkesztő így a lap megtekintőjére küldi a JS nélküli látogatót.
@@ -34,9 +61,9 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=164"></script>
+                <script type="module" src="/editor.js?v=165"></script>
         """ : ""
-    let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
+    let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\" data-build=\"\(BuildStamp.current)\">" } ?? ""
     return response("""
         <!doctype html>
         <html lang="hu">

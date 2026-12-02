@@ -1,5 +1,5 @@
 import {openPresentation, setWebPublic, webPresentationURL} from "./web-presentations.js";
-import {fetchPage, updateSection, watchPageUpdates} from "./page-updates.js";
+import {fetchPage, onNewBuild, updateSection, watchPageUpdates} from "./page-updates.js";
 import {bindAudioPlayers} from "./audio-player.js";
 import {assetURL, attachmentURL, checkText, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
 import {hasTrait, rootType, traits, typeLabel} from "./node-types.js";
@@ -1893,7 +1893,26 @@ createApp({
       if (gesture.value) finishPointer({pointerId: gesture.value.pointer}, true);
       if (inspector.value?.kind === "node") inspectNothing();
       problem.value = error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, rate: Number(motionRate) || 33});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(motionRate) || 33});
+
+    // A szerver frissítés miatt leáll: a mentetlen változás (és a gépelt szövegfájl) a szokásos késleltetés nélkül, azonnal
+    // megy; a kapcsolat ezután jelzi a szervernek, hogy végzett, és az újraindulásig nem szerkeszt (offline).
+    async function flushBeforeRestart() {
+      if (readOnly) return;
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; saveDue = null; }
+      const files = [...pendingFileSaves.keys()].map(id => saveFileText(id).catch(() => {}));
+      if (dirty.value) await save();
+      await Promise.all(files);
+    }
+    // Frissítés után új szerverváltozat fut (page-updates.js): a régi JS ne fusson tovább. Az oldal akkor töltődik újra, ha
+    // minden mentve van, és éppen nem szerkeszt (húzás, szöveg- vagy névszerkesztés, mezőbe gépelés).
+    onNewBuild(function reloadWhenSaved() {
+      const busy = dirty.value || saving.value || gesture.value || textEdit.value || nameEdit.value || editingField
+        || unsavedTexts.size || pendingFileSaves.size;
+      if (!busy) { location.reload(); return; }
+      if (dirty.value && online.value && !saveTimer && !saving.value) scheduleSave();
+      setTimeout(reloadWhenSaved, 1000);
+    });
 
     // Mentés ütemezése. Mezőszerkesztés (gépelés) közben a mentés a szünetre vár (0,5 mp), de legfeljebb 2 mp-et,
     // így nem megy ki minden leütés után a teljes munkalap; egyébként (húzás, gomb) 70 ms után ment.

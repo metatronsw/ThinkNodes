@@ -15,9 +15,13 @@ Updates this checkout and the running server:
   2. release build (deploy/build.sh). If it fails, it stops here: the running service and its
      binary are left as they are.
   3. if the systemd service 'thinknodes' runs from this checkout (Fedora, set up by daemon.sh) and
-     it is running: stop, the new binary to server/thinknodes, start. If it is installed but not
-     running, only the binary is replaced (--start: start it too). Without a service (macOS, a
-     development machine) the build stays in .build/release.
+     it is running: stop, the new binary to server/thinknodes and a copy of the web files (Public/)
+     to server/thinknodes.public, start. The running server serves its own copy, so the new web
+     files of the pull do not reach it before the restart. On stop the server tells the open
+     editors that it restarts: they save at once (it waits up to 5 s), and after the restart every
+     open page reloads itself (an editor only once everything is saved). If it is installed but
+     not running, only the files are replaced (--start: start it too). Without a service (macOS,
+     a development machine) the build stays in .build/release.
 
 On Linux, run as root: the git pull and the build run as the owner of the checkout (on the
 server: thinknodes; runuser), so no root-owned file gets into .git or .build; the service is
@@ -132,6 +136,11 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 printf '== Service ==\n'
+# A böngészős fájlok másolata a bináris mellé (a szerver ezt szolgálja ki, ServerFolder.publicDirectory): előre elkészül,
+# a csere a leállítás után egy átnevezés.
+public_copy="$PWD/thinknodes.public"
+rm -rf "$public_copy.new"
+cp -a Public "$public_copy.new"
 was_running=false
 systemctl is-active --quiet thinknodes && was_running=true
 if [[ "$was_running" == true ]]; then
@@ -139,14 +148,17 @@ if [[ "$was_running" == true ]]; then
     systemctl stop thinknodes
 fi
 if ! mv -f "$built" "$binary"; then
+    rm -rf "$public_copy.new"
     [[ "$was_running" == true ]] && systemctl start thinknodes
     printf 'Could not replace %s: the old binary is kept%s.\n' "$binary" "$([[ "$was_running" == true ]] && printf ' and was started again')" >&2
     exit 1
 fi
+rm -rf "$public_copy"
+mv "$public_copy.new" "$public_copy"
 if [[ "$was_running" == true || "$start" == true ]]; then
     printf 'Starting thinknodes...\n'
     systemctl start thinknodes
     systemctl --no-pager --lines=5 status thinknodes || true
 else
-    printf 'New binary in place: %s (the service was not running; start it: systemctl start thinknodes)\n' "$binary"
+    printf 'New binary and web files in place: %s (the service was not running; start it: systemctl start thinknodes)\n' "$binary"
 fi
