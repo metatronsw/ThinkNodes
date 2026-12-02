@@ -61,8 +61,8 @@ try {
     const box = await frameRect("w-reszponziv");
     note(`a csomagoló a dobozon áll (${Math.round(zoom * 100)}%)`, !!box && Math.abs(box.x + box.w / 2 - node.x) < 2 && Math.abs(box.y + box.h / 2 - node.y) < 2 && Math.abs(box.w - 420 * zoom) < 2,
       box ? `${Math.round(box.w)}×${Math.round(box.h)}` : "nincs csomagoló");
-    // Dupla kattintás: interaktív; a számláló gomb az oldal bal felső részén (kb. 200, 24 CSS-képpont).
-    await io.click(node.x + 150 * zoom, node.y + 20 * zoom, {count: 2}); await sleep(400);
+    // Kattintás: interaktív (dupla kattintás nem kell); a számláló gomb az oldal bal felső részén (kb. 200, 24 CSS-képpont).
+    await io.click(node.x + 150 * zoom, node.y + 20 * zoom); await sleep(400); // egy kattintás: interaktív
     const active = await js("__webProbe.active()");
     await io.click(box.x + 214 * zoom, box.y + 24 * zoom); await sleep(500);
     const page = (await pages()).reszponziv;
@@ -85,7 +85,7 @@ try {
     await io.key("Escape"); await sleep(300);
     const left = await js("__webProbe.active()");
     await sleep(600);
-    await io.click(node.x + 150 * zoom, node.y + 20 * zoom, {count: 2}); await sleep(300);
+    await io.click(node.x + 150 * zoom, node.y + 20 * zoom); await sleep(300); // egy kattintás: interaktív
     const empty = await js("__perf.emptyPoint()");
     await io.click(empty.x, empty.y); await sleep(300);
     note(`kilépés: Esc és kattintás kívül (${Math.round(zoom * 100)}%)`, left === null && await js("__webProbe.active()") === null);
@@ -145,19 +145,21 @@ try {
     // Kigörgetett elem (#kartya30): a vonal a doboz alsó szélére vágva; az oldalt görgetve a vonal követi az elemet.
     const edge6 = () => js(`__webProbe.edges().find(e => e.id === "e-6").d`);
     const before6 = await edge6(), card = anchors?.rects["#kartya30"];
-    await io.click(node.x + 150, node.y + 20, {count: 2}); await sleep(500);
+    await io.click(node.x + 150, node.y + 20); await sleep(500); // egy kattintás: interaktív
     await io.wheel(frame.x + 200, frame.y + 180, 600); await sleep(800);
     const after6 = await edge6(), moved = (await js(`__webProbe.anchors("w-reszponziv")`))?.rects["#kartya30"];
     await io.wheel(frame.x + 200, frame.y + 180, -600); await sleep(600);
     await io.key("Escape"); await sleep(300);
     note("görgetéskor a horgonyos vonal követi az elemet", !!card && !!moved && card[1] !== moved[1] && before6 !== after6, `elem y: ${card?.[1]} → ${moved?.[1]}`);
 
-    // Új vonal (Ctrl + húzás) élő doboz fölé: az oldalon kiemelt elemhez kötődik; Alt nélkül. Utána visszavonva.
+    // Új vonal (Ctrl + húzás, a Ctrl a végéig nyomva) élő doboz fölé: az oldalon kiemelt elemhez kötődik. Utána visszavonva.
     const from = await js(`__perf.node("tavoli")`), count = (await js("__webProbe.edges()")).length;
     const target = [frame.x + 214, frame.y + 24];
     await io.down("Control");
     await io.mouse("mouseMoved", from.x, from.y); await io.mouse("mousePressed", from.x, from.y, 1); await sleep(150);
-    for (let i = 1; i <= 20; i++) { await io.mouse("mouseMoved", from.x + (target[0] - from.x) * i / 20, from.y + (target[1] - from.y) * i / 20, 1); await sleep(20); }
+    for (let i = 1; i <= 20; i++) {
+      await io.mouse("mouseMoved", from.x + (target[0] - from.x) * i / 20, from.y + (target[1] - from.y) * i / 20, 1); await sleep(20);
+    }
     for (let i = 0; i < 6; i++) { await io.mouse("mouseMoved", target[0] + (i % 2), target[1], 1); await sleep(60); }
     const picked = await js("__webProbe.picked()");
     await shot("5-elemvalasztas");

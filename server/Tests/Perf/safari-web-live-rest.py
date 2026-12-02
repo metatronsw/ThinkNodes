@@ -37,7 +37,7 @@ try:
     passive = frames(s, "animalt")
     note("passzív élő ablak áll", passive is not None and passive <= 2, f"{passive} képkocka / mp")
     node = s.js("return __perf.node('w-animalt')")
-    click(s, node["x"], node["y"], 2)
+    click(s, node["x"], node["y"])  # egy kattintás: interaktív
     active = frames(s, "animalt")
     note("interaktívan fut", s.js("return __webProbe.active()") == "w-animalt" and (active or 0) > 20, f"{active} képkocka / mp")
     empty = s.js("return __perf.emptyPoint()")

@@ -40,6 +40,10 @@ const setups = {
   // Szabad helyre (SHIFT) kötött vég: pontnyi ál-doboz a dobozon belül, a hely arány a doboz méretéhez.
   "szabad hely a célvégen": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", at: [.25, .75]}})]},
   "szabad hely mindkét végen, oda-vissza párral": {nodes: row, edges: [wire("e1", "a", "b", {srcAt: [.9, .1], target: {node: "b", at: [.1, .9]}}), wire("e2", "b", "a")]},
+  // Nagy weboldal-elemre (CTRL) kötött vég: horgony és benne arányos hely; ismeretlen helyű elemnél a hely nem számít.
+  "horgony és hely benne (nagy elem)": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", anchor: "#kartya", at: [.75, .25]}})],
+    anchors: {b: {"#kartya": [.1, .1, .6, .8]}}},
+  "horgony és hely a forrásvégen, ismeretlen elem (a doboz széle)": {nodes: row, edges: [wire("e1", "a", "b", {srcAnchor: "#nincs", srcAt: [.2, .2]})], anchors: {}},
   "konténer és belső doboza (nincs eltolás)": {nodes: [box("a", 0, 0, {w: 600, h: 400, container: true}), box("b", 120, 60, {parent: "a"})],
     edges: [wire("e1", "a", "b"), wire("e2", "b", "a")]},
 };
@@ -52,13 +56,19 @@ function paths({nodes: stored, edges: storedEdges, anchors = {}}) {
     const source = index.get(edge.source), target = index.get(edge.target.node);
     const nested = inside(target, source) ? 1 : inside(source, target) ? -1 : 0;
     // Horgonyos vég: ál-doboz a tárolt arányokból (a szerkesztőben: editor.js wireGeometry, anchorRect).
-    const placed = (node, anchor) => {
-      const ratios = node && anchor ? anchors[node.id]?.[anchor] : null;
-      return ratios ? anchorBox(node, {x: node.position.x - node.width / 2 + ratios[0] * node.width, y: node.position.y - node.height / 2 + ratios[1] * node.height,
-        width: ratios[2] * node.width, height: ratios[3] * node.height}) : node;
+    // Horgony melletti szabad hely: az elem téglalapján belül, csak ha az elem helye ismert.
+    const placed = (node, anchor, at) => {
+      if (!node) return node;
+      if (anchor) {
+        const ratios = anchors[node.id]?.[anchor];
+        if (!ratios) return node;
+        node = anchorBox(node, {x: node.position.x - node.width / 2 + ratios[0] * node.width, y: node.position.y - node.height / 2 + ratios[1] * node.height,
+          width: ratios[2] * node.width, height: ratios[3] * node.height});
+      }
+      return at ? placedBox(node, at) : node;
     };
     const anchored = !!(((edge.sourceAnchor || edge.sourceAt) && source) || ((edge.target.anchor || edge.target.at) && target));
-    const ends = {[edge.source]: placedBox(placed(source, edge.sourceAnchor), edge.sourceAt), [edge.target.node]: placedBox(placed(target, edge.target.anchor), edge.target.at)};
+    const ends = {[edge.source]: placed(source, edge.sourceAnchor, edge.sourceAt), [edge.target.node]: placed(target, edge.target.anchor, edge.target.at)};
     const geometry = edgeGeometry(edge, id => ends[id], nested, anchored ? 0 : reverseWidth(edge, routes));
     const paint = edgePaint(edge);
     assert.equal(taperedArc(geometry, paint), null, "ívelt (kúpos) vonal nincs az esetek között");

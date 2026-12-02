@@ -602,7 +602,7 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(!encoded.lowercased().contains("anchor"))
 }
 
-/// Szabad helyre (SHIFT) kötött vonalvég: `at` / `srcAt` arányok a dobozon belül; érvénytelen vagy horgony melletti hely
+/// Szabad helyre (CTRL) kötött vonalvég: `at` / `srcAt` arányok a dobozon belül; érvénytelen hely
 /// eldobva (a vég a doboz széléhez kötődik); más helyre mutató vonal ugyanarra a dobozpárra nem ismétlődő útvonal.
 @Test func freePlacedConnectionEnds() throws {
     let box = Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0), width: 120, height: 80, shape: .rectangle)
@@ -616,9 +616,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let encoded = try JSONEncoder().encode(placed)
     #expect(String(decoding: encoded, as: UTF8.self).contains(#""srcAt":["#))
     #expect(try JSONDecoder().decode(Connection.self, from: encoded) == placed)
-    // Kívül eső, hiányos, horgony melletti vagy pont végen álló hely nem marad meg.
+    // Kívül eső, hiányos vagy pont végen álló hely nem marad meg.
     for json in [#"{"id":"x","source":"box","srcAt":[1.5,0],"target":{"node":"second","at":[0.5]}}"#,
-                 ##"{"id":"x","source":"box","target":{"node":"second","anchor":"#gomb","at":[0.5,0.5]}}"##,
                  #"{"id":"x","sourcePoint":{"x":0,"y":0},"srcAt":[0.5,0.5],"target":{"point":{"x":9,"y":9},"at":[0.5,0.5]}}"#] {
         let edge = try decode(json)
         #expect(edge.sourceAt == nil && edge.target.at == nil, "\(json)")
@@ -631,6 +630,40 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let svg = boardSVG(Worksheet(title: "Pontok", nodes: [box, second], edges: [placed]))
     #expect(svg.contains("M 48.500 -31.883 L 256.356 16.804"), "\(svg)")
     #expect(worksheetMarkdown(Worksheet(title: "Pontok", nodes: [box, second], edges: [placed])).contains("Doboz › 90% · 10% → Kép › 25% · 75%"))
+}
+
+/// Nagy weboldal-elemre (CTRL) kötött vég: a horgony mellett arányos hely az elemen belül. Ismert elemhelynél a vég az
+/// elem téglalapján belüli pontban áll; ismeretlennél a hely nem számít. Ugyanarra az elemre más helyre kötött vonal nem ismétlődés.
+@Test func anchoredEndKeepsPlaceWithinElement() throws {
+    let box = Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0), width: 120, height: 80, shape: .rectangle)
+    var page = box
+    page.id = "web"
+    page.text = "Oldal"
+    page.position = Point(x: 300, y: 0)
+    page.width = 200
+    page.height = 200
+    let decode = { (json: String) in try JSONDecoder().decode(Connection.self, from: Data(json.utf8)) }
+    let edge = try decode(##"{"id":"e1","source":"box","srcAnchor":"#fej","srcAt":[0.5,0.5],"target":{"node":"web","anchor":"#kartya","at":[0.75,0.25]}}"##)
+    #expect(edge.target.anchor == "#kartya" && edge.target.at == [0.75, 0.25] && edge.sourceAnchor == "#fej" && edge.sourceAt == [0.5, 0.5])
+    #expect(try JSONDecoder().decode(Connection.self, from: JSONEncoder().encode(edge)) == edge)
+    let other = Connection(id: "e2", source: "box", target: ConnectionTarget(node: "web", anchor: "#kartya", at: [0.1, 0.9]))
+    try Worksheet(title: "Elem", nodes: [box, page], edges: [edge, other]).validate()
+    // Elem a doboz bal felső negyedében: (200..300, -100..0) → a 75% · 25% pont (275, -75), a nyílhegy előtte ér véget.
+    let anchors: WebAnchors = ["web": ["#kartya": [0, 0, 0.5, 0.5]]]
+    let target = Connection(id: "e3", source: "box", target: ConnectionTarget(node: "web", anchor: "#kartya", at: [0.75, 0.25]))
+    let line = try NSRegularExpression(pattern: #"<path class="wire-line"[^>]* d="M [-0-9.]+ [-0-9.]+ L ([-0-9.]+) ([-0-9.]+)""#)
+    func end(_ svg: String) -> (Double, Double)? {
+        guard let match = line.firstMatch(in: svg, range: NSRange(svg.startIndex..., in: svg)) else { return nil }
+        return (Double(svg[Range(match.range(at: 1), in: svg)!])!, Double(svg[Range(match.range(at: 2), in: svg)!])!)
+    }
+    let known = try #require(end(boardSVG(Worksheet(title: "Elem", nodes: [box, page], edges: [target]), anchors: anchors)))
+    let reach = ((275 - known.0) * (275 - known.0) + (-75 - known.1) * (-75 - known.1)).squareRoot()
+    // A nyílhegy (13,5) és a pontnyi ál-doboz fél képpontja.
+    #expect(abs(reach - 14) < 0.1, "\(known)")
+    // Ismeretlen elemhely: mintha nem is lenne hely (a doboz széle).
+    let plain = Connection(id: "e3", source: "box", target: ConnectionTarget(node: "web"))
+    #expect(end(boardSVG(Worksheet(title: "Elem", nodes: [box, page], edges: [target]))).map { "\($0)" } == end(boardSVG(Worksheet(title: "Elem", nodes: [box, page], edges: [plain]))).map { "\($0)" })
+    #expect(worksheetMarkdown(Worksheet(title: "Elem", nodes: [box, page], edges: [target])).contains("Oldal › `#kartya` · 75% · 25%"))
 }
 
 /// BUGS.md: kikapcsolt előnézetnél (`staticPreview`) a linkes doboz szövege csak a dobozban látszik, alatta nem ismétlődik.

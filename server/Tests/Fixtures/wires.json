@@ -1424,6 +1424,151 @@
   ]
  },
  {
+  "name": "horgony és hely benne (nagy elem)",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": -120
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 280,
+     "y": 160
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b",
+     "anchor": "#kartya",
+     "at": [
+      0.75,
+      0.25
+     ]
+    },
+    "type": "straight",
+    "appearance": "plain",
+    "endArrow": true
+   }
+  ],
+  "anchors": {
+   "b": {
+    "#kartya": [
+     0.1,
+     0.1,
+     0.6,
+     0.8
+    ]
+   }
+  },
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -230,
+     -88.518,
+     "L",
+     274.188,
+     138.238
+    ]
+   }
+  ]
+ },
+ {
+  "name": "horgony és hely a forrásvégen, ismeretlen elem (a doboz széle)",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 300,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b"
+    },
+    "type": "straight",
+    "appearance": "plain",
+    "endArrow": true,
+    "srcAnchor": "#nincs",
+    "srcAt": [
+     0.2,
+     0.2
+    ]
+   }
+  ],
+  "anchors": {},
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -230,
+     0,
+     "L",
+     216.5,
+     0
+    ]
+   }
+  ]
+ },
+ {
   "name": "konténer és belső doboza (nincs eltolás)",
   "nodes": [
    {

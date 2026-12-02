@@ -42,7 +42,7 @@ try:
     selected = s.js("return __perf.selectedCount()")
     box = s.js(RECT, "w-reszponziv")
     note("a csomagoló a dobozon áll", bool(box) and abs(box["x"] + box["w"] / 2 - node["x"]) < 2 and abs(box["w"] - 420 * k) < 2, box and "%d×%d, nagyítás %.2f" % (box["w"], box["h"], k))
-    click(s, px, py, 2)
+    # Az első kattintás már interaktívvá tette (dupla kattintás nem kell).
     active = s.js("return __webProbe.active()")
     click(s, box["x"] + 214 * k, box["y"] + 24 * k); time.sleep(.6)
     page = (s.js(PAGES) or {}).get("reszponziv") or {}

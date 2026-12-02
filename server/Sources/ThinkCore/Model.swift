@@ -1330,11 +1330,14 @@ package final class WorksheetStore: @unchecked Sendable {
             var hasher = SHA256()
             hasher.update(data: (try? JSONEncoder().encode(piece)) ?? Data())
             for key in texts.keys.sorted() { hasher.update(data: Data((key + "\u{0}" + (texts[key] ?? "") + "\u{0}").utf8)) }
-            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)".utf8))
+            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)|sav1".utf8))
             let tag = hasher.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
             if let cached = boxDrawings[tag] { return (cached, tag) }
             let frame = (x: node.position.x - node.width / 2, y: node.position.y - node.height / 2, width: max(1, node.width), height: max(1, node.height))
-            let svg = boardSVG(piece, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, frame: frame, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+            // A nyugalmi kép a szerkesztőé: a görgethető tartalmon görgetősáv (StaticRest).
+            let svg = StaticRest.$scrollbars.withValue(true) {
+                boardSVG(piece, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, frame: frame, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+            }
             // Darab-gyorsítótár: legfeljebb 256 rajz, a legrégebbi esik ki.
             if boxDrawingOrder.count >= 256 { boxDrawings[boxDrawingOrder.removeFirst()] = nil }
             boxDrawings[tag] = svg

@@ -807,6 +807,35 @@ private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Doubl
 
 /// Fájlt tároló objektum önálló SVG-ben (Rendering.swift fileBox párja): felül a fájlnév, középen a tartalom, alul a
 /// link és a megjegyzés. `chrome`: a doboz felülete (árnyék, kitöltés), `framed`: a keret.
+/// A szerkesztő nyugalmi képe (`Model.boxDrawing`, `/api/box-svg`): a görgethető szöveg-, CSV-, táblázat- és kóddobozra
+/// görgetősáv kerül, ugyanúgy, mint a kijelölt doboz élő tartalmán (app.css `.tn-sb`: 11 px-es sáv, 7 px-es hüvelyk). A
+/// letöltött SVG-ben, az előnézeti képeken és a megtekintőben nincs sáv.
+package enum StaticRest {
+    @TaskLocal package static var scrollbars = false
+}
+
+/// Görgetősáv a tartalom területén (`area`: a görgethető elem, `total`: a teljes tartalom, `scroll`: a görgetés helye).
+private func staticScrollbars(area: (x: Double, y: Double, width: Double, height: Double), total: (width: Double, height: Double),
+                              scroll: (x: Double, y: Double), ink: String) -> String {
+    let vertical = total.height > area.height + 1, horizontal = total.width > area.width + 1
+    guard vertical || horizontal, area.width > 30, area.height > 30 else { return "" }
+    let track = 11.0, inset = 2.0, color = "fill=\"\(escaped(ink))\" fill-opacity=\"0.45\""
+    var output = ""
+    if vertical {
+        let length = area.height - (horizontal ? track : 0)
+        let thumb = max(18, length * area.height / total.height), room = total.height - area.height
+        let at = room > 0 ? (length - thumb) * min(1, max(0, scroll.y / room)) : 0
+        output += "<rect x=\"\(n(area.x + area.width - track + inset))\" y=\"\(n(area.y + at))\" width=\"\(n(track - 2 * inset))\" height=\"\(n(thumb))\" rx=\"4\" \(color)/>"
+    }
+    if horizontal {
+        let length = area.width - (vertical ? track : 0)
+        let thumb = max(18, length * area.width / total.width), room = total.width - area.width
+        let at = room > 0 ? (length - thumb) * min(1, max(0, scroll.x / room)) : 0
+        output += "<rect x=\"\(n(area.x + at))\" y=\"\(n(area.y + area.height - track + inset))\" width=\"\(n(thumb))\" height=\"\(n(track - 2 * inset))\" rx=\"4\" \(color)/>"
+    }
+    return "<g class=\"rest-scrollbars\">" + output + "</g>"
+}
+
 package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String, text: String?, chrome: String, framed: String,
                    publicMark: String, graphics: VisualTheme.Graphics?, darkPage: Bool) -> String {
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
@@ -855,6 +884,8 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         let inner = (width: max(10, box.width - pad.left - pad.right), height: max(0, box.height - pad.top - pad.bottom))
         let ext = (file.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
         var body = "", contentWidth = inner.width, contentHeight = 0.0
+        // A görgethető tartalom teljes mérete a belső margókkal (a nyugalmi kép görgetősávjához).
+        var total: (width: Double, height: Double)? = nil
         let scroll = node.scroll ?? Point(x: 0, y: 0)
         // A görgetés a tartalom méretéhez szorítva (mint a böngésző).
         func clamp(_ total: Double, _ room: Double, _ value: Double) -> Double { max(0, min(value, total - room)) }
@@ -872,6 +903,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     contentHeight = made.height + 1
                     let sx = clamp(contentWidth + pad.left + pad.right, box.width, scroll.x), sy = clamp(contentHeight + pad.top + pad.bottom, box.height, scroll.y)
                     let view = (x: sx - pad.left, y: sy - pad.top, width: box.width, height: box.height)
+                    total = (contentWidth + pad.left + pad.right, contentHeight + pad.top + pad.bottom)
                     body = "<g transform=\"translate(\(n(box.x + pad.left - sx)) \(n(box.y + pad.top - sy)))\">" + gridSVG(made, ink: ink, paper: surface, view: view, id: "grid-" + id) + "</g>"
                 } else {
                     body = plainText("A táblázat nem olvasható.", x: box.x + pad.left, y: box.y + pad.top + 14, size: fontSize, color: ink, extra: " fill-opacity=\"0.6\"")
@@ -882,6 +914,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                 let mono = monoTextSVG(preview, ext: ext, colored: CodeHighlight.supports(ext), left: 0, top: 0, width: inner.width, size: size,
                                        lineHeight: step, ink: ink, from: sy - pad.top, to: sy - pad.top + box.height)
                 body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
+                total = (box.width, mono.height + pad.top + pad.bottom)
             default:
                 if ext == "md" || ext == "markdown" {
                     // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja); füzetlapon is.
@@ -889,12 +922,14 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface)
                     let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
                     body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
+                    total = (box.width, layout.height + pad.top + pad.bottom)
                 } else {
                     let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : 1.4)
                     let sy = max(0, scroll.y)
                     let mono = monoTextSVG(preview, ext: ext, colored: false, left: 0, top: 0, width: inner.width, size: size, lineHeight: step, ink: ink,
                                            from: sy - pad.top, to: sy - pad.top + box.height, family: staticPlainMono, advance: plainMonoAdvance)
                     body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
+                    total = (box.width, mono.height + pad.top + pad.bottom)
                 }
             }
         } else {
@@ -911,6 +946,9 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         if !body.isEmpty {
             output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(box.width))\" height=\"\(n(box.height))\" rx=\"7\"/></clipPath>"
                 + "<g clip-path=\"url(#\(clipID))\">\(body)</g>"
+            if StaticRest.scrollbars, let total {
+                output += staticScrollbars(area: box, total: total, scroll: (max(0, scroll.x), max(0, scroll.y)), ink: ink)
+            }
         }
     default:
         // Dokumentum: ikon, kiterjesztés és a Letöltés gomb a doboz közepén (app.css .node-document).

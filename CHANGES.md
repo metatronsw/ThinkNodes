@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-02 – Élő weboldal egy kattintásra, Ctrl-os nyílkötés, görgő és görgetősáv (`javitasok-1.13` ág)
+
+- **Élő weboldal egy kattintásra:** a kijelölt élő webdobozra kattintva interaktív lesz (a dupla kattintás és az „Élő – Esc” felirat megszűnt); a húzás továbbra is a dobozt mozgatja. Interaktív dobozt a keretéről lehet húzni, a sarkairól méretezni; Esc: vissza a kijelölt állapotba.
+- **Nyílkötés Ctrl-lal (a SHIFT helyett):** a Ctrl a húzás végéig nyomva a dobozon belüli pontra, élő webdobozon az oldal elemére köt; húzás közben felengedve a doboz szélére. Nagy oldalelemen (kártya, kép, blokk) a nyílvég az elemen belül, a mutató helyén marad; gombon, linken, mezőn az elem szélén.
+- **Nyíl egy másik vonalra:** Ctrl-lal egy másik vonal fölé ejtve a vonalon csomópont lesz, és az új nyíl abba fut.
+- **A húzott nyíl minden fölött látszik,** az élő weboldalak fölött is; az elemre kötés nagy oldalakon sem torlódik fel.
+- **Görgő:** a tartalmat (szöveg, CSV, kód, Markdown, élő weboldal) csak kijelölt doboz fölött görgeti, máshol nagyít; Ctrl + görgő mindig nagyít.
+- **Görgetősáv mindig látszik,** ha a tartalom nem fér ki – kijelöletlen dobozon is (tartalomdobozok, élő weboldal; a kijelöletlen élő doboz sávját megfogva kijelöli és görgeti).
+
 ## 2026-12-02 – Visszajelzések: nyilak, élő weboldal, oldaltérkép, feltöltés (`javitasok-1.13` ág)
 
 - **Nyíl a doboz egy pontjára (SHIFT):** vonal húzásakor vagy vonalvég áthúzásakor SHIFT-tel a vég a dobozon belüli szabad helyhez kötődik (százalékos pont), élő webdobozon pedig a mutató alatti oldalelemhez – elem híján, vagy raszterképes webdobozon szintén szabad helyhez. SHIFT nélkül a doboz széle; **az Alt ehhez már nem kell**. Egy dobozpár között több vonal is lehet, ha más pontra futnak. A vonal paneljén a rögzített pont látszik és leválasztható.

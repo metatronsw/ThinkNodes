@@ -180,10 +180,11 @@ function previewScene() {
     for (const {path, edge, dot, paint, arrows, label, clip, taper, pulse} of affectedWires) {
       const source = nodes.get(edge.source), target = nodes.get(edge.target.node);
       const nested = source && target && (target.movers.includes(source.id) ? 1 : source.movers.includes(target.id) ? -1 : 0);
-      // Szabad helyre (SHIFT) kötött vég: pontnyi ál-doboz a dobozon belül (geometry.js placedBox), pár-eltolás nélkül.
+      // Szabad helyre (CTRL) kötött vég: pontnyi ál-doboz a dobozon belül (geometry.js placedBox), pár-eltolás nélkül. A
+      // horgony melletti hely (weboldal-elemen belül) itt nem ismert: az ilyen vég a doboz egészéhez igazodik.
       const placed = !!edge.sourceAt || !!edge.target.at;
-      const end = id => id === edge.source && edge.sourceAt ? placedBox(nodes.get(id), edge.sourceAt)
-        : id === edge.target.node && edge.target.at ? placedBox(nodes.get(id), edge.target.at) : nodes.get(id);
+      const end = id => id === edge.source && edge.sourceAt && !edge.sourceAnchor ? placedBox(nodes.get(id), edge.sourceAt)
+        : id === edge.target.node && edge.target.at && !edge.target.anchor ? placedBox(nodes.get(id), edge.target.at) : nodes.get(id);
       const geometry = edgeGeometry(edge, end, nested || 0, placed ? 0 : reverseWidth(edge, routes ??= wireRoutes(Array.from(wires.values(), wire => wire.edge))));
       const {from, to} = geometry;
       const profile = taper ? taperedArc(geometry, paint) : null;

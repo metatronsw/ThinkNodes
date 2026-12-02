@@ -505,14 +505,15 @@ package struct ConnectionTarget: Equatable, Codable, Sendable {
     /// Csak `node` mellett érvényes; a hely az oldalból (élő) vagy a tárolt horgony-helyekből jön, híján a doboz széle.
     package var anchor: String?
     /// Szabadon elhelyezett vég a dobozon belül (SHIFT + elengedés): a hely a doboz méretéhez mért arány, `[x, y]`
-    /// (0–1, a bal felső saroktól); mozgatáskor és átméretezéskor arányosan követi a dobozt. Csak `node` mellett, horgony
-    /// nélkül érvényes.
+    /// (0–1, a bal felső saroktól); mozgatáskor és átméretezéskor arányosan követi a dobozt. Csak `node` mellett érvényes.
+    /// Horgony mellett (nagy weboldal-elemre CTRL-lel kötött vég) az arány az elem téglalapján belül értendő; ha az elem
+    /// helye nem ismert, a hely nem számít (a vég az elemhez, híján a doboz széléhez kötődik).
     package var at: [Double]?
 
     package func isValid(in nodeIDs: Set<String>) -> Bool {
         if let node {
             return point == nil && nodeIDs.contains(node) && anchor.map(Self.validAnchor) != false
-                && at.map { anchor == nil && Self.validAt($0) } != false
+                && at.map(Self.validAt) != false
         }
         return anchor == nil && at == nil && point?.isValid == true
     }
@@ -543,9 +544,9 @@ extension ConnectionTarget {
         // Érvénytelen horgony eldobva: a vég a doboz egészéhez kötődik.
         let selector = try? fields.decode(String.self, forKey: .anchor)
         anchor = node != nil && selector.map(Self.validAnchor) == true ? selector : nil
-        // Érvénytelen (vagy horgony melletti) szabad hely eldobva: a vég a doboz széléhez kötődik.
+        // Érvénytelen szabad hely eldobva: a vég a doboz (vagy a horgony-elem) széléhez kötődik.
         let place = try? fields.decode([Double].self, forKey: .at)
-        at = node != nil && anchor == nil && place.map(Self.validAt) == true ? place : nil
+        at = node != nil && place.map(Self.validAt) == true ? place : nil
     }
 }
 
@@ -614,7 +615,7 @@ extension Connection {
         let anchor = try? fields.decode(String.self, forKey: .sourceAnchor)
         sourceAnchor = source != nil && anchor.map(ConnectionTarget.validAnchor) == true ? anchor : nil
         let place = try? fields.decode([Double].self, forKey: .sourceAt)
-        sourceAt = source != nil && sourceAnchor == nil && place.map(ConnectionTarget.validAt) == true ? place : nil
+        sourceAt = source != nil && place.map(ConnectionTarget.validAt) == true ? place : nil
         target = (try? fields.decode(ConnectionTarget.self, forKey: .target)) ?? ConnectionTarget()
         if target.node == nil && target.point == nil { target.point = Point(x: 0, y: 0) }
         if source == nil && sourcePoint == nil { sourcePoint = Point(x: 0, y: 0) }

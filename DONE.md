@@ -1,3 +1,10 @@
+- 2026-12-02 · Élő weboldal elemre kötése Ctrl-lal: nagy elemen (kártya, kép, blokk, legalább 80×40 képpont) a vég az elemen belül, a mutató helyén marad (százalékosan, `anchor` + `at`); gombon, linken, mezőn az elem szélén.
+- 2026-12-02 · Vonalvég kötése Ctrl-lal a SHIFT helyett: a Ctrl a húzás végéig nyomva szabad pontra / az élő oldal elemére köt, felengedve a doboz szélére; Ctrl-lal másik vonal fölé ejtve a vonalon csomópont lesz, és az új vonal abba fut.
+- 2026-12-02 · Javítva: kötés közben a húzott vonal az élő ablakok (és futó élő ablak mellett minden doboz) alá került; most minden fölött látszik.
+- 2026-12-02 · Élő weboldal elemre kötése: egyszerre egy választási kérés megy az oldalnak (nem torlódnak fel), a híd elemenként egyszer számolja a választót.
+- 2026-12-02 · Görgetősáv: a tartalomdobozok (szöveg, CSV, táblázat, kód, Markdown) sávja kijelöletlenül is mindig látszik, ha a tartalom nem fér ki (a szerver nyugalmi képén is); élő webdobozon kijelöletlenül is (megfogva kijelöl és görget), alvó dobozon az utolsó ismert méretből.
+- 2026-12-02 · Görgő: csak kijelölt doboz fölött görgeti a tartalmat (a mutató alatti görgethető részt, a kijelölt élő webdobozon az oldalt a hídon át), máshol nagyít; Ctrl + görgő mindig nagyít.
+- 2026-12-02 · Élő weboldal: egy kattintás interaktívvá teszi (dupla kattintás és az „Élő – Esc” felirat megszűnt), a húzás a dobozt mozgatja; interaktívan a doboz keretéről húzható, a sarkairól méretezhető.
 - 2026-12-02 · Fejléc: balról jobbra Admin, a felhasználó gombja, a Kijelentkezés a jobb szélen (tesztfelhasználónál ott a Bejelentkezés), az oldalakon és a szerkesztőben is.
 - 2026-12-02 · Vonalvég SHIFT-tel: élő webdobozon az alatta lévő oldalelemhez, elem híján vagy más dobozon (raszterképes webdobozon is) a dobozon belüli szabad helyhez (százalékos pont, `at` / `srcAt`) kötődik; SHIFT nélkül a doboz széle, az Alt kivétel megszűnt; egy dobozpár között több vonal is lehet, ha más pontra futnak.
 - 2026-12-02 · Élő weboldal: a kijelölt doboz csak a vászon görgetése és az objektummozgatás alatt áll meg, vonalhúzás és téglalapos kijelölés közben fut.

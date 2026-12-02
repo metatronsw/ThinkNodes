@@ -248,6 +248,9 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .world-shift, .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .world-shift { will-change: transform; }
 .world-svg { position: absolute; overflow: hidden; pointer-events: none; }
+/* A vonal- és csomópont-előnézet (húzott vonal) minden fölött: az élő ablakok és a jelenet `z-index`-es elemei fölött is
+   (editor.js withLiveFrames), különben kötés közben a vonal a doboz alá kerülne. */
+.world-svg.overlay-layer { z-index: 2147483300; }
 /* Élő weboldal a vásznon (editor.js LiveFrame, docs/web-elo-ablak-plan.md): a doboz helyén álló csomagoló, benne az
    iframe. Betöltésig (és ha a híd nem jelentkezik) láthatatlan: alatta a doboz előnézeti képe látszik. Passzívan a
    vászoné az egér (kijelölés, húzás, vonal); interaktívan (dupla kattintás, Enter) az oldalé. */
@@ -258,6 +261,8 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 /* Saját görgetősáv az élő weboldalon (editor.js liveScrollbars): a vastagsága a nagyítástól független (11 képpont a
    képernyőn), passzív dobozon is fogható; a táblázatok sávjának (tn-sb) kinézetével. */
 .web-live-bars { position: absolute; pointer-events: none; }
+/* Alvó élő doboz sávja (editor.js withLiveFrames): csak jelzés, a lenyomás a dobozé. */
+.web-live-bars-rest .web-live-sb { pointer-events: none; }
 [data-still] .web-live-bars { display: none; }
 .web-live-sb { --sb: calc(11px / var(--world-k, 1)); --sb-pad: calc(2px / var(--world-k, 1)); position: absolute; z-index: 1; box-sizing: border-box;
   pointer-events: auto; cursor: default; touch-action: none; color: #1f2b38; }
@@ -270,7 +275,16 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .web-live-sb-x .web-live-sb-thumb { top: var(--sb-pad); bottom: var(--sb-pad); }
 .web-live-sb:hover, .web-live-sb.dragging { background: #ffffff8c; }
 .web-live-sb:hover .web-live-sb-thumb, .web-live-sb.dragging .web-live-sb-thumb { background: color-mix(in srgb, currentColor 65%, transparent); }
-.web-live-hint { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 10px; background: #1f2b38cc; color: #fff; font: 11px/1.5 system-ui, sans-serif; pointer-events: none; }
+/* Az élő doboz kerete (editor.js liveEdges): a szélén 6 px-es sáv (húzás) és a sarkain 14 px-es négyzet (méretezés), a nagyítástól
+   független képernyőméretben; az oldal fölött, interaktív állapotban is a vászoné. */
+.web-live-edges { position: absolute; inset: 0; pointer-events: none; --edge: calc(6px / var(--world-k, 1)); --corner: calc(14px / var(--world-k, 1)); }
+.web-live-edge, .web-live-corner { position: absolute; pointer-events: auto; touch-action: none; }
+.web-live-edge { cursor: move; }
+.web-live-edge-top { top: 0; left: 0; right: 0; height: var(--edge); }
+.web-live-edge-bottom { bottom: 0; left: 0; right: 0; height: var(--edge); }
+.web-live-edge-left { top: 0; bottom: 0; left: 0; width: var(--edge); }
+.web-live-edge-right { top: 0; bottom: 0; right: 0; width: var(--edge); }
+.web-live-corner { width: var(--corner); height: var(--corner); }
 /* „Animációk leállítása”: nincs élő ablak (a szerkesztő el is altatja őket: allocateLive). */
 [data-still] .web-live { display: none; }
 .web-probe-shot { position: fixed; right: 8px; bottom: 8px; max-width: 420px; max-height: 320px; border: 2px solid #4168e9; background: #fff; z-index: 1000; pointer-events: none; }
@@ -1614,6 +1628,15 @@ svg text { text-rendering: geometricPrecision; }
 .tn-problem { margin: 0; padding: 3px 6px; color: #b00020; font-size: 12px; }
 .tn-table-scroll-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tn-table-scroll { flex: 1; min-height: 0; overflow: auto; }
+/* Tartalomdobozok görgetősávja mindig látszik, ha a tartalom nem fér ki (macOS-en a rendszer alapból elrejti a sávot görgetésig).
+   A Chrome a ::-webkit-scrollbar stílussal klasszikus, állandó sávot rajzol; a kinézet a Safari saját sávjáé (.tn-sb) és a
+   szerver nyugalmi képéé (StaticBoxes.swift staticScrollbars): 11 px-es sáv, 7 px-es hüvelyk. Safariban a natív sáv
+   rejtve van, ott a saját sáv áll (tn-sb-native-off). */
+[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar { width: 11px; height: 11px; }
+[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-track,
+[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-corner { background: transparent; }
+[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 6px; background: color-mix(in srgb, currentColor 45%, transparent) padding-box; }
+[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, currentColor 65%, transparent); }
 /* Saját görgetősáv Safariban (scrollbar-drag.js): a natív sáv rejtve, a sávok a görgethető elem mellett, rácsban állnak
    (nem pozicionálva: a foreignObject-beli pozicionált elemeket a Safari rossz helyre teszi). */
 .tn-sb-host { display: grid !important; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; }

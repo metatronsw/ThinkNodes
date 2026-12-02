@@ -1890,11 +1890,19 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         }
         // Horgonyos vég: a doboz helyett a horgony téglalapja, ha van tárolt helye.
         let nesting = (sourceNode, targetNode)
-        if let anchor = edge.sourceAnchor, let node = sourceNode { sourceNode = anchorBox(node, ratios: anchors[node.id]?[anchor]) }
-        if let anchor = edge.target.anchor, let node = targetNode { targetNode = anchorBox(node, ratios: anchors[node.id]?[anchor]) }
-        // Szabad helyre (SHIFT) kötött vég: egy pontnyi ál-doboz a dobozon belül.
-        if let at = edge.sourceAt, let node = sourceNode { sourceNode = anchorBox(node, ratios: [at[0], at[1], 0, 0]) }
-        if let at = edge.target.at, let node = targetNode { targetNode = anchorBox(node, ratios: [at[0], at[1], 0, 0]) }
+        // Szabad helyre (CTRL) kötött vég: egy pontnyi ál-doboz a dobozon belül; horgony mellett (nagy weboldal-elem) az
+        // elem téglalapján belül, és csak ha az elem helye ismert (különben a vég az elem, híján a doboz széléhez kötődik).
+        func place(_ node: Idea?, anchor: String?, at: [Double]?) -> Idea? {
+            guard let node else { return nil }
+            var box = node
+            if let anchor {
+                guard let ratios = anchors[node.id]?[anchor] else { return node }
+                box = anchorBox(node, ratios: ratios)
+            }
+            return at.map { anchorBox(box, ratios: [$0[0], $0[1], 0, 0]) } ?? box
+        }
+        sourceNode = place(sourceNode, anchor: edge.sourceAnchor, at: edge.sourceAt)
+        targetNode = place(targetNode, anchor: edge.target.anchor, at: edge.target.at)
         guard let source = sourceNode?.position ?? edge.sourcePoint,
               let target = targetNode?.position ?? edge.target.point else { return nil }
         let command: String
@@ -2287,8 +2295,10 @@ package func worksheetMarkdown(_ worksheet: Worksheet) -> String {
         func endpoint(_ endpoint: ConnectionTarget) -> String {
             // Horgonyos vég (élő .web doboz eleme): a doboz neve után a választó.
             if let id = endpoint.node, let name = names[id] {
-                if let at = endpoint.at { return name + " › " + at.map { String(Int(($0 * 100).rounded())) + "%" }.joined(separator: " · ") }
-                return endpoint.anchor.map { name + " › `" + $0.replacingOccurrences(of: "`", with: "'") + "`" } ?? name
+                let place = endpoint.at.map { $0.map { String(Int(($0 * 100).rounded())) + "%" }.joined(separator: " · ") }
+                let selector = endpoint.anchor.map { "`" + $0.replacingOccurrences(of: "`", with: "'") + "`" }
+                let parts = [selector, place].compactMap { $0 }
+                return parts.isEmpty ? name : name + " › " + parts.joined(separator: " · ")
             }
             return endpoint.point.map { "(\(number($0.x)), \(number($0.y)))" } ?? ""
         }

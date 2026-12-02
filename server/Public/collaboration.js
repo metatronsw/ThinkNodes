@@ -26,7 +26,7 @@ export function rebaseWorksheet(base, local, remote) {
     // A forrásvég horgonya (élő .web doboz eleme) és szabad helye (SHIFT) a forrással együtt változik.
     if (before.source !== edited.source || before.sourceAnchor !== edited.sourceAnchor || !equal(before.sourceAt, edited.sourceAt)) {
       if (edited.sourceAnchor && edge.source) edge.sourceAnchor = edited.sourceAnchor; else delete edge.sourceAnchor;
-      if (edited.sourceAt && edge.source && !edge.sourceAnchor) edge.sourceAt = edited.sourceAt; else delete edge.sourceAt;
+      if (edited.sourceAt && edge.source) edge.sourceAt = edited.sourceAt; else delete edge.sourceAt;
     }
     if (!equal(before.target, edited.target)) edge.target = edited.target;
     return edge;

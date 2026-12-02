@@ -91,15 +91,24 @@
     marker.style.left = rect[0] - 2 + "px"; marker.style.top = rect[1] - 2 + "px";
     marker.style.width = rect[2] + 4 + "px"; marker.style.height = rect[3] + 4 + "px";
   }
+  // Ugyanazon az elemen a választó és a felirat nem számolódik újra (a `unique` próbái nagy oldalon drágák), és ha a helye
+  // sem változott, válasz sem megy – a szerkesztő ilyenkor a korábbit használja (editor.js pickAnchor: egyszerre egy kérés).
+  let lastElement = null, lastPick = null, lastRect = "";
   function pick(point) {
-    if (!point) { mark(null); return; }
+    if (!point) { mark(null); lastElement = null; lastPick = null; lastRect = ""; return; }
     const hit = document.elementFromPoint(point.x, point.y);
     const element = hit && hit !== marker ? [hit.closest(choosable), hit.closest(blocks)].find(candidate => candidate && candidate !== document.documentElement && candidate !== document.body && large(candidate)) : null;
-    const selector = element ? selectorOf(element) : null;
-    if (!selector) { mark(null); send("picked", {target: null}); return; }
-    const rect = rectOf(element);
+    if (element !== lastElement) {
+      lastElement = element;
+      const selector = element ? selectorOf(element) : null;
+      lastPick = selector ? {selector, label: labelOf(element)} : null;
+      lastRect = "";
+    }
+    if (!lastPick) { mark(null); send("picked", {target: null}); return; }
+    const rect = rectOf(element), key = rect.join();
     mark(rect);
-    send("picked", {target: {selector, label: labelOf(element), rect}});
+    send("picked", {target: {...lastPick, rect}, same: key === lastRect});
+    lastRect = key;
   }
 
   // --- Navigáció jelzése és vezérlése (előadás-szinkron, Kezdőlap): ritkítva, 200 ms.
