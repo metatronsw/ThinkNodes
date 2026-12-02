@@ -4206,6 +4206,15 @@ createApp({
         ? axis === "x" ? {x: places.get(box), y: box.node.position.y} : {x: box.node.position.x, y: places.get(box)} : null);
     }
 
+    // A kijelölés törlése (Delete / Backspace; az interaktív élő weboldalról a híd is ezt kéri). Ctrl: a tartalom megmarad.
+    function deleteSelection(ctrl = false) {
+      if (readOnly || gesture.value || !(selected.value || batch.value)) return;
+      if (batch.value) { deleteBatch(ctrl); return; }
+      const {kind, id} = selected.value;
+      if (kind === "node" && nodeMap.value.has(id)) deleteNode(nodeMap.value.get(id), ctrl, ctrl);
+      else if (edgeMap.value.has(id)) removeEdge(edgeMap.value.get(id));
+    }
+
     function deleteBatch(preserve = false) {
       const group = batch.value;
       if (!group || batchBlocked(group.nodes)) return;
@@ -4797,10 +4806,7 @@ createApp({
       if (!readOnly && ["Delete", "Backspace"].includes(event.key) && (selected.value || batch.value) && !gesture.value) {
         event.preventDefault?.();
         if (event.repeat) return;
-        if (batch.value) { deleteBatch(event.ctrlKey); return; }
-        const {kind, id} = selected.value;
-        if (kind === "node" && nodeMap.value.has(id)) deleteNode(nodeMap.value.get(id), event.ctrlKey, event.ctrlKey);
-        else if (edgeMap.value.has(id)) removeEdge(edgeMap.value.get(id));
+        deleteSelection(event.ctrlKey);
         return;
       }
       if (event.key === "Escape") {
@@ -7348,6 +7354,13 @@ createApp({
       // Előadáskor a vezető élő ablakainak aloldala és görgetése megy a követőknek.
       onNav: (id, message) => { if (presenting.value) live.web({webNav: id, path: message.path, scroll: message.scroll.map(value => Math.min(100000, Math.max(0, Math.round(value))))}); },
       onEscape: id => { if (liveActive.value === id) leaveLive(); },
+      // Delete / Backspace az interaktív oldalon (szerkeszthető elemen kívül): a fókusz az oldalé, a szerkesztő billentyű-
+      // kezelője nem kapja meg – a híd szól, és a kijelölt doboz törlődik, mint a vásznon.
+      onDelete: (id, ctrl) => {
+        if (liveActive.value !== id) return;
+        leaveLive();
+        if (selectedLive(id)) deleteSelection(ctrl);
+      },
       onRects: (id, message) => liveAnchors.set(id, markRaw({viewport: message.viewport, rects: message.rects})),
       onPicked: (id, target) => {
         const current = livePicked.value;

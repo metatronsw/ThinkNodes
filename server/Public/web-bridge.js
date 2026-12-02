@@ -14,7 +14,18 @@
   function start() {
     if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); lastMetrics = ""; queueMetrics(); return; }
     started = true;
-    window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented) send("escape"); });
+    // Esc: kilépés az interaktív állapotból. Delete / Backspace szerkeszthető elemen kívül (mező, szövegterület,
+    // contenteditable): a kijelölt doboz törlése a szerkesztőben – egy kattintás után a fókusz már az oldalé, a billentyű
+    // különben az oldalnál maradna, és a doboz nem lenne törölhető.
+    const editable = element => !!element?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])");
+    window.addEventListener("keydown", event => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") { send("escape"); return; }
+      if ((event.key === "Delete" || event.key === "Backspace") && !event.altKey && !event.metaKey && !event.repeat && !editable(document.activeElement)) {
+        event.preventDefault();
+        send("delete", {ctrl: event.ctrlKey});
+      }
+    });
     window.addEventListener("scroll", tellNav, {capture: true, passive: true});
     trackMetrics();
     const ready = () => { send("ready", {path: path(), title: document.title.slice(0, 200)}); tellNav(); queueMetrics(); };

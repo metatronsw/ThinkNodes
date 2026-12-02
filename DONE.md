@@ -1,3 +1,4 @@
+- 2026-12-02 · Javítva: a kijelölt élő .web doboz nem volt törölhető – egy kattintás után a fókusz az oldalé, a Delete / Backspace oda ment; a híd most (szerkeszthető mezőn kívül) a szerkesztőnek továbbítja, és a doboz törlődik.
 - 2026-12-02 · A fej nélküli Chromium (kikapcsolt szerveroldali .web-előnézet) törölve: kód, `THINKNODES_CHROMIUM*` változók, `install.sh` csomag és `daemon.sh` beállítás; a szerver semmilyen böngészőt nem futtat.
 - 2026-12-02 · A lap rajzának frissesség-ellenőrzése (minden lapkártya-bélyegkép kérésekor) a .web képének forrását nem keresi újra (memóriában, a .web mappa és szülője változásáig); kérésenként legfeljebb 8 .web-kép kicsinyítése.
 - 2026-12-02 · Javítva: az oldaltérkép vásznán (és a lapkártyák bélyegképén) nem látszott a .web dobozok képe; a pillanatkép, illetve a .web előnézete most a lap rajzába ágyazódik, a nagy képek kicsinyített WebP-másolattal (`cwebp`).

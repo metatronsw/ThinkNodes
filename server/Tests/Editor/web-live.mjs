@@ -56,6 +56,7 @@ const frame = name => { const sent = [], handlers = {};
   return {name, sent, handlers, contentWindow: {postMessage: message => sent.push(message)}, addEventListener: (type, fn) => { handlers[type] = fn; }, getAttribute: () => "/p/x.web/"}; };
 const events = [];
 const frames = liveFrames({onState: (id, state) => events.push([id, state]), onEscape: id => events.push([id, "escape"]),
+  onDelete: (id, ctrl) => events.push([id, "delete", ctrl]),
   onRects: (id, message) => events.push([id, "rects", Object.keys(message.rects).length]), onPicked: (id, target) => events.push([id, "picked", target?.selector ?? null])});
 const one = frame("one"), other = frame("other");
 frames.attach("n1", one);
@@ -77,7 +78,11 @@ deliver(one, {tn: 1, type: "picked", target: {selector: "#a", label: "Gomb", rec
 deliver(one, {tn: 1, type: "picked", target: {selector: "", label: "x", rect: [1, 2, 3, 4]}});
 deliver(one, {tn: 1, type: "picked", target: null});
 deliver(one, {tn: 1, type: "escape"});
-assert.deepStrictEqual(events, [["n1", "loading"], ["n1", "ready"], ["n1", "rects", 2], ["n1", "picked", "#a"], ["n1", "picked", null], ["n1", "escape"]]);
+deliver(one, {tn: 1, type: "delete", ctrl: false});
+deliver(one, {tn: 1, type: "delete", ctrl: "igen"});
+deliver(one, {tn: 1, type: "delete", ctrl: true});
+assert.deepStrictEqual(events, [["n1", "loading"], ["n1", "ready"], ["n1", "rects", 2], ["n1", "picked", "#a"], ["n1", "picked", null], ["n1", "escape"],
+  ["n1", "delete", false], ["n1", "delete", true]]);
 // Változatlan horgonylistára nem megy új üzenet; kérés–válasz párosítás.
 const before = one.sent.length;
 frames.watch("n1", ["#a"]);
