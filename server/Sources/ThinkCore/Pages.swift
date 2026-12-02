@@ -34,7 +34,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=147"></script>
+                <script type="module" src="/editor.js?v=152"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\">" } ?? ""
     return response("""
@@ -50,7 +50,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon.svg" type="image/svg+xml">
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-          <link rel="stylesheet" href="/app.css?v=143">
+          <link rel="stylesheet" href="/app.css?v=149">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>
@@ -137,8 +137,9 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
     let parent = backButton + (editing
         ? up.map { "<a class=\"\(headerButtonClass) nav-up\" data-nav-up aria-label=\"Fel\" title=\"Fel: a szülőmappa\" href=\"\(escaped($0))\">\(uiIcon("parent-up"))</a>" } ?? ""
         : up.map { "<a class=\"\(headerButtonClass) nav-up\" href=\"\(escaped($0))\" aria-label=\"Fel\" title=\"Fel: a szülőmappa\">\(uiIcon("parent-up"))</a>" } ?? "")
-    // Jobbról balra: Admin, Kijelentkezés, a felhasználó gombja – kis rés –, világos / sötét mód, majd a többi. A
-    // Kijelentkezés felirata keskeny (mobil) nézetben elmarad, csak az ikon látszik (app.css `.account span`).
+    // Jobbról balra: Kijelentkezés (tesztfelhasználónál a helyén a Bejelentkezés), a felhasználó gombja, Admin – kis rés –,
+    // világos / sötét mód, majd a többi. A Kijelentkezés felirata keskeny (mobil) nézetben elmarad, csak az ikon látszik
+    // (app.css `.account span`); két soros (mobil) módban az Admin az első sor jobb szélére kerül (app.css `.stacked`).
     let session: String
     if let user, let csrf {
         let tester = isTesterName(user.name)
@@ -146,8 +147,8 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         session = """
             <form method="post" action="/logout" class="account">
               \(csrfInput(csrf))
-              \(tester ? buttonLink("/login", "Bejelentkezés", symbol: "login", classes: headerButtonClass) : "")
               \(accountLink(user))\(logout)
+              \(tester ? buttonLink("/login", "Bejelentkezés", symbol: "login", classes: headerButtonClass) : "")
             </form>
             """
     } else {
@@ -181,7 +182,7 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
         <\(tag) class="\(navigationClass)">\(menuPlaceholder)<div class="header-left"><nav aria-label="Fő navigáció" class="breadcrumbs">
           <a class="\(headerButtonClass) brand" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><span></span></span>ThinkNodes</a>
           \(crumb)\(parent)
-        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)\(appearanceActions)<div class="header-user">\(session)\(admin)</div></div></\(tag)><script defer src="/header-fit.js?v=4"></script>\(logScript)
+        </nav></div><div class="header-parent">\(centerAction)</div><div class="header-actions">\(actions)\(appearanceActions)<div class="header-user">\(admin)\(session)</div></div></\(tag)><script defer src="/header-fit.js?v=4"></script>\(logScript)
         """
 }
 

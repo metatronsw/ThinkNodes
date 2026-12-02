@@ -864,9 +864,9 @@ struct WebLiveFrame: Equatable {
         struct Navigation: Codable { let webNav: String; let path: String?; let scroll: [Double] }
         func encoded<T: Encodable>(_ value: T) -> String? { (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } }
         if let frame = try? JSONDecoder().decode(Preview.self, from: data) {
-            // A cím egy .web mappa címe (`/…/web/név/`), a változat számjegyekből áll.
+            // A cím egy .web mappa címe (`/…/név.web/`), a változat számjegyekből áll.
             guard frame.webPreview.hasPrefix("/"), frame.webPreview.hasSuffix("/"), frame.webPreview.utf8.count <= 2048,
-                  !frame.webPreview.contains(".."), frame.webPreview.split(separator: "/").dropLast().last == "web",
+                  !frame.webPreview.contains(".."), frame.webPreview.split(separator: "/").last.map({ $0.count > 4 && $0.lowercased().hasSuffix(".web") }) == true,
                   (1...16).contains(frame.version.count), frame.version.allSatisfy(\.isASCII), frame.version.allSatisfy(\.isNumber),
                   let message = encoded(frame) else { return nil }
             kind = .preview; self.message = message
@@ -875,7 +875,7 @@ struct WebLiveFrame: Equatable {
         if let frame = try? JSONDecoder().decode(Navigation.self, from: data) {
             // Az útvonal csak a szerveren belüli, a .web-en belüli cím lehet (a kliens a doboz .web címéhez is méri).
             guard validSlug(frame.webNav), frame.scroll.count == 2, frame.scroll.allSatisfy({ $0.isFinite && (0...100_000).contains($0) }),
-                  frame.path.map({ $0.hasPrefix("/") && !$0.hasPrefix("//") && !$0.contains("..") && !$0.contains("\\") && $0.utf8.count <= 2048 && $0.contains("/web/") }) != false,
+                  frame.path.map({ $0.hasPrefix("/") && !$0.hasPrefix("//") && !$0.contains("..") && !$0.contains("\\") && $0.utf8.count <= 2048 && $0.lowercased().contains(".web/") }) != false,
                   let message = encoded(frame) else { return nil }
             kind = .navigation; self.message = message
             return

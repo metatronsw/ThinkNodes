@@ -4,6 +4,17 @@ import VaporTesting
 @testable import ThinkCore
 @testable import ThinkNodes
 
+/// A .web oldal címe a lemezen lévő útvonal (`/projekt/mappa/név.web/`): a `web` szó mappa- és lapnévként is szabad,
+/// a régi `/projekt/web/név/` cím nem prezentáció.
+@Test func webPresentationAddressIsTheFolderPath() throws {
+    let reference = try WebPresentationReference("web/anyag/prezi.web")
+    #expect(reference.folders == ["web", "anyag"] && reference.url(in: "demo") == "/demo/web/anyag/prezi.web/")
+    let request = try #require(try WebPresentationRequest.candidates("/demo/web/anyag/prezi.web/css/main.css").first)
+    #expect(request.reference.relativePath == "web/anyag/prezi.web" && request.asset == ["css", "main.css"])
+    #expect(try WebPresentationRequest.candidates("/demo/web/prezi/").isEmpty)
+    #expect(try WebPresentationRequest.candidates("/demo/.web/").isEmpty)
+}
+
 @Test func webPresentationsUseScopedAccessAndSafeFiles() async throws {
     let directory = FileManager.default
     let root = directory.temporaryDirectory.appendingPathComponent("thinknodes-web-\(UUID())")
@@ -55,7 +66,7 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: true) }) { app in
         let browser = try app.testing()
-        let base = "/demoproject/web/prezi/"
+        let base = "/demoproject/prezi.web/"
         let index = try await get(browser, base + "index.html")
         #expect(index.status == .ok && index.body.string.contains("Public prezi"))
         #expect(index.headers.first(name: .cacheControl) == "no-store")
@@ -76,9 +87,9 @@ import VaporTesting
         #expect(hosted.headers.first(name: "Content-Security-Policy")?.contains("img-src 'self' http://192.168.1.20:8080 ") == true)
         #expect(csp.contains("script-src") && csp.contains("frame-ancestors ") && !csp.contains("frame-ancestors 'none'"))
         #expect(hosted.headers.first(name: "Content-Security-Policy")?.hasSuffix("frame-ancestors http://192.168.1.20:8080") == true)
-        let export = try await get(browser, "/demoproject/web/export/")
+        let export = try await get(browser, "/demoproject/export.web/")
         #expect(export.status == .ok && export.body.string.contains("Stitch export"))
-        let fallback = try await get(browser, "/demoproject/web/export/_tn-preview")
+        let fallback = try await get(browser, "/demoproject/export.web/_tn-preview")
         #expect(fallback.status == .ok && fallback.headers.first(name: .contentType) == "image/svg+xml")
         let slide = try await get(browser, base + "slides/")
         #expect(slide.status == .ok && slide.body.string.contains("Nested slide"))
@@ -99,20 +110,21 @@ import VaporTesting
             #expect(response.status == .notFound || response.status == .forbidden)
             #expect(!response.body.string.contains("outside-secret"))
         }
-        let linkedFolder = try await get(browser, "/demoproject/web/link/index.html")
+        let linkedFolder = try await get(browser, "/demoproject/link.web/index.html")
         #expect(linkedFolder.status == .notFound || linkedFolder.status == .forbidden)
+        // A `web` nevű mappa lapja (a .web oldalak címe `név.web/`, így a `web` szó nem foglalt).
         #expect(try await get(browser, "/demoproject/web/ordinary").status == .ok)
         // Egyszerűsített jogok: a mappák és a .web oldalak saját korlátozásai (szerkesztők, jelszó) nem számítanak;
         // a publikusnak jelölt .web bárkinek elérhető.
-        let publicNested = try await get(browser, "/demoproject/anyagok/web/nested/")
+        let publicNested = try await get(browser, "/demoproject/anyagok/nested.web/")
         #expect(publicNested.status == .ok && publicNested.body.string.contains("nested-private"))
 
-        let projectURL = "/demoproject/web/masik/"
+        let projectURL = "/demoproject/masik.web/"
         let opened = try await get(browser, projectURL + "app.js")
         #expect(opened.status == .ok && opened.body.string.contains("protectedResource"))
         // A doboz hivatkozása a régi, élő megtekintő vásznán van (a lap oldala alapból statikus előnézet).
         let page = try await get(browser, "/demoproject?viewer=live")
-        #expect(page.body.string.contains(#"href="/demoproject/anyagok/web/nested/" data-web-presentation="true" target="_blank""#))
+        #expect(page.body.string.contains(#"href="/demoproject/anyagok/nested.web/" data-web-presentation="true" target="_blank""#))
         _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "internal"), user: owner, unlocks: [])
         // Zárt projektben a publikusnak jelölt .web kívülről is elérhető marad, a többi nem.
         let stillPublic = try await get(browser, base + "css/main.css")
@@ -147,7 +159,7 @@ import VaporTesting
             try request.content.encode(["csrf": String(csrf), "name": "owner", "password": "owner-password", "next": "/"], as: .urlEncodedForm)
         }
         let session = (signIn.headers.first(name: .setCookie)?.split(separator: ";")[0]).map(String.init) ?? String(cookie)
-        let page = try await get(browser, "/lan/web/prezi/", headers: ["Cookie": session])
+        let page = try await get(browser, "/lan/prezi.web/", headers: ["Cookie": session])
         #expect(page.status == .ok)
         #expect(!page.headers[.setCookie].contains { $0.hasPrefix("thinknodes_web_asset=") })
         let basePart = try #require(page.body.string.components(separatedBy: #"<base href=""#).dropFirst().first)
@@ -155,7 +167,7 @@ import VaporTesting
         // A sandboxed page sends no cookies on plain HTTP; the session-bound lease alone must work.
         let image = try await get(browser, assetURL)
         #expect(image.status == .ok && image.body.string == "png-bytes")
-        #expect(try await get(browser, "/lan/web/prezi/pic.png").status != .ok)
+        #expect(try await get(browser, "/lan/prezi.web/pic.png").status != .ok)
     }
 }
 
@@ -205,7 +217,7 @@ import VaporTesting
             try request.content.encode(["csrf": String(csrf), "name": "owner", "password": "owner-password", "next": "/"], as: .urlEncodedForm)
         }
         let session = (signIn.headers.first(name: .setCookie)?.split(separator: ";")[0]).map(String.init) ?? String(cookie)
-        let page = try await get(browser, "/proj/anyag/web/prezi/", headers: ["Cookie": session])
+        let page = try await get(browser, "/proj/anyag/prezi.web/", headers: ["Cookie": session])
         #expect(page.status == .ok)
         let base = try baseHref(page.body.string)
         #expect(base.hasSuffix("/anyag/prezi.web/"))
@@ -223,7 +235,7 @@ import VaporTesting
             #expect(!response.body.string.contains("outside-secret") && !response.body.string.contains("steal"))
         }
         // Almappa oldala: a base az almappát tükrözi.
-        let sub = try await get(browser, "/proj/anyag/web/prezi/sub/", headers: ["Cookie": session])
+        let sub = try await get(browser, "/proj/anyag/prezi.web/sub/", headers: ["Cookie": session])
         let subBase = try baseHref(sub.body.string)
         #expect(subBase.hasSuffix("/anyag/prezi.web/sub/"))
         #expect(try await get(browser, try resolve("../../../top.png", against: subBase)).body.string == "top-pic")
@@ -232,12 +244,12 @@ import VaporTesting
         #expect(mirroredPage.status == .seeOther || mirroredPage.status == .found || mirroredPage.status == .temporaryRedirect)
 
         // Zárt projekt: publikus jelölővel, bejelentkezés nélkül a projekt fájljai nem érhetők el.
-        #expect(try await get(browser, "/proj/anyag/web/prezi/_tn-assets/public/top.png").status != .ok)
-        #expect(try await get(browser, "/proj/anyag/web/prezi/_tn-assets/public/anyag/prezi.web/pic.png").status != .ok)
+        #expect(try await get(browser, "/proj/anyag/prezi.web/_tn-assets/public/top.png").status != .ok)
+        #expect(try await get(browser, "/proj/anyag/prezi.web/_tn-assets/public/anyag/prezi.web/pic.png").status != .ok)
 
         // Publikus .web zárt projektben: a saját fájljai igen, a projekt többi fájlja nem.
         try write(#"{"guestReadable":true}"#, "proj/anyag/prezi.web/.settings.json")
-        let publicWeb = try await get(browser, "/proj/anyag/web/prezi/")
+        let publicWeb = try await get(browser, "/proj/anyag/prezi.web/")
         let publicBase = try baseHref(publicWeb.body.string)
         #expect(publicBase.contains("/_tn-assets/public/"))
         #expect(try await get(browser, try resolve("pic.png", against: publicBase)).body.string == "own-pic")
@@ -284,7 +296,7 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
                    Idea(id: "box", text: "Doboz", position: Point(x: -400, y: 0), width: 120, height: 80, shape: .rectangle)]
     board.edges = [Connection(id: "wire", source: "box", target: ConnectionTarget(node: "web", anchor: "#gomb"))]
     board = try store.update(project, worksheet: board, user: owner)
-    let request = try #require(try WebPresentationRequest.candidates("/demo/web/prezi/_tn-preview").first { $0.asset == ["_tn-preview"] })
+    let request = try #require(try WebPresentationRequest.candidates("/demo/prezi.web/_tn-preview").first { $0.asset == ["_tn-preview"] })
     let size = (width: 320, height: 200), anchors = ["#gomb": [0.1, 0.2, 0.25, 0.1]]
 
     // Kezdetben nincs generált kép: elavult.
@@ -339,7 +351,7 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     #expect(throws: (any Error).self) { try store.webSnapshot(project, node: "web", user: owner, unlocks: []) }
     #expect(store.webAnchors(board, at: project) == ["web": anchors])
     let stale = try store.staleWebPreviews(project, user: owner, unlocks: [])
-    #expect(stale == [WorksheetStore.StaleWebPreview(href: "/demo/web/prezi/", width: 320, height: 200, scale: 1, anchors: ["#gomb"])])
+    #expect(stale == [WorksheetStore.StaleWebPreview(href: "/demo/prezi.web/", width: 320, height: 200, scale: 1, anchors: ["#gomb"])])
     // Aki nem szerkesztheti a lapot, annak a lista üres (a letöltés a meglévő képpel megy).
     #expect(try store.staleWebPreviews(project, user: outsider, unlocks: []).isEmpty)
     // Doboz törlése: a pillanatképe is törlődik.
@@ -353,16 +365,43 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     try await withApp(configure: { app in configure(app, store: store, secureCookies: true) }) { app in
         let browser = try app.testing()
         // Az állapot JSON-ja a kliensnek, és a kép híján adott helyettesítő kártya.
-        let reply = try await get(browser, "/demo/web/prezi/_tn-preview?w=320&h=200&state=1")
+        let reply = try await get(browser, "/demo/prezi.web/_tn-preview?w=320&h=200&state=1")
         #expect(reply.status == .ok && reply.body.string.contains("\"stale\":true") && reply.body.string.contains("\"anchors\":{\"#gomb\""))
         try directory.createDirectory(at: root.appendingPathComponent("demo/ures.web"), withIntermediateDirectories: true)
         try Data("<!doctype html><p>x</p>".utf8).write(to: root.appendingPathComponent("demo/ures.web/index.html"))
-        let card = try await get(browser, "/demo/web/ures/_tn-preview?w=320&h=200")
+        let card = try await get(browser, "/demo/ures.web/_tn-preview?w=320&h=200")
         #expect(card.headers.first(name: .contentType) == "image/svg+xml" && card.body.string.contains("Élő weboldal"))
         // Feltöltés munkamenet (CSRF) nélkül elutasítva.
-        let denied = try await browser.sendRequest(.PUT, "/api/web-preview?target=/demo/web/prezi/&w=320&h=200", headers: ["Content-Type": "image/png"]) { request in
+        let denied = try await browser.sendRequest(.PUT, "/api/web-preview?target=/demo/prezi.web/&w=320&h=200", headers: ["Content-Type": "image/png"]) { request in
             request.body = ByteBuffer(data: fakePNG(640, 400))
         }
         #expect(denied.status == .forbidden)
     }
+}
+
+@Test func webPreviewImageIsFoundByNamePrefixAndInImageFolders() throws {
+    let site = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-web-preview-" + UUID().uuidString + ".web")
+    defer { try? FileManager.default.removeItem(at: site) }
+    let files = FileManager.default
+    try files.createDirectory(at: site.appendingPathComponent("assets/img"), withIntermediateDirectories: true)
+    func put(_ path: String, bytes: Int = 20_000) throws { try Data(count: bytes).write(to: site.appendingPathComponent(path)) }
+    func found() -> String? { WebScreenshot.namedImage(in: site).map { $0.path.components(separatedBy: ".web/").last! } }
+    try put("index.html")
+    // Csak ikon, logó, kis kép: nincs előnézet.
+    try put("favicon.png"); try put("site-logo.png"); try put("hero.jpg", bytes: 2_000)
+    #expect(found() == nil)
+    #expect(WebScreenshot.anyImage(in: site) == nil)
+    // Képmappában névkezdettel; svg nem számít.
+    try put("assets/img/Screenshot 2024-05-01.png"); try put("preview.svg")
+    #expect(found() == "assets/img/Screenshot 2024-05-01.png")
+    // A gyökér előnyt élvez, ott a pontos név a névkezdet előtt.
+    try put("preview-desktop.webp")
+    #expect(found() == "preview-desktop.webp")
+    try put("screen.jpg")
+    #expect(found() == "screen.jpg")
+    try put("preview.png")
+    #expect(found() == "preview.png")
+    // A tartalék a nagy, nem ikon képet választja.
+    try put("hero-big.jpg")
+    #expect(WebScreenshot.anyImage(in: site)?.lastPathComponent == "Screenshot 2024-05-01.png" || WebScreenshot.anyImage(in: site)?.lastPathComponent == "hero-big.jpg")
 }

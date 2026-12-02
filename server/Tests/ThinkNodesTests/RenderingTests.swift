@@ -602,6 +602,37 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(!encoded.lowercased().contains("anchor"))
 }
 
+/// Szabad helyre (SHIFT) kötött vonalvég: `at` / `srcAt` arányok a dobozon belül; érvénytelen vagy horgony melletti hely
+/// eldobva (a vég a doboz széléhez kötődik); más helyre mutató vonal ugyanarra a dobozpárra nem ismétlődő útvonal.
+@Test func freePlacedConnectionEnds() throws {
+    let box = Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0), width: 120, height: 80, shape: .rectangle)
+    var second = box
+    second.id = "second"
+    second.text = "Kép"
+    second.position = Point(x: 300, y: 0)
+    let decode = { (json: String) in try JSONDecoder().decode(Connection.self, from: Data(json.utf8)) }
+    let placed = try decode(#"{"id":"e1","source":"box","srcAt":[0.9,0.1],"target":{"node":"second","at":[0.25,0.75]}}"#)
+    #expect(placed.sourceAt == [0.9, 0.1] && placed.target.at == [0.25, 0.75])
+    let encoded = try JSONEncoder().encode(placed)
+    #expect(String(decoding: encoded, as: UTF8.self).contains(#""srcAt":["#))
+    #expect(try JSONDecoder().decode(Connection.self, from: encoded) == placed)
+    // Kívül eső, hiányos, horgony melletti vagy pont végen álló hely nem marad meg.
+    for json in [#"{"id":"x","source":"box","srcAt":[1.5,0],"target":{"node":"second","at":[0.5]}}"#,
+                 ##"{"id":"x","source":"box","target":{"node":"second","anchor":"#gomb","at":[0.5,0.5]}}"##,
+                 #"{"id":"x","sourcePoint":{"x":0,"y":0},"srcAt":[0.5,0.5],"target":{"point":{"x":9,"y":9},"at":[0.5,0.5]}}"#] {
+        let edge = try decode(json)
+        #expect(edge.sourceAt == nil && edge.target.at == nil, "\(json)")
+    }
+    // Két vonal ugyanarra a dobozpárra: más szabad helyre mutatva érvényes, ugyanarra a helyre ismétlődés.
+    let other = try decode(#"{"id":"e2","source":"box","target":{"node":"second","at":[0.5,0.5]}}"#)
+    try Worksheet(title: "Pontok", nodes: [box, second], edges: [placed, other]).validate()
+    #expect(throws: (any Error).self) { try Worksheet(title: "Pontok", nodes: [box, second], edges: [other, Connection(id: "e3", source: "box", target: other.target)]).validate() }
+    // A vonal a doboz belsejében ér véget (a nyílhegy talpa 13,5 képponttal a pont előtt): a cél (255, 20).
+    let svg = boardSVG(Worksheet(title: "Pontok", nodes: [box, second], edges: [placed]))
+    #expect(svg.contains("M 48.500 -31.883 L 256.356 16.804"), "\(svg)")
+    #expect(worksheetMarkdown(Worksheet(title: "Pontok", nodes: [box, second], edges: [placed])).contains("Doboz › 90% · 10% → Kép › 25% · 75%"))
+}
+
 /// BUGS.md: kikapcsolt előnézetnél (`staticPreview`) a linkes doboz szövege csak a dobozban látszik, alatta nem ismétlődik.
 @Test func staticPreviewLinkBoxShowsTextOnlyOnce() {
     var withPreview = Idea(id: "kartya", type: "preview", text: "Egyszer látszik", position: Point(x: 0, y: 0),
@@ -611,6 +642,23 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let svg = boardSVG(Worksheet(title: "Link", nodes: [withPreview]))
     #expect(!svg.contains("node-below"))
     #expect(svg.contains("Egyszer látszik"))
+}
+
+/// A szabad végű vonal (legalább az egyik vége a vásznon áll) minden doboz mögött van, a két dobozt összekötő fölöttük.
+@Test func freeEndedWireRunsBehindTheBoxes() throws {
+    let a = Idea(id: "a", text: "A", position: Point(x: 0, y: 0)), b = Idea(id: "b", text: "B", position: Point(x: 400, y: 0))
+    let free = Connection(id: "szabad", source: "a", target: ConnectionTarget(node: nil, point: Point(x: 200, y: 300)))
+    var loose = Connection(id: "laza", source: nil, target: ConnectionTarget(node: "b", point: nil))
+    loose.sourcePoint = Point(x: 200, y: -300)
+    let tied = Connection(id: "kotott", source: "a", target: ConnectionTarget(node: "b", point: nil))
+    let sheet = Worksheet(title: "Rétegek", nodes: [a, b], edges: [free, loose, tied])
+    try sheet.validate()
+    let svg = boardSVG(sheet)
+    let firstBox = try #require(svg.range(of: "class=\"node-surface\"")).lowerBound
+    // A vonalak csoportja (`class="wire"`): kettő a dobozok előtt, egy utánuk.
+    let wires = svg.components(separatedBy: "class=\"wire\"").count - 1
+    let before = String(svg[..<firstBox]).components(separatedBy: "class=\"wire\"").count - 1
+    #expect(wires == 3 && before == 2)
 }
 
 @Test func chartIsAStandaloneObjectFedByTheConnectedTable() throws {

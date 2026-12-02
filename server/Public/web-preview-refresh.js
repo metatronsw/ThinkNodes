@@ -3,7 +3,7 @@
 // és ha elkészült az új kép, visszaadja a változatát; a hívó ezzel tölti újra a képet (`&v=`).
 const started = new Map();
 
-// `source`: az előnézet címe a mérettel (pl. /p/web/nev/_tn-preview?w=320&h=200). Ígéret: az új változat vagy null.
+// `source`: az előnézet címe a mérettel (pl. /p/nev.web/_tn-preview?w=320&h=200). Ígéret: az új változat vagy null.
 export function awaitWebPreview(source) {
   if (started.has(source)) return started.get(source);
   const task = (async () => {

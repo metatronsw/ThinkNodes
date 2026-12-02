@@ -167,8 +167,16 @@ export function anchorBox(node, rect) {
     width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0)};
 }
 
+// Szabad helyre (SHIFT + elengedés) kötött vég: egy pontnyi ál-doboz a dobozon belül, `at`: [x, y] arány a doboz
+// méretéhez (0–1, a bal felső saroktól). A Rendering.swift `anchorBox(node, ratios: [x, y, 0, 0])` párja.
+export function placedBox(node, at) {
+  if (!node || !Array.isArray(at) || at.length !== 2) return node;
+  return anchorBox(node, {x: node.position.x - node.width / 2 + at[0] * node.width, y: node.position.y - node.height / 2 + at[1] * node.height, width: 0, height: 0});
+}
+
 export function edgeEndpoint(edge, end) {
-  return end === "source" ? {node: edge.source, point: edge.sourcePoint, ...(edge.sourceAnchor ? {anchor: edge.sourceAnchor} : {})} : edge.target;
+  return end === "source" ? {node: edge.source, point: edge.sourcePoint, ...(edge.sourceAnchor ? {anchor: edge.sourceAnchor} : {}),
+    ...(edge.sourceAt ? {at: edge.sourceAt} : {})} : edge.target;
 }
 
 function route(type, source, target) {

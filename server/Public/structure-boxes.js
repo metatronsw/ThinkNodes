@@ -16,7 +16,7 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {nameLayout, textWidth} from "./geometry.js?v=39";
+import {nameLayout, textWidth} from "./geometry.js?v=40";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;

@@ -12,11 +12,12 @@
   const path = () => location.pathname + location.search;
 
   function start() {
-    if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); return; }
+    if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); lastMetrics = ""; queueMetrics(); return; }
     started = true;
     window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented) send("escape"); });
     window.addEventListener("scroll", tellNav, {capture: true, passive: true});
-    const ready = () => { send("ready", {path: path(), title: document.title.slice(0, 200)}); tellNav(); };
+    trackMetrics();
+    const ready = () => { send("ready", {path: path(), title: document.title.slice(0, 200)}); tellNav(); queueMetrics(); };
     if (document.readyState === "complete") ready(); else window.addEventListener("load", ready, {once: true});
   }
 
@@ -104,6 +105,34 @@
   // --- Navigáció jelzése és vezérlése (előadás-szinkron, Kezdőlap): ritkítva, 200 ms.
   let navTimer = 0;
   const tellNav = () => { if (!navTimer) navTimer = setTimeout(() => { navTimer = 0; send("nav", {path: path(), scroll: [window.scrollX, window.scrollY]}); }, 200); };
+
+  // --- Görgetősáv a szerkesztőben (editor.js LiveFrame: saját sáv a doboz szélén, nagyítástól független vastagsággal).
+  // A vászon átméretezett elemében a natív sáv nem mindenhol húzható (Safari), és passzív dobozon az egér a vászoné –
+  // ezért az oldal saját sávja rejtve van, a görgetés helye és a teljes méret változáskor (képkockánként legfeljebb
+  // egyszer) megy a szerkesztőnek (`metrics`), a saját sáv húzása `scroll` üzenettel jön vissza. Csak a dokumentum
+  // görgetése; az oldal belső görgethető elemei a sajátjukat tartják.
+  let lastMetrics = "", metricsQueued = false;
+  function tellMetrics() {
+    metricsQueued = false;
+    const root = document.scrollingElement ?? document.documentElement;
+    const body = {scroll: [window.scrollX, window.scrollY], size: [root.scrollWidth, root.scrollHeight], viewport: [window.innerWidth, window.innerHeight]};
+    const key = JSON.stringify(body);
+    if (key === lastMetrics) return;
+    lastMetrics = key;
+    send("metrics", body);
+  }
+  // A saját képkocka-kérés (nem a megállításkor visszatartott `requestAnimationFrame`): megállított oldalon is jár.
+  function queueMetrics() { if (!metricsQueued) { metricsQueued = true; nativeFrame(tellMetrics); } }
+  function trackMetrics() {
+    const style = document.createElement("style");
+    style.textContent = "html{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}";
+    (document.head ?? document.documentElement).appendChild(style);
+    window.addEventListener("scroll", queueMetrics, {passive: true});
+    window.addEventListener("resize", queueMetrics);
+    const resize = new ResizeObserver(queueMetrics);
+    resize.observe(document.documentElement);
+    if (document.body) resize.observe(document.body);
+  }
 
   // --- Pillanatkép: a DOM sorosítása a számított stílusokkal (5.6). Az erőforrások (kép, háttér, betű) címét a szülő
   // tölti le és ágyazza be: innen (átlátszatlan origin) a letöltött bájtok nem olvashatók.
@@ -217,7 +246,8 @@
       ms: Math.round(performance.now() - began)};
   }
 
-  // --- Megállítás a szerkesztő mozdulatai alatt (`freeze`): Safariban az oldal a szerkesztővel közös szálon fut, egy
+  // --- Megállítás (`freeze`): a passzív (nem interaktív) élő ablak áll, csak az interaktív fut (editor.js); régebben
+  // csak a szerkesztő mozdulatai alatt állt. Safariban az oldal a szerkesztővel közös szálon fut, egy
   // folyamatosan animált oldal (pl. elmosott, mozgó SVG-háttér) a pásztázást és a húzást is akasztja. Megállítva az
   // időalapú animációk szünetelnek (a görgetéshez kötöttek nem: azok maguktól állnak), a képkocka-visszahívások várnak;
   // elengedéskor onnan folytatódnak. A visszahívások csomagolása a híd betöltésekor történik (az oldal szkriptjei előtt),
@@ -227,18 +257,29 @@
   const held = new Map(), paused = new Set();
   window.requestAnimationFrame = callback => { if (!frozen) return nativeFrame(callback); held.set(--heldID, callback); return heldID; };
   window.cancelAnimationFrame = id => { if (id < 0) held.delete(id); else nativeCancel(id); };
+  // A megállított oldalon induló animáció (CSS-animáció, átmenet) és lejátszás (videó, hang) is azonnal megáll.
+  const pausedMedia = new Set();
+  function holdAnimations() {
+    for (const animation of document.getAnimations?.() ?? []) {
+      if (animation.playState !== "running" || (animation.timeline && !(animation.timeline instanceof DocumentTimeline))) continue;
+      try { animation.pause(); paused.add(animation); } catch {}
+    }
+  }
+  function holdMedia(media) { if (!media.paused) { media.pause(); pausedMedia.add(media); } }
+  for (const type of ["animationstart", "transitionrun"]) window.addEventListener(type, () => { if (frozen) holdAnimations(); }, true);
+  window.addEventListener("play", event => { if (frozen && event.target instanceof HTMLMediaElement) holdMedia(event.target); }, true);
   function freeze(on) {
     if (on === frozen) return;
     frozen = on;
     if (on) {
-      for (const animation of document.getAnimations?.() ?? []) {
-        if (animation.playState !== "running" || (animation.timeline && !(animation.timeline instanceof DocumentTimeline))) continue;
-        try { animation.pause(); paused.add(animation); } catch {}
-      }
+      holdAnimations();
+      for (const media of document.querySelectorAll("video, audio")) holdMedia(media);
       return;
     }
     for (const animation of paused) { try { if (animation.playState === "paused") animation.play(); } catch {} }
     paused.clear();
+    for (const media of pausedMedia) media.play?.().catch?.(() => {});
+    pausedMedia.clear();
     const waiting = [...held.values()];
     held.clear();
     for (const callback of waiting) nativeFrame(callback);
@@ -260,6 +301,10 @@
       return;
     }
     if (message.type === "freeze") { freeze(message.on === true); return; }
+    if (message.type === "scroll") {
+      if (Array.isArray(message.to) && message.to.length === 2 && message.to.every(Number.isFinite)) window.scrollTo({left: message.to[0], top: message.to[1], behavior: "instant"});
+      return;
+    }
     if (message.type === "reload") { location.reload(); return; }
     if (message.type === "goto") {
       // Aloldal: csak ugyanezen a szerveren, a .web-en belüli útvonal (a szülő is ellenőrzi); utána a görgetés.

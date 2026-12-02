@@ -978,9 +978,7 @@ extension WorksheetStore {
         }
         let suggested = try lock.withLock { () throws -> String in
             let parent = try target.map { try folder($0) } ?? root
-            var base = (try? WorksheetPath([stem])) != nil ? stem : WebArchive.folderName(stem)
-            // „web” nevű mappában nem lehet .web prezentációra hivatkozni (a prezentációk címében foglalt).
-            if target != nil && base == "web" { base = "web-lap" }
+            let base = (try? WorksheetPath([stem])) != nil ? stem : WebArchive.folderName(stem)
             for attempt in 1...999 {
                 let name = attempt == 1 ? base : base + "-" + String(attempt)
                 let url = target == nil ? self.root.appendingPathComponent(name) : parent.appendingPathComponent(name)
@@ -1049,10 +1047,7 @@ extension WorksheetStore {
             var content = try decodePackageSheet(sheet.file, label: label)
             adopt(&content, main: true)
             do { try content.validate() } catch {
-                let webLinks = content.nodes.contains { $0.link?.kind == .web }
-                throw Abort(.unprocessableEntity, reason: webLinks && (prefix + sheet.relative).contains("web")
-                    ? "A(z) „\(label)” lap .web prezentációra hivatkozik, ezért az útvonalában nem lehet „web” nevű mappa. Válassz másik nevet."
-                    : "A(z) „\(label)” lap ide nem importálható.")
+                throw Abort(.unprocessableEntity, reason: "A(z) „\(label)” lap ide nem importálható.")
             }
             adopted.append(content)
         }

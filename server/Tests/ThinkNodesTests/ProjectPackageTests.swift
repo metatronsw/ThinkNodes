@@ -72,10 +72,12 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     // Import allapként egy másik projekt lapja alá.
     let nested = try store.uploadPackage(bytes, target: try WorksheetPath(["masolat", "sub"]), user: member, unlocks: [])
     #expect(nested.target == "sheet" && nested.editors == nil)
-    // „web” nevű allap nem hivatkozhat .web prezentációra: érthető hiba, a csomag érintetlen marad, más névvel mehet.
-    #expect(throws: Abort.self) { try store.commitPackage(PackageCommit(token: nested.token, name: "web"), user: member, unlocks: []) }
-    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("masolat/sub/web").path))
-    let placed = try store.commitPackage(PackageCommit(token: nested.token, name: "belso"), user: member, unlocks: [])
+    // „web” nevű allap is lehet, és hivatkozhat .web prezentációra (a .web címe `név.web/`, a `web` szó nem foglalt).
+    let webNamed = try store.commitPackage(PackageCommit(token: nested.token, name: "web"), user: member, unlocks: [])
+    #expect(webNamed.parts == ["masolat", "sub", "web"])
+    #expect(try store.load(webNamed, user: member).nodes.first { $0.id == "toweb" }?.link?.target == "sub/web/w.web")
+    let again = try store.uploadPackage(bytes, target: try WorksheetPath(["masolat", "sub"]), user: member, unlocks: [])
+    let placed = try store.commitPackage(PackageCommit(token: again.token, name: "belso"), user: member, unlocks: [])
     #expect(placed.parts == ["masolat", "sub", "belso"])
     let inner = try store.load(placed, user: member)
     #expect(inner.nodes.first { $0.id == "toweb" }?.link?.target == "sub/belso/w.web")

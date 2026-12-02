@@ -56,7 +56,9 @@ export function replayChanges(sheet, changes, redo, occupied) {
       if (id) degrees.set(id, (degrees.get(id) ?? 0) + 1);
     }
     if (!edge.source || !target) continue;
-    const pair = JSON.stringify([edge.source, target]);
+    // Ugyanarra a dobozpárra több vonal is mehet, ha más elemhez (horgony) vagy más szabad helyre (SHIFT) kötött – mint a
+    // szerveren (Worksheet.duplicateConnections) és a közös szerkesztésben (collaboration.js).
+    const pair = JSON.stringify([edge.source, edge.sourceAnchor ?? null, edge.sourceAt ?? null, target, edge.target.anchor ?? null, edge.target.at ?? null]);
     if (edge.source === target || connections.has(pair)) return null;
     connections.add(pair);
   }

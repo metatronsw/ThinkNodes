@@ -52,6 +52,8 @@ const shapes = {
     Object.keys(message.rects).length <= 64 && Object.entries(message.rects).every(([selector, rect]) => validSelector(selector) && (rect === null || box(rect))),
   picked: message => message.target === null || (message.target && validSelector(message.target.selector) && text(message.target.label, 80) && box(message.target.rect)),
   nav: message => text(message.path, 2048) && pair(message.scroll),
+  // Görgetés a saját sávhoz: a görgetés helye, a dokumentum teljes mérete és a nézetablak (CSS-képpont).
+  metrics: message => pair(message.scroll) && pair(message.size) && pair(message.viewport),
   captured: message => text(message.error, 200) ||
     (text(message.markup, 20 << 20) && text(message.rules, 2 << 20) && pair(message.size) && pair(message.scroll) &&
       Array.isArray(message.sheets) && message.sheets.length <= 64 && message.sheets.every(item => text(item, 2048)) &&
@@ -60,7 +62,7 @@ const shapes = {
         Object.entries(message.rects).every(([selector, rect]) => validSelector(selector) && (rect === null || box(rect)))))),
 };
 
-export function liveFrames({onState = () => {}, onEscape = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}} = {}) {
+export function liveFrames({onState = () => {}, onEscape = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}} = {}) {
   // azonosító → {frame, state: "loading" | "ready", path, loads, waiting: Map(type → [resolve])}
   const frames = new Map();
   const post = (entry, type, body = {}) => entry.frame.contentWindow?.postMessage({tn: 1, type, ...body}, "*");
@@ -77,6 +79,7 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onRects = (
       if (message.type === "rects") onRects(id, message);
       if (message.type === "picked") onPicked(id, message.target);
       if (message.type === "nav") { entry.path = message.path; onNav(id, message); }
+      if (message.type === "metrics") onMetrics(id, message);
       const waiting = entry.waiting.get(message.type);
       if (waiting) { entry.waiting.delete(message.type); waiting.forEach(resolve => resolve(message)); }
       return;

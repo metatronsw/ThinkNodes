@@ -1,6 +1,7 @@
 import {askName} from "./name-dialog.js";
 import {fetchPage, refreshPage, updateSection, watchPageUpdates} from "./page-updates.js";
 import {chooseZip, exportPackage, importPackage} from "./package.js";
+import {chooseFolder, moveSheet} from "./sheet-move.js";
 
 if (document.querySelector("#worksheet-cards")) {
   watchPageUpdates(async (signal, incoming) => {
@@ -162,6 +163,12 @@ export function documentEntries(card) {
     ["Mappa lomtárba", () => { if (confirm("Lomtárba helyezed a mappát a tartalmával együtt: " + card.dataset.folderName + "?")) folderChange(card, "trash-folder"); }, "trash"]);
   // Oldaltérkép: a mappa azon fájljai, amelyek ezen a lapon nincsenek dobozon, a lap vásznára kerülnek.
   if (card.closest("#sitemap") && card.dataset.scope === "sheet") entries.push(["Fájlok a vászonra", () => placeFiles(card), "file"]);
+  // Áthelyezés másik mappába (az oldaltérképen áthúzással is: sitemap.js); a mappa főlapja nem helyezhető át.
+  if (card.closest("#sitemap") && card.dataset.scope === "sheet" && card.dataset.main === "false") entries.push(["Áthelyezés…", async () => {
+    const path = pathOf(card).slice(1), title = card.dataset.title;
+    const folder = await chooseFolder(path, {title});
+    if (folder) moveSheet(path, folder, {csrf: card.closest("[data-csrf]")?.dataset.csrf, title});
+  }, "folder"]);
   // Szerkesztőt csak a projekt létrehozója és az admin hívhat meg (data-invite).
   // A kezelés a projekt oldaltérképén, a Projekt beállítások lenyitott paneljén történik (szkript nélkül is működik).
   if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése",

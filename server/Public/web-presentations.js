@@ -9,7 +9,8 @@ export function webPresentationURL(path, reference) {
   const names = [...segments, name.slice(0, -4)];
   if (names.length > 11 || !names.every(value => /^[\p{L}\p{M}\p{Nd}_-]+$/u.test(value))) return null;
   const project = path.split("/")[0];
-  return "/" + [project, ...segments.map(value => encodeURIComponent(value.normalize("NFC"))), "web", encodeURIComponent(names.at(-1).normalize("NFC"))].join("/") + "/";
+  // A cím a lemezen lévő útvonal: /projekt/mappa/név.web/ (WebLinks.swift WebPresentationReference.url).
+  return "/" + [project, ...segments.map(value => encodeURIComponent(value.normalize("NFC"))), encodeURIComponent(names.at(-1).normalize("NFC")) + ".web"].join("/") + "/";
 }
 
 async function post(url, csrf, body, method = "POST") {

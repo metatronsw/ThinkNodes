@@ -1029,6 +1029,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 return renamed.url
             case "trash-folder":
                 try store.trashSubfolder(folder, named: form.name, user: user, unlocks: unlocks)
+            case "new-folder":
+                // Lap nélküli almappa (mappa feltöltése, Public/folder-upload.js): a `name` a megjelenített név.
+                return try store.createSubfolder(folder, named: form.name, user: user, unlocks: unlocks).folderURL
             default: throw Abort(.badRequest)
             }
             return nil
@@ -1448,12 +1451,27 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 let failed = updateFolderLinks(project: path.parts[0], from: path.parts + [old], to: path.parts + [new], identity: identity)
                 if !failed.isEmpty { req.logger.warning("Sheet rename: links not updated in \(failed)") }
             }
+            // Lap áthelyezése másik mappába: a rá mutató laplinkek az új helyre.
+            if action.action == "move", let result, let old = path.sheet, let new = result.sheet, result.parts + [new] != path.parts + [old] {
+                let failed = updateFolderLinks(project: path.parts[0], from: path.parts + [old], to: result.parts + [new], identity: identity)
+                if !failed.isEmpty { req.logger.warning("Sheet move: links not updated in \(failed)") }
+            }
             return result
         }
-        return ["path": result?.url ?? ""]
+        return ["path": result?.url ?? "", "folder": result?.folderURL ?? ""]
     }
 
-    // A lap műveletei űrlappal (az oldaltérkép mutatott lapjának „⋯” menüje, szkript nélkül is): átnevezés, főlap,
+    // A lap „Áthelyezés…” ablakának célmappái (cards.js): a lap projektjének mappái, a megjelenített nevük útvonalával.
+    app.get("api", "move-targets", "**") { req async throws -> [[String: String]] in
+        let identity = try session(req, store: store)
+        let user = try identity.editor()
+        let project = req.parameters.getCatchall().first ?? ""
+        return try await req.application.threadPool.runIfActive {
+            try store.projectFolders(project, user: user, unlocks: identity.unlocks).map { ["path": $0.path.folderURL, "title": $0.titles.joined(separator: " / ")] }
+        }
+    }
+
+    // A lap műveletei űrlappal (az oldaltérkép mutatott lapjának „Tulajdonságok” menüje, szkript nélkül is): átnevezés, főlap,
     // lomtárba. Utána vissza az oldaltérképre (`page`), a lappal; hibánál `sheetaction=error`.
     app.post("api", "sheet-form", "**") { req async throws -> Response in
         struct Form: Content { let action: String; let value: String?; let page: String?; let csrf: String }
@@ -1575,6 +1593,48 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
         live.pages.publish(.structure, at: file)
         return ["path": file.url]
+    }
+
+    // Munkalapfájl (.thnode) feltöltése új lapként a mappába (oldaltérkép: „Lap feltöltése” és ráejtett fájl, sitemap.js);
+    // a `**` a mappa címe, `?name=` a fájlnév. A lap neve a fájlnévből, foglaltnál sorszámmal (WorksheetStore.uploadSheet).
+    app.on(.POST, "api", "sheet-upload", "**", body: .collect(maxSize: "13mb")) { req async throws -> [String: String] in
+        let identity = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let folder = try WorksheetPath(req.parameters.getCatchall().map { $0.removingPercentEncoding ?? $0 })
+        guard let name = req.query[String.self, at: "name"]?.precomposedStringWithCanonicalMapping, let body = req.body.data else { throw Abort(.badRequest) }
+        let bytes = Data(body.readableBytesView)
+        let path = try await req.application.threadPool.runIfActive {
+            try store.uploadSheet(bytes, named: name, in: folder.parts, user: identity.user, unlocks: identity.unlocks)
+        }
+        live.pages.publish(.structure, at: path)
+        return ["path": path.url, "sheet": path.sheet ?? path.name]
+    }
+    // Ugyanez űrlappal (szkript nélkül, több fájl): utána az oldaltérkép az utolsó feltöltött lappal; hibánál
+    // `sheetupload=error` (egy sem sikerült) vagy `sheetupload=partial` (nem mind).
+    app.on(.POST, "api", "sheet-upload-form", "**", body: .collect(maxSize: "64mb")) { req async throws -> Response in
+        struct Form: Content { var files: [File]?; var csrf: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let folder = try WorksheetPath(req.parameters.getCatchall().map { $0.removingPercentEncoding ?? $0 })
+        let back = "/" + folder.folderURL
+        guard identity.user != nil else { return redirect("/login?next=" + encodeQuery(back)) }
+        let files = (form.files ?? []).filter { !$0.filename.isEmpty }
+        var placed: [WorksheetPath] = [], failed = files.isEmpty ? 1 : 0
+        for file in files {
+            do {
+                let bytes = Data(buffer: file.data), name = file.filename.precomposedStringWithCanonicalMapping
+                placed.append(try await req.application.threadPool.runIfActive {
+                    try store.uploadSheet(bytes, named: name, in: folder.parts, user: identity.user, unlocks: identity.unlocks)
+                })
+            } catch let error as any AbortError where error.status != .internalServerError {
+                req.logger.notice("Sheet upload failed: \(error.reason)")
+                failed += 1
+            }
+        }
+        if let last = placed.last { live.pages.publish(.structure, at: last) }
+        guard let last = placed.last else { return redirect(back + "?sheetupload=error") }
+        return redirect(back + "?sheet=" + encodeQuery(last.sheet ?? last.name) + (failed > 0 ? "&sheetupload=partial" : ""))
     }
 
     // Projektcsomag: export, valamint import feltöltés → (jelszó) → jóváhagyás lépésekben.
@@ -2286,12 +2346,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return missingPage(identity, updates: live.pages.subscribe(.index))
         }
     }
-    for depth in 1...11 {
-        let prefix = (0..<depth).map { PathComponent.parameter("web-parent-\($0)") }
-        let presentation = prefix + [.constant("web"), .parameter("web-name")]
-        app.on(.GET, presentation, use: worksheetOrPresentation)
-        app.on(.GET, presentation + [.catchall], use: worksheetOrPresentation)
-    }
+    // A .web oldalak (`/projekt/mappa/név.web/...`) is ide futnak be: a cím a lemezen lévő útvonal.
     app.get("**", use: worksheetOrPresentation)
 
 }
@@ -2757,7 +2812,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         let sheets = list.sheets.isEmpty ? "" : "<ul class=\"tree-sheets\" data-current-sheet=\"\(url)\">\(list.sheets.map(card).joined())</ul>"
         // A mappa prezentációi (a fában csak a név).
         let webItems: [String] = list.webs.map {
-            "<li><a href=\"/\(url)/web/\(WorksheetPath.encodeSegment($0))/\" target=\"_blank\" rel=\"noopener\">\(uiIcon("website"))<span>\(escaped($0))</span></a></li>"
+            "<li><a href=\"/\(url)/\(encodeWebAsset($0 + ".web"))/\" target=\"_blank\" rel=\"noopener\">\(uiIcon("website"))<span>\(escaped($0))</span></a></li>"
         }
         // A mappa fájljai itt nem szerepelnek (csak a jobb oldali letölthető fájlok között).
         let webs: String = webItems.isEmpty ? "" : "<ul class=\"worksheet-links tree-webs\">" + webItems.joined() + "</ul>"
@@ -2769,8 +2824,21 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
                 let back = "/" + folder.folderURL + (req.query[String.self, at: "sheet"].map { "?sheet=" + encodeQuery($0) } ?? "")
                 tools.append(newItemControl(kind: "sheet", label: "Új munkalap", icon: "plus", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
                 tools.append(newItemControl(kind: "folder", label: "Új mappa", icon: "folder", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
+                // Lap feltöltése (.thnode; szkripttel .zip csomag is): szkript nélkül lenyíló űrlap, szkripttel fájlválasztó
+                // (sitemap.js `.sheet-upload-open`); a ráejtett .thnode / .zip fájl ugyanígy kerül ide.
+                tools.append("""
+                    <details class="new-item sheet-upload"><summary class="button small sheet-upload-open" data-folder="\(escaped(folder.folderURL))">\(uiIcon("upload"))Lap feltöltése</summary>\
+                    <form method="post" action="/api/sheet-upload-form/\(folder.folderURL)" enctype="multipart/form-data" class="new-item-form panel">\(csrfInput(token(req)))\
+                    <input type="file" name="files" multiple required accept=".thnode" aria-label="Feltöltendő munkalapfájlok (.thnode)">\
+                    <button type="submit" class="button small primary">\(uiIcon("upload"))Feltöltés</button></form></details>
+                    """)
                 if req.query[String.self, at: "create"] == "error" {
                     tools.append("<p class=\"error\" role=\"alert\">A létrehozás nem sikerült (érvénytelen név, vagy nincs jogod).</p>")
+                }
+                switch req.query[String.self, at: "sheetupload"] {
+                case "error": tools.append("<p class=\"error\" role=\"alert\">A lap feltöltése nem sikerült (nem .thnode munkalapfájl, hibás vagy túl nagy fájl, vagy nincs jogod).</p>")
+                case "partial": tools.append("<p class=\"error\" role=\"alert\">Nem minden lap töltődött fel (nem .thnode munkalapfájl, hibás vagy túl nagy fájl).</p>")
+                default: break
                 }
             }
             // A gyökér: a mappa lapjainak kártyái (a vászon alatt), a prezentációk és a mappa kezelése; az almappák
@@ -2794,7 +2862,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
                 """
         }
         return """
-            <details class="tree-folder" open>
+            <details class="tree-folder" open data-drop-folder="\(url)">
               <summary><a href="/\(url)">\(uiIcon("folder"))<span>\(escaped(list.title ?? list.folder.name))</span></a> <small class="muted">\(count == 0 ? "nincs lap" : "\(count) lap")\(list.files.isEmpty ? "" : ", \(list.files.count) fájl")</small></summary>
               \(folderActions)<div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">\(list.files.isEmpty ? "Üres mappa." : "Csak fájlok: \(list.files.count) (a letölthető fájlok között).")</p>" : inner)</div>
             </details>
@@ -2802,7 +2870,8 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
     }
     let omitted = tree.omitted > 0 ? "<p class=\"muted\">… és még \(tree.omitted) almappa: a saját oldalukon láthatók.</p>" : ""
     // A vászon alatt a mappa lapjainak kártyái (cím nélkül); utána a Fájlok, végül külön szekcióban az almappák fája.
-    let treeSection = "<section class=\"sitemap-section sitemap-tree\" data-sitemap-tree>\(branch(tree, root: true))</section>"
+    // `data-drop-folder`: ide húzható egy lap kártyája (sitemap.js, lap áthelyezése); a mappák fájában ugyanígy.
+    let treeSection = "<section class=\"sitemap-section sitemap-tree\" data-sitemap-tree data-drop-folder=\"\(folder.folderURL)\">\(branch(tree, root: true))</section>"
     let subfolders = tree.children.map { branch($0, root: false) }.joined()
     let foldersSection = subfolders.isEmpty && omitted.isEmpty ? ""
         : "<section class=\"sitemap-section sitemap-folders\" data-sitemap-folders><h2>Mappák <small class=\"muted\">\(tree.children.count + tree.omitted)</small></h2>\(subfolders)\(omitted)</section>"
@@ -2845,19 +2914,25 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
         func sheetForm(_ action: String, _ inner: String, confirm: String? = nil) -> String {
             "<form method=\"post\" action=\"/api/sheet-form/\(url)\"\(confirm.map { " data-confirm=\"\(escaped($0))\"" } ?? "")>\(sheetFields)<input type=\"hidden\" name=\"action\" value=\"\(action)\">\(inner)</form>"
         }
-        let sheetActions = canManageSheet ? "<details class=\"file-actions sheet-actions\"><summary class=\"button small\" aria-label=\"A lap műveletei\" title=\"A lap műveletei\">\(uiIcon("more"))</summary><div class=\"file-actions-panel panel\">"
+        // A lap Tulajdonságok menüje a vászon alatt, jobbra: felül a lap műveletei (csak kezelőnek), alul a letöltések
+        // (mindenkinek). Szkript nélkül is működik (`details`); felfelé nyílik.
+        let sheetActions = !canManageSheet ? "" : "<div class=\"sheet-properties-actions\">"
             + sheetForm("rename", "<input type=\"text\" name=\"value\" required maxlength=\"180\" value=\"\(escaped(sheet.title))\" aria-label=\"A lap új neve\"><button type=\"submit\" class=\"button small\">\(uiIcon("edit"))Átnevezés</button>")
             + (current.path.isMain ? "" : sheetForm("main", "<button type=\"submit\" class=\"button small\">\(uiIcon("main-sheet"))Főlap beállítása</button>"))
             + sheetForm("hide", "<button type=\"submit\" class=\"button small\">\(uiIcon("eye"))\(current.access.hidden ? "Megjelenítés" : "Elrejtés")</button>")
             + sheetForm("freeze", "<button type=\"submit\" class=\"button small\">\(uiIcon("hand"))\(current.access.sheetRule.frozen == true ? "Szerkesztés feloldása" : "Szerkesztés zárolása")</button>")
             + sheetForm("delete", "<button type=\"submit\" class=\"button small\">\(uiIcon("trash"))Lomtárba</button>",
                         confirm: "Lomtárba helyezed a munkalapot: " + sheet.title + "?\nA mappa és a fájlok megmaradnak.")
-            + "</div></details>" : ""
+            + "</div>"
+        let sheetProperties = "<details class=\"file-actions sheet-properties\"><summary class=\"button small\" aria-label=\"Tulajdonságok\" title=\"Tulajdonságok\">"
+            + uiIcon("canvas-menu") + "Tulajdonságok</summary><div class=\"file-actions-panel panel\"><h3>Tulajdonságok</h3>" + sheetActions
+            + "<section class=\"sheet-properties-downloads\" aria-label=\"Letöltés\"><h4>Letöltés</h4><nav class=\"sitemap-downloads\" aria-label=\"Letöltések\">"
+            + exports + "</nav></section></div></details>"
         let sheetFailed = req.query[String.self, at: "sheetaction"] == "error" ? "<p class=\"error\" role=\"alert\">A lapművelet nem sikerült (pl. foglalt név).</p>" : ""
         viewSection = """
             <aside class="sitemap-view" data-sitemap-view aria-label="Az aktuális munkalap">
               <div class="sitemap-view-head">
-                <h2>\(sheetMark(current.path.isMain))\(escaped(sheet.title))\(current.access.hidden ? " <small class=\"muted\">· rejtett</small>" : "")</h2>\(sheetActions)
+                <h2>\(sheetMark(current.path.isMain))\(escaped(sheet.title))\(current.access.hidden ? " <small class=\"muted\">· rejtett</small>" : "")</h2>
               </div>\(sheetFailed)
               <div class="sitemap-frame panel" data-view-src="\(escaped(source))" data-view-href="\(escaped(open))" data-view-title="\(escaped(sheet.title))">
                 <svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 16 10"></svg>
@@ -2866,7 +2941,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
               </div>
               <div class="sitemap-view-foot">
                 \(buttonLink(open, current.access.editable ? "Szerkesztés" : "Megnyitás", symbol: "edit", classes: "button small"))
-                <nav class="sitemap-downloads" aria-label="Letöltések">\(exports)</nav>
+                \(sheetProperties)
               </div>
               \(notes)
             </aside>
@@ -2920,10 +2995,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
             """
     }
     // Feltöltés a lap mappájába: szkript nélkül sima űrlap (fájlonként legfeljebb 12 MiB), szkripttel fájlonként, a nagy
-    // fájl streamelve (legfeljebb 4 GiB), és a szekcióra húzva is (sitemap.js).
+    // fájl streamelve (legfeljebb 4 GiB), és a szekcióra húzva is (sitemap.js). Teljes mappa csak szkripttel (a gomb addig
+    // rejtett; Public/folder-upload.js).
     let upload = manageFiles ? """
         <form method="post" action="/api/upload-form/\(ownFolder)" enctype="multipart/form-data" class="file-upload" data-file-upload data-folder="\(escaped(ownFolder))">\(hidden)\
         <input type="file" name="files" multiple required aria-label="Feltöltendő fájlok"><button type="submit" class="button small">\(uiIcon("plus"))Feltöltés</button>\
+        <button type="button" class="button small folder-upload-open" hidden data-needs-script title="Teljes mappa feltöltése (weboldalként vagy fájlokként)">\(uiIcon("folder"))Mappa feltöltése</button>\
         <span class="muted file-upload-status" role="status"></span></form>
         """ : ""
     let filesFailed = req.query[String.self, at: "files"].map { FileFailure(rawValue: $0) ?? .other }
@@ -3120,7 +3197,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, log: SitemapLog?, soc
     let parentFolder = folder.parts.count > 1 ? "/" + folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=20"></script>
+        <script type="module" src="/sitemap.js?v=23"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)">
           \(document)
@@ -3474,7 +3551,7 @@ private func passivePage(_ req: Request, path: WorksheetPath, worksheet: Workshe
         ? "<a class=\"button small\" aria-label=\"Szülőmappa\" title=\"Szülőmappa\" href=\"/\(path.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/"))\">\(uiIcon("parent-up"))</a>" : ""
     return htmlPage(title: worksheet.title, body: """
         \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: session.user, csrf: session.csrf, canEdit: access.editable, here: "/" + path.folderURL + "?sheet=" + encodeQuery(path.sheet ?? path.name)))
-        <script type="module" src="/viewer.js?v=40"></script>
+        <script type="module" src="/viewer.js?v=41"></script>
         <main class="shell" id="worksheet-view" data-graphics="\(escaped(graphicsJSON))" data-selection="\(selectionColor)" data-site-mode="\(siteMode(req) ?? "light")" data-path="\(path.url)" data-csrf="\(token(req))" data-revision="\(worksheet.revision)" data-editable="\(access.editable)" data-member="\(session.user != nil)" data-user="\(escaped(session.user?.name ?? ""))">
           <a hidden data-current-document data-scope="\(path.parts.count == 1 && path.isMain ? "project" : "sheet")" data-main="\(path.isMain)" \(editorMembership(access)) \(menuState(access.sheetRule)) data-manage="\(access.manageable)" href="\(base)">Munkalap</a>
           <div class="viewer-heading">\(parent)<h1>\(sheetMark(path.isMain))\(escaped(worksheet.title))</h1><div class="viewer-heading-credits">\(credits(worksheet, access))</div></div>

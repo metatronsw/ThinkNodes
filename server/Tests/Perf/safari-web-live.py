@@ -79,7 +79,7 @@ try:
         note("pillanatkép: " + name, not result.get("error") and not result.get("tainted") and result.get("imageKB", 0) > 0, result)
         time.sleep(.4); shot(s, "4-pillanatkep-" + name)
     s.js("""window.__hidden = {};
-      const make = (name, style) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.src = "/web-live/web/animalt/";
+      const make = (name, style) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.src = "/web-live/animalt.web/";
         Object.assign(f.style, {position: "fixed", width: "360px", height: "240px", border: "0", pointerEvents: "none"}, style); document.body.appendChild(f); window.__hidden[name] = f; };
       make("átlátszó, a vászon alatt", {left: "200px", top: "200px", opacity: "0", zIndex: "-1"});
       make("képernyőn kívül", {left: "-5000px", top: "0"});

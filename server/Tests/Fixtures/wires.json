@@ -1267,6 +1267,163 @@
   ]
  },
  {
+  "name": "szabad hely a célvégen",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": -120
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 280,
+     "y": 160
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b",
+     "at": [
+      0.25,
+      0.75
+     ]
+    },
+    "type": "straight",
+    "appearance": "plain",
+    "endArrow": true
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -230,
+     -81.468,
+     "L",
+     232.673,
+     173.215
+    ]
+   }
+  ]
+ },
+ {
+  "name": "szabad hely mindkét végen, oda-vissza párral",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 300,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b",
+     "at": [
+      0.1,
+      0.9
+     ]
+    },
+    "type": "straight",
+    "appearance": "plain",
+    "endArrow": true,
+    "srcAt": [
+     0.9,
+     0.1
+    ]
+   },
+   {
+    "id": "e2",
+    "source": "b",
+    "target": {
+     "node": "a"
+    },
+    "type": "straight",
+    "appearance": "plain",
+    "endArrow": true
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -243.5,
+     -31.934,
+     "L",
+     230.115,
+     30.179
+    ]
+   },
+   {
+    "id": "e2",
+    "path": [
+     "M",
+     230,
+     -6,
+     "L",
+     -216.5,
+     -6
+    ]
+   }
+  ]
+ },
+ {
   "name": "konténer és belső doboza (nincs eltolás)",
   "nodes": [
    {

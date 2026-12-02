@@ -235,7 +235,7 @@ try {
 
   console.log("== 3. Rejtett generáló iframe");
   await js(`(() => { window.__hidden = {};
-    const make = (name, style) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.src = "/web-live/web/animalt/";
+    const make = (name, style) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.src = "/web-live/animalt.web/";
       Object.assign(f.style, {position: "fixed", width: "360px", height: "240px", border: "0", pointerEvents: "none", ...style}); document.body.appendChild(f); window.__hidden[name] = f; };
     make("átlátszó, a vászon alatt", {left: "200px", top: "200px", opacity: "0", zIndex: "-1"});
     make("képernyőn kívül", {left: "-5000px", top: "0"});
@@ -252,13 +252,13 @@ try {
 
   console.log("== 4. CSP: beágyazás más originből");
   const foreign = createServer((request, response) => { response.setHeader("Content-Type", "text/html");
-    response.end(`<!doctype html><title>idegen</title><iframe sandbox="allow-scripts" src="${BASE}/web-live/web/statikus/"></iframe><script>window.got=0;addEventListener("message",()=>window.got++)</script>`); });
+    response.end(`<!doctype html><title>idegen</title><iframe sandbox="allow-scripts" src="${BASE}/web-live/statikus.web/"></iframe><script>window.got=0;addEventListener("message",()=>window.got++)</script>`); });
   await new Promise(resolve => foreign.listen(8899, "127.0.0.1", resolve));
   try {
     await chrome.open("http://127.0.0.1:8899/", "document.title === 'idegen'");
     await sleep(2500);
     note("más originből a .web nem ágyazható be", await js("window.got") === 0, "üzenetek: " + await js("window.got"));
-    await chrome.open(BASE + "/web-live/web/statikus/", "document.title === 'statikus'");
+    await chrome.open(BASE + "/web-live/statikus.web/", "document.title === 'statikus'");
     note("közvetlen megnyitás működik", await js("document.title") === "statikus");
     await sleep(800); await shot("6-kozvetlen-megnyitas");
     console.log("  webbetű közvetlen megnyitáskor:", await js(`document.fonts.check("16px Proba") && [...document.fonts].some(f => f.family.replace(/"/g, "") === "Proba" && f.status === "loaded")`) ? "betöltve" : "nem töltődött be (tartalék betű)");

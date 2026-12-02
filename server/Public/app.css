@@ -255,6 +255,21 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 .web-live.ready { opacity: 1; background: #fff; }
 .web-live.active { pointer-events: auto; outline: calc(3px / var(--world-k, 1)) solid #4168e9; }
 .web-live iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
+/* Saját görgetősáv az élő weboldalon (editor.js liveScrollbars): a vastagsága a nagyítástól független (11 képpont a
+   képernyőn), passzív dobozon is fogható; a táblázatok sávjának (tn-sb) kinézetével. */
+.web-live-bars { position: absolute; pointer-events: none; }
+[data-still] .web-live-bars { display: none; }
+.web-live-sb { --sb: calc(11px / var(--world-k, 1)); --sb-pad: calc(2px / var(--world-k, 1)); position: absolute; z-index: 1; box-sizing: border-box;
+  pointer-events: auto; cursor: default; touch-action: none; color: #1f2b38; }
+.web-live-sb-y { top: 0; right: 0; bottom: 0; width: var(--sb); }
+.web-live-sb-x { left: 0; bottom: 0; right: 0; height: var(--sb); }
+.web-live-sb-y.web-live-sb-both { bottom: var(--sb); }
+.web-live-sb-x.web-live-sb-both { right: var(--sb); }
+.web-live-sb-thumb { position: absolute; box-sizing: border-box; border-radius: calc(4px / var(--world-k, 1)); background: color-mix(in srgb, currentColor 45%, transparent); }
+.web-live-sb-y .web-live-sb-thumb { left: var(--sb-pad); right: var(--sb-pad); }
+.web-live-sb-x .web-live-sb-thumb { top: var(--sb-pad); bottom: var(--sb-pad); }
+.web-live-sb:hover, .web-live-sb.dragging { background: #ffffff8c; }
+.web-live-sb:hover .web-live-sb-thumb, .web-live-sb.dragging .web-live-sb-thumb { background: color-mix(in srgb, currentColor 65%, transparent); }
 .web-live-hint { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 10px; background: #1f2b38cc; color: #fff; font: 11px/1.5 system-ui, sans-serif; pointer-events: none; }
 /* „Animációk leállítása”: nincs élő ablak (a szerkesztő el is altatja őket: allocateLive). */
 [data-still] .web-live { display: none; }
@@ -270,9 +285,14 @@ body:has(#worksheet-view), .passive-canvas { -webkit-user-select: none; user-sel
 /* Nagyítástól független vastagságok: a `vector-effect: non-scaling-stroke` csak az SVG-n belüli nagyítást ellensúlyozza, a
    világ CSS-nagyítását (`.world`) nem – nélküle a találati sávok és fogantyúk a nagyítással együtt nőnének (200%-on 20
    képpontos sugarú fogantyú a 10 helyett). A `--world-k` a világ rögzített nagyítása (editor.js placeWorld). */
-.dom-canvas .wire-hit { stroke-width: calc(14px / var(--world-k, 1)); }
-.dom-canvas .wire-handle { stroke-width: calc(20px / var(--world-k, 1)); }
-.dom-canvas .junction-handle { stroke-width: calc(26px / var(--world-k, 1)); }
+/* 50% nagyítás alatt a tartalommal együtt kicsinyednek (felső korlát világegységben = a méret 50%-on): erősen kizoomolva
+   a 20 képpontos fogók a pár képpontos dobozokat eltakarták, a kattintás a vonalvéget fogta meg a doboz helyett. */
+.dom-canvas .wire-hit { stroke-width: min(calc(14px / var(--world-k, 1)), 28px); }
+.dom-canvas .wire-handle { stroke-width: min(calc(20px / var(--world-k, 1)), 40px); }
+.dom-canvas .junction-handle { stroke-width: min(calc(26px / var(--world-k, 1)), 52px); }
+/* 50% alatt (editor.js placeWorld: data-far a világon) a dobozhoz kötött vonalvég nem fogható meg, a kattintás a dobozé;
+   a kijelölt vonal végei (editor.js HandleLayer: .selected-handles) és a szabad vonalvégek megfoghatók maradnak. */
+[data-far] [data-endpoint-handles] > .wire-handle.is-attached { pointer-events: none; }
 .dom-canvas .marquee { stroke-width: calc(1px / var(--world-k, 1)); }
 .dom-canvas .drop-target { stroke-width: calc(3px / var(--world-k, 1)); stroke-dasharray: calc(10px / var(--world-k, 1)) calc(7px / var(--world-k, 1)); }
 .dom-canvas .presentation-frame { stroke-width: calc(2px / var(--world-k, 1)); stroke-dasharray: calc(10px / var(--world-k, 1)) calc(7px / var(--world-k, 1)); }
@@ -1062,7 +1082,11 @@ body:has(#worksheet-view) .worksheet-nav .header-parent { order:1; }
   .worksheet-nav .header-left { grid-column:1; }
 }
 
-.canvas-controls { left:6px; bottom:6px; padding:0; background:transparent; border:0; box-shadow:none; }
+/* Alsó gombsorok (eszköztár bal alul, jelenlévők jobb alul): közös szabály, lásd az „Alsó gombsorok” szakaszt lent és a
+   docs/themes.md-t. Keret nélküli csoport: 3 px belső ráhagyás (--bar-pad), sarok nélkül – a görgethető (overflow) csoport
+   lekerekítése levágta a szélső gombok sarkát. Kerettel rajzolt csoportnál a téma --bar-pad: 0px-et ad. */
+.canvas-controls { --bar-pad: 3px; left: calc(var(--bar-inset) - var(--bar-pad)); bottom: calc(var(--bar-inset) - var(--bar-pad));
+  padding: var(--bar-pad); background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .editor-root { position:relative; }
 .editor-root > .worksheet-nav { position:absolute; z-index:5; inset:4px 4px auto; flex-wrap:nowrap; overflow:visible; padding:0; display:flex; justify-content:space-between; pointer-events:none; }
 .editor-root .worksheet-nav :is(a,button,form,.worksheet-history) { pointer-events:auto; }
@@ -1168,7 +1192,8 @@ body:has(#worksheet-view) .worksheet-nav .header-parent { order:1; }
   --glass-highlight: #e0ccff24;
   --glass-shadow: #08060c80;
 }
-.editor-workspace[data-glass] :is(.inspector, .quick-search, .canvas-controls, .canvas-empty, .participants, .chat-panel) {
+.editor-workspace[data-glass] :is(.inspector, .quick-search, .canvas-controls, .canvas-empty, .participants, .chat-panel),
+.editor-workspace[data-glass] .canvas-people > .participants:not(:empty) {
   color: var(--ink);
   background: var(--glass-surface);
   border: 1px solid var(--line);
@@ -1177,7 +1202,9 @@ body:has(#worksheet-view) .worksheet-nav .header-parent { order:1; }
   -webkit-backdrop-filter: blur(16px) saturate(125%);
   backdrop-filter: blur(16px) saturate(125%);
 }
-.editor-workspace[data-glass] .canvas-controls { padding: 4px; border-radius: 13px; }
+/* Alsó gombsorok üveges témában: mindkettő ugyanaz a panel (a látható szél, a panel --bar-inset-re a szélektől). */
+.editor-workspace[data-glass] .canvas-controls { --bar-pad: 0px; padding: 4px; border-radius: 13px; }
+.editor-workspace[data-glass] .canvas-people > .participants:not(:empty) { padding: 4px; margin-block: 0; margin-inline-end: 0; border-radius: 13px; }
 .editor-workspace[data-glass] :is(.inspector-content > fieldset, .inspector-content > p, .inspector-content legend) {
   background-color: var(--glass-field);
 }
@@ -1452,16 +1479,20 @@ svg text { text-rendering: geometricPrecision; }
 [data-viewer-notes]:has(.worksheet-notes) + .viewer-meta { margin-top: 18px; }
 /* Globális kis gomb (tool-button): a vászon eszköztárának gombjai és a jelenlévők gombjai ugyanazt a
    méretet, belső margót és gombközt használják. */
-:root { --tool-button-size: 32px; --tool-button-gap: 4px; }
+/* Alsó gombsorok – egy szabály mindkettőre (a bal alsó eszköztár és a jobb alsó jelenlévők / csevegés): ugyanaz a gomb
+   (--tool-button-size), gombköz (--tool-button-gap), sarok (--btn-radius) és távolság a képernyő szélétől (--bar-inset:
+   a látható szél – keret nélkül a gomb, kerettel a keret – ennyire van a vászon bal / jobb és alsó szélétől). Témánként
+   csak együtt változhatnak; ha az egyik sor keretet kap, a másik is. */
+:root { --tool-button-size: 32px; --tool-button-gap: 4px; --bar-inset: 6px; }
 .button.tool-button, .canvas-controls .button { flex: none; min-height: var(--tool-button-size); height: var(--tool-button-size); padding: 4px 9px; gap: 5px; white-space: nowrap; }
 .canvas-controls, .participants { gap: var(--tool-button-gap); }
 /* Jelenlévők: önálló gombok csoport-háttér nélkül (egyelőre funkció nélkül; később chatüzenet). */
 :is(.canvas-people, .passive-frame) > .participants,
 :root[data-display="dark"] :is(.canvas-people, .passive-frame) > .participants,
-.editor-workspace[data-glass] .canvas-people > .participants { background: none; border: 0; box-shadow: none; backdrop-filter: none; padding: 0; }
+.editor-workspace[data-glass] .canvas-people > .participants:empty { background: none; border: 0; box-shadow: none; backdrop-filter: none; }
 .participants .tool-button .peer-avatar { width: 18px; height: 18px; }
-.canvas-people { bottom: 6px; inset-inline: 6px; }
-.passive-frame > .participants { right: 6px; bottom: 6px; }
+.canvas-people { bottom: var(--bar-inset); inset-inline: var(--bar-inset); }
+.passive-frame > .participants { right: var(--bar-inset); bottom: var(--bar-inset); }
 
 /* Mozgás közben (pásztázás, nagyítás, húzás) a drága szűrők ki vannak kapcsolva; a mozgás végén visszaállnak. */
 /* Mozgás közben a saját kijelölés glow-ja is kikapcsol (a vastagabb keret jelzi a kijelölést): csoport húzásakor
@@ -1718,12 +1749,13 @@ svg text { text-rendering: geometricPrecision; }
   --glass-surface: #1c1c1e8f; --glass-field: #ffffff14; --glass-highlight: #ffffff38; --glass-shadow: #00000080;
 }
 .editor-workspace[data-effects="liquid"] :is(.inspector, .quick-search, .canvas-controls, .canvas-empty, .chat-panel),
+.editor-workspace[data-effects="liquid"] .canvas-people > .participants:not(:empty),
 .context-menu[data-effects="liquid"] {
   color: var(--ink); background: var(--glass-surface); border: 1px solid var(--line); border-radius: 20px;
   box-shadow: inset 0 1px var(--glass-highlight), inset 0 -1px #ffffff1f, 0 12px 36px var(--glass-shadow);
   -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
 }
-.editor-workspace[data-effects="liquid"] .canvas-controls { border-radius: 16px; }
+.editor-workspace[data-effects="liquid"] :is(.canvas-controls, .canvas-people > .participants:not(:empty)) { border-radius: 16px; }
 .editor-workspace[data-effects="liquid"] :is(.inspector, .canvas-controls) .button { transition: transform .16s ease, background-color .16s ease; }
 .editor-workspace[data-effects="liquid"] :is(.inspector, .canvas-controls) .button:active { transform: scale(.94); }
 
@@ -1842,7 +1874,7 @@ svg text { text-rendering: geometricPrecision; }
 .editor-workspace[data-effects="liquid"], :is(.quick-tools, .context-menu, .chat-panel)[data-effects="liquid"] { --btn-radius: 11px; }
 /* A fejléc és az eszköztár gombjai (a lenyíló listáikkal együtt) sosem átlátszók: üveges témában is tömör felület, a vászon
    nem látszik át rajtuk (alap, rámutatás, bekapcsolt állapot). */
-.editor-root .worksheet-nav, .canvas-controls, .canvas-area > :is(.toolbar-group-list, .draw-tools, .cursor-modes),
+.editor-root .worksheet-nav, .canvas-controls, .canvas-people > .participants, .canvas-area > :is(.toolbar-group-list, .draw-tools, .cursor-modes),
 :root :is(.quick-tools, .context-menu, .quick-flyout-list, .color-tools.floating) {
   --btn-surface: var(--panel-surface, #fff);
   --btn-hover: color-mix(in srgb, var(--accent) 22%, var(--panel-surface, #fff));
@@ -2021,7 +2053,7 @@ svg text { text-rendering: geometricPrecision; }
 }
 :root[data-terminal] .canvas-creator { background: none; color: var(--tui-desk-ink); }
 /* Jelenlévők: mint az eszköztár (ablakszín, dupla keret), kis kemény árnyékkal; az oldal világos / sötét módjától független. */
-:root[data-terminal] :is(.canvas-people, .passive-frame) > .participants:not(:empty) { margin-inline-end: 4px; }
+:root[data-terminal] :is(.canvas-people, .passive-frame) > .participants:not(:empty) { margin-inline-end: 0; }
 /* A fix szélességű betű szélesebb: a panel gombjai kisebb belső margóval férnek el egy sorban. */
 :root[data-terminal] .inspector .button { padding-inline: 8px; }
 /* Csoportok a panelen: egyvonalas keret, a cím a keret vonalában (mint a ┌─ Cím ─┐). */
@@ -2041,7 +2073,7 @@ svg text { text-rendering: geometricPrecision; }
    header-fit.js nem tördeli két sorba a fejlécet, nem rövidíti az útvonalat. */
 :root[data-terminal] { --tui-bar-shadow: 6px 6px 0 var(--tui-shadow-color); }
 :root[data-terminal] :is(.canvas-area > .canvas-controls, :is(.canvas-people, .passive-frame) > .participants:not(:empty)) {
-  display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 44px; min-height: 44px; padding: 3px; margin-block: 0;
+  --bar-pad: 0px; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 44px; min-height: 44px; padding: 3px; margin-block: 0;
   background: var(--tui-face); color: var(--tui-face-ink); border: 3px double var(--tui-face-ink); box-shadow: var(--tui-bar-shadow);
 }
 :root[data-terminal] .editor-root > .worksheet-nav { inset: 10px 12px auto; gap: 18px; }
@@ -2109,7 +2141,7 @@ svg text { text-rendering: geometricPrecision; }
 .sitemap-picture > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* A keret alatt: balra a Szerkesztés, jobbra a letöltések. */
 .sitemap-view-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-top: .6rem; }
-.sitemap-downloads { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.sitemap-downloads { display: flex; flex-wrap: wrap; gap: 6px; }
 .sitemap-notes { margin-top: 1rem; }
 .sitemap-empty { margin: 0; padding: 2rem; text-align: center; }
 /* A Log sorai a Log oldal osztályaival és stílusával rajzolódnak (`.track-list`, `.track-row` …: lásd „Napló” feljebb). */
@@ -2147,6 +2179,19 @@ svg text { text-rendering: geometricPrecision; }
 .file-upload { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 .8rem; }
 .file-upload input[type=file] { width: auto; flex: 0 1 auto; max-width: 100%; min-width: 0; font-size: .85rem; padding: 4px 6px; }
 .sitemap-files.is-drop-target { outline: 2px dashed var(--accent, #4a7bd8); outline-offset: 4px; border-radius: 8px; }
+/* Lap áthelyezése áthúzással (sitemap.js, sheet-move.js): a célmappa kiemelése, az üzenet Visszavonással, a mappaválasztó. */
+.is-sheet-drop-target { outline: 2px dashed var(--accent, #4a7bd8); outline-offset: 3px; border-radius: 8px; }
+.sheet-move-notice { position: fixed; z-index: 9; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+  max-width: calc(100vw - 32px); padding: 8px 10px 8px 14px; box-shadow: 0 10px 25px #1c315326; }
+.move-dialog-list { display: grid; gap: 2px; max-height: min(50vh, 420px); overflow: auto; margin-bottom: 14px; }
+.move-dialog-list label { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.move-dialog-list input { flex: none; width: auto; min-width: 0; margin: 0; }
+.move-dialog-list span { flex: 1; min-width: 0; }
+.move-dialog-list label:hover { background: color-mix(in srgb, var(--accent, #4a7bd8) 10%, transparent); }
+.move-dialog-list label:has(input:disabled) { cursor: default; opacity: .55; }
+/* Mappa feltöltése (folder-upload.js): a gomb csak szkripttel látszik; a weboldal / fájlok kérdése. */
+.folder-upload-open[hidden] { display: none; }
+.folder-upload-dialog p { max-width: 46ch; margin: 0 0 14px; line-height: 1.45; }
 /* Csoportcím (a mutatott lap mappája, a többi mappa) a rács teljes szélességében. */
 .file-grid > li.file-group { display: block; grid-column: 1 / -1; }
 .file-grid > li.file-group-rule { margin-top: .6rem; padding-top: .2rem; border-top: 2px solid var(--line); }
@@ -2302,6 +2347,7 @@ p.editor-manager { margin-bottom: 0; }
 .project-list > .new-item > summary { height: 100%; box-sizing: border-box; }
 .new-item-form { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: flex; gap: 6px; align-items: center; padding: 10px; min-width: 300px; }
 .new-item-form input[type=text] { flex: 1; min-width: 0; }
+.new-item-form input[type=file] { flex: 1; min-width: 0; font: inherit; }
 .setting-password-form.package-form { display: grid; gap: 10px; }
 .package-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 4px; }
 .package-form legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
@@ -2310,7 +2356,16 @@ p.editor-manager { margin-bottom: 0; }
 .package-form .button { justify-self: start; }
 .package-export-form > summary { list-style: none; }
 .package-export-form > summary::-webkit-details-marker { display: none; }
-.sitemap-view-head .sheet-actions { flex: none; }
+/* A lap Tulajdonságok menüje a vászon alatt, jobbra (Server.swift sheetProperties): felfelé nyílik, felül a lap műveletei
+   (csak kezelőnek), alul a letöltések. */
+.sitemap-view-foot .sheet-properties { margin-left: auto; }
+.sheet-properties > summary { padding-inline: 9px; gap: 6px; }
+.sheet-properties > .file-actions-panel { top: auto; bottom: calc(100% + 4px); }
+.sheet-properties .file-actions-panel :is(h3, h4) { margin: 0; font-size: .95rem; }
+.sheet-properties .file-actions-panel h4 { color: var(--muted); font-size: .82rem; font-weight: 600; }
+.sheet-properties-actions { display: grid; gap: 6px; }
+.sheet-properties-downloads { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 + .sheet-properties-downloads { padding-top: 0; border-top: 0; }
 /* Az almappa „⋯” menüje a mappa sorának jobb szélén (nem foglal külön sort). */
 .tree-folder { position: relative; }
 .tree-folder > .folder-actions { position: absolute; top: 0; right: 0; }

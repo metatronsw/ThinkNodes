@@ -80,7 +80,7 @@ Az alábbi szöveg egy az egyben bemásolható egy új munkamenet első üzenet�
 |---|---|---|---|
 | alvó | előnézeti kép (pillanatkép, ha van) | a vászoné | a 3-as korlát fölött, 10 mp-e a látható területen kívül, a képernyőn 160 px-nél kisebb, „Animációk leállítása” bekapcsolva, a régi rajzoló, vagy zárt (fel nem oldott) .web |
 | betöltés | előnézeti kép, majd áttűnés az oldalra | a vászoné | az iframe `ready` üzenetéig, legfeljebb 10 mp-ig; utána is az oldal látszik |
-| passzív | futó oldal | a vászoné: kijelölés, húzás, átméretezés, vonal, filctoll | alapállapot élő módban |
+| passzív | 2026-12-02 óta: kijelöletlenül álló oldal (animáció, képkocka-visszahívás, videó, hang szünetel); kijelölve fut (a vászon mozdulata alatt áll), saját görgetősávval a jobb szélen / alul | a vászoné: kijelölés, húzás, átméretezés, vonal, filctoll; a görgetősáv az oldalé | alapállapot élő módban |
 | interaktív | futó oldal, kiemelt keret, kis jelzés: „Élő – Esc: kilépés” | az oldalé: kattintás, görgetés, gépelés | dupla kattintás, vagy Enter a kijelölt dobozon |
 
 - Élő módú dobozon a dupla kattintás **nem** nyitja meg a .web-et új lapon. A megnyitás a hivatkozásikonnal marad
@@ -90,8 +90,9 @@ Az alábbi szöveg egy az egyben bemásolható egy új munkamenet első üzenet�
 
 **Nyíl egy elemre:** új vonal húzásakor (Ctrl + húzás) vagy vonalvég áthúzásakor, ha a mutató egy élő (passzív) doboz
 fölött áll, az oldalon kiemelődik az alatta lévő elem (gomb, link, beviteli mező, `id`-s vagy `data-anchor` elem, egyéb
-blokkelem). Elengedéskor a vonalvég ehhez az elemhez kötődik. **Alt** lenyomva: a doboz egészéhez kötődik, mint ma.
-Alvó dobozon horgony nem választható.
+blokkelem). **SHIFT** lenyomva elengedéskor a vonalvég ehhez az elemhez kötődik; SHIFT nélkül a doboz széléhez, mint
+ma. Ha a mutató alatt nincs választható elem, vagy a doboz nem élő (statikus raszterkép), SHIFT-tel a vég a dobozon
+belüli szabad helyhez kötődik (százalékos pont). Alt ehhez sehol nem kell (2026-12-02, felhasználói döntés).
 
 ## 4. Mai állapot (kódhelyek, 2026-12-01)
 
@@ -154,7 +155,7 @@ Alvó dobozon horgony nem választható.
 
 ### 5.2 Iframe-attribútumok és szerver
 
-- `src`: a .web saját címe (`destination.href`, `/projekt/…/web/név/`).
+- `src`: a .web saját címe (`destination.href`, `/projekt/…/név.web/`).
 - `sandbox="allow-scripts"`. **Soha nem `allow-same-origin`:** a .web ugyanarról a szerverről jön, így az oldal elérné a
   szerkesztő munkamenetét. Nincs `allow-popups`, `allow-forms` és `allow-top-navigation` sem.
 - `allow=""`, `referrerpolicy="no-referrer"`, `loading="eager"` (a betöltést az élő-kezelő ütemezi), `title` = a .web
@@ -246,7 +247,17 @@ szerkezeti út (`main > section:nth-of-type(2) > button:nth-of-type(1)`), legfel
   határán belül; a mozgó vonalak rétege nem kell (PERF.md 10. szabály).
 - **Választás:** új vonal (Ctrl + húzás) és vonalvég-húzás közben, ha a mutató élő, passzív doboz fölött áll, a
   szerkesztő képkockánként egyszer `pick`-et küld; a válasz (`picked`) jelzi a célt. Elengedéskor a vég
-  `{node, anchor}` lesz. Alt: horgony nélkül.
+  `{node, anchor}` lesz – csak SHIFT-tel; SHIFT nélkül a doboz széle. Az Alt kivétel megszűnt (2026-12-02).
+- **Szabad pont (SHIFT, 2026-12-02):** SHIFT-tel bármely dobozon (élő webdobozon elem híján, vagy raszterképes
+  webdobozon) a vég `{node, at: [x, y]}` lesz, az arányok 0–1 között, a doboz bal felső sarkától, 4 tizedesre kerekítve
+  (`placeWithin`). A forrásvégen `Connection.sourceAt`, JSON-kulcsa `srcAt`. Érvényes csak `node` mellett, horgony
+  nélkül (`ConnectionTarget.validAt`); a dekóder az érvénytelent eldobja. Geometria: 0 méretű ál-doboz a ponton
+  (`placedBox` a JS-ben, `anchorBox(ratios:)` a Swiftben); a vonal a pontig fut. Ugyanarra a dobozpárra több vonal is
+  mehet, ha a horgonyuk vagy a szabad helyük más (szerver `duplicateConnections`, `collaboration.js`, a visszavonás
+  `replayChanges`-e). Panel: végenként „Rögzített pont: 30% · 40%” és leválasztás. Markdown: `név › 90% · 10%`.
+- **Futási szabály (2026-12-02):** a kijelölt élő doboz mindig fut, kivéve a vászon görgetése (pásztázás, kerekes
+  nagyítás) és az objektummozgatás alatt (lenyomás a dobozon felengedésig, húzás, csoportos, klónozó és méretező
+  mozdulat). Vonalhúzás, téglalapos kijelölés és a görgetősáv húzása közben fut.
 - **Panel:** a kijelölt vonalon „Horgony: ‹felirat›” és Leválasztás. A felirat a legutóbbi `picked.label`; nem
   tárolódik, a választóból áll elő.
 - **Export, statikus kép:** a Swift-rajzoló a tárolt horgony-helyekkel rajzolja a vonalat (5.6, 5.7).
@@ -396,7 +407,7 @@ Eredmény a 8. pontba. Ha a 2. pont Safariban nem megy, a tartalék (5.6, 5. lé
   húzás közben, panel.
 - Swift: a horgonyos vég geometriája a tárolt helyekkel (a 7. fázis kísérő JSON-ja, addig a doboz széle). Teszt:
   `RenderingTests.swift` (horgony arányokkal → csatlakozási pont; hiányzó horgony → doboz széle).
-- JS-teszt (`wires.mjs`): ál-doboz geometria, kigörgetett elem, Alt.
+- JS-teszt (`wires.mjs`): ál-doboz geometria, kigörgetett elem, szabad pont (SHIFT).
 
 ### 6. fázis – az új rajzoló alapértelmezése (döntés)
 
@@ -441,7 +452,7 @@ Eredmény a 8. pontba. Ha a 2. pont Safariban nem megy, a tartalék (5.6, 5. lé
 ### 12. fázis – mérés és dokumentáció
 
 - A 6. pont mérései (előtte szólni kell), eredmény a PERF.md-be.
-- Dokumentáció: `node-types.md`, `docs/hotkeys.json` (dupla kattintás / Enter / Esc élő dobozon; Alt horgony nélkül),
+- Dokumentáció: `node-types.md`, `docs/hotkeys.json` (dupla kattintás / Enter / Esc élő dobozon; SHIFT: elem vagy szabad pont),
   az útmutató (`docs/guide.template.html` → `utmutato.html`), `README.md`.
 
 ## 8. Prototípus eredménye (2026-12-01)
@@ -499,7 +510,7 @@ végig, a Chromium ne törlődjön, csak legyen kikapcsolva, és a mérés egysz
 | 1–2. prototípus, szerver | kész (8. pont) |
 | 3. adatmodell | kész: `webView`, `webScale`, `webSnapshot`; `target.anchor`, `srcAnchor` (Swift, JS, tesztek) |
 | 4. élő ablak a szerkesztőben | kész: helykiosztás (3-as korlát, elsőbbség, 10 mp-es elalvás), interaktív állapot (dupla kattintás, Enter, Esc, kattintás kívül), húzás követése, panel (Megjelenés, Oldalnagyítás, Újratöltés, Kezdőlap) |
-| 5. horgonyos nyilak | kész: híd (`watch`, `rects`, `pick`, `picked`), geometria (JS és Swift, közös tesztesetek), választás húzás közben (Alt: a doboz egésze), panel (Leválasztás), Markdown-export |
+| 5. horgonyos nyilak | kész: híd (`watch`, `rects`, `pick`, `picked`), geometria (JS és Swift, közös tesztesetek), választás húzás közben (SHIFT-tel elem vagy szabad pont, nélküle a doboz széle; 2026-12-02), panel (Leválasztás), Markdown-export |
 | 6. az új rajzoló alapértelmezése | **mérve, a döntés a felhasználóé** (PERF.md „Régi ↔ új rajzoló – 2026-12-01”); az alap változatlanul `svg` |
 | 7. kliensoldali előnézet | kész: rejtett iframe → kép → feltöltés, kísérő JSON a horgonyokkal, `stale` állapot, értesítés a szobának |
 | 8. Pillanatkép | kész: panelgombok, tárolás a lap mappájában, elsőbbség, takarítás mentéskor |

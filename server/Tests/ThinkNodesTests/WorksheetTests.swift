@@ -223,6 +223,10 @@ import VaporTesting
         #expect(map.body.string.contains(#"<svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 16 10"></svg>"#))
         #expect(map.body.string.contains("data-view-src=\"/api/preview/") && !map.body.string.contains("data-node="))
         #expect(map.body.string.contains("<strong>A munkalap bevezetője</strong>") && map.body.string.contains("sitemap-downloads"))
+        // A letöltések a vászon alatti Tulajdonságok menüben; névtelen látogatónak a lap műveletei nélkül.
+        let properties = try #require(map.body.string.range(of: "class=\"file-actions sheet-properties\""))
+        #expect(map.body.string[properties.lowerBound...].contains("/export/svg/") && !map.body.string.contains("sheet-properties-actions"))
+        #expect(map.body.string.range(of: "sitemap-view-foot")!.lowerBound < properties.lowerBound)
         // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
         #expect(map.body.string.contains("data-sitemap-files") && !map.body.string.contains("data-sitemap-settings"))
         // A régi, statikus lapoldal (`?viewer=static`) megszűnt: a mappa címén az oldaltérkép,
@@ -506,6 +510,67 @@ import VaporTesting
     #expect(try store.load(project, user: owner).nodes.isEmpty)
     try store.archive(renamed, expected: 2)
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/.trash/lap/uj.thnode").path))
+}
+
+/// Oldaltérkép „Lap feltöltése”: a .thnode fájlból új lap a mappában (nem allapmappa), a név a fájlnévből, foglaltnál
+/// sorszámmal; a feltöltő a létrehozó, a revízió 1; hibás vagy nem .thnode fájl nem kerül be.
+@Test func uploadedSheetFileBecomesASheetInTheFolder() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sheet-upload-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let project = try WorksheetPath(["project"])
+    _ = try store.open(project, user: owner)
+    var source = Worksheet(title: "Feltöltött lap", nodes: [Idea(id: "a", text: "A", position: Point(x: 0, y: 0))])
+    source.creator = "valaki"
+    source.revision = 40
+    let bytes = try JSONEncoder().encode(source)
+    let first = try store.uploadSheet(bytes, named: "Feltöltött lap.thnode", in: ["project"], user: owner, unlocks: [])
+    #expect(first.parts == ["project"] && first.sheet == "feltoltott_lap")
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/feltoltott_lap.thnode").path))
+    let loaded = try store.load(first, user: owner)
+    #expect(loaded.title == "Feltöltött lap" && loaded.creator == "owner" && loaded.revision == 1 && loaded.nodes.count == 1)
+    let second = try store.uploadSheet(bytes, named: "Feltöltött lap.thnode", in: ["project"], user: owner, unlocks: [])
+    #expect(second.sheet == "feltoltott_lap-2")
+    #expect(throws: Abort.self) { try store.uploadSheet(bytes, named: "lap.json", in: ["project"], user: owner, unlocks: []) }
+    #expect(throws: Abort.self) { try store.uploadSheet(Data("nem lap".utf8), named: "hibas.thnode", in: ["project"], user: owner, unlocks: []) }
+    #expect(throws: Abort.self) { try store.uploadSheet(bytes, named: "idegen.thnode", in: ["project"], user: nil, unlocks: []) }
+}
+
+@Test func sheetMovesToAnotherFolderWithItsFilesAndLinks() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sheet-move-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["project"])
+    _ = try store.open(project, user: owner)
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("project/sub"), withIntermediateDirectories: true)
+    let picture = Idea(id: "kep", type: "document", file: CanvasFile(asset: "adat.bin", filename: "adat.bin"), position: Point(x: 0, y: 0))
+    var link = Idea(id: "link", text: "Almappa", position: Point(x: 0, y: 100))
+    link.link = NodeLink(kind: .sheet, target: "sub")
+    let bytes = try JSONEncoder().encode(Worksheet(title: "Lap", nodes: [picture, link]))
+    let sheet = try store.uploadSheet(bytes, named: "lap.thnode", in: ["project"], user: owner, unlocks: [])
+    try Data("előnézet".utf8).write(to: root.appendingPathComponent("project/.lap.preview.svg"))
+    let moved = try #require(try store.manage(sheet, operation: DocumentAction(scope: "sheet", action: "move", value: "project/sub"), user: owner, unlocks: []))
+    #expect(moved.parts == ["project", "sub"] && moved.sheet == "lap")
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/sub/lap.thnode").path))
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/sub/.lap.preview.svg").path))
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("project/lap.thnode").path))
+    let loaded = try store.load(moved, user: owner)
+    // A kép a régi mappából (a projekt gyökeréből), a relatív laplink az új helyről mutat ugyanoda.
+    #expect(loaded.nodes.first { $0.id == "kep" }?.file?.source == "")
+    #expect(loaded.nodes.first { $0.id == "link" }?.link?.target == ".")
+    #expect(store.renamedAddress(["project", "lap"]) == ["project", "sub", "lap"])
+    // A főlap nem helyezhető át; a projekten kívülre sem; vissza a gyökérbe igen, és a gyökér főlapja marad.
+    let main = try store.sheetPath(["project"])
+    #expect(throws: Abort.self) { try store.manage(main, operation: DocumentAction(scope: "sheet", action: "move", value: "project/sub"), user: owner, unlocks: []) }
+    _ = try store.open(try WorksheetPath(["masik"]), user: owner)
+    let second = try store.uploadSheet(bytes, named: "lap.thnode", in: ["project", "sub"], user: owner, unlocks: [])
+    #expect(throws: Abort.self) { try store.manage(second, operation: DocumentAction(scope: "sheet", action: "move", value: "masik"), user: owner, unlocks: []) }
+    let back = try #require(try store.manage(second, operation: DocumentAction(scope: "sheet", action: "move", value: "project"), user: owner, unlocks: []))
+    #expect(second.sheet == "lap-2" && back.parts == ["project"] && back.sheet == "lap-2" && !back.isMain)
+    #expect(try store.sheetPath(["project"]).sheet == main.sheet)
+    #expect(try store.projectFolders("project", user: owner, unlocks: []).map(\.path.url) == ["project", "project/sub"])
 }
 
 @Test func legacyWorksheetsOpenInCurrentSchema() throws {

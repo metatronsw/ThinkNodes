@@ -5,7 +5,7 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
-const {anchorBox, edgeEndpoint, edgeGeometry, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc} = await import("../../Public/geometry.js");
+const {anchorBox, edgeEndpoint, edgeGeometry, placedBox, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc} = await import("../../Public/geometry.js");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
 const box = (id, x, y, extra = {}) => ({id, type: "box", text: id, shape: "rectangle", fill: 2, textCol: 1, fontSz: 16, align: "center",
@@ -37,6 +37,9 @@ const setups = {
   "horgony ismert hely nélkül (a doboz széle)": {nodes: row, edges: [wire("e1", "a", "b", {target: {node: "b", anchor: "#nincs"}})], anchors: {}},
   "horgonyos vonal és visszafelé menő párja": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", anchor: "#gomb"}}), wire("e2", "b", "a")],
     anchors: {b: {"#gomb": [.5, .5, .2, .2]}}},
+  // Szabad helyre (SHIFT) kötött vég: pontnyi ál-doboz a dobozon belül, a hely arány a doboz méretéhez.
+  "szabad hely a célvégen": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", at: [.25, .75]}})]},
+  "szabad hely mindkét végen, oda-vissza párral": {nodes: row, edges: [wire("e1", "a", "b", {srcAt: [.9, .1], target: {node: "b", at: [.1, .9]}}), wire("e2", "b", "a")]},
   "konténer és belső doboza (nincs eltolás)": {nodes: [box("a", 0, 0, {w: 600, h: 400, container: true}), box("b", 120, 60, {parent: "a"})],
     edges: [wire("e1", "a", "b"), wire("e2", "b", "a")]},
 };
@@ -54,8 +57,8 @@ function paths({nodes: stored, edges: storedEdges, anchors = {}}) {
       return ratios ? anchorBox(node, {x: node.position.x - node.width / 2 + ratios[0] * node.width, y: node.position.y - node.height / 2 + ratios[1] * node.height,
         width: ratios[2] * node.width, height: ratios[3] * node.height}) : node;
     };
-    const anchored = !!((edge.sourceAnchor && source) || (edge.target.anchor && target));
-    const ends = {[edge.source]: placed(source, edge.sourceAnchor), [edge.target.node]: placed(target, edge.target.anchor)};
+    const anchored = !!(((edge.sourceAnchor || edge.sourceAt) && source) || ((edge.target.anchor || edge.target.at) && target));
+    const ends = {[edge.source]: placedBox(placed(source, edge.sourceAnchor), edge.sourceAt), [edge.target.node]: placedBox(placed(target, edge.target.anchor), edge.target.at)};
     const geometry = edgeGeometry(edge, id => ends[id], nested, anchored ? 0 : reverseWidth(edge, routes));
     const paint = edgePaint(edge);
     assert.equal(taperedArc(geometry, paint), null, "ívelt (kúpos) vonal nincs az esetek között");
@@ -80,6 +83,7 @@ if (process.argv.includes("--write")) {
   // A horgony a vonal végpontjában is megjelenik, és az ál-doboz a dobozon belül marad.
   assert.deepStrictEqual(edgeEndpoint({source: "a", sourceAnchor: "#x", target: {node: "b", anchor: "#y"}}, "source"), {node: "a", point: undefined, anchor: "#x"});
   assert.equal(edgeEndpoint({source: "a", target: {node: "b", anchor: "#y"}}, "target").anchor, "#y");
+  assert.deepStrictEqual(edgeEndpoint({source: "a", sourceAt: [.2, .3], target: {node: "b"}}, "source").at, [.2, .3]);
   const node = {id: "n", type: "preview", shape: "rectangle", position: {x: 100, y: 50}, width: 200, height: 100};
   assert.deepStrictEqual(anchorBox(node, {x: 10, y: 10, width: 40, height: 20}), {id: "n", type: "box", shape: "rectangle", position: {x: 30, y: 20}, width: 40, height: 20});
   const below = anchorBox(node, {x: 50, y: 400, width: 40, height: 20});

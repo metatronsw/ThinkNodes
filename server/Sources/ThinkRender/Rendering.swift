@@ -1872,7 +1872,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         var sourceNode = edge.source.flatMap { nodes[$0] }
         var targetNode = edge.target.node.flatMap { nodes[$0] }
         // Horgonyos vonalnál az oda-vissza pár eltolása nem kell (geometry.js / editor.js wireGeometry).
-        let anchored = (edge.sourceAnchor != nil && sourceNode != nil) || (edge.target.anchor != nil && targetNode != nil)
+        let anchored = ((edge.sourceAnchor != nil || edge.sourceAt != nil) && sourceNode != nil)
+            || ((edge.target.anchor != nil || edge.target.at != nil) && targetNode != nil)
         if !anchored, let from = sourceNode, let to = targetNode, from.id != to.id, let partner = routes[to.id + ">" + from.id],
            !dataLinks.contains(edge.id), !isInside(to, from), !isInside(from, to) {
             let across = to.position.x - from.position.x, down = to.position.y - from.position.y
@@ -1891,6 +1892,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         let nesting = (sourceNode, targetNode)
         if let anchor = edge.sourceAnchor, let node = sourceNode { sourceNode = anchorBox(node, ratios: anchors[node.id]?[anchor]) }
         if let anchor = edge.target.anchor, let node = targetNode { targetNode = anchorBox(node, ratios: anchors[node.id]?[anchor]) }
+        // Szabad helyre (SHIFT) kötött vég: egy pontnyi ál-doboz a dobozon belül.
+        if let at = edge.sourceAt, let node = sourceNode { sourceNode = anchorBox(node, ratios: [at[0], at[1], 0, 0]) }
+        if let at = edge.target.at, let node = targetNode { targetNode = anchorBox(node, ratios: [at[0], at[1], 0, 0]) }
         guard let source = sourceNode?.position ?? edge.sourcePoint,
               let target = targetNode?.position ?? edge.target.point else { return nil }
         let command: String
@@ -2037,8 +2041,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(motion.dot)</g>"
         }
         // Vonalak rétege (editor.js wireLayers): minden vonal minden doboz fölött fut, a Kiemelt objektumok alatt;
-        // a data-connection (táblázat ↔ grafikon adatvonal) mindig minden objektum mögött van.
-        let wireLayer = dataLinks.contains(edge.id) ? 0 : freeWireLayer
+        // a data-connection (táblázat ↔ grafikon adatvonal) és a szabad végű vonal (legalább az egyik vége a vásznon áll)
+        // mindig minden objektum mögött van.
+        let freeEnded = edge.source == nil || edge.target.node == nil
+        let wireLayer = dataLinks.contains(edge.id) || freeEnded ? 0 : freeWireLayer
         guard let label else { return (wireLayer, wirePath()) }
         let samples: [Point]
         if !corners.isEmpty {
@@ -2280,7 +2286,10 @@ package func worksheetMarkdown(_ worksheet: Worksheet) -> String {
         let names = Dictionary(uniqueKeysWithValues: worksheet.nodes.map { ($0.id, inline($0.name)) })
         func endpoint(_ endpoint: ConnectionTarget) -> String {
             // Horgonyos vég (élő .web doboz eleme): a doboz neve után a választó.
-            if let id = endpoint.node, let name = names[id] { return endpoint.anchor.map { name + " › `" + $0.replacingOccurrences(of: "`", with: "'") + "`" } ?? name }
+            if let id = endpoint.node, let name = names[id] {
+                if let at = endpoint.at { return name + " › " + at.map { String(Int(($0 * 100).rounded())) + "%" }.joined(separator: " · ") }
+                return endpoint.anchor.map { name + " › `" + $0.replacingOccurrences(of: "`", with: "'") + "`" } ?? name
+            }
             return endpoint.point.map { "(\(number($0.x)), \(number($0.y)))" } ?? ""
         }
         for edge in worksheet.edges {

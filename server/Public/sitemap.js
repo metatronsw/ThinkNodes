@@ -4,6 +4,9 @@
 import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
 import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js";
+import {importPackage, isPackageZip} from "./package.js";
+import {moveSheet} from "./sheet-move.js";
+import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
 
 let main = document.querySelector("#sitemap");
 
@@ -29,6 +32,9 @@ function mountView(source = main) {
   if (background && next) background.setAttribute("fill", next.getAttribute("fill"));
 }
 mountView();
+// Csak szkripttel működő gombok (pl. Mappa feltöltése): a szerver rejtve küldi őket.
+const revealScripted = () => { for (const element of main.querySelectorAll("[data-needs-script][hidden]")) element.hidden = false; };
+revealScripted();
 
 // A Log sorainál a szerző nevének színe (a Log oldalán is szkript teszi rá: a stílus-attribútum tiltott).
 function paintPeople() { for (const name of main.querySelectorAll(".track-person-name[data-color]")) name.style.color = name.dataset.color; }
@@ -153,6 +159,7 @@ function adopt(page) {
   const editors = main.querySelector("[data-editor-manager]");
   if (editors && editorsOpen) editors.open = true;
   mountView(next);
+  revealScripted();
   paintPeople();
   const area = main.querySelector("[data-sitemap-chat] textarea");
   if (area && draft?.text && !area.value) area.value = draft.text;
@@ -230,6 +237,7 @@ async function openFolder(address, push) {
     main.replaceWith(next);
     main = next;
     mountView();
+    revealScripted();
     paintPeople();
     mountChat();
     const header = document.querySelector(".site-header"), nextHeader = page.querySelector(".site-header");
@@ -369,6 +377,47 @@ async function uploadFiles(form, files) {
     if (status?.isConnected) status.textContent = "";
   }
 }
+// Teljes mappa feltöltése (folder-upload.js) a lap mappájába: ráejtve (a mappa bejegyzése) vagy a „Mappa feltöltése”
+// gombbal (beolvasott mappa). Weboldalt tartalmazó mappánál a felhasználó választ: weboldalként (.web) vagy fájlokként
+// (új almappa). Utána a lap részei helyben frissülnek.
+async function uploadFolders(form, sources) {
+  if (uploading || !sources.length) return;
+  uploading = true;
+  const status = form.querySelector(".file-upload-status"), buttons = form.querySelectorAll("button");
+  for (const button of buttons) button.disabled = true;
+  const failed = [];
+  let changed = false;
+  try {
+    for (const source of sources) {
+      try {
+        if (status) status.textContent = "Mappa beolvasása: " + source.name;
+        const folder = source.isDirectory ? await readFolder(source) : source;
+        const result = await uploadFolder(folder, {folder: form.dataset.folder, csrf: main.dataset.csrf,
+          progress: (done, total, name) => { if (status) status.textContent = "Feltöltés: " + folder.name + " – " + done + " / " + total + (name ? " – " + name : ""); }});
+        if (!result) continue;
+        changed = true;
+        failed.push(...(result.failed ?? []).map(line => folder.name + "/" + line));
+      } catch (error) { failed.push(source.name + ": " + error.message); }
+    }
+    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.slice(0, 30).join("\n") + (failed.length > 30 ? "\n… és még " + (failed.length - 30) : ""));
+    if (changed) { const current = await fetchPage(); if (!adopt(current.page)) location.reload(); }
+  } finally {
+    uploading = false;
+    for (const button of buttons) if (button.isConnected) button.disabled = false;
+    if (status?.isConnected) status.textContent = "";
+  }
+}
+document.addEventListener("click", async event => {
+  const opener = event.target.closest?.(".folder-upload-open");
+  const form = opener?.closest("[data-file-upload]");
+  if (!form || !main.contains(form)) return;
+  event.preventDefault();
+  try {
+    const folder = await pickFolder();
+    if (folder) await uploadFolders(form, [folder]);
+  } catch (error) { alert(error.message); }
+});
+
 // Ráhúzás az oldaltérkép bármely részére: szerkesztőnél a lap mappájába töltődik fel (a Fájlok szekció kiemelve); akinek
 // nincs joga (vendég, nem tag, zárolt lap – a szerver adja az okot: `data-upload-denied`), az a Fájlok szekcióban kap
 // üzenetet. Mindkét esetben a böngésző nem nyitja meg magát a fájlt.
@@ -396,12 +445,117 @@ document.addEventListener("dragleave", event => {
   const section = main.querySelector("[data-sitemap-files]");
   if (section && !main.contains(event.relatedTarget)) section.classList.remove("is-drop-target");
 });
-document.addEventListener("drop", event => {
+document.addEventListener("drop", async event => {
   if (!dragsFiles(event)) return;
   event.preventDefault();
   const section = main.querySelector("[data-sitemap-files]"), form = main.querySelector("[data-file-upload]");
   section?.classList.remove("is-drop-target");
-  if (!event.dataTransfer.files.length || !section) return;
-  if (form) uploadFiles(form, event.dataTransfer.files);
-  else showUploadDenied(section);
+  // A ráejtett mappák (szinkron kell kiolvasni őket) a Fájlok közé kerülnek, weboldalnál a felhasználó választ.
+  const {folders, files: dropped} = droppedItems(event.dataTransfer);
+  if (folders.length) { if (form) await uploadFolders(form, folders); else if (section) showUploadDenied(section); }
+  if (!dropped.length) return;
+  // Munkalapfájl (.thnode) és projektcsomag (.zip) – akinek van joga lapot létrehozni (a „Lap feltöltése” gomb
+  // látszik) – lapként kerül a mappába; minden más fájl a Fájlok közé.
+  const opener = main.querySelector(".sheet-upload-open"), sheets = [], rest = [];
+  for (const file of dropped) {
+    if (opener && (isSheetFile(file) || (isZipFile(file) && await isPackageZip(file)))) sheets.push(file); else rest.push(file);
+  }
+  if (rest.length) { if (form) await uploadFiles(form, rest); else if (section) showUploadDenied(section); }
+  if (sheets.length) await uploadSheets(opener.dataset.folder, sheets);
+});
+
+// Lap feltöltése (Server.swift: „Lap feltöltése” a lapfa alatt): .thnode → új lap ebbe a mappába (/api/sheet-upload,
+// a név a fájlnévből, foglaltnál sorszámmal); .zip projektcsomag → a meglévő „Importálás allapként” ablak, ide.
+// Szkript nélkül a gomb lenyíló űrlap (csak .thnode).
+const isSheetFile = file => /\.thnode$/i.test(file.name);
+const isZipFile = file => /\.zip$/i.test(file.name);
+let sheetUploading = false;
+async function uploadSheets(folder, files) {
+  if (sheetUploading || !files.length) return;
+  sheetUploading = true;
+  const failed = [];
+  let placed = null;
+  try {
+    for (const file of files) {
+      try {
+        if (isZipFile(file)) {
+          if (await importPackage(file, {target: folder, csrf: main.dataset.csrf ?? ""})) placed ??= {};
+          continue;
+        }
+        const response = await fetch("/api/sheet-upload/" + folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
+          headers: {"X-CSRF-Token": main.dataset.csrf ?? "", "Content-Type": "application/octet-stream"}, body: file});
+        const reply = await response.json().catch(() => ({}));
+        if (!response.ok) throw Error(reply.reason || "sikertelen");
+        placed = reply;
+      } catch (error) { failed.push(file.name + ": " + error.message); }
+    }
+    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.join("\n"));
+    // Az utolsó feltöltött lap látszik a megtekintőben; csomag után a mappa frissül.
+    if (placed?.sheet) { location.assign("/" + folder + "?sheet=" + encodeURIComponent(placed.sheet)); return; }
+    if (placed) { const current = await fetchPage(); if (!adopt(current.page)) location.reload(); }
+  } finally { sheetUploading = false; }
+}
+document.addEventListener("click", event => {
+  const opener = event.target.closest?.(".sheet-upload-open");
+  if (!opener || !main.contains(opener)) return;
+  event.preventDefault();
+  const input = document.createElement("input");
+  Object.assign(input, {type: "file", multiple: true, accept: ".thnode,.zip", hidden: true});
+  input.addEventListener("change", () => { uploadSheets(opener.dataset.folder, [...input.files]); input.remove(); });
+  input.addEventListener("cancel", () => input.remove());
+  document.body.append(input);
+  input.click();
+});
+
+// Lap áthelyezése áthúzással (sheet-move.js): a kezelhető, nem főlap kártya a vászon alatti lapsorra (a megnyitott
+// mappa), a Mappák fájának egy mappájára vagy a fejléc útvonalának egy mappájára (Fel gomb is) húzható. A célpont
+// kiemelődik; a lap saját mappája nem célpont. Szkript nélkül nincs húzás (a kártya helyi menüjében sincs áthelyezés).
+const sheetType = "application/x-thinknodes-sheet";
+let draggedSheet = null;
+const crumbFolder = link => {
+  if (link.origin !== location.origin) return null;
+  const folder = link.pathname.slice(1).replace(/\/$/, "");
+  return folder && folder.split("/")[0] === draggedSheet?.path.split("/")[0] ? folder : null;
+};
+function sheetDropTarget(event) {
+  if (!draggedSheet) return null;
+  const crumb = event.target.closest?.(".site-header a.crumb, .site-header a.nav-up");
+  const holder = crumb ?? event.target.closest?.("#sitemap [data-drop-folder]");
+  const folder = crumb ? crumbFolder(crumb) : holder?.dataset.dropFolder;
+  return holder && folder && folder !== draggedSheet.folder ? {holder, folder} : null;
+}
+let highlighted = null;
+function highlight(element) {
+  if (highlighted === element) return;
+  highlighted?.classList.remove("is-sheet-drop-target");
+  highlighted = element;
+  element?.classList.add("is-sheet-drop-target");
+}
+document.addEventListener("dragstart", event => {
+  const card = cardOf(event);
+  if (!card || card.dataset.main !== "false" || card.dataset.manage !== "true") return;
+  const path = card.dataset.path;
+  draggedSheet = {path, folder: path.split("/").slice(0, -1).join("/"), title: card.dataset.title};
+  event.dataTransfer.setData(sheetType, path);
+  event.dataTransfer.effectAllowed = "move";
+  main.classList.add("is-moving-sheet");
+});
+document.addEventListener("dragover", event => {
+  const target = sheetDropTarget(event);
+  highlight(target?.holder ?? null);
+  if (!target) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+});
+document.addEventListener("drop", event => {
+  const target = sheetDropTarget(event);
+  if (!target) return;
+  event.preventDefault();
+  const sheet = draggedSheet;
+  moveSheet(sheet.path, target.folder, {csrf: main.dataset.csrf, title: sheet.title});
+});
+document.addEventListener("dragend", () => {
+  draggedSheet = null;
+  highlight(null);
+  main.classList.remove("is-moving-sheet");
 });

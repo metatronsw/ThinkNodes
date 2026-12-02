@@ -65,6 +65,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `perf.py` (+ `summary.py`) | régi Safari-forgatókönyvek nagy lapon (`p300`) | a régi forgatókönyvek elemazonosítói változnak |
 | `idle.mjs`, `trace-idle.mjs`, `layers.mjs` | fej nélküli Chromium: csak trend és nyomkövetés, abszolút szám nem | – |
 | `safari-idle.py`, `safari-url-idle.py` | WebDriver nélkül (csak ha a Safari elöl van) / tetszőleges címek | – |
+| `web-live-rest.mjs`, `safari-web-live-rest.py` | élő weboldal: a kijelöletlen ablak áll, a kijelölt és az interaktív fut; pásztázás és dobozhúzás alatt a kijelölt áll, vonalhúzás alatt fut; SHIFT-es vonalvég (szabad pont, oldalelem), visszavonás; a saját görgetősáv kijelölt dobozon látszik, húzásra és kattintásra görget, a doboz nem mozdul | változik a sáv (`.web-live-bars`), a `freeze` vagy a `__webProbe` felület |
 | `web-live-probe.mjs`, `safari-web-live.py` | élő weboldal a vásznon – **működési** ellenőrzés (nem mérés) a `web-live` próbalapon: helykiosztás (3-as korlát, elalvás), interaktív állapot, húzás, horgonyos vonalak, elemválasztás, kliensoldali előnézet és pillanatkép, export, CSP | változik a `__webProbe` felület, a `.web-live` csomagoló vagy a próbalap (`make-data.mjs webLive`) |
 | `web-live-bench.mjs` | élő weboldalak rövid mérése: üresjárati CPU, pásztázás és rétegszám 0 / 1 / 3 futó ablakkal (`tnPerf.webLimit`) | változik a `webLimit` kapcsoló vagy a `__webProbe.awake` |
 | `chrome-offline.mjs` (`TN_RETURN=1`, `TN_SEQ=1`), `safari-offline.py` | kapcsolatvesztés: DOM-változások, képbetöltések, kérések a szerver leállítása alatt és visszatérése után (a szervert kívülről kell leállítani / elindítani) | a jelenlévők sávjának osztályai (`.participants`, `.connection-lost`) változnak |
@@ -160,6 +161,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `webLive` | `true` | `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
 | `webLimit` | `3` | az egyszerre futó élő weboldalak száma (0–8); méréshez. |
 | `webFreeze` | `true` | `false`: az élő weboldalak a szerkesztő mozdulatai alatt sem állnak meg (régi). |
+| `webRest` | `true` | `false`: minden élő weboldal fut, és csak a szerkesztő mozdulatai alatt áll meg (`webFreeze`). Alapból csak a kijelölt és az interaktív ablak fut, a többi áll (animáció, képkocka-visszahívás, videó, hang); a kijelölt csak a vászon görgetése (pásztázás, kerekes nagyítás) és az objektummozgatás (lenyomás a dobozon, húzás, klónozás, méretezés) alatt áll, vonalhúzás és téglalapos kijelölés közben fut. |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-live-probe.mjs`). |
 
 A régi, egy vászon-SVG-s rajzoló és a hozzá tartozó kapcsolók 2026-12-01-én megszűntek (nem kapcsolhatók vissza).

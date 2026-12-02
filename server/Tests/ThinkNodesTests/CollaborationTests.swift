@@ -480,23 +480,23 @@ import VaporTesting
 
 /// Az élő weboldalak átmeneti keretei (docs/web-elo-ablak-plan.md 5.6, 5.9): alak, és hogy ki küldheti.
 @Test func liveWebFramesAreValidatedAndRestricted() throws {
-    let preview = try #require(WebLiveFrame(#"{"webPreview":"/demo/web/prezi/","version":"1764600000000","extra":"x"}"#))
+    let preview = try #require(WebLiveFrame(#"{"webPreview":"/demo/prezi.web/","version":"1764600000000","extra":"x"}"#))
     #expect(preview.kind == .preview && !preview.message.contains("extra"))
     #expect(preview.allowed(viewing: false, presenter: false) && !preview.allowed(viewing: true, presenter: true))
-    #expect(WebLiveFrame(#"{"webPreview":"/demo/web/prezi/","version":"abc"}"#) == nil)
-    #expect(WebLiveFrame(#"{"webPreview":"https://example.com/web/x/","version":"1"}"#) == nil)
+    #expect(WebLiveFrame(#"{"webPreview":"/demo/prezi.web/","version":"abc"}"#) == nil)
+    #expect(WebLiveFrame(#"{"webPreview":"https://example.com/x.web/","version":"1"}"#) == nil)
     #expect(WebLiveFrame(#"{"webPreview":"/demo/prezi/","version":"1"}"#) == nil)
-    #expect(WebLiveFrame(#"{"webPreview":"/demo/../web/prezi/","version":"1"}"#) == nil)
+    #expect(WebLiveFrame(#"{"webPreview":"/demo/../prezi.web/","version":"1"}"#) == nil)
     // Navigáció: csak az előadótól; érvénytelen útvonal és görgetés eldobva.
-    let navigation = try #require(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/web/prezi/masik.html","scroll":[0,420]}"#))
+    let navigation = try #require(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/masik.html","scroll":[0,420]}"#))
     #expect(navigation.kind == .navigation)
     #expect(navigation.allowed(viewing: false, presenter: true) && navigation.allowed(viewing: true, presenter: true))
     #expect(!navigation.allowed(viewing: false, presenter: false))
     #expect(WebLiveFrame(#"{"webNav":"doboz1","scroll":[0,10]}"#) != nil)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"https://example.com/","scroll":[0,0]}"#) == nil)
-    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"//example.com/web/x","scroll":[0,0]}"#) == nil)
-    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/web/prezi/../../titok","scroll":[0,0]}"#) == nil)
-    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/web/prezi/","scroll":[0,200000]}"#) == nil)
-    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/web/prezi/","scroll":[0]}"#) == nil)
+    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"//example.com/x.web","scroll":[0,0]}"#) == nil)
+    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/../../titok","scroll":[0,0]}"#) == nil)
+    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/","scroll":[0,200000]}"#) == nil)
+    #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/","scroll":[0]}"#) == nil)
     #expect(WebLiveFrame(#"{"scroll":true,"node":"n","x":1,"y":2}"#) == nil)
 }

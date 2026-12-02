@@ -23,9 +23,10 @@ export function rebaseWorksheet(base, local, remote) {
       edge.source = edited.source;
       edge.sourcePoint = edited.sourcePoint;
     }
-    // A forrásvég horgonya (élő .web doboz eleme) a forrással együtt változik.
-    if (before.source !== edited.source || before.sourceAnchor !== edited.sourceAnchor) {
+    // A forrásvég horgonya (élő .web doboz eleme) és szabad helye (SHIFT) a forrással együtt változik.
+    if (before.source !== edited.source || before.sourceAnchor !== edited.sourceAnchor || !equal(before.sourceAt, edited.sourceAt)) {
       if (edited.sourceAnchor && edge.source) edge.sourceAnchor = edited.sourceAnchor; else delete edge.sourceAnchor;
+      if (edited.sourceAt && edge.source && !edge.sourceAnchor) edge.sourceAt = edited.sourceAt; else delete edge.sourceAt;
     }
     if (!equal(before.target, edited.target)) edge.target = edited.target;
     return edge;
@@ -51,9 +52,11 @@ export function rebaseWorksheet(base, local, remote) {
       edge.sourcePoint = lastKnown.get(edge.source).position;
       delete edge.source;
     }
-    if (!edge.source) delete edge.sourceAnchor;
-    // Ugyanarra a dobozra több vonal is mehet, ha más elemhez (horgonyhoz) kötött – ezek nem ismétlődő útvonalak.
-    const pair = edge.source && edge.target.node ? JSON.stringify([edge.source, edge.sourceAnchor ?? null, edge.target.node, edge.target.anchor ?? null]) : null;
+    if (!edge.source) { delete edge.sourceAnchor; delete edge.sourceAt; }
+    // Ugyanarra a dobozra több vonal is mehet, ha más elemhez (horgonyhoz) vagy más szabad helyre kötött – ezek nem
+    // ismétlődő útvonalak.
+    const pair = edge.source && edge.target.node ? JSON.stringify([edge.source, edge.sourceAnchor ?? null, edge.sourceAt ?? null,
+      edge.target.node, edge.target.anchor ?? null, edge.target.at ?? null]) : null;
     if (edge.target.node && (!present.has(edge.target.node) || edge.target.node === edge.source || pairs.has(pair))) {
       edge.target = {point: lastKnown.get(edge.target.node).position};
     } else if (pair) pairs.add(pair);

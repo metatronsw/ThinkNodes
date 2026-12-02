@@ -3,7 +3,34 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Szerkesztő – visszajelzések ellenőrzése, finomhangolás (`javitasok-1.13` ág, 2026-12-02)
++ Szabad végű nyíl a dobozok mögött: szemmel ellenőrizni valódi lapokon (konténer belsejébe húzott szabad nyíl: a konténer háttere eltakarja – ha zavaró, a nyíl a tartalmazó konténer fölé kerüljön).
++ Kizoomolás: a legkisebb nagyítás (a lap oldalanként a képernyő negyede, kis lapon 25%) elég-e; ha kevés, nyolcad.
++ Alsó gombsorok: minden témában világos / sötét módban szemmel (6 px a szélektől, a szélső gombok sarka ép); a LiquidGlass jelenlévő-sora most ugyanazt az üvegpanelt kapta, mint az eszköztár – tetszik-e.
++ Előadás gomb: a vetítővászon ikon megfelel-e (eszköztár, előadásválasztó „Felkérés…”, „Vissza az előadáshoz”).
++ Kizoomolt kijelölés: 50% alatt a fogók és a találati sávok zsugorodnak, a dobozhoz kötött vonalvég csak kijelölt vonalon fogható; jó-e a határ (50%) és kényelmes-e kötött véget áthúzni kizoomolva.
++ Oldaltérkép Tulajdonságok menü (vászon alatt jobbra, felfelé nyílik, alul a Letöltés): szemmel, kezelőként és névtelen látogatóként, mobilon is (a 340 px-es ablak elfér-e).
++ .web oldalak új címe (`/projekt/mappa/név.web/`, a régi `/projekt/web/név/` megszűnt, átirányítás nélkül): az éles szerveren a frissítés után a webdobozok, az élő nézet, az előnézeti képek és az oldaltérkép linkjei; kívül megosztott régi `/web/` linkek nem működnek tovább.
++ Lap feltöltése (oldaltérkép fa nézet, „Lap feltöltése” gomb vagy ráejtés): `.thnode` és csomag-zip, kezelőként; több fájl egyszerre, hibás / nem lap fájl üzenete, mobilon a gomb.
++ Lap áthelyezése (oldaltérkép): kártya áthúzása a vászon alatti lapsorra, a Mappák fájára és a fejléc útvonalára, a „Visszavonás” üzenet, a kártya helyi menüjének „Áthelyezés…” ablaka; mobilon / iPaden a húzás helyett a menü; a lapra mutató linkek és a régi cím átirányítása.
++ .web előnézet saját kép nélkül: valódi weboldal-csomagokkal (preview* / screen* név, `assets/` / `images/` mappa, logó és ikon kimarad) jó képet választ-e; próbamappa: `panteszt/elonezet-proba.web`.
++ Élő weboldal görgetősávja és nyugalmi megállítása: kijelölt élő dobozon a jobb szélen / alul saját sáv (húzás, kattintás), csak a kijelölt és az interaktív ablak fut (animáció, videó, hang), a többi áll – Safariban szemmel, valódi oldalakkal; kell-e a sáv kijelöletlen dobozon is.
++ Mappa feltöltése: valódi mappákkal Chrome-ban és Safariban (ráejtés az oldaltérképre és a vászonra, „Mappa feltöltése” gomb mindkét helyen; weboldalas mappánál a kérdés; nagy, sok fájlos mappa haladásjelzése); a Chrome-próba a CDP-vel szimulált ejtéssel ment.
+- Mappa feltöltése: Safariban a ráejtett mappa (`webkitGetAsEntry`) és a mappaválasztó (`webkitdirectory`) automatikus próbája hiányzik.
+* Mappa feltöltése: a fájlokként feltöltött mappa a megnyitott mappába kerül; kell-e a Mappák fájának egy mappájára ejtve oda tölteni (mint a lap áthelyezésénél)?
+- Safari-próba: `Tests/Perf/safari-web-live-rest.py` – 2026-12-02-én a Safari ablaka nem került előtérbe (nem volt felhasználói aktivitás), ezért nem futott le; ébren lévő kijelzővel újra.
+- `web-live-probe.mjs` „rejtett iframe” tétele hibás (az átlátszó, vászon alatti iframe 1 képkocka / mp-et fut ~60 helyett) – a híd nem érinti (a rejtett iframe-ek nem kapnak kézfogást); ébren lévő kijelzővel újra, és ha marad, kivizsgálni.
+- Élő weboldal nyugalmi megállítása: a `setInterval` / `setTimeout` alapú és az `element.animate()`-tel később indított animációk nem állnak meg; ha zavaró, a híd ezeket is fogja.
+- Húzás indulása az élő weboldal új futási szabálya után (`chrome-dragdelay.mjs`, kijelölt, animált élő dobozzal): mérés, előtte szólni.
++ Fejléc új sorrendje (Admin · felhasználó · Kijelentkezés): valódi, bejelentkezett adminnal szemmel, széles és mobil (két soros) nézetben is – mobilon az Admin marad az első sor jobb szélén.
++ SHIFT-es vonalvég: valódi lapokon, Chrome-ban és Safariban szemmel (élő webdobozon az elem kiemelése és kötése, szabad pont sima és raszterképes dobozon, a panel „Rögzített pont” sora, leválasztás); jó-e, hogy a SHIFT-et húzás közben is le lehet nyomni.
++ Futási szabály: a kijelölt élő doboz pásztázás és dobozmozgatás alatt áll, vonalhúzás közben fut – Safariban szemmel; a „görgetés” itt a vászon pásztázása / nagyítása, nem az oldal görgetése.
+- Az `utmutato.html` fejléce szerint a `tools/generate-guide.py` állítja elő a `docs/hotkeys.json`-ból, de a szkript nincs meg; a SHIFT-es vonalvég sorai kézzel kerültek be (2026-12-02) – a generátort pótolni vagy a megjegyzést javítani.
+- `safari-web-live-rest.py`: a 2026-12-02-i új tételek (pásztázás / húzás alatti állás, SHIFT-es vonalvég) a Chrome-próbában vannak, a Safari-párban még nincsenek.
+- Kizoomolt kijelölés: 45% körül a doboz szélénél a vonal találati sávja (a doboz fölött fut) még elviszi a kattintást a doboz elől; ha zavar, a találati sáv vége ne nyúljon a dobozba.
+
 # Oldaltérkép
+* Teljes mappa áthelyezése (a mappa főlapjának kártyáját húzva vagy menüből) és lap áthelyezése másik projektbe: a lapáthelyezés ezeket most nem tudja – kell-e.
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
 - 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve.
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.

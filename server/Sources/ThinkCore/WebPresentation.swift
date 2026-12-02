@@ -53,9 +53,9 @@ package struct WebPresentationRequest: Sendable {
 
     package static func matches(_ raw: String) -> Bool {
         let parts = raw.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count > 3, parts.first?.isEmpty == true,
+        guard parts.count > 2, parts.first?.isEmpty == true,
               let project = parts[1].removingPercentEncoding, (try? WorksheetPath([project])) != nil else { return false }
-        return parts.dropFirst(2).dropLast().contains { $0.removingPercentEncoding == "web" }
+        return parts.dropFirst(2).contains { Self.isWebSegment($0.removingPercentEncoding) }
     }
 
     package static func candidates(_ raw: String) throws -> [Self] {
@@ -68,13 +68,14 @@ package struct WebPresentationRequest: Sendable {
             return value
         }
         guard decoded.count <= 64 else { throw Abort(.notFound) }
-        return decoded.indices.dropFirst().dropLast().compactMap { index in
-            guard decoded[index] == "web",
+        // A .web mappa szegmense (`név.web`) előtt a projekt és a mappák, utána a prezentáció fájlja.
+        return decoded.indices.dropFirst().compactMap { index in
+            guard Self.isWebSegment(decoded[index]),
                   let path = try? WorksheetPath(Array(decoded[..<index])),
                   let project = path.parts.first,
-                  let reference = try? WebPresentationReference((Array(path.parts.dropFirst()) + [decoded[index + 1] + ".web"]).joined(separator: "/"))
+                  let reference = try? WebPresentationReference((Array(path.parts.dropFirst()) + [decoded[index]]).joined(separator: "/"))
             else { return nil }
-            let asset = Array(decoded.dropFirst(index + 2))
+            let asset = Array(decoded.dropFirst(index + 1))
             guard asset.first == "_tn-assets" else {
                 return Self(project: project, reference: reference, asset: asset, trailingSlash: trailingSlash)
             }
@@ -98,6 +99,12 @@ package struct WebPresentationRequest: Sendable {
     }
 
     package static func encodeAsset(_ value: String) -> String { encodeWebAsset(value) }
+
+    /// A .web mappa címszegmense: `név.web` (a név legalább egy karakter).
+    private static func isWebSegment(_ value: String?) -> Bool {
+        guard let value, value.count > 4 else { return false }
+        return value.lowercased().hasSuffix(".web")
+    }
 
     private static func validAssetSegment(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 255 && !value.hasPrefix(".") &&
@@ -451,14 +458,24 @@ package enum WebArchive {
 /// .web előnézet. Keresési sorrend (`find`):
 /// 1. saját, Chromiummal generált kép a .web mappa mellett, mindig csak egy: `.név.web.tn-preview.webp` (tartalék: `.jpg`)
 ///    (generálás bekapcsolva: más aránynál felülíródik; kikapcsolva: a meglévő kép vágódik);
-/// 2. a mappa gyökerében preview / screen / screenshot / thumbnail / thumb / site / cover / og-image / social nevű kép;
-/// 3. bármely kép a mappában (először a gyökérben);
+/// 2. preview / screen / screenshot / thumbnail / thumb / site / cover / og-image / social / poster nevű vagy így kezdődő
+///    raszterkép (png, jpg, webp, avif, gif – svg nem): előbb a pontos név, aztán a névkezdet (`preview-desktop.png`,
+///    `Screenshot 2024….png`); előbb a mappa gyökerében, aztán a szokásos képmappákban (`images/`, `img/`, `assets/`,
+///    `screenshots/`, `static/`, `public/`, legfeljebb két szint mélyen);
+/// 3. bármely kép a mappában (először a gyökérben), a 10 KB alattiak és a favicon / icon / logo / sprite nevűek nélkül;
 /// 4. nil: a szerver helyettes „nincs elérhető előnézet” SVG-t ad.
 package enum WebScreenshot {
     static let width = 1280
     static let marker = ".tn-preview"
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"]
     static let previewNames = ["preview", "screen", "screenshot", "thumbnail", "thumb", "site", "cover", "og-image", "social", "poster"]
+    /// A névvel keresett előnézet csak raszterkép lehet (az svg jellemzően logó vagy ikon).
+    static let rasterExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "gif", "avif"]
+    /// A szokásos képmappák (kisbetűvel), ahol a gyökér után a névvel keresett előnézet lehet.
+    static let imageFolders = ["images", "image", "img", "imgs", "assets", "screenshots", "screens", "static", "public", "media"]
+    /// A „bármely kép” tartalékból kimaradó képek: ennél kisebbek, illetve ilyen nevűek (ikon, logó).
+    static let minimumFallbackBytes = 10 * 1024
+    static let ignoredNames = ["favicon", "icon", "logo", "sprite", "apple-touch"]
 
     /// Előnézet mérete: a doboz mérete vászonegységben (= CSS-pixel a 0-s szinten), 8-as lépésekre kerekítve.
     package static func boxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? { webPreviewBoxSize(width: width, height: height) }
@@ -499,24 +516,59 @@ package enum WebScreenshot {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    private static func namedImage(in directory: URL) -> URL? {
-        let candidates = images(in: directory)
-        for name in previewNames {
-            if let match = candidates.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == name }) { return match }
+    /// Névvel keresett előnézet: a gyökérben, majd a képmappákban (két szint mélyen); helyenként előbb a pontos név
+    /// (a `previewNames` sorrendjében), aztán a névkezdet.
+    static func namedImage(in directory: URL) -> URL? {
+        for folder in [directory] + imageSubfolders(of: directory) {
+            let candidates = images(in: folder).filter { rasterExtensions.contains($0.pathExtension.lowercased()) && !ignored($0) }
+            let stems = candidates.map { $0.deletingPathExtension().lastPathComponent.lowercased() }
+            for name in previewNames {
+                if let index = stems.firstIndex(of: name) { return candidates[index] }
+            }
+            for name in previewNames {
+                if let index = stems.firstIndex(where: { $0.hasPrefix(name) }) { return candidates[index] }
+            }
         }
         return nil
     }
 
-    private static func anyImage(in directory: URL) -> URL? {
-        if let first = images(in: directory).first { return first }
-        guard let walker = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+    /// A képmappák a gyökér alatt és egy szinttel lejjebb (pl. `assets/img`), ábécérendben.
+    private static func imageSubfolders(of directory: URL) -> [URL] {
+        func folders(in parent: URL) -> [URL] {
+            ((try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: [.skipsHiddenFiles])) ?? [])
+                .filter { url in
+                    let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                    return info?.isDirectory == true && info?.isSymbolicLink != true && imageFolders.contains(url.lastPathComponent.lowercased())
+                }
+                .sorted { imageFolders.firstIndex(of: $0.lastPathComponent.lowercased())! < imageFolders.firstIndex(of: $1.lastPathComponent.lowercased())! }
+        }
+        let first = folders(in: directory)
+        return first + first.flatMap(folders)
+    }
+
+    /// Ikon, logó, sprite (a név bármely részén): előnézetnek nem jó.
+    private static func ignored(_ url: URL) -> Bool {
+        let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+        return ignoredNames.contains { stem.contains($0) }
+    }
+
+    /// Tartalék: bármely kép, az ikonok, logók és a túl kicsi képek nélkül.
+    static func anyImage(in directory: URL) -> URL? {
+        func usable(_ url: URL) -> Bool {
+            guard !ignored(url) else { return false }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            return size >= minimumFallbackBytes
+        }
+        if let first = images(in: directory).first(where: usable) { return first }
+        guard let walker = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return nil }
         var checked = 0
         for case let url as URL in walker {
             checked += 1
             if checked > 5_000 || walker.level > 4 { walker.skipDescendants() }
             if checked > 5_000 { return nil }
-            if imageExtensions.contains(url.pathExtension.lowercased()) && regularFile(url) { return url }
+            if imageExtensions.contains(url.pathExtension.lowercased()) && regularFile(url) && usable(url) { return url }
         }
         return nil
     }

@@ -189,11 +189,11 @@ import VaporTesting
         #expect(!(try await editor("proj/al", referer: "/proj/al?sheet=al")).contains("data-nav-back"))
         #expect(try await editor("proj/al", referer: "/edit/proj").contains("data-nav-back"))
         #expect(try await editor("proj/al", referer: "/proj").contains("data-nav-back"))
-        // Fejléc: a felhasználó gombja (jelvénnyel), Kijelentkezés felirattal, az Admin a szélén.
+        // Fejléc balról jobbra: Admin, a felhasználó gombja (jelvénnyel), a Kijelentkezés felirattal a jobb szélen.
         let home = try await get(browser, "/", headers: ["Cookie": session]).body.string
         let user = try #require(home.range(of: "account-link")), logout = try #require(home.range(of: "<span>Kijelentkezés</span>")),
             adminLink = try #require(home.range(of: "admin-link")), mode = try #require(home.range(of: "data-site-mode-picker"))
-        #expect(mode.lowerBound < user.lowerBound && user.lowerBound < logout.lowerBound && logout.lowerBound < adminLink.lowerBound)
+        #expect(mode.lowerBound < adminLink.lowerBound && adminLink.lowerBound < user.lowerBound && user.lowerBound < logout.lowerBound)
         #expect(home.contains("data-log-total hidden"))
     }
 }

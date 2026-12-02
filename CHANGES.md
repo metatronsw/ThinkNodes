@@ -1,5 +1,18 @@
 # Változások
 
+## 2026-12-02 – Visszajelzések: nyilak, élő weboldal, oldaltérkép, feltöltés (`javitasok-1.13` ág)
+
+- **Nyíl a doboz egy pontjára (SHIFT):** vonal húzásakor vagy vonalvég áthúzásakor SHIFT-tel a vég a dobozon belüli szabad helyhez kötődik (százalékos pont), élő webdobozon pedig a mutató alatti oldalelemhez – elem híján, vagy raszterképes webdobozon szintén szabad helyhez. SHIFT nélkül a doboz széle; **az Alt ehhez már nem kell**. Egy dobozpár között több vonal is lehet, ha más pontra futnak. A vonal paneljén a rögzített pont látszik és leválasztható.
+- **Élő weboldal: csak a kijelölt és az interaktív ablak fut,** a többi áll (animáció, videó, hang szünetel). A kijelölt csak a vászon görgetése és a dobozok mozgatása alatt áll meg, vonalhúzás közben fut. Kikapcsolható: `?tnPerf={"webRest":false}`.
+- **Saját görgetősáv a kijelölt élő dobozon** (jobb szélen / alul, nagyítástól független vastagsággal): húzva vagy kattintva görgeti az oldalt, a doboz nem mozdul.
+- **Mappa feltöltése:** az oldaltérképre vagy a vászonra ejtve, illetve a „Mappa feltöltése” gombbal; weboldalas mappánál választható, hogy weboldalként (`.web`) vagy fájlokként (lap nélküli almappa a szerkezettel) kerül fel.
+- **Oldaltérkép:** a lap kártyája áthúzható másik mappába, vagy a helyi menü „Áthelyezés…” pontjával; visszavonható, a linkek követik. Lapok feltöltése a fa nézetben („Lap feltöltése” gomb vagy ráejtés). A lap menüje „Tulajdonságok” néven a vászon alá, jobbra került.
+- **A .web oldalak címe a lemezen lévő útvonal lett** (`/projekt/mappa/név.web/`, eddig `/projekt/mappa/web/név/`); a régi címek nem működnek tovább. A `web` szó mappa- és lapnévként is szabad.
+- **.web előnézet saját kép híján:** a preview* / screen* nevű képet a képmappákban is keresi, az ikonok, logók és apró képek kimaradnak.
+- **Szerkesztő:** a szabad végű nyíl a dobozok mögé került; tovább lehet kizoomolni (a lap a képernyő negyedéig, kis lapon 25%-ig); erősen kizoomolva a fogók és a vonalak találati sávja kisebb, a dobozhoz kötött vonalvég csak kijelölt vonalon fogható.
+- **Fejléc:** balról jobbra Admin, a felhasználó, a Kijelentkezés a jobb szélen.
+- **Alsó gombsorok** minden témában egyformán 6 px-re a szélektől; az előadás gombjai vetítővászon ikont kaptak.
+
 ## 2026-12-01 – Pásztázás: háttérrács, élő weboldal, rács nélküli előnézetek
 
 - **Az élő weboldal megáll, amíg a szerkesztőben dolgozol:** pásztázás, nagyítás, dobozhúzás, lenyomott egérgomb, gépelés és a vászon fölött mozgó egér alatt az élő .web dobozok animációi szünetelnek, fél másodperc nyugalom után onnan folytatódnak. Az éppen használt (interaktív) ablak nem áll meg. Safariban egy animált oldal eddig a pásztázást is akasztotta. Kikapcsolható: `?tnPerf={"webFreeze":false}`.

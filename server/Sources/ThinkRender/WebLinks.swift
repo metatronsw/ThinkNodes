@@ -14,16 +14,16 @@ package struct WebPresentationReference: Sendable {
         segments.append(contentsOf: parts.dropLast())
         segments.append(String(directory.dropLast(4)))
         let checked = try WorksheetPath(segments)
-        let folders = Array(checked.parts.dropFirst().dropLast())
-        guard !folders.contains("web") else { throw RenderError(.notFound) }
-        self.folders = folders
+        self.folders = Array(checked.parts.dropFirst().dropLast())
         name = checked.name
     }
 
     package var relativePath: String { (folders + [name + ".web"]).joined(separator: "/") }
 
+    /// A .web oldal címe: a lemezen lévő útvonal (`/projekt/mappa/név.web/`). A `web` szó így sehol nem foglalt
+    /// (a korábbi `/projekt/mappa/web/név/` cím megszűnt).
     package func url(in project: String) -> String {
-        "/" + ([project] + folders + ["web", name]).map(WorksheetPath.encodeSegment).joined(separator: "/") + "/"
+        "/" + (([project] + folders).map(WorksheetPath.encodeSegment) + [encodeWebAsset(name + ".web")]).joined(separator: "/") + "/"
     }
 }
 

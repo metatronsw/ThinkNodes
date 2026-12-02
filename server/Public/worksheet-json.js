@@ -9,6 +9,7 @@ const shortKeys = new Map(Object.entries({
   gridSpacing: "gridStep",
   sourcePoint: "srcPt",
   sourceAnchor: "srcAnchor",
+  sourceAt: "srcAt",
 }));
 const modelKeys = new Map([...shortKeys].map(([name, key]) => [key, name]));
 

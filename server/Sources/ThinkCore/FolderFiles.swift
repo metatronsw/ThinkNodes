@@ -187,7 +187,7 @@ package func directFileType(_ name: String) -> (mime: String, inline: Bool) {
 
 extension WorksheetStore {
     /// Szerkesztési jog a mappára (fájlműveletek), illetve kezelési jog (mappa átnevezése, lomtárba tétele).
-    private func folderContextLocked(_ folder: WorksheetPath, user: User?, unlocks: Set<String>, manage: Bool) throws -> Context {
+    func folderContextLocked(_ folder: WorksheetPath, user: User?, unlocks: Set<String>, manage: Bool) throws -> Context {
         if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
         let ctx = try context(folder.folderMain)
         let access = accessLocked(ctx, user: user, unlocks: unlocks)

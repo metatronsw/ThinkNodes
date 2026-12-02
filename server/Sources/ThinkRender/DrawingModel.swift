@@ -504,12 +504,22 @@ package struct ConnectionTarget: Equatable, Codable, Sendable {
     /// Élő .web doboz egy elemére kötött vég: az elem CSS-választója az oldalon (docs/web-elo-ablak-plan.md 5.5).
     /// Csak `node` mellett érvényes; a hely az oldalból (élő) vagy a tárolt horgony-helyekből jön, híján a doboz széle.
     package var anchor: String?
+    /// Szabadon elhelyezett vég a dobozon belül (SHIFT + elengedés): a hely a doboz méretéhez mért arány, `[x, y]`
+    /// (0–1, a bal felső saroktól); mozgatáskor és átméretezéskor arányosan követi a dobozt. Csak `node` mellett, horgony
+    /// nélkül érvényes.
+    package var at: [Double]?
 
     package func isValid(in nodeIDs: Set<String>) -> Bool {
         if let node {
             return point == nil && nodeIDs.contains(node) && anchor.map(Self.validAnchor) != false
+                && at.map { anchor == nil && Self.validAt($0) } != false
         }
-        return anchor == nil && point?.isValid == true
+        return anchor == nil && at == nil && point?.isValid == true
+    }
+
+    /// A szabad hely: két véges szám 0 és 1 között.
+    package static func validAt(_ value: [Double]) -> Bool {
+        value.count == 2 && value.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 }
     }
 
     /// A horgony választója: nem üres, legfeljebb 256 karakter, vezérlőkarakter nélkül. A 2026 eleji kísérleti
@@ -520,8 +530,8 @@ package struct ConnectionTarget: Equatable, Codable, Sendable {
     }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(node: String? = nil, point: Point? = nil, anchor: String? = nil) {
-        self.node = node; self.point = point; self.anchor = anchor
+    package init(node: String? = nil, point: Point? = nil, anchor: String? = nil, at: [Double]? = nil) {
+        self.node = node; self.point = point; self.anchor = anchor; self.at = at
     }
 }
 
@@ -533,6 +543,9 @@ extension ConnectionTarget {
         // Érvénytelen horgony eldobva: a vég a doboz egészéhez kötődik.
         let selector = try? fields.decode(String.self, forKey: .anchor)
         anchor = node != nil && selector.map(Self.validAnchor) == true ? selector : nil
+        // Érvénytelen (vagy horgony melletti) szabad hely eldobva: a vég a doboz széléhez kötődik.
+        let place = try? fields.decode([Double].self, forKey: .at)
+        at = node != nil && anchor == nil && place.map(Self.validAt) == true ? place : nil
     }
 }
 
@@ -542,6 +555,8 @@ package struct Connection: Equatable, Codable, Sendable {
     package var sourcePoint: Point?
     /// A forrásvég horgonya (`ConnectionTarget.anchor` párja); csak `source` mellett érvényes.
     package var sourceAnchor: String?
+    /// A forrásvég szabad helye a dobozon belül (`ConnectionTarget.at` párja); JSON-kulcsa `srcAt`.
+    package var sourceAt: [Double]?
     package var target: ConnectionTarget
     package var type: ConnectionType = .straight
     package var appearance: ConnectionAppearance = .plain
@@ -560,10 +575,10 @@ package struct Connection: Equatable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine
-        case sourcePoint = "srcPt", sourceAnchor = "srcAnchor"
+        case sourcePoint = "srcPt", sourceAnchor = "srcAnchor", sourceAt = "srcAt"
     }
 
-    package var origin: ConnectionTarget { ConnectionTarget(node: source, point: sourcePoint, anchor: sourceAnchor) }
+    package var origin: ConnectionTarget { ConnectionTarget(node: source, point: sourcePoint, anchor: sourceAnchor, at: sourceAt) }
     package var strokeColor: String { color ?? "#526982" }
     package static let maximumWidth: Double = 32
     /// A három méret alapvastagsága (geometry.js lineBaseWidths; egyezniük kell).
@@ -581,8 +596,8 @@ package struct Connection: Equatable, Codable, Sendable {
     package var hasEndArrow: Bool { endArrow ?? true }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(id: String, source: String? = nil, sourcePoint: Point? = nil, sourceAnchor: String? = nil, target: ConnectionTarget, type: ConnectionType = .straight, appearance: ConnectionAppearance = .plain, animated: Bool? = nil, color: String? = nil, size: Int? = nil, width: Double? = nil, startArrow: Bool? = nil, endArrow: Bool? = nil, label: String? = nil, labelInLine: Bool? = nil) {
-        self.id = id; self.source = source; self.sourcePoint = sourcePoint; self.sourceAnchor = sourceAnchor; self.target = target; self.type = type; self.appearance = appearance; self.animated = animated; self.color = color; self.size = size; self.width = width; self.startArrow = startArrow; self.endArrow = endArrow; self.label = label; self.labelInLine = labelInLine
+    package init(id: String, source: String? = nil, sourcePoint: Point? = nil, sourceAnchor: String? = nil, sourceAt: [Double]? = nil, target: ConnectionTarget, type: ConnectionType = .straight, appearance: ConnectionAppearance = .plain, animated: Bool? = nil, color: String? = nil, size: Int? = nil, width: Double? = nil, startArrow: Bool? = nil, endArrow: Bool? = nil, label: String? = nil, labelInLine: Bool? = nil) {
+        self.id = id; self.source = source; self.sourcePoint = sourcePoint; self.sourceAnchor = sourceAnchor; self.sourceAt = sourceAt; self.target = target; self.type = type; self.appearance = appearance; self.animated = animated; self.color = color; self.size = size; self.width = width; self.startArrow = startArrow; self.endArrow = endArrow; self.label = label; self.labelInLine = labelInLine
     }
 }
 
@@ -598,6 +613,8 @@ extension Connection {
         sourcePoint = (try? fields.decode(Point.self, forKey: .sourcePoint))
         let anchor = try? fields.decode(String.self, forKey: .sourceAnchor)
         sourceAnchor = source != nil && anchor.map(ConnectionTarget.validAnchor) == true ? anchor : nil
+        let place = try? fields.decode([Double].self, forKey: .sourceAt)
+        sourceAt = source != nil && sourceAnchor == nil && place.map(ConnectionTarget.validAt) == true ? place : nil
         target = (try? fields.decode(ConnectionTarget.self, forKey: .target)) ?? ConnectionTarget()
         if target.node == nil && target.point == nil { target.point = Point(x: 0, y: 0) }
         if source == nil && sourcePoint == nil { sourcePoint = Point(x: 0, y: 0) }
@@ -674,7 +691,9 @@ package struct Worksheet: Codable, Sendable, Equatable {
         return edges.indices.filter { i in
             guard let from = edges[i].source, let to = edges[i].target.node else { return false }
             // Horgonyos vég (élő .web doboz eleme): ugyanarra a dobozra több vonal is mehet, ha más elemhez kötött.
-            return !pairs.insert([from, edges[i].sourceAnchor ?? "", to, edges[i].target.anchor ?? ""]).inserted
+            // Ugyanígy a szabad helyre (SHIFT) kötött vég: más helyre mutató vonal nem ismétlődő útvonal.
+            func place(_ at: [Double]?) -> String { at.map { $0.map { String($0) }.joined(separator: ",") } ?? "" }
+            return !pairs.insert([from, edges[i].sourceAnchor ?? "", place(edges[i].sourceAt), to, edges[i].target.anchor ?? "", place(edges[i].target.at)]).inserted
         }
     }
 

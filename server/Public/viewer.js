@@ -17,8 +17,8 @@ import {justifyRows} from "./justify.js?v=7";
 import {attachScrollbars} from "./scrollbar-drag.js";
 import {liveConnection} from "./collaboration.js";
 
-import {useWorksheetGeometry, wireHeads, plugTransform, edgeGeometry, reverseWidth, wireRoutes, edgePaint, maximumLineWidth, selectionOutline, taperedArc, wireLabelLayout} from "./geometry.js?v=39";
-import {ancestors} from "./containers.js?v=16";
+import {useWorksheetGeometry, placedBox, wireHeads, plugTransform, edgeGeometry, reverseWidth, wireRoutes, edgePaint, maximumLineWidth, selectionOutline, taperedArc, wireLabelLayout} from "./geometry.js?v=40";
+import {ancestors} from "./containers.js?v=17";
 import {ensureGlow, glowReach} from "./glow.js";
 
 let selection;
@@ -180,7 +180,11 @@ function previewScene() {
     for (const {path, edge, dot, paint, arrows, label, clip, taper, pulse} of affectedWires) {
       const source = nodes.get(edge.source), target = nodes.get(edge.target.node);
       const nested = source && target && (target.movers.includes(source.id) ? 1 : source.movers.includes(target.id) ? -1 : 0);
-      const geometry = edgeGeometry(edge, id => nodes.get(id), nested || 0, reverseWidth(edge, routes ??= wireRoutes(Array.from(wires.values(), wire => wire.edge))));
+      // Szabad helyre (SHIFT) kötött vég: pontnyi ál-doboz a dobozon belül (geometry.js placedBox), pár-eltolás nélkül.
+      const placed = !!edge.sourceAt || !!edge.target.at;
+      const end = id => id === edge.source && edge.sourceAt ? placedBox(nodes.get(id), edge.sourceAt)
+        : id === edge.target.node && edge.target.at ? placedBox(nodes.get(id), edge.target.at) : nodes.get(id);
+      const geometry = edgeGeometry(edge, end, nested || 0, placed ? 0 : reverseWidth(edge, routes ??= wireRoutes(Array.from(wires.values(), wire => wire.edge))));
       const {from, to} = geometry;
       const profile = taper ? taperedArc(geometry, paint) : null;
       const outline = profile?.outline();

@@ -204,6 +204,30 @@ import VaporTesting
     #expect(try store.folderListing(try WorksheetPath(["proj", "fajlok"]), user: owner, unlocks: []).files.map(\.name) == ["a.txt"])
 }
 
+/// Mappa feltöltése fájlokként (Public/folder-upload.js): lap nélküli almappa a megjelenített névvel, ASCII fizikai
+/// névvel, foglaltnál sorszámmal; alá is lehet mappát tenni és fájlt tölteni; .web alá és jog nélkül nem.
+@Test func uploadedFolderBecomesSheetlessSubfolder() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-folder-upload-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root, testMode: true)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: owner)
+    let created = try store.createSubfolder(project, named: "Képek és  rajzok", user: owner, unlocks: [])
+    #expect(created.parts == ["proj", "kepek_es_rajzok"])
+    #expect(store.folderTitles(created.parts) == ["proj", "Képek és rajzok"])
+    #expect(try store.folderListing(created, user: owner, unlocks: []).sheets.isEmpty)
+    let second = try store.createSubfolder(project, named: "kepek es rajzok", user: owner, unlocks: [])
+    #expect(second.parts == ["proj", "kepek_es_rajzok-2"])
+    let nested = try store.createSubfolder(created, named: "ikonok", user: owner, unlocks: [])
+    _ = try store.storeAttachment(Data("szöveg".utf8), named: "a.txt", at: try store.sheetPath(nested.parts), user: owner, unlocks: [])
+    #expect(try store.folderListing(nested, user: owner, unlocks: []).files.map(\.name) == ["a.txt"])
+    #expect(try store.folderListing(created, user: owner, unlocks: []).folders == ["ikonok"])
+    #expect(throws: (any Error).self) { try store.createSubfolder(project, named: "!!!", user: owner, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.createSubfolder(try WorksheetPath(["proj", "nincs"]), named: "x", user: owner, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.createSubfolder(project, named: "x", user: nil, unlocks: []) }
+}
+
 @Test func folderRenameUpdatesLinksAndSheetlessProjectsAreListed() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-links-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
@@ -435,6 +459,8 @@ import VaporTesting
         let page = try await get(browser, "/proj", headers: ["Cookie": session.cookie])
         let html = page.body.string
         #expect(html.contains("data-file-upload") && html.contains("action=\"/api/folder-form/proj\"") && html.contains("Kezelés · jegyzet.txt"))
+        // A Mappa feltöltése gomb csak szkripttel látszik (a szerver rejtve küldi).
+        #expect(html.contains("class=\"button small folder-upload-open\" hidden data-needs-script"))
         let csrf = try attribute("data-csrf=\"", in: html)
         struct Action: Content { let action: String; let name: String; let value: String?; let page: String; let csrf: String }
         func act(_ action: String, _ name: String, _ value: String? = nil) async throws -> TestingHTTPResponse {
@@ -519,6 +545,7 @@ import VaporTesting
         #expect(empty.headers.first(name: .location) == "/proj?create=error")
         let page = try await get(browser, "/proj?sheet=masodik_lap", headers: ["Cookie": session.cookie]).body.string
         #expect(page.contains("action=\"/api/sheet-form/proj/masodik_lap\"") && page.contains("Főlap beállítása"))
+        #expect(page.contains("sheet-properties-actions") && page.contains("Tulajdonságok</summary>"))
 
         // A lap műveletei: átnevezés, főlap, lomtárba – mindegyik után vissza az oldaltérképre.
         struct SheetAction: Content { let action: String; let value: String?; let page: String; let csrf: String }

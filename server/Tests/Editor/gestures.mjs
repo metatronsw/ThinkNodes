@@ -638,9 +638,12 @@ await step("Másolás Alt-tal", async () => {
   const cloneSource = graphic("outside");
   cloneSource.props.onPointerdown(event(cloneSource, 340, 0, {altKey: true}));
   canvas().props.onPointermove(event(canvas(), 390, 45, {altKey: true}));
+  // Minden vonalrétegből (a szabad végű "one" az alsó rétegben van, a javasolt kapcsolat a felsőben).
   const wireCount = () => {
-    const wires = find(n => n.tag === "g" && n.props["data-edge"] === "one").parent;
-    return wires.children.filter(n => n.props["data-edge"]).length;
+    const layers = [];
+    const collect = n => { if (classList(n.props?.class).includes("wire-layer")) layers.push(n); else n.children?.forEach(collect); };
+    collect(root);
+    return layers.flatMap(layer => layer.children).filter(n => n.props["data-edge"]).length;
   };
   await tick();
   assert.equal(wireCount(), 2);
@@ -1661,6 +1664,14 @@ await step("Visszavonás-előzmény", async () => {
   const junctionSheet = edges => ({nodes: [historyJunction], edges});
   const thirdCable = worksheetChanges(junctionSheet(cables.slice(0, 2)), junctionSheet(cables));
   assert.equal(replayChanges(junctionSheet(cables.slice(1)), thirdCable, false, () => false), null);
+  // Ugyanarra a dobozpárra más szabad helyre (SHIFT) vagy elemhez kötött vonal nem ismétlődés: a visszavonás működik.
+  const pairSheet = edges => ({nodes: [{id: "p", type: "box"}, {id: "q", type: "box"}], edges});
+  const plainWire = {id: "plain", source: "p", target: {node: "q"}}, placedWire = {id: "placed", source: "p", target: {node: "q", at: [.2, .8]}};
+  const anchoredWire = {id: "anchored", source: "p", sourceAt: [.9, .1], target: {node: "q", anchor: "#gomb"}};
+  const added = worksheetChanges(pairSheet([plainWire, placedWire]), pairSheet([plainWire, placedWire, anchoredWire]));
+  assert.deepEqual(replayChanges(pairSheet([plainWire, placedWire, anchoredWire]), added, false, () => false)?.edges.map(edge => edge.id), ["plain", "placed"]);
+  assert.equal(replayChanges(pairSheet([plainWire]), worksheetChanges(pairSheet([]), pairSheet([{...plainWire, id: "twin"}])), true, () => false), null,
+    "ugyanaz az útvonal kétszer továbbra is ütközés");
 });
 
 await step("Vonal beállításai", async () => {

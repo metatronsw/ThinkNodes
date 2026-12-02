@@ -66,6 +66,16 @@ A szabadkézi doboz nem kap külön textúrát: a felülete halvány tónus, a v
   "paper": {"image": "paper", "opacity": 0.4}}
 ```
 
+## Alsó gombsorok
+
+A képernyő alján két gombsor áll: bal alul a vászon eszköztára, jobb alul a jelenlévők (és a csevegés) gombjai. Mindkettő ugyanazt a szabályt követi, minden témában:
+
+- ugyanaz a gomb: méret (`--tool-button-size`, 32 px), gombköz (`--tool-button-gap`), sarok (`--btn-radius`), felület (tömör, nem átlátszó);
+- ugyanaz a távolság a képernyő szélétől: a látható szél (keret nélkül a gomb, kerettel a keret) `--bar-inset` (6 px) a vászon bal / jobb és alsó szélétől;
+- ugyanaz a csoportkeret: ha az egyik sor panelt kap (üveges téma, NCurses), a másik is ugyanazt; keret nélküli témában egyik sem.
+
+Keret nélküli csoportnak nincs lekerekítése, és 3 px belső ráhagyása van (`--bar-pad`): a vízszintesen görgethető csoport lekerekítése levágta a szélső gombok sarkát. Kerettel rajzolt csoportnál a téma `--bar-pad: 0px`-et ad, a helyet a keret belső margója adja. A szabályok az `app.css` „Alsó gombsorok” megjegyzésénél vannak; új témánál a két sort csak együtt szabad megváltoztatni.
+
 ## Minimalist
 
 A leggyorsabb téma (id 7): nincs effekt, üveg, szabadkézi rajz, fényudvar (`glow: 0`, szűrő sem készül) és dobozkeret (`frame.kind: "none"`); egyenes vonalak, 6-os sarokkerekítés, kis csomópont. A világos és a sötét mód fényereje és kontrasztja hasonló: a vászon tört fehér, illetve grafit (egyik sem vakító vagy fekete), a szöveg kontrasztja mindkettőben kb. 9,3–10:1. Öt palettája (Kő, Fjord, Pasztell, Föld, Grafit) 21–21 színből áll, OKLCH-térben: 0 lap, 1 tinta, 2 felület (a vászonnál egy fokkal világosabb kártya), 3 vonal; 4–12 kilenc közép-tónusú szín (világosban egy fokkal mélyebb); 13–20 nyolc halvány (világos) / mély (sötét) kitöltésszín. A dobozfelület elválása a vászontól 1,24 (világos) / 1,34 (sötét), a szöveg a halvány kitöltéseken 8,6 / 6,1.

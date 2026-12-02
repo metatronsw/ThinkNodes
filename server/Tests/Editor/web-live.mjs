@@ -53,7 +53,7 @@ assert.ok(!validSelector("") && !validSelector("a".repeat(257)) && !validSelecto
 const listeners = new Map();
 globalThis.window = {addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: type => listeners.delete(type)};
 const frame = name => { const sent = [], handlers = {};
-  return {name, sent, handlers, contentWindow: {postMessage: message => sent.push(message)}, addEventListener: (type, fn) => { handlers[type] = fn; }, getAttribute: () => "/p/web/x/"}; };
+  return {name, sent, handlers, contentWindow: {postMessage: message => sent.push(message)}, addEventListener: (type, fn) => { handlers[type] = fn; }, getAttribute: () => "/p/x.web/"}; };
 const events = [];
 const frames = liveFrames({onState: (id, state) => events.push([id, state]), onEscape: id => events.push([id, "escape"]),
   onRects: (id, message) => events.push([id, "rects", Object.keys(message.rects).length]), onPicked: (id, target) => events.push([id, "picked", target?.selector ?? null])});
@@ -68,7 +68,7 @@ deliver(other, {tn: 1, type: "ready", path: "/x", title: "t"});
 deliver(one, {type: "ready", path: "/x", title: "t"});
 deliver(one, {tn: 1, type: "ready", path: 5, title: "t"});
 assert.equal(frames.state("n1"), "loading", "idegen forrás, jel nélküli és hibás alakú üzenet eldobva");
-deliver(one, {tn: 1, type: "ready", path: "/p/web/x/", title: "Cím"});
+deliver(one, {tn: 1, type: "ready", path: "/p/x.web/", title: "Cím"});
 assert.equal(frames.state("n1"), "ready");
 deliver(one, {tn: 1, type: "rects", viewport: [300, 200], scroll: [0, 0], rects: {"#a": [1, 2, 3, 4], "#b": null}});
 deliver(one, {tn: 1, type: "rects", viewport: [300, 200], scroll: [0, 0], rects: {"#a": [1, 2, 3, "x"]}});

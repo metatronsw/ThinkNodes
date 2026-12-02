@@ -285,7 +285,7 @@ final class TrackLive: @unchecked Sendable {
             return response
         }
 
-        // A projekt Logja: `/<projekt>/log`. A paraméter neve a `…/web/<név>` útvonalakéval egyezik (Server.swift), mert
+        // A projekt Logja: `/<projekt>/log`. A paraméter neve a `/<projekt>/files` útvonaléval egyezik (Server.swift), mert
         // egy szinten csak egy paraméter-ág lehet; a `log` allapnév foglalt (WorksheetPath), így munkalappal nem ütközik.
         app.get(":web-parent-0", "log") { req async throws -> Response in
             let (access, identity) = try await access(req, parameter: "web-parent-0")
