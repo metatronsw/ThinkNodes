@@ -48,7 +48,7 @@ export function askName({heading, label = "Név", initial = "", kind, parent = "
       ok.disabled = true;
       if (!value) { show(""); return; }
       if (current !== null && value === initial) { show(""); ok.disabled = false; return; }
-      show("Ellenőrzés…");
+      // Az ellenőrzés idejére az előző eredmény marad (a felirat nem villog gépelés közben); az OK addig nem nyomható.
       try {
         const query = new URLSearchParams({kind, name: value, ...(current ? {current} : {})});
         const response = await fetch("/api/name-check" + (parent ? "/" + parent : "") + "?" + query, {cache: "no-store"});

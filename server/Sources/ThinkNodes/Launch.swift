@@ -65,10 +65,6 @@ struct LaunchOptions {
         which are relative to the server folder (the folder that holds Public/).
 
         Environment:
-          THINKNODES_CHROMIUM_PREVIEW
-                               Web previews are made by the browser of the editor and uploaded; the server
-                               runs no browser. Set to 1 to turn the old headless Chromium rendering back on.
-          THINKNODES_CHROMIUM  Headless Chromium binary (only with THINKNODES_CHROMIUM_PREVIEW=1).
           THINKNODES_GOOGLE_CLIENT_ID, THINKNODES_GOOGLE_CLIENT_SECRET
                                OAuth client of the Google sign-in (optional; both are needed).
                                Authorized redirect URI at Google: https://HOST[:PORT]/login/google/callback

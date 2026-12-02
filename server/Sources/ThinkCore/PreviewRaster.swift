@@ -56,6 +56,25 @@ package enum PreviewRaster {
         return true
     }
 
+    /// Raszterkép (PNG, JPEG, WebP) kicsinyített WebP-másolata legfeljebb `width` képpont szélesre (kisebbet nem nagyít):
+    /// a lap rajzába ágyazott .web-képekhez (Model.swift `makeWebEmbed`). Csak `cwebp` kell hozzá.
+    package static func shrink(source: URL, to target: URL, width: Int) -> Bool {
+        guard let tools else { return false }
+        let manager = FileManager.default
+        let staged = target.deletingLastPathComponent().appendingPathComponent(".tmp-" + UUID().uuidString + ".webp")
+        defer { try? manager.removeItem(at: staged) }
+        let wide = WebScreenshot.pixelSize(source).map { $0.width > width } ?? true
+        slots.wait()
+        defer { slots.signal() }
+        guard run(tools.cwebp, ["-quiet", "-q", String(quality), "-m", "4"] + (wide ? ["-resize", String(width), "0"] : []) + ["-o", staged.path, "--", source.path]),
+              manager.fileExists(atPath: staged.path) else { return false }
+        do {
+            if manager.fileExists(atPath: target.path) { _ = try manager.replaceItemAt(target, withItemAt: staged) }
+            else { try manager.moveItem(at: staged, to: target) }
+        } catch { return false }
+        return true
+    }
+
     /// Háttérben (a kérés nem vár rá): ugyanarra a célra egyszerre csak egy konvertálás fut.
     package static func refresh(source: URL, to target: URL) {
         guard running.withLock({ $0.insert(target.path).inserted }) else { return }

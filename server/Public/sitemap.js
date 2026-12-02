@@ -6,7 +6,7 @@ import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js";
 import {importPackage, isPackageZip} from "./package.js";
 import {copySheet, moveSheet} from "./sheet-move.js";
-import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
+import {droppedItems, readFolder, uploadFolder} from "./folder-upload.js";
 
 let main = document.querySelector("#sitemap");
 
@@ -126,7 +126,7 @@ document.addEventListener("keydown", event => {
 
 // Az oldal részeinek cseréje egy lekért oldalból (változáskor, illetve a mutatott lap váltásakor).
 const sections = ["[data-current-document]", ".viewer-heading", "[data-sitemap-log]", "[data-sitemap-tree]", "[data-sitemap-folders]", "[data-sitemap-users]", ".sitemap-view-head",
-  ".sitemap-view-foot", ".sitemap-notes", "[data-sitemap-files]", "[data-sitemap-settings]", "[data-sitemap-chat]"];
+  ".sitemap-view-foot", ".sitemap-notes", "[data-sitemap-settings]", "[data-sitemap-chat]"];
 function adopt(page) {
   const next = page.querySelector("#sitemap");
   if (!next) return false;
@@ -271,16 +271,9 @@ document.addEventListener("submit", event => {
     event.preventDefault();
     return;
   }
-  // Feltöltés: fájlonként, a szekció frissítésével (lent, `uploadFiles`); a többi fájlűrlap a szokott módon, helyben.
-  if (form instanceof HTMLFormElement && form.matches("#sitemap [data-file-upload]")) {
-    event.preventDefault();
-    const input = form.querySelector("input[type=file]");
-    uploadFiles(form, input?.files ?? []).finally(() => { if (input) input.value = ""; });
-    return;
-  }
   // Az átnevezés űrlapja (`data-full-submit`) rendesen megy: utána a projekt új címe töltődik be.
   if (!(form instanceof HTMLFormElement) || event.defaultPrevented || !isPost(form) || form.matches("[data-full-submit]")
-    || !form.closest("#sitemap :is([data-sitemap-settings], [data-sitemap-chat], [data-sitemap-files])")) return;
+    || !form.closest("#sitemap :is([data-sitemap-settings], [data-sitemap-chat], [data-sitemap-tree], [data-sitemap-folders])")) return;
   // Csevegés: szkripttel a könnyű csevegés-címre megy (nem az űrlap visszairányítása, ami az egész oldalt adná vissza),
   // utána csak a szekció frissül.
   const chatSection = form.closest("[data-sitemap-chat]");
@@ -347,139 +340,49 @@ setInterval(() => visit(), 20000);
 window.addEventListener("pagehide", () => visit(true));
 window.addEventListener("pageshow", event => { if (event.persisted) visit(); });
 
-// Feltöltés a lap mappájába (a régi mappalista helyett; Server.swift `upload` űrlap). Fájlonként: 12 MiB-ig a megszokott
-// ellenőrzéssel (/api/attachment), nagyobb fájl streamelve (/api/folder-upload, legfeljebb 4 GiB); utána a Fájlok szekció
-// helyben frissül. A szekcióra húzott fájlok is ide kerülnek. Szkript nélkül az űrlap a szervernek megy (12 MiB-ig).
+// Feltöltés egy mappába (Server.swift: a vászon alatti „Feltöltés” gomb, a fa mappáinak „⋯” menüje, ráejtés a vászon alatti
+// részre vagy a fában egy mappára). Egy út mindenre: a .thnode új lap (/api/sheet-upload), a ThinkNodes-csomag (.zip) az
+// importálás ablaka, a mappa (ráejtve) a mappafeltöltés (weboldalas mappánál a kérdéssel), minden más a mappa fájljai
+// közé – 12 MiB-ig a megszokott ellenőrzéssel (/api/attachment), nagyobb fájl streamelve (/api/folder-upload, legfeljebb
+// 4 GiB). A haladás alul, rövid üzenetben látszik; utána az oldal részei helyben frissülnek.
 const smallUpload = 12 * 1024 * 1024;
-let uploading = false;
-async function uploadFiles(form, files) {
-  if (uploading || !files.length) return;
-  uploading = true;
-  const status = form.querySelector(".file-upload-status"), button = form.querySelector("button[type=submit]");
-  if (button) button.disabled = true;
-  const failed = [];
-  try {
-    for (const [index, file] of [...files].entries()) {
-      if (status) status.textContent = "Feltöltés: " + (index + 1) + " / " + files.length + " – " + file.name;
-      try {
-        const endpoint = file.size <= smallUpload ? "/api/attachment/" : "/api/folder-upload/";
-        const response = await fetch(endpoint + form.dataset.folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
-          headers: {"X-CSRF-Token": main.dataset.csrf ?? "", "Content-Type": "application/octet-stream"}, body: file});
-        if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "sikertelen");
-      } catch (error) { failed.push(file.name + ": " + error.message); }
-    }
-    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.join("\n"));
-    const current = await fetchPage();
-    if (!adopt(current.page)) location.reload();
-  } finally {
-    uploading = false;
-    if (button?.isConnected) button.disabled = false;
-    if (status?.isConnected) status.textContent = "";
-  }
-}
-// Teljes mappa feltöltése (folder-upload.js) a lap mappájába: ráejtve (a mappa bejegyzése) vagy a „Mappa feltöltése”
-// gombbal (beolvasott mappa). Weboldalt tartalmazó mappánál a felhasználó választ: weboldalként (.web) vagy fájlokként
-// (új almappa). Utána a lap részei helyben frissülnek.
-async function uploadFolders(form, sources) {
-  if (uploading || !sources.length) return;
-  uploading = true;
-  const status = form.querySelector(".file-upload-status"), buttons = form.querySelectorAll("button");
-  for (const button of buttons) button.disabled = true;
-  const failed = [];
-  let changed = false;
-  try {
-    for (const source of sources) {
-      try {
-        if (status) status.textContent = "Mappa beolvasása: " + source.name;
-        const folder = source.isDirectory ? await readFolder(source) : source;
-        const result = await uploadFolder(folder, {folder: form.dataset.folder, csrf: main.dataset.csrf,
-          progress: (done, total, name) => { if (status) status.textContent = "Feltöltés: " + folder.name + " – " + done + " / " + total + (name ? " – " + name : ""); }});
-        if (!result) continue;
-        changed = true;
-        failed.push(...(result.failed ?? []).map(line => folder.name + "/" + line));
-      } catch (error) { failed.push(source.name + ": " + error.message); }
-    }
-    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.slice(0, 30).join("\n") + (failed.length > 30 ? "\n… és még " + (failed.length - 30) : ""));
-    if (changed) { const current = await fetchPage(); if (!adopt(current.page)) location.reload(); }
-  } finally {
-    uploading = false;
-    for (const button of buttons) if (button.isConnected) button.disabled = false;
-    if (status?.isConnected) status.textContent = "";
-  }
-}
-document.addEventListener("click", async event => {
-  const opener = event.target.closest?.(".folder-upload-open");
-  const form = opener?.closest("[data-file-upload]");
-  if (!form || !main.contains(form)) return;
-  event.preventDefault();
-  try {
-    const folder = await pickFolder();
-    if (folder) await uploadFolders(form, [folder]);
-  } catch (error) { alert(error.message); }
-});
-
-// Ráhúzás az oldaltérkép bármely részére: szerkesztőnél a lap mappájába töltődik fel (a Fájlok szekció kiemelve); akinek
-// nincs joga (vendég, nem tag, zárolt lap – a szerver adja az okot: `data-upload-denied`), az a Fájlok szekcióban kap
-// üzenetet. Mindkét esetben a böngésző nem nyitja meg magát a fájlt.
-const dragsFiles = event => !!event.dataTransfer?.types.includes("Files") && !!event.target.closest?.("#sitemap");
-function showUploadDenied(section) {
-  let note = section.querySelector(".file-upload-denied");
-  if (!note) {
-    note = document.createElement("p");
-    note.className = "error file-upload-denied";
-    note.setAttribute("role", "alert");
-    section.querySelector("h2")?.after(note);
-  }
-  note.textContent = "Nem tölthetsz fel fájlt. " + section.dataset.uploadDenied;
-  clearTimeout(showUploadDenied.timer);
-  showUploadDenied.timer = setTimeout(() => note.remove(), 10000);
-  section.scrollIntoView?.({block: "nearest", behavior: "smooth"});
-}
-document.addEventListener("dragover", event => {
-  if (!dragsFiles(event)) return;
-  event.preventDefault();
-  const section = main.querySelector("[data-sitemap-files]");
-  if (section && main.querySelector("[data-file-upload]")) section.classList.add("is-drop-target");
-});
-document.addEventListener("dragleave", event => {
-  const section = main.querySelector("[data-sitemap-files]");
-  if (section && !main.contains(event.relatedTarget)) section.classList.remove("is-drop-target");
-});
-document.addEventListener("drop", async event => {
-  if (!dragsFiles(event)) return;
-  event.preventDefault();
-  const section = main.querySelector("[data-sitemap-files]"), form = main.querySelector("[data-file-upload]");
-  section?.classList.remove("is-drop-target");
-  // A ráejtett mappák (szinkron kell kiolvasni őket) a Fájlok közé kerülnek, weboldalnál a felhasználó választ.
-  const {folders, files: dropped} = droppedItems(event.dataTransfer);
-  if (folders.length) { if (form) await uploadFolders(form, folders); else if (section) showUploadDenied(section); }
-  if (!dropped.length) return;
-  // Munkalapfájl (.thnode) és projektcsomag (.zip) – akinek van joga lapot létrehozni (a „Lap feltöltése” gomb
-  // látszik) – lapként kerül a mappába; minden más fájl a Fájlok közé.
-  const opener = main.querySelector(".sheet-upload-open"), sheets = [], rest = [];
-  for (const file of dropped) {
-    if (opener && (isSheetFile(file) || (isZipFile(file) && await isPackageZip(file)))) sheets.push(file); else rest.push(file);
-  }
-  if (rest.length) { if (form) await uploadFiles(form, rest); else if (section) showUploadDenied(section); }
-  if (sheets.length) await uploadSheets(opener.dataset.folder, sheets);
-});
-
-// Lap feltöltése (Server.swift: „Lap feltöltése” a lapfa alatt): .thnode → új lap ebbe a mappába (/api/sheet-upload,
-// a név a fájlnévből, foglaltnál sorszámmal); .zip projektcsomag → a meglévő „Importálás allapként” ablak, ide.
-// Szkript nélkül a gomb lenyíló űrlap (csak .thnode).
 const isSheetFile = file => /\.thnode$/i.test(file.name);
 const isZipFile = file => /\.zip$/i.test(file.name);
-let sheetUploading = false;
-async function uploadSheets(folder, files) {
-  if (sheetUploading || !files.length) return;
-  sheetUploading = true;
+let uploading = false, statusBox = null;
+function uploadStatus(text) {
+  if (!text) { statusBox?.remove(); statusBox = null; return; }
+  if (!statusBox) {
+    statusBox = document.createElement("div");
+    statusBox.className = "sheet-move-notice panel upload-status";
+    statusBox.setAttribute("role", "status");
+    document.body.append(statusBox);
+  }
+  statusBox.textContent = text;
+}
+async function uploadInto(folder, {files = [], folders = []} = {}) {
+  if (uploading || !folder || (!files.length && !folders.length)) return;
+  uploading = true;
   const failed = [];
-  let placed = null;
+  let changed = false, placed = null;
   try {
-    for (const file of files) {
+    const sheets = [], rest = [];
+    for (const file of files) (isSheetFile(file) || (isZipFile(file) && await isPackageZip(file)) ? sheets : rest).push(file);
+    for (const [index, file] of rest.entries()) {
+      uploadStatus("Feltöltés: " + (index + 1) + " / " + rest.length + " – " + file.name);
+      try {
+        const endpoint = file.size <= smallUpload ? "/api/attachment/" : "/api/folder-upload/";
+        const response = await fetch(endpoint + folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
+          headers: {"X-CSRF-Token": main.dataset.csrf ?? "", "Content-Type": "application/octet-stream"}, body: file});
+        if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "sikertelen");
+        changed = true;
+      } catch (error) { failed.push(file.name + ": " + error.message); }
+    }
+    for (const file of sheets) {
+      uploadStatus("Lap feltöltése: " + file.name);
       try {
         if (isZipFile(file)) {
-          if (await importPackage(file, {target: folder, csrf: main.dataset.csrf ?? ""})) placed ??= {};
+          uploadStatus(null);
+          if (await importPackage(file, {target: folder, csrf: main.dataset.csrf ?? ""})) changed = true;
           continue;
         }
         const response = await fetch("/api/sheet-upload/" + folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
@@ -487,24 +390,105 @@ async function uploadSheets(folder, files) {
         const reply = await response.json().catch(() => ({}));
         if (!response.ok) throw Error(reply.reason || "sikertelen");
         placed = reply;
+        changed = true;
       } catch (error) { failed.push(file.name + ": " + error.message); }
     }
-    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.join("\n"));
-    // Az utolsó feltöltött lap látszik a megtekintőben; csomag után a mappa frissül.
-    if (placed?.sheet) { location.assign("/" + folder + "?sheet=" + encodeURIComponent(placed.sheet)); return; }
-    if (placed) { const current = await fetchPage(); if (!adopt(current.page)) location.reload(); }
-  } finally { sheetUploading = false; }
+    for (const source of folders) {
+      try {
+        uploadStatus("Mappa beolvasása: " + source.name);
+        const read = source.isDirectory ? await readFolder(source) : source;
+        const result = await uploadFolder(read, {folder, csrf: main.dataset.csrf,
+          progress: (done, total, name) => uploadStatus("Feltöltés: " + read.name + " – " + done + " / " + total + (name ? " – " + name : ""))});
+        if (!result) continue;
+        changed = true;
+        failed.push(...(result.failed ?? []).map(line => read.name + "/" + line));
+      } catch (error) { failed.push(source.name + ": " + error.message); }
+    }
+    uploadStatus(null);
+    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.slice(0, 30).join("\n") + (failed.length > 30 ? "\n… és még " + (failed.length - 30) : ""));
+    // Egy feltöltött lap: az látszik a megtekintőben (ha a mappa ennek az oldalnak a része).
+    const page = main.dataset.folder ?? "";
+    if (placed?.sheet && (folder === page || folder.startsWith(page + "/"))) {
+      const relative = folder === page ? placed.sheet : decodeURIComponent(folder.slice(page.length + 1)) + "/" + placed.sheet;
+      location.assign("/" + page + "?sheet=" + encodeURIComponent(relative));
+      return;
+    }
+    if (changed) { const current = await fetchPage(); if (!adopt(current.page)) location.reload(); }
+  } finally {
+    uploading = false;
+    uploadStatus(null);
+  }
 }
+// A „Feltöltés” gomb (szkript nélkül lenyíló űrlap) és a fa „⋯” menüjének „Feltöltés a mappába” pontja: fájlválasztó.
 document.addEventListener("click", event => {
-  const opener = event.target.closest?.(".sheet-upload-open");
+  const opener = event.target.closest?.(".upload-open");
   if (!opener || !main.contains(opener)) return;
   event.preventDefault();
+  closePopups();
   const input = document.createElement("input");
-  Object.assign(input, {type: "file", multiple: true, accept: ".thnode,.zip", hidden: true});
-  input.addEventListener("change", () => { uploadSheets(opener.dataset.folder, [...input.files]); input.remove(); });
+  Object.assign(input, {type: "file", multiple: true, hidden: true});
+  input.addEventListener("change", () => { uploadInto(opener.dataset.folder, {files: [...input.files]}); input.remove(); });
   input.addEventListener("cancel", () => input.remove());
   document.body.append(input);
   input.click();
+});
+
+// Ráejtés: a célpont a vászon alatti rész (a megnyitott mappa) vagy a fában egy mappa (`data-drop-folder`); a célpont
+// kiemelődik, amint a fájl fölé ér (a `dragenter` is elfogadja – különben a Safari egy ideig a `body`-t tekinti célnak).
+// Ahol a kérő nem tölthet fel (vendég, nem tag, zárolt – a szerver adja az okot: `data-upload-denied`), üzenetet kap. Az
+// oldal más részén a böngésző nem nyitja meg a fájlt, de feltöltés sincs.
+const dragsFiles = event => !!event.dataTransfer?.types.includes("Files");
+function uploadTarget(event) {
+  const element = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+  const holder = element?.closest("#sitemap [data-drop-folder]");
+  return holder ? {holder, folder: holder.dataset.dropFolder, allowed: holder.dataset.upload === "true"} : null;
+}
+function overUploadTarget(event) {
+  if (!dragsFiles(event) || draggedSheet) return;
+  event.preventDefault();
+  const target = uploadTarget(event);
+  highlight(target?.allowed ? target.holder : null);
+  event.dataTransfer.dropEffect = target?.allowed ? "copy" : "none";
+}
+document.addEventListener("dragenter", overUploadTarget);
+document.addEventListener("dragover", overUploadTarget);
+document.addEventListener("dragleave", event => { if (dragsFiles(event) && !event.relatedTarget) highlight(null); });
+document.addEventListener("drop", event => {
+  if (!dragsFiles(event) || draggedSheet) return;
+  event.preventDefault();
+  highlight(null);
+  const target = uploadTarget(event);
+  if (!target) return;
+  if (!target.allowed) { alert("Nem tölthetsz fel ide. " + (main.dataset.uploadDenied ?? "")); return; }
+  // A ráejtett mappák (szinkron kell kiolvasni őket) a mappafeltöltésbe, a fájlok a szokott útra.
+  const {folders, files} = droppedItems(event.dataTransfer);
+  uploadInto(target.folder, {files, folders});
+});
+
+// Felugró menük (a fájlok és mappák „⋯” menüje, a lap Tulajdonságai, Új munkalap / Új mappa / Feltöltés, Lomtár): egyszerre
+// egy van nyitva; kívülre kattintva vagy Esc-re bezárul. Ha alul nem fér el, a gomb fölött nyílik (`opens-up`).
+const popupSelector = "#sitemap details:is(.file-actions, .new-item)";
+function closePopups(except = null) {
+  for (const popup of document.querySelectorAll(popupSelector + "[open]")) if (popup !== except && !popup.contains(except)) popup.open = false;
+}
+document.addEventListener("toggle", event => {
+  const popup = event.target;
+  if (!(popup instanceof HTMLDetailsElement) || !popup.matches(popupSelector) || !popup.open) return;
+  closePopups(popup);
+  popup.classList.remove("opens-up");
+  const panel = popup.querySelector(":scope > :is(.file-actions-panel, .new-item-form)");
+  if (!panel || popup.matches(".sheet-properties")) return;
+  const below = window.innerHeight - popup.getBoundingClientRect().bottom, above = popup.getBoundingClientRect().top;
+  if (panel.getBoundingClientRect().height + 12 > below && above > below) popup.classList.add("opens-up");
+}, true);
+document.addEventListener("pointerdown", event => {
+  const inside = event.target.closest?.(popupSelector);
+  closePopups(inside ?? null);
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !document.querySelector(popupSelector + "[open]")) return;
+  closePopups();
+  event.preventDefault();
 });
 
 // Lap áthelyezése áthúzással (sheet-move.js): a kezelhető kártya (a főlapé is) a vászon alatti lapsorra (a megnyitott

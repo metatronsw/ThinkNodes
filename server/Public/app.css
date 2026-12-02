@@ -2183,12 +2183,8 @@ svg text { text-rendering: geometricPrecision; }
 .tree-folder > summary small { font-size: .8rem; }
 .tree-children { margin-inline-start: 9px; padding-inline-start: 16px; border-inline-start: 2px solid var(--line); }
 .tree-webs { margin: 0 0 .6rem; }
-/* Fájlok (a megtekintő alatt: a mutatott lap mappája, majd vonallal elválasztva a többi) és beállítások. */
-.sitemap-files h3 { display: flex; align-items: center; gap: 6px; margin: .8rem 0 .3rem; font-size: 1rem; }
-.sitemap-files h3 small { font-weight: 400; }
-.sitemap-files .worksheet-links { margin: 0; }
-.sitemap-files .worksheet-links a { font-size: 1rem; }
-.sitemap-files .file-path { font-size: .85rem; }
+/* A mappa letölthető fájljai a lapkártyák után (a vászon alatt és a Mappák fájában is). */
+.tree-files { margin: .4rem 0 .8rem; font-size: .92rem; }
 /* Fájlsorok rácsban: név, dátum, méret, [útvonal] – az oszlopok soronként egy vonalban, bő térközzel. */
 .file-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); align-items: baseline; gap: 6px 1.6rem; }
 .file-grid.with-path { grid-template-columns: minmax(0, max-content) max-content max-content minmax(0, 1fr); }
@@ -2203,7 +2199,6 @@ svg text { text-rendering: geometricPrecision; }
 .file-actions-panel input[type=text] { flex: 1; min-width: 0; }
 .file-upload { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 .8rem; }
 .file-upload input[type=file] { width: auto; flex: 0 1 auto; max-width: 100%; min-width: 0; font-size: .85rem; padding: 4px 6px; }
-.sitemap-files.is-drop-target { outline: 2px dashed var(--accent, #4a7bd8); outline-offset: 4px; border-radius: 8px; }
 /* Lap áthelyezése áthúzással (sitemap.js, sheet-move.js): a célmappa kiemelése, az üzenet Visszavonással, a mappaválasztó. */
 .is-sheet-drop-target { outline: 2px dashed var(--accent, #4a7bd8); outline-offset: 3px; border-radius: 8px; }
 .sheet-move-notice { position: fixed; z-index: 9; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
@@ -2215,7 +2210,6 @@ svg text { text-rendering: geometricPrecision; }
 .move-dialog-list label:hover { background: color-mix(in srgb, var(--accent, #4a7bd8) 10%, transparent); }
 .move-dialog-list label:has(input:disabled) { cursor: default; opacity: .55; }
 /* Mappa feltöltése (folder-upload.js): a gomb csak szkripttel látszik; a weboldal / fájlok kérdése. */
-.folder-upload-open[hidden] { display: none; }
 .folder-upload-dialog p { max-width: 46ch; margin: 0 0 14px; line-height: 1.45; }
 /* Csoportcím (a mutatott lap mappája, a többi mappa) a rács teljes szélességében. */
 .file-grid > li.file-group { display: block; grid-column: 1 / -1; }
@@ -2251,9 +2245,6 @@ svg text { text-rendering: geometricPrecision; }
 .setting-hint { margin: 6px 0 0; font-size: .85rem; }
 .setting-password-form .button { flex: none; }
 .setting-label { color: var(--muted); font-size: .9rem; }
-/* Az oldaltérkép fájljai: a cím sorában jobbra a projekt összes fájljának oldala. */
-/* Az Oldaltérkép fájljai (a cím és a fa között): a cím sorában jobbra a projekt összes fájljának oldala. */
-.sitemap-files > h2 .files-all { margin-inline-start: auto; font-size: .85rem; font-weight: 500; }
 /* A lapkártyák közvetlenül a vászon alatt (cím nélkül). */
 .sitemap-side > .sitemap-tree { margin-top: 1.2rem; }
 /* Felhasználók (a csevegés fölött): a projekt jelenlévői avataros gombként (a gomb @névvel megemlíti a csevegésben). */
@@ -2273,11 +2264,15 @@ svg text { text-rendering: geometricPrecision; }
 .files-page .files-group > h2 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 0 .6rem; font-size: 1.1rem; }
 .files-page .files-group > h2 a { display: inline-flex; align-items: center; gap: 6px; color: inherit; }
 .files-page .files-group > h2 small { font-size: .85rem; font-weight: 400; }
-/* Lomtár a letölthető fájlok alatt: lenyitható lista, soronként az eredeti hely és a Visszaállítás gomb. */
-.sitemap-trash { margin-top: 1rem; }
-.sitemap-trash > summary { list-style: none; display: inline-block; }
+/* Lomtár a Projekt beállítások és a Files gomb mellett: felugró lista, soronként az eredeti hely, Visszaállítás és
+   Végleges törlés. */
+.project-buttons { align-items: center; }
+.sitemap-trash > summary { list-style: none; display: inline-flex; }
+.trash-panel { min-width: min(520px, calc(100vw - 32px)); max-height: min(60vh, 520px); overflow: auto; }
+.trash-panel .trash-list { margin: 0; }
+.trash-buttons { display: inline-flex; gap: 6px; flex: none; }
 .sitemap-trash > summary::-webkit-details-marker { display: none; }
-.sitemap-trash[open] > summary .button { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.sitemap-trash[open] > summary { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .trash-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: 4px; }
 .trash-entry { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .trash-entry form { margin: 0; flex: none; }
@@ -2332,7 +2327,6 @@ p.editor-manager { margin-bottom: 0; }
   .sitemap-view { order: 4; }
   .sitemap-users { order: 0; }
   .sitemap-tree { order: 5; }
-  .sitemap-files { order: 6; }
   .sitemap-folders { order: 7; }
   /* A térközt a rács adja (a dobozok itt a rács közvetlen elemei). */
   .sitemap-columns .sitemap-section { margin-top: 0; }
@@ -2386,6 +2380,10 @@ p.editor-manager { margin-bottom: 0; }
 .sitemap-view-foot .sheet-properties { margin-left: auto; }
 .sheet-properties > summary { padding-inline: 9px; gap: 6px; }
 .sheet-properties > .file-actions-panel { top: auto; bottom: calc(100% + 4px); }
+/* Csak szkripttel látszó gombok és menük (sitemap.js `revealScripted`). */
+#sitemap [data-needs-script][hidden] { display: none; }
+/* Felugró menü, ha alul nem fér el (sitemap.js): a gomb fölött nyílik. */
+.opens-up > :is(.file-actions-panel, .new-item-form) { top: auto; bottom: calc(100% + 4px); }
 .sheet-properties .file-actions-panel :is(h3, h4) { margin: 0; font-size: .95rem; }
 .sheet-properties .file-actions-panel h4 { color: var(--muted); font-size: .82rem; font-weight: 600; }
 .sheet-properties-actions { display: grid; gap: 6px; }

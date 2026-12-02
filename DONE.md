@@ -1,3 +1,11 @@
+- 2026-12-02 · A fej nélküli Chromium (kikapcsolt szerveroldali .web-előnézet) törölve: kód, `THINKNODES_CHROMIUM*` változók, `install.sh` csomag és `daemon.sh` beállítás; a szerver semmilyen böngészőt nem futtat.
+- 2026-12-02 · A lap rajzának frissesség-ellenőrzése (minden lapkártya-bélyegkép kérésekor) a .web képének forrását nem keresi újra (memóriában, a .web mappa és szülője változásáig); kérésenként legfeljebb 8 .web-kép kicsinyítése.
+- 2026-12-02 · Javítva: az oldaltérkép vásznán (és a lapkártyák bélyegképén) nem látszott a .web dobozok képe; a pillanatkép, illetve a .web előnézete most a lap rajzába ágyazódik, a nagy képek kicsinyített WebP-másolattal (`cwebp`).
+- 2026-12-02 · Javítva: új projekt / mappa / lap nevének gépelésekor a névadó ablak „Ellenőrzés…” felirata villogott; az ellenőrzés alatt az előző eredmény marad.
+- 2026-12-02 · Oldaltérkép: a mappák letölthető fájljai a lapkártyák után állnak (a vászon alatt a megnyitott mappáé, a Mappák fájában mappánként); a külön Fájlok szekció megszűnt, a mappa neve mellett `(lapok) [fájlok]`.
+- 2026-12-02 · Oldaltérkép: egy Feltöltés gomb az Új munkalap / Új mappa mellett (a .thnode lap lesz, a csomag-ZIP importálódik, más fájl a mappába), a fa „⋯” menüjében „Feltöltés a mappába”; fájl és mappa ráejthető a vászon alatti részre vagy a fa egy mappájára, a célpont azonnal kiemelődik.
+- 2026-12-02 · Oldaltérkép: a felugró menük kívülre kattintva, Esc-re vagy másik menü nyitásakor bezárulnak, és ha alul nem férnek el, a gomb fölött nyílnak.
+- 2026-12-02 · Oldaltérkép: a Projekt beállítások mellett Files (a projekt összes fájlja) és Lomtár gomb; a lomtárban Végleges törlés is van; a Projekt beállításokban a projekt törölhető.
 - 2026-12-02 · Kíméletes frissítés: leálláskor a szerver szól a nyitott szerkesztőknek, azok azonnal elküldik a mentetlen változást (a szerver legfeljebb 5 mp-et vár rájuk), és újraindulásig „A szerver frissítés miatt újraindul…” üzenetet mutatnak; új szerverváltozatnál minden nyitott lap magától újratölt (a szerkesztő csak mentés után, szerkesztésen kívül).
 - 2026-12-02 · `update.sh`: a szerver a binárissal együtt telepített böngészős fájlokat (`server/thinknodes.public`) szolgálja ki, így a `git pull` utáni fordítás alatt a régi szerver nem ad ki új JS-t.
 - 2026-12-02 · Leálláskor a munkamenetek (`.sessions.json`) azonnal kiíródnak.

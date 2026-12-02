@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-02 – Oldaltérkép: fájlok a fában, egy Feltöltés gomb, lomtár és projekt törlése, .web képek a vásznon
+
+- **Fájlok a mappájuk alatt:** a letölthető fájlok a lapkártyák után állnak (a vászon alatt a megnyitott mappáé, a Mappák fájában mappánként); a külön Fájlok szekció megszűnt. A mappa neve mellett a lapok és a fájlok száma: `(3) [7]`.
+- **Egy Feltöltés gomb** az Új munkalap / Új mappa mellett: a `.thnode` új lap lesz, a ThinkNodes-csomag (ZIP) importálható, minden más fájl a mappába kerül (a „Lap feltöltése” és a „Mappa feltöltése” gomb megszűnt). A fa mappáinak „⋯” menüjében: **Feltöltés a mappába**.
+- **Ráejtés:** fájl és egész mappa a vászon alatti részre (a megnyitott mappa) vagy a fában egy mappára ejthető; a célpont húzás közben azonnal kiemelődik, máshová ejtve nem történik semmi.
+- **Felugró menük:** egyszerre egy van nyitva; kívülre kattintva vagy Esc-re bezárulnak, és ha alul nem férnek el, a gomb fölött nyílnak.
+- **Projekt gombjai:** Projekt beállítások mellett **Files** (a projekt összes letölthető fájlja) és **Lomtár**; a lomtárban **Végleges törlés** is van. A Projekt beállításokban a **projekt törölhető** (lomtárba kerül).
+- **.web képek a vásznon:** az oldaltérkép vásznán és a lapkártyák bélyegképén is látszik a .web dobozok képe (a pillanatkép vagy a .web előnézete; a nagy képek kicsinyítve).
+- **Új projekt / mappa / lap nevének gépelésekor** nem villog az ellenőrzés felirata.
+- **Telepítés:** a szerver nem használ böngészőt; a fej nélküli Chromiumot az `install.sh` már nem telepíti, a `THINKNODES_CHROMIUM*` változók megszűntek.
+
 ## 2026-12-02 – Kíméletes frissítés (`update.sh`)
 
 - **Frissítés munka közben:** leállításkor a szerver szól a nyitott szerkesztőknek, azok azonnal mentenek (a szerver legfeljebb 5 mp-et vár), és az újraindulásig „A szerver frissítés miatt újraindul…” üzenetet mutatnak; senkit nem léptet ki.

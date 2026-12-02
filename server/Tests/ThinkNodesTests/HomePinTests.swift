@@ -74,7 +74,11 @@ import VaporTesting
         let failed = try await get(browser, "/szilva?panel=settings&settings=error", headers: ["Cookie": session]).body.string
         #expect(failed.contains("A beállítás nem sikerült.") && failed.contains("id=\"project-settings\" aria-labelledby=\"project-settings-title\" open>"))
         #expect(failed.contains("<dt>Munkalap</dt>") && failed.contains("<dt>Utoljára szerkesztve</dt>"))
-        #expect(try await set("delete").status == .badRequest)
+        #expect(try await set("bármi").status == .badRequest)
+        // Projekt törlése a beállításokból: lomtárba kerül, a válasz a főoldalra visz.
+        let deleted = try await set("delete")
+        #expect(deleted.status == .seeOther && deleted.headers.first(name: .location) == "/")
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("szilva").path))
     }
 }
 

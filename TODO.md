@@ -11,13 +11,12 @@ Jelölés – minden tétel ezzel kezdődik:
 + Kizoomolt kijelölés: 50% alatt a fogók és a találati sávok zsugorodnak, a dobozhoz kötött vonalvég csak kijelölt vonalon fogható; jó-e a határ (50%) és kényelmes-e kötött véget áthúzni kizoomolva.
 + Oldaltérkép Tulajdonságok menü (vászon alatt jobbra, felfelé nyílik, alul a Letöltés): szemmel, kezelőként és névtelen látogatóként, mobilon is (a 340 px-es ablak elfér-e).
 + .web oldalak új címe (`/projekt/mappa/név.web/`, a régi `/projekt/web/név/` megszűnt, átirányítás nélkül): az éles szerveren a frissítés után a webdobozok, az élő nézet, az előnézeti képek és az oldaltérkép linkjei; kívül megosztott régi `/web/` linkek nem működnek tovább.
-+ Lap feltöltése (oldaltérkép fa nézet, „Lap feltöltése” gomb vagy ráejtés): `.thnode` és csomag-zip, kezelőként; több fájl egyszerre, hibás / nem lap fájl üzenete, mobilon a gomb.
++ Lap feltöltése (oldaltérkép, „Feltöltés” gomb vagy ráejtés): `.thnode` és csomag-zip, kezelőként; több fájl egyszerre, hibás / nem lap fájl üzenete, mobilon a gomb.
 + Lap áthelyezése (oldaltérkép): kártya áthúzása a vászon alatti lapsorra, a Mappák fájára és a fejléc útvonalára, a „Visszavonás” üzenet, a kártya helyi menüjének „Áthelyezés…” ablaka; mobilon / iPaden a húzás helyett a menü; a lapra mutató linkek és a régi cím átirányítása.
 + .web előnézet saját kép nélkül: valódi weboldal-csomagokkal (preview* / screen* név, `assets/` / `images/` mappa, logó és ikon kimarad) jó képet választ-e; próbamappa: `panteszt/elonezet-proba.web`.
 + Élő weboldal görgetősávja és nyugalmi megállítása: kijelölt élő dobozon a jobb szélen / alul saját sáv (húzás, kattintás), csak a kijelölt és az interaktív ablak fut (animáció, videó, hang), a többi áll – Safariban szemmel, valódi oldalakkal; kell-e a sáv kijelöletlen dobozon is.
-+ Mappa feltöltése: valódi mappákkal Chrome-ban és Safariban (ráejtés az oldaltérképre és a vászonra, „Mappa feltöltése” gomb mindkét helyen; weboldalas mappánál a kérdés; nagy, sok fájlos mappa haladásjelzése); a Chrome-próba a CDP-vel szimulált ejtéssel ment.
-- Mappa feltöltése: Safariban a ráejtett mappa (`webkitGetAsEntry`) és a mappaválasztó (`webkitdirectory`) automatikus próbája hiányzik.
-* Mappa feltöltése: a fájlokként feltöltött mappa a megnyitott mappába kerül; kell-e a Mappák fájának egy mappájára ejtve oda tölteni (mint a lap áthelyezésénél)?
+- Mappa feltöltése: Safariban a ráejtett mappa (`webkitGetAsEntry`) automatikus próbája hiányzik.
++ Oldaltérkép (2026-12-02): Safariban szemmel – fájl és mappa ráejtése a vászon alatti részre és a fa egy mappájára (a kiemelés azonnal), a Feltöltés gomb fájlválasztója, a „⋯” menü „Feltöltés a mappába” pontja, a felugró menük zárása (kívülre kattintás, Esc) és felfelé nyílása, Lomtár → Végleges törlés, Projekt törlése.
 - Safari-próba: `Tests/Perf/safari-web-live-rest.py` (2026-12-02-án kibővítve a Chrome-próba tételeivel: egy kattintás, keretről húzás, Ctrl-os vonalvég (hely / elem, kis elemen a közepe, csomópont vonalon; Ctrl nélkül a széle), kijelöletlen sáv, görgő) – utolsó teljes futása 22/26 volt a próba azóta javított hibáival; a Safari ablaka nem kapott fókuszt (a gépet közben használták), előtérben lévő Safarival újra.
 - `web-live-probe.mjs` „rejtett iframe”: az eredmény az ablak állapotától függ (2026-12-02: egyszer 1 képkocka / mp, egyszer 240 – takart ablaknál minden változat korlátlanul fut); a próba 3. része azóta összevetésként `opacity 0.01` és látható, vászon alatti változatot is mér, a `Tests/Perf/hidden-frame-probe.mjs` külön is. Előtérben lévő, nem takart Chrome-ablakkal újra: ha az `opacity: 0` lassú, a `web-snapshot.js` rejtett iframe-je arra a változatra álljon, amelyik fut (az előnézet így is elkészül, csak az animált oldal képe korai állapotú lehet).
 - Húzás indulása az élő weboldal új futási szabálya után (`chrome-dragdelay.mjs`, kijelölt, animált élő dobozzal): mérés, előtte szólni.
@@ -58,7 +57,6 @@ Ezek ma csak JavaScripttel működnek (nincs szkript nélküli útjuk), ezért �
 - Jelszópróba-korlát fordított proxy mögött: kapcsoló (alapból ki), amellyel a szerver az `X-Forwarded-For` fejlécet csak a helyi (127.0.0.1 / ::1) proxytól fogadja el, és abból számolja a korlátot (döntés: 2026-12-01; az, hogy élesben lesz-e proxy, még nyitott).
 * A Mac (macOS 13, Swift 6.0.3) nem fordítja Linuxra: a csak Linuxon előjövő hibák (pl. hiányzó `FoundationXML` import, újabb Swift / Vapor panaszai) csak a szerveren derülnek ki. Lehetőség: Fedora 45 a Macen (podman / UTM), vagy a Mac frissítése.
 * A `daemon.sh` csere előtt indítsa-e el az új binárist egy másik porton, és csak válasz esetén cserélje az élőt (a fordítás sikere nem jelenti, hogy működik is).
-* A szerver nem futtathat JS-t, de az `install.sh` még telepíti a `chromium-headless`-t, a `daemon.sh` beállítja a `THINKNODES_CHROMIUM`-ot, a `WebPresentation.swift` Chromium-kódja pedig megmaradt. A `web-live` ágon (2026-12-01) a szerver már nem indít böngészőt (az előnézetet a kliens készíti; `THINKNODES_CHROMIUM_PREVIEW=1` kapcsolja vissza); a kód és a telepítés törlése külön döntés.
 
 # project migráció
 + A darabolt feltöltés kipróbálása valódi, több GB-os csomaggal és megszakított hálózattal (eddig tesztek és kis csomag).
@@ -79,7 +77,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Visszavonás lomtárba tétel után: a fájl visszaáll (2026-11-24), de a többi lapon a törölt / üres dobozzá alakított dobozok nem állnak vissza. Ehhez a lomtárba tételkor fel kellene jegyezni a többi lap érintett dobozait.
 - A pillangó ikon és az átnevezett fájlnév a többi lapon a következő betöltéskor frissül (a szerver olvasáskor adja); nyitott szerkesztőben azonnali frissítéshez értesítés kellene a többi lapnak.
 - A régi („svg”) rajzoló törölve (2026-12-01); a `safari-dom.py` működési ellenőrzés lett (összevetés nélkül). Hátra: a `bench-idle.js` régi változatainak átnézése.
-- Chromium: akkor törölhető (kód + `install.sh` / `daemon.sh`), ha a külső weboldalak (URL-link) előnézeti képe is megoldható a kliensről, mint a .web-é (felhasználói feltétel, 2026-12-01). Megjegyzés: a külső oldal más origin, a böngészőből nem sorosítható úgy, mint a saját .web – ez külön vizsgálat.
 - .web élő ablak a dobozban (`server/docs/web-elo-ablak-plan.md`): a `web-live` ágon a terv 1–12. fázisa elkészült (állapot és eltérések: a terv 8/b. pontja); nyitott kérdések a `BUGS.md` „Élő weboldal a vásznon” szakaszában.
 
 

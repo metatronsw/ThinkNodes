@@ -117,16 +117,6 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     try await app.asyncShutdown()
 }
 
-/// B5: a képernyőkép-Chromium hálózat nélkül fut (a helyi címek sem kivételek, névfeloldás nincs, WebRTC sem kerülhet
-/// meg). A tényleges hatást helyi Chromiummal és figyelő szerverrel ellenőriztük (a feltöltött oldal kérései nem érnek célba).
-@Test func screenshotBrowserRunsOffline() {
-    let arguments = WebScreenshot.offlineArguments
-    #expect(arguments.contains { $0.hasPrefix("--proxy-server=") })
-    #expect(arguments.contains("--proxy-bypass-list=<-loopback>"))
-    #expect(arguments.contains("--host-resolver-rules=MAP * ~NOTFOUND"))
-    #expect(arguments.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"))
-}
-
 // MARK: 3–4. csomag (CODEX B7–B11, F1–F2, rendszerszintű pontok, működési hibák, teljesítmény)
 
 /// B7: a nagy feltöltések útvonalain a jogosultság a törzs beolvasása előtt dől el; jogos feltöltés továbbra is működik.

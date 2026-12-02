@@ -5,6 +5,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Oldaltérkép (2026-12-02)
+- A vászon rajzának (`/api/preview`) ETag-je a lap revíziójához kötött: ha a .web közös előnézete a lap mentése nélkül változik (új weboldal-változat), a böngésző a régi képet mutathatja a következő lapmentésig vagy szerverindulásig. Javítás: a beágyazott képek ideje is kerüljön az ETag-be.
+
 ### Élő weboldal a vásznon és az új rajzoló (2026-12-01, `web-live` ág; az új rajzoló az alap)
 - Safariban a .web dobozba húzott vonal alatt kevés a képkocka, a vég bizonytalanul követ (Chrome-ban nincs ilyen; 2026-12-02): az első kör után a felhasználó szerint látványosan jobb, de még érezhetően lassú. Második kör: a kiemelő keret a szerkesztő rétegében (az oldal DOM-ja nem íródik), a vég nem ragad az elhagyott elemre. Safariban nincs mérve: a választás (`elementFromPoint`, a futó oldal elrendezése) a szerkesztő szálán fut – a mérés (Safari-profil) a gép zavartalan használatát kéri.
 - Élő weboldal megállítása (2026-12-01): nyugalomban az animált oldal Safariban továbbra is terheli a szerkesztő szálát (a `panteszt/weblap` lapon ~186% processzor mozdulat nélkül) – amíg az egér nem mozog a vászon fölött, a szerkesztő képkockái lassúak (pl. más résztvevő mozgásának követése); az elengedés utáni első képkocka ~130 ms. JS-időzítővel (`setInterval`) hajtott animációt és videót a megállítás nem érint; az oldalba ágyazott al-keretek animációit sem.
@@ -17,7 +20,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * A húzás indulásának maradék ~15 ms-a (p1000) csak látható változással nyerhető vissza: a mozgó vonal ne kerüljön külön rétegbe (a felirata és a vágása megmaradna, de képkockánként festene), a fogantyúk és a sarokfogó maradjanak a helyükön. Kell-e?
 + A megtagadott foglalás utáni visszaugrás (optimista húzás) böngészőben, két résztvevővel nincs kipróbálva; a logikáját a `Tests/Editor/gestures.mjs` „Azonnali húzás a foglalás előtt” szakasza ellenőrzi (visszatartott és megtagadott foglalással).
 * Chrome-ban a .web oldal webbetűje a homokozóban nem töltődik be (CORS; a felhasználó döntése: marad CORS nélkül), Safariban igen. A pillanatkép és az előnézet viszont beágyazza a betűt, így Chrome-ban a kép betűje eltér az élő oldalétól.
-* A Chromium-előnézet ki van kapcsolva, de a kódja és a telepítése (`install.sh` `chromium-headless`, `daemon.sh` `THINKNODES_CHROMIUM`) megmaradt; ha végleg nem kell, külön engedéllyel törölhető.
 - A lapoldal élő megtekintőjében (`?viewer=live`) a horgonyos vonal a doboz széléhez fut (az exportban és a lap előnézeti képén a tárolt horgony-helyekhez).
 - Ugyanarra a .web-re mutató, eltérő méretű dobozok közös előnézeti képe a legutóbb generált méretű (egy kép van); a másik doboz vágva mutatja.
 - A pillanatkép és a generált előnézet nem kerül a ZIP-csomagba (rejtett fájlok): importálás után a szerkesztő újra elkészíti az előnézetet, a pillanatkép elvész.
@@ -138,7 +140,6 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ### Rendszeraudit (2026-11-28)
 + A chat olvasottsági kulcsa projektenkénti lett: frissítés után egyszer olvasatlannak látszhatnak a projekt csevegésének üzenetei – szemmel nézendő, zavaró-e.
-* A .web prezentáció képernyőképén a CDN-ről töltött szkript, stílus és betű nem jelenik meg (a Chromium hálózat nélkül fut, B5): elfogadható-e, vagy kell engedett-cím lista.
 - A jelszópróba-korlát a kapcsolat címét használja: fordított proxy mögött minden kérés a proxy címéről jönne (közös keret). A proxy még nem eldöntött; a kapcsolóval megoldható változat a TODO-ban.
 + Élesben (Linux, systemd) egyik audit-javítás sincs kipróbálva.
 
@@ -223,6 +224,7 @@ Használati logika, érthetőség:
 + Élesben megnézendő, hogy újraindításkor eltűnt-e a `Could not stop HTTP server: Abort.500: Server stop took too long` (2026-11-28 óta leálláskor a hosszú lekérdezések és az élő kapcsolatok azonnal elengednek).
 * Indításkor `Failed to set thread priority for worker thread … errno=13` (a szolgáltatás nem rootként fut): ártalmatlannak tűnik.
 + A régi `thinknodes.service.d/chromium.conf` drop-in megmaradt a szerveren (ártalmatlan, kézzel törölhető).
++ A Chromium törölve a kódból és a telepítőből (2026-12-02): a szerveren a `chromium-headless` csomag (`dnf remove chromium-headless`) és a szolgáltatásfájl `THINKNODES_CHROMIUM` sora kézzel törölhető (a sor a következő `daemon.sh`-futáskor magától kimarad); ártalmatlan, ha marad.
 + A `librsvg2-tools` és `libwebp-tools` csomag a meglévő szerveren megvan-e (nélkülük a régi SVG-előnézet megy): `dnf install librsvg2-tools libwebp-tools`.
 + A Swift `JSONDecoder` macOS 13-on egyes lebegőpontos literálokat 1 ulp pontatlansággal olvas (`platformJSONDecoderDoublePrecision` figyelmeztet); élesben (Fedora, swift-foundation) ellenőrizni; ha ott is pontatlan, saját számolvasó a `.tntable`-höz (server/docs/EXCEL.md 12. fejezet).
 

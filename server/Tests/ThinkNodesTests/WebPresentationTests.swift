@@ -341,6 +341,10 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     board = try store.update(project, worksheet: board, user: owner)
     #expect(store.webAnchors(board, at: project) == ["web": ["#gomb": [0.5, 0.5, 0.2, 0.2]]])
     #expect(boardSVG(board, assetBase: "/demo").contains("/api/web-snapshot/demo?id=web&amp;v=" + shot))
+    // A lap rajza (`/api/preview`, az oldaltérkép vászna, <img>-ként): a pillanatkép beágyazva, mert a képként betöltött
+    // SVG külső címet nem tölt be.
+    let snapshotPreview = try store.preview(project, user: owner)
+    #expect(snapshotPreview.contains("data:image/png;base64," + fakePNG(640, 400).base64EncodedString()) && !snapshotPreview.contains("/api/web-snapshot/"))
     // A pillanatképes doboz nem kér új előnézetet a letöltés előtt.
     try directory.setAttributes([.modificationDate: Date().addingTimeInterval(3600)], ofItemAtPath: prezi.appendingPathComponent("index.html").path)
     #expect(try store.webPreviewState(request, user: owner, unlocks: [], size: size)?.stale == true)
@@ -352,6 +356,14 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     #expect(store.webAnchors(board, at: project) == ["web": anchors])
     let stale = try store.staleWebPreviews(project, user: owner, unlocks: [])
     #expect(stale == [WorksheetStore.StaleWebPreview(href: "/demo/prezi.web/", width: 320, height: 200, scale: 1, anchors: ["#gomb"])])
+    // Pillanatkép nélkül a .web közös előnézete kerül a rajzba; ha a kép a lap nélkül változik, a rajz is újra készül.
+    let shared = try store.preview(project, user: owner)
+    #expect(shared.contains("data:image/png;base64," + fakePNG(640, 400).base64EncodedString()) && !shared.contains("prezi.web/_tn-preview"))
+    let replaced = fakePNG(320, 200)
+    let sharedImage = root.appendingPathComponent("demo/.prezi.web.tn-preview.png")
+    try replaced.write(to: sharedImage)
+    try directory.setAttributes([.modificationDate: Date().addingTimeInterval(7200)], ofItemAtPath: sharedImage.path)
+    #expect(try store.preview(project, user: owner).contains("data:image/png;base64," + replaced.base64EncodedString()))
     // Aki nem szerkesztheti a lapot, annak a lista üres (a letöltés a meglévő képpel megy).
     #expect(try store.staleWebPreviews(project, user: outsider, unlocks: []).isEmpty)
     // Doboz törlése: a pillanatképe is törlődik.

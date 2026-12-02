@@ -125,10 +125,6 @@ chown -R thinknodes:thinknodes "$install_dir"
 
 binary="$install_dir/server/thinknodes"
 printf '== Service file ==\n'
-chromium=""
-for candidate in /usr/lib64/chromium-browser/headless_shell /usr/bin/chromium-browser /usr/bin/chromium; do
-    [[ -x "$candidate" ]] && { chromium="$candidate"; break; }
-done
 cat > "$unit" <<EOF
 [Unit]
 Description=ThinkNodes collaboration server
@@ -141,7 +137,6 @@ User=thinknodes
 Group=thinknodes
 WorkingDirectory=$install_dir/server
 Environment=HOME=$data_dir
-${chromium:+Environment=THINKNODES_CHROMIUM=$chromium}
 # Settings and secrets, e.g. the Google sign-in (deploy/GOOGLE.md). Kept when daemon.sh runs again.
 EnvironmentFile=-$env_file
 ExecStart=$install_dir/server/run.sh --binary:$binary --project:$data_dir/Projects --tls-dir:$data_dir/tls

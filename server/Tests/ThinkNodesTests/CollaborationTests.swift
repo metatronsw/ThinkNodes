@@ -459,9 +459,9 @@ import VaporTesting
             request.body = ByteBuffer(string: "tartalom")
         }
         #expect(upload.status == .forbidden && upload.body.string.contains("Belépés nélkül ezt a projektet csak olvashatod"))
-        // Az oldaltérkép Fájlok szekciója is hordozza az okot (ráhúzásnál ezt látja).
+        // Az oldaltérkép is hordozza az okot (ráhúzásnál ezt látja); feltöltés gomb és feltöltési célpont nincs.
         let map = try await get(browser, "/nyilt", headers: ["Cookie": guest.cookie])
-        #expect(map.body.string.contains("data-upload-denied=\"Belépés nélkül") && !map.body.string.contains("data-file-upload"))
+        #expect(map.body.string.contains("data-upload-denied=\"Belépés nélkül") && !map.body.string.contains("upload-open") && !map.body.string.contains("data-upload=\"true\""))
         var changed = sheet
         changed.nodes[0].text = "Vendég írta"
         let saved = try await save(browser, path: project.url, worksheet: changed, session: guest)

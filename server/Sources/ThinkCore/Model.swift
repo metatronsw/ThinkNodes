@@ -1167,6 +1167,7 @@ package final class WorksheetStore: @unchecked Sendable {
         let first = try previewStep(path, access: (user, unlocks), mode: mode, generate: true)
         if let result = first.preview { return result }
         for link in first.pending.prefix(Self.thumbnailBatch) { makeThumbnail(link, mode: mode) }
+        for image in first.webPending.prefix(Self.thumbnailBatch) { makeWebEmbed(image) }
         return try previewStep(path, access: (user, unlocks), mode: mode, generate: false).preview!
     }
 
@@ -1176,10 +1177,12 @@ package final class WorksheetStore: @unchecked Sendable {
         let first = try previewStep(path, access: (user, unlocks), mode: mode, generate: true, content: false)
         if first.preview != nil { return }
         for link in first.pending.prefix(Self.thumbnailBatch) { makeThumbnail(link, mode: mode) }
+        for image in first.webPending.prefix(Self.thumbnailBatch) { makeWebEmbed(image) }
         _ = try previewStep(path, access: (user, unlocks), mode: mode, generate: false, content: false)
     }
 
-    /// Egy kérés legfeljebb ennyi bélyegképet készít (a többi a következő kéréseknél).
+    /// Egy kérés legfeljebb ennyi bélyegképet (és ennyi kicsinyített .web-képet) készít (a többi a következő kéréseknél;
+    /// addig a kicsinyítendő kép helyén az 1,5 MB alatti eredeti, vagy az üres keret).
     static let thumbnailBatch = 8
 
     /// Laplinkes előnézet-doboz célja: a rajzban szereplő cím, a céllap, a lapfájl és a bélyegkép helye.
@@ -1201,7 +1204,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// `access`: nil = a jogot a hívó már ellenőrizte (bélyegkép készítése). `generate`: hiányzó bélyegképeknél a rajz
     /// helyett a listájukat adja (a hívó a zár nélkül elkészíti őket, majd újra kéri).
     private func previewStep(_ path: WorksheetPath, access: (user: User?, unlocks: Set<String>)?, mode: String?,
-                             generate: Bool, content: Bool = true) throws -> (preview: String?, pending: [LinkThumb]) {
+                             generate: Bool, content: Bool = true) throws -> (preview: String?, pending: [LinkThumb], webPending: [WebImage]) {
         try lock.withLock {
             let settings = try readSettings()
             if let access, settings.requireLogin && access.user == nil { throw Abort(.unauthorized) }
@@ -1217,25 +1220,30 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
             let wanted = links.filter { PreviewRaster.available && !thumbFailed($0.thumb) }
+            // .web dobozok képe (pillanatkép vagy a .web közös előnézete): a kép a lap nélkül is változhat, ezért a
+            // beágyazott fájl ideje is a frissesség része.
+            let webImages = webImagesLocked(sheet, url: url, path: path)
             if let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.renderEpoch,
                links.allSatisfy({ date($0.sheetFile).map { $0 < cached } ?? true }),
-               wanted.allSatisfy({ date($0.thumb).map { $0 < cached } ?? false }) {
-                return (content ? try String(contentsOf: cache, encoding: .utf8) : "", [])
+               wanted.allSatisfy({ date($0.thumb).map { $0 < cached } ?? false }),
+               webImages.allSatisfy({ !$0.needsEmbed && ($0.used.flatMap(date).map { $0 < cached } ?? true) }) {
+                return (content ? try String(contentsOf: cache, encoding: .utf8) : "", [], [])
             }
             if generate {
                 let pending = wanted.filter { link in
                     guard let made = date(link.thumb) else { return true }
                     return made <= Themes.renderEpoch || (date(link.sheetFile).map { made <= $0 } ?? false)
                 }
-                if !pending.isEmpty { return (nil, pending) }
+                let webPending = webImages.filter(\.needsEmbed)
+                if !pending.isEmpty || !webPending.isEmpty { return (nil, pending, webPending) }
             }
             let texts = textContents(sheet, url: url, metadata: ctx.local, project: path)
             let anchors = webAnchorsLocked(sheet, at: path)
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
             let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect, fileText: { $0.file.flatMap { texts[$0.textKey] } }, anchors: anchors, grid: false),
-                                     sheet: sheet, url: url, metadata: ctx.local, path: path, thumbs: links)
+                                     sheet: sheet, url: url, metadata: ctx.local, path: path, thumbs: links, webImages: webImages)
             try Data(svg.utf8).write(to: cache, options: .atomic)
-            return (svg, [])
+            return (svg, [], [])
         }
     }
 
@@ -1649,7 +1657,7 @@ package final class WorksheetStore: @unchecked Sendable {
         Self.snapshotTypes.keys.sorted().map { base.appendingPathExtension($0) }.first { files.fileExists(atPath: $0.path) }
     }
     private func removeWebSnapshotFiles(_ base: URL) {
-        for ext in Array(Self.snapshotTypes.keys) + ["json"] { try? files.removeItem(at: base.appendingPathExtension(ext)) }
+        for ext in Array(Self.snapshotTypes.keys) + ["json", "embed.webp"] { try? files.removeItem(at: base.appendingPathExtension(ext)) }
     }
 
     /// Jogosultság és a doboz ellenőrzése: a lapot olvashatja (íráshoz: szerkesztheti), és a doboz .web linkes.
@@ -1780,7 +1788,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// Az előnézet (önálló SVG) képdobozainak képei data URI-ként a hivatkozásuk helyén; képenként legfeljebb 1,5 MB,
     /// összesen 6 MB (a nagyobb kép helye üres marad). A közös könyvtár képei kimaradnak (az előnézet nem ismeri a helyét).
     private func embeddedImages(_ svg: String, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath,
-                                thumbs: [LinkThumb] = []) -> String {
+                                thumbs: [LinkThumb] = [], webImages: [WebImage] = []) -> String {
         var result = svg, total = 0, done = Set<String>()
         // Laplinkes előnézet-dobozok: a céllap meglévő bélyegképe (ha még nincs, a cím marad).
         var linkImages: [String: String] = [:]
@@ -1813,7 +1821,98 @@ package final class WorksheetStore: @unchecked Sendable {
             total += size
             result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:image/jpeg;base64,\(data.base64EncodedString())\"")
         }
+        // .web dobozok képe: a kicsinyített WebP-másolat, vagy (ha nem kell / nem készíthető) az eredeti, ha elég kicsi.
+        for image in webImages {
+            guard let file = image.used, let type = previewType(file),
+                  let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= Self.webEmbedLimit, total + size <= 6_000_000,
+                  result.contains("href=\"" + image.prefix), let data = try? Data(contentsOf: file) else { continue }
+            total += size
+            result = Self.replacingPrefixedHrefs(result, prefix: image.prefix, with: "data:\(type);base64,\(data.base64EncodedString())")
+        }
         return result
+    }
+
+    /// Minden `href="<előtag>…"` érték cseréje (a cím többi része – méret, változat – bármi lehet).
+    private static func replacingPrefixedHrefs(_ svg: String, prefix: String, with value: String) -> String {
+        let marker = "href=\"" + prefix
+        var output = "", rest = svg[...]
+        while let start = rest.range(of: marker), let end = rest[start.upperBound...].firstIndex(of: "\"") {
+            output += rest[..<start.lowerBound] + "href=\"" + value
+            rest = rest[end...]
+        }
+        return output + rest
+    }
+
+    // MARK: .web képek beágyazása a lap rajzába (server/docs/sitemap-web-preview-plan.md)
+
+    /// Egy .web doboz képe a rajzban: a cím előtagja (escapelve, ahogy a rajzoló írja), a forrásfájl és a kicsinyített
+    /// WebP-másolat (`.tn-web/<lap>~<doboz>.embed.webp`) a doboz szélességének kétszeresére.
+    struct WebImage {
+        let prefix: String, source: URL?, embed: URL, width: Int
+        /// A forrás nagy (a rajzot fölöslegesen hízlalná), és van eszköz a kicsinyítéshez.
+        let shrink: Bool
+        /// A kicsinyített másolat hiányzik vagy régebbi a forrásnál (és legutóbb nem hiúsult meg).
+        let needsEmbed: Bool
+        /// A beágyazandó fájl: kicsinyítéskor a másolat, különben a forrás.
+        let used: URL?
+    }
+    /// Ekkora forrás fölött készül kicsinyített másolat; beágyazni legfeljebb `webEmbedLimit` méretű fájlt lehet.
+    static let webShrinkAbove = 400_000, webEmbedLimit = 1_500_000
+    static let shrinkableTypes: Set<String> = ["png", "jpg", "jpeg", "webp"]
+
+    private func webImagesLocked(_ sheet: Worksheet, url: URL, path: WorksheetPath) -> [WebImage] {
+        let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        let project = path.parts[0]
+        var result: [WebImage] = []
+        for node in sheet.nodes where node.fillsWithPreview && node.link?.kind == .web {
+            guard result.count < 32, let reference = node.link?.webReference, validSlug(node.id) else { continue }
+            let base = webSnapshotBase(url, node: node.id)
+            let prefix: String, source: URL?
+            if let version = node.webSnapshot {
+                // A rajzoló (Rendering.swift) ugyanígy képzi a címet: `/api/web-snapshot/<lap>?id=<doboz>&v=<változat>`.
+                prefix = escaped("/api/web-snapshot/" + path.url + "?id=" + encodeQuery(node.id) + "&v=" + version)
+                source = webSnapshotImage(base)
+            } else {
+                // A .web közös előnézete (`<.web címe>_tn-preview?w=…&h=…`): a meglévő kép, generálás nélkül.
+                prefix = escaped(reference.url(in: project) + "_tn-preview")
+                var directory = try? webDirectory(project, in: root)
+                for folder in reference.folders { directory = directory.flatMap { try? webDirectory(folder, in: $0) } }
+                source = directory.flatMap { try? webDirectory(reference.name + ".web", in: $0) }.flatMap(webPreviewSource)
+            }
+            let embed = base.appendingPathExtension("embed.webp")
+            let width = min(1600, max(256, Int((node.width * 2).rounded())))
+            let size = source.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
+            let shrink = source != nil && size > Self.webShrinkAbove && PreviewRaster.available
+                && Self.shrinkableTypes.contains(source!.pathExtension.lowercased()) && (try? rejectLink(base.deletingLastPathComponent())) != nil
+            let current = shrink && (date(embed).map { made in source.flatMap(date).map { $0 < made } ?? false } ?? false)
+            let needsEmbed = shrink && !current && !thumbFailed(embed)
+            result.append(WebImage(prefix: prefix, source: source, embed: embed, width: width, shrink: shrink, needsEmbed: needsEmbed,
+                                   used: shrink ? (current ? embed : (size <= Self.webEmbedLimit ? source : nil)) : source))
+        }
+        return result
+    }
+
+    /// A .web előnézeti képének forrása (`WebScreenshot.imageFile`: a feltöltött kép, a névvel keresett, végül bármely kép),
+    /// megjegyezve: a keresés (könyvtárlistázás, szükség esetén mappabejárás) csak akkor fut újra, ha a .web mappa vagy a
+    /// szülőmappája (ahová a feltöltött kép kerül) megváltozott. A lapkártyák bélyegképének minden kérése így csak néhány
+    /// fájlidőt kérdez le. (Mély almappában lecserélt tartalékkép a .web mappájának következő változásáig nem látszik.)
+    private func webPreviewSource(_ directory: URL) -> URL? {
+        let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        let stamp = [date(directory.deletingLastPathComponent()), date(directory)]
+        if let known = webSources.withLock({ $0[directory.path] }), known.stamp == stamp { return known.source }
+        let source = WebScreenshot.imageFile(in: directory)
+        webSources.withLock { $0[directory.path] = (stamp, source) }
+        return source
+    }
+    private let webSources = Locked<[String: (stamp: [Date?], source: URL?)]>([:])
+
+    /// A kicsinyített másolat elkészítése (a záron kívül; sikertelenségnél 10 percig nem próbálja újra).
+    private func makeWebEmbed(_ image: WebImage) {
+        guard let source = image.source,
+              PreviewRaster.running.withLock({ $0.insert(image.embed.path).inserted }) else { return }
+        defer { PreviewRaster.running.withLock { _ = $0.remove(image.embed.path) } }
+        try? files.createDirectory(at: image.embed.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !PreviewRaster.shrink(source: source, to: image.embed, width: image.width) { failedThumbs.withLock { $0[image.embed.path] = Date() } }
     }
 
     /// Szövegfájl-objektumok tartalma (asset → szöveg) a vászon rendereléséhez; legfeljebb 200 KB fájlonként.
@@ -3003,6 +3102,29 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
+    /// Végleges törlés a projekt lomtárából (kezelési joggal): az elem, lapnál a kísérő fájljai és a félretett beállításai.
+    package func purgeTrash(_ project: String, path: String, user: User?, unlocks: Set<String>) throws {
+        try lock.withLock {
+            let (trash, ctx) = try trashRoot(project, user: user, unlocks: unlocks)
+            guard accessLocked(ctx, user: user, unlocks: unlocks).manageable else { throw Abort(.forbidden) }
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") }) else { throw Abort(.badRequest) }
+            var source = trash
+            for part in parts { source.appendPathComponent(part); try rejectLink(source) }
+            guard files.fileExists(atPath: source.path) else { throw Abort(.notFound) }
+            if source.pathExtension == "thnode" {
+                let sheet = source.deletingPathExtension().lastPathComponent
+                for companion in sheetCompanions(sheet) + ["." + sheet + ".trash.json"] {
+                    let item = source.deletingLastPathComponent().appendingPathComponent(companion)
+                    guard (try? rejectLink(item)) != nil, files.fileExists(atPath: item.path) else { continue }
+                    try? files.removeItem(at: item)
+                }
+            }
+            try files.removeItem(at: source)
+            forgetArchived(in: project) { $0 == path }
+        }
+    }
+
     /// Visszaállítás az eredeti helyre (ha a szülőmappa létezik és a hely szabad).
     package func restoreTrash(_ project: String, path: String, user: User?, unlocks: Set<String>) throws {
         try lock.withLock {
@@ -3772,9 +3894,9 @@ extension WorksheetStore {
             let (asset, directory) = try WebAsset.open(in: root, folders: dirs, asset: request.asset, trailingSlash: request.trailingSlash)
             return (asset, directory, context.access.publicRead)
         }
-        // A keresés és a böngészős renderelés lassú lehet, ezért a záron kívül fut.
+        // A képkeresés (mappabejárás) a záron kívül fut.
         if let (directory, publicRead) = preview {
-            return (WebScreenshot.find(in: directory, size: live ? size : nil), false, publicRead)
+            return (WebScreenshot.find(in: directory), false, publicRead)
         }
         return found
     }
@@ -3790,7 +3912,7 @@ extension WorksheetStore {
             return context.directory
         }
         guard let directory else { return nil }
-        return (WebScreenshot.isPending(directory), size.map { WebScreenshot.stale(directory, size: $0, scale: scale) } ?? false,
+        return (false, size.map { WebScreenshot.stale(directory, size: $0, scale: scale) } ?? false,
                 WebScreenshot.version(directory), WebScreenshot.pageVersion(directory), WebScreenshot.companion(directory)?.anchors ?? [:])
     }
 

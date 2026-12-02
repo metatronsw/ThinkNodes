@@ -228,7 +228,7 @@ import VaporTesting
         #expect(map.body.string[properties.lowerBound...].contains("/export/svg/") && !map.body.string.contains("sheet-properties-actions"))
         #expect(map.body.string.range(of: "sitemap-view-foot")!.lowerBound < properties.lowerBound)
         // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
-        #expect(map.body.string.contains("data-sitemap-files") && !map.body.string.contains("data-sitemap-settings"))
+        #expect(map.body.string.contains("files-all") && !map.body.string.contains("settings-open") && !map.body.string.contains("upload-open"))
         // A régi, statikus lapoldal (`?viewer=static`) megszűnt: a mappa címén az oldaltérkép,
         // a lap kifejezett címén a szerkesztő.
         let still = try await get(browser, "/\(path)?viewer=static")
@@ -512,7 +512,7 @@ import VaporTesting
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("project/.trash/lap/uj.thnode").path))
 }
 
-/// Oldaltérkép „Lap feltöltése”: a .thnode fájlból új lap a mappában (nem allapmappa), a név a fájlnévből, foglaltnál
+/// Oldaltérkép „Feltöltés” (.thnode): a .thnode fájlból új lap a mappában (nem allapmappa), a név a fájlnévből, foglaltnál
 /// sorszámmal; a feltöltő a létrehozó, a revízió 1; hibás vagy nem .thnode fájl nem kerül be.
 @Test func uploadedSheetFileBecomesASheetInTheFolder() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-sheet-upload-" + UUID().uuidString)

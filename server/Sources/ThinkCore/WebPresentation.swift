@@ -456,8 +456,8 @@ package enum WebArchive {
 }
 
 /// .web előnézet. Keresési sorrend (`find`):
-/// 1. saját, Chromiummal generált kép a .web mappa mellett, mindig csak egy: `.név.web.tn-preview.webp` (tartalék: `.jpg`)
-///    (generálás bekapcsolva: más aránynál felülíródik; kikapcsolva: a meglévő kép vágódik);
+/// 1. a szerkesztő által készített és feltöltött kép a .web mappa mellett, mindig csak egy: `.név.web.tn-preview.webp`
+///    (vagy `.png`); más arányú doboznál a meglévő kép vágódik, amíg a szerkesztő újat nem tölt fel;
 /// 2. preview / screen / screenshot / thumbnail / thumb / site / cover / og-image / social / poster nevű vagy így kezdődő
 ///    raszterkép (png, jpg, webp, avif, gif – svg nem): előbb a pontos név, aztán a névkezdet (`preview-desktop.png`,
 ///    `Screenshot 2024….png`); előbb a mappa gyökerében, aztán a szokásos képmappákban (`images/`, `img/`, `assets/`,
@@ -480,22 +480,13 @@ package enum WebScreenshot {
     /// Előnézet mérete: a doboz mérete vászonegységben (= CSS-pixel a 0-s szinten), 8-as lépésekre kerekítve.
     package static func boxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? { webPreviewBoxSize(width: width, height: height) }
 
-    /// A szerver nem futtat böngészőt (docs/web-elo-ablak-plan.md): az előnézetet a kliens készíti és tölti fel
-    /// (`store`). A fej nélküli Chromium-renderelés ki van kapcsolva; a kódja megmaradt, és a
-    /// `THINKNODES_CHROMIUM_PREVIEW=1` környezeti változóval visszakapcsolható.
-    static let chromiumEnabled = ProcessInfo.processInfo.environment["THINKNODES_CHROMIUM_PREVIEW"] == "1"
+    /// A meglévő kép (a fenti sorrendben), azonnal; új képet a kliens tölt fel (web-snapshot.js), a szerver nem futtat
+    /// böngészőt (docs/web-elo-ablak-plan.md).
+    static func find(in directory: URL) -> WebAsset? { imageFile(in: directory).flatMap(asset) }
 
-    /// Azonnal válaszol a meglévő (akár elavult) képpel; új képet a kliens tölt fel. Bekapcsolt Chromium mellett
-    /// (lásd `chromiumEnabled`) elavult képnél a háttérben renderelést ütemez.
-    static func find(in directory: URL, size: (width: Int, height: Int)?) -> WebAsset? {
-        if let size, chromiumEnabled {
-            if let current = fresh(directory, size: size) { return asset(current) }
-            schedule(directory, size: size)
-        }
-        if let generated = generated(for: directory).filter(regularFile).first { return asset(generated) }
-        if let named = namedImage(in: directory) { return asset(named) }
-        if let any = anyImage(in: directory) { return asset(any) }
-        return nil
+    /// A meglévő előnézeti kép fájlja (a `find` sorrendjében): a lap rajzába ágyazáshoz is.
+    static func imageFile(in directory: URL) -> URL? {
+        generated(for: directory).filter(regularFile).first ?? namedImage(in: directory) ?? anyImage(in: directory)
     }
 
     private static func asset(_ url: URL) -> WebAsset? {
@@ -574,19 +565,6 @@ package enum WebScreenshot {
     }
 
     private static func modified(_ url: URL) -> Date? { try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
-
-    static let browser: String? = {
-        if let configured = ProcessInfo.processInfo.environment["THINKNODES_CHROMIUM"], !configured.isEmpty {
-            return FileManager.default.isExecutableFile(atPath: configured) ? configured : nil
-        }
-        let candidates = ["/usr/lib64/chromium-browser/headless_shell", "/usr/bin/chromium-browser", "/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/headless_shell",
-            "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/opt/homebrew/bin/chromium", "/usr/local/bin/chromium",
-            // Helyi fejlesztés: Chrome for Testing headless shell a ~/X-Code/RunTime alatt.
-            NSHomeDirectory() + "/X-Code/RunTime/Chromium/chrome-headless-shell-mac-x64/chrome-headless-shell",
-            NSHomeDirectory() + "/X-Code/RunTime/Chromium/chrome-headless-shell-mac-arm64/chrome-headless-shell"]
-        return candidates.first(where: FileManager.default.isExecutableFile)
-    }()
 
     /// Az egyetlen generált kép: `.név.web.tn-preview.webp` (vagy `.png`, `.jpg`). A kísérő `.json` nem kép.
     private static func generated(for directory: URL) -> [URL] {
@@ -689,23 +667,8 @@ package enum WebScreenshot {
         }
     }
 
-    private static func run(_ tool: String, _ arguments: [String], timeout: TimeInterval) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return false }
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-        if process.isRunning { process.terminate(); return false }
-        return process.terminationStatus == 0
-    }
-
-    /// Az előnézet a doboz arányában. Csak egy kép van; új renderelés, ha nincs, ha más arányú,
-    /// vagy ha az oldal (index fájl, .web mappa) újabb nála.
-    /// A képernyőkép a doboz méretében készül (az ablak = a doboz), 2× sűrűséggel a retina kijelzőkhöz;
-    /// a kép legfeljebb 4096 px lehet a hosszabb oldalán.
+    /// Az előnézet a doboz arányában. Csak egy kép van; elavult, ha más arányú, vagy ha az oldal (index fájl, .web mappa)
+    /// újabb nála. A kép a doboz méretében készül, 2× sűrűséggel a retina kijelzőkhöz; legfeljebb 4096 px a hosszabb oldalán.
     private static func plan(_ size: (width: Int, height: Int)) -> (scale: Double, pixels: (Int, Int)) {
         let scale = max(1, min(2, 4096 / Double(max(size.width, size.height))))
         return (scale, (Int((Double(size.width) * scale).rounded()), Int((Double(size.height) * scale).rounded())))
@@ -728,73 +691,11 @@ package enum WebScreenshot {
         return existing
     }
 
-    // Háttérsor: egyszerre egy Chromium fut; mappánként egy várakozó kérés (a legutóbbi méret nyer).
-    private static let queue = DispatchQueue(label: "thinknodes.web-screenshot", qos: .utility)
-    private static let stateLock = NSLock()
-    nonisolated(unsafe) private static var pending: [String: (width: Int, height: Int)] = [:]
-
-    /// Renderelés ütemezése a háttérben; a kérés sosem vár rá.
-    static func schedule(_ directory: URL, size: (width: Int, height: Int)) {
-        guard chromiumEnabled, browser != nil, page(in: directory) != nil else { return }
-        let key = directory.path
-        let start: Bool = stateLock.withLock {
-            let waiting = pending[key] != nil
-            pending[key] = size
-            return !waiting
-        }
-        guard start else { return }
-        queue.async {
-            while let next = stateLock.withLock({ pending[key] }) {
-                if fresh(directory, size: next) == nil { render(directory, size: next) }
-                let done: Bool = stateLock.withLock {
-                    guard let latest = pending[key], latest == next else { return false }
-                    pending[key] = nil
-                    return true
-                }
-                if done { break }
-            }
-        }
-    }
-
-    /// Fut-e (vagy vár-e) renderelés a mappára.
-    static func isPending(_ directory: URL) -> Bool { stateLock.withLock { pending[directory.path] != nil } }
-
     /// A generált kép változata (módosítási idő), a kliens ezzel tölti újra a képet.
     package static func version(_ directory: URL) -> String {
         generated(for: directory).filter(regularFile).first.flatMap(modified).map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "0"
     }
 
-    /// A feltöltött oldal helyi fájlként (file://) nyílik meg, ahol a HTTP-válasz CSP-je nem érvényesül: hálózat nélkül
-    /// fut, hogy a szervergépről elérhető (belső) szolgáltatások felé se indíthasson kérést. Minden kérés egy nem
-    /// létező proxyhoz menne (a `<-loopback>` a helyi címek alapértelmezett kivételét is visszavonja), névfeloldás nincs,
-    /// és a WebRTC sem kerülheti meg a proxyt UDP-vel. A mappa saját fájljai (file://) betöltődnek; a CDN-ről töltött
-    /// szkript, stílus és betű a képernyőképen nem jelenik meg.
-    static let offlineArguments = ["--proxy-server=socks5://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
-                                   "--host-resolver-rules=MAP * ~NOTFOUND", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
-
-    private static func render(_ directory: URL, size: (width: Int, height: Int)) {
-        guard let browser, let page = page(in: directory) else { return }
-        let files = FileManager.default
-        let (scale, _) = plan(size)
-        let parent = directory.deletingLastPathComponent()
-        // A Chromium közvetlenül WebP-be ment; ha az nem sikerül, JPG a tartalék.
-        let profile = files.temporaryDirectory.appendingPathComponent("thinknodes-chromium-" + UUID().uuidString)
-        defer { try? files.removeItem(at: profile) }
-        for format in ["webp", "jpg"] {
-            let shot = parent.appendingPathComponent(".tn-shot-" + UUID().uuidString + "." + format)
-            defer { try? files.removeItem(at: shot) }
-            guard run(browser, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--no-first-run",
-                "--disable-extensions", "--disable-background-networking", "--user-data-dir=" + profile.path] + Self.offlineArguments + [
-                "--virtual-time-budget=4000", "--window-size=\(size.width),\(size.height)", "--force-device-scale-factor=" + String(format: "%.3f", scale),
-                "--screenshot=" + shot.path, page.absoluteString], timeout: 30),
-                  pixelSize(shot) != nil else { continue }
-            // Csak egy kép marad: a régi (más méretű vagy formátumú) előnézet törlődik.
-            for old in generated(for: directory) { try? files.removeItem(at: old) }
-            let target = parent.appendingPathComponent("." + directory.lastPathComponent + marker + "." + format)
-            try? files.moveItem(at: shot, to: target)
-            return
-        }
-    }
 }
 
 /// Közös könyvtár (Public/common): ikonok, képek, hangok minden projektnek; csak olvasható.

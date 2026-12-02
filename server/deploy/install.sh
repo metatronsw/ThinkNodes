@@ -20,7 +20,6 @@ Checks the development and runtime environment of ThinkNodes and installs what i
     macOS: Xcode Command Line Tools + swiftly, the fixed SWIFT_MACOS. Fedora's own swift-lang may
     stay installed, it is not used.
   - Node.js 22+ (editor tests) and Python 3 (tools/)
-  - headless Chromium on Fedora (web presentation previews)
   - the Swift packages of the server (Vapor and its dependencies), resolved into server/.build
 Anything else already present is left alone. Running it again is safe (deploy/daemon.sh does it on
 every update).
@@ -253,8 +252,7 @@ elif [[ -f /etc/fedora-release ]]; then
     packages=(git curl unzip tar gzip gnupg2 python3 nodejs
               binutils gcc gcc-c++ glibc-devel glibc-static libstdc++-devel libstdc++-static
               libcurl-devel libxml2-devel libuuid-devel libedit-devel sqlite-devel zlib-devel libicu tzdata
-              chromium-headless
-              librsvg2-tools libwebp-tools)  # főoldali előnézeti képek: rsvg-convert, cwebp (PreviewRaster.swift)
+              librsvg2-tools libwebp-tools)  # előnézeti képek: rsvg-convert, cwebp (PreviewRaster.swift; a .web képek kicsinyítése is)
     missing=()
     for package in "${packages[@]}"; do
         # --whatprovides: a csomagot más is adhatja (pl. zlib-devel → zlib-ng-compat-devel).
