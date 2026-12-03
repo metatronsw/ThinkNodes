@@ -121,6 +121,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A konténer 4096 képpontos legnagyobb méretén túl a tartalom kilóg (nagy forrásnál); lehetőség: kisebb betű / tömörebb elrendezés.
 - Objektum-konténerbe húzott, név nélküli doboz kulcsa üres szöveg ("") lesz; lehetőség: automatikus név („mező 1”).
 * A doboz neve előnézetes (linkes) dobozon nem látszik (ott a link felirata áll a doboz fölött).
+* JSON Schema megjelenítése és kétirányú szerkesztése (tanulmány, 2026-12-03: `server/docs/json-schema-plan.md`): a 8. fejezet kérdéseit el kell dönteni, utána indulhat az 1. lépés (séma → konténer, csak olvasás).
 
 # Konténer – szöveg körbefuttatása
 
