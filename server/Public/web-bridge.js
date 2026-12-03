@@ -269,7 +269,12 @@
     const width = window.innerWidth, height = window.innerHeight;
     // A látott állapot: a nézetablak mérete, a görgetés eltolásával.
     const frame = output.documentElement;
-    frame.setAttribute("style", "width:" + width + "px;height:" + height + "px;overflow:hidden;position:relative;margin:0;");
+    // A vászon háttere: a böngésző a gyökérelem (ennek híján a body) hátterét a teljes nézetablakra kiterjeszti, a
+    // másolatban ez elveszne – a nézetablaknál rövidebb oldal alatt üres sáv maradna. Háttér nélkül fehér.
+    const painted = element => { const style = element && getComputedStyle(element);
+      return style && (style.backgroundImage !== "none" || !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor)) ? style.background : null; };
+    const canvas = (painted(document.documentElement) ?? painted(document.body) ?? "#fff").replace(/"/g, "'");
+    frame.setAttribute("style", "width:" + width + "px;height:" + height + "px;overflow:hidden;position:relative;margin:0;background:" + canvas + ";");
     const shift = output.createElementNS(xhtml, "div");
     shift.setAttribute("style", "position:absolute;left:" + -window.scrollX + "px;top:" + -window.scrollY + "px;width:" +
       document.documentElement.scrollWidth + "px;");

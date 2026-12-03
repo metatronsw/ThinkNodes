@@ -143,6 +143,23 @@ Az idő zöme tehát várakozás, nem munka.
 - `*` A Pillanatkép maradjon-e külön, vagy elég az előnézet és az aktív / felfüggesztett állapot.
 - `*` Safariban a felfüggesztett, animált oldal valóban nem terheli-e a szálat. A BUGS korábbi, 186%-os mérése a mai időzítő- és médiamegállítás előtt készült, újra kell mérni.
 
+## Előnézet: saját kép (döntés: 2026-12-03, „C + D”)
+
+A felhasználó döntése: ne lássa senki más kliens feltöltött képét.
+
+- **Saját kép (C):** minden kliens (a csak olvasó is) maga készíti el a .web doboz képét – a betöltött élő ablakból, ha az a
+  kezdőlap tetején áll, különben rejtett ablakban –, és a böngészőjében tartja (IndexedDB `thinknodes-web-previews`,
+  `web-snapshot.js storedPreview / storePreview`). Kulcs: cím | szélesség | magasság | nagyítás | az oldal változata (a
+  szerver `_tn-preview?…&state=1` válasza: `{"page": …}`). Legfeljebb 80 kép, 30 nap; tár nélkül (privát ablak) a
+  munkamenetre marad meg. A horgonyhelyek a kép mellett tárolódnak (passzív doboz horgonyos vonalai).
+- **Megosztott kép csak szándékosan (D):** a pillanatkép (fényképezőgép gomb, `webSnapshot`) – ezt látja mindenki, ebből
+  dolgozik az export, az oldaltérkép és a szkript nélküli lap.
+- **A doboz képének sorrendje:** látott állapot helyi képe (munkamenet) → pillanatkép → saját előnézet → a szerver képe
+  (a .web mappa saját `preview.*` képe vagy a helyettesítő kártya).
+- **Megszűnt:** `PUT /api/web-preview`, `/api/web-stale`, a `webPreview` szobaértesítés, a letöltés előtti frissítés
+  (`web-refresh.js` már nincs bekötve), a „legnagyobb doboz készíti” szabály; a szerver a régi `.név.web.tn-preview.*`
+  fájlokat nem szolgálja ki (törlésük engedélyköteles, BUGS.md).
+
 ## Megvalósítás állása (a folytatáshoz)
 
 Szakaszonként halad; minden szakasz végén ide kerül, mi készült el. Commit csak a felhasználó elfogadása után.

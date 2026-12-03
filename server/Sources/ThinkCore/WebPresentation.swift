@@ -455,10 +455,10 @@ package enum WebArchive {
     }
 }
 
-/// .web előnézet. Keresési sorrend (`find`):
-/// 1. a szerkesztő által készített és feltöltött kép a .web mappa mellett, mindig csak egy: `.név.web.tn-preview.webp`
-///    (vagy `.png`); más arányú doboznál a meglévő kép vágódik, amíg a szerkesztő újat nem tölt fel;
-/// 2. preview / screen / screenshot / thumbnail / thumb / site / cover / og-image / social / poster nevű vagy így kezdődő
+/// .web előnézet a szerver rajzaihoz (export, oldaltérkép, szkript nélküli lap) és a szerkesztő helyettesítő képéhez.
+/// A szerver nem futtat böngészőt, és kliens készítette előnézetet nem tárol: a szerkesztőben minden kliens a saját
+/// képét készíti (a böngészőjében marad), megosztott kép a doboz pillanatképe. Itt a .web mappa saját képe keresendő:
+/// 1–2. preview / screen / screenshot / thumbnail / thumb / site / cover / og-image / social / poster nevű vagy így kezdődő
 ///    raszterkép (png, jpg, webp, avif, gif – svg nem): előbb a pontos név, aztán a névkezdet (`preview-desktop.png`,
 ///    `Screenshot 2024….png`); előbb a mappa gyökerében, aztán a szokásos képmappákban (`images/`, `img/`, `assets/`,
 ///    `screenshots/`, `static/`, `public/`, legfeljebb két szint mélyen);
@@ -480,13 +480,12 @@ package enum WebScreenshot {
     /// Előnézet mérete: a doboz mérete vászonegységben (= CSS-pixel a 0-s szinten), 8-as lépésekre kerekítve.
     package static func boxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? { webPreviewBoxSize(width: width, height: height) }
 
-    /// A meglévő kép (a fenti sorrendben), azonnal; új képet a kliens tölt fel (web-snapshot.js), a szerver nem futtat
-    /// böngészőt (docs/web-elo-ablak-plan.md).
+    /// A meglévő kép (a fenti sorrendben), azonnal.
     static func find(in directory: URL) -> WebAsset? { imageFile(in: directory).flatMap(asset) }
 
     /// A meglévő előnézeti kép fájlja (a `find` sorrendjében): a lap rajzába ágyazáshoz is.
     static func imageFile(in directory: URL) -> URL? {
-        generated(for: directory).filter(regularFile).first ?? namedImage(in: directory) ?? anyImage(in: directory)
+        namedImage(in: directory) ?? anyImage(in: directory)
     }
 
     private static func asset(_ url: URL) -> WebAsset? {
@@ -566,14 +565,6 @@ package enum WebScreenshot {
 
     private static func modified(_ url: URL) -> Date? { try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
 
-    /// Az egyetlen generált kép: `.név.web.tn-preview.webp` (vagy `.png`, `.jpg`). A kísérő `.json` nem kép.
-    private static func generated(for directory: URL) -> [URL] {
-        let parent = directory.deletingLastPathComponent(), prefix = "." + directory.lastPathComponent + marker + "."
-        return ((try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? [])
-            .filter { $0.hasPrefix(prefix) && imageExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
-            .map { parent.appendingPathComponent($0) }
-    }
-
     /// A kép kísérője (`.név.web.tn-preview.json`): a kép készítésének mérete, oldalnagyítása és a horgonyok helye
     /// arányokban (választó → [x, y, szélesség, magasság] a nézetablakhoz mérve).
     package struct Companion: Codable, Equatable, Sendable {
@@ -591,49 +582,10 @@ package enum WebScreenshot {
                 .sorted { $0.key < $1.key }.prefix(64).map { ($0.key, $0.value) })
         }
     }
-    private static func companionURL(_ directory: URL) -> URL {
-        directory.deletingLastPathComponent().appendingPathComponent("." + directory.lastPathComponent + marker + ".json")
-    }
-    package static func companion(_ directory: URL) -> Companion? {
-        (try? Data(contentsOf: companionURL(directory))).flatMap { try? JSONDecoder().decode(Companion.self, from: $0) }
-    }
-
     /// Az oldal változata (az index fájl és a .web mappa módosítási ideje): a kliens ezzel jegyzi meg, mihez készített már képet.
     package static func pageVersion(_ directory: URL) -> String {
         let latest = ([page(in: directory), directory] as [URL?]).compactMap { $0 }.compactMap(modified).max()
         return latest.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "0"
-    }
-
-    /// Elavult-e az előnézet ehhez a mérethez és oldalnagyításhoz: nincs generált kép, más a mérete vagy a nagyítása,
-    /// vagy az oldal újabb nála.
-    package static func stale(_ directory: URL, size: (width: Int, height: Int), scale: Double) -> Bool {
-        guard page(in: directory) != nil else { return false }   // HTML oldal nélkül nincs mit generálni
-        guard fresh(directory, size: size) != nil else { return true }
-        return abs((companion(directory)?.scale ?? 1) - scale) > 0.001
-    }
-
-    package enum StoreError: Error { case invalidImage, wrongSize }
-
-    /// Feltöltött előnézet tárolása (a kliens készíti: web-snapshot.js). A kép WebP vagy PNG, a mérete a doboz
-    /// méretéhez tartozó képméret (±2 képpont, `plan`). Írás ideiglenes fájlba, majd csere; egy kép marad.
-    @discardableResult
-    package static func store(_ data: Data, in directory: URL, size: (width: Int, height: Int), scale: Double, anchors: [String: [Double]]) throws -> String {
-        let files = FileManager.default, parent = directory.deletingLastPathComponent()
-        let png = data.starts(with: [0x89, 0x50, 0x4e, 0x47]), webp = data.count > 12 && data[0..<4].elementsEqual("RIFF".utf8) && data[8..<12].elementsEqual("WEBP".utf8)
-        guard png || webp else { throw StoreError.invalidImage }
-        let shot = parent.appendingPathComponent(".tn-shot-" + UUID().uuidString + (png ? ".png" : ".webp"))
-        try data.write(to: shot)
-        defer { try? files.removeItem(at: shot) }
-        guard let pixels = pixelSize(shot) else { throw StoreError.invalidImage }
-        let expected = plan(size).pixels
-        guard abs(pixels.width - expected.0) <= 2, abs(pixels.height - expected.1) <= 2 else { throw StoreError.wrongSize }
-        let target = parent.appendingPathComponent("." + directory.lastPathComponent + marker + (png ? ".png" : ".webp"))
-        for old in generated(for: directory) where old.lastPathComponent != target.lastPathComponent { try? files.removeItem(at: old) }
-        _ = try files.replaceItemAt(target, withItemAt: shot)
-        // A horgonyok: az új kép készítésekor kértek; a korábbiak a régi képhez tartoztak, nem öröklődnek.
-        let record = Companion(width: size.width, height: size.height, scale: abs(scale - 1) > 0.001 ? scale : nil, anchors: Companion.cleaned(anchors))
-        try JSONEncoder().encode(record).write(to: companionURL(directory), options: .atomic)
-        return version(directory)
     }
 
     /// Képméret a fájl fejlécéből (PNG, WebP VP8 / VP8L / VP8X).
@@ -667,35 +619,12 @@ package enum WebScreenshot {
         }
     }
 
-    /// Az előnézet a doboz arányában. Csak egy kép van; elavult, ha más arányú, vagy ha az oldal (index fájl, .web mappa)
-    /// újabb nála. A kép a doboz méretében készül, 2× sűrűséggel a retina kijelzőkhöz; legfeljebb 4096 px a hosszabb oldalán.
-    private static func plan(_ size: (width: Int, height: Int)) -> (scale: Double, pixels: (Int, Int)) {
-        let scale = max(1, min(2, 4096 / Double(max(size.width, size.height))))
-        return (scale, (Int((Double(size.width) * scale).rounded()), Int((Double(size.height) * scale).rounded())))
-    }
-
     private static func page(in directory: URL) -> URL? {
         let files = FileManager.default
         return ["index.html", "index.htm"].map { directory.appendingPathComponent($0) }.first { files.fileExists(atPath: $0.path) }
             ?? ((try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
                 .first { ["html", "htm"].contains($0.pathExtension.lowercased()) }
     }
-
-    /// A meglévő generált kép, ha a kért mérethez készült és újabb az oldalnál.
-    private static func fresh(_ directory: URL, size: (width: Int, height: Int)) -> URL? {
-        guard let page = page(in: directory), let existing = generated(for: directory).filter(regularFile).first,
-              let pixels = pixelSize(existing), let cached = modified(existing) else { return nil }
-        let expected = plan(size).pixels
-        guard abs(pixels.width - expected.0) <= 2, abs(pixels.height - expected.1) <= 2,
-              [page, directory].compactMap(modified).allSatisfy({ $0 <= cached }) else { return nil }
-        return existing
-    }
-
-    /// A generált kép változata (módosítási idő), a kliens ezzel tölti újra a képet.
-    package static func version(_ directory: URL) -> String {
-        generated(for: directory).filter(regularFile).first.flatMap(modified).map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "0"
-    }
-
 }
 
 /// Közös könyvtár (Public/common): ikonok, képek, hangok minden projektnek; csak olvasható.

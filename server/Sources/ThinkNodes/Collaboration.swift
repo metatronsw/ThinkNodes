@@ -610,13 +610,13 @@ final class Collaboration: @unchecked Sendable {
                 }
                 return
             }
-            // Élő weboldal (docs/web-elo-ablak-plan.md): elkészült .web előnézet (bárki, aki szerkeszt) és előadás közben a
-            // vezető aloldala / görgetése (csak az előadótól). Átmeneti keretek: ellenőrizve, nem tárolódnak.
+            // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése (csak az előadótól).
+            // Átmeneti keret: ellenőrizve, nem tárolódik.
             if let frame = WebLiveFrame(text) {
                 self?.lock.withLock {
                     guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
                           sender.seen.duration(to: .now) < .seconds(45),
-                          frame.allowed(viewing: sender.viewing, presenter: room.presentation?.client == client) else { return }
+                          room.presentation?.client == client else { return }
                     self?.rooms[path.url]?.peers[client]?.active = .now
                     for (id, other) in room.peers where id != client { other.socket?.send(frame.message) }
                 }
@@ -899,46 +899,25 @@ struct MessageBudget {
     }
 }
 
-/// Az élő weboldalak átmeneti keretei a közös szerkesztésben (docs/web-elo-ablak-plan.md 5.6, 5.9).
-/// `{"webPreview": "<a .web címe>", "version": "<szám>"}`: új előnézet készült – a szobában lévők újratöltik a képet.
+/// Az élő weboldalak átmeneti kerete a közös szerkesztésben (docs/web-elo-ablak-plan.md 5.9).
 /// `{"webNav": "<doboz>", "path": "<útvonal a .web-en belül>", "scroll": [x, y]}`: az előadó élő ablakának aloldala és
 /// görgetése – csak az előadótól fogadható el.
 struct WebLiveFrame: Equatable {
-    enum Kind: Equatable { case preview, navigation }
-    let kind: Kind
     /// A továbbított szöveg: a szerver újrakódolja (ismeretlen mező nem megy tovább).
     let message: String
 
     init?(_ text: String) {
         guard text.utf8.count <= 4096, let data = text.data(using: .utf8) else { return nil }
-        struct Preview: Codable { let webPreview: String; let version: String }
         struct Navigation: Codable { let webNav: String; let path: String?; let scroll: [Double] }
         func encoded<T: Encodable>(_ value: T) -> String? { (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } }
-        if let frame = try? JSONDecoder().decode(Preview.self, from: data) {
-            // A cím egy .web mappa címe (`/…/név.web/`), a változat számjegyekből áll.
-            guard frame.webPreview.hasPrefix("/"), frame.webPreview.hasSuffix("/"), frame.webPreview.utf8.count <= 2048,
-                  !frame.webPreview.contains(".."), frame.webPreview.split(separator: "/").last.map({ $0.count > 4 && $0.lowercased().hasSuffix(".web") }) == true,
-                  (1...16).contains(frame.version.count), frame.version.allSatisfy(\.isASCII), frame.version.allSatisfy(\.isNumber),
-                  let message = encoded(frame) else { return nil }
-            kind = .preview; self.message = message
-            return
-        }
         if let frame = try? JSONDecoder().decode(Navigation.self, from: data) {
             // Az útvonal csak a szerveren belüli, a .web-en belüli cím lehet (a kliens a doboz .web címéhez is méri).
             guard validSlug(frame.webNav), frame.scroll.count == 2, frame.scroll.allSatisfy({ $0.isFinite && (0...100_000).contains($0) }),
                   frame.path.map({ $0.hasPrefix("/") && !$0.hasPrefix("//") && !$0.contains("..") && !$0.contains("\\") && $0.utf8.count <= 2048 && $0.lowercased().contains(".web/") }) != false,
                   let message = encoded(frame) else { return nil }
-            kind = .navigation; self.message = message
+            self.message = message
             return
         }
         return nil
-    }
-
-    /// Ki küldheti: előnézetet az, aki szerkeszt (nem csak néz); navigációt csak az előadó.
-    func allowed(viewing: Bool, presenter: Bool) -> Bool {
-        switch kind {
-        case .preview: !viewing
-        case .navigation: presenter
-        }
     }
 }

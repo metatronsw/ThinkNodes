@@ -192,3 +192,55 @@ async function capturePageNow(href, {width, height, scale = 1, anchors = [], wai
     holder.remove();
   }
 }
+
+// --- Saját előnézetek a böngészőben (IndexedDB): a kliens a maga készítette .web képeket itt tartja, a szerverre nem
+// tölti fel (docs/web-alvo-allapot-plan.md „Előnézet: saját kép”). Kulcs: cím | szélesség | magasság | nagyítás | az
+// oldal változata. Ha a tár nem érhető el (privát ablak, tiltás), a kép csak a munkamenet idejére marad meg.
+const previewKeep = 80, previewAge = 30 * 24 * 3600 * 1000, sessionPreviews = new Map();
+let previewDB;
+function previewDatabase() {
+  previewDB ??= new Promise(resolve => {
+    try {
+      const request = indexedDB.open("thinknodes-web-previews", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("images");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = request.onblocked = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  return previewDB;
+}
+const settled = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result ?? null); request.onerror = () => resolve(null); });
+
+// A tárolt kép: {blob, anchors} vagy null.
+export async function storedPreview(key) {
+  if (sessionPreviews.has(key)) return sessionPreviews.get(key);
+  const db = await previewDatabase();
+  if (!db) return null;
+  try {
+    const record = await settled(db.transaction("images").objectStore("images").get(key));
+    if (!record?.blob) return null;
+    const found = {blob: record.blob, anchors: record.anchors ?? {}};
+    sessionPreviews.set(key, found);
+    return found;
+  } catch { return null; }
+}
+
+// Tárolás; ugyanennek a .web-nek és méretnek a régebbi (más oldalváltozatú) képe, a 30 napnál régebbiek és a 80 fölötti
+// legrégebbiek törlődnek.
+export async function storePreview(key, {blob, anchors = {}}) {
+  sessionPreviews.set(key, {blob, anchors});
+  const db = await previewDatabase();
+  if (!db) return;
+  try {
+    const store = db.transaction("images", "readwrite").objectStore("images"), now = Date.now();
+    store.put({blob, anchors, at: now}, key);
+    const prefix = key.slice(0, key.lastIndexOf("|") + 1), keys = await settled(store.getAllKeys()) ?? [], kept = [];
+    for (const other of keys) {
+      if (other === key) continue;
+      if (typeof other === "string" && other.startsWith(prefix)) { store.delete(other); sessionPreviews.delete(other); continue; }
+      const record = await settled(store.get(other));
+      if (!record || now - (record.at ?? 0) > previewAge) store.delete(other); else kept.push([record.at ?? 0, other]);
+    }
+    for (const [, other] of kept.sort((a, b) => b[0] - a[0]).slice(previewKeep - 1)) store.delete(other);
+  } catch { /* a kép a munkamenetben megvan */ }
+}

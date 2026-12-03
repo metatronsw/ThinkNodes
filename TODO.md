@@ -28,6 +28,10 @@ Jelölés – minden tétel ezzel kezdődik:
 + Ctrl-os vonalvég: valódi lapokon, Chrome-ban és Safariban szemmel – a Ctrl a húzás végéig nyomva: élő webdobozon az elem kiemelése (a szerkesztő rajzolja) és kötése, szabad pont sima és raszterképes dobozon, másik vonal fölött csomópont; a Ctrl-t húzás közben felengedve a doboz széle. A Ctrl felengedése / újbóli lenyomása álló egérrel azonnal átvált-e (mutató ↔ szél). Nagy elemen (kártya, kép) a vég az elemen belül a mutató helyén, gombon / linken az elem közepén – valódi oldalakon jó-e a 80×40 képpontos határ. Húzás közben a vonal minden doboz fölött látszik-e. A panel „Rögzített pont” sora, leválasztás. macOS-en a Ctrl + kattintás jobb kattintásnak számít – zavarja-e a helyi menü.
 + Futási szabály: a kijelölt élő doboz pásztázás és dobozmozgatás alatt áll, vonalhúzás közben fut – Safariban szemmel; a „görgetés” itt a vászon pásztázása / nagyítása, nem az oldal görgetése.
 
+# Címrendszer (URL, 2026-12-03)
+* Új, query-alapú címrendszer („A” változat): az útvonal azonosít (mappa `/`-rel, lap perjel nélkül, fájl és `.web` ponttal), a query dönt (`?e` szerkesztő, `?p=` kijelölés az oldaltérképen); a részletes példák egyeztetése folyik, utána terv a `server/docs/url-plan.md`-be.
+- Az új címrendszer bevezetésekor a régi címfeloldások törlése, migráció és átirányítás nélkül: `/edit/…`, `?sheet=`, `?list`, `?viewer=`, `?download`, `/projekt/log` és `/projekt/files` útvonal, az ASCII-névátállítás előtti cím (`migratedAddress`); az átnevezett lap régi címéről (`renamedAddress`) külön dönteni.
+
 # Oldaltérkép
 * Teljes mappa áthelyezése (a mappa főlapjának kártyáját húzva vagy menüből) és lap áthelyezése másik projektbe: a lapáthelyezés ezeket most nem tudja – kell-e.
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.

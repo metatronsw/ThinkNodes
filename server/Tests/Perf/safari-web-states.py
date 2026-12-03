@@ -44,6 +44,11 @@ def main():
         def pick(n):
             x, y = corner(n)
             s.pointer([move(x, y, 0), DOWN, pause(40), UP]); time.sleep(3)
+            if s.js("return __webProbe.selected()") != n["id"]:
+                # Elveszett kattintás: jellemzően a Safari ablaka vesztette el a fókuszt (más ablak került elé).
+                print("  (a kattintás elveszett: fókusz=%s, rejtett=%s – előtérbe hozás, újra)" % tuple(s.js("return [document.hasFocus(), document.hidden]")), flush=True)
+                subprocess.run(["open", "-a", "Safari"]); time.sleep(2)
+                s.pointer([move(x, y, 0), DOWN, pause(40), UP]); time.sleep(3)
             if s.js("return __webProbe.active()"):
                 s.pointer([], [{"type": "keyDown", "value": ""}, {"type": "keyUp", "value": ""}]); time.sleep(.5)
         first = webs[0]

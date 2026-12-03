@@ -140,7 +140,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       else if (frame.present) onPresent?.(frame);
       else if (frame.chat) onChat?.(frame.chat);
       else if (frame.cells) onCells?.(frame);
-      else if (frame.webPreview || frame.webNav) onWeb?.(frame);   // a webNav-ban is van `scroll`: előbb ez
+      else if (frame.webNav) onWeb?.(frame);   // a webNav-ban is van `scroll`: előbb ez
       else if (frame.scroll) onScroll?.(frame);
       else onMotion(frame); };
     opened.onclose = () => {

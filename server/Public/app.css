@@ -2332,5 +2332,3 @@ p.editor-manager { margin-bottom: 0; }
 /* Az almappa „⋯” menüje a mappa sorának jobb szélén (nem foglal külön sort). */
 .tree-folder { position: relative; }
 .tree-folder > .folder-actions { position: absolute; top: 0; right: 0; }
-/* Letöltés előtti előnézet-frissítés jelzése a lapoldalon (web-refresh.js). */
-.web-refresh-notice { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1000; padding: 8px 16px; border-radius: 8px; background: #1f2b38; color: #fff; font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 4px 16px #0006; }

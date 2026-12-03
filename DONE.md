@@ -1,3 +1,6 @@
+- 2026-12-03 · .web előnézet: minden kliens a saját képét készíti és a böngészőjében tárolja (IndexedDB), nincs automatikus feltöltés; megszűnt a `PUT /api/web-preview`, az `/api/web-stale`, a `webPreview` szobaértesítés és a letöltés előtti frissítés; a szerver a régi feltöltött képeket nem szolgálja ki.
+- 2026-12-03 · A .web kép a nézetablaknál rövidebb oldal alatt is kitöltött (a gyökér / body háttere a teljes képre kiterjed).
+- 2026-12-03 · A pillanatkép gombja fényképezőgép ikont kapott.
 - 2026-12-03 · Előadás-követés: a vezető .web dobozának aloldala / görgetése nem jutott el a követőhöz (a `webNav` üzenetet a cellagörgetés ága nyelte el); a követőnél a vezető doboza most aktív ablakot kap.
 - 2026-12-03 · Safari-próba (`Tests/Perf/safari-web-states.py`, mozgató: `remote-drag.mjs`): három .web állapot, kiszorítás képpel, Esc, képkészítés és a távoli dobozmozgatás simítása (a képkockák 99%-ában lép, legfeljebb ~4 px) – megfelelt.
 - 2026-12-03 · Takarítás: a régi `webAll` (több élő ablak, 10 mp-es elalvás) és `webFreeze` / `webRest: false` mód, a `webLimit` kapcsoló és a négy rájuk épülő mérőszkript törölve; a `liveSlots` csak a kijelölt + felfüggesztett kiosztást ismeri.

@@ -472,20 +472,11 @@ import VaporTesting
     }
 }
 
-/// Az élő weboldalak átmeneti keretei (docs/web-elo-ablak-plan.md 5.6, 5.9): alak, és hogy ki küldheti.
+/// Az élő weboldal átmeneti kerete (docs/web-elo-ablak-plan.md 5.9): alak.
 @Test func liveWebFramesAreValidatedAndRestricted() throws {
-    let preview = try #require(WebLiveFrame(#"{"webPreview":"/demo/prezi.web/","version":"1764600000000","extra":"x"}"#))
-    #expect(preview.kind == .preview && !preview.message.contains("extra"))
-    #expect(preview.allowed(viewing: false, presenter: false) && !preview.allowed(viewing: true, presenter: true))
-    #expect(WebLiveFrame(#"{"webPreview":"/demo/prezi.web/","version":"abc"}"#) == nil)
-    #expect(WebLiveFrame(#"{"webPreview":"https://example.com/x.web/","version":"1"}"#) == nil)
-    #expect(WebLiveFrame(#"{"webPreview":"/demo/prezi/","version":"1"}"#) == nil)
-    #expect(WebLiveFrame(#"{"webPreview":"/demo/../prezi.web/","version":"1"}"#) == nil)
-    // Navigáció: csak az előadótól; érvénytelen útvonal és görgetés eldobva.
+    #expect(WebLiveFrame(#"{"webPreview":"/demo/prezi.web/","version":"1764600000000"}"#) == nil, "előnézet-értesítés már nincs")
     let navigation = try #require(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/masik.html","scroll":[0,420]}"#))
-    #expect(navigation.kind == .navigation)
-    #expect(navigation.allowed(viewing: false, presenter: true) && navigation.allowed(viewing: true, presenter: true))
-    #expect(!navigation.allowed(viewing: false, presenter: false))
+    #expect(navigation.message.contains("masik.html"))
     #expect(WebLiveFrame(#"{"webNav":"doboz1","scroll":[0,10]}"#) != nil)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"https://example.com/","scroll":[0,0]}"#) == nil)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"//example.com/x.web","scroll":[0,0]}"#) == nil)
