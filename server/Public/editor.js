@@ -6763,15 +6763,28 @@ createApp({
         let image = atHome ? await captureFrame(webFrames, id, {anchors: wanted, density: 2 * webScaleOf(node)}) : null;
         if (!image || image.error) image = await capturePage(destination.href, {width: Number(size.get("w")), height: Number(size.get("h")), scale: webScaleOf(node), anchors: wanted});
         if (image.error || !image.blob) return null;
-        const made = markRaw({blob: image.blob, anchors: image.anchors ?? {}});
-        storePreview(key, made);
+        const made = markRaw({blob: image.blob, anchors: image.anchors ?? {}, missing: image.missing ?? 0});
+        // Hiányos kép (átmenetileg le nem tölthető erőforrás): látszik, de nem kerül a tárba (docs/web-kepek-plan.md).
+        if (!made.missing) storePreview(key, made);
         return made;
       })();
       previewJobs.set(key, job);
       try { record = await job; } catch { record = null; } finally { if (previewJobs.get(key) === job) previewJobs.delete(key); }
       if (!record) { if (!current()) producedPreviews.delete(attempt); return; }
       if (current()) setOwnPreview(id, key, record);
+      // Hiányos kép: 30 mp múlva újra (legfeljebb háromszor ugyanarra az oldalváltozatra és méretre).
+      if (record.missing && current()) {
+        const tries = (previewRetries.get(attempt) ?? 0) + 1;
+        previewRetries.set(attempt, tries);
+        if (tries <= 3) setTimeout(() => {
+          if (!current()) return;
+          producedPreviews.delete(attempt);
+          trackedPreviews.delete(id);
+          trackWebPreview(id, source);
+        }, 30000);
+      }
     }
+    const previewRetries = new Map();
     // Új (vagy átkötött) horgonyos vonal: a követett .web dobozok előnézete újra ellenőrződik (hiányzó horgonyhely → új kép).
     // Csak a horgonyos végek listájának változására fut, nem minden vonalmozdulatra.
     watch(() => sceneEdges.value.flatMap(edge => [edge.sourceAnchor ? edge.source + "\t" + edge.sourceAnchor : null,
@@ -6810,6 +6823,7 @@ createApp({
         const anchors = sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]]).filter(([other, anchor]) => other === node.id && anchor).map(([, anchor]) => anchor);
         const image = await captureFrame(webFrames, node.id, {anchors: [...new Set(anchors)].slice(0, 64)});
         if (image.error) { problem.value = "A pillanatkép nem készült el: " + image.error; return; }
+        if (image.missing) { problem.value = "A pillanatkép nem készült el: " + image.missing + " kép vagy stílusfájl nem töltődött be. Próbáld újra."; return; }
         const result = await (await checked(await fetch(snapshotURL({id: node.id}), {method: "PUT",
           headers: {"Content-Type": image.type, "X-CSRF-Token": csrf, "X-ThinkNodes-Anchors": encodeURIComponent(JSON.stringify(image.anchors))}, body: image.blob}))).json();
         const current = nodeMap.value.get(node.id);
@@ -7620,7 +7634,9 @@ createApp({
       // A képkészítés a főszálon fut (száz ms-ok): tétlen pillanatban indul (nincs mozdulat, 0,6 mp-e nincs bemenet) –
       // a kiszoruló ablak addig a memóriában marad (liveParting).
       idle(600).then(() => nodeMap.value.has(id) && webFrames.frames.has(id) ? captureFrame(webFrames, id, {anchors}) : {error: "nincs ablak"}).then(image => {
-        if (image.error || !nodeMap.value.has(id)) { dropLocalView(id); return; }
+        // Hiányos kép (átmenetileg le nem tölthető erőforrás) nem lesz a látott állapot képe: a doboz a saját előnézetét
+        // mutatja, a felfüggesztett ablak futva marad.
+        if (image.error || image.missing || !nodeMap.value.has(id)) { dropLocalView(id); return; }
         dropLocalView(id);
         localViews.set(id, markRaw({...view, url: URL.createObjectURL(image.blob), anchors: image.anchors ?? {}}));
         // Felfüggesztett ablak: a kép elkészült, az ablak kikerül a rajzolásból (ha közben nem változott az állapota).
@@ -8008,7 +8024,7 @@ createApp({
           const embedded = performance.now();
           const image = await rasterize(drawing, 2, window.__webProbe.delay ?? 0);
           const result = {bridgeMs: captured.ms, elements: captured.elements, pruned: captured.pruned, markupKB: Math.round(captured.markup.length / 1024),
-            svgKB: Math.round(drawing.svg.length / 1024), resources: drawing.resources, serializeMs: Math.round(serialized - began),
+            svgKB: Math.round(drawing.svg.length / 1024), resources: drawing.resources, missing: drawing.missing, serializeMs: Math.round(serialized - began),
             embedMs: Math.round(embedded - serialized), rasterMs: Math.round(performance.now() - embedded),
             tainted: !!image.tainted, times: image.times, width: image.width, height: image.height, type: image.type, imageKB: image.blob ? Math.round(image.blob.size / 1024) : 0};
           // A próba megnézhesse a képet: a lap sarkába kerül (blob: cím, a szerkesztő CSP-je engedi).

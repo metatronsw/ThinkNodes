@@ -337,6 +337,8 @@ package final class WorksheetStore: @unchecked Sendable {
     package var dataDirectoryPath: String { root.path }
     /// Szkriptes .web oldalak jóváhagyása (`WebScripts`).
     package let webScripts: WebScripts
+    /// A .web oldalak megfigyelt `../` függőségei (az oldal változatához).
+    package let webDependencies: WebDependencies
     package let testMode: Bool
     private var testerCount = 0
     /// Dobozok önálló rajzainak gyorsítótára (boxDrawing), tartalmi kulcs szerint.
@@ -361,6 +363,7 @@ package final class WorksheetStore: @unchecked Sendable {
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
         try files.createDirectory(at: self.root, withIntermediateDirectories: true)
         webScripts = WebScripts(root: self.root)
+        webDependencies = WebDependencies(root: self.root)
     }
 
     func folder(_ path: WorksheetPath) throws -> URL {
@@ -1191,7 +1194,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A sikertelen bélyegkép-készítések ideje: 10 percig nem próbálja újra, és a rajz nem vár rá.
     private let failedThumbs = Locked<[String: Date]>([:])
     /// A szerkesztési szünetre várakozó bélyegképek (a lap címe → a lap és a tervezett idő; `scheduleThumbnail`).
-    private let pendingThumbs = Locked<[String: (path: WorksheetPath, due: Date)]>([:])
+    private let pendingThumbs = Locked<[String: (path: WorksheetPath, due: Date, urgent: Bool)]>([:])
     private let thumbnailMadeHandler = Locked<(@Sendable (WorksheetPath) -> Void)?>(nil)
     private let sheetOccupiedHandler = Locked<(@Sendable (String) -> Bool)?>(nil)
     /// A felhasználó említés-gyűjteménye megváltozott (Chat.swift `saveMentions`): a fejléc jelvényéhez (TrackLive).
@@ -1543,22 +1546,30 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A lap mentése után (Collaboration): a bélyegkép csak akkor készül el, ha a lapon már senki nincs bent (a szoba
     /// kiürülésekor azonnal: `flushThumbnail`); ha a mentés szoba nélkül jött, `thumbnailPause` csend után. Csak a már meglévő változatok (világos / sötét) készülnek újra; a még
     /// sosem kért a lekéréskor készül. A konvertálások közös sora (PreviewRaster `slots`) korlátozza a terhelést.
-    package func scheduleThumbnail(_ path: WorksheetPath, after pause: TimeInterval = thumbnailPause) {
+    /// `urgent`: a lap képe látványosan változott (új / törölt .web pillanatkép): a bélyegkép `urgentThumbnailPause` múlva
+    /// akkor is elkészül, ha valaki bent van a lapon, és a közben jövő mentések nem halasztják.
+    package func scheduleThumbnail(_ path: WorksheetPath, after pause: TimeInterval = thumbnailPause, urgent: Bool = false) {
         guard PreviewRaster.available else { return }
-        let due = Date().addingTimeInterval(pause)
-        pendingThumbs.withLock { $0[path.url] = (path, due) }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + pause) { [weak self] in self?.runScheduledThumbnail(path.url) }
+        let wait = urgent ? min(pause, Self.urgentThumbnailPause) : pause
+        let due = pendingThumbs.withLock { pending -> Date in
+            var due = Date().addingTimeInterval(wait)
+            if let known = pending[path.url], known.urgent { due = min(due, known.due) }
+            pending[path.url] = (path, due, urgent || pending[path.url]?.urgent == true)
+            return due
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + max(0, due.timeIntervalSinceNow) + 0.05) { [weak self] in self?.runScheduledThumbnail(path.url) }
     }
+    package static let urgentThumbnailPause: TimeInterval = 3
 
     /// Az időzített bélyegkép: ha közben újabb mentés jött, a későbbi időzítés készíti (`force`: most azonnal).
     private func runScheduledThumbnail(_ key: String, force: Bool = false) {
-        let job: WorksheetPath? = pendingThumbs.withLock { pending in
+        let job: (path: WorksheetPath, urgent: Bool)? = pendingThumbs.withLock { pending in
             guard let entry = pending[key], force || entry.due <= Date() else { return nil }
-            return entry.path
+            return (entry.path, entry.urgent)
         }
-        guard let path = job else { return }
-        // Amíg valaki bent van a lapon, a kép vár (a várakozás megmarad: a szoba kiürülése készíti el).
-        if !force && occupied(path) { return }
+        guard let (path, urgent) = job else { return }
+        // Amíg valaki bent van a lapon, a kép vár (a várakozás megmarad: a szoba kiürülése készíti el) – kivéve a sürgőset.
+        if !force && !urgent && occupied(path) { return }
         pendingThumbs.withLock { _ = $0.removeValue(forKey: key) }
         for mode in [nil, "dark"] as [String?] {
             guard let (file, target) = lock.withLock({ () -> (URL, URL)? in
@@ -3863,6 +3874,7 @@ extension WorksheetStore {
                 let (asset, directory) = try WebAsset.open(in: root, folders: [request.project] + outside.dropLast(),
                                                            asset: [outside[outside.count - 1]], trailingSlash: false)
                 guard !directory, !asset.isHTML else { throw Abort(.notFound) }
+                webDependencies.record(webPath(request.project, request.reference), file: ([request.project] + outside).joined(separator: "/"))
                 return (asset, false, context.access.publicRead)
             }
             let dirs = [request.project] + request.reference.folders + [request.reference.name + ".web"]
@@ -3912,7 +3924,7 @@ extension WorksheetStore {
         ([project] + reference.folders + [reference.name + ".web"]).joined(separator: "/")
     }
 
-    /// A .web oldal változata a kliensnek (`WebScreenshot.pageVersion`): ezzel jegyzi meg, mihez készített már saját
+    /// A .web oldal változata a kliensnek: ezzel jegyzi meg, mihez készített már saját
     /// előnézetet. nil: nincs ilyen .web.
     package func webPageVersion(_ request: WebPresentationRequest, user: User?, unlocks: Set<String>) throws -> String? {
         let directory: URL? = try lock.withLock {
@@ -3920,7 +3932,18 @@ extension WorksheetStore {
             try context.access.authorize(user, unlocks: unlocks)
             return context.directory
         }
-        return directory.map(WebScreenshot.pageVersion)
+        guard let directory else { return nil }
+        // A .web mappa teljes tartalma (gyorsítótárazott hash) és a megfigyelt `../` fájlok mérete / ideje
+        // (docs/web-kepek-plan.md): a közös kép, a CSS vagy egy almappa fájljának változása is új változat.
+        let page = webPath(request.project, request.reference)
+        var digest = SHA256()
+        digest.update(data: Data(webScripts.status(of: directory, path: page).fingerprint.utf8))
+        for file in webDependencies.files(of: page) {
+            var info = stat()
+            let found = lstat(root.appendingPathComponent(file).path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
+            digest.update(data: Data("\n\(file)\u{0}\(found ? WebAsset.stamp(info) : "-")".utf8))
+        }
+        return digest.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     package func unlockWeb(_ requests: [WebPresentationRequest], password: String, user: User?, unlocks: Set<String>) throws -> (WebPresentationRequest, [String]) {

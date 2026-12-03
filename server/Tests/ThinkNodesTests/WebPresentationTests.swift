@@ -265,6 +265,77 @@ import VaporTesting
     }
 }
 
+/// A .web képek megbízhatósága (docs/web-kepek-plan.md): a bérlet túléli az újraindítást, a lejárt bérlet felismerhető,
+/// a nem HTML erőforrás ETag-gel újraellenőrizhető (304), és az oldal változata a .web mappa teljes tartalmát és a `../`
+/// hivatkozással használt közös fájlokat is követi.
+@Test func webAssetsSurviveRestartAndPageVersionFollowsSharedFiles() async throws {
+    let directory = FileManager.default
+    let root = directory.temporaryDirectory.appendingPathComponent("thinknodes-web-lease-\(UUID())")
+    defer { try? directory.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("owner-password", cost: 4)
+    try store.setUser(name: "owner", role: .admin, passwordHash: hash)
+    let owner = try #require(try store.user(named: "owner"))
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: owner)
+    func write(_ text: String, _ path: String) throws {
+        let url = root.appendingPathComponent(path)
+        try directory.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+    try write("<!doctype html><link rel=\"stylesheet\" href=\"css/main.css\"><img src=\"../kepek/logo.png\">", "proj/prezi.web/index.html")
+    try write("body{color:red}", "proj/prezi.web/css/main.css")
+    try write("logo-1", "proj/kepek/logo.png")
+    let request = try #require(try WebPresentationRequest.candidates("/proj/prezi.web/_tn-preview").first { $0.asset == ["_tn-preview"] })
+    let initial = try #require(try store.webPageVersion(request, user: owner, unlocks: []))
+
+    var base = "", session = "", shared = ""
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let login = try await get(browser, "/login")
+        let cookie = try #require(login.headers.first(name: .setCookie)).split(separator: ";")[0]
+        let csrf = try #require(login.body.string.components(separatedBy: #"name="csrf" value=""#).last).split(separator: "\"")[0]
+        let signIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": String(cookie)]) { request in
+            try request.content.encode(["csrf": String(csrf), "name": "owner", "password": "owner-password", "next": "/"], as: .urlEncodedForm)
+        }
+        session = (signIn.headers.first(name: .setCookie)?.split(separator: ";")[0]).map(String.init) ?? String(cookie)
+        let page = try await get(browser, "/proj/prezi.web/", headers: ["Cookie": session])
+        #expect(page.status == .ok && page.headers.first(name: .cacheControl) == "no-store")
+        let part = try #require(page.body.string.components(separatedBy: #"<base href=""#).dropFirst().first)
+        base = String(part.split(separator: "\"")[0])
+        #expect(base.hasSuffix("/prezi.web/"))
+        shared = String(base.dropLast("prezi.web/".count)) + "kepek/logo.png"
+        // A közös kép: ETag, `no-cache`; a változatlan kép újraellenőrzése 304, a változás után új tartalom.
+        let logo = try await get(browser, shared)
+        #expect(logo.status == .ok && logo.body.string == "logo-1")
+        #expect(logo.headers.first(name: .cacheControl) == "private, no-cache")
+        let etag = try #require(logo.headers.first(name: .eTag))
+        #expect(try await get(browser, shared, headers: ["If-None-Match": etag]).status == .notModified)
+        // Ismeretlen bérlet: felismerhetően lejárt (a kliens átmeneti hibának veszi).
+        let stale = base.replacingOccurrences(of: #"_tn-assets/[0-9A-Fa-f-]{36}/"#, with: "_tn-assets/" + UUID().uuidString + "/", options: .regularExpression)
+        #expect(stale != base)
+        let expired = try await get(browser, stale + "css/main.css")
+        #expect(expired.status == .forbidden && expired.headers.first(name: "X-ThinkNodes-Lease") == "expired")
+    }
+    // A kiszolgált `../` fájl az oldal függősége: a változata innentől a közös kép változását is követi.
+    let observed = try #require(try store.webPageVersion(request, user: owner, unlocks: []))
+    #expect(observed != initial)
+    try write("logo-2-changed", "proj/kepek/logo.png")
+    let afterLogo = try #require(try store.webPageVersion(request, user: owner, unlocks: []))
+    #expect(afterLogo != observed)
+    // Almappa fájlja (a régi változat csak az index és a mappa idejét nézte); a gyorsítótárazott bejárás 2 mp-ig él.
+    try await Task.sleep(nanoseconds: 2_100_000_000)
+    try write("body{color:blue}", "proj/prezi.web/css/main.css")
+    #expect(try store.webPageVersion(request, user: owner, unlocks: []) != afterLogo)
+
+    // Újraindítás: új alkalmazás ugyanazzal az adatkönyvtárral – a korábbi bérletes cím tovább működik.
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let logo = try await get(browser, shared)
+        #expect(logo.status == .ok && logo.body.string == "logo-2-changed")
+    }
+}
+
 /// Hamis PNG a megadott mérettel: a szerver csak a fejlécből olvas méretet (WebScreenshot.pixelSize).
 private func fakePNG(_ width: Int, _ height: Int) -> Data {
     func be(_ value: Int) -> [UInt8] { [UInt8(value >> 24 & 0xff), UInt8(value >> 16 & 0xff), UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }

@@ -166,4 +166,14 @@ import VaporTesting
     let second = store.thumbnailStamp(path)
     store.flushThumbnail(path.url)
     #expect(store.thumbnailStamp(path) == second)
+    // Sürgős kép (új vagy törölt .web pillanatkép): bent ülő felhasználó mellett is elkészül, és az utána jövő szokásos
+    // mentés nem halasztja el (docs/web-kepek-plan.md).
+    occupied.withLock { $0 = true }
+    Thread.sleep(forTimeInterval: 1.1)
+    sheet.nodes.append(Idea(id: "masik", text: "Másik doboz", position: Point(x: -300, y: 200)))
+    sheet = try store.update(path, worksheet: sheet, user: admin)
+    store.scheduleThumbnail(path, after: 0.05, urgent: true)
+    store.scheduleThumbnail(path)
+    Thread.sleep(forTimeInterval: 1.0)
+    #expect(store.thumbnailStamp(path) > second)
 }

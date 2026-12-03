@@ -542,13 +542,20 @@ final class Collaboration: @unchecked Sendable {
         }
     }
 
+    /// A lap .web pillanatképei (doboz → változat).
+    static func webSnapshots(_ sheet: Worksheet) -> [String: String] {
+        Dictionary(sheet.nodes.compactMap { node in node.webSnapshot.map { (node.id, $0) } }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// `ownSelections`: a mentő felhasználó saját (másik ablakban lévő) kijelölése nem zárja a dobozt – a külön ablakos
     /// szövegszerkesztő így akkor is menthet, ha a lap szerkesztőjében ugyanő éppen kijelölve tartja a dobozt.
     func update(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [], restoring: Bool = false,
                 ownSelections: Bool = false) throws -> Worksheet {
         try lock.withLock {
             rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
+            var snapshotsBefore: [String: String] = [:]
             let saved = try store.update(path, worksheet: sheet, user: user, restoring: restoring, unlocks: unlocks) { current in
+                snapshotsBefore = Self.webSnapshots(current)
                 // Visszaállításkor a más által kijelölt dobozok nem akadályoznak; a kijelölések alább megszűnnek.
                 if restoring { return }
                 if let client {
@@ -581,8 +588,9 @@ final class Collaboration: @unchecked Sendable {
                 rooms[path.url] = room
             }
             pages.publish(.content, at: path)
-            // A bélyegkép a szerkesztés szünetében készül (nem mentésenként).
-            store.scheduleThumbnail(path)
+            // A bélyegkép a szerkesztés szünetében készül (nem mentésenként); új vagy törölt .web pillanatkép után azonnal,
+            // akkor is, ha valaki bent van a lapon (az oldaltérkép .web dobozán a pillanatkép látszik).
+            store.scheduleThumbnail(path, urgent: Self.webSnapshots(saved) != snapshotsBefore)
             return saved
         }
     }

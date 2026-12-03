@@ -437,7 +437,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     let motionRate = (1...999_999_999).contains(rate) ? rate : 100
     let secure = secureCookies ?? (application.http.server.configuration.tlsConfiguration != nil)
     // Without HTTPS the browser drops the SameSite=None asset cookie, so the lease URL alone grants access.
-    let webSessions = WebPresentationSessions(requireCookie: secure)
+    // A bérletek fájlban (újraindítás után is élnek) – docs/web-kepek-plan.md.
+    let webSessions = WebPresentationSessions(requireCookie: secure, file: store.dataRoot.appendingPathComponent(".web-leases.json"))
     // Tartós munkamenetek (FileSessions): újraindítás után sem lép ki senki, a token sem változik (nincs lapújratöltés).
     let sessionStore = FileSessions(directory: store.dataRoot)
     application.sessions.use { _ in sessionStore }
@@ -2446,7 +2447,7 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
             if let lease = candidate.lease {
                 guard let session = webSessions.session(lease: lease, scope: candidate.scope,
                     cookie: req.cookies[WebPresentationSessions.cookieName]?.string),
-                    let data = try await sessions.driver.readSession(session, for: req).get() else { throw Abort(.notFound) }
+                    let data = try await sessions.driver.readSession(session, for: req).get() else { throw WebLeaseExpired() }
                 let user = try authenticatedUser(data, store: store)
                 if data["user"] != nil && user == nil { throw Abort(.notFound) }
                 viewer = SessionInfo(user: user, unlocks: documentUnlocks(data))

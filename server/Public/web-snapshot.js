@@ -25,22 +25,29 @@ function ownURL(value, base) {
   } catch { return null; }
 }
 
-// A `captured` üzenetből önálló SVG-szöveg: minden erőforrás beágyazva.
+// Átmeneti hiba (a kép később betölthető): hálózati hiba, szerverhiba, túlterhelés, lejárt bérlet. A 404 és a
+// jogosultság hiánya végleges (az oldal hibája, illetve a néző joga): ezektől a kép nem hiányos (docs/web-kepek-plan.md).
+export const transientFailure = response => !response || response.status >= 500 || response.status === 408 || response.status === 429 ||
+  response.headers?.get?.("X-ThinkNodes-Lease") === "expired";
+
+// A `captured` üzenetből önálló SVG-szöveg: minden erőforrás beágyazva. `missing`: az átmeneti hibával kimaradt
+// erőforrások száma – ilyen képet nem érdemes eltenni (a következő próbálkozás teljes lehet).
 export async function selfContained(captured, {fetcher = fetch} = {}) {
   const loaded = new Map();
-  let bytes = 0;
+  let bytes = 0, missing = 0;
   async function embed(address, base) {
     const url = address.startsWith("data:") ? null : ownURL(address, base);
     if (!url) return null;
     if (!loaded.has(url)) loaded.set(url, (async () => {
       if (loaded.size > limits.resources) return null;
       try {
-        const response = await fetcher(url, {credentials: "same-origin"});
-        if (!response.ok) return null;
+        // A szerver ETag-gel válaszol (`no-cache`): a gyorsítótárban lévő kép ellenőrzése 304, nem újratöltés.
+        const response = await fetcher(url, {credentials: "same-origin", cache: "no-cache"});
+        if (!response.ok) { if (transientFailure(response)) missing++; return null; }
         const blob = await response.blob();
         bytes += blob.size;
         return bytes > limits.bytes ? null : await dataURL(blob);
-      } catch { return null; }
+      } catch { missing++; return null; }
     })());
     return loaded.get(url);
   }
@@ -61,7 +68,10 @@ export async function selfContained(captured, {fetcher = fetch} = {}) {
   await Promise.all(captured.sheets.map(async address => {
     const url = ownURL(address, captured.base);
     if (!url) return;
-    try { const response = await fetcher(url, {credentials: "same-origin"}); if (response.ok) collect(await response.text(), url); } catch { /* kimarad */ }
+    try {
+      const response = await fetcher(url, {credentials: "same-origin", cache: "no-cache"});
+      if (response.ok) collect(await response.text(), url); else if (transientFailure(response)) missing++;
+    } catch { missing++; }
   }));
   captured.inline.forEach(css => collect(css, captured.base));
   // Más originű lapok betűi: a híd már `data:` címmel küldi (web-bridge.js foreignFonts).
@@ -90,7 +100,7 @@ export async function selfContained(captured, {fetcher = fetch} = {}) {
   const rules = await embedCSS(captured.rules, captured.base);
   const [width, height] = captured.size;
   const markup = new XMLSerializer().serializeToString(document.documentElement);
-  return {width, height, bytes, resources: loaded.size,
+  return {width, height, bytes, missing, resources: loaded.size,
     svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height + '">' +
       // Az animációk és áttűnések állnak a képen (a számított stílus a pillanatnyi állapotot már tartalmazza); futó animáció
       // a kép betöltését és rajzolását is lassítja.
@@ -142,13 +152,14 @@ export function anchorRatios(captured) {
 }
 
 // Kép egy futó élő ablakból (a látott állapot: aloldal, görgetés). `frames`: a szerkesztő liveFrames kezelője.
-// Eredmény: {blob, type, width, height, anchors} vagy {error}.
+// Eredmény: {blob, type, width, height, missing, anchors} vagy {error}.
 export async function captureFrame(frames, id, {anchors = [], density = 2} = {}) {
   const captured = await frames.request(id, "capture", "captured", {anchors});
   if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
-  const image = await rasterize(await selfContained(captured), density, settleTime);
+  const drawing = await selfContained(captured);
+  const image = await rasterize(drawing, density, settleTime);
   if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
-  return {...image, anchors: anchorRatios(captured)};
+  return {...image, missing: drawing.missing, anchors: anchorRatios(captured)};
 }
 
 // Kép a .web kezdőlapjáról egy rejtett iframe-ben (az előnézet generálása, a Chromium helyett). `width` × `height`: a
@@ -184,9 +195,10 @@ async function capturePageNow(href, {width, height, scale = 1, anchors = [], wai
     const captured = await frames.request("page", "capture", "captured", {anchors, settle: true}, timeout);
     if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
     // A kép a doboz méretében készül: az oldal CSS-mérete (doboz / nagyítás) × nagyítás × sűrűség.
-    const image = await rasterize(await selfContained(captured), density * scale, settleTime);
+    const drawing = await selfContained(captured);
+    const image = await rasterize(drawing, density * scale, settleTime);
     if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
-    return {...image, anchors: anchorRatios(captured)};
+    return {...image, missing: drawing.missing, anchors: anchorRatios(captured)};
   } catch (error) {
     return {error: String(error?.message ?? error)};
   } finally {

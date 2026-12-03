@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-03 – .web közös képek, oldaltérkép frissülése
+
+- **Megbízható .web képek:** a projektmappából (`../`) hivatkozott, több oldal közös képei nem villannak és nem maradnak ki. Hiányos képet (átmenetileg le nem tölthető kép vagy stílusfájl) a böngésző nem tárol el, később újra elkészíti; a pillanatkép ilyenkor nem mentődik, hibaüzenet jön. A doboz képe újra készül, ha a .web mappa bármely fájlja vagy a használt közös projektfájl változik.
+- **Szerverfrissítés után is:** a nyitott szerkesztő .web oldalai a szerver újraindítása után is betöltik a képeiket; a .web fájlok a böngésző gyorsítótárából jönnek (változás esetén frissen).
+- **Oldaltérkép:** új vagy törölt pillanatkép után a lap bélyegképe néhány másodpercen belül frissül, akkor is, ha valaki éppen a lapon dolgozik.
+
 ## 2026-12-03 – Szkriptes .web jóváhagyás, .web doboz eszközei
 
 - **JavaScript csak adminisztrátori jóváhagyással:** a .web oldal saját szkriptje (`<script>`, `.js`, `onclick=`, `eval`) csak akkor fut, ha egy adminisztrátor jóváhagyta; addig az oldal szkript nélkül látszik. A jóváhagyás a mappa tartalmához kötött: bármilyen változás után újra jóváhagyásra vár. Jóváhagyva is csak a .web mappa saját szkriptjei futnak, a `../` hivatkozással elért fájloké nem. Adminisztrátor feltöltése (ZIP, projektcsomag) eleve jóváhagyott; a meglévő szkriptes oldalak az első indításkor egyszer jóváhagyódnak.

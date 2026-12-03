@@ -132,6 +132,18 @@ package struct WebAsset: Sendable {
     let handle: FileHandle
     let size: Int
     package let name: String
+    /// A fájl állapota (méret, módosítás ideje ns-ban, inode): az `ETag` alapja.
+    var stamp: String = ""
+
+    /// Méret, módosítási idő és inode egy szövegben (ETag, az oldal változata).
+    package static func stamp(_ info: stat) -> String {
+        #if canImport(Darwin)
+        let seconds = Int64(info.st_mtimespec.tv_sec), nanos = Int64(info.st_mtimespec.tv_nsec)
+        #else
+        let seconds = Int64(info.st_mtim.tv_sec), nanos = Int64(info.st_mtim.tv_nsec)
+        #endif
+        return "\(info.st_size)-\(seconds * 1_000_000_000 + nanos)-\(info.st_ino)"
+    }
 
     package static func open(in root: URL, folders: [String], asset: [String], trailingSlash: Bool) throws -> (WebAsset, directory: Bool) {
         var directory = root.path.withCString { systemOpen($0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
@@ -169,7 +181,7 @@ package struct WebAsset: Sendable {
             close(descriptor)
             throw Abort(.notFound)
         }
-        return (.init(handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true), size: size, name: name), isDirectory)
+        return (.init(handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true), size: size, name: name, stamp: stamp(info)), isDirectory)
     }
 
     /// `index.html`, or the only HTML page of a folder exported under another name (e.g. `code.html`).
@@ -222,9 +234,16 @@ package struct WebAsset: Sendable {
             prefix = Data()
             consumed = 0
         }
-        var headers: HTTPHeaders = ["Content-Type": mime, "Cache-Control": "no-store",
+        // A HTML (bérletenként más `<base>`) nem tárolható; a többi erőforrás privát gyorsítótárba kerülhet, de minden
+        // használat előtt ellenőrizni kell (`no-cache` + ETag → 304): a közös kép nem töltődik le újra minden ébresztésnél
+        // és képkészítésnél, a változása mégis azonnal látszik (docs/web-kepek-plan.md).
+        let etag = stamp.isEmpty ? nil : "\"" + stamp + "\""
+        var headers: HTTPHeaders = ["Content-Type": mime, "Cache-Control": baseURL == nil && etag != nil ? "private, no-cache" : "no-store",
                                     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"]
-        if baseURL == nil { headers.replaceOrAdd(name: .acceptRanges, value: "bytes") }
+        if baseURL == nil {
+            headers.replaceOrAdd(name: .acceptRanges, value: "bytes")
+            if let etag { headers.replaceOrAdd(name: .eTag, value: etag) }
+        }
         // A .web belső oldal: csak a saját szerver erőforrásait éri el (nincs `https:` forrás, nincs felugró ablak).
         // A homokozó átlátszatlan originjére a 'self' nem minden böngészőben illeszkedik, ezért a kiszolgáló originje
         // név szerint is szerepel. Beágyazni csak a saját szerver lapja tudja (élő weboldal a vásznon); az
@@ -246,6 +265,10 @@ package struct WebAsset: Sendable {
             connect-src \(own); object-src 'none'; base-uri \(baseURL == nil ? "'none'" : own); \
             form-action 'none'; frame-ancestors \(origin ?? "'self'")
             """)
+        if baseURL == nil, let etag, let wanted = req.headers.first(name: .ifNoneMatch),
+           wanted.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces) == etag || $0.trimmingCharacters(in: .whitespaces) == "*" }) {
+            return Response(status: .notModified, headers: headers)
+        }
         if let range { headers.replaceOrAdd(name: .contentRange, value: "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(size)") }
         let bytes = range ?? 0..<size
         let body = Response.Body(asyncStream: { stream in
@@ -307,40 +330,101 @@ private func systemOpen(_ path: UnsafePointer<CChar>, _ flags: Int32) -> Int32 {
 
 package final class WebPresentationSessions: @unchecked Sendable {
     package static let cookieName = "thinknodes_web_asset"
-    private struct Grant {
-        package let session: SessionID
-        package let scope: String
+    /// A bérlet ennyi tétlenség után jár le; minden használat meghosszabbítja (óránként legfeljebb egyszer íródik ki).
+    package static let idleLifetime: TimeInterval = 12 * 3600
+    /// A süti élettartama: a bérlet a használattal tovább él, a süti nem frissül a már betöltött oldalban.
+    package static let cookieLifetime: TimeInterval = 30 * 24 * 3600
+    private static let touchInterval: TimeInterval = 3600
+    private struct Grant: Codable {
+        let session: String
+        let scope: String
         let secret: String
-        let expires: Date
+        var expires: Date
     }
 
     package let requireCookie: Bool
+    /// A bérletek fájlja (`.web-leases.json`): újraindítás után a nyitott szerkesztők ablakai tovább működnek
+    /// (docs/web-kepek-plan.md). nil: csak a memóriában (tesztek).
+    private let file: URL?
     private let lock = NSLock()
     private var grants: [UUID: Grant] = [:]
+    private var flushScheduled = false
 
-    package init(requireCookie: Bool = true) { self.requireCookie = requireCookie }
+    package init(requireCookie: Bool = true, file: URL? = nil) {
+        self.requireCookie = requireCookie
+        self.file = file
+        if let file, let data = try? Data(contentsOf: file), let stored = try? JSONDecoder().decode([UUID: Grant].self, from: data) {
+            grants = stored.filter { $0.value.expires > .now }
+        }
+    }
 
     package func issue(session: SessionID, scope: String) -> (id: UUID, secret: String, expires: Date) {
-        lock.withLock {
+        let (result, created) = lock.withLock { () -> ((id: UUID, secret: String, expires: Date), Bool) in
             let now = Date()
             grants = grants.filter { $0.value.expires > now }
-            if let existing = grants.first(where: { $0.value.session == session && $0.value.scope == scope }) {
-                return (existing.key, existing.value.secret, existing.value.expires)
+            let cookieExpires = now.addingTimeInterval(Self.cookieLifetime)
+            if let (id, existing) = grants.first(where: { $0.value.session == session.string && $0.value.scope == scope }) {
+                touchLocked(id, existing, now: now)
+                return ((id, existing.secret, cookieExpires), false)
             }
-            let id = UUID()
-            let grant = Grant(session: session, scope: scope, secret: UUID().uuidString, expires: now.addingTimeInterval(8 * 3600))
-            grants[id] = grant
-            return (id, grant.secret, grant.expires)
+            let id = UUID(), secret = UUID().uuidString
+            grants[id] = Grant(session: session.string, scope: scope, secret: secret, expires: now.addingTimeInterval(Self.idleLifetime))
+            return ((id, secret, cookieExpires), true)
         }
+        // Az új bérlet azonnal kiíródik (ritka: munkamenetenként és .web-enként egyszer): egy közvetlenül utána jövő
+        // újraindítás se vigye el.
+        if created { flush() }
+        return result
     }
 
     package func session(lease: UUID, scope: String, cookie: String?) -> SessionID? {
         lock.withLock {
-            guard let grant = grants[lease], grant.expires > .now, grant.scope == scope,
+            let now = Date()
+            guard let grant = grants[lease], grant.expires > now, grant.scope == scope,
                   !requireCookie || grant.secret == cookie else { return nil }
-            return grant.session
+            touchLocked(lease, grant, now: now)
+            return SessionID(string: grant.session)
         }
     }
+
+    private func touchLocked(_ id: UUID, _ grant: Grant, now: Date) {
+        let renewed = now.addingTimeInterval(Self.idleLifetime)
+        guard renewed.timeIntervalSince(grant.expires) > Self.touchInterval else { return }
+        grants[id]?.expires = renewed
+        scheduleFlushLocked()
+    }
+
+    private func scheduleFlushLocked() {
+        guard file != nil, !flushScheduled else { return }
+        flushScheduled = true
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { [self] in flush() }
+    }
+
+    /// A bérletek kiírása (0600: a munkamenet-azonosítókat tartalmazza, mint a `.sessions.json`).
+    package func flush() {
+        guard let file else { return }
+        let snapshot: [UUID: Grant] = lock.withLock {
+            flushScheduled = false
+            grants = grants.filter { $0.value.expires > .now }
+            return grants
+        }
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        do {
+            try data.write(to: file, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        } catch {
+            // Írási hiba: a bérletek a memóriában élnek tovább; a következő változás újra megpróbálja.
+        }
+    }
+}
+
+/// Lejárt vagy ismeretlen bérlet (`_tn-assets/<bérlet>/…`): a kliens képkészítése ebből tudja, hogy a hiány átmeneti
+/// (az oldal újratöltése új bérletet hoz), nem az oldal hibája.
+package struct WebLeaseExpired: AbortError {
+    package init() {}
+    package var status: HTTPResponseStatus { .forbidden }
+    package var reason: String { "A weboldal bérlete lejárt; töltsd újra az oldalt." }
+    package var headers: HTTPHeaders { ["X-ThinkNodes-Lease": "expired", "Cache-Control": "no-store"] }
 }
 
 /// Feltöltött weboldal-csomag (.zip) ellenőrzése és kicsomagolása. A `unzip` parancsot használja.
@@ -590,12 +674,6 @@ package enum WebScreenshot {
                 .sorted { $0.key < $1.key }.prefix(64).map { ($0.key, $0.value) })
         }
     }
-    /// Az oldal változata (az index fájl és a .web mappa módosítási ideje): a kliens ezzel jegyzi meg, mihez készített már képet.
-    package static func pageVersion(_ directory: URL) -> String {
-        let latest = ([page(in: directory), directory] as [URL?]).compactMap { $0 }.compactMap(modified).max()
-        return latest.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "0"
-    }
-
     /// Képméret a fájl fejlécéből (PNG, WebP VP8 / VP8L / VP8X).
     static func pixelSize(_ url: URL) -> (width: Int, height: Int)? {
         guard let handle = try? FileHandle(forReadingFrom: url), let data = try? handle.read(upToCount: 65_536), data.count >= 30 else { return nil }

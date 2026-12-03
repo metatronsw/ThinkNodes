@@ -5,6 +5,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### .web közös képek és oldaltérkép (2026-12-03)
++ Éles szerveren (frissítés után): a projektmappa közös képére hivatkozó .web oldalak képe passzív és élő állapotban is stabilan látszik (nincs villanás, hiányzó kép); egy nyitott szerkesztő a szerver frissítése után is betölti a .web oldalak képeit; új pillanatkép után az oldaltérkép kártyája néhány másodpercen belül frissül, miközben a lapon dolgoznak.
+
 ### Szkriptes .web csak adminisztrátori jóváhagyással (2026-12-03)
 + Éles szerveren az első indítás után: a meglévő szkriptes .web oldalak futnak (egyszeri átállás, `/var/lib/thinknodes/Projects/.web-approvals.json` létrejött); egy szerkesztő által feltöltött új szkriptes oldal a dobozon narancs `</>` ikont kap, nem fut, az Admin gombon jelvény látszik; az adminoldali jóváhagyás után fut.
 - `Tests/Perf/web-states-probe.mjs` 3. szakasza (előadás-követés: a követő doboza felébred, együtt görget) egyszer elbukott, újrafuttatva megfelelt – ingadozó, okát megnézni.
