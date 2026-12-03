@@ -6847,7 +6847,7 @@ createApp({
       const step = value => Math.round(Math.min(Math.max(value, 64), 4096) / 8) * 8;
       const previewSize = "?w=" + step(drawn.width) + "&h=" + step(drawn.height);
       if (destination?.preview && (!gesture.value || !previewRatios.has(node.id))) previewRatios.set(node.id, previewSize);
-      // Pillanatkép: a doboz saját képe megelőzi a .web közös előnézetét (az előnézet követése közben is fut, a horgonyok
+      // Pillanatkép: a doboz saját képe megelőzi a kliens saját előnézetét (az előnézet követése közben is fut, a horgonyok
       // és a pillanatkép törlése utáni kép miatt).
       function snapshotHref(node) {
         if (!node.webSnapshot) return null;
@@ -7475,7 +7475,7 @@ createApp({
       if (!node || liveStates.get(id) !== "ready" || !entry) return false;
       // Felfüggesztés mellett (webSuspended) a kiszoruló ablakról mindig kép készül: a passzív doboz azt mutatja, amit a
       // felfüggesztett mutatott (animáció állása, űrlap, görgetés) – nincs látható váltás. Felfüggesztés nélkül csak akkor,
-      // ha az állapot eltér a közös előnézettől (görgetés, aloldal).
+      // ha az állapot eltér a saját előnézettől (görgetés, aloldal).
       if (webSuspended > 0) return true;
       const home = linkDestination(node.link)?.href;
       return (!!entry.path && !!home && entry.path !== home) || !!metrics?.scroll.some(value => Math.abs(value) > 1);
@@ -7562,8 +7562,7 @@ createApp({
       const rect = known ?? (picked?.node === node.id && picked.selector === selector ? picked.rect : undefined);
       if (!rect) {
         // Alvó dobozon a kép kísérőjéből (arányok a doboz méretéhez).
-        // Elsőbbség: a doboz pillanatképe, majd a .web közös előnézete.
-        // Elsőbbség: az elalvás előtti helyi kép, a doboz pillanatképe, majd a .web közös előnézete; ha egyikben sincs
+        // Elsőbbség: az elalvás előtti helyi kép, a doboz pillanatképe, majd a saját előnézet; ha egyikben sincs
         // (a kép a vonal behúzása előtt készült, az új még nincs kész), az utolsó élő hely – a vonal sosem esik a doboz szélére.
         if (liveAnchors.has(node.id)) return null;
         const local = localViewOf(node);

@@ -17,7 +17,7 @@ try {
     make("z -1, átlátszatlan (takarva)", {zIndex: "-1"});
     make("clip-path inset 100%", {clipPath: "inset(0 0 100% 0)"});
     make("1×1 px ablak, overflow hidden", {width: "1px", height: "1px", overflow: "hidden", opacity: "0.01"});
-    make("iframe saját opacity 0, z -1 (a web-live-probe változata)", {}, true);
+    make("iframe saját opacity 0, z -1 (a web-snapshot.js változata)", {}, true);
     make("látható (összevetés)", {left: "900px", zIndex: "2147483647"});
     return 1; })()`);
   await sleep(3000);

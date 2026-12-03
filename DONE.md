@@ -1,3 +1,4 @@
+- 2026-12-03 · Takarítás: az elavult `web-live-probe.mjs` helyett `web-states-probe.mjs` (saját előnézet, három állapot, előadás-követés Chrome-ban); elavult megjegyzések, a helyi próbaprojektek régi feltöltött előnézetei törölve.
 - 2026-12-03 · .web előnézet: minden kliens a saját képét készíti és a böngészőjében tárolja (IndexedDB), nincs automatikus feltöltés; megszűnt a `PUT /api/web-preview`, az `/api/web-stale`, a `webPreview` szobaértesítés és a letöltés előtti frissítés; a szerver a régi feltöltött képeket nem szolgálja ki.
 - 2026-12-03 · A .web kép a nézetablaknál rövidebb oldal alatt is kitöltött (a gyökér / body háttere a teljes képre kiterjed).
 - 2026-12-03 · A pillanatkép gombja fényképezőgép ikont kapott.

@@ -1,5 +1,10 @@
 # Élő weboldal a vásznon: megvalósítási terv (2026-12-01)
 
+> **Megjegyzés (2026-12-03):** ez a terv az első megvalósítást írja le. Azóta megváltozott: a futó ablakok kiosztása
+> (aktív / felfüggesztett / passzív) és az előnézet (saját kép a böngészőben, nincs feltöltés, `/api/web-preview` és
+> `/api/web-stale` megszűnt, a próbaszkriptek: `web-states-probe.mjs`, `safari-web-states.py`) – lásd
+> `web-alvo-allapot-plan.md`.
+
 A 2026-11-26-i tanulmány átdolgozása az új („dom”) rajzoló után. A döntéseket a felhasználó 2026-12-01-én hozta meg
 (lásd 2. pont). Állapot: a terv 1–12. fázisa elkészült a `web-live` ágon (8. és 8/b. pont); nyitott a 6. fázis döntése (az új rajzoló alapértelmezése).
 

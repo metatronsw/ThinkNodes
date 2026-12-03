@@ -66,7 +66,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `idle.mjs`, `trace-idle.mjs`, `layers.mjs` | fej nélküli Chromium: csak trend és nyomkövetés, abszolút szám nem | – |
 | `safari-idle.py`, `safari-url-idle.py` | WebDriver nélkül (csak ha a Safari elöl van) / tetszőleges címek | – |
 | `safari-web-states.py`, `remote-drag.mjs` | Safari, **működési** ellenőrzés: a .web három állapota (aktív / felfüggesztett / passzív), kiszorítás képpel, Esc, képkészítés; egy Chrome-résztvevő (`remote-drag.mjs`) dobozt húz, a Safari képkockánként követi (simítás) | változik a `__webProbe` felület, a `webSuspended` vagy a mozgásüzenetek simítása |
-| `web-live-probe.mjs` | élő weboldal a vásznon – **működési** ellenőrzés (nem mérés) a `web-live` próbalapon: helykiosztás (3-as korlát, elalvás), interaktív állapot, húzás, horgonyos vonalak, elemválasztás, kliensoldali előnézet és pillanatkép, export, CSP | változik a `__webProbe` felület, a `.web-live` csomagoló vagy a próbalap (`make-data.mjs webLive`) |
+| `web-states-probe.mjs` | élő weboldal a vásznon – **működési** ellenőrzés (nem mérés) valódi Chrome-ban a `web-live` próbalapon: saját előnézet (a böngésző tárában, feltöltés nélkül), a három állapot (aktív / felfüggesztett / passzív, kiszorítás képpel, Esc), előadás-követés két résztvevővel | változik a `__webProbe` felület, a `webSuspended`, az előnézet tárolása vagy a próbalap (`make-data.mjs webLive`) |
 | `chrome-offline.mjs` (`TN_RETURN=1`, `TN_SEQ=1`), `safari-offline.py` | kapcsolatvesztés: DOM-változások, képbetöltések, kérések a szerver leállítása alatt és visszatérése után (a szervert kívülről kell leállítani / elindítani) | a jelenlévők sávjának osztályai (`.participants`, `.connection-lost`) változnak |
 
 Ha egy eszköz hibát ad, vagy egy változat `[0 animáció]`-t, hiányzó elemet vagy gyanúsan 0%-ot jelez, előbb az eszközt kell javítani, csak utána szabad a számokban megbízni.
@@ -161,7 +161,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `webSuspended` | `3` | A kijelölésből kikerült .web ablakokból ennyi marad a memóriában felfüggesztve (megállítva, egér nélkül); `0`: azonnal kiürül (kép). |
 | `motionLerp` | `true` | `false`: más felhasználó dobozmozgatása simítás nélkül, üzenetenként ugrik (a 2026-12-03 előtti működés). |
 | `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
-| `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-live-probe.mjs`). |
+| `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-states-probe.mjs`, `safari-web-states.py`). |
 
 A régi, egy vászon-SVG-s rajzoló és a hozzá tartozó kapcsolók 2026-12-01-én megszűntek (nem kapcsolhatók vissza).
 
@@ -644,7 +644,7 @@ próbalapon a nézet közepéhez legközelebbi ablakok futnak), az üresjárat e
   okozott pásztázás közben. Azóta csak tétlen szerkesztőnél indul (nincs mozdulat, 2,5 mp-e nincs bemenet), és azonos
   .web-re mutató, eltérő méretű dobozok közül csak a legnagyobb készít képet (különben minden megnyitáskor újragenerálódna).
   Képenként (Chrome): statikus oldal ~0,2–1 mp, 125 KB WebP; Safariban +600 ms várakozás, PNG.
-- **Safari:** a működés géppel ellenőrizve (`safari-web-live.py`), mérés nincs. Safariban az élő oldal a szerkesztővel
+- **Safari:** a működés géppel ellenőrizve (akkor: `safari-web-live.py`, ma: `safari-web-states.py`), mérés nincs. Safariban az élő oldal a szerkesztővel
   közös szálon fut: nehéz oldal a szerkesztőt is akaszthatja (ezt korlátozza a 3-as plafon és az elalvás).
 - **Nincs mérve:** élő ablak átméretezésének képkockaideje reszponzív oldallal (a csomagoló és az iframe mérete
   képkockánként változik: Chrome-ban újrarétegezhet, 10. szabály); kijelölés és dobozhúzás nyomkövetése élő ablak mellett;

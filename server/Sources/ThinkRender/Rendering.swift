@@ -2157,7 +2157,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         } else {
             // YouTube-videóra mutató külső link: a lap mappájában tárolt bélyegkép, rajta lejátszás jel (YouTube.swift).
             let video = node.link?.kind == .url ? node.link.flatMap { YouTube.videoID($0.target) } : nil
-            // .web doboz pillanatképe (a lap mappájában) megelőzi a .web közös előnézetét (docs/web-elo-ablak-plan.md 5.7).
+            // .web doboz pillanatképe (a lap mappájában) megelőzi a .web mappa saját képét (docs/web-elo-ablak-plan.md 5.7).
             let snapshot = node.link?.kind == .web ? node.webSnapshot.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&v=" + $0 } : nil
             let preview = video.map { YouTube.thumbURL(base: assetBase ?? noteBase ?? "", id: $0, width: node.width, height: node.height) } ?? snapshot ?? destination?.preview
             graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? preview : nil,

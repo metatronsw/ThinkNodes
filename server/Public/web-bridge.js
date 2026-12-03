@@ -389,7 +389,7 @@
     if (message.type === "capture") {
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
       const done = () => { try { send("captured", capture(anchors)); } catch (error) { send("captured", {error: String(error).slice(0, 200)}); } };
-      // `settle` (a .web közös előnézete, rejtett ablakban): a kép a nyugalmi állapotról készül – a véges (belépő)
+      // `settle` (a .web saját előnézete, rejtett ablakban): a kép a nyugalmi állapotról készül – a véges (belépő)
       // animációk és áttűnések a végállapotukra ugranak, különben a kép az animáció közepét rögzítené (más háttér,
       // elcsúszott szöveg, mint az élő oldalon). A végtelen és a görgetéshez kötött animációk maradnak. Utána két képkocka
       // (a végállapot stílusa és elrendezése érvényre jut), legfeljebb 500 ms várakozással (rejtett lapon nincs képkocka).

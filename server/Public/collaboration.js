@@ -172,8 +172,8 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
     }, 50);
   }
-  // Élő weboldal (docs/web-elo-ablak-plan.md): elkészült előnézet (`{webPreview: cím, version}`) és előadás közben a
-  // vezető aloldala / görgetése (`{webNav: doboz, path, scroll}`). Átmeneti üzenetek, a szerver ellenőrzi és továbbítja.
+  // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése
+  // (`{webNav: doboz, path, scroll}`). Átmeneti üzenet, a szerver ellenőrzi és továbbítja.
   function web(frame) {
     if (socket?.readyState === 1) socket.send(JSON.stringify(frame));
   }

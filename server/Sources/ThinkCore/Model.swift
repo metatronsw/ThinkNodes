@@ -1221,7 +1221,7 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
             let wanted = links.filter { PreviewRaster.available && !thumbFailed($0.thumb) }
-            // .web dobozok képe (pillanatkép vagy a .web közös előnézete): a kép a lap nélkül is változhat, ezért a
+            // .web dobozok képe (pillanatkép vagy a .web mappa saját képe): a kép a lap nélkül is változhat, ezért a
             // beágyazott fájl ideje is a frissesség része.
             let webImages = webImagesLocked(sheet, url: url, path: path)
             if let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.renderEpoch,
@@ -1845,7 +1845,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 prefix = escaped("/api/web-snapshot/" + path.url + "?id=" + encodeQuery(node.id) + "&v=" + version)
                 source = webSnapshotImage(base)
             } else {
-                // A .web közös előnézete (`<.web címe>_tn-preview?w=…&h=…`): a meglévő kép, generálás nélkül.
+                // A .web mappa saját képe (`<.web címe>_tn-preview?w=…&h=…`, WebScreenshot.find).
                 prefix = escaped(reference.url(in: project) + "_tn-preview")
                 var directory = try? webDirectory(project, in: root)
                 for folder in reference.folders { directory = directory.flatMap { try? webDirectory(folder, in: $0) } }

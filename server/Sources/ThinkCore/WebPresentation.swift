@@ -565,7 +565,7 @@ package enum WebScreenshot {
 
     private static func modified(_ url: URL) -> Date? { try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
 
-    /// A kép kísérője (`.név.web.tn-preview.json`): a kép készítésének mérete, oldalnagyítása és a horgonyok helye
+    /// A pillanatkép kísérője (a kép melletti `.json`): a kép készítésének mérete, oldalnagyítása és a horgonyok helye
     /// arányokban (választó → [x, y, szélesség, magasság] a nézetablakhoz mérve).
     package struct Companion: Codable, Equatable, Sendable {
         package var width: Int
