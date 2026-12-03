@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-03 – Mozgásküldés üteme
+
+- **`--rate:MS` alapértéke 100 ms** (eddig 50): a húzás közbeni előnézet legfeljebb 10-szer megy ki másodpercenként.
+
 ## 2026-12-03 – Új címrendszer
 
 - **A lapot a query adja:** az útvonalban csak mappa (`/projekt/sub/`), fájl és `.web` áll. Kérdés nélkül a mappa főlapja nyílik a szerkesztőben, a többi lap `?page=<lap>`, az oldaltérkép `?map` (`&page=<lap>`: a lap kártyája kijelölve). Lap nélküli mappa címe az oldaltérkép.

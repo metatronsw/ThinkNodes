@@ -1170,7 +1170,7 @@ createApp({
       motions.value = next;
       glideMotion(frame);
     }
-    // Más felhasználó dobozmozgatásának simítása (lineáris interpoláció). A mozgás `rate` ms-onként érkezik (alapból 50):
+    // Más felhasználó dobozmozgatásának simítása (lineáris interpoláció). A mozgás `rate` ms-onként érkezik (alapból 100):
     // lépésenként kirakva a doboz ugrálna. A megjelenített eltolás (`motionShown`) ezért az előző megjelenített helyről
     // az új célig egyenletesen halad, annyi idő alatt, amennyi a két utolsó üzenet között eltelt (a küldés ütemében; így a
     // mozgás folyamatos, a késés egy ütemnyi). Szünet utáni első üzenetnél egy ütem. A képkocka-ciklus csak úton lévő
@@ -1180,7 +1180,7 @@ createApp({
     const motionShown = new Map();                  // doboz → {x, y}: a most megjelenített eltolás
     const motionGlides = new Map();                 // doboz → {fromX, fromY, toX, toY, start, duration, last}
     const motionTick = ref(0);
-    const motionPace = Math.min(1000, Math.max(16, Number(perfOptions.rate) || Number(motionRate) || 50));
+    const motionPace = Math.min(1000, Math.max(16, Number(perfOptions.rate) || Number(motionRate) || 100));
     let motionFrame = null;
     function glideMotion(frame) {
       const id = frame.node, now = performance.now();
@@ -1952,7 +1952,7 @@ createApp({
       if (gesture.value) finishPointer({pointerId: gesture.value.pointer}, true);
       if (inspector.value?.kind === "node") inspectNothing();
       problem.value = error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(perfOptions.rate) || Number(motionRate) || 50});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // A szerver frissítés miatt leáll: a mentetlen változás (és a gépelt szövegfájl) a szokásos késleltetés nélkül, azonnal
     // megy; a kapcsolat ezután jelzi a szervernek, hogy végzett, és az újraindulásig nem szerkeszt (offline).

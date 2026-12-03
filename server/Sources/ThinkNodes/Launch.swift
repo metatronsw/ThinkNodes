@@ -19,7 +19,7 @@ struct LaunchOptions {
     var port: Int?
     /// A megadott cím (`--host`); nélküle `effectiveHost`.
     var host: String?
-    var rate = 50
+    var rate = 100
     var test = false
     /// `--secure-cookies`: a sütik `Secure` jelzővel mennek akkor is, ha a szerver HTTP-n fut (HTTPS-t lezáró
     /// fordított proxy mögött; CODEX 3. pont).
@@ -49,7 +49,7 @@ struct LaunchOptions {
           --http              Serve plain HTTP instead of HTTPS (default port 80).
           --port:N            Port to listen on, 1-65535 (default 443, or 80 with --http).
           --host:ADDR         Bind address (default 0.0.0.0, with --test 127.0.0.1; use :: for IPv4 and IPv6).
-          --rate:MS           Minimum interval between live drag updates in ms (default 50).
+          --rate:MS           Minimum interval between live drag updates in ms (default 100).
           --test              Test mode: every connecting browser gets admin rights. Never in production.
                               Listens on 127.0.0.1 only, unless --host is given.
           --secure-cookies    Mark cookies Secure even with --http (behind a reverse proxy that terminates HTTPS).

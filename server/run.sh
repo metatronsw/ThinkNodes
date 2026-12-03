@@ -27,7 +27,7 @@ Server options (most used):
   --http            Plain HTTP instead of HTTPS.
   --secure-cookies  Secure cookies with --http (behind a reverse proxy that terminates HTTPS).
   --port:N          Port (default 443, or 80 with --http).
-  --rate:MS         Drag update interval in ms (default 50).
+  --rate:MS         Drag update interval in ms (default 100).
   --project:DIR     Project data folder (default ../projects).
 
 Examples:

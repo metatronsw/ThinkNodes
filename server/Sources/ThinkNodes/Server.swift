@@ -405,7 +405,7 @@ private func accessDeniedPage(_ identity: SessionInfo, updates: PageUpdates.Subs
     return page
 }
 
-func configure(_ application: Application, store: WorksheetStore, secureCookies: Bool? = nil, motionRate rate: Int = 50,
+func configure(_ application: Application, store: WorksheetStore, secureCookies: Bool? = nil, motionRate rate: Int = 100,
                google: GoogleSignIn? = nil, passwordAttempts: PasswordAttempts = PasswordAttempts()) {
     let live = Collaboration(store: store)
     // A lap bélyegképe csak akkor készül újra, ha a lapon már senki nincs bent (a szoba kiürülésekor azonnal).
@@ -432,7 +432,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     let textFileSaves = KeyedLocks()
     let assets = application.directory.publicDirectory
     let themeJSON = String(decoding: (try? JSONEncoder().encode(Themes.catalog)) ?? Data(), as: UTF8.self)
-    let motionRate = (1...999_999_999).contains(rate) ? rate : 50
+    let motionRate = (1...999_999_999).contains(rate) ? rate : 100
     let secure = secureCookies ?? (application.http.server.configuration.tlsConfiguration != nil)
     // Without HTTPS the browser drops the SameSite=None asset cookie, so the lease URL alone grants access.
     let webSessions = WebPresentationSessions(requireCookie: secure)

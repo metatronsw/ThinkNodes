@@ -74,7 +74,7 @@ A `thinknodes` bináris kapcsolói (a `server/run.sh` ugyanezeket adja tovább; 
 | `--http` | HTTP HTTPS helyett |
 | `--port:N` | Port; alapból 443, `--http` mellett 80 |
 | `--host:CÍM` | Kötési cím; alapból `0.0.0.0` (`--test` mellett `127.0.0.1`), IPv4 és IPv6 együtt: `::` |
-| `--rate:MS` | A húzás közbeni előnézet két küldése közötti minimális idő (alapból 50 ms) |
+| `--rate:MS` | A húzás közbeni előnézet két küldése közötti minimális idő (alapból 100 ms) |
 | `--test` | Minden csatlakozó adminjogot kap (Tester1, Tester2…). Élesben tilos. Alapból csak a helyi gépről érhető el; más eszközről a `--host:::` kapcsolóval (indításkor figyelmeztet). |
 | `--secure-cookies` | `--http` mellett is `Secure` jelzős sütik: HTTPS-t lezáró fordított proxy mögött kell |
 | `--project:MAPPA` | Projektadatok mappája; alapból `../projects` a `server/` mappához képest |
@@ -205,7 +205,7 @@ Minden projektnek saját Logja van (`/<projekt>/?log`, az oldaltérkép Log szek
 
 A jelenlévők névsora a szerkesztőben a vászon jobb alsó sarkában látszik. A kijelölés a szerkesztő böngészőfülhöz tartozik. Másik szerkesztő közben kábelt köthet a dobozhoz és le is választhat róla kábelt. Üres területre kattintás, az Escape vagy másik elem kiválasztása elengedi a kijelölést. Lapváltáskor és a fül bezárásakor is felszabadul a doboz. Ha a böngésző kapcsolata megszakad (összeomlás, hálózat), és nem csatlakozik újra, a résztvevő kb. 10–20 másodperc múlva kiesik, a doboza felszabadul; egyébként 45 másodperc csend után. Akit legalább egy perce fog egy dobozt, és azóta nem csinált semmit a lapon (nem mozdult az egere, nem gépelt, nem görgetett), annak a dobozát más egyszerű kijelöléssel átveheti; a régi gazda értesítést kap, és a szerkesztése lezárul.
 
-A vászon módosításai automatikusan szinkronizálódnak. Húzáskor a saját doboz folyamatosan követi az egeret. A többi résztvevő egy WebSocket-kapcsolaton, alapból 50 milliszekundumonként (`--rate:MS`) kap pozíciót, a két üzenet között a doboz lineáris interpolációval, képkockánként mozog. Az elengedés egy munkalapírást indít, az Escape megszakítja a húzást. A végleges hely WebSocket nélkül is megjelenik a többi résztvevőnél.
+A vászon módosításai automatikusan szinkronizálódnak. Húzáskor a saját doboz folyamatosan követi az egeret. A többi résztvevő egy WebSocket-kapcsolaton, alapból 100 milliszekundumonként (`--rate:MS`) kap pozíciót, a két üzenet között a doboz lineáris interpolációval, képkockánként mozog. Az elengedés egy munkalapírást indít, az Escape megszakítja a húzást. A végleges hely WebSocket nélkül is megjelenik a többi résztvevőnél.
 
 Az első szerkesztő csatlakozásakor a szerver visszaállítási pontot készít a munkalapról. A később csatlakozó szerkesztők ugyanezt használják. A **Mentés** és a **Ctrl+S** az aktuális közös állapotot rögzíti új visszaállítási pontként. A **Resign** megerősítés után ebből állítja vissza a vásznat minden résztvevőnél, az aktuális megosztási jogosultságokkal. A munkamenet az utolsó szerkesztő kilépéséig vagy kapcsolatának lejártáig tart. A következő munkamenet a lemezen lévő aktuális munkalapról indul.
 
