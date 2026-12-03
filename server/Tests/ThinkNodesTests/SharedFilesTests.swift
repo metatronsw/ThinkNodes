@@ -77,7 +77,6 @@ import VaporTesting
     #expect(throws: Abort.self) { try store.restoreProject(first.id, as: "Egyik") }
     let renamed = try store.restoreProject(first.id, as: "Régi egyik")
     #expect(renamed.url == "regi_egyik" && store.folderTitles(["regi_egyik"]).first == "Régi egyik")
-    #expect(store.renamedAddress(["egyik_torolt_nincs"]) == nil)
     #expect(try store.restoreProject(try #require(store.deletedProjects().first).id).url == "masik")
     #expect(directory.fileExists(atPath: root.appendingPathComponent("masik/masik.thnode").path))
     #expect(try store.open(try WorksheetPath(["masik"]), user: owner).revision >= 1)
@@ -197,9 +196,10 @@ import VaporTesting
     #expect(try store.load(project, user: owner).nodes.map(\.id) == ["a"])
 }
 
-/// Átnevezés után a régi cím az újra visz (átnevezési napló, Renames.swift): lap, lánc (A → B → C), mappa, projekt; a régi
-/// néven újonnan létrehozott elem elsőbbséget kap. A lomtárból visszaállított lap újra főlap, és megkapja a beállításait.
-@Test func renamedAddressesRedirectAndTrashKeepsMainSheet() async throws {
+/// Átnevezés után az elem az új címén érhető el, a régi cím nem irányít át (a régi címfeloldások és az átnevezési napló
+/// megszűntek: docs/url-plan.md); a régi néven új elem hozható létre. A lomtárból visszaállított lap újra főlap, és
+/// megkapja a beállításait.
+@Test func renamedItemsGetNewAddressesAndTrashKeepsMainSheet() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-renames-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorksheetStore(root: root)
@@ -214,23 +214,22 @@ import VaporTesting
     func rename(_ path: WorksheetPath, _ name: String, scope: String = "sheet") throws -> WorksheetPath {
         try #require(try store.manage(path, operation: DocumentAction(scope: scope, action: "rename", value: name), user: owner, unlocks: []))
     }
-    // Lap, majd lánc: a legelső név is a legújabbra visz.
+    // Lap kétszer átnevezve: csak a legújabb név létezik.
     let second = try rename(try store.sheetPath(["proj", "regi"]), "Masodik")
-    #expect(store.renamedAddress(["proj", "regi"]) == ["proj", "masodik"])
+    #expect(store.locate(["proj", "masodik"]) != nil && store.locate(["proj", "regi"]) == nil)
     _ = try rename(second, "Harmadik")
-    #expect(store.renamedAddress(["proj", "regi"]) == ["proj", "harmadik"])
-    #expect(store.renamedAddress(["proj", "masodik"]) == ["proj", "harmadik"])
-    // Mappa: a benne lévő lap régi címe is.
+    #expect(store.locate(["proj", "harmadik"]) != nil && store.locate(["proj", "masodik"]) == nil)
+    // Mappa: a benne lévő lap az új mappában.
     _ = try store.renameSubfolder(project, named: "al", to: "Új al", user: owner, unlocks: [])
-    #expect(store.renamedAddress(["proj", "al", "al"]) == ["proj", "uj_al", "al"])
-    // A régi néven új lap jön létre: az létezik, az átirányítás nem kell (a hívó csak hiányzó címnél kérdez).
+    #expect(store.locate(["proj", "uj_al", "al"]) != nil && store.locate(["proj", "al"]) == nil)
+    // A régi néven új lap hozható létre.
     _ = try store.open(try WorksheetPath(folder: ["proj"], sheet: "regi", main: false), user: owner)
     #expect(store.locate(["proj", "regi"]) != nil)
 
     // Projekt átnevezése; a régi címek nem irányítanak át (a régi címfeloldások megszűntek: docs/url-plan.md).
     let moved = try rename(try store.sheetPath(["proj"]), "Uj projekt", scope: "project")
     #expect(moved.parts == ["uj_projekt"])
-    #expect(store.renamedAddress(["proj", "harmadik"]) == ["uj_projekt", "harmadik"])
+    #expect(store.locate(["uj_projekt", "harmadik"]) != nil)
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "owner", password: password, path: "uj_projekt")

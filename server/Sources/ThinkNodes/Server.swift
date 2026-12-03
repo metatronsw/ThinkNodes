@@ -764,6 +764,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let loading = local ? "Szerkesztő betöltése…" : "A szerkesztőhöz futtasd a teljes ./build.sh parancsot."
         let prefs = storedPrefs ?? UserPreferences()
         let preferences = String(decoding: try JSONEncoder().encode(prefs), as: UTF8.self)
+        // Közösségi előnézet (Open Graph): a megosztott laplink a szerkesztőre mutat, ezért itt is – csak belépés nélkül is
+        // olvasható lapnál (mint az oldaltérképen), a lap saját címével és képével.
+        let publicSheet = try await req.application.threadPool.runIfActive { store.publiclyReadable(path) }
+        let social: SocialMeta? = publicSheet && SocialImage.available ? WebAsset.origin(of: req).map { origin in
+            SocialMeta(title: worksheet.title, description: worksheet.text.map(plainSummary) ?? "Munkalap a ThinkNodesban.",
+                       url: origin + path.address, image: origin + "/api/social/" + path.url + "?v=\(worksheet.revision)")
+        } : nil
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
             \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, up: upAddress, labels: labels, here: viewAddress, showBack: showBack, next: path.address))
@@ -771,7 +778,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
               <p class="canvas-status editor-loading" role="status">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(noScriptAddress))">A mappa oldala</a></noscript>
             </main></div>
-            """, scripts: local, updates: updates, footer: false, noScript: noScriptAddress)
+            """, scripts: local, updates: updates, social: social, footer: false, noScript: noScriptAddress)
     }
 
     app.get("api", "worksheet", "**") { req async throws -> Response in

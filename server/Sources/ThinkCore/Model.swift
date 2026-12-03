@@ -2158,7 +2158,6 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             try? writeFolderTitle(destination, name)
             renameMentionedProject(from: path.parts[0], to: renamed.name)
-            recordRenameLocked(from: [path.parts[0]], to: renamed.parts)
             return renamed
         } else {
             let trash = root.appendingPathComponent(".trash")
@@ -2254,8 +2253,6 @@ package final class WorksheetStore: @unchecked Sendable {
             throw error
         }
         guard let name else { return nil }
-        // A régi cím az újra irányít (átnevezési napló, Renames.swift).
-        if name != old { recordRenameLocked(from: path.parts + [old], to: path.parts + [name]) }
         if physical == nil { try? retitleSheet(directory.appendingPathComponent(name + ".thnode"), displayName ?? name) }
         return (try? namedSheetLocked(path.parts, name)) ?? renamed
     }
@@ -2320,7 +2317,6 @@ package final class WorksheetStore: @unchecked Sendable {
             for item in moves.reversed() { try? files.moveItem(at: item.to, to: item.from) }
             throw error
         }
-        recordRenameLocked(from: path.parts + [old], to: target.parts + [name])
         return try namedSheetLocked(target.parts, name)
     }
 
@@ -2991,12 +2987,9 @@ package final class WorksheetStore: @unchecked Sendable {
                         sheet.revision += 1
                         try? write(sheet, to: worksheetURL(sheetPath))
                     }
-                    // Az említések és a régi cím csak akkor követik, ha a régi név szabad (különben egy másik, azóta
-                    // létrejött projekté).
-                    if originalFree {
-                        renameMentionedProject(from: original, to: name)
-                        recordRenameLocked(from: [original], to: [name])
-                    }
+                    // Az említések csak akkor követik, ha a régi név szabad (különben egy másik, azóta létrejött
+                    // projekté).
+                    if originalFree { renameMentionedProject(from: original, to: name) }
                 }
             }
             return path

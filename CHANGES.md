@@ -9,6 +9,7 @@
 - **A főoldal és a Fiókom oldal projektkártyája** az oldaltérképre visz; az oldaltérkép lapkártyája a lap szerkesztőjét nyitja.
 - **A régi címek megszűntek, átirányítás nélkül (404):** `/edit/…`, `/projekt/lapnév`, `?sheet=`, `?list`, `?viewer=`, `?download`, `/projekt/log`, `/projekt/files`, valamint az átnevezett lapok, mappák és az ASCII-névátállítás előtti nevek régi címe.
 - **Javítva:** az oldaltérképen a mappára vagy a Fel gombra kattintva az oldal újratöltött a helyben lapozás helyett.
+- **Közösségi előnézet a lap címén is:** a publikus lap szerkesztőre mutató linkje megosztva a lap címét és képét mutatja (eddig csak az oldaltérkép).
 
 ## 2026-12-03 – Megtekintő megszűnt, oldaltérkép csak bélyegképekkel
 

@@ -534,7 +534,6 @@ import VaporTesting
     // A kép a régi mappából (a projekt gyökeréből), a relatív laplink az új helyről mutat ugyanoda.
     #expect(loaded.nodes.first { $0.id == "kep" }?.file?.source == "")
     #expect(loaded.nodes.first { $0.id == "link" }?.link?.target == ".")
-    #expect(store.renamedAddress(["project", "lap"]) == ["project", "sub", "lap"])
     // A projekten kívülre nem helyezhető át; vissza a gyökérbe igen, és a gyökér főlapja marad.
     let main = try store.sheetPath(["project"])
     _ = try store.open(try WorksheetPath(["masik"]), user: owner)
@@ -590,7 +589,6 @@ import VaporTesting
     #expect(loaded.title == "Lap" && loaded.revision == 1 && loaded.creator == "owner")
     #expect(loaded.nodes.first { $0.id == "kep" }?.file?.source == "")
     #expect(loaded.nodes.first { $0.id == "link" }?.link?.target == ".")
-    #expect(store.renamedAddress(["project", "lap"]) == nil)
     // A saját mappájába: sorszámos név, a mappa főlapja nem változik.
     let twin = try #require(try store.manage(sheet, operation: DocumentAction(scope: "sheet", action: "copy", value: "project"), user: owner, unlocks: []))
     #expect(twin.parts == ["project"] && twin.sheet == "lap-2" && !twin.isMain)

@@ -373,9 +373,14 @@ import VaporTesting
             #expect(publicMap.body.string.contains(#"<meta property="og:image" content="http://think.test/api/social/nyilt/nyilt?v="#))
             let image = try await get(browser, "/api/social/nyilt/nyilt")
             #expect(image.status == .ok && image.headers.contentType?.description == "image/png")
+            // A szerkesztő oldala is (a megosztott laplink oda mutat): a lap címével és képével.
+            let editor = try await get(browser, "/nyilt/", headers: ["Host": "think.test"]).body.string
+            #expect(editor.contains(#"<meta property="og:image" content="http://think.test/api/social/nyilt/nyilt?v="#))
+            #expect(editor.contains(#"<meta property="og:url" content="http://think.test/nyilt/">"#))
         }
         let closedMap = try await get(browser, "/zart/?map", headers: ["Host": "think.test", "Cookie": ""])
         #expect(!closedMap.body.string.contains("og:image"))
+        #expect(!(try await get(browser, "/zart/", headers: ["Host": "think.test", "Cookie": ""]).body.string.contains("og:image")))
         // A zárt projekt képe a kérő fiókjától függetlenül nem adható ki (a közösségi oldalak belépés nélkül kérik).
         #expect(try await get(browser, "/api/social/zart/zart").status == .notFound)
     }
@@ -553,7 +558,7 @@ import VaporTesting
         #expect(try await get(browser, "/proj/?map", headers: ["Cookie": session.cookie]).body.string.contains("A mappa műveletei · Al"))
         struct FolderAction: Content { let action: String; let name: String; let value: String?; let page: String; let csrf: String }
         _ = try await post("/api/folder-form/proj", FolderAction(action: "rename-folder", name: "al", value: "Új al", page: "proj", csrf: csrf))
-        #expect(store.locate(["proj", "uj_al"]) != nil && store.renamedAddress(["proj", "al"]) == ["proj", "uj_al"])
+        #expect(store.locate(["proj", "uj_al"]) != nil && store.locate(["proj", "al"]) == nil)
         _ = try await post("/api/folder-form/proj", FolderAction(action: "trash-folder", name: "uj_al", value: nil, page: "proj", csrf: csrf))
         #expect(store.locate(["proj", "uj_al"]) == nil)
 

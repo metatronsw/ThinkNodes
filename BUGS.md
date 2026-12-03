@@ -59,15 +59,13 @@ Jelölés – minden tétel ezzel kezdődik:
 - Szkript nélkül a lomtárba tétel nem kér megerősítést (az űrlap azonnal megy; a lomtárból visszaállítható).
 - A ZIP-letöltés szkript nélkül egyben jön (nem a szerveren előkészített, folytatható letöltés).
 
-### Átnevezési napló, lomtár, projekt visszaállítása (2026-12-01)
-- A régi cím (lap, mappa, projekt) csak a lapcímen és a szerkesztőben irányít át; az oldaltérkép `?sheet=<régi lapnév>` paramétere és az `/api/…` végpontok nem követik az átnevezést.
-- Az átnevezési napló (`.renames.json`) legfeljebb 2000 bejegyzést tart; a lap lomtárba tételekor a rá mutató bejegyzések megmaradnak (a lap visszaállítása után újra működnek).
+### Lomtár, projekt visszaállítása (2026-12-01)
 - A lomtárból visszaállított lap csak a kifejezett főlap-jelölést és a laponkénti beállításokat kapja vissza; ha közben más lett a kifejezett főlap, az marad. A korábban (2026-12-01 előtt) lomtárba tett lapoknál nincs ilyen adat.
 - Az admin oldalon az új néven való visszaállítás foglalt névnél hibaoldalt ad (nem az űrlapot hibával) – Chrome-ban géppel kipróbálva a sikeres eset.
 
 ### Oldaltérkép 3. lépés: fájlkezelés (2026-12-01)
 - Chrome-ban géppel, szerkesztőként ellenőrizve: feltöltés a fájlválasztóval, átnevezés, publikussá tétel, lomtárba (megerősítéssel), mind újratöltés nélkül; a `?list` gomb eltűnt. Nincs kipróbálva böngészőben: ráhúzásos és 12 MiB fölötti (streamelt) feltöltés, szkript nélküli feltöltés (csak Swift-tesztben), „Fájlok a vászonra” az oldaltérkép kártyamenüjéből.
-- A fájlkezelés csak a mutatott lap mappájának fájljaira van (a Fájlok szekcióban); a többi mappa fájljai a `/<projekt>/files` oldalon csak letölthetők, ott nincs kezelés.
+- A fájlkezelés csak a mutatott lap mappájának fájljaira van (a Fájlok szekcióban); a többi mappa fájljai a `/<projekt>/?file` oldalon csak letölthetők, ott nincs kezelés.
 - Jogosulatlan feltöltés: a ráhúzott (szerkesztőben a beillesztett) fájlnál az ok megjelenik (szerkesztő: üzenetsáv 8 mp-ig; oldaltérkép: piros sáv a Fájlok szekcióban 10 mp-ig). Chrome-ban géppel csak vendégként (belépés nélkül) ellenőrizve; a többi ok (vendégfiók, nem tag, zárolt lap) Swift-tesztben. A szerkesztőben a vásznon kívülre (pl. a fejlécre) ejtett fájlt a böngésző továbbra is megnyitja.
 
 ### Csak olvasható szerkesztő (2026-12-01)
@@ -113,7 +111,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - Nagy projekten (több száz lap) az oldal készítési ideje nincs megnézve; a korlát 400 lap / 150 mappa / 600 fájl.
 - A szerkesztő laplinkes előnézet-dobozai most a bélyegképet (WebP) mutatják az SVG helyett: böngészőben nincs megnézve (csak a szerveroldali beágyazás van tesztelve).
 - A „projekt elhagyása” a szobák kiürülésén múlik: bezárt ablaknál a kapcsolat türelmi ideje és a 45 mp-es takarítás után (a következő jelenlét-kéréskor) számít elhagyottnak, ezért az azonnali bélyegkép ilyenkor késhet; ha senki más nincs a szerveren, a 30 mp-es időzítés hozza.
-+ Éles szerveren ellenőrizendő: a `files` most foglalt allapnév (a fájlok oldala, `/<projekt>/files`): ha valamelyik projektben van `files` nevű almappa, az a címén nem érhető el.
 - A Projekt beállítások ablaka csak szerkesztési joggal látszik; a csak olvasó tagok (és a vendégek) már nem látják a projekt állapotát (nyilvános, zárolt stb.) az oldaltérképen.
 - A Felhasználók szekcióban az oldaltérképet nézők szkript nélkül nem látszanak; a lapfül bezárása után (ha a kijelentkezés nem ért át) legfeljebb 45 mp-ig még látszanak. Egy vendég, aki egyszerre szerkesztőben és oldaltérképen is van, kétszer számít.
 - A projekt saját képének választója csak a projekt gyökérmappájának képeit (PNG, JPEG, GIF, SVG) kínálja, feltöltés nincs; az állapot csak „Saját kép”, a forrás neve nem tárolódik.

@@ -250,10 +250,8 @@ A `log` és a `file` projektszintű: almappán (`/projekt/sub/?log`) is a projek
 - **API-k:** változatlanok (útvonalban a lap, pl. `/api/worksheet/projekt/sub/lap`; a `/api/chat-section/…?sheet=` is).
   Az új lapot adó válaszok (`/api/create`, `/api/sheet`, csomag) a címet is adják (`address`), a `/api/document` az
   oldaltérkép címét (`map`).
-- **Nyitott:**
-  - a szerkesztő oldala még nem ad `og:` címkéket (5. lépés);
-  - az átnevezési napló (`ThinkCore/Renames.swift`, `recordRenameLocked`, `renamedAddress`) a feloldás nélkül
-    feleslegesen íródik: a törlése (fájltörlés) engedélyre vár;
+- **Később elkészült (2026-12-03):** a szerkesztő oldala is ad `og:` címkéket (publikus lapnál, a lap címével és
+  képével); az átnevezési napló (`ThinkCore/Renames.swift`, `.renames.json`) törölve.
 
 ## Mérési kapcsolók (`tnPerf`)
 

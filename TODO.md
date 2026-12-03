@@ -28,15 +28,9 @@ Jelölés – minden tétel ezzel kezdődik:
 + Ctrl-os vonalvég: valódi lapokon, Chrome-ban és Safariban szemmel – a Ctrl a húzás végéig nyomva: élő webdobozon az elem kiemelése (a szerkesztő rajzolja) és kötése, szabad pont sima és raszterképes dobozon, másik vonal fölött csomópont; a Ctrl-t húzás közben felengedve a doboz széle. A Ctrl felengedése / újbóli lenyomása álló egérrel azonnal átvált-e (mutató ↔ szél). Nagy elemen (kártya, kép) a vég az elemen belül a mutató helyén, gombon / linken az elem közepén – valódi oldalakon jó-e a 80×40 képpontos határ. Húzás közben a vonal minden doboz fölött látszik-e. A panel „Rögzített pont” sora, leválasztás. macOS-en a Ctrl + kattintás jobb kattintásnak számít – zavarja-e a helyi menü.
 + Futási szabály: a kijelölt élő doboz pásztázás és dobozmozgatás alatt áll, vonalhúzás közben fut – Safariban szemmel; a „görgetés” itt a vászon pásztázása / nagyítása, nem az oldal görgetése.
 
-# Címrendszer (URL, 2026-12-03)
-* Az átnevezési napló (`server/Sources/ThinkCore/Renames.swift`, `recordRenameLocked`, `renamedAddress`, `projects/.renames.json`) a régi címek feloldása nélkül fölösleges: törlése a tesztjével együtt (fájltörlés, engedély kell).
-- A szerkesztő oldala is adjon közösségi előnézetet (`og:` címkék), mert a megosztott laplink most a szerkesztőre mutat (`server/docs/url-plan.md` 5. lépés).
-+ Az élesítés után a régi könyvjelzők és külső linkek (`/edit/…`, `/projekt/lap`, `?viewer=`) 404-et adnak: szemmel ellenőrizni, nincs-e fontos külső hivatkozás.
-
 # Oldaltérkép
 * Teljes mappa áthelyezése (a mappa főlapjának kártyáját húzva vagy menüből) és lap áthelyezése másik projektbe: a lapáthelyezés ezeket most nem tudja – kell-e.
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
-- 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve.
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
 # Közös szerkesztés hálózaton (mozdulatok szinkronja, 2026-12-03)
