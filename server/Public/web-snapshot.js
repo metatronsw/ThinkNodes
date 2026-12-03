@@ -49,7 +49,8 @@ export async function selfContained(captured, {fetcher = fetch} = {}) {
     const found = [...css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/g)];
     const values = await Promise.all(found.map(match => {
       const address = match[1] ?? match[2] ?? match[3] ?? "";
-      return address.startsWith("data:") ? address : embed(address, base);
+      // A lapon belüli hivatkozás (`url(#átmenet)`: SVG színátmenet, maszk, szűrő) marad – a jelöléssel együtt megy át.
+      return address.startsWith("data:") || address.startsWith("#") ? address : embed(address, base);
     }));
     let index = 0;
     return css.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)\s]*)\s*\)/g, () => 'url("' + (values[index++] ?? "") + '")');
@@ -158,7 +159,7 @@ export function capturePage(href, options) {
   queue = task.catch(() => {});
   return task;
 }
-async function capturePageNow(href, {width, height, scale = 1, anchors = [], wait = 1500, timeout = 15000, density = 2} = {}) {
+async function capturePageNow(href, {width, height, scale = 1, anchors = [], wait = 400, timeout = 15000, density = 2} = {}) {
   const holder = document.createElement("div"), frame = document.createElement("iframe");
   Object.assign(holder.style, {position: "fixed", left: "0", top: "0", opacity: "0", zIndex: "-1", pointerEvents: "none"});
   for (const [name, value] of Object.entries(frameAttributes)) frame.setAttribute(name, value);
@@ -175,9 +176,10 @@ async function capturePageNow(href, {width, height, scale = 1, anchors = [], wai
     frame.src = href;
     const state = await Promise.race([loaded, new Promise(resolve => setTimeout(() => resolve("timeout"), timeout))]);
     if (state !== "ready") return {error: "Az oldal nem töltődött be."};
-    // Az oldal saját indulása (betűk, animációk első állapota): rövid várakozás a kép előtt.
+    // Az oldal saját indulása (szkriptek, késleltetett tartalom): rövid várakozás a kép előtt. A belépő animációkat nem
+    // kell kivárni: a híd a végállapotukra ugratja őket (`settle`), a betűket megvárja.
     await new Promise(resolve => setTimeout(resolve, wait));
-    const captured = await frames.request("page", "capture", "captured", {anchors}, timeout);
+    const captured = await frames.request("page", "capture", "captured", {anchors, settle: true}, timeout);
     if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
     // A kép a doboz méretében készül: az oldal CSS-mérete (doboz / nagyítás) × nagyítás × sűrűség.
     const image = await rasterize(await selfContained(captured), density * scale, settleTime);

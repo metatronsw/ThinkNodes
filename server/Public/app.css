@@ -267,12 +267,12 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Alvó élő doboz sávja (editor.js withLiveFrames): csak jelzés, a lenyomás a dobozé. */
 .web-live-bars-rest .web-live-sb { pointer-events: none; }
 [data-still] .web-live-bars { display: none; }
-.web-live-sb { --sb: calc(11px / var(--world-k, 1)); --sb-pad: calc(2px / var(--world-k, 1)); position: absolute; z-index: 1; box-sizing: border-box;
+.web-live-sb { --sb: calc(11px / var(--world-k, 1)); --sb-end: calc(14px / var(--world-k, 1)); --sb-pad: calc(2px / var(--world-k, 1)); position: absolute; z-index: 1; box-sizing: border-box;
   pointer-events: auto; cursor: default; touch-action: none; color: #1f2b38; }
-.web-live-sb-y { top: 0; right: 0; bottom: 0; width: var(--sb); }
-.web-live-sb-x { left: 0; bottom: 0; right: 0; height: var(--sb); }
-.web-live-sb-y.web-live-sb-both { bottom: var(--sb); }
-.web-live-sb-x.web-live-sb-both { right: var(--sb); }
+/* A sávok a sarkoknál véget érnek: a doboz sarokfogói (.web-live-corner, 14 képpont) szabadon maradnak – a teljes magasságú
+   sáv letakarta a jobb oldali sarkokat, onnan a doboz nem volt átméretezhető. */
+.web-live-sb-y { top: var(--sb-end); right: 0; bottom: var(--sb-end); width: var(--sb); }
+.web-live-sb-x { left: var(--sb-end); bottom: 0; right: var(--sb-end); height: var(--sb); }
 .web-live-sb-thumb { position: absolute; box-sizing: border-box; border-radius: calc(4px / var(--world-k, 1)); background: color-mix(in srgb, currentColor 45%, transparent); }
 .web-live-sb-y .web-live-sb-thumb { left: var(--sb-pad); right: var(--sb-pad); }
 .web-live-sb-x .web-live-sb-thumb { top: var(--sb-pad); bottom: var(--sb-pad); }

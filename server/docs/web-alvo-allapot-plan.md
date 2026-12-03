@@ -142,3 +142,40 @@ Az idő zöme tehát várakozás, nem munka.
 - `*` Kijelölés = aktív? Ma az első kattintás kijelöl és interaktívvá is tesz (BUGS). A javaslat: kijelöléskor aktív, kattintható is.
 - `*` A Pillanatkép maradjon-e külön, vagy elég az előnézet és az aktív / felfüggesztett állapot.
 - `*` Safariban a felfüggesztett, animált oldal valóban nem terheli-e a szálat. A BUGS korábbi, 186%-os mérése a mai időzítő- és médiamegállítás előtt készült, újra kell mérni.
+
+## Megvalósítás állása (a folytatáshoz)
+
+Szakaszonként halad; minden szakasz végén ide kerül, mi készült el. Commit csak a felhasználó elfogadása után.
+
+- [x] **0. Távoli mozgás simítása** (2026-12-03): `editor.js glideMotion / stepMotions / motionShown` – lineáris interpoláció az
+  üzenetek ütemében; `tnPerf.motionLerp: false` kikapcsolja, `tnPerf.rate: MS` felülírja az ütemet (próbához). Próba két
+  Chrome-klienssel (120 Hz, 300 px / 2 mp): simítás nélkül a képkockák 33%-án (50 ms) / 17%-án (100 ms) mozdult a doboz,
+  simítással 100%-án; a legnagyobb lépés 6–8 px → 1,6–2,4 px. Éles szerveren még nincs kipróbálva.
+- [x] **1. Állapotgép** (2026-12-03): `web-live.js liveSlots` `suspend` / `usedAt` (a kijelölésből kikerült, betöltött ablak
+  felfüggesztve marad, a legutóbb használtak; alap 3, `tnPerf.webSuspended: N`, 0 = azonnali kiürítés); `editor.js
+  allocateLive` (`liveUsed`). A felfüggesztett ablak megállítva áll (`syncLiveRun`), egeret nem kap (`.web-live` alapból
+  `pointer-events: none`). Próba (Chrome): a görgetés megmarad, nincs újratöltés; 3 felfüggesztett ablakkal (animált is)
+  nyugalomban ~0% processzor. Esc bármelyik élő ablakból kilép; az interaktív ablak betöltéskor fókuszt kap (`focusLive`).
+- [x] **2. Kiszorítás képpel** (2026-12-03): a kiszoruló ablakról mindig helyi kép készül (`wantsLocalView`), tétlen
+  pillanatban (`idle(600)`), az ablak addig a memóriában marad (`liveParting`).
+- [x] **3. Gyors képkészítés** (2026-12-03): `web-bridge.js visibleElements` – a nézetablakot nem érintő blokkszintű részfák
+  üres dobozként mennek át. A v1 oldalon (332 elem) a sorosítás 550 → 140 ms, a jelölés 823 → 301 KB.
+  Hűség: `autoMargins` (flex- / rácselem `margin: auto` középre igazítása elveszett), `url(#…)` lapon belüli hivatkozás
+  megmarad (SVG színátmenet), az előnézet a belépő animációk végállapotáról készül (`settle`; a fix várakozás 1500 → 400 ms).
+  Nincs kész: a beágyazott erőforrások átmeneti tára, a darabolt (requestIdleCallback) sorosítás.
+- [x] **4. Előnézet az átméretező kliensétől** (2026-12-03): `editor.js trackWebPreview` – ha a doboz ezen a kliensen él
+  és a kezdőlap tetején áll, a kép az élő ablakból készül (`captureFrame`), különben rejtett ablakban. Két klienssel
+  próbálva: A átméretez, a feltöltés rejtett ablak nélkül megy ki, B-nél megjelenik az új kép.
+- [ ] **5. Mérés** – hiteles mérés (Chrome + Safari) hátravan. Safari működési próba kész (`safari-web-states.py`: zöld; a passzív kép Safariban eltér – BUGS.md). Tájékoztató:
+  `chrome-dragdelay.mjs p300` 38 / 13 ms.
+- [ ] **6. Többfelhasználós hibakeresés, kódtisztítás** – javítva: távoli húzásnál levágott doboz; Esc / fókusz
+  felfüggesztett ablak mellett; a görgetősáv letakarta a jobb oldali sarokfogókat (élő dobozon nem lehetett átméretezni).
+  Előadás-követés javítva (a `webNav` nem jutott el a követőhöz; a vezető doboza a követőnél aktív: `webLed`).
+  Hátravan: éles szerveres próba (a felhasználóval).
+  Takarítás kész (2026-12-03): a `webAll` (több élő ablak, `leftAt`, 10 mp-es elalvás) és a `webRest: false` /
+  `webFreeze` ág, a `webLimit` kapcsoló és a négy régi mérőszkript törölve; a `liveSlots` csak a kijelölt + felfüggesztett
+  kiosztást ismeri.
+
+**Buktató a próbákhoz:** a `Tests/Perf/chrome.mjs` kikapcsolja a CSP-t (`Page.setBypassCSP`) – az élő oldal így külső
+betűket is letölt, és az ilyen kliens által feltöltött közös előnézet eltér a valódi böngészőkétől. .web képet érintő
+próbánál: `await chrome.send("Page.setBypassCSP", {enabled: false})` a megnyitás előtt.

@@ -65,9 +65,8 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `perf.py` (+ `summary.py`) | régi Safari-forgatókönyvek nagy lapon (`p300`) | a régi forgatókönyvek elemazonosítói változnak |
 | `idle.mjs`, `trace-idle.mjs`, `layers.mjs` | fej nélküli Chromium: csak trend és nyomkövetés, abszolút szám nem | – |
 | `safari-idle.py`, `safari-url-idle.py` | WebDriver nélkül (csak ha a Safari elöl van) / tetszőleges címek | – |
-| `web-live-rest.mjs`, `safari-web-live-rest.py` | élő weboldal: a kijelöletlen ablak áll, a kijelölt és az interaktív fut; egy kattintásra interaktív, a keretéről húzható és méretezhető; a görgő kijelölten görget, kijelöletlenül nagyít; a görgetősáv kijelöletlenül is látszik és fogható; Ctrl-os kötés (szabad pont, oldalelem, csomópont vonalon); pásztázás és dobozhúzás alatt a kijelölt áll, vonalhúzás alatt fut; visszavonás; a saját görgetősáv kijelölt dobozon látszik, húzásra és kattintásra görget, a doboz nem mozdul | változik a sáv (`.web-live-bars`), a `freeze` vagy a `__webProbe` felület |
-| `web-live-probe.mjs`, `safari-web-live.py` | élő weboldal a vásznon – **működési** ellenőrzés (nem mérés) a `web-live` próbalapon: helykiosztás (3-as korlát, elalvás), interaktív állapot, húzás, horgonyos vonalak, elemválasztás, kliensoldali előnézet és pillanatkép, export, CSP | változik a `__webProbe` felület, a `.web-live` csomagoló vagy a próbalap (`make-data.mjs webLive`) |
-| `web-live-bench.mjs` | élő weboldalak rövid mérése: üresjárati CPU, pásztázás és rétegszám 0 / 1 / 3 futó ablakkal (`tnPerf.webLimit`) | változik a `webLimit` kapcsoló vagy a `__webProbe.awake` |
+| `safari-web-states.py`, `remote-drag.mjs` | Safari, **működési** ellenőrzés: a .web három állapota (aktív / felfüggesztett / passzív), kiszorítás képpel, Esc, képkészítés; egy Chrome-résztvevő (`remote-drag.mjs`) dobozt húz, a Safari képkockánként követi (simítás) | változik a `__webProbe` felület, a `webSuspended` vagy a mozgásüzenetek simítása |
+| `web-live-probe.mjs` | élő weboldal a vásznon – **működési** ellenőrzés (nem mérés) a `web-live` próbalapon: helykiosztás (3-as korlát, elalvás), interaktív állapot, húzás, horgonyos vonalak, elemválasztás, kliensoldali előnézet és pillanatkép, export, CSP | változik a `__webProbe` felület, a `.web-live` csomagoló vagy a próbalap (`make-data.mjs webLive`) |
 | `chrome-offline.mjs` (`TN_RETURN=1`, `TN_SEQ=1`), `safari-offline.py` | kapcsolatvesztés: DOM-változások, képbetöltések, kérések a szerver leállítása alatt és visszatérése után (a szervert kívülről kell leállítani / elindítani) | a jelenlévők sávjának osztályai (`.participants`, `.connection-lost`) változnak |
 
 Ha egy eszköz hibát ad, vagy egy változat `[0 animáció]`-t, hiányzó elemet vagy gyanúsan 0%-ot jelez, előbb az eszközt kell javítani, csak utána szabad a számokban megbízni.
@@ -159,10 +158,9 @@ lenyomástól a következő kirajzolt képkockáig.
 | `cull` | `true` | `false`: a képernyőtől távoli dobozok is rajzolódnak. |
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
 | `webLive` | `true` | `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
-| `webLimit` | `3` | az egyszerre futó élő weboldalak száma (0–8); méréshez. |
-| `webAll` | `false` | `true`: a látható .web dobozok is élő ablakot kapnak (a 2026-12-03 előtti működés, a nem kijelöltek megállítva); alapból csak a kijelölt és az interaktív. |
-| `webFreeze` | `true` | `false`: az élő weboldalak a szerkesztő mozdulatai alatt sem állnak meg (régi). |
-| `webRest` | `true` | `false`: minden élő weboldal fut, és csak a szerkesztő mozdulatai alatt áll meg (`webFreeze`). Alapból csak a kijelölt és az interaktív ablak fut, a többi áll (animáció, képkocka-visszahívás, videó, hang); a kijelölt csak a vászon görgetése (pásztázás, kerekes nagyítás) és az objektummozgatás (lenyomás a dobozon, húzás, klónozás, méretezés) alatt áll, vonalhúzás és téglalapos kijelölés közben fut. |
+| `webSuspended` | `3` | A kijelölésből kikerült .web ablakokból ennyi marad a memóriában felfüggesztve (megállítva, egér nélkül); `0`: azonnal kiürül (kép). |
+| `motionLerp` | `true` | `false`: más felhasználó dobozmozgatása simítás nélkül, üzenetenként ugrik (a 2026-12-03 előtti működés). |
+| `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-live-probe.mjs`). |
 
 A régi, egy vászon-SVG-s rajzoló és a hozzá tartozó kapcsolók 2026-12-01-én megszűntek (nem kapcsolhatók vissza).
@@ -626,7 +624,7 @@ legfeljebb 3 fut (`liveSlots`); a helyek kiosztása a nézet rögzítésekor és
 közben nem; időzítő csak a látható területről kiesett ablak 10 mp-es elalvásához fut. A horgonyok helyét az oldal csak
 változáskor, képkockánként legfeljebb egyszer küldi.
 
-**Rövid mérés** (`web-live-bench.mjs`, Chrome 158, a `web-live` próbalapon – 8 doboz, 4 élő .web: statikus, reszponzív és
+**Rövid mérés** (a 2026-12-03-án törölt `web-live-bench.mjs` és `webLimit` kapcsoló idejéből – ma legfeljebb a kijelöltek futnak; Chrome 158, a `web-live` próbalapon – 8 doboz, 4 élő .web: statikus, reszponzív és
 két animált oldal; 1 futás, a kijelző ébren, a gépen más nem futott). A futó ablakok között animált oldal is van (a
 próbalapon a nézet közepéhez legközelebbi ablakok futnak), az üresjárat ezért az oldalak saját munkáját is tartalmazza.
 

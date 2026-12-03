@@ -9,10 +9,16 @@
 - **Javítva:** sötét módban az áthelyezett vagy frissen szerkesztett lap bélyegképe üres maradhatott (a kép címe csak a világos változatot követte).
 - **Szkript nélkül** a lap műveletei (átnevezés, főlap, rejtés, zárolás, lomtárba) már nem érhetők el az oldaltérképen.
 - **Élő weboldal csak a kijelölt dobozon** (próbaképp): élő ablakot csak a kijelölt és az interaktív .web doboz kap, a többi a képét mutatja (`tnPerf.webAll: true`: a régi működés).
+- **Javítva:** előadás követésekor a vezető .web dobozának görgetése és aloldala a követőknél is beáll (a doboz náluk felébred).
+- Megszűnt a `tnPerf.webAll`, `webRest`, `webFreeze` és `webLimit` kapcsoló (a régi, több élő ablakos működés).
 - **Javítva:** az alvó .web dobozba később behúzott, belső elemre kötött vonalak eltűntek (a doboz szélére estek); a .web előnézete most a hiányzó elemhelyekkel újra elkészül.
 - **Belső elemre kötött vonalak mindig látszanak:** interaktív .web dobozon is az oldal fölött rajzolódnak.
 - **Görgetés megmarad elalváskor:** a kijelölésből kikerülő .web doboz a görgetett (vagy aloldali) állapot képét mutatja, nem ugrik a lap tetejére; újra kijelölve ott folytatódik. A kép csak az adott böngészőben él.
 - **Javítva:** .web doboz húzásakor a görgetősáv a vásznon maradt.
+- **Más felhasználó mozgatása simán látszik:** a mozgatott doboz az üzenetek között egyenletesen halad, nem ugrál (`--rate:100` mellett is).
+- **.web doboz három állapota:** a kijelölt doboz él; a kijelölésből kikerült a memóriában marad megállítva (nem töltődik újra, a görgetés és az aloldal megmarad; legfeljebb 3 ilyen); a többi a képét mutatja. A három állapot képe egyezik.
+- **Javítva:** a .web doboz képe más elrendezést mutatott, mint az élő oldal (elcsúszott tartalom, más háttér).
+- **Javítva:** görgethető élő .web doboz a jobb oldali sarkainál nem volt átméretezhető (a görgetősáv letakarta a fogót).
 - **Javítva:** ha egy másik felhasználó mozgatott egy dobozt, a többieknél a doboz húzás közben csak félig vagy egyáltalán nem látszott.
 - **`--rate:MS` alapértéke 50 ms** (eddig 33): a húzás közbeni előnézet legfeljebb 20-szor megy ki másodpercenként.
 

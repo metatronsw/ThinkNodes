@@ -7,37 +7,23 @@
 // elérné a szerkesztő munkamenetét. Felugró ablak, űrlapküldés és a felső ablak navigálása sincs.
 export const frameAttributes = {sandbox: "allow-scripts", allow: "", referrerpolicy: "no-referrer", loading: "eager"};
 
-// --- Helykiosztás (5.3): mely élő dobozok futnak. Tiszta függvények, a szerkesztő a nézet rögzítésekor, a kijelölés és
-// a dobozok változásakor hívja – mozdulat közben nem.
-export const liveLimit = 3, sleepAfter = 10000, smallestSide = 160, loadLimit = 10000;
+// --- Helykiosztás (docs/web-alvo-allapot-plan.md): mely élő dobozoknak van betöltött ablaka. Tiszta függvény, a
+// szerkesztő a nézet rögzítésekor, a kijelölés és a dobozok változásakor hívja – mozdulat közben nem.
+export const liveLimit = 3, loadLimit = 10000;
 
-// `candidates`: [{id, inView, screenSide, distance}] – látható-e (a látható területtel átfed), a nagyobbik oldala a
-// képernyőn, távolsága a nézet közepétől. `leftAt`: Map(id → mikor esett ki a látható területről); ezt a függvény
-// tartja karban. Elsőbbség: az interaktív, a kijelölt, majd a nézet közepéhez legközelebbi; a látható területről kiesett,
-// még futó ablak (10 mp-ig) csak a maradék helyre fér. Eredmény: {awake: [id…], next: a legközelebbi elalvás ideje | null}.
-// `selectedOnly` (alap, 2026-12-03): csak az interaktív és a kijelölt doboz kap élő ablakot, a többi a képét mutatja;
-// `false`: a látható dobozok is (a régi működés, a nem kijelöltek megállítva).
-export function liveSlots(candidates, {active = null, selected = new Set(), running = new Set(), leftAt = new Map(), now = 0, limit = liveLimit, selectedOnly = true} = {}) {
-  const known = new Set(candidates.map(item => item.id));
-  for (const id of [...leftAt.keys()]) if (!known.has(id)) leftAt.delete(id);
-  const eligible = [];
-  for (const item of candidates) {
-    if (selectedOnly && item.id !== active && !selected.has(item.id)) { leftAt.delete(item.id); continue; }
-    const large = item.screenSide >= smallestSide || item.id === active;
-    if (item.inView && large) { leftAt.delete(item.id); eligible.push({...item, lingering: false}); continue; }
-    // Kiesett (vagy túl kicsi lett): ha eddig futott, még 10 mp-ig megtartja az állapotát.
-    if (!running.has(item.id)) { leftAt.delete(item.id); continue; }
-    if (!leftAt.has(item.id)) leftAt.set(item.id, now);
-    if (now - leftAt.get(item.id) < sleepAfter) eligible.push({...item, lingering: true});
-    else leftAt.delete(item.id);
-  }
-  const rank = item => item.id === active ? 0 : item.lingering ? 3 : selected.has(item.id) ? 1 : 2;
-  eligible.sort((a, b) => rank(a) - rank(b) || a.distance - b.distance || (a.id < b.id ? -1 : 1));
-  const awake = eligible.slice(0, limit).map(item => item.id);
-  const kept = new Set(awake);
-  for (const id of [...leftAt.keys()]) if (!kept.has(id)) leftAt.delete(id);
-  const next = leftAt.size ? Math.min(...leftAt.values()) + sleepAfter : null;
-  return {awake, next};
+// `candidates`: [{id, distance}] – az élő módú dobozok, távolságuk a nézet közepétől. Aktív (futó) ablakot csak az
+// interaktív (`active`) és a kijelölt (`selected`) doboz kap, legfeljebb `limit`-et (az interaktív, majd a nézet
+// közepéhez legközelebbi kijelöltek). A kijelölésből kikerült, már betöltött (`running`) ablakból `suspend` darab a
+// memóriában marad felfüggesztve (megállítva, egér nélkül – a szerkesztő állítja meg): a legutóbb használtak
+// (`usedAt`: Map(id → idő)); a többi passzív lesz (kép). Eredmény: {awake: a betöltött ablakok (elöl az aktívak),
+// suspended: közülük a felfüggesztettek}.
+export function liveSlots(candidates, {active = null, selected = new Set(), running = new Set(), limit = liveLimit, suspend = 0, usedAt = new Map()} = {}) {
+  const chosen = candidates.filter(item => item.id === active || selected.has(item.id))
+    .sort((a, b) => (b.id === active) - (a.id === active) || a.distance - b.distance || (a.id < b.id ? -1 : 1)).map(item => item.id);
+  const awake = chosen.slice(0, limit), kept = new Set(awake);
+  const parked = candidates.map(item => item.id).filter(id => running.has(id) && !kept.has(id));
+  const suspended = suspend > 0 ? parked.sort((a, b) => (usedAt.get(b) ?? 0) - (usedAt.get(a) ?? 0) || (a < b ? -1 : 1)).slice(0, suspend) : [];
+  return {awake: [...awake, ...suspended], suspended};
 }
 
 // A horgony választója (5.4): a szerkesztő csak ilyen alakú választót fogad el az oldaltól és tárol a vonalon.

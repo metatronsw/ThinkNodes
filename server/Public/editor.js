@@ -70,17 +70,16 @@ const perfOptions = {moving: "gesture", shield: true, grid: "draw", coalesce: tr
 // Élő weboldal a vásznon (docs/web-elo-ablak-plan.md). `tnPerf.webProbe`: mérőfelület a
 // próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép).
 const webProbe = !!perfOptions.webProbe;
-// `tnPerf.webLive: false`: nincs élő ablak (minden .web doboz az előnézeti képet mutatja); `tnPerf.webLimit`: az egyszerre
-// futó élő ablakok száma (alap: 3) – méréshez (PERF.md). `tnPerf.webAll: true`: nem csak a kijelölt és az interaktív
-// doboz kap élő ablakot, hanem a látható dobozok is (a 2026-12-03 előtti működés; a nem kijelöltek megállítva).
+// `tnPerf.webLive: false`: nincs élő ablak (minden .web doboz az előnézeti képet mutatja).
 const webLiveEnabled = perfOptions.webLive !== false;
-const webSelectedOnly = perfOptions.webAll !== true;
-// Nyugalomban az élő ablak oldala áll: animáció, képkocka-visszahívás, videó és hang szünetel (web-bridge.js `freeze`).
-// Csak a kijelölt és az interaktív ablak fut (a kijelöltön a saját görgetősávval görgethető is); a vászon görgetése
-// (pásztázás, nagyítás) és az objektumok mozgatása (dobozra nyomástól felengedésig) alatt a kijelölt is áll, az interaktív
-// nem. `tnPerf.webRest: false`: minden élő ablak fut, és csak a szerkesztő mozdulatai alatt áll meg (régi, `webFreeze`).
-const webRestFreeze = webLiveEnabled && perfOptions.webRest !== false;
-const webLiveLimit = Number.isInteger(perfOptions.webLimit) && perfOptions.webLimit >= 0 && perfOptions.webLimit <= 8 ? perfOptions.webLimit : undefined;
+// Élő ablakot csak a kijelölt és az interaktív doboz kap; a kijelölésből kikerült felfüggesztve marad (lásd lent), a többi
+// a képét mutatja. A felfüggesztett ablak oldala áll: animáció, képkocka-visszahívás, időzítő, videó és hang szünetel
+// (web-bridge.js `freeze`). A kijelölt fut (a saját görgetősávval görgethető is); a vászon görgetése (pásztázás, nagyítás)
+// és az objektumok mozgatása (dobozra nyomástól felengedésig) alatt a kijelölt is áll, az interaktív nem.
+// Felfüggesztett élő ablakok száma (docs/web-alvo-allapot-plan.md): a kijelölésből kikerült ablak a memóriában marad
+// megállítva (nincs újratöltés, a görgetés és az aloldal megmarad); efölött a legrégebben használt passzív lesz (kép).
+// `tnPerf.webSuspended: 0` – a kijelölésből kikerült ablak azonnal kiürül.
+const webSuspended = Number.isInteger(perfOptions.webSuspended) && perfOptions.webSuspended >= 0 && perfOptions.webSuspended <= 8 ? perfOptions.webSuspended : 3;
 // Réteg transzformja újrarétegezés nélkül. A Chrome-ban a JS-ből írt `transform` – saját rétegen (will-change) is – a teljes
 // lap újrarétegezését váltja ki (PaintArtifactCompositor::Update: a lap minden rajzelemét újra bejárja; p300-on 25–50 ms
 // képkockánként, PERF.md). Kivétel, ha az elemen transzform-animáció van: ezért a transzformot egy szüneteltetett
@@ -1160,7 +1159,53 @@ createApp({
       if (frame.delta) next.set(frame.node, frame);
       else next.delete(frame.node);
       motions.value = next;
+      glideMotion(frame);
     }
+    // Más felhasználó dobozmozgatásának simítása (lineáris interpoláció). A mozgás `rate` ms-onként érkezik (alapból 50):
+    // lépésenként kirakva a doboz ugrálna. A megjelenített eltolás (`motionShown`) ezért az előző megjelenített helyről
+    // az új célig egyenletesen halad, annyi idő alatt, amennyi a két utolsó üzenet között eltelt (a küldés ütemében; így a
+    // mozgás folyamatos, a késés egy ütemnyi). Szünet utáni első üzenetnél egy ütem. A képkocka-ciklus csak úton lévő
+    // mozgás alatt fut (PERF.md 1. szabály); a `motions` (a cél és a tagság) üzenetenként változik, a megjelenített
+    // eltolást a `motionTick` jelzi a vonalaknak. Rejtett lapon (nincs képkocka) és `tnPerf.motionLerp: false` mellett a
+    // cél azonnal érvényes. A mozgás vége (üzenet eltolás nélkül, új lapváltozat) azonnal lezár: nincs utánfutás.
+    const motionShown = new Map();                  // doboz → {x, y}: a most megjelenített eltolás
+    const motionGlides = new Map();                 // doboz → {fromX, fromY, toX, toY, start, duration, last}
+    const motionTick = ref(0);
+    const motionPace = Math.min(1000, Math.max(16, Number(perfOptions.rate) || Number(motionRate) || 50));
+    let motionFrame = null;
+    function glideMotion(frame) {
+      const id = frame.node, now = performance.now();
+      if (!frame.delta) { motionGlides.delete(id); motionShown.delete(id); return; }
+      const target = frame.delta, known = motionGlides.get(id), shown = motionShown.get(id) ?? {x: 0, y: 0};
+      if (perfOptions.motionLerp === false || document.hidden || typeof requestAnimationFrame !== "function") {
+        motionGlides.delete(id); motionShown.set(id, {x: target.x, y: target.y}); motionTick.value++;
+        return;
+      }
+      // Az ütem a két utolsó üzenet távolsága; hosszú szünet után (vagy az első üzenetnél) a beállított ütem.
+      const gap = known ? now - known.last : Infinity;
+      const duration = gap > 3 * motionPace ? motionPace : Math.min(2 * motionPace, Math.max(16, gap));
+      motionShown.set(id, shown);
+      motionGlides.set(id, {fromX: shown.x, fromY: shown.y, toX: target.x, toY: target.y, start: now, duration, last: now});
+      if (motionFrame == null) motionFrame = requestAnimationFrame(stepMotions);
+    }
+    function stepMotions(now) {
+      motionFrame = null;
+      let running = false;
+      for (const [id, glide] of motionGlides) {
+        if (!motions.value.has(id)) { motionGlides.delete(id); motionShown.delete(id); continue; }
+        const t = Math.min(1, Math.max(0, (now - glide.start) / glide.duration));
+        motionShown.set(id, {x: glide.fromX + (glide.toX - glide.fromX) * t, y: glide.fromY + (glide.toY - glide.fromY) * t});
+        if (t < 1) running = true;
+      }
+      motionTick.value++;
+      if (running) motionFrame = requestAnimationFrame(stepMotions);
+    }
+    // A megjelenített eltolás: a simított érték, ennek híján (még nem indult, simítás nélkül) maga a cél.
+    const shownDelta = motion => motionTick.value >= 0 && motionShown.get(motion.node) || motion.delta;
+    // A `motions` kiürült vagy szűkült (kapcsolat vége, új lapváltozat): a megszűnt mozgások simítása is megszűnik.
+    watch(motions, current => {
+      for (const id of [...motionShown.keys()]) if (!current.has(id)) { motionShown.delete(id); motionGlides.delete(id); }
+    }, {flush: "sync"});
     // Más résztvevők cellakijelölése a fogott táblázat- / CSV-dobozokban, dobozonként (a doboz rajzolása csak a saját
     // kulcsára iratkozik fel). Érték: [{peer, color, range}]. Csak a kijelölés jön át, a gépelt szöveg nem.
     const peerCells = reactive(new Map());
@@ -1321,7 +1366,7 @@ createApp({
       if (motions.value.size) {
         const motion = [node, ...ancestors(node, nodeLookup())].map(n => motions.value.get(n.id))
           .find(m => m && m.revision === board.value.revision);
-        if (motion) return {x: node.position.x + motion.delta.x, y: node.position.y + motion.delta.y};
+        if (motion) { const delta = shownDelta(motion); return {x: node.position.x + delta.x, y: node.position.y + delta.y}; }
       }
       return node.position;
     }
@@ -1898,7 +1943,7 @@ createApp({
       if (gesture.value) finishPointer({pointerId: gesture.value.pointer}, true);
       if (inspector.value?.kind === "node") inspectNothing();
       problem.value = error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(motionRate) || 50});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(perfOptions.rate) || Number(motionRate) || 50});
 
     // A szerver frissítés miatt leáll: a mentetlen változás (és a gépelt szövegfájl) a szokásos késleltetés nélkül, azonnal
     // megy; a kapcsolat ezután jelzi a szervernek, hogy végzett, és az újraindulásig nem szerkeszt (offline).
@@ -4259,42 +4304,9 @@ createApp({
     // A vonalak animációi (SMIL) mozgás közben állnak: futó animáció mellett a vászonréteg minden képkockában újrafestődne,
     // pásztázás és nagyítás közben is. A szüneteltetés nem változtat stílust, így maga nem okoz megakadást.
     const animationPausers = new Set();
-    // Az élő weboldalak (LiveFrame) a mozdulat idejére megállnak (web-bridge.js `freeze`: animációk és képkocka-
-    // visszahívások), utána rövid nyugalom után folytatódnak. Safariban az oldal a szerkesztővel közös szálon fut: egy
-    // folyamatosan animált oldal mellett a pásztázás 12 képkocka / mp volt (PERF.md „Élő weboldal pásztázás közben”). Az
-    // interaktív (éppen használt) ablak nem áll meg. Kapcsoló: tnPerf.webFreeze = false.
-    const liveFreezers = new Set();
-    let liveFrozen = false, liveThaw = null;
-    function freezeLive(source, on) {
-      // Nyugalmi megállításnál a passzív ablak eleve áll, az interaktív mozdulat közben sem áll meg: nincs teendő.
-      if (!webLiveEnabled || webRestFreeze || perfOptions.webFreeze === false) return;
-      if (on) liveFreezers.add(source); else liveFreezers.delete(source);
-      clearTimeout(liveThaw);
-      if (!liveFreezers.size) { liveThaw = setTimeout(() => { liveFrozen = false; for (const id of liveAwake.value) webFrames.send(id, "freeze", {on: false}); }, 500); return; }
-      if (liveFrozen || !liveAwake.value.size) return;
-      liveFrozen = true;
-      for (const id of liveAwake.value) if (id !== liveActive.value) webFrames.send(id, "freeze", {on: true});
-    }
-    // Már a lenyomáskor és a billentyűleütéskor megáll (nem csak az első mozdulatnál): a húzás indulása, a kijelölés és a
-    // gépelés se várjon az oldal képkockáira. Az interaktív ablakon belüli lenyomás nem jut ide (az iframe-é).
-    if (webLiveEnabled && !webRestFreeze && perfOptions.webFreeze !== false && typeof window.addEventListener === "function") {
-      let keyThaw = null;
-      window.addEventListener("pointerdown", () => freezeLive("press", true), {capture: true, passive: true});
-      // A felengedés elveszhet (az interaktív ablak fölött az iframe kapja): az ablak fókuszvesztése is elenged.
-      for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, () => freezeLive("press", false), {capture: true, passive: true});
-      // A vászon fölött mozgó egér is megállít (a nyugalom után 400 ms-mal enged el): így a lenyomás pillanatában az oldal
-      // már áll – különben a lenyomás az oldal éppen futó (akár 80 ms-os) képkockáját várja ki.
-      let hoverThaw = null;
-      window.addEventListener("pointermove", event => {
-        if (!liveAwake.value.size || !event.target?.closest?.(".canvas-area")) return;
-        freezeLive("hover", true); clearTimeout(hoverThaw); hoverThaw = setTimeout(() => freezeLive("hover", false), 400);
-      }, {capture: true, passive: true});
-      window.addEventListener("keydown", () => { freezeLive("key", true); clearTimeout(keyThaw); keyThaw = setTimeout(() => freezeLive("key", false), 300); }, {capture: true, passive: true});
-    }
     function pauseAnimations(source, active) {
       if (!perfOptions.pause) return;
       if (active) animationPausers.add(source); else animationPausers.delete(source);
-      freezeLive("motion", animationPausers.size > 0);
       const svg = canvas.value;
       if (!svg?.pauseAnimations) return;
       if (animationPausers.size) svg.pauseAnimations(); else svg.unpauseAnimations();
@@ -4308,7 +4320,7 @@ createApp({
     function markMoving(source, active) {
       pauseAnimations(source, active);
       // A vászon görgetése (pásztázás, nagyítás) alatt a kijelölt élő ablak is áll (syncLiveRun).
-      if (source === "zoom" && webRestFreeze) liveViewMoving.value = active;
+      if (source === "zoom" && webLiveEnabled) liveViewMoving.value = active;
       if (perfOptions.moving === "none") return;
       if (source === "zoom" && perfOptions.moving !== "all" && !graphics.value.glass) return;
       if (active) movingSources.add(source); else movingSources.delete(source);
@@ -6636,7 +6648,8 @@ createApp({
     // szerkesztőnél indul – nincs mozdulat, és 2,5 mp-e nem volt egér-, görgő- vagy billentyűesemény.
     let lastActivity = 0;
     if (!readOnly) for (const type of ["pointerdown", "pointermove", "wheel", "keydown"]) window.addEventListener(type, () => { lastActivity = performance.now(); }, {capture: true, passive: true});
-    const quiet = async () => { do await new Promise(resolve => setTimeout(resolve, 400)); while (gesture.value || document.hidden || performance.now() - lastActivity < 2500); };
+    const idle = async (calm, step = Math.min(400, calm)) => { do await new Promise(resolve => setTimeout(resolve, step)); while (gesture.value || document.hidden || performance.now() - lastActivity < calm); };
+    const quiet = () => idle(2500);
     // Egy .web-nek egy közös előnézeti képe van: ha a lapon több, eltérő méretű doboz mutat rá, a legnagyobb doboz
     // méretében készül (a többi ezt mutatja kivágva) – különben a dobozok felváltva elavultnak látnák egymás képét.
     function previewOwner(node) {
@@ -6679,7 +6692,12 @@ createApp({
       if (!state.stale && !anchorsMissing(state, wanted)) return;
       producedPreviews.add(key);
       const node = nodeMap.value.get(id), destination = linkDestination(node.link), size = new URLSearchParams(source.split("?")[1]);
-      const image = await capturePage(destination.href, {width: Number(size.get("w")), height: Number(size.get("h")), scale: webScaleOf(node), anchors: wanted});
+      // Ha a doboz ezen a kliensen él (aki átméretezte, annál él), és a kezdőlap tetején áll, a kép közvetlenül az élő
+      // ablakból készül: nincs rejtett ablak, betöltés és várakozás (docs/web-alvo-allapot-plan.md 4.). Különben rejtett ablakban.
+      const entry = webFrames.frames.get(id), scrolled = liveScroll.get(id)?.scroll.some(value => Math.abs(value) > 1);
+      const atHome = liveStates.get(id) === "ready" && !!entry?.path && entry.path === destination.href && !scrolled && !liveParting.has(id);
+      let image = atHome ? await captureFrame(webFrames, id, {anchors: wanted, density: 2 * webScaleOf(node)}) : null;
+      if (!image || image.error) image = await capturePage(destination.href, {width: Number(size.get("w")), height: Number(size.get("h")), scale: webScaleOf(node), anchors: wanted});
       if (image.error || !current()) return;
       await quiet();
       try {
@@ -6709,9 +6727,12 @@ createApp({
         else previewState(source).then(state => { if (state?.anchors && trackedPreviews.get(node.id) === source) storedAnchors.set(node.id, markRaw(state.anchors)); });
       }
     }
-    // Előadás-szinkron (5.9): a vezető élő ablakainak aloldala és görgetése a követőknél is beáll. A követő alvó doboza
-    // felébred, ha a helykiosztás engedi (a kijelölt / látható dobozok között). Az útvonal csak a .web-en belüli lehet.
+    // Előadás-szinkron (5.9): a vezető élő ablakainak aloldala és görgetése a követőknél is beáll. A követőnél a vezető
+    // legutóbb használt doboza (`webLed`) aktív ablakot kap, mintha ki lenne jelölve – passzív (kép) dobozon nem látszana
+    // a vezető görgetése. Az útvonal csak a .web-en belüli lehet.
     const webNavs = new Map();                      // doboz → a vezető legutóbbi állapota (ébredéskor alkalmazva)
+    const webLed = ref(null);
+    const ledLive = computed(() => !presenting.value && presentation.value && (following.value || forcedFollow()) ? webLed.value : null);
     function applyWebNav(id) {
       const state = webNavs.get(id), node = nodeMap.value.get(id), base = node && linkDestination(node.link)?.href;
       if (!state || !base || liveStates.get(id) !== "ready") return;
@@ -6723,6 +6744,7 @@ createApp({
       if (presenting.value || !presentation.value || !following.value && !forcedFollow()) return;
       if (typeof frame.webNav !== "string" || !Array.isArray(frame.scroll) || frame.scroll.length !== 2 || !frame.scroll.every(value => Number.isFinite(value) && value >= 0 && value <= 100000)) return;
       webNavs.set(frame.webNav, {path: frame.path, scroll: frame.scroll});
+      webLed.value = frame.webNav;
       applyWebNav(frame.webNav);
     }
     // Pillanatkép (5.7): az élő ablak látott állapota (aloldal, görgetés) lesz a doboz saját előnézete és az export képe.
@@ -7375,6 +7397,8 @@ createApp({
           syncLiveRun();
           applyWebNav(id);
           restoreLocalView(id);
+          // Az interaktív ablak most töltődött be (kijelölő kattintás): a fókusz a betöltött oldalé legyen.
+          if (liveActive.value === id) focusLive(id);
         }
       },
       onMetrics: (id, message) => {
@@ -7385,7 +7409,8 @@ createApp({
       },
       // Előadáskor a vezető élő ablakainak aloldala és görgetése megy a követőknek.
       onNav: (id, message) => { if (presenting.value) live.web({webNav: id, path: message.path, scroll: message.scroll.map(value => Math.min(100000, Math.max(0, Math.round(value))))}); },
-      onEscape: id => { if (liveActive.value === id) leaveLive(); },
+      // Esc bármelyik élő ablakból (a fókusz egy felfüggesztett ablakban is maradhatott) kilép az interaktív állapotból.
+      onEscape: () => leaveLive(),
       // Delete / Backspace az interaktív oldalon (szerkeszthető elemen kívül): a fókusz az oldalé, a szerkesztő billentyű-
       // kezelője nem kapja meg – a híd szól, és a kijelölt doboz törlődik, mint a vásznon.
       onDelete: (id, ctrl) => {
@@ -7414,9 +7439,11 @@ createApp({
       // Kényszerített követésnél a követő nem léphet interaktív állapotba (az oldal a vezetőét mutatja).
       if (!liveWebNode(nodeMap.value.get(id)) || motionOff.value || forcedFollow()) return false;
       liveActive.value = id;
-      nextTick(() => webFrames.frames.get(id)?.frame.focus?.());
+      // A belső ablak is fókuszt kap: felfüggesztett (korábban használt) ablak mellett a billentyűk különben a régi oldalhoz mennének.
+      nextTick(() => focusLive(id));
       return true;
     }
+    function focusLive(id) { const frame = webFrames.frames.get(id)?.frame; frame?.focus?.(); try { frame?.contentWindow?.focus?.(); } catch {} }
     function leaveLive() {
       if (!liveActive.value) return;
       liveActive.value = null;
@@ -7431,19 +7458,19 @@ createApp({
     const liveObjectPress = ref(false);
     const objectGestures = new Set(["move", "batch", "clone", "resize"]);
     function syncLiveRun() {
-      if (!webRestFreeze) return;
+      if (!webLiveEnabled) return;
       const motion = gesture.value, moving = !!motion?.moved && objectGestures.has(motion.type);
       const active = liveActive.value, pressing = liveObjectPress.value || liveViewMoving.value || moving;
       for (const id of liveAwake.value) {
         if (liveStates.get(id) !== "ready") continue;
-        const frozen = id !== active && (pressing || !selectedLive(id));
+        const frozen = id !== active && (pressing || !selectedLive(id) && ledLive.value !== id);
         if (liveFrozenNow.get(id) === frozen) continue;
         liveFrozenNow.set(id, frozen);
         webFrames.send(id, "freeze", {on: frozen});
       }
       for (const id of [...liveFrozenNow.keys()]) if (!liveAwake.value.has(id)) liveFrozenNow.delete(id);
     }
-    if (webRestFreeze && typeof window.addEventListener === "function") {
+    if (webLiveEnabled && typeof window.addEventListener === "function") {
       watchEffect(syncLiveRun);
       window.addEventListener("pointerdown", event => {
         const target = event.target;
@@ -7452,9 +7479,8 @@ createApp({
       for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, () => { liveObjectPress.value = false; }, {capture: true, passive: true});
     }
     // A helyek kiosztása (web-live.js liveSlots): a nézet rögzítésekor, a kijelölés és az élő dobozok változásakor –
-    // mozdulat közben nem. Időzítő csak akkor fut, ha van a látható területről kiesett, még futó ablak (10 mp).
-    const liveLeft = new Map();
-    let liveTimer = 0;
+    // mozdulat közben nem. Nincs időzítő.
+    const liveUsed = new Map();                     // doboz → mikor volt utoljára kijelölve / interaktív (a felfüggesztés sorrendje)
     const localCaptured = new Map();                // doboz → az utoljára képre vett állapot kulcsa
     function localViewKey(id) {
       const node = nodeMap.value.get(id), scroll = liveScroll.get(id)?.scroll ?? [0, 0];
@@ -7463,6 +7489,10 @@ createApp({
     function wantsLocalView(id) {
       const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), metrics = liveScroll.get(id);
       if (!node || liveStates.get(id) !== "ready" || !entry) return false;
+      // Felfüggesztés mellett (webSuspended) a kiszoruló ablakról mindig kép készül: a passzív doboz azt mutatja, amit a
+      // felfüggesztett mutatott (animáció állása, űrlap, görgetés) – nincs látható váltás. Felfüggesztés nélkül csak akkor,
+      // ha az állapot eltér a közös előnézettől (görgetés, aloldal).
+      if (webSuspended > 0) return true;
       const home = linkDestination(node.link)?.href;
       return (!!entry.path && !!home && entry.path !== home) || !!metrics?.scroll.some(value => Math.abs(value) > 1);
     }
@@ -7472,7 +7502,9 @@ createApp({
       const anchors = [...new Set(sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]])
         .filter(([other, anchor]) => other === id && anchor).map(([, anchor]) => anchor))].slice(0, 64);
       const view = {path: entry.path, scroll: [...(metrics?.scroll ?? [0, 0])], width: node.width, height: node.height, scale: webScaleOf(node)};
-      captureFrame(webFrames, id, {anchors}).then(image => {
+      // A képkészítés a főszálon fut (száz ms-ok): tétlen pillanatban indul (nincs mozdulat, 0,6 mp-e nincs bemenet) –
+      // a kiszoruló ablak addig a memóriában marad (liveParting).
+      idle(600).then(() => nodeMap.value.has(id) && webFrames.frames.has(id) ? captureFrame(webFrames, id, {anchors}) : {error: "nincs ablak"}).then(image => {
         if (image.error || !nodeMap.value.has(id)) { dropLocalView(id); return; }
         dropLocalView(id);
         localViews.set(id, markRaw({...view, url: URL.createObjectURL(image.blob), anchors: image.anchors ?? {}}));
@@ -7486,7 +7518,6 @@ createApp({
       if (view.scroll.some(value => Math.abs(value) > 1)) webFrames.send(id, "goto", {scroll: view.scroll});
     }
     function allocateLive() {
-      clearTimeout(liveTimer); liveTimer = 0;
       // Dobozmozgatás (lenyomástól elengedésig) alatt nincs ébresztés és altatás: a lenyomás kijelöl, de az élő ablak csak
       // elengedéskor indul – a húzás indulása nem vár az oldal betöltésére (PERF.md 11. szabály), és a húzott doboz elemei
       // (a görgetősáv is) a mozdulat elején összegyűjtöttek maradnak (nodeElements).
@@ -7495,16 +7526,17 @@ createApp({
       let awake = [];
       if (nodes.length && width && height) {
         const t = view.value, [centerX, centerY] = center(), now = performance.now();
-        const chosen = selected.value?.kind === "node" ? new Set([selected.value.id]) : batch.value?.nodes ?? new Set();
+        const chosen = selected.value?.kind === "node" ? new Set([selected.value.id]) : new Set(batch.value?.nodes ?? []);
+        if (ledLive.value) chosen.add(ledLive.value);
+        for (const id of chosen) if (liveAwake.value.has(id)) liveUsed.set(id, now);
+        if (liveActive.value) liveUsed.set(liveActive.value, now);
+        for (const id of [...liveUsed.keys()]) if (!nodeMap.value.has(id)) liveUsed.delete(id);
         const result = liveSlots(nodes.map(node => {
           const x = t.x + t.k * (centerX + node.position.x), y = t.y + t.k * (centerY + node.position.y);
-          const halfWidth = t.k * node.width / 2, halfHeight = t.k * node.height / 2;
-          return {id: node.id, inView: x + halfWidth > 0 && x - halfWidth < width && y + halfHeight > 0 && y - halfHeight < height,
-            screenSide: 2 * Math.max(halfWidth, halfHeight), distance: Math.hypot(x - width / 2, y - height / 2)};
-        }), {active: liveActive.value, selected: chosen, running: liveAwake.value, leftAt: liveLeft, now, selectedOnly: webSelectedOnly, ...(webLiveLimit === undefined ? {} : {limit: webLiveLimit})});
+          return {id: node.id, distance: Math.hypot(x - width / 2, y - height / 2)};
+        }), {active: liveActive.value, selected: chosen, running: liveAwake.value, suspend: webSuspended, usedAt: liveUsed});
         awake = result.awake;
-        if (result.next !== null) liveTimer = setTimeout(allocateLive, Math.max(50, result.next - now + 20));
-      } else liveLeft.clear();
+      }
       // Elalvó ablak: ha görgetve van vagy aloldalon áll, előbb kép készül a látott állapotról (addig még fut).
       for (const id of liveAwake.value) {
         if (awake.includes(id) || liveParting.has(id)) continue;
@@ -7520,7 +7552,7 @@ createApp({
     }
     {
       watch(() => [liveNodes.value.map(node => node.id + ":" + node.position.x + ":" + node.position.y + ":" + node.width + ":" + node.height).join("|"),
-        view.value, size.value.width, size.value.height, selected.value, batch.value, liveActive.value, motionOff.value, gesture.value?.type ?? null], allocateLive, {immediate: true});
+        view.value, size.value.width, size.value.height, selected.value, batch.value, liveActive.value, motionOff.value, gesture.value?.type ?? null, ledLive.value], allocateLive, {immediate: true});
       // A figyelt horgonyok dobozonként: a rá kötött vonalvégek választói (a híd csak ezek helyét küldi).
       const anchorSelectors = computed(() => {
         const by = new Map();
@@ -7535,7 +7567,6 @@ createApp({
       window.addEventListener("pointerdown", event => {
         if (liveActive.value && !event.target?.closest?.(".web-live.active")) leaveLive();
       }, true);
-      onUnmounted(() => clearTimeout(liveTimer));
     }
     // A horgony téglalapja a munkalap koordinátáiban (`node`: a rajzolt doboz); null, ha nincs ismert helye – ilyenkor a
     // vonal a doboz széléhez csatlakozik. Élő dobozon a híd `rects` üzenetéből (a nézetablak CSS-képpontjai × oldalnagyítás).
@@ -7706,12 +7737,11 @@ createApp({
       const metrics = size ? {scroll: localViewOf(node)?.scroll ?? [0, 0], size: size.size, viewport: size.viewport} : liveScroll.get(node.id);
       if (!metrics) return [];
       const bars = [], needed = axis => metrics.viewport[axis] > 0 && metrics.size[axis] - metrics.viewport[axis] > 1;
-      const both = needed(0) && needed(1);
       for (const vertical of [true, false]) {
         const axis = vertical ? 1 : 0, view = metrics.viewport[axis], full = metrics.size[axis], range = full - view;
         if (!needed(axis)) continue;
         const share = Math.min(1, view / full), position = Math.min(1, Math.max(0, metrics.scroll[axis] / range));
-        bars.push(h("div", {key: vertical ? "sb-y" : "sb-x", class: ["web-live-sb", vertical ? "web-live-sb-y" : "web-live-sb-x", {"web-live-sb-both": both}],
+        bars.push(h("div", {key: vertical ? "sb-y" : "sb-x", class: ["web-live-sb", vertical ? "web-live-sb-y" : "web-live-sb-x"],
           onPointerdown: still ? undefined : event => dragLiveScroll(event, node.id, vertical),
           // A sáv a saját eseményeit elnyeli (mint a táblázatok sávja, scrollbar-drag.js): a vászon nem veszi kattintásnak.
           onPointerup: stopEvent, onMousedown: stopEvent, onClick: stopEvent, onDblclick: stopEvent, onContextmenu: stopEvent}, [
@@ -7799,7 +7829,7 @@ createApp({
       for (const node of current.nodes) {
         if (nodeUiOf(node.id).batch) continue;
         const motion = (node.parent ? [node, ...ancestors(node, index)] : [node]).map(n => moving.get(n.id)).find(m => m && m.revision === current.revision);
-        if (motion) shifts.set(node.id, motion.delta);
+        if (motion) shifts.set(node.id, shownDelta(motion));
       }
       return shifts;
     }, shifts => {
@@ -7844,7 +7874,7 @@ createApp({
           const drawing = await selfContained(captured);
           const embedded = performance.now();
           const image = await rasterize(drawing, 2, window.__webProbe.delay ?? 0);
-          const result = {bridgeMs: captured.ms, elements: captured.elements, markupKB: Math.round(captured.markup.length / 1024),
+          const result = {bridgeMs: captured.ms, elements: captured.elements, pruned: captured.pruned, markupKB: Math.round(captured.markup.length / 1024),
             svgKB: Math.round(drawing.svg.length / 1024), resources: drawing.resources, serializeMs: Math.round(serialized - began),
             embedMs: Math.round(embedded - serialized), rasterMs: Math.round(performance.now() - embedded),
             tainted: !!image.tainted, times: image.times, width: image.width, height: image.height, type: image.type, imageKB: image.blob ? Math.round(image.blob.size / 1024) : 0};

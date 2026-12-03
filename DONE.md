@@ -1,3 +1,13 @@
+- 2026-12-03 · Előadás-követés: a vezető .web dobozának aloldala / görgetése nem jutott el a követőhöz (a `webNav` üzenetet a cellagörgetés ága nyelte el); a követőnél a vezető doboza most aktív ablakot kap.
+- 2026-12-03 · Safari-próba (`Tests/Perf/safari-web-states.py`, mozgató: `remote-drag.mjs`): három .web állapot, kiszorítás képpel, Esc, képkészítés és a távoli dobozmozgatás simítása (a képkockák 99%-ában lép, legfeljebb ~4 px) – megfelelt.
+- 2026-12-03 · Takarítás: a régi `webAll` (több élő ablak, 10 mp-es elalvás) és `webFreeze` / `webRest: false` mód, a `webLimit` kapcsoló és a négy rájuk épülő mérőszkript törölve; a `liveSlots` csak a kijelölt + felfüggesztett kiosztást ismeri.
+- 2026-12-03 · A .web közös előnézete az átméretező kliens élő ablakából készül (rejtett ablak és betöltés nélkül), ha a doboz él és a kezdőlap tetején áll.
+- 2026-12-03 · Javítva: görgethető élő .web dobozon a saját görgetősáv letakarta a jobb oldali sarokfogókat, onnan a doboz nem volt átméretezhető.
+- 2026-12-03 · Más felhasználó dobozmozgatása simítva jelenik meg (lineáris interpoláció az üzenetek ütemében; 50 és 100 ms-os ütemmel is minden képkockán mozdul).
+- 2026-12-03 · .web doboz három állapota: aktív (kijelölt), felfüggesztett (a memóriában, megállítva; legfeljebb 3) és passzív (kép); a kijelölésből kikerült doboz nem töltődik újra, a görgetése megmarad.
+- 2026-12-03 · .web képkészítés: csak a látható rész sorosítása (v1 oldal: 550 → 140 ms); a kiszoruló ablakról tétlen időben mindig kép készül.
+- 2026-12-03 · Javítva: a .web képén elveszett a `margin: auto` középre igazítás (flex / rács), az SVG színátmenet (`url(#…)`), és az előnézet a belépő animáció közepén készült – a passzív kép más elrendezést mutatott, mint az élő oldal.
+- 2026-12-03 · Javítva: felfüggesztett ablak mellett az Esc nem léptetett ki az interaktív .web dobozból.
 - 2026-12-03 · Javítva: más felhasználó húzása alatt a doboz félig vagy egyáltalán nem látszott (a doboz levágó eleme a régi helyén maradt, csak a rajz tolódott el); a távoli eltolás most a doboz elemén van, mint a saját húzásnál (újrarétegezés nélkül).
 - 2026-12-03 · Javítva: interaktív .web dobozon a belső elemre kötött vonalak eltűntek (az oldal mindent eltakart); a doboz vonalai most az oldal fölé is kirajzolódnak.
 - 2026-12-03 · Javítva: alvó .web doboz húzásakor a görgetősáv a vásznon maradt (húzás alatt a doboz felébredt); húzás / átméretezés közben nincs ébresztés.

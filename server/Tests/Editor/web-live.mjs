@@ -2,61 +2,34 @@
 // Futtatás a server/ mappából, Node 22+.
 import {assert, passed} from "./soft-assert.mjs";
 
-const {liveSlots, liveFrames, liveLimit, sleepAfter, smallestSide, validSelector, frameAttributes} = await import("../../Public/web-live.js");
+const {liveSlots, liveFrames, liveLimit, validSelector, frameAttributes} = await import("../../Public/web-live.js");
 
-const box = (id, distance, more = {}) => ({id, inView: true, screenSide: 400, distance, ...more});
+const box = (id, distance) => ({id, distance});
 
-// Alapból (2026-12-03) csak az interaktív és a kijelölt doboz kap élő ablakot; a látható, nem kijelölt doboz a képét mutatja.
+// Csak az interaktív és a kijelölt doboz kap aktív ablakot; a látható, nem kijelölt doboz a képét mutatja.
 {
-  const leftAt = new Map();
   const five = [box("a", 500), box("b", 100), box("c", 300), box("d", 200), box("e", 400)];
-  assert.deepStrictEqual(liveSlots(five, {leftAt}).awake, [], "kijelölés nélkül nincs élő ablak");
-  assert.deepStrictEqual(liveSlots(five, {leftAt, selected: new Set(["a"])}).awake, ["a"], "csak a kijelölt");
-  assert.deepStrictEqual(liveSlots(five, {leftAt, selected: new Set(["a"]), active: "e"}).awake, ["e", "a"], "az interaktív és a kijelölt");
-  assert.deepStrictEqual(liveSlots(five, {leftAt, selected: new Set(["a", "b", "c", "d"])}).awake, ["b", "d", "c"], "több kijelöltből legfeljebb három");
-  assert.deepStrictEqual(liveSlots([box("a", 1, {inView: false})], {leftAt, running: new Set(["a"]), now: 0}).awake, [], "a kijelölésből kikerült azonnal elalszik");
-  assert.equal(leftAt.size, 0);
+  assert.equal(liveLimit, 3);
+  assert.deepStrictEqual(liveSlots(five).awake, [], "kijelölés nélkül nincs élő ablak");
+  assert.deepStrictEqual(liveSlots(five, {selected: new Set(["a"])}).awake, ["a"], "csak a kijelölt");
+  assert.deepStrictEqual(liveSlots(five, {selected: new Set(["a"]), active: "e"}).awake, ["e", "a"], "az interaktív és a kijelölt");
+  assert.deepStrictEqual(liveSlots(five, {selected: new Set(["a", "b", "c", "d"])}).awake, ["b", "d", "c"], "több kijelöltből legfeljebb három");
+  assert.deepStrictEqual(liveSlots([box("a", 1)], {running: new Set(["a"])}).awake, [], "felfüggesztés nélkül a kijelölésből kikerült azonnal passzív");
+  assert.deepStrictEqual(liveSlots(five, {selected: new Set(["gone"]), active: "gone"}).awake, [], "törölt doboz nem kap ablakot");
 }
-
-// A régi működés (`selectedOnly: false`, tnPerf.webAll): a látható dobozok is futnak.
-const slots = (candidates, options = {}) => liveSlots(candidates, {selectedOnly: false, ...options});
-// Korlát és elsőbbség: interaktív, kijelölt, majd a nézet közepéhez legközelebbi.
-let leftAt = new Map();
-const five = [box("a", 500), box("b", 100), box("c", 300), box("d", 200), box("e", 400)];
-assert.deepStrictEqual(slots(five, {leftAt}).awake, ["b", "d", "c"], "a három legközelebbi fut");
-assert.equal(liveLimit, 3);
-assert.deepStrictEqual(slots(five, {leftAt, selected: new Set(["a"])}).awake, ["a", "b", "d"], "a kijelölt megelőzi a közelebbieket");
-assert.deepStrictEqual(slots(five, {leftAt, selected: new Set(["a"]), active: "e"}).awake, ["e", "a", "b"], "az interaktív az első");
-assert.equal(slots(five, {leftAt}).next, null, "nincs időzítő, ha minden futó ablak látszik");
-
-// Kicsi (160 px alatti) és nem látható doboz nem indul el; az interaktív kicsiben is fut.
-assert.deepStrictEqual(slots([box("a", 1, {screenSide: smallestSide - 1}), box("b", 2, {inView: false}), box("c", 3)], {leftAt}).awake, ["c"]);
-assert.deepStrictEqual(slots([box("a", 1, {screenSide: 20})], {leftAt, active: "a"}).awake, ["a"]);
-
-// Elalvás: a látható területről kiesett futó ablak 10 mp-ig megtartja a helyét, utána elalszik.
-leftAt = new Map();
-const out = [box("a", 100, {inView: false}), box("b", 200)];
-let result = slots(out, {leftAt, running: new Set(["a", "b"]), now: 1000});
-assert.deepStrictEqual(result.awake, ["b", "a"], "a kiesett ablak még fut");
-assert.equal(result.next, 1000 + sleepAfter, "az elalvás ideje");
-result = slots(out, {leftAt, running: new Set(["a", "b"]), now: 1000 + sleepAfter - 1});
-assert.deepStrictEqual(result.awake, ["b", "a"]);
-result = slots(out, {leftAt, running: new Set(["a", "b"]), now: 1000 + sleepAfter});
-assert.deepStrictEqual([result.awake, result.next, leftAt.size], [["b"], null, 0], "10 mp után elalszik, időzítő nem marad");
-// Visszatér a látható területre: a számláló törlődik.
-leftAt = new Map();
-slots(out, {leftAt, running: new Set(["a"]), now: 0});
-slots([box("a", 100), box("b", 200)], {leftAt, running: new Set(["a"]), now: 5000});
-assert.equal(leftAt.size, 0);
-assert.deepStrictEqual(slots(out, {leftAt, running: new Set(["a"]), now: 9000}).next, 9000 + sleepAfter, "újra kiesve elölről számol");
-// A kiesett ablak csak a maradék helyre fér: három látható mellett azonnal elalszik.
-leftAt = new Map();
-result = slots([box("x", 1, {inView: false}), box("a", 2), box("b", 3), box("c", 4)], {leftAt, running: new Set(["x"]), now: 0});
-assert.deepStrictEqual([result.awake, result.next], [["a", "b", "c"], null]);
-// Törölt doboz: a nyilvántartásból is kikerül.
-leftAt = new Map([["gone", 5]]);
-slots([box("a", 1)], {leftAt, now: 10});
-assert.equal(leftAt.size, 0);
+// Felfüggesztés (`suspend`): a kijelölésből kikerült, betöltött ablak a memóriában marad, a legutóbb használtak.
+{
+  const four = [box("a", 1), box("b", 2), box("c", 3), box("d", 4)];
+  const usedAt = new Map([["a", 10], ["b", 30], ["c", 20]]);
+  let result = liveSlots(four, {selected: new Set(["d"]), running: new Set(["a", "b", "c"]), suspend: 2, usedAt});
+  assert.deepStrictEqual(result.awake, ["d", "b", "c"], "a kijelölt fut, a két legutóbb használt felfüggesztve marad");
+  assert.deepStrictEqual(result.suspended, ["b", "c"]);
+  result = liveSlots(four, {running: new Set(["a"]), suspend: 2, usedAt});
+  assert.deepStrictEqual([result.awake, result.suspended], [["a"], ["a"]], "kijelölés nélkül a betöltött ablak felfüggesztve marad");
+  assert.deepStrictEqual(liveSlots(four, {running: new Set(), suspend: 2, usedAt}).awake, [], "be nem töltött ablak nem töltődik be");
+  assert.deepStrictEqual(liveSlots(four, {selected: new Set(["a"]), running: new Set(["a", "b"]), suspend: 0, usedAt}).awake, ["a"], "suspend: 0 – nincs felfüggesztett");
+  assert.deepStrictEqual(liveSlots(four, {selected: new Set(["b"]), running: new Set(["a", "b", "c"]), suspend: 1, usedAt}).awake, ["b", "c"], "az újra kijelölt nem számít felfüggesztettnek");
+}
 
 // Az iframe attribútumai: homokozó szkripttel, de azonos origin, felugró ablak, űrlap és felső navigáció nélkül.
 assert.equal(frameAttributes.sandbox, "allow-scripts");

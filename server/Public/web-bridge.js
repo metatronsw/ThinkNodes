@@ -186,7 +186,34 @@
     }
     return text;
   }
-  function copy(element, output, rules, counter, parentStyle = null) {
+  // A látható rész (docs/web-alvo-allapot-plan.md „Gyorsítás”): a képen csak a nézetablak látszik, a sorosítás ideje
+  // viszont az elemek számával arányos (elemenként a teljes kiszámolt stílus). A nézetablakot (ráhagyással) nem érintő
+  // részfák tartalma ezért kimarad: a blokkszintű, képpontban ismert méretű elem üres dobozként megy át (a saját
+  // stílusával: a helye és a mérete megmarad, így a látható rész nem csúszik el). Sorközi elem tartalma megmarad (a
+  // kihagyása áttördelné a látható szöveget). `visible`: a nézetablakot érintő elemek és az őseik.
+  const prunable = new Set(["block", "flex", "grid", "flow-root", "list-item"]);
+  function visibleElements(margin = 64) {
+    const visible = new WeakSet(), width = window.innerWidth, height = window.innerHeight;
+    for (const element of document.documentElement.getElementsByTagName("*")) {
+      const rect = element.getBoundingClientRect();
+      if (!(rect.width || rect.height) || rect.bottom < -margin || rect.top > height + margin || rect.right < -margin || rect.left > width + margin) continue;
+      for (let at = element; at && !visible.has(at); at = at.parentElement) visible.add(at);
+    }
+    return visible;
+  }
+  // Automatikus margó (`margin: auto` – középre igazítás): a kiszámolt stílus flex- és rácselemen 0-t ad rá (a böngésző
+  // a szabad helyet az elrendezéskor osztja ki), a képen a doboz a szélre csúszna. A megadott érték a
+  // `computedStyleMap`-ből olvasható (ahol van): az `auto` oldalak a stílus végére kerülnek.
+  function autoMargins(element) {
+    const map = element.computedStyleMap?.();
+    if (!map) return "";
+    let text = "";
+    for (const side of ["left", "right", "top", "bottom"]) {
+      try { if (String(map.get("margin-" + side)) === "auto") text += "margin-" + side + ":auto;"; } catch {}
+    }
+    return text;
+  }
+  function copy(element, output, rules, counter, parentStyle = null, visible = null) {
     if (skipped.has(element.tagName) || element === baselineHost) return null;
     let clone;
     if (element instanceof HTMLCanvasElement) {
@@ -210,8 +237,10 @@
         if (!/^on/i.test(attribute.name)) try { clone.setAttribute(attribute.name, attribute.value); } catch { /* érvénytelen név */ }
       }
     }
-    clone.setAttribute("style", styleText(element, null, parentStyle));
+    clone.setAttribute("style", styleText(element, null, parentStyle) + autoMargins(element));
     const ownStyle = getComputedStyle(element);
+    if (visible && !visible.has(element) && element.namespaceURI === xhtml && element !== document.body && element !== document.documentElement &&
+        prunable.has(ownStyle.display) && ownStyle.height.endsWith("px") && ownStyle.width.endsWith("px")) { counter.pruned++; return clone; }
     // Az ál-elemek (::before, ::after) tartalma osztályszabályként megy át: inline stílusban nem adható meg.
     for (const pseudo of ["::before", "::after"]) {
       const content = getComputedStyle(element, pseudo).content;
@@ -223,7 +252,7 @@
     if (element instanceof HTMLTextAreaElement) { clone.textContent = element.value; return clone; }
     for (const child of element.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) clone.appendChild(output.createTextNode(child.nodeValue));
-      else if (child.nodeType === Node.ELEMENT_NODE) { const made = copy(child, output, rules, counter, ownStyle); if (made) clone.appendChild(made); }
+      else if (child.nodeType === Node.ELEMENT_NODE) { const made = copy(child, output, rules, counter, ownStyle, visible); if (made) clone.appendChild(made); }
     }
     return clone;
   }
@@ -233,7 +262,8 @@
     const rects = {};
     for (const selector of anchors) { const element = find(selector); rects[selector] = element ? rectOf(element) : null; }
     const output = document.implementation.createDocument(xhtml, "div", null), rules = [];
-    const root = copy(document.documentElement, output, rules, {next: 0});
+    const counter = {next: 0, pruned: 0};
+    const root = copy(document.documentElement, output, rules, counter, null, visibleElements());
     baselineHost?.remove();
     baselineHost = null;
     const width = window.innerWidth, height = window.innerHeight;
@@ -251,7 +281,7 @@
       if (sheet.href) sheets.push(sheet.href); else if (sheet.ownerNode?.textContent) inline.push(sheet.ownerNode.textContent);
     }
     return {markup: new XMLSerializer().serializeToString(frame), rules: rules.join("\n"), sheets, inline, base: document.baseURI,
-      size: [width, height], scroll: [window.scrollX, window.scrollY], rects, elements: document.getElementsByTagName("*").length,
+      size: [width, height], scroll: [window.scrollX, window.scrollY], rects, elements: document.getElementsByTagName("*").length, pruned: counter.pruned,
       ms: Math.round(performance.now() - began)};
   }
 
@@ -354,7 +384,25 @@
     if (message.type === "capture") {
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
       const done = () => { try { send("captured", capture(anchors)); } catch (error) { send("captured", {error: String(error).slice(0, 200)}); } };
-      (document.fonts?.ready ?? Promise.resolve()).then(done, done);
+      // `settle` (a .web közös előnézete, rejtett ablakban): a kép a nyugalmi állapotról készül – a véges (belépő)
+      // animációk és áttűnések a végállapotukra ugranak, különben a kép az animáció közepét rögzítené (más háttér,
+      // elcsúszott szöveg, mint az élő oldalon). A végtelen és a görgetéshez kötött animációk maradnak. Utána két képkocka
+      // (a végállapot stílusa és elrendezése érvényre jut), legfeljebb 500 ms várakozással (rejtett lapon nincs képkocka).
+      const settled = () => {
+        if (message.settle !== true) return done();
+        try {
+          for (const animation of document.getAnimations?.() ?? []) {
+            if (animation.timeline && !(animation.timeline instanceof DocumentTimeline)) continue;
+            const timing = animation.effect?.getComputedTiming?.();
+            if (timing && Number.isFinite(timing.endTime) && animation.playState !== "finished") { try { animation.finish(); } catch {} }
+          }
+        } catch {}
+        let fired = false;
+        const once = () => { if (!fired) { fired = true; done(); } };
+        nativeFrame(() => nativeFrame(once));
+        nativeTimeout(once, 500);
+      };
+      (document.fonts?.ready ?? Promise.resolve()).then(settled, settled);
     }
   });
 })();
