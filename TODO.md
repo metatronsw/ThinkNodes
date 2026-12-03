@@ -29,8 +29,8 @@ Jelölés – minden tétel ezzel kezdődik:
 + Futási szabály: a kijelölt élő doboz pásztázás és dobozmozgatás alatt áll, vonalhúzás közben fut – Safariban szemmel; a „görgetés” itt a vászon pásztázása / nagyítása, nem az oldal görgetése.
 
 # Címrendszer (URL, 2026-12-03)
-* Új, query-alapú címrendszer (döntés 2026-12-03: „megfordított B”): az útvonalban csak mappa (`/`-rel), fájl és `.web`; a lapot mindig a query jelöli; alapból a szerkesztő jön be, az oldaltérkép query-re; a query-kulcsok 2–4 betűsek (`page`, `map`, `log`, `file`, `dl`, `txt`, `err`, `ok`, `tab`, `bin`, `team`). Terv: `server/docs/url-plan.md`; a megvalósítás előtt a terv „Nyitott kérdések” pontjairól (főoldal kártyái, átnevezett lap régi címe, `log` / `file` almappán, lap nélküli mappa, `chat` kulcs) dönteni.
-- Az új címrendszer bevezetésekor a régi címfeloldások törlése, migráció és átirányítás nélkül: `/edit/…`, `?sheet=`, `?list`, `?viewer=`, `?download`, `/projekt/log` és `/projekt/files` útvonal, az ASCII-névátállítás előtti cím (`migratedAddress`); az átnevezett lap régi címéről (`renamedAddress`) külön dönteni.
+- Új, query-alapú címrendszer megvalósítása a `server/docs/url-plan.md` szerint („megfordított B”, 2–4 betűs kulcsok, döntések 2026-12-03): az útvonalban csak mappa (`/`-rel), fájl és `.web`; a lapot a `?page=` jelöli; alapból a szerkesztő, az oldaltérkép `?map`.
+- A bevezetéssel a régi címfeloldások törlése, migráció és átirányítás nélkül: `/edit/…`, `?sheet=`, `?list`, `?viewer=`, `?download`, `?chat`, `/projekt/log` és `/projekt/files` útvonal, az ASCII-névátállítás előtti cím (`migratedAddress`) és az átnevezett lap / mappa régi címe (`renamedAddress`).
 
 # Oldaltérkép
 * Teljes mappa áthelyezése (a mappa főlapjának kártyáját húzva vagy menüből) és lap áthelyezése másik projektbe: a lapáthelyezés ezeket most nem tudja – kell-e.
