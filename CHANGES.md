@@ -9,6 +9,7 @@
 - **Előadás:** ha az előadó lapot vált (fejléc-léptető vagy link), a csatlakozott követők is átlépnek, és az előadás az új lapon folytatódik. Az előadás sávja a fejléc alá került.
 - **.web doboz:** az oldal csak kijelölve görgethető (kijelöletlen doboz fölött a görgő a vásznat nagyítja); az Esc a kijelölést is megszünteti. **Javítva:** a görgetősávon a jobb klikk a böngésző menüjét nyitotta, és a vászon húzó állapotban maradt – most a szerkesztő menüje nyílik.
 - **Csomópont:** létrehozáskor nem nyílik meg a címke / megjegyzés írása.
+- **Javítva:** Safariban a .web dobozon két görgetősáv látszott (az oldal natív sávja a szerkesztő saját sávja mellett), és a jobb felső sarokban egy kis csúszka ott maradt.
 
 ## 2026-12-03 – Mozgásküldés üteme
 

@@ -11,6 +11,22 @@
   // Az aloldal útvonala a .web-en belül: a `<base>` a tükrözött címtérre mutat, a lap saját címe a valódi.
   const path = () => location.pathname + location.search;
 
+  // Az oldal natív görgetősávja rejtve (a szerkesztő a sajátját rajzolja, lásd `trackMetrics`). Safariban (18.6) csak a
+  // `::-webkit-scrollbar` megbízható, és csak akkor, ha a sáv létrejötte ELŐTT érvényes: a később beszúrt szabály a már
+  // meglévő sávot nem veszi le, a `scrollbar-width: none` pedig egy beragadt csúszkát hagy az oldal jobb felső sarkában
+  // (az élő doboz sávja mellett duplán látszott). Ezért a szerkesztő iframe-je nevet kap (web-live.js frameName), és a
+  // híd már betöltéskor, a kézfogás előtt beszúrja a szabályt. A `scrollbar-width` csak Firefoxnak (ott nincs pszeudoelem).
+  let scrollbarsHidden = false;
+  function hideScrollbars() {
+    if (scrollbarsHidden) return;
+    scrollbarsHidden = true;
+    const style = document.createElement("style");
+    style.textContent = "html::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}" +
+      "@supports (-moz-appearance:none){html{scrollbar-width:none}}";
+    (document.head ?? document.documentElement).appendChild(style);
+  }
+  if (window.name === "tn-live") hideScrollbars();
+
   function start() {
     if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); lastMetrics = ""; queueMetrics(); return; }
     started = true;
@@ -135,9 +151,7 @@
   // A saját képkocka-kérés (nem a megállításkor visszatartott `requestAnimationFrame`): megállított oldalon is jár.
   function queueMetrics() { if (!metricsQueued) { metricsQueued = true; nativeFrame(tellMetrics); } }
   function trackMetrics() {
-    const style = document.createElement("style");
-    style.textContent = "html{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}";
-    (document.head ?? document.documentElement).appendChild(style);
+    hideScrollbars();
     window.addEventListener("scroll", queueMetrics, {passive: true});
     window.addEventListener("resize", queueMetrics);
     const resize = new ResizeObserver(queueMetrics);

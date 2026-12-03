@@ -19,6 +19,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - A szkript nélküli lap-űrlapok (`/api/sheet-form`: átnevezés, főlap, rejtés, zárolás, lomtárba) a megtekintővel együtt lekerültek az oldaltérképről (2026-12-03); az API megmaradt, oldal nem használja. Szkript nélkül a lap műveletei most nem érhetők el.
 
 ### Élő weboldal a vásznon és az új rajzoló (2026-12-01, `web-live` ág; az új rajzoló az alap)
++ Safariban szemmel (2026-12-03): görgethető .web dobozon aktív állapotban görgetve csak a szerkesztő saját görgetősávja látszik, a jobb felső sarokban nem marad natív csúszka (WebDriverrel ellenőrizve, „Görgetősávok: Mindig” beállítás mellett).
+* A kijelölésből kikerült (felfüggesztett / alvó) .web dobozon a saját görgetősáv csúszkája jelzésként látszik marad (szándékos: mutatja, hogy az oldal görgethető és hol tart); ha zavaró, elrejthető vagy csak rámutatáskor jelenhet meg.
 + Élő ablak csak a kijelölt dobozon (2026-12-03, próbaképp): szemmel – kijelöléskor a kép → élő oldal váltása (betöltési idő, villanás, a görgetés a tetején kezdődik), a vonalak helye képen és élőben, több felhasználóval.
 * Az első kattintás a kijelöletlen élő .web dobozt kijelöli és rögtön interaktívvá is teszi (a kijelölés lenyomáskor történik); interaktív állapotban az oldal minden fölött áll, a belső elemre kötött vonalak a doboz szélénél eltűnnek (Esc után visszajönnek). Megbeszélendő: csak a már kijelölt dobozra kattintás tegye interaktívvá?
 - Elalváskori helyi kép (2026-12-03): csak az ablak görgetését rögzíti, az oldalon belüli görgethető elemekét nem; a kép csak az adott böngészőben él (újratöltés után a saját előnézet – az oldal teteje – látszik). A képkészítés a szerkesztő szálán ~460 ms (DOM-sorosítás ~340 ms, raszter ~40 ms) – lásd az alvó állapot újratervezését.

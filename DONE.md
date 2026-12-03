@@ -1,3 +1,4 @@
+- 2026-12-03 · Javítva: Safariban a .web oldal natív görgetősávja nem tűnt el (a `scrollbar-width: none` beragadt csúszkát hagyott, a később beszúrt rejtés a meglévő sávot nem vette le), így aktív állapotban két sáv látszott; a szerkesztő iframe-je nevet kap, és a híd már betöltéskor, csak `::-webkit-scrollbar`-ral rejti a sávot.
 - 2026-12-03 · A `--rate` alapértéke 100 ms (a szerver terhelése feleződik; a fogadó oldali simítás miatt a mozgás folyamatos marad).
 - 2026-12-03 · Javítva: a .web doboz görgetősávján a jobb klikk a böngésző saját menüjét nyitotta, és a vászon húzó állapotban maradt; most a szerkesztő menüje nyílik. A .web oldal csak kijelölve görgethető, az Esc a kijelölést is megszünteti.
 - 2026-12-03 · Új csomópont létrehozásakor nem nyílik meg a címke / megjegyzés írása.

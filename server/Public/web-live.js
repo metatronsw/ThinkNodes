@@ -4,8 +4,11 @@
 // Nyugalomban nem dolgozik: nincs időzítője és képkocka-kérése, csak eseményre fut.
 
 // Az iframe rögzített attribútumai. Soha nem `allow-same-origin`: a .web ugyanarról a szerverről jön, így az oldal
-// elérné a szerkesztő munkamenetét. Felugró ablak, űrlapküldés és a felső ablak navigálása sincs.
-export const frameAttributes = {sandbox: "allow-scripts", allow: "", referrerpolicy: "no-referrer", loading: "eager"};
+// elérné a szerkesztő munkamenetét. Felugró ablak, űrlapküldés és a felső ablak navigálása sincs. A `name` (az oldalban
+// `window.name`, aloldalra lépve is megmarad) jelzi a hídnak már betöltéskor, hogy a szerkesztőben fut: a natív
+// görgetősávot rögtön elrejti (web-bridge.js hideScrollbars), mielőtt a böngésző létrehozná.
+export const frameName = "tn-live";
+export const frameAttributes = {sandbox: "allow-scripts", allow: "", referrerpolicy: "no-referrer", loading: "eager", name: frameName};
 
 // --- Helykiosztás (docs/web-alvo-allapot-plan.md): mely élő dobozoknak van betöltött ablaka. Tiszta függvény, a
 // szerkesztő a nézet rögzítésekor, a kijelölés és a dobozok változásakor hívja – mozdulat közben nem.
