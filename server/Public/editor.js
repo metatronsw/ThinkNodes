@@ -1591,6 +1591,17 @@ createApp({
     let rightPress = null;
 
     const peers = ref([]);
+    // A projekt bejelentkezett jelenlévői (a szerver `projectPeople` listája: oldaltérkép, más lapok, Chat oldal): aki nincs
+    // ezen a lapon, az is látszik a jelenlévők között, szürkén (a felugró ablak mondja meg, hol van).
+    const projectPeople = ref([]);
+    const takeParticipants = state => {
+      peers.value = state.participants;
+      if (Array.isArray(state.projectPeople)) projectPeople.value = state.projectPeople;
+    };
+    const elsewherePeople = computed(() => {
+      const here = new Set(peers.value.map(p => p.name));
+      return projectPeople.value.filter(p => p.name !== user && !here.has(p.name));
+    });
     const held = ref(null);
     let heldEdge = null;
     const online = ref(false);
@@ -1953,7 +1964,7 @@ createApp({
         if (selected.value?.id === lost.node) clearSelection();
         problem.value = lost.by + " átvette a dobozt, mert több mint egy perce nem csináltál semmit.";
       }
-      peers.value = state.participants;
+      takeParticipants(state);
       receivePresentation(state.presentation);
       resumePresentation(state);
       if (state.revision > baseline.revision) await enqueue(async () => {
@@ -1985,7 +1996,7 @@ createApp({
       if (gesture.value) finishPointer({pointerId: gesture.value.pointer}, true);
       if (inspector.value?.kind === "node") inspectNothing();
       problem.value = error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // A szerver frissítés miatt leáll: a mentetlen változás (és a gépelt szövegfájl) a szokásos késleltetés nélkül, azonnal
     // megy; a kapcsolat ezután jelzi a szervernek, hogy végzett, és az újraindulásig nem szerkeszt (offline).
@@ -2048,7 +2059,7 @@ createApp({
             const state = await live.select(id, edge);
             heldEdge = edge;
             held.value = id;
-            peers.value = state.participants;
+            takeParticipants(state);
             if (state.revision > baseline.revision) await refresh();
           }
           if (ticket !== selectionRequest) return false;
@@ -2355,7 +2366,8 @@ createApp({
     }
     // Görgő a vásznon: csak kijelölt doboz fölött görget, máshol nagyít (Ctrl + görgő, csípés: mindig nagyít). A kijelölt doboz
     // (egyedül vagy csoportban) mutató alatti, a görgő irányában görgethető része görget – a natív görgetés (a d3 nem fogja
-    // el). A tartalom végén sem vált nagyításra. Kijelölt, nem interaktív élő webdobozon a híd görgeti az oldalt.
+    // el). A tartalom végén sem vált nagyításra. Élő webdoboz csak interaktívan görget (kijelölve és aktívan; akkor a görgő
+    // az oldalé); kijelölve, de nem aktívan a görgő a vásznat nagyítja (a saját görgetősáv húzható).
     const scrollableStyles = new Set(["auto", "scroll"]);
     function wheelScrollsSelected(event) {
       if (event.ctrlKey || event.metaKey) return false;
@@ -2363,10 +2375,7 @@ createApp({
       const live = target?.closest?.("[data-live], [data-live-bars]");
       const id = live ? live.dataset.live ?? live.dataset.liveBars : target?.closest?.("[data-node]")?.dataset.node;
       if (!id || !selectedLive(id)) return false;
-      if (liveWebNode(nodeMap.value.get(id)) && liveStates.get(id) === "ready") {
-        if (liveActive.value === id) return true;
-        return wheelLive(event, id);
-      }
+      if (liveWebNode(nodeMap.value.get(id)) && liveStates.get(id) === "ready") return liveActive.value === id;
       const root = target.closest("[data-node]");
       const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY) || (event.shiftKey && !event.deltaX);
       for (let el = target; el && el !== root?.parentElement; el = el.parentElement) {
@@ -2377,23 +2386,6 @@ createApp({
       }
       return false;
     }
-    // Kijelölt élő webdoboz görgetése a hídon át (mint a saját görgetősáv): az oldal képpontjaiban, ahogy interaktívan a
-    // böngésző is görgetne. Gyors egymásutánban az utoljára kért helyről folytat (a híd `metrics` válasza késhet).
-    const liveWheelAt = new Map();
-    function wheelLive(event, id) {
-      const metrics = liveScroll.get(id);
-      event.preventDefault();
-      if (!metrics) return true;
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? metrics.viewport[1] : 1;
-      const dx = (event.deltaX || (event.shiftKey ? event.deltaY : 0)) * unit, dy = (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * unit;
-      const last = liveWheelAt.get(id), now = performance.now();
-      const base = last && now - last.time < 400 ? last.to : metrics.scroll;
-      const to = [0, 1].map(axis => Math.round(Math.min(Math.max(0, metrics.size[axis] - metrics.viewport[axis]), Math.max(0, base[axis] + [dx, dy][axis]))));
-      liveWheelAt.set(id, {to, time: now});
-      if (to[0] !== metrics.scroll[0] || to[1] !== metrics.scroll[1]) webFrames.send(id, "scroll", {to});
-      return true;
-    }
-
     function initializeZoom() {
       if (!canvas.value || zoom) return;
       measure();
@@ -4632,7 +4624,7 @@ createApp({
           if (result.status === 412) { await refresh(); continue; }
           if (result.status === 409 || result.status === 423) {
             const state = await live.snapshot();
-            peers.value = state.participants;
+            takeParticipants(state);
             held.value = state.participants.find(p => p.mine)?.node ?? null;
             await refresh();
             if (result.status === 409) continue;
@@ -4992,6 +4984,11 @@ createApp({
           // A csevegés gombja a jobb alsó sarokban, a jelenlévők után (rájuk kattintva is a csevegés nyílik, a nevükkel).
           const people = mount.querySelector(".canvas-people .chat-slot");
           chat?.bind(canvas.value.closest(".canvas-area") ?? mount, people ?? controls, people ? null : controls?.querySelector("[data-canvas-fullscreen]"));
+          // A jelenlévők sora görgetősáv nélkül: ha nem fér ki, csak az avatarok látszanak (fitPeople); méretváltozáskor és
+          // a névsor változásakor újramérve (eseményre, időzítő nélkül).
+          const peopleBar = mount.querySelector(".canvas-people");
+          if (peopleBar && window.ResizeObserver) new ResizeObserver(fitPeople).observe(peopleBar);
+          watch([peers, elsewherePeople, online], () => nextTick(fitPeople));
           // `?chat`: nyitott csevegővel (a Fiókom oldal említéseiből).
           if (new URLSearchParams(location.search).get("tab") === "chat") chat?.open();
           zoomHost()?.addEventListener("pointerdown", overlayPress, true);
@@ -7431,8 +7428,19 @@ createApp({
           applyWebNav(id);
           restoreLocalView(id);
           // Az interaktív ablak most töltődött be (kijelölő kattintás): a fókusz a betöltött oldalé legyen.
-          if (liveActive.value === id) focusLive(id);
+          if (liveActive.value === id) { focusLive(id); webFrames.send(id, "interactive", {on: true}); }
         }
+      },
+      // Görgő a nem interaktív oldal fölött (a híd elnyeli és továbbküldi, lásd web-bridge.js lockWheel): a vászon kapja
+      // a mutató helyén, mintha az oldal ott sem lenne – nagyít (Ctrl-lal is), kijelölt görgethető doboz fölött görget.
+      onWheel: (id, message) => {
+        const frame = webFrames.frames.get(id)?.frame;
+        if (!frame || liveActive.value === id) return;
+        const box = frame.getBoundingClientRect(), scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
+        const clientX = box.left + message.point[0] * scale, clientY = box.top + message.point[1] * scale;
+        const target = document.elementFromPoint(clientX, clientY) ?? zoomHost();
+        target?.dispatchEvent(new WheelEvent("wheel", {bubbles: true, cancelable: true, view: window, clientX, clientY,
+          deltaX: message.delta[0], deltaY: message.delta[1], deltaMode: message.mode, ctrlKey: message.ctrl, metaKey: message.meta, shiftKey: message.shift}));
       },
       onMetrics: (id, message) => {
         liveScroll.set(id, markRaw({scroll: message.scroll, size: message.size, viewport: message.viewport}));
@@ -7445,7 +7453,18 @@ createApp({
       onNav: (id, message) => { if (presenting.value) live.web({webNav: id, path: message.path, scroll: message.scroll.map(value => Math.min(100000, Math.max(0, Math.round(value))))}); },
       // Esc bármelyik élő ablakból (a fókusz egy felfüggesztett ablakban is maradhatott) kilép az interaktív állapotból, és –
       // mint a vásznon – a kijelölést is feloldja: utána a görgő a vásznat nagyítja, a jobb klikk a szerkesztő menüjét nyitja.
-      onEscape: () => { leaveLive(); lastClick = null; clearSelection(); },
+      onEscape: () => { leaveLive(); releaseLiveFocus(); lastClick = null; clearSelection(); },
+      // Jobb klikk az interaktív oldalon (a híd a böngésző menüjét letiltja): az oldal elengedi az egeret, és a doboz helyi
+      // menüje nyílik a kattintás helyén – mint a vásznon. A hely az oldal nézetablakában jön (CSS-képpont): a nagyítással
+      // átszámolva a képernyőre.
+      onContext: (id, point) => {
+        if (liveActive.value !== id && !selectedLive(id)) return;
+        const frame = webFrames.frames.get(id)?.frame;
+        if (!frame) return;
+        const box = frame.getBoundingClientRect(), scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
+        leaveLive();
+        openContext({clientX: box.left + point[0] * scale, clientY: box.top + point[1] * scale}, "node", id);
+      },
       // Delete / Backspace az interaktív oldalon (szerkeszthető elemen kívül): a fókusz az oldalé, a szerkesztő billentyű-
       // kezelője nem kapja meg – a híd szól, és a kijelölt doboz törlődik, mint a vásznon.
       onDelete: (id, ctrl) => {
@@ -7479,13 +7498,32 @@ createApp({
       return true;
     }
     function focusLive(id) { const frame = webFrames.frames.get(id)?.frame; frame?.focus?.(); try { frame?.contentWindow?.focus?.(); } catch {} }
+    // Az oldal tudja, interaktív-e: csak akkor görgethető a görgővel (web-bridge.js lockWheel – Safariban a nem interaktív
+    // iframe a `pointer-events: none` ellenére is megkapta a görgőt, és görgetett).
+    watch(liveActive, (now, before) => {
+      if (before) webFrames.send(before, "interactive", {on: false});
+      if (now) webFrames.send(now, "interactive", {on: true});
+    }, {flush: "sync"});
     // Interaktív csak kijelölt doboz lehet: ha a kijelölés máshová kerül (billentyű, távoli változás, menü), az oldal elengedi
     // az egeret – különben egy már nem kijelölt oldal kapná a görgőt és a jobb klikket (a böngésző saját menüjét).
     watch(() => liveActive.value && !selectedLive(liveActive.value), away => { if (away) leaveLive(); }, {flush: "sync"});
     function leaveLive() {
       if (!liveActive.value) return;
       liveActive.value = null;
-      if (document.activeElement?.closest?.(".web-live")) document.activeElement.blur();
+      releaseLiveFocus();
+    }
+    // A billentyűzet visszakerül a szerkesztőhöz, ha egy élő oldalnál maradt. Safariban az iframe `blur()`-ja az oldal
+    // dokumentumából nem veszi ki a fókuszt, és a vászonra (nem fókuszálható elemre) kattintás sem: a billentyűk (Delete,
+    // Ctrl+Z, Esc) a régi oldalhoz mentek. A szülő ablak `focus()`-a visszaveszi.
+    // Nem `blur()`: Safariban az iframe elengedése az egész ablakról leveszi a fókuszt (a következő kattintások is
+    // elvesznek) – helyette a vászon eleme kapja (programból fókuszálható, `tabindex=-1`; app.css: keret nélkül).
+    function releaseLiveFocus() {
+      const focused = document.activeElement;
+      if (!focused?.closest?.(".web-live")) return;
+      const host = mount.querySelector(".editor-canvas");
+      if (!host) return;
+      if (!host.hasAttribute("tabindex")) host.tabIndex = -1;
+      host.focus({preventScroll: true});
     }
     // Nyugalmi megállítás: fut az interaktív és a kijelölt élő ablak, a többi áll. A kijelölt csak a vászon görgetése
     // (pásztázás, nagyítás: `liveViewMoving`) és az objektumok mozgatása alatt áll: a dobozra nyomástól felengedésig
@@ -7513,6 +7551,8 @@ createApp({
       window.addEventListener("pointerdown", event => {
         const target = event.target;
         if (event.button === 0 && !event.ctrlKey && target?.closest?.("[data-node]") && !target.closest(".web-live-bars, .web-live.active")) liveObjectPress.value = true;
+        // Kattintás az interaktív oldalon kívül: a fókusz sem maradhat egy élő oldalban (Safari, releaseLiveFocus).
+        if (!target?.closest?.(".web-live.active")) releaseLiveFocus();
       }, {capture: true, passive: true});
       for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, () => { liveObjectPress.value = false; }, {capture: true, passive: true});
     }
@@ -7922,6 +7962,8 @@ createApp({
         anchors: id => liveAnchors.get(id) ?? null,
         localView: id => { const view = localViews.get(id); return view ? {path: view.path, scroll: view.scroll, anchors: view.anchors} : null; },
         scroll: id => liveScroll.get(id) ?? null,
+        // Az oldal görgetése a hídon át (mint a saját görgetősáv húzása): a próbák így állítanak be görgetett állapotot.
+        scrollTo: (id, y) => webFrames.send(id, "scroll", {to: [0, Math.max(0, Math.round(y))]}),
         selected: () => selected.value?.kind === "node" ? selected.value.id : null,
         picked: () => livePicked.value,
         cable: () => preview.value?.edge ? {target: {...preview.value.edge.target}, alt: alt.value, active: liveActive.value, picking: pickingNode} : null,
@@ -8151,7 +8193,7 @@ createApp({
           // A jelenlévők és a csevegés gombja egy csoportban (a keretes témáknál egy keretben); a csevegés gombját a
           // chat.js teszi a `chat-slot` helyre.
           h("div", {class: "participants", "aria-label": "Jelenlévők"}, [
-            ...(!online.value && problem.value ? [h("span", {key: "lost", class: "connection-lost", role: "status"}, "Kapcsolat megszakadt")] : peers.value.filter(p => !p.mine).map((p, index) =>
+            ...(!online.value && problem.value ? [h("span", {key: "lost", class: "connection-lost", role: "status"}, "Kapcsolat megszakadt")] : [...peers.value.filter(p => !p.mine).map((p, index) =>
               // A jelenlévők gombok (a saját gomb nem látszik). A név és az avatar a felhasználó színével látszik; aki nem
               // nézi a lapot, annak a gombja szürke. Az egér fölötte: felugró ablak a helyével és a szürkeség okával (peer-popup.js).
               h("button", {key: (p.id ?? index) + ":" + (pingFlashes.value.get(p.id) ?? 0), type: "button",
@@ -8163,7 +8205,16 @@ createApp({
                 onClick: () => chat?.open(p.mine ? undefined : p.name)},
                 [p.avatar ? h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
                   [h("use", {href: "/icons/avatar-" + p.avatar + ".svg#a"})]) : null,
-                  h("span", {class: "participant-name"}, p.name)]))),
+                  h("span", {class: "participant-name"}, p.name)])),
+              // A projekt többi jelenlévője (nincs ezen a lapon): mindig szürke; kattintásra a csevegés nyílik a nevével.
+              ...(online.value ? elsewherePeople.value : []).map(p => h("button", {key: "elsewhere:" + p.name, type: "button",
+                class: "button tool-button participant elsewhere", "aria-label": p.name + " · nincs ezen a lapon",
+                "data-peer-info": JSON.stringify({places: p.places, away: "Szürke: nincs ezen a lapon" + (p.places.some(place => place.startsWith("Oldaltérkép")) ? " – az oldaltérképen van." : ".") +
+                  (p.away ? " A fókusz sincs nála (másik ablak vagy böngészőfül van előtérben)." : "")}),
+                style: {"--peer-color": p.color}, "data-away": "", onPointerdown: event => event.stopPropagation(), onClick: () => chat?.open(p.name)},
+                [h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
+                  [h("use", {href: "/icons/avatar-" + (p.avatar || 1) + ".svg#a"})]),
+                  h("span", {class: "participant-name"}, p.name)]))]),
             chat ? h("span", {key: "chat-slot", class: "chat-slot"}) : null,
           ]),
         ]),
@@ -8179,6 +8230,13 @@ createApp({
         h(ZoomLabel),
         board.value && !board.value.nodes.length ? h("p", {class: "canvas-empty"}, readOnly ? "A lap üres." : "Új dobozhoz kattints duplán az üres vászonra.") : null,
       ]);
+    }
+
+    function fitPeople() {
+      const row = mount.querySelector(".canvas-people > .participants");
+      if (!row) return;
+      delete row.dataset.compact;
+      if (row.scrollWidth > row.clientWidth + 1) row.dataset.compact = "";
     }
 
     // Egy jelenlévő felugró adatai (peer-popup.js): ezen a lapon van (szerkeszti vagy nézi), mit fog, és miért szürke.

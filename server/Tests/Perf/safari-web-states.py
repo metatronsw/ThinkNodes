@@ -56,10 +56,15 @@ def main():
         pick(first); st = state()
         check("a kijelölt doboz ablaka betöltve és kész", st["awake"] == [first["id"]] and st["states"].get(first["id"]) == "ready", st)
         x, y = corner(first)
+        # Görgő csak interaktívan görget: kijelölve, de nem aktívan a vászon nagyít, az oldal áll (2026-12-03).
+        k0 = s.js("return __perf.view().k")
         for _ in range(3): s.js("__perf.wheel(arguments[0], arguments[1], 200); return 1", x + 40, y + 60); time.sleep(.2)
         time.sleep(1)
+        still = (s.js("return __webProbe.scroll(arguments[0])", first["id"]) or {}).get("scroll", [0, 0])[1]
+        check("kijelölt, nem aktív dobozon a görgő nem görget, a vászon nagyít", still < 2 and s.js("return __perf.view().k") != k0, still)
+        s.js("__webProbe.scrollTo(arguments[0], 600); return 1", first["id"]); time.sleep(1)
         scrolled = (s.js("return __webProbe.scroll(arguments[0])", first["id"]) or {}).get("scroll", [0, 0])[1]
-        check("a görgő a kijelölt dobozban görget", scrolled > 100, scrolled)
+        check("a saját sávval (hídon át) görgethető", scrolled > 100, scrolled)
         shot("2-aktiv-gorgetve")
         print("== 2. Felfüggesztett", flush=True)
         for n in webs[1:4]: pick(n)

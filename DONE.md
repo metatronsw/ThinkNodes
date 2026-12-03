@@ -1,3 +1,6 @@
+- 2026-12-03 · A szerkesztő jelenlévői között a projekt többi bejelentkezett jelenlévője is látszik (oldaltérkép, más lap, Chat oldal), szürkén; a felugró ablak mondja meg, hol van.
+- 2026-12-03 · A szerkesztő jelenlévő-sora és alsó eszköztára nem görget (görgetősáv nélkül): szűk helyen csak az avatarok látszanak, ami így sem fér ki, levágódik.
+- 2026-12-03 · Javítva (Safari): az aktív .web oldal elengedése után a billentyűzet-fókusz az oldalban ragadt; most a szerkesztő visszaveszi. Az Esc akkor is kilép, ha az oldal saját kezelője elnyelné, és jobb klikkre az aktív oldalon a szerkesztő helyi menüje nyílik a böngészőé helyett.
 - 2026-12-03 · Javítva: Safariban a .web oldal natív görgetősávja nem tűnt el (a `scrollbar-width: none` beragadt csúszkát hagyott, a később beszúrt rejtés a meglévő sávot nem vette le), így aktív állapotban két sáv látszott; a szerkesztő iframe-je nevet kap, és a híd már betöltéskor, csak `::-webkit-scrollbar`-ral rejti a sávot.
 - 2026-12-03 · A `--rate` alapértéke 100 ms (a szerver terhelése feleződik; a fogadó oldali simítás miatt a mozgás folyamatos marad).
 - 2026-12-03 · Javítva: a .web doboz görgetősávján a jobb klikk a böngésző saját menüjét nyitotta, és a vászon húzó állapotban maradt; most a szerkesztő menüje nyílik. A .web oldal csak kijelölve görgethető, az Esc a kijelölést is megszünteti.

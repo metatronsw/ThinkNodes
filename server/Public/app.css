@@ -545,7 +545,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .color-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
 .color-tools input[type="range"] { padding: 0; }
 
-.participants { display: flex; align-items: center; gap: 12px; min-width: 0; overflow-x: auto; }
+.participants { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; }
 .participants span { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .83rem; font-weight: 650; }
 .node.occupied { cursor: default; }
 /* Más által fogott doboz tartalma nem görgethető: a görgethető rész és a saját görgetősáv (scrollbar-drag.js) nem kap
@@ -557,10 +557,12 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 
 .quick-search { grid-template-columns: minmax(0, 1fr); position: absolute; z-index: 6; top: 0; border-top-left-radius: 0; border-top-right-radius: 0; left: 50%; transform: translateX(-50%); width: min(360px, 92%); max-height: 65%; overflow: auto; padding: 12px; }
 .editor-canvas [data-edge]:focus { outline: none; }
+/* A vászon programból kap fókuszt (editor.js releaseLiveFocus: az élő oldal elengedésekor): keret nélkül. */
+.editor-canvas:focus { outline: none; }
 .sidebar-open.active use { stroke: currentColor; stroke-width: 3; }
 .sidebar-open.active svg { filter: drop-shadow(1px 0 currentColor); }
-.canvas-controls { left: 12px; max-width: calc(100% - 76px); overflow-x: auto; scrollbar-width: none; }
-.canvas-controls::-webkit-scrollbar { display: none; }
+/* A szerkesztő eszköztárai és a jelenlévők sora sosem görget (görgetősáv nélkül): ami nem fér ki, levágódik. */
+.canvas-controls { left: 12px; max-width: calc(100% - 76px); overflow: hidden; }
 .canvas-people { position: absolute; bottom: 8px; inset-inline: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; pointer-events: none; }
 .canvas-people > :is(.participants, .canvas-creator) { background: #fffffff0; padding: 4px 7px; border-radius: 5px; }
 .canvas-people .participants { margin-inline-start: auto; max-width: 47%; pointer-events: auto; white-space: nowrap; }
@@ -569,6 +571,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* A csevegés gombja a szerkesztő jobb alsó sarkában, a jelenlévők után. */
 /* A csevegés gombja a jelenlévők csoportjában (editor.js `chat-slot`): a csoport része, mint egy jelenlévő. */
 .participants > .chat-slot { display: contents; }
+/* Szűk helyen (editor.js fitPeople) a jelenlévők gombja csak az avatart mutatja, név nélkül (avatar nélkül az első betű). */
+.participants[data-compact] .participant:has(.peer-avatar) .participant-name { display: none; }
+.participants[data-compact] .participant:not(:has(.peer-avatar)) .participant-name { max-width: 1.2em; overflow: hidden; text-overflow: clip; }
 .chat-slot > .chat-tool { flex: none; pointer-events: auto; height: var(--tool-button-size, 32px); min-height: var(--tool-button-size, 32px); padding: 4px 9px; }
 .canvas-creator { flex: none; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .83rem; font-weight: 650; }
 /* Buboréksúgó (Public/tooltip.js): a doboz helyén, a teljes szöveg görgethető (görgő és jobb oldali görgetősáv). */
@@ -1070,7 +1075,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   .site-header:has(.header-open) .header-parent { grid-area:2 / 1 / 3 / -1; }
   .site-header:has(.header-open) .header-actions { grid-area:1 / 2; }
 }
-.canvas-controls { max-width:calc(100% - 28px); overflow-x:auto; }
+.canvas-controls { max-width:calc(100% - 28px); overflow:hidden; }
 .canvas-controls > * { flex-shrink:0; }
 @media (max-width:1100px) {
   .worksheet-nav { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); }

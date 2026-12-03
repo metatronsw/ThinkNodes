@@ -10,6 +10,19 @@ struct ProjectPerson: Sendable {
     var away: Bool { !places.isEmpty && places.allSatisfy(\.away) }
 }
 
+/// A projekt egy bejelentkezett jelenlévője a szerkesztőnek (`LiveState.projectPeople`, WebSocketen `projectPeople`): aki
+/// nem ezen a lapon van (oldaltérképen, másik lapon, a Chat oldalon), az is látszik a jelenlévők között, szürkén.
+struct ProjectPersonView: Content {
+    let name: String, color: String, avatar: Int
+    /// A felugró ablak sorai (ProjectPlace.label).
+    let places: [String]
+    let away: Bool
+}
+
+extension ProjectPerson {
+    var view: ProjectPersonView { ProjectPersonView(name: name, color: color, avatar: avatar, places: places.map(\.label), away: away) }
+}
+
 /// Egy jelenlévő egy helye: egy lap (`sheet`: a projekt utáni útvonal), az oldaltérkép (`folder`: a nézett mappa) vagy a
 /// projekt Chat oldala (`chat`).
 struct ProjectPlace: Sendable {
@@ -67,6 +80,8 @@ struct LiveState: Content {
     let checkpointRevision: Int?
     let checkpointChanged: Bool
     let participants: [Participant]
+    /// A projekt többi bejelentkezett jelenlévője is (bejelentkezett kérőnek): a szerkesztő a lapon kívülieket szürkén mutatja.
+    var projectPeople: [ProjectPersonView]? = nil
     var presentation: PresentationState? = nil
     /// A futó szerverfolyamat azonosítója (indításonként új): a kliens ebből látja, hogy frissítés után már az új szerver válaszol.
     var server: String = ""
@@ -239,7 +254,7 @@ final class Collaboration: @unchecked Sendable {
                 visitors[key, default: [:]][client] = Visitor(name: user?.name, color: color, avatar: avatar, away: away, folder: folder, view: view)
             }
             if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
-            if peopleKeyLocked(key) != before, let root = try? WorksheetPath([project]) { pages.publish(.chat, at: root) }
+            if peopleKeyLocked(key) != before, let root = try? WorksheetPath([project]) { pages.publish(.chat, at: root); broadcastPeopleLocked(key) }
         }
     }
 
@@ -292,6 +307,17 @@ final class Collaboration: @unchecked Sendable {
         return (users.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, guests)
     }
 
+    /// A projekt jelenlévőinek változásakor a projekt minden szobájának bejelentkezett résztvevője megkapja a teljes
+    /// listát (WebSocketen, zár alatt hívva): a szerkesztő a lapon kívülieket is mutatja.
+    private func broadcastPeopleLocked(_ key: String) {
+        struct Frame: Encodable { let projectPeople: [ProjectPersonView] }
+        guard let data = try? JSONEncoder().encode(Frame(projectPeople: peopleLocked(key).users.map(\.view))) else { return }
+        let message = String(decoding: data, as: UTF8.self), prefix = key + "/"
+        for (roomKey, room) in rooms where roomKey.hasPrefix(prefix) || roomKey == key {
+            for peer in room.peers.values where peer.name != nil { peer.socket?.send(message) }
+        }
+    }
+
     /// A Felhasználók szekció változásának jele: a nevek mellett a helyek és a fókusz is (a felugró adatok és a szürke gomb).
     private func peopleKeyLocked(_ key: String) -> String {
         let people = peopleLocked(key)
@@ -326,6 +352,7 @@ final class Collaboration: @unchecked Sendable {
             defer {
                 if peopleKeyLocked(project) != peopleBefore, let root = try? WorksheetPath([project.removingPercentEncoding ?? project]) {
                     pages.publish(.chat, at: root)
+                    broadcastPeopleLocked(project)
                 }
             }
             var board = try store.load(path, user: user, unlocks: unlocks)
@@ -507,6 +534,7 @@ final class Collaboration: @unchecked Sendable {
                                                        rect: presentation.rect)
             }
             state.server = instance
+            if user != nil { state.projectPeople = peopleLocked(project).users.map(\.view) }
             if restarting { state.restarting = true }
             rooms[path.url] = room.peers.isEmpty ? nil : room
             if room.peers.isEmpty { roomClosed(path.url) }

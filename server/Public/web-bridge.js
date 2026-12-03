@@ -27,16 +27,44 @@
   }
   if (window.name === "tn-live") hideScrollbars();
 
+  // Görgő csak interaktívan (a szerkesztő `interactive` üzenete): addig az oldal nem görget, a görgő a szerkesztőé – a hely
+  // (nézetablakban) és az elmozdulás átmegy, a vászon nagyít vagy görget. Safariban a nem interaktív iframe a csomagoló
+  // `pointer-events: none`-ja ellenére is megkapta a görgőt (a rejtett, felfüggesztett is), és görgette az oldalt.
+  // A figyelő csak zárolva él (nem passzív): interaktívan a görgetés a böngészőé, várakozás nélkül.
+  let wheelLocked = false;
+  function lockedWheel(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    send("wheel", {point: [event.clientX, event.clientY], delta: [event.deltaX, event.deltaY], mode: event.deltaMode,
+      ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey});
+  }
+  function lockWheel(lock) {
+    if (lock === wheelLocked) return;
+    wheelLocked = lock;
+    if (lock) window.addEventListener("wheel", lockedWheel, {capture: true, passive: false});
+    else window.removeEventListener("wheel", lockedWheel, {capture: true});
+  }
+  if (window.name === "tn-live") lockWheel(true);
+
   function start() {
     if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); lastMetrics = ""; queueMetrics(); return; }
     started = true;
+    lockWheel(true);   // a szerkesztő az interaktív ablaknak külön szól (`interactive`)
     // Esc: kilépés az interaktív állapotból. Delete / Backspace szerkeszthető elemen kívül (mező, szövegterület,
     // contenteditable): a kijelölt doboz törlése a szerkesztőben – egy kattintás után a fókusz már az oldalé, a billentyű
     // különben az oldalnál maradna, és a doboz nem lenne törölhető.
     const editable = element => !!element?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])");
+    // Az Esc mindig a szerkesztőé (kilépés és a kijelölés feloldása), akkor is, ha az oldal saját kezelője elnyelné:
+    // ezért a legkorábbi (capture) fázisban, az oldal kezelői előtt.
+    window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.isComposing) send("escape"); }, true);
+    // Jobb klikk: a böngésző saját menüje helyett a szerkesztő helyi menüje nyílik (a hely a nézetablakban).
+    window.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      send("contextmenu", {point: [event.clientX, event.clientY]});
+    }, true);
     window.addEventListener("keydown", event => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") { send("escape"); return; }
+      if (event.defaultPrevented || event.key === "Escape") return;
       if ((event.key === "Delete" || event.key === "Backspace") && !event.altKey && !event.metaKey && !event.repeat && !editable(document.activeElement)) {
         event.preventDefault();
         send("delete", {ctrl: event.ctrlKey});
@@ -381,6 +409,7 @@
     if (!message || message.tn !== 1 || typeof message.type !== "string") return;
     if (message.type === "hello") { start(); return; }
     if (!started) return;
+    if (message.type === "interactive") { lockWheel(message.on !== true); return; }
     if (message.type === "watch" && Array.isArray(message.selectors)) {
       watch(message.selectors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64));
       return;

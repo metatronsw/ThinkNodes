@@ -6,6 +6,9 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Jelenlét, oldaltérkép, Chat oldal, előadás lapváltása (2026-12-03)
++ Safariban valódi egérrel és billentyűzettel: aktív .web oldalból másik doboz kijelölése, Esc, üres vászonra kattintás után a billentyűk (Delete, Ctrl+Z, Esc) a szerkesztőhöz mennek, nem a régi oldalhoz; jobb klikk az aktív oldalon a szerkesztő menüjét nyitja. (WebDriverrel ellenőrizve, de ott a billentyűk mindig a felső dokumentumhoz mennek, így a beragadt fókusz géppel nem mérhető hitelesen.)
+* Jobb klikk az aktív .web oldalon mindig a szerkesztő helyi menüjét nyitja: az oldal böngészős menüje (szöveg másolása, link új lapon) nem érhető el. Ha kell, pl. Alt + jobb klikk adhatná a böngészőét.
+- A projekt többi jelenlévője (a szerkesztőben szürkén) WebSocketen frissül; WebSocket nélküli kapcsolatnál csak a következő állapotlekéréskor.
 + Safariban és két valódi géppel szemmel: a jelenlévő gombjának felugró ablaka (szerkesztő és oldaltérkép, szürke gomb magyarázata), az oldaltérkép új elrendezése (projekt gombjai felül, „⋯” a bal oldalon, Tickets / Chat gomb), a Chat oldal, és az előadás követése lapváltáskor (Chrome-ban géppel ellenőrizve).
 - Előadás lapváltáskor a követő csak akkor vált lapot, ha éppen él a kapcsolata (WebSocket); aki közben bontott, az a régi lapon marad. Az előadó az új lapon 30 mp-en belül automatikusan folytatja, ha közben más nem indított előadást.
 * A jelenlévő felugró ablaka rámutatásra és billentyűs fókuszra nyílik; érintőképernyőn nincs rámutatás, ott az adat nem látszik.

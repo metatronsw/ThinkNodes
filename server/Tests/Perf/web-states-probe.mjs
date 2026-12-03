@@ -42,10 +42,15 @@ try {
   const first = webs[0];
   await pick(first);
   check("a kijelölt doboz ablaka betöltve", (await state(A)).awake.join() === first.id);
+  // Görgő csak interaktívan görget: kijelölve, de nem aktívan a vászon nagyít, az oldal áll (2026-12-03).
+  const k0 = await A.js("__perf.view().k");
   for (let i = 0; i < 3; i++) { await io.wheel(corner(first)[0] + 40, corner(first)[1] + 60, 200); await sleep(150); }
   await sleep(800);
+  check("kijelölt, nem aktív dobozon a görgő nem görget, a vászon nagyít", (await scrollOf(A, first.id)) < 2 && (await A.js("__perf.view().k")) !== k0);
+  // Görgetett állapot a saját sáv útján (híd `scroll`), a felfüggesztés próbájához.
+  await A.js(`__webProbe.scrollTo(${JSON.stringify(first.id)}, 600); 1`); await sleep(800);
   const scrolled = await scrollOf(A, first.id);
-  check("a görgő a kijelölt dobozban görget", scrolled > 100, scrolled);
+  check("a saját sávval (hídon át) görgethető", scrolled > 100, scrolled);
   for (const n of webs.slice(1, 4)) await pick(n);
   let now = await state(A);
   check("a kijelölt + három felfüggesztett van betöltve", now.awake.length === 4 && now.awake.includes(first.id), now.awake);

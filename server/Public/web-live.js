@@ -48,6 +48,11 @@ const pair = value => Array.isArray(value) && value.length === 2 && value.every(
 const shapes = {
   ready: message => text(message.path, 2048) && text(message.title, 200),
   escape: () => true,
+  // Jobb klikk az oldalon: a hely a nézetablakban (CSS-képpont).
+  contextmenu: message => pair(message.point),
+  // Görgő a nem interaktív oldalon (a szerkesztő vásznáé): hely, elmozdulás, egység és módosítók.
+  wheel: message => pair(message.point) && pair(message.delta) && [0, 1, 2].includes(message.mode) &&
+    [message.ctrl, message.meta, message.shift].every(value => typeof value === "boolean"),
   delete: message => message.ctrl === undefined || typeof message.ctrl === "boolean",
   // Horgonyok helye a nézetablakban: legfeljebb 64, mindegyik téglalap vagy null (nem található).
   rects: message => pair(message.viewport) && pair(message.scroll) && message.rects && typeof message.rects === "object" &&
@@ -64,7 +69,7 @@ const shapes = {
         Object.entries(message.rects).every(([selector, rect]) => validSelector(selector) && (rect === null || box(rect)))))),
 };
 
-export function liveFrames({onState = () => {}, onEscape = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}} = {}) {
+export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}} = {}) {
   // azonosító → {frame, state: "loading" | "ready", path, loads, waiting: Map(type → [resolve])}
   const frames = new Map();
   const post = (entry, type, body = {}) => entry.frame.contentWindow?.postMessage({tn: 1, type, ...body}, "*");
@@ -78,6 +83,8 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onDelete = 
       if (!shapes[message.type]?.(message)) return;
       if (message.type === "ready") { entry.state = "ready"; entry.path = message.path; onState(id, entry.state, entry); }
       if (message.type === "escape") onEscape(id);
+      if (message.type === "contextmenu") onContext(id, message.point);
+      if (message.type === "wheel") onWheel(id, message);
       if (message.type === "delete") onDelete(id, message.ctrl === true);
       if (message.type === "rects") onRects(id, message);
       if (message.type === "picked") onPicked(id, message.target);
