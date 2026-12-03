@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Claude_Browser__find",
+      "mcp__Claude_Browser__preview_list"
+    ]
+  }
+}

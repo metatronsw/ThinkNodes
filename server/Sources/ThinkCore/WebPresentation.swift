@@ -225,7 +225,9 @@ package struct WebAsset: Sendable {
         // A .web belső oldal: csak a saját szerver erőforrásait éri el (nincs `https:` forrás, nincs felugró ablak).
         // A homokozó átlátszatlan originjére a 'self' nem minden böngészőben illeszkedik, ezért a kiszolgáló originje
         // név szerint is szerepel. Beágyazni csak a saját szerver lapja tudja (élő weboldal a vásznon); az
-        // `X-Frame-Options` ezért nincs, a `frame-ancestors` a mérvadó.
+        // `X-Frame-Options` ezért nincs, a `frame-ancestors` a mérvadó. Safari (18.6) a homokozós, átlátszatlan originű
+        // iframe-ben a szabálysértést jelzi, de a kérést nem tiltja (fejléccel és `<meta>`-val sem; a `<meta>` a fejléc
+        // mellett felső szinten is hatástalanná teszi): ott a .web oldal külső címet is elér (pl. Google-betűk).
         let origin = Self.origin(of: req)
         let own = origin.map { "'self' " + $0 } ?? "'self'"
         headers.replaceOrAdd(name: "Content-Security-Policy", value: """

@@ -64,6 +64,8 @@ export async function selfContained(captured, {fetcher = fetch} = {}) {
     try { const response = await fetcher(url, {credentials: "same-origin"}); if (response.ok) collect(await response.text(), url); } catch { /* kimarad */ }
   }));
   captured.inline.forEach(css => collect(css, captured.base));
+  // Más originű lapok betűi: a híd már `data:` címmel küldi (web-bridge.js foreignFonts).
+  if (typeof captured.fonts === "string" && captured.fonts) collect(captured.fonts, captured.base);
   const fonts = (await Promise.all(faces)).join("\n");
 
   // A jelölés: `src="…"` attribútumok és a stílusok `url(…)` hivatkozásai. A jelölés XML-ként sorosított, az

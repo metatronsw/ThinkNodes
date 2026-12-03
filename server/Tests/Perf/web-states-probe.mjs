@@ -38,18 +38,29 @@ try {
   const webs = JSON.parse(await A.js(`JSON.stringify([...new Set([...document.querySelectorAll('[data-node]')].map(e => e.dataset.node))].map(id => __perf.node(id)).filter(n => n && n.type === "preview"))`))
     .sort((a, b) => (b.id.length > 20) - (a.id.length > 20));   // elöl a hosszú, görgethető oldal (v1)
   const corner = n => [n.x - n.w / 2 + 14, n.y - n.h / 2 + 14];
-  const pick = async n => { await io.click(...corner(n)); await sleep(2500); if (await A.js("__webProbe.active()")) { await io.key("Escape"); await sleep(300); } };
+  // Kiválasztás: kattintás – a doboz kijelölt és interaktív lesz (az Esc és a mellékattintás a kijelölést is feloldja,
+  // 2026-12-03); ha az első kattintás csak kijelölt, a második interaktívvá teszi.
+  const pick = async n => { await io.click(...corner(n)); await sleep(2500); if (!(await A.js("__webProbe.active()"))) { await io.click(...corner(n)); await sleep(800); } };
   const first = webs[0];
   await pick(first);
   check("a kijelölt doboz ablaka betöltve", (await state(A)).awake.join() === first.id);
-  // Görgő csak interaktívan görget: kijelölve, de nem aktívan a vászon nagyít, az oldal áll (2026-12-03).
-  const k0 = await A.js("__perf.view().k");
-  for (let i = 0; i < 3; i++) { await io.wheel(corner(first)[0] + 40, corner(first)[1] + 60, 200); await sleep(150); }
+  // Görgő csak interaktívan görget: jobb klikk az oldalon (a doboz kijelölt marad, nem interaktív, a menü nyitva) után a
+  // görgő a vásznat nagyítja, az oldal áll.
+  const inside = [first.x, first.y];
+  await io.mouse("mouseMoved", ...inside); await io.mouse("mousePressed", ...inside, 2, "right"); await sleep(60);
+  await io.mouse("mouseReleased", ...inside, 0, "right"); await sleep(700);
+  const k0 = await A.js("__perf.view().k"), selectedNow = await A.js("__webProbe.selected()"), activeNow = await A.js("__webProbe.active()");
+  for (let i = 0; i < 3; i++) { await io.wheel(inside[0] + 40, inside[1] + 40, 200); await sleep(150); }
   await sleep(800);
-  check("kijelölt, nem aktív dobozon a görgő nem görget, a vászon nagyít", (await scrollOf(A, first.id)) < 2 && (await A.js("__perf.view().k")) !== k0);
+  check("kijelölt, nem aktív dobozon a görgő nem görget, a vászon nagyít", selectedNow === first.id && !activeNow && (await scrollOf(A, first.id)) < 2 && (await A.js("__perf.view().k")) !== k0,
+    {selectedNow, activeNow, scroll: await scrollOf(A, first.id)});
+  for (let i = 0; i < 3; i++) { await io.wheel(inside[0] + 40, inside[1] + 40, -200); await sleep(150); }   // vissza az eredeti nézetbe
+  await sleep(800);
+  await pick(first);
   // Görgetett állapot a saját sáv útján (híd `scroll`), a felfüggesztés próbájához.
-  await A.js(`__webProbe.scrollTo(${JSON.stringify(first.id)}, 600); 1`); await sleep(800);
-  const scrolled = await scrollOf(A, first.id);
+  await A.js(`__webProbe.scrollTo(${JSON.stringify(first.id)}, 600); 1`);
+  let scrolled = 0;
+  for (let t = 0; t < 20 && scrolled < 100; t++) { await sleep(250); scrolled = await scrollOf(A, first.id); }
   check("a saját sávval (hídon át) görgethető", scrolled > 100, scrolled);
   for (const n of webs.slice(1, 4)) await pick(n);
   let now = await state(A);
@@ -65,10 +76,23 @@ try {
   check("kép készült a kiszorult ablak látott állapotáról", !!local && Math.abs(local.scroll[1] - scrolled) < 2, local?.scroll);
   await pick(first); await sleep(1500);
   check("újra kijelölve a görgetés visszaáll", Math.abs(await scrollOf(A, first.id) - scrolled) < 2, await scrollOf(A, first.id));
-  await io.click(first.x, first.y); await sleep(1200);
   check("kattintásra interaktív", await A.js("__webProbe.active()") === first.id);
+  // Aktívan a görgő az oldalé; üres vászonra kattintva az aktív állapot azonnal megszűnik, a következő görgő már a vásznat
+  // nagyítja, az oldal áll.
+  const before = await scrollOf(A, first.id);
+  await io.wheel(first.x + 40, first.y + 40, 200); await sleep(700);
+  const activeScroll = await scrollOf(A, first.id);
+  check("aktívan a görgő az oldalt görgeti", activeScroll > before + 50, [before, activeScroll]);
+  const blank = await A.js("__perf.emptyPoint()"), k1 = await A.js("__perf.view().k");
+  await io.click(blank.x, blank.y);
+  await io.wheel(first.x + 40, first.y + 40, 200); await sleep(700);
+  check("üres vászonra kattintás után azonnal: nem aktív, a görgő nem görget, a vászon nagyít",
+    await A.js("__webProbe.active()") === null && Math.abs(await scrollOf(A, first.id) - activeScroll) < 2 && (await A.js("__perf.view().k")) !== k1,
+    {active: await A.js("__webProbe.active()"), scroll: await scrollOf(A, first.id)});
+  await io.wheel(first.x + 40, first.y + 40, -200); await sleep(800);   // vissza az eredeti nézetbe
+  await pick(first);
   await io.key("Escape"); await sleep(500);
-  check("Esc kilép az interaktív módból", await A.js("__webProbe.active()") === null);
+  check("Esc kilép az interaktív módból, és a kijelölés is megszűnik", await A.js("__webProbe.active()") === null && await A.js("__webProbe.selected()") === null);
   const empty = await A.js("__perf.emptyPoint()");
   await io.click(empty.x, empty.y); await sleep(4000);
   now = await state(A);

@@ -30,19 +30,22 @@
   // Görgő csak interaktívan (a szerkesztő `interactive` üzenete): addig az oldal nem görget, a görgő a szerkesztőé – a hely
   // (nézetablakban) és az elmozdulás átmegy, a vászon nagyít vagy görget. Safariban a nem interaktív iframe a csomagoló
   // `pointer-events: none`-ja ellenére is megkapta a görgőt (a rejtett, felfüggesztett is), és görgette az oldalt.
-  // A figyelő csak zárolva él (nem passzív): interaktívan a görgetés a böngészőé, várakozás nélkül.
+  // A figyelő végig fent van (nem passzív), csak a zár állapota vált: a Safari a menet közben fel- és levett figyelőről
+  // késve értesül (a görgetőszál addig figyelő nélkül görget), így a kilépés után az első görgetések még az oldalt vitték.
   let wheelLocked = false;
   function lockedWheel(event) {
+    if (!wheelLocked) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     send("wheel", {point: [event.clientX, event.clientY], delta: [event.deltaX, event.deltaY], mode: event.deltaMode,
       ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey});
   }
+  let wheelListening = false;
   function lockWheel(lock) {
-    if (lock === wheelLocked) return;
     wheelLocked = lock;
-    if (lock) window.addEventListener("wheel", lockedWheel, {capture: true, passive: false});
-    else window.removeEventListener("wheel", lockedWheel, {capture: true});
+    if (wheelListening) return;
+    wheelListening = true;
+    window.addEventListener("wheel", lockedWheel, {capture: true, passive: false});
   }
   if (window.name === "tn-live") lockWheel(true);
 
@@ -300,6 +303,50 @@
     }
     return clone;
   }
+  // Más originű stíluslap betűi (pl. Google Fonts) a képhez. A szerkesztő csak a saját szerver címeit tölti le, a más
+  // originű lap szövegét nem is olvashatja – a képen tartalék betű lett volna. Safari (18.6) a homokozós iframe-ben a
+  // CSP ellenére betölti ezeket (élőben a valódi betű látszik), Chrome nem (ott a letöltés itt is elbukik, a kép a
+  // tartalékkal egyezik az élővel). Csak az oldalon ténylegesen betöltött változatok (család, stílus, vastagság,
+  // karaktertartomány) jönnek, `data:` címmel; a letöltés lapéletre megmarad.
+  const fontData = new Map();   // cím → Promise<data: cím | null>
+  const fontLimits = {sheets: 16, files: 32, bytes: 8 << 20};
+  const fontKey = (family, style, weight, range) => [family.replace(/^["']|["']$/g, "").trim().toLowerCase(), (style || "normal").trim().toLowerCase(),
+    String(weight || "400").trim().toLowerCase().replace(/^normal$/, "400").replace(/^bold$/, "700"), unicodeRanges(range)];
+  // Karaktertartomány egységes alakban (`U+0-FF` és `U+0000-00FF`, `U+4??` egyezzen): kezdet–vég számpárok.
+  const unicodeRanges = range => (range || "U+0-10FFFF").split(",").map(part => {
+    const [from, to] = part.trim().replace(/^U\+/i, "").split("-");
+    const start = parseInt(from.replace(/\?/g, "0"), 16), end = to ? parseInt(to, 16) : parseInt(from.replace(/\?/g, "F"), 16);
+    return start.toString(16) + "-" + end.toString(16);
+  }).join(",");
+  const asData = blob => new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => resolve(null); reader.readAsDataURL(blob); });
+  async function foreignFonts() {
+    const used = new Set();
+    for (const face of document.fonts ?? []) if (face.status === "loaded") used.add(fontKey(face.family, face.style, face.weight, face.unicodeRange).join("|"));
+    if (!used.size) return "";
+    const sheets = [...document.styleSheets].map(sheet => sheet.href).filter(href => { try { return href && new URL(href).origin !== location.origin; } catch { return false; } });
+    const faces = [];
+    let files = 0, bytes = 0;
+    for (const href of [...new Set(sheets)].slice(0, fontLimits.sheets)) {
+      let css = "";
+      try { const response = await fetch(href, {mode: "cors", credentials: "omit"}); if (response.ok) css = await response.text(); } catch { continue; }
+      for (const [rule] of css.matchAll(/@font-face\s*\{[^}]*\}/g)) {
+        const value = name => rule.match(new RegExp("(?:^|[;{\\s])" + name + "\\s*:\\s*([^;}]*)", "i"))?.[1] ?? "";
+        if (!used.has(fontKey(value("font-family"), value("font-style"), value("font-weight"), value("unicode-range")).join("|"))) continue;
+        const source = rule.match(/url\(\s*["']?([^"')\s]+)["']?\s*\)/)?.[1];
+        if (!source || files >= fontLimits.files) continue;
+        let address;
+        try { address = new URL(source, href).href; } catch { continue; }
+        files++;
+        if (!fontData.has(address)) fontData.set(address, (async () => {
+          try { const response = await fetch(address, {mode: "cors", credentials: "omit"}); return response.ok ? await asData(await response.blob()) : null; } catch { return null; }
+        })());
+        const data = await fontData.get(address);
+        if (!data || (bytes += data.length) > fontLimits.bytes) continue;
+        faces.push(rule.replace(/src\s*:[^;}]*/i, 'src:url("' + data + '")'));
+      }
+    }
+    return faces.join("\n");
+  }
   function capture(anchors = []) {
     const began = performance.now();
     // A kért horgonyok helye a nézetablakban (a kép kísérő adataihoz).
@@ -433,7 +480,11 @@
     }
     if (message.type === "capture") {
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
-      const done = () => { try { send("captured", capture(anchors)); } catch (error) { send("captured", {error: String(error).slice(0, 200)}); } };
+      // A kép a pillanatnyi állapotról (görgetés, elrendezés); a betűk utána jönnek (első alkalommal letöltés).
+      const done = async () => {
+        try { const body = capture(anchors); body.fonts = await foreignFonts().catch(() => ""); send("captured", body); }
+        catch (error) { send("captured", {error: String(error).slice(0, 200)}); }
+      };
       // `settle` (a .web saját előnézete, rejtett ablakban): a kép a nyugalmi állapotról készül – a véges (belépő)
       // animációk és áttűnések a végállapotukra ugranak, különben a kép az animáció közepét rögzítené (más háttér,
       // elcsúszott szöveg, mint az élő oldalon). A végtelen és a görgetéshez kötött animációk maradnak. Utána két képkocka

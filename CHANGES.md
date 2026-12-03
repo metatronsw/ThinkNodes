@@ -7,8 +7,10 @@
 - **Jelenlévők:** a saját név nem látszik (a szerkesztő jobb alsó sarkában és az oldaltérkép Felhasználók listájában sem). A gomb fölé állva felugró ablak mutatja, hol van a felhasználó (lap, szerkeszti / nézi, oldaltérkép, Chat oldal), és ha a gomb szürke, miért (a lapja nincs előtérben).
 - **Kurzormegosztás:** egyetlen megjelenés (nyíl + avatar + név), alapból bekapcsolva; a választható módok (csak avatar, avatar + nyíl) és a kurzorgomb menüje megszűnt.
 - **Előadás:** ha az előadó lapot vált (fejléc-léptető vagy link), a csatlakozott követők is átlépnek, és az előadás az új lapon folytatódik. Az előadás sávja a fejléc alá került.
-- **.web doboz:** az oldal csak kijelölve görgethető (kijelöletlen doboz fölött a görgő a vásznat nagyítja); az Esc a kijelölést is megszünteti. **Javítva:** a görgetősávon a jobb klikk a böngésző menüjét nyitotta, és a vászon húzó állapotban maradt – most a szerkesztő menüje nyílik.
+- **.web doboz:** a görgő csak a kijelölt és aktív (interaktív) oldalt görgeti; üres vászonra vagy másik dobozra kattintás és Esc után azonnal nem görget, a vásznat nagyítja (kijelölt, nem aktív dobozon is). Az Esc a kijelölést is megszünteti; jobb klikk az aktív oldalon a szerkesztő helyi menüjét nyitja. **Javítva:** a görgetősávon a jobb klikk a böngésző menüjét nyitotta, és a vászon húzó állapotban maradt – most a szerkesztő menüje nyílik.
+- **Jelenlévők a szerkesztőben:** a projekt máshol (másik lapon, oldaltérképen, Chat oldalon) lévő bejelentkezett jelenlévői is látszanak, szürkén; a felugró ablak mondja meg, hol vannak. A jelenlévő-sor és az alsó eszköztár nem görget: szűk helyen csak az avatarok látszanak.
 - **Csomópont:** létrehozáskor nem nyílik meg a címke / megjegyzés írása.
+- **Javítva (Safari):** aktív .web oldal elengedése után a billentyűk az oldalnál ragadtak; a .web doboz képén más betű látszott, mint élőben (a Google Fonts-féle betűk kimaradtak).
 - **Javítva:** Safariban a .web dobozon két görgetősáv látszott (az oldal natív sávja a szerkesztő saját sávja mellett), és a jobb felső sarokban egy kis csúszka ott maradt.
 
 ## 2026-12-03 – Mozgásküldés üteme
