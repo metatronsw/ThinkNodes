@@ -9,7 +9,7 @@ Jelölés – minden tétel ezzel kezdődik:
 + Alsó gombsorok: minden témában világos / sötét módban szemmel (6 px a szélektől, a szélső gombok sarka ép); a LiquidGlass jelenlévő-sora most ugyanazt az üvegpanelt kapta, mint az eszköztár – tetszik-e.
 + Előadás gomb: a vetítővászon ikon megfelel-e (eszköztár, előadásválasztó „Felkérés…”, „Vissza az előadáshoz”).
 + Kizoomolt kijelölés: 50% alatt a fogók és a találati sávok zsugorodnak, a dobozhoz kötött vonalvég csak kijelölt vonalon fogható; jó-e a határ (50%) és kényelmes-e kötött véget áthúzni kizoomolva.
-+ Oldaltérkép Tulajdonságok menü (vászon alatt jobbra, felfelé nyílik, alul a Letöltés): szemmel, kezelőként és névtelen látogatóként, mobilon is (a 340 px-es ablak elfér-e).
++ Oldaltérkép (2026-12-03, nagy vászon nélkül): a lapkártya helyi menüjének Letöltés pontjai (SVG / ThinkNodes / Text) kezelőként és névtelen látogatóként; a bélyegkép csak az utolsó szerkesztő kilépése után frissül – két valódi géppel az éles szerveren.
 + .web oldalak új címe (`/projekt/mappa/név.web/`, a régi `/projekt/web/név/` megszűnt, átirányítás nélkül): az éles szerveren a frissítés után a webdobozok, az élő nézet, az előnézeti képek és az oldaltérkép linkjei; kívül megosztott régi `/web/` linkek nem működnek tovább.
 + Lap feltöltése (oldaltérkép, „Feltöltés” gomb vagy ráejtés): `.thnode` és csomag-zip, kezelőként; több fájl egyszerre, hibás / nem lap fájl üzenete, mobilon a gomb.
 + Lap áthelyezése (oldaltérkép): kártya áthúzása a vászon alatti lapsorra, a Mappák fájára és a fejléc útvonalára, a „Visszavonás” üzenet, a kártya helyi menüjének „Áthelyezés…” ablaka; mobilon / iPaden a húzás helyett a menü; a lapra mutató linkek és a régi cím átirányítása.
@@ -34,6 +34,12 @@ Jelölés – minden tétel ezzel kezdődik:
 + Az éles szerveren a névátállítás (Admin → Mappa- és fájlnevek ASCII-ra) a frissítés után futtatandó; előtte mentés az adatmappáról.
 - 3. lépés (2026-12-01, kész): a fájlkezelés és a feltöltés az oldaltérkép Fájlok szekciójában, a `?list` és a `?viewer=static` átirányít, a régi mappalista kódja törölve.
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
+
+# Közös szerkesztés hálózaton (mozdulatok szinkronja, 2026-12-03)
+- Helyi mérés késleltető proxyval (pl. 80 ms ± 40 ms a 8888 előtt) és két Chrome-mal: a mozdulatok érkezési közei, a doboz ugrásai és visszaugrásai (alap: 33 ms / `--rate:MS`, a fogadó interpoláció nélkül állít, revízióeltérésnél eldob).
+* Mozdulat-szinkron: a `--rate` alapértéke 100 ms legyen, és mellé kliens oldali simítás (a fogadó ~100 ms-os pufferből, időbélyeggel interpolálja a dobozok helyét) – a felhasználó kérése (2026-12-03); terv a `server/docs` alá, előtte helyi mérés késleltető proxyval. Most 50 ms, simítás nélkül.
+* Élő .web doboz több felhasználóval (2026-12-03): most minden szerkesztő a saját élő ablakát látja (a görgetés, aloldal, kattintás helyi; csak előadáskor követi a vezetőt), a többiek a képet. Lehetőségek: (1) marad helyi; (2) jelzés, ki böngészi a dobozt; (3) az aloldal és a görgetés megosztása (az előadás `webNav` csatornájával); (4) kilépéskor automatikus pillanatkép, hogy a többiek a végállapotot lássák képen; (5) kattintások / űrlap tükrözése – nem javasolt.
+* Több felhasználós próba külső szerveren: a Fedorán külön, tesztmódú példány saját porton és adatmappával (SSH, engedéllyel) – a felhasználó szerint most nem (2026-12-03).
 
 # Csevegés
 + Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
@@ -139,7 +145,8 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # HÁTTEREK ÉS MEGJELENÍTÉS
 
 - Könyvtárra bontott témák: `Public/themes/<Név>/theme.json`, mellette a téma képei és hangjai (most a képek `Public/themes/<Téma>.<név>.webp` néven a JSON mellett állnak). Utána témánkénti hang (pl. `sounds.ping`). Érinti: betöltő (Theme.swift `Themes.catalog`), editor.js `textureURL`, a témák áthelyezése, tesztek (gestures.mjs, test.sh), themes.md / séma.
-* A megtekintő (`?viewer=live`, viewer.js) nem szűnik meg, átdolgozzuk (a felhasználó döntése, 2026-12-01). A JS nélküli böngésző a szerkesztőből már ide kerül (`<noscript>` átirányítás); megbeszélendő, mit tudjon JS nélkül (a rajz, a letöltések, a leírás), és kell-e a „van JS, de a szerkesztő nem indul” esetre időzített átirányítás.
+- A megtekintő megszűnésével (2026-12-03) a lap interaktív rajza (`Rendering.swift`, `noteBase`-es ág: jegyzetek, laplinkek, `data-web-presentation`, görgetési helyzet) holt kód lett – eltávolítható; a `Tests/Perf/chrome-offline.mjs` „megtekintő” böngészője most a szerkesztőt nyitja.
+* JS nélküli böngésző: a szerkesztő `<noscript>`-je a mappa oldaltérképére visz (a megtekintő megszűnt, 2026-12-03); kell-e a „van JS, de a szerkesztő nem indul” esetre időzített átirányítás.
 
 
 # ÚJ DOBOZ SZÍNE

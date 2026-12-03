@@ -131,9 +131,9 @@ import VaporTesting
     #expect(try store.projectPicture("proj", user: admin, unlocks: []) == nil)
 }
 
-/// Kivételes szabály: ha az utolsó felhasználó is elhagyta a projektet, a gyökérmappa főlapjának várakozó bélyegképe a
-/// szünet nélkül, azonnal elkészül (és a kártyát mutató oldalak jelzést kapnak); saját projektképnél nem.
-@Test func lastLeaveMakesTheMainThumbnailAtOnce() throws {
+/// A lap bélyegképe csak akkor frissül, ha a lapon senki nincs bent: amíg a szoba foglalt, a várakozó kép nem készül el
+/// (a szünet után sem); a szoba kiürülésekor (`flushThumbnail`) azonnal elkészül, és a kártyát mutató oldalak jelzést kapnak.
+@Test func thumbnailWaitsUntilEveryoneLeft() throws {
     guard PreviewRaster.available else { return }
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-leave-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
@@ -146,22 +146,24 @@ import VaporTesting
     let first = store.thumbnailStamp(path)
     let notified = Locked<[String]>([])
     store.thumbnailMade = { path in notified.withLock { $0.append(path.url) } }
+    let occupied = Locked(true)
+    store.sheetOccupied = { _ in occupied.withLock { $0 } }
     Thread.sleep(forTimeInterval: 1.1)
     sheet.nodes.append(Idea(id: "uj", text: "Új doboz", position: Point(x: 300, y: 200)))
     sheet = try store.update(path, worksheet: sheet, user: admin)
-    store.scheduleThumbnail(path, after: 600)
-    store.flushProjectThumbnail("proj")
+    // Bent ülő felhasználó mellett a szünet lejárta sem frissít; a lekérés is a régi képet adja.
+    store.scheduleThumbnail(path, after: 0.05)
+    Thread.sleep(forTimeInterval: 0.5)
+    _ = try store.thumbnail(path, user: admin)
+    #expect(store.thumbnailStamp(path) == first)
+    #expect(notified.withLock { $0 }.isEmpty)
+    // Az utolsó is kilépett: azonnal elkészül.
+    occupied.withLock { $0 = false }
+    store.flushThumbnail(path.url)
     #expect(store.thumbnailStamp(path) > first)
     #expect(notified.withLock { $0 } == [path.url])
-    // Saját projektképnél a szabály nem él: a kép a szünet után készül.
-    try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="10"><rect width="16" height="10" fill="#3366cc"/></svg>"##.utf8)
-        .write(to: root.appendingPathComponent("proj/kep.svg"))
-    try store.setProjectPicture("proj", file: "kep.svg", user: admin, unlocks: [])
-    Thread.sleep(forTimeInterval: 1.1)
-    sheet.nodes.append(Idea(id: "masik", text: "Másik", position: Point(x: 0, y: 300)))
-    sheet = try store.update(path, worksheet: sheet, user: admin)
+    // Nincs várakozó kép: a kiürülés nem rajzol újra.
     let second = store.thumbnailStamp(path)
-    store.scheduleThumbnail(path, after: 600)
-    store.flushProjectThumbnail("proj")
+    store.flushThumbnail(path.url)
     #expect(store.thumbnailStamp(path) == second)
 }

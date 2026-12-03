@@ -1,0 +1,144 @@
+# .web doboz: passzív / aktív / felfüggesztett állapot, gyors képkészítés – terv
+
+2026-12-03. Előzmény: `web-elo-ablak-plan.md`. Megvalósítás előtt a `PERF.md` élő ablakos sorait el kell olvasni.
+
+## Cél
+
+- Görgetés vagy átméretezés után nem lehet látható különbség az élő és a nem élő állapot között.
+- Kliensenként egy **aktív** .web doboz van: fut az animáció, a gombjai kattinthatók.
+- A váltások legyenek gyorsak, villanás nélkül.
+- A szerkesztő szála egyik állapotban se akadjon.
+
+## A mai működés röviden
+
+| Név | Mi ez | Ki látja | Feltöltés | Hol használjuk |
+|---|---|---|---|---|
+| Élő ablak | Homokozós iframe és híd (`web-bridge.js`). Csak a kijelölt és az interaktív doboz kapja meg. | Csak az adott böngésző | – | Szerkesztő vászna |
+| Alvó | Az iframe törlődik, a HTML kikerül a memóriából, a doboz képet mutat. | – | – | Szerkesztő vászna |
+| .web előnézet | A kezdőlap teteje, a legnagyobb rá mutató doboz méretében, a horgonyok helyével. Egy rejtett iframe-ben készül automatikusan. | Mindenki | Igen: `PUT /api/web-preview`, a szoba értesítést kap | Vászon, szerveroldali bélyegképek, SVG-export, horgonyos vonalak alvó dobozon |
+| Pillanatkép | A doboz látott állapota (görgetés, aloldal). Kézzel, gombbal készül, a lappal mentődik (`webSnapshot`). | Mindenki | Igen | Mint az előnézet, és meg is előzi |
+| Helyi kép (2026-12-03) | Elalváskor készül, ha a doboz görgetve van vagy aloldalon áll. | Csak az adott böngésző, újratöltésig | Nem | Szerkesztő vászna |
+
+A kép a vásznon ebben a sorrendben dől el: helyi kép → Pillanatkép → .web előnézet.
+
+## Kérdések és válaszok
+
+### Mennyi memóriát foglal egy ilyen oldal?
+
+Mérés, Chrome, a `web-live` lap, 2026-12-03:
+- Iframe nélkül a lapfolyamat 448 MB, három élő ablakkal 520 MB, vagyis 72 MB-tal több. A böngészőfolyamat ehhez még 26 MB-ot tesz hozzá.
+- Egy egyszerű próbaoldal így **kb. 25–30 MB**.
+- Egy valódi, nehéz oldal (nagy képek, videó, sok JS) ennek többszöröse is lehet. Ezt nem mértem, a következő mérés része.
+- Safariban nincs mérve.
+
+### Muszáj mindig ki- és betölteni?
+
+Nem. A fő gond az animáció volt, nem a memória. Egy futó animációjú oldal a szerkesztő szálát terheli, mert a homokozós oldal ugyanazon a helyen fut, mint a szerkesztő. Safariban ugyanazon a szálon fut.
+
+A megállítás (`freeze`) már most ezeket tartja vissza:
+- a képkocka-kéréseket (`requestAnimationFrame`),
+- a `setInterval` és a rövid `setTimeout` időzítőket,
+- a CSS-animációkat és -átmeneteket, valamint az `element.animate()` animációkat,
+- a videót és a hangot.
+
+Ennyi elég ahhoz, hogy az oldal a memóriában maradjon, csak álljon. Ezt nevezzük **felfüggesztett** állapotnak.
+
+Nem tartja vissza:
+- az oldalba ágyazott további iframe-ek animációit,
+- a `Worker`-ben futó munkát,
+- a hálózati kéréseket.
+
+### Hány állapot kell?
+
+Három:
+
+| Állapot | Memóriában | Animáció | Egér, gombok | Mit mutat |
+|---|---|---|---|---|
+| **Passzív** | Nem | – | Nem | Képet |
+| **Aktív** (kliensenként 1) | Igen | Fut | Igen | Az élő oldalt |
+| **Felfüggesztett** | Igen | Áll (`freeze`) | Nem (`pointer-events: none`), a kattintás a szerkesztőé | Az élő oldalt, megállítva |
+
+A felfüggesztett ablak magát mutatja, ezért **nem kell róla kép**: a görgetés, az aloldal és a méret pontosan az marad, ami volt. Ez adja a „nincs látható különbség” célt képkészítés nélkül.
+
+Átmenetek:
+- **Kijelölés:** aktív lesz. Az előző aktív felfüggesztett lesz.
+- **Kijelölés megszüntetése:** felfüggesztett lesz.
+- **A korlát túllépése** (legfeljebb N felfüggesztett, alapból 3, vagy memóriakeret): a legrégebben használt passzív lesz.
+  - Előtte a felfüggesztett ablakról kép készül, tétlen időben.
+  - Az iframe csak akkor törlődik, amikor a kép már kész. Így nincs villanás és nincs sietség.
+- **Passzív doboz kijelölése:** betöltődik, és a mentett görgetés, illetve aloldal visszaáll.
+- **Mozdulat** (pásztázás, húzás, átméretezés) alatt az aktív is áll, ahogy ma. Ilyenkor nincs ébresztés, ez a 2026-12-03-i javítás.
+- **Újratöltéskor** minden doboz passzívan indul.
+
+### Több fajta kép van? Kell mindegyik?
+
+**.web előnézet (automatikus, közös, feltöltött)**
+- Ez kell. Ezt látja mindenki, akinél a doboz nem él: például aki most nyitotta meg a lapot.
+- A szerver ebből rajzolja a bélyegképeket és az exportot, mert a szerver nem futtathat böngészőt.
+- A tárolt horgonyhelyek nélkül alvó dobozon a belső elemre kötött vonalak nem tudnának hova mutatni.
+
+**Pillanatkép (kézi, közös, feltöltött)**
+- Akkor kell, ha a lapon nem a kezdőlap teteje a kívánt kép, hanem egy görgetett rész vagy egy aloldal, például bemutatóhoz, exporthoz vagy bélyegképhez.
+- Megmaradhat, de ritkán használt eszköz.
+
+**Helyi kép (automatikus, csak az adott kliensé, nincs feltöltve)**
+- Ma kell, mert az alvó doboz kiürül.
+- A felfüggesztett állapottal csak a kiszorításkor készül, ezért ritka lesz.
+
+### Van szerverre feltöltés?
+
+Igen, kétféle: az előnézet és a Pillanatkép. A helyi kép nem megy fel.
+
+### Minden kliensnek saját képet kell készítenie átméretezéskor?
+
+Nem.
+- **Az előnézet:** átméretezéskor elavul, és egy szerkesztő kliens készíti újra. Ma ez az, amelyik 2–2,6 mp véletlen várakozás után elsőként látja elavultnak. Feltölti, a többiek értesítést kapnak és újratöltik.
+- **Javaslat:** az készítse, aki átméretezett. Nála a doboz úgyis él. Ha az élő ablak a kezdőlap tetején áll, a kép közvetlenül az élő ablakból készülhet, rejtett iframe és fix várakozások nélkül.
+- **A többi kliensnél** az új kép megérkezéséig a régi kép nyújtva látszik, ahogy ma. A saját felfüggesztett ablakuk átméretezéskor maga rendeződik át.
+
+## Miért lassú ma a képkészítés
+
+Egy kép Chrome-ban kb. 460 ms, végig a szerkesztő fő szálán:
+
+| Lépés | Idő |
+|---|---|
+| Híd | ~80 ms |
+| A DOM sorosítása: a teljes oldal minden elemének kiszámolt stílusa, nem csak a láthatóé | ~340 ms |
+| Beágyazás, raszter (SVG `foreignObject` → canvas) és webp-kódolás | ~40 ms |
+
+Az előnézet ezen felül vár:
+- a rejtett iframe betöltésére,
+- fix 1,5 mp-et,
+- előtte 2–2,6 mp késleltetést,
+- és 2,5 mp csendet.
+
+Az idő zöme tehát várakozás, nem munka.
+
+## Gyorsítás
+
+1. **Csak a látható rész sorosítása.** A doboz kivágásán kívüli elemek kimaradnak. Ez várhatóan a 340 ms nagy részét elviszi.
+2. **Beágyazott erőforrások átmeneti tára .web-enként** (betűk, képek data URL-ként), hogy ne töltődjenek le minden képnél újra.
+3. **Tétlen időben, darabolva.** `requestIdleCallback` és egy elemkeret, hogy egy kép se fogja meg egyben a szálat.
+4. **Előnézet az élő ablakból**, ha az a kezdőlap tetején áll (lásd fent).
+5. **Fix várakozások helyett jelzés.** A híd szóljon, ha az oldal betöltött, és két képkockán át nem változott.
+
+## Lépések
+
+1. **Állapotgép.** Passzív, aktív és felfüggesztett állapot az `editor.js`-ben (`allocateLive`, `liveSlots`).
+   - A felfüggesztett ablakon `pointer-events: none` és `freeze`.
+   - Korlát és LRU (`tnPerf.webSuspended: N`).
+   - A teszteket (`Tests/Editor/web-live.mjs`) át kell írni.
+2. **Kiszorítás képpel, villanás nélkül.** Kép a felfüggesztett ablakról, az iframe törlése csak utána. Ezzel a mai „helyi kép elalváskor” út ide költözik.
+3. **Gyors képkészítés:** a gyorsítás 1–3. pontja.
+4. **Előnézet** az átméretező kliensétől, az élő ablakból, jelzéssel: a gyorsítás 4–5. pontja.
+5. **Mérés** (előre jelezve, röviden):
+   - Chrome és Safari: processzorterhelés N felfüggesztett, animált ablakkal nyugalomban és pásztázás közben.
+   - Memória valódi, nehéz oldallal.
+   - A húzás indulásának késése (`chrome-dragdelay.mjs`).
+
+## Megbeszélendő
+
+- `*` A felfüggesztett ablakok száma vagy memóriakerete (javaslat: 3).
+- `*` Kijelölés = aktív? Ma az első kattintás kijelöl és interaktívvá is tesz (BUGS). A javaslat: kijelöléskor aktív, kattintható is.
+- `*` A Pillanatkép maradjon-e külön, vagy elég az előnézet és az aktív / felfüggesztett állapot.
+- `*` Safariban a felfüggesztett, animált oldal valóban nem terheli-e a szálat. A BUGS korábbi, 186%-os mérése a mai időzítő- és médiamegállítás előtt készült, újra kell mérni.

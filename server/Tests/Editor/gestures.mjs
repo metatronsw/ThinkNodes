@@ -329,9 +329,18 @@ await step("Revízió-értesítés húzás közben", async () => {
   model("outside").position.x = 365;
   finishPoll(Response.json({...peerState, version: "2", revision: sheet.revision}));
   await tick();
-  assert.equal(graphic("outside").props.transform, "translate(365 0)", "keep the drag preview until the GET completes");
+  // A másik kliens húzása a doboz elemén (motionShift), a rajz a modell szerinti helyen marad (a levágó elemmel együtt).
+  // (A lenti `shownAt` itt még nem érhető el.)
+  const shownAt = id => {
+    const g = graphic(id), [, x, y] = /translate\(([^ ]+) ([^)]+)\)/.exec(g.props.transform);
+    const lifted = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/.exec(String(g.closest(".world-svg")?.style.transform ?? ""));
+    return "translate(" + (+x + (lifted ? +lifted[1] : 0)) + " " + (+y + (lifted ? +lifted[2] : 0)) + ")";
+  };
+  assert.equal(graphic("outside").props.transform, "translate(340 0)");
+  assert.equal(shownAt("outside"), "translate(365 0)", "keep the drag preview until the GET completes");
   deliverWorksheet();
   await tick();
+  assert.equal(shownAt("outside"), "translate(365 0)");
   assert.equal(graphic("outside").props.transform, "translate(365 0)");
   model("outside").position.x = 340;
   sheet.revision++;

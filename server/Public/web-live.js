@@ -15,11 +15,14 @@ export const liveLimit = 3, sleepAfter = 10000, smallestSide = 160, loadLimit = 
 // képernyőn, távolsága a nézet közepétől. `leftAt`: Map(id → mikor esett ki a látható területről); ezt a függvény
 // tartja karban. Elsőbbség: az interaktív, a kijelölt, majd a nézet közepéhez legközelebbi; a látható területről kiesett,
 // még futó ablak (10 mp-ig) csak a maradék helyre fér. Eredmény: {awake: [id…], next: a legközelebbi elalvás ideje | null}.
-export function liveSlots(candidates, {active = null, selected = new Set(), running = new Set(), leftAt = new Map(), now = 0, limit = liveLimit} = {}) {
+// `selectedOnly` (alap, 2026-12-03): csak az interaktív és a kijelölt doboz kap élő ablakot, a többi a képét mutatja;
+// `false`: a látható dobozok is (a régi működés, a nem kijelöltek megállítva).
+export function liveSlots(candidates, {active = null, selected = new Set(), running = new Set(), leftAt = new Map(), now = 0, limit = liveLimit, selectedOnly = true} = {}) {
   const known = new Set(candidates.map(item => item.id));
   for (const id of [...leftAt.keys()]) if (!known.has(id)) leftAt.delete(id);
   const eligible = [];
   for (const item of candidates) {
+    if (selectedOnly && item.id !== active && !selected.has(item.id)) { leftAt.delete(item.id); continue; }
     const large = item.screenSide >= smallestSide || item.id === active;
     if (item.inView && large) { leftAt.delete(item.id); eligible.push({...item, lingering: false}); continue; }
     // Kiesett (vagy túl kicsi lett): ha eddig futott, még 10 mp-ig megtartja az állapotát.

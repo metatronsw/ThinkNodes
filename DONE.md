@@ -1,3 +1,13 @@
+- 2026-12-03 · Javítva: más felhasználó húzása alatt a doboz félig vagy egyáltalán nem látszott (a doboz levágó eleme a régi helyén maradt, csak a rajz tolódott el); a távoli eltolás most a doboz elemén van, mint a saját húzásnál (újrarétegezés nélkül).
+- 2026-12-03 · Javítva: interaktív .web dobozon a belső elemre kötött vonalak eltűntek (az oldal mindent eltakart); a doboz vonalai most az oldal fölé is kirajzolódnak.
+- 2026-12-03 · Javítva: alvó .web doboz húzásakor a görgetősáv a vásznon maradt (húzás alatt a doboz felébredt); húzás / átméretezés közben nincs ébresztés.
+- 2026-12-03 · Javítva: elalváskor a .web doboz a lap tetejére ugrott; most a görgetett / aloldali állapotról helyi kép készül, és ébredéskor a görgetés, aloldal visszaáll.
+- 2026-12-03 · Élő .web ablakot csak a kijelölt és az interaktív doboz kap (próbaképp, `tnPerf.webAll: true`: a régi működés); a `--rate` alapértéke 33 helyett 50 ms.
+- 2026-12-03 · Javítva: alvó (képet mutató) .web dobozon a később behúzott horgonyos vonalak a doboz szélére estek, egybe a doboz többi vonalával (eltűntnek látszottak); a .web előnézete most akkor is újra elkészül, ha a lap egy horgonyának nincs tárolt helye.
+- 2026-12-03 · A megtekintő mód megszűnt (viewer.js, view-frame.css, web-preview-refresh.js, a `/view-frame` út törölve); a `?viewer=…` címek a szerkesztőbe irányítanak.
+- 2026-12-03 · Oldaltérkép: nagy vászon nélkül, csak a lapok bélyegképei; a kártya a szerkesztőt nyitja, a helyi menüben Letöltés: SVG / ThinkNodes / Text.
+- 2026-12-03 · A lap bélyegképe csak akkor frissül, ha a lapon senki nincs bent; az utolsó kilépésekor azonnal elkészül.
+- 2026-12-03 · Javítva: a bélyegkép időbélyege csak a világos változatot követte, így sötét módban az áthelyezett / szerkesztett lap képe üres (várakozó) maradhatott.
 - 2026-12-02 · Javítva: a kijelölt élő .web doboz nem volt törölhető – egy kattintás után a fókusz az oldalé, a Delete / Backspace oda ment; a híd most (szerkeszthető mezőn kívül) a szerkesztőnek továbbítja, és a doboz törlődik.
 - 2026-12-02 · A fej nélküli Chromium (kikapcsolt szerveroldali .web-előnézet) törölve: kód, `THINKNODES_CHROMIUM*` változók, `install.sh` csomag és `daemon.sh` beállítás; a szerver semmilyen böngészőt nem futtat.
 - 2026-12-02 · A lap rajzának frissesség-ellenőrzése (minden lapkártya-bélyegkép kérésekor) a .web képének forrását nem keresi újra (memóriában, a .web mappa és szülője változásáig); kérésenként legfeljebb 8 .web-kép kicsinyítése.

@@ -159,14 +159,8 @@ import VaporTesting
         #expect(freshGuest.body.string.contains("href=\"/live-project\""))
         #expect(freshMember.body.string.contains("href=\"/live-project\""))
 
-        // A régi, élő lapoldal (`?viewer=live`; a lap címe magában a szerkesztőt nyitja).
-        let childPage = try await get(browser, "/" + child.url + "?viewer=live")
-        let html = childPage.body.string
-        #expect(!html.contains("<h2>További munkalapok</h2>"))
-        #expect(!html.contains("<h2>Mappa tartalma</h2>"))
-        #expect(!html.contains("<h2>Külső hivatkozások</h2>"))
-        #expect(html.contains("viewer-edit-slot"))
-        let projectPage = try await get(browser, "/" + project.url + "?viewer=live")
+        // A mappa oldaltérképe az almappa lapjának mentésére ébred.
+        let projectPage = try await get(browser, "/" + project.folderURL)
         let projectWatch = try watchURL(projectPage)
         async let projectEvent = get(browser, projectWatch)
         var changed = try store.load(child, user: admin)

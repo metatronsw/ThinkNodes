@@ -196,7 +196,6 @@ import VaporTesting
         let parent = try await get(browser, "/" + path)
         // A mappa címe az oldaltérkép: a fában az almappa és a lapja.
         #expect(parent.body.string.contains("data-sitemap-tree") && parent.body.string.contains("<summary><a href=\"/" + path + "/terv\">"))
-        #expect(try await get(browser, "/" + path + "?viewer=live").body.string.contains("Létrehozó: shared"))
         #expect(try await browser.sendRequest(.POST, childURL, headers: headers).status == .conflict)
         for cookie in [editor.cookie, admin.cookie, shared.cookie] {
             let home = try await get(browser, "/", headers: ["Cookie": cookie])
@@ -214,23 +213,17 @@ import VaporTesting
         #expect(managed.contains("data-editor-manager") && managed.contains("· shared\""))
         #expect(!(try await get(browser, "/\(path)", headers: ["Cookie": admin.cookie]).body.string.contains("data-editor-manager")))
 
-        // A mappa oldaltérképe: jobb oldalon a főlap megtekintő módban (kép a szervertől; szkript nélkül a megtekintő keret).
+        // A mappa oldaltérképe: csak a lapok bélyegképei (a nagy megtekintő vászon megszűnt, 2026-12-03); a letöltések a
+        // kártya helyi menüjében (cards.js).
         let map = try await get(browser, "/\(path)")
         #expect(map.status == .ok)
         #expect(map.body.string.contains("/sitemap.js") && !map.body.string.contains("/viewer.js"))
-        #expect(map.body.string.contains(#"class="sitemap-frame panel""#) && map.body.string.contains("<noscript><iframe class=\"sitemap-iframe\""))
-        // A megtekintő keret állandó 16 : 10-es (szerkesztés közben sem ugrál).
-        #expect(map.body.string.contains(#"<svg class="sitemap-sizer" aria-hidden="true" viewBox="0 0 16 10"></svg>"#))
-        #expect(map.body.string.contains("data-view-src=\"/api/preview/") && !map.body.string.contains("data-node="))
-        #expect(map.body.string.contains("<strong>A munkalap bevezetője</strong>") && map.body.string.contains("sitemap-downloads"))
-        // A letöltések a vászon alatti Tulajdonságok menüben; névtelen látogatónak a lap műveletei nélkül.
-        let properties = try #require(map.body.string.range(of: "class=\"file-actions sheet-properties\""))
-        #expect(map.body.string[properties.lowerBound...].contains("/export/svg/") && !map.body.string.contains("sheet-properties-actions"))
-        #expect(map.body.string.range(of: "sitemap-view-foot")!.lowerBound < properties.lowerBound)
+        #expect(!map.body.string.contains("sitemap-frame") && !map.body.string.contains("/view-frame/") && !map.body.string.contains("data-view-src"))
+        #expect(map.body.string.contains("/api/thumbnail/\(path)"))
         // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
         #expect(map.body.string.contains("files-all") && !map.body.string.contains("settings-open") && !map.body.string.contains("upload-open"))
-        // A régi, statikus lapoldal (`?viewer=static`) megszűnt: a mappa címén az oldaltérkép,
-        // a lap kifejezett címén a szerkesztő.
+        // A régi lapoldalak (`?viewer=static` / `live`) megszűntek: a mappa címén az oldaltérkép, a lap kifejezett címén a
+        // szerkesztő.
         let still = try await get(browser, "/\(path)?viewer=static")
         #expect(still.status == .ok && still.body.string.contains("id=\"sitemap\""))
         let stillSheet = try await get(browser, "/\(path)/\(path.split(separator: "/").last!)?viewer=static")
@@ -245,28 +238,8 @@ import VaporTesting
         #expect(try await get(browser, "/api/box-svg/\(path)?id=elso", headers: ["If-None-Match": pieceTag]).status == .notModified)
         #expect(try await get(browser, "/api/box-svg/\(path)?id=nincs-ilyen").status == .notFound)
 
-        // A régi, élő megtekintő: `?viewer=live`.
-        let page = try await get(browser, "/\(path)?viewer=live")
-        #expect(page.status == .ok)
-        #expect(page.body.string.contains("<svg"))
-        #expect(page.body.string.contains("Első &lt;ötlet&gt;"))
-        #expect(page.body.string.contains("<strong>A munkalap bevezetője</strong>"))
-        #expect(page.body.string.contains("/viewer.js"))
-        #expect(page.body.string.contains(#"class="button header-button brand" href="/""#))
-        #expect(page.body.string.contains("</span>mégnincsilyen</h1>"))
-        #expect(page.body.string.contains(#"title="Szülőmappa" href="/gondolatok""#))
-        #expect(!page.body.string.contains("main-worksheet-indicator"))
-        #expect(page.body.string.contains("/icons.svg#download"))
-        #expect(!page.body.string.contains("worksheet-grid"))
-        #expect(page.body.string.contains("canvas-background"))
-        #expect(page.body.string.contains("viewer-downloads"))
-        let html = page.body.string
-        let fullscreen = try #require(html.range(of: #"class="button fullscreen""#))
-        let meta = try #require(html.range(of: #"class="viewer-meta""#))
-        let roster = try #require(html.range(of: #"aria-label="Jelenlévők""#))
-        let notes = try #require(html.range(of: "data-viewer-notes"))
-        // The roster sits inside the canvas frame (lower right); the credits row follows the worksheet text.
-        #expect(fullscreen.lowerBound < roster.lowerBound && roster.lowerBound < notes.lowerBound && notes.lowerBound < meta.lowerBound)
+        let live = try await get(browser, "/\(path)/\(path.split(separator: "/").last!)?viewer=live")
+        #expect(live.status == .seeOther && live.headers.first(name: .location)?.hasPrefix("/edit/") == true)
 
         let svg = try await get(browser, "/export/svg/\(path)")
         #expect(svg.status == .ok)

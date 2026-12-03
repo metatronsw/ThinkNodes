@@ -16,7 +16,6 @@ export async function moveSheet(path, folder, {csrf, title, undo = true} = {}) {
       body: JSON.stringify({scope: "sheet", action: "move", value: folder})});
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(result.reason || "Az áthelyezés nem sikerült.");
-    followShownSheet(path, result.path);
     if (!(await refreshPage())) location.reload();
     const where = folderTitle(result.folder || folder);
     if (undo) notice("Áthelyezve ide: " + where, () => moveSheet(result.path, from, {csrf, title, undo: false}));
@@ -53,20 +52,6 @@ async function documentAction(path, body, csrf) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(result.reason || "A művelet nem sikerült.");
   return result;
-}
-
-// Az oldaltérkép megtekintője (`?sheet=`) az áthelyezett lapot mutatta: a cím az új helyére mutasson, ha az az oldal
-// mappájában vagy alatta van; különben a mappa főlapja jön.
-function followShownSheet(oldPath, newPath) {
-  const url = new URL(location.href);
-  const page = url.pathname.slice(1).replace(/\/$/, "");
-  const shown = url.searchParams.get("sheet");
-  if (!shown || !newPath) return;
-  const oldRelative = oldPath.startsWith(page + "/") ? decode(oldPath.slice(page.length + 1)).join("/") : null;
-  if (oldRelative !== shown) return;
-  if (newPath.startsWith(page + "/")) url.searchParams.set("sheet", decode(newPath.slice(page.length + 1)).join("/"));
-  else url.searchParams.delete("sheet");
-  history.replaceState(history.state, "", url.pathname + url.search);
 }
 
 // A mappa megjelenített neve: az oldalon (fa, útvonal) talált név, hiányában a fizikai név.

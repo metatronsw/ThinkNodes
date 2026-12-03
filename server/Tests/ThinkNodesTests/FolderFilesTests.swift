@@ -91,21 +91,18 @@ import VaporTesting
         let plainList = try await get(browser, "/proj/fajlok?list")
         #expect(plainList.headers.first(name: .location) == "/proj/fajlok#sitemap-tree")
         let listed = try await get(browser, "/proj/Masik?list")
-        #expect(listed.headers.first(name: .location) == "/proj?sheet=Masik#sitemap-tree")
+        #expect(listed.headers.first(name: .location) == "/proj#sitemap-tree")
         let viewer = try await get(browser, "/proj")
         #expect(viewer.body.string.contains("id=\"sitemap\"") && !viewer.body.string.contains("?list"))
         // A főlap jele ⦿ (a többi lapé •), felirat nélkül.
         #expect(viewer.body.string.contains("⦿") && !viewer.body.string.contains("(főlap)"))
         // A fa: a mappa lapjai kártyán (a lap címe a szerkesztőt nyitja), az almappa a saját oldaltérképére mutat, a más
         // mappában lévő fájl mellett az útvonala áll.
-        // A nem kijelölt lap kártyája a megtekintésére visz (`?sheet=`), a kijelölté (itt a főlapé) a lap címére (szerkesztő).
-        #expect(viewer.body.string.contains("data-path=\"proj/Masik\"") && viewer.body.string.contains("href=\"/proj?sheet=Masik\""))
-        #expect(viewer.body.string.contains("data-path=\"proj/proj\"") && viewer.body.string.contains("aria-current=\"true\" href=\"/proj/proj\""))
-        #expect(!viewer.body.string.contains("megtekintés"))
-        // Az almappa lapja is kijelölhető az útvonalával; a fájlok között fölül a mutatott lap mappája.
-        #expect(viewer.body.string.contains("href=\"/proj?sheet=al%2Fal\""))
-        let deep = try await get(browser, "/proj?sheet=al%2Fal")
-        #expect(deep.body.string.contains("src=\"/view-frame/proj/al/al\"") && deep.body.string.contains("aria-current=\"true\" href=\"/proj/al/al\""))
+        // Minden lap kártyája a lap címére (szerkesztő) visz; a nagy megtekintő vászon megszűnt (2026-12-03).
+        #expect(viewer.body.string.contains("data-path=\"proj/Masik\"") && viewer.body.string.contains("href=\"/proj/Masik\""))
+        #expect(viewer.body.string.contains("data-path=\"proj/proj\"") && viewer.body.string.contains("href=\"/proj/proj\""))
+        #expect(viewer.body.string.contains("href=\"/proj/al/al\""))
+        #expect(!viewer.body.string.contains("/view-frame/") && !viewer.body.string.contains("sitemap-view") && !viewer.body.string.contains("?sheet="))
         #expect(viewer.body.string.contains("<summary><a href=\"/proj/al\">"))
         // A projekt összes fájlja külön oldalon (`/proj/files`, a Files gomb): mappánként, egymás alatt; az oldaltérképen a fájlok
         // a mappájuk alatt (a fában a lapok után).
@@ -113,19 +110,12 @@ import VaporTesting
         let filesPage = try await get(browser, "/proj/files").body.string
         #expect(filesPage.contains("href=\"/proj/fajlok/jegyzet.txt\"") && filesPage.contains("<a href=\"/proj/fajlok\">"))
         #expect(filesPage.contains("class=\"site-header\""))
-        // A megtekintő keret szkript nélkül: a mappa főlapja; `?sheet=`: a megnevezett lap.
-        #expect(viewer.body.string.contains("<noscript><iframe class=\"sitemap-iframe\" title=\"proj\" src=\"/view-frame/proj/proj\""))
-        let other = try await get(browser, "/proj?sheet=Masik")
-        #expect(other.body.string.contains("src=\"/view-frame/proj/Masik\""))
-        // A lap kifejezett címe a szerkesztőt nyitja; a régi statikus lapoldal (`?viewer=static`) is oda irányít.
+        // A lap kifejezett címe a szerkesztőt nyitja; a megszűnt megtekintő címe (`?viewer=…`) is oda irányít, a kapcsoló nélkül.
         let direct = try await get(browser, "/proj/Masik")
         #expect(direct.status == .seeOther && direct.headers.first(name: .location) == "/edit/proj/Masik")
         let legacy = try await get(browser, "/proj/Masik?viewer=static")
-        #expect(legacy.headers.first(name: .location) == "/edit/proj/Masik?viewer=static")
-        // A keret dokumentuma: a lap képe és a következő (visszatartott) kérés címe; a kép változatlan lapnál 304.
-        let frame = try await get(browser, "/view-frame/proj/Masik")
-        #expect(frame.status == .ok && frame.body.string.contains("http-equiv=\"refresh\"") && frame.body.string.contains("/view-frame/proj/Masik?v="))
-        #expect(frame.headers.first(name: "Content-Security-Policy")?.contains("frame-ancestors 'self'") == true)
+        #expect(legacy.headers.first(name: .location) == "/edit/proj/Masik")
+        // A lap képe változatlan lapnál 304.
         let picture = try await get(browser, "/api/preview/proj/Masik")
         let tag = try #require(picture.headers.first(name: .eTag))
         #expect(try await get(browser, "/api/preview/proj/Masik", headers: ["If-None-Match": tag]).status == .notModified)
@@ -295,9 +285,9 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        // A mappa címe a főlap kifejezett címére irányít (a régi élő megtekintő és a szerkesztő is).
-        let folder = try await browser.sendRequest(.GET, "/proj?viewer=live")
-        #expect(folder.status == .seeOther && folder.headers.first(name: .location) == "/proj/proj?viewer=live")
+        // A megszűnt megtekintő címe (`?viewer=live`) a lap szerkesztőjébe visz, a kapcsoló nélkül.
+        let viewer = try await browser.sendRequest(.GET, "/proj/proj?viewer=live")
+        #expect(viewer.status == .seeOther && viewer.headers.first(name: .location) == "/edit/proj/proj")
         // A megszűnt megjegyzésoldal (`?note=`) címe a lap szerkesztőjébe visz.
         let note = try await browser.sendRequest(.GET, "/proj/proj?note=x")
         #expect(note.status == .seeOther && note.headers.first(name: .location)?.hasPrefix("/edit/proj/proj") == true)
@@ -305,8 +295,8 @@ import VaporTesting
         #expect(editorRedirect.headers.first(name: .location) == "/edit/proj/proj")
         let page = try await get(browser, "/edit/proj")
         #expect(page.body.string.contains("data-path=\"proj/proj\""))
-        // JavaScript nélkül a szerkesztő a lap megtekintőjére ugrik (`<noscript>` + meta refresh a fejben).
-        #expect(page.body.string.contains(#"<noscript><meta http-equiv="refresh" content="0; url=/proj/proj?viewer=live"></noscript>"#))
+        // JavaScript nélkül a szerkesztő a mappa oldaltérképére ugrik (`<noscript>` + meta refresh a fejben).
+        #expect(page.body.string.contains(#"<noscript><meta http-equiv="refresh" content="0; url=/proj"></noscript>"#))
         let session = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
 
         // A régi főlap szerkesztője betöltötte a lapot, közben a Masik lett a főlap.
@@ -506,11 +496,11 @@ import VaporTesting
         }
         #expect(taken.headers.first(name: .location) == "/proj?files=taken#sitemap-tree")
 
-        // A régi, statikus lapoldal a szerkesztőre irányít; a régi élő megtekintő marad.
-        let legacy = try await get(browser, "/proj/proj?viewer=static", headers: ["Cookie": session.cookie])
-        #expect(legacy.headers.first(name: .location)?.hasPrefix("/edit/proj/proj") == true)
-        let live = try await get(browser, "/proj/proj?viewer=live", headers: ["Cookie": session.cookie])
-        #expect(live.status == .ok)
+        // A régi lapoldalak (statikus és élő megtekintő) a szerkesztőre irányítanak.
+        for mode in ["static", "live"] {
+            let legacy = try await get(browser, "/proj/proj?viewer=\(mode)", headers: ["Cookie": session.cookie])
+            #expect(legacy.headers.first(name: .location) == "/edit/proj/proj")
+        }
     }
 }
 
@@ -545,9 +535,7 @@ import VaporTesting
         #expect(sheet.headers.first(name: .location) == "/edit/proj/masodik_lap")
         let empty = try await post("/api/create-form/proj", Create(kind: "sheet", name: "!!!", back: "/proj", csrf: csrf))
         #expect(empty.headers.first(name: .location) == "/proj?create=error")
-        let page = try await get(browser, "/proj?sheet=masodik_lap", headers: ["Cookie": session.cookie]).body.string
-        #expect(page.contains("action=\"/api/sheet-form/proj/masodik_lap\"") && page.contains("Főlap beállítása"))
-        #expect(page.contains("sheet-properties-actions") && page.contains("Tulajdonságok</summary>"))
+        // A lap tulajdonságai (űrlapok) a megtekintővel együtt lekerültek az oldaltérképről (2026-12-03); az API marad.
 
         // A lap műveletei: átnevezés, főlap, lomtárba – mindegyik után vissza az oldaltérképre.
         struct SheetAction: Content { let action: String; let value: String?; let page: String; let csrf: String }
@@ -562,11 +550,12 @@ import VaporTesting
         // Rejtés és zárolás: a rejtett lap a kezelőnek továbbra is látszik (jelölve), így vissza tudja kapcsolni.
         _ = try await post("/api/create-form/proj", Create(kind: "sheet", name: "Negyedik", back: "/proj", csrf: csrf))
         _ = try await post("/api/sheet-form/proj/negyedik", SheetAction(action: "hide", value: nil, page: "proj", csrf: csrf))
-        let hidden = try await get(browser, "/proj?sheet=negyedik", headers: ["Cookie": session.cookie]).body.string
-        #expect(hidden.contains("· rejtett") && hidden.contains("Megjelenítés"))
+        let hidden = try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string
+        #expect(hidden.contains("· rejtett") && hidden.contains("data-path=\"proj/negyedik\""))
         #expect(!(try await get(browser, "/proj").body.string.contains("data-path=\"proj/negyedik\"")))
         _ = try await post("/api/sheet-form/proj/negyedik", SheetAction(action: "freeze", value: nil, page: "proj", csrf: csrf))
-        #expect(try await get(browser, "/proj?sheet=negyedik", headers: ["Cookie": session.cookie]).body.string.contains("Szerkesztés feloldása"))
+        let frozen = try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string
+        #expect(frozen.contains(#"data-path="proj/negyedik" data-title="Negyedik"  data-pinned="false" data-hidden="true" data-frozen="true""#))
 
         // Almappa: átnevezés és lomtárba a szülőmappa űrlapjával.
         _ = try await post("/api/create-form/proj", Create(kind: "folder", name: "Al", back: "/proj", csrf: csrf))

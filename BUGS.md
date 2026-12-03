@@ -5,13 +5,25 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Más felhasználó dobozmozgatása (2026-12-03)
++ Két valódi kliensen szemmel (Safariban is): a másik felhasználó által húzott doboz – sima, konténer a tartalmával, .web – végig teljesen látszik, és elengedéskor nem ugrik (Chrome-ban géppel ellenőrizve: sima doboz és .web, konténer nem).
+
 ### Oldaltérkép (2026-12-02)
+- Áthelyezett lap nyitott szerkesztője (2026-12-03): ha a lapot más áthelyezi (oldaltérkép, áthúzás), a nyitott szerkesztő a régi címen marad, értesítés nélkül. A szerkesztő kapjon jelzést (új cím, átirányítás vagy figyelmeztetés).
+* A felhasználó jelentése (2026-12-02): a fából a vászon alá (főmappába) áthúzott lap „megmaradt az alkönyvtárban is, és üres bélyegképként jelent meg”. Helyben (Chrome, valódi húzás) az áthelyezés rendben; az üres kép valószínű oka a csak világos változat szerinti bélyegkép-időbélyeg volt (sötét módban a várakozó kép címe nem változott) – javítva. Az almappa főlapjának áthelyezése után a mappa üresen megmarad (szándékos), és névütközésnél a lap sorszámot kap (`al-2`): ha a jelentés erre vonatkozott, megbeszélendő, mi legyen az üres mappával.
+- A szkript nélküli lap-űrlapok (`/api/sheet-form`: átnevezés, főlap, rejtés, zárolás, lomtárba) a megtekintővel együtt lekerültek az oldaltérképről (2026-12-03); az API megmaradt, oldal nem használja. Szkript nélkül a lap műveletei most nem érhetők el.
 - A vászon rajzának (`/api/preview`) ETag-je a lap revíziójához kötött: ha a .web közös előnézete a lap mentése nélkül változik (új weboldal-változat), a böngésző a régi képet mutathatja a következő lapmentésig vagy szerverindulásig. Javítás: a beágyazott képek ideje is kerüljön az ETag-be.
 
 ### Élő weboldal a vásznon és az új rajzoló (2026-12-01, `web-live` ág; az új rajzoló az alap)
++ Élő ablak csak a kijelölt dobozon (2026-12-03, próbaképp): szemmel – kijelöléskor a kép → élő oldal váltása (betöltési idő, villanás, a görgetés a tetején kezdődik), a vonalak helye képen és élőben, több felhasználóval.
+* Az első kattintás a kijelöletlen élő .web dobozt kijelöli és rögtön interaktívvá is teszi (a kijelölés lenyomáskor történik); interaktív állapotban az oldal minden fölött áll, a belső elemre kötött vonalak a doboz szélénél eltűnnek (Esc után visszajönnek). Megbeszélendő: csak a már kijelölt dobozra kattintás tegye interaktívvá?
+- Elalváskori helyi kép (2026-12-03): csak az ablak görgetését rögzíti, az oldalon belüli görgethető elemekét nem; a kép csak az adott böngészőben él (más felhasználó és újratöltés után a közös kép / előnézet látszik). A képkészítés a szerkesztő szálán ~460 ms (DOM-sorosítás ~340 ms, raszter ~40 ms) – lásd az alvó állapot újratervezését.
++ A belső vonalak az interaktív oldal fölött, a görgetés megtartása elalváskor és az alvó doboz húzása szemmel Safariban (géppel csak Chrome-ban ellenőrizve).
+- A `Tests/Perf/web-live-rest.mjs`, `web-live-bench.mjs`, `safari-web-live*.py` a régi (több élő ablakos) működést feltételezik: `tnPerf.webAll: true`-val futtatandók, vagy átírandók.
+- Alvó .web doboz horgonyos vonala (2026-12-03 javítás után): az előnézet újrakészítéséig (kb. 5 mp a lap megnyitása vagy a vonal behúzása után) a vonal még a doboz szélére fut; csak olvasó szerkesztő nem készít előnézetet; pillanatképes dobozon (`webSnapshot`) a pillanatkép hiányzó horgonyai a közös előnézetből jönnek (más képhez mért hely).
 * A felhasználó jelentése (2026-12-02): „beakad, vonal mögé kerül” – Chrome-ban ő húzta be a vonalat, a másik online résztvevőnél rosszul jelent meg. Nem egyértelmű, mi akad be (a doboz, az oldal animációja vagy a vonal vége) és mi kerül mi mögé; a helyi próbákon (egy résztvevő) a rétegsorrend a lap sorrendjének megfelel. Pontosítás kell, utána két résztvevős Chrome-próba.
-* A felhasználó jelentése (2026-12-02): nagyon lassú a live nézet, ha animáció van benne. Kérdés, hogy az élő webdoboz vagy a `?viewer=live` megtekintő-e, és melyik lapon; utána rövid, előre jelzett Chrome-mérés.
-- A felhasználónál Chrome konzolján nagyon sok „Applying inline style violates … style-src 'self'” üzenet (2026-12-02). Helyben nem jön elő: a szerkesztőben a .web betöltése, kattintás, Ctrl-os vonalhúzás, húzás, pillanatkép 0 üzenet, a `?viewer=live` megtekintő betöltéskor ~10 (a szerver rajzának `style` attribútumai), az oldaltérkép 0. Kell az üzenet forrása (a konzol jobb oldalán a fájl:sor) és az oldal címe.
+* A felhasználó jelentése (2026-12-02): nagyon lassú a live nézet, ha animáció van benne. A `?viewer=live` megtekintő megszűnt (2026-12-03), így az élő webdobozról lehet szó – melyik lapon; utána rövid, előre jelzett Chrome-mérés.
+- A felhasználónál Chrome konzolján nagyon sok „Applying inline style violates … style-src 'self'” üzenet (2026-12-02). Helyben nem jön elő: a szerkesztőben a .web betöltése, kattintás, Ctrl-os vonalhúzás, húzás, pillanatkép 0 üzenet, a `?viewer=live` megtekintő betöltéskor ~10 (a szerver rajzának `style` attribútumai), az oldaltérkép 0. A megtekintő 2026-12-03-án megszűnt: ha az üzenetek onnan jöttek, velük együtt eltűntek – újra figyelendő; ha maradnak, kell a forrásuk (a konzol jobb oldalán a fájl:sor) és az oldal címe.
 - Safariban a .web dobozba húzott vonal alatt kevés a képkocka, a vég bizonytalanul követ (Chrome-ban nincs ilyen; 2026-12-02): az első kör után a felhasználó szerint látványosan jobb, de még érezhetően lassú. Második kör: a kiemelő keret a szerkesztő rétegében (az oldal DOM-ja nem íródik), a vég nem ragad az elhagyott elemre. Safariban nincs mérve: a választás (`elementFromPoint`, a futó oldal elrendezése) a szerkesztő szálán fut – a mérés (Safari-profil) a gép zavartalan használatát kéri.
 - Élő weboldal megállítása (2026-12-01): nyugalomban az animált oldal Safariban továbbra is terheli a szerkesztő szálát (a `panteszt/weblap` lapon ~186% processzor mozdulat nélkül) – amíg az egér nem mozog a vászon fölött, a szerkesztő képkockái lassúak (pl. más résztvevő mozgásának követése); az elengedés utáni első képkocka ~130 ms. JS-időzítővel (`setInterval`) hajtott animációt és videót a megállítás nem érint; az oldalba ágyazott al-keretek animációit sem.
 + Az élő weboldal megállítása szemmel nézendő Safariban és Chrome-ban: zavaró-e, hogy az oldal animációja megáll, amíg az egér a vászon fölött mozog (kikapcsolható: `tnPerf.webFreeze`); interaktív módban (dupla kattintás) az oldal végig fut-e, és kilépés után nem marad-e megállítva.
@@ -23,7 +35,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * A húzás indulásának maradék ~15 ms-a (p1000) csak látható változással nyerhető vissza: a mozgó vonal ne kerüljön külön rétegbe (a felirata és a vágása megmaradna, de képkockánként festene), a fogantyúk és a sarokfogó maradjanak a helyükön. Kell-e?
 + A megtagadott foglalás utáni visszaugrás (optimista húzás) böngészőben, két résztvevővel nincs kipróbálva; a logikáját a `Tests/Editor/gestures.mjs` „Azonnali húzás a foglalás előtt” szakasza ellenőrzi (visszatartott és megtagadott foglalással).
 * Chrome-ban a .web oldal webbetűje a homokozóban nem töltődik be (CORS; a felhasználó döntése: marad CORS nélkül), Safariban igen. A pillanatkép és az előnézet viszont beágyazza a betűt, így Chrome-ban a kép betűje eltér az élő oldalétól.
-- A lapoldal élő megtekintőjében (`?viewer=live`) a horgonyos vonal a doboz széléhez fut (az exportban és a lap előnézeti képén a tárolt horgony-helyekhez).
 - Ugyanarra a .web-re mutató, eltérő méretű dobozok közös előnézeti képe a legutóbb generált méretű (egy kép van); a másik doboz vágva mutatja.
 - A pillanatkép és a generált előnézet nem kerül a ZIP-csomagba (rejtett fájlok): importálás után a szerkesztő újra elkészíti az előnézetet, a pillanatkép elvész.
 - Az új rajzolón a 2026-12-01-i mérésben rosszabb lett: a lassú / gyors nagyítás végének leghosszabb képkockája (34 → 100 ms, 33 → 50 ms) és a kijelölt csoport húzásának indulása (79 → 96 ms) a `p1000` lapon – egy futás, megismétlendő (PERF.md).
@@ -84,7 +95,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A Log gombja a fejlécből kikerült, így a szerkesztőből és a régi lapoldalról a Log közvetlenül nem érhető el (csak az oldaltérképről, a főoldali kártya jelvényéről és a címből). A főoldal élő Log-összesítője (`data-log-total`) is megszűnt; a projektkártyák jelvénye marad.
 - A régi `/api/sheet` és `/api/subworksheet` végpont megmaradt (régi kliensek, tesztek): ezek nem tisztítják a nevet. Az átnevezés (lap, mappa, projekt) sem tisztít.
 + A közösségi előnézet valódi Facebook / LinkedIn / X megosztással nincs kipróbálva (helyben nem érhetők el a lapok); élesítés után a Facebook „Sharing Debugger”-ével nézendő meg. A kép címe a kérés `Host` fejlécéből és a TLS / `X-Forwarded-Proto` alapján készül: fordított proxy mögött a proxynak ezeket tovább kell adnia.
-+ Safariban szemmel nézendő: az oldaltérkép elrendezése, a fa összecsukása, és kikapcsolt JavaScripttel a megtekintő keret – a visszatartott frissítés alatt látszik-e a kép villanás nélkül, és mutat-e a lapfül közben betöltésjelzőt (Chrome-ban géppel ellenőrizve: a kép 6 mp-nél is látszik; a betöltésjelző nincs ellenőrizve). Ha zavaró: időzített frissítés (30 mp) a terv 4. pontja szerint.
++ Safariban szemmel nézendő: az oldaltérkép elrendezése (2026-12-03 óta nagy vászon nélkül, csak bélyegképek) és a fa összecsukása.
 - Vendégként (belépés nélkül, publikus és zárt projekten) az oldaltérkép csak tesztekkel van ellenőrizve, böngészőben nem (a helyi próba tesztmódban futott, ahol mindenki admin).
 - A lap rajzának `ETag`-je a lap revíziójából, a módból és a szerver indulásából áll: ha a rajz a revízió változása nélkül változik (pl. egy fájl cseréje a mappában, amelyet a lap mutat), a böngésző a régi képet tartja a szerver újraindításáig vagy a lap következő mentéséig.
 - Az oldaltérkép változásfigyelése a mappa és a közvetlen almappák lapjaira ébred; a mélyebb szintek tartalmi változása (pl. új kép a kártyán) csak újratöltéskor látszik.
@@ -97,7 +108,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A Felhasználók szekcióban az oldaltérképet nézők szkript nélkül nem látszanak; a lapfül bezárása után (ha a kijelentkezés nem ért át) legfeljebb 45 mp-ig még látszanak. Egy vendég, aki egyszerre szerkesztőben és oldaltérképen is van, kétszer számít.
 - A projekt saját képének választója csak a projekt gyökérmappájának képeit (PNG, JPEG, GIF, SVG) kínálja, feltöltés nincs; az állapot csak „Saját kép”, a forrás neve nem tárolódik.
 - Az `editedSheetThumbnailIsMadeAfterThePause` teszt egyszer elbukott teljes tesztterhelésnél (az időzített bélyegkép 20 mp alatt sem készült el); utána négy teljes futás hibátlan – figyelendő.
-- Az élő frissítés ritkítása (3 mp csend, legfeljebb 10 mp) csak egy-egy húzással van kipróbálva, folyamatos, több perces szerkesztéssel nem; a ritkítás csak az oldaltérképen van, a többi oldal (főoldal, megtekintő) minden változásra azonnal frissül.
+- Az élő frissítés ritkítása (3 mp csend, legfeljebb 10 mp) csak egy-egy húzással van kipróbálva, folyamatos, több perces szerkesztéssel nem; a ritkítás csak az oldaltérképen van, a többi oldal (főoldal) minden változásra azonnal frissül.
 
 ### A rajzoló (2026-11-29 – 2026-12-01; a régi rajzoló 2026-12-01-én törölve, egyetlen rajzoló van)
 + A konténer szövegének újratördelődése húzás közben javítva (Chrome-ban géppel ellenőrizve); Safariban a felhasználónak szemmel kell megnéznie a `LiquidGlass` lap „Konténer” dobozán, hosszú húzással.
@@ -115,7 +126,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * Húzás közben a dobozhoz kötött vonal felirata és fogantyúi nem látszanak, a vonal a dobozok fölé kerül, a kijelölt vonal áttetsző sávja eltűnik; a mozdulat végén visszaáll (a Chrome-ban ezek képkockánként újrarétegeznének). Elfogadható-e? (Összefügg a húzás indulásának maradékával, lent.)
 - A HTML-tartalom (táblázat, fájl, hang, YouTube) még `foreignObject`-ben van a doboz SVG-jében (terv 2/4); a Safari-kerülőutak ezért megmaradtak.
 - A „ring” (forgató) dobozanimáció a Chrome-ban lépésenként a teljes lapot újrarétegezi; átírandó forgatás nélkülire, vagy saját rétegre.
-- Más felhasználó élő dobozmozgatása (`motions`) a doboz csoportjának transzformját írja át képkockánként (újrarétegezés); a saját húzás már rétegmozgatás.
 - Sorozatos kijelölésnél egyszer 416 ms-os képkocka volt a `LiquidGlass` lapon (egyszeri, ok ismeretlen).
 - A Chrome-mérőkészletben nincs forgatókönyv arra, hogy másik résztvevő kurzora mozog, miközben figyelünk (a canvasos mutató fő haszna); a `chrome-drag.mjs` mintájára két böngészővel megírandó.
 - Canvas-módban a kurzor avatarja az első megjelenéskor egy pillanattal később rajzolódik ki (az ikon betöltéséig csak a nyíl látszik).
@@ -254,11 +264,6 @@ Használati logika, érthetőség:
 * A Liquid Glass lapon 9 futó animációval Chrome ~17–21%, Safari ~25% + 5% WindowServer: ha sok, kevesebb lépés/mp vagy csak a látható animációk.
 + Firefox nincs a gépen: a CSS-animációk (offset-path a futó pöttyön) ott nincsenek kipróbálva.
 + Szemmel nézendő Chrome-ban és Safariban: a LowPerformance mód, a dobozanimációk látványa a letöltött SVG-hez mérten, a kúpos vastag vonal lüktetése.
-
-### Megtekintő (megszűnik; 2026-11-26)
-* A megtekintőben az animációk SMIL-esek (Safariban ~44–48% üresjáratban), és minden betöltéskor ~122 CSP-hiba („Applying inline style violates…”): a megtekintő átdolgozásakor javítandó (nem szűnik meg, 2026-12-01).
-- A Safaris saját görgetősáv (`attachScrollbars`) a megtekintőben nincs kipróbálva.
-* Előadás: a megtekintő oldal (nincs nagyítás) nem követ.
 
 ### Főoldali .webp előnézetek (2026-11-26)
 + A rámutatás-effekt világos módban és érintőképernyőn; Safariban, hogy a többi kártya nem villan fel; a sötét módú kiemelkedés-árnyék (Chrome-képernyőképen látszik) szemre.

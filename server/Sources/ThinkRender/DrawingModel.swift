@@ -341,8 +341,7 @@ package struct Idea: Codable, Equatable, Sendable {
     package var frame: Bool?
     /// A keret vastagsága (nil = 1,6, mint minden doboz kerete).
     package var frameWidth: Double?
-    /// Táblázatdoboz: a tartalom arányos (torzítás nélküli) nagyítással a dobozhoz igazodik (editor.js tableFitZoom,
-    /// viewer.js); a tárolt oszlopszélességek és sormagasságok nem változnak.
+    /// Táblázatdoboz: a tartalom arányos (torzítás nélküli) nagyítással a dobozhoz igazodik (editor.js tableFitZoom); a tárolt oszlopszélességek és sormagasságok nem változnak.
     package var contentFit: Bool?
     /// Papírfelület (téma `paper`) szövegszíne; nem tárolt mező, a `Worksheet.painted` tölti ki (Rendering.swift fileBox).
     package var paperInk: String? = nil

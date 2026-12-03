@@ -160,6 +160,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `contentRest` | `"html"` | `"img"`: a tartalmas dobozok (szöveg-, kód-, CSV-, táblázatfájl, grafikon) nyugalomban a szerver képét mutatják (`/api/box-svg`), élő HTML csak kijelölve / szerkesztve. Lásd „Tartalmas dobozok nyugalmi képe”. |
 | `webLive` | `true` | `false`: nincs élő weboldal a vásznon – minden .web doboz az előnézeti képet mutatja. |
 | `webLimit` | `3` | az egyszerre futó élő weboldalak száma (0–8); méréshez. |
+| `webAll` | `false` | `true`: a látható .web dobozok is élő ablakot kapnak (a 2026-12-03 előtti működés, a nem kijelöltek megállítva); alapból csak a kijelölt és az interaktív. |
 | `webFreeze` | `true` | `false`: az élő weboldalak a szerkesztő mozdulatai alatt sem állnak meg (régi). |
 | `webRest` | `true` | `false`: minden élő weboldal fut, és csak a szerkesztő mozdulatai alatt áll meg (`webFreeze`). Alapból csak a kijelölt és az interaktív ablak fut, a többi áll (animáció, képkocka-visszahívás, videó, hang); a kijelölt csak a vászon görgetése (pásztázás, kerekes nagyítás) és az objektummozgatás (lenyomás a dobozon, húzás, klónozás, méretezés) alatt áll, vonalhúzás és téglalapos kijelölés közben fut. |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-live-probe.mjs`). |

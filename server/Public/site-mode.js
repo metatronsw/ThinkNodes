@@ -18,13 +18,6 @@
       picker.title = label;
       picker.querySelector("use")?.setAttribute("href", "/icons.svg#display-" + setting);
     }
-    const viewer = document.querySelector("#worksheet-view");
-    if (viewer && viewer.dataset.siteMode !== mode) {
-      const url = new URL(location.href);
-      url.searchParams.set("mode", mode);
-      location.replace(url);
-      return;
-    }
     for (const link of document.querySelectorAll('a[href^="/export/svg/"]')) {
       const url = new URL(link.href);
       url.searchParams.set("mode", mode);

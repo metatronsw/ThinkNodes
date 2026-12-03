@@ -7,7 +7,7 @@ watchPageUpdates(async (signal, incoming) => {
     const response = await fetch(target, {cache: "no-store", signal});
     if (!signal.aborted && response.ok && !response.redirected) {
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
-      if (!signal.aborted && page.querySelector("#worksheet-view, #editor")) location.assign(target);
+      if (!signal.aborted && page.querySelector("#editor")) location.assign(target);
     }
     return;
   }

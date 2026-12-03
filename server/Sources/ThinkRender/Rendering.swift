@@ -1454,7 +1454,7 @@ package func attachmentAddress(_ file: CanvasFile, base: String) -> String {
 }
 
 /// Grafikon (docs/node-types.md): önálló objektum, az adatát a vonallal bekötött táblázat vagy CSV fájlja adja.
-/// A megtekintő szkriptje rajzolja ki (viewer.js, chart.js); szkript nélkül (SVG-export, előnézeti kép) és bekötött
+/// Szkript nélkül (SVG-export, előnézeti kép) és bekötött
 /// táblázat nélkül a doboz üres.
 private func chartBox(_ node: Idea, source: Idea?, sourceText: String?, base: String, interactive: Bool, graphics: VisualTheme.Graphics?) -> String {
     if !interactive {
@@ -1640,7 +1640,7 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
             </div>
             """
     case "text":
-        // A mentett görgetési helyzetet a megtekintő szkriptje állítja be (viewer.js).
+        // A mentett görgetési helyzet (az interaktív rajzban; a megtekintő megszűnt, 2026-12-03).
         let scroll = node.scroll.map { " data-scroll-x=\"\(number($0.x))\" data-scroll-y=\"\(number($0.y))\"" } ?? ""
         // „Tartalom a dobozhoz” táblázat: a tartalom a skálázott rétegben (fittedTable), a jegyzet üres.
         content = "<div class=\"node-note\" data-font-size=\"\(number(node.fontSize))\"\(scroll)>\(fitted == nil ? fileTextHTML(node, text: text, markdownSource: markdownSource) : "")</div>"

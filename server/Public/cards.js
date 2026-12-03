@@ -110,6 +110,10 @@ function passwordDialog(card) {
 
 export function documentEntries(card) {
   const entries = [["Megnyitás", () => location.assign(pathOf(card)), "folder"]];
+  // Az oldaltérkép lapkártyáján a lap letöltései mindenkinek (a megszűnt nagy vászon Tulajdonságok menüjéből).
+  if (card.closest("#sitemap") && card.dataset.scope === "sheet" && card.dataset.path) entries.push(
+    ...[["svg", "SVG"], ["thnode", "ThinkNodes"], ["text", "Text"]].map(([format, title]) =>
+      ["Letöltés: " + title, () => location.assign("/export/" + format + "/" + card.dataset.path), "download"]));
   if (card.dataset.manage !== "true") return entries;
   const input = (label, action, question, icon) => [label, () => {
     const value = window.prompt(question);

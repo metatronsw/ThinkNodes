@@ -1195,6 +1195,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A szerkesztési szünetre várakozó bélyegképek (a lap címe → a lap és a tervezett idő; `scheduleThumbnail`).
     private let pendingThumbs = Locked<[String: (path: WorksheetPath, due: Date)]>([:])
     private let thumbnailMadeHandler = Locked<(@Sendable (WorksheetPath) -> Void)?>(nil)
+    private let sheetOccupiedHandler = Locked<(@Sendable (String) -> Bool)?>(nil)
     /// A felhasználó említés-gyűjteménye megváltozott (Chat.swift `saveMentions`): a fejléc jelvényéhez (TrackLive).
     let mentionsChangedHandler = Locked<(@Sendable (String) -> Void)?>(nil)
     private func thumbFailed(_ thumb: URL) -> Bool {
@@ -1382,7 +1383,7 @@ package final class WorksheetStore: @unchecked Sendable {
         guard let made = date(target) else { return PreviewRaster.thumbnail(source: source, to: target) ? target : nil }
         if let from = date(source), let changed = date(sheet), made > from, made > changed, made > Themes.renderEpoch { return target }
         // Szerkesztés közben a szünetre időzített készítés hozza az újat; addig a meglévő megy.
-        if pendingThumbs.withLock({ $0[path.url] != nil }) { return target }
+        if pendingThumbs.withLock({ $0[path.url] != nil }) || occupied(path) { return target }
         PreviewRaster.refresh(source: source, to: target)
         return target
     }
@@ -1407,7 +1408,8 @@ package final class WorksheetStore: @unchecked Sendable {
         let date = { (file: URL) in try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
         if let made = date(target) {
             let fresh = date(preview).map { made > $0 } ?? false && date(sheetFile).map { made > $0 } ?? false && made > Themes.renderEpoch
-            if !fresh && !pendingThumbs.withLock({ $0[path.url] != nil }) { queueThumbnail(path, sheetFile: sheetFile, target: target, mode: mode) }
+            // Elavult kép: a háttérben újra készül – kivéve, ha valaki bent van a lapon (akkor a régi marad a kilépésig).
+            if !fresh && !pendingThumbs.withLock({ $0[path.url] != nil }) && !occupied(path) { queueThumbnail(path, sheetFile: sheetFile, target: target, mode: mode) }
             return .ready(target)
         }
         if thumbFailed(target) { return .unavailable }
@@ -1499,13 +1501,16 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
-    /// A lap bélyegképének változata (a világos változat fájlidejének másodperce, 0: még nincs) – a kártyák képcímében, hogy
-    /// az elkészült új kép után a böngésző újra kérje (zár alatt hívandó).
+    /// A lap bélyegképének változata (a világos és a sötét változat közül a frissebb fájlidejének másodperce, 0: még
+    /// egyik sincs) – a kártyák képcímében, hogy az elkészült új kép után a böngésző újra kérje (zár alatt hívandó). Csak a
+    /// világos változat idejével a sötét módú oldal az áthelyezett / új lap helyettesítő (üres) képén ragadt: az elkészült
+    /// sötét kép a címet nem változtatta meg.
     func thumbnailStampLocked(_ path: WorksheetPath) -> Int {
-        guard let url = try? worksheetURL(path),
-              let date = try? thumbnailFile(url, path: path, mode: nil).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        else { return 0 }
-        return Int(date.timeIntervalSince1970)
+        guard let url = try? worksheetURL(path) else { return 0 }
+        let dates = [nil, "dark"].compactMap { mode in
+            try? thumbnailFile(url, path: path, mode: mode).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+        return dates.max().map { Int($0.timeIntervalSince1970) } ?? 0
     }
 
     package func thumbnailStamp(_ path: WorksheetPath) -> Int {
@@ -1514,29 +1519,32 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Új bélyegkép elkészülte után (időzített készítés): a szerver ezzel ébreszti a lapot mutató oldalakat (PageUpdates),
     /// hogy a kártyák az új képet kérjék.
+    /// Bent van-e valaki a lapon (Collaboration: a lap szobájának résztvevői; a lap címe a kulcs). Amíg igen, a lap
+    /// bélyegképe nem készül újra (a kártyákon a régi marad); a szoba kiürülésekor `flushThumbnail` készíti el. Csak a
+    /// tároló zárján kívül hívható (a Collaboration a saját zárja alatt hívja a tárolót).
+    package var sheetOccupied: (@Sendable (String) -> Bool)? {
+        get { sheetOccupiedHandler.withLock { $0 } }
+        set { sheetOccupiedHandler.withLock { $0 = newValue } }
+    }
+    private func occupied(_ path: WorksheetPath) -> Bool { sheetOccupied?(path.url) ?? false }
+
     package var thumbnailMade: (@Sendable (WorksheetPath) -> Void)? {
         get { thumbnailMadeHandler.withLock { $0 } }
         set { thumbnailMadeHandler.withLock { $0 = newValue } }
     }
 
-    /// Kivételes szabály (azonnali bélyegkép): ha a projektet az utolsó felhasználó is elhagyta (Collaboration), és a
-    /// projekt gyökérmappájának főlapja vár időzített bélyegképre, és a projektnek nincs saját képe, a kép a szünet kivárása
-    /// nélkül, azonnal elkészül – így a főoldal kártyája rögtön frissül.
-    package func flushProjectThumbnail(_ project: String) {
-        guard projectPictureDate(project) == nil else { return }
-        let key: String? = lock.withLock {
-            guard let name = mainSheetLocked([project]), let path = try? WorksheetPath(folder: [project], sheet: name, main: true) else { return nil }
-            return path.url
-        }
-        guard let key, pendingThumbs.withLock({ $0[key] != nil }) else { return }
+    /// A lap szobája kiürült (Collaboration: az utolsó résztvevő is elhagyta a lapot): a várakozó bélyegkép most, a szünet
+    /// kivárása nélkül elkészül, és a kártyák (főoldal, oldaltérkép) frissülnek.
+    package func flushThumbnail(_ key: String) {
+        guard pendingThumbs.withLock({ $0[key] != nil }) else { return }
         runScheduledThumbnail(key, force: true)
     }
 
     /// Ennyi csend (mentés nélküli idő) után készül el a szerkesztett lap bélyegképe.
     package static let thumbnailPause: TimeInterval = 30
 
-    /// A lap mentése után (Collaboration): a bélyegkép a szerkesztés szünetében készül el, `thumbnailPause` csend után –
-    /// folyamatos szerkesztésnél sem mentésenként. Csak a már meglévő változatok (világos / sötét) készülnek újra; a még
+    /// A lap mentése után (Collaboration): a bélyegkép csak akkor készül el, ha a lapon már senki nincs bent (a szoba
+    /// kiürülésekor azonnal: `flushThumbnail`); ha a mentés szoba nélkül jött, `thumbnailPause` csend után. Csak a már meglévő változatok (világos / sötét) készülnek újra; a még
     /// sosem kért a lekéréskor készül. A konvertálások közös sora (PreviewRaster `slots`) korlátozza a terhelést.
     package func scheduleThumbnail(_ path: WorksheetPath, after pause: TimeInterval = thumbnailPause) {
         guard PreviewRaster.available else { return }
@@ -1549,10 +1557,12 @@ package final class WorksheetStore: @unchecked Sendable {
     private func runScheduledThumbnail(_ key: String, force: Bool = false) {
         let job: WorksheetPath? = pendingThumbs.withLock { pending in
             guard let entry = pending[key], force || entry.due <= Date() else { return nil }
-            pending[key] = nil
             return entry.path
         }
         guard let path = job else { return }
+        // Amíg valaki bent van a lapon, a kép vár (a várakozás megmarad: a szoba kiürülése készíti el).
+        if !force && occupied(path) { return }
+        pendingThumbs.withLock { _ = $0.removeValue(forKey: key) }
         for mode in [nil, "dark"] as [String?] {
             guard let (file, target) = lock.withLock({ () -> (URL, URL)? in
                 guard let url = try? worksheetURL(path) else { return nil }

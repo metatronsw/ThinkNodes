@@ -1,5 +1,21 @@
 # Változások
 
+## 2026-12-03 – Megtekintő megszűnt, oldaltérkép csak bélyegképekkel
+
+- **A megtekintő mód megszűnt:** a lap címe mindig a szerkesztőt nyitja (aki csak olvashatja, annak olvasható módban); a régi `?viewer=live` / `?viewer=static` címek a szerkesztőbe visznek. JavaScript nélkül a szerkesztő a mappa oldaltérképére irányít.
+- **Oldaltérkép nagy vászon nélkül:** csak a lapok bélyegképei; a kártyára kattintva a lap szerkesztője nyílik meg (a kijelölés és a `?sheet=` nézet megszűnt).
+- **Letöltés a kártya helyi menüjéből:** Letöltés: SVG / ThinkNodes / Text – mindenkinek, aki a lapot olvashatja.
+- **Bélyegkép csak üres lapnál frissül:** amíg valaki bent van a lapon, a bélyegkép a régi marad; az utolsó kilépésekor azonnal elkészül.
+- **Javítva:** sötét módban az áthelyezett vagy frissen szerkesztett lap bélyegképe üres maradhatott (a kép címe csak a világos változatot követte).
+- **Szkript nélkül** a lap műveletei (átnevezés, főlap, rejtés, zárolás, lomtárba) már nem érhetők el az oldaltérképen.
+- **Élő weboldal csak a kijelölt dobozon** (próbaképp): élő ablakot csak a kijelölt és az interaktív .web doboz kap, a többi a képét mutatja (`tnPerf.webAll: true`: a régi működés).
+- **Javítva:** az alvó .web dobozba később behúzott, belső elemre kötött vonalak eltűntek (a doboz szélére estek); a .web előnézete most a hiányzó elemhelyekkel újra elkészül.
+- **Belső elemre kötött vonalak mindig látszanak:** interaktív .web dobozon is az oldal fölött rajzolódnak.
+- **Görgetés megmarad elalváskor:** a kijelölésből kikerülő .web doboz a görgetett (vagy aloldali) állapot képét mutatja, nem ugrik a lap tetejére; újra kijelölve ott folytatódik. A kép csak az adott böngészőben él.
+- **Javítva:** .web doboz húzásakor a görgetősáv a vásznon maradt.
+- **Javítva:** ha egy másik felhasználó mozgatott egy dobozt, a többieknél a doboz húzás közben csak félig vagy egyáltalán nem látszott.
+- **`--rate:MS` alapértéke 50 ms** (eddig 33): a húzás közbeni előnézet legfeljebb 20-szor megy ki másodpercenként.
+
 ## 2026-12-02 – Oldaltérkép: fájlok a fában, egy Feltöltés gomb, lomtár és projekt törlése, .web képek a vásznon
 
 - **Fájlok a mappájuk alatt:** a letölthető fájlok a lapkártyák után állnak (a vászon alatt a megnyitott mappáé, a Mappák fájában mappánként); a külön Fájlok szekció megszűnt. A mappa neve mellett a lapok és a fájlok száma: `(3) [7]`.

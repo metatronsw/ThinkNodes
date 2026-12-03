@@ -184,7 +184,7 @@ export function sharedMouse(send) {
       list.append(option);
     }
     // A vászon területén (nem az eszköztárban: annak görgethető sávja levágná), a gomb fölött.
-    (button.closest(".canvas-area, .passive-frame") ?? document.body).append(list);
+    (button.closest(".canvas-area") ?? document.body).append(list);
     const box = button.getBoundingClientRect();
     list.style.left = box.left + "px";
     list.style.top = Math.max(8, box.top - list.offsetHeight - 6) + "px";
@@ -242,7 +242,7 @@ export function sharedMouse(send) {
     }, {...options, capture: true});
     document.addEventListener("keydown", event => { if (event.key === "Escape" && modeList) closeModes(); }, options);
     // A vászon tárolóját figyeljük: rajzmódban (lézer / filc) a rajz canvasa fogja el az egeret (laser.js), az is a vászon.
-    const area = svg.closest(".canvas-area, .passive-frame") ?? svg;
+    const area = svg.closest(".canvas-area") ?? svg;
     const overCanvas = event => svg.contains(event.target) || !!event.target?.classList?.contains?.("laser-overlay");
     area.addEventListener("pointermove", event => {
       // Nem aktív ablak fölött is jön pointermove (macOS): ilyenkor a kurzor nem látszik a többieknél.

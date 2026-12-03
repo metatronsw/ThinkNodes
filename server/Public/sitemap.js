@@ -1,6 +1,6 @@
 // A mappa oldaltérképe (Server.swift sitemapPage). Az oldal szkript nélkül is teljes: itt csak a
-// fokozatos javítás van – a jobb oldali megtekintő keret (`<noscript><iframe>`) helyén sima kép, az oldal részei
-// változáskor teljes újratöltés nélkül cserélődnek, és a kártyák helyi menüje (cards.js).
+// fokozatos javítás van – az oldal részei változáskor teljes újratöltés nélkül cserélődnek, és a kártyák helyi menüje
+// (cards.js). A lapok csak bélyegképként látszanak; a kártya a szerkesztőt nyitja (a nagy megtekintő vászon megszűnt).
 import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
 import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js";
@@ -10,28 +10,6 @@ import {droppedItems, readFolder, uploadFolder} from "./folder-upload.js";
 
 let main = document.querySelector("#sitemap");
 
-// A megtekintő képe: a szerver rajza a revízióval címezve; a link a lap címe (szerkesztő).
-function mountView(source = main) {
-  const frame = main.querySelector(".sitemap-frame"), from = source.querySelector(".sitemap-frame");
-  if (!frame || !from) return;
-  // A keret mérete állandó (16 : 10, Server.swift): csak a kép cserélődik, a rajz arányosan illeszkedik bele.
-  for (const key of ["viewSrc", "viewHref", "viewTitle"]) frame.dataset[key] = from.dataset[key] ?? "";
-  let link = frame.querySelector("a.sitemap-picture");
-  if (!link) {
-    link = document.createElement("a");
-    link.className = "sitemap-picture";
-    link.append(document.createElement("img"));
-    frame.append(link);
-  }
-  const image = link.firstElementChild;
-  link.href = frame.dataset.viewHref;
-  link.title = "Megnyitás";
-  image.alt = frame.dataset.viewTitle;
-  if (image.getAttribute("src") !== frame.dataset.viewSrc) image.setAttribute("src", frame.dataset.viewSrc);
-  const background = frame.querySelector(".canvas-background rect"), next = from.querySelector(".canvas-background rect");
-  if (background && next) background.setAttribute("fill", next.getAttribute("fill"));
-}
-mountView();
 // Csak szkripttel működő gombok (pl. Mappa feltöltése): a szerver rejtve küldi őket.
 const revealScripted = () => { for (const element of main.querySelectorAll("[data-needs-script][hidden]")) element.hidden = false; };
 revealScripted();
@@ -125,24 +103,11 @@ document.addEventListener("keydown", event => {
 });
 
 // Az oldal részeinek cseréje egy lekért oldalból (változáskor, illetve a mutatott lap váltásakor).
-const sections = ["[data-current-document]", ".viewer-heading", "[data-sitemap-log]", "[data-sitemap-tree]", "[data-sitemap-folders]", "[data-sitemap-users]", ".sitemap-view-head",
-  ".sitemap-view-foot", ".sitemap-notes", "[data-sitemap-settings]", "[data-sitemap-chat]"];
+const sections = ["[data-current-document]", "[data-sitemap-log]", "[data-sitemap-tree]", "[data-sitemap-folders]", "[data-sitemap-users]",
+  "[data-sitemap-settings]", "[data-sitemap-chat]"];
 function adopt(page) {
   const next = page.querySelector("#sitemap");
   if (!next) return false;
-  // Más szerkezetű jobb oldal (a megtekintő keret megjelent vagy megszűnt: jelszavas / üres mappa): a nézet egészében
-  // cserélődik (a <noscript> nélkül, a képet a mountView teszi ki); a lap leírása megjelenik / eltűnik a keret alatt.
-  // Így a lapváltás sosem tölti újra az oldalt.
-  const view = main.querySelector("[data-sitemap-view]"), nextView = next.querySelector("[data-sitemap-view]");
-  if (!view || !nextView) return false;
-  if (!!nextView.querySelector(".sitemap-frame") !== !!view.querySelector(".sitemap-frame")) {
-    for (const element of nextView.querySelectorAll("noscript")) element.remove();
-    view.replaceWith(nextView);
-  } else {
-    const notes = view.querySelector(".sitemap-notes"), nextNotes = nextView.querySelector(".sitemap-notes");
-    if (notes && !nextNotes) notes.remove();
-    else if (!notes && nextNotes) view.append(nextNotes);
-  }
   // A csevegés-szekció megjelenik / eltűnik (pl. kijelentkezve): a jobb sáv tetejére kerül, illetve kikerül.
   const chat = main.querySelector("[data-sitemap-chat]"), nextChat = next.querySelector("[data-sitemap-chat]");
   if (chat && !nextChat) chat.remove();
@@ -158,7 +123,6 @@ function adopt(page) {
   for (const selector of sections) updateSection(main, next, selector);
   const editors = main.querySelector("[data-editor-manager]");
   if (editors && editorsOpen) editors.open = true;
-  mountView(next);
   revealScripted();
   paintPeople();
   const area = main.querySelector("[data-sitemap-chat] textarea");
@@ -170,37 +134,8 @@ function adopt(page) {
   return true;
 }
 
-// Kattintás egy lap kártyájára: az lesz a jobb oldalon mutatott lap (helyben, újratöltés nélkül); a már kijelölt lapra
-// kattintva, illetve bármelyikre duplán kattintva a szerkesztő nyílik meg. Szkript nélkül ugyanezt a kártya címe adja
-// (első kattintás: megtekintés, második: szerkesztő).
-const cardOf = event => event.target.closest?.("#sitemap .tree-sheet > a.sub-preview[data-path]");
-const plainClick = event => event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-let selecting = null;
-document.addEventListener("click", async event => {
-  const card = cardOf(event);
-  if (!card || !plainClick(event)) return;
-  event.preventDefault();
-  const item = card.parentElement;
-  if (item.classList.contains("is-current")) { location.assign("/" + card.dataset.path); return; }
-  // Azonnali jelzés (a dupla kattintás második kattintása már a kijelöltre érkezik), majd az oldal részeinek cseréje.
-  for (const other of main.querySelectorAll(".tree-sheet.is-current")) other.classList.remove("is-current");
-  item.classList.add("is-current");
-  const address = card.href, turn = selecting = {};
-  try {
-    const response = await fetch(address, {cache: "no-store"});
-    if (turn !== selecting) return;
-    const page = new DOMParser().parseFromString(await response.text(), "text/html");
-    if (!response.ok || response.redirected || !adopt(page)) { location.assign(address); return; }
-    history.replaceState(null, "", address);
-  } catch { location.assign(address); }
-});
-document.addEventListener("dblclick", event => {
-  const card = cardOf(event);
-  if (card) { event.preventDefault(); location.assign("/" + card.dataset.path); }
-});
-
-// Változáskor az oldal újra lekérve, a részei helyben cserélve. A megtekintő keretét nem cseréljük (a lekért lapban a
-// `<noscript>` tartalma élő elemként érkezne): csak a kép címe frissül. Szerkesztés közben ritkítva: a frissítés a
+// Változáskor az oldal újra lekérve, a részei helyben cserélve (a kártyák képe csak új bélyegképnél változik: a lap
+// szerkesztése közben a régi marad, a kép az utolsó résztvevő kilépésekor készül újra). Szerkesztés közben ritkítva: a frissítés a
 // változások után 3 mp csendet vár, de folyamatos szerkesztésnél is legalább 10 mp-enként megjön.
 watchPageUpdates(async (signal, incoming) => {
   const {response, page} = incoming ?? await fetchPage(signal);
@@ -232,11 +167,8 @@ async function openFolder(address, push) {
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     const next = page.querySelector("#sitemap");
     if (!response.ok || response.redirected || !next) { location.assign(address); return; }
-    // A lekért lapban a <noscript> tartalma élő elemként érkezne (a megtekintő keret): kimarad, a képet a mountView teszi ki.
-    for (const element of next.querySelectorAll("noscript")) element.remove();
     main.replaceWith(next);
     main = next;
-    mountView();
     revealScripted();
     paintPeople();
     mountChat();
@@ -498,6 +430,7 @@ document.addEventListener("keydown", event => {
 // A célpont a `dragenter`-ben is elfogad: enélkül a böngésző (a szabvány szerint, a Safari szigorúan) a `body`-t tekinti
 // célnak, és a `dragover` késve, csak a következő elemváltáskor ér a mappához – a kiemelés késett.
 const sheetType = "application/x-thinknodes-sheet";
+const cardOf = event => event.target.closest?.("#sitemap .tree-sheet > a.sub-preview[data-path]");
 let draggedSheet = null;
 const crumbFolder = link => {
   if (link.origin !== location.origin) return null;

@@ -266,13 +266,16 @@ final class Collaboration: @unchecked Sendable {
         return people.users.map(\.name).joined(separator: "\n") + "|" + String(people.guests)
     }
 
-    /// Egy szoba kiürült (zár alatt hívva): ha a projekt minden szobája üres (az utolsó felhasználó is elhagyta a
-    /// projektet), a projekt főlapjának várakozó bélyegképe azonnal elkészül (WorksheetStore.flushProjectThumbnail).
+    /// Egy szoba kiürült (zár alatt hívva): az utolsó résztvevő is elhagyta a lapot – a lap várakozó bélyegképe most
+    /// készül el (WorksheetStore.flushThumbnail; amíg bent volt valaki, a kártyákon a régi kép maradt).
     private func roomClosed(_ key: String) {
-        let project = String(key.split(separator: "/").first ?? "")
-        guard !project.isEmpty, !rooms.keys.contains(where: { $0.split(separator: "/").first.map(String.init) == project }) else { return }
-        let store = self.store, name = project.removingPercentEncoding ?? project
-        DispatchQueue.global(qos: .utility).async { store.flushProjectThumbnail(name) }
+        let store = self.store
+        DispatchQueue.global(qos: .utility).async { store.flushThumbnail(key) }
+    }
+
+    /// Bent van-e valaki a lapon (a lap címe a kulcs): a bélyegkép addig nem készül újra (WorksheetStore.sheetOccupied).
+    func occupied(_ key: String) -> Bool {
+        lock.withLock { rooms[key]?.peers.isEmpty == false }
     }
 
     init(store: WorksheetStore) {
@@ -685,7 +688,7 @@ final class Collaboration: @unchecked Sendable {
             guard let self else { return }
             let pending = self.lock.withLock { () -> Bool in
                 self.rooms[path.url]?.expire(hold: self.idleHold, grace: self.disconnectGrace)
-                if self.rooms[path.url]?.peers.isEmpty == true { self.rooms.removeValue(forKey: path.url) }
+                if self.rooms[path.url]?.peers.isEmpty == true { self.rooms.removeValue(forKey: path.url); self.roomClosed(path.url) }
                 return self.rooms[path.url]?.peers.values.contains { $0.socket == nil && $0.disconnected != nil } == true
             }
             if pending { self.scheduleSweep(path, on: loop, after: self.disconnectGrace) }

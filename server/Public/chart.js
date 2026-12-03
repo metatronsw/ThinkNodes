@@ -1,7 +1,7 @@
 // Grafikon a táblázat- és CSV-dobozokhoz (docs/node-types.md, „Grafikon”). A doboz `chart` mezője a beállítás:
-// {kind, labels, values, header}. Ugyanez a modul rajzol a szerkesztőben (editor.js) és a megtekintőben (viewer.js);
-// csak akkor töltődik be, ha a lapon van grafikon. A rajz SVG-szöveg, megjelenítő attribútumokkal (style nélkül:
-// a megtekintő tartalombiztonsági szabálya a style attribútumot nem engedi).
+// {kind, labels, values, header}. A szerkesztő (editor.js) rajzol vele; csak akkor töltődik be, ha a lapon van grafikon.
+// A rajz SVG-szöveg, megjelenítő attribútumokkal (style nélkül: a tartalombiztonsági szabály a style attribútumot nem
+// engedi).
 import {scaleLinear, scaleBand, scalePoint, line, arc, pie} from "./lib/d3-chart.js";
 import {decodeTable, cellName} from "./table/table-document.js";
 import {detectSeparator, parseCSVRows} from "./table/table-csv.js";
