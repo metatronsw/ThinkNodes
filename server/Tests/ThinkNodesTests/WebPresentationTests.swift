@@ -78,6 +78,11 @@ import VaporTesting
         // Belső oldal: nincs külső forrás és felugró ablak; beágyazni csak a kiszolgáló originje tudja.
         #expect(!csp.contains("https:") && !csp.contains("allow-popups") && csp.contains("'unsafe-eval'"))
         #expect(index.headers.first(name: "X-Frame-Options") == nil)
+        // Csak a .web ágyazható be: minden más válasz (itt egy sima útvonal) `frame-ancestors 'none'`-t kap
+        // (FrameGuardMiddleware); a .web válasz a saját szabályán kívül nem kap továbbit (docs/web-plan.md).
+        #expect(index.headers["Content-Security-Policy"].count == 1)
+        let health = try await get(browser, "/health")
+        #expect(health.headers["Content-Security-Policy"].contains("frame-ancestors 'none'"))
         #expect(index.body.string.contains(#"<script src="/web-bridge.js"></script>"#))
         #expect(index.body.string.range(of: #"<base href="[^"]*"><script src="/web-bridge.js"></script>"#, options: .regularExpression) != nil)
         #expect(index.body.string.hasPrefix("<!doctype html><base href="))

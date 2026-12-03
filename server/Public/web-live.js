@@ -3,12 +3,16 @@
 // tartja számon, kézfogást küld, és csak a saját iframe-jétől jövő, helyes alakú üzenetet adja tovább.
 // Nyugalomban nem dolgozik: nincs időzítője és képkocka-kérése, csak eseményre fut.
 
-// Az iframe rögzített attribútumai. Soha nem `allow-same-origin`: a .web ugyanarról a szerverről jön, így az oldal
-// elérné a szerkesztő munkamenetét. Felugró ablak, űrlapküldés és a felső ablak navigálása sincs. A `name` (az oldalban
+// Az iframe rögzített attribútumai. Az oldalt a szerver fejlécének `sandbox allow-scripts` direktívája tartja átlátszatlan
+// originben (nem éri el a szerkesztő munkamenetét, sütijét, DOM-ját). Az attribútum `allow-same-origin`-ja ezt nem oldja
+// fel, csak a Safari-hibát kerüli meg: `allow-same-origin` nélküli homokozós iframe-ben a Safari (18.6) a CSP-t nem
+// érvényesíti – az oldal külső címeket is elérne (docs/web-plan.md). Védőkorlát: saját lap nem tölthető be iframe-be
+// (a szerver minden más válaszára `frame-ancestors 'none'`), és ha mégis saját originű dokumentum kerülne az ablakba,
+// a betöltésfigyelő (`escaped`) azonnal kiüríti. Felugró ablak, űrlapküldés és a felső ablak navigálása sincs. A `name` (az oldalban
 // `window.name`, aloldalra lépve is megmarad) jelzi a hídnak már betöltéskor, hogy a szerkesztőben fut: a natív
 // görgetősávot rögtön elrejti (web-bridge.js hideScrollbars), mielőtt a böngésző létrehozná.
 export const frameName = "tn-live";
-export const frameAttributes = {sandbox: "allow-scripts", allow: "", referrerpolicy: "no-referrer", loading: "eager", name: frameName};
+export const frameAttributes = {sandbox: "allow-scripts allow-same-origin", allow: "", referrerpolicy: "no-referrer", loading: "eager", name: frameName};
 
 // --- Helykiosztás (docs/web-alvo-allapot-plan.md): mely élő dobozoknak van betöltött ablaka. Tiszta függvény, a
 // szerkesztő a nézet rögzítésekor, a kijelölés és a dobozok változásakor hívja – mozdulat közben nem.
@@ -69,6 +73,18 @@ const shapes = {
         Object.entries(message.rects).every(([selector, rect]) => validSelector(selector) && (rect === null || box(rect)))))),
 };
 
+// Védőkorlát: a .web dokumentuma mindig átlátszatlan originű (a szerver `sandbox` fejléce), így a címe innen nem olvasható.
+// Ha olvasható, az ablakba saját originű dokumentum került (fejléc nélküli saját lap) – azonnal kiürül (`about:blank`,
+// amelyet a szerkesztő nyit: abban nincs idegen kód). A szerkesztő által nyitott üres lap nem számít.
+export function escaped(frame) {
+  let href;
+  try { href = frame.contentWindow?.location.href; } catch { return false; }
+  if (href === undefined || href === "about:blank") return false;
+  try { frame.contentWindow.location.replace("about:blank"); } catch {}
+  console.warn("Élő weboldal: saját originű lap került az ablakba, kiürítve.", href);
+  return true;
+}
+
 export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}} = {}) {
   // azonosító → {frame, state: "loading" | "ready", path, loads, waiting: Map(type → [resolve])}
   const frames = new Map();
@@ -112,7 +128,15 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onContext =
       frames.set(id, entry);
       listen();
       // Minden betöltés (az oldalon belüli navigáció is) új dokumentum: új kézfogás kell, és a figyelt horgonyok is újra.
-      frame.addEventListener("load", () => { entry.loads += 1; hello(entry); if (entry.watched.length) post(entry, "watch", {selectors: entry.watched}); });
+      frame.addEventListener("load", () => {
+        if (escaped(frame)) {
+          clearTimeout(entry.timer);
+          entry.state = "failed";
+          onState(id, entry.state, entry);
+          return;
+        }
+        entry.loads += 1; hello(entry); if (entry.watched.length) post(entry, "watch", {selectors: entry.watched});
+      });
       // Ha a híd 10 mp alatt nem jelentkezik (zárt .web feloldó lapja, hibaoldal, nem HTML), az ablak nem mutatható:
       // a doboz az előnézeti képre esik vissza (`failed`), újratöltésig.
       entry.timer = setTimeout(() => { if (frames.get(id) === entry && entry.state === "loading") { entry.state = "failed"; onState(id, entry.state, entry); } }, loadLimit);

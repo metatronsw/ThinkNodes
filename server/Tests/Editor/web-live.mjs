@@ -2,7 +2,7 @@
 // Futtatás a server/ mappából, Node 22+.
 import {assert, passed} from "./soft-assert.mjs";
 
-const {liveSlots, liveFrames, liveLimit, pageCost, validSelector, frameAttributes} = await import("../../Public/web-live.js");
+const {liveSlots, liveFrames, liveLimit, pageCost, validSelector, frameAttributes, escaped} = await import("../../Public/web-live.js");
 
 const box = (id, distance) => ({id, distance});
 
@@ -42,8 +42,22 @@ const box = (id, distance) => ({id, distance});
   assert.ok(pageCost(0) === 25 && pageCost(undefined) === 25 && pageCost(1000) === 45 && pageCost(1e6) === 250);
 }
 
-// Az iframe attribútumai: homokozó szkripttel, de azonos origin, felugró ablak, űrlap és felső navigáció nélkül.
-assert.equal(frameAttributes.sandbox, "allow-scripts");
+// Az iframe attribútumai: homokozó szkripttel, felugró ablak, űrlap és felső navigáció nélkül. Az `allow-same-origin` csak a
+// Safari CSP-hibáját kerüli meg; az origint a szerver `sandbox` fejléce tartja átlátszatlanul (docs/web-plan.md).
+assert.equal(frameAttributes.sandbox, "allow-scripts allow-same-origin");
+// Betöltésfigyelő: az átlátszatlan originű oldal címe nem olvasható (rendben); a szerkesztő üres lapja sem gond; olvasható
+// saját originű cím → az ablak kiürül.
+{
+  const frame = href => {
+    const replaced = [];
+    return {replaced, contentWindow: {location: {get href() { if (href === null) throw new Error("SecurityError"); return href; }, replace: to => replaced.push(to)}}};
+  };
+  const warn = console.warn; console.warn = () => {};
+  const opaque = frame(null), blank = frame("about:blank"), own = frame("http://localhost:8888/");
+  assert.ok(!escaped(opaque) && !escaped(blank) && opaque.replaced.length === 0 && blank.replaced.length === 0);
+  assert.ok(escaped(own) && own.replaced[0] === "about:blank", "saját originű lap → kiürítve");
+  console.warn = warn;
+}
 assert.ok(validSelector("#gomb") && validSelector('main > button:nth-of-type(2)'));
 assert.ok(!validSelector("") && !validSelector("a".repeat(257)) && !validSelector("a\nb") && !validSelector(5));
 

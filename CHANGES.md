@@ -10,7 +10,8 @@
 - **.web doboz:** a görgő csak a kijelölt és aktív (interaktív) oldalt görgeti; üres vászonra vagy másik dobozra kattintás és Esc után azonnal nem görget, a vásznat nagyítja (kijelölt, nem aktív dobozon is). Az Esc a kijelölést is megszünteti; jobb klikk az aktív oldalon a szerkesztő helyi menüjét nyitja. **Javítva:** a görgetősávon a jobb klikk a böngésző menüjét nyitotta, és a vászon húzó állapotban maradt – most a szerkesztő menüje nyílik.
 - **Jelenlévők a szerkesztőben:** a projekt máshol (másik lapon, oldaltérképen, Chat oldalon) lévő bejelentkezett jelenlévői is látszanak, szürkén; a felugró ablak mondja meg, hol vannak. A jelenlévő-sor és az alsó eszköztár nem görget: szűk helyen csak az avatarok látszanak.
 - **Csomópont:** létrehozáskor nem nyílik meg a címke / megjegyzés írása.
-- **Javítva (Safari):** aktív .web oldal elengedése után a billentyűk az oldalnál ragadtak; a .web doboz képén más betű látszott, mint élőben (a Google Fonts-féle betűk kimaradtak).
+- **.web biztonság (Safari):** a .web oldal Safariban sem ér el külső címet (Google Fonts, CDN, külső kép vagy adatküldés) – eddig a Safari a homokozóban ezt átengedte. A ThinkNodes saját lapjai nem ágyazhatók be iframe-be, csak a .web.
+- **Javítva (Safari):** aktív .web oldal elengedése után a billentyűk az oldalnál ragadtak; a .web doboz képén más betű látszott, mint élőben.
 - **Javítva:** Safariban a .web dobozon két görgetősáv látszott (az oldal natív sávja a szerkesztő saját sávja mellett), és a jobb felső sarokban egy kis csúszka ott maradt.
 
 ## 2026-12-03 – Mozgásküldés üteme

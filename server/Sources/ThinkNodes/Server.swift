@@ -452,6 +452,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
     application.middleware = middlewares
     #endif
+    application.middleware.use(FrameGuardMiddleware())
     application.middleware.use(InvalidAddressMiddleware())
     application.middleware.use(ThinkNodesPublicFiles(directory: assets))
     let app = application.grouped(application.sessions.middleware)
@@ -2379,6 +2380,20 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
 /// Értelmezhetetlen cím (pl. kódolatlan `{`, `"` a lekérdezésben: `/projekt/?page=lap&tnPerf={"grid":"none"}`): a Vapor ilyenkor
 /// üres címet kap, és a főoldalt adná 200-zal. Helyette 400 és egy rövid hibaoldal (a kódolt cím működik).
+/// Saját lap nem kerülhet iframe-be: minden válasz, amely maga nem szabja meg a beágyazást (`frame-ancestors`), kap egy
+/// `frame-ancestors 'none'` CSP-t (a meglévő CSP mellé, külön fejlécként – mindkettő érvényes). Csak a .web oldal
+/// ágyazható be (a saját originből, WebPresentation.swift). Az élő .web iframe `allow-same-origin`-t kap (Safari-hiba
+/// megkerülése, docs/web-plan.md): ha az oldal saját lapra navigálna, az nem töltődhet be a szerkesztő originjével.
+private struct FrameGuardMiddleware: AsyncMiddleware {
+    func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
+        let response = try await next.respond(to: request)
+        if !response.headers["Content-Security-Policy"].contains(where: { $0.contains("frame-ancestors") }) {
+            response.headers.add(name: "Content-Security-Policy", value: "frame-ancestors 'none'")
+        }
+        return response
+    }
+}
+
 private struct InvalidAddressMiddleware: AsyncMiddleware {
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
         guard request.url.string.isEmpty else { return try await next.respond(to: request) }
