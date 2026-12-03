@@ -76,7 +76,8 @@ import VaporTesting
         let directoryIndex = try await get(browser, String(base.dropLast()))
         #expect(directoryIndex.headers.first(name: .location) == base)
         // Belső oldal: nincs külső forrás és felugró ablak; beágyazni csak a kiszolgáló originje tudja.
-        #expect(!csp.contains("https:") && !csp.contains("allow-popups") && csp.contains("'unsafe-eval'"))
+        // Szkript nélküli (és nem jóváhagyott) oldalon csak a szerkesztő hídja futhat (WebScripts).
+        #expect(!csp.contains("https:") && !csp.contains("allow-popups") && !csp.contains("'unsafe-eval'") && !csp.contains("'unsafe-inline' 'unsafe-eval'"))
         #expect(index.headers.first(name: "X-Frame-Options") == nil)
         // Csak a .web ágyazható be: minden más válasz (itt egy sima útvonal) `frame-ancestors 'none'`-t kap
         // (FrameGuardMiddleware); a .web válasz a saját szabályán kívül nem kap továbbit (docs/web-plan.md).
@@ -299,7 +300,6 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     board.edges = [Connection(id: "wire", source: "box", target: ConnectionTarget(node: "web", anchor: "#gomb"))]
     board = try store.update(project, worksheet: board, user: owner)
     let request = try #require(try WebPresentationRequest.candidates("/demo/prezi.web/_tn-preview").first { $0.asset == ["_tn-preview"] })
-    let size = (width: 320, height: 200), anchors = ["#gomb": [0.1, 0.2, 0.25, 0.1]]
 
     // A szerver csak az oldal változatát adja (a kliens ezzel kulcsolja a saját, böngészőben tartott képét), és kliens
     // készítette előnézetet nem tárol, a régről maradt feltöltött képet nem szolgálja ki.
@@ -307,7 +307,7 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     let seen = try store.webPageVersion(request, user: outsider, unlocks: [])
     #expect(page != "0" && seen == page)
     try fakePNG(640, 400).write(to: root.appendingPathComponent("demo/.prezi.web.tn-preview.png"))
-    let served = try #require(try store.webAsset(request, user: owner, unlocks: [], size: size))
+    let served = try #require(try store.webAsset(request, user: owner, unlocks: []))
     #expect(served.asset == nil)
     // Pillanatkép nélkül a lapnak nincs tárolt horgony-helye: az exportban a vonal a doboz széléhez fut.
     #expect(store.webAnchors(board, at: project).isEmpty)
@@ -391,4 +391,120 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     // A tartalék a nagy, nem ikon képet választja.
     try put("hero-big.jpg")
     #expect(WebScreenshot.anyImage(in: site)?.lastPathComponent == "Screenshot 2024-05-01.png" || WebScreenshot.anyImage(in: site)?.lastPathComponent == "hero-big.jpg")
+}
+
+/// Szkriptes .web: jóváhagyásig csak a szerkesztő hídja fut (CSP), jóváhagyni csak adminisztrátor tud, a jóváhagyás a
+/// tartalomhoz kötött (változás után újra vár), a doboz `webScripts` mezője és az adminisztrátori teendő követi.
+@Test func scriptedWebPagesNeedAdminApproval() async throws {
+    let fileManager = FileManager.default
+    let root = fileManager.temporaryDirectory.appendingPathComponent("thinknodes-webjs-\(UUID())")
+    defer { try? fileManager.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("presentation-password", cost: 4)
+    try store.setUser(name: "boss", role: .admin, passwordHash: hash)
+    try store.setUser(name: "writer", role: .editor, passwordHash: hash)
+    let admin = try #require(try store.user(named: "boss"))
+    let writer = try #require(try store.user(named: "writer"))
+    let project = try WorksheetPath(["demo"])
+    var board = try store.open(project, user: admin)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+    func write(_ text: String, _ path: String) throws {
+        let url = root.appendingPathComponent(path)
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+    try write(#"<!doctype html><title>App</title><script src="app.js"></script>"#, "demo/app.web/index.html")
+    try write("document.title = 'fut';", "demo/app.web/app.js")
+    try write(#"<button onclick="go()">Gomb</button>"#, "demo/inline.web/index.html")
+    try write("<title>Sima</title><p>Nincs benne szkript, a button szó és az on= szöveg sem az.</p>", "demo/plain.web/index.html")
+    try write("hidden", "demo/app.web/.settings-extra")
+
+    // Felismerés.
+    #expect(WebScripts.containsScript(Data(#"<SCRIPT type="module">"#.utf8)))
+    #expect(WebScripts.containsScript(Data(#"<img src=x onerror="a()">"#.utf8)))
+    #expect(WebScripts.containsScript(Data(#"<a href=" javascript:void(0)">"#.utf8)))
+    #expect(!WebScripts.containsScript(Data("<p>description = button on = off</p><scripted>".utf8)))
+    let appDirectory = root.appendingPathComponent("demo/app.web")
+    let pending = store.webScripts.status(of: appDirectory, path: "demo/app.web", maxAge: 0)
+    #expect(pending.state == .pending && Set(pending.scripts) == ["app.js", "index.html"])
+    #expect(store.webScripts.status(of: root.appendingPathComponent("demo/plain.web"), path: "demo/plain.web").state == nil)
+    #expect(store.webScripts.status(of: root.appendingPathComponent("demo/inline.web"), path: "demo/inline.web").state == .pending)
+    #expect(try store.adminMessages().first { $0.kind == .webScripts }?.count == 2)
+
+    // A doboz mezője olvasáskor.
+    board.nodes = [Idea(id: "app", text: "App", position: Point(x: 0, y: 0), link: NodeLink(kind: .web, target: "app.web")),
+                   Idea(id: "plain", text: "Sima", position: Point(x: 0, y: 200), link: NodeLink(kind: .web, target: "plain.web"))]
+    _ = try store.update(project, worksheet: board, user: admin)
+    var loaded = try store.load(project, user: admin)
+    #expect(loaded.nodes.first { $0.id == "app" }?.webScripts == "pending")
+    #expect(loaded.nodes.first { $0.id == "plain" }?.webScripts == nil)
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let host: HTTPHeaders = ["Host": "localhost:8888"]
+        func scriptSource(_ url: String) async throws -> String {
+            let page = try await get(browser, url, headers: host)
+            #expect(page.status == .ok)
+            let csp = try #require(page.headers.first(name: "Content-Security-Policy"))
+            return String(try #require(csp.split(separator: ";").first { $0.trimmingCharacters(in: .whitespaces).hasPrefix("script-src") }))
+                .trimmingCharacters(in: .whitespaces)
+        }
+        // Jóváhagyás előtt: csak a híd (nincs beágyazott szkript, eval, saját fájl).
+        #expect(try await scriptSource("/demo/app.web/") == "script-src http://localhost:8888/web-bridge.js")
+        #expect(try await scriptSource("/demo/plain.web/") == "script-src http://localhost:8888/web-bridge.js")
+        // A nem HTML fájl (pl. a .web-be tett SVG oldal) sem kap szkriptjogot.
+        #expect(try await get(browser, "/demo/app.web/app.js", headers: host).headers.first(name: "Content-Security-Policy")?
+            .contains("script-src http://localhost:8888/web-bridge.js;") == true)
+
+        // Szerkesztő nem hagyhat jóvá.
+        #expect(throws: (any Error).self) { try store.approveWeb(project: "demo", reference: try WebPresentationReference("app.web"), user: writer, unlocks: []) }
+        try store.approveWeb(project: "demo", reference: try WebPresentationReference("app.web"), user: admin, unlocks: [])
+        #expect(try await scriptSource("/demo/app.web/") ==
+            "script-src http://localhost:8888/web-bridge.js http://localhost:8888/demo/app.web/_tn-assets/public/app.web/ 'unsafe-inline' 'unsafe-eval'")
+        #expect(try store.adminMessages().first { $0.kind == .webScripts }?.count == 1)
+        loaded = try store.load(project, user: admin)
+        #expect(loaded.nodes.first { $0.id == "app" }?.webScripts == "approved")
+
+        // A tartalom változása után újra jóváhagyásra vár (azonnal, a kiszolgáláskor).
+        try write("document.title = 'mas tartalom, mas hossz';", "demo/app.web/app.js")
+        #expect(try await scriptSource("/demo/app.web/") == "script-src http://localhost:8888/web-bridge.js")
+        #expect(store.webScripts.status(of: appDirectory, path: "demo/app.web").state == .pending)
+        // Az adminoldal csak a látott tartalmat hagyja jóvá.
+        #expect(throws: (any Error).self) { try store.approveWeb(path: "demo/app.web", user: admin, expected: pending.fingerprint) }
+        let current = store.webScripts.status(of: appDirectory, path: "demo/app.web", maxAge: 0)
+        try store.approveWeb(path: "demo/app.web", user: admin, expected: current.fingerprint)
+        #expect(store.webScripts.status(of: appDirectory, path: "demo/app.web", maxAge: 0).state == .approved)
+        // Rejtett fájl (beállítások) nem számít bele.
+        try write("changed", "demo/app.web/.settings-extra")
+        #expect(store.webScripts.status(of: appDirectory, path: "demo/app.web", maxAge: 0).state == .approved)
+    }
+    // A jóváhagyások az adatkönyvtár gyökerében (a projekteken kívül) vannak.
+    #expect(fileManager.fileExists(atPath: root.appendingPathComponent(".web-approvals.json").path))
+}
+
+/// Első indításkor a meglévő szkriptes .web mappák egyszer jóváhagyódnak; a rejtett mappák (lomtár) kimaradnak.
+@Test func existingScriptedWebPagesAreApprovedOnce() throws {
+    let fileManager = FileManager.default
+    let root = fileManager.temporaryDirectory.appendingPathComponent("thinknodes-webjs-migrate-\(UUID())")
+    defer { try? fileManager.removeItem(at: root) }
+    for (path, text) in [("demo/a/old.web/index.html", "<script>1</script>"), ("demo/.trash/gone.web/index.html", "<script>2</script>"),
+                         ("demo/plain.web/index.html", "<p>")] {
+        let url = root.appendingPathComponent(path)
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+    let scripts = WebScripts(root: root)
+    #expect(scripts.needsMigration)
+    scripts.migrate()
+    #expect(!scripts.needsMigration)
+    #expect(scripts.status(of: root.appendingPathComponent("demo/a/old.web"), path: "demo/a/old.web").state == .approved)
+    #expect(scripts.status(of: root.appendingPathComponent("demo/.trash/gone.web"), path: "demo/.trash/gone.web").state == .pending)
+    #expect(!WebScripts(root: root).needsMigration)
+    // Egy új szkriptes oldal már nem lesz magától jóváhagyott.
+    let fresh = root.appendingPathComponent("demo/new.web")
+    try fileManager.createDirectory(at: fresh, withIntermediateDirectories: true)
+    try Data("<script>3</script>".utf8).write(to: fresh.appendingPathComponent("index.html"))
+    let again = WebScripts(root: root)
+    again.migrate()
+    #expect(again.status(of: fresh, path: "demo/new.web").state == .pending)
 }

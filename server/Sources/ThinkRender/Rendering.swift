@@ -1116,9 +1116,15 @@ private func linkMarker(_ link: NodeLink, node: Idea, bottom: Double, width: Dou
     // Egysoros felirat: ha nem fér el, „…”-tal rövidül (nincs tördelés, nincs összenyomás).
     let shown = textWidth(fitCaption(caption, size: 13, available: available), size: 13)
     let icon = link.kind == .web ? WorksheetLink.globe : link.worksheetLink?.iconPath(siteHost: siteHost) ?? WorksheetLink.chain
-    let left = -(shown + 18) / 2
+    // .web: JavaScript az oldalon – ikon a link ikonja előtt (editor.js renderLinkMarker párja).
+    let scripts = link.kind == .web ? node.webScripts : nil
+    let js: Double = scripts == nil ? 0 : 18
+    let left = -(shown + 18 + js) / 2
+    let scriptMark = scripts.map { state in
+        "<svg class=\"web-scripts-mark\" data-state=\"\(escaped(state))\" x=\"\(number(left))\" y=\"\(number(bottom - 14))\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"\(state == "pending" ? "#d9822b" : escaped(node.textColor))\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16\"/></svg>"
+    } ?? ""
     return """
-        <g class="node-link" data-link-kind="\(link.kind.rawValue)" pointer-events="none"><svg x="\(number(left))" y="\(number(bottom - 14))" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="\(escaped(node.textColor))" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="\(icon)"/></svg><text x="\(number(left + 18))" y="\(number(bottom - 2))" font-family="\(staticSans)" font-size="13" fill="\(escaped(node.textColor))">\(escaped(fitCaption(caption, size: 13, available: available)))</text></g>
+        <g class="node-link" data-link-kind="\(link.kind.rawValue)" pointer-events="none">\(scriptMark)<svg x="\(number(left + js))" y="\(number(bottom - 14))" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="\(escaped(node.textColor))" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="\(icon)"/></svg><text x="\(number(left + js + 18))" y="\(number(bottom - 2))" font-family="\(staticSans)" font-size="13" fill="\(escaped(node.textColor))">\(escaped(fitCaption(caption, size: 13, available: available)))</text></g>
         """
 }
 
@@ -1222,7 +1228,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
             let clip = "web-clip-" + node.id
             // A doboz saját pillanatképe (`/api/web-snapshot`) kész kép: nem kap méretet.
             let url = node.link?.kind != .web || url.hasPrefix("/api/web-snapshot/") ? url
-                : url + (webPreviewBoxSize(width: width, height: height).map { "?w=\($0.width)&h=\($0.height)" } ?? "") + (node.staticPreview == true ? "&live=0" : "")
+                : url + (webPreviewBoxSize(width: width, height: height).map { "?w=\($0.width)&h=\($0.height)" } ?? "")
             return "<clipPath id=\"\(escaped(clip))\"><\(geometry)/></clipPath><image class=\"node-link-preview node-site-preview\" href=\"\(escaped(url))\" x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(max(1, width)))\" height=\"\(number(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(escaped(clip)))\" pointer-events=\"none\"/>"
         }
         let top = -y * inset + 6, previewHeight = drawing.previewSpace - 6

@@ -202,7 +202,10 @@ package struct WebAsset: Sendable {
 
     package var isHTML: Bool { mime.hasPrefix("text/html") }
 
-    package func response(to req: Request, baseURL: String? = nil) async throws -> Response {
+    /// `scripts`: jóváhagyott szkriptes .web oldalnál a .web mappa tükrözött címe (`WebPresentationRequest.baseURL`
+    /// `folders: []`-szal): innen futhat szkript. nil: csak a szerkesztő hídja (`/web-bridge.js`) fut, beágyazott
+    /// szkript, eseménykezelő attribútum, `eval` nem (`WebScripts`).
+    package func response(to req: Request, baseURL: String? = nil, scripts: String? = nil) async throws -> Response {
         let range = try baseURL == nil ? byteRange(for: req.headers) : nil
         let prefix: Data
         let consumed: Int
@@ -228,11 +231,17 @@ package struct WebAsset: Sendable {
         // `X-Frame-Options` ezért nincs, a `frame-ancestors` a mérvadó. Safari (18.6) a homokozós, átlátszatlan originű
         // iframe-ben a szabálysértést jelzi, de a kérést nem tiltja (fejléccel és `<meta>`-val sem; a `<meta>` a fejléc
         // mellett felső szinten is hatástalanná teszi): ott a .web oldal külső címet is elér (pl. Google-betűk).
+        // Szkript: a nem jóváhagyott oldalon csak a híd (pontos útvonallal), a jóváhagyotton a .web mappa saját
+        // fájljai is (a `../` hivatkozással elért projektfájlok nem: azok a jóváhagyás után is változhatnak). Az útvonalas
+        // forrás csak névvel megadott originnel működik, a homokozó átlátszatlan originje miatt amúgy is az kell.
         let origin = Self.origin(of: req)
         let own = origin.map { "'self' " + $0 } ?? "'self'"
+        let script = origin.map { origin in
+            scripts.map { "\(origin)/web-bridge.js \(origin)\($0) 'unsafe-inline' 'unsafe-eval'" } ?? "\(origin)/web-bridge.js"
+        } ?? "'none'"
         headers.replaceOrAdd(name: "Content-Security-Policy", value: """
             sandbox allow-scripts; default-src 'none'; \
-            script-src \(own) 'unsafe-inline' 'unsafe-eval'; style-src \(own) 'unsafe-inline'; \
+            script-src \(script); style-src \(own) 'unsafe-inline'; \
             img-src \(own) data: blob:; font-src \(own) data:; media-src \(own) blob:; \
             connect-src \(own); object-src 'none'; base-uri \(baseURL == nil ? "'none'" : own); \
             form-action 'none'; frame-ancestors \(origin ?? "'self'")
@@ -478,9 +487,6 @@ package enum WebScreenshot {
     /// A „bármely kép” tartalékból kimaradó képek: ennél kisebbek, illetve ilyen nevűek (ikon, logó).
     static let minimumFallbackBytes = 10 * 1024
     static let ignoredNames = ["favicon", "icon", "logo", "sprite", "apple-touch"]
-
-    /// Előnézet mérete: a doboz mérete vászonegységben (= CSS-pixel a 0-s szinten), 8-as lépésekre kerekítve.
-    package static func boxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? { webPreviewBoxSize(width: width, height: height) }
 
     /// A meglévő kép (a fenti sorrendben), azonnal.
     static func find(in directory: URL) -> WebAsset? { imageFile(in: directory).flatMap(asset) }

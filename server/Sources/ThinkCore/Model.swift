@@ -130,6 +130,8 @@ package struct AdminMessage: Sendable, Equatable {
     package enum Kind: String, Sendable {
         /// Elbírálásra váró hozzáférés-kérelmek (Google-fiókkal).
         case accessRequests
+        /// Jóváhagyásra váró szkriptes .web oldalak (`WebScripts`).
+        case webScripts
     }
     package var kind: Kind
     /// Hány elintézendő tétel van ebből a fajtából (ennyivel nő a jelvény).
@@ -333,6 +335,8 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A data könyvtár (gyorsítótárakhoz, pl. a külső link-előnézetekhez).
     package var dataRoot: URL { root }
     package var dataDirectoryPath: String { root.path }
+    /// Szkriptes .web oldalak jóváhagyása (`WebScripts`).
+    package let webScripts: WebScripts
     package let testMode: Bool
     private var testerCount = 0
     /// Dobozok önálló rajzainak gyorsítótára (boxDrawing), tartalmi kulcs szerint.
@@ -356,6 +360,7 @@ package final class WorksheetStore: @unchecked Sendable {
         self.testMode = testMode
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
         try files.createDirectory(at: self.root, withIntermediateDirectories: true)
+        webScripts = WebScripts(root: self.root)
     }
 
     func folder(_ path: WorksheetPath) throws -> URL {
@@ -2434,6 +2439,7 @@ package final class WorksheetStore: @unchecked Sendable {
         var result = sheet
         var owners: [String: DocumentPolicy?] = [:]
         var webs: [String: Bool] = [:]
+        var scripts: [String: String?] = [:]
         func owner(of file: CanvasFile) -> DocumentPolicy? {
             guard let source = file.source else { return metadata }
             guard let path, !file.isCommon, let sheet = file.sheet(from: path) else { return nil }
@@ -2453,9 +2459,15 @@ package final class WorksheetStore: @unchecked Sendable {
                 if path != nil { result.nodes[index].webPublic = isPublic(file.asset, metadata: policy) ? true : nil }
             } else if let project, let reference = node.link?.webReference {
                 let key = reference.relativePath
-                let open = webs[key] ?? (((try? webPolicy(at: project.appendingPathComponent(key, isDirectory: true))) ?? nil)?.guestReadable == true)
+                let directory = project.appendingPathComponent(key, isDirectory: true)
+                let open = webs[key] ?? (((try? webPolicy(at: directory)) ?? nil)?.guestReadable == true)
                 webs[key] = open
                 result.nodes[index].webPublic = open ? true : nil
+                // JavaScript a .web mappában: jóváhagyott vagy jóváhagyásra vár (WebScripts; a bejárás gyorsítótárazott).
+                let state = scripts[key] ?? (files.fileExists(atPath: directory.path)
+                    ? webScripts.status(of: directory, path: project.lastPathComponent + "/" + key).state?.rawValue : nil)
+                scripts[key] = .some(state)
+                result.nodes[index].webScripts = state
             }
         }
         return result
@@ -2556,6 +2568,10 @@ package final class WorksheetStore: @unchecked Sendable {
                 try rejectLink(target)
                 if files.fileExists(atPath: target.path) { continue }
                 try files.moveItem(at: site, to: target)
+                // Adminisztrátor feltöltése eleve jóváhagyott (a szkriptjei futnak).
+                if let user, user.role == .admin {
+                    _ = try? webScripts.approve(target, path: webPath(path.parts[0], reference), by: user.name)
+                }
                 let url = reference.url(in: path.parts[0])
                 return WebPresentationInfo(reference: reference.relativePath, title: reference.name, url: url, preview: url + "_tn-preview",
                     manageable: true, publicWeb: false)
@@ -3485,6 +3501,11 @@ package final class WorksheetStore: @unchecked Sendable {
             messages.append(AdminMessage(kind: .accessRequests, count: pending,
                                          text: "\(pending) hozzáférési kérelem vár elbírálásra", link: "/admin#access-requests"))
         }
+        let scripts = webScripts.pending().count
+        if scripts > 0 {
+            messages.append(AdminMessage(kind: .webScripts, count: scripts,
+                                         text: "\(scripts) szkriptes weboldal vár jóváhagyásra", link: "/admin#web-approvals"))
+        }
         return messages
     }
 
@@ -3828,9 +3849,11 @@ extension WorksheetStore {
         return WebContext(directory: presentation, policy: policy, access: access, manageable: protected.canManage(unlocks: unlocks))
     }
 
-    /// `size`: a doboz mérete; `live`: generálhat-e új előnézetet. Az előnézet keresési sorrendje: WebPreview.find.
-    package func webAsset(_ request: WebPresentationRequest, user: User?, unlocks: Set<String>, size: (width: Int, height: Int)? = nil, live: Bool = true) throws -> (asset: WebAsset?, directory: Bool, publicRead: Bool)? {
+    /// Az előnézet (`_tn-preview`) keresési sorrendje: WebScreenshot.find.
+    /// `scripts`: HTML oldalnál a .web mappa szkriptállapota (`WebScripts`); a CSP ehhez igazodik.
+    package func webAsset(_ request: WebPresentationRequest, user: User?, unlocks: Set<String>) throws -> (asset: WebAsset?, directory: Bool, publicRead: Bool, scripts: WebScripts.Status?)? {
         var preview: (URL, Bool)?
+        var presentation: URL?
         let found: (asset: WebAsset?, directory: Bool, publicRead: Bool)? = try lock.withLock {
             guard let context = try webContext(project: request.project, reference: request.reference, user: user, unlocks: unlocks) else { return nil }
             try context.access.authorize(user, unlocks: unlocks)
@@ -3849,13 +3872,44 @@ extension WorksheetStore {
                 return (nil, false, context.access.publicRead)
             }
             let (asset, directory) = try WebAsset.open(in: root, folders: dirs, asset: request.asset, trailingSlash: request.trailingSlash)
+            presentation = context.directory
             return (asset, directory, context.access.publicRead)
         }
         // A képkeresés (mappabejárás) a záron kívül fut.
         if let (directory, publicRead) = preview {
-            return (WebScreenshot.find(in: directory), false, publicRead)
+            return (WebScreenshot.find(in: directory), false, publicRead, nil)
         }
-        return found
+        guard let found else { return nil }
+        // A szkriptállapot (mappabejárás, hash) is a záron kívül; csak HTML oldalhoz kell, és mindig friss bejárással
+        // (a fájlok hash-e gyorsítótárazott): a jóváhagyás utáni módosítás azonnal tilt.
+        let scripts = found.asset?.isHTML == true
+            ? presentation.map { webScripts.status(of: $0, path: webPath(request.project, request.reference), maxAge: 0) } : nil
+        return (found.asset, found.directory, found.publicRead, scripts)
+    }
+
+    /// Szkriptes .web jóváhagyása (csak adminisztrátor). `expected`: a látott ujjlenyomat (ha közben változott: 409).
+    @discardableResult
+    package func approveWeb(project: String, reference: WebPresentationReference, user: User, unlocks: Set<String>,
+                            expected: String? = nil) throws -> WebScripts.Status {
+        guard user.role == .admin else { throw Abort(.forbidden) }
+        let directory: URL = try lock.withLock {
+            guard let context = try webContext(project: project, reference: reference, user: user, unlocks: unlocks) else { throw Abort(.notFound) }
+            return context.directory
+        }
+        return try webScripts.approve(directory, path: webPath(project, reference), by: user.name, expected: expected)
+    }
+
+    /// Jóváhagyás az adatkönyvtárhoz képesti útvonal szerint (adminoldal: `projekt/mappa/név.web`).
+    @discardableResult
+    package func approveWeb(path: String, user: User, expected: String?) throws -> WebScripts.Status {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count >= 2, let reference = try? WebPresentationReference(parts.dropFirst().joined(separator: "/")) else { throw Abort(.badRequest) }
+        return try approveWeb(project: parts[0], reference: reference, user: user, unlocks: [], expected: expected)
+    }
+
+    /// A .web mappa útvonala az adatkönyvtárhoz képest (`WebScripts` kulcsa).
+    func webPath(_ project: String, _ reference: WebPresentationReference) -> String {
+        ([project] + reference.folders + [reference.name + ".web"]).joined(separator: "/")
     }
 
     /// A .web oldal változata a kliensnek (`WebScreenshot.pageVersion`): ezzel jegyzi meg, mihez készített már saját

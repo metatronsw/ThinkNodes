@@ -196,10 +196,11 @@ export function openFileBrowser(path, csrf, {link = false} = {}) {
   });
 }
 
-// Törlés közös elemnél. `others`: a többi lap, ahol használják ({title, count}); `local`: dobozok száma ezen a lapon.
-// Alapból csak a doboz törlődik, a fájl a mappában marad; a lomtárba tétel külön választás.
+// Törlés közös elemnél. `others`: a többi lap, ahol használják ({title, count}); `local`: dobozok száma ezen a lapon;
+// `kind`: "file" (fájldoboz), "web" (.web doboz: a weboldal mappája) vagy "mixed".
+// Alapból csak a doboz (a link) törlődik, a fájl / mappa marad; a lomtárba tétel külön választás.
 // Válasz: "keep" | "delete" | "unlink" | null (Mégse).
-export function chooseRemoval(names, others, local = 1) {
+export function chooseRemoval(names, others, local = 1, kind = "file") {
   return new Promise(resolve => {
     let answer = null;
     const dialog = element("dialog", "", {className: "panel removal-dialog"});
@@ -209,24 +210,27 @@ export function chooseRemoval(names, others, local = 1) {
       button.addEventListener("click", () => { answer = value; dialog.close(); });
       return button;
     };
+    const target = {file: "a fájl", web: "a weboldal mappája", mixed: "a fájl / mappa"}[kind] ?? "a fájl";
+    const stays = {file: "a fájl marad", web: "csak a link, a weboldal marad", mixed: "a fájl / mappa marad"}[kind] ?? "a fájl marad";
     const boxes = others.reduce((sum, other) => sum + other.count, 0);
     const here = local > 1 ? "Ezen a lapon " + local + " doboz használja (mind törlődik)." : null;
     const actions = element("div", "", {className: "stack"});
+    const upper = text => text[0].toUpperCase() + text.slice(1);
     if (others.length) {
       const list = element("ul");
       for (const other of others) list.append(element("li", other.title + " (" + other.count + " doboz)"));
       dialog.append(element("h3", "Még " + others.length + " további lapon használják (" + boxes + " doboz)"),
         element("p", names.join(", ")), ...(here ? [element("p", here)] : []), list, actions);
       actions.append(
-        choice("Csak ez a doboz törlődik (a fájl marad)", "keep", "button primary"),
-        choice("Lomtárba, a többi doboz is törlődik", "delete", "button danger"),
-        choice("Lomtárba, a többi doboz üres doboz lesz", "unlink", "button danger"),
+        choice("Csak ez a doboz törlődik (" + stays + ")", "keep", "button primary"),
+        choice(upper(target) + " a lomtárba, a többi doboz is törlődik", "delete", "button danger"),
+        choice(upper(target) + " a lomtárba, a többi doboz üres doboz lesz", "unlink", "button danger"),
         choice("Mégse", null));
     } else {
-      dialog.append(element("h3", "Doboz törlése"), element("p", names.join(", ")),
+      dialog.append(element("h3", kind === "web" ? "Weboldal törlése" : "Doboz törlése"), element("p", names.join(", ")),
         element("p", "Más lapon nincs használva." + (here ? " " + here : "")), actions);
-      actions.append(choice("Csak a doboz törlődik (a fájl marad)", "keep", "button primary"),
-        choice("A fájl is a lomtárba kerül", "delete", "button danger"), choice("Mégse", null));
+      actions.append(choice("Csak a doboz törlődik (" + stays + ")", "keep", "button primary"),
+        choice(upper(target) + " is a lomtárba kerül", "delete", "button danger"), choice("Mégse", null));
     }
     dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); }, {once: true});
     document.body.append(dialog);

@@ -27,7 +27,8 @@ export function setWebPublic(path, csrf, reference, publicWeb) {
   return post("/api/web-presentations/" + path, csrf, {reference, publicWeb}, "PATCH");
 }
 
-// A .web mappa a projekt lomtárába kerül.
-export function trashWeb(path, csrf, reference) {
-  return post("/api/web-trash/" + path, csrf, {reference});
+// Szkriptes .web jóváhagyása (csak adminisztrátor): ezután a .web mappa saját szkriptjei futnak.
+export function approveWebScripts(path, csrf, reference) {
+  return post("/api/web-approve/" + path, csrf, {reference});
 }
+

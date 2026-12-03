@@ -1174,6 +1174,10 @@ extension WorksheetStore {
             }
         }
         try? files.removeItem(at: directory)
+        // Adminisztrátor csomagjában a szkriptes .web oldalak eleve jóváhagyottak.
+        if user.role == .admin, let folder = try? folder(destination) {
+            webScripts.approveAll(in: folder, prefix: destination.parts, by: user.name)
+        }
         return destination
     }
 

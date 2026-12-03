@@ -193,3 +193,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 + Safariban szemmel nézendő: a Log forrásszerkesztője (kurzor, kijelölés, magyar ékezetes bevitel, visszavonás).
 - Markdown további helyen: a nagy .md fájlok külön ablakos szerkesztője (forrásszerkesztő, színezés).
 - A dobozszöveg blokkjai most a szervertől jönnek: nagy lapon (`p300` / `p1000`) mérni a betöltést és a gépelés utáni frissítést (PERF.md).
+
+# .web biztonság (2026-12-03)
+* Szkriptes .web jóváhagyásának visszavonása (pl. „Visszavonás” gomb az adminoldalon): 2026-12-03-án döntés szerint most nem kell; ma csak a tartalom módosítása állítja vissza a várakozást (docs/web-plan.md 7. rész).

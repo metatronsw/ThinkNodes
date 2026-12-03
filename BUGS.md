@@ -5,6 +5,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Szkriptes .web csak adminisztrátori jóváhagyással (2026-12-03)
++ Éles szerveren az első indítás után: a meglévő szkriptes .web oldalak futnak (egyszeri átállás, `/var/lib/thinknodes/Projects/.web-approvals.json` létrejött); egy szerkesztő által feltöltött új szkriptes oldal a dobozon narancs `</>` ikont kap, nem fut, az Admin gombon jelvény látszik; az adminoldali jóváhagyás után fut.
+- `Tests/Perf/web-states-probe.mjs` 3. szakasza (előadás-követés: a követő doboza felébred, együtt görget) egyszer elbukott, újrafuttatva megfelelt – ingadozó, okát megnézni.
+
 ### Jelenlét, oldaltérkép, Chat oldal, előadás lapváltása (2026-12-03)
 + Safariban valódi egérrel és billentyűzettel: aktív .web oldalból másik doboz kijelölése, Esc, üres vászonra kattintás után a billentyűk (Delete, Ctrl+Z, Esc) a szerkesztőhöz mennek, nem a régi oldalhoz; jobb klikk az aktív oldalon a szerkesztő menüjét nyitja. (WebDriverrel ellenőrizve, de ott a billentyűk mindig a felső dokumentumhoz mennek, így a beragadt fókusz géppel nem mérhető hitelesen.)
 * Jobb klikk az aktív .web oldalon mindig a szerkesztő helyi menüjét nyitja: az oldal böngészős menüje (szöveg másolása, link új lapon) nem érhető el. Ha kell, pl. Alt + jobb klikk adhatná a böngészőét.

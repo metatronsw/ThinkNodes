@@ -97,6 +97,8 @@ enum ThinkNodes {
             // tömörítés nélkül kb. 1 MB; a képek és más, eleve tömörített fájlok változatlanul mennek.
             app.http.server.configuration.responseCompression = .enabledForCompressibleTypes
             store.cleanPackageStaging(all: true)
+            // Első indításkor a meglévő szkriptes .web oldalak egyszer jóváhagyottak lesznek (WebScripts); a háttérben fut.
+            if store.webScripts.needsMigration { Thread.detachNewThread { store.webScripts.migrate() } }
             configure(app, store: store, secureCookies: options.secureCookies ? true : nil, motionRate: options.rate, google: google)
             try await app.execute()
         } catch {
@@ -1495,6 +1497,22 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
+    // Szkriptes .web jóváhagyása a szerkesztőből (csak adminisztrátor; WebScripts).
+    app.post("api", "web-approve", "**") { req async throws -> [String: String] in
+        struct Approve: Content { let reference: String }
+        let identity = try session(req, store: store)
+        guard let user = identity.user, user.role == .admin else { throw Abort(.forbidden) }
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let path = try await store.sheetPath(req)
+        let body = try req.content.decode(Approve.self)
+        let reference = try WebPresentationReference(body.reference)
+        let status = try await req.application.threadPool.runIfActive {
+            try store.approveWeb(project: path.parts[0], reference: reference, user: user, unlocks: identity.unlocks)
+        }
+        live.pages.publish(.structure, at: try WorksheetPath([path.parts[0]]))
+        return ["state": status.state?.rawValue ?? ""]
+    }
+
     app.post("api", "web-unlock") { req async throws -> Response in
         struct Form: Content { let password: String; let csrf: String; let target: String }
         let form = try req.content.decode(Form.self)
@@ -1932,20 +1950,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
         live.pages.publish(.structure, at: try WorksheetPath([path.parts[0]]))
         return ["reference": reference]
-    }
-
-    app.post("api", "web-trash", "**") { req async throws -> HTTPStatus in
-        struct Trash: Content { let reference: String }
-        let identity = try session(req, store: store)
-        let user = try identity.editor()
-        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let path = try await store.sheetPath(req)
-        let body = try req.content.decode(Trash.self)
-        try await req.application.threadPool.runIfActive {
-            try store.trashWeb(body.reference, in: path, user: user, unlocks: identity.unlocks)
-        }
-        live.pages.publish(.structure, at: try WorksheetPath([path.parts[0]]))
-        return .noContent
     }
 
     app.patch("api", "file-public", "**") { req async throws -> HTTPStatus in
@@ -2459,8 +2463,8 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
                 result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
                 return result
             }
-            guard let (asset, directory, publicRead) = try await req.application.threadPool.runIfActive({
-                try store.webAsset(candidate, user: viewer.user, unlocks: viewer.unlocks, size: WebScreenshot.boxSize(width: req.query[Double.self, at: "w"], height: req.query[Double.self, at: "h"]), live: req.query[String.self, at: "live"] != "0")
+            guard let (asset, directory, publicRead, scripts) = try await req.application.threadPool.runIfActive({
+                try store.webAsset(candidate, user: viewer.user, unlocks: viewer.unlocks)
             }) else { continue }
 
             guard let asset else {
@@ -2486,11 +2490,15 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
             // Bérlet akkor kell, ha a homokozó (cookie nélkül) magától nem olvashatná: zárt .web, vagy bejelentkezett néző
             // (a projekt többi fájljához). Egyébként a publikus jelölő elég.
             let folders = directory ? candidate.asset : Array(candidate.asset.dropLast())
+            // Jóváhagyott szkriptes oldal: a .web mappa (tükrözött címe) szkriptjei futhatnak (WebScripts).
+            let approved = scripts?.approved == true
             guard !publicRead || identity.user != nil, let cookie = req.cookies[sessions.configuration.cookieName] else {
-                return try await asset.response(to: req, baseURL: candidate.baseURL(nil, folders: folders))
+                return try await asset.response(to: req, baseURL: candidate.baseURL(nil, folders: folders),
+                                                scripts: approved ? candidate.baseURL(nil, folders: []) : nil)
             }
             let grant = webSessions.issue(session: .init(string: cookie.string), scope: candidate.scope)
-            let result = try await asset.response(to: req, baseURL: candidate.baseURL(grant.id, folders: folders))
+            let result = try await asset.response(to: req, baseURL: candidate.baseURL(grant.id, folders: folders),
+                                                  scripts: approved ? candidate.baseURL(grant.id, folders: []) : nil)
             if webSessions.requireCookie {
                 result.cookies[WebPresentationSessions.cookieName] = .init(string: grant.secret, expires: grant.expires,
                     path: candidate.assetScope(grant.id), isSecure: true, isHTTPOnly: true, sameSite: HTTPCookies.SameSitePolicy.none)
@@ -3525,7 +3533,8 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         let settings = try store.settings()
         let legacy = try await req.application.threadPool.runIfActive { store.legacyNames() }
         return adminPage(users: users, settings: settings, requests: try store.accessRequests(),
-                         messages: try store.adminMessages(), deleted: store.deletedProjects(), user: user, csrf: csrf,
+                         messages: try store.adminMessages(), webApprovals: store.webScripts.pending(),
+                         deleted: store.deletedProjects(), user: user, csrf: csrf,
                          dataDirectoryPath: store.dataDirectoryPath, google: google, updates: updates,
                          legacyNames: legacy, renamed: req.query[Int.self, at: "ok"])
     }
@@ -3623,6 +3632,22 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
     }
 
     // Törölt projektek (a gyökér lomtára): visszaállítás, végleges törlés, ürítés.
+    // Szkriptes .web jóváhagyása az adminoldalról: csak a látott tartalom (ujjlenyomat) hagyható jóvá.
+    app.post("admin", "web-approve") { req async throws -> Response in
+        struct Form: Content { var path: String; var fingerprint: String; var csrf: String }
+        let identity = try requireAdmin(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        guard let user = identity.user else { throw Abort(.forbidden) }
+        try await req.application.threadPool.runIfActive {
+            try store.approveWeb(path: form.path, user: user, expected: form.fingerprint)
+        }
+        if let project = form.path.split(separator: "/").first, let path = try? WorksheetPath([String(project)]) {
+            live.pages.publish(.structure, at: path)
+        }
+        return redirect("/admin#web-approvals")
+    }
+
     app.post("admin", "trash") { req async throws -> Response in
         struct Form: Content { var id: String?; var action: String; var confirm: String?; var name: String?; var csrf: String }
         _ = try requireAdmin(req, store: store)
@@ -3676,7 +3701,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
 }
 
 private func adminPage(users: [User], settings: SiteSettings, requests: (pending: [AccessRequest], rejected: [String]),
-                       messages: [AdminMessage], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
+                       messages: [AdminMessage], webApprovals: [WebScripts.Pending] = [], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
                        dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription, legacyNames: [String] = [], renamed: Int? = nil) -> Response {
     // Google-fiók mező: csak akkor látszik, ha a szerveren be van állítva a Google-bejelentkezés.
     func googleField(_ email: String?) -> String {
@@ -3768,6 +3793,32 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
           <ul>\(messages.map { "<li data-kind=\"\($0.kind.rawValue)\"><a href=\"\(escaped($0.link))\">\(escaped($0.text))</a></li>" }.joined())</ul>
         </section>
         """
+    // Jóváhagyásra váró szkriptes .web oldalak (WebScripts): az oldal (a szkriptjei nem futnak) és a szkriptfájlok
+    // forrása megnézhető; a jóváhagyás a látott tartalomra (ujjlenyomat) szól.
+    func webPageURL(_ path: String) -> String {
+        let parts = path.split(separator: "/").map(String.init)
+        return "/" + (parts.dropLast().map(WorksheetPath.encodeSegment) + [encodeWebAsset(parts.last ?? "")]).joined(separator: "/") + "/"
+    }
+    let approvalRows = webApprovals.map { entry in
+        let page = webPageURL(entry.path)
+        let files = entry.scripts.map { file in
+            "<a href=\"\(escaped(page + file.split(separator: "/").map { encodeWebAsset(String($0)) }.joined(separator: "/")))\" target=\"_blank\" rel=\"noopener\"><code>\(escaped(file))</code></a>"
+        }.joined(separator: " ") + (entry.scriptCount > entry.scripts.count ? " … és még \(entry.scriptCount - entry.scripts.count)" : "")
+        return """
+        <form method="post" action="/admin/web-approve" class="rejected-request web-approval">
+          \(csrfInput(csrf))<input type="hidden" name="path" value="\(escaped(entry.path))"><input type="hidden" name="fingerprint" value="\(escaped(entry.fingerprint))">
+          <span><a href="\(escaped(page))" target="_blank" rel="noopener"><strong>\(escaped(entry.path))</strong></a> <small class="muted">\(day.string(from: Date(timeIntervalSince1970: entry.date)))</small><br><small>\(files)</small></span>
+          <span class="deleted-actions"><button class="button primary" type="submit">\(uiIcon("code"))Jóváhagyás</button></span>
+        </form>
+        """
+    }.joined()
+    let approvalPanel = webApprovals.isEmpty ? "" : """
+        <section class="panel admin-panel admin-wide" id="web-approvals">
+          <h2>Szkriptes weboldalak <small class="muted">\(webApprovals.count)</small></h2>
+          <p class="muted">Ezekben a .web oldalakban JavaScript van, és nem adminisztrátor töltötte fel. Jóváhagyásig a szkriptjeik nem futnak (az oldal szkript nélkül látszik). Jóváhagyás előtt nézd meg a fájlokat: a szkript a néző jogával olvashatja a projekt fájljait. Ha a tartalom később változik, újra jóváhagyásra vár.</p>
+          \(approvalRows)
+        </section>
+        """
     let requestPanel = requests.pending.isEmpty && requests.rejected.isEmpty && !(google && access.requests) ? "" : """
         <section class="panel admin-panel admin-wide" id="access-requests">
           <h2>Hozzáférési kérelmek\(requests.pending.isEmpty ? "" : " (\(requests.pending.count))")</h2>
@@ -3839,6 +3890,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             <p>Az aktív projektadatok teljes elérési útja:</p>
             <code class="admin-path">\(escaped(dataDirectoryPath))</code>
           </section>
+          \(approvalPanel)
           \(requestPanel)
           \(namePanel)
           \(deletedPanel)

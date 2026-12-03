@@ -1,6 +1,6 @@
 # .web oldalak elkülönítése Safariban – terv
 
-2026-12-03. **Állapot: az A) változat elkészült (2026-12-03)**, a B) későbbre marad.
+2026-12-03. **Állapot: az A) változat és a szkriptek jóváhagyása (7. rész) elkészült (2026-12-03)**, a B) későbbre marad.
 
 Előzmény: a .web doboz képén Safariban más betű látszott, mint élőben. Az ok egy Safari-hiba: a
 homokozós iframe-ben a .web oldal CSP-je nem érvényes. Ez a terv a biztonsági következményt és a javítás módjait írja le.
@@ -148,3 +148,46 @@ az adatkivitel nyitva marad.
   `WebPresentationTests`.
 - Kézzel (`+`): éles szerveren Safariban egy Google-betűs .web oldal élőben és képen is a tartalék betűvel jelenik meg;
   a tulajdonos zárt mappájának fájlja nem jut ki.
+
+## 7. Szkriptes .web csak adminisztrátori jóváhagyással (elkészült, 2026-12-03)
+
+Cél: külön domain nélkül korlátozni, hogy nem megbízható szerkesztő futtatható kódot tegyen a nézők elé. A .web oldal
+saját szkriptje csak adminisztrátori jóváhagyás után fut; a 2. rész kockázatai (adatkivitel a bérletes címtérről, külső
+kód) így csak jóváhagyott kódra maradnak.
+
+**CSP (`WebAsset.response`, `scripts` paraméter):**
+- nem jóváhagyott (vagy szkript nélküli) oldal: `script-src <origin>/web-bridge.js` – csak a szerkesztő hídja, pontos
+  útvonallal; beágyazott szkript, eseménykezelő attribútum, `javascript:` cím, `eval`, saját `.js` nem fut;
+- jóváhagyott oldal: `script-src <origin>/web-bridge.js <origin><a .web mappa tükrözött címe>/ 'unsafe-inline' 'unsafe-eval'`.
+  A `../` hivatkozással elért projektfájlok szkriptként nem futnak (a jóváhagyás után is változhatnak);
+- nem HTML válasz (pl. a .web-be tett, oda navigált SVG) mindig a szigorú változatot kapja;
+- az útvonalas forrás névvel megadott originnel működik; ha a `Host` fejléc érvénytelen, `script-src 'none'`.
+
+**Jóváhagyás (`Sources/ThinkCore/WebScripts.swift`):**
+- kulcs: a .web mappa tartalmi ujjlenyomata – a rejtett fájlokon kívül minden közönséges fájl relatív útvonala és
+  SHA-256-ja (a fájlok hash-e méret / módosítási idő / inode szerint gyorsítótárazott). Bármilyen változás után újra vár;
+  átnevezés, áthelyezés nem számít változásnak;
+- tár: `<adatkönyvtár>/.web-approvals.json` (jóváhagyott ujjlenyomatok: ki, mikor, melyik útvonalon; jóváhagyásra várók).
+  A projektek szerkesztői ide nem írhatnak;
+- felismerés (csak a jelzéshez, a tiltást a CSP adja): `.js` / `.mjs` / `.cjs` / `.wasm` fájl; HTML / SVG / XML fájlban
+  `<script`, `on…=` attribútum, `javascript:` érték; 16 MiB fölötti jelölőnyelvű fájl szkriptesnek számít;
+- HTML kiszolgálásakor mindig friss bejárás (módosítás után azonnal tilt); a lapok olvasásakor (doboz jelzése) 2 mp-es
+  gyorsítótár;
+- adminisztrátor feltöltése (`importWebArchive`, `commitPackage`) eleve jóváhagyott;
+- átállás: az első indításkor (a fájl még nincs) minden meglévő szkriptes .web jóváhagyott lesz (háttérszál).
+
+**Felület:**
+- a doboz `webScripts` mezője (`approved` / `pending`, olvasáskor a szerver tölti ki): `</>` ikon a link neve előtt
+  (editor.js `renderLinkMarker`, Rendering.swift `linkMarker`), várakozáskor narancs (`#d9822b`);
+- a doboz eszközei: **JavaScript** gomb (`web-scripts`) – adminisztrátornak jóváhagyás (`POST /api/web-approve/<lap>`),
+  utána az élő ablak újratöltődik;
+- adminoldal: **Szkriptes weboldalak** panel (oldal és szkriptfájlok linkje, jóváhagyás a látott ujjlenyomatra:
+  `POST /admin/web-approve`, változott tartalomnál 409); `AdminMessage.Kind.webScripts` a jelvényen.
+
+**Próbák:** Swift (`scriptedWebPagesNeedAdminApproval`, `existingScriptedWebPagesAreApprovedOnce`);
+`Tests/Perf/chrome-web-scripts.mjs`, `Tests/Perf/safari-web-scripts.py` (közös: `web-scripts.js`; tesztmódú szerver,
+a `web-live/js-proba.web` oldalt minden futás újraírja) – mindkét böngészőben: jóváhagyás előtt semmi nem fut, a híd él;
+utána a beágyazott, a fájlbeli, az eseménykezelős és az `eval`-os szkript fut, a `../` szkript nem.
+
+**Nyitott:** jóváhagyás visszavonása nincs (a tartalom módosítása visszaállítja a várakozást); a jóváhagyott kód a néző
+jogával olvashatja a projekt fájljait – a jóváhagyás ezért kódátnézés, nem formalitás.

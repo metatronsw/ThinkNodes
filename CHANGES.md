@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-03 – Szkriptes .web jóváhagyás, .web doboz eszközei
+
+- **JavaScript csak adminisztrátori jóváhagyással:** a .web oldal saját szkriptje (`<script>`, `.js`, `onclick=`, `eval`) csak akkor fut, ha egy adminisztrátor jóváhagyta; addig az oldal szkript nélkül látszik. A jóváhagyás a mappa tartalmához kötött: bármilyen változás után újra jóváhagyásra vár. Jóváhagyva is csak a .web mappa saját szkriptjei futnak, a `../` hivatkozással elért fájloké nem. Adminisztrátor feltöltése (ZIP, projektcsomag) eleve jóváhagyott; a meglévő szkriptes oldalak az első indításkor egyszer jóváhagyódnak.
+- **Jelzés és jóváhagyás:** a szkriptes .web doboz link-neve előtt `</>` ikon áll (narancs: jóváhagyásra vár). Jóváhagyni a doboz **JavaScript** gombjával vagy az adminoldal **Szkriptes weboldalak** paneljéről lehet; a várakozók száma az Admin gomb jelvényén látszik.
+- **.web doboz eszközei:** a Megnyitás íves nyilat kapott; az „Előnézet generálása” kapcsoló és a ✕ linktörlés megszűnt. A **Törlés** (kuka) megkérdezi, hogy csak a doboz (link) törlődjön, vagy a weboldal mappája is a lomtárba kerüljön. A **Publikus** (pillangó) a kuka mellé került (fájldobozon is); a Pillanatkép törlése áthúzott fényképezőgép.
+
 ## 2026-12-03 – Jelenlét, oldaltérkép, Chat oldal, előadás
 
 - **Chat oldal:** `/<projekt>/?chat` – a projekt teljes csevegése (legutóbbi 1000 üzenet) nagy képernyőn, napokra bontva, kereséssel, élő frissítéssel és küldéssel. Az oldaltérkép csevegés-szekciójának fejléce a **Chat** gomb, amely ide visz.

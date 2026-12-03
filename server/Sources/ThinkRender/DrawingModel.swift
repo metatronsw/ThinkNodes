@@ -323,11 +323,13 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A fájlban `textFlow`; a 2026-11-25-i első változat `autoLayout` néven írta, azt a név olvasáskor még elfogadjuk.
     package var textFlow: Bool?
     package var elevated: Bool?
-    /// .web doboz: true = nincs új előnézet-generálás, a meglévő kép vágódik a doboz arányára.
-    /// Munkalap- és külső link: true = nincs előnézet, a doboz szövege látszik.
+    /// Munkalap- és külső link: true = nincs előnézet, a doboz szövege látszik. .web dobozon nincs (olvasáskor eldobva).
     package var staticPreview: Bool?
     /// .web doboz: a mappa publikus (pillangó ikon a doboz felett); az igazság a .web mappa .settings.json-ja.
     package var webPublic: Bool?
+    /// .web doboz: a mappában JavaScript van (ikon a link neve előtt): `"approved"` = adminisztrátor jóváhagyta (fut),
+    /// `"pending"` = jóváhagyásra vár (nem fut). Olvasáskor a szerver tölti ki (`WebScripts`), nem tárolt igazság.
+    package var webScripts: String?
     /// .web doboz megjelenése: `"live"` = élő weboldal a szerkesztő új rajzolójában (docs/web-elo-ablak-plan.md);
     /// hiányzik = előnézeti kép. Más érték olvasáskor eldobva.
     package var webView: String?
@@ -388,7 +390,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, hideText, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webView, webScale, webSnapshot, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -916,8 +918,11 @@ extension Idea {
         textFlow = (try? fields.decode(Bool.self, forKey: .textFlow))
             ?? (try? decoder.container(keyedBy: FormerKey.self).decode(Bool.self, forKey: .autoLayout))
         elevated = try? fields.decode(Bool.self, forKey: .elevated)
-        staticPreview = try? fields.decode(Bool.self, forKey: .staticPreview)
+        // .web dobozon nincs előnézet-kapcsoló (a képet a böngésző készíti): a régi érték eldobva.
+        staticPreview = (try? fields.decodeIfPresent(NodeLink.self, forKey: .link))?.kind == .web ? nil
+            : try? fields.decode(Bool.self, forKey: .staticPreview)
         webPublic = try? fields.decode(Bool.self, forKey: .webPublic)
+        webScripts = (try? fields.decode(String.self, forKey: .webScripts)).flatMap { ["approved", "pending"].contains($0) ? $0 : nil }
         // Az élő nézet mezői csak .web linken és érvényes értékkel maradnak meg.
         let web = (try? fields.decodeIfPresent(NodeLink.self, forKey: .link))?.kind == .web
         webView = web && (try? fields.decode(String.self, forKey: .webView)) == "live" ? "live" : nil

@@ -1,4 +1,4 @@
-import {openPresentation, setWebPublic, webPresentationURL} from "./web-presentations.js";
+import {approveWebScripts, openPresentation, setWebPublic, webPresentationURL} from "./web-presentations.js";
 import {fetchPage, onNewBuild, updateSection, watchPageUpdates} from "./page-updates.js";
 import {bindAudioPlayers} from "./audio-player.js";
 import {assetURL, attachmentURL, checkText, fileSheet, fileURL, isCommonFile, sharedFileBox, fileName, fileNameParts, importFile, nodeName, objectURL, plainFirstLine, pngForClipboard, validImageStem, writeText} from "./canvas-files.js";
@@ -144,6 +144,12 @@ function keepUnchanged(previous, next) {
 const endpoint = "/api/worksheet/" + path;
 
 const escapeHTML = text => String(text).replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"})[ch]);
+
+// .web JavaScript jelzése (a link neve előtt): jóváhagyásra várva figyelmeztető szín (a szerver: WebScripts).
+const webScriptsPending = "#d9822b";
+function webScriptsTitle(state) {
+  return state === "pending" ? "JavaScript – adminisztrátori jóváhagyásra vár, addig nem fut" : "JavaScript – jóváhagyva";
+}
 
 function icon(name) {
   return h("svg", {class: "ui-icon", "aria-hidden": "true", viewBox: "0 0 24 24"}, [
@@ -3173,7 +3179,8 @@ createApp({
         }
         const names = targets.map(nodeName);
         const local = [...ids].filter(id => { const item = nodeMap.value.get(id); return item && targets.some(target => key(target) === key(item)); }).length;
-        const choice = await chooseRemoval(names, others, local);
+        const webs = targets.filter(node => node.link?.kind === "web").length;
+        const choice = await chooseRemoval(names, others, local, webs === targets.length ? "web" : webs ? "mixed" : "file");
         if (!choice) return;
         if (choice !== "keep") {
           const failed = [];
@@ -6598,7 +6605,10 @@ createApp({
       const shownCaption = fitCaption(caption, 13, available);
       const shown = textWidth(shownCaption, 13);
       // Előnézetes doboznál a felirat a doboz felett áll (mint a fájlnév), egyébként alatta.
-      const left = -(shown + 18) / 2, bottom = above ? -node.height / 2 - 6 : node.height / 2 + 20;
+      // .web: JavaScript az oldalon – ikon a link ikonja előtt (balra); jóváhagyásra várva figyelmeztető színű.
+      const scripts = node.link.kind === "web" ? node.webScripts : undefined;
+      const js = scripts ? 18 : 0;
+      const left = -(shown + 18 + js) / 2, bottom = above ? -node.height / 2 - 6 : node.height / 2 + 20;
       const color = paint(node.textColor, 1);
       const iconPath = node.link.kind === "web" ? linkIcons.web : linkIcons[destination?.kind ?? "worksheet"];
       const open = e => { e.preventDefault(); e.stopPropagation(); if (destination) followBoxLink(destination); };
@@ -6606,11 +6616,27 @@ createApp({
         "aria-label": "Hivatkozás megnyitása · " + caption,
         onPointerdown: e => { if (!e.altKey && !e.ctrlKey) e.stopPropagation(); },
         onClick: open, onKeydown: e => { if (e.key === "Enter") open(e); }}, [
-        h("rect", {x: left - 4, y: bottom - 17, width: shown + 26, height: 20, fill: "transparent", stroke: "none"}),
-        h("svg", {x: left, y: bottom - 14, width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: color,
+        h("rect", {x: left - 4, y: bottom - 17, width: shown + 26 + js, height: 20, fill: "transparent", stroke: "none"}),
+        scripts ? h("svg", {class: "web-scripts-mark", "data-state": scripts, x: left, y: bottom - 14, width: 14, height: 14, viewBox: "0 0 24 24",
+          color: scripts === "pending" ? webScriptsPending : color}, [h("title", null, webScriptsTitle(scripts)), h("use", {href: "/icons.svg#code"})]) : null,
+        h("svg", {x: left + js, y: bottom - 14, width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: color,
           "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round"}, [h("path", {d: iconPath})]),
-        h("text", {x: left + 18, y: bottom - 2, "font-size": 13, fill: color, stroke: "none"}, shownCaption),
+        h("text", {x: left + js + 18, y: bottom - 2, "font-size": 13, fill: color, stroke: "none"}, shownCaption),
       ]);
+    }
+
+    // Szkriptes .web jóváhagyása (csak adminisztrátor, szerver: WebScripts). Utána a doboz(ok) élő oldala újratöltődik,
+    // hogy az új (szkriptet engedő) CSP-vel fusson.
+    function approveScripts(node) {
+      const reference = node.link.target;
+      transfer(async () => {
+        await approveWebScripts(path, csrf, reference);
+        for (const item of board.value.nodes) if (item.link?.kind === "web" && item.link.target === reference && !occupied(item.id)) {
+          item.webScripts = "approved";
+          if (liveStates.has(item.id)) webFrames.reload(item.id);
+        }
+        modified();
+      });
     }
 
     // Publikus jog a .web mappán (szerver), a doboz `webPublic` mezője a pillangó ikonhoz tükrözi.
@@ -6907,7 +6933,6 @@ createApp({
       }
       function webPreviewHref(node, destination) {
         const source = destination.preview + previewRatios.get(node.id);
-        if (node.staticPreview) return source + "&live=0";
         queueMicrotask(() => trackWebPreview(node.id, source));
         return source;
       }
@@ -8317,7 +8342,7 @@ createApp({
       const entries = type === "node" && node ? [
         node.file ? button("Link másolása", () => { menu.value = null; transfer(() => writeText(objectURL(path,node.id))); }, {symbol: "link"}) : null,
         button("Ping", () => ping({node: node.id}), {symbol: "center", disabled: !online.value}),
-        // Link csak hozzáadható innen; eltávolítása a tulajdonságpanel ✕ gombjával.
+        // Link csak hozzáadható innen; eltávolítása a tulajdonságpanel ✕ gombjával (.web dobozon a doboz törlésével).
         hasTrait(node, "link") && !node.link ? button("Link hozzáadása", () => {
           chooseLink(node);
         }, {symbol: "link", disabled: !!occupied(node.id)}) : null,
@@ -9292,8 +9317,8 @@ createApp({
       if (single?.file && !isCommonFile(single.file)) panels.push(h("fieldset", {class: "property-group stack link-group"}, [
         h("legend", [h("span", "Hozzáférés")]),
         h("div", {class: "link-row link-actions"}, [
-          iconToggle(single.webPublic ? "Publikus: bárki letöltheti" : "Publikus: ki", !!single.webPublic,
-            () => toggleFilePublic(single), icon("butterfly"), !online.value),
+          tool("file-public", iconToggle(single.webPublic ? "Publikus: bárki letöltheti" : "Publikus: ki", !!single.webPublic,
+            () => toggleFilePublic(single), icon("butterfly"), !online.value)),
         ]),
       ]));
 
@@ -9330,16 +9355,23 @@ createApp({
                   if (!target) { problem.value = "Érvénytelen hivatkozás."; event.target.value = single.link.target; return; }
                   change("link", {kind: single.link.kind, target});
                 }})])),
-            destination ? tool("link-open", button("", () => followBoxLink(destination), {symbol: single.link.kind === "url" ? "website" : "right", class: "button option-icon", ...controlName("Megnyitás")})) : null,
+            destination ? tool("link-open", button("", () => followBoxLink(destination), {symbol: single.link.kind === "url" ? "website" : "jump", class: "button option-icon", ...controlName("Megnyitás")})) : null,
           ]),
           // Második sor: a többi gomb.
           h("div", {class: "link-row link-actions"}, [
-            // .web: előnézet generálása be/ki; munkalap- és külső link: előnézet megjelenítése be/ki (kikapcsolva a szöveg látszik).
-            tool("link-preview", iconToggle(single.link.kind === "web" ? (single.staticPreview ? "Előnézet generálása: ki" : "Előnézet generálása: be")
-              : (single.staticPreview ? "Előnézet: ki (a szöveg látszik)" : "Előnézet: be"),
-              !single.staticPreview, () => change("staticPreview", single.staticPreview ? undefined : true), icon("camera"))),
+            // Munkalap- és külső link: előnézet megjelenítése be/ki (kikapcsolva a szöveg látszik). A .web doboz képét
+            // mindig a böngésző készíti (vagy a pillanatkép adja), ott nincs kapcsoló.
+            single.link.kind !== "web" ? tool("link-preview", iconToggle(single.staticPreview ? "Előnézet: ki (a szöveg látszik)" : "Előnézet: be",
+              !single.staticPreview, () => change("staticPreview", single.staticPreview ? undefined : true), icon("camera"))) : null,
+            // Publikus jog: a gyors eszközökben a Törlés mellett áll (quick-tools.json).
             single.link.kind === "web" ? tool("link-public", iconToggle(single.webPublic ? "Publikus: bárki megnézheti" : "Publikus: ki",
               !!single.webPublic, () => toggleWebPublic(single), icon("butterfly"), !online.value)) : null,
+            // .web JavaScriptje: jóváhagyva (fut) / jóváhagyásra vár (nem fut); jóváhagyni csak adminisztrátor tud.
+            single.link.kind === "web" && single.webScripts ? tool("web-scripts", iconToggle(single.webScripts === "approved"
+              ? "JavaScript: jóváhagyva, fut" : mount.dataset.role === "admin" ? "JavaScript: jóváhagyásra vár – jóváhagyás"
+              : "JavaScript: adminisztrátori jóváhagyásra vár, addig nem fut",
+              single.webScripts === "approved", () => approveScripts(single), icon("code"),
+              single.webScripts === "approved" || mount.dataset.role !== "admin" || !online.value)) : null,
             // .web: Megjelenés (előnézeti kép / élő weboldal), oldalnagyítás; élő módban újratöltés és kezdőlap.
             single.link.kind === "web" ? tool("web-live", iconToggle(single.webView === "live" ? "Megjelenés: élő weboldal" : "Megjelenés: előnézet",
               single.webView === "live", () => change("webView", single.webView === "live" ? undefined : "live"), icon("play"))) : null,
@@ -9350,10 +9382,11 @@ createApp({
             liveWebNode(single) ? tool("web-reload", button("", () => webFrames.reload(single.id), {symbol: "restore", class: "button option-icon", ...controlName("Újratöltés"), disabled: !liveStates.has(single.id)})) : null,
             liveWebNode(single) ? tool("web-snapshot", button("", () => takeSnapshot(single), {symbol: "camera", class: "button option-icon", ...controlName("Pillanatkép: a látott állapot lesz a doboz képe"),
               disabled: liveStates.get(single.id) !== "ready" || snapshotBusy.value || !online.value})) : null,
-            single.link.kind === "web" && single.webSnapshot ? tool("web-snapshot-remove", button("", () => dropSnapshot(single), {symbol: "trash", class: "button option-icon", ...controlName("Pillanatkép törlése"), disabled: !online.value})) : null,
+            single.link.kind === "web" && single.webSnapshot ? tool("web-snapshot-remove", button("", () => dropSnapshot(single), {symbol: "camera-off", class: "button option-icon", ...controlName("Pillanatkép törlése"), disabled: !online.value})) : null,
             liveWebNode(single) ? tool("web-home", button("", () => webFrames.reload(single.id, true), {symbol: "up", class: "button option-icon", ...controlName("Kezdőlap"), disabled: !liveStates.has(single.id)})) : null,
-            tool("link-remove", h("button", {type: "button", class: "button option-icon link-remove", ...controlName("Link törlése"),
-              onClick: () => removeLink(single)}, [icon("close")])),
+            // .web dobozon nincs külön linktörlés: a doboz törlése kérdezi meg, hogy a weboldal mappája is menjen-e.
+            single.link.kind !== "web" ? tool("link-remove", h("button", {type: "button", class: "button option-icon link-remove", ...controlName("Link törlése"),
+              onClick: () => removeLink(single)}, [icon("close")])) : null,
           ]),
         ]));
       }
