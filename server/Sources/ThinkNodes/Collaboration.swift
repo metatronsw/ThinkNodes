@@ -542,6 +542,19 @@ final class Collaboration: @unchecked Sendable {
         }
     }
 
+    /// Egy .web tartalma megváltozott (Weboldal frissítése): a projekt minden nyitott szerkesztője jelzést kap a
+    /// WebSocketen (`{"webUpdated": "/projekt/…/név.web/", "scripts": …}`), és újratölti a rá mutató élő ablakokat.
+    func webUpdated(project: String, url: String, scripts: String?) {
+        struct Frame: Encodable { let webUpdated: String; let scripts: String? }
+        guard let data = try? JSONEncoder().encode(Frame(webUpdated: url, scripts: scripts)) else { return }
+        let message = String(decoding: data, as: UTF8.self)
+        lock.withLock {
+            for (key, room) in rooms where key.split(separator: "/").first.map(String.init) == project {
+                for peer in room.peers.values { peer.socket?.send(message) }
+            }
+        }
+    }
+
     /// A lap .web pillanatképei (doboz → változat).
     static func webSnapshots(_ sheet: Worksheet) -> [String: String] {
         Dictionary(sheet.nodes.compactMap { node in node.webSnapshot.map { (node.id, $0) } }, uniquingKeysWith: { first, _ in first })

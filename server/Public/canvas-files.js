@@ -1,4 +1,5 @@
 import {classify, mediaType, rootType} from "./node-types.js";
+import {isHTMLFile, singlePageFolder, uploadFolderAsWeb} from "./folder-upload.js";
 
 // Médiafájlok MIME-típusa kiterjesztés szerint (Model.swift canvasMediaTypes).
 const extensions = {png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif",
@@ -124,7 +125,8 @@ export async function storeAttachment(blob, path, csrf, name) {
 }
 
 // Importált fájlból objektum (docs/node-types.md): kép és hang médiaként, minden más tartalom szerint szöveg vagy dokumentum.
-export async function importFile(blob, path, csrf) {
+// `htmlAsWeb`: az önálló HTML saját .web lesz (feltöltés); a meglévő fájldoboz másolásánál fájl marad.
+export async function importFile(blob, path, csrf, {htmlAsWeb = true} = {}) {
   const name = blob.name || (blob.type.startsWith("image/") ? "Beillesztett kép.png" : "Dokumentum");
   const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
   if (ext === "thnode") {
@@ -141,6 +143,11 @@ export async function importFile(blob, path, csrf) {
     if (!created) return null;
     const sheet = decodeURIComponent(created.split("/").pop());
     return {text: sheet, link: {kind: "sheet", target: sheet}, width: 220, height: 90};
+  }
+  // Önálló HTML: azonnal saját .web mappa, a vásznon webdoboz (docs/web-frissites-plan.md 2.).
+  if (htmlAsWeb && (ext === "html" || ext === "htm") && isHTMLFile(blob) && blob.size <= 100*1024*1024) {
+    const item = await uploadFolderAsWeb(singlePageFolder(blob), path, csrf);
+    return {text: item.title, link: {kind: "web", target: item.reference}, width: 320, height: 200};
   }
   const zipHeader = ext === "zip" && blob.size <= 100*1024*1024
     ? new Uint8Array(await blob.slice(0, 4).arrayBuffer()).join() === "80,75,3,4" : false;

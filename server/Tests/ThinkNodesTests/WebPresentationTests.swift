@@ -336,6 +336,87 @@ import VaporTesting
     }
 }
 
+/// Weboldal frissítése (docs/web-frissites-plan.md): teljes csere ZIP-ből (a régi a lomtárba, a publikus jog marad),
+/// fájlok összefésülése (gyökér, egyértelmű almappa, új fájl; több azonos név: hiba), jog, a `.web` névvég levágása.
+@Test func webPagesCanBeReplacedAndMergedInPlace() async throws {
+    let fileManager = FileManager.default
+    let root = fileManager.temporaryDirectory.appendingPathComponent("thinknodes-web-update-\(UUID())")
+    defer { try? fileManager.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("owner-password", cost: 4)
+    try store.setUser(name: "boss", role: .admin, passwordHash: hash)
+    try store.setUser(name: "writer", role: .editor, passwordHash: hash)
+    let admin = try #require(try store.user(named: "boss")), writer = try #require(try store.user(named: "writer"))
+    let project = try WorksheetPath(["demo"])
+    _ = try store.open(project, user: admin)
+    let work = root.appendingPathComponent("work")
+    try fileManager.createDirectory(at: work, withIntermediateDirectories: true)
+    func zip(_ items: [(String, String)]) throws -> Data {
+        let url = work.appendingPathComponent(UUID().uuidString + ".zip")
+        try ZipWriter.write(items.map { ZipWriter.Entry(path: $0.0, source: .data(Data($0.1.utf8))) }, to: url)
+        return try Data(contentsOf: url)
+    }
+    func read(_ path: String) -> String? { try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+
+    // A `.web` névvég nem kell és nem kettőződik.
+    let info = try store.importWebArchive(try zip([("index.html", "<p>v1</p>"), ("kep/logo.png", "logo-1"), ("css/a.css", "a{}")]),
+                                          named: "oldal.web.zip", at: project, user: admin, unlocks: [])
+    #expect(info.reference == "oldal.web")
+    #expect(read("demo/oldal.web/index.html") == "<p>v1</p>")
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+    try Data(#"{"guestReadable":true}"#.utf8).write(to: root.appendingPathComponent("demo/oldal.web/.settings.json"))
+
+    // Jog: a projekt szerkesztője nélküli felhasználó nem frissíthet.
+    #expect(throws: (any Error).self) { try store.writeWebFile(Data("x".utf8), named: "logo.png", project: "demo", reference: "oldal.web", user: writer, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.writeWebFile(Data("x".utf8), named: "logo.png", project: "demo", reference: "oldal.web", user: nil, unlocks: []) }
+
+    // Összefésülés: az almappában egyértelmű fájl ott cserélődik, az új a gyökérbe kerül, a többi marad.
+    let merged = try store.writeWebFile(Data("logo-2".utf8), named: "logo.png", project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    #expect(merged.file == "kep/logo.png" && read("demo/oldal.web/kep/logo.png") == "logo-2" && read("demo/oldal.web/logo.png") == nil)
+    #expect(merged.url == "/demo/oldal.web/")
+    _ = try store.writeWebFile(Data("uj".utf8), named: "uj.txt", project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    #expect(read("demo/oldal.web/uj.txt") == "uj" && read("demo/oldal.web/css/a.css") == "a{}")
+    // Több azonos nevű (a gyökérben nincs): nem egyértelmű.
+    try fileManager.createDirectory(at: root.appendingPathComponent("demo/oldal.web/b"), withIntermediateDirectories: true)
+    try Data("b".utf8).write(to: root.appendingPathComponent("demo/oldal.web/b/a.css"))
+    #expect(throws: (any Error).self) { try store.writeWebFile(Data("c".utf8), named: "a.css", project: "demo", reference: "oldal.web", user: admin, unlocks: []) }
+    // Rejtett, útvonalas, lap- és beállításfájl nem írható.
+    for name in [".settings.json", "../x.png", "a/b.png", "lap.thnode", ".."] {
+        #expect(throws: (any Error).self, "\(name)") { try store.writeWebFile(Data("x".utf8), named: name, project: "demo", reference: "oldal.web", user: admin, unlocks: []) }
+    }
+    // Szkriptes fájl: adminisztrátor írása jóváhagyott marad.
+    let scripted = try store.writeWebFile(Data("<script>1</script>".utf8), named: "index.html", project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    #expect(scripted.scripts == "approved")
+
+    // Teljes csere: az új tartalom a helyén, a régi a lomtárban, a publikus jog marad; weboldal nélküli ZIP-et elutasít.
+    #expect(throws: (any Error).self) { try store.replaceWeb(try zip([("leiras.txt", "nincs oldal")]), project: "demo", reference: "oldal.web", user: admin, unlocks: []) }
+    #expect(read("demo/oldal.web/index.html") == "<script>1</script>")
+    let replaced = try store.replaceWeb(try zip([("site/index.html", "<p>v2</p>"), ("site/kep.png", "uj-kep")]), project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    #expect(replaced.scripts == nil && replaced.file == nil)
+    #expect(read("demo/oldal.web/index.html") == "<p>v2</p>" && read("demo/oldal.web/kep.png") == "uj-kep")
+    #expect(read("demo/oldal.web/uj.txt") == nil && read("demo/oldal.web/.settings.json") == #"{"guestReadable":true}"#)
+    let trash = try store.trashContents("demo", user: admin, unlocks: [])
+    #expect(trash.contains { $0.original.hasSuffix("oldal.web") && $0.kind == "web" })
+    #expect((try fileManager.contentsOfDirectory(atPath: root.appendingPathComponent("demo").path)).allSatisfy { !$0.hasPrefix(".tn-upload-") })
+
+    // HTTP: a végpont a beolvasás előtt ellenőrzi a jogot; a sikeres frissítés a .web címét és állapotát adja.
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let (session, token) = try await login(browser, name: "boss", password: "owner-password", path: "demo")
+        let reply = try await browser.sendRequest(.POST, "/api/web-file/demo?web=oldal.web&name=kep.png",
+                                                  headers: ["Cookie": session, "X-CSRF-Token": token, "Content-Type": "application/octet-stream"]) { request in
+            request.body = ByteBuffer(string: "kep-3")
+        }
+        #expect(reply.status == .ok && reply.body.string.contains("\"url\":\"\\/demo\\/oldal.web\\/\""), "\(reply.status) \(reply.body.string)")
+        #expect(read("demo/oldal.web/kep.png") == "kep-3")
+        let anonymous = try await browser.sendRequest(.POST, "/api/web-file/demo?web=oldal.web&name=kep.png",
+                                                      headers: ["X-CSRF-Token": token, "Content-Type": "application/octet-stream"]) { request in
+            request.body = ByteBuffer(string: "rossz")
+        }
+        #expect(anonymous.status != .ok && read("demo/oldal.web/kep.png") == "kep-3")
+    }
+}
+
 /// Hamis PNG a megadott mérettel: a szerver csak a fejlécből olvas méretet (WebScreenshot.pixelSize).
 private func fakePNG(_ width: Int, _ height: Int) -> Data {
     func be(_ value: Int) -> [UInt8] { [UInt8(value >> 24 & 0xff), UInt8(value >> 16 & 0xff), UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }

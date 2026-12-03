@@ -7,7 +7,7 @@ import "./cards.js";
 import "./peer-popup.js";
 import {importPackage, isPackageZip} from "./package.js";
 import {copySheet, moveSheet} from "./sheet-move.js";
-import {droppedItems, readFolder, uploadFolder} from "./folder-upload.js";
+import {droppedItems, isHTMLFile, readFolder, singlePageFolder, uploadFolder, uploadFolderAsWeb} from "./folder-upload.js";
 
 let main = document.querySelector("#sitemap");
 
@@ -340,6 +340,18 @@ async function uploadInto(folder, {files = [], folders = []} = {}) {
     for (const [index, file] of rest.entries()) {
       uploadStatus("Feltöltés: " + (index + 1) + " / " + rest.length + " – " + file.name);
       try {
+        // Önálló HTML: saját .web mappa; weboldalas ZIP: .web (mint a vásznon) – a weboldal nélküli ZIP sima fájl marad.
+        if (isHTMLFile(file)) {
+          await uploadFolderAsWeb(singlePageFolder(file), folder, main.dataset.csrf ?? "");
+          changed = true;
+          continue;
+        }
+        if (isZipFile(file) && file.size <= 100 * 1024 * 1024) {
+          const web = await fetch("/api/web-archive/" + folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
+            headers: {"X-CSRF-Token": main.dataset.csrf ?? "", "Content-Type": "application/zip"}, body: file});
+          if (web.ok) { changed = true; continue; }
+          if (!web.headers.has("X-ThinkNodes-Not-Website")) throw Error((await web.json().catch(() => ({}))).reason || "sikertelen");
+        }
         const endpoint = file.size <= smallUpload ? "/api/attachment/" : "/api/folder-upload/";
         const response = await fetch(endpoint + folder + "?name=" + encodeURIComponent(file.name), {method: "POST",
           headers: {"X-CSRF-Token": main.dataset.csrf ?? "", "Content-Type": "application/octet-stream"}, body: file});

@@ -174,6 +174,7 @@ import VaporTesting
     sheet = try store.update(path, worksheet: sheet, user: admin)
     store.scheduleThumbnail(path, after: 0.05, urgent: true)
     store.scheduleThumbnail(path)
-    Thread.sleep(forTimeInterval: 1.0)
+    // A háttérsor (utility) terhelt gépen (párhuzamos tesztek) akár 10–15 mp-et is késhet: legfeljebb 30 mp-ig vár.
+    for _ in 0..<300 where store.thumbnailStamp(path) <= second { Thread.sleep(forTimeInterval: 0.1) }
     #expect(store.thumbnailStamp(path) > second)
 }

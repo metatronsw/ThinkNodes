@@ -37,6 +37,7 @@ import {attachScrollbars, detachScrollbars} from "./scrollbar-drag.js";
 import {highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=2";
 import {sourceEditor} from "./source-editor.js";
 import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
+import {updateWeb} from "./web-update.js";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
@@ -2913,7 +2914,7 @@ createApp({
           if (sourcePath !== path) {
             const url =["image", "audio"].includes(rootType(item.type)) ? fileURL(sourcePath, item.file) : "/api/box-file/" + sourcePath + "?id=" + encodeURIComponent(item.id);
             const blob = await (await checked(await fetch(url))).blob();
-            const imported = await importFile(new File([blob], fileName(item.file, isImage(item)), {type: blob.type}), path, csrf);
+            const imported = await importFile(new File([blob], fileName(item.file, isImage(item)), {type: blob.type}), path, csrf, {htmlAsWeb: false});
             if (!imported) return;
             addNode(position, {...imported, ...copied, type: imported.type});
             return;
@@ -6639,6 +6640,48 @@ createApp({
       });
     }
 
+    // Weboldal frissítése (docs/web-frissites-plan.md 1.): ZIP / mappa teljes csere, fájlok összefésülése. Utána a .web
+    // dobozai frissülnek (webContentChanged); a többi szerkesztő a szerver `webUpdated` jelzéséből ugyanezt teszi.
+    const webUpdating = ref(false);
+    function refreshWeb(node) {
+      if (webUpdating.value) return;
+      const reference = node.link.target, title = node.text?.trim() || reference.replace(/\.web$/, "");
+      webUpdating.value = true;
+      transfer(async () => {
+        try {
+          let outcome;
+          try { outcome = await updateWeb({path, csrf, reference, title, progress: text => { notice.value = text; }}); }
+          finally { notice.value = ""; }
+          if (!outcome) return;
+          if (outcome.result) webContentChanged(outcome.result.url, outcome.result.scripts, true);
+          if (outcome.failed.length) problem.value = "Nem sikerült feltölteni: " + outcome.failed.slice(0, 5).join("; ");
+          else if (outcome.result) {
+            const message = outcome.result.file ? "A weboldal frissült (" + outcome.result.file + ")." : "A weboldal tartalma lecserélődött; a régi változat a lomtárban van.";
+            notice.value = message;
+            setTimeout(() => { if (notice.value === message) notice.value = ""; }, 6000);
+          }
+        } finally { webUpdating.value = false; }
+      });
+    }
+    // Egy .web tartalma megváltozott: a rá mutató dobozok JavaScript-állapota frissül, az élő ablakok újratöltődnek, a
+    // látott állapot képe elavult, a saját előnézet az új oldalváltozattal újra készül. `own`: ez a kliens frissített
+    // (a saját jelzés visszhangja néhány mp-ig nem tölt újra még egyszer).
+    const webChangedAt = new Map();
+    function webContentChanged(href, scripts, own = false) {
+      if (typeof href !== "string" || !href.startsWith("/") || !href.endsWith(".web/")) return;
+      const now = performance.now();
+      if (!own && now - (webChangedAt.get(href) ?? -1e9) < 5000) return;
+      webChangedAt.set(href, now);
+      for (const item of board.value?.nodes ?? []) {
+        if (item.link?.kind !== "web" || linkDestination(item.link)?.href !== href) continue;
+        if (scripts === "approved" || scripts === "pending") item.webScripts = scripts; else delete item.webScripts;
+        dropLocalView(item.id);
+        if (liveStates.has(item.id)) webFrames.reload(item.id);
+        const source = trackedPreviews.get(item.id);
+        if (source) { trackedPreviews.delete(item.id); trackWebPreview(item.id, source); }
+      }
+    }
+
     // Publikus jog a .web mappán (szerver), a doboz `webPublic` mezője a pillangó ikonhoz tükrözi.
     function toggleWebPublic(node) {
       const reference = node.link.target, next = !node.webPublic;
@@ -6791,7 +6834,10 @@ createApp({
       edge.target.anchor ? edge.target.node + "\t" + edge.target.anchor : null]).filter(Boolean).sort().join("\n"), () => {
       for (const [id, source] of [...trackedPreviews]) if (nodeMap.value.get(id)?.link?.kind === "web") trackWebPreview(id, source);
     });
-    function receiveWeb(frame) { if (frame?.webNav) receiveWebNav(frame); }
+    function receiveWeb(frame) {
+      if (frame?.webUpdated) webContentChanged(frame.webUpdated, frame.scripts);
+      else if (frame?.webNav) receiveWebNav(frame);
+    }
     // Előadás-szinkron (5.9): a vezető élő ablakainak aloldala és görgetése a követőknél is beáll. A követőnél a vezető
     // legutóbb használt doboza (`webLed`) aktív ablakot kap, mintha ki lenne jelölve – passzív (kép) dobozon nem látszana
     // a vezető görgetése. Az útvonal csak a .web-en belüli lehet.
@@ -9388,6 +9434,9 @@ createApp({
               : "JavaScript: adminisztrátori jóváhagyásra vár, addig nem fut",
               single.webScripts === "approved", () => approveScripts(single), icon("code"),
               single.webScripts === "approved" || mount.dataset.role !== "admin" || !online.value)) : null,
+            // .web tartalmának frissítése (ZIP / mappa: teljes csere, fájlok: összefésülés); csak kezelési joggal.
+            single.link.kind === "web" ? tool("web-update", button("", () => refreshWeb(single), {symbol: "upload", class: "button option-icon",
+              ...controlName("Weboldal frissítése (ZIP, mappa vagy fájlok)"), disabled: !canManage || !online.value || webUpdating.value})) : null,
             // .web: Megjelenés (előnézeti kép / élő weboldal), oldalnagyítás; élő módban újratöltés és kezdőlap.
             single.link.kind === "web" ? tool("web-live", iconToggle(single.webView === "live" ? "Megjelenés: élő weboldal" : "Megjelenés: előnézet",
               single.webView === "live", () => change("webView", single.webView === "live" ? undefined : "live"), icon("play"))) : null,

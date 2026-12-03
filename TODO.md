@@ -194,6 +194,9 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Markdown további helyen: a nagy .md fájlok külön ablakos szerkesztője (forrásszerkesztő, színezés).
 - A dobozszöveg blokkjai most a szervertől jönnek: nagy lapon (`p300` / `p1000`) mérni a betöltést és a gépelés utáni frissítést (PERF.md).
 
+# .web mappa megnyitása (terv: server/docs/web-frissites-plan.md 5.)
+* A .web mappa az oldaltérképen és a tallózóban projektmappaként: látható tartalom, fájlonként feltöltés, csere, átnevezés, lomtárba tétel, almappa; a .web-nek ma nincs helyi menüje az oldaltérképen (a Weboldal frissítése csak a doboz eszközeiből érhető el).
+
 # .web biztonság (2026-12-03)
 * Publikus .web nem publikus projektben: a vendég / nem tag néző a `../` hivatkozott közös projektfájlokat (képek) nem kapja meg (sem élőben, sem a képen) – kell-e ilyenkor a .web által ténylegesen használt közös fájlokat is kiadni (pl. a megfigyelt függőségek listája alapján, `.web-dependencies.json`)?
 * Az oldaltérkép bélyegképe nem frissül, ha csak a .web mappa saját képe (`preview.png`) változik (a lapfájl nem változik); pillanatkép nélküli .web dobozoknál kell-e ezt is figyelni?

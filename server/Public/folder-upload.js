@@ -193,6 +193,13 @@ export async function uploadFolderAsWeb(folder, sheet, csrf) {
   return response.json();
 }
 
+// Önálló HTML-fájl (docs/web-frissites-plan.md 2.): saját .web mappát kap (a neve a fájl neve), benne a fájl az eredeti
+// nevén – így a Weboldal frissítésével az azonos nevű új változat cseréli.
+export const isHTMLFile = file => /\.html?$/i.test(file?.name ?? "");
+export function singlePageFolder(file) {
+  return {name: file.name.replace(/\.html?$/i, "") || "weboldal", files: [{path: file.name, file}], dirs: []};
+}
+
 async function newFolder(parent, name, csrf) {
   const response = await fetch("/api/folder/" + parent, {method: "POST",
     headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf ?? ""},

@@ -1927,6 +1927,35 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return info
     }
 
+    // Meglévő .web frissítése (docs/web-frissites-plan.md 1.): teljes csere ZIP-ből, illetve egy fájl összefésülése
+    // (`?web=<hivatkozás>&name=<fájlnév>`). A jog a beolvasás előtt dől el; utána a projekt nyitott szerkesztői jelzést
+    // kapnak (az élő ablakok újratöltődnek).
+    for (route, single) in [("web-replace", false), ("web-file", true)] {
+        app.on(.POST, "api", PathComponent(stringLiteral: route), "**", body: .stream) { req async throws -> WebUpdateResult in
+            let identity = try session(req, store: store)
+            guard identity.user != nil || req.hasSession else { throw Abort(.unauthorized) }
+            try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+            let path = try await store.sheetPath(req)
+            guard let web = req.query[String.self, at: "web"] else { throw Abort(.badRequest) }
+            let name = req.query[String.self, at: "name"]
+            if single && name == nil { throw Abort(.badRequest) }
+            let project = path.parts[0]
+            try await req.application.threadPool.runIfActive {
+                try store.requireWebManageable(project: project, reference: web, user: identity.user, unlocks: identity.unlocks)
+            }
+            let limit = single ? WorksheetStore.webFileLimit : WebArchive.maximumArchive
+            guard let body = try await req.body.collect(max: limit).get() else { throw Abort(.badRequest) }
+            let bytes = Data(buffer: body)
+            let result = try await req.application.threadPool.runIfActive {
+                single ? try store.writeWebFile(bytes, named: name ?? "", project: project, reference: web, user: identity.user, unlocks: identity.unlocks)
+                    : try store.replaceWeb(bytes, project: project, reference: web, user: identity.user, unlocks: identity.unlocks)
+            }
+            live.webUpdated(project: project, url: result.url, scripts: result.scripts)
+            live.pages.publish(.structure, at: path)
+            return result
+        }
+    }
+
     app.post("api", "web-rename", "**") { req async throws -> [String: String] in
         struct Rename: Content { let reference: String; let name: String }
         let identity = try session(req, store: store)

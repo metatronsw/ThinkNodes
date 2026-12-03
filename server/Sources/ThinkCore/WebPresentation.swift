@@ -433,9 +433,11 @@ package enum WebArchive {
     static let maximumExtracted: Int64 = 300 * 1024 * 1024
     static let maximumEntries = 5_000
 
-    /// A .web mappa neve a ZIP fájlnévből: csak betű, szám, `_` és `-` marad.
+    /// A .web mappa neve a ZIP fájlnévből: csak betű, szám, `_` és `-` marad. A név végi `.web` levágódik
+    /// (`oldal.web.zip` → `oldal`): a weboldalt a tartalma azonosítja, a végződés nem kell, és nem kettőződik.
     static func folderName(_ filename: String) -> String {
-        let stem = (filename as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping
+        var stem = (filename as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping
+        while stem.count > 4 && stem.lowercased().hasSuffix(".web") { stem = String(stem.dropLast(4)) }
         var result = ""
         for scalar in stem.unicodeScalars {
             let allowed = CharacterSet.letters.union(.decimalDigits).union(.nonBaseCharacters).contains(scalar) || scalar == "_" || scalar == "-"
@@ -543,7 +545,7 @@ package enum WebArchive {
         try unzip(["-Z1", archive.path]).split(separator: "\n").map(String.init).filter { !$0.isEmpty }
     }
 
-    private static func hasPage(_ directory: URL) -> Bool {
+    static func hasPage(_ directory: URL) -> Bool {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         if names.contains("index.html") { return true }
         return names.filter { !$0.hasPrefix(".") && ["html", "htm"].contains(($0 as NSString).pathExtension.lowercased()) }.count == 1

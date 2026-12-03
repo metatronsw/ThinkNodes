@@ -146,6 +146,7 @@
      "web-name",
      "link-preview",
      "web-scripts",
+     "web-update",
      "link-open",
      "link-remove"
     ],
@@ -303,6 +304,7 @@
   "box-name": "Doboz neve (a doboz fölött; Shift + dupla kattintás)",
   "tags, log-link": "Címkék (#címke, a Logból is kereshető), Log-hivatkozás másolása (@/lap#doboz)",
   "structure-list, structure-save": "Struktúra: konténer tömb ([]) / objektum ({}); konténerből .json fájl (kétirányú kapcsolattal)",
-  "structure-collapse": "Struktúra: konténer összecsukása / kibontása (csak a név és az összegzés látszik)"
+  "structure-collapse": "Struktúra: konténer összecsukása / kibontása (csak a név és az összegzés látszik)",
+  "web-update": ".web doboz: Weboldal frissítése – ZIP vagy mappa: teljes csere (a régi a lomtárba), fájlok: összefésülés (azonos nevű cseréje, új felvétele); kezelési joggal"
  }
 }

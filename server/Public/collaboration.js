@@ -141,6 +141,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       else if (frame.chat) onChat?.(frame.chat);
       else if (frame.projectPeople) onPeople?.(frame.projectPeople);
       else if (frame.cells) onCells?.(frame);
+      else if (frame.webUpdated) onWeb?.(frame);   // .web tartalma frissült (WebUpdate)
       else if (frame.webNav) onWeb?.(frame);   // a webNav-ban is van `scroll`: előbb ez
       else if (frame.scroll) onScroll?.(frame);
       else onMotion(frame); };

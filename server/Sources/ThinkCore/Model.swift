@@ -3773,7 +3773,7 @@ package final class WorksheetStore: @unchecked Sendable {
 }
 
 extension WorksheetStore {
-    private struct WebAccess {
+    struct WebAccess {
         let admin: Bool
         let projectMember: Bool
         let projectOwner: Bool
@@ -3807,7 +3807,7 @@ extension WorksheetStore {
         }
     }
 
-    private struct WebContext {
+    struct WebContext {
         let directory: URL
         let policy: DocumentPolicy
         package let access: WebAccess
@@ -3832,7 +3832,7 @@ extension WorksheetStore {
 
     /// .web jogok (egyszerűsített): a projekt adminja és szerkesztői kezelik (átnevezés, publikussá tétel, törlés);
     /// olvasni az tudja, aki a projektet; publikus projektnél vagy publikussá tett .web-nél bárki, bejelentkezés nélkül is.
-    private func webContext(project: String, reference: WebPresentationReference, user: User?, unlocks: Set<String>) throws -> WebContext? {
+    func webContext(project: String, reference: WebPresentationReference, user: User?, unlocks: Set<String>) throws -> WebContext? {
         let requiresLogin = try readSettings().requireLogin
         guard var directory = try webDirectory(project, in: root), let rootRule = try webPolicy(at: directory) else { return nil }
         for folder in reference.folders {

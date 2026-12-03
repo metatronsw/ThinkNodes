@@ -5,6 +5,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Weboldal frissítése, önálló .html (2026-12-03)
++ Kézzel (Chrome és Safari): a .web doboz **Weboldal frissítése** gombja – a kérdőablak, a ZIP-, mappa- és fájlválasztó, a mégse ág; csere után a doboz élő ablaka és képe frissül, egy másik böngészőben nyitott szerkesztőben is; a régi változat a lomtárból visszaállítható.
++ Éles szerveren: a frissítés (a lomtárba helyezés és a csere) a `/var/lib/thinknodes/Projects` alatt működik (jogosultságok, egy kötet).
+
 ### .web közös képek és oldaltérkép (2026-12-03)
 + Éles szerveren (frissítés után): a projektmappa közös képére hivatkozó .web oldalak képe passzív és élő állapotban is stabilan látszik (nincs villanás, hiányzó kép); egy nyitott szerkesztő a szerver frissítése után is betölti a .web oldalak képeit; új pillanatkép után az oldaltérkép kártyája néhány másodpercen belül frissül, miközben a lapon dolgoznak.
 
