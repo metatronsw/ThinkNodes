@@ -160,6 +160,24 @@ A felhasználó döntése: ne lássa senki más kliens feltöltött képét.
   (`web-refresh.js` már nincs bekötve), a „legnagyobb doboz készíti” szabály; a szerver a régi `.név.web.tn-preview.*`
   fájlokat nem szolgálja ki (törlésük engedélyköteles, BUGS.md).
 
+## Felfüggesztés memóriakerettel (2026-12-03)
+
+A felhasználó kérdése: ha van memória, és a felfüggesztett ablak nem fogyaszt processzort / GPU-t, miért csak 3?
+Tájékoztató mérés (Chrome, `web-sok` próbalap, 12 .web doboz): 8–12 felfüggesztett ablakkal az üresjárat ~0% CPU, a
+pásztázás 60 fps, ablakonként kb. 20–30 MB. A 3-as korlát indokolatlan volt.
+
+- **Rejtett felfüggesztés:** a kijelölésből kikerült ablak megáll (`freeze`), tétlen pillanatban kép készül az
+  állapotáról (helyi kép), utána a csomagolója `visibility: hidden` (`.web-live.parked`, `liveHidden`): nem réteg, nem
+  rajzolódik, a doboz a képet mutatja. Újra kijelölve azonnal látszik; a következő felfüggesztéskor új kép készül.
+  A már képre vett ablak kiszorítása azonnali (nem kell újabb kép).
+- **Memóriakeret:** `liveSlots` `budget` / `cost`: a betöltött ablakok becsült memóriája (web-live.js `pageCost`: 25 MB +
+  20 MB / 1000 elem, a híd `metrics` üzenetének `elements` mezőjéből) legfeljebb `webBudget` MB (alapból
+  `navigator.deviceMemory` × 100, 200–800; ahol nincs ilyen adat – Safari –, 400). Darabszám-plafon: `webSuspended` (24).
+- **Kiszorítás:** a keret fölött a legrégebben használt; 5 perc háttérben töltött idő (`webAwayAfter`) után minden
+  felfüggesztett. A képkockaszám-esésre figyelő szabály kimaradt: a rejtett ablak nem vesz részt a rajzolásban, a
+  mozgatás sebességét nem befolyásolja (mérve), így nem lenne mihez kötni.
+- **Nyitott:** a becslés durva (az oldal képei, JS-halma nincs benne); Safariban a memória és az üresjárat nincs mérve.
+
 ## Megvalósítás állása (a folytatáshoz)
 
 Szakaszonként halad; minden szakasz végén ide kerül, mi készült el. Commit csak a felhasználó elfogadása után.

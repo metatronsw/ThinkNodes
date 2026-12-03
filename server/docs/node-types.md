@@ -242,7 +242,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
    automatikus mentés, a szerver értesíti a többieket, náluk a doboz újratölti a fájlt.
 5. **Méret:** nincs 100 KB-os határ; a lap mindig görgethető. Nagy fájlnál (256 KB fölött, `largeTextLimit`) a vásznon
    az eleje látszik, az oldalsávon szövegmező helyett „Szerkesztés külön ablakban” gomb van. A külön ablak
-   (`/edit/<lap>?text=<doboz>`, `text-editor.js`) a teljes fájlt szerkeszti; mentés gombbal, Ctrl/Cmd+S-sel és gépelés
+   (`/<mappa>/?page=<lap>&txt=<doboz>`, `text-editor.js`) a teljes fájlt szerkeszti; mentés gombbal, Ctrl/Cmd+S-sel és gépelés
    után 2,5 mp-cel magától (`PUT /api/text-file/<lap>?id=<doboz>&rev=N`). A szerver a doboz `file.rev` számlálóját
    ellenőrzi: ha közben más mentett, nem írja felül (409). A fájl felső határa változatlanul 12 MiB.
 6. **Képességek:** `text` (betűméret, szín, sorkizárás; a félkövér/dőlt/aláhúzott itt nem kell), `comment`, `file`, `surface`, `elevation`, `size`. Link: nem (a kattintás görget).

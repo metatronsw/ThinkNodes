@@ -124,7 +124,9 @@
   function tellMetrics() {
     metricsQueued = false;
     const root = document.scrollingElement ?? document.documentElement;
-    const body = {scroll: [window.scrollX, window.scrollY], size: [root.scrollWidth, root.scrollHeight], viewport: [window.innerWidth, window.innerHeight]};
+    // `elements`: az oldal elemszáma (kerekítve, hogy ne küldjön minden apró változásra) – a szerkesztő ebből becsüli az ablak memóriáját.
+    const body = {scroll: [window.scrollX, window.scrollY], size: [root.scrollWidth, root.scrollHeight], viewport: [window.innerWidth, window.innerHeight],
+      elements: Math.ceil(document.getElementsByTagName("*").length / 250) * 250};
     const key = JSON.stringify(body);
     if (key === lastMetrics) return;
     lastMetrics = key;

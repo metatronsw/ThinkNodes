@@ -24,7 +24,7 @@ import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, au
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=17";
 import {glowFilter, glowId, glowReach, glowVNode} from "./glow.js";
-import {frameAttributes, liveFrames, liveSlots, validSelector} from "./web-live.js";
+import {frameAttributes, liveFrames, liveSlots, pageCost, validSelector} from "./web-live.js";
 import {captureFrame, capturePage, rasterize, selfContained, storedPreview, storePreview} from "./web-snapshot.js";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
@@ -78,10 +78,17 @@ const webLiveEnabled = perfOptions.webLive !== false;
 // a képét mutatja. A felfüggesztett ablak oldala áll: animáció, képkocka-visszahívás, időzítő, videó és hang szünetel
 // (web-bridge.js `freeze`). A kijelölt fut (a saját görgetősávval görgethető is); a vászon görgetése (pásztázás, nagyítás)
 // és az objektumok mozgatása (dobozra nyomástól felengedésig) alatt a kijelölt is áll, az interaktív nem.
-// Felfüggesztett élő ablakok száma (docs/web-alvo-allapot-plan.md): a kijelölésből kikerült ablak a memóriában marad
-// megállítva (nincs újratöltés, a görgetés és az aloldal megmarad); efölött a legrégebben használt passzív lesz (kép).
-// `tnPerf.webSuspended: 0` – a kijelölésből kikerült ablak azonnal kiürül.
-const webSuspended = Number.isInteger(perfOptions.webSuspended) && perfOptions.webSuspended >= 0 && perfOptions.webSuspended <= 8 ? perfOptions.webSuspended : 3;
+// Felfüggesztett élő ablakok (docs/web-alvo-allapot-plan.md „Felfüggesztés memóriakerettel”): a kijelölésből kikerült
+// ablak a memóriában marad megállítva (nincs újratöltés, a görgetés és az aloldal megmarad). Amint kép készült az
+// állapotáról, a rajzolásból is kikerül (rejtve: nem réteg, nem rajzolódik – csak memóriát foglal), a doboz a képet
+// mutatja; újra kijelölve azonnal látszik és fut. Korlát nem a darabszám, hanem a betöltött ablakok becsült memóriája
+// (`webBudget` MB, alapból a gép memóriájából; ablakonként web-live.js pageCost az oldal elemszámából) – efölött a
+// legrégebben használt passzív lesz (kép). Ha a lap 5 percnél tovább van háttérben, a felfüggesztettek kiürülnek.
+// `tnPerf.webSuspended`: a felfüggesztettek legnagyobb száma (alapból 24; 0 – a kijelölésből kikerült azonnal kiürül).
+const webSuspended = Number.isInteger(perfOptions.webSuspended) && perfOptions.webSuspended >= 0 && perfOptions.webSuspended <= 64 ? perfOptions.webSuspended : 24;
+const webBudget = Number(perfOptions.webBudget) > 0 ? Number(perfOptions.webBudget)
+  : Math.min(800, Math.max(200, (typeof navigator !== "undefined" && Number(navigator.deviceMemory) || 4) * 100));
+const webAwayAfter = 5 * 60 * 1000;
 // Réteg transzformja újrarétegezés nélkül. A Chrome-ban a JS-ből írt `transform` – saját rétegen (will-change) is – a teljes
 // lap újrarétegezését váltja ki (PaintArtifactCompositor::Update: a lap minden rajzelemét újra bejárja; p300-on 25–50 ms
 // képkockánként, PERF.md). Kivétel, ha az elemen transzform-animáció van: ezért a transzformot egy szüneteltetett
@@ -7391,6 +7398,7 @@ createApp({
       },
       onMetrics: (id, message) => {
         liveScroll.set(id, markRaw({scroll: message.scroll, size: message.size, viewport: message.viewport}));
+        if (Number.isFinite(message.elements)) liveElements.set(id, message.elements);
         const known = liveSizes.get(id);
         if (!known || known.size.some((value, axis) => value !== message.size[axis]) || known.viewport.some((value, axis) => value !== message.viewport[axis]))
           liveSizes.set(id, markRaw({size: message.size, viewport: message.viewport}));
@@ -7469,6 +7477,18 @@ createApp({
     // A helyek kiosztása (web-live.js liveSlots): a nézet rögzítésekor, a kijelölés és az élő dobozok változásakor –
     // mozdulat közben nem. Nincs időzítő.
     const liveUsed = new Map();                     // doboz → mikor volt utoljára kijelölve / interaktív (a felfüggesztés sorrendje)
+    const liveElements = new Map();                 // doboz → az oldal elemszáma (a híd `metrics` üzenetéből): a memóriabecsléshez
+    const liveHidden = reactive(new Set());         // felfüggesztett ablakok, amelyek állapotáról kép készült: nem rajzolódnak
+    // A lap tartósan háttérben (webAwayAfter): a felfüggesztett ablakok kiürülnek, visszatéréskor a kijelölt marad.
+    const liveAway = ref(false);
+    if (typeof document.addEventListener === "function") {
+      let awayTimer = null;
+      document.addEventListener("visibilitychange", () => {
+        clearTimeout(awayTimer);
+        if (document.hidden) awayTimer = setTimeout(() => { liveAway.value = true; }, webAwayAfter);
+        else liveAway.value = false;
+      });
+    }
     const localCaptured = new Map();                // doboz → az utoljára képre vett állapot kulcsa
     function localViewKey(id) {
       const node = nodeMap.value.get(id), scroll = liveScroll.get(id)?.scroll ?? [0, 0];
@@ -7484,7 +7504,7 @@ createApp({
       const home = linkDestination(node.link)?.href;
       return (!!entry.path && !!home && entry.path !== home) || !!metrics?.scroll.some(value => Math.abs(value) > 1);
     }
-    function captureLocalView(id) {
+    function captureLocalView(id, parked = false) {
       const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), metrics = liveScroll.get(id);
       liveParting.add(id);
       const anchors = [...new Set(sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]])
@@ -7496,6 +7516,8 @@ createApp({
         if (image.error || !nodeMap.value.has(id)) { dropLocalView(id); return; }
         dropLocalView(id);
         localViews.set(id, markRaw({...view, url: URL.createObjectURL(image.blob), anchors: image.anchors ?? {}}));
+        // Felfüggesztett ablak: a kép elkészült, az ablak kikerül a rajzolásból (ha közben nem változott az állapota).
+        if (parked && localCaptured.get(id) === localViewKey(id)) liveHidden.add(id);
       }, () => dropLocalView(id)).finally(() => { liveParting.delete(id); allocateLive(); });
     }
     // Ébredéskor vissza az elalvás előtti aloldalra és görgetésre (előadás követésénél a vezetőé az elsőbb).
@@ -7522,9 +7544,19 @@ createApp({
         const result = liveSlots(nodes.map(node => {
           const x = t.x + t.k * (centerX + node.position.x), y = t.y + t.k * (centerY + node.position.y);
           return {id: node.id, distance: Math.hypot(x - width / 2, y - height / 2)};
-        }), {active: liveActive.value, selected: chosen, running: liveAwake.value, suspend: webSuspended, usedAt: liveUsed});
+        }), {active: liveActive.value, selected: chosen, running: liveAwake.value, suspend: liveAway.value ? 0 : webSuspended, usedAt: liveUsed,
+          budget: webBudget, cost: id => pageCost(liveElements.get(id))});
         awake = result.awake;
-      }
+        // Felfüggesztett ablak: tétlen pillanatban kép készül az állapotáról, utána rejtve marad a memóriában. Az újra
+        // kijelölt ablak azonnal látszik; mivel közben futott, a következő felfüggesztéskor új kép készül róla.
+        const parked = new Set(result.suspended);
+        for (const id of [...liveHidden]) if (!parked.has(id)) { liveHidden.delete(id); if (awake.includes(id)) localCaptured.delete(id); }
+        for (const id of parked) {
+          if (liveHidden.has(id) || liveParting.has(id) || liveStates.get(id) !== "ready") continue;
+          const key = localViewKey(id);
+          if (localCaptured.get(id) !== key) { localCaptured.set(id, key); captureLocalView(id, true); }
+        }
+      } else liveHidden.clear();
       // Elalvó ablak: ha görgetve van vagy aloldalon áll, előbb kép készül a látott állapotról (addig még fut).
       for (const id of liveAwake.value) {
         if (awake.includes(id) || liveParting.has(id)) continue;
@@ -7540,7 +7572,7 @@ createApp({
     }
     {
       watch(() => [liveNodes.value.map(node => node.id + ":" + node.position.x + ":" + node.position.y + ":" + node.width + ":" + node.height).join("|"),
-        view.value, size.value.width, size.value.height, selected.value, batch.value, liveActive.value, motionOff.value, gesture.value?.type ?? null, ledLive.value], allocateLive, {immediate: true});
+        view.value, size.value.width, size.value.height, selected.value, batch.value, liveActive.value, motionOff.value, gesture.value?.type ?? null, ledLive.value, liveAway.value], allocateLive, {immediate: true});
       // A figyelt horgonyok dobozonként: a rá kötött vonalvégek választói (a híd csak ezek helyét küldi).
       const anchorSelectors = computed(() => {
         const by = new Map();
@@ -7659,7 +7691,9 @@ createApp({
         const active = liveActive.value === node.id, state = liveStates.get(node.id);
         // A görgetősáv minden futó (vagy álló) ablakon látszik, ha az oldal túlnyúlik rajta; a keret csak kijelölve.
         const bars = state === "ready" ? liveScrollbars(node) : [];
-        const frame = h("div", {key: "frame", class: ["web-live", {active, ready: state === "ready"}], "data-live": node.id,
+        // Felfüggesztett, képre vett ablak: rejtve (a doboz képe látszik alatta), amíg a kép a doboz méretéhez illik.
+        const parked = !active && liveHidden.has(node.id) && !selectedLive(node.id) && ledLive.value !== node.id && !!localViewOf(node);
+        const frame = h("div", {key: "frame", class: ["web-live", {active, parked, ready: state === "ready"}], "data-live": node.id,
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
             // Interaktívan az oldal minden fölött áll: a rajta átfutó vonalak és a fölötte álló dobozok nem fogják el az egeret.
             zIndex: active ? 2147483000 : props.layer}}, [
@@ -7840,6 +7874,8 @@ createApp({
         states: () => Object.fromEntries([...webFrames.frames].map(([id, entry]) => [id, {state: entry.state, path: entry.path, loads: entry.loads}])),
         active: () => liveActive.value,
         awake: () => [...liveAwake.value].sort(),
+        hidden: () => [...liveHidden].sort(),
+        budget: () => ({budget: webBudget, used: [...liveAwake.value].reduce((sum, id) => sum + pageCost(liveElements.get(id)), 0)}),
         anchors: id => liveAnchors.get(id) ?? null,
         localView: id => { const view = localViews.get(id); return view ? {path: view.path, scroll: view.scroll, anchors: view.anchors} : null; },
         scroll: id => liveScroll.get(id) ?? null,

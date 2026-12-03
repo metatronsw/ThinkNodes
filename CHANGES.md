@@ -19,6 +19,7 @@
 - **Javítva:** sötét módban az áthelyezett vagy frissen szerkesztett lap bélyegképe üres maradhatott (a kép címe csak a világos változatot követte).
 - **Szkript nélkül** a lap műveletei (átnevezés, főlap, rejtés, zárolás, lomtárba) már nem érhetők el az oldaltérképen.
 - **Élő weboldal csak a kijelölt dobozon** (próbaképp): élő ablakot csak a kijelölt és az interaktív .web doboz kap, a többi a képét mutatja (`tnPerf.webAll: true`: a régi működés).
+- **Több .web ablak marad a memóriában:** a kijelölésből kikerült élő ablak megállítva és rejtve megmarad (újra kijelölve azonnal folytatja); a korábbi 3-as korlát helyett memóriakeret szab határt (`tnPerf.webBudget`, MB). Öt perc háttérben töltött idő után az ablakok kiürülnek.
 - **A .web doboz előnézete saját kép:** minden böngésző magának készíti és helyben tárolja (újranyitáskor azonnal megvan); a szerverre nem kerül fel, más felhasználó képét senki nem látja. Megosztott kép csak a **pillanatkép** (új ikon: fényképezőgép) – ezt látja mindenki, és ez kerül az exportba és az oldaltérképre.
 - A lapoldal letöltés gombja már nem frissít előnézetet a letöltés előtt; pillanatkép nélküli .web doboz az exportban a mappa saját képét vagy a helyettesítő kártyát mutatja.
 - **Javítva:** előadás követésekor a vezető .web dobozának görgetése és aloldala a követőknél is beáll (a doboz náluk felébred).

@@ -257,6 +257,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    vászoné az egér (kijelölés, húzás, vonal); interaktívan (dupla kattintás, Enter) az oldalé. */
 .web-live { position: absolute; overflow: hidden; border-radius: 5px; pointer-events: none; opacity: 0; }
 .web-live.ready { opacity: 1; background: #fff; }
+/* Felfüggesztett, képre vett ablak: a memóriában marad, de nem rajzolódik (a doboz képe látszik alatta). */
+.web-live.parked { visibility: hidden; }
 .web-live.active { pointer-events: auto; outline: calc(3px / var(--world-k, 1)) solid #4168e9; }
 .web-live iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
 .web-live-wires { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
@@ -577,7 +579,6 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .header-left { gap: 20px; }
 .header-actions { justify-content: flex-end; }
 .header-parent { justify-self: center; }
-.header-actions a[href^="/edit/"] { margin-left: 12px; }
 .site-header .button.primary { color: white; background: var(--accent); }
 
 #editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -2126,10 +2127,10 @@ svg text { text-rendering: geometricPrecision; }
 :root { --sheet-card-width: 168px; }
 .tree-sheets { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, var(--sheet-card-width)); gap: 14px; align-items: start; }
 .tree-sheet { min-width: 0; }
-.tree-folder { margin: .5rem 0; }
-.tree-folder > summary { cursor: pointer; padding: 4px 0; margin-bottom: .5em; font-size: 1.05rem; }
 /* A kijelölt lap (`?map&page=…`, hiányában a mappa főlapja) kártyája. */
 .tree-sheet > .preview-link[aria-current] { outline: 3px solid var(--accent, #4168e9); outline-offset: 2px; }
+.tree-folder { margin: .5rem 0; }
+.tree-folder > summary { cursor: pointer; padding: 4px 0; margin-bottom: .5em; font-size: 1.05rem; }
 .tree-folder > summary > a { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .tree-folder > summary small { font-size: .8rem; }
 .tree-children { margin-inline-start: 9px; padding-inline-start: 16px; border-inline-start: 2px solid var(--line); }

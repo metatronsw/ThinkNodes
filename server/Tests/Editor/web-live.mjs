@@ -2,7 +2,7 @@
 // Futtatás a server/ mappából, Node 22+.
 import {assert, passed} from "./soft-assert.mjs";
 
-const {liveSlots, liveFrames, liveLimit, validSelector, frameAttributes} = await import("../../Public/web-live.js");
+const {liveSlots, liveFrames, liveLimit, pageCost, validSelector, frameAttributes} = await import("../../Public/web-live.js");
 
 const box = (id, distance) => ({id, distance});
 
@@ -29,6 +29,17 @@ const box = (id, distance) => ({id, distance});
   assert.deepStrictEqual(liveSlots(four, {running: new Set(), suspend: 2, usedAt}).awake, [], "be nem töltött ablak nem töltődik be");
   assert.deepStrictEqual(liveSlots(four, {selected: new Set(["a"]), running: new Set(["a", "b"]), suspend: 0, usedAt}).awake, ["a"], "suspend: 0 – nincs felfüggesztett");
   assert.deepStrictEqual(liveSlots(four, {selected: new Set(["b"]), running: new Set(["a", "b", "c"]), suspend: 1, usedAt}).awake, ["b", "c"], "az újra kijelölt nem számít felfüggesztettnek");
+}
+// Memóriakeret (`budget`, `cost`): a betöltött ablakok becsült memóriája nem lépheti túl; az aktívaké is számít.
+{
+  const four = [box("a", 1), box("b", 2), box("c", 3), box("d", 4)];
+  const usedAt = new Map([["a", 10], ["b", 30], ["c", 20]]), cost = id => ({a: 30, b: 30, c: 100, d: 40})[id];
+  const run = budget => liveSlots(four, {selected: new Set(["d"]), running: new Set(["a", "b", "c"]), suspend: 24, usedAt, budget, cost}).awake;
+  assert.deepStrictEqual(run(1000), ["d", "b", "c", "a"], "bő keretben minden betöltött ablak marad");
+  assert.deepStrictEqual(run(170), ["d", "b", "c"], "szűk keretben a legrégebbi esik ki");
+  assert.deepStrictEqual(run(100), ["d", "b"], "ha a frissebb nem fér be, a régebbi sem marad");
+  assert.deepStrictEqual(run(10), ["d"], "a kijelölt keret fölött is fut");
+  assert.ok(pageCost(0) === 25 && pageCost(undefined) === 25 && pageCost(1000) === 45 && pageCost(1e6) === 250);
 }
 
 // Az iframe attribútumai: homokozó szkripttel, de azonos origin, felugró ablak, űrlap és felső navigáció nélkül.

@@ -254,8 +254,6 @@ A `log` és a `file` projektszintű: almappán (`/projekt/sub/?log`) is a projek
   - a szerkesztő oldala még nem ad `og:` címkéket (5. lépés);
   - az átnevezési napló (`ThinkCore/Renames.swift`, `recordRenameLocked`, `renamedAddress`) a feloldás nélkül
     feleslegesen íródik: a törlése (fájltörlés) engedélyre vár;
-  - `Tests/Perf/web-states-probe.mjs` és `safari-web-states.py` még az `/edit/web-live/web-live` címet használja (a
-    másik munkamenet szerkeszti őket): az új alak `/open?path=web-live/web-live&tnPerf=…`.
 
 ## Mérési kapcsolók (`tnPerf`)
 

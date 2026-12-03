@@ -13,16 +13,25 @@ export const liveLimit = 3, loadLimit = 10000;
 
 // `candidates`: [{id, distance}] – az élő módú dobozok, távolságuk a nézet közepétől. Aktív (futó) ablakot csak az
 // interaktív (`active`) és a kijelölt (`selected`) doboz kap, legfeljebb `limit`-et (az interaktív, majd a nézet
-// közepéhez legközelebbi kijelöltek). A kijelölésből kikerült, már betöltött (`running`) ablakból `suspend` darab a
-// memóriában marad felfüggesztve (megállítva, egér nélkül – a szerkesztő állítja meg): a legutóbb használtak
-// (`usedAt`: Map(id → idő)); a többi passzív lesz (kép). Eredmény: {awake: a betöltött ablakok (elöl az aktívak),
-// suspended: közülük a felfüggesztettek}.
-export function liveSlots(candidates, {active = null, selected = new Set(), running = new Set(), limit = liveLimit, suspend = 0, usedAt = new Map()} = {}) {
+// közepéhez legközelebbi kijelöltek). A kijelölésből kikerült, már betöltött (`running`) ablak a memóriában marad
+// felfüggesztve (megállítva, egér nélkül, rajzolás nélkül – a szerkesztő állítja meg és rejti el), amíg belefér a
+// keretbe: legfeljebb `suspend` darab, és a betöltött ablakok becsült memóriája (`cost`: id → MB, az aktívaké is
+// számít) legfeljebb `budget` MB. A legutóbb használtak maradnak (`usedAt`: Map(id → idő)); a többi passzív lesz
+// (kép). Eredmény: {awake: a betöltött ablakok (elöl az aktívak), suspended: közülük a felfüggesztettek}.
+export const pageCost = elements => Math.min(250, 25 + (Number(elements) || 0) * .02);   // MB: alap + 20 MB / 1000 elem
+export function liveSlots(candidates, {active = null, selected = new Set(), running = new Set(), limit = liveLimit, suspend = 0, usedAt = new Map(),
+  budget = Infinity, cost = () => 0} = {}) {
   const chosen = candidates.filter(item => item.id === active || selected.has(item.id))
     .sort((a, b) => (b.id === active) - (a.id === active) || a.distance - b.distance || (a.id < b.id ? -1 : 1)).map(item => item.id);
   const awake = chosen.slice(0, limit), kept = new Set(awake);
   const parked = candidates.map(item => item.id).filter(id => running.has(id) && !kept.has(id));
-  const suspended = suspend > 0 ? parked.sort((a, b) => (usedAt.get(b) ?? 0) - (usedAt.get(a) ?? 0) || (a < b ? -1 : 1)).slice(0, suspend) : [];
+  let left = budget - awake.reduce((sum, id) => sum + cost(id), 0);
+  const suspended = [];
+  for (const id of parked.sort((a, b) => (usedAt.get(b) ?? 0) - (usedAt.get(a) ?? 0) || (a < b ? -1 : 1))) {
+    // A sor elejéről fogy: ha a frissebb nem fér be, a régebbi sem marad (különben a régi kiszorítaná az újat).
+    if (suspended.length >= suspend || (left -= cost(id)) < 0) break;
+    suspended.push(id);
+  }
   return {awake: [...awake, ...suspended], suspended};
 }
 

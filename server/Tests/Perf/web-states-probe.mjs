@@ -1,14 +1,15 @@
 // Élő .web dobozok működési ellenőrzése valódi Chrome-ban (nem mérés) a `web-live` próbalapon:
 //  1. saját előnézet: a kép a böngészőben készül és ott marad (IndexedDB), a szerverre nem megy feltöltés;
-//  2. három állapot: aktív (kijelölt), felfüggesztett (a legutóbbi három a memóriában), passzív (kép a látott állapotról);
+//  2. három állapot: aktív (kijelölt), felfüggesztett (a memóriában, rejtve – a próbában legfeljebb három: `webSuspended`),
+//     passzív (kép a látott állapotról);
 //  3. előadás-követés: a vezető .web dobozának görgetése a követőnél is beáll (a doboza felébred).
 // Safari megfelelője: safari-web-states.py. Előfeltétel: szerver tesztmódban a 8888-on.
 //   node Tests/Perf/web-states-probe.mjs
 import {readFileSync} from "node:fs";
-import {launch, sleep, input, BASE} from "./chrome.mjs";
+import {launch, sleep, input, editorURL} from "./chrome.mjs";
 
 const recorder = readFileSync(new URL("./recorder.js", import.meta.url), "utf8") + "; 1";
-const address = BASE + "/edit/web-live/web-live?tnPerf=" + encodeURIComponent(JSON.stringify({webProbe: true}));
+const address = editorURL("web-live/web-live", "?tnPerf=" + encodeURIComponent(JSON.stringify({webProbe: true, webSuspended: 3})));
 const failed = [];
 const check = (name, ok, detail = "") => { console.log((ok ? "  ✔ " : "  ✘ ") + name + (detail === "" ? "" : " – " + (typeof detail === "string" ? detail : JSON.stringify(detail)))); if (!ok) failed.push(name); };
 // A próba-Chrome alapból kikapcsolja a CSP-t: a .web képekhez vissza kell kapcsolni (különben külső betűk töltődnek).
@@ -49,6 +50,9 @@ try {
   let now = await state(A);
   check("a kijelölt + három felfüggesztett van betöltve", now.awake.length === 4 && now.awake.includes(first.id), now.awake);
   check("a felfüggesztett ablak görgetése megmaradt", Math.abs(await scrollOf(A, first.id) - scrolled) < 2);
+  await sleep(2500);
+  const hidden = JSON.parse(await A.js("JSON.stringify(__webProbe.hidden())")), drawn = await A.js("document.querySelectorAll('.web-live:not(.parked)').length");
+  check("a felfüggesztettek képre véve, rejtve vannak (csak a kijelölt rajzolódik)", hidden.length === 3 && drawn === 1, {hidden: hidden.length, drawn});
   await pick(webs[4]); await sleep(3000);
   now = await state(A);
   check("a legrégebben használt ablak kiszorult", !now.awake.includes(first.id) && now.awake.length === 4, now.awake);

@@ -14,7 +14,7 @@ import base64, json, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 os.environ.setdefault("TN_FRONT", "1")
-from perf import Safari, move, DOWN, UP, pause   # noqa: E402
+from perf import Safari, move, DOWN, UP, pause, editor_url   # noqa: E402
 
 BASE = os.environ.get("TN_BASE", "http://localhost:8888")
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", ".build", "safari-web-states")
@@ -32,7 +32,7 @@ WEBS = """return [...new Set([...document.querySelectorAll('[data-node]')].map(e
 def main():
     s = Safari()
     try:
-        s.open(BASE + "/edit/web-live/web-live", json.dumps({"webProbe": True}))
+        s.open(editor_url(BASE, "web-live/web-live"), json.dumps({"webProbe": True, "webSuspended": 3}))
         shot = lambda name: open(os.path.join(SHOTS, name + ".png"), "wb").write(base64.b64decode(s.call("GET", "/screenshot")))
         state = lambda: s.js(STATE)
         webs = sorted(s.js(WEBS), key=lambda n: -n["w"] * (len(n["id"]) > 20))   # elöl a hosszú, görgethető oldal (v1)
@@ -65,6 +65,9 @@ def main():
         for n in webs[1:4]: pick(n)
         st = state()
         check("a kijelölt + három felfüggesztett van betöltve", len(st["awake"]) == 4 and first["id"] in st["awake"], st["awake"])
+        time.sleep(2.5)
+        hidden, drawn = s.js("return [__webProbe.hidden().length, document.querySelectorAll('.web-live:not(.parked)').length]")
+        check("a felfüggesztettek képre véve, rejtve vannak (csak a kijelölt rajzolódik)", hidden == 3 and drawn == 1, (hidden, drawn))
         kept = (s.js("return __webProbe.scroll(arguments[0])", first["id"]) or {}).get("scroll", [0, 0])[1]
         check("a felfüggesztett ablak görgetése megmaradt", abs(kept - scrolled) < 2, kept)
         shot("3-felfuggesztett")
@@ -109,6 +112,7 @@ def main():
             print("  képkocka a mozgás alatt: %d, ebből mozdult: %d (%d%%), legnagyobb lépés %.1f px, képkockaköz átlag %.1f / max %d ms" % (len(steps), changed, 100 * changed / len(steps), max(steps), sum(gaps) / len(gaps), max(gaps)), flush=True)
             check("a távoli doboz mozog", max(xs) - min(xs) > 100, max(xs) - min(xs))
             check("a mozgás simított (a képkockák több mint 80%-ában lép)", changed / len(steps) > .8, "%d%%" % (100 * changed / len(steps)))
+            check("nincs ugrás a mozgásban (40 px alatt képkockánként)", max(steps) < 40, "%.1f px" % max(steps))
             check("a doboz a végén a helyén van", abs(xs[-1] - xs[0]) < 1.5, (xs[0], xs[-1]))
         else: check("a távoli doboz mozog", False, "nem mozdult (%d minta, %s)" % (len(samples), samples[:1] + samples[-1:]))
         shot("7-vege")

@@ -31,7 +31,6 @@ Jelölés – minden tétel ezzel kezdődik:
 # Címrendszer (URL, 2026-12-03)
 * Az átnevezési napló (`server/Sources/ThinkCore/Renames.swift`, `recordRenameLocked`, `renamedAddress`, `projects/.renames.json`) a régi címek feloldása nélkül fölösleges: törlése a tesztjével együtt (fájltörlés, engedély kell).
 - A szerkesztő oldala is adjon közösségi előnézetet (`og:` címkék), mert a megosztott laplink most a szerkesztőre mutat (`server/docs/url-plan.md` 5. lépés).
-- `Tests/Perf/web-states-probe.mjs` és `safari-web-states.py` még a megszűnt `/edit/web-live/web-live` címet nyitja: új alak `/open?path=web-live/web-live&tnPerf=…` (a .web-állapotok munkamenete szerkesztette, ezért nem írtam át).
 + Az élesítés után a régi könyvjelzők és külső linkek (`/edit/…`, `/projekt/lap`, `?viewer=`) 404-et adnak: szemmel ellenőrizni, nincs-e fontos külső hivatkozás.
 
 # Oldaltérkép
