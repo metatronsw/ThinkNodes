@@ -1,7 +1,7 @@
 // Akadások valódi Chrome-ban (CDP, valódi egéresemények): első kijelölés, első / második dobozmozgatás, első / második
 // pásztázás, sorozatos kijelölés. A képkockaidőket a lapba töltött Tests/Perf/recorder.js rögzíti.
 // Használat: node Tests/Perf/chrome-hitch.mjs [LAP] [ismétlés] [?query]
-import {launch, sleep, isMain, BASE} from "./chrome.mjs";
+import {launch, sleep, isMain, BASE, editorURL} from "./chrome.mjs";
 import {readFileSync} from "node:fs";
 
 const recorder = readFileSync(new URL("./recorder.js", import.meta.url), "utf8");
@@ -34,7 +34,7 @@ const show = (name, r, key, round) => { if (key && round === 1) { const lat = [.
   "| >100ms:", String(r.over100).padStart(2), "| késés (lenyomás→képkocka):", (r.latency ?? []).slice(0, 8).join(", "), "ms"); };
 try {
   for (let round = 1; round <= Number(rounds); round++) {
-    await chrome.open(BASE + "/edit/" + encodeURIComponent(sheet) + query);
+    await chrome.open(editorURL(sheet, query));
     await js(recorder + "; 1");
     await sleep(5000);
     log("— kör", round, "(friss betöltés, 5 mp nyugalom után)");

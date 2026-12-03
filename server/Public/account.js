@@ -1,4 +1,4 @@
-// Fiókom oldal (Server.swift accountPage). Szkript nélkül is teljes: a beállító gombok a `?panel=avatar` / `?panel=password`
+// Fiókom oldal (Server.swift accountPage). Szkript nélkül is teljes: a beállító gombok a `?tab=ava` / `?tab=pw`
 // címre visznek, ahol az ablak nyitva jön, a „Bezárás” a `/account`-ra. Szkripttel:
 // - a gombok felugró (modális) ablakot nyitnak, a bezárás gomb és az Esc zárja;
 // - ha a szerver nyitva adja az ablakot (pl. hibás jelszónál, az újratöltés nélküli küldés után), modálissá válik;

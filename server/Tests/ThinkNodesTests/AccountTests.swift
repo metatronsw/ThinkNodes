@@ -108,8 +108,8 @@ import VaporTesting
             try request.content.encode(Credentials(name: "Owner", password: "owner-jelszava", csrf: loginToken), as: .urlEncodedForm)
         }
         let session = try cookie(signedIn)
-        // A panel szkript nélkül: űrlapok a fiókokkal; alapból csukva, `?editors=1`-gyel nyitva.
-        let closed = try await get(browser, "/proj", headers: ["Cookie": session])
+        // A panel szkript nélkül: űrlapok a fiókokkal; alapból csukva, a `team` kulccsal nyitva.
+        let closed = try await get(browser, "/proj/?map", headers: ["Cookie": session])
         #expect(closed.body.string.contains("data-editor-manager>"))
         #expect(closed.body.string.contains("aria-label=\"Hozzáadás · Bea\"") && closed.body.string.contains("aria-label=\"Hozzáadás · Cili\""))
         #expect(!closed.body.string.contains("Hozzáadás · Vendeg") && !closed.body.string.contains("Hozzáadás · Owner"))
@@ -125,7 +125,7 @@ import VaporTesting
         }
         // Egymás után két fiók; a visszairányítás nyitott panelre visz, az eredmény szövegével.
         let first = try await send("Bea", "grant")
-        #expect(first.hasPrefix("/proj?panel=settings&editors=") && first.hasSuffix("#sitemap-editors"))
+        #expect(first.hasPrefix("/proj/?map&tab=set&team=") && first.hasSuffix("#sitemap-editors"))
         _ = try await send("Cili", "grant")
         let reopened = try await get(browser, first, headers: ["Cookie": session])
         #expect(reopened.body.string.contains("data-editor-manager open>"))
@@ -135,7 +135,7 @@ import VaporTesting
         let failed = try await send("Vendeg", "grant")
         #expect(try await get(browser, failed, headers: ["Cookie": session]).body.string.contains("a módosítás nem sikerült"))
         _ = try await send("Bea", "revoke")
-        let after = try await get(browser, "/proj", headers: ["Cookie": session])
+        let after = try await get(browser, "/proj/?map", headers: ["Cookie": session])
         #expect(after.body.string.contains("aria-label=\"Hozzáadás · Bea\"") && after.body.string.contains("aria-label=\"Eltávolítás · Cili\""))
         // Rossz CSRF: tiltva.
         let forged = try await browser.sendRequest(.POST, "/api/editors/proj", headers: ["Cookie": session]) { request in
@@ -203,20 +203,20 @@ import VaporTesting
         let page = try await get(browser, "/account", headers: ["Cookie": reader.cookie]).body.string
         #expect(page.contains("<strong>3</strong> olvasatlan Log-bejegyzés") && page.contains("<strong>1</strong> neked szól"))
         #expect(page.contains("<strong>1</strong> olvasatlan említés") && page.contains("@anna nézd meg ezt") && !page.contains("általános üzenet"))
-        // A beállítások felugró ablakban; szkript nélkül a gomb a `?panel=` címre visz, ahol az ablak nyitva jön.
-        #expect(page.contains("href=\"/account?panel=password\" data-dialog=\"account-password\"") && !page.contains("id=\"account-password\" aria-labelledby=\"account-password-title\" open"))
-        let opened = try await get(browser, "/account?panel=password", headers: ["Cookie": reader.cookie]).body.string
+        // A beállítások felugró ablakban; szkript nélkül a gomb a `?tab=` címre visz, ahol az ablak nyitva jön.
+        #expect(page.contains("href=\"/account?tab=pw\" data-dialog=\"account-password\"") && !page.contains("id=\"account-password\" aria-labelledby=\"account-password-title\" open"))
+        let opened = try await get(browser, "/account?tab=pw", headers: ["Cookie": reader.cookie]).body.string
         #expect(opened.contains("id=\"account-password\" aria-labelledby=\"account-password-title\" open>"))
-        #expect(page.contains("href=\"/alfa#sitemap-chat\""))
+        #expect(page.contains("href=\"/alfa/?map#sitemap-chat\""))
         // Anna szerkesztőként van a két projektben: a „Szerkesztőként” csoportban két blokk, a főlap kártyájával.
         #expect(page.components(separatedBy: "class=\"account-project\"").count == 3)
-        #expect(page.contains("account-project-card\" href=\"/alfa\""))
+        #expect(page.contains("account-project-card\" href=\"/alfa/?map\""))
         // A neki szóló elöl; a kártya a projekt Logjában nyitja meg a bejegyzést, onnan vissza a Fiókom oldalra.
         let first = try #require(page.range(of: "Neked szól")), general = try #require(page.range(of: "Általános"))
         #expect(first.lowerBound < general.lowerBound)
-        #expect(page.contains("href=\"/alfa/log?from=%2Faccount#"))
+        #expect(page.contains("href=\"/alfa/?log&amp;from=%2Faccount#"))
         #expect(page.contains("data-log-total"))
-        let log = try await get(browser, "/alfa/log?from=%2Faccount", headers: ["Cookie": reader.cookie]).body.string
+        let log = try await get(browser, "/alfa/?log&from=%2Faccount", headers: ["Cookie": reader.cookie]).body.string
         #expect(log.contains("data-back=\"/account\""))
         // A csevegés olvasása (chat.js `markRead`) után az említés eltűnik.
         let history = try await get(browser, "/api/chat/alfa", headers: ["Cookie": reader.cookie]).body.string

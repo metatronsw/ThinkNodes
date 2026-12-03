@@ -67,7 +67,8 @@ export function plainFirstLine(text) {
 }
 
 export function objectURL(path, id) {
-  return new URL("/" + path + "#object-" + id, location.origin).href;
+  // A lap útvonala a `/open` címen át (a szerver a lap címére irányít; a `#object-` horgony megmarad).
+  return new URL("/open?path=" + path + "#object-" + id, location.origin).href;
 }
 
 export async function writeText(text) {

@@ -50,10 +50,11 @@ async function change(card, action, value, scope = card.dataset.scope) {
     const result = await response.json();
     if (!response.ok) throw Error(result.reason || "A művelet sikertelen.");
     // Átnevezés és főlappá tétel után a lap címe változhat (a főlap címe a mappáé).
-    if ((action === "rename" || action === "main") && card.matches("[data-current-document]")) location.assign("/" + result.path);
+    if ((action === "rename" || action === "main") && card.matches("[data-current-document]")) location.assign(result.map);
     else if (action === "delete" && card.matches("[data-current-document]")) {
-      // A projekt törlése után a főoldal; a lap törlése után a mappa (főlapja vagy listája).
-      location.assign(scope === "project" ? "/" : pathOf(card).slice(0, pathOf(card).lastIndexOf("/")) || "/");
+      // A projekt törlése után a főoldal; a lap törlése után a szülőmappa oldaltérképe.
+      const parent = pathOf(card).slice(0, pathOf(card).lastIndexOf("/"));
+      location.assign(scope === "project" || !parent ? "/" : parent + "/?map");
     } else if (!(await refreshPage())) location.reload();  // az oldal részei helyben frissülnek (élő frissítés)
   } catch (error) { alert(error.message); }
 }
@@ -109,7 +110,7 @@ function passwordDialog(card) {
 }
 
 export function documentEntries(card) {
-  const entries = [["Megnyitás", () => location.assign(pathOf(card)), "folder"]];
+  const entries = [["Megnyitás", () => location.assign(card.href || "/open?path=" + pathOf(card).slice(1)), "folder"]];
   // Az oldaltérkép lapkártyáján a lap letöltései mindenkinek (a megszűnt nagy vászon Tulajdonságok menüjéből).
   if (card.closest("#sitemap") && card.dataset.scope === "sheet" && card.dataset.path) entries.push(
     ...[["svg", "SVG"], ["thnode", "ThinkNodes"], ["text", "Text"]].map(([format, title]) =>
@@ -177,7 +178,7 @@ export function documentEntries(card) {
   // Szerkesztőt csak a projekt létrehozója és az admin hívhat meg (data-invite).
   // A kezelés a projekt oldaltérképén, a Projekt beállítások lenyitott paneljén történik (szkript nélkül is működik).
   if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése",
-    () => location.assign("/" + segments[0] + "?editors=1#sitemap-editors"), "plus"]);
+    () => location.assign("/" + segments[0] + "/?map&tab=set&team#sitemap-editors"), "plus"]);
   // Főoldali rögzítés (a Log „Rögzítés felül” párja, ugyanazzal az ikonnal): a projekt elöl áll mindenkinek.
   if (card.dataset.scope === "project" && segments.length === 1) entries.push(
     card.dataset.pinned === "true" ? ["Rögzítés feloldása", () => change(card, "pin"), "pin"] : ["Rögzítés elöl", () => change(card, "pin"), "pin"]);
@@ -212,7 +213,7 @@ document.addEventListener("click", async event => {
     const file = await chooseZip();
     if (!file) return;
     const path = await importPackage(file, {csrf: event.target.closest("[data-csrf]").dataset.csrf});
-    if (path) location.assign("/" + path);
+    if (path) location.assign("/open?path=" + path);
     return;
   }
   const button = event.target.closest(".new-worksheet");
@@ -233,6 +234,6 @@ document.addEventListener("click", async event => {
       headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({kind, name})});
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(result.reason || "A létrehozás sikertelen.");
-    location.assign("/edit/" + result.path);
+    location.assign(result.address);
   } catch (error) { alert(error.message); }
 });

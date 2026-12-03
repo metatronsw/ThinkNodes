@@ -29,20 +29,19 @@ import VaporTesting
         }
         let session = try cookie(signedIn)
         let home = try await get(browser, "/", headers: ["Cookie": session]).body.string
-        let order = ["/szilva\"", "/alma\"", "/korte\""].map { home.range(of: "href=\"" + $0)?.lowerBound }
+        let order = ["/szilva/?map\"", "/alma/?map\"", "/korte/?map\""].map { home.range(of: "href=\"" + $0)?.lowerBound }
         #expect(order.allSatisfy { $0 != nil })
         if let pinned = order[0], let first = order[1], let second = order[2] { #expect(pinned < first && first < second) }
         #expect(home.contains("data-pinned=\"true\"") && home.contains("aria-label=\"Rögzítve elöl\""))
         // Lábléc a verziószámmal; a szerkesztőben nincs.
         #expect(home.contains("<footer class=\"site-footer\">ThinkNodes \(thinkNodesVersion)</footer>"))
         #expect(thinkNodesVersion.range(of: #"^\d+\.\d+$"#, options: .regularExpression) != nil)
-        var editor = try await get(browser, "/edit/szilva", headers: ["Cookie": session])
-        if editor.status == .seeOther, let location = editor.headers.first(name: .location) { editor = try await get(browser, location, headers: ["Cookie": session]) }
+        let editor = try await get(browser, "/szilva/", headers: ["Cookie": session])
         #expect(editor.status == .ok && editor.body.string.contains("id=\"editor\"") && !editor.body.string.contains("site-footer"))
 
         // Oldaltérkép: a gombok mellett nincs címke, a létrehozó és a szerkesztők a Szerkesztők kezelése mellett, a
         // letöltés legalul.
-        let map = try await get(browser, "/szilva", headers: ["Cookie": session]).body.string
+        let map = try await get(browser, "/szilva/?map", headers: ["Cookie": session]).body.string
         #expect(!map.contains("<span class=\"setting-label\">"))
         #expect(map.contains("data-document-action=\"pin\"") && map.contains("Rögzítés feloldása"))
         #expect(map.contains("<span class=\"editor-people\">Létrehozó: <strong>admin</strong>"))
@@ -59,7 +58,7 @@ import VaporTesting
             }
         }
         let unpinned = try await set("pin", sheet: "szilva")
-        #expect(unpinned.status == .seeOther && unpinned.headers.first(name: .location) == "/szilva?sheet=szilva&panel=settings")
+        #expect(unpinned.status == .seeOther && unpinned.headers.first(name: .location) == "/szilva/?map&page=szilva&tab=set")
         let after = try await get(browser, "/", headers: ["Cookie": session]).body.string
         #expect(!after.contains("data-pinned=\"true\""))
         // Jelszó beállítása és feloldása; hibás érték: vissza a hibajelzéssel; ismeretlen művelet: 400.
@@ -69,9 +68,9 @@ import VaporTesting
         #expect(try protected())
         #expect(try await set("password", "").status == .seeOther)
         #expect(try !protected())
-        #expect(try await set("mode", "bármi").headers.first(name: .location) == "/szilva?panel=settings&settings=error")
+        #expect(try await set("mode", "bármi").headers.first(name: .location) == "/szilva/?map&tab=set&err=set")
         // A beállítások ablaka nyitva jön, a hibajelzéssel.
-        let failed = try await get(browser, "/szilva?panel=settings&settings=error", headers: ["Cookie": session]).body.string
+        let failed = try await get(browser, "/szilva/?map&tab=set&err=set", headers: ["Cookie": session]).body.string
         #expect(failed.contains("A beállítás nem sikerült.") && failed.contains("id=\"project-settings\" aria-labelledby=\"project-settings-title\" open>"))
         #expect(failed.contains("<dt>Munkalap</dt>") && failed.contains("<dt>Utoljára szerkesztve</dt>"))
         #expect(try await set("bármi").status == .badRequest)
@@ -115,11 +114,11 @@ import VaporTesting
         }
         for (name, visible) in [("admin", true), ("owner", true), ("member", false)] {
             let home = try await get(browser, "/", headers: ["Cookie": try await signIn(name)]).body.string
-            #expect(home.contains("href=\"/rejtett\"") == visible, "\(name)")
+            #expect(home.contains("href=\"/rejtett/?map\"") == visible, "\(name)")
             if visible { #expect(home.contains("aria-label=\"Rejtett\"")) }
         }
         // Oldaltérkép: a fában nincs fájllista; jobb oldalon a lapra nem tett fájl jelölve.
-        let map = try await get(browser, "/rejtett", headers: ["Cookie": try await signIn("owner")]).body.string
+        let map = try await get(browser, "/rejtett/?map", headers: ["Cookie": try await signIn("owner")]).body.string
         #expect(!map.contains("tree-files-label"))
         #expect(map.contains("<li class=\"is-unlinked\"><a class=\"file-name\" href=\"/rejtett/magaban.txt\""))
         #expect(map.contains("<li><a class=\"file-name\" href=\"/rejtett/lapon.txt\""))
@@ -151,7 +150,7 @@ import VaporTesting
         #expect(file.status == .ok && file.body.string == "tartalom")
         #expect(try await get(browser, "/api/attachment/proj/nincs_ilyen?name=adat.txt", headers: ["Cookie": session]).status == .notFound)
         // Értelmezhetetlen cím (kódolatlan kapcsos zárójel): 400, nem a főoldal. Ahol a Foundation magától kódolja, ott a lap jön.
-        let raw = #"/edit/proj?tnPerf={"renderer":"dom"}"#
+        let raw = #"/proj/?tnPerf={"renderer":"dom"}"#
         let bad = try await get(browser, raw, headers: ["Cookie": session])
         if URL(string: raw) == nil {
             #expect(bad.status == .badRequest && bad.body.string.contains("Hibás cím"))
@@ -181,18 +180,16 @@ import VaporTesting
         func editor(_ path: String, referer: String?) async throws -> String {
             var headers: HTTPHeaders = ["Cookie": session, "Host": "localhost:8080"]
             if let referer { headers.add(name: .referer, value: "http://localhost:8080" + referer) }
-            var response = try await get(browser, "/edit/" + path, headers: headers)
-            if response.status == .seeOther, let location = response.headers.first(name: .location) { response = try await get(browser, location, headers: headers) }
-            return response.body.string
+            return try await get(browser, "/" + path + "/", headers: headers).body.string
         }
         // A projekt (legfelső) mappájában nincs Fel; az almappában a szülőmappába visz.
         #expect(!(try await editor("proj", referer: nil)).contains("data-nav-up"))
-        #expect(try await editor("proj/al", referer: nil).contains("data-nav-up aria-label=\"Fel\" title=\"Fel: a szülőmappa\" href=\"/edit/proj\""))
+        #expect(try await editor("proj/al", referer: nil).contains("data-nav-up aria-label=\"Fel\" title=\"Fel: a szülőmappa\" href=\"/proj/\""))
         // Vissza: közvetlenül vagy a lap mappájának oldaltérképéről nyitva nincs (az X ugyanoda vinne); máshonnan van.
         #expect(!(try await editor("proj/al", referer: nil)).contains("data-nav-back"))
-        #expect(!(try await editor("proj/al", referer: "/proj/al?sheet=al")).contains("data-nav-back"))
-        #expect(try await editor("proj/al", referer: "/edit/proj").contains("data-nav-back"))
-        #expect(try await editor("proj/al", referer: "/proj").contains("data-nav-back"))
+        #expect(!(try await editor("proj/al", referer: "/proj/al/?map")).contains("data-nav-back"))
+        #expect(try await editor("proj/al", referer: "/proj/").contains("data-nav-back"))
+        #expect(try await editor("proj/al", referer: "/proj/?map").contains("data-nav-back"))
         // Fejléc balról jobbra: Admin, a felhasználó gombja (jelvénnyel), a Kijelentkezés felirattal a jobb szélen.
         let home = try await get(browser, "/", headers: ["Cookie": session]).body.string
         let user = try #require(home.range(of: "account-link")), logout = try #require(home.range(of: "<span>Kijelentkezés</span>")),
@@ -213,14 +210,14 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
         // Belépés nélkül nincs csevegés-szekció.
-        #expect(!(try await get(browser, "/proj").body.string.contains("data-sitemap-chat")))
+        #expect(!(try await get(browser, "/proj/?map").body.string.contains("data-sitemap-chat")))
         let loginPage = try await get(browser, "/login")
         let token = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
         let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
             try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
         }
         let session = try cookie(signedIn)
-        let map = try await get(browser, "/proj", headers: ["Cookie": session]).body.string
+        let map = try await get(browser, "/proj/?map", headers: ["Cookie": session]).body.string
         #expect(map.contains("data-sitemap-chat") && map.contains("Még nincs üzenet a projektben."))
         // A csevegés fölött a Felhasználók (most senki sincs a projekt lapjain); a Küldés gomb nem kiemelt.
         #expect(map.contains("data-sitemap-users") && map.contains("Most senki sincs a projekt lapjain."))
@@ -235,15 +232,15 @@ import VaporTesting
         let sent = try await browser.sendRequest(.POST, "/api/chat-form/proj", headers: ["Cookie": session]) { request in
             try request.content.encode(Message(text: "Helló <mindenki>!", sheet: "proj", csrf: csrf), as: .urlEncodedForm)
         }
-        #expect(sent.status == .seeOther && sent.headers.first(name: .location) == "/proj?sheet=proj#sitemap-chat")
-        let after = try await get(browser, "/proj", headers: ["Cookie": session]).body.string
+        #expect(sent.status == .seeOther && sent.headers.first(name: .location) == "/proj/?map&page=proj#sitemap-chat")
+        let after = try await get(browser, "/proj/?map", headers: ["Cookie": session]).body.string
         #expect(after.contains("<span class=\"sitemap-chat-text\">Helló &lt;mindenki&gt;!</span>"))
         // Üres üzenet: vissza a hibajelzéssel.
         let empty = try await browser.sendRequest(.POST, "/api/chat-form/proj", headers: ["Cookie": session]) { request in
             try request.content.encode(Message(text: "   ", sheet: nil, csrf: csrf), as: .urlEncodedForm)
         }
-        #expect(empty.headers.first(name: .location) == "/proj?chat=error#sitemap-chat")
-        #expect(try await get(browser, "/proj?chat=error", headers: ["Cookie": session]).body.string.contains("Az üzenet nem ment el."))
+        #expect(empty.headers.first(name: .location) == "/proj/?map&err=chat#sitemap-chat")
+        #expect(try await get(browser, "/proj/?map&err=chat", headers: ["Cookie": session]).body.string.contains("Az üzenet nem ment el."))
     }
 }
 
@@ -264,14 +261,14 @@ import VaporTesting
             try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
         }
         let session = try cookie(signedIn)
-        let map = try await get(browser, "/proj", headers: ["Cookie": session]).body.string
+        let map = try await get(browser, "/proj/?map", headers: ["Cookie": session]).body.string
         #expect(map.contains("Projekt átnevezése") && map.contains("data-full-submit"))
         let csrf = try attribute("name=\"csrf\" value=\"", in: map)
         struct Rename: Content { var action = "rename"; var value: String; var csrf: String }
         let renamed = try await browser.sendRequest(.POST, "/api/document-form/proj", headers: ["Cookie": session]) { request in
             try request.content.encode(Rename(value: "Új név", csrf: csrf), as: .urlEncodedForm)
         }
-        #expect(renamed.status == .seeOther && renamed.headers.first(name: .location) == "/uj_nev?panel=settings")
+        #expect(renamed.status == .seeOther && renamed.headers.first(name: .location) == "/uj_nev/?map&tab=set")
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("uj_nev").path))
     }
 }

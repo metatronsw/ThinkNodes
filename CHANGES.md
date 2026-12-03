@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-03 – Új címrendszer
+
+- **A lapot a query adja:** az útvonalban csak mappa (`/projekt/sub/`), fájl és `.web` áll. Kérdés nélkül a mappa főlapja nyílik a szerkesztőben, a többi lap `?page=<lap>`, az oldaltérkép `?map` (`&page=<lap>`: a lap kártyája kijelölve). Lap nélküli mappa címe az oldaltérkép.
+- **Log és fájllista:** `/<projekt>/?log` és `/<projekt>/?file` (a `log` és a `files` név felszabadult, lapnak és mappának is adható).
+- **Rövid kulcsok:** `dl` (letöltés), `txt` (szövegfájl ablaka), `tab` (`set`, `pw`, `ava`, `chat`), `bin`, `team`, `err`, `ok`.
+- **Laplinkek** a `/open?path=<útvonal>` címen át nyílnak: a szerver a mappa vagy a lap címére irányít.
+- **A főoldal és a Fiókom oldal projektkártyája** az oldaltérképre visz; az oldaltérkép lapkártyája a lap szerkesztőjét nyitja.
+- **A régi címek megszűntek, átirányítás nélkül (404):** `/edit/…`, `/projekt/lapnév`, `?sheet=`, `?list`, `?viewer=`, `?download`, `/projekt/log`, `/projekt/files`, valamint az átnevezett lapok, mappák és az ASCII-névátállítás előtti nevek régi címe.
+- **Javítva:** az oldaltérképen a mappára vagy a Fel gombra kattintva az oldal újratöltött a helyben lapozás helyett.
+
 ## 2026-12-03 – Megtekintő megszűnt, oldaltérkép csak bélyegképekkel
 
 - **A megtekintő mód megszűnt:** a lap címe mindig a szerkesztőt nyitja (aki csak olvashatja, annak olvasható módban); a régi `?viewer=live` / `?viewer=static` címek a szerkesztőbe visznek. JavaScript nélkül a szerkesztő a mappa oldaltérképére irányít.

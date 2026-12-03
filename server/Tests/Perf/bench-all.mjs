@@ -111,7 +111,7 @@ if (!only || only.includes("server")) {
   for (const sheet of ["p1000", "p1000-glass"]) {
     const at = sheet + "/" + sheet;
     // Az előnézet első kérése (újrarajzolás) külön: utána a gyorsítótárból jön.
-    for (const [name, url] of [["export", "/export/svg/" + at], ["preview", "/api/preview/" + at + "?drawing=1"], ["page", "/" + at], ["editor", "/edit/" + at]]) {
+    for (const [name, url] of [["export", "/export/svg/" + at], ["preview", "/api/preview/" + at + "?drawing=1"], ["page", "/" + sheet + "/?map"], ["editor", "/" + sheet + "/"]]) {
       const r = time(url);
       result.server[sheet + "." + name + ".ms"] = r.ms ?? null;
       result.server[sheet + "." + name + ".kB"] = r.kB ?? null;

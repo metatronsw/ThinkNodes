@@ -31,7 +31,7 @@ def run(sheet="LiquidGlass", variants="alap", seconds=10, settle=4, base="http:/
     try:
         log("%-16s %7s   %s" % ("változat", "össz%", "folyamatonként (WindowServer nélkül összegezve)"), flush=True)
         for name in variants.split(","):
-            url = base + "/edit/" + urllib.parse.quote(sheet) + "?" + urllib.parse.urlencode({"bench": name, "list": name, "hold": 1}) + query
+            url = base + "/open?path=" + urllib.parse.quote(sheet) + "&" + urllib.parse.urlencode({"bench": name, "list": name, "hold": 1}) + query
             s.call("POST", "/url", {"url": url})
             for _ in range(60):
                 time.sleep(0.5)

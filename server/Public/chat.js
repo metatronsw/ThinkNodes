@@ -232,7 +232,7 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
     if (logState.done != null) {
       logBar.replaceChildren(
         element("span", {class: "chat-log-hint"}, ["A Logba került: ",
-          element("a", {href: "/" + encodeURIComponent(project) + "/log#" + logState.done, target: "_blank", rel: "noopener", text: "#" + logState.done})]),
+          element("a", {href: "/" + encodeURIComponent(project) + "/?log#" + logState.done, target: "_blank", rel: "noopener", text: "#" + logState.done})]),
         element("button", {type: "button", class: "button primary", text: "Kész", onclick: stopSelect}));
       return;
     }

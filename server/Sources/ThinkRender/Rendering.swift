@@ -2137,8 +2137,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             guard let project, let url = link.webReference?.url(in: project) else { return nil }
             return (url, url + "_tn-preview")
         case .sheet:
-            guard let path, let href = link.worksheetLink?.destination(from: path) else { return nil }
-            return (href, "/api/thumbnail" + (href == "/" ? "" : href))
+            guard let path, let sheet = link.worksheetLink, let href = sheet.destination(from: path) else { return nil }
+            return (href, "/api/thumbnail" + (sheet.targetPath(from: path).map { "/" + $0.url } ?? ""))
         case .url:
             guard let path, let href = link.worksheetLink?.destination(from: path) else { return nil }
             return (href, "/api/link-preview?url=" + encodeQuery(link.target))

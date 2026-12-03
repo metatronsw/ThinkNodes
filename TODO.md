@@ -29,8 +29,10 @@ Jelölés – minden tétel ezzel kezdődik:
 + Futási szabály: a kijelölt élő doboz pásztázás és dobozmozgatás alatt áll, vonalhúzás közben fut – Safariban szemmel; a „görgetés” itt a vászon pásztázása / nagyítása, nem az oldal görgetése.
 
 # Címrendszer (URL, 2026-12-03)
-- Új, query-alapú címrendszer megvalósítása a `server/docs/url-plan.md` szerint („megfordított B”, 2–4 betűs kulcsok, döntések 2026-12-03): az útvonalban csak mappa (`/`-rel), fájl és `.web`; a lapot a `?page=` jelöli; alapból a szerkesztő, az oldaltérkép `?map`.
-- A bevezetéssel a régi címfeloldások törlése, migráció és átirányítás nélkül: `/edit/…`, `?sheet=`, `?list`, `?viewer=`, `?download`, `?chat`, `/projekt/log` és `/projekt/files` útvonal, az ASCII-névátállítás előtti cím (`migratedAddress`) és az átnevezett lap / mappa régi címe (`renamedAddress`).
+* Az átnevezési napló (`server/Sources/ThinkCore/Renames.swift`, `recordRenameLocked`, `renamedAddress`, `projects/.renames.json`) a régi címek feloldása nélkül fölösleges: törlése a tesztjével együtt (fájltörlés, engedély kell).
+- A szerkesztő oldala is adjon közösségi előnézetet (`og:` címkék), mert a megosztott laplink most a szerkesztőre mutat (`server/docs/url-plan.md` 5. lépés).
+- `Tests/Perf/web-states-probe.mjs` és `safari-web-states.py` még a megszűnt `/edit/web-live/web-live` címet nyitja: új alak `/open?path=web-live/web-live&tnPerf=…` (a .web-állapotok munkamenete szerkesztette, ezért nem írtam át).
++ Az élesítés után a régi könyvjelzők és külső linkek (`/edit/…`, `/projekt/lap`, `?viewer=`) 404-et adnak: szemmel ellenőrizni, nincs-e fontos külső hivatkozás.
 
 # Oldaltérkép
 * Teljes mappa áthelyezése (a mappa főlapjának kártyáját húzva vagy menüből) és lap áthelyezése másik projektbe: a lapáthelyezés ezeket most nem tudja – kell-e.

@@ -24,10 +24,8 @@ import ThinkTrack
     _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: "member"), user: owner, unlocks: [])
     _ = try store.open(try WorksheetPath(["sajat"]), user: User(name: "outsider", role: .editor, passwordHash: ""))
 
-    // A `log` foglalt allapnév (a Log címe `/<projekt>/log`); projekt és mélyebb allap lehet ilyen nevű.
-    #expect(throws: RenderError.self) { try WorksheetPath(["main", "log"]) }
-    #expect(throws: RenderError.self) { try WorksheetPath(["main", "Log", "x"]) }
-    #expect((try? WorksheetPath(["log"])) != nil && (try? WorksheetPath(["main", "a", "log"])) != nil)
+    // A `log` szabad név (a Log címe `/<projekt>/?log`, docs/url-plan.md).
+    #expect((try? WorksheetPath(["main", "log"])) != nil && (try? WorksheetPath(["log"])) != nil)
 
     // Címkézett doboz: a címke tárolt alakja kisbetűs, `#` nélküli; az érvénytelen kimarad.
     let box = try JSONDecoder().decode(Idea.self, from: Data(##"{"id":"doboz-1","type":"box","text":"Mentés gomb","pos":{"x":0,"y":0},"tags":["#UI","ui","nem jó"]}"##.utf8))
@@ -41,15 +39,15 @@ import ThinkTrack
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "Content-Type": "application/json"]
 
         // Oldal és a fejléc Log-gombja élő számlálóval.
-        let page = try await get(browser, "/main/log?from=/edit/main/lap", headers: headers)
-        #expect(page.status == .ok && page.body.string.contains("id=\"track\"") && page.body.string.contains("data-back=\"/edit/main/lap\""))
+        let page = try await get(browser, "/main/?log&from=/main/lap/", headers: headers)
+        #expect(page.status == .ok && page.body.string.contains("id=\"track\"") && page.body.string.contains("data-back=\"/main/lap/\""))
         // A Vissza gomb a közös fejlécben (Pages.swift siteHeader `back`).
-        #expect(page.body.string.contains(#"class="button header-button nav-back" href="/edit/main/lap""#))
-        // A munkalap-útvonal nem sérül: a projekt allapja továbbra is a megtekintőben nyílik.
-        #expect(try await get(browser, "/main/lap", headers: headers).body.string.contains("id=\"track\"") == false)
-        let editor = try await get(browser, "/edit/main/lap", headers: headers)
+        #expect(page.body.string.contains(#"class="button header-button nav-back" href="/main/lap/""#))
+        // A munkalap-útvonal nem sérül: a projekt allapja a szerkesztőben nyílik.
+        let editor = try await get(browser, "/main/lap/", headers: headers)
+        #expect(editor.body.string.contains("id=\"track\"") == false)
         // A Log gombja nincs a fejlécben (a Log az oldaltérképről érhető el).
-        #expect(!editor.body.string.contains("href=\"/main/log?from=") && !editor.body.string.contains("data-log-badge=\"main\""))
+        #expect(!editor.body.string.contains("href=\"/main/?log&amp;from=") && !editor.body.string.contains("data-log-badge=\"main\""))
 
         // Új ticket: CSRF nélkül elutasítva.
         let body = ##"{"action":"create","title":"Mentés hiba","text":"#ui @owner @/lap#doboz-1","kind":"bug","recipients":["owner"]}"##
@@ -77,11 +75,11 @@ import ThinkTrack
         #expect(row.contains("<strong>Mentés hiba</strong>") && row.contains("class=\"track-tag\">#ui") && row.contains("track-person-name"))
         // Az oldaltérképen (olvasatlan és kitűzött bejegyzések) ugyanez a sor, a Log címére mutató linkkel: kitűzve megjelenik.
         let ticketID = try #require(rows.keys.first)
-        #expect(try await get(browser, "/main", headers: headers).body.string.contains("Nincs olvasatlan vagy kitűzött bejegyzés."))
+        #expect(try await get(browser, "/main/?map", headers: headers).body.string.contains("Nincs olvasatlan vagy kitűzött bejegyzés."))
         let pin = "{\"action\":\"update\",\"id\":\"\(ticketID)\",\"pinned\":true}"
         #expect(try await browser.sendRequest(.POST, "/api/track/main", headers: headers, body: ByteBuffer(string: pin)).status == .ok)
-        let map = try await get(browser, "/main", headers: headers)
-        #expect(map.body.string.contains("<ol class=\"track-list\"><li class=\"track-row kind-bug ") && map.body.string.contains("href=\"/main/log?from=%2Fmain#1\""))
+        let map = try await get(browser, "/main/?map", headers: headers)
+        #expect(map.body.string.contains("<ol class=\"track-list\"><li class=\"track-row kind-bug ") && map.body.string.contains("href=\"/main/?log&amp;from=%2Fmain%2F%3Fmap#1\""))
 
         let tagged = try await get(browser, "/api/track/main/tag/UI", headers: headers)
         #expect(tagged.body.string.contains("\"node\":\"doboz-1\"") && tagged.body.string.contains("\"sheet\":\"lap\""))

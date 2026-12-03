@@ -41,18 +41,22 @@ package enum WorksheetLink {
         return parts.isEmpty ? "." : parts.joined(separator: "/")
     }
 
+    /// A laplink célja útvonalként (mappa vagy `mappa/lapnév`; a lemez nélkül nem dönthető el, melyik); nil: a főoldal
+    /// vagy érvénytelen cél. `from`: a hivatkozó lap.
+    package func targetPath(from path: WorksheetPath) -> WorksheetPath? {
+        guard case .worksheet(let value) = self else { return nil }
+        let parts = Self.resolve(value, from: path.parts)
+        return parts.isEmpty ? nil : try? WorksheetPath(parts)
+    }
+
+    /// A link címe (href). Laplinknél a `/open?path=…` cím: a szerver oldja fel mappára (`/mappa/`) vagy lapra
+    /// (`/mappa/?page=lap`, docs/url-plan.md); a főoldalra mutató link `/`.
     package func destination(from path: WorksheetPath) -> String? {
         switch self {
         case .website(let url): return url
         case .worksheet(let value):
-            let relative = !value.hasPrefix("/") || value == "/.." || value.hasPrefix("/../")
-            var parts = relative ? path.parts : []
-            for segment in value.split(separator: "/") {
-                if segment == ".." { _ = parts.popLast() }
-                else if segment != "." { parts.append(String(segment).removingPercentEncoding ?? String(segment)) }
-            }
-            if parts.isEmpty { return "/" }
-            return (try? WorksheetPath(parts)).map { "/" + $0.url }
+            if Self.resolve(value, from: path.parts).isEmpty { return "/" }
+            return targetPath(from: path).map { "/open?path=" + $0.url }
         }
     }
 

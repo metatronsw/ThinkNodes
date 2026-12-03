@@ -2128,6 +2128,8 @@ svg text { text-rendering: geometricPrecision; }
 .tree-sheet { min-width: 0; }
 .tree-folder { margin: .5rem 0; }
 .tree-folder > summary { cursor: pointer; padding: 4px 0; margin-bottom: .5em; font-size: 1.05rem; }
+/* A kijelölt lap (`?map&page=…`, hiányában a mappa főlapja) kártyája. */
+.tree-sheet > .preview-link[aria-current] { outline: 3px solid var(--accent, #4168e9); outline-offset: 2px; }
 .tree-folder > summary > a { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .tree-folder > summary small { font-size: .8rem; }
 .tree-children { margin-inline-start: 9px; padding-inline-start: 16px; border-inline-start: 2px solid var(--line); }

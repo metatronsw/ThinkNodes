@@ -232,6 +232,31 @@ A `log` és a `file` projektszintű: almappán (`/projekt/sub/?log`) is a projek
 4. **Lap nélküli mappa:** oldaltérkép ugyanazon a címen, átirányítás nélkül.
 5. **`chat` kulcs:** beolvad a `tab`-ba (`tab=chat`).
 
+## Megvalósítás (2026-12-03): eltérések a tervtől, nyitott pontok
+
+- **Átirányítások:** csak a cím alakjának javítása (a mappa és a `.web` perjeles alakja) 301; a többi (a `page` mappát
+  nevez meg, a lap más mappában van, `/open`, űrlapok utáni vissza) 303, hogy a böngésző ne jegyezze meg.
+- **Laplinkek:** a tárolt laplink (`NodeLink` `sheet`) célja a lemez nélkül nem dönthető el (mappa vagy lap), ezért a
+  href `/open?path=<út>`; a szerver a mappa (`/projekt/sub/`) vagy a lap (`/projekt/sub/?page=lap`) címére irányít, a
+  többi kulcsot (pl. a Log `node`, `x`, `y`, `k`) továbbadja. Így mutat a szövegdoboz-cím (`#object-…`) és a Log
+  laplinkje is.
+- **`team`:** az értéke a szerkesztők panelje után a visszajelzés (`+név` hozzáadva, `-név` eltávolítva, `!név` hiba);
+  értéke nélkül csak nyitja a panelt.
+- **`err` további értékei:** `sheet` (a lap műveletei), `up` és `up-part` (lapfeltöltés), `file-<ok>` (fájlművelet,
+  pl. `file-invalid`; ismeretlen oknál az általános üzenet).
+- **Oldaltérkép kártyái:** a kártya a lap szerkesztőjét nyitja (`href` = a lap címe); a kártya oldaltérkép-címe a
+  `data-map` attribútumban; a `page`-dzsel kijelölt kártya `aria-current` (keret).
+- **Fiókom oldal:** a projektkártya és az említés az oldaltérképre visz (`/projekt/?map`, a csevegésnél `#sitemap-chat`).
+- **API-k:** változatlanok (útvonalban a lap, pl. `/api/worksheet/projekt/sub/lap`; a `/api/chat-section/…?sheet=` is).
+  Az új lapot adó válaszok (`/api/create`, `/api/sheet`, csomag) a címet is adják (`address`), a `/api/document` az
+  oldaltérkép címét (`map`).
+- **Nyitott:**
+  - a szerkesztő oldala még nem ad `og:` címkéket (5. lépés);
+  - az átnevezési napló (`ThinkCore/Renames.swift`, `recordRenameLocked`, `renamedAddress`) a feloldás nélkül
+    feleslegesen íródik: a törlése (fájltörlés) engedélyre vár;
+  - `Tests/Perf/web-states-probe.mjs` és `safari-web-states.py` még az `/edit/web-live/web-live` címet használja (a
+    másik munkamenet szerkeszti őket): az új alak `/open?path=web-live/web-live&tnPerf=…`.
+
 ## Mérési kapcsolók (`tnPerf`)
 
 A `?tnPerf=<JSON>` a szerkesztő teljesítmény-kapcsolóit állítja kísérletezéshez és méréshez (`Public/editor.js`,
@@ -258,7 +283,8 @@ szinkronjának üteme 100 ms (alap: a szerver `motionRate` értéke, ennek hián
 | `steady` | be | `false`: a transzform stílusként íródik, nem szüneteltetett animációval (Chrome) |
 | `wheelCommit`, `panCommit` | 300, 400 | Görgő / pásztázás után a teljes rajz késleltetése (ms) |
 | `webLive` | be | `false`: nincs élő .web ablak, csak előnézeti kép |
-| `webSuspended` | 3 | Megállítva memóriában tartott élő ablakok száma (0–8) |
+| `webSuspended` | 24 | A felfüggesztett (megállított, rejtett, memóriában tartott) .web ablakok legnagyobb száma (0–64; 0: azonnal kiürül) |
+| `webBudget` | a gép memóriájából | A betöltött .web ablakok memóriakerete MB-ban (alapból `navigator.deviceMemory` × 100, 200–800; Safariban 400) |
 | `webProbe` | ki | Mérőfelület a próbaszkripteknek (`window.__webProbe`) |
 | `debugNoCursor`, `debugNoZoomLabel` | ki | Hibakereséshez: kurzorváltás / nagyításcímke ki |
 

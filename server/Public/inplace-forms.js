@@ -33,7 +33,7 @@ export async function submitInPlace(event, apply) {
     }
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     if (!apply(page, response)) { location.assign(response.url); return; }
-    // A cím a válaszé (pl. `?editors=+név`), a horgony nélkül: az újratöltés ugyanezt az állapotot mutatja.
+    // A cím a válaszé (pl. `?map&tab=set&team=+név`), a horgony nélkül: az újratöltés ugyanezt az állapotot mutatja.
     if (response.redirected && response.url !== location.href.split("#")[0]) history.replaceState(history.state, "", response.url);
     // A visszajelzés (siker / hiba) a képernyőolvasónak és a szemnek is: a cserélt részben az első ilyen elem.
     document.querySelector("[data-inplace] [role=alert], [data-inplace] [role=status]:not(:empty)")?.scrollIntoView?.({block: "nearest"});

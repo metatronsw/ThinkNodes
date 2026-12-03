@@ -1,6 +1,6 @@
 // Összetett pásztázás valódi Chrome-ban, 100%-os nagyításon (Tests/Perf/pan-plan.js), hideg és meleg körben.
 // Használat: node Tests/Perf/chrome-pan.mjs [LAP] [körök] [?query]     (TN_PAN_MAX=N: legfeljebb N húzás körönként)
-import {launch, sleep, isMain, BASE} from "./chrome.mjs";
+import {launch, sleep, isMain, BASE, editorURL} from "./chrome.mjs";
 import {readFileSync} from "node:fs";
 
 const recorder = readFileSync(new URL("./recorder.js", import.meta.url), "utf8");
@@ -41,7 +41,7 @@ async function pan(dx, dy) {
 }
 try {
   for (let round = 1; round <= Number(rounds); round++) {
-    await chrome.open(BASE + "/edit/" + sheet.split("/").map(encodeURIComponent).join("/") + query);
+    await chrome.open(editorURL(sheet, query));
     await js(recorder + "; 1");
     await sleep(4000);
     const k = await zoomTo100();

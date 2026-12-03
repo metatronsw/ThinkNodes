@@ -28,7 +28,7 @@ def up():
 
 s = Safari()
 try:
-    url = base + ("/edit/" if kind == "edit" else "/") + sheet
+    url = base + ("/open?path=" + sheet if kind == "edit" else "/" + sheet + "/?map")
     s.call("POST", "/url", {"url": url})
     for _ in range(60):
         time.sleep(.5)

@@ -1,6 +1,6 @@
 // Mi fut a legelső kijelöléskor (friss Chrome)? Hálózati kérések, JS-profil (saját idő függvényenként) és a hosszú
 // feladatok a kattintás körül. Használat: node Tests/Perf/chrome-first.mjs [LAP] [doboz-sorszám] [?query]
-import {launch, sleep} from "./chrome.mjs";
+import {launch, sleep, editorURL} from "./chrome.mjs";
 import {readFileSync} from "node:fs";
 
 const [sheet = "LiquidGlass", index = "0", query = ""] = process.argv.slice(2);
@@ -8,7 +8,7 @@ const chrome = await launch();
 const {send, js, listeners} = chrome;
 const mouse = (type, x, y, buttons = 0) => send("Input.dispatchMouseEvent", {type, x: Math.round(x), y: Math.round(y), button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1});
 try {
-  await chrome.open("http://localhost:8888/edit/" + encodeURIComponent(sheet) + query);
+  await chrome.open(editorURL(sheet, query, "http://localhost:8888"));
   await js(readFileSync(new URL("./recorder.js", import.meta.url), "utf8") + "; 1");
   await sleep(5000);
   const box = (await js("__perf.nodes('box', 12)"))[Number(index)];

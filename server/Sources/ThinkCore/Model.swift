@@ -1021,13 +1021,6 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
-    /// Régi (az átállítás előtti) cím: ha a cím szegmensei nem léteznek, de az ASCII alakjuk igen, az új cím (átirányításhoz).
-    package func migratedAddress(_ raw: [String]) -> [String]? {
-        let slugs = raw.map(WorksheetPath.slug)
-        guard slugs != raw, !slugs.contains(where: \.isEmpty) else { return nil }
-        return locate(slugs) != nil ? slugs : nil
-    }
-
     /// A mappa megjelenített nevének írása (a mappa saját beállításfájljába; ha nincs, létrejön).
     func writeFolderTitle(_ directory: URL, _ title: String) throws {
         let url = try settingsURL(directory)
@@ -1254,13 +1247,12 @@ package final class WorksheetStore: @unchecked Sendable {
         guard let base = try? WorksheetPath(path.parts) else { return [] }
         var result: [LinkThumb] = [], seen = Set<String>(), checked: [String: (WorksheetPath, URL)?] = [:]
         for node in sheet.nodes where node.fillsWithPreview && node.link?.kind == .sheet {
-            guard result.count < 32, let destination = node.link?.worksheetLink?.destination(from: base), destination != "/" else { continue }
+            guard result.count < 32, let raw = node.link?.worksheetLink?.targetPath(from: base) else { continue }
             // A rajzoló (Rendering.swift `target`) ugyanígy képzi a címet.
-            let href = escaped("/api/thumbnail" + destination)
+            let href = escaped("/api/thumbnail/" + raw.url)
             guard seen.insert(href).inserted else { continue }
             if checked[href] == nil {
                 checked[href] = .some({ () -> (WorksheetPath, URL)? in
-                    guard let raw = try? WorksheetPath(destination.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }) else { return nil }
                     let target = resolvedLocked(raw)
                     guard target.url != path.url, let file = try? worksheetURL(target), files.fileExists(atPath: file.path),
                           let ctx = try? context(target), allowed(ctx) else { return nil }

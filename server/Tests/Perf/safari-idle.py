@@ -34,7 +34,7 @@ def cpu():
     return by
 
 start = int((time.time() + 8) * 1000)
-url = args.base + "/edit/" + urllib.parse.quote(args.sheet) + "?" + urllib.parse.urlencode({"bench": names[0], "start": start, "step": args.step, "list": ",".join(names)})
+url = args.base + "/open?path=" + urllib.parse.quote(args.sheet) + "&" + urllib.parse.urlencode({"bench": names[0], "start": start, "step": args.step, "list": ",".join(names)})
 subprocess.run(["open", "-a", "Safari", url])
 print("Safari:", url, flush=True)
 print("%-14s %7s   %s" % ("változat", "össz%", "folyamatonként"), flush=True)

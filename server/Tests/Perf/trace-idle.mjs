@@ -28,7 +28,7 @@ const js = async code => (await send("Runtime.evaluate", {expression: code, retu
 try {
   await send("Emulation.setDeviceMetricsOverride", {width: 1500, height: 950, deviceScaleFactor: 2, mobile: false});
   await send("Page.setBypassCSP", {enabled: true});
-  await send("Page.navigate", {url: "http://localhost:8888/edit/" + sheet});
+  await send("Page.navigate", {url: "http://localhost:8888/open?path=" + sheet});
   for (let i = 0; i < 40; i++) { await sleep(500); if (await js("document.querySelectorAll('[data-node]').length")) break; }
   await sleep(3000);
   if (inject) await js(inject.startsWith("js:") ? inject.slice(3) : `(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(inject)}; document.head.append(s); return 1; })()`);

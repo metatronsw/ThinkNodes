@@ -6,11 +6,18 @@ távoli automatizálás. Használat:
     python3 Tests/Perf/perf.py CÍMKE [--base http://localhost:8888] [--only pan,zoom,...] [--sheet p300] [--query '?tnPerf={…}']
 Az eredmény: .build/perf-results/CÍMKE.json és egy összefoglaló a kimeneten.
 """
-import json, os, subprocess, sys, time, urllib.request, urllib.error
+import json, os, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 4460 + os.getpid() % 400   # futásonként más kapu: a leállított illesztő kapuja egy ideig foglalt marad
 ALT = "\uE00A"   # WebDriver Alt (láthatatlan magánhasználatú jel volt a forrásban): Alt+húzás = téglalapos kijelölés
+
+
+def editor_url(base, sheet, query=""):
+    """A lap szerkesztőjének címe (docs/url-plan.md): a `/open` a lap útvonalából (`projekt/mappa` vagy `projekt/mappa/lap`)
+    a mappa vagy a lap címére irányít; a `query` (`?…` vagy `&…`) kulcsai az átirányítás után is megmaradnak."""
+    rest = query.lstrip("?&")
+    return base + "/open?path=" + urllib.parse.quote(sheet) + ("&" + rest if rest else "")
 
 class Safari:
     def __init__(self):
@@ -64,7 +71,8 @@ class Safari:
 
     def open(self, url, options=None):
         # A teljesítmény-kapcsolók (editor.js perfOptions) a localStorage-ből jönnek: előbb egy könnyű oldal, beállítás, aztán a lap.
-        self.call("POST", "/url", {"url": url.split("/edit/")[0] + "/login"})
+        origin = urllib.parse.urlsplit(url)
+        self.call("POST", "/url", {"url": origin.scheme + "://" + origin.netloc + "/login"})
         self.js("if (arguments[0]) localStorage.setItem('tnPerf', arguments[0]); else localStorage.removeItem('tnPerf'); return 1", options)
         self.call("POST", "/url", {"url": url})
         for _ in range(60):
@@ -285,7 +293,7 @@ def run(label, base, sheet, only, options=None, query=""):
         except Exception as error: results[name] = {"error": str(error)[:300]}
         print(name, json.dumps(results[name], ensure_ascii=False), flush=True)
     try:
-        s.open(base + "/edit/" + sheet + query, options)
+        s.open(editor_url(base, sheet, query), options)
         results["options"] = options
         results["agent"] = s.js("return navigator.userAgent")
         results["nodes"] = s.js("return [document.querySelectorAll('[data-node]').length, document.querySelectorAll('[data-edge]').length]")

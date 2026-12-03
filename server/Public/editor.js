@@ -49,8 +49,10 @@ const readOnly = mount.dataset.readonly === "true";
 const readOnlyReason = mount.dataset.readonlyReason || "Ezt a lapot csak olvashatod.";
 // A lap mappájának címe (a mappa főlapjánál azonos a lapéval): ehhez viszonyulnak a relatív laplinkek és a saját fájlok.
 const folder = mount.dataset.folder ?? path;
-// A mappa oldaltérképe ezzel a lappal a megtekintőben: ide visz a bezárás.
-const sitemapAddress = "/" + folder + (path.length > folder.length ? "?sheet=" + path.slice(folder.length + 1) : "");
+// A lap címe (server/docs/url-plan.md): a mappa címe és a `?page=<lapnév>` (főlapnál is kifejezetten), és a mappa
+// oldaltérképe ezzel a lappal kijelölve – ide visz a bezárás.
+const pageAddress = "/" + folder + "/" + (path.length > folder.length ? "?page=" + path.slice(folder.length + 1) : "");
+const sitemapAddress = "/" + folder + "/?map" + (path.length > folder.length ? "&page=" + path.slice(folder.length + 1) : "");
 // A szerver újraindulása után új token jár (oldalfrissítés: watchPageUpdates); a kérések mindig az aktuálisat viszik.
 let {csrf} = mount.dataset;
 const d3 = window.d3;
@@ -2845,7 +2847,9 @@ createApp({
       if (!text || !online.value) return;
       const source = text.startsWith(location.origin + "/") ? new URL(text) : null;
       if (source && /^#object-[a-z0-9-]+$/.test(source.hash)) {
-        const sourcePath = source.pathname.slice(1);
+        // A doboz címe: `/open?path=<lap útvonala>#object-<doboz>` (canvas-files.js objectURL).
+        const sourcePath = source.pathname === "/open"
+          ? (source.searchParams.get("path") ?? "").split("/").map(encodeURIComponent).join("/") : source.pathname.slice(1);
         // A forráslap mappája (egy mappában több lap lehet): a szerver a lap mellé küldi.
         let sourceFolder = folder;
         let sheet = board.value;
@@ -3043,7 +3047,7 @@ createApp({
         const result = await (await checked(await fetch("/api/create/" + folder, {
           method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({kind: "sheet", name}),
         }))).json();
-        location.assign("/edit/" + result.path);
+        location.assign(result.address);
       } catch (error) { problem.value = error.message; }
     }
 
@@ -4722,9 +4726,9 @@ createApp({
     async function followBoxLink(destination) {
       if (destination.kind === "web") { openPresentation(destination.href); return; }
       if (destination.kind === "website") { openExternalLink(destination.href); return; }
-      const target = new URL(destination.href, location.href);
       if (dirty.value) await save();
-      if (!dirty.value) location.assign((target.pathname === "/" ? "/" : "/edit" + target.pathname) + target.search + target.hash);
+      // A laplink címe a `/open?path=…` (a szerver a mappa vagy a lap címére irányít), a saját oldal teljes címe marad.
+      if (!dirty.value) location.assign(destination.href);
     }
 
     function modifiers(event) {
@@ -4944,7 +4948,7 @@ createApp({
           const people = mount.querySelector(".canvas-people .chat-slot");
           chat?.bind(canvas.value.closest(".canvas-area") ?? mount, people ?? controls, people ? null : controls?.querySelector("[data-canvas-fullscreen]"));
           // `?chat`: nyitott csevegővel (a Fiókom oldal említéseiből).
-          if (new URLSearchParams(location.search).has("chat")) chat?.open();
+          if (new URLSearchParams(location.search).get("tab") === "chat") chat?.open();
           zoomHost()?.addEventListener("pointerdown", overlayPress, true);
           zoomHost()?.addEventListener("contextmenu", overlayContext);
         }
@@ -5847,7 +5851,7 @@ createApp({
       }
       const destination = worksheetLink(link.target, folder);
       if (!destination) return null;
-      if (link.kind === "sheet") return {...destination, preview: "/api/thumbnail" + (destination.href === "/" ? "" : destination.href)};
+      if (link.kind === "sheet") return {...destination, preview: "/api/thumbnail" + (destination.path ? "/" + destination.path : "")};
       return {...destination, preview: "/api/link-preview?url=" + encodeURIComponent(link.target)};
     }
 
@@ -8727,7 +8731,7 @@ createApp({
         h("div", {class: "property-inline file-actions"}, [
           button("Megjelenés", () => { appearanceOpen.value = !appearanceOpen.value; },
             {symbol: "settings", "aria-pressed": appearanceOpen.value, title: "Téma, paletta, háttérszín, rácsköz"}),
-          h("a", {class: "button log-link", href: "/" + path.split("/")[0] + "/log?from=" + encodeURIComponent("/edit/" + path), title: "A projekt Logja"},
+          h("a", {class: "button log-link", href: "/" + path.split("/")[0] + "/?log&from=" + encodeURIComponent(location.pathname + location.search), title: "A projekt Logja"},
             [icon("list"), "Log", logBadge()]),
         ]),
         versionGroup(),
@@ -8903,7 +8907,7 @@ createApp({
               h("p", {class: "muted"}, "Nagy fájl (" + Math.round(loaded.length / 1024).toLocaleString("hu-HU") + " KB): a vásznon az eleje látszik."),
               button("Szerkesztés külön ablakban", () => transfer(async () => {
                 if (dirty.value) await save();
-                window.open("/edit/" + path + "?text=" + encodeURIComponent(single.id), "_blank", "noopener");
+                window.open(pageAddress + (pageAddress.includes("?") ? "&" : "?") + "txt=" + encodeURIComponent(single.id), "_blank", "noopener");
               }), {symbol: "edit", disabled: !online.value, title: "A teljes fájl szerkesztése külön ablakban"}),
             ]) :
             isCommonFile(single.file) ? h("p", {class: "muted"}, "A közös könyvtár fájlja csak olvasható.") : h("div", {class: "stack"}, [

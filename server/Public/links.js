@@ -11,8 +11,13 @@ export function worksheetLink(raw, currentPath) {
     if (/^https?:\/\//i.test(value)) {
       const url = new URL(value);
       if (!url.hostname || url.username || url.password) return null;
+      // A saját oldal címe (`https://gép/projekt/sub/?page=lap`): belső link, a címe (útvonal + query) marad; a bélyegképhez
+      // az útvonal a `page`-dzsel.
       const internal = url.host === globalThis.location?.host && worksheetLink(url.pathname, currentPath);
-      return {kind: internal ? "worksheet" : "website", href: url.href};
+      if (!internal) return {kind: "website", href: url.href};
+      const page = url.searchParams.get("page");
+      return {kind: "worksheet", href: url.pathname + url.search + url.hash,
+        path: page ? internal.path + "/" + page.split("/").map(encodeURIComponent).join("/") : internal.path};
     }
     if (value.includes("//")) return null;
     const relative = !value.startsWith("/") || value === "/.." || value.startsWith("/../");
@@ -26,8 +31,12 @@ export function worksheetLink(raw, currentPath) {
         parts.push(decoded);
       }
     }
-    if (parts.length > 12 || /^(admin|api|edit|export|login|logout|health|open|vendor)$/i.test(parts[0])) return null;
-    return {kind: "worksheet", href: "/" + parts.map(encodeURIComponent).join("/")};
+    if (parts.length > 12 || /^(account|admin|api|common|export|login|logout|health|open|vendor)$/i.test(parts[0])) return null;
+    // A cél mappa vagy `mappa/lapnév` – ez csak a lemezen dől el, ezért a link a `/open` címen át megy (a szerver a mappa
+    // vagy a lap címére irányít: server/docs/url-plan.md). `path`: a cél útvonala (bélyegkép: `/api/thumbnail/<path>`).
+    const target = parts.map(encodeURIComponent).join("/");
+    if (!target) return {kind: "worksheet", href: "/", path: ""};
+    return {kind: "worksheet", href: "/open?path=" + target, path: target};
   } catch { return null; }
 }
 

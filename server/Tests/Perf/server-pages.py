@@ -22,12 +22,12 @@ opener.open(base + "/login", urllib.parse.urlencode({"name": "admin", "password"
 
 targets = [
     ("főoldal", "/"),
-    ("oldaltérkép: kis projekt", "/p01"),
-    ("oldaltérkép: nagy projekt", "/nagy"),
-    ("oldaltérkép: almappa", "/nagy/al10"),
-    ("szerkesztő: lap", "/edit/nagy/al10/lap05"),
+    ("oldaltérkép: kis projekt", "/p01/?map"),
+    ("oldaltérkép: nagy projekt", "/nagy/?map"),
+    ("oldaltérkép: almappa", "/nagy/al10/?map"),
+    ("szerkesztő: lap", "/open?path=nagy/al10/lap05"),
     ("lap JSON", "/api/worksheet/nagy/al10/lap05"),
-    ("fájlok oldala", "/nagy/files"),
+    ("fájlok oldala", "/nagy/?file"),
 ]
 print("%-28s %9s %9s" % ("cím", "medián", "legrosszabb"))
 for label, path in targets:

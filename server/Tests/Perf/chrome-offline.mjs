@@ -2,7 +2,7 @@
 // mérjük, mi változik a lapokon a kapcsolat nélküli `seconds` alatt: DOM-változások elemenként, képek újratöltése,
 // kérések. Használat: node Tests/Perf/chrome-offline.mjs [LAP] [mp]   (a futás közben állítsd le a szervert; a szkript
 // maga figyeli, mikor nem érhető el, és csak attól kezdve mér).
-import {launch, sleep} from "./chrome.mjs";
+import {launch, sleep, editorURL} from "./chrome.mjs";
 
 const [sheet = "LiquidGlass", seconds = "12"] = process.argv.slice(2);
 const base = process.env.TN_BASE ?? "http://localhost:8888";
@@ -29,7 +29,7 @@ for (const [chrome, name] of [[editor, "editor"], [viewer, "viewer"]]) {
   chrome.listeners.push(m => { if (m.method === "Network.requestWillBeSent") { const u = m.params.request.url.replace(/^https?:\/\/[^/]+/, "").replace(/\?.*/, "").replace(/[0-9A-F-]{36}/g, "…"); requests[name][u] = (requests[name][u] ?? 0) + 1; } });
 }
 try {
-  await editor.open(base + "/edit/" + encodeURIComponent(sheet));
+  await editor.open(editorURL(sheet, "", base));
   await viewer.open(base + "/" + encodeURIComponent(sheet), "document.readyState === 'complete' && document.querySelectorAll('[data-node]').length");
   await sleep(2000);
   console.log("Lapok nyitva. Most állítsd le a szervert…");

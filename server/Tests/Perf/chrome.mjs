@@ -101,9 +101,13 @@ export const BASE = process.env.TN_BASE ?? "http://localhost:8888";
 // Közvetlenül indították-e a modult (nem importálták): `if (isMain(import.meta)) …`.
 export const isMain = meta => !!process.argv[1] && pathToFileURL(process.argv[1]).href === meta.url;
 const recorderSource = readFileSync(new URL("./recorder.js", import.meta.url), "utf8");
-// A lap szerkesztője a rögzítővel (`__perf`), `settle` ms nyugalommal. A cím a lap rövid neve is lehet (303-as átirányítás).
+// A lap szerkesztőjének címe (docs/url-plan.md): a `/open` a lap útvonalából (`projekt/mappa` vagy `projekt/mappa/lap`) a
+// mappa vagy a lap címére irányít; a `query` (pl. `?tnPerf=…` vagy `&bench=…`) kulcsai az átirányítás után is megmaradnak.
+export const editorURL = (sheet, query = "", base = BASE) =>
+  base + "/open?path=" + sheet.split("/").map(encodeURIComponent).join("/") + (query ? "&" + query.replace(/^[?&]/, "") : "");
+// A lap szerkesztője a rögzítővel (`__perf`), `settle` ms nyugalommal.
 export async function openEditor(chrome, sheet, query = "", settle = 4000) {
-  await chrome.open(BASE + "/edit/" + sheet.split("/").map(encodeURIComponent).join("/") + query);
+  await chrome.open(editorURL(sheet, query));
   await chrome.js(recorderSource + "; 1");
   await sleep(settle);
 }

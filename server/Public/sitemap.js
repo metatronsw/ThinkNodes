@@ -153,6 +153,8 @@ watchPageUpdates(async (signal, incoming) => {
 // oldaltérképére visznek. Szkripttel az oldal lekérve, a fő rész és a fejléc helyben cserélődik (a változásfigyelés az új
 // mappára iratkozik át, a cím az előzményekbe kerül); szkript nélkül ugyanezek sima linkek. Ha a cél nem oldaltérkép
 // (pl. belépés, jelszó), a böngésző rendesen megnyitja.
+// Sima bal kattintás (módosító nélkül): a Ctrl / Cmd / Shift / Alt kattintás a böngészőé (új lap, ablak, letöltés).
+const plainClick = event => event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 const folderLink = event => {
   const link = event.target.closest?.("a[href]");
   if (!link || link.target || link.origin !== location.origin) return null;
@@ -230,16 +232,16 @@ document.addEventListener("submit", event => {
   submitInPlace(event, page => adopt(page));
 });
 
-// A Projekt beállítások ablaka (`?panel=settings`, account.js teszi modálissá): bezáráskor a cím `panel` paramétere
-// lekerül, így az élő frissítés nem nyitja újra.
+// A Projekt beállítások ablaka (`?tab=set`, account.js teszi modálissá): bezáráskor a cím `tab` paramétere (és a
+// panel visszajelzései: `err`, `team`) lekerül, így az élő frissítés nem nyitja újra.
 document.addEventListener("close", event => {
   // A modálissá tétel (account.js: close + showModal) is kivált egy „close” eseményt: akkor az ablak már újra nyitva.
   if (!(event.target instanceof HTMLDialogElement) || event.target.id !== "project-settings" || event.target.open) return;
   const url = new URL(location.href);
-  if (!url.searchParams.has("panel")) return;
-  url.searchParams.delete("panel");
-  url.searchParams.delete("settings");
-  url.searchParams.delete("editors");
+  if (!url.searchParams.has("tab")) return;
+  url.searchParams.delete("tab");
+  url.searchParams.delete("err");
+  url.searchParams.delete("team");
   history.replaceState(history.state, "", url.pathname + url.search);
 }, true);
 
@@ -342,7 +344,7 @@ async function uploadInto(folder, {files = [], folders = []} = {}) {
     const page = main.dataset.folder ?? "";
     if (placed?.sheet && (folder === page || folder.startsWith(page + "/"))) {
       const relative = folder === page ? placed.sheet : decodeURIComponent(folder.slice(page.length + 1)) + "/" + placed.sheet;
-      location.assign("/" + page + "?sheet=" + encodeURIComponent(relative));
+      location.assign("/" + page + "/?map&page=" + relative.split("/").map(encodeURIComponent).join("/"));
       return;
     }
     if (changed) { const current = await fetchPage(); if (!adopt(current.page)) location.reload(); }

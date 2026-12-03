@@ -27,7 +27,7 @@ const js = async code => (await send("Runtime.evaluate", {expression: code, retu
 try {
   await send("Emulation.setDeviceMetricsOverride", {width: 1500, height: 950, deviceScaleFactor: 2, mobile: false});
   await send("Page.setBypassCSP", {enabled: true});
-  await send("Page.navigate", {url: base + "/edit/" + sheet});
+  await send("Page.navigate", {url: base + "/open?path=" + sheet});
   for (let i = 0; i < 40; i++) { await sleep(500); if (await js("document.querySelectorAll('[data-node]').length")) break; }
   await sleep(3000);
   if (inject) await js(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(inject)}; document.head.append(s); document.querySelectorAll('svg').forEach(s => s.pauseAnimations?.()); return 1; })()`);

@@ -171,7 +171,7 @@ globalThis.fetch = async (url, options) => {
   }
   // Új munkalap a lap mappájába: névvel, a fájlnevet a szerver képzi (Server.swift createNamed).
   if (url === "/api/create/test" && options?.method === "POST" && JSON.parse(options.body).kind === "sheet" && JSON.parse(options.body).name === "jegyzet") {
-    return Response.json({path: "test/jegyzet"});
+    return Response.json({path: "test/jegyzet", address: "/test/?page=jegyzet"});
   }
   if (url === "/api/media/test?filename=pelda.png" && options?.method === "POST") {
     return Response.json({asset: "pelda.png"});
@@ -1207,7 +1207,7 @@ await step("Szövegbeállítások", async () => {
 await step("Vászonpanel és megjelenés", async () => {
   canvasToggle().props.onClick(); await tick();
   assert.ok(!text(canvasPanel()).includes("Rácsköz"), "the appearance opens in its own popup");
-  assert.ok(find(n => n.tag === "a" && n.props.href === "/test/log?from=%2Fedit%2Ftest", canvasPanel()), "the project log is linked from the canvas panel");
+  assert.ok(find(n => n.tag === "a" && n.props.href === "/test/?log&from=%2Ftest", canvasPanel()), "the project log is linked from the canvas panel");
   await openAppearance();
   assert.ok(text(appearancePanel()).includes("Rácsköz"), "the grid spacing is part of the canvas appearance");
   for (const label of ["Rácspontok színe", "Pontrács megjelenítése", "Tulajdonos", "Rejtett a főoldalon", "Nyilvános munkalap", "Szerkesztők"]) {
@@ -1570,7 +1570,7 @@ await step("Dupla kattintás és helyi menü", async () => {
   let openedWorksheet;
   location.assign = target => { openedWorksheet = target; };
   await press("Új munkalap");
-  assert.equal(openedWorksheet, "/edit/test/jegyzet");
+  assert.equal(openedWorksheet, "/test/?page=jegyzet");
   assert.equal(sheet.nodes.length, beforeCreatingWorksheet);
   assert.deepEqual(titleActions, []);
   delete location.assign;
@@ -1581,9 +1581,10 @@ await step("Dupla kattintás és helyi menü", async () => {
 await step("Munkalaplinkek", async () => {
   const {worksheetLink} = await import("../../Public/links.js");
   assert.equal(worksheetLink("https://example.com/" + "é".repeat(1024), "main"), null);
-  assert.deepEqual(worksheetLink("../közös", "main/lab"), {kind: "worksheet", href: "/main/k%C3%B6z%C3%B6s"});
-  assert.equal(worksheetLink("/..", "main/lab").href, "/main");
-  assert.equal(worksheetLink("sub/one", "main").href, "/main/sub/one");
+  // Laplinknél a `/open` cím: a szerver dönti el, mappa vagy lap a cél (docs/url-plan.md).
+  assert.deepEqual(worksheetLink("../közös", "main/lab"), {kind: "worksheet", href: "/open?path=main/k%C3%B6z%C3%B6s", path: "main/k%C3%B6z%C3%B6s"});
+  assert.equal(worksheetLink("/..", "main/lab").href, "/open?path=main");
+  assert.equal(worksheetLink("sub/one", "main").href, "/open?path=main/sub/one");
   assert.equal(worksheetLink("https://example.org", "main").kind, "website");
   assert.equal(worksheetLink("javascript:alert(1)", "main"), null);
 });

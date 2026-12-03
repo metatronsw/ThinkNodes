@@ -1,6 +1,6 @@
 // Üresjárati CPU valódi Chrome-ban, változatonként (Public/bench-idle.js; ?bench=…&hold=1), vagy tetszőleges címekre.
 // Használat: node Tests/Perf/chrome-idle.mjs LAP [másodperc] [változat,...] [&query]   |   node … --url URL [URL ...]
-import {launch, measure, sleep, isMain, BASE} from "./chrome.mjs";
+import {launch, measure, sleep, isMain, BASE, editorURL} from "./chrome.mjs";
 
 const DEFAULT = "alap,smil_szunet,mind_szunet,mind_aurora,aurora_torol,css_csere,racs_torol,vaszon_none";
 
@@ -12,7 +12,7 @@ export async function run(sheet = "LiquidGlass", seconds = 8, list = DEFAULT, qu
   try {
     log("Chrome", "| lap:", sheet, "|", seconds, "mp / változat");
     for (const name of list.split(",")) {
-      await chrome.open(BASE + "/edit/" + encodeURIComponent(sheet) + "?bench=" + name + "&list=" + name + "&hold=1" + query);
+      await chrome.open(editorURL(sheet, "?bench=" + name + "&list=" + name + "&hold=1" + query));
       // A localStorage-kapcsolós változatok (animaciok_ki, hatter_ki) a dobozok megjelenése után egyszer újratöltik a lapot:
       // a mérés csak a második betöltés lecsengése után indulhat.
       await sleep(/_ki$/.test(name) ? 9000 : 4000);

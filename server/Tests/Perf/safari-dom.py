@@ -73,7 +73,7 @@ def alive(s, where):
 def probe(s, sheet):
     """Egy lap bejárása egy rajzolóval; az eredmény a két rajzoló összevetéséhez."""
     out = {}
-    s.open(BASE + "/edit/" + sheet, "{}")
+    s.open(BASE + "/open?path=" + sheet, "{}")
     s.js(PARITY + "; return 1")
     out["frames"] = s.wait(FRAMES_SAFE)
     for _ in range(2):   # takart ablak: még kétszer előtérbe hozzuk

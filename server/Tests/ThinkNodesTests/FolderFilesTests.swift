@@ -38,13 +38,13 @@ import VaporTesting
         #expect(image.headers.first(name: "X-Content-Type-Options") == "nosniff")
         #expect(image.headers.first(name: "Content-Security-Policy")?.hasPrefix("sandbox") == true)
         #expect(Data(image.body.readableBytesView) == Data([0x89, 0x50, 0x4E, 0x47]))
-        // A HTML szövegként jön, soha nem fut; az ismeretlen típus letöltés; `?download` mindig letöltés.
+        // A HTML szövegként jön, soha nem fut; az ismeretlen típus letöltés; `?dl` mindig letöltés.
         let html = try await get(browser, "/proj/al/oldal.html")
         #expect(html.headers.first(name: .contentType) == "text/plain; charset=utf-8")
         let binary = try await get(browser, "/proj/al/adat.bin")
         #expect(binary.headers.first(name: .contentType) == "application/octet-stream")
         #expect(binary.headers.first(name: .contentDisposition)?.hasPrefix("attachment") == true)
-        let forced = try await get(browser, "/proj/al/k%C3%A9p.png?download")
+        let forced = try await get(browser, "/proj/al/k%C3%A9p.png?dl")
         #expect(forced.headers.first(name: .contentDisposition)?.hasPrefix("attachment") == true)
         // Rejtett fájl, beállításfájl, lapfájl és kifelé mutató út nem szolgálható ki.
         for path in ["/proj/al/.rejtett", "/proj/al/.settings.json", "/proj/al/al.thnode", "/proj/al/..%2F..%2F.settings.json", "/proj/al/nincs.txt"] {
@@ -52,8 +52,8 @@ import VaporTesting
             // A kifelé mutató utat már a Vapor elutasítja (403), a többit az útvonal (404).
             #expect([.notFound, .forbidden].contains(status), "\(path): \(status)")
         }
-        // A mappa címe a mappa oldaltérképe, a fájlja a letölthető fájlok között.
-        let sheet = try await get(browser, "/proj/al")
+        // A mappa oldaltérképe (`?map`): a fájlja a letölthető fájlok között.
+        let sheet = try await get(browser, "/proj/al/?map")
         #expect(sheet.status == .ok && sheet.body.string.contains("id=\"sitemap\""))
         #expect(sheet.body.string.contains("href=\"/proj/al/oldal.html\""))
     }
@@ -81,40 +81,40 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        // Lap nélküli mappa: a címe az oldaltérkép (az almappa a fában, a fájl a letölthető fájlok között); `?list`: a mappalista.
+        // Lap nélküli mappa: a címe (kérdés nélkül is) az oldaltérkép; az almappa a fában, a fájl a letölthető fájlok között.
         let plain = try await get(browser, "/proj/fajlok")
         #expect(plain.status == .ok)
         #expect(plain.body.string.contains("id=\"sitemap\"") && plain.body.string.contains("jegyzet.txt"))
-        #expect(plain.body.string.contains("href=\"/proj/fajlok/belso\""))
+        #expect(plain.body.string.contains("href=\"/proj/fajlok/belso/?map\""))
         #expect(plain.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\""))
-        // A régi mappalista (`?list`) megszűnt: a mappa oldaltérképének Fájlok szekciójára irányít.
-        let plainList = try await get(browser, "/proj/fajlok?list")
-        #expect(plainList.headers.first(name: .location) == "/proj/fajlok#sitemap-tree")
-        let listed = try await get(browser, "/proj/Masik?list")
-        #expect(listed.headers.first(name: .location) == "/proj#sitemap-tree")
-        let viewer = try await get(browser, "/proj")
+        // A régi címek megszűntek, átirányítás nélkül (docs/url-plan.md): a lapnév az útvonalban és az `/edit/` 404.
+        #expect(try await get(browser, "/proj/Masik?list").status == .notFound)
+        #expect(try await get(browser, "/edit/proj/Masik").status == .notFound)
+        let viewer = try await get(browser, "/proj/?map")
         #expect(viewer.body.string.contains("id=\"sitemap\"") && !viewer.body.string.contains("?list"))
         // A főlap jele ⦿ (a többi lapé •), felirat nélkül.
         #expect(viewer.body.string.contains("⦿") && !viewer.body.string.contains("(főlap)"))
         // A fa: a mappa lapjai kártyán (a lap címe a szerkesztőt nyitja), az almappa a saját oldaltérképére mutat, a más
         // mappában lévő fájl mellett az útvonala áll.
         // Minden lap kártyája a lap címére (szerkesztő) visz; a nagy megtekintő vászon megszűnt (2026-12-03).
-        #expect(viewer.body.string.contains("data-path=\"proj/Masik\"") && viewer.body.string.contains("href=\"/proj/Masik\""))
-        #expect(viewer.body.string.contains("data-path=\"proj/proj\"") && viewer.body.string.contains("href=\"/proj/proj\""))
-        #expect(viewer.body.string.contains("href=\"/proj/al/al\""))
+        #expect(viewer.body.string.contains("data-path=\"proj/Masik\"") && viewer.body.string.contains("href=\"/proj/?page=Masik\""))
+        #expect(viewer.body.string.contains("data-path=\"proj/proj\"") && viewer.body.string.contains("href=\"/proj/\""))
+        #expect(viewer.body.string.contains("href=\"/proj/al/\""))
         #expect(!viewer.body.string.contains("/view-frame/") && !viewer.body.string.contains("sitemap-view") && !viewer.body.string.contains("?sheet="))
-        #expect(viewer.body.string.contains("<summary><a href=\"/proj/al\">"))
-        // A projekt összes fájlja külön oldalon (`/proj/files`, a Files gomb): mappánként, egymás alatt; az oldaltérképen a fájlok
+        #expect(viewer.body.string.contains("<summary><a href=\"/proj/al/?map\">"))
+        // A projekt összes fájlja külön oldalon (`/proj/?file`, a Files gomb): mappánként, egymás alatt; az oldaltérképen a fájlok
         // a mappájuk alatt (a fában a lapok után).
-        #expect(viewer.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\"") && viewer.body.string.contains("href=\"/proj/files?from="))
-        let filesPage = try await get(browser, "/proj/files").body.string
-        #expect(filesPage.contains("href=\"/proj/fajlok/jegyzet.txt\"") && filesPage.contains("<a href=\"/proj/fajlok\">"))
+        #expect(viewer.body.string.contains("href=\"/proj/fajlok/jegyzet.txt\"") && viewer.body.string.contains("href=\"/proj/?file&amp;from="))
+        let filesPage = try await get(browser, "/proj/?file").body.string
+        #expect(filesPage.contains("href=\"/proj/fajlok/jegyzet.txt\"") && filesPage.contains("<a href=\"/proj/fajlok/?map\">"))
         #expect(filesPage.contains("class=\"site-header\""))
-        // A lap kifejezett címe a szerkesztőt nyitja; a megszűnt megtekintő címe (`?viewer=…`) is oda irányít, a kapcsoló nélkül.
-        let direct = try await get(browser, "/proj/Masik")
-        #expect(direct.status == .seeOther && direct.headers.first(name: .location) == "/edit/proj/Masik")
-        let legacy = try await get(browser, "/proj/Masik?viewer=static")
-        #expect(legacy.headers.first(name: .location) == "/edit/proj/Masik")
+        // A lap címe (`?page=`) a szerkesztőt nyitja; a `/open` cím a lap útvonalából ide irányít.
+        let direct = try await get(browser, "/proj/?page=Masik")
+        #expect(direct.status == .ok && direct.body.string.contains("id=\"editor\"") && direct.body.string.contains("data-path=\"proj/Masik\""))
+        let opened = try await get(browser, "/open?path=proj/Masik")
+        #expect(opened.status == .seeOther && opened.headers.first(name: .location) == "/proj/?page=Masik")
+        let openedFolder = try await get(browser, "/open?path=proj/al")
+        #expect(openedFolder.headers.first(name: .location) == "/proj/al/")
         // A lap képe változatlan lapnál 304.
         let picture = try await get(browser, "/api/preview/proj/Masik")
         let tag = try #require(picture.headers.first(name: .eTag))
@@ -285,18 +285,14 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        // A megszűnt megtekintő címe (`?viewer=live`) a lap szerkesztőjébe visz, a kapcsoló nélkül.
-        let viewer = try await browser.sendRequest(.GET, "/proj/proj?viewer=live")
-        #expect(viewer.status == .seeOther && viewer.headers.first(name: .location) == "/edit/proj/proj")
-        // A megszűnt megjegyzésoldal (`?note=`) címe a lap szerkesztőjébe visz.
-        let note = try await browser.sendRequest(.GET, "/proj/proj?note=x")
-        #expect(note.status == .seeOther && note.headers.first(name: .location)?.hasPrefix("/edit/proj/proj") == true)
-        let editorRedirect = try await browser.sendRequest(.GET, "/edit/proj")
-        #expect(editorRedirect.headers.first(name: .location) == "/edit/proj/proj")
-        let page = try await get(browser, "/edit/proj")
+        // A megszűnt címek (`?viewer=`, a lapnév az útvonalban, `/edit/`) nem irányítanak át (docs/url-plan.md).
+        #expect(try await browser.sendRequest(.GET, "/proj/proj?viewer=live").status == .notFound)
+        #expect(try await browser.sendRequest(.GET, "/edit/proj").status == .notFound)
+        // A mappa címe kérdés nélkül a főlap szerkesztője; a lap kifejezett útvonala a lapé.
+        let page = try await get(browser, "/proj/")
         #expect(page.body.string.contains("data-path=\"proj/proj\""))
         // JavaScript nélkül a szerkesztő a mappa oldaltérképére ugrik (`<noscript>` + meta refresh a fejben).
-        #expect(page.body.string.contains(#"<noscript><meta http-equiv="refresh" content="0; url=/proj"></noscript>"#))
+        #expect(page.body.string.contains(#"<noscript><meta http-equiv="refresh" content="0; url=/proj/?map"></noscript>"#))
         let session = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
 
         // A régi főlap szerkesztője betöltötte a lapot, közben a Masik lett a főlap.
@@ -342,9 +338,9 @@ import VaporTesting
     let folder = try store.createNamed(.folder, in: ["uj_projekt"], name: "Heti terv", user: owner)
     #expect(folder.parts == ["uj_projekt", "heti_terv-3"] && folder.sheet == "heti_terv-3")
     #expect(store.folderTitles(["uj_projekt", "heti_terv-3"]) == ["Új Projekt", "Heti terv"])
-    // Foglalt cím (pl. `admin`, a projekt alatt `log`) is sorszámot kap; használható betű nélkül hiba.
+    // Foglalt cím (pl. `admin`) is sorszámot kap; a `log` szabad név (a Log címe `?log`); használható betű nélkül hiba.
     #expect(try store.createNamed(.project, in: [], name: "Admin", user: owner).parts == ["admin-2"])
-    #expect(try store.createNamed(.folder, in: ["uj_projekt"], name: "Log", user: owner).parts == ["uj_projekt", "log-2"])
+    #expect(try store.createNamed(.folder, in: ["uj_projekt"], name: "Log", user: owner).parts == ["uj_projekt", "log"])
     #expect(throws: Abort.self) { try store.createNamed(.sheet, in: ["uj_projekt"], name: "  !!  ", user: owner) }
     // Ellenőrzés a jóváhagyás előtt: létrehozásnál a sorszámos alak, átnevezésnél a foglalt név hiba.
     #expect(try store.checkName(.sheet, in: ["uj_projekt"], name: "Heti terv", current: nil, user: owner) == ("heti_terv-4", true, "Már van ilyen nevű; sorszámot kap: heti_terv-4"))
@@ -372,13 +368,13 @@ import VaporTesting
         // Főoldal: fix kép; a publikus projekt oldaltérképe: a fő munkalap képe; a zárté: nincs közösségi előnézet.
         let home = try await get(browser, "/", headers: ["Host": "think.test"])
         #expect(home.body.string.contains(#"<meta property="og:image" content="http://think.test/social.png">"#))
-        let publicMap = try await get(browser, "/nyilt", headers: ["Host": "think.test"])
+        let publicMap = try await get(browser, "/nyilt/?map", headers: ["Host": "think.test"])
         if SocialImage.available {
             #expect(publicMap.body.string.contains(#"<meta property="og:image" content="http://think.test/api/social/nyilt/nyilt?v="#))
             let image = try await get(browser, "/api/social/nyilt/nyilt")
             #expect(image.status == .ok && image.headers.contentType?.description == "image/png")
         }
-        let closedMap = try await get(browser, "/zart", headers: ["Host": "think.test", "Cookie": ""])
+        let closedMap = try await get(browser, "/zart/?map", headers: ["Host": "think.test", "Cookie": ""])
         #expect(!closedMap.body.string.contains("og:image"))
         // A zárt projekt képe a kérő fiókjától függetlenül nem adható ki (a közösségi oldalak belépés nélkül kérik).
         #expect(try await get(browser, "/api/social/zart/zart").status == .notFound)
@@ -421,12 +417,13 @@ import VaporTesting
     #expect(migrated.nodes.first { $0.id == "rel" }?.link?.target == "masodik")
     // Ismételhető: már nincs mit átnevezni.
     #expect(try store.migrateNamesToASCII().isEmpty)
-    // A régi cím az újra irányít.
-    #expect(store.migratedAddress(["RégiProjekt", "Dokumentáció"]) == ["regiprojekt", "dokumentacio"])
+    // A régi cím nem irányít át (a régi címfeloldások megszűntek: docs/url-plan.md); az új cím él.
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        let old = try await get(browser, "/R%C3%A9giProjekt/Dokument%C3%A1ci%C3%B3")
-        #expect(old.status == .seeOther && old.headers.first(name: .location) == "/regiprojekt/dokumentacio")
+        let old = try await get(browser, "/R%C3%A9giProjekt/Dokument%C3%A1ci%C3%B3/")
+        #expect(old.status == .notFound)
+        let new = try await get(browser, "/regiprojekt/dokumentacio/?map")
+        #expect(new.status == .seeOther && new.headers.first(name: .location) == "/login?next=" + encodeQuery("/regiprojekt/dokumentacio/?map"))
     }
 }
 
@@ -447,7 +444,7 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "admin", password: password, path: project.url)
-        let page = try await get(browser, "/proj", headers: ["Cookie": session.cookie])
+        let page = try await get(browser, "/proj/?map", headers: ["Cookie": session.cookie])
         let html = page.body.string
         #expect(html.contains("upload-open") && html.contains("action=\"/api/upload-form/proj\"") && html.contains("action=\"/api/folder-form/proj\"") && html.contains("Kezelés · jegyzet.txt"))
         // A fájlok a vászon alatt, a lapok után (a mappa fájljai), a terület ráejtési célpont; külön Fájlok szekció nincs.
@@ -462,23 +459,23 @@ import VaporTesting
         }
         // Átnevezés, publikus jog, lomtár – mindegyik után vissza az oldaltérkép Fájlok szekciójához.
         let renamed = try await act("rename-file", "jegyzet.txt", "uj.txt")
-        #expect(renamed.status == .seeOther && renamed.headers.first(name: .location) == "/proj#sitemap-tree")
+        #expect(renamed.status == .seeOther && renamed.headers.first(name: .location) == "/proj/?map#sitemap-tree")
         #expect(try names() == ["uj.txt"])
         _ = try await act("public-file", "uj.txt", "true")
         #expect(try store.folderListing(project, user: admin, unlocks: []).files.first?.publicAccess == true)
         // Hibás név: a szekció hibával tér vissza, a fájl változatlan.
         let invalid = try await act("rename-file", "uj.txt", "../x")
-        #expect(invalid.headers.first(name: .location) == "/proj?files=invalid#sitemap-tree")
+        #expect(invalid.headers.first(name: .location) == "/proj/?map&err=file-invalid#sitemap-tree")
         #expect(try names() == ["uj.txt"])
         // A hiba oka az oldalon: rögzített szöveg a kód szerint; ismeretlen kódnál az általános üzenet (a címbe írt szöveg
         // nem kerül az oldalra).
-        let reason = try await get(browser, "/proj?files=invalid", headers: ["Cookie": session.cookie]).body.string
+        let reason = try await get(browser, "/proj/?map&err=file-invalid", headers: ["Cookie": session.cookie]).body.string
         #expect(reason.contains("a név nem használható"))
         let changed = try await act("rename-file", "uj.txt", "uj.pdf")
-        #expect(changed.headers.first(name: .location) == "/proj?files=extension#sitemap-tree")
+        #expect(changed.headers.first(name: .location) == "/proj/?map&err=file-extension#sitemap-tree")
         let missing = try await act("trash-file", "nincs-ilyen.txt")
-        #expect(missing.headers.first(name: .location) == "/proj?files=missing#sitemap-tree")
-        let forged = try await get(browser, "/proj?files=%3Cb%3Ehamis%3C/b%3E", headers: ["Cookie": session.cookie]).body.string
+        #expect(missing.headers.first(name: .location) == "/proj/?map&err=file-missing#sitemap-tree")
+        let forged = try await get(browser, "/proj/?map&err=file-%3Cb%3Ehamis%3C/b%3E", headers: ["Cookie": session.cookie]).body.string
         #expect(forged.contains("A fájlművelet nem sikerült (pl.") && !forged.contains("hamis"))
         _ = try await act("trash-file", "uj.txt")
         #expect(try names().isEmpty)
@@ -488,19 +485,13 @@ import VaporTesting
         let uploaded = try await browser.sendRequest(.POST, "/api/upload-form/proj", headers: ["Cookie": session.cookie]) { request in
             try request.content.encode(Upload(files: [File(data: "első", filename: "a.txt"), File(data: "második", filename: "b.txt")], page: "proj", csrf: csrf), as: .formData)
         }
-        #expect(uploaded.status == .seeOther && uploaded.headers.first(name: .location) == "/proj#sitemap-tree")
+        #expect(uploaded.status == .seeOther && uploaded.headers.first(name: .location) == "/proj/?map#sitemap-tree")
         #expect(try names() == ["a.txt", "b.txt"])
         // Foglalt név feltöltésnél: az ok a címben.
         let taken = try await browser.sendRequest(.POST, "/api/upload-form/proj", headers: ["Cookie": session.cookie]) { request in
             try request.content.encode(Upload(files: [File(data: "újra", filename: "a.txt")], page: "proj", csrf: csrf), as: .formData)
         }
-        #expect(taken.headers.first(name: .location) == "/proj?files=taken#sitemap-tree")
-
-        // A régi lapoldalak (statikus és élő megtekintő) a szerkesztőre irányítanak.
-        for mode in ["static", "live"] {
-            let legacy = try await get(browser, "/proj/proj?viewer=\(mode)", headers: ["Cookie": session.cookie])
-            #expect(legacy.headers.first(name: .location) == "/edit/proj/proj")
-        }
+        #expect(taken.headers.first(name: .location) == "/proj/?map&err=file-taken#sitemap-tree")
     }
 }
 
@@ -523,43 +514,43 @@ import VaporTesting
         #expect(head.status == .ok && head.body.readableBytes == 0)
         let home = try await get(browser, "/", headers: ["Cookie": session.cookie]).body.string
         #expect(home.contains("action=\"/api/create-form\"") && home.contains("import-package\" hidden"))
-        let csrf = try attribute("data-csrf=\"", in: try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string)
+        let csrf = try attribute("data-csrf=\"", in: try await get(browser, "/proj/?map", headers: ["Cookie": session.cookie]).body.string)
         struct Create: Content { let kind: String; let name: String; let back: String; let csrf: String }
         func post<T: Content>(_ url: String, _ form: T) async throws -> TestingHTTPResponse {
             try await browser.sendRequest(.POST, url, headers: ["Cookie": session.cookie]) { try $0.content.encode(form, as: .urlEncodedForm) }
         }
         // Új projekt és új munkalap: utána a szerkesztő; üres névnél vissza hibával.
         let project = try await post("/api/create-form", Create(kind: "project", name: "Űrlapos projekt", back: "/", csrf: csrf))
-        #expect(project.headers.first(name: .location) == "/edit/urlapos_projekt/urlapos_projekt")
-        let sheet = try await post("/api/create-form/proj", Create(kind: "sheet", name: "Második lap", back: "/proj", csrf: csrf))
-        #expect(sheet.headers.first(name: .location) == "/edit/proj/masodik_lap")
-        let empty = try await post("/api/create-form/proj", Create(kind: "sheet", name: "!!!", back: "/proj", csrf: csrf))
-        #expect(empty.headers.first(name: .location) == "/proj?create=error")
+        #expect(project.headers.first(name: .location) == "/urlapos_projekt/")
+        let sheet = try await post("/api/create-form/proj", Create(kind: "sheet", name: "Második lap", back: "/proj/?map", csrf: csrf))
+        #expect(sheet.headers.first(name: .location) == "/proj/?page=masodik_lap")
+        let empty = try await post("/api/create-form/proj", Create(kind: "sheet", name: "!!!", back: "/proj/?map", csrf: csrf))
+        #expect(empty.headers.first(name: .location) == "/proj/?map&err=new")
         // A lap tulajdonságai (űrlapok) a megtekintővel együtt lekerültek az oldaltérképről (2026-12-03); az API marad.
 
         // A lap műveletei: átnevezés, főlap, lomtárba – mindegyik után vissza az oldaltérképre.
         struct SheetAction: Content { let action: String; let value: String?; let page: String; let csrf: String }
         let renamed = try await post("/api/sheet-form/proj/masodik_lap", SheetAction(action: "rename", value: "Harmadik", page: "proj", csrf: csrf))
-        #expect(renamed.headers.first(name: .location)?.hasPrefix("/proj?sheet=harmadik") == true)
+        #expect(renamed.headers.first(name: .location) == "/proj/?map&page=harmadik")
         _ = try await post("/api/sheet-form/proj/harmadik", SheetAction(action: "main", value: nil, page: "proj", csrf: csrf))
         #expect(try store.sheetPath(["proj"]).sheet == "harmadik")
         let deleted = try await post("/api/sheet-form/proj/harmadik", SheetAction(action: "delete", value: nil, page: "proj", csrf: csrf))
-        #expect(deleted.headers.first(name: .location) == "/proj")
+        #expect(deleted.headers.first(name: .location) == "/proj/?map")
         #expect(try store.sheetPath(["proj"]).sheet == "proj")
 
         // Rejtés és zárolás: a rejtett lap a kezelőnek továbbra is látszik (jelölve), így vissza tudja kapcsolni.
-        _ = try await post("/api/create-form/proj", Create(kind: "sheet", name: "Negyedik", back: "/proj", csrf: csrf))
+        _ = try await post("/api/create-form/proj", Create(kind: "sheet", name: "Negyedik", back: "/proj/?map", csrf: csrf))
         _ = try await post("/api/sheet-form/proj/negyedik", SheetAction(action: "hide", value: nil, page: "proj", csrf: csrf))
-        let hidden = try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string
+        let hidden = try await get(browser, "/proj/?map", headers: ["Cookie": session.cookie]).body.string
         #expect(hidden.contains("· rejtett") && hidden.contains("data-path=\"proj/negyedik\""))
-        #expect(!(try await get(browser, "/proj").body.string.contains("data-path=\"proj/negyedik\"")))
+        #expect(!(try await get(browser, "/proj/?map").body.string.contains("data-path=\"proj/negyedik\"")))
         _ = try await post("/api/sheet-form/proj/negyedik", SheetAction(action: "freeze", value: nil, page: "proj", csrf: csrf))
-        let frozen = try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string
+        let frozen = try await get(browser, "/proj/?map", headers: ["Cookie": session.cookie]).body.string
         #expect(frozen.contains(#"data-path="proj/negyedik" data-title="Negyedik"  data-pinned="false" data-hidden="true" data-frozen="true""#))
 
         // Almappa: átnevezés és lomtárba a szülőmappa űrlapjával.
-        _ = try await post("/api/create-form/proj", Create(kind: "folder", name: "Al", back: "/proj", csrf: csrf))
-        #expect(try await get(browser, "/proj", headers: ["Cookie": session.cookie]).body.string.contains("A mappa műveletei · Al"))
+        _ = try await post("/api/create-form/proj", Create(kind: "folder", name: "Al", back: "/proj/?map", csrf: csrf))
+        #expect(try await get(browser, "/proj/?map", headers: ["Cookie": session.cookie]).body.string.contains("A mappa műveletei · Al"))
         struct FolderAction: Content { let action: String; let name: String; let value: String?; let page: String; let csrf: String }
         _ = try await post("/api/folder-form/proj", FolderAction(action: "rename-folder", name: "al", value: "Új al", page: "proj", csrf: csrf))
         #expect(store.locate(["proj", "uj_al"]) != nil && store.renamedAddress(["proj", "al"]) == ["proj", "uj_al"])
@@ -571,7 +562,7 @@ import VaporTesting
         let zip = try await post("/api/package/export-form/proj", Export(scope: "tree", external: "keep", password: "", again: "", csrf: csrf))
         #expect(zip.status == .ok && zip.headers.contentType == .zip && Array(zip.body.readableBytesView.prefix(2)) == [0x50, 0x4b])
         let short = try await post("/api/package/export-form/proj", Export(scope: "tree", external: "keep", password: "rovid", again: "rovid", csrf: csrf))
-        #expect(short.headers.first(name: .location)?.contains("package=error") == true)
+        #expect(short.headers.first(name: .location)?.contains("err=pack") == true)
     }
 }
 

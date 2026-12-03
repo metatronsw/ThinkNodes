@@ -17,7 +17,7 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
         try request.content.encode(Credentials(name: name, password: "titkos-jelszo", csrf: token), as: .urlEncodedForm)
     }
     let session = try cookie(signedIn)
-    let page = try await get(browser, "/\(project)/log", headers: ["Cookie": session])
+    let page = try await get(browser, "/\(project)/?log", headers: ["Cookie": session])
     return (session, try attribute("data-csrf=\"", in: page.body.string))
 }
 
@@ -46,7 +46,7 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
-        let readPaths = ["/titok/log", "/api/track/titok", "/api/track/titok/ticket/abc", "/api/track/titok/search?q=x", "/api/track/titok/tag/ui"]
+        let readPaths = ["/titok/?log", "/api/track/titok", "/api/track/titok/ticket/abc", "/api/track/titok/search?q=x", "/api/track/titok/tag/ui"]
 
         // Bejelentkezés nélkül a privát projekt Logja semmilyen formában nem olvasható.
         for path in readPaths {
@@ -106,15 +106,17 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
         let created = try await browser.sendRequest(.POST, "/api/track/titok", headers: good,
             body: ByteBuffer(string: #"{"action":"create","title":"\#(payload.replacingOccurrences(of: "\"", with: "\\\""))","text":"[x](javascript:alert(3))"}"#))
         #expect(created.status == .ok && created.headers.first(name: .contentType)?.hasPrefix("application/json") == true)
-        let page = try await get(browser, "/titok/log", headers: ["Cookie": member.cookie])
+        let page = try await get(browser, "/titok/?log", headers: ["Cookie": member.cookie])
         #expect(!page.body.string.contains("onerror") && !page.body.string.contains("alert("))
         #expect(page.headers.first(name: "Content-Security-Policy")?.contains("script-src 'self'") == true)
 
-        // „Vissza” cím: csak a projekt saját lapja; külső vagy trükkös cím helyett a projekt.
-        for from in ["https://gonosz.example/", "//gonosz.example", "javascript:alert(1)", "/masik", "/titok?x=1", "/titok#x"] {
-            let html = try await get(browser, "/titok/log?from=" + encodeQuery(from), headers: ["Cookie": member.cookie]).body.string
-            #expect(html.contains("data-back=\"/titok\""), "from: \(from)")
+        // „Vissza” cím: csak a projekt saját címe; külső vagy trükkös cím helyett a projekt oldaltérképe.
+        for from in ["https://gonosz.example/", "//gonosz.example", "javascript:alert(1)", "/masik/", "/titok?x=1", "/titok/#x", "/titok//x"] {
+            let html = try await get(browser, "/titok/?log&from=" + encodeQuery(from), headers: ["Cookie": member.cookie]).body.string
+            #expect(html.contains("data-back=\"/titok/?map\""), "from: \(from)")
         }
+        let back = try await get(browser, "/titok/?log&from=" + encodeQuery("/titok/al/?page=b"), headers: ["Cookie": member.cookie]).body.string
+        #expect(back.contains("data-back=\"/titok/al/?page=b\""))
     }
 }
 

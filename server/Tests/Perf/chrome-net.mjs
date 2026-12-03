@@ -1,8 +1,8 @@
 // Üresjárati hálózati forgalom a szerkesztőben (valódi Chrome, CDP Network): kérések és WebSocket-üzenetek 15 mp alatt.
-import {launch, sleep} from "./chrome.mjs";
+import {launch, sleep, editorURL} from "./chrome.mjs";
 const chrome = await launch();
 try {
-  await chrome.open("http://localhost:8888/edit/" + (process.argv[2] ?? "LiquidGlass"));
+  await chrome.open(editorURL(process.argv[2] ?? "LiquidGlass", "", "http://localhost:8888"));
   await sleep(4000);
   const counts = new Map(), add = key => counts.set(key, (counts.get(key) ?? 0) + 1);
   chrome.listeners.push(m => {

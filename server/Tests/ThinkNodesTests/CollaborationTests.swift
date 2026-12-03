@@ -102,7 +102,7 @@ import VaporTesting
         let csrf = try attribute("data-csrf=\"", in: first.body.string)
         let created = try await browser.sendRequest(.POST, "/api/subworksheet/proba", headers: ["Cookie": cookie, "X-CSRF-Token": csrf])
         #expect(created.status == .ok)
-        let page = try await get(browser, "/edit/proba", headers: ["Cookie": cookie])
+        let page = try await get(browser, "/proba/", headers: ["Cookie": cookie])
         #expect(page.status == .ok && page.body.string.contains("data-user=\"Tester1\""))
         #expect(page.body.string.contains("data-role=\"admin\""))
         #expect(try store.allUsers().isEmpty)
@@ -141,8 +141,8 @@ import VaporTesting
         let memberCookie = try cookie(memberLogin)
         let guestHome = try await get(browser, "/")
         let memberHome = try await get(browser, "/", headers: ["Cookie": memberCookie])
-        #expect(!guestHome.body.string.contains("href=\"/live-project\""))
-        #expect(!memberHome.body.string.contains("href=\"/live-project\""))
+        #expect(!guestHome.body.string.contains("href=\"/live-project/?map\""))
+        #expect(!memberHome.body.string.contains("href=\"/live-project/?map\""))
 
         let homeWatch = try watchURL(guestHome)
         async let homeEvent = get(browser, homeWatch)
@@ -156,11 +156,11 @@ import VaporTesting
         #expect(notice.status == .ok && !homeWatch.hasSuffix(notice.body.string))
         let freshGuest = try await get(browser, "/")
         let freshMember = try await get(browser, "/", headers: ["Cookie": memberCookie])
-        #expect(freshGuest.body.string.contains("href=\"/live-project\""))
-        #expect(freshMember.body.string.contains("href=\"/live-project\""))
+        #expect(freshGuest.body.string.contains("href=\"/live-project/?map\""))
+        #expect(freshMember.body.string.contains("href=\"/live-project/?map\""))
 
         // A mappa oldaltérképe az almappa lapjának mentésére ébred.
-        let projectPage = try await get(browser, "/" + project.folderURL)
+        let projectPage = try await get(browser, "/" + project.folderURL + "/?map")
         let projectWatch = try watchURL(projectPage)
         async let projectEvent = get(browser, projectWatch)
         var changed = try store.load(child, user: admin)
@@ -169,7 +169,7 @@ import VaporTesting
         let parentNotice = try await projectEvent
         #expect(parentNotice.status == .ok && !projectWatch.hasSuffix(parentNotice.body.string))
         // A mappa oldaltérképén a fa kártyája is az új címet mutatja.
-        #expect(try await get(browser, "/" + project.folderURL).body.string.contains("Élő előnézet"))
+        #expect(try await get(browser, "/" + project.folderURL + "/?map").body.string.contains("Élő előnézet"))
     }
 }
 
@@ -186,7 +186,7 @@ import VaporTesting
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
-        let page = try await get(browser, "/edit/" + folder.url)
+        let page = try await get(browser, "/" + folder.url + "/")
         #expect(page.status == .ok && page.body.string.contains("data-readonly=\"true\""))
         let session = (cookie: try cookie(page), csrf: try attribute("data-csrf=\"", in: page.body.string))
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf]
@@ -436,13 +436,12 @@ import VaporTesting
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         // Vendég: a szerkesztő megnyílik, csak olvashatóan.
-        let page = try await get(browser, "/edit/nyilt")
+        let page = try await get(browser, "/nyilt/")
         #expect(page.status == .ok)
         #expect(page.body.string.contains("data-readonly=\"true\""))
-        // A lap címe is a szerkesztőbe visz (nem az oldaltérképre).
-        let address = try await get(browser, "/nyilt/nyilt")
-        #expect(address.status == .seeOther || address.status == .found)
-        #expect(address.headers.first(name: .location)?.hasPrefix("/edit/nyilt") == true)
+        // A lap címe (`?page=`) is a szerkesztőbe visz (nem az oldaltérképre).
+        let address = try await get(browser, "/nyilt/?page=nyilt")
+        #expect(address.status == .ok && address.body.string.contains("data-readonly=\"true\""))
         // A csak olvasható szerkesztő megkapja az okot (a ráhúzott fájl elutasításának üzenetéhez).
         #expect(page.body.string.contains("data-readonly-reason=\"Belépés nélkül ezt a projektet csak olvashatod"))
         // A vendég mentése elutasítódik.
@@ -454,7 +453,7 @@ import VaporTesting
         }
         #expect(upload.status == .forbidden && upload.body.string.contains("Belépés nélkül ezt a projektet csak olvashatod"))
         // Az oldaltérkép is hordozza az okot (ráhúzásnál ezt látja); feltöltés gomb és feltöltési célpont nincs.
-        let map = try await get(browser, "/nyilt", headers: ["Cookie": guest.cookie])
+        let map = try await get(browser, "/nyilt/?map", headers: ["Cookie": guest.cookie])
         #expect(map.body.string.contains("data-upload-denied=\"Belépés nélkül") && !map.body.string.contains("upload-open") && !map.body.string.contains("data-upload=\"true\""))
         var changed = sheet
         changed.nodes[0].text = "Vendég írta"
@@ -462,11 +461,11 @@ import VaporTesting
         #expect(saved.status == .forbidden)
         #expect(try store.load(project, user: admin).nodes.first?.text == "Doboz")
         // Nem publikus projekt vendégként: belépés kell.
-        let closed = try await get(browser, "/edit/zart")
+        let closed = try await get(browser, "/zart/")
         #expect(closed.headers.first(name: .location)?.hasPrefix("/login") == true)
         // A tag szerkeszti.
         let member = try await login(browser, name: "member", password: password, path: project.url)
-        let memberPage = try await get(browser, "/edit/nyilt", headers: ["Cookie": member.cookie])
+        let memberPage = try await get(browser, "/nyilt/", headers: ["Cookie": member.cookie])
         #expect(memberPage.body.string.contains("data-readonly=\"false\""))
         #expect(try await save(browser, path: project.url, worksheet: changed, session: member).status == .ok)
     }

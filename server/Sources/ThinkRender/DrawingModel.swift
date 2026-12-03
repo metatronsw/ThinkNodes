@@ -785,13 +785,26 @@ package struct WorksheetPath: Sendable {
     package let url: String
 
     /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
-    private static let reserved = ["account", "admin", "api", "common", "edit", "export", "login", "logout", "health", "open", "vendor"]
-    /// A második szegmensként foglalt nevek: `log` – a projekt Logja (`/<projekt>/log`), `files` – a
-    /// projekt letölthető fájljai (`/<projekt>/files`).
-    private static let reservedChildren = ["log", "files"]
+    private static let reserved = ["account", "admin", "api", "common", "export", "login", "logout", "health", "open", "vendor"]
 
-    /// A mappa címe (a főlapé).
+    /// A mappa útvonala kódolt szegmensekkel, perjelek nélkül a két végén (`projekt/sub`); API-címekhez és azonosítónak.
     package var folderURL: String { parts.map(Self.encodeSegment).joined(separator: "/") }
+
+    // Oldalcímek (docs/url-plan.md): az útvonalban csak a mappa (perjellel a végén), a lapot a `?page=` jelöli. Query
+    // nélkül a szerkesztő jön be; `?map`: oldaltérkép, `?log`: a projekt naplója, `?file`: a projekt fájllistája.
+
+    /// A mappa címe: `/projekt/sub/` (a mappa főlapjának szerkesztője).
+    package var folderAddress: String { "/" + folderURL + "/" }
+    /// A lap `?page=` értéke: nil a főlapnál (és a feloldatlan főlapnál) – annak a címe a mappa címe.
+    package var pageValue: String? { isMain ? nil : sheet.map(Self.encodeSegment) }
+    /// A lap a szerkesztőben: `/projekt/sub/` (főlap) vagy `/projekt/sub/?page=lap`.
+    package var address: String { folderAddress + (pageValue.map { "?page=" + $0 } ?? "") }
+    /// A lap mappájának oldaltérképe, a lap kijelölve: `/projekt/sub/?map` vagy `/projekt/sub/?map&page=lap`.
+    package var mapAddress: String { folderAddress + "?map" + (pageValue.map { "&page=" + $0 } ?? "") }
+    /// A projekt naplója: `/projekt/?log`.
+    package var logAddress: String { "/" + Self.encodeSegment(parts[0]) + "/?log" }
+    /// A projekt fájllistája: `/projekt/?file`.
+    package var filesAddress: String { "/" + Self.encodeSegment(parts[0]) + "/?file" }
     /// A mappa főlapja (feloldatlanul).
     package var folderMain: WorksheetPath { sheet == nil ? self : (try? WorksheetPath(parts)) ?? self }
 
@@ -823,7 +836,6 @@ package struct WorksheetPath: Sendable {
     private static func check(_ segments: [String]) throws {
         guard let first = segments.first, segments.count <= 12,
               !reserved.contains(first.lowercased()),
-              segments.count < 2 || !reservedChildren.contains(segments[1].lowercased()),
               segments.allSatisfy(validSegment)
         else { throw RenderError(.notFound, reason: "Érvénytelen munkalapútvonal.") }
     }

@@ -2,7 +2,7 @@
 // első kattintható állapot (az utolsó hosszú feladat vége), átvitt adat és kérések száma; betöltve a memória
 // (JS-halom, a lap és a grafikus folyamat rezidens mérete) és a DOM elemszáma.
 // Használat: node Tests/Perf/chrome-load.mjs [LAP] [?query]
-import {launch, sleep, BASE, memory, isMain} from "./chrome.mjs";
+import {launch, sleep, BASE, memory, isMain, editorURL} from "./chrome.mjs";
 import {readFileSync} from "node:fs";
 
 // A dokumentum elején fut: a dobozok megjelenésének ideje és a hosszú (> 50 ms) főszál-feladatok.
@@ -23,7 +23,7 @@ export async function run(sheet = "p300", query = "") {
     await send("Network.enable");
     await send("Performance.enable");
     await send("Page.addScriptToEvaluateOnNewDocument", {source: PROBE});
-    const url = BASE + "/edit/" + sheet.split("/").map(encodeURIComponent).join("/") + query;
+    const url = editorURL(sheet, query);
     const out = {};
     for (const round of ["cold", "warm"]) {
       bytes = 0; requests = 0;

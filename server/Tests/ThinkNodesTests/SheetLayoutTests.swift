@@ -38,8 +38,8 @@ private func newSheet(_ store: WorksheetStore, _ folder: [String], _ name: Strin
     #expect(!other.isMain && other.name == "Másik" && other.url == "proj/al/M%C3%A1sik" && other.folderURL == "proj/al")
     #expect(other.folderMain.url == "proj/al" && other.folderMain.sheet == nil)
     #expect(try WorksheetPath(folder: ["proj", "al"], sheet: "Terv", main: true).url == "proj/al/Terv")
-    // A projekt gyökerében `log` nevű (nem fő)lap nem lehet (a Log címe), és a lapnév is csak érvényes szegmens.
-    #expect(throws: RenderError.self) { try WorksheetPath(folder: ["proj"], sheet: "log", main: false) }
+    // A `log` szabad lapnév (a Log címe `/<projekt>/?log`, docs/url-plan.md); a lapnév csak érvényes szegmens.
+    #expect((try? WorksheetPath(folder: ["proj"], sheet: "log", main: false)) != nil)
     #expect(throws: RenderError.self) { try WorksheetPath(folder: ["proj"], sheet: "a.b", main: false) }
     #expect(throws: RenderError.self) { try WorksheetPath(folder: Array(repeating: "m", count: 12), sheet: "lap", main: false) }
 }

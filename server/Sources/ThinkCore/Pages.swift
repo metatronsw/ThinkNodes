@@ -133,9 +133,9 @@ private func accountLink(_ user: User) -> String {
     return "<a class=\"\(headerButtonClass) account-link\" href=\"/account\" title=\"Fiókom: olvasatlan üzenetek, avatar, szín, jelszó\" aria-label=\"Fiókom · \(escaped(user.name))\">\(avatar)\(name)\(badge)</a>"
 }
 
-package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, showBack: Bool = true) -> String {
+package func siteHeader(path: String? = nil, project: String? = nil, user: User?, csrf: String?, actions: String = "", centerAction: String = "", canEdit: Bool = false, editing: Bool = false, showAdminLogout: Bool = false, back: String? = nil, up: String? = nil, labels: [String]? = nil, here: String? = nil, showBack: Bool = true, next: String? = nil) -> String {
     let parts = path?.split(separator: "/").map(String.init) ?? []
-    // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (a szerkesztőben is).
+    // Útvonal: mappánként egy gomb a mappa nevével; a gomb a mappa oldaltérképét nyitja (`/mappa/?map`, a szerkesztőben is).
     // Az aktuális mappa / lap az oldaltérképen nem link; más nézetben (szerkesztő, Log, régi
     // lapoldal) a `here` címre visz: a mappa oldaltérképére, mint a szerkesztő bezárás (X) gombja.
     let crumb = parts.indices.map { i in
@@ -151,7 +151,7 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
             }
             return separator + "<span class=\"\(headerButtonClass) crumb\" aria-current=\"page\" \(named)>\(label)</span>"
         }
-        return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped("/" + parts[...i].joined(separator: "/")))\">\(label)</a>"
+        return separator + "<a class=\"\(headerButtonClass) crumb\" \(named) href=\"\(escaped("/" + parts[...i].joined(separator: "/") + "/?map"))\">\(label)</a>"
     }.joined()
     // Szerkesztő: „Vissza” (az előző oldal a böngésző előzményeiből; a szerkesztő szkriptje kezeli, mentés után) és „Fel”
     // (`up`: a szülőmappa főlapja a szerkesztőben).
@@ -179,7 +179,9 @@ package func siteHeader(path: String? = nil, project: String? = nil, user: User?
             </form>
             """
     } else {
-        session = buttonLink("/login" + (path.map { "?next=/\($0)" } ?? ""), "Bejelentkezés", symbol: "login", classes: headerButtonClass)
+        // Belépés után vissza ide: `next` (az oldal címe), hiányában a `path` mappájának oldaltérképe.
+        let target = next ?? path.map { "/" + $0 + "/?map" }
+        session = buttonLink("/login" + (target.map { "?next=" + encodeQuery($0) } ?? ""), "Bejelentkezés", symbol: "login", classes: headerButtonClass)
     }
     // Minden oldalon a főoldal kék fejléce (azonos méret és elrendezés), csak a szerkesztőé más (a vászon fölött lebegő sor).
     let tag = editing ? "div" : "header"

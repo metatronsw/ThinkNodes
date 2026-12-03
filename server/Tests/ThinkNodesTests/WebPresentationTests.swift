@@ -113,7 +113,7 @@ import VaporTesting
         let linkedFolder = try await get(browser, "/demoproject/link.web/index.html")
         #expect(linkedFolder.status == .notFound || linkedFolder.status == .forbidden)
         // A `web` nevű mappa lapja (a .web oldalak címe `név.web/`, így a `web` szó nem foglalt).
-        #expect(try await get(browser, "/demoproject/web/ordinary").status == .ok)
+        #expect(try await get(browser, "/demoproject/web/ordinary/").status == .ok)
         // Egyszerűsített jogok: a mappák és a .web oldalak saját korlátozásai (szerkesztők, jelszó) nem számítanak;
         // a publikusnak jelölt .web bárkinek elérhető.
         let publicNested = try await get(browser, "/demoproject/anyagok/nested.web/")

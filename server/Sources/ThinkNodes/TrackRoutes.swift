@@ -3,7 +3,7 @@ import ThinkCore
 import ThinkTrack
 import Vapor
 
-/// A napló (ThinkTrack) szerveroldali illesztése: oldal (`/<projekt>/log`), API (`/api/track/<projekt>…`) és élő
+/// A napló (ThinkTrack) szerveroldali illesztése: oldal (`/<projekt>/?log`), API (`/api/track/<projekt>…`) és élő
 /// értesítés (`/api/track-live` WebSocket). A jogokat a munkalap-tároló adja (WorksheetStore.trackAccess); a napló
 /// adatai a projekt mappájában, a `.log/` alatt vannak.
 ///
@@ -19,7 +19,7 @@ struct TrackRowContext: Sendable {
     var people: [String: Person]
     var groups: [TrackGroup]
     var me: String?
-    /// A sor linkje: `linkBase + "#<sorszám>"` (a Log oldalán üres: az oldalon belüli ugrás; máshol `/<projekt>/log`).
+    /// A sor linkje: `linkBase + "#<sorszám>"` (a Log oldalán üres: az oldalon belüli ugrás; máshol `/<projekt>/?log`).
     var linkBase = ""
     var today = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
     var now = Date()
@@ -260,6 +260,23 @@ final class TrackLive: @unchecked Sendable {
         socket.send(String(decoding: data, as: UTF8.self))
     }
 
+    /// A projekt Logja: `/<projekt>/?log` (almappa címén is a projekté; docs/url-plan.md).
+    func logPage(_ req: Request, project raw: String, identity: SessionInfo) async throws -> Response {
+        let store = self.store
+        let access = try await req.application.threadPool.runIfActive {
+            try store.trackAccess(raw, user: identity.user, unlocks: identity.unlocks)
+        }
+        let project = access.project.key
+        let back = Self.returnAddress(req.query[String.self, at: "from"], project: project)
+        return htmlPage(title: "Log · \(project)", body: """
+            \(siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: store.folderTitles([project]), here: "/" + WorksheetPath.encodeSegment(project) + "/?map", next: "/" + WorksheetPath.encodeSegment(project) + "/?log"))
+            <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
+              <noscript>A naplóhoz JavaScript szükséges.</noscript>
+            </main>
+            <script type="module" src="/log.js?v=23"></script>
+            """)
+    }
+
     // MARK: Útvonalak
 
     func register(_ app: RoutesBuilder) {
@@ -283,21 +300,6 @@ final class TrackLive: @unchecked Sendable {
                                               "X-Content-Type-Options": "nosniff"])
             response.body = .init(data: try encoder.encode(value))
             return response
-        }
-
-        // A projekt Logja: `/<projekt>/log`. A paraméter neve a `/<projekt>/files` útvonaléval egyezik (Server.swift), mert
-        // egy szinten csak egy paraméter-ág lehet; a `log` allapnév foglalt (WorksheetPath), így munkalappal nem ütközik.
-        app.get(":web-parent-0", "log") { req async throws -> Response in
-            let (access, identity) = try await access(req, parameter: "web-parent-0")
-            let project = access.project.key
-            let back = Self.returnAddress(req.query[String.self, at: "from"], project: project)
-            return htmlPage(title: "Log · \(project)", body: """
-                \(siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: store.folderTitles([project]), here: "/" + WorksheetPath.encodeSegment(project)))
-                <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
-                  <noscript>A naplóhoz JavaScript szükséges.</noscript>
-                </main>
-                <script type="module" src="/log.js?v=22"></script>
-                """)
         }
 
         typealias Person = TrackRowContext.Person
@@ -463,11 +465,11 @@ final class TrackLive: @unchecked Sendable {
     /// helyi cím; egyébként a projekt megtekintője.
     static func returnAddress(_ from: String?, project: String) -> String {
         let encoded = project.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? project
-        let fallback = "/" + encoded
-        guard let from, !from.contains("//"), !from.contains(":"), !from.contains("\\"), !from.contains("?"), !from.contains("#") else { return fallback }
-        let owned = [project, encoded].contains { name in
-            ["/", "/edit/"].contains { prefix in from == prefix + name || from.hasPrefix(prefix + name + "/") }
-        }
+        let fallback = "/" + encoded + "/?map"
+        // A projekt egy oldala (mappa, lap, oldaltérkép; a query megmarad: `?map&page=…`), más cím nem.
+        guard let from, !from.contains("//"), !from.contains(":"), !from.contains("\\"), !from.contains("#"),
+              !from.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || $0 == " " }) else { return fallback }
+        let owned = [project, encoded].contains { name in from.hasPrefix("/" + name + "/") }
         // A Fiókom oldal (olvasatlan üzenetek) is visszavárja a Logból.
         return owned || from == "/account" ? from : fallback
     }

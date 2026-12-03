@@ -2,7 +2,7 @@ import {logCounts, watchLogProject} from "./log-badge.js?v=4";
 import {sourceEditor} from "./source-editor.js";
 import {attachSuggestions} from "./mention-suggest.js";
 
-// Log oldal (/<projekt>/log): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
+// Log oldal (/<projekt>/?log): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
 // változáskor csak a különbség (`?since=`); a változásról a log-badge.js WebSocketje szól, időzítő nincs.
 // Útvonalak a címsor `#` része után: üres = lista, `12` = a 12-es ticket, `new` = új bejegyzés, `tag/x` = címke, `groups`.
 const main = document.querySelector("#track");
@@ -109,8 +109,9 @@ const sheetHref = link => {
   const params = new URLSearchParams();
   if (link.node) params.set("node", link.node);
   else if (link.x != null && link.y != null) { params.set("x", link.x); params.set("y", link.y); if (link.zoom) params.set("k", link.zoom); }
-  const search = params.toString();
-  return "/edit/" + parts + (search ? "?" + search : "");
+  // A cél mappa vagy lap: a `/open` cím dönti el (server/docs/url-plan.md); a nézet kulcsai (`node`, `x`, `y`, `k`) mennek tovább.
+  params.set("path", parts);
+  return "/open?" + params.toString().replaceAll("%2F", "/");
 };
 const myGroups = () => new Set(data.groups.filter(group => group.members.includes(data.me)).map(group => group.name));
 function isDirect(ticket) {

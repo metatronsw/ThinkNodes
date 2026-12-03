@@ -28,11 +28,8 @@ func login(_ browser: some TestingApplicationTester, name: String, password: Str
     #expect(signedIn.status == .seeOther)
     let signedInCookie = try cookie(signedIn)
     #expect(sessionCookie != signedInCookie)
-    // A szerkesztő a lap kifejezett címére irányít (`mappa/lapnév`), ha mappacímmel nyitják.
-    var editor = try await browser.sendRequest(.GET, "/edit/\(path)", headers: ["Cookie": signedInCookie])
-    if editor.status == .seeOther, let location = editor.headers.first(name: .location) {
-        editor = try await browser.sendRequest(.GET, location, headers: ["Cookie": signedInCookie])
-    }
+    // A szerkesztő: a lap útvonala a `/open` címen át (a szerver a mappa vagy a lap címére irányít, docs/url-plan.md).
+    let editor = try await openEditor(browser, path, headers: ["Cookie": signedInCookie])
     if !canEdit {
         // Aki a lapot olvashatja, de nem szerkesztheti, a csak olvasható szerkesztőt kapja.
         #expect(editor.status == .ok)
@@ -74,20 +71,28 @@ func checkPreviewAndPreferences(_ browser: some TestingApplicationTester, path: 
         try request.content.encode(preferences)
     }
     #expect(result.status == .noContent)
-    let page = try await browser.sendRequest(.GET, "/edit/" + path, headers: headers)
+    let page = try await openEditor(browser, path, headers: headers)
     #expect(!page.body.string.contains("&quot;avatar&quot;:12"))
 }
 
-/// GET, amely a lap kanonikus címére irányítást követi (a mappacím `mappa/lapnév` alakra bővül);
-/// a többi átirányítást (pl. a belépésre) nem.
-func get(_ browser: some TestingApplicationTester, _ url: String, headers: HTTPHeaders = [:]) async throws -> TestingHTTPResponse {
-    let response = try await browser.sendRequest(.GET, url, headers: headers)
-    let path = url.split(separator: "?", maxSplits: 1).first.map(String.init) ?? url
-    let prefix = (path.hasSuffix("/") ? String(path.dropLast()) : path) + "/"
-    guard response.status == .seeOther, let location = response.headers.first(name: .location), location.hasPrefix(prefix),
-          let extra = location.dropFirst(prefix.count).split(separator: "?", omittingEmptySubsequences: false).first, !extra.isEmpty
-    else { return response }
+/// A lap vagy mappa (`projekt/mappa/lapnév` vagy `projekt/mappa`) címe az új címrendszerben (docs/url-plan.md): mappánál
+/// `/projekt/mappa/`, lapnál `/projekt/mappa/?page=lapnév`. A lemez nélkül nem dönthető el, ezért a `/open` címen át:
+/// az `openEditor` követi az átirányítást.
+func openEditor(_ browser: some TestingApplicationTester, _ path: String, query: String = "", headers: HTTPHeaders = [:]) async throws -> TestingHTTPResponse {
+    let opened = try await browser.sendRequest(.GET, "/open?path=" + path + (query.isEmpty ? "" : "&" + query), headers: headers)
+    guard opened.status == .seeOther, let location = opened.headers.first(name: .location) else { return opened }
     return try await browser.sendRequest(.GET, location, headers: headers)
+}
+
+/// GET, amely a cím alakjának javítását követi (a mappacím `/` végét pótló 301, docs/url-plan.md); a többi
+/// átirányítást (pl. a belépésre) nem.
+func get(_ browser: some TestingApplicationTester, _ url: String, headers: HTTPHeaders = [:]) async throws -> TestingHTTPResponse {
+    var response = try await browser.sendRequest(.GET, url, headers: headers)
+    for _ in 0..<3 {
+        guard response.status == .movedPermanently, let location = response.headers.first(name: .location) else { break }
+        response = try await browser.sendRequest(.GET, location, headers: headers)
+    }
+    return response
 }
 
 /// A tesztek lapjai a mappájuk első lapjai (a lapnév a mappa neve): a lap kifejezett címe `mappa/lapnév`. A már

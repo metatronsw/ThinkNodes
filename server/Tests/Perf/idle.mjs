@@ -96,15 +96,15 @@ try {
   await send("Emulation.setDeviceMetricsOverride", {width: 1500, height: 950, deviceScaleFactor: 2, mobile: false});
   await send("Performance.enable", {timeDomain: "threadTicks"});
   await send("Page.setBypassCSP", {enabled: true});
-  await send("Page.navigate", {url: base + (sheet.startsWith("/") ? sheet : "/edit/" + sheet)});
-  for (let i = 0; i < 40; i++) { await sleep(500); if (await js("document.readyState === 'complete' && (!location.pathname.startsWith('/edit/') || document.querySelectorAll('[data-node]').length)")) break; }
+  await send("Page.navigate", {url: base + (sheet.startsWith("/") ? sheet : "/open?path=" + sheet)});
+  for (let i = 0; i < 40; i++) { await sleep(500); if (await js("document.readyState === 'complete' && (!document.getElementById('editor') || document.querySelectorAll('[data-node]').length)")) break; }
   await sleep(4000);
   const names = only ? only.split(",") : Object.keys(variants);
-  console.log("lap:", sheet, "| dobozok:", await js("document.readyState === 'complete' && (!location.pathname.startsWith('/edit/') || document.querySelectorAll('[data-node]').length)"), "| mérés:", seconds, "mp / változat");
+  console.log("lap:", sheet, "| dobozok:", await js("document.readyState === 'complete' && (!document.getElementById('editor') || document.querySelectorAll('[data-node]').length)"), "| mérés:", seconds, "mp / változat");
   console.log("változat     CPU%   fps   szkript%  stílus%  elrend.%  feladat%");
   for (const name of names) {
     await send("Page.reload");
-    for (let i = 0; i < 40; i++) { await sleep(500); if (await js("document.readyState === 'complete' && (!location.pathname.startsWith('/edit/') || document.querySelectorAll('[data-node]').length)")) break; }
+    for (let i = 0; i < 40; i++) { await sleep(500); if (await js("document.readyState === 'complete' && (!document.getElementById('editor') || document.querySelectorAll('[data-node]').length)")) break; }
     await sleep(3000);
     for (const part of variants[name].split("|").filter(Boolean)) {
       if (part.startsWith("js:")) await js(part.slice(3));

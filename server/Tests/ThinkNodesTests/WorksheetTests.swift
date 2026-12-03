@@ -42,7 +42,7 @@ import VaporTesting
         }
         _ = try store.open(route, user: creator)
         let editor = try await login(browser, name: "editor", password: password, path: path)
-        let newParent = try await get(browser, "/gondolatok", headers: ["Cookie": editor.cookie])
+        let newParent = try await get(browser, "/gondolatok/?map", headers: ["Cookie": editor.cookie])
         #expect(newParent.status == .ok)
         // A mappa oldaltérképe: a cím sorában nincs útvonal-kiírás (a fejléc útvonala mutatja).
         #expect(!newParent.body.string.contains("main-worksheet-indicator") && newParent.body.string.contains("id=\"sitemap\"") && !newParent.body.string.contains("viewer-heading-credits"))
@@ -125,7 +125,7 @@ import VaporTesting
         #expect(try String(contentsOf: flatDocument, encoding: .utf8) == source)
         #expect(!FileManager.default.fileExists(atPath: flatDocument.deletingLastPathComponent().appendingPathComponent(".attachments").path))
         #expect(try await browser.sendRequest(.POST, "/api/subworksheet/" + path + "/terv/adat", headers: headers).status == .ok)
-        let childView = try await get(browser, "/" + path + "/terv")
+        let childView = try await get(browser, "/" + path + "/terv/?map")
         #expect(childView.body.string.contains("adat.json"))
         let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII="))
         var mediaHeaders = headers
@@ -193,41 +193,43 @@ import VaporTesting
             #expect(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("terv/.terv.preview.thumb.webp").path))
         } else { #expect(raster.body.string.contains("<svg")) }
         try await checkPreviewAndPreferences(browser, path: path + "/terv", sheet: child, session: shared, png: png)
-        let parent = try await get(browser, "/" + path)
+        let parent = try await get(browser, "/" + path + "/?map")
         // A mappa címe az oldaltérkép: a fában az almappa és a lapja.
-        #expect(parent.body.string.contains("data-sitemap-tree") && parent.body.string.contains("<summary><a href=\"/" + path + "/terv\">"))
+        #expect(parent.body.string.contains("data-sitemap-tree") && parent.body.string.contains("<summary><a href=\"/" + path + "/terv/?map\">"))
         #expect(try await browser.sendRequest(.POST, childURL, headers: headers).status == .conflict)
         for cookie in [editor.cookie, admin.cookie, shared.cookie] {
             let home = try await get(browser, "/", headers: ["Cookie": cookie])
-            #expect(!home.body.string.contains("href=\"/" + path + "\""))
+            #expect(!home.body.string.contains("href=\"/" + path + "/?map\""))
         }
-        let outsidersView = try await get(browser, "/\(path)", headers: ["Cookie": outsider.cookie])
+        let outsidersView = try await get(browser, "/\(path)/?map", headers: ["Cookie": outsider.cookie])
         #expect(outsidersView.status == .ok)
         #expect(!outsidersView.body.string.contains("aria-label=\"Szerkesztés\""))
         let tampered = try await save(browser, path: path, worksheet: worksheet, session: outsider)
         #expect(tampered.status == .forbidden)
         // A meghívott szerkesztő nem kezelheti a szerkesztőket; a létrehozó és az admin igen.
         // (Az oldaltérkép Szerkesztők kezelése panelje: csak a létrehozónak és az adminnak, a projekt gyökerén.)
-        #expect(!(try await get(browser, "/" + project.url, headers: ["Cookie": shared.cookie]).body.string.contains("data-editor-manager")))
-        let managed = try await get(browser, "/" + project.url, headers: ["Cookie": admin.cookie]).body.string
+        #expect(!(try await get(browser, "/" + project.url + "/?map", headers: ["Cookie": shared.cookie]).body.string.contains("data-editor-manager")))
+        let managed = try await get(browser, "/" + project.url + "/?map", headers: ["Cookie": admin.cookie]).body.string
         #expect(managed.contains("data-editor-manager") && managed.contains("· shared\""))
-        #expect(!(try await get(browser, "/\(path)", headers: ["Cookie": admin.cookie]).body.string.contains("data-editor-manager")))
+        #expect(!(try await get(browser, "/\(path)/?map", headers: ["Cookie": admin.cookie]).body.string.contains("data-editor-manager")))
 
         // A mappa oldaltérképe: csak a lapok bélyegképei (a nagy megtekintő vászon megszűnt, 2026-12-03); a letöltések a
         // kártya helyi menüjében (cards.js).
-        let map = try await get(browser, "/\(path)")
+        let map = try await get(browser, "/\(path)/?map")
         #expect(map.status == .ok)
         #expect(map.body.string.contains("/sitemap.js") && !map.body.string.contains("/viewer.js"))
         #expect(!map.body.string.contains("sitemap-frame") && !map.body.string.contains("/view-frame/") && !map.body.string.contains("data-view-src"))
         #expect(map.body.string.contains("/api/thumbnail/\(path)"))
         // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
         #expect(map.body.string.contains("files-all") && !map.body.string.contains("settings-open") && !map.body.string.contains("upload-open"))
-        // A régi lapoldalak (`?viewer=static` / `live`) megszűntek: a mappa címén az oldaltérkép, a lap kifejezett címén a
-        // szerkesztő.
-        let still = try await get(browser, "/\(path)?viewer=static")
-        #expect(still.status == .ok && still.body.string.contains("id=\"sitemap\""))
-        let stillSheet = try await get(browser, "/\(path)/\(path.split(separator: "/").last!)?viewer=static")
-        #expect(stillSheet.status == .seeOther && stillSheet.headers.first(name: .location)?.hasPrefix("/edit/") == true)
+        // A régi címek (a lapnév az útvonalban, `?viewer=`) megszűntek, átirányítás nélkül (docs/url-plan.md): a lapot a
+        // `?page=` adja; a mappa címe kérdés nélkül a szerkesztő.
+        let sheetName = path.split(separator: "/").last!
+        #expect(try await get(browser, "/\(path)/\(sheetName)").status == .notFound)
+        let byPage = try await get(browser, "/\(path)/?page=\(sheetName)")
+        #expect(byPage.status == .ok && byPage.body.string.contains("id=\"editor\""))
+        let still = try await get(browser, "/\(path)/")
+        #expect(still.status == .ok && still.body.string.contains("id=\"editor\"") && !still.body.string.contains("id=\"sitemap\""))
         let drawing = try await get(browser, "/api/preview/\(path)")
         #expect(drawing.status == .ok && drawing.body.string.contains("<svg"))
 
@@ -238,8 +240,6 @@ import VaporTesting
         #expect(try await get(browser, "/api/box-svg/\(path)?id=elso", headers: ["If-None-Match": pieceTag]).status == .notModified)
         #expect(try await get(browser, "/api/box-svg/\(path)?id=nincs-ilyen").status == .notFound)
 
-        let live = try await get(browser, "/\(path)/\(path.split(separator: "/").last!)?viewer=live")
-        #expect(live.status == .seeOther && live.headers.first(name: .location)?.hasPrefix("/edit/") == true)
 
         let svg = try await get(browser, "/export/svg/\(path)")
         #expect(svg.status == .ok)
@@ -394,8 +394,9 @@ import VaporTesting
 
 @Test func worksheetLinkPaths() throws {
     let path = try WorksheetPath(["main", "lab"])
-    for (value, expected) in [("notes", "/main/lab/notes"), ("./ötlet", "/main/lab/%C3%B6tlet"),
-                              ("/..", "/main"), ("../other", "/main/other"), ("/top", "/top"),
+    // Laplinknél a `/open` cím: a szerver dönti el, mappa vagy lap a cél (docs/url-plan.md).
+    for (value, expected) in [("notes", "/open?path=main/lab/notes"), ("./ötlet", "/open?path=main/lab/%C3%B6tlet"),
+                              ("/..", "/open?path=main"), ("../other", "/open?path=main/other"), ("/top", "/open?path=top"),
                               ("../../..", "/"), ("https://example.org", "https://example.org")] {
         #expect(WorksheetLink(value)?.destination(from: path) == expected)
     }

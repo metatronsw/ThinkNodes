@@ -6,7 +6,7 @@ Használat: python3 Tests/Perf/safari-pan.py [LAP] [körök] [query]     (TN_PAN
 import math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from perf import Safari, move, DOWN, UP, pause
+from perf import Safari, move, DOWN, UP, pause, editor_url
 
 recorder = open(os.path.join(HERE, "recorder.js"), encoding="utf-8").read()
 planner = open(os.path.join(HERE, "pan-plan.js"), encoding="utf-8").read()
@@ -41,7 +41,7 @@ def run(sheet="LiquidGlass", rounds=2, query="", max_drags=None, log=print):
     s = Safari()
     try:
         for rnd in range(1, rounds + 1):
-            s.call("POST", "/url", {"url": "http://localhost:8888/edit/" + sheet + query})
+            s.call("POST", "/url", {"url": editor_url("http://localhost:8888", sheet, query)})
             for _ in range(60):
                 time.sleep(.5)
                 if s.js("return document.querySelectorAll('[data-node]').length") > 0: break

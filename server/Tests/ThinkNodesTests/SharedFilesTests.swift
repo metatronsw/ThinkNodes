@@ -227,17 +227,17 @@ import VaporTesting
     _ = try store.open(try WorksheetPath(folder: ["proj"], sheet: "regi", main: false), user: owner)
     #expect(store.locate(["proj", "regi"]) != nil)
 
-    // Projekt átnevezése, és a HTTP-átirányítás (lap címe és szerkesztő).
+    // Projekt átnevezése; a régi címek nem irányítanak át (a régi címfeloldások megszűntek: docs/url-plan.md).
     let moved = try rename(try store.sheetPath(["proj"]), "Uj projekt", scope: "project")
     #expect(moved.parts == ["uj_projekt"])
     #expect(store.renamedAddress(["proj", "harmadik"]) == ["uj_projekt", "harmadik"])
     try await withApp(configure: { app in configure(app, store: store) }) { app in
         let browser = try app.testing()
         let session = try await login(browser, name: "owner", password: password, path: "uj_projekt")
-        let page = try await get(browser, "/proj/regi", headers: ["Cookie": session.cookie])
-        #expect(page.headers.first(name: .location) == "/uj_projekt/harmadik")
-        let editor = try await get(browser, "/edit/proj/masodik", headers: ["Cookie": session.cookie])
-        #expect(editor.headers.first(name: .location) == "/edit/uj_projekt/harmadik")
+        #expect(try await get(browser, "/proj/?page=regi", headers: ["Cookie": session.cookie]).status == .notFound)
+        #expect(try await openEditor(browser, "proj/masodik", headers: ["Cookie": session.cookie]).status == .notFound)
+        let moved = try await get(browser, "/open?path=uj_projekt/harmadik", headers: ["Cookie": session.cookie])
+        #expect(moved.headers.first(name: .location) == "/uj_projekt/?page=harmadik")
     }
 
     // Lomtár: a kifejezetten beállított főlap a visszaállítás után újra főlap, a létrehozás ideje megmarad.
