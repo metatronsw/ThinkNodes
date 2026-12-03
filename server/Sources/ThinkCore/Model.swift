@@ -2652,6 +2652,29 @@ package final class WorksheetStore: @unchecked Sendable {
         return try projectTrashPath(".versions/" + UUID().uuidString + "/" + relative, project: ctx.project, createParents: true)
     }
 
+    /// A .web mappán belüli elem lomtárhelye (docs/web-frissites-plan.md 5.): mindig `.versions/<UUID>/…` alatt, és a
+    /// .web mappája ott `.tn-web-part` jelölést kap (benne a kivett elem útvonala) – a lomtár listája így nem egész
+    /// weboldalként, hanem a kivett elemként mutatja (visszaállítható az élő .web-be).
+    func webPartTrashDestination(_ source: URL, web: URL, in ctx: Context) throws -> URL {
+        let projectParts = ctx.project.resolvingSymlinksInPath().pathComponents
+        let sourceParts = source.resolvingSymlinksInPath().pathComponents
+        let webParts = web.resolvingSymlinksInPath().pathComponents
+        guard webParts.starts(with: projectParts), sourceParts.starts(with: webParts), sourceParts.count > webParts.count else {
+            throw Abort(.badRequest)
+        }
+        let base = ".versions/" + UUID().uuidString + "/"
+        let destination = try projectTrashPath(base + sourceParts.dropFirst(projectParts.count).joined(separator: "/"),
+                                               project: ctx.project, createParents: true)
+        let marker = try projectTrashPath(base + (webParts.dropFirst(projectParts.count) + [Self.webPartMarker]).joined(separator: "/"),
+                                          project: ctx.project, createParents: false)
+        // A jelölés a kivett elem útvonala a .web-en belül (a lomtár listája ezt az egy elemet mutatja).
+        try Data(sourceParts.dropFirst(webParts.count).joined(separator: "/").utf8).write(to: marker)
+        return destination
+    }
+
+    /// A lomtárban a .web-ből kivett elemek tárolójának jele (lásd `webPartTrashDestination`).
+    static let webPartMarker = ".tn-web-part"
+
     func unusedAttachment(_ name: String, in directory: URL, metadata: DocumentPolicy?,
                                   status: HTTPStatus = .conflict) throws -> URL {
         guard validImageStem(name) else { throw Abort(.badRequest, reason: "Érvénytelen fájlnév.") }
@@ -3069,6 +3092,19 @@ package final class WorksheetStore: @unchecked Sendable {
                     let path = relative + [name]
                     if info.isDirectory == true {
                         if entry.pathExtension == "web" {
+                            // Egy .web-ből kivett elem tárolója (`webPartTrashDestination`): a jelölésben álló elem.
+                            let marker = entry.appendingPathComponent(Self.webPartMarker)
+                            if (try? rejectLink(marker)) != nil, let data = try? Data(contentsOf: marker) {
+                                let parts = String(decoding: data, as: UTF8.self).split(separator: "/").map(String.init)
+                                var item = entry
+                                for part in parts { item.appendPathComponent(part) }
+                                if !parts.isEmpty, parts.allSatisfy({ !$0.hasPrefix(".") && !$0.contains("\\") }),
+                                   (try? rejectLink(item)) != nil, let kind = try? item.resourceValues(forKeys: [.isDirectoryKey]) {
+                                    let itemPath = path + parts
+                                    result.append(.init(path: itemPath.joined(separator: "/"), original: original(itemPath), kind: kind.isDirectory == true ? "folder" : "file"))
+                                }
+                                continue
+                            }
                             result.append(.init(path: path.joined(separator: "/"), original: original(path), kind: "web"))
                         } else if files.fileExists(atPath: entry.appendingPathComponent(".settings.json").path)
                                     || files.fileExists(atPath: entry.appendingPathComponent(name + ".thnode").path) {

@@ -49,16 +49,23 @@
 - Elvetett változatok: elhalványulás maszkkal (görgetéskor képkockánkénti újrarétegezés, PERF.md 10.); a vonal a doboz
   mögé (két .web doboz közötti vonalnál a látszó véget is eltakarhatja).
 
-### 5. A .web mappa megnyitása (későbbi terv, most nem készül el)
-- Cél: a .web mappa úgy viselkedjen az oldaltérképen és a tallózóban, mint egy projektmappa: belelépve látszik a tartalma
-  (almappák, fájlok), minden fájl külön feltölthető, cserélhető, átnevezhető, lomtárba tehető, almappa létrehozható.
-- Ma a mappaműveletek a `.web` szegmenst tartalmazó útvonalat elutasítják (`createSubfolder`, lap áthelyezése), a
-  mappalista a .web-et prezentációként mutatja. Megnyitáshoz:
-  - a mappalista (`FolderFiles`) .web mappán belül is működjön, de lap (`.thnode`), `.settings.json` és rejtett fájl
-    továbbra se kerülhessen bele / ne legyen kiszolgálható;
-  - a .web-en belüli fájlok nem kapnak `mediaFiles` azonosítót (a .web fájljait a nevük azonosítja, a HTML a nevükre
-    hivatkozik): a feltöltés, csere, átnevezés közvetlenül a fájlnéven dolgozik;
-  - minden változás után ugyanaz történik, mint a Weboldal frissítésénél: JavaScript-jóváhagyás a tartalomhoz kötve, az
-    élő ablakok újratöltése (`webUpdated` jelzés), új oldalváltozat;
-  - jog: a .web szerkesztési joga (aki a lapot / mappát szerkesztheti).
-- A 1. pont fájl-összefésülése ennek az első lépése (ugyanaz a szerveroldali írás: `WorksheetStore.writeWebFile`, WebUpdate.swift).
+### 5. A .web mappa megnyitása (elkészült, 2026-12-03)
+- Az oldaltérkép fájában a .web mappaként nyitható (`<details>`, alapból csukva): almappák és fájlok, mappák elöl; a .web
+  neve a weboldalt nyitja új lapon, a fájl a .web címén (`/projekt/…/név.web/útvonal`) nyílik. Rejtett elem,
+  `.settings.json` és link nem látszik; legfeljebb 600 elem, 8 mélység (`WorksheetStore.webContents`).
+- Kezelési joggal (a projekt adminja és szerkesztői, mint a Weboldal frissítésénél) minden elemen „⋯” menü:
+  - mappán (a .web gyökerén is): **Feltöltés ide** (szkripttel; az azonos nevű fájlt cseréli) és **Új mappa**;
+  - fájlon: **Csere…** (a választott fájl a régi nevén kerül a helyére);
+  - minden elemen (a gyökér kivételével): **Átnevezés**, **Lomtárba**.
+  - Fájlok ráejtése a .web-re vagy egy mappájára: oda kerülnek (mappát ráejteni nem lehet).
+- Szerver: `/api/web-file` `dir` paraméterrel (pontosan abba a mappába, keresés nélkül), `/api/web-form/<mappa>`
+  (`mkdir`, `rename`, `trash`; szkript nélkül űrlap, utána vissza az oldaltérképre). Minden változás után ugyanaz
+  történik, mint a Weboldal frissítésénél: JavaScript-jóváhagyás a tartalomhoz kötve (adminisztrátoré jóváhagyott),
+  `webUpdated` jelzés a nyitott szerkesztőknek, a fa frissül. A lenyitott .web az élő frissítés után is nyitva marad.
+- Lomtár: a .web-ből kivett elem `.trash/.versions/<UUID>/…/név.web/…` alá kerül, a .web mappája ott `.tn-web-part`
+  jelölést kap (benne a kivett elem útvonala); a lomtár listája így az elemet mutatja (eredeti helyével), nem egész
+  weboldalként, és visszaállítható, amíg a .web megvan.
+- A .web-en belüli fájlok nem kapnak `mediaFiles` azonosítót (a HTML a nevükre hivatkozik); átnevezéskor a weboldal
+  hivatkozásai nem követik.
+- Nem készült el: a .web átnevezése / lomtárba tétele / publikussá tétele az oldaltérképről (a doboz eszközeiből megy);
+  lap (`.thnode`) a .web-be nem kerülhet.

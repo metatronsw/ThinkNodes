@@ -417,6 +417,79 @@ import VaporTesting
     }
 }
 
+@Test func webFoldersOpenInTheSitemap() async throws {
+    let fileManager = FileManager.default
+    let root = fileManager.temporaryDirectory.appendingPathComponent("thinknodes-web-folder-\(UUID())")
+    defer { try? fileManager.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("owner-password", cost: 4)
+    try store.setUser(name: "boss", role: .admin, passwordHash: hash)
+    try store.setUser(name: "writer", role: .editor, passwordHash: hash)
+    let admin = try #require(try store.user(named: "boss")), writer = try #require(try store.user(named: "writer"))
+    let project = try WorksheetPath(["demo"])
+    _ = try store.open(project, user: admin)
+    let site = root.appendingPathComponent("demo/oldal.web")
+    try fileManager.createDirectory(at: site.appendingPathComponent("kep"), withIntermediateDirectories: true)
+    try Data("<p>v1</p>".utf8).write(to: site.appendingPathComponent("index.html"))
+    try Data("logo".utf8).write(to: site.appendingPathComponent("kep/logo.png"))
+    try Data("{}".utf8).write(to: site.appendingPathComponent(".settings.json"))
+    func read(_ path: String) -> String? { try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+
+    // Tartalom: mappák elöl, rejtett elem (beállításfájl) nélkül; a kezelési jog a kérőé.
+    let contents = try #require(try store.webContents(project: "demo", reference: "oldal.web", user: admin, unlocks: []))
+    #expect(contents.entries.map(\.name) == ["kep", "index.html"] && contents.entries[0].children?.map(\.name) == ["logo.png"])
+    #expect(contents.manageable && contents.url == "/demo/oldal.web/")
+    #expect(throws: (any Error).self) { try store.webContents(project: "demo", reference: "oldal.web", user: writer, unlocks: []) }
+
+    // Feltöltés egy megadott mappába (keresés nélkül): az azonos nevűt cseréli, nem létező mappába nem ír.
+    _ = try store.writeWebFile(Data("logo-2".utf8), named: "logo.png", project: "demo", reference: "oldal.web", folder: ["kep"], user: admin, unlocks: [])
+    _ = try store.writeWebFile(Data("gyoker".utf8), named: "logo.png", project: "demo", reference: "oldal.web", folder: [], user: admin, unlocks: [])
+    #expect(read("demo/oldal.web/kep/logo.png") == "logo-2" && read("demo/oldal.web/logo.png") == "gyoker")
+    #expect(throws: (any Error).self) { try store.writeWebFile(Data("x".utf8), named: "a.png", project: "demo", reference: "oldal.web", folder: ["nincs"], user: admin, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.writeWebFile(Data("x".utf8), named: "a.png", project: "demo", reference: "oldal.web", folder: [".."], user: admin, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.writeWebFile(Data("x".utf8), named: "kep", project: "demo", reference: "oldal.web", folder: [], user: admin, unlocks: []) }
+
+    // Új mappa, átnevezés, ütközés, jog.
+    _ = try store.createWebFolder(["kep"], named: "ikonok", project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    #expect(fileManager.fileExists(atPath: site.appendingPathComponent("kep/ikonok").path))
+    #expect(throws: (any Error).self) { try store.createWebFolder([], named: "kep", project: "demo", reference: "oldal.web", user: admin, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.createWebFolder([], named: ".rejtett", project: "demo", reference: "oldal.web", user: admin, unlocks: []) }
+    let renamed = try store.renameWebEntry(["kep", "logo.png"], to: "jel.png", project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    #expect(renamed.file == "kep/jel.png" && read("demo/oldal.web/kep/jel.png") == "logo-2")
+    #expect(throws: (any Error).self) { try store.renameWebEntry(["index.html"], to: "logo.png", project: "demo", reference: "oldal.web", user: admin, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.renameWebEntry(["index.html"], to: "x.html", project: "demo", reference: "oldal.web", user: writer, unlocks: []) }
+
+    // Lomtárba: egyenként látszik és visszaállítható (nem egész weboldalként); a .web marad.
+    _ = try store.trashWebEntry(["kep", "jel.png"], project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    _ = try store.trashWebEntry(["kep", "ikonok"], project: "demo", reference: "oldal.web", user: admin, unlocks: [])
+    #expect(read("demo/oldal.web/kep/jel.png") == nil && read("demo/oldal.web/index.html") == "<p>v1</p>")
+    let trash = try store.trashContents("demo", user: admin, unlocks: [])
+    let file = try #require(trash.first { $0.original == "oldal.web/kep/jel.png" })
+    #expect(file.kind == "file" && trash.contains { $0.original == "oldal.web/kep/ikonok" && $0.kind == "folder" })
+    #expect(!trash.contains { $0.kind == "web" })
+    try store.restoreTrash("demo", path: file.path, user: admin, unlocks: [])
+    #expect(read("demo/oldal.web/kep/jel.png") == "logo-2")
+
+    // HTTP: az oldaltérkép a .web tartalmát mutatja, az űrlap (szkript nélkül) visszairányít.
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let (session, token) = try await login(browser, name: "boss", password: "owner-password", path: "demo")
+        let map = try await browser.sendRequest(.GET, "/demo/?map", headers: ["Cookie": session])
+        #expect(map.body.string.contains("data-web=\"oldal.web\"") && map.body.string.contains("/demo/oldal.web/kep/jel.png"))
+        #expect(map.body.string.contains("action=\"/api/web-form/demo\""))
+        let form = try await browser.sendRequest(.POST, "/api/web-form/demo", headers: ["Cookie": session, "Content-Type": "application/x-www-form-urlencoded"]) { request in
+            request.body = ByteBuffer(string: "action=rename&web=oldal.web&path=index.html&value=kezdo.html&page=demo&csrf=" + (token.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? token))
+        }
+        #expect(form.status == .seeOther, "\(form.status)")
+        #expect(read("demo/oldal.web/kezdo.html") == "<p>v1</p>")
+        let upload = try await browser.sendRequest(.POST, "/api/web-file/demo?web=oldal.web&name=uj.css&dir=kep",
+                                                   headers: ["Cookie": session, "X-CSRF-Token": token, "Content-Type": "application/octet-stream"]) { request in
+            request.body = ByteBuffer(string: "a{}")
+        }
+        #expect(upload.status == .ok && read("demo/oldal.web/kep/uj.css") == "a{}", "\(upload.status) \(upload.body.string)")
+    }
+}
+
 /// Hamis PNG a megadott mérettel: a szerver csak a fejlécből olvas méretet (WebScreenshot.pixelSize).
 private func fakePNG(_ width: Int, _ height: Int) -> Data {
     func be(_ value: Int) -> [UInt8] { [UInt8(value >> 24 & 0xff), UInt8(value >> 16 & 0xff), UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }

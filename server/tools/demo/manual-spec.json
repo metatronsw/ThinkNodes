@@ -1,0 +1,814 @@
+{
+ "_doc": "A Manual lapjai: felület → magyarázó dobozok. ref: {mark: ui-names/aria név, i: hányadik} | {text: látható szöveg} | {sel: CSS} | {pt: [x, y]} | {rect: [x, y, w, h]} (a pt és a rect a képpontokban, felvétel nélkül is). A capture-ui.mjs a text/sel hivatkozások helyét is felveszi.",
+ "pages": [
+  {
+   "key": "home",
+   "sheet": "fooldal",
+   "title": "Főoldal – a projektek listája",
+   "intro": "Ez fogad belépéskor: minden projekt egy kártya, élő bélyegképpel. Innen nyitsz projektet, hozol létre újat vagy töltesz vissza egy .zip csomagot.",
+   "notes": [
+    {
+     "ref": {
+      "mark": "Logó (főoldal)"
+     },
+     "title": "Logó",
+     "text": "Bárhonnan vissza ide, a projektek listájára."
+    },
+    {
+     "ref": {
+      "mark": "Munkalap útvonala"
+     },
+     "title": "Ugrás lapra",
+     "text": "Írd be egy lap útvonalát (pl. test/media), Enter – és már ott is vagy. A mappa gomb tallózót nyit."
+    },
+    {
+     "ref": {
+      "text": "Útmutató"
+     },
+     "title": "Útmutató",
+     "text": "A beépített, részletes kézikönyv (utmutato.html)."
+    },
+    {
+     "ref": {
+      "mark": "Névtér-azonosító (admin)"
+     },
+     "title": "Névmutató (admin)",
+     "text": "A sárga gomb minden felületi elem nevét kiírja – hibabejelentéshez, egyeztetéshez."
+    },
+    {
+     "ref": {
+      "mark": "Megjelenés: Automatikus"
+     },
+     "title": "Megjelenés",
+     "text": "Világos, sötét vagy a rendszerhez igazodó mód."
+    },
+    {
+     "ref": {
+      "text": "Admin"
+     },
+     "title": "Admin",
+     "text": "Webhely-beállítások, felhasználók, lomtár (csak adminnak)."
+    },
+    {
+     "ref": {
+      "text": "Bejelentkezés"
+     },
+     "title": "Fiók",
+     "text": "Bejelentkezés / kijelentkezés; a név mellett az avatar és a saját beállítások."
+    },
+    {
+     "ref": {
+      "mark": "Projektkártya",
+      "i": 1
+     },
+     "title": "Projektkártya",
+     "text": "Élő bélyegkép a projekt főlapjáról. Kattintás: az oldaltérkép nyílik. Alatta az utolsó módosítás és a szerkesztők."
+    },
+    {
+     "ref": {
+      "sel": "[aria-label$='új bejegyzés a Logban'], [title$='új bejegyzés a Logban']",
+      "i": 1
+     },
+     "title": "Olvasatlan",
+     "text": "Új csevegés- vagy Log-bejegyzések száma a projektben."
+    },
+    {
+     "ref": {
+      "sel": "[aria-label='Nyilvános'], [title='Nyilvános']",
+      "i": 1
+     },
+     "title": "Nyilvános",
+     "text": "A pillangó jelzi: a projektet bejelentkezés nélkül is lehet olvasni."
+    },
+    {
+     "ref": {
+      "text": "Új projekt"
+     },
+     "title": "Új projekt",
+     "text": "Név, majd Létrehozás: kész az üres projekt a főlapjával.",
+     "side": "bottom"
+    },
+    {
+     "ref": {
+      "text": "Projekt importálása (.zip)"
+     },
+     "title": "Importálás",
+     "text": "A szerkesztő Letöltés (.zip) gombjával mentett csomag visszatöltése – lapokkal, fájlokkal együtt.",
+     "side": "bottom"
+    }
+   ]
+  },
+  {
+   "key": "sitemap",
+   "sheet": "oldalterkep",
+   "title": "Oldaltérkép – a projekt tartalma",
+   "intro": "A projekt (vagy mappa) minden lapja és fájlja egy helyen. Jobb oldalt a jelenlévők, a csevegés és a Log friss bejegyzései.",
+   "notes": [
+    {
+     "ref": {
+      "mark": "Útvonal"
+     },
+     "title": "Útvonal",
+     "text": "Projekt › mappa: kattintásra egy szinttel feljebb lépsz."
+    },
+    {
+     "ref": {
+      "text": "Projekt beállítások"
+     },
+     "title": "Projekt beállítások",
+     "text": "Cím, tulajdonos, hozzáférés (belső / nyilvános), szerkesztők."
+    },
+    {
+     "ref": {
+      "text": "Files"
+     },
+     "title": "Fájlok",
+     "text": "A projekt letölthető fájljainak listája (?file)."
+    },
+    {
+     "ref": {
+      "mark": "Megnyitás a szerkesztőben",
+      "i": 0
+     },
+     "title": "Főlap",
+     "text": "A ⦿ jelölt lap a projekt főlapja. Kattintás a bélyegképre: megnyílik a szerkesztőben."
+    },
+    {
+     "ref": {
+      "text": "Új munkalap"
+     },
+     "title": "Új munkalap",
+     "text": "Üres lap ebben a mappában; utána rögtön a szerkesztő nyílik."
+    },
+    {
+     "ref": {
+      "text": "Új mappa"
+     },
+     "title": "Új mappa",
+     "text": "Almappa saját lapokkal, fájlokkal és főlappal."
+    },
+    {
+     "ref": {
+      "text": "Feltöltés"
+     },
+     "title": "Feltöltés",
+     "text": "Fájlok vagy egész mappa (pl. .web weboldal) feltöltése."
+    },
+    {
+     "ref": {
+      "mark": "A mappa műveletei · Manual"
+     },
+     "title": "Mappa menü (…)",
+     "text": "Feltöltés a mappába, átnevezés, lomtárba helyezés."
+    },
+    {
+     "ref": {
+      "text": "Manual"
+     },
+     "title": "Almappa",
+     "text": "A mappa lapjai bélyegképekkel; zárójelben a lapok és a fájlok száma."
+    },
+    {
+     "ref": {
+      "mark": "Megnyitás a szerkesztőben",
+      "i": 2
+     },
+     "title": "Lap bélyegképe",
+     "text": "Minden mentés után frissül. Kattintás: megnyitás a szerkesztőben."
+    },
+    {
+     "ref": {
+      "text": "Felhasználók"
+     },
+     "title": "Jelenlévők",
+     "text": "Kik vannak most a projektben (élő)."
+    },
+    {
+     "ref": {
+      "text": "Chat"
+     },
+     "title": "Csevegés",
+     "text": "A projekt csevegése: Enter küld, Shift + Enter új sor, @név megemlít."
+    },
+    {
+     "ref": {
+      "text": "Tickets"
+     },
+     "title": "Log-bejegyzések",
+     "text": "Olvasatlan és kitűzött Log-bejegyzések; kattintásra a Log nyílik."
+    }
+   ]
+  },
+  {
+   "key": "editor",
+   "sheet": "szerkeszto",
+   "title": "Szerkesztő – a vászon",
+   "intro": "Itt születnek a lapok: dobozok, vonalak, csomópontok, fájlok. Minden változás azonnal mentődik és élőben látszik a többieknek.",
+   "notes": [
+    {
+     "ref": {
+      "mark": "Oldalsáv gomb"
+     },
+     "title": "Vászonbeállítások",
+     "text": "Cím, leírás, megjelenés (téma, paletta), mentett állapotok, .zip, feltöltés.",
+     "keys": "Jobb alsó nyíl"
+    },
+    {
+     "ref": {
+      "text": "Test"
+     },
+     "title": "Projekt",
+     "text": "Vissza a projekt oldaltérképére."
+    },
+    {
+     "ref": {
+      "mark": "Dobozok összekötése"
+     },
+     "title": "Lap címe",
+     "text": "Az aktuális munkalap neve."
+    },
+    {
+     "ref": {
+      "mark": "Bezárás"
+     },
+     "title": "Bezárás",
+     "text": "Kilépés a szerkesztőből, vissza az oldaltérképre."
+    },
+    {
+     "ref": {
+      "mark": "Előző lap: Csomópontok"
+     },
+     "title": "Előző / következő lap",
+     "text": "Lapozás a mappa lapjai között."
+    },
+    {
+     "ref": {
+      "mark": "Visszavonás"
+     },
+     "title": "Visszavonás",
+     "text": "Saját lépések visszavonása.",
+     "keys": "Ctrl + Z"
+    },
+    {
+     "ref": {
+      "mark": "Újra"
+     },
+     "title": "Újra",
+     "text": "A visszavont lépés újra.",
+     "keys": "Ctrl + Y / Ctrl + Shift + Z"
+    },
+    {
+     "ref": {
+      "mark": "Megjelenés: Automatikus"
+     },
+     "title": "Megjelenés",
+     "text": "Világos / sötét / automatikus."
+    },
+    {
+     "ref": {
+      "mark": "Központ"
+     },
+     "title": "Doboz",
+     "text": "Dupla kattintás az üres vásznon: új doboz. Húzás: mozgatás. Ctrl + húzás: új vonal.",
+     "keys": "Dupla kattintás"
+    },
+    {
+     "ref": {
+      "pt": [
+       505,
+       628
+      ]
+     },
+     "title": "Vonal",
+     "text": "A vonal típusa (egyenes, ív, villám, kötél…), nyílhegye és felirata a helyi menüben állítható.",
+     "keys": "Ctrl + húzás"
+    },
+    {
+     "ref": {
+      "rect": [
+       752,
+       552,
+       199,
+       209
+      ]
+     },
+     "title": "Konténer",
+     "text": "Dobozt dobozba húzva konténer lesz: együtt mozognak."
+    },
+    {
+     "ref": {
+      "mark": "Rács és megjelenítés"
+     },
+     "title": "Rács és megjelenítés",
+     "text": "Pontrács, rácsra igazítás, LowPerformance mód.",
+     "keys": "G · S · L"
+    },
+    {
+     "ref": {
+      "mark": "Mind"
+     },
+     "title": "Mind",
+     "text": "Az egész lap a képernyőre. Nyomva tartva: 100% és teljes képernyő.",
+     "keys": "H · Ctrl + H · Ctrl + F"
+    },
+    {
+     "ref": {
+      "mark": "Előadás gomb"
+     },
+     "title": "Előadás",
+     "text": "A többiek a te nézetedet követik (felkérés vagy kötelező követés)."
+    },
+    {
+     "ref": {
+      "mark": "Egérmutató megosztása gomb"
+     },
+     "title": "Egérmutató",
+     "text": "Saját kurzorod megosztása a többiekkel (névvel / avatarral)."
+    },
+    {
+     "ref": {
+      "mark": "Lézer pointer gomb"
+     },
+     "title": "Rajzeszköz",
+     "text": "Lézer pointer vagy filc: elhalványuló rajz mindenkinek.",
+     "keys": "D · Esc"
+    },
+    {
+     "ref": {
+      "mark": "Csevegés gomb"
+     },
+     "title": "Csevegés",
+     "text": "A lap csevegése; a szám az olvasatlan üzenetek száma.",
+     "keys": "Enter"
+    }
+   ]
+  },
+  {
+   "key": "editor-select",
+   "sheet": "helyi-menu",
+   "title": "Szerkesztő – kijelölés és helyi menü",
+   "intro": "Jobb kattintás egy dobozon: a helyi menü minden beállítást ott kínál, ahol dolgozol. Nincs külön tulajdonságpanel – a doboz mellett szerkesztesz.",
+   "notes": [
+    {
+     "ref": {
+      "mark": "Ping"
+     },
+     "title": "Ping",
+     "text": "Jelzés a többieknek: ide nézzetek!",
+     "side": "top"
+    },
+    {
+     "ref": {
+      "mark": "Szöveg szerkesztése"
+     },
+     "title": "Szöveg",
+     "text": "A doboz markdown szövegének szerkesztése, a dobozon.",
+     "keys": "Alt + dupla kattintás",
+     "side": "top"
+    },
+    {
+     "ref": {
+      "mark": "Név szerkesztése (Shift + dupla kattintás)"
+     },
+     "title": "Név",
+     "text": "A doboz neve (felirata a doboz fölött).",
+     "keys": "Shift + dupla kattintás",
+     "side": "top"
+    },
+    {
+     "ref": {
+      "mark": "Sorkizárás"
+     },
+     "title": "Igazítás",
+     "text": "Szöveg igazítása a dobozon belül (kilenc pozíció).",
+     "side": "top"
+    },
+    {
+     "ref": {
+      "mark": "NAGYBETŰS: ki"
+     },
+     "title": "Betűstílus",
+     "text": "Betűméret, betűtípus, NAGYBETŰS, összecsukás.",
+     "side": "top"
+    },
+    {
+     "ref": {
+      "mark": "Animáció: Nincs animáció"
+     },
+     "title": "Animáció",
+     "text": "Lüktetés, ragyogás, lebegés… – csak a látvány mozog.",
+     "side": "bottom"
+    },
+    {
+     "ref": {
+      "mark": "Háttér mód"
+     },
+     "title": "Háttér mód",
+     "text": "Kitöltött, keret nélküli, üres vagy áttetsző háttér; a szín a téma palettájából.",
+     "side": "right"
+    },
+    {
+     "ref": {
+      "mark": "Kiemelés"
+     },
+     "title": "Kiemelés",
+     "text": "Árnyékkal kiemelt doboz: mindig a többi fölött.",
+     "side": "right"
+    },
+    {
+     "ref": {
+      "mark": "Link hozzáadása"
+     },
+     "title": "Link",
+     "text": "Link másik lapra, weboldalra vagy .web oldalra – előnézettel.",
+     "keys": "Alt + Shift + húzás",
+     "side": "bottom"
+    },
+    {
+     "ref": {
+      "mark": "Log-hivatkozás másolása (@/lap#doboz)"
+     },
+     "title": "Log-hivatkozás",
+     "text": "@/lap#doboz hivatkozás másolása Log-bejegyzésbe, csevegésbe.",
+     "side": "bottom"
+    },
+    {
+     "ref": {
+      "mark": "Törlés"
+     },
+     "title": "Törlés",
+     "text": "A kijelölt elem törlése (Ctrl-lal: a bekötések megmaradnak).",
+     "keys": "Delete · Ctrl + Delete",
+     "side": "bottom"
+    },
+    {
+     "ref": {
+      "rect": [
+       372,
+       598,
+       82,
+       50
+      ]
+     },
+     "title": "Kijelölt doboz",
+     "text": "Kattintás: kijelölés, Shift + kattintás: bővítés, Alt + húzás az üres vásznon: téglalapos kijelölés.",
+     "keys": "Shift + kattintás",
+     "side": "left"
+    }
+   ],
+   "crop": [
+    330,
+    555,
+    470,
+    230
+   ],
+   "scale": 3
+  },
+  {
+   "key": "editor-panel",
+   "sheet": "vaszonbeallitasok",
+   "title": "Szerkesztő – vászonbeállítások",
+   "intro": "A bal felső gomb nyitja: a lap címe, leírása, megjelenése, mentett állapotai, letöltése és a fájlfeltöltés.",
+   "notes": [
+    {
+     "ref": {
+      "mark": "Oldalsáv gomb"
+     },
+     "title": "Megnyitás",
+     "text": "A bal felső gomb nyitja és zárja a panelt.",
+     "side": "top"
+    },
+    {
+     "ref": {
+      "mark": "Cím"
+     },
+     "title": "Cím",
+     "text": "A munkalap címe – az oldaltérképen és a lapozóban is ez látszik.",
+     "side": "right"
+    },
+    {
+     "ref": {
+      "mark": "Leírás szerkesztése"
+     },
+     "title": "Leírás",
+     "text": "Rövid leírás a laphoz (markdown).",
+     "side": "right"
+    },
+    {
+     "ref": {
+      "mark": "Téma, paletta, háttérszín, rácsköz"
+     },
+     "title": "Megjelenés",
+     "text": "Téma (ThinkDefault, Blueprint, LiquidGlass…), paletta, háttérszín, rácsköz.",
+     "side": "left"
+    },
+    {
+     "ref": {
+      "mark": "Log"
+     },
+     "title": "Log",
+     "text": "A projekt Logja: hibák, ötletek, feladatok.",
+     "side": "right"
+    },
+    {
+     "ref": {
+      "mark": "A lap jelenlegi állapotának mentése új verzióként (Ctrl+S)"
+     },
+     "title": "Mentés",
+     "text": "Közös visszaállítási pont – bárki visszatérhet ide.",
+     "keys": "Ctrl + S",
+     "side": "left"
+    },
+    {
+     "ref": {
+      "mark": "Korábbi mentett állapot visszahívása"
+     },
+     "title": "Visszaállítás",
+     "text": "Korábbi mentett állapot visszahívása.",
+     "side": "right"
+    },
+    {
+     "ref": {
+      "mark": "A lap (és allapjai) letöltése ZIP-csomagként"
+     },
+     "title": "Letöltés (.zip)",
+     "text": "A lap, az allapjai és a fájljai egy csomagban – a főoldalon importálható.",
+     "side": "left"
+    },
+    {
+     "ref": {
+      "text": "Importálás"
+     },
+     "title": "Importálás",
+     "text": ".zip csomag betöltése ide.",
+     "side": "right"
+    },
+    {
+     "ref": {
+      "mark": "Már feltöltött fájl vagy weboldal beillesztése a projektből"
+     },
+     "title": "Beillesztés – Tallózás",
+     "text": "A projekt meglévő fájljai és .web oldalai közül választhatsz.",
+     "side": "left"
+    },
+    {
+     "ref": {
+      "mark": "Fájl feltöltése"
+     },
+     "title": "Feltöltés",
+     "text": "Fájl vagy mappa feltöltése; a vászonra húzva is működik.",
+     "keys": "Behúzás",
+     "side": "left"
+    }
+   ],
+   "crop": [
+    0,
+    0,
+    560,
+    520
+   ],
+   "scale": 2
+  },
+  {
+   "key": "log",
+   "sheet": "log",
+   "title": "Log – hibák, ötletek, feladatok",
+   "intro": "A projekt közös jegyzetfüzete: minden bejegyzésnek típusa, állapota, határideje, felelőse és hozzászólásai vannak. @/lap#doboz hivatkozással a vászonra mutathat.",
+   "notes": [
+    {
+     "ref": {
+      "text": "Új bejegyzés"
+     },
+     "title": "Új bejegyzés",
+     "text": "Hiba, figyelmeztetés, ötlet, kérdés, megjegyzés vagy feladat."
+    },
+    {
+     "ref": {
+      "text": "Csoportok"
+     },
+     "title": "Csoportok",
+     "text": "Névvel ellátott csoportok – egyszerre több címzett."
+    },
+    {
+     "ref": {
+      "text": "Súgó"
+     },
+     "title": "Súgó",
+     "text": "A Log használati útmutatója."
+    },
+    {
+     "ref": {
+      "mark": "Keresés"
+     },
+     "title": "Keresés",
+     "text": "Cím, szöveg, hozzászólás vagy #szám szerint."
+    },
+    {
+     "ref": {
+      "mark": "Személy vagy csoport"
+     },
+     "title": "Személy",
+     "text": "Szűrés szerzőre, címzettre vagy csoportra."
+    },
+    {
+     "ref": {
+      "text": "Nyitott"
+     },
+     "title": "Állapot",
+     "text": "Nyitott, elvégezve, jóváhagyva, inaktív – vagy a lomtár."
+    },
+    {
+     "ref": {
+      "text": "Legutóbb módosított"
+     },
+     "title": "Rendezés",
+     "text": "Legutóbb módosított, legújabb vagy határidő szerint."
+    },
+    {
+     "ref": {
+      "text": "Ötlet"
+     },
+     "title": "Típus",
+     "text": "Színes címke típusonként; kattintásra szűr."
+    },
+    {
+     "ref": {
+      "text": "Nekem szól"
+     },
+     "title": "Gyors szűrők",
+     "text": "Nekem szól, olvasatlan, fontos."
+    },
+    {
+     "ref": {
+      "sel": ".track-list li, .track-list .track-item, .track-item"
+     },
+     "title": "Bejegyzés",
+     "text": "Szám, típus, cím, szerző; a kitűzött és a fontos bejegyzés kiemelve."
+    },
+    {
+     "ref": {
+      "sel": ".track-detail h2, .track-detail h1, .track-ticket h2"
+     },
+     "title": "Részletek",
+     "text": "A kiválasztott bejegyzés: szöveg, hozzászólások, reakciók, változásnapló."
+    }
+   ]
+  },
+  {
+   "key": "chat",
+   "sheet": "chat",
+   "title": "Chat – a projekt csevegése",
+   "intro": "Projektenként egy csevegés; a szerkesztőben a jobb alsó gombbal, az oldaltérképen a jobb oszlopban is elérhető.",
+   "notes": [
+    {
+     "ref": {
+      "mark": "Keresés a csevegésben"
+     },
+     "title": "Keresés",
+     "text": "Keresés a csevegés üzeneteiben."
+    },
+    {
+     "ref": {
+      "rect": [
+       16,
+       165,
+       140,
+       26
+      ]
+     },
+     "title": "Jelenlévők",
+     "text": "Kik vannak most a projektben."
+    },
+    {
+     "ref": {
+      "rect": [
+       52,
+       282,
+       700,
+       46
+      ]
+     },
+     "title": "Üzenet",
+     "text": "Szerző (saját színével), idő és szöveg; a @megemlítés értesíti a címzettet."
+    },
+    {
+     "ref": {
+      "sel": "textarea"
+     },
+     "title": "Üzenetmező",
+     "text": "Enter: küldés, Shift + Enter: új sor, @név: megemlítés.",
+     "keys": "Enter · Shift + Enter"
+    },
+    {
+     "ref": {
+      "text": "Küldés"
+     },
+     "title": "Küldés",
+     "text": "Az üzenet elküldése."
+    }
+   ]
+  },
+  {
+   "key": "files",
+   "sheet": "fajlok",
+   "title": "Fájlok – letölthető tartalom",
+   "intro": "A projekt minden fájlja mappánként, mérettel és dátummal. Innen közvetlenül letölthetők.",
+   "notes": [
+    {
+     "ref": {
+      "text": "Letölthető fájlok"
+     },
+     "title": "Fájlok listája",
+     "text": "A projekt összes fájlja; a szám a darabszám."
+    },
+    {
+     "ref": {
+      "text": "ThinkDemo",
+      "i": 1
+     },
+     "title": "Mappa",
+     "text": "Fájlok mappánként csoportosítva."
+    },
+    {
+     "ref": {
+      "text": "Kávé-módszerek.tntable"
+     },
+     "title": "Fájl",
+     "text": "Kattintás: letöltés. Táblázat, kép, hang, PDF, forráskód…"
+    }
+   ]
+  },
+  {
+   "key": "admin",
+   "sheet": "admin",
+   "title": "Admin – webhely-beállítások",
+   "intro": "Csak adminnak: hozzáférés, projektmappa, a törölt projektek lomtára és a felhasználók kezelése.",
+   "notes": [
+    {
+     "ref": {
+      "text": "Megtekintéshez is szükséges bejelentkezni"
+     },
+     "title": "Hozzáférés",
+     "text": "Bekapcsolva vendég semmit sem lát."
+    },
+    {
+     "ref": {
+      "text": "Beállítások mentése"
+     },
+     "title": "Mentés",
+     "text": "A hozzáférési beállítás mentése."
+    },
+    {
+     "ref": {
+      "text": "Projektmappa"
+     },
+     "title": "Projektmappa",
+     "text": "Az aktív projektadatok helye a szerveren."
+    },
+    {
+     "ref": {
+      "text": "Visszaállítás",
+      "i": 0
+     },
+     "title": "Visszaállítás",
+     "text": "Törölt projekt visszahozása – ha kell, új néven."
+    },
+    {
+     "ref": {
+      "text": "Lomtár ürítése"
+     },
+     "title": "Lomtár ürítése",
+     "text": "Minden törölt projekt végleges törlése (Végleg bejelölve)."
+    },
+    {
+     "ref": {
+      "text": "Szerepkör",
+      "i": 0
+     },
+     "title": "Szerepkör",
+     "text": "Adminisztrátor, szerkesztő vagy olvasó."
+    },
+    {
+     "ref": {
+      "text": "Új jelszó",
+      "i": 0
+     },
+     "title": "Új jelszó",
+     "text": "Jelszócsere a felhasználónak."
+    },
+    {
+     "ref": {
+      "rect": [
+       1291,
+       400,
+       92,
+       38
+      ]
+     },
+     "title": "Felhasználó törlése",
+     "text": "Rákérdez, majd törli a fiókot."
+    }
+   ]
+  }
+ ]
+}

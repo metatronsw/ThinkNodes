@@ -51,8 +51,8 @@ async function failure(response, fallback) {
   return Error(detail.reason || fallback + " (" + response.status + ")");
 }
 
-const endpoint = (kind, path, reference, name) => "/api/" + kind + "/" + path + "?web=" + encodeURIComponent(reference)
-  + (name ? "&name=" + encodeURIComponent(name) : "");
+const endpoint = (kind, path, reference, name, dir) => "/api/" + kind + "/" + path + "?web=" + encodeURIComponent(reference)
+  + (name ? "&name=" + encodeURIComponent(name) : "") + (dir == null ? "" : "&dir=" + encodeURIComponent(dir));
 
 // Teljes csere egy ZIP-pel (Blob). Eredmény: a szerver válasza ({url, reference, scripts}).
 export async function replaceWeb(path, csrf, reference, archive) {
@@ -63,10 +63,11 @@ export async function replaceWeb(path, csrf, reference, archive) {
   return response.json();
 }
 
-// Egy fájl összefésülése. Eredmény: a szerver válasza ({url, reference, scripts, file}).
-export async function writeWebFile(path, csrf, reference, file) {
+// Egy fájl összefésülése. `dir`: a .web egy mappája ("": a gyökér) – oda kerül, keresés nélkül; `name`: más néven (csere
+// az oldaltérképen). Eredmény: a szerver válasza ({url, reference, scripts, file}).
+export async function writeWebFile(path, csrf, reference, file, {dir = null, name = file.name} = {}) {
   if (file.size > webLimit) throw Error(file.name + ": egy fájl legfeljebb 100 MiB lehet.");
-  const response = await fetch(endpoint("web-file", path, reference, file.name), {method: "POST",
+  const response = await fetch(endpoint("web-file", path, reference, name, dir), {method: "POST",
     headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": csrf ?? ""}, body: file});
   if (!response.ok) throw await failure(response, file.name + ": a feltöltés sikertelen");
   return response.json();

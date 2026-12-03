@@ -20,6 +20,30 @@ package struct WebUpdateResult: Content, Sendable {
     package let file: String?
 }
 
+/// Egy .web tartalma az oldaltérképhez (docs/web-frissites-plan.md 5.).
+package struct WebContents: Sendable {
+    package struct Entry: Sendable {
+        /// Útvonal a .web-en belül (szegmensek).
+        package let path: [String]
+        package let size: Int64
+        package let modified: Date?
+        /// Mappánál a tartalma (mappák elöl), fájlnál nil.
+        package let children: [Entry]?
+        package var name: String { path.last ?? "" }
+        /// Az elemek száma a részfában (önmagával együtt nem).
+        package var count: Int { (children ?? []).reduce(0) { $0 + 1 + $1.count } }
+    }
+    /// A .web hivatkozása a projekten belül (`mappa/név.web`).
+    package let reference: String
+    /// A .web címe (`/projekt/…/név.web/`).
+    package let url: String
+    /// Kezelheti-e a kérő (feltöltés, átnevezés, lomtárba).
+    package let manageable: Bool
+    package let entries: [Entry]
+    /// A korlát miatt kimaradt elemek száma.
+    package let omitted: Int
+}
+
 extension WorksheetStore {
     /// Egy fájl legfeljebb ekkora lehet az összefésülésnél (mint a ZIP).
     package static let webFileLimit = WebArchive.maximumArchive
@@ -90,16 +114,24 @@ extension WorksheetStore {
 
     /// Összefésülés: a `name` nevű fájl a .web-be kerül. Ha a gyökérben van ilyen nevű, azt cseréli; ha nincs, de egy
     /// almappában pontosan egy van, azt; különben új fájl a gyökérben. Több azonos nevű (gyökér nélkül): hiba.
+    /// `folder`: a .web egy mappája (útvonal-szegmensek; üres: a gyökér) – ilyenkor pontosan oda kerül (az azonos nevű
+    /// fájlt cseréli), keresés nélkül; a mappának léteznie kell (a .web mappa megnyitása, terv 5.).
     package func writeWebFile(_ bytes: Data, named name: String, project: String, reference rawReference: String,
-                              user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
+                              folder: [String]? = nil, user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
         guard bytes.count <= Self.webFileLimit else { throw Abort(.payloadTooLarge, reason: "Egy fájl legfeljebb 100 MiB lehet.") }
         guard Self.validWebFileName(name) else { throw Abort(.badRequest, reason: "Érvénytelen fájlnév: \(name)") }
         let reference = try WebPresentationReference(rawReference)
         return try lock.withLock {
             let web = try managedWeb(project: project, reference: reference, user: user, unlocks: unlocks)
             try rejectLink(web.directory)
-            let matches = Self.webFiles(named: name, in: web.directory)
             let relative: [String]
+            if let folder {
+                guard try webEntryKind(folder, in: web.directory) == S_IFDIR else { throw Abort(.notFound, reason: "A mappa nem található.") }
+                relative = folder + [name]
+                if try webEntryKind(relative, in: web.directory) == S_IFDIR { throw Abort(.conflict, reason: "Ilyen nevű mappa már van.") }
+                return try storeWebFile(bytes, relative: relative, web: web, project: project, reference: reference, user: user)
+            }
+            let matches = Self.webFiles(named: name, in: web.directory)
             if matches.contains([name]) { relative = [name] }
             else if matches.count == 1 { relative = matches[0] }
             else if matches.isEmpty { relative = [name] }
@@ -107,22 +139,132 @@ extension WorksheetStore {
                 throw Abort(.conflict, reason: "A weboldalban több „\(name)” nevű fájl van (" +
                     matches.prefix(5).map { $0.joined(separator: "/") }.joined(separator: ", ") + "); nem egyértelmű, melyiket kell cserélni.")
             }
-            var target = web.directory
-            for folder in relative.dropLast() {
-                target.appendPathComponent(folder)
-                try rejectLink(target)
+            return try storeWebFile(bytes, relative: relative, web: web, project: project, reference: reference, user: user)
+        }
+    }
+
+    /// A fájl írása a .web-be (zár alatt): atomi csere – ideiglenes rejtett fájl, majd átnevezés (a kérés közben nem lát
+    /// félkész fájlt).
+    private func storeWebFile(_ bytes: Data, relative: [String], web: WebContext, project: String, reference: WebPresentationReference,
+                              user: User?) throws -> WebUpdateResult {
+        let destination = try webEntryURL(relative, in: web.directory)
+        let target = destination.deletingLastPathComponent()
+        let temporary = target.appendingPathComponent(".tn-upload-" + UUID().uuidString)
+        try bytes.write(to: temporary, options: .withoutOverwriting)
+        // A POSIX `rename` a meglévő fájlt egy lépésben cseréli (a FileManager-es csere Linuxon nem mindig atomi).
+        guard rename(temporary.path, destination.path) == 0 else {
+            try? files.removeItem(at: temporary)
+            throw Abort(.internalServerError, reason: "A fájl nem írható: \(relative.joined(separator: "/"))")
+        }
+        return finishWebUpdate(web.directory, project: project, reference: reference, user: user, file: relative.joined(separator: "/"))
+    }
+
+    /// A .web egy elemének helye (minden szegmens ellenőrzött név, link nélkül). Üres útvonal: a .web gyökere.
+    private func webEntryURL(_ relative: [String], in directory: URL) throws -> URL {
+        var url = directory
+        for part in relative {
+            guard Self.validWebFileName(part) else { throw Abort(.badRequest, reason: "Érvénytelen név: \(part)") }
+            url.appendPathComponent(part)
+            try rejectLink(url)
+        }
+        return url
+    }
+
+    /// A .web egy elemének fajtája (`S_IFDIR`, `S_IFREG`), vagy nil, ha nincs ilyen (link nem számít).
+    private func webEntryKind(_ relative: [String], in directory: URL) throws -> mode_t? {
+        let url = try webEntryURL(relative, in: directory)
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        let kind = info.st_mode & S_IFMT
+        return kind == S_IFDIR || kind == S_IFREG ? kind : nil
+    }
+
+    /// Új (üres) mappa a .web egy mappájában.
+    package func createWebFolder(_ parent: [String], named name: String, project: String, reference rawReference: String,
+                                 user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
+        let name = name.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping
+        guard Self.validWebFileName(name) else { throw Abort(.badRequest, reason: "Érvénytelen mappanév: \(name)") }
+        let reference = try WebPresentationReference(rawReference)
+        return try lock.withLock {
+            let web = try managedWeb(project: project, reference: reference, user: user, unlocks: unlocks)
+            guard try webEntryKind(parent, in: web.directory) == S_IFDIR else { throw Abort(.notFound) }
+            guard try webEntryKind(parent + [name], in: web.directory) == nil else { throw Abort(.conflict, reason: "Ilyen nevű elem már van.") }
+            try files.createDirectory(at: webEntryURL(parent + [name], in: web.directory), withIntermediateDirectories: false)
+            return finishWebUpdate(web.directory, project: project, reference: reference, user: user)
+        }
+    }
+
+    /// A .web egy fájljának vagy mappájának átnevezése (ugyanabban a mappában). A HTML hivatkozásai nem követik.
+    package func renameWebEntry(_ relative: [String], to newName: String, project: String, reference rawReference: String,
+                                user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
+        let newName = newName.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping
+        guard !relative.isEmpty, Self.validWebFileName(newName) else { throw Abort(.badRequest, reason: "Érvénytelen név: \(newName)") }
+        let reference = try WebPresentationReference(rawReference)
+        return try lock.withLock {
+            let web = try managedWeb(project: project, reference: reference, user: user, unlocks: unlocks)
+            guard try webEntryKind(relative, in: web.directory) != nil else { throw Abort(.notFound) }
+            let target = Array(relative.dropLast()) + [newName]
+            if target == relative { return finishWebUpdate(web.directory, project: project, reference: reference, user: user) }
+            // Kis- és nagybetű-csere ugyanazon a néven (kis-nagybetű-érzéketlen kötet): megengedett.
+            if relative.last!.lowercased() != newName.lowercased(), try webEntryKind(target, in: web.directory) != nil {
+                throw Abort(.conflict, reason: "Ilyen nevű elem már van.")
             }
-            let destination = target.appendingPathComponent(relative[relative.count - 1])
-            try rejectLink(destination)
-            // Atomi csere: ideiglenes rejtett fájl, majd átnevezés (a kérés közben nem lát félkész fájlt).
-            let temporary = target.appendingPathComponent(".tn-upload-" + UUID().uuidString)
-            try bytes.write(to: temporary, options: .withoutOverwriting)
-            // A POSIX `rename` a meglévő fájlt egy lépésben cseréli (a FileManager-es csere Linuxon nem mindig atomi).
-            guard rename(temporary.path, destination.path) == 0 else {
-                try? files.removeItem(at: temporary)
-                throw Abort(.internalServerError, reason: "A fájl nem írható: \(relative.joined(separator: "/"))")
+            try files.moveItem(at: webEntryURL(relative, in: web.directory), to: webEntryURL(target, in: web.directory))
+            return finishWebUpdate(web.directory, project: project, reference: reference, user: user, file: target.joined(separator: "/"))
+        }
+    }
+
+    /// A .web egy fájlja vagy mappája a projekt lomtárába (onnan visszaállítható az eredeti helyére).
+    package func trashWebEntry(_ relative: [String], project: String, reference rawReference: String,
+                               user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
+        guard !relative.isEmpty else { throw Abort(.badRequest) }
+        let reference = try WebPresentationReference(rawReference)
+        return try lock.withLock {
+            let web = try managedWeb(project: project, reference: reference, user: user, unlocks: unlocks)
+            guard try webEntryKind(relative, in: web.directory) != nil else { throw Abort(.notFound) }
+            let source = try webEntryURL(relative, in: web.directory)
+            let destination = try webPartTrashDestination(source, web: web.directory, in: context(WorksheetPath([project])))
+            try files.moveItem(at: source, to: destination)
+            return finishWebUpdate(web.directory, project: project, reference: reference, user: user)
+        }
+    }
+
+    /// A .web tartalma az oldaltérképhez (aki olvashatja); rejtett elemek, beállításfájl és linkek nélkül. Legfeljebb
+    /// `limit` elem és 8 mélység; a többi kimarad (`omitted`).
+    package func webContents(project: String, reference rawReference: String, user: User?, unlocks: Set<String>, limit: Int = 600) throws -> WebContents? {
+        let reference = try WebPresentationReference(rawReference)
+        return try lock.withLock {
+            guard let web = try webContext(project: project, reference: reference, user: user, unlocks: unlocks) else { return nil }
+            try web.access.authorize(user, unlocks: unlocks)
+            var count = 0, omitted = 0
+            func visit(_ url: URL, _ relative: [String]) -> [WebContents.Entry] {
+                var entries: [WebContents.Entry] = []
+                let names = ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? [])
+                    .filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                for name in names {
+                    let child = url.appendingPathComponent(name)
+                    var info = stat()
+                    guard lstat(child.path, &info) == 0 else { continue }
+                    let kind = info.st_mode & S_IFMT
+                    guard kind == S_IFDIR || kind == S_IFREG else { continue }
+                    guard count < limit, relative.count < 8 else { omitted += 1; continue }
+                    count += 1
+                    let path = relative + [name.precomposedStringWithCanonicalMapping]
+                    #if canImport(Darwin)
+                    let seconds = TimeInterval(info.st_mtimespec.tv_sec)
+                    #else
+                    let seconds = TimeInterval(info.st_mtim.tv_sec)
+                    #endif
+                    // A dátum nélküli ZIP-ből kicsomagolt fájl ideje 1980 körüli: az nem látszik.
+                    entries.append(.init(path: path, size: Int64(info.st_size), modified: seconds > 347_155_200 ? Date(timeIntervalSince1970: seconds) : nil,
+                                         children: kind == S_IFDIR ? visit(child, path) : nil))
+                }
+                // Mappák elöl, utánuk a fájlok.
+                return entries.filter { $0.children != nil } + entries.filter { $0.children == nil }
             }
-            return finishWebUpdate(web.directory, project: project, reference: reference, user: user, file: relative.joined(separator: "/"))
+            let entries = visit(web.directory, [])
+            return WebContents(reference: reference.relativePath, url: reference.url(in: project), manageable: web.manageable,
+                               entries: entries, omitted: omitted)
         }
     }
 

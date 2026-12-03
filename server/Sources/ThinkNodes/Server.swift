@@ -1939,6 +1939,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             guard let web = req.query[String.self, at: "web"] else { throw Abort(.badRequest) }
             let name = req.query[String.self, at: "name"]
             if single && name == nil { throw Abort(.badRequest) }
+            // `dir`: a .web egy mappája (üres: a gyökér) – oda kerül a fájl, keresés nélkül (oldaltérkép, terv 5.).
+            let folder = req.query[String.self, at: "dir"].map { $0.split(separator: "/").map(String.init) }
             let project = path.parts[0]
             try await req.application.threadPool.runIfActive {
                 try store.requireWebManageable(project: project, reference: web, user: identity.user, unlocks: identity.unlocks)
@@ -1947,13 +1949,45 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             guard let body = try await req.body.collect(max: limit).get() else { throw Abort(.badRequest) }
             let bytes = Data(buffer: body)
             let result = try await req.application.threadPool.runIfActive {
-                single ? try store.writeWebFile(bytes, named: name ?? "", project: project, reference: web, user: identity.user, unlocks: identity.unlocks)
+                single ? try store.writeWebFile(bytes, named: name ?? "", project: project, reference: web, folder: folder, user: identity.user, unlocks: identity.unlocks)
                     : try store.replaceWeb(bytes, project: project, reference: web, user: identity.user, unlocks: identity.unlocks)
             }
             live.webUpdated(project: project, url: result.url, scripts: result.scripts)
             live.pages.publish(.structure, at: path)
             return result
         }
+    }
+
+    // A .web mappa elemei az oldaltérképen (terv 5.): új mappa, átnevezés, lomtárba – szkript nélkül is (űrlap, utána
+    // vissza az oldaltérképre). `web`: a .web hivatkozása a projektben, `path`: az elem (új mappánál a szülő) útvonala a
+    // .web-en belül. A feltöltés szkripttel megy (/api/web-file `dir` paraméterrel).
+    app.post("api", "web-form", "**") { req async throws -> Response in
+        struct Form: Content { let action: String; let web: String; let path: String?; let value: String?; let page: String?; let sheet: String?; let csrf: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let folder = try WorksheetPath(req.parameters.getCatchall())
+        let project = folder.parts[0]
+        let entry = (form.path ?? "").split(separator: "/").map(String.init)
+        let (user, unlocks) = (identity.user, identity.unlocks)
+        let result: WebUpdateResult
+        do {
+            if user == nil { throw Abort(.forbidden) }
+            result = try await req.application.threadPool.runIfActive {
+                switch form.action {
+                case "mkdir": try store.createWebFolder(entry, named: form.value ?? "", project: project, reference: form.web, user: user, unlocks: unlocks)
+                case "rename": try store.renameWebEntry(entry, to: form.value ?? "", project: project, reference: form.web, user: user, unlocks: unlocks)
+                case "trash": try store.trashWebEntry(entry, project: project, reference: form.web, user: user, unlocks: unlocks)
+                default: throw Abort(.badRequest)
+                }
+            }
+        } catch let error as any AbortError where error.status != .internalServerError {
+            req.logger.notice("Web form \(form.action) failed: \(error.reason)")
+            return sitemapReturn(form.page, form.sheet, failed: FileFailure(error))
+        }
+        live.webUpdated(project: project, url: result.url, scripts: result.scripts)
+        live.pages.publish(.structure, at: folder)
+        return sitemapReturn(form.page, form.sheet)
     }
 
     app.post("api", "web-rename", "**") { req async throws -> [String: String] in
@@ -2854,8 +2888,20 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, selected: Wo
     let linked = tree.folders.contains(where: { !$0.files.isEmpty })
         ? try await req.application.threadPool.runIfActive { store.linkedFiles(project: folder.parts[0]) } : []
     let projectDates = folder.parts.count == 1 ? store.projectDates(folder.parts[0]) : (created: nil, edited: nil)
+    // A .web mappák tartalma (a fában mappaként nyithatók; docs/web-frissites-plan.md 5.), hivatkozásuk szerint.
+    let webContents: [String: WebContents] = tree.folders.allSatisfy({ $0.webs.isEmpty }) ? [:]
+        : try await req.application.threadPool.runIfActive {
+            var result: [String: WebContents] = [:]
+            for list in tree.folders {
+                for name in list.webs {
+                    let reference = (list.folder.parts.dropFirst() + [name + ".web"]).joined(separator: "/")
+                    result[reference] = try? store.webContents(project: folder.parts[0], reference: reference, user: identity.user, unlocks: identity.unlocks)
+                }
+            }
+            return result
+        }
     return sitemapPage(req, tree: tree, selected: selected, log: log, social: social, labels: labels, picture: picture, trash: trash, projectDates: projectDates, session: identity, updates: updates,
-                       editorAccounts: accounts, linkedFiles: linked, chat: chat)
+                       editorAccounts: accounts, linkedFiles: linked, chat: chat, webContents: webContents)
 }
 
 /// A lap leírása egy sorban, a markdown jelei nélkül (közösségi előnézet leírása).
@@ -2873,7 +2919,7 @@ private func sheetRelative(_ path: WorksheetPath, to folder: WorksheetPath) -> S
 private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPath? = nil, log: SitemapLog?, social: SocialMeta? = nil, labels: [String] = [],
                          picture: (current: Date?, sources: [String]) = (nil, []), trash: [WorksheetStore.TrashEntry] = [],
                          projectDates: (created: Date?, edited: Date?) = (nil, nil), session: SessionInfo, updates: PageUpdates.Subscription, editorAccounts: [String] = [],
-                         linkedFiles: Set<String> = [], chat: SitemapChat? = nil) -> Response {
+                         linkedFiles: Set<String> = [], chat: SitemapChat? = nil, webContents: [String: WebContents] = [:]) -> Response {
     let listing = tree.listing, folder = listing.folder, access = listing.access
     // A mappa lapja (a fejléc helyi menüje és a csevegés ehhez kötődik): a főlap, ennek hiányában az első lap. A nagy
     // megtekintő vászon megszűnt (2026-12-03): az oldaltérképen csak a lapok bélyegképei vannak.
@@ -2923,17 +2969,71 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let more = list.files.count > 200 ? "<p class=\"muted\">… és még \(list.files.count - 200) fájl (Files).</p>" : ""
         return "<ul class=\"file-grid tree-files\(manage ? " with-actions" : "")\">\(rows.joined())</ul>" + more
     }
+    // A .web mappa a fában (terv 5.): lenyitva a tartalma – almappák és fájlok, a fájl a .web címén nyílik; kezelési joggal
+    // minden elemen „⋯” menü (feltöltés ide / csere, új mappa, átnevezés, lomtárba). A név a weboldalt nyitja új lapon.
+    // `data-web-key`: a lenyitott állapot az élő frissítés után is megmarad (sitemap.js).
+    func webBranch(_ list: FolderListing, _ name: String) -> String {
+        let url = list.folder.folderURL
+        let reference = (list.folder.parts.dropFirst() + [name + ".web"]).joined(separator: "/")
+        let href = "/\(url)/\(encodeWebAsset(name + ".web"))/"
+        guard let contents = webContents[reference] else {
+            return "<ul class=\"worksheet-links tree-webs\"><li><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("website"))<span>\(escaped(name))</span></a></li></ul>"
+        }
+        let manage = session.user != nil && contents.manageable
+        func form(_ action: String, _ path: [String], _ inner: String, confirm: String? = nil) -> String {
+            "<form method=\"post\" action=\"/api/web-form/\(url)\"\(confirm.map { " data-confirm=\"\(escaped($0))\"" } ?? "")>\(fileFormFields)"
+                + "<input type=\"hidden\" name=\"action\" value=\"\(action)\"><input type=\"hidden\" name=\"web\" value=\"\(escaped(reference))\">"
+                + "<input type=\"hidden\" name=\"path\" value=\"\(escaped(path.joined(separator: "/")))\">\(inner)</form>"
+        }
+        // Egy elem „⋯” menüje (nil: a .web gyökere).
+        func actions(_ entry: WebContents.Entry?) -> String {
+            guard manage else { return "" }
+            let path = entry?.path ?? [], label = entry?.name ?? name
+            let folder = entry?.children != nil || entry == nil
+            var items: [String] = []
+            if folder {
+                items.append("<button type=\"button\" class=\"button small web-upload-open\" data-web-dir=\"\(escaped(path.joined(separator: "/")))\" hidden data-needs-script>\(uiIcon("upload"))Feltöltés ide</button>")
+                items.append(form("mkdir", path, "<input type=\"text\" name=\"value\" required maxlength=\"180\" placeholder=\"Új mappa neve\" aria-label=\"Új mappa · \(escaped(label))\"><button type=\"submit\" class=\"button small\">\(uiIcon("folder"))Új mappa</button>"))
+            } else {
+                items.append("<button type=\"button\" class=\"button small web-upload-open\" data-web-dir=\"\(escaped(path.dropLast().joined(separator: "/")))\" data-web-name=\"\(escaped(label))\" hidden data-needs-script>\(uiIcon("upload"))Csere…</button>")
+            }
+            if let entry {
+                items.append(form("rename", entry.path, "<input type=\"text\" name=\"value\" required maxlength=\"180\" value=\"\(escaped(label))\" aria-label=\"Új név · \(escaped(label))\"><button type=\"submit\" class=\"button small\">\(uiIcon("edit"))Átnevezés</button>"))
+                items.append(form("trash", entry.path, "<button type=\"submit\" class=\"button small\">\(uiIcon("trash"))Lomtárba</button>",
+                                  confirm: "Lomtárba helyezed: " + entry.path.joined(separator: "/") + "?\nA weboldal hivatkozásai nem követik; a lomtárból visszaállítható."))
+            }
+            return "<details class=\"file-actions\(folder ? " folder-actions" : "")\"><summary class=\"button small\" aria-label=\"Kezelés · \(escaped(label))\" title=\"Kezelés\">\(uiIcon("more"))</summary><div class=\"file-actions-panel panel\">\(items.joined())</div></details>"
+        }
+        func entries(_ list: [WebContents.Entry]) -> String {
+            let folders = list.filter { $0.children != nil }.map { entry in
+                let inner = entries(entry.children ?? [])
+                return "<details class=\"tree-folder tree-web-folder\" data-web-key=\"\(escaped(reference + "/" + entry.path.joined(separator: "/")))\"\(manage ? " data-web-dir=\"\(escaped(entry.path.joined(separator: "/")))\"" : "")>"
+                    + "<summary><span class=\"tree-web-name\">\(uiIcon("folder"))<span>\(escaped(entry.name))</span></span> <small class=\"muted\">[\(entry.count)]</small></summary>"
+                    + actions(entry) + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div></details>"
+            }
+            let files = list.filter { $0.children == nil }.map { entry in
+                let link = href + entry.path.map(WebPresentationRequest.encodeAsset).joined(separator: "/")
+                let date = entry.modified.map(dates.string(from:)) ?? ""
+                return "<li>\(actions(entry))<a class=\"file-name\" href=\"\(link)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(entry.name))</span></a>"
+                    + "<small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(fileSizeText(entry.size)))</small></li>"
+            }
+            return folders.joined() + (files.isEmpty ? "" : "<ul class=\"file-grid tree-files\(manage ? " with-actions" : "")\">\(files.joined())</ul>")
+        }
+        let inner = entries(contents.entries)
+        let omitted = contents.omitted > 0 ? "<p class=\"muted\">… és még \(contents.omitted) elem (túl sok vagy túl mélyen van).</p>" : ""
+        let total = contents.entries.reduce(0) { $0 + 1 + $1.count }
+        return "<details class=\"tree-folder tree-web\" data-web=\"\(escaped(reference))\" data-web-folder=\"\(url)\" data-web-key=\"\(escaped(reference))\"\(manage ? " data-web-dir=\"\"" : "")>"
+            + "<summary><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\" title=\"A weboldal megnyitása új lapon\">\(uiIcon("website"))<span>\(escaped(name))</span></a> <small class=\"muted\" title=\"\(total) elem\">[\(total)]</small></summary>"
+            + actions(nil) + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres weboldal.</p>" : inner)\(omitted)</div></details>"
+    }
     // Feltöltési célpont (ráejtés, sitemap.js): ahol a kérő szerkeszthet.
     func uploadZone(_ list: FolderListing) -> String { session.user != nil && list.access.editable ? " data-upload=\"true\"" : "" }
     func branch(_ node: FolderTree, root: Bool) -> String {
         let list = node.listing, url = list.folder.folderURL
         let sheets = list.sheets.isEmpty ? "" : "<ul class=\"tree-sheets\" data-current-sheet=\"\(url)\">\(list.sheets.map(card).joined())</ul>"
         let fileRows = fileList(list)
-        // A mappa prezentációi (a fában csak a név).
-        let webItems: [String] = list.webs.map {
-            "<li><a href=\"/\(url)/\(encodeWebAsset($0 + ".web"))/\" target=\"_blank\" rel=\"noopener\">\(uiIcon("website"))<span>\(escaped($0))</span></a></li>"
-        }
-        let webs: String = webItems.isEmpty ? "" : "<ul class=\"worksheet-links tree-webs\">" + webItems.joined() + "</ul>"
+        // A mappa prezentációi: mappaként nyithatók (a tartalmuk), a név a weboldalt nyitja.
+        let webs: String = list.webs.isEmpty ? "" : "<div class=\"tree-webs\">" + list.webs.map { webBranch(list, $0) }.joined() + "</div>"
         let subfolders = node.children.map { branch($0, root: false) }.joined()
         if root {
             // A mappa kezelése: a mappa lapjai alatt, az almappák fölött.

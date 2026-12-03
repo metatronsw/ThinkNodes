@@ -33,6 +33,10 @@ const PLAN = {
   "p1000-glass": ["load", "idle", "pan", "zoom", "hitch", "drag"],
   LiquidGlass: ["load", "idle", "pan", "zoom", "hitch", "drag"],
   tabla: ["load", "table", "type"],
+  // A Test projekt mérőlapjai (tools/demo/make-demo.py, a helyi adatmappában): node Tests/Perf/bench-test.mjs CÍMKE
+  "test/perf/doboz-1000": ["load", "idle", "pan", "zoom", "hitch", "drag"],
+  "test/perf/doboz-300": ["load", "idle", "pan", "zoom", "hitch", "drag"],
+  "test/perf/animalt-300": ["load", "idle", "pan", "zoom", "hitch", "drag"],
 };
 const SCENARIOS = {
   load: sheet => load.run(sheet, query),

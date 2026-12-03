@@ -2151,6 +2151,8 @@ svg text { text-rendering: geometricPrecision; }
 .tree-folder > summary small { font-size: .8rem; }
 .tree-children { margin-inline-start: 9px; padding-inline-start: 16px; border-inline-start: 2px solid var(--line); }
 .tree-webs { margin: 0 0 .6rem; }
+/* A .web mappa almappájának neve (nem link: a weboldal a .web nevén nyílik). */
+.tree-folder > summary > .tree-web-name { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 /* A mappa letölthető fájljai a lapkártyák után (a vászon alatt és a Mappák fájában is). */
 .tree-files { margin: .4rem 0 .8rem; font-size: .92rem; }
 /* Fájlsorok rácsban: név, dátum, méret, [útvonal] – az oszlopok soronként egy vonalban, bő térközzel. */

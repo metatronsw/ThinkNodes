@@ -1,9 +1,10 @@
 # Változások
 
-## 2026-12-03 – Weboldal frissítése, önálló .html
+## 2026-12-03 – Weboldal frissítése, .web mappa az oldaltérképen, önálló .html
 
 - **Weboldal frissítése** (feltöltés ikon a .web doboz eszközei között): a meglévő weboldal ZIP-pel vagy mappával teljesen cserélhető (a régi változat a projekt lomtárába kerül), fájlokkal összefésülhető (az azonos nevű fájl cserélődik, az új bekerül, a többi marad). A doboz, a link, a név, a publikus jog és a vonalak maradnak; a nyitott szerkesztőkben az oldal újratöltődik.
 - **Önálló .html:** a vászonra vagy az oldaltérképre feltöltött `.html` / `.htm` saját `.web` mappát kap (a fájl az eredeti nevén), a vásznon webdoboz lesz.
+- **A .web mappa az oldaltérképen:** a fában a weboldal mappaként lenyitható (almappák, fájlok). Kezelési joggal minden elem „⋯” menüjéből: **Feltöltés ide**, **Új mappa**, fájlon **Csere…** (a régi nevén), **Átnevezés**, **Lomtárba**; fájl a weboldalra vagy egy mappájára ejtve is feltölthető. A lomtárba tett elem a projekt lomtárából visszaállítható.
 - **Nem kell `.web` a névbe:** a weboldalt a tartalma alapján ismeri fel a rendszer; az `oldal.web.zip`-ből `oldal.web` lesz. Az oldaltérképre feltöltött weboldalas ZIP is .web lesz, nem sima fájl.
 
 ## 2026-12-03 – .web közös képek, oldaltérkép frissülése

@@ -194,10 +194,18 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Markdown további helyen: a nagy .md fájlok külön ablakos szerkesztője (forrásszerkesztő, színezés).
 - A dobozszöveg blokkjai most a szervertől jönnek: nagy lapon (`p300` / `p1000`) mérni a betöltést és a gépelés utáni frissítést (PERF.md).
 
-# .web mappa megnyitása (terv: server/docs/web-frissites-plan.md 5.)
-* A .web mappa az oldaltérképen és a tallózóban projektmappaként: látható tartalom, fájlonként feltöltés, csere, átnevezés, lomtárba tétel, almappa; a .web-nek ma nincs helyi menüje az oldaltérképen (a Weboldal frissítése csak a doboz eszközeiből érhető el).
+# .web az oldaltérképen (server/docs/web-frissites-plan.md 5.)
+* A .web átnevezése, lomtárba tétele és publikussá tétele az oldaltérképről is (ma csak a doboz eszközeiből); kell-e?
+- A lomtárból a .web-be visszaállított elem után a nyitott szerkesztők nem kapnak `webUpdated` jelzést (az élő ablak a régi tartalmat mutatja újratöltésig).
 
 # .web biztonság (2026-12-03)
 * Publikus .web nem publikus projektben: a vendég / nem tag néző a `../` hivatkozott közös projektfájlokat (képek) nem kapja meg (sem élőben, sem a képen) – kell-e ilyenkor a .web által ténylegesen használt közös fájlokat is kiadni (pl. a megfigyelt függőségek listája alapján, `.web-dependencies.json`)?
 * Az oldaltérkép bélyegképe nem frissül, ha csak a .web mappa saját képe (`preview.png`) változik (a lapfájl nem változik); pillanatkép nélküli .web dobozoknál kell-e ezt is figyelni?
 * Szkriptes .web jóváhagyásának visszavonása (pl. „Visszavonás” gomb az adminoldalon): 2026-12-03-án döntés szerint most nem kell; ma csak a tartalom módosítása állítja vissza a várakozást (docs/web-plan.md 7. rész).
+
+# Bemutató és próbaprojektek: Test, ThinkDemo (2026-12-03; generátor: server/tools/demo)
++ A ThinkDemo és a Test lapjai szemmel, világos és sötét módban, Chrome-ban és Safariban: a Manual lapjain a nyilak a jó gombra mutatnak-e, a szövegek és a gyorsbillentyűk pontosak-e.
+* További Manual-lapok: a .web oldal nézete, a `?txt` szöveges szerkesztő, a fiókoldal, az Útmutató; a Manual képei sötét módban is (a `capture-ui.mjs` most világos módban fényképez).
+* Bemutató-kiegészítések: előadás-forgatókönyv a főlaphoz (sorrend, mit mondjunk), a ThinkDemo ZIP-exportja letölthető mintaként a főoldalon.
+- A Manual képei a felület változásakor elavulnak: a felület nagyobb változásai után teljes újragenerálás (server/docs/demo-projektek.md).
+- A Test projekt teljesítménylapjainak (`test/perf/doboz-1000`, `doboz-300`, `animalt-300`) hiteles mérése release builddel: `node Tests/Perf/bench-test.mjs CÍMKE` – előtte szólni.

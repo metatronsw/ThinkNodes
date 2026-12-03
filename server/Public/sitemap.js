@@ -8,6 +8,7 @@ import "./peer-popup.js";
 import {importPackage, isPackageZip} from "./package.js";
 import {copySheet, moveSheet} from "./sheet-move.js";
 import {droppedItems, isHTMLFile, readFolder, singlePageFolder, uploadFolder, uploadFolderAsWeb} from "./folder-upload.js";
+import {writeWebFile} from "./web-update.js";
 
 let main = document.querySelector("#sitemap");
 
@@ -415,6 +416,53 @@ document.addEventListener("click", event => {
   input.click();
 });
 
+// A .web mappa a fában (docs/web-frissites-plan.md 5.): a „Feltöltés ide” (a .web egy mappájába, az azonos nevű fájlt
+// cseréli) és a fájl „Csere…” pontja (a választott fájl a régi nevén kerül a helyére), illetve a .web mappájára ejtett
+// fájlok (/api/web-file `dir`). Utána a nyitott szerkesztők újratöltik az oldalt (a szerver jelzi).
+async function uploadIntoWeb(holder, dir, files, name = null) {
+  const web = holder.closest("#sitemap [data-web]");
+  if (!web || uploading || !files.length) return;
+  uploading = true;
+  const failed = [];
+  try {
+    for (const [index, file] of files.entries()) {
+      uploadStatus("Feltöltés a weboldalba: " + (index + 1) + " / " + files.length + " – " + file.name);
+      try { await writeWebFile(web.dataset.webFolder, main.dataset.csrf ?? "", web.dataset.web, file, {dir, name: name ?? file.name}); }
+      catch (error) { failed.push(error.message); }
+    }
+    uploadStatus(null);
+    if (failed.length) alert("Nem sikerült feltölteni:\n" + failed.slice(0, 30).join("\n"));
+    const current = await fetchPage();
+    if (!adopt(current.page)) location.reload();
+  } finally {
+    uploading = false;
+    uploadStatus(null);
+  }
+}
+document.addEventListener("click", event => {
+  const opener = event.target.closest?.(".web-upload-open");
+  if (!opener || !main.contains(opener)) return;
+  event.preventDefault();
+  closePopups();
+  const name = opener.dataset.webName ?? null;
+  const input = document.createElement("input");
+  Object.assign(input, {type: "file", multiple: !name, hidden: true});
+  input.addEventListener("change", () => { uploadIntoWeb(opener, opener.dataset.webDir ?? "", [...input.files], name); input.remove(); });
+  input.addEventListener("cancel", () => input.remove());
+  document.body.append(input);
+  input.click();
+});
+// A lenyitott .web mappák az élő frissítés (a fa cseréje) után is nyitva maradnak.
+const openWebs = new Set();
+document.addEventListener("toggle", event => {
+  const item = event.target;
+  if (!(item instanceof HTMLDetailsElement) || !item.dataset.webKey) return;
+  if (item.open) openWebs.add(item.dataset.webKey); else openWebs.delete(item.dataset.webKey);
+}, true);
+window.addEventListener("thinknodes-page-updated", () => {
+  for (const item of main.querySelectorAll("details[data-web-key]")) if (openWebs.has(item.dataset.webKey)) item.open = true;
+});
+
 // Ráejtés: a célpont a vászon alatti rész (a megnyitott mappa) vagy a fában egy mappa (`data-drop-folder`); a célpont
 // kiemelődik, amint a fájl fölé ér (a `dragenter` is elfogadja – különben a Safari egy ideig a `body`-t tekinti célnak).
 // Ahol a kérő nem tölthet fel (vendég, nem tag, zárolt – a szerver adja az okot: `data-upload-denied`), üzenetet kap. Az
@@ -422,6 +470,9 @@ document.addEventListener("click", event => {
 const dragsFiles = event => !!event.dataTransfer?.types.includes("Files");
 function uploadTarget(event) {
   const element = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+  // A kezelhető .web (vagy egy mappája): a fájlok oda kerülnek.
+  const web = element?.closest("#sitemap [data-web-dir]");
+  if (web) return {holder: web, web: true, dir: web.dataset.webDir, allowed: true};
   const holder = element?.closest("#sitemap [data-drop-folder]");
   return holder ? {holder, folder: holder.dataset.dropFolder, allowed: holder.dataset.upload === "true"} : null;
 }
@@ -444,6 +495,11 @@ document.addEventListener("drop", event => {
   if (!target.allowed) { alert("Nem tölthetsz fel ide. " + (main.dataset.uploadDenied ?? "")); return; }
   // A ráejtett mappák (szinkron kell kiolvasni őket) a mappafeltöltésbe, a fájlok a szokott útra.
   const {folders, files} = droppedItems(event.dataTransfer);
+  if (target.web) {
+    if (folders.length) alert("A weboldalba csak fájlok ejthetők; mappát az „Új mappa” után fájlonként, vagy a dobozon a Weboldal frissítésével (teljes csere) lehet feltenni.");
+    uploadIntoWeb(target.holder, target.dir, files);
+    return;
+  }
   uploadInto(target.folder, {files, folders});
 });
 

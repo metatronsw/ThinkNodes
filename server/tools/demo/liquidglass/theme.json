@@ -1,0 +1,11 @@
+{
+  "name": "Liquid Glass",
+  "effects": "liquid",
+  "boxRadius": 22,
+  "lineScale": {
+    "straight": {
+      "plain": 0.9,
+      "thick": 0.7
+    }
+  }
+}

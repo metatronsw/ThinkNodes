@@ -1,0 +1,1556 @@
+{
+  "appearance" : {
+    "palette" : 1,
+    "theme" : 4
+  },
+  "background" : 0,
+  "creator" : "admin",
+  "edges" : [
+    {
+      "animated" : true,
+      "appearance" : "thick",
+      "color" : 4,
+      "endArrow" : true,
+      "id" : "w000",
+      "source" : "lead-a",
+      "target" : {
+        "node" : "hero"
+      },
+      "type" : "straight"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 4,
+      "endArrow" : true,
+      "id" : "w002",
+      "label" : "Egyenes",
+      "source" : "shape-rounded",
+      "target" : {
+        "node" : "shape-rectangle"
+      },
+      "type" : "straight"
+    },
+    {
+      "appearance" : "dashed",
+      "color" : 5,
+      "endArrow" : true,
+      "id" : "w003",
+      "label" : "S-forma",
+      "source" : "shape-rectangle",
+      "target" : {
+        "node" : "shape-ellipse"
+      },
+      "type" : "sCurve"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 6,
+      "endArrow" : true,
+      "id" : "w004",
+      "label" : "Villám",
+      "source" : "shape-ellipse",
+      "target" : {
+        "node" : "shape-diamond"
+      },
+      "type" : "zigzag"
+    },
+    {
+      "appearance" : "dotted",
+      "color" : 7,
+      "endArrow" : true,
+      "id" : "w005",
+      "label" : "Zigzag",
+      "source" : "shape-diamond",
+      "target" : {
+        "node" : "shape-triangle"
+      },
+      "type" : "lightning"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 11,
+      "endArrow" : true,
+      "id" : "w006",
+      "label" : "Íves",
+      "source" : "shape-triangle",
+      "target" : {
+        "node" : "shape-pentagon"
+      },
+      "type" : "arc"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 12,
+      "endArrow" : true,
+      "id" : "w007",
+      "label" : "Kötél",
+      "source" : "shape-pentagon",
+      "target" : {
+        "node" : "shape-hexagon"
+      },
+      "type" : "rope"
+    },
+    {
+      "appearance" : "thick",
+      "color" : 13,
+      "endArrow" : true,
+      "id" : "w008",
+      "label" : "",
+      "source" : "shape-hexagon",
+      "target" : {
+        "node" : "shape-parallelogram"
+      },
+      "type" : "straight"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 3,
+      "endArrow" : true,
+      "id" : "w009",
+      "source" : "cont-b",
+      "target" : {
+        "node" : "cont-c"
+      },
+      "type" : "sCurve"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 3,
+      "endArrow" : true,
+      "id" : "w010",
+      "source" : "cont-c",
+      "target" : {
+        "node" : "cont-a"
+      },
+      "type" : "arc"
+    },
+    {
+      "animated" : true,
+      "appearance" : "plain",
+      "color" : 4,
+      "endArrow" : true,
+      "id" : "w011",
+      "source" : "hub",
+      "startArrow" : false,
+      "target" : {
+        "node" : "leaf-0"
+      },
+      "type" : "straight"
+    },
+    {
+      "animated" : false,
+      "appearance" : "thick",
+      "color" : 5,
+      "endArrow" : true,
+      "id" : "w012",
+      "source" : "hub",
+      "startArrow" : false,
+      "target" : {
+        "node" : "leaf-1"
+      },
+      "type" : "sCurve"
+    },
+    {
+      "animated" : true,
+      "appearance" : "dashed",
+      "color" : 6,
+      "endArrow" : true,
+      "id" : "w013",
+      "size" : 2,
+      "source" : "hub",
+      "startArrow" : false,
+      "target" : {
+        "node" : "leaf-2"
+      },
+      "type" : "zigzag"
+    },
+    {
+      "animated" : true,
+      "appearance" : "dotted",
+      "color" : 7,
+      "endArrow" : true,
+      "id" : "w014",
+      "size" : 2,
+      "source" : "hub",
+      "startArrow" : false,
+      "target" : {
+        "node" : "leaf-3"
+      },
+      "type" : "lightning"
+    },
+    {
+      "animated" : false,
+      "appearance" : "plain",
+      "color" : 11,
+      "endArrow" : true,
+      "id" : "w015",
+      "size" : 3,
+      "source" : "hub",
+      "startArrow" : true,
+      "target" : {
+        "node" : "leaf-4"
+      },
+      "type" : "arc"
+    },
+    {
+      "animated" : false,
+      "appearance" : "plain",
+      "color" : 12,
+      "endArrow" : true,
+      "id" : "w016",
+      "size" : 2,
+      "source" : "hub",
+      "startArrow" : false,
+      "target" : {
+        "node" : "leaf-5"
+      },
+      "type" : "rope"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 4,
+      "endArrow" : false,
+      "id" : "w017",
+      "source" : "hub",
+      "target" : {
+        "node" : "f6a165c1f2a90bdc9ba5680e80ba0e7f"
+      },
+      "type" : "straight"
+    },
+    {
+      "appearance" : "dashed",
+      "color" : 7,
+      "endArrow" : false,
+      "id" : "w018",
+      "source" : "f6a165c1f2a90bdc9ba5680e80ba0e7f",
+      "target" : {
+        "node" : "j2"
+      },
+      "type" : "sCurve"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 7,
+      "endArrow" : true,
+      "id" : "w019",
+      "source" : "j2",
+      "target" : {
+        "node" : "f-md"
+      },
+      "type" : "arc"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 6,
+      "endArrow" : true,
+      "id" : "w020",
+      "source" : "j2",
+      "target" : {
+        "node" : "leaf-2"
+      },
+      "type" : "lightning"
+    },
+    {
+      "appearance" : "plain",
+      "endArrow" : false,
+      "id" : "w021",
+      "source" : "d-csv",
+      "target" : {
+        "node" : "d-bar"
+      },
+      "type" : "sCurve"
+    },
+    {
+      "appearance" : "plain",
+      "endArrow" : false,
+      "id" : "w022",
+      "source" : "d-csv",
+      "target" : {
+        "node" : "d-line"
+      },
+      "type" : "sCurve"
+    },
+    {
+      "appearance" : "plain",
+      "endArrow" : false,
+      "id" : "w023",
+      "source" : "d-csv",
+      "target" : {
+        "node" : "d-pie"
+      },
+      "type" : "sCurve"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 12,
+      "endArrow" : false,
+      "id" : "w024",
+      "source" : "img-orb",
+      "target" : {
+        "node" : "img-waves"
+      },
+      "type" : "rope"
+    },
+    {
+      "appearance" : "plain",
+      "color" : 13,
+      "endArrow" : false,
+      "id" : "w025",
+      "source" : "img-waves",
+      "target" : {
+        "node" : "img-prism"
+      },
+      "type" : "rope"
+    },
+    {
+      "appearance" : "plain",
+      "endArrow" : true,
+      "id" : "053838a24d40165f12a3234ac8b9c386",
+      "source" : "leaf-5",
+      "target" : {
+        "node" : "leaf-3"
+      },
+      "type" : "straight"
+    }
+  ],
+  "gridStep" : 32,
+  "nodes" : [
+    {
+      "align" : "center",
+      "elevated" : true,
+      "fill" : 2,
+      "fontSz" : 18,
+      "h" : 210,
+      "id" : "hero",
+      "pos" : {
+        "x" : 276.02517630782052,
+        "y" : -981.51825269779363
+      },
+      "shape" : "rounded",
+      "text" : "# Liquid Glass\n\nÁttetsző felületek, **fénylő perem**, puha árnyék és *lassan úszó* háttérfények. Mutass rá egy dobozra, kattints, jelölj ki – minden mozdulatra felel.",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 860
+    },
+    {
+      "align" : "center",
+      "elevated" : true,
+      "fill" : 9,
+      "fontSz" : 16,
+      "h" : 130,
+      "id" : "lead-a",
+      "pos" : {
+        "x" : -643.58624577125511,
+        "y" : -913.98194172555213
+      },
+      "shape" : "rounded",
+      "text" : "**5 paletta**\n21 szín · világos / sötét",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 300
+    },
+    {
+      "align" : "center",
+      "fill" : 9,
+      "fontSz" : 16,
+      "h" : 130,
+      "id" : "shape-rounded",
+      "pos" : {
+        "x" : -1213.7435157454902,
+        "y" : -615.89899459662229
+      },
+      "shape" : "rounded",
+      "text" : "Lekerekített",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "fill" : 10,
+      "fontSz" : 16,
+      "h" : 130,
+      "id" : "shape-rectangle",
+      "pos" : {
+        "x" : -871.41309634924323,
+        "y" : -608.00836549677456
+      },
+      "shape" : "rectangle",
+      "text" : "Téglalap",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "fill" : 16,
+      "fontSz" : 16,
+      "h" : 130,
+      "id" : "shape-ellipse",
+      "pos" : {
+        "x" : -529.08267695299628,
+        "y" : -608.00836549677456
+      },
+      "shape" : "ellipse",
+      "text" : "Ellipszis",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "fill" : 17,
+      "fontSz" : 16,
+      "h" : 150,
+      "id" : "shape-diamond",
+      "pos" : {
+        "x" : -186.75225755674933,
+        "y" : -608.00836549677456
+      },
+      "shape" : "diamond",
+      "text" : "Rombusz",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "fill" : 18,
+      "fontSz" : 16,
+      "h" : 150,
+      "id" : "shape-triangle",
+      "pos" : {
+        "x" : 153.94593521225329,
+        "y" : -594.95055247881817
+      },
+      "shape" : "triangle",
+      "text" : "Háromszög",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "fill" : 19,
+      "fontSz" : 16,
+      "h" : 130,
+      "id" : "shape-pentagon",
+      "pos" : {
+        "x" : 497.90858123574458,
+        "y" : -608.00836549677456
+      },
+      "shape" : "pentagon",
+      "text" : "Ötszög",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "fill" : 20,
+      "fontSz" : 16,
+      "h" : 130,
+      "id" : "shape-hexagon",
+      "pos" : {
+        "x" : 840.23900063199153,
+        "y" : -608.00836549677456
+      },
+      "shape" : "hexagon",
+      "text" : "Hatszög",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "fill" : 9,
+      "fontSz" : 16,
+      "h" : 130,
+      "id" : "shape-parallelogram",
+      "pos" : {
+        "x" : 1163.0215305598931,
+        "y" : -588.90985643907197
+      },
+      "shape" : "parallelogram",
+      "text" : "Paralelogramma",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 190
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "solid",
+      "fill" : 4,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "mode-solid",
+      "pos" : {
+        "x" : -699.4665573782321,
+        "y" : -325.41177324248014
+      },
+      "shape" : "rounded",
+      "text" : "**Kitöltött**",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "translucent",
+      "fill" : 5,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "mode-translucent",
+      "pos" : {
+        "x" : -484.77651773303137,
+        "y" : -333.57290637870295
+      },
+      "shape" : "rounded",
+      "text" : "**Áttetsző**",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "empty",
+      "fill" : 6,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "mode-empty",
+      "pos" : {
+        "x" : -257.02866506987391,
+        "y" : -327.04399986972476
+      },
+      "shape" : "rounded",
+      "text" : "**Üres**",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "free",
+      "fill" : 7,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "mode-free",
+      "pos" : {
+        "x" : -57.028665069873909,
+        "y" : -327.04399986972476
+      },
+      "shape" : "rounded",
+      "text" : "**Szabad**",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "fill" : 0,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "mode-canvas",
+      "pos" : {
+        "x" : 142.97133493012609,
+        "y" : -327.04399986972476
+      },
+      "shape" : "rounded",
+      "text" : "**Vászonszín**",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "animation" : "pulse",
+      "fill" : 12,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "anim-pulse",
+      "pos" : {
+        "x" : 362.97133493012609,
+        "y" : -327.04399986972476
+      },
+      "shape" : "rounded",
+      "text" : "**Lüktet**",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 130
+    },
+    {
+      "align" : "center",
+      "animation" : "blink",
+      "fill" : 13,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "anim-blink",
+      "pos" : {
+        "x" : 522.97133493012609,
+        "y" : -327.04399986972476
+      },
+      "shape" : "rounded",
+      "text" : "**Villog**",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 130
+    },
+    {
+      "align" : "center",
+      "animation" : "rock",
+      "fill" : 14,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "anim-rock",
+      "pos" : {
+        "x" : 682.97133493012609,
+        "y" : -327.04399986972476
+      },
+      "shape" : "rounded",
+      "text" : "**Ring**",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 130
+    },
+    {
+      "align" : "center",
+      "animation" : "hop",
+      "fill" : 15,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "anim-hop",
+      "pos" : {
+        "x" : 842.97133493012609,
+        "y" : -327.04399986972476
+      },
+      "shape" : "rounded",
+      "text" : "**Ugrál**",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 130
+    },
+    {
+      "align" : "left",
+      "container" : true,
+      "fill" : 2,
+      "fontSz" : 16,
+      "h" : 400,
+      "id" : "cont",
+      "justified" : true,
+      "pos" : {
+        "x" : -774.68748009797503,
+        "y" : 76.126458258401385
+      },
+      "shape" : "rounded",
+      "text" : "## Konténer\n\nA konténer szövege *körbefutja* a benne ülő dobozokat. Az üveg alatt átsejlik a háttér fénye, a perem pedig felül világosabb, alul sötétebb – mintha valódi fény érné.",
+      "textCol" : 1,
+      "type" : "box",
+      "vAlign" : "top",
+      "w" : 640
+    },
+    {
+      "align" : "center",
+      "fill" : 9,
+      "fontSz" : 16,
+      "h" : 110,
+      "id" : "cont-a",
+      "parent" : "cont",
+      "pos" : {
+        "x" : -634.68748009797503,
+        "y" : 156.12645825840139
+      },
+      "shape" : "rounded",
+      "text" : "Ötlet",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 200
+    },
+    {
+      "align" : "center",
+      "fill" : 16,
+      "fontSz" : 16,
+      "h" : 100,
+      "id" : "cont-b",
+      "parent" : "cont",
+      "pos" : {
+        "x" : -914.68748009797503,
+        "y" : 196.12645825840139
+      },
+      "shape" : "ellipse",
+      "text" : "Vázlat",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 180
+    },
+    {
+      "align" : "center",
+      "fill" : 5,
+      "fontSz" : 16,
+      "h" : 90,
+      "id" : "cont-c",
+      "parent" : "cont",
+      "pos" : {
+        "x" : -724.68748009797503,
+        "y" : 216.12645825840139
+      },
+      "shape" : "rounded",
+      "text" : "**Kész**",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "elevated" : true,
+      "fill" : 4,
+      "fontSz" : 16,
+      "h" : 110,
+      "id" : "hub",
+      "pos" : {
+        "x" : 129.40673087809103,
+        "y" : -102.24073987307088
+      },
+      "shape" : "rounded",
+      "text" : "**Elosztó**",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 200
+    },
+    {
+      "align" : "center",
+      "fill" : 9,
+      "fontSz" : 16,
+      "h" : 80,
+      "id" : "leaf-0",
+      "pos" : {
+        "x" : -178.47478497454864,
+        "y" : -4.2423351707753909
+      },
+      "shape" : "rounded",
+      "text" : "Sima",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "fill" : 10,
+      "fontSz" : 16,
+      "h" : 104.77953334977036,
+      "id" : "leaf-1",
+      "pos" : {
+        "x" : 78.856930637640062,
+        "y" : 221.183795047231
+      },
+      "shape" : "rounded",
+      "text" : "Vastag",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 192.35492672065857
+    },
+    {
+      "align" : "center",
+      "fill" : 16,
+      "fontSz" : 16,
+      "h" : 80,
+      "id" : "leaf-2",
+      "pos" : {
+        "x" : 500.6492167889603,
+        "y" : -20.962037911007769
+      },
+      "shape" : "rounded",
+      "text" : "Szaggatott",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "fill" : 17,
+      "fontSz" : 16,
+      "h" : 80,
+      "id" : "leaf-3",
+      "pos" : {
+        "x" : -163.13891925549137,
+        "y" : 279.69828233892781
+      },
+      "shape" : "rounded",
+      "text" : "Pontozott",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "fill" : 18,
+      "fontSz" : 16,
+      "h" : 80,
+      "id" : "leaf-4",
+      "pos" : {
+        "x" : 688.37512587177662,
+        "y" : -113.15210597639134
+      },
+      "shape" : "rounded",
+      "text" : "Íves · nagy",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "fill" : 19,
+      "fontSz" : 16,
+      "h" : 80,
+      "id" : "leaf-5",
+      "pos" : {
+        "x" : 568.30872454449491,
+        "y" : 247.29526679511355
+      },
+      "shape" : "rounded",
+      "text" : "Kötél",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 170
+    },
+    {
+      "align" : "center",
+      "fill" : 7,
+      "fontSz" : 16,
+      "h" : 12,
+      "id" : "j2",
+      "pos" : {
+        "x" : 689.74865013970725,
+        "y" : 40.341062242914063
+      },
+      "shape" : "ellipse",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "junction",
+      "w" : 12
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "file-f9ddf691-db93-55e7-8053-fbbd9e91f62d",
+        "filename" : "jegyzet.md",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 300,
+      "id" : "f-md",
+      "pos" : {
+        "x" : 1077.5670013333342,
+        "y" : 117.84930852732896
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "text",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "file-362bfdf2-e390-53e8-9b06-f7efb1bbb33e",
+        "filename" : "GlassCard.swift",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 360,
+      "id" : "f-swift",
+      "pos" : {
+        "x" : 1536.2109281596213,
+        "y" : 504.63921730120376
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "code",
+      "w" : 480
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "file-02387d8f-7471-560c-a6d4-adb696efeceb",
+        "filename" : "line-width.js",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 250,
+      "id" : "f-js",
+      "pos" : {
+        "x" : 1532.1132421502111,
+        "y" : 120.15440078320898
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "code",
+      "w" : 480
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "translucent",
+      "file" : {
+        "asset" : "file-d1ab392c-1b9c-5511-8bea-5d981a0c7c02",
+        "filename" : "glass.css",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 220,
+      "id" : "f-css",
+      "pos" : {
+        "x" : 1085.1660396651052,
+        "y" : 438.63608929990937
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "code",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "file-fea4866c-1757-5b74-8d2b-c8292b9d8029",
+        "filename" : "theme.json",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 230,
+      "id" : "f-json",
+      "pos" : {
+        "x" : 1090.2179975375254,
+        "y" : 703.12108786969179
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "code",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "empty",
+      "file" : {
+        "asset" : "file-422609f9-011e-5245-83de-c4047f88d1b2",
+        "filename" : "adatok.csv",
+        "rev" : 2,
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 264.20705284105338,
+      "id" : "d-csv",
+      "pos" : {
+        "x" : -770.60066517658686,
+        "y" : 567.10352642052669
+      },
+      "shape" : "rounded",
+      "text" : "Megjegyzés rovatunk ",
+      "textCol" : 1,
+      "type" : "csv",
+      "w" : 378.79866964682628
+    },
+    {
+      "align" : "center",
+      "chart" : {
+        "kind" : "bar",
+        "values" : [
+          1,
+          2
+        ]
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 280,
+      "id" : "d-bar",
+      "pos" : {
+        "x" : -300,
+        "y" : 560
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "chart",
+      "w" : 400
+    },
+    {
+      "align" : "center",
+      "chart" : {
+        "kind" : "line",
+        "values" : [
+          1,
+          2,
+          3
+        ]
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 280,
+      "id" : "d-line",
+      "pos" : {
+        "x" : 140,
+        "y" : 560
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "chart",
+      "w" : 400
+    },
+    {
+      "align" : "center",
+      "chart" : {
+        "kind" : "pie",
+        "values" : [
+          1
+        ]
+      },
+      "fill" : 0,
+      "fontSz" : 13,
+      "h" : 280,
+      "id" : "d-pie",
+      "pos" : {
+        "x" : 599.26941175402953,
+        "y" : 563.85186758485133
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "chart",
+      "w" : 340
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "translucent",
+      "contentFit" : true,
+      "file" : {
+        "asset" : "file-3b64ee44-ea59-527f-96bf-e077d9991aec",
+        "filename" : "Paletták.tntable",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 284.92029280898032,
+      "id" : "d-table",
+      "pos" : {
+        "x" : -761.59860280096223,
+        "y" : 907.46014640449016
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "table",
+      "w" : 456.80279439807555
+    },
+    {
+      "align" : "center",
+      "elevated" : true,
+      "file" : {
+        "asset" : "03bce563-53fc-57b6-b694-5b62c5315be2.svg",
+        "fileExtension" : "svg",
+        "filename" : "Üveggömbök",
+        "showFilename" : false
+      },
+      "fill" : 2,
+      "fontSz" : 16,
+      "h" : 270,
+      "hideText" : true,
+      "id" : "img-orb",
+      "pos" : {
+        "x" : -1404.217618269186,
+        "y" : -134.77242712785164
+      },
+      "shape" : "rounded",
+      "text" : "Üveggömbök",
+      "textCol" : 1,
+      "type" : "image",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "4c540003-a009-5545-954d-2a69b8720f6a.svg",
+        "fileExtension" : "svg",
+        "filename" : "Hullámok",
+        "showFilename" : false
+      },
+      "fill" : 2,
+      "fontSz" : 16,
+      "h" : 270,
+      "hideText" : true,
+      "id" : "img-waves",
+      "pos" : {
+        "x" : -1404.217618269186,
+        "y" : 175.22757287214836
+      },
+      "shape" : "rounded",
+      "text" : "Hullámok",
+      "textCol" : 1,
+      "type" : "image",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "39a83b6c-18a0-577e-a2a5-6aed50e57994.svg",
+        "fileExtension" : "svg",
+        "filename" : "Színcsempék",
+        "showFilename" : false
+      },
+      "fill" : 2,
+      "fontSz" : 16,
+      "frame" : true,
+      "h" : 270,
+      "hideText" : true,
+      "id" : "img-prism",
+      "pos" : {
+        "x" : -1404.217618269186,
+        "y" : 485.22757287214836
+      },
+      "shape" : "rounded",
+      "text" : "Színcsempék",
+      "textCol" : 1,
+      "type" : "image",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "a6c0fe32-45b3-5013-9ead-a934876d2c91.wav",
+        "fileExtension" : "wav",
+        "filename" : "Hangjegy.wav",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 120,
+      "id" : "au",
+      "pos" : {
+        "x" : -1404.217618269186,
+        "y" : 765.22757287214836
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "audio",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "file" : {
+        "asset" : "file-fc844d00-a5f1-5f9e-89ab-e2c967f5c724",
+        "filename" : "Leírás.pdf",
+        "showFilename" : true
+      },
+      "fill" : 2,
+      "fontSz" : 13,
+      "h" : 120,
+      "id" : "doc",
+      "pos" : {
+        "x" : -1404.217618269186,
+        "y" : 925.22757287214836
+      },
+      "shape" : "rounded",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "document",
+      "w" : 360
+    },
+    {
+      "align" : "center",
+      "fill" : 0,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-00",
+      "pos" : {
+        "x" : -200,
+        "y" : 900
+      },
+      "shape" : "rounded",
+      "text" : "0",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 1,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-01",
+      "pos" : {
+        "x" : -90,
+        "y" : 900
+      },
+      "shape" : "rounded",
+      "text" : "1",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 2,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-02",
+      "pos" : {
+        "x" : 20,
+        "y" : 900
+      },
+      "shape" : "rounded",
+      "text" : "2",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 3,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-03",
+      "pos" : {
+        "x" : 130,
+        "y" : 900
+      },
+      "shape" : "rounded",
+      "text" : "3",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 4,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-04",
+      "pos" : {
+        "x" : 240,
+        "y" : 900
+      },
+      "shape" : "rounded",
+      "text" : "4",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 5,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-05",
+      "pos" : {
+        "x" : 350,
+        "y" : 900
+      },
+      "shape" : "rounded",
+      "text" : "5",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 6,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-06",
+      "pos" : {
+        "x" : 460,
+        "y" : 900
+      },
+      "shape" : "rounded",
+      "text" : "6",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 7,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-07",
+      "pos" : {
+        "x" : -200,
+        "y" : 970
+      },
+      "shape" : "rounded",
+      "text" : "7",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 8,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-08",
+      "pos" : {
+        "x" : -90,
+        "y" : 970
+      },
+      "shape" : "rounded",
+      "text" : "8",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 9,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-09",
+      "pos" : {
+        "x" : 20,
+        "y" : 970
+      },
+      "shape" : "rounded",
+      "text" : "9",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 10,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-10",
+      "pos" : {
+        "x" : 130,
+        "y" : 970
+      },
+      "shape" : "rounded",
+      "text" : "10",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 11,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-11",
+      "pos" : {
+        "x" : 240,
+        "y" : 970
+      },
+      "shape" : "rounded",
+      "text" : "11",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 12,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-12",
+      "pos" : {
+        "x" : 350,
+        "y" : 970
+      },
+      "shape" : "rounded",
+      "text" : "12",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 13,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-13",
+      "pos" : {
+        "x" : 460,
+        "y" : 970
+      },
+      "shape" : "rounded",
+      "text" : "13",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 14,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-14",
+      "pos" : {
+        "x" : -200,
+        "y" : 1040
+      },
+      "shape" : "rounded",
+      "text" : "14",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 15,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-15",
+      "pos" : {
+        "x" : -90,
+        "y" : 1040
+      },
+      "shape" : "rounded",
+      "text" : "15",
+      "textCol" : 0,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 16,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-16",
+      "pos" : {
+        "x" : 20,
+        "y" : 1040
+      },
+      "shape" : "rounded",
+      "text" : "16",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 17,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-17",
+      "pos" : {
+        "x" : 130,
+        "y" : 1040
+      },
+      "shape" : "rounded",
+      "text" : "17",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 18,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-18",
+      "pos" : {
+        "x" : 240,
+        "y" : 1040
+      },
+      "shape" : "rounded",
+      "text" : "18",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 19,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-19",
+      "pos" : {
+        "x" : 350,
+        "y" : 1040
+      },
+      "shape" : "rounded",
+      "text" : "19",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "fill" : 20,
+      "fontSz" : 14,
+      "h" : 56,
+      "id" : "sw-20",
+      "pos" : {
+        "x" : 460,
+        "y" : 1040
+      },
+      "shape" : "rounded",
+      "text" : "20",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 96
+    },
+    {
+      "align" : "center",
+      "backgroundMode" : "free",
+      "fill" : 2,
+      "fontSz" : 14,
+      "h" : 50,
+      "id" : "sw-title",
+      "pos" : {
+        "x" : 130,
+        "y" : 830
+      },
+      "shape" : "rounded",
+      "text" : "**A paletta 21 színe** – válts palettát a vászon paneljén",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 426
+    },
+    {
+      "align" : "center",
+      "fill" : 7,
+      "fontSz" : 16,
+      "h" : 12,
+      "id" : "f6a165c1f2a90bdc9ba5680e80ba0e7f",
+      "pos" : {
+        "x" : 377.83573613504791,
+        "y" : 187.43191640749887
+      },
+      "shape" : "ellipse",
+      "text" : "",
+      "textCol" : 1,
+      "type" : "junction",
+      "w" : 12
+    },
+    {
+      "align" : "center",
+      "elevated" : true,
+      "fill" : 2,
+      "fontSz" : 16,
+      "h" : 80,
+      "id" : "625cba5162db919de7badabfa92f1892",
+      "pos" : {
+        "x" : 314.78800634460549,
+        "y" : 292.7571533382245
+      },
+      "shape" : "rounded",
+      "text" : "sfdfsdfsf\nfd",
+      "textCol" : 1,
+      "type" : "box",
+      "w" : 176
+    }
+  ],
+  "revision" : 198,
+  "schemaVersion" : 3,
+  "title" : "LiquidGlass"
+}
