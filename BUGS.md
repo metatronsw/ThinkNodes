@@ -5,6 +5,11 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Jelenlét, oldaltérkép, Chat oldal, előadás lapváltása (2026-12-03)
++ Safariban és két valódi géppel szemmel: a jelenlévő gombjának felugró ablaka (szerkesztő és oldaltérkép, szürke gomb magyarázata), az oldaltérkép új elrendezése (projekt gombjai felül, „⋯” a bal oldalon, Tickets / Chat gomb), a Chat oldal, és az előadás követése lapváltáskor (Chrome-ban géppel ellenőrizve).
+- Előadás lapváltáskor a követő csak akkor vált lapot, ha éppen él a kapcsolata (WebSocket); aki közben bontott, az a régi lapon marad. Az előadó az új lapon 30 mp-en belül automatikusan folytatja, ha közben más nem indított előadást.
+* A jelenlévő felugró ablaka rámutatásra és billentyűs fókuszra nyílik; érintőképernyőn nincs rámutatás, ott az adat nem látszik.
+
 ### Más felhasználó dobozmozgatása (2026-12-03)
 + Két valódi kliensen szemmel (Safariban is): a másik felhasználó által húzott doboz – sima, konténer a tartalmával, .web – végig teljesen látszik, és elengedéskor nem ugrik (Chrome-ban géppel ellenőrizve: sima doboz és .web, konténer nem).
 
@@ -92,7 +97,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - A fejléc piros jelvénye (olvasatlan Log-bejegyzések + csevegés-említések) szkripttel jön, szkript nélkül nincs. Chrome-ban géppel ellenőrizve csak említésekkel (élő növekedés, olvasáskor eltűnik); a Log-bejegyzésekkel együtt nem. A Fiókom projektblokkjai szkript nélkül is teljesek; projektenként legfeljebb 3 ticket és 3 említés látszik.
 - A Fiókom csak azokat a projekteket mutatja, ahol a felhasználó létrehozó vagy szerkesztő; az admin (ha nem tag) üres listát lát.
 - Csevegés-említés: az üzenet elküldésekor kerül a megemlített gyűjteményébe (`.mentions/<név>.json`), a projekt csevegésének megnyitásakor kerül ki. A projektszintű csevegés előtti (laponkénti) említések elvesztek; csoport (`@csoport`) említése nem számít.
-- Az oldaltérkép csevegés-szekciója a projekt legutóbbi 30 üzenetét mutatja; az üzenetek törlése és a „Logba” küldés csak a szerkesztő csevegőjéből érhető el.
+- Az oldaltérkép csevegés-szekciója a projekt legutóbbi 30 üzenetét, a Chat oldal (`/<projekt>/?chat`) a legutóbbi 1000-et mutatja (régebbi lapozás nincs); az üzenetek törlése és a „Logba” küldés csak a szerkesztő csevegőjéből érhető el.
 - A Vissza gomb elrejtése a `Referer` fejlécből dönt: ha a böngésző nem küldi (szigorú adatvédelmi beállítás), a Vissza sosem jelenik meg (az X ugyanoda visz).
 + Safariban és valódi mobilon szemmel nézendő: a fejléc új sorrendje, a felhasználó-gomb jelvénye, a Fiókom profil-kártyája és felugró ablakai.
 - A `previewRasterIsAFixedSizeWebP` teszt egyszer elbukott közvetlenül egy fordítás után (a külső `rsvg-convert` / `cwebp` a gép terhelésekor); külön és újra a teljes készlettel zöld. Ha megismétlődik: a 20 mp-es időkorlát vagy a párhuzamos futás az ok.
@@ -279,7 +284,6 @@ Használati logika, érthetőség:
 ### Táblázat- és CSV-szerkesztés (2026-11-24 – 2026-11-26)
 + Skálázott táblázatban valódi egérrel: kattintás, húzásos kijelölés, oszlopszélesség húzása, sor / oszlop kijelölése, nagyított vásznon is (Safari).
 + CSV illesztve (táblázatnézettel) Safariban: kattintás, dupla kattintásos szerkesztés skálázva; a CSV cellaszerkesztése, a „méretre igazítás” gomb, a 800%-os nagyítás, a zoom-kijelző helye Safariban.
-+ A kurzorcsoport hosszú nyomása és jobb kattintása valódi egérrel; érintőképernyőn a hosszú nyomás.
 * Skálázott szerkesztésnél a fejlécsávok és a képletsor is kicsinyül, és a doboz belső margóján állnak; nagy kicsinyítésnél a képletsor nehezen olvasható.
 * „Tartalom a dobozhoz”: 200 sornál hosszabb táblázatnál és CSV-nél az olvasó nézet az első 200 sort skálázza, a szerkesztő az összeset.
 - A táblázatszerkesztő fejlécsávjai egyedi sormagasságnál és a „méretre igazítás” gombbal még nézendők; a görgetés sebessége az új szerkezettel nincs mérve.
@@ -306,7 +310,7 @@ Használati logika, érthetőség:
 ### Közös munka (színek, avatarok, kurzorcímke, ping, előadás; 2026-11-26)
 + Két valódi böngészővel / eszközzel: a kurzorcímke olvashatósága világos és sötét vásznon, a ping nyila az ablak sarkaiban és teljes képernyőn, a nyíl fölötti megállás és a kattintás, a megtekintő oldal görgetett állapotban.
 + Két valódi böngészővel: lézer pointer érintéssel (a d3 érintéses nagyítás lézer közben nincs letiltva), előadás teljes képernyőn azonos és eltérő felbontással, a keret rajzolása / méretezése, csevegés és napló a megtekintő oldalon.
-* A kurzorcímke választása böngészőnként tárolódik (localStorage), nem a fiókhoz; ha fiókszintű kell, a `UserPreferences`-be tehető.
+* A kurzormegosztás be- / kikapcsolása böngészőnként tárolódik (localStorage), nem a fiókhoz; ha fiókszintű kell, a `UserPreferences`-be tehető.
 * A ping hangjához nincs némító kapcsoló.
 - Előadás: nagyon nagy lapon a folyamatos követés teljesítménye mérendő.
 

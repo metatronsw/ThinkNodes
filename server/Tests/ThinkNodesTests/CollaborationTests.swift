@@ -377,6 +377,12 @@ import VaporTesting
     live.visit(project: "masik", client: "b1", user: anna, color: "#123456", avatar: 3, leaving: false)
     var people = live.projectPeople("proj")
     #expect(people.users.map(\.name) == ["anna"] && people.users.first?.avatar == 3 && people.guests == 1)
+    // A helyek (lapfülenként): az oldaltérkép mappája és a Chat oldal; a háttérben lévő hely és a csak háttérben lévő személy.
+    #expect(people.users.first?.places.count == 2 && people.users.first?.away == false)
+    live.visit(project: "proj", client: "a1", user: anna, color: "#123456", avatar: 3, leaving: false, away: true, folder: "sub")
+    live.visit(project: "proj", client: "a2", user: anna, color: "#123456", avatar: 3, leaving: false, away: true, view: "chat")
+    people = live.projectPeople("proj")
+    #expect(Set(people.users.first?.places.map(\.label) ?? []) == ["Oldaltérkép: sub (háttérben)", "Chat oldal (háttérben)"] && people.users.first?.away == true)
     live.visit(project: "proj", client: "g1", user: nil, color: "#888888", avatar: 1, leaving: true)
     people = live.projectPeople("proj")
     #expect(people.guests == 0 && people.users.count == 1)

@@ -1035,8 +1035,9 @@ await step("Vonalvégek és csomópontok", async () => {
   assert.ok(selectionPrevented, "pressing the middle of a wire suppresses native text selection");
   titleActions.length = 0;
   await drag(freeWire, -555, -317.5, -550, -300, {ctrlKey: true});
-  assert.ok(labelInput(), "the new junction's label is edited on the canvas");
-  assert.deepEqual(titleActions, ["focus", ""]);
+  // Az új csomópont kijelölve, de a felirata nem nyílik meg írásra (2026-12-03).
+  assert.ok(!labelInput(), "the new junction's label is not opened for writing");
+  assert.deepEqual(titleActions, []);
   await press("Visszavonás"); await save();
 
   const freeWireID = freeWire.props["data-edge"];

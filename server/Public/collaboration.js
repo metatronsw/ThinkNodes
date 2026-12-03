@@ -281,7 +281,9 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   // A szerver újraindulása után (a munkamenet memóriában volt) új CSRF-token jár; a kapcsolat ezt veszi át, újratöltés nélkül.
   const setToken = token => { headers["X-CSRF-Token"] = token; };
   return {client, start, stop, cursor, cells, scroll, web, laser, present, setToken,
-    presentStart: mode => request("present", {mode}), presentStop: () => request("unpresent", {}), motion, flushMotion, endMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
+    presentStart: mode => request("present", {mode}), presentStop: () => request("unpresent", {}),
+    // Előadás: lapváltás az előadótól (a szerver a többiek WebSocketjén küldi tovább; a követők a címre lépnek).
+    presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
     checkpoint: (action, revision, checkpointRevision) => request(action, {revision, checkpointRevision}),
     viewSelect: node => request("view-select", {node}),
     select: (node, edge) => request("select", {node, edge})};

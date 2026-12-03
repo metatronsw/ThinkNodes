@@ -484,6 +484,42 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return unlockPage(req, path: root, identity: identity, updates: updates)
         }
     }
+    /// A projekt csevegése teljes oldalon (`/<projekt>/?chat`, a Loghoz és a fájllistához hasonlóan: közös fejléc, Vissza):
+    /// fölül a jelenlévők, alatta a teljes csevegés napokra bontva, alul az űrlap. Csak belépve (mint a csevegés máshol).
+    /// Az oldaltérkép csevegés-szekciójával azonos szerkezet: a sitemap.js küldi az üzenetet és frissít élőben.
+    @Sendable func chatPageResponse(_ req: Request, project: String, identity: SessionInfo) async throws -> Response {
+        let root = try WorksheetPath([project])
+        guard let me = identity.user?.name else { return redirect("/login?next=" + encodeQuery(root.chatAddress)) }
+        let back = TrackLive.returnAddress(req.query[String.self, at: "from"], project: project)
+        do {
+            let (chat, labels) = try await req.application.threadPool.runIfActive { () throws -> (SitemapChat, [String]) in
+                let messages = try store.chat(project: project, user: identity.user, unlocks: identity.unlocks)
+                var chat = SitemapChat(project: project, messages: Array(messages.suffix(chatPageLimit)), updates: live.pages.subscribe(.chat(project)))
+                chat.earlier = max(0, messages.count - chatPageLimit)
+                let people = live.projectPeople(project)
+                chat.people = people.users
+                chat.guests = people.guests
+                return (chat, store.folderTitles([project]))
+            }
+            let encoded = WorksheetPath.encodeSegment(project)
+            let failed = req.query[String.self, at: "err"] == "chat"
+            return htmlPage(title: "Chat · \(labels.first ?? project)", body: """
+                \(siteHeader(path: encoded, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: labels, here: "/" + encoded + "/?map", next: root.chatAddress))
+                <script type="module" src="/sitemap.js?v=27"></script>
+                <main class="shell sitemap chat-page" id="sitemap" data-csrf="\(token(req))" data-folder="\(encoded)" data-editable="false" data-manage="false" data-member="true" data-view="chat">
+                  <div class="page-heading chat-page-heading"><h1>\(uiIcon("comment"))Chat</h1>\
+                <input type="search" class="chat-search" data-chat-search placeholder="Keresés a csevegésben…" aria-label="Keresés a csevegésben" hidden data-needs-script></div>
+                  \(sitemapChatSection(chat, me: me, sheet: nil, csrf: token(req), failed: failed, full: true))
+                </main>
+                """)
+        } catch let error as any AbortError where error.status == .unauthorized {
+            return redirect("/login?next=" + encodeQuery(root.chatAddress))
+        } catch let error as any AbortError where error.status == .forbidden {
+            return accessDeniedPage(identity, updates: live.pages.subscribe(.index))
+        } catch let error as any AbortError where error.status == .locked {
+            return unlockPage(req, path: root, identity: identity, updates: live.pages.subscribe(.index))
+        }
+    }
     live.onAccessChange = { [weak track] in track?.dropConnections() }
     application.lifecycle.use(TrackShutdown(track: track))
 
@@ -810,13 +846,14 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let checkpointRevision: Int?
             let away: Bool?
             let mode: String?
+            let target: String?
         }
         let path = try await store.sheetPath(req)
         let sessions = req.application.sessions
         guard let cookie = req.cookies[sessions.configuration.cookieName],
               let token = req.headers.first(name: "X-CSRF-Token") else { throw Abort(.forbidden) }
         let form = try req.content.decode(Form.self)
-        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "unpresent", "ready"].contains(form.action),
+        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "present-goto", "unpresent", "ready"].contains(form.action),
               let client = req.headers.first(name: "X-Worksheet-Client"),
               client.count == 32, validSlug(client) else { throw Abort(.badRequest) }
         @Sendable func state(_ action: String, since: String?) async throws -> (LiveState, EventLoopFuture<Void>?) {
@@ -830,7 +867,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 return try live.presence(path, user: user, client: client, action: action,
                                   node: form.node, edge: form.edge, since: since, loop: req.eventLoop, editing: form.editing == true,
                                   revision: form.revision, checkpointRevision: form.checkpointRevision, unlocks: documentUnlocks(data), point: form.point,
-                                  away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string)
+                                  away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string, target: form.target)
             }
         }
         var (snapshot, wait) = try await state(form.action, since: form.since)
@@ -890,12 +927,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Csevegés űrlappal (az oldaltérkép csevegés-szekciója, szkript nélkül is), utána vissza az oldaltérképre (`sheet`: a
     // mutatott lap). Saját üzenetnél a projekt csevegése olvasott.
     app.post("api", "chat-form", ":project") { req async throws -> Response in
-        struct Form: Content { var text: String; var sheet: String?; var csrf: String }
+        struct Form: Content { var text: String; var sheet: String?; var csrf: String; var full: String? }
         let identity = try session(req, store: store)
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
         let project = try chatProject(req)
-        let back = mapAddress(WorksheetPath.encodeSegment(project), page: form.sheet)
+        // A Chat oldalról (`full`) oda vissza, az oldaltérképről az oldaltérképre.
+        let back = form.full == "1" ? "/" + WorksheetPath.encodeSegment(project) + "/?chat" : mapAddress(WorksheetPath.encodeSegment(project), page: form.sheet)
         do {
             let message = try await req.application.threadPool.runIfActive { () throws -> ChatMessage in
                 let message = try store.postChat(project: project, text: form.text, user: identity.user, unlocks: identity.unlocks)
@@ -912,7 +950,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Oldaltérkép-látogató jelentkezése (sitemap.js, 20 mp-enként; `leave`: a lap bezárult – sendBeacon, ezért a CSRF a
     // törzsben). A Felhasználók szekcióban ő is látszik; vendég csak a számban. Csak aki a projektet olvashatja.
     app.post("api", "sitemap-presence", ":project") { req async throws -> HTTPStatus in
-        struct Form: Content { var client: String; var leave: String?; var csrf: String? }
+        struct Form: Content { var client: String; var leave: String?; var csrf: String?; var away: String?; var folder: String?; var view: String? }
         let identity = try session(req, store: store)
         let form = try req.content.decode(Form.self)
         if identity.user != nil { try verify(req, token: form.csrf) }
@@ -925,7 +963,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return (readable, name.flatMap { settings?.color(for: $0) } ?? "#888888", name.flatMap { settings?.preferences?[$0]?.avatar } ?? 1)
         }
         guard readable else { throw Abort(.forbidden) }
-        live.visit(project: project, client: form.client, user: identity.user, color: color, avatar: avatar, leaving: form.leave == "1")
+        // A nézett mappa (a projekt utáni útvonal) és a fókusz: a jelenlévő felugró adataihoz.
+        let folder = String((form.folder ?? "").prefix(300))
+        live.visit(project: project, client: form.client, user: identity.user, color: color, avatar: avatar, leaving: form.leave == "1",
+                   away: form.away == "1", folder: folder, view: form.view == "chat" ? "chat" : "map")
         return .noContent
     }
 
@@ -935,15 +976,19 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         guard let me = identity.user?.name else { throw Abort(.unauthorized) }
         let project = try chatProject(req)
+        // `full`: a Chat oldal (`/<projekt>/?chat`) szekciója – a teljes csevegés, napokra bontva.
+        let full = req.query[String.self, at: "full"] == "1"
         let chat = try await req.application.threadPool.runIfActive { () throws -> SitemapChat in
             let messages = try store.chat(project: project, user: identity.user, unlocks: identity.unlocks)
-            var chat = SitemapChat(project: project, messages: Array(messages.suffix(30)), updates: live.pages.subscribe(.chat(project)))
+            var chat = SitemapChat(project: project, messages: Array(messages.suffix(full ? chatPageLimit : 30)), updates: live.pages.subscribe(.chat(project)))
+            chat.earlier = full ? max(0, messages.count - chatPageLimit) : 0
             let people = live.projectPeople(project)
-            chat.people = people.users.map { SitemapPerson(name: $0.name, color: $0.color, avatar: $0.avatar) }
+            chat.people = people.users
             chat.guests = people.guests
             return chat
         }
-        let result = response(sitemapChatSection(chat, me: me, sheet: req.query[String.self, at: "sheet"], csrf: token(req)), type: "text/html; charset=utf-8")
+        let result = response(sitemapChatSection(chat, me: me, sheet: req.query[String.self, at: "sheet"], csrf: token(req), full: full,
+                                                  from: req.query[String.self, at: "from"].map { TrackLive.returnAddress($0, project: project) }), type: "text/html; charset=utf-8")
         result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         return result
     }
@@ -2257,6 +2302,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // A napló és a fájllista projektszintű: almappa címén is a projekté.
         if keys.contains("log") { return try await track.logPage(req, project: folder.parts[0], identity: identity) }
         if keys.contains("file") { return try await filesResponse(req, project: folder.parts[0], identity: identity) }
+        if keys.contains("chat") { return try await chatPageResponse(req, project: folder.parts[0], identity: identity) }
         let selected: WorksheetPath?
         if let page = req.query[String.self, at: "page"]?.split(separator: "/").map({ String($0).precomposedStringWithCanonicalMapping }),
            !page.isEmpty {
@@ -2528,7 +2574,8 @@ private func downloadRow(_ file: FolderListing.File, folderURL: String, linked: 
     let size = [fileSizeText(file.size), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
     let unlinked = !linked.contains(folderURL + "/" + file.name)
     let mark = unlinked ? "<span class=\"file-unlinked\" title=\"Egyik lapon sincs rajta\">nincs lapon</span>" : ""
-    return "<li\(unlinked ? " class=\"is-unlinked\"" : "")><a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span>\(mark)</a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small>\(actions)</li>"
+    // A kezelés („⋯”) a sor elején, a név előtt (a fa vonala mellett).
+    return "<li\(unlinked ? " class=\"is-unlinked\"" : "")>\(actions)<a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span>\(mark)</a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small></li>"
 }
 
 /// Egy fájl kezelése az oldaltérképen (szerkesztési joggal): lenyíló kis menü három űrlappal – átnevezés, publikus jog,
@@ -2578,10 +2625,8 @@ private func filesPage(project: String, title: String, tree: FolderTree, linked:
 /// letölti a rajzot; sima újraindítás után nem.
 private let serverStartTag = String(Int(Themes.renderEpoch.timeIntervalSince1970), radix: 36)
 
-/// A projekt egy jelenlévője az oldaltérkép Felhasználók szekciójában.
-private struct SitemapPerson: Sendable {
-    let name: String, color: String, avatar: Int
-}
+/// A projekt egy jelenlévője az oldaltérkép Felhasználók szekciójában (a helyeivel: Collaboration.projectPeople).
+private typealias SitemapPerson = ProjectPerson
 
 /// Az oldaltérkép csevegés-szekciója: a projekt csevegésének legutóbbi üzenetei.
 private struct SitemapChat: Sendable {
@@ -2590,21 +2635,44 @@ private struct SitemapChat: Sendable {
     /// A projekt jelenlévői (Collaboration.projectPeople): a Felhasználók szekcióhoz.
     var people: [SitemapPerson] = []
     var guests = 0
+    /// A Chat oldalon: a korlát miatt nem látszó korábbi üzenetek száma.
+    var earlier = 0
     /// A projekt csevegés-csatornája (`PageUpdates.Scope.chat`): új üzenetnél csak ez a szekció frissül, nem az egész oldal.
     let updates: PageUpdates.Subscription
 }
 
+/// A jelenlévő felugró adatai (peer-popup.js): `{places: [szöveg], away: szöveg?}` JSON-ként.
+private func peerInfoJSON(_ places: [String], away: String?) -> String {
+    struct Info: Encodable { let places: [String]; let away: String? }
+    return (try? JSONEncoder().encode(Info(places: places, away: away))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+}
+
+/// A Chat oldalon (`/<projekt>/?chat`) legfeljebb ennyi üzenet látszik (a legutóbbiak).
+private let chatPageLimit = 1000
+
 /// Az oldaltérkép csevegés-szekciója (a teljes oldalban és külön, a `/api/chat-section/…` címen is): a projekt legutóbbi
 /// üzenetei és az űrlap. Szkript nélkül sima űrlap (a szerver visszairányít); szkripttel a sitemap.js helyben küldi, és a
 /// projekt csevegés-csatornájára (`data-updates-*`) figyelve új üzenetnél csak ezt a szekciót kéri le újra.
-private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?, csrf: String, failed: Bool = false) -> String {
-    let times = DateFormatter()
+/// `full`: a Chat oldal változata – a teljes csevegés napokra bontva, a fejléc gombja nélkül. `from`: a Chat gomb
+/// Vissza-címe (az oldaltérkép, ahonnan nyílik).
+private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?, csrf: String, failed: Bool = false, full: Bool = false, from: String? = nil) -> String {
+    let times = DateFormatter(), days = DateFormatter(), dayKey = DateFormatter()
     times.locale = Locale(identifier: "hu_HU")
-    times.dateFormat = "MMM d. HH:mm"
+    times.dateFormat = full ? "HH:mm" : "MMM d. HH:mm"
+    days.locale = Locale(identifier: "hu_HU")
+    days.dateFormat = "yyyy. MMMM d., EEEE"
+    dayKey.dateFormat = "yyyy-MM-dd"
     let needle = "@" + me.lowercased()
+    var day = ""
     let lines = chat.messages.map { message in
         let mentioned = message.author != me && message.text.lowercased().contains(needle)
-        return """
+        // A Chat oldalon napváltáskor elválasztó sor a nap nevével.
+        var separator = ""
+        if full, dayKey.string(from: message.time) != day {
+            day = dayKey.string(from: message.time)
+            separator = "<li class=\"chat-day\"><span>\(escaped(days.string(from: message.time)))</span></li>"
+        }
+        return separator + """
             <li class="sitemap-chat-line\(message.author == me ? " is-mine" : "")\(mentioned ? " is-mention" : "")">\
             <span class="sitemap-chat-head">\(avatarSymbol(message.avatar ?? 1, color: message.color ?? "#888888", classes: "track-avatar"))\
             <strong class="track-person-name" data-color="\(escaped(message.color ?? ""))">\(escaped(message.author))</strong>\
@@ -2613,28 +2681,38 @@ private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?,
             """
     }.joined()
     let sheetField = sheet.map { "<input type=\"hidden\" name=\"sheet\" value=\"\(escaped($0))\">" } ?? ""
+    let fullField = full ? "<input type=\"hidden\" name=\"full\" value=\"1\">" : ""
     let last = chat.messages.last.map { " data-last=\"\(ISO8601DateFormatter().string(from: $0.time))\"" } ?? ""
     let sheetQuery = sheet.map { " data-sheet=\"\(escaped($0))\"" } ?? ""
     // Felhasználók: a projektben most jelen lévők (a projekt lapjainak szobáiból) avataros gombként; a gomb a nevét
     // megemlítve (@név) a csevegés üzenetmezőjébe teszi (sitemap.js). A vendégek nem csevegnek: csak a számuk látszik.
-    let people = chat.people.map { person in
-        "<button type=\"button\" class=\"button small participant\" data-mention=\"\(escaped(person.name))\" title=\"\(escaped(person.name)): megemlítés a csevegésben\">\(avatarSymbol(person.avatar, color: person.color, classes: "peer-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(person.color))\">\(escaped(person.name))</span></button>"
+    // A saját név nem látszik (a többiek közül csak a többieket kell látni). Az egér fölötte: felugró ablak a helyeivel
+    // (peer-popup.js, `data-peer-info`); a szürke gomb oka is ott áll.
+    let others = chat.people.filter { $0.name != me }
+    let people = others.map { person in
+        let info = peerInfoJSON(person.places.map(\.label), away: person.away ? "Szürke: egyik helyén sincs a fókusz – másik ablak vagy böngészőfül van előtérben." : nil)
+        return "<button type=\"button\" class=\"button small participant\" data-mention=\"\(escaped(person.name))\" data-peer-info=\"\(escaped(info))\"\(person.away ? " data-away" : "") aria-label=\"\(escaped(person.name)): megemlítés a csevegésben\">\(avatarSymbol(person.avatar, color: person.color, classes: "peer-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(person.color))\">\(escaped(person.name))</span></button>"
     }.joined()
     let guests = chat.guests > 0 ? "<span class=\"muted sitemap-guests\">+ \(chat.guests) vendég</span>" : ""
     let usersSection = """
         <section class="sitemap-section sitemap-users" data-sitemap-users>
-          <h2>Felhasználók <small class="muted">\(chat.people.count + chat.guests)</small></h2>
-          \(people.isEmpty && guests.isEmpty ? "<p class=\"muted\">Most senki sincs a projekt lapjain.</p>" : "<div class=\"sitemap-people\">\(people)\(guests)</div>")
+          <h2>Felhasználók <small class="muted">\(others.count + chat.guests)</small></h2>
+          \(people.isEmpty && guests.isEmpty ? "<p class=\"muted\">Rajtad kívül most senki sincs a projektben.</p>" : "<div class=\"sitemap-people\">\(people)\(guests)</div>")
         </section>
         """
+    // A fejléc: az oldaltérképen a Chat gomb a teljes oldalra visz; a Chat oldalon a korlát miatt nem látszó üzenetek száma.
+    let project = WorksheetPath.encodeSegment(chat.project)
+    let head = full
+        ? (chat.earlier > 0 ? "<p class=\"muted chat-earlier\">… és még \(chat.earlier) korábbi üzenet.</p>" : "")
+        : "<h2><a class=\"button small section-button\" href=\"/\(project)/?chat\(from.map { "&amp;from=" + escaped(encodeQuery($0)) } ?? "")\">\(uiIcon("comment"))Chat</a></h2>"
     return usersSection + """
-        <section class="sitemap-section sitemap-chat" id="sitemap-chat" data-sitemap-chat data-chat-project="\(escaped(WorksheetPath.encodeSegment(chat.project)))"\(last)\(sheetQuery) \
+        <section class="sitemap-section sitemap-chat\(full ? " chat-full" : "")" id="sitemap-chat" data-sitemap-chat data-chat-project="\(escaped(project))"\(last)\(sheetQuery)\(full ? " data-full=\"1\"" : "") \
         data-updates-id="\(chat.updates.id.uuidString)" data-updates-version="\(chat.updates.version.uuidString)">
-          <h2>Csevegés</h2>
+          \(head)
           \(failed ? "<p class=\"error\" role=\"alert\">Az üzenet nem ment el.</p>" : "")
           \(lines.isEmpty ? "<p class=\"muted\">Még nincs üzenet a projektben.</p>" : "<ol class=\"sitemap-chat-list\" data-chat-list>\(lines)</ol>")
-          <form method="post" action="/api/chat-form/\(WorksheetPath.encodeSegment(chat.project))" class="sitemap-chat-form">\(csrfInput(csrf))\(sheetField)\
-          <textarea name="text" rows="2" maxlength="\(chatMessageLimit)" required aria-label="Üzenet" placeholder="Üzenet… (Enter: küldés, Shift+Enter: új sor; @név: megemlítés)"></textarea>\
+          <form method="post" action="/api/chat-form/\(project)" class="sitemap-chat-form">\(csrfInput(csrf))\(sheetField)\(fullField)\
+          <textarea name="text" rows="\(full ? 3 : 2)" maxlength="\(chatMessageLimit)" required aria-label="Üzenet" placeholder="Üzenet… (Enter: küldés, Shift+Enter: új sor; @név: megemlítés)"></textarea>\
           <button class="button" type="submit">\(uiIcon("send"))Küldés</button></form>
         </section>
         """
@@ -2655,7 +2733,7 @@ private struct SitemapLog: Sendable {
 /// mappalistánál (belépés, tiltás, jelszó).
 private func sitemapResponse(_ req: Request, folder: WorksheetPath, selected: WorksheetPath? = nil, identity: SessionInfo, store: WorksheetStore, track: TrackStore,
                              updates: PageUpdates.Subscription, pages: PageUpdates,
-                             people: @escaping @Sendable (String) -> (users: [(name: String, color: String, avatar: Int)], guests: Int) = { _ in ([], 0) }) async throws -> Response {
+                             people: @escaping @Sendable (String) -> (users: [ProjectPerson], guests: Int) = { _ in ([], 0) }) async throws -> Response {
     let tree: FolderTree, log: SitemapLog?, social: SocialMeta?, labels: [String], chat: SitemapChat?
     // A projekt saját képe (Projekt beállítások): van-e, és a választható képek (csak kezelési joggal).
     let picture: (current: Date?, sources: [String])
@@ -2700,7 +2778,7 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, selected: Wo
                 : (try? store.chat(project: project, user: identity.user, unlocks: identity.unlocks)).map {
                     var chat = SitemapChat(project: project, messages: Array($0.suffix(30)), updates: pages.subscribe(.chat(project)))
                     let present = people(project)
-                    chat.people = present.users.map { SitemapPerson(name: $0.name, color: $0.color, avatar: $0.avatar) }
+                    chat.people = present.users
                     chat.guests = present.guests
                     return chat
                 }
@@ -2879,7 +2957,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let more = log.more > 0 ? "<p class=\"muted\">… és még \(log.more) bejegyzés a Logban.</p>" : ""
         logSection = """
             <section class="sitemap-section sitemap-log" data-sitemap-log>
-              <h2><a href="\(folder.logAddress)&amp;from=\(encodeQuery(mapAddress(folder.folderURL)))">Log</a> <small class="muted">olvasatlan és kitűzött: \(log.tickets.count) látható · összesen \(log.total)</small></h2>
+              <h2><a class="button small section-button" href="\(folder.logAddress)&amp;from=\(encodeQuery(mapAddress(folder.folderURL)))">\(uiIcon("tag"))Tickets</a> <small class="muted">olvasatlan és kitűzött: \(log.tickets.count) látható · összesen \(log.total)</small></h2>
               \(rows.isEmpty ? "<p class=\"muted\">Nincs olvasatlan vagy kitűzött bejegyzés.</p>" : "<ol class=\"track-list\">\(rows)</ol>")\(more)
             </section>
             """
@@ -3111,20 +3189,20 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     var chatSection = ""
     if let chat, let me = session.user?.name {
         chatSection = sitemapChatSection(chat, me: me, sheet: shownPage, csrf: token(req),
-                                         failed: req.query[String.self, at: "err"] == "chat")
+                                         failed: req.query[String.self, at: "err"] == "chat", from: mapAddress(folder.folderURL, page: shownPage))
     }
 
     // Fel: a szülőmappa oldaltérképe – a közös fejlécben (Pages.swift siteHeader `up`), mint minden oldalon.
     let parentFolder = folder.parts.count > 1 ? mapAddress(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")) : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=26"></script>
+        <script type="module" src="/sitemap.js?v=27"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
           <div class="sitemap-columns">
-            <div class="sitemap-side">\(treeSection)\(foldersSection)</div>
-            <div class="sitemap-main">\(chatSection)\(logSection)\(settingsSection)</div>
+            <div class="sitemap-side">\(settingsSection)\(treeSection)\(foldersSection)</div>
+            <div class="sitemap-main">\(chatSection)\(logSection)</div>
           </div>
         </main>
         """, updates: updates, social: social)

@@ -14,12 +14,11 @@ export function avatarSymbol(avatar, color, className = "peer-avatar") {
   return svg;
 }
 
-// A kurzorok mellett a név vagy az avatar látszik; ezt mindenki maga választja (eszköztár), a böngészőben tárolva.
-const labelKey = "thinknodes:cursor-label";
-export function cursorLabelMode() {
-  // "name": nyíl + név, "avatar": nyíl + avatar, "avatar-only": csak az avatar (az a mutató).
-  try { const mode = localStorage.getItem(labelKey); return ["avatar", "avatar-only"].includes(mode) ? mode : "name"; } catch { return "name"; }
+// A saját egérmutató megosztása alapból be van kapcsolva; a kikapcsolást a böngésző megjegyzi (eszköztár gombja).
+const shareKey = "thinknodes:cursor-share";
+export function cursorSharing() {
+  try { return localStorage.getItem(shareKey) !== "off"; } catch { return true; }
 }
-export function setCursorLabelMode(mode) {
-  try { localStorage.setItem(labelKey, mode); } catch {}
+export function setCursorSharing(on) {
+  try { if (on) localStorage.removeItem(shareKey); else localStorage.setItem(shareKey, "off"); } catch {}
 }

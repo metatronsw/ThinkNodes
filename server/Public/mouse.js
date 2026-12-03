@@ -1,8 +1,9 @@
-import {avatarSymbol, cursorLabelMode, setCursorLabelMode} from "./presence.js";
+import {avatarSymbol, cursorSharing, setCursorSharing} from "./presence.js";
 import {screenMatrix} from "./screen-matrix.js";
 
 // The layer's coordinate system is the worksheet, including the editor's pan and zoom. The markers keep their
-// screen size (counter-scaled by the zoom), so the name or avatar beside them stays readable at any zoom level.
+// screen size (counter-scaled by the zoom), so the avatar and the name beside them stay readable at any zoom level.
+// A többiek kurzora egyféle: nyíl, mellette az avatar és a név (színes címkében) – külön megjelenési mód nincs.
 // Két rajzolási mód: SVG-jelölők a munkalap rétegében (megtekintő; a szerkesztőben `tnPerf.overlay = "svg"`), vagy
 // `paintOn(host)` után a vászon fölötti canvasra (laser.js `addPainter`). A szerkesztő vászon-SVG-jében minden
 // kurzormozdulat (másodpercenként ~20 üzenet résztvevőnként) az egész vászon festését és rétegezését váltotta ki; a
@@ -11,8 +12,9 @@ export function sharedMouse(send) {
   const ns = "http://www.w3.org/2000/svg";
   // SVG-módban a jelölő elemek, canvas-módban {point, peer} leírók, küldőnként.
   const cursors = new Map();
-  let layer, root, enabled = false, pending, timer, listeners, modeList = null, host = null, matrixSource = null;
-  let labelMode = cursorLabelMode();
+  let layer, root, enabled = cursorSharing(), pending, timer, listeners, host = null, matrixSource = null;
+  // A címke helye a nyíl hegyéhez képest (képernyőpontban): az avatar, utána a név.
+  const AVATAR = {x: 11, y: 13, size: 20}, PILL = {x: 33, y: 16, height: 17};
   // --- Canvas-mód ---
   const ARROW = typeof Path2D === "function" ? new Path2D("M0 0L4 18L8 12L15 10Z") : null;
   // Avatar képként: az ikonkészlet szimbóluma önálló SVG-ként, a felhasználó színével és fehér szegéllyel (blob: a CSP engedi).
@@ -32,27 +34,27 @@ export function sharedMouse(send) {
     return null;
   }
   function paint(context, {matrix, ratio, left, top}) {
-    const only = labelMode === "avatar-only";
     for (const {point, peer} of cursors.values()) {
       // A mutató a képernyőn állandó méretű: a hegye a munkalap pontjának képernyőhelyén van.
       const x = matrix.a * point.x + matrix.c * point.y + matrix.e - left, y = matrix.b * point.x + matrix.d * point.y + matrix.f - top;
       context.setTransform(ratio, 0, 0, ratio, ratio * x, ratio * y);
-      if (!only && ARROW) {
+      if (ARROW) {
         context.fillStyle = peer.color; context.fill(ARROW);
         context.strokeStyle = "white"; context.lineWidth = 1; context.stroke(ARROW);
       }
-      if (labelMode === "avatar" || only) {
-        const image = avatarImage(peer.avatar, peer.color);
-        if (image) context.drawImage(image, only ? -3 : 11, only ? -3 : 13, only ? 24 : 20, only ? 24 : 20);
-      } else if (peer.name) {
+      const image = peer.avatar ? avatarImage(peer.avatar, peer.color) : null;
+      if (image) context.drawImage(image, AVATAR.x, AVATAR.y, AVATAR.size, AVATAR.size);
+      if (peer.name) {
+        // Avatar nélkül (vendég) a név a nyíl mellé kerül.
+        const at = peer.avatar ? PILL.x : 13;
         context.font = "650 11px system-ui, sans-serif";
         const width = Math.ceil(context.measureText(peer.name).width) + 12;
         context.fillStyle = peer.color;
         context.beginPath();
-        if (context.roundRect) context.roundRect(13, 16, width, 17, 4); else context.rect(13, 16, width, 17);
+        if (context.roundRect) context.roundRect(at, PILL.y, width, PILL.height, 4); else context.rect(at, PILL.y, width, PILL.height);
         context.fill();
         context.fillStyle = "white";
-        context.fillText(peer.name, 19, 28);
+        context.fillText(peer.name, at + 6, PILL.y + 12);
       }
     }
     return false;
@@ -77,34 +79,30 @@ export function sharedMouse(send) {
     const {x, y} = marker.point;
     marker.setAttribute("transform", "translate(" + x + " " + y + ") scale(" + scale + ")");
   }
-  // A kurzor melletti címke: a néző választása szerint a név (színes címkében), az avatar (a felhasználó színével), vagy
-  // csak az avatar, nyíl nélkül (ilyenkor az avatar maga a mutató).
+  // A kurzor melletti címke: az avatar (a felhasználó színével, fehér szegéllyel), mellette a név színes címkében.
   function label(marker) {
     const {name, avatar, color} = marker.peer;
     marker.querySelector(".peer-cursor-label")?.remove();
-    const only = labelMode === "avatar-only";
-    marker.firstChild.style.display = only ? "none" : "";
     const group = document.createElementNS(ns, "g");
     group.setAttribute("class", "peer-cursor-label");
-    if (labelMode === "avatar" || only) {
-      const icon = avatarSymbol(avatar || 1, color, "peer-cursor-avatar");
-      for (const [key, value] of Object.entries({x: only ? -3 : 11, y: only ? -3 : 13, width: only ? 24 : 20, height: only ? 24 : 20,
+    if (avatar) {
+      const icon = avatarSymbol(avatar, color, "peer-cursor-avatar");
+      for (const [key, value] of Object.entries({x: AVATAR.x, y: AVATAR.y, width: AVATAR.size, height: AVATAR.size,
         stroke: "white", "stroke-width": 3, "paint-order": "stroke", "stroke-linejoin": "round"})) icon.setAttribute(key, value);
       group.append(icon);
-    } else {
-      const pill = document.createElementNS(ns, "rect");
-      const text = document.createElementNS(ns, "text");
-      text.textContent = name;
-      for (const [key, value] of Object.entries({x: 19, y: 28, "font-size": 11, "font-weight": 650, fill: "white"})) text.setAttribute(key, value);
-      for (const [key, value] of Object.entries({x: 13, y: 16, height: 17, rx: 4, fill: color})) pill.setAttribute(key, value);
-      group.append(pill, text);
-      marker.append(group);
-      // A szöveg szélessége csak a dokumentumban mérhető; ha nincs ott, becsült.
-      const width = (text.isConnected && text.getComputedTextLength()) || name.length * 6.4;
-      pill.setAttribute("width", Math.ceil(width) + 12);
-      return;
     }
     marker.append(group);
+    if (!name) return;
+    const at = avatar ? PILL.x : 13;
+    const pill = document.createElementNS(ns, "rect");
+    const text = document.createElementNS(ns, "text");
+    text.textContent = name;
+    for (const [key, value] of Object.entries({x: at + 6, y: PILL.y + 12, "font-size": 11, "font-weight": 650, fill: "white"})) text.setAttribute(key, value);
+    for (const [key, value] of Object.entries({x: at, y: PILL.y, height: PILL.height, rx: 4, fill: color})) pill.setAttribute(key, value);
+    group.append(pill, text);
+    // A szöveg szélessége csak a dokumentumban mérhető; ha nincs ott, becsült.
+    const width = (text.isConnected && text.getComputedTextLength()) || name.length * 6.4;
+    pill.setAttribute("width", Math.ceil(width) + 12);
   }
   function receive(frame) {
     if (host) {
@@ -150,46 +148,7 @@ export function sharedMouse(send) {
     const scale = screenScale();
     for (const marker of cursors.values()) place(marker, scale);
   }
-  // A többiek kurzorának megjelenése: a kurzorgomb csoportja (hosszú nyomás vagy jobb kattintás nyitja).
   const arrowIcon = '<path fill="currentColor" d="M4 2l4 19 4-7 8-3z"/>';
-  const modes = [
-    ["avatar-only", "Kurzorok: csak avatar", '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="/icons/avatar-1.svg#a" fill="currentColor"/></svg>'],
-    ["avatar", "Kurzorok: nyíl + avatar", '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M2 1l3 13 3-4.6 5.4-2z"/><svg x="9" y="9" width="15" height="15" viewBox="0 0 24 24"><use href="/icons/avatar-1.svg#a" fill="currentColor"/></svg></svg>'],
-    ["name", "Kurzorok: nyíl + név", '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M2 1l3 13 3-4.6 5.4-2z"/><path fill="currentColor" d="M11 12h11v2.6h-4.2V23h-2.6v-8.4H11z"/></svg>'],
-  ];
-  function closeModes() {
-    modeList?.remove();
-    modeList = null;
-  }
-  function openModes(button) {
-    closeModes();
-    const list = modeList = document.createElement("div");
-    list.className = "quick-flyout-list open-column cursor-modes";
-    list.setAttribute("role", "group");
-    list.setAttribute("aria-label", "A többiek kurzorának megjelenése");
-    for (const [mode, title, svg] of modes) {
-      const option = document.createElement("button");
-      option.type = "button";
-      option.className = "button option-icon";
-      option.title = title;
-      option.setAttribute("aria-label", title);
-      option.setAttribute("aria-pressed", String(labelMode === mode));
-      option.innerHTML = svg;
-      option.addEventListener("click", () => {
-        labelMode = mode;
-        setCursorLabelMode(mode);
-        if (host) host.invalidate(); else for (const marker of cursors.values()) label(marker);
-        closeModes();
-      });
-      list.append(option);
-    }
-    // A vászon területén (nem az eszköztárban: annak görgethető sávja levágná), a gomb fölött.
-    (button.closest(".canvas-area") ?? document.body).append(list);
-    const box = button.getBoundingClientRect();
-    list.style.left = box.left + "px";
-    list.style.top = Math.max(8, box.top - list.offsetHeight - 6) + "px";
-    list.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
-  }
   // `matrix`: a munkalap → képernyő mátrix forrása (a szerkesztő "dom" rajzolója adja); enélkül a réteg SVG-mátrixa.
   function bind(svg, parent, controls, before = null, matrix = null) {
     listeners?.abort();
@@ -211,36 +170,21 @@ export function sharedMouse(send) {
     }
     rescale();
     if (!controls) return;
+    // Egyetlen kapcsoló (nincs megjelenési csoport): be / ki; alapból be, a kikapcsolást a böngésző megjegyzi.
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "button mouse-share quick-flyout-trigger";
-    button.title = "Saját egérmutató megosztása (nyomva tartva vagy jobb kattintásra: a többiek kurzorának megjelenése)";
+    button.className = "button mouse-share";
+    button.title = "Saját egérmutató megosztása a többiekkel (be / ki)";
     button.setAttribute("aria-label", "Saját egérmutató megosztása");
-    button.setAttribute("aria-haspopup", "true");
     button.setAttribute("aria-pressed", String(enabled));
-    button.innerHTML = '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24">' + arrowIcon + '</svg><span class="quick-flyout-mark" aria-hidden="true"></span>';
+    button.innerHTML = '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24">' + arrowIcon + '</svg>';
     controls.insertBefore(button, before);
-    // Hosszú nyomás (0,45 mp) vagy jobb kattintás: a megjelenési módok listája; ilyenkor a kattintás nem kapcsol.
-    let press = null, opened = false;
-    button.addEventListener("pointerdown", event => {
-      if (event.button !== 0) return;
-      opened = false;
-      clearTimeout(press);
-      press = setTimeout(() => { opened = true; openModes(button); }, 450);
-    }, options);
-    for (const type of ["pointerup", "pointerleave", "pointercancel"]) button.addEventListener(type, () => clearTimeout(press), options);
-    button.addEventListener("contextmenu", event => { event.preventDefault(); event.stopPropagation(); openModes(button); }, options);
     button.addEventListener("click", () => {
-      if (opened) { opened = false; return; }
-      closeModes();
       enabled = !enabled;
+      setCursorSharing(enabled);
       button.setAttribute("aria-pressed", String(enabled));
       if (!enabled) hide();
     }, options);
-    document.addEventListener("pointerdown", event => {
-      if (modeList && !modeList.contains(event.target) && event.target !== button && !button.contains(event.target)) closeModes();
-    }, {...options, capture: true});
-    document.addEventListener("keydown", event => { if (event.key === "Escape" && modeList) closeModes(); }, options);
     // A vászon tárolóját figyeljük: rajzmódban (lézer / filc) a rajz canvasa fogja el az egeret (laser.js), az is a vászon.
     const area = svg.closest(".canvas-area") ?? svg;
     const overCanvas = event => svg.contains(event.target) || !!event.target?.classList?.contains?.("laser-overlay");
@@ -259,5 +203,5 @@ export function sharedMouse(send) {
     document.addEventListener("visibilitychange", () => { if (document.hidden) hide(); }, options);
     window.addEventListener("pagehide", hide, options);
   }
-  return {bind, receive, rescale, paintOn, stop() { hide(); closeModes(); listeners?.abort(); receive(null); }};
+  return {bind, receive, rescale, paintOn, stop() { hide(); listeners?.abort(); receive(null); }};
 }

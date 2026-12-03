@@ -1,3 +1,12 @@
+- 2026-12-03 · A `--rate` alapértéke 100 ms (a szerver terhelése feleződik; a fogadó oldali simítás miatt a mozgás folyamatos marad).
+- 2026-12-03 · Javítva: a .web doboz görgetősávján a jobb klikk a böngésző saját menüjét nyitotta, és a vászon húzó állapotban maradt; most a szerkesztő menüje nyílik. A .web oldal csak kijelölve görgethető, az Esc a kijelölést is megszünteti.
+- 2026-12-03 · Új csomópont létrehozásakor nem nyílik meg a címke / megjegyzés írása.
+- 2026-12-03 · A saját név nem látszik a szerkesztő jelenlévői között és az oldaltérkép Felhasználók listájában.
+- 2026-12-03 · A jelenlévő gombja fölött felugró ablak mutatja, hol van a felhasználó (lap, szerkeszti / nézi, oldaltérkép, Chat oldal), és ha szürke, miért.
+- 2026-12-03 · Oldaltérkép: a projekt gombjai (Projekt beállítások, Files, Lomtár) a lapok fölött, a mappák és fájlok „⋯” gombja a bal oldalon, a Log fejléce „Tickets”, a Csevegésé „Chat” gomb.
+- 2026-12-03 · Új Chat oldal (`/<projekt>/?chat`): a projekt teljes csevegése napelválasztókkal, kereséssel, élő frissítéssel.
+- 2026-12-03 · Kurzormegosztás: egyetlen megjelenés (nyíl + avatar + név), alapból bekapcsolva; a választható módok és a kurzorcsoport megszűnt.
+- 2026-12-03 · Előadás: ha az előadó lapot vált (fejléc-léptető, link), a követők is átlépnek, és az előadás az új lapon folytatódik; az előadás sávja a fejléc alá került (eddig eltakarta a lapléptetőt).
 - 2026-12-03 · Új címrendszer (`server/docs/url-plan.md`): az útvonalban csak mappa, fájl és `.web`; a lap `?page=`, alapból a szerkesztő, az oldaltérkép `?map`, a Log `?log`, a fájllista `?file`, 2–4 betűs kulcsok (`err`, `ok`, `tab`, `bin`, `team`, `dl`, `txt`); a laplinkek `/open?path=` címen át; a régi címek átirányítás nélkül megszűntek. Tesztek és mérőszkriptek átírva.
 - 2026-12-03 · Javítva: az oldaltérképen a mappára / Fel gombra kattintás kivételt dobott (`plainClick` hiányzott a `sitemap.js`-ből), ezért helyben lapozás helyett újratöltött.
 - 2026-12-03 · A szerkesztő oldala is ad közösségi előnézetet (`og:` címkék publikus lapnál); az átnevezési napló (`Renames.swift`, `.renames.json`) törölve.

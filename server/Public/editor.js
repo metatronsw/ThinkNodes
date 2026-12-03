@@ -8,7 +8,7 @@ import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
-import {sharedMouse} from "./mouse.js?v=3";
+import {sharedMouse} from "./mouse.js?v=4";
 import {sharedLaser} from "./laser.js?v=5";
 import {csvFromReader, csvToReader} from "./csv-scroll.js";
 import {sharedChat} from "./chat.js?v=5";
@@ -16,6 +16,7 @@ import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
+import "./peer-popup.js";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
@@ -1698,8 +1699,39 @@ createApp({
     }
     function receivePresentFrame(frame) {
       if (!frame || frame.present !== presentation.value?.presenter || presenting.value) return;
+      if (frame.goto) { if (following.value || forcedFollow()) followPresenter(frame.goto); return; }
       presentRect.value = frame.rect;
       applyFollow();
+    }
+    // Előadás közben lapváltás: az előadó laplinkre kattint vagy a fejlécben lapot léptet – a csatlakozott (követő) résztvevők
+    // vele mennek. Az előadó a címet a WebSocketen küldi, és az új lapon ugyanabban a módban magától folytatja az előadást
+    // (sessionStorage, fél percig érvényes); a követők a cím megnyitása előtt mentenek, mint a saját navigációjuknál.
+    const presentResumeKey = "thinknodes:present-resume";
+    const ownAddress = href => { try { const url = new URL(href, location.href); return url.origin === location.origin ? url.pathname + url.search : null; } catch { return null; } };
+    // A jelzés HTTP-kérés (nem a WebSocket): a lap elhagyásakor a socketre írt üzenet elveszhetne. A navigáció a nyugtát
+    // legfeljebb 1,5 mp-ig várja; hiba esetén is továbblép (a követők ilyenkor maradnak).
+    async function presentLeaving(href) {
+      const target = presenting.value && ownAddress(href);
+      if (!target) return;
+      try { sessionStorage.setItem(presentResumeKey, JSON.stringify({mode: presentation.value.mode, at: Date.now()})); } catch {}
+      await Promise.race([live.presentGoto(target).catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))]);
+    }
+    async function followPresenter(href) {
+      const target = ownAddress(href);
+      if (!target || target === location.pathname + location.search) return;
+      if (dirty.value) await save();
+      if (!dirty.value) location.assign(target);
+    }
+    // Az új lapon: ha az előadó innen lépett át (fél percen belül) és más nem ad elő, az előadás ugyanabban a módban folytatódik.
+    let presentResumeChecked = false;
+    function resumePresentation(state) {
+      if (presentResumeChecked) return;
+      presentResumeChecked = true;
+      let resume = null;
+      try { resume = JSON.parse(sessionStorage.getItem(presentResumeKey) ?? "null"); sessionStorage.removeItem(presentResumeKey); } catch {}
+      if (!resume || !["invite", "forced"].includes(resume.mode) || Date.now() - resume.at > 30000 || readOnly || !user) return;
+      if (state.presentation && state.presentation.presenter !== state.participants?.find(p => p.mine)?.id) return;
+      startPresentation(resume.mode);
     }
     // Képernyőpont ↔ munkalap-pont a nézet transzformációjából (a d3 koordinátái a vászonterülethez képest értendők).
     function viewWorld(screenX, screenY, transform = view.value) {
@@ -1923,6 +1955,7 @@ createApp({
       }
       peers.value = state.participants;
       receivePresentation(state.presentation);
+      resumePresentation(state);
       if (state.revision > baseline.revision) await enqueue(async () => {
         if (state.revision > baseline.revision) await refresh();
       });
@@ -3550,7 +3583,8 @@ createApp({
       else board.value.edges.push(...edges);
       if (!attachments) dropParent(root);
       modified();
-      if (!attachments) openProperties("node", root.id, true);
+      // Új csomópont (vonalból húzva): kijelölve, a felirata nem nyílik meg írásra; új dobozon a szöveg rögtön írható.
+      if (!attachments) openProperties("node", root.id, !isJunction(root));
     }
 
     function pressNode(event, node) {
@@ -4735,7 +4769,8 @@ createApp({
       if (destination.kind === "website") { openExternalLink(destination.href); return; }
       if (dirty.value) await save();
       // A laplink címe a `/open?path=…` (a szerver a mappa vagy a lap címére irányít), a saját oldal teljes címe marad.
-      if (!dirty.value) location.assign(destination.href);
+      // Előadás közben a követők is erre a lapra lépnek.
+      if (!dirty.value) { await presentLeaving(destination.href); location.assign(destination.href); }
     }
 
     function modifiers(event) {
@@ -4881,10 +4916,13 @@ createApp({
     async function headerNavigation(event) {
       const back = event.target.closest?.("[data-nav-back]"), link = back ? null : event.target.closest?.("a[data-nav-up], a.crumb, a[data-sheet-nav]");
       if ((!back && !link) || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      if (!back && !dirty.value) return;
+      // A fejléc lapléptetője előadás közben a követőket is viszi (a többi fejléclink – oldaltérkép, Fel – nem).
+      const leading = presenting.value && !!link?.matches("[data-sheet-nav]");
+      if (!back && !dirty.value && !leading) return;
       event.preventDefault();
       if (dirty.value) await save();
       if (dirty.value) return;
+      if (leading) await presentLeaving(link.href);
       if (link) location.assign(link.href);
       else if (history.length > 1) history.back();
       else location.assign(sitemapAddress);
@@ -7405,8 +7443,9 @@ createApp({
       },
       // Előadáskor a vezető élő ablakainak aloldala és görgetése megy a követőknek.
       onNav: (id, message) => { if (presenting.value) live.web({webNav: id, path: message.path, scroll: message.scroll.map(value => Math.min(100000, Math.max(0, Math.round(value))))}); },
-      // Esc bármelyik élő ablakból (a fókusz egy felfüggesztett ablakban is maradhatott) kilép az interaktív állapotból.
-      onEscape: () => leaveLive(),
+      // Esc bármelyik élő ablakból (a fókusz egy felfüggesztett ablakban is maradhatott) kilép az interaktív állapotból, és –
+      // mint a vásznon – a kijelölést is feloldja: utána a görgő a vásznat nagyítja, a jobb klikk a szerkesztő menüjét nyitja.
+      onEscape: () => { leaveLive(); lastClick = null; clearSelection(); },
       // Delete / Backspace az interaktív oldalon (szerkeszthető elemen kívül): a fókusz az oldalé, a szerkesztő billentyű-
       // kezelője nem kapja meg – a híd szól, és a kijelölt doboz törlődik, mint a vásznon.
       onDelete: (id, ctrl) => {
@@ -7440,6 +7479,9 @@ createApp({
       return true;
     }
     function focusLive(id) { const frame = webFrames.frames.get(id)?.frame; frame?.focus?.(); try { frame?.contentWindow?.focus?.(); } catch {} }
+    // Interaktív csak kijelölt doboz lehet: ha a kijelölés máshová kerül (billentyű, távoli változás, menü), az oldal elengedi
+    // az egeret – különben egy már nem kijelölt oldal kapná a görgőt és a jobb klikket (a böngésző saját menüjét).
+    watch(() => liveActive.value && !selectedLive(liveActive.value), away => { if (away) leaveLive(); }, {flush: "sync"});
     function leaveLive() {
       if (!liveActive.value) return;
       liveActive.value = null;
@@ -7742,7 +7784,7 @@ createApp({
         if (liveActive.value === node.id) leaveLive();
         pressCorner(event, node, sx, sy, true);
       };
-      return h("div", {class: "web-live-edges"}, [
+      return h("div", {class: "web-live-edges", onContextmenu: event => context(event, "node", node.id)}, [
         ...liveEdgeSides.map(side => h("div", {key: side, class: "web-live-edge web-live-edge-" + side, onPointerdown: press})),
         ...liveEdgeCorners.map(([sx, sy]) => h("div", {key: sx + ":" + sy, class: "web-live-corner",
           style: {[sy < 0 ? "top" : "bottom"]: 0, [sx < 0 ? "left" : "right"]: 0, cursor: sx === sy ? "nwse-resize" : "nesw-resize"},
@@ -7765,7 +7807,8 @@ createApp({
         bars.push(h("div", {key: vertical ? "sb-y" : "sb-x", class: ["web-live-sb", vertical ? "web-live-sb-y" : "web-live-sb-x"],
           onPointerdown: still ? undefined : event => dragLiveScroll(event, node.id, vertical),
           // A sáv a saját eseményeit elnyeli (mint a táblázatok sávja, scrollbar-drag.js): a vászon nem veszi kattintásnak.
-          onPointerup: stopEvent, onMousedown: stopEvent, onClick: stopEvent, onDblclick: stopEvent, onContextmenu: stopEvent}, [
+          // Jobb klikkre a doboz helyi menüje (a böngészőé nem: az a felengedést is elnyelte, és a vászon pásztázó állapotban maradt).
+          onPointerup: stopEvent, onMousedown: stopEvent, onClick: stopEvent, onDblclick: stopEvent, onContextmenu: event => context(event, "node", node.id)}, [
           h("div", {class: "web-live-sb-thumb", style: {[vertical ? "height" : "width"]: share * 100 + "%",
             [vertical ? "top" : "left"]: position * (1 - share) * 100 + "%"}}),
         ]));
@@ -8108,13 +8151,14 @@ createApp({
           // A jelenlévők és a csevegés gombja egy csoportban (a keretes témáknál egy keretben); a csevegés gombját a
           // chat.js teszi a `chat-slot` helyre.
           h("div", {class: "participants", "aria-label": "Jelenlévők"}, [
-            ...(!online.value && problem.value ? [h("span", {key: "lost", class: "connection-lost", role: "status"}, "Kapcsolat megszakadt")] : peers.value.map((p, index) =>
-              // A jelenlévők gombok; egyelőre nem csinálnak semmit (később: chatüzenet küldése). A név és az avatar a
-              // felhasználó színével látszik; aki nem nézi a lapot, annak a gombja szürke (a sajátod soha).
+            ...(!online.value && problem.value ? [h("span", {key: "lost", class: "connection-lost", role: "status"}, "Kapcsolat megszakadt")] : peers.value.filter(p => !p.mine).map((p, index) =>
+              // A jelenlévők gombok (a saját gomb nem látszik). A név és az avatar a felhasználó színével látszik; aki nem
+              // nézi a lapot, annak a gombja szürke. Az egér fölötte: felugró ablak a helyével és a szürkeség okával (peer-popup.js).
               h("button", {key: (p.id ?? index) + ":" + (pingFlashes.value.get(p.id) ?? 0), type: "button",
-                class: ["button tool-button participant", pingFlashes.value.has(p.id) && "pinging"], title: p.name + (p.away && !p.mine ? " · nem aktív" : ""),
+                class: ["button tool-button participant", pingFlashes.value.has(p.id) && "pinging"], "aria-label": p.name + (p.away ? " · nem aktív" : ""),
+                "data-peer-info": peerInfo(p),
                 style: p.color ? {"--peer-color": p.color} : undefined,
-                "data-away": p.away && !p.mine ? "" : undefined, onPointerdown: event => event.stopPropagation(),
+                "data-away": p.away ? "" : undefined, onPointerdown: event => event.stopPropagation(),
                 // Kattintás: a csevegés megnyílik (másik résztvevőnél a nevét megemlítve).
                 onClick: () => chat?.open(p.mine ? undefined : p.name)},
                 [p.avatar ? h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
@@ -8135,6 +8179,16 @@ createApp({
         h(ZoomLabel),
         board.value && !board.value.nodes.length ? h("p", {class: "canvas-empty"}, readOnly ? "A lap üres." : "Új dobozhoz kattints duplán az üres vászonra.") : null,
       ]);
+    }
+
+    // Egy jelenlévő felugró adatai (peer-popup.js): ezen a lapon van (szerkeszti vagy nézi), mit fog, és miért szürke.
+    const sheetLabel = path.split("/").slice(1).map(part => { try { return decodeURIComponent(part); } catch { return part; } }).join("/");
+    function peerInfo(p) {
+      const places = ["Lap: " + (board.value?.title || sheetLabel || "ez a lap") + (p.editing ? " – szerkeszti" : " – nézi")];
+      const held = p.node && nodeMap.value.get(p.node);
+      if (held) places.push("Kijelölve: " + (nodeName(held) || typeLabel(held.type)));
+      if (p.idle) places.push("Tétlen: a kijelölt doboza átvehető.");
+      return JSON.stringify({places, away: p.away ? "Szürke: nincs a fókusz ezen a lapon – másik ablak vagy böngészőfül van előtérben." : null});
     }
 
     function ping(target) {

@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-03 – Jelenlét, oldaltérkép, Chat oldal, előadás
+
+- **Chat oldal:** `/<projekt>/?chat` – a projekt teljes csevegése (legutóbbi 1000 üzenet) nagy képernyőn, napokra bontva, kereséssel, élő frissítéssel és küldéssel. Az oldaltérkép csevegés-szekciójának fejléce a **Chat** gomb, amely ide visz.
+- **Oldaltérkép:** a Projekt beállítások, Files és Lomtár gombok a fejléc alatt, a lapok fölött; a mappák és fájlok „⋯” gombja a név bal oldalán; a Log fejléce a **Tickets** gomb, utána az olvasatlan és kitűzött bejegyzések száma.
+- **Jelenlévők:** a saját név nem látszik (a szerkesztő jobb alsó sarkában és az oldaltérkép Felhasználók listájában sem). A gomb fölé állva felugró ablak mutatja, hol van a felhasználó (lap, szerkeszti / nézi, oldaltérkép, Chat oldal), és ha a gomb szürke, miért (a lapja nincs előtérben).
+- **Kurzormegosztás:** egyetlen megjelenés (nyíl + avatar + név), alapból bekapcsolva; a választható módok (csak avatar, avatar + nyíl) és a kurzorgomb menüje megszűnt.
+- **Előadás:** ha az előadó lapot vált (fejléc-léptető vagy link), a csatlakozott követők is átlépnek, és az előadás az új lapon folytatódik. Az előadás sávja a fejléc alá került.
+- **.web doboz:** az oldal csak kijelölve görgethető (kijelöletlen doboz fölött a görgő a vásznat nagyítja); az Esc a kijelölést is megszünteti. **Javítva:** a görgetősávon a jobb klikk a böngésző menüjét nyitotta, és a vászon húzó állapotban maradt – most a szerkesztő menüje nyílik.
+- **Csomópont:** létrehozáskor nem nyílik meg a címke / megjegyzés írása.
+
 ## 2026-12-03 – Mozgásküldés üteme
 
 - **`--rate:MS` alapértéke 100 ms** (eddig 50): a húzás közbeni előnézet legfeljebb 10-szer megy ki másodpercenként.

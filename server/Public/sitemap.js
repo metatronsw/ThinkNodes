@@ -4,6 +4,7 @@
 import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
 import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js";
+import "./peer-popup.js";
 import {importPackage, isPackageZip} from "./package.js";
 import {copySheet, moveSheet} from "./sheet-move.js";
 import {droppedItems, readFolder, uploadFolder} from "./folder-upload.js";
@@ -53,8 +54,12 @@ let chatWatch = null, watchedChat = "";
 async function refreshChat(signal) {
   const current = main.querySelector("[data-sitemap-chat]");
   if (!current) return;
-  const query = current.dataset.sheet ? "?sheet=" + encodeURIComponent(current.dataset.sheet) : "";
-  const response = await fetch("/api/chat-section/" + current.dataset.chatProject + query, {cache: "no-store", signal});
+  // A Chat oldal (`data-full`) a teljes csevegést kéri; az oldaltérkép a mutatott lapot és a Chat gomb Vissza-címét (`from`).
+  const params = new URLSearchParams();
+  if (current.dataset.sheet) params.set("sheet", current.dataset.sheet);
+  if (current.dataset.full) params.set("full", "1");
+  else params.set("from", location.pathname + location.search);
+  const response = await fetch("/api/chat-section/" + current.dataset.chatProject + "?" + params, {cache: "no-store", signal});
   if (!response.ok || signal?.aborted) return;
   const fragment = new DOMParser().parseFromString(await response.text(), "text/html");
   const next = fragment.querySelector("[data-sitemap-chat]");
@@ -65,6 +70,7 @@ async function refreshChat(signal) {
   if (users && nextUsers && !users.isEqualNode(nextUsers)) users.replaceWith(nextUsers);
   replaceChat(now, next);
   mountChat();
+  filterChat();
 }
 function watchChat() {
   chatWatch?.abort();
@@ -94,6 +100,24 @@ function watchChat() {
 window.addEventListener("pagehide", () => chatWatch?.abort());
 window.addEventListener("pageshow", event => { if (event.persisted) { watchedChat = ""; mountChat(); } });
 mountChat();
+// A Chat oldal keresője (`data-chat-search`): a szöveget vagy a szerzőt tartalmazó üzenetek látszanak, a napelválasztók
+// közül csak azok, amelyek napján van találat. Csak a böngészőben szűr (a szerver mindig a teljes listát adja).
+function filterChat() {
+  const field = document.querySelector("[data-chat-search]"), list = main.querySelector("[data-chat-list]");
+  if (!field || !list) return;
+  const needle = field.value.trim().toLocaleLowerCase("hu");
+  let day = null, found = false;
+  const closeDay = () => { if (day) day.hidden = !!needle && !found; };
+  for (const item of list.children) {
+    if (item.classList.contains("chat-day")) { closeDay(); day = item; found = false; continue; }
+    const hit = !needle || item.textContent.toLocaleLowerCase("hu").includes(needle);
+    item.hidden = !hit;
+    found ||= hit;
+  }
+  closeDay();
+}
+document.addEventListener("input", event => { if (event.target.matches?.("[data-chat-search]")) filterChat(); });
+
 // Enter: küldés, Shift+Enter: új sor (mint a szerkesztő csevegőjében).
 document.addEventListener("keydown", event => {
   const area = event.target.closest?.("#sitemap .sitemap-chat-form textarea");
@@ -186,6 +210,7 @@ async function openFolder(address, push) {
     if (push) history.pushState({sitemap: true}, "", address);
     scrollTo(0, 0);
     restartPageUpdates();
+    visit();
   } catch { location.assign(address); }
 }
 document.addEventListener("click", event => {
@@ -262,16 +287,27 @@ document.addEventListener("click", event => {
 // projekt az új címből jön.
 const visitClient = crypto.randomUUID?.() ?? String(Math.random()).slice(2);
 const projectOf = () => location.pathname.split("/")[1] ?? "";
+// A nézett mappa (a projekt utáni rész) és a fókusz: a többiek felugró ablakában ez látszik (peer-popup.js); háttérben
+// (másik ablak vagy fül előtérben) a gomb szürke.
+const folderOf = () => location.pathname.split("/").slice(2).filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } }).join("/");
+const visitAway = () => document.hidden || !document.hasFocus();
+let reportedAway = null;
 function visit(leave = false) {
   const project = projectOf();
   if (!project) return;
-  const body = new URLSearchParams({client: visitClient, csrf: main.dataset.csrf ?? ""});
+  reportedAway = visitAway();
+  const body = new URLSearchParams({client: visitClient, csrf: main.dataset.csrf ?? "", folder: folderOf(), away: reportedAway ? "1" : "0",
+    view: main.dataset.view ?? "map"});
   if (leave) { body.set("leave", "1"); navigator.sendBeacon?.("/api/sitemap-presence/" + project, body); return; }
   fetch("/api/sitemap-presence/" + project, {method: "POST", body, cache: "no-store"}).catch(() => {});
 }
 visit();
 setInterval(() => visit(), 20000);
 window.addEventListener("pagehide", () => visit(true));
+// Fókuszváltáskor azonnal (nem a következő 20 mp-es jelentkezéskor).
+const focusChanged = () => setTimeout(() => { if (visitAway() !== reportedAway) visit(); });
+for (const type of ["focus", "blur"]) window.addEventListener(type, focusChanged);
+document.addEventListener("visibilitychange", focusChanged);
 window.addEventListener("pageshow", event => { if (event.persisted) visit(); });
 
 // Feltöltés egy mappába (Server.swift: a vászon alatti „Feltöltés” gomb, a fa mappáinak „⋯” menüje, ráejtés a vászon alatti

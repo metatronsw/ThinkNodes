@@ -663,6 +663,10 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .presentation-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 8px;
   max-width: calc(100% - 140px); padding: 4px 6px 4px 10px; border-radius: 8px; background: #fffffff2; box-shadow: 0 1px 6px #0003; white-space: nowrap; font-size: .9rem; }
 .presentation-bar .presentation-label { font-weight: 700; }
+/* A szerkesztőben a fejléc a vászon fölött lebeg: a sáv alá kerül, hogy a fejléc lapléptetője előadás közben is kattintható
+   legyen (lapváltáskor a követők is mennek). Két soros fejlécnél lejjebb. */
+.editor-root .presentation-bar { top: 56px; }
+.editor-root:has(> .worksheet-nav.stacked) .presentation-bar { top: 100px; }
 .presentation-bar .button { min-height: 28px; padding: 2px 8px; }
 :root[data-display="dark"] .presentation-bar, :root[data-display="dark"] .presentation-chooser { background: #1f2430f2; color: var(--ink); }
 .presentation-chooser { position: absolute; left: 8px; bottom: 52px; z-index: 7; display: grid; gap: 6px; width: min(320px, calc(100% - 16px)); padding: 12px; }
@@ -1034,6 +1038,13 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    OKLCH-világosság, a színezet és a telítettség marad. */
 :root[data-display="dark"] .participants .participant-name { color: oklch(from var(--peer-color, currentColor) max(l, 0.75) c h); }
 .participant[data-away] { filter: grayscale(1); opacity: .5; }
+/* Jelenlévő felugró ablaka (peer-popup.js): hol van, és miért szürke. */
+.peer-popup { position: fixed; z-index: 1000; display: grid; gap: 3px; max-width: 320px; box-sizing: border-box; padding: 8px 11px; background: white; color: #1f2b38;
+  border: 1px solid var(--line, #d6dbe3); border-radius: 7px; box-shadow: 0 4px 16px #18233530; font-size: .83rem; line-height: 1.35; pointer-events: none; }
+.peer-popup strong { font-weight: 700; }
+.peer-popup-away { color: #6b7684; font-style: italic; }
+:root[data-display="dark"] .peer-popup { background: #1f2630; color: #e6ebf2; border-color: #3a4452; }
+:root[data-display="dark"] .peer-popup-away { color: #a3adba; }
 /* A pingelő neve felvillan: a név szövege a saját színében izzik (háromszor felerősödik), az avatar is fénylik. */
 .participant.pinging .participant-name { animation: participant-ping-name var(--ping-duration) ease-out; }
 .participant.pinging .peer-avatar { animation: participant-ping-avatar var(--ping-duration) ease-out; }
@@ -2142,8 +2153,8 @@ svg text { text-rendering: geometricPrecision; }
 .file-grid.with-path { grid-template-columns: minmax(0, max-content) max-content max-content minmax(0, 1fr); }
 .file-grid > li { display: contents; }
 /* Oldaltérkép, szerkesztési joggal: a sor végén a kezelés (lenyíló kis menü: átnevezés, publikus jog, lomtár). */
-.file-grid.with-actions { grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr) auto; align-items: center; }
-.file-actions { position: relative; justify-self: end; }
+.file-grid.with-actions { grid-template-columns: auto minmax(0, max-content) max-content minmax(0, 1fr); align-items: center; }
+.file-actions { position: relative; justify-self: start; }
 .file-actions > summary { list-style: none; cursor: pointer; padding-inline: 6px; }
 .file-actions > summary::-webkit-details-marker { display: none; }
 .file-actions-panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 6px; padding: 10px; min-width: 340px; }
@@ -2198,6 +2209,8 @@ svg text { text-rendering: geometricPrecision; }
 .setting-password-form .button { flex: none; }
 .setting-label { color: var(--muted); font-size: .9rem; }
 /* A lapkártyák közvetlenül a vászon alatt (cím nélkül). */
+/* A projekt gombjai (Projekt beállítások, Files, Lomtár) a fejléc alatt, a lapkártyák fölött; a jobb sáv tetejével egy vonalban. */
+.sitemap-side > .sitemap-settings { margin-top: 0; }
 .sitemap-side > .sitemap-tree { margin-top: 1.2rem; }
 /* Felhasználók (a csevegés fölött): a projekt jelenlévői avataros gombként (a gomb @névvel megemlíti a csevegésben). */
 .sitemap-people { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -2250,6 +2263,27 @@ svg text { text-rendering: geometricPrecision; }
 .sitemap-chat-line.is-mention .sitemap-chat-text { background: color-mix(in srgb, #f2c200 14%, transparent); border-radius: 6px; padding: 2px 6px; margin-inline-start: 16px; }
 .sitemap-chat-form { display: flex; gap: 8px; align-items: flex-end; }
 .sitemap-chat-form textarea { flex: 1; min-width: 0; resize: vertical; }
+/* A szekciók fejléce gombként (Tickets: a Log oldala, Chat: a Chat oldal), utána a szöveg. */
+.sitemap-section > h2 .section-button { font-size: 1rem; font-weight: 650; }
+/* Chat oldal (`/<projekt>/?chat`, Server.swift chatPageResponse): fölül a cím és a kereső, alatta a jelenlévők, a teljes
+   csevegés napokra bontva (a lista a képernyő magasságát kitölti, belül görget, a legújabb üzenet alul), alul az űrlap. */
+.shell.chat-page { width: calc(100% - 40px); max-width: 96rem; }
+.chat-page-heading { margin-bottom: 12px; }
+.chat-page-heading h1 { display: inline-flex; align-items: center; gap: 10px; }
+.chat-page-heading h1 .ui-icon { width: .8em; height: .8em; }
+.chat-search { width: min(360px, 100%); }
+.chat-page .sitemap-users { margin-top: 0; }
+.chat-page .sitemap-chat { margin-top: 1rem; }
+.chat-full .sitemap-chat-list { max-height: none; height: max(320px, calc(100dvh - 24rem)); gap: 10px; padding: 12px 16px; font-size: 1rem; }
+.chat-full .sitemap-chat-head { font-size: .85rem; }
+.chat-full .sitemap-chat-head strong { font-size: .95rem; }
+.chat-full .sitemap-chat-head .track-avatar { width: 20px; height: 20px; }
+.chat-full .sitemap-chat-text { padding-inline-start: 26px; }
+.chat-full .sitemap-chat-line.is-mine .sitemap-chat-text { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 6px; padding: 2px 8px; margin-inline-start: 18px; justify-self: start; }
+.chat-day { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--muted); font-size: .8rem; font-weight: 600; }
+.chat-day::before, .chat-day::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.chat-day[hidden], .sitemap-chat-line[hidden] { display: none; }
+.chat-earlier { margin: 0 0 .5rem; font-size: .85rem; }
 /* Szerkesztők kezelése: lenyitható panel a Projekt beállítások alján (Server.swift sitemapPage `editorManager`). */
 .editor-manager { margin-top: 1rem; }
 .editor-manager > summary { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; cursor: pointer; }
@@ -2271,11 +2305,11 @@ p.editor-manager { margin-bottom: 0; }
 .editor-hint { margin: .6rem 0 0; font-size: .85rem; }
 @media (max-width: 1023.98px) {
   .sitemap-columns { grid-template-columns: minmax(0, 1fr); }
-  /* Keskeny képernyőn egy oszlop ebben a sorrendben: felhasználók, csevegés, Log, beállítások, előnézet, lapkártyák, fájlok, mappák. */
+  /* Keskeny képernyőn egy oszlop ebben a sorrendben: a projekt gombjai, felhasználók, csevegés, Log (Tickets), lapkártyák, fájlok, mappák. */
   .sitemap-main, .sitemap-side { display: contents; }
   .sitemap-chat { order: 1; }
   .sitemap-log { order: 2; }
-  .sitemap-settings { order: 3; }
+  .sitemap-settings { order: -1; }
   .sitemap-users { order: 0; }
   .sitemap-tree { order: 5; }
   .sitemap-folders { order: 7; }
@@ -2334,4 +2368,7 @@ p.editor-manager { margin-bottom: 0; }
 .opens-up > :is(.file-actions-panel, .new-item-form) { top: auto; bottom: calc(100% + 4px); }
 /* Az almappa „⋯” menüje a mappa sorának jobb szélén (nem foglal külön sort). */
 .tree-folder { position: relative; }
-.tree-folder > .folder-actions { position: absolute; top: 0; right: 0; }
+/* Az almappa „⋯” menüje a mappa sorának bal szélén, a fa vonala mellett (a sor helyet hagy neki). */
+.tree-folder > .folder-actions { position: absolute; top: 0; left: 0; }
+.tree-folder:has(> .folder-actions) > summary { padding-inline-start: 38px; }
+.folder-actions > .file-actions-panel, .tree-files .file-actions > .file-actions-panel { left: 0; right: auto; }

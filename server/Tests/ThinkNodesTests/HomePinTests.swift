@@ -120,8 +120,14 @@ import VaporTesting
         // Oldaltérkép: a fában nincs fájllista; jobb oldalon a lapra nem tett fájl jelölve.
         let map = try await get(browser, "/rejtett/?map", headers: ["Cookie": try await signIn("owner")]).body.string
         #expect(!map.contains("tree-files-label"))
-        #expect(map.contains("<li class=\"is-unlinked\"><a class=\"file-name\" href=\"/rejtett/magaban.txt\""))
-        #expect(map.contains("<li><a class=\"file-name\" href=\"/rejtett/lapon.txt\""))
+        // A sor elején a kezelés („⋯”), utána a név: a sor jelölése a saját `<li>`-jén.
+        func row(_ name: String) -> Substring? {
+            guard let link = map.range(of: "<a class=\"file-name\" href=\"/rejtett/\(name)\""),
+                  let start = map[..<link.lowerBound].range(of: "<li", options: .backwards) else { return nil }
+            return map[start.lowerBound..<link.lowerBound]
+        }
+        #expect(row("magaban.txt")?.hasPrefix("<li class=\"is-unlinked\"><details class=\"file-actions\"") == true)
+        #expect(row("lapon.txt")?.hasPrefix("<li><details class=\"file-actions\"") == true)
     }
 }
 
@@ -219,14 +225,16 @@ import VaporTesting
         let session = try cookie(signedIn)
         let map = try await get(browser, "/proj/?map", headers: ["Cookie": session]).body.string
         #expect(map.contains("data-sitemap-chat") && map.contains("Még nincs üzenet a projektben."))
-        // A csevegés fölött a Felhasználók (most senki sincs a projekt lapjain); a Küldés gomb nem kiemelt.
-        #expect(map.contains("data-sitemap-users") && map.contains("Most senki sincs a projekt lapjain."))
+        // A csevegés fölött a Felhasználók (a saját név nem látszik: rajta kívül senki sincs); a Küldés gomb nem kiemelt.
+        #expect(map.contains("data-sitemap-users") && map.contains("Rajtad kívül most senki sincs a projektben."))
+        // A Log fejléce a Tickets gomb, a csevegésé a Chat gomb (a teljes oldalra, Vissza ide).
+        #expect(map.contains("Tickets</a>") && map.contains("href=\"/proj/?chat&amp;from=%2Fproj%2F%3Fmap\""))
         #expect(map.contains("<button class=\"button\" type=\"submit\">") && !map.contains("viewer-heading"))
-        // Balra a megtekintő, a fa és a fájlok; jobbra a csevegés, a Log és a beállítások.
+        // Balra a projekt gombjai (beállítások, Files, Lomtár), alattuk a lapkártyák; jobbra a csevegés és a Log.
         let side = try #require(map.range(of: "class=\"sitemap-side\"")), tree = try #require(map.range(of: "data-sitemap-tree")),
             chatSection = try #require(map.range(of: "data-sitemap-chat"))
         let settings = try #require(map.range(of: "data-sitemap-settings")), log = try #require(map.range(of: "data-sitemap-log"))
-        #expect(side.lowerBound < tree.lowerBound && tree.lowerBound < chatSection.lowerBound && chatSection.lowerBound < log.lowerBound && log.lowerBound < settings.lowerBound)
+        #expect(side.lowerBound < settings.lowerBound && settings.lowerBound < tree.lowerBound && tree.lowerBound < chatSection.lowerBound && chatSection.lowerBound < log.lowerBound)
         let csrf = try attribute("name=\"csrf\" value=\"", in: map)
         struct Message: Content { var text: String; var sheet: String?; var csrf: String }
         let sent = try await browser.sendRequest(.POST, "/api/chat-form/proj", headers: ["Cookie": session]) { request in
@@ -241,6 +249,18 @@ import VaporTesting
         }
         #expect(empty.headers.first(name: .location) == "/proj/?map&err=chat#sitemap-chat")
         #expect(try await get(browser, "/proj/?map&err=chat", headers: ["Cookie": session]).body.string.contains("Az üzenet nem ment el."))
+        // Chat oldal (`/proj/?chat`): a teljes csevegés napokra bontva, az űrlap ide tér vissza; belépés nélkül a belépésre visz.
+        let page = try await get(browser, "/proj/?chat", headers: ["Cookie": session]).body.string
+        #expect(page.contains("chat-page") && page.contains("data-full=\"1\"") && page.contains("class=\"chat-day\"")
+                && page.contains("Helló &lt;mindenki&gt;!") && page.contains("name=\"full\" value=\"1\""))
+        struct FullMessage: Content { var text: String; var csrf: String; var full: String }
+        let fromPage = try await browser.sendRequest(.POST, "/api/chat-form/proj", headers: ["Cookie": session]) { request in
+            try request.content.encode(FullMessage(text: "Az oldalról", csrf: csrf, full: "1"), as: .urlEncodedForm)
+        }
+        #expect(fromPage.headers.first(name: .location) == "/proj/?chat#sitemap-chat")
+        let section = try await get(browser, "/api/chat-section/proj?full=1", headers: ["Cookie": session]).body.string
+        #expect(section.contains("data-full=\"1\"") && section.contains("Az oldalról") && !section.contains("section-button"))
+        #expect(try await get(browser, "/proj/?chat").headers.first(name: .location)?.hasPrefix("/login") == true)
     }
 }
 

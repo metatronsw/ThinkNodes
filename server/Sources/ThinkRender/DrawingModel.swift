@@ -803,6 +803,8 @@ package struct WorksheetPath: Sendable {
     package var mapAddress: String { folderAddress + "?map" + (pageValue.map { "&page=" + $0 } ?? "") }
     /// A projekt naplója: `/projekt/?log`.
     package var logAddress: String { "/" + Self.encodeSegment(parts[0]) + "/?log" }
+    /// A projekt csevegése teljes oldalon: `/projekt/?chat`.
+    package var chatAddress: String { "/" + Self.encodeSegment(parts[0]) + "/?chat" }
     /// A projekt fájllistája: `/projekt/?file`.
     package var filesAddress: String { "/" + Self.encodeSegment(parts[0]) + "/?file" }
     /// A mappa főlapja (feloldatlanul).
