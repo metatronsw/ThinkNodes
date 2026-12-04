@@ -2143,22 +2143,34 @@ svg text { text-rendering: geometricPrecision; }
 :root { --sheet-card-width: 168px; }
 .tree-sheets { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, var(--sheet-card-width)); gap: 14px; align-items: start; }
 .tree-sheet { min-width: 0; }
-/* A kijelölt lap (`?map&page=…`, hiányában a mappa főlapja) kártyája. */
-.tree-sheet > .preview-link[aria-current] { outline: 3px solid var(--accent, #4168e9); outline-offset: 2px; }
 .tree-folder { margin: .5rem 0; }
 .tree-folder > summary { cursor: pointer; padding: 4px 0; margin-bottom: .5em; font-size: 1.05rem; }
 .tree-folder > summary > a { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .tree-folder > summary small { font-size: .8rem; }
 .tree-children { margin-inline-start: 9px; padding-inline-start: 16px; border-inline-start: 2px solid var(--line); }
 .tree-webs { margin: 0 0 .6rem; }
+/* A .web és mappái: a „⋯” a lenyíló sor elején (a csukott sornál is látszik), a sor helyet hagy neki. */
+.web-entry { position: relative; }
+.web-entry > .folder-actions { position: absolute; top: 0; left: 0; z-index: 1; }
+.web-entry:has(> .folder-actions) > .tree-folder > summary { padding-inline-start: 38px; }
+/* A Weboldalak szekció: a címre kattintva becsukható. */
+.webs-section > summary { cursor: pointer; }
+.webs-section > summary > h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 .6rem; font-size: 1.15rem; }
+.webs-section > summary > h2 small { font-size: .8rem; font-weight: 400; }
 /* A .web mappa almappájának neve (nem link: a weboldal a .web nevén nyílik). */
 .tree-folder > summary > .tree-web-name { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 /* A mappa letölthető fájljai a lapkártyák után (a vászon alatt és a Mappák fájában is). */
 .tree-files { margin: .4rem 0 .8rem; font-size: .92rem; }
 /* Fájlsorok rácsban: név, dátum, méret, [útvonal] – az oszlopok soronként egy vonalban, bő térközzel. */
-.file-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); align-items: baseline; gap: 6px 1.6rem; }
+.file-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); align-items: center; gap: 2px 1.6rem; }
 .file-grid.with-path { grid-template-columns: minmax(0, max-content) max-content max-content minmax(0, 1fr); }
-.file-grid > li { display: contents; }
+/* Soronként egy sáv (a rács oszlopait örökli: subgrid): a bal oldali „⋯” gombtól a sor végéig egybefüggő, pontosan a gomb
+   magasságú (34 px); páratlan soron enyhén eltérő háttér, rámutatva az egész sáv enyhén világosabb – más hatás nincs. */
+.file-grid > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 34px; border-radius: 6px; }
+.file-grid > li > :first-child:not(.file-actions) { padding-inline-start: 8px; }
+.file-grid > li:nth-child(odd):not(.file-group) { background: color-mix(in srgb, currentColor 4%, transparent); }
+.file-grid > li:not(.file-group):hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+:root[data-display="dark"] .file-grid > li:not(.file-group):hover { background: rgb(255 255 255 / .09); }
 /* Oldaltérkép, szerkesztési joggal: a sor végén a kezelés (lenyíló kis menü: átnevezés, publikus jog, lomtár). */
 .file-grid.with-actions { grid-template-columns: auto minmax(0, max-content) max-content minmax(0, 1fr); align-items: center; }
 .file-actions { position: relative; justify-self: start; }
@@ -2224,6 +2236,9 @@ svg text { text-rendering: geometricPrecision; }
 .sitemap-people .participant { gap: 6px; }
 .sitemap-people .peer-avatar { width: 18px; height: 18px; }
 .sitemap-guests { font-size: .9rem; }
+/* A Szerkesztők közül aki most nincs a projektben: sima, kattintható név (megemlítés a csevegésben). */
+.sitemap-people .person-link { background: none; border: 0; padding: 2px 4px; font: inherit; font-size: .92rem; color: inherit; cursor: pointer; }
+.sitemap-people .person-link:hover { text-decoration: underline; }
 /* A letölthető fájlok oldala (`/<projekt>/files`): mappánként a fájlok, egymás alatt. */
 /* Projekt beállítások ablaka: fölül az összesítő (lapok, mappák, fájlok, létrehozás, utolsó szerkesztés). */
 .settings-dialog { width: min(640px, calc(100vw - 32px)); }
@@ -2249,7 +2264,10 @@ svg text { text-rendering: geometricPrecision; }
 .trash-entry { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .trash-entry form { margin: 0; flex: none; }
 .trash-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; }
-.tree-tools { margin: 1.2rem 0 1.2rem; }
+/* A fejléc alatti sor: balra a mappa kezelése (Új munkalap, Új mappa, Feltöltés), jobbra igazítva a projekt gombjai. */
+.sitemap-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sitemap-toolbar > .project-buttons { margin-inline-start: auto; }
+.sitemap-settings > .error { margin: .6rem 0 0; }
 .tree-files-label { margin-top: .3rem; font-size: .85rem; }
 .sitemap-rule { border: 0; border-top: 2px solid var(--line); margin: 1rem 0 .4rem; }
 .sitemap-facts { margin: 0 0 .8rem; padding-inline-start: 1.2rem; }
@@ -2320,6 +2338,7 @@ p.editor-manager { margin-bottom: 0; }
   .sitemap-users { order: 0; }
   .sitemap-tree { order: 5; }
   .sitemap-folders { order: 7; }
+  .sitemap-webs { order: 6; }
   /* A térközt a rács adja (a dobozok itt a rács közvetlen elemei). */
   .sitemap-columns .sitemap-section { margin-top: 0; }
 }

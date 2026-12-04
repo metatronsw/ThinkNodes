@@ -128,7 +128,7 @@ document.addEventListener("keydown", event => {
 });
 
 // Az oldal részeinek cseréje egy lekért oldalból (változáskor, illetve a mutatott lap váltásakor).
-const sections = ["[data-current-document]", "[data-sitemap-log]", "[data-sitemap-tree]", "[data-sitemap-folders]", "[data-sitemap-users]",
+const sections = ["[data-current-document]", "[data-sitemap-log]", "[data-sitemap-tree]", "[data-sitemap-webs]", "[data-sitemap-folders]", "[data-sitemap-users]",
   "[data-sitemap-settings]", "[data-sitemap-chat]"];
 function adopt(page) {
   const next = page.querySelector("#sitemap");
@@ -233,7 +233,7 @@ document.addEventListener("submit", event => {
   }
   // Az átnevezés űrlapja (`data-full-submit`) rendesen megy: utána a projekt új címe töltődik be.
   if (!(form instanceof HTMLFormElement) || event.defaultPrevented || !isPost(form) || form.matches("[data-full-submit]")
-    || !form.closest("#sitemap :is([data-sitemap-settings], [data-sitemap-chat], [data-sitemap-tree], [data-sitemap-folders])")) return;
+    || !form.closest("#sitemap :is([data-sitemap-settings], [data-sitemap-chat], [data-sitemap-tree], [data-sitemap-webs], [data-sitemap-folders])")) return;
   // Csevegés: szkripttel a könnyű csevegés-címre megy (nem az űrlap visszairányítása, ami az egész oldalt adná vissza),
   // utána csak a szekció frissül.
   const chatSection = form.closest("[data-sitemap-chat]");
@@ -271,7 +271,19 @@ document.addEventListener("close", event => {
   history.replaceState(history.state, "", url.pathname + url.search);
 }, true);
 
-// Felhasználók: a jelenlévő gombja a nevét megemlítve (@név) a csevegés üzenetmezőjébe teszi, mint a szerkesztőben.
+// Szerkesztők: a felirat gomb a Projekt beállításokat nyitja, benne a Szerkesztők kezelését (a projekt oldalán helyben;
+// máshol a projekt oldalára visz, ahol az ablak nyitva jön).
+document.addEventListener("click", event => {
+  const opener = event.target.closest?.("#sitemap [data-open-editors]");
+  const dialog = document.getElementById("project-settings");
+  if (!opener || !dialog || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (!dialog.open) dialog.showModal();
+  const editors = document.getElementById("sitemap-editors");
+  if (editors) { editors.open = true; editors.scrollIntoView({block: "nearest"}); }
+});
+
+// Szerkesztők: a név (gomb vagy sima név) megemlítve (@név) a csevegés üzenetmezőjébe kerül, mint a szerkesztőben.
 document.addEventListener("click", event => {
   const person = event.target.closest?.("#sitemap [data-mention]");
   const area = main.querySelector("[data-sitemap-chat] textarea");
@@ -452,15 +464,17 @@ document.addEventListener("click", event => {
   document.body.append(input);
   input.click();
 });
-// A lenyitott .web mappák az élő frissítés (a fa cseréje) után is nyitva maradnak.
-const openWebs = new Set();
+// A .web mappák és a Weboldalak szekció nyitott / csukott állapota az élő frissítés (a rész cseréje) után is megmarad.
+const webStates = new Map();
 document.addEventListener("toggle", event => {
   const item = event.target;
-  if (!(item instanceof HTMLDetailsElement) || !item.dataset.webKey) return;
-  if (item.open) openWebs.add(item.dataset.webKey); else openWebs.delete(item.dataset.webKey);
+  if (item instanceof HTMLDetailsElement && item.dataset.webKey) webStates.set(item.dataset.webKey, item.open);
 }, true);
 window.addEventListener("thinknodes-page-updated", () => {
-  for (const item of main.querySelectorAll("details[data-web-key]")) if (openWebs.has(item.dataset.webKey)) item.open = true;
+  for (const item of main.querySelectorAll("details[data-web-key]")) {
+    const open = webStates.get(item.dataset.webKey);
+    if (open !== undefined && item.open !== open) item.open = open;
+  }
 });
 
 // Ráejtés: a célpont a vászon alatti rész (a megnyitott mappa) vagy a fában egy mappa (`data-drop-folder`); a célpont

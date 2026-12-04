@@ -34,7 +34,7 @@ try {
 
   // Lenyitás (a summary-ra kattintva, a link mellett), és a css mappa lenyitása.
   const listed = await chrome.js(`(() => {
-    const web = document.querySelector('#sitemap details[data-web="mappa-proba.web"]');
+    const web = document.querySelector('#sitemap [data-web="mappa-proba.web"] > details');
     web.open = true;
     const css = web.querySelector('details[data-web-key="mappa-proba.web/css"]');
     css.open = true;
@@ -69,7 +69,7 @@ try {
   for (let i = 0; i < 20 && !read("mappa-proba.web/css/stilus.css")?.includes(String(nonce)); i++) await sleep(250);
   await sleep(800);
   const replacedText = read("mappa-proba.web/css/stilus.css"), strayName = read("mappa-proba.web/css/valami-mas-nev.css");
-  const afterReplace = await chrome.js(`!!document.querySelector('#sitemap details[data-web="mappa-proba.web"]')?.open`);
+  const afterReplace = await chrome.js(`!!document.querySelector('#sitemap [data-web="mappa-proba.web"] > details')?.open`);
 
   // Átnevezés az űrlappal (szkripttel helyben), új mappa, majd lomtárba.
   const submit = async (selector, value) => chrome.js(`(() => {
@@ -83,7 +83,7 @@ try {
   const renamed = await submit(formFor("rename", "index.html"), "kezdo.html");
   for (let i = 0; i < 20 && read("mappa-proba.web/kezdo.html") === null; i++) await sleep(250);
   await sleep(1500);
-  const afterRename = await chrome.js(`(() => { const web = document.querySelector('#sitemap details[data-web="mappa-proba.web"]');
+  const afterRename = await chrome.js(`(() => { const web = document.querySelector('#sitemap [data-web="mappa-proba.web"] > details');
     return {open: !!web?.open, listed: !!web?.querySelector('a.file-name[href$="/kezdo.html"]')}; })()`);
   const made = await submit(formFor("mkdir", ""), "kepek");
   for (let i = 0; i < 20 && !existsSync(new URL("mappa-proba.web/kepek", project)); i++) await sleep(250);

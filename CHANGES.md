@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-04 – Oldaltérkép: gombsor, Szerkesztők, sávos listák, Weboldalak szekció
+
+- **Gombsor a fejléc alatt:** az Új munkalap, Új mappa és Feltöltés egy sorban a jobbra igazított Projekt beállítások, Files és Lomtár gombokkal.
+- **Szerkesztők:** a Felhasználók helyett. A felirat gomb, a Projekt beállítások Szerkesztők kezelését nyitja; alatta a projekt tagjai – aki most a projektben van, gomb, a többi sima, kattintható név (megemlítés a csevegésben).
+- **Sávos listák:** a fájl- és weboldallisták sorai váltakozó háttérrel, rámutatva az egész sor kiemelődik; a weboldalak külön, becsukható **Weboldalak** szekcióban.
+- A kijelölt (fő) lap kártyáján nincs többé kék keret.
+
 ## 2026-12-03 – Weboldal frissítése, .web mappa az oldaltérképen, önálló .html
 
 - **Weboldal frissítése** (feltöltés ikon a .web doboz eszközei között): a meglévő weboldal ZIP-pel vagy mappával teljesen cserélhető (a régi változat a projekt lomtárába kerül), fájlokkal összefésülhető (az azonos nevű fájl cserélődik, az új bekerül, a többi marad). A doboz, a link, a név, a publikus jog és a vonalak maradnak; a nyitott szerkesztőkben az oldal újratöltődik.

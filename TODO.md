@@ -195,6 +195,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A dobozszöveg blokkjai most a szervertől jönnek: nagy lapon (`p300` / `p1000`) mérni a betöltést és a gépelés utáni frissítést (PERF.md).
 
 # .web az oldaltérképen (server/docs/web-frissites-plan.md 5.)
+- A `chrome-web-update.mjs` és `chrome-web-folder.mjs` próba saját próbaprojektbe (ma a `test` projektet módosítják, amit a README szerint nem szabad), utána a Test projekt újragenerálása (`tools/demo/make-demo.py`).
 * A .web átnevezése, lomtárba tétele és publikussá tétele az oldaltérképről is (ma csak a doboz eszközeiből); kell-e?
 - A lomtárból a .web-be visszaállított elem után a nyitott szerkesztők nem kapnak `webUpdated` jelzést (az élő ablak a régi tartalmat mutatja újratöltésig).
 

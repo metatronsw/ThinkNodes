@@ -503,13 +503,15 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 let people = live.projectPeople(project)
                 chat.people = people.users
                 chat.guests = people.guests
+                chat.members = store.projectMembers(project)
+                chat.editorsButton = identity.user?.role == .admin || chat.members.contains(me)
                 return (chat, store.folderTitles([project]))
             }
             let encoded = WorksheetPath.encodeSegment(project)
             let failed = req.query[String.self, at: "err"] == "chat"
             return htmlPage(title: "Chat · \(labels.first ?? project)", body: """
                 \(siteHeader(path: encoded, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: labels, here: "/" + encoded + "/?map", next: root.chatAddress))
-                <script type="module" src="/sitemap.js?v=27"></script>
+                <script type="module" src="/sitemap.js?v=28"></script>
                 <main class="shell sitemap chat-page" id="sitemap" data-csrf="\(token(req))" data-folder="\(encoded)" data-editable="false" data-manage="false" data-member="true" data-view="chat">
                   <div class="page-heading chat-page-heading"><h1>\(uiIcon("comment"))Chat</h1>\
                 <input type="search" class="chat-search" data-chat-search placeholder="Keresés a csevegésben…" aria-label="Keresés a csevegésben" hidden data-needs-script></div>
@@ -989,6 +991,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let people = live.projectPeople(project)
             chat.people = people.users
             chat.guests = people.guests
+            chat.members = store.projectMembers(project)
+            chat.editorsButton = identity.user?.role == .admin || chat.members.contains(me)
             return chat
         }
         let result = response(sitemapChatSection(chat, me: me, sheet: req.query[String.self, at: "sheet"], csrf: token(req), full: full,
@@ -2712,16 +2716,20 @@ private func filesPage(project: String, title: String, tree: FolderTree, linked:
 /// letölti a rajzot; sima újraindítás után nem.
 private let serverStartTag = String(Int(Themes.renderEpoch.timeIntervalSince1970), radix: 36)
 
-/// A projekt egy jelenlévője az oldaltérkép Felhasználók szekciójában (a helyeivel: Collaboration.projectPeople).
+/// A projekt egy jelenlévője az oldaltérkép Szerkesztők szekciójában (a helyeivel: Collaboration.projectPeople).
 private typealias SitemapPerson = ProjectPerson
 
 /// Az oldaltérkép csevegés-szekciója: a projekt csevegésének legutóbbi üzenetei.
 private struct SitemapChat: Sendable {
     let project: String
     let messages: [ChatMessage]
-    /// A projekt jelenlévői (Collaboration.projectPeople): a Felhasználók szekcióhoz.
+    /// A projekt jelenlévői (Collaboration.projectPeople): a Szerkesztők szekcióhoz.
     var people: [SitemapPerson] = []
     var guests = 0
+    /// A projekt tagjai (létrehozó, szerkesztők): a Szerkesztők szekció listája.
+    var members: [String] = []
+    /// A Szerkesztők felirat gomb (a Szerkesztők kezelését nyitja): a projekt adminisztrátorának és tagjainak.
+    var editorsButton = false
     /// A Chat oldalon: a korlát miatt nem látszó korábbi üzenetek száma.
     var earlier = 0
     /// A projekt csevegés-csatornája (`PageUpdates.Scope.chat`): új üzenetnél csak ez a szekció frissül, nem az egész oldal.
@@ -2771,20 +2779,30 @@ private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?,
     let fullField = full ? "<input type=\"hidden\" name=\"full\" value=\"1\">" : ""
     let last = chat.messages.last.map { " data-last=\"\(ISO8601DateFormatter().string(from: $0.time))\"" } ?? ""
     let sheetQuery = sheet.map { " data-sheet=\"\(escaped($0))\"" } ?? ""
-    // Felhasználók: a projektben most jelen lévők (a projekt lapjainak szobáiból) avataros gombként; a gomb a nevét
-    // megemlítve (@név) a csevegés üzenetmezőjébe teszi (sitemap.js). A vendégek nem csevegnek: csak a számuk látszik.
-    // A saját név nem látszik (a többiek közül csak a többieket kell látni). Az egér fölötte: felugró ablak a helyeivel
-    // (peer-popup.js, `data-peer-info`); a szürke gomb oka is ott áll.
+    // Szerkesztők: a felirat gomb (a Projekt beállítások Szerkesztők kezelését nyitja; a projekt adminisztrátorának és
+    // tagjainak), utána a projekt tagjai (létrehozó, szerkesztők), majd a többi jelenlévő. Aki most a projektben van (a
+    // projekt lapjainak szobáiból), avataros gomb; a többi tag sima, kattintható név. Mindkettő a nevét megemlítve (@név) a
+    // csevegés üzenetmezőjébe teszi (sitemap.js). A vendégek nem csevegnek: csak a számuk látszik. A saját név nem
+    // látszik. Az egér a gomb fölött: felugró ablak a helyeivel (peer-popup.js, `data-peer-info`); a szürke gomb oka is ott.
     let others = chat.people.filter { $0.name != me }
-    let people = others.map { person in
+    func button(_ person: SitemapPerson) -> String {
         let info = peerInfoJSON(person.places.map(\.label), away: person.away ? "Szürke: egyik helyén sincs a fókusz – másik ablak vagy böngészőfül van előtérben." : nil)
         return "<button type=\"button\" class=\"button small participant\" data-mention=\"\(escaped(person.name))\" data-peer-info=\"\(escaped(info))\"\(person.away ? " data-away" : "") aria-label=\"\(escaped(person.name)): megemlítés a csevegésben\">\(avatarSymbol(person.avatar, color: person.color, classes: "peer-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(person.color))\">\(escaped(person.name))</span></button>"
-    }.joined()
+    }
+    let online = Dictionary(others.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+    let memberItems = chat.members.filter { $0 != me }.map { name in
+        online[name].map(button) ?? "<button type=\"button\" class=\"person-link\" data-mention=\"\(escaped(name))\" title=\"Nincs most a projektben\" aria-label=\"\(escaped(name)): megemlítés a csevegésben\">\(escaped(name))</button>"
+    }
+    let visitors = others.filter { !chat.members.contains($0.name) }.map(button)
+    let people = (memberItems + visitors).joined()
     let guests = chat.guests > 0 ? "<span class=\"muted sitemap-guests\">+ \(chat.guests) vendég</span>" : ""
+    let editorsHeading = chat.editorsButton
+        ? "<a class=\"button small section-button\" href=\"/\(WorksheetPath.encodeSegment(chat.project))/?map&amp;tab=set&amp;team\" data-open-editors>\(uiIcon("users"))Szerkesztők</a>"
+        : "Szerkesztők"
     let usersSection = """
         <section class="sitemap-section sitemap-users" data-sitemap-users>
-          <h2>Felhasználók <small class="muted">\(others.count + chat.guests)</small></h2>
-          \(people.isEmpty && guests.isEmpty ? "<p class=\"muted\">Rajtad kívül most senki sincs a projektben.</p>" : "<div class=\"sitemap-people\">\(people)\(guests)</div>")
+          <h2>\(editorsHeading)</h2>
+          \(people.isEmpty && guests.isEmpty ? "<p class=\"muted\">Rajtad kívül nincs szerkesztő, és most senki sincs a projektben.</p>" : "<div class=\"sitemap-people\">\(people)\(guests)</div>")
         </section>
         """
     // A fejléc: az oldaltérképen a Chat gomb a teljes oldalra visz; a Chat oldalon a korlát miatt nem látszó üzenetek száma.
@@ -2867,6 +2885,8 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, selected: Wo
                     let present = people(project)
                     chat.people = present.users
                     chat.guests = present.guests
+                    chat.members = store.projectMembers(project)
+                    chat.editorsButton = identity.user?.role == .admin || chat.members.contains(identity.user?.name ?? "")
                     return chat
                 }
             let picture = (current: store.projectPictureDate(project),
@@ -3007,9 +3027,11 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         func entries(_ list: [WebContents.Entry]) -> String {
             let folders = list.filter { $0.children != nil }.map { entry in
                 let inner = entries(entry.children ?? [])
-                return "<details class=\"tree-folder tree-web-folder\" data-web-key=\"\(escaped(reference + "/" + entry.path.joined(separator: "/")))\"\(manage ? " data-web-dir=\"\(escaped(entry.path.joined(separator: "/")))\"" : "")>"
+                // A „⋯” a lenyíló elem előtt (a csukott `<details>` a tartalmát elrejtené), a sor elejére igazítva.
+                return "<div class=\"web-entry\">" + actions(entry)
+                    + "<details class=\"tree-folder tree-web-folder\" data-web-key=\"\(escaped(reference + "/" + entry.path.joined(separator: "/")))\"\(manage ? " data-web-dir=\"\(escaped(entry.path.joined(separator: "/")))\"" : "")>"
                     + "<summary><span class=\"tree-web-name\">\(uiIcon("folder"))<span>\(escaped(entry.name))</span></span> <small class=\"muted\">[\(entry.count)]</small></summary>"
-                    + actions(entry) + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div></details>"
+                    + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div></details></div>"
             }
             let files = list.filter { $0.children == nil }.map { entry in
                 let link = href + entry.path.map(WebPresentationRequest.encodeAsset).joined(separator: "/")
@@ -3022,49 +3044,54 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let inner = entries(contents.entries)
         let omitted = contents.omitted > 0 ? "<p class=\"muted\">… és még \(contents.omitted) elem (túl sok vagy túl mélyen van).</p>" : ""
         let total = contents.entries.reduce(0) { $0 + 1 + $1.count }
-        return "<details class=\"tree-folder tree-web\" data-web=\"\(escaped(reference))\" data-web-folder=\"\(url)\" data-web-key=\"\(escaped(reference))\"\(manage ? " data-web-dir=\"\"" : "")>"
+        return "<div class=\"web-entry\" data-web=\"\(escaped(reference))\" data-web-folder=\"\(url)\">" + actions(nil)
+            + "<details class=\"tree-folder tree-web\" data-web-key=\"\(escaped(reference))\"\(manage ? " data-web-dir=\"\"" : "")>"
             + "<summary><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\" title=\"A weboldal megnyitása új lapon\">\(uiIcon("website"))<span>\(escaped(name))</span></a> <small class=\"muted\" title=\"\(total) elem\">[\(total)]</small></summary>"
-            + actions(nil) + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres weboldal.</p>" : inner)\(omitted)</div></details>"
+            + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres weboldal.</p>" : inner)\(omitted)</div></details></div>"
     }
     // Feltöltési célpont (ráejtés, sitemap.js): ahol a kérő szerkeszthet.
     func uploadZone(_ list: FolderListing) -> String { session.user != nil && list.access.editable ? " data-upload=\"true\"" : "" }
+    // A mappa kezelése (szerkesztési joggal): Új munkalap, Új mappa, Feltöltés – a fejléc alatt, a projekt gombjaival egy
+    // sorban (balra; a projekt gombjai jobbra). A hibaüzenetek a sor alá kerülnek.
+    func folderTools() -> (buttons: String, errors: String) {
+        guard access.editable else { return ("", "") }
+        var tools: [String] = [], errors: [String] = []
+        let back = mapAddress(folder.folderURL, page: shownPage)
+        tools.append(newItemControl(kind: "sheet", label: "Új munkalap", icon: "plus", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
+        tools.append(newItemControl(kind: "folder", label: "Új mappa", icon: "folder", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
+        // Feltöltés ebbe a mappába – egy gomb mindenre (sitemap.js `.upload-open`, fájlválasztó): a .thnode új lap, a
+        // ThinkNodes-csomag (.zip) az importálás ablaka, minden más fájl a mappa fájljai közé; egész mappa ráejtve
+        // (a vászon alatti részre vagy a fában egy mappára). Szkript nélkül lenyíló űrlap (fájlok, 12 MiB-ig).
+        if session.user != nil { tools.append("""
+            <details class="new-item file-upload-item"><summary class="button small upload-open" data-folder="\(escaped(folder.folderURL))">\(uiIcon("upload"))Feltöltés</summary>\
+            <form method="post" action="/api/upload-form/\(folder.folderURL)" enctype="multipart/form-data" class="new-item-form panel">\(fileFormFields)\
+            <input type="file" name="files" multiple required aria-label="Feltöltendő fájlok">\
+            <button type="submit" class="button small primary">\(uiIcon("upload"))Feltöltés</button></form></details>
+            """) }
+        if !filesFailed.isEmpty { errors.append(filesFailed) }
+        if req.query[String.self, at: "err"] == "new" {
+            errors.append("<p class=\"error\" role=\"alert\">A létrehozás nem sikerült (érvénytelen név, vagy nincs jogod).</p>")
+        }
+        switch req.query[String.self, at: "err"] {
+        case "up": errors.append("<p class=\"error\" role=\"alert\">A lap feltöltése nem sikerült (nem .thnode munkalapfájl, hibás vagy túl nagy fájl, vagy nincs jogod).</p>")
+        case "up-part": errors.append("<p class=\"error\" role=\"alert\">Nem minden lap töltődött fel (nem .thnode munkalapfájl, hibás vagy túl nagy fájl).</p>")
+        default: break
+        }
+        return ("<div class=\"sitemap-actions folder-tools\" data-current-sheet=\"\(folder.folderURL)\">\(tools.joined())</div>", errors.joined())
+    }
     func branch(_ node: FolderTree, root: Bool) -> String {
         let list = node.listing, url = list.folder.folderURL
         let sheets = list.sheets.isEmpty ? "" : "<ul class=\"tree-sheets\" data-current-sheet=\"\(url)\">\(list.sheets.map(card).joined())</ul>"
         let fileRows = fileList(list)
         // A mappa prezentációi: mappaként nyithatók (a tartalmuk), a név a weboldalt nyitja.
-        let webs: String = list.webs.isEmpty ? "" : "<div class=\"tree-webs\">" + list.webs.map { webBranch(list, $0) }.joined() + "</div>"
+        let webs: String = root || list.webs.isEmpty ? "" : "<div class=\"tree-webs\">" + list.webs.map { webBranch(list, $0) }.joined() + "</div>"
         let subfolders = node.children.map { branch($0, root: false) }.joined()
         if root {
-            // A mappa kezelése: a mappa lapjai alatt, az almappák fölött.
-            var tools: [String] = []
-            if access.editable {
-                let back = mapAddress(folder.folderURL, page: shownPage)
-                tools.append(newItemControl(kind: "sheet", label: "Új munkalap", icon: "plus", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
-                tools.append(newItemControl(kind: "folder", label: "Új mappa", icon: "folder", parent: folder.folderURL, csrf: token(req), back: back, summaryClass: "button small"))
-                // Feltöltés ebbe a mappába – egy gomb mindenre (sitemap.js `.upload-open`, fájlválasztó): a .thnode új lap, a
-                // ThinkNodes-csomag (.zip) az importálás ablaka, minden más fájl a mappa fájljai közé; egész mappa ráejtve
-                // (a vászon alatti részre vagy a fában egy mappára). Szkript nélkül lenyíló űrlap (fájlok, 12 MiB-ig).
-                if session.user != nil { tools.append("""
-                    <details class="new-item file-upload-item"><summary class="button small upload-open" data-folder="\(escaped(folder.folderURL))">\(uiIcon("upload"))Feltöltés</summary>\
-                    <form method="post" action="/api/upload-form/\(folder.folderURL)" enctype="multipart/form-data" class="new-item-form panel">\(fileFormFields)\
-                    <input type="file" name="files" multiple required aria-label="Feltöltendő fájlok">\
-                    <button type="submit" class="button small primary">\(uiIcon("upload"))Feltöltés</button></form></details>
-                    """) }
-                if !filesFailed.isEmpty { tools.append(filesFailed) }
-                if req.query[String.self, at: "err"] == "new" {
-                    tools.append("<p class=\"error\" role=\"alert\">A létrehozás nem sikerült (érvénytelen név, vagy nincs jogod).</p>")
-                }
-                switch req.query[String.self, at: "err"] {
-                case "up": tools.append("<p class=\"error\" role=\"alert\">A lap feltöltése nem sikerült (nem .thnode munkalapfájl, hibás vagy túl nagy fájl, vagy nincs jogod).</p>")
-                case "up-part": tools.append("<p class=\"error\" role=\"alert\">Nem minden lap töltődött fel (nem .thnode munkalapfájl, hibás vagy túl nagy fájl).</p>")
-                default: break
-                }
-            }
-            // A gyökér: a mappa lapjainak kártyái (a vászon alatt), a prezentációk és a mappa kezelése; az almappák
-            // külön szekcióban (`subfolderTree`).
-            let empty = sheets.isEmpty && webs.isEmpty && fileRows.isEmpty ? "<p class=\"muted\">A mappa üres.</p>" : ""
-            return sheets + webs + fileRows + empty + "<div class=\"sitemap-actions tree-tools\" data-current-sheet=\"\(folder.folderURL)\">\(tools.joined())</div>"
+            // A gyökér: a mappa lapjainak kártyái (a vászon alatt), a prezentációk és a fájlok; a mappa kezelése (Új munkalap,
+            // Új mappa, Feltöltés) a projekt gombjainak sorában (`folderTools`), az almappák külön szekcióban (`subfolderTree`).
+            // A mappa weboldalai külön, becsukható szekcióban (`websSection`).
+            let empty = sheets.isEmpty && list.webs.isEmpty && fileRows.isEmpty ? "<p class=\"muted\">A mappa üres.</p>" : ""
+            return sheets + fileRows + empty
         }
         let inner = sheets + webs + fileRows + subfolders
         let count = list.sheets.count
@@ -3098,6 +3125,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // A vászon alatt a mappa lapjainak kártyái (cím nélkül); utána a Fájlok, végül külön szekcióban az almappák fája.
     // `data-drop-folder`: ide húzható egy lap kártyája (sitemap.js, lap áthelyezése); a mappák fájában ugyanígy.
     let treeSection = "<section class=\"sitemap-section sitemap-tree\" id=\"sitemap-tree\" data-sitemap-tree data-drop-folder=\"\(folder.folderURL)\"\(uploadZone(listing))>\(branch(tree, root: true))</section>"
+    // A mappa weboldalai: külön, becsukható szekció a lapok és fájlok alatt (a nyitott / csukott állapot az élő frissítés után
+    // is megmarad: sitemap.js `data-web-key`). Weboldal nélkül üres, rejtett szekció (az élő frissítés ide teszi az újat).
+    let websSection = listing.webs.isEmpty ? "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs hidden></section>"
+        : "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs><details class=\"webs-section\" open data-web-key=\"#weboldalak\">"
+        + "<summary><h2>Weboldalak <small class=\"muted\">\(listing.webs.count)</small></h2></summary>"
+        + "<div class=\"tree-webs\">\(listing.webs.map { webBranch(listing, $0) }.joined())</div></details></section>"
     let subfolders = tree.children.map { branch($0, root: false) }.joined()
     let foldersSection = subfolders.isEmpty && omitted.isEmpty ? ""
         : "<section class=\"sitemap-section sitemap-folders\" data-sitemap-folders><h2>Mappák <small class=\"muted\">\(tree.children.count + tree.omitted)</small></h2>\(subfolders)\(omitted)</section>"
@@ -3330,9 +3363,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // A projekt gombjai egy sorban: Projekt beállítások (szerkesztőnek), Files (a projekt letölthető fájljai, mindenkinek, aki
     // olvassa), Lomtár (a projekt oldalán, ha nem üres).
     let filesButton = buttonLink(filesPageLink, "Files" + (fileCount > 0 ? " (\(fileCount))" : ""), symbol: "download", classes: "button small files-all")
+    // Egy sorban: balra a mappa kezelése (Új munkalap, Új mappa, Feltöltés), jobbra igazítva a projekt gombjai.
+    let tools = folderTools()
     let settingsSection = """
         <section class="sitemap-section sitemap-settings" id="sitemap-settings" data-sitemap-settings>
-          <div class="sitemap-actions project-buttons">\(settingsButton)\(filesButton)\(trashBlock)</div>
+          <div class="sitemap-toolbar">\(tools.buttons)<div class="sitemap-actions project-buttons">\(settingsButton)\(filesButton)\(trashBlock)</div></div>
+          \(tools.errors)
           \(settingsDialog)
         </section>
         """
@@ -3349,12 +3385,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     let parentFolder = folder.parts.count > 1 ? mapAddress(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")) : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=27"></script>
+        <script type="module" src="/sitemap.js?v=28"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
           <div class="sitemap-columns">
-            <div class="sitemap-side">\(settingsSection)\(treeSection)\(foldersSection)</div>
+            <div class="sitemap-side">\(settingsSection)\(treeSection)\(websSection)\(foldersSection)</div>
             <div class="sitemap-main">\(chatSection)\(logSection)</div>
           </div>
         </main>

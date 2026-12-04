@@ -225,8 +225,10 @@ import VaporTesting
         let session = try cookie(signedIn)
         let map = try await get(browser, "/proj/?map", headers: ["Cookie": session]).body.string
         #expect(map.contains("data-sitemap-chat") && map.contains("Még nincs üzenet a projektben."))
-        // A csevegés fölött a Felhasználók (a saját név nem látszik: rajta kívül senki sincs); a Küldés gomb nem kiemelt.
-        #expect(map.contains("data-sitemap-users") && map.contains("Rajtad kívül most senki sincs a projektben."))
+        // A csevegés fölött a Szerkesztők: a felirat gomb (a Szerkesztők kezelése), a saját név nem látszik (rajta kívül
+        // senki sincs); a Küldés gomb nem kiemelt.
+        #expect(map.contains("data-sitemap-users") && map.contains("Rajtad kívül nincs szerkesztő, és most senki sincs a projektben."))
+        #expect(map.contains("href=\"/proj/?map&amp;tab=set&amp;team\" data-open-editors>"))
         // A Log fejléce a Tickets gomb, a csevegésé a Chat gomb (a teljes oldalra, Vissza ide).
         #expect(map.contains("Tickets</a>") && map.contains("href=\"/proj/?chat&amp;from=%2Fproj%2F%3Fmap\""))
         #expect(map.contains("<button class=\"button\" type=\"submit\">") && !map.contains("viewer-heading"))
@@ -259,7 +261,7 @@ import VaporTesting
         }
         #expect(fromPage.headers.first(name: .location) == "/proj/?chat#sitemap-chat")
         let section = try await get(browser, "/api/chat-section/proj?full=1", headers: ["Cookie": session]).body.string
-        #expect(section.contains("data-full=\"1\"") && section.contains("Az oldalról") && !section.contains("section-button"))
+        #expect(section.contains("data-full=\"1\"") && section.contains("Az oldalról") && !section.contains("Chat</a>"))
         #expect(try await get(browser, "/proj/?chat").headers.first(name: .location)?.hasPrefix("/login") == true)
     }
 }

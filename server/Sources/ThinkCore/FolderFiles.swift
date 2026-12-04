@@ -126,6 +126,16 @@ extension WorksheetStore {
         }
     }
 
+    /// A projekt tagjai: a létrehozó elöl, utána a szerkesztők (ábécérendben). Az oldaltérkép Szerkesztők szekciójához.
+    package func projectMembers(_ project: String) -> [String] {
+        lock.withLock {
+            guard let path = try? WorksheetPath([project]), let ctx = try? context(path), let rule = ctx.rules[ctx.project] else { return [] }
+            let editors = Set(rule.editors ?? []).subtracting([rule.owner].compactMap { $0 })
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            return [rule.owner].compactMap { $0 } + editors
+        }
+    }
+
     /// A mappa tartalma a mappalistához (aki a projektet olvashatja).
     package func folderListing(_ folder: WorksheetPath, user: User?, unlocks: Set<String>) throws -> FolderListing {
         try lock.withLock { try scanning { try folderListingLocked(folder, user: user, unlocks: unlocks) } }
