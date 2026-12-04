@@ -557,7 +557,7 @@ final class Collaboration: @unchecked Sendable {
 
     /// A lap .web pillanatképei (doboz → változat).
     static func webSnapshots(_ sheet: Worksheet) -> [String: String] {
-        Dictionary(sheet.nodes.compactMap { node in node.webSnapshot == nil && node.webManual == nil ? nil : (node.id, (node.webSnapshot ?? "") + "|" + (node.webManual ?? "")) },
+        Dictionary(sheet.nodes.compactMap { node in node.webSnapshot == nil && node.webManual == nil && node.webPlain == nil ? nil : (node.id, (node.webSnapshot ?? "") + "|" + (node.webManual ?? "") + "|" + (node.webPlain ?? "") + "|" + (node.webView ?? "")) },
                    uniquingKeysWith: { first, _ in first })
     }
 

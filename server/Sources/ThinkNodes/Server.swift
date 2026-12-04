@@ -2241,14 +2241,22 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
         let id = req.query[String.self, at: "id"] ?? ""
+        let kind = WorksheetStore.WebPicture(rawValue: req.query[String.self, at: "kind"] ?? "") ?? .shot
+        // Kép mód: a kép mérete és a köthető elemek helye egyben.
+        if req.query[String.self, at: "anchors"] == "1", kind == .plain {
+            let companion = try await req.application.threadPool.runIfActive { try store.webSnapshotCompanion(path, node: id, user: identity.user, unlocks: identity.unlocks, kind: .plain) }
+            let result = response(String(decoding: try JSONEncoder().encode(companion), as: UTF8.self), type: "application/json")
+            result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+            return result
+        }
         if req.query[String.self, at: "anchors"] == "1" {
             let anchors = try await req.application.threadPool.runIfActive { try store.webSnapshotAnchors(path, node: id, user: identity.user, unlocks: identity.unlocks) }
             let result = response(String(decoding: try JSONEncoder().encode(anchors), as: UTF8.self), type: "application/json")
             result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
             return result
         }
-        let manual = req.query[String.self, at: "kind"] == "manual"
-        let (file, type) = try await req.application.threadPool.runIfActive { try store.webSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, manual: manual) }
+        let part = req.query[Int.self, at: "part"] ?? 0
+        let (file, type) = try await req.application.threadPool.runIfActive { try store.webSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, kind: kind, part: part) }
         let result = try await req.fileio.asyncStreamFile(at: file.path)
         result.headers.replaceOrAdd(name: .contentType, value: type)
         result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
@@ -2261,9 +2269,14 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
         guard let id = req.query[String.self, at: "id"], let buffer = req.body.data, buffer.readableBytes > 0 else { throw Abort(.badRequest) }
-        let image = Data(buffer.readableBytesView), anchors = uploadedAnchors(req), manual = req.query[String.self, at: "kind"] == "manual"
+        let image = Data(buffer.readableBytesView), anchors = uploadedAnchors(req), kind = WorksheetStore.WebPicture(rawValue: req.query[String.self, at: "kind"] ?? "") ?? .shot
+        // Passzív kép szeletei: `part` (0: fő kép), a fő képpel a szeletek magassága (`X-ThinkNodes-Tiles`: "4096,4096,1200").
+        let part = req.query[Int.self, at: "part"] ?? 0
+        let tiles = (req.headers.first(name: "X-ThinkNodes-Tiles") ?? "").split(separator: ",").prefix(64).compactMap { Int($0) }
+        let columns = (req.headers.first(name: "X-ThinkNodes-Columns") ?? "").split(separator: ",").prefix(64).compactMap { Int($0) }
+        let span = Double(req.headers.first(name: "X-ThinkNodes-Span") ?? "") ?? 1
         let version = try await req.application.threadPool.runIfActive {
-            try store.storeWebSnapshot(path, node: id, image: image, anchors: anchors, user: identity.user, unlocks: identity.unlocks, manual: manual)
+            try store.storeWebSnapshot(path, node: id, image: image, anchors: anchors, user: identity.user, unlocks: identity.unlocks, kind: kind, part: part, tiles: tiles, columns: columns, span: span)
         }
         return ["version": version]
     }
@@ -2272,8 +2285,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
         let id = req.query[String.self, at: "id"] ?? ""
-        let manual = req.query[String.self, at: "kind"] == "manual"
-        try await req.application.threadPool.runIfActive { try store.removeWebSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, manual: manual) }
+        let kind = WorksheetStore.WebPicture(rawValue: req.query[String.self, at: "kind"] ?? "") ?? .shot
+        try await req.application.threadPool.runIfActive { try store.removeWebSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, kind: kind) }
         return .noContent
     }
     // Külső webcím előnézete: az oldal megosztási képe, vagy kártya (LinkPreview.swift). `live=0`: nem frissít.
@@ -2501,7 +2514,7 @@ private struct ThinkNodesPublicFiles: AsyncMiddleware {
 
 /// A feltöltött kép kísérő horgonyai az `X-ThinkNodes-Anchors` fejlécből (URL-kódolt JSON: választó → [x, y, sz, m]).
 func uploadedAnchors(_ req: Request) -> [String: [Double]] {
-    guard let header = req.headers.first(name: "X-ThinkNodes-Anchors"), header.utf8.count <= 32_768,
+    guard let header = req.headers.first(name: "X-ThinkNodes-Anchors"), header.utf8.count <= 60_000,
           let text = header.removingPercentEncoding,
           let anchors = try? JSONDecoder().decode([String: [Double]].self, from: Data(text.utf8)) else { return [:] }
     return anchors

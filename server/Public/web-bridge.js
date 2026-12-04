@@ -325,6 +325,53 @@
     }
     return text;
   }
+  // Teljes oldalas kép (kép mód): a képen nincs görgetés, a „képernyő” maga a teljes oldal. A képernyőhöz rögzített elem
+  // (`position: fixed`) ezért az oldalhoz rögzül (`absolute`, a legközelebbi helyzetes őséhez mérve): a teljes képernyőt
+  // fedő réteg (pl. halványító ál-elem) az ősét fedi, az alsó sáv az oldal aljára, a többi a kezdőhelyére kerül.
+  let resting = false;
+  function unpinned(style) {
+    if (style.position !== "fixed") return "";
+    const px = name => parseFloat(style.getPropertyValue(name)) || 0;
+    const wide = window.innerWidth, tall = window.innerHeight;
+    let text = "position:absolute;";
+    if (Math.abs(px("left")) < 1 && Math.abs(px("right")) < 1 && Math.abs(px("width") - wide) < 2) text += "width:auto;";
+    if (Math.abs(px("top")) < 1 && Math.abs(px("bottom")) < 1 && Math.abs(px("height") - tall) < 2) text += "height:auto;";
+    else if (px("top") + px("height") / 2 > tall / 2) text += "top:auto;";
+    else text += "bottom:auto;";
+    return text;
+  }
+  // Nyugalmi állapot a teljes oldalas képhez: a véges, időalapú animációk a végükre ugranak; a görgetéshez kötöttek
+  // (`animation-timeline: view()` / `scroll()`) azt az állapotot veszik fel, amelyben az elem a képernyő közepén állna
+  // (a belépő animáció kész, a kilépő még nem indult el) – görgetés nélkül a kezdőállapotukban (pl. átlátszón)
+  // maradnának. Az animáció ettől leválik a görgetésről: a kép után az élő ablak megszűnik (kép mód) vagy újratöltődik.
+  function rest() {
+    const edge = (range, fallback) => {
+      if (!range || typeof range !== "object") return fallback;
+      const offset = typeof range.offset?.value === "number" ? range.offset.value / 100 : fallback;
+      // A tartomány helye a teljes áthaladáson (cover 0–1), közelítve: belépés az első, kilépés az utolsó harmad.
+      switch (range.rangeName) {
+        case "entry": case "entry-crossing": return offset / 3;
+        case "exit": case "exit-crossing": return 2 / 3 + offset / 3;
+        case "contain": return 1 / 3 + offset / 3;
+        default: return offset;
+      }
+    };
+    for (const animation of document.getAnimations?.() ?? []) {
+      try {
+        const timing = animation.effect?.getComputedTiming?.();
+        if (!animation.timeline || animation.timeline instanceof DocumentTimeline) {
+          if (timing && Number.isFinite(timing.endTime) && animation.playState !== "finished") animation.finish();
+          continue;
+        }
+        const start = edge(animation.rangeStart, 0), end = edge(animation.rangeEnd, 1);
+        const progress = end <= .5 ? 1 : start >= .5 ? 0 : (.5 - start) / (end - start);
+        animation.effect.updateTiming({duration: 1000, delay: 0, endDelay: 0, iterations: 1, fill: "both"});
+        animation.timeline = document.timeline;
+        animation.pause();
+        animation.currentTime = progress * 1000;
+      } catch { /* nem támogatott böngésző vagy animációfajta: marad, ahogy van */ }
+    }
+  }
   function copy(element, output, rules, counter, parentStyle = null, visible = null) {
     if (skipped.has(element.tagName) || element === baselineHost) return null;
     let clone;
@@ -349,8 +396,8 @@
         if (!/^on/i.test(attribute.name)) try { clone.setAttribute(attribute.name, attribute.value); } catch { /* érvénytelen név */ }
       }
     }
-    clone.setAttribute("style", styleText(element, null, parentStyle) + autoMargins(element));
     const ownStyle = getComputedStyle(element);
+    clone.setAttribute("style", styleText(element, null, parentStyle) + autoMargins(element) + (resting ? unpinned(ownStyle) : ""));
     if (visible && !visible.has(element) && element.namespaceURI === xhtml && element !== document.body && element !== document.documentElement &&
         prunable.has(ownStyle.display) && ownStyle.height.endsWith("px") && ownStyle.width.endsWith("px")) { counter.pruned++; return clone; }
     // Az ál-elemek (::before, ::after) tartalma osztályszabályként megy át: inline stílusban nem adható meg.
@@ -359,7 +406,7 @@
       if (!content || content === "none" || content === "normal") continue;
       const name = "tn-p" + counter.next++;
       clone.setAttribute("class", ((clone.getAttribute("class") ?? "") + " " + name).trim());
-      rules.push("." + name + pseudo + "{" + styleText(element, pseudo, ownStyle) + "}");
+      rules.push("." + name + pseudo + "{" + styleText(element, pseudo, ownStyle) + (resting ? unpinned(getComputedStyle(element, pseudo)) : "") + "}");
     }
     if (element instanceof HTMLTextAreaElement) { clone.textContent = element.value; return clone; }
     for (const child of element.childNodes) {
@@ -412,17 +459,40 @@
     }
     return faces.join("\n");
   }
-  function capture(anchors = []) {
+  // `full` (kép mód): a teljes oldal, a tetejétől – nem a nézetablak. A köthető elemek helye (`targets`: választó →
+  // téglalap a dokumentumban) is megy, hogy a képen is lehessen elemre vonalat kötni.
+  function capture(anchors = [], full = false) {
     const began = performance.now();
     // A kért horgonyok helye a nézetablakban (a kép kísérő adataihoz).
     const rects = {};
     for (const selector of anchors) { const element = find(selector); rects[selector] = element ? rectOf(element) : null; }
     const output = document.implementation.createDocument(xhtml, "div", null), rules = [];
     const counter = {next: 0, pruned: 0};
-    const root = copy(document.documentElement, output, rules, counter, null, visibleElements());
+    resting = full;
+    let root;
+    try { root = copy(document.documentElement, output, rules, counter, null, full ? null : visibleElements()); } finally { resting = false; }
     baselineHost?.remove();
     baselineHost = null;
-    const width = window.innerWidth, height = window.innerHeight;
+    const page = document.scrollingElement ?? document.documentElement;
+    // Kép mód: a doboznál (nézetablaknál) szélesebb tartalom is rajta van a képen (vízszintesen görgethető oldal); a
+    // néhány képpontos túllógás nem számít annak.
+    const width = full && page.scrollWidth > window.innerWidth + 4 ? Math.min(16000, page.scrollWidth) : window.innerWidth, height = full ? Math.min(40000, Math.max(window.innerHeight, page.scrollHeight)) : window.innerHeight;
+    let targets;
+    if (full) {
+      targets = {};
+      let count = 0;
+      for (const element of document.querySelectorAll(choosable)) {
+        if (count >= 400) break;
+        const box = element.getBoundingClientRect();
+        if (box.width < 8 || box.height < 8 || box.top + window.scrollY > height) continue;
+        const selector = selectorOf(element);
+        if (!selector || selector in targets) continue;
+        targets[selector] = [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map(value => Math.round(value * 10) / 10);
+        count++;
+      }
+      for (const selector of anchors) { const element = find(selector); if (element && !(selector in targets)) { const box = element.getBoundingClientRect();
+        targets[selector] = [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map(value => Math.round(value * 10) / 10); } }
+    }
     // A látott állapot: a nézetablak mérete, a görgetés eltolásával.
     const frame = output.documentElement;
     // A vászon háttere: a böngésző a gyökérelem (ennek híján a body) hátterét a teljes nézetablakra kiterjeszti, a
@@ -441,8 +511,8 @@
     for (const sheet of document.styleSheets) {
       if (sheet.href) sheets.push(sheet.href); else if (sheet.ownerNode?.textContent) inline.push(sheet.ownerNode.textContent);
     }
-    return {markup: new XMLSerializer().serializeToString(frame), rules: rules.join("\n"), sheets, inline, base: document.baseURI,
-      size: [width, height], scroll: [window.scrollX, window.scrollY], rects, elements: document.getElementsByTagName("*").length, pruned: counter.pruned,
+    return {markup: new XMLSerializer().serializeToString(frame), rules: rules.join("\n"), sheets, inline, base: document.baseURI, targets,
+      size: [width, height], view: window.innerWidth, scroll: [window.scrollX, window.scrollY], rects, elements: document.getElementsByTagName("*").length, pruned: counter.pruned,
       ms: Math.round(performance.now() - began)};
   }
 
@@ -552,7 +622,7 @@
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
       // A kép a pillanatnyi állapotról (görgetés, elrendezés); a betűk utána jönnek (első alkalommal letöltés).
       const done = async () => {
-        try { const body = capture(anchors); body.fonts = await foreignFonts().catch(() => ""); send("captured", body); }
+        try { const body = capture(anchors, full); body.fonts = await foreignFonts().catch(() => ""); send("captured", body); }
         catch (error) { send("captured", {error: String(error).slice(0, 200)}); }
       };
       // `settle` (a .web saját előnézete, rejtett ablakban): a kép a nyugalmi állapotról készül – a véges (belépő)
@@ -560,6 +630,14 @@
       // elcsúszott szöveg, mint az élő oldalon). A végtelen és a görgetéshez kötött animációk maradnak. Utána két képkocka
       // (a végállapot stílusa és elrendezése érvényre jut), legfeljebb 500 ms várakozással (rejtett lapon nincs képkocka).
       const settled = () => {
+        if (message.full === true) {
+          try { rest(); } catch {}
+          let fired = false;
+          const once = () => { if (!fired) { fired = true; done(); } };
+          nativeFrame(() => nativeFrame(once));
+          nativeTimeout(once, 500);
+          return;
+        }
         if (message.settle !== true) return done();
         try {
           for (const animation of document.getAnimations?.() ?? []) {
@@ -573,9 +651,15 @@
         nativeFrame(() => nativeFrame(once));
         nativeTimeout(once, 500);
       };
+      // Kép mód: a teljes oldal a tetejétől (a ragadós elemek a kezdőhelyükön), a késleltetett képek is betöltve.
+      const full = message.full === true;
+      if (full) {
+        window.scrollTo({left: 0, top: 0, behavior: "instant"});
+        for (const image of document.images) if (image.loading === "lazy") image.loading = "eager";
+      }
       // A látható képek betöltését és dekódolását megvárja (legfeljebb 3 mp): félig betöltött oldalról a kép hiányos lenne.
       const pictures = [...document.images].filter(image => { const box = image.getBoundingClientRect();
-        return box.width > 0 && box.height > 0 && box.bottom > -64 && box.top < window.innerHeight + 64 && (image.currentSrc || image.src); }).slice(0, 200);
+        return box.width > 0 && box.height > 0 && (full || (box.bottom > -64 && box.top < window.innerHeight + 64)) && (image.currentSrc || image.src); }).slice(0, 200);
       const loaded = Promise.race([new Promise(resolve => nativeTimeout(resolve, 3000)), Promise.all(pictures.map(image => image.complete
         ? (image.naturalWidth ? image.decode?.().catch(() => {}) : null)
         : new Promise(resolve => { image.addEventListener("load", resolve, {once: true}); image.addEventListener("error", resolve, {once: true}); })))]);

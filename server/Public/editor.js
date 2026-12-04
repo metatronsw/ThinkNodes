@@ -26,7 +26,7 @@ import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, au
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=17";
 import {glowFilter, glowId, glowReach, glowVNode} from "./glow.js";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js";
-import {captureFrame, forgetStoredPreviews, pictureBlob, rasterize, selfContained} from "./web-snapshot.js";
+import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
 import {peerMark, previewRows, renderTable, renderTableEditor, revealActive, tableHeight, tableToolbar, tableWidth} from "./table/table-view.js";
@@ -6075,7 +6075,8 @@ createApp({
       // Safariban a natív sáv rejtve van, helyette saját sávok állnak az elem mellett (scrollbar-drag.js).
       if (!el || el.classList.contains("tn-sb-native-off")) return false;
       const point = world(e.touches?.[0] ?? e), band = 16;
-      const inset = parseFloat(getComputedStyle(el.closest(".node-file")).paddingRight) || 0;
+      // A fájldoboz belső margója; a passzív webdoboz képének nincs `.node-file` kerete (a sáv a doboz szélén áll).
+      const frame = el.closest(".node-file"), inset = frame ? parseFloat(getComputedStyle(frame).paddingRight) || 0 : 0;
       const x = point.x - node.position.x, y = point.y - node.position.y;
       const right = node.width / 2 - inset, bottom = node.height / 2 - inset;
       const vertical = el.scrollHeight > el.clientHeight && x >= right - band && x <= right && Math.abs(y) <= bottom;
@@ -6637,7 +6638,9 @@ createApp({
       // Előnézetes doboznál a felirat a doboz felett áll (mint a fájlnév), egyébként alatta.
       // .web: JavaScript az oldalon – ikon a link ikonja előtt (balra); jóváhagyásra várva figyelmeztető színű.
       const scripts = node.link.kind === "web" ? node.webScripts : undefined;
-      const js = scripts ? 18 : 0;
+      // .web: a megjelenés módja a név előtt – aktív (élő weboldal): lejátszás ikon, passzív (kép): festmény ikon.
+      const mode = node.link.kind !== "web" ? null : node.webView === "live" ? "play" : "painting";
+      const js = (scripts ? 18 : 0) + (mode ? 18 : 0);
       const left = -(shown + 18 + js) / 2, bottom = above ? -node.height / 2 - 6 : node.height / 2 + 20;
       const color = paint(node.textColor, 1);
       const iconPath = node.link.kind === "web" ? linkIcons.web : linkIcons[destination?.kind ?? "worksheet"];
@@ -6649,6 +6652,8 @@ createApp({
         h("rect", {x: left - 4, y: bottom - 17, width: shown + 26 + js, height: 20, fill: "transparent", stroke: "none"}),
         scripts ? h("svg", {class: "web-scripts-mark", "data-state": scripts, x: left, y: bottom - 14, width: 14, height: 14, viewBox: "0 0 24 24",
           color: scripts === "pending" ? webScriptsPending : color}, [h("title", null, webScriptsTitle(scripts)), h("use", {href: "/icons.svg#code"})]) : null,
+        mode ? h("svg", {class: "web-mode-mark", "data-mode": mode, x: left + (scripts ? 18 : 0), y: bottom - 14, width: 14, height: 14, viewBox: "0 0 24 24", color},
+          [h("title", null, mode === "play" ? "Aktív: élő weboldal" : "Passzív: az oldal görgethető képe"), h("use", {href: "/icons.svg#" + mode})]) : null,
         h("svg", {x: left + js, y: bottom - 14, width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: color,
           "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round"}, [h("path", {d: iconPath})]),
         h("text", {x: left + js + 18, y: bottom - 2, "font-size": 13, fill: color, stroke: "none"}, shownCaption),
@@ -6890,28 +6895,89 @@ createApp({
       } catch (error) { return failed(error?.message || "A pillanatkép mentése nem sikerült."); }
       finally { snapshotBusy.value = false; }
     }
-    // Kézzel feltöltött tartalékkép (képernyőfotó): akkor látszik, ha az oldal nem töltődött be, vagy nincs készített kép.
+    // Tartalékkép (`webManual`, feltöltése az oldaltérképre kerül – TODO.md): akkor látszik, ha az oldal nem töltődött be, vagy nincs készített kép.
     const manualURL = node => node.webManual ? "/api/web-snapshot/" + path + "?id=" + encodeURIComponent(node.id) + "&kind=manual&v=" + node.webManual : null;
-    function uploadManual(node) {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = "image/png,image/jpeg,image/webp";
-      input.onchange = async () => {
-        const file = input.files?.[0];
-        if (!file) return;
-        try {
-          const image = await pictureBlob(file);
-          const result = await (await checked(await fetch(snapshotURL({id: node.id}, "&kind=manual"), {method: "PUT",
-            headers: {"Content-Type": image.type, "X-CSRF-Token": csrf}, body: image.blob}))).json();
-          setPicture(node.id, "webManual", result.version);
-        } catch (error) { problem.value = error?.message || "A kép feltöltése nem sikerült."; }
-      };
-      input.click();
-    }
     async function dropSnapshot(node) {
       try { await checked(await fetch(snapshotURL({id: node.id}), {method: "DELETE", headers: {"X-CSRF-Token": csrf}})); } catch { /* a mező törlése a lényeg; a fájlt a mentés is takarítja */ }
       const current = nodeMap.value.get(node.id);
       if (current) { delete current.webSnapshot; snapshotAnchors.delete(node.id); modified(); }
+    }
+    // --- Kép mód (`webView: "plain"`, kísérlet a `webplain` ágon): a doboz a teljes oldal egyetlen, görgethető képét
+    // mutatja (nincs iframe, híd, megállítás, memóriakeret – mindenki ugyanazt látja). A kép a betöltött élő ablakról
+    // készül (web-bridge.js capture `full`), a .web mappa `_kepek` almappájába kerül (`~teljes`), mellette az oldal
+    // köthető elemeinek helye (arányok a teljes képhez): a vonalak a képen is elemre köthetők, és görgetéskor követik.
+    const plainWebNode = node => node?.type === "preview" && node.link?.kind === "web" && node.webView !== "live" && !!node.webPlain;
+    const plainURL = (node, extra = "") => "/api/web-snapshot/" + path + "?id=" + encodeURIComponent(node.id) + "&kind=plain&v=" + node.webPlain + extra;
+    const plainInfo = reactive(new Map());         // doboz → {version, width, height, anchors}
+    const plainScroll = reactive(new Map());       // doboz → a kép görgetése (a doboz egységében)
+    const plainLeft = reactive(new Map());         // doboz → a kép vízszintes görgetése (széles oldal)
+    const plainWide = reactive(new Map());         // doboz → a kép megjelenített szélessége (a görgetősáv nélkül)
+    function trackPlain(node) {
+      if (plainInfo.get(node.id)?.version === node.webPlain) return;
+      const version = node.webPlain;
+      plainInfo.set(node.id, markRaw({version, width: 0, height: 0, anchors: plainInfo.get(node.id)?.anchors ?? {}}));
+      fetch(plainURL(node, "&anchors=1")).then(response => response.ok ? response.json() : null).then(info => {
+        if (info && nodeMap.value.get(node.id)?.webPlain === version) plainInfo.set(node.id, markRaw({version, width: info.width, height: info.height, tiles: Array.isArray(info.tiles) && info.tiles.length > 1 ? info.tiles : null, columns: Array.isArray(info.columns) && info.columns.length > 1 ? info.columns : null,
+          span: info.span > 1 ? info.span : 1, anchors: info.anchors ?? {}}));
+      }).catch(() => {});
+    }
+    // Egy elem helye a dobozon belül (a doboz egységében, a görgetéssel): [x, y, szélesség, magasság] vagy null.
+    function plainRect(node, selector) {
+      const info = plainInfo.get(node.id), stored = info?.anchors?.[selector];
+      if (!Array.isArray(stored) || !info.width) return null;
+      // A kép a görgetősáv melletti helyet tölti ki: a szélessége a görgethető elem belső szélessége (Chrome-ban a sáv elvesz belőle).
+      // Széles (vízszintesen is görgethető) oldalnál a kép a doboz szélességének `span`-szorosa.
+      const wide = (plainWide.get(node.id) || node.width) * (info.span ?? 1), shown = wide * info.height / info.width;
+      return [stored[0] * wide - (plainLeft.get(node.id) ?? node.scroll?.x ?? 0), stored[1] * shown - (plainScroll.get(node.id) ?? node.scroll?.y ?? 0), stored[2] * wide, stored[3] * shown];
+    }
+    const plainBusy = ref(false);
+    // Váltás kép módba (vagy a kép újrakészítése): a betöltött élő ablakról teljes oldalas kép készül.
+    // `auto`: a passzív doboz első képe a háttérben – hiba esetén nem szól, a visszavonás előzményébe nem kerül. Eredmény: elkészült-e.
+    async function makePlain(node, auto = false) {
+      if (plainBusy.value) return false;
+      const failed = text => { if (!auto) problem.value = text; return false; };
+      if (liveStates.get(node.id) !== "ready") return failed("A képhez az oldalnak betöltve kell lennie.");
+      plainBusy.value = true;
+      try {
+        const wanted = [...new Set(sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]]).filter(([other, anchor]) => other === node.id && anchor).map(([, anchor]) => anchor))].slice(0, 64);
+        const image = await captureFrame(webFrames, node.id, {anchors: wanted, full: true});
+        if (image.error) return failed("Az oldal képe nem készült el: " + image.error);
+        // A fejléc méretkorlátja miatt legfeljebb annyi elemhely megy, amennyi ~40 KB-ba fér (a vonalak horgonyai elöl).
+        const targets = {};
+        for (const [selector, rect] of [...wanted.map(selector => [selector, image.targets?.[selector]]), ...Object.entries(image.targets ?? {})]) {
+          if (!rect || selector in targets) continue;
+          targets[selector] = rect;
+          if (encodeURIComponent(JSON.stringify(targets)).length > 40000) { delete targets[selector]; break; }
+        }
+        // Szeletek (legfeljebb 4096 × 4096 képpont): az első a fő kép (ez törli a régi szeleteket, és viszi a kísérő adatokat),
+        // utána a többi; a doboz csak akkor vált az új változatra, ha mind felment.
+        const address = "/api/web-snapshot/" + path + "?id=" + encodeURIComponent(node.id) + "&kind=plain";
+        const result = await (await checked(await fetch(address, {method: "PUT",
+          headers: {"Content-Type": image.type, "X-CSRF-Token": csrf, "X-ThinkNodes-Anchors": encodeURIComponent(JSON.stringify(targets)),
+            "X-ThinkNodes-Tiles": image.rows.join(","), "X-ThinkNodes-Columns": image.columns.join(","), "X-ThinkNodes-Span": String(Math.round(image.span * 1e4) / 1e4)},
+          body: image.blob}))).json();
+        for (let part = 1; part < image.tiles.length; part++) {
+          await checked(await fetch(address + "&part=" + part, {method: "PUT", headers: {"Content-Type": image.type, "X-CSRF-Token": csrf}, body: image.tiles[part].blob}));
+        }
+        const current = nodeMap.value.get(node.id);
+        if (!current) return false;
+        current.webPlain = result.version;
+        current.webView = "plain";
+        delete current.scroll;
+        plainScroll.delete(node.id); plainLeft.delete(node.id);
+        if (auto) {
+          const base = historyBase?.nodes?.find(other => other.id === node.id);
+          if (base) { base.webPlain = result.version; base.webView = "plain"; delete base.scroll; }
+          markDirty();
+        } else modified();
+        if (image.missing && !auto) problem.value = "A kép elkészült, de " + image.missing + " kép vagy stílusfájl hiányzik róla.";
+        return true;
+      } catch (error) { return failed(error?.message || "Az oldal képének mentése nem sikerült."); }
+      finally {
+        plainBusy.value = false;
+        // A képkészítés az oldal animációit nyugalmi állapotba tette: ha a doboz mégis élő maradt (hiba), újratöltődik.
+        if (liveWebNode(nodeMap.value.get(node.id))) webFrames.reload(node.id);
+      }
     }
     // A pillanatkép horgony-helyei (a kép kísérője): változatonként egyszer kérjük le.
     const snapshotAnchors = reactive(new Map());   // doboz → {version, anchors}
@@ -6926,6 +6992,37 @@ createApp({
       }).then(anchors => {
         if (anchors && nodeMap.value.get(node.id)?.webSnapshot === node.webSnapshot) snapshotAnchors.set(node.id, markRaw({version: node.webSnapshot, anchors}));
       }).catch(() => {});
+    }
+    // Kép mód: a teljes oldal képe görgethető elemben (ugyanaz a görgetés, megosztás és mentés, mint a szövegfájl dobozán:
+    // shareScroll / applyScroll / receiveScroll – a görgő csak a kijelölt dobozon görget).
+    function renderPlain(node) {
+      queueMicrotask(() => trackPlain(node));
+      const info = plainInfo.get(node.id), known = info?.version === node.webPlain && info.width ? info : null;
+      const rows = known?.tiles ?? [null], columns = known?.columns ?? [null], span = known?.span ?? 1;
+      const columnWidth = column => columns[column] ?? known?.width ?? 1;
+      const follow = el => {
+        const y = el.scrollTop, x = el.scrollLeft, wide = el.clientWidth;
+        if ((plainScroll.get(node.id) ?? 0) !== y) plainScroll.set(node.id, y);
+        if ((plainLeft.get(node.id) ?? 0) !== x) plainLeft.set(node.id, x);
+        if (wide && plainWide.get(node.id) !== wide) plainWide.set(node.id, wide);
+      };
+      return h("foreignObject", {key: "plain", class: "web-plain-frame", x: -node.width / 2, y: -node.height / 2, width: Math.max(1, node.width), height: Math.max(1, node.height)}, [
+        h("div", {class: "node-note web-plain",
+          onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
+          onScroll: e => { follow(e.currentTarget); shareScroll(node, e.currentTarget); },
+          onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); follow(el); }, onVnodeUpdated: ({el}) => { attachScrollbars(el); applyScroll(node, el); },
+          onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)}, [
+          // Szeletrács (sorfolytonos): a szeletek mérete a kísérő adatokból ismert (`aspect-ratio`), így a betöltés előtt is
+          // megvan a helyük (a görgetés és a kötések nem ugranak), és a böngésző csak a látható szeleteket tölti be. A
+          // doboznál nem szélesebb oldal egy oszlop a doboz szélességében; a szélesebb vízszintesen is görgethető.
+          h("div", {class: "web-plain-grid", style: {width: span > 1 ? span * 100 + "%" : undefined,
+            gridTemplateColumns: columns.length > 1 ? columns.map(wide => wide + "fr").join(" ") : undefined}},
+            rows.flatMap((tall, row) => columns.map((_, column) => { const part = row * columns.length + column;
+              return h("img", {key: part, src: plainURL(node, part ? "&part=" + part : ""), alt: "", draggable: false,
+                loading: part ? "lazy" : undefined, decoding: "async", style: tall ? {aspectRatio: columnWidth(column) + " / " + tall} : undefined,
+                onLoad: e => { const el = e.currentTarget.closest(".web-plain"); if (el) { applyScroll(node, el, true); follow(el); } }}); }))),
+        ]),
+      ]);
     }
     // Sorkizárt sor attribútumai: kulcs a pontos hossz megjegyzéséhez és az eltolások listája.
     function justified(line, node) {
@@ -7115,7 +7212,7 @@ createApp({
             ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
           node.file ? renderFileBox(node, destination) : node.type === "chart" ? renderChartBox(node) : null,
           junctionLabel,
-          linkPreview,
+          plainWebNode(node) ? renderPlain(node) : linkPreview,
           video && linkPreview ? renderVideoControl(node, drawn, video) : null,
           frameOutline(drawn),
           sizeBadge,
@@ -7527,7 +7624,28 @@ createApp({
     const localViewOf = node => { const view = node && localViews.get(node.id);
       return view && view.width === node.width && view.height === node.height && view.scale === webScaleOf(node) ? view : null; };
     function dropLocalView(id) { const view = localViews.get(id); if (view) { URL.revokeObjectURL(view.url); localViews.delete(id); } }
-    const liveWebNode = node => webLiveEnabled && node?.type === "preview" && node.link?.kind === "web" && node.webView === "live" && !!linkDestination(node.link);
+    // Két mód van: aktív (`webView: "live"`, élő weboldal) és passzív (minden más: a teljes oldal görgethető képe). A
+    // passzív doboz, amelynek még nincs képe (új doboz, régi „előnézet” mód), a háttérben egyszer élőként betöltődik
+    // (`plainWarm`), a képe elkészül, és az élő ablak megszűnik; ha nem sikerül (`plainFailed`), a tartalékkép látszik.
+    const plainWarm = reactive(new Set()), plainFailed = new Set();
+    const passiveWithoutPicture = node => webLiveEnabled && !readOnly && node?.type === "preview" && node.link?.kind === "web" && node.webView !== "live" &&
+      !node.webPlain && !!linkDestination(node.link);
+    const liveWebNode = node => webLiveEnabled && node?.type === "preview" && node.link?.kind === "web" && (node.webView === "live" || plainWarm.has(node.id)) && !!linkDestination(node.link);
+    watchEffect(() => {
+      for (const node of orderedNodes.value) {
+        if (passiveWithoutPicture(node)) { if (!plainFailed.has(node.id) && !plainWarm.has(node.id)) plainWarm.add(node.id); }
+        else if (plainWarm.has(node.id)) plainWarm.delete(node.id);
+      }
+    });
+    // A betöltött, képre váró passzív doboz képe: rövid várakozás (az oldal saját indulása) után, egyszerre egy.
+    async function autoPlain(id) {
+      await new Promise(resolve => setTimeout(resolve, 800));
+      while (plainBusy.value) await new Promise(resolve => setTimeout(resolve, 300));
+      const node = nodeMap.value.get(id);
+      if (!plainWarm.has(id) || !passiveWithoutPicture(node) || liveStates.get(id) !== "ready") return;
+      const made = await makePlain(node, true);
+      if (!made) { plainFailed.add(id); plainWarm.delete(id); }
+    }
     const webScaleOf = node => { const scale = Number(node.webScale); return scale >= .25 && scale <= 2 ? scale : 1; };
     const liveNodes = computed(() => orderedNodes.value.filter(liveWebNode));
     const webFrames = liveFrames({
@@ -7545,7 +7663,7 @@ createApp({
           allocateLive();
           applyWebNav(id);
           restoreLocalView(id);
-          autoSnapshot(id);
+          if (plainWarm.has(id)) autoPlain(id); else autoSnapshot(id);
           if (presenting.value) webFrames.send(id, "lead", {on: true});
           // Az interaktív ablak most töltődött be (kijelölő kattintás): a fókusz a betöltött oldalé legyen.
           if (liveActive.value === id) { focusLive(id); webFrames.send(id, "interactive", {on: true}); }
@@ -7790,6 +7908,14 @@ createApp({
     // A horgony téglalapja a munkalap koordinátáiban (`node`: a rajzolt doboz); null, ha nincs ismert helye – ilyenkor a
     // vonal a doboz széléhez csatlakozik. Élő dobozon a híd `rects` üzenetéből (a nézetablak CSS-képpontjai × oldalnagyítás).
     function anchorRect(node, selector) {
+      // Kép mód: az elem helye a kép mellé tárolt arányokból, a görgetéssel; a dobozból kigörgetett elem a doboz szélére szorul.
+      if (plainWebNode(node)) {
+        const rect = plainRect(node, selector);
+        if (!rect) return null;
+        const left = node.position.x - node.width / 2, top = node.position.y - node.height / 2, clamp = (value, size) => Math.min(size, Math.max(0, value));
+        const x0 = clamp(rect[0], node.width), x1 = clamp(rect[0] + rect[2], node.width), y0 = clamp(rect[1], node.height), y1 = clamp(rect[1] + rect[3], node.height);
+        return {x: left + x0, y: top + y0, width: x1 - x0, height: y1 - y0};
+      }
       // Vonalhúzás közben a most jelzett elem helye (még nem figyelt választó) a híd `picked` üzenetéből. Csak ilyenkor
       // olvasva: a többi horgonyos vonal így nem függ a jelzéstől (nem rajzolódik újra minden egérmozdulatnál).
       const known = liveAnchors.get(node.id)?.rects[selector];
@@ -7818,6 +7944,22 @@ createApp({
     // lekerül). Eredmény: a legutóbb jelzett elem választója ezen a dobozon, vagy undefined.
     let pickingNode = null;
     function pickAnchor(nodeID, point) {
+      // Kép mód: a mutató alatti elem a kép mellé tárolt elemhelyekből (a legkisebb, amelyik tartalmazza a pontot).
+      const still = nodeID ? drawnNode(nodeID) : null;
+      if (still && plainWebNode(still)) {
+        if (pickingNode && pickingNode !== nodeID) { webFrames.send(pickingNode, "pick", {point: null}); pickPending.delete(pickingNode); }
+        pickingNode = nodeID;
+        const scale = webScaleOf(still), x = point.x - still.position.x + still.width / 2, y = point.y - still.position.y + still.height / 2;
+        let best = null;
+        for (const selector of Object.keys(plainInfo.get(nodeID)?.anchors ?? {})) {
+          const rect = plainRect(still, selector);
+          if (rect && x >= rect[0] && y >= rect[1] && x <= rect[0] + rect[2] && y <= rect[1] + rect[3] && (!best || rect[2] * rect[3] < best.rect[2] * best.rect[3])) best = {selector, rect};
+        }
+        const known = livePicked.value, rect = best?.rect.map(value => value / scale);
+        if (!best) { if (known?.node === nodeID) livePicked.value = null; return undefined; }
+        if (known?.node !== nodeID || known.selector !== best.selector || known.rect.join() !== rect.join()) livePicked.value = {node: nodeID, selector: best.selector, label: "", rect};
+        return best.selector;
+      }
       const node = nodeID && liveStates.get(nodeID) === "ready" && liveActive.value !== nodeID ? drawnNode(nodeID) : null;
       if (pickingNode && pickingNode !== node?.id) {
         webFrames.send(pickingNode, "pick", {point: null});
@@ -8090,6 +8232,8 @@ createApp({
         // Pillanatkép és előnézet a próbákhoz: a panel gombjainak megfelelői, és a dobozok képeinek címe.
         takeSnapshot: id => takeSnapshot(nodeMap.value.get(id)).then(() => nodeMap.value.get(id)?.webSnapshot ?? null),
         dropSnapshot: id => dropSnapshot(nodeMap.value.get(id)).then(() => nodeMap.value.get(id)?.webSnapshot ?? null),
+        makePlain: id => makePlain(nodeMap.value.get(id)).then(() => ({view: nodeMap.value.get(id)?.webView, version: nodeMap.value.get(id)?.webPlain ?? null, problem: problem.value})),
+        plain: id => ({info: plainInfo.get(id) ? {...plainInfo.get(id), anchors: Object.keys(plainInfo.get(id).anchors).length} : null, scroll: plainScroll.get(id) ?? null}),
         auto: () => ({pending: [...autoPending], tries: Object.fromEntries(autoShots), lost: [...snapshotLost]}),
         // Takarítás a próbák után: a próbában létrehozott vonal törlése.
         removeEdge(id) { const edge = edgeMap.value.get(id); if (edge) removeEdge(edge); return !!edge; },
@@ -9479,17 +9623,18 @@ createApp({
             single.link.kind === "web" ? tool("web-update", button("", () => refreshWeb(single), {symbol: "upload", class: "button option-icon",
               ...controlName("Weboldal frissítése (ZIP, mappa vagy fájlok)"), disabled: !canManage || !online.value || webUpdating.value})) : null,
             // .web: Megjelenés (előnézeti kép / élő weboldal), oldalnagyítás; élő módban újratöltés és kezdőlap.
-            single.link.kind === "web" ? tool("web-live", iconToggle(single.webView === "live" ? "Megjelenés: élő weboldal" : "Megjelenés: előnézet",
-              single.webView === "live", () => change("webView", single.webView === "live" ? undefined : "live"), icon("play"))) : null,
             // Oldalnagyítás (25–200%): az oldal a doboz méreténél ennyiszer kisebb / nagyobb nézetablakot kap.
             single.link.kind === "web" ? tool("web-scale", fieldButton("Oldalnagyítás (%)", {value: Math.round(webScaleOf(single) * 100)}, [
               numeric(Math.round(webScaleOf(single) * 100), v => change("webScale", v === 100 ? undefined : v / 100), 25, 200,
                 {...controlName("Oldalnagyítás (%)"), step: 5, clampValue: true})])) : null,
             liveWebNode(single) ? tool("web-reload", button("", () => webFrames.reload(single.id), {symbol: "restore", class: "button option-icon", ...controlName("Újratöltés"), disabled: !liveStates.has(single.id)})) : null,
-            liveWebNode(single) ? tool("web-snapshot", button("", () => takeSnapshot(single), {symbol: "camera", class: "button option-icon", ...controlName("Pillanatkép: a látott állapot lesz a doboz képe"),
-              disabled: liveStates.get(single.id) !== "ready" || snapshotBusy.value || !online.value})) : null,
-            single.link.kind === "web" ? tool("web-manual", button("", () => uploadManual(single), {symbol: "file", class: "button option-icon",
-              ...controlName("Tartalékkép feltöltése: ez látszik, ha az oldal nem tölthető be"), disabled: !online.value})) : null,
+            // Mód kapcsoló: aktív (élő weboldal, fényképezőgép ikon) ↔ passzív (az oldal görgethető képe, festmény ikon).
+            // Passzívra váltáskor a betöltött oldalról új kép készül; a kép nélküli passzív doboz képe magától készül el.
+            single.link.kind !== "web" ? null : single.webView === "live"
+              ? tool("web-snapshot", iconToggle("Aktív: élő weboldal (kattintásra passzív: az oldal görgethető képe)", false,
+                () => makePlain(single), icon("camera"), liveStates.get(single.id) !== "ready" || plainBusy.value || !online.value))
+              : tool("web-snapshot", iconToggle("Passzív: az oldal görgethető képe (kattintásra aktív: élő weboldal)", true,
+                () => change("webView", "live"), icon("painting"))),
             liveWebNode(single) ? tool("web-home", button("", () => webFrames.reload(single.id, true), {symbol: "up", class: "button option-icon", ...controlName("Kezdőlap"), disabled: !liveStates.has(single.id)})) : null,
             // .web dobozon nincs külön linktörlés: a doboz törlése kérdezi meg, hogy a weboldal mappája is menjen-e.
             single.link.kind !== "web" ? tool("link-remove", h("button", {type: "button", class: "button option-icon link-remove", ...controlName("Link törlése"),

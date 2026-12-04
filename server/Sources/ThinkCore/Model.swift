@@ -1681,13 +1681,20 @@ package final class WorksheetStore: @unchecked Sendable {
     }
     /// A doboz képének közös neve (kiterjesztés nélkül): `<.web mappa>/_kepek/<lap>~<doboz>`; nil, ha a doboz nem .web
     /// linkes vagy a mappa nincs meg. A régi helyről (`.tn-web/`) az első használatkor átköltözik. A zárat a hívó tartja.
-    /// `manual`: a kézzel feltöltött tartalékkép (`<lap>~<doboz>~kezi`): akkor látszik, ha az oldal nem töltődött be,
-    /// vagy nincs készített kép.
-    private func webSnapshotBase(_ sheet: URL, node: Idea, project: String, manual: Bool = false) -> URL? {
+    /// A doboz képeinek fajtái: a készített kép (pillanatkép), a kézzel feltöltött tartalék (`~kezi`: akkor látszik, ha
+    /// az oldal nem töltődött be, vagy nincs készített kép) és a teljes oldal képe a kép módhoz (`~teljes`, `webView: plain`).
+    package enum WebPicture: String, Sendable {
+        case shot = "", manual, plain
+        var suffix: String { self == .manual ? "~kezi" : self == .plain ? "~teljes" : "" }
+        var mark: String { self == .manual ? "m" : self == .plain ? "p" : "s" }
+        /// A kép mellé tárolt elemhelyek legnagyobb száma (a kép módban minden köthető elem helye kell).
+        var anchorLimit: Int { self == .plain ? 400 : 64 }
+    }
+    private func webSnapshotBase(_ sheet: URL, node: Idea, project: String, kind: WebPicture = .shot) -> URL? {
         guard validSlug(node.id), let reference = node.link?.webReference, let web = webFolder(reference, project: project) else { return nil }
         let base = web.appendingPathComponent(Self.webSnapshotFolder, isDirectory: true)
-            .appendingPathComponent(sheet.deletingPathExtension().lastPathComponent + "~" + node.id + (manual ? "~kezi" : ""))
-        if manual { return base }
+            .appendingPathComponent(sheet.deletingPathExtension().lastPathComponent + "~" + node.id + kind.suffix)
+        if kind != .shot { return base }
         let old = sheetCacheBase(sheet, node: node.id)
         if webSnapshotImage(base) == nil, let image = webSnapshotImage(old), (try? rejectLink(base.deletingLastPathComponent())) != nil {
             try? files.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1709,14 +1716,33 @@ package final class WorksheetStore: @unchecked Sendable {
     private func removeWebSnapshotFiles(_ base: URL) {
         for ext in Self.snapshotTypes.keys { try? files.removeItem(at: base.appendingPathExtension(ext)) }
         try? files.removeItem(at: snapshotSide(base, "json"))
+        removeWebSnapshotParts(base)
+    }
+    /// A passzív kép további szeletei: `<alap>-<n>.webp|png` (n = 1…); az első szelet maga az alapkép.
+    /// A további szeletek a képek mappájának rejtett `.slices` almappájában vannak (az oldaltérképen nem látszanak).
+    static let webTileSide = 4096, webTileLimit = 64, webSliceFolder = ".slices"
+    private func webSnapshotPart(_ base: URL, _ part: Int) -> URL {
+        part == 0 ? base : base.deletingLastPathComponent().appendingPathComponent(Self.webSliceFolder, isDirectory: true)
+            .appendingPathComponent(base.lastPathComponent + "-" + String(part))
+    }
+    private func removeWebSnapshotParts(_ base: URL) {
+        // Csak a passzív kép alapnevén (`…~teljes`): más képnél a `<doboz>-1` egy másik doboz azonosítója lehet.
+        guard base.lastPathComponent.hasSuffix(WebPicture.plain.suffix) else { return }
+        let folder = base.deletingLastPathComponent().appendingPathComponent(Self.webSliceFolder, isDirectory: true), prefix = base.lastPathComponent + "-"
+        for entry in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] where entry.hasPrefix(prefix) {
+            let rest = entry.dropFirst(prefix.count).split(separator: ".", maxSplits: 1)
+            if rest.count == 2, Int(rest[0]) != nil, Self.snapshotTypes[String(rest[1])] != nil { try? files.removeItem(at: folder.appendingPathComponent(entry)) }
+        }
     }
     /// A lap dobozainak képei a lap új nevére (átnevezés) vagy másolatként (lapmásolat): `<régi>~<doboz>.*` → `<új>~<doboz>.*`.
     private func carryWebSnapshots(_ sheet: Worksheet, project: String, from old: String, to name: String, copy: Bool) {
         var seen = Set<String>()
         for node in sheet.nodes {
             guard let reference = node.link?.webReference, let web = webFolder(reference, project: project) else { continue }
-            let folder = web.appendingPathComponent(Self.webSnapshotFolder, isDirectory: true)
-            guard seen.insert(folder.path).inserted else { continue }
+            let images = web.appendingPathComponent(Self.webSnapshotFolder, isDirectory: true)
+            guard seen.insert(images.path).inserted else { continue }
+            // A képek és a passzív kép további szeletei (`.slices`).
+            for folder in [images, images.appendingPathComponent(Self.webSliceFolder, isDirectory: true)] {
             for entry in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] {
                 let hidden = entry.hasPrefix("."), plain = hidden ? String(entry.dropFirst()) : entry
                 guard plain.hasPrefix(old + "~") else { continue }
@@ -1725,18 +1751,19 @@ package final class WorksheetStore: @unchecked Sendable {
                 if copy { try? files.copyItem(at: folder.appendingPathComponent(entry), to: to) }
                 else { try? files.moveItem(at: folder.appendingPathComponent(entry), to: to) }
             }
+            }
         }
     }
 
     /// Jogosultság és a doboz ellenőrzése: a lapot olvashatja (íráshoz: szerkesztheti), és a doboz .web linkes.
-    private func webSnapshotLocation(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, writing: Bool, manual: Bool = false) throws -> URL {
+    private func webSnapshotLocation(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, writing: Bool, kind: WebPicture = .shot) throws -> URL {
         if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
         let url = try worksheetURL(path)
         let access = accessLocked(try context(path), user: user, unlocks: unlocks)
         try authorize(access, user: user)
         if writing { guard access.editable else { throw Abort(.forbidden) } }
         guard validSlug(node), let box = try read(url).nodes.first(where: { $0.id == node && $0.link?.kind == .web }),
-              let base = webSnapshotBase(url, node: box, project: path.parts[0], manual: manual) else { throw Abort(.notFound) }
+              let base = webSnapshotBase(url, node: box, project: path.parts[0], kind: kind) else { throw Abort(.notFound) }
         try rejectLink(base.deletingLastPathComponent())
         return base
     }
@@ -1744,10 +1771,23 @@ package final class WorksheetStore: @unchecked Sendable {
     /// Pillanatkép mentése: WebP vagy PNG, mint a .web doboz: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb
     /// 4096² képpont (Idea.sizeFits; Public/web-snapshot.js rasterize). Eredmény: a változat (a doboz
     /// `webSnapshot` mezőjébe kerül; a kliens menti a lappal).
-    /// `manual`: kézzel feltöltött tartalékkép (a doboz `webManual` mezője a változat); horgonyhelye nincs.
-    package func storeWebSnapshot(_ path: WorksheetPath, node: String, image: Data, anchors: [String: [Double]], user: User?, unlocks: Set<String>, manual: Bool = false) throws -> String {
+    /// `kind`: `.manual` – kézzel feltöltött tartalékkép (`webManual` mező; horgonyhelye nincs); `.plain` – a teljes oldal
+    /// képe (`webPlain` mező), mellette az oldal köthető elemeinek helye.
+    /// Passzív kép szeletekben (`kind: .plain`): `part` 0 a fő kép – ez törli a régi szeleteket, és a kísérőbe írja a
+    /// szeletek magasságát (`tiles`, az első a fő képé); a további szeletek (`part` 1…) utána jönnek. Egy szelet
+    /// legfeljebb 4096 × 4096 képpont.
+    package func storeWebSnapshot(_ path: WorksheetPath, node: String, image: Data, anchors: [String: [Double]], user: User?, unlocks: Set<String>, kind: WebPicture = .shot,
+                                  part: Int = 0, tiles: [Int] = [], columns: [Int] = [], span: Double = 1) throws -> String {
         try lock.withLock {
-            let base = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: true, manual: manual)
+            guard part == 0 || (kind == .plain && (1..<Self.webTileLimit).contains(part)) else { throw Abort(.badRequest) }
+            let whole = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: true, kind: kind)
+            // További szelet csak meglévő fő kép mellé, a kísérőben bejelentett helyre.
+            if part > 0 {
+                guard webSnapshotImage(whole) != nil, let data = try? Data(contentsOf: snapshotSide(whole, "json")),
+                      let stored = try? JSONDecoder().decode(WebScreenshot.Companion.self, from: data),
+                      part < (stored.tiles?.count ?? 1) * (stored.columns?.count ?? 1) else { throw Abort(.conflict) }
+            }
+            let base = webSnapshotPart(whole, part)
             let png = image.starts(with: [0x89, 0x50, 0x4e, 0x47])
             let webp = image.count > 12 && image[image.startIndex..<image.startIndex + 4].elementsEqual("RIFF".utf8)
             guard png || webp else { throw Abort(.unsupportedMediaType, reason: "A pillanatkép WebP vagy PNG kép lehet.") }
@@ -1760,20 +1800,38 @@ package final class WorksheetStore: @unchecked Sendable {
                   Double(pixels.width * pixels.height) <= Idea.webArea else {
                 throw Abort(.unprocessableEntity, reason: "Érvénytelen pillanatkép.")
             }
+            if kind == .plain {
+                guard pixels.width <= Self.webTileSide, pixels.height <= Self.webTileSide else { throw Abort(.unprocessableEntity, reason: "A képszelet legfeljebb 4096 × 4096 képpont.") }
+            }
+            if part > 0 {
+                try rejectLink(base.deletingLastPathComponent())
+                try files.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
+                for ext in Self.snapshotTypes.keys { try? files.removeItem(at: base.appendingPathExtension(ext)) }
+                try files.moveItem(at: draft, to: file)
+                return ""
+            }
+            // A szeletrács bejelentett sormagasságai és oszlopszélességei: az első a fő képé; érvénytelen rács esetén egy szelet.
+            let side = { (list: [Int], first: Int) in list.count >= 1 && list[0] == first && list.allSatisfy { (1...Self.webTileSide).contains($0) } }
+            let rows = tiles.isEmpty ? [pixels.height] : tiles, cols = columns.isEmpty ? [pixels.width] : columns
+            let grid = kind == .plain && side(rows, pixels.height) && side(cols, pixels.width) && rows.count * cols.count > 1 && rows.count * cols.count <= Self.webTileLimit
             removeWebSnapshotFiles(base)
             try files.moveItem(at: draft, to: file)
-            if !manual {
-                try JSONEncoder().encode(WebScreenshot.Companion(width: pixels.width, height: pixels.height, anchors: WebScreenshot.Companion.cleaned(anchors)))
+            if kind != .manual {
+                try JSONEncoder().encode(WebScreenshot.Companion(width: grid ? cols.reduce(0, +) : pixels.width, height: grid ? rows.reduce(0, +) : pixels.height,
+                                                                 anchors: WebScreenshot.Companion.cleaned(anchors, limit: kind.anchorLimit),
+                                                                 tiles: grid && rows.count > 1 ? rows : nil, columns: grid && cols.count > 1 ? cols : nil,
+                                                                 span: kind == .plain && span.isFinite && span > 1.001 && span <= 64 ? span : nil))
                     .write(to: snapshotSide(base, "json"), options: .atomic)
             }
-            return (manual ? "m" : "s") + String(Int(Date().timeIntervalSince1970 * 1000))
+            return kind.mark + String(Int(Date().timeIntervalSince1970 * 1000))
         }
     }
 
     /// A pillanatkép fájlja és típusa (nincs: 404).
-    package func webSnapshot(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, manual: Bool = false) throws -> (file: URL, type: String) {
+    package func webSnapshot(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, kind: WebPicture = .shot, part: Int = 0) throws -> (file: URL, type: String) {
         try lock.withLock {
-            let base = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: false, manual: manual)
+            guard part == 0 || (kind == .plain && (1..<Self.webTileLimit).contains(part)) else { throw Abort(.notFound) }
+            let base = webSnapshotPart(try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: false, kind: kind), part)
             guard let file = webSnapshotImage(base), let type = Self.snapshotTypes[file.pathExtension] else { throw Abort(.notFound) }
             return (file, type)
         }
@@ -1781,16 +1839,21 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// A pillanatkép horgony-helyei (a kép kísérője).
     package func webSnapshotAnchors(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>) throws -> [String: [Double]] {
+        try webSnapshotCompanion(path, node: node, user: user, unlocks: unlocks).anchors
+    }
+    /// A kép kísérője: a kép mérete és az elemhelyek (a kép módban ebből számol a szerkesztő).
+    package func webSnapshotCompanion(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, kind: WebPicture = .shot) throws -> WebScreenshot.Companion {
         try lock.withLock {
-            let base = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: false)
+            let base = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: false, kind: kind)
             // Kép nélkül 404: a szerkesztő ebből tudja, hogy a képet törölték (új készül).
             guard webSnapshotImage(base) != nil else { throw Abort(.notFound) }
-            return (try? Data(contentsOf: snapshotSide(base, "json"))).flatMap { try? JSONDecoder().decode(WebScreenshot.Companion.self, from: $0) }?.anchors ?? [:]
+            return (try? Data(contentsOf: snapshotSide(base, "json"))).flatMap { try? JSONDecoder().decode(WebScreenshot.Companion.self, from: $0) }
+                ?? WebScreenshot.Companion(width: 0, height: 0)
         }
     }
 
-    package func removeWebSnapshot(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, manual: Bool = false) throws {
-        try lock.withLock { removeWebSnapshotFiles(try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: true, manual: manual)) }
+    package func removeWebSnapshot(_ path: WorksheetPath, node: String, user: User?, unlocks: Set<String>, kind: WebPicture = .shot) throws {
+        try lock.withLock { removeWebSnapshotFiles(try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: true, kind: kind)) }
     }
 
     /// A lap .web dobozainak tárolt horgony-helyei a rajzolónak (export, előnézet, lapoldal): a doboz pillanatképéé (más megosztott
@@ -1905,13 +1968,16 @@ package final class WorksheetStore: @unchecked Sendable {
             guard result.count < 32, let reference = node.link?.webReference, validSlug(node.id) else { continue }
             let base = sheetCacheBase(url, node: node.id)
             let prefix: String, source: URL?
-            if let version = node.webSnapshot {
+            if node.webView != "live", let version = node.webPlain {
+                prefix = escaped("/api/web-snapshot/" + path.url + "?id=" + encodeQuery(node.id) + "&kind=plain&v=" + version)
+                source = webSnapshotBase(url, node: node, project: project, kind: .plain).flatMap(webSnapshotImage)
+            } else if let version = node.webSnapshot {
                 // A rajzoló (Rendering.swift) ugyanígy képzi a címet: `/api/web-snapshot/<lap>?id=<doboz>&v=<változat>`.
                 prefix = escaped("/api/web-snapshot/" + path.url + "?id=" + encodeQuery(node.id) + "&v=" + version)
                 source = webSnapshotBase(url, node: node, project: project).flatMap(webSnapshotImage)
             } else if let version = node.webManual {
                 prefix = escaped("/api/web-snapshot/" + path.url + "?id=" + encodeQuery(node.id) + "&kind=manual&v=" + version)
-                source = webSnapshotBase(url, node: node, project: project, manual: true).flatMap(webSnapshotImage)
+                source = webSnapshotBase(url, node: node, project: project, kind: .manual).flatMap(webSnapshotImage)
             } else {
                 // A .web mappa saját képe (`<.web címe>_tn-preview?w=…&h=…`, WebScreenshot.find).
                 prefix = escaped(reference.url(in: project) + "_tn-preview")
@@ -2123,10 +2189,12 @@ package final class WorksheetStore: @unchecked Sendable {
                     if let base = webSnapshotBase(url, node: node, project: path.parts[0]) { removeWebSnapshotFiles(base) }
                     try? files.removeItem(at: sheetCacheBase(url, node: node.id).appendingPathExtension("embed.webp"))
                 }
-                let manual = Set(updated.nodes.filter { $0.webManual != nil }.map(\.id))
-                for node in current.nodes where node.webManual != nil && !manual.contains(node.id) {
-                    if let base = webSnapshotBase(url, node: node, project: path.parts[0], manual: true) { removeWebSnapshotFiles(base) }
-                    try? files.removeItem(at: sheetCacheBase(url, node: node.id).appendingPathExtension("embed.webp"))
+                for (kind, field) in [(WebPicture.manual, \Idea.webManual), (.plain, \Idea.webPlain)] {
+                    let still = Set(updated.nodes.filter { $0[keyPath: field] != nil }.map(\.id))
+                    for node in current.nodes where node[keyPath: field] != nil && !still.contains(node.id) {
+                        if let base = webSnapshotBase(url, node: node, project: path.parts[0], kind: kind) { removeWebSnapshotFiles(base) }
+                        try? files.removeItem(at: sheetCacheBase(url, node: node.id).appendingPathExtension("embed.webp"))
+                    }
                 }
             } catch {
                 for move in moved.reversed() { try files.moveItem(at: move.to, to: move.from) }

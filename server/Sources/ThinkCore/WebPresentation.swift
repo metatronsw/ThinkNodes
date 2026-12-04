@@ -666,14 +666,22 @@ package enum WebScreenshot {
         package var height: Int
         package var scale: Double?
         package var anchors: [String: [Double]]
+        /// Passzív (teljes oldalas) kép: a szeletek magassága képpontban, felülről lefelé (egy szeletnél hiányzik);
+        /// a `height` ilyenkor a szeletek összege.
+        package var tiles: [Int]?
+        /// Vízszintesen is szeletelt (a doboznál szélesebb) oldal: az oszlopok szélessége képpontban, balról jobbra
+        /// (egy oszlopnál hiányzik); a `width` ilyenkor az oszlopok összege. A szeletek sorfolytonosan számozódnak.
+        package var columns: [Int]?
+        /// A teljes tartalomszélesség a doboz (nézetablak) szélességéhez mérve (≥ 1; a doboznál nem szélesebb oldalnál hiányzik).
+        package var span: Double?
 
-        package init(width: Int, height: Int, scale: Double? = nil, anchors: [String: [Double]] = [:]) {
-            self.width = width; self.height = height; self.scale = scale; self.anchors = anchors
+        package init(width: Int, height: Int, scale: Double? = nil, anchors: [String: [Double]] = [:], tiles: [Int]? = nil, columns: [Int]? = nil, span: Double? = nil) {
+            self.width = width; self.height = height; self.scale = scale; self.anchors = anchors; self.tiles = tiles; self.columns = columns; self.span = span
         }
         /// Csak érvényes horgonyok maradnak: legfeljebb 64, választó legfeljebb 256 karakter, négy véges szám.
-        package static func cleaned(_ anchors: [String: [Double]]) -> [String: [Double]] {
+        package static func cleaned(_ anchors: [String: [Double]], limit: Int = 64) -> [String: [Double]] {
             Dictionary(uniqueKeysWithValues: anchors.filter { ConnectionTarget.validAnchor($0.key) && $0.value.count == 4 && $0.value.allSatisfy { $0.isFinite && abs($0) <= 1000 } }
-                .sorted { $0.key < $1.key }.prefix(64).map { ($0.key, $0.value) })
+                .sorted { $0.key < $1.key }.prefix(limit).map { ($0.key, $0.value) })
         }
     }
     /// Képméret a fájl fejlécéből (PNG, WebP VP8 / VP8L / VP8X).

@@ -9,6 +9,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - Kijelölt, nem interaktív élő dobozon jobb klikk után (nyitott helyi menü mellett) a görgő sem az oldalt nem görgeti, sem a vásznat nem nagyítja (Chrome, `web-live` próbalap; a korábbi kóddal is így volt). A README szerint ilyenkor a vászon nagyít – eldöntendő, hogy a nyitott menü szándékosan nyeli-e el a görgőt.
 - Az előadó műveleteinek lejátszása szintetikus esemény: a böngésző alapműveletei közül a link követése és a gombnyomás megtörténik, de pl. a szövegbe gépelés billentyűnként nem (helyette a mező értéke megy át), és az Enter nem küld el űrlapot.
 
+- `editedSheetThumbnailIsMadeAfterThePause` (PreviewThumbnailTests) a teljes `test.sh` futásban egyszer elbukott (a bélyegkép 20 mp alatt nem készült el), önmagában és a következő teljes futásban átment: terhelésfüggő időzítés (2026-12-04).
+
 ### Weboldal frissítése, önálló .html (2026-12-03)
 + Kézzel (Chrome és Safari): a .web doboz **Weboldal frissítése** gombja – a kérdőablak, a ZIP-, mappa- és fájlválasztó, a mégse ág; csere után a doboz élő ablaka és képe frissül, egy másik böngészőben nyitott szerkesztőben is; a régi változat a lomtárból visszaállítható.
 + Éles szerveren: a frissítés (a lomtárba helyezés és a csere) a `/var/lib/thinknodes/Projects` alatt működik (jogosultságok, egy kötet).

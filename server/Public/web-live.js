@@ -97,7 +97,8 @@ const shapes = {
     (text(message.markup, 20 << 20) && text(message.rules, 2 << 20) && pair(message.size) && pair(message.scroll) &&
       Array.isArray(message.sheets) && message.sheets.length <= 64 && message.sheets.every(item => text(item, 2048)) &&
       Array.isArray(message.inline) && message.inline.length <= 64 && message.inline.every(item => text(item, 2 << 20)) &&
-      text(message.base, 2048) && (message.fonts === undefined || text(message.fonts, 12 << 20)) && (message.rects === undefined || (message.rects && typeof message.rects === "object" && Object.keys(message.rects).length <= 64 &&
+      text(message.base, 2048) && (message.targets === undefined || (message.targets && typeof message.targets === "object" && Object.keys(message.targets).length <= 464 &&
+        Object.entries(message.targets).every(([selector, rect]) => validSelector(selector) && box(rect)))) && (message.fonts === undefined || text(message.fonts, 12 << 20)) && (message.rects === undefined || (message.rects && typeof message.rects === "object" && Object.keys(message.rects).length <= 64 &&
         Object.entries(message.rects).every(([selector, rect]) => validSelector(selector) && (rect === null || box(rect)))))),
 };
 

@@ -339,6 +339,8 @@ package struct Idea: Codable, Equatable, Sendable {
     package var webSnapshot: String?
     /// .web doboz kézzel feltöltött tartalékképének változata (`_kepek/<lap>~<doboz>~kezi.*`); hiányzik = nincs.
     package var webManual: String?
+    /// Kép mód (`webView: "plain"`): a teljes oldal görgethető képének változata (`_kepek/<lap>~<doboz>~teljes.*`).
+    package var webPlain: String?
     /// Text NAGYBETŰS megjelenítése (doboz szövege, doboz alatti Text, szövegfájl); a tárolt szöveg nem változik.
     package var uppercase: Bool?
     /// Kép és előnézetes doboz kerete: kép alapból ki (true = be), előnézet alapból be (false = ki); színe a doboz színe.
@@ -392,7 +394,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, hideText, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -936,7 +938,10 @@ extension Idea {
         webScripts = (try? fields.decode(String.self, forKey: .webScripts)).flatMap { ["approved", "pending"].contains($0) ? $0 : nil }
         // Az élő nézet mezői csak .web linken és érvényes értékkel maradnak meg.
         let web = (try? fields.decodeIfPresent(NodeLink.self, forKey: .link))?.kind == .web
-        webView = web && (try? fields.decode(String.self, forKey: .webView)) == "live" ? "live" : nil
+        let view = try? fields.decode(String.self, forKey: .webView)
+        webView = web && (view == "live" || view == "plain") ? view : nil
+        let plain = try? fields.decode(String.self, forKey: .webPlain)
+        webPlain = web && plain.map(Self.validWebSnapshot) == true ? plain : nil
         let scale = try? fields.decode(Double.self, forKey: .webScale)
         webScale = web && scale.map({ $0.isFinite && $0 >= 0.25 && $0 <= 2 && $0 != 1 }) == true ? scale : nil
         let snapshot = try? fields.decode(String.self, forKey: .webSnapshot)

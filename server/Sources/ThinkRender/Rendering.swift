@@ -1229,7 +1229,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
             // A doboz saját pillanatképe (`/api/web-snapshot`) kész kép: nem kap méretet.
             let url = node.link?.kind != .web || url.hasPrefix("/api/web-snapshot/") ? url
                 : url + (webPreviewBoxSize(width: width, height: height).map { "?w=\($0.width)&h=\($0.height)" } ?? "")
-            return "<clipPath id=\"\(escaped(clip))\"><\(geometry)/></clipPath><image class=\"node-link-preview node-site-preview\" href=\"\(escaped(url))\" x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(max(1, width)))\" height=\"\(number(max(1, height)))\" preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(escaped(clip)))\" pointer-events=\"none\"/>"
+            return "<clipPath id=\"\(escaped(clip))\"><\(geometry)/></clipPath><image class=\"node-link-preview node-site-preview\" href=\"\(escaped(url))\" x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(max(1, width)))\" height=\"\(number(max(1, height)))\" preserveAspectRatio=\"\(url.contains("kind=plain") ? "xMidYMin" : "xMidYMid") slice\" clip-path=\"url(#\(escaped(clip)))\" pointer-events=\"none\"/>"
         }
         let top = -y * inset + 6, previewHeight = drawing.previewSpace - 6
         return "<image class=\"node-link-preview\" href=\"\(escaped(url))\" x=\"\(number(-x * inset + 6))\" y=\"\(number(top))\" width=\"\(number(max(1, node.width * inset - 12)))\" height=\"\(number(max(1, previewHeight)))\" preserveAspectRatio=\"xMidYMid meet\" pointer-events=\"none\"/>"
@@ -2173,7 +2173,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             let video = node.link?.kind == .url ? node.link.flatMap { YouTube.videoID($0.target) } : nil
             // .web doboz pillanatképe (a lap mappájában) megelőzi a .web mappa saját képét (docs/web-elo-ablak-plan.md 5.7).
             // Készített kép híján a kézzel feltöltött tartalékkép (`webManual`).
-            let snapshot = node.link?.kind != .web ? nil : node.webSnapshot.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&v=" + $0 }
+            // Kép mód: a teljes oldal képe, a tetejétől (a görgetés helye a rajzban nem érvényesül).
+            let plain = node.webView != "live" ? node.webPlain.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&kind=plain&v=" + $0 } : nil
+            let snapshot = node.link?.kind != .web ? nil : plain ?? node.webSnapshot.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&v=" + $0 }
                 ?? node.webManual.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&kind=manual&v=" + $0 }
             let preview = video.map { YouTube.thumbURL(base: assetBase ?? noteBase ?? "", id: $0, width: node.width, height: node.height) } ?? snapshot ?? destination?.preview
             graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? preview : nil,

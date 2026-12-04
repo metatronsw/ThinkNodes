@@ -125,8 +125,18 @@ export async function selfContained(captured, {fetcher = fetch, retries = 2, pau
 // oldal 16 000, terület 4096²), a sűrűség kisebb – egy hosszú, keskeny oldal képe ~1×-es.
 // Eredmény: {blob, type, width, height} vagy {tainted: true}, ha a böngésző a canvast szennyezettnek veszi
 // (foreignObject-es SVG: a canvas nem olvasható ki).
-export async function rasterize({svg, width, height}, density = 2, settle = 0) {
-  const scale = Math.min(density, limits.side / Math.max(width, height), Math.sqrt(limits.area / Math.max(1, width * height)));
+// `tile` (passzív kép): a kép legfeljebb `tile` × `tile` képpontos szeletekben készül, felülről lefelé (`tiles`:
+// [{blob, height}], legfeljebb `tileLimit` darab; a `blob` az első szelet) – így a hosszú oldal sem vágódik le és éles marad.
+export const tileSide = 4096, tileLimit = 64;
+// A szeletrács sűrűsége: a legnagyobb (legfeljebb `density`), amelynél a sorok × oszlopok száma belefér a korlátba.
+function tileScale(width, height, density, tile) {
+  let scale = density;
+  for (let round = 0; round < 40 && Math.ceil(width * scale / tile) * Math.ceil(height * scale / tile) > tileLimit; round++) scale *= .9;
+  return scale;
+}
+export async function rasterize({svg, width, height}, density = 2, settle = 0, tile = 0) {
+  const scale = tile ? tileScale(width, height, density, tile)
+    : Math.min(density, limits.side / Math.max(width, height), Math.sqrt(limits.area / Math.max(1, width * height)));
   // `data:` cím kell: a `blob:` címről töltött, foreignObject-es SVG-t a Chrome szennyezettnek veszi (a canvas nem
   // olvasható ki), a `data:` címűt nem. A szerkesztő CSP-je ezért engedi a `data:` képet (Pages.swift).
   const address = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
@@ -157,11 +167,43 @@ export async function rasterize({svg, width, height}, density = 2, settle = 0) {
     times.settle = Math.round(clock() - from); from = clock();
   }
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.floor(width * scale));
-  canvas.height = Math.max(1, Math.floor(height * scale));
+  const across = Math.max(1, Math.floor(width * scale));
+  canvas.width = across;
+  const whole = Math.max(1, Math.floor(height * scale));
+  const encode = type => new Promise((resolve, reject) => { try { canvas.toBlob(resolve, type, .9); } catch (error) { reject(error); } });
+  if (tile) {
+    // Szeletrács sorfolytonosan (sorok felülről, azon belül oszlopok balról): `rows` a sorok magassága, `columns` az
+    // oszlopok szélessége képpontban. A doboznál nem szélesebb oldalnál egy oszlop van.
+    const rows = [], columns = [];
+    for (let top = 0; top < whole; top += tile) rows.push(Math.min(tile, whole - top));
+    for (let left = 0; left < across; left += tile) columns.push(Math.min(tile, across - left));
+    const draw = async type => {
+      const tiles = [];
+      for (let row = 0; row < rows.length; row++) for (let column = 0; column < columns.length; column++) {
+        canvas.width = columns[column];
+        canvas.height = rows[row];   // a méret állítása törli is a vásznat
+        canvas.getContext("2d").drawImage(image, -column * tile, -row * tile, across, whole);
+        const blob = await encode(type);
+        if (!blob || blob.type !== type) return null;
+        tiles.push({blob});
+      }
+      return tiles;
+    };
+    try {
+      // Minden szelet ugyanolyan típusú (a szerver kiterjesztés szerint keresi őket): WebP, ha nem megy, mind PNG.
+      let type = "image/webp", tiles = await draw(type);
+      if (!tiles) { type = "image/png"; tiles = await draw(type); }
+      if (!tiles) return {tainted: true, width: across, height: whole, times};
+      times.draw = Math.round(clock() - from);
+      return {blob: tiles[0].blob, type, tiles, rows, columns, width: across, height: whole, times, unsettled};
+    } catch (error) {
+      if (error?.name === "SecurityError") return {tainted: true, width: across, height: whole, times};
+      throw error;
+    }
+  }
+  canvas.height = whole;
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
   times.draw = Math.round(clock() - from); from = clock();
-  const encode = type => new Promise((resolve, reject) => { try { canvas.toBlob(resolve, type, .9); } catch (error) { reject(error); } });
   try {
     let blob = await encode("image/webp");
     if (!blob || blob.type !== "image/webp") blob = await encode("image/png");
@@ -185,13 +227,17 @@ export function anchorRatios(captured) {
 
 // Kép egy futó élő ablakból (a látott állapot: aloldal, görgetés). `frames`: a szerkesztő liveFrames kezelője.
 // Eredmény: {blob, type, width, height, missing, anchors} vagy {error}.
-export async function captureFrame(frames, id, {anchors = [], density = 2} = {}) {
-  const captured = await frames.request(id, "capture", "captured", {anchors});
+// `full` (kép mód): a teljes oldal képe a tetejétől; az eredmény `targets` mezője a köthető elemek helye arányokban
+// (0–1, a teljes képhez mérve).
+export async function captureFrame(frames, id, {anchors = [], density = 2, full = false} = {}) {
+  const captured = await frames.request(id, "capture", "captured", {anchors, full}, full ? 30000 : 15000);
   if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
   const drawing = await selfContained(captured);
-  const image = await rasterize(drawing, density, settleTime);
+  const image = await rasterize(drawing, density, settleTime, full ? tileSide : 0);
   if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
-  return {...image, missing: drawing.missing + (image.unsettled ? 1 : 0), anchors: anchorRatios(captured)};
+  return {...image, missing: drawing.missing + (image.unsettled ? 1 : 0), anchors: anchorRatios(captured),
+    targets: captured.targets ? anchorRatios({size: captured.size, rects: captured.targets}) : undefined, page: captured.size,
+    span: full && captured.view > 0 ? Math.max(1, captured.size[0] / captured.view) : 1};
 }
 
 // Kézzel feltöltött kép (képernyőfotó) a doboz tartalékképének: WebP-re (tartalékként PNG-re) alakítva, a képkorláton

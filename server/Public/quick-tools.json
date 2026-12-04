@@ -151,7 +151,6 @@
      "link-remove"
     ],
     [
-     "web-live",
      "web-scale",
      "web-reload",
      "web-home",
@@ -279,7 +278,7 @@
   "link-preview, link-open, link-remove": "Link: előnézet (munkalap- és külső linknél), megnyitás, linktörlés (.web dobozon nincs: ott a Törlés kérdezi meg, menjen-e a weboldal mappája is)",
   "link-public, file-public": "Publikus jog (.web doboz, fájldoboz): a Törlés mellett",
   "web-scripts": ".web doboz JavaScriptje: jóváhagyva / jóváhagyásra vár (adminisztrátor jóváhagyhatja); csak szkriptes oldalnál",
-  "web-live, web-scale, web-reload, web-home, web-snapshot, web-snapshot-remove": ".web doboz: megjelenés (előnézet / élő weboldal – csak az új rajzolón), oldalnagyítás, élő módban újratöltés, kezdőlap, pillanatkép; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
+  "web-scale, web-reload, web-home, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés és kezdőlap; mód kapcsoló (web-snapshot): aktív – élő weboldal, fényképezőgép ikon ↔ passzív – az oldal görgethető képe, festmény ikon; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
   "anchor-source, anchor-target": "Vonal: az élő weboldal egy eleméhez kötött vég (horgony) leválasztása – a vég a doboz egészéhez kötődik (ha van horgony)",
   "lineType-<típus>, lineAppearance-<megjelenés>": "Vonal típusa és megjelenése",
   "delete": "Törlés (minden objektumon)",
