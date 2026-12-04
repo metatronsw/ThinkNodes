@@ -1,5 +1,7 @@
 # Távoli görgetés simítása (lineáris interpoláció) – terv (2026-12-04)
 
+**Állapot (2026-12-04): megvalósítva** – 1. és 2. fázis; a görgetés üteme a mozgás központi üteme (`rate`, alapból 100 ms), a fájlgörgetésé (eddig 50 ms) és az élő oldal jelzéséé (eddig 200 ms) is.
+
 ## Cél
 
 Ha valaki egy dobozt fog (kijelölte) és görgeti, vagy előadás közben az előadó görget, a többi szerkesztőnél a doboz

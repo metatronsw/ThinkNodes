@@ -170,7 +170,28 @@
     if (hit !== navElement) { navElement = hit; navSelector = selectorOf(hit); }
     return navSelector ? {selector: navSelector, offset: Math.round(hit.getBoundingClientRect().top * 10) / 10} : undefined;
   }
-  const tellNav = () => { if (!navTimer) navTimer = setTimeout(() => { navTimer = 0; send("nav", {path: path(), scroll: [window.scrollX, window.scrollY], at: leading || anchoring ? navAnchor() : undefined}); }, 200); };
+  // A görgetés jelzése: a vezetőnél / a fogott doboz oldalán a szerkesztő mozgásütemében (`pace`, a `lead` / `anchor`
+  // üzenetből; alapból 100 ms), egyébként 200 ms-onként. Szünet után az első azonnal megy.
+  let navSent = -Infinity, navPace = 100;
+  const tellNav = () => {
+    if (navTimer) return;
+    const pace = leading || anchoring ? navPace : 200;
+    navTimer = setTimeout(() => { navTimer = 0; navSent = performance.now(); send("nav", {path: path(), scroll: [window.scrollX, window.scrollY], at: leading || anchoring ? navAnchor() : undefined}); },
+      Math.max(0, navSent + pace - performance.now()));
+  };
+  // Simított görgetés (a szerkesztő `goto` üzenetének `glide` ideje alatt, lineárisan): a távoli vezető / fogó görgetése
+  // nem lépcsőzetes. Csak futó (nem fagyasztott) oldalon, a böngésző saját képkockájával; új cél az éppen látott helyről indul.
+  let glide = null;
+  function glideTo(x, y, ms) {
+    const fromX = window.scrollX, fromY = window.scrollY, start = performance.now(), token = glide = {};
+    const step = now => {
+      if (glide !== token) return;
+      const t = Math.min(1, Math.max(0, (now - start) / ms));
+      window.scrollTo({left: fromX + (x - fromX) * t, top: fromY + (y - fromY) * t, behavior: "instant"});
+      if (t < 1) nativeFrame(step); else glide = null;
+    };
+    nativeFrame(step);
+  }
 
   // --- Előadás: állapot-szinkron (docs/web-kep-ujragondolas-plan.md „Előadás”). A vezető oldalán (`lead`) a kattintások,
   // a mezők értéke és a nem szövegbe írt billentyűk a szerkesztőnek mennek (`act`), a követők oldalán ugyanazon az
@@ -612,14 +633,19 @@
     if (message.type === "goto") {
       // Aloldal: csak ugyanezen a szerveren, a .web-en belüli útvonal (a szülő is ellenőrzi); utána a görgetés.
       if (typeof message.path === "string" && message.path.startsWith("/") && !message.path.startsWith("//") && message.path !== path()) { location.assign(message.path); return; }
-      if (Array.isArray(message.scroll) && message.scroll.every(Number.isFinite)) window.scrollTo({left: message.scroll[0], top: message.scroll[1], behavior: "instant"});
-      // Elemhez kötött görgetés (előadás): a vezető tetején álló elem ugyanoda kerül; ha nincs meg, marad a képpont.
+      if (!Array.isArray(message.scroll) || !message.scroll.every(Number.isFinite)) return;
+      // Elemhez kötött görgetés: a vezető tetején álló elem ugyanoda kerül (a cél ebből számolva); ha nincs meg, a képpont.
       const at = message.at, anchor = at && typeof at.selector === "string" && Number.isFinite(at.offset) ? find(at.selector) : null;
-      if (anchor) window.scrollBy({top: anchor.getBoundingClientRect().top - at.offset, behavior: "instant"});
+      const x = message.scroll[0], y = anchor ? window.scrollY + anchor.getBoundingClientRect().top - at.offset : message.scroll[1];
+      const ms = Number(message.glide);
+      // Simítás: futó oldalon, ha nem nagy ugrás (két képernyőnyinél kisebb); egyébként azonnal.
+      if (ms > 0 && ms <= 2000 && !frozen && Math.abs(y - window.scrollY) < 2 * window.innerHeight && Math.abs(x - window.scrollX) < 2 * window.innerWidth) { glideTo(x, y, ms); return; }
+      glide = null;
+      window.scrollTo({left: x, top: y, behavior: "instant"});
       return;
     }
-    if (message.type === "lead") { leading = message.on === true; return; }
-    if (message.type === "anchor") { anchoring = message.on === true; return; }
+    if (message.type === "lead") { leading = message.on === true; if (Number(message.pace) >= 16) navPace = Math.min(1000, Number(message.pace)); return; }
+    if (message.type === "anchor") { anchoring = message.on === true; if (Number(message.pace) >= 16) navPace = Math.min(1000, Number(message.pace)); return; }
     if (message.type === "replay") { try { replay(message); } catch { /* az oldal eseménykezelőjének hibája */ } return; }
     if (message.type === "capture") {
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];

@@ -33,7 +33,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - 4. lépés: a kész oldal gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel.
 
 # Közös szerkesztés hálózaton (mozdulatok szinkronja, 2026-12-03)
-* Távoli görgetés simítása lineáris interpolációval (fájl, CSV, táblázat, .web; élő oldalon a hídban): terv a server/docs/scroll-interpolation-plan.md-ben – megvalósítás jóváhagyásra vár.
 - Helyi mérés késleltető proxyval (pl. 80 ms ± 40 ms a 8888 előtt) és két Chrome-mal: a mozdulatok érkezési közei, a doboz ugrásai és visszaugrásai (alap: 100 ms / `--rate:MS`, a fogadó interpoláció nélkül állít, revízióeltérésnél eldob).
 * Több felhasználós próba külső szerveren: a Fedorán külön, tesztmódú példány saját porton és adatmappával (SSH, engedéllyel) – a felhasználó szerint most nem (2026-12-03).
 

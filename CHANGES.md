@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-04 – Simított távoli görgetés
+
+- **Simított görgetés:** aki egy dobozt fog (vagy előadáskor az előadó) görget, a többieknél a tartalom egyenletesen halad, nem ugrál – szövegfájl, CSV, táblázat, passzív és élő .web dobozon. Kikapcsolható: `tnPerf.scrollLerp: false`.
+- **Egységes ütem:** a görgetés jelzése a mozgás központi ütemével megy (`--rate`, alapból 100 ms; eddig fájlnál 50, élő oldalnál 200 ms).
+
 ## 2026-12-04 – .web doboz: helyi menü, kijelölés, görgetősáv
 
 - **Helyi menü:** a háttér mód, a keret ki/be és vastagsága, valamint a megjegyzés elrejtése kikerült; a Megjegyzés szerkesztése mellett az igazítás és a NAGYBETŰS gomb; elöl egy **Újratöltés** gomb (a böngészők ikonjával; az oldal a kezdőlapjáról töltődik újra) a korábbi Újratöltés és Kezdőlap helyett; a Weboldal neve (ceruza) a sor végén.

@@ -164,8 +164,9 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
     }, range ? 80 : 0);
   }
-  // Görgetési helyzet a fogott dobozban, élőben a többieknek: csak az utolsó érték megy ki, legfeljebb 50 ms-onként.
-  let scrollFrame = null, scrollTimer = null;
+  // Görgetési helyzet a fogott dobozban, élőben a többieknek: csak az utolsó érték megy ki, a mozgás ütemében (`rate`,
+  // alapból 100 ms; a fogadó a két üzenet között simít – editor.js receiveScroll). Szünet után az első azonnal megy.
+  let scrollFrame = null, scrollTimer = null, scrollSent = -Infinity;
   function scroll(node, x, y) {
     scrollFrame = {scroll: true, node, x, y};
     if (scrollTimer != null) return;
@@ -173,8 +174,9 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       scrollTimer = null;
       const frame = scrollFrame;
       scrollFrame = null;
+      scrollSent = performance.now();
       if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
-    }, 50);
+    }, Math.max(0, scrollSent + rate - performance.now()));
   }
   // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése
   // (`{webNav: doboz, path, scroll}`). Átmeneti üzenet, a szerver ellenőrzi és továbbítja.

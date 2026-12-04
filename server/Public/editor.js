@@ -18,7 +18,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {liveConnection, rebaseWorksheet} from "./collaboration.js";
+import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=2";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
 import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=40";
@@ -1267,11 +1267,41 @@ createApp({
     // Közös görgetési helyzet (szövegfájl, CSV, táblázat): aki a dobozt kijelölve görget, annak a helyzetét a többiek
     // élőben követik (receiveScroll), a görgetés végén pedig a dobozhoz mentődik (`scroll`), így a megtekintő és a később
     // érkezők is azt látják. Általános szabály minden görgethető fájltartalomra.
+    // A beérkező helyzet simítva (lineáris interpoláció, mint a dobozmozgásnál – glideMotion): a látott helyről a célig
+    // annyi idő alatt, amennyi a két utolsó üzenet között eltelt (a küldés ütemében, `motionPace`; a késés egy ütemnyi).
+    // Képkocka-ciklus csak úton lévő görgetés alatt (PERF.md 1.); képkockánként csak natív görgetés (nem rétegez újra).
+    // Azonnal: rejtett lap, `tnPerf.scrollLerp: false`, két képernyőnyinél nagyobb ugrás.
+    const scrollGlides = new Map();                 // doboz → {fromX, fromY, toX, toY, start, duration, last, done}
+    let scrollStep = null;
     function receiveScroll(frame) {
-      const note = fileNote(frame.node);
-      if (!note || held.value === frame.node) return;
-      note.scrollLeft = frame.x;
-      note.scrollTop = csvToReader(note, frame.y);
+      const id = frame.node, note = fileNote(id);
+      if (!note || held.value === id) return;
+      const toX = frame.x, toY = csvToReader(note, frame.y), now = performance.now(), known = scrollGlides.get(id);
+      if (perfOptions.scrollLerp === false || document.hidden || typeof requestAnimationFrame !== "function"
+        || Math.abs(toY - note.scrollTop) > 2 * note.clientHeight || Math.abs(toX - note.scrollLeft) > 2 * note.clientWidth) {
+        scrollGlides.delete(id);
+        note.scrollLeft = toX;
+        note.scrollTop = toY;
+        return;
+      }
+      const gap = known ? now - known.last : Infinity;
+      const duration = gap > 3 * motionPace ? motionPace : Math.min(2 * motionPace, Math.max(16, gap));
+      scrollGlides.set(id, {fromX: note.scrollLeft, fromY: note.scrollTop, toX, toY, start: now, duration, last: now, done: false});
+      if (scrollStep == null) scrollStep = requestAnimationFrame(stepScrolls);
+    }
+    function stepScrolls(now) {
+      scrollStep = null;
+      let running = false;
+      for (const [id, glide] of scrollGlides) {
+        if (glide.done) { if (now - glide.last > 3 * motionPace) scrollGlides.delete(id); continue; }
+        const note = fileNote(id);
+        if (!note || held.value === id) { scrollGlides.delete(id); continue; }
+        const t = Math.min(1, Math.max(0, (now - glide.start) / glide.duration));
+        note.scrollLeft = glide.fromX + (glide.toX - glide.fromX) * t;
+        note.scrollTop = glide.fromY + (glide.toY - glide.fromY) * t;
+        if (t < 1) running = true; else glide.done = true;
+      }
+      if (running) scrollStep = requestAnimationFrame(stepScrolls);
     }
     const scrollSaves = new Map();
     function shareScroll(node, element) {
@@ -6865,13 +6895,22 @@ createApp({
     const peerLed = reactive(new Set());
     const ledHere = id => ledLive.value === id || peerLed.has(id);
     watch(() => [...peerLed].filter(id => !occupied(id)), gone => { for (const id of gone) peerLed.delete(id); });
-    function applyWebNav(id) {
+    // `glide`: a görgetés simításának ideje (ms; csak élőben érkező jelzésnél – ébredéskor azonnal áll a helyére).
+    function applyWebNav(id, glide = 0) {
       const state = webNavs.get(id), node = nodeMap.value.get(id), base = node && linkDestination(node.link)?.href;
       if (!state || !base || liveStates.get(id) !== "ready") return;
       const here = webFrames.frames.get(id)?.path;
       if (typeof state.path === "string" && state.path.startsWith(base) && !state.path.includes("..") && here !== state.path) { webFrames.send(id, "goto", {path: state.path}); return; }
       // `at`: a vezető nézetablakának tetején álló elem – eltérő tördelésnél is ugyanaz a rész látszik (web-bridge.js).
-      webFrames.send(id, "goto", {scroll: state.scroll, at: state.at});
+      webFrames.send(id, "goto", {scroll: state.scroll, at: state.at, glide: glide || undefined});
+    }
+    // A vezető / fogó jelzéseinek érkezése dobozonként: a simítás ideje a két utolsó jelzés távolsága (mint receiveScroll).
+    const navArrivals = new Map();
+    function navGlide(id) {
+      if (perfOptions.scrollLerp === false || document.hidden) return 0;
+      const now = performance.now(), gap = now - (navArrivals.get(id) ?? -Infinity);
+      navArrivals.set(id, now);
+      return gap > 3 * motionPace ? motionPace : Math.min(2 * motionPace, Math.max(16, gap));
     }
     const validAt = at => !!at && validSelector(at.selector) && Number.isFinite(at.offset) && Math.abs(at.offset) <= 100000;
     function receiveWebNav(frame) {
@@ -6884,7 +6923,7 @@ createApp({
       // Újraszinkronizálás: a követő ablaka újratöltődik (kezdőlap), betöltés után a vezető helyére áll (onState → applyWebNav).
       if (frame.resync === true) { if (webFrames.frames.has(id)) webFrames.reload(id, true); return; }
       if (follows) webLed.value = id; else peerLed.add(id);
-      applyWebNav(id);
+      applyWebNav(id, navGlide(id));
     }
     // A saját fogott élő doboz: a többieknek a pillanatnyi helye megy (utána minden görgetés, onNav), és az oldal a tetején
     // álló elemet is jelzi (anchor: eltérő tördelésnél is ugyanaz a rész látszik). A korábbi idegen helye már nem érvényes.
@@ -6900,7 +6939,7 @@ createApp({
       navHeld = id;
       if (!id) return;
       webNavs.delete(id); peerLed.delete(id);
-      webFrames.send(id, "anchor", {on: true});
+      webFrames.send(id, "anchor", {on: true, pace: motionPace});
       if (!presenting.value) sendHeldNav(id);
     });
     // A vezető művelete az oldalon (kattintás, mező értéke, billentyű): a követő ablakában ugyanazon az elemen lejátszva.
@@ -6912,7 +6951,7 @@ createApp({
     }
     // Az előadó oldalai jelzik a műveleteket (`lead`); előadás nélkül és a követőnél nem.
     const lastNavs = new Map();                     // doboz → az előadó utolsó elküldött állapota (újraszinkronizáláshoz)
-    watch(presenting, on => { for (const id of liveStates.keys()) webFrames.send(id, "lead", {on}); if (!on) lastNavs.clear(); });
+    watch(presenting, on => { for (const id of liveStates.keys()) webFrames.send(id, "lead", {on, pace: motionPace}); if (!on) lastNavs.clear(); });
     // Újraszinkronizálás (előadó): minden követő újratölti az élő oldalait, és az előadó helyére áll.
     function resyncWeb() {
       if (!presenting.value) return;
@@ -7765,7 +7804,8 @@ createApp({
           applyWebNav(id);
           restoreLocalView(id);
           if (plainWarm.has(id)) autoPlain(id); else autoSnapshot(id);
-          if (presenting.value) webFrames.send(id, "lead", {on: true});
+          if (presenting.value) webFrames.send(id, "lead", {on: true, pace: motionPace});
+          if (navHeld === id) webFrames.send(id, "anchor", {on: true, pace: motionPace});
           // Az interaktív ablak most töltődött be (kijelölő kattintás): a fókusz a betöltött oldalé legyen.
           if (liveActive.value === id) { focusLive(id); webFrames.send(id, "interactive", {on: true}); }
         }
