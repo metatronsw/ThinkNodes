@@ -17,15 +17,27 @@ export const glowKinds = {
   search: () => ({radii: [6]}),
 };
 
-export function glowId(kind, color, glow = 3) {
-  return ("glow-" + kind + "-" + (kind === "peer" ? glow + "-" : "") + color).replace(/[^\w-]/g, "_");
+export function glowId(kind, color, glow = 3, margin = 1) {
+  return ("glow-" + kind + "-" + (kind === "peer" ? glow + "-" : "") + color + (margin < 1 ? "-m" + Math.round(margin * 1000) : "")).replace(/[^\w-]/g, "_");
+}
+
+// A szűrőterület széle a befoglaló téglalap arányában (1 = 100% minden oldalon, a terület háromszoros). Nagy elemen ez
+// túl nagy: a Safari a megengedettnél nagyobb szűrőterületű elemet egyáltalán nem rajzolja ki (pl. 1234 × 947-es .web
+// doboz kijelölése). Ezért az elem méretéhez igazítva szűkebb: annyi, amennyi a glow kiterjedése, néhány lépcsőben
+// (lépcsőnként egy közös szűrő). `width`, `height`: a szűrt elem mérete (felhasználói egységben, a körvonal nélkül).
+const marginSteps = [1, .5, .25, .12, .06, .03, .015];
+export function glowMargin(kind, glow = 3, width, height) {
+  const side = Math.min(width, height);
+  if (!(side > 0)) return 1;
+  const need = (glowReach(kind, glow) + 4) / side;
+  return marginSteps.filter(step => step >= need).at(-1) ?? 1;
 }
 
 // A szűrő leírása {tag, attrs, children} fában; a szerkesztő Vue-csomópontot, a megtekintő DOM-ot épít belőle.
 // A szűrőterület a befoglaló téglalaphoz képest arányos: a kis csomópontnak (12 px) is maradjon hely a glow-nak.
 // Vízszintes vagy függőleges vonal téglalapja nulla vastag, ezért a vonalak a glow csoportba láthatatlan
 // helytartót kapnak (glowPadding), hogy a téglalap mindkét irányban elég nagy legyen.
-export function glowFilter(kind, color, glow = 3) {
+export function glowFilter(kind, color, glow = 3, margin = 1) {
   const {radii, brightness} = glowKinds[kind](glow);
   const children = [];
   let input = "SourceGraphic";
@@ -46,7 +58,8 @@ export function glowFilter(kind, color, glow = 3) {
       ]});
     input = step;
   });
-  return {tag: "filter", attrs: {id: glowId(kind, color, glow), x: "-100%", y: "-100%", width: "300%", height: "300%",
+  const edge = margin * 100;
+  return {tag: "filter", attrs: {id: glowId(kind, color, glow, margin), x: -edge + "%", y: -edge + "%", width: 100 + 2 * edge + "%", height: 100 + 2 * edge + "%",
     "color-interpolation-filters": "sRGB"}, children};
 }
 

@@ -24,7 +24,7 @@ import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
 import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=40";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=17";
-import {glowFilter, glowId, glowReach, glowVNode} from "./glow.js";
+import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
@@ -4197,13 +4197,15 @@ createApp({
     // Színenként egy szűrő; az első használat után kerül a vászon defs-ébe (renderelés közben nem írunk reaktív állapotot).
     const glowFilters = new Map();
     const glowDefinitions = shallowRef([]);
-    function glow(kind, color) {
+    // `box`: a szűrt elem mérete ({width, height}) – nagy elemen szűkebb szűrőterület (glow.js glowMargin; Safari).
+    function glow(kind, color, box) {
       const size = graphics.value.glow ?? 3;
       // 0: a téma nem kér fényudvart (pl. Minimalist) – szűrő sem készül.
       if (size <= 0) return undefined;
-      const id = glowId(kind, color, size);
+      const margin = box ? glowMargin(kind, size, box.width, box.height) : 1;
+      const id = glowId(kind, color, size, margin);
       if (!glowFilters.has(id)) {
-        glowFilters.set(id, glowFilter(kind, color, size));
+        glowFilters.set(id, glowFilter(kind, color, size, margin));
         queueMicrotask(() => { glowDefinitions.value = [...glowFilters.values()]; });
       }
       return "url(#" + id + ")";
@@ -7155,7 +7157,7 @@ createApp({
         const peerOwner = ui.peerColor ? {color: ui.peerColor} : null;
         if (!peerOwner && !snapTarget) return null;
         const color = peerOwner ? peerOwner.color : selectionTint();
-        return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", color, filter: glow("peer", color), fill: "none",
+        return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", color, filter: glow("peer", color, node), fill: "none",
           stroke: color, "stroke-width": 3, "pointer-events": "none"});
       }
       const strong = false;  // a Félkövér/Dőlt/Aláhúzott gombok megszűntek; a markdown formázás marad
@@ -7295,7 +7297,7 @@ createApp({
         // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
         // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
         ownSelected && !peerOwner && (junction || backgroundMode(node) === "free" || isImage(node) || themeFrameless())
-          ? h(outline, {"data-editor-only": "", ...dimensions, class: "selection-own", filter: glow("ownFrame", selectionTint()), fill: "none", stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
+          ? h(outline, {"data-editor-only": "", ...dimensions, class: "selection-own", filter: glow("ownFrame", selectionTint(), node), fill: "none", stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
         ui.candidate ? h(outline, {"data-editor-only": "", ...dimensions, class: "search-candidate", "stroke-width": 3}) : null,
         ...animateBox(isBox(node) ? node.animation : undefined, [
           terminal() && ownSelected && node.elevated ? null : elevationShadow(drawn),
@@ -8143,13 +8145,13 @@ createApp({
             "stroke-width": width * 3, "stroke-opacity": themed.halo, "stroke-linejoin": "round", "pointer-events": "none", "aria-hidden": "true"}),
           themeFrameless() ? null : h(tag, {...geometry, key: "sel-edge", "data-editor-only": "", class: "node-frame web-select-edge", fill: "none", stroke,
             "stroke-width": width, "pointer-events": "none"}),
-          themeFrameless() ? h(outline, {...dimensions, key: "sel-own", "data-editor-only": "", class: "selection-own", filter: glow("ownFrame", selectionTint()), fill: "none",
+          themeFrameless() ? h(outline, {...dimensions, key: "sel-own", "data-editor-only": "", class: "selection-own", filter: glow("ownFrame", selectionTint(), node), fill: "none",
             stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
         ];
       }
       if (!peerColor) return [];
       const [outline, dimensions] = selectionOutline(node.shape, node.width, node.height);
-      return [h(outline, {...dimensions, key: "sel-peer", "data-editor-only": "", class: "selection-glow", color: peerColor, filter: glow("peer", peerColor), fill: "none",
+      return [h(outline, {...dimensions, key: "sel-peer", "data-editor-only": "", class: "selection-glow", color: peerColor, filter: glow("peer", peerColor, node), fill: "none",
         stroke: peerColor, "stroke-width": 3, "pointer-events": "none"})];
     }
     const LiveFrame = {
