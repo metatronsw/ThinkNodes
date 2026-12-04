@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-04 – Közös vonalhúzás
+
+- **Látszik a húzott vonal:** amíg valaki vonalat húz (új vonalat vagy egy vonal végét helyezi át, bármely dobozok között), a többi szerkesztő a húzó színével látja; elengedéskor vagy megszakításkor eltűnik.
+- **Élő .web dobozon belül:** az oldal elemére kötött vonal a többieknél is az elemnél áll (eddig a doboz szélére esett), húzás közben is.
+
 ## 2026-12-04 – Simított távoli görgetés
 
 - **Simított görgetés:** aki egy dobozt fog (vagy előadáskor az előadó) görget, a többieknél a tartalom egyenletesen halad, nem ugrál – szövegfájl, CSV, táblázat, passzív és élő .web dobozon. Kikapcsolható: `tnPerf.scrollLerp: false`.

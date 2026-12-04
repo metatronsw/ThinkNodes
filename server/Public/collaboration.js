@@ -82,7 +82,7 @@ export function rebaseWorksheet(base, local, remote) {
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, rate = 100} = {}) {
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, rate = 100} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -146,9 +146,10 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       else if (frame.webAct) onWeb?.(frame);   // az előadó művelete az élő oldalon (kattintás, mező, billentyű)
       else if (frame.webRendering) onWeb?.(frame);   // egy .web doboz képe készül (élőből passzívba váltás)
       else if (frame.scroll) onScroll?.(frame);
+      else if (frame.wire) onWire?.(frame);   // más szerkesztő éppen húzott vonala
       else onMotion(frame); };
     opened.onclose = () => {
-      if (socket === opened) { socket = null; onMotion(null); onCursor?.(null); onCells?.(null); onLaser?.(null); onChat?.(null); }
+      if (socket === opened) { socket = null; onMotion(null); onCursor?.(null); onCells?.(null); onLaser?.(null); onChat?.(null); onWire?.(null); }
     };
   }
   // Cellakijelölés a fogott táblázatban (csak a kijelölés; a gépelt szöveg nem megy át). `range`: null = nincs.
@@ -177,6 +178,26 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       scrollSent = performance.now();
       if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
     }, Math.max(0, scrollSent + rate - performance.now()));
+  }
+  // Éppen húzott vonal (új vonal vagy áthelyezett vonalvég) a többieknek: a két vég ({node, anchor, at} vagy {point}),
+  // a mozgás ütemében (`rate`) csak az utolsó; `null`: a húzás véget ért (azonnal megy).
+  let wireFrame = null, wireTimer = null, wireSent = -Infinity;
+  function wire(ends) {
+    if (!ends) {
+      if (wireTimer != null) { clearTimeout(wireTimer); wireTimer = null; }
+      wireFrame = null; wireSent = -Infinity;
+      if (socket?.readyState === 1) socket.send(JSON.stringify({wire: false}));
+      return;
+    }
+    wireFrame = {wire: true, ...ends};
+    if (wireTimer != null) return;
+    wireTimer = setTimeout(() => {
+      wireTimer = null;
+      const frame = wireFrame;
+      wireFrame = null;
+      wireSent = performance.now();
+      if (frame && socket?.readyState === 1) socket.send(JSON.stringify(frame));
+    }, Math.max(0, wireSent + rate - performance.now()));
   }
   // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése
   // (`{webNav: doboz, path, scroll}`). Átmeneti üzenet, a szerver ellenőrzi és továbbítja.
@@ -286,7 +307,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   }
   // A szerver újraindulása után (a munkamenet memóriában volt) új CSRF-token jár; a kapcsolat ezt veszi át, újratöltés nélkül.
   const setToken = token => { headers["X-CSRF-Token"] = token; };
-  return {client, start, stop, cursor, cells, scroll, web, laser, present, setToken,
+  return {client, start, stop, cursor, cells, scroll, wire, web, laser, present, setToken,
     presentStart: mode => request("present", {mode}), presentStop: () => request("unpresent", {}),
     // Előadás: lapváltás az előadótól (a szerver a többiek WebSocketjén küldi tovább; a követők a címre lépnek).
     presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),

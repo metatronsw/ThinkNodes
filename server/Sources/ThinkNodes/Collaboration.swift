@@ -674,6 +674,19 @@ final class Collaboration: @unchecked Sendable {
                 }
                 return
             }
+            // Éppen húzott vonal (új vonal vagy áthelyezett vonalvég): a két vég a küldő színével megy a többieknek, akik
+            // ideiglenesen kirajzolják. `wire: false`: a húzás véget ért. Csak szerkesztőtől; átmeneti, nem tárolódik.
+            if let frame = try? JSONDecoder().decode(WireFrame.self, from: Data(text.utf8)) {
+                guard frame.isValid, let message = frame.relay() else { return }
+                self?.lock.withLock {
+                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                          !sender.viewing, sender.seen.duration(to: .now) < .seconds(45) else { return }
+                    let relayed = message(sender.cursorID, sender.color)
+                    if frame.wire { self?.rooms[path.url]?.peers[client]?.active = .now }
+                    for (id, other) in room.peers where id != client { other.socket?.send(relayed) }
+                }
+                return
+            }
             // Előadás kerete: csak az előadótól; eltárolódik (a később belépők is megkapják) és megy a többieknek.
             struct Present: Decodable { let present: Bool; let rect: [Double] }
             if let frame = try? JSONDecoder().decode(Present.self, from: Data(text.utf8)) {
@@ -1004,6 +1017,42 @@ struct MessageBudget {
         guard tokens >= 1 else { return false }
         tokens -= 1
         return true
+    }
+}
+
+/// Éppen húzott vonal a közös szerkesztésben: `{"wire": true, "from": vég, "to": vég}` vagy `{"wire": false}`. Egy vég:
+/// doboz (`node`; a dobozon belüli elem választója `anchor`; a hely az elem / doboz téglalapján belül `at`) vagy szabad
+/// pont (`point`: [x, y]). `edge`: meglévő vonal végének áthelyezésekor a vonal azonosítója (a fogadó annak alakjával
+/// rajzol). A továbbított üzenet a küldő kurzorazonosítóját és színét kapja.
+struct WireFrame: Decodable, Equatable {
+    struct End: Codable, Equatable { let node: String?; let anchor: String?; let at: [Double]?; let point: [Double]? }
+    let wire: Bool
+    let from: End?
+    let to: End?
+    let edge: String?
+
+    var isValid: Bool {
+        guard wire else { return true }
+        guard let from, let to, edge.map(validSlug) != false else { return false }
+        return [from, to].allSatisfy { end in
+            if let node = end.node {
+                return validSlug(node) && end.point == nil
+                    && end.anchor.map({ !$0.isEmpty && $0.utf8.count <= 256 && !$0.unicodeScalars.contains { $0.value < 32 || $0.value == 127 } }) != false
+                    && end.at.map({ $0.count == 2 && $0.allSatisfy { $0.isFinite && (0...1).contains($0) } }) != false
+            }
+            return end.anchor == nil && end.at == nil
+                && end.point.map({ $0.count == 2 && $0.allSatisfy { $0.isFinite && abs($0) <= 100_000 } }) == true
+        }
+    }
+
+    /// A továbbítandó üzenet a küldő azonosítójával és színével (a szerver újrakódolja: ismeretlen mező nem megy tovább).
+    func relay() -> ((String, String) -> String)? {
+        struct Relay: Encodable { let wire: String; let color: String; let from: End?; let to: End?; let edge: String?; let end: Bool? }
+        return { id, color in
+            let relay = wire ? Relay(wire: id, color: color, from: from, to: to, edge: edge, end: nil)
+                             : Relay(wire: id, color: color, from: nil, to: nil, edge: nil, end: true)
+            return (try? JSONEncoder().encode(relay)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        }
     }
 }
 

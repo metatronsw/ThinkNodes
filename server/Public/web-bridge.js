@@ -102,7 +102,9 @@
     lastRects = key;
     send("rects", body);
   }
-  const schedule = () => { if (!scheduled && watched.length) { scheduled = true; requestAnimationFrame(report); } };
+  // A híd saját képkockája (nativeFrame): felfüggesztett oldalon is mér – a lap rAF-jét a felfüggesztés visszatartja, és
+  // akkor a többi szerkesztőnél a dobozon belülre kötött vonal a doboz szélére esne, görgetéskor sem követné az elemet.
+  const schedule = () => { if (!scheduled && watched.length) { scheduled = true; nativeFrame(report); } };
   function watch(selectors) {
     watched = selectors;
     lastRects = "";

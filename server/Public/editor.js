@@ -18,7 +18,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=2";
+import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=3";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
 import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=40";
@@ -1271,6 +1271,35 @@ createApp({
     // annyi idő alatt, amennyi a két utolsó üzenet között eltelt (a küldés ütemében, `motionPace`; a késés egy ütemnyi).
     // Képkocka-ciklus csak úton lévő görgetés alatt (PERF.md 1.); képkockánként csak natív görgetés (nem rétegez újra).
     // Azonnal: rejtett lap, `tnPerf.scrollLerp: false`, két képernyőnyinél nagyobb ugrás.
+    // Más szerkesztő éppen húzott vonala (új vonal vagy áthelyezett vonalvég): kurzorazonosító → {color, edge}. A végek
+    // horgonyai (élő .web elem) a fogadónál is mérve (anchorSelectors), így a vonal a dobozon belül, az elemnél látszik.
+    // A húzás végén (`end`), a kapcsolat bontásakor vagy hosszú csend után eltűnik.
+    const peerWires = shallowRef(new Map());
+    const peerWireTimers = new Map();
+    function receiveWire(frame) {
+      if (!frame) {
+        for (const timer of peerWireTimers.values()) clearTimeout(timer);
+        peerWireTimers.clear();
+        if (peerWires.value.size) peerWires.value = new Map();
+        return;
+      }
+      const next = new Map(peerWires.value);
+      clearTimeout(peerWireTimers.get(frame.wire));
+      peerWireTimers.delete(frame.wire);
+      if (frame.end || !frame.from || !frame.to) next.delete(frame.wire);
+      else {
+        const end = sent => sent.node ? {node: sent.node, ...(sent.anchor ? {anchor: sent.anchor} : {}), ...(sent.at ? {at: sent.at} : {})}
+          : {point: {x: sent.point[0], y: sent.point[1]}};
+        const base = frame.edge && edgeMap.value.get(frame.edge);
+        const edge = base ? {...base} : {target: {point: {x: 0, y: 0}}, type: "straight", appearance: "plain", endArrow: true};
+        setEndpoint(edge, "source", end(frame.from));
+        setEndpoint(edge, "target", end(frame.to));
+        next.set(frame.wire, {color: frame.color, edge});
+        peerWireTimers.set(frame.wire, setTimeout(() => receiveWire({wire: frame.wire, end: true}), 20000));
+      }
+      peerWires.value = next;
+    }
+
     const scrollGlides = new Map();                 // doboz → {fromX, fromY, toX, toY, start, duration, last, done}
     let scrollStep = null;
     function receiveScroll(frame) {
@@ -2062,7 +2091,38 @@ createApp({
       if (gesture.value) finishPointer({pointerId: gesture.value.pointer}, true);
       if (inspector.value?.kind === "node") inspectNothing();
       problem.value = error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+
+    // Az éppen húzott vonal a többieknek (új vonal, vonalvég áthelyezése; bármely dobozok között): a két vég – doboz, a
+    // dobozon belüli horgony (élő .web elem) és hely, vagy szabad pont –, a küldés ütemében (`rate`). Változatlan végeknél
+    // nincs üzenet; a húzás végén (elengedés, megszakítás) `wire: false`. Az üzenet a szerver 512 bájtos korlátja alatt
+    // marad: túl hosszú horgonyválasztónál a horgony nélkül (a dobozra kötve) megy.
+    if (!readOnly) {
+      const sentEnd = end => end?.node ? {node: end.node, ...(end.anchor ? {anchor: end.anchor} : {}),
+        ...(end.at ? {at: end.at.map(value => Math.round(value * 1000) / 1000)} : {})}
+        : end?.point ? {point: [Math.round(end.point.x * 10) / 10, Math.round(end.point.y * 10) / 10]} : null;
+      const sharedWire = computed(() => {
+        const drag = gesture.value;
+        let edge = preview.value?.edge, edgeID = reconnect.value?.edgeID;
+        if (drag?.type === "endpoint" && drag.moved && drag.endPosition) {
+          const original = edgeMap.value.get(drag.edgeID);
+          if (!original) return "";
+          edge = {...original};
+          setEndpoint(edge, drag.end, preview.value?.attachment ?? {point: drag.endPosition});
+          edgeID = original.id;
+        }
+        if (!edge) return "";
+        const from = sentEnd(edgeEndpoint(edge, "source")), to = sentEnd(edgeEndpoint(edge, "target"));
+        if (!from || !to) return "";
+        let frame = {from, to, ...(edgeID ? {edge: edgeID} : {})};
+        if (JSON.stringify(frame).length > 460) {
+          for (const end of [from, to]) { delete end.anchor; delete end.at; }
+          frame = {from, to, ...(edgeID ? {edge: edgeID} : {})};
+        }
+        return JSON.stringify(frame);
+      });
+      watch(sharedWire, text => live.wire(text ? JSON.parse(text) : null));
+    }
 
     // A szerver frissítés miatt leáll: a mentetlen változás (és a gépelt szövegfájl) a szokásos késleltetés nélkül, azonnal
     // megy; a kapcsolat ezután jelzi a szervernek, hogy végzett, és az újraindulásig nem szerkeszt (offline).
@@ -8048,6 +8108,7 @@ createApp({
         const by = new Map();
         const add = (node, anchor) => { if (node && anchor) (by.get(node) ?? by.set(node, new Set()).get(node)).add(anchor); };
         for (const edge of sceneEdges.value) { add(edge.source, edge.sourceAnchor); add(edge.target.node, edge.target.anchor); }
+        for (const {edge} of peerWires.value.values()) { add(edge.source, edge.sourceAnchor); add(edge.target.node, edge.target.anchor); }
         return by;
       });
       watchEffect(() => {
@@ -8489,6 +8550,16 @@ createApp({
         tally("view");
         const cable = preview.value?.edge;
         const shown = cable ? wireDrawing({...cable, color: "#4168e9"}, wireGeometry(cable)) : null;
+        // Más szerkesztők éppen húzott vonalai a színükkel (csak ha a végük dobozai itt is megvannak).
+        const known = id => !id || nodeMap.value.has(id);
+        const peers = [...peerWires.value].filter(([, {edge}]) => known(edge.source) && known(edge.target.node)
+          && (edge.source || edge.sourcePoint) && (edge.target.node || edge.target.point))
+          .map(([id, {color, edge}]) => [id, wireDrawing({...edge, color}, wireGeometry(edge))]);
+        const cableDrawing = (key, drawn) => h("g", {key, "pointer-events": "none", fill: "none"}, [
+          h("path", {...drawn.stroke, stroke: "#ffffff", "stroke-opacity": .85, "stroke-dasharray": undefined,
+            "stroke-width": (Number(drawn.stroke["stroke-width"]) || 2) + 3, "vector-effect": "non-scaling-stroke"}),
+          h("path", drawn.stroke),
+          renderArrow(drawn.ends.source, drawn.paint.color), renderArrow(drawn.ends.target, drawn.paint.color)]);
         return [
           worldSvg("origin", "mark-layer", [h("path", {"data-editor-only": "", "pointer-events": "none", stroke: "#aab9cf", "stroke-width": 1,
             fill: "none", d: "M -8 0 H 8 M 0 -8 V 8"})]),
@@ -8498,11 +8569,8 @@ createApp({
             pickHighlight(),
             preview.value?.junction ? h("circle", {"data-editor-only": "", cx: preview.value.junction.x, cy: preview.value.junction.y,
               r: 9 / zoomScale.value, stroke: "#078469", fill: "#b9f3e1", "stroke-width": 2 / zoomScale.value, "pointer-events": "none"}) : null,
-            shown ? h("g", {"pointer-events": "none", fill: "none"}, [
-              h("path", {...shown.stroke, stroke: "#ffffff", "stroke-opacity": .85, "stroke-dasharray": undefined,
-                "stroke-width": (Number(shown.stroke["stroke-width"]) || 2) + 3, "vector-effect": "non-scaling-stroke"}),
-              h("path", shown.stroke),
-              renderArrow(shown.ends.source, shown.paint.color), renderArrow(shown.ends.target, shown.paint.color)]) : null,
+            ...peers.map(([id, drawn]) => cableDrawing("peer-wire/" + id, drawn)),
+            shown ? cableDrawing("cable", shown) : null,
             !overlayCanvas && gesture.value?.type === "rectangle" ? h("rect", {class: "marquee", ...rectangle(gesture.value.initial,gesture.value.point),
               "stroke-dasharray": rectangleTouches(gesture.value) ? "6 4" : undefined,
               fill: "#4168e922", stroke: "#4168e9", "vector-effect": "non-scaling-stroke", "pointer-events": "none"}) : null,

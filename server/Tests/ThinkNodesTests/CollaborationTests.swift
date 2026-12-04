@@ -538,3 +538,24 @@ import VaporTesting
     #expect(try store.load(path, user: anna).nodes[0].position.x == 40)
     #expect(Collaboration(store: store).instance != fresh.instance)
 }
+
+/// Éppen húzott vonal (WireFrame): alak, továbbítás a küldő azonosítójával és színével.
+@Test func wireFramesAreValidatedAndRelayed() throws {
+    func frame(_ text: String) -> WireFrame? { try? JSONDecoder().decode(WireFrame.self, from: Data(text.utf8)) }
+    let drawn = try #require(frame(#"{"wire":true,"from":{"node":"a1"},"to":{"point":[10.5,-20]}}"#))
+    #expect(drawn.isValid)
+    let relay = try #require(drawn.relay())
+    let relayed = relay("c1", "#ff0000")
+    #expect(relayed.contains(#""wire":"c1""#) && relayed.contains("#ff0000") && relayed.contains("10.5"))
+    #expect(frame(##"{"wire":true,"from":{"node":"w","anchor":"#cim","at":[0.5,0.5]},"to":{"node":"b"}}"##)?.isValid == true)
+    #expect(frame(#"{"wire":true,"from":{"node":"a1"}}"#)?.isValid == false, "a másik vég hiányzik")
+    #expect(frame(#"{"wire":true,"edge":"e-1","from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == true)
+    #expect(frame(#"{"wire":true,"edge":"E 1","from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == false)
+    #expect(frame(#"{"wire":true,"from":{"point":[0,1]},"to":{"point":[0,200000]}}"#)?.isValid == false)
+    #expect(frame(#"{"wire":true,"from":{"node":"a1","at":[2,0]},"to":{"point":[0,0]}}"#)?.isValid == false)
+    #expect(frame(##"{"wire":true,"from":{"point":[0,0],"anchor":"#x"},"to":{"point":[0,0]}}"##)?.isValid == false)
+    let ended = try #require(frame(#"{"wire":false}"#))
+    let endRelay = try #require(ended.relay())
+    #expect(ended.isValid)
+    #expect(endRelay("c1", "#000").contains(#""end":true"#))
+}
