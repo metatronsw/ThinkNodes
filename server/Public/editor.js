@@ -3083,8 +3083,9 @@ createApp({
       const node = normalizePreview({...makeNode(position, properties.type), ...properties});
       board.value.nodes.push(node);
       modified();
-      // .web doboz: nem nyílik meg a megjegyzés szerkesztése (a beemelés után nem kell rögtön írni); kijelölve marad.
-      openProperties("node", node.id, node.link?.kind === "web" ? false : isBox(node) ? "text" : true);
+      // Csak sima doboznál nyílik meg rögtön a szöveg írása; tartalmas doboznál (fájl, táblázat, grafikon, .web, link
+      // előnézete) a megjegyzés nem nyílik meg szerkesztésre, a doboz kijelölve marad.
+      openProperties("node", node.id, node.type === "box" ? "text" : false);
     }
 
     function selectedBox() {
@@ -3810,8 +3811,9 @@ createApp({
       else board.value.edges.push(...edges);
       if (!attachments) dropParent(root);
       modified();
-      // Új csomópont (vonalból húzva): kijelölve, a felirata nem nyílik meg írásra; új dobozon a szöveg rögtön írható.
-      if (!attachments) openProperties("node", root.id, !isJunction(root));
+      // Új csomópont (vonalból húzva) és tartalmas doboz: kijelölve, a felirata / megjegyzése nem nyílik meg írásra; új
+      // sima dobozon a szöveg rögtön írható.
+      if (!attachments) openProperties("node", root.id, root.type === "box");
     }
 
     function pressNode(event, node) {
@@ -6107,7 +6109,7 @@ createApp({
       board.value.nodes.push(node);
       board.value.edges.push({id: id(), source: table.id, target: {node: node.id}, type: "straight", appearance: "plain"});
       modified();
-      openProperties("node", node.id, true);
+      openProperties("node", node.id);
     }
 
     function editOverlay(item, x, y, width, height) {

@@ -1413,8 +1413,8 @@ await step("Fájlfeltöltés", async () => {
   titleActions.length = 0;
   await picker.props.onChange({target: {files: [documentFile, archive], value: archive.name}});
   await save();
-  // Az új fájldoboz megjegyzése a vásznon szerkeszthető (a fájlnév mezője a panellel megszűnt).
-  assert.deepEqual(titleActions.slice(-2), ["focus", ""]);
+  // Tartalmas (fájl-) doboz létrehozásakor a megjegyzés nem nyílik meg magától szerkesztésre (csak sima doboznál).
+  assert.deepEqual(titleActions, [], "a fájldoboz megjegyzése nem nyílik meg magától");
   assert.deepEqual(attachmentUploads, [
     {url: "/api/attachment/test?name=" + encodeURIComponent(documentFile.name), file: documentFile},
     {url: "/api/attachment/test?name=anyag.zip", file: archive},
@@ -1453,7 +1453,10 @@ await step("Fájlfeltöltés", async () => {
   titleActions.length = 0;
   await picker.props.onChange({target: {files: [image], value: image.name}});
   await tick();
-  // A kép felirata a vásznon szerkeszthető; a gyors eszközökben a link hozzáadása is ott van.
+  // A kép felirata nem nyílik meg magától; a gyors eszközök „Megjegyzés szerkesztése” gombjával a vásznon szerkeszthető.
+  assert.deepEqual(titleActions, [], "a kép megjegyzése nem nyílik meg magától");
+  await properties(sheet.nodes.at(-1).id);
+  await press("Megjegyzés szerkesztése"); await tick();
   assert.deepEqual(titleActions, ["focus", ""]);
   typeInline("Képcím");
   await save();

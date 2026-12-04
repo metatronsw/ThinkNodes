@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-05 – Tartalmas doboz létrehozása
+
+- **Nem nyílik meg a megjegyzés:** új fájl-, táblázat-, grafikon-, link- vagy .web doboz létrehozásakor (feltöltés, beillesztés, húzás) a megjegyzés nem kerül magától szerkesztésre, a doboz kijelölve marad; csak új sima dobozon írható rögtön a szöveg. A megjegyzés a gyors eszközök „Megjegyzés szerkesztése” gombjával nyitható.
+
 ## 2026-12-05 – Vonalhúzás egyezően minden felhasználónál; görgethető dobozba kötött vonal
 
 - **Vonalvég áthelyezése:** a többieknél maga a vonal mozog (nem egy másolat); új vonalnál mindenki ugyanazt az előnézetet látja. A szabad vég simítva halad (a mozgás központi ütemével, `--rate`); kikapcsolható: `tnPerf.wireLerp: false`. Elengedés után nem marad ott a régi vonal.
