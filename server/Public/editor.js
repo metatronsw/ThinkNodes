@@ -11,6 +11,7 @@ import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js?v=5";
 import {sharedLaser} from "./laser.js?v=5";
 import {csvFromReader, csvToReader} from "./csv-scroll.js";
+import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=5";
 import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=3";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=4";
@@ -1391,12 +1392,16 @@ createApp({
       return null;
     }
 
+    // A görgethető elem függőleges helyzete a közös egységben (CSV: a táblázatnézet sorai, csv-scroll.js; szövegfájl,
+    // kód: a forrássorok, text-scroll.js – böngészőnként eltérő sormagasság mellett is ugyanarra a sorra), és vissza.
+    const sharedY = (note, y) => csvFromReader(note, textFromReader(note, y));
+    const readerY = (note, y) => textToReader(note, csvToReader(note, y));
     const scrollGlides = new Map();                 // doboz → {fromX, fromY, toX, toY, start, duration, last, done}
     let scrollStep = null;
     function receiveScroll(frame) {
       const id = frame.node, note = fileNote(id);
       if (!note || held.value === id) return;
-      const toX = frame.x, toY = csvToReader(note, frame.y), now = performance.now(), known = scrollGlides.get(id);
+      const toX = frame.x, toY = readerY(note, frame.y), now = performance.now(), known = scrollGlides.get(id);
       if (perfOptions.scrollLerp === false || document.hidden || typeof requestAnimationFrame !== "function"
         || Math.abs(toY - note.scrollTop) > 2 * note.clientHeight || Math.abs(toX - note.scrollLeft) > 2 * note.clientWidth) {
         scrollGlides.delete(id);
@@ -1426,7 +1431,7 @@ createApp({
     const scrollSaves = new Map();
     function shareScroll(node, element) {
       if (held.value !== node.id || selected.value?.id !== node.id) return;
-      const x = Math.round(element.scrollLeft), y = csvFromReader(element, Math.round(element.scrollTop));
+      const x = Math.round(element.scrollLeft), y = Math.round(sharedY(element, element.scrollTop));
       live.scroll(node.id, x, y);
       clearTimeout(scrollSaves.get(node.id));
       scrollSaves.set(node.id, setTimeout(() => {
@@ -1449,7 +1454,7 @@ createApp({
       if (element.__scrollKey === key) return;
       if (!mounted && held.value === node.id) { element.__scrollKey = key; return; }
       if (element.querySelector("[data-table-editor]")) return;
-      const top = csvToReader(element, y);
+      const top = readerY(element, y);
       element.scrollLeft = x;
       element.scrollTop = top;
       if (Math.abs(element.scrollLeft - x) <= 1 && Math.abs(element.scrollTop - top) <= 1) element.__scrollKey = key;
@@ -6787,7 +6792,7 @@ createApp({
         content = h("div", {class: "node-note", style: {fontSize: (node.fontSize ?? 13) + "px"},
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
           onScroll: e => { trackScroll(node, e.currentTarget); shareScroll(node, e.currentTarget); },
-          onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); trackScroll(node, el); }, onVnodeUpdated: ({el}) => { attachScrollbars(el); applyScroll(node, el); }, onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)},
+          onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); trackScroll(node, el); measureNote(node, el); }, onVnodeUpdated: ({el}) => { attachScrollbars(el); applyScroll(node, el); measureNote(node, el); }, onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)},
           [renderFileText(node)]);
       } else {
         const ext = (file.filename ?? file.asset).split(".").pop().toUpperCase();
@@ -7185,9 +7190,11 @@ createApp({
     const plainInfo = reactive(new Map());         // doboz → {version, width, height, anchors}
     const plainScroll = reactive(new Map());       // doboz → a kép görgetése (a doboz egységében)
     // Görgethető tartalmú doboz (szövegfájl, kód, Markdown, CSV, táblázat, passzív .web): a belülre (Ctrl) kötött vég a
-    // tartalom helyéhez kötődik – horgonya `@x,y`: a hely a doboz bal felső sarkától, a görgetéssel együtt (a doboz
-    // egységében) –, így követi a görgetést; a dobozból kigörgetett helyű vonal a doboz mögé kerül (sunkEdges).
-    // Rendering.swift contentAnchorRatios a párja (a mentett görgetéssel).
+    // tartalom helyéhez kötődik – horgonya `@x,y`: a hely a görgethető elem tartalmában (a bal felső sarkától, a
+    // görgetéssel együtt); a függőleges a közös egységben (sharedY: szövegnél a forrássorok, CSV-nél a sorok szerint),
+    // így más böngészőben, más sormagasság mellett is ugyanarra a sorra mutat. Követi a görgetést; a görgető látható
+    // részéből kifutó helyű vonal a doboz mögé kerül (sunkEdges). Rendering.swift contentAnchorRatios a párja (a mentett
+    // görgetéssel, a görgető elem eltolása nélkül – közelítés).
     const contentAnchor = anchor => typeof anchor === "string" && anchor.startsWith("@");
     const scrollsContent = node => !!node && (plainWebNode(node) || (isTextFile(node) && !!node.file && !fittedTable(node)));
     const boxScroll = reactive(new Map());         // doboz → {x, y}: a görgethető elem itt látott görgetése
@@ -7199,15 +7206,41 @@ createApp({
       if (plainWebNode(node)) return {x: plainLeft.get(node.id) ?? node.scroll?.x ?? 0, y: plainScroll.get(node.id) ?? node.scroll?.y ?? 0};
       return boxScroll.get(node.id) ?? {x: node.scroll?.x ?? 0, y: node.scroll?.y ?? 0};
     }
+    // A görgethető elem helye a dobozon belül (a doboz egységében) és látható mérete: a szövegdoboz elemének
+    // megjelenésekor / frissülésekor mérve (a fájlnév, keret és témák miatt böngészőnként eltérhet).
+    const noteMetrics = reactive(new Map());       // doboz → {dx, dy, width, height}
+    function measureNote(node, element) {
+      const box = drawnNode(node.id);
+      if (!box || !element.isConnected) return;
+      const rect = element.getBoundingClientRect(), scale = rect.height / (element.offsetHeight || rect.height) || 1;
+      const origin = world({clientX: rect.left + element.clientLeft * scale, clientY: rect.top + element.clientTop * scale});
+      const round = value => Math.round(value * 10) / 10;
+      const next = {dx: round(origin.x - (box.position.x - box.width / 2)), dy: round(origin.y - (box.position.y - box.height / 2)),
+        width: element.clientWidth, height: element.clientHeight};
+      if (![next.dx, next.dy].every(Number.isFinite)) return;
+      const known = noteMetrics.get(node.id);
+      if (!known || Object.keys(next).some(key => known[key] !== next[key])) noteMetrics.set(node.id, next);
+    }
     function contentRect(node, anchor) {
       const [x, y] = anchor.slice(1).split(",").map(Number);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-      const scroll = contentScroll(node);
-      return {x: node.position.x - node.width / 2 + x - scroll.x, y: node.position.y - node.height / 2 + y - scroll.y, width: 0, height: 0};
+      const scroll = contentScroll(node), metrics = plainWebNode(node) ? null : noteMetrics.get(node.id), note = metrics && fileNote(node.id);
+      const boxLeft = node.position.x - node.width / 2, boxTop = node.position.y - node.height / 2;
+      const left = boxLeft + (metrics?.dx ?? 0), top = boxTop + (metrics?.dy ?? 0);
+      let px = left + x - scroll.x, py = top + (note ? readerY(note, y) : y) - scroll.y;
+      // A görgető látható részén kívül eső hely: a dobozon kívülre kerül (a vonal a doboz mögé, sunkEdges).
+      if (metrics) {
+        if (py < top) py = boxTop - 1; else if (py > top + metrics.height) py = boxTop + node.height + 1;
+        if (px < left) px = boxLeft - 1; else if (px > left + metrics.width) px = boxLeft + node.width + 1;
+      }
+      return {x: px, y: py, width: 0, height: 0};
     }
     function contentAnchorAt(nodeID, point) {
       const node = drawnNode(nodeID), scroll = contentScroll(node), round = value => Math.round(value * 10) / 10;
-      return "@" + round(point.x - (node.position.x - node.width / 2) + scroll.x) + "," + round(point.y - (node.position.y - node.height / 2) + scroll.y);
+      const metrics = plainWebNode(node) ? null : noteMetrics.get(nodeID), note = metrics && fileNote(nodeID);
+      const x = point.x - (node.position.x - node.width / 2) - (metrics?.dx ?? 0) + scroll.x;
+      const y = point.y - (node.position.y - node.height / 2) - (metrics?.dy ?? 0) + scroll.y;
+      return "@" + round(x) + "," + round(note ? sharedY(note, y) : y);
     }
     const plainLeft = reactive(new Map());         // doboz → a kép vízszintes görgetése (széles oldal)
     const plainWide = reactive(new Map());         // doboz → a kép megjelenített szélessége (a görgetősáv nélkül)
@@ -8619,6 +8652,10 @@ createApp({
         picked: () => livePicked.value,
         // Más szerkesztők éppen húzott vonalai (a próbákhoz).
         peerWires: () => [...peerWires.value].map(([id, wire]) => ({id, edgeID: wire.edgeID, splitID: wire.splitID ?? null, from: wire.shownFrom, to: wire.shownTo, ending: !!wire.ending})),
+        // Szövegdoboz görgetőjének mérései (a próbákhoz): elhelyezés, görgetés, közös egység.
+        anchorAt: (id, anchor) => { const node = drawnNode(id), rect = node && anchorRect(node, anchor); return rect ? {rect: {...rect}, box: {x: node.position.x - node.width / 2, y: node.position.y - node.height / 2, w: node.width, h: node.height}} : null; },
+        noteInfo: (id, y) => { const note = fileNote(id); return {metrics: noteMetrics.get(id) ?? null, scroll: boxScroll.get(id) ?? null, held: held.value,
+          top: note?.scrollTop ?? null, shared: note ? sharedY(note, note.scrollTop) : null, reader: note && y != null ? readerY(note, y) : null}; },
         edgeUi: id => { const {edge, ...flags} = edgeUiOf(id); return {...flags, peerDragged: peerDraggedEdges.value.has(id)}; },
         cable: () => preview.value?.edge ? {target: {...preview.value.edge.target}, alt: alt.value, active: liveActive.value, picking: pickingNode} : null,
         edges: () => sceneEdges.value.map(edge => ({id: edge.id, source: edge.source, sourceAnchor: edge.sourceAnchor, target: {...edge.target}, d: wireGeometry(edge).d})),

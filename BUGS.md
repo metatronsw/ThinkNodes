@@ -5,7 +5,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
-- Görgethető dobozba kötött vonalvég (`@x,y`): a hely képpontban tárolódik, ezért a doboz átméretezésekor újratördelődő szöveg (szövegfájl, Markdown) alatt elcsúszhat; CSV-nél az olvasó nézet és a táblázatnézet sormagassága eltér, ott a két nézet közt kissé más sorra mutathat. Sor / cella szerinti horgony lenne a pontos megoldás.
+- Görgethető dobozba kötött vonalvég (`@x,y`): szöveg- és kódfájlnál és CSV-nél a függőleges hely forrássorokhoz kötött (böngészőtől független), de egy hosszú, tördelt soron belül arányos, így a doboz átméretezése után a soron belül kissé elcsúszhat; Markdown, táblázat és passzív .web képpontban tárol. A szerver rajzolója (export, előnézet) a közös egységet csak közelítőleg képpontnak veszi. CSV-nél az olvasó nézet és a táblázatnézet sormagassága eltér.
 
 ### .web doboz (2026-12-04)
 + Két géppel, Chrome és Safari: a .web doboz kijelölése (saját és a másiké) élő és passzív dobozon, LiquidGlass és keret nélküli témában is olyan-e, mint a sima dobozé; a „Rendering…” a másik gépen; élő dobozon a fogó görgetése / aloldala a másik gépen (géppel: Chrome–Chrome és Chrome→Safari rendben).
