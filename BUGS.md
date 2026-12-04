@@ -5,6 +5,8 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+- Görgethető dobozba kötött vonalvég (`@x,y`): a hely képpontban tárolódik, ezért a doboz átméretezésekor újratördelődő szöveg (szövegfájl, Markdown) alatt elcsúszhat; CSV-nél az olvasó nézet és a táblázatnézet sormagassága eltér, ott a két nézet közt kissé más sorra mutathat. Sor / cella szerinti horgony lenne a pontos megoldás.
+
 ### .web doboz (2026-12-04)
 + Két géppel, Chrome és Safari: a .web doboz kijelölése (saját és a másiké) élő és passzív dobozon, LiquidGlass és keret nélküli témában is olyan-e, mint a sima dobozé; a „Rendering…” a másik gépen; élő dobozon a fogó görgetése / aloldala a másik gépen (géppel: Chrome–Chrome és Chrome→Safari rendben).
 + Safariban valódi egérrel: aktív .web oldal elhagyása (üres vászon, másik doboz), utána jobb klikk a dobozon – megnyílik-e a menü; a görgetősáv megfogása kijelöli-e a dobozt (élő és passzív). Géppel a WebDriver nem küld `contextmenu` eseményt, ezért szintetikusan ellenőrizve (2026-12-04).

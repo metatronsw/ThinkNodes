@@ -1715,6 +1715,16 @@ package func anchorBox(_ node: Idea, ratios: [Double]?) -> Idea {
     return Idea(id: node.id, position: Point(x: (x0 + x1) / 2, y: (y0 + y1) / 2), width: max(1, x1 - x0), height: max(1, y1 - y0), shape: .rectangle)
 }
 
+/// Görgethető tartalmú dobozba (szövegfájl, kód, CSV, táblázat, passzív .web) kötött vég: a horgony `@x,y` – a hely a
+/// tartalomban (a doboz bal felső sarkától, a doboz egységében, a görgetéssel együtt). A doboz mentett görgetésével a
+/// doboz téglalapjához mért arány (pontnyi hely); a dobozból kigörgetett hely a dobozon kívül esik (editor.js contentRect).
+package func contentAnchorRatios(_ node: Idea, _ anchor: String) -> [Double]? {
+    guard anchor.hasPrefix("@"), node.width > 0, node.height > 0 else { return nil }
+    let parts = anchor.dropFirst().split(separator: ",").compactMap { Double($0) }
+    guard parts.count == 2, parts.allSatisfy(\.isFinite) else { return nil }
+    return [(parts[0] - (node.scroll?.x ?? 0)) / node.width, (parts[1] - (node.scroll?.y ?? 0)) / node.height, 0, 0]
+}
+
 package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
               mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
               fileText: (Idea) -> String? = { _ in nil }, anchors: WebAnchors = [:], grid: Bool = true) -> String {
@@ -1902,7 +1912,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             guard let node else { return nil }
             var box = node
             if let anchor {
-                guard let ratios = anchors[node.id]?[anchor] else { return node }
+                guard let ratios = contentAnchorRatios(node, anchor) ?? anchors[node.id]?[anchor] else { return node }
                 box = anchorBox(node, ratios: ratios)
             }
             return at.map { anchorBox(box, ratios: [$0[0], $0[1], 0, 0]) } ?? box
@@ -2061,7 +2071,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         // fusson át a weboldal képén (editor.js sunkEdges párja).
         let freeEnded = edge.source == nil || edge.target.node == nil
         func sunkLayer(_ node: String?, _ anchor: String?) -> Int? {
-            guard let node, let anchor, let r = anchors[node]?[anchor], r.count == 4,
+            guard let node, let anchor, let r = nodes[node].flatMap({ contentAnchorRatios($0, anchor) }) ?? anchors[node]?[anchor], r.count == 4,
                   r[0] + r[2] <= 0 || r[0] >= 1 || r[1] + r[3] <= 0 || r[1] >= 1 else { return nil }
             return ordered.firstIndex { $0.node.id == node }
         }

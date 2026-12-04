@@ -182,11 +182,13 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   // Éppen húzott vonal (új vonal vagy áthelyezett vonalvég) a többieknek: a két vég ({node, anchor, at} vagy {point}),
   // a mozgás ütemében (`rate`) csak az utolsó; `null`: a húzás véget ért (azonnal megy).
   let wireFrame = null, wireTimer = null, wireSent = -Infinity;
-  function wire(ends) {
+  function wire(ends, commit = false) {
     if (!ends) {
       if (wireTimer != null) { clearTimeout(wireTimer); wireTimer = null; }
+      // Elkészült vonalnál a még el nem küldött utolsó helyzet előbb megy (a többiek a végső helyén látják).
+      if (commit && wireFrame && socket?.readyState === 1) socket.send(JSON.stringify(wireFrame));
       wireFrame = null; wireSent = -Infinity;
-      if (socket?.readyState === 1) socket.send(JSON.stringify({wire: false}));
+      if (socket?.readyState === 1) socket.send(JSON.stringify(commit ? {wire: false, commit: true} : {wire: false}));
       return;
     }
     wireFrame = {wire: true, ...ends};

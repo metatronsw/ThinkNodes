@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-05 – Vonalhúzás egyezően minden felhasználónál; görgethető dobozba kötött vonal
+
+- **Vonalvég áthelyezése:** a többieknél maga a vonal mozog (nem egy másolat); új vonalnál mindenki ugyanazt az előnézetet látja. A szabad vég simítva halad (a mozgás központi ütemével, `--rate`); kikapcsolható: `tnPerf.wireLerp: false`. Elengedés után nem marad ott a régi vonal.
+- **Vonal kettéválasztása** (Ctrl + húzás a vonalon, új csomópont) a többieknél is látszik, húzás közben is.
+- **Görgethető tartalmú doboz** (szövegfájl, kód, Markdown, CSV, táblázat, passzív .web): a Ctrl-lal belülre kötött vonalvég a tartalom helyéhez kötődik – követi a görgetést, kigörgetve a vonal a doboz mögé kerül.
+
 ## 2026-12-04 – Közös vonalhúzás
 
 - **Látszik a húzott vonal:** amíg valaki vonalat húz (új vonalat vagy egy vonal végét helyezi át, bármely dobozok között), a többi szerkesztő a húzó színével látja; elengedéskor vagy megszakításkor eltűnik.

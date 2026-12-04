@@ -558,4 +558,8 @@ import VaporTesting
     let endRelay = try #require(ended.relay())
     #expect(ended.isValid)
     #expect(endRelay("c1", "#000").contains(#""end":true"#))
+    #expect(frame(#"{"wire":true,"edge":"e1","split":[5,6],"from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == true)
+    #expect(frame(#"{"wire":true,"split":[5,6],"from":{"node":"a1"},"to":{"node":"b"}}"#)?.isValid == false, "split vonal nélkül")
+    let committed = try #require(frame(#"{"wire":false,"commit":true}"#)?.relay())
+    #expect(committed("c1", "#000").contains(#""commit":true"#))
 }

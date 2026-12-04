@@ -1022,18 +1022,23 @@ struct MessageBudget {
 
 /// Éppen húzott vonal a közös szerkesztésben: `{"wire": true, "from": vég, "to": vég}` vagy `{"wire": false}`. Egy vég:
 /// doboz (`node`; a dobozon belüli elem választója `anchor`; a hely az elem / doboz téglalapján belül `at`) vagy szabad
-/// pont (`point`: [x, y]). `edge`: meglévő vonal végének áthelyezésekor a vonal azonosítója (a fogadó annak alakjával
-/// rajzol). A továbbított üzenet a küldő kurzorazonosítóját és színét kapja.
+/// pont (`point`: [x, y]). `edge`: meglévő vonal végének áthelyezésekor a vonal azonosítója (a fogadónál maga a vonal
+/// mozog). A vég üzenete (`wire: false`) `commit: true`-val: a húzásból vonal lett. A továbbított üzenet a küldő kurzorazonosítóját és színét kapja.
 struct WireFrame: Decodable, Equatable {
     struct End: Codable, Equatable { let node: String?; let anchor: String?; let at: [Double]?; let point: [Double]? }
     let wire: Bool
     let from: End?
     let to: End?
     let edge: String?
+    /// A húzás vége: a vonal elkészült / áthelyeződött (a fogadó a mentett változás megérkezéséig mutatja), vagy elmaradt.
+    let commit: Bool?
+    /// Vonal kettéválasztása (Ctrl + húzás a vonalon): a húzott csomópont helye; `edge` a kettéválasztott vonal.
+    let split: [Double]?
 
     var isValid: Bool {
         guard wire else { return true }
-        guard let from, let to, edge.map(validSlug) != false else { return false }
+        guard let from, let to, edge.map(validSlug) != false,
+              split.map({ $0.count == 2 && $0.allSatisfy { $0.isFinite && abs($0) <= 100_000 } && edge != nil }) != false else { return false }
         return [from, to].allSatisfy { end in
             if let node = end.node {
                 return validSlug(node) && end.point == nil
@@ -1047,10 +1052,10 @@ struct WireFrame: Decodable, Equatable {
 
     /// A továbbítandó üzenet a küldő azonosítójával és színével (a szerver újrakódolja: ismeretlen mező nem megy tovább).
     func relay() -> ((String, String) -> String)? {
-        struct Relay: Encodable { let wire: String; let color: String; let from: End?; let to: End?; let edge: String?; let end: Bool? }
+        struct Relay: Encodable { let wire: String; let color: String; let from: End?; let to: End?; let edge: String?; let split: [Double]?; let end: Bool?; let commit: Bool? }
         return { id, color in
-            let relay = wire ? Relay(wire: id, color: color, from: from, to: to, edge: edge, end: nil)
-                             : Relay(wire: id, color: color, from: nil, to: nil, edge: nil, end: true)
+            let relay = wire ? Relay(wire: id, color: color, from: from, to: to, edge: edge, split: split, end: nil, commit: nil)
+                             : Relay(wire: id, color: color, from: nil, to: nil, edge: nil, split: nil, end: true, commit: commit == true ? true : nil)
             return (try? JSONEncoder().encode(relay)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         }
     }
