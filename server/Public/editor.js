@@ -8,7 +8,7 @@ import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
-import {sharedMouse} from "./mouse.js?v=4";
+import {sharedMouse} from "./mouse.js?v=5";
 import {sharedLaser} from "./laser.js?v=5";
 import {csvFromReader, csvToReader} from "./csv-scroll.js";
 import {sharedChat} from "./chat.js?v=5";
@@ -25,7 +25,7 @@ import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, au
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=17";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
-import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js";
+import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=2";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
@@ -6890,7 +6890,8 @@ createApp({
     const webLed = ref(null);
     const ledLive = computed(() => !presenting.value && presentation.value && (following.value || forcedFollow()) ? webLed.value : null);
     // Élő görgetés szinkron előadás nélkül: aki a .web dobozt fogja (kijelölte), annak élő ablaka küldi az aloldalt és a
-    // görgetést (onNav); a többieknél a doboz futó, látható ablakot kap (mint a követőnél a vezető doboza), és oda áll.
+    // görgetést (onNav); a többieknél a doboz betöltött, látható ablakot kap, és oda áll – felfüggesztve marad (az oldal
+    // animációi, időzítői nem futnak: a görgetéshez nem kell, és a másik gépet nem terheli).
     // Elengedés után a jelzés megszűnik, az ablak a szokásos módon alhat el (ébredéskor a fogó utolsó helyére áll).
     const peerLed = reactive(new Set());
     const ledHere = id => ledLive.value === id || peerLed.has(id);
@@ -7847,6 +7848,13 @@ createApp({
       // Nem kijelölt / nem aktív dobozon is: Safariban a nem interaktív ablak a `pointer-events: none` ellenére is megkaphatja
       // a jobb klikket (mint a görgőt), és a híd a böngésző menüjét letiltja – eldobva semmilyen menü nem nyílna, a doboz
       // „aktívnak” tűnne. A menü megnyitása a dobozt kijelöli (openQuickTools).
+      // Az egér az oldal fölött (a vászon ilyenkor nem kap egéreseményt): a közös kurzor innen mozog tovább.
+      onPointer: (id, point) => {
+        const frame = webFrames.frames.get(id)?.frame;
+        if (!frame) return;
+        const box = frame.getBoundingClientRect(), scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
+        mouse?.track(box.left + point[0] * scale, box.top + point[1] * scale);
+      },
       onContext: (id, point) => {
         if (!nodeMap.value.has(id)) return;
         const frame = webFrames.frames.get(id)?.frame;
@@ -7929,7 +7937,7 @@ createApp({
       const active = liveActive.value, pressing = liveObjectPress.value || liveViewMoving.value || moving;
       for (const id of liveAwake.value) {
         if (liveStates.get(id) !== "ready") continue;
-        const frozen = id !== active && (pressing || !selectedLive(id) && !ledHere(id));
+        const frozen = id !== active && (pressing || !selectedLive(id) && ledLive.value !== id);
         if (liveFrozenNow.get(id) === frozen) continue;
         liveFrozenNow.set(id, frozen);
         webFrames.send(id, "freeze", {on: frozen});
@@ -8224,7 +8232,9 @@ createApp({
         // oldal újratöltődne.
         // A kijelölés (webSelection) az ablak fölötti rétegben, körben `pad` hellyel a fényudvarnak és a külső körvonalnak.
         const own = selectedLive(node.id), peerColor = own ? null : nodeUiOf(node.id).peerColor, pad = 40;
-        const marked = state === "ready" && (own || peerColor) ? h("div", {key: "select", class: "web-live-select", "aria-hidden": "true",
+        // A más felhasználó glow-jának pulzálása a rétegen (HTML-elem átlátszósága: a kompozitor végzi, a szűrős körvonal
+        // nem rajzolódik újra képkockánként – nagy dobozon ez lassította a lapot).
+        const marked = state === "ready" && (own || peerColor) ? h("div", {key: "select", class: ["web-live-select", {peer: !own}], "aria-hidden": "true",
           style: {left: position.x - node.width / 2 - pad + "px", top: position.y - node.height / 2 - pad + "px", width: node.width + 2 * pad + "px", height: node.height + 2 * pad + "px",
             zIndex: active ? 2147483050 : own ? 2147481900 : props.layer}},
           [h("svg", {width: node.width + 2 * pad, height: node.height + 2 * pad, viewBox: [-node.width / 2 - pad, -node.height / 2 - pad, node.width + 2 * pad, node.height + 2 * pad].join(" ")},

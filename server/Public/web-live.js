@@ -80,6 +80,8 @@ const shapes = {
   escape: () => true,
   // Jobb klikk az oldalon: a hely a nézetablakban (CSS-képpont).
   contextmenu: message => pair(message.point),
+  // Az egér helye az oldalon (CSS-képpont): a közös kurzor a weboldal fölött is mozog.
+  pointer: message => pair(message.point),
   // Görgő a nem interaktív oldalon (a szerkesztő vásznáé): hely, elmozdulás, egység és módosítók.
   wheel: message => pair(message.point) && pair(message.delta) && [0, 1, 2].includes(message.mode) &&
     [message.ctrl, message.meta, message.shift].every(value => typeof value === "boolean"),
@@ -114,7 +116,7 @@ export function escaped(frame) {
   return true;
 }
 
-export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}, onAct = () => {}} = {}) {
+export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onPointer = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}, onAct = () => {}} = {}) {
   // azonosító → {frame, state: "loading" | "ready", path, loads, waiting: Map(type → [resolve])}
   const frames = new Map();
   const post = (entry, type, body = {}) => entry.frame.contentWindow?.postMessage({tn: 1, type, ...body}, "*");
@@ -129,6 +131,7 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onContext =
       if (message.type === "ready") { entry.state = "ready"; entry.path = message.path; onState(id, entry.state, entry); }
       if (message.type === "escape") onEscape(id);
       if (message.type === "contextmenu") onContext(id, message.point);
+      if (message.type === "pointer") onPointer(id, message.point);
       if (message.type === "wheel") onWheel(id, message);
       if (message.type === "delete") onDelete(id, message.ctrl === true);
       if (message.type === "rects") onRects(id, message);

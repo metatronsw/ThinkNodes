@@ -60,6 +60,13 @@
     // Az Esc mindig a szerkesztőé (kilépés és a kijelölés feloldása), akkor is, ha az oldal saját kezelője elnyelné:
     // ezért a legkorábbi (capture) fázisban, az oldal kezelői előtt.
     window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.isComposing) send("escape"); }, true);
+    // Az egér helye (a szerkesztő közös kurzorához): az oldal fölött a szerkesztő nem kap egéreseményt. 50 ms-onként.
+    let pointerTimer = 0, pointerAt = null;
+    window.addEventListener("pointermove", event => {
+      if (event.pointerType === "touch") return;
+      pointerAt = [event.clientX, event.clientY];
+      if (!pointerTimer) pointerTimer = nativeTimeout(() => { pointerTimer = 0; send("pointer", {point: pointerAt}); }, 50);
+    }, {capture: true, passive: true});
     // Jobb klikk: a böngésző saját menüje helyett a szerkesztő helyi menüje nyílik (a hely a nézetablakban).
     window.addEventListener("contextmenu", event => {
       event.preventDefault();
@@ -163,10 +170,18 @@
   // így eltérő tördelésnél (más dobozméret, betű) is ugyanaz a rész látszik; a képpont a tartalék. Az elem választója
   // csak akkor számolódik újra, ha más elem került a tetejére.
   let navTimer = 0, navElement = null, navSelector = null;
+  // Rögzített elem (fixed / sticky, vagy ilyenben lévő): a helye nem függ a görgetéstől, igazodási pontnak nem jó.
+  function pinned(element) {
+    for (let el = element; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const position = getComputedStyle(el).position;
+      if (position === "fixed" || position === "sticky") return true;
+    }
+    return false;
+  }
   function navAnchor() {
     if (window.scrollY < 1) return undefined;
-    const hit = document.elementFromPoint(Math.max(1, window.innerWidth / 2), 4);
-    if (!hit || hit === document.documentElement || hit === document.body) return undefined;
+    const hit = document.elementsFromPoint(Math.max(1, window.innerWidth / 2), 4).find(el => el !== document.documentElement && el !== document.body && !pinned(el));
+    if (!hit) return undefined;
     if (hit !== navElement) { navElement = hit; navSelector = selectorOf(hit); }
     return navSelector ? {selector: navSelector, offset: Math.round(hit.getBoundingClientRect().top * 10) / 10} : undefined;
   }
@@ -180,7 +195,7 @@
       Math.max(0, navSent + pace - performance.now()));
   };
   // Simított görgetés (a szerkesztő `goto` üzenetének `glide` ideje alatt, lineárisan): a távoli vezető / fogó görgetése
-  // nem lépcsőzetes. Csak futó (nem fagyasztott) oldalon, a böngésző saját képkockájával; új cél az éppen látott helyről indul.
+  // nem lépcsőzetes. A böngésző saját képkockájával (felfüggesztett oldalon is); új cél az éppen látott helyről indul.
   let glide = null;
   function glideTo(x, y, ms) {
     const fromX = window.scrollX, fromY = window.scrollY, start = performance.now(), token = glide = {};
@@ -579,10 +594,15 @@
     return animation;
   };
   const pausedMedia = new Set();
+  // Felfüggesztéskor a végtelen animáció megáll; a véges (pl. betöltéskor beúsztató, `both` kitöltésű) a végállapotába
+  // ugrik – megállítva a kezdő, láthatatlan állapotában maradna (pl. a hero kép), és a felfüggesztett oldal üres lenne.
   function holdAnimations() {
     for (const animation of document.getAnimations?.() ?? []) {
       if (animation.playState !== "running" || (animation.timeline && !(animation.timeline instanceof DocumentTimeline))) continue;
-      try { animation.pause(); paused.add(animation); } catch {}
+      try {
+        if (Number.isFinite(animation.effect?.getComputedTiming?.().endTime)) animation.finish();
+        else { animation.pause(); paused.add(animation); }
+      } catch {}
     }
   }
   function holdMedia(media) { if (!media.paused) { media.pause(); pausedMedia.add(media); } }
@@ -635,11 +655,13 @@
       if (typeof message.path === "string" && message.path.startsWith("/") && !message.path.startsWith("//") && message.path !== path()) { location.assign(message.path); return; }
       if (!Array.isArray(message.scroll) || !message.scroll.every(Number.isFinite)) return;
       // Elemhez kötött görgetés: a vezető tetején álló elem ugyanoda kerül (a cél ebből számolva); ha nincs meg, a képpont.
-      const at = message.at, anchor = at && typeof at.selector === "string" && Number.isFinite(at.offset) ? find(at.selector) : null;
+      const found = message.at && typeof message.at.selector === "string" && Number.isFinite(message.at.offset) ? find(message.at.selector) : null;
+      const at = message.at, anchor = found && !pinned(found) ? found : null;
       const x = message.scroll[0], y = anchor ? window.scrollY + anchor.getBoundingClientRect().top - at.offset : message.scroll[1];
       const ms = Number(message.glide);
-      // Simítás: futó oldalon, ha nem nagy ugrás (két képernyőnyinél kisebb); egyébként azonnal.
-      if (ms > 0 && ms <= 2000 && !frozen && Math.abs(y - window.scrollY) < 2 * window.innerHeight && Math.abs(x - window.scrollX) < 2 * window.innerWidth) { glideTo(x, y, ms); return; }
+      // Simítás, ha nem nagy ugrás (két képernyőnyinél kisebb; felfüggesztett oldalon is: a híd saját képkockájával);
+      // egyébként azonnal.
+      if (ms > 0 && ms <= 2000 && Math.abs(y - window.scrollY) < 2 * window.innerHeight && Math.abs(x - window.scrollX) < 2 * window.innerWidth) { glideTo(x, y, ms); return; }
       glide = null;
       window.scrollTo({left: x, top: y, behavior: "instant"});
       return;

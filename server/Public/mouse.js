@@ -190,18 +190,24 @@ export function sharedMouse(send) {
     const overCanvas = event => svg.contains(event.target) || !!event.target?.classList?.contains?.("laser-overlay");
     area.addEventListener("pointermove", event => {
       // Nem aktív ablak fölött is jön pointermove (macOS): ilyenkor a kurzor nem látszik a többieknél.
-      if (!enabled || event.pointerType === "touch" || document.hidden || !document.hasFocus()) return;
+      if (event.pointerType === "touch") return;
       if (!overCanvas(event)) { hide(); return; }
-      const matrix = matrixSource ? matrixSource() : screenMatrix(layer, root);
-      if (!matrix) return;
-      const {x, y} = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-      pending = {x, y};
-      if (!timer) timer = setTimeout(() => { timer = undefined; send(pending); }, 50);
+      track(event.clientX, event.clientY);
     }, options);
     area.addEventListener("pointerleave", hide, options);
     window.addEventListener("blur", hide, options);
     document.addEventListener("visibilitychange", () => { if (document.hidden) hide(); }, options);
     window.addEventListener("pagehide", hide, options);
   }
-  return {bind, receive, rescale, paintOn, stop() { hide(); listeners?.abort(); receive(null); }};
+  // A mutató képernyőhelye (a vászon fölött): a munkalap pontjaként megy a többieknek, legfeljebb 50 ms-onként. Az élő
+  // weboldal fölött a vászon nem kap egéreseményt – onnan a szerkesztő hívja (editor.js onPointer, a híd jelzéséből).
+  function track(clientX, clientY) {
+    if (!enabled || !layer || document.hidden || !document.hasFocus()) return;
+    const matrix = matrixSource ? matrixSource() : screenMatrix(layer, root);
+    if (!matrix) return;
+    const {x, y} = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    pending = {x, y};
+    if (!timer) timer = setTimeout(() => { timer = undefined; send(pending); }, 50);
+  }
+  return {bind, receive, rescale, paintOn, track, stop() { hide(); listeners?.abort(); receive(null); }};
 }

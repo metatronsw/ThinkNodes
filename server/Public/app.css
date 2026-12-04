@@ -276,6 +276,10 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .web-live-select { position: absolute; pointer-events: none; }
 .web-live-select svg { display: block; overflow: visible; }
 .web-live-select * { pointer-events: none !important; }
+/* A más felhasználó glow-ja itt a réteg átlátszóságával pulzál (kompozitor), nem a szűrős SVG-elemé (újrarajzolás). */
+.web-live-select svg .selection-glow, [data-effects] .web-live-select svg .selection-glow { animation: none; }
+@media (prefers-reduced-motion: no-preference) { .web-live-select.peer { animation: selection-pulse 2s ease-in-out infinite; will-change: opacity; } }
+.editor-workspace:is([data-still], [data-moving]) .web-live-select.peer { animation: none; }
 /* Vázlatos és szöveges képernyős témában a .web doboz kijelölt kerete is a kijelölés színét kapja (mint a sima dobozé). */
 .editor-workspace[data-sketch] .own-selected .web-select-edge { stroke: var(--sketch-select); }
 .editor-workspace[data-effects="terminal"] .own-selected .web-select-edge { stroke: var(--tui-select); stroke-width: 2.4px; }

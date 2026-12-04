@@ -6,6 +6,9 @@ import Darwin
 import Glibc
 #endif
 
+/// A szerkesztő hídjának (Public/web-bridge.js) változata a beillesztett címben: a böngésző a régit nem használja
+/// tovább (a fájl gyorsítótárazható). A híd minden változásakor léptetni kell.
+public let webBridgeVersion = 4
 
 /// A .web oldalba injektált `<base>` alatti címek: `{scope}_tn-assets/{lease vagy public}/{a projekten belüli útvonal}`.
 /// Az útvonal a lemezt tükrözi (`mappa/név.web/...`), így a böngésző által feloldott `../` hivatkozás
@@ -228,7 +231,7 @@ package struct WebAsset: Sendable {
             let initial = start.range(of: #"(?is)\A(?:\x{FEFF}|[ \t\r\n]|<!--.*?-->)*(?:<!doctype\s[^>]*>)?"#, options: .regularExpression)
             let offset = min(sample.count, initial.map { start[..<$0.upperBound].utf8.count } ?? 0)
             // A híd (Public/web-bridge.js) minden .web oldalba bekerül; csak a szerkesztő kézfogására indul el.
-            prefix = sample.prefix(offset) + Data("<base href=\"\(escaped(baseURL))\"><script src=\"/web-bridge.js\"></script>".utf8) + sample.dropFirst(offset)
+            prefix = sample.prefix(offset) + Data("<base href=\"\(escaped(baseURL))\"><script src=\"/web-bridge.js?v=\(webBridgeVersion)\"></script>".utf8) + sample.dropFirst(offset)
             consumed = sample.count
         } else {
             prefix = Data()
