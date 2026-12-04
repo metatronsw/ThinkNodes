@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-04 – .web doboz: helyi menü, kijelölés, görgetősáv
+
+- **Helyi menü:** a háttér mód, a keret ki/be és vastagsága, valamint a megjegyzés elrejtése kikerült; a Megjegyzés szerkesztése mellett az igazítás és a NAGYBETŰS gomb; elöl egy **Újratöltés** gomb (a böngészők ikonjával; az oldal a kezdőlapjáról töltődik újra) a korábbi Újratöltés és Kezdőlap helyett; a Weboldal neve (ceruza) a sor végén.
+- **Kijelölés kerete:** a .web doboz kijelölése a tartalom fölött látszik (jobb klikk és helyi menü mellett is, nem csak interaktív állapotban); a többi szerkesztő kijelölése az ő színükkel.
+- **Görgetősáv:** a megfogása kijelöli a dobozt; a sávval görgetett hely a többi szerkesztőnél is azonnal látszik. Safariban a passzív doboz saját görgetősávja a doboz szélén áll és látszik.
+- **Jobb klikk** az élő oldalon nem kijelölt dobozon is a szerkesztő menüjét nyitja.
+
 ## 2026-12-04 – .web doboz: aktív és passzív mód, görgethető teljes oldalas kép (`webplain` ág, kísérlet)
 
 - **Két mód:** a .web doboz aktív (élő weboldal) vagy passzív (az oldal görgethető képe); egy gomb vált köztük, amely a cél módot mutatja (élő dobozon kép ikon, passzív dobozon lejátszás ikon – „Live módra váltás”); a doboz neve előtt a mód ikonja. Képkészítés közben az oldal elhalványul, „Rendering…” felirattal. A régi „előnézet” mód és a Megjelenés kapcsoló megszűnt; a kép nélküli passzív doboz képe magától elkészül.

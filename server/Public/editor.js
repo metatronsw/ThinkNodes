@@ -6083,7 +6083,18 @@ createApp({
       const horizontal = el.scrollWidth > el.clientWidth && y >= bottom - band && y <= bottom && Math.abs(x) <= right;
       return vertical || horizontal;
     }
-    const scrollbarPress = (e, node) => { if (onScrollbar(e, node, e.currentTarget)) e.stopPropagation(); };
+    const scrollbarPress = (e, node) => { if (onScrollbar(e, node, e.currentTarget)) { e.stopPropagation(); if (node.link?.kind === "web") selectOnBar(node, e.currentTarget); } };
+    // A .web doboz görgetősávjának megfogása a dobozt is kijelöli (a kijelölt doboz kijelölve marad), már a lenyomáskor: a
+    // görgetés csak kijelölt dobozon osztódik meg a többiekkel (shareScroll), így a húzás közben is ugyanazt látják.
+    // A kijelölés után a húzásig elért hely is átmegy.
+    // (A lenyomás pointerdown és mousedown eseményként is jön: egy kérés megy.)
+    let barSelecting = null;
+    function selectOnBar(node, el) {
+      if (barSelecting === node.id || selected.value?.kind === "node" && selected.value.id === node.id || batch.value?.nodes?.has(node.id) || occupied(node.id)) return;
+      barSelecting = node.id;
+      selectNode(node.id).then(ok => { const current = nodeMap.value.get(node.id); if (ok && current && el?.isConnected) shareScroll(current, el); })
+        .finally(() => { if (barSelecting === node.id) barSelecting = null; });
+    }
 
     // A fájl utolsó ismert tartalma dobozonként: amíg egy új változat (más résztvevő mentése után) töltődik, a régi
     // tartalom marad látható, így a doboz nem villan üresre, és a görgetési helyzete is megmarad.
@@ -7029,11 +7040,19 @@ createApp({
       };
       // A görgethető elem HTML-gazdában áll: Safariban a saját görgetősáv (scrollbar-drag.js) a gazda rácsába kerül, és a
       // foreignObject maga nem lehet rács (a sávok a doboz alá csúsznának, nem látszanának).
-      return h("foreignObject", {key: "plain", class: "web-plain-frame", x: -node.width / 2, y: -node.height / 2, width: Math.max(1, node.width), height: Math.max(1, node.height)}, [h("div", {class: "web-plain-host"}, [
+      return h("foreignObject", {key: "plain", class: "web-plain-frame", x: -node.width / 2, y: -node.height / 2, width: Math.max(1, node.width), height: Math.max(1, node.height)}, [h("div", {class: "web-plain-host", onPointerdownCapture: e => { if (e.button === 0 && e.target.closest?.(".tn-sb")) selectOnBar(node, e.currentTarget.querySelector(".web-plain")); }}, [
         h("div", {class: "node-note web-plain",
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
           onScroll: e => { follow(e.currentTarget); shareScroll(node, e.currentTarget); },
-          onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); follow(el); }, onVnodeUpdated: ({el}) => { attachScrollbars(el); applyScroll(node, el); },
+          onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); follow(el); },
+          // Kijelöléskor a doboz elemei közé új réteg kerül, és a Vue a képet áthelyezi a DOM-ban: a kivett és visszatett
+          // elem görgetési helye elveszne (esemény nélkül 0-ra áll) – a frissítés előtti hely visszaáll.
+          onVnodeBeforeUpdate: ({el}) => { el.__kept = [el.scrollLeft, el.scrollTop]; },
+          onVnodeUpdated: ({el}) => {
+            const kept = el.__kept; el.__kept = null;
+            if (kept && (el.scrollLeft !== kept[0] || el.scrollTop !== kept[1])) { el.scrollLeft = kept[0]; el.scrollTop = kept[1]; }
+            attachScrollbars(el); applyScroll(node, el);
+          },
           onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)}, [
           // Szeletrács (sorfolytonos): a szeletek mérete a kísérő adatokból ismert (`aspect-ratio`), így a betöltés előtt is
           // megvan a helyük (a görgetés és a kötések nem ugranak), és a böngésző csak a látható szeleteket tölti be. A
@@ -7231,11 +7250,17 @@ createApp({
           terminal() && ownSelected ? terminalShadow(drawn, true) : null,
           shape(drawn, !!destination, ui.drop),
           // Saját kijelölés: világosabb felület, szűrő nélkül (app.css .selection-own-tint).
-          ownSelected && isBox(node) && !ui.drop && !["free", "empty"].includes(backgroundMode(node)) && !sketchedBox(node)
+          // .web dobozon nincs (a tartalom takarja; a beszúrt elem miatt a Vue a képet áthelyezte, és a görgetése, sávhúzása megszakadt).
+          ownSelected && isBox(node) && node.link?.kind !== "web" && !ui.drop && !["free", "empty"].includes(backgroundMode(node)) && !sketchedBox(node)
             ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
           node.file ? renderFileBox(node, destination) : node.type === "chart" ? renderChartBox(node) : null,
           junctionLabel,
           plainWebNode(node) ? renderPlain(node) : linkPreview,
+          // .web doboz: a kijelölés kerete a tartalom (kép, élő ablak alatti kép) fölött – a doboz felületének vastagabb
+          // kerete és a többiek glow-ja a tartalom alatt van, nem látszana. Képernyőn állandó vastagságú.
+          node.link?.kind === "web" && (ownSelected || peerOwner) ? h("rect", {key: "web-select", "data-editor-only": "", class: ["web-select-frame", {"selection-glow": !ownSelected}],
+            x: -drawn.width / 2, y: -drawn.height / 2, width: drawn.width, height: drawn.height, rx: 5, fill: "none",
+            stroke: ownSelected ? selectionTint() : peerOwner.color, "stroke-width": 3, "vector-effect": "non-scaling-stroke", "pointer-events": "none"}) : null,
           video && linkPreview ? renderVideoControl(node, drawn, video) : null,
           frameOutline(drawn),
           sizeBadge,
@@ -7726,8 +7751,11 @@ createApp({
       // Jobb klikk az interaktív oldalon (a híd a böngésző menüjét letiltja): az oldal elengedi az egeret, és a doboz helyi
       // menüje nyílik a kattintás helyén – mint a vásznon. A hely az oldal nézetablakában jön (CSS-képpont): a nagyítással
       // átszámolva a képernyőre.
+      // Nem kijelölt / nem aktív dobozon is: Safariban a nem interaktív ablak a `pointer-events: none` ellenére is megkaphatja
+      // a jobb klikket (mint a görgőt), és a híd a böngésző menüjét letiltja – eldobva semmilyen menü nem nyílna, a doboz
+      // „aktívnak” tűnne. A menü megnyitása a dobozt kijelöli (openQuickTools).
       onContext: (id, point) => {
-        if (liveActive.value !== id && !selectedLive(id)) return;
+        if (!nodeMap.value.has(id)) return;
         const frame = webFrames.frames.get(id)?.frame;
         if (!frame) return;
         const box = frame.getBoundingClientRect(), scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
@@ -8059,8 +8087,12 @@ createApp({
         const parked = !active && liveHidden.has(node.id) && !selectedLive(node.id) && ledLive.value !== node.id && !!localViewOf(node);
         // Képkészítés (élőből passzívba, vagy a kép nélküli passzív doboz első képe): halvány ablak, „Rendering…” felirat.
         const rendering = plainRendering.has(node.id) || plainWarm.has(node.id);
-        const frame = h("div", {key: "frame", class: ["web-live", {active, parked, rendering, ready: state === "ready"}], "data-live": node.id,
+        // Kijelölés kerete az ablak körül (a doboz SVG-kerete az ablak alatt nem látszik): saját kijelölésnél a kijelölés
+        // színével, a többiekénél az ő színükkel – az interaktív állapottól függetlenül.
+        const chosen = selectedLive(node.id), peerColor = nodeUiOf(node.id).peerColor;
+        const frame = h("div", {key: "frame", class: ["web-live", {active, parked, rendering, ready: state === "ready", chosen: chosen && !active, peer: !chosen && !!peerColor}], "data-live": node.id,
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
+            "--frame-color": chosen ? selectionTint() : peerColor ?? undefined,
             // Interaktívan az oldal minden fölött áll: a rajta átfutó vonalak és a fölötte álló dobozok nem fogják el az egeret.
             zIndex: active ? 2147483000 : props.layer}}, [
           h("iframe", {...frameAttributes, src: destination.href, title: nodeName(node), tabindex: active ? 0 : -1,
@@ -8899,7 +8931,8 @@ createApp({
       } else if (inspector.value) {
         const node = nodeMap.value.get(inspector.value.id);
         if (node && held.value === node.id && !occupied(node.id)) {
-          panels = nodePanels([node]); type = node.type;
+          // A .web doboznak saját elrendezése van a gyors eszközökben (quick-tools.json „web”).
+          panels = nodePanels([node]); type = node.link?.kind === "web" ? "web" : node.type;
           // A hagyományos menü műveletei gombként (a menü kikapcsolása miatt itt érhetők el).
           action("delete", "Törlés", "trash", () => { menu.value = null; deleteNode(node); }, {class: "danger"});
           action("ping", "Ping", "center", () => ping({node: node.id}), {disabled: !online.value});
@@ -9509,7 +9542,7 @@ createApp({
           single ? markdownEditor(single.text ?? "", v => change("text", v), 3, "Text") : null,
           propertyTools(
             ...[["left", "Balra", "text-left"], ["center", "Középre", "text-center"], ["right", "Jobbra", "text-right"]].map(([align, label, symbol]) =>
-              iconToggle(label, value("alignment", "center") === align, () => change("alignment", align), icon(symbol))),
+              tool(symbol, iconToggle(label, value("alignment", "center") === align, () => change("alignment", align), icon(symbol)))),
             tool("hide-comment", iconToggle(hidden ? "Text megjelenítése" : "Text elrejtése", !hidden, () => change("hideText", hidden ? undefined : true),
               icon(hidden ? "eye-off" : "eye"))),
             uppercaseToggle(nodes, change),
@@ -9648,19 +9681,19 @@ createApp({
             // .web tartalmának frissítése (ZIP / mappa: teljes csere, fájlok: összefésülés); csak kezelési joggal.
             single.link.kind === "web" ? tool("web-update", button("", () => refreshWeb(single), {symbol: "upload", class: "button option-icon",
               ...controlName("Weboldal frissítése (ZIP, mappa vagy fájlok)"), disabled: !canManage || !online.value || webUpdating.value})) : null,
-            // .web: Megjelenés (előnézeti kép / élő weboldal), oldalnagyítás; élő módban újratöltés és kezdőlap.
+            // .web: oldalnagyítás, élő módban újratöltés, módváltás.
             // Oldalnagyítás (25–200%): az oldal a doboz méreténél ennyiszer kisebb / nagyobb nézetablakot kap.
             single.link.kind === "web" ? tool("web-scale", fieldButton("Oldalnagyítás (%)", {value: Math.round(webScaleOf(single) * 100)}, [
               numeric(Math.round(webScaleOf(single) * 100), v => change("webScale", v === 100 ? undefined : v / 100), 25, 200,
                 {...controlName("Oldalnagyítás (%)"), step: 5, clampValue: true})])) : null,
-            liveWebNode(single) ? tool("web-reload", button("", () => webFrames.reload(single.id), {symbol: "restore", class: "button option-icon", ...controlName("Újratöltés"), disabled: !liveStates.has(single.id)})) : null,
+            // Újratöltés (a böngészők ikonjával): az oldal a kezdőlapjáról újra betöltődik (az iframe címe újra beállítva).
+            liveWebNode(single) ? tool("web-reload", button("", () => webFrames.reload(single.id, true), {symbol: "reload", class: "button option-icon", ...controlName("Újratöltés"), disabled: !liveStates.has(single.id)})) : null,
             // Mód váltása: a gomb a cél módot mutatja. Aktív (élő) dobozon kép ikon – a betöltött oldalról kép készül, és a
             // doboz passzív lesz; passzív dobozon lejátszás ikon – vissza élő weboldalra. A kép nélküli passzív doboz képe magától készül.
             single.link.kind !== "web" ? null : single.webView === "live"
               ? tool("web-snapshot", button("", () => makePlain(single), {symbol: "painting", class: "button option-icon", ...controlName("Passive (kép) módra váltás"),
                 disabled: liveStates.get(single.id) !== "ready" || plainBusy.value || !online.value}))
               : tool("web-snapshot", button("", () => change("webView", "live"), {symbol: "play", class: "button option-icon", ...controlName("Live módra váltás")})),
-            liveWebNode(single) ? tool("web-home", button("", () => webFrames.reload(single.id, true), {symbol: "up", class: "button option-icon", ...controlName("Kezdőlap"), disabled: !liveStates.has(single.id)})) : null,
             // .web dobozon nincs külön linktörlés: a doboz törlése kérdezi meg, hogy a weboldal mappája is menjen-e.
             single.link.kind !== "web" ? tool("link-remove", h("button", {type: "button", class: "button option-icon link-remove", ...controlName("Link törlése"),
               onClick: () => removeLink(single)}, [icon("close")])) : null,

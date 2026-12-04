@@ -1,5 +1,5 @@
 {
- "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok. Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
+ "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', .web doboznál 'web', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok. Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
  "noMenu": true,
  "groups": {
   "font": {
@@ -153,7 +153,6 @@
     [
      "web-scale",
      "web-reload",
-     "web-home",
      "web-snapshot",
      "web-snapshot-remove"
     ],
@@ -168,6 +167,43 @@
     [
      "tags",
      "log-link",
+     "link-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ]
+  },
+  "web": {
+   "rows": [
+    [
+     "edit-comment",
+     "text-left",
+     "text-center",
+     "text-right",
+     "uppercase"
+    ],
+    [
+     "web-reload",
+     "link-open",
+     "web-update",
+     "web-scale",
+     "web-snapshot",
+     "web-scripts",
+     "web-name"
+    ],
+    [
+     "fill",
+     "elevation"
+    ],
+    [
+     "tags",
+     "log-link"
+    ],
+    [
      "link-public",
      "delete"
     ]
@@ -278,7 +314,7 @@
   "link-preview, link-open, link-remove": "Link: előnézet (munkalap- és külső linknél), megnyitás, linktörlés (.web dobozon nincs: ott a Törlés kérdezi meg, menjen-e a weboldal mappája is)",
   "link-public, file-public": "Publikus jog (.web doboz, fájldoboz): a Törlés mellett",
   "web-scripts": ".web doboz JavaScriptje: jóváhagyva / jóváhagyásra vár (adminisztrátor jóváhagyhatja); csak szkriptes oldalnál",
-  "web-scale, web-reload, web-home, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés és kezdőlap; mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
+  "web-scale, web-reload, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés (a böngészők ikonjával; az oldal a kezdőlapjáról újra betöltődik); mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
   "anchor-source, anchor-target": "Vonal: az élő weboldal egy eleméhez kötött vég (horgony) leválasztása – a vég a doboz egészéhez kötődik (ha van horgony)",
   "lineType-<típus>, lineAppearance-<megjelenés>": "Vonal típusa és megjelenése",
   "delete": "Törlés (minden objektumon)",
@@ -286,6 +322,7 @@
   "line-color, label-in-line, line-animation, arrow-start, arrow-end, endpoint-source, endpoint-target": "Vonal: szín, felirat a vonalban, animáció, nyilak, végpontok leválasztása / lekötése",
   "edit-name": "Név szerkesztése a vásznon: doboz szövege, fájlnév (a doboz fölötti felirat), vonal és csomópont címkéje",
   "edit-comment": "Megjegyzés szerkesztése a vásznon (fájldoboz, előnézetes doboz, grafikon)",
+  "text-left, text-center, text-right": "Megjegyzés igazítása: balra, középre, jobbra (a .web dobozon a Megjegyzés szerkesztése mellett)",
   "hide-name, hide-comment": "Fájlnév, illetve megjegyzés elrejtése / megjelenítése (ahol a panelen is van ilyen)",
   "lineSize-<1|2|3>": "Vonalméret (vékony, közepes, vastag; a vastagság a téma szorzóitól függ: themes/*.json graphics.lineScale)",
   "arrange-<left|center|right|top|middle|bottom>": "Csoportos kijelölés: dobozok igazítása oszlopba (bal / közép / jobb) vagy sorba (felső / közép / alsó); csak több kijelölt doboznál",

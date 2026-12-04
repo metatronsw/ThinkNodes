@@ -271,6 +271,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Felfüggesztett, képre vett ablak: a memóriában marad, de nem rajzolódik (a doboz képe látszik alatta). */
 .web-live.parked { visibility: hidden; }
 .web-live.active { pointer-events: auto; outline: calc(3px / var(--world-k, 1)) solid #4168e9; }
+/* Kijelölt (nem interaktív) és más felhasználó által kijelölt élő ablak kerete (editor.js LiveFrame). */
+.web-live:is(.chosen, .peer) { outline: calc(3px / var(--world-k, 1)) solid var(--frame-color, #4168e9); }
 .web-live iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
 .web-live-wires { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
 .web-live-wires * { pointer-events: none !important; }
