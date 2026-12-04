@@ -841,6 +841,14 @@ function frameOutline(node) {
     stroke: paint(node.fill, 2), "stroke-width": node.frameWidth ?? boxFrameWidth, class: "node-frame-outline", "pointer-events": "none"});
 }
 
+// A kitöltött sima doboz keretének színe (shape: frame) – a .web doboz kijelölt kerete ugyanezt kapja (webSelection).
+function solidFrameStroke(node) {
+  const fill = surfaceColor(node), canvasTint = canvasSurface(node), mode = backgroundMode(node);
+  const glazed = liquid() && !canvasTint && (mode === "solid" || mode === "translucent");
+  const glass = !glazed && graphics.value.glass && mode === "solid" && !canvasTint;
+  return graphics.value.frame?.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
+}
+
 function shape(node, linked, dropTarget = false) {
   if (isJunction(node)) {
     const [tag, attrs] = shapeGeometry(graphics.value.junction ?? "ellipse", node.width, node.height);
@@ -6849,6 +6857,12 @@ createApp({
     const webNavs = new Map();                      // doboz → a vezető legutóbbi állapota (ébredéskor alkalmazva)
     const webLed = ref(null);
     const ledLive = computed(() => !presenting.value && presentation.value && (following.value || forcedFollow()) ? webLed.value : null);
+    // Élő görgetés szinkron előadás nélkül: aki a .web dobozt fogja (kijelölte), annak élő ablaka küldi az aloldalt és a
+    // görgetést (onNav); a többieknél a doboz futó, látható ablakot kap (mint a követőnél a vezető doboza), és oda áll.
+    // Elengedés után a jelzés megszűnik, az ablak a szokásos módon alhat el (ébredéskor a fogó utolsó helyére áll).
+    const peerLed = reactive(new Set());
+    const ledHere = id => ledLive.value === id || peerLed.has(id);
+    watch(() => [...peerLed].filter(id => !occupied(id)), gone => { for (const id of gone) peerLed.delete(id); });
     function applyWebNav(id) {
       const state = webNavs.get(id), node = nodeMap.value.get(id), base = node && linkDestination(node.link)?.href;
       if (!state || !base || liveStates.get(id) !== "ready") return;
@@ -6859,14 +6873,34 @@ createApp({
     }
     const validAt = at => !!at && validSelector(at.selector) && Number.isFinite(at.offset) && Math.abs(at.offset) <= 100000;
     function receiveWebNav(frame) {
-      if (presenting.value || !presentation.value || !following.value && !forcedFollow()) return;
+      if (presenting.value) return;
       if (typeof frame.webNav !== "string" || !Array.isArray(frame.scroll) || frame.scroll.length !== 2 || !frame.scroll.every(value => Number.isFinite(value) && value >= 0 && value <= 100000)) return;
-      webNavs.set(frame.webNav, {path: frame.path, scroll: frame.scroll, at: validAt(frame.at) ? {selector: frame.at.selector, offset: frame.at.offset} : undefined});
+      const id = frame.webNav, follows = !!presentation.value && (following.value || forcedFollow());
+      // Előadás követése nélkül csak a dobozt fogó másik szerkesztő jelzése számít; a saját fogott doboz a miénk.
+      if (held.value === id || !follows && (frame.resync === true || !occupied(id))) return;
+      webNavs.set(id, {path: frame.path, scroll: frame.scroll, at: validAt(frame.at) ? {selector: frame.at.selector, offset: frame.at.offset} : undefined});
       // Újraszinkronizálás: a követő ablaka újratöltődik (kezdőlap), betöltés után a vezető helyére áll (onState → applyWebNav).
-      if (frame.resync === true) { if (webFrames.frames.has(frame.webNav)) webFrames.reload(frame.webNav, true); return; }
-      webLed.value = frame.webNav;
-      applyWebNav(frame.webNav);
+      if (frame.resync === true) { if (webFrames.frames.has(id)) webFrames.reload(id, true); return; }
+      if (follows) webLed.value = id; else peerLed.add(id);
+      applyWebNav(id);
     }
+    // A saját fogott élő doboz: a többieknek a pillanatnyi helye megy (utána minden görgetés, onNav), és az oldal a tetején
+    // álló elemet is jelzi (anchor: eltérő tördelésnél is ugyanaz a rész látszik). A korábbi idegen helye már nem érvényes.
+    let navHeld = null;
+    function sendHeldNav(id) {
+      const entry = webFrames.frames.get(id);
+      if (!entry?.path || liveStates.get(id) !== "ready") return;
+      const scroll = (liveScroll.get(id)?.scroll ?? [0, 0]).map(value => Math.min(100000, Math.max(0, Math.round(value))));
+      live.web({webNav: id, path: entry.path, scroll});
+    }
+    watch(() => held.value && selected.value?.id === held.value && liveWebNode(nodeMap.value.get(held.value)) && liveStates.get(held.value) === "ready" ? held.value : null, id => {
+      if (navHeld && navHeld !== id) webFrames.send(navHeld, "anchor", {on: false});
+      navHeld = id;
+      if (!id) return;
+      webNavs.delete(id); peerLed.delete(id);
+      webFrames.send(id, "anchor", {on: true});
+      if (!presenting.value) sendHeldNav(id);
+    });
     // A vezető művelete az oldalon (kattintás, mező értéke, billentyű): a követő ablakában ugyanazon az elemen lejátszva.
     function receiveWebAct(frame) {
       if (presenting.value || !presentation.value || !following.value && !forcedFollow()) return;
@@ -7753,11 +7787,11 @@ createApp({
           liveSizes.set(id, markRaw({size: message.size, viewport: message.viewport}));
       },
       // Előadáskor a vezető élő ablakainak aloldala és görgetése megy a követőknek.
+      // Előadás nélkül a fogott (kijelölt) élő doboz aloldala és görgetése megy a többieknek (receiveWebNav).
       onNav: (id, message) => {
-        if (!presenting.value) return;
         const frame = {webNav: id, path: message.path, scroll: message.scroll.map(value => Math.min(100000, Math.max(0, Math.round(value)))), at: message.at};
-        lastNavs.set(id, frame);
-        live.web(frame);
+        if (presenting.value) { lastNavs.set(id, frame); live.web(frame); }
+        else if (navHeld === id) live.web(frame);
       },
       onAct: (id, message) => {
         if (presenting.value) live.web({webAct: id, kind: message.kind, selector: message.selector ?? undefined, point: message.point, value: message.value, checked: message.checked, key: message.key, code: message.code, mods: message.mods});
@@ -7853,7 +7887,7 @@ createApp({
       const active = liveActive.value, pressing = liveObjectPress.value || liveViewMoving.value || moving;
       for (const id of liveAwake.value) {
         if (liveStates.get(id) !== "ready") continue;
-        const frozen = id !== active && (pressing || !selectedLive(id) && ledLive.value !== id);
+        const frozen = id !== active && (pressing || !selectedLive(id) && !ledHere(id));
         if (liveFrozenNow.get(id) === frozen) continue;
         liveFrozenNow.set(id, frozen);
         webFrames.send(id, "freeze", {on: frozen});
@@ -7927,6 +7961,7 @@ createApp({
         const t = view.value, [centerX, centerY] = center(), now = performance.now();
         const chosen = selected.value?.kind === "node" ? new Set([selected.value.id]) : new Set(batch.value?.nodes ?? []);
         if (ledLive.value) chosen.add(ledLive.value);
+        for (const id of peerLed) if (nodeMap.value.has(id)) chosen.add(id);
         for (const id of chosen) if (liveAwake.value.has(id)) liveUsed.set(id, now);
         if (liveActive.value) liveUsed.set(liveActive.value, now);
         for (const id of [...liveUsed.keys()]) if (!nodeMap.value.has(id)) liveUsed.delete(id);
@@ -7957,7 +7992,7 @@ createApp({
     }
     {
       watch(() => [liveNodes.value.map(node => node.id + ":" + node.position.x + ":" + node.position.y + ":" + node.width + ":" + node.height).join("|"),
-        view.value, size.value.width, size.value.height, selected.value, batch.value, liveActive.value, motionOff.value, gesture.value?.type ?? null, ledLive.value, liveAway.value], allocateLive, {immediate: true});
+        view.value, size.value.width, size.value.height, selected.value, batch.value, liveActive.value, motionOff.value, gesture.value?.type ?? null, ledLive.value, [...peerLed].join(), liveAway.value], allocateLive, {immediate: true});
       // A figyelt horgonyok dobozonként: a rá kötött vonalvégek választói (a híd csak ezek helyét küldi).
       const anchorSelectors = computed(() => {
         const by = new Map();
@@ -8101,9 +8136,13 @@ createApp({
       const [tag, geometry] = boxShapeGeometry(node);
       if (own) {
         const [outline, dimensions] = selectionOutline(node.shape, node.width, node.height);
+        const themed = graphics.value.frame ?? {}, stroke = solidFrameStroke(node), width = themed.width ?? boxFrameWidth;
         return [
           h(tag, {...softRect(tag, geometry), key: "sel-tint", "data-editor-only": "", class: "selection-own-tint", style: {fill: "none"}, "aria-hidden": "true"}),
-          h(tag, {...geometry, key: "sel-edge", "data-editor-only": "", class: "node-frame web-select-edge", fill: "none", stroke: paint(node.fill, 2), "pointer-events": "none"}),
+          themeFrameless() || !(themed.halo > 0) ? null : h(tag, {...geometry, key: "sel-halo", "data-editor-only": "", class: "node-halo", fill: "none", stroke,
+            "stroke-width": width * 3, "stroke-opacity": themed.halo, "stroke-linejoin": "round", "pointer-events": "none", "aria-hidden": "true"}),
+          themeFrameless() ? null : h(tag, {...geometry, key: "sel-edge", "data-editor-only": "", class: "node-frame web-select-edge", fill: "none", stroke,
+            "stroke-width": width, "pointer-events": "none"}),
           themeFrameless() ? h(outline, {...dimensions, key: "sel-own", "data-editor-only": "", class: "selection-own", filter: glow("ownFrame", selectionTint()), fill: "none",
             stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
         ];
@@ -8124,7 +8163,7 @@ createApp({
         // Képkészítés (élőből passzívba, vagy a kép nélküli passzív doboz első képe; más szerkesztőnél is): halvány ablak,
         // „Rendering…” felirat – közben a felfüggesztett ablak is látszik.
         const rendering = plainRendering.has(node.id) || plainWarm.has(node.id) || peerRendering.has(node.id);
-        const parked = !active && !rendering && liveHidden.has(node.id) && !selectedLive(node.id) && ledLive.value !== node.id && !!localViewOf(node);
+        const parked = !active && !rendering && liveHidden.has(node.id) && !selectedLive(node.id) && !ledHere(node.id) && !!localViewOf(node);
         const frame = h("div", {key: "frame", class: ["web-live", {active, parked, rendering, ready: state === "ready"}], "data-live": node.id,
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
             // Interaktívan az oldal minden fölött áll: a rajta átfutó vonalak és a fölötte álló dobozok nem fogják el az egeret.

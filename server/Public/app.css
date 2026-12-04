@@ -270,11 +270,15 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   font: 600 calc(14px / var(--world-k, 1)) / 1.2 system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; }
 /* Felfüggesztett, képre vett ablak: a memóriában marad, de nem rajzolódik (a doboz képe látszik alatta). */
 .web-live.parked { visibility: hidden; }
-.web-live.active { pointer-events: auto; outline: calc(3px / var(--world-k, 1)) solid #4168e9; }
+/* Interaktív (kijelölt) élő ablak: az egér és a billentyű az oldalé; külön jelzése nincs, csak a kijelölés kerete. */
+.web-live.active { pointer-events: auto; }
 /* Az élő ablak kijelölése (editor.js LiveFrame, webSelection): az ablak fölötti réteg, a sima doboz kijelölésének elemeivel. */
 .web-live-select { position: absolute; pointer-events: none; }
 .web-live-select svg { display: block; overflow: visible; }
 .web-live-select * { pointer-events: none !important; }
+/* Vázlatos és szöveges képernyős témában a .web doboz kijelölt kerete is a kijelölés színét kapja (mint a sima dobozé). */
+.editor-workspace[data-sketch] .own-selected .web-select-edge { stroke: var(--sketch-select); }
+.editor-workspace[data-effects="terminal"] .own-selected .web-select-edge { stroke: var(--tui-select); stroke-width: 2.4px; }
 .web-live iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
 .web-live-wires { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
 .web-live-wires * { pointer-events: none !important; }

@@ -703,13 +703,15 @@ final class Collaboration: @unchecked Sendable {
                 }
                 return
             }
-            // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése (csak az előadótól).
-            // Átmeneti keret: ellenőrizve, nem tárolódik.
+            // Élő weboldal (docs/web-elo-ablak-plan.md): előadás közben a vezető aloldala / görgetése és művelete (az előadótól);
+            // előadás nélkül is az aloldal / görgetés attól, aki a dobozt fogja (élő görgetés szinkron; újraszinkronizálás és
+            // művelet nem). Átmeneti keret: ellenőrizve, nem tárolódik.
             if let frame = WebLiveFrame(text) {
                 self?.lock.withLock {
                     guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
                           sender.seen.duration(to: .now) < .seconds(45),
-                          room.presentation?.client == client else { return }
+                          room.presentation?.client == client
+                            || (frame.navigation && !frame.resync && !sender.viewing && sender.node == frame.node) else { return }
                     self?.rooms[path.url]?.peers[client]?.active = .now
                     for (id, other) in room.peers where id != client { other.socket?.send(frame.message) }
                 }
@@ -1011,6 +1013,11 @@ struct MessageBudget {
 struct WebLiveFrame: Equatable {
     /// A továbbított szöveg: a szerver újrakódolja (ismeretlen mező nem megy tovább).
     let message: String
+    /// A doboz, amelyre vonatkozik.
+    let node: String
+    /// Aloldal / görgetés (és nem művelet); `resync`: az előadó újraszinkronizálása.
+    let navigation: Bool
+    let resync: Bool
 
     init?(_ text: String) {
         guard text.utf8.count <= 4096, let data = text.data(using: .utf8) else { return nil }
@@ -1031,6 +1038,7 @@ struct WebLiveFrame: Equatable {
                   frame.at.map({ selector($0.selector) && $0.offset.isFinite && abs($0.offset) <= 100_000 }) != false,
                   let message = encoded(frame) else { return nil }
             self.message = message
+            node = frame.webNav; navigation = true; resync = frame.resync == true
             return
         }
         if let frame = try? JSONDecoder().decode(Action.self, from: data) {
@@ -1044,6 +1052,7 @@ struct WebLiveFrame: Equatable {
             }
             guard valid, let message = encoded(frame) else { return nil }
             self.message = message
+            node = frame.webAct; navigation = false; resync = false
             return
         }
         return nil

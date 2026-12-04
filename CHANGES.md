@@ -8,6 +8,8 @@
 - **Jobb klikk** az élő oldalon nem kijelölt dobozon is a szerkesztő menüjét nyitja.
 - **Kijelölés kinézete:** a .web doboz kijelölése a sima dobozéval egyezik (a téma kijelölt kerete, fényudvara; a többieké az ő színükkel pulzáló glow).
 - **„Rendering…” mindenkinél:** élőből passzívba váltáskor a többi szerkesztőnél is elhalványul az élő ablak, középen a felirattal.
+- **Egy kijelölt állapot:** az élő doboz interaktív állapotának külön kék körvonala megszűnt – kijelölve egyetlen keret látszik, színe és vastagsága a sima dobozé (a doboz színéből).
+- **Élő görgetés szinkron:** aki a .web dobozt fogja (kijelölte), annak élő oldalán az aloldal és a görgetés a többi szerkesztőnél is ugyanígy látszik – nem csak előadáskor.
 
 ## 2026-12-04 – .web doboz: aktív és passzív mód, görgethető teljes oldalas kép (`webplain` ág, kísérlet)
 

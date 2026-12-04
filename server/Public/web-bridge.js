@@ -170,13 +170,15 @@
     if (hit !== navElement) { navElement = hit; navSelector = selectorOf(hit); }
     return navSelector ? {selector: navSelector, offset: Math.round(hit.getBoundingClientRect().top * 10) / 10} : undefined;
   }
-  const tellNav = () => { if (!navTimer) navTimer = setTimeout(() => { navTimer = 0; send("nav", {path: path(), scroll: [window.scrollX, window.scrollY], at: leading ? navAnchor() : undefined}); }, 200); };
+  const tellNav = () => { if (!navTimer) navTimer = setTimeout(() => { navTimer = 0; send("nav", {path: path(), scroll: [window.scrollX, window.scrollY], at: leading || anchoring ? navAnchor() : undefined}); }, 200); };
 
   // --- Előadás: állapot-szinkron (docs/web-kep-ujragondolas-plan.md „Előadás”). A vezető oldalán (`lead`) a kattintások,
   // a mezők értéke és a nem szövegbe írt billentyűk a szerkesztőnek mennek (`act`), a követők oldalán ugyanazon az
   // elemen lejátszódnak (`replay`). Jelszómező értéke nem megy át. A lejátszott esemény nem megbízható (`isTrusted`
   // hamis), így a követő oldala nem küldi tovább.
   let leading = false;
+  // A szerkesztőben fogott (kijelölt) doboz oldala: a görgetés jelzése a tetején álló elemmel is (élő görgetés szinkron).
+  let anchoring = false;
   const typed = element => element instanceof HTMLTextAreaElement || element?.isContentEditable ||
     (element instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(element.type));
   function actTarget(target) {
@@ -617,6 +619,7 @@
       return;
     }
     if (message.type === "lead") { leading = message.on === true; return; }
+    if (message.type === "anchor") { anchoring = message.on === true; return; }
     if (message.type === "replay") { try { replay(message); } catch { /* az oldal eseménykezelőjének hibája */ } return; }
     if (message.type === "capture") {
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];

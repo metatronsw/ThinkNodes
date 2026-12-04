@@ -482,6 +482,8 @@ import VaporTesting
     #expect(WebLiveFrame(#"{"webPreview":"/demo/prezi.web/","version":"1764600000000"}"#) == nil, "előnézet-értesítés már nincs")
     let navigation = try #require(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/masik.html","scroll":[0,420]}"#))
     #expect(navigation.message.contains("masik.html"))
+    // A fogó szerkesztő is küldheti (élő görgetés szinkron): a szerver a dobozt és a fajtát látja.
+    #expect(navigation.node == "doboz1" && navigation.navigation && !navigation.resync)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","scroll":[0,10]}"#) != nil)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"https://example.com/","scroll":[0,0]}"#) == nil)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"//example.com/x.web","scroll":[0,0]}"#) == nil)
@@ -492,9 +494,11 @@ import VaporTesting
     // Elemhez kötött görgetés és újraszinkronizálás (előadás).
     let anchored = try #require(WebLiveFrame(##"{"webNav":"doboz1","path":"/demo/prezi.web/","scroll":[0,420],"at":{"selector":"#resz","offset":-12.5},"resync":true}"##))
     #expect(anchored.message.contains("#resz") && anchored.message.contains("resync"))
+    #expect(anchored.resync)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","scroll":[0,1],"at":{"selector":"","offset":0}}"#) == nil)
     // Az előadó művelete: kattintás, mező értéke, billentyű; ismeretlen fajta és hibás alak nem megy tovább.
-    #expect(WebLiveFrame(##"{"webAct":"doboz1","kind":"click","selector":"#gomb","point":[0.5,0.25]}"##) != nil)
+    let click = try #require(WebLiveFrame(##"{"webAct":"doboz1","kind":"click","selector":"#gomb","point":[0.5,0.25]}"##))
+    #expect(click.node == "doboz1" && !click.navigation, "művelet csak az előadótól")
     #expect(WebLiveFrame(#"{"webAct":"doboz1","kind":"input","selector":"input[name=\"q\"]","value":"szöveg","checked":false}"#) != nil)
     #expect(WebLiveFrame(#"{"webAct":"doboz1","kind":"key","key":"ArrowRight","code":"ArrowRight","mods":[false,false,false,false]}"#) != nil)
     #expect(WebLiveFrame(##"{"webAct":"doboz1","kind":"click","selector":"#gomb","point":[2,0]}"##) == nil)

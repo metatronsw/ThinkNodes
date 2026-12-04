@@ -6,10 +6,9 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### .web doboz (2026-12-04)
-+ Két géppel, Chrome és Safari: a .web doboz kijelölése (saját és a másiké) élő és passzív dobozon, LiquidGlass és keret nélküli témában is olyan-e, mint a sima dobozé; a „Rendering…” a másik gépen (Safariban két felhasználóval nem próbálva).
++ Két géppel, Chrome és Safari: a .web doboz kijelölése (saját és a másiké) élő és passzív dobozon, LiquidGlass és keret nélküli témában is olyan-e, mint a sima dobozé; a „Rendering…” a másik gépen; élő dobozon a fogó görgetése / aloldala a másik gépen (géppel: Chrome–Chrome és Chrome→Safari rendben).
 + Safariban valódi egérrel: aktív .web oldal elhagyása (üres vászon, másik doboz), utána jobb klikk a dobozon – megnyílik-e a menü; a görgetősáv megfogása kijelöli-e a dobozt (élő és passzív). Géppel a WebDriver nem küld `contextmenu` eseményt, ezért szintetikusan ellenőrizve (2026-12-04).
 - Safari: az aktív oldalon nyitott jobb klikk után (a hídon át) a szerkesztő dokumentuma nem kap fókuszt (`document.hasFocus()` hamis), a billentyűk (Delete) a régi oldalhoz mehetnek; az Esc működik.
-- Kijelölt, nem interaktív élő dobozon jobb klikk után (nyitott helyi menü mellett) a görgő sem az oldalt nem görgeti, sem a vásznat nem nagyítja (Chrome, `web-live` próbalap; a korábbi kóddal is így volt). A README szerint ilyenkor a vászon nagyít – eldöntendő, hogy a nyitott menü szándékosan nyeli-e el a görgőt.
 - Az előadó műveleteinek lejátszása szintetikus esemény: a böngésző alapműveletei közül a link követése és a gombnyomás megtörténik, de pl. a szövegbe gépelés billentyűnként nem (helyette a mező értéke megy át), és az Enter nem küld el űrlapot.
 
 - `editedSheetThumbnailIsMadeAfterThePause` (PreviewThumbnailTests) a teljes `test.sh` futásban egyszer elbukott (a bélyegkép 20 mp alatt nem készült el), önmagában és a következő teljes futásban átment: terhelésfüggő időzítés (2026-12-04).
