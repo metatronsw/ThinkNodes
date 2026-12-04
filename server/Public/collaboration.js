@@ -144,6 +144,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       else if (frame.webUpdated) onWeb?.(frame);   // .web tartalma frissült (WebUpdate)
       else if (frame.webNav) onWeb?.(frame);   // a webNav-ban is van `scroll`: előbb ez
       else if (frame.webAct) onWeb?.(frame);   // az előadó művelete az élő oldalon (kattintás, mező, billentyű)
+      else if (frame.webRendering) onWeb?.(frame);   // egy .web doboz képe készül (élőből passzívba váltás)
       else if (frame.scroll) onScroll?.(frame);
       else onMotion(frame); };
     opened.onclose = () => {

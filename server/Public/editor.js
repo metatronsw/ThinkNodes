@@ -6827,7 +6827,22 @@ createApp({
       if (frame?.webUpdated) webContentChanged(frame.webUpdated, frame.scripts);
       else if (frame?.webNav) receiveWebNav(frame);
       else if (frame?.webAct) receiveWebAct(frame);
+      else if (frame?.webRendering) receiveRendering(frame);
     }
+    // Más szerkesztő képkészítése (élőből passzívba vált): nálunk is elhalványul az élő ablak, „Rendering…” felirattal. A
+    // vége után a jelzés még legfeljebb 5 mp-ig marad, amíg a doboz új állapota (passzív) meg nem jön – addig nem villan
+    // vissza az élő oldal; elakadt jelzés 2 perc után magától eltűnik.
+    const peerRendering = reactive(new Map());      // doboz → időzítő
+    function receiveRendering(frame) {
+      const id = frame.webRendering;
+      if (!nodeMap.value.has(id)) return;
+      clearTimeout(peerRendering.get(id));
+      peerRendering.set(id, setTimeout(() => peerRendering.delete(id), frame.on ? 120000 : 5000));
+    }
+    // A doboz már nem élő (megjött a passzív állapot): a jelzésnek vége.
+    watch(() => [...peerRendering.keys()].filter(id => !liveWebNode(nodeMap.value.get(id))), gone => {
+      for (const id of gone) { clearTimeout(peerRendering.get(id)); peerRendering.delete(id); }
+    });
     // Előadás-szinkron (5.9): a vezető élő ablakainak aloldala és görgetése a követőknél is beáll. A követőnél a vezető
     // legutóbb használt doboza (`webLed`) aktív ablakot kap, mintha ki lenne jelölve – passzív (kép) dobozon nem látszana
     // a vezető görgetése. Az útvonal csak a .web-en belüli lehet.
@@ -6964,6 +6979,7 @@ createApp({
       if (liveStates.get(node.id) !== "ready") return failed("A képhez az oldalnak betöltve kell lennie.");
       plainBusy.value = true;
       plainRendering.add(node.id);
+      live.web({webRendering: node.id, on: true});
       try {
         const wanted = [...new Set(sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]]).filter(([other, anchor]) => other === node.id && anchor).map(([, anchor]) => anchor))].slice(0, 64);
         const image = await captureFrame(webFrames, node.id, {anchors: wanted, full: true});
@@ -7007,6 +7023,7 @@ createApp({
       finally {
         plainBusy.value = false;
         plainRendering.delete(node.id);
+        live.web({webRendering: node.id, on: false});
         // A képkészítés az oldal animációit nyugalmi állapotba tette: ha a doboz mégis élő maradt (hiba), újratöltődik.
         if (liveWebNode(nodeMap.value.get(node.id))) webFrames.reload(node.id);
       }
@@ -7098,6 +7115,8 @@ createApp({
       // Más felhasználó kijelölése (és az illesztés célja). Szöveges képernyőn szaggatott, körbefutó keret (app.css), a doboz
       // rajza fölött, hogy a Kiemelés árnyéka ne takarja ki; más témában a doboz alatt, glow-val.
       const peerFrame = peerOwnerFrame();
+      // .web doboz: a kijelölés a tartalom fölött (webSelection); betöltött élő ablaknál az ablak fölötti rétegben.
+      const webBox = node.link?.kind === "web", liveShown = webBox && liveWebNode(node) && liveStates.get(node.id) === "ready";
       function peerOwnerFrame() {
         const peerOwner = ui.peerColor ? {color: ui.peerColor} : null;
         if (!peerOwner && !snapTarget) return null;
@@ -7238,7 +7257,7 @@ createApp({
       }, [
         reachX ? h("path", {key: "pins", class: "node-pins", "data-editor-only": "", d: "M" + (1 - reachX) + " " + (1 - reachY) + "h1M" + (reachX - 2) + " " + (reachY - 2) + "h1",
           stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, fill: "none", "pointer-events": "none"}) : null,
-        terminal() ? null : peerFrame,
+        terminal() || webBox ? null : peerFrame,
         // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
         // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
         ownSelected && !peerOwner && (junction || backgroundMode(node) === "free" || isImage(node) || themeFrameless())
@@ -7256,11 +7275,9 @@ createApp({
           node.file ? renderFileBox(node, destination) : node.type === "chart" ? renderChartBox(node) : null,
           junctionLabel,
           plainWebNode(node) ? renderPlain(node) : linkPreview,
-          // .web doboz: a kijelölés kerete a tartalom (kép, élő ablak alatti kép) fölött – a doboz felületének vastagabb
-          // kerete és a többiek glow-ja a tartalom alatt van, nem látszana. Képernyőn állandó vastagságú.
-          node.link?.kind === "web" && (ownSelected || peerOwner) ? h("rect", {key: "web-select", "data-editor-only": "", class: ["web-select-frame", {"selection-glow": !ownSelected}],
-            x: -drawn.width / 2, y: -drawn.height / 2, width: drawn.width, height: drawn.height, rx: 5, fill: "none",
-            stroke: ownSelected ? selectionTint() : peerOwner.color, "stroke-width": 3, "vector-effect": "non-scaling-stroke", "pointer-events": "none"}) : null,
+          // .web doboz: a kijelölés (mint a sima dobozé) a tartalom fölött – a felület kerete és a többiek glow-ja a kép alatt
+          // nem látszana. A betöltött élő ablakon az ablak fölötti rétegben (LiveFrame), itt nem.
+          ...(webBox && !liveShown ? webSelection(drawn, ownSelected && !peerOwner, peerOwner?.color) : []),
           video && linkPreview ? renderVideoControl(node, drawn, video) : null,
           frameOutline(drawn),
           sizeBadge,
@@ -7280,7 +7297,7 @@ createApp({
             "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: paint(node.textColor, 1)}}, [
               h("footer", {class: "node-comment plain-comment align-" + (node.alignment ?? "center")}, visibleComment(node))])]) : null,
         ]),
-        terminal() ? peerFrame : null,
+        terminal() && !webBox ? peerFrame : null,
         ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)
           ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*drawn.width/2, sy*drawn.height/2, {
               cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
@@ -8076,6 +8093,26 @@ createApp({
     const liveUnmounted = id => ({el}) => webFrames.detach(id, el);
     // Egy élő ablak: csak a saját doboza állapotát olvassa (PERF.md 7. szabály). A húzott doboz csomagolója a doboz
     // elemével együtt kap eltolást (nodeElements: batchShift, liftShift, más felhasználó mozgatásakor motionShift).
+    // A .web doboz kijelölése a sima dobozéval egyezően, a tartalom fölött (a doboz közepéhez mért helyen): saját
+    // kijelölésnél a keret (.node-frame: a téma kijelölt kerete), a világosító réteg körvonala (téma szerinti fényudvar;
+    // kitöltés nélkül, a tartalom nem fakul) és keret nélküli témában a körülötte futó kijelölés; más felhasználóé az ő
+    // színével pulzáló glow. A sima dobozon ugyanezek a felület alatt vannak.
+    function webSelection(node, own, peerColor) {
+      const [tag, geometry] = boxShapeGeometry(node);
+      if (own) {
+        const [outline, dimensions] = selectionOutline(node.shape, node.width, node.height);
+        return [
+          h(tag, {...softRect(tag, geometry), key: "sel-tint", "data-editor-only": "", class: "selection-own-tint", style: {fill: "none"}, "aria-hidden": "true"}),
+          h(tag, {...geometry, key: "sel-edge", "data-editor-only": "", class: "node-frame web-select-edge", fill: "none", stroke: paint(node.fill, 2), "pointer-events": "none"}),
+          themeFrameless() ? h(outline, {...dimensions, key: "sel-own", "data-editor-only": "", class: "selection-own", filter: glow("ownFrame", selectionTint()), fill: "none",
+            stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
+        ];
+      }
+      if (!peerColor) return [];
+      const [outline, dimensions] = selectionOutline(node.shape, node.width, node.height);
+      return [h(outline, {...dimensions, key: "sel-peer", "data-editor-only": "", class: "selection-glow", color: peerColor, filter: glow("peer", peerColor), fill: "none",
+        stroke: peerColor, "stroke-width": 3, "pointer-events": "none"})];
+    }
     const LiveFrame = {
       props: {node: Object, layer: Number},
       setup: props => () => {
@@ -8084,15 +8121,12 @@ createApp({
         // A görgetősáv minden futó (vagy álló) ablakon látszik, ha az oldal túlnyúlik rajta; a keret csak kijelölve.
         const bars = state === "ready" ? liveScrollbars(node) : [];
         // Felfüggesztett, képre vett ablak: rejtve (a doboz képe látszik alatta), amíg a kép a doboz méretéhez illik.
-        const parked = !active && liveHidden.has(node.id) && !selectedLive(node.id) && ledLive.value !== node.id && !!localViewOf(node);
-        // Képkészítés (élőből passzívba, vagy a kép nélküli passzív doboz első képe): halvány ablak, „Rendering…” felirat.
-        const rendering = plainRendering.has(node.id) || plainWarm.has(node.id);
-        // Kijelölés kerete az ablak körül (a doboz SVG-kerete az ablak alatt nem látszik): saját kijelölésnél a kijelölés
-        // színével, a többiekénél az ő színükkel – az interaktív állapottól függetlenül.
-        const chosen = selectedLive(node.id), peerColor = nodeUiOf(node.id).peerColor;
-        const frame = h("div", {key: "frame", class: ["web-live", {active, parked, rendering, ready: state === "ready", chosen: chosen && !active, peer: !chosen && !!peerColor}], "data-live": node.id,
+        // Képkészítés (élőből passzívba, vagy a kép nélküli passzív doboz első képe; más szerkesztőnél is): halvány ablak,
+        // „Rendering…” felirat – közben a felfüggesztett ablak is látszik.
+        const rendering = plainRendering.has(node.id) || plainWarm.has(node.id) || peerRendering.has(node.id);
+        const parked = !active && !rendering && liveHidden.has(node.id) && !selectedLive(node.id) && ledLive.value !== node.id && !!localViewOf(node);
+        const frame = h("div", {key: "frame", class: ["web-live", {active, parked, rendering, ready: state === "ready"}], "data-live": node.id,
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
-            "--frame-color": chosen ? selectionTint() : peerColor ?? undefined,
             // Interaktívan az oldal minden fölött áll: a rajta átfutó vonalak és a fölötte álló dobozok nem fogják el az egeret.
             zIndex: active ? 2147483000 : props.layer}}, [
           h("iframe", {...frameAttributes, src: destination.href, title: nodeName(node), tabindex: active ? 0 : -1,
@@ -8107,10 +8141,17 @@ createApp({
         // A görgetősáv külön rétegben, minden fölött (a dobozon átfutó vonalak és a fölötte álló dobozok sem takarják). A
         // szerkezet mindig ugyanaz (csomagoló + sávréteg vagy üres hely): különben a Vue újra létrehozná az iframe-et, és az
         // oldal újratöltődne.
+        // A kijelölés (webSelection) az ablak fölötti rétegben, körben `pad` hellyel a fényudvarnak és a külső körvonalnak.
+        const own = selectedLive(node.id), peerColor = own ? null : nodeUiOf(node.id).peerColor, pad = 40;
+        const marked = state === "ready" && (own || peerColor) ? h("div", {key: "select", class: "web-live-select", "aria-hidden": "true",
+          style: {left: position.x - node.width / 2 - pad + "px", top: position.y - node.height / 2 - pad + "px", width: node.width + 2 * pad + "px", height: node.height + 2 * pad + "px",
+            zIndex: active ? 2147483050 : own ? 2147481900 : props.layer}},
+          [h("svg", {width: node.width + 2 * pad, height: node.height + 2 * pad, viewBox: [-node.width / 2 - pad, -node.height / 2 - pad, node.width + 2 * pad, node.height + 2 * pad].join(" ")},
+            [h("g", {class: own ? "own-selected" : undefined}, webSelection(node, own, peerColor))])]) : null;
         return [frame, bars.length ? h("div", {key: "bars", class: "web-live-bars", "data-live-bars": node.id,
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
             // Kijelölve minden fölött; kijelöletlenül a doboz rétegében (a fölötte álló doboz takarja).
-            zIndex: active ? 2147483100 : selectedLive(node.id) ? 2147482000 : props.layer}}, bars) : null];
+            zIndex: active ? 2147483100 : selectedLive(node.id) ? 2147482000 : props.layer}}, bars) : null, marked];
       },
     };
     function liveWires(node, position) {

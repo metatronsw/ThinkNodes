@@ -715,6 +715,19 @@ final class Collaboration: @unchecked Sendable {
                 }
                 return
             }
+            // .web doboz képkészítése (élőből passzívba váltás): a többiek is elhalványítják az élő ablakot, „Rendering…”
+            // felirattal (`on`), amíg a kép el nem készül. Bármelyik szerkesztőtől; átmeneti, nem tárolódik.
+            struct Rendering: Codable { let webRendering: String; let on: Bool }
+            if let frame = try? JSONDecoder().decode(Rendering.self, from: Data(text.utf8)) {
+                guard validSlug(frame.webRendering), let data = try? JSONEncoder().encode(frame) else { return }
+                let message = String(decoding: data, as: UTF8.self)
+                self?.lock.withLock {
+                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                          !sender.viewing, sender.seen.duration(to: .now) < .seconds(45) else { return }
+                    for (id, other) in room.peers where id != client { other.socket?.send(message) }
+                }
+                return
+            }
             // Görgetés élő követése: aki a dobozt fogja, annak a görgetési helyzete megy a többieknek (a mentés külön, a
             // munkalappal történik). Nem tárolódik.
             struct Scroll: Codable { let scroll: Bool; let node: String; let x: Double; let y: Double }
