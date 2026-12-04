@@ -489,6 +489,17 @@ import VaporTesting
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/","scroll":[0,200000]}"#) == nil)
     #expect(WebLiveFrame(#"{"webNav":"doboz1","path":"/demo/prezi.web/","scroll":[0]}"#) == nil)
     #expect(WebLiveFrame(#"{"scroll":true,"node":"n","x":1,"y":2}"#) == nil)
+    // Elemhez kötött görgetés és újraszinkronizálás (előadás).
+    let anchored = try #require(WebLiveFrame(##"{"webNav":"doboz1","path":"/demo/prezi.web/","scroll":[0,420],"at":{"selector":"#resz","offset":-12.5},"resync":true}"##))
+    #expect(anchored.message.contains("#resz") && anchored.message.contains("resync"))
+    #expect(WebLiveFrame(#"{"webNav":"doboz1","scroll":[0,1],"at":{"selector":"","offset":0}}"#) == nil)
+    // Az előadó művelete: kattintás, mező értéke, billentyű; ismeretlen fajta és hibás alak nem megy tovább.
+    #expect(WebLiveFrame(##"{"webAct":"doboz1","kind":"click","selector":"#gomb","point":[0.5,0.25]}"##) != nil)
+    #expect(WebLiveFrame(#"{"webAct":"doboz1","kind":"input","selector":"input[name=\"q\"]","value":"szöveg","checked":false}"#) != nil)
+    #expect(WebLiveFrame(#"{"webAct":"doboz1","kind":"key","key":"ArrowRight","code":"ArrowRight","mods":[false,false,false,false]}"#) != nil)
+    #expect(WebLiveFrame(##"{"webAct":"doboz1","kind":"click","selector":"#gomb","point":[2,0]}"##) == nil)
+    #expect(WebLiveFrame(##"{"webAct":"doboz1","kind":"eval","selector":"#gomb"}"##) == nil)
+    #expect(WebLiveFrame(#"{"webAct":"Rossz Doboz","kind":"key","key":"a","code":"KeyA","mods":[false,false,false,false]}"#) == nil)
 }
 
 /// Frissítés előtti leállás (RestartNotice): a várakozó hosszú lekérdezés azonnal válaszol `restarting`-gal, újabb nem

@@ -565,6 +565,11 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "web", image: fakePNG(5000, 5000), anchors: [:], user: owner, unlocks: []) }
     let shot = try store.storeWebSnapshot(project, node: "web", image: fakePNG(640, 400), anchors: ["#gomb": [0.5, 0.5, 0.2, 0.2]], user: owner, unlocks: [])
     #expect(Idea.validWebSnapshot(shot))
+    // A kép a .web mappa `_kepek` almappájában van (kívülről linkelhető), a kísérője rejtett; az oldal változata nem
+    // változik tőle (nincs újratöltés, a szkript-jóváhagyás marad).
+    let pictures = (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("demo/prezi.web/_kepek").path)) ?? []
+    #expect(pictures.contains { $0.hasSuffix("~web.png") && !$0.hasPrefix(".") } && pictures.contains { $0.hasPrefix(".") && $0.hasSuffix("~web.json") })
+    #expect(try store.webPageVersion(request, user: owner, unlocks: []) == page)
     #expect(try store.webSnapshot(project, node: "web", user: outsider, unlocks: []).type == "image/png")
     #expect(try store.webSnapshotAnchors(project, node: "web", user: owner, unlocks: []) == ["#gomb": [0.5, 0.5, 0.2, 0.2]])
     board.nodes[0].webSnapshot = shot
@@ -585,6 +590,28 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     #expect(store.webAnchors(board, at: project).isEmpty)
     let drawing = try store.preview(project, user: owner)
     #expect(!drawing.contains("data:image/png;base64," + fakePNG(640, 400).base64EncodedString()))
+    // Kép nélkül a horgonyhelyek kérése is 404 (a szerkesztő ebből tudja, hogy új képet kell készítenie).
+    #expect(throws: (any Error).self) { try store.webSnapshotAnchors(project, node: "web", user: owner, unlocks: []) }
+    // Kézzel feltöltött tartalékkép: külön fájl (`~kezi`), a rajzban készített kép híján ez áll; a mező törlésével törlődik.
+    #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "web", image: fakePNG(300, 200), anchors: [:], user: outsider, unlocks: [], manual: true) }
+    let manual = try store.storeWebSnapshot(project, node: "web", image: fakePNG(300, 200), anchors: [:], user: owner, unlocks: [], manual: true)
+    #expect(Idea.validWebSnapshot(manual))
+    let kept = (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("demo/prezi.web/_kepek").path)) ?? []
+    #expect(kept.contains { $0.hasSuffix("~web~kezi.png") })
+    #expect(try store.webSnapshot(project, node: "web", user: outsider, unlocks: [], manual: true).type == "image/png")
+    #expect(throws: (any Error).self) { try store.webSnapshot(project, node: "web", user: owner, unlocks: []) }
+    board.nodes[0].webManual = manual
+    board = try store.update(project, worksheet: board, user: owner)
+    #expect(boardSVG(board, assetBase: "/demo").contains("/api/web-snapshot/demo?id=web&amp;kind=manual&amp;v=" + manual))
+    #expect(try store.preview(project, user: owner).contains("data:image/png;base64," + fakePNG(300, 200).base64EncodedString()))
+    let both = try store.storeWebSnapshot(project, node: "web", image: fakePNG(320, 200), anchors: [:], user: owner, unlocks: [])
+    board.nodes[0].webSnapshot = both
+    board = try store.update(project, worksheet: board, user: owner)
+    #expect(boardSVG(board, assetBase: "/demo").contains("/api/web-snapshot/demo?id=web&amp;v=" + both))
+    #expect(try store.webSnapshot(project, node: "web", user: owner, unlocks: [], manual: true).type == "image/png")
+    board.nodes[0].webSnapshot = nil; board.nodes[0].webManual = nil
+    board = try store.update(project, worksheet: board, user: owner)
+    #expect(throws: (any Error).self) { try store.webSnapshot(project, node: "web", user: owner, unlocks: [], manual: true) }
     // Doboz törlése: a pillanatképe is törlődik.
     let again = try store.storeWebSnapshot(project, node: "web", image: fakePNG(320, 200), anchors: [:], user: owner, unlocks: [])
     board.nodes[0].webSnapshot = again

@@ -3,7 +3,7 @@
 // sütivel), `data:` URL-re cseréljük, SVG `foreignObject`-be csomagoljuk, képként betöltjük és canvasra rajzoljuk.
 // Az SVG képként nem futtat szkriptet, és nem tölt külső erőforrást.
 
-import {boxLimits, frameAttributes, liveFrames} from "./web-live.js";
+import {boxLimits} from "./web-live.js";
 
 // A kép: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² képpont (mint a .web doboz, web-live.js boxLimits;
 // a szerver is ennyit fogad el: Model.swift storeWebSnapshot).
@@ -34,9 +34,19 @@ export const transientFailure = response => !response || response.status >= 500 
 
 // A `captured` üzenetből önálló SVG-szöveg: minden erőforrás beágyazva. `missing`: az átmeneti hibával kimaradt
 // erőforrások száma – ilyen képet nem érdemes eltenni (a következő próbálkozás teljes lehet).
-export async function selfContained(captured, {fetcher = fetch} = {}) {
+// Átmeneti hibánál (hálózat, 5xx, lejárt bérlet) a letöltés `retries` alkalommal újrapróbálkozik: egy pillanatnyi
+// kimaradás miatt ne legyen hiányos a kép.
+export async function selfContained(captured, {fetcher = fetch, retries = 2, pause = 400} = {}) {
   const loaded = new Map();
   let bytes = 0, missing = 0;
+  async function download(url) {
+    for (let attempt = 0; ; attempt++) {
+      let response = null;
+      try { response = await fetcher(url, {credentials: "same-origin", cache: "no-cache"}); } catch { /* hálózati hiba: átmeneti */ }
+      if (response?.ok || (response && !transientFailure(response)) || attempt >= retries) return response;
+      await new Promise(resolve => setTimeout(resolve, pause * (attempt + 1)));
+    }
+  }
   async function embed(address, base) {
     const url = address.startsWith("data:") ? null : ownURL(address, base);
     if (!url) return null;
@@ -44,8 +54,8 @@ export async function selfContained(captured, {fetcher = fetch} = {}) {
       if (loaded.size > limits.resources) return null;
       try {
         // A szerver ETag-gel válaszol (`no-cache`): a gyorsítótárban lévő kép ellenőrzése 304, nem újratöltés.
-        const response = await fetcher(url, {credentials: "same-origin", cache: "no-cache"});
-        if (!response.ok) { if (transientFailure(response)) missing++; return null; }
+        const response = await download(url);
+        if (!response?.ok) { if (transientFailure(response)) missing++; return null; }
         const blob = await response.blob();
         bytes += blob.size;
         return bytes > limits.bytes ? null : await dataURL(blob);
@@ -71,8 +81,8 @@ export async function selfContained(captured, {fetcher = fetch} = {}) {
     const url = ownURL(address, captured.base);
     if (!url) return;
     try {
-      const response = await fetcher(url, {credentials: "same-origin", cache: "no-cache"});
-      if (response.ok) collect(await response.text(), url); else if (transientFailure(response)) missing++;
+      const response = await download(url);
+      if (response?.ok) collect(await response.text(), url); else if (transientFailure(response)) missing++;
     } catch { missing++; }
   }));
   captured.inline.forEach(css => collect(css, captured.base));
@@ -125,8 +135,27 @@ export async function rasterize({svg, width, height}, density = 2, settle = 0) {
   const image = new Image();
   await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error("Az SVG nem tölthető be képként.")); image.src = address; });
   times.load = Math.round(clock() - from); from = clock();
-  // Safari: az SVG-képbe ágyazott képek és betűk a betöltés jelzése után, késve készülnek el; `settle` ms várakozás.
-  if (settle) await new Promise(resolve => setTimeout(resolve, settle));
+  // Safari: az SVG-képbe ágyazott képek és betűk a betöltés jelzése után, késve készülnek el. Ellenőrzött rajzolás: a
+  // kép kicsinyítve újra és újra kirajzolódik, amíg két egymást követő rajz meg nem egyezik (a beágyazott képek
+  // megjelentek) – legalább `settle` ms, legfeljebb a négyszerese. Ha addig sem áll be, a kép `unsettled` (hiányos lehet).
+  let unsettled = false;
+  if (settle) {
+    const probe = document.createElement("canvas"), context = probe.getContext("2d", {willReadFrequently: true});
+    probe.width = probe.height = 48;
+    const sample = () => { try { context.clearRect(0, 0, 48, 48); context.drawImage(image, 0, 0, 48, 48); return context.getImageData(0, 0, 48, 48).data.join(); } catch { return null; } };
+    const began = clock(), step = Math.max(50, settle / 3);
+    let last = sample(), stable = false;
+    while (last !== null && clock() - began < settle * 4) {
+      await new Promise(resolve => setTimeout(resolve, step));
+      const now = sample();
+      stable = now === last;
+      last = now;
+      if (stable && clock() - began >= settle) break;
+    }
+    // A minta nem olvasható (szennyezett vászon): marad a fix várakozás.
+    if (last === null) await new Promise(resolve => setTimeout(resolve, Math.max(0, settle - (clock() - began)))); else unsettled = !stable;
+    times.settle = Math.round(clock() - from); from = clock();
+  }
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.floor(width * scale));
   canvas.height = Math.max(1, Math.floor(height * scale));
@@ -137,7 +166,7 @@ export async function rasterize({svg, width, height}, density = 2, settle = 0) {
     let blob = await encode("image/webp");
     if (!blob || blob.type !== "image/webp") blob = await encode("image/png");
     times.encode = Math.round(clock() - from);
-    return {blob, type: blob.type, width: canvas.width, height: canvas.height, times};
+    return {blob, type: blob.type, width: canvas.width, height: canvas.height, times, unsettled};
   } catch (error) {
     if (error?.name === "SecurityError") return {tainted: true, width: canvas.width, height: canvas.height, times};
     throw error;
@@ -162,102 +191,32 @@ export async function captureFrame(frames, id, {anchors = [], density = 2} = {})
   const drawing = await selfContained(captured);
   const image = await rasterize(drawing, density, settleTime);
   if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
-  return {...image, missing: drawing.missing, anchors: anchorRatios(captured)};
+  return {...image, missing: drawing.missing + (image.unsettled ? 1 : 0), anchors: anchorRatios(captured)};
 }
 
-// Kép a .web kezdőlapjáról egy rejtett iframe-ben (az előnézet generálása, a Chromium helyett). `width` × `height`: a
-// doboz mérete vászonegységben; `scale`: oldalnagyítás. A rejtett iframe a látható területen áll, átlátszóan, a tartalom
-// alatt: képernyőn kívül vagy `display: none` mellett a böngésző nem futtatja a képkockáit.
-// Egyszerre egy készül (sor). Eredmény: {blob, type, width, height, anchors} vagy {error}.
-let queue = Promise.resolve();
-export function capturePage(href, options) {
-  const task = queue.then(() => capturePageNow(href, options), () => capturePageNow(href, options));
-  queue = task.catch(() => {});
-  return task;
-}
-async function capturePageNow(href, {width, height, scale = 1, anchors = [], wait = 400, timeout = 15000, density = 2} = {}) {
-  const holder = document.createElement("div"), frame = document.createElement("iframe");
-  Object.assign(holder.style, {position: "fixed", left: "0", top: "0", opacity: "0", zIndex: "-1", pointerEvents: "none"});
-  for (const [name, value] of Object.entries(frameAttributes)) frame.setAttribute(name, value);
-  frame.setAttribute("tabindex", "-1");
-  frame.setAttribute("aria-hidden", "true");
-  Object.assign(frame.style, {width: Math.round(width / scale) + "px", height: Math.round(height / scale) + "px", border: "0"});
-  holder.appendChild(frame);
-  let ready;
-  const loaded = new Promise(resolve => { ready = resolve; });
-  const frames = liveFrames({onState: (id, state) => { if (state === "ready" || state === "failed") ready(state); }});
+// Kézzel feltöltött kép (képernyőfotó) a doboz tartalékképének: WebP-re (tartalékként PNG-re) alakítva, a képkorláton
+// belülre kicsinyítve. Eredmény: {blob, type, width, height}.
+export async function pictureBlob(file) {
+  const address = URL.createObjectURL(file);
   try {
-    document.body.appendChild(holder);
-    frames.attach("page", frame);
-    frame.src = href;
-    const state = await Promise.race([loaded, new Promise(resolve => setTimeout(() => resolve("timeout"), timeout))]);
-    if (state !== "ready") return {error: "Az oldal nem töltődött be."};
-    // Az oldal saját indulása (szkriptek, késleltetett tartalom): rövid várakozás a kép előtt. A belépő animációkat nem
-    // kell kivárni: a híd a végállapotukra ugratja őket (`settle`), a betűket megvárja.
-    await new Promise(resolve => setTimeout(resolve, wait));
-    const captured = await frames.request("page", "capture", "captured", {anchors, settle: true}, timeout);
-    if (!captured || captured.error) return {error: captured?.error ?? "Az oldal nem válaszolt."};
-    // A kép a doboz méretében készül: az oldal CSS-mérete (doboz / nagyítás) × nagyítás × sűrűség.
-    const drawing = await selfContained(captured);
-    const image = await rasterize(drawing, density * scale, settleTime);
-    if (image.tainted || !image.blob) return {error: "A böngésző nem engedi kiolvasni a képet."};
-    return {...image, missing: drawing.missing, anchors: anchorRatios(captured)};
-  } catch (error) {
-    return {error: String(error?.message ?? error)};
-  } finally {
-    frames.detach("page", frame);
-    holder.remove();
-  }
+    const image = new Image();
+    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error("A fájl nem tölthető be képként.")); image.src = address; });
+    const width = image.naturalWidth, height = image.naturalHeight;
+    if (!width || !height) throw new Error("A fájl nem tölthető be képként.");
+    const scale = Math.min(1, limits.side / Math.max(width, height), Math.sqrt(limits.area / (width * height)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(width * scale));
+    canvas.height = Math.max(1, Math.floor(height * scale));
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    const encode = type => new Promise(resolve => canvas.toBlob(resolve, type, .9));
+    let blob = await encode("image/webp");
+    if (!blob || blob.type !== "image/webp") blob = await encode("image/png");
+    if (!blob) throw new Error("A kép nem alakítható át.");
+    return {blob, type: blob.type, width: canvas.width, height: canvas.height};
+  } finally { URL.revokeObjectURL(address); }
 }
 
-// --- Saját előnézetek a böngészőben (IndexedDB): a kliens a maga készítette .web képeket itt tartja, a szerverre nem
-// tölti fel (docs/web-alvo-allapot-plan.md „Előnézet: saját kép”). Kulcs: cím | szélesség | magasság | nagyítás | az
-// oldal változata. Ha a tár nem érhető el (privát ablak, tiltás), a kép csak a munkamenet idejére marad meg.
-const previewKeep = 80, previewAge = 30 * 24 * 3600 * 1000, sessionPreviews = new Map();
-let previewDB;
-function previewDatabase() {
-  previewDB ??= new Promise(resolve => {
-    try {
-      const request = indexedDB.open("thinknodes-web-previews", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("images");
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = request.onblocked = () => resolve(null);
-    } catch { resolve(null); }
-  });
-  return previewDB;
-}
-const settled = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result ?? null); request.onerror = () => resolve(null); });
-
-// A tárolt kép: {blob, anchors} vagy null.
-export async function storedPreview(key) {
-  if (sessionPreviews.has(key)) return sessionPreviews.get(key);
-  const db = await previewDatabase();
-  if (!db) return null;
-  try {
-    const record = await settled(db.transaction("images").objectStore("images").get(key));
-    if (!record?.blob) return null;
-    const found = {blob: record.blob, anchors: record.anchors ?? {}};
-    sessionPreviews.set(key, found);
-    return found;
-  } catch { return null; }
-}
-
-// Tárolás; ugyanennek a .web-nek és méretnek a régebbi (más oldalváltozatú) képe, a 30 napnál régebbiek és a 80 fölötti
-// legrégebbiek törlődnek.
-export async function storePreview(key, {blob, anchors = {}}) {
-  sessionPreviews.set(key, {blob, anchors});
-  const db = await previewDatabase();
-  if (!db) return;
-  try {
-    const store = db.transaction("images", "readwrite").objectStore("images"), now = Date.now();
-    store.put({blob, anchors, at: now}, key);
-    const prefix = key.slice(0, key.lastIndexOf("|") + 1), keys = await settled(store.getAllKeys()) ?? [], kept = [];
-    for (const other of keys) {
-      if (other === key) continue;
-      if (typeof other === "string" && other.startsWith(prefix)) { store.delete(other); sessionPreviews.delete(other); continue; }
-      const record = await settled(store.get(other));
-      if (!record || now - (record.at ?? 0) > previewAge) store.delete(other); else kept.push([record.at ?? 0, other]);
-    }
-    for (const [, other] of kept.sort((a, b) => b[0] - a[0]).slice(previewKeep - 1)) store.delete(other);
-  } catch { /* a kép a munkamenetben megvan */ }
+// A böngészőben tartott saját előnézetek tára (IndexedDB, 2026-12-04-ig) megszűnt: a maradékát töröljük.
+export function forgetStoredPreviews() {
+  try { indexedDB.deleteDatabase("thinknodes-web-previews"); } catch { /* nincs tár */ }
 }

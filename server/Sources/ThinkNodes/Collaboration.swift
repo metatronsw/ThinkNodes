@@ -557,7 +557,8 @@ final class Collaboration: @unchecked Sendable {
 
     /// A lap .web pillanatképei (doboz → változat).
     static func webSnapshots(_ sheet: Worksheet) -> [String: String] {
-        Dictionary(sheet.nodes.compactMap { node in node.webSnapshot.map { (node.id, $0) } }, uniquingKeysWith: { first, _ in first })
+        Dictionary(sheet.nodes.compactMap { node in node.webSnapshot == nil && node.webManual == nil ? nil : (node.id, (node.webSnapshot ?? "") + "|" + (node.webManual ?? "")) },
+                   uniquingKeysWith: { first, _ in first })
     }
 
     /// `ownSelections`: a mentő felhasználó saját (másik ablakban lévő) kijelölése nem zárja a dobozt – a külön ablakos
@@ -1000,13 +1001,35 @@ struct WebLiveFrame: Equatable {
 
     init?(_ text: String) {
         guard text.utf8.count <= 4096, let data = text.data(using: .utf8) else { return nil }
-        struct Navigation: Codable { let webNav: String; let path: String?; let scroll: [Double] }
+        struct Anchor: Codable { let selector: String; let offset: Double }
+        struct Navigation: Codable { let webNav: String; let path: String?; let scroll: [Double]; let at: Anchor?; let resync: Bool? }
+        /// Az előadó művelete az oldalon (kattintás, mező értéke, billentyű): a követőknél lejátszva (web-bridge.js replay).
+        struct Action: Codable {
+            let webAct: String; let kind: String; let selector: String?
+            let point: [Double]?; let value: String?; let checked: Bool?; let key: String?; let code: String?; let mods: [Bool]?
+        }
         func encoded<T: Encodable>(_ value: T) -> String? { (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } }
+        /// A választó alakja, mint a kliensen (web-live.js validSelector).
+        func selector(_ value: String) -> Bool { !value.isEmpty && value.utf8.count <= 256 && !value.unicodeScalars.contains { $0.value < 32 || $0.value == 127 } }
         if let frame = try? JSONDecoder().decode(Navigation.self, from: data) {
             // Az útvonal csak a szerveren belüli, a .web-en belüli cím lehet (a kliens a doboz .web címéhez is méri).
             guard validSlug(frame.webNav), frame.scroll.count == 2, frame.scroll.allSatisfy({ $0.isFinite && (0...100_000).contains($0) }),
                   frame.path.map({ $0.hasPrefix("/") && !$0.hasPrefix("//") && !$0.contains("..") && !$0.contains("\\") && $0.utf8.count <= 2048 && $0.lowercased().contains(".web/") }) != false,
+                  frame.at.map({ selector($0.selector) && $0.offset.isFinite && abs($0.offset) <= 100_000 }) != false,
                   let message = encoded(frame) else { return nil }
+            self.message = message
+            return
+        }
+        if let frame = try? JSONDecoder().decode(Action.self, from: data) {
+            guard validSlug(frame.webAct), frame.selector.map(selector) != false else { return nil }
+            let valid: Bool
+            switch frame.kind {
+            case "click": valid = frame.selector != nil && frame.point?.count == 2 && frame.point?.allSatisfy({ $0.isFinite && (0...1).contains($0) }) == true
+            case "input": valid = frame.selector != nil && (frame.value?.utf8.count ?? .max) <= 3000 && frame.checked != nil
+            case "key": valid = (1...32).contains(frame.key?.utf8.count ?? 0) && (frame.code?.utf8.count ?? .max) <= 32 && frame.mods?.count == 4
+            default: valid = false
+            }
+            guard valid, let message = encoded(frame) else { return nil }
             self.message = message
             return
         }

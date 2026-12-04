@@ -337,6 +337,8 @@ package struct Idea: Codable, Equatable, Sendable {
     package var webScale: Double?
     /// .web doboz saját pillanatképének változata (a kép a lap mappájában: `.tn-web/<doboz>.webp`); hiányzik = nincs.
     package var webSnapshot: String?
+    /// .web doboz kézzel feltöltött tartalékképének változata (`_kepek/<lap>~<doboz>~kezi.*`); hiányzik = nincs.
+    package var webManual: String?
     /// Text NAGYBETŰS megjelenítése (doboz szövege, doboz alatti Text, szövegfájl); a tárolt szöveg nem változik.
     package var uppercase: Bool?
     /// Kép és előnézetes doboz kerete: kép alapból ki (true = be), előnézet alapból be (false = ki); színe a doboz színe.
@@ -390,7 +392,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, hideText, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -939,6 +941,8 @@ extension Idea {
         webScale = web && scale.map({ $0.isFinite && $0 >= 0.25 && $0 <= 2 && $0 != 1 }) == true ? scale : nil
         let snapshot = try? fields.decode(String.self, forKey: .webSnapshot)
         webSnapshot = web && snapshot.map(Self.validWebSnapshot) == true ? snapshot : nil
+        let manual = try? fields.decode(String.self, forKey: .webManual)
+        webManual = web && manual.map(Self.validWebSnapshot) == true ? manual : nil
         uppercase = try? fields.decode(Bool.self, forKey: .uppercase)
         frame = try? fields.decode(Bool.self, forKey: .frame)
         frameWidth = try? fields.decode(Double.self, forKey: .frameWidth)

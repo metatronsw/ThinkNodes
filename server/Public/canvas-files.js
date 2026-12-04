@@ -147,7 +147,7 @@ export async function importFile(blob, path, csrf, {htmlAsWeb = true} = {}) {
   // Önálló HTML: azonnal saját .web mappa, a vásznon webdoboz (docs/web-frissites-plan.md 2.).
   if (htmlAsWeb && (ext === "html" || ext === "htm") && isHTMLFile(blob) && blob.size <= 100*1024*1024) {
     const item = await uploadFolderAsWeb(singlePageFolder(blob), path, csrf);
-    return {text: item.title, link: {kind: "web", target: item.reference}, width: 320, height: 200};
+    return {text: item.title, link: {kind: "web", target: item.reference}, webView: "live", width: 320, height: 200};
   }
   const zipHeader = ext === "zip" && blob.size <= 100*1024*1024
     ? new Uint8Array(await blob.slice(0, 4).arrayBuffer()).join() === "80,75,3,4" : false;
@@ -159,7 +159,7 @@ export async function importFile(blob, path, csrf, {htmlAsWeb = true} = {}) {
     });
     if (response.ok) {
       const item = await response.json();
-      return {text: item.title, link: {kind: "web", target: item.reference}, width: 320, height: 200};
+      return {text: item.title, link: {kind: "web", target: item.reference}, webView: "live", width: 320, height: 200};
     }
     if (!response.headers.has("X-ThinkNodes-Not-Website")) {
       const detail = await response.json().catch(() => ({}));

@@ -94,6 +94,16 @@ extension WorksheetStore {
                 try rejectLink(settings)
                 try files.copyItem(at: settings, to: site.appendingPathComponent(".settings.json"))
             }
+            // A dobozok képei (`_kepek`) a cserélt oldallal maradnak (a doboz képe a következő képkészítésig a régi).
+            let pictures = web.directory.appendingPathComponent(Self.webSnapshotFolder, isDirectory: true)
+            let carried = site.appendingPathComponent(Self.webSnapshotFolder, isDirectory: true)
+            if files.fileExists(atPath: pictures.path), (try? rejectLink(pictures)) != nil {
+                try? files.createDirectory(at: carried, withIntermediateDirectories: true)
+                for name in (try? files.contentsOfDirectory(atPath: pictures.path)) ?? []
+                    where ["webp", "png", "json"].contains((name as NSString).pathExtension.lowercased()) && !files.fileExists(atPath: carried.appendingPathComponent(name).path) {
+                    try? files.copyItem(at: pictures.appendingPathComponent(name), to: carried.appendingPathComponent(name))
+                }
+            }
             let ctx = try context(WorksheetPath([project]))
             let trashed = try trashDestination(web.directory, in: ctx)
             try files.moveItem(at: web.directory, to: trashed)

@@ -1,3 +1,13 @@
+- 2026-12-04 · .web képkészítés: megvárja a látható képek betöltését, az átmeneti letöltési hibát kétszer újrapróbálja, Safariban ellenőrzött rajzolás (a fix 600 ms helyett addig rajzol, amíg a kép be nem áll).
+- 2026-12-04 · Előadás: a .web doboz görgetése elemhez kötve megy át, a vezető kattintásai, mezőértékei és billentyűi a követőnél lejátszódnak; „Weboldalak újraszinkronizálása” gomb az előadónál.
+- 2026-12-04 · A `web-states-probe.mjs` és a `safari-web-states.py` próba átírva a látható felfüggesztésre, az automatikus képre és az előadás-szinkronra.
+- 2026-12-04 · .web doboz: ha nincs képe (vagy a képét törölték), az első betöltés után magától elkészül – üres doboz / bélyegkép nem marad; a böngészőben tartott saját előnézet (IndexedDB, rejtett ablak) megszűnt.
+- 2026-12-04 · .web doboz: kézzel feltölthető tartalékkép (fájl gomb), amely akkor látszik, ha az oldal nem töltődött be, vagy nincs készített kép.
+- 2026-12-04 · A .web doboz képe (pillanatkép) dobozonként a .web mappa `_kepek` almappájába kerül: kívülről linkelhető, az oldaltérképen látszik és lomtárba tehető; a régi képek az első használatkor átköltöznek, a lap átnevezését / másolását és a weboldal cseréjét követik.
+- 2026-12-04 · .web doboz: megnyitáskor minden élő doboz betöltődik; a kijelölésből kikerült ablak láthatóan, megállítva marad (nincs képcsere, villanás, betűváltás), egyszerre egy fut; passzív (kép) csak memóriahiánynál; az 5 perces kiürítés megszűnt (server/docs/web-kep-ujragondolas-plan.md 1–2.).
+- 2026-12-04 · Beemelt weboldal-doboz rögtön élő, és nem nyílik meg rajta a megjegyzés szerkesztése.
+- 2026-12-04 · A .web doboz „Pillanatkép törlése” gombja megszűnt (a fényképezőgép mindig új képet készít).
+- 2026-12-04 · Javítva: a kigörgetett oldalelemre kötött vonal a .web doboz mögé kerül (nem fut át a weboldalon), a dobozon kívül látszik; az exportban is.
 - 2026-12-04 · A .web doboz hosszú, keskeny oldalhoz tovább nyúlhat: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² (pl. 1000 × 16 000); a pillanatkép sűrűsége ehhez igazodik (a szerver 16 000-es oldalt és 4096² képpontot fogad el), más linkre váltva a doboz 4096-ra rövidül.
 - 2026-12-04 · Javítva: az oldaltérkép Mappák részén lomtárba tett mappa újratöltés nélkül is eltűnik (az utolsó után a szekció is).
 - 2026-12-04 · Oldaltérkép: a Mappák szekció is becsukható, mint a Weboldalak; a számok mindenhol zárójelben (Mappák (3), Weboldalak (2), Lomtár (1), mappasor „(2 lap, 3 fájl)”, Tickets).

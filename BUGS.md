@@ -5,6 +5,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### .web doboz (2026-12-04)
+- Kijelölt, nem interaktív élő dobozon jobb klikk után (nyitott helyi menü mellett) a görgő sem az oldalt nem görgeti, sem a vásznat nem nagyítja (Chrome, `web-live` próbalap; a korábbi kóddal is így volt). A README szerint ilyenkor a vászon nagyít – eldöntendő, hogy a nyitott menü szándékosan nyeli-e el a görgőt.
+- Az előadó műveleteinek lejátszása szintetikus esemény: a böngésző alapműveletei közül a link követése és a gombnyomás megtörténik, de pl. a szövegbe gépelés billentyűnként nem (helyette a mező értéke megy át), és az Enter nem küld el űrlapot.
+
 ### Weboldal frissítése, önálló .html (2026-12-03)
 + Kézzel (Chrome és Safari): a .web doboz **Weboldal frissítése** gombja – a kérdőablak, a ZIP-, mappa- és fájlválasztó, a mégse ág; csere után a doboz élő ablaka és képe frissül, egy másik böngészőben nyitott szerkesztőben is; a régi változat a lomtárból visszaállítható.
 + Éles szerveren: a frissítés (a lomtárba helyezés és a csere) a `/var/lib/thinknodes/Projects` alatt működik (jogosultságok, egy kötet).
@@ -40,7 +44,7 @@ Jelölés – minden tétel ezzel kezdődik:
 * A kijelölésből kikerült (felfüggesztett / alvó) .web dobozon a saját görgetősáv csúszkája jelzésként látszik marad (szándékos: mutatja, hogy az oldal görgethető és hol tart); ha zavaró, elrejthető vagy csak rámutatáskor jelenhet meg.
 + Élő ablak csak a kijelölt dobozon (2026-12-03, próbaképp): szemmel – kijelöléskor a kép → élő oldal váltása (betöltési idő, villanás, a görgetés a tetején kezdődik), a vonalak helye képen és élőben, több felhasználóval.
 * Az első kattintás a kijelöletlen élő .web dobozt kijelöli és rögtön interaktívvá is teszi (a kijelölés lenyomáskor történik); interaktív állapotban az oldal minden fölött áll, a belső elemre kötött vonalak a doboz szélénél eltűnnek (Esc után visszajönnek). Megbeszélendő: csak a már kijelölt dobozra kattintás tegye interaktívvá?
-- Elalváskori helyi kép (2026-12-03): csak az ablak görgetését rögzíti, az oldalon belüli görgethető elemekét nem; a kép csak az adott böngészőben él (újratöltés után a saját előnézet – az oldal teteje – látszik). A képkészítés a szerkesztő szálán ~460 ms (DOM-sorosítás ~340 ms, raszter ~40 ms) – lásd az alvó állapot újratervezését.
+- Elalváskori helyi kép (2026-12-03): csak az ablak görgetését rögzíti, az oldalon belüli görgethető elemekét nem; a kép csak az adott böngészőben él (újratöltés után a doboz megosztott képe látszik). A képkészítés a szerkesztő szálán ~460 ms (DOM-sorosítás ~340 ms, raszter ~40 ms) – lásd az alvó állapot újratervezését.
 + A belső vonalak az interaktív oldal fölött, a görgetés megtartása elalváskor és az alvó doboz húzása szemmel Safariban (géppel csak Chrome-ban ellenőrizve).
 + .web három állapota (2026-12-03) szemmel, Safariban is (géppel csak Chrome-ban): aktív ↔ felfüggesztett ↔ passzív váltás villanás nélkül, a kép egyezik; gépelés az interaktív oldal mezőjébe felfüggesztett ablak mellett (a próbában a billentyű kattintás előtt a korábbi ablakhoz ment – az Esc ezért bármelyik ablakból kilép).
 + Távoli mozgás simítása éles szerveren (valódi hálózati késéssel és ingadozással), `--rate:50` és `--rate:100`.
@@ -48,7 +52,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - `margin: auto` a .web képén csak ott marad meg, ahol van `computedStyleMap` (Chrome, újabb Safari); máshol a flex- / rácselem a szélre csúszhat.
 - A próba-Chrome (`chrome.mjs`) kikapcsolt CSP-vel fut: az általa készített .web kép eltérhet (külső betűk). A .web képet érintő próbáknál vissza kell kapcsolni (lásd a terv „Buktató” pontját); érdemes a `chrome.mjs`-ben alapból bekapcsolva hagyni.
 * Csak olvasó / szkript nélküli néző és az export a .web dobozon pillanatkép híján a mappa saját képét vagy a helyettesítő kártyát kapja – ha ez kevés, a szerkesztőnek pillanatképet kell készítenie (legyen-e erre figyelmeztetés a dobozon?).
-+ Saját .web előnézet szemmel, Safariban és Chrome-ban: első megnyitáskor pár mp után megjelenik, újranyitáskor azonnal; privát ablakban (IndexedDB nélkül) csak a munkamenetre marad meg. Géppel Chrome-ban ellenőrizve.
 + Az éles szerveren a .web mappák mellett maradtak a régi, feltöltött előnézetek (`.név.web.tn-preview.webp` / `.png` / `.json`): a szerver már nem használja őket; törölhetők (fájltörlés, engedéllyel), egyébként a .web átnevezésekor / törlésekor tűnnek el.
 * Safariban a passzív .web kép eltér az élő ablaktól (2026-12-03, v1 lap): az árnyék szürke téglalapként, a rejtett menü egy felirata halványan látszik (a betű már egyezik). Chrome-ban a kép egyezik. A Safari képkészítésének korlátja; döntés (2026-12-03): marad a saját kép.
 * .web külön címről (docs/web-plan.md B változat): ha a .web-et nem megbízható felhasználók is feltölthetik, a homokozó helyett külön hosztnév adja az elkülönítést (DNS, tanúsítvány, CORS) – megbeszélendő, mikor kell.
@@ -58,7 +61,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Távoli dobozmozgatás Safariban: egy (közben megzavart) futásban 324 px-es ugrás látszott egyetlen képkockában; öt további futásban nem (legfeljebb 4–6 px). A próba mostantól jelzi (`nincs ugrás a mozgásban`); ha visszatér: a fogadó lap revíziója változik-e a húzás alatt (mentés közben a mozgás eldobódik-e).
 - `safari-web-states.py`: egy futásban a kiszorítás utáni kattintások elvesztek (a következő két futás hibátlan) – ha visszatér, az eseménynaplóval (pointerdown érkezik-e) újra.
 + Előadás-követés .web dobozzal szemmel, két géppel: a követőnél a vezető doboza felébred és vele görget (Chrome-ban géppel ellenőrizve, Safariban nem).
-- Passzív .web doboz horgonyos vonala: a saját előnézet elkészültéig (kb. 5 mp az első megnyitás vagy a vonal behúzása után) a vonal a doboz szélére fut; a szerver rajzaiban (export, oldaltérkép) csak pillanatképes doboznál fut a horgonyhoz.
+- Passzív .web doboz horgonyos vonala: ha a doboz képe a vonal behúzása előtt készült (a horgony helye nincs a kép mellett), a vonal a doboz szélére fut, amíg új kép nem készül (fényképezőgép); a szerver rajzaiban (export, oldaltérkép) csak pillanatképes doboznál fut a horgonyhoz.
 * A felhasználó jelentése (2026-12-02): „beakad, vonal mögé kerül” – Chrome-ban ő húzta be a vonalat, a másik online résztvevőnél rosszul jelent meg. Nem egyértelmű, mi akad be (a doboz, az oldal animációja vagy a vonal vége) és mi kerül mi mögé; a helyi próbákon (egy résztvevő) a rétegsorrend a lap sorrendjének megfelel. Pontosítás kell, utána két résztvevős Chrome-próba.
 * A felhasználó jelentése (2026-12-02): nagyon lassú a live nézet, ha animáció van benne. A `?viewer=live` megtekintő megszűnt (2026-12-03), így az élő webdobozról lehet szó – melyik lapon; utána rövid, előre jelzett Chrome-mérés.
 - A felhasználónál Chrome konzolján nagyon sok „Applying inline style violates … style-src 'self'” üzenet (2026-12-02). Helyben nem jön elő: a szerkesztőben a .web betöltése, kattintás, Ctrl-os vonalhúzás, húzás, pillanatkép 0 üzenet, a `?viewer=live` megtekintő betöltéskor ~10 (a szerver rajzának `style` attribútumai), az oldaltérkép 0. A megtekintő 2026-12-03-án megszűnt: ha az üzenetek onnan jöttek, velük együtt eltűntek – újra figyelendő; ha maradnak, kell a forrásuk (a konzol jobb oldalán a fájl:sor) és az oldal címe.

@@ -159,8 +159,73 @@
   }
 
   // --- Navigáció jelzése és vezérlése (előadás-szinkron, Kezdőlap): ritkítva, 200 ms.
-  let navTimer = 0;
-  const tellNav = () => { if (!navTimer) navTimer = setTimeout(() => { navTimer = 0; send("nav", {path: path(), scroll: [window.scrollX, window.scrollY]}); }, 200); };
+  // `at`: a nézetablak tetején álló elem (választó + a teteje a nézetablakhoz mérve): a követő ehhez az elemhez görget,
+  // így eltérő tördelésnél (más dobozméret, betű) is ugyanaz a rész látszik; a képpont a tartalék. Az elem választója
+  // csak akkor számolódik újra, ha más elem került a tetejére.
+  let navTimer = 0, navElement = null, navSelector = null;
+  function navAnchor() {
+    if (window.scrollY < 1) return undefined;
+    const hit = document.elementFromPoint(Math.max(1, window.innerWidth / 2), 4);
+    if (!hit || hit === document.documentElement || hit === document.body) return undefined;
+    if (hit !== navElement) { navElement = hit; navSelector = selectorOf(hit); }
+    return navSelector ? {selector: navSelector, offset: Math.round(hit.getBoundingClientRect().top * 10) / 10} : undefined;
+  }
+  const tellNav = () => { if (!navTimer) navTimer = setTimeout(() => { navTimer = 0; send("nav", {path: path(), scroll: [window.scrollX, window.scrollY], at: leading ? navAnchor() : undefined}); }, 200); };
+
+  // --- Előadás: állapot-szinkron (docs/web-kep-ujragondolas-plan.md „Előadás”). A vezető oldalán (`lead`) a kattintások,
+  // a mezők értéke és a nem szövegbe írt billentyűk a szerkesztőnek mennek (`act`), a követők oldalán ugyanazon az
+  // elemen lejátszódnak (`replay`). Jelszómező értéke nem megy át. A lejátszott esemény nem megbízható (`isTrusted`
+  // hamis), így a követő oldala nem küldi tovább.
+  let leading = false;
+  const typed = element => element instanceof HTMLTextAreaElement || element?.isContentEditable ||
+    (element instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(element.type));
+  function actTarget(target) {
+    for (let at = target instanceof Element ? target : null; at && at !== document.documentElement; at = at.parentElement) {
+      const selector = selectorOf(at);
+      if (selector) return {element: at, selector};
+    }
+    return null;
+  }
+  window.addEventListener("click", event => {
+    if (!leading || !event.isTrusted) return;
+    const found = actTarget(event.target);
+    if (!found) return;
+    const box = found.element.getBoundingClientRect(), ratio = (value, from, length) => length > 0 ? Math.min(1, Math.max(0, (value - from) / length)) : .5;
+    send("act", {kind: "click", selector: found.selector, point: [ratio(event.clientX, box.left, box.width), ratio(event.clientY, box.top, box.height)].map(value => Math.round(value * 1e4) / 1e4)});
+  }, true);
+  window.addEventListener("input", event => {
+    const element = event.target;
+    if (!leading || !event.isTrusted || !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) return;
+    if (element.type === "password" || element.type === "file") return;
+    const selector = selectorOf(element);
+    if (selector) send("act", {kind: "input", selector, value: String(element.value).slice(0, 1000), checked: element.checked === true});
+  }, true);
+  window.addEventListener("keydown", event => {
+    if (!leading || !event.isTrusted || event.isComposing || event.key === "Escape" || typed(event.target) || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+    const found = event.target === document.body ? null : actTarget(event.target);
+    send("act", {kind: "key", selector: found?.selector, key: event.key.slice(0, 32), code: event.code.slice(0, 32),
+      mods: [event.shiftKey, event.ctrlKey, event.altKey, event.metaKey]});
+  }, true);
+  function replay(message) {
+    const element = typeof message.selector === "string" ? find(message.selector) : null;
+    if (message.kind === "click" && element && Array.isArray(message.point)) {
+      const box = element.getBoundingClientRect(), x = box.left + box.width * message.point[0], y = box.top + box.height * message.point[1];
+      const hit = document.elementFromPoint(x, y), target = hit && element.contains(hit) ? hit : element;
+      target.closest?.("a, button, input, select, textarea, [tabindex]")?.focus?.({preventScroll: true});
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        const Kind = type.startsWith("pointer") && window.PointerEvent ? PointerEvent : MouseEvent;
+        target.dispatchEvent(new Kind(type, {bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, detail: 1}));
+      }
+    } else if (message.kind === "input" && element && typeof message.value === "string" && element.type !== "password" && element.type !== "file") {
+      if (element.type === "checkbox" || element.type === "radio") element.checked = message.checked === true; else element.value = message.value;
+      element.dispatchEvent(new Event("input", {bubbles: true}));
+      element.dispatchEvent(new Event("change", {bubbles: true}));
+    } else if (message.kind === "key" && typeof message.key === "string") {
+      const target = element ?? document.activeElement ?? document.body, mods = Array.isArray(message.mods) ? message.mods : [];
+      for (const type of ["keydown", "keyup"]) target.dispatchEvent(new KeyboardEvent(type, {bubbles: true, cancelable: true, composed: true, view: window,
+        key: message.key, code: typeof message.code === "string" ? message.code : "", shiftKey: mods[0] === true, ctrlKey: mods[1] === true, altKey: mods[2] === true, metaKey: mods[3] === true}));
+    }
+  }
 
   // --- Görgetősáv a szerkesztőben (editor.js LiveFrame: saját sáv a doboz szélén, nagyítástól független vastagsággal).
   // A vászon átméretezett elemében a natív sáv nem mindenhol húzható (Safari), és passzív dobozon az egér a vászoné –
@@ -475,9 +540,14 @@
     if (message.type === "goto") {
       // Aloldal: csak ugyanezen a szerveren, a .web-en belüli útvonal (a szülő is ellenőrzi); utána a görgetés.
       if (typeof message.path === "string" && message.path.startsWith("/") && !message.path.startsWith("//") && message.path !== path()) { location.assign(message.path); return; }
-      if (Array.isArray(message.scroll) && message.scroll.every(Number.isFinite)) window.scrollTo(message.scroll[0], message.scroll[1]);
+      if (Array.isArray(message.scroll) && message.scroll.every(Number.isFinite)) window.scrollTo({left: message.scroll[0], top: message.scroll[1], behavior: "instant"});
+      // Elemhez kötött görgetés (előadás): a vezető tetején álló elem ugyanoda kerül; ha nincs meg, marad a képpont.
+      const at = message.at, anchor = at && typeof at.selector === "string" && Number.isFinite(at.offset) ? find(at.selector) : null;
+      if (anchor) window.scrollBy({top: anchor.getBoundingClientRect().top - at.offset, behavior: "instant"});
       return;
     }
+    if (message.type === "lead") { leading = message.on === true; return; }
+    if (message.type === "replay") { try { replay(message); } catch { /* az oldal eseménykezelőjének hibája */ } return; }
     if (message.type === "capture") {
       const anchors = Array.isArray(message.anchors) ? message.anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
       // A kép a pillanatnyi állapotról (görgetés, elrendezés); a betűk utána jönnek (első alkalommal letöltés).
@@ -503,7 +573,13 @@
         nativeFrame(() => nativeFrame(once));
         nativeTimeout(once, 500);
       };
-      (document.fonts?.ready ?? Promise.resolve()).then(settled, settled);
+      // A látható képek betöltését és dekódolását megvárja (legfeljebb 3 mp): félig betöltött oldalról a kép hiányos lenne.
+      const pictures = [...document.images].filter(image => { const box = image.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && box.bottom > -64 && box.top < window.innerHeight + 64 && (image.currentSrc || image.src); }).slice(0, 200);
+      const loaded = Promise.race([new Promise(resolve => nativeTimeout(resolve, 3000)), Promise.all(pictures.map(image => image.complete
+        ? (image.naturalWidth ? image.decode?.().catch(() => {}) : null)
+        : new Promise(resolve => { image.addEventListener("load", resolve, {once: true}); image.addEventListener("error", resolve, {once: true}); })))]);
+      Promise.all([loaded, document.fonts?.ready]).then(settled, settled);
     }
   });
 })();

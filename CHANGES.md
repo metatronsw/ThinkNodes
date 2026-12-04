@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-04 – .web doboz: mindig látható oldal, automatikus kép, előadás-szinkron
+
+- **Nincs képcsere:** a lap megnyitásakor minden élő weboldal-doboz betöltődik; a kijelölésből kikerült oldal megállítva, de láthatóan marad a dobozán – visszaváltáskor nem villan, nem változik a betű, nem tűnik el kép. Kép csak akkor látszik, ha a memóriakeret betelt.
+- **Automatikus kép:** ha egy weboldal-doboznak nincs képe (vagy törölték), az első betöltés után magától elkészül – nincs üres doboz és üres bélyegkép. A böngészőben tartott saját előnézet megszűnt.
+- **A kép helye:** dobozonként a weboldal mappájában (`oldal.web/_kepek/<lap>~<doboz>.webp`): kívülről linkelhető, az oldaltérképen látszik és lomtárba tehető. A „Pillanatkép törlése” gomb megszűnt, a fényképezőgép mindig új képet készít.
+- **Tartalékkép:** a doboz eszközei között feltölthető egy kép (pl. képernyőfotó), amely akkor látszik, ha az oldal nem tölthető be, vagy nincs készített kép.
+- **Megbízhatóbb képkészítés:** megvárja az oldal képeit, újrapróbálja az átmeneti hibát, Safariban ellenőrzi, hogy a beágyazott képek megjelentek.
+- **Beemelés:** a beemelt weboldal-doboz rögtön élő, és nem nyílik meg rajta a megjegyzés szerkesztése.
+- **Kigörgetett horgony:** az oldal egy elemére kötött vonal a doboz mögé kerül, ha az elem a görgetés miatt nem látszik (a dobozon kívül továbbra is látszik).
+- **Előadás:** a követők a weboldalon ugyanazt látják, mint az előadó – a görgetés elemhez kötve megy át, a kattintások és a mezőkbe írt értékek lejátszódnak; új **Weboldalak újraszinkronizálása** gomb az előadónál.
+
 ## 2026-12-04 – Hosszú .web doboz; Mappák szekció és számok az oldaltérképen
 
 - **Hosszú, keskeny weboldal:** a .web doboz hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² (pl. 1000 × 16 000); eddig 4096 × 4096 volt. A pillanatkép élessége a mérethez igazodik. A többi doboz korlátja nem változott.

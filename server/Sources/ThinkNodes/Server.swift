@@ -2247,7 +2247,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
             return result
         }
-        let (file, type) = try await req.application.threadPool.runIfActive { try store.webSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks) }
+        let manual = req.query[String.self, at: "kind"] == "manual"
+        let (file, type) = try await req.application.threadPool.runIfActive { try store.webSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, manual: manual) }
         let result = try await req.fileio.asyncStreamFile(at: file.path)
         result.headers.replaceOrAdd(name: .contentType, value: type)
         result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
@@ -2260,9 +2261,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
         guard let id = req.query[String.self, at: "id"], let buffer = req.body.data, buffer.readableBytes > 0 else { throw Abort(.badRequest) }
-        let image = Data(buffer.readableBytesView), anchors = uploadedAnchors(req)
+        let image = Data(buffer.readableBytesView), anchors = uploadedAnchors(req), manual = req.query[String.self, at: "kind"] == "manual"
         let version = try await req.application.threadPool.runIfActive {
-            try store.storeWebSnapshot(path, node: id, image: image, anchors: anchors, user: identity.user, unlocks: identity.unlocks)
+            try store.storeWebSnapshot(path, node: id, image: image, anchors: anchors, user: identity.user, unlocks: identity.unlocks, manual: manual)
         }
         return ["version": version]
     }
@@ -2271,7 +2272,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
         let id = req.query[String.self, at: "id"] ?? ""
-        try await req.application.threadPool.runIfActive { try store.removeWebSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks) }
+        let manual = req.query[String.self, at: "kind"] == "manual"
+        try await req.application.threadPool.runIfActive { try store.removeWebSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, manual: manual) }
         return .noContent
     }
     // Külső webcím előnézete: az oldal megosztási képe, vagy kártya (LinkPreview.swift). `live=0`: nem frissít.

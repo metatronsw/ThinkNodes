@@ -43,15 +43,19 @@ export const liveLimit = 3, loadLimit = 10000;
 // számít) legfeljebb `budget` MB. A legutóbb használtak maradnak (`usedAt`: Map(id → idő)); a többi passzív lesz
 // (kép). Eredmény: {awake: a betöltött ablakok (elöl az aktívak), suspended: közülük a felfüggesztettek}.
 export const pageCost = elements => Math.min(250, 25 + (Number(elements) || 0) * .02);   // MB: alap + 20 MB / 1000 elem
+// `loadAll` (docs/web-kep-ujragondolas-plan.md): a még be nem töltött dobozok is ablakot kapnak (felfüggesztve), amíg a
+// keret engedi – a legutóbb használtak, majd a nézet közepéhez legközelebbiek elöl. Passzív csak az lesz, ami nem fér be.
 export function liveSlots(candidates, {active = null, selected = new Set(), running = new Set(), limit = liveLimit, suspend = 0, usedAt = new Map(),
-  budget = Infinity, cost = () => 0} = {}) {
+  budget = Infinity, cost = () => 0, loadAll = false} = {}) {
   const chosen = candidates.filter(item => item.id === active || selected.has(item.id))
     .sort((a, b) => (b.id === active) - (a.id === active) || a.distance - b.distance || (a.id < b.id ? -1 : 1)).map(item => item.id);
   const awake = chosen.slice(0, limit), kept = new Set(awake);
-  const parked = candidates.map(item => item.id).filter(id => running.has(id) && !kept.has(id));
+  const distance = new Map(candidates.map(item => [item.id, item.distance]));
+  const parked = candidates.map(item => item.id).filter(id => (loadAll || running.has(id)) && !kept.has(id));
   let left = budget - awake.reduce((sum, id) => sum + cost(id), 0);
   const suspended = [];
-  for (const id of parked.sort((a, b) => (usedAt.get(b) ?? 0) - (usedAt.get(a) ?? 0) || (a < b ? -1 : 1))) {
+  for (const id of parked.sort((a, b) => (usedAt.get(b) ?? 0) - (usedAt.get(a) ?? 0)
+      || (loadAll ? running.has(b) - running.has(a) || distance.get(a) - distance.get(b) : 0) || (a < b ? -1 : 1))) {
     // A sor elejéről fogy: ha a frissebb nem fér be, a régebbi sem marad (különben a régi kiszorítaná az újat).
     if (suspended.length >= suspend || (left -= cost(id)) < 0) break;
     suspended.push(id);
@@ -63,6 +67,11 @@ export function liveSlots(candidates, {active = null, selected = new Set(), runn
 export const validSelector = value => typeof value === "string" && value.length > 0 && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
 
 const text = (value, limit) => typeof value === "string" && value.length <= limit;
+// Az előadó művelete: a híd `act` üzenete és a hálózaton érkező `webAct` keret alakja ugyanaz.
+export const validAct = message => !!message && (message.selector === undefined || message.selector === null || validSelector(message.selector)) && (
+  (message.kind === "click" && validSelector(message.selector) && Array.isArray(message.point) && message.point.length === 2 && message.point.every(value => Number.isFinite(value) && value >= 0 && value <= 1)) ||
+  (message.kind === "input" && validSelector(message.selector) && text(message.value, 2000) && typeof message.checked === "boolean") ||
+  (message.kind === "key" && text(message.key, 32) && text(message.code, 32) && Array.isArray(message.mods) && message.mods.length === 4 && message.mods.every(value => typeof value === "boolean")));
 const box = value => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
 const pair = value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
 // A bejövő üzenetek alakja és mérete típusonként; ismeretlen típus és hibás alak eldobva.
@@ -79,7 +88,9 @@ const shapes = {
   rects: message => pair(message.viewport) && pair(message.scroll) && message.rects && typeof message.rects === "object" &&
     Object.keys(message.rects).length <= 64 && Object.entries(message.rects).every(([selector, rect]) => validSelector(selector) && (rect === null || box(rect))),
   picked: message => message.target === null || (message.target && validSelector(message.target.selector) && text(message.target.label, 80) && box(message.target.rect)),
-  nav: message => text(message.path, 2048) && pair(message.scroll),
+  nav: message => text(message.path, 2048) && pair(message.scroll) && (message.at === undefined || (message.at && validSelector(message.at.selector) && Number.isFinite(message.at.offset))),
+  // Előadás: a vezető művelete az oldalon (kattintás, mező értéke, billentyű) – a követőknél lejátszva (`validAct`).
+  act: message => validAct(message),
   // Görgetés a saját sávhoz: a görgetés helye, a dokumentum teljes mérete és a nézetablak (CSS-képpont).
   metrics: message => pair(message.scroll) && pair(message.size) && pair(message.viewport),
   captured: message => text(message.error, 200) ||
@@ -102,7 +113,7 @@ export function escaped(frame) {
   return true;
 }
 
-export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}} = {}) {
+export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}, onAct = () => {}} = {}) {
   // azonosító → {frame, state: "loading" | "ready", path, loads, waiting: Map(type → [resolve])}
   const frames = new Map();
   const post = (entry, type, body = {}) => entry.frame.contentWindow?.postMessage({tn: 1, type, ...body}, "*");
@@ -123,6 +134,7 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onContext =
       if (message.type === "picked") onPicked(id, message.target);
       if (message.type === "nav") { entry.path = message.path; onNav(id, message); }
       if (message.type === "metrics") onMetrics(id, message);
+      if (message.type === "act") onAct(id, message);
       const waiting = entry.waiting.get(message.type);
       if (waiting) { entry.waiting.delete(message.type); waiting.forEach(resolve => resolve(message)); }
       return;

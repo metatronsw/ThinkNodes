@@ -2057,8 +2057,16 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         // Vonalak rétege (editor.js wireLayers): minden vonal minden doboz fölött fut, a Kiemelt objektumok alatt;
         // a data-connection (táblázat ↔ grafikon adatvonal) és a szabad végű vonal (legalább az egyik vége a vásznon áll)
         // mindig minden objektum mögött van.
+        // Kigörgetett horgony (a tárolt helye teljesen a dobozon kívül esik): a vonal a .web doboz mögé kerül, hogy ne
+        // fusson át a weboldal képén (editor.js sunkEdges párja).
         let freeEnded = edge.source == nil || edge.target.node == nil
-        let wireLayer = dataLinks.contains(edge.id) || freeEnded ? 0 : freeWireLayer
+        func sunkLayer(_ node: String?, _ anchor: String?) -> Int? {
+            guard let node, let anchor, let r = anchors[node]?[anchor], r.count == 4,
+                  r[0] + r[2] <= 0 || r[0] >= 1 || r[1] + r[3] <= 0 || r[1] >= 1 else { return nil }
+            return ordered.firstIndex { $0.node.id == node }
+        }
+        let sunk = [sunkLayer(edge.source, edge.sourceAnchor), sunkLayer(edge.target.node, edge.target.anchor)].compactMap { $0 }.min()
+        let wireLayer = dataLinks.contains(edge.id) || freeEnded ? 0 : min(freeWireLayer, sunk ?? freeWireLayer)
         guard let label else { return (wireLayer, wirePath()) }
         let samples: [Point]
         if !corners.isEmpty {
@@ -2164,7 +2172,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             // YouTube-videóra mutató külső link: a lap mappájában tárolt bélyegkép, rajta lejátszás jel (YouTube.swift).
             let video = node.link?.kind == .url ? node.link.flatMap { YouTube.videoID($0.target) } : nil
             // .web doboz pillanatképe (a lap mappájában) megelőzi a .web mappa saját képét (docs/web-elo-ablak-plan.md 5.7).
-            let snapshot = node.link?.kind == .web ? node.webSnapshot.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&v=" + $0 } : nil
+            // Készített kép híján a kézzel feltöltött tartalékkép (`webManual`).
+            let snapshot = node.link?.kind != .web ? nil : node.webSnapshot.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&v=" + $0 }
+                ?? node.webManual.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&kind=manual&v=" + $0 }
             let preview = video.map { YouTube.thumbURL(base: assetBase ?? noteBase ?? "", id: $0, width: node.width, height: node.height) } ?? snapshot ?? destination?.preview
             graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? preview : nil,
                               video: video != nil && node.fillsWithPreview)

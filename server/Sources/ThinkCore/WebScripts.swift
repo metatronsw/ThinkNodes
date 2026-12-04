@@ -223,6 +223,9 @@ package final class WebScripts: @unchecked Sendable {
                 switch info.st_mode & S_IFMT {
                 case S_IFDIR: visit(child, relative + [name])
                 case S_IFREG:
+                    // A dobozok képei (`_kepek/*.webp|png`, WorksheetStore.webSnapshotFolder) nem a weboldal tartalma: új kép
+                    // nem ad új változatot (nincs újratöltés, a szkript-jóváhagyás marad). Más fájl ott is számít.
+                    if relative == [WorksheetStore.webSnapshotFolder], ["webp", "png"].contains((name as NSString).pathExtension.lowercased()) { continue }
                     guard entries.count < Self.fileLimit else { return }
                     entries.append(((relative + [name]).joined(separator: "/"), child, Self.key(info)))
                 default: continue

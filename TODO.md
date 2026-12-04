@@ -17,7 +17,6 @@ Jelölés – minden tétel ezzel kezdődik:
 + Élő weboldal görgetősávja és nyugalmi megállítása: kijelölt élő dobozon a jobb szélen / alul saját sáv (húzás, kattintás), csak a kijelölt és az interaktív ablak fut (animáció, videó, hang), a többi áll – Safariban szemmel, valódi oldalakkal; kell-e a sáv kijelöletlen dobozon is.
 - Mappa feltöltése: Safariban a ráejtett mappa (`webkitGetAsEntry`) automatikus próbája hiányzik.
 + Oldaltérkép (2026-12-02): Safariban szemmel – fájl és mappa ráejtése a vászon alatti részre és a fa egy mappájára (a kiemelés azonnal), a Feltöltés gomb fájlválasztója, a „⋯” menü „Feltöltés a mappába” pontja, a felugró menük zárása (kívülre kattintás, Esc) és felfelé nyílása, Lomtár → Végleges törlés, Projekt törlése.
-- Rejtett iframe képkockái (`Tests/Perf/hidden-frame-probe.mjs`): az eredmény az ablak állapotától függ (2026-12-02: egyszer 1 képkocka / mp, egyszer 240 – takart ablaknál minden változat korlátlanul fut). Előtérben lévő, nem takart Chrome-ablakkal újra: ha az `opacity: 0` lassú, a `web-snapshot.js` rejtett iframe-je arra a változatra álljon, amelyik fut (a saját előnézet így is elkészül, csak az animált oldal képe korai állapotú lehet).
 - Húzás indulása az élő weboldal új futási szabálya után (`chrome-dragdelay.mjs`, kijelölt, animált élő dobozzal): mérés, előtte szólni.
 + Görgő: kijelölt doboz fölött görget, máshol nagyít – Safariban és trackpaddel szemmel (vízszintes görgetés, Markdown széles táblázata, kód- és szövegdoboz, kijelölt élő webdoboz); a Chrome-próba csak egérgörgővel, élő és CSV-dobozon ment.
 + Görgetősáv: a szöveg-, CSV-, kód- és Markdown-doboz sávja kijelöletlenül is látszik (Chrome: a macOS rejtett sávja helyett állandó sáv, Safari: saját sáv); szemmel, világos / sötét módban. Élő webdobozon kijelöletlenül is, alvó dobozon az utolsó ismert méretből – a vonal alatt (rétegben) a sáv nem fogható.
@@ -198,6 +197,18 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A `chrome-web-update.mjs` és `chrome-web-folder.mjs` próba saját próbaprojektbe (ma a `test` projektet módosítják, amit a README szerint nem szabad), utána a Test projekt újragenerálása (`tools/demo/make-demo.py`).
 * A .web átnevezése, lomtárba tétele és publikussá tétele az oldaltérképről is (ma csak a doboz eszközeiből); kell-e?
 - A lomtárból a .web-be visszaállított elem után a nyitott szerkesztők nem kapnak `webUpdated` jelzést (az élő ablak a régi tartalmat mutatja újratöltésig).
+
+# .web: élő ablak, kép és memória újragondolása (terv és állás: server/docs/web-kep-ujragondolas-plan.md)
+- Mérés (előre jelezve): Chrome + Safari, 8–12 látható felfüggesztett ablak – üresjárat, pásztázás, húzás indulása.
+- A régi `.tn-web/` képek átköltözése csak egységteszt nélkül, kódból ellenőrizve (éles adaton kipróbálandó).
+- Tartalékkép (kézi feltöltés): a gomb fájlválasztója és a betöltési hiba utáni megjelenés böngészőben nincs kipróbálva (a végpont és a tárolás igen); a tartalékkép törlésére nincs gomb (az oldaltérképen lomtárba tehető, de a doboz `webManual` mezője megmarad).
+- Automatikus kép több egyszerre megnyitó szerkesztőnél: mindegyik készíthet egyet (az utolsó marad) – két klienssel kipróbálandó.
+* A `Tests/Perf/hidden-frame-probe.mjs` a megszűnt rejtett ablakos képkészítést méri (`capturePage`): törölhető?
+- Beemelés próbája böngészőben (rögtön élő, nincs megjegyzés-szerkesztés): csak kódból ellenőrizve.
++ Safariban szemmel: visszaváltáskor nincs villanás, betűváltás, eltűnő kép.
+- Safari-próba (`safari-web-states.py`) kattintásos pontjai (kijelölés, interaktív mód) 2026-12-04-én nem futottak le: a Safari ablaka nem volt fókuszban (nyitott rendszerablak); a betöltés, a láthatóság, az automatikus kép és a görgetés megmaradása megfelelt. Újrafuttatandó.
+- Előadás-szinkron: a mezőérték és a billentyű lejátszása csak kódból ellenőrizve (a kattintás, a görgetés és az újraszinkronizálás Chrome-ban két klienssel megfelelt); eltérő dobozméretű követővel az elemhez kötött görgetés kipróbálandó.
++ Előadás élesben, két géppel: a követő ugyanazt látja-e egy valódi weboldal-csomagon (menük, lapozók, űrlapok).
 
 # Hosszú .web doboz (2026-12-04: hosszabb oldal legfeljebb 16 000, terület legfeljebb 4096²)
 - Safari: 1000 × 16 000-es élő .web ablak és a pillanatképe (PNG, mérete a 32 MB-os feltöltési korláton belül marad-e).
