@@ -100,7 +100,9 @@ Csak prezentációs módban; közös szerkesztésnél mindenkinek a saját álla
 - [x] **2. Betöltés megnyitáskor** (2026-12-04): minden élő doboz ablakot kap a keretig, egyszerre legfeljebb kettő tölt.
   Chrome-próba (4 doboz ugyanarra az oldalra): megnyitás után mind `ready`, kijelölés / visszaváltás után nincs
   újratöltés (`loads: 1`), mind látható.
-- [ ] **3. Mérés** – hátravan (Chrome + Safari, 8–12 látható ablak); előtte jelezni kell.
+- [ ] **3. Mérés** – Chrome kész (2026-12-04, PERF.md „Látható felfüggesztett élő ablakok”: 12 látható ablakkal a
+  pásztázás 60 fps, a húzás indulása 31 ms, az üresjárat 1% – nincs mérhető teher). Safari hátravan: a `safaridriver`
+  nem indult el.
 - [x] **4. Kép a .web mappába** (2026-12-04): `<oldal>.web/_kepek/<lap>~<doboz>.webp|png`, a horgonyhelyek rejtett
   kísérőben (`_kepek/.<lap>~<doboz>.json`); `Model.swift webSnapshotBase` (a régi `.tn-web/` képek az első használatkor
   átköltöznek), `carryWebSnapshots` (lap átnevezése, áthelyezése új névvel, másolása), `WebUpdate.swift replaceWeb` (a

@@ -1,3 +1,4 @@
+- 2026-12-04 · Mérés (Chrome): 12 látható, felfüggesztett élő .web ablak nem terheli a vásznat (pásztázás 60 fps, húzás indulása 31 ms, üresjárat 1%); a mérőeszközök `TN_CSP=1` kapcsolót kaptak.
 - 2026-12-04 · .web képkészítés: megvárja a látható képek betöltését, az átmeneti letöltési hibát kétszer újrapróbálja, Safariban ellenőrzött rajzolás (a fix 600 ms helyett addig rajzol, amíg a kép be nem áll).
 - 2026-12-04 · Előadás: a .web doboz görgetése elemhez kötve megy át, a vezető kattintásai, mezőértékei és billentyűi a követőnél lejátszódnak; „Weboldalak újraszinkronizálása” gomb az előadónál.
 - 2026-12-04 · A `web-states-probe.mjs` és a `safari-web-states.py` próba átírva a látható felfüggesztésre, az automatikus képre és az előadás-szinkronra.

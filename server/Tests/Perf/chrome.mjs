@@ -53,7 +53,8 @@ export async function launch({width = 1600, height = 1000} = {}) {
     return m.result?.result?.value;
   };
   await send("Page.enable");
-  await send("Page.setBypassCSP", {enabled: true});
+  // `TN_CSP=1`: a CSP érvényben marad – élő .web ablakot mérő futáshoz kell (kikapcsolt CSP-vel az élő ablak hibára fut).
+  await send("Page.setBypassCSP", {enabled: !process.env.TN_CSP});
   // A példány folyamatai: a gyökér és minden leszármazottja; típus a parancssor --type= kapcsolójából.
   const tree = () => {
     const rows = execFileSync("ps", ["-axo", "pid=,ppid=,rss=,time=,command="], {encoding: "utf8", maxBuffer: 1 << 25}).split("\n")

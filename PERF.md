@@ -816,3 +816,24 @@ tartalma lehet), és a `chrome-drag.mjs` ellenőrzi, hogy a doboz a húzás köz
 - **Átméretezés:** a `web-live` lapon a reszponzív élő ablak sarokfogós átméretezése (Alt + húzás, 80 lépés), három futó
   ablakkal: ~45 fps, p95 34 ms, a képkockák ~33 ms-osak (az oldal minden képkockában újrarendeződik), 50 ms fölött egy sincs.
 
+## Látható felfüggesztett élő ablakok – 2026-12-04 (docs/web-kep-ujragondolas-plan.md 3. lépés)
+
+**Kérdés:** a kijelölésből kikerült élő .web ablak megállítva, de **láthatóan** marad (nincs képcsere), és megnyitáskor
+minden élő doboz betöltődik – rontja-e ez a vásznat sok ablaknál?
+
+**Mérőlap:** `web-live/meres` – 12 élő .web doboz (360 × 260; statikus, animált és reszponzív oldal, négyszer), 12 sima
+doboz, 12 vonal; minden ablak betöltve, képpel. Rövid mérés, 1 futás, Chrome 158, debug szerver, a gép szabad volt. A
+mérőeszközök `TN_CSP=1`-gyel futottak (`chrome.mjs`: a CSP érvényben marad, különben az élő ablak hibára fut).
+
+| Változat | Üresjárat CPU (folyamatfa) | Pásztázás 100%-on: fps / p95 / max / > 25 ms | Húzás indulása (lenyomás → mozduló doboz) |
+|---|---:|---:|---:|
+| élő ablak nélkül (`webLive: false`) | 10% (böngésző 6%, hálózat 4% – az első betöltés utóhatása) | 60 / 17,5 ms / 18,4 ms / 0 | 30 ms (max 32) |
+| 12 látható, felfüggesztett ablak | 1% | 60 / 17,6 ms / 17,8 ms / 0 | 31 ms (max 32) |
+
+- **Chrome-ban a 12 látható, megállított ablak nem mérhető teher:** a pásztázás hibátlan (0 képkocka 25 ms fölött), a
+  húzás indulása változatlan (11. szabály), nyugalomban a lap nem dolgozik (a megállított oldalak nem futnak). A becsült
+  memória 12 ablakra 360 MB a 800 MB-os keretből.
+- **Safari: nincs mérve.** A `safaridriver` a mérés idején nem indult el („Operation not permitted”, minden kapun); az
+  élő ablak nélküli alapfutás még lefutott (60 fps, max 18 ms), a 12 ablakos nem. Safariban az oldalak a szerkesztővel
+  közös szálon futnak, ezért ott külön mérendő (TODO.md).
+

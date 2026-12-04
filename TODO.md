@@ -199,7 +199,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - A lomtárból a .web-be visszaállított elem után a nyitott szerkesztők nem kapnak `webUpdated` jelzést (az élő ablak a régi tartalmat mutatja újratöltésig).
 
 # .web: élő ablak, kép és memória újragondolása (terv és állás: server/docs/web-kep-ujragondolas-plan.md)
-- Mérés (előre jelezve): Chrome + Safari, 8–12 látható felfüggesztett ablak – üresjárat, pásztázás, húzás indulása.
+- Mérés Safariban (előre jelezve): 12 látható felfüggesztett ablak a `web-live/meres` lapon – üresjárat, pásztázás, húzás indulása. Chrome-ban 2026-12-04-én megmérve (PERF.md: nincs mérhető teher); Safariban a `safaridriver` nem indult el („Operation not permitted”).
 - A régi `.tn-web/` képek átköltözése csak egységteszt nélkül, kódból ellenőrizve (éles adaton kipróbálandó).
 - Tartalékkép (kézi feltöltés): a gomb fájlválasztója és a betöltési hiba utáni megjelenés böngészőben nincs kipróbálva (a végpont és a tárolás igen); a tartalékkép törlésére nincs gomb (az oldaltérképen lomtárba tehető, de a doboz `webManual` mezője megmarad).
 - Automatikus kép több egyszerre megnyitó szerkesztőnél: mindegyik készíthet egyet (az utolsó marad) – két klienssel kipróbálandó.
