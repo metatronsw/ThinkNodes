@@ -6931,6 +6931,20 @@ createApp({
       return [stored[0] * wide - (plainLeft.get(node.id) ?? node.scroll?.x ?? 0), stored[1] * shown - (plainScroll.get(node.id) ?? node.scroll?.y ?? 0), stored[2] * wide, stored[3] * shown];
     }
     const plainBusy = ref(false);
+    // Képkészítés alatt álló doboz (élőből passzívba váltás): az élő ablak elhalványul, középen „Rendering…” felirat,
+    // amíg minden szelet el nem készül, fel nem ment, és a kezdő (látható) szeletek be nem töltődtek.
+    const plainRendering = reactive(new Set());
+    // A passzív kép kezdetben látható szeleteinek előtöltése (a böngésző gyorsítótárába): a váltáskor nem villan üresre.
+    function preloadPlain(node, version, info) {
+      const rows = info.tiles ?? [info.height], columns = info.columns ?? [info.width];
+      const unit = node.width * (info.span ?? 1) / info.width;   // képpont → doboz egység
+      const wanted = [];
+      for (let row = 0, top = 0; row < rows.length && top * unit < node.height; top += rows[row++])
+        for (let column = 0, left = 0; column < columns.length && left * unit < node.width; left += columns[column++]) wanted.push(row * columns.length + column);
+      const url = part => "/api/web-snapshot/" + path + "?id=" + encodeURIComponent(node.id) + "&kind=plain&v=" + version + (part ? "&part=" + part : "");
+      return Promise.race([new Promise(resolve => setTimeout(resolve, 8000)),
+        Promise.all(wanted.map(part => { const image = new Image(); image.src = url(part); return image.decode().catch(() => {}); }))]);
+    }
     // Váltás kép módba (vagy a kép újrakészítése): a betöltött élő ablakról teljes oldalas kép készül.
     // `auto`: a passzív doboz első képe a háttérben – hiba esetén nem szól, a visszavonás előzményébe nem kerül. Eredmény: elkészült-e.
     async function makePlain(node, auto = false) {
@@ -6938,6 +6952,7 @@ createApp({
       const failed = text => { if (!auto) problem.value = text; return false; };
       if (liveStates.get(node.id) !== "ready") return failed("A képhez az oldalnak betöltve kell lennie.");
       plainBusy.value = true;
+      plainRendering.add(node.id);
       try {
         const wanted = [...new Set(sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]]).filter(([other, anchor]) => other === node.id && anchor).map(([, anchor]) => anchor))].slice(0, 64);
         const image = await captureFrame(webFrames, node.id, {anchors: wanted, full: true});
@@ -6959,8 +6974,13 @@ createApp({
         for (let part = 1; part < image.tiles.length; part++) {
           await checked(await fetch(address + "&part=" + part, {method: "PUT", headers: {"Content-Type": image.type, "X-CSRF-Token": csrf}, body: image.tiles[part].blob}));
         }
+        // A kép mérete és elemhelyei már ismertek: a passzív nézet rögtön a végleges elrendezéssel rajzolódik (nem kéri le).
+        const info = {version: result.version, width: image.width, height: image.height, tiles: image.rows.length > 1 ? image.rows : null,
+          columns: image.columns.length > 1 ? image.columns : null, span: image.span > 1.001 ? Math.round(image.span * 1e4) / 1e4 : 1, anchors: targets};
+        await preloadPlain(node, result.version, info);
         const current = nodeMap.value.get(node.id);
         if (!current) return false;
+        plainInfo.set(node.id, markRaw(info));
         current.webPlain = result.version;
         current.webView = "plain";
         delete current.scroll;
@@ -6975,6 +6995,7 @@ createApp({
       } catch (error) { return failed(error?.message || "Az oldal képének mentése nem sikerült."); }
       finally {
         plainBusy.value = false;
+        plainRendering.delete(node.id);
         // A képkészítés az oldal animációit nyugalmi állapotba tette: ha a doboz mégis élő maradt (hiba), újratöltődik.
         if (liveWebNode(nodeMap.value.get(node.id))) webFrames.reload(node.id);
       }
@@ -8034,7 +8055,9 @@ createApp({
         const bars = state === "ready" ? liveScrollbars(node) : [];
         // Felfüggesztett, képre vett ablak: rejtve (a doboz képe látszik alatta), amíg a kép a doboz méretéhez illik.
         const parked = !active && liveHidden.has(node.id) && !selectedLive(node.id) && ledLive.value !== node.id && !!localViewOf(node);
-        const frame = h("div", {key: "frame", class: ["web-live", {active, parked, ready: state === "ready"}], "data-live": node.id,
+        // Képkészítés (élőből passzívba, vagy a kép nélküli passzív doboz első képe): halvány ablak, „Rendering…” felirat.
+        const rendering = plainRendering.has(node.id) || plainWarm.has(node.id);
+        const frame = h("div", {key: "frame", class: ["web-live", {active, parked, rendering, ready: state === "ready"}], "data-live": node.id,
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
             // Interaktívan az oldal minden fölött áll: a rajta átfutó vonalak és a fölötte álló dobozok nem fogják el az egeret.
             zIndex: active ? 2147483000 : props.layer}}, [
@@ -8045,6 +8068,7 @@ createApp({
           // fogható másolata az oldal fölött is látszik – ezek a vonalak sosem tűnhetnek el (2026-12-03).
           active ? liveWires(node, position) : null,
           state === "ready" && (active || selectedLive(node.id)) ? liveEdges(node) : null,
+          rendering ? h("div", {key: "rendering", class: "web-rendering", role: "status"}, [h("span", null, "Rendering…")]) : null,
         ]);
         // A görgetősáv külön rétegben, minden fölött (a dobozon átfutó vonalak és a fölötte álló dobozok sem takarják). A
         // szerkezet mindig ugyanaz (csomagoló + sávréteg vagy üres hely): különben a Vue újra létrehozná az iframe-et, és az
@@ -9628,13 +9652,12 @@ createApp({
               numeric(Math.round(webScaleOf(single) * 100), v => change("webScale", v === 100 ? undefined : v / 100), 25, 200,
                 {...controlName("Oldalnagyítás (%)"), step: 5, clampValue: true})])) : null,
             liveWebNode(single) ? tool("web-reload", button("", () => webFrames.reload(single.id), {symbol: "restore", class: "button option-icon", ...controlName("Újratöltés"), disabled: !liveStates.has(single.id)})) : null,
-            // Mód kapcsoló: aktív (élő weboldal, fényképezőgép ikon) ↔ passzív (az oldal görgethető képe, festmény ikon).
-            // Passzívra váltáskor a betöltött oldalról új kép készül; a kép nélküli passzív doboz képe magától készül el.
+            // Mód váltása: a gomb a cél módot mutatja. Aktív (élő) dobozon kép ikon – a betöltött oldalról kép készül, és a
+            // doboz passzív lesz; passzív dobozon lejátszás ikon – vissza élő weboldalra. A kép nélküli passzív doboz képe magától készül.
             single.link.kind !== "web" ? null : single.webView === "live"
-              ? tool("web-snapshot", iconToggle("Aktív: élő weboldal (kattintásra passzív: az oldal görgethető képe)", false,
-                () => makePlain(single), icon("camera"), liveStates.get(single.id) !== "ready" || plainBusy.value || !online.value))
-              : tool("web-snapshot", iconToggle("Passzív: az oldal görgethető képe (kattintásra aktív: élő weboldal)", true,
-                () => change("webView", "live"), icon("painting"))),
+              ? tool("web-snapshot", button("", () => makePlain(single), {symbol: "painting", class: "button option-icon", ...controlName("Passive (kép) módra váltás"),
+                disabled: liveStates.get(single.id) !== "ready" || plainBusy.value || !online.value}))
+              : tool("web-snapshot", button("", () => change("webView", "live"), {symbol: "play", class: "button option-icon", ...controlName("Live módra váltás")})),
             liveWebNode(single) ? tool("web-home", button("", () => webFrames.reload(single.id, true), {symbol: "up", class: "button option-icon", ...controlName("Kezdőlap"), disabled: !liveStates.has(single.id)})) : null,
             // .web dobozon nincs külön linktörlés: a doboz törlése kérdezi meg, hogy a weboldal mappája is menjen-e.
             single.link.kind !== "web" ? tool("link-remove", h("button", {type: "button", class: "button option-icon link-remove", ...controlName("Link törlése"),

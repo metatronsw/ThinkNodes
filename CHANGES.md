@@ -2,7 +2,7 @@
 
 ## 2026-12-04 – .web doboz: aktív és passzív mód, görgethető teljes oldalas kép (`webplain` ág, kísérlet)
 
-- **Két mód:** a .web doboz aktív (élő weboldal) vagy passzív (az oldal görgethető képe); egy gomb vált köztük (fényképezőgép ↔ festmény), a doboz neve előtt a mód ikonja. A régi „előnézet” mód és a Megjelenés kapcsoló megszűnt; a kép nélküli passzív doboz képe magától elkészül.
+- **Két mód:** a .web doboz aktív (élő weboldal) vagy passzív (az oldal görgethető képe); egy gomb vált köztük, amely a cél módot mutatja (élő dobozon kép ikon, passzív dobozon lejátszás ikon – „Live módra váltás”); a doboz neve előtt a mód ikonja. Képkészítés közben az oldal elhalványul, „Rendering…” felirattal. A régi „előnézet” mód és a Megjelenés kapcsoló megszűnt; a kép nélküli passzív doboz képe magától elkészül.
 - **Teljes oldalas kép:** a passzív doboz a teljes oldal képét mutatja, görgethetően (a széles oldalnál vízszintesen is); a vonalak a képen lévő elemekhez köthetők és követik a görgetést. A kép nyugalmi állapotról készül: a görgetésre megjelenő elemek látszanak, a rögzített rétegek nem terülnek szét.
 - **Szeletek:** a hosszú vagy széles oldal képe 4096 × 4096 képpontos szeletekben, élesen mentődik; a szeletek a `_kepek/.slices` rejtett mappába kerülnek, az oldaltérképen nem látszanak.
 - **Tartalékkép:** a feltöltés gombja kikerült a doboz eszközei közül (a meglévő tartalékképek továbbra is látszanak).

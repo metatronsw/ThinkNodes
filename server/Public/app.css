@@ -261,6 +261,12 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .node-note.web-plain img { display: block; width: 100%; min-width: 0; height: auto; user-select: none; -webkit-user-drag: none; }
 .web-live { position: absolute; overflow: hidden; border-radius: 5px; pointer-events: none; opacity: 0; }
 .web-live.ready { opacity: 1; background: #fff; }
+/* Képkészítés (élőből passzívba váltás): az oldal elhalványul, középen „Rendering…” – a felirat képernyőn állandó méretű. */
+.web-live.rendering { opacity: 1; }
+.web-live.rendering iframe { opacity: .3; transition: opacity .15s; }
+.web-rendering { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.web-rendering span { padding: .35em .9em; border-radius: 999px; background: rgba(20, 22, 26, .78); color: #fff;
+  font: 600 calc(14px / var(--world-k, 1)) / 1.2 system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; }
 /* Felfüggesztett, képre vett ablak: a memóriában marad, de nem rajzolódik (a doboz képe látszik alatta). */
 .web-live.parked { visibility: hidden; }
 .web-live.active { pointer-events: auto; outline: calc(3px / var(--world-k, 1)) solid #4168e9; }
