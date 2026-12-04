@@ -14,6 +14,23 @@
 export const frameName = "tn-live";
 export const frameAttributes = {sandbox: "allow-scripts allow-same-origin", allow: "", referrerpolicy: "no-referrer", loading: "eager", name: frameName};
 
+// --- A doboz méretkorlátja (a szerver párja: DrawingModel.swift `Idea.sizeFits`). Általában 64–4096 × 40–4096; a .web
+// doboz hosszú, keskeny oldalhoz tovább nyúlhat: a hosszabb oldala legfeljebb 16 000 (a WebP-kép oldala legfeljebb 16 383),
+// a területe legfeljebb 4096² (az iOS-es Safari vásznának felső határa; a pillanatkép is ennyi képpont).
+export const boxLimits = {width: 64, height: 40, side: 4096, webSide: 16000, webArea: 4096 * 4096};
+// A javasolt méret a korláton belül. `reduce`: a területkorlátnál melyik oldal rövidül ("width" vagy "height").
+// `maxWidth` / `maxHeight`: további felső korlát (pl. a kép eredeti mérete).
+export function fitBoxSize(width, height, {web = false, reduce = "height", maxWidth = Infinity, maxHeight = Infinity} = {}) {
+  const side = web ? boxLimits.webSide : boxLimits.side;
+  const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+  let w = clamp(width, boxLimits.width, Math.min(side, maxWidth)), h = clamp(height, boxLimits.height, Math.min(side, maxHeight));
+  if (web && w * h > boxLimits.webArea) {
+    if (reduce === "width") w = Math.max(boxLimits.width, Math.floor(boxLimits.webArea / h));
+    else h = Math.max(boxLimits.height, Math.floor(boxLimits.webArea / w));
+  }
+  return {width: w, height: h};
+}
+
 // --- Helykiosztás (docs/web-alvo-allapot-plan.md): mely élő dobozoknak van betöltött ablaka. Tiszta függvény, a
 // szerkesztő a nézet rögzítésekor, a kijelölés és a dobozok változásakor hívja – mozdulat közben nem.
 export const liveLimit = 3, loadLimit = 10000;

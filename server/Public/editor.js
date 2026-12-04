@@ -25,7 +25,7 @@ import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, au
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=17";
 import {glowFilter, glowId, glowReach, glowVNode} from "./glow.js";
-import {frameAttributes, liveFrames, liveSlots, pageCost, validSelector} from "./web-live.js";
+import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validSelector} from "./web-live.js";
 import {captureFrame, capturePage, rasterize, selfContained, storedPreview, storePreview} from "./web-snapshot.js";
 import {cellName, columnName, decodeTable, encodeTable, limits as tableLimits} from "./table/table-document.js";
 import {TableEditor} from "./table/table-edit.js";
@@ -3836,7 +3836,8 @@ createApp({
     function resizeCorner(operation, point) {
       const {original, width, height, sx, sy} = operation;
       const node = nodeMap.value.get(operation.nodeID);
-      // Felső korlát 4096 × 4096; kép és külső megosztási kép legfeljebb az eredeti pixelmérete (1 egység = 1 CSS-pixel a 0-s szinten).
+      // Felső korlát 4096 × 4096 (.web dobozon a hosszabb oldal 16 000, a terület 4096², web-live.js fitBoxSize); kép és külső
+      // megosztási kép legfeljebb az eredeti pixelmérete (1 egység = 1 CSS-pixel a 0-s szinten).
       const natural = naturalSize(node);
       // Rácsra illesztésnél a húzott sarok rácspontra kerül (a szemközti sarok helyben marad).
       let dx = point.x - operation.initial.x, dy = point.y - operation.initial.y;
@@ -3846,8 +3847,10 @@ createApp({
         dx = snapped.x - corner.x;
         dy = snapped.y - corner.y;
       }
-      const w = limit(width + sx * dx, 64, Math.min(4096, natural?.width ?? 4096));
-      const h = limit(height + sy * dy, 40, Math.min(4096, natural?.height ?? 4096));
+      // A területkorlátnál az az oldal rövidül, amelyik arányaiban jobban nőne.
+      const wanted = {width: width + sx * dx, height: height + sy * dy};
+      const {width: w, height: h} = fitBoxSize(wanted.width, wanted.height, {web: node.link?.kind === "web",
+        reduce: wanted.width / width > wanted.height / height ? "width" : "height", maxWidth: natural?.width, maxHeight: natural?.height});
       node.width = w;
       node.height = h;
       const drawn = drawnNode(node.id);
@@ -4576,7 +4579,11 @@ createApp({
     function updateItem(item, key, value) {
       if (item[key] === value) return;
       item[key] = value;
-      if (key === "link") normalizePreview(item);
+      if (key === "link") {
+        normalizePreview(item);
+        // A .web doboz nagyobb lehet (web-live.js boxLimits): más linkkel (vagy link nélkül) a szokásos korlátra rövidül.
+        if (item.width != null && !isJunction(item) && item.link?.kind !== "web") Object.assign(item, fitBoxSize(item.width, item.height));
+      }
       modified();
     }
 
@@ -6976,7 +6983,7 @@ createApp({
       const webClip = "web-clip-" + node.id;
       // .web előnézet a doboz méretében (8-as lépés, WebScreenshot.boxSize); húzás közben a korábbi kép marad,
       // elengedéskor új renderelés.
-      const step = value => Math.round(Math.min(Math.max(value, 64), 4096) / 8) * 8;
+      const step = value => Math.round(Math.min(Math.max(value, 64), boxLimits.webSide) / 8) * 8;
       const previewSize = "?w=" + step(drawn.width) + "&h=" + step(drawn.height);
       if (destination?.preview && (!gesture.value || !previewRatios.has(node.id))) previewRatios.set(node.id, previewSize);
       // Pillanatkép: a doboz saját képe megelőzi a kliens saját előnézetét (az előnézet követése közben is fut, a horgonyok

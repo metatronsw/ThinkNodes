@@ -3,9 +3,11 @@
 // sütivel), `data:` URL-re cseréljük, SVG `foreignObject`-be csomagoljuk, képként betöltjük és canvasra rajzoljuk.
 // Az SVG képként nem futtat szkriptet, és nem tölt külső erőforrást.
 
-import {frameAttributes, liveFrames} from "./web-live.js";
+import {boxLimits, frameAttributes, liveFrames} from "./web-live.js";
 
-const limits = {resources: 200, bytes: 20 << 20, pixels: 4096};
+// A kép: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² képpont (mint a .web doboz, web-live.js boxLimits;
+// a szerver is ennyit fogad el: Model.swift storeWebSnapshot).
+const limits = {resources: 200, bytes: 20 << 20, side: boxLimits.webSide, area: boxLimits.webArea};
 // Safari: az SVG-képbe ágyazott képek és betűk a betöltés jelzése után, késve készülnek el (rasterize `settle`).
 const settleTime = typeof navigator !== "undefined" && /\bSafari\//.test(navigator.userAgent ?? "") && !/\bChrom(e|ium)\//.test(navigator.userAgent ?? "") ? 600 : 0;
 
@@ -109,11 +111,12 @@ export async function selfContained(captured, {fetcher = fetch} = {}) {
       markup + "</foreignObject></svg>"};
 }
 
-// SVG-szövegből kép (WebP, tartalékként PNG). `density`: képpont / CSS-képpont; a hosszabb oldal legfeljebb 4096.
+// SVG-szövegből kép (WebP, tartalékként PNG). `density`: képpont / CSS-képpont; ha a kép így túllépné a korlátot (hosszabb
+// oldal 16 000, terület 4096²), a sűrűség kisebb – egy hosszú, keskeny oldal képe ~1×-es.
 // Eredmény: {blob, type, width, height} vagy {tainted: true}, ha a böngésző a canvast szennyezettnek veszi
 // (foreignObject-es SVG: a canvas nem olvasható ki).
 export async function rasterize({svg, width, height}, density = 2, settle = 0) {
-  const scale = Math.min(density, limits.pixels / Math.max(width, height));
+  const scale = Math.min(density, limits.side / Math.max(width, height), Math.sqrt(limits.area / Math.max(1, width * height)));
   // `data:` cím kell: a `blob:` címről töltött, foreignObject-es SVG-t a Chrome szennyezettnek veszi (a canvas nem
   // olvasható ki), a `data:` címűt nem. A szerkesztő CSP-je ezért engedi a `data:` képet (Pages.swift).
   const address = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
@@ -125,8 +128,8 @@ export async function rasterize({svg, width, height}, density = 2, settle = 0) {
   // Safari: az SVG-képbe ágyazott képek és betűk a betöltés jelzése után, késve készülnek el; `settle` ms várakozás.
   if (settle) await new Promise(resolve => setTimeout(resolve, settle));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.width = Math.max(1, Math.floor(width * scale));
+  canvas.height = Math.max(1, Math.floor(height * scale));
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
   times.draw = Math.round(clock() - from); from = clock();
   const encode = type => new Promise((resolve, reject) => { try { canvas.toBlob(resolve, type, .9); } catch (error) { reject(error); } });

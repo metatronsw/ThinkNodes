@@ -199,6 +199,11 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 * A .web átnevezése, lomtárba tétele és publikussá tétele az oldaltérképről is (ma csak a doboz eszközeiből); kell-e?
 - A lomtárból a .web-be visszaállított elem után a nyitott szerkesztők nem kapnak `webUpdated` jelzést (az élő ablak a régi tartalmat mutatja újratöltésig).
 
+# Hosszú .web doboz (2026-12-04: hosszabb oldal legfeljebb 16 000, terület legfeljebb 4096²)
+- Safari: 1000 × 16 000-es élő .web ablak és a pillanatképe (PNG, mérete a 32 MB-os feltöltési korláton belül marad-e).
+- Rövid mérés (PERF.md): élő ablak 1000 × 16 000-es dobozban – pásztázás, kijelölés, üresjárat; a pillanatkép ideje a főszálon.
++ Élesben (iPhone / iPad Safari): a hosszú .web doboz és a képe látszik-e.
+
 # .web biztonság (2026-12-03)
 * Publikus .web nem publikus projektben: a vendég / nem tag néző a `../` hivatkozott közös projektfájlokat (képek) nem kapja meg (sem élőben, sem a képen) – kell-e ilyenkor a .web által ténylegesen használt közös fájlokat is kiadni (pl. a megfigyelt függőségek listája alapján, `.web-dependencies.json`)?
 * Az oldaltérkép bélyegképe nem frissül, ha csak a .web mappa saját képe (`preview.png`) változik (a lapfájl nem változik); pillanatkép nélküli .web dobozoknál kell-e ezt is figyelni?

@@ -424,6 +424,15 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A doboz nevének legnagyobb hossza (karakter).
     package static let nameLimit = 255
 
+    /// A doboz méretkorlátja (a kliens párja: Public/web-live.js `boxLimits`): 64–4096 × 40–4096. A .web doboz hosszú,
+    /// keskeny oldalhoz tovább nyúlhat: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096².
+    package static let webSide = 16_000.0, webArea = 4096.0 * 4096.0
+    package static func sizeFits(width: Double, height: Double, web: Bool) -> Bool {
+        guard width.isFinite, height.isFinite else { return false }
+        return web ? (64...webSide).contains(width) && (40...webSide).contains(height) && width * height <= webArea
+            : (64...4096).contains(width) && (40...4096).contains(height)
+    }
+
     /// Érvényes, ismétlés nélküli címkék (legfeljebb 32); üres lista helyett nil.
     package static func normalizedTags(_ raw: [String]?) -> [String]? {
         var result: [String] = []
@@ -433,7 +442,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     package var isValid: Bool {
         guard NodeTypes.isKnown(type), validSlug(id), position.isValid, text.utf8.count <= 100_000,
-              isJunction ? (4...128).contains(width) && height == width : (64...4096).contains(width) && (40...4096).contains(height),
+              isJunction ? (4...128).contains(width) && height == width : Self.sizeFits(width: width, height: height, web: link?.kind == .web),
               elevated != true || (parent == nil && !isJunction),
               frameWidth.map({ (0.5...32).contains($0) }) ?? true,
               scroll.map({ $0.isValid && $0.x >= 0 && $0.y >= 0 }) ?? true,

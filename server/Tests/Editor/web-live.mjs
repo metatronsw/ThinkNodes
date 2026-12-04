@@ -120,6 +120,16 @@ merged = rebaseWorksheet(sheet([plain]), sheet([plain, anchored, {...anchored, i
 assert.deepStrictEqual(merged.edges.map(edge => edge.target), [{node: "w"}, {node: "w", anchor: "#gomb"}, {point: {x: 300, y: 50}}]);
 
 // A kép kísérő horgonyai: arányok a nézetablakhoz mérve; a nem található elem kimarad.
+// A doboz méretkorlátja (fitBoxSize): a .web doboz hosszabb oldala 16 000, területe 4096²; a többi doboz 4096 × 4096.
+{
+  const {fitBoxSize, boxLimits} = await import("../../Public/web-live.js");
+  assert.deepStrictEqual(fitBoxSize(1000, 20000, {web: true}), {width: 1000, height: 16000}, "a hosszabb oldal legfeljebb 16 000");
+  assert.deepStrictEqual(fitBoxSize(1000, 20000), {width: 1000, height: 4096}, "más doboz legfeljebb 4096");
+  assert.deepStrictEqual(fitBoxSize(2000, 12000, {web: true}), {width: 2000, height: Math.floor(boxLimits.webArea / 2000)}, "a terület: a magasság rövidül");
+  assert.deepStrictEqual(fitBoxSize(2000, 12000, {web: true, reduce: "width"}), {width: Math.floor(boxLimits.webArea / 12000), height: 12000}, "a terület: a szélesség rövidül");
+  assert.deepStrictEqual(fitBoxSize(10, 10, {web: true}), {width: 64, height: 40}, "alsó korlát");
+  assert.deepStrictEqual(fitBoxSize(900, 900, {maxWidth: 500}), {width: 500, height: 900}, "további felső korlát (kép eredeti mérete)");
+}
 const {anchorRatios} = await import("../../Public/web-snapshot.js");
 assert.deepStrictEqual(anchorRatios({size: [400, 200], rects: {"#a": [40, 20, 100, 50], "#nincs": null}}), {"#a": [.1, .1, .25, .25]});
 assert.deepStrictEqual(anchorRatios({size: [400, 200]}), {});

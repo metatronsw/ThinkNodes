@@ -1691,7 +1691,8 @@ package final class WorksheetStore: @unchecked Sendable {
         return base
     }
 
-    /// Pillanatkép mentése: WebP vagy PNG, legfeljebb 4096 képpont oldalanként. Eredmény: a változat (a doboz
+    /// Pillanatkép mentése: WebP vagy PNG, mint a .web doboz: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb
+    /// 4096² képpont (Idea.sizeFits; Public/web-snapshot.js rasterize). Eredmény: a változat (a doboz
     /// `webSnapshot` mezőjébe kerül; a kliens menti a lappal).
     package func storeWebSnapshot(_ path: WorksheetPath, node: String, image: Data, anchors: [String: [Double]], user: User?, unlocks: Set<String>) throws -> String {
         try lock.withLock {
@@ -1704,7 +1705,8 @@ package final class WorksheetStore: @unchecked Sendable {
             let draft = base.appendingPathExtension("tmp-" + UUID().uuidString)
             try image.write(to: draft)
             defer { try? files.removeItem(at: draft) }
-            guard let pixels = WebScreenshot.pixelSize(draft), (1...4096).contains(pixels.width), (1...4096).contains(pixels.height) else {
+            guard let pixels = WebScreenshot.pixelSize(draft), (1...Int(Idea.webSide)).contains(pixels.width), (1...Int(Idea.webSide)).contains(pixels.height),
+                  Double(pixels.width * pixels.height) <= Idea.webArea else {
                 throw Abort(.unprocessableEntity, reason: "Érvénytelen pillanatkép.")
             }
             removeWebSnapshotFiles(base)

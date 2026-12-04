@@ -2255,7 +2255,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         result.headers.replaceOrAdd(name: .cacheControl, value: req.query[String.self, at: "v"] == nil ? "no-store" : "private, max-age=86400")
         return result
     }
-    app.on(.PUT, "api", "web-snapshot", "**", body: .collect(maxSize: "8mb")) { req async throws -> [String: String] in
+    app.on(.PUT, "api", "web-snapshot", "**", body: .collect(maxSize: "32mb")) { req async throws -> [String: String] in
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let identity = try session(req, store: store)
         let path = try await store.sheetPath(req)
@@ -3030,7 +3030,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
                 // A „⋯” a lenyíló elem előtt (a csukott `<details>` a tartalmát elrejtené), a sor elejére igazítva.
                 return "<div class=\"web-entry\">" + actions(entry)
                     + "<details class=\"tree-folder tree-web-folder\" data-web-key=\"\(escaped(reference + "/" + entry.path.joined(separator: "/")))\"\(manage ? " data-web-dir=\"\(escaped(entry.path.joined(separator: "/")))\"" : "")>"
-                    + "<summary><span class=\"tree-web-name\">\(uiIcon("folder"))<span>\(escaped(entry.name))</span></span> <small class=\"muted\">[\(entry.count)]</small></summary>"
+                    + "<summary><span class=\"tree-web-name\">\(uiIcon("folder"))<span>\(escaped(entry.name))</span></span> <small class=\"muted\">(\(entry.count))</small></summary>"
                     + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div></details></div>"
             }
             let files = list.filter { $0.children == nil }.map { entry in
@@ -3046,7 +3046,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let total = contents.entries.reduce(0) { $0 + 1 + $1.count }
         return "<div class=\"web-entry\" data-web=\"\(escaped(reference))\" data-web-folder=\"\(url)\">" + actions(nil)
             + "<details class=\"tree-folder tree-web\" data-web-key=\"\(escaped(reference))\"\(manage ? " data-web-dir=\"\"" : "")>"
-            + "<summary><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\" title=\"A weboldal megnyitása új lapon\">\(uiIcon("website"))<span>\(escaped(name))</span></a> <small class=\"muted\" title=\"\(total) elem\">[\(total)]</small></summary>"
+            + "<summary><a href=\"\(href)\" target=\"_blank\" rel=\"noopener\" title=\"A weboldal megnyitása új lapon\">\(uiIcon("website"))<span>\(escaped(name))</span></a> <small class=\"muted\" title=\"\(total) elem\">(\(total))</small></summary>"
             + "<div class=\"tree-children\">\(inner.isEmpty ? "<p class=\"muted\">Üres weboldal.</p>" : inner)\(omitted)</div></details></div>"
     }
     // Feltöltési célpont (ráejtés, sitemap.js): ahol a kérő szerkeszthet.
@@ -3113,10 +3113,10 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
                 <details class="file-actions folder-actions"\(canManage ? "" : " data-needs-script hidden")><summary class="button small" aria-label="A mappa műveletei · \(escaped(name))" title="A mappa műveletei">\(uiIcon("more"))</summary><div class="file-actions-panel panel">\(upload)\(manage)</div></details>
                 """
         }
-        // A mappa sora: a neve, a lapok száma zárójelben, a fájloké szögletes zárójelben (ha van).
+        // A mappa sora: a neve, zárójelben a lapok száma (és ha van, a fájloké).
         return """
             <details class="tree-folder" open data-drop-folder="\(url)"\(uploadZone(list))>
-              <summary><a href="/\(url)/?map">\(uiIcon("folder"))<span>\(escaped(list.title ?? list.folder.name))</span></a> <small class="muted" title="\(count) lap\(list.files.isEmpty ? "" : ", \(list.files.count) fájl")">(\(count))\(list.files.isEmpty ? "" : " [\(list.files.count)]")</small></summary>
+              <summary><a href="/\(url)/?map">\(uiIcon("folder"))<span>\(escaped(list.title ?? list.folder.name))</span></a> <small class="muted" title="\(count) lap\(list.files.isEmpty ? "" : ", \(list.files.count) fájl")">(\(count)\(list.files.isEmpty ? "" : " lap, \(list.files.count) fájl"))</small></summary>
               \(folderActions)<div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div>
             </details>
             """
@@ -3128,12 +3128,15 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // A mappa weboldalai: külön, becsukható szekció a lapok és fájlok alatt (a nyitott / csukott állapot az élő frissítés után
     // is megmarad: sitemap.js `data-web-key`). Weboldal nélkül üres, rejtett szekció (az élő frissítés ide teszi az újat).
     let websSection = listing.webs.isEmpty ? "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs hidden></section>"
-        : "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs><details class=\"webs-section\" open data-web-key=\"#weboldalak\">"
-        + "<summary><h2>Weboldalak <small class=\"muted\">\(listing.webs.count)</small></h2></summary>"
+        : "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs><details class=\"section-toggle\" open data-web-key=\"#weboldalak\">"
+        + "<summary><h2>Weboldalak <small class=\"muted\">(\(listing.webs.count))</small></h2></summary>"
         + "<div class=\"tree-webs\">\(listing.webs.map { webBranch(listing, $0) }.joined())</div></details></section>"
     let subfolders = tree.children.map { branch($0, root: false) }.joined()
-    let foldersSection = subfolders.isEmpty && omitted.isEmpty ? ""
-        : "<section class=\"sitemap-section sitemap-folders\" data-sitemap-folders><h2>Mappák <small class=\"muted\">\(tree.children.count + tree.omitted)</small></h2>\(subfolders)\(omitted)</section>"
+    // Becsukható, mint a Weboldalak. Almappa nélkül üres, rejtett szekció: az élő frissítés csak meglévő szekciót cserél, így
+    // az utolsó almappa lomtárba tétele után is eltűnik (és egy új almappa megjelenik).
+    let foldersSection = subfolders.isEmpty && omitted.isEmpty ? "<section class=\"sitemap-section sitemap-folders\" data-sitemap-folders hidden></section>"
+        : "<section class=\"sitemap-section sitemap-folders\" data-sitemap-folders><details class=\"section-toggle\" open data-web-key=\"#mappak\">"
+        + "<summary><h2>Mappák <small class=\"muted\">(\(tree.children.count + tree.omitted))</small></h2></summary>\(subfolders)\(omitted)</details></section>"
 
     // Log: az olvasatlan és a kitűzött ticketek; a link a Log oldalán nyitja meg a ticketet (`#<sorszám>`). A sor ugyanaz a
     // HTML, amit a Log oldala használ (TrackRoutes.swift trackRowHTML): egy helyen készül, a stílusa is közös.
@@ -3143,7 +3146,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let more = log.more > 0 ? "<p class=\"muted\">… és még \(log.more) bejegyzés a Logban.</p>" : ""
         logSection = """
             <section class="sitemap-section sitemap-log" data-sitemap-log>
-              <h2><a class="button small section-button" href="\(folder.logAddress)&amp;from=\(encodeQuery(mapAddress(folder.folderURL)))">\(uiIcon("tag"))Tickets</a> <small class="muted">olvasatlan és kitűzött: \(log.tickets.count) látható · összesen \(log.total)</small></h2>
+              <h2><a class="button small section-button" href="\(folder.logAddress)&amp;from=\(encodeQuery(mapAddress(folder.folderURL)))">\(uiIcon("tag"))Tickets</a> <small class="muted">olvasatlan és kitűzött (\(log.tickets.count)) · összesen (\(log.total))</small></h2>
               \(rows.isEmpty ? "<p class=\"muted\">Nincs olvasatlan vagy kitűzött bejegyzés.</p>" : "<ol class=\"track-list\">\(rows)</ol>")\(more)
             </section>
             """
@@ -3179,7 +3182,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let more = trash.count > 40 ? "<p class=\"muted\">… és még \(trash.count - 40) elem.</p>" : ""
         trashBlock = """
             <details class="file-actions sitemap-trash" id="sitemap-trash"\(queryKeys(req).contains("bin") ? " open" : "")>
-              <summary class="button small">\(uiIcon("trash"))Lomtár <small class="muted">\(trash.count)</small></summary>
+              <summary class="button small">\(uiIcon("trash"))Lomtár <small class="muted">(\(trash.count))</small></summary>
               <div class="file-actions-panel panel trash-panel">\(failed)<ul class="trash-list">\(items)</ul>\(more)</div>
             </details>
             """

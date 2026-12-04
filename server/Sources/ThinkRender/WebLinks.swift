@@ -32,10 +32,10 @@ package func encodeWebAsset(_ value: String) -> String {
     WorksheetPath.encodeSegment(value).replacingOccurrences(of: "%2E", with: ".")
 }
 
-/// A .web előnézeti kép mérete a doboz méretéhez: 8-as lépcsőkre kerekítve, 64 és 4096 között.
+/// A .web előnézeti kép mérete a doboz méretéhez: 8-as lépcsőkre kerekítve, 64 és 16 000 között (Idea.webSide).
 package func webPreviewBoxSize(width: Double?, height: Double?) -> (width: Int, height: Int)? {
     guard let width, let height, width.isFinite, height.isFinite else { return nil }
-    func step(_ value: Double) -> Int { Int((min(max(value, 64), 4096) / 8).rounded()) * 8 }
+    func step(_ value: Double) -> Int { Int((min(max(value, 64), Idea.webSide) / 8).rounded()) * 8 }
     return (step(width), step(height))
 }
 

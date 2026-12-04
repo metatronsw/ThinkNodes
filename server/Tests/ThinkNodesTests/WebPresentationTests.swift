@@ -4,6 +4,21 @@ import VaporTesting
 @testable import ThinkCore
 @testable import ThinkNodes
 
+/// A .web doboz hosszú, keskeny oldalhoz tovább nyúlhat (hosszabb oldal 16 000, terület 4096²); a többi doboz 4096 × 4096.
+@Test func webBoxesMayBeLongAndNarrow() {
+    #expect(Idea.sizeFits(width: 1000, height: 16000, web: true) && Idea.sizeFits(width: 16000, height: 1000, web: true))
+    #expect(!Idea.sizeFits(width: 1000, height: 16000, web: false) && Idea.sizeFits(width: 4096, height: 4096, web: false))
+    #expect(!Idea.sizeFits(width: 4200, height: 4200, web: true), "a terület több, mint 4096²")
+    #expect(!Idea.sizeFits(width: 800, height: 16001, web: true) && !Idea.sizeFits(width: 63, height: 400, web: true))
+    let long = Idea(id: "web", text: "Oldal", position: Point(x: 0, y: 0), width: 1000, height: 16000, link: NodeLink(kind: .web, target: "prezi.web"))
+    #expect(long.isValid)
+    var plain = long
+    plain.link = nil
+    #expect(!plain.isValid)
+    let preview = webPreviewBoxSize(width: 1000, height: 16000)
+    #expect(preview?.width == 1000 && preview?.height == 16000)
+}
+
 /// A .web oldal címe a lemezen lévő útvonal (`/projekt/mappa/név.web/`): a `web` szó mappa- és lapnévként is szabad,
 /// a régi `/projekt/web/név/` cím nem prezentáció.
 @Test func webPresentationAddressIsTheFolderPath() throws {
@@ -544,6 +559,10 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     // Pillanatkép: a lap szerkesztője mentheti; a doboz mezője után az exportban ez a kép és ezek a horgonyok érvényesek.
     #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "web", image: fakePNG(640, 400), anchors: [:], user: outsider, unlocks: []) }
     #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "box", image: fakePNG(640, 400), anchors: [:], user: owner, unlocks: []) }
+    // Hosszú, keskeny oldal képe: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² képpont.
+    _ = try store.storeWebSnapshot(project, node: "web", image: fakePNG(1000, 16000), anchors: [:], user: owner, unlocks: [])
+    #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "web", image: fakePNG(1000, 17000), anchors: [:], user: owner, unlocks: []) }
+    #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "web", image: fakePNG(5000, 5000), anchors: [:], user: owner, unlocks: []) }
     let shot = try store.storeWebSnapshot(project, node: "web", image: fakePNG(640, 400), anchors: ["#gomb": [0.5, 0.5, 0.2, 0.2]], user: owner, unlocks: [])
     #expect(Idea.validWebSnapshot(shot))
     #expect(try store.webSnapshot(project, node: "web", user: outsider, unlocks: []).type == "image/png")

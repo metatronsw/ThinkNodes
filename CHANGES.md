@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-04 – Hosszú .web doboz; Mappák szekció és számok az oldaltérképen
+
+- **Hosszú, keskeny weboldal:** a .web doboz hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² (pl. 1000 × 16 000); eddig 4096 × 4096 volt. A pillanatkép élessége a mérethez igazodik. A többi doboz korlátja nem változott.
+- **Mappák szekció:** becsukható, mint a Weboldalak; a lomtárba tett mappa újratöltés nélkül eltűnik.
+- **Számok zárójelben** az oldaltérképen: Mappák (3), Weboldalak (2), Lomtár (1), a mappa sorában `(2 lap, 3 fájl)`, a Tickets sorában is.
+
 ## 2026-12-04 – Oldaltérkép: gombsor, Szerkesztők, sávos listák, Weboldalak szekció
 
 - **Gombsor a fejléc alatt:** az Új munkalap, Új mappa és Feltöltés egy sorban a jobbra igazított Projekt beállítások, Files és Lomtár gombokkal.
