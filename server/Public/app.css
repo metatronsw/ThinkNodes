@@ -256,7 +256,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    iframe. Betöltésig (és ha a híd nem jelentkezik) láthatatlan: alatta a doboz előnézeti képe látszik. Passzívan a
    vászoné az egér (kijelölés, húzás, vonal); interaktívan (dupla kattintás, Enter) az oldalé. */
 /* Kép mód (webplain): a teljes oldal képe a doboz görgethető elemében. */
-.node-note.web-plain { padding: 0; height: 100%; box-sizing: border-box; border-radius: 5px; background: #fff; }
+.web-plain-host { height: 100%; box-sizing: border-box; border-radius: 5px; background: #fff; color: #182335; overflow: hidden; }
+.node-note.web-plain { padding: 0; height: 100%; box-sizing: border-box; }
 .web-plain-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
 .node-note.web-plain img { display: block; width: 100%; min-width: 0; height: auto; user-select: none; -webkit-user-drag: none; }
 .web-live { position: absolute; overflow: hidden; border-radius: 5px; pointer-events: none; opacity: 0; }

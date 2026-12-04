@@ -7027,7 +7027,9 @@ createApp({
         if ((plainLeft.get(node.id) ?? 0) !== x) plainLeft.set(node.id, x);
         if (wide && plainWide.get(node.id) !== wide) plainWide.set(node.id, wide);
       };
-      return h("foreignObject", {key: "plain", class: "web-plain-frame", x: -node.width / 2, y: -node.height / 2, width: Math.max(1, node.width), height: Math.max(1, node.height)}, [
+      // A görgethető elem HTML-gazdában áll: Safariban a saját görgetősáv (scrollbar-drag.js) a gazda rácsába kerül, és a
+      // foreignObject maga nem lehet rács (a sávok a doboz alá csúsznának, nem látszanának).
+      return h("foreignObject", {key: "plain", class: "web-plain-frame", x: -node.width / 2, y: -node.height / 2, width: Math.max(1, node.width), height: Math.max(1, node.height)}, [h("div", {class: "web-plain-host"}, [
         h("div", {class: "node-note web-plain",
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
           onScroll: e => { follow(e.currentTarget); shareScroll(node, e.currentTarget); },
@@ -7043,7 +7045,7 @@ createApp({
                 loading: part ? "lazy" : undefined, decoding: "async", style: tall ? {aspectRatio: columnWidth(column) + " / " + tall} : undefined,
                 onLoad: e => { const el = e.currentTarget.closest(".web-plain"); if (el) { applyScroll(node, el, true); follow(el); } }}); }))),
         ]),
-      ]);
+      ])]);
     }
     // Sorkizárt sor attribútumai: kulcs a pontos hossz megjegyzéséhez és az eltolások listája.
     function justified(line, node) {

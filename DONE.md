@@ -1,3 +1,4 @@
+- 2026-12-04 · Passzív (kép) .web doboz Safariban: a saját görgetősáv a doboz jobb és alsó szélén áll és látszik (eddig a doboz alá került, mert a görgethető kép közvetlenül a foreignObjectben volt, és a hüvelyk fehér alapon fehér volt).
 - 2026-12-04 · Passzív (kép) .web dobozon a görgetősáv húzása után a doboz nem ugrik el a vásznon (a sáv találatvizsgálata a keret nélküli képnél hibát dobott, ezért a sávhúzás dobozhúzás lett) – `webplain` ág.
 - 2026-12-04 · Mérés (Chrome): 12 látható, felfüggesztett élő .web ablak nem terheli a vásznat (pásztázás 60 fps, húzás indulása 31 ms, üresjárat 1%); a mérőeszközök `TN_CSP=1` kapcsolót kaptak.
 - 2026-12-04 · .web képkészítés: megvárja a látható képek betöltését, az átmeneti letöltési hibát kétszer újrapróbálja, Safariban ellenőrzött rajzolás (a fix 600 ms helyett addig rajzol, amíg a kép be nem áll).
