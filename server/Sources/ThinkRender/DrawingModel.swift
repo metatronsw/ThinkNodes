@@ -290,8 +290,6 @@ package struct Idea: Codable, Equatable, Sendable {
     /// box: markdown szöveg; junction: címke; fájltípusok: megjegyzés.
     package var text = ""
     package var file: CanvasFile?
-    /// box: összecsukás (csak az első sor); fájltípus: megjegyzés elrejtése.
-    package var hideText: Bool?
     package var position: Point
     package var width: Double = 176
     package var height: Double = 80
@@ -398,7 +396,7 @@ package struct Idea: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, type, text, file, hideText, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
+        case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
         case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
         case boxName = "name"
@@ -483,8 +481,8 @@ package struct Idea: Codable, Equatable, Sendable {
     }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, hideText: Bool? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, webView: String? = nil, webScale: Double? = nil, webSnapshot: String? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil) {
-        self.id = id; self.type = type; self.text = text; self.file = file; self.hideText = hideText; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.webView = webView; self.webScale = webScale; self.webSnapshot = webSnapshot; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags
+    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, webView: String? = nil, webScale: Double? = nil, webSnapshot: String? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil) {
+        self.id = id; self.type = type; self.text = text; self.file = file; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.webView = webView; self.webScale = webScale; self.webSnapshot = webSnapshot; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags
     }
 }
 
@@ -905,7 +903,6 @@ extension Idea {
         type = try fields.decode(String.self, forKey: .type)
         text = (try? fields.decode(String.self, forKey: .text)) ?? ""
         file = try fields.decodeIfPresent(CanvasFile.self, forKey: .file)
-        hideText = try? fields.decode(Bool.self, forKey: .hideText)
         position = (try? fields.decode(Point.self, forKey: .position)) ?? Point(x: 0, y: 0)
         let junction = NodeTypes.root(type) == "junction"
         width = (try? fields.decode(Double.self, forKey: .width)) ?? (junction ? 12 : 176)

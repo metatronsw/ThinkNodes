@@ -806,7 +806,7 @@
   }
  },
  {
-  "name": "összecsukva",
+  "name": "keret nélkül (1 egység margó)",
   "nodes": [
    {
     "id": "doboz",
@@ -823,20 +823,143 @@
     },
     "w": 420,
     "h": 360,
-    "hideText": true
+    "backgroundMode": "free"
    }
   ],
   "layout": {
-   "overflow": true,
+   "overflow": false,
    "lines": [
     {
-     "x": -189.4,
-     "y": 4.62,
+     "x": -209,
+     "y": -109.13,
      "size": 14,
      "runs": [
       "o:#",
       ": ",
       "k:Címsor **félkövér** szóval"
+     ]
+    },
+    {
+     "x": -209,
+     "y": -91.63,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -209,
+     "y": -74.13,
+     "size": 14,
+     "runs": [
+      ":Egy hosszabb bekezdés, amely több sorba "
+     ]
+    },
+    {
+     "x": -209,
+     "y": -56.63,
+     "size": 14,
+     "runs": [
+      ":tördelődik, ",
+      "o:*",
+      "f:dőlt",
+      "o:*",
+      ": és ",
+      "o:`",
+      "s:kód",
+      "o:`",
+      ": részekkel, "
+     ]
+    },
+    {
+     "x": -209,
+     "y": -39.13,
+     "size": 14,
+     "runs": [
+      "o:[",
+      "p:linkkel",
+      "o:](",
+      "t:https://example.com/a",
+      "o:)",
+      ":."
+     ]
+    },
+    {
+     "x": -209,
+     "y": -21.63,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -209,
+     "y": -4.13,
+     "size": 14,
+     "runs": [
+      "n:-",
+      ": első elem"
+     ]
+    },
+    {
+     "x": -209,
+     "y": 13.37,
+     "size": 14,
+     "runs": [
+      ":  ",
+      "n:-",
+      ": beágyazott elem"
+     ]
+    },
+    {
+     "x": -209,
+     "y": 30.87,
+     "size": 14,
+     "runs": [
+      "n:1.",
+      ": számozott"
+     ]
+    },
+    {
+     "x": -209,
+     "y": 48.37,
+     "size": 14,
+     "runs": [
+      "n:>",
+      ": idézet ",
+      "o:~~törölt~~"
+     ]
+    },
+    {
+     "x": -209,
+     "y": 65.87,
+     "size": 14,
+     "runs": []
+    },
+    {
+     "x": -209,
+     "y": 83.37,
+     "size": 14,
+     "runs": [
+      "o:```swift"
+     ]
+    },
+    {
+     "x": -209,
+     "y": 100.87,
+     "size": 14,
+     "runs": [
+      "k:let",
+      ": a ",
+      "o:=",
+      ": ",
+      "n:1",
+      ": ",
+      "c:// megjegyzés"
+     ]
+    },
+    {
+     "x": -209,
+     "y": 118.37,
+     "size": 14,
+     "runs": [
+      "o:```"
      ]
     }
    ]

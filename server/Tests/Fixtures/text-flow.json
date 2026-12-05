@@ -1961,6 +1961,78 @@
   ]
  },
  {
+  "name": "keret nélkül, kis margó",
+  "nodes": [
+   {
+    "id": "kontener",
+    "type": "box",
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "left",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 240,
+    "h": 120,
+    "container": true,
+    "vAlign": "top",
+    "backgroundMode": "free"
+   }
+  ],
+  "blocks": [
+   {
+    "kind": "body",
+    "runs": [
+     {
+      "format": {
+       "bold": false,
+       "code": false,
+       "italic": false,
+       "link": false
+      },
+      "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
+     }
+    ]
+   }
+  ],
+  "lines": [
+   {
+    "text": "Lorem ipsum dolor sit amet,",
+    "x": -119,
+    "y": -43.72,
+    "anchor": "start"
+   },
+   {
+    "text": "consectetur adipiscing elit, sed",
+    "x": -119,
+    "y": -23.72,
+    "anchor": "start"
+   },
+   {
+    "text": "do eiusmod tempor incididunt ut",
+    "x": -119,
+    "y": -3.72,
+    "anchor": "start"
+   },
+   {
+    "text": "labore et dolore magna aliqua.",
+    "x": -119,
+    "y": 16.28,
+    "anchor": "start"
+   },
+   {
+    "text": "Ut enim ad minim veniam, qui…",
+    "x": -119,
+    "y": 36.28,
+    "anchor": "start"
+   }
+  ]
+ },
+ {
   "name": "szöveg nem fér ki",
   "nodes": [
    {

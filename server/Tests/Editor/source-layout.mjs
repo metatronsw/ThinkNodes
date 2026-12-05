@@ -19,7 +19,7 @@ const setups = {
   "alulra igazítva": [main({vAlign: "bottom"})],
   "lekerekített alak": [main({shape: "rounded"})],
   "szöveg a dobozhoz": [main({fitText: true})],
-  "összecsukva": [main({hideText: true})],
+  "keret nélkül (1 egység margó)": [main({backgroundMode: "free"})],
   "nem fér ki": [box("doboz", 0, 0, 260, 120, {text: note})],
   "hosszú szó betűnként": [box("doboz", 0, 0, 200, 200, {text: "Nagyonhosszúszóamelynemférelegysorban és utána rövid"})],
   "üres sorok és szóközök": [box("doboz", 0, 0, 300, 240, {text: "\n\n  két szóközzel\n\n\nvége  "})],

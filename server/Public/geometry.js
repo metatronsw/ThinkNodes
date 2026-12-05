@@ -48,6 +48,15 @@ const labelRatios = {
   parallelogram: [.60, .75, .58],
 };
 export const shapeLabelRatios = shape => labelRatios[displayShape(shape)] ?? [.94, .94, .94];
+// A doboz szövegének területe (címketerület): a forma aránya, oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
+// (`backgroundMode: "free"`: se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi
+// margóval tölti ki (Rendering.swift labelArea párja).
+export const freeLabelPadding = 1;
+export function labelArea(node) {
+  if (node.backgroundMode === "free") return {width: Math.max(12, node.width - 2 * freeLabelPadding), height: node.height - 2 * freeLabelPadding};
+  const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
+  return {width: Math.max(12, node.width * widthRatio - 16), height: node.height * heightRatio - 12};
+}
 
 export function automaticBorder(fill) {
   return "#" + [1, 3, 5].map(i => Math.floor(parseInt(fill.slice(i, i+2), 16)*2/3).toString(16).padStart(2,"0")).join("");
@@ -732,12 +741,11 @@ export function labelLayout(node, blocks = [], obstacles = []) {
   // Linkes doboz előnézettel (Rendering.swift fillsWithPreview): .web mindig, munkalap/külső link ha nincs kikapcsolva.
   if (node.link && (node.link.kind === "web" || !node.staticPreview)) return {width: node.width, height: node.height, extentX: node.width / 2, extentY: node.height / 2,
     overflow: node.type === "preview" ? commentCollapsed(node) : Boolean(node.text?.trim()), lines: [], labelWidth: node.width, iconSpace: 0, previewSpace: node.height, webPreview: true};
-  const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
   const width = node.width, height = node.height;
-  const labelWidth = Math.max(12, width * widthRatio - 16);
+  const area = labelArea(node), labelWidth = area.width;
   const iconSpace = 0;  // a link felirata a doboz alatt, a dobozon kívül áll
   const previewSpace = 0;  // előnézet csak teljes kitöltéssel
-  const labelHeight = height * heightRatio - 12 - iconSpace - previewSpace;
+  const labelHeight = area.height - iconSpace - previewSpace;
   const strong = false;  // a Félkövér gomb megszűnt
   const fonts = currentGraphics().fonts ?? defaultFonts;
   const monospace = isMonospaceFont(fonts[Math.min(Math.max((node.font ?? 1) - 1, 0), fonts.length - 1)]);
@@ -782,13 +790,6 @@ export function labelLayout(node, blocks = [], obstacles = []) {
           slotX: slot?.x, slotWidth: slot?.width});
       });
     });
-    if (node.hideText && lines.length > 1) {
-      // Összecsukott állapot: az első sor marad, alatta egy sorközzel az ellipszis.
-      const first = lines[0];
-      return [first, {...first, runs: [{text: "…"}], text: "…", justify: false, wrapped: false, indent: 0, gap: 0,
-        width: measureFor(first)("…", undefined),
-        step: first.size * 1.25}];
-    }
     return lines;
   }
 
@@ -836,7 +837,7 @@ export function labelLayout(node, blocks = [], obstacles = []) {
     remaining -= line.step;
   }
   const omitted = visible.length < lines.length;
-  let overflow = omitted || (node.hideText && blocks.length > 1);
+  let overflow = omitted;
   for (let i = 0; i < visible.length; i++) {
     const line = visible[i];
     if (line.width > room(line) || (omitted && i === visible.length - 1)) {
@@ -875,9 +876,7 @@ export function labelLayout(node, blocks = [], obstacles = []) {
 // `source`: forrásnézet (a „Markdown forrásnézetben” beállítás; Rendering.swift sourceLabelLines párja): egyenközű,
 // egyforma méretű betű, a tárolt betűk (nagybetűsítés nélkül).
 export function editLabelLayout(node, text = "", obstacles = [], {source = false} = {}) {
-  const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
-  const labelWidth = Math.max(12, node.width * widthRatio - 16);
-  const labelHeight = Math.max(0, node.height * heightRatio - 12);
+  const area = labelArea(node), labelWidth = area.width, labelHeight = Math.max(0, area.height);
   const fonts = currentGraphics().fonts ?? defaultFonts;
   const rawSource = source;
   const monospace = source || isMonospaceFont(fonts[Math.min(Math.max((node.font ?? 1) - 1, 0), fonts.length - 1)]);
@@ -994,8 +993,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
 // `null`: a doboz nem szöveges (előnézettel kitöltött linkes doboz, nem doboz) – ott a rendes elrendezés marad.
 export function sourceLabelLayout(node, text = "", obstacles = [], tokens = []) {
   if (node.type !== "box" || (node.link && (node.link.kind === "web" || !node.staticPreview))) return null;
-  // Összecsukva csak az első sor látszik.
-  const shown = node.hideText ? text.split("\n")[0] : text;
+  const shown = text;
   const made = editLabelLayout(node, shown, obstacles, {source: true});
   const step = made.size * 1.25, top = -made.labelHeight / 2;
   const lines = [];

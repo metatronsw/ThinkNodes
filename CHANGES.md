@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-05 – Doboz: betűméret 20, gyors eszközök egy sorban, Keret nélkül kis margóval
+
+- **Nincs összecsukás:** a doboz „Összecsukás (csak az első sor)” gombja megszűnt; ha a szöveg nem fér el, a doboz magától rövidít („…”).
+- **Egy sorban:** a gyors eszközökben a link, a tag, a log és a törlés gombja egy sorban áll.
+- **Betűméret:** új doboz betűmérete 20; a Betűméret mező léptetője 10-zel lép, kézzel bármilyen méret beírható.
+- **Keret nélkül:** a szöveg oldalanként 1 egységnyi margóval tölti ki a dobozt.
+
 ## 2026-12-05 – Szerkesztés a megjelenés szerint; Keret nélkül; olvasható nevek
 
 - **Keret nélkül:** a doboz háttérmódjai (Üres, Áttetsző, Kitöltött) kikerültek a helyi menüből, egyetlen kapcsoló maradt: „Keret nélkül” – se keret, se háttér, a szöveg szabadon a vásznon. A régi üres / áttetsző doboz kitöltöttként jelenik meg. Ilyen dobozon a Kiemelés nem rajzol árnyékot, csak legfelülre hozza a doboz szövegét és nevét.

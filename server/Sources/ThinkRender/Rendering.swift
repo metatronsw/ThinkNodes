@@ -121,6 +121,15 @@ private extension Shape {
     }
 }
 
+/// A doboz szövegének területe (címketerület): a forma aránya, oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
+/// (se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi margóval tölti ki (geometry.js labelArea).
+package let freeLabelPadding = 1.0
+package func labelArea(_ node: Idea) -> (width: Double, height: Double) {
+    if node.backgroundMode == .free { return (max(12, node.width - 2 * freeLabelPadding), node.height - 2 * freeLabelPadding) }
+    let (widthRatio, heightRatio, _) = node.shape.labelRatios
+    return (max(12, node.width * widthRatio - 16), node.height * heightRatio - 12)
+}
+
 private func vertices(_ shape: Shape, _ graphics: VisualTheme.Graphics?) -> [(x: Double, y: Double)] {
     if graphics?.box == shape, let contour = graphics?.contour { return contour.map { ($0.x, $0.y) } }
     return shape.vertices
@@ -421,7 +430,7 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
                            overflow: node.type == "preview" ? commentCollapsed(node) : !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, lines: [],
                            extentX: node.width / 2, extentY: node.height / 2)
     }
-    let (widthRatio, heightRatio, _) = node.shape.labelRatios
+    let area = labelArea(node)
     let fitText = node.fitText == true
     // NAGYBETŰS: a tördelés előtt, mert a nagybetűs szöveg szélesebb (geometry.js labelLayout).
     let blocks = canvasMarkdown(node.text).map { block in
@@ -430,10 +439,10 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
         upper.runs = block.runs.map { MarkdownRun(text: $0.text.uppercased(with: Locale(identifier: "hu")), format: $0.format) }
         return upper
     }
-    let labelWidth = max(12, node.width * widthRatio - 16)
+    let labelWidth = area.width
     let iconSpace: Double = 0  // a link felirata a doboz alatt, a dobozon kívül áll
     let previewSpace: Double = 0  // előnézet csak teljes kitöltéssel (fillsWithPreview)
-    let labelHeight = node.height * heightRatio - 12 - iconSpace - previewSpace
+    let labelHeight = area.height - iconSpace - previewSpace
     let strong = false  // a Félkövér gomb megszűnt
     let monospace = isMonospaceFont((graphics ?? VisualTheme.Graphics()).fontFamily(node.font))
     func measure(for line: IdeaLabelLine) -> (Character, MarkdownFormat?) -> Double {
@@ -480,13 +489,6 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
                                            wrapped: wrappedLine.wrapped, indent: indent, code: code, width: wrappedLine.width,
                                            slotX: wrappedLine.slot?.x, slotWidth: wrappedLine.slot?.width))
             }
-        }
-        if node.hideText == true, lines.count > 1 {
-            // Összecsukott állapot: az első sor marad, alatta egy sorközzel az ellipszis.
-            let ellipsis = IdeaLabelLine(text: "…", size: lines[0].size, weight: lines[0].weight, color: node.labelInk ?? node.textColor,
-                                         runs: [MarkdownRun(text: "…")], gap: 0, justify: false, wrapped: false, indent: 0,
-                                         code: lines[0].code, width: measure(for: lines[0])("…", nil))
-            return [lines[0], ellipsis]
         }
         return lines
     }
@@ -541,7 +543,7 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
         remaining -= line.step
     }
     let omitted = visible.count < lines.count
-    var overflow = omitted || (node.hideText == true && canvasMarkdown(node.text).count > 1)
+    var overflow = omitted
     for index in visible.indices {
         let line = visible[index]
         if line.width > room(line) || (omitted && index == visible.count - 1) {
@@ -580,10 +582,9 @@ package func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> Source
     guard node.type == "box", !node.fillsWithPreview else { return nil }
     let all = Array(node.text.unicodeScalars)
     let newline = Unicode.Scalar(10)
-    // Összecsukva csak az első sor látszik.
-    let shown = node.hideText == true ? Array(all.prefix { $0 != newline }) : all
-    let (widthRatio, heightRatio, _) = node.shape.labelRatios
-    let labelWidth = max(12, node.width * widthRatio - 16), labelHeight = max(0, node.height * heightRatio - 12)
+    let shown = all
+    let area = labelArea(node)
+    let labelWidth = area.width, labelHeight = max(0, area.height)
     let flow = !obstacles.isEmpty
     let margin = 8.0, sideMargin = 18.0
     let blocked = obstacles.map { o in

@@ -118,7 +118,6 @@
      "font",
      "text-color",
      "justify",
-     "collapse",
      "uppercase",
      "align"
     ],
@@ -132,7 +131,6 @@
      "text-flow"
     ],
     [
-     "link-add",
      "link-target",
      "web-name",
      "link-preview",
@@ -156,6 +154,7 @@
      "structure-save"
     ],
     [
+     "link-add",
      "tags",
      "log-link",
      "link-public",
@@ -188,9 +187,7 @@
     ],
     [
      "tags",
-     "log-link"
-    ],
-    [
+     "log-link",
      "link-public",
      "delete"
     ]
@@ -253,14 +250,14 @@
    ],
    "after": [
     [
-     "copy-link",
      "edit-cells",
      "new-chart",
-     "new-structure",
-     "tags",
-     "log-link"
+     "new-structure"
     ],
     [
+     "copy-link",
+     "tags",
+     "log-link",
      "link-public",
      "file-public",
      "delete"
@@ -286,7 +283,6 @@
   "font-1 … font-3": "Betűtípus (alap, második, harmadik)",
   "text-color": "Szövegszín (színválasztó)",
   "justify": "Sorkizárás",
-  "collapse": "Összecsukás (csak az első sor)",
   "uppercase": "NAGYBETŰS",
   "align-<top|middle|bottom>-<left|center|right>": "Szöveg igazítása (9 hely)",
   "shape-<forma>": "Forma (rounded, rectangle, ellipse, diamond, triangle, pentagon, hexagon, parallelogram)",

@@ -144,7 +144,7 @@ import VaporTesting
 @Test func containerStylesAndJunctionsSurviveRoundTrip() throws {
     let origin = Point(x: 0, y: 0)
     var container = Idea(id: "group", text: "Konténer", position: origin, link: NodeLink(kind: .sheet, target: "aloldal"), container: true, locked: true)
-    let child = Idea(id: "child", text: "Ötlet\n\n**törzs** *kiemelés*", hideText: false, position: origin, width: 300, height: 120, textColor: "#663300",
+    let child = Idea(id: "child", text: "Ötlet\n\n**törzs** *kiemelés*", position: origin, width: 300, height: 120, textColor: "#663300",
                      fontSize: 17, italic: true, underline: true, alignment: .left, parent: "group")
     let junction = Idea(id: "joint", type: "junction", text: "Kapocs", position: Point(x: 200, y: 80), width: 34, height: 34,
                         shape: .ellipse, angle: 30)
@@ -997,8 +997,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
 
 @Test func commentsShowThreeWrappedLinesThenAnEllipsis() {
     // A megjegyzés a doboz szélességére tördelve legfeljebb 3 sort mutat, ha több van, a 4. sor „…” (geometry.js commentRows);
-    // az összecsukás (hideText) a megjegyzésre már nem hat, a név és a megjegyzés mindig középre zárt.
-    var idea = Idea(id: "c", type: "document", text: "egy\nkettő\nhárom", file: CanvasFile(asset: "a.zip"), hideText: true,
+    // a név és a megjegyzés mindig középre zárt.
+    var idea = Idea(id: "c", type: "document", text: "egy\nkettő\nhárom", file: CanvasFile(asset: "a.zip"),
                     position: Point(x: 0, y: 0), width: 120, alignment: .left)
     #expect(visibleComment(idea) == "egy\nkettő\nhárom" && !commentCollapsed(idea))
     idea.text = "egy kettő három négy öt hat hét nyolc kilenc tíz tizenegy tizenkettő tizenhárom tizennégy"

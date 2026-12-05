@@ -22,7 +22,7 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=4";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
-import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=41";
+import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=41";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=18";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -391,6 +391,8 @@ function propertyTools(...controls) {
 
 // A betűméret legkisebb értéke (doboz és fájldoboz; a gyors eszközök Betűméret mezője).
 const minFontSize = 10;
+// Új doboz betűmérete; a Betűméret mező léptetője ennyivel lép (a 10-es rácsra), beírni bármilyen egész méret lehet.
+const defaultFontSize = 20, fontSizeStep = 10;
 
 // Nagy szövegfájl határa (karakter): e fölött a tartalom külön ablakban szerkeszthető (Model.swift largeTextLimit).
 const largeTextLimit = 256 * 1024;
@@ -518,8 +520,7 @@ const isTextFile = node => rootType(node?.type) === "text";
 const editsOnBox = node => node?.type === "box" && !(node.link && (node.link.kind === "web" || !node.staticPreview));
 // A doboz szövegének helye (címketerület) a doboz közepéhez mérve (geometry.js labelLayout / editLabelLayout).
 function boxEditArea(node) {
-  const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
-  const width = Math.max(12, node.width * widthRatio - 16), height = Math.max(0, node.height * heightRatio - 12);
+  const area = labelArea(node), width = area.width, height = Math.max(0, area.height);
   return {x: -width / 2, y: -height / 2, width, height};
 }
 
@@ -3125,7 +3126,7 @@ createApp({
 
     function makeNode(position, type = "box") {
       return {id: id(), type, text: "", position: clampPoint(position), width: 176, height: 80,
-        shape: "rounded", fill: 2, textColor: 1, fontSize: 16, alignment: "center"};
+        shape: "rounded", fill: 2, textColor: 1, fontSize: defaultFontSize, alignment: "center"};
     }
 
     function addNode(position = worldAtCenter(), properties = {}) {
@@ -3186,7 +3187,7 @@ createApp({
         const item = sheet.nodes.find(n => n.id === source.hash.slice(8));
         if (item?.file) {
           const copied = {type: item.type, text: item.text, link: item.link, width: item.width, height: item.height,
-            alignment: item.alignment, hideText: item.hideText};
+            alignment: item.alignment};
           // Ugyanannak a projektnek másik lapjáról (vagy a közös könyvtárból): közös hivatkozás, nem új példány.
           // A fájl a tulajdonos lap mappájában marad; a forrás a projekten belüli lapútvonal ("" = a projekt gyökere).
           const sameProject = sourcePath.split("/")[0] === path.split("/")[0];
@@ -5483,16 +5484,20 @@ createApp({
       }
       textEdit.value = node.id;
     }
-    // Új doboz első sora: a doboz szélessége az első betűtől a szövegé (nem törik új sorba, legalább a legkisebb
-    // dobozszélesség), a bal széle helyben marad, így jobbra nő; írás közben a szerkesztő egyenközű betűjéhez, a végén a
+    // Új doboz első sora: ha a sor nem fér el, a doboz szélessége a szövegé (nem törik új sorba; a kezdeti szélesség
+    // alá nem megy, setGrowWidth), a bal széle helyben marad, így jobbra nő; írás közben a szerkesztő egyenközű betűjéhez, a végén a
     // megjelenített szöveghez mérve. Az első sortörés után a szélesség marad.
     function lineWidthFor(node, text, monospace) {
       const [ratio] = shapeLabelRatios(node.shape), size = Math.round(node.fontSize ?? 16);
       const shown = node.uppercase && !monospace ? text.toLocaleUpperCase("hu") : text;
       const need = textWidth(shown, size, {monospace: monospace || isMonospaceFont(fontFamily(node.font))});
-      return Math.min(boxLimits.side, Math.max(boxLimits.width, Math.ceil((need + 24) / (ratio || 1))));
+      // Keret nélkül a margó oldalanként 1 egység (labelArea), egyébként 8 és egy kis ráhagyás, a forma arányában.
+      const outer = node.backgroundMode === "free" ? need + 2 * freeLabelPadding : (need + 24) / (ratio || 1);
+      return Math.min(boxLimits.side, Math.max(boxLimits.width, Math.ceil(outer)));
     }
+    // Az új doboz kezdeti szélessége alá nem megy (a doboz aránya nem ugrik át): csak akkor nő, ha a sor nem fér el.
     function setGrowWidth(node, width) {
+      width = Math.max(width, codeEdit.growWidth ?? 0);
       if (width === node.width) return false;
       node.position = {...node.position, x: codeEdit.growLeft + width / 2};
       node.width = width;
@@ -6001,7 +6006,7 @@ createApp({
         },
         onVnodeMounted: ({el}) => {
           Object.assign(codeEdit, {el, id: node.id, ext, code, coloured, box, text, nodes: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null,
-            grow: box && growNext === node.id, growLeft: node.position.x - node.width / 2});
+            grow: box && growNext === node.id, growLeft: node.position.x - node.width / 2, growWidth: node.width});
           growNext = null;
           renderCodeEdit();
           el.focus({preventScroll: true});
@@ -9983,8 +9988,8 @@ createApp({
       }
 
       if (common.has("text")) {
-        const fontSize = numeric(value("fontSize", 16), v => change("fontSize", Math.round(v)), minFontSize, 10000,
-          {...controlName("Betűméret"), step: 1, clampValue: true, disabled: nodes.every(n => n.fitText)});
+        const fontSize = numeric(value("fontSize", defaultFontSize), v => change("fontSize", Math.round(v)), minFontSize, 10000,
+          {...controlName("Betűméret"), step: fontSizeStep, clampValue: true, disabled: nodes.every(n => n.fitText)});
         const fontButton = (index, label) => tool("font-" + index, iconToggle(label, nodes.every(n => (n.font ?? 1) === index),
           () => change("font", index === 1 ? undefined : index),
           h("span", {class: "font-sample", style: {fontFamily: fontFamily(index)}}, "Aa")));
@@ -9995,13 +10000,12 @@ createApp({
             h("div", {class: "typography-rows"}, [propertyTools(
               tool("autosize", iconToggle("AutoSize", nodes.every(n => n.fitText), () => change("fitText", !nodes.every(n => n.fitText) || undefined),
                 optionSymbol("path", {d: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 16l4-8 4 8m-6.5-3h5"}))),
-              tool("font-size", fieldButton("Betűméret", {value: nodes.every(n => n.fitText) ? "A" : value("fontSize", 16),
+              tool("font-size", fieldButton("Betűméret", {value: nodes.every(n => n.fitText) ? "A" : value("fontSize", defaultFontSize),
                 disabled: nodes.every(n => n.fitText)}, [fontSize])),
               fontButton(1, "Alap betűtípus"), fontButton(2, "Második betűtípus"), fontButton(3, "Harmadik betűtípus"),
             ), propertyTools(
               tool("text-color", color("Szövegszín", "textColor", 1)),
               tool("justify", iconToggle("Sorkizárás", justified, () => change("justified", justified ? undefined : true), icon(justified ? "justify" : "text-" + value("alignment", "center")))),
-              tool("collapse", iconToggle("Összecsukás (csak az első sor)", nodes.every(n => n.hideText), () => change("hideText", nodes.every(n => n.hideText) ? undefined : true), icon("more"))),
               uppercaseToggle(nodes, change),
             )]),
             h("div", {class: "alignment-picker", role: "group", "aria-label": "Igazítás"},

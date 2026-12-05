@@ -70,7 +70,7 @@ import VaporTesting
         worksheet.text = "**A munkalap bevezetője**"
         worksheet.nodes = [
             Idea(id: "elso", text: "# Első <ötlet>\n\n## Próba\n\n**Szöveg**",
-                 hideText: false, position: Point(x: -250, y: 0), width: 260, height: 160),
+                 position: Point(x: -250, y: 0), width: 260, height: 160),
             Idea(id: "masodik", text: "Második ötlet", position: Point(x: 250, y: 0), shape: .ellipse)
         ]
         worksheet.edges = [

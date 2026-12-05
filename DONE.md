@@ -1,3 +1,8 @@
+- 2026-12-05 · A doboz „Összecsukás (csak az első sor)” gombja és a hozzá tartozó kód (hideText) megszűnt: ha a szöveg nem fér el, a doboz magától rövidít („…”); a régi összecsukott dobozok teljes szöveggel jelennek meg.
+- 2026-12-05 · Gyors eszközök: a link, a tag, a log és a törlés gombja egy sorban (sima, .web és fájldoboznál is; a publikus kapcsoló és a link másolása is ide került).
+- 2026-12-05 · Új doboz betűmérete 20; a Betűméret mező léptetője 10-zel lép (a 10-es rácsra), kézzel bármilyen egész méret beírható.
+- 2026-12-05 · Keret nélküli dobozon a szöveg oldalanként 1 egységnyi margóval tölti ki a dobozt (a forma aránya nem számít; szerkesztő, megjelenítés és szerver egyezően, `labelArea`).
+- 2026-12-05 · Új doboz első betűjének beírásakor a doboz a legkisebb szélességre (közel 1:1 arányra) ugrott vissza: a kezdeti szélesség megmarad, a doboz csak akkor nő jobbra, ha a sor nem fér el.
 - 2026-12-05 · Doboz szövegében (és a doboz nevében) a szavak közti több szóköz a megjelenítésben is megmarad, mint szerkesztéskor (eddig egynek látszott); a tördelés helyén és a sor elején álló szóközök továbbra is elmaradnak – a szerkesztő, a megjelenítés és a szerver rajza egyezően.
 - 2026-12-05 · Doboz szerkesztésekor Safariban eltűnt a szöveg: az alapvonal-igazításhoz a sorok `position: relative`-et kaptak, amit a Safari a foreignObjectben nem a helyén rajzol – az eltolás most a sorok felső margójával történik.
 - 2026-12-05 · Doboz szövegének szerkesztésekor a sorok igazítása (középre / jobbra), a címsor mérete és a körbefuttatott sor behúzása nem érvényesült (szerkesztéskor minden balra ugrott): a lap CSP-je (`style-src 'self'`) az innerHTML-be írt `style` attribútumot eldobta – a sorok stílusa most szkriptből kerül rájuk.

@@ -1180,6 +1180,8 @@ await step("Szövegbeállítások", async () => {
   const titleSize = () => fieldInput("Betűméret");
   assert.equal(titleSize().props.min, 10);
   assert.equal(titleSize().props.max, 10000);
+  // A léptető 10-zel lép (a 10-es rácsra), beírni bármilyen egész méret lehet.
+  assert.equal(titleSize().props.step, 10);
   const oversizedTitle = {value: "10001"};
   titleSize().props.onInput({target: oversizedTitle}); await tick(); await save();
   assert.equal(oversizedTitle.value, "10000");
@@ -1203,8 +1205,8 @@ await step("Szövegbeállítások", async () => {
   assert.equal(justifyButton().props["aria-pressed"], true);
   assert.ok(prop("href", "/icons.svg#justify", justifyButton()));
   justifyButton().props.onClick(); await tick();
-  assert.equal(button("Összecsukás (csak az első sor)").props["aria-pressed"], false);
-  assert.ok(prop("href", "/icons.svg#more", button("Összecsukás (csak az első sor)")));
+  // Az összecsukás gombja megszűnt: ha a szöveg nem fér el, a doboz magától rövidít („…”).
+  assert.equal(button("Összecsukás (csak az első sor)"), undefined);
   edit(titleSize(), "18.7");
   await press("Jobb oldal");
   await press("Második betűtípus");
@@ -1637,18 +1639,15 @@ await step("Munkalaplinkek", async () => {
 
 await step("Szövegelrendezés", async () => {
   const {labelLayout} = await import("../../Public/geometry.js");
-  const sample = {...node("label", 0, 0, 240, 200), hideText: false};
+  const sample = node("label", 0, 0, 240, 200);
   const codeBlock = {kind: "code", runs: [{text: "  a  b\n\n c\n", format: {code: true}}]};
   assert.deepEqual(labelLayout(sample, [codeBlock]).lines.filter(line => line.runs).map(line => line.text),
     ["  a  b", "", " c"]);
+  // A régi összecsukás (hideText) már nem hat: minden sor látszik, ami elfér.
   const twoBlocks = [{kind: "body", runs: [{text: "Első sor"}]}, {kind: "body", runs: [{text: "Második sor"}]}];
-  const collapsed = labelLayout({...sample, hideText: true, alignment: "right", verticalAlignment: "bottom"}, twoBlocks);
-  assert.equal(collapsed.lines.length, 2, "collapsed text shows the first line and an ellipsis line");
-  assert.equal(collapsed.lines[0].text, "Első sor");
-  assert.equal(collapsed.lines[1].text, "…");
-  assert.equal(collapsed.lines[1].anchor, "end");
-  assert.ok(collapsed.lines[1].y > collapsed.lines[0].y);
-  assert.equal(collapsed.overflow, true);
+  const former = labelLayout({...sample, hideText: true}, twoBlocks);
+  assert.deepEqual(former.lines.map(line => line.text), ["Első sor", "Második sor"]);
+  assert.equal(former.overflow, false);
   assert.equal(labelLayout({...sample,fontSize:28},[{kind:"body",runs:[{text:"body"}]}]).lines[0].size, 28);
   const headings = labelLayout(sample, [1, 2, 3].map(level => ({kind: "heading", level, runs: [{text: "H" + level}]})));
   assert.deepEqual(headings.lines.map(line => line.size), [26, 21, 18]);
