@@ -155,8 +155,8 @@ import VaporTesting
     #expect(!boardSVG(sheet, mode: "dark").contains("fx-"))
 }
 
-/// Minimalist téma: minden effekt ki, a kitöltött doboznak nincs kerete (graphics.frame.kind "none"); az üres doboz és a
-/// zárolt konténer körvonala marad. Palettánként legalább 21 szín, világos és sötét változattal.
+/// Minimalist téma: minden effekt ki, a kitöltött doboznak nincs kerete (graphics.frame.kind "none"); a Keret nélküli
+/// dobozból semmilyen felület nem kerül a képbe. Palettánként legalább 21 szín, világos és sötét változattal.
 @Test func minimalistThemeDrawsNoFrame() throws {
     let theme = try #require(Themes.catalog.first { $0.name == "Minimalist" })
     #expect(theme.valid && theme.graphics?.frame?.kind == "none" && theme.graphics?.glow == 0 && theme.graphics?.effects == nil)
@@ -165,17 +165,16 @@ import VaporTesting
     sheet.background = "@0"
     sheet.appearance = Appearance(theme: theme.id, palette: theme.palettes[0].id)
     sheet.nodes = [Idea(id: "solid", text: "Kitöltött", position: Point(x: 0, y: 0), fill: "@2", textColor: "@1"),
-                   Idea(id: "empty", text: "Üres", position: Point(x: 300, y: 0), fill: "@4", backgroundMode: .empty, textColor: "@1")]
-    // A dobozok felülete rajzolási sorrendben: az első a kitöltött, a második az üres doboz.
+                   Idea(id: "free", text: "Szabad", position: Point(x: 300, y: 0), fill: "@4", backgroundMode: .free, textColor: "@1")]
+    // Csak a kitöltött doboznak van felülete.
     let surfaces = { (svg: String) -> [String] in
         let pattern = try! NSRegularExpression(pattern: #"<[a-z]+ [^>]*class="node-surface"[^>]*>"#)
         return pattern.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range, in: svg)!]) }
     }
     for mode in ["light", "dark"] {
         let found = surfaces(boardSVG(sheet, mode: mode))
-        #expect(found.count == 2)
+        #expect(found.count == 1)
         #expect(found.first?.contains(#"stroke="none""#) == true)
-        #expect(found.last?.contains(#"stroke="none""#) == false)
     }
     // A keret fajtája csak "outline" vagy "none" lehet.
     var bad = try #require(theme.graphics?.frame)
@@ -185,7 +184,7 @@ import VaporTesting
 
 /// NCurses téma (graphics.effects "terminal"): a sima doboz belső kerete egyetlen path a szöveg színében, a felületnek nincs
 /// körvonala. Lekerekített doboz: egy vonal kerek sarkokkal (a doboz szögletes, rx 0); téglalap: dupla vonal; más forma:
-/// dupla vonal a beljebb tolt formával. Kemény árnyék csak a Kiemelés alatt. Az üres doboz kerete a doboz színe. A szürke
+/// dupla vonal a beljebb tolt formával. Kemény árnyék csak a Kiemelés alatt. A Keret nélküli doboznak nincs kerete. A szürke
 /// ablakon a fehér tinta helyett a fekete (a tinta nappali változata) olvasható.
 @Test func ncursesThemeDrawsShapeFramesAndHardShadow() throws {
     let theme = try #require(Themes.catalog.first { $0.name == "NCurses" })
@@ -200,18 +199,18 @@ import VaporTesting
     var diamond = Idea(id: "diamond", text: "Rombusz", position: Point(x: 300, y: 200), fill: "@2", textColor: "@1")
     diamond.shape = .diamond
     sheet.nodes = [Idea(id: "gray", text: "Ablak", position: Point(x: 0, y: 0), fill: "@2", textColor: "@1"),
-                   Idea(id: "empty", text: "Üres", position: Point(x: 300, y: 0), fill: "@4", backgroundMode: .empty, textColor: "@1"),
+                   Idea(id: "free", text: "Szabad", position: Point(x: 300, y: 0), fill: "@4", backgroundMode: .free, textColor: "@1"),
                    rectangle, diamond]
     #expect(sheet.painted(mode: "dark").nodes[0].labelInk == "#000000")
     let svg = boardSVG(sheet, mode: "dark")
     let frames = try NSRegularExpression(pattern: #"class="tui-frame" d="([^"]+)""#)
     let paths = frames.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range(at: 1), in: svg)!]) }
-    #expect(paths.count == 4)
+    #expect(paths.count == 3)
     let subpaths = paths.map { $0.components(separatedBy: "M").count - 1 }
-    // Lekerekített (alap) doboz: egy kerek sarkú vonal; üres, téglalap, rombusz: dupla.
-    #expect(subpaths == [1, 1, 2, 2] || subpaths.sorted() == [1, 1, 2, 2])
+    // Lekerekített (alap) doboz: egy kerek sarkú vonal; téglalap, rombusz: dupla.
+    #expect(subpaths.sorted() == [1, 2, 2])
     #expect(paths.contains { $0.contains(" 0 0 1 ") })
-    #expect(svg.contains(##"stroke="#000000""##) && svg.contains(##"stroke="#ffff55""##))
+    #expect(svg.contains(##"stroke="#000000""##))
     // A doboz maga szögletes, árnyék csak a kiemelt téglalap alatt.
     #expect(svg.contains(##"rx="0" class="node-surface" fill="#aaaaaa" stroke="none""##) || svg.contains(##"class="node-surface" fill="#aaaaaa" stroke="none""##))
     #expect(!svg.contains(##"rx="12""##))
@@ -235,10 +234,11 @@ import VaporTesting
     // Világos módban fehér szöveg a zöld (64%-os üveg) kitöltésen: a téma sötét tintája.
     sheet.nodes = [Idea(id: "green", text: "Zöld", position: Point(x: 0, y: 0), fill: "@13", textColor: "#ffffff"),
                    Idea(id: "plain", text: "Alap", position: Point(x: 300, y: 0), fill: "@2", textColor: "@1"),
-                   Idea(id: "empty", text: "Üres", position: Point(x: 600, y: 0), fill: "@13", backgroundMode: .empty, textColor: "#ffffff")]
+                   Idea(id: "free", text: "Szabad", position: Point(x: 600, y: 0), fill: "@13", backgroundMode: .free, textColor: "#ffffff")]
     let light = sheet.painted(mode: "light")
     #expect(light.nodes[0].labelInk == ink(1, "light"))
-    #expect(light.nodes[1].labelInk == nil && light.nodes[2].labelInk == nil)
+    // A Keret nélküli doboz felülete a vászon: rajta a fehér sem olvasható, a sötét tinta jön.
+    #expect(light.nodes[1].labelInk == nil && light.nodes[2].labelInk == ink(1, "light"))
     #expect(boardSVG(sheet, mode: "light").contains(##"fill="\##(ink(1, "light") ?? "")""##))
     // Sötét módban sötét szöveg a sötét kitöltésen: a téma világos tintája.
     sheet.nodes = [Idea(id: "dark", text: "Sötét", position: Point(x: 0, y: 0), fill: "@2", textColor: "#15202d")]

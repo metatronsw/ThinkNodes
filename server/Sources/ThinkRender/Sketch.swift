@@ -162,7 +162,7 @@ package func stickyColor(_ hex: String) -> String {
 /// Papírfajta: táblázat és CSV → cetli, szövegfájl (.md, .txt) → füzetlap (editor.js paperKind). A kódfájl nem papír:
 /// a téma szokásos (szabadkézi) dobozán áll, sorvonalak nélkül.
 package func paperKind(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> String? {
-    guard let paper = graphics?.paper, node.file != nil, ![.empty, .free].contains(node.resolvedBackgroundMode) else { return nil }
+    guard let paper = graphics?.paper, node.file != nil, node.resolvedBackgroundMode != .free else { return nil }
     if node.type == "table" || node.type == "csv" { return paper.grid == "sticky" ? "sticky" : nil }
     return node.type == "text" && paper.text == "notebook" ? "notebook" : nil
 }

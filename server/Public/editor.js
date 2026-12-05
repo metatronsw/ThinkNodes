@@ -22,9 +22,9 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=4";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
-import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=40";
+import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=41";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=17";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=18";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=2";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js";
@@ -364,12 +364,21 @@ function numeric(value, change, min, max, {clampValue = false, ...props} = {}) {
     onInput: ({target}) => {
       if (target.value === "") return;
       const parsed = Number(target.value);
+      // A legkisebb érték alatti szám gépelés közben nem íródik át (a „12” első jegye, az „1” még nem 10): a
+      // mező elhagyásakor vagy Enterre áll a legkisebbre (onChange).
+      if (clampValue && parsed < min && min > 1) return;
       const bounded = clampValue ? limit(parsed, min, max) : parsed;
       if (!(bounded >= min && bounded <= max)) return;
       if (bounded !== parsed) target.value = String(bounded);
       change(bounded);
     },
     type: "number", min, max, step: "any",
+    onChange: ({target}) => {
+      const parsed = Number(target.value);
+      if (!clampValue || target.value === "" || !(parsed < min)) return;
+      target.value = String(min);
+      change(min);
+    },
     onBlur: event => { event.target.value = value; },
     ...props,
   });
@@ -379,6 +388,9 @@ function propertyTools(...controls) {
   return h("div", {class: "property-options property-tools"}, controls);
 }
 
+
+// A betűméret legkisebb értéke (doboz és fájldoboz; a gyors eszközök Betűméret mezője).
+const minFontSize = 10;
 
 // Nagy szövegfájl határa (karakter): e fölött a tartalom külön ablakban szerkeszthető (Model.swift largeTextLimit).
 const largeTextLimit = 256 * 1024;
@@ -532,17 +544,16 @@ function queueMotionAlign() {
   });
 }
 
+// Háttérmód: kitöltött ("solid") vagy Keret nélkül ("free": se háttér, se keret, a szöveg szabadon a vásznon). A
+// megszűnt módok (üres, áttetsző, elmosott, vászonszín) kitöltöttként jelennek meg (Rendering.swift BoxBackgroundMode).
 function backgroundMode(node) {
-  // A megszűnt "blurred" (elmosott) mód kitöltött háttérként jelenik meg.
-  return node.backgroundMode && node.backgroundMode !== "blurred" ? node.backgroundMode : "solid";
+  return node.backgroundMode === "free" ? "free" : "solid";
 }
-// Vászonszínű felület: a paletta 0. színe (a téma vászonszíne) kitöltésként, kitöltött háttérmóddal; a régi, külön
-// „vászonszín” háttérmód (backgroundMode "canvas") ugyanígy. A felület a munkalap háttere, a rács nem látszik át.
+// Vászonszínű felület: a paletta 0. színe (a téma vászonszíne) kitöltésként, kitöltött háttérmóddal. A felület a munkalap háttere, a rács nem látszik át.
 // Textúrás / effektes vásznon (texturedCanvas) a felület átlátszó: a vászon textúrája látszik, a rács és a doboz saját
 // árnyéka nem (gridHoles, shadowMask). Szerveroldali pár: Theme.swift painted, Rendering.swift renderWorksheetCanvas.
 function canvasSurface(node) {
-  const mode = backgroundMode(node);
-  return mode === "canvas" || (node.fill === 0 && (mode === "solid" || mode === "translucent"));
+  return node.fill === 0 && backgroundMode(node) === "solid";
 }
 const texturedCanvas = () => graphics.value.effects === "liquid" || !!graphics.value.sketch;
 const seeThrough = node => !isJunction(node) && canvasSurface(node) && texturedCanvas() && !paperKind(node);
@@ -572,7 +583,7 @@ function shadowMask(node, shadow) {
 const liquid = () => graphics.value.effects === "liquid";
 function liquidShadow(node) {
   // Kép alatt csak a Kiemelés vet árnyékot; doboznál minden kitöltött felület.
-  if (isJunction(node) || (isImage(node) ? !node.elevated : !["solid", "translucent", "canvas"].includes(backgroundMode(node)))) return null;
+  if (isJunction(node) || (isImage(node) ? !node.elevated : backgroundMode(node) !== "solid")) return null;
   const lift = node.elevated ? 2 : 1;
   return h("rect", {class: "fx-shadow", x: -node.width/2 - 14*lift, y: -node.height/2 - 2, width: node.width + 28*lift,
     height: node.height + 4 + 26*lift, fill: "url(#fx-shadow)", "fill-opacity": node.elevated ? undefined : .6,
@@ -586,7 +597,7 @@ const terminal = () => graphics.value.effects === "terminal";
 // A saját kijelölés is kis kemény árnyékot kap (mint az eszköztár; `selected`, csak a szerkesztőben); a Kiemelés
 // nagyobb árnyéka ilyenkor is marad.
 function terminalShadow(node, selected = false) {
-  if (!(node.elevated || selected) || isJunction(node) || (!isImage(node) && !["solid", "translucent", "canvas"].includes(backgroundMode(node)))) return null;
+  if (!(node.elevated || selected) || isJunction(node) || (!isImage(node) && backgroundMode(node) !== "solid")) return null;
   // A Kiemelés nagy árnyéka tömör (kijelölve kicsit távolabb: 18); a kijelölésé kicsi és 75%-os, mint a paneleké.
   const [tag, geometry] = boxShapeGeometry(node), offset = node.elevated ? selected ? 18 : 14 : 8;
   return h(tag, {...geometry, class: "tui-shadow", transform: `translate(${offset} ${offset})`, fill: "#000", "fill-opacity": node.elevated ? 1 : .75,
@@ -669,7 +680,7 @@ function darkBoard() {
 // papír: a téma szokásos (szabadkézi) dobozán áll, sorvonalak nélkül (Sketch.swift paperKind).
 function paperKind(node) {
   const paper = graphics.value.paper;
-  if (!paper || !node.file || ["empty", "free"].includes(backgroundMode(node))) return null;
+  if (!paper || !node.file || backgroundMode(node) === "free") return null;
   if (isGridType(node.type)) return paper.grid === "sticky" ? "sticky" : null;
   return node.type === "text" && paper.text === "notebook" ? "notebook" : null;
 }
@@ -737,17 +748,28 @@ function blendedColor(top, bottom, alpha) {
 }
 // A doboz kitöltésének átlátszatlansága a téma szerint (shape, sketchSurface; Rendering.swift boxFillOpacity).
 function boxFillOpacity(node) {
-  const mode = backgroundMode(node), themed = graphics.value.frame ?? {};
+  const themed = graphics.value.frame ?? {};
   if (canvasSurface(node)) return 1;
-  if (sketchedBox(node)) { const tint = themed.fillOpacity ?? .18; return mode === "translucent" ? tint / 2 : tint; }
-  if (themed.fillOpacity != null) return mode === "translucent" ? themed.fillOpacity / 2 : themed.fillOpacity;
-  if (liquid()) return mode === "translucent" ? .4 : .64;
-  if (graphics.value.glass && mode === "solid") return .66;
-  return mode === "translucent" ? .75 : 1;
+  if (sketchedBox(node)) return themed.fillOpacity ?? .18;
+  if (themed.fillOpacity != null) return themed.fillOpacity;
+  if (liquid()) return .64;
+  if (graphics.value.glass) return .66;
+  return 1;
+}
+// A vászon előtt álló szöveg színe (a doboz neve, a megjegyzés, a link felirata, a Keret nélküli doboz szövege): a
+// vászon színéhez jól olvasható – világos vásznon sötét, sötéten világos (a téma tintájának nappali / esti változata).
+// `preferred`: a beállított szín, ha elég olvasható, marad (Rendering.swift canvasInk).
+function canvasInk(preferred) {
+  const back = paint(currentBoard.value?.background, 0);
+  if (preferred && (contrastRatio(preferred, back) ?? 0) >= minimumTextContrast) return preferred;
+  const best = [paint(1, 1, "light"), paint(1, 1, "dark")].map(color => [color, contrastRatio(color, back) ?? 0]).sort((a, b) => b[1] - a[1])[0];
+  return best[1] > 0 ? best[0] : preferred ?? paint(1, 1);
 }
 function boxInk(node) {
   const ink = paint(node.textColor, 1);
-  if (!activePalette.value || !editsOnBox(node) || !["solid", "translucent", "canvas"].includes(backgroundMode(node))) return ink;
+  if (!activePalette.value || !editsOnBox(node)) return ink;
+  // Keret nélkül: a szöveg közvetlenül a vásznon áll – a vászon színéhez olvasható (mint a név és a megjegyzés).
+  if (backgroundMode(node) === "free") return canvasInk(ink);
   const back = paint(currentBoard.value?.background, 0);
   const surface = canvasSurface(node) ? back : blendedColor(paint(node.fill, 2), back, boxFillOpacity(node)) ?? paint(node.fill, 2);
   const current = contrastRatio(ink, surface);
@@ -788,19 +810,17 @@ function paperSurface(node, kind) {
   ];
 }
 
-function sketchSurface(node, tag, geometry, {fill, frame, empty, mode, locked, frameWidth, canvas, clear}) {
+function sketchSurface(node, tag, geometry, {fill, frame, locked, frameWidth, canvas, clear}) {
   const paths = boxSketch(node), quiet = {"pointer-events": "none", "aria-hidden": "true"};
   const width = locked ? frameWidth + 3 : frameWidth, tint = graphics.value.frame?.fillOpacity ?? .18;
   const strokes = frame === "none" ? [] : paths.strokes.map((d, pass) => h("path", {class: "sketch-stroke", d, fill: "none", stroke: frame,
     "stroke-width": pass ? width * .8 : width, "stroke-opacity": pass ? .72 : 1, "stroke-linecap": "round", "stroke-linejoin": "round", ...quiet}));
   return [
     // A kattintható felület a szabályos alak (láthatatlan); a rajz fölötte, egéresemények nélkül.
-    h(tag, {...geometry, class: "node-surface", fill: empty ? "none" : fill, "fill-opacity": 0, stroke: "none",
-      "pointer-events": empty ? "fill" : undefined, "data-locked-outline": locked ? "" : undefined}),
+    h(tag, {...geometry, class: "node-surface", fill, "fill-opacity": 0, stroke: "none", "data-locked-outline": locked ? "" : undefined}),
     // Kiemelt doboz: tábla színű alap a tónus alatt, hogy az árnyéka ne látsszon át.
-    node.elevated && !empty && !clear ? h("path", {class: "sketch-base", d: paths.fill, fill: paint(currentBoard.value?.background, 0), ...quiet}) : null,
-    empty || clear ? null : h("path", {class: "sketch-fill", d: paths.fill, fill,
-      "fill-opacity": canvas ? 1 : mode === "translucent" ? tint / 2 : tint, ...quiet}),
+    node.elevated && !clear ? h("path", {class: "sketch-base", d: paths.fill, fill: paint(currentBoard.value?.background, 0), ...quiet}) : null,
+    clear ? null : h("path", {class: "sketch-fill", d: paths.fill, fill, "fill-opacity": canvas ? 1 : tint, ...quiet}),
     ...strokes,
   ];
 }
@@ -811,18 +831,15 @@ function elevationShadow(node) {
 function castShadow(node) {
   if (liquid()) return liquidShadow(node);
   if (terminal()) return terminalShadow(node);
-  if (node.elevated && sketchedBox(node) && !["free", "empty"].includes(backgroundMode(node))) {
+  if (node.elevated && sketchedBox(node) && backgroundMode(node) !== "free") {
     return h("g", {class: "node-shadow", "pointer-events": "none", "aria-hidden": "true"},
       [h("path", {d: boxSketch(node).fill, transform: "translate(10 16)", fill: "#11172b", "fill-opacity": .28})]);
   }
-  // Képnél a láthatósági mód nem számít: a Kiemelés árnyéka mindig a teljes kép alatt van.
+  // Képnél a láthatósági mód nem számít: a Kiemelés árnyéka mindig a teljes kép alatt van. Keret nélkül a Kiemelés
+  // nem vet árnyékot (sem a szöveg, sem a nem létező keret): csak a rétegsorrendben kerül felülre.
   if (!node.elevated || (!isImage(node) && backgroundMode(node) === "free")) return null;
   const [tag, geometry] = shapeGeometry(node.shape, node.width, node.height);
-  // Üres dobozon csak a keret vet árnyékot; a kitöltött doboz árnyéka a doboz alatt marad (nincs clipPath: gyorsabb mozgatás).
-  if (!isImage(node) && backgroundMode(node) === "empty") {
-    return h("g", {class: "node-shadow", "pointer-events": "none", "aria-hidden": "true"},
-      [h(tag, {...geometry, transform: "translate(12 28)", fill: "none", stroke: "#11172b", "stroke-opacity": .44, "stroke-width": 1.6})]);
-  }
+  // A kitöltött doboz árnyéka a doboz alatt marad (nincs clipPath: gyorsabb mozgatás).
   return h("g", {class: "node-shadow", "pointer-events": "none", "aria-hidden": "true"},
     [h(tag, {...geometry, transform: "translate(12 28)", fill: "#11172b", "fill-opacity": .44})]);
 }
@@ -844,9 +861,9 @@ function frameOutline(node) {
 
 // A kitöltött sima doboz keretének színe (shape: frame) – a .web doboz kijelölt kerete ugyanezt kapja (webSelection).
 function solidFrameStroke(node) {
-  const fill = surfaceColor(node), canvasTint = canvasSurface(node), mode = backgroundMode(node);
-  const glazed = liquid() && !canvasTint && (mode === "solid" || mode === "translucent");
-  const glass = !glazed && graphics.value.glass && mode === "solid" && !canvasTint;
+  const fill = surfaceColor(node), canvasTint = canvasSurface(node), solid = backgroundMode(node) === "solid";
+  const glazed = liquid() && !canvasTint && solid;
+  const glass = !glazed && graphics.value.glass && solid && !canvasTint;
   return graphics.value.frame?.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
 }
 
@@ -858,46 +875,44 @@ function shape(node, linked, dropTarget = false) {
   const [tag, geometry] = boxShapeGeometry(node);
   const image = isImage(node) ? node.file : null;
   const mode = backgroundMode(node);
-  const empty = mode === "empty";
   // Vászonszín (a paletta 0. színe): a doboz háttere a munkalap háttérszíne (a rács nem látszik át); textúrás vásznon
   // átlátszó (`clear`): a textúra látszik, a rács ki van vágva alatta (gridHoles). Bármelyik dobozon választható.
   const canvasTint = canvasSurface(node), clear = seeThrough(node);
   const free = mode === "free" || (!!image && !canvasTint);  // a kép egyébként háttér nélkül, a saját átlátszóságával jelenik meg
   if (dropTarget) return h(tag, {...geometry, class: "drop-target", "data-container-candidate": "",
-    fill: empty || free ? "none" : paint(node.fill, 2), "pointer-events": "fill",
+    fill: free ? "none" : paint(node.fill, 2), "pointer-events": "fill",
     stroke: "#08796c", "stroke-width": 3, "stroke-dasharray": "10 7",
     "vector-effect": "non-scaling-stroke"});
+  // Keret nélkül: semmi nem rajzolódik, csak a kattintható terület (festés nélkül, a szerkesztőben).
   if (free) return h(tag, {...geometry, "data-editor-only": "", fill: "none", stroke: "none", "pointer-events": "fill"});
   if (canvasTint && image) return clear ? h(tag, {...geometry, "data-editor-only": "", fill: "none", stroke: "none", "pointer-events": "fill"})
     : h(tag, {...geometry, class: "node-surface", fill: surfaceColor(node), stroke: "none"});
   const locked = isBox(node) && node.locked;
-  const glazed = liquid() && !canvasTint && (mode === "solid" || mode === "translucent");
-  const glass = !glazed && graphics.value.glass && mode === "solid" && !image && !canvasTint;
+  const glazed = liquid() && !canvasTint;
+  const glass = !glazed && graphics.value.glass && !image && !canvasTint;
   const fill = surfaceColor(node);
   // A téma kerete (graphics.frame; Rendering.swift boxSurface): vastagság, a doboz saját színe, felület-átlátszatlanság, fényudvar.
   const themed = graphics.value.frame ?? {};
-  // Üres doboz: csak a keret látszik, a keret színe a doboz színe.
-  // A téma kerete elhagyható (graphics.frame.kind "none"; Rendering.swift boxSurface): az üres doboz és a zárolt konténer marad.
-  const frame = node.type === "preview" || frameless(node) || (themeFrameless() && !empty && !locked) ? "none" : empty ? paint(node.fill, 2) : image && !empty ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
-  const translucent = mode === "translucent" && !canvasTint;
+  // A téma kerete elhagyható (graphics.frame.kind "none"; Rendering.swift boxSurface): a zárolt konténer kerete marad.
+  const frame = node.type === "preview" || frameless(node) || (themeFrameless() && !locked) ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
   const frameWidth = themed.width ?? boxFrameWidth;
-  const opacity = themed.fillOpacity == null || canvasTint ? undefined : mode === "solid" ? themed.fillOpacity : translucent ? themed.fillOpacity / 2 : undefined;
+  const opacity = themed.fillOpacity == null || canvasTint ? undefined : themed.fillOpacity;
   // Fényudvar: a keret alatt háromszoros vastagságú, áttetsző körvonal (szűrő nélkül).
   const halo = themed.halo > 0 && frame !== "none" ? h(tag, {...geometry, class: "node-halo", fill: "none", stroke: frame,
     "stroke-width": frameWidth * 3, "stroke-opacity": themed.halo, "stroke-linejoin": "round", "pointer-events": "none", "aria-hidden": "true"}) : null;
   const paperType = paperKind(node);
   if (paperType) return paperSurface(node, paperType);
-  if (sketchedBox(node)) return sketchSurface(node, tag, geometry, {fill, frame, empty, mode, locked, frameWidth, canvas: canvasTint, clear});
-  const style = {fill: empty || clear ? "none" : fill, stroke: frame, "fill-opacity": opacity ?? (translucent ? .75 : undefined),
-    "pointer-events": empty || clear ? "fill" : undefined, class: "node-surface",
+  if (sketchedBox(node)) return sketchSurface(node, tag, geometry, {fill, frame, locked, frameWidth, canvas: canvasTint, clear});
+  const style = {fill: clear ? "none" : fill, stroke: frame, "fill-opacity": opacity,
+    "pointer-events": clear ? "fill" : undefined, class: "node-surface",
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (Rendering.swift boxSurface).
     "stroke-dasharray": node.computed ? "7 5" : undefined,
     "stroke-width": locked ? Math.max(6.4, frameWidth + 3) : frameWidth,
     "data-locked-outline": locked ? "" : undefined};
-  // Szöveges képernyő: a sima doboz belső kerete (terminalFrame) a szöveg színében (üres doboznál a doboz színében), a
+  // Szöveges képernyő: a sima doboz belső kerete (terminalFrame) a szöveg színében, a
   // felületnek nincs körvonala (a zárolt konténer jelzése marad). Kijelöléskor a keret a kijelölés színét kapja (app.css).
   if (terminal() && node.type === "box" && !node.file && frame !== "none") {
-    const color = empty ? frame : boxInk(node);
+    const color = boxInk(node);
     return [
       h(tag, {...style, ...geometry, stroke: locked ? color : "none"}),
       h("path", {class: "tui-frame", d: terminalFrame(node), fill: "none", stroke: color, "stroke-width": frameWidth,
@@ -906,7 +921,7 @@ function shape(node, linked, dropTarget = false) {
   }
   if (glazed) return [
     halo,
-    h(tag, {...style, ...geometry, "fill-opacity": opacity ?? (translucent ? .4 : .64)}),
+    h(tag, {...style, ...geometry, "fill-opacity": opacity ?? .64}),
     h(tag, {...geometry, class: "fx-sheen", fill: "url(#fx-sheen)", "pointer-events": "none", "aria-hidden": "true"}),
   ];
   if (glass) return [
@@ -1069,13 +1084,26 @@ createApp({
       while (current && hidden.has(current)) current = nodeMap.value.get(current)?.parent;
       return current;
     }
+    // A dobozon szerkesztett szöveg doboza a rétegsorrendben a szerkesztés kezdetekori méretével szerepel (layerOrder
+    // `frozen`): az első sor írásakor növő doboz különben más dobozok területét elhagyva a DOM-ban áthelyeződne, és az
+    // áthelyezett szerkesztő elvesztené a fókuszt (a további betűk nem a dobozba mentek, a kurzor a sor elejére ugrott).
+    let frozenEdit = null;
+    function frozenEditArea() {
+      const id = textEdit.value;
+      if (!id) { frozenEdit = null; return null; }
+      if (frozenEdit?.id !== id) {
+        const node = toRaw(nodeMap.value.get(id));
+        frozenEdit = {id, areas: new Map([[id, node ? node.width * node.height : 0]])};
+      }
+      return frozenEdit.areas;
+    }
     const orderedNodes = computed(() => {
       // Új rajzoló: a húzott doboz a sorrendben a helyén marad, és `z-index` emeli a többi fölé (steadyLift, app.css
       // `[data-lifted]`). A sorrend cseréje a húzás indulásakor és végén a teljes sorrendet újraszámolta, a jelenetet
       // újrarajzolta és a doboz elemét a DOM-ban áthelyezte (p1000: ~30 ms az első mozduló képkocka előtt). Futó élő
       // weboldal mellett a jelenet `z-index`-e a sorrendből jön (withLiveFrames): ott marad a sorrend cseréje.
       const zLift = !!perfOptions.lift && !liveAwake.value.size;
-      const ordered = layerOrder(sceneNodes.value, elevatedNodes.value, containerIDs.value, zLift ? noLift : liftedNodes.value);
+      const ordered = layerOrder(sceneNodes.value, elevatedNodes.value, containerIDs.value, zLift ? noLift : liftedNodes.value, frozenEditArea());
       const hidden = hiddenNodes.value;
       return hidden.size ? ordered.filter(node => !hidden.has(node.id)) : ordered;
     });
@@ -2624,11 +2652,30 @@ createApp({
       }
       return false;
     }
+    // Görgős nagyítás. Egérgörgő: kattanásonként ±10 százalékpont, kerek értékekre (… 80 → 90 → 100 → 110 % …; 10 % alatt
+    // 1, 1 % alatt 0,1 százalékpont). Érintőpad (csippentés, kétujjas görgetés) folyamatos marad (a d3 alapképlete).
+    function wheelZoomDelta(event) {
+      const smooth = -event.deltaY * (event.deltaMode === 1 ? .05 : event.deltaMode ? 1 : .002) * (event.ctrlKey ? 10 : 1);
+      const legacy = event.wheelDeltaY ?? event.wheelDelta;
+      const notch = event.deltaMode !== 0 || (legacy && legacy % 120 === 0) || (Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 100);
+      if (event.ctrlKey || !notch || !event.deltaY) return smooth;
+      // A d3 a nézet állapotát az elemen tartja (`__zoom`; a szűkített csomagban nincs zoomTransform).
+      const k = (this?.__zoom ?? view.value).k;
+      return Math.log2(wheelZoomStep(k, event.deltaY < 0 ? 1 : -1) / k);
+    }
+    // Egy kattanás: 10 százalékpont, majd kerekítés a legközelebbi kerek értékre – nem kerek értékről így a lépés
+    // irányában a távolabbi kerek értékre visz (82 % → + 90 %, − 70 %).
+    function wheelZoomStep(k, direction) {
+      let unit = 0.1;
+      while (unit > 1e-4 && (direction < 0 ? k <= unit * 1.0001 : k < unit * 0.9999)) unit /= 10;
+      return Math.max(unit, Math.round(k / unit + direction) * unit);
+    }
     function initializeZoom() {
       if (!canvas.value || zoom) return;
       measure();
       zoom = d3.zoom().scaleExtent([0.0005, maxScale])
         .constrain(constrainView)
+        .wheelDelta(wheelZoomDelta)
         .filter(event => {
           // A legkisebb nagyítás a kompozíció méretétől függ; a jelenleginél nagyobbra nem ugrik (pl. törlés után).
           zoom.scaleExtent([Math.min(minScale(), (pendingView ?? view.value).k), maxScale]);
@@ -3095,7 +3142,7 @@ createApp({
     // renderBoxEditor), fájl-, előnézetes és grafikondoboznál a megjegyzés a doboz alatt, a helyén (renderComment),
     // csomópontnál a felirat a kör mellett, háttér nélküli mezőben (editOverlay).
     function openForWriting(node) {
-      if (editsOnBox(node)) startTextEdit(node);
+      if (editsOnBox(node)) startTextEdit(node, {grow: node.type === "box" && !node.text});
       else openProperties("node", node.id, hasComment(node) || isJunction(node) ? "text" : false);
     }
 
@@ -3276,7 +3323,7 @@ createApp({
       } finally { uploading.value = false; }
     }
 
-    const editingText = target => target?.closest?.("input, textarea, select, [contenteditable=true]");
+    const editingText = target => target?.isContentEditable || target?.closest?.("input, textarea, select");
     // Jogosulatlan feltöltés (csak olvasható szerkesztő): az üzenetsávban az ok, 8 mp-ig (ha közben más üzenet nem jött).
     function refuseUpload() {
       const message = "Nem tölthetsz fel fájlt erre a lapra. " + readOnlyReason;
@@ -4567,8 +4614,7 @@ createApp({
     // Mozgás közben (pásztázás, nagyítás, húzás) a drága szűrők (elmosás, glow, üvegpanelek) ki vannak kapcsolva;
     // a jelzés DOM-attribútum (data-moving), nem Vue-állapot, így nem rajzol újra semmit.
     const movingSources = new Set();
-    // Nagyítás értéke a vászon alján középen, amíg a nagyítás tart (utána rövid idővel eltűnik).
-    // Szint: 1,25-ös lépések, a 0-s szint a natív méret (1 vászonegység = 1 CSS-pixel).
+    // Nagyítás értéke a vászon alján középen, amíg a nagyítás tart (utána rövid idővel eltűnik): csak a százalék.
     const zoomDisplay = ref(null);
     let zoomDisplayTimer, lastZoomScale;
     function showZoomLevel(k) {
@@ -4580,9 +4626,7 @@ createApp({
       zoomDisplayTimer = setTimeout(() => { zoomDisplay.value = null; }, 1200);
     }
     function zoomLabel(k) {
-      const level = Math.round(Math.log(k) / Math.log(1.25));
-      const percent = k >= 0.1 ? Math.round(k * 100) + "%" : (k * 100).toFixed(k >= 0.01 ? 1 : 2) + "%";
-      return percent + " · " + (level > 0 ? "+" + level : level);
+      return (k >= 0.1 ? Math.round(k * 100) : Number((k * 100).toFixed(k >= 0.01 ? 1 : 2))) + "%";
     }
 
     // Külön komponens: a kijelzés változása nem rajzolja újra a szerkesztő gyökerét. A vászon alján, középen áll.
@@ -5036,6 +5080,42 @@ createApp({
     }
     function clearModifiers() { ctrl.value = false; alt.value = false; shift.value = false; panning.value = false; }
 
+    // Írás közben (doboz szövege, megjegyzés, név, felirat) a globális gyorsbillentyűk (S, G, L, H, Enter → kereső,
+    // Ctrl+Z / Y a vászonra, D és a többi egyszeri eszköz stb.) nem élnek. A szerkesztő saját billentyűkezelője a
+    // buborékoltatást megállítja; ha a fókusz közben kikerült belőle (pl. a létrehozó kattintás után), ez a figyelő
+    // (ablak, elfogó fázis) minden más elől elveszi a billentyűt és visszaviszi a szerkesztőbe: a betű oda íródik, az
+    // Enter befejezi, az Esc zárja, a Ctrl+S a változatot menti.
+    const typingIn = target => target?.isContentEditable || !!target?.closest?.("input, textarea, select");
+    function activeTextEditor() {
+      if (textEdit.value && codeEdit.el?.isConnected) return codeEdit.el;
+      if (nameEdit.value) return document.querySelector(".node-name-edit");
+      if (editingObject.value != null) return document.querySelector(".comment-edit, .inline-edit :is(input, textarea)");
+      return null;
+    }
+    function writingGuard(event) {
+      const editor = activeTextEditor();
+      if (!editor || editor.contains(event.target) || searchQuery.value !== null) return;
+      modifiers(event);
+      event.stopPropagation();
+      if (event.isComposing || ["Shift", "Meta", "Control", "Alt", "CapsLock"].includes(event.key)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        if (event.key.toLowerCase() !== "s" || event.altKey) return;
+        event.preventDefault();
+        if (!event.repeat && !readOnly) saveVersion();
+        return;
+      }
+      // A fókusz visszaadásakor a böngésző a szöveg elejére tenné a kurzort: a legutóbbi helyére kerül vissza.
+      editor.focus({preventScroll: true});
+      if (editor === codeEdit.el) {
+        const [anchor, focus] = (codeEdit.caret ?? [codeEdit.text.length, codeEdit.text.length]).map(at => Math.min(at, codeEdit.text.length));
+        setCodeSelection(anchor, focus, false);
+      }
+      // Enter és Esc: a szerkesztő saját kezelője dönt (befejezés / elvetés), mintha benne nyomták volna le.
+      if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        editor.dispatchEvent(new KeyboardEvent("keydown", {key: event.key, code: event.code, shiftKey: event.shiftKey, bubbles: true, cancelable: true}));
+      }
+    }
     function keyboard(event) {
       modifiers(event);
       // Előadás: Esc megszakítja a keret rajzolását.
@@ -5089,7 +5169,7 @@ createApp({
         replay(event.key.toLowerCase() === "y" || event.shiftKey);
         return;
       }
-      if (event.key !== "Escape" && event.target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      if (event.key !== "Escape" && typingIn(event.target)) return;
       // Eszköztár-csoportok billentyűi. „Rács és megjelenítés”: S rácsra igazítás, G rács, L LowPerformance mód.
       // „Mind”: H a teljes vászon, Ctrl+H 100%, Ctrl+F teljes képernyő (Macen a keresés a ⌘F; Windowson a Ctrl+F a
       // böngésző keresőjét, a Ctrl+H az előzményeket írja felül).
@@ -5192,6 +5272,7 @@ createApp({
     onMounted(async () => {
       window.addEventListener("copy", onCopy);
       window.addEventListener("paste", onPaste);
+      window.addEventListener("keydown", writingGuard, true);
       window.addEventListener("keydown", keyboard);
       window.addEventListener("keyup", modifiers);
       window.addEventListener("blur", cancelGesture);
@@ -5272,6 +5353,7 @@ createApp({
       resizeObserver?.disconnect();
       window.removeEventListener("copy", onCopy);
       window.removeEventListener("paste", onPaste);
+      window.removeEventListener("keydown", writingGuard, true);
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener("keyup", modifiers);
       window.removeEventListener("blur", cancelGesture);
@@ -5377,8 +5459,14 @@ createApp({
     // nincs külön szövegmező. Dupla kattintás nyitja, Esc vagy a doboz elengedése zárja. Közben sima szöveg látszik,
     // a formázott / színezett nézet a bezáráskor (mentés után) tér vissza.
     const textEdit = ref(null);     // a szerkesztett doboz azonosítója
-    async function startTextEdit(node) {
+    // `grow`: új doboz – amíg az első sort írja, a doboz szélessége a szöveget követi (growToLine).
+    let growNext = null;
+    // `at`: a megnyitó dupla kattintás eseménye – a kurzor oda kerül (renderTextEditor onVnodeMounted).
+    let entryPoint = null;
+    async function startTextEdit(node, {grow = false, at = null} = {}) {
       if (readOnly) return;
+      growNext = grow ? node.id : null;
+      entryPoint = at ? {id: node.id, clientX: at.clientX, clientY: at.clientY} : null;
       if (occupied(node.id) || !online.value) return;
       hideTooltip();
       if (!(await selectNode(node.id))) return;
@@ -5395,9 +5483,34 @@ createApp({
       }
       textEdit.value = node.id;
     }
+    // Új doboz első sora: a doboz szélessége az első betűtől a szövegé (nem törik új sorba, legalább a legkisebb
+    // dobozszélesség), a bal széle helyben marad, így jobbra nő; írás közben a szerkesztő egyenközű betűjéhez, a végén a
+    // megjelenített szöveghez mérve. Az első sortörés után a szélesség marad.
+    function lineWidthFor(node, text, monospace) {
+      const [ratio] = shapeLabelRatios(node.shape), size = Math.round(node.fontSize ?? 16);
+      const shown = node.uppercase && !monospace ? text.toLocaleUpperCase("hu") : text;
+      const need = textWidth(shown, size, {monospace: monospace || isMonospaceFont(fontFamily(node.font))});
+      return Math.min(boxLimits.side, Math.max(boxLimits.width, Math.ceil((need + 24) / (ratio || 1))));
+    }
+    function setGrowWidth(node, width) {
+      if (width === node.width) return false;
+      node.position = {...node.position, x: codeEdit.growLeft + width / 2};
+      node.width = width;
+      return true;
+    }
+    function growToLine(node, text) {
+      if (text.includes("\n")) { codeEdit.grow = false; return; }
+      setGrowWidth(node, lineWidthFor(node, text, markdownSource.value));
+    }
     function stopTextEdit() {
       const id = textEdit.value;
       if (!id) return;
+      if (codeEdit.box && codeEdit.grow && codeEdit.id === id) {
+        const node = nodeMap.value.get(id), text = codeEdit.text;
+        // A végső szélesség akkor is, ha a szerkesztés másik elem kijelölésével ért véget.
+        if (node && !text.includes("\n") && setGrowWidth(node, lineWidthFor(node, text, false))) modified();
+        codeEdit.grow = false;
+      }
       textEdit.value = null;
       // Doboz szövege: a gépelés egyetlen visszavonási lépés, a szerkesztés végén rögzítve.
       if (codeEdit.box && codeEdit.id === id) finishField();
@@ -5449,6 +5562,7 @@ createApp({
     }
     // `anchor` → `focus`: a kijelölés iránya megmarad (visszafelé húzott kijelölésnél a kurzor az elején áll).
     function setCodeSelection(anchor, focus = anchor, reveal = true) {
+      codeEdit.caret = [anchor, focus];
       const selection = window.getSelection();
       selection.setBaseAndExtent(...codeLocate(anchor), ...codeLocate(focus));
       if (reveal) revealCodeCaret(focus);
@@ -5549,6 +5663,12 @@ createApp({
         codeDrag.pointer = null;
         return;
       }
+      if (codeDrag.clicks >= 3 && codeEdit.box) {
+        // Doboz szövege: tripla kattintás a teljes szöveget jelöli ki (a megnyitó dupla kattintás után is).
+        setCodeSelection(0, codeEdit.text.length, false);
+        codeDrag.pointer = null;
+        return;
+      }
       if (codeDrag.clicks >= 3) {
         const text = codeEdit.text, start = text.lastIndexOf("\n", offset - 1) + 1, end = text.indexOf("\n", offset);
         setCodeSelection(start, end < 0 ? text.length : end + 1, false);
@@ -5583,6 +5703,7 @@ createApp({
       event.stopPropagation();
       codeDrag.pointer = null;
       codeDrag.event = null;
+      if (codeEdit.el) codeEdit.caret = codeSelectionEnds();
       clearInterval(codeDrag.timer);
       codeDrag.timer = null;
     }
@@ -5599,27 +5720,63 @@ createApp({
       if (codeEdit.box) {
         // Doboz szövege: soronként egy blokk, a megjelenítéssel azonos tördelésben és helyen (editLabelLayout). A sorok
         // szövege összefűzve a teljes szöveg, így a karakterpozíciók a fájlszerkesztővel azonos módon számolhatók.
-        // Forrásnézet: egyenközű betű, a markdown-jelek színezve, a szakaszok soronként vágva.
+        // A betű a megjelenítésé (a doboz betűtípusa és mérete, a címsor sora nagyobb és félkövér, a kódblokk egyenközű),
+        // így szerkesztésbe lépve a sima szöveg nem mozdul; a markdown-jelek nyersen, színezve látszanak. A „Markdown
+        // forrásnézetben” beállításnál egyenközű, egyforma betű, mint a forrásnézetes megjelenítésben.
         const node = nodeMap.value.get(codeEdit.id), text = codeEdit.text, el = codeEdit.el;
         if (!node) return;
-        const made = editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source: true});
+        if (codeEdit.grow) growToLine(node, text);
+        const source = markdownSource.value;
+        const made = editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source});
         const tokens = highlightTokens(text, "md") ?? [];
+        el.classList?.toggle("md-source", source);
+        el.style.fontFamily = source ? "" : fontFamily(node.font);
+        el.style.textTransform = !source && node.uppercase ? "uppercase" : "";
         el.style.fontSize = made.size + "px";
         el.style.paddingTop = made.top + "px";
-        // Igazítás: a doboz beállítása (balra / középre / jobbra), mint a kész szövegben; a behúzott és a lista-, idézet-,
-        // kód- és táblázatsorok balra állnak (geometry.js labelLayout: behúzott sor balra).
+        // Igazítás: ugyanaz a szabály, mint a kész szövegben (geometry.js labelLayout): a doboz beállítása (balra /
+        // középre / jobbra), a behúzott (beágyazott listás) sor balra; sorkizárt doboznál a szöveg balra zárt, a tördelt
+        // (nem bekezdés-záró) sor a doboz mindkét széléig ér – a címsor és a kódblokk sora nem sorkizárt.
         const align = node.alignment === "left" || node.alignment === "right" ? node.alignment : "center";
-        const blockRow = row => /^(\s|[-*+]\s|\d+[.)]\s|>|```|~~~|\|)/.test(text.slice(text.lastIndexOf("\n", row.from - 1) + 1, row.to));
-        el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row" style="margin:' + row.gap + "px 0 0 " + row.x + "px;width:" + row.width
-          + "px;text-align:" + (align !== "left" && blockRow(row) ? "left" : align) + '">'
+        const sourceLine = row => text.slice(text.lastIndexOf("\n", row.from - 1) + 1, row.to);
+        const rowAlign = row => {
+          const line = sourceLine(row);
+          if (node.justified && !row.code && !/^ {0,3}#{1,6}(\s|$)/.test(line)) {
+            const wrapped = row.to < text.length && text[row.to - 1] !== "\n" && /\S\s+\S/.test(text.slice(row.from, row.to));
+            return wrapped ? "justify;text-align-last:justify" : "left";
+          }
+          return /^\s{2,}([-*+]|\d+[.)])\s/.test(line) ? "left" : align;
+        };
+        const rowFont = row => source || (row.size === made.size && row.weight === 400 && !row.code) ? ""
+          : "font-size:" + row.size + "px;font-weight:" + row.weight + (row.code ? ";font-family:ui-monospace,SFMono-Regular,Menlo,monospace" : "") + ";";
+        el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row" style="' + rowFont(row) + "margin:" + row.gap + "px 0 0 " + row.x + "px;width:" + row.width
+          + "px;text-align:" + rowAlign(row) + '">'
           + tokensHTML(text, tokens, row.from, row.to) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
         codeEdit.nodes = null;
         return;
       }
-      const body = (codeEdit.coloured ? highlightHTML(codeEdit.text, codeEdit.ext) : plainHTML(codeEdit.text)) + "\n";
+      const body = (codeEdit.el.classList?.contains("md-styled") ? styledMarkdownHTML(codeEdit.text)
+        : codeEdit.coloured ? highlightHTML(codeEdit.text, codeEdit.ext) : plainHTML(codeEdit.text)) + "\n";
       codeEdit.el.innerHTML = codeEdit.code ? "<code>" + body + "</code>" : body;
       codeEdit.nodes = null;
     };
+    // Markdown-fájl szerkesztése a formázott nézet betűjével: a színezett forrás, a címsorok (1–6 `#` és szóköz, kódblokkon
+    // kívül) sora a szintjének megfelelő méretű elemben (app.css .md-styled .md-h1 … .md-h6), a kódblokk egyenközű.
+    // A sortörés az elemeken kívül marad, így a szöveg és a karakterpozíciók változatlanok.
+    function styledMarkdownHTML(text) {
+      const tokens = highlightTokens(text, "md") ?? [];
+      let html = "", from = 0, fence = false;
+      for (const line of text.split("\n")) {
+        const to = from + line.length, fenceLine = /^ {0,3}(```|~~~)/.test(line);
+        if (fenceLine) fence = !fence;
+        const level = fence || fenceLine ? 0 : line.match(/^ {0,3}(#{1,6})(?=[ \t]|$)/)?.[1].length ?? 0;
+        const inner = tokensHTML(text, tokens, from, to);
+        html += (from ? "\n" : "") + (level ? '<span class="md-h md-h' + level + '">' + inner + "</span>"
+          : fence || fenceLine ? '<span class="md-code">' + inner + "</span>" : inner);
+        from = to + 1;
+      }
+      return html;
+    }
     function commitCodeEdit() {
       const current = nodeMap.value.get(codeEdit.id);
       if (codeEdit.box) {
@@ -5771,7 +5928,10 @@ createApp({
       const markdown = box || ext === "md" || ext === "markdown";
       const code = !box && node.type === "code", coloured = (code && supportsHighlight(ext)) || markdown;
       // Kódfájl és sima szöveg: ugyanazok az osztályok, mint megjelenítéskor (renderFileText), a betű és a tördelés nem változik.
-      const look = box ? "node-box-input md-source" : code ? "node-code" : markdown ? "node-plain md-source" : ["node-plain", {"justified-text": node.justified}];
+      // Doboz szövege: a betűt a renderCodeEdit állítja (a megjelenítésé). Markdown-fájl: a formázott nézet betűjével és
+      // méretével, a címsorok sora nagyobb (app.css .md-styled), a „Markdown forrásnézetben” beállításnál egyenközű.
+      const look = box ? "node-box-input" : code ? "node-code" : markdown ? (markdownSource.value ? "node-plain md-source" : "node-plain md-styled")
+        : ["node-plain", {"justified-text": node.justified}];
       // Doboz szövege: a megjelenítés színe; a forrásnézet betűje egyenközű, a szöveg balra zárt, nagybetűsítés nélkül.
       const style = box ? {color: boxInk(node), textAlign: "left"} : undefined;
       // A tartalmat nem a Vue rajzolja (nincs gyermek és innerHTML tulajdonság): újrarajzoláskor a kurzor a helyén marad.
@@ -5803,13 +5963,29 @@ createApp({
         onPointerdown: codePointerDown, onPointermove: codePointerMove, onPointerup: codePointerUp, onPointercancel: codePointerUp,
         onMousedown: stop, onTouchstart: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
         // A billentyűzettel mozgatott kurzor után a doboz görgetését is mi igazítjuk (a böngészőé itt nem megbízható).
-        onKeyup: event => { if (/^(Arrow|Page|Home|End)/.test(event.key) && codeEdit.el) revealCodeCaret(codeSelectionEnds()[1]); },
+        onKeyup: event => {
+          if (!codeEdit.el) return;
+          codeEdit.caret = codeSelectionEnds();
+          if (/^(Arrow|Page|Home|End)/.test(event.key)) revealCodeCaret(codeEdit.caret[1]);
+        },
         onVnodeMounted: ({el}) => {
-          Object.assign(codeEdit, {el, id: node.id, ext, code, coloured, box, text, nodes: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null});
+          Object.assign(codeEdit, {el, id: node.id, ext, code, coloured, box, text, nodes: null, undo: [], redo: [], kind: null, stamp: 0, composing: false, goalX: null,
+            grow: box && growNext === node.id, growLeft: node.position.x - node.width / 2});
+          growNext = null;
           renderCodeEdit();
           el.focus({preventScroll: true});
-          // Doboz szövege: belépéskor a teljes szöveg kijelölve (a gépelés felülírja), fájlnál a kurzor az elején.
-          setCodeSelection(0, box ? text.length : 0, false);
+          // Dupla kattintással nyitva: a kurzor a kattintás helyére kerül, és egy gyors harmadik kattintás a teljes szöveget
+          // jelöli ki (codePointerDown). Más úton (új doboz, menü): doboz szövegénél a teljes szöveg kijelölve (a gépelés
+          // felülírja), fájlnál a kurzor az elején.
+          const entry = entryPoint?.id === node.id ? entryPoint : null;
+          entryPoint = null;
+          const point = entry && codePoint(entry);
+          let offset = null;
+          try { offset = point ? codeOffsetAt(point) : null; } catch { offset = null; }   // mérhetetlen (pl. nem böngésző)
+          if (offset != null) {
+            setCodeSelection(offset, undefined, false);
+            Object.assign(codeDrag, {pointer: null, at: performance.now(), x: entry.clientX, y: entry.clientY, clicks: 2});
+          } else setCodeSelection(0, box ? text.length : 0, false);
         },
         onVnodeBeforeUnmount: () => { codeEdit.el = null; codeEdit.id = null; },
       });
@@ -6134,9 +6310,12 @@ createApp({
     // Megjegyzés szerkesztése a helyén (fájl-, előnézetes és grafikondoboz): maga a doboz alatti megjegyzés írható, egy
     // rétegben – nincs fölé tett, kitöltött hátterű mező. Enter vagy a mező elhagyása ment, Shift + Enter új sor, Esc elveti.
     const editsCommentInPlace = node => hasComment(node) && editKey.value === "text" && (!objectPanelOpen.value || forcedInline.value === node.id);
+    // A megjegyzés mindig középre zárt (a doboz igazítása csak a doboz saját szövegére vonatkozik).
     function renderComment(node, editing) {
-      const alignment = "align-" + (node.alignment ?? "center");
-      if (!editing) return node.text?.trim() ? h("footer", {class: "node-comment plain-comment " + alignment}, visibleComment(node)) : null;
+      const alignment = "align-center";
+      // Soronként egy blokk (a tördelés a geometry.js commentRows szerint); a sor nem törik tovább, ami nem fér ki, „…”-tal vágva.
+      if (!editing) return node.text?.trim() ? h("footer", {class: "node-comment plain-comment " + alignment},
+        visibleComment(node).map(row => h("div", {class: "comment-row"}, row || "\u00a0"))) : null;
       const stop = event => event.stopPropagation();
       let cancelled = false;
       return h("footer", {key: "comment-edit", class: "node-comment comment-edit " + alignment, contenteditable: "plaintext-only", role: "textbox",
@@ -6242,16 +6421,15 @@ createApp({
         h("text", {"text-anchor": "middle", "dominant-baseline": "central", "font-size": 14, "font-weight": 700, fill: "#1b1b1b", "font-family": "system-ui, sans-serif", "pointer-events": "none"}, "!"),
       ]);
     }
-    // A doboz neve (docs/node-types.md „Név”): SVG-szöveg a doboz fölött, a szöveg igazításával; struktúra-konténernél
-    // utána halvány [] / {} jel (Rendering.swift nameSVG).
+    // A doboz neve (docs/node-types.md „Név”): SVG-szöveg a doboz fölött, mindig középre zárva (mint a fájlnév);
+    // struktúra-konténernél utána halvány [] / {} jel (Rendering.swift nameSVG).
     function renderBoxName(node, drawn) {
       const layout = nameLayout(drawn);
       if (!layout) return null;
-      const alignment = node.alignment ?? "center";
-      const [x, anchor] = alignment === "left" ? [-drawn.width / 2 + 4, "start"] : alignment === "right" ? [drawn.width / 2 - 4, "end"] : [0, "middle"];
+      const [x, anchor] = [0, "middle"];
       const count = layout.lines.length;
       return h("text", {key: "box-name", class: "node-name", "text-anchor": anchor, "font-family": "system-ui, sans-serif",
-        "font-size": nameStyle.size, "font-weight": 600, fill: paint(node.textColor, 1)}, layout.lines.map((line, index) => {
+        "font-size": nameStyle.size, "font-weight": 600, fill: canvasInk()}, layout.lines.map((line, index) => {
         const y = -drawn.height / 2 - nameStyle.gap - (count - 1 - index) * nameStyle.line - 4;
         // Halvány részek: elöl a jel (nameNote), a végén a [] / {} jel (Rendering.swift nameSVG).
         const faint = text => h("tspan", {class: "node-name-marker", opacity: .5, "font-weight": 400}, text);
@@ -6281,9 +6459,9 @@ createApp({
       let cancelled = false;
       const area = 160;
       return h("foreignObject", {key: "box-name-edit", class: "box-name-frame", x: -drawn.width / 2, y: -drawn.height / 2 - area, width: drawn.width, height: area}, [
-        h("div", {class: "box-name-edit-wrap align-" + (node.alignment ?? "center")}, [
+        h("div", {class: "box-name-edit-wrap align-center"}, [
           h("span", {class: "node-name-edit box-name-edit", contenteditable: "plaintext-only", role: "textbox", "aria-label": "Név", spellcheck: false,
-            style: {color: paint(node.textColor, 1)},
+            style: {color: canvasInk()},
             onPointerdown: stop, onMousedown: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
             onKeydown: event => {
               event.stopPropagation();
@@ -6449,7 +6627,7 @@ createApp({
       let html = '<p class="muted">…</p>';
       if (rows !== undefined) {
         // A rajz mérete a doboz tartalomterülete (.node-file: 8 px belső margó); a megtekintő a kirajzolt elemet méri.
-        const surface = ["free", "empty"].includes(backgroundMode(node)) ? undefined : surfaceColor(node);
+        const surface = backgroundMode(node) === "free" ? undefined : surfaceColor(node);
         const options = {width: node.width - 16, height: node.height - 16, surface, dark: module.darkSurface(surface, paint(node.textColor, 1))};
         const key = JSON.stringify([node.chart, options]);
         const cached = chartViews.get(node.id);
@@ -6469,7 +6647,7 @@ createApp({
       const target = event.target?.closest?.("[data-tip]");
       if (!target || gesture.value || event.pointerType === "touch") return;
       const text = target.getAttribute("data-tip");
-      const surface = ["free", "empty"].includes(backgroundMode(node)) ? undefined : surfaceColor(node);
+      const surface = backgroundMode(node) === "free" ? undefined : surfaceColor(node);
       showTooltip({currentTarget: target, clientX: event.clientX, clientY: event.clientY, type: "pointerover"},
         async () => "<p>" + escapeHTML(text) + "</p>", false, {background: surface, color: paint(node.textColor, 1)}, "left");
     }
@@ -6868,10 +7046,12 @@ createApp({
       const tableOutside = tableEdit.value?.id === node.id && !fittedTable(node), outLeft = tableOutside ? 40 : 0, outTop = tableOutside ? 26 : 0;
       return [h("foreignObject", {key: "file", class: "node-file-frame", x: -node.width / 2 - outLeft, y: -node.height / 2 - fileNameSpace - outTop, width: node.width + outLeft,
         height: fileNameSpace + node.height + outTop + (below ? belowSpace : 0)}, [
-        h("div", {class: "node-file-stack", style: {color: paint(node.textColor, 1), paddingLeft: outLeft ? outLeft + "px" : undefined, paddingTop: outTop ? outTop + "px" : undefined}}, [
+        // A doboz fölötti fájlnév és az alatta álló link-felirat és megjegyzés a vászon előtt áll: a vászon színéhez
+        // olvasható, automatikus szín (canvasInk); a tartalom (node-file) a dobozé.
+        h("div", {class: "node-file-stack", style: {color: canvasInk(), paddingLeft: outLeft ? outLeft + "px" : undefined, paddingTop: outTop ? outTop + "px" : undefined}}, [
           h("div", {class: "node-above", style: {height: fileNameSpace + "px"}},
             nameEdit.value === node.id ? [h("header", {class: "node-file-name"}, [renderFileNameEdit(node)])]
-              : file.showFilename !== false ? [h("header", {class: "node-file-name"}, [renderFileDownload(node)])] : []),
+              : [h("header", {class: "node-file-name"}, [renderFileDownload(node)])]),
           // A tartalom szövegszíne a dobozé (data-file-ink); --tn-paper: a táblázatszerkesztő háttere.
           h("div", {class: ["node-file", "node-" + root, paperKind(node) && "paper-" + paperKind(node), tableOutside && "table-editing"], style: {height: node.height + "px",
             color: paperKind(node) ? paperInk(node) : paint(node.textColor, 1), "--tn-paper": paperKind(node) ? paperColor(node, paperKind(node)) : surfaceColor(node),
@@ -7580,14 +7760,14 @@ createApp({
           if (!gesture.value && tooltip && node.text && tableEdit.value?.id !== node.id) showTooltip(event, async signal => {
             // A megjegyzés sima szöveg (nincs szerveroldali feldolgozás); a doboz szövege formázott markdown.
             if (hasComment(node)) {
-              const html = '<div class="plain-comment">' + plainHTML(node.text) + "</div>";
-              return node.uppercase ? '<div class="is-uppercase">' + html + "</div>" : html;
+              // A megjegyzés mindig kisbetűs-nagybetűs, ahogy írták, és középre zárt (nincs NAGYBETŰS / igazítás kapcsolója).
+              return '<div class="plain-comment">' + plainHTML(node.text) + "</div>";
             }
             const result = await checked(await fetch("/api/text", {method: "POST", signal,
               headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: node.text, breaks: true})}));
             const html = '<div class="md-github">' + await result.text() + "</div>";
             return node.uppercase ? '<div class="is-uppercase">' + html + "</div>" : html;
-          }, node.justified, {background: surfaceColor(node), color: paint(node.textColor, 1)}, node.alignment ?? "center");
+          }, node.justified, {background: surfaceColor(node), color: paint(node.textColor, 1)}, hasComment(node) ? "center" : node.alignment ?? "center");
         },
         onPointerleave: hideTooltip,
         onPointerdown: event => { hideTooltip(); pressNode(event, node); },
@@ -7604,9 +7784,9 @@ createApp({
           if (isGrid(node) && !event.altKey) { startTableEdit(node, clickedCell(event, node)); return; }
           if (isGrid(node) || node.type === "chart") { editObject("node", node.id, true); return; }
           // Szövegfájl: dupla kattintás a dobozon szerkesztés; Alt-tal a tulajdonságpanel.
-          if (isTextFile(node) && !event.altKey) { startTextEdit(node); return; }
+          if (isTextFile(node) && !event.altKey) { startTextEdit(node, {at: event}); return; }
           // Doboz: a saját szövege is a dobozon szerkeszthető; Alt-tal a tulajdonságpanel szövegmezője.
-          if (editsOnBox(node) && !event.altKey) { startTextEdit(node); return; }
+          if (editsOnBox(node) && !event.altKey) { startTextEdit(node, {at: event}); return; }
           editObject("node", node.id, event.altKey ? "text" : true);
         },
         onContextmenu: event => context(event, "node", node.id),
@@ -7629,7 +7809,7 @@ createApp({
           shape(drawn, !!destination, ui.drop),
           // Saját kijelölés: világosabb felület, szűrő nélkül (app.css .selection-own-tint).
           // .web dobozon nincs (a tartalom takarja; a beszúrt elem miatt a Vue a képet áthelyezte, és a görgetése, sávhúzása megszakadt).
-          ownSelected && isBox(node) && node.link?.kind !== "web" && !ui.drop && !["free", "empty"].includes(backgroundMode(node)) && !sketchedBox(node)
+          ownSelected && isBox(node) && node.link?.kind !== "web" && !ui.drop && backgroundMode(node) !== "free" && !sketchedBox(node)
             ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
           node.file ? renderFileBox(node, destination, commentEditing) : node.type === "chart" ? renderChartBox(node, commentEditing) : null,
           junctionLabel,
@@ -7653,7 +7833,7 @@ createApp({
           isBox(node) && node.link ? renderLinkMarker(drawn, destination, node.type === "preview") : null,
           // Kikapcsolt előnézetnél (staticPreview) a szöveg a dobozban van, alatta nem ismétlődik (Rendering.swift noteBelow).
           node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && (commentEditing || node.text?.trim()) ? h("foreignObject", {x: -drawn.width/2, y: drawn.height/2, width: drawn.width, height: 4000,
-            "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: paint(node.textColor, 1)}}, [renderComment(node, commentEditing)])]) : null,
+            "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: canvasInk()}}, [renderComment(node, commentEditing)])]) : null,
         ]),
         terminal() && !webBox ? peerFrame : null,
         ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)
@@ -9721,7 +9901,7 @@ createApp({
       };
       const color = (label, key, role, compact = true) => colorPicker(label, value(key, role), v => change(key, v),
         nodes.map(n => n.id).join(",") + "/" + key, false, compact, role);
-      const mode = value("backgroundMode", "solid");
+      const mode = nodes.length && nodes.every(node => backgroundMode(node) === "free") ? "free" : "solid";
       const setBackground = (next, fill) => {
         for (const node of nodes) {
           const current = nodeMap.value.get(node.id);
@@ -9733,12 +9913,10 @@ createApp({
       };
       const backgroundTools = () => [
         nodes.some(isImage) ? null : tool("fill", colorPicker("Háttér", value("fill", 2),
-          v => setBackground(mode === "free" || mode === "canvas" ? "solid" : mode, v), nodes.map(n => n.id).join(",") + "/fill", false, true, 2,
+          v => setBackground("solid", v), nodes.map(n => n.id).join(",") + "/fill", false, true, 2,
           {transparent: mode === "free"})),
-        // Képnél a Free és az Üres értelmetlen.
-        nodes.some(isImage) ? null : tool("background-free", iconToggle("Free", mode === "free", () => setBackground(mode === "free" ? "solid" : "free"), icon("box-free"))),
-        nodes.some(isImage) ? null : tool("background-empty", iconToggle("Üres", mode === "empty", () => setBackground(mode === "empty" ? "solid" : "empty"), icon("box-empty"))),
-        tool("background-translucent", iconToggle("Áttetsző", mode === "translucent", () => setBackground(mode === "translucent" ? "solid" : "translucent"), icon("box-background"))),
+        // Egyetlen háttérkapcsoló: Keret nélkül (se háttér, se keret; a szöveg szabadon a vásznon). Képnél értelmetlen.
+        nodes.some(isImage) ? null : tool("background-free", iconToggle("Keret nélkül", mode === "free", () => setBackground(mode === "free" ? "solid" : "free"), icon("box-free"))),
       ];
       // A vászonszín nem külön háttérmód: a paletta 0. színe (canvasSurface). A régi "canvas" mód színválasztáskor megszűnik.
       const elevation = () => tool("elevation", single ? elevationButton(single) : iconToggle("Kiemelés", nodes.every(n => n.elevated === true), () => {
@@ -9758,7 +9936,6 @@ createApp({
 
       if (common.has("file") && single) {
         const {stem, extension} = fileNameParts(single.file, isImage(single));
-        const visible = single.file.showFilename !== false;
         panels.push(group("Fájlnév", [h("div", {class: "property-inline file-name-field"}, [
           h("input", {type: "text", "aria-label": "Fájlnév", value: stem, maxlength: 200, "data-object-label": "",
             onChange: event => {
@@ -9770,13 +9947,11 @@ createApp({
               event.preventDefault(); event.stopPropagation(); event.target.blur();
             }}),
           extension ? h("span", {class: "muted"}, "." + extension) : null,
-          tool("hide-name", iconToggle(visible ? "Fájlnév elrejtése" : "Fájlnév megjelenítése", visible,
-            () => change("file", node => ({...node.file, showFilename: !visible})), icon(visible ? "eye" : "eye-off"))),
         ])]));
       }
 
       if (common.has("text")) {
-        const fontSize = numeric(value("fontSize", 16), v => change("fontSize", Math.round(v)), 1, 10000,
+        const fontSize = numeric(value("fontSize", 16), v => change("fontSize", Math.round(v)), minFontSize, 10000,
           {...controlName("Betűméret"), step: 1, clampValue: true, disabled: nodes.every(n => n.fitText)});
         const fontButton = (index, label) => tool("font-" + index, iconToggle(label, nodes.every(n => (n.font ?? 1) === index),
           () => change("font", index === 1 ? undefined : index),
@@ -9831,8 +10006,8 @@ createApp({
               h("p", {class: "muted"}, "Szerkesztés: dupla kattintás a dobozon, befejezés: Esc."),
             ]),
           propertyTools(
-            tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 14},
-              [numeric(single.fontSize ?? 14, v => change("fontSize", Math.round(v)), 6, 72, {...controlName("Betűméret"), step: 1, clampValue: true})])),
+            tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
+              [numeric(single.fontSize ?? 13, v => change("fontSize", Math.round(v)), minFontSize, 72, {...controlName("Betűméret"), step: 1, clampValue: true})])),
             color("Szövegszín", "textColor", 1),
             single.type === "code" ? null : uppercaseToggle(nodes, change),
             single.type === "csv" ? null : fitContentButton(single),
@@ -9972,19 +10147,8 @@ createApp({
         )]));
       }
 
-      if (common.has("comment")) {
-        const hidden = nodes.every(n => n.hideText);
-        panels.push(group("Text", [
-          single ? markdownEditor(single.text ?? "", v => change("text", v), 3, "Text") : null,
-          propertyTools(
-            ...[["left", "Balra", "text-left"], ["center", "Középre", "text-center"], ["right", "Jobbra", "text-right"]].map(([align, label, symbol]) =>
-              tool(symbol, iconToggle(label, value("alignment", "center") === align, () => change("alignment", align), icon(symbol)))),
-            tool("hide-comment", iconToggle(hidden ? "Text megjelenítése" : "Text elrejtése", !hidden, () => change("hideText", hidden ? undefined : true),
-              icon(hidden ? "eye-off" : "eye"))),
-            uppercaseToggle(nodes, change),
-          ),
-        ]));
-      }
+      // Megjegyzés: mindig látszik (első 3 sora), középre zárva – nincs elrejtés, igazítás és NAGYBETŰS kapcsoló.
+      if (common.has("comment") && single) panels.push(group("Text", [markdownEditor(single.text ?? "", v => change("text", v), 3, "Text")]));
 
 
       // Kép: „Eredeti arány” (a levágott/torzított kép visszaáll a kép arányára, a nagyobbik oldal marad) és
@@ -10045,7 +10209,7 @@ createApp({
         panels.push(group("Megjelenés", [
           h("div", {class: "property-options property-tools box-effect-options"}, [
             ...(nodes.some(isImage) ? [tool("fill", colorPicker("Szín (keret, súgó; a 0. szín: vászonszínű háttér)", value("fill", 2),
-              v => setBackground(mode === "canvas" ? "solid" : mode, v), nodes.map(n => n.id).join(",") + "/fill", false, true, 2))] : backgroundTools()),
+              v => setBackground(mode, v), nodes.map(n => n.id).join(",") + "/fill", false, true, 2))] : backgroundTools()),
             ...frameTools, elevation(), ...imageSizeButtons(), linkButton()]),
         ]));
       }

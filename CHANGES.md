@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-05 – Szerkesztés a megjelenés szerint; Keret nélkül; olvasható nevek
+
+- **Keret nélkül:** a doboz háttérmódjai (Üres, Áttetsző, Kitöltött) kikerültek a helyi menüből, egyetlen kapcsoló maradt: „Keret nélkül” – se keret, se háttér, a szöveg szabadon a vásznon. A régi üres / áttetsző doboz kitöltöttként jelenik meg. Ilyen dobozon a Kiemelés nem rajzol árnyékot, csak legfelülre hozza a doboz szövegét és nevét.
+- **Olvasható név és megjegyzés:** a doboz neve, a fájlnév, a megjegyzés és a doboz alatti szövegek színe automatikus – világos vásznon sötét, sötéten világos.
+- **Szerkesztés a megjelenés szerint:** a doboz szövege és a Markdown-fájl a megjelenítés betűjével, méretével, sorközével és sorigazításával szerkeszthető (címsor nagyobb, kód egyenközű); a „Markdown forrásnézetben” beállítás továbbra is egyenközű forrást mutat. A .md fájldoboz formázott nézete is követi a beállított betűméretet.
+- **Új doboz első sora:** írás közben a doboz jobbra nő az első betűtől (legalább 64 képpont), a bal széle helyben marad.
+- **Írás közben nincs gyorsbillentyű:** szöveg, megjegyzés, név vagy felirat írásakor a globális gyorsbillentyűk nem élnek (csak a Ctrl+S ment).
+- **Dupla / tripla kattintás:** a dupla kattintás a kattintás helyére teszi a kurzort, a gyors harmadik kattintás a doboz teljes szövegét kijelöli.
+- **Betűméret:** legalább 10; kis méreten a tördelt szöveg nem lóg ki a dobozból.
+
 ## 2026-12-05 – Új doboz: rögtön írható, háttérmező nélkül
 
 - **Azonnal írható:** új doboz vagy objektum létrehozásakor a szöveg / megjegyzés rögtön írható, a vászonra tett kitöltött hátterű mező nélkül. Sima doboznál (és másolatnál) a szöveg a dobozon íródik; fájl-, táblázat-, kép-, grafikon-, link- és .web doboznál a megjegyzés a doboz alatt, a saját helyén (Enter ment, Shift + Enter új sor, Esc elvet). A „Megjegyzés szerkesztése” gomb is így nyitja. (Az előző, „Nem nyílik meg a megjegyzés” viselkedés helyett.)

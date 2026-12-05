@@ -264,8 +264,16 @@ package func isMonospaceFont(_ family: String) -> Bool {
     return ["mono", "menlo", "courier", "consolas"].contains { first.contains($0) }
 }
 
+/// Kis betű ráhagyása (geometry.js smallTextScale párja): a rendszerbetű kis méreten arányosan szélesebb, 16 px alatt
+/// méretpontonként 1,1%; az egyenközű betűre nem vonatkozik.
+package func smallTextScale(_ size: Double) -> Double { 1 + max(0, 16 - size) * 0.011 }
+
 package func letterMeasure(size: Double, bold: Bool, monospace: Bool) -> (Character, MarkdownFormat?) -> Double {
-    { letter, format in letterWidth(letter, monospace: monospace || format?.code == true) * size * (bold || format?.bold == true ? boldFactor : 1) }
+    let scale = size * smallTextScale(size)
+    return { letter, format in
+        let mono = monospace || format?.code == true
+        return letterWidth(letter, monospace: mono) * (mono ? size : scale) * (bold || format?.bold == true ? boldFactor : 1)
+    }
 }
 
 package func textWidth(_ value: String, size: Double) -> Double {
@@ -298,11 +306,8 @@ package func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marke
 /// A név SVG-je a doboz csoportjában (az origó a doboz közepe).
 private func nameSVG(_ node: Idea) -> String {
     guard let layout = nameLayout(node) else { return "" }
-    let (x, anchor): (Double, String) = switch node.alignment {
-    case .left: (-node.width / 2 + 4, "start")
-    case .right: (node.width / 2 - 4, "end")
-    case .center: (0, "middle")
-    }
+    // A név mindig középre zárt (a doboz igazítása csak a doboz saját szövegére vonatkozik; editor.js renderBoxName).
+    let (x, anchor): (Double, String) = (0, "middle")
     let count = layout.lines.count
     let spans = layout.lines.enumerated().map { index, line in
         let baseline = -node.height / 2 - nameGap - Double(count - 1 - index) * nameLineHeight - 4
@@ -314,7 +319,7 @@ private func nameSVG(_ node: Idea) -> String {
         let content = head + escaped(rest) + tail
         return "<tspan x=\"\(number(x))\" y=\"\(number(baseline))\">\(content)</tspan>"
     }.joined()
-    return "<text class=\"node-name\" text-anchor=\"\(anchor)\" font-family=\"system-ui, sans-serif\" font-size=\"\(number(nameFontSize))\" font-weight=\"600\" fill=\"\(escaped(node.textColor))\">\(spans)</text>"
+    return "<text class=\"node-name\" text-anchor=\"\(anchor)\" font-family=\"system-ui, sans-serif\" font-size=\"\(number(nameFontSize))\" font-weight=\"600\" fill=\"\(escaped(node.canvasInk ?? node.textColor))\">\(spans)</text>"
 }
 
 /// Egysoros felirat (link, fájlnév, címke): ha nem fér el, „…”-tal rövidül (geometry.js fitCaption).
@@ -736,19 +741,36 @@ extension Idea {
 }
 
 /// Összecsukott (elrejtett) megjegyzés, amelynek több sora van: a teljes szöveg buboréksúgóban.
+/// A megjegyzés sorai a doboz szélességére tördelve (13 képpontos betű, a közös betűszélességekkel; geometry.js
+/// commentRows párja – pontosan egyezniük kell).
+package func commentRows(_ node: Idea) -> [String] {
+    let limit = max(10, node.width)
+    let measure: (String) -> Double = { textWidth($0, size: 13) }
+    let text = node.text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    var rows: [String] = []
+    for source in text.components(separatedBy: "\n") {
+        var line = ""
+        for word in source.split(separator: " ", omittingEmptySubsequences: true) {
+            let candidate = line.isEmpty ? String(word) : line + " " + word
+            if line.isEmpty || measure(candidate) <= limit { line = candidate } else { rows.append(line); line = String(word) }
+        }
+        rows.append(line)
+    }
+    return rows
+}
+
+/// A megjegyzésből látható sorok száma; ha több van, a következő sor „…”, a teljes szöveg buboréksúgóban.
+package let commentLimit = 3
+
 package func commentCollapsed(_ node: Idea) -> Bool {
-    node.hideText == true && commentLines(node.text).count > 1
+    commentRows(node).count > commentLimit
 }
 
-private func commentLines(_ text: String) -> [String] {
-    text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines)
-}
-
-/// A doboz alatt látható megjegyzés: sima szöveg, minden sora; összecsukva az első sor és alatta „…”.
+/// A doboz alatt látható megjegyzés: sima szöveg, legfeljebb 3 tördelt sora, ha több, alatta „…”.
 package func visibleComment(_ node: Idea) -> String {
-    let lines = commentLines(node.text)
-    guard node.hideText == true, lines.count > 1 else { return lines.joined(separator: "\n") }
-    return lines[0] + "\n…"
+    let rows = commentRows(node)
+    return (rows.count > commentLimit ? Array(rows.prefix(commentLimit)) + ["…"] : rows).joined(separator: "\n")
 }
 
 package func needsTextTooltip(_ node: Idea) -> Bool {
@@ -804,28 +826,21 @@ private func elevationShadow(_ node: Idea, geometry: String, graphics: VisualThe
     // Látványcsomag (liquid): minden kitöltött doboz alatt puha árnyék, a Kiemelés erősebb (editor.js liquidShadow).
     // Kép alatt csak a Kiemelés vet árnyékot.
     if graphics?.effects == "liquid" {
-        guard !node.isJunction, node.isImage ? node.elevated == true : [.solid, .translucent, .canvas].contains(node.resolvedBackgroundMode) else { return "" }
+        guard !node.isJunction, node.isImage ? node.elevated == true : node.resolvedBackgroundMode != .free else { return "" }
         let lift: Double = node.elevated == true ? 2 : 1
         return "<rect class=\"fx-shadow\" x=\"\(number(-node.width / 2 - 14 * lift))\" y=\"\(number(-node.height / 2 - 2))\" width=\"\(number(node.width + 28 * lift))\" height=\"\(number(node.height + 4 + 26 * lift))\" fill=\"url(#fx-shadow)\"\(node.elevated == true ? "" : " fill-opacity=\".6\"") pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
     // Szöveges képernyő (terminal): csak a Kiemelés alatt kemény, elmosás nélküli árnyék (editor.js terminalShadow).
     if graphics?.effects == "terminal" {
-        guard node.elevated == true, !node.isJunction, node.isImage || [.solid, .translucent, .canvas].contains(node.resolvedBackgroundMode) else { return "" }
+        guard node.elevated == true, !node.isJunction, node.isImage || node.resolvedBackgroundMode != .free else { return "" }
         return "<\(geometry) class=\"tui-shadow\" transform=\"translate(14 14)\" fill=\"#000\" pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
     guard node.elevated == true, node.isImage || node.resolvedBackgroundMode != .free else { return "" }
     // Szabadkézi doboz: az árnyék a rajz kitöltésének alakja (editor.js elevationShadow).
-    if sketchedBox(node, graphics), node.resolvedBackgroundMode != .empty, let sketch = boxSketch(node, graphics) {
+    if sketchedBox(node, graphics), let sketch = boxSketch(node, graphics) {
         return "<g class=\"node-shadow\" pointer-events=\"none\" aria-hidden=\"true\"><path d=\"\(sketch.fill)\" transform=\"translate(10 16)\" fill=\"#11172b\" fill-opacity=\".28\"/></g>"
     }
-    // Üres dobozon csak a keret vet árnyékot; kitöltött doboznál a kitöltés (nincs clipPath: gyorsabb mozgatás).
-    if !node.isImage && node.resolvedBackgroundMode == .empty {
-        return """
-            <g class="node-shadow" pointer-events="none" aria-hidden="true">
-              <\(geometry) transform="translate(12 28)" fill="none" stroke="#11172b" stroke-opacity=".44" stroke-width="1.6"/>
-            </g>
-            """
-    }
+    // A kitöltött doboz árnyéka a kitöltés alakja (nincs clipPath: gyorsabb mozgatás).
     return """
         <g class="node-shadow" pointer-events="none" aria-hidden="true">
           <\(geometry) transform="translate(12 28)" fill="#11172b" fill-opacity=".44"/>
@@ -923,16 +938,12 @@ package func blendedColor(_ top: String, over bottom: String, alpha: Double) -> 
 
 /// A doboz kitöltésének átlátszatlansága a téma szerint (boxSurface, sketchSurface; editor.js boxFillOpacity).
 package func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> Double {
-    let mode = node.resolvedBackgroundMode
-    if mode == .canvas { return 1 }
-    if sketchedBox(node, graphics) {
-        let tint = graphics?.frame?.fillOpacity ?? 0.18
-        return mode == .translucent ? tint / 2 : tint
-    }
-    if let opacity = graphics?.frame?.fillOpacity { return mode == .translucent ? opacity / 2 : opacity }
-    if graphics?.effects == "liquid" { return mode == .translucent ? 0.4 : 0.64 }
-    if graphics?.glass == true && mode == .solid { return 0.66 }
-    return mode == .translucent ? 0.75 : 1
+    if node.resolvedBackgroundMode == .canvas { return 1 }
+    if sketchedBox(node, graphics) { return graphics?.frame?.fillOpacity ?? 0.18 }
+    if let opacity = graphics?.frame?.fillOpacity { return opacity }
+    if graphics?.effects == "liquid" { return 0.64 }
+    if graphics?.glass == true { return 0.66 }
+    return 1
 }
 
 /// Olvasható szövegszín a doboz felületén (editor.js boxInk): ha a beállított szín kontrasztja a felülettel (a kitöltés
@@ -940,12 +951,19 @@ package func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> 
 /// és esti változata) közül a jobban olvasható. Csak a dobozon álló szövegre: sima doboz, előnézeti kép nélkül,
 /// kitöltött háttérrel. A konténerbe tett doboz alatt is a vászon színével számol. nil: nem kell változtatni.
 package func labelInk(_ node: Idea, background: String, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
-    guard node.type == "box", !node.fillsWithPreview, [.solid, .translucent, .canvas].contains(node.resolvedBackgroundMode) else { return nil }
-    let surface = node.resolvedBackgroundMode == .canvas ? background
+    guard node.type == "box", !node.fillsWithPreview else { return nil }
+    // Keret nélkül a szöveg közvetlenül a vásznon áll: a vászon színéhez olvasható.
+    let surface = [.canvas, .free].contains(node.resolvedBackgroundMode) ? background
         : blendedColor(node.fill, over: background, alpha: boxFillOpacity(node, graphics)) ?? node.fill
     guard let current = contrastRatio(node.textColor, surface), current < minimumTextContrast else { return nil }
     let best = candidates.compactMap { color in contrastRatio(color, surface).map { (color, $0) } }.max { $0.1 < $1.1 }
     return best.flatMap { $0.1 > current ? $0.0 : nil }
+}
+
+/// A vászon előtt álló szöveg színe (editor.js canvasInk): a jelöltek (a téma tintájának nappali és esti változata) közül
+/// a vászon színéhez jobban olvasható.
+package func canvasInk(background: String, candidates: [String]) -> String? {
+    candidates.compactMap { color in contrastRatio(color, background).map { (color, $0) } }.max { $0.1 < $1.1 }?.0
 }
 
 /// Cetli és füzetlap (editor.js paperSurface). A cetli színe a `fill`-ben érkezik (Worksheet.painted).
@@ -996,14 +1014,13 @@ private func paperSurface(_ node: Idea, kind: String, graphics: VisualTheme.Grap
 
 /// Szabadkézi doboz (editor.js sketchSurface): a szabályos alak a kattintható felület (láthatatlan), fölötte a rajz.
 private func sketchSurface(_ node: Idea, geometry: String, sketch: (fill: String, strokes: [String]), graphics: VisualTheme.Graphics?,
-                           stroke: String, empty: Bool, locked: Bool, interactive: Bool) -> String {
+                           stroke: String, locked: Bool, interactive: Bool) -> String {
     let quiet = " pointer-events=\"none\" aria-hidden=\"true\""
     let width = (graphics?.frame?.width ?? 1.6) + (locked ? 3 : 0), tint = graphics?.frame?.fillOpacity ?? 0.18
-    let mode = node.resolvedBackgroundMode
-    let opacity = mode == .canvas ? 1 : mode == .translucent ? tint / 2 : tint
-    let hit = "<\(geometry) class=\"node-surface\" fill=\"\(empty ? "none" : escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"\(locked ? " data-locked-outline=\"\"" : "")\((empty || node.surfaceBorder != nil) && interactive ? " pointer-events=\"fill\"" : "")/>"
-    let base = node.sketchBase.map { empty ? "" : "<path class=\"sketch-base\" d=\"\(sketch.fill)\" fill=\"\(escaped($0))\"\(quiet)/>" } ?? ""
-    let fill = base + (empty ? "" : "<path class=\"sketch-fill\" d=\"\(sketch.fill)\" fill=\"\(escaped(node.fill))\" fill-opacity=\"\(number(opacity))\"\(quiet)/>")
+    let opacity = node.resolvedBackgroundMode == .canvas ? 1 : tint
+    let hit = "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"\(locked ? " data-locked-outline=\"\"" : "")\(node.surfaceBorder != nil && interactive ? " pointer-events=\"fill\"" : "")/>"
+    let base = node.sketchBase.map { "<path class=\"sketch-base\" d=\"\(sketch.fill)\" fill=\"\(escaped($0))\"\(quiet)/>" } ?? ""
+    let fill = base + "<path class=\"sketch-fill\" d=\"\(sketch.fill)\" fill=\"\(escaped(node.fill))\" fill-opacity=\"\(number(opacity))\"\(quiet)/>"
     guard stroke != "none" else { return hit + fill }
     let strokes = sketch.strokes.enumerated().map { pass, d in
         "<path class=\"sketch-stroke\" d=\"\(d)\" fill=\"none\" stroke=\"\(stroke)\" stroke-width=\"\(number(pass > 0 ? width * 0.8 : width))\" stroke-opacity=\"\(pass > 0 ? ".72" : "1")\" stroke-linecap=\"round\" stroke-linejoin=\"round\"\(quiet)/>"
@@ -1066,45 +1083,43 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
         return interactive ? "<\(geometry) fill=\"none\" pointer-events=\"fill\"/>" : ""
     }
     if let kind = paperKind(node, graphics) { return paperSurface(node, kind: kind, graphics: graphics) }
-    let empty = mode == .empty
     // A kép mindig háttér nélkül, a saját átlátszóságával jelenik meg (a régi alfa- és háttérbeállítások nem hatnak).
     // Vászonszín módban (canvas) a kép alatt a munkalap háttérszíne áll (a szín a `fill`-ben érkezik, lásd renderWorksheetCanvas).
     if node.isImage { return canvasCopy(node, geometry: geometry) + (mode == .canvas ? "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" stroke=\"none\"/>" : "") }
     let image = node.isImage
     let locked = node.isBox && node.locked == true
     // Látványcsomag (liquid): áttetsző felület, fénylő perem és csillogás (editor.js shape).
-    let liquid = graphics?.effects == "liquid" && [.solid, .translucent].contains(mode)
+    let liquid = graphics?.effects == "liquid" && mode == .solid
     let glass = !liquid && graphics?.glass == true && mode == .solid && !image
     let fill = node.fill
     // A téma kerete (editor.js shape): vastagság, a doboz saját színe, a felület átlátszatlansága, fényudvar.
     let frame = graphics?.frame
     let themed = frame?.color == "fill"
     let frameWidth = frame?.width ?? 1.6
-    // Üres doboz keretének színe a doboz színe.
-    // Szövegfájl- és táblázatdoboz kerete kikapcsolható (frame: false), bármelyik háttérmód mellett.
-    // A téma kerete is elhagyható (graphics.frame.kind "none"): ilyenkor csak az üres doboz és a zárolt konténer kap körvonalat.
-    let frameless = node.type == "preview" || (node.isTextFile && node.frame == false) || (frame?.hidden == true && !empty && !locked)
-    let stroke = frameless ? "none" : empty ? escaped(node.fill) : image ? "none" : themed ? escaped(node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
+    // Szövegfájl- és táblázatdoboz kerete kikapcsolható (frame: false).
+    // A téma kerete is elhagyható (graphics.frame.kind "none"): ilyenkor csak a zárolt konténer kap körvonalat.
+    let frameless = node.type == "preview" || (node.isTextFile && node.frame == false) || (frame?.hidden == true && !locked)
+    let stroke = frameless ? "none" : image ? "none" : themed ? escaped(node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
     // Minden doboz kerete sima és egyforma vastag (a zárolt konténer jelzése kivétel).
     let width = locked ? frame?.width.map { number(max(6.4, $0 + 3)) } ?? "6.4" : frame?.width.map(number) ?? "1.6"
     // Számított érték (Swift-forrás, `computed`): szaggatott keret (editor.js boxShape).
     let dash = node.computed == true ? " stroke-dasharray=\"7 5\"" : ""
     let closed = locked ? " data-locked-outline=\"\"" : ""
-    let opacity = frame?.fillOpacity.flatMap { mode == .solid ? $0 : mode == .translucent ? $0 / 2 : nil }
-    let effect = opacity.map { " fill-opacity=\"\(number($0))\"" } ?? (glass ? " fill-opacity=\".66\"" : liquid ? " fill-opacity=\"\(mode == .translucent ? ".4" : ".64")\"" : mode == .translucent ? " fill-opacity=\".75\"" : "")
+    let opacity = frame?.fillOpacity.flatMap { mode == .solid ? $0 : nil }
+    let effect = opacity.map { " fill-opacity=\"\(number($0))\"" } ?? (glass ? " fill-opacity=\".66\"" : liquid ? " fill-opacity=\".64\"" : "")
     let halo = (frame?.halo).flatMap { $0 > 0 && stroke != "none" ? "<\(geometry) class=\"node-halo\" fill=\"none\" stroke=\"\(stroke)\" stroke-width=\"\(number(frameWidth * 3))\" stroke-opacity=\"\(number($0))\" stroke-linejoin=\"round\" pointer-events=\"none\" aria-hidden=\"true\"/>" : nil } ?? ""
     if sketchedBox(node, graphics), let sketch = boxSketch(node, graphics) {
-        return canvasCopy(node, geometry: geometry) + sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, empty: empty, locked: locked, interactive: interactive)
+        return canvasCopy(node, geometry: geometry) + sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, locked: locked, interactive: interactive)
     }
-    let pointer = (empty || node.surfaceBorder != nil) && interactive ? " pointer-events=\"fill\"" : ""
-    // Szöveges képernyő (terminal): a sima doboz kerete dupla vonal a szöveg színében (üres doboznál a doboz színében), a
+    let pointer = node.surfaceBorder != nil && interactive ? " pointer-events=\"fill\"" : ""
+    // Szöveges képernyő (terminal): a sima doboz kerete dupla vonal a szöveg színében, a
     // felületnek nincs körvonala, csak a zárolt konténernek (editor.js shape, terminalFrame).
     if graphics?.effects == "terminal", node.type == "box", node.file == nil, stroke != "none" {
-        let color = empty ? escaped(node.fill) : escaped(node.labelInk ?? node.textColor)
-        return canvasCopy(node, geometry: geometry) + "<\(geometry) class=\"node-surface\" fill=\"\(empty ? "none" : escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)\(pointer)/>"
+        let color = escaped(node.labelInk ?? node.textColor)
+        return canvasCopy(node, geometry: geometry) + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)\(pointer)/>"
             + "<path class=\"tui-frame\" d=\"\(terminalFrame(node, graphics))\" fill=\"none\" stroke=\"\(color)\" stroke-width=\"\(number(frameWidth))\"\(dash) pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
-    let surface = canvasCopy(node, geometry: geometry) + halo + "<\(geometry) class=\"node-surface\" fill=\"\(empty ? "none" : escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)\(pointer)/>"
+    let surface = canvasCopy(node, geometry: geometry) + halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)\(pointer)/>"
     if liquid { return surface + "<\(geometry) class=\"fx-sheen\" fill=\"url(#fx-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" }
     return surface + (glass ? "<\(geometry) fill=\"url(#glass-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" : "")
 }
@@ -1221,7 +1236,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     var local = node
     local.position = Point(x: 0, y: 0)
     let noteBelow = !hasNoteBelow ? "" : !interactive ? staticBelow(local, top: y, includeLink: false)
-        : "<foreignObject x=\"\(number(-x))\" y=\"\(number(y))\" width=\"\(number(width))\" height=\"4000\" pointer-events=\"none\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-below\" style=\"color:\(escaped(node.textColor))\"><footer class=\"node-comment plain-comment align-\(node.alignment.rawValue)\">\(escaped(visibleComment(node)))</footer></div></foreignObject>"
+        : "<foreignObject x=\"\(number(-x))\" y=\"\(number(y))\" width=\"\(number(width))\" height=\"4000\" pointer-events=\"none\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-below\" style=\"color:\(escaped(node.canvasInk ?? node.textColor))\"><footer class=\"node-comment plain-comment align-center\">\(escaped(visibleComment(node)))</footer></div></foreignObject>"
     let previewImage = preview.map { url in
         if node.fillsWithPreview {
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.
@@ -1471,18 +1486,18 @@ private func chartBox(_ node: Idea, source: Idea?, sourceText: String?, base: St
     }
     var content = ""
     if interactive, let source, let file = source.file, let settings = try? JSONEncoder().encode(node.chart ?? ChartSettings(kind: "bar")) {
-        let surface = [.free, .empty].contains(node.resolvedBackgroundMode) ? "" : node.fill
+        let surface = node.resolvedBackgroundMode == .free ? "" : node.fill
         content = "<div class=\"node-chart\" data-chart=\"\(escaped(String(decoding: settings, as: UTF8.self)))\" data-chart-type=\"\(escaped(source.type))\" data-chart-source=\"\(escaped(attachmentAddress(file, base: base)))\" data-chart-name=\"\(escaped(file.filename ?? file.asset))\" data-chart-surface=\"\(escaped(surface))\"><p class=\"muted\">…</p></div>"
     } else if interactive {
         content = "<div class=\"node-chart\"><p class=\"muted\">Nincs bekötött táblázat.</p></div>"
     }
     let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" :
-        "<div class=\"node-below\"><footer class=\"node-comment plain-comment align-\(node.alignment.rawValue)\">\(escaped(visibleComment(node)))</footer></div>"
+        "<div class=\"node-below\" style=\"color:\(escaped(node.canvasInk ?? node.textColor))\"><footer class=\"node-comment plain-comment align-center\">\(escaped(visibleComment(node)))</footer></div>"
     let geometry = boxGeometry(node, graphics: graphics)
     let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) + boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive)
     let height = node.height + (comment.isEmpty ? 0 : 4000)
     return """
-        <g transform="translate(\(number(node.position.x)) \(number(node.position.y)))">\(chrome)</g><foreignObject class="node-file-frame" x="\(number(node.position.x - node.width / 2))" y="\(number(node.position.y - node.height / 2))" width="\(number(node.width))" height="\(number(height))"><div xmlns="http://www.w3.org/1999/xhtml" class="node-file-stack" style="color:\(escaped(node.textColor))"><div data-file-ink="\(escaped(node.textColor))" style="height:\(number(node.height))px" class="node-file node-chart-box mode-\(node.resolvedBackgroundMode.rawValue)"><div class="node-body">\(content)</div></div>\(comment)</div></foreignObject>
+        <g transform="translate(\(number(node.position.x)) \(number(node.position.y)))">\(chrome)</g><foreignObject class="node-file-frame" x="\(number(node.position.x - node.width / 2))" y="\(number(node.position.y - node.height / 2))" width="\(number(node.width))" height="\(number(height))"><div xmlns="http://www.w3.org/1999/xhtml" class="node-file-stack" style="color:\(escaped(node.canvasInk ?? node.textColor))"><div data-file-ink="\(escaped(node.textColor))" style="height:\(number(node.height))px" class="node-file node-chart-box mode-\(node.resolvedBackgroundMode.rawValue)"><div class="node-body">\(content)</div></div>\(comment)</div></foreignObject>
         """
 }
 
@@ -1630,7 +1645,8 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
         }
         return exported ? "<a class=\"\(classes)\" href=\"\(download)\" aria-label=\"Letöltés · \(filename)\">\(packageIcon)\(label)</a>" : "<span class=\"\(classes)\">\(label)</span>"
     }
-    let header = file.showFilename != false ? "<header class=\"node-file-name\">\(downloadControl("<span>\(filename)</span>"))</header>" : ""
+    // A fájlnév mindig látszik (a `showFilename` régi kapcsoló, már nem számít).
+    let header = "<header class=\"node-file-name\">\(downloadControl("<span>\(filename)</span>"))</header>"
     let content: String
     switch node.root {
     case "image":
@@ -1657,7 +1673,7 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
         "<p class=\"node-link-caption\" data-link-kind=\"\(link.kind.rawValue)\">\(uiIcon(link.kind == .url ? "website" : "link"))<span>\(escaped(linkCaption(link)))</span></p>"
     } ?? ""
     let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" :
-        "<footer class=\"node-comment plain-comment align-\(node.alignment.rawValue)\">\(escaped(visibleComment(node)))</footer>"
+        "<footer class=\"node-comment plain-comment align-center\">\(escaped(visibleComment(node)))</footer>"
     let below = marker + comment
     let geometry = boxGeometry(node, graphics: graphics)
     let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) +
@@ -1689,7 +1705,7 @@ private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: 
                              publicMark: publicMark, graphics: graphics, darkPage: darkPage)
     }
     return """
-        \(translated)\(publicMark)<foreignObject class="node-file-frame" x="\(number(node.position.x - node.width / 2))" y="\(number(top))" width="\(number(node.width))" height="\(number(height))"><div xmlns="http://www.w3.org/1999/xhtml" class="node-file-stack" style="color:\(escaped(node.textColor))"><div class="node-above" style="height:30px">\(header)</div><div data-file-ink="\(escaped(node.paperInk ?? node.textColor))" style="height:\(number(node.height))px\(paperStyle)" class="node-file node-\(node.root)\(paper)\(node.isImage ? "" : " mode-" + node.resolvedBackgroundMode.rawValue)"><div class="node-body">\(content)</div></div>\(underneath)</div></foreignObject>\(framed)
+        \(translated)\(publicMark)<foreignObject class="node-file-frame" x="\(number(node.position.x - node.width / 2))" y="\(number(top))" width="\(number(node.width))" height="\(number(height))"><div xmlns="http://www.w3.org/1999/xhtml" class="node-file-stack" style="color:\(escaped(node.canvasInk ?? node.textColor))"><div class="node-above" style="height:30px">\(header)</div><div data-file-ink="\(escaped(node.paperInk ?? node.textColor))" style="height:\(number(node.height))px\(paperStyle)" class="node-file node-\(node.root)\(paper)\(node.isImage ? "" : " mode-" + node.resolvedBackgroundMode.rawValue)"><div class="node-body">\(content)</div></div>\(underneath)</div></foreignObject>\(framed)
         """
 }
 

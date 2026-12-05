@@ -46,9 +46,14 @@ import VaporTesting
     let svg = boardSVG(solid)
     #expect(!svg.contains("box-background-blur") && !svg.contains("feGaussianBlur"))
     #expect(svg.components(separatedBy: "node-surface").count == 2)
-    solid.nodes[0].backgroundMode = .empty
-    let outline = boardSVG(solid)
-    #expect(outline.contains(##"class="node-surface" fill="none" stroke="\##(solid.nodes[0].fill)""##))
+    // A régi "empty" és "translucent" mód kitöltöttként töltődik be; a Keret nélküli dobozból nem kerül felület a képbe.
+    for old in ["empty", "translucent"] {
+        nodes[0]["backgroundMode"] = old
+        legacy["nodes"] = nodes
+        #expect(try JSONDecoder().decode(Worksheet.self, from: JSONSerialization.data(withJSONObject: legacy)).nodes[0].backgroundMode == nil)
+    }
+    solid.nodes[0].backgroundMode = .free
+    #expect(!boardSVG(solid).contains("node-surface"))
     // Vászonszín: közönséges dobozon is a munkalap háttérszíne a felület.
     var tinted = Worksheet(title: "Vászonszín", nodes: [Idea(id: "box", text: "Doboz", position: position, backgroundMode: .canvas)])
     tinted.background = "#123456"
@@ -90,9 +95,6 @@ import VaporTesting
     try board.validate()
     #expect(board.nodes[0].frame == false)
     #expect(boardSVG(board).contains(#"class="node-surface" fill="\#(note.fill)" stroke="none""#))
-    board.nodes[0].backgroundMode = .translucent
-    let translucent = boardSVG(board)
-    #expect(translucent.contains(#"stroke="none" stroke-width="1.6" fill-opacity=".75""#))
     // Közönséges dobozra a kapcsoló nem hat.
     var box = Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0))
     box.frame = false
@@ -769,8 +771,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let text: (Idea) -> String? = { _ in "{\"name\": \"teszt\"}" }
     let viewer = boardSVG(sheet, noteBase: "/projekt/lap", fileText: text)
     #expect(viewer.components(separatedBy: "data-plug").count == 3 && !viewer.contains("id=\"arrow-adatvonal\""))
-    // A név a doboz fölött, a szöveg igazításával; a konténer neve után halvány {} jel.
-    #expect(viewer.contains(#"<text class="node-name" text-anchor="start""#) && viewer.contains(#"<tspan x="-84.000" y="-48.000">name</tspan>"#))
+    // A név a doboz fölött, mindig középre zárva (a szöveg igazításától függetlenül); a konténer neve után halvány {} jel.
+    #expect(viewer.contains(#"<text class="node-name" text-anchor="middle""#) && viewer.contains(#"<tspan x="0.000" y="-48.000">name</tspan>"#))
     #expect(viewer.contains(#"adat.json <tspan class="node-name-marker" opacity="0.5" font-weight="400">{}</tspan>"#))
     var plain = sheet
     plain.nodes[0].file = CanvasFile(asset: "file-1", filename: "adat.css")
@@ -926,8 +928,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     node.height = 200
     node.contentFit = true
     let svg = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
-    // 4 sor × 24 + 1 = 97 magas; 2 × 51 + 1 = 103 széles; (200 - 36) / 97 = 1,691 (a szélesség: 250 / 103 = 2,43).
-    #expect(svg.contains(#"<rect width="103" height="97"/>"#))
+    // 4 sor × 24 + 1 = 97 magas; 2 × 52 + 1 = 105 széles; (200 - 36) / 97 = 1,691 (a szélesség: 250 / 105 = 2,38).
+    #expect(svg.contains(#"<rect width="105" height="97"/>"#))
     #expect(svg.contains(#"scale(1.691)"#) && svg.contains(">körte</text>"))
     node.contentFit = nil
     let plain = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
@@ -991,4 +993,18 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     // A rajz teljesen fedi a képet: nincs átlátszósági réteg.
     #expect(data.range(of: Data("ALPH".utf8)) == nil)
     if chunk == "VP8X" { #expect(data[20] & 0x10 == 0) }
+}
+
+@Test func commentsShowThreeWrappedLinesThenAnEllipsis() {
+    // A megjegyzés a doboz szélességére tördelve legfeljebb 3 sort mutat, ha több van, a 4. sor „…” (geometry.js commentRows);
+    // az összecsukás (hideText) a megjegyzésre már nem hat, a név és a megjegyzés mindig középre zárt.
+    var idea = Idea(id: "c", type: "document", text: "egy\nkettő\nhárom", file: CanvasFile(asset: "a.zip"), hideText: true,
+                    position: Point(x: 0, y: 0), width: 120, alignment: .left)
+    #expect(visibleComment(idea) == "egy\nkettő\nhárom" && !commentCollapsed(idea))
+    idea.text = "egy kettő három négy öt hat hét nyolc kilenc tíz tizenegy tizenkettő tizenhárom tizennégy"
+    let rows = commentRows(idea)
+    #expect(rows.count > 3 && commentCollapsed(idea))
+    #expect(visibleComment(idea) == (rows.prefix(3) + ["…"]).joined(separator: "\n"))
+    let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [idea]), noteBase: "/lap")
+    #expect(svg.contains("plain-comment align-center") && !svg.contains("align-left"))
 }

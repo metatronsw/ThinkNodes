@@ -16,7 +16,7 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {nameLayout, textWidth} from "./geometry.js?v=40";
+import {nameLayout, textWidth} from "./geometry.js?v=41";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;
@@ -501,11 +501,11 @@ export function isNil(text, note, leaf = true) {
   const value = String(text ?? "").trim();
   return leaf && (value === "null" || / = nil$/.test(value) || value === "= nil" || (note === "var" && /\?$/.test(value) && !value.includes(" = ")));
 }
-// Az automatikus megjelenés: kitöltés (típusszín), alak (mindig lekerekített doboz), üres érték: csak keret (`empty`)
-// és dőlt szöveg.
+// Az automatikus megjelenés: kitöltés (típusszín), alak (mindig lekerekített doboz), üres érték: dőlt szöveg (a megszűnt
+// „üres” háttérmód helyett).
 function automaticLook(text, note, leaf, typeColors, shape) {
   const empty = isNil(text, note, leaf);
-  return {fill: automaticFill(text, leaf, typeColors, note), shape: shape ?? "rounded", backgroundMode: empty ? "empty" : undefined, italic: empty || undefined};
+  return {fill: automaticFill(text, leaf, typeColors, note), shape: shape ?? "rounded", italic: empty || undefined};
 }
 // A korábbi automatikus alak: a 2026-11-27-i köztes változat a számított tulajdonságot és a függvényt rombuszként
 // generálta; az ilyen rombusz automatikusnak számít (visszaáll dobozra), a kézzel állított alak marad.
@@ -520,7 +520,8 @@ function fieldsFor(item, typeColors) {
   const fields = {fontSize: before.fontSize ?? leafFontSize};
   if (before.fill === old.fill || before.fill == null) fields.fill = look.fill;
   if ((before.shape ?? "rounded") === old.shape) fields.shape = look.shape;
-  if (before.backgroundMode === old.backgroundMode) fields.backgroundMode = look.backgroundMode;
+  // A korábbi automatikus „üres” háttérmód megszűnt: kitöltött lesz.
+  if (before.backgroundMode === "empty") fields.backgroundMode = undefined;
   if (before.italic === old.italic) fields.italic = look.italic;
   return fields;
 }

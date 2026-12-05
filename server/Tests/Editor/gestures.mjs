@@ -110,6 +110,7 @@ function zoom() {
   const behavior = () => {};
   behavior.scaleExtent = () => behavior;
   behavior.constrain = () => behavior;
+  behavior.wheelDelta = delta => { zoomEvents.wheelDelta = delta; return behavior; };
   behavior.filter = filter => { zoomEvents.filter = filter; return behavior; };
   behavior.on = (key, fn) => { zoomEvents[key] = fn; return behavior; };
   behavior.transform = (_, transform) => { requestedZoom = transform; };
@@ -477,6 +478,15 @@ await step("Pásztázás és csípés", async () => {
   // 100 → 300 képpont: a 30 képpontos küszöb után ugrás nélkül indul ((300 − 30 − 6 tűrés) / 100).
   assert.equal(committedView()[2], 2.64, "pinching zooms beyond the threshold without a jump");
   assert.equal(zoomEvents.filter({...plainPress, type: "wheel"}), true);
+  // Egérgörgő: kattanásonként 10 százalékpont, kerek értékre (82 % → + 90 %, − 70 %); érintőpad folyamatos.
+  const wheelTo = (k, deltaY, extra = {}) => Math.round(k * 2 ** zoomEvents.wheelDelta.call({__zoom: {k}}, {deltaY, deltaMode: 0, wheelDeltaY: -deltaY * 1.2, ...extra}) * 1000) / 1000;
+  assert.equal(wheelTo(.82, -100), .9);
+  assert.equal(wheelTo(.82, 100), .7);
+  assert.equal(wheelTo(1, -100), 1.1);
+  assert.equal(wheelTo(1, 100), .9);
+  assert.equal(wheelTo(.1, 100), .09);
+  assert.equal(wheelTo(.09, -100), .1);
+  assert.ok(Math.abs(wheelTo(1, 3.5, {wheelDeltaY: -4}) - 2 ** -.007) < .001, "trackpad scrolling stays continuous");
   listeners.keydown({key: " ", code: "Space", preventDefault() {}});
   await tick();
   assert.equal(canvas().props["data-drag-cursor"], undefined, "Space no longer switches to panning");
@@ -1104,23 +1114,21 @@ await step("Szín, animáció, háttér", async () => {
   assert.equal(model("outside").animation, "hop");
   await press("Nincs animáció");
   assert.equal(prop("data-box-animation", "hop", graphic("outside")), undefined);
-  assert.equal((await findTool("Free")).props["aria-pressed"], false);
-  await press("Free"); await save();
+  assert.equal((await findTool("Keret nélkül")).props["aria-pressed"], false);
+  // Egyetlen háttérkapcsoló: Keret nélkül (a régi Üres és Áttetsző mód megszűnt).
+  assert.equal(button("Üres"), undefined);
+  assert.equal(button("Áttetsző"), undefined);
+  await press("Keret nélkül"); await save();
   assert.equal(model("outside").backgroundMode, "free");
   assert.equal(prop("aria-label", "Háttér színválasztó").props.disabled, false);
   assert.ok(prop("class", "palette-tile transparent-swatch", prop("aria-label", "Háttér színválasztó")));
   assert.equal(prop("pointer-events", "fill", graphic("outside")).props.stroke, "none");
   assert.equal(prop("pointer-events", "fill", graphic("outside")).props.fill, "none");
   assert.equal(find(n => n.tag === "clipPath", graphic("outside")), undefined);
-  await press("Üres"); await save();
-  assert.equal(model("outside").backgroundMode, "empty");
-  assert.equal((await findTool("Free")).props["aria-pressed"], false);
-  const emptySurface = prop("class", "node-surface", graphic("outside"));
-  assert.equal(emptySurface.props.fill, "none");
-  assert.notEqual(emptySurface.props.stroke, "none");
-  // A vászonszín (a munkalap háttérszíne, rács nélkül) a paletta 0. színe, minden dobozon választható.
-  await press("Üres"); await save();
+  await press("Keret nélkül"); await save();
   assert.equal(model("outside").backgroundMode, undefined);
+  assert.equal((await findTool("Keret nélkül")).props["aria-pressed"], false);
+  // A vászonszín (a munkalap háttérszíne, rács nélkül) a paletta 0. színe, minden dobozon választható.
   const backgroundPicker = () => prop("aria-label", "Háttér színválasztó");
   const ownFill = model("outside").fill;
   if (!backgroundPicker().props["aria-expanded"]) backgroundPicker().props.onClick();
@@ -1132,8 +1140,9 @@ await step("Szín, animáció, háttér", async () => {
   assert.equal(model("outside").backgroundMode, undefined);
   const canvasSurface = prop("class", "node-surface", graphic("outside"));
   assert.notEqual(canvasSurface.props.fill, "none");
-  assert.equal(canvasSurface.props["fill-opacity"], undefined);
-  assert.equal(canvasSurface.props.filter, undefined);
+  // A hamis DOM a frissítéskor eltávolított tulajdonságot null-ként tartja: nincs átlátszóság és szűrő.
+  assert.ok(canvasSurface.props["fill-opacity"] == null);
+  assert.ok(canvasSurface.props.filter == null);
   // Közvetlen szín a #hex mezőből (a rövid alak is); témaváltáskor is ez marad.
   const hexField = () => prop("class", "color-hex", swatches());
   hexField().props.onChange({target: {value: "#1A2"}}); await save();
@@ -1148,10 +1157,13 @@ await step("Szín, animáció, háttér", async () => {
   } else hexField().props.onChange({target: {value: ownFill}});
   await save();
   assert.equal(model("outside").fill, ownFill);
-  await press("Free"); await save();
+  // Egyetlen háttérkapcsoló: Keret nélkül (a régi Üres és Áttetsző mód megszűnt).
+  assert.equal(button("Üres"), undefined);
+  assert.equal(button("Áttetsző"), undefined);
+  await press("Keret nélkül"); await save();
   assert.equal(model("outside").backgroundMode, "free");
   assert.equal(prop("class", "node-surface", graphic("outside")), undefined);
-  await press("Free");
+  await press("Keret nélkül");
   assert.ok(prop("fill", "#29a383", graphic("outside")));
   assert.equal(find(n => n.tag === "clipPath", graphic("outside")), undefined);
 });
@@ -1166,16 +1178,21 @@ await step("Szövegbeállítások", async () => {
   if (!panel()) await properties("outside");
   await openField("Betűméret");
   const titleSize = () => fieldInput("Betűméret");
-  assert.equal(titleSize().props.min, 1);
+  assert.equal(titleSize().props.min, 10);
   assert.equal(titleSize().props.max, 10000);
   const oversizedTitle = {value: "10001"};
   titleSize().props.onInput({target: oversizedTitle}); await tick(); await save();
   assert.equal(oversizedTitle.value, "10000");
   assert.equal(model("outside").fontSize, 10000);
-  const undersizedTitle = {value: "0"};
-  titleSize().props.onInput({target: undersizedTitle}); await tick(); await save();
-  assert.equal(undersizedTitle.value, "1");
-  assert.equal(model("outside").fontSize, 1);
+  // A legkisebb (10) alatti szám gépelés közben nem íródik át („1” → még írható „12”), a mező elhagyásakor 10 lesz.
+  const typingTitle = {value: "1"};
+  titleSize().props.onInput({target: typingTitle}); await tick(); await save();
+  assert.equal(typingTitle.value, "1");
+  assert.equal(model("outside").fontSize, 10000);
+  const undersizedTitle = {value: "4"};
+  titleSize().props.onChange({target: undersizedTitle}); await tick(); await save();
+  assert.equal(undersizedTitle.value, "10");
+  assert.equal(model("outside").fontSize, 10);
   edit(titleSize(), "16"); await tick();
   const justifyButton = () => button("Sorkizárás");
   assert.equal(text(justifyButton()), "");
@@ -1444,16 +1461,14 @@ await step("Fájlfeltöltés", async () => {
   const archiveDownload = () => prop("aria-label", "Letöltés · anyag.zip", graphic(archiveNode.id));
   assert.equal(text(archiveDownload()), "anyag.zip");
   await properties(archiveNode.id);
-  assert.ok(button("Fájlnév szerkesztése") && button("Megjegyzés szerkesztése") && button("Háttér mód"));
-  await press("Fájlnév elrejtése"); await save();
-  assert.equal(text(archiveDownload()), "Letöltés", "the document keeps its download button");
-  await press("Fájlnév megjelenítése"); await save();
-  assert.equal(text(archiveDownload()), "anyag.zip");
-  assert.equal((await findTool("Free")).props["aria-pressed"], false);
-  await press("Free"); await save();
+  assert.ok(button("Fájlnév szerkesztése") && button("Megjegyzés szerkesztése") && button("Keret nélkül"));
+  // A fájlnév mindig látszik: nincs elrejtő gomb, és a megjegyzéshez sincs elrejtés / igazítás / NAGYBETŰS gomb.
+  assert.ok(!button("Fájlnév elrejtése") && !button("Text elrejtése") && !button("Balra") && !button("NAGYBETŰS"));
+  assert.equal((await findTool("Keret nélkül")).props["aria-pressed"], false);
+  await press("Keret nélkül"); await save();
   assert.equal(prop("class", "node-surface", graphic(archiveNode.id)), undefined);
   assert.ok(prop("aria-label", "Letöltés · anyag.zip", graphic(archiveNode.id)));
-  await press("Free");
+  await press("Keret nélkül");
   // Fájlnév: a doboz fölötti feliratban, helyben (a kiterjesztés nélkül); a mező elhagyása nevez át.
   await press("Fájlnév szerkesztése");
   const archiveName = prop("aria-label", "Fájlnév", graphic(archiveNode.id));
@@ -1497,7 +1512,7 @@ await step("Fájlfeltöltés", async () => {
   const imageSurface = () => prop("class", "node-surface", graphic(animatedNode.id));
   await properties(animatedNode.id);
   assert.ok(button("Kiemelés") && button("Link hozzáadása"));
-  for (const mode of ["Free", "Üres", "Áttetsző"]) assert.equal(await findTool(mode), undefined, "an image has no background mode: " + mode);
+  for (const mode of ["Keret nélkül", "Üres", "Áttetsző"]) assert.equal(await findTool(mode), undefined, "an image has no background mode: " + mode);
   assert.equal(prop("aria-label", "Kép háttérszíne színválasztó", panel()), undefined);
   assert.equal(imageSurface(), undefined);
   delete globalThis.Image;

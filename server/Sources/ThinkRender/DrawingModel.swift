@@ -237,7 +237,9 @@ package enum BoxAnimation: String, Codable, Sendable {
 package enum BoxBackgroundMode: String, Codable, Sendable {
     /// canvas: a háttér a munkalap háttérszíne, a vászon rácsa nélkül. Tárolva nem fordul elő (betöltéskor 0. színű
     /// kitöltés lesz belőle); a rajzolás jelzi vele a 0. színű, kitöltött dobozt (Worksheet.painted).
-    case solid, free, empty, translucent, canvas
+    /// A megszűnt `empty` (üres) és `translucent` (áttetsző) mód betöltéskor ismeretlen érték: kitöltött lesz belőle.
+    /// `free`: Keret nélkül – se háttér, se keret, a szöveg szabadon a vásznon (a Kiemelés nem vet árnyékot).
+    case solid, free, canvas
 }
 
 /// A grafikon (`chart` típusú objektum) beállítása (Public/chart.js). Az adat a vonallal bekötött táblázatból jön.
@@ -354,6 +356,9 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A doboz szövegének olvasható színe, ha a beállított szín a felületen nem elég kontrasztos; nem tárolt mező,
     /// a `Worksheet.painted` tölti ki (Rendering.swift labelInk).
     package var labelInk: String? = nil
+    /// A vászon előtt álló szöveg (a doboz neve, a fájlnév, a megjegyzés, a link felirata) olvasható színe: világos
+    /// vásznon sötét, sötéten világos; nem tárolt mező, a `Worksheet.painted` tölti ki (Rendering.swift canvasInk).
+    package var canvasInk: String? = nil
     /// Kiemelt szabadkézi doboz alapszíne (a tábla színe); nem tárolt mező, a renderWorksheetCanvas tölti ki.
     package var sketchBase: String? = nil
     /// Vászonszínű felület textúrás vásznon: a keret színe a vászonszínből (a kitöltés ilyenkor mintára mutat);

@@ -1299,6 +1299,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .node-comment > :last-child, .node-comment .formatted-text > :last-child { margin-bottom: 0; }
 /* A megjegyzés sima szöveg (nem markdown): a sortörések megmaradnak, a többszörös szóköz egy. */
 .plain-comment { white-space: pre-line; }
+/* A megjegyzés sorai (editor.js renderComment, geometry.js commentRows): soronként egy blokk, tovább nem törik. */
+.comment-row { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 /* Megjegyzés írása a helyén (editor.js renderComment): maga a doboz alatti megjegyzés szerkeszthető, háttér és keret
    nélkül, egy rétegben; üresen is egy sor magas, hogy a kurzor látsszon. */
 .node-comment.comment-edit { white-space: pre-wrap; min-height: 1.35em; outline: 0; cursor: text; caret-color: currentColor; pointer-events: auto; background: none; }
@@ -1336,6 +1338,14 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Markdown forrásnézete: egyenközű, egyforma betű, csak a szín jelöl (Public/highlight/markdown.js). */
 .md-source, .is-uppercase .node-plain.md-source { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; font-weight: 400; text-transform: none; }
 .md-source .hl-c { font-style: normal; }
+/* Markdown-fájl szerkesztése a formázott nézet (.formatted-text.md-github) betűjével és méretével: a sima szöveg nem
+   mozdul szerkesztésbe lépve, a címsor sora a nézet címsorméretén (editor.js styledMarkdownHTML), a kódblokk egyenközű. */
+.node-plain.md-styled { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 1em; line-height: 1.5; }
+.md-styled .md-h { font-weight: 600; line-height: 1.25; }
+.md-styled .md-h1 { font-size: 2em; } .md-styled .md-h2 { font-size: 1.5em; } .md-styled .md-h3 { font-size: 1.25em; }
+.md-styled .md-h4 { font-size: 1em; } .md-styled .md-h5 { font-size: .875em; } .md-styled .md-h6 { font-size: .85em; }
+.md-styled .md-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85em; }
+.md-styled .hl-c { font-style: normal; }
 .md-source [class^="hl-"] { fill: currentColor; }
 /* Táblázat és CSV: a jobb oldalon nincs a görgetősávnak fenntartott sáv (a tartalomhoz igazított dobozban fölösleges
    üres hely volt); a görgetősáv, ha kell, a tartalom fölött jelenik meg. */
@@ -1566,7 +1576,7 @@ svg text { text-rendering: geometricPrecision; }
 .canvas-tooltip { transition: opacity .25s ease; }
 @media (prefers-reduced-motion: reduce) { .canvas-tooltip { transition: none; } }
 /* NAGYBETŰS Text (HTML-ben: doboz alatti Text, szövegfájl, buboréksúgó); a vásznon a tördelés előtt alakul. */
-.is-uppercase :is(.node-comment, .node-note, .node-plain, .formatted-text), .canvas-tooltip .is-uppercase, .canvas-tooltip.is-uppercase { text-transform: uppercase; }
+.is-uppercase :is(.node-note, .node-plain, .formatted-text), .canvas-tooltip .is-uppercase, .canvas-tooltip.is-uppercase { text-transform: uppercase; }
 /* Nagyítás értéke a vászon alján, középen (csak nagyítás közben). */
 .canvas-area > .zoom-level { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2; min-width: 74px; padding: 3px 10px; border-radius: 5px; background: #fffffff0; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; color: var(--ink); pointer-events: none; }
 
@@ -1862,6 +1872,9 @@ svg text { text-rendering: geometricPrecision; }
 .md-github img { max-width: 100%; }
 .md-github .footnotes { font-size: 12px; color: color-mix(in srgb, currentColor 70%, transparent); border-top: 1px solid var(--md-line-color); }
 .paper-notebook .md-github { font-size: 1em; }
+/* A .md fájldoboz formázott nézete a doboz beállított betűméretével (.node-note font-size; StaticBoxes.swift
+   githubMarkdownSVG `base`), mint szerkesztéskor (.md-styled). */
+.node-note > .md-github { font-size: 1em; }
 /* Markdown forrásszerkesztő HTML-oldalon (Public/source-editor.js, a Log szövegmezői): szövegmezőnek látszik, egy rétegben. */
 .source-editor { position: relative; display: block; box-sizing: border-box; width: 100%; max-height: 60vh; margin: 0; padding: 8px 9px; overflow: auto;
   font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: #fff;

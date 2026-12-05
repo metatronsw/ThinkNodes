@@ -53,15 +53,6 @@
     "animation-hop"
    ]
   },
-  "background": {
-   "label": "Háttér mód",
-   "open": "row",
-   "items": [
-    "background-free",
-    "background-empty",
-    "background-translucent"
-   ]
-  },
   "lineSize": {
    "label": "Vonalméret",
    "open": "row",
@@ -135,7 +126,7 @@
      "shape",
      "animation",
      "fill",
-     "background",
+     "background-free",
      "elevation",
      "lock",
      "text-flow"
@@ -180,11 +171,7 @@
   "web": {
    "rows": [
     [
-     "edit-comment",
-     "text-left",
-     "text-center",
-     "text-right",
-     "uppercase"
+     "edit-comment"
     ],
     [
      "web-reload",
@@ -261,9 +248,7 @@
    "before": [
     [
      "edit-name",
-     "hide-name",
-     "edit-comment",
-     "hide-comment"
+     "edit-comment"
     ]
    ],
    "after": [
@@ -323,11 +308,9 @@
   "edit-name": "Név szerkesztése a vásznon: doboz szövege, fájlnév (a doboz fölötti felirat), vonal és csomópont címkéje",
   "edit-comment": "Megjegyzés szerkesztése a vásznon (fájldoboz, előnézetes doboz, grafikon)",
   "text-left, text-center, text-right": "Megjegyzés igazítása: balra, középre, jobbra (a .web dobozon a Megjegyzés szerkesztése mellett)",
-  "hide-name, hide-comment": "Fájlnév, illetve megjegyzés elrejtése / megjelenítése (ahol a panelen is van ilyen)",
   "lineSize-<1|2|3>": "Vonalméret (vékony, közepes, vastag; a vastagság a téma szorzóitól függ: themes/*.json graphics.lineScale)",
   "arrange-<left|center|right|top|middle|bottom>": "Csoportos kijelölés: dobozok igazítása oszlopba (bal / közép / jobb) vagy sorba (felső / közép / alsó); csak több kijelölt doboznál",
   "distribute-<x|y>": "Csoportos kijelölés: egyenlő elosztás vízszintesen / függőlegesen a két legszélső doboz között; legalább három doboznál",
-  "background-<free|empty|translucent>": "Háttér mód",
   "content-fit": "Táblázat és CSV: a tartalom a dobozhoz igazítva (arányos nagyítás, torzítás nélkül)",
   "font-size": "Betűméret (mezőgomb: a gombon az érték, kattintásra számmező)",
   "frame-width": "Kép: keret vastagsága (mezőgomb)",
@@ -341,6 +324,7 @@
   "tags, log-link": "Címkék (#címke, a Logból is kereshető), Log-hivatkozás másolása (@/lap#doboz)",
   "structure-list, structure-save": "Struktúra: konténer tömb ([]) / objektum ({}); konténerből .json fájl (kétirányú kapcsolattal)",
   "structure-collapse": "Struktúra: konténer összecsukása / kibontása (csak a név és az összegzés látszik)",
-  "web-update": ".web doboz: Weboldal frissítése – ZIP vagy mappa: teljes csere (a régi a lomtárba), fájlok: összefésülés (azonos nevű cseréje, új felvétele); kezelési joggal"
+  "web-update": ".web doboz: Weboldal frissítése – ZIP vagy mappa: teljes csere (a régi a lomtárba), fájlok: összefésülés (azonos nevű cseréje, új felvétele); kezelési joggal",
+  "background-free": "Keret nélkül (háttér és keret nélkül, a szöveg szabadon a vásznon)"
  }
 }

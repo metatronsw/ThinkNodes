@@ -553,8 +553,17 @@ const boldFactor = 1.07;
 export function isMonospaceFont(family) {
   return /mono|menlo|courier|consolas/i.test(String(family ?? "").split(",")[0]);
 }
+// Kis betű ráhagyása: a rendszerbetű (SF) kis méreten arányosan szélesebb (méretfüggő betűköz; Chrome-ban mérve
+// 16 → 10 px között kb. 6,5%), a becslés pedig méretfüggetlen – 16 px alatt méretpontonként 1,1% ráhagyás, különben a
+// kisebb betűméretre váltott, addig tördelt szöveg egy sorba kerülne és kilógna a dobozból. Rendering.swift
+// smallTextScale párja; az egyenközű betűre nem vonatkozik.
+const smallTextScale = size => 1 + Math.max(0, 16 - size) * 0.011;
 function letterMeasure(size, bold, monospace) {
-  return (letter, format) => letterWidth(letter, monospace || !!format?.code) * size * (bold || format?.bold ? boldFactor : 1);
+  const scale = size * smallTextScale(size);
+  return (letter, format) => {
+    const mono = monospace || !!format?.code;
+    return letterWidth(letter, mono) * (mono ? size : scale) * (bold || format?.bold ? boldFactor : 1);
+  };
 }
 function textWidth(value, size, {bold = false, monospace = false} = {}) {
   const measure = letterMeasure(size, bold, monospace);
@@ -852,16 +861,19 @@ export function labelLayout(node, blocks = [], obstacles = []) {
 // - minden karakter megmarad (a sor végi szóköz és a sortörés az előző sorhoz tartozik), így a sorok a forrás
 //   [from, to) szakaszai, és összefűzve a teljes szöveget adják;
 // - nincs csonkítás: a dobozból kilógó sorok is megvannak (szerkesztéskor a szöveg görgethető);
-// - a markdown jelölés nyersen látszik, minden sor az alapméretben.
-// Eredmény: {size, labelWidth, labelHeight, top, rows: [{from, to, x, width, gap}]}; `top`: az első sor távolsága a
-// címketerület tetejétől, `x` / `width`: a sor helye a címketerületen belül, `gap`: a sor fölötti térköz.
-// `source`: forrásnézet (markdown-színezéssel szerkesztett doboz): egyenközű betű, a
-// tárolt betűk (nagybetűsítés nélkül).
+// - a markdown jelölés nyersen látszik; a betű a megjelenítésé (a doboz betűtípusa, alapmérete), a címsor (`#`) sora a
+//   megjelenítés címsorméretén, félkövéren (headingScale), a kerítéses kódblokk sora egyenközű betűvel.
+// Eredmény: {size, labelWidth, labelHeight, top, rows: [{from, to, x, width, gap, size, weight, code}]}; `top`: az első
+// sor távolsága a címketerület tetejétől, `x` / `width`: a sor helye a címketerületen belül, `gap`: a sor fölötti térköz,
+// `size` / `weight` / `code`: a sor betűje.
+// `source`: forrásnézet (a „Markdown forrásnézetben” beállítás; Rendering.swift sourceLabelLines párja): egyenközű,
+// egyforma méretű betű, a tárolt betűk (nagybetűsítés nélkül).
 export function editLabelLayout(node, text = "", obstacles = [], {source = false} = {}) {
   const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
   const labelWidth = Math.max(12, node.width * widthRatio - 16);
   const labelHeight = Math.max(0, node.height * heightRatio - 12);
   const fonts = currentGraphics().fonts ?? defaultFonts;
+  const rawSource = source;
   const monospace = source || isMonospaceFont(fonts[Math.min(Math.max((node.font ?? 1) - 1, 0), fonts.length - 1)]);
   const flow = obstacles.length > 0;
   const margin = 8, sideMargin = 18;
@@ -871,17 +883,22 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
   }));
   const upper = letter => node.uppercase && !source ? letter.toLocaleUpperCase("hu") : letter;
 
-  function makeRows(size, start = 0) {
-    const measure = letterMeasure(size, false, monospace), step = size * 1.25, space = measure(" ");
-    const letterSize = letter => { let total = 0; for (const part of upper(letter)) total += measure(part); return total; };
+  function makeRows(base, start = 0) {
     const rows = [];
-    let cursor = start, fits = true, from = 0;
+    let cursor = start, fits = true, from = 0, fence = false;
     for (const source of text.split("\n")) {
       const end = from + source.length, last = end >= text.length;
       const next = last ? end : end + 1;   // a sortörés a bekezdés utolsó sorához tartozik
+      // A sor betűje: címsor (1–6 `#` és szóköz) nagyobb és félkövér, a kerítéses kódblokk egyenközű (labelLayout).
+      const fenceLine = !source.match(/^ {0,3}(```|~~~)/) ? false : (fence = !fence, true);
+      const code = !rawSource && (fence || fenceLine), level = rawSource || code ? 0 : source.match(/^ {0,3}(#{1,6})(?=[ \t]|$)/)?.[1].length ?? 0;
+      const size = level ? (node.fitText ? base * headingScale(level) : Math.round(base * headingScale(level))) : base;
+      const weight = level ? 700 : 400;
+      const measure = letterMeasure(size, weight >= 700, monospace || code), step = size * 1.25, space = measure(" ");
+      const letterSize = letter => { let total = 0; for (const part of upper(letter)) total += measure(part); return total; };
       if (!source.trim()) {
         // Üres sor: helyet foglal, de nem kerül ki semmit (labelLayout: a blokk előtti üres sorok).
-        rows.push({from, to: next, x: 0, width: labelWidth, gap: 0, used: 0});
+        rows.push({from, to: next, x: 0, width: labelWidth, gap: 0, used: 0, size, weight, code, step});
         cursor += step;
         from = next;
         continue;
@@ -895,7 +912,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
       const endRow = to => {
         const width = place();
         if (used > width) fits = false;
-        rows.push({from: row, to, x: slot?.x ?? 0, width, gap: slot?.skip ?? 0, used});
+        rows.push({from: row, to, x: slot?.x ?? 0, width, gap: slot?.skip ?? 0, used, size, weight, code, step});
         if (!flow) cursor += step;
         row = to; used = 0; slot = null;
       };
@@ -930,7 +947,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
       endRow(next);
       from = next;
     }
-    return {rows, fits, height: rows.reduce((sum, line) => sum + step + line.gap, 0)};
+    return {rows, fits, height: rows.reduce((sum, line) => sum + line.step + line.gap, 0)};
   }
 
   let size = node.fitText ? 1 : Math.round(node.fontSize ?? 16), made;
@@ -959,7 +976,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
     }
   }
   return {size, labelWidth, labelHeight, top: flow ? flowStart : Math.max(0, (labelHeight - made.height) * rank),
-    rows: made.rows.map(({from, to, x, width, gap}) => ({from, to, x, width, gap}))};
+    rows: made.rows.map(({from, to, x, width, gap, size, weight, code}) => ({from, to, x, width, gap, size, weight, code}))};
 }
 
 // Markdown forrásnézet a vásznon (Rendering.swift sourceLabelLines párja, egyezésüket a
@@ -1007,11 +1024,26 @@ export function linkCaption(link) {
 
 export {textWidth, wrapRuns};
 
-// Megjegyzés (fájldoboz, előnézetes doboz) a doboz alatt: sima szöveg, minden sora (Rendering.swift visibleComment).
-const commentLines = text => (text ?? "").trim().split(/\r?\n/);
-// Összecsukott, többsoros megjegyzés: a teljes szöveg buboréksúgóban.
-export const commentCollapsed = node => !!node.hideText && commentLines(node.text).length > 1;
+// Megjegyzés (fájl-, előnézetes, grafikon- és .web doboz) a doboz alatt: sima szöveg, a doboz szélességére tördelve
+// (13 képpontos betű, a közös betűszélességekkel; Rendering.swift commentRows). Az első 3 sor látszik; ha több, a 4. sor
+// „…”, és a teljes szöveg buboréksúgóban jelenik meg.
+export const commentLimit = 3;
+export function commentRows(node) {
+  const limit = Math.max(10, node.width ?? 176), rows = [];
+  for (const source of (node.text ?? "").replace(/\r\n?/g, "\n").trim().split("\n")) {
+    let line = "";
+    for (const word of source.split(" ").filter(Boolean)) {
+      const candidate = line ? line + " " + word : word;
+      if (!line || textWidth(candidate, 13) <= limit) line = candidate;
+      else { rows.push(line); line = word; }
+    }
+    rows.push(line);
+  }
+  return rows;
+}
+export const commentCollapsed = node => commentRows(node).length > commentLimit;
+// A látható sorok (legfeljebb 3, utána „…”).
 export function visibleComment(node) {
-  const lines = commentLines(node.text);
-  return node.hideText && lines.length > 1 ? lines[0] + "\n…" : lines.join("\n");
+  const rows = commentRows(node);
+  return rows.length > commentLimit ? [...rows.slice(0, commentLimit), "…"] : rows;
 }

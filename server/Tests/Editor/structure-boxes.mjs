@@ -380,8 +380,8 @@ assert.ok(result.edges.some(edge => edge.source === nev.id && edge.target === in
 assert.ok(result.edges.some(edge => edge.source === inUser("lakcim").id && edge.target === byName(nodes, "Cim").id), "tulajdonság → struct");
 assert.ok(result.edges.every(edge => edge.id === structureEdgeId(container.id, edge.source, edge.target)));
 assert.throws(() => boxesSource(nodes, container.id, {format: "swift"}), StructureError);
-// Üres érték (nil): alapérték nélküli opcionális var és `= nil`: csak keret, dőlt.
-assert.deepEqual([inUser("lakcim").backgroundMode, inUser("lakcim").italic], ["empty", true]);
+// Üres érték (nil): alapérték nélküli opcionális var és `= nil`: dőlt (kitöltött doboz).
+assert.deepEqual([inUser("lakcim").backgroundMode, inUser("lakcim").italic], [undefined, true]);
 assert.deepEqual([inUser("kor").backgroundMode, inUser("kor").italic], [undefined, undefined]);
 // Újragenerálás változott forrásból: a megmaradó tulajdonság azonosítója marad, a megszűnt függőség vonala eltűnik;
 // a kézzel állított alak marad.
@@ -392,14 +392,14 @@ const after = apply(second, nodes[0], nodes.slice(1));
 assert.equal(second.nodes.find(node => node.fields.name === "teljesNev").id, teljes.id);
 assert.ok(!second.edges.some(edge => edge.source === inUser("vezeteknev").id && edge.target === teljes.id));
 const korAfter = after.find(node => node.id === inUser("kor").id);
-assert.deepEqual([korAfter.shape, korAfter.backgroundMode, korAfter.italic, korAfter.text], ["ellipse", "empty", true, "Int? = nil"]);
+assert.deepEqual([korAfter.shape, korAfter.backgroundMode, korAfter.italic, korAfter.text], ["ellipse", undefined, true, "Int? = nil"]);
 assert.deepEqual(second.removed, []);
-// JSON null: csak keret, dőlt; a null-ból szöveg lesz: vissza.
+// JSON null: dőlt; a null-ból szöveg lesz: vissza.
 {
   const first = apply(generateBoxes('{"a": null, "b": 1}', container), container);
-  assert.deepEqual([byName(first, "a").backgroundMode, byName(first, "a").italic, byName(first, "b").backgroundMode], ["empty", true, undefined]);
+  assert.deepEqual([byName(first, "a").backgroundMode, byName(first, "a").italic, byName(first, "b").backgroundMode], [undefined, true, undefined]);
   const next = apply(generateBoxes('{"a": "szöveg", "b": null}', first[0], {previous: first.slice(1)}), first[0], first.slice(1));
-  assert.deepEqual([byName(next, "a").backgroundMode, byName(next, "a").italic, byName(next, "b").backgroundMode], [undefined, undefined, "empty"]);
+  assert.deepEqual([byName(next, "a").backgroundMode, byName(next, "a").italic, byName(next, "b").backgroundMode], [undefined, undefined, undefined]);
 }
 
 passed("structure-boxes: rendben");

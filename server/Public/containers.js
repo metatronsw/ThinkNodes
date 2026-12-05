@@ -1,4 +1,4 @@
-import {displayShape, polygonVertices} from "./geometry.js?v=40";
+import {displayShape, polygonVertices} from "./geometry.js?v=41";
 
 // Positions stay in worksheet coordinates when a node changes parent.
 export function ancestors(node, byID) {
@@ -70,8 +70,11 @@ export function overlapFraction(node, container) {
 // A kiemelt rétegben csak a méret számít (a kisebb takarja a nagyobbat).
 // `lifted`: az éppen húzott dobozok (a tartalmukkal): húzás közben minden nem kiemelt doboz fölé kerülnek, különben a
 // másik konténerbe áthúzott dobozt a később rajzolt konténer eltakarná, amíg el nem engedik (addig a régi konténeré).
-export function layerOrder(nodes, elevated, containers, lifted) {
-  const bySize = (a, b) => b.width*b.height - a.width*a.height;
+// `frozen`: azonosító → terület; a dobozon szerkesztett szöveg dobozát a szerkesztés kezdetekori méretével rendezi, így
+// az írás közben növő doboz nem kerül át a DOM-ban más helyre (az áthelyezett elem elvesztené a fókuszt).
+export function layerOrder(nodes, elevated, containers, lifted, frozen = null) {
+  const area = node => frozen?.get(node.id) ?? node.width*node.height;
+  const bySize = (a, b) => area(b) - area(a);
   const siblings = (a, b) => Number(containers.has(b.id)) - Number(containers.has(a.id)) || bySize(a, b);
   const lower = nodes.filter(node => !elevated.has(node.id));
   const ids = new Set(lower.map(node => node.id));

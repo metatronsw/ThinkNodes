@@ -192,16 +192,17 @@ private struct GitHubRun {
 }
 
 /// A .md fájldoboz GitHub-nézete tiszta SVG-ben (Rendering.swift githubMarkdownHTML és app.css .md-github párja): ugyanaz a
-/// cmark-gfm elemzés (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet), a CSS méreteivel: 14 px-es betű,
+/// cmark-gfm elemzés (táblázat, áthúzás, automatikus link, feladatlista, lábjegyzet), a CSS méreteivel: a doboz betűmérete
+/// (`base`, a dobozon .node-note > .md-github: 1em),
 /// 1,5-ös sorköz, blokkok alatt 16 px, címsor 24 / 16 px, h1–h2 alatt vonal, lista 2em behúzással, idézet bal sávval,
 /// kódblokk háttérrel és a ThinkHighlight színeivel, táblázat kerettel és sávozással. A betűszélesség becsült (sansLetter).
 /// Az eredmény elemei a tartalom tetejétől mért helyükkel; a hívó a látható részt válogatja ki (görgetés).
-private func githubMarkdownSVG(_ source: String, left: Double, top: Double, width: Double, ink: String, surface: String?)
+private func githubMarkdownSVG(_ source: String, left: Double, top: Double, width: Double, ink: String, surface: String?, base: Double = 14)
     -> (pieces: [(top: Double, bottom: Double, svg: String)], height: Double) {
     let paper = surface ?? "#ffffff"
     let lineColor = mixedColor(ink, 0.18, paper) ?? ink, soft = mixedColor(ink, 0.07, paper) ?? paper
     let dim = mixedColor(ink, 0.65, paper) ?? ink, linkColor = oklabMix(ink, 0.35, "#0969da") ?? ink
-    let base = 14.0, lineHeight = 1.5, codeSize = base * 0.85
+    let lineHeight = 1.5, codeSize = base * 0.85
     var pieces: [(top: Double, bottom: Double, svg: String)] = []
     var y = 0.0, pending = 0.0, started = false
     var footnotes: [String: Int] = [:], definitions: [UnsafeMutablePointer<cmark_node>] = []
@@ -531,7 +532,8 @@ package func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String
     }
     if !comment.isEmpty {
         let layout = plainCommentLayout(visibleComment(node), width: width)
-        output += plainLinesSVG(layout.lines, left: left, top: y, width: width, align: node.alignment, color: node.textColor)
+        // A megjegyzés mindig középre zárt.
+        output += plainLinesSVG(layout.lines, left: left, top: y, width: width, align: .center, color: node.textColor)
     }
     return "<g class=\"node-below\">\(output)</g>"
 }
@@ -845,8 +847,8 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
     let surface = hexColor(node.fill)
     let id = escaped(node.id)
     var output = chrome + publicMark
-    // Fájlnév a doboz felett (a letöltés linkje).
-    if file.showFilename != false {
+    // Fájlnév a doboz felett (a letöltés linkje), mindig (a `showFilename` régi kapcsoló, már nem számít).
+    do {
         let name = file.displayName(image: node.isImage)
         let shown = fitted(name, size: 13, available: max(10, width - 8 - 14.3 - 5))
         let total = 14.3 + 5 + measured(shown, size: 13)
@@ -919,7 +921,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                 if ext == "md" || ext == "markdown" {
                     // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja); füzetlapon is.
                     let sy = max(0, scroll.y)
-                    let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface)
+                    let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface, base: fontSize)
                     let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
                     body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
                     total = (box.width, layout.height + pad.top + pad.bottom)
@@ -1356,7 +1358,7 @@ private func chartSVG(_ rows: [[ChartValue]]?, _ chart: ChartSettings, width raw
 package func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, chrome: String) -> String {
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
     let ink = node.textColor
-    let surface = [.free, .empty].contains(node.resolvedBackgroundMode) ? nil : hexColor(node.fill)
+    let surface = node.resolvedBackgroundMode == .free ? nil : hexColor(node.fill)
     let dark = surface.map { isDarkColor($0) } ?? (hexColor(ink) != nil && !isDarkColor(ink))
     var content: String
     if let source {

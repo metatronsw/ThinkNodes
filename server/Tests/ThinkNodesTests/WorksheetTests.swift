@@ -175,10 +175,11 @@ import VaporTesting
         let archiveSVG = boardSVG(withArchive, assetBase: "/" + path + "/terv")
         #expect(archiveSVG.contains("/api/box-file/" + path + "/terv?id=archive"))
         #expect(archiveSVG.contains(">Ötletek.zip</text>"))
+        // A fájlnév mindig látszik: a régi `showFilename: false` sem rejti el.
         withArchive.nodes[0].file?.showFilename = false
         let iconOnly = boardSVG(withArchive, assetBase: "/" + path + "/terv")
         #expect(iconOnly.contains("/api/box-file/" + path + "/terv?id=archive"))
-        #expect(!iconOnly.contains(">Ötletek.zip</text>"))
+        #expect(iconOnly.contains(">Ötletek.zip</text>"))
         withArchive.nodes[0].file?.asset = "../Ötletek.zip"
         #expect(throws: RenderError.self) { try withArchive.validate() }
         let preview = try await get(browser, "/api/preview/" + path + "/terv")
