@@ -593,6 +593,8 @@ export function nameLayout(node) {
 // Alapértelmezésben minden betű 1 széles, így `limit` oszlopszám (CanvasMarkdown.swift wrapMarkdown párja).
 // `limit`: a sor szélessége, vagy függvény, amely soronként ad helyet ({x, width, skip}; lásd textSlot) – ekkor a sor
 // a kapott helyet a `slot` mezőben viszi tovább.
+// A szavak közti szóközök mind megmaradnak (két szóköz két szóköz széles, mint szerkesztéskor); a sor elején és a
+// tördelés helyén álló szóközök elmaradnak.
 function wrapRuns(runs, limit, preformatted, width = () => 1) {
   const rows = [];
   let line = [];
@@ -621,20 +623,22 @@ function wrapRuns(runs, limit, preformatted, width = () => 1) {
     used += size;
   }
 
+  let spaces = 0;   // a szó előtti szóközök száma
   function endWord() {
     if (!word.length) return;
     let wordWidth = 0;
     for (const [, , size] of word) wordWidth += size;
     if (used > 0) {
-      const space = width(" ", undefined);
-      if (used + space + wordWidth > cap()) endLine(true);
-      else append(" ", undefined, space);
+      const gap = width(" ", undefined) * Math.max(1, spaces);
+      if (used + gap + wordWidth > cap()) endLine(true);
+      else append(" ".repeat(Math.max(1, spaces)), undefined, gap);
     }
     for (const [letter, format, size] of word) {
       if (used > 0 && used + size > cap()) endLine(true);
       append(letter, format, size);
     }
     word = [];
+    spaces = 0;
   }
 
   for (const run of runs) {
@@ -651,8 +655,10 @@ function wrapRuns(runs, limit, preformatted, width = () => 1) {
       } else if (letter === "\n") {
         endWord();
         endLine();
+        spaces = 0;
       } else if (/\s/.test(letter)) {
         endWord();
+        spaces++;
       } else {
         word.push([letter, run.format, width(letter, run.format)]);
       }
@@ -917,12 +923,14 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
         row = to; used = 0; slot = null;
       };
       // Szavanként, a wrapRuns szabályai szerint; `at`: a szó kezdete a forrásban.
-      let at = from, word = [], wordWidth = 0;
+      let at = from, word = [], wordWidth = 0, spaces = 0;
       const endWord = () => {
         if (!word.length) return;
         if (used > 0) {
-          if (used + space + wordWidth > place()) endRow(at);
-          else used += space;
+          // A szavak közti összes szóköz számít (wrapRuns), egy összegként.
+          const gap = space * Math.max(1, spaces);
+          if (used + gap + wordWidth > place()) endRow(at);
+          else used += gap;
         }
         let index = at;
         for (const [letter, size] of word) {
@@ -930,11 +938,11 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
           used += size;
           index += letter.length;
         }
-        word = []; wordWidth = 0;
+        word = []; wordWidth = 0; spaces = 0;
       };
       let index = from;
       for (const letter of source) {
-        if (/\s/.test(letter)) endWord();
+        if (/\s/.test(letter)) { endWord(); spaces++; }
         else {
           if (!word.length) at = index;
           const size = letterSize(letter);

@@ -319,7 +319,7 @@ private func nameSVG(_ node: Idea) -> String {
         let content = head + escaped(rest) + tail
         return "<tspan x=\"\(number(x))\" y=\"\(number(baseline))\">\(content)</tspan>"
     }.joined()
-    return "<text class=\"node-name\" text-anchor=\"\(anchor)\" font-family=\"system-ui, sans-serif\" font-size=\"\(number(nameFontSize))\" font-weight=\"600\" fill=\"\(escaped(node.canvasInk ?? node.textColor))\">\(spans)</text>"
+    return "<text class=\"node-name\" text-anchor=\"\(anchor)\" font-family=\"system-ui, sans-serif\" font-size=\"\(number(nameFontSize))\" font-weight=\"600\" fill=\"\(escaped(node.canvasInk ?? node.textColor))\" xml:space=\"preserve\">\(spans)</text>"
 }
 
 /// Egysoros felirat (link, fájlnév, címke): ha nem fér el, „…”-tal rövidül (geometry.js fitCaption).
@@ -1256,7 +1256,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     let contents = """
         \(elevationShadow(node, geometry: geometry, graphics: graphics))
         \(boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive))
-        \(previewImage)\(playMark)\(frameOutline(node))<text class="node-text\(drawing.source == nil ? "" : " md-source")" text-rendering="geometricPrecision" font-family="\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))"\(drawing.source == nil ? "" : " xml:space=\"preserve\"") pointer-events="none">\(spans)</text>
+        \(previewImage)\(playMark)\(frameOutline(node))<text class="node-text\(drawing.source == nil ? "" : " md-source")" text-rendering="geometricPrecision" font-family="\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))" xml:space="preserve" pointer-events="none">\(spans)</text>
         \(marker)\(noteBelow)\(publicMark)\(nameSVG(node))
         """
     return """

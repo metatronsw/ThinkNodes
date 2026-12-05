@@ -6460,7 +6460,7 @@ createApp({
       const [x, anchor] = [0, "middle"];
       const count = layout.lines.length;
       return h("text", {key: "box-name", class: "node-name", "text-anchor": anchor, "font-family": "system-ui, sans-serif",
-        "font-size": nameStyle.size, "font-weight": 600, fill: canvasInk()}, layout.lines.map((line, index) => {
+        "font-size": nameStyle.size, "font-weight": 600, fill: canvasInk(), "xml:space": "preserve"}, layout.lines.map((line, index) => {
         const y = -drawn.height / 2 - nameStyle.gap - (count - 1 - index) * nameStyle.line - 4;
         // Halvány részek: elöl a jel (nameNote), a végén a [] / {} jel (Rendering.swift nameSVG).
         const faint = text => h("tspan", {class: "node-name-marker", opacity: .5, "font-weight": 400}, text);
@@ -7702,7 +7702,8 @@ createApp({
       const labelFill = boxInk(node);
       const labels = ui.texting && editsOnBox(node) ? renderBoxEditor(node) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
           class: layout.source ? "node-text md-source" : "node-text", "font-family": fontFamily(node.font), "pointer-events": "none",
-          "xml:space": layout.source ? "preserve" : undefined},
+          // A szavak közti több szóköz is látszik (wrapRuns megtartja; a sorok szélein nincs szóköz).
+          "xml:space": "preserve"},
           layout.lines.map(line => h("tspan", {
             "data-body-row": "",
             "pointer-events": "visiblePainted",

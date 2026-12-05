@@ -9,6 +9,7 @@
 - **Írás közben nincs gyorsbillentyű:** szöveg, megjegyzés, név vagy felirat írásakor a globális gyorsbillentyűk nem élnek (csak a Ctrl+S ment).
 - **Dupla / tripla kattintás:** a dupla kattintás a kattintás helyére teszi a kurzort, a gyors harmadik kattintás a doboz teljes szövegét kijelöli.
 - **Betűméret:** legalább 10; kis méreten a tördelt szöveg nem lóg ki a dobozból.
+- **Több szóköz:** a doboz szövegében és nevében a szavak közti több szóköz megjelenítéskor is megmarad, mint szerkesztéskor.
 
 ## 2026-12-05 – Új doboz: rögtön írható, háttérmező nélkül
 

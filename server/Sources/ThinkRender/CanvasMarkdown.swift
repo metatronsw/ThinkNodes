@@ -229,20 +229,28 @@ package func wrapMarkdown(_ runs: [MarkdownRun], limit: Double, slots: (() -> Te
         used += size
     }
 
+    // A szavak közti szóközök mind megmaradnak (geometry.js wrapRuns); a sor elején és a tördelés helyén elmaradnak.
+    var spaces = 0
     func endWord() {
         guard !word.isEmpty else { return }
         var wordWidth = 0.0
         for (_, _, size) in word { wordWidth += size }
         if used > 0 {
-            let space = width(" ", nil)
-            if used + space + wordWidth > cap() { endLine(wrapped: true) }
-            else { append(" ", format: nil, size: space) }
+            let count = max(1, spaces)
+            let gap = width(" ", nil) * Double(count)
+            if used + gap + wordWidth > cap() { endLine(wrapped: true) }
+            else {
+                // Egy összegként, mint a JS-ben (a lebegőpontos összeg így pontosan egyezik).
+                for _ in 1..<count { append(" ", format: nil, size: 0) }
+                append(" ", format: nil, size: gap)
+            }
         }
         for (character, format, size) in word {
             if used > 0 && used + size > cap() { endLine(wrapped: true) }
             append(character, format: format, size: size)
         }
         word.removeAll(keepingCapacity: true)
+        spaces = 0
     }
 
     for run in runs {
@@ -259,8 +267,10 @@ package func wrapMarkdown(_ runs: [MarkdownRun], limit: Double, slots: (() -> Te
             } else if character.isNewline {
                 endWord()
                 endLine()
+                spaces = 0
             } else if character.isWhitespace {
                 endWord()
+                spaces += 1
             } else {
                 word.append((character, run.format, width(character, run.format)))
             }

@@ -1902,6 +1902,65 @@
   ]
  },
  {
+  "name": "több szóköz a szavak között",
+  "nodes": [
+   {
+    "id": "kontener",
+    "type": "box",
+    "text": "Két  szóköz,   három szóköz és    négy, majd egy hosszabb    sor, amely    átfordul a következőbe.",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 300,
+    "h": 240,
+    "container": true,
+    "vAlign": "top"
+   }
+  ],
+  "blocks": [
+   {
+    "kind": "body",
+    "runs": [
+     {
+      "format": {
+       "bold": false,
+       "code": false,
+       "italic": false,
+       "link": false
+      },
+      "text": "Két  szóköz,   három szóköz és    négy, majd egy hosszabb    sor, amely    átfordul a következőbe."
+     }
+    ]
+   }
+  ],
+  "lines": [
+   {
+    "text": "Két  szóköz,   három szóköz és",
+    "x": 0,
+    "y": -91.52,
+    "anchor": "middle"
+   },
+   {
+    "text": "négy, majd egy hosszabb    sor,",
+    "x": 0,
+    "y": -71.52,
+    "anchor": "middle"
+   },
+   {
+    "text": "amely    átfordul a következőbe.",
+    "x": 0,
+    "y": -51.52,
+    "anchor": "middle"
+   }
+  ]
+ },
+ {
   "name": "szöveg nem fér ki",
   "nodes": [
    {
