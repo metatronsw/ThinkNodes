@@ -5761,22 +5761,27 @@ createApp({
         });
         // Alapvonal: a megjelenítés a sor tetejétől a betűméret 0,955-szörösére teszi (labelLayout: 1,25 / 2 + 0,33), a
         // HTML-sor a betűtípus saját felső kiterjedése szerint – betűtípusonként (és böngészőnként) más. Betűtípusonként
-        // egyszer megmérjük (egy 0 magas elem a sor alapvonalán), és a sort ennyivel toljuk (relatív hely: a többi sor nem mozdul).
+        // egyszer megmérjük (egy 0 magas elem a sor alapvonalán), és a sort a felső margóval toljuk el (a következő sor a
+        // margójában visszakapja). Pozicionálás (position: relative) nem lehet: a Safari a foreignObjectben a pozicionált
+        // elemet nem a helyén rajzolja (a szöveg eltűnik).
+        let previous = 0;
         made.rows.forEach((row, index) => {
           const span = spans[index];
           if (!span?.style) return;
           const key = (row.code ? "mono" : source ? "source" : el.style.fontFamily) + (row.weight >= 700 ? "|b" : "");
           let ratio = baselineRatios.get(key);
-          if (ratio == null && typeof document !== "undefined" && el.isConnected) {
+          if (ratio == null && typeof document !== "undefined" && el.isConnected && span.offsetWidth) {
             const probe = document.createElement("i");
             probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
-            span.style.position = "relative";
             span.insertBefore(probe, span.firstChild);
-            const measured = (probe.offsetTop - row.size * (1.25 / 2 + 0.33)) / row.size;
+            const box = span.getBoundingClientRect(), scale = box.width / span.offsetWidth;
+            const measured = ((probe.getBoundingClientRect().bottom - box.top) / scale - row.size * (1.25 / 2 + 0.33)) / row.size;
             probe.remove();
             if (Number.isFinite(measured) && Math.abs(measured) < 0.5) baselineRatios.set(key, ratio = measured);
           }
-          if (ratio) { span.style.position = "relative"; span.style.top = (-ratio * row.size).toFixed(2) + "px"; }
+          const shift = (ratio ?? 0) * row.size;
+          if (shift || previous) span.style.marginTop = (row.gap - shift + previous).toFixed(2) + "px";
+          previous = shift;
         });
         codeEdit.nodes = null;
         return;
