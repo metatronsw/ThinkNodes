@@ -3092,10 +3092,11 @@ createApp({
     }
 
     // Új doboz: azonnal írható, rárétegzett, kitöltött mező nélkül – sima doboznál a szöveg a dobozon (startTextEdit,
-    // renderBoxEditor), fájl-, előnézetes és grafikondoboznál a megjegyzés a doboz alatt, a helyén (renderComment).
+    // renderBoxEditor), fájl-, előnézetes és grafikondoboznál a megjegyzés a doboz alatt, a helyén (renderComment),
+    // csomópontnál a felirat a kör mellett, háttér nélküli mezőben (editOverlay).
     function openForWriting(node) {
       if (editsOnBox(node)) startTextEdit(node);
-      else openProperties("node", node.id, hasComment(node) ? "text" : false);
+      else openProperties("node", node.id, hasComment(node) || isJunction(node) ? "text" : false);
     }
 
     function selectedBox() {
@@ -3821,9 +3822,8 @@ createApp({
       else board.value.edges.push(...edges);
       if (!attachments) dropParent(root);
       modified();
-      // Új csomópont (vonalból húzva): kijelölve, a felirata nem nyílik meg írásra; másolt dobozon a szöveg / megjegyzés
-      // rögtön írható (openForWriting).
-      if (!attachments) { if (isJunction(root)) openProperties("node", root.id); else openForWriting(root); }
+      // Új csomópont (vonalból húzva) felirata és másolt doboz szövege / megjegyzése rögtön írható (openForWriting).
+      if (!attachments) openForWriting(root);
     }
 
     function pressNode(event, node) {
@@ -4296,7 +4296,8 @@ createApp({
           setEndpoint(edge, "target", endpoint);
           board.value.edges.push(edge);
           modified();
-          openProperties("edge", edge.id, true, false);
+          // Az új vonal címkéje rögtön írható, háttér nélküli mezőben a címke helyén.
+          openProperties("edge", edge.id, true);
         }
       } else if (operation.type === "endpoint" && operation.moved) {
         const edge = edgeMap.value.get(operation.edgeID);
@@ -4308,7 +4309,7 @@ createApp({
           pruneJunctions();
           if (endpoint.node && !endpoint.createdJunction) selected.value = {kind: "edge", id: edge.id};
           modified();
-          if (endpoint.createdJunction) openProperties("node", endpoint.node);
+          if (endpoint.createdJunction) openForWriting(nodeMap.value.get(endpoint.node) ?? {id: endpoint.node});
         }
       }
       gesture.value = null;
@@ -4754,7 +4755,7 @@ createApp({
       reconnect.value = null;
       preview.value = null;
       modified();
-      if (endpoint.createdJunction) openProperties("node", endpoint.node);
+      if (endpoint.createdJunction) openForWriting(nodeMap.value.get(endpoint.node) ?? {id: endpoint.node});
     }
 
     // A jobb gombos lenyomás követése ablakszintű, elfogó figyelőkkel (a pásztázás a vásznon kívül is végződhet).
@@ -5605,7 +5606,12 @@ createApp({
         const tokens = highlightTokens(text, "md") ?? [];
         el.style.fontSize = made.size + "px";
         el.style.paddingTop = made.top + "px";
-        el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row" style="margin:' + row.gap + "px 0 0 " + row.x + "px;width:" + row.width + 'px">'
+        // Igazítás: a doboz beállítása (balra / középre / jobbra), mint a kész szövegben; a behúzott és a lista-, idézet-,
+        // kód- és táblázatsorok balra állnak (geometry.js labelLayout: behúzott sor balra).
+        const align = node.alignment === "left" || node.alignment === "right" ? node.alignment : "center";
+        const blockRow = row => /^(\s|[-*+]\s|\d+[.)]\s|>|```|~~~|\|)/.test(text.slice(text.lastIndexOf("\n", row.from - 1) + 1, row.to));
+        el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row" style="margin:' + row.gap + "px 0 0 " + row.x + "px;width:" + row.width
+          + "px;text-align:" + (align !== "left" && blockRow(row) ? "left" : align) + '">'
           + tokensHTML(text, tokens, row.from, row.to) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
         codeEdit.nodes = null;
         return;
@@ -5737,6 +5743,9 @@ createApp({
       event.stopPropagation();
       if (event.key === "Escape") { event.preventDefault(); stopTextEdit(); return; }
       if (event.isComposing) return;
+      // Doboz szövege: az Enter befejezi és elfogadja az írást, a Shift + Enter új sort kezd (mint a megjegyzésnél és a
+      // feliratoknál); fájl szerkesztésekor az Enter új sor.
+      if (codeEdit.box && event.key === "Enter" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) { event.preventDefault(); stopTextEdit(); return; }
       const command = event.metaKey || event.ctrlKey, key = event.key.toLowerCase();
       if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !command && !event.altKey) {
         event.preventDefault();
@@ -6154,17 +6163,22 @@ createApp({
       });
     }
 
-    function editOverlay(item, x, y, width, height) {
+    // `plain`: háttér nélküli mező a megadott színnel és betűvel (vonal címkéje); a csomópont felirata szintén háttér nélkül.
+    function editOverlay(item, x, y, width, height, plain = null) {
       if (editingObject.value !== item.id) return null;
       const key = editKey.value, inline = !objectPanelOpen.value || forcedInline.value === item.id;
       if (!inline && key === "text") return null;
       if (key === "text" && hasComment(item)) return null;
       const background = automaticGridColor(paint(item.fill, 2));
       const light = parseInt(background.slice(1,3),16)*.299 + parseInt(background.slice(3,5),16)*.587 + parseInt(background.slice(5),16)*.114 > 150;
+      // Csomópont felirata: a mező háttér nélkül, a felirat betűjével és színével, a helyén (balra, a kör mellett).
+      const style = plain ? {background: "transparent", padding: "0 2px", ...plain}
+        : isJunction(item) ? {background: "transparent", color: paint(item.textColor, 1), textAlign: "left", fontSize: "14px", padding: "0 2px"}
+        : {background, color: light ? "#101010" : "white"};
       return h("foreignObject", {class: "inline-edit", x, y, width, height, "pointer-events": inline ? "all" : "none",
         onPointerdown: e => e.stopPropagation(), onClick: e => e.stopPropagation(), onDblclick: e => e.stopPropagation()}, [
         h(key === "text" && !isJunction(item) ? "textarea" : "input", {value: inline ? inlineDraft.value : item[key] || "", onInput: e => { if (inline) inlineDraft.value = e.target.value; }, readonly: !inline, tabindex: inline ? 0 : -1,
-          maxlength: key === "text" && !isJunction(item) ? 100000 : 120, style: {background, color: light ? "#101010" : "white"},
+          maxlength: key === "text" && !isJunction(item) ? 100000 : 120, style,
           onChange: e => {
             if (!inline) return;
             const target = key === "label" ? edgeMap.value.get(item.id) : nodeMap.value.get(item.id);
@@ -7552,7 +7566,8 @@ createApp({
       const publicMark = (node.link?.kind === "web" || node.file) && node.webPublic ? h("svg", {class: "ui-icon web-public-mark", "pointer-events": "none",
         x: -10, y: -drawn.height/2 - (node.file ? 54 : node.type === "preview" ? 44 : 26), width: 20, height: 20, viewBox: "0 0 24 24", color: paint(node.textColor, 1)},
         [h("use", {href: "/icons.svg#butterfly"})]) : null;
-      const junctionLabel = junction && node.text ? h("g", {class: "node-label-turn", transform: "rotate(" + (node.angle ?? 0) + ")"}, [
+      // Felirat írása közben a mező áll a helyén (editOverlay), a rajzolt felirat nem látszik alatta (egy réteg).
+      const junctionLabel = junction && node.text && !ui.editing ? h("g", {class: "node-label-turn", transform: "rotate(" + (node.angle ?? 0) + ")"}, [
         h("text", {class: "node-label", x: drawn.width/2 + 4, y: 4, fill: paint(node.textColor, 1), "font-size": 14}, node.text)]) : null;
       return h("g", {key: node.id, "data-node": node.id, "data-type": node.type, "data-width": drawn.width, "data-height": drawn.height, tabindex: 0,
         role: rootType(node.type) === "audio" ? "group" : "button",
@@ -7898,11 +7913,13 @@ createApp({
           }) : []),
         ]),
         // A felirat (a vonal irányába forgatva: transzform) a mozgó vonalon nem rajzolódik – a mozdulat végén visszatér.
-        label && !lean ? h("text", {transform: label.transform, y: label.y, textLength: label.textLength,
+        // Címke írása közben a mező áll a helyén (editOverlay, háttér nélkül), a rajzolt címke nem látszik alatta (egy réteg).
+        label && !lean && !ui.editing ? h("text", {transform: label.transform, y: label.y, textLength: label.textLength,
           "dominant-baseline": label.clip ? "central" : undefined,
           "font-family": "system-ui, sans-serif", "font-size": label.fontSize, "font-weight": label.fontWeight, "text-anchor": "middle",
           stroke: "none", fill: paint.color, class: "wire-label"}, edge.label) : null,
-        ui.editing ? editOverlay(original, geometry.labelPosition.x-80, geometry.labelPosition.y-30,160,28) : null,
+        ui.editing ? editOverlay(original, geometry.labelPosition.x-80, geometry.labelPosition.y-30,160,28,
+          {color: paint.color, fontSize: (paint.labelSize ?? 14) + "px", fontWeight: paint.labelWeight ?? 400}) : null,
       ]);
     }
 

@@ -359,7 +359,7 @@ const panel = () => prop("aria-label", "Gyors eszközök");
 const titleActions = [];
 const labelInput = () => find(n => n.tag === "input" || n.tag === "textarea", find(n => n.props.class === "inline-edit") ?? element("none"));
 // A helyben szerkesztő mező: gépelés (input), majd a mező elhagyása (change) menti az értéket.
-const typeInline = value => { const input = labelInput(); input.props.onInput({target: {value}}); input.props.onChange({target: {value}}); };
+const typeInline = value => { const input = labelInput(); input.props.onInput({target: {value}}); input.props.onChange({target: {value}}); input.props.onBlur?.(); };
 // Új dobozon a szöveg a dobozon (renderBoxEditor, „box-edit”), tartalmas dobozon a megjegyzés a helyén (renderComment,
 // „comment-edit”) írható – egyik sem a vászonra tett, kitöltött hátterű mező (inline-edit).
 const boxEditor = id => prop("class", "box-edit", graphic(id));
@@ -558,7 +558,13 @@ await step("Dupla kattintás: szerkesztés a dobozon", async () => {
     graphic("outer").props.onDblclick({stopPropagation() {}, ctrlKey}); await tick(); await tick();
     assert.ok(prop("class", "box-edit", graphic("outer")), "double-click edits the box text in place");
     assert.equal(prop("class", "node-text", graphic("outer")), undefined, "the editor replaces the drawn text");
-    toggle("Escape", true); await tick();
+    // Shift + Enter új sor (a böngésző beviteli eseménye), az Enter befejezi a szerkesztést.
+    const editor = prop("aria-label", "Doboz szövege", graphic("outer"));
+    let kept = false;
+    editor.props.onKeydown({key: "Enter", shiftKey: true, stopPropagation() {}, preventDefault() { kept = true; }}); await tick();
+    assert.ok(!kept && prop("class", "box-edit", graphic("outer")), "Shift + Enter stays in the editor");
+    editor.props.onKeydown({key: "Enter", stopPropagation() {}, preventDefault() {}}); await tick();
+    assert.equal(prop("class", "box-edit", graphic("outer")), undefined, "Enter finishes editing the box text");
     toggle("Escape", true); await tick();
   }
 });
@@ -874,12 +880,9 @@ await step("Kapcsolat húzása dobozra", async () => {
   assert.equal(find(n => n.props["data-anchor"]), undefined);
   titleActions.length = 0;
   await drag(graphic("outside"), 180, 30, -420, 0, {ctrlKey: true});
-  // Húzással létrehozott kapcsolatnál nem nyílik címkemező (editor.js: openProperties(…, true, false)); a címke a gyors
-  // eszközök „Címke szerkesztése” gombjával adható meg.
-  assert.deepEqual(titleActions, [], "creating an arrow does not open a label field");
-  await save();
-  await properties(sheet.edges.at(-1).id);
-  await press("Címke szerkesztése");
+  // Húzással létrehozott kapcsolat címkéje rögtön írható, háttér nélküli mezőben a címke helyén (2026-12-05).
+  assert.deepEqual(titleActions, ["focus", ""], "creating an arrow opens its label for writing");
+  assert.equal(labelInput().props.style.background, "transparent", "the wire label field has no background");
   typeInline("Új kapcsolat");
   await save();
   assert.equal(sheet.edges.at(-1).source, "outside");
@@ -1044,9 +1047,11 @@ await step("Vonalvégek és csomópontok", async () => {
   assert.ok(selectionPrevented, "pressing the middle of a wire suppresses native text selection");
   titleActions.length = 0;
   await drag(freeWire, -555, -317.5, -550, -300, {ctrlKey: true});
-  // Az új csomópont kijelölve, de a felirata nem nyílik meg írásra (2026-12-03).
-  assert.ok(!labelInput(), "the new junction's label is not opened for writing");
-  assert.deepEqual(titleActions, []);
+  // Az új csomópont felirata rögtön írható (2026-12-05), háttér nélküli mezőben a kör mellett.
+  assert.ok(labelInput(), "the new junction's label is opened for writing");
+  assert.equal(labelInput().props.style.background, "transparent", "the junction label field has no background");
+  assert.deepEqual(titleActions, ["focus", ""]);
+  labelInput().props.onBlur(); await tick();
   await press("Visszavonás"); await save();
 
   const freeWireID = freeWire.props["data-edge"];

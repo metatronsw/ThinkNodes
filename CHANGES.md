@@ -2,7 +2,9 @@
 
 ## 2026-12-05 – Új doboz: rögtön írható, háttérmező nélkül
 
-- **Azonnal írható:** új doboz vagy objektum létrehozásakor a szöveg / megjegyzés rögtön írható, a vászonra tett kitöltött hátterű mező nélkül. Sima doboznál (és másolatnál) a szöveg a dobozon íródik; fájl-, táblázat-, kép-, grafikon-, link- és .web doboznál a megjegyzés a doboz alatt, a saját helyén (Enter ment, Shift + Enter új sor, Esc elvet). A „Megjegyzés szerkesztése” gomb is így nyitja. Új csomópontnál nem nyílik meg. (Az előző, „Nem nyílik meg a megjegyzés” viselkedés helyett.)
+- **Azonnal írható:** új doboz vagy objektum létrehozásakor a szöveg / megjegyzés rögtön írható, a vászonra tett kitöltött hátterű mező nélkül. Sima doboznál (és másolatnál) a szöveg a dobozon íródik; fájl-, táblázat-, kép-, grafikon-, link- és .web doboznál a megjegyzés a doboz alatt, a saját helyén (Enter ment, Shift + Enter új sor, Esc elvet). A „Megjegyzés szerkesztése” gomb is így nyitja. (Az előző, „Nem nyílik meg a megjegyzés” viselkedés helyett.)
+- **Csomópont és vonal:** új csomópont felirata és új vonal címkéje is rögtön írható, háttér nélküli mezőben a helyén.
+- **Doboz szövegének írása a dobozon:** követi a doboz igazítását (balra / középre / jobbra); az Enter befejezi és elfogadja az írást, a Shift + Enter új sort kezd.
 
 ## 2026-12-05 – Tartalmas doboz létrehozása
 
