@@ -1299,6 +1299,10 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .node-comment > :last-child, .node-comment .formatted-text > :last-child { margin-bottom: 0; }
 /* A megjegyzés sima szöveg (nem markdown): a sortörések megmaradnak, a többszörös szóköz egy. */
 .plain-comment { white-space: pre-line; }
+/* Megjegyzés írása a helyén (editor.js renderComment): maga a doboz alatti megjegyzés szerkeszthető, háttér és keret
+   nélkül, egy rétegben; üresen is egy sor magas, hogy a kurzor látsszon. */
+.node-comment.comment-edit { white-space: pre-wrap; min-height: 1.35em; outline: 0; cursor: text; caret-color: currentColor; pointer-events: auto; background: none; }
+.comment-edit, .comment-edit * { -webkit-user-select: text; user-select: text; }
 .node-link-caption { flex: none; display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0; font-size: 13px; cursor: pointer; }
 .node-link-caption .ui-icon { width: 14px; height: 14px; }
 .node-link-caption span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

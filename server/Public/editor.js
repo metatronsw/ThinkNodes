@@ -3088,9 +3088,14 @@ createApp({
       const node = normalizePreview({...makeNode(position, properties.type), ...properties});
       board.value.nodes.push(node);
       modified();
-      // Csak sima doboznál nyílik meg rögtön a szöveg írása; tartalmas doboznál (fájl, táblázat, grafikon, .web, link
-      // előnézete) a megjegyzés nem nyílik meg szerkesztésre, a doboz kijelölve marad.
-      openProperties("node", node.id, node.type === "box" ? "text" : false);
+      openForWriting(node);
+    }
+
+    // Új doboz: azonnal írható, rárétegzett, kitöltött mező nélkül – sima doboznál a szöveg a dobozon (startTextEdit,
+    // renderBoxEditor), fájl-, előnézetes és grafikondoboznál a megjegyzés a doboz alatt, a helyén (renderComment).
+    function openForWriting(node) {
+      if (editsOnBox(node)) startTextEdit(node);
+      else openProperties("node", node.id, hasComment(node) ? "text" : false);
     }
 
     function selectedBox() {
@@ -3816,9 +3821,9 @@ createApp({
       else board.value.edges.push(...edges);
       if (!attachments) dropParent(root);
       modified();
-      // Új csomópont (vonalból húzva) és tartalmas doboz: kijelölve, a felirata / megjegyzése nem nyílik meg írásra; új
-      // sima dobozon a szöveg rögtön írható.
-      if (!attachments) openProperties("node", root.id, root.type === "box");
+      // Új csomópont (vonalból húzva): kijelölve, a felirata nem nyílik meg írásra; másolt dobozon a szöveg / megjegyzés
+      // rögtön írható (openForWriting).
+      if (!attachments) { if (isJunction(root)) openProperties("node", root.id); else openForWriting(root); }
     }
 
     function pressNode(event, node) {
@@ -6114,13 +6119,46 @@ createApp({
       board.value.nodes.push(node);
       board.value.edges.push({id: id(), source: table.id, target: {node: node.id}, type: "straight", appearance: "plain"});
       modified();
-      openProperties("node", node.id);
+      openForWriting(node);
+    }
+
+    // Megjegyzés szerkesztése a helyén (fájl-, előnézetes és grafikondoboz): maga a doboz alatti megjegyzés írható, egy
+    // rétegben – nincs fölé tett, kitöltött hátterű mező. Enter vagy a mező elhagyása ment, Shift + Enter új sor, Esc elveti.
+    const editsCommentInPlace = node => hasComment(node) && editKey.value === "text" && (!objectPanelOpen.value || forcedInline.value === node.id);
+    function renderComment(node, editing) {
+      const alignment = "align-" + (node.alignment ?? "center");
+      if (!editing) return node.text?.trim() ? h("footer", {class: "node-comment plain-comment " + alignment}, visibleComment(node)) : null;
+      const stop = event => event.stopPropagation();
+      let cancelled = false;
+      return h("footer", {key: "comment-edit", class: "node-comment comment-edit " + alignment, contenteditable: "plaintext-only", role: "textbox",
+        "aria-label": "Megjegyzés", spellcheck: false,
+        onPointerdown: stop, onMousedown: stop, onTouchstart: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
+        onKeydown: event => {
+          event.stopPropagation();
+          if (event.isComposing) return;
+          if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.target.blur(); }
+          else if (event.key === "Escape") { event.preventDefault(); cancelled = true; event.target.blur(); }
+        },
+        onBlur: event => {
+          const value = (event.target.innerText ?? "").replace(/\r/g, "").replace(/\n$/, "");
+          if (editingObject.value === node.id) { editingObject.value = null; forcedInline.value = null; }
+          const target = nodeMap.value.get(node.id);
+          if (!cancelled && target && held.value === node.id) updateItem(target, "text", value);
+        },
+        onVnodeMounted: ({el}) => {
+          el.textContent = inlineDraft.value ?? "";
+          el.focus?.({preventScroll: true});
+          const selection = window.getSelection?.(), range = document.createRange?.();
+          if (selection && range) { range.selectNodeContents(el); selection.removeAllRanges(); selection.addRange(range); }
+        },
+      });
     }
 
     function editOverlay(item, x, y, width, height) {
       if (editingObject.value !== item.id) return null;
       const key = editKey.value, inline = !objectPanelOpen.value || forcedInline.value === item.id;
       if (!inline && key === "text") return null;
+      if (key === "text" && hasComment(item)) return null;
       const background = automaticGridColor(paint(item.fill, 2));
       const light = parseInt(background.slice(1,3),16)*.299 + parseInt(background.slice(3,5),16)*.587 + parseInt(background.slice(5),16)*.114 > 150;
       return h("foreignObject", {class: "inline-edit", x, y, width, height, "pointer-events": inline ? "all" : "none",
@@ -6428,9 +6466,8 @@ createApp({
     // A grafikon doboza: középen a rajz, alatta a megjegyzés (Rendering.swift chartBox).
     // Megjegyzése van: fájl-, előnézetes és grafikondoboz (Rendering.swift Idea.hasComment).
     const hasComment = node => !!node.file || node.type === "preview" || node.type === "chart";
-    function renderChartBox(node) {
-      const comment = node.text?.trim()
-        ? h("footer", {class: "node-comment plain-comment align-" + (node.alignment ?? "center")}, visibleComment(node)) : null;
+    function renderChartBox(node, editing = false) {
+      const comment = renderComment(node, editing);
       return h("foreignObject", {class: "node-file-frame", x: -node.width / 2, y: -node.height / 2, width: node.width,
         height: node.height + (comment ? belowSpace : 0)}, [
         h("div", {class: "node-file-stack", style: {color: paint(node.textColor, 1)}}, [
@@ -6771,7 +6808,7 @@ createApp({
       return h("img", {key: "rest", class: "node-rest", alt: "", draggable: false,
         src: "/api/box-svg/" + path + "?id=" + encodeURIComponent(node.id) + "&mode=" + mode.value + "&v=" + key.toString(36)});
     }
-    function renderFileBox(node, destination) {
+    function renderFileBox(node, destination, editing = false) {
       const file = node.file, root = rootType(node.type);
       let content;
       if (root === "image") {
@@ -6803,8 +6840,7 @@ createApp({
       }
       // A megjegyzés a legegyszerűbb formában: egy sor, formázás nélkül; a CSS rövidíti „…”-tal (Rendering.swift plainComment).
       // Megjegyzés a doboz alatt: sima szöveg, a sortörések megmaradnak (összecsukva első sor + „…”).
-      const comment = node.text?.trim()
-        ? h("footer", {class: "node-comment plain-comment align-" + (node.alignment ?? "center")}, visibleComment(node)) : null;
+      const comment = renderComment(node, editing);
       const marker = node.link ? h("p", {class: "node-link-caption", "data-link-kind": node.link.kind,
         onPointerdown: e => { if (!e.altKey && !e.ctrlKey) e.stopPropagation(); },
         onClick: e => { e.stopPropagation(); if (destination) followBoxLink(destination); }},
@@ -7410,6 +7446,8 @@ createApp({
       // A dobozra vonatkozó jelzők (syncUi): kijelölés, foglaltság, mozdulat. Két eset: a saját kijelölés (világosabb
       // doboz, vastagabb keret, glow nélkül) és a többi felhasználó kijelölése (az ő színükkel pulzáló glow).
       const ui = nodeUiOf(node.id);
+      // A megjegyzés a helyén írható (renderComment); a többi doboznál a vásznon megjelenő mező (editOverlay).
+      const commentEditing = ui.editing && editsCommentInPlace(node);
       const owner = ui.claimed, peerOwner = ui.peerColor ? {color: ui.peerColor} : null, ownSelected = ui.own;
       const destination = linkDestination(node.link);
       const junction = isJunction(node);
@@ -7578,7 +7616,7 @@ createApp({
           // .web dobozon nincs (a tartalom takarja; a beszúrt elem miatt a Vue a képet áthelyezte, és a görgetése, sávhúzása megszakadt).
           ownSelected && isBox(node) && node.link?.kind !== "web" && !ui.drop && !["free", "empty"].includes(backgroundMode(node)) && !sketchedBox(node)
             ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
-          node.file ? renderFileBox(node, destination) : node.type === "chart" ? renderChartBox(node) : null,
+          node.file ? renderFileBox(node, destination, commentEditing) : node.type === "chart" ? renderChartBox(node, commentEditing) : null,
           junctionLabel,
           plainWebNode(node) ? renderPlain(node) : linkPreview,
           // .web doboz: a kijelölés (mint a sima dobozé) a tartalom fölött – a felület kerete és a többiek glow-ja a kép alatt
@@ -7599,9 +7637,8 @@ createApp({
             junction ? 180 : drawn.width, editKey.value === "text" && !junction ? Math.max(34, drawn.height/2) : 28) : null,
           isBox(node) && node.link ? renderLinkMarker(drawn, destination, node.type === "preview") : null,
           // Kikapcsolt előnézetnél (staticPreview) a szöveg a dobozban van, alatta nem ismétlődik (Rendering.swift noteBelow).
-          node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && node.text?.trim() ? h("foreignObject", {x: -drawn.width/2, y: drawn.height/2, width: drawn.width, height: 4000,
-            "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: paint(node.textColor, 1)}}, [
-              h("footer", {class: "node-comment plain-comment align-" + (node.alignment ?? "center")}, visibleComment(node))])]) : null,
+          node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && (commentEditing || node.text?.trim()) ? h("foreignObject", {x: -drawn.width/2, y: drawn.height/2, width: drawn.width, height: 4000,
+            "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: paint(node.textColor, 1)}}, [renderComment(node, commentEditing)])]) : null,
         ]),
         terminal() && !webBox ? peerFrame : null,
         ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)

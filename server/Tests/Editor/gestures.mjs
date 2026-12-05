@@ -360,6 +360,11 @@ const titleActions = [];
 const labelInput = () => find(n => n.tag === "input" || n.tag === "textarea", find(n => n.props.class === "inline-edit") ?? element("none"));
 // A helyben szerkesztő mező: gépelés (input), majd a mező elhagyása (change) menti az értéket.
 const typeInline = value => { const input = labelInput(); input.props.onInput({target: {value}}); input.props.onChange({target: {value}}); };
+// Új dobozon a szöveg a dobozon (renderBoxEditor, „box-edit”), tartalmas dobozon a megjegyzés a helyén (renderComment,
+// „comment-edit”) írható – egyik sem a vászonra tett, kitöltött hátterű mező (inline-edit).
+const boxEditor = id => prop("class", "box-edit", graphic(id));
+const commentEditor = id => find(n => classList(n.props?.class).includes("comment-edit"), graphic(id));
+const typeComment = (id, value) => commentEditor(id).props.onBlur({target: {innerText: value}});
 root.querySelector = selector => {
   if (!selector.includes(".inline-edit")) return null;
   const input = labelInput();
@@ -664,9 +669,13 @@ await step("Másolás Alt-tal", async () => {
   assert.equal(wireCount(), 2, "releasing Shift without moving hides the proposed link");
   titleActions.length = 0;
   canvas().props.onPointerup(event(canvas(), 390, 45, {altKey: true, shiftKey: true}));
-  await save();
-  assert.deepEqual(titleActions, ["focus", "outside"]);
+  await save(); await tick();
   const duplicate = sheet.nodes.find(n => n.text === "outside" && n.id !== "outside");
+  // A másolat szövege rögtön írható, a dobozon (nincs fölé tett mező).
+  assert.deepEqual(titleActions, []);
+  assert.ok(boxEditor(duplicate.id), "a másolt doboz szövege a dobozon írható");
+  assert.equal(prop("class", "inline-edit", graphic(duplicate.id)), undefined);
+  toggle("Escape", true); await tick();
   assert.deepEqual(duplicate.position,{x:390,y:45});
   assert.equal(duplicate.fill,sourceBeforeClone.fill);
   assert.ok(sheet.edges.some(e => e.source === "outside" && e.target.node === duplicate.id && e.endArrow));
@@ -1413,8 +1422,12 @@ await step("Fájlfeltöltés", async () => {
   titleActions.length = 0;
   await picker.props.onChange({target: {files: [documentFile, archive], value: archive.name}});
   await save();
-  // Tartalmas (fájl-) doboz létrehozásakor a megjegyzés nem nyílik meg magától szerkesztésre (csak sima doboznál).
-  assert.deepEqual(titleActions, [], "a fájldoboz megjegyzése nem nyílik meg magától");
+  // Tartalmas (fájl-) doboz létrehozásakor a megjegyzés rögtön írható, a helyén (a doboz alatt), fölé tett mező nélkül.
+  await tick();
+  assert.deepEqual(titleActions, []);
+  assert.ok(commentEditor(sheet.nodes.at(-1).id), "az új fájldoboz megjegyzése a helyén írható");
+  assert.equal(prop("class", "inline-edit", graphic(sheet.nodes.at(-1).id)), undefined);
+  typeComment(sheet.nodes.at(-1).id, ""); await tick();
   assert.deepEqual(attachmentUploads, [
     {url: "/api/attachment/test?name=" + encodeURIComponent(documentFile.name), file: documentFile},
     {url: "/api/attachment/test?name=anyag.zip", file: archive},
@@ -1453,12 +1466,15 @@ await step("Fájlfeltöltés", async () => {
   titleActions.length = 0;
   await picker.props.onChange({target: {files: [image], value: image.name}});
   await tick();
-  // A kép felirata nem nyílik meg magától; a gyors eszközök „Megjegyzés szerkesztése” gombjával a vásznon szerkeszthető.
-  assert.deepEqual(titleActions, [], "a kép megjegyzése nem nyílik meg magától");
+  // A kép megjegyzése rögtön írható a helyén; a gyors eszközök „Megjegyzés szerkesztése” gombja is ugyanezt nyitja.
+  await tick();
+  assert.ok(commentEditor(sheet.nodes.at(-1).id), "a kép megjegyzése a helyén írható");
+  typeComment(sheet.nodes.at(-1).id, "Kép"); await save();
+  assert.equal(sheet.nodes.at(-1).text, "Kép");
   await properties(sheet.nodes.at(-1).id);
   await press("Megjegyzés szerkesztése"); await tick();
-  assert.deepEqual(titleActions, ["focus", ""]);
-  typeInline("Képcím");
+  assert.deepEqual(titleActions, []);
+  typeComment(sheet.nodes.at(-1).id, "Képcím");
   await save();
   assert.equal(sheet.nodes.at(-1).text, "Képcím");
   assert.equal(sheet.nodes.at(-1).file.filename, "pelda");
@@ -1551,7 +1567,10 @@ await step("Dupla kattintás és helyi menü", async () => {
   await tick(); await save();
   assert.equal(sheet.nodes.length, beforeDoubleClick + 1);
   assert.deepEqual(sheet.nodes.at(-1).position, {x: 240, y: -180});
-  assert.deepEqual(titleActions, ["focus", ""]);
+  // Az új doboz szövege rögtön írható, a dobozon (nincs fölé tett, kitöltött hátterű mező).
+  await tick();
+  assert.deepEqual(titleActions, []);
+  assert.ok(boxEditor(sheet.nodes.at(-1).id), "az új doboz szövege a dobozon írható");
   toggle("Escape", true); await tick();
 
   globalThis.innerWidth = 1200;
@@ -1563,7 +1582,10 @@ await step("Dupla kattintás és helyi menü", async () => {
   await tick();
   await press("Objektum létrehozása"); await save();
   assert.deepEqual(sheet.nodes.at(-1).position, {x: 310, y: -130});
-  assert.deepEqual(titleActions, ["focus", "", "focus", ""]);
+  await tick();
+  assert.deepEqual(titleActions, []);
+  assert.ok(boxEditor(sheet.nodes.at(-1).id), "a helyi menüből létrehozott doboz szövege a dobozon írható");
+  toggle("Escape", true); await tick();
   window.prompt = () => "jegyzet";
   canvas().props.onPointerdownCapture(contextClick);
   canvas().props.onContextmenu(contextClick);

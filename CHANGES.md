@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-05 – Új doboz: rögtön írható, háttérmező nélkül
+
+- **Azonnal írható:** új doboz vagy objektum létrehozásakor a szöveg / megjegyzés rögtön írható, a vászonra tett kitöltött hátterű mező nélkül. Sima doboznál (és másolatnál) a szöveg a dobozon íródik; fájl-, táblázat-, kép-, grafikon-, link- és .web doboznál a megjegyzés a doboz alatt, a saját helyén (Enter ment, Shift + Enter új sor, Esc elvet). A „Megjegyzés szerkesztése” gomb is így nyitja. Új csomópontnál nem nyílik meg. (Az előző, „Nem nyílik meg a megjegyzés” viselkedés helyett.)
+
 ## 2026-12-05 – Tartalmas doboz létrehozása
 
 - **Nem nyílik meg a megjegyzés:** új fájl-, táblázat-, grafikon-, link- vagy .web doboz létrehozásakor (feltöltés, beillesztés, húzás) a megjegyzés nem kerül magától szerkesztésre, a doboz kijelölve marad; csak új sima dobozon írható rögtön a szöveg. A megjegyzés a gyors eszközök „Megjegyzés szerkesztése” gombjával nyitható.
