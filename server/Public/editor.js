@@ -5753,7 +5753,9 @@ createApp({
         el.style.fontFamily = source ? "" : fontFamily(node.font);
         el.style.textTransform = !source && node.uppercase ? "uppercase" : "";
         el.style.fontSize = made.size + "px";
-        el.style.paddingTop = made.top + "px";
+        // A felső sor a címketerület fölé is kezdődhet (Keret nélküli illesztett szöveg, editLabelLayout): a negatív rész
+        // az első sor felső margójába kerül.
+        el.style.paddingTop = Math.max(0, made.top) + "px";
         // Igazítás: ugyanaz a szabály, mint a kész szövegben (geometry.js labelLayout): a doboz beállítása (balra /
         // középre / jobbra), a behúzott (beágyazott listás) sor balra; sorkizárt doboznál a szöveg balra zárt, a tördelt
         // (nem bekezdés-záró) sor a doboz mindkét széléig ér – a címsor és a kódblokk sora nem sorkizárt.
@@ -5783,7 +5785,7 @@ createApp({
         // egyszer megmérjük (egy 0 magas elem a sor alapvonalán), és a sort a felső margóval toljuk el (a következő sor a
         // margójában visszakapja). Pozicionálás (position: relative) nem lehet: a Safari a foreignObjectben a pozicionált
         // elemet nem a helyén rajzolja (a szöveg eltűnik).
-        let previous = 0;
+        let previous = Math.min(0, made.top);
         made.rows.forEach((row, index) => {
           const span = spans[index];
           if (!span?.style) return;

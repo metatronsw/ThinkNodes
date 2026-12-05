@@ -130,6 +130,38 @@ package func labelArea(_ node: Idea) -> (width: Double, height: Double) {
     return (max(12, node.width * widthRatio - 16), node.height * heightRatio - 12)
 }
 
+/// Keret nélküli, a dobozhoz illesztett szöveg: a méretet és a helyet a betűk látható része adja (geometry.js inkFitted).
+package func inkFitted(_ node: Idea) -> Bool { node.fitText == true && node.backgroundMode == .free }
+
+/// A sor betűinek becsült látható kiterjedése em-ben az alapvonaltól (geometry.js inkExtent párja; pontosan egyezniük kell).
+private func inkExtent(_ text: String) -> (top: Double, bottom: Double) {
+    var top = 0.0, bottom = 0.0
+    for letter in text where !letter.isWhitespace {
+        let high = "ÁÉÍÓÖŐÚÜŰ".contains(letter) ? 0.95 : "acemnorsuvwxz".contains(letter) ? 0.53 : ".,_".contains(letter) ? 0.15
+            : "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains(letter) ? 0.71 : 0.76
+        if high > top { top = high }
+        if "gjpqyQ,;".contains(letter) && 0.22 > bottom { bottom = 0.22 }
+    }
+    return (top, bottom)
+}
+
+/// A sorok látható részének kezdete és vége az első sor tetejétől (geometry.js inkSpan párja); `advance`: a sor teljes
+/// magassága a következő sorig. Csak a nem üres sorok számítanak.
+private func inkSpan(_ items: [(text: String, size: Double, gap: Double)], advance: (Int) -> Double) -> (from: Double, to: Double, height: Double)? {
+    guard let first = items.firstIndex(where: { $0.text.contains { !$0.isWhitespace } }),
+          let last = items.lastIndex(where: { $0.text.contains { !$0.isWhitespace } }) else { return nil }
+    var before = 0.0, from = 0.0
+    for index in 0..<last {
+        if index == first { from = before }
+        before += advance(index)
+    }
+    if first == last { from = before }
+    let head = inkExtent(items[first].text), tail = inkExtent(items[last].text)
+    let start = from + items[first].gap + items[first].size * (0.955 - head.top)
+    let end = before + items[last].gap + items[last].size * (0.955 + tail.bottom)
+    return (start, end, end - start)
+}
+
 private func vertices(_ shape: Shape, _ graphics: VisualTheme.Graphics?) -> [(x: Double, y: Double)] {
     if graphics?.box == shape, let contour = graphics?.contour { return contour.map { ($0.x, $0.y) } }
     return shape.vertices
@@ -248,6 +280,8 @@ private struct IdeaDrawing {
     package var extentY: Double = 0
     /// Markdown forrásnézet (sourceLabelLines): a sorok ezek, a `lines` üres.
     package var source: SourceLabel? = nil
+    /// Látható részükkel illesztett sorok (inkFitted): az első sor tetejének helye a címketerület tetejétől.
+    package var inkShift: Double? = nil
 }
 
 /// Becsült betűszélesség em-ben, kalibrált értékek kis ráhagyással (geometry.js letterWidth párja; pontosan egyezniük kell).
@@ -494,14 +528,18 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     }
 
     var lines: [IdeaLabelLine]
+    let ink = inkFitted(node)
+    func inkOf(_ rows: [IdeaLabelLine]) -> (from: Double, to: Double, height: Double)? {
+        inkSpan(rows.map { ($0.text, $0.size, $0.gap) }) { rows[$0].step }
+    }
     if fitText {
         var low = 1
-        var high = Int((labelHeight / 1.25).rounded(.down))
+        var high = Int((labelHeight / (ink ? 0.5 : 1.25)).rounded(.down))
         lines = makeLines(base: 1)
         while low <= high {
             let size = (low + high) / 2
             let candidate = makeLines(base: Double(size))
-            if candidate.reduce(0, { $0 + $1.step }) <= labelHeight &&
+            if (ink ? (inkOf(candidate)?.height ?? 0) : candidate.reduce(0, { $0 + $1.step })) <= labelHeight &&
                 candidate.allSatisfy({ $0.width <= room($0) }) {
                 lines = candidate
                 low = size + 1
@@ -535,10 +573,13 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
             attempt += 1
         }
     }
+    // A látható részükkel illesztett sorok mind kiférnek (a sorközük túlnyúlhat a dobozon).
+    let inkBlock = ink ? inkOf(lines) : nil
+    let inkFits = inkBlock.map { $0.height <= available } ?? false
     var visible: [IdeaLabelLine] = []
     var remaining = available - flowStart
     for line in lines {
-        if remaining < line.step { break }
+        if !inkFits && remaining < line.step { break }
         visible.append(line)
         remaining -= line.step
     }
@@ -553,7 +594,8 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     }
     return IdeaDrawing(node: node, labelWidth: labelWidth, iconSpace: iconSpace, previewSpace: previewSpace,
                        available: available, overflow: overflow, flow: flow, flowStart: flowStart, lines: visible,
-                       extentX: node.width / 2, extentY: node.height / 2)
+                       extentX: node.width / 2, extentY: node.height / 2,
+                       inkShift: inkFits ? inkBlock.map { (available - $0.height) * rank - $0.from } : nil)
 }
 
 /// Markdown forrásnézet sora: a szakaszok a színezés fajtájával (`nil` = a doboz szövegszíne).
@@ -1194,7 +1236,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
         }.joined()
     }
     let spans = sourceSpans ?? drawing.lines.map { line in
-        let top = offset + (drawing.flow ? drawing.flowStart : extra * rank)
+        let top = offset + (drawing.flow ? drawing.flowStart : drawing.inkShift ?? extra * rank)
         let textX: Double
         let anchor: String
         let left = -labelWidth / 2 + (line.slotX ?? line.indent)

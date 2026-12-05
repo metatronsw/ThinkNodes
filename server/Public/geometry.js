@@ -58,6 +58,42 @@ export function labelArea(node) {
   return {width: Math.max(12, node.width * widthRatio - 16), height: node.height * heightRatio - 12};
 }
 
+// Keret nélküli, a dobozhoz illesztett szöveg (`fitText`): a méretet és a helyet nem a sormagasság (1,25 em), hanem a
+// betűk látható része adja, így a szöveg a dobozt valóban kitölti (pl. egy „A” 1 egységre a doboz szélétől).
+export const inkFitted = node => !!node.fitText && node.backgroundMode === "free";
+// A sor betűinek becsült látható kiterjedése em-ben az alapvonaltól: `top` fölötte, `bottom` alatta (Rendering.swift
+// inkExtent párja; pontosan egyezniük kell). Ékezetes nagybetű 0,95; kisbetű ékezet és szár nélkül 0,53; pont, vessző,
+// aláhúzás 0,15; nagybetű és számjegy 0,71 (a rendszerbetű nagybetű-magassága); más (szár, ékezet, jel) 0,76. Lelógó szár
+// (g j p q y Q , ;) 0,22.
+function inkExtent(text) {
+  let top = 0, bottom = 0;
+  for (const letter of text) {
+    if (/\s/.test(letter)) continue;
+    const high = "ÁÉÍÓÖŐÚÜŰ".includes(letter) ? 0.95 : "acemnorsuvwxz".includes(letter) ? 0.53 : ".,_".includes(letter) ? 0.15
+      : /[A-Z0-9]/.test(letter) ? 0.71 : 0.76;
+    if (high > top) top = high;
+    if ("gjpqyQ,;".includes(letter) && 0.22 > bottom) bottom = 0.22;
+  }
+  return {top, bottom};
+}
+// A sorok látható részének kezdete (`from`) és vége (`to`) az első sor tetejétől; `advance(sor)`: a sor teljes
+// magassága a következő sorig. Csak a nem üres sorok számítanak. Nincs látható sor: null.
+function inkSpan(items, advance) {
+  let first = -1, last = -1;
+  items.forEach((item, index) => { if (/\S/.test(item.text)) { if (first < 0) first = index; last = index; } });
+  if (first < 0) return null;
+  let before = 0, from = 0;
+  for (let index = 0; index < last; index++) {
+    if (index === first) from = before;
+    before += advance(items[index]);
+  }
+  if (first === last) from = before;
+  const head = inkExtent(items[first].text), tail = inkExtent(items[last].text);
+  const start = from + (items[first].gap ?? 0) + items[first].size * (0.955 - head.top);
+  const end = before + (items[last].gap ?? 0) + items[last].size * (0.955 + tail.bottom);
+  return {from: start, to: end, height: end - start};
+}
+
 export function automaticBorder(fill) {
   return "#" + [1, 3, 5].map(i => Math.floor(parseInt(fill.slice(i, i+2), 16)*2/3).toString(16).padStart(2,"0")).join("");
 }
@@ -794,13 +830,14 @@ export function labelLayout(node, blocks = [], obstacles = []) {
   }
 
   let lines;
+  const ink = inkFitted(node), inkOf = rows => inkSpan(rows, line => line.step);
   if (node.fitText) {
-    let low = 1, high = Math.floor(labelHeight / 1.25);
+    let low = 1, high = Math.floor(labelHeight / (ink ? 0.5 : 1.25));
     lines = makeLines(1);
     while (low <= high) {
       const size = Math.floor((low + high) / 2);
       const candidate = makeLines(size);
-      if (candidate.reduce((sum, line) => sum + line.step, 0) <= labelHeight &&
+      if ((ink ? (inkOf(candidate)?.height ?? 0) : candidate.reduce((sum, line) => sum + line.step, 0)) <= labelHeight &&
           candidate.every(line => line.width <= room(line))) {
         lines = candidate;
         low = size + 1;
@@ -829,10 +866,12 @@ export function labelLayout(node, blocks = [], obstacles = []) {
       lines = makeLines(node.fontSize ?? 16, flowStart);
     }
   }
+  // A látható részükkel illesztett sorok mind kiférnek (a sorközük túlnyúlhat a dobozon).
+  const inkBlock = ink ? inkOf(lines) : null, inkFits = !!inkBlock && inkBlock.height <= available;
   const visible = [];
   let remaining = available - flowStart;
   for (const line of lines) {
-    if (remaining < line.step) break;
+    if (!inkFits && remaining < line.step) break;
     visible.push(line);
     remaining -= line.step;
   }
@@ -848,7 +887,7 @@ export function labelLayout(node, blocks = [], obstacles = []) {
   const extra = available - visible.reduce((sum, line) => sum + line.step, 0);
   let offset = -(available + iconSpace + previewSpace) / 2 + previewSpace;
   const positioned = visible.map(line => {
-    const top = offset + (flow ? flowStart : extra * rank);
+    const top = offset + (flow ? flowStart : inkFits ? (available - inkBlock.height) * rank - inkBlock.from : extra * rank);
     const y = top + (line.gap ?? 0) + line.size * (1.25 / 2 + 0.33);
     offset += line.step;
     const align = line.justify || line.indent > 0 ? "left" : node.alignment ?? "center";
@@ -958,12 +997,16 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
   }
 
   let size = node.fitText ? 1 : Math.round(node.fontSize ?? 16), made;
+  // Keret nélküli illesztett szöveg: a betűk látható részével (labelLayout, inkSpan); forrásnézetben nem.
+  const ink = inkFitted(node) && !rawSource;
+  const inkOf = result => inkSpan(result.rows.map(row => ({text: upper(text.slice(row.from, row.to)), size: row.size, gap: row.gap, step: row.step})),
+    row => row.step + row.gap);
   if (node.fitText) {
-    let low = 1, high = Math.floor(labelHeight / 1.25);
+    let low = 1, high = Math.floor(labelHeight / (ink ? 0.5 : 1.25));
     made = makeRows(1);
     while (low <= high) {
       const middle = Math.floor((low + high) / 2), candidate = makeRows(middle);
-      if (candidate.height <= labelHeight && candidate.fits) { made = candidate; size = middle; low = middle + 1; }
+      if ((ink ? (inkOf(candidate)?.height ?? 0) : candidate.height) <= labelHeight && candidate.fits) { made = candidate; size = middle; low = middle + 1; }
       else high = middle - 1;
     }
   } else made = makeRows(size);
@@ -982,7 +1025,9 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
       made = makeRows(size, flowStart);
     }
   }
-  return {size, labelWidth, labelHeight, top: flow ? flowStart : Math.max(0, (labelHeight - made.height) * rank),
+  // Látható részükkel illesztett sorok: a felső sor teteje lehet a címketerület fölött is (a sorköz túlnyúlik), `top` negatív.
+  const inkBlock = ink ? inkOf(made) : null, inkFits = !!inkBlock && inkBlock.height <= labelHeight;
+  return {size, labelWidth, labelHeight, top: flow ? flowStart : inkFits ? (labelHeight - inkBlock.height) * rank - inkBlock.from : Math.max(0, (labelHeight - made.height) * rank),
     rows: made.rows.map(({from, to, x, width, gap, size, weight, code}) => ({from, to, x, width, gap, size, weight, code}))};
 }
 

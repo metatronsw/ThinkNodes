@@ -6,6 +6,8 @@
 - **Egy sorban:** a gyors eszközökben a link, a tag, a log és a törlés gombja egy sorban áll.
 - **Betűméret:** új doboz betűmérete 20; a Betűméret mező léptetője 10-zel lép, kézzel bármilyen méret beírható.
 - **Keret nélkül:** a szöveg oldalanként 1 egységnyi margóval tölti ki a dobozt.
+- **Keret nélkül, Szöveg a dobozhoz:** a betűk látható része tölti ki a dobozt (nem a sormagasság), egy nagy betű a doboz széléig ér.
+- **Buboréksúgó:** háttere a doboz látott színe (Keret nélkül a vászoné), a szöveg ahhoz olvasható színű.
 
 ## 2026-12-05 – Szerkesztés a megjelenés szerint; Keret nélkül; olvasható nevek
 

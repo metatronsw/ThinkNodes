@@ -31,6 +31,9 @@ const setups = {
   "több szóköz a szavak között": [box("kontener", 0, 0, 300, 240, {text: "Két  szóköz,   három szóköz és    négy, majd egy hosszabb    sor, amely    átfordul a következőbe.", container: true, align: "center", vAlign: "top"})],
   // Keret nélkül (se keret, se háttér): a szöveg oldalanként 1 egységnyi margóval tölti ki a dobozt (labelArea).
   "keret nélkül, kis margó": [box("kontener", 0, 0, 240, 120, {text: lorem, container: true, align: "left", vAlign: "top", backgroundMode: "free"})],
+  // Keret nélkül, a dobozhoz illesztve: a betűk látható része tölti ki a dobozt (inkSpan), nem a sormagasság.
+  "keret nélkül illesztett A": [box("kontener", 0, 0, 544, 544, {text: "A", fitText: true, backgroundMode: "free"})],
+  "keret nélkül illesztett két sor felül": [box("kontener", 0, 0, 400, 300, {text: "Ágy\n\npárna", fitText: true, backgroundMode: "free", vAlign: "top"})],
   "szöveg nem fér ki": [box("kontener", 0, 0, 520, 300, {text, container: true, align: "left", vAlign: "top"}), box("a", 120, -60, 200, 120, {parent: "kontener"})],
 };
 

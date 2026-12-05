@@ -2033,6 +2033,122 @@
   ]
  },
  {
+  "name": "keret nélkül illesztett A",
+  "nodes": [
+   {
+    "id": "kontener",
+    "type": "box",
+    "text": "A",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 544,
+    "h": 544,
+    "fitText": true,
+    "backgroundMode": "free"
+   }
+  ],
+  "blocks": [
+   {
+    "kind": "body",
+    "runs": [
+     {
+      "format": {
+       "bold": false,
+       "code": false,
+       "italic": false,
+       "link": false
+      },
+      "text": "A"
+     }
+    ]
+   }
+  ],
+  "lines": [
+   {
+    "text": "A",
+    "x": 0,
+    "y": 270.865,
+    "anchor": "middle"
+   }
+  ]
+ },
+ {
+  "name": "keret nélkül illesztett két sor felül",
+  "nodes": [
+   {
+    "id": "kontener",
+    "type": "box",
+    "text": "Ágy\n\npárna",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 400,
+    "h": 300,
+    "fitText": true,
+    "backgroundMode": "free",
+    "vAlign": "top"
+   }
+  ],
+  "blocks": [
+   {
+    "kind": "body",
+    "runs": [
+     {
+      "format": {
+       "bold": false,
+       "code": false,
+       "italic": false,
+       "link": false
+      },
+      "text": "Ágy"
+     }
+    ]
+   },
+   {
+    "blankLines": 1,
+    "kind": "body",
+    "runs": [
+     {
+      "format": {
+       "bold": false,
+       "code": false,
+       "italic": false,
+       "link": false
+      },
+      "text": "párna"
+     }
+    ]
+   }
+  ],
+  "lines": [
+   {
+    "text": "Ágy",
+    "x": 0,
+    "y": -72.05,
+    "anchor": "middle"
+   },
+   {
+    "text": "párna",
+    "x": 0,
+    "y": 130.45,
+    "anchor": "middle"
+   }
+  ]
+ },
+ {
   "name": "szöveg nem fér ki",
   "nodes": [
    {
