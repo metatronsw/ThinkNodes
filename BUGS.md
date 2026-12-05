@@ -5,6 +5,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+* Doboz szövegében a több egymás utáni szóközt a megjelenítés egynek rajzolja (a tördelés is egynek számolja), a szerkesztő viszont mindet mutatja, így ezeken a helyeken a szöveg szerkesztésbe lépve elcsúszik. Döntés kell: a megjelenítés is tartsa meg a szóközöket (JS és Swift együtt), vagy a szerkesztő is egynek mutassa őket.
 - Görgethető dobozba kötött vonalvég (`@x,y`): szöveg- és kódfájlnál és CSV-nél a függőleges hely forrássorokhoz kötött (böngészőtől független), de egy hosszú, tördelt soron belül arányos, így a doboz átméretezése után a soron belül kissé elcsúszhat; Markdown, táblázat és passzív .web képpontban tárol. A szerver rajzolója (export, előnézet) a közös egységet csak közelítőleg képpontnak veszi. CSV-nél az olvasó nézet és a táblázatnézet sormagassága eltér.
 
 ### .web doboz (2026-12-04)

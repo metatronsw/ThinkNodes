@@ -5716,6 +5716,7 @@ createApp({
     // A záró sortörés után a böngésző csak akkor mutat üres sort (és tesz oda kurzort), ha még egy sortörés követi.
     // A szöveg ugyanúgy `<code>` elemben áll, mint megjelenítéskor (renderFileText): a betű és a sormagasság így a
     // szerkesztésbe lépve nem változik.
+    const baselineRatios = new Map();   // betűtípus → a HTML-alapvonal eltérése a megjelenítésétől, a betűméret arányában
     const renderCodeEdit = () => {
       if (codeEdit.box) {
         // Doboz szövege: soronként egy blokk, a megjelenítéssel azonos tördelésben és helyen (editLabelLayout). A sorok
@@ -5749,9 +5750,34 @@ createApp({
         };
         const rowFont = row => source || (row.size === made.size && row.weight === 400 && !row.code) ? ""
           : "font-size:" + row.size + "px;font-weight:" + row.weight + (row.code ? ";font-family:ui-monospace,SFMono-Regular,Menlo,monospace" : "") + ";";
-        el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row" style="' + rowFont(row) + "margin:" + row.gap + "px 0 0 " + row.x + "px;width:" + row.width
-          + "px;text-align:" + rowAlign(row) + '">'
+        // A sor stílusa szkriptből (CSSOM) kerül rá: a lapok CSP-je (style-src 'self') az innerHTML-be írt style
+        // attribútumot eldobja – így a sor igazítása, betűje és helye elveszne (Safariban és Chrome-ban is).
+        el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row">'
           + tokensHTML(text, tokens, row.from, row.to) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
+        const spans = made.rows.map((row, index) => {
+          const span = el.children?.[index];
+          if (span?.style) span.style.cssText = rowFont(row) + "margin:" + row.gap + "px 0 0 " + row.x + "px;width:" + row.width + "px;text-align:" + rowAlign(row);
+          return span;
+        });
+        // Alapvonal: a megjelenítés a sor tetejétől a betűméret 0,955-szörösére teszi (labelLayout: 1,25 / 2 + 0,33), a
+        // HTML-sor a betűtípus saját felső kiterjedése szerint – betűtípusonként (és böngészőnként) más. Betűtípusonként
+        // egyszer megmérjük (egy 0 magas elem a sor alapvonalán), és a sort ennyivel toljuk (relatív hely: a többi sor nem mozdul).
+        made.rows.forEach((row, index) => {
+          const span = spans[index];
+          if (!span?.style) return;
+          const key = (row.code ? "mono" : source ? "source" : el.style.fontFamily) + (row.weight >= 700 ? "|b" : "");
+          let ratio = baselineRatios.get(key);
+          if (ratio == null && typeof document !== "undefined" && el.isConnected) {
+            const probe = document.createElement("i");
+            probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+            span.style.position = "relative";
+            span.insertBefore(probe, span.firstChild);
+            const measured = (probe.offsetTop - row.size * (1.25 / 2 + 0.33)) / row.size;
+            probe.remove();
+            if (Number.isFinite(measured) && Math.abs(measured) < 0.5) baselineRatios.set(key, ratio = measured);
+          }
+          if (ratio) { span.style.position = "relative"; span.style.top = (-ratio * row.size).toFixed(2) + "px"; }
+        });
         codeEdit.nodes = null;
         return;
       }
