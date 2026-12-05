@@ -1,4 +1,4 @@
-// Buboréksúgó összecsukott / túl hosszú szöveghez (szerkesztő és megtekintő).
+// Buboréksúgó a dobozban el nem férő szöveghez (szerkesztő).
 // Az egérmutatótól 32 px-re jelenik meg, abba az irányba, amerre több hely van; sosem lóg ki a képernyőről.
 // Csak akkora, amekkora a szövegnek kell; hosszabb szövegnél görgethető (egérgörgő, jobb oldali görgetősáv).
 // Áttűnéssel jelenik meg és tűnik el (0,25 s, mint a doboz alatti Text – app.css); csökkentett mozgásnál azonnal.
@@ -14,7 +14,6 @@ function close() {
   clearTimeout(timer);
   clearTimeout(closing);
   request?.abort();
-  owner?.classList.remove("tooltip-open");
   owner?.removeEventListener("pointermove", track);
   owner = null;
   const leaving = tooltip;
@@ -77,8 +76,6 @@ export function showTooltip(event, render, justified, colors, alignment) {
       tooltip.addEventListener("pointerenter", () => clearTimeout(closing));
       tooltip.addEventListener("pointerleave", event => { if (!owner?.contains(event.relatedTarget)) close(); });
       tooltip.addEventListener("pointerdown", () => close());
-      // A doboz alatti Text elhalványul (app.css: .tooltip-open), a súgó ugyanolyan ütemben jelenik meg.
-      currentTarget.classList.add("tooltip-open");
       requestAnimationFrame(() => { if (tooltip) tooltip.style.opacity = "1"; });
     } catch { /* Hover previews are optional when disconnected. */ }
   }, 350);

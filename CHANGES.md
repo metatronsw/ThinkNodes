@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-05 – Szövegfájl keret nélkül gomb nélkül; teljes megjegyzés; felirat a vonalban
+
+- **Szövegfájl doboz** (.txt, .md, .json stb.): a gyors eszközökből kikerült a keret ki/be gomb; a régi „keret kikapcsolva” beállítás nem hat, a doboz kerettel jelenik meg.
+- **Fájlnév szerkesztése:** a gomb ikonja ugyanaz, mint a doboz Név szerkesztése gombjáé.
+- **Új vonal:** húzással létrehozva a felirat alapból a vonalban áll.
+- **Megjegyzés a doboz alatt:** minden sora látszik – nincs sorkorlát („…”), nincs megjegyzés-buboréksúgó és elhalványítás. Buboréksúgó csak a doboz saját szövegéhez nyílik, ha az nem fér el.
+
 ## 2026-12-05 – Doboz: betűméret 20, gyors eszközök egy sorban, Keret nélkül kis margóval
 
 - **Nincs összecsukás:** a doboz „Összecsukás (csak az első sor)” gombja megszűnt; ha a szöveg nem fér el, a doboz magától rövidít („…”).

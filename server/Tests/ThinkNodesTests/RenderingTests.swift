@@ -87,18 +87,11 @@ import VaporTesting
 }
 
 
-@Test func textFileBoxFrameCanBeSwitchedOffInEveryBackgroundMode() throws {
+/// Szövegfájl doboz: a keretkapcsoló megszűnt; a régi `frame: false` már nem veszi le a keretet (keret nélkül: Keret nélkül mód).
+@Test func textFileBoxFrameSwitchIsGone() throws {
     var note = Idea(id: "note", type: "text", file: CanvasFile(asset: "file-note", filename: "jegyzet.txt"), position: Point(x: 0, y: 0))
-    #expect(!boardSVG(Worksheet(title: "Keret", nodes: [note])).contains(#"class="node-surface" fill="\#(note.fill)" stroke="none""#))
     note.frame = false
-    var board = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(Worksheet(title: "Keret", nodes: [note])))
-    try board.validate()
-    #expect(board.nodes[0].frame == false)
-    #expect(boardSVG(board).contains(#"class="node-surface" fill="\#(note.fill)" stroke="none""#))
-    // Közönséges dobozra a kapcsoló nem hat.
-    var box = Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0))
-    box.frame = false
-    #expect(!boardSVG(Worksheet(title: "Keret", nodes: [box])).contains(#"stroke="none" stroke-width="1.6""#))
+    #expect(!boardSVG(Worksheet(title: "Keret", nodes: [note])).contains(#"class="node-surface" fill="\#(note.fill)" stroke="none""#))
 }
 
 /// A vonal vastagsága a méretből (1–3) és a téma szorzójából jön; a pontozott és a lüktető (vastag, animált) vonal sem
@@ -995,16 +988,16 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     if chunk == "VP8X" { #expect(data[20] & 0x10 == 0) }
 }
 
-@Test func commentsShowThreeWrappedLinesThenAnEllipsis() {
-    // A megjegyzés a doboz szélességére tördelve legfeljebb 3 sort mutat, ha több van, a 4. sor „…” (geometry.js commentRows);
+@Test func commentsShowEveryWrappedLine() {
+    // A megjegyzés a doboz szélességére tördelve minden sorát mutatja (geometry.js commentRows), nincs „…” és buboréksúgó;
     // a név és a megjegyzés mindig középre zárt.
     var idea = Idea(id: "c", type: "document", text: "egy\nkettő\nhárom", file: CanvasFile(asset: "a.zip"),
                     position: Point(x: 0, y: 0), width: 120, alignment: .left)
-    #expect(visibleComment(idea) == "egy\nkettő\nhárom" && !commentCollapsed(idea))
+    #expect(visibleComment(idea) == "egy\nkettő\nhárom")
     idea.text = "egy kettő három négy öt hat hét nyolc kilenc tíz tizenegy tizenkettő tizenhárom tizennégy"
     let rows = commentRows(idea)
-    #expect(rows.count > 3 && commentCollapsed(idea))
-    #expect(visibleComment(idea) == (rows.prefix(3) + ["…"]).joined(separator: "\n"))
+    #expect(rows.count > 3 && !needsTextTooltip(idea))
+    #expect(visibleComment(idea) == rows.joined(separator: "\n"))
     let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [idea]), noteBase: "/lap")
     #expect(svg.contains("plain-comment align-center") && !svg.contains("align-left"))
 }

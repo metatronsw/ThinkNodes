@@ -22,7 +22,7 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=4";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {youtubeEmbedURL, youtubeID, youtubeThumbURL} from "./youtube.js";
-import {displayShape, useWorksheetGeometry, commentCollapsed, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=41";
+import {displayShape, useWorksheetGeometry, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=41";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=18";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -864,8 +864,6 @@ function castShadow(node) {
 const boxFrameWidth = 1.6;
 const framedType = node => isImage(node) || node.type === "preview";
 const hasFrame = node => isImage(node) ? node.frame === true : node.type === "preview" && node.frame !== false;
-// Szövegfájl- és táblázatdoboz: a felület kerete kikapcsolható (frame: false), bármelyik háttérmód mellett (Rendering.swift boxSurface).
-const frameless = node => isTextFile(node) && node.frame === false;
 // A téma kitöltött dobozokon nem rajzol keretet (graphics.frame.kind "none", pl. Minimalist).
 const themeFrameless = () => graphics.value.frame?.kind === "none";
 function frameOutline(node) {
@@ -909,7 +907,7 @@ function shape(node, linked, dropTarget = false) {
   // A téma kerete (graphics.frame; Rendering.swift boxSurface): vastagság, a doboz saját színe, felület-átlátszatlanság, fényudvar.
   const themed = graphics.value.frame ?? {};
   // A téma kerete elhagyható (graphics.frame.kind "none"; Rendering.swift boxSurface): a zárolt konténer kerete marad.
-  const frame = node.type === "preview" || frameless(node) || (themeFrameless() && !locked) ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
+  const frame = node.type === "preview" || (themeFrameless() && !locked) ? "none" : image ? "none" : themed.color === "fill" ? fill : glass ? "url(#glass-rim)" : glazed ? "url(#fx-rim)" : automaticBorder(fill);
   const frameWidth = themed.width ?? boxFrameWidth;
   const opacity = themed.fillOpacity == null || canvasTint ? undefined : themed.fillOpacity;
   // Fényudvar: a keret alatt háromszoros vastagságú, áttetsző körvonal (szűrő nélkül).
@@ -3799,7 +3797,8 @@ createApp({
     }
 
     function cablePreview(source, point) {
-      const edge = {target: {point}, type: "straight", appearance: "plain", endArrow: true};
+      // Új vonal: a felirata alapból a vonalban áll (Felirat a vonalban).
+      const edge = {target: {point}, type: "straight", appearance: "plain", endArrow: true, labelInLine: true};
       setEndpoint(edge, "source", source);
       return edge;
     }
@@ -7807,19 +7806,15 @@ createApp({
         class: [nodeClasses(node, ui.container), {"editing-object": ui.editing, occupied: ui.occupied, claimed: owner, "own-selected": ownSelected}],
         transform: "translate(" + position.x + " " + position.y + ")",
         onPointerenter: event => {
-          // Buboréksúgó: túl hosszú doboz-szöveg, illetve összecsukott többsoros megjegyzés (fájl- és előnézetes doboz).
-          const tooltip = node.file || node.type === "preview" || node.type === "chart" ? commentCollapsed(node) : isBox(node) && layout.overflow;
+          // Buboréksúgó: csak a doboz saját szövegéhez, ha a dobozban nem fér el (a megjegyzés mindig teljesen látszik).
+          const tooltip = !hasComment(node) && isBox(node) && layout.overflow;
           if (!gesture.value && tooltip && node.text && tableEdit.value?.id !== node.id) showTooltip(event, async signal => {
-            // A megjegyzés sima szöveg (nincs szerveroldali feldolgozás); a doboz szövege formázott markdown.
-            if (hasComment(node)) {
-              // A megjegyzés mindig kisbetűs-nagybetűs, ahogy írták, és középre zárt (nincs NAGYBETŰS / igazítás kapcsolója).
-              return '<div class="plain-comment">' + plainHTML(node.text) + "</div>";
-            }
+            // A doboz szövege formázott markdown.
             const result = await checked(await fetch("/api/text", {method: "POST", signal,
               headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: node.text, breaks: true})}));
             const html = '<div class="md-github">' + await result.text() + "</div>";
             return node.uppercase ? '<div class="is-uppercase">' + html + "</div>" : html;
-          }, node.justified, tooltipColors(node), hasComment(node) ? "center" : node.alignment ?? "center");
+          }, node.justified, tooltipColors(node), node.alignment ?? "center");
         },
         onPointerleave: hideTooltip,
         onPointerdown: event => { hideTooltip(); pressNode(event, node); },
@@ -9607,7 +9602,7 @@ createApp({
           // Név / megjegyzés szerkesztése a vásznon, a meglévő módon: doboz szövege a dobozon, fájlnév a doboz fölötti
           // feliratban, címke és megjegyzés a vásznon megjelenő mezőben.
           if (node.file) {
-            action("edit-name", "Fájlnév szerkesztése", "edit", () => { menu.value = null; nameEdit.value = node.id; });
+            action("edit-name", "Fájlnév szerkesztése", "title-outside", () => { menu.value = null; nameEdit.value = node.id; });
             action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));
           } else if (editsOnBox(node)) action("edit-name", "Szöveg szerkesztése", "edit", () => { menu.value = null; startTextEdit(node); });
           if (node.type === "box") action("box-name", "Név szerkesztése (Shift + dupla kattintás)", "title-outside", () => { menu.value = null; startNameEdit(node); });
@@ -10243,11 +10238,10 @@ createApp({
       ]));
       else if (common.has("surface")) {
         // Kép és előnézetes doboz: keret ki/be és vastagsága; a szín a keret és a buboréksúgó színe.
-        // Szövegfájl és táblázat: csak ki/be (a keret a felületé, vastagsága nem állítható).
+        // Szövegfájl és táblázat: nincs keretkapcsoló (keret nélkül: a Keret nélkül gomb).
         const framed = nodes.every(framedType), textFiles = nodes.every(isTextFile);
-        const framing = textFiles ? !nodes.some(frameless) : nodes.every(hasFrame);
+        const framing = nodes.every(hasFrame);
         const frameTools = textFiles ? [
-          iconToggle(framing ? "Keret: be" : "Keret: ki", framing, () => change("frame", framing ? false : undefined), icon("box-empty")),
           // A táblázatnak nincs Text panelje, a szövegszíne itt állítható.
           common.has("fileText") ? null : color("Szövegszín", "textColor", 1),
         ] : framed ? [

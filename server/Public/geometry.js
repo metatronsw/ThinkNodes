@@ -776,7 +776,7 @@ export function labelLayout(node, blocks = [], obstacles = []) {
   // .web doboz: az előnézeti kép tölti ki, a szöveg csak buboréksúgóban jelenik meg (Rendering.swift ideaDrawing).
   // Linkes doboz előnézettel (Rendering.swift fillsWithPreview): .web mindig, munkalap/külső link ha nincs kikapcsolva.
   if (node.link && (node.link.kind === "web" || !node.staticPreview)) return {width: node.width, height: node.height, extentX: node.width / 2, extentY: node.height / 2,
-    overflow: node.type === "preview" ? commentCollapsed(node) : Boolean(node.text?.trim()), lines: [], labelWidth: node.width, iconSpace: 0, previewSpace: node.height, webPreview: true};
+    overflow: node.type === "preview" ? false : Boolean(node.text?.trim()), lines: [], labelWidth: node.width, iconSpace: 0, previewSpace: node.height, webPreview: true};
   const width = node.width, height = node.height;
   const area = labelArea(node), labelWidth = area.width;
   const iconSpace = 0;  // a link felirata a doboz alatt, a dobozon kívül áll
@@ -1076,9 +1076,8 @@ export function linkCaption(link) {
 export {textWidth, wrapRuns};
 
 // Megjegyzés (fájl-, előnézetes, grafikon- és .web doboz) a doboz alatt: sima szöveg, a doboz szélességére tördelve
-// (13 képpontos betű, a közös betűszélességekkel; Rendering.swift commentRows). Az első 3 sor látszik; ha több, a 4. sor
-// „…”, és a teljes szöveg buboréksúgóban jelenik meg.
-export const commentLimit = 3;
+// (13 képpontos betű, a közös betűszélességekkel; Rendering.swift commentRows). Minden sora látszik (nincs sorkorlát, nincs
+// buboréksúgó).
 export function commentRows(node) {
   const limit = Math.max(10, node.width ?? 176), rows = [];
   for (const source of (node.text ?? "").replace(/\r\n?/g, "\n").trim().split("\n")) {
@@ -1092,9 +1091,5 @@ export function commentRows(node) {
   }
   return rows;
 }
-export const commentCollapsed = node => commentRows(node).length > commentLimit;
-// A látható sorok (legfeljebb 3, utána „…”).
-export function visibleComment(node) {
-  const rows = commentRows(node);
-  return rows.length > commentLimit ? [...rows.slice(0, commentLimit), "…"] : rows;
-}
+// A doboz alatt látható megjegyzés sorai: mind.
+export const visibleComment = commentRows;

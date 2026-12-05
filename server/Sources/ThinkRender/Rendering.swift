@@ -461,7 +461,7 @@ private func ideaDrawing(_ idea: Idea, graphics: VisualTheme.Graphics? = nil, ob
     // .web doboz: az előnézeti kép tölti ki, a szöveg csak buboréksúgóban jelenik meg (geometry.js labelLayout).
     if node.fillsWithPreview {
         return IdeaDrawing(node: node, labelWidth: node.width, previewSpace: node.height,
-                           overflow: node.type == "preview" ? commentCollapsed(node) : !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, lines: [],
+                           overflow: node.type == "preview" ? false : !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, lines: [],
                            extentX: node.width / 2, extentY: node.height / 2)
     }
     let area = labelArea(node)
@@ -771,8 +771,9 @@ package func nodeClasses(_ node: Idea, hasChildren: Bool = false) -> String {
     return classes
 }
 
+/// Buboréksúgó csak a doboz saját, el nem férő szövegéhez (a megjegyzés mindig teljesen látszik).
 package func needsTextTooltip(_ node: Idea, overflow: @autoclosure () -> Bool) -> Bool {
-    if node.hasComment { return commentCollapsed(node) }
+    if node.hasComment { return false }
     return node.isBox && !node.text.isEmpty && overflow()
 }
 
@@ -783,7 +784,6 @@ extension Idea {
     package var isGrid: Bool { type == "table" || type == "csv" }
 }
 
-/// Összecsukott (elrejtett) megjegyzés, amelynek több sora van: a teljes szöveg buboréksúgóban.
 /// A megjegyzés sorai a doboz szélességére tördelve (13 képpontos betű, a közös betűszélességekkel; geometry.js
 /// commentRows párja – pontosan egyezniük kell).
 package func commentRows(_ node: Idea) -> [String] {
@@ -803,17 +803,9 @@ package func commentRows(_ node: Idea) -> [String] {
     return rows
 }
 
-/// A megjegyzésből látható sorok száma; ha több van, a következő sor „…”, a teljes szöveg buboréksúgóban.
-package let commentLimit = 3
-
-package func commentCollapsed(_ node: Idea) -> Bool {
-    commentRows(node).count > commentLimit
-}
-
-/// A doboz alatt látható megjegyzés: sima szöveg, legfeljebb 3 tördelt sora, ha több, alatta „…”.
+/// A doboz alatt látható megjegyzés: sima szöveg, minden tördelt sora (nincs sorkorlát).
 package func visibleComment(_ node: Idea) -> String {
-    let rows = commentRows(node)
-    return (rows.count > commentLimit ? Array(rows.prefix(commentLimit)) + ["…"] : rows).joined(separator: "\n")
+    commentRows(node).joined(separator: "\n")
 }
 
 package func needsTextTooltip(_ node: Idea) -> Bool {
@@ -1141,7 +1133,7 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     let frameWidth = frame?.width ?? 1.6
     // Szövegfájl- és táblázatdoboz kerete kikapcsolható (frame: false).
     // A téma kerete is elhagyható (graphics.frame.kind "none"): ilyenkor csak a zárolt konténer kap körvonalat.
-    let frameless = node.type == "preview" || (node.isTextFile && node.frame == false) || (frame?.hidden == true && !locked)
+    let frameless = node.type == "preview" || (frame?.hidden == true && !locked)
     let stroke = frameless ? "none" : image ? "none" : themed ? escaped(node.fill) : glass ? "url(#glass-rim)" : liquid ? "url(#fx-rim)" : escaped(node.border)
     // Minden doboz kerete sima és egyforma vastag (a zárolt konténer jelzése kivétel).
     let width = locked ? frame?.width.map { number(max(6.4, $0 + 3)) } ?? "6.4" : frame?.width.map(number) ?? "1.6"

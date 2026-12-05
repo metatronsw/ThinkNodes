@@ -1,3 +1,7 @@
+- 2026-12-05 · Szövegfájl doboznál (.txt, .md, .json stb.) a gyors eszközök keret ki/be gombja és a hozzá tartozó kód (frame: false) megszűnt; keret nélkül a Keret nélkül gombbal.
+- 2026-12-05 · A Fájlnév szerkesztése gomb ikonja a doboz Név szerkesztése gombjáé (title-outside).
+- 2026-12-05 · Új vonal létrehozásakor a felirat alapból a vonalban áll (Felirat a vonalban).
+- 2026-12-05 · A doboz alatti megjegyzés minden sora látszik: megszűnt a 3 soros korlát a „…”-tal, a megjegyzés buboréksúgója és az eredeti megjegyzés elhalványítása (JS és Swift); buboréksúgó csak a dobozban el nem férő saját szöveghez.
 - 2026-12-05 · Keret nélküli, a dobozhoz illesztett szöveg (Szöveg a dobozhoz) a betűk becsült látható részével méreteződik és igazodik (nagybetű 0,71, kisbetű 0,53, ékezetes nagybetű 0,95, lelógó szár 0,22 em), nem a sormagassággal: egy „A” a dobozt 1 egységnyi margóval kitölti (szerkesztő, megjelenítés, szerver egyezően; `inkSpan`).
 - 2026-12-05 · Buboréksúgó (túl hosszú doboz-szöveg, összecsukott megjegyzés, grafikonpont) minden objektumon a doboz látott színét kapja háttérnek (Keret nélküli doboznál a vászon színét), a szöveg ahhoz kontrasztos (világoson sötét, sötéten világos); Keret nélküli doboz súgójában eddig nem látszott a szöveg.
 - 2026-12-05 · A doboz „Összecsukás (csak az első sor)” gombja és a hozzá tartozó kód (hideText) megszűnt: ha a szöveg nem fér el, a doboz magától rövidít („…”); a régi összecsukott dobozok teljes szöveggel jelennek meg.
