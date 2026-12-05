@@ -1,3 +1,4 @@
+- 2026-12-05 · Buboréksúgó (túl hosszú doboz-szöveg, összecsukott megjegyzés, grafikonpont) minden objektumon a doboz látott színét kapja háttérnek (Keret nélküli doboznál a vászon színét), a szöveg ahhoz kontrasztos (világoson sötét, sötéten világos); Keret nélküli doboz súgójában eddig nem látszott a szöveg.
 - 2026-12-05 · A doboz „Összecsukás (csak az első sor)” gombja és a hozzá tartozó kód (hideText) megszűnt: ha a szöveg nem fér el, a doboz magától rövidít („…”); a régi összecsukott dobozok teljes szöveggel jelennek meg.
 - 2026-12-05 · Gyors eszközök: a link, a tag, a log és a törlés gombja egy sorban (sima, .web és fájldoboznál is; a publikus kapcsoló és a link másolása is ide került).
 - 2026-12-05 · Új doboz betűmérete 20; a Betűméret mező léptetője 10-zel lép (a 10-es rácsra), kézzel bármilyen egész méret beírható.

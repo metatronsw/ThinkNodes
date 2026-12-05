@@ -760,19 +760,33 @@ function boxFillOpacity(node) {
 // A vászon előtt álló szöveg színe (a doboz neve, a megjegyzés, a link felirata, a Keret nélküli doboz szövege): a
 // vászon színéhez jól olvasható – világos vásznon sötét, sötéten világos (a téma tintájának nappali / esti változata).
 // `preferred`: a beállított szín, ha elég olvasható, marad (Rendering.swift canvasInk).
-function canvasInk(preferred) {
-  const back = paint(currentBoard.value?.background, 0);
+// Olvasható szövegszín a `back` háttéren: a kért szín, ha elég kontrasztos; különben a téma tintájának világos vagy
+// sötét változata, amelyik jobban elüt (világoson sötét, sötéten világos).
+function readableInk(preferred, back) {
   if (preferred && (contrastRatio(preferred, back) ?? 0) >= minimumTextContrast) return preferred;
   const best = [paint(1, 1, "light"), paint(1, 1, "dark")].map(color => [color, contrastRatio(color, back) ?? 0]).sort((a, b) => b[1] - a[1])[0];
   return best[1] > 0 ? best[0] : preferred ?? paint(1, 1);
+}
+function canvasInk(preferred) {
+  return readableInk(preferred, paint(currentBoard.value?.background, 0));
+}
+// A doboz látott színe: a kitöltés a vászon fölött a téma átlátszatlanságával; Keret nélkül (nincs háttér) a vászon.
+function visibleSurface(node) {
+  const back = paint(currentBoard.value?.background, 0);
+  if (backgroundMode(node) === "free" || canvasSurface(node)) return back;
+  return blendedColor(paint(node.fill, 2), back, boxFillOpacity(node)) ?? paint(node.fill, 2);
+}
+// Buboréksúgó (tooltip.js) színei minden objektumon: a háttér a doboz látott színe, a szöveg ahhoz olvasható.
+function tooltipColors(node) {
+  const background = visibleSurface(node);
+  return {background, color: readableInk(paint(node.textColor, 1), background)};
 }
 function boxInk(node) {
   const ink = paint(node.textColor, 1);
   if (!activePalette.value || !editsOnBox(node)) return ink;
   // Keret nélkül: a szöveg közvetlenül a vásznon áll – a vászon színéhez olvasható (mint a név és a megjegyzés).
   if (backgroundMode(node) === "free") return canvasInk(ink);
-  const back = paint(currentBoard.value?.background, 0);
-  const surface = canvasSurface(node) ? back : blendedColor(paint(node.fill, 2), back, boxFillOpacity(node)) ?? paint(node.fill, 2);
+  const surface = visibleSurface(node);
   const current = contrastRatio(ink, surface);
   if (current == null || current >= minimumTextContrast) return ink;
   const best = [paint(1, 1, "light"), paint(1, 1, "dark")].map(color => [color, contrastRatio(color, surface) ?? 0]).sort((a, b) => b[1] - a[1])[0];
@@ -6683,9 +6697,8 @@ createApp({
       const target = event.target?.closest?.("[data-tip]");
       if (!target || gesture.value || event.pointerType === "touch") return;
       const text = target.getAttribute("data-tip");
-      const surface = backgroundMode(node) === "free" ? undefined : surfaceColor(node);
       showTooltip({currentTarget: target, clientX: event.clientX, clientY: event.clientY, type: "pointerover"},
-        async () => "<p>" + escapeHTML(text) + "</p>", false, {background: surface, color: paint(node.textColor, 1)}, "left");
+        async () => "<p>" + escapeHTML(text) + "</p>", false, tooltipColors(node), "left");
     }
     function chartTipLeave(event) {
       const from = event.target?.closest?.("[data-tip]");
@@ -7804,7 +7817,7 @@ createApp({
               headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({text: node.text, breaks: true})}));
             const html = '<div class="md-github">' + await result.text() + "</div>";
             return node.uppercase ? '<div class="is-uppercase">' + html + "</div>" : html;
-          }, node.justified, {background: surfaceColor(node), color: paint(node.textColor, 1)}, hasComment(node) ? "center" : node.alignment ?? "center");
+          }, node.justified, tooltipColors(node), hasComment(node) ? "center" : node.alignment ?? "center");
         },
         onPointerleave: hideTooltip,
         onPointerdown: event => { hideTooltip(); pressNode(event, node); },
