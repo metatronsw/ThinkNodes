@@ -502,6 +502,26 @@ import VaporTesting
             request.body = ByteBuffer(string: "a{}")
         }
         #expect(upload.status == .ok && read("demo/oldal.web/kep/uj.css") == "a{}", "\(upload.status) \(upload.body.string)")
+
+        // A .web egésze az oldaltérképről: nyilvános ki / be, átnevezés (a rá mutató doboz linkje követi), lomtárba.
+        var sheet = try store.load(project, user: admin)
+        sheet.nodes = [Idea(id: "w1", text: "oldal", position: Point(x: 0, y: 0), link: NodeLink(kind: .web, target: "oldal.web"))]
+        _ = try store.update(project, worksheet: sheet, user: admin)
+        #expect(map.body.string.contains("value=\"web-rename\"") && map.body.string.contains("value=\"web-trash\""))
+        func act(_ fields: String) async throws -> TestingHTTPResponse {
+            try await browser.sendRequest(.POST, "/api/web-form/demo", headers: ["Cookie": session, "Content-Type": "application/x-www-form-urlencoded"]) { request in
+                request.body = ByteBuffer(string: fields + "&page=demo&csrf=" + (token.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? token))
+            }
+        }
+        #expect(try await act("action=web-public&web=oldal.web&value=public").status == .seeOther)
+        #expect(try store.webContents(project: "demo", reference: "oldal.web", user: admin, unlocks: [])?.publicWeb == true)
+        #expect(try await act("action=web-public&web=oldal.web&value=internal").status == .seeOther)
+        #expect(try store.webContents(project: "demo", reference: "oldal.web", user: admin, unlocks: [])?.publicWeb == false)
+        #expect(try await act("action=web-rename&web=oldal.web&value=lap").status == .seeOther)
+        #expect(fileManager.fileExists(atPath: root.appendingPathComponent("demo/lap.web").path))
+        #expect(try store.load(project, user: admin).nodes.first?.link?.target == "lap.web")
+        #expect(try await act("action=web-trash&web=lap.web").status == .seeOther)
+        #expect(!fileManager.fileExists(atPath: root.appendingPathComponent("demo/lap.web").path))
     }
 }
 

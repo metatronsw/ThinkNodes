@@ -178,15 +178,17 @@ extension WorksheetStore {
     }
 }
 
-/// A közvetlen fájlcím válaszának típusa: a böngészőben megnyitható (kép, hang, videó, PDF, szöveg) vagy letöltendő.
-/// A szöveges fájl (a HTML is) mindig `text/plain`: a ThinkNodes címén soha nem fut a fájl kódja.
+/// A közvetlen fájlcím válaszának típusa: a böngészőben megnyitható (kép, hang, videó, szöveg) vagy letöltendő.
+/// A szöveges fájl (a HTML is) mindig `text/plain`: a ThinkNodes címén soha nem fut a fájl kódja. A PDF letöltésként
+/// jön (döntés: 2026-12-06): a böngésző PDF-nézője elkülönített (sandbox) dokumentumban nem nyílik meg, kivétel nélkül
+/// pedig a ThinkNodes címén futna.
 package func directFileType(_ name: String) -> (mime: String, inline: Bool) {
     let ext = (name as NSString).pathExtension.lowercased()
     let media = ["png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
                  "svg": "image/svg+xml", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "flac": "audio/flac",
-                 "m4a": "audio/mp4", "aac": "audio/aac", "mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime",
-                 "pdf": "application/pdf"]
+                 "m4a": "audio/mp4", "aac": "audio/aac", "mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime"]
     if let mime = media[ext] { return (mime, true) }
+    if ext == "pdf" { return ("application/pdf", false) }
     let text: Set<String> = ["txt", "md", "markdown", "csv", "tsv", "json", "log", "xml", "yaml", "yml", "swift", "js", "mjs",
                              "css", "html", "htm", "py", "sh", "c", "h", "cpp", "java", "kt", "rs", "go", "sql", "ini", "toml"]
     if text.contains(ext) { return ("text/plain; charset=utf-8", true) }
@@ -345,6 +347,131 @@ extension WorksheetStore {
         }
     }
 
+    /// Fájl áthelyezése a projekt egy másik mappájába (oldaltérkép „⋯” menü; projektek között nem). A neve marad; ha a
+    /// célmappában már van ilyen: 409. A publikus jog vele megy. Visszaadja a rá mutató dobozok miatt módosítandó
+    /// lapokat (a hívó menti őket közös szerkesztésen át, hogy a nyitott szerkesztők is megkapják).
+    package func moveFolderFile(_ folder: WorksheetPath, named name: String, to target: WorksheetPath, user: User?,
+                                unlocks: Set<String>) throws -> [(path: WorksheetPath, sheet: Worksheet)] {
+        try lock.withLock {
+            guard folder.parts[0] == target.parts[0] else { throw Abort(.badRequest, reason: "Fájl csak a projekten belül helyezhető át.") }
+            guard folder.folderMain.parts != target.folderMain.parts else { return [] }
+            let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: false)
+            _ = try folderContextLocked(target, user: user, unlocks: unlocks, manage: false)
+            let source = try folderFileURL(folder.folderMain, named: name)
+            let real = source.lastPathComponent
+            let targetDirectory = try self.folder(target.folderMain)
+            guard isPlainFolder(targetDirectory) else { throw Abort(.notFound) }
+            let destination = targetDirectory.appendingPathComponent(real)
+            try rejectLink(destination)
+            guard !files.fileExists(atPath: destination.path) else {
+                throw Abort(.conflict, reason: "A célmappában már van ilyen nevű fájl vagy mappa.")
+            }
+            // A dobozok a fájl régi azonosítóival is hivatkozhatnak rá (`mediaFiles`: régi név → valódi név).
+            let aliases = Set([real] + (ctx.local.mediaFiles ?? [:]).filter { $0.value == real }.map(\.key))
+            try files.moveItem(at: source, to: destination)
+            var metadata = ctx.local
+            let media = (metadata.mediaFiles ?? [:]).filter { !aliases.contains($0.key) && $0.value != real }
+            metadata.mediaFiles = media.isEmpty ? nil : media
+            var wasPublic = false
+            if var names = metadata.publicFiles, let index = names.firstIndex(of: real) {
+                names.remove(at: index)
+                metadata.publicFiles = names.isEmpty ? nil : names
+                wasPublic = true
+            }
+            var next = ctx
+            next.rules[ctx.directory] = metadata
+            do { try persist(next, previous: ctx) }
+            catch { try? files.moveItem(at: destination, to: source); throw error }
+            if wasPublic, let targetCtx = try? folderContextLocked(target, user: user, unlocks: unlocks, manage: false) {
+                var targetMetadata = targetCtx.local
+                targetMetadata.publicFiles = Array(Set((targetMetadata.publicFiles ?? []) + [real])).sorted()
+                var targetNext = targetCtx
+                targetNext.rules[targetCtx.directory] = targetMetadata
+                try? persist(targetNext, previous: targetCtx)
+            }
+            return fileReferenceUpdatesLocked(project: folder.parts[0], from: Array(folder.parts.dropFirst()), aliases: aliases,
+                                              to: Array(target.parts.dropFirst()), name: real)
+        }
+    }
+
+    /// A projekt lapjai, amelyeken doboz mutat az áthelyezett fájlra (`from` mappa, `aliases` nevek egyikén): a doboz
+    /// az új helyre (`to`, a fájl valódi `name` nevével) mutat; a saját mappájába került fájlnál forrás nélkül.
+    func fileReferenceUpdatesLocked(project: String, from old: [String], aliases: Set<String>, to new: [String], name: String)
+        -> [(path: WorksheetPath, sheet: Worksheet)] {
+        var result: [(path: WorksheetPath, sheet: Worksheet)] = []
+        for path in projectSheetsLocked(project) {
+            guard var sheet = try? read(worksheetURL(path)) else { continue }
+            let here = Array(path.parts.dropFirst())
+            var changed = false
+            for index in sheet.nodes.indices {
+                guard let file = sheet.nodes[index].file, !file.isCommon, aliases.contains(file.asset) else { continue }
+                let owner = file.source.map { $0.isEmpty ? [] : $0.split(separator: "/").map(String.init) } ?? here
+                guard owner == old else { continue }
+                sheet.nodes[index].file?.asset = name
+                sheet.nodes[index].file?.source = new == here ? nil : new.joined(separator: "/")
+                changed = true
+            }
+            if changed { result.append((path, sheet)) }
+        }
+        return result
+    }
+
+    /// Almappa áthelyezése a projekt egy másik mappájába (a lapjaival és fájljaival; projektek között nem). A neve marad;
+    /// önmagába vagy a saját almappájába nem tehető. A rá mutató laplinkeket és fájlhivatkozásokat a hívó frissíti
+    /// (`folderLinkUpdates`, mint átnevezésnél). Visszaadja a régi és az új útvonalat.
+    package func moveSubfolder(_ folder: WorksheetPath, named name: String, to target: WorksheetPath, user: User?,
+                               unlocks: Set<String>) throws -> (old: WorksheetPath, new: WorksheetPath) {
+        try lock.withLock {
+            guard folder.parts[0] == target.parts[0] else { throw Abort(.badRequest, reason: "Mappa csak a projekten belül helyezhető át.") }
+            let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: true)
+            _ = try folderContextLocked(target, user: user, unlocks: unlocks, manage: true)
+            let (source, path) = try subfolderLocked(ctx, folder.folderMain, name)
+            guard !target.parts.starts(with: path.parts) else {
+                throw Abort(.preconditionFailed, reason: "A mappa nem tehető önmagába vagy a saját almappájába.")
+            }
+            let moved = try WorksheetPath(target.folderMain.parts + [path.parts.last!])
+            guard moved.url != path.url else { return (path, moved) }
+            let destination = try self.folder(moved)
+            guard !files.fileExists(atPath: destination.path), !files.fileExists(atPath: destination.appendingPathExtension("thnode").path) else {
+                throw Abort(.conflict, reason: "A célmappában már van ilyen nevű mappa vagy munkalap.")
+            }
+            try rejectLink(destination)
+            try files.moveItem(at: source, to: destination)
+            var settings = ctx.rules[ctx.project]!
+            movePolicyKeys(&settings, from: path.parts.dropFirst().joined(separator: "/"), to: moved.parts.dropFirst().joined(separator: "/"))
+            do { try write(settings, to: settingsURL(ctx.project)) }
+            catch { try? files.moveItem(at: destination, to: source); throw error }
+            return (path, moved)
+        }
+    }
+
+    /// A projekt mappái (a gyökérrel; rejtett, .web és lomtár nélkül), mélységi sorrendben, legfeljebb `limit`, a
+    /// megjelenített neveik láncával („Projekt / Mappa / Almappa”): az áthelyezés célpontjai.
+    package func projectFolders(_ project: String, limit: Int = 300) -> [(path: WorksheetPath, label: String)] {
+        lock.withLock {
+            guard let root = try? WorksheetPath([project]), let directory = try? folder(root), isPlainFolder(directory) else { return [] }
+            func title(_ url: URL, _ fallback: String) -> String {
+                guard let settings = try? settingsURL(url), files.fileExists(atPath: settings.path), let rule = try? readPolicy(settings),
+                      let title = rule.title, !title.isEmpty else { return fallback }
+                return title
+            }
+            var result: [(path: WorksheetPath, label: String)] = []
+            func visit(_ path: WorksheetPath, _ url: URL, _ label: String) {
+                guard result.count < limit else { return }
+                result.append((path, label))
+                let names = ((try? files.contentsOfDirectory(atPath: url.path)) ?? [])
+                    .filter { !$0.hasPrefix(".") && !$0.lowercased().hasSuffix(".web") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                for name in names {
+                    let child = url.appendingPathComponent(name)
+                    guard isPlainFolder(child), let childPath = try? WorksheetPath(path.parts + [name]) else { continue }
+                    visit(childPath, child, label + " / " + title(child, name))
+                }
+            }
+            visit(root, directory, title(directory, project))
+            return result
+        }
+    }
+
     /// Almappa a projekt lomtárába (a lapjaival és fájljaival együtt; onnan visszaállítható).
     package func trashSubfolder(_ folder: WorksheetPath, named name: String, user: User?, unlocks: Set<String>) throws {
         try lock.withLock {
@@ -434,7 +561,10 @@ extension WorksheetStore {
                 guard isPlainFolder(entry), let path = try? WorksheetPath([entry.lastPathComponent.precomposedStringWithCanonicalMapping]),
                       sheetNamesLocked(path.parts).isEmpty, let ctx = try? context(path) else { return nil }
                 let access = accessLocked(ctx, user: user, unlocks: unlocks)
-                return access.readable || access.locked ? (path, access) : nil
+                // A rejtett projektet – mint a lapos projektek kártyáját (`list`, `rootsOnly`) – csak az admin és a létrehozó
+                // (meghívási jog) látja, a kártyán a „Rejtett” jelvénnyel.
+                guard access.readable || access.locked, !access.hidden || (access.readable && access.invitable) else { return nil }
+                return (path, access)
             }.sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
         }
     }
@@ -465,6 +595,17 @@ extension WorksheetStore {
                     sheet.nodes[index].link?.target = target
                     changed = true
                 }
+                // Más mappa fájljára mutató doboz (`file.source`, a projekthez viszonyítva): az áthelyezett / átnevezett
+                // mappa alatt az új helyre.
+                let oldRelative = Array(oldParts.dropFirst()), newRelative = Array(newParts.dropFirst())
+                for index in sheet.nodes.indices {
+                    guard let file = sheet.nodes[index].file, !file.isCommon, let source = file.source else { continue }
+                    let owner = source.isEmpty ? [] : source.split(separator: "/").map(String.init)
+                    guard !oldRelative.isEmpty, owner.starts(with: oldRelative) else { continue }
+                    let moved = newRelative + owner.dropFirst(oldRelative.count)
+                    sheet.nodes[index].file?.source = moved == Array(current.dropFirst()) ? nil : moved.joined(separator: "/")
+                    changed = true
+                }
                 if changed { result.append((path, sheet)) }
             }
             return result
@@ -480,7 +621,7 @@ extension WorksheetStore {
     package func beginFolderUpload(_ folder: WorksheetPath, named name: String, user: User?, unlocks: Set<String>) throws -> URL {
         try lock.withLock {
             let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: false)
-            try checkUploadName(name, in: ctx.directory)
+            try checkUploadName(name, in: ctx.directory, metadata: ctx.local)
             let temporary = ctx.directory.appendingPathComponent(".upload-" + UUID().uuidString)
             try rejectLink(temporary)
             guard files.createFile(atPath: temporary.path, contents: nil) else { throw Abort(.internalServerError) }
@@ -492,7 +633,7 @@ extension WorksheetStore {
     package func finishFolderUpload(_ folder: WorksheetPath, temporary: URL, named name: String, user: User?, unlocks: Set<String>) throws {
         try lock.withLock {
             let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: false)
-            try checkUploadName(name, in: ctx.directory)
+            try checkUploadName(name, in: ctx.directory, metadata: ctx.local)
             guard temporary.deletingLastPathComponent().standardizedFileURL == ctx.directory.standardizedFileURL,
                   temporary.lastPathComponent.hasPrefix(".upload-"), isSheetFile(temporary) else { throw Abort(.badRequest) }
             let handle = try FileHandle(forReadingFrom: temporary)
@@ -505,10 +646,12 @@ extension WorksheetStore {
         }
     }
 
-    private func checkUploadName(_ name: String, in directory: URL) throws {
+    /// A név ütközése ugyanaz, mint a dobozos (12 MiB alatti) úton: az átnevezett fájl régi neve (`mediaFiles[régi] = új`)
+    /// is foglalt – különben az új fájl a régi névre hivatkozó dobozok megfeleltetése miatt az átnevezettet mutatná.
+    private func checkUploadName(_ name: String, in directory: URL, metadata: DocumentPolicy?) throws {
         let ext = (name as NSString).pathExtension.lowercased()
         guard validImageStem(name), !name.hasPrefix("."), canvasAssetType(name) == nil else { throw Abort(.badRequest, reason: "Érvénytelen fájlnév.") }
         guard ext != TableFiles.fileExtension else { throw Abort(.payloadTooLarge, reason: "A táblázatfájl legfeljebb 12 MiB lehet.") }
-        _ = try unusedAttachment(name, in: directory, metadata: nil)
+        _ = try unusedAttachment(name, in: directory, metadata: metadata)
     }
 }

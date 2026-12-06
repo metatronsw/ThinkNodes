@@ -3,8 +3,8 @@
 // (cards.js). A lapok csak bélyegképként látszanak; a kártya a szerkesztőt nyitja (a nagy megtekintő vászon megszűnt).
 import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
 import {isPost, submitInPlace} from "./inplace-forms.js";
-import "./cards.js";
-import "./peer-popup.js";
+import "./cards.js?v=2";
+import "./peer-popup.js?v=3";
 import {importPackage, isPackageZip} from "./package.js";
 import {copySheet, moveSheet} from "./sheet-move.js";
 import {droppedItems, isHTMLFile, readFolder, singlePageFolder, uploadFolder, uploadFolderAsWeb} from "./folder-upload.js";

@@ -102,6 +102,8 @@ class Safari:
 
 def move(x, y, duration=16): return {"type": "pointerMove", "duration": duration, "x": max(2, min(1560, round(x))), "y": max(2, min(880, round(y)))}
 DOWN, UP = {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}
+# A vásznat csak a jobb gomb pásztázza (2026-11-27 óta; a bal gombos húzás üres vásznon semmit sem mozdít).
+RIGHT_DOWN, RIGHT_UP = {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}
 def pause(ms): return {"type": "pause", "duration": ms}
 
 def path(points, steps, duration=16):
@@ -117,8 +119,9 @@ def recorded(safari, run, settle=.5):
     time.sleep(settle)
     return safari.js("return __perf.stop()")
 
-def drag(safari, points, steps, keys_down=None, keys_up=None, hold=120):
-    actions = [move(*points[0], 0), DOWN, pause(hold)] + path(points, steps) + [pause(60), UP]
+def drag(safari, points, steps, keys_down=None, keys_up=None, hold=120, right=False):
+    """`right`: jobb gombbal (pásztázás)."""
+    actions = [move(*points[0], 0), RIGHT_DOWN if right else DOWN, pause(hold)] + path(points, steps) + [pause(60), RIGHT_UP if right else UP]
     if keys_down:
         pad = [{"type": "pause"}] * (len(actions) - 1)
         safari.pointer([pause(40)] + actions, [{"type": "keyDown", "value": keys_down}] + pad + [{"type": "keyUp", "value": keys_up or keys_down}])
@@ -130,13 +133,13 @@ def idle(s): return recorded(s, lambda: time.sleep(1.5), 0)
 
 def pan_slow(s):
     p = s.js("return __perf.emptyPoint()")
-    return recorded(s, lambda: drag(s, [(p["x"], p["y"]), (p["x"] + 500, p["y"] + 250), (p["x"], p["y"])], 50))
+    return recorded(s, lambda: drag(s, [(p["x"], p["y"]), (p["x"] + 500, p["y"] + 250), (p["x"], p["y"])], 50, right=True))
 
 def pan_fast(s):
     """Nagy, hirtelen pásztázás: néhány képkocka alatt egy képernyőnyit, oda-vissza."""
     p = s.js("return __perf.emptyPoint()")
     far = (p["x"] + 900, p["y"] + 500)
-    return recorded(s, lambda: drag(s, [(p["x"], p["y"]), far, (p["x"], p["y"]), far, (p["x"], p["y"])], 7))
+    return recorded(s, lambda: drag(s, [(p["x"], p["y"]), far, (p["x"], p["y"]), far, (p["x"], p["y"])], 7, right=True))
 
 def zoom(s, delta, steps, cycles):
     """Görgős nagyítás a vászon közepén: ki, majd vissza; a végén a nyugalmi (újrarajzoló) képkockákkal együtt."""
@@ -222,7 +225,7 @@ def focus_on(s, selector, width):
         p = s.js("return __perf.emptyPoint()")
         if not p: break
         dx, dy = max(-600, min(600, b["dx"])), max(-400, min(400, b["dy"]))
-        drag(s, [(p["x"], p["y"]), (p["x"] + dx, p["y"] + dy)], 6)
+        drag(s, [(p["x"], p["y"]), (p["x"] + dx, p["y"] + dy)], 6, right=True)
         time.sleep(.4)
     return info
 
@@ -245,6 +248,15 @@ def table_wheel(s, selector):
       const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
       return __perf.drive(80, i => { if (i < 60) { __perf.wheel(x, y, 60); el.scrollTop += 60; } });
     """, selector)
+
+def table_wheel_view(s, selector='[data-node^="f"][data-type="table"]'):
+    """Görgő a kijelölt táblázatdoboz fölött nézetmódban. Kijelöletlen doboz fölött a görgő a vásznat nagyítaná (ez a
+    táblázat görgetése helyett a nagyítást mérte, és a nézetet a cellás lépésekhez használhatatlanná kicsinyítette)."""
+    p = s.js("const b = document.querySelector(arguments[0] + ' .node-surface').getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + 12}", selector)
+    s.pointer([move(p["x"], p["y"], 0), DOWN, pause(40), UP, pause(300)])
+    if not s.js("return !!document.querySelector(arguments[0] + '.own-selected')", selector): return {"skipped": "a táblázat nem jelölődött ki"}
+    try: return table_wheel(s, selector + " .node-note")
+    finally: deselect(s)
 
 def table_edit_enter(s, selector='[data-node^="f"][data-type="table"]'):
     s.js("document.querySelector(arguments[0]).dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); return 1", selector)
@@ -322,7 +334,7 @@ def run(label, base, sheet, only, options=None, query=""):
         if not only or "table" in only:
             focus_on(s, '[data-node^="f"][data-type="table"] .node-surface', 700)
             step("table:scroll_view", table_scroll_view)
-            step("table:wheel_view", table_wheel, '[data-node^="f"][data-type="table"] .node-note')
+            step("table:wheel_view", table_wheel_view)
             if table_edit_enter(s):
                 step("table:scroll_edit", table_scroll_edit)
                 step("table:wheel_edit", table_wheel, ".tn-table-scroll")

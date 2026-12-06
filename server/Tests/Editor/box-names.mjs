@@ -3,7 +3,7 @@
 // Futtatás a server/ mappából: node Tests/Editor/box-names.mjs; a fixture újraírása (szándékos változásnál): --write.
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
-import {nameLayout, nameStyle} from "../../Public/geometry.js";
+import {nameLayout, nameStyle, previewNameLift} from "../../Public/geometry.js";
 
 const fixture = "Tests/Fixtures/box-names.json";
 const cases = [
@@ -28,8 +28,9 @@ const actual = cases.map(item => {
   const layout = nameLayout({type: "box", name: item.name, nameNote: item.note, list: item.list, width: item.width});
   return {...item, lines: layout?.lines ?? [], height: layout?.height ?? 0};
 });
-// Nem doboz (pl. előnézet) és üres név: nincs felirat.
-assert.equal(nameLayout({type: "preview", name: "x", width: 100}), null);
+// Előnézetes (linkes) dobozon is van név (döntés: 2026-12-06), a link felirata fölé emelve; más típuson és üres névvel nincs.
+assert.equal(nameLayout({type: "preview", name: "x", width: 100})?.lift, previewNameLift);
+assert.equal(nameLayout({type: "image", name: "x", width: 100}), null);
 assert.equal(nameLayout({type: "box", name: "  ", width: 100}), null);
 // A sorok magassága és a jel helye.
 for (const item of actual) {

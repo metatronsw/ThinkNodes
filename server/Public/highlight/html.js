@@ -87,26 +87,44 @@ function tag(scanner) {
 
 export const htmlLanguage = {
   extensions: ["html", "htm"],
-  scan(scanner) {
-    while (!scanner.atEnd) {
-      const unit = scanner.current, start = scanner.position;
-      if (scanner.startsWith("<!--")) {
-        scanner.position += 4;
-        while (!scanner.atEnd && !scanner.startsWith("-->")) scanner.position++;
-        scanner.position = Math.min(scanner.position + 3, scanner.end);
-        scanner.mark("c", start);
-      } else if (unit === LT && (scanner.peek() === BANG || scanner.peek() === QUESTION)) {
-        // <!DOCTYPE html>, <?xml … ?>
-        scanner.skipWhile(next => next !== GT);
-        scanner.position = Math.min(scanner.position + 1, scanner.end);
-        scanner.mark("k", start);
-      } else if (unit === LT && (isLetter(scanner.peek()) || (scanner.peek() === SLASH && isLetter(scanner.peek(2))))) {
-        tag(scanner);
-      } else if (unit === AMP && entity(scanner)) {
-        continue;
-      } else {
-        scanner.position++;
-      }
-    }
-  },
+  scan,
 };
+
+/// XML és SVG (HTMLLanguage.xml): ugyanaz a színező; a `<![CDATA[ … ]]>` szakasz szövegként látszik.
+export const xmlLanguage = {
+  extensions: ["xml", "svg", "xsd", "xsl", "xslt", "plist", "rss", "atom", "xhtml"],
+  scan,
+};
+
+function scan(scanner) {
+  while (!scanner.atEnd) {
+    const unit = scanner.current, start = scanner.position;
+    if (scanner.startsWith("<!--")) {
+      scanner.position += 4;
+      while (!scanner.atEnd && !scanner.startsWith("-->")) scanner.position++;
+      scanner.position = Math.min(scanner.position + 3, scanner.end);
+      scanner.mark("c", start);
+    } else if (scanner.startsWith("<![CDATA[")) {
+      // A jelölők írásjelek, a tartalom szöveg (benne `<` és `>` is lehet).
+      scanner.position += 9;
+      scanner.mark("o", start);
+      const body = scanner.position;
+      while (!scanner.atEnd && !scanner.startsWith("]]>")) scanner.position++;
+      scanner.mark("s", body);
+      const close = scanner.position;
+      scanner.position = Math.min(scanner.position + 3, scanner.end);
+      scanner.mark("o", close);
+    } else if (unit === LT && (scanner.peek() === BANG || scanner.peek() === QUESTION)) {
+      // <!DOCTYPE html>, <?xml … ?>
+      scanner.skipWhile(next => next !== GT);
+      scanner.position = Math.min(scanner.position + 1, scanner.end);
+      scanner.mark("k", start);
+    } else if (unit === LT && (isLetter(scanner.peek()) || (scanner.peek() === SLASH && isLetter(scanner.peek(2))))) {
+      tag(scanner);
+    } else if (unit === AMP && entity(scanner)) {
+      continue;
+    } else {
+      scanner.position++;
+    }
+  }
+}

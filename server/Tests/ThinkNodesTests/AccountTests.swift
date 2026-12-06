@@ -66,6 +66,20 @@ import VaporTesting
         #expect(color.status == .seeOther)
         #expect(try store.settings().preferences?["Anna"]?.color == "#12ab34")
 
+        // Megjeleníthető név: a profilban ez látszik, mellette a felhasználónév; túl hosszúnál hiba, a név marad.
+        struct DisplayName: Content { var displayName: String; var csrf: String }
+        func rename(_ text: String) async throws -> TestingHTTPResponse {
+            try await browser.sendRequest(.POST, "/account/name", headers: ["Cookie": session]) { request in
+                try request.content.encode(DisplayName(displayName: text, csrf: csrf), as: .urlEncodedForm)
+            }
+        }
+        #expect(try await rename("Nagy Anna").status == .seeOther)
+        #expect(try store.user(named: "Anna")?.displayName == "Nagy Anna")
+        let named = try await get(browser, "/account", headers: ["Cookie": session]).body.string
+        #expect(named.contains("<h2>Nagy Anna</h2>") && named.contains("Anna · szerkesztő"))
+        #expect(try await rename(String(repeating: "a", count: 61)).status == .unprocessableEntity)
+        #expect(try store.user(named: "Anna")?.displayName == "Nagy Anna")
+
         struct Password: Content { var current: String; var password: String; var confirm: String; var csrf: String }
         func change(_ current: String, _ password: String, _ confirm: String, cookie: String) async throws -> TestingHTTPResponse {
             try await browser.sendRequest(.POST, "/account/password", headers: ["Cookie": cookie]) { request in
@@ -293,4 +307,48 @@ import VaporTesting
     // A figyelő háttérszálon fut: rövid várakozás után mind a négy változás (3 új, 1 olvasás) megérkezett.
     for _ in 0..<50 where changed.withLock({ $0.count }) < 4 { try await Task.sleep(nanoseconds: 20_000_000) }
     #expect(changed.withLock { $0 } == ["anna", "anna", "anna", "anna"])
+}
+
+// Saját Google-fiók (Fiókom): összekötés az igazolt címmel (másé nem lehet), leválasztás csak a jelenlegi jelszóval.
+@Test func ownGoogleAccountLinksAndUnlinks() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-google-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"), google: "admin@example.com")
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
+    #expect(throws: Abort.self) { try store.linkOwnGoogle(name: "Anna", email: "ADMIN@example.com") }
+    #expect(try store.linkOwnGoogle(name: "Anna", email: " Anna@Example.com ").google == "anna@example.com")
+    #expect(try store.user(google: "anna@example.com")?.name == "Anna")
+    #expect(throws: Abort.self) { try store.unlinkOwnGoogle(name: "Anna", current: "rossz-jelszo") }
+    #expect(try store.user(named: "Anna")?.google == "anna@example.com")
+    #expect(try store.unlinkOwnGoogle(name: "Anna", current: "anna-jelszava").google == nil)
+    #expect(try store.user(google: "anna@example.com") == nil)
+
+    // A Fiókom oldalon: Google nélküli szervernél és összekötött fiók nélkül nincs Google-gomb; összekötve van, a
+    // leválasztás űrlapjával.
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let loginPage = try await get(browser, "/login")
+        let loginToken = try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(loginPage)]) { request in
+            try request.content.encode(Credentials(name: "Anna", password: "anna-jelszava", csrf: loginToken), as: .urlEncodedForm)
+        }
+        let session = try cookie(signedIn)
+        #expect(!(try await get(browser, "/account", headers: ["Cookie": session]).body.string.contains("account-google")))
+        _ = try store.linkOwnGoogle(name: "Anna", email: "anna@example.com")
+        let page = try await get(browser, "/account?tab=google", headers: ["Cookie": session]).body.string
+        #expect(page.contains("id=\"account-google\"") && page.contains("anna@example.com") && page.contains("action=\"/account/google-unlink\""))
+        let csrf = try attribute("name=\"csrf\" value=\"", in: page)
+        struct Unlink: Content { var current: String; var csrf: String }
+        let wrong = try await browser.sendRequest(.POST, "/account/google-unlink", headers: ["Cookie": session]) { request in
+            try request.content.encode(Unlink(current: "rossz-jelszo", csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(wrong.status == .forbidden)
+        let done = try await browser.sendRequest(.POST, "/account/google-unlink", headers: ["Cookie": session]) { request in
+            try request.content.encode(Unlink(current: "anna-jelszava", csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(done.status == .seeOther)
+        #expect(try store.user(named: "Anna")?.google == nil)
+        #expect(try await get(browser, "/account", headers: ["Cookie": try cookie(done)]).status == .ok)
+    }
 }

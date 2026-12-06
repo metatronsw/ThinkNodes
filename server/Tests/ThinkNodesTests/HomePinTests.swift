@@ -95,6 +95,13 @@ import VaporTesting
     var sheet = try store.open(project, user: owner)
     _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: "member"), user: owner, unlocks: [])
     _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "hide"), user: owner, unlocks: [])
+    // Főoldali rögzítés: a tag nem, a létrehozó igen.
+    let member = try #require(try store.user(named: "member"))
+    #expect(throws: Abort.self) {
+        try store.manage(project, operation: DocumentAction(scope: "project", action: "pin"), user: member, unlocks: [])
+    }
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "pin"), user: owner, unlocks: [])
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "pin"), user: owner, unlocks: [])
     // Egy lapra tett és egy lapra nem tett fájl a projekt mappájában.
     try Data("a".utf8).write(to: root.appendingPathComponent("rejtett/lapon.txt"))
     try Data("b".utf8).write(to: root.appendingPathComponent("rejtett/magaban.txt"))
@@ -120,6 +127,9 @@ import VaporTesting
         // Oldaltérkép: a fában nincs fájllista; jobb oldalon a lapra nem tett fájl jelölve.
         let map = try await get(browser, "/rejtett/?map", headers: ["Cookie": try await signIn("owner")]).body.string
         #expect(!map.contains("tree-files-label"))
+        // A tag oldaltérképén nincs rögzítő gomb, csak az állapot.
+        let memberMap = try await get(browser, "/rejtett/?map", headers: ["Cookie": try await signIn("member")]).body.string
+        #expect(!memberMap.contains("data-document-action=\"pin\"") && memberMap.contains("<span class=\"setting-label\">Rögzítés</span>"))
         // A sor elején a kezelés („⋯”), utána a név: a sor jelölése a saját `<li>`-jén.
         func row(_ name: String) -> Substring? {
             guard let link = map.range(of: "<a class=\"file-name\" href=\"/rejtett/\(name)\""),

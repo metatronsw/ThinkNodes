@@ -6,7 +6,7 @@ Használat: python3 Tests/Perf/safari-pan.py [LAP] [körök] [query]     (TN_PAN
 import math, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from perf import Safari, move, DOWN, UP, pause, editor_url
+from perf import Safari, move, RIGHT_DOWN, RIGHT_UP, pause, editor_url
 
 recorder = open(os.path.join(HERE, "recorder.js"), encoding="utf-8").read()
 planner = open(os.path.join(HERE, "pan-plan.js"), encoding="utf-8").read()
@@ -27,11 +27,11 @@ def pan(s, dx, dy):
     p = s.js("return __perf.emptyPoint()")
     if not p: return False
     x0, y0 = p["x"], p["y"]
-    acts = [move(x0, y0, 0), DOWN, pause(30)]
+    acts = [move(x0, y0, 0), RIGHT_DOWN, pause(30)]   # pásztázás: jobb gomb (a bal gomb nem mozdítja a vásznat)
     acts += [move(x0 + dx * .6 * i / 4, y0 + dy * .6 * i / 4, 16) for i in range(1, 5)]
     xs, ys = x0 + dx * .6, y0 + dy * .6
     acts += [move(xs + dx * .4 * i / 40, ys + dy * .4 * i / 40, 16) for i in range(1, 41)]
-    acts += [UP, pause(120)]
+    acts += [RIGHT_UP, pause(120)]
     s.pointer(acts)
     return True
 

@@ -8,7 +8,7 @@ import Glibc
 
 /// A szerkesztő hídjának (Public/web-bridge.js) változata a beillesztett címben: a böngésző a régit nem használja
 /// tovább (a fájl gyorsítótárazható). A híd minden változásakor léptetni kell.
-public let webBridgeVersion = 5
+public let webBridgeVersion = 6
 
 /// A .web oldalba injektált `<base>` alatti címek: `{scope}_tn-assets/{lease vagy public}/{a projekten belüli útvonal}`.
 /// Az útvonal a lemezt tükrözi (`mappa/név.web/...`), így a böngésző által feloldott `../` hivatkozás
@@ -129,6 +129,7 @@ package struct WebPresentationInfo: Content {
 package struct WebPresentationSettings: Content {
     package let reference: String
     let publicWeb: Bool
+    package init(reference: String, publicWeb: Bool) { self.reference = reference; self.publicWeb = publicWeb }
 }
 
 package struct WebAsset: Sendable {
@@ -209,7 +210,7 @@ package struct WebAsset: Sendable {
             "css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8", "mjs": "text/javascript; charset=utf-8",
             "json": "application/json", "svg": "image/svg+xml", "png": "image/png",
             "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
-            "ico": "image/x-icon", "woff": "font/woff", "woff2": "font/woff2", "txt": "text/plain; charset=utf-8",
+            "ico": "image/x-icon", "woff": "font/woff", "woff2": "font/woff2", "ttf": "font/ttf", "otf": "font/otf", "txt": "text/plain; charset=utf-8",
             "mp4": "video/mp4", "webm": "video/webm", "pdf": "application/pdf"
         ]
         return extensionTypes[(name as NSString).pathExtension.lowercased()] ?? "application/octet-stream"

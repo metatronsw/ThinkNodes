@@ -17,7 +17,6 @@ import VaporTesting
     let svg = boardSVG(saved)
     #expect(!svg.contains("rx=\"0\""))
     #expect(!svg.contains("node-surface"))
-    #expect(boardSVG(saved, noteBase: "/sheet").contains("rx=\"0\" fill=\"none\" pointer-events=\"fill\""))
     #expect(svg.contains("font-weight=\"700\">Cím</tspan>"))
     #expect(svg.contains("font-weight=\"400\">Törzs</tspan>"))
 }
@@ -208,13 +207,15 @@ import VaporTesting
     sheet = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(sheet))
     try sheet.validate()
     #expect(sheet.nodes[0].elevated == true && sheet.nodes[2].elevated == nil)
-    let svg = boardSVG(sheet, noteBase: "/sheet")
+    let svg = boardSVG(sheet, assetBase: "/sheet")
     #expect(!svg.contains("elevated-clip"))
     #expect(!svg.contains("feDropShadow"))
     #expect(svg.components(separatedBy: "node-shadow").count == 3)
-    let ordinaryLayer = try #require(svg.range(of: #"data-node="ordinary""#))
-    let raisedLayer = try #require(svg.range(of: #"data-node="group""#))
-    let childLayer = try #require(svg.range(of: #"data-node="child""#))
+    // A rétegsorrend a dobozok szövegének helyéből (az önálló SVG-ben nincs dobozazonosító); a kiemelt konténeré az első
+    // árnyéka (a felirata a gyereke alatt nem látszik).
+    let ordinaryLayer = try #require(svg.range(of: ">Másik doboz"))
+    let raisedLayer = try #require(svg.range(of: "node-shadow"))
+    let childLayer = try #require(svg.range(of: ">Tartalom"))
     #expect(ordinaryLayer.lowerBound < raisedLayer.lowerBound && raisedLayer.lowerBound < childLayer.lowerBound)
     sheet.nodes[1].elevated = true
     #expect(throws: RenderError.self) { try sheet.validate() }
@@ -363,12 +364,12 @@ import VaporTesting
     let target = Idea(id: "target", text: "Végpont", position: Point(x: 120, y: 0), animation: .pulse, parent: container.id)
     let edge = Connection(id: "wire", source: source.id, target: ConnectionTarget(node: target.id))
     let raised = Idea(id: "raised", text: "Kiemelt", position: Point(x: 0, y: 200), elevated: true)
-    let svg = boardSVG(Worksheet(title: "Rétegek", nodes: [raised, source, target, container], edges: [edge]), noteBase: "/retegek")
-    let containerOffset = try #require(svg.range(of: "id=\"object-container\"")).lowerBound
+    let svg = boardSVG(Worksheet(title: "Rétegek", nodes: [raised, source, target, container], edges: [edge]), assetBase: "/retegek")
+    let containerOffset = try #require(svg.range(of: ">Konté")).lowerBound
     let wireOffset = try #require(svg.range(of: "class=\"wire\"")).lowerBound
-    let sourceOffset = try #require(svg.range(of: "id=\"object-source\"")).lowerBound
-    let targetOffset = try #require(svg.range(of: "id=\"object-target\"")).lowerBound
-    let raisedOffset = try #require(svg.range(of: "id=\"object-raised\"")).lowerBound
+    let sourceOffset = try #require(svg.range(of: ">Kezdőpont")).lowerBound
+    let targetOffset = try #require(svg.range(of: ">Végpont")).lowerBound
+    let raisedOffset = try #require(svg.range(of: ">Kiemelt")).lowerBound
     // A vonal minden doboz fölött van, a Kiemelt objektum alatt.
     #expect(containerOffset < wireOffset && sourceOffset < wireOffset && targetOffset < wireOffset)
     #expect(wireOffset < raisedOffset)
@@ -380,11 +381,11 @@ import VaporTesting
     let a = Idea(id: "a", text: "A", position: Point(x: 0, y: 0), width: 100, height: 60, parent: first.id)
     let b = Idea(id: "b", text: "B", position: Point(x: 500, y: 0), width: 100, height: 60, parent: second.id)
     let edge = Connection(id: "wire", source: a.id, target: ConnectionTarget(node: b.id))
-    let svg = boardSVG(Worksheet(title: "Két konténer", nodes: [a, b, first, second], edges: [edge]), noteBase: "/ket-kontener")
-    let offset = { (id: String) in try #require(svg.range(of: "id=\"object-\(id)\"")).lowerBound }
+    let svg = boardSVG(Worksheet(title: "Két konténer", nodes: [a, b, first, second], edges: [edge]), assetBase: "/ket-kontener")
+    let offset = { (text: String) in try #require(svg.range(of: ">" + text)).lowerBound }
     let wire = try #require(svg.range(of: "class=\"wire\"")).lowerBound
-    #expect(try offset("first") < wire)
-    #expect(try offset("second") < wire)
+    #expect(try offset("Első") < wire)
+    #expect(try offset("Második") < wire)
 }
 
 /// A vonalak kirajzolt útvonala a szerveren pontosan egyezzen a szerkesztőével: oda-vissza kötések eltolása a
@@ -487,11 +488,39 @@ import VaporTesting
         }
     }
     let sheet = Worksheet(title: "Forrás", nodes: [cases[0].nodes[0]])
-    let source = renderWorksheetCanvas(sheet, noteBase: "/forras", siteHost: nil, markdownSource: true).svg
+    let source = renderWorksheetCanvas(sheet, siteHost: nil, assetBase: "/forras", markdownSource: true)
     #expect(source.contains("class=\"node-text md-source\"") && source.contains("<tspan class=\"hl-k\">"))
 }
 
 /// GitHub-nézet (.md fájldoboz): GFM-kiterjesztések, a saját kódszínezőnk, nyers HTML nélkül.
+/// A doboz saját szövege GitHub-nézetben (`github`): megmarad mentéskor, a szerver képén a GitHub-nézet SVG-je (táblázat,
+/// sima sortörés új sorként), a dobozra vágva; nélküle a doboz rendes szövegrajza.
+@Test func boxTextInGitHubView() throws {
+    var node = Idea(id: "gh", text: "első\nmásodik\n\n| A | B |\n|---|---|\n| 1 | 2 |", position: Point(x: 0, y: 0), width: 300, height: 200)
+    node.github = true
+    let decoded = try JSONDecoder().decode(Idea.self, from: JSONEncoder().encode(node))
+    #expect(decoded.github == true)
+    let svg = boardSVG(Worksheet(title: "GH", nodes: [node]))
+    #expect(svg.contains("class=\"node-github\"") && svg.contains("github-clip-gh"))
+    #expect(svg.contains(">első</tspan>") || svg.contains(">első<"))
+    // A sima sortörés új sor: a „második” külön <text>-ben.
+    #expect(svg.components(separatedBy: "<text").count >= 5)
+    node.github = nil
+    #expect(!boardSVG(Worksheet(title: "GH", nodes: [node])).contains("node-github"))
+}
+
+/// Füzetlapon (`pitch`) a GitHub-nézet sorai a vonalazás sorközén: a bekezdések, a címsor és a kód a sorköz egész
+/// többszörösein kezdődnek, a sor alapvonala a vonal fölött.
+@Test func githubViewFollowsNotebookRules() throws {
+    let pitch = 1.6 * 16
+    let layout = githubMarkdownSVG("Egy\n\n# Cím\n\nKettő\n\n```\nkód\n```", left: 0, top: 0, width: 400, ink: "#000000", surface: "#ffffff",
+                                   base: 16, pitch: pitch)
+    for piece in layout.pieces { #expect(abs(piece.top / pitch - (piece.top / pitch).rounded()) < 0.001) }
+    #expect(abs(layout.height / pitch - (layout.height / pitch).rounded()) < 0.001)
+    // Egy (1 sor) + köz + Cím (2 sor: 40 px > 25,6) + köz + Kettő + köz + kód (1 sor) = 8 sorköz.
+    #expect(abs(layout.height - 8 * pitch) < 0.01, "\(layout.pieces.map { ($0.top / pitch, $0.bottom / pitch) })")
+}
+
 @Test func githubMarkdownRendersGFM() throws {
     let source = """
         # Cím
@@ -520,25 +549,21 @@ import VaporTesting
     #expect(html.contains("&lt;b&gt;x&lt;/b&gt;") && !html.contains("<script>") && !html.contains("\u{E000}"))
     // A Log (GitHub-hozzászólás) szabálya: a sima sortörés új sor; a .md fájlnézetben szóköz.
     #expect(githubMarkdownHTML("a\nb", hardBreaks: true).contains("<br />") && !githubMarkdownHTML("a\nb").contains("<br"))
-    // A .md fájldoboz ezt kapja a megtekintőben is.
-    var node = Idea(id: "md", type: "text", text: "", position: Point(x: 0, y: 0), width: 300, height: 200)
-    node.file = CanvasFile(asset: "file-1", filename: "jegyzet.md")
-    #expect(fileTextHTML(node, text: "| a |\n|---|\n| 1 |").contains("md-github") && fileTextHTML(node, text: "| a |\n|---|\n| 1 |").contains("<table>"))
 }
 
 /// A doboz megjegyzése (fájl-, előnézetes, grafikondoboz) sima szöveg, nem markdown: a jelek változatlanul, a sortörések megmaradnak.
 @Test func boxCommentIsPlainText() throws {
     var node = Idea(id: "fajl", type: "text", text: "**nem félkövér**\n# nem cím <b>", position: Point(x: 0, y: 0))
     node.file = CanvasFile(asset: "file-1", filename: "jegyzet.txt")
-    let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [node]), noteBase: "/megjegyzes", fileText: { _ in "x" })
-    #expect(svg.contains("class=\"node-comment plain-comment align-center\">**nem félkövér**\n# nem cím &lt;b&gt;</footer>"))
+    let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [node]), assetBase: "/megjegyzes", fileText: { _ in "x" })
+    #expect(svg.contains("node-below") && svg.contains(">**nem félkövér**<") && svg.contains("># nem cím &lt;b&gt;<"))
     #expect(!svg.contains("<strong>nem félkövér</strong>"))
 }
 
 /// A felhasználó markdown-beállítása csak a saját szerkesztőjére hat: a megtekintő és az előnézet mindig formázott.
 @Test func markdownSourcePreferenceIsEditorOnly() throws {
     let box = Idea(id: "doboz", text: "# Cím **félkövér**", position: Point(x: 0, y: 0), width: 300, height: 120)
-    let svg = renderWorksheetCanvas(Worksheet(title: "Forrás", nodes: [box]), noteBase: "/forras", siteHost: nil).svg
+    let svg = renderWorksheetCanvas(Worksheet(title: "Forrás", nodes: [box]), siteHost: nil, assetBase: "/forras")
     #expect(!svg.contains("md-source") && !svg.contains("**"))
     #expect(UserPreferences(markdownView: "source").markdownView == "source")
 }
@@ -557,10 +582,10 @@ import VaporTesting
                          width: 300, height: 300, container: true)
     let child = Idea(id: "child", text: "Tartalom", position: Point(x: 0, y: 0), width: 100, height: 60, parent: container.id)
     let cover = Idea(id: "cover", text: "Rálógó doboz", position: Point(x: 150, y: 0), width: 500, height: 400)
-    let svg = boardSVG(Worksheet(title: "Kitakarás", nodes: [cover, child, container]), noteBase: "/kitakaras")
-    let offset = { (id: String) in try #require(svg.range(of: "id=\"object-\(id)\"")).lowerBound }
-    #expect(try offset("container") < offset("child"))
-    #expect(try offset("child") < offset("cover"))
+    let svg = boardSVG(Worksheet(title: "Kitakarás", nodes: [cover, child, container]), assetBase: "/kitakaras")
+    let offset = { (text: String) in try #require(svg.range(of: ">" + text)).lowerBound }
+    #expect(try offset("Konté") < offset("Tartalom"))
+    #expect(try offset("Tartalom") < offset("Rálógó"))
 }
 
 @Test(arguments: [
@@ -575,10 +600,9 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let sheet = Worksheet(title: "Sokszögek", nodes: [box], edges: [edge])
     let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(sheet))
     #expect(saved.nodes.first?.shape == shape)
-    let svg = boardSVG(saved, noteBase: "/polygons")
+    let svg = boardSVG(saved, assetBase: "/polygons")
     let polygon = try #require(svg.components(separatedBy: "<polygon points=\"").dropFirst().first)
     #expect(polygon.prefix(while: { $0 != "\"" }).split(separator: " ").count == corners)
-    #expect(svg.contains("data-shape=\"\(shape.rawValue)\""))
     #expect(svg.contains("M \(borderX) 0.000 L 200.000 0.000"))
 }
 
@@ -703,11 +727,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     sheet = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(sheet))
     #expect(sheet.nodes[1].chart == chart.chart && sheet.nodes[1].file == nil)
 
-    // Megtekintő: a grafikon helyőrzője a bekötött táblázat fájljára mutat; a táblázat táblázat marad.
     let text: (Idea) -> String? = { _ in "Hónap;Bevétel\nJan;1\n" }
-    let viewer = boardSVG(sheet, noteBase: "/projekt/lap", fileText: text)
-    #expect(viewer.contains("&quot;kind&quot;:&quot;line&quot;") && viewer.contains("data-chart-type=\"csv\""))
-    #expect(viewer.contains("data-chart-source=\"/api/attachment/projekt/lap?inline=1&amp;name=adat") && viewer.contains("node-csv"))
+    let viewer = boardSVG(sheet, assetBase: "/projekt/lap", fileText: text)
     // Adatvonal: nyíl nélkül, mindkét végén félkorong; a másik dobozból jövő vonal közönséges nyíl marad.
     #expect(viewer.components(separatedBy: "data-plug").count == 3)
     #expect(!viewer.contains("id=\"arrow-adatvonal\"") && viewer.contains("id=\"arrow-nyil\""))
@@ -723,8 +744,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     alone.nodes.removeFirst()
     alone.edges.removeFirst()
     try alone.validate()
-    let empty = boardSVG(alone, noteBase: "/projekt/lap", fileText: text)
-    #expect(empty.contains("Nincs bekötött táblázat") && !empty.contains("data-chart-source") && !empty.contains("data-plug"))
+    let empty = boardSVG(alone, assetBase: "/projekt/lap", fileText: text)
+    #expect(!empty.contains("data-plug"))
     // Szkript nélküli kimenet (SVG-export, előnézeti kép): a grafikon doboza üres.
     #expect(!boardSVG(sheet, fileText: text).contains("node-chart\""))
 
@@ -762,17 +783,17 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
 
     // A .json forrás és a konténer közti vonal adatvonal (félkorong, nyíl nélkül); más kiterjesztésnél közönséges vonal.
     let text: (Idea) -> String? = { _ in "{\"name\": \"teszt\"}" }
-    let viewer = boardSVG(sheet, noteBase: "/projekt/lap", fileText: text)
+    let viewer = boardSVG(sheet, assetBase: "/projekt/lap", fileText: text)
     #expect(viewer.components(separatedBy: "data-plug").count == 3 && !viewer.contains("id=\"arrow-adatvonal\""))
     // A név a doboz fölött, mindig középre zárva (a szöveg igazításától függetlenül); a konténer neve után halvány {} jel.
     #expect(viewer.contains(#"<text class="node-name" text-anchor="middle""#) && viewer.contains(#"<tspan x="0.000" y="-48.000">name</tspan>"#))
     #expect(viewer.contains(#"adat.json <tspan class="node-name-marker" opacity="0.5" font-weight="400">{}</tspan>"#))
     var plain = sheet
     plain.nodes[0].file = CanvasFile(asset: "file-1", filename: "adat.css")
-    #expect(!boardSVG(plain, noteBase: "/projekt/lap", fileText: text).contains("data-plug"))
+    #expect(!boardSVG(plain, assetBase: "/projekt/lap", fileText: text).contains("data-plug"))
     plain = sheet
     plain.nodes[1].structure = nil
-    #expect(!boardSVG(plain, noteBase: "/projekt/lap", fileText: text).contains("data-plug"))
+    #expect(!boardSVG(plain, assetBase: "/projekt/lap", fileText: text).contains("data-plug"))
 
     // Struktúra-beállítás és list jelző csak sima dobozon; az ujjlenyomatok azonosító-formájúak; a név legfeljebb 255
     // karakter, sortörés nélkül, csak dobozon.
@@ -805,7 +826,7 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     try swift.validate()
     swift = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(swift))
     #expect(swift.nodes[2].nameNote == "ƒ" && swift.nodes[2].computed == true)
-    let drawn = boardSVG(swift, noteBase: "/projekt/lap", fileText: text)
+    let drawn = boardSVG(swift, assetBase: "/projekt/lap", fileText: text)
     #expect(drawn.components(separatedBy: "data-plug").count == 3)
     #expect(drawn.contains(#"<tspan class="node-name-marker" opacity="0.5" font-weight="400">ƒ</tspan> name</tspan>"#))
     #expect(drawn.contains(#"stroke-dasharray="7 5""#))
@@ -847,7 +868,7 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let view = collapsedView(folded)
     #expect(view.nodes.map(\.id) == ["forras", "kontener"])
     #expect(view.edges.first { $0.id == "belso" }?.target.node == "kontener")
-    let drawnFolded = boardSVG(folded, noteBase: "/projekt/lap", fileText: text)
+    let drawnFolded = boardSVG(folded, assetBase: "/projekt/lap", fileText: text)
     #expect(drawn.contains(#"</tspan> name</tspan>"#) && !drawnFolded.contains(#"</tspan> name</tspan>"#) && drawnFolded.contains("adat.json"))
     bad = folded
     bad.nodes[0].collapsed = true
@@ -881,8 +902,6 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let text: (Idea) -> String? = { _ in "{\"a\": true}" }
     let exported = boardSVG(sheet, fileText: text)
     #expect(exported.contains(">true</tspan>") && !exported.contains("hl-k") && !exported.contains("<style>"))
-    let viewed = boardSVG(sheet, noteBase: "/sheet", fileText: text)
-    #expect(viewed.contains("<span class=\"hl-k\">true</span>") && !viewed.contains("<style>"))
     var plain = sheet
     plain.nodes[0].file?.filename = "adat.py"
     #expect(!boardSVG(plain, fileText: text).contains("<style>"))
@@ -927,7 +946,25 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     node.contentFit = nil
     let plain = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
     #expect(!plain.contains("table-fit") && plain.contains(">körte</text>"))
-    #expect(boardSVG(Worksheet(title: "CSV", nodes: [node]), noteBase: "/lap", fileText: { _ in text }).contains("node-csv"))
+}
+
+/// A CSV olvasó nézete a szerver képén úgy, mint a szerkesztő HTML-táblájában: a rövid sor után nincs keret (cellánkénti
+/// rács), a sor kerekítetlen (0,9 em × 1,3 + 5), a mentett görgetés (táblázatnézet: fájlsor × 24 + 8) az olvasó sorain.
+@Test func csvRestImageFollowsTheReaderTable() throws {
+    var lines = (0..<60).map { "sor\($0),\($0)" }
+    lines[1] = "rovid"
+    let text = lines.joined(separator: "\n")
+    var node = Idea(id: "cv", type: "csv", file: CanvasFile(asset: "file-cv", filename: "adat.csv"), position: Point(x: 0, y: 0))
+    node.width = 300
+    node.height = 200
+    let top = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
+    #expect(top.contains(">sor0</text>") && top.contains(">rovid</text>"))
+    // A 2. sor (rovid) egycellás: a 2. oszlop jobb széle ott nem kap függőleges vonalat; a sormagasság 14,4 × 1,3 + 5 = 23,72.
+    #expect(top.contains("V23.72M") && top.contains("V47.44"))
+    // 30. fájlsor (30 × 24 + 8 = 728): az olvasó nézetben a 30. sor teteje (8 + 0,5 + 30 × 23,72 = 720,1).
+    node.scroll = Point(x: 0, y: 728)
+    let scrolled = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
+    #expect(scrolled.contains(">sor30</text>") && !scrolled.contains(">sor5</text>"))
 }
 
 /// Az önálló SVG (letöltés, előnézeti kép) szigorú XML: ha bármelyik doboz HTML-je nem XHTML (pl. lezáratlan <col>),
@@ -996,8 +1033,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(visibleComment(idea) == "egy\nkettő\nhárom")
     idea.text = "egy kettő három négy öt hat hét nyolc kilenc tíz tizenegy tizenkettő tizenhárom tizennégy"
     let rows = commentRows(idea)
-    #expect(rows.count > 3 && !needsTextTooltip(idea))
+    #expect(rows.count > 3)
     #expect(visibleComment(idea) == rows.joined(separator: "\n"))
-    let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [idea]), noteBase: "/lap")
-    #expect(svg.contains("plain-comment align-center") && !svg.contains("align-left"))
+    let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [idea]), assetBase: "/lap")
+    #expect(svg.contains("node-below") && rows.allSatisfy { svg.contains(">" + $0 + "<") })
 }

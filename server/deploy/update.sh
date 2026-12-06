@@ -14,8 +14,10 @@ Updates this checkout and the running server:
      If update.sh itself changed with the pull, it continues with the new version.
   2. release build (deploy/build.sh). If it fails, it stops here: the running service and its
      binary are left as they are.
-  3. if the systemd service 'thinknodes' runs from this checkout (Fedora, set up by daemon.sh) and
-     it is running: stop, the new binary to server/thinknodes and a copy of the web files (Public/)
+  3. if the systemd service 'thinknodes' runs from this checkout (Fedora, set up by daemon.sh):
+     a trial start of the new binary first (deploy/trial.sh: an empty temporary data folder, test
+     mode, another local port); if it does not start or answer, nothing is replaced. Then, if it
+     is running: stop, the new binary to server/thinknodes and a copy of the web files (Public/)
      to server/thinknodes.public, start. The running server serves its own copy, so the new web
      files of the pull do not reach it before the restart. On stop the server tells the open
      editors that it restarts: they save at once (it waits up to 5 s), and after the restart every
@@ -132,6 +134,14 @@ if [[ -z "$service_dir" || "$service_dir" != "$PWD" ]]; then
 fi
 if [[ $EUID -ne 0 ]]; then
     printf 'Built: %s\nReplacing the running service needs root: sudo %s --no-pull\n' "$built" "$script" >&2
+    exit 1
+fi
+
+printf '== Trial start ==\n'
+# Az új bináris előbb próbaindul (ideiglenes, üres adatmappán, másik porton, a checkout tulajdonosaként); ha nem indul
+# el vagy nem válaszol, nincs csere: a futó szolgáltatás és a bináris érintetlen marad.
+if ! as_checkout_owner "$PWD/deploy/trial.sh" "$built"; then
+    printf 'The new build failed its trial start: the running service and its binary are left as they are.\n' >&2
     exit 1
 fi
 

@@ -199,7 +199,7 @@ ha a saját cellájának nincs (pl. `SUM` pénznemes cellákon pénznem lesz), a
 - A halvány alaprács a `grid` beállítással kapcsolható ki, a színe a témából jön. A cellakeretek (`border`) a saját vastagságukkal és színükkel
   rajzolódnak, a HTML-ben `border-collapse: collapse` mellett, így a 3. fejezet szabálya szerint nyer a vastagabb keret.
 - Szerver: a `TableHTML` (ThinkTable) adja a megtekintő és az SVG-export HTML-jét.
-- Nagy táblázatnál a vásznon legfeljebb az első 200 sor jelenik meg. Szerkesztési módban a teljes táblázat görgethető,
+- Nagy táblázatnál a vásznon legfeljebb az első 200 sor jelenik meg („Tartalom a dobozhoz” illesztésnél mind, kicsinyítve). Szerkesztési módban a teljes táblázat görgethető,
   és a láthatatlan sorok nem rajzolódnak ki (virtualizálás).
 
 ## 6. Szerkesztés

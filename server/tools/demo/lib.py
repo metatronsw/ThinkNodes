@@ -176,7 +176,27 @@ class Project:
         self.folders.append(f)
         return f
 
+    def kept_folders(self):
+        """A projekt nem generált, témánkénti próbamappái (pl. test/gorgetes): az újraírás megtartja őket."""
+        generated = {f.path.split("/")[0] for f in self.folders if f.path}
+        if not os.path.isdir(self.root): return []
+        return sorted(e for e in os.listdir(self.root) if not e.startswith(".") and not e.endswith(".web")
+                      and e not in generated and os.path.isdir(os.path.join(self.root, e)))
+
     def write(self):
+        kept, kept_pages, kept_main, parked = self.kept_folders(), {}, {}, None
+        if kept:
+            try:
+                old = json.load(open(os.path.join(self.root, ".settings.json"), encoding="utf-8"))
+            except Exception:
+                old = {}
+            inside = lambda key: key.split("/")[0] in kept
+            kept_pages = {k: v for k, v in (old.get("worksheets") or {}).items() if "/" in k and inside(k)}
+            kept_main = {k: v for k, v in (old.get("mainSheets") or {}).items() if k and inside(k)}
+            parked = self.root + ".kept"
+            if os.path.exists(parked): shutil.rmtree(parked)
+            os.makedirs(parked)
+            for name in kept: shutil.move(os.path.join(self.root, name), os.path.join(parked, name))
         if os.path.exists(self.root):
             shutil.rmtree(self.root)
         worksheets = {}
@@ -205,6 +225,11 @@ class Project:
                 if folder.media: settings["mediaFiles"] = folder.media
                 with open(os.path.join(folder.directory, ".settings.json"), "w", encoding="utf-8") as h:
                     json.dump(settings, h, ensure_ascii=False, indent=1)
+        if parked:
+            for name in kept: shutil.move(os.path.join(parked, name), os.path.join(self.root, name))
+            os.rmdir(parked)
+            worksheets.update(kept_pages)
+            self.main.update(kept_main)
         root = self.folders[0]
         settings = {"owner": self.owner, "guestReadable": self.guest, "title": self.title, "worksheets": worksheets}
         if self.main: settings["mainSheets"] = self.main

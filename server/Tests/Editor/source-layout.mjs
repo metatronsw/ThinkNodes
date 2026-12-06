@@ -6,7 +6,7 @@ import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
 const {sourceLabelLayout} = await import("../../Public/geometry.js?v=39");
-const {highlightTokens} = await import("../../Public/highlight/index.js?v=2");
+const {highlightTokens} = await import("../../Public/highlight/index.js?v=3");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
 const note = "# Címsor **félkövér** szóval\n\nEgy hosszabb bekezdés, amely több sorba tördelődik, *dőlt* és `kód` részekkel, [linkkel](https://example.com/a).\n\n- első elem\n  - beágyazott elem\n1. számozott\n> idézet ~~törölt~~\n\n```swift\nlet a = 1 // megjegyzés\n```";

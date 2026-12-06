@@ -14,11 +14,23 @@ export function avatarSymbol(avatar, color, className = "peer-avatar") {
   return svg;
 }
 
-// A saját egérmutató megosztása alapból be van kapcsolva; a kikapcsolást a böngésző megjegyzi (eszköztár gombja).
+// A saját egérmutató megosztása alapból be van kapcsolva (eszköztár gombja). Bejelentkezve a fiókhoz kötődik
+// (UserPreferences.cursorShare: a szerkesztő adja át `useAccountCursorSharing`-gel, a váltást a fiókba menti);
+// belépés nélkül a böngésző jegyzi meg.
 const shareKey = "thinknodes:cursor-share";
+let account = null;   // {on, save(on)} – bejelentkezett szerkesztőben
+export function useAccountCursorSharing(on, save) {
+  account = {on: on !== false, save};
+  // Átállás: ebben a böngészőben korábban kikapcsolt megosztás a fiókba kerül.
+  let local = false;
+  try { local = localStorage.getItem(shareKey) === "off"; localStorage.removeItem(shareKey); } catch {}
+  if (local && account.on) { account.on = false; save(false); }
+}
 export function cursorSharing() {
+  if (account) return account.on;
   try { return localStorage.getItem(shareKey) !== "off"; } catch { return true; }
 }
 export function setCursorSharing(on) {
+  if (account) { account.on = on; account.save(on); return; }
   try { if (on) localStorage.removeItem(shareKey); else localStorage.setItem(shareKey, "off"); } catch {}
 }

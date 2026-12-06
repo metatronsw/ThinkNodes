@@ -1,16 +1,18 @@
 // Weboldal frissítése Chrome-ban (docs/web-frissites-plan.md): két szerkesztő ugyanazon a lapon; az egyikből fájl-
 // összefésülés és teljes csere (ZIP), a másik a WebSocketen `webUpdated` jelzést kap; önálló HTML saját .web-et kap; a
 // .web doboz gyors eszközei között ott a Weboldal frissítése gomb.
-//   node Tests/Perf/chrome-web-update.mjs      (tesztmódú szerver a 8888-on: thinknodes-debug-test, `test/liveweb` lap).
+//   node Tests/Perf/chrome-web-update.mjs      (tesztmódú szerver a 8888-on: thinknodes-debug-test, saját `test/webproba/liveweb` lap:
+//   web-project.mjs – a `test` projektet nem módosítja).
 // A próba .web oldalait (`frissites-proba.web`, `csere-proba.web`) a szerveren át hozza létre (ZIP-feltöltés).
 import {readFileSync, readdirSync} from "node:fs";
 import {launch, sleep, editorURL} from "./chrome.mjs";
+import {PROJECT, WEB, ensureWebProject} from "./web-project.mjs";
 
-const project = new URL("../../../projects/test/", import.meta.url);
+const project = ensureWebProject();
 const nonce = Date.now();
 const a = await launch(), b = await launch();
 try {
-  for (const chrome of [a, b]) { await chrome.send("Page.setBypassCSP", {enabled: false}); await chrome.open(editorURL("test/liveweb")); }
+  for (const chrome of [a, b]) { await chrome.send("Page.setBypassCSP", {enabled: false}); await chrome.open(editorURL(PROJECT + "/liveweb")); }
   await sleep(3000);
   // B figyeli a WebSocket-kereteket.
   const frames = [];
@@ -18,19 +20,19 @@ try {
   b.listeners.push(message => { if (message.method === "Network.webSocketFrameReceived") frames.push(message.params.response.payloadData); });
 
   const api = await a.js(`(async () => {
-    const csrf = document.querySelector("#editor").dataset.csrf, path = "test/liveweb";
+    const csrf = document.querySelector("#editor").dataset.csrf, path = "${PROJECT}/liveweb";
     const {zipFolder} = await import("/folder-upload.js");
-    for (const name of ["frissites-proba", "csere-proba"]) if ((await fetch("/test/" + name + ".web/")).status === 404) {
+    for (const name of ["frissites-proba", "csere-proba"]) if ((await fetch("/${PROJECT}/" + name + ".web/")).status === 404) {
       const first = await zipFolder({files: [{path: "index.html", file: new File(["<p>első</p>"], "index.html")}]});
       await fetch("/api/web-archive/" + path + "?name=" + name + ".web.zip", {method: "POST", headers: {"X-CSRF-Token": csrf, "Content-Type": "application/zip"}, body: first});
     }
-    const merge = await fetch("/api/web-file/" + path + "?web=frissites-proba.web&name=index.html", {method: "POST",
+    const merge = await fetch("/api/web-file/" + path + "?web=${WEB("frissites-proba.web")}&name=index.html", {method: "POST",
       headers: {"X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
       body: '<!doctype html><title>Közös kép</title><p>összefésülve ${nonce}</p>'});
     const merged = await merge.json();
     const archive = await zipFolder({files: [{path: "oldal/index.html", file: new File(['<!doctype html><p>cserélve ${nonce}</p><img src="kep.png">'], "index.html")},
       {path: "oldal/kep.png", file: new File(["nem-igazi-kep"], "kep.png")}]});
-    const replace = await fetch("/api/web-replace/" + path + "?web=csere-proba.web", {method: "POST",
+    const replace = await fetch("/api/web-replace/" + path + "?web=${WEB("csere-proba.web")}", {method: "POST",
       headers: {"X-CSRF-Token": csrf, "Content-Type": "application/zip"}, body: archive});
     const replaced = await replace.json().catch(() => ({}));
     const {importFile} = await import("/canvas-files.js");
@@ -52,9 +54,9 @@ try {
   console.log(JSON.stringify({api, updates, tool}, null, 2));
   const checks = [
     ["fájl-összefésülés: 200, a fájl a helyén", api.merge === 200 && read("frissites-proba.web/index.html")?.includes("összefésülve " + nonce)],
-    ["a másik szerkesztő webUpdated jelzést kapott", updates.some(frame => frame.webUpdated === "/test/frissites-proba.web/")],
+    ["a másik szerkesztő webUpdated jelzést kapott", updates.some(frame => frame.webUpdated === "/" + PROJECT + "/frissites-proba.web/")],
     ["teljes csere ZIP-ből: az új tartalom a helyén (a közös gyökérmappa nélkül)", api.replace === 200 && read("csere-proba.web/index.html")?.includes("cserélve " + nonce) && read("csere-proba.web/kep.png") === "nem-igazi-kep"],
-    ["önálló HTML: saját .web, eredeti fájlnéven", /^egyedul-proba(-\d+)?\.web$/.test(api.single?.link?.target ?? "") && read(api.single.link.target + "/egyedul-proba.html")?.includes("egyedül " + nonce)],
+    ["önálló HTML: saját .web, eredeti fájlnéven", /^egyedul-proba(-\d+)?\.web$/.test((api.single?.link?.target ?? "").slice(WEB("").length)) && read(api.single.link.target.slice(WEB("").length) + "/egyedul-proba.html")?.includes("egyedül " + nonce)],
     ["a .web doboz gyors eszközei között: Weboldal frissítése", tool],
     ["nem maradt ideiglenes feltöltés", readdirSync(project).every(name => !name.startsWith(".tn-upload-"))],
   ];

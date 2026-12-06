@@ -388,3 +388,40 @@ private func queryValue(_ name: String, in url: String) -> String? {
     #expect(try await FileSessions(directory: root).readSession(id, for: request).get() == nil)
     try await app.asyncShutdown()
 }
+
+// Rendszerjelzések az adminnak: sikertelen mentés (a mentés hibája feljegyződik, az admin oldalon látszik, nyugtázható)
+// és a kevés lemezterület küszöbe.
+@Test func adminSeesSaveFailuresAndLowDisk() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-alerts-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    let owner = try #require(try store.user(named: "admin"))
+    _ = try store.open(try WorksheetPath(["main"]), user: owner)
+    #expect(try store.adminMessages().isEmpty)
+    // Mentés egy nem létező mappába: hiba, és feljegyződik.
+    #expect(throws: (any Error).self) { try store.write(["a": 1], to: root.appendingPathComponent("nincs/ilyen.json")) }
+    #expect(store.alerts.saveFailures.map(\.path) == ["nincs/ilyen.json"])
+    #expect(try store.adminMessages() == [AdminMessage(kind: .saveFailures, count: 1, text: "1 sikertelen mentés", link: "/admin#system")])
+    // Küszöb: 2 GB vagy 5% alatt.
+    let gb: Int64 = 1_073_741_824
+    #expect(SystemAlerts.isLow(.init(free: gb, total: 1000 * gb)))
+    #expect(SystemAlerts.isLow(.init(free: 4 * gb, total: 100 * gb)))
+    #expect(!SystemAlerts.isLow(.init(free: 10 * gb, total: 100 * gb)))
+    #expect(SystemAlerts.describe(.init(free: 3 * gb, total: 100 * gb)) == "3.0 GB (3%)")
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let admin = try await login(browser, name: "admin", password: "titkos-jelszo", path: "main")
+        let page = try await get(browser, "/admin", headers: ["Cookie": admin.cookie]).body.string
+        #expect(page.contains("id=\"system\"") && page.contains("<code>nincs/ilyen.json</code>") && page.contains("href=\"/admin#system\""))
+        let csrf = try attribute("name=\"csrf\" value=\"", in: page)
+        struct Form: Content { var csrf: String }
+        let cleared = try await browser.sendRequest(.POST, "/admin/save-failures/clear", headers: ["Cookie": admin.cookie]) { request in
+            try request.content.encode(Form(csrf: csrf), as: .urlEncodedForm)
+        }
+        #expect(cleared.status == .seeOther)
+        #expect(store.alerts.saveFailures.isEmpty)
+        #expect(!(try await get(browser, "/admin", headers: ["Cookie": admin.cookie]).body.string.contains("id=\"system\"")))
+    }
+}

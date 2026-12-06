@@ -82,6 +82,14 @@ extension WorksheetStore {
                     result.append(TaggedBox(sheet: path.parts.dropFirst().joined(separator: "/"), url: path.url, title: entry.title, node: node, name: name))
                 }
             }
+            // A mappa minden lapja (nem csak a főlap), laponként a saját jogával: a rejtett lap címkéi nem kerülnek ki.
+            func collectFolder(_ parts: [String]) {
+                for name in sheetNamesLocked(parts) {
+                    guard let path = try? namedSheetLocked(parts, name), let sheetContext = try? context(path),
+                          accessLocked(sheetContext, user: user, unlocks: unlocks).listed else { continue }
+                    collect(path)
+                }
+            }
             func visit(_ directory: URL, _ parts: [String]) throws {
                 let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
                 for child in try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
@@ -91,11 +99,11 @@ extension WorksheetStore {
                           let path = try? WorksheetPath(parts + [child.lastPathComponent]), let childContext = try? context(path) else { continue }
                     let rights = accessLocked(childContext, user: user, unlocks: unlocks)
                     guard rights.listed else { continue }
-                    collect(path)
+                    collectFolder(path.parts)
                     if rights.readable { try visit(child, path.parts) }
                 }
             }
-            collect(root)
+            collectFolder(root.parts)
             try visit(ctx.directory, root.parts)
             return result
         }

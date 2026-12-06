@@ -40,6 +40,8 @@
 
 # File törlése minden esetben engedély köteles.
 
+# Minden teszt- és próbalap a Test projekt (`projects/test`) alatt legyen, témánként külön mappában (pl. `test/gorgetes`, `test/web-live`, `test/szerkesztes`). A főoldalra új próbaprojektet ne hozz létre. A Test generált lapjait ne módosítsd; a témamappák a Test újragenerálása (`make-demo.py`) után is megmaradnak.
+
 # Projectek szabadon törölhetőek és módosíthatóak, minden csak teszt jelleggel van a lokális gépen. Szerveren SSH kapcsolatnál minden engedély köteles!
 
 

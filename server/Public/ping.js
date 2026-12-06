@@ -1,4 +1,4 @@
-import {avatarSymbol} from "./presence.js";
+import {avatarSymbol} from "./presence.js?v=2";
 
 // Ping hangja: rövid, csengő kéthangú szinuszjel (Public/ping.wav; a korábbi Web Audio-hanggal azonos paraméterekkel
 // előállítva). Teszt ág: a Web Audio hangkörnyezete (new AudioContext) Chrome-ban 250–290 ms-ig szinkron blokkolta a

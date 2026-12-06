@@ -3,12 +3,12 @@ import {jsonLanguage} from "./json.js";
 import {cssLanguage} from "./css.js";
 import {javaScriptLanguage} from "./javascript.js";
 import {swiftLanguage} from "./swift.js";
-import {htmlLanguage} from "./html.js";
-import {markdownLanguage} from "./markdown.js";
+import {htmlLanguage, xmlLanguage} from "./html.js?v=2";
+import {markdownLanguage} from "./markdown.js?v=2";
 
 // A színezett nyelvek (CodeHighlight.languages). Új nyelv: egy fájl itt és a Sources/ThinkHighlight mappában, egy-egy
 // sor a két listában, és esetek a közös tesztkészletben (Tests/Fixtures/highlight.json).
-const languages = [jsonLanguage, cssLanguage, javaScriptLanguage, swiftLanguage, htmlLanguage, markdownLanguage];
+const languages = [jsonLanguage, cssLanguage, javaScriptLanguage, swiftLanguage, htmlLanguage, xmlLanguage, markdownLanguage];
 const byExtension = new Map(languages.flatMap(language => language.extensions.map(ext => [ext, language])));
 
 /// E fölött (kódegység) a szakaszok már nem kapnak színt (CodeHighlight.colouredLimit).

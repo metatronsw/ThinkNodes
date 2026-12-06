@@ -511,7 +511,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let failed = req.query[String.self, at: "err"] == "chat"
             return htmlPage(title: "Chat · \(labels.first ?? project)", body: """
                 \(siteHeader(path: encoded, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: labels, here: "/" + encoded + "/?map", next: root.chatAddress))
-                <script type="module" src="/sitemap.js?v=28"></script>
+                <script type="module" src="/sitemap.js?v=30"></script>
                 <main class="shell sitemap chat-page" id="sitemap" data-csrf="\(token(req))" data-folder="\(encoded)" data-editable="false" data-manage="false" data-member="true" data-view="chat">
                   <div class="page-heading chat-page-heading"><h1>\(uiIcon("comment"))Chat</h1>\
                 <input type="search" class="chat-search" data-chat-search placeholder="Keresés a csevegésben…" aria-label="Keresés a csevegésben" hidden data-needs-script></div>
@@ -569,10 +569,24 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                                                 state: state, nonce: nonce, verifier: verifier))
     }
 
+    // Saját Google-fiók összekötése (Fiókom): ugyanaz a folyamat, de visszatéréskor a bejelentkezett fiókhoz kötődik a
+    // cím (`google-link`: a felhasználó neve), nem beléptet.
+    app.get("account", "google") { req async throws -> Response in
+        guard let google else { throw Abort(.notFound) }
+        let identity = try session(req, store: store)
+        guard let user = identity.user, try store.user(named: user.name) != nil else { return redirect("/login?next=/account") }
+        let state = GoogleSignIn.secret(), nonce = GoogleSignIn.secret(), verifier = GoogleSignIn.secret()
+        for (key, value) in zip(googleKeys, [state, nonce, verifier, "/account"]) { req.session.data[key] = value }
+        req.session.data["google-link"] = user.name
+        return redirect(google.authorizationURL(redirect: google.redirect(for: req, secure: secure),
+                                                state: state, nonce: nonce, verifier: verifier))
+    }
+
     app.get("login", "google", "callback") { req async throws -> Response in
         guard let google else { throw Abort(.notFound) }
         let pending = req.hasSession ? googleKeys.map { req.session.data[$0] } : [nil, nil, nil, nil]
-        if req.hasSession { googleKeys.forEach { req.session.data[$0] = nil } }
+        let linking = req.hasSession ? req.session.data["google-link"] : nil
+        if req.hasSession { (googleKeys + ["google-link"]).forEach { req.session.data[$0] = nil } }
         let next = safeNext(pending[3])
         func failed(_ message: String) async throws -> Response {
             let response = loginPage(req, next: next, message: message, noAccounts: try await withoutAccounts(req), google: true)
@@ -593,6 +607,17 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         } catch {
             req.logger.warning("Google sign-in failed: \((error as? any AbortError)?.reason ?? String(describing: error))")
             return try await failed("A Google-bejelentkezés nem sikerült. Próbáld újra.")
+        }
+        if let linking {
+            // Összekötés: csak ugyanabban a bejelentkezett munkamenetben, amelyik elindította.
+            guard try session(req, store: store).user?.name == linking else { return redirect("/login?next=/account") }
+            do {
+                _ = try await req.application.threadPool.runIfActive { try store.linkOwnGoogle(name: linking, email: email) }
+            } catch let error as any AbortError where error.status == .conflict {
+                return redirect("/account?err=google-taken")
+            }
+            live.accountChanged()
+            return redirect("/account?ok=google")
         }
         guard let user = try await req.application.threadPool.runIfActive({ try store.user(google: email) }) else {
             // Ismeretlen fiók: ha a hozzáférés-kérés be van kapcsolva, a kérelem oldalára jut (a cím a munkamenetben marad).
@@ -720,7 +745,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     configureAdmin(app, store: store, live: live, google: google != nil)
-    configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts)
+    configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts, google: google != nil)
 
     /// A lap szerkesztője (docs/url-plan.md: a mappa címe query nélkül, vagy `?page=<lap>`). A `path` feloldott lap (a
     /// lapfájl neve ismert): a mentés mindig ennek a kifejezett címére megy (`data-path`), akkor is, ha a mappa címén nyílt.
@@ -897,10 +922,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let path = try store.sheetPath([raw])
         return path.parts[0]
     }
-    @Sendable func announceChat<T: Encodable>(_ project: String, _ chat: T) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        live.broadcastChat(project: project, message: String(decoding: try encoder.encode(["chat": chat]), as: UTF8.self))
+    // A keret (`chatFrame`) a hívónál készül: a generikus kódolás nem lehet az izolált helyi függvényben (Swift 6.4:
+    // „capture of non-Sendable type 'T.Type'” – SendableMetatypes).
+    @Sendable func announceChat(_ project: String, _ frame: String) throws {
+        live.broadcastChat(project: project, message: frame)
         live.pages.publish(.chat, at: try WorksheetPath([project]))
     }
     app.get("api", "chat", ":project") { req async throws -> Response in
@@ -920,13 +945,13 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         struct Deleted: Encodable { let id: String; let deleted = true }
         if let id = form.delete {
             try await req.application.threadPool.runIfActive { try store.deleteChat(project: project, id: id, user: identity.user, unlocks: identity.unlocks) }
-            try announceChat(project, Deleted(id: id))
+            try announceChat(project, chatFrame(Deleted(id: id)))
             return try chatResponse(Deleted(id: id))
         }
         let message = try await req.application.threadPool.runIfActive {
             try store.postChat(project: project, text: form.text ?? "", user: identity.user, unlocks: identity.unlocks)
         }
-        try announceChat(project, message)
+        try announceChat(project, chatFrame(message))
         return try chatResponse(message)
     }
 
@@ -946,7 +971,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 try? store.markChatRead(project: project, time: message.time, user: identity.user, unlocks: identity.unlocks)
                 return message
             }
-            try announceChat(project, message)
+            try announceChat(project, chatFrame(message))
         } catch let error as any AbortError where error.status != .internalServerError && error.status != .unauthorized {
             return redirect(back + "&err=chat#sitemap-chat")
         }
@@ -1106,6 +1131,34 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
     }
 
+    /// A projekt egy mappája az áthelyezés céljaként (`value`: a mappa címe, `/` elválasztással, mint a `page` mező).
+    @Sendable func moveTarget(_ value: String?, in folder: WorksheetPath) throws -> WorksheetPath {
+        let parts = (value ?? "").split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
+        guard let target = try? WorksheetPath(parts), target.parts[0] == folder.parts[0] else {
+            throw Abort(.badRequest, reason: "Áthelyezni csak a projekt egy mappájába lehet.")
+        }
+        return target
+    }
+    /// Fájl áthelyezése: a rá mutató dobozok az új helyre (közös szerkesztésen át). A nem mentett lapok címe.
+    @Sendable func moveFile(_ folder: WorksheetPath, _ name: String, to value: String?, identity: SessionInfo) throws -> [String] {
+        let target = try moveTarget(value, in: folder)
+        let updates = try store.moveFolderFile(folder, named: name, to: target, user: identity.user, unlocks: identity.unlocks)
+        live.pages.publish(.attachments, at: target)
+        return updates.compactMap { item in
+            (try? live.update(item.path, sheet: item.sheet, user: identity.user, client: nil, unlocks: identity.unlocks)) == nil ? item.path.url : nil
+        }
+    }
+    /// Almappa áthelyezése: a rá (és a benne lévőkre) mutató laplinkek és fájlhivatkozások az új helyre.
+    @Sendable func moveFolder(_ folder: WorksheetPath, _ name: String, to value: String?, identity: SessionInfo) throws -> WorksheetPath {
+        let target = try moveTarget(value, in: folder)
+        let moved = try store.moveSubfolder(folder, named: name, to: target, user: identity.user, unlocks: identity.unlocks)
+        if moved.old.url != moved.new.url {
+            _ = updateFolderLinks(project: folder.parts[0], from: moved.old.parts, to: moved.new.parts, identity: identity)
+            live.pages.publish(.structure, at: target)
+        }
+        return moved.new
+    }
+
     // Mappalista kezelése: fájl átnevezése, lomtárba tétele, publikus joga; almappa
     // átnevezése és lomtárba tétele. A `**` a mappa címe.
     app.post("api", "folder", "**") { req async throws -> [String: String] in
@@ -1131,6 +1184,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 return renamed.url
             case "trash-folder":
                 try store.trashSubfolder(folder, named: form.name, user: user, unlocks: unlocks)
+            case "move-file":
+                let failed = try moveFile(folder, form.name, to: form.value, identity: identity)
+                if !failed.isEmpty { req.logger.warning("File move: references not updated in \(failed)") }
+            case "move-folder":
+                return try moveFolder(folder, form.name, to: form.value, identity: identity).url
             case "new-folder":
                 // Lap nélküli almappa (mappa feltöltése, Public/folder-upload.js): a `name` a megjelenített név.
                 return try store.createSubfolder(folder, named: form.name, user: user, unlocks: unlocks).folderURL
@@ -1176,6 +1234,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                                           to: renamed.parts, identity: identity)
                 case "trash-folder":
                     try store.trashSubfolder(folder, named: form.name, user: user, unlocks: unlocks)
+                case "move-file":
+                    _ = try moveFile(folder, form.name, to: form.value, identity: identity)
+                case "move-folder":
+                    _ = try moveFolder(folder, form.name, to: form.value, identity: identity)
                 default: throw Abort(.badRequest)
                 }
             }
@@ -1882,6 +1944,116 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try await uploadPackage(req, target: store.sheetPath(req))
     }
 
+    // Szkript nélküli projektimport (főoldal, `<noscript>`): sima űrlappal feltöltött ZIP (legfeljebb `plainImportLimit`),
+    // utána szerver által rajzolt lapok – csomagjelszó (ha titkosított), átnézés (név, szerkesztők párosítása,
+    // projektjelszó) –, végül az új projekt nyílik. A jog a törzs beolvasása előtt dől el (CODEX B7).
+    @Sendable func importStep(_ req: Request, _ identity: SessionInfo, _ report: PackageReport, problem: String? = nil) -> Response {
+        let csrf = identity.csrf ?? ""
+        let error = problem.map { "<p class=\"error\" role=\"alert\">\(escaped($0))</p>" } ?? ""
+        let content: String
+        if report.reportNeedsPassword {
+            content = """
+                <p>A csomag titkosított. Add meg a csomagjelszót.</p>\(error)
+                <form method="post" action="/api/package/unlock-form" class="stack">\(csrfInput(csrf))
+                  <input type="hidden" name="token" value="\(escaped(report.reportToken))">
+                  <label>Csomagjelszó<input type="password" name="password" autocomplete="off" required></label>
+                  <div class="property-inline"><button class="button primary" type="submit">Megnyitás</button>\
+                <button class="button" type="submit" form="package-cancel">Mégse</button></div>
+                </form>
+                """
+        } else {
+            let editors = report.reportEditors.map { editor in
+                let options = ["<option value=\"\">— kimarad —</option>"] + report.reportUsers.map { user in
+                    "<option value=\"\(escaped(user))\"\(user == editor.match ? " selected" : "")>\(escaped(user))</option>"
+                }
+                return "<label class=\"editor-membership\"><span>\(escaped(editor.name))</span><select name=\"editors[\(escaped(editor.name))]\" aria-label=\"Párosítás · \(escaped(editor.name))\">\(options.joined())</select></label>"
+            }.joined()
+            let warnings = report.reportWarnings.isEmpty ? "" : "<details class=\"package-warnings\"><summary>Figyelmeztetések (\(report.reportWarnings.count))</summary><ul>\(report.reportWarnings.map { "<li>\(escaped($0))</li>" }.joined())</ul></details>"
+            let size = String(format: "%.1f MB", Double(report.reportBytes) / 1_048_576)
+            content = """
+                \(error)
+                <form method="post" action="/api/package/commit-form" class="stack">\(csrfInput(csrf))
+                  <input type="hidden" name="token" value="\(escaped(report.reportToken))">
+                  <label>Projekt útvonalneve<input name="name" value="\(escaped(report.name ?? ""))" required></label>
+                  <p class="muted">\(report.reportSheets) munkalap · \(report.reportFiles) fájl · \(size)</p>
+                  \(warnings)
+                  \(editors.isEmpty ? "" : "<fieldset class=\"stack\"><legend>Szerkesztők párosítása</legend>\(editors)</fieldset>")
+                  <label>Projektjelszó (nem kötelező)<input type="password" name="projectPassword" autocomplete="new-password"></label>
+                  <p class="muted">A tulajdonos te leszel. A csomag nem hoz jelszót; ha a projektet védeni akarod, itt adj meg egyet.</p>
+                  <div class="property-inline"><button class="button primary" type="submit">Importálás</button>\
+                <button class="button" type="submit" form="package-cancel">Mégse</button></div>
+                </form>
+                """
+        }
+        let page = htmlPage(title: "Projekt importálása · ThinkNodes", body: """
+            \(siteHeader(user: identity.user, csrf: identity.csrf))
+            <main class="shell narrow"><section class="panel stack"><h1>Projekt importálása</h1>\(content)
+            <form id="package-cancel" method="post" action="/api/package/cancel-form">\(csrfInput(csrf))<input type="hidden" name="token" value="\(escaped(report.reportToken))"></form>
+            </section></main>
+            """)
+        if problem != nil { page.status = .unprocessableEntity }
+        return page
+    }
+    app.on(.POST, "api", "package", "import-form", body: .stream) { req async throws -> Response in
+        let identity = try session(req, store: store)
+        try await req.application.threadPool.runIfActive { try store.checkImportRights(nil, user: identity.user, unlocks: identity.unlocks) }
+        guard let boundary = req.headers.contentType?.parameters["boundary"] else { throw Abort(.badRequest) }
+        let body: ByteBuffer
+        do {
+            guard let collected = try await req.body.collect(max: plainImportLimit + 64 * 1024).get() else { throw Abort(.badRequest) }
+            body = collected
+        } catch let error as any AbortError where error.status == .payloadTooLarge {
+            throw Abort(.payloadTooLarge, reason: "A csomag legfeljebb \(plainImportLimit / 1_048_576) MB lehet szkript nélkül; nagyobbat a szkriptes importálással (darabolt feltöltés) lehet.")
+        }
+        struct Form: Content { var csrf: String; var file: File }
+        let form = try FormDataDecoder().decode(Form.self, from: body, boundary: boundary)
+        try verify(req, token: form.csrf)
+        let bytes = Data(buffer: form.file.data)
+        guard !bytes.isEmpty else { throw Abort(.badRequest, reason: "Nincs kiválasztott fájl.") }
+        let report = try await req.application.threadPool.runIfActive {
+            try store.uploadPackage(bytes, target: nil, user: identity.user, unlocks: identity.unlocks)
+        }
+        return importStep(req, identity, report)
+    }
+    app.post("api", "package", "unlock-form") { req async throws -> Response in
+        struct Form: Content { var csrf: String; var token: String; var password: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        do {
+            let report = try await passwordAttempts.attempt(req, target: "package:" + form.token) {
+                try await req.application.threadPool.runIfActive {
+                    try store.unlockPackage(PackageUnlock(token: form.token, password: form.password), user: identity.user, unlocks: identity.unlocks)
+                }
+            }
+            return importStep(req, identity, report)
+        } catch let error as any AbortError where error.status == .forbidden || error.status == .unauthorized || error.status == .tooManyRequests {
+            return importStep(req, identity, PackageReport(passwordFor: form.token), problem: error.reason)
+        }
+    }
+    app.post("api", "package", "commit-form") { req async throws -> Response in
+        struct Form: Content { var csrf: String; var token: String; var name: String; var editors: [String: String]?; var projectPassword: String? }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let request = PackageCommit(token: form.token, name: form.name.trimmingCharacters(in: .whitespaces),
+                                    editors: form.editors?.filter { !$0.value.isEmpty },
+                                    projectPassword: form.projectPassword.flatMap { $0.isEmpty ? nil : $0 })
+        let path = try await req.application.threadPool.runIfActive {
+            try store.commitPackage(request, user: identity.user, unlocks: identity.unlocks)
+        }
+        live.pages.publish(.structure, at: path)
+        return redirect("/open?path=" + path.url)
+    }
+    app.post("api", "package", "cancel-form") { req async throws -> Response in
+        struct Form: Content { var csrf: String; var token: String }
+        let identity = try session(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        try? await req.application.threadPool.runIfActive { try store.cancelPackage(form.token, user: identity.user) }
+        return redirect("/")
+    }
+
     app.post("api", "package", "unlock") { req async throws -> PackageReport in
         let identity = try session(req, store: store)
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
@@ -1913,6 +2085,21 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
+    // Külső letöltések (linkelőnézet, YouTube-bélyegkép, .web betűk): csak nyilvános címről.
+    let linkPreviews = LinkPreviews(root: store.dataRoot, eventLoopGroup: application.eventLoopGroup)
+    application.lifecycle.use(LinkPreviewShutdown(previews: linkPreviews))
+    /// A .web külső webbetűinek tükrözése (WebFonts) az import után, a háttérben: ha került be betű, a nyitott szerkesztők
+    /// élő ablakai újratöltődnek (a helyi másolattal).
+    @Sendable func mirrorWebFonts(project: String, reference: String) {
+        let previews = linkPreviews
+        Task.detached(priority: .utility) {
+            guard let result = await store.mirrorWebFonts(project: project, reference: reference, fetch: { url, accept, limit in
+                await previews.asset(url, accept: accept, limit: limit)
+            }) else { return }
+            live.webUpdated(project: project, url: result.url, scripts: result.scripts)
+        }
+    }
+
     // Webarchívum (.web ZIP): a törzs folyamként érkezik, a szerkesztési jog a beolvasás előtt dől el (CODEX B7).
     app.on(.POST, "api", "web-archive", "**", body: .stream) { req async throws -> WebPresentationInfo in
         let identity = try session(req, store: store)
@@ -1928,6 +2115,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             try store.importWebArchive(bytes, named: name, at: path, user: user, unlocks: identity.unlocks)
         }
         live.pages.publish(.structure, at: path)
+        mirrorWebFonts(project: path.parts[0], reference: info.reference)
         return info
     }
 
@@ -1958,6 +2146,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             }
             live.webUpdated(project: project, url: result.url, scripts: result.scripts)
             live.pages.publish(.structure, at: path)
+            if !single { mirrorWebFonts(project: project, reference: web) }
             return result
         }
     }
@@ -1974,6 +2163,38 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let project = folder.parts[0]
         let entry = (form.path ?? "").split(separator: "/").map(String.init)
         let (user, unlocks) = (identity.user, identity.unlocks)
+        // A .web egésze (az oldaltérkép „⋯” menüjének gyökéreleme, döntés: 2026-12-06): átnevezés (a rá mutató linkek
+        // minden lapon követik), lomtárba, nyilvános ki / be. Szkript nélkül is működik (sima űrlap).
+        if ["web-rename", "web-trash", "web-public"].contains(form.action) {
+            do {
+                guard let user else { throw Abort(.forbidden) }
+                try await req.application.threadPool.runIfActive {
+                    switch form.action {
+                    case "web-rename":
+                        let usages = store.webUsage(form.web, project: project)
+                        let renamed = try store.renameWeb(form.web, to: form.value ?? "", in: folder, user: user, unlocks: unlocks)
+                        for usage in usages {
+                            guard let sheet = try? store.sheetPath(url: usage.sheet),
+                                  var board = try? store.load(sheet, user: user, unlocks: unlocks) else { continue }
+                            for index in board.nodes.indices where usage.nodes.contains(board.nodes[index].id) {
+                                board.nodes[index].link?.target = renamed
+                            }
+                            _ = try? live.update(sheet, sheet: board, user: user, client: nil, unlocks: unlocks)
+                        }
+                    case "web-trash":
+                        try store.trashWeb(form.web, in: folder, user: user, unlocks: unlocks)
+                    default:
+                        try store.setWebPresentation(WebPresentationSettings(reference: form.web, publicWeb: form.value == "public"),
+                                                     in: folder, user: user, unlocks: unlocks)
+                    }
+                }
+            } catch let error as any AbortError where error.status != .internalServerError {
+                req.logger.notice("Web form \(form.action) failed: \(error.reason)")
+                return sitemapReturn(form.page, form.sheet, failed: FileFailure(error))
+            }
+            live.pages.publish(.structure, at: try WorksheetPath([project]))
+            return sitemapReturn(form.page, form.sheet)
+        }
         let result: WebUpdateResult
         do {
             if user == nil { throw Abort(.forbidden) }
@@ -2214,8 +2435,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     app.get("api", "browse-common", use: browseCommon)
     app.get("api", "browse-common", "**", use: browseCommon)
 
-    let linkPreviews = LinkPreviews(root: store.dataRoot, eventLoopGroup: application.eventLoopGroup)
-    application.lifecycle.use(LinkPreviewShutdown(previews: linkPreviews))
     // YouTube-doboz bélyegképe (YouTube.swift): a lap mappájában tárolva (`.youtube/`), csak először (és nagyobb méretnél
     // újra) töltődik le. `id`: a videó azonosítója (csak a lapon linkelt videó), `size`: mq / max.
     app.get("api", "youtube", "**") { req async throws -> Response in
@@ -2607,7 +2826,7 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
     return nil
 }
 
-/// Közvetlen fájlcím: a böngészőben megnyitható típus (kép, hang, videó, PDF, szöveg)
+/// Közvetlen fájlcím: a böngészőben megnyitható típus (kép, hang, videó, szöveg)
 /// a helyén nyílik meg, a többi letöltésként jön (`?dl`: mindig letöltés). A fájl soha nem fut a ThinkNodes címén:
 /// a szöveg (a HTML is) `text/plain`, a többi elkülönített (sandbox) dokumentum, tartalomtípus-találgatás nélkül.
 private func folderFileResponse(_ req: Request, folder: WorksheetPath, name: String, identity: SessionInfo, store: WorksheetStore) async throws -> Response {
@@ -2628,11 +2847,8 @@ private func folderFileResponse(_ req: Request, folder: WorksheetPath, name: Str
     result.headers.replaceOrAdd(name: .contentDisposition, value: inline && !download ? "inline" : attachmentDisposition(name))
     result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
     result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
-    // A PDF-nézőt a böngésző elkülönített (sandbox) dokumentumban nem nyitja meg; a PDF a webcím kódját amúgy sem futtatja.
-    if mime != "application/pdf" || download {
-        let svg = mime == "image/svg+xml" ? "; style-src 'unsafe-inline'; img-src data:; font-src data:" : ""
-        result.headers.replaceOrAdd(name: "Content-Security-Policy", value: "sandbox; default-src 'none'" + svg)
-    }
+    let svg = mime == "image/svg+xml" ? "; style-src 'unsafe-inline'; img-src data:; font-src data:" : ""
+    result.headers.replaceOrAdd(name: "Content-Security-Policy", value: "sandbox; default-src 'none'" + svg)
     return result
 }
 
@@ -2687,7 +2903,7 @@ private func downloadRow(_ file: FolderListing.File, folderURL: String, linked: 
 /// Egy fájl kezelése az oldaltérképen (szerkesztési joggal): lenyíló kis menü három űrlappal – átnevezés, publikus jog,
 /// lomtárba. JavaScript nélkül is működik (a szerver az oldaltérképre irányít vissza: `/api/folder-form/…`); szkripttel
 /// újratöltés nélkül (sitemap.js), a lomtárba tétel megerősítéssel (`data-confirm`).
-private func fileActions(_ file: FolderListing.File, folderURL: String, hidden: String) -> String {
+private func fileActions(_ file: FolderListing.File, folderURL: String, hidden: String, targets: [MoveTarget] = []) -> String {
     let target = "/api/folder-form/" + folderURL
     func form(_ action: String, _ inner: String, confirm: String? = nil) -> String {
         "<form method=\"post\" action=\"\(target)\"\(confirm.map { " data-confirm=\"\(escaped($0))\"" } ?? "")>\(hidden)<input type=\"hidden\" name=\"action\" value=\"\(action)\"><input type=\"hidden\" name=\"name\" value=\"\(escaped(file.name))\">\(inner)</form>"
@@ -2696,7 +2912,17 @@ private func fileActions(_ file: FolderListing.File, folderURL: String, hidden: 
     let visibility = form("public-file", "<input type=\"hidden\" name=\"value\" value=\"\(!file.publicAccess)\"><button type=\"submit\" class=\"button small\">\(uiIcon("butterfly"))\(file.publicAccess ? "Publikus jog visszavonása" : "Publikussá tétel")</button>")
     let trash = form("trash-file", "<button type=\"submit\" class=\"button small\">\(uiIcon("trash"))Lomtárba</button>",
                      confirm: "Lomtárba helyezed: " + file.name + "?\nA rá hivatkozó dobozok üresek maradnak, amíg vissza nem állítod.")
-    return "<details class=\"file-actions\"><summary class=\"button small\" aria-label=\"Kezelés · \(escaped(file.name))\" title=\"Kezelés\">\(uiIcon("more"))</summary><div class=\"file-actions-panel panel\">\(rename)\(visibility)\(trash)</div></details>"
+    let choices = targets.filter { $0.value != folderURL }
+    let move = choices.isEmpty ? "" : form("move-file", moveSelect(choices, label: "Célmappa · " + file.name) + "<button type=\"submit\" class=\"button small\">\(uiIcon("folder"))Áthelyezés</button>")
+    return "<details class=\"file-actions\"><summary class=\"button small\" aria-label=\"Kezelés · \(escaped(file.name))\" title=\"Kezelés\">\(uiIcon("more"))</summary><div class=\"file-actions-panel panel\">\(rename)\(move)\(visibility)\(trash)</div></details>"
+}
+
+/// Az áthelyezés egy célmappája az oldaltérképen: a mappa címe (`value`, kódolt részek `/`-rel) és a megjelenített neve.
+struct MoveTarget { let value: String; let label: String; let parts: [String] }
+
+/// A célmappa választója az áthelyezés űrlapján (`value` mező; a projekt mappái a nevük láncával).
+private func moveSelect(_ targets: [MoveTarget], label: String) -> String {
+    "<select name=\"value\" required aria-label=\"\(escaped(label))\">" + targets.map { "<option value=\"\(escaped($0.value))\">\(escaped($0.label))</option>" }.joined() + "</select>"
 }
 
 /// A projekt letölthető fájljai külön oldalon (`/<projekt>/files`, a Loghoz hasonlóan: közös fejléc, Vissza): mappánként a
@@ -2935,8 +3161,15 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, selected: Wo
             }
             return result
         }
+    // Az áthelyezés célpontjai (fájl és almappa „⋯” menüje): a projekt mappái, szerkesztési joggal.
+    let moveTargets: [MoveTarget] = identity.user != nil && tree.folders.contains(where: { $0.access.editable })
+        ? try await req.application.threadPool.runIfActive {
+            store.projectFolders(folder.parts[0]).map {
+                MoveTarget(value: $0.path.parts.map(WorksheetPath.encodeSegment).joined(separator: "/"), label: $0.label, parts: $0.path.parts)
+            }
+        } : []
     return sitemapPage(req, tree: tree, selected: selected, log: log, social: social, labels: labels, picture: picture, trash: trash, projectDates: projectDates, session: identity, updates: updates,
-                       editorAccounts: accounts, linkedFiles: linked, chat: chat, webContents: webContents)
+                       editorAccounts: accounts, linkedFiles: linked, chat: chat, webContents: webContents, moveTargets: moveTargets)
 }
 
 /// A lap leírása egy sorban, a markdown jelei nélkül (közösségi előnézet leírása).
@@ -2954,7 +3187,7 @@ private func sheetRelative(_ path: WorksheetPath, to folder: WorksheetPath) -> S
 private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPath? = nil, log: SitemapLog?, social: SocialMeta? = nil, labels: [String] = [],
                          picture: (current: Date?, sources: [String]) = (nil, []), trash: [WorksheetStore.TrashEntry] = [],
                          projectDates: (created: Date?, edited: Date?) = (nil, nil), session: SessionInfo, updates: PageUpdates.Subscription, editorAccounts: [String] = [],
-                         linkedFiles: Set<String> = [], chat: SitemapChat? = nil, webContents: [String: WebContents] = [:]) -> Response {
+                         linkedFiles: Set<String> = [], chat: SitemapChat? = nil, webContents: [String: WebContents] = [:], moveTargets: [MoveTarget] = []) -> Response {
     let listing = tree.listing, folder = listing.folder, access = listing.access
     // A mappa lapja (a fejléc helyi menüje és a csevegés ehhez kötődik): a főlap, ennek hiányában az első lap. A nagy
     // megtekintő vászon megszűnt (2026-12-03): az oldaltérképen csak a lapok bélyegképei vannak.
@@ -2999,7 +3232,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         guard !list.files.isEmpty else { return "" }
         let url = list.folder.folderURL, manage = session.user != nil && list.access.editable
         let rows = list.files.prefix(200).map {
-            downloadRow($0, folderURL: url, linked: linkedFiles, actions: manage ? fileActions($0, folderURL: url, hidden: fileFormFields) : "")
+            downloadRow($0, folderURL: url, linked: linkedFiles, actions: manage ? fileActions($0, folderURL: url, hidden: fileFormFields, targets: moveTargets) : "")
         }
         let more = list.files.count > 200 ? "<p class=\"muted\">… és még \(list.files.count - 200) fájl (Files).</p>" : ""
         return "<ul class=\"file-grid tree-files\(manage ? " with-actions" : "")\">\(rows.joined())</ul>" + more
@@ -3031,6 +3264,13 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
                 items.append(form("mkdir", path, "<input type=\"text\" name=\"value\" required maxlength=\"180\" placeholder=\"Új mappa neve\" aria-label=\"Új mappa · \(escaped(label))\"><button type=\"submit\" class=\"button small\">\(uiIcon("folder"))Új mappa</button>"))
             } else {
                 items.append("<button type=\"button\" class=\"button small web-upload-open\" data-web-dir=\"\(escaped(path.dropLast().joined(separator: "/")))\" data-web-name=\"\(escaped(label))\" hidden data-needs-script>\(uiIcon("upload"))Csere…</button>")
+            }
+            if entry == nil {
+                // A .web egésze: átnevezés (a linkek követik), nyilvános ki / be, lomtárba.
+                items.append(form("web-rename", [], "<input type=\"text\" name=\"value\" required maxlength=\"80\" value=\"\(escaped(name))\" aria-label=\"A weboldal új neve · \(escaped(name))\"><button type=\"submit\" class=\"button small\">\(uiIcon("edit"))Weboldal átnevezése</button>"))
+                items.append(form("web-public", [], "<input type=\"hidden\" name=\"value\" value=\"\(contents.publicWeb ? "internal" : "public")\"><button type=\"submit\" class=\"button small\">\(uiIcon(contents.publicWeb ? "folder" : "butterfly"))\(contents.publicWeb ? "Nem nyilvános" : "Nyilvános")</button>"))
+                items.append(form("web-trash", [], "<button type=\"submit\" class=\"button small\">\(uiIcon("trash"))Weboldal lomtárba</button>",
+                                  confirm: "Lomtárba helyezed a weboldalt: " + name + "?\nA rá mutató dobozok kép nélkül maradnak; a lomtárból visszaállítható."))
             }
             if let entry {
                 items.append(form("rename", entry.path, "<input type=\"text\" name=\"value\" required maxlength=\"180\" value=\"\(escaped(label))\" aria-label=\"Új név · \(escaped(label))\"><button type=\"submit\" class=\"button small\">\(uiIcon("edit"))Átnevezés</button>"))
@@ -3110,6 +3350,15 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         }
         let inner = sheets + webs + fileRows + subfolders
         let count = list.sheets.count
+        // Áthelyezés a projekt egy másik mappájába (önmagába, a saját almappájába és a mostani helyére nem).
+        func folderMove(target: String, fields: String, list: FolderListing) -> String {
+            let parts = list.folder.parts, parent = Array(parts.dropLast())
+            let choices = moveTargets.filter { !$0.parts.starts(with: parts) && $0.parts != parent }
+            guard !choices.isEmpty else { return "" }
+            return "<form method=\"post\" action=\"\(target)\">\(fields)<input type=\"hidden\" name=\"action\" value=\"move-folder\">"
+                + moveSelect(choices, label: "Célmappa · " + (list.title ?? list.folder.name))
+                + "<button type=\"submit\" class=\"button small\">\(uiIcon("folder"))Áthelyezés</button></form>"
+        }
         // Az almappa „⋯” menüje (szkript nélkül is; `/api/folder-form` a szülőmappán, a kártyák helyi menüjében szkripttel
         // ugyanez): feltöltés a mappába (szerkesztési joggal, szkripttel), átnevezés és lomtárba (kezelési joggal).
         var folderActions = ""
@@ -3122,7 +3371,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
             let upload = canUpload ? "<button type=\"button\" class=\"button small upload-open\" data-folder=\"\(escaped(url))\" hidden data-needs-script>\(uiIcon("upload"))Feltöltés a mappába</button>" : ""
             let manage = !canManage ? "" : """
                 <form method="post" action="\(target)">\(fields)<input type="hidden" name="action" value="rename-folder"><input type="text" name="value" required maxlength="180" value="\(escaped(name))" aria-label="A mappa új neve"><button type="submit" class="button small">\(uiIcon("edit"))Átnevezés</button></form>\
-                <form method="post" action="\(target)" data-confirm="\(escaped("Lomtárba helyezed a mappát a tartalmával együtt: " + name + "?"))">\(fields)<input type="hidden" name="action" value="trash-folder"><button type="submit" class="button small">\(uiIcon("trash"))Mappa lomtárba</button></form>
+                \(folderMove(target: target, fields: fields, list: list))<form method="post" action="\(target)" data-confirm="\(escaped("Lomtárba helyezed a mappát a tartalmával együtt: " + name + "?"))">\(fields)<input type="hidden" name="action" value="trash-folder"><button type="submit" class="button small">\(uiIcon("trash"))Mappa lomtárba</button></form>
                 """
             folderActions = """
                 <details class="file-actions folder-actions"\(canManage ? "" : " data-needs-script hidden")><summary class="button small" aria-label="A mappa műveletei · \(escaped(name))" title="A mappa műveletei">\(uiIcon("more"))</summary><div class="file-actions-panel panel">\(upload)\(manage)</div></details>
@@ -3214,7 +3463,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // Soronként: kezelőnek balra a gomb és utána az állapot (`[Elrejtés] Látható` – a gomb maga mondja, mire való, külön
     // címke nincs); a többieknek a beállítás neve és az állapota.
     func setting(_ label: String, _ state: String, _ button: String = "") -> String {
-        let head = controls ? "<span class=\"setting-control\">\(button)</span>" : "<span class=\"setting-label\">\(label)</span>"
+        let head = controls && !button.isEmpty ? "<span class=\"setting-control\">\(button)</span>" : "<span class=\"setting-label\">\(label)</span>"
         return "<div class=\"setting-row\" role=\"listitem\">\(head)<span class=\"setting-state\">\(escaped(state))</span></div>"
     }
     // A beállító gombok sima űrlapok (JavaScript nélkül is működnek; a szerver visszairányít ide); szkripttel a
@@ -3251,9 +3500,10 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
                 action(access.frozen ? "Szerkesztés feloldása" : "Szerkesztés zárolása", "freeze", icon: "hand")),
         setting("Főoldalon", access.hidden ? "Rejtett a főoldalon" : "Látható a főoldalon",
                 action(access.hidden ? "Megjelenítés" : "Elrejtés", "hide", icon: "eye")),
-        setting("Rögzítés", rule.pinned == true ? "Elöl rögzítve a főoldalon" : "Nincs rögzítve",
-                action(rule.pinned == true ? "Rögzítés feloldása" : "Rögzítés elöl", "pin", icon: "pin")),
     ]
+    // Főoldali rögzítés: a gomb csak a projekt létrehozójának és az adminnak (a többieknek az állapota).
+    rows.append(setting("Rögzítés", rule.pinned == true ? "Elöl rögzítve a főoldalon" : "Nincs rögzítve",
+                        access.invitable ? action(rule.pinned == true ? "Rögzítés feloldása" : "Rögzítés elöl", "pin", icon: "pin") : ""))
     // A projekt képe (a főoldal és a Fiókom kártyáján): automatikus (a főlap bélyegképe) vagy a projekt mappájának egy
     // képe, amelyből a szerver a bélyegkép méretére átméretezett önálló másolatot készít (a forrás utána törölhető).
     // Lenyíló kis űrlap: a képek listája és Mentés; az „Automatikus” visszaáll a főlap képére.
@@ -3403,7 +3653,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     let parentFolder = folder.parts.count > 1 ? mapAddress(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")) : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=28"></script>
+        <script type="module" src="/sitemap.js?v=30"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
@@ -3446,6 +3696,10 @@ private func worksheetResponse(_ worksheet: Worksheet, filename: String? = nil) 
 private func sheetMark(_ main: Bool) -> String {
     "<span class=\"sheet-mark\"\(main ? " title=\"Főlap\"" : " aria-hidden=\"true\"")>\(main ? "⦿" : "•") </span>"
 }
+
+/// Szkript nélküli projektimport (sima űrlap, egy kérésben) legnagyobb mérete; nagyobb csomag a szkriptes, darabolt
+/// feltöltéssel megy.
+let plainImportLimit = 100 * 1024 * 1024
 
 /// A bélyegkép keretének magassága (16 : 10): egy `viewBox`-os SVG adja, mint az oldaltérkép keretén (a Safari rácsban
 /// az `aspect-ratio`-s magasságot a sor méretezésekor nem mindig veszi figyelembe; a stílus-attribútumot a CSP tiltja).
@@ -3549,6 +3803,7 @@ private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, a
     }.joined() + folderCards.joined()
     let create = session.user == nil || session.user?.role == .guest ? "" : newItemControl(kind: "project", label: "Új projekt", icon: "plus", parent: nil, csrf: session.csrf ?? "", back: "/", summaryClass: "panel sub-preview")
         + (createFailed ? "<p class=\"error\" role=\"alert\">A projekt nem jött létre (érvénytelen név, vagy nincs jogod).</p>" : "") + "<button type=\"button\" class=\"panel sub-preview import-package\" hidden>\(uiIcon("download"))Projekt importálása (.zip)</button>"
+            + "<noscript><form class=\"panel sub-preview import-package-plain stack\" method=\"post\" action=\"/api/package/import-form\" enctype=\"multipart/form-data\">\(csrfInput(session.csrf ?? ""))<strong>Projekt importálása (.zip)</strong><input type=\"file\" name=\"file\" accept=\".zip,application/zip\" required aria-label=\"Projektcsomag (.zip)\"><small class=\"muted\">Szkript nélkül legfeljebb \(plainImportLimit / 1_048_576) MB.</small><button class=\"button\" type=\"submit\">Feltöltés</button></form></noscript>"
     // Vendég (nincs bejelentkezve, vagy vendég szerepkör): miért nem lát minden projektet, és miért nincs létrehozás.
     let guestNotice = session.user == nil || session.user?.role == .guest
         ? "<p class=\"guest-notice\" role=\"note\">\(uiIcon("butterfly"))<span>Projektek létrehozásához és szerkesztéséhez be kell jelentkezni. Jelenleg csak a szerkesztők által publikusra állított projektek láthatók.</span></p>" : ""
@@ -3718,9 +3973,12 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         let legacy = try await req.application.threadPool.runIfActive { store.legacyNames() }
         return adminPage(users: users, settings: settings, requests: try store.accessRequests(),
                          messages: try store.adminMessages(), webApprovals: store.webScripts.pending(),
+                         disk: store.alerts.disk(), saveFailures: store.alerts.saveFailures,
                          deleted: store.deletedProjects(), user: user, csrf: csrf,
                          dataDirectoryPath: store.dataDirectoryPath, google: google, updates: updates,
-                         legacyNames: legacy, renamed: req.query[Int.self, at: "ok"])
+                         legacyNames: legacy, renamed: req.query[Int.self, at: "ok"],
+                         restoreFailure: req.query[String.self, at: "restore"].map { (id: $0, taken: req.query[String.self, at: "err"] == "taken",
+                                                                                         name: req.query[String.self, at: "name"] ?? "") })
     }
 
     app.post("admin", "setup") { req async throws -> Response in
@@ -3832,6 +4090,14 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         return redirect("/admin#web-approvals")
     }
 
+    app.post("admin", "save-failures", "clear") { req async throws -> Response in
+        struct Form: Content { var csrf: String }
+        _ = try requireAdmin(req, store: store)
+        try verify(req, token: try req.content.decode(Form.self).csrf)
+        store.alerts.clearSaveFailures()
+        return redirect("/admin")
+    }
+
     app.post("admin", "trash") { req async throws -> Response in
         struct Form: Content { var id: String?; var action: String; var confirm: String?; var name: String?; var csrf: String }
         _ = try requireAdmin(req, store: store)
@@ -3841,7 +4107,9 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         guard form.action == "restore" || form.confirm == "on" else {
             throw Abort(.badRequest, reason: "A végleges törléshez be kell jelölni a „Végleg” négyzetet.")
         }
-        let restored = try await req.application.threadPool.runIfActive { () -> WorksheetPath? in
+        let restored: WorksheetPath?
+        do {
+          restored = try await req.application.threadPool.runIfActive { () -> WorksheetPath? in
             switch form.action {
             case "restore":
                 guard let id = form.id else { throw Abort(.badRequest) }
@@ -3855,6 +4123,13 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
             default: throw Abort(.badRequest)
             }
             return nil
+          }
+        } catch let error as any AbortError where form.action == "restore" && error.status != .internalServerError {
+            // Sikertelen visszaállítás (foglalt vagy érvénytelen név): vissza az admin oldalra, a projekt sorában az okkal, a
+            // beírt névvel kitöltve – nem hibaoldal.
+            var query = "?restore=" + encodeQuery(form.id ?? "") + "&err=" + (error.status == .conflict ? "taken" : "name")
+            if let name = form.name, !name.isEmpty { query += "&name=" + encodeQuery(name) }
+            return redirect("/admin" + query + "#deleted-projects")
         }
         if let restored { live.pages.publish(.structure, at: restored) }
         live.accountChanged()
@@ -3885,8 +4160,10 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
 }
 
 private func adminPage(users: [User], settings: SiteSettings, requests: (pending: [AccessRequest], rejected: [String]),
-                       messages: [AdminMessage], webApprovals: [WebScripts.Pending] = [], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
-                       dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription, legacyNames: [String] = [], renamed: Int? = nil) -> Response {
+                       messages: [AdminMessage], webApprovals: [WebScripts.Pending] = [],
+                       disk: SystemAlerts.Disk? = nil, saveFailures: [SystemAlerts.SaveFailure] = [], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
+                       dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription, legacyNames: [String] = [], renamed: Int? = nil,
+                       restoreFailure: (id: String, taken: Bool, name: String)? = nil) -> Response {
     // Google-fiók mező: csak akkor látszik, ha a szerveren be van állítva a Google-bejelentkezés.
     func googleField(_ email: String?) -> String {
         !google ? "" : "<label>Google-fiók<input name=\"google\" type=\"email\" autocomplete=\"off\" maxlength=\"254\" value=\"\(escaped(email ?? ""))\" placeholder=\"nincs hozzárendelve\"></label>"
@@ -3925,12 +4202,17 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     }.joined()
     // Törölt projektek: a gyökér lomtárából visszaállíthatók vagy véglegesen törölhetők (a jelölőnégyzet a megerősítés).
     let deletedRows = deleted.map { project in
-        """
+        // Az előző, sikertelen visszaállítás oka ennek a projektnek a sorában (a beírt név megmarad).
+        let failure = restoreFailure?.id == project.id ? restoreFailure : nil
+        let reason = failure.map { "<p class=\"error\" role=\"alert\">" + ($0.taken
+            ? "Nem állítható vissza: ez a név foglalt vagy nem használható – adj meg másik nevet."
+            : "Nem állítható vissza ezen a néven: érvénytelen név.") + "</p>" } ?? ""
+        return """
         <form method="post" action="/admin/trash" class="rejected-request deleted-project">
           \(csrfInput(csrf))<input type="hidden" name="id" value="\(escaped(project.id))">
-          <span><strong>\(escaped(project.name))</strong>\(project.date.map { " <small class=\"muted\">\(day.string(from: $0))</small>" } ?? "")</span>
+          <span><strong>\(escaped(project.name))</strong>\(project.date.map { " <small class=\"muted\">\(day.string(from: $0))</small>" } ?? "")</span>\(reason)
           <span class="deleted-actions">
-            <input type="text" name="name" maxlength="180" class="deleted-rename" placeholder="Új név (nem kötelező)" aria-label="Visszaállítás új néven · \(escaped(project.name))">
+            <input type="text" name="name" maxlength="180" class="deleted-rename" placeholder="Új név (nem kötelező)" aria-label="Visszaállítás új néven · \(escaped(project.name))"\(failure.map { " value=\"\(escaped($0.name))\" autofocus" } ?? "")>
             <button class="button" type="submit" name="action" value="restore">\(uiIcon("restore"))Visszaállítás</button>
             <label class="check"><input type="checkbox" name="confirm" data-enables="purge">Végleg</label>
             <button class="button danger" type="submit" name="action" value="purge" data-purge disabled>\(uiIcon("trash"))Törlés</button>
@@ -3975,6 +4257,22 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         <section class="panel admin-panel admin-messages admin-wide" id="admin-messages">
           <h2>Teendők</h2>
           <ul>\(messages.map { "<li data-kind=\"\($0.kind.rawValue)\"><a href=\"\(escaped($0.link))\">\(escaped($0.text))</a></li>" }.joined())</ul>
+        </section>
+        """
+    // Rendszer (SystemAlerts): kevés lemezterület (csak akkor látszik), sikertelen mentések listája nyugtázó gombbal.
+    let lowDisk = disk.map(SystemAlerts.isLow) ?? false
+    let failureRows = saveFailures.reversed().map { failure in
+        "<li><code>\(escaped(failure.path))</code> <small class=\"muted\">\(day.string(from: failure.date))</small><br><small>\(escaped(failure.reason))</small></li>"
+    }.joined()
+    let systemPanel = !lowDisk && saveFailures.isEmpty ? "" : """
+        <section class="panel admin-panel admin-wide" id="system">
+          <h2>Rendszer</h2>
+          \(lowDisk ? "<p class=\"error\" role=\"alert\">Kevés a szabad hely az adatmappa lemezén: \(SystemAlerts.describe(disk!)). Ha elfogy, a mentések sikertelenek lesznek.</p>" : "")
+          \(saveFailures.isEmpty ? "" : """
+            <p>Sikertelen mentések (a legutóbbiak; a szerver újraindításáig vagy nyugtázásig látszanak):</p>
+            <ul class="admin-failures">\(failureRows)</ul>
+            <form method="post" action="/admin/save-failures/clear">\(csrfInput(csrf))<button class="button" type="submit">Nyugtázás</button></form>
+            """)
         </section>
         """
     // Jóváhagyásra váró szkriptes .web oldalak (WebScripts): az oldal (a szkriptjei nem futnak) és a szkriptfájlok
@@ -4060,6 +4358,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
           <h1>Beállítások</h1>
           <div class="admin-columns">
           \(messagePanel)
+          \(systemPanel)
           <section class="panel admin-panel">
             <h2>Hozzáférés</h2>
             <form method="post" action="/admin/settings" class="stack">
@@ -4122,8 +4421,9 @@ private func appearanceForms(name: String, avatar: Int, color: String, explicitC
         """
 }
 
-/// Fiókom (`/account`): a bejelentkezett felhasználó maga állítja az avatarját, a színét és a jelszavát. A szerepkört, a
-/// nevet és a Google-fiókot továbbra is az admin kezeli. Szkript nélkül is működik (sima űrlapok, átirányítás).
+/// Fiókom (`/account`): a bejelentkezett felhasználó maga állítja az avatarját, a színét, a megjeleníthető nevét és a
+/// jelszavát, és maga köti össze / választja le a Google-fiókját. A szerepkört és a felhasználónevet az admin kezeli.
+/// Szkript nélkül is működik (sima űrlapok, átirányítás).
 /// A Fiókom oldal projektjei: amelyekben a kérő létrehozó vagy szerkesztő. Projektenként a főlap (kártyához), az olvasatlan
 /// Log-bejegyzések (a neki szólók elöl) és a csevegések olvasatlan említései.
 private struct AccountInbox: Sendable {
@@ -4192,7 +4492,8 @@ private func accountInbox(store: WorksheetStore, track: TrackStore, user: User, 
     return result
 }
 
-private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, track: TrackStore, passwordAttempts: PasswordAttempts) {
+private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, track: TrackStore, passwordAttempts: PasswordAttempts,
+                              google: Bool = false) {
     /// A bejelentkezett, tárolt fiókkal rendelkező felhasználó (a tesztmód névtelen „Tester” látogatójának nincs fiókja).
     @Sendable func member(_ req: Request) throws -> (SessionInfo, User, String) {
         let identity = try session(req, store: store)
@@ -4207,8 +4508,55 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
             (try store.user(named: user.name) != nil, accountInbox(store: store, track: track, user: user, unlocks: identity.unlocks))
         }
         let settings = try store.settings()
+        let errors = ["google-taken": "Ez a Google-fiók már egy másik felhasználóhoz tartozik."]
         return accountPage(user: user, stored: stored, settings: settings, csrf: csrf, notice: req.query[String.self, at: "ok"],
-                           panel: req.query[String.self, at: "tab"].flatMap { ["ava": "avatar", "pw": "password"][$0] }, inbox: inbox)
+                           problem: req.query[String.self, at: "err"].flatMap { errors[$0] },
+                           panel: req.query[String.self, at: "tab"].flatMap { ["ava": "avatar", "pw": "password", "nev": "name", "google": "google"][$0] },
+                           google: google, inbox: inbox)
+    }
+
+    app.post("account", "name") { req async throws -> Response in
+        struct Form: Content { var displayName: String; var csrf: String }
+        let (_, user, csrf) = try member(req)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        do {
+            try store.assignDisplayName(form.displayName, to: user.name)
+        } catch let error as any AbortError where error.status == .unprocessableEntity {
+            let page = accountPage(user: user, stored: true, settings: try store.settings(), csrf: csrf, problem: error.reason, panel: "name",
+                                   google: google, inbox: try await req.application.threadPool.runIfActive { accountInbox(store: store, track: track, user: user, unlocks: []) })
+            page.status = .unprocessableEntity
+            return page
+        }
+        live.accountChanged()
+        return redirect("/account?ok=name")
+    }
+
+    // Saját Google-fiók leválasztása: a jelenlegi jelszóval (a fiók utána jelszóval lép be).
+    app.post("account", "google-unlink") { req async throws -> Response in
+        struct Form: Content { var current: String; var csrf: String }
+        let (_, user, csrf) = try member(req)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let attemptKey = "account:" + user.name.lowercased()
+        func failure(_ status: HTTPResponseStatus, _ message: String) async throws -> Response {
+            let inbox = try await req.application.threadPool.runIfActive { accountInbox(store: store, track: track, user: user, unlocks: []) }
+            let page = accountPage(user: user, stored: true, settings: try store.settings(), csrf: csrf, problem: message, panel: "google",
+                                   google: google, inbox: inbox)
+            page.status = status
+            return page
+        }
+        guard passwordAttempts.allowed(req, target: attemptKey) else { return try await failure(.tooManyRequests, PasswordAttempts.message) }
+        do {
+            let updated = try await req.application.threadPool.runIfActive { try store.unlinkOwnGoogle(name: user.name, current: form.current) }
+            // A Google-lal indult munkamenet a leválasztással megszűnne: a saját munkamenet jelszavasként él tovább.
+            try await signIn(req, user: updated)
+            live.accountChanged()
+            return redirect("/account?ok=google-off")
+        } catch let error as any AbortError where error.status == .forbidden {
+            passwordAttempts.failed(req, target: attemptKey)
+            return try await failure(.forbidden, error.reason)
+        }
     }
 
     app.post("account", "avatar") { req -> Response in
@@ -4238,7 +4586,7 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
         try verify(req, token: form.csrf)
         func failure(_ status: HTTPResponseStatus, _ message: String) throws -> Response {
             let page = accountPage(user: user, stored: true, settings: try store.settings(), csrf: csrf, problem: message, panel: "password",
-                                   inbox: accountInbox(store: store, track: track, user: user, unlocks: []))
+                                   google: google, inbox: accountInbox(store: store, track: track, user: user, unlocks: []))
             page.status = status
             return page
         }
@@ -4268,11 +4616,13 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
 /// `panel`: nyitva adott beállító ablak (`avatar` / `password`) – szkript nélkül a gombok ide visznek (`?tab=ava` / `?tab=pw`); hibás
 /// jelszócserénél a jelszó ablaka nyitva marad.
 private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf: String, notice: String? = nil, problem: String? = nil,
-                         panel: String? = nil, inbox: AccountInbox = AccountInbox()) -> Response {
+                         panel: String? = nil, google: Bool = false, inbox: AccountInbox = AccountInbox()) -> Response {
     let explicitColor = settings.preferences?[user.name]?.color
     let color = settings.color(for: user.name)
     let avatar = settings.preferences?[user.name]?.avatar ?? 1
-    let notices = ["avatar": "Az avatar elmentve.", "color": "A szín elmentve.", "password": "Az új jelszó elmentve; a többi eszközön újra be kell jelentkezni."]
+    let displayName = settings.preferences?[user.name]?.displayName
+    let notices = ["avatar": "Az avatar elmentve.", "color": "A szín elmentve.", "name": "A név elmentve.", "google": "A Google-fiók összekötve: ezzel is be tudsz lépni.",
+                   "google-off": "A Google-fiók leválasztva; jelszóval tudsz belépni.", "password": "Az új jelszó elmentve; a többi eszközön újra be kell jelentkezni."]
     let message = problem.map { "<p class=\"error\" role=\"alert\">\(escaped($0))</p>" }
         ?? notice.flatMap { notices[$0] }.map { "<p class=\"account-notice\" role=\"status\">\(escaped($0))</p>" } ?? ""
     let roles: [Role: String] = [.admin: "adminisztrátor", .editor: "szerkesztő", .guest: "vendég"]
@@ -4298,11 +4648,35 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
         actions = """
             <div class="account-actions">
               <a class="button" href="/account?tab=ava" data-dialog="account-avatar">\(avatarSymbol(avatar, color: color, classes: "avatar-symbol account-action-avatar"))Avatar és szín</a>
+              <a class="button" href="/account?tab=nev" data-dialog="account-name">\(uiIcon("edit"))Megjeleníthető név</a>
               <a class="button" href="/account?tab=pw" data-dialog="account-password">\(uiIcon("lock"))Jelszó módosítása</a>
+              \(google || user.google != nil ? "<a class=\"button\" href=\"/account?tab=google\" data-dialog=\"account-google\">Google-fiók</a>" : "")
             </div>
             """
         dialogs = dialog("avatar", "Avatar és szín",
                          appearanceForms(name: user.name, avatar: avatar, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account"))
+            + dialog("name", "Megjeleníthető név", """
+                <form method="post" action="/account/name" class="stack">
+                  \(csrfInput(csrf))
+                  <label>Név <small class="muted">(a felhasználónév mellett látszik, pl. a jelenlévők között)</small>\
+                <input name="displayName" type="text" autocomplete="name" maxlength="\(WorksheetStore.displayNameLimit)" value="\(escaped(displayName ?? ""))" placeholder="\(escaped(user.name))"></label>
+                  <p class="muted account-hint">Bejelentkezéshez, említéshez (@\(escaped(user.name))) továbbra is a felhasználónév kell. Üresen hagyva törlődik.</p>
+                  <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
+                </form>
+                """)
+            + (google || user.google != nil ? dialog("google", "Google-fiók", user.google.map { email in """
+                <p>Összekötve: <strong>\(escaped(email))</strong>. Ezzel a Google-fiókkal jelszó nélkül is be tudsz lépni.</p>
+                <form method="post" action="/account/google-unlink" class="stack">
+                  \(csrfInput(csrf))
+                  <input type="text" name="username" autocomplete="username" value="\(escaped(user.name))" hidden>
+                  <label>Jelenlegi jelszó<input name="current" type="password" autocomplete="current-password" required></label>
+                  <p class="muted account-hint">Leválasztás után csak jelszóval tudsz belépni. Ha még nincs jelszavad (Google-lal jött létre a fiókod), előbb állíts be egyet.</p>
+                  <button class="button danger" type="submit">Leválasztás</button>
+                </form>
+                """ } ?? """
+                <p>Nincs Google-fiók összekötve. Összekötés után a Google-fiókoddal jelszó nélkül is be tudsz lépni; az e-mail-címed a Google-fiókból jön.</p>
+                <a class="button primary" href="/account/google">Google-fiók összekötése</a>
+                """) : "")
             + dialog("password", "Jelszó módosítása", """
                 <form method="post" action="/account/password" class="stack">
                   \(csrfInput(csrf))
@@ -4325,8 +4699,8 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
           <div class="account-identity">
             \(avatarSymbol(avatar, color: color, classes: "avatar-symbol account-big-avatar"))
             <div>
-              <h2>\(escaped(user.name))</h2>
-              <p class="muted">\(roles[user.role] ?? user.role.rawValue)\(user.google.map { " · Google-fiók: " + escaped($0) } ?? "")</p>
+              <h2>\(escaped(displayName ?? user.name))</h2>
+              <p class="muted">\(displayName == nil ? "" : escaped(user.name) + " · ")\(roles[user.role] ?? user.role.rawValue)\(user.google.map { " · Google-fiók: " + escaped($0) } ?? "")</p>
             </div>
           </div>
           <ul class="account-stats" aria-label="Olvasatlanok a projektjeidben">
@@ -4475,7 +4849,7 @@ struct LiveShutdown: LifecycleHandler {
 /// A szkript nélküli fájl- és mappaműveletek (oldaltérkép, Fájlok szekció) hibájának oka a visszairányítás címében
 /// (`?files=<kód>`): rögzített kódok és szövegek, így a címbe írt szöveg nem kerülhet az oldalra.
 enum FileFailure: String {
-    case taken, invalid, extensionChange = "extension", type, large, empty, denied, missing, other = "error"
+    case taken, invalid, extensionChange = "extension", type, large, empty, denied, missing, inside, other = "error"
 
     init(_ error: any AbortError) {
         switch error.status {
@@ -4486,6 +4860,7 @@ enum FileFailure: String {
         case .payloadTooLarge: self = .large
         case .forbidden, .locked: self = .denied
         case .notFound, .gone: self = .missing
+        case .preconditionFailed: self = .inside
         default: self = .other
         }
     }
@@ -4500,7 +4875,15 @@ enum FileFailure: String {
         case .empty: "Nincs kiválasztott fájl."
         case .denied: "A fájlművelet nem sikerült: ehhez nincs jogod, vagy a lap szerkesztése zárolt."
         case .missing: "A fájlművelet nem sikerült: a fájl vagy mappa már nem található (közben átnevezték vagy lomtárba került)."
+        case .inside: "Az áthelyezés nem sikerült: a mappa nem tehető önmagába vagy a saját almappájába."
         case .other: "A fájlművelet nem sikerült (pl. foglalt vagy érvénytelen név, túl nagy fájl)."
         }
     }
+}
+
+/// Csevegés-keret a WebSocketre (`{"chat": …}`, ISO 8601 dátumokkal).
+private func chatFrame<T: Encodable>(_ chat: T) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    return String(decoding: try encoder.encode(["chat": chat]), as: UTF8.self)
 }

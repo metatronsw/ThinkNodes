@@ -35,7 +35,8 @@ Minden parancs a `server/` mappából indul. Egyszerre csak egy szerver fusson, 
 4. Ha végzett, a szerver mehet vissza normál módba.
 
 A `make-demo.py` a szerver leállított állapotában fut, mert a szerver a `.web` jóváhagyásokat a memóriájában tartja, és
-leálláskor visszaírná a régit. A `make-demo.py` mindkét projektet teljesen újraírja: a korábbi tartalmuk, a szerkesztőben
+leálláskor visszaírná a régit. A `make-demo.py` mindkét projektet újraírja – a Test nem generált, témánkénti próbamappái (pl. `test/gorgetes`,
+`test/web-live`, a laponkénti beállításaikkal és főlapjukkal együtt) megmaradnak, minden más korábbi tartalom, a szerkesztőben
 tett változások, az előnézetek és a pillanatképek elvesznek. Ezért kell utána mindig a `warm-pages.mjs`.
 
 ## Mi változott → mit kell futtatni

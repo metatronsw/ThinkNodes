@@ -256,9 +256,23 @@ package struct PackageReport: Content {
     var warnings: [String]?
 }
 
+extension PackageReport {
+    /// A csomagjelszót kérő lépés újra (szkript nélküli importnál, hibás jelszó után).
+    package init(passwordFor token: String) { self.init(token: token, needsPassword: true, target: "project") }
+    package var reportToken: String { token }
+    package var reportNeedsPassword: Bool { needsPassword }
+    package var reportSheets: Int { sheets ?? 0 }
+    package var reportFiles: Int { files ?? 0 }
+    package var reportBytes: Int64 { bytes ?? 0 }
+    package var reportEditors: [(name: String, match: String?)] { (editors ?? []).map { ($0.name, $0.match) } }
+    package var reportUsers: [String] { users ?? [] }
+    package var reportWarnings: [String] { warnings ?? [] }
+}
+
 package struct PackageUnlock: Content {
     package var token: String
     var password: String
+    package init(token: String, password: String) { self.token = token; self.password = password }
 }
 
 package struct PackageCommit: Content {
@@ -267,6 +281,9 @@ package struct PackageCommit: Content {
     /// Csomagbeli szerkesztőnév → célszerveri felhasználónév (üres: kihagyva).
     var editors: [String: String]?
     var projectPassword: String?
+    package init(token: String, name: String, editors: [String: String]? = nil, projectPassword: String? = nil) {
+        self.token = token; self.name = name; self.editors = editors; self.projectPassword = projectPassword
+    }
 }
 
 // MARK: - Tároló
@@ -841,8 +858,11 @@ extension WorksheetStore {
         let visible = try sortedContents(tree).filter { !$0.lastPathComponent.hasPrefix(".") && $0.lastPathComponent != "__MACOSX" }
         let sheets = visible.filter { $0.pathExtension.lowercased() == "thnode" && isRegularFile($0) }
         if sheets.count == 1 { return (tree, sheets[0].deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping) }
+        // Egyetlen mappa a gyökérben: lappal, vagy lap nélkül a csomag beállításfájljával (lap nélküli projekt / mappa exportja:
+        // csak fájlok, almappák).
         if sheets.isEmpty, visible.count == 1, isPlainDirectory(visible[0]),
-           try sortedContents(visible[0]).contains(where: { $0.pathExtension.lowercased() == "thnode" && isRegularFile($0) }) {
+           try sortedContents(visible[0]).contains(where: { $0.pathExtension.lowercased() == "thnode" && isRegularFile($0) })
+            || isRegularFile(visible[0].appendingPathComponent(".settings.json")) {
             return (visible[0], visible[0].lastPathComponent.precomposedStringWithCanonicalMapping)
         }
         throw Abort(.unprocessableEntity, reason: "A ZIP nem ThinkNodes-csomag: a gyökerében egy munkalap (.thnode) vagy egy munkalapot tartalmazó mappa kell legyen.")
@@ -864,7 +884,9 @@ extension WorksheetStore {
             }
         }
         var result = try sheetFiles(root).map { (relative: [String](), folder: root, file: $0) }
-        guard !result.isEmpty else { throw Abort(.unprocessableEntity, reason: "A gyökérlap nem található.") }
+        guard !result.isEmpty || isRegularFile(root.appendingPathComponent(".settings.json")) else {
+            throw Abort(.unprocessableEntity, reason: "A gyökérlap nem található.")
+        }
         folders = [([], root)]
         func visit(_ directory: URL, _ relative: [String]) throws {
             for var entry in try sortedContents(directory) where isPlainDirectory(entry) {

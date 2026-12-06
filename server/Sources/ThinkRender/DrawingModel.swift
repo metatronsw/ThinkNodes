@@ -308,6 +308,9 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A téma három betűtípusa közül a választott (1 = alap; nil = 1).
     package var font: Int?
     package var justified: Bool?
+    /// box: a szöveg GitHub-nézetben (a .md fájldoboz nézete, sima sortöréssel): a szerkesztőben HTML, a szerver képén
+    /// `githubMarkdownSVG`. nil: a doboz saját szövegrajza.
+    package var github: Bool?
     package var alignment: LabelAlignment = .center
     package var verticalAlignment: VerticalAlignment?
     package var link: NodeLink?
@@ -398,7 +401,7 @@ package struct Idea: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
         case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, uppercase, frame, frameWidth, scroll, chart, contentFit
-        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags
+        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags, github
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
         case fontSize = "fontSz", alignment = "align", verticalAlignment = "vAlign"
@@ -922,6 +925,7 @@ extension Idea {
         underline = try? fields.decode(Bool.self, forKey: .underline)
         font = try? fields.decode(Int.self, forKey: .font)
         justified = try? fields.decode(Bool.self, forKey: .justified)
+        github = (try? fields.decode(Bool.self, forKey: .github)) == true ? true : nil
         alignment = (try? fields.decode(LabelAlignment.self, forKey: .alignment)) ?? .center
         verticalAlignment = try? fields.decode(VerticalAlignment.self, forKey: .verticalAlignment)
         link = try fields.decodeIfPresent(NodeLink.self, forKey: .link)

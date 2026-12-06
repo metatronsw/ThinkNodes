@@ -205,8 +205,11 @@ def check(sheet, r):
     hits(sheet, "nagyítás után", r["zoom"])
     for key, text in (("hitRest", "nyugalomban"), ("hitZoom", "nagyítás után")):
         b = r[key]
-        # Az elvárt méret állandó: a vonal találati sávja 7, a vonalvég-fogantyú 10 képpont (nagyítástól függetlenül).
-        off = [name for name, want in (("band", 7), ("handle", 10)) if b[name] is not None and abs(b[name] - want) > 1.5]
+        # Az elvárt méret: a vonal találati sávja 7, a vonalvég-fogantyú 10 képpont sugarú, nagyítástól függetlenül – 50%
+        # nagyítás alatt viszont a tartalommal együtt kicsinyednek (app.css `.dom-canvas .wire-hit` / `.wire-handle`):
+        # 14·k, illetve 20·k képpont.
+        k = b["k"] or 1
+        off = [name for name, want in (("band", min(7, 14 * k)), ("handle", min(10, 20 * k))) if b[name] is not None and abs(b[name] - want) > 1.5]
         note(sheet, "hiba" if off else "ok", "találati méretek %s (képpont; nagyítás %s: vonalsáv %s, fogantyú %s)" % (text, b["k"], b["band"], b["handle"]))
     hits(sheet, "a végén", r["end"])
     if "table" in r:

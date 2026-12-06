@@ -47,10 +47,9 @@ import VaporTesting
     #expect(try Data(contentsOf: directory.appendingPathComponent("Foglalt.png")) == png)
     #expect(FileManager.default.fileExists(atPath: renamed.path))
     #expect(sheet.nodes[1].file?.filename == "Új név")
-    #expect(!needsTextTooltip(sheet.nodes[0]))
-    let svg = boardSVG(sheet, noteBase: "/image")
-    #expect(svg.contains("<span>Új név.png</span>"))
-    #expect(svg.contains("node-comment") && svg.contains("Csak mutatáskor"))
+    let svg = boardSVG(sheet, assetBase: "/image")
+    #expect(svg.contains(">Új név.png<"))
+    #expect(svg.contains("node-below") && svg.contains("Csak mutatáskor"))
     sheet.nodes[0].file?.filename = "../tiltott"
     #expect(throws: RenderError.self) { try store.update(path, worksheet: sheet, user: owner) }
     #expect(FileManager.default.fileExists(atPath: renamed.path))

@@ -680,6 +680,7 @@
     "junctionSize": 8,
     "grid": "dots",
     "motionSpeed": 1,
+    "shadowOpacity": 0.2,
     "frame": {
       "kind": "none"
     },

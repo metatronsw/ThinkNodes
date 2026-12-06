@@ -95,7 +95,7 @@ import VaporTesting
     for name in ["marad", "torolt"] { _ = try store.open(try WorksheetPath([name]), user: admin) }
     try store.archive(try WorksheetPath(["torolt"]), expected: 1)
     let id = try #require(store.deletedProjects().first?.id)
-    struct Form: Content { var id: String?; var action: String; var confirm: String?; var csrf: String }
+    struct Form: Content { var id: String?; var action: String; var confirm: String?; var csrf: String; var name: String? = nil }
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
@@ -110,6 +110,15 @@ import VaporTesting
         // Megerősítés nélkül nincs végleges törlés; hibás CSRF-fel semmi.
         #expect(try await post(Form(id: id, action: "purge", confirm: nil, csrf: session.csrf)) == .badRequest)
         #expect(try await post(Form(id: id, action: "restore", confirm: nil, csrf: "hibas")) != .seeOther)
+        #expect(store.deletedProjects().count == 1)
+        // Foglalt névre: nem hibaoldal, hanem vissza az adminoldalra, a projekt sorában az okkal és a beírt névvel.
+        let taken = try await browser.sendRequest(.POST, "/admin/trash", headers: ["Cookie": session.cookie]) { request in
+            try request.content.encode(Form(id: id, action: "restore", confirm: nil, csrf: session.csrf, name: "marad"), as: .urlEncodedForm)
+        }
+        let back = try #require(taken.headers.first(name: .location))
+        #expect(taken.status == .seeOther && back.hasPrefix("/admin?restore=") && back.contains("err=taken") && back.hasSuffix("#deleted-projects"))
+        let failed = try await get(browser, String(back.prefix { $0 != "#" }), headers: ["Cookie": session.cookie]).body.string
+        #expect(failed.contains("ez a név foglalt") && failed.contains("value=\"marad\" autofocus"))
         #expect(store.deletedProjects().count == 1)
         #expect(try await post(Form(id: id, action: "restore", confirm: nil, csrf: session.csrf)) == .seeOther)
         let restored = try WorksheetPath(["torolt"])

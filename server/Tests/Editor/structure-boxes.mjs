@@ -179,7 +179,7 @@ assert.match(textDigest("{}"), /^[0-9a-f]{24}$/);
   const order = tags.filter(node => node.parent === container.id).map(node => [node.name, top(node), node.position.x]);
   assert.ok(order[0][1] === order[1][1] && order[0][2] < order[1][2], "az első két elem egy sorban, balról jobbra");
 }
-// Átméretezés (`layoutWidth`): objektumnál az elemek akkor is egymás alatt maradnak (a fölösleg üres), tömbnél a
+// Átméretezés (`layoutWidth`): objektumnál az elemek akkor is egymás alatt maradnak, és kitöltik a szélességet; tömbnél a
 // szélességhez igazodik az oszlopok száma; a doboz szélessége marad.
 {
   const value = Object.fromEntries(Array.from({length: 12}, (_, i) => ["mezo" + i, "érték " + i]));
@@ -189,7 +189,10 @@ assert.match(textDigest("{}"), /^[0-9a-f]{24}$/);
   const wide = {...container, layoutWidth: 700};
   const r = generateBoxes(JSON.stringify(value), wide), fitted = apply(r, wide);
   assert.equal(columnsOf(fitted.slice(1)), 1, "objektum: szélesebb konténerben is egy oszlop, a kód sorrendjében");
-  assert.equal(r.patch.width, 700, "a megadott szélesség marad (a fölösleg üres)");
+  assert.equal(r.patch.width, 700, "a megadott szélesség marad");
+  const widths = new Set(fitted.slice(1).map(node => node.width));
+  assert.ok(widths.size === 1 && [...widths][0] >= 600 && [...widths][0] < 700, "objektum: az elemek kitöltik a konténer szélességét");
+  assert.ok(Math.max(...auto.slice(1).map(node => node.width)) < 600, "alapból természetes szélesség");
   const tops = fitted.slice(1).map(node => node.position.y);
   assert.ok(tops.every((top, i) => i === 0 || top > tops[i - 1]), "fentről lefelé");
   const narrowArr = generateBoxes(JSON.stringify(Array.from({length: 20}, (_, i) => i)), {...container, layoutWidth: 200});

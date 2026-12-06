@@ -20,6 +20,7 @@ import VaporTesting
     try Data([0x89, 0x50, 0x4E, 0x47]).write(to: folder.appendingPathComponent("kép.png"))
     try Data("<script>alert(1)</script>".utf8).write(to: folder.appendingPathComponent("oldal.html"))
     try Data([1, 2, 3]).write(to: folder.appendingPathComponent("adat.bin"))
+    try Data("%PDF-1.4".utf8).write(to: folder.appendingPathComponent("leiras.pdf"))
     try Data("titok".utf8).write(to: folder.appendingPathComponent(".rejtett"))
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
@@ -44,6 +45,11 @@ import VaporTesting
         let binary = try await get(browser, "/proj/al/adat.bin")
         #expect(binary.headers.first(name: .contentType) == "application/octet-stream")
         #expect(binary.headers.first(name: .contentDisposition)?.hasPrefix("attachment") == true)
+        // A PDF letöltésként jön (a böngésző PDF-nézője nem nyílik meg a ThinkNodes címén).
+        let pdf = try await get(browser, "/proj/al/leiras.pdf")
+        #expect(pdf.headers.first(name: .contentType) == "application/octet-stream")
+        #expect(pdf.headers.first(name: .contentDisposition)?.hasPrefix("attachment") == true)
+        #expect(pdf.headers.first(name: "Content-Security-Policy")?.hasPrefix("sandbox") == true)
         let forced = try await get(browser, "/proj/al/k%C3%A9p.png?dl")
         #expect(forced.headers.first(name: .contentDisposition)?.hasPrefix("attachment") == true)
         // Rejtett fájl, beállításfájl, lapfájl és kifelé mutató út nem szolgálható ki.
@@ -219,6 +225,58 @@ import VaporTesting
     #expect(throws: (any Error).self) { try store.createSubfolder(project, named: "x", user: nil, unlocks: []) }
 }
 
+/// Fájl és almappa áthelyezése a projekt egy másik mappájába: a rá mutató dobozok és laplinkek követik; önmagába, a saját
+/// almappájába, foglalt névre és más projektbe nem.
+@Test func filesAndFoldersMoveBetweenFolders() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-move-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root, testMode: true)
+    let owner = User(name: "owner", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    var main = try store.open(project, user: owner)
+    _ = try store.open(try WorksheetPath(["proj", "al"]), user: owner)
+    _ = try store.open(try WorksheetPath(["proj", "cel"]), user: owner)
+    _ = try store.open(try WorksheetPath(["masik"]), user: owner)
+    _ = try store.storeAttachment(Data("szöveg".utf8), named: "a.txt", at: project, user: owner, unlocks: [])
+    _ = try store.storeAttachment(Data("másik".utf8), named: "b.txt", at: try store.sheetPath(["proj", "al"]), user: owner, unlocks: [])
+    main.nodes = [
+        Idea(id: "own", type: "text", file: CanvasFile(asset: "a.txt", filename: "a.txt"), position: Point(x: 0, y: 0)),
+        Idea(id: "far", type: "text", file: CanvasFile(asset: "b.txt", source: "al", filename: "b.txt"), position: Point(x: 0, y: 200)),
+        Idea(id: "link", text: "Al", position: Point(x: 0, y: 400), link: NodeLink(kind: .sheet, target: "al")),
+    ]
+    main = try store.update(project, worksheet: main, user: owner)
+
+    // Fájl: a saját mappájából az almappába; a doboz forrása az új mappa.
+    let fileUpdates = try store.moveFolderFile(project, named: "a.txt", to: try WorksheetPath(["proj", "cel"]), user: owner, unlocks: [])
+    #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("proj/cel/a.txt").path))
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("proj/a.txt").path))
+    #expect(fileUpdates.map(\.path.url) == ["proj/proj"])
+    main = try store.update(project, worksheet: fileUpdates[0].sheet, user: owner)
+    #expect(main.nodes.first { $0.id == "own" }?.file?.source == "cel")
+    // Vissza a lap mappájába: forrás nélkül.
+    let back = try store.moveFolderFile(try WorksheetPath(["proj", "cel"]), named: "a.txt", to: project, user: owner, unlocks: [])
+    #expect(back.first?.sheet.nodes.first { $0.id == "own" }?.file?.source == nil)
+    main = try store.update(project, worksheet: back[0].sheet, user: owner)
+    // Foglalt név és más projekt: nem.
+    _ = try store.storeAttachment(Data("x".utf8), named: "a.txt", at: try store.sheetPath(["proj", "cel"]), user: owner, unlocks: [])
+    #expect(throws: Abort.self) { _ = try store.moveFolderFile(project, named: "a.txt", to: try WorksheetPath(["proj", "cel"]), user: owner, unlocks: []) }
+    #expect(throws: Abort.self) { _ = try store.moveFolderFile(project, named: "a.txt", to: try WorksheetPath(["masik"]), user: owner, unlocks: []) }
+
+    // Mappa: az „al” a „cel” alá; a laplink és a fájlra mutató doboz követi, a beállításkulcsok is.
+    #expect(store.projectFolders("proj").map(\.path.url) == ["proj", "proj/al", "proj/cel"])
+    #expect(throws: Abort.self) { _ = try store.moveSubfolder(project, named: "cel", to: try WorksheetPath(["proj", "cel"]), user: owner, unlocks: []) }
+    let moved = try store.moveSubfolder(project, named: "al", to: try WorksheetPath(["proj", "cel"]), user: owner, unlocks: [])
+    #expect(moved.old.url == "proj/al" && moved.new.url == "proj/cel/al")
+    #expect(store.locate(["proj", "cel", "al"]) != nil && store.locate(["proj", "al"]) == nil)
+    #expect(throws: Abort.self) { _ = try store.moveSubfolder(try WorksheetPath(["proj", "cel"]), named: "al", to: try WorksheetPath(["proj", "cel", "al"]), user: owner, unlocks: []) }
+    let updates = store.folderLinkUpdates(project: "proj", from: moved.old.parts, to: moved.new.parts)
+    let sheet = try #require(updates.first { $0.path.url == "proj/proj" }?.sheet)
+    #expect(sheet.nodes.first { $0.id == "far" }?.file?.source == "cel/al")
+    #expect(sheet.nodes.first { $0.id == "link" }?.link?.target == "cel/al")
+    _ = try store.update(project, worksheet: sheet, user: owner)
+    #expect(store.projectFolders("proj").map(\.label) == ["proj", "proj / al", "proj / cel", "proj / cel / al"].filter { $0 != "proj / al" })
+}
+
 @Test func folderRenameUpdatesLinksAndSheetlessProjectsAreListed() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-links-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
@@ -247,6 +305,16 @@ import VaporTesting
     try Data(#"{"owner":"owner","guestReadable":false}"#.utf8).write(to: root.appendingPathComponent("csakfajl/.settings.json"))
     #expect(store.sheetlessProjects(user: owner, unlocks: []).map(\.path.url) == ["csakfajl"])
     #expect(store.sheetlessProjects(user: nil, unlocks: []).isEmpty)
+    // Rejtett, publikus lap nélküli projekt: a létrehozó (és az admin) látja, más olvasó nem.
+    try Data(#"{"owner":"owner","guestReadable":true,"worksheets":{"csakfajl.thnode":{"hidden":true}}}"#.utf8)
+        .write(to: root.appendingPathComponent("csakfajl/.settings.json"))
+    let reader = User(name: "olvaso", role: .editor, passwordHash: "")
+    let creator = User(name: "owner", role: .editor, passwordHash: "")
+    #expect(store.sheetlessProjects(user: creator, unlocks: []).map(\.path.url) == ["csakfajl"])
+    #expect(store.sheetlessProjects(user: creator, unlocks: []).first?.access.hidden == true)
+    #expect(store.sheetlessProjects(user: reader, unlocks: []).isEmpty)
+    try Data(#"{"owner":"owner","guestReadable":true}"#.utf8).write(to: root.appendingPathComponent("csakfajl/.settings.json"))
+    #expect(store.sheetlessProjects(user: reader, unlocks: []).map(\.path.url) == ["csakfajl"])
 }
 
 @Test func largeUploadsStreamIntoTheFolder() throws {
@@ -270,6 +338,12 @@ import VaporTesting
     try Data("nem kep".utf8).write(to: fake)
     #expect(throws: Abort.self) { try store.finishFolderUpload(project, temporary: fake, named: "kep.png", user: owner, unlocks: []) }
     #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "x.bin", user: nil, unlocks: []) }
+    // Dobozon átnevezett fájl régi neve (`mediaFiles[régi] = új`): ugyanúgy foglalt, mint a dobozos feltöltésnél.
+    let settings = folder.appendingPathComponent(".settings.json")
+    var policy = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as! [String: Any]
+    policy["mediaFiles"] = ["regi.bin": "nagy.bin"]
+    try JSONSerialization.data(withJSONObject: policy).write(to: settings)
+    #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "regi.bin", user: owner, unlocks: []) }
 }
 
 /// Állandó lapcím: a mappa címe a főlapra irányít; a mentés csak a lap kifejezett címére megy, így
@@ -559,8 +633,16 @@ import VaporTesting
         struct FolderAction: Content { let action: String; let name: String; let value: String?; let page: String; let csrf: String }
         _ = try await post("/api/folder-form/proj", FolderAction(action: "rename-folder", name: "al", value: "Új al", page: "proj", csrf: csrf))
         #expect(store.locate(["proj", "uj_al"]) != nil && store.locate(["proj", "al"]) == nil)
-        _ = try await post("/api/folder-form/proj", FolderAction(action: "trash-folder", name: "uj_al", value: nil, page: "proj", csrf: csrf))
-        #expect(store.locate(["proj", "uj_al"]) == nil)
+        // Áthelyezés a projekt egy másik mappájába (a célmappa választóval).
+        _ = try await post("/api/create-form/proj", Create(kind: "folder", name: "Cél", back: "/proj/?map", csrf: csrf))
+        #expect(try await get(browser, "/proj/?map", headers: ["Cookie": session.cookie]).body.string.contains("value=\"move-folder\""))
+        let moved = try await post("/api/folder-form/proj", FolderAction(action: "move-folder", name: "uj_al", value: "proj/cel", page: "proj", csrf: csrf))
+        #expect(moved.headers.first(name: .location)?.contains("err=") == false)
+        #expect(store.locate(["proj", "cel", "uj_al"]) != nil && store.locate(["proj", "uj_al"]) == nil)
+        let inside = try await post("/api/folder-form/proj", FolderAction(action: "move-folder", name: "cel", value: "proj/cel/uj_al", page: "proj", csrf: csrf))
+        #expect(inside.headers.first(name: .location)?.contains("err=file-inside") == true)
+        _ = try await post("/api/folder-form/proj/cel", FolderAction(action: "trash-folder", name: "uj_al", value: nil, page: "proj", csrf: csrf))
+        #expect(store.locate(["proj", "cel", "uj_al"]) == nil)
 
         // Letöltés: a válasz a ZIP; rövid csomagjelszónál vissza a beállításokhoz.
         struct Export: Content { let scope: String; let external: String; let password: String; let again: String; let csrf: String }

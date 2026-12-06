@@ -42,6 +42,8 @@ package struct WebContents: Sendable {
     package let entries: [Entry]
     /// A korlát miatt kimaradt elemek száma.
     package let omitted: Int
+    /// Nyilvános-e a .web (belépés nélkül is megnézhető; az oldaltérkép kapcsolójához).
+    package var publicWeb = false
 }
 
 extension WorksheetStore {
@@ -57,6 +59,7 @@ extension WorksheetStore {
 
     private func finishWebUpdate(_ directory: URL, project: String, reference: WebPresentationReference, user: User?, file: String? = nil) -> WebUpdateResult {
         let page = webPath(project, reference)
+        scheduleWebThumbnailsLocked(reference: reference.relativePath, project: project)
         // Adminisztrátor frissítése jóváhagyott marad (a szkriptjei futnak); másé a tartalomhoz kötött szabály szerint vár.
         if let user, user.role == .admin {
             _ = try? webScripts.approve(directory, path: page, by: user.name)
@@ -66,6 +69,19 @@ extension WorksheetStore {
     }
 
     /// Kezelési jog a .web-en (a feltöltés beolvasása előtt ellenőrizve).
+    /// A .web külső webbetűinek tükrözése (WebFonts, import után, a záron kívül: hálózati letöltés). A szerver csak betűket
+    /// és rájuk mutató hivatkozásokat ír, ezért a szkriptek jóváhagyása (ha volt) a jóváhagyójával megmarad. Ha került be
+    /// betű: a .web címe és a szkriptállapot (a nyitott szerkesztők jelzéséhez), különben nil.
+    package func mirrorWebFonts(project: String, reference raw: String, fetch: @escaping WebFonts.Fetch) async -> (url: String, scripts: String?)? {
+        guard let reference = try? WebPresentationReference(raw), let directory = webDirectory(project: project, reference: raw) else { return nil }
+        let path = webPath(project, reference)
+        let before = webScripts.status(of: directory, path: path, maxAge: 0)
+        let approver = before.approved ? webScripts.approver(of: before.fingerprint) : nil
+        guard await WebFonts.mirror(in: directory, fetch: fetch) > 0 else { return nil }
+        let after = approver.flatMap { try? webScripts.approve(directory, path: path, by: $0) } ?? webScripts.status(of: directory, path: path, maxAge: 0)
+        return (reference.url(in: project), after.state?.rawValue)
+    }
+
     package func requireWebManageable(project: String, reference: String, user: User?, unlocks: Set<String>) throws {
         let reference = try WebPresentationReference(reference)
         _ = try lock.withLock { try managedWeb(project: project, reference: reference, user: user, unlocks: unlocks) }
@@ -273,8 +289,10 @@ extension WorksheetStore {
                 return entries.filter { $0.children != nil } + entries.filter { $0.children == nil }
             }
             let entries = visit(web.directory, [])
-            return WebContents(reference: reference.relativePath, url: reference.url(in: project), manageable: web.manageable,
-                               entries: entries, omitted: omitted)
+            var contents = WebContents(reference: reference.relativePath, url: reference.url(in: project), manageable: web.manageable,
+                                       entries: entries, omitted: omitted)
+            contents.publicWeb = web.policy.guestReadable == true
+            return contents
         }
     }
 

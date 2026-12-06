@@ -16,7 +16,7 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {nameLayout, textWidth} from "./geometry.js?v=41";
+import {nameLayout, textWidth} from "./geometry.js?v=42";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;
@@ -303,6 +303,19 @@ function nameSpace(item, width) {
   return nameSpaces.get(key);
 }
 
+// Egyszerű doboz adott szélességen: a magassága a szöveg tördeléséhez (`widths`: a sorok természetes szélessége).
+function fitLeaf(item, width, widths = textSize(item.text, item.fields.fontSize ?? leafFontSize).widths) {
+  const fontSize = item.fields.fontSize ?? leafFontSize;
+  const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond";
+  const [rw, rh] = diamond ? [.5, .47] : [.94, .94];
+  item.width = width;
+  const room = width * rw - 16;
+  const rows = item.text ? widths.reduce((sum, w) => sum + Math.max(1, Math.ceil(w * 1.15 / room)), 0) : 0;
+  // Kézzel nagyobbra húzott doboz (`layoutHeight`): a magassága is marad (a felesleges hely nem vész el).
+  item.height = Math.min(sizeLimits.height[1], Math.max(diamond ? 64 : 40, Math.ceil((rows * lineHeight(fontSize) + 12) / rh + 6), Math.round(item.previous?.layoutHeight ?? 0)));
+  item.nameHeight = nameSpace(item, width);
+}
+
 function measure(item) {
   const fontSize = item.fields.fontSize ?? leafFontSize;
   if (!item.children?.length) {
@@ -317,12 +330,8 @@ function measure(item) {
     item.width = fixed ? Math.min(sizeLimits.width[1], Math.max(sizeLimits.width[0], Math.round(fixed)))
       : diamond ? Math.min(420, Math.max(120, Math.ceil(Math.max((natural + 16) / rw, nameWidth))))
       : Math.min(300, Math.max(80, Math.ceil(Math.max(natural + 30, nameWidth))));
-    const room = item.width * rw - 16;
-    const rows = item.text ? widths.reduce((sum, w) => sum + Math.max(1, Math.ceil(w * 1.15 / room)), 0) : 0;
-    // Kézzel nagyobbra húzott doboz (`layoutHeight`): a magassága is marad (a felesleges hely nem vész el).
-    item.height = Math.min(sizeLimits.height[1], Math.max(diamond ? 64 : 40, Math.ceil((rows * lineHeight(fontSize) + 12) / rh + 6), Math.round(item.previous?.layoutHeight ?? 0)));
+    fitLeaf(item, item.width, widths);
     item.naturalWidth = item.width;
-    item.nameHeight = nameSpace(item, item.width);
     return item;
   }
   // Egyetlen belső konténer (pl. {"tagok": [...]}): a kézzel méretezett külső konténert kitölti (a saját kézi mérete
@@ -362,8 +371,8 @@ function measure(item) {
 // Elrendezés: a konténer elemeinek helye a konténer tartalomterületén belül ({slots: [{child, x, y}], width, height};
 // y a doboz teteje, a neve fölötte). Három mód:
 // - objektum / struct: egymás alatt, a forrás (kód) sorrendjében, akkor is, ha több hely van (a kézzel szélesebbre
-//   húzott konténerben a fölösleg üres marad); új oszlop csak akkor, ha az oszlop túl magas lenne (a doboz legfeljebb
-//   4096 képpont);
+//   húzott konténerben az egyszerű dobozok kitöltik a szélességet); új oszlop csak akkor, ha az oszlop túl magas lenne
+//   (a doboz legfeljebb 4096 képpont);
 // - JSON-tömb (`list: true`): rács, balról jobbra, majd soronként lefelé (mint az írott szöveg); az oszlopok száma a
 //   közel 1:1 arányhoz igazodik, kézzel méretezett konténerben a szélességhez (egyenletesen kitöltve);
 // - Swift-struct számított tulajdonsággal / függvénnyel (`side`): a többi tag bal oldalt egymás alatt, ezek jobb oldalt,
@@ -463,9 +472,16 @@ function arrange(item) {
     }
     return {slots, width: x + right.width, height: Math.max(left.height, bottom - gap)};
   }
-  // Objektum / struct: mindig egymás alatt, a kód sorrendjében (a több hely nem ad több oszlopot, a fölösleg üres marad);
-  // új oszlop csak a doboz legnagyobb magassága miatt.
-  return stack(columnsOf(splitByHeight(children)));
+  // Objektum / struct: mindig egymás alatt, a kód sorrendjében (a több hely nem ad több oszlopot); új oszlop csak a doboz
+  // legnagyobb magassága miatt. Kézzel szélesebbre húzott konténerben az egyetlen oszlop egyszerű dobozai kitöltik a
+  // szélességet (a magasságuk az új szélességhez tördel).
+  const columns = columnsOf(splitByHeight(children));
+  if (target && columns.length === 1 && columns[0].width < target) {
+    const width = Math.min(sizeLimits.width[1], Math.floor(target));
+    for (const child of columns[0].items) if (!child.children?.length) fitLeaf(child, width);
+    return stack(columnsOf([columns[0].items]));
+  }
+  return stack(columns);
 }
 
 // Helyek kiosztása: a dobozok `position`-je a középpontjuk munkalap-koordinátában.

@@ -37,8 +37,6 @@ private let at = Point(x: 0, y: 0)
     #expect(svg.contains("fill=\"#2a78d6\""))
     let parser = XMLParser(data: Data(svg.utf8))
     #expect(parser.parse(), "Nem érvényes XML: \(parser.parserError.map(String.init(describing:)) ?? "?")")
-    // A megtekintő (interaktív) oldal továbbra is a HTML-es dobozt kapja.
-    #expect(boardSVG(sheet, noteBase: "/projekt/lap", fileText: { texts[$0.id] }).contains("foreignObject"))
 }
 
 /// A táblázat cellái: számok jobbra, a hosszú szöveg „…”-tal rövidül, a fejléc félkövér háttérrel; a szöveg oszloponként

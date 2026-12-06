@@ -4,7 +4,8 @@
 Használat (a server/ mappából, LEÁLLÍTOTT szerverrel – a .web jóváhagyásokat a szerver memóriában tartja):
     python3 tools/demo/make-demo.py [ADATKÖNYVTÁR]
 A Manual mappa képeit előbb a `tools/demo/capture-ui.mjs` készíti (futó, tesztmódú szerverrel); ha még nincsenek meg,
-a Manual lapjai kép nélkül készülnek. Mindkét projektet újraírja (a korábbi tartalmuk elvész).
+a Manual lapjai kép nélkül készülnek. Mindkét projektet újraírja (a korábbi tartalmuk elvész); a Test nem generált,
+témánkénti próbamappái (pl. test/gorgetes, test/web-live) megmaradnak.
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

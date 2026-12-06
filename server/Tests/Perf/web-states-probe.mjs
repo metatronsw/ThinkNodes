@@ -11,7 +11,7 @@ import {readFileSync} from "node:fs";
 import {launch, sleep, input, editorURL} from "./chrome.mjs";
 
 const recorder = readFileSync(new URL("./recorder.js", import.meta.url), "utf8") + "; 1";
-const address = options => editorURL("web-live/web-live", "?tnPerf=" + encodeURIComponent(JSON.stringify({webProbe: true, ...options})));
+const address = options => editorURL("test/web-live/web-live", "?tnPerf=" + encodeURIComponent(JSON.stringify({webProbe: true, ...options})));
 const failed = [];
 const check = (name, ok, detail = "") => { console.log((ok ? "  ✔ " : "  ✘ ") + name + (detail === "" ? "" : " – " + (typeof detail === "string" ? detail : JSON.stringify(detail)))); if (!ok) failed.push(name); };
 // A próba-Chrome alapból kikapcsolja a CSP-t: a .web oldalakhoz vissza kell kapcsolni (különben az élő ablak hibára fut).
@@ -38,7 +38,7 @@ try {
   // szerkesztő API-ján át); a jóváhagyás újratölti az oldalakat, ezért utána a lap újra megnyílik.
   await open(A);
   const approved = await A.js(`(async () => { const csrf = document.querySelector("#editor").dataset.csrf, out = [];
-    for (const reference of ["statikus.web", "animalt.web", "reszponziv.web"]) out.push((await fetch("/api/web-approve/web-live/web-live", {method: "POST",
+    for (const reference of ["web-live/statikus.web", "web-live/animalt.web", "web-live/reszponziv.web"]) out.push((await fetch("/api/web-approve/test/web-live/web-live", {method: "POST",
       headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({reference})})).status);
     return out.join(); })()`);
   check("a próbaoldalak szkriptjei jóváhagyva", approved === "200,200,200", approved);

@@ -161,8 +161,8 @@ import VaporTesting
         var withAnimation = child
         withAnimation.nodes = [Idea(id: "animation", type: "image", file: CanvasFile(asset: svgAsset), position: Point(x: 0, y: 0))]
         try withAnimation.validate()
-        let animatedCanvas = boardSVG(withAnimation, noteBase: "/" + path + "/terv")
-        #expect(animatedCanvas.contains("<img alt=") && animatedCanvas.contains("name=" + encodeQuery(svgAsset)))
+        let animatedCanvas = boardSVG(withAnimation, assetBase: "/" + path + "/terv")
+        #expect(animatedCanvas.contains("<image") && animatedCanvas.contains("name=" + encodeQuery(svgAsset)))
         for invalid in ["<html/>", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect></svg>"] {
             let rejected = try await browser.sendRequest(.POST, "/api/media/" + path + "/terv?filename=hibas.svg", headers: mediaHeaders) { request in
                 request.body = ByteBuffer(string: invalid)
@@ -626,8 +626,8 @@ import VaporTesting
     #expect(NodeTypes.has("image", "link") && NodeTypes.has("box", "children"))
     #expect(parseCSV("a,\"b,c\"\n1,\"x\"\"y\"") == [["a", "b,c"], ["1", "x\"y"]])
     // Az olvasó nézet korlátja: legfeljebb csvPreviewRows sor és csvPreviewColumns oszlop.
-    let wide = (0..<70).map(String.init).joined(separator: ",")
-    let big = parseCSV(Array(repeating: wide, count: 1500).joined(separator: "\n"))
+    let wide = (0..<(csvPreviewColumns + 10)).map(String.init).joined(separator: ",")
+    let big = parseCSV(Array(repeating: wide, count: csvPreviewRows + 500).joined(separator: "\n"))
     #expect(big.count == csvPreviewRows && big.allSatisfy { $0.count == csvPreviewColumns })
     #expect(plainFirstLine("\n# **Cím** [link](https://x)\nmásodik") == "Cím link")
 }

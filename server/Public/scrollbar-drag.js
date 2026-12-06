@@ -68,6 +68,8 @@ function press(event, el, state, axis) {
   event.stopPropagation();
   if (event.button) return;
   event.preventDefault();
+  // A sáv megfogása a dobozt is kijelöli: a szerkesztő a görgethető elemen figyeli (editor.js `onTnSbPress`).
+  el.dispatchEvent(new CustomEvent("tn-sb-press"));
   attachScrollbars(el);
   const vertical = axis === "y", {track, metrics} = state[axis];
   if (!metrics) return;

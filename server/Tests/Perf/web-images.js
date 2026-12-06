@@ -4,7 +4,7 @@
 // szerkesztő saját előnézete a böngésző tárában (csak teljes kép kerül oda).
 (async () => {
   const step = window.__webImagesStep;
-  const state = async () => (await (await fetch("/web-live/kozos-kep.web/_tn-preview?w=304&h=200&state=1", {cache: "no-store"})).json()).page;
+  const state = async () => (await (await fetch("/test/web-live/kozos-kep.web/_tn-preview?w=304&h=200&state=1", {cache: "no-store"})).json()).page;
   if (step === "version") return {page: await state()};
   if (step === "stored") {
     const db = await new Promise(resolve => { const request = indexedDB.open("thinknodes-web-previews", 1); request.onsuccess = () => resolve(request.result); request.onerror = () => resolve(null); });
@@ -19,7 +19,7 @@
   const frame = document.createElement("iframe");
   for (const [name, value] of Object.entries(live.frameAttributes)) frame.setAttribute(name, value);
   Object.assign(frame.style, {position: "fixed", left: "0", top: "0", width: "400px", height: "300px", opacity: "0.01", pointerEvents: "none"});
-  frame.src = "/web-live/kozos-kep.web/";
+  frame.src = "/test/web-live/kozos-kep.web/";
   document.body.appendChild(frame);
   frames.attach("kep", frame);
   for (let i = 0; i < 100 && states.kep !== "ready" && states.kep !== "failed"; i++) await new Promise(r => setTimeout(r, 100));

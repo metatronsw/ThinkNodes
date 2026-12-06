@@ -151,6 +151,26 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
     track.flush()
     #expect(throws: Abort.self) { try store.setUser(name: "fejlesztok", role: .editor, passwordHash: hash) }
 
+    // Csoport átnevezése: a ticketek címzettjei és @említései is az új nevet kapják (a hasonló kezdetű név nem).
+    let created = try track.perform(access.project, TrackRequest(action: "create", title: "Csoportnak", text: "Szia @fejlesztok és @fejlesztokx, `@fejlesztok`",
+                                                                 recipients: ["fejlesztok"]), rights: access.rights, members: access.members)
+    let ticketID = try #require(created.ticket?.id)
+    _ = try track.perform(access.project, TrackRequest(action: "comment", id: ticketID, comment: "Kérdés @fejlesztok!"),
+                          rights: access.rights, members: access.members)
+    _ = try track.perform(access.project, TrackRequest(action: "groupSave", group: TrackGroup(name: "fejlesztes", members: ["member"]), name: "fejlesztok"),
+                          rights: access.rights, members: access.members)
+    let renamed = try track.ticket(access.project, id: ticketID, rights: access.rights)
+    #expect(renamed.recipients == ["fejlesztes"])
+    #expect(renamed.text == "Szia @fejlesztes és @fejlesztokx, `@fejlesztok`")
+    #expect(renamed.comments.last?.text == "Kérdés @fejlesztes!")
+    #expect(TrackText.renamingMention("@a-b @a- @a", from: "a", to: "c") == "@a-b @c- @c")
+    _ = try track.perform(access.project, TrackRequest(action: "groupSave", group: TrackGroup(name: "fejlesztok", members: ["member"]), name: "fejlesztes"),
+                          rights: access.rights, members: access.members)
+    for action in ["trash", "purge"] {
+        _ = try track.perform(access.project, TrackRequest(action: action, id: ticketID), rights: access.rights, members: access.members)
+    }
+    track.flush()
+
     // A5: a címkenézet a lap változását követi (gyorsítótár a módosítási idő szerint).
     sheet.nodes = [try JSONDecoder().decode(Idea.self, from: Data(##"{"id":"d1","type":"box","text":"A","pos":{"x":0,"y":0},"tags":["ui"]}"##.utf8))]
     sheet = try store.update(open, worksheet: sheet, user: owner)
@@ -159,6 +179,17 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
     sheet.nodes[0].tags = ["mas"]
     _ = try store.update(open, worksheet: sheet, user: owner)
     #expect(try store.taggedBoxes("nyilt", tag: "ui", user: owner).isEmpty)
+    // Nem főlap címkéi is: a mappa minden lapja (a projekt gyökerében és az almappában is).
+    let second = try WorksheetPath(folder: ["nyilt"], sheet: "masodik", main: false)
+    var other = try store.open(second, user: owner, createOnly: true)
+    other.nodes = [try JSONDecoder().decode(Idea.self, from: Data(##"{"id":"d2","type":"box","text":"B","pos":{"x":0,"y":0},"tags":["mas"]}"##.utf8))]
+    _ = try store.update(second, worksheet: other, user: owner)
+    _ = try store.createSubfolder(open, named: "al", user: owner, unlocks: [])
+    let nested = try WorksheetPath(folder: ["nyilt", "al"], sheet: "belso", main: false)
+    var inner = try store.open(nested, user: owner, createOnly: true)
+    inner.nodes = [try JSONDecoder().decode(Idea.self, from: Data(##"{"id":"d3","type":"box","text":"C","pos":{"x":0,"y":0},"tags":["mas"]}"##.utf8))]
+    _ = try store.update(nested, worksheet: inner, user: owner)
+    #expect(try Set(store.taggedBoxes("nyilt", tag: "mas", user: owner).map(\.node)) == ["d1", "d2", "d3"])
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()

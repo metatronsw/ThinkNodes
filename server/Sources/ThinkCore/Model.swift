@@ -19,16 +19,23 @@ package struct UserPreferences: Content {
     /// forrásnézet (színezett, egyenközű nyers szöveg); `nil` = formázott. A megtekintő, az előnézet és a letöltött SVG
     /// mindig formázott; a munkalapot nem érinti.
     package var markdownView: String?
+    /// A saját egérmutató megosztása (a fiókhoz kötve, minden böngészőben): `false` = kikapcsolva; `nil` = be.
+    package var cursorShare: Bool?
+    /// Megjeleníthető név (Fiókom; a felhasználónév mellett látszik, pl. a jelenlévők között). Az azonosítás (említés,
+    /// Log, jogok) a felhasználónévvel megy. `nil` = nincs.
+    package var displayName: String?
 
     // A memberwise inicializáló pontos mása (modulhatár).
     package init(snap: Bool = false, showGrid: Bool = true, avatar: Int? = nil, color: String? = nil, theme: String? = nil,
-                 markdownView: String? = nil) {
+                 markdownView: String? = nil, cursorShare: Bool? = nil, displayName: String? = nil) {
         self.snap = snap
         self.showGrid = showGrid
         self.avatar = avatar
         self.color = color
         self.theme = theme
         self.markdownView = markdownView
+        self.cursorShare = cursorShare
+        self.displayName = displayName
     }
 }
 
@@ -132,6 +139,10 @@ package struct AdminMessage: Sendable, Equatable {
         case accessRequests
         /// Jóváhagyásra váró szkriptes .web oldalak (`WebScripts`).
         case webScripts
+        /// Kevés a szabad hely az adatmappa lemezén (SystemAlerts).
+        case lowDisk
+        /// Sikertelen mentés(ek) a legutóbbi nyugtázás óta (SystemAlerts).
+        case saveFailures
     }
     package var kind: Kind
     /// Hány elintézendő tétel van ebből a fajtából (ennyivel nő a jelvény).
@@ -168,6 +179,8 @@ package struct User: Codable, Sendable {
     package var avatar: Int?
     /// A felhasználó színe (#rrggbb); a beállításokból töltődik (`SiteSettings.color(for:)`), nem tárolódik a fiókkal.
     package var color: String?
+    /// Megjeleníthető név (`UserPreferences.displayName`); a beállításokból töltődik, nem tárolódik a fiókkal.
+    package var displayName: String?
     /// A fiókhoz rendelt Google-fiók e-mail-címe (kisbetűs); ezzel a fiókkal jelszó nélkül is be lehet lépni.
     package var google: String?
     /// Adminnak szóló, elintézendő jelzések száma (`AdminMessage`); kérésenként számolódik, nem tárolódik.
@@ -339,6 +352,8 @@ package final class WorksheetStore: @unchecked Sendable {
     package let webScripts: WebScripts
     /// A .web oldalak megfigyelt `../` függőségei (az oldal változatához).
     package let webDependencies: WebDependencies
+    /// Rendszerjelzések az adminnak: kevés lemezterület, sikertelen mentés (SystemAlerts.swift).
+    package let alerts: SystemAlerts
     package let testMode: Bool
     private var testerCount = 0
     /// Dobozok önálló rajzainak gyorsítótára (boxDrawing), tartalmi kulcs szerint.
@@ -364,6 +379,7 @@ package final class WorksheetStore: @unchecked Sendable {
         try files.createDirectory(at: self.root, withIntermediateDirectories: true)
         webScripts = WebScripts(root: self.root)
         webDependencies = WebDependencies(root: self.root)
+        alerts = SystemAlerts(root: self.root)
     }
 
     func folder(_ path: WorksheetPath) throws -> URL {
@@ -749,9 +765,30 @@ package final class WorksheetStore: @unchecked Sendable {
             var settings = try readSettings()
             var entries = settings.preferences ?? [:]
             var updated = prefs
+            if updated.cursorShare == true { updated.cursorShare = nil }
             updated.avatar = entries[name]?.avatar
             updated.color = entries[name]?.color
+            updated.displayName = entries[name]?.displayName
             entries[name] = updated
+            settings.preferences = entries
+            try saveSiteSettings(settings)
+        }
+    }
+
+    /// A megjeleníthető név legnagyobb hossza (karakter).
+    package static let displayNameLimit = 60
+
+    /// Megjeleníthető név (Fiókom): a szóközök összevonva, vezérlőkarakter nélkül, legfeljebb `displayNameLimit` karakter;
+    /// üres = törlés.
+    package func assignDisplayName(_ raw: String, to name: String) throws {
+        let cleaned = raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        let text = String(String.UnicodeScalarView(cleaned)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard text.count <= Self.displayNameLimit else { throw Abort(.unprocessableEntity, reason: "A név legfeljebb \(Self.displayNameLimit) karakter lehet.") }
+        try lock.withLock {
+            var settings = try readSettings()
+            guard settings.users?.contains(where: { $0.name == name }) == true else { throw Abort(.badRequest) }
+            var entries = settings.preferences ?? [:]
+            entries[name, default: UserPreferences()].displayName = text.isEmpty || text == name ? nil : text
             settings.preferences = entries
             try saveSiteSettings(settings)
         }
@@ -1674,6 +1711,11 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A .web mappa almappája a rá mutató dobozok képeinek (docs/web-kep-ujragondolas-plan.md 3.): látható fájlok, a
     /// .web címén át kívülről is linkelhetők (`/projekt/oldal.web/_kepek/<lap>~<doboz>.webp`), az oldaltérképen törölhetők.
     static let webSnapshotFolder = "_kepek"
+    /// A .web mappa helye a lemezen (a betűk tükrözéséhez, WebFonts); nil, ha nincs meg.
+    package func webDirectory(project: String, reference raw: String) -> URL? {
+        guard let reference = try? WebPresentationReference(raw) else { return nil }
+        return lock.withLock { webFolder(reference, project: project) }
+    }
     private func webFolder(_ reference: WebPresentationReference, project: String) -> URL? {
         var directory = try? webDirectory(project, in: root)
         for folder in reference.folders { directory = directory.flatMap { try? webDirectory(folder, in: $0) } }
@@ -2224,6 +2266,8 @@ package final class WorksheetStore: @unchecked Sendable {
             case "hide": page.hidden.toggle()
             case "pin":
                 guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest, reason: "Csak a projekt rögzíthető a főoldalon.") }
+                // A főoldali rögzítés mindenkinek látszik: csak a projekt létrehozója és az admin rögzíthet (döntés: 2026-12-06).
+                guard rights.invitable else { throw Abort(.forbidden, reason: "A projektet csak a létrehozója és az admin rögzítheti a főoldalon.") }
                 next.rules[ctx.project]?.pinned = ctx.rules[ctx.project]?.pinned == true ? nil : true
             case "freeze" where operation.scope == "project" && path.parts.count == 1:
                 // A projekt zárolása: az egész projekt (minden mappa, minden lap).
@@ -3055,6 +3099,19 @@ package final class WorksheetStore: @unchecked Sendable {
         } }
     }
 
+    /// A .web tartalma változott (csere, fájl, átnevezés, lomtár; zár alatt hívandó): az őt mutató lapok bélyegképe
+    /// újra készül – a kártyán a .web saját képe (`preview.png`) a lapfájl változása nélkül is frissül.
+    func scheduleWebThumbnailsLocked(reference: String, project: String) {
+        for sheet in projectSheetsLocked(project) {
+            guard let board = try? read(worksheetURL(sheet)),
+                  board.nodes.contains(where: { node in
+                      guard let link = node.link, link.kind == .web else { return false }
+                      return link.target == reference || (try? WebPresentationReference(link.target))?.relativePath == reference
+                  }) else { continue }
+            scheduleThumbnail(sheet, urgent: true)
+        }
+    }
+
     /// .web hivatkozás használata a projekt lapjain (átnevezéskor ezek linkjei frissülnek).
     package func webUsage(_ reference: String, project: String) -> [Usage] {
         lock.withLock { usageLocked(.web(reference: reference), project: project) }
@@ -3598,6 +3655,7 @@ package final class WorksheetStore: @unchecked Sendable {
             if user == nil && ignoringCase { user = settings.users?.first { sameUserName($0.name, name) } }
             if let found = user?.name {
                 user?.avatar = settings.preferences?[found]?.avatar
+                user?.displayName = settings.preferences?[found]?.displayName
                 user?.color = settings.color(for: found)
             }
             return user
@@ -3629,6 +3687,37 @@ package final class WorksheetStore: @unchecked Sendable {
         }
     }
 
+    /// Saját Google-fiók összekötése (Fiókom): `email` a Google-től igazolt cím. Ha a cím már másik fiókhoz tartozik: 409.
+    package func linkOwnGoogle(name: String, email raw: String) throws -> User {
+        guard let email = try normalizedGoogleEmail(raw) else { throw Abort(.badRequest) }
+        return try lock.withLock {
+            var users = try readUsers()
+            guard let index = users.firstIndex(where: { $0.name == name }) else { throw Abort(.notFound) }
+            if users.contains(where: { $0.name != name && $0.google == email }) {
+                throw Abort(.conflict, reason: "A(z) \(email) Google-fiók már egy másik felhasználóhoz tartozik.")
+            }
+            users[index].google = email
+            try writeUsers(users)
+            return users[index]
+        }
+    }
+
+    /// Saját Google-fiók leválasztása (Fiókom): a jelenlegi jelszó kell, hogy a fiók jelszóval belépve megmaradjon
+    /// (Google-lal létrehozott fióknak addig nincs ismert jelszava). Hibás jelszónál 403.
+    package func unlinkOwnGoogle(name: String, current: String) throws -> User {
+        guard let user = try user(named: name) else { throw Abort(.notFound) }
+        guard (1...72).contains(current.utf8.count), try Bcrypt.verify(current, created: user.passwordHash) else {
+            throw Abort(.forbidden, reason: "A jelszó hibás. Ha nincs jelszavad, előbb állíts be egyet (Jelszó módosítása).")
+        }
+        return try lock.withLock {
+            var users = try readUsers()
+            guard let index = users.firstIndex(where: { $0.name == name }) else { throw Abort(.notFound) }
+            users[index].google = nil
+            try writeUsers(users)
+            return users[index]
+        }
+    }
+
     /// A Google-fiók e-mail-címe alapján keresi a fiókot (a cím egy fiókhoz tartozhat).
     package func user(google email: String) throws -> User? {
         guard let email = try? normalizedGoogleEmail(email) else { return nil }
@@ -3636,6 +3725,7 @@ package final class WorksheetStore: @unchecked Sendable {
             let settings = try readSettings()
             guard var user = settings.users?.first(where: { $0.google == email }) else { return nil }
             user.avatar = settings.preferences?[user.name]?.avatar
+            user.displayName = settings.preferences?[user.name]?.displayName
             user.color = settings.color(for: user.name)
             return user
         }
@@ -3692,6 +3782,13 @@ package final class WorksheetStore: @unchecked Sendable {
         if scripts > 0 {
             messages.append(AdminMessage(kind: .webScripts, count: scripts,
                                          text: "\(scripts) szkriptes weboldal vár jóváhagyásra", link: "/admin#web-approvals"))
+        }
+        if let disk = alerts.disk(now: now), SystemAlerts.isLow(disk) {
+            messages.append(AdminMessage(kind: .lowDisk, count: 1, text: "Kevés a szabad lemezterület: \(SystemAlerts.describe(disk))", link: "/admin#system"))
+        }
+        let failures = alerts.saveFailures.count
+        if failures > 0 {
+            messages.append(AdminMessage(kind: .saveFailures, count: failures, text: "\(failures) sikertelen mentés", link: "/admin#system"))
         }
         return messages
     }
@@ -3934,7 +4031,8 @@ package final class WorksheetStore: @unchecked Sendable {
         if scan != nil { scan = Scan() }
         invalidate(url)
         defer { invalidate(url) }
-        try (encoder.encode(value) + Data([10])).write(to: url, options: .atomic)
+        do { try (encoder.encode(value) + Data([10])).write(to: url, options: .atomic) }
+        catch { alerts.recordSaveFailure(url, error); throw error }
     }
 
     func rejectLink(_ url: URL) throws {

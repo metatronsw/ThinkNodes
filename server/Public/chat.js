@@ -1,5 +1,5 @@
-import {avatarSymbol} from "./presence.js";
-import {playPingSound} from "./ping.js?v=4";
+import {avatarSymbol} from "./presence.js?v=2";
+import {playPingSound} from "./ping.js?v=5";
 
 // A projekt csevegése (csak bejelentkezve; a projekt minden lapján ugyanaz). Az előzmények a szerverről jönnek
 // (`/api/chat/<projekt>`), az új és törölt üzenetek a WebSocketen (`{chat: …}`). `path`: a lap címe, ennek első szegmense

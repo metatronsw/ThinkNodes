@@ -67,8 +67,10 @@
       pointerAt = [event.clientX, event.clientY];
       if (!pointerTimer) pointerTimer = nativeTimeout(() => { pointerTimer = 0; send("pointer", {point: pointerAt}); }, 50);
     }, {capture: true, passive: true});
-    // Jobb klikk: a böngésző saját menüje helyett a szerkesztő helyi menüje nyílik (a hely a nézetablakban).
+    // Jobb klikk: a böngésző saját menüje helyett a szerkesztő helyi menüje nyílik (a hely a nézetablakban). Alt + jobb
+    // klikk: a böngésző saját menüje (szöveg másolása, link új lapon).
     window.addEventListener("contextmenu", event => {
+      if (event.altKey) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       send("contextmenu", {point: [event.clientX, event.clientY]});

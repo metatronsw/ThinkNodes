@@ -1,4 +1,4 @@
-import {avatarSymbol, cursorSharing, setCursorSharing} from "./presence.js";
+import {avatarSymbol, cursorSharing, setCursorSharing} from "./presence.js?v=2";
 import {screenMatrix} from "./screen-matrix.js";
 
 // The layer's coordinate system is the worksheet, including the editor's pan and zoom. The markers keep their

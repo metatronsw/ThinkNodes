@@ -11,7 +11,7 @@
     const frame = document.createElement("iframe");
     for (const [name, value] of Object.entries(live.frameAttributes)) frame.setAttribute(name, value);
     Object.assign(frame.style, {position: "fixed", left: "0", top: "0", width: "400px", height: "600px", opacity: "0.01", pointerEvents: "none"});
-    frame.src = "/web-live/js-proba.web/";
+    frame.src = "/test/web-live/js-proba.web/";
     document.body.appendChild(frame);
     frames.attach(id, frame);
     for (let i = 0; i < 100 && states[id] !== "ready" && states[id] !== "failed"; i++) await new Promise(r => setTimeout(r, 100));
@@ -26,8 +26,8 @@
   };
   const before = await run("before");
   const csrf = document.querySelector("#editor").dataset.csrf;
-  const response = await fetch("/api/web-approve/web-live/web-live", {method: "POST",
-    headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({reference: "js-proba.web"})});
+  const response = await fetch("/api/web-approve/test/web-live/web-live", {method: "POST",
+    headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify({reference: "web-live/js-proba.web"})});
   const approval = {status: response.status, body: await response.text()};
   const after = await run("after");
   return {before, approval, after};

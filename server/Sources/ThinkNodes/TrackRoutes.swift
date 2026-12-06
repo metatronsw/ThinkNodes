@@ -268,12 +268,49 @@ final class TrackLive: @unchecked Sendable {
         }
         let project = access.project.key
         let back = Self.returnAddress(req.query[String.self, at: "from"], project: project)
+        let header = siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: store.folderTitles([project]),
+                                here: "/" + WorksheetPath.encodeSegment(project) + "/?map", next: "/" + WorksheetPath.encodeSegment(project) + "/?log")
+        let address = "/" + WorksheetPath.encodeSegment(project) + "/?log"
+        if (req.url.query ?? "").split(separator: "&").contains(where: { $0 == "lista" || $0.hasPrefix("lista=") }) {
+            return try await plainLogPage(req, access: access, header: header, address: address)
+        }
         return htmlPage(title: "Log · \(project)", body: """
-            \(siteHeader(path: project, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: store.folderTitles([project]), here: "/" + WorksheetPath.encodeSegment(project) + "/?map", next: "/" + WorksheetPath.encodeSegment(project) + "/?log"))
+            \(header)
             <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
-              <noscript>A naplóhoz JavaScript szükséges.</noscript>
+              <noscript><p>A Log szerkesztéséhez JavaScript szükséges. <a href="\(escaped(address))&amp;lista">A bejegyzések listája (csak olvasható)</a></p></noscript>
             </main>
-            <script type="module" src="/log.js?v=23"></script>
+            <script type="module" src="/log.js?v=24"></script>
+            """)
+    }
+
+    /// A Log szkript nélküli, csak olvasható listája (`/<projekt>/?log&lista`): a lomtárban nem lévő bejegyzések, elöl a
+    /// rögzítettek, utána a legutóbb módosítottak (a sor ugyanaz, mint az oldaltérképen: `trackRowHTML`). A bejegyzés
+    /// részletei, a szűrés és az írás a szkriptes Logban.
+    private func plainLogPage(_ req: Request, access: TrackAccess, header: String, address: String) async throws -> Response {
+        let store = self.store, track = self.track
+        let (rows, total) = try await req.application.threadPool.runIfActive { () throws -> (String, Int) in
+            let snapshot = try track.snapshot(access.project, rights: access.rights)
+            let unseen = Set(snapshot.unseen)
+            let listed = snapshot.tickets.filter { $0.trashed == nil }.sorted { a, b in a.pinned != b.pinned ? a.pinned : a.updated > b.updated }
+            let settings = try? store.settings()
+            var people: [String: TrackRowContext.Person] = [:]
+            for name in Set(listed.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } }) {
+                people[name] = .init(color: settings?.color(for: name) ?? "#888888", avatar: settings?.preferences?[name]?.avatar ?? 1)
+            }
+            let writer = access.rights.write && access.rights.user != nil
+            let groups = snapshot.groups.map { group in
+                writer || (snapshot.me.map(group.members.contains) ?? false) ? group : TrackGroup(name: group.name, members: [])
+            }
+            let context = TrackRowContext(unseen: unseen, people: people, groups: groups, me: snapshot.me, linkBase: address)
+            return (listed.map { trackRowHTML($0, context) }.joined(), listed.count)
+        }
+        return htmlPage(title: "Log · \(access.project.key)", body: """
+            \(header)
+            <main class="shell track-page track-plain">
+              <h1>Log</h1>
+              <p class="muted">Csak olvasható lista (\(total) bejegyzés). A bejegyzés részleteihez és az íráshoz <a href="\(escaped(address))">a Log JavaScripttel</a> nyílik.</p>
+              \(total == 0 ? "<p class=\"muted\">Még nincs bejegyzés.</p>" : "<ol class=\"track-list\">\(rows)</ol>")
+            </main>
             """)
     }
 

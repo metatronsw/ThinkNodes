@@ -227,6 +227,28 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
         let finished = try await browser.sendRequest(.POST, "/api/package/uploads/\(state.id)/finish", headers: headers)
         #expect(finished.status == .ok)
         #expect(try finished.content.decode(PackageReport.self).sheets == 1)
+
+        // Szkript nélkül: sima (multipart) űrlap → átnéző lap → importálás űrlappal → az új projekt nyílik.
+        let boundary = "tn-teszt-hatar"
+        var form = ByteBuffer()
+        form.writeString("--\(boundary)\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n\(login.csrf)\r\n")
+        form.writeString("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"darabolt.zip\"\r\nContent-Type: application/zip\r\n\r\n")
+        form.writeBytes(bytes)
+        form.writeString("\r\n--\(boundary)--\r\n")
+        let uploaded = try await browser.sendRequest(.POST, "/api/package/import-form",
+            headers: ["Cookie": login.cookie, "Content-Type": "multipart/form-data; boundary=\(boundary)"], body: form)
+        #expect(uploaded.status == .ok)
+        let review = uploaded.body.string
+        #expect(review.contains("action=\"/api/package/commit-form\"") && review.contains("1 munkalap"))
+        let token = try attribute("name=\"token\" value=\"", in: review)
+        struct Commit: Content { var csrf: String; var token: String; var name: String; var projectPassword: String }
+        let committed = try await browser.sendRequest(.POST, "/api/package/commit-form", headers: ["Cookie": login.cookie]) { request in
+            try request.content.encode(Commit(csrf: login.csrf, token: token, name: "urlapos", projectPassword: ""), as: .urlEncodedForm)
+        }
+        #expect(committed.status == .seeOther && committed.headers.first(name: .location) == "/open?path=urlapos")
+        #expect(try Data(contentsOf: root.appendingPathComponent("urlapos/nagy.bin")).count == 300_000)
+        // A főoldal szkript nélküli űrlapja.
+        #expect(try await get(browser, "/", headers: ["Cookie": login.cookie]).body.string.contains("action=\"/api/package/import-form\" enctype=\"multipart/form-data\""))
     }
 }
 
@@ -292,4 +314,27 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     #expect(try store.sheetPath([copy.parts[0]]).sheet == "Masik")
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("masolat2/fajlok/adat.txt").path))
     #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("masolat2/fajlok/melyebb/mely.txt").path))
+}
+
+/// Lap nélküli projekt (csak fájlok és almappa): az exportja importálható, új lap nélküli projekt lesz belőle.
+@Test func sheetlessProjectPackageRoundTrips() throws {
+    let (store, root) = try makeStore()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let folder = root.appendingPathComponent("fajlok")
+    try FileManager.default.createDirectory(at: folder.appendingPathComponent("al"), withIntermediateDirectories: true)
+    try Data(#"{"owner":"owner","guestReadable":false}"#.utf8).write(to: folder.appendingPathComponent(".settings.json"))
+    try Data("jegyzet".utf8).write(to: folder.appendingPathComponent("jegyzet.txt"))
+    try Data("belso".utf8).write(to: folder.appendingPathComponent("al/belso.txt"))
+    let zip = try store.exportPackage(try WorksheetPath(["fajlok"]), options: PackageExportRequest(), user: owner, unlocks: [])
+    #expect(try entries(zip).isSuperset(of: ["fajlok/.settings.json", "fajlok/jegyzet.txt", "fajlok/al/belso.txt"]))
+    let bytes = try Data(contentsOf: zip)
+    try FileManager.default.removeItem(at: zip)
+
+    let report = try store.uploadPackage(bytes, target: nil, user: owner, unlocks: [])
+    #expect(report.name == "fajlok-2" && report.sheets == 0)
+    let copy = try store.commitPackage(PackageCommit(token: report.token, name: "fajlok-2"), user: owner, unlocks: [])
+    #expect(try String(contentsOf: root.appendingPathComponent("fajlok-2/jegyzet.txt"), encoding: .utf8) == "jegyzet")
+    #expect(try String(contentsOf: root.appendingPathComponent("fajlok-2/al/belso.txt"), encoding: .utf8) == "belso")
+    #expect(store.sheetlessProjects(user: owner, unlocks: []).map(\.path.url).contains(copy.url))
 }

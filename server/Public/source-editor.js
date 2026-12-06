@@ -8,7 +8,7 @@
 //
 // A visszaadott elem a szövegmező felületét utánozza (`value`, `selectionStart`, `selectionEnd`, `setSelectionRange`,
 // `input` esemény), így a hívó ugyanúgy kezelheti, mint egy `<textarea>`-t.
-import {highlightHTML} from "./highlight/index.js?v=2";
+import {highlightHTML} from "./highlight/index.js?v=3";
 
 // Visszavonási lista szerkesztőnként (`key`): a Log minden frissítéskor újraépíti az elemeket, a lista így megmarad.
 const histories = new Map();

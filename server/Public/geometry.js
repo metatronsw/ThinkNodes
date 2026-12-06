@@ -627,15 +627,19 @@ function textWidth(value, size, {bold = false, monospace = false} = {}) {
 // objektum (`list`). Rendering.swift nameLayout párja; pontosan egyezniük kell (Tests/Fixtures/text-flow.json).
 export const nameStyle = {size: 13, line: 17, gap: 4};
 // Előtte halvány jel is állhat (`nameNote`, pl. Swift-forrásnál `let` / `var` / `ƒ`).
+// Előnézetes (linkes) dobozon a doboz fölött a link felirata áll: a név fölötte, `lift` képponttal feljebb
+// (Rendering.swift nameLayout).
+export const previewNameLift = 20;
 export function nameLayout(node) {
-  if (node?.type !== "box") return null;
+  if (node?.type !== "box" && node?.type !== "preview") return null;
   const name = (node.name ?? "").trim(), note = (node.nameNote ?? "").trim() || null;
   const marker = node.list == null ? null : node.list ? "[]" : "{}";
   if (!name && !marker && !note) return null;
   const display = [note, name, marker].filter(Boolean).join(" ");
   const rows = wrapRuns([{text: display, format: undefined}], Math.max(24, node.width - 8), false, letterMeasure(nameStyle.size, true, false));
   const lines = rows.map(row => row.pieces.map(piece => piece.text).join(""));
-  return {lines, height: lines.length * nameStyle.line + nameStyle.gap, marker, note};
+  const lift = node.type === "preview" ? previewNameLift : 0;
+  return {lines, height: lines.length * nameStyle.line + nameStyle.gap + lift, marker, note, lift};
 }
 
 // Tördelés becsült szélesség szerint: `width(betű, formátum)` adja egy betű szélességét, `limit` a sor szélessége.

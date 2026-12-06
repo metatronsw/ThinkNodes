@@ -31,7 +31,19 @@ export function youtubeThumbURL(path, id, width, height) {
   return "/api/youtube/" + path + "?id=" + id + "&size=" + youtubeThumbSize(width, height);
 }
 
-// A beágyazott lejátszó címe (adatvédelmi mód, automatikus indítás, a végén csak a csatorna videói).
-export function youtubeEmbedURL(id) {
-  return "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0&playsinline=1";
+// A beágyazott lejátszó címe (adatvédelmi mód, automatikus indítás, a végén csak a csatorna videói). `origin` megadásakor
+// a lejátszó üzenetekkel vezérelhető (enablejsapi): a közös lejátszás (editor.js receiveVideo) ezzel indít, állít meg, teker.
+export const youtubeOrigin = "https://www.youtube-nocookie.com";
+export function youtubeEmbedURL(id, origin) {
+  return youtubeOrigin + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1" + (origin ? "&enablejsapi=1&origin=" + encodeURIComponent(origin) : "");
+}
+
+// A lejátszó parancsa (IFrame Player API, postMessage): pl. playVideo, pauseVideo, seekTo [másodperc, true].
+export function youtubeCommand(frame, func, args = []) {
+  frame?.contentWindow?.postMessage(JSON.stringify({event: "command", func, args}), youtubeOrigin);
+}
+
+// Feliratkozás a lejátszó eseményeire (onReady, onStateChange, infoDelivery): a lejátszó ezután `id`-vel küldi őket.
+export function youtubeListen(frame, id) {
+  frame?.contentWindow?.postMessage(JSON.stringify({event: "listening", id, channel: "widget"}), youtubeOrigin);
 }

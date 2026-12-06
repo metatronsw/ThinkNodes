@@ -8,7 +8,7 @@ import {verdict} from "./web-sandbox-check.mjs";
 const chrome = await launch();
 try {
   await chrome.send("Page.setBypassCSP", {enabled: false});
-  await chrome.open(editorURL("web-live/web-live")); await sleep(2500);
+  await chrome.open(editorURL("test/web-live/web-live")); await sleep(2500);
   const result = await chrome.js(readFileSync(new URL("./web-sandbox.js", import.meta.url), "utf8"));
   process.exitCode = verdict(result) ? 0 : 1;
 } finally { await chrome.close?.(); }

@@ -184,6 +184,8 @@ package struct VisualTheme: Codable, Sendable, Equatable {
         /// árnyékos panelek. A csomag stílusai az app.css `[data-effects]` / `[data-terminal]` szabályaiban vannak; téma nélküle nem fizet értük.
         package var effects: String?
         package var motionSpeed: Double?
+        /// A Kiemelés árnyékának átlátszatlansága (sima kitöltött dobozon, 0–1, alap 0,44); a Minimalist halványabb.
+        package var shadowOpacity: Double?
         /// Három betűtípus (CSS font-family): alap, valamint két jól eltérő választható.
         package var fonts: [String]?
     }
@@ -241,7 +243,8 @@ package struct VisualTheme: Codable, Sendable, Equatable {
         let lineArc: Double = graphics.lineArc ?? 0
         let motionSpeed: Double = graphics.motionSpeed ?? 1
         guard (0.0...24.0).contains(boxChamfer), (0.0...24.0).contains(glow), (0..<8).contains(selection),
-              (4.0...128.0).contains(junctionSize), (0.0...0.25).contains(lineArc), (0.1...5.0).contains(motionSpeed)
+              (4.0...128.0).contains(junctionSize), (0.0...0.25).contains(lineArc), (0.1...5.0).contains(motionSpeed),
+              (0.0...1.0).contains(graphics.shadowOpacity ?? 0.44)
         else { return false }
         for (name, scale) in graphics.lineScale ?? [:] {
             guard ConnectionType(rawValue: name) != nil, scale.valid else { return false }

@@ -81,6 +81,12 @@ import ThinkTrack
         let map = try await get(browser, "/main/?map", headers: headers)
         #expect(map.body.string.contains("<ol class=\"track-list\"><li class=\"track-row kind-bug ") && map.body.string.contains("href=\"/main/?log&amp;from=%2Fmain%2F%3Fmap#1\""))
 
+        // Szkript nélkül: a Log oldalának noscript-linkje a csak olvasható listához; ott minden bejegyzés sora.
+        #expect(try await get(browser, "/main/?log", headers: headers).body.string.contains("href=\"/main/?log&amp;lista\""))
+        let plain = try await get(browser, "/main/?log&lista", headers: headers).body.string
+        #expect(plain.contains("Csak olvasható lista (1 bejegyzés)") && plain.contains("<ol class=\"track-list\"><li class=\"track-row kind-bug ")
+                && plain.contains("<strong>Mentés hiba</strong>") && !plain.contains("log.js"))
+
         let tagged = try await get(browser, "/api/track/main/tag/UI", headers: headers)
         #expect(tagged.body.string.contains("\"node\":\"doboz-1\"") && tagged.body.string.contains("\"sheet\":\"lap\""))
         #expect(tagged.body.string.contains("Mentés hiba") && tagged.body.string.contains("\"rows\"") && tagged.body.string.contains("track-row kind-bug"))

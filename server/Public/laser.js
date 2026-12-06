@@ -7,8 +7,9 @@ import {registerOneShot, oneShotUsed, oneShotArmed} from "./one-shot.js";
 // munkalap koordinátáiban.
 // - Lézer: a vonal rövid idő alatt elhalványul (csóva: a vége folyamatosan fogy és elvékonyodik).
 // - Filctoll: a rajz megmarad. Ha az előző filcvonás vége óta `markerJoin` ms-nál kevesebb telt el, az új vonás
-//   ugyanahhoz a rajzhoz adódik; különben az új vonás mindenkinél törli az előző rajzot (`clear`). A rajzoló kilépésekor
-//   a többieknél eltűnik (retain), a saját lapon az újratöltéssel.
+//   ugyanahhoz a rajzhoz adódik; különben az új vonás mindenkinél törli az előző rajzot (`clear`). A szerver a rajzoló
+//   mostani filcrajzát a memóriában tartja: a később belépő is megkapja (Collaboration.swift `Peer.marker`). A rajzoló
+//   kilépésekor a többieknél eltűnik (retain), a saját lapon az újratöltéssel.
 // Pontkorlát: lézernél vonásonként, filcnél rajzonként legfeljebb ennyi pont látszik; fölötte a legrégebbi pontok kiesnek.
 // Mintavétel (hibrid): új pont csak legalább `minDistance` képpontnyi elmozdulás után, és legalább `minInterval` ms-onként;
 // gyors mozgásnál ez az idő `fastInterval`-ig nő; a fordulópontok megmaradnak (`cornerTolerance`). A pontok
@@ -66,8 +67,8 @@ export function sharedLaser(send, ownColor) {
       if (!s.points.length && s.ended) strokes.delete(key);
     }
   }
-  function clearMarker(owner, keep) {
-    for (const [key, s] of strokes) if (s.kind === "marker" && s.owner === owner && key !== keep) strokes.delete(key);
+  function clearMarker(owner, keep, kind = "marker") {
+    for (const [key, s] of strokes) if (s.kind === kind && s.owner === owner && key !== keep) strokes.delete(key);
   }
   // Küldőnként legfeljebb ennyi vonás él egyszerre (CODEX F1): egy rosszindulatú résztvevő sok, soha be nem fejezett
   // vonással sem lassíthatja a többiek rajzolását; a legrégebbi vonása tűnik el.
@@ -231,7 +232,8 @@ export function sharedLaser(send, ownColor) {
       return;
     }
     const kind = message.kind === "marker" ? "marker" : "laser", key = message.laser + ":" + message.stroke;
-    if (kind === "marker" && message.clear) clearMarker(message.laser, key);
+    // `clear`: filcnél új rajz kezdődik (az előző törlődik); lézernél az Esc – a küldő halványuló vonalai azonnal eltűnnek.
+    if (message.clear) clearMarker(message.laser, key, kind);
     add(key, message.laser, kind, message.color || "#e5484d", message.points ?? [], message.end, kind === "laser" ? sendInterval : 0);
   }
   // A jelenlévők listája változott: aki kilépett, annak a rajza (filc is) eltűnik.
@@ -404,11 +406,12 @@ export function sharedLaser(send, ownColor) {
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape" || !(active() || drawing) || event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
       if (drawing) end(null);
-      let marked = false;
-      for (const [key, s] of strokes) if (s.owner === "own") { marked ||= s.kind === "marker"; strokes.delete(key); }
+      const marked = new Set();
+      for (const [key, s] of strokes) if (s.owner === "own") { marked.add(s.kind); strokes.delete(key); }
       markerEnded = -Infinity;
-      // A többieknél: üres, lezárt filcvonás `clear` jelzéssel (a szerver a pontok nélküli üzenetet is továbbítja).
-      if (marked) send({laser: true, stroke: ++counter, points: [], kind: "marker", clear: true, end: true});
+      // A többieknél: üres, lezárt vonás `clear` jelzéssel, fajtánként (filc, lézer) – a lézer csóvája sem fogy tovább
+      // (a szerver a pontok nélküli üzenetet is továbbítja).
+      for (const kind of marked) send({laser: true, stroke: ++counter, points: [], ...(kind === "marker" ? {kind: "marker"} : {}), clear: true, end: true});
       invalidate();
     }, {...options, capture: true});
     // D: egyszeri rajz a választott eszközzel (one-shot.js); a gomb csak fényes keretet kap, egy vonás után visszaáll.

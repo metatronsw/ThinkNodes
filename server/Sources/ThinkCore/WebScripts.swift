@@ -111,6 +111,11 @@ package final class WebScripts: @unchecked Sendable {
         }
     }
 
+    /// Az ujjlenyomat jóváhagyója (nil: nincs jóváhagyva).
+    package func approver(of fingerprint: String) -> String? {
+        lock.withLock { saved.approved.last { $0.fingerprint == fingerprint }?.by }
+    }
+
     /// A jóváhagyásra váró mappák; a közben eltűnt (átnevezett, törölt) mappák kikerülnek.
     package func pending() -> [Pending] {
         lock.withLock {

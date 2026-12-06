@@ -1,11 +1,11 @@
 // Szkriptes .web jóváhagyás Chrome-ban (docs/web-plan.md C) rész), CSP bekapcsolva (chrome.mjs alapból kikapcsolja).
 //   node Tests/Perf/chrome-web-scripts.mjs      (tesztmódú szerver a 8888-on: thinknodes-debug-test, `web-live` projekt)
-// A próbaoldalt (projects/web-live/js-proba.web) minden futás újraírja egyedi tartalommal, így jóváhagyás előtt
+// A próbaoldalt (projects/test/web-live/js-proba.web) minden futás újraírja egyedi tartalommal, így jóváhagyás előtt
 // mindig jóváhagyásra vár.
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {launch, sleep, editorURL} from "./chrome.mjs";
 
-const project = new URL("../../../projects/web-live/", import.meta.url);
+const project = new URL("../../../projects/test/web-live/", import.meta.url);
 const page = new URL("js-proba.web/", project);
 mkdirSync(page, {recursive: true});
 const nonce = Date.now();
@@ -25,7 +25,7 @@ writeFileSync(new URL("js-kint.js", project), `document.body.insertAdjacentHTML(
 const chrome = await launch();
 try {
   await chrome.send("Page.setBypassCSP", {enabled: false});
-  await chrome.open(editorURL("web-live/web-live")); await sleep(2500);
+  await chrome.open(editorURL("test/web-live/web-live")); await sleep(2500);
   const result = await chrome.js(readFileSync(new URL("./web-scripts.js", import.meta.url), "utf8"));
   console.log(JSON.stringify(result, null, 2));
   const checks = [

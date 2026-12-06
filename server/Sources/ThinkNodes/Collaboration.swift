@@ -44,6 +44,8 @@ struct Participant: Content {
     let node: String?
     let edge: String?
     var avatar: Int?
+    /// Megjeleníthető név (Fiókom), ha van; a `name` a felhasználónév.
+    var display: String? = nil
     let mine: Bool
     let viewing: Bool
     /// Szerkesztőként van a lapon (nem csak olvassa): a jelenlévő felugró adataihoz.
@@ -133,6 +135,7 @@ final class Collaboration: @unchecked Sendable {
         let role: Role?
         var color: String
         var avatar: Int?
+        var display: String?
         var away = false
         var editing = false
         var viewing = false
@@ -154,6 +157,10 @@ final class Collaboration: @unchecked Sendable {
         /// Rajzeszköz-üzenetek kerete (CODEX F1): a kliens 100 ms-onként küld, a keret ennek kétszerese (másodpercenként
         /// 20, egyszerre legfeljebb 40); a fölötte érkezőket a szerver nem továbbítja.
         var laser = MessageBudget(perSecond: 20, burst: 40)
+        /// A résztvevő mostani filcrajza (továbbított üzenetek, sorrendben): a később csatlakozó ezt kapja meg (`attach`).
+        /// Új rajz (`clear`) vagy Esc törli; a pontkorlát (Public/laser.js `tools.marker.pointLimit`) fölött a legrégebbi
+        /// üzenetek esnek ki. A résztvevővel együtt szűnik meg, lemezre nem kerül.
+        var marker: [(message: String, points: Int)] = []
         /// A résztvevő munkamenete (a süti azonosítója): kijelentkezéskor ennek a résztvevőnek a kapcsolata bomlik (CODEX B10).
         var session: String?
 
@@ -411,8 +418,9 @@ final class Collaboration: @unchecked Sendable {
                     }
                 }
                 if let session { room.peers[client]?.session = session }
-                if room.peers[client]?.avatar != user?.avatar {
+                if room.peers[client]?.avatar != user?.avatar || room.peers[client]?.display != user?.displayName {
                     room.peers[client]?.avatar = user?.avatar
+                    room.peers[client]?.display = user?.displayName
                     room.changed()
                 }
                 if editing && action == "poll" {
@@ -523,7 +531,7 @@ final class Collaboration: @unchecked Sendable {
                 if adminA != adminB { return adminA }
                 return a.value.joined == b.value.joined ? a.key < b.key : a.value.joined < b.value.joined
             }.map {
-                Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1), mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
+                Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1), display: $0.value.display, mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
                             idle: $0.value.idle, lost: $0.key == client ? $0.value.lost : nil)
             })
             // Az átvételről szóló értesítés egyszer megy ki.
@@ -620,6 +628,7 @@ final class Collaboration: @unchecked Sendable {
             for (id, other) in rooms[path.url]?.peers ?? [:] where id != client {
                 if let cursor = other.cursor { socket.send(cursor.message) }
                 if let cells = other.cells, other.node == cells.node { socket.send(cells.message) }
+                for item in other.marker { socket.send(item.message) }
             }
             if let room = rooms[path.url], let presentation = room.presentation, presentation.client != client,
                let presenter = room.peers[presentation.client], let message = presentation.message(from: presenter) {
@@ -654,7 +663,8 @@ final class Collaboration: @unchecked Sendable {
             }
             // Rajzeszközök (lézer pointer, filctoll, Public/laser.js): a vonás pontjai (x, y párok, munkalap-koordinátában) a
             // küldő színével mennek a többieknek. `kind`: "marker" (filc) vagy hiányzik (lézer); `clear`: a filcvonás új rajzot
-            // kezd, a küldő előző filcrajza törlődik. Nem tárolódik; a nem aktív (más ablakot néző) résztvevőé nem megy tovább.
+            // kezd, a küldő előző filcrajza törlődik. A lézer nem tárolódik; a filcrajz a résztvevő mellett, a memóriában
+            // (`Peer.marker`: a később belépő is látja). A nem aktív (más ablakot néző) résztvevőé nem megy tovább.
             struct Laser: Decodable { let laser: Bool; let stroke: Int; let points: [Double]; let end: Bool?; let kind: String?; let clear: Bool? }
             if let frame = try? JSONDecoder().decode(Laser.self, from: Data(text.utf8)) {
                 guard frame.laser, frame.points.count <= 64, frame.points.count % 2 == 0, frame.kind == nil || frame.kind == "marker",
@@ -670,6 +680,17 @@ final class Collaboration: @unchecked Sendable {
                                                                      clear: frame.clear)) else { return }
                     let message = String(decoding: data, as: UTF8.self)
                     self?.rooms[path.url]?.peers[client]?.active = .now
+                    if frame.kind == "marker" {
+                        // Az Esc törlése (üres, egyben záró `clear`) csak üríti a rajzot.
+                        var marker = frame.clear == true ? [] : sender.marker
+                        if !(frame.clear == true && frame.points.isEmpty && frame.end == true) {
+                            marker.append((message, frame.points.count / 2))
+                        }
+                        // A rajz pontkorlátja (laser.js 1500) fölött a legrégebbi üzenetek esnek ki; üzenetszám-korlát is.
+                        var points = marker.reduce(0) { $0 + $1.points }
+                        while points > 1500 || marker.count > 400, !marker.isEmpty { points -= marker.removeFirst().points }
+                        self?.rooms[path.url]?.peers[client]?.marker = marker
+                    }
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
                 return
@@ -739,6 +760,21 @@ final class Collaboration: @unchecked Sendable {
                 self?.lock.withLock {
                     guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
                           !sender.viewing, sender.seen.duration(to: .now) < .seconds(45) else { return }
+                    for (id, other) in room.peers where id != client { other.socket?.send(message) }
+                }
+                return
+            }
+            // YouTube közös lejátszása: egy szerkesztő indítása / megállítása / tekerése / bezárása a többieknél is (editor.js
+            // receiveVideo). `state`: play, pause, close; `time`: a lejátszás helye másodpercben. Átmeneti, nem tárolódik.
+            struct Video: Codable { let video: String; let state: String; let time: Double }
+            if let frame = try? JSONDecoder().decode(Video.self, from: Data(text.utf8)) {
+                guard validSlug(frame.video), ["play", "pause", "close"].contains(frame.state), frame.time.isFinite,
+                      (0...1_000_000).contains(frame.time), let data = try? JSONEncoder().encode(frame) else { return }
+                let message = String(decoding: data, as: UTF8.self)
+                self?.lock.withLock {
+                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                          !sender.viewing, sender.seen.duration(to: .now) < .seconds(45) else { return }
+                    self?.rooms[path.url]?.peers[client]?.active = .now
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
                 return

@@ -119,6 +119,7 @@
      "text-color",
      "justify",
      "uppercase",
+     "github",
      "align"
     ],
     [
@@ -321,6 +322,7 @@
   "structure-list, structure-save": "Struktúra: konténer tömb ([]) / objektum ({}); konténerből .json fájl (kétirányú kapcsolattal)",
   "structure-collapse": "Struktúra: konténer összecsukása / kibontása (csak a név és az összegzés látszik)",
   "web-update": ".web doboz: Weboldal frissítése – ZIP vagy mappa: teljes csere (a régi a lomtárba), fájlok: összefésülés (azonos nevű cseréje, új felvétele); kezelési joggal",
-  "background-free": "Keret nélkül (háttér és keret nélkül, a szöveg szabadon a vásznon)"
+  "background-free": "Keret nélkül (háttér és keret nélkül, a szöveg szabadon a vásznon)",
+  "github": "Doboz: GitHub-nézet (a szöveg a .md fájldoboz nézetével: táblázat, kódblokk, lista; sima sortöréssel)"
  }
 }

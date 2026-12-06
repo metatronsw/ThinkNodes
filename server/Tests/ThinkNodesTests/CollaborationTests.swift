@@ -220,6 +220,21 @@ import VaporTesting
     #expect(try store.user(named: "anna")?.color != userPalette[0])
     try store.savePreferences(UserPreferences(snap: true), for: "bela")
     #expect(try store.user(named: "bela")?.color == "#abcdef")
+    // A kurzormegosztás a fiókhoz kötődik: csak a kikapcsolás tárolódik (a bekapcsolt az alap).
+    try store.savePreferences(UserPreferences(cursorShare: false), for: "bela")
+    #expect(try store.settings().preferences?["bela"]?.cursorShare == false)
+    try store.savePreferences(UserPreferences(cursorShare: true), for: "bela")
+    #expect(try store.settings().preferences?["bela"]?.cursorShare == nil)
+    // Megjeleníthető név (Fiókom): a szóközök összevonva; a beállítások mentése nem írja felül; üres vagy a
+    // felhasználónévvel azonos = nincs; túl hosszú: hiba.
+    try store.assignDisplayName("  Kiss   Béla\n", to: "bela")
+    #expect(try store.user(named: "bela")?.displayName == "Kiss Béla")
+    try store.savePreferences(UserPreferences(snap: false), for: "bela")
+    #expect(try store.user(named: "bela")?.displayName == "Kiss Béla")
+    #expect(throws: Abort.self) { try store.assignDisplayName(String(repeating: "x", count: WorksheetStore.displayNameLimit + 1), to: "bela") }
+    #expect(throws: Abort.self) { try store.assignDisplayName("Valaki", to: "nincs") }
+    try store.assignDisplayName("bela", to: "bela")
+    #expect(try store.user(named: "bela")?.displayName == nil)
     try store.assignColor(nil, to: "bela")
     #expect(try store.user(named: "bela")?.color != "#abcdef")
     #expect(throws: Abort.self) { try store.assignAvatar(avatarCount + 1, to: "anna") }

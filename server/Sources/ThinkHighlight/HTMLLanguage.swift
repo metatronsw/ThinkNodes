@@ -1,7 +1,10 @@
 /// HTML: megjegyzés, `<!DOCTYPE>`, elemnév, attribútumnév és -érték, karakterhivatkozás (`&amp;`), írásjelek.
 /// A `<script>` tartalma JavaScriptként (JSON típusnál JSON-ként), a `<style>` tartalma CSS-ként színeződik.
+/// Ugyanez színezi az XML-t és az SVG-t is (`HTMLLanguage.xml`): ott a `<![CDATA[ … ]]>` szakasz szövegként látszik.
 struct HTMLLanguage: CodeLanguage {
-    let extensions = ["html", "htm"]
+    var extensions = ["html", "htm"]
+
+    static let xml = HTMLLanguage(extensions: ["xml", "svg", "xsd", "xsl", "xslt", "plist", "rss", "atom", "xhtml"])
 
     func scan(_ scanner: inout CodeScanner) {
         while !scanner.atEnd {
@@ -11,6 +14,16 @@ struct HTMLLanguage: CodeLanguage {
                 while !scanner.atEnd, !scanner.starts(with: "-->") { scanner.position += 1 }
                 scanner.position = min(scanner.position + 3, scanner.end)
                 scanner.mark(.comment, from: start)
+            } else if scanner.starts(with: "<![CDATA[") {
+                // A jelölők írásjelek, a tartalom szöveg (benne `<` és `>` is lehet).
+                scanner.position += 9
+                scanner.mark(.punctuation, from: start)
+                let body = scanner.position
+                while !scanner.atEnd, !scanner.starts(with: "]]>") { scanner.position += 1 }
+                scanner.mark(.string, from: body)
+                let close = scanner.position
+                scanner.position = min(scanner.position + 3, scanner.end)
+                scanner.mark(.punctuation, from: close)
             } else if byte == UInt8(ascii: "<"), scanner.peek() == UInt8(ascii: "!") || scanner.peek() == UInt8(ascii: "?") {
                 // <!DOCTYPE html>, <?xml … ?>
                 scanner.skipWhile { $0 != UInt8(ascii: ">") }

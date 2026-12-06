@@ -1,5 +1,5 @@
 import {logCounts, watchLogProject} from "./log-badge.js?v=4";
-import {sourceEditor} from "./source-editor.js";
+import {sourceEditor} from "./source-editor.js?v=2";
 import {attachSuggestions} from "./mention-suggest.js";
 
 // Log oldal (/<projekt>/?log): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),

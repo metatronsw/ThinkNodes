@@ -335,8 +335,10 @@ package let nameFontSize = 13.0, nameLineHeight = 17.0, nameGap = 4.0
 /// A doboz neve a doboz fölött (geometry.js nameLayout párja; pontosan egyezniük kell): félkövér, a doboz szélességére
 /// (8 képpont ráhagyással) tördelve. Struktúra-konténernél utána halvány jel: `[]` tömb, `{}` objektum.
 /// Előtte halvány jel is állhat (`nameNote`, pl. Swift-forrásnál `let` / `var` / `ƒ`).
+/// Előnézetes (linkes) dobozon a doboz fölött a link felirata áll: a név fölötte, ennyivel feljebb (geometry.js previewNameLift).
+package let previewNameLift = 20.0
 package func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marker: String?, note: String?)? {
-    guard node.type == "box" else { return nil }
+    guard node.type == "box" || node.type == "preview" else { return nil }
     let name = (node.boxName ?? "").trimmingCharacters(in: .whitespaces)
     let noteText = (node.nameNote ?? "").trimmingCharacters(in: .whitespaces)
     let note: String? = noteText.isEmpty ? nil : noteText
@@ -346,7 +348,7 @@ package func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marke
     let measure = letterMeasure(size: nameFontSize, bold: true, monospace: false)
     let rows = wrapMarkdown([MarkdownRun(text: display)], limit: max(24, node.width - 8), width: measure)
     let lines = rows.map { row in row.pieces.map(\.text).joined() }
-    return (lines, Double(lines.count) * nameLineHeight + nameGap, marker, note)
+    return (lines, Double(lines.count) * nameLineHeight + nameGap + (node.type == "preview" ? previewNameLift : 0), marker, note)
 }
 
 /// A név SVG-je a doboz csoportjában (az origó a doboz közepe).
@@ -356,7 +358,7 @@ private func nameSVG(_ node: Idea) -> String {
     let (x, anchor): (Double, String) = (0, "middle")
     let count = layout.lines.count
     let spans = layout.lines.enumerated().map { index, line in
-        let baseline = -node.height / 2 - nameGap - Double(count - 1 - index) * nameLineHeight - 4
+        let baseline = -node.height / 2 - nameGap - Double(count - 1 - index) * nameLineHeight - 4 - (node.type == "preview" ? previewNameLift : 0)
         // Halvány részek: elöl a jel (nameNote), a végén a [] / {} jel (editor.js renderBoxName).
         let faint = { (text: String) in "<tspan class=\"node-name-marker\" opacity=\"0.5\" font-weight=\"400\">\(escaped(text))</tspan>" }
         var head = "", rest = line, tail = ""
@@ -774,12 +776,6 @@ package func nodeClasses(_ node: Idea, hasChildren: Bool = false) -> String {
     return classes
 }
 
-/// Buboréksúgó csak a doboz saját, el nem férő szövegéhez (a megjegyzés mindig teljesen látszik).
-package func needsTextTooltip(_ node: Idea, overflow: @autoclosure () -> Bool) -> Bool {
-    if node.hasComment { return false }
-    return node.isBox && !node.text.isEmpty && overflow()
-}
-
 extension Idea {
     /// Megjegyzés a doboz alatt: fájldoboz és előnézetes link-doboz (a `text` mező).
     package var hasComment: Bool { file != nil || type == "preview" || type == "chart" }
@@ -809,10 +805,6 @@ package func commentRows(_ node: Idea) -> [String] {
 /// A doboz alatt látható megjegyzés: sima szöveg, minden tördelt sora (nincs sorkorlát).
 package func visibleComment(_ node: Idea) -> String {
     commentRows(node).joined(separator: "\n")
-}
-
-package func needsTextTooltip(_ node: Idea) -> Bool {
-    needsTextTooltip(node, overflow: ideaDrawing(node).overflow)
 }
 
 private func animatedBox(_ contents: String, mode: BoxAnimation?, speed: Double) -> String {
@@ -881,7 +873,7 @@ private func elevationShadow(_ node: Idea, geometry: String, graphics: VisualThe
     // A kitöltött doboz árnyéka a kitöltés alakja (nincs clipPath: gyorsabb mozgatás).
     return """
         <g class="node-shadow" pointer-events="none" aria-hidden="true">
-          <\(geometry) transform="translate(12 28)" fill="#11172b" fill-opacity=".44"/>
+          <\(geometry) transform="translate(12 28)" fill="#11172b" fill-opacity="\(number(graphics?.shadowOpacity ?? 0.44))"/>
         </g>
         """
 }
@@ -1052,11 +1044,11 @@ private func paperSurface(_ node: Idea, kind: String, graphics: VisualTheme.Grap
 
 /// Szabadkézi doboz (editor.js sketchSurface): a szabályos alak a kattintható felület (láthatatlan), fölötte a rajz.
 private func sketchSurface(_ node: Idea, geometry: String, sketch: (fill: String, strokes: [String]), graphics: VisualTheme.Graphics?,
-                           stroke: String, locked: Bool, interactive: Bool) -> String {
+                           stroke: String, locked: Bool) -> String {
     let quiet = " pointer-events=\"none\" aria-hidden=\"true\""
     let width = (graphics?.frame?.width ?? 1.6) + (locked ? 3 : 0), tint = graphics?.frame?.fillOpacity ?? 0.18
     let opacity = node.resolvedBackgroundMode == .canvas ? 1 : tint
-    let hit = "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"\(locked ? " data-locked-outline=\"\"" : "")\(node.surfaceBorder != nil && interactive ? " pointer-events=\"fill\"" : "")/>"
+    let hit = "<\(geometry) class=\"node-surface\" fill=\"\(escaped(node.fill))\" fill-opacity=\"0\" stroke=\"none\"\(locked ? " data-locked-outline=\"\"" : "")/>"
     let base = node.sketchBase.map { "<path class=\"sketch-base\" d=\"\(sketch.fill)\" fill=\"\(escaped($0))\"\(quiet)/>" } ?? ""
     let fill = base + "<path class=\"sketch-fill\" d=\"\(sketch.fill)\" fill=\"\(escaped(node.fill))\" fill-opacity=\"\(number(opacity))\"\(quiet)/>"
     guard stroke != "none" else { return hit + fill }
@@ -1115,11 +1107,9 @@ package func insetPolygon(_ points: [(x: Double, y: Double)], _ distance: Double
     }
 }
 
-private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Graphics?, interactive: Bool) -> String {
+private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Graphics?) -> String {
     let mode = node.resolvedBackgroundMode
-    guard mode != .free else {
-        return interactive ? "<\(geometry) fill=\"none\" pointer-events=\"fill\"/>" : ""
-    }
+    guard mode != .free else { return "" }
     if let kind = paperKind(node, graphics) { return paperSurface(node, kind: kind, graphics: graphics) }
     // A kép mindig háttér nélkül, a saját átlátszóságával jelenik meg (a régi alfa- és háttérbeállítások nem hatnak).
     // Vászonszín módban (canvas) a kép alatt a munkalap háttérszíne áll (a szín a `fill`-ben érkezik, lásd renderWorksheetCanvas).
@@ -1147,17 +1137,16 @@ private func boxSurface(_ node: Idea, geometry: String, graphics: VisualTheme.Gr
     let effect = opacity.map { " fill-opacity=\"\(number($0))\"" } ?? (glass ? " fill-opacity=\".66\"" : liquid ? " fill-opacity=\".64\"" : "")
     let halo = (frame?.halo).flatMap { $0 > 0 && stroke != "none" ? "<\(geometry) class=\"node-halo\" fill=\"none\" stroke=\"\(stroke)\" stroke-width=\"\(number(frameWidth * 3))\" stroke-opacity=\"\(number($0))\" stroke-linejoin=\"round\" pointer-events=\"none\" aria-hidden=\"true\"/>" : nil } ?? ""
     if sketchedBox(node, graphics), let sketch = boxSketch(node, graphics) {
-        return canvasCopy(node, geometry: geometry) + sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, locked: locked, interactive: interactive)
+        return canvasCopy(node, geometry: geometry) + sketchSurface(node, geometry: geometry, sketch: sketch, graphics: graphics, stroke: stroke, locked: locked)
     }
-    let pointer = node.surfaceBorder != nil && interactive ? " pointer-events=\"fill\"" : ""
     // Szöveges képernyő (terminal): a sima doboz kerete dupla vonal a szöveg színében, a
     // felületnek nincs körvonala, csak a zárolt konténernek (editor.js shape, terminalFrame).
     if graphics?.effects == "terminal", node.type == "box", node.file == nil, stroke != "none" {
         let color = escaped(node.labelInk ?? node.textColor)
-        return canvasCopy(node, geometry: geometry) + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)\(pointer)/>"
+        return canvasCopy(node, geometry: geometry) + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(locked ? color : "none")\" stroke-width=\"\(width)\"\(closed)\(effect)/>"
             + "<path class=\"tui-frame\" d=\"\(terminalFrame(node, graphics))\" fill=\"none\" stroke=\"\(color)\" stroke-width=\"\(number(frameWidth))\"\(dash) pointer-events=\"none\" aria-hidden=\"true\"/>"
     }
-    let surface = canvasCopy(node, geometry: geometry) + halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)\(pointer)/>"
+    let surface = canvasCopy(node, geometry: geometry) + halo + "<\(geometry) class=\"node-surface\" fill=\"\(escaped(fill))\" stroke=\"\(stroke)\" stroke-width=\"\(width)\"\(closed)\(dash)\(effect)/>"
     if liquid { return surface + "<\(geometry) class=\"fx-sheen\" fill=\"url(#fx-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" }
     return surface + (glass ? "<\(geometry) fill=\"url(#glass-sheen)\" pointer-events=\"none\" aria-hidden=\"true\"/>" : "")
 }
@@ -1188,7 +1177,7 @@ package func videoPlayMark(width: Double, height: Double) -> String {
     return "<g class=\"video-play\" pointer-events=\"none\"><circle r=\"\(number(r))\" fill=\"#000\" fill-opacity=\".6\"/><path d=\"M\(number(-a * 0.7)) \(number(-a))L\(number(a * 1.05)) 0L\(number(-a * 0.7)) \(number(a))Z\" fill=\"#fff\"/></g>"
 }
 
-private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: VisualTheme.Graphics?, interactive: Bool, preview: String? = nil,
+private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: VisualTheme.Graphics?, preview: String? = nil,
                      video: Bool = false) -> String {
     let node = drawing.node
     if node.isJunction {
@@ -1273,8 +1262,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     let hasNoteBelow = node.type == "preview" && node.fillsWithPreview && !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     var local = node
     local.position = Point(x: 0, y: 0)
-    let noteBelow = !hasNoteBelow ? "" : !interactive ? staticBelow(local, top: y, includeLink: false)
-        : "<foreignObject x=\"\(number(-x))\" y=\"\(number(y))\" width=\"\(number(width))\" height=\"4000\" pointer-events=\"none\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"node-below\" style=\"color:\(escaped(node.canvasInk ?? node.textColor))\"><footer class=\"node-comment plain-comment align-center\">\(escaped(visibleComment(node)))</footer></div></foreignObject>"
+    let noteBelow = !hasNoteBelow ? "" : staticBelow(local, top: y, includeLink: false)
     let previewImage = preview.map { url in
         if node.fillsWithPreview {
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.
@@ -1291,10 +1279,23 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     let playMark = video ? videoPlayMark(width: width, height: height) : ""
     let publicMark = node.link?.kind == .web && node.webPublic == true
         ? "<svg class=\"ui-icon web-public-mark\" x=\"-10\" y=\"\(number(-y - (node.type == "preview" ? 44 : 26)))\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" color=\"\(escaped(node.textColor))\" pointer-events=\"none\"><use href=\"/icons.svg#butterfly\"/></svg>" : ""
+    // GitHub-nézet (`node.github`): a doboz szövege a .md fájldoboz nézetével (sima sortöréssel), a szövegterület bal felső
+    // sarkától, a dobozra vágva (editor.js renderGitHubLabel párja).
+    let labelText: String
+    if node.github == true, node.type == "box", !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let area = gitHubLabelArea(node)
+        let layout = githubMarkdownSVG(node.text, left: area.x, top: area.y, width: area.width, ink: node.labelInk ?? node.textColor,
+                                       surface: hexColor(node.fill), base: node.fontSize, hardBreaks: true)
+        let clip = "github-clip-" + node.id
+        labelText = "<clipPath id=\"\(escaped(clip))\"><rect x=\"\(number(area.x))\" y=\"\(number(area.y))\" width=\"\(number(area.width))\" height=\"\(number(area.height))\"/></clipPath>"
+            + "<g class=\"node-github\" clip-path=\"url(#\(escaped(clip)))\" pointer-events=\"none\">" + layout.pieces.filter { $0.top < area.height }.map(\.svg).joined() + "</g>"
+    } else {
+        labelText = "<text class=\"node-text\(drawing.source == nil ? "" : " md-source")\" text-rendering=\"geometricPrecision\" font-family=\"\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))\" xml:space=\"preserve\" pointer-events=\"none\">\(spans)</text>"
+    }
     let contents = """
         \(elevationShadow(node, geometry: geometry, graphics: graphics))
-        \(boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive))
-        \(previewImage)\(playMark)\(frameOutline(node))<text class="node-text\(drawing.source == nil ? "" : " md-source")" text-rendering="geometricPrecision" font-family="\(escaped((graphics ?? VisualTheme.Graphics()).fontFamily(node.font)))" xml:space="preserve" pointer-events="none">\(spans)</text>
+        \(boxSurface(node, geometry: geometry, graphics: graphics))
+        \(previewImage)\(playMark)\(frameOutline(node))\(labelText)
         \(marker)\(noteBelow)\(publicMark)\(nameSVG(node))
         """
     return """
@@ -1302,6 +1303,14 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
           \(animatedBox(contents, mode: node.animation, speed: graphics?.motionSpeed ?? 1))
         </g>
         """
+}
+
+/// A GitHub-nézetű doboz szövegterülete a doboz közepéhez képest (editor.js renderGitHubLabel párja): a doboz
+/// címketerülete (`labelArea`), középre zárva.
+func gitHubLabelArea(_ node: Idea) -> (x: Double, y: Double, width: Double, height: Double) {
+    let area = labelArea(node)
+    let width = max(10, area.width), height = max(0, area.height)
+    return (-width / 2, -height / 2, width, height)
 }
 
 private func wireArrowLength(_ width: Double) -> Double {
@@ -1389,10 +1398,16 @@ private func wireAnimation(_ edge: Connection, from: Point, to: Point, path: Str
 }
 
 /// A CSV olvasó nézetének korlátja (sor × oszlop); a szerkesztő ugyanennyit mutat (editor.js parseCSV).
-package let csvPreviewRows = 1000, csvPreviewColumns = 60
+package let csvPreviewRows = 5000, csvPreviewColumns = 100
 
 /// Egyszerű CSV/TSV feldolgozás a táblázatnézethez (idézőjeles mezők, legfeljebb csvPreviewRows × csvPreviewColumns).
 package func parseCSV(_ source: String, separator: Character = ",") -> [[String]] {
+    parseCSVLines(source, separator: separator).map(\.cells)
+}
+
+/// A CSV sorai a fájlbeli sorszámukkal (`index`; az üres sorok kimaradnak, mint az editor.js `parseCSV`-jében, ahol a sor
+/// `index` tulajdonsága ugyanez): a nyugalmi kép a közös görgetési helyzetet (csv-scroll.js) ezzel számolja át.
+package func parseCSVLines(_ source: String, separator: Character = ",") -> [(index: Int, cells: [String])] {
     var rows: [[String]] = [], row: [String] = [], field = "", quoted = false
     var iterator = source.makeIterator()
     while let character = iterator.next(), rows.count < csvPreviewRows {
@@ -1418,7 +1433,7 @@ package func parseCSV(_ source: String, separator: Character = ",") -> [[String]
         } else { field.append(character) }
     }
     if !field.isEmpty || !row.isEmpty { row.append(field); rows.append(Array(row.prefix(csvPreviewColumns))) }
-    return rows.filter { !($0.count == 1 && $0[0].isEmpty) }
+    return rows.enumerated().filter { !($0.element.count == 1 && $0.element[0].isEmpty) }.map { (index: $0.offset, cells: $0.element) }
 }
 
 /// Kódfájl színezett HTML-je (ThinkHighlight modul) a tartalom szerint gyorsítótárazva: a színezés csak a fájl
@@ -1429,12 +1444,11 @@ package func highlightedCode(_ text: String, ext: String) -> String? {
 }
 
 /// A fájl vásznon megjelenő eleje (karakter); a szerkesztő ugyanennyit mutat (editor.js renderFileText).
-package let filePreviewLimit = 200_000
+package let filePreviewLimit = 1_000_000
 
-/// Táblázat dobozok kész HTML-je a `.tntable` fájl szövege szerint (a legutóbb használt néhány táblázat).
+/// Kész HTML-darabok kis tára a forrásszöveg szerint (a legutóbb használt néhány).
 package final class RenderedTables: @unchecked Sendable {
-    package static let shared = RenderedTables()
-    /// Színezett kódfájlok (highlightedCode): külön tár, hogy a táblázatokat ne szorítsa ki.
+    /// Színezett kódfájlok (highlightedCode).
     package static let code = RenderedTables()
     private let lock = NSLock()
     private var entries: [String: String] = [:]
@@ -1466,41 +1480,6 @@ package final class RenderedTables: @unchecked Sendable {
     }
 }
 
-/// Szövegfájl tartalmának HTML-je a vásznon: `.md` formázva, `code` egyenközű, `csv` táblázat, egyéb egyszerű szöveg.
-/// `markdownSource`: a `.md` forrásnézetben (színezett, egyenközű nyers szöveg; kikapcsolva).
-package func fileTextHTML(_ node: Idea, text: String?, markdownSource: Bool = false) -> String {
-    guard let text else { return "<p class=\"muted\">…</p>" }
-    let preview = String(text.prefix(filePreviewLimit))
-    let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
-    switch node.type {
-    case "table":
-        // Táblázat doboz (docs/EXCEL.md): a szerver által számolt értékek, a teljes fájlból (nem csak az elejéből).
-        // A kész HTML a fájl tartalma szerint gyorsítótárazva: a megtekintő és az előnézet minden kérésnél újradekódolta
-        // és újrarajzolta a táblázatot (egy nagy táblázatnál ez adta a kirajzolás idejének nagy részét).
-        return RenderedTables.shared.html(for: text) {
-            guard let document = try? TableDocument.decode(Data(text.utf8)) else { return "<p class=\"muted\">A táblázat nem olvasható.</p>" }
-            return "<div class=\"tn-table-wrap\">" + TableHTML.render(document) + "</div>"
-        }
-    case "csv":
-        let rows = parseCSV(preview, separator: TableCSV.detectSeparator(preview, ext: ext))
-        guard let head = rows.first else { return "<table class=\"node-csv\"></table>" }
-        let header = "<tr>" + head.map { "<th>\(escaped($0))</th>" }.joined() + "</tr>"
-        let body = rows.dropFirst().map { "<tr>" + $0.map { "<td>\(escaped($0))</td>" }.joined() + "</tr>" }.joined()
-        return "<table class=\"node-csv\"><thead>\(header)</thead><tbody>\(body)</tbody></table>"
-    case "code":
-        return "<pre class=\"node-code\"><code>\(highlightedCode(preview, ext: ext) ?? escaped(preview))</code></pre>"
-    default:
-        if markdownSource && (ext == "md" || ext == "markdown") {
-            return "<pre class=\"node-plain md-source\">\(highlightedCode(preview, ext: "md") ?? escaped(preview))</pre>"
-        }
-        if ext == "md" || ext == "markdown" {
-            // GitHub-nézet (githubMarkdownHTML, app.css .md-github).
-            return "<div class=\"formatted-text md-github\(node.justified == true ? " justified-text" : "")\">\(githubMarkdownHTML(preview))</div>"
-        }
-        return "<pre class=\"node-plain\(node.justified == true ? " justified-text" : "")\">\(escaped(preview))</pre>"
-    }
-}
-
 /// A fájl tartalmának címe. Közös fájl a projekt másik lapjáról: a tulajdonos lap címén töltődik be.
 package func attachmentAddress(_ file: CanvasFile, base: String) -> String {
     var fileBase = base
@@ -1515,28 +1494,11 @@ package func attachmentAddress(_ file: CanvasFile, base: String) -> String {
 /// Grafikon (docs/node-types.md): önálló objektum, az adatát a vonallal bekötött táblázat vagy CSV fájlja adja.
 /// Szkript nélkül (SVG-export, előnézeti kép) és bekötött
 /// táblázat nélkül a doboz üres.
-private func chartBox(_ node: Idea, source: Idea?, sourceText: String?, base: String, interactive: Bool, graphics: VisualTheme.Graphics?) -> String {
-    if !interactive {
-        let geometry = boxGeometry(node, graphics: graphics)
-        let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) + boxSurface(node, geometry: geometry, graphics: graphics, interactive: false)
-        return staticChartBox(node, source: source, sourceText: sourceText,
-                              chrome: chrome.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(chrome)</g>")
-    }
-    var content = ""
-    if interactive, let source, let file = source.file, let settings = try? JSONEncoder().encode(node.chart ?? ChartSettings(kind: "bar")) {
-        let surface = node.resolvedBackgroundMode == .free ? "" : node.fill
-        content = "<div class=\"node-chart\" data-chart=\"\(escaped(String(decoding: settings, as: UTF8.self)))\" data-chart-type=\"\(escaped(source.type))\" data-chart-source=\"\(escaped(attachmentAddress(file, base: base)))\" data-chart-name=\"\(escaped(file.filename ?? file.asset))\" data-chart-surface=\"\(escaped(surface))\"><p class=\"muted\">…</p></div>"
-    } else if interactive {
-        content = "<div class=\"node-chart\"><p class=\"muted\">Nincs bekötött táblázat.</p></div>"
-    }
-    let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" :
-        "<div class=\"node-below\" style=\"color:\(escaped(node.canvasInk ?? node.textColor))\"><footer class=\"node-comment plain-comment align-center\">\(escaped(visibleComment(node)))</footer></div>"
+private func chartBox(_ node: Idea, source: Idea?, sourceText: String?, graphics: VisualTheme.Graphics?) -> String {
     let geometry = boxGeometry(node, graphics: graphics)
-    let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) + boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive)
-    let height = node.height + (comment.isEmpty ? 0 : 4000)
-    return """
-        <g transform="translate(\(number(node.position.x)) \(number(node.position.y)))">\(chrome)</g><foreignObject class="node-file-frame" x="\(number(node.position.x - node.width / 2))" y="\(number(node.position.y - node.height / 2))" width="\(number(node.width))" height="\(number(height))"><div xmlns="http://www.w3.org/1999/xhtml" class="node-file-stack" style="color:\(escaped(node.canvasInk ?? node.textColor))"><div data-file-ink="\(escaped(node.textColor))" style="height:\(number(node.height))px" class="node-file node-chart-box mode-\(node.resolvedBackgroundMode.rawValue)"><div class="node-body">\(content)</div></div>\(comment)</div></foreignObject>
-        """
+    let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) + boxSurface(node, geometry: geometry, graphics: graphics)
+    return staticChartBox(node, source: source, sourceText: sourceText,
+                          chrome: chrome.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(chrome)</g>")
 }
 
 /// Összecsukott konténer (`collapsed`, struktúra-konténer) nézete: a leszármazottai kimaradnak, a rájuk mutató vonalak a
@@ -1642,109 +1604,22 @@ package func csvGridDocument(_ text: String, ext: String) -> TableDocument? {
     return document
 }
 
-/// Fájlt tároló objektum (szöveg, kép, hang, dokumentum) a vásznon: felül fájlnév, középen tartalom, alul megjegyzés.
-/// „Tartalom a dobozhoz” táblázat és CSV (editor.js renderTableFit párja): saját foreignObject SVG-szintű scale()-lel, a
-/// doboz bal felső sarkától 20 / 18 px-re (a .node-file és a .node-note belső margója); a táblázat itt skálázatlanul
-/// rendeződik. A CSV a szerkesztőével azonos táblázatdokumentumként (csvGridDocument) jelenik meg.
-private func fittedTable(_ node: Idea, text: String?) -> String? {
-    guard node.contentFit == true, let text else { return nil }
-    let document: TableDocument, html: String
-    switch node.type {
-    case "table":
-        guard let decoded = try? TableDocument.decode(Data(text.utf8)) else { return nil }
-        document = decoded
-        html = fileTextHTML(node, text: text)
-    case "csv":
-        let ext = (node.file?.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
-        guard let grid = csvGridDocument(text, ext: ext) else { return nil }
-        document = grid
-        html = RenderedTables.shared.html(for: "csv-fit\u{0}" + ext + "\u{0}" + text) { "<div class=\"tn-table-wrap\">" + TableHTML.render(grid) + "</div>" }
-    default:
-        return nil
-    }
-    let size = TableHTML.size(document), width = size.width + 1, height = size.height + 1
-    let scale = max(0.05, min(8, (node.width - 50) / width, (node.height - 36) / height))
-    let x = node.position.x - node.width / 2 + 20, y = node.position.y - node.height / 2 + 18
-    let paper = node.fill.hasPrefix("#") ? ";--tn-paper:" + escaped(node.fill) : ""
-    return "<g class=\"table-fit\" transform=\"translate(\(number(x)) \(number(y))) scale(\(number(scale)))\"><foreignObject class=\"node-file-frame\" width=\"\(number(width + 16))\" height=\"\(number(height + 16))\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"table-fit-body\" style=\"font-size:\(number(node.fontSize))px;color:\(escaped(node.paperInk ?? node.textColor))\(paper)\"><div class=\"table-fit-note\" style=\"width:\(number(width))px;height:\(number(height))px\">\(html)</div></div></foreignObject></g>"
-}
-
-private func fileBox(_ node: Idea, file: CanvasFile, base: String, interactive: Bool, exported: Bool, text: String?,
-                     graphics: VisualTheme.Graphics?, siteHost: String?, darkPage: Bool = false, markdownSource: Bool = false) -> String {
-    let url = escaped(attachmentAddress(file, base: base))
-    let filename = escaped(file.displayName(image: node.isImage))
-    let download = escaped(file.commonURL ?? "/api/box-file" + base + "?id=" + encodeQuery(node.id))
-    let packageIcon = uiIcon("package")
-    let ext = escaped(((file.filename ?? file.asset) as NSString).pathExtension.uppercased())
-    let fitted = fittedTable(node, text: text)
-    func downloadControl(_ label: String, classes: String = "node-download") -> String {
-        if interactive {
-            return "<button type=\"button\" class=\"\(classes)\" title=\"\(filename)\" aria-label=\"Letöltés · \(filename)\" data-download=\"\(download)\">\(packageIcon)\(label)</button>"
-        }
-        return exported ? "<a class=\"\(classes)\" href=\"\(download)\" aria-label=\"Letöltés · \(filename)\">\(packageIcon)\(label)</a>" : "<span class=\"\(classes)\">\(label)</span>"
-    }
-    // A fájlnév mindig látszik (a `showFilename` régi kapcsoló, már nem számít).
-    let header = "<header class=\"node-file-name\">\(downloadControl("<span>\(filename)</span>"))</header>"
-    let content: String
-    switch node.root {
-    case "image":
-        content = "<img alt=\"\(filename)\" src=\"\(url)\"\(file.asset.lowercased().hasSuffix(".svg") ? " class=\"is-svg\"" : "")/>"
-    case "audio":
-        content = """
-            <div class="node-audio" data-audio-player="">
-              <audio hidden="hidden" preload="metadata" src="\(url)"></audio>
-              <button type="button" class="button" data-audio-toggle="" aria-label="Lejátszás" title="Lejátszás">\(uiIcon("play"))</button>
-              <input type="range" min="0" max="0" step="any" disabled="disabled" data-audio-seek="" aria-label="Lejátszási pozíció"/>
-              <small data-audio-time="">0:00</small>
-              <small data-audio-status="" role="status"></small>
-            </div>
-            """
-    case "text":
-        // A mentett görgetési helyzet (az interaktív rajzban; a megtekintő megszűnt, 2026-12-03).
-        let scroll = node.scroll.map { " data-scroll-x=\"\(number($0.x))\" data-scroll-y=\"\(number($0.y))\"" } ?? ""
-        // „Tartalom a dobozhoz” táblázat: a tartalom a skálázott rétegben (fittedTable), a jegyzet üres.
-        content = "<div class=\"node-note\" data-font-size=\"\(number(node.fontSize))\"\(scroll)>\(fitted == nil ? fileTextHTML(node, text: text, markdownSource: markdownSource) : "")</div>"
-    default:
-        content = "<div class=\"node-document\"><span class=\"node-document-icon\">\(packageIcon)<b>\(ext)</b></span>\(downloadControl("Letöltés", classes: "node-download button small"))</div>"
-    }
-    let marker = node.link.map { link in
-        "<p class=\"node-link-caption\" data-link-kind=\"\(link.kind.rawValue)\">\(uiIcon(link.kind == .url ? "website" : "link"))<span>\(escaped(linkCaption(link)))</span></p>"
-    } ?? ""
-    let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" :
-        "<footer class=\"node-comment plain-comment align-center\">\(escaped(visibleComment(node)))</footer>"
-    let below = marker + comment
+/// Fájlt tároló objektum (szöveg, kép, hang, dokumentum): tiszta SVG, foreignObject és stíluslap nélkül (StaticBoxes.swift).
+/// `exported`: a letöltés linkje él (a fájl a szerver címén érhető el).
+private func fileBox(_ node: Idea, file: CanvasFile, base: String, exported: Bool, text: String?,
+                     graphics: VisualTheme.Graphics?, darkPage: Bool = false) -> String {
     let geometry = boxGeometry(node, graphics: graphics)
-    let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) +
-        boxSurface(node, geometry: geometry, graphics: graphics, interactive: interactive)
+    let chrome = elevationShadow(node, geometry: geometry, graphics: graphics) + boxSurface(node, geometry: geometry, graphics: graphics)
     let translated = chrome.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(chrome)</g>"
     let outline = frameOutline(node)
-    let framed = (outline.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(outline)</g>") + (fitted ?? "")
-    // A fájlnév a doboz felett, a link és a megjegyzés alatta, egyetlen foreignObjectben normál
-    // (nem abszolút) elrendezéssel: a Safari így is jó helyre rajzolja, és nagyításkor kevesebb a munka.
     let top = node.position.y - node.height / 2 - 30
-    let height = 30 + node.height + (below.isEmpty ? 0 : 4000)
-    let underneath = below.isEmpty ? "" : "<div class=\"node-below\">\(below)</div>"
-    let paper = paperKind(node, graphics).map { " paper-" + $0 } ?? ""
-    // A papíron a szöveg a téma tintája; a füzetlap sorvonalainak színe CSS-változóban (app.css .paper-notebook).
-    let rule = (graphics?.paper?.rule).map { ";--paper-rule:" + escaped($0) } ?? ""
-    // A táblázat kerete a doboz színéből kevert, átlátszatlan árnyalat (app.css .tn-table): --tn-paper a doboz felülete.
-    let tablePaper = node.fill.hasPrefix("#") ? ";--tn-paper:" + escaped(node.fill) : ""
-    // A füzetlap szövege a doboz betűméretével (a sormagasság is abból számol; a szerkesztőben a .node-note stílusa).
-    let noteSize = paper == " paper-notebook" ? ";font-size:" + number(node.fontSize) + "px" : ""
-    let paperStyle = (paper.isEmpty ? "" : ";color:" + escaped(node.paperInk ?? node.textColor) + rule + noteSize) + tablePaper
     // Publikus fájl: pillangó ikon a fájlnév-sor fölött középen.
     let publicMark = node.webPublic == true
         ? "<svg class=\"ui-icon web-public-mark\" x=\"\(number(node.position.x - 10))\" y=\"\(number(top - 24))\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" color=\"\(escaped(node.textColor))\" pointer-events=\"none\"><use href=\"/icons.svg#butterfly\"/></svg>" : ""
-    // Önálló SVG (letöltés, előnézet): tiszta SVG, foreignObject és stíluslap nélkül (StaticBoxes.swift).
-    if !interactive {
-        return staticFileBox(node, file: file, url: attachmentAddress(file, base: base),
-                             download: exported ? file.commonURL ?? "/api/box-file" + base + "?id=" + encodeQuery(node.id) : "",
-                             text: text, chrome: translated, framed: outline.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(outline)</g>",
-                             publicMark: publicMark, graphics: graphics, darkPage: darkPage)
-    }
-    return """
-        \(translated)\(publicMark)<foreignObject class="node-file-frame" x="\(number(node.position.x - node.width / 2))" y="\(number(top))" width="\(number(node.width))" height="\(number(height))"><div xmlns="http://www.w3.org/1999/xhtml" class="node-file-stack" style="color:\(escaped(node.canvasInk ?? node.textColor))"><div class="node-above" style="height:30px">\(header)</div><div data-file-ink="\(escaped(node.paperInk ?? node.textColor))" style="height:\(number(node.height))px\(paperStyle)" class="node-file node-\(node.root)\(paper)\(node.isImage ? "" : " mode-" + node.resolvedBackgroundMode.rawValue)"><div class="node-body">\(content)</div></div>\(underneath)</div></foreignObject>\(framed)
-        """
+    return staticFileBox(node, file: file, url: attachmentAddress(file, base: base),
+                         download: exported ? file.commonURL ?? "/api/box-file" + base + "?id=" + encodeQuery(node.id) : "",
+                         text: text, chrome: translated, framed: outline.isEmpty ? "" : "<g transform=\"translate(\(number(node.position.x)) \(number(node.position.y)))\">\(outline)</g>",
+                         publicMark: publicMark, graphics: graphics, darkPage: darkPage)
 }
 
 /// `frame`: a kép területe a munkalap koordinátáiban (egy doboz önálló rajzához, WorksheetStore.boxDrawing); ilyenkor a
@@ -1779,23 +1654,23 @@ package func contentAnchorRatios(_ node: Idea, _ anchor: String) -> [Double]? {
     return [(parts[0] - (node.scroll?.x ?? 0)) / node.width, (parts[1] - (node.scroll?.y ?? 0)) / node.height, 0, 0]
 }
 
-package func boardSVG(_ board: Worksheet, noteBase: String? = nil, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
+package func boardSVG(_ board: Worksheet, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
               mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
               fileText: (Idea) -> String? = { _ in nil }, anchors: WebAnchors = [:], grid: Bool = true) -> String {
-    let svg = renderWorksheetCanvas(board.painted(mode: mode), noteBase: noteBase, siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
-                                    frame: frame, aspect: aspect, fileText: fileText, anchors: anchors, showGrid: grid).svg
-    return noteBase == nil ? inlineIcons(svg) : svg
+    inlineIcons(renderWorksheetCanvas(board.painted(mode: mode), siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
+                                      frame: frame, aspect: aspect, fileText: fileText, anchors: anchors, showGrid: grid))
 }
 
 /// - Parameter fileText: szövegfájl-objektum (`text`, `code`, `csv`) tartalma; a vásznon csak az eleje jelenik meg.
 /// `markdownSource`: a markdown-szövegek forrásnézetben. Kikapcsolva (alapból ki, a szerver nem kapcsolja be): a megtekintő,
 /// az előnézet és a letöltött SVG mindig formázott; a forrásnézet csak a felhasználó saját szerkesztőjében látszik.
 /// `linkBase`: a lap mappájának címe (`WorksheetPath.folderURL`), ehhez viszonyulnak a relatív laplinkek; nélküle a
-/// `noteBase` / `assetBase` (a mappa főlapjánál ugyanaz).
-package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
+/// `assetBase` (a mappa főlapjánál ugyanaz). A lap interaktív rajza (a megtekintőé) a megtekintővel megszűnt (2026-12-03):
+/// ez az önálló SVG (letöltés, előnézet, bélyegkép).
+package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
                            frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
                            fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false,
-                           anchors: WebAnchors = [:], showGrid: Bool = true) -> (svg: String, tooltipNodes: [Idea]) {
+                           anchors: WebAnchors = [:], showGrid: Bool = true) -> String {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
@@ -1873,7 +1748,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             include(node.position.x, node.position.y - node.height / 2 - 30, node.width / 2 + padding, padding)
             if node.link != nil || !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 include(node.position.x, node.position.y + node.height / 2 + 60, node.width / 2 + padding, padding)
-                if noteBase == nil { include(node.position.x, node.position.y + node.height / 2 + staticBelowHeight(node, includeLink: true), node.width / 2 + padding, padding) }
+                include(node.position.x, node.position.y + node.height / 2 + staticBelowHeight(node, includeLink: true), node.width / 2 + padding, padding)
             }
         } else if node.link != nil {
             include(node.position.x, node.position.y + node.height / 2 + 20, node.width / 2 + padding, padding)
@@ -2067,10 +1942,6 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             markers += " stroke-linecap=\"round\" stroke-dasharray=\"0 \(number(edge.strokeWidth * 8))\""
         default: break
         }
-        let wire: String
-        if noteBase != nil, let data = try? JSONEncoder().encode(edge) {
-            wire = " data-wire=\"\(escaped(String(decoding: data, as: UTF8.self)))\""
-        } else { wire = "" }
         var heads = ""
         func arrow(_ end: String, tip: Point, toward: Point, length: Double) -> String {
             let angle = atan2(tip.y-toward.y, tip.x-toward.x)*180/Double.pi
@@ -2112,10 +1983,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
                 let animation = pulsing
                     ? " stroke=\"\(motion.stroke)\" stroke-width=\"0\" stroke-linejoin=\"round\"><animate attributeName=\"stroke-width\" values=\"0;\(number(grow));0\" dur=\"3s\" repeatCount=\"indefinite\"/></path>"
                     : " stroke=\"none\"/>"
-                let fill = "<path class=\"wire-line\"\(wire) data-wire-taper=\"\" d=\"\(taper.outline)\" fill=\"\(motion.stroke)\"\(clip)\(animation)"
+                let fill = "<path class=\"wire-line\" data-wire-taper=\"\" d=\"\(taper.outline)\" fill=\"\(motion.stroke)\"\(clip)\(animation)"
                 return "<g class=\"wire\" fill=\"none\">\(fill)\(secondPass(taper.outline, clip: clip, filled: true))\(heads)\(motion.dot)</g>"
             }
-            let stroke = "<path class=\"wire-line\"\(wire) d=\"\(drawing)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(lineWidth))\"\(markers)\(clip)\(shaft)"
+            let stroke = "<path class=\"wire-line\" d=\"\(drawing)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(lineWidth))\"\(markers)\(clip)\(shaft)"
             return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(motion.dot)</g>"
         }
         // Vonalak rétege (editor.js wireLayers): minden vonal minden doboz fölött fut, a Kiemelt objektumok alatt;
@@ -2188,8 +2059,6 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             let clip = "M -\(extent) -\(extent) H -\(gap) V \(extent) H -\(extent) Z M \(gap) -\(extent) H \(extent) V \(extent) H \(gap) Z"
             definitions.append("<clipPath id=\"\(gapID)\"><path d=\"\(clip)\" transform=\"\(transform)\"/></clipPath>")
             labelAttributes = " dominant-baseline=\"central\""
-        } else if inlineLabel && noteBase != nil {
-            definitions.append("<clipPath id=\"\(gapID)\"><path/></clipPath>")
         }
         let clearance = samples.reduce(0.0) { offset, point in
             let x = point.x - center.x, y = point.y - center.y
@@ -2203,9 +2072,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
             <text class="wire-label" transform="\(transform)" y="\(number(labelY))"\(labelAttributes) font-family="system-ui, sans-serif" font-size="\(number(fontSize))" font-weight="\(fontWeight)" text-anchor="middle" stroke="none" fill="\(color)">\(escaped(label))</text>
             """)
     }
-    let base = assetBase ?? noteBase ?? ""
+    let base = assetBase ?? ""
     let project = base.split(separator: "/").first.flatMap { $0.removingPercentEncoding }
-    let path = (linkBase.map { "/" + $0 } ?? noteBase ?? assetBase).flatMap { base in
+    let path = (linkBase.map { "/" + $0 } ?? assetBase).flatMap { base in
         try? WorksheetPath(base.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) })
     }
     /// A link célja (href) és előnézete: .web mappánál a prezentáció, munkalapnál a céllap képe.
@@ -2227,41 +2096,29 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         let destination = node.link.flatMap(target)
         let graphic: String
         if let file = node.file {
-            graphic = fileBox(node, file: file, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, exported: assetBase != nil,
-                              text: node.isTextFile || node.root == "audio" ? fileText(node) : nil, graphics: graphics, siteHost: siteHost,
-                              darkPage: darkBackground(board), markdownSource: markdownSource)
+            graphic = fileBox(node, file: file, base: base, exported: assetBase != nil,
+                              text: node.isTextFile || node.root == "audio" ? fileText(node) : nil, graphics: graphics, darkPage: darkBackground(board))
         } else if node.type == "chart" {
-            graphic = chartBox(node, source: chartSources[node.id], sourceText: noteBase == nil ? chartSources[node.id].flatMap(fileText) : nil, base: assetBase ?? noteBase ?? "", interactive: noteBase != nil, graphics: graphics)
+            graphic = chartBox(node, source: chartSources[node.id], sourceText: chartSources[node.id].flatMap(fileText), graphics: graphics)
         } else {
             // YouTube-videóra mutató külső link: a lap mappájában tárolt bélyegkép, rajta lejátszás jel (YouTube.swift).
             let video = node.link?.kind == .url ? node.link.flatMap { YouTube.videoID($0.target) } : nil
             // .web doboz pillanatképe (a lap mappájában) megelőzi a .web mappa saját képét (docs/web-elo-ablak-plan.md 5.7).
             // Készített kép híján a kézzel feltöltött tartalékkép (`webManual`).
             // Kép mód: a teljes oldal képe, a tetejétől (a görgetés helye a rajzban nem érvényesül).
-            let plain = node.webView != "live" ? node.webPlain.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&kind=plain&v=" + $0 } : nil
-            let snapshot = node.link?.kind != .web ? nil : plain ?? node.webSnapshot.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&v=" + $0 }
-                ?? node.webManual.map { "/api/web-snapshot" + (assetBase ?? noteBase ?? "") + "?id=" + encodeQuery(node.id) + "&kind=manual&v=" + $0 }
-            let preview = video.map { YouTube.thumbURL(base: assetBase ?? noteBase ?? "", id: $0, width: node.width, height: node.height) } ?? snapshot ?? destination?.preview
-            graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, interactive: noteBase != nil, preview: node.fillsWithPreview ? preview : nil,
+            let plain = node.webView != "live" ? node.webPlain.map { "/api/web-snapshot" + base + "?id=" + encodeQuery(node.id) + "&kind=plain&v=" + $0 } : nil
+            let snapshot = node.link?.kind != .web ? nil : plain ?? node.webSnapshot.map { "/api/web-snapshot" + base + "?id=" + encodeQuery(node.id) + "&v=" + $0 }
+                ?? node.webManual.map { "/api/web-snapshot" + base + "?id=" + encodeQuery(node.id) + "&kind=manual&v=" + $0 }
+            let preview = video.map { YouTube.thumbURL(base: base, id: $0, width: node.width, height: node.height) } ?? snapshot ?? destination?.preview
+            graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, preview: node.fillsWithPreview ? preview : nil,
                               video: video != nil && node.fillsWithPreview)
         }
         let classes = nodeClasses(node, hasChildren: containers.contains(node.id))
-        guard noteBase != nil else {
-            // Önálló SVG: a külső link kattintható (új lapon nyílik); a belső címek a fájlon kívül nem élnének.
-            if node.link?.kind == .url, case .website(let href)? = node.link?.worksheetLink {
-                return "<a href=\"\(escaped(href))\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"\(classes)\">\(graphic)</a>"
-            }
-            return "<g class=\"\(classes)\">\(graphic)</g>"
+        // Önálló SVG: a külső link kattintható (új lapon nyílik); a belső címek a fájlon kívül nem élnének.
+        if node.link?.kind == .url, case .website(let href)? = node.link?.worksheetLink {
+            return "<a href=\"\(escaped(href))\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"\(classes)\">\(graphic)</a>"
         }
-        let tag = destination == nil ? "g" : "a"
-        var linked = destination.map { " data-link=\"true\" href=\"\(escaped($0.href))\"" } ?? ""
-        if node.link?.kind == .web {
-            linked += " data-web-presentation=\"true\" target=\"_blank\" rel=\"noopener noreferrer\""
-        } else if node.link?.worksheetLink?.isExternal(siteHost: siteHost) == true {
-            linked += " target=\"_blank\" rel=\"noopener noreferrer\""
-        }
-        let geometry = "data-x=\"\(node.position.x)\" data-y=\"\(node.position.y)\" data-width=\"\(node.width)\" data-height=\"\(node.height)\" data-shape=\"\(node.shape.rawValue)\" data-parent=\"\(node.parent ?? "")\""
-        return "<\(tag) id=\"object-\(node.id)\" class=\"\(classes)\" data-node=\"\(node.id)\" data-type=\"\(node.type)\" \(geometry)\(linked) aria-label=\"\(escaped(node.name))\">\(graphic)</\(tag)>"
+        return "<g class=\"\(classes)\">\(graphic)</g>"
     }
     let wiresByLayer = Dictionary(grouping: edges, by: \.layer)
     var scene: [String] = []
@@ -2342,18 +2199,15 @@ package func renderWorksheetCanvas(_ board: Worksheet, noteBase: String?, siteHo
         + (liquid ? liquidAurora(originX: originX, originY: originY, width: spanX, height: spanY) : "")
     let canvasFills = texturedSurfaces ? "<g id=\"canvas-art\">\(canvasArt)</g>" : ""
     let svg = """
-        <svg xmlns="http://www.w3.org/2000/svg" class="canvas passive-canvas"\(liquid ? " data-effects=\"liquid\" style=\"--fx-accent: \(liquidAccent(board, 4))\"" : "") role="\(noteBase == nil ? "img" : "group")" aria-label="\(escaped(board.title))" width="\(width)" height="\(height)" viewBox="\(number(originX)) \(number(originY)) \(width) \(height)">
-          \(noteBase == nil ? "<title>\(escaped(board.title))</title>" : "")
+        <svg xmlns="http://www.w3.org/2000/svg" class="canvas passive-canvas"\(liquid ? " data-effects=\"liquid\" style=\"--fx-accent: \(liquidAccent(board, 4))\"" : "") role="img" aria-label="\(escaped(board.title))" width="\(width)" height="\(height)" viewBox="\(number(originX)) \(number(originY)) \(width) \(height)">
+          <title>\(escaped(board.title))</title>
           <defs>\(textureDefinitions(graphics, dark: darkBackground(board)))\(definitions.joined())\(grid)\(glassDefinitions)\(canvasFills)</defs>
           \(frame == nil ? canvasArt : "")
           \(grid.isEmpty || frame != nil ? "" : backdrop("url(#draft-grid)"))
           \(scene.joined(separator: "\n"))
         </svg>
         """
-    let tooltipNodes = noteBase == nil ? [] : drawings.compactMap { drawing in
-        needsTextTooltip(drawing.node, overflow: drawing.overflow) ? drawing.node : nil
-    }
-    return (svg, tooltipNodes)
+    return svg
 }
 
 package func worksheetMarkdown(_ worksheet: Worksheet) -> String {

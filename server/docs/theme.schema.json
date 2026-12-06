@@ -223,6 +223,11 @@
           "minimum": 0.1,
           "maximum": 5
         },
+        "shadowOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "lineScale": {
           "type": "object",
           "description": "Vonalvastagság-szorzó vonaltípusonként: egy szám, vagy megjelenésenként (plain, thick, dashed, dotted) külön szám.",

@@ -1,5 +1,21 @@
 # Változások
 
+## 2026-12-06 – Megbeszélt döntések: fájlok áthelyezése, közös YouTube, GitHub-nézet a dobozon, webbetűk
+
+- **Fájl és mappa áthelyezése:** az oldaltérképen a fájl és a teljes mappa áthelyezhető egy másik mappába a projekten belül (szkript nélkül is); a hivatkozások és jogok követik.
+- **YouTube közös lejátszás:** az egyik szerkesztő indítása, megállítása és tekerése a többieknél is megtörténik.
+- **GitHub-nézet a doboz szövegére:** a Szöveg panelen (és a gyors eszközök között) kapcsolható; füzetlapon a GitHub-nézet a füzet soraihoz igazodik.
+- **Külső webbetűk:** .web importnál a Google Fonts / Bunny Fonts / Fontshare betűk a .web `_betuk/` mappájába másolódnak, így hálózat nélkül és CORS-korlát nélkül is betöltődnek.
+- **Táblázat és CSV szerverképe:** a letöltött SVG és az előnézet sormagassága és görgetése a szerkesztőével egyezik; a CSV és a táblázat sorkorlátja nagyobb, „Tartalom a dobozhoz” illesztésnél minden sor látszik, skálázott szerkesztésnél a fejlécsávok nem zsugorodnak.
+- **Szerkesztő:** 35% alatti nagyításnál a doboz megfogása elsőbbséget kap a vonalvég fogójával szemben; a linkes doboz neve is látszik; az S / G / L eszközváltás rövid visszajelzést ad; a képernyőn kívüli dobozok animációja szünetel; az új doboz színe az utoljára létrehozotté; a háttér nélküli gombok halvány hátteret kapnak; a Minimalist téma „Kiemelés” árnyéka halványabb.
+- **Rajzeszközök:** a filcrajz megmarad a később belépőnek is; Esc-re a lézer nyoma mindenkinél azonnal eltűnik.
+- **Konténer:** újragenerálás után a megnőtt konténer eltolja a szomszédait, a struct elemei kitöltik a szélességet, ráhúzáskor a kint lévő csomópontokat is befogja.
+- **Fiók és jelenlét:** a Fiókomban megjeleníthető név állítható és a saját Google-fiók összeköthető / leválasztható; a kurzormegosztás fiókonként tárolódik; a jelenlévő felugró ablaka koppintásra is nyílik; főoldalra csak a létrehozó és az admin rögzíthet; csoport átnevezésekor a régi Log-jegyek is az új nevet kapják.
+- **Szkript nélkül:** a Log csak olvasható listaként, a projekt ZIP-importja sima űrlappal is működik.
+- **.web az oldaltérképen:** átnevezhető, lomtárba tehető, nyilvánossá tehető; a bélyegkép a `preview.png` cseréjekor is frissül. Az élő oldalon az Alt + jobb klikk a böngésző menüjét adja, az élő oldal csak lenyomásra / mozdulatra áll meg.
+- **Fájlok:** a közvetlen címen megnyitott PDF letöltésként jön; a kártyák és linkdobozok előnézete .webp; új kódnyelv: XML / SVG.
+- **Üzemeltetés:** a `daemon.sh` csere előtt próbaindítja az új változatot; az admin oldal jelzi a kevés lemezterületet és a sikertelen mentést.
+
 ## 2026-12-06 – Doboz szerkesztése a megjelenés szerint
 
 - **Szerkesztésbe lépve nem mozdul:** a szöveg végi üres sor nem emeli fel a szöveget, a sor végi szóköz nem tolja el a középre / jobbra igazított sort.

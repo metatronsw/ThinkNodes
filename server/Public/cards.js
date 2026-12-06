@@ -179,8 +179,9 @@ export function documentEntries(card) {
   // A kezelés a projekt oldaltérképén, a Projekt beállítások lenyitott paneljén történik (szkript nélkül is működik).
   if (card.dataset.scope === "project" && card.dataset.invite === "true") entries.push(["Szerkesztők kezelése",
     () => location.assign("/" + segments[0] + "/?map&tab=set&team#sitemap-editors"), "plus"]);
-  // Főoldali rögzítés (a Log „Rögzítés felül” párja, ugyanazzal az ikonnal): a projekt elöl áll mindenkinek.
-  if (card.dataset.scope === "project" && segments.length === 1) entries.push(
+  // Főoldali rögzítés (a Log „Rögzítés felül” párja, ugyanazzal az ikonnal): a projekt elöl áll mindenkinek – ezért csak
+  // a létrehozó és az admin rögzítheti (data-invite).
+  if (card.dataset.scope === "project" && segments.length === 1 && card.dataset.invite === "true") entries.push(
     card.dataset.pinned === "true" ? ["Rögzítés feloldása", () => change(card, "pin"), "pin"] : ["Rögzítés elöl", () => change(card, "pin"), "pin"]);
   if (card.dataset.scope === "project") entries.push(
     card.dataset.public === "true" ? ["Belső mód", () => change(card, "mode", "internal"), "folder"] : ["Nyilvános mód", () => change(card, "mode", "public"), "butterfly"],
@@ -195,7 +196,8 @@ document.addEventListener("contextmenu", event => {
 document.addEventListener("pointerdown", event => { if (menu && !menu.contains(event.target)) close(); });
 document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
 
-// A projektcsomag importálása csak szkripttel megy (darabolt feltöltés): a kártyája szkript nélkül rejtve marad.
+// A projektcsomag importálása szkripttel darabolt feltöltéssel megy (ez a gomb); szkript nélkül helyette a <noscript>
+// űrlap látszik (Server.swift `/api/package/import-form`, méretkorláttal).
 const showImport = () => { for (const button of document.querySelectorAll(".import-package[hidden]")) button.hidden = false; };
 showImport();
 window.addEventListener("thinknodes-page-updated", showImport);

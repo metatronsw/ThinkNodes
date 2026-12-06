@@ -144,6 +144,12 @@ actor LinkPreviews {
         return (meta, true)
     }
 
+    /// Külső fájl letöltése (a .web betűinek tükrözése, ThinkCore WebFonts): csak nyilvános címről, legfeljebb `limit`
+    /// bájt; nil, ha nem sikerült.
+    func asset(_ url: URL, accept: String, limit: Int) async -> Data? {
+        try? await get(url, limit: limit + 1, accept: accept).0
+    }
+
     /// YouTube-bélyegkép (YouTube.swift): az első elérhető kép a méret forrásai közül (JPEG, legfeljebb 2 MB); nil, ha
     /// egyik sem érhető el. Egy videóhoz és mérethez egyszerre csak egy letöltés fut.
     func youtubeThumbnail(id: String, size: String) async -> Data? {

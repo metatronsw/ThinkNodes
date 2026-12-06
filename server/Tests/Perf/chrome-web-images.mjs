@@ -7,7 +7,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {deflateSync} from "node:zlib";
 import {launch, sleep, editorURL} from "./chrome.mjs";
 
-const project = new URL("../../../projects/web-live/", import.meta.url);
+const project = new URL("../../../projects/test/web-live/", import.meta.url);
 
 // Egyszínű PNG (a szín futásonként más: a kép változása).
 function png(width, height, [r, g, b]) {
@@ -32,7 +32,7 @@ writeFileSync(new URL("kozos/kep.png", project), png(60, 30, color()));
 const sheet = new URL("js-jelzes.thnode", project);
 const board = JSON.parse(readFileSync(sheet, "utf8"));
 if (!board.nodes.some(node => node.id === "jsjel-kep")) {
-  board.nodes.push({align: "center", fill: 2, fontSz: 16, h: 200, id: "jsjel-kep", link: {kind: "web", target: "kozos-kep.web"},
+  board.nodes.push({align: "center", fill: 2, fontSz: 16, h: 200, id: "jsjel-kep", link: {kind: "web", target: "web-live/kozos-kep.web"},
     pos: {x: 1140, y: 0}, shape: "rectangle", text: "kozos-kep", textCol: 1, type: "preview", w: 304});
   writeFileSync(sheet, JSON.stringify(board));
   console.log("A js-jelzes lap új dobozt kapott (jsjel-kep): indítsd újra a szervert, majd futtasd újra.");
@@ -43,7 +43,7 @@ const probe = readFileSync(new URL("./web-images.js", import.meta.url), "utf8");
 const chrome = await launch();
 try {
   await chrome.send("Page.setBypassCSP", {enabled: false});
-  await chrome.open(editorURL("web-live/js-jelzes")); await sleep(2500);
+  await chrome.open(editorURL("test/web-live/js-jelzes")); await sleep(2500);
   const run = step => chrome.js(`window.__webImagesStep = ${JSON.stringify(step)}; ` + probe);
   const capture = await run("capture");
   const first = await run("version");
@@ -51,7 +51,7 @@ try {
   const second = await run("version");
   // A doboz saját előnézete (2 mp csend + tétlenség + képkészítés) a már megváltozott képpel: a szerkesztő a változatot
   // megnyitáskor kéri le, ezért újratöltés.
-  await chrome.open(editorURL("web-live/js-jelzes")); await sleep(2500);
+  await chrome.open(editorURL("test/web-live/js-jelzes")); await sleep(2500);
   let stored = {keys: []};
   for (let i = 0; i < 30 && !stored.keys?.some(key => key.endsWith("|" + stored.page)); i++) { await sleep(1000); stored = await run("stored"); }
   console.log(JSON.stringify({capture, first, second, stored}, null, 2));

@@ -1,9 +1,9 @@
 // Második résztvevő a távoli mozgatás próbáihoz: valódi Chrome megnyitja a lapot, vár, majd egy dobozt oda-vissza húz
 // (a doboz a végén a helyén marad). A fogadó oldalt más szkript figyeli (pl. safari-web-states.py).
-//   node Tests/Perf/remote-drag.mjs [LAP=web-live/web-live] [DOBOZ=folotte] [VÁRAKOZÁS ms=6000] [KÖRÖK=2]
+//   node Tests/Perf/remote-drag.mjs [LAP=test/web-live/web-live] [DOBOZ=folotte] [VÁRAKOZÁS ms=6000] [KÖRÖK=2]
 import {launch, sleep, input, BASE, editorURL} from "./chrome.mjs";
 import {readFileSync} from "node:fs";
-const [sheet = "web-live/web-live", box = "folotte", wait = "6000", rounds = "2"] = process.argv.slice(2);
+const [sheet = "test/web-live/web-live", box = "folotte", wait = "6000", rounds = "2"] = process.argv.slice(2);
 const chrome = await launch(), io = input(chrome);
 try {
   await chrome.open(editorURL(sheet));

@@ -16,7 +16,7 @@ from perf import Safari, editor_url  # noqa: E402
 SCRIPT = open(os.path.join(HERE, "web-sandbox.js")).read()
 s = Safari()
 try:
-    s.open(editor_url("http://localhost:8888", "web-live/web-live"))
+    s.open(editor_url("http://localhost:8888", "test/web-live/web-live"))
     result = s.call("POST", "/execute/async", {"script": "const done = arguments[arguments.length - 1]; (" + SCRIPT.split("\n", 3)[3].strip().rstrip(";") + ").then(done, error => done({error: String(error)}));", "args": []})
     p, failures = (result or {}).get("probe"), []
     def check(name, ok, detail=None):

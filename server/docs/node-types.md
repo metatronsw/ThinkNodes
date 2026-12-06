@@ -189,7 +189,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
 - Panel: Cím (+ elrejtés), Fájlnév, Megjelenés (háttér, kiemelés, fájlnév mutatása), Szöveg (szerkesztő, sorkizárás, mentés, újratöltés).
 
 **Kódszínezés és dobozon szerkesztés (2026-11-25):**
-- A `code` doboz sorai tördelődnek. A `.json`, `.css`, `.js` / `.mjs` / `.cjs`, `.swift`, `.html` / `.htm` színezve jelenik meg; a színezést a szerver készíti
+- A `code` doboz sorai tördelődnek. A `.json`, `.css`, `.js` / `.mjs` / `.cjs`, `.swift`, `.html` / `.htm`, `.xml` (és `.plist`, `.xsd`, `.xsl`, `.rss`, `.atom`, `.xhtml`) színezve jelenik meg; a színezést a szerver készíti
   (`Sources/ThinkHighlight`, saját könnyű elemző, nyelvenként egy fájl), a kliens a kész HTML-t mutatja
   (`<span class="hl-…">`, színek: `app.css`). A szerkesztő a `GET /api/attachment/…&highlight=<kiterjesztés>` címről kéri.
 - Dobozon szerkesztés: a szövegfájl (`.txt`, `.md`, kód) a vásznon szerkeszthető, a panelen nincs szövegmező.
@@ -202,7 +202,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
   szerkesztéskor egyenközű betűvel, egyforma méretben, balra zárva, nagybetűsítés nélkül látszik; a jelölés nyersen
   marad, csak a szín jelöl (`markdown` nyelv: `Public/highlight/markdown.js`, `Sources/ThinkHighlight/MarkdownLanguage.swift`).
   Színek a kódszínezés kategóriáiból: halvány formázó jelek, címsor, lista- és idézetjel, kiemelt szöveg, kód, link
-  szövege, cím; ismert nyelvű kódblokk (json, css, js, swift, html) a saját színezőjével. A doboz szövege a megjelenítés
+  szövege, cím; ismert nyelvű kódblokk (json, css, js, swift, html, xml, svg) a saját színezőjével. A doboz szövege a megjelenítés
   helyén és sorkörbefuttatásával marad (`editLabelLayout` `source` módja), csak a betű egyenközű.
 - A doboz saját szövege a vásznon (2026-11-29): a blokkokat a szerver adja (`CanvasMarkdown.swift canvasMarkdown`, cmark-gfm a
   GFM-kiterjesztésekkel, ugyanaz az elemző, mint a GitHub-nézeté); a szerkesztő kötegben kéri (`POST /api/text/canvas`), a
@@ -231,7 +231,7 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
    - `text` (alap): egyszerű szöveg; `.md` formázva jelenik meg.
    - `code` (`base: text`): `.json`, `.js`, `.mjs`, `.swift`, `.css` … egyenközű betű, nem tördel, vízszintesen görgethető;
      `.json` importkor formázva. Szintaxiskiemelés később.
-   - `csv` (`base: text`): táblázatként jelenik meg (olvasó nézetben legfeljebb 1000 sor × 60 oszlop). „Tartalom a dobozhoz”
+   - `csv` (`base: text`): táblázatként jelenik meg (olvasó nézetben legfeljebb 5000 sor × 100 oszlop, a fájl első 1 000 000 karaktere). „Tartalom a dobozhoz”
      (`contentFit`, mint a táblázatnál): a szerkesztő táblázatdokumentuma arányosan a dobozhoz skálázva (`editor.js fitDocument`,
      `Rendering.swift csvGridDocument`).
 3. **Fejléc és megjegyzés:** felül a fájlnév (elrejthető), nincs külön cím. Alul megjegyzés: sima szöveg (2026-11-28 előtt markdown),

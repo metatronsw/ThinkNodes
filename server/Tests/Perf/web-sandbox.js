@@ -18,9 +18,9 @@
     addEventListener("message", event => { if (event.data?.sandboxProbe) resolve(event.data.sandboxProbe); });
     setTimeout(() => resolve(null), 12000);
   });
-  open("probe", "/web-live/sandbox-proba.web/");
-  const targets = ["/", "/web-live/?map", "/admin", "/utmutato.html", "/editor.js", "/web-live/statikus.web/"];
-  const navigation = targets.map((target, index) => ({target, frame: open("nav" + index, "/web-live/sandbox-nav.web/#" + encodeURIComponent(target))}));
+  open("probe", "/test/web-live/sandbox-proba.web/");
+  const targets = ["/", "/test/web-live/?map", "/admin", "/utmutato.html", "/editor.js", "/test/web-live/statikus.web/"];
+  const navigation = targets.map((target, index) => ({target, frame: open("nav" + index, "/test/web-live/sandbox-nav.web/#" + encodeURIComponent(target))}));
   const result = {probe: await probe};
   await new Promise(resolve => setTimeout(resolve, 2500));
   result.navigation = navigation.map(({target, frame}, index) => {

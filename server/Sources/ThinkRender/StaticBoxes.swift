@@ -197,18 +197,27 @@ private struct GitHubRun {
 /// 1,5-ös sorköz, blokkok alatt 16 px, címsor 24 / 16 px, h1–h2 alatt vonal, lista 2em behúzással, idézet bal sávval,
 /// kódblokk háttérrel és a ThinkHighlight színeivel, táblázat kerettel és sávozással. A betűszélesség becsült (sansLetter).
 /// Az eredmény elemei a tartalom tetejétől mért helyükkel; a hívó a látható részt válogatja ki (görgetés).
-private func githubMarkdownSVG(_ source: String, left: Double, top: Double, width: Double, ink: String, surface: String?, base: Double = 14)
+/// `hardBreaks`: a sima sortörés új sor (a doboz saját szövege, mint a szerkesztő `breaks` nézete). `pitch`: füzetlap
+/// (app.css .paper-notebook .md-github) – minden blokk a vonalazás sorközére kerül, a sor a vonalon áll.
+package func githubMarkdownSVG(_ source: String, left: Double, top: Double, width: Double, ink: String, surface: String?, base: Double = 14,
+                               hardBreaks: Bool = false, pitch: Double? = nil)
     -> (pieces: [(top: Double, bottom: Double, svg: String)], height: Double) {
     let paper = surface ?? "#ffffff"
     let lineColor = mixedColor(ink, 0.18, paper) ?? ink, soft = mixedColor(ink, 0.07, paper) ?? paper
     let dim = mixedColor(ink, 0.65, paper) ?? ink, linkColor = oklabMix(ink, 0.35, "#0969da") ?? ink
-    let lineHeight = 1.5, codeSize = base * 0.85
+    let lineHeight = pitch.map { $0 / base } ?? 1.5, codeSize = pitch == nil ? base * 0.85 : base
     var pieces: [(top: Double, bottom: Double, svg: String)] = []
     var y = 0.0, pending = 0.0, started = false
     var footnotes: [String: Int] = [:], definitions: [UnsafeMutablePointer<cmark_node>] = []
+    /// Füzetlapon a hely a következő sorközre kerekítve, a margó egy sorköz (app.css: `> * + * { margin-top: var(--pitch) }`).
+    func snap(_ value: Double) -> Double { pitch.map { ($0 * (value / $0 - 0.001).rounded(.up)) } ?? value }
+    func span(_ height: Double) -> Double { pitch.map { $0 * max(1, (height / $0 - 0.001).rounded(.up)) } ?? height }
 
     /// A blokk eleje: a függő (összevont) margó után; a tartalom legelején nincs margó.
-    func open(_ margin: Double) { if started { y += max(pending, margin) }; started = true; pending = 0 }
+    func open(_ margin: Double) {
+        if started { y += pitch != nil ? (max(pending, margin) > 0 ? pitch! : 0) : max(pending, margin) }
+        y = snap(y); started = true; pending = 0
+    }
     func text(_ node: UnsafeMutablePointer<cmark_node>) -> String { cmark_node_get_literal(node).map { String(cString: $0) } ?? "" }
     func typeName(_ node: UnsafeMutablePointer<cmark_node>) -> String { String(cString: cmark_node_get_type_string(node)) }
     func children(_ node: UnsafeMutablePointer<cmark_node>) -> [UnsafeMutablePointer<cmark_node>] {
@@ -224,7 +233,7 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
             switch cmark_node_get_type(child) {
             case CMARK_NODE_TEXT: run.text = text(child); result.append(run)
             case CMARK_NODE_CODE: run.text = text(child); run.code = true; result.append(run)
-            case CMARK_NODE_SOFTBREAK: run.text = " "; result.append(run)
+            case CMARK_NODE_SOFTBREAK: run.text = hardBreaks ? "\n" : " "; result.append(run)
             case CMARK_NODE_LINEBREAK: run.text = "\n"; result.append(run)
             case CMARK_NODE_EMPH: run.italic = true; result += inlines(child, run)
             case CMARK_NODE_STRONG: run.bold = true; result += inlines(child, run)
@@ -334,7 +343,8 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
                    marker: ((Double) -> String)? = nil) {
         let lines = wrap(runs, limit: max(10, width), size: size, weight: weight)
         for (index, line) in lines.enumerated() {
-            let baseline = y + step / 2 + size * 0.35
+            // Füzetlapon a sor alja a vonalon (a nagyobb címsor is az utolsó sorköze vonalán áll).
+            let baseline = pitch.map { y + step - $0 / 2 + base * 0.35 } ?? y + step / 2 + size * 0.35
             var svg = lineSVG(line, x: x, baseline: baseline, size: size, weight: weight, color: color)
             if index == 0, let marker { svg = marker(baseline) + svg }
             pieces.append((y, y + step, svg))
@@ -361,8 +371,8 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
                 let level = Int(cmark_node_get_heading_level(node))
                 let size = base * [2, 1.5, 1.25, 1, 0.875, 0.85][max(1, min(6, level)) - 1]
                 open(24)
-                paragraph(inlines(node), x: x, width: width, size: size, weight: 600, step: size * 1.25, color: level == 6 ? dim : color)
-                if level <= 2 {
+                paragraph(inlines(node), x: x, width: width, size: size, weight: 600, step: span(size * 1.25), color: level == 6 ? dim : color)
+                if level <= 2 && pitch == nil {
                     y += size * 0.3
                     pieces.append((y, y + 1, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"1\" fill=\"\(escaped(lineColor))\"/>"))
                     y += 1
@@ -376,18 +386,26 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
                 let info = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""
                 let word = info.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "{" }).first.map { $0.lowercased() } ?? ""
                 let ext = ["javascript": "js", "markdown": "md"][word] ?? word
+                // Füzetlapon a kód sorai a vonalakon (app.css: 0 8 px-es margó, a sorköz a vonalazásé).
+                let inset = pitch == nil ? 16.0 : 8.0, vertical = pitch == nil ? 16.0 : 0
                 let mono = monoTextSVG(literal, ext: ext, colored: !ext.isEmpty && CodeHighlight.supports(ext), left: 0, top: 0,
-                                       width: max(10, width - 32), size: codeSize, lineHeight: codeSize * 1.45, ink: color,
+                                       width: max(10, width - 2 * inset), size: codeSize, lineHeight: pitch ?? codeSize * 1.45, ink: color,
                                        from: -1_000_000, to: 1_000_000)
-                let height = mono.height + 32
-                pieces.append((y, y + height, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(height))\" rx=\"6\" fill=\"\(soft)\"/>"
-                    + "<g transform=\"translate(\(n(x + 16)) \(n(y + 16)))\">\(mono.svg)</g>"))
+                let height = span(mono.height + 2 * vertical)
+                pieces.append((y, y + height, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(height))\" rx=\"\(pitch == nil ? 6 : 0)\" fill=\"\(soft)\"/>"
+                    + "<g transform=\"translate(\(n(x + inset)) \(n(y + vertical)))\">\(mono.svg)</g>"))
                 y += height
                 pending = tight ? 0 : 16
             case CMARK_NODE_THEMATIC_BREAK:
                 open(24)
-                pieces.append((y, y + 3.5, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"3.5\" fill=\"\(escaped(lineColor))\"/>"))
-                y += 3.5
+                if let pitch {
+                    // Füzetlapon egy sorköznyi, középen vékony vonal.
+                    pieces.append((y, y + pitch, "<rect x=\"\(n(x))\" y=\"\(n(y + pitch / 2 - 0.5))\" width=\"\(n(width))\" height=\"1\" fill=\"\(escaped(color))\" fill-opacity=\"0.35\"/>"))
+                    y += pitch
+                } else {
+                    pieces.append((y, y + 3.5, "<rect x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"3.5\" fill=\"\(escaped(lineColor))\"/>"))
+                    y += 3.5
+                }
                 pending = 24
             case CMARK_NODE_BLOCK_QUOTE:
                 open(0)
@@ -402,7 +420,7 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
                 let listTight = cmark_node_get_list_tight(node) != 0
                 var number = Int(cmark_node_get_list_start(node))
                 for (index, item) in children(node).enumerated() {
-                    if index > 0 { y += max(pending, 3.5); pending = 0 }
+                    if index > 0 { y = snap(y + (pitch == nil ? max(pending, 3.5) : 0)); pending = 0 }
                     let contentX = x + 28
                     let task = typeName(item) == "tasklist"
                     let label = String(number)
@@ -464,7 +482,7 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
         }
         var widths = [Double](repeating: 0, count: max(columns, 1))
         for row in rows { for (index, cell) in row.cells.enumerated() where index < widths.count { widths[index] = max(widths[index], measure(cell, row.header ? 600 : 400)) } }
-        let rowHeight = base * lineHeight + 12
+        let rowHeight = pitch ?? base * lineHeight + 12
         var body = 0
         for row in rows {
             var cellX = x
@@ -486,7 +504,7 @@ private func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
             pieces.append((y, y + rowHeight, svg))
             y += rowHeight
         }
-        y += 1
+        y += pitch == nil ? 1 : 0
     }
 
     gitHubDocument(source) { document, _, _ in
@@ -589,16 +607,24 @@ private struct Grid {
     package var headerAmount: Double      // a fejléc háttere: a tinta átlátszósága
     package var ellipsis: Bool
     package var more: Int = 0             // „… további N sor”
+    /// A sor celláinak száma (CSV: a rövid sor után nincs cella, így keret és fejléchát sem – mint a HTML-táblában);
+    /// nil: minden sor teljes.
+    package var rowLength: ((Int) -> Int)? = nil
     package var cell: (Int, Int) -> GridCell?
 
     package var width: Double { widths.reduce(0, +) }
     package var height: Double { heights.reduce(0, +) + (more > 0 ? 4 + font / 0.9 * 0.8 * 1.4 : 0) }
 }
 
-private func tableGrid(_ document: TableDocument, fontSize: Double) -> Grid {
-    let rows = min(document.size.rows, TableHTML.maxPreviewRows), cols = document.size.cols
+/// `allRows`: „Tartalom a dobozhoz” illesztésnél minden sor (editor.js renderTableFit); különben az első
+/// `TableHTML.maxPreviewRows`, utána „… további N sor”.
+private func tableGrid(_ document: TableDocument, fontSize: Double, allRows: Bool = false) -> Grid {
+    let rows = allRows ? document.size.rows : min(document.size.rows, TableHTML.maxPreviewRows), cols = document.size.cols
     let widths = (0..<cols).map { Double(Int(max(16, min(document.cols?[CellAddress.columnName($0)]?.w ?? TableHTML.defaultColumnWidth, 2000)))) }
-    let heights = (0..<rows).map { max(12, min(document.rows?[String($0 + 1)]?.h ?? TableHTML.defaultRowHeight, 2000)) }
+    // A sor legalább a szöveg magas (app.css .tn-table: 0,9 em betű, 1,3-es sormagasság, 2 + 2 px belső margó, 1 px keret):
+    // nagy betűnél a böngésző a 24 px-es sort is megnöveli.
+    let least = fontSize * 0.9 * 1.3 + 5
+    let heights = (0..<rows).map { max(least, max(12, min(document.rows?[String($0 + 1)]?.h ?? TableHTML.defaultRowHeight, 2000))) }
     let headerRows = min(document.header?.rows ?? 0, rows)
     var grid = Grid(widths: widths, heights: heights, headerRows: headerRows, font: fontSize * 0.9, lineAmount: document.grid == false ? 0 : 0.22,
                     headerAmount: 0.09, ellipsis: true) { r, c in
@@ -627,17 +653,33 @@ private func tableGrid(_ document: TableDocument, fontSize: Double) -> Grid {
     return grid
 }
 
+/// A CSV olvasó nézete (app.css .node-csv, editor.js renderFileText): a sor magassága a szöveg sormagassága (1,3) + 2 + 2 px
+/// belső margó + 1 px keret, kerekítés nélkül (a böngésző sem kerekít, hosszú fájlnál különben elcsúszna).
+private func csvRowHeight(_ fontSize: Double) -> Double { fontSize * 0.9 * 1.3 + 5 }
+
 private func csvGrid(_ rows: [[String]], fontSize: Double) -> Grid {
     let font = fontSize * 0.9, cols = rows.map(\.count).max() ?? 0
     var widths = Array(repeating: 0.0, count: cols)
     for (r, row) in rows.enumerated() {
         for (c, value) in row.enumerated() { widths[c] = max(widths[c], measured(value, size: font, weight: r == 0 ? 650 : 400)) }
     }
-    return Grid(widths: widths.map { ($0 + 13).rounded() }, heights: Array(repeating: (font * 1.3 + 5).rounded(), count: rows.count),
-                headerRows: rows.isEmpty ? 0 : 1, font: font, lineAmount: 0.25, headerAmount: 0.08, ellipsis: false) { r, c in
+    var grid = Grid(widths: widths.map { ($0 + 13).rounded() }, heights: Array(repeating: csvRowHeight(fontSize), count: rows.count),
+                    headerRows: rows.isEmpty ? 0 : 1, font: font, lineAmount: 0.25, headerAmount: 0.08, ellipsis: false) { r, c in
         guard rows.indices.contains(r), rows[r].indices.contains(c), !rows[r][c].isEmpty else { return nil }
         return GridCell(text: rows[r][c])
     }
+    grid.rowLength = { rows.indices.contains($0) ? rows[$0].count : 0 }
+    return grid
+}
+
+/// A CSV közös görgetési helyzete (csv-scroll.js: fájlsor × 24 px + 8 px, a táblázatnézet képpontjai) az olvasó nézet
+/// képpontjaiban (`csvToReader` párja): a sor, amelynek fájlbeli sorszáma eléri a célt, és azon belül az arány.
+private func csvReaderScroll(_ y: Double, lines: [Int], fontSize: Double, padTop: Double) -> Double {
+    guard !lines.isEmpty, y > 0 else { return max(0, y) }
+    let target = max(0, y - 8) / 24, line = Int(target.rounded(.down))
+    let index = lines.firstIndex { $0 >= line } ?? lines.count - 1
+    let height = csvRowHeight(fontSize), top = padTop + 0.5 + Double(index) * height
+    return max(0, (top + (lines[index] == line ? (target - Double(line)) * height : 0)).rounded())
 }
 
 private func borderStroke(_ line: BorderLine?) -> (width: Double, color: String, dash: String)? {
@@ -661,9 +703,14 @@ private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double
     var fills = "", borders = ""
     var texts = Array(repeating: "", count: grid.widths.count)
     let textDefaults = TextDefaults(family: staticSans, size: grid.font, color: ink)
+    // A sor jobb széle (rövid CSV-sornál a cellái után nincs semmi).
+    func rowEnd(_ r: Int) -> Int { grid.rowLength.map { min($0(r), grid.widths.count) } ?? grid.widths.count }
     if grid.headerRows > firstRow {
-        let bottom = ys[min(grid.headerRows, lastRow + 1)]
-        fills += "<rect x=\"\(n(xs[firstCol]))\" y=\"\(n(ys[firstRow]))\" width=\"\(n(xs[lastCol + 1] - xs[firstCol]))\" height=\"\(n(bottom - ys[firstRow]))\" fill=\"\(escaped(ink))\" fill-opacity=\"\(n(grid.headerAmount))\"/>"
+        for r in firstRow..<min(grid.headerRows, lastRow + 1) {
+            let end = min(rowEnd(r), lastCol + 1)
+            guard end > firstCol else { continue }
+            fills += "<rect x=\"\(n(xs[firstCol]))\" y=\"\(n(ys[r]))\" width=\"\(n(xs[end] - xs[firstCol]))\" height=\"\(n(ys[r + 1] - ys[r]))\" fill=\"\(escaped(ink))\" fill-opacity=\"\(n(grid.headerAmount))\"/>"
+        }
     }
     for r in firstRow...lastRow {
         let header = r < grid.headerRows
@@ -695,8 +742,22 @@ private func gridSVG(_ grid: Grid, ink: String, paper: String?, view: (x: Double
     if grid.lineAmount > 0 {
         let left = xs[firstCol], right = xs[lastCol + 1], top = ys[firstRow], bottom = ys[lastRow + 1]
         var d = ""
-        for r in firstRow...(lastRow + 1) { d += "M\(n(left)) \(n(ys[r] + 0.5))H\(n(right))" }
-        for c in firstCol...(lastCol + 1) { d += "M\(n(xs[c] + 0.5)) \(n(top))V\(n(bottom))" }
+        if grid.rowLength == nil {
+            for r in firstRow...(lastRow + 1) { d += "M\(n(left)) \(n(ys[r] + 0.5))H\(n(right))" }
+            for c in firstCol...(lastCol + 1) { d += "M\(n(xs[c] + 0.5)) \(n(top))V\(n(bottom))" }
+        } else {
+            // Cellánkénti keret: a vízszintes vonal a fölötte és alatta lévő sor közül a hosszabbik végéig, a függőleges
+            // soronként a sor celláinak jobb széléig.
+            for r in firstRow...(lastRow + 1) {
+                let end = min(max(r > 0 ? rowEnd(r - 1) : 0, r < grid.heights.count ? rowEnd(r) : 0), lastCol + 1)
+                if end > firstCol { d += "M\(n(left)) \(n(ys[r] + 0.5))H\(n(xs[end]))" }
+            }
+            for r in firstRow...lastRow {
+                let end = min(rowEnd(r), lastCol + 1)
+                guard end >= firstCol else { continue }
+                for c in firstCol...end { d += "M\(n(xs[c] + 0.5)) \(n(ys[r]))V\(n(ys[r + 1]))" }
+            }
+        }
         lines = "<path d=\"\(d)\" fill=\"none\" \(lineInk(ink, grid.lineAmount, over: paper))/>"
     }
     // A cellák szövege oszloponként a cella szélességére vágva (más betűvel se lógjon át a szomszédba).
@@ -889,6 +950,8 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         // A görgethető tartalom teljes mérete a belső margókkal (a nyugalmi kép görgetősávjához).
         var total: (width: Double, height: Double)? = nil
         let scroll = node.scroll ?? Point(x: 0, y: 0)
+        // A görgetősáv helyzete (CSV-nél az olvasó nézet képpontjaiban).
+        var shown = (x: max(0, scroll.x), y: max(0, scroll.y))
         // A görgetés a tartalom méretéhez szorítva (mint a böngésző).
         func clamp(_ total: Double, _ room: Double, _ value: Double) -> Double { max(0, min(value, total - room)) }
         if node.contentFit == true, let fit = staticFittedTable(node, text: text, ink: ink, surface: surface) {
@@ -898,12 +961,18 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
             switch node.type {
             case "table", "csv":
                 let made: Grid?
+                var scrollY = scroll.y
                 if node.type == "table" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize) } }
-                else { made = csvGrid(parseCSV(preview, separator: TableCSV.detectSeparator(preview, ext: ext)), fontSize: fontSize) }
+                else {
+                    let lines = parseCSVLines(preview, separator: TableCSV.detectSeparator(preview, ext: ext))
+                    made = csvGrid(lines.map(\.cells), fontSize: fontSize)
+                    scrollY = csvReaderScroll(scroll.y, lines: lines.map(\.index), fontSize: fontSize, padTop: pad.top)
+                }
                 if let made {
                     contentWidth = made.width + 1
                     contentHeight = made.height + 1
-                    let sx = clamp(contentWidth + pad.left + pad.right, box.width, scroll.x), sy = clamp(contentHeight + pad.top + pad.bottom, box.height, scroll.y)
+                    let sx = clamp(contentWidth + pad.left + pad.right, box.width, scroll.x), sy = clamp(contentHeight + pad.top + pad.bottom, box.height, scrollY)
+                    shown = (sx, sy)
                     let view = (x: sx - pad.left, y: sy - pad.top, width: box.width, height: box.height)
                     total = (contentWidth + pad.left + pad.right, contentHeight + pad.top + pad.bottom)
                     body = "<g transform=\"translate(\(n(box.x + pad.left - sx)) \(n(box.y + pad.top - sy)))\">" + gridSVG(made, ink: ink, paper: surface, view: view, id: "grid-" + id) + "</g>"
@@ -921,7 +990,8 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                 if ext == "md" || ext == "markdown" {
                     // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja); füzetlapon is.
                     let sy = max(0, scroll.y)
-                    let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface, base: fontSize)
+                    let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface, base: fontSize,
+                                                   pitch: notebook ? 1.6 * fontSize : nil)
                     let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
                     body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
                     total = (box.width, layout.height + pad.top + pad.bottom)
@@ -949,7 +1019,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
             output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(box.width))\" height=\"\(n(box.height))\" rx=\"7\"/></clipPath>"
                 + "<g clip-path=\"url(#\(clipID))\">\(body)</g>"
             if StaticRest.scrollbars, let total {
-                output += staticScrollbars(area: box, total: total, scroll: (max(0, scroll.x), max(0, scroll.y)), ink: ink)
+                output += staticScrollbars(area: box, total: total, scroll: shown, ink: ink)
             }
         }
     default:
@@ -992,10 +1062,10 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
     default:
         return nil
     }
-    let size = TableHTML.size(document), width = size.width + 1, height = size.height + 1
+    let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = size.height + 1
     let scale = max(0.05, min(8, (node.width - 50) / width, (node.height - 36) / height))
     let x = node.position.x - node.width / 2 + 20, y = node.position.y - node.height / 2 + 18
-    let grid = tableGrid(document, fontSize: node.fontSize)
+    let grid = tableGrid(document, fontSize: node.fontSize, allRows: true)
     let clip = "fit-clip-" + escaped(node.id)
     return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) scale(\(number(scale)))\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
         + gridSVG(grid, ink: ink, paper: surface, view: (0, 0, width, height), id: "fit-" + escaped(node.id)) + "</g></g>"

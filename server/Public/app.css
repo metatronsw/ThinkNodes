@@ -340,6 +340,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .dom-canvas .presentation-frame { stroke-width: calc(2px / var(--world-k, 1)); stroke-dasharray: calc(10px / var(--world-k, 1)) calc(7px / var(--world-k, 1)); }
 /* Minden SVG levág a saját (ráhagyásos) dobozán túl (editor.js NodeBox, layerBox): a túllógó elemeket a Chrome külön
    kompozitor-rétegekbe tenné. */
+/* A kirajzolt, de a képernyőn kívül eső doboz animációja szünetel (editor.js pauseOffscreen). */
+.world-svg.node-layer[data-offscreen] * { animation-play-state: paused; }
 /* A képernyőtől távoli dobozokat a szerkesztő kihagyja a rajzolásból (editor.js cullNodes: content-visibility: hidden a
    dobozon), hogy a festés és az újrarétegezés a látható környezettel legyen arányos, ne a lap méretével. */
 .editor-canvas :is(.node, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-handle) { cursor: pointer; }
@@ -504,6 +506,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .deleted-project > span:first-of-type { flex: 1 0 8rem; min-width: 8rem; overflow-wrap: normal; }
 .deleted-project .deleted-actions { flex: 0 1 auto; margin-left: auto; }
 .deleted-project .deleted-rename { width: 12rem; max-width: 100%; }
+.deleted-project > .error { flex: 1 0 100%; order: 3; margin: 0; }
 @media (min-width: 1280px) {
   .shell.admin-shell { width: min(1480px, calc(100% - 40px)); max-width: none; }
   .admin-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1071,8 +1074,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   border: 1px solid var(--line, #d6dbe3); border-radius: 7px; box-shadow: 0 4px 16px #18233530; font-size: .83rem; line-height: 1.35; pointer-events: none; }
 .peer-popup strong { font-weight: 700; }
 .peer-popup-away { color: #6b7684; font-style: italic; }
+.peer-popup-user { color: #6b7684; }
 :root[data-display="dark"] .peer-popup { background: #1f2630; color: #e6ebf2; border-color: #3a4452; }
-:root[data-display="dark"] .peer-popup-away { color: #a3adba; }
+:root[data-display="dark"] :is(.peer-popup-away, .peer-popup-user) { color: #a3adba; }
 /* A pingelő neve felvillan: a név szövege a saját színében izzik (háromszor felerősödik), az avatar is fénylik. */
 .participant.pinging .participant-name { animation: participant-ping-name var(--ping-duration) ease-out; }
 .participant.pinging .peer-avatar { animation: participant-ping-avatar var(--ping-duration) ease-out; }
@@ -1876,6 +1880,14 @@ svg text { text-rendering: geometricPrecision; }
 .md-github img { max-width: 100%; }
 .md-github .footnotes { font-size: 12px; color: color-mix(in srgb, currentColor 70%, transparent); border-top: 1px solid var(--md-line-color); }
 .paper-notebook .md-github { font-size: 1em; }
+/* GitHub-nézetű doboz (editor.js renderGitHubLabel): a doboz betűmérete az alap. */
+.node-github .md-github { font-size: 1em; }
+/* Füzetlapon a GitHub-nézet a vonalazáshoz igazodik (StaticBoxes.swift githubMarkdownSVG `pitch`): a címsor alatti vonal, a
+   kód belső margója, a táblázat sorai és a beágyazott kód függőleges margója nem tolhatja el a sorokat. */
+.paper-notebook .md-github :is(h1, h2) { padding-bottom: 0; border-bottom: 0; }
+.paper-notebook :is(.md-github, .node-file .md-github) pre { padding: 0 8px; border-radius: 0; }
+.paper-notebook .md-github code { padding-block: 0; }
+.paper-notebook .md-github :is(th, td) { padding: 0 13px; line-height: calc(var(--pitch) - 1px); }
 /* A .md fájldoboz formázott nézete a doboz beállított betűméretével (.node-note font-size; StaticBoxes.swift
    githubMarkdownSVG `base`), mint szerkesztéskor (.md-styled). */
 .node-note > .md-github { font-size: 1em; }
@@ -1994,8 +2006,18 @@ svg text { text-rendering: geometricPrecision; }
    scale()-lel; itt skálázatlanul rendeződik. Szerkesztéskor a sorszámok és az oszlopbetűk 4 px-re a táblázattól. */
 .table-fit-body { box-sizing: border-box; width: max-content; font-family: system-ui, sans-serif; line-height: 1.4; pointer-events: auto; }
 .table-fit-body:not(.table-editing) .table-fit-note { overflow: clip; }
-.table-fit-note .tn-table-editor { --tn-out-left: 40px; --tn-out-top: 56px; }
-.table-fit-note .tn-table-editor > .tn-grid { grid-template: 24px 4px minmax(0, 1fr) / 36px 4px minmax(0, 1fr); }
+/* A fejlécsávok és a képletsor nem kicsinyednek a táblázattal: a `--tn-inv` (editor.js renderTableFit: 1 / illesztési
+   arány) visszanagyítja őket, így a képernyőn akkorák, mint a skálázatlan táblázat szerkesztésekor (a doboz margóján túl
+   is nyúlhatnak). Az oszlopfejlécek szélessége és a sorfejlécek magassága a táblázaté marad. */
+.table-fit-note .tn-table-editor { --tn-out-left: calc(40px * var(--tn-inv, 1)); --tn-out-top: calc(56px * var(--tn-inv, 1)); }
+.table-fit-note .tn-table-editor > .tn-grid { grid-template: calc(24px * var(--tn-inv, 1)) calc(4px * var(--tn-inv, 1)) minmax(0, 1fr) / calc(36px * var(--tn-inv, 1)) calc(4px * var(--tn-inv, 1)) minmax(0, 1fr); }
+.table-fit-note .tn-grid > .tn-corner { width: calc(36px * var(--tn-inv, 1)); height: calc(24px * var(--tn-inv, 1)); }
+.table-fit-note .tn-col-inner { height: calc(22px * var(--tn-inv, 1)); }
+.table-fit-note .tn-table.tn-editing :is(.tn-colhead th, .tn-rowhead) { font-size: calc(11px * var(--tn-inv, 1)); }
+.table-fit-note .tn-formula-bar { gap: calc(4px * var(--tn-inv, 1)); padding: calc(3px * var(--tn-inv, 1)) calc(4px * var(--tn-inv, 1)); border-bottom-width: calc(1px * var(--tn-inv, 1)); }
+.table-fit-note :is(.tn-name, .tn-formula) { padding: calc(2px * var(--tn-inv, 1)) calc(5px * var(--tn-inv, 1)); border-width: calc(1px * var(--tn-inv, 1)); border-radius: calc(4px * var(--tn-inv, 1)); font-size: calc(12px * var(--tn-inv, 1)); }
+.table-fit-note .tn-name { min-width: calc(46px * var(--tn-inv, 1)); }
+.table-fit-note :is(.tn-fx, .tn-problem) { font-size: calc(12px * var(--tn-inv, 1)); }
 .table-fit-note .tn-table-scroll { padding: 0; overflow: clip; }
 .table-fit-note .tn-sb { display: none; }
 .table-fit-note .tn-colstrip { padding-left: 0; }
@@ -2222,7 +2244,7 @@ svg text { text-rendering: geometricPrecision; }
 .file-actions > summary::-webkit-details-marker { display: none; }
 .file-actions-panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 6px; padding: 10px; min-width: 340px; }
 .file-actions-panel form { display: flex; gap: 6px; align-items: center; margin: 0; }
-.file-actions-panel input[type=text] { flex: 1; min-width: 0; }
+.file-actions-panel :is(input[type=text], select) { flex: 1; min-width: 0; }
 .file-upload { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 .8rem; }
 .file-upload input[type=file] { width: auto; flex: 0 1 auto; max-width: 100%; min-width: 0; font-size: .85rem; padding: 4px 6px; }
 /* Lap áthelyezése áthúzással (sitemap.js, sheet-move.js): a célmappa kiemelése, az üzenet Visszavonással, a mappaválasztó. */

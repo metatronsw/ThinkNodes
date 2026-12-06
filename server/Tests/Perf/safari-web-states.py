@@ -37,7 +37,7 @@ MAIN = "w-reszponziv"
 def main():
     s = Safari()
     try:
-        s.open(editor_url(BASE, "web-live/web-live"), json.dumps({"webProbe": True}))
+        s.open(editor_url(BASE, "test/web-live/web-live"), json.dumps({"webProbe": True}))
         shot = lambda name: open(os.path.join(SHOTS, name + ".png"), "wb").write(base64.b64decode(s.call("GET", "/screenshot")))
         state = lambda: s.js(STATE)
         scroll = lambda id: (s.js("return __webProbe.scroll(arguments[0])", id) or {}).get("scroll", [0, 0])[1]
@@ -98,7 +98,7 @@ def main():
         check("képkészítés a felfüggesztett ablakról", bool(capture) and not capture.get("error"), capture and capture.get("error"))
         print("== 4. Távoli dobozmozgatás (Chrome-résztvevő húz)", flush=True)
         node = os.path.expanduser("~/X-Code/RunTime/NodeJS/current/bin/node")
-        mover = subprocess.Popen([node, os.path.join(HERE, "remote-drag.mjs"), "web-live/web-live", "folotte", "5000", "2"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        mover = subprocess.Popen([node, os.path.join(HERE, "remote-drag.mjs"), "test/web-live/web-live", "folotte", "5000", "2"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         time.sleep(7)
         samples = s.wait("""
           return new Promise(done => { const out = [], from = performance.now(); const layer = document.querySelector('svg.node-layer[data-node="folotte"]') ?? document.querySelector('[data-node="folotte"]');

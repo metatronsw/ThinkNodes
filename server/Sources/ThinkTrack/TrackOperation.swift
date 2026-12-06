@@ -283,7 +283,10 @@ struct Operation {
             if group.name != previous || index == nil, state.groups.contains(where: { $0.name == group.name }) {
                 throw TrackError.invalid("Ilyen nevű csoport már van.")
             }
-            if let index { state.groups[index] = TrackGroup(name: group.name, members: names) }
+            if let index {
+                state.groups[index] = TrackGroup(name: group.name, members: names)
+                if let previous, previous != group.name { try renameGroupInTickets(from: previous, to: group.name) }
+            }
             else {
                 guard state.groups.count < TrackLimits.groups else { throw TrackError.tooLarge("Túl sok csoport.") }
                 state.groups.append(TrackGroup(name: group.name, members: names))
@@ -294,6 +297,23 @@ struct Operation {
         try state.writeGroups()
         state.indexDirty = true
         return (nil, false, true)
+    }
+
+    /// Csoport átnevezése a ticketekben is (döntés: 2026-12-06): a címzettek, a felelős és a szöveg / hozzászólások
+    /// `@régi` említései az új nevet kapják. A ticket változásnaplója és ideje nem változik (nem a ticket módosítása).
+    private func renameGroupInTickets(from previous: String, to name: String) throws {
+        state.known = members.union(state.groups.map(\.name))
+        for id in Array(state.summaries.keys) {
+            var ticket = try state.readTicket(id)
+            let before = ticket
+            ticket.recipients = ticket.recipients.map { $0 == previous ? name : $0 }
+            if ticket.assignee == previous { ticket.assignee = name }
+            ticket.text = TrackText.renamingMention(ticket.text, from: previous, to: name)
+            for index in ticket.comments.indices {
+                ticket.comments[index].text = TrackText.renamingMention(ticket.comments[index].text, from: previous, to: name)
+            }
+            if ticket != before { try state.writeTicket(ticket) }
+        }
     }
 
     // MARK: Segédek

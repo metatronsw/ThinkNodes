@@ -4,7 +4,7 @@ szerkesztő hídja fut (beágyazott szkript, saját .js fájl, eseménykezelő, 
 szkriptjei futnak, a mappán kívüli (`../`) szkript akkor sem. A jelölőket a híd képe (capture) mutatja, nem a WebDriver JS-e.
 
 Előfeltétel: tesztmódú szerver a 8888-on (thinknodes-debug-test), `web-live` próbaprojekt, Safariban engedélyezett távoli
-automatizálás. A próbaoldalt (projects/web-live/js-proba.web) minden futás egyedi tartalommal újraírja.
+automatizálás. A próbaoldalt (projects/test/web-live/js-proba.web) minden futás egyedi tartalommal újraírja.
     python3 -u Tests/Perf/safari-web-scripts.py
 """
 import json, os, sys, time
@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from perf import Safari, editor_url  # noqa: E402
 
-project = os.path.normpath(os.path.join(HERE, "../../../projects/web-live"))
+project = os.path.normpath(os.path.join(HERE, "../../../projects/test/web-live"))
 page = os.path.join(project, "js-proba.web")
 os.makedirs(page, exist_ok=True)
 nonce = str(int(time.time() * 1000))
@@ -36,7 +36,7 @@ with open(os.path.join(project, "js-kint.js"), "w") as f:
 SCRIPT = open(os.path.join(HERE, "web-scripts.js")).read()
 s = Safari()
 try:
-    s.open(editor_url("http://localhost:8888", "web-live/web-live"))
+    s.open(editor_url("http://localhost:8888", "test/web-live/web-live"))
     time.sleep(2.5)
     body = SCRIPT.split("\n", 4)[4].strip().rstrip(";")
     result = s.call("POST", "/execute/async", {"script": "const done = arguments[arguments.length - 1]; (" + body + ").then(done, error => done({error: String(error)}));", "args": []}) or {}

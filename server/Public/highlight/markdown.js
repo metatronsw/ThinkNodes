@@ -3,7 +3,7 @@ import {jsonLanguage} from "./json.js";
 import {cssLanguage} from "./css.js";
 import {javaScriptLanguage} from "./javascript.js";
 import {swiftLanguage} from "./swift.js";
-import {htmlLanguage} from "./html.js";
+import {htmlLanguage, xmlLanguage} from "./html.js?v=2";
 
 // Markdown (MarkdownLanguage.swift): a szerkesztő forrásnézete. Soronként
 // olvas, nem teljes CommonMark-elemzés: a tévedés legfeljebb rossz szín. A jelek ASCII-k, a döntések csak ASCII
@@ -28,7 +28,7 @@ const trailing = new Set([".", ",", ":", ";", "!", "?", "*", "_", "~", "'", '"']
 /// Kódblokk nyelve az információs szó szerint (kisbetűsen).
 const fenceLanguages = new Map([
   ["json", jsonLanguage], ["css", cssLanguage], ["js", javaScriptLanguage], ["javascript", javaScriptLanguage], ["mjs", javaScriptLanguage],
-  ["swift", swiftLanguage], ["html", htmlLanguage],
+  ["swift", swiftLanguage], ["html", htmlLanguage], ["xml", xmlLanguage], ["svg", xmlLanguage],
 ]);
 
 /// `kind` szakasz a [from, to) részen (az olvasó ott áll meg).

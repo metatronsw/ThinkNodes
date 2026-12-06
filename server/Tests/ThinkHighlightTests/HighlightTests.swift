@@ -12,7 +12,7 @@ private func marks(_ source: String, _ ext: String) -> [String] {
 
 @Test func highlightKnowsItsLanguages() {
     #expect(CodeHighlight.supports("json") && CodeHighlight.supports("CSS"))
-    for ext in ["js", "mjs", "cjs", "swift", "html", "htm", "md", "markdown"] { #expect(CodeHighlight.supports(ext)) }
+    for ext in ["js", "mjs", "cjs", "swift", "html", "htm", "xml", "svg", "plist", "md", "markdown"] { #expect(CodeHighlight.supports(ext)) }
     #expect(!CodeHighlight.supports("py") && !CodeHighlight.supports(""))
     #expect(CodeHighlight.html("a = 1", ext: "py") == nil)
 }

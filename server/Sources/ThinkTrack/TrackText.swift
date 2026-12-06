@@ -105,6 +105,27 @@ public enum TrackText {
 
     static func isTagCharacter(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "_" || c == "-" }
 
+    /// A `@from` említések cseréje `@to`-ra (csoport átnevezése): csak a `parse` szerinti önálló említés (szóhatáron
+    /// kezdődik, utána nem folytatódik névkarakterrel); kódrészletben (`maskedCode`) nem.
+    public static func renamingMention(_ text: String, from: String, to: String) -> String {
+        guard text.contains("@" + from) else { return text }
+        let chars = Array(text), masked = Array(maskedCode(text)), needle = Array("@" + from)
+        guard masked.count == chars.count else { return text }
+        var result = "", i = 0
+        while i < chars.count {
+            let previous: Character? = i > 0 ? masked[i - 1] : nil
+            let starts = masked[i] == "@" && (previous.map { !($0.isLetter || $0.isNumber || "_-./@:&#".contains($0)) } ?? true)
+            if starts, i + needle.count <= chars.count, Array(chars[i..<(i + needle.count)]) == needle {
+                let after = i + needle.count
+                let continues = after < chars.count && chars[after].unicodeScalars.count == 1 && isNameScalar(chars[after].unicodeScalars.first!)
+                    && !(chars[after] == "-" && !(after + 1 < chars.count && chars[after + 1].unicodeScalars.count == 1 && isNameScalar(chars[after + 1].unicodeScalars.first!)))
+                if !continues { result += "@" + to; i = after; continue }
+            }
+            result.append(chars[i]); i += 1
+        }
+        return result
+    }
+
     static func isNameScalar(_ s: Unicode.Scalar) -> Bool {
         (s.value >= 97 && s.value <= 122) || (s.value >= 65 && s.value <= 90) || (s.value >= 48 && s.value <= 57) || s == "-"
     }

@@ -965,6 +965,16 @@ await step("Vonalvégek és csomópontok", async () => {
   await press("Visszavonás"); await save();
   assert.ok(model(junction.id));
   assert.ok(junctionWires.every(id => edge(id).target.node === junction.id));
+  // Tartalmas konténerre (az „inner”-ben ott a „child”) ejtve viszont a csomópont a konténer tartalma lesz, a vonalai
+  // rajta maradnak (az „inner” a gyereke mellett, üres részén kapja).
+  assert.equal(model("child").parent, "inner");
+  await drag(graphic(junction.id), 400, 230, 110, 80); await save();
+  assert.equal(model(junction.id)?.parent, "inner", "a junction dropped on a container with content becomes its content");
+  assert.ok(junctionWires.every(id => edge(id).target.node === junction.id));
+  await press("Visszavonás"); await save();
+  assert.equal(model(junction.id).parent, undefined);
+  assert.deepEqual(model(junction.id).position, junction.position);
+  toggle("Escape", true); await tick();   // a húzott csomópont kijelölve maradt: a csoportos próba üres kijelölésből indul
   shiftClick(junction.id); await tick();
   const batchJunctionHit = {closest: selector => selector.includes("[data-node]") ? {dataset: {node: junction.id}} : null};
   canvas().props.onPointerdownCapture(event(canvas(), 400, 230, {target: batchJunctionHit}));
