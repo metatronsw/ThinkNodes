@@ -1,0 +1,50 @@
+# Nagy csoport és konténer húzása (terv, 2026-12-06)
+
+## Helyzet (mérések)
+
+| Eset | Eredmény |
+|---|---|
+| `p300`, 23 kijelölt doboz, Safari | 39 fps; a vonalak újrarajzolása 173 ms (2898 `edge` frissítés) |
+| `p1000-glass`, doboz és csoport, Safari | 36 fps, 180–190 ms-os csúcsok |
+| 150+ doboz és 200+ vonal, olcsó téma, Safari | 14 fps |
+| 150 dobozos konténer, `test/kontener/alap`, Safari | 44,7 fps; indulás 33 ms, elengedés 104 ms |
+| ugyanez Liquid Glass (`uveg`), Safari | 26,3 fps; indulás 67 ms, elengedés 154 ms |
+| ugyanez Chrome-ban, drága téma | indulás ~0,27 s, elengedés ~0,4 s egyszeri akadás |
+
+Drága témában a mozgó csoport egy húzási rétegbe kerül (`editor.js` `liftShift`, „húzási réteg”): képkockánként csak a réteg eltolása változik. Olcsó témában minden kijelölt doboz és vonal képkockánként újrarajzolódik, a végpontfogantyúkkal együtt.
+
+## Cél
+
+- A csoport húzása minden témában 60 fps Chrome-ban, 50+ fps Safariban.
+- Az indulás és az elengedés 50 ms alatt marad.
+- A „Húzás indulása: legfontosabb” elv nem sérülhet: `chrome-dragdelay.mjs` minden lépés után.
+
+## 1. Közös transzformáció minden témában
+
+- A mozgó dobozok (és a csak mozgó dobozok közti belső vonalak) egy `<g transform>` csoportba kerülnek a húzás idejére, olcsó témában is. Ugyanaz a húzási réteg, mint a drága témáknál, csak a szűrők kikapcsolása nélkül.
+- A mozgó és álló dobozok közti vonalak (határvonalak) képkockánként újraszámolódnak, de csak azok: a 2898 frissítésből a határvonalakéi maradnak.
+- A végpontfogantyúk és a kijelölési keretek is a csoportban mozognak, nem rajzolódnak újra.
+
+## 2. Indulás: a réteg előkészítése a lenyomáskor
+
+- Ma a csoport a mozgás első képkockájában kerül a rétegbe, ez az indulási akadás.
+- Javaslat: a lenyomáskor (`pointerdown`, a mozgás előtt) a csoport már átkerül, a küszöb (pár képpont) alatt még nem mozdul. Ha nem lesz húzás (kattintás), visszakerül.
+- Kockázat: minden kattintás áthelyez. Csak akkor, ha a kijelölés legalább N dobozos (pl. 20), vagy konténert fogtak meg.
+
+## 3. Elengedés: a végleges helyek egy lépésben
+
+- Az elengedéskor a modell (a dobozok `position`-je) egyszerre frissül, és a réteg feloldódik. Ma ez egy hosszú feladat: újratördelés, konténer-akadályok, mentés.
+- Megoldás:
+  - a réteg feloldása a következő képkockában, a mentés utána (`requestIdleCallback`, legfeljebb 70 ms késéssel – ma is 70 ms a mentés);
+  - a konténer körbefuttatott szövege a régi akadálylistával marad egy képkockáig.
+
+## 4. Konténer tartalmának húzása
+
+- A konténer a tartalmával együtt egy csoport (már így van drága témában).
+- Liquid Glass: a mozgó konténer üvegpaneljeinek elmosása (`backdrop-filter`) húzás közben kikapcsol. Ma is kikapcsol a „mozgás közben” jelzővel; ellenőrizni, hogy a konténer gyerekein is.
+
+## Mérés
+
+- `perf.py` (Safari) `p300` csoport, `test/kontener/alap` és `uveg` konténer (`container_move`, 2026-12-06 óta működik), `p1000-glass`.
+- `chrome-drag.mjs`, `chrome-dragdelay.mjs` (Chrome).
+- Előtte-utána táblázat a PERF.md-be; mérés előtt szólni (hiteles mérés).

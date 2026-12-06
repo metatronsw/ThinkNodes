@@ -62,9 +62,14 @@ struct GoogleSignIn: Sendable {
 
     /// Az ID token ellenőrzése; az eredmény a Google által igazolt e-mail-cím.
     func verifiedEmail(idToken: String, nonce: String, now: Date = Date()) throws -> String {
+        try verifiedIdentity(idToken: idToken, nonce: nonce, now: now).email
+    }
+
+    /// Az ID token ellenőrzése: a Google által igazolt e-mail-cím és a Google-fiók állandó azonosítója (`sub`).
+    func verifiedIdentity(idToken: String, nonce: String, now: Date = Date()) throws -> (email: String, subject: String?) {
         struct Claims: Decodable {
-            var iss: String, aud: String, exp: Double, nonce: String?, email: String?, verified: Bool
-            enum CodingKeys: String, CodingKey { case iss, aud, exp, nonce, email, verified = "email_verified" }
+            var iss: String, aud: String, exp: Double, nonce: String?, email: String?, verified: Bool, sub: String?
+            enum CodingKeys: String, CodingKey { case iss, aud, exp, nonce, email, verified = "email_verified", sub }
             init(from decoder: any Decoder) throws {
                 let values = try decoder.container(keyedBy: CodingKeys.self)
                 iss = try values.decode(String.self, forKey: .iss)
@@ -72,6 +77,7 @@ struct GoogleSignIn: Sendable {
                 exp = try values.decode(Double.self, forKey: .exp)
                 nonce = try values.decodeIfPresent(String.self, forKey: .nonce)
                 email = try values.decodeIfPresent(String.self, forKey: .email)
+                sub = try values.decodeIfPresent(String.self, forKey: .sub)
                 verified = (try? values.decode(Bool.self, forKey: .verified))
                     ?? ((try? values.decode(String.self, forKey: .verified)) == "true")
             }
@@ -90,7 +96,7 @@ struct GoogleSignIn: Sendable {
         guard claims.verified, let email = claims.email, !email.isEmpty else {
             throw Abort(.badGateway, reason: "Google ID token: no verified e-mail")
         }
-        return email.lowercased()
+        return (email.lowercased(), claims.sub.flatMap { $0.isEmpty || $0.count > 255 ? nil : $0 })
     }
 
     private static func exchangeAtGoogle(_ req: Request, _ form: [String: String]) async throws -> String {

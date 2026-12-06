@@ -53,8 +53,10 @@ export async function launch({width = 1600, height = 1000} = {}) {
     return m.result?.result?.value;
   };
   await send("Page.enable");
-  // `TN_CSP=1`: a CSP érvényben marad – élő .web ablakot mérő futáshoz kell (kikapcsolt CSP-vel az élő ablak hibára fut).
-  await send("Page.setBypassCSP", {enabled: !process.env.TN_CSP});
+  // A CSP alapból érvényben marad (a .web kép és az élő ablak így ugyanúgy töltődik, mint a valódi böngészőben; kikapcsolt
+  // CSP-vel az élő ablak hibára fut, a kép külső betűi eltérhetnek). A szerkesztő saját CSP-je csak `frame-ancestors`, a
+  // próbák szkriptjeit nem korlátozza. `TN_NOCSP=1`: a CSP kikapcsolva (régi viselkedés).
+  await send("Page.setBypassCSP", {enabled: !!process.env.TN_NOCSP});
   // A példány folyamatai: a gyökér és minden leszármazottja; típus a parancssor --type= kapcsolójából.
   const tree = () => {
     const rows = execFileSync("ps", ["-axo", "pid=,ppid=,rss=,time=,command="], {encoding: "utf8", maxBuffer: 1 << 25}).split("\n")

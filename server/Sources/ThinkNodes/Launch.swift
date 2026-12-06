@@ -24,6 +24,9 @@ struct LaunchOptions {
     /// `--secure-cookies`: a sütik `Secure` jelzővel mennek akkor is, ha a szerver HTTP-n fut (HTTPS-t lezáró
     /// fordított proxy mögött; CODEX 3. pont).
     var secureCookies = false
+    /// `--trust-proxy`: a helyi gépről vagy magánhálózatról jövő kérésnél a kliens címe az `X-Forwarded-For` fejléc utolsó
+    /// tagja (a fordított proxy írja), nem a kapcsolaté – a jelszópróba-korlát és a letöltési keretek így kliensenként számolnak.
+    var trustProxy = false
     var project = "../projects"
     var tlsDirectory = ".thinknodes-tls"
     var tlsCertificate: String?
@@ -53,6 +56,8 @@ struct LaunchOptions {
           --test              Test mode: every connecting browser gets admin rights. Never in production.
                               Listens on 127.0.0.1 only, unless --host is given.
           --secure-cookies    Mark cookies Secure even with --http (behind a reverse proxy that terminates HTTPS).
+          --trust-proxy       Behind a reverse proxy: for requests from loopback or private addresses, the client
+                              address is the last entry of X-Forwarded-For (password attempt limits per client).
           --project:DIR       Project data directory (default ../projects, relative to the server folder).
           --tls-dir:DIR       Folder of the generated LAN certificate (default .thinknodes-tls).
                               The CA in DIR/ca.crt must be trusted on client devices.
@@ -109,6 +114,7 @@ struct LaunchOptions {
             case "--http": try flag(); options.http = true
             case "--test": try flag(); options.test = true
             case "--secure-cookies": try flag(); options.secureCookies = true
+            case "--trust-proxy": try flag(); options.trustProxy = true
             case "--port": options.port = try number(1...65_535)
             case "--rate": options.rate = try number(1...999_999_999)
             case "--host": options.host = try required()

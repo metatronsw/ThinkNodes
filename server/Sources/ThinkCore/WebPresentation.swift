@@ -8,7 +8,7 @@ import Glibc
 
 /// A szerkesztő hídjának (Public/web-bridge.js) változata a beillesztett címben: a böngésző a régit nem használja
 /// tovább (a fájl gyorsítótárazható). A híd minden változásakor léptetni kell.
-public let webBridgeVersion = 6
+public let webBridgeVersion = 7
 
 /// A .web oldalba injektált `<base>` alatti címek: `{scope}_tn-assets/{lease vagy public}/{a projekten belüli útvonal}`.
 /// Az útvonal a lemezt tükrözi (`mappa/név.web/...`), így a böngésző által feloldott `../` hivatkozás

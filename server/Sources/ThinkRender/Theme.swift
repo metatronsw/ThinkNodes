@@ -408,9 +408,25 @@ extension Worksheet {
                 if kind == "sticky" { sheet.nodes[i].fill = stickyColor(node.fill == "@2" ? day("@6", 6) : day(node.fill, 2)) }
                 sheet.nodes[i].paperInk = node.textColor == "@1" ? theme.graphics?.paper?.ink ?? "#25314d" : day(node.textColor, 1)
             }
-            sheet.nodes[i].labelInk = labelInk(sheet.nodes[i], background: sheet.background ?? resolve(nil, 0), graphics: theme.graphics, candidates: inks)
             sheet.nodes[i].canvasInk = canvasInk(background: sheet.background ?? resolve(nil, 0), candidates: inks)
         }
+        // Olvasható szöveg a dobozon (labelInk): a konténerbe tett doboz alatt a konténer látott színe számít (editor.js
+        // surfaceUnder), ezért a színek feloldása után, külön menetben.
+        let canvasColor = sheet.background ?? resolve(nil, 0)
+        let indexByID = Dictionary(sheet.nodes.indices.map { (sheet.nodes[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+        var surfaces: [String: String] = [:]
+        func under(_ node: Idea, _ depth: Int) -> String {
+            guard depth < 32, let parent = node.parent, parent != node.id, let index = indexByID[parent] else { return canvasColor }
+            return surface(sheet.nodes[index], depth + 1)
+        }
+        func surface(_ node: Idea, _ depth: Int) -> String {
+            if let known = surfaces[node.id] { return known }
+            let value = visibleBoxSurface(node, background: canvasColor, under: under(node, depth), graphics: theme.graphics)
+            surfaces[node.id] = value
+            return value
+        }
+        let readable = sheet.nodes.map { labelInk($0, background: canvasColor, under: under($0, 0), graphics: theme.graphics, candidates: inks) }
+        for i in sheet.nodes.indices { sheet.nodes[i].labelInk = readable[i] }
         for i in sheet.edges.indices {
             sheet.edges[i].color = resolve(edges[i].color, 3)
             if edges[i].type == .straight { sheet.edges[i].type = theme.graphics?.line ?? .straight }

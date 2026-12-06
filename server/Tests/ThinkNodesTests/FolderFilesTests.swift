@@ -135,6 +135,31 @@ import VaporTesting
     }
 }
 
+/// A mappa fájljait a főlap saját zárolása mellett is kezelheti a projekt szerkesztője (a lapot nem); a projekt
+/// zárolásánál már nem.
+@Test func lockedMainSheetKeepsFolderFilesEditable() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-lockedfiles-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    try store.setUser(name: "admin", role: .admin, passwordHash: "x")
+    try store.setUser(name: "owner", role: .editor, passwordHash: "x")
+    try store.setUser(name: "tag", role: .editor, passwordHash: "x")
+    let owner = try #require(try store.user(named: "owner")), member = try #require(try store.user(named: "tag"))
+    let project = try WorksheetPath(["proj"]), folder = try WorksheetPath(["proj", "al"])
+    _ = try store.open(project, user: owner)
+    _ = try store.open(folder, user: owner)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "grant", value: "tag"), user: owner, unlocks: [])
+    try Data("jegyzet".utf8).write(to: root.appendingPathComponent("proj/al/jegyzet.txt"))
+    _ = try store.manage(folder, operation: DocumentAction(scope: "sheet", action: "freeze", value: nil), user: owner, unlocks: [])
+    #expect(!(try store.access(folder, sheet: Worksheet(title: ""), user: member).editable))
+    #expect(try store.access(folder, sheet: Worksheet(title: ""), user: member).filesEditable)
+    try store.renameFolderFile(folder, from: "jegyzet.txt", to: "uj.txt", user: member, unlocks: [])
+    #expect(throws: Abort.self) { try store.placingFolderFiles(folder, user: member, unlocks: []) }
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "freeze", value: nil), user: owner, unlocks: [])
+    #expect(!(try store.access(folder, sheet: Worksheet(title: ""), user: member).filesEditable))
+    #expect(throws: Abort.self) { try store.renameFolderFile(folder, from: "uj.txt", to: "masik.txt", user: member, unlocks: []) }
+}
+
 @Test func folderListingManagesFilesAndFolders() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-manage-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
@@ -344,6 +369,13 @@ import VaporTesting
     policy["mediaFiles"] = ["regi.bin": "nagy.bin"]
     try JSONSerialization.data(withJSONObject: policy).write(to: settings)
     #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "regi.bin", user: owner, unlocks: []) }
+    // Indításkor a félbemaradt feltöltések ideiglenes fájljai törlődnek (almappában is); más rejtett fájl marad.
+    let stale = try store.beginFolderUpload(project, named: "felbe.bin", user: owner, unlocks: [])
+    try FileManager.default.createDirectory(at: folder.appendingPathComponent("al"), withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: folder.appendingPathComponent("al/.upload-regi"))
+    #expect(store.removeStaleFolderUploads() == 3)
+    #expect(!FileManager.default.fileExists(atPath: stale.path) && !FileManager.default.fileExists(atPath: folder.appendingPathComponent("al/.upload-regi").path))
+    #expect(FileManager.default.fileExists(atPath: settings.path))
 }
 
 /// Állandó lapcím: a mappa címe a főlapra irányít; a mentés csak a lap kifejezett címére megy, így
@@ -672,4 +704,38 @@ import VaporTesting
         #expect(try store.childSheetCount(project, user: user) == listed)
     }
     #expect(try store.childSheetCount(project, user: admin) == 3)
+}
+
+// A „nincs lapon” jelölés (`linkedFiles`) nagy projekten: 20 almappa × 20 lap, laponként 3 fájldoboz. Az eredmény a fájl
+// mappája és neve; az ismételt hívás ideje kiírva (PERF.md: 2026-12-06, debug build 337 → 158 ms).
+@Test func linkedFilesLargeProject() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-linked-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(UUID().uuidString, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    _ = try store.open(try WorksheetPath(["nagy"]), user: admin)
+    for folder in 0..<20 {
+        let directory = root.appendingPathComponent("nagy/al\(folder)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for sheet in 0..<20 {
+            let nodes = (0..<3).map { index in
+                #"{"id":"f\#(index)","type":"document","file":{"asset":"fajl\#((sheet + index) % 10).txt","filename":"fajl.txt"},"pos":{"x":\#(index * 300),"y":0},"w":260,"h":120,"text":""}"#
+            }
+            let json = #"{"schemaVersion":3,"revision":1,"title":"Lap \#(sheet)","edges":[],"nodes":[\#(nodes.joined(separator: ","))]}"#
+            try Data(json.utf8).write(to: directory.appendingPathComponent("lap\(sheet).thnode"))
+        }
+    }
+    let first = Date()
+    let linked = store.linkedFiles(project: "nagy")
+    let cold = Date().timeIntervalSince(first)
+    #expect(linked.count == 200)
+    #expect(linked.contains("nagy/al3/fajl7.txt"))
+    var warm = Double.infinity
+    for _ in 0..<5 {
+        let start = Date()
+        #expect(store.linkedFiles(project: "nagy") == linked)
+        warm = min(warm, Date().timeIntervalSince(start))
+    }
+    print("linkedFiles: első \(Int(cold * 1000)) ms, ismételt \(Int(warm * 1000)) ms")
 }

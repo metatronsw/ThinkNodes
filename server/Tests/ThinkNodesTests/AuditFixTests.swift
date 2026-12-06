@@ -257,6 +257,22 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     #expect(!(try LaunchOptions.parse(["--test"]).exposedTestMode))
     #expect(try LaunchOptions.parse(["--http", "--secure-cookies"]).secureCookies)
     #expect(throws: (any Error).self) { try LaunchOptions.parse(["--secure-cookies:1"]) }
+    #expect(try LaunchOptions.parse(["--trust-proxy"]).trustProxy && !(try LaunchOptions.parse([]).trustProxy))
+}
+
+/// `--trust-proxy`: helyi / magánhálózati kapcsolatnál az `X-Forwarded-For` utolsó tagja a kliens címe; nyilvános címről
+/// jövő kérésnél (vagy a kapcsoló nélkül) a fejléc nem számít.
+@Test func trustedProxyGivesTheClientAddress() throws {
+    #expect(PasswordAttempts.isLocalOrPrivate("127.0.0.1") && PasswordAttempts.isLocalOrPrivate("::1")
+            && PasswordAttempts.isLocalOrPrivate("10.1.2.3") && PasswordAttempts.isLocalOrPrivate("172.20.0.1")
+            && PasswordAttempts.isLocalOrPrivate("192.168.1.9") && PasswordAttempts.isLocalOrPrivate("::ffff:192.168.1.9")
+            && PasswordAttempts.isLocalOrPrivate("fd12::1"))
+    #expect(!PasswordAttempts.isLocalOrPrivate("8.8.8.8") && !PasswordAttempts.isLocalOrPrivate("172.32.0.1")
+            && !PasswordAttempts.isLocalOrPrivate("2001:db8::1"))
+    #expect(PasswordAttempts.clientAddress(remote: "127.0.0.1", forwarded: ["1.1.1.1, 203.0.113.7"], trustProxy: true) == "203.0.113.7")
+    #expect(PasswordAttempts.clientAddress(remote: "127.0.0.1", forwarded: ["203.0.113.7"], trustProxy: false) == "127.0.0.1")
+    #expect(PasswordAttempts.clientAddress(remote: "198.51.100.2", forwarded: ["203.0.113.7"], trustProxy: true) == "198.51.100.2")
+    #expect(PasswordAttempts.clientAddress(remote: "10.0.0.5", forwarded: [], trustProxy: true) == "10.0.0.5")
 }
 
 /// Teljesítmény 5: a chatelőzmény a fájl végéről olvasva ugyanazt adja, mint a teljes beolvasás (hibás sorral is).
@@ -305,6 +321,17 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     try Data("# Jegyzet".utf8).write(to: root.appendingPathComponent("main/bemasolt.md"))
     #expect(try store.load(path, user: admin).nodes.isEmpty)
     #expect(try store.contents(path, user: admin, unlocks: []).map(\.lastPathComponent) == ["bemasolt.md"])
+}
+
+/// Az oldaltérkép (`<mappa>/~`) a mappa mélyebb szintjeinek változására is ébred; más mappa változására nem.
+@Test func sitemapWakesForDeeperFolders() async throws {
+    let pages = PageUpdates()
+    let loop = MultiThreadedEventLoopGroup.singleton.next()
+    let sitemap = pages.subscribe(.viewer("proj/~"))
+    pages.publish(.content, at: try WorksheetPath(["masik", "a", "b"]))
+    #expect(try await pages.wait(sitemap, on: loop, timeout: 0) == sitemap.version)
+    pages.publish(.content, at: try WorksheetPath(["proj", "a", "b", "c"]))
+    #expect(try await pages.wait(sitemap, on: loop, timeout: 0) != sitemap.version)
 }
 
 /// Leálláskor a várakozó hosszú lekérdezések azonnal válaszolnak (különben a szerver leállása kivárja a 10 mp-es
@@ -364,4 +391,31 @@ private func temporaryStore(_ label: String) throws -> (WorksheetStore, URL) {
     } catch let error as Abort {
         #expect(error.status == .forbidden && error.reason.contains("Nem vagy ennek a projektnek a szerkesztője"))
     }
+}
+
+/// Postafiók: nyilvános projekt új Log-bejegyzésénél a nem tag olvasó meglévő postafiókja is frissül (nem csak a saját
+/// következő olvasásakor).
+@Test func publicReaderInboxFollowsTheLog() throws {
+    let (store, root) = try temporaryStore("public-inbox")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    try store.setUser(name: "olvaso", role: .editor, passwordHash: "unused")
+    let admin = try #require(try store.user(named: "admin"))
+    let project = try WorksheetPath(["nyilvanos"])
+    _ = try store.open(project, user: admin)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+    let live = TrackLive(store: store)
+    // Az olvasónak már van postafiókja (a főoldal egyszer felépítette, még üresen).
+    live.inbox.replace("olvaso", [:])
+    let access = try store.trackAccess("nyilvanos", user: admin)
+    _ = try live.track.perform(access.project, TrackRequest(action: "create", title: "Hír", text: "", kind: .note, recipients: []),
+                               rights: access.rights, members: access.members)
+    #expect(live.inbox.entries("olvaso")?["nyilvanos"]?.unseen == 1)
+    // Nem nyilvános projektnél a nem tag nem kap számlálót.
+    let closed = try WorksheetPath(["zart"])
+    _ = try store.open(closed, user: admin)
+    let closedAccess = try store.trackAccess("zart", user: admin)
+    _ = try live.track.perform(closedAccess.project, TrackRequest(action: "create", title: "Belső", text: "", kind: .note, recipients: []),
+                               rights: closedAccess.rights, members: closedAccess.members)
+    #expect(live.inbox.entries("olvaso")?["zart"] == nil)
 }

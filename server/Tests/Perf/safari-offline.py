@@ -2,6 +2,7 @@
 """Kapcsolat nélküli viselkedés valódi Safariban (WebDriver): a lap nyitva, a szerver leáll (kívülről), és mérjük a DOM-
 változásokat és a képkockákat a kapcsolat nélküli idő alatt; közben képernyőképek (villogás). Használat:
   python3 Tests/Perf/safari-offline.py edit|view [LAP] [mp]     (a futás közben állítsd le a szervert)
+  TN_RETURN=1: utána a szerver újraindítását is megvárja, és jelzi, hogy a lap újratöltődött-e.
 """
 import base64, json, os, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,5 +50,16 @@ try:
     print("DOM-változás összesen %d; képkockák %d (leghosszabb %.0f ms)" % (sum(mut.values()), len(frames), max(gaps or [0])), flush=True)
     for k, v in sorted(mut.items(), key=lambda kv: -kv[1])[:12]: print("  %5d  %s" % (v, k))
     for line in seq[:14]: print("     " + line)
+    # A szerver visszatérése (TN_RETURN=1): a lap nem töltődik újra (a mérőjel megmarad), és az élő kapcsolat helyreáll.
+    if os.environ.get("TN_RETURN"):
+        s.js("window.__kept = 'igen'; return 1")
+        print("Most indítsd újra a szervert…", flush=True)
+        for _ in range(240):
+            if up(): break
+            time.sleep(.5)
+        time.sleep(8)
+        kept = s.js("return window.__kept || null")
+        print("Visszatérés: a lap %s; DOM-változás a kiesés óta %d" % ("nem töltődött újra" if kept == "igen" else "ÚJRATÖLTŐDÖTT",
+              sum((s.js("return window.__mut") or {}).values()) if kept else -1), flush=True)
 finally:
     s.close()

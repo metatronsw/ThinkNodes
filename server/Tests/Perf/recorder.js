@@ -161,6 +161,10 @@ window.__perf = (() => {
       }
       return out;
     },
+    // Egy doboz látható szövege (a visszavonás ellenőrzéséhez: a gépelés előtti és a visszavonás utáni összevetése).
+    nodeText(id) { const g = document.querySelector('[data-node="' + CSS.escape(id) + '"]'); return g ? g.textContent.replace(/\s+/g, " ").trim() : null; },
+    // Egy vonal alakja (a találati útja; a végpont áthúzásának visszavonása után az eredetivel kell egyeznie).
+    wireShape(id) { return document.querySelector('[data-edge="' + CSS.escape(id) + '"].wire .wire-hit')?.getAttribute("d") ?? null; },
     // A fókuszban lévő szerkeszthető elem (doboz szövege, szövegfájl): van-e, és mi az.
     editable() {
       const el = document.activeElement;

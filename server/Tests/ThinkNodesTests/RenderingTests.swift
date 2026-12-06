@@ -492,6 +492,28 @@ import VaporTesting
     #expect(source.contains("class=\"node-text md-source\"") && source.contains("<tspan class=\"hl-k\">"))
 }
 
+/// A .md GitHub-nézetének SVG-je: a csak képekből álló bekezdés képe valódi kép (a .md mellől, a mellékletcímen), a
+/// szöveg közti kép és a nem engedett cím (data:, abszolút útvonal, alkönyvtár) az alt szövegével marad.
+@Test func githubMarkdownImagesAreDrawn() throws {
+    let file = "/api/attachment/proj/lap?inline=1&name=leiras.md"
+    #expect(markdownImageAddress("kep.png", beside: file) == "/api/attachment/proj/lap?inline=1&name=" + encodeQuery("kep.png"))
+    #expect(markdownImageAddress("szép%20kép.png", beside: file) == "/api/attachment/proj/lap?inline=1&name=" + encodeQuery("szép kép.png"))
+    #expect(markdownImageAddress("https://example.com/a.png", beside: file) == "https://example.com/a.png")
+    for rejected in ["data:image/png;base64,AA", "/etc/passwd", "kepek/a.png", "../a.png", "javascript:alert(1)", "a.png?x=1"] {
+        #expect(markdownImageAddress(rejected, beside: file) == nil, "\(rejected)")
+    }
+    #expect(markdownImageAddress("a.png", beside: "/common/mappa/leiras.md") == "/common/mappa/a.png")
+    let resolve: (String) -> String? = { markdownImageAddress($0, beside: file) }
+    let alone = githubMarkdownSVG("# Cím\n\n![ábra](kep.png)\n\nVége", left: 0, top: 0, width: 320, ink: "#000000", surface: "#ffffff", imageAddress: resolve)
+    let svg = alone.pieces.map(\.svg).joined()
+    #expect(svg.contains("<image class=\"md-image\" href=\"/api/attachment/proj/lap?inline=1&amp;name=" + encodeQuery("kep.png") + "\""))
+    #expect(!svg.contains(">ábra<"))
+    let inline = githubMarkdownSVG("Szöveg ![ábra](kep.png) közben", left: 0, top: 0, width: 320, ink: "#000000", surface: "#ffffff", imageAddress: resolve)
+    #expect(!inline.pieces.map(\.svg).joined().contains("<image") && inline.pieces.map(\.svg).joined().contains("ábra"))
+    let none = githubMarkdownSVG("![ábra](kep.png)", left: 0, top: 0, width: 320, ink: "#000000", surface: "#ffffff")
+    #expect(!none.pieces.map(\.svg).joined().contains("<image"))
+}
+
 /// GitHub-nézet (.md fájldoboz): GFM-kiterjesztések, a saját kódszínezőnk, nyers HTML nélkül.
 /// A doboz saját szövege GitHub-nézetben (`github`): megmarad mentéskor, a szerver képén a GitHub-nézet SVG-je (táblázat,
 /// sima sortörés új sorként), a dobozra vágva; nélküle a doboz rendes szövegrajza.
@@ -1037,4 +1059,14 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(visibleComment(idea) == rows.joined(separator: "\n"))
     let svg = boardSVG(Worksheet(title: "Megjegyzés", nodes: [idea]), assetBase: "/lap")
     #expect(svg.contains("node-below") && rows.allSatisfy { svg.contains(">" + $0 + "<") })
+}
+
+// GitHub-nézet: a csak képekből álló bekezdés `md-images` jelölést kap (app.css: 16:9-es hely, mint a letöltött SVG-ben);
+// szöveg mellett álló kép nem.
+@Test func githubMarkdownMarksImageParagraphs() {
+    let images = githubMarkdownHTML("![egy](a.png)\n![ketto](b.png)\n\n[![link](c.png)](https://example.com)")
+    #expect(images.components(separatedBy: "<p class=\"md-images\">").count == 3)
+    let mixed = githubMarkdownHTML("Szöveg ![kép](a.png) után")
+    #expect(!mixed.contains("md-images"))
+    #expect(mixed.contains("<img src=\"a.png\""))
 }

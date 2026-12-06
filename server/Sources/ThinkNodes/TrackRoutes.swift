@@ -158,6 +158,9 @@ final class TrackLive: @unchecked Sendable {
     /// További engedett eredetek a WebSockethez (fordított proxy mögött, ha a `Host` eltér a böngészőétől):
     /// `THINKNODES_PUBLIC_ORIGIN`, vesszővel elválasztva, pl. `https://thinknodes.example.org`.
     let allowedOrigins: Set<String>
+    /// Az oldalak frissítéscsatornája (Collaboration.pages): a Log oldala ezen tudja meg, ha új szerverváltozat fut
+    /// (page-updates.js `data-build`), és újratölt.
+    var pages: PageUpdates?
 
     init(store: WorksheetStore) {
         self.store = store
@@ -211,13 +214,34 @@ final class TrackLive: @unchecked Sendable {
         updateInboxes(change)
     }
 
+    /// A projekt jogai változtak (tag meghívása, eltávolítása): a tagok és az adminok postafiókja a projekt mostani
+    /// számlálóival frissül, így az újonnan meghívott tag főoldalán a projekt azonnal megjelenik (nem csak a Log következő
+    /// változásakor). A kikerült tagé a következő lekéréskor tisztul (inboxEntries).
+    func projectAccessChanged(_ project: String) {
+        guard let audience = try? store.trackAudience(project) else { return }
+        updateInboxes(TrackChange(project: audience.project, rev: 0, personal: nil))
+    }
+
     /// A postafiókok frissítése: saját változásnál csak a felhasználóé, egyébként a projekt tagjaié és az adminoké. Csak a
     /// ténylegesen változott tételek mennek ki, és csak a főoldalt figyelő lapoknak.
     private func updateInboxes(_ change: TrackChange) {
         let users = change.personal.map { [$0] } ?? ((try? store.trackAudience(change.project.key))?.users ?? [])
-        guard !users.isEmpty, let counts = try? track.counts(change.project, users: users) else { return }
         var touched: [String: TrackCounts] = [:]
-        for (user, count) in counts where inbox.update(user, project: change.project.key, counts: count) { touched[user] = count }
+        if !users.isEmpty, let counts = try? track.counts(change.project, users: users) {
+            for (user, count) in counts where inbox.update(user, project: change.project.key, counts: count) { touched[user] = count }
+        }
+        // Nyilvános projekt: a nem tag olvasók közül azoké is, akiknek már van postafiókjuk (a saját jogaikkal számolva);
+        // különben csak a saját következő olvasásukkor frissülne.
+        if change.personal == nil, let root = try? WorksheetPath([change.project.key]), store.publiclyReadable(root) {
+            let members = Set(users)
+            for name in inbox.owners() where !members.contains(name) {
+                guard let user = try? store.user(named: name), let access = try? store.trackAccess(change.project.key, user: user),
+                      access.project.directory == change.project.directory,
+                      let count = try? track.counts(access.project, rights: access.rights),
+                      inbox.update(name, project: change.project.key, counts: count) else { continue }
+                touched[name] = count
+            }
+        }
         guard !touched.isEmpty else { return }
         let targets = lock.withLock { subscribers.values.filter { $0.inbox && $0.user.map { touched[$0] != nil } == true } }
         for subscriber in targets {
@@ -279,8 +303,8 @@ final class TrackLive: @unchecked Sendable {
             <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
               <noscript><p>A Log szerkesztéséhez JavaScript szükséges. <a href="\(escaped(address))&amp;lista">A bejegyzések listája (csak olvasható)</a></p></noscript>
             </main>
-            <script type="module" src="/log.js?v=24"></script>
-            """)
+            <script type="module" src="/log.js?v=25"></script>
+            """, updates: pages?.subscribe(.index))
     }
 
     /// A Log szkript nélküli, csak olvasható listája (`/<projekt>/?log&lista`): a lomtárban nem lévő bejegyzések, elöl a

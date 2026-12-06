@@ -482,7 +482,9 @@ import VaporTesting
     let file = try #require(trash.first { $0.original == "oldal.web/kep/jel.png" })
     #expect(file.kind == "file" && trash.contains { $0.original == "oldal.web/kep/ikonok" && $0.kind == "folder" })
     #expect(!trash.contains { $0.kind == "web" })
-    try store.restoreTrash("demo", path: file.path, user: admin, unlocks: [])
+    // A visszaállított elem a .web-en belül van: a .web címe jön vissza (a nyitott szerkesztők `webUpdated` jelzéséhez).
+    let restored = try store.restoreTrash("demo", path: file.path, user: admin, unlocks: [])
+    #expect(restored?.url == "/demo/oldal.web/")
     #expect(read("demo/oldal.web/kep/jel.png") == "logo-2")
 
     // HTTP: az oldaltérkép a .web tartalmát mutatja, az űrlap (szkript nélkül) visszairányít.

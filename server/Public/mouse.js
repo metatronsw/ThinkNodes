@@ -209,5 +209,11 @@ export function sharedMouse(send) {
     pending = {x, y};
     if (!timer) timer = setTimeout(() => { timer = undefined; send(pending); }, 50);
   }
-  return {bind, receive, rescale, paintOn, track, stop() { hide(); listeners?.abort(); receive(null); }};
+  // Canvas-módban a jelenlévők avatarja előre betöltődik (a jelenléti listából), így az első kurzormozdulatnál már kész:
+  // korábban az első megjelenéskor az ikon betöltéséig csak a nyíl látszott.
+  function preload(people) {
+    if (!host) return;
+    for (const person of people ?? []) if (person?.avatar && !person.mine) avatarImage(person.avatar, person.color);
+  }
+  return {bind, receive, rescale, paintOn, track, preload, stop() { hide(); listeners?.abort(); receive(null); }};
 }

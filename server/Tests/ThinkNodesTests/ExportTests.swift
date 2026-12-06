@@ -34,5 +34,11 @@ import VaporTesting
         #expect(!svg.contains(#"src="/"#) && !svg.contains(#"href="/"#))
         #expect(svg.contains("href=\"data:image/png;base64," + png.base64EncodedString() + "\""))
         #expect(svg.contains(#"download="jegyzet.md""#) && svg.contains(#"<symbol id="package""#) && svg.contains(##"href="#package""##))
+        // A képdoboz képe egyszer van benne: a fájlnév letöltési linkje (ugyanaz a fájl) a szerver teljes címére mutat.
+        let hosted = try await get(browser, "/export/svg/" + project.url, headers: ["Cookie": session.cookie, "Host": "pelda.test:8888"]).body.string
+        #expect(hosted.components(separatedBy: png.base64EncodedString()).count == 2)
+        #expect(hosted.contains("href=\"http://pelda.test:8888/") && !hosted.contains(#"src="/"#))
+        // A .md fájldoboz fájlneve egyetlen letöltés: egyszer van benne.
+        #expect(hosted.components(separatedBy: Data("# Jegyzet".utf8).base64EncodedString()).count == 2)
     }
 }

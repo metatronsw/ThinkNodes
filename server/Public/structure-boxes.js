@@ -16,7 +16,7 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {nameLayout, textWidth} from "./geometry.js?v=42";
+import {nameLayout, textWidth} from "./geometry.js?v=43";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;
@@ -245,9 +245,23 @@ export function boxTree(source, format = "json") {
 
 // ---- Párosítás a meglévő dobozokkal -------------------------------------------------------------------------------
 
+// Az objektum-konténer gyermekeinek kulcsa (sorrendben): a doboz neve; név nélkül „mező 1”, „mező 2” …; ismétlődő
+// névnél „név (2)”. A forrás írása (boxesValue) és a párosítás (existingKeys) ugyanígy képezi.
+export function objectKeys(children) {
+  const used = new Set();
+  return children.map(child => {
+    const name = (child.name ?? "").trim();
+    let key = name, n = 1;
+    if (!name) { key = "mező 1"; while (used.has(key)) key = "mező " + ++n; }
+    else while (used.has(key)) key = name + " (" + ++n + ")";
+    used.add(key);
+    return key;
+  });
+}
+
 // A meglévő gyermek kulcsa, a forrás elemeivel azonos módon képezve.
 function existingKeys(children, list, byParent) {
-  if (!list) return children.map(child => "." + (child.name ?? "").trim());
+  if (!list) return objectKeys(children).map(key => "." + key);
   return siblingKeys(children.map(child => {
     if (child.name?.trim()) return "=" + child.name.trim();
     const leaf = child.list == null && !(byParent.get(child.id)?.length);
@@ -647,12 +661,8 @@ export function boxesValue(nodes, rootId, {raw = false} = {}) {
       return raw && typeof value === "number" ? new RawNumber(value, String(node.text ?? "").trim()) : value;
     }
     if (list) return children.map(child => value(child, false));
-    const object = {};
-    for (const child of children) {
-      let key = (child.name ?? "").trim(), n = 1;
-      while (Object.hasOwn(object, key)) key = (child.name ?? "").trim() + " (" + ++n + ")";
-      object[key] = value(child, false);
-    }
+    const object = {}, keys = objectKeys(children);
+    children.forEach((child, index) => { object[keys[index]] = value(child, false); });
     return object;
   }
   return value(root, true);

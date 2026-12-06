@@ -1,6 +1,7 @@
 import {logCounts, watchLogProject} from "./log-badge.js?v=4";
 import {sourceEditor} from "./source-editor.js?v=2";
 import {attachSuggestions} from "./mention-suggest.js";
+import {watchPageUpdates} from "./page-updates.js";
 
 // Log oldal (/<projekt>/?log): hibakövető és üzenőfal. A lista az indexből jön (`/api/track/<p>`),
 // változáskor csak a különbség (`?since=`); a változásról a log-badge.js WebSocketje szól, időzítő nincs.
@@ -908,3 +909,7 @@ watchLogProject(project);
 await loadSprites();
 await refresh();
 await navigate();
+
+// Kíméletes frissítés: új szerverváltozat után a Log oldala újratölt (page-updates.js; mezőbe gépelés közben megvárja,
+// amíg a mezőt elhagyják). A Log tartalmát a saját élő kapcsolata frissíti, ezért a lapváltozásra nincs teendő.
+watchPageUpdates(async () => {});

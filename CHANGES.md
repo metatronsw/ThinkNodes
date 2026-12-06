@@ -1,5 +1,23 @@
 # Változások
 
+## 2026-12-06 – Esti kör: Chat és Log, nagy fájlok, oldaltérkép, szerkesztő
+
+- **Chat oldal:** visszafelé lapozható (1000 üzenetes lapok), a saját (adminnak bármely) üzenet törölhető, és a kijelölt üzenetek a Logba küldhetők (új ticket vagy hozzászólás), mint a szerkesztő csevegőjéből.
+- **Nagy fájl a szerkesztőbe húzva:** 12 MiB fölött (legfeljebb 4 GiB) streamelve kerül a lap mappájába; a kép és a hang médiadoboz lesz, a többi dokumentumdoboz.
+- **Új mappa a vászonról:** a szerkesztő vászonmenüjéből almappa hozható létre, és a mappa fájljai a vászonra tehetők. A mappa fájljait a főlap saját zárolása mellett is kezelheti a szerkesztő; a zárolás felirata „Projekt zárolása” a főlapon, máshol „Lap zárolása”.
+- **Áthelyezett / átnevezett lap:** a nyitott szerkesztő értesítést kap, és az új címre vált.
+- **.web átnevezése:** ha valaki kijelölve tartja a dobozt egy másik lapon, ott a link nem frissül – a szerkesztő és az oldaltérkép megnevezi ezeket a lapokat.
+- **Oldaltérkép és főoldal:** gyorsabb nagy projekten; a főoldal is ritkítva frissül élőben (3 mp csend, legfeljebb 10 mp); az oldaltérkép a mélyebb mappaszintek változására is frissül; a csak olvasó tagok és a vendégek is látják a projekt állapotát; a résztvevők listájában a megjeleníthető név látszik.
+- **Markdown:** a .md GitHub-nézetében a csak képekből álló bekezdés képe mindenhol (szerkesztő, előnézet, letöltött SVG) ugyanakkora, 16:9-es helyen áll; füzetlapon a táblázat és a kép a sorközhöz igazodik; forrásnézetben a ki nem férő szöveg utolsó sora „…” jellel végződik.
+- **Kódszerkesztés:** nagy kódfájlban is gyors a gépelés; Shift+Tab csökkenti a behúzást, több kijelölt sor együtt húzható be / ki; a közös könyvtár kódfájljai is színezve látszanak.
+- **Konténer:** az objektum-konténerbe húzott név nélküli doboz automatikus kulcsot kap („mező 1”); konténeren belül a dobozok olvasható szövegszíne a konténer színéhez igazodik.
+- **YouTube:** a link kezdési ideje (`t=`, `start=`) és lejátszási listája (`list=`) a lejátszónak is átmegy.
+- **Előadás:** az előadó Enter-lenyomása egysoros mezőben a követőknél is elküldi az űrlapot.
+- **Letöltött SVG és előnézet:** kisebb fájl (a kép és a letöltési link csak egyszer ágyazódik be); az előnézetben a közös könyvtár képei és a külső link tárolt előnézeti képe is látszik, és frissül, amikor utólag letöltődik.
+- **Log és Fiókom:** a meghívott tag postafiókjába a projekt már a meghíváskor bekerül; nyilvános projektnél a nem tag olvasók postafiókja is frissül; az admin a Fiókomban minden projekt postafiókját látja.
+- **Bejelentkezés:** a Google-fiók a Google saját azonosítójához is kötődik (e-mail-cím-változás után is felismeri, más fiókhoz kötött azonosítót elutasít).
+- **Üzemeltetés:** új `--trust-proxy` kapcsoló (fordított proxy mögött a jelszópróba-korlát a kliens címével számol); a szerkesztő, a külön ablakos szövegszerkesztő és a Log is jelzi a szerver újraindulását.
+
 ## 2026-12-06 – Megbeszélt döntések: fájlok áthelyezése, közös YouTube, GitHub-nézet a dobozon, webbetűk
 
 - **Fájl és mappa áthelyezése:** az oldaltérképen a fájl és a teljes mappa áthelyezhető egy másik mappába a projekten belül (szkript nélkül is); a hivatkozások és jogok követik.

@@ -2,7 +2,7 @@
 // Futtatás a server/ mappából: node Tests/Editor/structure-boxes.mjs
 import {assert, passed} from "./soft-assert.mjs";
 import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
-  unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable} from "../../Public/structure-boxes.js";
+  unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable, objectKeys} from "../../Public/structure-boxes.js";
 import {nameLayout} from "../../Public/geometry.js?v=39";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "adat.json", fontSize: 16};
@@ -403,6 +403,14 @@ assert.deepEqual(second.removed, []);
   assert.deepEqual([byName(first, "a").backgroundMode, byName(first, "a").italic, byName(first, "b").backgroundMode], [undefined, true, undefined]);
   const next = apply(generateBoxes('{"a": "szöveg", "b": null}', first[0], {previous: first.slice(1)}), first[0], first.slice(1));
   assert.deepEqual([byName(next, "a").backgroundMode, byName(next, "a").italic, byName(next, "b").backgroundMode], [undefined, undefined, undefined]);
+}
+
+// Objektum-konténerbe húzott, név nélküli doboz kulcsa „mező 1”, „mező 2” … (nem üres szöveg); ismétlődő név „név (2)”.
+assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "mező 1"}]), ["mező 1", "a", "mező 2", "a (2)", "mező 1 (2)"]);
+{
+  const nodes = [{id: "o", type: "box", list: false, text: ""}, {id: "o1", type: "box", parent: "o", name: "", text: "1"},
+    {id: "o2", type: "box", parent: "o", text: "2"}];
+  assert.deepEqual(boxesValue(nodes, "o"), {"mező 1": 1, "mező 2": 2});
 }
 
 passed("structure-boxes: rendben");

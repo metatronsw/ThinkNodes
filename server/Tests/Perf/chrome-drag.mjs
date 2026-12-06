@@ -1,6 +1,7 @@
 // Mozgatás és bekötés valódi Chrome-ban (CDP, valódi egér- és billentyűesemények), 100%-os nagyításon: egy doboz húzása,
 // téglalapos kijelölés (Alt + húzás), a kijelölt csoport húzása, Alt / Ctrl lenyomása (késés), vonalvég áthúzása másik
-// dobozra, új vonal húzása dobozból dobozba (Ctrl + húzás), konténer húzása a tartalmával. A módosítások visszavonva (Ctrl+Z).
+// dobozra, új vonal húzása dobozból dobozba (Ctrl + húzás), konténer húzása a tartalmával. A módosítások visszavonva (Ctrl+Z);
+// a vonalvég áthúzásánál és az új vonalnál a `.restored` sor mutatja, hogy a visszavonás valóban visszaállította-e.
 // Használat: node Tests/Perf/chrome-drag.mjs [LAP] [?query]
 import {launch, sleep, input, openEditor, focusNode, recorded, metrics, isMain} from "./chrome.mjs";
 
@@ -60,8 +61,12 @@ export async function run(sheet = "p300", query = "") {
     const ends = await js("__perf.edgeEnds(6)"), targets = await js("__perf.nodes('box', 12)");
     const end = ends[0], target = end && targets.map(t => ({...t, d: Math.hypot(t.x - end.x, t.y - end.y)})).filter(t => t.d > 180).sort((a, b) => a.d - b.d)[0];
     if (end && target) {
+      const shape = () => js(`__perf.wireShape(${JSON.stringify(end.id)})`), before = await shape();
       Object.assign(out, metrics("drag.rewire", await recorded(chrome, () => io.drag([[end.x, end.y], [(end.x + target.x) / 2, (end.y + target.y) / 2 + 40], [target.x, target.y]], 30), {latency: ["pointerdown", "pointerup"]}), {ends: true}));
-      await sleep(500); await undo();
+      await sleep(500);
+      out["drag.rewire.changed"] = await shape() !== before;
+      await undo(); await sleep(300);
+      out["drag.rewire.restored"] = await shape() === before;
     } else out["drag.rewire.skipped"] = "nincs fogható vonalvég";
     // Új vonal: Ctrl + húzás dobozból dobozba, majd visszavonás.
     const [from, to] = [targets[0], targets.find(t => t !== targets[0] && Math.hypot(t.x - targets[0].x, t.y - targets[0].y) > 200)];
@@ -73,7 +78,8 @@ export async function run(sheet = "p300", query = "") {
       Object.assign(out, metrics("drag.wire", r, {ends: true}));
       await sleep(500);
       out["drag.wire.created"] = (await js("__perf.counts()")).edges - edgesBefore;
-      await undo();
+      await undo(); await sleep(300);
+      out["drag.wire.restored"] = (await js("__perf.counts()")).edges === edgesBefore;
     } else out["drag.wire.skipped"] = "nincs két látható doboz";
     // Konténer a tartalmával: vissza a teljes nézetre (H), ráközelítés, húzás a felső margójánál fogva.
     await io.key("Escape"); await io.key("h"); await sleep(1500);

@@ -5,6 +5,8 @@
 // (`/api/presence`) kérésére – így látszik, mennyit vár a húzás a szerverre. `TN_HOLD=ms`: ennyi ideig tartja lenyomva
 // a gombot az első mozdulat előtt (emberi húzás: a megfogás és az elindulás között jellemzően 80–200 ms telik el); ilyenkor
 // a késést az első mozdulattól is méri (`moveFromFirst`).
+// `TN_KIND=preview`: ilyen típusú dobozokat húz (alap: `box`; a .web doboz `preview`). `TN_SELECTED=1`: a doboz a húzás
+// előtt kijelölve (kattintás, majd várakozás – az élő .web doboz ilyenkor aktív).
 // Használat: node Tests/Perf/chrome-dragdelay.mjs [LAP] [?query] [darab]
 import {launch, sleep, input, openEditor, isMain} from "./chrome.mjs";
 
@@ -36,11 +38,15 @@ export async function run(sheet = "p300", query = "", count = 6, {lag = Number(p
       };
       requestAnimationFrame(tick);
     }}; 1`);
-    const boxes = (await js("__perf.nodes('box', 90)")).slice(-(count + 8));
+    const kind = process.env.TN_KIND ?? "box", preselect = !!process.env.TN_SELECTED;
+    const boxes = (await js(`__perf.nodes(${JSON.stringify(kind)}, 90)`)).slice(-(count + 8));
     const moved = [], selected = [], fromFirst = [];
-    for (const b of boxes) {
+    for (const found of boxes) {
       if (moved.length >= count) break;
+      // Az élő .web doboz közepe az oldalé (a kattintás a weboldalhoz megy): a keret 6 px-es felső sávjánál fogva (app.css .web-live-edge).
+      const b = kind === "preview" ? {...found, y: found.y - found.h / 2 + 3} : found;
       const empty = await js("__perf.emptyPoint()"); await io.click(empty.x, empty.y); await sleep(700);
+      if (preselect) { await io.click(b.x, b.y); await sleep(1500); }
       await js(`__delay.watch(${JSON.stringify(b.id)}), 1`);
       await io.mouse("mouseMoved", b.x, b.y); await sleep(250);
       await io.mouse("mousePressed", b.x, b.y, 1);

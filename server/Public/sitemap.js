@@ -3,12 +3,13 @@
 // (cards.js). A lapok csak bélyegképként látszanak; a kártya a szerkesztőt nyitja (a nagy megtekintő vászon megszűnt).
 import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
 import {isPost, submitInPlace} from "./inplace-forms.js";
-import "./cards.js?v=2";
+import "./cards.js?v=4";
 import "./peer-popup.js?v=3";
 import {importPackage, isPackageZip} from "./package.js";
 import {copySheet, moveSheet} from "./sheet-move.js";
 import {droppedItems, isHTMLFile, readFolder, singlePageFolder, uploadFolder, uploadFolderAsWeb} from "./folder-upload.js";
 import {writeWebFile} from "./web-update.js";
+import {chatLogDialog, element} from "./chat-log.js?v=1";
 
 let main = document.querySelector("#sitemap");
 
@@ -58,8 +59,13 @@ async function refreshChat(signal) {
   // A Chat oldal (`data-full`) a teljes csevegést kéri; az oldaltérkép a mutatott lapot és a Chat gomb Vissza-címét (`from`).
   const params = new URLSearchParams();
   if (current.dataset.sheet) params.set("sheet", current.dataset.sheet);
-  if (current.dataset.full) params.set("full", "1");
-  else params.set("from", location.pathname + location.search);
+  if (current.dataset.full) {
+    // A Chat oldal: a mutatott lap (`older`) és a Vissza-cím (`from`, a lapozó linkjeihez) megmarad.
+    params.set("full", "1");
+    if (current.dataset.older) params.set("older", current.dataset.older);
+    const back = new URLSearchParams(location.search).get("from");
+    if (back) params.set("from", back);
+  } else params.set("from", location.pathname + location.search);
   const response = await fetch("/api/chat-section/" + current.dataset.chatProject + "?" + params, {cache: "no-store", signal});
   if (!response.ok || signal?.aborted) return;
   const fragment = new DOMParser().parseFromString(await response.text(), "text/html");
@@ -72,6 +78,7 @@ async function refreshChat(signal) {
   replaceChat(now, next);
   mountChat();
   filterChat();
+  renderChatLog();
 }
 function watchChat() {
   chatWatch?.abort();
@@ -118,6 +125,64 @@ function filterChat() {
   closeDay();
 }
 document.addEventListener("input", event => { if (event.target.matches?.("[data-chat-search]")) filterChat(); });
+
+// Chat oldal: üzenetek a Logba (chat-log.js, mint a szerkesztő csevegőjében). A fejléc „Logba” gombja kijelölő módot
+// kapcsol: az üzenetekre kattintva jelölhetők, az űrlap helyén a sáv (Mégse / Tovább), majd a közös ablak. A kijelölés
+// és az ablak a szekció élő cseréje (új üzenet) után is megmarad.
+const chatLog = {selecting: false, ids: new Set(), dialog: null, bar: null};
+function chatLogMessages() {
+  return [...main.querySelectorAll("[data-chat-list] .sitemap-chat-line[data-id]")].filter(item => chatLog.ids.has(item.dataset.id))
+    .map(item => ({author: item.querySelector(".track-person-name")?.textContent ?? "", time: item.querySelector("time")?.dateTime ?? "",
+      text: item.querySelector(".sitemap-chat-text")?.textContent ?? ""}));
+}
+function stopChatLog() {
+  chatLog.dialog?.close();
+  Object.assign(chatLog, {selecting: false, dialog: null});
+  chatLog.ids.clear();
+  renderChatLog();
+}
+function renderChatLogBar() {
+  const bar = chatLog.bar;
+  if (!bar) return;
+  if (chatLog.dialog) { bar.replaceChildren(chatLog.dialog.render()); return; }
+  const count = chatLogMessages().length;
+  bar.replaceChildren(
+    element("span", {class: "chat-log-hint", text: count ? count + " üzenet kijelölve" : "Jelöld ki az üzeneteket"}),
+    element("button", {type: "button", class: "button", text: "Mégse", onclick: stopChatLog}),
+    element("button", {type: "button", class: "button primary", text: "Tovább", disabled: !count, onclick: () => {
+      const section = main.querySelector("[data-sitemap-chat]");
+      chatLog.dialog = chatLogDialog({project: decodeURIComponent(section?.dataset.chatProject ?? ""), messages: chatLogMessages(),
+        token: () => main.dataset.csrf ?? "", changed: renderChatLogBar, finish: stopChatLog,
+        back: () => { chatLog.dialog?.close(); chatLog.dialog = null; renderChatLogBar(); }});
+      renderChatLogBar();
+    }}));
+}
+function renderChatLog() {
+  document.querySelector("[data-chat-log]")?.setAttribute("aria-pressed", String(chatLog.selecting));
+  const section = main.querySelector("[data-sitemap-chat][data-full]");
+  if (!section) return;
+  for (const item of section.querySelectorAll(".sitemap-chat-line[data-id]")) {
+    item.classList.toggle("is-selectable", chatLog.selecting);
+    if (chatLog.selecting) item.setAttribute("aria-selected", String(chatLog.ids.has(item.dataset.id)));
+    else item.removeAttribute("aria-selected");
+  }
+  const form = section.querySelector(".sitemap-chat-form");
+  if (form) form.hidden = chatLog.selecting;
+  if (!chatLog.selecting) { chatLog.bar?.remove(); chatLog.bar = null; return; }
+  chatLog.bar ??= element("div", {class: "chat-log-bar sitemap-chat-log"});
+  if (!section.contains(chatLog.bar)) form ? form.before(chatLog.bar) : section.append(chatLog.bar);
+  renderChatLogBar();
+}
+document.addEventListener("click", event => {
+  if (event.target.closest?.("[data-chat-log]")) {
+    if (chatLog.selecting) stopChatLog(); else { chatLog.selecting = true; renderChatLog(); }
+    return;
+  }
+  const item = event.target.closest?.("#sitemap [data-sitemap-chat] .sitemap-chat-line.is-selectable");
+  if (!item || chatLog.dialog || event.target.closest("a, button, form, input")) return;
+  if (chatLog.ids.has(item.dataset.id)) chatLog.ids.delete(item.dataset.id); else chatLog.ids.add(item.dataset.id);
+  renderChatLog();
+});
 
 // Enter: küldés, Shift+Enter: új sor (mint a szerkesztő csevegőjében).
 document.addEventListener("keydown", event => {
@@ -237,6 +302,18 @@ document.addEventListener("submit", event => {
   // Csevegés: szkripttel a könnyű csevegés-címre megy (nem az űrlap visszairányítása, ami az egész oldalt adná vissza),
   // utána csak a szekció frissül.
   const chatSection = form.closest("[data-sitemap-chat]");
+  // Üzenet törlése (a Chat oldalon): megerősítés, a könnyű csevegés-címre, utána a szekció frissül.
+  if (chatSection && form.matches("[data-chat-delete]")) {
+    event.preventDefault();
+    const id = form.elements.delete?.value;
+    if (!id || !confirm("Törlöd az üzenetet?")) return;
+    fetch("/api/chat/" + chatSection.dataset.chatProject, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": main.dataset.csrf ?? ""},
+      body: JSON.stringify({delete: id})}).then(async response => {
+      if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "Az üzenet nem törlődött.");
+      await refreshChat();
+    }).catch(error => alert(error.message));
+    return;
+  }
   if (chatSection) {
     event.preventDefault();
     const area = form.querySelector("textarea"), button = form.querySelector("button[type=submit]");

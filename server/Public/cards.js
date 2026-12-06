@@ -3,6 +3,8 @@ import {fetchPage, refreshPage, updateSection, watchPageUpdates} from "./page-up
 import {chooseZip, exportPackage, importPackage} from "./package.js";
 import {chooseFolder, moveSheet} from "./sheet-move.js";
 
+// Változáskor a lista újra lekérve; folyamatos szerkesztésnél ritkítva, mint az oldaltérképen (sitemap.js): 3 mp csend,
+// de legalább 10 mp-enként. A saját menüművelet utáni frissítés (refreshPage) azonnali.
 if (document.querySelector("#worksheet-cards")) {
   watchPageUpdates(async (signal, incoming) => {
     const {page, response} = incoming ?? await fetchPage(signal);
@@ -12,7 +14,7 @@ if (document.querySelector("#worksheet-cards")) {
     if (!response.ok) throw Error("A projektlista nem érhető el.");
     updateSection(document, page, "#worksheet-cards");
     updateSection(document, page, ".site-header .header-actions");
-  });
+  }, {quiet: 3000, maxWait: 10000});
 }
 
 // A kártya lapjának útvonala (`/mappa/lapnév`): az oldaltérkép kártyáin a `data-path` adja (ott a kártya címe a lap
@@ -147,7 +149,10 @@ export function documentEntries(card) {
     if (value) change(card, "rename", value, "sheet");
   };
   entries.push(
-    [card.dataset.frozen === "true" ? "Szerkesztés feloldása" : "Szerkesztés zárolása", () => change(card, "freeze"), "hand"],
+    // A projekt kártyáján a zárolás az egész projektre szól, a lapén csak arra a lapra.
+    card.dataset.scope === "project"
+      ? [card.dataset.frozen === "true" ? "Projekt feloldása" : "Projekt zárolása", () => change(card, "freeze"), "hand"]
+      : [card.dataset.frozen === "true" ? "Lap feloldása" : "Lap zárolása", () => change(card, "freeze"), "hand"],
     card.dataset.scope === "project" ? ["Projekt átnevezése", async () => {
       const value = await askName({heading: "Projekt átnevezése", label: "Új név", initial: card.dataset.title ?? decodeURIComponent(segments[0]),
         kind: "project", parent: "", current: decodeURIComponent(segments[0])});

@@ -211,6 +211,6 @@ Szakaszonként halad; minden szakasz végén ide kerül, mi készült el. Commit
   `webFreeze` ág, a `webLimit` kapcsoló és a négy régi mérőszkript törölve; a `liveSlots` csak a kijelölt + felfüggesztett
   kiosztást ismeri.
 
-**Buktató a próbákhoz:** a `Tests/Perf/chrome.mjs` kikapcsolja a CSP-t (`Page.setBypassCSP`) – az élő oldal így külső
-betűket is letölt, és az ilyen kliens által feltöltött közös előnézet eltér a valódi böngészőkétől. .web képet érintő
-próbánál: `await chrome.send("Page.setBypassCSP", {enabled: false})` a megnyitás előtt.
+**Buktató a próbákhoz:** kikapcsolt CSP-vel (`Page.setBypassCSP`) az élő oldal külső betűket is letölt, és az ilyen
+kliens által feltöltött közös előnézet eltér a valódi böngészőkétől. 2026-12-06 óta a `Tests/Perf/chrome.mjs` alapból
+érvényben hagyja a CSP-t; kikapcsolni csak `TN_NOCSP=1`-gyel lehet.

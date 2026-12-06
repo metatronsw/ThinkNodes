@@ -166,8 +166,24 @@ export async function importFile(blob, path, csrf, {htmlAsWeb = true} = {}) {
       throw Error(detail.reason || "A weboldal feltöltése sikertelen.");
     }
   }
-  if (blob.size > 12*1024*1024) throw Error("A fájl legfeljebb 12 MiB lehet.");
   const pastedImage = !ext && blob.type.startsWith("image/");
+  if (blob.size > 12*1024*1024) {
+    // Nagy fájl (12 MiB fölött): ugyanúgy streamelve kerül a lap mappájába, mint az oldaltérképen (/api/folder-upload,
+    // legfeljebb 4 GiB). A kép és a hang a vásznon médiadoboz (a mappában a saját nevén, mint a tallózóból választott
+    // fájl), minden más dokumentumdoboz (letöltés). Kiterjesztés nélküli beillesztett kép csak 12 MiB-ig.
+    if (pastedImage) throw Error("A beillesztett kép legfeljebb 12 MiB lehet.");
+    if (blob.size > 4*1024*1024*1024) throw Error("A fájl legfeljebb 4 GiB lehet.");
+    const stored = name.normalize("NFC");
+    const response = await fetch("/api/folder-upload/" + path + "?name=" + encodeURIComponent(stored), {
+      method: "POST", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": csrf}, body: blob,
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw Error(detail.reason || "A fájl feltöltése sikertelen (" + response.status + ").");
+    }
+    if (mediaType(ext)) return sharedFileBox(stored, path);
+    return {type: "document", file: {asset: stored, filename: stored, showFilename: true}, width: 260, height: 120};
+  }
   const media = pastedImage ? "image" : mediaType(ext);
   if (media) {
     const mime = pastedImage ? blob.type : extensions[ext];

@@ -198,13 +198,15 @@ package func directFileType(_ name: String) -> (mime: String, inline: Bool) {
 // MARK: - Kezelés a mappalistából
 
 extension WorksheetStore {
-    /// Szerkesztési jog a mappára (fájlműveletek), illetve kezelési jog (mappa átnevezése, lomtárba tétele).
+    /// Szerkesztési jog a mappára (fájlműveletek; a főlap saját zárolása nem számít), illetve kezelési jog (mappa
+    /// átnevezése, lomtárba tétele).
     func folderContextLocked(_ folder: WorksheetPath, user: User?, unlocks: Set<String>, manage: Bool) throws -> Context {
         if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
         let ctx = try context(folder.folderMain)
         let access = accessLocked(ctx, user: user, unlocks: unlocks)
         try authorize(access, user: user)
-        guard manage ? access.manageable : access.editable else {
+        // Fájlműveletnél a főlap saját zárolása nem számít (a mappa fájljai nem a lap tartalma): `filesEditable`.
+        guard manage ? access.manageable : access.filesEditable else {
             throw Abort(.forbidden, reason: access.editDenial(user: user) ?? "Ehhez a művelethez a projekt kezelési joga kell (szerkesztő vagy admin).")
         }
         return ctx
@@ -615,6 +617,26 @@ extension WorksheetStore {
     /// A mappa beállításkulcsainak áthelyezése (a projekt beállításában) – az egyszeri névátállításhoz (Model.swift).
     func movePolicyKeysLocked(_ settings: inout DocumentPolicy, from prefix: String, to newPrefix: String) {
         movePolicyKeys(&settings, from: prefix, to: newPrefix)
+    }
+
+    /// Indításkor: a félbemaradt mappás feltöltések (`.upload-…` ideiglenes fájlok) törlése a projektek mappáiban.
+    /// A streamelt feltöltés nem folytatható, így az újraindítást túlélt ideiglenes fájl már senkié. Szimbolikus linket
+    /// nem követ; a `.web` mappák tartalmát nem nézi (ott nincs ilyen fájl). A törölt fájlok száma.
+    @discardableResult
+    package func removeStaleFolderUploads() -> Int {
+        guard let walker = files.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]) else { return 0 }
+        var removed = 0
+        for case let url as URL in walker {
+            let name = url.lastPathComponent
+            let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey])
+            if info?.isSymbolicLink == true { if info?.isDirectory == true { walker.skipDescendants() }; continue }
+            if info?.isDirectory == true {
+                if name.hasSuffix(".web") || name == ".trash" || name == ".git" { walker.skipDescendants() }
+                continue
+            }
+            if name.hasPrefix(".upload-"), info?.isRegularFile == true, (try? files.removeItem(at: url)) != nil { removed += 1 }
+        }
+        return removed
     }
 
     /// Nagy fájl feltöltése a mappalistába, 1. lépés: jog és név ellenőrzése, ideiglenes (rejtett) fájl a mappában.

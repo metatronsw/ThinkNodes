@@ -203,6 +203,12 @@ public struct TrackChange: Sendable {
     public var project: TrackProject
     public var rev: Int
     public var personal: String?
+
+    public init(project: TrackProject, rev: Int, personal: String? = nil) {
+        self.project = project
+        self.rev = rev
+        self.personal = personal
+    }
 }
 
 /// A lista lekérése: teljes, vagy egy verzió óta változott ticketek.

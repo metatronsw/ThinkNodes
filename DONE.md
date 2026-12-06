@@ -1,3 +1,63 @@
+- 2026-12-06 · Tervek a nagy átalakításokhoz (`server/docs`): `foreignobject-kivaltasa`, `export-darabokbol`, `csv-lathato-sorok`, `szerver-gyorsitotar`, `csoport-huzasa`, `liquidglass-uresjarat`, `struktura-kontener-meretezes`, `md-kulso-szerkeszto` (`-plan.md`).
+- 2026-12-06 · A .md GitHub-nézetében a csak képekből álló bekezdés képe a HTML-nézetben is 16:9-es, legfeljebb 400 px magas helyen áll, mint a letöltött SVG-ben (eddig eltérhetett).
+- 2026-12-06 · A Chat oldalról is küldhetők üzenetek a Logba (kijelölés, új ticket vagy hozzászólás); a Log-ablak a szerkesztő csevegőjével közös modul (`chat-log.js`).
+- 2026-12-06 · Gyorsabb oldaltérkép és főoldal: az útvonalak fájlrendszer-hívás nélkül épülnek, a fájlok ideje `lstat`-tal (kiterjesztett attribútumok nélkül) olvasódik; a „nincs lapon” jelölés 400 lapon debug buildben 337 → 158 ms.
+- 2026-12-06 · A szerkesztőbe húzott 12 MiB-nál nagyobb kép és hang is feltölthető (streamelve, a lap mappájába, médiadobozként).
+- 2026-12-06 · Javítva: a szerkesztőből a 12 MiB fölötti fájl feltöltése nem főlapon 404-et adott (a streamelt feltöltés a lap címét mappaként kereste).
+- 2026-12-06 · A .web átnevezése megnevezi azokat a lapokat, ahol a link nem frissült, mert valaki kijelölve tartja a dobozt (szerkesztő és oldaltérkép).
+- 2026-12-06 · A főoldal élő frissítése is ritkítva (3 mp csend, legfeljebb 10 mp), mint az oldaltérképé; folyamatos szerkesztésnél (150 s, 81 mentés) ellenőrizve.
+- 2026-12-06 · Safari-ellenőrzések WebDriverrel: soronkénti kódszerkesztés (gépelés 27–28 ms, nyilak, egérkijelölés, visszavonás), markdown gépelés (28 ms), konténerhúzás, lézer és filc, 12 felfüggesztett élő ablak mellett húzás (PERF.md).
+- 2026-12-06 · Közös szerkesztés késleltetett hálózaton (helyi proxy, 0 / 80 ± 40 / 200 ± 150 ms): visszaugrás nincs, a mozdulatok sorrendben érkeznek.
+- 2026-12-06 · Két szerkesztővel ellenőrizve: a közös fájl lomtárba tétele és a .web átnevezése kihagyja a másik által kijelölt dobozt, és szól.
+- 2026-12-06 · Kivezetve: a laplink bélyegképének elavulása beállított előnézeti képnél (a laponkénti előnézeti kép 2026-11-30 óta nincs).
+- 2026-12-06 · Új mérő- és próbaszkriptek: `safari-code-edit.py`, `safari-type.py`, `safari-draw.py`, `chrome-draw-peer.mjs`, `chrome-sitemap-throttle.mjs`, `chrome-latency.mjs`, `chrome-release-busy.mjs`; a `perf.py` konténerhúzása javítva.
+- 2026-12-06 · Nagy kódfájl gépelése gyors: szerkesztéskor csak az érintett sorok színeződnek és rajzolódnak újra (soronkénti blokkok), ~100 KB-os JS-ben leütésenként 175 ms helyett 28 ms, 60 fps.
+- 2026-12-06 · Javítva: a release szerver nagy adatmappán a főoldal lekérésekor összeomolhatott (adatverseny a mappák olvasási gyorsítótárában).
+- 2026-12-06 · A letöltött SVG-ben az ugyanarra a fájlra mutató több letöltési link (dokumentumdoboz) is csak egyszer ágyazza be a fájlt.
+- 2026-12-06 · Mérések (PERF.md „Hátralévő mérések – 2026-12-06”): másik résztvevő kurzora, húzás indulása élő .web dobozzal, betöltés és gépelés nagy lapon, markdown gépelés, előadás követése, export mérete, szerveridők nagy adatmappán, Safari: pásztázás / vászontextúra, 12 felfüggesztett élő ablak, a szerver visszatérése.
+- 2026-12-06 · A lapfeloldáshoz (`sheetPath`) nem kell gyorsítótár: a lap JSON 8,7 ms az 1161 lapos adatmappán.
+- 2026-12-06 · Új mérőszkript: `chrome-present.mjs` (előadás követése két böngészővel); a `chrome-dragdelay`, `chrome-type`, `chrome-table` és `safari-offline` új kapcsolókat kapott.
+- 2026-12-06 · Az előnézet újrarajzolódik, amikor a külső link előnézeti képe vagy a YouTube-bélyegkép utólag letöltődik.
+- 2026-12-06 · A Chat oldalon a saját (adminnak bármely) üzenet törölhető, szkript nélkül is.
+- 2026-12-06 · Nyilvános projekt Log-változásakor a nem tag olvasók meglévő postafiókja is frissül.
+- 2026-12-06 · A letöltött SVG-ben a képdoboz képe csak egyszer van beágyazva (a fájlnév letöltési linkje a szerver címére mutat).
+- 2026-12-06 · Táblázat / CSV: a szerkesztő élő HTML-jének és a szerver nyugalmi képének gépi összevetése lefutott (`test/tablazat`; az eltérés a BUGS-ban).
+- 2026-12-06 · Új mérőszkript: `chrome-cursor.mjs` (másik résztvevő kurzora két böngészővel).
+- 2026-12-06 · A képernyőn kívüli animált vonalak animációja is szünetel a nézet rögzítésekor (mint a dobozoké).
+- 2026-12-06 · A külön ablakos szövegszerkesztő és a Log oldalai is megkapják a szerver újraindulásának / új változatának jelzését (a szövegszerkesztő előbb ment, aztán újratölt).
+- 2026-12-06 · Indításkor a mappákban maradt félbemaradt `.upload-*` ideiglenes fájlok törlődnek.
+- 2026-12-06 · Kódszerkesztő és külön ablakos szövegszerkesztő: Shift+Tab csökkenti a behúzást, kijelölt több sor együtt húzható be / ki.
+- 2026-12-06 · A közös könyvtár (`@common`) kódfájljai a szerkesztőben is színezve látszanak (a böngésző színezi).
+- 2026-12-06 · Google-bejelentkezés: a fiók a Google `sub` azonosítójához is kötődik (más fiókhoz kötött azonosító elutasítva, e-mail-cím-változás követve).
+- 2026-12-06 · Átnézve: a grafikon forrása a szerkesztőben és a szerveren is az utolsó bekötött táblázat – a két oldal egyezik, lezárva.
+- 2026-12-06 · Objektum-konténerbe húzott név nélküli doboz automatikus kulcsot kap („mező 1”, ismétlődő névnél „név (2)”).
+- 2026-12-06 · Az előnézetbe a közös könyvtár képei és a külső link tárolt előnézeti képe is beágyazódik.
+- 2026-12-06 · YouTube: a link kezdési ideje (`t=`, `start=`) és lejátszási listája (`list=`) a beágyazott lejátszónak is átmegy.
+- 2026-12-06 · A .md GitHub-nézetének SVG-jében a csak képből álló bekezdés képe valódi kép (a .md mellől), az előnézetben beágyazva.
+- 2026-12-06 · Forrásnézetben a ki nem férő dobozszöveg utolsó látható sora „…” jellel végződik (szerkesztő és szerver egyezően).
+- 2026-12-06 · Az oldaltérkép résztvevői listájában a megjeleníthető név látszik (a felhasználónév a súgóban).
+- 2026-12-06 · A lomtárból .web-be visszaállított elem után a nyitott szerkesztők megkapják a `webUpdated` jelzést.
+- 2026-12-06 · Postafiók: az újonnan meghívott tag postafiókjába a projekt már a meghíváskor bekerül.
+- 2026-12-06 · Előadás: az előadó Enter-lenyomása egysoros mezőben a követőknél is elküldi az űrlapot.
+- 2026-12-06 · Áthelyezett / átnevezett lap nyitott szerkesztője értesítést kap, és az új címre vált.
+- 2026-12-06 · `.web` kép: `computedStyleMap` nélkül a `margin: auto` a stíluslapok szabályaiból olvasódik ki.
+- 2026-12-06 · A próba-Chrome (`chrome.mjs`) alapból bekapcsolt CSP-vel fut (`TN_NOCSP=1` kapcsolja ki).
+- 2026-12-06 · Fiókom: az admin minden projekt postafiókját látja (nem üres a listája).
+- 2026-12-06 · A Vissza gomb `Referer` nélkül a `Sec-Fetch-Site` fejlécből dönt.
+- 2026-12-06 · Az oldaltérkép a mappa mélyebb szintjeinek változására is frissül (ritkítva).
+- 2026-12-06 · Az oldaltérképen a csak olvasó tagok és a vendégek is látják a projekt állapotát (nyilvános / belső, zárolt, jelszóval védett).
+- 2026-12-06 · Canvas-módban a jelenlévők avatarja előre betöltődik, a kurzor első megjelenésekor már látszik.
+- 2026-12-06 · A `chrome-type.mjs` és a `chrome-drag.mjs` ellenőrzi, hogy a visszavonás valóban visszaállította-e a szöveget, a vonalvéget és az új vonalat.
+- 2026-12-06 · A grafikon nyugalmi képe csak a grafikont rajzolja, és csak a forrása változásakor töltődik le újra.
+- 2026-12-06 · A mappa fájljait a főlap saját zárolása mellett is kezelheti a projekt szerkesztője (a projekt zárolása továbbra is tilt).
+- 2026-12-06 · Új `--trust-proxy` kapcsoló: fordított proxy mögött a jelszópróba-korlát a kliens címével (`X-Forwarded-For`) számol.
+- 2026-12-06 · Zárolás feliratai: projekt főlapján „Projekt zárolása / feloldása”, másutt „Lap zárolása / feloldása”.
+- 2026-12-06 · A szerkesztő vászonmenüjéből almappa is létrehozható („Új mappa”), és a mappa fájljai a vászonra tehetők.
+- 2026-12-06 · A szerkesztőbe húzott 12 MiB-nál nagyobb fájl streamelve (legfeljebb 4 GiB) dokumentumdobozként kerül fel.
+- 2026-12-06 · Átnézve: a jelenlévők egérmutatói már a vászon fölötti canvason rajzolódnak – a tétel elavult, lezárva.
+- 2026-12-06 · Füzetlapon a GitHub-nézet táblázata és képe a sorköz többszörösén áll.
+- 2026-12-06 · Konténerbe tett dobozon az olvasható szövegszín a konténer látott színéhez igazodik (szerkesztő és szerver egyezően).
+- 2026-12-06 · A Chat oldal visszafelé lapozható (1000 üzenetes lapok).
 - 2026-12-06 · A BUGS.md és a TODO.md összes `-` tételének átnézése a felhasználóval: 107 elavult vagy szükségtelen tétel törölve (BUGS 76, TODO 31 – főleg egyszeri ingadozó tesztek, a régi rajzoló és megtekintő méréseinek és próbáinak maradékai, már nem tervezett lehetőségek), 81 aktuális maradt; a kiürült szakaszcímek is kikerültek.
 - 2026-12-06 · Külső webbetűk tükrözése: ZIP- és mappaimportnál, illetve teljes cserénél a Google Fonts, Bunny Fonts és Fontshare stíluslapjai, valamint a CSS-ben abszolút címmel hivatkozott betűfájlok a .web `_betuk/` mappájába kerülnek, a hivatkozások rájuk mutatnak (korlátokkal, csak nyilvános címről; a szkript-jóváhagyás megmarad).
 - 2026-12-06 · GitHub-nézet a doboz saját szövegére is (Szöveg panel, „GitHub-nézet” kapcsoló, gyors eszköz is); füzetlapon a GitHub-nézet sorai, címsorai, kódblokkjai és táblázatsorai a füzet soraihoz igazodnak (szerkesztő és szerver SVG egyezően).

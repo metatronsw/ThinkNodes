@@ -188,14 +188,29 @@ def node_move(s, kind="box"):
     nodes = s.js("return __perf.nodes(arguments[0], 3)", kind)
     if not nodes: return {"skipped": "nincs látható " + kind}
     n = nodes[-1]
-    return recorded(s, lambda: drag(s, [(n["x"], n["y"]), (n["x"] + 220, n["y"] + 140), (n["x"], n["y"])], 30))
+    # A húzás indulása és elengedése (lenyomás / felengedés → következő képkocka).
+    s.js("window.__lat = __perf.latencies(['pointerdown', 'pointerup']); return 1")
+    frames = recorded(s, lambda: drag(s, [(n["x"], n["y"]), (n["x"] + 220, n["y"] + 140), (n["x"], n["y"])], 30))
+    frames["latency"] = s.js("return window.__lat.stop()")
+    return frames
 
 def container_move(s):
-    c = s.js("""for (const g of document.querySelectorAll('[data-node^="c0"]')) { if (g.dataset.node.includes('m')) continue; const b = g.querySelector('.node-surface').getBoundingClientRect();
-      const x = b.left + b.width / 2, y = b.top + 14; const a = document.querySelector('.canvas-area').getBoundingClientRect();
-      if (x > a.left + 50 && x < a.right - 500 && y > a.top + 80 && y < a.bottom - 250 && document.elementFromPoint(x, y)?.closest('[data-node]') === g) return {x, y}; } return null""")
-    if not c: return {"skipped": "nincs látható konténer"}
-    return recorded(s, lambda: drag(s, [(c["x"], c["y"]), (c["x"] + 200, c["y"] + 120), (c["x"], c["y"])], 30))
+    """Konténer a tartalmával (mint a chrome-drag.mjs): teljes nézet (H), az első látható konténerre 100%-ra
+    közelítve, húzás a felső margójánál fogva (oda-vissza). Ráközelített nézetben ritkán látszik konténer."""
+    s.call("POST", "/actions", {"actions": [{"type": "key", "id": "kb", "actions": [{"type": "keyDown", "value": "\uE00C"}, {"type": "keyUp", "value": "\uE00C"},
+        {"type": "keyDown", "value": "h"}, {"type": "keyUp", "value": "h"}]}]})
+    time.sleep(1.5)
+    far = s.js("return __perf.container()")
+    if not far: return {"skipped": "nincs látható konténer"}
+    k = s.js("return __perf.view().k")
+    focus_on(s, '[data-node="%s"] .node-surface' % far["id"], min(1400, far["w"] / k))
+    c = s.js("return __perf.container(arguments[0])", far["id"])
+    if not c or not c["hit"]: return {"skipped": "a konténer nem fogható"}
+    s.js("window.__lat = __perf.latencies(['pointerdown', 'pointerup']); return 1")
+    frames = recorded(s, lambda: drag(s, [(c["x"], c["y"]), (c["x"] + 200, c["y"] + 120), (c["x"], c["y"])], 30))
+    frames["latency"] = s.js("return window.__lat.stop()")
+    frames["container"] = far["id"]
+    return frames
 
 ZOOM_TO = """
   const [selector, width] = arguments;
@@ -346,7 +361,7 @@ def run(label, base, sheet, only, options=None, query=""):
         s.close()
     out = os.path.join(HERE, "../../.build/perf-results")
     os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, label + "-" + sheet + ".json"), "w", encoding="utf-8") as f: json.dump(results, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(out, label + "-" + sheet.replace("/", "_") + ".json"), "w", encoding="utf-8") as f: json.dump(results, f, ensure_ascii=False, indent=1)
     return results
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `bench-test.mjs CÍMKE [?query]` | a `bench-all.mjs` a helyi **Test** projekt mérőlapjain (`test/perf/doboz-1000`: 1000 doboz rácsban, `doboz-300`: 300 összekötött doboz, `animalt-300`: 300 doboz animációkkal és animált vonalakkal), forgatókönyvek: load, idle, pan, zoom, hitch, drag; a szerveridő-mérés itt kimarad. A lapokat a `tools/demo/make-demo.py` állítja elő; a `drag` módosítja a lapot (doboz mozgatása, új vonal), ezért mérés után a projekteket újra kell generálni (a lapokat módosítani nem szabad, lásd fent) | a `make-demo.py` lapjainak azonosítói vagy a `bench-all.mjs` szerkezete változik |
 | `chrome.mjs` | valódi Chrome külön profillal, CDP, CPU és memória a folyamatfán; közös bemenet (egér, görgő, billentyű), ráközelítés (`zoomAt`, `focusNode`), rögzített szakasz (`recorded`) | a Chrome helye (`TN_CHROME`) vagy a CDP változik |
 | `chrome-trace.mjs LAP [?query] [mp] [idle\|pan\|zoom\|select] [nagyítás]` | hol megy el az idő: az események saját ideje szálanként (főszál: stílus, festés, **újrarétegezés**; raszter, kompozitor); `select`: sorozatos kijelölés, a főszál lépéseinek darabszáma és átlagos ideje kattintásonként | a Chrome nyomkövetési eseménynevei változnak |
+| `chrome-vue.mjs [LAP]` | mennyi a Vue (`vendor/vue.js`) része a főszál munkájából: betöltés, kijelölő kattintás, doboz húzása és elengedése, visszavonás, görgős nagyítás, pásztázás; JS-profil mintánként a legbelső script-URL-hez rendelve (vue.js / editor.js / `(program)` = böngésző), „Vue a veremben” a Vue által hívott render-függvényekkel, és műveletenként az újrarajzolt dobozok és vonalak száma. Alapból `test/perf/doboz-1000`; `DETAIL=1`: a Vue alatt futó és a Vue-t hívó saját függvények. A húzást visszavonja, de a lap revíziója nő | a `__perf.start/stop` számlálói (`node`, `edge`) vagy a `vendor/vue.js` neve változik |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
 | `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
 | `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
@@ -837,3 +838,52 @@ mérőeszközök `TN_CSP=1`-gyel futottak (`chrome.mjs`: a CSP érvényben marad
   élő ablak nélküli alapfutás még lefutott (60 fps, max 18 ms), a 12 ablakos nem. Safariban az oldalak a szerkesztővel
   közös szálon futnak, ezért ott külön mérendő (TODO.md).
 
+
+## Hátralévő mérések – 2026-12-06 (BUGS / TODO automata tételei)
+
+**Környezet:** Chrome 158 (CDP, `Tests/Perf/chrome-*.mjs`, 1600 × 1000) és Safari 18.6 (WebDriver, `perf.py`), i5-7600, 8 GB.
+Egy futás tételenként (tájékoztató, nem 3 futás mediánja). A Test projekt lapjai a debug szerveren (tesztmód), a régi
+mérőlapok (`p300`, `p1000`, `p1000-glass`, `LiquidGlass`: `.build/perf-data`) és a szerveridők release builddel. A régi
+`p300` / `LiquidGlass` név a mostani Test projektben `test/perf/doboz-300`, `test/perf/doboz-1000`, illetve nincs (a ThinkDemo
+`themes/liquidglass` lapja más tartalmú, nem összevethető).
+
+| Tétel | Eredmény |
+|---|---|
+| Másik résztvevő kurzora (`chrome-cursor.mjs`, `doboz-300`, két böngésző) | a figyelő 60 fps mindkét esetben, 0 képkocka 25 ms fölött; CPU nyugalomban 35%, köröző kurzornál 41,5% |
+| Húzás indulása (`chrome-dragdelay.mjs`, `test/web-live/web-live`; új: `TN_KIND`, `TN_SELECTED`) | sima doboz 31 ms; élő .web doboz a keret sávjánál 31 ms; **kijelölt (aktív) élő doboz 48 ms** (egy képkockával több) |
+| Betöltés (`chrome-load.mjs`) | `doboz-300`: kattintható hidegen 1,17 s / melegen 0,95 s, 718 MB; `doboz-1000`: 2,25 / 1,84 s, 1,1 GB |
+| Gépelés nagy lapon (`chrome-type.mjs`) | `doboz-300` / `doboz-1000`: 60 fps, késés 26–27 ms (max 33) |
+| Gépelés ~100 KB-os kódfájlban (`test/gepeles`, `TN_FILE_KIND=code`) | **175 ms / leütés (max 246), 25 fps** – a teljes szöveg újraszínezése; kis (6 KB) fájlban 22–25 ms |
+| ↳ javítva 2026-12-06 (csak az érintett sorok, soronkénti blokkok) | **28 ms / leütés (max 37,5), 60 fps**; kis fájlban 23 ms. A maradék fő tétele a teljes szöveg színezése (~3–7 ms). Közbenső tanulság: folyó szövegben egy sor cseréje is a teljes `<pre>` újratördelését kényszeríti (a kijelölés beállításakor, ~80 ms) – ezért blokk soronként |
+| Markdown forrásnézet (`test/gepeles/markdown`, 6 KB-os doboz) | 60 fps, 25 ms |
+| 1000 × 60-as CSV (`test/csv-nagy`) | Chrome: 61 ezer DOM-elem, kattintható 1,7–1,9 s (hosszú feladat 0,9–1,4 s), ~950 MB, görgetés 57 fps (max 100 ms); Safari: üresjárat, pásztázás, nagyítás 59–60 fps |
+| Előadás követése (`chrome-present.mjs`, új, `doboz-1000`, kötelező követés, az előadó jobb gombbal pásztáz) | a követő 60 fps, 0 képkocka 25 ms fölött; a nézete követ (351 px elmozdulás) |
+| `LiquidGlass` üresjárat (régi mérőlap, Chrome) | 41% (böngésző 14, renderer 12, GPU 10, net 5); aurora nélkül 21%; minden animáció szünetel: 1% – hálózati forgalom nincs |
+| SVG-export mérete (régi mérőlapok) | `p300` 18 → 9,5 MB, `p1000` 37 → 19,5 MB (a letöltési link nem ágyaz be másodszor); `test/media` 658 → 611 KB, ismétlődés nincs |
+| Szerver, nagy adatmappa (`make-structure.py`, `server-pages.py --runs 7`, release) | főoldal 1270 ms (12-01: 1001), nagy oldaltérkép 970 (701), almappa 253 (207), kis oldaltérkép 83 (46), szerkesztő 50, lap JSON 8,7, fájlok oldala 625 |
+| Safari `p300` (`perf.py`) | pásztázás 60 fps (a vászontextúra nem lassít); **nagyítás lassú: 41 / 30 fps, 120–130 ms-os képkockák**; kijelölés 24 ms; doboz 54 fps; téglalap 49 fps; **csoport (23 doboz) 39 fps** (vonalak újrarajzolása: 2898 `edge`, 173 ms) |
+| Safari `p1000-glass` | doboz és csoport húzása 36 fps, 180–190 ms-os csúcsok |
+| Safari `test/web-live/meres` (12 felfüggesztett élő ablak) | üresjárat és pásztázás 60 fps; CPU 1% (WindowServer 11–12%, mint animáció nélkül) |
+| Safari: a szerver kiesése és visszatérése (`safari-offline.py`, új `TN_RETURN=1`) | kiesés alatt 0 DOM-változás, 18 ms-os leghosszabb képkocka; visszatérés után nincs újratöltés, a lap újra kapcsolódik (12 DOM-változás) |
+
+**A szerver lassulásának oka (mintavétel):** a nagy oldaltérkép idejének ~25%-a a „nincs lapon” jelölés (`linkedFiles`, a
+projekt minden lapjának beolvasása); a főoldalé ~75%-a továbbra is a projektkártyák lapszámlálása (`childSheetCount`).
+
+**Talált és javított hiba:** a release szerver a nagy adatmappán a főoldal első lekérésekor összeomlott (EXC_BAD_ACCESS,
+`directoryEntries`). Ok: az olvasási menet (`scan`) közös mező volt, a zár nélküli hívók (`projectPictureDate`, `lastEdited`)
+egy másik szál menetébe írtak. Most szálanként él (a szál szótárában); a mintavételben a költsége elhanyagolható.
+
+**Nem mérve:** a mappa ráejtése Safariban (WebDriverrel nem ejthető rá rendszerfájl).
+
+### Pótolt mérések és ellenőrzések – 2026-12-06 este
+
+| Tétel | Eredmény |
+|---|---|
+| Safari, soronkénti kódszerkesztés (`safari-code-edit.py`, `test/gepeles/gepeles` és `test/gorgetes/tipusok` `t-md`) | a DOM egyezik a teljes újrarajzolással; nyilak, egérkijelölés, visszavonás rendben; gépelés 27 ms (max 72) / 28 ms |
+| Safari, markdown gépelés (`safari-type.py`, `test/gepeles/markdown` `hosszu`) | 28 ms (max 33), 60 fps |
+| Safari, 150 dobozos konténer húzása (`perf.py` `container_move`, javított forgatókönyv; `test/kontener/alap`, `uveg`) | 1. téma 44,7 fps, indulás 33 ms, elengedés 104 ms; Liquid Glass 26,3 fps, 67 / 154 ms |
+| Safari, lézer és filc (`safari-draw.py` + `chrome-draw-peer.mjs`) | a másik lézerét / filcét nézve 60 fps, a rajz látszik; saját filc 60 fps; **saját lézer 57 fps, egy 120–135 ms-os képkocka az elején, egy 70–80 ms-os a kifutás végén** |
+| Safari, 12 felfüggesztett élő ablak mellett dobozhúzás (`test/web-live/meres`) | 60 fps, indulás 28 ms, elengedés 31 ms |
+| Oldaltérkép élő frissítése folyamatos szerkesztésnél (`chrome-sitemap-throttle.mjs`, 150 s, 81 mentés) | lekérés 11,1–11,2 s-onként, a végén egy a csend után 3,2 s-mal – a ritkítás működik; a főoldal 2026-12-06 óta ugyanígy ritkít |
+| Késleltetett hálózat (`chrome-latency.mjs`, helyi proxy, két Chrome) | 0 ms: közök mediánja 17 / p95 33 ms, legnagyobb ugrás 4 px; 80 ± 40 ms: 17 / 51 ms, 16 px; 200 ± 150 ms: 17 / 150 ms, 45 px; visszaugrás egyikben sincs |
+| „Nincs lapon” jelölés (`linkedFiles`, egységteszt `linkedFilesLargeProject`, 400 lap, debug build) | 337 → 158 ms ismételt hívásnál. Ok (mintavétel): az `URL.appendingPathComponent` jelző nélkül minden hívásnál lekérdezi, mappa-e (`getattrlist`), és az `attributesOfItem` a kiterjesztett attribútumokat is olvassa (`listxattr` / `getxattr`). Javítás: `isDirectory:` az útvonalépítésben, `lstat` a fájlidőhöz, a létezés a menetben megjegyezve. Minden oldalt érint (főoldal, oldaltérkép); release-ben `server-pages.py`-jal újramérendő |

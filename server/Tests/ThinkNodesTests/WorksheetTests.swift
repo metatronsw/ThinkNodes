@@ -223,6 +223,8 @@ import VaporTesting
         #expect(map.body.string.contains("/api/thumbnail/\(path)"))
         // A Projekt beállítások csak bejelentkezett szerkesztőnek (felugró ablakban); névtelen látogatónak nincs.
         #expect(map.body.string.contains("files-all") && !map.body.string.contains("settings-open") && !map.body.string.contains("upload-open"))
+        // Helyette a projekt állapota látszik (nyilvános / belső, zárolt, jelszavas).
+        #expect(map.body.string.contains("data-project-state"))
         // A régi címek (a lapnév az útvonalban, `?viewer=`) megszűntek, átirányítás nélkül (docs/url-plan.md): a lapot a
         // `?page=` adja; a mappa címe kérdés nélkül a szerkesztő.
         let sheetName = path.split(separator: "/").last!

@@ -183,6 +183,22 @@ private func plainLinesSVG(_ lines: [StaticLine], left: Double, top: Double, wid
 
 // MARK: - GitHub-nézet (.md fájldoboz)
 
+/// A .md fájl képhivatkozásának címe a fájl címe mellett (`file`: a .md letöltési / megjelenítési címe): https cím úgy,
+/// ahogy van; relatív név (alkönyvtár, `..`, lekérdezés nélkül) a .md fájl mappájából – a mellékletcímben a `name=`
+/// értéke cserélődik, közös könyvtárbeli fájlnál a cím utolsó tagja. Más (data:, javascript:, abszolút útvonal): nil.
+package func markdownImageAddress(_ raw: String, beside file: String) -> String? {
+    let value = raw.trimmingCharacters(in: .whitespaces)
+    if let url = URL(string: value), url.scheme?.lowercased() == "https", url.host != nil { return value }
+    let name = value.removingPercentEncoding ?? value
+    guard !name.isEmpty, !name.contains("/"), !name.contains("\\"), !name.contains(":"), !name.hasPrefix("."), !value.contains("?"),
+          !value.contains("#") else { return nil }
+    if let range = file.range(of: "name=", options: .backwards), file[..<range.lowerBound].hasSuffix("&") || file[..<range.lowerBound].hasSuffix("?") {
+        return String(file[..<range.upperBound]) + encodeQuery(name)
+    }
+    guard !file.contains("?"), let slash = file.lastIndex(of: "/") else { return nil }
+    return String(file[...slash]) + (name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)
+}
+
 /// A GitHub-nézet szövegdarabja: a formázás és (kódblokkon kívül) a lábjegyzet-hivatkozás felső indexe.
 private struct GitHubRun {
     package var text: String
@@ -199,8 +215,11 @@ private struct GitHubRun {
 /// Az eredmény elemei a tartalom tetejétől mért helyükkel; a hívó a látható részt válogatja ki (görgetés).
 /// `hardBreaks`: a sima sortörés új sor (a doboz saját szövege, mint a szerkesztő `breaks` nézete). `pitch`: füzetlap
 /// (app.css .paper-notebook .md-github) – minden blokk a vonalazás sorközére kerül, a sor a vonalon áll.
+/// `imageAddress`: a csak képekből álló bekezdés képei valódi képként (`<image class="md-image">`, a teljes szélességben,
+/// 16:9-es, legfeljebb 400 px magas helyen, arányosan beleillesztve – a kép saját mérete itt nem ismert); a hívó adja a kép
+/// címét a forrásbeli hivatkozásából (nil: a kép marad az alt szövegével). Nélküle minden kép az alt szövegével látszik.
 package func githubMarkdownSVG(_ source: String, left: Double, top: Double, width: Double, ink: String, surface: String?, base: Double = 14,
-                               hardBreaks: Bool = false, pitch: Double? = nil)
+                               hardBreaks: Bool = false, pitch: Double? = nil, imageAddress: ((String) -> String?)? = nil)
     -> (pieces: [(top: Double, bottom: Double, svg: String)], height: Double) {
     let paper = surface ?? "#ffffff"
     let lineColor = mixedColor(ink, 0.18, paper) ?? ink, soft = mixedColor(ink, 0.07, paper) ?? paper
@@ -353,6 +372,27 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
     }
     /// A listaelem jele: pötty, kör, négyzet (szint szerint), szám, vagy feladatlista-négyzet.
     var marker: ((Double) -> String)?
+    /// Csak képekből álló bekezdés (a képek között legfeljebb sortörés, szóköz, a képet körülvevő link): a képek címei;
+    /// nil, ha más is van benne, vagy valamelyik kép címe nem adható meg.
+    func imageAddresses(_ paragraph: UnsafeMutablePointer<cmark_node>) -> [String]? {
+        guard let imageAddress else { return nil }
+        var result: [String] = []
+        func visit(_ node: UnsafeMutablePointer<cmark_node>) -> Bool {
+            for child in children(node) {
+                switch cmark_node_get_type(child) {
+                case CMARK_NODE_IMAGE:
+                    guard let raw = cmark_node_get_url(child).map({ String(cString: $0) }), let address = imageAddress(raw) else { return false }
+                    result.append(address)
+                case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK: continue
+                case CMARK_NODE_TEXT: if !text(child).allSatisfy(\.isWhitespace) { return false }
+                case CMARK_NODE_LINK: if !visit(child) { return false }
+                default: return false
+                }
+            }
+            return true
+        }
+        return visit(paragraph) && !result.isEmpty ? result : nil
+    }
 
     func blocks(_ nodes: [UnsafeMutablePointer<cmark_node>], x: Double, width: Double, color: String, tight: Bool, listDepth: Int) {
         var first = true
@@ -364,6 +404,16 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
             switch cmark_node_get_type(node) {
             case CMARK_NODE_PARAGRAPH:
                 open(0)
+                if marker == nil, let addresses = imageAddresses(node) {
+                    for (index, address) in addresses.enumerated() {
+                        if index > 0 { y = snap(y + 8) }
+                        let height = span(min(width * 9 / 16, 400))
+                        pieces.append((y, y + height, "<image class=\"md-image\" href=\"\(escaped(address))\" x=\"\(n(x))\" y=\"\(n(y))\" width=\"\(n(width))\" height=\"\(n(height))\" preserveAspectRatio=\"xMinYMin meet\"/>"))
+                        y += height
+                    }
+                    pending = tight ? 0 : 16
+                    break
+                }
                 let take = marker; marker = nil
                 paragraph(inlines(node), x: x, width: width, size: base, weight: 400, step: base * lineHeight, color: color, marker: take)
                 pending = tight ? 0 : 16
@@ -991,7 +1041,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     // GitHub-nézet (a szerkesztő és a megtekintő .md-github nézetének tiszta SVG-s párja); füzetlapon is.
                     let sy = max(0, scroll.y)
                     let layout = githubMarkdownSVG(preview, left: box.x + pad.left, top: box.y + pad.top, width: inner.width, ink: ink, surface: surface, base: fontSize,
-                                                   pitch: notebook ? 1.6 * fontSize : nil)
+                                                   pitch: notebook ? 1.6 * fontSize : nil, imageAddress: { markdownImageAddress($0, beside: url) })
                     let visible = layout.pieces.filter { $0.bottom > sy - pad.top && $0.top < sy + box.height }
                     body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
                     total = (box.width, layout.height + pad.top + pad.bottom)

@@ -5,6 +5,8 @@ import Vapor
 /// A projekt egy bejelentkezett jelenlévője (oldaltérkép, Felhasználók szekció) és a helyei (lapfülenként egy).
 struct ProjectPerson: Sendable {
     let name: String, color: String, avatar: Int
+    /// Megjeleníthető név (Fiókom); nil: a felhasználónév látszik.
+    var display: String? = nil
     var places: [ProjectPlace] = []
     /// Minden helyén háttérben van (másik ablak vagy fül van előtérben): a gombja szürke.
     var away: Bool { !places.isEmpty && places.allSatisfy(\.away) }
@@ -14,13 +16,14 @@ struct ProjectPerson: Sendable {
 /// nem ezen a lapon van (oldaltérképen, másik lapon, a Chat oldalon), az is látszik a jelenlévők között, szürkén.
 struct ProjectPersonView: Content {
     let name: String, color: String, avatar: Int
+    let display: String?
     /// A felugró ablak sorai (ProjectPlace.label).
     let places: [String]
     let away: Bool
 }
 
 extension ProjectPerson {
-    var view: ProjectPersonView { ProjectPersonView(name: name, color: color, avatar: avatar, places: places.map(\.label), away: away) }
+    var view: ProjectPersonView { ProjectPersonView(name: name, color: color, avatar: avatar, display: display, places: places.map(\.label), away: away) }
 }
 
 /// Egy jelenlévő egy helye: egy lap (`sheet`: a projekt utáni útvonal), az oldaltérkép (`folder`: a nézett mappa) vagy a
@@ -245,7 +248,7 @@ final class Collaboration: @unchecked Sendable {
 
     /// Az oldaltérképet nézők (nem szobatagok): projektenként (kódolt projektnév) a lapfülek azonosítója szerint. A
     /// sitemap.js 20 mp-enként jelentkezik; 45 mp jelentkezés nélkül kiesik.
-    private struct Visitor { let name: String?; let color: String; let avatar: Int; let away: Bool; let folder: String; let view: String; var seen = ContinuousClock.now }
+    private struct Visitor { let name: String?; var display: String? = nil; let color: String; let avatar: Int; let away: Bool; let folder: String; let view: String; var seen = ContinuousClock.now }
     private var visitors: [String: [String: Visitor]] = [:]
 
     /// Oldaltérkép-látogató jelentkezése (`leaving`: a lap bezárult). A projekt jelenlévőinek változásakor az
@@ -258,7 +261,7 @@ final class Collaboration: @unchecked Sendable {
             if leaving { visitors[key]?.removeValue(forKey: client) }
             // Projektenként legfeljebb 200 lapfül (a vendég jelentkezése belépés nélküli: ne lehessen végtelen sokat felvenni).
             else if visitors[key]?[client] != nil || (visitors[key]?.count ?? 0) < 200 {
-                visitors[key, default: [:]][client] = Visitor(name: user?.name, color: color, avatar: avatar, away: away, folder: folder, view: view)
+                visitors[key, default: [:]][client] = Visitor(name: user?.name, display: user?.displayName, color: color, avatar: avatar, away: away, folder: folder, view: view)
             }
             if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
             if peopleKeyLocked(key) != before, let root = try? WorksheetPath([project]) { pages.publish(.chat, at: root); broadcastPeopleLocked(key) }
@@ -300,14 +303,14 @@ final class Collaboration: @unchecked Sendable {
             let sheet = readable(Array(roomKey.split(separator: "/").dropFirst()))
             for peer in room.peers.values {
                 guard let name = peer.name else { guests += 1; continue }
-                users[name, default: ProjectPerson(name: name, color: peer.color, avatar: peer.avatar ?? 1)].places
+                users[name, default: ProjectPerson(name: name, color: peer.color, avatar: peer.avatar ?? 1, display: peer.display)].places
                     .append(ProjectPlace(sheet: sheet, folder: nil, chat: false, editing: peer.editing, away: peer.away))
             }
         }
         // Az oldaltérképet nézők is (a lejártak nélkül).
         for visitor in (visitors[key] ?? [:]).values where visitor.seen.duration(to: .now) <= .seconds(45) {
             guard let name = visitor.name else { guests += 1; continue }
-            users[name, default: ProjectPerson(name: name, color: visitor.color, avatar: visitor.avatar)].places
+            users[name, default: ProjectPerson(name: name, color: visitor.color, avatar: visitor.avatar, display: visitor.display)].places
                 .append(ProjectPlace(sheet: nil, folder: visitor.folder, chat: visitor.view == "chat", editing: false, away: visitor.away))
         }
         for name in users.keys { users[name]?.places.sort { $0.order < $1.order } }
@@ -969,6 +972,8 @@ final class Collaboration: @unchecked Sendable {
 
     /// Jog- vagy fiókváltozás jelzése (pl. a Log élő kapcsolatainak bontására, TrackLive.dropConnections).
     var onAccessChange: (@Sendable () -> Void)?
+    /// Egy projekt jogainak változása (lapkezelés, tagok): a Log-postafiókok frissítéséhez (TrackLive.projectAccessChanged).
+    var onProjectAccess: (@Sendable (String) -> Void)?
 
     func accountChanged() {
         lock.withLock {
@@ -983,13 +988,18 @@ final class Collaboration: @unchecked Sendable {
         let passwordHash = try WorksheetStore.passwordHash(for: operation)
         let moved = try lock.withLock {
             let result = try store.manage(path, operation: operation, user: user, unlocks: unlocks, passwordHash: passwordHash)
-            // A másolás az eredeti lapot nem érinti: a nyitott szerkesztői maradnak.
-            if operation.action != "copy" { invalidate(path) }
+            // A másolás az eredeti lapot nem érinti: a nyitott szerkesztői maradnak. Áthelyezésnél (átnevezés, mozgatás) a
+            // nyitott szerkesztők a kapcsolat bontása előtt megkapják az új címet (`moved`), és átváltanak rá.
+            if operation.action != "copy" {
+                let movedTo = result.flatMap { $0.url != path.url && ["move", "rename"].contains(operation.action) ? $0.address : nil }
+                invalidate(path, movedTo: movedTo)
+            }
             pages.publish(.structure, at: path)
             if let result, result.url != path.url { pages.publish(.structure, at: result) }
             return result
         }
         onAccessChange?()
+        if operation.action == "grant", let project = path.parts.first { onProjectAccess?(project) }
         return moved
     }
 
@@ -1012,9 +1022,13 @@ final class Collaboration: @unchecked Sendable {
         return changes
     }
 
-    private func invalidate(_ path: WorksheetPath) {
+    private func invalidate(_ path: WorksheetPath, movedTo: String? = nil) {
+        struct Moved: Encodable { let moved: String }
+        // Csak magának a lapnak a szobája kapja az új címet (a mappa alatti lapoké más címre költözik: azok újratöltenek).
+        let notice = movedTo.flatMap { try? JSONEncoder().encode(Moved(moved: $0)) }.map { String(decoding: $0, as: UTF8.self) }
         for key in rooms.keys.filter({ $0 == path.url || $0.hasPrefix(path.url + "/") }) {
             rooms.removeValue(forKey: key)?.peers.values.forEach {
+                if key == path.url, let notice { $0.socket?.send(notice) }
                 $0.socket?.close(promise: nil)
                 $0.waiter?.succeed(())
             }

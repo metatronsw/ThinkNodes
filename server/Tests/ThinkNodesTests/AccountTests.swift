@@ -309,6 +309,28 @@ import VaporTesting
     #expect(changed.withLock { $0 } == ["anna", "anna", "anna", "anna"])
 }
 
+// A Google-fiók állandó azonosítója (`sub`): az első belépés rögzíti; a címet később megkapó másik Google-fiók nem léphet
+// be; a Google-fiók címének változásakor a fiók az új címet kapja; az admin címcseréje az azonosítót törli.
+@Test func googleSubjectBindsTheAccount() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-google-sub-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: nil, google: "anna@example.com")
+    #expect(try store.user(google: "anna@example.com", subject: "111")?.name == "Anna")
+    #expect(try store.user(named: "Anna")?.googleSubject == "111")
+    #expect(try store.user(google: "anna@example.com", subject: "222") == nil)
+    #expect(try store.user(google: "anna.uj@example.com", subject: "111")?.name == "Anna")
+    #expect(try store.user(named: "Anna")?.google == "anna.uj@example.com")
+    try store.setUser(name: "Anna", role: .editor, passwordHash: nil, google: "anna@masik.com")
+    #expect(try store.user(named: "Anna")?.googleSubject == nil)
+    #expect(try store.user(google: "anna@masik.com", subject: "333")?.name == "Anna")
+    // Összekötés az azonosítóval: másik fiók ugyanazzal az azonosítóval nem köthető.
+    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava"))
+    #expect(throws: Abort.self) { try store.linkOwnGoogle(name: "Bela", email: "bela@example.com", subject: "333") }
+    #expect(try store.linkOwnGoogle(name: "Bela", email: "bela@example.com", subject: "444").googleSubject == "444")
+}
+
 // Saját Google-fiók (Fiókom): összekötés az igazolt címmel (másé nem lehet), leválasztás csak a jelenlegi jelszóval.
 @Test func ownGoogleAccountLinksAndUnlinks() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-google-\(UUID().uuidString)")

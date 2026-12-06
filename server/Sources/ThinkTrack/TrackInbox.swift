@@ -59,6 +59,21 @@ public final class TrackInbox: @unchecked Sendable {
         }
     }
 
+    /// A felhasználók, akiknek van postafiókjuk (a memóriában vagy a lemezen): a nyilvános projekt nem tag olvasóinak
+    /// frissítéséhez (TrackRoutes `updateInboxes`).
+    public func owners() -> [String] {
+        lock.withLock {
+            var names = Set(boxes.keys)
+            if directoryIsSafe {
+                for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".json") {
+                    let user = String(name.dropLast(5))
+                    if TrackText.isValidName(user) { names.insert(user) }
+                }
+            }
+            return names.sorted()
+        }
+    }
+
     public func flush() {
         let pending = lock.withLock { () -> [(String, [String: TrackCounts])] in
             scheduled = false

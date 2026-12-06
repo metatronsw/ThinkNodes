@@ -1061,11 +1061,12 @@ export function sourceLabelLayout(node, text = "", obstacles = [], tokens = []) 
   const made = editLabelLayout(node, shown, obstacles, {source: true});
   const step = made.size * 1.25, top = -made.labelHeight / 2;
   const lines = [];
-  let cursor = made.top, overflow = shown !== text, token = 0;
+  let cursor = made.top, overflow = shown !== text, token = 0, lastRow = null;
   for (const row of made.rows) {
     const rowTop = cursor + row.gap;
     if (rowTop + step > made.labelHeight) { overflow = true; break; }
     cursor = rowTop + step;
+    lastRow = row;
     const end = row.to > row.from && shown[row.to - 1] === "\n" ? row.to - 1 : row.to;
     const runs = [];
     while (token < tokens.length && tokens[token].end <= row.from) token++;
@@ -1080,6 +1081,22 @@ export function sourceLabelLayout(node, text = "", obstacles = [], tokens = []) 
     }
     lines.push({text: shown.slice(row.from, end), runs, x: -made.labelWidth / 2 + row.x, y: top + rowTop + made.size * (1.25 / 2 + 0.33),
       anchor: "start", size: made.size, weight: 400, gap: row.gap, step: step + row.gap, source: true});
+  }
+  // Ami nem fér ki, az lemarad: az utolsó látható sor végén „…” jelzi (a sor végi szóközök nélkül; ha a jel nem fér el
+  // mellette, az utolsó betű(k) helyén). Rendering.swift sourceLabelLines ugyanígy.
+  if (overflow && lines.length && lastRow) {
+    const last = lines.at(-1), room = Math.max(1, Math.floor(lastRow.width / (0.62 * made.size) + 1e-6));
+    let keep = Math.min(Array.from(last.text.replace(/[ \t\u00a0]+$/, "")).length, room - 1);
+    const runs = [];
+    for (const run of last.runs) {
+      if (keep <= 0) break;
+      const letters = Array.from(run.text), part = letters.slice(0, keep).join("");
+      keep -= Math.min(keep, letters.length);
+      runs.push(run.kind ? {text: part, kind: run.kind} : {text: part});
+    }
+    runs.push({text: "…"});
+    last.runs = runs;
+    last.text = runs.map(run => run.text).join("");
   }
   return {width: node.width, height: node.height, extentX: node.width / 2, extentY: node.height / 2, overflow, lines,
     labelWidth: made.labelWidth, iconSpace: 0, previewSpace: 0, source: true};

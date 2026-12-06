@@ -244,6 +244,13 @@ import VaporTesting
     sheet.nodes = [Idea(id: "dark", text: "Sötét", position: Point(x: 0, y: 0), fill: "@2", textColor: "#15202d")]
     #expect(sheet.painted(mode: "dark").nodes[0].labelInk == ink(1, "dark"))
     #expect(contrastRatio("#ffffff", "#000000").map { abs($0 - 21) < 0.001 } == true)
+    // Konténerbe tett Keret nélküli doboz: alatta a (sötét) konténer látszik, nem a világos vászon – a világos tinta jön.
+    sheet.nodes = [Idea(id: "outer", text: "", position: Point(x: 0, y: 0), width: 600, height: 400, fill: "#101820", container: true),
+                   Idea(id: "inner", text: "Benne", position: Point(x: 0, y: 0), fill: "@2", backgroundMode: .free, textColor: "#15202d", parent: "outer"),
+                   Idea(id: "outside", text: "Kint", position: Point(x: 900, y: 0), fill: "@2", backgroundMode: .free, textColor: "#15202d")]
+    let nested = sheet.painted(mode: "light")
+    #expect(nested.nodes[1].labelInk == ink(1, "dark"))
+    #expect(nested.nodes[2].labelInk == nil)
 }
 
 @Test func themedBoxFrame() throws {

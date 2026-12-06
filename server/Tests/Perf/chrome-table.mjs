@@ -9,7 +9,8 @@ export async function run(sheet = "tabla", query = "") {
   try {
     const io = input(chrome);
     await openEditor(chrome, sheet, query);
-    const id = await js("__perf.firstNode('table')");
+    // `TN_TABLE_KIND=csv`: CSV-doboz (alap: táblázat).
+    const id = await js(`__perf.firstNode(${JSON.stringify(process.env.TN_TABLE_KIND ?? "table")})`);
     if (!id) return {"table.skipped": "nincs táblázat a lapon"};
     const box = await focusNode(chrome, io, id, 1);
     const out = {"table.zoom": +(await js("__perf.view()")).k.toFixed(3)};

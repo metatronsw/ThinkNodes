@@ -1,6 +1,9 @@
 // Nagy szövegfájl külön ablakos szerkesztője (docs/node-types.md, text típus): a lap szerkesztőjének oldalsávja helyett
 // itt szerkeszthető a teljes tartalom. Mentés: gomb, Ctrl/Cmd+S, és gépelés után néhány másodperccel magától.
 // A szerver a doboz változásszámlálóját (`rev`) ellenőrzi: ha közben más mentett, nem írja felül, hanem szól.
+import {indentLines} from "./text-indent.js?v=1";
+import {onNewBuild, watchPageUpdates} from "./page-updates.js";
+
 const root = document.querySelector("#text-editor");
 if (root) {
   const {path, node, csrf} = root.dataset;
@@ -70,13 +73,25 @@ if (root) {
   document.addEventListener("keydown", event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); store(); }
   });
-  // Tabulátor: behúzás a mezőben (nem fókuszváltás).
+  // Tabulátor: behúzás a mezőben (nem fókuszváltás); több soros kijelölésnél minden sor, Shift + Tab: visszahúzás.
   area.addEventListener("keydown", event => {
     if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
-    area.setRangeText("\t", area.selectionStart, area.selectionEnd, "end");
+    const change = indentLines(area.value, area.selectionStart, area.selectionEnd, event.shiftKey, "\t");
+    if (!change) return;
+    area.setRangeText(change.insert, change.from, change.to);
+    area.setSelectionRange(change.selection[0], change.selection[1]);
     area.dispatchEvent(new Event("input"));
   });
+  // Kíméletes frissítés: új szerverváltozat után a mentetlen szöveg előbb mentődik, utána tölt újra (mint a szerkesztő).
+  onNewBuild(async function reloadWhenSaved() {
+    if (dirty()) {
+      try { await store(); } catch {}
+      if (dirty()) { setTimeout(reloadWhenSaved, 1000); return; }
+    }
+    location.reload();
+  });
+  watchPageUpdates(async () => {});
   addEventListener("beforeunload", event => { if (dirty()) { event.preventDefault(); event.returnValue = ""; } });
   load().catch(error => show(error.message, true));
 }

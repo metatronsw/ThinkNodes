@@ -119,8 +119,11 @@ package final class PageUpdates: @unchecked Sendable {
             case .index: change != .chat && (change == .structure || path.parts.count == 1)
             case .admin: false
             case .viewer(let url):
+                // Az oldaltérkép (`<mappa>/~`) a mappa bármely mélyebb szintjének változására is ébred (a kártyák rekurzív
+                // lapszáma, utolsó szerkesztése, képe); a ritkítást a kliens végzi (sitemap.js: 3 mp csend, legfeljebb 10 mp).
                 change != .chat && (url == path.url || folderOf(url) == folder || folderOf(url) == parentFolder
-                    || (change == .structure && url.hasPrefix(folder + "/")))
+                    || (change == .structure && url.hasPrefix(folder + "/"))
+                    || (url.hasSuffix("/~") && folder.hasPrefix(folderOf(url) + "/")))
             case .editor(let url):
                 change != .content && change != .chat && (url == path.url || (path.sheet == nil && (folderOf(url) == folder
                     || (change == .structure && url.hasPrefix(folder + "/")))))

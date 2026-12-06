@@ -183,18 +183,22 @@ package struct User: Codable, Sendable {
     package var displayName: String?
     /// A fiókhoz rendelt Google-fiók e-mail-címe (kisbetűs); ezzel a fiókkal jelszó nélkül is be lehet lépni.
     package var google: String?
+    /// A Google-fiók állandó azonosítója (az ID token `sub` mezője): az első Google-belépéskor rögzül. Ha a cím később
+    /// más Google-fiókhoz kerül (pl. megszűnt munkahelyi cím újraosztása), az a fiókba nem léphet be.
+    package var googleSubject: String?
     /// Adminnak szóló, elintézendő jelzések száma (`AdminMessage`); kérésenként számolódik, nem tárolódik.
     package var adminMessages = 0
 
-    private enum CodingKeys: String, CodingKey { case name, role, passwordHash, avatar, google }
+    private enum CodingKeys: String, CodingKey { case name, role, passwordHash, avatar, google, googleSubject = "googleSub" }
 
     // A memberwise inicializáló pontos mása (modulhatár).
-    package init(name: String, role: Role, passwordHash: String, avatar: Int? = nil, google: String? = nil) {
+    package init(name: String, role: Role, passwordHash: String, avatar: Int? = nil, google: String? = nil, googleSubject: String? = nil) {
         self.name = name
         self.role = role
         self.passwordHash = passwordHash
         self.avatar = avatar
         self.google = google
+        self.googleSubject = googleSubject
     }
 }
 
@@ -309,6 +313,9 @@ package struct DocumentAccess: Sendable {
     package var protectedByPassword = false
     package var frozen = false
     var passwordRequired = false
+    /// A lap mappájának fájljait kezelheti (feltöltés, átnevezés, áthelyezés): mint az `editable`, de a lap saját
+    /// zárolása (laponkénti zárolás, a régi mappaszintű is) nem számít – csak a projekté és a felsőbb mappáké.
+    package var filesEditable = false
 
     /// Miért nem szerkesztheti (és nem tölthet fel fájlt) a felhasználó: a hibaüzenetekhez és a csak olvasható szerkesztő
     /// jelzéséhez, hogy a felhasználó tudja, mi a teendő. Szerkesztési jognál nil.
@@ -385,7 +392,9 @@ package final class WorksheetStore: @unchecked Sendable {
     func folder(_ path: WorksheetPath) throws -> URL {
         var url = root
         for part in path.parts {
-            url.appendPathComponent(part)
+            // A mappa jelzése nélkül a Foundation minden hozzáfűzésnél a lemezen nézi meg, mappa-e (getattrlist):
+            // egy projekt lapjainak bejárásakor ez volt a „nincs lapon” jelölés idejének jó része.
+            url.appendPathComponent(part, isDirectory: true)
             try checkName(url)
         }
         return url
@@ -393,7 +402,7 @@ package final class WorksheetStore: @unchecked Sendable {
 
     func checkName(_ url: URL) throws {
         try rejectLink(url)
-        if files.fileExists(atPath: url.path), try !directoryEntries(url.deletingLastPathComponent()).contains(url.lastPathComponent) {
+        if exists(url), try !directoryEntries(url.deletingLastPathComponent()).contains(url.lastPathComponent) {
             throw Abort(.notFound)
         }
     }
@@ -411,8 +420,17 @@ package final class WorksheetStore: @unchecked Sendable {
         /// A beállítás- és lapfájlok dátuma és mérete (a gyorsítótár érvényessége), és hogy az út hivatkozás-e.
         var stamps: [String: (modified: Date?, size: Int?)?] = [:]
         var links: [String: Bool] = [:]
+        /// Létezik-e az út (`checkName`: egy projekt lapjainak bejárásakor ugyanazok a mappák laponként újra).
+        var exists: [String: Bool] = [:]
     }
-    private var scan: Scan?
+    /// A menet szálanként él (a szál szótárában): csak a menetet futtató – a zárat tartó – szál látja. Korábban közös
+    /// mező volt, és a zár nélkül hívott olvasók (főoldal: `projectPictureDate`, `lastEdited` → `folder` → `checkName`)
+    /// egy másik szál menetébe írtak: adatverseny, a release szerver összeomlott (EXC_BAD_ACCESS a `directoryEntries`-ben).
+    private let scanKey = "thinknodes.scan." + UUID().uuidString
+    private var scan: Scan? {
+        get { Thread.current.threadDictionary[scanKey] as? Scan }
+        set { Thread.current.threadDictionary[scanKey] = newValue }
+    }
 
     /// Csak olvasó művelet a zár alatt, megjegyzett mappalistákkal (egymásba ágyazva a külső menet érvényes).
     func scanning<T>(_ body: () throws -> T) rethrows -> T {
@@ -420,6 +438,15 @@ package final class WorksheetStore: @unchecked Sendable {
         scan = Scan()
         defer { scan = nil }
         return try body()
+    }
+
+    /// Létezik-e az út (menetben megjegyezve).
+    private func exists(_ url: URL) -> Bool {
+        let key = url.path
+        if let known = scan?.exists[key] { return known }
+        let found = files.fileExists(atPath: key)
+        scan?.exists[key] = found
+        return found
     }
 
     private func directoryEntries(_ directory: URL) throws -> Set<String> {
@@ -435,7 +462,7 @@ package final class WorksheetStore: @unchecked Sendable {
     func worksheetURL(_ path: WorksheetPath) throws -> URL {
         let directory = try folder(path)
         let sheet = path.sheet ?? mainSheetLocked(path.parts) ?? path.name
-        let url = directory.appendingPathComponent(sheet).appendingPathExtension("thnode")
+        let url = directory.appendingPathComponent(sheet + ".thnode", isDirectory: false)
         try checkName(url)
         return url
     }
@@ -502,7 +529,7 @@ package final class WorksheetStore: @unchecked Sendable {
         let names = ((try? files.contentsOfDirectory(atPath: directory.path)) ?? [])
             .filter { !$0.hasPrefix(".") && ($0 as NSString).pathExtension == "thnode" }
             .map { ($0 as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping }
-            .filter { WorksheetPath.validSegment($0) && isSheetFile(directory.appendingPathComponent($0 + ".thnode")) }
+            .filter { WorksheetPath.validSegment($0) && isSheetFile(directory.appendingPathComponent($0 + ".thnode", isDirectory: false)) }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         scan?.sheetNames[key] = names
         return names
@@ -540,7 +567,13 @@ package final class WorksheetStore: @unchecked Sendable {
         if let chosen = policy?.mainSheets?[prefix], names.contains(chosen) { return chosen }
         let pages = policy?.worksheets ?? [:]
         func page(_ name: String) -> PageSettings? { pages[(prefix.isEmpty ? "" : prefix + "/") + name + ".thnode"] }
-        func created(_ name: String) -> Date { page(name)?.created ?? sheetFileDate(folder, name) }
+        // A mappa útja egyszer (laponként a `folder` minden szintet újra ellenőrizne).
+        let directory = (try? WorksheetPath(folder)).flatMap { try? self.folder($0) }
+        func created(_ name: String) -> Date {
+            if let date = page(name)?.created { return date }
+            let values = try? directory?.appendingPathComponent(name + ".thnode", isDirectory: false).resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+            return values?.creationDate ?? values?.contentModificationDate ?? .distantPast
+        }
         let visible = names.filter { page($0)?.hidden != true }
         let dates = Dictionary(uniqueKeysWithValues: names.map { ($0, created($0)) })
         // A `min` az egyenlők közül az elsőt adja: azonos időpontnál az ábécérend dönt.
@@ -626,8 +659,12 @@ package final class WorksheetStore: @unchecked Sendable {
         // Jelszó csak a projekten van; az allapok és a .web prezentációk ezt öröklik.
         let protected = projectRule.passwordHash != nil
         let locked = projectRule.passwordHash.map { !admin && !owner && !unlocks.contains($0) } ?? false
-        var frozen = false
-        for directory in ctx.chain { frozen = frozen || ctx.rules[directory]!.frozen == true }
+        var frozen = false, outerFrozen = false
+        for directory in ctx.chain {
+            let value = ctx.rules[directory]!.frozen == true
+            frozen = frozen || value
+            if directory == ctx.project || directory != ctx.directory { outerFrozen = outerFrozen || value }
+        }
         let page = ctx.page
         frozen = frozen || page.frozen == true
         var menu = ctx.local
@@ -640,7 +677,8 @@ package final class WorksheetStore: @unchecked Sendable {
         return DocumentAccess(readable: readable && !locked, editable: editable && !locked && (!frozen || admin || owner),
             manageable: (admin || member) && !locked, invitable: (admin || owner) && !locked, listed: readable && !page.hidden,
             locked: readable && locked, hidden: page.hidden, projectRule: menu, sheetRule: menu,
-            editorNames: names.sorted(), protectedByPassword: protected, frozen: frozen, passwordRequired: locked)
+            editorNames: names.sorted(), protectedByPassword: protected, frozen: frozen, passwordRequired: locked,
+            filesEditable: editable && !locked && (!outerFrozen || admin || owner))
     }
 
     package func access(_ path: WorksheetPath, sheet: Worksheet, user: User?, unlocks: Set<String> = []) throws -> DocumentAccess {
@@ -1172,7 +1210,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// fájl újraíródik, ezért ez csak tartalék: a több lapos mappák lapjai rögzített időt kapnak (`recordCreatedLocked`).
     func sheetFileDate(_ folder: [String], _ name: String) -> Date {
         guard let path = try? WorksheetPath(folder), let directory = try? self.folder(path) else { return .distantPast }
-        let values = try? directory.appendingPathComponent(name + ".thnode").resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+        let values = try? directory.appendingPathComponent(name + ".thnode", isDirectory: false).resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
         return values?.creationDate ?? values?.contentModificationDate ?? .distantPast
     }
 
@@ -1230,6 +1268,8 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// A sikertelen bélyegkép-készítések ideje: 10 percig nem próbálja újra, és a rajz nem vár rá.
     private let failedThumbs = Locked<[String: Date]>([:])
+    /// A szerver nyilvános mappája (a közös könyvtár, `common/` helye): az előnézet a `@common` képeit is beágyazza.
+    package let publicDirectory = Locked<String?>(nil)
     /// A szerkesztési szünetre várakozó bélyegképek (a lap címe → a lap és a tervezett idő; `scheduleThumbnail`).
     private let pendingThumbs = Locked<[String: (path: WorksheetPath, due: Date, urgent: Bool)]>([:])
     private let thumbnailMadeHandler = Locked<(@Sendable (WorksheetPath) -> Void)?>(nil)
@@ -1265,7 +1305,8 @@ package final class WorksheetStore: @unchecked Sendable {
             if let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.renderEpoch,
                links.allSatisfy({ date($0.sheetFile).map { $0 < cached } ?? true }),
                wanted.allSatisfy({ date($0.thumb).map { $0 < cached } ?? false }),
-               webImages.allSatisfy({ !$0.needsEmbed && ($0.used.flatMap(date).map { $0 < cached } ?? true) }) {
+               webImages.allSatisfy({ !$0.needsEmbed && ($0.used.flatMap(date).map { $0 < cached } ?? true) }),
+               previewSourcesLocked(sheet, url: url).allSatisfy({ date($0).map { $0 < cached } ?? true }) {
                 return (content ? try String(contentsOf: cache, encoding: .utf8) : "", [], [])
             }
             if generate {
@@ -1283,6 +1324,20 @@ package final class WorksheetStore: @unchecked Sendable {
                                      sheet: sheet, url: url, metadata: ctx.local, path: path, thumbs: links, webImages: webImages)
             try Data(svg.utf8).write(to: cache, options: .atomic)
             return (svg, [], [])
+        }
+    }
+
+    /// Az előnézet-dobozok később letöltődő képei (`embeddedImages`): a külső link tárolt előnézete (`.link-previews/`
+    /// JSON-ja) és a YouTube-bélyegkép. Ha a rajz óta letöltődött, a tárolt előnézet elavult.
+    private func previewSourcesLocked(_ sheet: Worksheet, url: URL) -> [URL] {
+        let folder = root.appendingPathComponent(".link-previews", isDirectory: true)
+        return sheet.nodes.compactMap { node -> URL? in
+            guard node.fillsWithPreview, let link = node.link, link.kind == .url else { return nil }
+            if let id = YouTube.videoID(link.target) {
+                return YouTube.file(in: url.deletingLastPathComponent(), id: id, size: YouTube.thumbSize(width: node.width, height: node.height))
+            }
+            let key = SHA256.hash(data: Data(link.target.utf8)).map { String(format: "%02x", $0) }.joined()
+            return folder.appendingPathComponent(key + ".json")
         }
     }
 
@@ -1382,7 +1437,8 @@ package final class WorksheetStore: @unchecked Sendable {
             let frame = (x: node.position.x - node.width / 2, y: node.position.y - node.height / 2, width: max(1, node.width), height: max(1, node.height))
             // A nyugalmi kép a szerkesztőé: a görgethető tartalmon görgetősáv (StaticRest).
             let svg = StaticRest.$scrollbars.withValue(true) {
-                boardSVG(piece, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, frame: frame, fileText: { $0.file.flatMap { texts[$0.textKey] } })
+                boardSVG(piece, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, frame: frame, fileText: { $0.file.flatMap { texts[$0.textKey] } },
+                         only: [id])
             }
             // Darab-gyorsítótár: legfeljebb 256 rajz, a legrégebbi esik ki.
             if boxDrawingOrder.count >= 256 { boxDrawings[boxDrawingOrder.removeFirst()] = nil }
@@ -1928,7 +1984,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Az előnézet (önálló SVG) képdobozainak képei data URI-ként a hivatkozásuk helyén; képenként legfeljebb 1,5 MB,
-    /// összesen 6 MB (a nagyobb kép helye üres marad). A közös könyvtár képei kimaradnak (az előnézet nem ismeri a helyét).
+    /// összesen 6 MB (a nagyobb kép helye üres marad). A közös könyvtár képei is (`publicDirectory`; ha nincs megadva, kimaradnak).
     private func embeddedImages(_ svg: String, sheet: Worksheet, url: URL, metadata: DocumentPolicy, path: WorksheetPath,
                                 thumbs: [LinkThumb] = [], webImages: [WebImage] = []) -> String {
         var result = svg, total = 0, done = Set<String>()
@@ -1940,17 +1996,48 @@ package final class WorksheetStore: @unchecked Sendable {
             linkImages[link.href] = "data:image/webp;base64," + data.base64EncodedString()
         }
         result = PreviewRaster.replaceLinkThumbs(result, images: linkImages)
+        let common = publicDirectory.withLock { $0 }
         for node in sheet.nodes where node.isImage {
-            guard let source = node.file, !source.isCommon else { continue }
+            guard let source = node.file, !source.isCommon || common != nil else { continue }
             let href = escaped(attachmentAddress(source, base: "/" + path.url))
             guard done.insert(href).inserted, result.contains("href=\"\(href)\"") else { continue }
-            let located: URL? = source.source == nil ? try? attachments(at: url, named: source.asset, metadata: metadata).first
+            let located: URL? = source.isCommon ? common.flatMap { CommonLibrary.file(source, publicDirectory: $0) }
+                : source.source == nil ? try? attachments(at: url, named: source.asset, metadata: metadata).first
                 : source.sheet(from: path).flatMap { try? sharedFile($0, named: source.asset) }
             guard let file = located, let type = previewType(file) ?? previewType(URL(fileURLWithPath: source.filename ?? source.asset)),
                   let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 1_500_000, total + size <= 6_000_000,
                   let data = try? Data(contentsOf: file) else { continue }
             total += size
             result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:\(type);base64,\(data.base64EncodedString())\"")
+        }
+        // A .md fájldobozok GitHub-nézetének képei (StaticBoxes.swift markdownImageAddress: a .md mellett lévő kép a
+        // mellékletcímen, a `name=` értékével).
+        for node in sheet.nodes {
+            guard let source = node.file, !source.isCommon,
+                  ["md", "markdown"].contains(URL(fileURLWithPath: source.filename ?? source.asset).pathExtension.lowercased()) else { continue }
+            let address = attachmentAddress(source, base: "/" + path.url)
+            guard let range = address.range(of: "name=", options: .backwards) else { continue }
+            let marker = "href=\"" + escaped(String(address[..<range.upperBound]))
+            var rest = result[...], names: [String] = []
+            while let start = rest.range(of: marker), let end = rest[start.upperBound...].firstIndex(of: "\"") {
+                names.append(String(rest[start.upperBound..<end]))
+                rest = rest[end...]
+            }
+            for encoded in names {
+                let href = String(marker.dropFirst(6)) + encoded
+                guard done.insert(href).inserted, let name = encoded.replacingOccurrences(of: "&amp;", with: "&").removingPercentEncoding,
+                      !name.contains("/"), !name.hasPrefix(".") else { continue }
+                var picture = source
+                picture.asset = name
+                picture.filename = nil
+                let located: URL? = source.source == nil ? try? attachments(at: url, named: name, metadata: metadata).first
+                    : picture.sheet(from: path).flatMap { try? sharedFile($0, named: name) }
+                guard let file = located, let type = previewType(file),
+                      let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 1_500_000, total + size <= 6_000_000,
+                      let data = try? Data(contentsOf: file) else { continue }
+                total += size
+                result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:\(type);base64,\(data.base64EncodedString())\"")
+            }
         }
         // YouTube-dobozok bélyegképe: a lap mappájában tárolt kép (ha már letöltődött; különben a hivatkozás marad).
         for node in sheet.nodes where node.fillsWithPreview {
@@ -1962,6 +2049,23 @@ package final class WorksheetStore: @unchecked Sendable {
                   let data = try? Data(contentsOf: file) else { continue }
             total += size
             result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:image/jpeg;base64,\(data.base64EncodedString())\"")
+        }
+        // Külső link előnézete: a szerver tárolt link-előnézetének képe (ThinkNodes LinkPreview.swift: `.link-previews/`,
+        // a cím SHA-256-jával); ha még nincs letöltve, vagy kép helyett kártya, a cím marad.
+        for node in sheet.nodes where node.fillsWithPreview {
+            guard let link = node.link, link.kind == .url, YouTube.videoID(link.target) == nil else { continue }
+            let href = escaped("/api/link-preview?url=" + encodeQuery(link.target))
+            guard done.insert(href).inserted, result.contains("href=\"\(href)\"") else { continue }
+            struct Stored: Decodable { let image: String? }
+            let folder = root.appendingPathComponent(".link-previews", isDirectory: true)
+            let key = SHA256.hash(data: Data(link.target.utf8)).map { String(format: "%02x", $0) }.joined()
+            guard let stored = (try? Data(contentsOf: folder.appendingPathComponent(key + ".json"))).flatMap({ try? JSONDecoder().decode(Stored.self, from: $0) }),
+                  let image = stored.image, !image.contains("/"), !image.hasPrefix(".") else { continue }
+            let file = folder.appendingPathComponent(image)
+            guard let type = previewType(file), let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size <= 1_500_000, total + size <= 6_000_000, let data = try? Data(contentsOf: file) else { continue }
+            total += size
+            result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:\(type);base64,\(data.base64EncodedString())\"")
         }
         // .web dobozok képe: a kicsinyített WebP-másolat, vagy (ha nem kell / nem készíthető) az eredeti, ha elég kicsi.
         for image in webImages {
@@ -3343,7 +3447,10 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Visszaállítás az eredeti helyre (ha a szülőmappa létezik és a hely szabad).
-    package func restoreTrash(_ project: String, path: String, user: User?, unlocks: Set<String>) throws {
+    /// Visszatérés: ha a visszaállított elem egy .web oldalon belül van (vagy maga a .web), annak a .web-nek a címe és a
+    /// szkriptállapota – a nyitott szerkesztők élő ablakának frissítéséhez (`webUpdated`).
+    @discardableResult
+    package func restoreTrash(_ project: String, path: String, user: User?, unlocks: Set<String>) throws -> (url: String, scripts: String?)? {
         try lock.withLock {
             let (trash, ctx) = try trashRoot(project, user: user, unlocks: unlocks)
             let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -3385,6 +3492,11 @@ package final class WorksheetStore: @unchecked Sendable {
                 }
             }
             forgetArchived(in: project) { $0 == path }
+            guard let webIndex = target.firstIndex(where: { $0.hasSuffix(".web") }),
+                  let reference = try? WebPresentationReference(target[...webIndex].joined(separator: "/")) else { return nil }
+            let directory = ctx.project.appendingPathComponent(reference.relativePath)
+            let state = webScripts.status(of: directory, path: webPath(project, reference), maxAge: 0).state?.rawValue
+            return (reference.url(in: project), state)
         }
     }
 
@@ -3688,15 +3800,16 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Saját Google-fiók összekötése (Fiókom): `email` a Google-től igazolt cím. Ha a cím már másik fiókhoz tartozik: 409.
-    package func linkOwnGoogle(name: String, email raw: String) throws -> User {
+    package func linkOwnGoogle(name: String, email raw: String, subject: String? = nil) throws -> User {
         guard let email = try normalizedGoogleEmail(raw) else { throw Abort(.badRequest) }
         return try lock.withLock {
             var users = try readUsers()
             guard let index = users.firstIndex(where: { $0.name == name }) else { throw Abort(.notFound) }
-            if users.contains(where: { $0.name != name && $0.google == email }) {
+            if users.contains(where: { $0.name != name && ($0.google == email || (subject != nil && $0.googleSubject == subject)) }) {
                 throw Abort(.conflict, reason: "A(z) \(email) Google-fiók már egy másik felhasználóhoz tartozik.")
             }
             users[index].google = email
+            users[index].googleSubject = subject
             try writeUsers(users)
             return users[index]
         }
@@ -3713,17 +3826,41 @@ package final class WorksheetStore: @unchecked Sendable {
             var users = try readUsers()
             guard let index = users.firstIndex(where: { $0.name == name }) else { throw Abort(.notFound) }
             users[index].google = nil
+            users[index].googleSubject = nil
             try writeUsers(users)
             return users[index]
         }
     }
 
     /// A Google-fiók e-mail-címe alapján keresi a fiókot (a cím egy fiókhoz tartozhat).
-    package func user(google email: String) throws -> User? {
+    /// A Google-belépés fiókja. `subject`: az ID token `sub` mezője (a Google-fiók állandó azonosítója). Ha a fióknál már
+    /// rögzítve van, csak ugyanaz az azonosító léphet be (a cím másé lett: nincs fiók); ha még nincs, most rögzül. Az
+    /// azonosítóval talált fiók címe a Google által most igazolt címre frissül (a Google-fiók címe megváltozhat).
+    package func user(google email: String, subject: String? = nil) throws -> User? {
         guard let email = try? normalizedGoogleEmail(email) else { return nil }
+        let subject = subject.flatMap { $0.isEmpty ? nil : $0 }
         return try lock.withLock {
-            let settings = try readSettings()
-            guard var user = settings.users?.first(where: { $0.google == email }) else { return nil }
+            var settings = try readSettings()
+            var users = settings.users ?? []
+            let index: Int
+            if let subject, let found = users.firstIndex(where: { $0.googleSubject == subject }) {
+                index = found
+                // A Google-fiók címe megváltozott: a fiók az új, igazolt címet kapja (ha az nem másé).
+                if users[index].google != email, !users.contains(where: { $0.name != users[index].name && $0.google == email }) {
+                    users[index].google = email
+                    try writeUsers(users)
+                }
+            } else if let found = users.firstIndex(where: { $0.google == email }) {
+                index = found
+                if let subject {
+                    // A címhez már másik Google-fiók tartozott: ez nem léphet be helyette.
+                    guard users[index].googleSubject == nil else { return nil }
+                    users[index].googleSubject = subject
+                    try writeUsers(users)
+                }
+            } else { return nil }
+            settings.users = users
+            var user = users[index]
             user.avatar = settings.preferences?[user.name]?.avatar
             user.displayName = settings.preferences?[user.name]?.displayName
             user.color = settings.color(for: user.name)
@@ -3762,7 +3899,9 @@ package final class WorksheetStore: @unchecked Sendable {
                 throw Abort(.unprocessableEntity, reason: "Az új fiókhoz jelszót vagy Google-fiókot kell megadni.")
             }
             users.removeAll { $0.name == name }
-            users.append(User(name: name, role: role, passwordHash: hash, google: email))
+            // Az azonosító csak változatlan címnél marad meg (új címnél az első belépés rögzíti).
+            let subject = email != nil && email == existing?.google ? existing?.googleSubject : nil
+            users.append(User(name: name, role: role, passwordHash: hash, google: email, googleSubject: subject))
             try writeUsers(users)
         }
     }
@@ -3961,9 +4100,16 @@ package final class WorksheetStore: @unchecked Sendable {
 
     private func stamp(_ url: URL) -> FileStamp? {
         if let known = scan?.stamps[url.path] { return known.map { FileStamp(modified: $0.modified, size: $0.size) } }
-        let found: FileStamp? = (try? files.attributesOfItem(atPath: url.path)).map {
-            FileStamp(modified: $0[.modificationDate] as? Date, size: ($0[.size] as? NSNumber)?.intValue)
-        }
+        // lstat: az attributesOfItem a kiterjesztett attribútumokat is beolvasná (listxattr / getxattr) – laponként fölösleges.
+        var info = stat()
+        let found: FileStamp? = lstat(url.path, &info) == 0 ? {
+            #if canImport(Darwin)
+            let time = info.st_mtimespec
+            #else
+            let time = info.st_mtim
+            #endif
+            return FileStamp(modified: Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_nsec) / 1e9), size: Int(info.st_size))
+        }() : nil
         scan?.stamps[url.path] = .some(found.map { (modified: $0.modified, size: $0.size) })
         return found
     }
@@ -4015,7 +4161,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     func read(_ url: URL) throws -> Worksheet {
-        guard files.fileExists(atPath: url.path) else { throw Abort(.notFound, reason: "A munkalap nem található.") }
+        guard exists(url) else { throw Abort(.notFound, reason: "A munkalap nem található.") }
         return try cached(url, in: &sheetCache) { data in
             let worksheet = try Worksheet.decodeFile(data)
             guard worksheet.schemaVersion == Worksheet.currentSchema else {

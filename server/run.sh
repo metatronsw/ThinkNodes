@@ -26,6 +26,7 @@ Server options (most used):
                     (listens on 127.0.0.1 unless --host is given).
   --http            Plain HTTP instead of HTTPS.
   --secure-cookies  Secure cookies with --http (behind a reverse proxy that terminates HTTPS).
+  --trust-proxy     Behind a reverse proxy: client address from X-Forwarded-For (password attempt limits).
   --port:N          Port (default 443, or 80 with --http).
   --rate:MS         Drag update interval in ms (default 100).
   --project:DIR     Project data folder (default ../projects).

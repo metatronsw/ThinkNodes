@@ -243,7 +243,10 @@
     if (selector) send("act", {kind: "input", selector, value: String(element.value).slice(0, 1000), checked: element.checked === true});
   }, true);
   window.addEventListener("keydown", event => {
-    if (!leading || !event.isTrusted || event.isComposing || event.key === "Escape" || typed(event.target) || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+    // Szövegmezőben a billentyűk nem mennek át (a mező értéke `input`-tal megy), csak az Enter: a követőnél az elküldi
+    // az űrlapot (replay, implicitSubmit).
+    if (!leading || !event.isTrusted || event.isComposing || event.key === "Escape" || (typed(event.target) && event.key !== "Enter")
+      || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
     const found = event.target === document.body ? null : actTarget(event.target);
     send("act", {kind: "key", selector: found?.selector, key: event.key.slice(0, 32), code: event.code.slice(0, 32),
       mods: [event.shiftKey, event.ctrlKey, event.altKey, event.metaKey]});
@@ -264,9 +267,25 @@
       element.dispatchEvent(new Event("change", {bubbles: true}));
     } else if (message.kind === "key" && typeof message.key === "string") {
       const target = element ?? document.activeElement ?? document.body, mods = Array.isArray(message.mods) ? message.mods : [];
-      for (const type of ["keydown", "keyup"]) target.dispatchEvent(new KeyboardEvent(type, {bubbles: true, cancelable: true, composed: true, view: window,
-        key: message.key, code: typeof message.code === "string" ? message.code : "", shiftKey: mods[0] === true, ctrlKey: mods[1] === true, altKey: mods[2] === true, metaKey: mods[3] === true}));
+      let prevented = false;
+      for (const type of ["keydown", "keyup"]) {
+        const event = new KeyboardEvent(type, {bubbles: true, cancelable: true, composed: true, view: window,
+          key: message.key, code: typeof message.code === "string" ? message.code : "", shiftKey: mods[0] === true, ctrlKey: mods[1] === true, altKey: mods[2] === true, metaKey: mods[3] === true});
+        if (!target.dispatchEvent(event) && type === "keydown") prevented = true;
+      }
+      // A szintetikus billentyű alapművelete nem fut le: az Enter egysoros mezőben – mint a böngészőben – elküldi az
+      // űrlapot (implicit beküldés: van küldőgombja, vagy egyetlen szövegmezője van), ha az oldal nem állította meg.
+      if (!prevented && message.key === "Enter" && !mods.some(Boolean)) implicitSubmit(target);
     }
+  }
+  const textInputs = new Set(["text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local", "month", "week", "time"]);
+  function implicitSubmit(field) {
+    const form = field?.form;
+    if (!form || field.tagName !== "INPUT" || !textInputs.has(field.type) || field.disabled || field.readOnly) return;
+    const submit = [...form.elements].find(item => item.type === "submit" && !item.disabled && (item.tagName === "BUTTON" || item.tagName === "INPUT"));
+    const fields = [...form.elements].filter(item => item.tagName === "INPUT" && textInputs.has(item.type));
+    if (!submit && fields.length !== 1) return;
+    try { form.requestSubmit ? form.requestSubmit(submit ?? undefined) : submit?.click(); } catch { /* érvénytelen küldőgomb */ }
   }
 
   // --- Görgetősáv a szerkesztőben (editor.js LiveFrame: saját sáv a doboz szélén, nagyítástól független vastagsággal).
@@ -358,13 +377,46 @@
   // Automatikus margó (`margin: auto` – középre igazítás): a kiszámolt stílus flex- és rácselemen 0-t ad rá (a böngésző
   // a szabad helyet az elrendezéskor osztja ki), a képen a doboz a szélre csúszna. A megadott érték a
   // `computedStyleMap`-ből olvasható (ahol van): az `auto` oldalak a stílus végére kerülnek.
+  // `computedStyleMap` nélkül (Firefox, régebbi Safari) a tartalék: a stíluslapok `auto` margójú szabályai (és a saját
+  // `style` attribútum), az elemre illő szelektorral; a kaszkád felülírását és a specificitást nem nézi, a médiafeltételt igen.
+  const sides = ["left", "right", "top", "bottom"];
+  let autoRules = null, autoRulesAt = 0;
+  function collectAutoRules() {
+    const now = performance.now();
+    if (autoRules && now - autoRulesAt < 1000) return autoRules;
+    autoRules = [];
+    autoRulesAt = now;
+    const visit = (rules, media) => {
+      for (const rule of rules ?? []) {
+        if (rule.cssRules && rule.media) { visit(rule.cssRules, rule.media.mediaText ? [...media, rule.media.mediaText] : media); continue; }
+        if (rule.cssRules && !rule.selectorText) { visit(rule.cssRules, media); continue; }
+        if (!rule.selectorText || !rule.style) continue;
+        const auto = sides.filter(side => rule.style.getPropertyValue("margin-" + side).trim() === "auto");
+        if (auto.length) autoRules.push({selector: rule.selectorText, media, auto});
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try { visit(sheet.cssRules, sheet.media?.mediaText ? [sheet.media.mediaText] : []); } catch { /* idegen eredetű stíluslap */ }
+    }
+    return autoRules;
+  }
   function autoMargins(element) {
     const map = element.computedStyleMap?.();
-    if (!map) return "";
     let text = "";
-    for (const side of ["left", "right", "top", "bottom"]) {
-      try { if (String(map.get("margin-" + side)) === "auto") text += "margin-" + side + ":auto;"; } catch {}
+    if (map) {
+      for (const side of sides) {
+        try { if (String(map.get("margin-" + side)) === "auto") text += "margin-" + side + ":auto;"; } catch {}
+      }
+      return text;
     }
+    const found = new Set(sides.filter(side => element.style?.getPropertyValue("margin-" + side).trim() === "auto"));
+    for (const rule of collectAutoRules()) {
+      if (rule.auto.every(side => found.has(side))) continue;
+      try {
+        if (rule.media.every(query => matchMedia(query).matches) && element.matches(rule.selector)) rule.auto.forEach(side => found.add(side));
+      } catch { /* érvénytelen szelektor ebben a böngészőben */ }
+    }
+    for (const side of sides) if (found.has(side)) text += "margin-" + side + ":auto;";
     return text;
   }
   // Teljes oldalas kép (kép mód): a képen nincs görgetés, a „képernyő” maga a teljes oldal. A képernyőhöz rögzített elem

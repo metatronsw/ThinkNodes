@@ -45,9 +45,16 @@ package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> Str
     for (index, code) in highlighted.enumerated() {
         html = html.replacingOccurrences(of: "\u{E000}\(index)\u{E001}", with: code)
     }
-    return html
+    // A csak képekből álló bekezdés (`md-images`): a képek a teljes szélességben, 16:9-es, legfeljebb 400 px magas
+    // helyen (app.css), mint a letöltött SVG-ben (StaticBoxes.swift githubMarkdownSVG) – a kép saját mérete egyikben sem számít.
+    let range = NSRange(html.startIndex..., in: html)
+    return imageParagraph.stringByReplacingMatches(in: html, range: range, withTemplate: "<p class=\"md-images\">$1</p>")
     } ?? escaped(source)
 }
+
+/// Csak képeket (esetleg linkbe téve) és közöket / sortöréseket tartalmazó bekezdés a cmark HTML-kimenetében.
+private nonisolated(unsafe) let imageParagraph = try! NSRegularExpression(
+    pattern: #"<p>((?:\s*(?:<a [^>]*>)?<img [^>]*>(?:</a>)?\s*(?:<br />)?)+\s*)</p>"#)
 
 /// A GitHub-nézet elemzése (githubMarkdownHTML és a letöltött SVG githubMarkdownSVG-je közös): cmark-gfm a GFM-kiterjesztésekkel
 /// és lábjegyzettel; a `body` a dokumentum gyökerét, az elemzőt és a beállításokat kapja (a hívás után felszabadulnak).
@@ -746,11 +753,12 @@ package func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> Source
 
     let step = size * 1.25, top = -labelHeight / 2
     var cursor = flow ? flowStart : max(0, (labelHeight - made.height) * rank)
-    var lines: [SourceLabelLine] = [], overflow = shown.count < all.count
+    var lines: [SourceLabelLine] = [], overflow = shown.count < all.count, lastRow: Row?
     for row in made.rows {
         let rowTop = cursor + row.gap
         if rowTop + step > labelHeight { overflow = true; break }
         cursor = rowTop + step
+        lastRow = row
         let end = row.to > row.from && shown[row.to - 1] == newline ? row.to - 1 : row.to
         var runs: [(text: String, kind: CodeTokenKind?)] = []
         var at = row.from
@@ -762,6 +770,24 @@ package func sourceLabelLines(_ node: Idea, obstacles: [TextObstacle]) -> Source
         }
         lines.append(SourceLabelLine(text: runs.map(\.text).joined(), runs: runs, x: -labelWidth / 2 + row.x,
                                      y: top + rowTop + size * (1.25 / 2 + 0.33)))
+    }
+    // Ami nem fér ki, az lemarad: az utolsó látható sor végén „…” jelzi (a sor végi szóközök nélkül; ha a jel nem fér el
+    // mellette, az utolsó betű(k) helyén). geometry.js sourceLabelLayout ugyanígy.
+    if overflow, let row = lastRow, var last = lines.popLast() {
+        let room = max(1, Int((row.width / (0.62 * size) + 1e-6).rounded(.down)))
+        var letters = Array(last.text.unicodeScalars)
+        while let tail = letters.last, tail == " " || tail == "\t" || tail == "\u{00A0}" { letters.removeLast() }
+        var keep = min(letters.count, room - 1)
+        var runs: [(text: String, kind: CodeTokenKind?)] = []
+        for run in last.runs where keep > 0 {
+            let scalars = Array(run.text.unicodeScalars)
+            runs.append((String(String.UnicodeScalarView(scalars.prefix(keep))), run.kind))
+            keep -= min(keep, scalars.count)
+        }
+        runs.append(("…", nil))
+        last.runs = runs
+        last.text = runs.map(\.text).joined()
+        lines.append(last)
     }
     return SourceLabel(lines: lines, size: size, overflow: overflow, labelWidth: labelWidth, labelHeight: labelHeight)
 }
@@ -979,15 +1005,24 @@ package func boxFillOpacity(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> 
 /// Olvasható szövegszín a doboz felületén (editor.js boxInk): ha a beállított szín kontrasztja a felülettel (a kitöltés
 /// a vászon fölött, a téma átlátszatlanságával) `minimumTextContrast` alatt van, a jelöltek (a téma tintájának nappali
 /// és esti változata) közül a jobban olvasható. Csak a dobozon álló szövegre: sima doboz, előnézeti kép nélkül,
-/// kitöltött háttérrel. A konténerbe tett doboz alatt is a vászon színével számol. nil: nem kell változtatni.
-package func labelInk(_ node: Idea, background: String, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
+/// kitöltött háttérrel. `background`: a vászon színe; `under`: ami a doboz alatt látszik (konténerbe tett doboznál a
+/// konténer látott színe, Worksheet.painted), nélküle a vászon. nil: nem kell változtatni.
+package func labelInk(_ node: Idea, background: String, under: String? = nil, graphics: VisualTheme.Graphics?, candidates: [String]) -> String? {
     guard node.type == "box", !node.fillsWithPreview else { return nil }
-    // Keret nélkül a szöveg közvetlenül a vásznon áll: a vászon színéhez olvasható.
-    let surface = [.canvas, .free].contains(node.resolvedBackgroundMode) ? background
-        : blendedColor(node.fill, over: background, alpha: boxFillOpacity(node, graphics)) ?? node.fill
+    let surface = visibleBoxSurface(node, background: background, under: under ?? background, graphics: graphics)
     guard let current = contrastRatio(node.textColor, surface), current < minimumTextContrast else { return nil }
     let best = candidates.compactMap { color in contrastRatio(color, surface).map { (color, $0) } }.max { $0.1 < $1.1 }
     return best.flatMap { $0.1 > current ? $0.0 : nil }
+}
+
+/// A doboz látott színe (editor.js visibleSurface): vászonszínű felületnél a vászon, Keret nélkül az alatta lévő felület
+/// (`under`: a konténer látott színe vagy a vászon), különben a kitöltés az alatta lévő felület fölött a téma átlátszatlanságával.
+package func visibleBoxSurface(_ node: Idea, background: String, under: String, graphics: VisualTheme.Graphics?) -> String {
+    switch node.resolvedBackgroundMode {
+    case .canvas: return background
+    case .free: return under
+    default: return blendedColor(node.fill, over: under, alpha: boxFillOpacity(node, graphics)) ?? node.fill
+    }
 }
 
 /// A vászon előtt álló szöveg színe (editor.js canvasInk): a jelöltek (a téma tintájának nappali és esti változata) közül
@@ -1656,9 +1691,9 @@ package func contentAnchorRatios(_ node: Idea, _ anchor: String) -> [Double]? {
 
 package func boardSVG(_ board: Worksheet, siteHost: String? = nil, assetBase: String? = nil, linkBase: String? = nil,
               mode: String? = nil, frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
-              fileText: (Idea) -> String? = { _ in nil }, anchors: WebAnchors = [:], grid: Bool = true) -> String {
+              fileText: (Idea) -> String? = { _ in nil }, anchors: WebAnchors = [:], grid: Bool = true, only: Set<String>? = nil) -> String {
     inlineIcons(renderWorksheetCanvas(board.painted(mode: mode), siteHost: siteHost, assetBase: assetBase, linkBase: linkBase,
-                                      frame: frame, aspect: aspect, fileText: fileText, anchors: anchors, showGrid: grid))
+                                      frame: frame, aspect: aspect, fileText: fileText, anchors: anchors, showGrid: grid, only: only))
 }
 
 /// - Parameter fileText: szövegfájl-objektum (`text`, `code`, `csv`) tartalma; a vásznon csak az eleje jelenik meg.
@@ -1670,7 +1705,7 @@ package func boardSVG(_ board: Worksheet, siteHost: String? = nil, assetBase: St
 package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
                            frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
                            fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false,
-                           anchors: WebAnchors = [:], showGrid: Bool = true) -> String {
+                           anchors: WebAnchors = [:], showGrid: Bool = true, only: Set<String>? = nil) -> String {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
@@ -1706,7 +1741,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                                                                width: child.width, height: child.height))
         }
     }
-    let drawings = board.nodes.map { ideaDrawing($0, graphics: graphics, obstacles: obstacles[$0.id] ?? [], markdownSource: markdownSource) }
+    var drawings = board.nodes.map { ideaDrawing($0, graphics: graphics, obstacles: obstacles[$0.id] ?? [], markdownSource: markdownSource) }
     let renderedIdeas = drawings.map(\.node)
     let nodes = Dictionary(uniqueKeysWithValues: renderedIdeas.map { ($0.id, $0) })
     // Adatvonalak: nyíl nélkül, félkoronggal; a grafikon forrása a bekötött táblázat (több közül az utolsó vonalé).
@@ -1719,6 +1754,12 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         if let a = edge.source.flatMap({ nodes[$0] }), let b = edge.target.node.flatMap({ nodes[$0] }) {
             if a.type == "chart" { chartSources[a.id] = b } else if b.type == "chart" { chartSources[b.id] = a }
         }
+    }
+    // `only`: csak ezek a dobozok rajzolódnak ki, vonal nélkül (egy doboz önálló rajza: a grafikon nyugalmi képéhez az
+    // adatforrás doboza és a vonala csak adatként kell, a képbe nem kerül).
+    if let only {
+        drawings = drawings.filter { only.contains($0.node.id) }
+        board.edges = []
     }
     // A kép kerete a tartalom tényleges széleihez igazodik (nem az origó köré szimmetrikus).
     var bounds = (minX: Double.infinity, minY: Double.infinity, maxX: -Double.infinity, maxY: -Double.infinity)

@@ -193,9 +193,10 @@ import VaporTesting
             try request.content.encode(Credentials(name: "admin", password: password, csrf: token), as: .urlEncodedForm)
         }
         let session = try cookie(signedIn)
-        func editor(_ path: String, referer: String?) async throws -> String {
+        func editor(_ path: String, referer: String?, site: String? = nil) async throws -> String {
             var headers: HTTPHeaders = ["Cookie": session, "Host": "localhost:8080"]
             if let referer { headers.add(name: .referer, value: "http://localhost:8080" + referer) }
+            if let site { headers.add(name: "Sec-Fetch-Site", value: site) }
             return try await get(browser, "/" + path + "/", headers: headers).body.string
         }
         // A projekt (legfelső) mappájában nincs Fel; az almappában a szülőmappába visz.
@@ -206,6 +207,9 @@ import VaporTesting
         #expect(!(try await editor("proj/al", referer: "/proj/al/?map")).contains("data-nav-back"))
         #expect(try await editor("proj/al", referer: "/proj/").contains("data-nav-back"))
         #expect(try await editor("proj/al", referer: "/proj/?map").contains("data-nav-back"))
+        // Referer nélkül (szigorú adatvédelmi beállítás) a saját oldalról nyitva (Sec-Fetch-Site) van Vissza, kívülről nincs.
+        #expect(try await editor("proj/al", referer: nil, site: "same-origin").contains("data-nav-back"))
+        #expect(!(try await editor("proj/al", referer: nil, site: "cross-site")).contains("data-nav-back"))
         // Fejléc balról jobbra: Admin, a felhasználó gombja (jelvénnyel), a Kijelentkezés felirattal a jobb szélen.
         let home = try await get(browser, "/", headers: ["Cookie": session]).body.string
         let user = try #require(home.range(of: "account-link")), logout = try #require(home.range(of: "<span>Kijelentkezés</span>")),
@@ -272,6 +276,16 @@ import VaporTesting
         #expect(fromPage.headers.first(name: .location) == "/proj/?chat#sitemap-chat")
         let section = try await get(browser, "/api/chat-section/proj?full=1", headers: ["Cookie": session]).body.string
         #expect(section.contains("data-full=\"1\"") && section.contains("Az oldalról") && !section.contains("Chat</a>"))
+        // A Chat oldalon az üzenet törölhető (űrlappal, szkript nélkül); az oldaltérképen nincs törlés gomb.
+        #expect(section.contains("data-chat-delete") && !after.contains("data-chat-delete"))
+        let id = try attribute("name=\"delete\" value=\"", in: section)
+        struct Removal: Content { var delete: String; var csrf: String; var full: String }
+        let removed = try await browser.sendRequest(.POST, "/api/chat-form/proj", headers: ["Cookie": session]) { request in
+            try request.content.encode(Removal(delete: id, csrf: csrf, full: "1"), as: .urlEncodedForm)
+        }
+        #expect(removed.headers.first(name: .location) == "/proj/?chat#sitemap-chat")
+        let remaining = try await get(browser, "/api/chat-section/proj?full=1", headers: ["Cookie": session]).body.string
+        #expect(remaining.components(separatedBy: "data-chat-delete").count == section.components(separatedBy: "data-chat-delete").count - 1)
         #expect(try await get(browser, "/proj/?chat").headers.first(name: .location)?.hasPrefix("/login") == true)
     }
 }
