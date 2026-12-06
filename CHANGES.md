@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-06 – Keret nélküli illesztett doboz szerkesztése
+
+- **Nagy betű írása:** Keret nélküli, a dobozhoz illesztett (AutoSize) dobozban szerkesztéskor a betű a helyén marad, nem csúszik fel és nem vágódik le; üres dobozban a kurzor a doboz magasságú.
+- **Safari:** gépeléskor a nézet nem ugrik el (ha a doboz alja a képen kívül van), és utána a pásztázás és a rács sem csúszik el.
+
 ## 2026-12-05 – Szövegfájl keret nélkül gomb nélkül; teljes megjegyzés; felirat a vonalban
 
 - **Szövegfájl doboz** (.txt, .md, .json stb.): a gyors eszközökből kikerült a keret ki/be gomb; a régi „keret kikapcsolva” beállítás nem hat, a doboz kerettel jelenik meg.

@@ -7,7 +7,7 @@ import {readFileSync, writeFileSync} from "node:fs";
 
 // A konténer szövegének blokkjai a tesztkészletből (a szerver canvasMarkdown-ja írja: RenderingTests.swift
 // textFlowMatchesSharedFixtures, THINKNODES_WRITE_FIXTURES=1); a böngészőben nincs markdown-elemző.
-const {labelLayout} = await import("../../Public/geometry.js");
+const {labelLayout, editLabelLayout} = await import("../../Public/geometry.js");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
 const lorem = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.";
@@ -56,5 +56,16 @@ if (process.argv.includes("--write")) {
   const cases = JSON.parse(readFileSync(fixture, "utf8"));
   assert.equal(cases.length, Object.keys(setups).length, "a fixture és az esetek száma eltér (--write)");
   for (const {name, nodes, blocks, lines: expected} of cases) assert.deepStrictEqual(lines(nodes, blocks), expected, "Eltérés: " + name);
+  // Szerkesztés Keret nélküli illesztett dobozon (editLabelLayout): a betűk kiférnek, a szerkesztő nem görgethető (`fixed`),
+  // a sor teteje a doboz fölött kezdődhet; üres szövegnél a méret a sormagasság szerint (a kurzor sora a dobozban marad).
+  const [free] = decodeWorksheet({nodes: [box("szabad", 0, 0, 400, 400, {text: "A", fitText: true, backgroundMode: "free"})]}).nodes;
+  const letter = editLabelLayout(free, "A");
+  assert.equal(letter.fixed, true, "illesztett nagy betű: a szerkesztő nem görgethető");
+  assert.ok(letter.top < 0 && letter.size * 0.71 <= letter.labelHeight, "illesztett nagy betű: a betű kifér, a sor feljebb kezdődik");
+  const empty = editLabelLayout(free, "");
+  assert.equal(empty.fixed, false, "üres szöveg: nincs látható betű");
+  assert.ok(empty.size * 1.25 <= empty.labelHeight && empty.size > empty.labelHeight / 1.25 - 1, "üres szöveg: a sor magassága a dobozé (" + empty.size + ")");
+  const [framed] = decodeWorksheet({nodes: [box("keretes", 0, 0, 400, 400, {text: "A", fitText: true})]}).nodes;
+  assert.equal(editLabelLayout(framed, "A").fixed, false, "kerettel: a sormagasság illeszt, a szerkesztő a régi");
   passed("Passed text flow parity (" + cases.length + " cases).");
 }

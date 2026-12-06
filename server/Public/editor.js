@@ -5749,6 +5749,9 @@ createApp({
         const made = editLabelLayout(node, text, node.textFlow !== false ? flowObstacles.value.get(node.id) ?? [] : [], {source});
         const tokens = highlightTokens(text, "md") ?? [];
         el.classList?.toggle("md-source", source);
+        // Keret nélküli illesztett szöveg: a betűk mind kiférnek, de a sorköz (1,25 em) a dobozon túlnyúlik – a keret ne
+        // legyen görgethető, különben a kurzor felfedése (revealCodeCaret, a böngészőé) feljebb tolná és levágná a szöveget.
+        el.parentElement?.classList?.toggle("box-edit-fixed", !!made.fixed);
         el.style.fontFamily = source ? "" : fontFamily(node.font);
         el.style.textTransform = !source && node.uppercase ? "uppercase" : "";
         el.style.fontSize = made.size + "px";
@@ -9045,8 +9048,14 @@ createApp({
       },
     };
     // A vászon rétege: a gyökér (események, osztályok), a közös <defs> és a jelenet – rajzolónként.
+    // A vászon rétegei (munkaterület, vászonterület, rajzoló) nem görgethetők (overflow: hidden), de a böngésző mégis
+    // elgörgetheti őket, amikor egy bennük álló elemet a képbe hoz: Safariban a táblázatszerkesztő megnyitása (a
+    // foreignObject-beli fókusz) a vászonterületet, a doboz szövegének gépelése (a kurzor felfedése, ha a sora a képen kívül
+    // ér) a rajzolót (`.dom-canvas`) görgette el – a nézet elugrott, és a dobozok a rácshoz képest újratöltésig elcsúsztak.
+    // A görgetés eseménye a festés előtt jön, így a visszaállítás nem látszik.
+    const keepUnscrolled = event => { const area = event.currentTarget; if (area.scrollLeft || area.scrollTop) { area.scrollLeft = 0; area.scrollTop = 0; } };
     function canvasLayer(props, defs) {
-      return h("div", {class: "canvas-layer dom-layer"}, [h("div", {...props, class: [props.class, "dom-canvas"]}, [
+      return h("div", {class: "canvas-layer dom-layer"}, [h("div", {...props, class: [props.class, "dom-canvas"], onScroll: keepUnscrolled}, [
         h("svg", {class: "canvas-defs", "aria-hidden": "true", "data-editor-only": ""}, [defs, h(UnderMasks, {key: "under-masks"})]),
         h("div", {class: "world-shift", ref: shiftElement}, [h("div", {class: "world", ref: worldElement}, [h(DomViewLayer)])]),
       ])]);
@@ -9089,9 +9098,6 @@ createApp({
       const {grid, glass} = graphics.value;
       const lined = grid === "drafting" || grid === "lines";
       // A háttér a munkalap színe (a rács alatt); a vászonréteg átlátszó.
-      // A vászonterület nem görgethető (overflow: hidden), de a böngésző fókuszáláskor mégis elgörgetheti: Safariban a
-      // táblázatszerkesztő megnyitása (a foreignObject-beli fókusz) egy teljes képernyőnyit görgetett rajta, a nézet elugrott.
-      const keepUnscrolled = event => { const area = event.currentTarget; if (area.scrollLeft || area.scrollTop) { area.scrollLeft = 0; area.scrollTop = 0; } };
       return h("div", {class: "canvas-area", onScroll: keepUnscrolled, style: {background: paint(board.value.background, 0)}}, [
         // Látványcsomag: lassan úszó fényfoltok a vászon alatt (app.css .canvas-aurora); csak a transzformjuk animált.
         liquid() ? h("div", {class: "canvas-aurora", "aria-hidden": "true", "data-editor-only": "",
@@ -10508,7 +10514,7 @@ createApp({
       const currentStatus = reconnect.value ? "Kattints az új célra vagy a vászonra. Esc a megszakításhoz."
         : notice.value;
       return [
-        h("div", {class: "editor-workspace", "data-glass": graphics.value.glass ? mode.value : undefined,
+        h("div", {class: "editor-workspace", onScroll: keepUnscrolled, "data-glass": graphics.value.glass ? mode.value : undefined,
           "data-effects": graphics.value.effects, "data-sketch": sketching() ? "" : undefined,
           "data-still": motionOff.value ? "" : undefined, "data-plain": plainBackground.value ? "" : undefined, style: {
           ...(sketching() ? {"--sketch-select": selectionTint()} : {}),

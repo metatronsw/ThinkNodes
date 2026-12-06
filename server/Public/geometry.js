@@ -909,7 +909,7 @@ export function labelLayout(node, blocks = [], obstacles = []) {
 // - nincs csonkítás: a dobozból kilógó sorok is megvannak (szerkesztéskor a szöveg görgethető);
 // - a markdown jelölés nyersen látszik; a betű a megjelenítésé (a doboz betűtípusa, alapmérete), a címsor (`#`) sora a
 //   megjelenítés címsorméretén, félkövéren (headingScale), a kerítéses kódblokk sora egyenközű betűvel.
-// Eredmény: {size, labelWidth, labelHeight, top, rows: [{from, to, x, width, gap, size, weight, code}]}; `top`: az első
+// Eredmény: {size, labelWidth, labelHeight, fixed, top, rows: [{from, to, x, width, gap, size, weight, code}]}; `top`: az első
 // sor távolsága a címketerület tetejétől, `x` / `width`: a sor helye a címketerületen belül, `gap`: a sor fölötti térköz,
 // `size` / `weight` / `code`: a sor betűje.
 // `source`: forrásnézet (a „Markdown forrásnézetben” beállítás; Rendering.swift sourceLabelLines párja): egyenközű,
@@ -1006,7 +1006,10 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
     made = makeRows(1);
     while (low <= high) {
       const middle = Math.floor((low + high) / 2), candidate = makeRows(middle);
-      if ((ink ? (inkOf(candidate)?.height ?? 0) : candidate.height) <= labelHeight && candidate.fits) { made = candidate; size = middle; low = middle + 1; }
+      // Látható betű nélkül (üres vagy csak szóköz): a sormagasság számít, különben a méret a keresés felső határára
+      // (a doboz kétszerese) ugrana, és az üres sor kurzora messze túlnyúlna a dobozon.
+      const inked = ink && inkOf(candidate);
+      if ((inked ? inked.height : candidate.height) <= labelHeight && candidate.fits) { made = candidate; size = middle; low = middle + 1; }
       else high = middle - 1;
     }
   } else made = makeRows(size);
@@ -1026,8 +1029,10 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
     }
   }
   // Látható részükkel illesztett sorok: a felső sor teteje lehet a címketerület fölött is (a sorköz túlnyúlik), `top` negatív.
+  // `fixed`: a betűk mind kiférnek, a szerkesztő nem görgethető (a sorközök túlnyúlása nem görgetnivaló; editor.js
+  // renderCodeEdit).
   const inkBlock = ink ? inkOf(made) : null, inkFits = !!inkBlock && inkBlock.height <= labelHeight;
-  return {size, labelWidth, labelHeight, top: flow ? flowStart : inkFits ? (labelHeight - inkBlock.height) * rank - inkBlock.from : Math.max(0, (labelHeight - made.height) * rank),
+  return {size, labelWidth, labelHeight, fixed: inkFits, top: flow ? flowStart : inkFits ? (labelHeight - inkBlock.height) * rank - inkBlock.from : Math.max(0, (labelHeight - made.height) * rank),
     rows: made.rows.map(({from, to, x, width, gap, size, weight, code}) => ({from, to, x, width, gap, size, weight, code}))};
 }
 

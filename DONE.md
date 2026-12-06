@@ -1,3 +1,5 @@
+- 2026-12-06 · Keret nélküli, illesztett (AutoSize) dobozba egy nagy betűt írva a betű nem csúszik fel és nem vágódik le: a szerkesztő kerete nem görgethető (a sorköz túlnyúlása nem görgetnivaló), üres szövegnél a betűméret a sormagasság szerint (nem a doboz kétszerese).
+- 2026-12-06 · Safariban a doboz szövegének gépelése (ha a kurzor sora a képen kívülre ért) nem görgeti el a vászon rajzolórétegét: a nézet nem ugrik el, a dobozok nem csúsznak el a rácshoz képest, a pásztázás nem akad be (a rajzoló és a munkaterület elgörgetése is azonnal visszaáll, mint a vászonterületé).
 - 2026-12-05 · Szövegfájl doboznál (.txt, .md, .json stb.) a gyors eszközök keret ki/be gombja és a hozzá tartozó kód (frame: false) megszűnt; keret nélkül a Keret nélkül gombbal.
 - 2026-12-05 · A Fájlnév szerkesztése gomb ikonja a doboz Név szerkesztése gombjáé (title-outside).
 - 2026-12-05 · Új vonal létrehozásakor a felirat alapból a vonalban áll (Felirat a vonalban).
