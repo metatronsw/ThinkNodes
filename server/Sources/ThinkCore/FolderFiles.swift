@@ -651,6 +651,24 @@ extension WorksheetStore {
         }
     }
 
+    /// Szabad név a nagy feltöltéshez (a szerkesztő vásznára húzott 12 MiB fölötti kép vagy hang): foglalt névnél
+    /// sorszámot kap („név 2.png”, „név 3.png” …). A 12 MiB alatti kép és hang belső azonosítóval tárolódik, ott
+    /// nincs ütközés; így a nagy is ugyanúgy újra ráhúzható. Más hiba (érvénytelen név, táblázat) változatlanul dobódik.
+    package func freeUploadName(_ folder: WorksheetPath, named name: String, user: User?, unlocks: Set<String>) throws -> String {
+        try lock.withLock {
+            let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: false)
+            let ext = (name as NSString).pathExtension, stem = (name as NSString).deletingPathExtension
+            var candidate = name, number = 1
+            while true {
+                do { try checkUploadName(candidate, in: ctx.directory, metadata: ctx.local); return candidate }
+                catch let error as Abort where error.status == .conflict && number < 999 {
+                    number += 1
+                    candidate = stem + " \(number)" + (ext.isEmpty ? "" : "." + ext)
+                }
+            }
+        }
+    }
+
     /// 2. lépés: a megérkezett fájl ellenőrzése (ismert típusnál a fejléce) és a helyére tétele.
     package func finishFolderUpload(_ folder: WorksheetPath, temporary: URL, named name: String, user: User?, unlocks: Set<String>) throws {
         try lock.withLock {

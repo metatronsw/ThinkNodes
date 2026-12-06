@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-06 – Nagy kép és hang mentése a szerkesztőben
+
+- **Nagy kép és hang a vásznon:** a szerkesztőbe húzott 12 MiB fölötti kép és hang doboza most mentődik is (eddig újratöltés után eltűnt). Ha a mappában már van ilyen nevű fájl, az új sorszámot kap („név 2.png”), mint a kisebb médiánál; a többi fájltípus foglalt névre továbbra sem töltődik fel.
+
 ## 2026-12-06 – Esti kör: Chat és Log, nagy fájlok, oldaltérkép, szerkesztő
 
 - **Chat oldal:** visszafelé lapozható (1000 üzenetes lapok), a saját (adminnak bármely) üzenet törölhető, és a kijelölt üzenetek a Logba küldhetők (új ticket vagy hozzászólás), mint a szerkesztő csevegőjéből.

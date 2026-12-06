@@ -54,6 +54,8 @@ const readOnly = mount.dataset.readonly === "true";
 const readOnlyReason = mount.dataset.readonlyReason || "Ezt a lapot csak olvashatod.";
 // A lap mappájának címe (a mappa főlapjánál azonos a lapéval): ehhez viszonyulnak a relatív laplinkek és a saját fájlok.
 const folder = mount.dataset.folder ?? path;
+// A lap mappája a projekten belül (a tallózó és a fájldobozok `source`-a; a gyökérmappa "").
+const ownSource = folder.split("/").slice(1).map(decodeURIComponent).join("/");
 // A lap címe (server/docs/url-plan.md): a mappa címe és a `?page=<lapnév>` (főlapnál is kifejezetten), és a mappa
 // oldaltérképe ezzel a lappal kijelölve – ide visz a bezárás.
 const pageAddress = "/" + folder + "/" + (path.length > folder.length ? "?page=" + path.slice(folder.length + 1) : "");
@@ -3312,7 +3314,7 @@ createApp({
           if (sourcePath !== path) {
             const url =["image", "audio"].includes(rootType(item.type)) ? fileURL(sourcePath, item.file) : "/api/box-file/" + sourcePath + "?id=" + encodeURIComponent(item.id);
             const blob = await (await checked(await fetch(url))).blob();
-            const imported = await importFile(new File([blob], fileName(item.file, isImage(item)), {type: blob.type}), path, csrf, {htmlAsWeb: false});
+            const imported = await importFile(new File([blob], fileName(item.file, isImage(item)), {type: blob.type}), path, csrf, {htmlAsWeb: false, source: ownSource});
             if (!imported) return;
             addNode(position, {...imported, ...copied, type: imported.type});
             return;
@@ -3344,7 +3346,7 @@ createApp({
             continue;
           }
           // A .csv önálló szöveges dokumentum: táblázat csak kifejezett kérésre készül belőle (docs/EXCEL.md 7. fejezet).
-          const properties = await importFile(blob, path, csrf);
+          const properties = await importFile(blob, path, csrf, {source: ownSource});
           if (!properties) continue;
           if (!online.value) throw Error("A kapcsolat megszakadt.");
           const y = bottom + (belowButton || bottom !== position.y ? properties.height / 2 : 0);
@@ -3407,9 +3409,8 @@ createApp({
       transfer(async () => {
         const choice = await openFileBrowser(path, csrf);
         if (!choice || !online.value) return;
-        const own = folder.split("/").slice(1).map(decodeURIComponent).join("/");
         // Saját mappa: belső azonosítóval a megszokott hivatkozás; azonosító nélküli kép/hang közösként, valódi névvel.
-        const source = choice.source === own && (choice.asset || !/\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|aac)$/i.test(choice.name))
+        const source = choice.source === ownSource && (choice.asset || !/\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|aac)$/i.test(choice.name))
           ? undefined : choice.source;
         const position = worldAtCenter();
         if (choice.kind === "web") {

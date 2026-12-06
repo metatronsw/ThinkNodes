@@ -126,7 +126,9 @@ export async function storeAttachment(blob, path, csrf, name) {
 
 // Importált fájlból objektum (docs/node-types.md): kép és hang médiaként, minden más tartalom szerint szöveg vagy dokumentum.
 // `htmlAsWeb`: az önálló HTML saját .web lesz (feltöltés); a meglévő fájldoboz másolásánál fájl marad.
-export async function importFile(blob, path, csrf, {htmlAsWeb = true} = {}) {
+// `source`: a lap mappája a projekten belül (a tallózó `source`-a; a gyökérmappa ""): a 12 MiB fölötti kép és hang a
+// mappában a valódi nevén áll, a doboza erre hivatkozik (mint a tallózóból beillesztett, azonosító nélküli médiáé).
+export async function importFile(blob, path, csrf, {htmlAsWeb = true, source} = {}) {
   const name = blob.name || (blob.type.startsWith("image/") ? "Beillesztett kép.png" : "Dokumentum");
   const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
   if (ext === "thnode") {
@@ -173,15 +175,19 @@ export async function importFile(blob, path, csrf, {htmlAsWeb = true} = {}) {
     // fájl), minden más dokumentumdoboz (letöltés). Kiterjesztés nélküli beillesztett kép csak 12 MiB-ig.
     if (pastedImage) throw Error("A beillesztett kép legfeljebb 12 MiB lehet.");
     if (blob.size > 4*1024*1024*1024) throw Error("A fájl legfeljebb 4 GiB lehet.");
-    const stored = name.normalize("NFC");
-    const response = await fetch("/api/folder-upload/" + path + "?name=" + encodeURIComponent(stored), {
+    // A kép és a hang foglalt névnél sorszámot kap (`unique=1`, „név 2.png”): a kisebb médiának belső azonosítója van,
+    // az is újra ráhúzható. A többi fájl a kisebbekhez hasonlóan foglalt névre nem töltődik fel.
+    const media = mediaType(ext) && source != null;
+    let stored = name.normalize("NFC");
+    const response = await fetch("/api/folder-upload/" + path + "?name=" + encodeURIComponent(stored) + (media ? "&unique=1" : ""), {
       method: "POST", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": csrf}, body: blob,
     });
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));
       throw Error(detail.reason || "A fájl feltöltése sikertelen (" + response.status + ").");
     }
-    if (mediaType(ext)) return sharedFileBox(stored, path);
+    stored = (await response.json().catch(() => ({}))).name || stored;
+    if (media) return sharedFileBox(stored, path, source);
     return {type: "document", file: {asset: stored, filename: stored, showFilename: true}, width: 260, height: 120};
   }
   const media = pastedImage ? "image" : mediaType(ext);

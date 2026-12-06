@@ -359,6 +359,13 @@ import VaporTesting
     // Foglalt név, táblázatfájl, rossz fejléc (PNG-nek mondott szöveg), jogosulatlan feltöltő.
     #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "nagy.bin", user: owner, unlocks: []) }
     #expect(throws: Abort.self) { try store.beginFolderUpload(project, named: "tabla.tntable", user: owner, unlocks: []) }
+    // Szabad név (`unique=1`, a vászonra húzott nagy kép / hang): foglaltnál sorszám, szabadnál marad; más hiba nem nyelődik el.
+    #expect(try store.freeUploadName(project, named: "nagy.bin", user: owner, unlocks: []) == "nagy 2.bin")
+    try Data().write(to: folder.appendingPathComponent("nagy 2.bin"))
+    #expect(try store.freeUploadName(project, named: "nagy.bin", user: owner, unlocks: []) == "nagy 3.bin")
+    #expect(try store.freeUploadName(project, named: "uj kép.png", user: owner, unlocks: []) == "uj kép.png")
+    #expect(throws: Abort.self) { try store.freeUploadName(project, named: "tabla.tntable", user: owner, unlocks: []) }
+    #expect(throws: Abort.self) { try store.freeUploadName(project, named: "x.bin", user: nil, unlocks: []) }
     let fake = try store.beginFolderUpload(project, named: "kep.png", user: owner, unlocks: [])
     try Data("nem kep".utf8).write(to: fake)
     #expect(throws: Abort.self) { try store.finishFolderUpload(project, temporary: fake, named: "kep.png", user: owner, unlocks: []) }

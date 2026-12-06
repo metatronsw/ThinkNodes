@@ -45,17 +45,19 @@ def own(s, kind):
           b.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
           const o = document.querySelector('.draw-tools [aria-label="Filctoll"]'); if (!o) return false; o.click(); return true""")
     else:
-        b = s.js("const r = document.querySelector('.laser-tool')?.getBoundingClientRect(); return r ? {x: r.left + r.width / 2, y: r.top + r.height / 2} : null")
-        ok = bool(b)
-        if ok: s.pointer([move(b["x"], b["y"], 0), DOWN, pause(40), UP]); time.sleep(.4)
+        # Szkripttel kattint (mint a filcnél): a gomb az eszköztár alján lehet, a `move` pedig y = 880-nál vág – a valódi
+        # kattintás a vászonra esett, a lézer be sem kapcsolt, és a mérés egy doboz húzását rögzítette (2026-12-06).
+        ok = s.js("""const b = document.querySelector('.laser-tool'); if (!b) return false;
+          if (b.getAttribute('aria-pressed') !== 'true') b.click(); return true""")
+        time.sleep(.4)
     if not ok: return {"skipped": "nincs rajzeszköz"}
+    if not s.js("return !!document.querySelector('.laser-overlay[data-tool]')"): return {"skipped": "a rajzeszköz nem kapcsolt be"}
     a = s.js("return __perf.area()")
     frames = recorded(s, lambda: s.pointer(circles(a["cx"], a["cy"])))
     s.call("POST", "/actions", {"actions": [{"type": "key", "id": "kb", "actions": [{"type": "keyDown", "value": ""}, {"type": "keyUp", "value": ""}]}]})
     time.sleep(.5)
     # Kikapcsolás: a gomb kattintása (a kiválasztott eszköz marad, de nincs bekapcsolva).
-    b = s.js("const r = document.querySelector('.laser-tool')?.getBoundingClientRect(); return r ? {x: r.left + r.width / 2, y: r.top + r.height / 2} : null")
-    if b: s.pointer([move(b["x"], b["y"], 0), DOWN, pause(40), UP]); time.sleep(.4)
+    s.js("const b = document.querySelector('.laser-tool'); if (b?.getAttribute('aria-pressed') === 'true') b.click(); return 1"); time.sleep(.4)
     return {**summary(frames), "slow": frames.get("slow", [])[:6], "ms": frames.get("ms")}
 
 def main():

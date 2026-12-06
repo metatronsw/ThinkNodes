@@ -1324,9 +1324,17 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         // Mappa- vagy lapcím (a szerkesztő a lap címét küldi): a lap a saját mappájába tölt.
         let folder = try await store.sheetPath(req).folderMain
-        guard let name = req.query[String.self, at: "name"]?.precomposedStringWithCanonicalMapping else { throw Abort(.badRequest) }
+        guard var name = req.query[String.self, at: "name"]?.precomposedStringWithCanonicalMapping else { throw Abort(.badRequest) }
+        // `unique=1` (a szerkesztő vászna): foglalt névnél sorszámos szabad név; a válasz a végleges nevet adja.
+        if req.query[String.self, at: "unique"] == "1" {
+            let requested = name
+            name = try await req.application.threadPool.runIfActive {
+                try store.freeUploadName(folder, named: requested, user: identity.user, unlocks: identity.unlocks)
+            }
+        }
+        let stored = name
         let temporary = try await req.application.threadPool.runIfActive {
-            try store.beginFolderUpload(folder, named: name, user: identity.user, unlocks: identity.unlocks)
+            try store.beginFolderUpload(folder, named: stored, user: identity.user, unlocks: identity.unlocks)
         }
         do {
             let handle = try FileHandle(forWritingTo: temporary)
@@ -1339,7 +1347,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 try await req.application.threadPool.runIfActive { try handle.write(contentsOf: data) }
             }
             try await req.application.threadPool.runIfActive {
-                try store.finishFolderUpload(folder, temporary: temporary, named: name, user: identity.user, unlocks: identity.unlocks)
+                try store.finishFolderUpload(folder, temporary: temporary, named: stored, user: identity.user, unlocks: identity.unlocks)
             }
         } catch {
             // Csak a saját, félbemaradt ideiglenes fájl törlődik.
@@ -1347,7 +1355,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             throw error
         }
         live.pages.publish(.attachments, at: folder)
-        return Response(status: .created)
+        let response = Response(status: .created)
+        try response.content.encode(["name": stored])
+        return response
     }
 
     // „Fájlok a vászonra”: a lap mappájának azon fájljai, amelyek a lapon nincsenek dobozon, új dobozként a lapra.

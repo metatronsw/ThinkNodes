@@ -63,7 +63,8 @@ Jelölés – minden tétel ezzel kezdődik:
 + Előadás-szinkron két böngészővel: a követő ablaka követi-e a vezető aloldalát és görgetését (géppel csak a keretek ellenőrzése és a híd üzenetei vannak tesztelve).
 
 ### Csak olvasható szerkesztő (2026-12-01)
-- Vendégként csak Chrome-ban, géppel ellenőrizve (`picsa`): kijelölés, húzás, dupla kattintás, Delete, jobb klikk, a „Csak olvasható” jelzés, az Előadás gomb hiánya; a revízió nem változott, konzolhiba nem volt. Nincs kipróbálva: táblázat / CSV és szövegfájl görgetése, előnézetes doboz linkjének követése, keresés, előadás követése, lézer.
+- Vendégként csak Chrome-ban, géppel ellenőrizve (`picsa`; 2026-12-06 `chrome-guest.mjs`, belépés nélkül, normál módú szerveren): kijelölés, húzás, dupla kattintás, Delete, jobb klikk, a „Csak olvasható” jelzés, az Előadás gomb hiánya, szöveg-, kód-, táblázat- és CSV-doboz görgetése, laplink követése dupla kattintással, keresés; a lapfájlok nem változtak, konzolhiba nem volt. Nincs kipróbálva: előadás követése vendégként (bejelentkezett előadó kell).
+* Belépés nélküli vendég lézere és filce csak nála látszik: a szerver a név nélküli résztvevő rajzát nem küldi tovább (`Collaboration.swift`, `sender.name != nil`), a gombot mégis megkapja, jelzés nélkül (2026-12-06, `chrome-guest.mjs`: 14 elküldött, 0 megérkezett üzenet). Döntés: továbbítsa a szerver (vendégszínnel), vagy a gomb maradjon el / jelezze, hogy csak helyben rajzol?
 + Safariban, érintőképernyőn és valódi vendégként (másik böngészőben, belépés nélkül) szemmel nézendő a csak olvasható szerkesztő.
 
 ### Design és felhasználók (2026-11-30)
@@ -138,7 +139,7 @@ Használati logika, érthetőség:
 
 ### Filctoll, lézer, egyszeri eszköz (2026-11-27)
 + A gomb hosszú nyomása (0,45 mp) valódi egérrel és érintéssel; Safariban az egész.
-- Saját lézer Safariban (`safari-draw.py`, 2026-12-06): 57 fps, de az elején egy 120–135 ms-os és a kifutás végén egy 70–80 ms-os képkocka (a filc és a másik résztvevő rajzának nézése 60 fps, akadás nélkül).
+- A Safari-mérőszkriptek `move()` segédje (`Tests/Perf/perf.py`) az y koordinátát 880-nál vágja, a lap ablaka viszont 948 px magas: az eszköztár alsó gombjai (pl. lézer, y ≈ 926) valódi egérrel nem kattinthatók, a kattintás a vászonra esik (2026-12-06; a `safari-draw.py` ezért szkripttel kapcsol). Átnézendő, melyik Safari-próba kattint az alsó sávba, és a vágás a valódi ablakmérethez igazítandó.
 + Zoom és lézer / megosztott egérmutató Safariban valódi görgővel és trackpaddel, két böngészővel (a fogadó oldalon a mutató helye).
 
 ### Szerver Fedora 45-ön (2026-11-27)
