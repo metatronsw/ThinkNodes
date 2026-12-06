@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-06 – Doboz szerkesztése a megjelenés szerint
+
+- **Szerkesztésbe lépve nem mozdul:** a szöveg végi üres sor nem emeli fel a szöveget, a sor végi szóköz nem tolja el a középre / jobbra igazított sort.
+- **Safari:** a sorkizárt szöveg szerkesztés közben is sorkizárt.
+- **Kerek betű Keret nélküli illesztett dobozban:** az „O”, „Ő”, „S” alja nem lóg ki a dobozból, szerkesztéskor nem vágódik le.
+
 ## 2026-12-06 – Keret nélküli illesztett doboz szerkesztése
 
 - **Nagy betű írása:** Keret nélküli, a dobozhoz illesztett (AutoSize) dobozban szerkesztéskor a betű a helyén marad, nem csúszik fel és nem vágódik le; üres dobozban a kurzor a doboz magasságú.

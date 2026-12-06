@@ -34,6 +34,8 @@ const setups = {
   // Keret nélkül, a dobozhoz illesztve: a betűk látható része tölti ki a dobozt (inkSpan), nem a sormagasság.
   "keret nélkül illesztett A": [box("kontener", 0, 0, 544, 544, {text: "A", fitText: true, backgroundMode: "free"})],
   "keret nélkül illesztett két sor felül": [box("kontener", 0, 0, 400, 300, {text: "Ágy\n\npárna", fitText: true, backgroundMode: "free", vAlign: "top"})],
+  // A kerek betű kissé az alapvonal alá és a nagybetű-magasság fölé nyúlik (inkExtent roundOver).
+  "keret nélkül illesztett Ő és O": [box("kontener", 0, 0, 300, 300, {text: "ŐO", fitText: true, backgroundMode: "free"})],
   "szöveg nem fér ki": [box("kontener", 0, 0, 520, 300, {text, container: true, align: "left", vAlign: "top"}), box("a", 120, -60, 200, 120, {parent: "kontener"})],
 };
 
@@ -65,6 +67,12 @@ if (process.argv.includes("--write")) {
   const empty = editLabelLayout(free, "");
   assert.equal(empty.fixed, false, "üres szöveg: nincs látható betű");
   assert.ok(empty.size * 1.25 <= empty.labelHeight && empty.size > empty.labelHeight / 1.25 - 1, "üres szöveg: a sor magassága a dobozé (" + empty.size + ")");
+  // A szöveg végi sortörés (üres sor) nem emeli a szöveget, és az illesztett betűt sem kisebbíti (a megjelenítés sem számolja).
+  const [plain] = decodeWorksheet({nodes: [box("sima", 0, 0, 260, 160, {text: "Hello"})]}).nodes;
+  assert.equal(editLabelLayout(plain, "Hello\n\n").top, editLabelLayout(plain, "Hello").top, "záró sortörés: a szöveg helye nem változik");
+  const [fitted] = decodeWorksheet({nodes: [box("illesztett", 0, 0, 300, 200, {text: "Hello", fitText: true})]}).nodes;
+  assert.equal(editLabelLayout(fitted, "Hello\n").size, editLabelLayout(fitted, "Hello").size, "záró sortörés: az illesztett betű mérete nem változik");
+  assert.equal(editLabelLayout(fitted, "Hello\n").rows.length, 2, "záró sortörés: az üres sor megvan (kurzor)");
   const [framed] = decodeWorksheet({nodes: [box("keretes", 0, 0, 400, 400, {text: "A", fitText: true})]}).nodes;
   assert.equal(editLabelLayout(framed, "A").fixed, false, "kerettel: a sormagasság illeszt, a szerkesztő a régi");
   passed("Passed text flow parity (" + cases.length + " cases).");

@@ -2149,6 +2149,53 @@
   ]
  },
  {
+  "name": "keret nélkül illesztett Ő és O",
+  "nodes": [
+   {
+    "id": "kontener",
+    "type": "box",
+    "text": "ŐO",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 0,
+     "y": 0
+    },
+    "w": 300,
+    "h": 300,
+    "fitText": true,
+    "backgroundMode": "free"
+   }
+  ],
+  "blocks": [
+   {
+    "kind": "body",
+    "runs": [
+     {
+      "format": {
+       "bold": false,
+       "code": false,
+       "italic": false,
+       "link": false
+      },
+      "text": "ŐO"
+     }
+    ]
+   }
+  ],
+  "lines": [
+   {
+    "text": "ŐO",
+    "x": 0,
+    "y": 98.58,
+    "anchor": "middle"
+   }
+  ]
+ },
+ {
   "name": "szöveg nem fér ki",
   "nodes": [
    {

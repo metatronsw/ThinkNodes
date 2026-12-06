@@ -64,15 +64,19 @@ export const inkFitted = node => !!node.fitText && node.backgroundMode === "free
 // A sor betűinek becsült látható kiterjedése em-ben az alapvonaltól: `top` fölötte, `bottom` alatta (Rendering.swift
 // inkExtent párja; pontosan egyezniük kell). Ékezetes nagybetű 0,95; kisbetű ékezet és szár nélkül 0,53; pont, vessző,
 // aláhúzás 0,15; nagybetű és számjegy 0,71 (a rendszerbetű nagybetű-magassága); más (szár, ékezet, jel) 0,76. Lelógó szár
-// (g j p q y Q , ;) 0,22.
+// (g j p q y Q , ;) 0,22. A kerek betű (O, C, S, a, o …) a nagybetű-, illetve x-magasság fölé és az alapvonal alá
+// kissé túlnyúlik (`roundOver`, 0,02): enélkül az „O” alja kilógott a dobozból, szerkesztéskor levágódott.
+const roundOver = 0.02;
+const roundTop = "OQCGS0368acegos", roundBottom = "OÓÖŐQCGSUÚÜŰJ035689abcdeoóöősuúüű";
 function inkExtent(text) {
   let top = 0, bottom = 0;
   for (const letter of text) {
     if (/\s/.test(letter)) continue;
-    const high = "ÁÉÍÓÖŐÚÜŰ".includes(letter) ? 0.95 : "acemnorsuvwxz".includes(letter) ? 0.53 : ".,_".includes(letter) ? 0.15
-      : /[A-Z0-9]/.test(letter) ? 0.71 : 0.76;
+    const high = ("ÁÉÍÓÖŐÚÜŰ".includes(letter) ? 0.95 : "acemnorsuvwxz".includes(letter) ? 0.53 : ".,_".includes(letter) ? 0.15
+      : /[A-Z0-9]/.test(letter) ? 0.71 : 0.76) + (roundTop.includes(letter) ? roundOver : 0);
     if (high > top) top = high;
-    if ("gjpqyQ,;".includes(letter) && 0.22 > bottom) bottom = 0.22;
+    const low = "gjpqyQ,;".includes(letter) ? 0.22 : roundBottom.includes(letter) ? roundOver : 0;
+    if (low > bottom) bottom = low;
   }
   return {top, bottom};
 }
@@ -942,7 +946,7 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
       const letterSize = letter => { let total = 0; for (const part of upper(letter)) total += measure(part); return total; };
       if (!source.trim()) {
         // Üres sor: helyet foglal, de nem kerül ki semmit (labelLayout: a blokk előtti üres sorok).
-        rows.push({from, to: next, x: 0, width: labelWidth, gap: 0, used: 0, size, weight, code, step});
+        rows.push({from, to: next, x: 0, width: labelWidth, gap: 0, used: 0, size, weight, code, step, blank: true});
         cursor += step;
         from = next;
         continue;
@@ -993,7 +997,13 @@ export function editLabelLayout(node, text = "", obstacles = [], {source = false
       endRow(next);
       from = next;
     }
-    return {rows, fits, height: rows.reduce((sum, line) => sum + line.step + line.gap, 0)};
+    // A szöveg végi üres sorok (pl. a záró sortörés után) nem számítanak a magasságba: a megjelenítés sem rajzolja
+    // őket, így szerkesztésbe lépve a szöveg nem ugrik fel (és illesztett dobozban a betű sem kisebb). Csupa üres sornál
+    // (üres szöveg) a kurzor sora számít.
+    let counted = rows.length;
+    while (counted > 0 && rows[counted - 1].blank) counted--;
+    if (!counted) counted = rows.length;
+    return {rows, fits, height: rows.slice(0, counted).reduce((sum, line) => sum + line.step + line.gap, 0)};
   }
 
   let size = node.fitText ? 1 : Math.round(node.fontSize ?? 16), made;

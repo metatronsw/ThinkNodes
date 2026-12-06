@@ -1338,6 +1338,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .box-edit-scroll.box-edit-fixed { overflow: clip; display: flow-root; }
 .node-box-input { margin: 0; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; }
 .box-edit-row { display: block; }
+/* A sor végi szóközök (editor.js renderCodeEdit): látszanak (kurzor, kijelölés), de nem foglalnak helyet – az igazításba
+   nem számítanak bele, mint a megjelenítésben. */
+.box-edit-tail { display: inline-block; width: 0; white-space: pre; }
 /* Markdown forrásnézete: egyenközű, egyforma betű, csak a szín jelöl (Public/highlight/markdown.js). */
 .md-source, .is-uppercase .node-plain.md-source { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; font-weight: 400; text-transform: none; }
 .md-source .hl-c { font-style: normal; }

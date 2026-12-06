@@ -5767,7 +5767,9 @@ createApp({
           const line = sourceLine(row);
           if (node.justified && !row.code && !/^ {0,3}#{1,6}(\s|$)/.test(line)) {
             const wrapped = row.to < text.length && text[row.to - 1] !== "\n" && /\S\s+\S/.test(text.slice(row.from, row.to));
-            return wrapped ? "justify;text-align-last:justify" : "left";
+            // A Safari megőrzött szóközök mellett (pre-wrap) nem zár sorkizártan: a tördelt sor szóközei itt
+            // összevonhatók (a sor egyben marad, a tördelést az editLabelLayout adja).
+            return wrapped ? "justify;text-align-last:justify;white-space:normal" : "left";
           }
           return /^\s{2,}([-*+]|\d+[.)])\s/.test(line) ? "left" : align;
         };
@@ -5775,8 +5777,19 @@ createApp({
           : "font-size:" + row.size + "px;font-weight:" + row.weight + (row.code ? ";font-family:ui-monospace,SFMono-Regular,Menlo,monospace" : "") + ";";
         // A sor stílusa szkriptből (CSSOM) kerül rá: a lapok CSP-je (style-src 'self') az innerHTML-be írt style
         // attribútumot eldobja – így a sor igazítása, betűje és helye elveszne (Safariban és Chrome-ban is).
+        // A sor végi szóközök (a tördelés helyén, illetve a bekezdés végén) nulla szélességű elembe kerülnek: a
+        // megjelenítés nem rajzolja őket, így az igazításba (közép, jobb, sorkizárt) sem számíthatnak bele – különben a
+        // sor szerkesztésbe lépve fél / egész szóköznyit elcsúszna. A szöveg és a karakterpozíciók nem változnak.
+        const rowHTML = row => {
+          const end = row.to > row.from && text[row.to - 1] === "\n" ? row.to - 1 : row.to;
+          let tail = end;
+          while (tail > row.from && (text[tail - 1] === " " || text[tail - 1] === "\t")) tail--;
+          if (tail === row.from || tail === end) return tokensHTML(text, tokens, row.from, row.to);
+          return tokensHTML(text, tokens, row.from, tail) + '<span class="box-edit-tail">' + tokensHTML(text, tokens, tail, end) + "</span>"
+            + tokensHTML(text, tokens, end, row.to);
+        };
         el.innerHTML = made.rows.map((row, index) => '<span class="box-edit-row">'
-          + tokensHTML(text, tokens, row.from, row.to) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
+          + rowHTML(row) + (index === made.rows.length - 1 ? "\n" : "") + "</span>").join("");
         const spans = made.rows.map((row, index) => {
           const span = el.children?.[index];
           if (span?.style) span.style.cssText = rowFont(row) + "margin:" + row.gap + "px 0 0 " + row.x + "px;width:" + row.width + "px;text-align:" + rowAlign(row);

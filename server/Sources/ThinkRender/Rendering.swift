@@ -134,13 +134,16 @@ package func labelArea(_ node: Idea) -> (width: Double, height: Double) {
 package func inkFitted(_ node: Idea) -> Bool { node.fitText == true && node.backgroundMode == .free }
 
 /// A sor betűinek becsült látható kiterjedése em-ben az alapvonaltól (geometry.js inkExtent párja; pontosan egyezniük kell).
+/// A kerek betű a nagybetű-, illetve x-magasság fölé és az alapvonal alá 0,02 em-mel túlnyúlik.
 private func inkExtent(_ text: String) -> (top: Double, bottom: Double) {
+    let roundOver = 0.02, roundTop = "OQCGS0368acegos", roundBottom = "OÓÖŐQCGSUÚÜŰJ035689abcdeoóöősuúüű"
     var top = 0.0, bottom = 0.0
     for letter in text where !letter.isWhitespace {
-        let high = "ÁÉÍÓÖŐÚÜŰ".contains(letter) ? 0.95 : "acemnorsuvwxz".contains(letter) ? 0.53 : ".,_".contains(letter) ? 0.15
-            : "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains(letter) ? 0.71 : 0.76
+        let high = ("ÁÉÍÓÖŐÚÜŰ".contains(letter) ? 0.95 : "acemnorsuvwxz".contains(letter) ? 0.53 : ".,_".contains(letter) ? 0.15
+            : "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains(letter) ? 0.71 : 0.76) + (roundTop.contains(letter) ? roundOver : 0)
         if high > top { top = high }
-        if "gjpqyQ,;".contains(letter) && 0.22 > bottom { bottom = 0.22 }
+        let low = "gjpqyQ,;".contains(letter) ? 0.22 : roundBottom.contains(letter) ? roundOver : 0
+        if low > bottom { bottom = low }
     }
     return (top, bottom)
 }

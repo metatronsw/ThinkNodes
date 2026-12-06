@@ -1,3 +1,7 @@
+- 2026-12-06 · Doboz szerkesztése: a szöveg végi sortörés (üres sor) nem emeli fel a szöveget szerkesztésbe lépve, és az illesztett betűt sem kisebbíti (a megjelenítés sem számolja).
+- 2026-12-06 · Doboz szerkesztése: a sor végi szóköz nem számít bele a középre / jobbra igazításba (nulla szélességű elemben áll), így a tördelt sor nem csúszik el szerkesztésbe lépve.
+- 2026-12-06 · Safariban a sorkizárt doboz szövege szerkesztés közben is sorkizárt (a Safari megőrzött szóközök mellett nem zárt sorkizártan).
+- 2026-12-06 · Keret nélküli illesztett dobozban a kerek betű (O, Ő, S, C …) kissé az alapvonal alá és a nagybetű-magasság fölé nyúlik a becslésben (0,02 em, szerkesztő és szerver egyezően): az „O” alja nem lóg ki és szerkesztéskor nem vágódik le.
 - 2026-12-06 · Keret nélküli, illesztett (AutoSize) dobozba egy nagy betűt írva a betű nem csúszik fel és nem vágódik le: a szerkesztő kerete nem görgethető (a sorköz túlnyúlása nem görgetnivaló), üres szövegnél a betűméret a sormagasság szerint (nem a doboz kétszerese).
 - 2026-12-06 · Safariban a doboz szövegének gépelése (ha a kurzor sora a képen kívülre ért) nem görgeti el a vászon rajzolórétegét: a nézet nem ugrik el, a dobozok nem csúsznak el a rácshoz képest, a pásztázás nem akad be (a rajzoló és a munkaterület elgörgetése is azonnal visszaáll, mint a vászonterületé).
 - 2026-12-05 · Szövegfájl doboznál (.txt, .md, .json stb.) a gyors eszközök keret ki/be gombja és a hozzá tartozó kód (frame: false) megszűnt; keret nélkül a Keret nélkül gombbal.

@@ -5,6 +5,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Doboz szövegének szerkesztése: eltérés a megjelenítéstől (2026-12-06, próbalap: `mappatorles/parity`)
+* Nyers markdown a szerkesztőben: illesztett dobozban a címsor `# ` jele is beleszámít a méretbe (a próbán 84 → 61-es betű, a `# ` külön sorba törik), a sor eleji szóközök szerkesztéskor látszanak, megjelenítéskor nem (14 px eltolás). A „szerkesztés a megjelenés szerint” elvvel ütközik – döntés kell, kell-e rajta változtatni.
+
 - Görgethető dobozba kötött vonalvég (`@x,y`): szöveg- és kódfájlnál és CSV-nél a függőleges hely forrássorokhoz kötött (böngészőtől független), de egy hosszú, tördelt soron belül arányos, így a doboz átméretezése után a soron belül kissé elcsúszhat; Markdown, táblázat és passzív .web képpontban tárol. A szerver rajzolója (export, előnézet) a közös egységet csak közelítőleg képpontnak veszi. CSV-nél az olvasó nézet és a táblázatnézet sormagassága eltér.
 
 ### .web doboz (2026-12-04)
