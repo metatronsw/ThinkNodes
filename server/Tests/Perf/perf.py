@@ -105,6 +105,10 @@ DOWN, UP = {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button":
 # A vásznat csak a jobb gomb pásztázza (2026-11-27 óta; a bal gombos húzás üres vásznon semmit sem mozdít).
 RIGHT_DOWN, RIGHT_UP = {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}
 def pause(ms): return {"type": "pause", "duration": ms}
+# A `move` y = 880-nál vág (a húzások útja így a régi méréssorokkal összevethető marad), az ablak belseje viszont
+# 1600 × 948: az alsó vezérlősáv gombjai (pl. a lézer, y ≈ 926) `move`-val nem érhetők el, a kattintás a vászonra esne
+# (2026-12-06, safari-draw.py). Felületelem kattintására a `tap`: a valódi ablakon belül marad.
+def tap(x, y): return [{"type": "pointerMove", "duration": 0, "x": max(1, min(1598, round(x))), "y": max(1, min(946, round(y)))}, DOWN, pause(40), UP]
 
 def path(points, steps, duration=16):
     """Egyenes szakaszok a pontok között, szakaszonként `steps` lépésben."""

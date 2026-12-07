@@ -139,7 +139,6 @@ Használati logika, érthetőség:
 
 ### Filctoll, lézer, egyszeri eszköz (2026-11-27)
 + A gomb hosszú nyomása (0,45 mp) valódi egérrel és érintéssel; Safariban az egész.
-- A Safari-mérőszkriptek `move()` segédje (`Tests/Perf/perf.py`) az y koordinátát 880-nál vágja, a lap ablaka viszont 948 px magas: az eszköztár alsó gombjai (pl. lézer, y ≈ 926) valódi egérrel nem kattinthatók, a kattintás a vászonra esik (2026-12-06; a `safari-draw.py` ezért szkripttel kapcsol). Átnézendő, melyik Safari-próba kattint az alsó sávba, és a vágás a valódi ablakmérethez igazítandó.
 + Zoom és lézer / megosztott egérmutató Safariban valódi görgővel és trackpaddel, két böngészővel (a fogadó oldalon a mutató helye).
 
 ### Szerver Fedora 45-ön (2026-11-27)

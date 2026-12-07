@@ -32,7 +32,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Görgethető dobozok: szinkron, mentés, Safari-lassulás (felhasználói visszajelzés, 2026-12-05, 1.33 után)
 A vonal helye a teszt.json dobozban (`test/gorgetes/weblap`, `2bb3d71719d36fb034086ad7924d34dc`) a két böngészőben már pixelpontosan egyezik – ez rendben van.
-- Élő .web ablak (aktív doboz) görgetése újratöltés után: a szöveg-, kód-, Markdown-, CSV-, táblázat- és passzív .web doboz helyzete a dobozzal mentődik (2026-12-06, Chrome-ban két böngészővel ellenőrizve, `test/gorgetes/tipusok`); az élő ablaké a saját böngészőben él (pillanatkép viszi tovább) – ellenőrizni, kell-e a doboz `scroll` mezőjébe is.
+* Élő .web ablak (aktív doboz) görgetése újratöltés után: a szöveg-, kód-, Markdown-, CSV-, táblázat- és passzív .web doboz helyzete a dobozzal mentődik (2026-12-06, Chrome-ban két böngészővel ellenőrizve, `test/gorgetes/tipusok`). Az élő ablak aloldala és görgetése csak a memóriában van (`editor.js` `liveScroll`, elalváskor `localViews` + `restoreLocalView`), újratöltés után az ablak a nyitó címen, a tetején indul (2026-12-06, a kód alapján). Döntés: mentődjön-e a doboz `scroll` mezőjébe (és az aloldal is) – ekkor az élő ablak görgetése is mentést és közös frissítést indít, mint a passzív dobozé –, vagy maradjon saját, böngészőnkénti állapot (esetleg `sessionStorage`-ben, a mentés nélkül)?
 
 # Csevegés
 + Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
