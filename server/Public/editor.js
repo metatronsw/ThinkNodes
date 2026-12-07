@@ -3032,6 +3032,7 @@ createApp({
     // Csak a látható dobozok és vonalak animációja fut (döntés: 2026-12-06): a kirajzolt (cullNodes), de a képernyőn kívül eső
     // dobozok rétege és animált vonalak csoportja `data-offscreen` jelzőt kap (app.css: az animációjuk szünetel). Csak a nézet rögzítésekor számol
     // (pásztázás közben nem); újra láthatóvá válva az animáció a közös ütemre igazodik (queueMotionAlign).
+    const dotMinimum = 3;
     function pauseOffscreen(transform) {
       const root = canvas.value, {width, height} = size.value;
       if (!root?.querySelectorAll || !width || !height || perfOptions.cull === false) return;
@@ -3048,10 +3049,18 @@ createApp({
       }
       // Az animált vonalak ugyanígy (csak az álló rétegekben; a mozgó réteg vonalai húzás közben amúgy is állnak): a
       // vonal kiterjedése a rajzából (getBBox, csak az animált vonalakon, a nézet rögzítésekor).
+      // A futó pötty kis nagyításon (a képernyőn `dotMinimum` képpontnál kisebb) a helyén áll (`data-tiny`, app.css): minden
+      // lépése a látható lapot újrafestette – Safariban p1000 teljes nézetében 38 pötty miatt üresjáratban is ~67 ms-os
+      // képkockák (15 fps; döntés: 2026-12-08, PERF.md „Safari: a doboz elengedése”).
       for (const element of root.querySelectorAll("svg.wire-layer:not(.moving) g.wire")) {
         if (!element.querySelector(".wire-dot, [class*='wire-motion'], .wire-arrow-pulse")) {
           if (element.hasAttribute("data-offscreen")) element.removeAttribute("data-offscreen");
           continue;
+        }
+        const dot = element.querySelector(".wire-dot");
+        if (dot) {
+          const tiny = (Number(dot.getAttribute("stroke-width")) || 6) * transform.k < dotMinimum;
+          if (tiny !== dot.hasAttribute("data-tiny")) { dot.toggleAttribute("data-tiny", tiny); if (!tiny) resumed = true; }
         }
         let box;
         try { box = element.getBBox(); } catch { continue; }
@@ -4905,10 +4914,47 @@ createApp({
       return lastMarquee = hits;
     });
     // A kijelölő téglalap a vászon fölötti canvasra rajzolódik (a munkalap koordinátáiban; a keret a képernyőn 1 képpont,
-    // érintéses kijelölésnél szaggatott), így húzás közben a jelenet nem változik.
+    // érintéses kijelölésnél szaggatott), így húzás közben a jelenet nem változik. A téglalapba eső dobozok és vonalak
+    // kiemelése is ide kerül (a saját kijelölés színével: a doboz körvonala, a vonal útja), a dobozok csak elengedéskor
+    // kapják meg a kijelölést (selectRectangle). Korábban a kiemelés a dobozok kijelölt képe volt: teljes nézetben minden
+    // tagságváltás újrarétegezést és festést hozott (p1000, Chrome ~19 fps; döntés: 2026-12-08, PERF.md).
     if (overlayCanvas) {
-      let marquee = null;
+      let marquee = null, marked = null;
+      const outlines = new WeakMap();
+      const nodeOutline = node => {
+        let path = outlines.get(node);
+        if (path) return path;
+        path = new Path2D();
+        const {x, y} = node.position, w = node.width / 2, h = node.height / 2;
+        const vertices = polygonVertices(node.shape, w, h);
+        if (vertices) { vertices.forEach(([vx, vy], i) => i ? path.lineTo(x + vx, y + vy) : path.moveTo(x + vx, y + vy)); path.closePath(); }
+        else if (node.shape === "ellipse") path.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+        else if (path.roundRect) path.roundRect(x - w, y - h, w * 2, h * 2, node.shape === "rounded" ? Math.min(12, w, h) : 0);
+        else path.rect(x - w, y - h, w * 2, h * 2);
+        outlines.set(node, path);
+        return path;
+      };
+      const wireOutline = edge => {
+        let path = outlines.get(edge);
+        if (path) return path;
+        const {path: route, from, to} = edge.geometry;
+        try { path = new Path2D(route(from, to)); } catch { path = new Path2D(); }
+        outlines.set(edge, path);
+        return path;
+      };
       laser.addPainter({active: () => !!marquee, paint(context, {scale}) {
+        if (marked?.hits && (marked.hits.nodes.size || marked.hits.edges.size)) {
+          context.save();
+          context.strokeStyle = selectionTint();
+          context.lineJoin = "round"; context.lineCap = "round";
+          context.lineWidth = 3 / scale;
+          context.globalAlpha = .55;
+          for (const edge of marked.scene.edges) if (marked.hits.edges.has(edge.id)) context.stroke(wireOutline(edge));
+          context.globalAlpha = 1;
+          context.lineWidth = 2 / scale;
+          for (const node of marked.scene.nodes) if (marked.hits.nodes.has(node.id)) context.stroke(nodeOutline(node));
+          context.restore();
+        }
         context.fillStyle = "#4168e922";
         context.fillRect(marquee.x, marquee.y, marquee.width, marquee.height);
         context.strokeStyle = "#4168e9";
@@ -4921,6 +4967,11 @@ createApp({
         const drag = gesture.value;
         return drag?.type === "rectangle" ? {...rectangle(drag.initial, drag.point), touching: rectangleTouches(drag)} : null;
       }, value => { marquee = value; laser.invalidate(); });
+      watch(marqueeHits, hits => {
+        const drag = gesture.value;
+        marked = hits && drag?.type === "rectangle" ? {hits, scene: marqueeScene(drag)} : null;
+        laser.invalidate();
+      });
     }
 
     // A saját kijelölés színe: a felhasználó színe (ha a munkamenetben van), különben a témabeli kijelölési szín.
@@ -11737,7 +11788,7 @@ createApp({
       }
     }
     function syncUi() {
-      const drag = gesture.value, item = selected.value, group = batch.value, hits = marqueeHits.value;
+      const drag = gesture.value, item = selected.value, group = batch.value;
       const byNode = new Map(), byEdge = new Map();
       for (const peer of peers.value) {
         if (peer.node) byNode.set(peer.node, [...(byNode.get(peer.node) ?? noPeers), peer]);
@@ -11764,7 +11815,7 @@ createApp({
         nodes.set(id, {
           node: toRaw(node), claimed: !!owner, peerColor: peer?.color ?? null,
           // Olvasóként a kijelölés csak helyi (nincs foglalás), ezért a saját kijelölés a `selected`-ből jön.
-          own: id !== gridEditing && (claiming === id || selectors.some(p => p.mine) || (readOnly && item?.kind === "node" && item.id === id) || !!group?.nodes.has(id) || !!hits?.nodes.has(id)),
+          own: id !== gridEditing && (claiming === id || selectors.some(p => p.mine) || (readOnly && item?.kind === "node" && item.id === id) || !!group?.nodes.has(id)),
           occupied: present.some(p => !p.mine && !p.viewing && !p.idle),
           snap: snap === id, candidate: found.has("node/" + id), editing: editing === id, texting: texting === id,
           container: containers.has(id), drop: drops.has(id), resize: resize === id,
@@ -11778,7 +11829,7 @@ createApp({
         const id = edge.id;
         edges.set(id, {
           edge: toRaw(edge), mine: item?.id === id && (item.kind === "edge" || item.kind === "endpoint"),
-          local: !!group?.edges.has(id) || !!hits?.edges.has(id),
+          local: !!group?.edges.has(id),
           peerColor: byEdge.get(id)?.find(p => !p.mine)?.color ?? null,
           candidate: found.has("edge/" + id), editing: editing === id,
           dragged: drag?.edgeID === id || (!!members && !!group?.edges.has(id)) || peerDragged.has(id),

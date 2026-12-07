@@ -358,8 +358,12 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Minden SVG levág a saját (ráhagyásos) dobozán túl (editor.js NodeBox, layerBox): a túllógó elemeket a Chrome külön
    kompozitor-rétegekbe tenné. */
 /* A kirajzolt, de a képernyőn kívül eső doboz animációja szünetel (editor.js pauseOffscreen). */
-.world-svg.node-layer[data-offscreen] * { animation-play-state: paused; }
-.world-svg.wire-layer g.wire[data-offscreen] * { animation-play-state: paused; }
+/* `!important`: a futó pötty és más animált rajzelemek animációja a saját style-jukban áll (`animation:` rövidítés), az a
+   lejátszás állapotát is beállítja, és fontosság nélkül felülírná ezt (2026-12-08-ig a képernyőn kívüli pötty így futott). */
+.world-svg.node-layer[data-offscreen] * { animation-play-state: paused !important; }
+.world-svg.wire-layer g.wire[data-offscreen] * { animation-play-state: paused !important; }
+/* A futó pötty kis nagyításon (a képernyőn 3 képpontnál kisebb) a helyén áll (editor.js pauseOffscreen, `data-tiny`). */
+.world-svg.wire-layer .wire-dot[data-tiny] { animation: none !important; }
 /* A képernyőtől távoli dobozokat a szerkesztő kihagyja a rajzolásból (editor.js cullNodes: content-visibility: hidden a
    dobozon), hogy a festés és az újrarétegezés a látható környezettel legyen arányos, ne a lap méretével. */
 .editor-canvas :is(.node, .node-html, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-handle) { cursor: pointer; }

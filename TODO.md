@@ -4,7 +4,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
 # Teljesítmény
-* Kijelölő téglalap a teljes nézetben (p1000, 367 doboz): Chrome-ban kb. 19 fps; a maradék az újrarétegezés és festés, mert a téglalapba eső dobozok kijelölt képe húzás közben valóban változik. Gyorsítás: a húzás közbeni kiemelés a fedőrétegre (a téglalap vásznára) rajzolódna, a dobozok csak elengedéskor kapnák meg a kijelölést – ez a kiemelés megjelenését változtatja, döntés kell (PERF.md, 2026-12-07).
 
 # Oldaltérkép
 - 4. lépés, hátralévő rész: a kész oldal HTML-gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel. Terv: `server/docs/szerver-gyorsitotar-plan.md`. (A kérések közötti gyorsítótár és a fájlsorok célmappa-listájának egyszeri küldése kész, 2026-12-07.)
@@ -28,7 +27,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 # Struktúra-konténer (Public/structure-boxes.js)
 - Konténer húzása (Safari, `perf.py` `move:container`, `test/kontener/alap`, 2026-12-07 15:5x, release): 53,5 fps (előtte 44,7), de az indulásnál egy 134 ms-os, az elengedésnél egy 80 ms-os képkocka. Az indulás akadása a hátralévő rész; terv: `server/docs/csoport-huzasa-plan.md` (a csoport már a lenyomáskor a rétegbe kerülhet). A Liquid Glass témában nincs újramérve.
-* JSON Schema 2. lépése (oda-vissza a konténerben), majd a gráf nézet és az élő adat érvényesítése: `server/docs/json-schema-plan.md` 6. fejezet. Az 1. lépés kész (2026-12-07, a 8. fejezet ajánlott válaszaival).
+* JSON Schema 2. lépése (oda-vissza a konténerben), majd a gráf nézet és az élő adat érvényesítése: `server/docs/json-schema-plan.md` 6. fejezet. Az 1. lépés kész (2026-12-07, a 8. fejezet ajánlott válaszaival). Döntés (2026-12-08): hozzányúlás előtt a terv tartalmát megbeszéljük.
 
 # Konténer – szöveg körbefuttatása
 

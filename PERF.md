@@ -1243,3 +1243,30 @@ mozgó vonalak rétege pedig állandóan megvan (`tnPerf.movingLayer`). A Chrome
   (15 fps); „Animációk ki” állásban 17 ms. Minden művelet után ennyi még rárakódik. BUGS.md.
 - Helyesség: Safari `safari-undo.py` (húzás, visszavonás, újra, törlés és visszavonása) és `safari-wire` rendben; Chrome
   `chrome-dragdelay` 68 ms, `chrome-drag` változatlan; egységtesztek rendben.
+
+## Futó pöttyök kis nagyításon, kijelölő téglalap a fedőrétegen – 2026-12-08 (döntések: 2026-12-08)
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`.
+
+1. **Futó pötty kis nagyításon.** Ahol a pötty a képernyőn 3 képpontnál kisebb (p1000 teljes nézete: ~0,8 px), a pötty
+   nem animál (`data-tiny`, a nézet rögzítésekor, `pauseOffscreen`), a vonal elején áll; ránagyítva a közös ütemre igazodva
+   újra fut. Safariban a szüneteltetett (`animation-play-state: paused`), de látható animáció is minden képkockát
+   drágít (65 ms), ezért az animáció teljesen lekerül (`animation: none`).
+2. **Hiba közben: a képernyőn kívüli animáció nem állt meg.** A pötty animációja a saját `style`-jában áll (`animation:`
+   rövidítés), amely a lejátszás állapotát is beállítja, és felülírta az app.css `animation-play-state: paused`
+   szabályát: a képernyőn kívüli pöttyök (2026-12-06 óta szüneteltetendők) futottak. A szabályok most `!important`-ok.
+3. **Kijelölő téglalap.** Húzás közben a téglalapba eső dobozok és vonalak a fedő-canvasra kapnak kiemelést (a saját
+   kijelölés színével: a doboz körvonala, a vonal útja), a dobozok csak elengedéskor kapják meg a kijelölést. A dobozok és
+   vonalak húzás közben nem rajzolódnak újra.
+
+| p1000 | előtte | most |
+|---|---|---|
+| Safari, üresjárat teljes nézetben (38 pötty) | 15 fps (65–67 ms) | **60 fps (17 ms)** |
+| Chrome, közeli nézet: futó / álló pötty (35 a képernyőn kívül) | 38 / 0 | 3 / 35 |
+| Chrome, téglalap teljes nézetben (367 doboz) | 18,5–20 fps | **54–56 fps** |
+| Chrome, téglalap 100%-on (`chrome-drag`) | 57,6 / 59,2 fps | 57,6 fps |
+| Végleges kijelölés (benne / érint) | 367 / 394 | 367 / 394 |
+
+- A kiemelés húzás közben más, mint a végleges kijelölés képe (keret / áttetsző sáv a fedőrétegen, fényudvar nélkül).
+- Safari-mérés (téglalap, közeli nézetű húzások) nem hiteles: 2026-12-08 éjjel egy nyitva maradt macOS-ablak miatt a
+  WebDriver egéreseményei nem jutottak el a laphoz (BUGS.md).
