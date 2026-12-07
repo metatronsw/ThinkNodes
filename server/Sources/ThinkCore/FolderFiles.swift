@@ -1,4 +1,5 @@
 import Foundation
+import ThinkTrack
 import Vapor
 
 // Mappaszintű címek: a mappa fájljainak közvetlen címe (`/projekt/mappa/kep.png`) és a
@@ -60,6 +61,15 @@ extension WorksheetStore {
     /// `maxFolders` mappa (a szerver terhelése a részfa méretével arányos; fölötte a mélyebb mappák kimaradnak).
     /// A gyökérmappa jogosultsági hibája továbbmegy (401 / 403 / 423); a nem olvasható almappa kimarad.
     package func folderTree(_ folder: WorksheetPath, user: User?, unlocks: Set<String>, maxSheets: Int = 400, maxFolders: Int = 150) throws -> FolderTree {
+        // Kérések közötti gyorsítótár (ProjectMemo): a projekt bármely mappájának változása érvényteleníti (a jogok a
+        // felsőbb mappák beállításaiból öröklődnek, a lapok és fájlok a mappák tartalmából jönnek).
+        let key = "tree|" + folder.folderURL + "|\(maxSheets)|\(maxFolders)|" + memoUser(user, unlocks)
+        return try projectMemo.value(key, folders: memoFolders(folder.parts[0])) {
+            try folderTreeUncached(folder, user: user, unlocks: unlocks, maxSheets: maxSheets, maxFolders: maxFolders)
+        }
+    }
+
+    private func folderTreeUncached(_ folder: WorksheetPath, user: User?, unlocks: Set<String>, maxSheets: Int, maxFolders: Int) throws -> FolderTree {
         try lock.withLock { try scanning {
             var sheets = 0, folders = 0, omitted = 0
             func visit(_ path: WorksheetPath) throws -> FolderTree {
@@ -320,9 +330,10 @@ extension WorksheetStore {
 
     /// Almappa átnevezése (`newName`: a megjelenített név; a könyvtár neve az ASCII alakja); a benne lévő lapok beállításai
     /// és főlap-jelölései az új névvel mennek tovább.
-    /// A mappára mutató laplinkek nem frissülnek.
+    /// A mappára mutató laplinkek nem frissülnek; a Log `@/…` hivatkozásai igen (`sheetMoved`).
     package func renameSubfolder(_ folder: WorksheetPath, named name: String, to newName: String, user: User?, unlocks: Set<String>) throws -> WorksheetPath {
-        try lock.withLock {
+        var moved: (TrackProject, String, String)?
+        let result = try lock.withLock { () throws -> WorksheetPath in
             let ctx = try folderContextLocked(folder, user: user, unlocks: unlocks, manage: true)
             let (source, path) = try subfolderLocked(ctx, folder.folderMain, name)
             // A megadott név a megjelenített név; a mappa fizikai neve az ASCII alakja (WorksheetPath.slug).
@@ -345,8 +356,11 @@ extension WorksheetStore {
             do { try write(settings, to: settingsURL(ctx.project)) }
             catch { try? files.moveItem(at: destination, to: source); throw error }
             try? writeFolderTitle(destination, title)
+            moved = (TrackProject(key: folder.parts[0], directory: ctx.project), Self.logPath(path.parts, sheet: nil), Self.logPath(renamed.parts, sheet: nil))
             return renamed
         }
+        announceMove(moved)
+        return result
     }
 
     /// Fájl áthelyezése a projekt egy másik mappájába (oldaltérkép „⋯” menü; projektek között nem). A neve marad; ha a
@@ -450,6 +464,10 @@ extension WorksheetStore {
     /// A projekt mappái (a gyökérrel; rejtett, .web és lomtár nélkül), mélységi sorrendben, legfeljebb `limit`, a
     /// megjelenített neveik láncával („Projekt / Mappa / Almappa”): az áthelyezés célpontjai.
     package func projectFolders(_ project: String, limit: Int = 300) -> [(path: WorksheetPath, label: String)] {
+        projectMemo.value("folders|" + project + "|\(limit)", folders: memoFolders(project)) { projectFoldersUncached(project, limit: limit) }
+    }
+
+    private func projectFoldersUncached(_ project: String, limit: Int) -> [(path: WorksheetPath, label: String)] {
         lock.withLock {
             guard let root = try? WorksheetPath([project]), let directory = try? folder(root), isPlainFolder(directory) else { return [] }
             func title(_ url: URL, _ fallback: String) -> String {
@@ -557,6 +575,10 @@ package let folderUploadLimit: Int64 = 4 * 1024 * 1024 * 1024
 extension WorksheetStore {
     /// A főoldalra: azok az olvasható projektek, amelyek gyökerében nincs lap (a kártyájuk a mappalistát nyitja).
     package func sheetlessProjects(user: User?, unlocks: Set<String>) -> [(path: WorksheetPath, access: DocumentAccess)] {
+        projectMemo.value("sheetless|" + memoUser(user, unlocks), folders: memoRootFolders()) { sheetlessProjectsUncached(user: user, unlocks: unlocks) }
+    }
+
+    private func sheetlessProjectsUncached(user: User?, unlocks: Set<String>) -> [(path: WorksheetPath, access: DocumentAccess)] {
         lock.withLock {
             let entries = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
             return entries.compactMap { entry -> (WorksheetPath, DocumentAccess)? in

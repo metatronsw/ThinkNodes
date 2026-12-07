@@ -126,6 +126,42 @@ public enum TrackText {
         return result
     }
 
+    /// Munkalap-hivatkozások átírása lap vagy mappa átnevezésekor / áthelyezésekor (döntés: 2026-12-07): a `from` útvonalú
+    /// lapra (vagy a `from` mappára és a benne lévőkre) mutató `@/…` hivatkozások útvonala `to` lesz; a doboz (`#doboz`) és
+    /// a pont (`@x,y,zoom`) része marad. Csak a `parse` szerinti hivatkozás (szóhatáron kezdődik), kódrészletben nem.
+    /// Az útvonalak a projekten belüliek, dekódolva (`TrackLink.sheet`).
+    public static func renamingLink(_ text: String, from: String, to: String) -> String {
+        guard !from.isEmpty, from != to, text.contains("@/") else { return text }
+        let chars = Array(text), masked = Array(maskedCode(text))
+        guard masked.count == chars.count else { return text }
+        let stops: Set<Character> = ["#", "@", "<", ">", "(", ")", "[", "]", "\"", "'", "`", "\\"]
+        var result = "", i = 0, changed = false
+        while i < chars.count {
+            let previous: Character? = i > 0 ? masked[i - 1] : nil
+            let starts = masked[i] == "@" && i + 1 < chars.count && masked[i + 1] == "/"
+                && (previous.map { !($0.isLetter || $0.isNumber || "_-./@:&#".contains($0)) } ?? true)
+            guard starts else { result.append(chars[i]); i += 1; continue }
+            let (link, _) = parseLink(masked, from: i + 1)
+            var end = i + 1
+            while end < chars.count, !masked[end].isWhitespace, !stops.contains(masked[end]) { end += 1 }
+            if let link, link.node == nil, link.x == nil {
+                while end > i + 2, ".,;:!?".contains(masked[end - 1]) { end -= 1 }
+            }
+            let sheet = link?.sheet
+            let renamed: String? = sheet.flatMap { sheet in
+                sheet == from ? to : sheet.hasPrefix(from + "/") ? to + sheet.dropFirst(from.count) : nil
+            }
+            if let renamed {
+                result += format(TrackLink(sheet: renamed))
+                changed = true
+            } else {
+                result += String(chars[i..<end])
+            }
+            i = max(end, i + 1)
+        }
+        return changed ? result : text
+    }
+
     static func isNameScalar(_ s: Unicode.Scalar) -> Bool {
         (s.value >= 97 && s.value <= 122) || (s.value >= 65 && s.value <= 90) || (s.value >= 48 && s.value <= 57) || s == "-"
     }

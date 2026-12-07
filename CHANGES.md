@@ -1,5 +1,17 @@
 # Változások
 
+## 2026-12-07 – .md külön ablakban, gyorsabb nagy lapok, struktúra-konténer
+
+- **.md fájl külön ablakban (`?md=<doboz>`):** GitHub-nézet tartalomjegyzékkel, megosztható címmel olvasóknak is; a szerkesztő mellette a forrást látja élő előnézettel és összehangolt görgetéssel (mentés gombbal, Ctrl/Cmd+S-sel és magától). 1000 sor fölött a szerkesztő Szöveg panelje ezt ajánlja. A 100 KB-nál nagyobb .md doboz kijelölve sem ad többé hibát.
+- **Struktúra-konténer:** a dobozok mérete a megjelenő tördeléshez igazodik (nincs kilógó szöveg, nincs üres sor); a 4096-os méretkorlát közelében tömörebb az elrendezés, fölötte a legnagyobb belső konténerek maguktól összecsukódnak (a kézzel kibontott nyitva marad). A forrás változását csak a változtató szerkesztő menti vissza.
+- **Tartalmas dobozok nyugalomban:** a szöveg-, kód-, táblázat- és CSV-dobozok nyugalomban a szerver képét mutatják (gyorsabb nagy lapon); a nagy CSV csak a látható sorokat rajzolja ki.
+- **Csoport és konténer húzása:** a sok dobozos kijelölés és a konténer a tartalmával akadás nélkül mozog.
+- **Gyorsabb főoldal, oldaltérkép és export:** a szerver kérések között gyorsítótáraz; a letöltött SVG és az előnézet ismételt elkészítése kb. kétszer gyorsabb.
+- **Élő .web ablak:** a megnyitott aloldal és a görgetés a projektben mentődik, mindenki ugyanott nyitja meg.
+- **Átnevezés és lomtár:** lap vagy mappa átnevezésekor / áthelyezésekor a Log `@/…` hivatkozásai is követik; lomtárból visszaállított fájlnál a többi lap érintett dobozai is visszaállnak.
+- **Vendég:** belépés nélkül nincs lézer- és filcgomb.
+- **Témák:** egyik témában sincs háttéranimáció (a Liquid Glass aurorája álló).
+
 ## 2026-12-06 – Nagy kép és hang mentése a szerkesztőben
 
 - **Nagy kép és hang a vásznon:** a szerkesztőbe húzott 12 MiB fölötti kép és hang doboza most mentődik is (eddig újratöltés után eltűnt). Ha a mappában már van ilyen nevű fájl, az új sorszámot kap („név 2.png”), mint a kisebb médiánál; a többi fájltípus foglalt névre továbbra sem töltődik fel.

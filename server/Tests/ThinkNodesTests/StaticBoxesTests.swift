@@ -127,3 +127,45 @@ private let at = Point(x: 0, y: 0)
     #expect(boardSVG(Worksheet(title: "Hang", nodes: [node]), fileText: { _ in "83.4" }).contains(">0:00 / 1:23</text>"))
     #expect(boardSVG(Worksheet(title: "Hang", nodes: [node])).contains(">0:00</text>"))
 }
+
+/// Darab-gyorsítótár (Rendering.swift FragmentCache, docs/export-darabokbol-plan.md): a gyorsítótárból összerakott lap
+/// bájtra azonos a frissen rajzolttal – változatlanul, és a doboz, a fájlszöveg, a grafikon forrása, a konténer
+/// gyermeke (körbefuttatás), a téma, a nyugalmi kép változata vagy a címek alapja megváltozása után is.
+@Test func fragmentCacheMatchesFreshDrawing() throws {
+    var nodes = [
+        Idea(id: "md", type: "text", file: CanvasFile(asset: "file-md", filename: "j.md"), position: at),
+        Idea(id: "code", type: "code", file: CanvasFile(asset: "file-js", filename: "a.js"), position: Point(x: 600, y: 0)),
+        Idea(id: "csv", type: "csv", file: CanvasFile(asset: "file-csv", filename: "a.csv"), position: Point(x: 0, y: 300)),
+        Idea(id: "chart", type: "chart", text: "Megjegyzés", position: Point(x: 600, y: 600)),
+        Idea(id: "box", type: "box", text: "Konténer szövege, amely a gyermekét körbefutja, több sorban is", position: Point(x: 1200, y: 0)),
+        Idea(id: "kid", type: "box", text: "Gyermek", position: Point(x: 1200, y: 20)),
+    ]
+    nodes[4].width = 360; nodes[4].height = 240
+    nodes[5].parent = "box"
+    var texts = ["md": "# Cím\n\n- a\n- b", "code": "let a = 1", "csv": "a,b\n1,2\n3,4"]
+    let edges = [Connection(id: "adat", source: "csv", target: ConnectionTarget(node: "chart", point: nil)),
+                 Connection(id: "v", source: "md", target: ConnectionTarget(node: "box", point: nil))]
+    var sheet = Worksheet(title: "Darabok", nodes: nodes, edges: edges)
+    func check(_ label: String, base: String? = "/projekt/lap", rest: Bool = false) {
+        let draw = { StaticRest.$scrollbars.withValue(rest) { boardSVG(sheet, assetBase: base, fileText: { texts[$0.id] }) } }
+        let warm = draw(), again = draw()
+        FragmentCache.shared.clear()
+        let fresh = draw()
+        #expect(warm == fresh, "eltér a friss rajztól: \(label)")
+        #expect(again == fresh, "eltér ismételve: \(label)")
+    }
+    check("kiinduló")
+    sheet.nodes[4].text = "Másik szöveg"
+    check("doboz szövege")
+    texts["csv"] = "a,b\n1,9\n3,4"
+    check("grafikon forrása")
+    texts["code"] = "let b = 2"
+    check("kódfájl")
+    sheet.nodes[5].position = Point(x: 1100, y: -60)
+    check("körbefuttatott gyermek helye")
+    sheet.appearance = Appearance(theme: 3, palette: 2)
+    check("téma")
+    check("nyugalmi kép", rest: true)
+    check("címek alapja", base: "/masik/lap")
+    check("előnézet", base: nil)
+}

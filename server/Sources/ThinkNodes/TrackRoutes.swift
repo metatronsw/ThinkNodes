@@ -170,6 +170,8 @@ final class TrackLive: @unchecked Sendable {
         inbox = TrackInbox(directory: store.dataRoot.appendingPathComponent(".log-inbox", isDirectory: true))
         track.onChange = { [weak self] change in self?.changed(change) }
         store.mentionsChanged = { [weak self] user in self?.mentionsChanged(user) }
+        // Lap / mappa átnevezése, áthelyezése: a Log `@/…` hivatkozásai az új útvonalat kapják (döntés: 2026-12-07).
+        store.sheetMoved = { [weak self] project, from, to in _ = try? self?.track.renameLinks(project, from: from, to: to) }
     }
 
     /// A felhasználó említés-gyűjteménye változott: a postafiókot figyelő lapjai megkapják az új számot.

@@ -32,7 +32,6 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Görgethető dobozok: szinkron, mentés, Safari-lassulás (felhasználói visszajelzés, 2026-12-05, 1.33 után)
 A vonal helye a teszt.json dobozban (`test/gorgetes/weblap`, `2bb3d71719d36fb034086ad7924d34dc`) a két böngészőben már pixelpontosan egyezik – ez rendben van.
-* Élő .web ablak (aktív doboz) görgetése újratöltés után: a szöveg-, kód-, Markdown-, CSV-, táblázat- és passzív .web doboz helyzete a dobozzal mentődik (2026-12-06, Chrome-ban két böngészővel ellenőrizve, `test/gorgetes/tipusok`). Az élő ablak aloldala és görgetése csak a memóriában van (`editor.js` `liveScroll`, elalváskor `localViews` + `restoreLocalView`), újratöltés után az ablak a nyitó címen, a tetején indul (2026-12-06, a kód alapján). Döntés: mentődjön-e a doboz `scroll` mezőjébe (és az aloldal is) – ekkor az élő ablak görgetése is mentést és közös frissítést indít, mint a passzív dobozé –, vagy maradjon saját, böngészőnkénti állapot (esetleg `sessionStorage`-ben, a mentés nélkül)?
 
 # Csevegés
 + Az éles szerveren a régi, laponkénti csevegésfájlok (`.<lap>.chat.jsonl`) törlése a frissítés után (döntés: csak törlés, átemelés nélkül), pl. `find /var/lib/thinknodes/Projects -name '.*.chat.jsonl' ! -name '.chat.jsonl' -delete`.
@@ -45,14 +44,13 @@ A vonal helye a teszt.json dobozban (`test/gorgetes/weblap`, `2bb3d71719d36fb034
 
 # FILE KEZELÉS
 Több lap egy mappában, vászontól független fájlok (files ág, minden szakasz kész 2026-11-29):
-- A mappa átnevezésekor a laplinkek frissülnek; a Log `@/lap#doboz` hivatkozásai és más projektek abszolút linkjei nem íródnak át, de a régi cím az átnevezési napló szerint az újra irányít (2026-12-01), amíg ugyanilyen nevű új elem nem jön létre.
+- A mappa átnevezésekor a laplinkek és (2026-12-07 óta) a Log `@/…` hivatkozásai frissülnek; más projektek abszolút linkjei nem íródnak át, de a régi cím az átnevezési napló szerint az újra irányít (2026-12-01), amíg ugyanilyen nevű új elem nem jön létre.
 + Safariban és Chrome-ban szemmel: a közvetlen címen megnyitott PDF, kép, videó és szövegfájl.
 + Kipróbálni a főoldalon a lap nélküli projekt mappakártyáját, az oldaltérképen az almappa kártyájának Mappa átnevezése / Mappa lomtárba parancsát, és egy 12 MiB-nál nagyobb fájl feltöltését.
 + Kipróbálni az oldaltérkép Fájlok szekciójában: feltöltés ráhúzással és 12 MiB fölötti fájllal, szkript nélkül (űrlap), mappa átnevezése / lomtárba (kártyamenü), Fájlok a vászonra (lapkártya menüje); Safariban az egész.
 + Kipróbálni a felületen: Főlap beállítása, Lap átnevezése / Projekt átnevezése, Új munkalap / Új mappa, lap törlése és visszaállítása a lomtárból.
 
 Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
-- Visszavonás lomtárba tétel után: a fájl visszaáll (2026-11-24), de a többi lapon a törölt / üres dobozzá alakított dobozok nem állnak vissza. Ehhez a lomtárba tételkor fel kellene jegyezni a többi lap érintett dobozait.
 - A pillangó ikon és az átnevezett fájlnév a többi lapon a következő betöltéskor frissül (a szerver olvasáskor adja); nyitott szerkesztőben azonnali frissítéshez értesítés kellene a többi lapnak.
 - .web doboz két módja (2026-12-04, 1.28): aktív (`webView: "live"`, élő weboldal) és passzív (minden más: az oldal görgethető képe). Safariban géppel ellenőrizve: mód ikonok, élő → passzív váltás „Rendering…” felirattal, szeletek betöltése, a helyi menü lejátszás gombja. Hátra: csak olvasó nézőnél a kép nélküli passzív doboz (tartalékkép látszik).
 - Passzív kép szeletekben (2026-12-04, 1.28): Safariban géppel ellenőrizve a függőleges és vízszintes saját sáv (helye, húzása, a doboz a helyén marad, a képelemre kötött vonal követi a görgetést, a szeletek betöltődnek) – a sáv húzása szintetikus mutatóeseménnyel ment, mert a WebDriver kattintásai a fókusz nélküli Safari-ablakban elvesztek. Hátra: export / bélyegkép csak a bal felső szeletet mutatja.
@@ -70,28 +68,25 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # Teljesítmény (PERF.md „Betöltés és szerver – 2026-11-25”)
 
 * Szerver: HTTP/2 élesben, előre tömörített statikus fájlok, `usageLocked` ritkítása. (A `reconcile` változatlan lapnál már kimarad: 2026-11-28.)
-- Szerver, nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl), release, 2026-12-06: főoldal 1,27 s (~75%-a a projektkártyák lapszámlálása, `childSheetCount`), nagy oldaltérkép 0,97 s (~25%-a a „nincs lapon” jelölés), lap JSON 8,7 ms (a lapfeloldáshoz nem kell gyorsítótár). 2026-12-06 este: az útvonalépítés fájlrendszer-hívásai javítva (minden oldalt gyorsít), release-ben újramérendő (`server-pages.py`). Hátra: tartós gyorsítótár (mappa + változásszám) a lapszámláláshoz és a használatkereséshez (`server/docs/szerver-gyorsitotar-plan.md`); a bélyegkép-sor böngészős ellenőrzése nagy adatmappán.
+- Szerver, nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl), release, 2026-12-06: főoldal 1,27 s (~75%-a a projektkártyák lapszámlálása, `childSheetCount`), nagy oldaltérkép 0,97 s (~25%-a a „nincs lapon” jelölés), lap JSON 8,7 ms (a lapfeloldáshoz nem kell gyorsítótár). 2026-12-06 este: az útvonalépítés fájlrendszer-hívásai javítva (minden oldalt gyorsít), release-ben újramérendő (`server-pages.py`). Hátra: tartós gyorsítótár (mappa + változásszám) a lapszámláláshoz és a használatkereséshez (`server/docs/szerver-gyorsitotar-plan.md`); a bélyegkép-sor böngészős ellenőrzése nagy adatmappán. 2026-12-07: kérések közötti gyorsítótár (`ProjectMemo`), release: főoldal 878 → 110 ms, nagy oldaltérkép 617 → 150 ms.
 
-* Tervek (2026-12-06), jóváhagyás után indulhatnak (a hiba leírása a BUGS-ban):
-  - A HTML-tartalom kiváltása a `foreignObject`-ből (nyugalmi kép alapból, a kijelölt doboz HTML-je külön rétegben): `server/docs/foreignobject-kivaltasa-plan.md`.
-  - Export és előnézet a darab-gyorsítótárból: `server/docs/export-darabokbol-plan.md`.
-  - Nagy CSV: csak a látható sorok kirajzolása: `server/docs/csv-lathato-sorok-plan.md`.
-  - Liquid Glass üresjárata 25% alá (aurora ritkítása / kisebb felbontás): `server/docs/liquidglass-uresjarat-plan.md`.
+- Jóváhagyott tervek (2026-12-07): mind elkészült (DONE.md), kivéve:
+  - a `foreignObject` kiváltásának 3–5. lépése (a kijelölt doboz HTML-je külön rétegben, a Safari-kerülőutak kivétele): `server/docs/foreignobject-kivaltasa-plan.md`;
+  - a .md külön ablakában a színezett forrásszerkesztő (most sima szövegmező): `server/docs/md-kulso-szerkeszto-plan.md` 2. lépés;
+  - a kész oldal HTML-gyorsítótára és a fa lapozása nagy projektnél: `server/docs/szerver-gyorsitotar-plan.md`;
+  - a hiteles záró mérések (Safari csoporthúzás, CSV, nyugalmi kép `perf.py`, vonal elengedése; release szerver és export) – előtte szólni.
 
 # Grafikon (Public/chart.js)
 * További lehetőségek: halmozott oszlop, vízszintes sáv, területdiagram, tengelycím, saját színek, sorok helyett oszlopok mint sorozatok, dátumtengely.
 
 # Struktúra-konténer (Public/structure-boxes.js)
-- Konténer húzása drága témában (húzási réteg, 2026-11-28): az indulás (~0,27 s) és az elengedés (~0,4 s) egyszeri akadása 150 dobozos konténernél (Chrome). Safariban (2026-12-06, `perf.py` `container_move`, `test/kontener`): 1. téma 44,7 fps, indulás 33 ms, elengedés 104 ms; Liquid Glass 26,3 fps, 67 / 154 ms. Terv: `server/docs/csoport-huzasa-plan.md` (a csoport már a lenyomáskor a rétegbe kerülhet).
-- Két szerkesztő egyszerre szinkronizálhat (azonos eredménnyel); lehetőség: csak a forrást vagy a dobozt szerkesztő kliens szinkronizáljon (terv: `server/docs/struktura-kontener-meretezes-plan.md` 3.).
-- A dobozméret becsült szövegszélességből számol (nem a szerkesztő mérőjéből): szélsőséges betűtípusnál a szöveg kilóghat vagy sok hely marad (terv: `server/docs/struktura-kontener-meretezes-plan.md` 1.).
-- A konténer 4096 képpontos legnagyobb méretén túl a tartalom kilóg (nagy forrásnál); lehetőség: kisebb betű / tömörebb elrendezés (terv: `server/docs/struktura-kontener-meretezes-plan.md` 2.).
+- Konténer húzása drága témában (húzási réteg, 2026-11-28): az indulás (~0,27 s) és az elengedés (~0,4 s) egyszeri akadása 150 dobozos konténernél (Chrome). Safariban (2026-12-06, `perf.py` `container_move`, `test/kontener`): 1. téma 44,7 fps, indulás 33 ms, elengedés 104 ms; Liquid Glass 26,3 fps, 67 / 154 ms. Terv: `server/docs/csoport-huzasa-plan.md` (a csoport már a lenyomáskor a rétegbe kerülhet). 2026-12-07: a konténer tartalma együtt mozog (`moveGroupLive`); újramérés a záró méréssel.
 * JSON Schema megjelenítése és kétirányú szerkesztése (tanulmány, 2026-12-03: `server/docs/json-schema-plan.md`): a 8. fejezet kérdéseit el kell dönteni, utána indulhat az 1. lépés (séma → konténer, csak olvasás).
 
 # Konténer – szöveg körbefuttatása
 
 + A régi `autoLayout` kulcs olvasása (`DrawingModel.swift` `FormerKey`): élesben ellenőrizni (`grep -rl autoLayout /var/lib/thinknodes/Projects`); ha nincs találat, törölhető (döntés: 2026-12-01).
-- Nagy csoport (150+ doboz és 200+ vonal) húzása lassú (Safari: 14 képkocka/mp; 2026-12-06 `p300`, 23 doboz: 39 fps, a vonalak újrarajzolása 173 ms; `p1000-glass`: doboz és csoport 36 fps): olcsó témában minden kijelölt doboz és vonal képkockánként újrarajzolódik, a végpontfogantyúkkal együtt (drága témában már a húzási rétegben megy). Lehetőség: a csoport együtt mozgatása egy közös transzformációval minden témában (terv: `server/docs/csoport-huzasa-plan.md`).
+- Nagy csoport (150+ doboz és 200+ vonal) húzása lassú (Safari: 14 képkocka/mp; 2026-12-06 `p300`, 23 doboz: 39 fps, a vonalak újrarajzolása 173 ms; `p1000-glass`: doboz és csoport 36 fps): olcsó témában minden kijelölt doboz és vonal képkockánként újrarajzolódik, a végpontfogantyúkkal együtt (drága témában már a húzási rétegben megy). Lehetőség: a csoport együtt mozgatása egy közös transzformációval minden témában (terv: `server/docs/csoport-huzasa-plan.md`). 2026-12-07: a csoport minden témában együtt mozog (`moveGroupLive`), a mozdulat alatt nem számolódik újra; hiteles Safari-mérés a záró méréssel.
 
 # GYORS ESZKÖZÖK
 * Megbeszélni a gyors eszközök elrendezési javaslatát (`server/docs/gyors-eszkozok-plan.md`, a végén a nyitott kérdések); addig a `quick-tools.json` nem változik.
@@ -105,7 +100,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 + Safariban szemmel nézendő: a doboz és a .md fájl színezett, egyenközű szerkesztése (kurzor, kijelölés, görgetés).
 + Safariban szemmel nézendő: a markdown forrásnézet a vásznon (SVG-sorok, színek, szóközök megtartása).
 + Safariban szemmel nézendő: a Log forrásszerkesztője (kurzor, kijelölés, magyar ékezetes bevitel, visszavonás).
-* Markdown további helyen: a nagy .md fájlok külön ablakos szerkesztője (forrásszerkesztő, színezés). Terv: `server/docs/md-kulso-szerkeszto-plan.md` – a végén két nyitott kérdés.
 
 # .web: élő ablak, kép és memória újragondolása (terv és állás: server/docs/web-kep-ujragondolas-plan.md)
 + Safariban szemmel: visszaváltáskor nincs villanás, betűváltás, eltűnő kép.

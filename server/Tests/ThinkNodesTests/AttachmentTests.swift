@@ -255,6 +255,32 @@ import VaporTesting
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("kozos/jegyzet.md").path))
         #expect(try store.fileTexts(child, sheet: try store.load(child, user: admin), user: admin, unlocks: [])["\u{0}" + asset] == "# Jegyzet")
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("kozos/.trash/jegyzet.md").path))
+        // A szülőlap üres dobozzá alakított doboza is visszaáll (2026-12-07; a szerver külön szálon menti).
+        func parentBox(_ wanted: (Idea?) -> Bool) async throws -> Idea? {
+            for _ in 0..<60 { let node = try store.load(project, user: admin).nodes.first { $0.id == "parentfile" }; if wanted(node) { return node }; try await Task.sleep(for: .milliseconds(50)) }
+            return try store.load(project, user: admin).nodes.first { $0.id == "parentfile" }
+        }
+        let back = try await parentBox { $0?.file != nil }
+        #expect(back?.type == "text" && back?.file?.asset == asset)
+
+        // Törléssel (a többi lap doboza és vonala törlődik), majd visszaállítás a lomtárból: a doboz a vonalával visszajön.
+        var wired = try store.load(project, user: admin)
+        wired.nodes.append(Idea(id: "masik", text: "Másik", position: Point(x: 500, y: 0)))
+        wired.edges = [Connection(id: "vonal", source: "masik", target: ConnectionTarget(node: "parentfile", point: nil))]
+        _ = try store.update(project, worksheet: wired, user: admin)
+        let removed = try await browser.sendRequest(.POST, "/api/release/" + child.url,
+            headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "Content-Type": "application/json"]) { request in
+            try request.content.encode(["id": "childfile", "mode": "delete"])
+        }
+        #expect(removed.status == .ok)
+        let after = try store.load(project, user: admin)
+        #expect(!after.nodes.contains { $0.id == "parentfile" } && after.edges.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("kozos/.trash/.jegyzet.md.released.json").path))
+        _ = try store.restoreTrash("kozos", path: "jegyzet.md", user: admin, unlocks: [])
+        let restored = try await parentBox { $0 != nil }
+        #expect(restored?.file?.asset == asset)
+        #expect(try store.load(project, user: admin).edges.map(\.id) == ["vonal"])
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("kozos/.trash/.jegyzet.md.released.json").path))
     }
 }
 
@@ -329,5 +355,48 @@ import VaporTesting
         #expect(try await put("x", rev: 0, id: "sima").status == .notFound)
         #expect(try await put("x", rev: 2, headers: ["Cookie": session.cookie, "Content-Type": "text/plain"]).status != .ok)
         #expect(try String(contentsOf: root.appendingPathComponent("szoveg/nagy.md"), encoding: .utf8) == "harmadik")
+    }
+}
+
+/// .md fájl külön ablakban (`?md=<doboz>`, docs/md-kulso-szerkeszto-plan.md): a szerkesztő a forrást és a GitHub-nézetet
+/// kapja tartalomjegyzékkel; a nyilvános projekt belépés nélküli olvasója csak a GitHub-nézetet (megosztható cím).
+/// Nem .md fájlra és nem fájldobozra nincs ablak. Az élő előnézet végpontja a címsorokat azonosítóval adja vissza.
+@Test func markdownWindowForEditorsAndReaders() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mdwindow-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = UUID().uuidString
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    let project = try WorksheetPath(["jegyzet"])
+    var sheet = try store.open(project, user: admin)
+    let asset = try store.storeAttachment(Data("# Cím\n\nSzöveg.\n\n## Második & harmadik\n\n```js\n// # nem cím\n```\n".utf8), named: "hosszu.md", at: project, user: admin, unlocks: [])
+    let other = try store.storeAttachment(Data("sima".utf8), named: "sima.txt", at: project, user: admin, unlocks: [])
+    sheet.nodes = [Idea(id: "md", type: "text", file: CanvasFile(asset: asset, filename: "hosszu.md"), position: Point(x: 0, y: 0), width: 340, height: 240),
+                   Idea(id: "txt", type: "text", file: CanvasFile(asset: other, filename: "sima.txt"), position: Point(x: 400, y: 0), width: 340, height: 240),
+                   Idea(id: "doboz", text: "nem fájl", position: Point(x: 800, y: 0))]
+    sheet = try store.update(project, worksheet: sheet, user: admin)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "admin", password: password, path: project.url)
+        let page = try await get(browser, "/jegyzet/?md=md", headers: ["Cookie": session.cookie])
+        let html = page.body.string
+        #expect(page.status == .ok && html.contains("id=\"md-window\"") && html.contains("data-editable=\"true\"") && html.contains("md-window-source"))
+        #expect(html.contains("<h1 id=\"md-1\">Cím</h1>") && html.contains("<h2 id=\"md-2\">Második &amp; harmadik</h2>"))
+        #expect(html.contains("<a href=\"#md-1\">Cím</a>") && html.contains("<a href=\"#md-2\">Második &amp; harmadik</a>") && !html.contains("md-3"))
+        #expect(try await get(browser, "/jegyzet/?md=txt", headers: ["Cookie": session.cookie]).status == .notFound)
+        #expect(try await get(browser, "/jegyzet/?md=doboz", headers: ["Cookie": session.cookie]).status == .notFound)
+        // Belépés nélkül (nyilvános projekt): csak olvasható nézet, forrás és mentés nélkül.
+        let reader = try await get(browser, "/jegyzet/?md=md")
+        #expect(reader.status == .ok && reader.body.string.contains("data-editable=\"false\"") && reader.body.string.contains("<h1 id=\"md-1\">Cím</h1>"))
+        #expect(!reader.body.string.contains("md-window-source") && !reader.body.string.contains("data-save"))
+        // Élő előnézet.
+        let preview = try await browser.sendRequest(.POST, "/api/text/page", headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf,
+            "Content-Type": "application/json"]) { try $0.content.encode(["text": "# A\n\n### B"]) }
+        struct Page: Decodable { let html: String; let toc: [MarkdownHeading] }
+        let decoded = try preview.content.decode(Page.self)
+        #expect(decoded.toc.map(\.id) == ["md-1", "md-2"] && decoded.toc.map(\.level) == [1, 3] && decoded.html.contains("<h3 id=\"md-2\">B</h3>"))
     }
 }

@@ -52,3 +52,25 @@ Nyugalomban és kijelölve minden doboz tiszta SVG (vagy egy, a vászon fölött
 
 - Chrome és Safari: `chrome-visual` (nyugalmi kép ↔ élő HTML eltérés < 1%) és `chrome-dragdelay.mjs` (a húzás indulása nem lassulhat).
 - `perf.py` Safariban a `test/tablazat` és `test/gorgetes/tipusok` lapon.
+
+## Állapot (2026-12-07)
+
+**1. lépés kész** (`chrome-visual`, élő HTML ↔ nyugalmi kép, eltérő képpontok):
+
+| Lap | Előtte | Utána |
+|---|---|---|
+| `test/tablazat` | 2,4% | 0,5% |
+| `test/gorgetes/tipusok` | 3,9% | 1,5% |
+| `test/programozas` | 0,34% | 0,21% |
+
+Javítások:
+- a kép csak a tartalmat rajzolja (`StaticRest.contentOnly`: felület, keret, fájlnév, megjegyzés nélkül), és a doboz teljes területét kitölti (a `.node-file` belső margója nélkül): eltűnt a kettős keret és a kicsinyítés;
+- a kód és a szöveg sor eleji / többszörös szóközei nem törő szóközként (a Chrome az SVG-szövegben `white-space: pre` mellett is elhagyta a behúzást);
+- a görgetősáv helye (11 px) a szöveg tördelésénél és a táblázat látható területénél;
+- a mentett függőleges helyzet a forrássorokhoz kötött (text-scroll.js), a kép is így számol (a tördelt sorokkal).
+
+**2. lépés kész:** `contentRest` alapértéke `img`.
+- A megfogott doboz a mozdulat végéig a képét mutatja, ha a lenyomáskor képet mutatott (a húzás indulása így nem lassul: kóddoboz 29–53 ms, élő HTML-lel 30–98 ms, Chrome, rövid mérés).
+- A már élő (kijelölt) doboz élő marad: dupla kattintás, táblázatszerkesztés és görgetés változatlan (`chrome-table.mjs test/tablazat` mindkét módban egyezik).
+
+**Hátra:** a 3–5. lépés (a kijelölt doboz HTML-je a vászon fölötti rétegben, a szerkesztő ugyanott, a Safari-kerülőutak kivétele). Nagy átalakítás, külön menetben; előtte Safari-mérés a nyugalmi képpel (`perf.py`, `test/tablazat`, `test/gorgetes/tipusok`).

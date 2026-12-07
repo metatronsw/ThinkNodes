@@ -614,6 +614,14 @@ function letterMeasure(size, bold, monospace) {
     return letterWidth(letter, mono) * (mono ? size : scale) * (bold || format?.bold ? boldFactor : 1);
   };
 }
+// Egyszerű (formázatlan) szöveg sorainak száma `width` szélességre tördelve, a dobozszöveg tördelőjével és betűbecslőjével
+// (labelLayout párja): soronként a forrás sortörései, üres sor is egy sor. A struktúra-konténer dobozméretéhez.
+function wrappedRows(text, size, width, {monospace = false} = {}) {
+  const measure = letterMeasure(Math.round(size), false, monospace);
+  let rows = 0;
+  for (const line of String(text ?? "").split("\n")) rows += Math.max(1, wrapRuns([{text: line}], width, false, measure).length);
+  return rows;
+}
 function textWidth(value, size, {bold = false, monospace = false} = {}) {
   const measure = letterMeasure(size, bold, monospace);
   let width = 0;
@@ -1109,7 +1117,7 @@ export function linkCaption(link) {
   return link.target;
 }
 
-export {textWidth, wrapRuns};
+export {textWidth, wrapRuns, wrappedRows};
 
 // Megjegyzés (fájl-, előnézetes, grafikon- és .web doboz) a doboz alatt: sima szöveg, a doboz szélességére tördelve
 // (13 képpontos betű, a közös betűszélességekkel; Rendering.swift commentRows). Minden sora látszik (nincs sorkorlát, nincs

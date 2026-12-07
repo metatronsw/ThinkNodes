@@ -285,6 +285,19 @@ package struct BrowseListing: Content {
 /// A lomtárba tett lap beállításai (`.<lap>.trash.json` a lapfájl mellett a lomtárban): visszaállításkor a lap újra főlap
 /// lesz (ha az volt, és közben nem lett más kifejezett főlap), és megkapja a laponkénti beállításait (létrehozás ideje,
 /// rejtés, zárolás).
+/// Közös elem (fájl, .web) lomtárba tételekor egy másik lapon törölt (`delete`) vagy üres dobozzá alakított (`unlink`)
+/// dobozok, eredeti alakjukban, és a törléskor velük eltűnt vonalak: a lomtárban az elem mellett, visszaállításhoz.
+package struct ReleasedSheet: Codable, Sendable, Equatable {
+    package let sheet: String
+    package let mode: String
+    package let nodes: [Idea]
+    package let edges: [Connection]
+
+    package init(sheet: String, mode: String, nodes: [Idea], edges: [Connection]) {
+        self.sheet = sheet; self.mode = mode; self.nodes = nodes; self.edges = edges
+    }
+}
+
 struct TrashedSheetInfo: Codable {
     var main: Bool?
     var page: PageSettings?
@@ -422,6 +435,8 @@ package final class WorksheetStore: @unchecked Sendable {
         var links: [String: Bool] = [:]
         /// Létezik-e az út (`checkName`: egy projekt lapjainak bejárásakor ugyanazok a mappák laponként újra).
         var exists: [String: Bool] = [:]
+        /// A mappák szabálylánca (`context`): a lapszámlálás laponként kérte, és minden szinten a lemezt nézte.
+        var chains: [String: (chain: [URL], rules: [URL: DocumentPolicy])] = [:]
     }
     /// A menet szálanként él (a szál szótárában): csak a menetet futtató – a zárat tartó – szál látja. Korábban közös
     /// mező volt, és a zár nélkül hívott olvasók (főoldal: `projectPictureDate`, `lastEdited` → `folder` → `checkName`)
@@ -581,7 +596,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     func settingsURL(_ directory: URL) throws -> URL {
-        let url = directory.appendingPathComponent(".settings.json")
+        let url = directory.appendingPathComponent(".settings.json", isDirectory: false)
         try rejectLink(url)
         return url
     }
@@ -605,10 +620,17 @@ package final class WorksheetStore: @unchecked Sendable {
     func context(_ path: WorksheetPath) throws -> Context {
         let file = try worksheetURL(path)
         let parts = path.parts
+        let key = (Array(parts.dropFirst()) + [file.lastPathComponent]).joined(separator: "/")
+        // A mappa szabálylánca a menetben mappánként egyszer (egy mappa minden lapja ugyanazt kapja).
+        let folderKey = parts.joined(separator: "/")
+        if let known = scan?.chains[folderKey] {
+            return try Context(chain: known.chain, rules: known.rules, key: key, folderPath: WorksheetPath(parts).url)
+        }
         var chain: [URL] = [], rules: [URL: DocumentPolicy] = [:]
         var directory = root
         for part in parts {
-            directory.appendPathComponent(part)
+            // A mappa jelzésével: jelzés nélkül a Foundation a lemezen nézi meg, mappa-e (getattrlist).
+            directory.appendPathComponent(part, isDirectory: true)
             let url = try settingsURL(directory)
             // A projektnek kell beállításfájl; az almappának nem (kézzel bemásolt mappa): üres szabály, a jogok öröklődnek.
             var rule: DocumentPolicy
@@ -624,7 +646,7 @@ package final class WorksheetStore: @unchecked Sendable {
             rules[directory] = rule
             chain.append(directory)
         }
-        let key = (Array(parts.dropFirst()) + [file.lastPathComponent]).joined(separator: "/")
+        scan?.chains[folderKey] = (chain, rules)
         return try Context(chain: chain, rules: rules, key: key, folderPath: WorksheetPath(parts).url)
     }
 
@@ -720,6 +742,11 @@ package final class WorksheetStore: @unchecked Sendable {
     /// lapszámához): csak a nevek és a jogok számítanak. Nagy projektnél a beolvasás és a JSON-értelmezés volt a főoldal
     /// készítési idejének nagy része (2026-12-01).
     package func childSheetCount(_ parent: WorksheetPath, user: User?, unlocks: Set<String> = []) throws -> Int {
+        let key = "count|" + parent.url + "|" + memoUser(user, unlocks)
+        return try projectMemo.value(key, folders: memoFolders(parent.parts[0])) { try childSheetCountUncached(parent, user: user, unlocks: unlocks) }
+    }
+
+    private func childSheetCountUncached(_ parent: WorksheetPath, user: User?, unlocks: Set<String>) throws -> Int {
         try lock.withLock { try scanning {
             var count = 0
             func add(_ folder: [String], _ names: [String]) {
@@ -749,6 +776,14 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     package func list(user: User?, childrenOf parent: WorksheetPath? = nil, rootsOnly: Bool = false, recursive: Bool = false, unlocks: Set<String> = []) throws -> [(path: WorksheetPath, worksheet: Worksheet)] {
+        // A főoldal projektlistája (a projektek főlapja) gyorsítótárból: a gyökér és a projektmappák ideje jelzi a változást.
+        guard parent == nil, rootsOnly else { return try listUncached(user: user, childrenOf: parent, rootsOnly: rootsOnly, recursive: recursive, unlocks: unlocks) }
+        return try projectMemo.value("roots|" + memoUser(user, unlocks), folders: memoRootFolders()) {
+            try listUncached(user: user, childrenOf: nil, rootsOnly: true, recursive: false, unlocks: unlocks)
+        }
+    }
+
+    private func listUncached(user: User?, childrenOf parent: WorksheetPath?, rootsOnly: Bool, recursive: Bool, unlocks: Set<String>) throws -> [(path: WorksheetPath, worksheet: Worksheet)] {
         try lock.withLock { try scanning {
             var result: [(path: WorksheetPath, worksheet: Worksheet)] = []
             func add(_ folder: [String], _ names: [String]) {
@@ -1276,6 +1311,81 @@ package final class WorksheetStore: @unchecked Sendable {
     private let sheetOccupiedHandler = Locked<(@Sendable (String) -> Bool)?>(nil)
     /// A felhasználó említés-gyűjteménye megváltozott (Chat.swift `saveMentions`): a fejléc jelvényéhez (TrackLive).
     let mentionsChangedHandler = Locked<(@Sendable (String) -> Void)?>(nil)
+    private let sheetMovedHandler = Locked<(@Sendable (TrackProject, String, String) -> Void)?>(nil)
+    /// Lap vagy mappa új helyre került (átnevezés, áthelyezés): a projekt, a régi és az új útvonal a projekten belül
+    /// (dekódolva, `/`-rel; mint a Log `@/…` hivatkozásai). A zár elengedése után hívódik (TrackLive: a Log átírja).
+    package var sheetMoved: (@Sendable (TrackProject, String, String) -> Void)? {
+        get { sheetMovedHandler.withLock { $0 } }
+        set { sheetMovedHandler.withLock { $0 = newValue } }
+    }
+    private let releasedRestoredHandler = Locked<(@Sendable ([ReleasedSheet], User?, Set<String>) -> Void)?>(nil)
+    /// Lomtárba tett közös elem visszakerült (lomtárból visszaállítva, vagy a doboz visszavonásával): a többi lapon akkor
+    /// törölt / üres dobozzá alakított dobozok (`ReleasedSheet`) visszaállítandók. A zár elengedése után hívódik; a
+    /// szerver közös szerkesztésen át menti őket (a nyitott szerkesztők is megkapják).
+    package var releasedRestored: (@Sendable ([ReleasedSheet], User?, Set<String>) -> Void)? {
+        get { releasedRestoredHandler.withLock { $0 } }
+        set { releasedRestoredHandler.withLock { $0 = newValue } }
+    }
+    func announceReleased(_ sheets: [ReleasedSheet], user: User?, unlocks: Set<String>) {
+        guard !sheets.isEmpty, let handler = releasedRestoredHandler.withLock({ $0 }) else { return }
+        handler(sheets, user, unlocks)
+    }
+    /// A lomtárba tett elem kísérő jegyzete: mellette, rejtve (a lomtár listája nem mutatja).
+    static func releasedNote(_ trashed: URL) -> URL {
+        trashed.deletingLastPathComponent().appendingPathComponent("." + trashed.lastPathComponent + ".released.json")
+    }
+    /// A jegyzet felírása a lomtárba tételkor (ha a többi lapon változott doboz).
+    func writeReleasedNote(_ sheets: [ReleasedSheet], trashed: URL) {
+        let note = Self.releasedNote(trashed)
+        guard !sheets.isEmpty, (try? rejectLink(note)) != nil, let data = try? JSONEncoder().encode(sheets) else { return }
+        try? data.write(to: note, options: .atomic)
+    }
+    /// A jegyzet kivétele a visszaállításkor (zár alatt): beolvasva és törölve.
+    func takeReleasedNote(_ trashed: URL) -> [ReleasedSheet] {
+        let note = Self.releasedNote(trashed)
+        guard (try? rejectLink(note)) != nil, let data = try? Data(contentsOf: note) else { return [] }
+        try? files.removeItem(at: note)
+        return (try? JSONDecoder().decode([ReleasedSheet].self, from: data)) ?? []
+    }
+    /// A félretett dobozok visszahelyezése egy lapra (a szerver hívja a visszaállításkor). Törölt doboz: újra a lapra (a
+    /// vonalaival, ha a végeik megvannak), ha közben nem került vissza; üres dobozzá alakított: ha a helyettesítő
+    /// (fájl és link nélküli) doboz még megvan, az eredeti áll a helyére (a helyettesítő helyén). Igaz, ha változott.
+    package static func restoreReleased(_ record: ReleasedSheet, into board: inout Worksheet) -> Bool {
+        var changed = false
+        var ids = Set(board.nodes.map(\.id))
+        for original in record.nodes {
+            if let index = board.nodes.firstIndex(where: { $0.id == original.id }) {
+                let present = board.nodes[index]
+                guard record.mode == "unlink", present.file == nil, present.link == nil, present.type == "box" else { continue }
+                var restored = original
+                restored.position = present.position
+                restored.parent = present.parent
+                board.nodes[index] = restored
+                changed = true
+            } else if record.mode == "delete" {
+                var restored = original
+                if let parent = restored.parent, !ids.contains(parent) { restored.parent = nil }
+                board.nodes.append(restored)
+                ids.insert(restored.id)
+                changed = true
+            }
+        }
+        let edgeIDs = Set(board.edges.map(\.id))
+        for edge in record.edges where !edgeIDs.contains(edge.id) {
+            guard edge.source.map(ids.contains) != false, edge.target.node.map(ids.contains) != false else { continue }
+            board.edges.append(edge)
+            changed = true
+        }
+        return changed
+    }
+    /// A Log-hivatkozások útvonala: a lap mappája a projekt után, majd a lap neve (mappánál nil).
+    static func logPath(_ parts: [String], sheet: String?) -> String {
+        (Array(parts.dropFirst()) + [sheet].compactMap { $0 }).joined(separator: "/")
+    }
+    func announceMove(_ moved: (TrackProject, String, String)?) {
+        guard let moved, moved.1 != moved.2, let handler = sheetMovedHandler.withLock({ $0 }) else { return }
+        handler(moved.0, moved.1, moved.2)
+    }
     private func thumbFailed(_ thumb: URL) -> Bool {
         failedThumbs.withLock { $0[thumb.path].map { Date().timeIntervalSince($0) < 600 } ?? false }
     }
@@ -1431,15 +1541,15 @@ package final class WorksheetStore: @unchecked Sendable {
             var hasher = SHA256()
             hasher.update(data: (try? JSONEncoder().encode(piece)) ?? Data())
             for key in texts.keys.sorted() { hasher.update(data: Data((key + "\u{0}" + (texts[key] ?? "") + "\u{0}").utf8)) }
-            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)|sav1".utf8))
+            hasher.update(data: Data("\(mode ?? "")|\(Themes.renderEpoch.timeIntervalSince1970)|sav2".utf8))
             let tag = hasher.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
             if let cached = boxDrawings[tag] { return (cached, tag) }
             let frame = (x: node.position.x - node.width / 2, y: node.position.y - node.height / 2, width: max(1, node.width), height: max(1, node.height))
             // A nyugalmi kép a szerkesztőé: a görgethető tartalmon görgetősáv (StaticRest).
-            let svg = StaticRest.$scrollbars.withValue(true) {
+            let svg = StaticRest.$scrollbars.withValue(true) { StaticRest.$contentOnly.withValue(true) {
                 boardSVG(piece, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, frame: frame, fileText: { $0.file.flatMap { texts[$0.textKey] } },
                          only: [id])
-            }
+            } }
             // Darab-gyorsítótár: legfeljebb 256 rajz, a legrégebbi esik ki.
             if boxDrawingOrder.count >= 256 { boxDrawings[boxDrawingOrder.removeFirst()] = nil }
             boxDrawings[tag] = svg
@@ -1579,6 +1689,10 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// A projekt saját képének ideje (a kártya képcíméhez), jogellenőrzés nélkül; nil: nincs saját kép.
     package func projectPictureDate(_ project: String) -> Date? {
+        projectMemo.value("picture|" + project, folders: [memoDirectory([project]), memoDirectory([project]) + "/.project-thumb.webp"]) { projectPictureDateUncached(project) }
+    }
+
+    private func projectPictureDateUncached(_ project: String) -> Date? {
         guard let file = try? projectPictureFile(project) else { return nil }
         return try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
@@ -1599,6 +1713,11 @@ package final class WorksheetStore: @unchecked Sendable {
     /// világos változat idejével a sötét módú oldal az áthelyezett / új lap helyettesítő (üres) képén ragadt: az elkészült
     /// sötét kép a címet nem változtatta meg.
     func thumbnailStampLocked(_ path: WorksheetPath) -> Int {
+        // A bélyegkép a lap mappájában készül (`.<lap>.preview…`): a mappa ideje jelzi a változást.
+        projectMemo.value("thumb|" + path.url, folders: [memoDirectory(path.parts)]) { thumbnailStampUncached(path) }
+    }
+
+    private func thumbnailStampUncached(_ path: WorksheetPath) -> Int {
         guard let url = try? worksheetURL(path) else { return 0 }
         let dates = [nil, "dark"].compactMap { mode in
             try? thumbnailFile(url, path: path, mode: mode).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -1715,6 +1834,10 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A projekt legutóbb módosított lapjának ideje (a lapfájlok módosítási ideje; a rejtett mappák – mentett állapotok,
     /// lomtár – és fájlok kimaradnak). nil: nincs lapja.
     package func lastEdited(project: String) -> Date? {
+        projectMemo.value("edited|" + project, folders: memoFolders(project)) { lastEditedUncached(project: project) }
+    }
+
+    private func lastEditedUncached(project: String) -> Date? {
         guard let path = try? WorksheetPath([project]), let directory = try? folder(path),
               let walker = files.enumerator(at: directory, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])
         else { return nil }
@@ -2220,7 +2343,8 @@ package final class WorksheetStore: @unchecked Sendable {
 
     package func update(_ path: WorksheetPath, worksheet: Worksheet, user: User?, restoring: Bool = false, unlocks: Set<String> = [],
                 checkSelection: (Worksheet) throws -> Void = { _ in }) throws -> Worksheet {
-        try lock.withLock {
+        var released: [ReleasedSheet] = []
+        let result = try lock.withLock { () throws -> Worksheet in
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
             let ctx = try context(path)
             var next = ctx
@@ -2235,7 +2359,7 @@ package final class WorksheetStore: @unchecked Sendable {
                     throw Abort(.unprocessableEntity, reason: "Érvénytelen link. Adj meg egy munkalapútvonalat, .web mappát vagy HTTP(S) webcímet.")
                 }
             }
-            restoreArchivedShared(worksheet, previous: current, at: path, user: user, unlocks: unlocks)
+            released += restoreArchivedShared(worksheet, previous: current, at: path, user: user, unlocks: unlocks)
             var updated = worksheet
             if current.appearance != nil && updated.appearance == nil { throw Abort(.unprocessableEntity) }
             // A szerkesztő még a közben törölt témát küldheti: mentéskor is az alaptémára vált (Theme.swift repairAppearance).
@@ -2283,6 +2407,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 try files.moveItem(at: source, to: destination)
                 moved.append((source, destination))
             }
+            var restoredFromTrash: [URL] = []
             do {
                 for ref in nextRefs.subtracting(currentRefs).sorted() {
                     guard let archivedName = archived[ref] else { continue }
@@ -2290,6 +2415,7 @@ package final class WorksheetStore: @unchecked Sendable {
                     let name = media[ref] ?? ref
                     let destination = try unusedAttachment(name, in: directory, metadata: nil)
                     try move(source, destination)
+                    restoredFromTrash.append(source)
                     archived.removeValue(forKey: ref)
                 }
                 for (ref, name) in renames.sorted(by: { $0.key < $1.key }) {
@@ -2346,8 +2472,11 @@ package final class WorksheetStore: @unchecked Sendable {
                 for move in moved.reversed() { try files.moveItem(at: move.to, to: move.from) }
                 throw error
             }
+            for source in restoredFromTrash { released += takeReleasedNote(source) }
             return updated
         }
+        announceReleased(released, user: user, unlocks: unlocks)
+        return result
     }
 
     /// A „password” művelet hash-ét a hívó a zárakon kívül számolja ki (`passwordHash(for:)`).
@@ -2359,6 +2488,14 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     package func manage(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>, passwordHash: String? = nil) throws -> WorksheetPath? {
+        var moved: (TrackProject, String, String)?
+        let result = try manageLocked(path, operation: operation, user: user, unlocks: unlocks, passwordHash: passwordHash, moved: &moved)
+        announceMove(moved)
+        return result
+    }
+
+    private func manageLocked(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>, passwordHash: String?,
+                              moved: inout (TrackProject, String, String)?) throws -> WorksheetPath? {
         try lock.withLock {
             let ctx = try context(path)
             let rights = accessLocked(ctx, user: user, unlocks: unlocks)
@@ -2419,7 +2556,12 @@ package final class WorksheetStore: @unchecked Sendable {
                 return try WorksheetPath(folder: path.parts, sheet: name, main: true)
             case "move":
                 guard operation.scope == "sheet" else { throw Abort(.badRequest) }
-                return try relocateSheet(path, ctx, to: operation.value ?? "", user: user, unlocks: unlocks)
+                let old = try sheetName(path)
+                let target = try relocateSheet(path, ctx, to: operation.value ?? "", user: user, unlocks: unlocks)
+                if let sheet = target.sheet {
+                    moved = (TrackProject(key: path.parts[0], directory: ctx.project), Self.logPath(path.parts, sheet: old), Self.logPath(target.parts, sheet: sheet))
+                }
+                return target
             case "copy":
                 guard operation.scope == "sheet" else { throw Abort(.badRequest) }
                 return try copySheet(path, ctx, to: operation.value ?? "", user: user, unlocks: unlocks)
@@ -2429,7 +2571,12 @@ package final class WorksheetStore: @unchecked Sendable {
                 if let name, WorksheetPath.slug(name).isEmpty { throw Abort(.badRequest, reason: "A névben nincs betű vagy számjegy.") }
                 // A projektkártya (főoldal) a projektmappát nevezi át / teszi lomtárba; minden más a lapfájlt.
                 if operation.scope == "project" && path.parts.count == 1 && path.isMain { return try moveProject(path, ctx, name: name) }
-                return try moveSheet(path, ctx, name: name)
+                let old = try sheetName(path)
+                let target = try moveSheet(path, ctx, name: name)
+                if let target, let sheet = target.sheet {
+                    moved = (TrackProject(key: path.parts[0], directory: ctx.project), Self.logPath(path.parts, sheet: old), Self.logPath(target.parts, sheet: sheet))
+                }
+                return target
             default: throw Abort(.badRequest)
             }
             next.setPage(page)
@@ -2700,7 +2847,8 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Visszavonás után visszakerülő közös fájldoboz (másik lap mappájának fájlja): ha a fájl közben lomtárba került
     /// (a tulajdonos mappa `archivedFiles` listája szerint), visszaáll a helyére. A saját mappás fájlokat a mentés kezeli.
-    private func restoreArchivedShared(_ worksheet: Worksheet, previous: Worksheet, at path: WorksheetPath, user: User?, unlocks: Set<String>) {
+    private func restoreArchivedShared(_ worksheet: Worksheet, previous: Worksheet, at path: WorksheetPath, user: User?, unlocks: Set<String>) -> [ReleasedSheet] {
+        var released: [ReleasedSheet] = []
         func key(_ file: CanvasFile) -> String? {
             guard let source = file.source, !file.isCommon else { return nil }
             return source + "\u{0}" + file.asset
@@ -2725,10 +2873,11 @@ package final class WorksheetStore: @unchecked Sendable {
             next.rules[ctx.directory] = metadata
             do {
                 try files.moveItem(at: source, to: destination)
-                do { try persist(next, previous: ctx) }
+                do { try persist(next, previous: ctx); released += takeReleasedNote(source) }
                 catch { try? files.moveItem(at: destination, to: source) }
             } catch { continue }
         }
+        return released
     }
 
     /// Olvasáskor a doboz a tulajdonos lap mappájának aktuális állapotát kapja: a fájl valódi nevét (átnevezés után
@@ -3184,6 +3333,10 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A projekt lapjain használt fájlok (`<mappa-URL>/<fájlnév>`): dobozként a vásznon, vagy a lap beállított előnézeti
     /// képeként. Az oldaltérkép ezzel jelöli a letölthető fájlok közül azokat, amelyek egyik lapon sincsenek rajta.
     package func linkedFiles(project: String) -> Set<String> {
+        projectMemo.value("linked|" + project, folders: memoFolders(project)) { linkedFilesUncached(project: project) }
+    }
+
+    private func linkedFilesUncached(project: String) -> Set<String> {
         lock.withLock { scanning {
             var result = Set<String>(), media: [String: [String: String]] = [:]
             func mediaFiles(_ owner: WorksheetPath) -> [String: String] {
@@ -3233,7 +3386,9 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// A doboz közös elemét a lomtárba teszi (fájl a tulajdonos lap mappájából, vagy .web mappa).
-    package func trashTarget(of nodeID: String, in path: WorksheetPath, user: User?, unlocks: Set<String>) throws {
+    /// `released`: a többi lapon közben törölt / üres dobozzá alakított dobozok – a lomtárban a fájl mellé kerülnek, és
+    /// visszaállításkor (lomtárból vagy visszavonással) visszaállnak (döntés: 2026-12-07).
+    package func trashTarget(of nodeID: String, in path: WorksheetPath, user: User?, unlocks: Set<String>, released: [ReleasedSheet] = []) throws {
         let target: SharedTarget? = try lock.withLock {
             let ctx = try context(path)
             guard accessLocked(ctx, user: user, unlocks: unlocks).editable else { throw Abort(.forbidden) }
@@ -3241,7 +3396,7 @@ package final class WorksheetStore: @unchecked Sendable {
             return targetLocked(of: node, at: path)
         }
         switch target {
-        case .web(let reference): try trashWeb(reference, in: path, user: user, unlocks: unlocks)
+        case .web(let reference): try trashWeb(reference, in: path, user: user, unlocks: unlocks, released: released)
         case .file(let ownerURL, let name):
             try lock.withLock {
                 let owner = try WorksheetPath(ownerURL.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) })
@@ -3252,6 +3407,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 guard files.fileExists(atPath: source.path) else { return }
                 let destination = try trashDestination(source, in: ownerContext)
                 try files.moveItem(at: source, to: destination)
+                writeReleasedNote(released, trashed: destination)
                 // A lomtárbeli hely feljegyzése: ha a doboz visszavonással visszakerül, a mentés visszaállítja a fájlt.
                 let media = ownerContext.local.mediaFiles ?? [:]
                 let references = media.filter { $0.value == name }.keys.sorted()
@@ -3451,7 +3607,8 @@ package final class WorksheetStore: @unchecked Sendable {
     /// szkriptállapota – a nyitott szerkesztők élő ablakának frissítéséhez (`webUpdated`).
     @discardableResult
     package func restoreTrash(_ project: String, path: String, user: User?, unlocks: Set<String>) throws -> (url: String, scripts: String?)? {
-        try lock.withLock {
+        var released: [ReleasedSheet] = []
+        let result = try lock.withLock { () throws -> (url: String, scripts: String?)? in
             let (trash, ctx) = try trashRoot(project, user: user, unlocks: unlocks)
             let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
             guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") }) else { throw Abort(.badRequest) }
@@ -3467,6 +3624,7 @@ package final class WorksheetStore: @unchecked Sendable {
             }
             guard !files.fileExists(atPath: destination.path) else { throw Abort(.conflict, reason: "Az eredeti helyen már van ilyen nevű elem.") }
             try files.moveItem(at: source, to: destination)
+            released = takeReleasedNote(source)
             // Lomtárba tett lap: a kísérő fájljai (mentett állapotok, csevegés, előnézet) mellette vannak, vele jönnek vissza.
             if destination.pathExtension == "thnode" {
                 let sheet = destination.deletingPathExtension().lastPathComponent
@@ -3498,6 +3656,8 @@ package final class WorksheetStore: @unchecked Sendable {
             let state = webScripts.status(of: directory, path: webPath(project, reference), maxAge: 0).state?.rawValue
             return (reference.url(in: project), state)
         }
+        announceReleased(released, user: user, unlocks: unlocks)
+        return result
     }
 
     /// Lomtár ürítése: végleges törlés. A lapok visszavonási hivatkozásai (archivedFiles) is törlődnek,
@@ -4097,6 +4257,8 @@ package final class WorksheetStore: @unchecked Sendable {
     private var sheetCache: [String: (stamp: FileStamp, value: Worksheet)] = [:]
     private var policyCache: [String: (stamp: FileStamp, value: DocumentPolicy)] = [:]
     private var settingsCache: [String: (stamp: FileStamp, value: SiteSettings)] = [:]
+    /// Kérések közötti gyorsítótár projektenként (ProjectMemo).
+    let projectMemo = ProjectMemo()
 
     private func stamp(_ url: URL) -> FileStamp? {
         if let known = scan?.stamps[url.path] { return known.map { FileStamp(modified: $0.modified, size: $0.size) } }
@@ -4427,7 +4589,7 @@ extension WorksheetStore {
     }
 
     /// A .web mappa a projekt lomtárába kerül (a dobozát törölték a lapról).
-    package func trashWeb(_ reference: String, in path: WorksheetPath, user: User?, unlocks: Set<String>) throws {
+    package func trashWeb(_ reference: String, in path: WorksheetPath, user: User?, unlocks: Set<String>, released: [ReleasedSheet] = []) throws {
         try lock.withLock {
             let ctx = try context(path)
             let web = try WebPresentationReference(reference)
@@ -4435,6 +4597,7 @@ extension WorksheetStore {
                   context.manageable else { throw Abort(.forbidden) }
             let destination = try trashDestination(context.directory, in: ctx)
             try files.moveItem(at: context.directory, to: destination)
+            writeReleasedNote(released, trashed: destination)
             let parent = context.directory.deletingLastPathComponent()
             for name in (try? files.contentsOfDirectory(atPath: parent.path)) ?? []
                 where name.hasPrefix("." + context.directory.lastPathComponent + WebScreenshot.marker) {
@@ -4443,4 +4606,90 @@ extension WorksheetStore {
         }
     }
 
+}
+
+
+// MARK: - Kérések közötti gyorsítótár (docs/szerver-gyorsitotar-plan.md)
+
+/// Projektenkénti, kérések közötti gyorsítótár a főoldal és az oldaltérkép drága, csak olvasó adataihoz (a kártyák
+/// lapszáma és utolsó szerkesztése, a „nincs lapon” jelölés). Egy bejegyzés addig érvényes, amíg a projekt egyik
+/// mappájának (és az adatmappa gyökerének) módosítási ideje sem változott, legfeljebb `lifetime` másodpercig.
+/// Egy mappa ideje minden benne létrehozott, átnevezett, lomtárba tett vagy atomi írással (lap, beállítás: ideiglenes
+/// fájl + átnevezés) cserélt bejegyzésnél változik, így a tárolón át menő változás a következő kérésben látszik; a
+/// helyben (nem atomi írással) módosított fájlra a lejárat a biztonsági háló. Az ellenőrzés mappánként egy `lstat`.
+final class ProjectMemo: @unchecked Sendable {
+    static let lifetime: TimeInterval = 30
+    private struct Entry { let folders: [(path: String, time: Date?)]; let made: Date; let value: Any }
+    private var entries: [String: Entry] = [:]
+    private let lock = NSLock()
+
+    /// A kulcs értéke a gyorsítótárból, ha a mappák változatlanok; különben `make` (a mappák idejét előtte rögzíti, így
+    /// a számolás közbeni változás a következő kérésben érvénytelenít).
+    func value<T>(_ key: String, folders: @autoclosure () -> [String], make: () throws -> T) rethrows -> T {
+        lock.lock()
+        let hit = entries[key]
+        lock.unlock()
+        if let hit, Date().timeIntervalSince(hit.made) < Self.lifetime, let value = hit.value as? T,
+           hit.folders.allSatisfy({ Self.time($0.path) == $0.time }) { return value }
+        let stamped = folders().map { (path: $0, time: Self.time($0)) }
+        let made = Date()
+        let value = try make()
+        lock.lock()
+        if entries.count > 4_000 { entries.removeAll() }
+        entries[key] = Entry(folders: stamped, made: made, value: value)
+        lock.unlock()
+        return value
+    }
+
+    /// Az összes bejegyzés eldobása (pl. a mérésekhez és a tesztekhez).
+    func clear() { lock.lock(); entries.removeAll(); lock.unlock() }
+
+    static func time(_ path: String) -> Date? {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        #if canImport(Darwin)
+        let time = info.st_mtimespec
+        #else
+        let time = info.st_mtim
+        #endif
+        return Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_nsec) / 1e9)
+    }
+}
+
+extension WorksheetStore {
+    /// A projekt gyorsítótárának mappái: az adatmappa gyökere, a projekt és minden nem rejtett almappája (a .web
+    /// mappák belseje nélkül; a .web átnevezése a szülő idejét változtatja).
+    func memoFolders(_ project: String) -> [String] {
+        // A gyökér helyett a gyökér beállításfájlja (fiókok, szerepek): a gyökérmappa ideje minden belépéskor változik.
+        var result = [root.appendingPathComponent(".settings.json", isDirectory: false).path]
+        guard let directory = try? WorksheetPath([project]).parts.first.map({ root.appendingPathComponent($0, isDirectory: true) }) else { return result }
+        result.append(directory.path)
+        guard let walker = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                                                         options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return result }
+        for case let url as URL in walker {
+            guard let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), info.isDirectory == true, info.isSymbolicLink != true else { continue }
+            if url.pathExtension == "web" { walker.skipDescendants(); continue }
+            result.append(url.path)
+        }
+        // A mappák beállításfájlja is (helyben, nem atomi írással módosítva a mappa ideje nem változna).
+        return result + result.dropFirst().map { $0 + "/.settings.json" }
+    }
+
+    /// A mappa útja ellenőrzés nélkül (a gyorsítótár mappaidejéhez; nem létező mappánál az ideje nil).
+    func memoDirectory(_ parts: [String]) -> String {
+        parts.reduce(root) { $0.appendingPathComponent($1, isDirectory: true) }.path
+    }
+
+    /// A gyökérszintű listák (főoldal) mappái: a gyökér (új / átnevezett projekt) és minden projektmappa (a főlap és a
+    /// projekt beállításai).
+    func memoRootFolders() -> [String] {
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        let projects = entries.filter { !$0.hasPrefix(".") }.map { root.appendingPathComponent($0, isDirectory: true).path }
+        return [root.path, root.appendingPathComponent(".settings.json", isDirectory: false).path] + projects + projects.map { $0 + "/.settings.json" }
+    }
+
+    /// A felhasználó a gyorsítótár kulcsában: név, szerep és a feloldott jelszavas mappák.
+    func memoUser(_ user: User?, _ unlocks: Set<String>) -> String {
+        (user.map { $0.name + "|" + $0.role.rawValue } ?? "-") + "|" + unlocks.sorted().joined(separator: ",")
+    }
 }

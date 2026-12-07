@@ -40,3 +40,10 @@ A struktúra-konténer (`Public/structure-boxes.js`) a forrásból (JSON, Swift)
 - A többi kliens a mentett eredményt kapja meg a szokott élő frissítéssel.
 - Megvalósítás: a szinkron indítója a helyi szerkesztési esemény, nem a modell változása. A távolról érkezett változás (`collaboration.js` `remote`) nem indít szinkront.
 - Teszt: két Chrome (`chrome-*.mjs` mintájára), az egyik szerkeszti a forrást, a másik nyitva; a mentések száma és a revízió.
+
+## Megvalósítva (2026-12-07)
+
+1. **Dobozméret:** a `* 1.15` becslés helyett a sorok száma a rajzolás tördelőjével számolódik (`geometry.js wrappedRows`: `wrapRuns` + `letterMeasure`, a címketerület szélességére). A szerkesztő és a szerver ugyanezzel a becslővel tördel, így a böngésző mérője nem kell (eltérne a rajztól). A téma egyenközű betűjét a szerkesztő adja át (`generateBoxes` `monospace`). Az egyszerű doboz szélessége akkora, hogy a leghosszabb sor (300-ig) egy sorban elférjen. Teszt: `Tests/Editor/structure-boxes.mjs` (a szöveg kifér, nincs fölösleges sor; rövid szöveg egy sorban).
+2. **4096-os korlát:** ha a tartalom nem fér el, előbb tömörebb térközök (margó 14 → 8, rés 12 → 6), aztán a legnagyobb belső konténerek automatikus összecsukása („▸ N mező / elem”). Egyforma méretnél a forrásban későbbi csukódik, utána visszanyitási próba (legfeljebb három sikertelen). A kézzel kibontott konténer `collapsed: false` marad, ezt az automatika nem írja felül. A rács oszlopszám-választása a szélességi korlátot is figyeli. Tördelés- és méretgyorsítótár generálásonként: 50 × 10 hosszú mező 1,8 s → 0,12 s.
+3. **Egy szinkronizáló kliens:** a távoli frissítéssel (`refresh`) érkezett forrásváltozat (`remoteStructureTexts`) nem indít szinkront; azt a változtató kliens végzi, a többiek a mentett dobozokat kapják. A jelölés a lap cseréjével egy lépésben történik, mert a figyelő a következő mikrofeladatban már lefut. Próba: `Tests/Perf/chrome-structure-sync.mjs` (két Chrome, `test/struktura/szinkron`): a csak néző kliens 0 mentés, a megnyitó 1 mentés.
+   - Korlát: ha a forrást a lapon kívül írják át (fájlböngésző, másik lap), a konténer csak a lap következő megnyitásakor vagy helyi szerkesztéskor frissül.

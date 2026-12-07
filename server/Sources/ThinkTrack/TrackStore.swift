@@ -152,6 +152,40 @@ public final class TrackStore: @unchecked Sendable {
         return result
     }
 
+    /// Lap vagy mappa átnevezése / áthelyezése után (döntés: 2026-12-07) a projekt ticketjeinek szövegében és
+    /// hozzászólásaiban a rá mutató `@/…` hivatkozások az új útvonalat kapják (`TrackText.renamingLink`; a lomtárban lévő
+    /// ticketekben is). A ticket változásnaplója és ideje nem változik (nem a ticket módosítása). Jogot nem kér: a tároló
+    /// hívja a sikeres átnevezés után. Igaz, ha valami átíródott.
+    @discardableResult
+    public func renameLinks(_ project: TrackProject, from: String, to: String) throws -> Bool {
+        guard !from.isEmpty, from != to else { return false }
+        let base = project.directory.appendingPathComponent(".log", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: base.path) else { return false }
+        let state = try state(project)
+        let change = try state.lock.withLock { () -> TrackChange? in
+            try state.loadIfNeeded()
+            var changed = false
+            for id in Array(state.summaries.keys) {
+                var ticket = try state.readTicket(id)
+                let before = ticket
+                ticket.text = TrackText.renamingLink(ticket.text, from: from, to: to)
+                for index in ticket.comments.indices {
+                    ticket.comments[index].text = TrackText.renamingLink(ticket.comments[index].text, from: from, to: to)
+                }
+                guard ticket != before else { continue }
+                // Egy közös revízió: a nyitott naplók a változott ticketeket kapják meg (olvasatlanná nem teszi őket).
+                if !changed { state.rev += 1; changed = true }
+                ticket.rev = state.rev
+                try state.writeTicket(ticket)
+            }
+            guard changed else { return nil }
+            scheduleFlush(state)
+            return TrackChange(project: project, rev: state.rev, personal: nil)
+        }
+        if let change { onChange?(change) }
+        return change != nil
+    }
+
     /// Minden függő írás lemezre (leállításkor, tesztekben).
     public func flush() {
         let all = lock.withLock { Array(states.values) }

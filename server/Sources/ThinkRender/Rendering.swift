@@ -52,6 +52,32 @@ package func githubMarkdownHTML(_ text: String, hardBreaks: Bool = false) -> Str
     } ?? escaped(source)
 }
 
+/// A .md külön ablakának (`?md=`) egy címsora a tartalomjegyzékben: szint (1–6), a címsor azonosítója (`md-1` …) és a
+/// szövege HTML-ként (a címkék nélkül, a karakterhivatkozások megmaradnak, így beilleszthető).
+package struct MarkdownHeading: Codable, Sendable, Equatable {
+    package let level: Int
+    package let id: String
+    package let title: String
+}
+
+/// A .md fájl külön ablakban (docs/md-kulso-szerkeszto-plan.md): a GitHub-nézet (githubMarkdownHTML) a címsorokon
+/// sorszámos azonosítóval, és a tartalomjegyzék a címsorokból (a forrás sorrendjében).
+package func markdownDocument(_ text: String) -> (html: String, toc: [MarkdownHeading]) {
+    let html = githubMarkdownHTML(text)
+    var toc: [MarkdownHeading] = [], result = "", last = html.startIndex
+    for match in headingTag.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+        guard let whole = Range(match.range, in: html), let level = Range(match.range(at: 1), in: html),
+              let inner = Range(match.range(at: 2), in: html) else { continue }
+        let id = "md-\(toc.count + 1)"
+        let title = html[inner].replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+        toc.append(MarkdownHeading(level: Int(html[level]) ?? 1, id: id, title: title))
+        result += html[last..<whole.lowerBound] + "<h\(html[level]) id=\"\(id)\">\(html[inner])</h\(html[level])>"
+        last = whole.upperBound
+    }
+    return (result + html[last...], toc)
+}
+private nonisolated(unsafe) let headingTag = try! NSRegularExpression(pattern: #"<h([1-6])>(.*?)</h\1>"#)
+
 /// Csak képeket (esetleg linkbe téve) és közöket / sortöréseket tartalmazó bekezdés a cmark HTML-kimenetében.
 private nonisolated(unsafe) let imageParagraph = try! NSRegularExpression(
     pattern: #"<p>((?:\s*(?:<a [^>]*>)?<img [^>]*>(?:</a>)?\s*(?:<br />)?)+\s*)</p>"#)
@@ -428,7 +454,7 @@ package func linkCaption(_ link: NodeLink) -> String {
 }
 
 /// A konténer szövegét kikerülendő gyermekdoboz: közepe a konténer közepéhez mérve, és a mérete.
-package struct TextObstacle {
+package struct TextObstacle: Equatable {
     package var x: Double
     package var y: Double
     package var width: Double
@@ -1741,7 +1767,14 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                                                                width: child.width, height: child.height))
         }
     }
-    var drawings = board.nodes.map { ideaDrawing($0, graphics: graphics, obstacles: obstacles[$0.id] ?? [], markdownSource: markdownSource) }
+    // A dobozok elrendezése (a szöveg tördelése) a darab-gyorsítótárból, ha a doboz és a rajzát befolyásoló adatok nem változtak.
+    let fragments = FragmentCache.shared
+    var drawings = board.nodes.map { node in
+        let blocking = obstacles[node.id] ?? []
+        return fragments.drawing(node, graphics: graphics, obstacles: blocking, markdownSource: markdownSource) {
+            ideaDrawing(node, graphics: graphics, obstacles: blocking, markdownSource: markdownSource)
+        }
+    }
     let renderedIdeas = drawings.map(\.node)
     let nodes = Dictionary(uniqueKeysWithValues: renderedIdeas.map { ($0.id, $0) })
     // Adatvonalak: nyíl nélkül, félkoronggal; a grafikon forrása a bekötött táblázat (több közül az utolsó vonalé).
@@ -2132,15 +2165,29 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             return (href, "/api/link-preview?url=" + encodeQuery(link.target))
         }
     }
+    // A doboz kész rajza a darab-gyorsítótárból: a kulcs a rajzot befolyásoló minden adat (a doboz, a téma, a fájl- és
+    // adatforrás-szöveg, a címek alapja, a lap sötétsége, a konténerség és a nyugalmi kép változata).
+    let dark = darkBackground(board)
+    let renderContext = [siteHost ?? "", assetBase ?? "\u{1}", linkBase ?? "\u{1}", dark ? "d" : "l",
+                         StaticRest.scrollbars ? "s" : "", StaticRest.contentOnly ? "c" : ""].joined(separator: "|")
     func render(_ drawing: IdeaDrawing) -> String {
+        let node = drawing.node
+        let text = node.file != nil && (node.isTextFile || node.root == "audio") ? fileText(node) : nil
+        let chart = node.type == "chart" ? chartSources[node.id] : nil
+        let chartText = chart.flatMap(fileText)
+        return fragments.markup(drawing.node, context: renderContext, graphics: graphics, obstacles: obstacles[node.id] ?? [], markdownSource: markdownSource,
+                                hasChildren: containers.contains(node.id), text: text, chart: chart, chartText: chartText) {
+            renderFresh(drawing, text: text, chartText: chartText)
+        }
+    }
+    func renderFresh(_ drawing: IdeaDrawing, text: String?, chartText: String?) -> String {
         let node = drawing.node
         let destination = node.link.flatMap(target)
         let graphic: String
         if let file = node.file {
-            graphic = fileBox(node, file: file, base: base, exported: assetBase != nil,
-                              text: node.isTextFile || node.root == "audio" ? fileText(node) : nil, graphics: graphics, darkPage: darkBackground(board))
+            graphic = fileBox(node, file: file, base: base, exported: assetBase != nil, text: text, graphics: graphics, darkPage: dark)
         } else if node.type == "chart" {
-            graphic = chartBox(node, source: chartSources[node.id], sourceText: chartSources[node.id].flatMap(fileText), graphics: graphics)
+            graphic = chartBox(node, source: chartSources[node.id], sourceText: chartText, graphics: graphics)
         } else {
             // YouTube-videóra mutató külső link: a lap mappájában tárolt bélyegkép, rajta lejátszás jel (YouTube.swift).
             let video = node.link?.kind == .url ? node.link.flatMap { YouTube.videoID($0.target) } : nil
@@ -2286,4 +2333,96 @@ package func worksheetMarkdown(_ worksheet: Worksheet) -> String {
         }
     }
     return sections.joined(separator: "\n\n") + "\n"
+}
+
+
+/// Darab-gyorsítótár (docs/export-darabokbol-plan.md): a dobozok elrendezése (`ideaDrawing`) és kész rajza (`render`) a
+/// letöltött SVG, az előnézet és a nyugalmi kép között közösen. A változatlan doboz nem rajzolódik újra; a vonalak, a
+/// sorrend és a keret minden kérésnél frissen készül. A találat a bemenetek egyezésén múlik (a tárolt doboz `==` az
+/// újjal, a téma, a szövegek és a környezet), így elavult rajz nem kerülhet ki. Folyamatonként egy, zárral védve; a
+/// méret a rajzok összhossza szerint korlátozott (64 MB, a legrégebben használtak mennek ki).
+package final class FragmentCache: @unchecked Sendable {
+    package static let shared = FragmentCache()
+    private struct DrawingEntry {
+        let node: Idea, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool
+        let drawing: IdeaDrawing
+        var used: UInt64
+    }
+    private struct MarkupEntry {
+        let node: Idea, context: String, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool, hasChildren: Bool
+        let text: String?, chart: Idea?, chartText: String?
+        let markup: String
+        var used: UInt64
+    }
+    private let lock = NSLock()
+    private var drawings: [String: DrawingEntry] = [:]
+    private var markups: [String: MarkupEntry] = [:]
+    private var clock: UInt64 = 0
+    private var bytes = 0
+    private let limit = 64 << 20
+    package private(set) var hits = 0, misses = 0
+
+    fileprivate func drawing(_ node: Idea, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool,
+                             make: () -> IdeaDrawing) -> IdeaDrawing {
+        let key = node.id
+        lock.lock()
+        clock += 1
+        if var entry = drawings[key], entry.node == node, entry.markdownSource == markdownSource, entry.obstacles == obstacles,
+           entry.graphics == graphics {
+            entry.used = clock
+            drawings[key] = entry
+            lock.unlock()
+            return entry.drawing
+        }
+        lock.unlock()
+        let made = make()
+        lock.lock()
+        clock += 1
+        if drawings[key] == nil, drawings.count >= 20_000 { drawings.removeAll(keepingCapacity: true) }
+        drawings[key] = DrawingEntry(node: node, graphics: graphics, obstacles: obstacles, markdownSource: markdownSource, drawing: made, used: clock)
+        lock.unlock()
+        return made
+    }
+
+    fileprivate func markup(_ node: Idea, context: String, graphics: VisualTheme.Graphics?, obstacles: [TextObstacle], markdownSource: Bool, hasChildren: Bool,
+                            text: String?, chart: Idea?, chartText: String?, make: () -> String) -> String {
+        // Egy dobozhoz változatonként (letöltés, előnézet, nyugalmi kép) külön rajz.
+        let key = context + "|" + node.id
+        lock.lock()
+        clock += 1
+        if var entry = markups[key], entry.node == node, entry.hasChildren == hasChildren, entry.markdownSource == markdownSource,
+           entry.obstacles == obstacles, entry.graphics == graphics, entry.text == text, entry.chart == chart, entry.chartText == chartText {
+            entry.used = clock
+            markups[key] = entry
+            hits += 1
+            lock.unlock()
+            return entry.markup
+        }
+        misses += 1
+        lock.unlock()
+        let made = make()
+        lock.lock()
+        clock += 1
+        if let old = markups[key] { bytes -= old.markup.utf8.count }
+        markups[key] = MarkupEntry(node: node, context: context, graphics: graphics, obstacles: obstacles, markdownSource: markdownSource, hasChildren: hasChildren,
+                                   text: text, chart: chart, chartText: chartText, markup: made, used: clock)
+        bytes += made.utf8.count
+        if bytes > limit { evict() }
+        lock.unlock()
+        return made
+    }
+
+    /// A legrégebben használt rajzok törlése, amíg a méret a korlát háromnegyede alá nem csökken (zárral hívva).
+    private func evict() {
+        for (key, entry) in markups.sorted(by: { $0.value.used < $1.value.used }) {
+            if bytes <= limit * 3 / 4 { break }
+            bytes -= entry.markup.utf8.count
+            markups[key] = nil
+        }
+    }
+
+    package func clear() {
+        lock.lock(); defer { lock.unlock() }
+        drawings.removeAll(); markups.removeAll(); bytes = 0
+    }
 }

@@ -16,7 +16,7 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {nameLayout, textWidth} from "./geometry.js?v=43";
+import {nameLayout, textWidth, wrappedRows} from "./geometry.js?v=44";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;
@@ -25,7 +25,11 @@ export const textLimit = 100_000;
 const sizeLimits = {width: [64, 4096], height: [40, 4096]};
 
 // Térközök: a konténer belső margója, a dobozok közti rés; betűméret és sormagasság (geometry.js labelLayout: 1,25).
-const pad = 14, gap = 12, leafFontSize = 14;
+// A 4096-os korlát közelében tömörebb térközök (generateBoxes): előbb ezzel, majd a legnagyobb belső konténerek
+// automatikus összecsukásával fér el a tartalom.
+const normalSpacing = {pad: 14, gap: 12}, compactSpacing = {pad: 8, gap: 6};
+let pad = normalSpacing.pad, gap = normalSpacing.gap;
+const leafFontSize = 14;
 // Alapszínek (a téma palettájának sorszámai, minden témában megvannak): konténer = papír (0), doboz = felület (2),
 // szöveg = tinta (1).
 export const containerFill = 0, leafFill = 2, ink = 1;
@@ -303,9 +307,16 @@ function match(item, existingId, byParent, containerId, path, used) {
 // ---- Méretezés és elrendezés --------------------------------------------------------------------------------------
 
 const lineHeight = size => size * 1.25;
+const sizeCache = new Map();
 function textSize(text, fontSize) {
+  const key = fontSize + "|" + text;
+  let size = sizeCache.get(key);
+  if (!size) sizeCache.set(key, size = measureText(text, fontSize));
+  return size;
+}
+function measureText(text, fontSize) {
   const lines = String(text ?? "").split("\n").map(line => unescapeMarkdown(line));
-  const widths = lines.map(line => textWidth(line, fontSize));
+  const widths = lines.map(line => textWidth(line, fontSize, {monospace}));
   return {natural: Math.max(0, ...widths), widths};
 }
 // A név magassága a doboz fölött (geometry.js nameLayout).
@@ -318,13 +329,25 @@ function nameSpace(item, width) {
 }
 
 // Egyszerű doboz adott szélességen: a magassága a szöveg tördeléséhez (`widths`: a sorok természetes szélessége).
-function fitLeaf(item, width, widths = textSize(item.text, item.fields.fontSize ?? leafFontSize).widths) {
+// A szöveg sorainak száma a doboz címketerületére tördelve: ugyanaz a tördelő és betűbecslő, amellyel a szerkesztő és a
+// szerver a dobozt rajzolja (geometry.js wrappedRows / labelLayout), így a magasság pontosan annyi, amennyi kell.
+// Gyorsítótár generálásonként (a 4096-os korlát miatti újraméretezés ugyanazokat a szövegeket tördeli újra).
+const wrapCache = new Map();
+function rowsIn(text, fontSize, room) {
+  if (!text) return 0;
+  const key = fontSize + "|" + Math.max(12, room) + "|" + text;
+  let rows = wrapCache.get(key);
+  if (rows === undefined) wrapCache.set(key, rows = wrappedRows(unescapeMarkdown(text), fontSize, Math.max(12, room), {monospace}));
+  return rows;
+}
+// A téma alap betűtípusa rögzített szélességű-e (generateBoxes `monospace`; a tördelés becslője ettől függ).
+let monospace = false;
+function fitLeaf(item, width) {
   const fontSize = item.fields.fontSize ?? leafFontSize;
   const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond";
   const [rw, rh] = diamond ? [.5, .47] : [.94, .94];
   item.width = width;
-  const room = width * rw - 16;
-  const rows = item.text ? widths.reduce((sum, w) => sum + Math.max(1, Math.ceil(w * 1.15 / room)), 0) : 0;
+  const rows = rowsIn(item.text, fontSize, width * rw - 16);
   // Kézzel nagyobbra húzott doboz (`layoutHeight`): a magassága is marad (a felesleges hely nem vész el).
   item.height = Math.min(sizeLimits.height[1], Math.max(diamond ? 64 : 40, Math.ceil((rows * lineHeight(fontSize) + 12) / rh + 6), Math.round(item.previous?.layoutHeight ?? 0)));
   item.nameHeight = nameSpace(item, width);
@@ -333,18 +356,18 @@ function fitLeaf(item, width, widths = textSize(item.text, item.fields.fontSize 
 function measure(item) {
   const fontSize = item.fields.fontSize ?? leafFontSize;
   if (!item.children?.length) {
-    const {natural, widths} = textSize(item.text, fontSize);
+    const {natural} = textSize(item.text, fontSize);
     const nameWidth = item.name ? Math.min(300, textWidth((item.note ? item.note + " " : "") + item.name, 13, {bold: true}) + 12) : 0;
     // Címketerület: szélesség × arány − 16, magasság × arány − 12 (geometry.js labelLayout, labelRatios); rombusznál
-    // 0,50 / 0,47, egyébként 0,94. Tördelésre 15% tartalék.
+    // 0,50 / 0,47, egyébként 0,94; a leghosszabb sor elfér egy sorban, ha a 300-as szélességbe belefér.
     const diamond = (item.fields.shape ?? item.previous?.shape) === "diamond";
     const [rw, rh] = diamond ? [.5, .47] : [.94, .94];
     // Kézzel átméretezett doboz (`layoutWidth`): a szélessége marad, a szöveg ahhoz tördel.
     const fixed = item.previous?.layoutWidth;
     item.width = fixed ? Math.min(sizeLimits.width[1], Math.max(sizeLimits.width[0], Math.round(fixed)))
       : diamond ? Math.min(420, Math.max(120, Math.ceil(Math.max((natural + 16) / rw, nameWidth))))
-      : Math.min(300, Math.max(80, Math.ceil(Math.max(natural + 30, nameWidth))));
-    fitLeaf(item, item.width, widths);
+      : Math.min(300, Math.max(80, Math.ceil(Math.max(natural + 30, (natural + 16) / rw, nameWidth))));
+    fitLeaf(item, item.width);
     item.naturalWidth = item.width;
     return item;
   }
@@ -371,15 +394,68 @@ function measure(item) {
   const innerWidth = Math.max(60, item.layout.width);
   // Kézzel átméretezett konténer (`target`): a szélessége marad, ha a tartalom elfér benne; ha nem, a tartalomé.
   item.width = Math.min(sizeLimits.width[1], Math.max(Math.ceil(innerWidth + 2 * pad), item.target ? Math.round(item.target) : 0));
+  item.wanted = {width: Math.ceil(innerWidth + 2 * pad)};
   // A konténer saját szövege (ha van) fölül, a körbefuttatás miatt a címketerület arányával (0,94) számolva.
-  const title = item.text ? textSize(item.text, fontSize).widths.reduce((sum, w) => sum + Math.max(1, Math.ceil(w * 1.15 / (item.width * .94 - 16))), 0) * lineHeight(fontSize) : 0;
+  const title = rowsIn(item.text, fontSize, item.width * .94 - 16) * lineHeight(fontSize);
   const body = item.layout.height;
   const k = .03, fixed = title ? 6 + title + 8 + 6 : pad - 4;
   item.header = title ? Math.ceil((k * (body + pad) + fixed) / (1 - k)) : fixed;
   // Kézzel nagyobbra húzott konténer: a magassága is marad (a felesleges hely nem vész el).
   item.height = Math.min(sizeLimits.height[1], Math.max(40, Math.ceil(item.header + body + pad), Math.round(item.targetHeight ?? 0)));
+  item.wanted.height = Math.ceil(item.header + body + pad);
   item.nameHeight = nameSpace(item, item.width);
   return item;
+}
+// Elfér-e a konténer tartalma a legnagyobb méretben (a belső konténereké is).
+const fitsLimits = item => !item.wanted || item.collapsed
+  || (item.wanted.width <= sizeLimits.width[1] && item.wanted.height <= sizeLimits.height[1] && item.children.every(fitsLimits));
+// Méretezés a 4096-os korláttal: ha a tartalom nem fér el, tömörebb térközökkel, majd a legnagyobb (a felhasználó által
+// ki nem bontott) belső konténerek összecsukásával („▸ N elem”: a gyerekek száma látszik, kattintásra nyílik).
+function measureWithin(root) {
+  measure(root);
+  if (fitsLimits(root)) return;
+  ({pad, gap} = compactSpacing);
+  measure(root);
+  const candidates = [];
+  (function collect(item) {
+    for (const child of item.children ?? []) {
+      if (!child.children?.length || child.collapsed) continue;
+      if (child.previous?.collapsed !== false) candidates.push(child);
+      collect(child);
+    }
+  })(root);
+  const closed = [];
+  for (const item of candidates) item.openText = item.text;
+  for (let round = 0; round < 64 && !fitsLimits(root); round++) {
+    const open = candidates.filter(item => !item.collapsed && !hiddenUnder(item));
+    if (!open.length) break;
+    // Egyforma méretnél a forrásban későbbi: az eleje nyitva marad, az összecsukottak a végére (egy sorba) kerülnek.
+    const largest = open.reduce((best, item) => item.width * item.height >= best.width * best.height ? item : best);
+    collapse(largest, true);
+    closed.push(largest);
+    measure(root);
+  }
+  // Visszanyitás: az elrendezés (rács oszlopszáma) az összecsukások közben változik, így lehet, hogy kevesebb is elég –
+  // a korábban összecsukottak közül, ami nyitva is elfér, nyitva marad.
+  // Három egymás utáni sikertelen próba után vége (nagy struktúránál minden próba egy teljes újraméretezés).
+  if (!fitsLimits(root)) return;
+  let misses = 0;
+  for (const item of closed.slice(0, -1)) {
+    if (misses >= 3) break;
+    collapse(item, false);
+    measure(root);
+    if (fitsLimits(root)) misses = 0;
+    else { misses++; collapse(item, true); measure(root); }
+  }
+}
+function collapse(item, closed) {
+  item.collapsed = item.autoCollapsed = closed;
+  item.text = closed ? collapsedSummary(item) : item.openText;
+}
+// Összecsukott ős alatt van-e (az ilyen konténert már nem kell külön összecsukni).
+function hiddenUnder(item) {
+  for (let up = item.up; up; up = up.up) if (up.collapsed) return true;
+  return false;
 }
 
 // Elrendezés: a konténer elemeinek helye a konténer tartalomterületén belül ({slots: [{child, x, y}], width, height};
@@ -460,8 +536,10 @@ function arrange(item) {
     for (let count = 1; count <= children.length; count++) {
       reset();
       const layout = grid(children, count);
-      const tooTall = layout.height > columnLimit;
-      const score = Math.abs(Math.log(Math.max(1, layout.width) / Math.max(1, layout.height)));
+      // Túl nagy: magasabb az oszlopkorlátnál vagy szélesebb a konténer legnagyobb szélességénél (a túllógás mértéke).
+      const excess = Math.max(0, layout.height - columnLimit) + Math.max(0, layout.width - (sizeLimits.width[1] - 2 * pad));
+      const tooTall = excess > 0;
+      const score = tooTall ? excess : Math.abs(Math.log(Math.max(1, layout.width) / Math.max(1, layout.height)));
       if (!best || (best.tooTall && !tooTall) || (tooTall === best.tooTall && score < best.score)) best = {layout, tooTall, score, count};
       if (layout.width > layout.height * 1.5 && !tooTall) break;
       if (Math.ceil(children.length / count) === Math.ceil(children.length / (count + 1)) && count + 1 <= children.length) continue;
@@ -561,8 +639,12 @@ function fieldsFor(item, typeColors) {
 // - `nodes`: [{id, parent, previous?, fields}] a szülő előbb, mint a gyermeke, a forrás sorrendjében; `fields` a doboz
 //   beállítandó mezői (meglévő doboznál csak ami a generálásból adódik: név, szöveg, list, hely, méret, automatikus szín);
 // - `removed`: a megszűnő dobozok azonosítói; `patch`: a konténer módosítása (méret, hely, list).
-export function generateBoxes(source, container, {format = "json", previous = [], typeColors = defaultTypeColors} = {}) {
+export function generateBoxes(source, container, {format = "json", previous = [], typeColors = defaultTypeColors, monospace: fixedPitch = false} = {}) {
   nameSpaces.clear();
+  wrapCache.clear();
+  sizeCache.clear();
+  monospace = fixedPitch;
+  ({pad, gap} = normalSpacing);
   const {root, count, truncated} = boxTree(source, format);
   // Csak a sima dobozok a struktúra részei; a konténerbe tett más objektum (kép, fájl …) érintetlen marad.
   previous = previous.filter(node => node.type === "box");
@@ -596,7 +678,8 @@ export function generateBoxes(source, container, {format = "json", previous = []
   if (!root.sourceText) root.text = summaryText(container.text) ? "" : container.text ?? "";
   root.collapsed = container.collapsed === true && root.children?.length > 0;
   if (root.collapsed) root.text = collapsedSummary(root);
-  measure(root);
+  (function up(item) { for (const child of item.children ?? []) { child.up = item; up(child); } })(root);
+  measureWithin(root);
   const width = Math.max(sizeLimits.width[0], root.width), height = Math.max(sizeLimits.height[0], root.height);
   const left = container.position.x - container.width / 2, top = container.position.y - container.height / 2;
   const placed = [];
@@ -607,7 +690,7 @@ export function generateBoxes(source, container, {format = "json", previous = []
     const leaf = leafLayout(item);
     return {id: item.id, parent: parentOf.get(item), previous: item.previous,
       fields: {...item.fields, type: "box", name: item.name, nameNote: item.note, computed: item.computed, text: item.text ?? "", list: leaf ? undefined : item.list,
-        position, width: item.width, height: item.height, ...(leaf ? {} : {verticalAlignment: "top"})}};
+        position, width: item.width, height: item.height, ...(leaf ? {} : {verticalAlignment: "top"}), ...(item.autoCollapsed ? {collapsed: true} : {})}};
   });
   const kept = new Set(nodes.map(node => node.id));
   const removed = previous.filter(node => !kept.has(node.id)).map(node => node.id);

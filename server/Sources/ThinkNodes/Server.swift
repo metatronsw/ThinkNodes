@@ -153,6 +153,13 @@ private struct MarkdownForm: Content {
 }
 
 /// Kötegelt GitHub-nézet (a Log bejegyzései és hozzászólásai): `breaks` = a sima sortörés új sor.
+private struct MarkdownPageResponse: Content {
+    var html: String
+    var toc: [MarkdownHeading]
+}
+/// A .md külön ablakában megnyitható fájl legnagyobb mérete (`?md=`, `/api/text/page`).
+private let markdownWindowLimit = 4 << 20
+
 private struct GitHubMarkdownRequest: Content {
     var sources: [String]
     var breaks: Bool?
@@ -412,6 +419,22 @@ private func accessDeniedPage(_ identity: SessionInfo, updates: PageUpdates.Subs
 func configure(_ application: Application, store: WorksheetStore, secureCookies: Bool? = nil, motionRate rate: Int = 100,
                google: GoogleSignIn? = nil, passwordAttempts: PasswordAttempts = PasswordAttempts()) {
     let live = Collaboration(store: store)
+    // Lomtárba tett közös elem visszakerült: a többi lapon akkor törölt / üres dobozzá alakított dobozok visszaállnak
+    // (döntés: 2026-12-07). Külön szálon: a hívó (mentés, visszaállítás) ne várjon rá, és ne fusson zárak alatt.
+    store.releasedRestored = { [weak live] sheets, user, unlocks in
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let live else { return }
+            for record in sheets {
+                guard let sheet = try? store.sheetPath(url: record.sheet) else { continue }
+                // Ütközés (közben mentett lap) esetén még egyszer, friss állapotból.
+                for _ in 0..<3 {
+                    guard var board = try? store.load(sheet, user: user, unlocks: unlocks),
+                          WorksheetStore.restoreReleased(record, into: &board) else { break }
+                    if (try? live.update(sheet, sheet: board, user: user, client: nil, unlocks: unlocks)) != nil { break }
+                }
+            }
+        }
+    }
     // A lap bélyegképe csak akkor készül újra, ha a lapon már senki nincs bent (a szoba kiürülésekor azonnal).
     store.sheetOccupied = { [weak live] key in live?.occupied(key) ?? false }
     // Az időzítve elkészült bélyegkép után a lapot mutató oldalak (főoldal, oldaltérkép) újra lekérik a kártyákat.
@@ -821,6 +844,40 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return !(fromMap && referer.path == "/" + path.parts.joined(separator: "/") + "/")
         }()
         let csrf = token(req)
+        // .md fájl külön ablakban (docs/md-kulso-szerkeszto-plan.md): `?md=<doboz>`. Megosztható cím: aki a lapot olvashatja,
+        // a GitHub-nézetet látja tartalomjegyzékkel (szkript nélkül is); aki szerkesztheti, mellette a forrást, élő
+        // előnézettel és mentéssel (md-window.js).
+        if let nodeID = req.query[String.self, at: "md"] {
+            guard validSlug(nodeID), let node = worksheet.nodes.first(where: { $0.id == nodeID }), let file = node.file, node.isTextFile,
+                  ["md", "markdown"].contains((file.filename ?? file.asset).split(separator: ".").last.map { $0.lowercased() } ?? "") else {
+                return missingPage(identity, updates: live.pages.subscribe(.index))
+            }
+            let source = try await req.application.threadPool.runIfActive { () throws -> String? in
+                guard case .disk(let url) = try store.boxFile(path, id: nodeID, user: user, unlocks: identity.unlocks),
+                      let data = try? Data(contentsOf: url), data.count <= markdownWindowLimit else { return nil }
+                return String(decoding: data, as: UTF8.self)
+            }
+            let name = file.displayName(image: false)
+            let editable = !readOnly && !file.isCommon
+            let document = source.map(markdownDocument)
+            let toc = (document?.toc ?? []).map { "<li class=\"md-toc-\($0.level)\"><a href=\"#\($0.id)\">\($0.title)</a></li>" }.joined()
+            let lines = source.map { $0.reduce(into: 1) { count, letter in if letter == "\n" { count += 1 } } } ?? 0
+            return htmlPage(title: name, body: """
+                <div class="editor-root">
+                \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, editing: true, up: upAddress, here: viewAddress, showBack: showBack, next: path.address))
+                <main id="md-window" class="md-window\(editable ? " md-editing" : "")" data-path="\(path.url)" data-node="\(escaped(nodeID))" data-csrf="\(csrf)" data-rev="\(file.rev ?? 0)" data-editable="\(editable)">
+                  <div class="text-editor-bar"><strong>\(escaped(name))</strong><span class="text-editor-status" role="status">\(source == nil ? "A fájl nem tölthető be (legfeljebb \(markdownWindowLimit >> 20) MB)." : "\(lines) sor")</span>
+                    \(editable ? "<button type=\"button\" class=\"button primary\" data-save disabled>\(uiIcon("save"))Mentés</button>" : "")
+                    <a class="button" href="\(path.address)">\(uiIcon("file"))Vissza a lapra</a></div>
+                  <div class="md-window-body">
+                    <nav class="md-toc" aria-label="Tartalomjegyzék"><ol>\(toc)</ol></nav>
+                    \(editable ? "<textarea class=\"md-window-source\" aria-label=\"A fájl forrása\" spellcheck=\"false\" disabled></textarea>" : "")
+                    <article class="md-preview formatted-text md-github">\(document?.html ?? "")</article>
+                  </div>
+                </main></div>
+                <script type="module" src="/md-window.js?v=1"></script>
+                """, updates: live.pages.subscribe(.index), footer: false)
+        }
         // Nagy szövegfájl külön ablakos szerkesztője (docs/node-types.md, text típus 5. pont): `?txt=<doboz>`.
         if let nodeID = req.query[String.self, at: "txt"] {
             guard !readOnly else { return redirect(path.address) }
@@ -1360,6 +1417,36 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return response
     }
 
+    // Élő .web ablak közös állapota a lap elhagyásakor (Public/editor.js `saveLiveView`, keepalive kérés – a teljes lap
+    // mentése bezáráskor nem biztos): csak ennek az egy doboznak az aloldala és görgetése íródik át. A saját kijelölés
+    // (a távozó még fogja a dobozt) nem akadályoz.
+    app.post("api", "web-view", "**") { req async throws -> HTTPStatus in
+        let identity = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        struct View: Decodable { let id: String; let page: String?; let scroll: [Double]? }
+        let view = try req.content.decode(View.self)
+        let path = try await store.sheetPath(req)
+        try await req.application.threadPool.runIfActive { () throws -> Void in
+            var sheet = try store.load(path, user: identity.user, unlocks: identity.unlocks)
+            guard let index = sheet.nodes.firstIndex(where: { $0.id == view.id }), sheet.nodes[index].link?.kind == .web else {
+                throw Abort(.notFound)
+            }
+            var page: String? = nil
+            if let value = view.page, Idea.validWebPage(value) { page = value }
+            var scroll: Point? = nil
+            if let values = view.scroll, values.count == 2 {
+                let point = Point(x: values[0], y: values[1])
+                if point.isValid, point.x >= 0, point.y >= 0, point.x > 0 || point.y > 0 { scroll = point }
+            }
+            let node = sheet.nodes[index]
+            guard node.webPage != page || node.webScroll != scroll else { return }
+            sheet.nodes[index].webPage = page
+            sheet.nodes[index].webScroll = scroll
+            _ = try live.update(path, sheet: sheet, user: identity.user, client: nil, unlocks: identity.unlocks, ownSelections: true)
+        }
+        return .noContent
+    }
+
     // „Fájlok a vászonra”: a lap mappájának azon fájljai, amelyek a lapon nincsenek dobozon, új dobozként a lapra.
     app.post("api", "place-files", "**") { req async throws -> [String: Int] in
         let identity = try session(req, store: store)
@@ -1430,13 +1517,29 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         }
     }
 
-    app.post("api", "text") { req -> Response in
+    app.post("api", "text") { req async throws -> Response in
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
         let form = try req.content.decode(MarkdownForm.self)
-        guard form.text.utf8.count <= 100_000 else { throw Abort(.payloadTooLarge) }
+        // A .md fájldoboz a szövege elejét küldi (filePreviewLimit: 1 000 000 karakter) – a korábbi 100 000 bájtos korlát a
+        // 100 KB fölötti fájlon „Payload Too Large” hibát adott; most a külön ablakéval azonos (4 MB).
+        guard form.text.utf8.count <= markdownWindowLimit else { throw Abort(.payloadTooLarge) }
         // Markdown mindenhol a GitHub-nézettel (githubMarkdownHTML); régi, egyszerű formázó nincs.
-        let html = githubMarkdownHTML(form.text, hardBreaks: form.breaks == true)
+        let html = form.text.utf8.count > 16_384
+            ? try await req.application.threadPool.runIfActive { githubMarkdownHTML(form.text, hardBreaks: form.breaks == true) }
+            : githubMarkdownHTML(form.text, hardBreaks: form.breaks == true)
         return response(html, type: "text/html; charset=utf-8")
+    }
+
+    // A .md külön ablakának élő előnézete (md-window.js): a GitHub-nézet a címsorok azonosítójával és a tartalomjegyzékkel;
+    // a teljes fájl (a dobozénál nagyobb korláttal), a szálkészleten.
+    app.post("api", "text", "page") { req async throws -> MarkdownPageResponse in
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let form = try req.content.decode(MarkdownForm.self)
+        guard form.text.utf8.count <= markdownWindowLimit else { throw Abort(.payloadTooLarge) }
+        return try await req.application.threadPool.runIfActive {
+            let document = markdownDocument(form.text)
+            return MarkdownPageResponse(html: document.html, toc: document.toc)
+        }
     }
 
     app.post("api", "text", "github") { req async throws -> GitHubMarkdownResponse in
@@ -2316,11 +2419,15 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard validSlug(body.id), ["delete", "unlink"].contains(body.mode) else { throw Abort(.badRequest) }
         let failed = try await req.application.threadPool.runIfActive { () throws -> [String] in
             var failed: [String] = []
+            var released: [ReleasedSheet] = []
             for usage in try store.usage(of: body.id, in: path, user: user, unlocks: identity.unlocks) where usage.sheet != path.url {
                 do {
                     let sheet = try store.sheetPath(url: usage.sheet)
                     var board = try store.load(sheet, user: user, unlocks: identity.unlocks)
                     let ids = Set(usage.nodes)
+                    // Az eredeti dobozok (és törlésnél a velük eltűnő vonalak): visszaállításkor visszakerülnek.
+                    let record = ReleasedSheet(sheet: usage.sheet, mode: body.mode, nodes: board.nodes.filter { ids.contains($0.id) },
+                        edges: body.mode == "delete" ? board.edges.filter { ids.contains($0.source ?? "") || ids.contains($0.target.node ?? "") } : [])
                     if body.mode == "delete" {
                         board.nodes.removeAll { ids.contains($0.id) }
                         board.edges.removeAll { ids.contains($0.source ?? "") || ids.contains($0.target.node ?? "") }
@@ -2334,9 +2441,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                         }
                     }
                     _ = try live.update(sheet, sheet: board, user: user, client: nil, unlocks: identity.unlocks)
+                    if !record.nodes.isEmpty { released.append(record) }
                 } catch { failed.append(usage.title) }
             }
-            try store.trashTarget(of: body.id, in: path, user: user, unlocks: identity.unlocks)
+            try store.trashTarget(of: body.id, in: path, user: user, unlocks: identity.unlocks, released: released)
             return failed
         }
         live.pages.publish(.attachments, at: path)
@@ -2933,11 +3041,8 @@ private func newItemControl(kind: String, label: String, icon: String, parent: S
 /// A letölthető fájlok egy sora (az oldaltérképen és a fájlok oldalán, `.file-grid` rácsban): a név a fájl közvetlen
 /// címével, a dátum, a méret (publikus jelzéssel), és ha egyik lapon sincs rajta (`linked`: a lapokon használt fájlok), jelölés.
 private func downloadRow(_ file: FolderListing.File, folderURL: String, linked: Set<String>, actions: String = "") -> String {
-    let dates = DateFormatter()
-    dates.locale = Locale(identifier: "hu_HU")
-    dates.dateFormat = "yyyy. MM. dd. HH:mm"
     let href = "/" + folderURL + "/" + WebPresentationRequest.encodeAsset(file.name)
-    let date = file.modified.map(dates.string(from:)) ?? ""
+    let date = file.modified.map(fileDateText) ?? ""
     let size = [fileSizeText(file.size), file.publicAccess ? "publikus" : nil].compactMap { $0 }.joined(separator: " · ")
     let unlinked = !linked.contains(folderURL + "/" + file.name)
     let mark = unlinked ? "<span class=\"file-unlinked\" title=\"Egyik lapon sincs rajta\">nincs lapon</span>" : ""
@@ -2945,10 +3050,22 @@ private func downloadRow(_ file: FolderListing.File, folderURL: String, linked: 
     return "<li\(unlinked ? " class=\"is-unlinked\"" : "")>\(actions)<a class=\"file-name\" href=\"\(href)\" target=\"_blank\" rel=\"noopener\">\(uiIcon("file"))<span>\(escaped(file.name))</span>\(mark)</a><small class=\"file-meta file-date muted\">\(escaped(date))</small><small class=\"file-meta file-size muted\">\(escaped(size))</small></li>"
 }
 
+/// A fájlsor dátuma („2026. 12. 07. 10:58”). A formázó szálanként egyszer készül (soronként új formázó volt: a nagy
+/// oldaltérképen több száz), és egy szálon belül használt (Linuxon a közös formázó nem szálbiztos).
+private func fileDateText(_ date: Date) -> String {
+    let key = "thinknodes.fileDates"
+    if let known = Thread.current.threadDictionary[key] as? DateFormatter { return known.string(from: date) }
+    let dates = DateFormatter()
+    dates.locale = Locale(identifier: "hu_HU")
+    dates.dateFormat = "yyyy. MM. dd. HH:mm"
+    Thread.current.threadDictionary[key] = dates
+    return dates.string(from: date)
+}
+
 /// Egy fájl kezelése az oldaltérképen (szerkesztési joggal): lenyíló kis menü három űrlappal – átnevezés, publikus jog,
 /// lomtárba. JavaScript nélkül is működik (a szerver az oldaltérképre irányít vissza: `/api/folder-form/…`); szkripttel
 /// újratöltés nélkül (sitemap.js), a lomtárba tétel megerősítéssel (`data-confirm`).
-private func fileActions(_ file: FolderListing.File, folderURL: String, hidden: String, targets: [MoveTarget] = []) -> String {
+private func fileActions(_ file: FolderListing.File, folderURL: String, hidden: String, targets: [MoveTarget] = [], options: String? = nil) -> String {
     let target = "/api/folder-form/" + folderURL
     func form(_ action: String, _ inner: String, confirm: String? = nil) -> String {
         "<form method=\"post\" action=\"\(target)\"\(confirm.map { " data-confirm=\"\(escaped($0))\"" } ?? "")>\(hidden)<input type=\"hidden\" name=\"action\" value=\"\(action)\"><input type=\"hidden\" name=\"name\" value=\"\(escaped(file.name))\">\(inner)</form>"
@@ -2957,8 +3074,10 @@ private func fileActions(_ file: FolderListing.File, folderURL: String, hidden: 
     let visibility = form("public-file", "<input type=\"hidden\" name=\"value\" value=\"\(!file.publicAccess)\"><button type=\"submit\" class=\"button small\">\(uiIcon("butterfly"))\(file.publicAccess ? "Publikus jog visszavonása" : "Publikussá tétel")</button>")
     let trash = form("trash-file", "<button type=\"submit\" class=\"button small\">\(uiIcon("trash"))Lomtárba</button>",
                      confirm: "Lomtárba helyezed: " + file.name + "?\nA rá hivatkozó dobozok üresek maradnak, amíg vissza nem állítod.")
-    let choices = targets.filter { $0.value != folderURL }
-    let move = choices.isEmpty ? "" : form("move-file", moveSelect(choices, label: "Célmappa · " + file.name) + "<button type=\"submit\" class=\"button small\">\(uiIcon("folder"))Áthelyezés</button>")
+    // `options`: a célmappák kész `<option>`-listája (mappánként egyszer; a nagy oldaltérképen fájlonként épült újra).
+    let list = options ?? moveOptions(targets, excluding: folderURL)
+    let move = list.isEmpty ? "" : form("move-file", "<select name=\"value\" required aria-label=\"\(escaped("Célmappa · " + file.name))\">" + list + "</select>"
+        + "<button type=\"submit\" class=\"button small\">\(uiIcon("folder"))Áthelyezés</button>")
     return "<details class=\"file-actions\"><summary class=\"button small\" aria-label=\"Kezelés · \(escaped(file.name))\" title=\"Kezelés\">\(uiIcon("more"))</summary><div class=\"file-actions-panel panel\">\(rename)\(move)\(visibility)\(trash)</div></details>"
 }
 
@@ -2967,7 +3086,12 @@ struct MoveTarget { let value: String; let label: String; let parts: [String] }
 
 /// A célmappa választója az áthelyezés űrlapján (`value` mező; a projekt mappái a nevük láncával).
 private func moveSelect(_ targets: [MoveTarget], label: String) -> String {
-    "<select name=\"value\" required aria-label=\"\(escaped(label))\">" + targets.map { "<option value=\"\(escaped($0.value))\">\(escaped($0.label))</option>" }.joined() + "</select>"
+    "<select name=\"value\" required aria-label=\"\(escaped(label))\">" + moveOptions(targets, excluding: nil) + "</select>"
+}
+
+/// A célmappák `<option>`-listája (`excluding`: a fájl saját mappája kimarad); üres, ha nincs más cél.
+private func moveOptions(_ targets: [MoveTarget], excluding folderURL: String?) -> String {
+    targets.filter { $0.value != folderURL }.map { "<option value=\"\(escaped($0.value))\">\(escaped($0.label))</option>" }.joined()
 }
 
 /// A projekt letölthető fájljai külön oldalon (`/<projekt>/files`, a Loghoz hasonlóan: közös fejléc, Vissza): mappánként a
@@ -3303,8 +3427,9 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     func fileList(_ list: FolderListing) -> String {
         guard !list.files.isEmpty else { return "" }
         let url = list.folder.folderURL, manage = session.user != nil && list.access.editable
+        let options = manage ? moveOptions(moveTargets, excluding: url) : ""
         let rows = list.files.prefix(200).map {
-            downloadRow($0, folderURL: url, linked: linkedFiles, actions: manage ? fileActions($0, folderURL: url, hidden: fileFormFields, targets: moveTargets) : "")
+            downloadRow($0, folderURL: url, linked: linkedFiles, actions: manage ? fileActions($0, folderURL: url, hidden: fileFormFields, options: options) : "")
         }
         let more = list.files.count > 200 ? "<p class=\"muted\">… és még \(list.files.count - 200) fájl (Files).</p>" : ""
         return "<ul class=\"file-grid tree-files\(manage ? " with-actions" : "")\">\(rows.joined())</ul>" + more

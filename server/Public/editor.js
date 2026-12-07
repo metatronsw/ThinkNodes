@@ -11,7 +11,7 @@ import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
 import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
-import {csvFromReader, csvToReader} from "./csv-scroll.js";
+import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=7";
 import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=3";
@@ -24,9 +24,9 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=3";
-import {displayShape, useWorksheetGeometry, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=43";
+import {displayShape, useWorksheetGeometry, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=44";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=19";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=21";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=2";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js";
@@ -71,7 +71,7 @@ const timed = (name, run) => window.__perf ? window.__perf.time(name, run) : run
 // Teszt ág: üresjárati mérés Safariban (Public/bench-idle.js, Tests/Perf/safari-idle.py).
 if (new URLSearchParams(location.search).has("bench")) import("./bench-idle.js");
 // A `?tnPerf=<JSON>` címparaméter felülírja a localStorage értékeit (a mérőszkriptek így választanak változatot).
-const perfOptions = {moving: "gesture", shield: true, grid: "draw", coalesce: true, pause: true, lift: true, overlay: "canvas", contentRest: "html",
+const perfOptions = {moving: "gesture", shield: true, grid: "draw", coalesce: true, pause: true, lift: true, overlay: "canvas", contentRest: "img",
   ...(() => { try { return JSON.parse(localStorage.getItem("tnPerf") || "{}"); } catch { return {}; } })(),
   ...(() => { try { return JSON.parse(new URLSearchParams(location.search).get("tnPerf") || "{}"); } catch { return {}; } })()};
 // A rajzoló: világkonténer, dobozonként külön SVG-elem a saját helyén, a vonalak külön SVG-rétegekben (PERF.md
@@ -1256,6 +1256,8 @@ createApp({
     const containerReceivers = computed(() => (board.value?.nodes ?? [])
       .filter(isBox)
       .sort((a, b) => a.width * a.height - b.width * b.height));
+    // Ugyanez nyers objektumokkal (dropReceiver: képkockánként dobozonként végigjárva).
+    const rawReceivers = computed(() => containerReceivers.value.map(node => toRaw(node)));
     const ctrl = ref(false);
     const alt = ref(false);
     const canvasText = shallowRef(new Map());
@@ -1649,12 +1651,41 @@ createApp({
       }
       return node.position;
     }
+    // A közösen eltolt dobozok eltolt alakja képkockánként (liftTick) egyszer készül: a vonalak, a ledobás és a konténerek
+    // tagonként sokszor kérik, és a reaktív doboz minden mezőjének másolása (követéssel) drága volt (150 dobozos
+    // konténer húzásakor a JS-idő harmada, 2026-12-07). A hívók a liftTick-től függenek, így képkockánként újraszámolnak.
+    const liftedCopies = new Map();
+    let liftedCopiesTick = -1;
+    // A csoporton belüli vonal (mindkét vége a közösen eltolt csoportban, `liftShift.interior`) rajzolásakor a dobozok a
+    // modellbeli helyükön számítanak: a vonal rajza nem változik, az eleme kap ugyanolyan eltolást, mint a dobozok
+    // (moveGroupLive) – így a mozdulat alatt nem számolódik és nem rajzolódik újra (2026-12-07).
+    let liftBypass = 0;
+    const batchCopies = new Map();
+    let batchCopiesKey = null;
     function drawnNode(id) {
       // Rajzolás közben a nem reaktív tükörből (lásd fent), egyébként a mindig friss nodeMap-ből.
       const node = nodeLookup().get(id);
       // Konténer húzása: a tartalma közös eltolással mozog (liftShift); a vonalak és a ledobás ezzel a hellyel számolnak.
-      if (node && liftShift.members?.has(id) && liftTick.value >= 0) return {...node, position: {x: node.position.x + liftShift.dx, y: node.position.y + liftShift.dy}};
-      return node && nodeUiOf(id).shifted ? {...node, position: displayPosition(node)} : node;
+      if (node && !liftBypass && liftShift.members?.has(id) && liftTick.value >= 0) {
+        if (liftedCopiesTick !== liftTick.value) { liftedCopies.clear(); liftedCopiesTick = liftTick.value; }
+        const known = liftedCopies.get(id);
+        if (known?.node === node) return known.copy;
+        const copy = {...toRaw(node), position: {x: node.position.x + liftShift.dx, y: node.position.y + liftShift.dy}};
+        liftedCopies.set(id, {node, copy});
+        return copy;
+      }
+      if (!node || liftBypass || !nodeUiOf(id).shifted) return node;
+      // Kijelölt csoport húzása: a tag eltolt alakja képkockánként (a húzás `delta`-ja szerint) egyszer készül.
+      const drag = gesture.value;
+      if (drag?.type === "batch" && drag.members.has(id) && drag.delta) {
+        if (batchCopiesKey !== drag.delta) { batchCopies.clear(); batchCopiesKey = drag.delta; }
+        const known = batchCopies.get(id);
+        if (known?.node === node) return known.copy;
+        const copy = {...toRaw(node), position: shifted(node.position, drag.delta)};
+        batchCopies.set(id, {node, copy});
+        return copy;
+      }
+      return {...node, position: displayPosition(node)};
     }
     const edgeGeometries = new WeakMap();
     const wireDrawings = new WeakMap();
@@ -1836,9 +1867,30 @@ createApp({
     const gesture = ref(null);
     // "dom" rajzoló: a kijelölt csoport húzásakor a tagok a saját elemükön kapnak eltolást (lásd renderPosition).
     const batchShift = new Map();
+    // A csoporton belüli vonalak (mindkét végük a húzott dobozokhoz kötött): az elemük ugyanazt az eltolást kapja, a rajzuk
+    // nem számolódik újra (EdgeView, liftBypass; 2026-12-07). Nem reaktív: a vonal rajza nem függ a húzás állásától.
+    const batchInterior = new Set(), batchWires = new Map();
     watch(() => { const drag = gesture.value; return drag?.type === "batch" && drag.moved !== false ? drag.delta : null; }, delta => {
       const drag = gesture.value;
-      if (!delta || !drag) { for (const elements of batchShift.values()) elements.forEach(steadyRelease); batchShift.clear(); return; }
+      if (!delta || !drag) {
+        for (const elements of batchShift.values()) elements.forEach(steadyRelease); batchShift.clear();
+        for (const wire of batchWires.values()) steadyRelease(wire); batchWires.clear(); batchInterior.clear();
+        return;
+      }
+      if (!batchInterior.size) {
+        const members = toRaw(drag.members);
+        for (const edge of sceneEdges.value) if (members.has(edge.source) && members.has(edge.target?.node)) batchInterior.add(edge.id);
+      }
+      const shift = "translate(" + delta.x + "px, " + delta.y + "px)";
+      for (const id of batchInterior) {
+        let wire = batchWires.get(id);
+        if (!wire?.isConnected) {
+          wire = canvas.value?.querySelector?.('g.wire[data-edge="' + CSS.escape(id) + '"]');
+          if (!wire) continue;
+          batchWires.set(id, wire);
+        }
+        steadyTransform(wire, shift);
+      }
       for (const id of drag.members) {
         // A doboz SVG-je és (ha van) az élő weboldal csomagolója együtt mozog (nodeElements).
         let elements = batchShift.get(id);
@@ -1931,7 +1983,11 @@ createApp({
       if (latest.revision <= baseline.revision) return;
       if (latest.resetRevision > baseline.revision) { discardDrafts(latest); return; }
       historyBase = rebaseWorksheet(baseline, historyBase, latest);
+      // A más által mentett forrásváltozat nem indít itt szinkront: azt a változtató kliense végzi (structureTexts). Itt,
+      // a lap cseréjével egy lépésben, mert a figyelő a következő mikrofeladatban már lefut.
+      const structureBefore = structureTexts();
       board.value = keepUnchanged(board.value, rebaseWorksheet(baseline, copy(board.value), latest));
+      for (const key of structureTexts()) if (!structureBefore.has(key)) remoteStructureTexts.add(key);
       baseline = copy(latest);
       if ((gesture.value?.nodeID && !nodeMap.value.has(gesture.value.nodeID)) ||
           (gesture.value?.edgeID && !edgeMap.value.has(gesture.value.edgeID))) {
@@ -3698,13 +3754,27 @@ createApp({
         }
         if (liftShift.group !== group) {
           if (liftShift.members) commitLift(false);
-          liftShift = {operation, group, members: new Set(group.map(member => member.id)), elements: new Map(), base: new Map(group.map(member => [member.id, member]))};
+          const members = new Set(group.map(member => member.id));
+          // A csoporton belüli vonalak (mindkét végük dobozhoz kötött, a csoportban): az elemük eltolással mozog.
+          const interior = new Set(sceneEdges.value.filter(edge => members.has(edge.source) && members.has(edge.target?.node)).map(edge => edge.id));
+          liftShift = {operation, group, members, interior, wires: new Map(), elements: new Map(), base: new Map(group.map(member => [member.id, member]))};
           for (const member of group) {
             nodeElements(member.id).forEach((element, index) => { steadyLift(element); liftShift.elements.set(index ? "live/" + index + "/" + member.id : member.id, element); });
           }
         }
         liftShift.dx = dx; liftShift.dy = dy;
-        for (const element of liftShift.elements.values()) steadyTransform(element, "translate(" + dx + "px, " + dy + "px)");
+        const shift = "translate(" + dx + "px, " + dy + "px)";
+        for (const element of liftShift.elements.values()) steadyTransform(element, shift);
+        // A vonal eleme a mozgó vonalak rétegébe kerülve újra létrejöhet: ilyenkor újra megkeressük.
+        for (const id of liftShift.interior) {
+          let wire = liftShift.wires.get(id);
+          if (!wire?.isConnected) {
+            wire = canvas.value?.querySelector?.('g.wire[data-edge="' + CSS.escape(id) + '"]');
+            if (!wire) continue;
+            liftShift.wires.set(id, wire);
+          }
+          steadyTransform(wire, shift);
+        }
         liftTick.value++;
         return;
       }
@@ -3718,6 +3788,7 @@ createApp({
       if (apply) translateGroup(shift.group, shift.dx, shift.dy);
       // A dobozok a modellben a helyükre kerültek (a Vue ugyanebben a képkockában írja át a helyüket); az eltolás lekerül.
       for (const element of shift.elements.values()) steadyRelease(element);
+      for (const wire of shift.wires?.values() ?? []) steadyRelease(wire);
       liftTick.value++;
     }
     watch(gesture, value => { if (!value && liftShift.members) commitLift(false); });
@@ -3736,13 +3807,21 @@ createApp({
         overlapFraction(child, container) > 0.5;
     }
 
+    // A befogadó konténer (a legkisebb, amelybe a doboz belefér). Előbb az olcsó vizsgálatok nyers adatokon (azonosító,
+    // kizárás, méret: a befogadó legalább akkora), csak utána a hely és az átfedés: csoport húzásakor dobozonként a lap
+    // minden dobozát végigpróbálta reaktív olvasásokkal (120 × 150 képkockánként, 2026-12-07).
     function dropReceiver(node, excluded) {
       if (node.elevated === true) return;
-      const dragged = drawnNode(node.id);
-      return containerReceivers.value.find(candidate => candidate.id !== node.id && !excluded?.has(candidate.id) &&
-        (!isJunction(node) || containerIDs.value.has(candidate.id)) &&
-        fitsInside(dragged, drawnNode(candidate.id)) &&
-        !occupied(candidate.id) && !ancestors(candidate, nodeMap.value).some(parent => parent.id === node.id));
+      const dragged = drawnNode(node.id), skip = excluded && toRaw(excluded), junction = isJunction(node);
+      const width = dragged.width, height = dragged.height;
+      const list = rawReceivers.value;
+      for (let i = 0; i < list.length; i++) {
+        const raw = list[i];
+        if (raw.id === node.id || skip?.has(raw.id) || raw.width < width || raw.height < height
+          || (raw.width === width && raw.height === height)) continue;
+        if (junction && !containerIDs.value.has(raw.id)) continue;
+        if (fitsInside(dragged, drawnNode(raw.id)) && !occupied(raw.id) && !ancestors(raw, nodeMap.value).some(parent => parent.id === node.id)) return containerReceivers.value[i];
+      }
     }
 
     function dropParent(node, excluded) {
@@ -3757,11 +3836,13 @@ createApp({
       const parents = new Set(ancestors(container, nodeMap.value).map(parent => parent.id));
       const candidates = new Map();
       // A csomópontot is befogja (döntés: 2026-12-06), mint a dobozt: utána a konténerrel együtt mozog.
+      // Előbb az olcsó vizsgálatok (a konténer saját tartalma kiesik), csak utána az átfedés sokszögekkel: a 150 dobozos
+      // konténer húzásakor képkockánként minden gyerekére lefutott, hogy aztán kiessen (2026-12-07).
       for (const child of board.value.nodes) {
-        if (child.id === container.id || child.elevated === true || excluded?.has(child.id) ||
-            parents.has(child.id) || occupied(child.id) || !fitsInside(drawnNode(child.id), drawn)) continue;
+        if (child.id === container.id || child.elevated === true || excluded?.has(child.id) || parents.has(child.id)) continue;
         const lineage = ancestors(child, nodeMap.value);
-        if (!lineage.some(parent => parent.id === container.id || parent.locked)) candidates.set(child.id, {child, lineage});
+        if (lineage.some(parent => parent.id === container.id || parent.locked)) continue;
+        if (!occupied(child.id) && fitsInside(drawnNode(child.id), drawn)) candidates.set(child.id, {child, lineage});
       }
       // A captured container brings its descendants with it.
       return [...candidates.values()].filter(({lineage}) => !lineage.some(parent => candidates.has(parent.id)))
@@ -5409,6 +5490,7 @@ createApp({
       window.addEventListener("pointerup", outsideUp);
       for (const type of ["pointermove", "pointerup", "pointercancel"]) window.addEventListener(type, trackRightPress, true);
       window.addEventListener("beforeunload", beforeUnload);
+      window.addEventListener("pagehide", leaveLiveViews);
       window.addEventListener("pagehide", live.stop);
       window.addEventListener("pageshow", restore);
       try {
@@ -5448,8 +5530,11 @@ createApp({
           const controls = mount.querySelector(".canvas-controls");
           const matrix = worldScreenMatrix;
           mouse.bind(canvas.value, canvas.value.querySelector("[data-mouse-layer]"), controls, controls?.querySelector("[data-canvas-fullscreen]"), matrix);
+          // Belépés nélkül nincs rajzeszköz (gomb, D): a szerver a név nélküli résztvevő rajzát nem küldi tovább, csak nála
+          // látszana (2026-12-07, a felhasználó döntése). A többiek rajza nála is látszik.
+          const drawingControls = mount.dataset.user ? controls : null;
           laser.bind(canvas.value, canvas.value.querySelector("[data-mouse-layer]"), canvas.value.closest(".canvas-area") ?? mount,
-            controls, controls?.querySelector("[data-canvas-fullscreen]"), matrix);
+            drawingControls, drawingControls?.querySelector("[data-canvas-fullscreen]"), matrix);
           placeWorld(view.value, true); nextTick(() => cullNodes(view.value));
           // A csevegés gombja a jobb alsó sarokban, a jelenlévők után (rájuk kattintva is a csevegés nyílik, a nevükkel).
           const people = mount.querySelector(".canvas-people .chat-slot");
@@ -5477,6 +5562,7 @@ createApp({
       laser.stop();
       chat?.stop();
       live.stop();
+      window.removeEventListener("pagehide", leaveLiveViews);
       window.removeEventListener("pagehide", live.stop);
       window.removeEventListener("pageshow", restore);
       resizeObserver?.disconnect();
@@ -6236,6 +6322,24 @@ createApp({
         if (change) replaceCode(change.from, change.to, change.insert, "indent", change.selection);
       }
     }
+    // .md fájl külön ablakban (`?md=<doboz>`, md-window.js; docs/md-kulso-szerkeszto-plan.md): a menüből mindig, 1000 sor
+    // fölött ajánlva. A cím megosztható: aki a lapot olvashatja, a GitHub-nézetet látja tartalomjegyzékkel.
+    const markdownFile = node => /\.(md|markdown)$/i.test(node.file?.filename ?? node.file?.asset ?? "");
+    const markdownWindowLines = 1000;
+    function openFileWindow(node, kind) {
+      transfer(async () => {
+        if (dirty.value && !readOnly) await save();
+        window.open(pageAddress + (pageAddress.includes("?") ? "&" : "?") + kind + "=" + encodeURIComponent(node.id), "_blank", "noopener");
+      });
+    }
+    function markdownWindowButton(node, text) {
+      const lines = text ? text.split("\n").length : 0;
+      return h("div", {class: "stack"}, [
+        lines > markdownWindowLines ? h("p", {class: "muted"}, "Hosszú fájl (" + lines.toLocaleString("hu-HU") + " sor): kényelmesebb külön ablakban, tartalomjegyzékkel.") : null,
+        button("Megnyitás külön ablakban", () => openFileWindow(node, "md"),
+          {symbol: "file", title: "GitHub-nézet tartalomjegyzékkel" + (readOnly || isCommonFile(node.file) ? "" : ", mellette a forrás szerkesztése") + "; a cím megosztható"}),
+      ]);
+    }
     // `box`: a doboz saját szövege (nem fájl).
     function renderTextEditor(node, text, box = false) {
       const stop = e => e.stopPropagation();
@@ -6394,7 +6498,9 @@ createApp({
       const cell = row && [...row.cells].find(item => x >= item.offsetLeft && x < item.offsetLeft + item.offsetWidth);
       // CSV: a nézet kihagyja az üres sorokat, a sor fájlbeli száma a data-row attribútumban van.
       const index = row?.dataset.row === undefined ? row?.rowIndex : Number(row.dataset.row);
-      return cell ? {r: index, c: cell.cellIndex, top: cell.offsetTop, left: cell.offsetLeft} : null;
+      // A nagy CSV (renderVirtualCSV) cellái a valódi oszlopszámukat viszik (data-col): elöl kitöltő oszlop állhat.
+      const column = cell?.dataset.col !== undefined ? Number(cell.dataset.col) : cell?.classList.contains("csv-pad") ? null : cell?.cellIndex;
+      return cell && column != null ? {r: index, c: column, top: cell.offsetTop, left: cell.offsetLeft} : null;
     }
 
     // `at`: a kattintott cella (clickedCell) – ez nyílik meg szerkesztésre, és a képernyőn a helyén marad.
@@ -6894,6 +7000,113 @@ createApp({
       const height = tableHeight(doc), width = tableWidth(doc) + 1, room = {x: node.width - 20 - 30, y: node.height - 20 - 16};
       return Math.max(.05, Math.min(8, room.x / width, room.y / (height + 1)));
     }
+    // Nagy CSV olvasó nézete (2026-12-07, docs/csv-lathato-sorok-plan.md): `csvVirtualFrom` adatsor fölött csak a
+    // görgető környékének sorai és oszlopai kerülnek a DOM-ba (a nézet tetejétől / bal szélétől ráhagyással, blokkos
+    // lépésekben – a görgetés csak blokkhatáron rajzol újra); a többit kitöltő sor és kitöltő oszlop tartja, így a
+    // görgetősávok mérete és helye valódi. A sorok egyforma magasak (egysoros cellák, a túllógó szöveg levágva), az
+    // oszlopok rögzített szélességűek (a leghosszabb cellaszöveg szerint, 3–40 karakter); a sorok távolságát a kirajzolt
+    // sorokból méri (`csvPitch`), a közös görgetés (csv-scroll.js) ebből számol. A kis CSV változatlan.
+    const csvVirtualFrom = 300, csvBuffer = 40, csvBlock = 20, csvColumnBuffer = 3, csvColumnBlock = 4;
+    const csvParsed = new Map();                   // doboz → {text, head, rows, lines, chars}
+    const csvViews = new Map();                    // doboz → a kirajzolt tábla és a kulcsai
+    const csvWindows = reactive(new Map());        // doboz → {row, col}: a nézet tetején / bal szélén álló sor és oszlop (blokkra kerekítve)
+    const csvPitch = reactive(new Map());          // doboz → a sorok mért távolsága
+    function csvReaderRows(id, text, ext) {
+      const cached = csvParsed.get(id);
+      if (cached?.text === text) return cached;
+      const [head = [], ...rows] = parseCSV(text, detectSeparator(text, ext));
+      // Oszlopszélesség (karakterben) a leghosszabb cellaszöveg szerint, 3–40 között; csak a nagy CSV-hez kell.
+      const chars = [];
+      if (rows.length > csvVirtualFrom) {
+        for (const row of [head, ...rows]) row.forEach((cell, c) => { chars[c] = Math.max(chars[c] ?? 3, Math.min(40, String(cell).length)); });
+      }
+      const parsed = {text, head, rows, lines: [head.index ?? 0, ...rows.map(row => row.index)], chars};
+      csvParsed.set(id, parsed);
+      return parsed;
+    }
+    const csvEstimate = node => Math.ceil((node.fontSize ?? 13) * .9 * 1.3 + 5);
+    // Az oszlopok szélessége (px) és bal széle a betűmérethez.
+    function csvColumns(node, parsed) {
+      const size = node.fontSize ?? 13;
+      if (parsed.columns?.size === size) return parsed.columns;
+      const widths = parsed.chars.map(chars => Math.round(chars * size * .9 * .6 + 13)), lefts = [0];
+      for (const width of widths) lefts.push(lefts.at(-1) + width);
+      parsed.columns = {size, widths, lefts};
+      return parsed.columns;
+    }
+    const lowerIndex = (count, below) => { let low = 0, high = count; while (low < high) { const mid = (low + high) >> 1; if (below(mid)) low = mid + 1; else high = mid; } return low; };
+    function csvWindow(node, parsed, pitch, columns) {
+      let at = csvWindows.get(node.id);
+      if (!at) {
+        // Első rajzoláskor a mentett (közös egységű) görgetésből: táblázatnézet-sorok (24 px, 8 px térköz), vízszintesen px.
+        const line = Math.max(0, ((node.scroll?.y ?? 0) - 8) / 24);
+        const row = lowerIndex(parsed.rows.length, mid => parsed.rows[mid].index < line);
+        const col = Math.max(0, lowerIndex(columns.widths.length, mid => columns.lefts[mid + 1] <= (node.scroll?.x ?? 0)));
+        at = {row: Math.floor(row / csvBlock) * csvBlock, col: Math.floor(col / csvColumnBlock) * csvColumnBlock};
+      }
+      const visible = Math.ceil(node.height / pitch) + 1;
+      const first = Math.max(0, at.row - csvBuffer), last = Math.min(parsed.rows.length, at.row + csvBlock + visible + csvBuffer);
+      // Oszlopok: a bal széltől a doboz szélességéig, és egy blokknyi + ráhagyás.
+      const count = columns.widths.length;
+      let end = at.col;
+      while (end < count && columns.lefts[end] < columns.lefts[at.col] + node.width) end++;
+      const firstCol = Math.max(0, at.col - csvColumnBuffer), lastCol = Math.min(count, end + csvColumnBlock + csvColumnBuffer);
+      return {first, last, firstCol, lastCol};
+    }
+    // Görgetéskor: ha a nézet teteje vagy bal széle másik blokkba ért, új tartomány.
+    function csvScrolled(node, element) {
+      const parsed = csvParsed.get(node.id);
+      if (!parsed?.columns) return;
+      const row = csvTopRow(element);
+      if (row == null) return;
+      const top = Math.floor(Math.max(0, row - 1) / csvBlock) * csvBlock;
+      const {widths, lefts} = parsed.columns;
+      const col = Math.floor(Math.max(0, lowerIndex(widths.length, mid => lefts[mid + 1] <= element.scrollLeft)) / csvColumnBlock) * csvColumnBlock;
+      const known = csvWindows.get(node.id);
+      if (known?.row !== top || known?.col !== col) csvWindows.set(node.id, {row: top, col});
+    }
+    function measureCSV(id, table) {
+      const rows = table.tBodies[0]?.rows, first = rows?.[1], last = rows?.[rows.length - 2];
+      if (!first || !last || first === last || first.classList.contains("csv-spacer")) return;
+      const count = last.sectionRowIndex - first.sectionRowIndex;
+      const scale = table.getBoundingClientRect().height / (table.offsetHeight || 1) || 1;
+      const pitch = (last.getBoundingClientRect().top - first.getBoundingClientRect().top) / scale / count;
+      if (!(pitch > 4)) return;
+      table.__csvPitch = pitch;
+      if (Math.abs((csvPitch.get(id) ?? 0) - pitch) > .01) csvPitch.set(id, pitch);
+    }
+    function renderVirtualCSV(node, parsed) {
+      const marks = peerCells.get(node.id), pitch = csvPitch.get(node.id) ?? csvEstimate(node), columns = csvColumns(node, parsed);
+      const {first, last, firstCol, lastCol} = csvWindow(node, parsed, pitch, columns);
+      const cached = csvViews.get(node.id);
+      if (cached && cached.parsed === parsed && cached.marks === marks && cached.columns === columns && cached.pitch === pitch
+        && cached.first === first && cached.last === last && cached.firstCol === firstCol && cached.lastCol === lastCol) return cached.view;
+      const marked = (r, c) => { const mark = peerMark(marks, r, c); return mark ? {class: mark.class, style: {"--tn-peer": mark.color}} : null; };
+      const {widths, lefts} = columns, count = widths.length;
+      const leftPad = lefts[firstCol], rightPad = lefts[count] - lefts[lastCol];
+      // A kitöltő oszlopok (bal / jobb) minden sorban egy-egy üres cella; a sorokban a cellák a valódi oszlopindexszel.
+      const cells = (row, tag, r) => {
+        const out = leftPad ? [h(tag, {key: "l", class: "csv-pad"})] : [];
+        for (let c = firstCol; c < lastCol; c++) out.push(h(tag, {key: c, "data-col": c, ...marked(r, c)}, row[c] ?? ""));
+        if (rightPad) out.push(h(tag, {key: "r", class: "csv-pad"}));
+        return out;
+      };
+      const remember = ({el}) => { el.__csvLines = parsed.lines; el.__csvPitch ??= pitch; measureCSV(node.id, el); };
+      const cols = [leftPad ? h("col", {key: "l", style: {width: leftPad + "px"}}) : null,
+        ...widths.slice(firstCol, lastCol).map((width, i) => h("col", {key: firstCol + i, style: {width: width + "px"}})),
+        rightPad ? h("col", {key: "r", style: {width: rightPad + "px"}}) : null];
+      const view = h("table", {class: "node-csv virtual", "data-virtual": "", style: {width: lefts[count] + "px"}, onVnodeMounted: remember, onVnodeUpdated: remember}, [
+        h("colgroup", cols),
+        h("thead", [h("tr", {"data-row": parsed.head.index ?? 0}, cells(parsed.head, "th", parsed.head.index ?? 0))]),
+        h("tbody", [
+          h("tr", {key: "top", class: "csv-spacer", style: {height: first * pitch + "px"}}),
+          ...parsed.rows.slice(first, last).map(row => h("tr", {key: row.index, "data-row": row.index}, cells(row, "td", row.index))),
+          h("tr", {key: "bottom", class: "csv-spacer", style: {height: (parsed.rows.length - last) * pitch + "px"}}),
+        ]),
+      ]);
+      csvViews.set(node.id, {parsed, marks, columns, pitch, first, last, firstCol, lastCol, view});
+      return view;
+    }
     function cachedGrid(id, content, marks, build) {
       const cached = gridViews.get(id);
       if (cached && cached.content === content && cached.marks === marks) return cached.view;
@@ -7005,7 +7218,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=8"),
+        import("./structure-boxes.js?v=9"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -7125,7 +7338,7 @@ createApp({
       const previous = structureDescendants(sheet, container.id);
       if ([container, ...previous].some(node => occupied(node.id))) return false;
       let result;
-      try { result = module.generateBoxes(text, container, {format, previous, typeColors: structureTypeColors}); } catch (error) {
+      try { result = module.generateBoxes(text, container, {format, previous, typeColors: structureTypeColors, monospace: isMonospaceFont(fontFamily(1))}); } catch (error) {
         if (!(error instanceof module.StructureError)) throw error;
         // Hibás forrás: a meglévő dobozok maradnak, a hiba a konténer gyors eszközeinél látszik.
         setStructureStatus(container.id, {error: error.message});
@@ -7195,15 +7408,36 @@ createApp({
         }
       });
     }
-    // A forrás szövege (más mentése, a kódszerkesztő elhagyása), a bekötés, a szerkesztés és a húzás vége indítja.
+    // A forrás szövege (a kódszerkesztő elhagyása, a betöltés), a bekötés, a szerkesztés és a húzás vége indítja. Csak a
+    // helyi változás: a más kliens mentette forrásváltozatot (a távoli frissítéssel érkezett, `remoteStructureTexts`) az a
+    // kliens szinkronizálja, és a dobozok a mentett munkalappal érkeznek – így egy változást egy kliens ment, nem mindenki.
+    const remoteStructureTexts = new Set();
+    function structureTexts() {
+      const keys = new Set();
+      for (const node of board.value?.nodes ?? []) {
+        const source = node.structure ? structureSource(node) : null;
+        if (source) keys.add(fileTextKey(source, latestRev(source.file)));
+      }
+      return keys;
+    }
     watch(() => {
       const containers = (board.value?.nodes ?? []).filter(node => node.structure);
       if (!containers.length || !online.value) return "";
       return [textEdit.value, nameEdit.value, !!gesture.value, ...containers.map(node => {
         const source = structureSource(node);
-        return node.id + ":" + (source ? fileTextKey(source, latestRev(source.file)) + ":" + (chartText(source) != null) : "");
-      })].join("|");
-    }, key => { if (key) scheduleStructureSync(); });
+        return node.id + "\t" + (source ? fileTextKey(source, latestRev(source.file)) + "\t" + (chartText(source) != null) : "");
+      })].join("\n");
+    }, (key, old) => {
+      if (!key) return;
+      const now = key.split("\n"), before = (old ?? "").split("\n");
+      // Helyi állapot (szerkesztés, húzás) változott, vagy olyan konténer / forrásváltozat, amely nem távolról jött.
+      const local = now.slice(0, 3).join() !== before.slice(0, 3).join() || now.slice(3).some(part => {
+        if (before.includes(part)) return false;
+        const [, text] = part.split("\t");
+        return !text || !remoteStructureTexts.has(text);
+      });
+      if (local) scheduleStructureSync();
+    });
     // Struktúra-konténer létrehozása forrásfájlból: új konténer a fájl mellett, adatvonallal bekötve. A végső méretet
     // előre kiszámolja, és a fájltól jobbra lefelé haladva az első olyan helyre teszi, ahol nem takar más dobozt.
     async function addStructureBox(source) {
@@ -7216,7 +7450,7 @@ createApp({
       const text = chartText(source), format = module.structureFormat(source.file.filename ?? source.file.asset);
       const draft = {id: "elozetes", type: "box", position: {x: 0, y: 0}, width, height, text: "", fontSize: 16};
       if (text != null && format) {
-        try { ({width, height} = module.generateBoxes(text, draft, {format, typeColors: structureTypeColors}).patch); } catch {}
+        try { ({width, height} = module.generateBoxes(text, draft, {format, typeColors: structureTypeColors, monospace: isMonospaceFont(fontFamily(1))}).patch); } catch {}
       }
       const node = {...makeNode(freeSpot(source, width, height), "box"), width, height, name: nodeName(source), fill: 0,
         alignment: "left", verticalAlignment: "top", structure: {}};
@@ -7278,7 +7512,8 @@ createApp({
     function toggleCollapse(node) {
       const root = structureRootOf(node);
       if (!root || !online.value || occupied(node.id)) return;
-      if (node.collapsed) delete node.collapsed; else node.collapsed = true;
+      // Kibontáskor `false` marad: a felhasználó döntése, a 4096-os korlát miatti automatikus összecsukás nem írja felül.
+      node.collapsed = !node.collapsed;
       transfer(async () => { await loadStructureModule(); if (!regenerateStructure(root.id, true)) modified(); });
     }
     // Automatikus elrendezés: a kézi szélességek törlése a konténerben és a dobozain, majd újraépítés.
@@ -7317,8 +7552,10 @@ createApp({
       const preview = text.slice(0, filePreviewLimit);
       const ext = (node.file.filename ?? "").split(".").pop().toLowerCase();
       if (node.type === "csv") {
+        const parsed = csvReaderRows(node.id, preview, ext);
+        if (parsed.rows.length > csvVirtualFrom) return renderVirtualCSV(node, parsed);
         return cachedGrid(node.id, text, peerCells.get(node.id), marks => {
-          const [head = [], ...rows] = parseCSV(preview, detectSeparator(preview, ext));
+          const {head, rows} = parsed;
           const marked = (r, c) => { const mark = peerMark(marks, r, c); return mark ? {class: mark.class, style: {"--tn-peer": mark.color}} : null; };
           // A sorok a fájlbeli sorszámukat viszik (data-row): az üres sorok kimaradnak a nézetből, de a társak
           // kijelölése és a dupla kattintással megnyitott cella a fájl sorai szerint számol.
@@ -7342,14 +7579,29 @@ createApp({
 
     // Fájlt tároló objektum (Rendering.swift fileBox): felül fájlnév, középen tartalom, alul megjegyzés.
     const fileNameSpace = 30, belowSpace = 400;
-    // Tartalmas doboz nyugalmi képe a szervertől (perfOptions.contentRest = "img", alap:
+    // Tartalmas doboz nyugalmi képe a szervertől (perfOptions.contentRest = "img", alap 2026-12-07 óta; a régi:
     // "html"): a szöveg-, kód-, CSV-, táblázatfájl és a grafikon tartalma nyugalomban egyetlen kép (`/api/box-svg`, a
     // szerver ugyanazzal rajzolja, mint az exportot), élő HTML csak akkor, ha a dobozt valaki kijelölte vagy szerkeszti.
     // A kép címe a doboz tartalmi kulcsát viszi (a helye nélkül): változatlan doboznál a böngésző a tárolt képet mutatja.
     const restImages = perfOptions.contentRest === "img";
+    // A megfogott (lenyomott, húzott) doboz a mozdulat végéig a képét mutatja, ha a lenyomáskor képet mutatott: a
+    // kijelölés ne cserélje élő HTML-re ugyanabban a képkockában, amelyben a húzás indul (a csere a kód / táblázat
+    // felépítése, ~80 ms). A már élő (kijelölt) doboz élő marad (dupla kattintás, görgetősáv). `restShown`: a legutóbbi
+    // rajzoláskor képet mutató dobozok (nem reaktív). Számított érték: csak a megfogott doboz változásakor jelez.
+    const restShown = new Set();
+    const pressedBox = computed(() => {
+      const id = gesture.value?.type === "move" ? gesture.value.nodeID ?? null : null;
+      return id && restShown.has(id) ? id : null;
+    });
     function restingBox(node) {
+      const rest = restingNow(node);
+      if (rest) restShown.add(node.id); else restShown.delete(node.id);
+      return rest;
+    }
+    function restingNow(node) {
       if (!restImages) return false;
       const ui = nodeUiOf(node.id);
+      if (pressedBox.value === node.id && !(ui.editing || ui.texting || ui.resizing)) return true;
       return !(ui.own || ui.single || ui.claimed || ui.editing || ui.texting || ui.resizing
         || tableEdit.value?.id === node.id || textEdit.value === node.id || nameEdit.value === node.id);
     }
@@ -7381,7 +7633,7 @@ createApp({
         content = h("div", {class: "node-note", style: {fontSize: (node.fontSize ?? 13) + "px"},
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
           onTnSbPress: e => selectOnBar(node, e.currentTarget),
-          onScroll: e => { trackScroll(node, e.currentTarget); shareScroll(node, e.currentTarget); },
+          onScroll: e => { trackScroll(node, e.currentTarget); shareScroll(node, e.currentTarget); csvScrolled(node, e.currentTarget); },
           onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); trackScroll(node, el); measureNote(node, el); }, onVnodeUpdated: ({el}) => { attachScrollbars(el); applyScroll(node, el); measureNote(node, el); }, onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)},
           [renderFileText(node)]);
       } else {
@@ -7785,7 +8037,7 @@ createApp({
       live.web({webNav: id, path: entry.path, scroll});
     }
     watch(() => held.value && selected.value?.id === held.value && liveWebNode(nodeMap.value.get(held.value)) && liveStates.get(held.value) === "ready" ? held.value : null, id => {
-      if (navHeld && navHeld !== id) webFrames.send(navHeld, "anchor", {on: false});
+      if (navHeld && navHeld !== id) { saveLiveView(navHeld); webFrames.send(navHeld, "anchor", {on: false}); }
       navHeld = id;
       if (!id) return;
       webNavs.delete(id); peerLed.delete(id);
@@ -8377,7 +8629,7 @@ createApp({
     // A vonal húzás közbeni (csoportos mozgatás, végpont húzása) megjelenített változata.
     function displayedEdge(original) {
       let edge = original;
-      if (!edgeUiOf(original.id).dragged) return edge;
+      if (!edgeUiOf(original.id).dragged || liftBypass) return edge;
       if (peerDraggedEdges.value.has(original.id)) return peerDraggedEdge(original) ?? edge;
       const drag = gesture.value;
       if (drag?.type === "batch" && batch.value?.edges.has(edge.id)) edge = moveBatchEdge(edge,drag);
@@ -8571,7 +8823,12 @@ createApp({
     // Vonalanként külön komponens: húzáskor csak a mozgatott dobozhoz kötött vonalak rajzolódnak újra.
     const EdgeView = {
       props: {edge: Object},
-      setup: props => () => { tally("edge"); return timed("edgeRender", () => renderEdge(props.edge)); },
+      setup: props => () => {
+        tally("edge");
+        const inner = !!liftShift.interior?.has(props.edge.id) || batchInterior.has(props.edge.id);
+        if (inner) liftBypass++;
+        try { return timed("edgeRender", () => renderEdge(props.edge)); } finally { if (inner) liftBypass--; }
+      },
     };
 
     // A végpontok és csomópontok fogantyúi a vonalak és dobozok fölött, külön komponensben:
@@ -8708,6 +8965,8 @@ createApp({
     const webFrames = liveFrames({
       onState: (id, state) => {
         if (state === "sleep") {
+          if (navHeld === id) saveLiveView(id);
+          wokenWindows.delete(id); wakeTargets.delete(id);
           if (liveAnchors.has(id)) lastRects.set(id, liveAnchors.get(id));
           liveStates.delete(id); liveAnchors.delete(id); liveScroll.delete(id); return;
         }
@@ -8719,7 +8978,7 @@ createApp({
           syncLiveRun();
           allocateLive();
           applyWebNav(id);
-          restoreLocalView(id);
+          restoreOnWake(id);
           if (plainWarm.has(id)) autoPlain(id); else autoSnapshot(id);
           if (presenting.value) webFrames.send(id, "lead", {on: true, pace: motionPace});
           if (navHeld === id) webFrames.send(id, "anchor", {on: true, pace: motionPace});
@@ -8896,7 +9155,7 @@ createApp({
       liveParting.add(id);
       const anchors = [...new Set(sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]])
         .filter(([other, anchor]) => other === id && anchor && !contentAnchor(anchor)).map(([, anchor]) => anchor))].slice(0, 64);
-      const view = {path: entry.path, scroll: [...(metrics?.scroll ?? [0, 0])], width: node.width, height: node.height, scale: webScaleOf(node)};
+      const view = {path: entry.path, scroll: [...(metrics?.scroll ?? [0, 0])], width: node.width, height: node.height, scale: webScaleOf(node), saved: savedViewKey(node)};
       // A képkészítés a főszálon fut (száz ms-ok): tétlen pillanatban indul (nincs mozdulat, 0,6 mp-e nincs bemenet) –
       // a kiszoruló ablak addig a memóriában marad (liveParting).
       idle(600).then(() => nodeMap.value.has(id) && webFrames.frames.has(id) ? captureFrame(webFrames, id, {anchors}) : {error: "nincs ablak"}).then(image => {
@@ -8909,13 +9168,53 @@ createApp({
         if (parked && localCaptured.get(id) === localViewKey(id)) liveHidden.add(id);
       }, () => dropLocalView(id)).finally(() => { liveParting.delete(id); allocateLive(); });
     }
-    // Ébredéskor vissza az elalvás előtti aloldalra és görgetésre (előadás követésénél a vezetőé az elsőbb).
-    function restoreLocalView(id) {
-      const view = localViews.get(id), entry = webFrames.frames.get(id);
-      if (!view || !entry || webNavs.has(id)) return;
-      if (view.path && entry.path !== view.path) { webFrames.send(id, "goto", {path: view.path}); return; }
-      if (view.scroll.some(value => Math.abs(value) > 1)) webFrames.send(id, "goto", {scroll: view.scroll});
+    // Ébredéskor (az ébredés utáni első betöltéskor; a felhasználó saját aloldal-váltása után nem) az ablak a közös,
+    // mentett állapotra áll (`webPage`, `webScroll`: 2026-12-07, mindenki ugyanazt nyitja meg), vagy – ha a közös állapot
+    // az elalvása óta nem változott – a saját, elalvás előtti aloldalára és görgetésére. Előadás követésénél a vezetőé az
+    // elsőbb (applyWebNav). Aloldalra lépéskor a görgetés a következő betöltéskor jön (`wakeTargets`).
+    const wokenWindows = new Set();                 // ébredés óta már visszaállított ablakok
+    const wakeTargets = new Map();                  // doboz → az ébredéskor megnyitott aloldal (a görgetés a betöltése után)
+    const savedViewKey = node => (node?.webPage ?? "") + "|" + (node?.webScroll?.x ?? 0) + "," + (node?.webScroll?.y ?? 0);
+    function restoreOnWake(id) {
+      if (webNavs.has(id)) return;
+      const pending = wakeTargets.get(id);
+      if (wokenWindows.has(id) && !pending) return;
+      wokenWindows.add(id);
+      wakeTargets.delete(id);
+      const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), base = node && linkDestination(node.link)?.href;
+      if (!node || !entry || !base) return;
+      const local = localViews.get(id);
+      const target = local && local.saved === savedViewKey(node) ? {path: local.path, scroll: local.scroll}
+        : {path: node.webPage ? base + node.webPage : null, scroll: node.webScroll ? [node.webScroll.x, node.webScroll.y] : [0, 0]};
+      if (target.path && entry.path !== target.path && !pending) { wakeTargets.set(id, target.path); webFrames.send(id, "goto", {path: target.path}); return; }
+      if (target.scroll.some(value => Math.abs(value) > 1)) webFrames.send(id, "goto", {scroll: target.scroll});
     }
+    // A közös állapot mentése (a doboz `webPage` / `webScroll` mezője): az élő doboz elengedésekor és elalvása előtt a
+    // szokásos lapmentéssel; a lap elhagyásakor (`leaving`) egy kis, keepalive kéréssel (/api/web-view), mert a teljes lap
+    // mentése bezáráskor nem biztos. Nem visszavonható lépés (a visszavonás alapállapota is megkapja).
+    function saveLiveView(id, leaving = false) {
+      if (readOnly) return;
+      const node = nodeMap.value.get(id), entry = webFrames.frames.get(id), base = node && linkDestination(node.link)?.href;
+      if (!node || !base || !entry?.path?.startsWith(base) || liveStates.get(id) !== "ready") return;
+      const page = entry.path.slice(base.length);
+      if (page && (page.length > 2048 || page.startsWith("/") || page.includes("..") || page.includes("://") || page.includes("\\"))) return;
+      const [x, y] = (liveScroll.get(id)?.scroll ?? [0, 0]).map(value => Math.min(100000, Math.max(0, Math.round(value))));
+      if ((node.webPage ?? "") === page && (node.webScroll?.x ?? 0) === x && (node.webScroll?.y ?? 0) === y) return;
+      const apply = target => {
+        if (!target) return;
+        if (page) target.webPage = page; else delete target.webPage;
+        if (x || y) target.webScroll = {x, y}; else delete target.webScroll;
+      };
+      apply(node);
+      apply(historyBase?.nodes.find(item => item.id === id));
+      if (leaving) {
+        fetch("/api/web-view/" + path, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+          body: JSON.stringify({id, page: page || null, scroll: [x, y]})}).catch(() => {});
+        return;
+      }
+      markDirty();
+    }
+    function leaveLiveViews() { if (navHeld) saveLiveView(navHeld, true); }
     function allocateLive() {
       // Dobozmozgatás (lenyomástól elengedésig) alatt nincs ébresztés és altatás: a lenyomás kijelöl, de az élő ablak csak
       // elengedéskor indul – a húzás indulása nem vár az oldal betöltésére (PERF.md 11. szabály), és a húzott doboz elemei
@@ -9500,7 +9799,7 @@ createApp({
       const lined = grid === "drafting" || grid === "lines";
       // A háttér a munkalap színe (a rács alatt); a vászonréteg átlátszó.
       return h("div", {class: "canvas-area", onScroll: keepUnscrolled, style: {background: paint(board.value.background, 0)}}, [
-        // Látványcsomag: lassan úszó fényfoltok a vászon alatt (app.css .canvas-aurora); csak a transzformjuk animált.
+        // Látványcsomag: álló fényfoltok a vászon alatt (app.css .canvas-aurora); háttéranimáció egyik témában sincs (2026-12-07).
         liquid() ? h("div", {class: "canvas-aurora", "aria-hidden": "true", "data-editor-only": "",
           style: {"--fx-a": paint(4, 4), "--fx-b": paint(5, 5), "--fx-c": paint(7, 7)}}, [h("i"), h("i"), h("i")]) : null,
         perfOptions.grid === "css" ? h("div", {class: "canvas-grid-css", ref: gridElement, "aria-hidden": "true", "data-editor-only": ""}) : null,
@@ -10454,15 +10753,17 @@ createApp({
             // a vásznon az eleje látszik, a szerkesztés külön ablakban történik (text-editor.js).
             loaded.length > largeTextLimit && !isCommonFile(single.file) ? h("div", {class: "stack"}, [
               h("p", {class: "muted"}, "Nagy fájl (" + Math.round(loaded.length / 1024).toLocaleString("hu-HU") + " KB): a vásznon az eleje látszik."),
-              button("Szerkesztés külön ablakban", () => transfer(async () => {
-                if (dirty.value) await save();
-                window.open(pageAddress + (pageAddress.includes("?") ? "&" : "?") + "txt=" + encodeURIComponent(single.id), "_blank", "noopener");
-              }), {symbol: "edit", disabled: !online.value, title: "A teljes fájl szerkesztése külön ablakban"}),
+              button("Szerkesztés külön ablakban", () => openFileWindow(single, markdownFile(single) ? "md" : "txt"),
+                {symbol: "edit", disabled: !online.value, title: "A teljes fájl szerkesztése külön ablakban"}),
             ]) :
-            isCommonFile(single.file) ? h("p", {class: "muted"}, "A közös könyvtár fájlja csak olvasható.") : h("div", {class: "stack"}, [
+            isCommonFile(single.file) ? h("div", {class: "stack"}, [
+              h("p", {class: "muted"}, "A közös könyvtár fájlja csak olvasható."),
+              markdownFile(single) ? markdownWindowButton(single, loaded) : null,
+            ]) : h("div", {class: "stack"}, [
               propertyTools(button(editingText ? "Szerkesztés vége" : "Szerkesztés a dobozon", () => editingText ? stopTextEdit() : startTextEdit(single),
                 {symbol: "edit", disabled: !online.value})),
               h("p", {class: "muted"}, "Szerkesztés: dupla kattintás a dobozon, befejezés: Esc."),
+              markdownFile(single) ? markdownWindowButton(single, loaded) : null,
             ]),
           propertyTools(
             tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},

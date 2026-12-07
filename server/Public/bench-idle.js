@@ -16,6 +16,9 @@ const variants = {
   animaciok_ki: () => { if (localStorage.getItem("tnMotionOff") !== "1") { localStorage.setItem("tnMotionOff", "1"); location.reload(); } },
   hatter_ki: () => { if (localStorage.getItem("tnPlainBackground") !== "1") { localStorage.setItem("tnPlainBackground", "1"); location.reload(); } },
   aurora_torol: () => document.querySelector(".canvas-aurora")?.remove(),
+  // Az álló aurora rétegezése: rétegek nélkül (a háttérrel együtt festve) / egyetlen közös rétegen.
+  aurora_lapos: () => css(".canvas-aurora > i{transform:none!important}"),
+  aurora_egy: () => css(".canvas-aurora{will-change:transform} .canvas-aurora > i{transform:none!important}"),
   aurora_all: () => css(".canvas-aurora > i{animation:none!important}"),
   css_szunet: () => css(P),
   smil_szunet: () => pauseSmil(),

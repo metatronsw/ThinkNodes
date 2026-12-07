@@ -31,3 +31,28 @@ Az export és az előnézet a változatlan dobozok kész darabjait használja fe
 - `ExportTests`: a darabokból összerakott SVG azonos a régi egy darabban rajzolttal (`p300`, `test/tablazat`, `test/media`).
 - Idő (release): `p1000` export első / ismételt kérés, előnézet szerkesztés után; cél: ismételt kérésnél a rajzolási idő legalább a felére.
 - A `server-pages.py` nem romolhat.
+
+## Megvalósítva (2026-12-07)
+
+A terv 1. lépése (a darab-API szétválasztása) nem kellett. A `renderWorksheetCanvas` dobozonkénti rajza (`render`) már eddig is a lap koordinátáiban, `defs` nélkül készült, a közös definíciók és a vonalak külön. Így a gyorsítótár közvetlenül ezt tárolja:
+
+- **`FragmentCache`** (`Rendering.swift`, folyamatonként egy, zárral):
+  - **elrendezés** (`ideaDrawing`: a szöveg tördelése): a doboz, a téma, a körbefuttatás akadályai és a forrásnézet szerint;
+  - **kész rajz** (`render`): ezeken felül a fájlszöveg, a grafikon forrása és szövege, a konténerség, és a környezet (`siteHost`, `assetBase`, `linkBase`, sötét lap, `StaticRest.scrollbars` / `contentOnly`).
+- **Találat csak teljes egyezésnél:** a tárolt doboz `==` az újjal, és minden bemenet egyezik. Elavult rajz így nem kerülhet ki, nincs érvénytelenítés.
+- **Méretkorlát:** 64 MB a rajzok összhossza szerint; fölötte a legrégebben használtak mennek ki.
+- **Mindig frissen készül:** a vonalak, a sorrend, a keret és a definíciók.
+- **Közös gyorsítótár:** a letöltött SVG, az előnézet (`previewStep`) és a nyugalmi kép (`boxDrawing`) ugyanezt használja. Változatonként külön kulcsot kapnak (a környezet része).
+- **Teszt:** `StaticBoxesTests.fragmentCacheMatchesFreshDrawing`. A gyorsítótárból összerakott lap bájtra azonos a frissen rajzolttal: kiinduláskor, és a doboz szövegének, a fájlszövegnek, a grafikon forrásának, a körbefuttatott gyermek helyének, a témának, a nyugalmi kép változatának és a címek alapjának változása után is. Az első változatban a körbefuttatás akadályai kimaradtak a rajz kulcsából; ezt a teszt fogta meg.
+
+**Mérés (debug build, `curl /export/svg/…`, első / ismételt kérés):**
+
+| Lap | Első kérés | Ismételt kérés |
+|---|---|---|
+| `test/perf/doboz-1000` | 1,12 s | 0,48–0,61 s |
+| `test/perf/doboz-300` | 0,37 s | 0,13 s |
+| `test/media` | 0,21 s | 0,18–0,23 s |
+
+- A kimenet mindhárom lapon bájtra azonos (`cmp`).
+- A maradék idő a vonalak rajza, a keret és az önállósítás (`selfContainedSVG`: képek, ikonok beágyazása).
+- Release-mérés a záró méréssel.

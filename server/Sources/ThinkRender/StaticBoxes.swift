@@ -102,7 +102,7 @@ private struct TextDefaults {
     package var size: Double
     package var color: String
     package func group(_ content: String) -> String {
-        content.isEmpty ? "" : "<g font-family=\"\(family)\" font-size=\"\(n(size))\" fill=\"\(escaped(color))\" xml:space=\"preserve\">\(content)</g>"
+        content.isEmpty ? "" : "<g font-family=\"\(family)\" font-size=\"\(n(size))\" fill=\"\(escaped(color))\" xml:space=\"preserve\" style=\"white-space:pre\">\(content)</g>"
     }
 }
 
@@ -828,6 +828,37 @@ private func moreRows(_ grid: Grid, ink: String, ys: [Double]) -> String {
 // MARK: - Szöveg- és kódfájl
 
 /// Egyenközű szöveg tördelése (white-space: pre-wrap, overflow-wrap: anywhere): szóhatáron, ha kell, betűnél.
+/// Egy forrássor betűi a rajzhoz: a sor eleji és az egymás utáni szóközök nem törő szóközként (U+00A0). Az SVG-szöveg a
+/// sima szóközöket összevonja és a sor elején elhagyja (Chrome-ban `xml:space` / `white-space: pre` mellett is), a
+/// behúzás elveszne; a szélességük azonos.
+private func monoLine(_ source: ArraySlice<Character>) -> [Character] {
+    var line = Array(source)
+    for at in line.indices where line[at] == " " && (at == 0 || line[at - 1] == " " || line[at - 1] == "\u{00A0}") { line[at] = "\u{00A0}" }
+    return line
+}
+
+/// A szöveg oszlopszáma a tartalom szélességéből (a tördelés alapja).
+private func monoColumns(width: Double, size: Double, advance: Double) -> Int { max(1, Int(width / (size * advance))) }
+
+/// A mentett, forrássorokhoz kötött függőleges helyzetből (Public/text-scroll.js: a szöveg teteje + (forrássor + a soron
+/// belüli arány) × `unit`) a rajz képpontja: a több sorba törő forrássor a teljes magasságán belül arányosan.
+/// `top`: a szöveg teteje a görgethető elemben (a belső margó).
+private func monoReaderY(_ text: String, columns: Int, lineHeight: Double, unit: Double, y: Double, top: Double) -> Double {
+    guard y > top, unit > 0 else { return y }
+    let position = (y - top) / unit, target = Int(position), fraction = position - Double(target)
+    var height = 0.0, index = 0
+    for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        let rows = Double(max(1, monoRows(monoLine(ArraySlice(Array(line))), columns: columns).count))
+        if index == target { return top + height + fraction * rows * lineHeight }
+        height += rows * lineHeight
+        index += 1
+    }
+    return top + height + (position - Double(index)) * unit
+}
+
+/// A böngésző görgetősávja a görgethető jegyzetben (app.css `.node-note::-webkit-scrollbar`): 11 px-et vesz el a szélességből.
+private let noteScrollbar = 11.0
+
 private func monoRows(_ line: [Character], columns: Int) -> [Range<Int>] {
     guard line.count > columns, columns > 0 else { return [0..<line.count] }
     var rows: [Range<Int>] = [], start = 0
@@ -849,7 +880,7 @@ private func monoRows(_ line: [Character], columns: Int) -> [Range<Int>] {
 private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Double, top: Double, width: Double,
                          size: Double, lineHeight: Double, ink: String, from viewTop: Double, to viewBottom: Double,
                          family: String = staticMono, advance: Double = monoAdvance) -> (svg: String, height: Double) {
-    let columns = max(1, Int(width / (size * advance)))
+    let columns = monoColumns(width: width, size: size, advance: advance)
     // Csak annyi forrássor kell, amennyi a látható részig ér (a tördelés csak növeli a sorok számát).
     let needed = Int(viewBottom / lineHeight) + 2
     var prefixEnd = text.startIndex, count = 0
@@ -886,7 +917,9 @@ private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Doubl
     var breaks = characters.indices.filter { characters[$0] == "\n" }
     breaks.append(characters.count)
     for index in breaks {
-        let line = Array(characters[lineStart..<index])
+        // A sor eleji és az egymás utáni szóközök nem törő szóközként (U+00A0): az SVG-szöveg a sima szóközöket
+        // összevonja és a sor elején elhagyja (Chrome `xml:space` / `white-space: pre` mellett is), a behúzás elveszne.
+        let line = monoLine(characters[lineStart..<index])
         for range in monoRows(line, columns: columns) {
             defer { y += lineHeight }
             guard y + lineHeight > viewTop, y < viewBottom, !range.isEmpty else { continue }
@@ -925,6 +958,9 @@ private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Doubl
 /// letöltött SVG-ben, az előnézeti képeken és a megtekintőben nincs sáv.
 package enum StaticRest {
     @TaskLocal package static var scrollbars = false
+    /// Csak a doboz tartalma: a felület (árnyék, kitöltés), a keret, a fájlnév és a megjegyzés nélkül. A szerkesztő ezeket
+    /// maga rajzolja, a kép a tartalom helyére kerül (a kettőzött, áttetsző felület sötétítene, a keret kettőződne).
+    @TaskLocal package static var contentOnly = false
 }
 
 /// Görgetősáv a tartalom területén (`area`: a görgethető elem, `total`: a teljes tartalom, `scroll`: a görgetés helye).
@@ -949,6 +985,28 @@ private func staticScrollbars(area: (x: Double, y: Double, width: Double, height
     return "<g class=\"rest-scrollbars\">" + output + "</g>"
 }
 
+/// Görgethető szöveg vagy kód a nyugalmi képen, ahogy a szerkesztő jegyzete mutatja: ha a szöveg nem fér el, a
+/// görgetősáv elveszi a helyét (keskenyebb tördelés), a mentett helyzet a forrássorokhoz kötött (monoReaderY), és a
+/// görgetés a tartalom végéhez szorul. `scroll`: a rajz képpontja a görgethető elem tetejétől.
+private func monoScrolled(_ text: String, ext: String, colored: Bool, width: Double, size: Double, lineHeight: Double, unit: Double,
+                          scroll: Double, pad: Double, room: Double, ink: String, family: String, advance: Double)
+    -> (svg: String, height: Double, scroll: Double) {
+    func draw(_ width: Double) -> (svg: String, height: Double, scroll: Double) {
+        let columns = monoColumns(width: width, size: size, advance: advance)
+        // A teljes magasság a görgetés szorításához (csak a sorok száma kell, rajz nélkül).
+        var rows = 0
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) { rows += max(1, monoRows(monoLine(ArraySlice(Array(line))), columns: columns).count) }
+        let full = Double(rows) * lineHeight
+        let wanted = monoReaderY(text, columns: columns, lineHeight: lineHeight, unit: unit, y: max(0, scroll), top: pad)
+        let sy = max(0, min(wanted, full + 2 * pad - room))
+        let mono = monoTextSVG(text, ext: ext, colored: colored, left: 0, top: 0, width: width, size: size, lineHeight: lineHeight, ink: ink,
+                               from: sy - pad, to: sy - pad + room, family: family, advance: advance)
+        return (mono.svg, full, sy)
+    }
+    let wide = draw(width)
+    return wide.height + 2 * pad > room + 0.5 ? draw(max(10, width - noteScrollbar)) : wide
+}
+
 package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download: String, text: String?, chrome: String, framed: String,
                    publicMark: String, graphics: VisualTheme.Graphics?, darkPage: Bool) -> String {
     let left = node.position.x - node.width / 2, top = node.position.y - node.height / 2
@@ -957,9 +1015,10 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
     let ink = paper != nil ? (node.paperInk ?? node.textColor) : node.textColor
     let surface = hexColor(node.fill)
     let id = escaped(node.id)
-    var output = chrome + publicMark
+    let bare = StaticRest.contentOnly
+    var output = bare ? "" : chrome + publicMark
     // Fájlnév a doboz felett (a letöltés linkje), mindig (a `showFilename` régi kapcsoló, már nem számít).
-    do {
+    if !bare {
         let name = file.displayName(image: node.isImage)
         let shown = fitted(name, size: 13, available: max(10, width - 8 - 14.3 - 5))
         let total = 14.3 + 5 + measured(shown, size: 13)
@@ -1021,20 +1080,31 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                 if let made {
                     contentWidth = made.width + 1
                     contentHeight = made.height + 1
-                    let sx = clamp(contentWidth + pad.left + pad.right, box.width, scroll.x), sy = clamp(contentHeight + pad.top + pad.bottom, box.height, scrollY)
+                    let fullWidth = contentWidth + pad.left + pad.right, fullHeight = contentHeight + pad.top + pad.bottom
+                    // A böngésző görgetősávjai elveszik a látható terület egy részét (mint az élő jegyzetben).
+                    var area = (width: box.width, height: box.height)
+                    if fullHeight > area.height + 0.5 { area.width -= noteScrollbar }
+                    if fullWidth > area.width + 0.5 {
+                        area.height -= noteScrollbar
+                        if area.width == box.width, fullHeight > area.height + 0.5 { area.width -= noteScrollbar }
+                    }
+                    let sx = clamp(fullWidth, area.width, scroll.x), sy = clamp(fullHeight, area.height, scrollY)
                     shown = (sx, sy)
-                    let view = (x: sx - pad.left, y: sy - pad.top, width: box.width, height: box.height)
-                    total = (contentWidth + pad.left + pad.right, contentHeight + pad.top + pad.bottom)
-                    body = "<g transform=\"translate(\(n(box.x + pad.left - sx)) \(n(box.y + pad.top - sy)))\">" + gridSVG(made, ink: ink, paper: surface, view: view, id: "grid-" + id) + "</g>"
+                    let view = (x: sx - pad.left, y: sy - pad.top, width: area.width, height: area.height)
+                    total = (fullWidth, fullHeight)
+                    let areaClip = "grid-area-" + id
+                    body = "<clipPath id=\"\(areaClip)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(max(0, area.width)))\" height=\"\(n(max(0, area.height)))\"/></clipPath>"
+                        + "<g clip-path=\"url(#\(areaClip))\"><g transform=\"translate(\(n(box.x + pad.left - sx)) \(n(box.y + pad.top - sy)))\">" + gridSVG(made, ink: ink, paper: surface, view: view, id: "grid-" + id) + "</g></g>"
                 } else {
                     body = plainText("A táblázat nem olvasható.", x: box.x + pad.left, y: box.y + pad.top + 14, size: fontSize, color: ink, extra: " fill-opacity=\"0.6\"")
                 }
             case "code":
                 let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : codeLineFactor)
-                let sy = max(0, scroll.y)
-                let mono = monoTextSVG(preview, ext: ext, colored: CodeHighlight.supports(ext), left: 0, top: 0, width: inner.width, size: size,
-                                       lineHeight: step, ink: ink, from: sy - pad.top, to: sy - pad.top + box.height)
-                body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
+                let mono = monoScrolled(preview, ext: ext, colored: CodeHighlight.supports(ext), width: inner.width, size: size, lineHeight: step,
+                                        unit: fontSize * (notebook ? 1 : 0.92) * 1.4, scroll: scroll.y, pad: pad.top, room: box.height, ink: ink,
+                                        family: staticMono, advance: monoAdvance)
+                shown.y = mono.scroll
+                body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - mono.scroll)))\">" + mono.svg + "</g>"
                 total = (box.width, mono.height + pad.top + pad.bottom)
             default:
                 if ext == "md" || ext == "markdown" {
@@ -1047,10 +1117,11 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     total = (box.width, layout.height + pad.top + pad.bottom)
                 } else {
                     let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : 1.4)
-                    let sy = max(0, scroll.y)
-                    let mono = monoTextSVG(preview, ext: ext, colored: false, left: 0, top: 0, width: inner.width, size: size, lineHeight: step, ink: ink,
-                                           from: sy - pad.top, to: sy - pad.top + box.height, family: staticPlainMono, advance: plainMonoAdvance)
-                    body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - sy)))\">" + mono.svg + "</g>"
+                    let mono = monoScrolled(preview, ext: ext, colored: false, width: inner.width, size: size, lineHeight: step,
+                                            unit: fontSize * (notebook ? 1 : 0.92) * 1.4, scroll: scroll.y, pad: pad.top, room: box.height, ink: ink,
+                                            family: staticPlainMono, advance: plainMonoAdvance)
+                    shown.y = mono.scroll
+                    body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - mono.scroll)))\">" + mono.svg + "</g>"
                     total = (box.width, mono.height + pad.top + pad.bottom)
                 }
             }
@@ -1087,7 +1158,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
             + staticIcon("package", x: buttonLeft + 4, y: buttonTop + 17 - 7.48, size: 14.96, color: style.ink)
             + plainText("Letöltés", x: buttonLeft + 4 + 14.96 + 5, y: buttonTop + 17 + 13.6 * 0.35, size: 13.6, color: style.ink) + "</a>"
     }
-    return output + framed + staticBelow(node, top: top + height, includeLink: true)
+    return bare ? output : output + framed + staticBelow(node, top: top + height, includeLink: true)
 }
 
 /// A felület gombjainak színe (app.css .button, :root / sötét mód: --line, --ink, --accent): a szerkesztőben az oldal
@@ -1490,6 +1561,7 @@ package func staticChartBox(_ node: Idea, source: Idea?, sourceText: String?, ch
         content = plainText("Köss be egy táblázatot.", x: node.position.x, y: node.position.y + 4.5, size: 14, color: ink, anchor: "middle", extra: " fill-opacity=\"0.6\"")
     }
     _ = left; _ = top
+    if StaticRest.contentOnly { return content }
     return chrome + content + staticBelow(node, top: node.position.y + node.height / 2, includeLink: false)
 }
 

@@ -237,7 +237,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .laser-overlay[width="0"]:not([data-tool]) { visibility: hidden; }
 .editor-canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; cursor: default; }
 /* Tartalmas doboz nyugalmi képe a szervertől (editor.js restImage): a doboz területét kitöltő kép. */
+/* A kép a teljes doboz rajza (csak a tartalom, Model.boxDrawing): a doboz belső margója nélkül, pontosan a doboz helyén. */
 .node-rest { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
+.node-file:has(> .node-body > .node-rest) { padding: 0; }
 /* A rajzoló (editor.js canvasLayer): a gyökér a látható terület, benne a mozdulat rétege
    (csak eltolás és a mozdulat közbeni nagyítás: a grafikus kártya tolja) és a világkonténer (a rögzített nagyítás). A világ
    minden gyereke egy SVG a tartalma helyén és méretében (a viewBox a munkalap koordinátáit adja), amelyen a tartalma
@@ -1384,6 +1386,11 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    csomópontokban egymásra rajzolódtak, ott erősebben (világosabban / sötétebben) látszottak. */
 .node-csv :is(th, td) { padding: 2px 6px; border: 1px solid color-mix(in srgb, currentColor 25%, var(--tn-paper, #fff)); text-align: left; white-space: nowrap; }
 .node-csv th { font-weight: 650; background: color-mix(in srgb, currentColor 8%, transparent); }
+/* Nagy CSV (csak a látható sorok, editor.js renderVirtualCSV): rögzített oszlopszélesség, a túllógó szöveg levágva, így a
+   sorok egyforma magasak és a kirajzolt sorok cseréjekor az oszlopok nem ugrálnak. */
+.node-csv.virtual { table-layout: fixed; }
+.node-csv.virtual :is(th, td) { overflow: hidden; text-overflow: ellipsis; }
+.node-csv tr.csv-spacer, .node-csv .csv-pad { padding: 0; border: 0; }
 .node-audio [data-audio-time] { flex: none; font-variant-numeric: tabular-nums; }
 .editor-canvas .node-link { cursor: pointer; }
 .editor-canvas .node-link:hover text, .passive-canvas a:hover .node-link text { text-decoration: underline; }
@@ -1398,6 +1405,28 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .text-editor-status.error { color: var(--danger, #b00020); }
 .text-editor-area { flex: 1; min-height: 60vh; width: 100%; box-sizing: border-box; resize: none; white-space: pre; overflow: auto;
   font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size: 4; }
+/* A külön ablakos szerkesztők (`?txt`, `?md`) a lebegő fejléc alatt kezdődnek (különben a sávjukat takarja). */
+.editor-root > :is(.text-editor, .md-window) { padding-top: 52px; }
+/* .md külön ablakban (md-window.js): tartalomjegyzék, (szerkesztőnek) forrás, GitHub-nézet; mindegyik a saját görgetésével. */
+.md-window { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; }
+.md-window-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; }
+.md-window.md-editing .md-window-body { grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) minmax(0, 1fr); }
+.md-toc { overflow: auto; font-size: 13px; border-right: 1px solid var(--line, color-mix(in srgb, currentColor 15%, transparent)); padding-right: 8px; }
+.md-toc ol { list-style: none; margin: 0; padding: 0; }
+.md-toc li { margin: 2px 0; }
+.md-toc a { color: inherit; text-decoration: none; display: block; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-toc a:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.md-toc .md-toc-1 a { font-weight: 600; }
+.md-toc .md-toc-2 { padding-left: 10px; } .md-toc .md-toc-3 { padding-left: 20px; } .md-toc .md-toc-4 { padding-left: 30px; }
+.md-toc .md-toc-5, .md-toc .md-toc-6 { padding-left: 40px; }
+.md-window-source { min-height: 0; width: 100%; box-sizing: border-box; resize: none; white-space: pre; overflow: auto;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size: 4; }
+.md-preview { position: relative; min-height: 0; overflow: auto; padding: 0 16px 40vh; font-size: 15px; line-height: 1.6; }
+@media (max-width: 760px) {
+  .md-window-body, .md-window.md-editing .md-window-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .md-toc { border-right: 0; max-height: 30vh; }
+  .md-window-source { min-height: 50vh; }
+}
 .link-group legend { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 /* Link sora: cél, mappa, megnyitás és törlés egy sorban, egységes eszközgomb-mérettel. */
 .link-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -1743,8 +1772,8 @@ svg text { text-rendering: geometricPrecision; }
 .canvas-aurora > i { position: absolute; width: 74%; aspect-ratio: 1; border-radius: 50%; transform: translate3d(1%, 1%, 0) scale(1.1);
   background: radial-gradient(closest-side, color-mix(in srgb, var(--fx-spot) 36%, transparent), color-mix(in srgb, var(--fx-spot) 12%, transparent) 56%, transparent); }
 .canvas-aurora > i:nth-child(1) { --fx-spot: var(--fx-a); left: -20%; top: -34%; }
-.canvas-aurora > i:nth-child(2) { --fx-spot: var(--fx-b); right: -24%; top: -12%; animation-duration: 34s; animation-direction: alternate-reverse; }
-.canvas-aurora > i:nth-child(3) { --fx-spot: var(--fx-c); left: 14%; bottom: -52%; animation-duration: 41s; }
+.canvas-aurora > i:nth-child(2) { --fx-spot: var(--fx-b); right: -24%; top: -12%; }
+.canvas-aurora > i:nth-child(3) { --fx-spot: var(--fx-c); left: 14%; bottom: -52%; }
 
 /* Doboz: rámutatáskor a csillogás kifényesedik, az árnyék megnő (a doboz „megemelkedik”), a perem megvastagszik. */
 [data-effects="liquid"] .fx-sheen { opacity: .78; transition: opacity .28s ease; }

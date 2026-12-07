@@ -1,7 +1,8 @@
 // Csak olvasható szerkesztő vendégként (belépés nélkül), valódi Chrome-ban (CDP): a szervernek normál (nem teszt)
 // módban kell futnia (`run.sh --port:8888`; tesztmódban minden böngésző admin), a Test projekt vendégnek olvasható.
 // Ellenőrzi: táblázat, CSV és kódfájl görgetése görgővel, előnézetes doboz (laplink) követése dupla kattintással,
-// keresés a lapon (Enter), lézer pointer két vendég között. A lapfájlok módosítási ideje nem változhat.
+// keresés a lapon (Enter); belépés nélkül nincs lézer- és filcgomb (2026-12-07; `laser.button`: false). A lapfájlok módosítási
+// ideje nem változhat.
 // Használat: node Tests/Perf/chrome-guest.mjs
 import {statSync} from "node:fs";
 import {launch, sleep, input, openEditor, isMain} from "./chrome.mjs";

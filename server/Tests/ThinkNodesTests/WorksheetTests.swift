@@ -672,3 +672,24 @@ import VaporTesting
     #expect(text.contains(##""srcAnchor":"#gomb""##) && text.contains(##""webView":"live""##))
     #expect(try JSONDecoder().decode(Worksheet.self, from: encoded) == sheet)
 }
+
+// Élő .web ablak közös állapota (2026-12-07): `webPage` (a .web címéhez képest relatív aloldal) és `webScroll`.
+@Test func liveWebSharedView() throws {
+    let document = Data(#"""
+    {"schemaVersion":3,"revision":1,"title":"t","nodes":[
+      {"id":"ok","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webView":"live","webPage":"al/oldal.html?x=1#r","webScroll":{"x":0,"y":420}},
+      {"id":"abs","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webPage":"/masik/hely","webScroll":{"x":-5,"y":10}},
+      {"id":"out","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webPage":"../kifele.html"},
+      {"id":"ext","type":"preview","pos":{"x":0,"y":0},"w":320,"h":200,"link":{"kind":"web","target":"a.web"},"webPage":"https://pelda.hu/"},
+      {"id":"box","type":"box","pos":{"x":0,"y":0},"w":100,"h":60,"webPage":"a.html","webScroll":{"x":1,"y":2}}],"edges":[]}
+    """#.utf8)
+    let sheet = try JSONDecoder().decode(Worksheet.self, from: document)
+    let node = { (id: String) in sheet.nodes.first { $0.id == id }! }
+    #expect(node("ok").webPage == "al/oldal.html?x=1#r" && node("ok").webScroll == Point(x: 0, y: 420))
+    #expect(node("abs").webPage == nil && node("abs").webScroll == nil)
+    #expect(node("out").webPage == nil && node("ext").webPage == nil)
+    #expect(node("box").webPage == nil && node("box").webScroll == nil)
+    try sheet.validate()
+    let encoded = try JSONEncoder().encode(sheet)
+    #expect(try JSONDecoder().decode(Worksheet.self, from: encoded) == sheet)
+}

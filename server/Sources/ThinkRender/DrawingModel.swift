@@ -344,6 +344,11 @@ package struct Idea: Codable, Equatable, Sendable {
     package var webManual: String?
     /// Kép mód (`webView: "plain"`): a teljes oldal görgethető képének változata (`_kepek/<lap>~<doboz>~teljes.*`).
     package var webPlain: String?
+    /// Élő .web ablak közös állapota (2026-12-07): a megnyitott aloldal a .web címéhez képest (pl. `aloldal.html?x=1`;
+    /// hiányzik = a nyitólap) és a görgetése (a lap CSS-képpontjában). Az ablak elengedésekor és a lap elhagyásakor
+    /// mentődik; betöltéskor mindenkinél ide nyílik (a passzív kép `scroll`-ja más egységben van, ezért külön mező).
+    package var webPage: String?
+    package var webScroll: Point?
     /// Text NAGYBETŰS megjelenítése (doboz szövege, doboz alatti Text, szövegfájl); a tárolt szöveg nem változik.
     package var uppercase: Bool?
     /// Kép és előnézetes doboz kerete: kép alapból ki (true = be), előnézet alapból be (false = ki); színe a doboz színe.
@@ -393,6 +398,12 @@ package struct Idea: Codable, Equatable, Sendable {
     /// `#` nélkül, kisbetűvel (ThinkTrack `TrackText.normalizedTag`); legfeljebb 32, a vásznon nem látszanak.
     package var tags: [String]?
     package var hasFrame: Bool { isImage ? frame == true : type == "preview" && frame != false }
+    /// Az élő .web ablak aloldala (`webPage`): a .web címéhez képest relatív, kifelé nem mutathat.
+    package static func validWebPage(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 2048 && !value.hasPrefix("/") && !value.contains("..") && !value.contains("\\")
+            && !value.contains("://") && !value.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+    }
+
     /// A pillanatkép változata: rövid, betűkből, számokból és kötőjelből álló jel (címbe és fájlnévbe kerül).
     package static func validWebSnapshot(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 40 && value.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 45 }
@@ -400,7 +411,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags, github
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -954,6 +965,10 @@ extension Idea {
         webSnapshot = web && snapshot.map(Self.validWebSnapshot) == true ? snapshot : nil
         let manual = try? fields.decode(String.self, forKey: .webManual)
         webManual = web && manual.map(Self.validWebSnapshot) == true ? manual : nil
+        let page = try? fields.decode(String.self, forKey: .webPage)
+        webPage = web && page.map(Self.validWebPage) == true ? page : nil
+        let webScrolled = try? fields.decode(Point.self, forKey: .webScroll)
+        webScroll = web && webScrolled.map({ $0.isValid && $0.x >= 0 && $0.y >= 0 }) == true ? webScrolled : nil
         uppercase = try? fields.decode(Bool.self, forKey: .uppercase)
         frame = try? fields.decode(Bool.self, forKey: .frame)
         frameWidth = try? fields.decode(Double.self, forKey: .frameWidth)

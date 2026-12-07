@@ -601,3 +601,30 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     #expect(TrackText.plainText(source) == "Cím A B 1 2 kész nyitott elem félkövér és kód idézet linkkel és kép HTML let a = 1 Lábjegyzet, a 2. pont és a - b *védett*")
     #expect(TrackText.plainText("") == "")
 }
+
+// MARK: - Hivatkozások átírása átnevezéskor (2026-12-07)
+
+@Test func trackRenamesSheetLinks() throws {
+    // Lap: csak a pontos útvonal; a doboz és a pont része marad, mondatvégi írásjel kívül marad; kódban nem.
+    #expect(TrackText.renamingLink("lásd @/mappa/lap#doboz-1, @/mappa/lap. és @/mappa/lap@10,-5,2", from: "mappa/lap", to: "mappa/uj")
+            == "lásd @/mappa/uj#doboz-1, @/mappa/uj. és @/mappa/uj@10,-5,2")
+    #expect(TrackText.renamingLink("@/mappa/lapka @/mappa/lap/x a@/mappa/lap `@/mappa/lap`", from: "mappa/lap", to: "mappa/uj")
+            == "@/mappa/lapka @/mappa/uj/x a@/mappa/lap `@/mappa/lap`")
+    // Mappa: a mappa (főlapja) és a benne lévők; ékezetes név kódolva.
+    #expect(TrackText.renamingLink("@/mappa @/mappa/al/lap#d @/mappak", from: "mappa", to: "új mappa")
+            == "@/%C3%BAj%20mappa @/%C3%BAj%20mappa/al/lap#d @/mappak")
+    #expect(TrackText.renamingLink("@/a%20b/lap", from: "a b", to: "c") == "@/c/lap")
+
+    let store = TrackStore(flushDelay: 0), project = try temporaryProject()
+    let first = try create(store, project, "Egy", text: "@/mappa/lap#x")
+    let second = try create(store, project, "Kettő", text: "nincs hivatkozás")
+    _ = try store.perform(project, TrackRequest(action: "comment", id: second.id, comment: "lásd @/mappa/lap"), rights: writer("bela"), members: members)
+    let before = try store.snapshot(project, rights: writer("anna")).rev
+    #expect(try store.renameLinks(project, from: "mappa/lap", to: "mappa/uj"))
+    #expect(try store.ticket(project, id: first.id, rights: writer("anna")).text == "@/mappa/uj#x")
+    #expect(try store.ticket(project, id: second.id, rights: writer("anna")).comments.last?.text == "lásd @/mappa/uj")
+    // A nyitott naplók a változott ticketeket kapják (új revízió); olvasatlanná nem teszi őket.
+    let delta = try store.snapshot(project, rights: writer("anna"), since: before)
+    #expect(Set(delta.tickets.map(\.id)) == [first.id, second.id] && !delta.unseen.contains(first.id))
+    #expect(try !store.renameLinks(project, from: "mappa/lap", to: "mappa/uj"))
+}

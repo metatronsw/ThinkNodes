@@ -887,3 +887,49 @@ egy másik szál menetébe írtak. Most szálanként él (a szál szótárában)
 | Oldaltérkép élő frissítése folyamatos szerkesztésnél (`chrome-sitemap-throttle.mjs`, 150 s, 81 mentés) | lekérés 11,1–11,2 s-onként, a végén egy a csend után 3,2 s-mal – a ritkítás működik; a főoldal 2026-12-06 óta ugyanígy ritkít |
 | Késleltetett hálózat (`chrome-latency.mjs`, helyi proxy, két Chrome) | 0 ms: közök mediánja 17 / p95 33 ms, legnagyobb ugrás 4 px; 80 ± 40 ms: 17 / 51 ms, 16 px; 200 ± 150 ms: 17 / 150 ms, 45 px; visszaugrás egyikben sincs |
 | „Nincs lapon” jelölés (`linkedFiles`, egységteszt `linkedFilesLargeProject`, 400 lap, debug build) | 337 → 158 ms ismételt hívásnál. Ok (mintavétel): az `URL.appendingPathComponent` jelző nélkül minden hívásnál lekérdezi, mappa-e (`getattrlist`), és az `attributesOfItem` a kiterjesztett attribútumokat is olvassa (`listxattr` / `getxattr`). Javítás: `isDirectory:` az útvonalépítésben, `lstat` a fájlidőhöz, a létezés a menetben megjegyezve. Minden oldalt érint (főoldal, oldaltérkép); release-ben `server-pages.py`-jal újramérendő |
+
+## Záró mérés – 2026-12-07 (jóváhagyott tervek után: CSV, csoporthúzás, nyugalmi kép, szerver-gyorsítótár, export)
+
+**Feltételek:**
+- Release szerver, tesztmódban (`thinknodes-test`), helyi `projects` mappa.
+- Chrome: CDP, egy böngésző egyszerre.
+- Safari: WebDriver (`perf.py zaro`).
+- **A Safari-ablak nem kapott fókuszt** (egy nyitva maradt macOS-felugró ablak miatt). A kattintásos lépések (kijelölés, doboz, konténer és csoport húzása) ezért nem futottak le hitelesen. Csak az üresjárat, a pásztázás és a nagyítás eredménye érvényes; a többi a fókusz rendezése után ismétlendő.
+
+**Export (`curl /export/svg/…`, első / ismételt kérés; darab-gyorsítótár):**
+
+| Lap | Első | Ismételt |
+|---|---|---|
+| `test/perf/doboz-1000` | 0,59 s | 0,17–0,18 s |
+| `test/perf/doboz-300` | 0,19 s | 0,055 s |
+| `test/media` | 0,17 s | 0,12 s |
+
+A szerver oldalai (release, `server-pages.py`): főoldal 878 → 110 ms, nagy oldaltérkép 617 → 150 ms (`server/docs/szerver-gyorsitotar-plan.md`).
+
+**Chrome:**
+
+| Eset | fps | Lenyomás | Elengedés | Megjegyzés |
+|---|---|---|---|---|
+| Konténer húzása (`test/kontener/alap`, a tartalmával) | 53,5 | 30 ms | 128 ms | p95 17,7 ms, max 117 ms |
+| 120 dobozos csoport ugyanott | 52,6 | 49 ms | 72 ms | p95 33,5 ms |
+| Doboz (`doboz-300`) | 59,6 | 28 ms | 32 ms | |
+| Csoport (`doboz-300`, 4 doboz) | 58,5 | 30 ms | 33 ms | |
+| Vonalvég áthúzása | 56,8 | 32 ms | 69 ms | visszavonva rendben |
+| Új vonal | 55,5 | 35 ms | 117 ms | korábban 592 ms; a visszavonás után a vonal megmarad (`restored false`, BUGS) |
+
+- Korábban a konténer egyszeri akadása drága témában ~0,27 s (indulás) és ~0,4 s (elengedés) volt.
+- **Nagy CSV** (`test/csv-nagy`, 1000 × 60):
+  - 2007 DOM-elem a korábbi ~61 ezer helyett;
+  - görgetés 58,9 fps, a legrosszabb képkocka 83 ms;
+  - a görgetett helyzetben 129 sor van kirajzolva.
+
+**Safari (érvényes részek):**
+
+| Lap | Üresjárat | Lassú / gyors pásztázás | Lassú nagyítás | Gyors nagyítás |
+|---|---|---|---|---|
+| `test/perf/doboz-300` | 59,9 fps | 60 fps | 51,6 fps (max 73 ms) | – |
+| `test/csv-nagy` | 60 | 60 / 59,9 | 56,3 (max 61 ms) | 60 |
+| `test/tablazat` (nyugalmi kép) | 60 | 60 / 60 | 57,8 (max 43 ms) | 59 |
+
+- A Safari lassú nagyítása a `p300`-on 2026-12-06-án 41 fps volt, 120–130 ms-os képkockákkal.
+- Most 51,6 fps, 73 ms-os csúcs (más lap: `test/perf/doboz-300`, a `p300` utódja).

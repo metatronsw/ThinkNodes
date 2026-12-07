@@ -43,3 +43,40 @@ Ismételt kérésnél (változatlan adatmappa) a főoldal és a nagy oldaltérk�
 
 - **Elavult adat jogváltozás után:** a jogkör a kulcs része legyen. A projekt jogainak változása (`onProjectAccess`) a projekt teljes gyorsítótárát dobja.
 - **Memória:** 1000+ lapnál az index kicsi (laponként néhány fájlnév); a HTML-darabok mérete korlátozandó.
+
+## Eredmény (2026-12-07)
+
+Megvalósítva (`ProjectMemo`, Model.swift): kérések közötti gyorsítótár. Változásszám helyett a mappák módosítási ideje az érvényesség:
+- egy mappa ideje minden benne létrehozott, átnevezett, lomtárba tett vagy atomi írással (lap, beállítás, bélyegkép: ideiglenes fájl + átnevezés) cserélt bejegyzésnél változik;
+- mellette a mappák `.settings.json`-ja (a helyben írt beállítás miatt) és 30 s-os lejárat (kézi, nem atomi írás).
+- Az ellenőrzés mappánként egy `lstat` (a ~180 író hívási hely egyenkénti bekötése nem kell).
+
+Gyorsítótárban:
+- **projektenként** (a projekt minden mappája a kulcs része): lapszám (`childSheetCount`, felhasználónként), utolsó szerkesztés, „nincs lapon” (`linkedFiles`), a mappafa (`folderTree`, felhasználónként), az áthelyezés célmappái;
+- **mappánként:** a bélyegkép időbélyege;
+- **a gyökérhez kötve:** a főoldal projektlistája és a lap nélküli projektek;
+- **a projektmappához kötve:** a projektkép dátuma.
+
+Mellette:
+- a menetben a mappák szabálylánca mappánként egyszer készül;
+- az útvonal-összefűzés mappajelzéssel megy (jelzés nélkül `getattrlist` hívás minden lépésnél);
+- az oldaltérkép fájlsorainál az áthelyezés `<option>`-listája mappánként egyszer készül, a dátumformázó szálanként egyszer.
+
+`server-pages.py --runs 7`, release, `make-structure.py` (61 projekt, 1161 lap), medián:
+
+| Oldal | Előtte | Utána |
+|---|---|---|
+| Főoldal | 878 ms | 110 ms |
+| Kis oldaltérkép | 62 ms | 28 ms |
+| Nagy oldaltérkép | 617 ms | 150 ms |
+| Almappa oldaltérképe | 146 ms | 22 ms |
+| Fájlok oldala | 361 ms | 14 ms |
+
+Változás után az első kérés a régi idő (a gyorsítótár újraépül).
+
+Nem készült el (ráér):
+- **5. lépés:** HTML-darabok gyorsítótára.
+- **6. lépés:** a fa lapozása.
+- **A nagy oldaltérkép HTML-je ma is 1,1 MB:** fájlonként egy teljes áthelyező űrlap.
+
+Teszt: `projectMemoFollowsChanges`.

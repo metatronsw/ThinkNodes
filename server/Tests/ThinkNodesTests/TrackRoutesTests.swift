@@ -105,3 +105,32 @@ import ThinkTrack
         #expect(counts == ["unseen": 1, "direct": 1])
     }
 }
+
+// Lap és mappa átnevezése / áthelyezése: a Log `@/…` hivatkozásai az új útvonalat kapják (döntés: 2026-12-07).
+@Test func trackLinksFollowRenamedSheets() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-track-rename-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("titkos-jelszo")
+    try store.setUser(name: "admin", role: .admin, passwordHash: hash)
+    try store.setUser(name: "owner", role: .editor, passwordHash: hash)
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let project = try WorksheetPath(["main"])
+    _ = try store.open(project, user: owner)
+    _ = try store.open(WorksheetPath(folder: ["main"], sheet: "lap", main: false), user: owner, createOnly: true)
+    _ = try store.open(try WorksheetPath(["main", "al"]), user: owner)
+    let live = TrackLive(store: store)
+    let access = try store.trackAccess("main", user: owner)
+    let ticket = try live.track.perform(access.project, TrackRequest(action: "create", title: "Hivatkozások",
+        text: "@/lap#doboz-1 @/al @/al/belso @/lapka", kind: .note), rights: access.rights, members: access.members).ticket!
+    let text = { try live.track.ticket(access.project, id: ticket.id, rights: access.rights).text }
+
+    _ = try #require(try store.manage(try store.sheetPath(["main", "lap"]), operation: DocumentAction(scope: "sheet", action: "rename", value: "Új lap"),
+                                      user: owner, unlocks: []))
+    #expect(try text() == "@/uj_lap#doboz-1 @/al @/al/belso @/lapka")
+    _ = try store.renameSubfolder(project, named: "al", to: "Másik", user: owner, unlocks: [])
+    #expect(try text() == "@/uj_lap#doboz-1 @/masik @/masik/belso @/lapka")
+    _ = try store.manage(try store.sheetPath(["main", "uj_lap"]), operation: DocumentAction(scope: "sheet", action: "move", value: "main/masik"),
+                         user: owner, unlocks: [])
+    #expect(try text() == "@/masik/uj_lap#doboz-1 @/masik @/masik/belso @/lapka")
+}

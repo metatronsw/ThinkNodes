@@ -30,3 +30,23 @@ Az aurora drága, mert a foltok nagyok (a vászon 74%-a), elmosottak, és fölö
 1. Mérés a `bench-idle.js` változataival (már megvannak: `aurora_torol`, `aurora_all`, `csak_smil`), plusz egy új `aurora_steps` (1.) és `aurora_kicsi` (2.). Rövid mérések előre jelzett idővel; mérés előtt szólni.
 2. A legjobb arányú (látvány / költség) változat beépítése a témába (`app.css`, a téma beállításai).
 3. Safariban is mérni (`perf.py` üresjárat), és szemmel összevetni a régivel (a felhasználó dönt a látványról).
+
+## Eredmény (2026-12-07)
+
+A terv feltevése elavult: az aurora 2026-11-26 óta áll (nincs animációja), a 41% a régi, úszó aurorás mérésből jött.
+Rövid, tájékozódó Chrome-mérés a `test/liquidglass/LiquidGlass` lapon (a mérőlap másolata), 6 mp / változat:
+
+| Változat | CPU (folyamatfa) |
+|---|---|
+| `alap` | 20–31% (a futások közti szórás nagy; az első futás a bemelegedés miatt magasabb) |
+| `aurora_torol` | 19–24% |
+| `aurora_lapos` / `aurora_egy` (az álló foltok réteg nélkül / egy rétegen) | 20–21% |
+| `backdrop` (üvegpanelek elmosás nélkül) | 19% |
+| `smil_szunet` | 18–23% |
+| `css_szunet` | 2% |
+| `mind_szunet` | 1–7% |
+
+- Az aurora ára 0–3 pont, az üvegpaneleké ~1 pont: mindkettő a mérési szórásban van.
+- A maradék a lapra tett doboz- és vonalanimációké (CSS `steps()`-szel, ~10 fps): ezt a lap tartalma kéri, nem a téma.
+- A cél (≤ 25%) teljesül; a témán nem kellett változtatni (az aurora CSS-éből csak a hatástalan `animation-*` maradványok kerültek ki).
+- Ha az aurora újra mozogna (látványkérdés, a felhasználó dönt): lépcsős (`steps()`, ~10 fps) időzítéssel kellene mérni.

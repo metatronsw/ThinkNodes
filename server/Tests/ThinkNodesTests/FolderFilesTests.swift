@@ -713,6 +713,38 @@ import VaporTesting
     #expect(try store.childSheetCount(project, user: admin) == 3)
 }
 
+/// A kérések közötti gyorsítótár (ProjectMemo) a tárolón át menő változást a következő hívásban mutatja: új lap,
+/// almappa, elrejtett lap (beállítás), mentés (utolsó szerkesztés), fájldoboz (nincs lapon).
+@Test func projectMemoFollowsChanges() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-memo-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let admin = User(name: "admin", role: .admin, passwordHash: "")
+    let project = try WorksheetPath(["proj"])
+    _ = try store.open(project, user: admin)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+    #expect(try store.childSheetCount(project, user: admin) == 0)
+    _ = try store.open(WorksheetPath(folder: ["proj"], sheet: "egy", main: false), user: admin, createOnly: true)
+    #expect(try store.childSheetCount(project, user: admin) == 1)
+    #expect(try store.childSheetCount(project, user: nil) == 1)
+    _ = try store.open(try WorksheetPath(["proj", "al"]), user: admin)
+    _ = try store.open(WorksheetPath(folder: ["proj", "al"], sheet: "ketto", main: false), user: admin, createOnly: true)
+    #expect(try store.childSheetCount(project, user: admin) == 3)
+    _ = try store.manage(try store.sheetPath(["proj", "egy"]), operation: DocumentAction(scope: "sheet", action: "hide", value: nil), user: admin, unlocks: [])
+    #expect(try store.childSheetCount(project, user: nil) == 2)
+    // Mentés: az utolsó szerkesztés ideje és a lapon használt fájlok.
+    let before = try #require(store.lastEdited(project: "proj"))
+    #expect(!store.linkedFiles(project: "proj").contains("proj/al/jegyzet.txt"))
+    Thread.sleep(forTimeInterval: 0.02)
+    try Data("szöveg".utf8).write(to: root.appendingPathComponent("proj/al/jegyzet.txt"))
+    let path = try store.sheetPath(["proj", "al", "ketto"])
+    var sheet = try store.open(path, user: admin)
+    sheet.nodes.append(try JSONDecoder().decode(Idea.self, from: Data(#"{"id":"f1","type":"document","file":{"asset":"jegyzet.txt","filename":"jegyzet.txt"},"pos":{"x":0,"y":0},"w":200,"h":100,"text":""}"#.utf8)))
+    _ = try store.update(path, worksheet: sheet, user: admin)
+    #expect(try #require(store.lastEdited(project: "proj")) > before)
+    #expect(store.linkedFiles(project: "proj").contains("proj/al/jegyzet.txt"))
+}
+
 // A „nincs lapon” jelölés (`linkedFiles`) nagy projekten: 20 almappa × 20 lap, laponként 3 fájldoboz. Az eredmény a fájl
 // mappája és neve; az ismételt hívás ideje kiírva (PERF.md: 2026-12-06, debug build 337 → 158 ms).
 @Test func linkedFilesLargeProject() throws {

@@ -1,4 +1,4 @@
-import {displayShape, polygonVertices} from "./geometry.js?v=43";
+import {displayShape, polygonVertices} from "./geometry.js?v=44";
 
 // Positions stay in worksheet coordinates when a node changes parent.
 export function ancestors(node, byID) {
@@ -42,6 +42,14 @@ function area(points) {
 export function overlapFraction(node, container) {
   if (Math.abs(node.position.x - container.position.x) * 2 >= node.width + container.width ||
       Math.abs(node.position.y - container.position.y) * 2 >= node.height + container.height) return 0;
+  // Gyors út (2026-12-07): téglalap vagy lekerekített konténer, és a doboz befoglaló téglalapja a sarkok lekerekítésén
+  // belül van – teljesen benne áll, a sokszögek vágása nem kell (csoport húzásakor dobozonként, képkockánként futott).
+  const shape = displayShape(container.shape);
+  if (shape !== "ellipse" && !polygonVertices(container.shape, container.width / 2, container.height / 2)) {
+    const inset = shape === "rounded" ? Math.min(12, container.width / 2, container.height / 2) : 0;
+    if (Math.abs(node.position.x - container.position.x) + node.width / 2 <= container.width / 2 - inset &&
+        Math.abs(node.position.y - container.position.y) + node.height / 2 <= container.height / 2 - inset) return 1;
+  }
   let polygon = outline(node);
   const total = area(polygon);
   const clip = outline(container);

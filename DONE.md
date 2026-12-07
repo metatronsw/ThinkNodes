@@ -1,3 +1,17 @@
+- 2026-12-07 · Struktúra-konténer: a dobozméret a rajzolás tördelése szerint (nincs kilógó szöveg, nincs fölösleges sor); a 4096-os határ fölött tömörebb elrendezés, majd a legnagyobb belső konténerek automatikus összecsukása (a kézzel kibontott nyitva marad); a forrás változását csak a változtató kliens szinkronizálja.
+- 2026-12-07 · A letöltött SVG, az előnézet és a nyugalmi kép dobozonkénti gyorsítótárból áll össze (bájtra azonos kimenet; ismételt export kb. kétszer gyorsabb).
+- 2026-12-07 · A .md fájl külön ablakban is megnyitható (`?md=`): GitHub-nézet tartalomjegyzékkel, megosztható címmel olvasóknak is; szerkesztőnek mellette a forrás élő előnézettel; 1000 sor fölött a szerkesztő ajánlja.
+- 2026-12-07 · Javítva: a 100 KB-nál nagyobb .md doboz kijelölve „Payload Too Large” hibát mutatott; a külön ablakos szerkesztők (`?txt`, `?md`) sávját nem takarja a fejléc.
+- 2026-12-07 · Háttéranimáció egyik témában sincs (a Liquid Glass aurorája álló), a felhasználó döntése.
+- 2026-12-07 · Belépés nélküli vendégnek nincs lézer- és filcgombja (Chrome-ban géppel ellenőrizve).
+- 2026-12-07 · Gyors főoldal és oldaltérkép: kérések közötti gyorsítótár a mappák módosítási ideje szerint (release: 878 → 110 ms, nagy oldaltérkép 617 → 150 ms).
+- 2026-12-07 · Tartalmas dobozok nyugalomban a szerver képével (alapértelmezés): a kép csak a tartalmat rajzolja, a behúzás, a görgetősáv helye és a görgetés egyezik az élő nézettel.
+- 2026-12-07 · Nagy CSV: az olvasó nézet csak a látható sorokat rajzolja ki.
+- 2026-12-07 · Csoport és konténer húzása: a mozgó dobozok együtt mozognak, a mozdulat alatt nem számolódnak és nem rajzolódnak újra.
+- 2026-12-07 · Élő .web ablak: a megnyitott aloldal és görgetés a projektben mentődik, mindenki ugyanazt az állapotot nyitja meg.
+- 2026-12-07 · Lap vagy mappa átnevezésekor / áthelyezésekor a Log `@/…` hivatkozásai is az új címet kapják.
+- 2026-12-07 · Lomtárba tett fájl visszaállításakor (lomtárból vagy visszavonással) a többi lap érintett dobozai is visszaállnak.
+- 2026-12-07 · Liquid Glass üresjárata átnézve: az aurora nem animált, a téma ára a mérési szórásban van; a maradék a lapra tett animációké.
 - 2026-12-07 · A Safari-mérőszkriptekhez `tap()` segéd (`Tests/Perf/perf.py`): az alsó vezérlősáv gombjai is valódi kattintással érhetők el (a `move` y = 880-nál vág); átnézve, az alsó sávba csak a `safari-draw.py` kattintott.
 - 2026-12-06 · Kivezetve: a „saját lézer akadása Safariban” mérési hiba volt (a `safari-draw.py` kattintása a vászonra esett, egy doboz húzását mérte); javított szkripttel a saját lézer 60 fps, akadás nélkül.
 - 2026-12-06 · Javítva: a szerkesztőbe húzott 12 MiB fölötti kép és hang doboza nem mentődött (a szerver érvénytelennek találta a mappára hivatkozás nélküli fájlnevet); a doboz most a lap mappájára hivatkozik, és foglalt névnél a fájl sorszámot kap („név 2.png”), mint a kisebb médiánál. Chrome-ban ráhúzással ellenőrizve (`chrome-big-drop.mjs`, `test/nagy-fajl`).

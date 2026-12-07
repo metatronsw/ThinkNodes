@@ -8,6 +8,13 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Teljes újrarajzolás elengedéskor és visszavonáskor (2026-12-06)
 - Doboz húzásának elengedése után mind az 1000 doboz és 1167 vonal újrarajzolódik, visszavonáskor (`replay` → `replayChanges`: `structuredClone` a teljes lapra, `board.value = next`) kétszer is (2002 doboz, 2260 vonal). `test/perf/doboz-1000`, Chrome-profil (próbafutás, nem hiteles mérés): elengedés kb. 800 ms, visszavonás kb. 950 ms főszál-munka, ennek 30–50%-a a Vue összevetése. A PERF.md 7. szabályát sérti: a változatlan dobozok és vonalak objektumai maradjanak ugyanazok. Mérés: `node Tests/Perf/chrome-vue.mjs`.
 
+### Nyugalmi kép, .md ablak, export (2026-12-07)
+- Safari záró mérés kattintásos része (kijelölés, doboz-, konténer- és csoporthúzás, `perf.py`) nem futott le hitelesen: a Safari-ablak nem kapott fókuszt (nyitott macOS-felugró ablak). Ismétlés: `perf.py zaro --sheet test/perf/doboz-300 --only select,move:box,rectangle,move:batch` és `--sheet test/kontener/alap --only move:container`.
+- Nyugalmi képpel (`contentRest: "img"`, alap) a kijelöletlen doboz görgetősávjára nyomva a doboz kijelölődik, de ugyanabban a mozdulatban a sáv nem húzható (a kép helyén akkor jön létre az élő tartalom).
+- Új vonal (Ctrl + húzás) visszavonása után a vonal megmarad (`chrome-drag.mjs` `drag.wire.restored false`, 2026-12-07 is); az elengedés 592 ms-ról 117 ms-ra csökkent.
++ Safariban és mobilon szemmel: a .md külön ablaka (`?md=`, tartalomjegyzék, forrás és előnézet összehangolt görgetése), és belépés nélküli olvasóként a megosztott cím.
++ A letöltött SVG és az előnézet 2026-12-07 óta dobozonkénti gyorsítótárból áll össze (bájtra azonos, tesztelve): élesben megnézni, hogy a szerver memóriája (legfeljebb 64 MB) rendben van-e.
+
 ### Döntések megvalósítása – kézi ellenőrzés (2026-12-06)
 + Fiókomban a saját Google-fiók összekötése / leválasztása valódi Google-fiókkal.
 + Filcrajz tárolása: két gépen a később belépő is lássa a korábbi rajzot.
@@ -63,19 +70,18 @@ Jelölés – minden tétel ezzel kezdődik:
 + Előadás-szinkron két böngészővel: a követő ablaka követi-e a vezető aloldalát és görgetését (géppel csak a keretek ellenőrzése és a híd üzenetei vannak tesztelve).
 
 ### Csak olvasható szerkesztő (2026-12-01)
-- Vendégként csak Chrome-ban, géppel ellenőrizve (`picsa`; 2026-12-06 `chrome-guest.mjs`, belépés nélkül, normál módú szerveren): kijelölés, húzás, dupla kattintás, Delete, jobb klikk, a „Csak olvasható” jelzés, az Előadás gomb hiánya, szöveg-, kód-, táblázat- és CSV-doboz görgetése, laplink követése dupla kattintással, keresés; a lapfájlok nem változtak, konzolhiba nem volt. Nincs kipróbálva: előadás követése vendégként (bejelentkezett előadó kell).
-* Belépés nélküli vendég lézere és filce csak nála látszik: a szerver a név nélküli résztvevő rajzát nem küldi tovább (`Collaboration.swift`, `sender.name != nil`), a gombot mégis megkapja, jelzés nélkül (2026-12-06, `chrome-guest.mjs`: 14 elküldött, 0 megérkezett üzenet). Döntés: továbbítsa a szerver (vendégszínnel), vagy a gomb maradjon el / jelezze, hogy csak helyben rajzol?
+- Vendégként csak Chrome-ban, géppel ellenőrizve (`picsa`; 2026-12-06 `chrome-guest.mjs`, belépés nélkül, normál módú szerveren): kijelölés, húzás, dupla kattintás, Delete, jobb klikk, a „Csak olvasható” jelzés, az Előadás gomb hiánya, szöveg-, kód-, táblázat- és CSV-doboz görgetése, laplink követése dupla kattintással, keresés; a lapfájlok nem változtak, konzolhiba nem volt. 2026-12-07: belépés nélkül nincs lézer- és filcgomb (géppel ellenőrizve). Nincs kipróbálva: előadás követése vendégként (bejelentkezett előadó kell).
 + Safariban, érintőképernyőn és valódi vendégként (másik böngészőben, belépés nélkül) szemmel nézendő a csak olvasható szerkesztő.
 
 ### Design és felhasználók (2026-11-30)
-- A lapra nem tett fájl jelölése (oldaltérkép) a projekt minden lapját beolvassa (a gyorsítótárból): a 400 lapos projekt oldaltérképén az idő ~25%-a (970 ms-ból ~250 ms, release, 2026-12-06; PERF.md). 2026-12-06: az útvonalépítés fájlrendszer-hívásai javítva (debug 337 → 158 ms, `linkedFilesLargeProject`); release-ben újramérendő. Tartós index: `server/docs/szerver-gyorsitotar-plan.md`. A más projektből (abszolút linkkel) használt fájl „nincs lapon” jelet kap; a szöveges laplinkek (`@/…`, URL-ek a dobozok szövegében) nem számítanak használatnak.
+- A lapra nem tett fájl jelölése (oldaltérkép): 2026-12-07 óta kérések közötti gyorsítótárban (`ProjectMemo`), a nagy oldaltérkép 617 → 150 ms, a főoldal 878 → 110 ms (release). A más projektből (abszolút linkkel) használt fájl „nincs lapon” jelet kap; a szöveges laplinkek (`@/…`, URL-ek a dobozok szövegében) nem számítanak használatnak.
 + A Log szűrőgombjainak és a fontos ticketek halványsárga hátterének kinézete Chrome-ban világos és sötét módban ellenőrizve; Safariban szemmel nézendő.
 
 ### Fejléc és Fiókom (2026-11-30)
 + Safariban és valódi mobilon szemmel nézendő: a fejléc új sorrendje, a felhasználó-gomb jelvénye, a Fiókom profil-kártyája és felugró ablakai.
 
 ### Oldaltérkép, 1. lépés (2026-11-30, `sitemap` ág)
-- A névátállítás a dobozok laplinkjeit frissíti, a Log bejegyzéseinek munkalap-hivatkozásait (`@/lap/allap`) és a mappák fájljainak nevét nem (a régi címek átirányítása miatt a Log hivatkozásai működnek, amíg nincs ütköző új név). A régi címek átirányítása csak akkor lép életbe, ha a régi cím nem létezik – macOS-en (kis- és nagybetűt nem megkülönböztető fájlrendszer) a csak kisbetűsre változott név régi címe átirányítás nélkül is megnyílik, Linuxon átirányít.
+- A névátállítás a dobozok laplinkjeit és (2026-12-07 óta) a Log `@/…` hivatkozásait frissíti, a mappák fájljainak nevét nem. A régi címek átirányítása csak akkor lép életbe, ha a régi cím nem létezik – macOS-en (kis- és nagybetűt nem megkülönböztető fájlrendszer) a csak kisbetűsre változott név régi címe átirányítás nélkül is megnyílik, Linuxon átirányít.
 + A közösségi előnézet valódi Facebook / LinkedIn / X megosztással nincs kipróbálva (helyben nem érhetők el a lapok); élesítés után a Facebook „Sharing Debugger”-ével nézendő meg. A kép címe a kérés `Host` fejlécéből és a TLS / `X-Forwarded-Proto` alapján készül: fordított proxy mögött a proxynak ezeket tovább kell adnia.
 + Safariban szemmel nézendő: az oldaltérkép elrendezése (2026-12-03 óta nagy vászon nélkül, csak bélyegképek) és a fa összecsukása.
 - A „projekt elhagyása” a szobák kiürülésén múlik: bezárt ablaknál a kapcsolat türelmi ideje és a 45 mp-es takarítás után (a következő jelenlét-kéréskor) számít elhagyottnak, ezért az azonnali bélyegkép ilyenkor késhet; ha senki más nincs a szerveren, a 30 mp-es időzítés hozza.
@@ -86,13 +92,12 @@ Jelölés – minden tétel ezzel kezdődik:
 + Safariban szemmel nézendő: a lézer, a többiek egérmutatója és a kijelölő téglalap (canvas) helye pásztázás és nagyítás közben (a név / avatar címke, a szaggatott keret), a táblázat cellaszerkesztése nagyított vásznon, a konténer hosszú húzása. Ha a mutatókkal baj van: `tnPerf.overlay = "svg"`.
 + Hiteles mérés az egyetlen rajzolóval nincs Safariban (csak tájékoztató próbák és működési ellenőrzés); Chrome-ban a 2026-12-01-i rövid mérés (PERF.md). Mérés előtt szólni kell.
 - Még újrarétegez: vonal kijelölése (az áttetsző sáv és a maszk megjelenése), más felhasználó jelölése és a keret nélküli / kép / csomópont saját kijelölése (SVG-szűrő), animált doboz (`node-motion`) kijelölése, szerkesztés és átméretezés kezdete (nagyobb ráhagyás). Nincs mérve, melyik mennyit számít.
-- A `LiquidGlass` lap üresjárata a 25%-os elvárás fölött van: 2026-12-06-án 41% (Chrome 158; aurora nélkül 21%, minden animáció szünetel: 1%) – a fele az aurora-háttér rajzolása, a többi a téma animációi. Terv: `server/docs/liquidglass-uresjarat-plan.md`.
-- A HTML-tartalom (táblázat, fájl, hang, YouTube) még `foreignObject`-ben van a doboz SVG-jében; a Safari-kerülőutak ezért megmaradtak. Terv: `server/docs/foreignobject-kivaltasa-plan.md`.
+- A `LiquidGlass` lap üresjárata: 2026-12-07-i rövid, tájékozódó Chrome-mérésen 20–31% (a cél ≤ 25%; a szórás nagy). Az aurora álló (háttéranimáció egyik témában sincs, a felhasználó döntése). A maradék a lapra tett doboz- és vonalanimációké. Hiteles mérés a záró méréssel (`server/docs/liquidglass-uresjarat-plan.md`).
+- A HTML-tartalom (táblázat, fájl, hang, YouTube) a kijelölt dobozon még `foreignObject`-ben van; nyugalomban 2026-12-07 óta a szerver képe látszik (1–2. lépés). Hátra a 3–5. lépés (külön réteg, a Safari-kerülőutak kivétele): `server/docs/foreignobject-kivaltasa-plan.md`.
 
 ### Rajzolási terv, 3–4. fázis – nyugalmi képek, export (2026-11-29, `render-v2` ág)
 - Nyugalmi képnél a doboz mentett görgetési helyzete és a kijelöléskori váltás (kép → élő HTML) villanása nincs ellenőrizve; a „Tartalom a dobozhoz” táblázat mindig élő.
 - Nyugalmi kép ↔ élő HTML (chrome-visual, `TN_A={"contentRest":"html"}`, `test/tablazat`, 2026-12-06): 2,4% eltérő képpont. A görgethető táblázat (`Költségvetés.tntable`), a CSV (`időjárás.csv`) és a grafikonok nyugalmi képe kb. 12 px-es belső margóval, belső kerettel és kisebbre véve jelenik meg; a nem görgethető (`Negyedévek`) és a „Tartalom a dobozhoz” táblázat egyezik. Képek: chrome-visual `TN_SHOTS`.
-- Az export és az előnézet még nem a darab-gyorsítótárból áll össze (a letöltött SVG 2026-12-06 óta fele akkora: `p300` 9,5 MB, `p1000` 19,5 MB). Terv: `server/docs/export-darabokbol-plan.md`.
 
 ### Fájl- és munkalapkezelés, files ág – elemzés (2026-11-29)
 
@@ -114,8 +119,9 @@ Használati logika, érthetőség:
 ### Önálló SVG natív rajza (2026-11-28)
 + Safariban, Firefoxban, Inkscape-ben nincs megnézve (Chrome-ban és librsvg-vel dobozonként összevetve).
 
-### Struktúra-konténer (2026-11-27)
-+ Safariban nincs kipróbálva: összecsukás, Swift-forrás, elrendezés, átméretezés, kétirányú szerkesztés.
+### Struktúra-konténer (2026-11-27, 2026-12-07)
++ Safariban nincs kipróbálva: összecsukás, Swift-forrás, elrendezés, átméretezés, kétirányú szerkesztés; 2026-12-07 óta az automatikus összecsukás a 4096-os határ fölött és a tördelés szerinti dobozméret is.
+- Ha a forrásfájlt a lapon kívül írják át (fájlböngésző, másik lap), a konténer csak a lap következő megnyitásakor vagy helyi szerkesztéskor frissül (2026-12-07 óta csak a változtató kliens szinkronizál).
 
 ### Telepítő szkriptek (2026-11-27)
 + Linuxon (root, runuser, systemd-csere) a szétválasztott `update.sh` / `build.sh` / `daemon.sh` nincs kipróbálva (macOS-en igen).
@@ -171,7 +177,7 @@ Használati logika, érthetőség:
 ### Táblázat- és CSV-szerkesztés (2026-11-24 – 2026-11-26)
 + Skálázott táblázatban valódi egérrel: kattintás, húzásos kijelölés, oszlopszélesség húzása, sor / oszlop kijelölése, nagyított vásznon is (Safari).
 + CSV illesztve (táblázatnézettel) Safariban: kattintás, dupla kattintásos szerkesztés skálázva; a CSV cellaszerkesztése, a „méretre igazítás” gomb, a 800%-os nagyítás, a zoom-kijelző helye Safariban.
-- 1000 × 60-as CSV (`test/csv-nagy`, Chrome, szerkesztő, 2026-12-06): minden cella a DOM-ban van (61 ezer elem), a betöltés 1,7–1,9 s (ebből 0,9–1,4 s hosszú főszál-feladat), a megjelenítő folyamat ~950 MB, görgetés 57 fps egy 100 ms-os akadással. Terv: csak a látható sorok kirajzolása (`server/docs/csv-lathato-sorok-plan.md`). Safariban az üresjárat, pásztázás és nagyítás 59–60 fps; a CSV saját görgetése Safariban nincs mérve.
+- 1000 × 60-as CSV (`test/csv-nagy`): 2026-12-07 óta az olvasó nézet csak a látható sorokat rajzolja (`csv-scroll.js`); a hiteles Chrome- és Safari-mérés (betöltés, memória, görgetés) a záró méréssel. Terv: `server/docs/csv-lathato-sorok-plan.md`.
 
 ### Egységes gombok, vonalak, Liquid Glass (2026-11-25, 2026-11-26)
 + Szemmel nézendő: a rámutatás kiemelése érintőképernyőn, a fejléc gombjai mindegyik témában, a megtekintő eszköztára, a kép rámutatása Liquid Glass témán, a csevegőablak világos Liquid Glass módban, a felugró Megjelenés panel kis ablakban.
@@ -193,7 +199,7 @@ Használati logika, érthetőség:
 + Safariban, a többi témában és palettán szemmel nézendő.
 
 ### Teljesítmény: nagyítás, éles kirajzolás (2026-11-24)
-- Safariban a nagyítás lassú (`p300`, `perf.py`, 2026-12-06): lassú nagyítás 41 fps, gyors 30 fps, 120–130 ms-os képkockákkal (a pásztázás 60 fps). Lehetséges ok: 100% fölött a nyugalmi réteg megszűnik (`restLayer`); a nagy CSV-s lapon a nagyítás 60 fps.
+- Safariban a nagyítás lassú (`p300`, `perf.py`, 2026-12-06): lassú nagyítás 41 fps, gyors 30 fps, 120–130 ms-os képkockákkal (a pásztázás 60 fps). Lehetséges ok: 100% fölött a nyugalmi réteg megszűnik (`restLayer`); a nagy CSV-s lapon a nagyítás 60 fps. 2026-12-07 (`test/perf/doboz-300`): lassú nagyítás 51,6 fps, 73 ms-os csúcs.
 + 100% fölött a táblázat / CSV / szövegfájl élessége Safariban szemmel.
 
 ### Szűkített d3-csomag, külön ablakos szerkesztő (2026-11-25)

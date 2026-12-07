@@ -3,7 +3,7 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
   unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable, objectKeys} from "../../Public/structure-boxes.js";
-import {nameLayout} from "../../Public/geometry.js?v=39";
+import {nameLayout, labelLayout} from "../../Public/geometry.js?v=44";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "adat.json", fontSize: 16};
 
@@ -411,6 +411,48 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
   const nodes = [{id: "o", type: "box", list: false, text: ""}, {id: "o1", type: "box", parent: "o", name: "", text: "1"},
     {id: "o2", type: "box", parent: "o", text: "2"}];
   assert.deepEqual(boxesValue(nodes, "o"), {"mező 1": 1, "mező 2": 2});
+}
+
+// A doboz mérete a rajzolás tördelése szerint: a szöveg minden sora kifér (nincs csonkítás), és nincs fölösleges sor
+// (egy sorral kisebb dobozon már kilógna). Hosszú, szóköz nélküli és többsoros értékek, rombusz is.
+{
+  const long = "nagyon hosszú szöveg, amely a háromszáz egységnyi dobozszélességet bőven meghaladja és több sorba tördelődik";
+  const value = {rövid: "a", hosszú: long, darab: "x".repeat(140), sorok: "első sor\nmásodik, valamivel hosszabb sor\n\nnegyedik",
+    szám: 123456789, kicsi: "ii", széles: "WWWWWWWWWWWWWWWWWW"};
+  const {nodes} = generate(value);
+  const blocksOf = node => unescapeMarkdown(node.text).split("\n").map(line => ({kind: "paragraph", runs: [{text: line}]}));
+  for (const node of nodes.slice(1).filter(node => node.text)) {
+    const layout = labelLayout(node, blocksOf(node));
+    assert.equal(layout.overflow, false, `kilóg: ${node.name} (${node.width}×${node.height})`);
+    const steps = layout.lines.reduce((sum, line) => sum + line.step, 0);
+    assert.ok(node.height === 40 || node.height * .94 - 12 - steps < (node.fontSize ?? 14) * 1.25 + 7, `fölösleges hely: ${node.name} (${node.height}, ${steps})`);
+  }
+  // Rövid szöveg egy sorban marad (nem tördelődik a szélessége miatt).
+  for (const name of ["rövid", "szám", "kicsi", "széles"]) assert.equal(labelLayout(byName(nodes, name), blocksOf(byName(nodes, name))).lines.length, 1, name);
+}
+
+// A 4096-os korlát: a túl nagy tartalom tömörebb térközzel, majd a legnagyobb belső konténerek automatikus
+// összecsukásával fér el; az összecsukott konténer a gyerekei számát mutatja. A kézzel kibontott (`collapsed: false`)
+// konténert nem csukja össze újra.
+{
+  const text = "hosszabb érték, amely több sorba tördelődik a dobozban, hogy a konténer gyorsan nagyra nőjön ".repeat(3);
+  const value = Array.from({length: 50}, (_, i) => Object.fromEntries(Array.from({length: 10}, (_, k) => ["mező" + k, text + i])));
+  const {result, nodes} = generate(value);
+  assert.ok(result.patch.width <= 4096 && result.patch.height <= 4096, `méret: ${result.patch.width}×${result.patch.height}`);
+  const collapsed = nodes.filter(node => node.collapsed === true);
+  assert.ok(collapsed.length > 0 && collapsed.length < 50, `összecsukva: ${collapsed.length}`);
+  assert.ok(collapsed.every(node => node.text === "▸ 10 mező"), collapsed[0]?.text);
+  // Ami nyitva maradt, elfér: a konténer tartalma a konténeren belül.
+  const root = nodes[0], inside = node => Math.abs(node.position.x - root.position.x) + node.width / 2 <= root.width / 2 + .5
+    && Math.abs(node.position.y - root.position.y) + node.height / 2 <= root.height / 2 + .5;
+  const hidden = new Set(collapsed.map(node => node.id));
+  assert.ok(nodes.slice(1).filter(node => !hidden.has(node.parent)).every(inside), "kilógó doboz");
+  // Kézzel kibontva: újrageneráláskor nyitva marad.
+  const opened = nodes.map(node => node.id === collapsed[0].id ? {...node, collapsed: false} : node);
+  const again = generate(value, opened).nodes;
+  assert.equal(again.find(node => node.id === collapsed[0].id).collapsed, false);
+  // Kis struktúra: nincs összecsukás.
+  assert.ok(generate({a: 1, b: {c: 2}}).nodes.every(node => !node.collapsed));
 }
 
 passed("structure-boxes: rendben");
