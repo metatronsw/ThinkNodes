@@ -126,7 +126,11 @@ A `"*"` bejegyzés tartalékként marad. Az új típus (pl. videó) addig azt ka
 3. A `tools` jegyzék kiegészítése az új azonosítókkal.
 4. Próba: a gestures.mjs gyors-eszközös része típusonként megnézi, hogy minden gomb megjelenik-e. A régi panelgombok egyike sem tűnhet el.
 
-## Megbeszélendő
+## Döntés (2026-12-07)
+
+A javaslat úgy, ahogy le van írva, elfogadva: a kép 2. és 3. sora külön marad, a szövegfájlnál a szín és a háttér a 2. sorban, a `table-csv` az utolsó sorban marad, a csomópontnál nincs címkehely-választó.
+
+## Megbeszélendő (lezárva)
 
 - A kép 2. és 3. sora: külön sor, vagy egy közös?
 - Kell-e a szövegfájlnál a háttérszín (`fill`) és a szövegszín az első két sorban, vagy elég lenyíló csoportban?

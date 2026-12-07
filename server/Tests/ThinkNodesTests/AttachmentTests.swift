@@ -387,7 +387,19 @@ import VaporTesting
         #expect(html.contains("<h1 id=\"md-1\">Cím</h1>") && html.contains("<h2 id=\"md-2\">Második &amp; harmadik</h2>"))
         #expect(html.contains("<a href=\"#md-1\">Cím</a>") && html.contains("<a href=\"#md-2\">Második &amp; harmadik</a>") && !html.contains("md-3"))
         #expect(try await get(browser, "/jegyzet/?md=txt", headers: ["Cookie": session.cookie]).status == .notFound)
-        #expect(try await get(browser, "/jegyzet/?md=doboz", headers: ["Cookie": session.cookie]).status == .notFound)
+        // Sima doboz szövege (2026-12-07): a forrás az oldalba ágyazva, mentés a `/api/box-text`-tel, ütközés a kiinduló szövegen.
+        let box = try await get(browser, "/jegyzet/?md=doboz", headers: ["Cookie": session.cookie])
+        #expect(box.status == .ok && box.body.string.contains("data-box=\"true\"") && box.body.string.contains(">nem fájl</textarea>"))
+        struct Change: Content { let id: String; let text: String; let base: String }
+        let saved = try await browser.sendRequest(.PUT, "/api/box-text/jegyzet", headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf,
+            "Content-Type": "application/json"]) { try $0.content.encode(Change(id: "doboz", text: "# Új", base: "nem fájl")) }
+        #expect(saved.status == .noContent)
+        #expect(try store.load(project, user: admin).nodes.first { $0.id == "doboz" }?.text == "# Új")
+        let stale = try await browser.sendRequest(.PUT, "/api/box-text/jegyzet", headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf,
+            "Content-Type": "application/json"]) { try $0.content.encode(Change(id: "doboz", text: "régi", base: "nem fájl")) }
+        #expect(stale.status == .conflict)
+        #expect(try await browser.sendRequest(.PUT, "/api/box-text/jegyzet", headers: ["Cookie": session.cookie, "X-CSRF-Token": session.csrf,
+            "Content-Type": "application/json"]) { try $0.content.encode(Change(id: "md", text: "x", base: "")) }.status == .notFound)
         // Belépés nélkül (nyilvános projekt): csak olvasható nézet, forrás és mentés nélkül.
         let reader = try await get(browser, "/jegyzet/?md=md")
         #expect(reader.status == .ok && reader.body.string.contains("data-editable=\"false\"") && reader.body.string.contains("<h1 id=\"md-1\">Cím</h1>"))
@@ -398,5 +410,38 @@ import VaporTesting
         struct Page: Decodable { let html: String; let toc: [MarkdownHeading] }
         let decoded = try preview.content.decode(Page.self)
         #expect(decoded.toc.map(\.id) == ["md-1", "md-2"] && decoded.toc.map(\.level) == [1, 3] && decoded.html.contains("<h3 id=\"md-2\">B</h3>"))
+    }
+}
+
+/// Közös szövegfájl mentése (külön ablak, szerkesztő): a fájlt használó másik lap dobozának változatszáma is nő, így az
+/// ott nyitott szerkesztő újratölti, és a struktúra-konténere újragenerálódik (2026-12-07).
+@Test func savingSharedTextFileTouchesOtherSheets() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-touch-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let password = UUID().uuidString
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    let project = try WorksheetPath(["kozos"]), child = try WorksheetPath(["kozos", "al"])
+    var parent = try store.open(project, user: admin)
+    var sub = try store.open(child, user: admin)
+    let asset = try store.storeAttachment(Data("{\"a\": 1}".utf8), named: "adat.json", at: project, user: admin, unlocks: [])
+    parent.nodes = [Idea(id: "forras", type: "text", file: CanvasFile(asset: asset, filename: "adat.json"), position: Point(x: 0, y: 0), width: 340, height: 240)]
+    parent = try store.update(project, worksheet: parent, user: admin)
+    sub.nodes = [Idea(id: "masolat", type: "text", file: CanvasFile(asset: asset, source: "", filename: "adat.json"), position: Point(x: 0, y: 0), width: 340, height: 240)]
+    sub = try store.update(child, worksheet: sub, user: admin)
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "admin", password: password, path: project.url)
+        let saved = try await browser.sendRequest(.PUT, "/api/text-file/kozos?id=forras&rev=0", headers: ["Cookie": session.cookie,
+            "X-CSRF-Token": session.csrf, "Content-Type": "text/plain; charset=utf-8"]) { $0.body = ByteBuffer(string: "{\"a\": 2}") }
+        #expect(saved.status == .ok)
+        #expect(try store.load(child, user: admin).nodes.first?.file?.rev == 1)
+        // A szerkesztő mentése (`from`: a saját lapja): a saját lapot nem, a másikat lépteti.
+        let put = try await browser.sendRequest(.PUT, "/api/attachment/kozos?name=\(asset)&from=kozos", headers: ["Cookie": session.cookie,
+            "X-CSRF-Token": session.csrf, "Content-Type": "text/plain; charset=utf-8"]) { $0.body = ByteBuffer(string: "{\"a\": 3}") }
+        #expect(put.status == .noContent)
+        #expect(try store.load(child, user: admin).nodes.first?.file?.rev == 2)
+        #expect(try store.load(project, user: admin).nodes.first?.file?.rev == 1)
     }
 }

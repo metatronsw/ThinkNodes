@@ -10,7 +10,7 @@ struct MarkdownLanguage: CodeLanguage {
 
     /// Kódblokk nyelve az információs szó szerint (kisbetűsen).
     private static let fenceLanguages: [String: any CodeLanguage] = [
-        "json": JSONLanguage(), "css": CSSLanguage(), "js": JavaScriptLanguage(), "javascript": JavaScriptLanguage(), "mjs": JavaScriptLanguage(),
+        "json": JSONLanguage(), "css": CSSLanguage(), "js": JavaScriptLanguage(), "javascript": JavaScriptLanguage(), "mjs": JavaScriptLanguage(), "jsx": JavaScriptLanguage.jsx,
         "swift": SwiftLanguage(), "html": HTMLLanguage(), "xml": HTMLLanguage.xml, "svg": HTMLLanguage.xml,
     ]
 

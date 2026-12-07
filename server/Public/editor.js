@@ -23,7 +23,7 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=3";
+import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
 import {displayShape, useWorksheetGeometry, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=44";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=21";
@@ -37,8 +37,8 @@ import {askNewTable, askReimport, createEmptyTable, createTableFromTSV, exportUR
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
 import {attachScrollbars, detachScrollbars} from "./scrollbar-drag.js?v=2";
-import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=3";
-import {sourceEditor} from "./source-editor.js?v=2";
+import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=4";
+import {sourceEditor} from "./source-editor.js?v=4";
 import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
 import {updateWeb} from "./web-update.js";
 
@@ -1532,12 +1532,33 @@ createApp({
     function applyScroll(node, element, mounted = false) {
       const x = node.scroll?.x ?? 0, y = node.scroll?.y ?? 0, key = x + ":" + y;
       if (element.__scrollKey === key) return;
-      if (!mounted && held.value === node.id) { element.__scrollKey = key; return; }
+      if (!mounted && held.value === node.id) { if (!element.__scrollPending) element.__scrollKey = key; return; }
       if (element.querySelector("[data-table-editor]")) return;
-      const top = readerY(element, y);
-      element.scrollLeft = x;
-      element.scrollTop = top;
-      if (Math.abs(element.scrollLeft - x) <= 1 && Math.abs(element.scrollTop - top) <= 1) element.__scrollKey = key;
+      const place = () => {
+        const top = readerY(element, y);
+        element.scrollLeft = x;
+        element.scrollTop = top;
+        if (Math.abs(element.scrollLeft - x) <= 1 && Math.abs(element.scrollTop - top) <= 1) {
+          element.__scrollKey = key;
+          // A helyén áll: a fölötte tartott nyugalmi kép a következő képkockában eltűnhet.
+          if (restHandover.has(node.id)) requestAnimationFrame(() => endHandover(node.id));
+        }
+      };
+      place();
+      // Csatoláskor (a nyugalmi kép helyére kijelöléskor felépülő élő tartalom) a tartalom még nincs elrendezve: a
+      // görgetés 0-ra vágódna, és a saját (fogott) doboz későbbi frissítései szándékosan nem görgetnek – a mentett hely
+      // elveszne, a doboz a kép után a tetejére ugrana. Néhány képkockán át újra, amíg el nem éri (2026-12-07).
+      if (mounted && element.__scrollKey !== key) {
+        let tries = 0;
+        element.__scrollPending = true;
+        const retry = () => {
+          if (!element.isConnected || element.__scrollKey === key) { element.__scrollPending = false; return; }
+          place();
+          if (element.__scrollKey !== key && ++tries < 60) requestAnimationFrame(retry);
+          else { element.__scrollPending = false; endHandover(node.id); }
+        };
+        requestAnimationFrame(retry);
+      }
     }
     // Szövegkörbefuttatás: a konténer szövege kikerüli a közvetlen gyermekdobozait; alapból be van kapcsolva, a
     // konténeren kikapcsolható (`textFlow: false`). Konténerenként a
@@ -4106,6 +4127,10 @@ createApp({
         beginDrag(event,"clone",{nodeID: node.id});
         return;
       }
+      // Nyugalmi képet mutató doboz görgetősávja: a kép helyén csak a kijelölés után jön létre az élő tartalom, ezért a
+      // sáv húzását itt kezeljük, ugyanabban a mozdulatban (restBarDrag).
+      const restAxis = !event.ctrlKey && !event.shiftKey && event.button === 0 && restShown.has(node.id) ? restBarAxis(event, node) : null;
+      if (restAxis) { restBarDrag(event, node, restAxis); return; }
       const controlClick = event.ctrlKey && !event.altKey && (event.button === 0 || event.button === 2);
       if ((event.button !== 0 && !controlClick) || reconnect.value) return;
       event.preventDefault();
@@ -4124,6 +4149,61 @@ createApp({
       capturePointer((cabling ? canvas.value : event.currentTarget), event.pointerId);
       if (!cabling && !occupied(node.id)) claimGesture(node);
       else if (!cabling) gesture.value.locked = true;
+    }
+
+    // Nyugalmi kép görgetősávja (2026-12-07): a doboz jobb, illetve alsó belső 16 px-es sávja, a fájldoboz 10 px-es
+    // margóján belül (app.css .node-file), mint az élő tartalomnál (onScrollbar). A kép nem mondja meg, van-e mit
+    // görgetni: ezt a kijelölés után létrejövő élő tartalom dönti el.
+    const restInset = 10, restBand = 16;
+    function restBarAxis(event, node) {
+      if (!isTextFile(node) && !isGridType(node.type)) return null;
+      const point = world(event), x = point.x - node.position.x, y = point.y - node.position.y;
+      const right = node.width / 2 - restInset, bottom = node.height / 2 - restInset;
+      if (x >= right - restBand && x <= right && Math.abs(y) <= bottom) return "y";
+      if (y >= bottom - restBand && y <= bottom && Math.abs(x) <= right) return "x";
+      return null;
+    }
+    // A doboz kijelölődik (selectOnBar); amint az élő tartalom megvan, a mutató helye a sávon adja a görgetés helyét
+    // (a sín hossza a doboz belső mérete). Ha nincs mit görgetni, a lenyomás csak kijelölt.
+    function restBarDrag(event, node, axis) {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.value = null;
+      const vertical = axis === "y", pointer = event.pointerId;
+      selectOnBar(node, null);
+      const scroller = () => {
+        const group = canvas.value?.querySelector(`[data-node="${CSS.escape(node.id)}"]`);
+        if (!group || group.querySelector(".node-rest")) return null;
+        let best = null, room = 0;
+        for (const el of group.querySelectorAll("*")) {
+          const extra = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+          if (extra > room + 4) { best = el; room = extra; }
+        }
+        return best;
+      };
+      const place = e => {
+        const current = nodeMap.value.get(node.id) ?? node, el = scroller();
+        if (!el) return;
+        const point = world(e);
+        const start = vertical ? current.position.y - current.height / 2 + restInset : current.position.x - current.width / 2 + restInset;
+        const length = (vertical ? current.height : current.width) - 2 * restInset;
+        const fraction = Math.min(1, Math.max(0, ((vertical ? point.y : point.x) - start) / Math.max(1, length)));
+        if (vertical) el.scrollTop = fraction * (el.scrollHeight - el.clientHeight);
+        else el.scrollLeft = fraction * (el.scrollWidth - el.clientWidth);
+      };
+      const move = e => { if (e.pointerId !== pointer) return; e.preventDefault(); place(e); };
+      const end = e => {
+        if (e.pointerId !== pointer) return;
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", end, true);
+        removeEventListener("pointercancel", end, true);
+      };
+      addEventListener("pointermove", move, true);
+      addEventListener("pointerup", end, true);
+      addEventListener("pointercancel", end, true);
+      // A lenyomás helye is számít: a kijelölés után (élő tartalom) egyszer odagörget.
+      const at = {clientX: event.clientX, clientY: event.clientY, pointerId: pointer};
+      requestAnimationFrame(() => requestAnimationFrame(() => place(at)));
     }
 
     // A doboz megfogásakor a foglalás a szervertől jön (selectNode: egy hálózati körút, előtte a függő mentés). Amíg a
@@ -5113,6 +5193,7 @@ createApp({
         try {
           await commit();
           recordChanges();
+          touchFileUsers(node.file ?? previous);
         } catch (error) {
           const current = nodeMap.value.get(node.id);
           if (current?.file?.filename === filename) current.file = {...current.file, filename: previous.filename};
@@ -5630,7 +5711,7 @@ createApp({
       const key = fileTextKey(current);
       const latest = fileTexts.value.get(key);
       if (latest == null) return;
-      await checked(await fetch(attachmentURL(fileSheet(path, current.file), current.file.asset), {method: "PUT",
+      await checked(await fetch(attachmentURL(fileSheet(path, current.file), current.file.asset) + "&from=" + encodeURIComponent(path), {method: "PUT",
         headers: {"X-CSRF-Token": csrf, "Content-Type": "text/plain; charset=utf-8"}, body: latest}));
       // Ha a mentés alatt tovább gépeltek, a következő mentés zárja le; addig a szöveg mentetlennek számít.
       if (fileTexts.value.get(key) === latest && !pendingFileSaves.has(id)) unsavedTexts.delete(key);
@@ -6329,14 +6410,16 @@ createApp({
     function openFileWindow(node, kind) {
       transfer(async () => {
         if (dirty.value && !readOnly) await save();
-        window.open(pageAddress + (pageAddress.includes("?") ? "&" : "?") + kind + "=" + encodeURIComponent(node.id), "_blank", "noopener");
+        // Ugyanebben a lapon (2026-12-07): új lapon a „Vissza a lapra” egy második szerkesztő-klienst nyitott ugyanazzal a
+        // felhasználóval, és az első lap kijelölése (másik kliensé) zárolta a dobozt.
+        location.assign(pageAddress + (pageAddress.includes("?") ? "&" : "?") + kind + "=" + encodeURIComponent(node.id));
       });
     }
     function markdownWindowButton(node, text) {
       const lines = text ? text.split("\n").length : 0;
       return h("div", {class: "stack"}, [
-        lines > markdownWindowLines ? h("p", {class: "muted"}, "Hosszú fájl (" + lines.toLocaleString("hu-HU") + " sor): kényelmesebb külön ablakban, tartalomjegyzékkel.") : null,
-        button("Megnyitás külön ablakban", () => openFileWindow(node, "md"),
+        lines > markdownWindowLines ? h("p", {class: "muted"}, "Hosszú fájl (" + lines.toLocaleString("hu-HU") + " sor): kényelmesebb teljes oldalon, tartalomjegyzékkel.") : null,
+        button("Megnyitás teljes oldalon", () => openFileWindow(node, "md"),
           {symbol: "file", title: "GitHub-nézet tartalomjegyzékkel" + (readOnly || isCommonFile(node.file) ? "" : ", mellette a forrás szerkesztése") + "; a cím megosztható"}),
       ]);
     }
@@ -6713,8 +6796,8 @@ createApp({
       modified();
     }
     function fitContentButton(node) {
-      return h("button", {type: "button", class: "button option-icon", ...controlName("Doboz igazítása a tartalom tényleges méretéhez"),
-        disabled: !online.value || !!occupied(node.id), onClick: () => transfer(() => fitBoxToContent(node))}, [icon("fit-content")]);
+      return tool("fit-content", h("button", {type: "button", class: "button option-icon", ...controlName("Doboz igazítása a tartalom tényleges méretéhez"),
+        disabled: !online.value || !!occupied(node.id), onClick: () => transfer(() => fitBoxToContent(node))}, [icon("fit-content")]));
     }
 
     // Grafikon létrehozása táblázatból: új grafikon a táblázat mellett, adatvonallal bekötve.
@@ -6789,7 +6872,15 @@ createApp({
             updateItem(target, key, value);
           },
           onBlur: () => { if (inline) { editingObject.value = null; forcedInline.value = null; } },
-          onKeydown: e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing && !e.shiftKey) { e.preventDefault(); e.target.blur(); } }})
+          onKeydown: e => {
+            e.stopPropagation();
+            if (e.key === "Enter" && !e.isComposing && !e.shiftKey) { e.preventDefault(); e.target.blur(); return; }
+            // Változatlan mezőben a Ctrl/Cmd+Z (Shift-tel: újra) a lapé: új vonal után a felirat mezője kap fókuszt, és a
+            // visszavonás eddig a mezőben maradt, a vonal megmaradt (2026-12-07).
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z" && e.target.value === (item[key] || "")) {
+              e.preventDefault(); e.target.blur(); replay(e.shiftKey);
+            }
+          }})
       ]);
     }
     // A link célja a szerkesztőben: külső / belső cím a worksheetLink szerint, .web mappa prezentációként.
@@ -7218,7 +7309,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=9"),
+        import("./structure-boxes.js?v=10"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -7330,7 +7421,7 @@ createApp({
       if (!container?.structure || !module || !online.value) return false;
       const source = structureSource(container);
       if (!source || textEdit.value === source.id) return false;
-      const format = module.structureFormat(source.file.filename ?? source.file.asset);
+      const format = module.structureFormat(source.file.filename ?? source.file.asset, container.structure.kind);
       const text = format ? chartText(source) : null;
       if (text == null) return false;
       const digest = module.textDigest(text, format);
@@ -7362,7 +7453,7 @@ createApp({
       if (!container?.structure || !module || !online.value || structureStatus.value.get(id)?.truncated) return;
       const source = structureSource(container);
       if (!source || textEdit.value === source.id || isCommonFile(source.file)) return;
-      const format = module.structureFormat(source.file.filename ?? source.file.asset);
+      const format = module.structureFormat(source.file.filename ?? source.file.asset, container.structure.kind);
       const current = format && module.writable(format) ? chartText(source) : null;
       if (current == null) return;
       let text;
@@ -7379,7 +7470,7 @@ createApp({
       container.structure = {...container.structure, digest: module.textDigest(text, format), boxes};
       const rev = latestRev(source.file) + 1;
       fileTexts.value = new Map(fileTexts.value).set(fileTextKey(source, rev), text);
-      await checked(await fetch(attachmentURL(fileSheet(path, source.file), source.file.asset), {method: "PUT",
+      await checked(await fetch(attachmentURL(fileSheet(path, source.file), source.file.asset) + "&from=" + encodeURIComponent(path), {method: "PUT",
         headers: {"X-CSRF-Token": csrf, "Content-Type": "text/plain; charset=utf-8"}, body: text}));
       dropHighlights(fileTextKey(source, rev));
       const fresh = nodeMap.value.get(source.id);
@@ -7437,23 +7528,46 @@ createApp({
         return !text || !remoteStructureTexts.has(text);
       });
       if (local) scheduleStructureSync();
+      // Távolról jött forrásváltozat, amelyet nem a lap egy szerkesztője mentett (fájlböngésző, külön ablak, másik lap:
+      // a szerver csak a fájl változatszámát léptette): ha rövid várakozás után a konténer még a régi forrásé, a lap
+      // jelenlévő szerkesztői közül egy – a legkisebb azonosítójú – generál újra (structureLeader), nem mindenki.
+      else if (now.slice(3).some(part => !before.includes(part))) {
+        clearTimeout(structureRemoteTimer);
+        structureRemoteTimer = setTimeout(() => { if (structureLeader()) scheduleStructureSync(); }, 1500);
+      }
     });
+    let structureRemoteTimer = null;
+    function structureLeader() {
+      const editors = peers.value.filter(peer => peer.mine || (peer.editing && !peer.viewing));
+      const me = peers.value.find(peer => peer.mine);
+      if (!me) return true;
+      return editors.every(peer => peer === me || peer.id > me.id);
+    }
     // Struktúra-konténer létrehozása forrásfájlból: új konténer a fájl mellett, adatvonallal bekötve. A végső méretet
     // előre kiszámolja, és a fájltól jobbra lefelé haladva az első olyan helyre teszi, ahol nem takar más dobozt.
-    async function addStructureBox(source) {
+    // JSON Schema (schema-boxes.js): `*.schema.json`, vagy `$schema` kulcs a gyökérben – a menü séma-konténert is kínál.
+    function isSchemaFile(node) {
+      const name = node?.file?.filename ?? node?.file?.asset ?? "";
+      if (!/\.json$/i.test(name)) return false;
+      if (/\.schema\.json$/i.test(name)) return true;
+      const head = String(chartText(node) ?? "").slice(0, 4000);
+      return /^\s*\{/.test(head) && /"\$schema"\s*:/.test(head);
+    }
+    // `kind`: "schema" – a .json séma-nézete (csak olvasás, docs/json-schema-plan.md 1. lépés).
+    async function addStructureBox(source, kind = null) {
       if (!board.value || !online.value) return;
       finishField();
       await loadStructureModule();
       const module = structureModule.value, sheet = board.value;
       if (!sheet || !online.value || !module) return;
       let width = 240, height = 120;
-      const text = chartText(source), format = module.structureFormat(source.file.filename ?? source.file.asset);
+      const text = chartText(source), format = module.structureFormat(source.file.filename ?? source.file.asset, kind);
       const draft = {id: "elozetes", type: "box", position: {x: 0, y: 0}, width, height, text: "", fontSize: 16};
       if (text != null && format) {
         try { ({width, height} = module.generateBoxes(text, draft, {format, typeColors: structureTypeColors, monospace: isMonospaceFont(fontFamily(1))}).patch); } catch {}
       }
       const node = {...makeNode(freeSpot(source, width, height), "box"), width, height, name: nodeName(source), fill: 0,
-        alignment: "left", verticalAlignment: "top", structure: {}};
+        alignment: "left", verticalAlignment: "top", structure: kind ? {kind} : {}};
       sheet.nodes.push(node);
       sheet.edges.push({id: id(), source: source.id, target: {node: node.id}, type: "straight", appearance: "plain"});
       modified();
@@ -7524,6 +7638,16 @@ createApp({
       transfer(async () => { await loadStructureModule(); if (!regenerateStructure(container.id, true)) modified(); });
     }
     // Leválasztás: a konténer és a dobozai megmaradnak, a forrással többé nem szinkronizál.
+    // A konténer nézete (`kind`: "schema" vagy nincs): a dobozok a választott nézet szerint újraépülnek.
+    function setStructureKind(node, kind) {
+      const target = board.value?.nodes.find(item => item.id === node.id);
+      if (!target?.structure || occupied(target.id)) return;
+      const next = {...target.structure, digest: undefined, boxes: undefined};
+      if (kind) next.kind = kind; else delete next.kind;
+      target.structure = next;
+      regenerateStructure(target.id, true);
+      modified();
+    }
     function detachStructure(container) {
       if (!board.value || !online.value || !container.structure) return;
       delete container.structure;
@@ -7593,9 +7717,20 @@ createApp({
       const id = gesture.value?.type === "move" ? gesture.value.nodeID ?? null : null;
       return id && restShown.has(id) ? id : null;
     });
+    // Átadás (2026-12-07): a képről élőre váltó doboz élő tartalma az első képkockákban még nincs elrendezve és a mentett
+    // görgetési helyére állítva (applyScroll) – addig a kép marad fölötte (`restHandover`), így nem villan a tartalom
+    // teteje. Nem reaktív (a rajzolás közben bővül); a vége a `handoverTick` léptetésével rajzol újra.
+    const restHandover = new Set(), handoverTick = ref(0);
+    function endHandover(id) {
+      if (restHandover.delete(id)) handoverTick.value++;
+    }
     function restingBox(node) {
       const rest = restingNow(node);
-      if (rest) restShown.add(node.id); else restShown.delete(node.id);
+      if (rest) restShown.add(node.id);
+      else if (restShown.delete(node.id) && node.scroll && (node.scroll.x || node.scroll.y)) {
+        restHandover.add(node.id);
+        setTimeout(() => endHandover(node.id), 1200);
+      }
       return rest;
     }
     function restingNow(node) {
@@ -7630,12 +7765,17 @@ createApp({
       } else if (root === "text" && !fittedTable(node) && restingBox(node)) {
         content = restImage(node);
       } else if (root === "text") {
-        content = h("div", {class: "node-note", style: {fontSize: (node.fontSize ?? 13) + "px"},
+        handoverTick.value;
+        // Ugyanaz a képelem (`key: "rest"`) marad: a Vue áthelyezi, nem kell újra betölteni és dekódolni.
+        const handover = restHandover.has(node.id) ? h("img", {key: "rest", class: "node-rest-handover", alt: "", draggable: false,
+          src: restImage(node).props.src}) : null;
+        content = h("div", {key: "note", class: "node-note", style: {fontSize: (node.fontSize ?? 13) + "px"},
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
           onTnSbPress: e => selectOnBar(node, e.currentTarget),
           onScroll: e => { trackScroll(node, e.currentTarget); shareScroll(node, e.currentTarget); csvScrolled(node, e.currentTarget); },
           onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); trackScroll(node, el); measureNote(node, el); }, onVnodeUpdated: ({el}) => { attachScrollbars(el); applyScroll(node, el); measureNote(node, el); }, onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)},
           [renderFileText(node)]);
+        if (handover) content = [content, handover];
       } else {
         const ext = (file.filename ?? file.asset).split(".").pop().toUpperCase();
         content = h("div", {class: "node-document"}, [
@@ -7669,7 +7809,7 @@ createApp({
           h("div", {class: ["node-file", "node-" + root, paperKind(node) && "paper-" + paperKind(node), tableOutside && "table-editing"], style: {height: node.height + "px",
             color: paperKind(node) ? paperInk(node) : paint(node.textColor, 1), "--tn-paper": paperKind(node) ? paperColor(node, paperKind(node)) : surfaceColor(node),
             "--paper-rule": graphics.value.paper?.rule}},
-            [h("div", {class: "node-body"}, [content])]),
+            [h("div", {class: "node-body"}, Array.isArray(content) ? content : [content])]),
           below ? h("div", {class: "node-below"}, [marker, comment]) : null,
         ]),
       ]), fittedTable(node) ? renderTableFit(node) : null];
@@ -7810,15 +7950,29 @@ createApp({
           item.webPublic = next || undefined;
         }
         modified();
+        touchFileUsers(node.file);
       });
+    }
+    // A fájl neve / publikus joga változott: a fájlt használó többi lap nyitott szerkesztői azonnal frissüljenek
+    // (Server.swift /api/file-touch). Hiba esetén a többi lap a következő betöltéskor látja – nem jelzünk.
+    function touchFileUsers(file) {
+      if (!file || isCommonFile(file)) return;
+      fetch("/api/file-touch/" + fileSheet(path, file) + "?name=" + encodeURIComponent(file.asset) + "&from=" + encodeURIComponent(path),
+        {method: "POST", headers: {"X-CSRF-Token": csrf}}).catch(() => {});
     }
 
     const previewRatios = new Map();
     // A lejátszott YouTube-videó dobozának azonosítója: egyszerre csak egy videó szól (egy új indítása a régit leállítja,
     // a hangdobozokat szünetelteti).
     const playingVideo = ref(null);
-    function playVideo(id) {
+    // Safari (WebKit): a máshonnan indított lejátszó némítva indul (`videoMuted`), különben a böngésző nem indítja el
+    // (felhasználói mozdulat nélkül hangos videó nem indulhat). A „Hang” gomb kapcsolja be.
+    const webkitBrowser = "GestureEvent" in window;
+    const videoMuted = ref(false), videoSound = ref(false);
+    function playVideo(id, remote = false) {
       for (const audio of document.querySelectorAll("[data-audio-player] audio")) audio.pause();
+      videoMuted.value = remote && webkitBrowser;
+      videoSound.value = false;
       playingVideo.value = id;
     }
     // Közös lejátszás: a saját lejátszó indítása, megállítása és tekerése a többieknél is ugyanaz (`{video, state, time}`,
@@ -7858,7 +8012,7 @@ createApp({
       if (!nodeMap.value.has(frame.video)) return;
       if (playingVideo.value !== frame.video) {
         if (frame.state !== "play") return;
-        playVideo(frame.video);
+        playVideo(frame.video, true);
         video.pending = {state: frame.state, time: frame.time};
         video.quiet = performance.now() + 4000;
         return;
@@ -7903,13 +8057,9 @@ createApp({
       const stop = event => event.stopPropagation();
       if (playingVideo.value === node.id) {
         const radius = 11, x = drawn.width / 2 - radius, y = -drawn.height / 2 - radius - 6;
+        // A lejátszó maga a HTML-rétegben áll (videoLayer): a Safari a foreignObject-beli iframe-et a vászon
+        // eltolásakor / nagyításakor rossz helyre rajzolta (a videó kikerült a dobozból, 2026-12-07). Itt csak a bezáró gomb.
         return h("g", {key: "video-" + node.id, class: "video-player"}, [
-          h("foreignObject", {x: -drawn.width / 2, y: -drawn.height / 2, width: Math.max(1, drawn.width), height: Math.max(1, drawn.height),
-            onPointerdown: stop, onDblclick: stop}, [
-            h("iframe", {src: youtubeEmbedURL(id, location.origin, node.link?.target), title: "YouTube-videó", allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
-              onLoad: event => videoLoaded(node.id, event.target),
-              allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin",
-              style: {display: "block", width: "100%", height: "100%", border: 0, borderRadius: "5px", background: "#000"}})]),
           h("g", {class: "video-close", role: "button", tabindex: 0, cursor: "pointer", "aria-label": "Videó bezárása",
             transform: "translate(" + x + " " + y + ")", onPointerdown: stop, onDblclick: stop,
             onClick: event => { stop(event); closeVideo(); },
@@ -8944,7 +9094,10 @@ createApp({
     const plainWarm = reactive(new Set()), plainFailed = new Set();
     const passiveWithoutPicture = node => webLiveEnabled && !readOnly && node?.type === "preview" && node.link?.kind === "web" && node.webView !== "live" &&
       !node.webPlain && !!linkDestination(node.link);
-    const liveWebNode = node => webLiveEnabled && node?.type === "preview" && node.link?.kind === "web" && (node.webView === "live" || plainWarm.has(node.id)) && !!linkDestination(node.link);
+    // Csak olvasó néző nem készíthet (és nem menthet) képet: a kép nélküli passzív doboz nála élőként fut, a tartalékkép
+    // helyett az oldal látszik (2026-12-07).
+    const liveWebNode = node => webLiveEnabled && node?.type === "preview" && node.link?.kind === "web" &&
+      (node.webView === "live" || plainWarm.has(node.id) || (readOnly && !node.webPlain)) && !!linkDestination(node.link);
     watchEffect(() => {
       for (const node of orderedNodes.value) {
         if (passiveWithoutPicture(node)) { if (!plainFailed.has(node.id) && !plainWarm.has(node.id)) plainWarm.add(node.id); }
@@ -9036,6 +9189,7 @@ createApp({
         if (!frame) return;
         const box = frame.getBoundingClientRect(), scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
         leaveLive();
+        releaseLiveFocus();
         openContext({clientX: box.left + point[0] * scale, clientY: box.top + point[1] * scale}, "node", id);
       },
       // Delete / Backspace az interaktív oldalon (szerkeszthető elemen kívül): a fókusz az oldalé, a szerkesztő billentyű-
@@ -9096,6 +9250,9 @@ createApp({
       const host = mount.querySelector(".editor-canvas");
       if (!host) return;
       if (!host.hasAttribute("tabindex")) host.tabIndex = -1;
+      // Safari: a jobb klikk a hídon át érkezik, a dokumentum fókusza ilyenkor az oldalnál marad (`document.hasFocus()`
+      // hamis) – a szülő ablak `focus()`-a veszi vissza, utána kapja az elem (2026-12-07).
+      if (!document.hasFocus()) window.focus();
       host.focus({preventScroll: true});
     }
     // Nyugalmi megállítás: fut az interaktív és a kijelölt élő ablak, a többi áll. A kijelölt csak a vászon görgetése
@@ -9566,7 +9723,8 @@ createApp({
       // Alvó élő doboz (előnézeti kép): sáv az utolsó ismert oldalméretből, az oldal tetején – felébredéskor az oldal is
       // ott kezdődik. Csak jelzés: a lenyomás a dobozé (kijelöli, és felébred).
       const sleeping = liveNodes.value.filter(node => !awake.has(node.id) && liveSizes.has(node.id));
-      if (!awake.size && !sleeping.length) return children;
+      const playing = playingVideo.value ? nodeMap.value.get(playingVideo.value) : null;
+      if (!awake.size && !sleeping.length && !playing) return children;
       const order = new Map();
       const placed = children.map((child, index) => {
         if (typeof child.key === "string" && child.key.startsWith("node/")) order.set(child.key.slice(5), 2 * index);
@@ -9580,7 +9738,21 @@ createApp({
           style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px",
             zIndex: (order.get(node.id) ?? 0) + 1}}, bars) : null;
       }).filter(Boolean);
-      return [...placed, ...frames, ...rests];
+      return [...placed, ...frames, ...rests, ...(playing ? [videoLayer(playing, (order.get(playing.id) ?? 0) + 1)] : [])];
+    }
+    // A lejátszott YouTube-videó a HTML-rétegben, a doboz helyén és rétegében (mint az élő .web ablak).
+    function videoLayer(node, layer) {
+      const position = renderPosition(node), id = youtubeID(node.link?.target), stop = event => event.stopPropagation();
+      return h("div", {key: "video/" + node.id, class: "video-frame", "data-video": node.id,
+        style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px", zIndex: layer},
+        onPointerdown: stop, onDblclick: stop, onWheel: stop}, [
+        h("iframe", {key: id + (videoMuted.value ? "/m" : ""), src: youtubeEmbedURL(id, location.origin, node.link?.target, {mute: videoMuted.value}), title: "YouTube-videó",
+          allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", onLoad: event => videoLoaded(node.id, event.target),
+          allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin"}),
+        videoMuted.value && !videoSound.value ? h("button", {type: "button", class: "button video-unmute", onClick: event => {
+          stop(event); youtubeCommand(video.frame, "unMute"); videoSound.value = true;
+        }}, "Hang bekapcsolása") : null,
+      ]);
     }
     // A doboz elemei a világkonténerben: a doboz SVG-je és (ha fut) az élő csomagolója – húzáskor együtt kapnak eltolást.
     function nodeElements(id) {
@@ -9588,7 +9760,8 @@ createApp({
       return [canvas.value?.querySelector?.('g[data-node="' + escaped + '"]')?.closest(".world-svg"),
         liveAwake.value.has(id) ? canvas.value?.querySelector?.('.web-live[data-live="' + escaped + '"]') : null,
         liveAwake.value.has(id) ? canvas.value?.querySelector?.('.web-live-bars[data-live-bars="' + escaped + '"]')
-          : canvas.value?.querySelector?.('.web-live-bars-rest[data-live-rest="' + escaped + '"]')].filter(Boolean);
+          : canvas.value?.querySelector?.('.web-live-bars-rest[data-live-rest="' + escaped + '"]'),
+        playingVideo.value === id ? canvas.value?.querySelector?.('.video-frame[data-video="' + escaped + '"]') : null].filter(Boolean);
     }
     // Más felhasználó dobozmozgatása: a mozgó doboz és a tartalma (a leszármazottai) a saját elemükön kapnak eltolást,
     // mint a saját csoportos húzásnál (batchShift, steadyTransform: újrarétegezés nélkül); a vonalak a drawnNode-dal
@@ -10025,6 +10198,7 @@ createApp({
         isGrid(node) ? button("Grafikon létrehozása", () => { menu.value = null; addChartBox(node); }, {symbol: "chart", disabled: !online.value}) : null,
         isBox(node) ? button("Név szerkesztése", () => { menu.value = null; startNameEdit(node); }, {symbol: "title-outside", disabled: !!occupied(node.id)}) : null,
         isStructureFileNode(node) ? button("Doboz-konténer létrehozása", () => { menu.value = null; transfer(() => addStructureBox(node)); }, {symbol: "structure", disabled: !online.value}) : null,
+        isStructureFileNode(node) && isSchemaFile(node) ? button("Séma-konténer létrehozása", () => { menu.value = null; transfer(() => addStructureBox(node, "schema")); }, {symbol: "structure", disabled: !online.value}) : null,
         button("Szerkesztés", () => openProperties("node", node.id), {symbol: "edit", disabled: !!occupied(node.id)}),
         // Egyetlen törlés: fájl- és linkes doboznál a közös kérdőablak jön fel (deleteObjects).
         button("Törlés", () => { menu.value = null; deleteNode(node); }, {class: "button danger", symbol: "trash", disabled: !!occupied(node.id)}),
@@ -10146,8 +10320,27 @@ createApp({
           return {group: name, buttons: members(name)};
         })).filter(row => row.length);
       };
-      return {main: [...resolve(spec.before), ...(Array.isArray(spec.rows) ? resolve(spec.rows) : automatic()), ...resolve(spec.after)],
-        opposite: resolve(spec.opposite)};
+      const main = [...resolve(spec.before), ...(Array.isArray(spec.rows) ? resolve(spec.rows) : automatic()), ...resolve(spec.after)];
+      // `more`: a leíróban meg nem nevezett gombok (amit a panel még kínál) a „Továbbiak” lenyíló csoportba kerülnek, az
+      // utolsó előtti sor végére – így egy gomb sem tűnik el (docs/gyors-eszkozok-plan.md, 2026-12-07).
+      if (spec.more && Array.isArray(spec.rows)) {
+        const named = new Set([spec.rows, spec.before, spec.after, spec.opposite].flatMap(list => (list ?? []).flat())
+          .flatMap(name => groups[name] ? [name, ...(groups[name].items ?? [])] : [name]));
+        const owner = new Map(Object.entries(groups).flatMap(([name, group]) => (group.items ?? []).map(item => [item, name])));
+        const left = [], placed = new Set();
+        for (const [name, vnode] of tools) {
+          if (named.has(name) || named.has(owner.get(name))) continue;
+          const group = owner.get(name);
+          if (group && members(group).length > 1) { if (!placed.has(group)) { placed.add(group); left.push({group, buttons: members(group)}); } }
+          else left.push(vnode);
+        }
+        const buttons = left.flatMap(item => item.group ? item.buttons : [item]);
+        if (buttons.length) {
+          const row = Math.max(0, main.length - 2);
+          main[row] = [...(main[row] ?? []), {group: "more", buttons}];
+        }
+      }
+      return {main, opposite: resolve(spec.opposite)};
     }
     // A gyors eszközökben minden gomb egyforma (a panel saját elrendezéséből kiemelt gombok, pl. az igazítás, is), a
     // színválasztó listája pedig rögzített rétegként nyílik.
@@ -10323,6 +10516,7 @@ createApp({
           if (isGrid(node)) action("edit-cells", "Cellák szerkesztése", "table-grid", () => { menu.value = null; startTableEdit(node); });
           if (isGrid(node)) action("new-chart", "Grafikon létrehozása", "chart", () => { menu.value = null; addChartBox(node); }, {disabled: !online.value});
           if (isStructureFileNode(node)) action("new-structure", "Doboz-konténer létrehozása", "structure", () => { menu.value = null; transfer(() => addStructureBox(node)); }, {disabled: !online.value});
+          if (isStructureFileNode(node) && isSchemaFile(node)) action("new-schema", "Séma-konténer létrehozása", "structure", () => { menu.value = null; transfer(() => addStructureBox(node, "schema")); }, {disabled: !online.value});
         }
       }
       const {main, opposite} = quickRows(panels, type, actions);
@@ -10715,6 +10909,9 @@ createApp({
         const justified = nodes.every(n => n.justified === true);
         panels.push(group("Text", [
           single ? markdownEditor(single.text ?? "", v => change("text", v), 6, "Text", true) : null,
+          // Külön ablakban: a forrás és mellette az élő GitHub-nézet tartalomjegyzékkel (`?md=`, md-window.js).
+          single?.type === "box" && !single.file && !readOnly ? propertyTools(button("Szerkesztés teljes oldalon", () => openFileWindow(single, "md"),
+            {symbol: "edit", disabled: !online.value, title: "Forrás és élő előnézet egymás mellett, tartalomjegyzékkel"})) : null,
           h("div", {class: "typography-tools"}, [
             h("div", {class: "typography-rows"}, [propertyTools(
               tool("autosize", iconToggle("AutoSize", nodes.every(n => n.fitText), () => change("fitText", !nodes.every(n => n.fitText) || undefined),
@@ -10753,25 +10950,25 @@ createApp({
             // a vásznon az eleje látszik, a szerkesztés külön ablakban történik (text-editor.js).
             loaded.length > largeTextLimit && !isCommonFile(single.file) ? h("div", {class: "stack"}, [
               h("p", {class: "muted"}, "Nagy fájl (" + Math.round(loaded.length / 1024).toLocaleString("hu-HU") + " KB): a vásznon az eleje látszik."),
-              button("Szerkesztés külön ablakban", () => openFileWindow(single, markdownFile(single) ? "md" : "txt"),
+              button("Szerkesztés teljes oldalon", () => openFileWindow(single, markdownFile(single) ? "md" : "txt"),
                 {symbol: "edit", disabled: !online.value, title: "A teljes fájl szerkesztése külön ablakban"}),
             ]) :
             isCommonFile(single.file) ? h("div", {class: "stack"}, [
               h("p", {class: "muted"}, "A közös könyvtár fájlja csak olvasható."),
               markdownFile(single) ? markdownWindowButton(single, loaded) : null,
             ]) : h("div", {class: "stack"}, [
-              propertyTools(button(editingText ? "Szerkesztés vége" : "Szerkesztés a dobozon", () => editingText ? stopTextEdit() : startTextEdit(single),
-                {symbol: "edit", disabled: !online.value})),
+              propertyTools(tool("edit-text", button(editingText ? "Szerkesztés vége" : "Szerkesztés a dobozon", () => editingText ? stopTextEdit() : startTextEdit(single),
+                {symbol: "edit", disabled: !online.value}))),
               h("p", {class: "muted"}, "Szerkesztés: dupla kattintás a dobozon, befejezés: Esc."),
               markdownFile(single) ? markdownWindowButton(single, loaded) : null,
             ]),
           propertyTools(
             tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
               [numeric(single.fontSize ?? 13, v => change("fontSize", Math.round(v)), minFontSize, 72, {...controlName("Betűméret"), step: 1, clampValue: true})])),
-            color("Szövegszín", "textColor", 1),
+            tool("text-color", color("Szövegszín", "textColor", 1)),
             single.type === "code" ? null : uppercaseToggle(nodes, change),
             single.type === "csv" ? null : fitContentButton(single),
-            single.type === "text" ? iconToggle("Sorkizárás", justified, () => change("justified", justified ? undefined : true), icon("justify")) : null,
+            single.type === "text" ? tool("file-justify", iconToggle("Sorkizárás", justified, () => change("justified", justified ? undefined : true), icon("justify"))) : null,
             h("small", {class: "muted", role: "status"}, fileSaveState.value.get(single.id) ?? ""),
           ),
         ]));
@@ -10824,9 +11021,10 @@ createApp({
 
       if (single?.structure) {
         const status = structureStatus.value.get(single.id), source = structureSource(single);
-        const readOnly = source && /\.swift$/i.test(source.file?.filename ?? "");
+        const schema = single.structure.kind === "schema";
+        const readOnly = source && (schema || /\.swift$/i.test(source.file?.filename ?? ""));
         const note = !source ? "Köss be egy .json vagy .swift fájlt." : status?.error
-          ?? (readOnly ? "A .swift forrás csak olvasható: a dobozok szerkesztése nem íródik vissza (a forrás következő változásakor felülíródik)." : null)
+          ?? (readOnly ? "A " + (schema ? "séma-nézet" : ".swift forrás") + " csak olvasható: a dobozok szerkesztése nem íródik vissza (a forrás következő változásakor felülíródik)." : null)
           ?? (status?.truncated ? "A forrás túl nagy, csak az első " + status.count + " elem látszik; a dobozok változása nem íródik vissza." : "");
         panels.push(group("Doboz-konténer", [
           propertyTools(
@@ -10836,6 +11034,9 @@ createApp({
               {symbol: "unlink", disabled: !online.value})),
             tool("structure-auto", button("Automatikus elrendezés (a kézi szélességek törlése)", () => resetStructureLayout(single),
               {symbol: "fit-objects", disabled: !online.value || !source})),
+            // JSON Schema: a forrás séma-nézete (típusok, szabálysor, kötelező / elhagyható) vagy a nyers JSON.
+            schema || (source && isSchemaFile(source)) ? tool("structure-schema", iconToggle("Séma-nézet (típusok és szabályok, csak olvasás)", schema,
+              () => transfer(() => setStructureKind(single, schema ? null : "schema")), optionSymbol("path", {d: "M7 4H5v16h2M17 4h2v16h-2M9 9h6M9 12h6M9 15h4"}))) : null,
           ),
           note ? h("p", {class: "muted", role: "status"}, note) : null,
         ]));
@@ -10934,8 +11135,8 @@ createApp({
         const sizeButton = (label, symbol, size, disabled) => h("button", {type: "button", class: "button option-icon", ...controlName(label),
           disabled: !size || disabled, onClick: () => apply(size)}, [icon(symbol)]);
         return [
-          sizeButton("Eredeti arány", "aspect", ratio, ratio && (matches(ratio) || Math.abs(single.width / single.height - natural.width / natural.height) < .01)),
-          sizeButton("Eredeti méret", "fit", original, original && matches(original)),
+          tool("image-ratio", sizeButton("Eredeti arány", "aspect", ratio, ratio && (matches(ratio) || Math.abs(single.width / single.height - natural.width / natural.height) < .01))),
+          tool("image-size", sizeButton("Eredeti méret", "fit", original, original && matches(original))),
         ];
       };
       if (common.has("shape")) panels.push(group("Doboz", [
@@ -10957,10 +11158,10 @@ createApp({
         const framing = nodes.every(hasFrame);
         const frameTools = textFiles ? [
           // A táblázatnak nincs Text panelje, a szövegszíne itt állítható.
-          common.has("fileText") ? null : color("Szövegszín", "textColor", 1),
+          common.has("fileText") ? null : tool("text-color", color("Szövegszín", "textColor", 1)),
         ] : framed ? [
-          iconToggle(framing ? "Keret: be" : "Keret: ki", framing,
-            () => change("frame", node => isImage(node) ? (framing ? undefined : true) : (framing ? false : undefined)), icon("box-empty")),
+          tool("frame", iconToggle(framing ? "Keret: be" : "Keret: ki", framing,
+            () => change("frame", node => isImage(node) ? (framing ? undefined : true) : (framing ? false : undefined)), icon("box-empty"))),
           tool("frame-width", fieldButton("Keret vastagsága", {value: value("frameWidth", boxFrameWidth), disabled: !framing}, [
             numeric(value("frameWidth", boxFrameWidth), v => change("frameWidth", v === boxFrameWidth ? undefined : v), .5, 32,
               {...controlName("Keret vastagsága"), step: .5, clampValue: true, disabled: !framing})])),

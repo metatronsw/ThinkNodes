@@ -604,6 +604,14 @@ document.addEventListener("toggle", event => {
   const popup = event.target;
   if (!(popup instanceof HTMLDetailsElement) || !popup.matches(popupSelector) || !popup.open) return;
   closePopups(popup);
+  // A fájl áthelyezésének célmappái: az oldal egyetlen listájából (Server.swift fileActions `pick`), a fájl saját mappája nélkül.
+  for (const select of popup.querySelectorAll("select[data-move-targets]")) {
+    if (select.options.length) continue;
+    const template = document.querySelector("#move-targets");
+    for (const option of template?.content.querySelectorAll("option") ?? []) {
+      if (option.value !== select.dataset.exclude) select.append(option.cloneNode(true));
+    }
+  }
   popup.classList.remove("opens-up");
   const panel = popup.querySelector(":scope > :is(.file-actions-panel, .new-item-form)");
   if (!panel || popup.matches(".sheet-properties")) return;

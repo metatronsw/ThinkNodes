@@ -1,7 +1,7 @@
-import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js";
-import {number} from "./javascript.js";
+import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=2";
+import {number} from "./javascript.js?v=2";
 
-// Swift (SwiftLanguage.swift).
+// Swift (SwiftLanguage.swift). A `/` érték után osztás, egyébként reguláris kifejezés kezdete lehet (`/…/`, `#/…/#`).
 const keywords = new Set(["Any", "Self", "any", "as", "associatedtype", "async", "await", "borrowing", "break", "case", "catch", "class", "consuming",
   "continue", "convenience", "default", "defer", "deinit", "didSet", "do", "else", "enum", "extension", "fallthrough", "false",
   "fileprivate", "for", "func", "guard", "if", "import", "in", "init", "inout", "internal", "is", "let", "mutating", "nil",
@@ -15,24 +15,35 @@ const contextual = new Set(["actor", "dynamic", "final", "get", "indirect", "inf
 const maximumDepth = 24;
 
 const SLASH = code("/"), STAR = code("*"), DQ = code('"'), HASH = code("#"), AT = code("@"), UNDERSCORE = code("_"), BACKTICK = code("`"), DOLLAR = code("$"),
-  DOT = code("."), LPAREN = code("("), RPAREN = code(")"), NEWLINE = 10, BACKSLASH = code("\\");
+  DOT = code("."), LPAREN = code("("), RPAREN = code(")"), NEWLINE = 10, BACKSLASH = code("\\"), LBRACKET = code("["), RBRACKET = code("]"),
+  CLOSE = code("}"), QUESTION = code("?"), BANG = code("!");
 /// Ami egy név (és nem kulcsszó) után áll: hívás, értékadás, tagelérés, felsorolás vége.
 const afterName = new Set(["(", "=", ".", ",", ")", ":", "]"].map(code)).add(0);
+
+/// Érték jellegű kulcsszavak: utánuk a `/` osztás.
+const values = new Set(["false", "nil", "self", "Self", "super", "true"]);
 
 /// Kód olvasása a végéig, illetve `depth > 0` esetén a `\(` beágyazást záró `)` jelig (a jelet nem lépi át).
 function scanCode(scanner, depth) {
   let parentheses = 0;
+  // Érték áll-e közvetlenül előttünk (ekkor a `/` osztás, egyébként reguláris kifejezés kezdete lehet).
+  let afterValue = false;
   while (!scanner.atEnd) {
     const unit = scanner.current, start = scanner.position;
-    if (isSpace(unit)) scanner.position++;
-    else if (unit === SLASH && scanner.peek() === SLASH) scanner.scanLineComment();
-    else if (unit === SLASH && scanner.peek() === STAR) blockComment(scanner);
-    else if (unit === DQ) string(scanner, 0, depth);
+    if (isSpace(unit)) { scanner.position++; continue; }
+    if (unit === SLASH && scanner.peek() === SLASH) { scanner.scanLineComment(); continue; }
+    if (unit === SLASH && scanner.peek() === STAR) { blockComment(scanner); continue; }
+    const wasValue = afterValue;
+    afterValue = true;
+    if (unit === DQ) string(scanner, 0, depth);
+    else if (unit === SLASH && !wasValue && regularExpression(scanner, 0)) { /* /…/ */ }
     else if (unit === HASH) {
       let hashes = 0;
       while (scanner.peek(hashes) === HASH) hashes++;
       if (scanner.peek(hashes) === DQ) {
         string(scanner, hashes, depth);
+      } else if (scanner.peek(hashes) === SLASH && regularExpression(scanner, hashes)) {
+        // #/…/# – kiterjesztett reguláris kifejezés (több soros is lehet)
       } else if (isLetter(scanner.peek())) {
         scanner.position++;
         scanner.skipWhile(isWord);
@@ -40,6 +51,7 @@ function scanCode(scanner, depth) {
       } else {
         scanner.position++;
         scanner.mark("o", start);
+        afterValue = false;
       }
     } else if (unit === AT && (isLetter(scanner.peek()) || scanner.peek() === UNDERSCORE)) {
       scanner.position++;
@@ -57,7 +69,10 @@ function scanCode(scanner, depth) {
       const word = scanner.slice(start);
       const member = start > 0 && scanner.unit(start - 1) === DOT && !(start > 1 && scanner.unit(start - 2) === DOT);
       const next = scanner.nextSignificant;
-      if (!member && keywords.has(word)) scanner.mark("k", start);
+      if (!member && keywords.has(word)) {
+        scanner.mark("k", start);
+        afterValue = values.has(word);
+      }
       else if (!member && contextual.has(word) && !afterName.has(next)) scanner.mark("k", start);
       else if (unit >= 65 && unit <= 90) scanner.mark("t", start);
       else if (next === LPAREN && scanner.current === next) scanner.mark("f", start);
@@ -70,8 +85,37 @@ function scanCode(scanner, depth) {
       }
       scanner.position++;
       scanner.mark("o", start);
+      // `?` és `!` (opcionális lánc, kicsomagolás) után is érték áll.
+      afterValue = unit === RPAREN || unit === RBRACKET || unit === CLOSE || unit === QUESTION || unit === BANG;
     }
   }
+}
+
+/// Reguláris kifejezés: `/…/` (a `/` után nem állhat szóköz, egy soros) vagy `#/…/#` (`hashes` darab `#`, több soros is
+/// lehet). Ha nincs lezárva, nem reguláris kifejezés (`false`, a pozíció változatlan).
+function regularExpression(scanner, hashes) {
+  const start = scanner.position, open = start + hashes + 1;
+  if (hashes === 0 && (open >= scanner.end || isSpace(scanner.unit(open)))) return false;
+  let index = open, inClass = false;
+  while (index < scanner.end) {
+    const unit = scanner.unit(index);
+    if (unit === NEWLINE && hashes === 0) return false;
+    if (unit === BACKSLASH) { index += 2; continue; }
+    if (unit === LBRACKET) inClass = true;
+    else if (unit === RBRACKET) inClass = false;
+    else if (unit === SLASH && !inClass) {
+      let closing = 0;
+      while (closing < hashes && scanner.unit(index + 1 + closing) === HASH) closing++;
+      if (closing === hashes) {
+        if (hashes === 0 && isSpace(scanner.unit(index - 1))) return false;
+        scanner.position = Math.min(index + 1 + hashes, scanner.end);
+        scanner.mark("s", start);
+        return true;
+      }
+    }
+    index++;
+  }
+  return false;
 }
 
 /// `/* … */`, egymásba ágyazva is; lezáratlanul a végéig tart.

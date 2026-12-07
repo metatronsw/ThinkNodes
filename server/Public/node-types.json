@@ -45,6 +45,7 @@
         "js",
         "mjs",
         "cjs",
+        "jsx",
         "ts",
         "swift",
         "css",

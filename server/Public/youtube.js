@@ -55,9 +55,11 @@ export function youtubeThumbURL(path, id, width, height) {
 // a lejátszó üzenetekkel vezérelhető (enablejsapi): a közös lejátszás (editor.js receiveVideo) ezzel indít, állít meg, teker.
 export const youtubeOrigin = "https://www.youtube-nocookie.com";
 // `link`: az eredeti cím – a kezdési idő (`start`) és a lejátszási lista (`list`) onnan jön át a lejátszónak.
-export function youtubeEmbedURL(id, origin, link) {
+// `mute`: némítva indul (a Safari hanggal nem enged felhasználói mozdulat nélküli indítást – a közös lejátszás így indul el
+// a másik gépről érkező paranccsal is; a hang a lejátszón vagy a „Hang” gombbal kapcsolható be).
+export function youtubeEmbedURL(id, origin, link, {mute = false} = {}) {
   const start = link ? youtubeStart(link) : 0, list = link ? youtubeList(link) : null;
-  return youtubeOrigin + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1" + (start > 0 ? "&start=" + start : "")
+  return youtubeOrigin + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1" + (mute ? "&mute=1" : "") + (start > 0 ? "&start=" + start : "")
     + (list ? "&list=" + list : "") + (origin ? "&enablejsapi=1&origin=" + encodeURIComponent(origin) : "");
 }
 

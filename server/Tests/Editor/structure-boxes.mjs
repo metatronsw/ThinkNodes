@@ -4,6 +4,7 @@ import {assert, passed} from "./soft-assert.mjs";
 import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
   unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable, objectKeys} from "../../Public/structure-boxes.js";
 import {nameLayout, labelLayout} from "../../Public/geometry.js?v=44";
+import {looksLikeSchema} from "../../Public/schema-boxes.js?v=1";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "adat.json", fontSize: 16};
 
@@ -453,6 +454,68 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
   assert.equal(again.find(node => node.id === collapsed[0].id).collapsed, false);
   // Kis struktúra: nincs összecsukás.
   assert.ok(generate({a: 1, b: {c: 2}}).nodes.every(node => !node.collapsed));
+}
+
+// JSON Schema séma-nézete (schema-boxes.js, docs/json-schema-plan.md 1. lépés): csak olvasás.
+{
+  assert.equal(structureFormat("ember.schema.json", "schema"), "schema");
+  assert.equal(structureFormat("ember.json"), "json");
+  assert.equal(structureFormat("Modell.swift", "schema"), "swift");
+  assert.equal(structureFormat("x.schema"), null);
+  assert.equal(writable("schema"), false);
+  assert.ok(looksLikeSchema("ember.schema.json", "{}") && looksLikeSchema("a.json", '{"$schema": "https://json-schema.org/draft/2020-12/schema"}'));
+  assert.ok(!looksLikeSchema("a.json", '{"name": "x"}'));
+  const schema = JSON.stringify({
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    type: "object", required: ["name", "age", "role"], additionalProperties: false,
+    properties: {
+      name: {type: "string", minLength: 1},
+      age: {type: "integer", minimum: 0, maximum: 150, default: 18},
+      email: {type: "string", format: "email"},
+      role: {enum: ["admin", "user", "guest"]},
+      tags: {type: "array", items: {type: "string"}, uniqueItems: true},
+      nick: {type: ["string", "null"]},
+      address: {$ref: "#/$defs/Address"},
+      pets: {type: "array", items: {type: "object", properties: {kind: {const: "dog"}}}},
+      contact: {oneOf: [{title: "Telefon", type: "string", pattern: "^\\+?[0-9]+$"}, {type: "integer"}]},
+      odd: {type: "string", "x-extra": 1, deprecated: true},
+    },
+    $defs: {Address: {type: "object", required: ["city"], properties: {city: {type: "string"}, zip: {type: "string", pattern: "^[0-9]{4}$"}}}},
+  });
+  const tree = boxTree(schema, "schema").root;
+  const child = name => tree.children.find(item => item.name === name);
+  assert.equal(child("name").text, "string\n`1..`");
+  assert.ok(!child("name").optional);
+  assert.equal(child("age").text, "integer = 18\n`0..150`");
+  assert.equal(child("email").text, "string?\n`email`");
+  assert.equal(child("email").optional, true);
+  assert.equal(child("role").note, "enum");
+  assert.equal(child("role").list, true);
+  assert.deepEqual(child("role").children.map(item => item.text), ['"admin"', '"user"', '"guest"']);
+  assert.equal(child("tags").text, "[string]?\n`unique`");
+  assert.equal(child("nick").text, "string | null?");
+  assert.equal(child("address").text, "Address?");
+  assert.deepEqual(child("address").refs, ["Address"]);
+  assert.equal(child("pets").list, true);
+  assert.equal(child("pets").children[0].children[0].text, '= "dog"');
+  assert.equal(child("contact").note, "oneOf");
+  assert.equal(child("contact").children[0].name, "Telefon");
+  assert.equal(child("contact").children[0].text, "string\n`/^\\+?[0-9]+$/`");
+  assert.equal(child("odd").note, "deprecated +1");
+  assert.equal(child("Address").ref, "Address");
+  assert.equal(child("Address").children.find(item => item.name === "zip").text, "string?\n`/^[0-9]{4}$/`");
+  // Dobozok: a kötelező típusszínnel kitöltött, az elhagyható papírszínű („csak keret”); a hivatkozásból kezelt nyíl.
+  const result = generateBoxes(schema, container, {format: "schema", typeColors: {...defaultTypeColors, string: 5, integer: 4}});
+  const box = name => result.nodes.find(node => node.fields.name === name);
+  assert.equal(box("name").fields.fill, 5);
+  assert.equal(box("age").fields.fill, 4);
+  assert.equal(box("email").fields.fill, 0);
+  assert.equal(result.edges.length, 1);
+  assert.equal(result.edges[0].source, box("address").id);
+  assert.equal(result.edges[0].target, box("Address").id);
+  // Hibás séma: érthető hiba.
+  assert.throws(() => boxTree("[1, 2]", "schema"), StructureError);
+  assert.throws(() => boxTree("{", "schema"), StructureError);
 }
 
 passed("structure-boxes: rendben");

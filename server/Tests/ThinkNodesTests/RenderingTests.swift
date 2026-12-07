@@ -825,6 +825,15 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     bad = sheet
     bad.nodes[1].structure = StructureSettings(digest: "Nem jó")
     #expect(throws: (any Error).self) { try bad.validate() }
+    // A séma-nézet (`kind: "schema"`) megmarad; más nézet nem érvényes.
+    var schema = sheet
+    schema.nodes[1].structure = StructureSettings(kind: "schema")
+    try schema.validate()
+    let decoded = try JSONDecoder().decode(Worksheet.self, from: try JSONEncoder().encode(schema))
+    #expect(decoded.nodes[1].structure?.kind == "schema")
+    bad = sheet
+    bad.nodes[1].structure = StructureSettings(kind: "yaml")
+    #expect(throws: (any Error).self) { try bad.validate() }
     bad = sheet
     bad.nodes[0].list = true
     #expect(throws: (any Error).self) { try bad.validate() }

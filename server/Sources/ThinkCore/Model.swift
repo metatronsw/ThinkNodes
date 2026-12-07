@@ -2191,12 +2191,17 @@ package final class WorksheetStore: @unchecked Sendable {
             result = result.replacingOccurrences(of: "href=\"\(href)\"", with: "href=\"data:\(type);base64,\(data.base64EncodedString())\"")
         }
         // .web dobozok képe: a kicsinyített WebP-másolat, vagy (ha nem kell / nem készíthető) az eredeti, ha elég kicsi.
+        // A szeletelt passzív kép előbb szeletekre bomlik (a szeletek előtagja a záró idézőjelig tart).
+        result = plainTileImages(result, sheet: sheet, url: url, path: path)
         for image in webImages {
             guard let file = image.used, let type = previewType(file),
                   let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= Self.webEmbedLimit, total + size <= 6_000_000,
                   result.contains("href=\"" + image.prefix), let data = try? Data(contentsOf: file) else { continue }
             total += size
-            result = Self.replacingPrefixedHrefs(result, prefix: image.prefix, with: "data:\(type);base64,\(data.base64EncodedString())")
+            let value = "data:\(type);base64,\(data.base64EncodedString())"
+            // A szelet címe pontos (az előtag a záró idézőjellel együtt).
+            result = image.prefix.hasSuffix("\"") ? result.replacingOccurrences(of: "href=\"" + image.prefix, with: "href=\"" + value + "\"")
+                : Self.replacingPrefixedHrefs(result, prefix: image.prefix, with: value)
         }
         return result
     }
@@ -2225,6 +2230,75 @@ package final class WorksheetStore: @unchecked Sendable {
         /// A beágyazandó fájl: kicsinyítéskor a másolat, különben a forrás.
         let used: URL?
     }
+    /// Szeletelt passzív kép (`webPlain`, több sor vagy oszlop): a szeletek helye a dobozban, ahogy a szerkesztő rácsa
+    /// mutatja (Public/editor.js `renderPlain`): a tartalom a doboz szélességének `span`-szorosa, a bal felső saroktól.
+    struct PlainGrid {
+        let rows: [Int], columns: [Int], width: Int, span: Double
+        /// A `width` × `height` méretű dobozban látszó szeletek: sorszám (sorfolytonos) és hely a doboz bal felső sarkától.
+        func visible(width box: Double, height: Double) -> [(part: Int, x: Double, y: Double, width: Double, height: Double)] {
+            let scale = box * span / Double(max(1, width))
+            var result: [(part: Int, x: Double, y: Double, width: Double, height: Double)] = []
+            var top = 0.0
+            for (row, tall) in rows.enumerated() {
+                guard top < height else { break }
+                var left = 0.0
+                for (column, wide) in columns.enumerated() {
+                    guard left < box else { break }
+                    result.append((row * columns.count + column, left, top, Double(wide) * scale, Double(tall) * scale))
+                    left += Double(wide) * scale
+                }
+                top += Double(tall) * scale
+            }
+            return result
+        }
+    }
+
+    /// A passzív kép szeletrácsa (`nil`: nincs passzív kép, vagy egyetlen szelet).
+    private func plainGridLocked(_ node: Idea, url: URL, project: String) -> (grid: PlainGrid, base: URL)? {
+        guard node.webView != "live", node.webPlain != nil, node.link?.kind == .web,
+              let base = webSnapshotBase(url, node: node, project: project, kind: .plain),
+              let data = try? Data(contentsOf: snapshotSide(base, "json")),
+              let stored = try? JSONDecoder().decode(WebScreenshot.Companion.self, from: data) else { return nil }
+        let rows = stored.tiles ?? [stored.height], columns = stored.columns ?? [stored.width]
+        guard rows.count * columns.count > 1 else { return nil }
+        return (PlainGrid(rows: rows, columns: columns, width: stored.width, span: max(1, stored.span ?? 1)), base)
+    }
+
+    /// A letöltött SVG-hez (Server.swift `export/svg`): a szeletelt passzív képek szeletekre bontva (`plainTileImages`).
+    package func plainTiles(_ svg: String, sheet: Worksheet, path: WorksheetPath) -> String {
+        lock.withLock {
+            guard let url = try? worksheetURL(path) else { return svg }
+            return plainTileImages(svg, sheet: sheet, url: url, path: path)
+        }
+    }
+
+    /// A rajzban a szeletelt passzív kép egyetlen (fő szeletet mutató) `<image>` eleme helyett a látható szeletek, a
+    /// doboz alakjára vágva; a címük `&part=N` (a fő szeleté `&part=0`), ezeket az `embeddedImages` cseréli adatra.
+    private func plainTileImages(_ svg: String, sheet: Worksheet, url: URL, path: WorksheetPath) -> String {
+        var result = svg
+        for node in sheet.nodes where node.fillsWithPreview {
+            guard let version = node.webPlain, let (grid, _) = plainGridLocked(node, url: url, project: path.parts[0]) else { continue }
+            let href = escaped("/api/web-snapshot/" + path.url + "?id=" + encodeQuery(node.id) + "&kind=plain&v=" + version)
+            guard let hit = result.range(of: "href=\"" + href + "\""), let open = result[..<hit.lowerBound].range(of: "<image ", options: .backwards),
+                  let close = result[hit.upperBound...].range(of: "/>") else { continue }
+            let element = String(result[open.lowerBound..<close.upperBound])
+            func attribute(_ name: String) -> String? {
+                guard let start = element.range(of: " " + name + "=\"") else { return nil }
+                return element[start.upperBound...].split(separator: "\"", maxSplits: 1).first.map(String.init)
+            }
+            guard let x = attribute("x").flatMap(Double.init), let y = attribute("y").flatMap(Double.init),
+                  let width = attribute("width").flatMap(Double.init), let height = attribute("height").flatMap(Double.init) else { continue }
+            let clip = attribute("clip-path").map { " clip-path=\"" + $0 + "\"" } ?? ""
+            let tiles = grid.visible(width: width, height: height).map { tile in
+                "<image class=\"node-link-preview node-site-preview\" href=\"" + href + "&amp;part=" + String(tile.part) + "\" x=\"" + number(x + tile.x)
+                    + "\" y=\"" + number(y + tile.y) + "\" width=\"" + number(max(0.01, tile.width)) + "\" height=\"" + number(max(0.01, tile.height))
+                    + "\" preserveAspectRatio=\"none\"/>"
+            }.joined()
+            result.replaceSubrange(open.lowerBound..<close.upperBound, with: "<g" + clip + " pointer-events=\"none\">" + tiles + "</g>")
+        }
+        return result
+    }
+
     /// Ekkora forrás fölött készül kicsinyített másolat; beágyazni legfeljebb `webEmbedLimit` méretű fájlt lehet.
     static let webShrinkAbove = 400_000, webEmbedLimit = 1_500_000
     static let shrinkableTypes: Set<String> = ["png", "jpg", "jpeg", "webp"]
@@ -2253,6 +2327,23 @@ package final class WorksheetStore: @unchecked Sendable {
                 var directory = try? webDirectory(project, in: root)
                 for folder in reference.folders { directory = directory.flatMap { try? webDirectory(folder, in: $0) } }
                 source = directory.flatMap { try? webDirectory(reference.name + ".web", in: $0) }.flatMap(webPreviewSource)
+            }
+            // Szeletelt passzív kép: a doboz látható szeletei külön képek (`&part=N`), mindegyik a látott méret kétszeresére.
+            if node.webView != "live", let version = node.webPlain, let (grid, plainBase) = plainGridLocked(node, url: url, project: project) {
+                for tile in grid.visible(width: node.width, height: node.height) where result.count < 64 {
+                    let source = webSnapshotImage(webSnapshotPart(plainBase, tile.part))
+                    let embed = base.appendingPathExtension("part-\(tile.part).embed.webp")
+                    let wide = min(1600, max(64, Int((tile.width * 2).rounded())))
+                    let size = source.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
+                    let shrink = source != nil && size > Self.webShrinkAbove / 4 && PreviewRaster.available
+                        && Self.shrinkableTypes.contains(source!.pathExtension.lowercased()) && (try? rejectLink(base.deletingLastPathComponent())) != nil
+                    let current = shrink && (date(embed).map { made in source.flatMap(date).map { $0 < made } ?? false } ?? false)
+                    result.append(WebImage(prefix: escaped("/api/web-snapshot/" + path.url + "?id=" + encodeQuery(node.id) + "&kind=plain&v=" + version
+                                                           + "&part=" + String(tile.part)) + "\"",
+                                           source: source, embed: embed, width: wide, shrink: shrink, needsEmbed: shrink && !current && !thumbFailed(embed),
+                                           used: shrink ? (current ? embed : (size <= Self.webEmbedLimit ? source : nil)) : source))
+                }
+                continue
             }
             let embed = base.appendingPathExtension("embed.webp")
             let width = min(1600, max(256, Int((node.width * 2).rounded())))
@@ -3260,7 +3351,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Közösen használható elem: egy lap mappájában lévő fájl (valódi fájlnévvel) vagy .web mappa (projekt-relatív hivatkozás).
-    package enum SharedTarget: Equatable {
+    package enum SharedTarget: Hashable {
         case file(owner: String, name: String)   // owner: a tulajdonos lap URL-útvonala
         case web(reference: String)
     }
@@ -3323,16 +3414,48 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Mely lapok mely dobozai használják az elemet a projektben.
     private func usageLocked(_ target: SharedTarget, project: String) -> [Usage] {
-        projectSheetsLocked(project).compactMap { sheet in
-            guard let board = try? read(worksheetURL(sheet)) else { return nil }
-            let ids = board.nodes.filter { targetLocked(of: $0, at: sheet) == target }.map(\.id)
-            return ids.isEmpty ? nil : Usage(sheet: sheet.url, title: board.title, nodes: ids)
+        usageIndexLocked(project)[target] ?? []
+    }
+
+    /// A projekt összes közös elemének használata egyszerre (elem → lapok dobozai), kérések között megjegyezve
+    /// (`ProjectMemo`: a projekt mappáinak ideje szerint; a lapok atomi írása a mappa idejét is változtatja). Korábban
+    /// minden kérés (és törlésnél minden törölt fájl) a projekt összes lapját bejárta.
+    private func usageIndexLocked(_ project: String) -> [SharedTarget: [Usage]] {
+        projectMemo.value("usage|" + project, folders: memoFolders(project)) {
+            scanning {
+                var index: [SharedTarget: [Usage]] = [:]
+                for sheet in projectSheetsLocked(project) {
+                    guard let board = try? read(worksheetURL(sheet)) else { continue }
+                    var found: [SharedTarget: [String]] = [:], order: [SharedTarget] = []
+                    for node in board.nodes {
+                        guard let target = targetLocked(of: node, at: sheet) else { continue }
+                        if found[target] == nil { order.append(target) }
+                        found[target, default: []].append(node.id)
+                    }
+                    for target in order { index[target, default: []].append(Usage(sheet: sheet.url, title: board.title, nodes: found[target]!)) }
+                }
+                return index
+            }
         }
     }
 
     /// A projekt lapjain használt fájlok (`<mappa-URL>/<fájlnév>`): dobozként a vásznon, vagy a lap beállított előnézeti
     /// képeként. Az oldaltérkép ezzel jelöli a letölthető fájlok közül azokat, amelyek egyik lapon sincsenek rajta.
     package func linkedFiles(project: String) -> Set<String> {
+        var result = ownLinkedFiles(project)
+        // Más projekt lapjáról abszolút linkkel használt fájl sem „nincs lapon” (2026-12-07): a többi projekt használata
+        // (projektenként megjegyezve) ennek a projektnek a fájljaira szűrve.
+        let prefix = WorksheetPath.encodeSegment(project) + "/"
+        let others = ((try? files.contentsOfDirectory(atPath: root.path)) ?? []).filter { !$0.hasPrefix(".") && $0 != project }
+        for other in others where (try? WorksheetPath([other])) != nil {
+            var isFolder: ObjCBool = false
+            guard files.fileExists(atPath: root.appendingPathComponent(other).path, isDirectory: &isFolder), isFolder.boolValue else { continue }
+            for used in ownLinkedFiles(other) where used.hasPrefix(prefix) || used == WorksheetPath.encodeSegment(project) { result.insert(used) }
+        }
+        return result
+    }
+
+    private func ownLinkedFiles(_ project: String) -> Set<String> {
         projectMemo.value("linked|" + project, folders: memoFolders(project)) { linkedFilesUncached(project: project) }
     }
 
@@ -3348,6 +3471,14 @@ package final class WorksheetStore: @unchecked Sendable {
             for sheet in projectSheetsLocked(project) {
                 guard let board = try? read(worksheetURL(sheet)) else { continue }
                 for node in board.nodes {
+                    // A szerver fájljára mutató webcím (abszolút link, más projektből is, pl. `https://…/proj/al/x.pdf`):
+                    // a fájl használatban van. A gazdagép nem számít (a szerver címét nem ismeri); csak létező fájlnál jelent valamit.
+                    if let link = node.link, link.kind == .url, let address = URLComponents(string: link.target) {
+                        let parts = address.path.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
+                        if parts.count >= 2, let name = parts.last, name.contains("."), !parts.contains(where: { $0.hasPrefix(".") }) {
+                            result.insert(parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/") + "/" + name)
+                        }
+                    }
                     guard let file = node.file, !file.isCommon, let owner = file.sheet(from: sheet) else { continue }
                     result.insert(owner.folderURL + "/" + (mediaFiles(owner)[file.asset] ?? file.asset))
                 }
@@ -3366,6 +3497,25 @@ package final class WorksheetStore: @unchecked Sendable {
                       return link.target == reference || (try? WebPresentationReference(link.target))?.relativePath == reference
                   }) else { continue }
             scheduleThumbnail(sheet, urgent: true)
+        }
+    }
+
+    /// A lap mappájában tárolt fájl (`asset`) használata a projekt lapjain: a tartalma változásakor ezek dobozai frissülnek.
+    package func fileUsage(asset: String, at owner: WorksheetPath) -> [Usage] {
+        lock.withLock {
+            let name = (try? context(owner))?.local.mediaFiles?[asset] ?? asset
+            // A tulajdonos lap címe kétféle alakban állhat (a doboz forrásából mappacím, a kérésből a feloldott főlap).
+            let forms = Set([owner.url, owner.parts.joined(separator: "/"), resolvedLocked(owner).url])
+            let index = usageIndexLocked(owner.parts[0])
+            var merged: [String: Usage] = [:], order: [String] = []
+            for form in forms.sorted() {
+                for usage in index[.file(owner: form, name: name)] ?? [] {
+                    if let known = merged[usage.sheet] {
+                        merged[usage.sheet] = Usage(sheet: usage.sheet, title: usage.title, nodes: known.nodes + usage.nodes)
+                    } else { merged[usage.sheet] = usage; order.append(usage.sheet) }
+                }
+            }
+            return order.compactMap { merged[$0] }
         }
     }
 

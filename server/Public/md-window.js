@@ -3,14 +3,18 @@
 // bal oldalt a forrás, jobb oldalt az élő előnézet (gépelés után 300 ms-mal a szervertől, `/api/text/page`); a két
 // oldal görgetése összehangolt, a tartalomjegyzék mindkettőt a címsorhoz viszi. Mentés: gomb, Ctrl/Cmd+S, és gépelés
 // után néhány másodperccel magától; a szerver a doboz változásszámlálóját (`rev`) ellenőrzi (mint a text-editor.js).
+// Sima doboz szövege (`data-box`, 2026-12-07): a forrás az oldalba ágyazva érkezik, a mentés `/api/box-text`, az ütközést a
+// kiinduló szöveg (`base`) jelzi.
 import {indentLines} from "./text-indent.js?v=1";
+import {sourceEditor} from "./source-editor.js?v=4";
 import {onNewBuild, watchPageUpdates} from "./page-updates.js";
 
 const root = document.querySelector("#md-window");
 if (root) {
   const {path, node, csrf} = root.dataset;
-  const editable = root.dataset.editable === "true";
-  const area = root.querySelector(".md-window-source"), preview = root.querySelector(".md-preview"), toc = root.querySelector(".md-toc ol");
+  const editable = root.dataset.editable === "true", boxText = root.dataset.box === "true";
+  let area = root.querySelector(".md-window-source");
+  const preview = root.querySelector(".md-preview"), toc = root.querySelector(".md-toc ol");
   const status = root.querySelector(".text-editor-status"), save = root.querySelector("[data-save]");
   const show = (text, problem = false) => { status.textContent = text; status.classList.toggle("error", problem); };
   // Amelyik oldalt a felhasználó görgeti (`source`), az vezet: az előnézet követi. A tartalomjegyzék mindkettőt maga állítja.
@@ -33,6 +37,23 @@ if (root) {
     history.replaceState(null, "", link.getAttribute("href"));
   });
 
+  // Szerkesztőnek a forrás színezve (2026-12-07, docs/md-kulso-szerkeszto-plan.md 2. lépés): a szerver szövegmezője helyén
+  // a forrásszerkesztő (source-editor.js) soronkénti rajzolással; a szövegmező felületét utánozza (`value`, kijelölés,
+  // `input`). Betöltésig nem szerkeszthető.
+  const enable = on => {
+    area.contentEditable = on ? "plaintext-only" : "false";
+    if (on && area.contentEditable !== "plaintext-only") area.contentEditable = "true";
+  };
+  if (editable && area) {
+    const editor = sourceEditor({value: area.value, label: area.getAttribute("aria-label") ?? "", lines: true, rows: 1});
+    editor.classList.add("md-window-source");
+    editor.spellcheck = false;
+    editor.style.minHeight = "";
+    area.replaceWith(editor);
+    area = editor;
+    enable(false);
+  }
+
   if (editable && area) {
     let rev = Number(root.dataset.rev) || 0, saved = "", saving = false, timer = null, blocked = false, crlf = false, rendering = null;
     const lines = text => text.split("\n").length;
@@ -40,6 +61,13 @@ if (root) {
     const refresh = () => { save.disabled = saving || blocked || !dirty(); };
 
     async function load() {
+      if (boxText) {
+        saved = area.value;
+        enable(true);
+        show(lines(saved).toLocaleString("hu-HU") + " sor");
+        refresh();
+        return;
+      }
       const response = await fetch("/api/box-file/" + path + "?id=" + encodeURIComponent(node), {cache: "no-store"});
       if (!response.ok) throw Error("A fájl nem tölthető be (" + response.status + ").");
       const raw = await response.text();
@@ -47,7 +75,7 @@ if (root) {
       crlf = /\r\n/.test(raw);
       area.value = raw;
       saved = area.value;
-      area.disabled = false;
+      enable(true);
       show("Betöltve · " + lines(saved).toLocaleString("hu-HU") + " sor");
       refresh();
     }
@@ -77,18 +105,21 @@ if (root) {
       const text = area.value;
       show("Mentés…");
       try {
-        const response = await fetch("/api/text-file/" + path + "?id=" + encodeURIComponent(node) + "&rev=" + rev, {method: "PUT",
-          headers: {"X-CSRF-Token": csrf, "Content-Type": "text/plain; charset=utf-8"}, body: crlf ? text.replace(/\n/g, "\r\n") : text});
+        const response = boxText
+          ? await fetch("/api/box-text/" + path, {method: "PUT", headers: {"X-CSRF-Token": csrf, "Content-Type": "application/json"},
+            body: JSON.stringify({id: node, text, base: saved})})
+          : await fetch("/api/text-file/" + path + "?id=" + encodeURIComponent(node) + "&rev=" + rev, {method: "PUT",
+            headers: {"X-CSRF-Token": csrf, "Content-Type": "text/plain; charset=utf-8"}, body: crlf ? text.replace(/\n/g, "\r\n") : text});
         if (response.status === 409) {
           blocked = true;
-          show("A fájlt közben más is módosította. A mentéshez töltsd újra az oldalt (a mostani szöveged előtte másold ki).", true);
+          show((boxText ? "A doboz szövegét" : "A fájlt") + " közben más is módosította. A mentéshez töltsd újra az oldalt (a mostani szöveged előtte másold ki).", true);
           return;
         }
         if (!response.ok) {
           const detail = await response.json().catch(() => ({}));
           throw Error(detail.reason || "A mentés sikertelen (" + response.status + ").");
         }
-        rev = (await response.json()).rev;
+        if (!boxText) rev = (await response.json()).rev;
         saved = text;
         show("Mentve · " + lines(text).toLocaleString("hu-HU") + " sor · " + new Date().toLocaleTimeString("hu-HU"));
       } catch (error) {
@@ -120,9 +151,8 @@ if (root) {
       event.preventDefault();
       const change = indentLines(area.value, area.selectionStart, area.selectionEnd, event.shiftKey, "\t");
       if (!change) return;
-      area.setRangeText(change.insert, change.from, change.to);
+      area.replaceRange(change.from, change.to, change.insert);
       area.setSelectionRange(change.selection[0], change.selection[1]);
-      area.dispatchEvent(new Event("input"));
     });
 
     // Összehangolt görgetés: a forrás felső sora előtti utolsó címsor az előnézetben ugyanott áll (a két címsor közti

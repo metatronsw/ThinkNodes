@@ -1,9 +1,9 @@
-import {code, isWord} from "./scanner.js";
+import {code, isWord} from "./scanner.js?v=2";
 import {jsonLanguage} from "./json.js";
 import {cssLanguage} from "./css.js";
-import {javaScriptLanguage} from "./javascript.js";
-import {swiftLanguage} from "./swift.js";
-import {htmlLanguage, xmlLanguage} from "./html.js?v=2";
+import {javaScriptLanguage, jsxLanguage} from "./javascript.js?v=2";
+import {swiftLanguage} from "./swift.js?v=2";
+import {htmlLanguage, xmlLanguage} from "./html.js?v=3";
 
 // Markdown (MarkdownLanguage.swift): a szerkesztő forrásnézete. Soronként
 // olvas, nem teljes CommonMark-elemzés: a tévedés legfeljebb rossz szín. A jelek ASCII-k, a döntések csak ASCII
@@ -27,7 +27,7 @@ const trailing = new Set([".", ",", ":", ";", "!", "?", "*", "_", "~", "'", '"']
 
 /// Kódblokk nyelve az információs szó szerint (kisbetűsen).
 const fenceLanguages = new Map([
-  ["json", jsonLanguage], ["css", cssLanguage], ["js", javaScriptLanguage], ["javascript", javaScriptLanguage], ["mjs", javaScriptLanguage],
+  ["json", jsonLanguage], ["css", cssLanguage], ["js", javaScriptLanguage], ["javascript", javaScriptLanguage], ["mjs", javaScriptLanguage], ["jsx", jsxLanguage],
   ["swift", swiftLanguage], ["html", htmlLanguage], ["xml", xmlLanguage], ["svg", xmlLanguage],
 ]);
 

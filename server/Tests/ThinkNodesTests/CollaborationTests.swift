@@ -374,6 +374,11 @@ import VaporTesting
     let after = try act(b, "select", node: "other")
     #expect(!after.participants.contains { $0.name == "anna" })
     #expect(after.participants.first { $0.name == "bela" }?.node == "other")
+    // A lap bezárása (1001-es zárás): azonnal távozik, türelmi idő nélkül; a doboza rögtön felszabadul.
+    _ = try act(a, "select", node: "box")
+    live.markGoingAway(path, client: a.name)
+    let gone = try act(b, "select", node: "box")
+    #expect(!gone.participants.contains { $0.name == "anna" } && gone.participants.first { $0.name == "bela" }?.node == "box")
 }
 
 /// Az oldaltérkép nézője is a projekt jelenlévője (Felhasználók szekció): név szerint egyszer, a vendég csak számként;
@@ -392,6 +397,18 @@ import VaporTesting
     live.visit(project: "masik", client: "b1", user: anna, color: "#123456", avatar: 3, leaving: false)
     var people = live.projectPeople("proj")
     #expect(people.users.map(\.name) == ["anna"] && people.users.first?.avatar == 3 && people.guests == 1)
+    // Ugyanaz a vendég (munkamenet) két lapfülön egyszer számít.
+    live.visit(project: "proj", client: "g2", user: nil, color: "#888888", avatar: 1, leaving: false, session: "s1")
+    live.visit(project: "proj", client: "g3", user: nil, color: "#888888", avatar: 1, leaving: false, session: "s1")
+    #expect(live.projectPeople("proj").guests == 2)
+    live.visit(project: "proj", client: "g2", user: nil, color: "#888888", avatar: 1, leaving: true, session: "s1")
+    live.visit(project: "proj", client: "g3", user: nil, color: "#888888", avatar: 1, leaving: true, session: "s1")
+    // Szkript nélküli néző: a lapletöltéskor felvett helyét a szkriptes jelentkezés kiváltja (nem marad kettő).
+    live.visit(project: "proj", client: Collaboration.pageClient("s2"), user: anna, color: "#123456", avatar: 3, leaving: false, folder: "x", session: "s2")
+    #expect(live.projectPeople("proj").users.first?.places.count == 3)
+    live.visit(project: "proj", client: "a3", user: anna, color: "#123456", avatar: 3, leaving: false, folder: "x", session: "s2")
+    #expect(live.projectPeople("proj").users.first?.places.count == 3)
+    live.visit(project: "proj", client: "a3", user: anna, color: "#123456", avatar: 3, leaving: true, session: "s2")
     // A helyek (lapfülenként): az oldaltérkép mappája és a Chat oldal; a háttérben lévő hely és a csak háttérben lévő személy.
     #expect(people.users.first?.places.count == 2 && people.users.first?.away == false)
     live.visit(project: "proj", client: "a1", user: anna, color: "#123456", avatar: 3, leaving: false, away: true, folder: "sub")

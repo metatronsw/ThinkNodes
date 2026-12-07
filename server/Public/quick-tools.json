@@ -1,5 +1,5 @@
 {
- "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', .web doboznál 'web', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok. Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
+ "about": "Gyors eszközök leírója (jobb kattintás objektumon: gombok a kattintás pontjától terjeszkedve; editor.js quickRows / renderFlyout). Kézzel szerkeszthető; a változás a lap újratöltése után él. 'noMenu': true = a hagyományos (szöveges) helyi menü minden objektumon ki van kapcsolva (a vászon üres részén megmarad); megadható típusnevek listája is (vonalnál 'edge'), vagy false. 'groups': lenyíló csoportok – label: felirat; open: 'row' (sor), 'column' (oszlop) vagy 'grid' (rács, 'columns' oszloppal); items: a csoport gombjai; icon (nem kötelező): állandó ikon neve az icons.svg-ből, nélküle az aktuális érték ikonja látszik. 'layouts': objektumtípusonként (node-types.json típusnév, vonalnál 'edge', .web doboznál 'web', csoportos kijelölésnél 'batch'; '*' = minden más típus) az elrendezés: 'rows' – a sorok, soronként gomb- vagy csoportnevek (ha nincs megadva, a tulajdonságpanel csoportjai, csoportonként egy sor); 'before' / 'after' – a sorok előtt, illetve után álló további sorok (az itt megnevezett gombok a panel automatikus soraiból kimaradnak); 'opposite' – a kattintás túloldalán megjelenő sorok; 'more': true – a meg nem nevezett, de az objektumon érvényes gombok a „Továbbiak” lenyíló csoportba kerülnek (az utolsó előtti sor végén). Ami egy objektumon éppen nem érvényes (pl. link-open link nélkül), kimarad. 'tools': a használható gombazonosítók jegyzéke (csak tájékoztató, a program nem olvassa).",
  "noMenu": true,
  "groups": {
   "font": {
@@ -105,6 +105,13 @@
     "distribute-x",
     "distribute-y"
    ]
+  },
+  "more": {
+   "label": "Továbbiak",
+   "open": "grid",
+   "columns": 4,
+   "icon": "more",
+   "items": []
   }
  },
  "layouts": {
@@ -242,6 +249,285 @@
     ]
    ]
   },
+  "text": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "edit-text"
+    ],
+    [
+     "font-size",
+     "uppercase",
+     "fit-content",
+     "file-justify",
+     "text-color",
+     "fill"
+    ],
+    [
+     "new-structure",
+     "copy-link",
+     "tags",
+     "log-link",
+     "file-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "code": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "edit-text"
+    ],
+    [
+     "font-size",
+     "uppercase",
+     "fit-content",
+     "file-justify",
+     "text-color",
+     "fill"
+    ],
+    [
+     "new-structure",
+     "copy-link",
+     "tags",
+     "log-link",
+     "file-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "table": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "edit-cells",
+     "table-name",
+     "new-chart"
+    ],
+    [
+     "content-fit",
+     "font-size",
+     "text-color",
+     "fill"
+    ],
+    [
+     "table-csv",
+     "copy-link",
+     "tags",
+     "log-link",
+     "file-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "csv": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "edit-cells",
+     "table-name",
+     "new-chart"
+    ],
+    [
+     "content-fit",
+     "font-size",
+     "text-color",
+     "fill"
+    ],
+    [
+     "table-csv",
+     "copy-link",
+     "tags",
+     "log-link",
+     "file-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "image": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment"
+    ],
+    [
+     "image-ratio",
+     "image-size",
+     "elevation"
+    ],
+    [
+     "frame",
+     "frame-width",
+     "fill"
+    ],
+    [
+     "copy-link",
+     "tags",
+     "log-link",
+     "file-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "audio": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "fill",
+     "elevation"
+    ],
+    [
+     "copy-link",
+     "tags",
+     "log-link",
+     "file-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "document": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "fill",
+     "elevation"
+    ],
+    [
+     "copy-link",
+     "tags",
+     "log-link",
+     "file-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "preview": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "link-target",
+     "link-open",
+     "link-preview",
+     "link-remove"
+    ],
+    [
+     "frame",
+     "frame-width",
+     "fill",
+     "elevation"
+    ],
+    [
+     "tags",
+     "log-link",
+     "link-public",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "chart": {
+   "rows": [
+    [
+     "edit-name",
+     "edit-comment",
+     "chart-type",
+     "chart-labels",
+     "chart-values",
+     "chart-header"
+    ],
+    [
+     "fill",
+     "elevation"
+    ],
+    [
+     "tags",
+     "log-link",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
+  "junction": {
+   "rows": [
+    [
+     "edit-name",
+     "rotation",
+     "diameter",
+     "fill"
+    ],
+    [
+     "tags",
+     "log-link",
+     "delete"
+    ]
+   ],
+   "opposite": [
+    [
+     "ping"
+    ]
+   ],
+   "more": true
+  },
   "*": {
    "before": [
     [
@@ -323,6 +609,9 @@
   "structure-collapse": "Struktúra: konténer összecsukása / kibontása (csak a név és az összegzés látszik)",
   "web-update": ".web doboz: Weboldal frissítése – ZIP vagy mappa: teljes csere (a régi a lomtárba), fájlok: összefésülés (azonos nevű cseréje, új felvétele); kezelési joggal",
   "background-free": "Keret nélkül (háttér és keret nélkül, a szöveg szabadon a vásznon)",
-  "github": "Doboz: GitHub-nézet (a szöveg a .md fájldoboz nézetével: táblázat, kódblokk, lista; sima sortöréssel)"
+  "github": "Doboz: GitHub-nézet (a szöveg a .md fájldoboz nézetével: táblázat, kódblokk, lista; sima sortöréssel)",
+  "image-ratio, image-size": "Kép: Eredeti arány, Eredeti méret",
+  "frame": "Kép és előnézetes doboz: keret ki / be",
+  "fit-content, file-justify, edit-text": "Szövegfájl: doboz a tartalom méretéhez, sorkizárás (.txt), szerkesztés a dobozon"
  }
 }

@@ -325,6 +325,20 @@ import VaporTesting
     let links = Dictionary(uniqueKeysWithValues: updates[0].sheet.nodes.map { ($0.id, $0.link?.target ?? "") })
     #expect(links == ["rel": "uj", "abs": "/proj/uj", "other": "/proj"])
 
+    // Más projekt abszolút laplinkje és a szerver címére mutató webcíme (más gazdagépé nem) is követi (2026-12-07).
+    let otherProject = try WorksheetPath(["masik"])
+    var foreign = try store.open(otherProject, user: owner)
+    foreign.nodes = [
+        Idea(id: "abs", text: "Abszolút", position: Point(x: 0, y: 0), link: NodeLink(kind: .sheet, target: "/proj/al")),
+        Idea(id: "web", text: "Cím", position: Point(x: 0, y: 100), link: NodeLink(kind: .url, target: "https://tn.example/proj/al/lap?edit=1#d")),
+        Idea(id: "kulso", text: "Külső", position: Point(x: 0, y: 200), link: NodeLink(kind: .url, target: "https://mas.example/proj/al/lap")),
+    ]
+    foreign = try store.update(otherProject, worksheet: foreign, user: owner)
+    let everywhere = store.folderLinkUpdates(project: "proj", from: ["proj", "al"], to: renamed.parts, hosts: ["tn.example"])
+    #expect(everywhere.map(\.path.url) == ["proj/proj", "masik/masik"])
+    let foreignLinks = Dictionary(uniqueKeysWithValues: everywhere[1].sheet.nodes.map { ($0.id, $0.link?.target ?? "") })
+    #expect(foreignLinks == ["abs": "/proj/uj", "web": "https://tn.example/proj/uj/lap?edit=1#d", "kulso": "https://mas.example/proj/al/lap"])
+
     // Lap nélküli projekt: a főoldalra mappakártyaként kerül.
     try FileManager.default.createDirectory(at: root.appendingPathComponent("csakfajl"), withIntermediateDirectories: true)
     try Data(#"{"owner":"owner","guestReadable":false}"#.utf8).write(to: root.appendingPathComponent("csakfajl/.settings.json"))
@@ -557,6 +571,7 @@ import VaporTesting
     let project = try WorksheetPath(["proj"])
     _ = try store.open(project, user: admin)
     try Data("szöveg".utf8).write(to: root.appendingPathComponent("proj/jegyzet.txt"))
+    _ = try store.open(try WorksheetPath(["proj", "al"]), user: admin)
     let names = { try store.folderListing(project, user: admin, unlocks: []).files.map(\.name) }
 
     try await withApp(configure: { app in configure(app, store: store) }) { app in
@@ -568,6 +583,12 @@ import VaporTesting
         // A fájlok a vászon alatt, a lapok után (a mappa fájljai), a terület ráejtési célpont; külön Fájlok szekció nincs.
         #expect(html.contains("class=\"file-grid tree-files with-actions\"") && html.contains("id=\"sitemap-tree\" data-sitemap-tree data-drop-folder=\"proj\" data-upload=\"true\""))
         #expect(!html.contains("data-sitemap-files") && html.contains("files-all"))
+        // Az áthelyezés célmappái egyszer az oldalon (`move-targets`), a fájl sorában üres választó és szkript nélküli link;
+        // a link címén ennél a fájlnál a teljes lista.
+        #expect(html.components(separatedBy: "<template id=\"move-targets\">").count == 2)
+        #expect(html.contains("data-move-targets data-exclude=\"proj\"") && html.contains("move=proj%2Fjegyzet%2Etxt"))
+        let picked = try await get(browser, "/proj/?map&move=proj%2Fjegyzet.txt", headers: ["Cookie": session.cookie]).body.string
+        #expect(picked.contains("aria-label=\"Célmappa · jegyzet.txt\"><option value=\"proj/al\""))
         let csrf = try attribute("data-csrf=\"", in: html)
         struct Action: Content { let action: String; let name: String; let value: String?; let page: String; let csrf: String }
         func act(_ action: String, _ name: String, _ value: String? = nil) async throws -> TestingHTTPResponse {
@@ -743,6 +764,14 @@ import VaporTesting
     _ = try store.update(path, worksheet: sheet, user: admin)
     #expect(try #require(store.lastEdited(project: "proj")) > before)
     #expect(store.linkedFiles(project: "proj").contains("proj/al/jegyzet.txt"))
+    // A fájlra mutató webcím más projektből (abszolút link): a fájl sem „nincs lapon”.
+    try Data("másik".utf8).write(to: root.appendingPathComponent("proj/al/masodik.txt"))
+    #expect(!store.linkedFiles(project: "proj").contains("proj/al/masodik.txt"))
+    let other = try WorksheetPath(["masik"])
+    var foreign = try store.open(other, user: admin)
+    foreign.nodes.append(Idea(id: "l1", text: "Fájl", position: Point(x: 0, y: 0), link: NodeLink(kind: .url, target: "https://tn.example/proj/al/masodik.txt")))
+    _ = try store.update(other, worksheet: foreign, user: admin)
+    #expect(store.linkedFiles(project: "proj").contains("proj/al/masodik.txt"))
 }
 
 // A „nincs lapon” jelölés (`linkedFiles`) nagy projekten: 20 almappa × 20 lap, laponként 3 fájldoboz. Az eredmény a fájl

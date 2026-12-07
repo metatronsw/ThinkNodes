@@ -78,6 +78,23 @@ struct HTMLLanguage: CodeLanguage {
                 scanner.mark(.punctuation, from: start)
                 scanner.skipWhile { $0.isSpace }
                 let value = scanner.position, quote = scanner.current
+                // `style="…"` CSS-deklarációk, `on…="…"` eseménykezelő (JavaScript): az idézőjelek szövegként, a tartalom a
+                // nyelv szerint.
+                let embedded: (any CodeLanguage)? = attribute == "style" ? CSSLanguage()
+                    : attribute.count > 2 && attribute.hasPrefix("on") ? JavaScriptLanguage() : nil
+                if quote == UInt8(ascii: "\"") || quote == UInt8(ascii: "'"), let embedded {
+                    scanner.position += 1
+                    scanner.mark(.string, from: value)
+                    var close = scanner.position
+                    while close < scanner.end && scanner.bytes[close] != quote { close += 1 }
+                    scanner.scan(embedded, until: close)
+                    if scanner.current == quote {
+                        let end = scanner.position
+                        scanner.position += 1
+                        scanner.mark(.string, from: end)
+                    }
+                    continue
+                }
                 if quote == UInt8(ascii: "\"") || quote == UInt8(ascii: "'") {
                     // A HTML-ben nincs `\` védés, és az érték több soros is lehet.
                     scanner.position += 1

@@ -1,6 +1,6 @@
 /// Swift: megjegyzés (egymásba ágyazott `/* */` is), szöveg (`\(…)` beágyazással, többsoros `"""`, nyers `#"…"#`),
 /// szám, kulcsszó, attribútum (`@MainActor`), fordítási utasítás (`#if`), nagybetűs név (típus), függvényhívás,
-/// pont utáni tag, írásjelek.
+/// pont utáni tag, reguláris kifejezés (`/…/` érték helyén, `#/…/#`), írásjelek.
 struct SwiftLanguage: CodeLanguage {
     let extensions = ["swift"]
 
@@ -25,25 +25,33 @@ struct SwiftLanguage: CodeLanguage {
         code(&scanner, depth: 0)
     }
 
+    /// Érték jellegű kulcsszavak: utánuk a `/` osztás.
+    private static let values: Set<String> = ["false", "nil", "self", "Self", "super", "true"]
+
     /// Kód olvasása a végéig, illetve `depth > 0` esetén a `\(` beágyazást záró `)` jelig (a jelet nem lépi át).
     private func code(_ scanner: inout CodeScanner, depth: Int) {
         var parentheses = 0
+        // Érték áll-e közvetlenül előttünk (ekkor a `/` osztás, egyébként reguláris kifejezés kezdete lehet).
+        var afterValue = false
         while !scanner.atEnd {
             let byte = scanner.current, start = scanner.position
+            if byte.isSpace { scanner.position += 1; continue }
+            if byte == UInt8(ascii: "/") && scanner.peek() == UInt8(ascii: "/") { scanner.scanLineComment(); continue }
+            if byte == UInt8(ascii: "/") && scanner.peek() == UInt8(ascii: "*") { blockComment(&scanner); continue }
+            let wasValue = afterValue
+            afterValue = true
             switch byte {
-            case _ where byte.isSpace:
-                scanner.position += 1
-            case UInt8(ascii: "/") where scanner.peek() == UInt8(ascii: "/"):
-                scanner.scanLineComment()
-            case UInt8(ascii: "/") where scanner.peek() == UInt8(ascii: "*"):
-                blockComment(&scanner)
             case UInt8(ascii: "\""):
                 string(&scanner, hashes: 0, depth: depth)
+            case UInt8(ascii: "/") where !wasValue && regularExpression(&scanner, hashes: 0):
+                break
             case UInt8(ascii: "#"):
                 var hashes = 0
                 while scanner.peek(hashes) == UInt8(ascii: "#") { hashes += 1 }
                 if scanner.peek(hashes) == UInt8(ascii: "\"") {
                     string(&scanner, hashes: hashes, depth: depth)
+                } else if scanner.peek(hashes) == UInt8(ascii: "/") && regularExpression(&scanner, hashes: hashes) {
+                    // #/…/# – kiterjesztett reguláris kifejezés (több soros is lehet)
                 } else if scanner.peek().isLetter {
                     scanner.position += 1
                     scanner.skipWhile { $0.isWord }
@@ -51,6 +59,7 @@ struct SwiftLanguage: CodeLanguage {
                 } else {
                     scanner.position += 1
                     scanner.mark(.punctuation, from: start)
+                    afterValue = false
                 }
             case UInt8(ascii: "@") where scanner.peek().isLetter || scanner.peek() == UInt8(ascii: "_"):
                 scanner.position += 1
@@ -70,6 +79,7 @@ struct SwiftLanguage: CodeLanguage {
                 let next = scanner.nextSignificant
                 if !member, Self.keywords.contains(word) {
                     scanner.mark(.keyword, from: start)
+                    afterValue = Self.values.contains(word)
                 } else if !member, Self.contextual.contains(word), !Self.followsName(next) {
                     scanner.mark(.keyword, from: start)
                 } else if byte >= 65 && byte <= 90 {
@@ -87,8 +97,38 @@ struct SwiftLanguage: CodeLanguage {
                 }
                 scanner.position += 1
                 scanner.mark(.punctuation, from: start)
+                // `?` és `!` (opcionális lánc, kicsomagolás) után is érték áll.
+                afterValue = [UInt8(ascii: ")"), UInt8(ascii: "]"), UInt8(ascii: "}"), UInt8(ascii: "?"), UInt8(ascii: "!")].contains(byte)
             }
         }
+    }
+
+    /// Reguláris kifejezés: `/…/` (a `/` után nem állhat szóköz, egy soros) vagy `#/…/#` (`hashes` darab `#`, több
+    /// soros is lehet). Ha nincs lezárva, nem reguláris kifejezés (`false`, a pozíció változatlan).
+    private func regularExpression(_ scanner: inout CodeScanner, hashes: Int) -> Bool {
+        let start = scanner.position, open = start + hashes + 1
+        if hashes == 0 && (open >= scanner.end || scanner.bytes[open].isSpace) { return false }
+        var index = open, inClass = false
+        func at(_ position: Int) -> UInt8 { position >= 0 && position < scanner.bytes.count ? scanner.bytes[position] : 0 }
+        while index < scanner.end {
+            let byte = scanner.bytes[index]
+            if byte == UInt8(ascii: "\n") && hashes == 0 { return false }
+            if byte == UInt8(ascii: "\\") { index += 2; continue }
+            if byte == UInt8(ascii: "[") { inClass = true }
+            else if byte == UInt8(ascii: "]") { inClass = false }
+            else if byte == UInt8(ascii: "/") && !inClass {
+                var closing = 0
+                while closing < hashes && at(index + 1 + closing) == UInt8(ascii: "#") { closing += 1 }
+                if closing == hashes {
+                    if hashes == 0 && at(index - 1).isSpace { return false }
+                    scanner.position = min(index + 1 + hashes, scanner.end)
+                    scanner.mark(.string, from: start)
+                    return true
+                }
+            }
+            index += 1
+        }
+        return false
     }
 
     /// Ami egy név (és nem kulcsszó) után áll: hívás, értékadás, tagelérés, felsorolás vége.

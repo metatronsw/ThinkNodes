@@ -91,9 +91,14 @@ private func marks(_ source: String, _ ext: String) -> [String] {
     #expect(marks("x = a / b / c; y = /[/]\\/+/gi.test(s); return /re/", "js") == [
         "o:=", "o:/", "o:/", "o:;", "o:=", "s:/[/]\\/+/gi", "o:.", "f:test", "o:(", "o:);", "k:return", "s:/re/",
     ])
-    // Sablonszöveg beágyazással; a beágyazott kapcsos zárójel nem zárja a beágyazást.
+    // Sablonszöveg beágyazással; a beágyazott kapcsos zárójel nem zárja a beágyazást. Az objektumkulcs tulajdonság.
     #expect(marks("`a ${f({b: 1})} c` + 'd'", "js") == [
-        "s:`a ", "o:${", "f:f", "o:({", "o::", "n:1", "o:})}", "s: c`", "o:+", "s:'d'",
+        "s:`a ", "o:${", "f:f", "o:({", "p:b", "o::", "n:1", "o:})}", "s: c`", "o:+", "s:'d'",
+    ])
+    // Vezérlő zárójel és blokk után reguláris kifejezés, objektum után osztás.
+    #expect(marks("if (x) /a/.test(y); f() {}\n/b/; z = {c: 1} / 2", "js") == [
+        "k:if", "o:(", "o:)", "s:/a/", "o:.", "f:test", "o:(", "o:);", "f:f", "o:()", "o:{}", "s:/b/", "o:;", "o:=", "o:{", "p:c", "o::", "n:1", "o:}",
+        "o:/", "n:2",
     ])
     // Pont utáni név nem kulcsszó; érték jellegű kulcsszó után a `/` osztás.
     #expect(marks("Array.from(x).default; this / 2", "js") == ["t:Array", "o:.", "f:from", "o:(", "o:).", "p:default", "o:;", "k:this", "o:/", "n:2"])

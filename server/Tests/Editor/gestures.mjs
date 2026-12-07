@@ -1473,7 +1473,7 @@ await step("Fájlfeltöltés", async () => {
   const archiveDownload = () => prop("aria-label", "Letöltés · anyag.zip", graphic(archiveNode.id));
   assert.equal(text(archiveDownload()), "anyag.zip");
   await properties(archiveNode.id);
-  assert.ok(button("Fájlnév szerkesztése") && button("Megjegyzés szerkesztése") && button("Keret nélkül"));
+  assert.ok(button("Fájlnév szerkesztése") && button("Megjegyzés szerkesztése") && await findTool("Keret nélkül"));
   // A fájlnév mindig látszik: nincs elrejtő gomb, és a megjegyzéshez sincs elrejtés / igazítás / NAGYBETŰS gomb.
   assert.ok(!button("Fájlnév elrejtése") && !button("Text elrejtése") && !button("Balra") && !button("NAGYBETŰS"));
   assert.equal((await findTool("Keret nélkül")).props["aria-pressed"], false);
@@ -1523,7 +1523,7 @@ await step("Fájlfeltöltés", async () => {
   // Képnél a megjelenés-módosítók közül csak a Kiemelés maradt; a kép háttér (felület) nélkül jelenik meg.
   const imageSurface = () => prop("class", "node-surface", graphic(animatedNode.id));
   await properties(animatedNode.id);
-  assert.ok(button("Kiemelés") && button("Link hozzáadása"));
+  assert.ok(button("Kiemelés") && await findTool("Link hozzáadása"), "the rarer tools sit in the Továbbiak group");
   for (const mode of ["Keret nélkül", "Üres", "Áttetsző"]) assert.equal(await findTool(mode), undefined, "an image has no background mode: " + mode);
   assert.equal(prop("aria-label", "Kép háttérszíne színválasztó", panel()), undefined);
   assert.equal(imageSurface(), undefined);

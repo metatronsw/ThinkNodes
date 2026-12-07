@@ -1,4 +1,4 @@
-import {code, isDigit, isSpace, isWord} from "./scanner.js";
+import {code, isDigit, isSpace, isWord} from "./scanner.js?v=2";
 
 // JSON (JSONLanguage.swift).
 const QUOTE = code('"'), SLASH = code("/"), STAR = code("*"), COLON = code(":"), MINUS = code("-"), DOT = code("."), PLUS = code("+"), E = code("e");

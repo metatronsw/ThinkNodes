@@ -8,12 +8,14 @@
 //
 // A visszaadott elem a szövegmező felületét utánozza (`value`, `selectionStart`, `selectionEnd`, `setSelectionRange`,
 // `input` esemény), így a hívó ugyanúgy kezelheti, mint egy `<textarea>`-t.
-import {highlightHTML} from "./highlight/index.js?v=3";
+// `lines`: soronként rajzol (`<span class="code-line">`), és gépeléskor csak a megváltozott sorokat cseréli – nagy fájlhoz
+// (a .md külön ablaka, md-window.js), ahol a teljes tartalom újraírása leütésenként lassú volna.
+import {highlightHTML, highlightTokens, tokensHTML} from "./highlight/index.js?v=4";
 
 // Visszavonási lista szerkesztőnként (`key`): a Log minden frissítéskor újraépíti az elemeket, a lista így megmarad.
 const histories = new Map();
 
-export function sourceEditor({value = "", key = "", label = "", placeholder = "", rows = 4, maxLength = Infinity} = {}) {
+export function sourceEditor({value = "", key = "", label = "", placeholder = "", rows = 4, maxLength = Infinity, lines = false} = {}) {
   const el = document.createElement("pre");
   el.className = "md-source source-editor";
   el.contentEditable = "plaintext-only";
@@ -32,8 +34,45 @@ export function sourceEditor({value = "", key = "", label = "", placeholder = ""
   if (key) histories.set(key, history);
   let composing = false;
 
+  // Soronkénti rajzolás: a legutóbb kirajzolt sorok HTML-je; a közös eleje és vége marad, a köztes sorok cserélődnek. Ha a
+  // böngésző írt a tartalomba (összetett bevitel), és a sorok elemei már nem egyeznek, az egész újra.
+  // `starts`: a sorok kezdete a szövegben – a kurzor helye így soron belül számolódik (nem az egész dokumentumon át).
+  let shown = null, starts = [0];
+  const renderLines = () => {
+    const tokens = highlightTokens(text, "md") ?? [], next = [];
+    starts = [];
+    for (let start = 0; ;) {
+      const end = text.indexOf("\n", start), stop = end < 0 ? text.length : end;
+      starts.push(start);
+      next.push(tokensHTML(text, tokens, start, stop) + "\n");
+      if (end < 0) break;
+      start = end + 1;
+    }
+    const nodes = el.childNodes;
+    if (!shown || nodes.length !== shown.length || [...nodes].some(node => node.nodeName !== "SPAN")) {
+      el.innerHTML = next.map(html => '<span class="code-line">' + html + "</span>").join("");
+      shown = next;
+      return;
+    }
+    let front = 0;
+    const shorter = Math.min(shown.length, next.length);
+    while (front < shorter && shown[front] === next[front]) front++;
+    let back = 0;
+    while (back < shorter - front && shown[shown.length - 1 - back] === next[next.length - 1 - back]) back++;
+    const removed = shown.length - front - back, added = next.slice(front, next.length - back);
+    for (let index = 0; index < removed; index++) nodes[front].remove();
+    const anchor = nodes[front] ?? null, fragment = document.createDocumentFragment();
+    for (const html of added) {
+      const line = document.createElement("span");
+      line.className = "code-line";
+      line.innerHTML = html;
+      fragment.append(line);
+    }
+    el.insertBefore(fragment, anchor);
+    shown = next;
+  };
   const render = () => {
-    el.innerHTML = highlightHTML(text, "md") + "\n";
+    if (lines) renderLines(); else el.innerHTML = highlightHTML(text, "md") + "\n";
     if (text) delete el.dataset.empty; else el.dataset.empty = "";
     history.text = text;
   };
@@ -43,13 +82,32 @@ export function sourceEditor({value = "", key = "", label = "", placeholder = ""
     while ((node = walker.nextNode())) { nodes.push([node, total]); total += node.length; }
     return nodes;
   };
+  // Soronkénti rajzolásnál a pont sora (`el` közvetlen gyermeke) és a soron belüli hely.
+  const lineOf = node => { while (node && node.parentNode !== el) node = node.parentNode; return node; };
   const offsetOf = (container, offset) => {
     const range = document.createRange();
+    if (lines && shown && el.childNodes.length === starts.length) {
+      if (container === el) return offset >= starts.length ? text.length : starts[offset];
+      const line = lineOf(container), index = line ? Array.prototype.indexOf.call(el.childNodes, line) : -1;
+      if (index >= 0) {
+        range.selectNodeContents(line);
+        try { range.setEnd(container, offset); } catch { return text.length; }
+        return Math.min(starts[index] + range.toString().length, text.length);
+      }
+    }
     range.selectNodeContents(el);
     try { range.setEnd(container, offset); } catch { return text.length; }
     return Math.min(range.toString().length, text.length);
   };
   const locate = offset => {
+    if (lines && shown && el.childNodes.length === starts.length && starts.length) {
+      let low = 0, high = starts.length - 1;
+      while (low < high) { const middle = (low + high + 1) >> 1; if (starts[middle] <= offset) low = middle; else high = middle - 1; }
+      const walker = document.createTreeWalker(el.childNodes[low], NodeFilter.SHOW_TEXT);
+      let node, rest = offset - starts[low], last = null;
+      while ((node = walker.nextNode())) { if (rest <= node.length) return [node, rest]; rest -= node.length; last = node; }
+      if (last) return [last, last.length];
+    }
     const nodes = textNodes();
     if (!nodes.length) return [el, 0];
     let low = 0, high = nodes.length - 1;

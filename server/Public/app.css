@@ -240,6 +240,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* A kép a teljes doboz rajza (csak a tartalom, Model.boxDrawing): a doboz belső margója nélkül, pontosan a doboz helyén. */
 .node-rest { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
 .node-file:has(> .node-body > .node-rest) { padding: 0; }
+/* Képről élőre váltáskor a kép marad felül, amíg az élő tartalom a mentett görgetési helyére áll (editor.js restHandover). */
+.node-file:has(.node-rest-handover) { position: relative; }
+.node-rest-handover { position: absolute; inset: 0; display: block; width: 100%; height: 100%; z-index: 1; pointer-events: none; -webkit-user-drag: none; user-select: none; }
 /* A rajzoló (editor.js canvasLayer): a gyökér a látható terület, benne a mozdulat rétege
    (csak eltolás és a mozdulat közbeni nagyítás: a grafikus kártya tolja) és a világkonténer (a rögzített nagyítás). A világ
    minden gyereke egy SVG a tartalma helyén és méretében (a viewBox a munkalap koordinátáit adja), amelyen a tartalma
@@ -262,6 +265,10 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .node-note.web-plain { padding: 0; height: 100%; box-sizing: border-box; }
 .web-plain-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
 .node-note.web-plain img { display: block; width: 100%; min-width: 0; height: auto; user-select: none; -webkit-user-drag: none; }
+/* A lejátszott YouTube-videó a HTML-rétegben (editor.js videoLayer): a Safari a foreignObject-beli iframe-et rossz helyre rajzolta. */
+.video-frame { position: absolute; border-radius: 5px; overflow: hidden; background: #000; }
+.video-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+.video-unmute { position: absolute; left: 8px; bottom: 8px; }
 .web-live { position: absolute; overflow: hidden; border-radius: 5px; pointer-events: none; opacity: 0; }
 .web-live.ready { opacity: 1; background: #fff; }
 /* Képkészítés (élőből passzívba váltás): az oldal elhalványul, középen „Rendering…” – a felirat képernyőn állandó méretű. */
@@ -1421,6 +1428,11 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .md-toc .md-toc-5, .md-toc .md-toc-6 { padding-left: 40px; }
 .md-window-source { min-height: 0; width: 100%; box-sizing: border-box; resize: none; white-space: pre; overflow: auto;
   font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size: 4; }
+/* Szerkesztőnek a forrásszerkesztő (source-editor.js, soronként): a teljes oszlop magasságában, tördelés nélkül, mint a szövegmező. */
+.md-window-source.source-editor { height: 100%; max-height: none; white-space: pre; overflow-wrap: normal; border-radius: 4px; }
+/* Soronként önálló blokk: a nem látható sorok elrendezése kimarad (gépeléskor nem az egész fájl rendeződik újra). */
+.md-window-source.source-editor > .code-line { display: block; content-visibility: auto; contain-intrinsic-size: auto 1.5em; }
+.md-window-source.source-editor[contenteditable="false"] { color: var(--muted); cursor: default; }
 .md-preview { position: relative; min-height: 0; overflow: auto; padding: 0 16px 40vh; font-size: 15px; line-height: 1.6; }
 @media (max-width: 760px) {
   .md-window-body, .md-window.md-editing .md-window-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }

@@ -1,5 +1,19 @@
 # Változások
 
+## 2026-12-07 délután – Séma-nézet, színezett .md ablak, átnevezés projektek között
+
+- **JSON Schema séma-nézete:** a séma fájl dobozán „Séma-konténer létrehozása”, a konténeren „Séma-nézet” kapcsoló (csak olvasás): típus és szabálysor (`0..150`, `email`), a kötelező mező kitöltött, az elhagyható csak keret; enum-konténer, `$ref` nyíl a `$defs` konténeréhez.
+- **.md külön ablak:** ugyanabban a lapfülben nyílik (visszatérés után a doboz nem marad zárolva); a forrás színezve szerkeszthető; a sima doboz szövege is szerkeszthető így („Szerkesztés teljes oldalon”).
+- **Átnevezés:** mappa, lap vagy projekt átnevezésekor a többi projekt abszolút laplinkjei és a szerverre mutató webcímek is követik.
+- **Kódszínezés:** JS-ben objektumkulcsok, JSX (`.jsx` is), `)` utáni reguláris kifejezés; Swiftben a `/…/` kifejezés; HTML-ben a `style` és az eseménykezelők tartalma is színes.
+- **Gyors eszközök:** típusonkénti elrendezés (a kép mérete és kerete külön sorban, szövegfájlnál szín és háttér, a CSV-letöltés az utolsó sorban).
+- **Safari:** a YouTube közös lejátszása a másik gép parancsára is elindul (némítva), a videó a dobozban marad; az aktív .web jobb klikkje után a szerkesztő visszakapja a fókuszt.
+- **Szerkesztő:** a nyugalmi képes doboz görgetősávja egy mozdulattal kijelöl és görget; az új vonal visszavonható; a fájl átnevezése és publikus jele a többi nyitott lapon azonnal frissül.
+- **Jelenlét:** a bezárt lapfül azonnal kilép, a vendég egyszer számít, az oldaltérképet szkript nélkül nézők is látszanak.
+- **Oldaltérkép:** a más projektből webcímmel használt fájl nem kap „nincs lapon” jelet; a nagy oldaltérkép kisebb (a célmappa-lista egyszer kerül az oldalra).
+- **Export:** a passzív .web kép minden látható szelete megjelenik; csak olvasó nézőnél a passzív .web is képet mutat.
+- **Gyorsabb betöltés:** a statikus fájlok előre tömörítve (brotli / gzip) mennek ki.
+
 ## 2026-12-07 – .md külön ablakban, gyorsabb nagy lapok, struktúra-konténer
 
 - **.md fájl külön ablakban (`?md=<doboz>`):** GitHub-nézet tartalomjegyzékkel, megosztható címmel olvasóknak is; a szerkesztő mellette a forrást látja élő előnézettel és összehangolt görgetéssel (mentés gombbal, Ctrl/Cmd+S-sel és magától). 1000 sor fölött a szerkesztő Szöveg panelje ezt ajánlja. A 100 KB-nál nagyobb .md doboz kijelölve sem ad többé hibát.

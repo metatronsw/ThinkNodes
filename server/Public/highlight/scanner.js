@@ -58,6 +58,13 @@ export class CodeScanner {
     if (last && last.kind === kind && last.end === start) last.end = this.position;
     else this.tokens.push({kind, start, end: this.position});
   }
+  /// Visszaállítási pont (próbaolvasás, pl. JSX-elem): a hely, a szakaszok száma és az utolsó vége (a `mark` összevonhat).
+  checkpoint() { return {position: this.position, count: this.tokens.length, end: this.tokens.at(-1)?.end ?? 0}; }
+  restore(saved) {
+    this.position = saved.position;
+    this.tokens.length = saved.count;
+    if (saved.count > 0) this.tokens[saved.count - 1].end = saved.end;
+  }
   /// Az utoljára megjelölt, `start`-nál kezdődő szakasz átsorolása.
   relabelLast(kind, start) {
     const last = this.tokens.at(-1);

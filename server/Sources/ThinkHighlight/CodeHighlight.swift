@@ -94,6 +94,15 @@ package struct CodeScanner {
         }
     }
 
+    /// Visszaállítási pont (próbaolvasás, pl. JSX-elem): a hely, a szakaszok száma és az utolsó vége (a `mark` összevonhat).
+    package struct Checkpoint { let position: Int, count: Int, end: Int }
+    package func checkpoint() -> Checkpoint { Checkpoint(position: position, count: tokens.count, end: tokens.last?.range.upperBound ?? 0) }
+    package mutating func restore(_ saved: Checkpoint) {
+        position = saved.position
+        tokens.removeLast(tokens.count - saved.count)
+        if saved.count > 0 { tokens[saved.count - 1].range = tokens[saved.count - 1].range.lowerBound..<saved.end }
+    }
+
     /// Az utoljára megjelölt, `start`-nál kezdődő szakasz átsorolása (pl. a szövegről utólag derül ki, hogy kulcs).
     package mutating func relabelLast(_ kind: CodeTokenKind, from start: Int) {
         guard let last = tokens.last, last.range.upperBound == position, last.range.lowerBound <= start else { return }
@@ -148,7 +157,7 @@ package extension UInt8 {
 
 package enum CodeHighlight {
     /// A színezett nyelvek. Új nyelv felvétele: egy új sor.
-    static let languages: [any CodeLanguage] = [JSONLanguage(), CSSLanguage(), JavaScriptLanguage(), SwiftLanguage(), HTMLLanguage(), HTMLLanguage.xml,
+    static let languages: [any CodeLanguage] = [JSONLanguage(), CSSLanguage(), JavaScriptLanguage(), JavaScriptLanguage.jsx, SwiftLanguage(), HTMLLanguage(), HTMLLanguage.xml,
                                                   MarkdownLanguage()]
 
     private static let byExtension: [String: any CodeLanguage] = {

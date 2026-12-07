@@ -274,12 +274,15 @@ package struct StructureSettings: Codable, Equatable, Sendable {
     package var digest: String?
     /// A dobozokból képzett JSON ujjlenyomata az utolsó szinkronkor: ha eltér, a dobozok változtak, és a forrás frissül.
     package var boxes: String?
+    /// A forrás nézete: nil – a forrás formátuma (.json, .swift); `schema` – a .json JSON Schema-nézete, csak olvasás
+    /// (Public/schema-boxes.js, docs/json-schema-plan.md 1. lépés).
+    package var kind: String?
 
-    package var isValid: Bool { (digest.map(validSlug) ?? true) && (boxes.map(validSlug) ?? true) }
+    package var isValid: Bool { (digest.map(validSlug) ?? true) && (boxes.map(validSlug) ?? true) && (kind == nil || kind == "schema") }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(digest: String? = nil, boxes: String? = nil) {
-        self.digest = digest; self.boxes = boxes
+    package init(digest: String? = nil, boxes: String? = nil, kind: String? = nil) {
+        self.digest = digest; self.boxes = boxes; self.kind = kind
     }
 }
 

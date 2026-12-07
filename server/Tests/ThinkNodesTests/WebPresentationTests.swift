@@ -651,11 +651,22 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     let after = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
     #expect(((try? FileManager.default.contentsOfDirectory(atPath: folder + "/.slices")) ?? []).isEmpty)
     // Vízszintesen is szeletelt (széles) oldal: sorok × oszlopok, sorfolytonos számozás; a kísérőben a teljes méret és az arány.
-    _ = try store.storeWebSnapshot(project, node: "web", image: fakePNG(4096, 900), anchors: [:], user: owner, unlocks: [], kind: .plain, tiles: [900, 300], columns: [4096, 1000], span: 2.5)
+    let wideVersion = try store.storeWebSnapshot(project, node: "web", image: fakePNG(4096, 900), anchors: [:], user: owner, unlocks: [], kind: .plain, tiles: [900, 300], columns: [4096, 1000], span: 2.5)
     for part in 1...3 { _ = try store.storeWebSnapshot(project, node: "web", image: fakePNG(part % 2 == 1 ? 1000 : 4096, part < 2 ? 900 : 300), anchors: [:], user: owner, unlocks: [], kind: .plain, part: part) }
     #expect(throws: (any Error).self) { try store.storeWebSnapshot(project, node: "web", image: fakePNG(10, 10), anchors: [:], user: owner, unlocks: [], kind: .plain, part: 4) }
     let wide = try store.webSnapshotCompanion(project, node: "web", user: owner, unlocks: [], kind: .plain)
     #expect(wide.width == 5096 && wide.height == 1200 && wide.tiles == [900, 300] && wide.columns == [4096, 1000] && wide.span == 2.5)
+    // A bélyegképen és a letöltött SVG-ben a doboz minden látható szelete (320 × 200-as doboz, 2,5-szeres szélesség: a 0. és
+    // a 2. szelet), nem csak a fő kép; a nem látszó 1. és 3. nem kerül bele.
+    board.nodes[0].webPlain = wideVersion
+    board = try store.update(project, worksheet: board, user: owner)
+    let tiledSVG = store.plainTiles(boardSVG(board, assetBase: "/demo"), sheet: board, path: project)
+    #expect(tiledSVG.contains("&amp;part=0\"") && tiledSVG.contains("&amp;part=2\"") && !tiledSVG.contains("&amp;part=1\"") && !tiledSVG.contains("&amp;part=3\""))
+    let tiledThumb = try store.preview(project, user: owner)
+    #expect(tiledThumb.contains(fakePNG(4096, 300).base64EncodedString()) && tiledThumb.contains(fakePNG(4096, 900).base64EncodedString())
+            && !tiledThumb.contains("&amp;part="))
+    board.nodes[0].webPlain = nil
+    board = try store.update(project, worksheet: board, user: owner)
     _ = try store.storeWebSnapshot(project, node: "web", image: fakePNG(800, 600), anchors: [:], user: owner, unlocks: [], kind: .plain)
     #expect(((try? FileManager.default.contentsOfDirectory(atPath: folder + "/.slices")) ?? []).isEmpty)
     #expect(!after.contains { $0.contains("~teljes-") } && after.contains { $0.hasSuffix("~web~teljes.png") } && after.contains { $0.hasSuffix("~web~kezi.png") })

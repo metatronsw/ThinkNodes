@@ -305,7 +305,7 @@ final class TrackLive: @unchecked Sendable {
             <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
               <noscript><p>A Log szerkesztéséhez JavaScript szükséges. <a href="\(escaped(address))&amp;lista">A bejegyzések listája (csak olvasható)</a></p></noscript>
             </main>
-            <script type="module" src="/log.js?v=25"></script>
+            <script type="module" src="/log.js?v=27"></script>
             """, updates: pages?.subscribe(.index))
     }
 

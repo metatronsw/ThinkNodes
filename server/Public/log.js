@@ -1,5 +1,5 @@
 import {logCounts, watchLogProject} from "./log-badge.js?v=4";
-import {sourceEditor} from "./source-editor.js?v=2";
+import {sourceEditor} from "./source-editor.js?v=4";
 import {attachSuggestions} from "./mention-suggest.js";
 import {watchPageUpdates} from "./page-updates.js";
 

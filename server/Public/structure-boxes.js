@@ -17,6 +17,7 @@
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
 import {nameLayout, textWidth, wrappedRows} from "./geometry.js?v=44";
+import {schemaTree} from "./schema-boxes.js?v=1";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;
@@ -69,11 +70,16 @@ export const formats = {
   },
   // Swift: csak olvasás (a dobozok szerkesztése nem írja át a kódot); a fa közvetlenül a forrásból (swiftTree, lent).
   swift: {tree: source => swiftTree(source)},
+  // JSON Schema (schema-boxes.js, docs/json-schema-plan.md 1. lépés): a .json forrás séma-nézete, csak olvasás. Nem
+  // kiterjesztés: a konténer választja (`structure.kind: "schema"`).
+  schema: {tree: source => schemaTree(source, {StructureError, escapeMarkdown, depthLimit, generatedLimit, nameLimit})},
 };
-export const structureExtensions = Object.keys(formats);
-export function structureFormat(filename) {
+export const structureExtensions = ["json", "swift"];
+// A forrás formátuma a fájlnévből; `kind`: a konténer választása (`schema`: a .json séma-nézete).
+export function structureFormat(filename, kind = null) {
   const extension = String(filename ?? "").split(".").at(-1).toLowerCase();
-  return Object.hasOwn(formats, extension) ? extension : null;
+  if (!structureExtensions.includes(extension)) return null;
+  return kind === "schema" && extension === "json" ? "schema" : extension;
 }
 
 // 4 × 32 bites FNV-szerű hash, sávonként más szorzóval és végső keveréssel (murmur3 fmix32): 32 hexa jegy
@@ -611,20 +617,23 @@ export function isNil(text, note, leaf = true) {
 }
 // Az automatikus megjelenés: kitöltés (típusszín), alak (mindig lekerekített doboz), üres érték: dőlt szöveg (a megszűnt
 // „üres” háttérmód helyett).
-function automaticLook(text, note, leaf, typeColors, shape) {
+// Séma elhagyható tulajdonsága (`optional`): „csak keret” – papírszínű kitöltés (a kötelező kitöltött, típusszínnel).
+function automaticLook(text, note, leaf, typeColors, shape, optional = false) {
   const empty = isNil(text, note, leaf);
-  return {fill: automaticFill(text, leaf, typeColors, note), shape: shape ?? "rounded", italic: empty || undefined};
+  return {fill: optional && leaf ? containerFill : automaticFill(text, leaf, typeColors, note), shape: shape ?? "rounded", italic: empty || undefined};
 }
 // A korábbi automatikus alak: a 2026-11-27-i köztes változat a számított tulajdonságot és a függvényt rombuszként
 // generálta; az ilyen rombusz automatikusnak számít (visszaáll dobozra), a kézzel állított alak marad.
 const beforeShape = node => (node.nameNote === "ƒ" || node.nameNote === "func") && node.shape === "diamond" ? "diamond" : "rounded";
 function fieldsFor(item, typeColors) {
   const leaf = leafLayout(item), before = item.previous;
-  const look = automaticLook(item.text, item.note, leaf, typeColors, item.shape);
+  const look = automaticLook(item.text, item.note, leaf, typeColors, item.shape, item.optional);
   if (!before) return {...look, textColor: ink, fontSize: leafFontSize, alignment: item.align ?? (leaf ? "center" : "left")};
   // A régi automatikus megjelenés (a régi szövegből) helyett az új; ami kézzel állított (eltér a régi automatikustól), marad.
   const beforeLeaf = !(before.list != null) && !item.hadChildren;
-  const old = automaticLook(before.text, before.nameNote, beforeLeaf, typeColors, beforeShape(before));
+  // Elhagyható volt-e (séma): a korábbi papírszínű levél az, ha a szövege típusszó `?`-lel.
+  const wasOptional = beforeLeaf && before.fill === containerFill && /\?(\n|$| = )/.test(String(before.text ?? ""));
+  const old = automaticLook(before.text, before.nameNote, beforeLeaf, typeColors, beforeShape(before), wasOptional);
   const fields = {fontSize: before.fontSize ?? leafFontSize};
   if (before.fill === old.fill || before.fill == null) fields.fill = look.fill;
   if ((before.shape ?? "rounded") === old.shape) fields.shape = look.shape;

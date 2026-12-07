@@ -1,9 +1,10 @@
-import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js";
+import {code, isDigit, isLetter, isSpace, isWord} from "./scanner.js?v=2";
 import {cssLanguage} from "./css.js";
-import {javaScriptLanguage} from "./javascript.js";
+import {javaScriptLanguage} from "./javascript.js?v=2";
 import {jsonLanguage} from "./json.js";
 
-// HTML (HTMLLanguage.swift): a `<script>` tartalma JavaScriptként (JSON típusnál JSON-ként), a `<style>` tartalma CSS-ként.
+// HTML (HTMLLanguage.swift): a `<script>` tartalma JavaScriptként (JSON típusnál JSON-ként), a `<style>` tartalma CSS-ként;
+// a `style="…"` attribútum CSS-ként, az `on…="…"` eseménykezelő JavaScriptként.
 const LT = code("<"), GT = code(">"), BANG = code("!"), QUESTION = code("?"), SLASH = code("/"), AMP = code("&"), HASH = code("#"), SEMI = code(";"),
   MINUS = code("-"), COLON = code(":"), EQUALS = code("="), DQ = code('"'), SQ = code("'");
 
@@ -47,6 +48,21 @@ function tag(scanner) {
       scanner.mark("o", start);
       scanner.skipWhile(isSpace);
       const value = scanner.position, quote = scanner.current;
+      // `style="…"` CSS-deklarációk, `on…="…"` eseménykezelő (JavaScript): az idézőjelek szövegként, a tartalom a nyelv szerint.
+      const embedded = attribute === "style" ? cssLanguage : attribute.length > 2 && attribute.startsWith("on") ? javaScriptLanguage : null;
+      if ((quote === DQ || quote === SQ) && embedded) {
+        scanner.position++;
+        scanner.mark("s", value);
+        let close = scanner.position;
+        while (close < scanner.end && scanner.unit(close) !== quote) close++;
+        scanner.scan(embedded, close);
+        if (scanner.current === quote) {
+          const end = scanner.position;
+          scanner.position++;
+          scanner.mark("s", end);
+        }
+        continue;
+      }
       if (quote === DQ || quote === SQ) {
         // A HTML-ben nincs `\` védés, és az érték több soros is lehet.
         scanner.position++;

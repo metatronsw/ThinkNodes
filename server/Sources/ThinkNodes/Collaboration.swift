@@ -248,25 +248,35 @@ final class Collaboration: @unchecked Sendable {
 
     /// Az oldaltérképet nézők (nem szobatagok): projektenként (kódolt projektnév) a lapfülek azonosítója szerint. A
     /// sitemap.js 20 mp-enként jelentkezik; 45 mp jelentkezés nélkül kiesik.
-    private struct Visitor { let name: String?; var display: String? = nil; let color: String; let avatar: Int; let away: Bool; let folder: String; let view: String; var seen = ContinuousClock.now }
+    private struct Visitor { let name: String?; var display: String? = nil; let color: String; let avatar: Int; let away: Bool; let folder: String; let view: String
+        /// A munkamenet (süti): a vendég, aki a szerkesztőben is bent van, egyszer számít.
+        var session: String? = nil
+        var seen = ContinuousClock.now }
     private var visitors: [String: [String: Visitor]] = [:]
 
     /// Oldaltérkép-látogató jelentkezése (`leaving`: a lap bezárult). A projekt jelenlévőinek változásakor az
     /// oldaltérképek Felhasználók szekciója frissül (a csevegés csatornáján).
-    func visit(project: String, client: String, user: User?, color: String, avatar: Int, leaving: Bool, away: Bool = false, folder: String = "", view: String = "map") {
+    func visit(project: String, client: String, user: User?, color: String, avatar: Int, leaving: Bool, away: Bool = false, folder: String = "", view: String = "map",
+               session: String? = nil) {
         let key = WorksheetPath.encodeSegment(project)
         lock.withLock {
             let before = peopleKeyLocked(key)
             expireVisitorsLocked()
+            // A szkriptes jelentkezés kiváltja ugyanannak a munkamenetnek a lapletöltéskor felvett (szkript nélküli) helyét.
+            if let session, client != Self.pageClient(session) { visitors[key]?.removeValue(forKey: Self.pageClient(session)) }
             if leaving { visitors[key]?.removeValue(forKey: client) }
             // Projektenként legfeljebb 200 lapfül (a vendég jelentkezése belépés nélküli: ne lehessen végtelen sokat felvenni).
             else if visitors[key]?[client] != nil || (visitors[key]?.count ?? 0) < 200 {
-                visitors[key, default: [:]][client] = Visitor(name: user?.name, display: user?.displayName, color: color, avatar: avatar, away: away, folder: folder, view: view)
+                visitors[key, default: [:]][client] = Visitor(name: user?.name, display: user?.displayName, color: color, avatar: avatar, away: away, folder: folder, view: view,
+                                                              session: session)
             }
             if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
             if peopleKeyLocked(key) != before, let root = try? WorksheetPath([project]) { pages.publish(.chat, at: root); broadcastPeopleLocked(key) }
         }
     }
+
+    /// A lapletöltéskor (szkript nélkül is) felvett oldaltérkép-néző azonosítója a munkamenetéből.
+    static func pageClient(_ session: String) -> String { "page-" + session }
 
     private func expireVisitorsLocked() {
         for key in Array(visitors.keys) {
@@ -296,25 +306,27 @@ final class Collaboration: @unchecked Sendable {
     }
 
     private func peopleLocked(_ key: String) -> (users: [ProjectPerson], guests: Int) {
-        var users: [String: ProjectPerson] = [:], guests = 0
+        // A vendégek munkamenetenként egyszer (szerkesztőben és oldaltérképen, több lapfülön is ugyanaz az ember);
+        // munkamenet nélkül lapfülenként.
+        var users: [String: ProjectPerson] = [:], guestKeys = Set<String>()
         // A szoba kulcsa a lap kódolt útvonala (`projekt/mappa/lap`): a helyhez a projekt utáni rész, olvashatóan.
         let readable = { (parts: [Substring]) in parts.map { String($0).removingPercentEncoding ?? String($0) }.joined(separator: "/") }
         for (roomKey, room) in rooms where roomKey.split(separator: "/").first.map(String.init) == key {
             let sheet = readable(Array(roomKey.split(separator: "/").dropFirst()))
-            for peer in room.peers.values {
-                guard let name = peer.name else { guests += 1; continue }
+            for (id, peer) in room.peers {
+                guard let name = peer.name else { guestKeys.insert(peer.session.map { "s:" + $0 } ?? "p:" + id); continue }
                 users[name, default: ProjectPerson(name: name, color: peer.color, avatar: peer.avatar ?? 1, display: peer.display)].places
                     .append(ProjectPlace(sheet: sheet, folder: nil, chat: false, editing: peer.editing, away: peer.away))
             }
         }
         // Az oldaltérképet nézők is (a lejártak nélkül).
-        for visitor in (visitors[key] ?? [:]).values where visitor.seen.duration(to: .now) <= .seconds(45) {
-            guard let name = visitor.name else { guests += 1; continue }
+        for (client, visitor) in visitors[key] ?? [:] where visitor.seen.duration(to: .now) <= .seconds(45) {
+            guard let name = visitor.name else { guestKeys.insert(visitor.session.map { "s:" + $0 } ?? "v:" + client); continue }
             users[name, default: ProjectPerson(name: name, color: visitor.color, avatar: visitor.avatar, display: visitor.display)].places
                 .append(ProjectPlace(sheet: nil, folder: visitor.folder, chat: visitor.view == "chat", editing: false, away: visitor.away))
         }
         for name in users.keys { users[name]?.places.sort { $0.order < $1.order } }
-        return (users.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, guests)
+        return (users.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, guestKeys.count)
     }
 
     /// A projekt jelenlévőinek változásakor a projekt minden szobájának bejelentkezett résztvevője megkapja a teljes
@@ -815,6 +827,10 @@ final class Collaboration: @unchecked Sendable {
         }
         let loop = socket.eventLoop
         socket.onClose.whenComplete { [weak self, weak socket] _ in
+            // A lap bezárása / elhagyása (a böngésző „going away”, 1001-es kóddal zár): azonnal távozik, nem kell kivárni
+            // a türelmi időt (a projekt elhagyásakor a bélyegkép így rögtön készül). Hálózati szakadásnál (1006) marad
+            // a türelmi idő, mert újracsatlakozhat.
+            let goingAway = socket?.closeCode == .goingAway
             self?.lock.withLock {
                 if self?.rooms[path.url]?.peers[client]?.socket === socket {
                     self?.rooms[path.url]?.hideCursor(self?.rooms[path.url]?.peers[client])
@@ -831,6 +847,7 @@ final class Collaboration: @unchecked Sendable {
                         let clear = "{\"node\":\"\(node)\",\"revision\":\(room.revision)}"
                         for peer in room.peers.values { peer.socket?.send(clear) }
                     }
+                    if goingAway { self?.leaveLocked(path, client: client) }
                 }
             }
             // Ha nem csatlakozik újra és nem is kérdez le, a türelmi idő után kiesik, és a foglalása felszabadul
@@ -864,6 +881,32 @@ final class Collaboration: @unchecked Sendable {
                 rooms[path.url]?.peers[client]?.idle = false
                 rooms[path.url]?.changed()
             }
+        }
+    }
+
+    /// A résztvevő távozása (zár alatt): mint a `leave` kérés; az üres szoba bezárul, a projekt jelenlévői frissülnek.
+    private func leaveLocked(_ path: WorksheetPath, client: String) {
+        // `room` másolat: a `before` még a távozó résztvevővel számol.
+        guard var room = rooms[path.url], let leaving = room.peers.removeValue(forKey: client) else { return }
+        let project = String(path.url.split(separator: "/").first ?? "")
+        let before = peopleKeyLocked(project)
+        room.hideCursor(leaving)
+        leaving.waiter?.succeed(())
+        if !room.peers.values.contains(where: \.editing) { room.checkpoint = nil }
+        if room.presentation?.client == client { room.presentation = nil }
+        room.changed()
+        if room.peers.isEmpty { rooms.removeValue(forKey: path.url); roomClosed(path.url) } else { rooms[path.url] = room }
+        if peopleKeyLocked(project) != before, let root = try? WorksheetPath([project.removingPercentEncoding ?? project]) {
+            pages.publish(.chat, at: root)
+            broadcastPeopleLocked(project)
+        }
+    }
+
+    /// A lap bezárása (1001-es WebSocket-zárás) a tesztekben.
+    func markGoingAway(_ path: WorksheetPath, client: String) {
+        lock.withLock {
+            rooms[path.url]?.peers[client]?.socket = nil
+            leaveLocked(path, client: client)
         }
     }
 

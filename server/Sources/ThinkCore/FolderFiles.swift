@@ -199,7 +199,7 @@ package func directFileType(_ name: String) -> (mime: String, inline: Bool) {
                  "m4a": "audio/mp4", "aac": "audio/aac", "mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime"]
     if let mime = media[ext] { return (mime, true) }
     if ext == "pdf" { return ("application/pdf", false) }
-    let text: Set<String> = ["txt", "md", "markdown", "csv", "tsv", "json", "log", "xml", "yaml", "yml", "swift", "js", "mjs",
+    let text: Set<String> = ["txt", "md", "markdown", "csv", "tsv", "json", "log", "xml", "yaml", "yml", "swift", "js", "mjs", "jsx",
                              "css", "html", "htm", "py", "sh", "c", "h", "cpp", "java", "kt", "rs", "go", "sql", "ini", "toml"]
     if text.contains(ext) { return ("text/plain; charset=utf-8", true) }
     return ("application/octet-stream", false)
@@ -593,23 +593,44 @@ extension WorksheetStore {
         }
     }
 
-    /// Mappa (vagy projekt) átnevezése után a projekt lapjainak azon laplinkjei, amelyek a régi helyre (vagy azon belülre)
+    /// Mappa, lap (vagy projekt) átnevezése után a lapok azon laplinkjei, amelyek a régi helyre (vagy azon belülre)
     /// mutattak, az új helyre mutassanak: a lapok kiegészítve (nem mentve; a hívó közös szerkesztésen át menti). A
     /// relatív link relatív marad, az abszolút abszolút. `oldParts` / `newParts`: a mappa útvonala előtte és utána.
-    package func folderLinkUpdates(project: String, from oldParts: [String], to newParts: [String]) -> [(path: WorksheetPath, sheet: Worksheet)] {
-        lock.withLock { folderLinkUpdatesLocked(project: project, from: oldParts, to: newParts) }
+    /// A többi projekt lapjai is (2026-12-07): az abszolút (`/projekt/…`) laplinkek, és a `hosts` gazdagépére mutató
+    /// webcímek (`https://<host>/projekt/…`, a böngésző címsorából bemásolt link) – ezek a projekten belül is.
+    package func folderLinkUpdates(project: String, from oldParts: [String], to newParts: [String],
+                                   hosts: Set<String> = []) -> [(path: WorksheetPath, sheet: Worksheet)] {
+        lock.withLock {
+            var result = folderLinkUpdatesLocked(project: project, from: oldParts, to: newParts, hosts: hosts)
+            let others = ((try? files.contentsOfDirectory(atPath: root.path)) ?? []).filter { !$0.hasPrefix(".") && $0 != project }.sorted()
+            for other in others where (try? WorksheetPath([other])) != nil
+                && files.fileExists(atPath: root.appendingPathComponent(other).appendingPathComponent(".settings.json").path) {
+                result += folderLinkUpdatesLocked(project: other, from: oldParts, to: newParts, hosts: hosts, foreign: true)
+            }
+            return result
+        }
     }
 
-    func folderLinkUpdatesLocked(project: String, from oldParts: [String], to newParts: [String]) -> [(path: WorksheetPath, sheet: Worksheet)] {
+    /// `foreign`: más projekt lapjai (nem az átnevezett helyé): a lapok helye nem változott, és a projekthez viszonyított
+    /// fájlhivatkozások (`file.source`) nem érintettek.
+    func folderLinkUpdatesLocked(project: String, from oldParts: [String], to newParts: [String], hosts: Set<String> = [],
+                                 foreign: Bool = false) -> [(path: WorksheetPath, sheet: Worksheet)] {
         do {
             var result: [(path: WorksheetPath, sheet: Worksheet)] = []
             for path in projectSheetsLocked(project) {
                 guard var sheet = try? read(worksheetURL(path)) else { continue }
                 let current = path.parts
-                let previous = current.starts(with: newParts) ? oldParts + current.dropFirst(newParts.count) : current
+                let previous = !foreign && current.starts(with: newParts) ? oldParts + current.dropFirst(newParts.count) : current
                 var changed = false
                 for index in sheet.nodes.indices {
-                    guard let link = sheet.nodes[index].link, link.kind == .sheet, case .worksheet(let value)? = WorksheetLink(link.target) else { continue }
+                    guard let link = sheet.nodes[index].link else { continue }
+                    if link.kind == .url {
+                        guard !hosts.isEmpty, let target = Self.movedAddress(link.target, hosts: hosts, from: oldParts, to: newParts) else { continue }
+                        sheet.nodes[index].link?.target = target
+                        changed = true
+                        continue
+                    }
+                    guard link.kind == .sheet, case .worksheet(let value)? = WorksheetLink(link.target) else { continue }
                     let destination = WorksheetLink.resolve(value, from: previous)
                     guard destination.starts(with: oldParts) else { continue }
                     let moved = newParts + destination.dropFirst(oldParts.count)
@@ -622,7 +643,7 @@ extension WorksheetStore {
                 // Más mappa fájljára mutató doboz (`file.source`, a projekthez viszonyítva): az áthelyezett / átnevezett
                 // mappa alatt az új helyre.
                 let oldRelative = Array(oldParts.dropFirst()), newRelative = Array(newParts.dropFirst())
-                for index in sheet.nodes.indices {
+                for index in sheet.nodes.indices where !foreign {
                     guard let file = sheet.nodes[index].file, !file.isCommon, let source = file.source else { continue }
                     let owner = source.isEmpty ? [] : source.split(separator: "/").map(String.init)
                     guard !oldRelative.isEmpty, owner.starts(with: oldRelative) else { continue }
@@ -634,6 +655,19 @@ extension WorksheetStore {
             }
             return result
         }
+    }
+
+    /// Erre a szerverre (`hosts`: `gép[:port]`) mutató webcím, amelynek útvonala a régi helyen (vagy azon belül) van: az új
+    /// helyre írva (a lekérdezés és a horgony marad). Más gazdagépnél, más útvonalnál nil.
+    static func movedAddress(_ address: String, hosts: Set<String>, from oldParts: [String], to newParts: [String]) -> String? {
+        guard var components = URLComponents(string: address), let host = components.host?.lowercased(),
+              hosts.contains(where: { $0.lowercased() == host + (components.port.map { ":\($0)" } ?? "") }) else { return nil }
+        let raw = components.percentEncodedPath
+        let parts = raw.split(separator: "/").map { (String($0).removingPercentEncoding ?? String($0)).precomposedStringWithCanonicalMapping }
+        guard !oldParts.isEmpty, parts.starts(with: oldParts) else { return nil }
+        let moved = newParts + parts.dropFirst(oldParts.count)
+        components.percentEncodedPath = "/" + moved.map(WorksheetPath.encodeSegment).joined(separator: "/") + (raw.hasSuffix("/") && !moved.isEmpty ? "/" : "")
+        return components.string
     }
 
     /// A mappa beállításkulcsainak áthelyezése (a projekt beállításában) – az egyszeri névátállításhoz (Model.swift).
