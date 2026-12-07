@@ -49,7 +49,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome-vue.mjs [LAP]` | mennyi a Vue (`vendor/vue.js`) része a főszál munkájából: betöltés, kijelölő kattintás, doboz húzása és elengedése, visszavonás, görgős nagyítás, pásztázás; JS-profil mintánként a legbelső script-URL-hez rendelve (vue.js / editor.js / `(program)` = böngésző), „Vue a veremben” a Vue által hívott render-függvényekkel, és műveletenként az újrarajzolt dobozok és vonalak száma. Alapból `test/perf/doboz-1000`; `DETAIL=1`: a Vue alatt futó és a Vue-t hívó saját függvények. A húzást visszavonja, de a lap revíziója nő | a `__perf.start/stop` számlálói (`node`, `edge`) vagy a `vendor/vue.js` neve változik |
 | `chrome-undo.mjs [LAP]`, `safari-undo.py [LAP]` | elengedés és visszavonás: a mentés utáni leghosszabb képkocka, a visszavonás késése (a Ctrl előre lenyomva, a Z-től a második képkockáig) és az utána következő leghosszabb képkocka, 5 művelet; a Safari-változat a helyességet is nézi (visszavonás, újra, törlés és visszavonása a vonalakkal). Alapból `p1000` (mérő-adatmappa); a lap a végén visszaáll | a `__perf.latencies` / `g.node` `transform` változik |
 | `chrome-undo-peer.mjs [LAP]`, `chrome-undo-delete.mjs` | két Chrome ugyanazon a lapon: húzás, a másik húzása, visszavonás, újra, illetve törlés és visszavonása; a dobozok helye és a vonalak száma mindkét oldalon és újratöltve (működési próba, nem mérés) | a közös szerkesztés vagy a billentyűk változnak |
-| `chrome-release.mjs [LAP] [?query]` | a doboz elengedésének első képkockája (trace): a felengedéstől az első Commit végéig, és a részei (kezelő, stílus, elrendezés, festés, újrarétegezés); szabad (`n…`) dobozok, mindegyik után visszavonás. Alapból `p1000` (mérő-adatmappa) | a `__perf.latencies` vagy a trace eseményneve (`EventDispatch` `pointerup`, `Commit`) változik |
+| `chrome-release.mjs [LAP] [?query]` | a doboz elengedésének első képkockája (trace): a felengedéstől az első Commit végéig, és a részei (kezelő, stílus, elrendezés, festés, újrarétegezés); alapból szabad (`n…`) dobozok, `TN_BOXES='^c\d+m'`-mel konténertagok; mindegyik után visszavonás. Soronként a doboz / vonal / jelenet / szelet rajzolásainak száma is. Alapból `p1000` (mérő-adatmappa) | a `__perf.latencies` vagy a trace eseményneve (`EventDispatch` `pointerup`, `Commit`) változik |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
 | `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. `TN_PERF`: a `tnPerf` JSON-ja (pl. a nyugalmi kép kapcsolója). A WebDriver dupla kattintást nem tud adni (`detail` mindig 1): a táblázatszerkesztés ilyenkor a helyi menü „Cellák szerkesztése” pontjával nyílik (`tableMenu`). A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
 | `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
@@ -1073,3 +1073,36 @@ Safari (`bench-all.py tetelek-utana`, `perf.py`; a reggeli javítás utánihoz k
 
 Működés: `./test.sh editor`; két Chrome (`chrome-undo-peer`, `chrome-undo-delete`); Safari (`safari-undo.py`, a Ctrl / Alt
 kurzor) – mind rendben.
+
+## Konténertag elengedése és az Alt lenyomása – 2026-12-07 este
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Chrome és Safari.
+
+1. **Konténerből húzott doboz elengedése.** A szülőváltás új `containerIDs` / `elevatedNodes` halmazt, új `orderedNodes`
+   és `wireLayers` tömböt adott akkor is, ha a tartalmuk nem változott, így a teljes jelenet és mind a 24 vonalszelet
+   újrarajzolódott. Most a négy számított érték változatlan tartalomnál a korábbi példányt adja vissza (`sameSet` /
+   `sameList`), a `layerOrder` a nyers dobozokon fut (proxy-olvasás nélkül), és a vonalszelet a teljes listát és a
+   kezdőindexet kapja (a lista azonos, ha a rétege nem változott).
+2. **Alt lenyomása.** A `.alt-held .wire-handle { pointer-events: none }` szabály az osztályváltáskor a lap minden
+   elemének stílusát érintette (~10 ms). Most az Alt alatt csak a mutató alatti végpont-fogantyú kap inline
+   `pointer-events: none`-t (`modifierCursor`), felengedéskor visszakerül.
+
+| p1000 | előtte | most |
+|---|---|---|
+| Konténertag elengedése, Chrome (`chrome-release.mjs`, `TN_BOXES='^c\d+m'`, két futás) | 98,4 / 95,7 ms | **88,7 / 86,2 ms** |
+| ebből a kezelő | 74 / 69 ms | 64 / 61 ms |
+| újrarajzolt vonalszelet elengedésenként | 24 | 1 |
+| Szabad doboz elengedése, Chrome | ~69 ms | ~69 ms |
+| Alt osztályváltás stílusköltsége | 11–13,7 ms | **0 ms** |
+| Alt / Ctrl lenyomásának késése | 31,2 / 27,7 ms | 31,3 / 27,3 ms (képkocka-alsó határ) |
+| Safari `safari-undo.py`: elengedés / visszavonás (medián) | 203 / 85 ms | **192 / 73 ms** |
+
+- Húzásos forgatókönyvek (felváltva új / régi, kétszer): kijelölő téglalap 27,3 / 26,9 fps vs 27,4 / 26,9 fps, csoport
+  49,3 / 48,4 vs 48 / 48 fps, a doboz elengedése 68,7 / 69,7 vs 78,1 / 68,7 ms – visszaesés nincs. Húzás indulása
+  (`chrome-dragdelay`) 69 ms.
+- Helyesség: egységtesztek, `chrome-undo-peer`, `chrome-undo-delete` rendben; Alt a végpont-fogantyún 12 helyen
+  (Chrome): előtte fogantyú-kurzor, Alt alatt másolás kurzor, Alt+húzás másolatot ad, felengedés után a fogantyú ismét
+  megfogható. Safariban a `safari-undo.py` és a kurzorpróba rendben; a fogantyús próba Safariban nem futtatható (lásd
+  BUGS.md: a WebKit nem találja el a fogantyút).
+- A konténertag elengedéséből maradt: a kezelőben a `contentBox`, a visszavonási lépés teljes másolata és a `syncUi`.
+

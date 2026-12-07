@@ -1,3 +1,6 @@
+- 2026-12-07 · Konténerből húzott doboz elengedésekor nem rajzolódik újra a teljes jelenet (a rétegsorrend és a vonalrétegek változatlan tartalomnál ugyanazt a példányt adják): p1000-en Chrome-ban 96–98 → 86–89 ms, 24 → 1 vonalszelet; Safariban az elengedés 203 → 192 ms, a visszavonás 85 → 73 ms.
+- 2026-12-07 · Az Alt lenyomása nem számol újra stílust a lapon (a végpont-fogantyút csak a mutató alatt engedi át): 11 → 0 ms.
+- 2026-12-07 · `chrome-release.mjs`: `TN_BOXES` szűrő (pl. konténertagok) és rajzolásszámlálók soronként.
 - 2026-12-07 · A Ctrl és az Alt lenyomása nem számolja újra a teljes lap stílusát (a kurzort csak a mutató alatti elem kapja): p1000-en Chrome-ban a lenyomás késése 66 → 28 ms (Alt 72 → 31 ms).
 - 2026-12-07 · Doboz lenyomásakor és elengedésekor nem rajzolódik újra a teljes jelenet (vonalrétegek szeletekben, `parent` csak valódi változásnál): p1000-en Chrome-ban az elengedés 150 → 64 ms, a csoport elengedése 122 → 70 ms, Safariban a doboz elengedése 145 → 107 ms, a visszavonás 152 → 85 ms.
 - 2026-12-07 · A lap határoló doboza vonalanként megjegyzi a pontokat (`contentBox`), és a visszavonási lépés összevetése gyorsabb: az elengedés kezelője p1000-en Chrome-ban 72 → 38 ms.

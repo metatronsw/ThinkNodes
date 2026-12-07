@@ -1067,9 +1067,15 @@ createApp({
       }
       return edges;
     });
+    // A számított halmazok és listák változatlan tartalomnál az előző objektumot adják vissza: így a tőlük függő sorrend,
+    // vonalrétegek és a jelenet nem számolódik és nem rajzolódik újra (konténerből kihúzott doboz elengedésekor a teljes
+    // jelenet és mind az 1436 vonal újra összevetődött, p1000, 2026-12-07).
+    const sameSet = (a, b) => a.size === b.size && [...a].every(item => b.has(item));
+    const sameList = (a, b) => !!a && !!b && a.length === b.length && a.every((item, i) => item === b[i]);
+    let lastElevated = new Set(), lastContainers = new Set();
     const elevatedNodes = computed(() => {
       const elevated = new Set(sceneNodes.value.filter(node => node.elevated === true).map(node => node.id));
-      if (!elevated.size) return elevated;
+      if (!elevated.size) return lastElevated.size ? (lastElevated = elevated) : lastElevated;
       const children = new Map();
       for (const {id, parent} of sceneNodes.value) {
         if (!parent) continue;
@@ -1077,7 +1083,7 @@ createApp({
         children.get(parent).push(id);
       }
       for (const id of elevated) for (const child of children.get(id) ?? []) elevated.add(child);
-      return elevated;
+      return sameSet(elevated, lastElevated) ? lastElevated : (lastElevated = elevated);
     });
     // Konténer: az a doboz, amiben éppen van másik objektum (van, aminek ő a szülője). Egyetlen fogalom mindenhol:
     // rétegsorrend, csomópont ejtése, befogás, nyíl rárugrása, szövegkörbefuttatás, panel. A kiürült konténer újra sima
@@ -1085,7 +1091,7 @@ createApp({
     const containerIDs = computed(() => {
       const parents = new Set();
       for (const node of sceneNodes.value) if (node.parent) parents.add(node.parent);
-      return parents;
+      return sameSet(parents, lastContainers) ? lastContainers : (lastContainers = parents);
     });
     // Az éppen húzott dobozok (a tartalmukkal együtt): húzás közben a többi doboz fölé kerülnek (containers.js layerOrder).
     const noLift = new Set();
@@ -1130,15 +1136,20 @@ createApp({
       }
       return frozenEdit.areas;
     }
+    let lastOrder = [];
     const orderedNodes = computed(() => {
       // Új rajzoló: a húzott doboz a sorrendben a helyén marad, és `z-index` emeli a többi fölé (steadyLift, app.css
       // `[data-lifted]`). A sorrend cseréje a húzás indulásakor és végén a teljes sorrendet újraszámolta, a jelenetet
       // újrarajzolta és a doboz elemét a DOM-ban áthelyezte (p1000: ~30 ms az első mozduló képkocka előtt). Futó élő
       // weboldal mellett a jelenet `z-index`-e a sorrendből jön (withLiveFrames): ott marad a sorrend cseréje.
       const zLift = !!perfOptions.lift && !liveAwake.value.size;
-      const ordered = layerOrder(sceneNodes.value, elevatedNodes.value, containerIDs.value, zLift ? noLift : liftedNodes.value, frozenEditArea());
-      const hidden = hiddenNodes.value;
-      return hidden.size ? ordered.filter(node => !hidden.has(node.id)) : ordered;
+      // A rendezés a nyers dobozokon fut: a reaktív burkon át összehasonlításonként több olvasás ~11 ms volt (p1000).
+      // A követést ez az előzetes olvasás adja (a sorrend a szülőtől és a mérettől függ), az eredmény a burkokat tartalmazza.
+      const raw = [], wrapped = new Map();
+      for (const node of sceneNodes.value) { node.parent; node.width; node.height; const item = toRaw(node); raw.push(item); wrapped.set(item, node); }
+      const ordered = layerOrder(raw, elevatedNodes.value, containerIDs.value, zLift ? noLift : liftedNodes.value, frozenEditArea()).map(item => wrapped.get(item));
+      const hidden = hiddenNodes.value, result = hidden.size ? ordered.filter(node => !hidden.has(node.id)) : ordered;
+      return sameList(result, lastOrder) ? lastOrder : (lastOrder = result);
     });
     // Vonalak rétege – alapszabály: minden vonal minden doboz fölött fut (konténer, a tartalma és a sima dobozok
     // fölött is), kivéve a Kiemelt objektumokat: azok a vonalak fölött vannak. Két kivétel mindig minden objektum mögött
@@ -1181,6 +1192,7 @@ createApp({
       if (next.size === knownSunk.size && [...next].every(([edge, node]) => knownSunk.get(edge) === node)) return knownSunk;
       return knownSunk = next;
     });
+    let lastLayers = [];
     const wireLayers = computed(() => {
       const nodes = orderedNodes.value;
       const firstElevated = nodes.findIndex(node => elevatedNodes.value.has(node.id));
@@ -1192,7 +1204,11 @@ createApp({
         const under = sunk.size && sunk.has(original.id) ? nodes.findIndex(node => node.id === sunk.get(original.id)) : -1;
         layers[dataLink(edge) || freeEnded(edge) ? 0 : under >= 0 ? Math.min(under, top) : top].push(edge);
       }
-      return layers;
+      // A változatlan réteg az előző tömb marad: a vonalszeletek (WireChunk) a rétegük tömbjét kapják, így csak a
+      // valóban változott réteg szeletei rajzolódnak újra.
+      let unchanged = layers.length === lastLayers.length;
+      for (let i = 0; i < layers.length; i++) if (sameList(layers[i], lastLayers[i])) layers[i] = lastLayers[i]; else unchanged = false;
+      return unchanged ? lastLayers : (lastLayers = layers);
     });
     const nodeMap = computed(() => new Map(sceneNodes.value.map(node => [node.id, node])));
     // Rátakarás jelzése: csak az élő adatkapcsolatú struktúra-konténeren (be van kötve a forrásfájlhoz; sima dobozon és
@@ -5412,9 +5428,20 @@ createApp({
     // A Ctrl / Alt kurzora a dobozon, vonalon és szövegsoron: csak a mutató alatti elem kap inline kurzort (célkereszt,
     // másolás, szöveg). Korábban a vászon osztályához kötött CSS-szabályok a lap minden dobozát és vonalát érintették, és a
     // Ctrl lenyomása p1000-en ~70 ms stílusszámolás volt (a Ctrl+Z és a Ctrl+húzás előtt, 2026-12-07; app.css).
+    // Alt alatt a vonal végpontfogantyúja nem fog egeret (alatta a doboz Alt+húzással másolható): csak az a fogantyú kapja
+    // meg, amely fölé a mutató ér, és az Alt felengedéséig úgy marad. A vászon osztályához kötött CSS-szabály mind a
+    // ~2900 fogantyú stílusát újraszámolta (p1000: ~10 ms az Alt lenyomásakor, 2026-12-07).
     let hoverTarget = null, cursorElement = null;
+    const passedHandles = new Set();
     function modifierCursor() {
       const target = hoverTarget, host = canvas.value;
+      if (alt.value && !gesture.value && target?.classList?.contains("wire-handle") && host?.contains?.(target)) {
+        target.style.pointerEvents = "none";
+        passedHandles.add(target);
+      } else if (!alt.value && passedHandles.size) {
+        for (const handle of passedHandles) handle.style.removeProperty("pointer-events");
+        passedHandles.clear();
+      }
       let element = null, cursor = null;
       if ((ctrl.value || alt.value) && !gesture.value && target?.isConnected && host?.contains?.(target) && !host.hasAttribute?.("data-drag-cursor")) {
         const row = ctrl.value && alt.value ? target.closest("[data-body-row]") : null;
@@ -5434,7 +5461,7 @@ createApp({
     watch([ctrl, alt, gesture], modifierCursor, {flush: "post"});
     function trackHover(event) {
       hoverTarget = event.type === "pointerleave" ? null : event.target;
-      if (ctrl.value || alt.value || cursorElement) modifierCursor();
+      if (ctrl.value || alt.value || cursorElement || passedHandles.size) modifierCursor();
     }
 
     // Írás közben (doboz szövege, megjegyzés, név, felirat) a globális gyorsbillentyűk (S, G, L, H, Enter → kereső,
@@ -8873,7 +8900,8 @@ createApp({
 
     function endpointHandle(edge, end, point) {
       // Nagyítástól független, 20 képpont átmérőjű fogantyú: nulla hosszú, kerek végű, nem skálázódó körvonalú vonal.
-      // Így nagyításkor sem a fogantyút, sem a stílusát nem kell frissíteni; Alt alatt a CSS kapcsolja ki (app.css).
+      // Így nagyításkor sem a fogantyút, sem a stílusát nem kell frissíteni; Alt alatt a mutató alatti fogantyút a
+      // modifierCursor kapcsolja ki.
       return h("path", {key: end + "/" + edge.id, d: "M" + point.x + " " + point.y + "h.01",
         fill: "none", stroke: "transparent", "stroke-width": 20, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke",
         tabindex: -1, "pointer-events": "stroke",
@@ -10010,10 +10038,10 @@ createApp({
     // mozgó vonalat tartalmazó szeletet (2026-12-07).
     const WIRE_CHUNK = 64;
     const WireChunk = {
-      props: {index: Number, start: Number},
+      props: {list: Array, start: Number},
       setup: props => () => {
         tally("wireChunk");
-        const masks = underMasks.value, list = wireLayers.value[props.index] ?? [], out = [];
+        const masks = underMasks.value, list = props.list, out = [];
         for (let i = props.start, end = Math.min(list.length, props.start + WIRE_CHUNK); i < end; i++) {
           const edge = list[i];
           if (edgeUiOf(edge.id).moving) continue;
@@ -10027,8 +10055,8 @@ createApp({
       props: {index: Number, layerKey: String, flag: Boolean},
       setup: props => () => {
         tally("wireLayer");
-        const count = wireLayers.value[props.index]?.length ?? 0, chunks = [];
-        for (let start = 0; start < count; start += WIRE_CHUNK) chunks.push(h(WireChunk, {key: start, index: props.index, start}));
+        const list = wireLayers.value[props.index] ?? [], chunks = [];
+        for (let start = 0; start < list.length; start += WIRE_CHUNK) chunks.push(h(WireChunk, {key: start, list, start}));
         return worldSvg(props.layerKey, "wire-layer", chunks, props.flag);
       },
     };

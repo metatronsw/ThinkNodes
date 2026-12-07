@@ -555,7 +555,6 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .editor-canvas:is(.alt-held, .ctrl-held) { cursor: crosshair; }
 .editor-canvas > * { cursor: default; }
 .editor-canvas[data-drag-cursor] > * { cursor: inherit; }
-.editor-canvas.alt-held .wire-handle { pointer-events: none; }
 /* Húzás közbeni kurzor: átlátszó pajzs a vászon fölött (editor.js dragCursor). A mutató el van fogva, így az események
    továbbra is a húzott elemhez jutnak; a pajzs csak a kurzort adja, a vászon stílusának újraszámolása nélkül. */
 .drag-shield { position: absolute; inset: 0; z-index: 4; }
