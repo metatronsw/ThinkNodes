@@ -50,6 +50,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome-undo.mjs [LAP]`, `safari-undo.py [LAP]` | elengedés és visszavonás: a mentés utáni leghosszabb képkocka, a visszavonás késése (a Ctrl előre lenyomva, a Z-től a második képkockáig) és az utána következő leghosszabb képkocka, 5 művelet; a Safari-változat a helyességet is nézi (visszavonás, újra, törlés és visszavonása a vonalakkal). Alapból `p1000` (mérő-adatmappa); a lap a végén visszaáll | a `__perf.latencies` / `g.node` `transform` változik |
 | `chrome-undo-peer.mjs [LAP]`, `chrome-undo-delete.mjs` | két Chrome ugyanazon a lapon: húzás, a másik húzása, visszavonás, újra, illetve törlés és visszavonása; a dobozok helye és a vonalak száma mindkét oldalon és újratöltve (működési próba, nem mérés) | a közös szerkesztés vagy a billentyűk változnak |
 | `chrome-release.mjs [LAP] [?query]` | a doboz elengedésének első képkockája (trace): a felengedéstől az első Commit végéig, és a részei (kezelő, stílus, elrendezés, festés, újrarétegezés); alapból szabad (`n…`) dobozok, `TN_BOXES='^c\d+m'`-mel konténertagok; mindegyik után visszavonás. Soronként a doboz / vonal / jelenet / szelet rajzolásainak száma is. Alapból `p1000` (mérő-adatmappa) | a `__perf.latencies` vagy a trace eseményneve (`EventDispatch` `pointerup`, `Commit`) változik |
+| `chrome-wire-release.mjs [LAP] [?query]` | az új vonal (Ctrl + húzás dobozból dobozba) elengedésének első képkockája (trace) és a részei, a doboz / vonal / jelenet / szelet rajzolásainak száma; minden vonal után visszavonás, a megmaradt vonalat jelzi. Egy pár csak egyszer köthető: `TN_SKIP=N` vagy a mérőlap visszaállítása. Alapból `p1000` | a `__perf.latencies` vagy a trace eseményneve változik |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
 | `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. `TN_PERF`: a `tnPerf` JSON-ja (pl. a nyugalmi kép kapcsolója). A WebDriver dupla kattintást nem tud adni (`detail` mindig 1): a táblázatszerkesztés ilyenkor a helyi menü „Cellák szerkesztése” pontjával nyílik (`tableMenu`). A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
 | `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
@@ -1105,4 +1106,44 @@ Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Chrome és Safari.
   megfogható. Safariban a `safari-undo.py` és a kurzorpróba rendben; a fogantyús próba Safariban nem futtatható (lásd
   BUGS.md: a WebKit nem találja el a fogantyút).
 - A konténertag elengedéséből maradt: a kezelőben a `contentBox`, a visszavonási lépés teljes másolata és a `syncUi`.
+
+## Új vonal elengedése – 2026-12-07 este
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Chrome és Safari. Új mérőszkript: `chrome-wire-release.mjs`.
+
+1. **Az oda-vissza párok útvonaltérképe.** Minden vonal a teljes `routes` térképet olvasta (az ellenirányú pár
+   vastagsága, `reverseWidth`), és a lap határoló dobozának (`contentBox`) kulcsában is a térkép azonossága állt. Új vonal
+   felvételekor a térkép lecserélődött: mind az 1434 vonal újrarajzolódott, a `contentBox` mindegyik geometriáját
+   újraszámolta. Most útvonalanként külön számított érték (`pairedWidth`): a vonal csak a saját párjának változására
+   rajzolódik újra; a `contentBox` a pár vastagságát csak akkor veti össze, ha az útvonalak halmaza változott.
+2. **Célkeresés elengedéskor.** A felengedés helyén az előnézet és a végleges vég is kiszámolódott (kétszer a dobozok,
+   a vonalvégek és az `elementsFromPoint`). Új vonalnál az előnézet elmarad. A dobozkeresés (`snap`) befoglaló dobozzal
+   szűr a formavizsgálat előtt, a szabad vonalvégek keresése (`nearbyEnd`) nyers vonalakon fut.
+3. **A határoló doboz két lépésben.** A dobozok kiterjedése (`nodeExtent`) külön számított érték: vonal felvételekor
+   nem járja be újra az 1202 dobozt.
+4. **Stabil szeletek.** A vonalrétegek és a végpont-fogantyúk 64-es szeletei a tartalmuk szerint azonos tömbök
+   maradnak: új vonalnál 1 szelet rajzolódik újra a 23 helyett, a fogantyúrétegben 64 vonal az 1434 helyett.
+5. **Hiba közben: a vonal felirat-mezője.** A 033a43c (HTML-réteg) óta a vonal címkéjének mezője `foreignObject`
+   nélkül az SVG-ben állt: nem rajzolódott ki és nem volt fókuszálható. Új vonal után a fókusz a dobozon maradt, a
+   Ctrl+Z-t a gépelésvédő elnyelte, a vonal nem volt visszavonható (`chrome-drag` `drag.wire.restored false`). A mező most
+   a világ HTML-elemeként áll a címke helyén (`EdgeLabelEdit`), és a megjelenésekor kap fókuszt.
+
+| p1000, Chrome | előtte (`37b7886`) | most |
+|---|---|---|
+| Új vonal elengedése (`chrome-drag`, két futás) | 202 / 208 ms | **109 / 100 ms** |
+| – trace szerint (`chrome-wire-release`, medián) | ~310 ms (kezelő 286 ms) | **~93 ms** (kezelő ~77 ms) |
+| – újrarajzolt vonal / vonalszelet | 1437 / 23 | 3–6 / 1 |
+| Új vonal húzása, fps | 48,8 / 50,9 | **56,9 / 57,7** |
+| Vonalvég áthúzása: elengedés / fps | 178 / 55 | **79 / 58** |
+| Új vonal visszavonása | megmaradt | rendben |
+| Szabad doboz elengedése (`chrome-release`, két futás) | 67,7 / 67,4 ms | 68,6 / 65,8 ms |
+| Húzás indulása (`chrome-dragdelay`) | 63–69 ms | 66 ms |
+
+- Safariban az új vonal elengedése nem gyorsult (régi kód ~225 ms, most ~235–240 ms). Ebből ~125–135 ms a felirat
+  mezőjének `focus()`-a: a DOM-változás utáni teljes stílus- és elrendezés-számolás itt fut le (a régi kódban a láthatatlan
+  mező fókuszálása ugyanígy kikényszerítette). Kirajzolás utánra halasztva sem csökken – az első képkocka így is ennyi.
+  Safari `safari-undo.py`: elengedés 196, visszavonás 73 ms (a korábbival egyező).
+- Helyesség (Chrome): egységtesztek, `chrome-undo-peer`, `chrome-undo-delete` rendben; új vonal felirata beírható és
+  visszavonható; meglévő vonal felirata dupla kattintással írható; ellenirányú vonal felvételekor a meglévő pár eltolódik,
+  visszavonás után visszaáll. Safari: új vonal felirata beírható, öt vonal létrehozása és visszavonása rendben.
 

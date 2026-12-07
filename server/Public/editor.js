@@ -1739,6 +1739,17 @@ createApp({
       knownRoutes = next;
       return next;
     });
+    // Az ellenirányú pár vastagsága útvonalanként külön számított értékként: a vonal csak a saját párjának változására
+    // rajzolódik újra. A teljes `routes` olvasásával egy új vonal felvétele vagy törlése mind az 1437 vonalat és a lap
+    // határoló dobozát újraszámolta (p1000: az elengedés kezelője 200–500 ms, 2026-12-07).
+    const reverseCells = new Map();
+    const pairedWidth = edge => {
+      if (!edge.source || !edge.target?.node || edge.source === edge.target.node) return 0;
+      const route = edge.target.node + ">" + edge.source;
+      let cell = reverseCells.get(route);
+      if (!cell) reverseCells.set(route, cell = computed(() => routes.value.get(route) ?? 0));
+      return cell.value;
+    };
     function wireGeometry(edge) {
       let source = drawnNode(edge.source), target = drawnNode(edge.target.node);
       // Horgonyos vég (élő .web doboz eleme): a doboz helyett a horgony téglalapja (geometry.js anchorBox); ismeretlen
@@ -1759,7 +1770,7 @@ createApp({
       source = place(source, edge.sourceAnchor, edge.sourceAt);
       target = place(target, edge.target.anchor, edge.target.at);
       const start = source?.position ?? edge.sourcePoint, end = target?.position ?? edge.target.point;
-      const paired = anchored ? 0 : reverseWidth(edge, routes.value);
+      const paired = anchored ? 0 : pairedWidth(edge);
       const inputs = [graphics.value, edge.type, nested, paired, paired && edgePaint(edge).lineWidth,
         start.x, start.y, source?.width, source?.height, source?.shape, source?.type,
         end.x, end.y, target?.width, target?.height, target?.shape, target?.type];
@@ -1787,9 +1798,12 @@ createApp({
     // alapméret az origó körül. A nézet korlátai (pásztázás, legkisebb nagyítás) és a kezdő nézet ebből számolnak.
     const edgeBounds = new WeakMap();
     const endKey = node => node ? [node, node.position.x, node.position.y, node.width, node.height, node.shape, node.type, node.parent] : [null];
-    const contentBox = computed(() => {
+    // Két lépésben: a dobozok kiterjedése (nodeExtent) külön számított érték, így egy vonal felvétele, törlése vagy
+    // módosítása nem járja be újra az összes dobozt (p1000: új vonal elengedésekor ~15 ms, 2026-12-07). A dobozok
+    // változása mindkettőt újraszámolja (a vonalak pontjai a végdobozoktól függnek).
+    const nodeExtent = computed(() => {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      const grow = (x, y, rx = 0, ry = 0) => {
+      const grow = (x, y, rx, ry) => {
         minX = Math.min(minX, x - rx); maxX = Math.max(maxX, x + rx);
         minY = Math.min(minY, y - ry); maxY = Math.max(maxY, y + ry);
       };
@@ -1804,6 +1818,15 @@ createApp({
         grow(node.position.x, node.position.y, Number.isFinite(extentX) ? Math.max(extentX, node.width / 2) : node.width / 2,
           Number.isFinite(extentY) ? Math.max(extentY, node.height / 2) : node.height / 2);
       }
+      return {minX, minY, maxX, maxY, byId};
+    });
+    const contentBox = computed(() => {
+      const nodes = nodeExtent.value, byId = nodes.byId;
+      let {minX, minY, maxX, maxY} = nodes;
+      const grow = (x, y) => {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      };
       // A vonalak geometriája a dobozok jelzőit is olvassa (drawnNode: eltolás húzás közben). A lap határa ettől ne függjön:
       // különben minden kijelölés (a doboz jelzőinek változása) az összes vonal geometriáját újra bejárná (p1000: 15–18 ms
       // a lenyomás kezelőjében). A dobozok helyének változását a fenti ciklus követi (node.position).
@@ -1816,14 +1839,18 @@ createApp({
       try {
         for (const edge of board.value?.edges ?? []) {
           const source = byId.get(edge.source), target = byId.get(edge.target?.node);
-          const key = edge.sourceAnchor || edge.target?.anchor ? null : [look, paths, edge.type, edge.width, edge.size, edge.appearance, edge.sourceAt, edge.target?.at,
+          const key = edge.sourceAnchor || edge.target?.anchor ? null : [look, edge.type, edge.width, edge.size, edge.appearance, edge.sourceAt, edge.target?.at,
             edge.sourcePoint?.x, edge.sourcePoint?.y, edge.target?.point?.x, edge.target?.point?.y, ...endKey(source), ...endKey(target)];
           const known = key && edgeBounds.get(toRaw(edge));
           let points;
-          if (known && key.length === known.key.length && key.every((value, i) => value === known.key[i])) points = known.points;
+          // Az oda-vissza pár vastagsága (eltolás) csak akkor kerül összevetésre, ha az útvonalak halmaza változott (vonal
+          // felvétele, törlése, átkötése): a vonalanként számolt érték p1000-en ~3 ms lenne minden elengedésnél.
+          const sameKey = known && key.length === known.key.length && key.every((value, i) => value === known.key[i]);
+          const paired = sameKey && known.paths !== paths ? reverseWidth(toRaw(edge), paths) : known?.paired;
+          if (sameKey && paired === known.paired) { points = known.points; known.paths = paths; }
           else {
             points = wireGeometry(edge).boundsPoints ?? [];
-            if (key) edgeBounds.set(toRaw(edge), {key, points});
+            if (key) edgeBounds.set(toRaw(edge), {key, points, paths, paired: reverseWidth(toRaw(edge), paths)});
           }
           for (const {x, y} of points) grow(x, y);
         }
@@ -3664,6 +3691,10 @@ createApp({
       input?.select?.();
     }
 
+    // A helyben szerkesztett mező (editOverlay), amely a megjelenésekor kapja a fókuszt: a HTML-réteg a `nextTick` után
+    // rajzolódhat ki, és akkor a mező még nincs a lapon (új vonal után a fókusz a dobozon maradt, a Ctrl+Z-t a
+    // gépelésvédő elnyelte, a vonal nem volt visszavonható, 2026-12-07).
+    let focusOnMount = null;
     async function openProperties(kind, itemID, focusLabel = false, showCanvasInput = true) {
       if (readOnly) return;
       if (kind === "node" && !(await selectNode(itemID))) return;
@@ -3677,8 +3708,10 @@ createApp({
         const item = kind === "edge" ? edgeMap.value.get(itemID) : nodeMap.value.get(itemID);
         inlineDraft.value = item?.[editKey.value] ?? "";
         editingObject.value = itemID;
+        focusOnMount = itemID;
         await nextTick();
         const input = mount.querySelector?.(".inline-edit input, .inline-edit textarea");
+        if (input) focusOnMount = null;
         input?.focus?.();
         input?.select?.();
       }
@@ -4032,8 +4065,11 @@ createApp({
       const padding = 8 / zoomScale.value, band = 18 / zoomScale.value;
       const node = orderedNodes.value.findLast(node => {
         if (node.id === exclude || (inside && !ancestors(node, nodeMap.value).some(parent => parent.id === exclude))) return false;
-        const drawn = drawnNode(node.id);
-        if (shapeDistance(drawn, point, node.id === releaseFrom ? 0 : padding) > 1) return false;
+        // A formák a dobozukon belül állnak (geometry.js polygonVertices): a dobozon (+ ráhagyás) kívüli pont biztosan nem
+        // találat, így a legtöbb doboz egy összevetéssel kiesik. Nyers olvasás: p1000-en mozdulatonként ~1200 doboz.
+        const drawn = toRaw(drawnNode(node.id)), pad = node.id === releaseFrom ? 0 : padding;
+        if (Math.abs(point.x - drawn.position.x) > drawn.width / 2 + pad || Math.abs(point.y - drawn.position.y) > drawn.height / 2 + pad) return false;
+        if (shapeDistance(drawn, point, pad) > 1) return false;
         // Konténer, amiben van doboz: csak a széle körüli sávban cél. A belsejében a nyíl a benne lévő dobozokra ugrik
         // (vagy szabadon áll), így a belső dobozból kifelé és a kívülről befelé húzott nyíl sem ragad a konténerre.
         // Kötés a dobozon belül (Ctrl-lal: szabad hely vagy az élő oldal eleme): a konténer belseje is cél; Ctrl nélkül a
@@ -4072,20 +4108,22 @@ createApp({
     }
 
     function nearbyEnd(point, edge) {
+      // Nyers vonalakon (edgeEndpoint pontja: `sourcePoint`, `target.point`): p1000-en mozdulatonként ~1400 vonal; a
+      // találat a reaktív vonalat adja (a csomópont-kötés azon módosít).
       let best, distance = 10 / view.value.k;
-      for (const candidate of board.value.edges) {
+      for (const candidate of toRaw(board.value.edges)) {
         if (candidate.id === edge.id) continue;
         for (const end of ["source", "target"]) {
-          const free = edgeEndpoint(candidate, end).point;
+          const free = end === "source" ? candidate.sourcePoint : candidate.target?.point;
           if (!free) continue;
           const delta = Math.hypot(free.x - point.x, free.y - point.y);
           if (delta <= distance) {
-            best = {edge: candidate, end, point: free};
+            best = {edge: candidate, end, point: {...free}};
             distance = delta;
           }
         }
       }
-      return best;
+      return best && {...best, edge: edgeMap.value.get(best.edge.id) ?? best.edge};
     }
 
     function cloneBox(source) {
@@ -4595,7 +4633,16 @@ createApp({
       if (!moveFrame) moveFrame = requestAnimationFrame(() => { moveFrame = 0; flushMove(); });
     }
     function finishPointer(event, cancel = false) {
-      flushMove();
+      // Új vonal elengedésekor a várakozó mozdulat és a felengedés helyének előnézete fölösleges: a vég az elengedés helyén
+      // úgyis kiszámolódik (endpointAt, commit). A célkeresés (dobozok, vonalvégek, elementsFromPoint) p1000-en ~20 ms.
+      const current = gesture.value;
+      const skipPreview = !cancel && current?.type === "cable" && current.moved && !current.waiting && !!preview.value?.edge
+        && current.pointer === event.pointerId;
+      if (skipPreview) {
+        if (moveFrame) cancelAnimationFrame(moveFrame);
+        moveFrame = 0;
+        queuedMove = null;
+      } else flushMove();
       const operation = gesture.value;
       if (!operation || operation.pointer !== event.pointerId) return;
       // Handle quick clicks even while the selection request is pending.
@@ -4606,7 +4653,10 @@ createApp({
         operation.done ??= {event, cancel};
         return;
       }
-      if (!cancel) updatePointer(event);
+      if (skipPreview) {
+        modifiers(event);
+        pointerScreen = {x: event.clientX, y: event.clientY, pointerId: event.pointerId};
+      } else if (!cancel) updatePointer(event);
       if (insertion.value) {
         if (cancel) insertion.value = null;
         else commitInsertion();
@@ -6963,6 +7013,12 @@ createApp({
             updateItem(target, key, value);
           },
           onBlur: () => { if (inline) { editingObject.value = null; forcedInline.value = null; } },
+          onVnodeMounted: ({el}) => {
+            if (!inline || focusOnMount !== item.id) return;
+            focusOnMount = null;
+            el.focus?.({preventScroll: true});
+            el.select?.();
+          },
           onKeydown: e => {
             e.stopPropagation();
             if (e.key === "Enter" && !e.isComposing && !e.shiftKey) { e.preventDefault(); e.target.blur(); return; }
@@ -9083,13 +9139,11 @@ createApp({
           }) : []),
         ]),
         // A felirat (a vonal irányába forgatva: transzform) a mozgó vonalon nem rajzolódik – a mozdulat végén visszatér.
-        // Címke írása közben a mező áll a helyén (editOverlay, háttér nélkül), a rajzolt címke nem látszik alatta (egy réteg).
+        // Címke írása közben a mező áll a helyén (EdgeLabelEdit, háttér nélkül), a rajzolt címke nem látszik alatta (egy réteg).
         label && !lean && !ui.editing ? h("text", {transform: label.transform, y: label.y, textLength: label.textLength,
           "dominant-baseline": label.clip ? "central" : undefined,
           "font-family": "system-ui, sans-serif", "font-size": label.fontSize, "font-weight": label.fontWeight, "text-anchor": "middle",
           stroke: "none", fill: paint.color, class: "wire-label"}, edge.label) : null,
-        ui.editing ? editOverlay(original, geometry.labelPosition.x-80, geometry.labelPosition.y-30,160,28,
-          {color: paint.color, fontSize: (paint.labelSize ?? 14) + "px", fontWeight: paint.labelWeight ?? 400}) : null,
       ]);
     }
 
@@ -9133,19 +9187,24 @@ createApp({
       },
     };
     const JunctionHandles = {setup: () => () => renderJunctionHandles()};
+    const HandleChunk = {props: {list: Array}, setup: props => () => props.list.map(edge => h(EdgeHandles, {key: edge.id, edge}))};
     const HandleLayer = {
-      setup: () => () => {
-        tally("handleLayer");
-        const edges = wireLayers.value.flat();
-        // A kijelölt vonal fogantyúi kerülnek legfelülre.
-        // A kijelölt vonal fogantyúi külön csoportban: 50% nagyítás alatt csak ezek a dobozhoz kötött végek foghatók meg
-        // (app.css `[data-far]`).
-        const chosen = edges.filter(selectedEdge);
-        // Keep the clickable endpoints above the boxes without changing the wire's paint order.
-        return [h("g", {"data-editor-only": "", "data-endpoint-handles": ""}, [
-          ...edges.filter(edge => !selectedEdge(edge)).map(edge => h(EdgeHandles, {key: edge.id, edge})),
-          h("g", {key: "selected-handles", class: "selected-handles"}, chosen.map(edge => h(EdgeHandles, {key: edge.id, edge}))),
-        ]), h(JunctionHandles)];
+      setup: () => {
+        let slices = [];
+        return () => {
+          tally("handleLayer");
+          const edges = wireLayers.value.flat();
+          // A kijelölt vonal fogantyúi kerülnek legfelülre.
+          // A kijelölt vonal fogantyúi külön csoportban: 50% nagyítás alatt csak ezek a dobozhoz kötött végek foghatók meg
+          // (app.css `[data-far]`).
+          const chosen = edges.filter(selectedEdge);
+          slices = stableSlices(chosen.length ? edges.filter(edge => !selectedEdge(edge)) : edges, slices);
+          // Keep the clickable endpoints above the boxes without changing the wire's paint order.
+          return [h("g", {"data-editor-only": "", "data-endpoint-handles": ""}, [
+            ...slices.map((list, i) => h(HandleChunk, {key: "handles/" + i, list})),
+            h("g", {key: "selected-handles", class: "selected-handles"}, chosen.map(edge => h(EdgeHandles, {key: edge.id, edge}))),
+          ]), h(JunctionHandles)];
+        };
       },
     };
 
@@ -10037,13 +10096,23 @@ createApp({
     // jelenetet (p1000-en ~4,4 ms frissítésenként, 1200 gyermek) és a teljes vonalréteget (1436 vonal, ~2,9 ms), csak a
     // mozgó vonalat tartalmazó szeletet (2026-12-07).
     const WIRE_CHUNK = 64;
+    // A lista szeletei 64-esével; a tartalmában változatlan szelet az előző tömb marad, így a szelet komponense (a
+    // tulajdonsága azonos) nem rajzolódik újra. Új vonalnál csak az a szelet változik, amelyikbe a vonal került
+    // (p1000: 23 → 1 szelet, a fogantyúrétegben 1434 → 64 vonal, 2026-12-07).
+    const stableSlices = (list, before) => {
+      const slices = [];
+      for (let start = 0; start < list.length; start += WIRE_CHUNK) {
+        const slice = list.slice(start, start + WIRE_CHUNK), old = before[slices.length];
+        slices.push(sameList(slice, old) ? old : slice);
+      }
+      return slices;
+    };
     const WireChunk = {
-      props: {list: Array, start: Number},
+      props: {list: Array},
       setup: props => () => {
         tally("wireChunk");
-        const masks = underMasks.value, list = props.list, out = [];
-        for (let i = props.start, end = Math.min(list.length, props.start + WIRE_CHUNK); i < end; i++) {
-          const edge = list[i];
+        const masks = underMasks.value, out = [];
+        for (const edge of props.list) {
           if (edgeUiOf(edge.id).moving) continue;
           const view = h(EdgeView, {key: "edge/" + edge.id, edge});
           out.push(masks.has("edge/" + edge.id) ? h("g", {key: "masked/edge/" + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view);
@@ -10053,11 +10122,13 @@ createApp({
     };
     const WireLayer = {
       props: {index: Number, layerKey: String, flag: Boolean},
-      setup: props => () => {
-        tally("wireLayer");
-        const list = wireLayers.value[props.index] ?? [], chunks = [];
-        for (let start = 0; start < list.length; start += WIRE_CHUNK) chunks.push(h(WireChunk, {key: start, list, start}));
-        return worldSvg(props.layerKey, "wire-layer", chunks, props.flag);
+      setup: props => {
+        let slices = [];
+        return () => {
+          tally("wireLayer");
+          slices = stableSlices(wireLayers.value[props.index] ?? [], slices);
+          return worldSvg(props.layerKey, "wire-layer", slices.map((list, i) => h(WireChunk, {key: i, list})), props.flag);
+        };
       },
     };
     // A mozgó vonalak (húzott dobozhoz kötöttek, vagy a végüket húzzák) a mozdulat idejére külön rétegbe kerülnek, a
@@ -10073,6 +10144,20 @@ createApp({
         const [left, top, width, height] = layerBox.value.split(" ").map(Number);
         const pins = h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"});
         return worldSvg("wires/moving", "wire-layer moving", [pins, ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);
+      },
+    };
+    // A vonal címkéjének mezője (editOverlay) HTML-elemként a világban, a címke helyén, minden réteg fölött. Az SVG-ben
+    // (foreignObject nélkül) a böngésző nem rajzolta ki és nem fókuszálta: új vonal után a címke nem volt írható, a fókusz
+    // a dobozon maradt, és a Ctrl+Z-t a gépelésvédő elnyelte – a vonal nem volt visszavonható (2026-12-07).
+    const EdgeLabelEdit = {
+      setup: () => () => {
+        const id = editingObject.value, original = id == null ? null : edgeMap.value.get(id);
+        if (!original) return null;
+        const edge = displayedEdge(original), geometry = wireGeometry(edge), {paint} = cachedWireDrawing(edge, geometry);
+        const field = editOverlay(original, geometry.labelPosition.x - 80, geometry.labelPosition.y - 30, 160, 28,
+          {color: paint.color, fontSize: (paint.labelSize ?? 14) + "px", fontWeight: paint.labelWeight ?? 400});
+        return field && h("div", {class: "node-html edge-html upper", "data-edge-part": original.id},
+          [h("div", {class: "node-html-origin"}, [field])]);
       },
     };
     const DomScene = {
@@ -10096,6 +10181,7 @@ createApp({
         children.push(h(MovingWires, {key: "wires/moving"}));
         // A fogantyúk egy csoportban: a réteg SVG-je maga nem fog egeret (app.css .world-svg), a közvetlen csoportjai igen.
         children.push(worldSvg("handles", "handle-layer", [h("g", [h(HandleLayer, {key: "handles"})])], true));
+        children.push(h(EdgeLabelEdit, {key: "edge-label-edit"}));
         return withLiveFrames(children);
       },
     };

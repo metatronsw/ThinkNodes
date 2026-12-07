@@ -1,3 +1,6 @@
+- 2026-12-07 · Új vonal elengedése gyorsabb: nem rajzolódik újra minden vonal (az oda-vissza pár vastagsága útvonalanként követve), elmarad a fölösleges előnézet, a lap határa és a vonalszeletek csak a változott részt számolják: p1000-en Chrome-ban 202–208 → 100–109 ms, a húzás 49–51 → 57–58 fps, a vonalvég áthúzásának elengedése 178 → 79 ms.
+- 2026-12-07 · A vonal felirat-mezője ismét látszik és írható (a HTML-réteg óta az SVG-ben állt, láthatatlanul); új vonal után a fókusz a mezőbe kerül, és a vonal visszavonható.
+- 2026-12-07 · Új mérőszkript: `chrome-wire-release.mjs` (az új vonal elengedésének első képkockája és a részei).
 - 2026-12-07 · Konténerből húzott doboz elengedésekor nem rajzolódik újra a teljes jelenet (a rétegsorrend és a vonalrétegek változatlan tartalomnál ugyanazt a példányt adják): p1000-en Chrome-ban 96–98 → 86–89 ms, 24 → 1 vonalszelet; Safariban az elengedés 203 → 192 ms, a visszavonás 85 → 73 ms.
 - 2026-12-07 · Az Alt lenyomása nem számol újra stílust a lapon (a végpont-fogantyút csak a mutató alatt engedi át): 11 → 0 ms.
 - 2026-12-07 · `chrome-release.mjs`: `TN_BOXES` szűrő (pl. konténertagok) és rajzolásszámlálók soronként.
