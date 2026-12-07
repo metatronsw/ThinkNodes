@@ -1147,3 +1147,32 @@ Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Chrome és Safari. Ú
   visszavonható; meglévő vonal felirata dupla kattintással írható; ellenirányú vonal felvételekor a meglévő pár eltolódik,
   visszavonás után visszaáll. Safari: új vonal felirata beírható, öt vonal létrehozása és visszavonása rendben.
 
+## Kijelölő téglalap – 2026-12-07 este
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Chrome és Safari.
+
+1. **Pillanatkép a húzás elején.** A `marqueeHits` képkockánként a teljes lapot reaktívan bejárta (1202 doboz, 1434
+   `wireGeometry`): a teljes nézetben ~40 ms JS képkockánként. Most a gesztus elején egyszer felvett pillanatképből számol
+   (nyers dobozok, vonalanként a geometria és a befoglaló doboza); a befoglaló dobozon kívüli vonal egy összevetéssel
+   kiesik, a teljesen belül álló egyenes vonal találat, csak a határon állók kapnak pontos vizsgálatot (`edgeInRectangle`).
+   Elengedéskor a kijelölés a friss lapból számolódik. Változatlan tagságnál az előző eredmény marad: a `syncUi` csak
+   tagságváltáskor fut.
+2. **A mozgásjelzők külön.** A vonal `moving` / `dragged` és a doboz `shifted` jelzője külön reaktív térképben is áll
+   (`edgeMotion`, `nodeShift`). A vonalszelet, a végpont-fogantyú, a mozgó réteg és a vonal geometriája (`drawnNode`) csak
+   ezeket olvassa, így egy doboz vagy vonal kiemelése nem rajzolja újra a szeletét, a fogantyúit és a hozzá kötött vonalakat.
+
+| p1000 | előtte (`1a953bd`) | most |
+|---|---|---|
+| Téglalap, Chrome, 100% (`chrome-drag`, két futás) | 28,5 / 28,5 fps | **57,6 / 59,2 fps** |
+| Téglalap, Chrome, teljes nézet (367 doboz), fps | 11,2–12,6 | 18,5–20 |
+| – rajzolás egy húzás alatt: vonal / fogantyú / szelet / mozgó réteg | 3240 / 3240 / 617 / 84 | 1426 / 0 / 0 / 0 |
+| – JS a húzás alatt | 6,8 s | 1,5 s |
+| Téglalap, Safari (`perf.py --only rectangle`) | 27,6 fps, max 103 ms | **45,4 fps, max 51 ms** |
+
+- A teljes nézetben a maradék a Chrome újrarétegezése és festése (a húzás alatt Layerize ~1,1 s, Paint ~0,7 s): minden
+  tagságváltáskor a téglalapba eső dobozok kijelölt képe valóban megváltozik. Ez csak úgy szűnne meg, ha a húzás közbeni
+  kiemelés a fedőrétegre (a téglalap vásznára) rajzolódna – megjelenésbeli kérdés, TODO.md.
+- A kiemelés és a végleges kijelölés mindkét irányban (benne lévők 373 / 367, érintettek 406 / 394) egyezik a régi
+  kóddal. A többi húzás (doboz, csoport, vonalvég, új vonal), az Alt / Ctrl és a húzás indulása (64 ms) változatlan;
+  egységtesztek, `chrome-undo-peer`, `chrome-undo-delete` rendben.
+

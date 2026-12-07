@@ -3,6 +3,9 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Teljesítmény
+* Kijelölő téglalap a teljes nézetben (p1000, 367 doboz): Chrome-ban kb. 19 fps; a maradék az újrarétegezés és festés, mert a téglalapba eső dobozok kijelölt képe húzás közben valóban változik. Gyorsítás: a húzás közbeni kiemelés a fedőrétegre (a téglalap vásznára) rajzolódna, a dobozok csak elengedéskor kapnák meg a kijelölést – ez a kiemelés megjelenését változtatja, döntés kell (PERF.md, 2026-12-07).
+
 # Oldaltérkép
 - 4. lépés, hátralévő rész: a kész oldal HTML-gyorsítótára (mappa + jogkör + változásszám), a fa lapozása nagy projektnél, a főoldal (`/`) összehangolása az oldaltérképpel. Terv: `server/docs/szerver-gyorsitotar-plan.md`. (A kérések közötti gyorsítótár és a fájlsorok célmappa-listájának egyszeri küldése kész, 2026-12-07.)
 

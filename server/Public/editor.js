@@ -1649,6 +1649,15 @@ createApp({
     const rawNodeUi = toRaw(nodeUi);
     const nodeUiOf = id => (untrackedUi ? rawNodeUi : nodeUi).get(id) ?? idleNodeUi;
     const edgeUiOf = id => edgeUi.get(id) ?? idleEdgeUi;
+    // A doboz eltolásjelzője (shifted) külön is: a vonalak geometriája (drawnNode) csak ezt olvassa a végdobozaitól, így a
+    // doboz kijelölése nem rajzolja újra a hozzá kötött vonalakat és fogantyúikat.
+    const nodeShift = reactive(new Map()), rawNodeShift = toRaw(nodeShift);
+    const shiftedNode = id => (untrackedUi ? rawNodeShift : nodeShift).has(id);
+    // A vonal mozgásjelzői (moving, dragged) külön is: a szelet, a fogantyú és a mozgó réteg csak ezeket olvassa, így a
+    // vonal többi jelzőjének változása (kijelölés, kijelölő téglalap) nem rajzolja újra őket (p1000, téglalap: a
+    // szeletek 617-szer, a fogantyúk 3240-szer rajzolódtak egy húzás alatt, 2026-12-07).
+    const edgeMotion = reactive(new Map()), noMotion = markRaw({moving: false, dragged: false});
+    const edgeMotionOf = id => edgeMotion.get(id) ?? noMotion;
     // A dobozok kikeresése rajzolás közben: nem reaktív tükör (a nodeMap minden mentés után új objektum, és azzal minden
     // vonal újrarajzolódna); a doboz cseréjét a nodeUi kulcsa jelzi. Az összesítő frissíti, a rajzolás előtt.
     let nodeIndex = new Map();
@@ -1672,7 +1681,7 @@ createApp({
       return node.position;
     }
     function displayPosition(node) {
-      if (!nodeUiOf(node.id).shifted) return node.position;
+      if (!shiftedNode(node.id)) return node.position;
       const drag = gesture.value;
       if (drag?.type === "batch" && drag.members.has(node.id)) return shifted(node.position, drag.delta);
       if (motions.value.size) {
@@ -1705,7 +1714,7 @@ createApp({
         liftedCopies.set(id, {node, copy});
         return copy;
       }
-      if (!node || liftBypass || !nodeUiOf(id).shifted) return node;
+      if (!node || liftBypass || !shiftedNode(id)) return node;
       // Kijelölt csoport húzása: a tag eltolt alakja képkockánként (a húzás `delta`-ja szerint) egyszer készül.
       const drag = gesture.value;
       if (drag?.type === "batch" && drag.members.has(id) && drag.delta) {
@@ -4792,7 +4801,9 @@ createApp({
     function rectangleTouches(drag) {
       return !!drag.touching || drag.point.x < drag.initial.x || drag.point.y < drag.initial.y;
     }
-    function rectangleMembers(drag) {
+    // `scene`: a húzás elején egyszer felvett pillanatkép (marqueeScene); nélküle (elengedéskor) a friss lapból.
+    function rectangleMembers(drag, scene = null) {
+      if (scene) return sceneMembers(drag, scene);
       drag = {...drag, touching: rectangleTouches(drag)};
       const box = rectangle(drag.initial, drag.point);
       const right = box.x + box.width, bottom = box.y + box.height;
@@ -4821,8 +4832,69 @@ createApp({
       return hits;
     }
 
-    // Húzás közben a téglalapba eső objektumok már kiemelve látszanak.
-    const marqueeHits = computed(() => gesture.value?.type === "rectangle" ? rectangleMembers(gesture.value) : null);
+    // Húzás közben a téglalapba eső objektumok már kiemelve látszanak. A jelenet a húzás alatt a gesztus elején felvett
+    // pillanatképből (nyers dobozok, vonalanként a geometria és a befoglaló doboza) számol: képkockánként a teljes lap
+    // reaktív bejárása (1434 wireGeometry) p1000-en ~40 ms volt, a téglalap 11–12 fps (2026-12-07). Elengedéskor a
+    // kijelölés a friss lapból számolódik (selectRectangle). Változatlan tagságnál az előző eredmény marad: a syncUi
+    // csak akkor fut, ha valami be- vagy kikerült.
+    const marqueeScenes = new WeakMap();
+    function marqueeScene(drag) {
+      const key = toRaw(drag);
+      let scene = marqueeScenes.get(key);
+      if (scene) return scene;
+      const nodes = sceneNodes.value.map(node => toRaw(node));
+      const edges = board.value.edges.map(edge => {
+        const geometry = wireGeometry(edge);
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of [...(geometry.boundsPoints ?? []), ...(geometry.corners ?? []).flat()]) {
+          minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+        }
+        return {id: edge.id, geometry, minX, minY, maxX, maxY};
+      });
+      scene = {nodes, edges, chamfer: graphics.value.boxChamfer};
+      marqueeScenes.set(key, scene);
+      return scene;
+    }
+    function sceneMembers(drag, scene) {
+      const touching = rectangleTouches(drag), box = rectangle(drag.initial, drag.point);
+      const right = box.x + box.width, bottom = box.y + box.height, epsilon = 1e-8;
+      const inside = p => p.x >= box.x && p.x <= right && p.y >= box.y && p.y <= bottom;
+      const hits = {nodes: new Set(), edges: new Set()};
+      for (const node of scene.nodes) {
+        const closest = {x: limit(node.position.x, box.x, right), y: limit(node.position.y, box.y, bottom)};
+        let touches = shapeDistance(node, closest) <= 1;
+        if (touching && !touches) {
+          const vertices = polygonVertices(node.shape, node.width/2, node.height/2);
+          if (vertices) {
+            const points = vertices.map(([x,y]) => ({x: node.position.x+x, y: node.position.y+y}));
+            touches = edgeInRectangle({boundsPoints: [...points, points[0]], command: "L"}, box, true);
+          }
+        }
+        if (touches && node.shape === "rounded" && !scene.chamfer) {
+          const dx = Math.max(0, Math.abs(closest.x-node.position.x)-node.width/2+12);
+          const dy = Math.max(0, Math.abs(closest.y-node.position.y)-node.height/2+12);
+          touches = Math.hypot(dx,dy) <= 12;
+        }
+        if (touching ? touches : [-1,1].every(k => inside({x: node.position.x+k*node.width/2, y: node.position.y+k*node.height/2}))) hits.nodes.add(node.id);
+      }
+      for (const edge of scene.edges) {
+        // A befoglaló doboz (a pontok és a görbék vezérlőpontjai) a téglalapon kívül: nem találat; teljesen belül, egyenes
+        // szakaszoknál: találat. A többinél a pontos vizsgálat (edgeInRectangle).
+        if (edge.maxX < box.x - epsilon || edge.minX > right + epsilon || edge.maxY < box.y - epsilon || edge.minY > bottom + epsilon) continue;
+        const within = edge.minX >= box.x && edge.maxX <= right && edge.minY >= box.y && edge.maxY <= bottom;
+        if (within && edge.geometry.command === "L" && !edge.geometry.corners?.length) hits.edges.add(edge.id);
+        else if (edgeInRectangle(edge.geometry, box, touching)) hits.edges.add(edge.id);
+      }
+      return hits;
+    }
+    let lastMarquee = null;
+    const marqueeHits = computed(() => {
+      const drag = gesture.value;
+      if (drag?.type !== "rectangle") return lastMarquee = null;
+      const hits = rectangleMembers(drag, marqueeScene(drag));
+      if (lastMarquee && sameSet(hits.nodes, lastMarquee.nodes) && sameSet(hits.edges, lastMarquee.edges)) return lastMarquee;
+      return lastMarquee = hits;
+    });
     // A kijelölő téglalap a vászon fölötti canvasra rajzolódik (a munkalap koordinátáiban; a keret a képernyőn 1 képpont,
     // érintéses kijelölésnél szaggatott), így húzás közben a jelenet nem változik.
     if (overlayCanvas) {
@@ -8972,7 +9044,7 @@ createApp({
     // A vonal húzás közbeni (csoportos mozgatás, végpont húzása) megjelenített változata.
     function displayedEdge(original) {
       let edge = original;
-      if (!edgeUiOf(original.id).dragged || liftBypass) return edge;
+      if (!edgeMotionOf(original.id).dragged || liftBypass) return edge;
       if (peerDraggedEdges.value.has(original.id)) return peerDraggedEdge(original) ?? edge;
       const drag = gesture.value;
       if (drag?.type === "batch" && batch.value?.edges.has(edge.id)) edge = moveBatchEdge(edge,drag);
@@ -9181,7 +9253,7 @@ createApp({
         tally("edgeHandles");
         // Mozgó vonalnál (húzott dobozhoz kötött) a fogantyúk nem rajzolódnak: a láthatatlan találati alakzat
         // képkockánkénti változása a Chrome-ban a teljes lap újrarétegezése (PERF.md); a vonal ilyenkor nem fogható.
-        if (edgeUiOf(props.edge.id).moving && !edgeUiOf(props.edge.id).dragged) return null;
+        if (edgeMotionOf(props.edge.id).moving && !edgeMotionOf(props.edge.id).dragged) return null;
         const {from, to} = wireGeometry(displayedEdge(props.edge));
         return [endpointHandle(props.edge, "source", from), endpointHandle(props.edge, "target", to)];
       },
@@ -10113,7 +10185,7 @@ createApp({
         tally("wireChunk");
         const masks = underMasks.value, out = [];
         for (const edge of props.list) {
-          if (edgeUiOf(edge.id).moving) continue;
+          if (edgeMotionOf(edge.id).moving) continue;
           const view = h(EdgeView, {key: "edge/" + edge.id, edge});
           out.push(masks.has("edge/" + edge.id) ? h("g", {key: "masked/edge/" + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view);
         }
@@ -10139,7 +10211,7 @@ createApp({
       setup: () => () => {
         tally("movingWires");
         const moving = [];
-        for (const layer of wireLayers.value) for (const edge of layer) if (edgeUiOf(edge.id).moving) moving.push(edge);
+        for (const layer of wireLayers.value) for (const edge of layer) if (edgeMotionOf(edge.id).moving) moving.push(edge);
         if (!moving.length && perfOptions.movingLayer !== "always") return null;
         const [left, top, width, height] = layerBox.value.split(" ").map(Number);
         const pins = h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"});
@@ -11695,6 +11767,11 @@ createApp({
       }
       applyUi(nodeUi, nodes);
       applyUi(edgeUi, edges);
+      const motion = new Map(), shifts = new Map();
+      for (const [id, {moving, dragged}] of edges) if (moving || dragged) motion.set(id, {moving, dragged});
+      for (const [id, {shifted}] of nodes) if (shifted) shifts.set(id, {shifted});
+      applyUi(edgeMotion, motion);
+      applyUi(nodeShift, shifts);
     }
     watchEffect(() => timed("syncUi", syncUi));
     watch(() => perfOptions.shield ? dragCursor() : undefined, cursor => {
