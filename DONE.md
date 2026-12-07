@@ -1,3 +1,4 @@
+- 2026-12-07 · A táblázatszerkesztő is a böngésző görgetősávját használja (Safariban húzható); a saját görgetősávok kódja (`scrollbar-drag.js`) törölve.
 - 2026-12-07 · A HTML-réteg záró Safari-mérése (`perf.py`, release, a régi kóddal összevetve): `test/tablazat`-on a kijelölés, a húzás, a táblázat görgetése és cellái a régivel egyezők; a `tipusok` lassú nagyításának kis visszaesése a BUGS.md-ben.
 - 2026-12-07 · A kijelölt / szerkesztett doboz HTML-je (táblázat, fájl, szerkesztőmezők) a doboz SVG-je melletti külön rétegben van, `foreignObject` nélkül; kikerültek a Safari-kerülőutak (saját cellakeresés, táblázatnagyítás, saját görgetősávok), a natív görgetősáv Safariban is húzható (`chrome-visual` eltérés legfeljebb 0,06%).
 - 2026-12-07 · A `LiquidGlass` lap üresjárata (Chrome, release: 32%, minden animáció szüneteltetve 2%; a többlet a lapra tett animációké) a felhasználó döntésére elfogadva.

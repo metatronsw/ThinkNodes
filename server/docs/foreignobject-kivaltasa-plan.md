@@ -93,4 +93,6 @@ Javítások:
 - Nem ez okozza: a nyugalmi kép helye (HTML `<img>` vagy a doboz SVG-jében `<image>`, a fájldoboz HTML-rétege nélkül is), a távoli dobozok kihagyása, `contain: paint` a rétegen vagy a részein, a kép saját rétege. Egyenként (csak a .web, vagy csak a fájldobozok) nincs lassulás, együtt van.
 - Kattintásos lépések (`test/tablazat`, fókuszban lévő Safari-ablakkal, régi ↔ új, az új kétszer): kijelölés 60 ↔ 60 fps, késleltetés p50 25 ↔ 26–30 ms; dobozhúzás 58,9 ↔ 58,9–59,4 fps, indulás és elengedés 25 ↔ 25–32 ms; téglalapos kijelölés 60 ↔ 59,6–60 fps; csoport húzása 59,5 ↔ 59,5 fps; táblázat: görgő nézetben 55,3 ↔ 55,2–55,3 fps, szerkesztésben 60 ↔ 58–60 fps (egyszer egy 93 ms-os képkocka, ismétléskor nem), cellakattintás 60 fps és 28 ↔ 26 ms, tartomány 60 fps. Nincs visszaesés.
 
-**Hátra:** a `tipusok` lassú nagyításának oka (BUGS.md); a már nem használt `Public/scrollbar-drag.js` törlése (engedéllyel).
+- A táblázatszerkesztő (`table-view.js`) sem kap saját görgetősávot; a `scrollbar-drag.js` törölve (2026-12-07). Safariban a szerkesztett táblázat natív sávja húzható (0 → 185 képpont, a szerkesztés nyitva marad).
+
+**Hátra:** a `tipusok` lassú nagyításának oka (BUGS.md).

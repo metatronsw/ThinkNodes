@@ -9767,7 +9767,7 @@ createApp({
         const share = Math.min(1, view / full), position = Math.min(1, Math.max(0, metrics.scroll[axis] / range));
         bars.push(h("div", {key: vertical ? "sb-y" : "sb-x", class: ["web-live-sb", vertical ? "web-live-sb-y" : "web-live-sb-x"],
           onPointerdown: still ? undefined : event => dragLiveScroll(event, node.id, vertical),
-          // A sáv a saját eseményeit elnyeli (mint a táblázatok sávja, scrollbar-drag.js): a vászon nem veszi kattintásnak.
+          // A sáv a saját eseményeit elnyeli: a vászon nem veszi kattintásnak.
           // Jobb klikkre a doboz helyi menüje (a böngészőé nem: az a felengedést is elnyelte, és a vászon pásztázó állapotban maradt).
           onPointerup: stopEvent, onMousedown: stopEvent, onClick: stopEvent, onDblclick: stopEvent, onContextmenu: event => context(event, "node", node.id)}, [
           h("div", {class: "web-live-sb-thumb", style: {[vertical ? "height" : "width"]: share * 100 + "%",

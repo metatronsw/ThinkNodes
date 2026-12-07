@@ -592,7 +592,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .participants { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; }
 .participants span { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .83rem; font-weight: 650; }
 :is(.node, .node-html).occupied { cursor: default; }
-/* Más által fogott doboz tartalma nem görgethető: a görgethető rész és a saját görgetősáv (scrollbar-drag.js) nem kap
+/* Más által fogott doboz tartalma nem görgethető: a görgethető rész nem kap
    egéreseményt, így a natív sáv sem húzható; a kattintás a doboz felületére esik, ahol a foglaltság kezelése van. */
 :is(.node, .node-html).occupied .node-note { pointer-events: none; }
 @media (max-width: 680px) {

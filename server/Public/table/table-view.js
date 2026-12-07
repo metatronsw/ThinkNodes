@@ -5,7 +5,6 @@ import {cellName, columnName, styleOf} from "./table-document.js";
 import {display} from "./table-format.js";
 import {tokenize} from "./table-formula.js";
 import {parseHTMLTable, tableMime} from "./table-clipboard.js";
-import {attachScrollbars, detachScrollbars} from "../scrollbar-drag.js";
 
 export const defaultColumnWidth = 80, defaultRowHeight = 24, previewRows = 200;
 
@@ -335,10 +334,10 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
       h("div", {class: "tn-rowstrip"}, [
         h("table", {class: ["tn-table", "tn-editing", {"no-grid": doc.grid === false}], style: {width: rowHeadWidth + "px"}}, [h("tbody", headRows)]),
       ]),
-      // A görgethető rács külön tartóban áll: Safariban ide kerülnek mellé a saját görgetősávok (scrollbar-drag.js).
+      // A görgethető rács külön tartóban áll; a görgetősáv a böngészőé (2026-12-07 óta a doboz HTML-rétegében Safariban is húzható).
       h("div", {class: "tn-table-scroll-host"}, [h("div", {class: "tn-table-scroll",
-        onVnodeMounted: ({el}) => { edit.viewport = el.clientHeight || 400; el.scrollTop = edit.scrollTop; el.scrollLeft = edit.scrollLeft ?? 0; attachScrollbars(el); syncHeads(el); },
-        onVnodeUpdated: ({el}) => { attachScrollbars(el); syncHeads(el); }, onVnodeBeforeUnmount: ({el}) => detachScrollbars(el),
+        onVnodeMounted: ({el}) => { edit.viewport = el.clientHeight || 400; el.scrollTop = edit.scrollTop; el.scrollLeft = edit.scrollLeft ?? 0; syncHeads(el); },
+        onVnodeUpdated: ({el}) => syncHeads(el),
         onScroll: e => {
           const el = e.currentTarget;
           syncHeads(el);
