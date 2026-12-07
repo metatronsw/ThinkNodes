@@ -4920,7 +4920,9 @@ createApp({
     // tagságváltás újrarétegezést és festést hozott (p1000, Chrome ~19 fps; döntés: 2026-12-08, PERF.md).
     if (overlayCanvas) {
       let marquee = null, marked = null;
-      const outlines = new WeakMap();
+      // A körvonalak gesztusonként (a pillanatképhez kötve) készülnek: a doboz objektuma mozgatáskor ugyanaz marad, csak
+      // a helye változik – gesztusokon átívelő tárolással a régi helyén rajzolódott (2026-12-08).
+      let outlines = new Map(), outlinesScene = null;
       const nodeOutline = node => {
         let path = outlines.get(node);
         if (path) return path;
@@ -4970,6 +4972,7 @@ createApp({
       watch(marqueeHits, hits => {
         const drag = gesture.value;
         marked = hits && drag?.type === "rectangle" ? {hits, scene: marqueeScene(drag)} : null;
+        if (marked?.scene !== outlinesScene) { outlines = new Map(); outlinesScene = marked?.scene ?? null; }
         laser.invalidate();
       });
     }

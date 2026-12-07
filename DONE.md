@@ -1,3 +1,4 @@
+- 2026-12-08 · A kijelölő téglalap kiemelése az elmozgatott dobozt az új helyén mutatja (a körvonal eddig gesztusokon át megmaradt, és a régi helyén rajzolódott).
 - 2026-12-08 · A kijelölő téglalap húzás közben a fedőrétegen emeli ki a találatokat (a dobozok csak elengedéskor jelölődnek ki): p1000 teljes nézetében Chrome-ban 19 → 55 fps.
 - 2026-12-08 · A vonalakon futó pötty kis nagyításon (3 képpont alatt) áll, és a képernyőn kívüli pötty valóban megáll (a saját stílusa eddig felülírta a szüneteltetést): Safariban p1000 teljes nézetében az üresjárat 15 → 60 fps.
 - 2026-12-07 · Safariban a doboz húzásának indulása és elengedése nem festi újra a teljes lapot (a húzott elemnek nincs saját rétege, a mozgó vonalak rétege állandó; Chrome-ban változatlan): p1000-en teljes nézetben az indulás 268 → 77 ms, az elengedés 166 → 68 ms, közeli nézetben 107 → 71 és 94 → 75 ms.
