@@ -49,6 +49,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome-vue.mjs [LAP]` | mennyi a Vue (`vendor/vue.js`) része a főszál munkájából: betöltés, kijelölő kattintás, doboz húzása és elengedése, visszavonás, görgős nagyítás, pásztázás; JS-profil mintánként a legbelső script-URL-hez rendelve (vue.js / editor.js / `(program)` = böngésző), „Vue a veremben” a Vue által hívott render-függvényekkel, és műveletenként az újrarajzolt dobozok és vonalak száma. Alapból `test/perf/doboz-1000`; `DETAIL=1`: a Vue alatt futó és a Vue-t hívó saját függvények. A húzást visszavonja, de a lap revíziója nő | a `__perf.start/stop` számlálói (`node`, `edge`) vagy a `vendor/vue.js` neve változik |
 | `chrome-undo.mjs [LAP]`, `safari-undo.py [LAP]` | elengedés és visszavonás: a mentés utáni leghosszabb képkocka, a visszavonás késése (a Ctrl előre lenyomva, a Z-től a második képkockáig) és az utána következő leghosszabb képkocka, 5 művelet; a Safari-változat a helyességet is nézi (visszavonás, újra, törlés és visszavonása a vonalakkal). Alapból `p1000` (mérő-adatmappa); a lap a végén visszaáll | a `__perf.latencies` / `g.node` `transform` változik |
 | `chrome-undo-peer.mjs [LAP]`, `chrome-undo-delete.mjs` | két Chrome ugyanazon a lapon: húzás, a másik húzása, visszavonás, újra, illetve törlés és visszavonása; a dobozok helye és a vonalak száma mindkét oldalon és újratöltve (működési próba, nem mérés) | a közös szerkesztés vagy a billentyűk változnak |
+| `chrome-release.mjs [LAP] [?query]` | a doboz elengedésének első képkockája (trace): a felengedéstől az első Commit végéig, és a részei (kezelő, stílus, elrendezés, festés, újrarétegezés); szabad (`n…`) dobozok, mindegyik után visszavonás. Alapból `p1000` (mérő-adatmappa) | a `__perf.latencies` vagy a trace eseményneve (`EventDispatch` `pointerup`, `Commit`) változik |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
 | `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. `TN_PERF`: a `tnPerf` JSON-ja (pl. a nyugalmi kép kapcsolója). A WebDriver dupla kattintást nem tud adni (`detail` mindig 1): a táblázatszerkesztés ilyenkor a helyi menü „Cellák szerkesztése” pontjával nyílik (`tableMenu`). A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
 | `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
@@ -992,3 +993,83 @@ nagyításának 322 → 798 ms-os csúcsa nem a javításé: ismételve a régi 
 
 Működés: két Chrome ugyanazon a lapon (húzás, másik felhasználó húzása, visszavonás, újra, törlés és visszavonása a
 vonalakkal, újratöltés után a szerver állapota), Safari WebDriverrel ugyanez egy klienssel – mind rendben.
+
+## Öt további tétel a lenyomás, az elengedés és a módosítóbillentyűk körül – 2026-12-07
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`. A tételeket egyenként mértem, és csak a javulást hozókat tartottam
+meg. A mérőlap a korábbi próbák húzásaitól elcsúszott (57 doboz helye, 11 szülője, 2 többletvonal); a mérések előtt a
+generált eredetire állt vissza (a `p1000-glass` tartalma a `p1000` témájával).
+
+1. **Húzás indulása, kényszerített stílusszámolás (elvetve).** A mátrix küldéskori számolása (`mouse.js` `flush()`) nem
+   javított, a változás kikerült. 150 ms-os lenyomva tartással a trace-ben nincs nagy stílusszámolás. A maradék indulási
+   költség a mozgó vonalak rétegének szerkezeti változásából jövő újrarétegezés (fent, 2026-12-01).
+2. **Ctrl / Alt lenyomása.** A vászon `ctrl-held` / `alt-held` osztálya a kurzoron át (öröklődő tulajdonság) és a
+   leszármazott-szelektorokon át a lap minden elemének stílusát újraszámolta. Most a vászon közvetlen gyermekei saját
+   kurzort kapnak (`.editor-canvas > *`), a dobozok, vonalak és szövegsorok célkereszt / másolás / szöveg kurzora pedig
+   csak a mutató alatti elemen, inline (`modifierCursor`, `pointerover`).
+   - Osztályváltás stílusköltsége: Ctrl 70,5 → 0 ms, Alt → 9,8 ms (a megmaradt `.alt-held .wire-handle` szabály).
+   - Kurzorok Chrome-ban és Safariban: doboz Ctrl = célkereszt, Ctrl+Alt a szövegsoron = szöveg, Alt = másolás, üres
+     vászon = célkereszt; felengedés után nem marad inline kurzor.
+3. **A jelenet újrarajzolása lenyomáskor és elengedéskor.** Két ok:
+   - A `DomScene` minden vonal `moving` jelzőjét olvasta. A vonalrétegek most külön komponensek, 64 vonalas szeletekben
+     (`WireLayer` / `WireChunk`), a mozgó vonalak rétege is külön (`MovingWires`). A jelző változása csak a mozgó vonalat
+     tartalmazó szeletet rajzolja újra: ~0,1 ms a jelenet ~4,4 ms-a helyett.
+   - Elengedéskor a `dropParent` a szülő nélküli dobozra is kiírta a `parent: undefined` értéket. A Vue ezt új mezőnek
+     vette, és a `containerIDs` → `orderedNodes` → `wireLayers` lánc miatt a teljes jelenet újrarajzolódott. Most csak
+     valódi változásnál ír.
+   - Húzásonként a jelenet 2–3 → 0, a doboz 21–26 → 4–6, a vonal 15–34 → 4–9 rajzolást kap.
+4. **Visszavonási lépés rögzítése.** A `worksheetChanges` gyors utat kapott: a változatlan elemet egy összevetéssel
+   kezeli, mezőnkénti kulcshalmaz nélkül (1000 doboz, 1400 vonal: 3,1 → 2,1 ms). A teljes másolat (~3,6 ms) marad. A mentés
+   (~14–22 ms, 70 ms-mal később) nem okoz lassú képkockát, ezért nem változott.
+5. **Az elengedés első képkockája.** A festés és az újrarétegezés szabad dobozoknál már csak ~7 + 6 ms. A fő tétel a
+   kezelő volt, benne a `layerBox` → `contentBox` újraszámolása: mind az 1436 vonal `wireGeometry`-gyorstárának
+   ellenőrzése, vonalanként ~10 µs reaktív olvasás (~25 ms). Most a `contentBox` vonalanként megjegyzi a pontokat
+   (`edgeBounds`), és csak annak a vonalnak számol újra, amelynek a végdoboza vagy a saját mezője változott. A horgonyos
+   vonal mindig újraszámolódik. A kulcs a dobozokat nyersen olvassa, a követést a dobozciklus adja (`parent`, `shape`,
+   hely, méret).
+   - A `layerBox` ~25 → ~7–10 ms.
+   - Helyesség: két messzi húzás után a rétegdoboz egyezik a friss lapon számolttal (ugyanazon a nagyításon), két
+     visszavonás után a kezdetivel.
+
+Első képkocka elengedéskor (`chrome-release.mjs`, szabad dobozok, 6 húzás mediánja, két futás; a régi oszlop a `b34f716`
+commit ugyanazzal a szkripttel, `git stash`):
+
+| Chrome, p1000 | `b34f716` | most |
+|---|---|---|
+| Felengedés → első képkocka | 99,6 / 99,9 ms | **66,3 / 67,1 ms** |
+| ebből a kezelő (EventDispatch) | 72,2 / 72,4 ms | 37,3 / 38,1 ms |
+| festés / újrarétegezés | 7,6 / 6,8 ms | 7,2 / 6,8 ms |
+
+Összevetés az alapméréssel (`compare.mjs ujrarajz-elotte tetelek-utana`, illetve a reggeli javítás utáni
+`ujrarajz-utana`), ugyanazokkal a parancsokkal, egy futás:
+
+| p1000, Chrome | alapmérés | reggeli javítás után | most |
+|---|---|---|---|
+| Doboz húzása: elengedés / leghosszabb képkocka | 155 / 134 ms | 150 / 134 ms | **64 / 50 ms** |
+| Csoport húzása: fps, lenyomás / elengedés | 48,7; 64 / 136 ms | 49,6; 43 / 122 ms | **55,2; 37 / 70 ms** |
+| Ctrl / Alt lenyomása (késés) | 66 / 72 ms | 64 / 74 ms | **28 / 31 ms** |
+| Kijelölő téglalap: fps, leghosszabb képkocka | 25,8; 249 ms | 26,4; 233 ms | 28,1; 133 ms |
+| Új vonal: elengedés | 295 ms | 219 ms | 197 ms |
+| Pásztázás hideg / meleg, fps | 59,1 / 59,6 | 59,7 / 59,9 | 59,4–59,7 / 59,7–59,9 |
+| A húzás indulása (`chrome-dragdelay`) | 68 ms | 68 ms | 63–68 ms |
+
+- A hideg pásztázás leghosszabb képkockája az első futásban 116 ms volt; két ismétlésben 49,8 / 49,8 ms (a reggeli
+  javítás után 50 ms), tehát egyszeri kiugrás.
+- `chrome-vue.mjs`: húzás + elengedés 873 → 797 ms főszál-munka, visszavonás 393 → 309 ms, nagyítás 1113 → 948 ms,
+  pásztázás 709 → 594 ms. Az ott húzott dobozok konténerben állnak, a ledobás valódi szülőváltás, ezért náluk a jelenet
+  továbbra is újrarajzolódik (23 doboz / 21 vonal).
+- `chrome-undo.mjs`: visszavonás 96 → 20–30 ms (medián), a mentés utáni leghosszabb képkocka 34 → 17,7 ms.
+
+Safari (`bench-all.py tetelek-utana`, `perf.py`; a reggeli javítás utánihoz képest):
+
+- Doboz húzása: max 108 → 79 ms, elengedés 145 → 107 ms.
+- Csomópont húzása: lenyomás 72 → 50 ms, elengedés 154 → 89 ms.
+- Konténer húzása: elengedés 116 → 86 ms (lenyomás 21 → 27 ms).
+- Kijelölő téglalap: 33,3 → 36,5 fps.
+- `safari-undo.py`: visszavonás 152 → 85 ms. Az elengedés első képkockája ~200 ms maradt: ott konténerből húzott
+  dobozok, a szülőváltás miatt a jelenet újrarajzolódik.
+- A teljes nézetű pásztázás egy futásban gyengébbnek látszott (23,5 → 20,2 fps). Felváltva ismételve (új / régi kód,
+  2-2 futás) lassú 22,3 / 21,6 ↔ 21,7 / 22,8, gyors 22,5 / 20,0 ↔ 18,3 / 20,5 fps, tehát zaj.
+
+Működés: `./test.sh editor`; két Chrome (`chrome-undo-peer`, `chrome-undo-delete`); Safari (`safari-undo.py`, a Ctrl / Alt
+kurzor) – mind rendben.

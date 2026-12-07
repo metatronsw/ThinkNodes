@@ -57,7 +57,9 @@ export function worksheetChanges(before, after) {
     const next = new Map(after[group].map((item, index) => [item.id, {item, index}]));
     for (const id of new Set([...old.keys(), ...next.keys()])) {
       const a = old.get(id), b = next.get(id);
-      if (a && b) fields(group, id, a.item, b.item);
+      // Gyors út: a változatlan elem (a lapon szinte mind) egy összevetéssel, mezőnkénti kulcshalmaz nélkül (p1000-en az
+      // elengedés kódjának része, 2026-12-07).
+      if (a && b) { if (!equal(a.item, b.item)) fields(group, id, a.item, b.item); }
       else changes.push({group, id, before: a?.item, after: b?.item, index: (a || b).index});
     }
   }

@@ -549,11 +549,13 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   .account-fields button, .account-row button { justify-self: start; }
 }
 
+/* Ctrl / Alt lenyomva: a vászon háttere célkereszt. A vászon közvetlen gyermekei saját kurzort kapnak, így a vászon kurzora
+   nem öröklődik le a lap minden elemére: a Ctrl lenyomása p1000-en a teljes lap stílusát újraszámolta (~70 ms, 2026-12-07).
+   A dobozok és vonalak célkereszt- / másolás- / szövegkurzora csak a mutató alatti elemen, inline (editor.js modifierCursor). */
 .editor-canvas:is(.alt-held, .ctrl-held) { cursor: crosshair; }
-.editor-canvas.alt-held:not(.ctrl-held, [data-drag-cursor]) :is(.node, .node-html):not(.occupied) { cursor: copy; }
-.editor-canvas.ctrl-held:not([data-drag-cursor]) :is(.node, .node-html, .wire-hit, .wire-line) { cursor: crosshair; }
+.editor-canvas > * { cursor: default; }
+.editor-canvas[data-drag-cursor] > * { cursor: inherit; }
 .editor-canvas.alt-held .wire-handle { pointer-events: none; }
-.editor-canvas.alt-held.ctrl-held [data-body-row] { cursor: text; }
 /* Húzás közbeni kurzor: átlátszó pajzs a vászon fölött (editor.js dragCursor). A mutató el van fogva, így az események
    továbbra is a húzott elemhez jutnak; a pajzs csak a kurzort adja, a vászon stílusának újraszámolása nélkül. */
 .drag-shield { position: absolute; inset: 0; z-index: 4; }

@@ -14,7 +14,7 @@ import {sharedLaser} from "./laser.js?v=6";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=7";
-import {worksheetChanges, replayChanges, mergeWorksheet} from "./editor-history.js?v=4";
+import {worksheetChanges, replayChanges, mergeWorksheet} from "./editor-history.js?v=5";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=5";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
@@ -1769,13 +1769,20 @@ createApp({
 
     // A kompozíció tényleges határoló doboza (dobozok a szövegkilógással, vonalak), ráhagyás nélkül; üres lapon az
     // alapméret az origó körül. A nézet korlátai (pásztázás, legkisebb nagyítás) és a kezdő nézet ebből számolnak.
+    const edgeBounds = new WeakMap();
+    const endKey = node => node ? [node, node.position.x, node.position.y, node.width, node.height, node.shape, node.type, node.parent] : [null];
     const contentBox = computed(() => {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       const grow = (x, y, rx = 0, ry = 0) => {
         minX = Math.min(minX, x - rx); maxX = Math.max(maxX, x + rx);
         minY = Math.min(minY, y - ry); maxY = Math.max(maxY, y + ry);
       };
+      const byId = new Map();
       for (const node of board.value?.nodes ?? []) {
+        // A vonalak megjegyzett pontjainak kulcsa (endKey) a nyers dobozból olvas; a követést ez a két olvasás adja
+        // (a fészkelés és az alak a vonal geometriáját változtatja), a hely és a méret a lenti kiterjedésből.
+        node.parent; node.shape;
+        byId.set(node.id, toRaw(node));
         const {extentX, extentY} = nodeLayout(node);
         // Fájldoboznál nincs szövegelrendezés (a kiterjedés hiányzik vagy NaN): a doboz saját mérete számít.
         grow(node.position.x, node.position.y, Number.isFinite(extentX) ? Math.max(extentX, node.width / 2) : node.width / 2,
@@ -1784,8 +1791,27 @@ createApp({
       // A vonalak geometriája a dobozok jelzőit is olvassa (drawnNode: eltolás húzás közben). A lap határa ettől ne függjön:
       // különben minden kijelölés (a doboz jelzőinek változása) az összes vonal geometriáját újra bejárná (p1000: 15–18 ms
       // a lenyomás kezelőjében). A dobozok helyének változását a fenti ciklus követi (node.position).
+      // Vonalanként megjegyzett pontok: a geometria csak annak a vonalnak számolódik újra, amelynek a végdoboza elmozdult
+      // vagy megváltozott. A wireGeometry gyorstárának ellenőrzése is vonalanként ~10 µs reaktív olvasás (drawnNode,
+      // fészkelés, párok): p1000-en minden doboz elengedésekor ~15 ms volt a kezelőben (2026-12-07). Horgonyos vonal
+      // (élő .web doboz eleme, görgetéssel változik) mindig újraszámolódik.
+      const look = graphics.value, paths = routes.value;
       untrackedUi = true;
-      try { for (const edge of board.value?.edges ?? []) for (const {x, y} of wireGeometry(edge).boundsPoints ?? []) grow(x, y); }
+      try {
+        for (const edge of board.value?.edges ?? []) {
+          const source = byId.get(edge.source), target = byId.get(edge.target?.node);
+          const key = edge.sourceAnchor || edge.target?.anchor ? null : [look, paths, edge.type, edge.width, edge.size, edge.appearance, edge.sourceAt, edge.target?.at,
+            edge.sourcePoint?.x, edge.sourcePoint?.y, edge.target?.point?.x, edge.target?.point?.y, ...endKey(source), ...endKey(target)];
+          const known = key && edgeBounds.get(toRaw(edge));
+          let points;
+          if (known && key.length === known.key.length && key.every((value, i) => value === known.key[i])) points = known.points;
+          else {
+            points = wireGeometry(edge).boundsPoints ?? [];
+            if (key) edgeBounds.set(toRaw(edge), {key, points});
+          }
+          for (const {x, y} of points) grow(x, y);
+        }
+      }
       finally { untrackedUi = false; }
       return minX > maxX ? {minX: -360, minY: -240, maxX: 360, maxY: 240} : {minX, minY, maxX, maxY};
     });
@@ -3855,7 +3881,9 @@ createApp({
     function dropParent(node, excluded) {
       const target = dropReceiver(node, excluded);
       if (target) target.container = true;
-      node.parent = target?.id;
+      // Csak valódi változásnál: a szülő nélküli dobozra írt `parent: undefined` a Vue-nak új mező, és a dobozok sorrendjét,
+      // a vonalrétegeket és a teljes jelenetet újraszámoltatta minden elengedéskor (p1000: ~4 ms, 2026-12-07).
+      if (node.parent !== target?.id) node.parent = target?.id;
     }
 
     function capturableChildren(container, excluded) {
@@ -5381,6 +5409,33 @@ createApp({
       if (toggled) updatePointer({clientX: pointerScreen.x, clientY: pointerScreen.y, pointerId: pointerScreen.pointerId, ctrlKey: ctrl.value, altKey: alt.value, shiftKey: shift.value});
     }
     function clearModifiers() { ctrl.value = false; alt.value = false; shift.value = false; panning.value = false; }
+    // A Ctrl / Alt kurzora a dobozon, vonalon és szövegsoron: csak a mutató alatti elem kap inline kurzort (célkereszt,
+    // másolás, szöveg). Korábban a vászon osztályához kötött CSS-szabályok a lap minden dobozát és vonalát érintették, és a
+    // Ctrl lenyomása p1000-en ~70 ms stílusszámolás volt (a Ctrl+Z és a Ctrl+húzás előtt, 2026-12-07; app.css).
+    let hoverTarget = null, cursorElement = null;
+    function modifierCursor() {
+      const target = hoverTarget, host = canvas.value;
+      let element = null, cursor = null;
+      if ((ctrl.value || alt.value) && !gesture.value && target?.isConnected && host?.contains?.(target) && !host.hasAttribute?.("data-drag-cursor")) {
+        const row = ctrl.value && alt.value ? target.closest("[data-body-row]") : null;
+        if (row) { element = row; cursor = "text"; }
+        else if (ctrl.value) { element = target.closest(".node, .node-html, .wire-hit, .wire-line"); cursor = "crosshair"; }
+        else {
+          element = target.closest(".node, .node-html");
+          if (element?.classList.contains("occupied")) element = null;
+          cursor = "copy";
+        }
+      }
+      if (cursorElement && cursorElement !== element) cursorElement.style.removeProperty("cursor");
+      cursorElement = element;
+      if (element && element.style.cursor !== cursor) element.style.cursor = cursor;
+    }
+    // A rajzolás után: a Vue stílusfrissítése (pl. a húzás `cursor: move`-ja) ne írja felül.
+    watch([ctrl, alt, gesture], modifierCursor, {flush: "post"});
+    function trackHover(event) {
+      hoverTarget = event.type === "pointerleave" ? null : event.target;
+      if (ctrl.value || alt.value || cursorElement) modifierCursor();
+    }
 
     // Írás közben (doboz szövege, megjegyzés, név, felirat) a globális gyorsbillentyűk (S, G, L, H, Enter → kereső,
     // Ctrl+Z / Y a vászonra, D és a többi egyszeri eszköz stb.) nem élnek. A szerkesztő saját billentyűkezelője a
@@ -5639,6 +5694,8 @@ createApp({
           // `?chat`: nyitott csevegővel (a Fiókom oldal említéseiből).
           if (new URLSearchParams(location.search).get("tab") === "chat") chat?.open();
           zoomHost()?.addEventListener("pointerdown", overlayPress, true);
+          zoomHost()?.addEventListener("pointerover", trackHover, true);
+          zoomHost()?.addEventListener("pointerleave", trackHover);
           zoomHost()?.addEventListener("contextmenu", overlayContext);
         }
       } catch (error) {
@@ -5668,6 +5725,8 @@ createApp({
       window.removeEventListener("pointerup", outsideUp);
       for (const type of ["pointermove", "pointerup", "pointercancel"]) window.removeEventListener(type, trackRightPress, true);
       zoomHost()?.removeEventListener("pointerdown", overlayPress, true);
+      zoomHost()?.removeEventListener("pointerover", trackHover, true);
+      zoomHost()?.removeEventListener("pointerleave", trackHover);
       zoomHost()?.removeEventListener("contextmenu", overlayContext);
       window.removeEventListener("beforeunload", beforeUnload);
     });
@@ -9945,24 +10004,58 @@ createApp({
         },
       };
     }
+    // Egy vonalréteg (a DomScene `layers[index]` listája) a mozgó vonalai nélkül, `WIRE_CHUNK` vonalas szeletekben. A vonalak
+    // `moving` jelzőjét csak a szeletek és a mozgó réteg olvassák: a doboz lenyomása és elengedése nem rajzolja újra a teljes
+    // jelenetet (p1000-en ~4,4 ms frissítésenként, 1200 gyermek) és a teljes vonalréteget (1436 vonal, ~2,9 ms), csak a
+    // mozgó vonalat tartalmazó szeletet (2026-12-07).
+    const WIRE_CHUNK = 64;
+    const WireChunk = {
+      props: {index: Number, start: Number},
+      setup: props => () => {
+        tally("wireChunk");
+        const masks = underMasks.value, list = wireLayers.value[props.index] ?? [], out = [];
+        for (let i = props.start, end = Math.min(list.length, props.start + WIRE_CHUNK); i < end; i++) {
+          const edge = list[i];
+          if (edgeUiOf(edge.id).moving) continue;
+          const view = h(EdgeView, {key: "edge/" + edge.id, edge});
+          out.push(masks.has("edge/" + edge.id) ? h("g", {key: "masked/edge/" + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view);
+        }
+        return out;
+      },
+    };
+    const WireLayer = {
+      props: {index: Number, layerKey: String, flag: Boolean},
+      setup: props => () => {
+        tally("wireLayer");
+        const count = wireLayers.value[props.index]?.length ?? 0, chunks = [];
+        for (let start = 0; start < count; start += WIRE_CHUNK) chunks.push(h(WireChunk, {key: start, index: props.index, start}));
+        return worldSvg(props.layerKey, "wire-layer", chunks, props.flag);
+      },
+    };
+    // A mozgó vonalak (húzott dobozhoz kötöttek, vagy a végüket húzzák) a mozdulat idejére külön rétegbe kerülnek, a
+    // többi vonal fölé. Ebben a rétegben nincs vágás, maszk, transzform (a mozgó vonal rajza egyszerűsített), a két
+    // sarkában egy-egy szinte láthatatlan pont rögzíti a festési egység határát: így a vonalak képkockánkénti
+    // változása csak újrafestés, nem újrarétegezés (a Chrome a festési egység határának változására újrarétegez).
+    const MovingWires = {
+      setup: () => () => {
+        tally("movingWires");
+        const moving = [];
+        for (const layer of wireLayers.value) for (const edge of layer) if (edgeUiOf(edge.id).moving) moving.push(edge);
+        if (!moving.length && perfOptions.movingLayer !== "always") return null;
+        const [left, top, width, height] = layerBox.value.split(" ").map(Number);
+        const pins = h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"});
+        return worldSvg("wires/moving", "wire-layer moving", [pins, ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);
+      },
+    };
     const DomScene = {
       setup: () => () => {
         tally("scene");
-        const layers = wireLayers.value, children = [], masks = underMasks.value;
-        const wire = edge => { const view = h(EdgeView, {key: "edge/" + edge.id, edge});
-          return masks.has("edge/" + edge.id) ? h("g", {key: "masked/edge/" + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view; };
-        // A mozgó vonalak (húzott dobozhoz kötöttek, vagy a végüket húzzák) a mozdulat idejére külön rétegbe kerülnek, a
-        // többi vonal fölé. Ebben a rétegben nincs vágás, maszk, transzform (a mozgó vonal rajza egyszerűsített), a két
-        // sarkában egy-egy szinte láthatatlan pont rögzíti a festési egység határát: így a vonalak képkockánkénti
-        // változása csak újrafestés, nem újrarétegezés (a Chrome a festési egység határának változására újrarétegez).
-        const moving = [];
-        const pins = () => { const [left, top, width, height] = layerBox.value.split(" ").map(Number);
-          return h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"}); };
+        const layers = wireLayers.value, children = [];
         const wires = index => {
-          const still = layers[index].filter(edge => !(edgeUiOf(edge.id).moving && moving.push(edge)));
+          if (!layers[index].length) return;
           // Köztes réteg: a kigörgetett horgonyú vonalak a .web dobozuk alatt (sunkEdges).
           const key = !index ? "wires/data" : index >= top ? "wires/top" : "wires/under/" + orderedNodes.value[index].id;
-          if (still.length) children.push(worldSvg(key, "wire-layer", still.map(wire), index > 0 && index >= top));
+          children.push(h(WireLayer, {key: "layer/" + key, index, layerKey: key, flag: index > 0 && index >= top}));
         };
         // A vonalak felső rétege és ami fölötte áll (Kiemelt dobozok, mozgó vonalak, fogantyúk): `upper`.
         const firstElevated = orderedNodes.value.findIndex(node => elevatedNodes.value.has(node.id));
@@ -9972,7 +10065,7 @@ createApp({
           children.push(h(NodeBox, {key: "node/" + node.id, node, upper: index >= top}));
         });
         if (layers.length > 1 || !orderedNodes.value.length) wires(layers.length - 1);
-        if (moving.length || perfOptions.movingLayer === "always") children.push(worldSvg("wires/moving", "wire-layer moving", [pins(), ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true));
+        children.push(h(MovingWires, {key: "wires/moving"}));
         // A fogantyúk egy csoportban: a réteg SVG-je maga nem fog egeret (app.css .world-svg), a közvetlen csoportjai igen.
         children.push(worldSvg("handles", "handle-layer", [h("g", [h(HandleLayer, {key: "handles"})])], true));
         return withLiveFrames(children);
