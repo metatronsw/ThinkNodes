@@ -88,7 +88,7 @@ const variants = {
   "potty-kulon": "js:document.querySelector('.canvas-aurora').remove();document.querySelectorAll('.editor-canvas animate,.editor-canvas animateMotion,.editor-canvas animateTransform').forEach(a => a.remove());const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:300px;top:300px;width:320px;height:20px;will-change:transform;pointer-events:none'; d.innerHTML = '<svg width=\"320\" height=\"20\"><g transform=\"translate(10 10)\"><circle r=\"5\" fill=\"#e33\"><animateMotion dur=\"3s\" repeatCount=\"indefinite\" path=\"M0,0 L300,0\"/></circle></g></svg>'; document.querySelector('.canvas-area').append(d);",
   dobozok: `[data-node]{display:none!important}`,
   vonalak: `[data-edge]{display:none!important}`,
-  fo: `foreignObject{display:none!important}`,
+  fo: `foreignObject, .node-html{display:none!important}`,
   vaszon: `.editor-canvas{visibility:hidden!important}`,
   racs: `.editor-workspace canvas{display:none!important}`,
 };

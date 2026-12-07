@@ -43,10 +43,10 @@ const variants = {
   vonal_vastag: () => keep(a => !a.closest(".node-motion") && ["d", "stroke-width"].includes(a.getAttribute("attributeName"))),
   vonal_minta: () => keep(a => a.getAttribute("attributeName") === "stroke-dashoffset"),
   vonal_potty: () => keep(a => a.tagName === "animateMotion"),
-  fo_torol: () => { css(".canvas-aurora > i{animation:none!important}"); document.querySelectorAll(".editor-canvas foreignObject").forEach(f => f.remove()); },
-  fo_rejt: () => css(".canvas-aurora > i{animation:none!important} .editor-canvas foreignObject{display:none!important}"),
+  fo_torol: () => { css(".canvas-aurora > i{animation:none!important}"); document.querySelectorAll(".editor-canvas :is(foreignObject, .node-html)").forEach(f => f.remove()); },
+  fo_rejt: () => css(".canvas-aurora > i{animation:none!important} .editor-canvas :is(foreignObject, .node-html){display:none!important}"),
   vaszon_none: () => css(".canvas-aurora > i{animation:none!important} .editor-canvas{display:none!important}"),
-  fajldoboz_torol: () => { css(".canvas-aurora > i{animation:none!important}"); document.querySelectorAll(".editor-canvas [data-node]").forEach(n => { if (n.querySelector("foreignObject")) n.remove(); }); },
+  fajldoboz_torol: () => { css(".canvas-aurora > i{animation:none!important}"); document.querySelectorAll(".editor-canvas .node-html").forEach(part => { for (const el of document.querySelectorAll('[data-node="' + CSS.escape(part.dataset.nodePart) + '"], [data-node-part="' + CSS.escape(part.dataset.nodePart) + '"]')) el.closest(".world-svg, .node-html")?.remove(); }); },
   // SMIL helyett CSS-animáció ugyanazokra az effektekre (próba): doboz – transzform / átlátszóság, vonal – vastagság,
   // szaggatás eltolása, futó pötty – offset-path.
   css_csere: () => smilToCss(),

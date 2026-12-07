@@ -21,8 +21,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 - Nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl): a gyorsítótár kész és mérve (2026-12-07, release: főoldal 878 → 110 ms, nagy oldaltérkép 617 → 150 ms). Hátra: a bélyegkép-sor böngészős ellenőrzése nagy adatmappán.
 
-- Jóváhagyott tervek (2026-12-07): mind elkészült (DONE.md), kivéve:
-  - a `foreignObject` kiváltásának 3–5. lépése (a kijelölt doboz HTML-je külön rétegben, a Safari-kerülőutak kivétele): `server/docs/foreignobject-kivaltasa-plan.md`;
 
 # Félretéve
 - Doboz húzásának elengedésekor és visszavonáskor az egész lap újrarajzolódik (`test/perf/doboz-1000`: kb. 0,8 / 0,95 s, a Vue összevetése 30–50%). Félretéve 2026-12-07; terv: `server/docs/visszavonas-ujrarajzolas-plan.md`.

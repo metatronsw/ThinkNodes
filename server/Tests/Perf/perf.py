@@ -257,8 +257,16 @@ SCROLL = """
   return __perf.drive(steps + 20, i => { if (i < steps) el.scrollTop = Math.min(top, el.scrollTop + step); }).then(r => ({...r, scrolled: Math.round(el.scrollTop), range: top}));
 """
 
-def table_scroll_view(s, selector='[data-node^="f"][data-type="table"] .node-note'):
-    return s.wait(SCROLL, selector, 40, 90)
+# A táblázatdoboz: a mérő-adatmappában az `f…` azonosítójú, más lapon (pl. `test/tablazat`) az első táblázat. A görgethető
+# tartalom (`.node-note`) a kijelölt doboz HTML-rétegében van (`[data-node-part]`, 2026-12-07 óta nincs foreignObject).
+TABLE = '[data-node^="f"][data-type="table"]'
+
+def table_note(selector):
+    # A régi (foreignObject-es) változatban a dobozon belül: összevető mérésnél az is megtalálja.
+    return selector.replace("[data-node=", "[data-node-part=") + " .node-note, " + selector + " .node-note"
+
+def table_scroll_view(s, selector=None):
+    return s.wait(SCROLL, table_note(selector or TABLE), 40, 90)
 
 def table_wheel(s, selector):
     """Görgő a táblázat fölött (a szerkesztő saját kezelőin át), képkockánként egy esemény."""
@@ -268,16 +276,18 @@ def table_wheel(s, selector):
       return __perf.drive(80, i => { if (i < 60) { __perf.wheel(x, y, 60); el.scrollTop += 60; } });
     """, selector)
 
-def table_wheel_view(s, selector='[data-node^="f"][data-type="table"]'):
+def table_wheel_view(s, selector=None):
+    selector = selector or TABLE
     """Görgő a kijelölt táblázatdoboz fölött nézetmódban. Kijelöletlen doboz fölött a görgő a vásznat nagyítaná (ez a
     táblázat görgetése helyett a nagyítást mérte, és a nézetet a cellás lépésekhez használhatatlanná kicsinyítette)."""
     p = s.js("const b = document.querySelector(arguments[0] + ' .node-surface').getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + 12}", selector)
     s.pointer([move(p["x"], p["y"], 0), DOWN, pause(40), UP, pause(300)])
     if not s.js("return !!document.querySelector(arguments[0] + '.own-selected')", selector): return {"skipped": "a táblázat nem jelölődött ki"}
-    try: return table_wheel(s, selector + " .node-note")
+    try: return table_wheel(s, table_note(selector))
     finally: deselect(s)
 
-def table_edit_enter(s, selector='[data-node^="f"][data-type="table"]'):
+def table_edit_enter(s, selector=None):
+    selector = selector or TABLE
     s.js("document.querySelector(arguments[0]).dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); return 1", selector)
     time.sleep(1.2)
     return s.js("return !!document.querySelector('.tn-table-scroll')")
@@ -341,7 +351,8 @@ def run(label, base, sheet, only, options=None, query=""):
         step("zoom_fast", zoom_fast)
         if not only or only & {"select", "rectangle", "move", "table"}:
             # Közelebb a dobozokhoz: egy doboz kb. 140 képpont széles legyen (olvasható nagyítás).
-            focus_on(s, '[data-node="n00100"] .node-surface' if sheet != "tabla" else '[data-node="n00005"] .node-surface', 140)
+            near = '[data-node="n00100"] .node-surface' if sheet != "tabla" else '[data-node="n00005"] .node-surface'
+            if s.js("return !!document.querySelector(arguments[0])", near): focus_on(s, near, 140)
         step("select", select_single)
         deselect(s)
         step("move:box", node_move, "box")
@@ -350,8 +361,13 @@ def run(label, base, sheet, only, options=None, query=""):
         step("rectangle", rectangle)
         step("move:batch", batch_move)
         deselect(s)
-        if not only or "table" in only:
-            focus_on(s, '[data-node^="f"][data-type="table"] .node-surface', 700)
+        table = s.js("""const el = document.querySelector('[data-node^="f"][data-type="table"]') ?? document.querySelector('[data-node][data-type="table"]');
+          return el ? '[data-node="' + el.dataset.node + '"]' : null""")
+        if (not only or "table" in only) and not table: results["table"] = {"skipped": "nincs táblázat a lapon"}
+        elif not only or "table" in only:
+            global TABLE
+            TABLE = table
+            focus_on(s, TABLE + ' .node-surface', 700)
             step("table:scroll_view", table_scroll_view)
             step("table:wheel_view", table_wheel_view)
             if table_edit_enter(s):

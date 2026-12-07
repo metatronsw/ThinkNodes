@@ -43,6 +43,8 @@ window.__perf = (() => {
   // A vászon gyökere: a régi rajzolónál a vászon-SVG, a "dom" rajzolónál a látható területet kitöltő elem.
   const canvas = () => document.querySelector(".editor-canvas:not(.drag-layer)");
   const area = () => document.querySelector(".canvas-area").getBoundingClientRect();
+  // A doboz HTML-rétegének (NodeHtml) eleme a doboz csoportja (`g[data-node]`) mellől.
+  const partOf = (g, selector) => document.querySelector('[data-node-part="' + CSS.escape(g.dataset.node) + '"] ' + selector);
   const rectOf = el => { const b = el.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2, l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height}; };
   const visible = b => { const a = area(); return b.l > a.left + 10 && b.r < a.right - 10 && b.t > a.top + 60 && b.b < a.bottom - 60; };
   return {
@@ -57,12 +59,14 @@ window.__perf = (() => {
     time(name, run) { const from = performance.now(); try { return run(); } finally { add(name, performance.now() - from); } },
     count(name) { counters[name] = (counters[name] ?? 0) + 1; if (name === "view" || name === "root" || name === "scene") note(name); },
     stats,
+    // A HTML-tartalmú doboz tartalma a doboz HTML-rétegében áll (editor.js NodeHtml, `data-node-part`): a találat az övé is.
+    ownerId(el) { const owner = el?.closest?.("[data-node], [data-node-part]"); return owner ? owner.dataset.node ?? owner.dataset.nodePart : null; },
     // Üres vászonpont a látható területen (nincs alatta doboz vagy vonal), ahonnan pásztázni / kijelölni lehet.
     emptyPoint() {
       const a = area();
       for (let y = a.top + 120; y < a.bottom - 120; y += 23) for (let x = a.left + 120; x < a.right - 420; x += 31) {
         const target = hit(x, y);
-        if (target && canvas().contains(target) && !target.closest("[data-node], [data-edge], foreignObject")) return {x: Math.round(x), y: Math.round(y)};
+        if (target && canvas().contains(target) && !target.closest("[data-node], [data-node-part], [data-edge], foreignObject")) return {x: Math.round(x), y: Math.round(y)};
       }
       return null;
     },
@@ -70,9 +74,9 @@ window.__perf = (() => {
     nodes(type, limit = 20) {
       const out = [];
       for (const g of document.querySelectorAll('[data-node][data-type="' + type + '"]')) {
-        const b = rectOf(g.querySelector(".node-surface, .junction-surface, .node-file") ?? g);
+        const b = rectOf(g.querySelector(".node-surface, .junction-surface") ?? partOf(g, ".node-file") ?? g);
         if (!visible(b)) continue;
-        if (hit(b.x, b.y)?.closest("[data-node]") !== g) continue;
+        if (window.__perf.ownerId(hit(b.x, b.y)) !== g.dataset.node) continue;
         out.push({id: g.dataset.node, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h)});
         if (out.length >= limit) break;
       }
@@ -125,8 +129,8 @@ window.__perf = (() => {
     node(id) {
       const g = document.querySelector('[data-node="' + CSS.escape(id) + '"]');
       if (!g) return null;
-      const b = rectOf(g.querySelector(".node-surface, .junction-surface, .node-file") ?? g);
-      return {id, type: g.dataset.type, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), top: Math.round(b.t), visible: visible(b), hit: hit(b.x, b.y)?.closest("[data-node]") === g};
+      const b = rectOf(g.querySelector(".node-surface, .junction-surface") ?? partOf(g, ".node-file") ?? g);
+      return {id, type: g.dataset.type, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), top: Math.round(b.t), visible: visible(b), hit: window.__perf.ownerId(hit(b.x, b.y)) === g.dataset.node};
     },
     // Az első doboz azonosítója a megadott típusból (és előtaggal), a dokumentum sorrendjében – akkor is, ha nem látszik.
     firstNode(type, prefix = "") {
@@ -139,7 +143,7 @@ window.__perf = (() => {
       for (const g of list) {
         if (!g) continue;
         const b = rectOf(g.querySelector(".node-surface") ?? g), x = b.x, y = b.t + Math.min(14, b.h * .08);
-        const out = {id: g.dataset.node, x: Math.round(x), y: Math.round(y), cx: Math.round(b.x), cy: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), visible: visible(b), hit: hit(x, y)?.closest("[data-node]") === g};
+        const out = {id: g.dataset.node, x: Math.round(x), y: Math.round(y), cx: Math.round(b.x), cy: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), visible: visible(b), hit: window.__perf.ownerId(hit(x, y)) === g.dataset.node};
         if (id || (out.visible && out.hit)) return out;
       }
       return null;
@@ -162,7 +166,7 @@ window.__perf = (() => {
       return out;
     },
     // Egy doboz látható szövege (a visszavonás ellenőrzéséhez: a gépelés előtti és a visszavonás utáni összevetése).
-    nodeText(id) { const g = document.querySelector('[data-node="' + CSS.escape(id) + '"]'); return g ? g.textContent.replace(/\s+/g, " ").trim() : null; },
+    nodeText(id) { const g = document.querySelector('[data-node="' + CSS.escape(id) + '"]'); return g ? (g.textContent + " " + (document.querySelector('.node-html[data-node-part="' + CSS.escape(id) + '"]')?.textContent ?? "")).replace(/\s+/g, " ").trim() : null; },
     // Egy vonal alakja (a találati útja; a végpont áthúzásának visszavonása után az eredetivel kell egyeznie).
     wireShape(id) { return document.querySelector('[data-edge="' + CSS.escape(id) + '"].wire .wire-hit')?.getAttribute("d") ?? null; },
     // A fókuszban lévő szerkeszthető elem (doboz szövege, szövegfájl): van-e, és mi az.
@@ -175,7 +179,7 @@ window.__perf = (() => {
     },
     // Táblázat: a megjelenített (nem szerkesztett) doboz görgethető része, a szerkesztő görgetője és a látható cellák.
     table: {
-      scroller(id) { const el = document.querySelector('[data-node="' + CSS.escape(id) + '"] .node-note'); return el ? {...rectOf(el), top: el.scrollTop, range: el.scrollHeight - el.clientHeight} : null; },
+      scroller(id) { const el = document.querySelector('[data-node="' + CSS.escape(id) + '"] .node-note, [data-node-part="' + CSS.escape(id) + '"] .node-note'); return el ? {...rectOf(el), top: el.scrollTop, range: el.scrollHeight - el.clientHeight} : null; },
       editing() { const el = document.querySelector(".tn-table-scroll"); return el ? {...rectOf(el), top: el.scrollTop, range: el.scrollHeight - el.clientHeight} : null; },
       cells(limit = 12) {
         const out = [];
@@ -194,8 +198,8 @@ window.__perf = (() => {
     // Egy saját kijelölésű doboz fogási pontja (a csoport húzásához), amelyik látszik és felül van.
     selectedPoint() {
       for (const g of document.querySelectorAll("[data-node].own-selected")) {
-        const b = rectOf(g.querySelector(".node-surface, .node-file") ?? g);
-        if (visible(b) && hit(b.x, b.y)?.closest("[data-node]") === g) return {id: g.dataset.node, x: Math.round(b.x), y: Math.round(b.y)};
+        const b = rectOf(g.querySelector(".node-surface") ?? partOf(g, ".node-file") ?? g);
+        if (visible(b) && window.__perf.ownerId(hit(b.x, b.y)) === g.dataset.node) return {id: g.dataset.node, x: Math.round(b.x), y: Math.round(b.y)};
       }
       return null;
     },

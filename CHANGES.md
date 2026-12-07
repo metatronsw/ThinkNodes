@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-07 este – A kijelölt doboz HTML-je külön rétegben
+
+- **Szerkesztő:** a kijelölt vagy szerkesztett doboz tartalma (táblázat, szöveg- és kódfájl, grafikon, szerkesztőmezők) a vászon fölötti külön rétegben van, beágyazott SVG-HTML (`foreignObject`) nélkül; a dupla kattintás a kattintott cellát nyitja meg.
+- **Safari:** a tartalomdobozok görgetősávja a böngésző saját sávja, és megfogva húzható (a korábbi saját rajzolású sáv megszűnt).
+
 ## 2026-12-07 délután – Séma-nézet, színezett .md ablak, átnevezés projektek között
 
 - **JSON Schema séma-nézete:** a séma fájl dobozán „Séma-konténer létrehozása”, a konténeren „Séma-nézet” kapcsoló (csak olvasás): típus és szabálysor (`0..150`, `email`), a kötelező mező kitöltött, az elhagyható csak keret; enum-konténer, `$ref` nyíl a `$defs` konténeréhez.

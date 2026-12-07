@@ -48,7 +48,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome-trace.mjs LAP [?query] [mp] [idle\|pan\|zoom\|select] [nagyítás]` | hol megy el az idő: az események saját ideje szálanként (főszál: stílus, festés, **újrarétegezés**; raszter, kompozitor); `select`: sorozatos kijelölés, a főszál lépéseinek darabszáma és átlagos ideje kattintásonként | a Chrome nyomkövetési eseménynevei változnak |
 | `chrome-vue.mjs [LAP]` | mennyi a Vue (`vendor/vue.js`) része a főszál munkájából: betöltés, kijelölő kattintás, doboz húzása és elengedése, visszavonás, görgős nagyítás, pásztázás; JS-profil mintánként a legbelső script-URL-hez rendelve (vue.js / editor.js / `(program)` = böngésző), „Vue a veremben” a Vue által hívott render-függvényekkel, és műveletenként az újrarajzolt dobozok és vonalak száma. Alapból `test/perf/doboz-1000`; `DETAIL=1`: a Vue alatt futó és a Vue-t hívó saját függvények. A húzást visszavonja, de a lap revíziója nő | a `__perf.start/stop` számlálói (`node`, `edge`) vagy a `vendor/vue.js` neve változik |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
-| `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
+| `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. `TN_PERF`: a `tnPerf` JSON-ja (pl. a nyugalmi kép kapcsolója). A WebDriver dupla kattintást nem tud adni (`detail` mindig 1): a táblázatszerkesztés ilyenkor a helyi menü „Cellák szerkesztése” pontjával nyílik (`tableMenu`). A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
 | `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
 | `chrome-layers.mjs LAP [?query]` | kompozitor-rétegek száma és a legnagyobb rétegek nyugalomban és kijelölés után | a CDP `LayerTree` változik |
 | `chrome-visual.mjs [LAP ...]` | képi összevetés két beállítás között (alapból élő HTML ↔ nyugalmi kép; `TN_A` / `TN_B`: tetszőleges `tnPerf`): az eltérő képpontok aránya és helye | – |
@@ -84,8 +84,8 @@ Ha egy eszköz hibát ad, vagy egy változat `[0 animáció]`-t, hiányzó eleme
 | `[data-node].has-children` | konténer fogási pontja (`container`) |
 | `[data-node].own-selected` | a saját kijelölés (`selectedCount`, `selectedPoint`) |
 | `[data-edge].wire`, benne `.wire-hit` (`getTotalLength`, `getPointAtLength`, `getScreenCTM`) | vonalvég fogási pontja (`edgeEnds`), vonalak száma |
-| `foreignObject` a dobozban | az üres pont keresése kihagyja |
-| `[data-node] .node-note` (görgethető tartalom), `.tn-table-scroll`, `.tn-table.tn-editing tbody td` | táblázat görgetése, cellák (`table.*`) |
+| `.node-html[data-node-part]` és `svg.node-top[data-node-part]`: a HTML-tartalmú (kijelölt, szerkesztett, fájl-) doboz HTML-rétege és felső rétege a doboz SVG-je mellett, a `data-node-part` a doboz azonosítója (2026-12-07 óta nincs `foreignObject`) | az üres pont keresése kihagyja, a találat gazdája (`ownerId`), a doboz szövege és görgethető tartalma |
+| `[data-node-part] .node-note` (görgethető tartalom), `.tn-table-scroll`, `.tn-table.tn-editing tbody td` | táblázat görgetése, cellák (`table.*`) |
 | a fókuszban lévő `textarea` / `[contenteditable]` | helyben szerkesztés (`editable`) |
 | `.canvas-aurora`, `.node-motion`, `wire-motion-*`, `.canvas-grid-draw` | az üresjárati változatok (`bench-idle.js`) |
 | `.participants`, `.connection-lost` | kapcsolatvesztés (`chrome-offline.mjs`) |
@@ -130,7 +130,8 @@ lenyomástól a következő kirajzolt képkockáig.
 5. **Szűrők húzás közben.** A saját kijelölés glow-ja elemenként egy SVG-szűrő; csoport húzásakor ez ~100 ms képkockánként.
 6. **Mentés után minden vonal újrarajzolódott** (a vonalak a teljes dobozlistától függtek).
 7. Safari-sajátosság: a `position`-nel, `contain`-nel vagy más módon rétegződő elem foreignObject-ben nem kattintható
-   nagyított vásznon (ezért nem használható a `contain: strict` gyorsítás).
+   nagyított vásznon (ezért nem használható a `contain: strict` gyorsítás). 2026-12-07 óta nincs foreignObject: a doboz
+   HTML-je külön rétegben van (`.node-html`), a natív görgetősáv Safariban is húzható.
 
 ## Változatok (commitok a `perf` ágon, egymásra épülnek)
 
@@ -495,7 +496,7 @@ nagyítás, fps; a régi rajzoló oszlopa a `p1000`-nél az alapmérés:
 - Safariban két lapon géppel ellenőrizve (`safari-dom.py`: `tema-4`, `p300` – helyek, találatok, kép, pásztázás, nagyítás,
   húzás rendben; a `content-visibility` támogatott); a teljes kör (többi téma, `LiquidGlass`, `tabla`, táblázatszerkesztés) és
   a mérés hátravan.
-- A HTML-tartalom (táblázat, fájl) még a doboz SVG-jében, `foreignObject`-ben van (2/4. lépés); az átlátszó, vászonszínű
+- A HTML-tartalom (táblázat, fájl) 2026-12-07 óta a doboz SVG-je melletti HTML-rétegben van (`foreignobject-kivaltasa-plan.md`); az átlátszó, vászonszínű
   doboz alatti maszkolás (`underMasks`) nincs meg (2/6. lépés).
 - A mozdulatok eleje és vége p1000-en 90–340 ms (egy újrarétegezés + a modell átírása); a „ring” (forgató) dobozanimáció
   lépésenként újrarétegez; a téglalapos kijelölés p1000-en JS-kötött (a találatok képkockánként minden dobozra és vonalra).

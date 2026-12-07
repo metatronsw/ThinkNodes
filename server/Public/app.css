@@ -252,6 +252,14 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .world-shift, .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .world-shift { will-change: transform; }
 .world-svg { position: absolute; overflow: hidden; pointer-events: none; }
+/* A doboz HTML-rétege (editor.js NodeHtml, docs/foreignobject-kivaltasa-plan.md): a doboz SVG-je fölött álló testvérelem a
+   doboz helyén; a részei (htmlFrame) a doboz közepéhez (.node-html-origin) képest állnak, mint a régi foreignObject-ek, és
+   azok alapviselkedésével: levágják a tartalmukat, és fogják az egeret (a fájlkeret és a névmező felülírja). */
+.node-html { position: absolute; pointer-events: none; }
+.node-html-origin { position: absolute; width: 0; height: 0; }
+.html-part { position: absolute; overflow: hidden; pointer-events: auto; }
+/* „Tartalom a dobozhoz”: a táblázat nagyítása CSS-transzform (editor.js renderTableFit). */
+.html-part.table-fit { width: 0; height: 0; overflow: visible; transform-origin: 0 0; pointer-events: none; }
 /* A vonal- és csomópont-előnézet (húzott vonal) minden fölött: az élő ablakok és a jelenet `z-index`-es elemei fölött is
    (editor.js withLiveFrames), különben kötés közben a vonal a doboz alá kerülne. */
 /* A `.world > .upper` (z-index: 2) után is érvényes: erősebb választó. Élő ablakos lapon a dobozok saját rétegszámot kapnak
@@ -296,7 +304,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .web-live-wires { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
 .web-live-wires * { pointer-events: none !important; }
 /* Saját görgetősáv az élő weboldalon (editor.js liveScrollbars): a vastagsága a nagyítástól független (11 képpont a
-   képernyőn), passzív dobozon is fogható; a táblázatok sávjának (tn-sb) kinézetével. */
+   képernyőn), passzív dobozon is fogható; a tartalomdobozok sávjának kinézetével. */
 .web-live-bars { position: absolute; pointer-events: none; }
 /* Alvó élő doboz sávja (editor.js withLiveFrames): csak jelzés, a lenyomás a dobozé. */
 .web-live-bars-rest .web-live-sb { pointer-events: none; }
@@ -354,7 +362,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .world-svg.wire-layer g.wire[data-offscreen] * { animation-play-state: paused; }
 /* A képernyőtől távoli dobozokat a szerkesztő kihagyja a rajzolásból (editor.js cullNodes: content-visibility: hidden a
    dobozon), hogy a festés és az újrarétegezés a látható környezettel legyen arányos, ne a lap méretével. */
-.editor-canvas :is(.node, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-handle) { cursor: pointer; }
+.editor-canvas :is(.node, .node-html, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-handle) { cursor: pointer; }
 .sidebar-open { position: absolute; top: 8px; right: 12px; z-index: 5; box-shadow: 0 4px 14px #1c31531b; }
 .sidebar-open-canvas { right: auto; left: 12px; }
 .sidebar-open-canvas[aria-expanded="false"] svg { transform: rotate(180deg); }
@@ -542,8 +550,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 }
 
 .editor-canvas:is(.alt-held, .ctrl-held) { cursor: crosshair; }
-.editor-canvas.alt-held:not(.ctrl-held, [data-drag-cursor]) .node:not(.occupied) { cursor: copy; }
-.editor-canvas.ctrl-held:not([data-drag-cursor]) :is(.node, .wire-hit, .wire-line) { cursor: crosshair; }
+.editor-canvas.alt-held:not(.ctrl-held, [data-drag-cursor]) :is(.node, .node-html):not(.occupied) { cursor: copy; }
+.editor-canvas.ctrl-held:not([data-drag-cursor]) :is(.node, .node-html, .wire-hit, .wire-line) { cursor: crosshair; }
 .editor-canvas.alt-held .wire-handle { pointer-events: none; }
 .editor-canvas.alt-held.ctrl-held [data-body-row] { cursor: text; }
 /* Húzás közbeni kurzor: átlátszó pajzs a vászon fölött (editor.js dragCursor). A mutató el van fogva, így az események
@@ -554,7 +562,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .editor-canvas[data-drag-cursor="crosshair"] { cursor: crosshair; }
 .editor-canvas[data-drag-cursor="nwse-resize"] { cursor: nwse-resize; }
 .editor-canvas[data-drag-cursor="nesw-resize"] { cursor: nesw-resize; }
-.editor-canvas[data-drag-cursor] :is([data-node], [data-edge], [cursor], .wire-hit, .wire-line, .wire-label) { cursor: inherit; }
+.editor-canvas[data-drag-cursor] :is([data-node], [data-node-part], [data-edge], [cursor], .wire-hit, .wire-line, .wire-label) { cursor: inherit; }
 .property-group { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 9px; min-width: 0; }
 .property-options { display: flex; flex-wrap: wrap; gap: 4px; }
 .line-appearance-options { justify-content: space-between; }
@@ -583,10 +591,10 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 
 .participants { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; }
 .participants span { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .83rem; font-weight: 650; }
-.node.occupied { cursor: default; }
+:is(.node, .node-html).occupied { cursor: default; }
 /* Más által fogott doboz tartalma nem görgethető: a görgethető rész és a saját görgetősáv (scrollbar-drag.js) nem kap
    egéreseményt, így a natív sáv sem húzható; a kattintás a doboz felületére esik, ahol a foglaltság kezelése van. */
-.node.occupied :is(.node-note, .tn-sb) { pointer-events: none; }
+:is(.node, .node-html).occupied .node-note { pointer-events: none; }
 @media (max-width: 680px) {
   .editor-header { flex-wrap: wrap; }
 }
@@ -1179,7 +1187,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Érintőképernyőn csak a saját kijelölt doboz jegyzete görgethető (görgetni amúgy is csak kijelölt dobozban lehet). A
    görgethető elem Androidon saját grafikus réteget kap, és minden utána festett, vele átfedő vászonelem is külön réteget
    kapott (a tableten ~40 réteg, köztük végtelen méretű): ettől villogott és esett szét a kép. */
-@media (any-pointer: coarse) { .node:not(.own-selected) .node-note { overflow: hidden; } }
+@media (any-pointer: coarse) { :is(.node, .node-html):not(.own-selected) .node-note { overflow: hidden; } }
 .node-note pre { overflow:visible; }
 .editor-canvas :is(.node-file pre, .inline-edit textarea) { overscroll-behavior: contain; }
 .editor-root .sidebar-open:not(.sidebar-open-canvas) { order:1; }
@@ -1707,27 +1715,14 @@ svg text { text-rendering: geometricPrecision; }
 .tn-table-scroll-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tn-table-scroll { flex: 1; min-height: 0; overflow: auto; }
 /* Tartalomdobozok görgetősávja mindig látszik, ha a tartalom nem fér ki (macOS-en a rendszer alapból elrejti a sávot görgetésig).
-   A Chrome a ::-webkit-scrollbar stílussal klasszikus, állandó sávot rajzol; a kinézet a Safari saját sávjáé (.tn-sb) és a
-   szerver nyugalmi képéé (StaticBoxes.swift staticScrollbars): 11 px-es sáv, 7 px-es hüvelyk. Safariban a natív sáv
-   rejtve van, ott a saját sáv áll (tn-sb-native-off). */
-[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar { width: 11px; height: 11px; }
-[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-track,
-[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-corner { background: transparent; }
-[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 6px; background: color-mix(in srgb, currentColor 45%, transparent) padding-box; }
-[data-node] :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table):not(.tn-sb-native-off)::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, currentColor 65%, transparent); }
-/* Saját görgetősáv Safariban (scrollbar-drag.js): a natív sáv rejtve, a sávok a görgethető elem mellett, rácsban állnak
-   (nem pozicionálva: a foreignObject-beli pozicionált elemeket a Safari rossz helyre teszi). */
-.tn-sb-host { display: grid !important; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
-.tn-sb-host > .tn-sb-native-off { grid-area: 1 / 1; min-width: 0; min-height: 0; scrollbar-width: none; }
-.tn-sb-native-off::-webkit-scrollbar { display: none; }
-.tn-sb { box-sizing: border-box; overflow: hidden; cursor: default; touch-action: none; }
-.tn-sb[hidden] { display: none; }
-.tn-sb-y { grid-area: 1 / 2; width: 11px; padding: 0 2px; }
-.tn-sb-x { grid-area: 2 / 1; height: 11px; padding: 2px 0; }
-.tn-sb-thumb { box-sizing: border-box; border-radius: 4px; background: color-mix(in srgb, currentColor 45%, transparent); }
-.tn-sb-y .tn-sb-thumb { width: 100%; }
-.tn-sb-x .tn-sb-thumb { height: 100%; }
-.tn-sb:hover .tn-sb-thumb, .tn-sb:active .tn-sb-thumb { background: color-mix(in srgb, currentColor 65%, transparent); }
+   A ::-webkit-scrollbar stílussal a Chrome és a Safari is klasszikus, állandó sávot rajzol (a doboz HTML-rétegében a
+   Safariban is húzható, editor.js NodeHtml); a kinézet a szerver nyugalmi képéé (StaticBoxes.swift staticScrollbars):
+   11 px-es sáv, 7 px-es hüvelyk. */
+:is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar { width: 11px; height: 11px; }
+:is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-track,
+:is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-corner { background: transparent; }
+:is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 6px; background: color-mix(in srgb, currentColor 45%, transparent) padding-box; }
+:is([data-node], .node-html) :is(.node-note, .node-file pre, .node-file .formatted-text, .tn-table-scroll, .md-github table)::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, currentColor 65%, transparent); }
 .tn-table.tn-editing { font-size: .9em; }
 .tn-table.tn-editing td { cursor: cell; user-select: none; }
 /* Szerkesztő: a fejlécek külön sávban állnak a görgethető rács mellett (table-view.js syncHeads), nem ragadó cellák:
@@ -2050,8 +2045,8 @@ svg text { text-rendering: geometricPrecision; }
 /* ===== Táblázat szerkesztése: fejlécsávok és képletsor a dobozon kívül =====
    A görgethető rács pontosan az olvasó nézet helyén áll (a .node-note belső térközével, azonos betűvel és görgetéssel),
    így szerkesztésbe lépéskor a tartalom nem mozdul. A sorszámok sávja a doboztól balra, az oszlopbetűk és a képletsor
-   fölötte; a foreignObject ehhez megnő (editor.js renderFileBox: 40 px balra, 26 px fölfelé). Pozicionálás nélkül
-   (negatív margó, rács): Safariban a foreignObject-beli pozicionált elem nagyított vásznon nem kattintható.
+   fölötte: a szerkesztő negatív margóval nyúlik ki a doboz HTML-rétegének keretéből (az nem vág le, editor.js
+   renderFileBox).
    Bal kinyúlás: 36 (sorszámok) + 14 (4 rés + 10 a doboz belső margója); felső: 28 (képletsor) + 24 (oszlopbetűk) + 14. */
 .node-file.table-editing, .node-file.table-editing .node-body { overflow: visible; }
 .node-file-stack:has(> .table-editing) > .node-above { visibility: hidden; }
@@ -2069,8 +2064,8 @@ svg text { text-rendering: geometricPrecision; }
 .tn-table-scroll { box-sizing: border-box; padding: 8px 20px 8px 10px; }
 .tn-colstrip { padding-left: 10px; }
 .tn-rowstrip { padding-top: 8px; }
-/* „Tartalom a dobozhoz” (editor.js renderTableFit, Rendering.swift fileBox): a táblázat saját foreignObject-ben, SVG-szintű
-   scale()-lel; itt skálázatlanul rendeződik. Szerkesztéskor a sorszámok és az oszlopbetűk 4 px-re a táblázattól. */
+/* „Tartalom a dobozhoz” (editor.js renderTableFit, Rendering.swift fileBox): a táblázat CSS-transzformmal kicsinyedik
+   (.html-part.table-fit); itt skálázatlanul rendeződik. Szerkesztéskor a sorszámok és az oszlopbetűk 4 px-re a táblázattól. */
 .table-fit-body { box-sizing: border-box; width: max-content; font-family: system-ui, sans-serif; line-height: 1.4; pointer-events: auto; }
 .table-fit-body:not(.table-editing) .table-fit-note { overflow: clip; }
 /* A fejlécsávok és a képletsor nem kicsinyednek a táblázattal: a `--tn-inv` (editor.js renderTableFit: 1 / illesztési
@@ -2086,7 +2081,6 @@ svg text { text-rendering: geometricPrecision; }
 .table-fit-note .tn-name { min-width: calc(46px * var(--tn-inv, 1)); }
 .table-fit-note :is(.tn-fx, .tn-problem) { font-size: calc(12px * var(--tn-inv, 1)); }
 .table-fit-note .tn-table-scroll { padding: 0; overflow: clip; }
-.table-fit-note .tn-sb { display: none; }
 .table-fit-note .tn-colstrip { padding-left: 0; }
 .table-fit-note .tn-rowstrip { padding-top: 0; }
 .tn-table.tn-editing td.header { background: color-mix(in srgb, currentColor 9%, transparent); }

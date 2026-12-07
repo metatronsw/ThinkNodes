@@ -18,7 +18,9 @@ window.__parity = {
   state() {
       const a = __perf.area(), out = {nodes: {}, edges: {}, view: __perf.view()};
       const inside = (x, y) => x > a.left + 12 && x < a.right - 432 && y > a.top + 70 && y < a.bottom - 70;
-      const top = (x, y, selector, key) => { const el = document.elementFromPoint(x, y); return el?.closest(".wire-handle") ? "fogantyú" : el?.closest(selector)?.dataset[key] ?? null; };
+      // A HTML-tartalmú doboz tartalma a doboz HTML-rétegében áll (editor.js NodeHtml, `data-node-part`): a találat az övé.
+      const top = (x, y, selector, key) => { const el = document.elementFromPoint(x, y); if (el?.closest(".wire-handle")) return "fogantyú";
+        const owner = el?.closest(selector === "[data-node]" ? "[data-node], [data-node-part]" : selector); return owner?.dataset[key] ?? owner?.dataset.nodePart ?? null; };
       for (const g of document.querySelectorAll("[data-node]")) {
         const r = box(g);
         const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -39,7 +41,7 @@ window.__parity = {
         const under = document.elementFromPoint(x, y);
         // A csomópont 13 képpontos fogható sávja (`.junction-handle`) is fogantyú: kicsinyítve a csomóponthoz kötött rövid
         // vonal közepe ezen belül esik (a vonalvég 10 képpontos fogantyúján kívül), ilyenkor nem doboz takarja a vonalat.
-        out.edges[g.dataset.edge] = [Math.round(x), Math.round(y), under?.closest(".wire-handle, .junction-handle") ? "fogantyú" : under?.closest("[data-edge]")?.dataset.edge ?? (under?.closest("[data-node]") ? "doboz" : null)];
+        out.edges[g.dataset.edge] = [Math.round(x), Math.round(y), under?.closest(".wire-handle, .junction-handle") ? "fogantyú" : under?.closest("[data-edge]")?.dataset.edge ?? (under?.closest("[data-node], [data-node-part]") ? "doboz" : null)];
       }
       return out;
   },

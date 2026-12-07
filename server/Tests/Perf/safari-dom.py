@@ -73,7 +73,8 @@ def alive(s, where):
 def probe(s, sheet):
     """Egy lap bejárása egy rajzolóval; az eredmény a két rajzoló összevetéséhez."""
     out = {}
-    s.open(BASE + "/open?path=" + sheet, "{}")
+    # `TN_PERF`: a szerkesztő változata (tnPerf JSON), pl. '{"htmlLayer":false}' – a régi foreignObject-es rajz.
+    s.open(BASE + "/open?path=" + sheet, os.environ.get("TN_PERF", "{}"))
     s.js(PARITY + "; return 1")
     out["frames"] = s.wait(FRAMES_SAFE)
     for _ in range(2):   # takart ablak: még kétszer előtérbe hozzuk
@@ -155,6 +156,14 @@ def probe(s, sheet):
         i, n = table
         click(s, n[0] + n[2] / 2, n[1] + n[3] / 2, 2); time.sleep(.9)
         editing = s.js("return !!document.querySelector('.tn-table.tn-editing')")
+        # A Safari WebDriver nem ad dupla kattintást (a második kattintás `detail` értéke is 1, 2026-12-07): a valódi
+        # dupla kattintás kézi ellenőrzés. Tartalék: a helyi menü „Cellák szerkesztése” pontja.
+        if not editing:
+            s.pointer([move(n[0] + n[2] / 2, n[1] + n[3] / 2, 0), RIGHT_DOWN, pause(60), RIGHT_UP]); time.sleep(.6)
+            item = s.js("const b = [...document.querySelectorAll('button, [role=menuitem]')].find(e => /Cellák szerkesztése/.test(e.textContent + ' ' + (e.getAttribute('aria-label') ?? '') + ' ' + (e.title ?? '')) && e.getBoundingClientRect().width > 0); if (!b) return null; const r = b.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}")
+            if item: click(s, item["x"], item["y"]); time.sleep(.9)
+            editing = s.js("return !!document.querySelector('.tn-table.tn-editing')")
+            out["tableMenu"] = True
         cells = s.js("return __perf.table.cells(12)") if editing else []
         out["table"] = {"editing": editing, "cells": len(cells)}
         if cells:

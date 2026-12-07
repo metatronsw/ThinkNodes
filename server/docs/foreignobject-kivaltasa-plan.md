@@ -73,4 +73,24 @@ Javítások:
 - A megfogott doboz a mozdulat végéig a képét mutatja, ha a lenyomáskor képet mutatott (a húzás indulása így nem lassul: kóddoboz 29–53 ms, élő HTML-lel 30–98 ms, Chrome, rövid mérés).
 - A már élő (kijelölt) doboz élő marad: dupla kattintás, táblázatszerkesztés és görgetés változatlan (`chrome-table.mjs test/tablazat` mindkét módban egyezik).
 
-**Hátra:** a 3–5. lépés (a kijelölt doboz HTML-je a vászon fölötti rétegben, a szerkesztő ugyanott, a Safari-kerülőutak kivétele). Nagy átalakítás, külön menetben; előtte Safari-mérés a nyugalmi képpel (`perf.py`, `test/tablazat`, `test/gorgetes/tipusok`).
+**3–5. lépés kész** (2026-12-07):
+- A HTML-tartalmú doboz (fájl, diagram, sima .web, szerkesztés, névszerkesztés, GitHub-nézet, megjegyzés) három testvérelem: a doboz SVG-je, a HTML-réteg (`div.node-html[data-node-part]`, a doboz helyén; benne `.node-html-origin` a doboz közepén, rajta a dobozanimáció) és a felső réteg (`svg.node-top[data-node-part]`: keret, méretjel, fogantyúk, fogó). A húzás mindhármat együtt mozgatja (`nodeElements`), a távoli elrejtés a HTML-rétegre is vonatkozik.
+- A szerkesztőmezők ugyanebben a rétegben vannak (`htmlFrame`); `foreignObject` nincs többé a szerkesztőben.
+- Kikerült Safari-kerülőutak: a saját cellakeresés helyett `elementsFromPoint` (`clickedCell`), a táblázat `outLeft` / `outTop` nagyítása, a tartalomhoz igazított táblázat SVG-s `scale()` csoportja (most CSS `transform`), a saját görgetősávok (`scrollbar-drag.js`, `tn-sb*`): Safariban a natív görgetősáv húzható.
+- Eredmények: `chrome-visual` régi ↔ új: `test/tablazat` 0,058%, `test/gorgetes/tipusok` 0,005%, `test/media` 0,009%, `test/programozas` és `test/test` 0%; `chrome-table` egyezik; húzás indulása 29–31 ms mindkét változatban; `chrome-rest-switch` megfelelt. Safari (`safari-dom.py`): `test/tablazat`, `test/gorgetes/tipusok`, `test/media` rendben, a natív görgetősáv húzható, `safari-type`, `safari-code-edit` rendben.
+- A WebDriver nem ad dupla kattintást (`detail` mindig 1), ezért a Safari-próba a táblázatot a helyi menüből nyitja; valódi Safariban a dupla kattintás kézzel ellenőrizendő (BUGS.md).
+
+**Záró Safari-mérés** (`perf.py`, release, 2026-12-07 18 óra körül; összevetés: a HEAD kódja külön munkapéldányból fordítva, ugyanazon a gépen):
+
+| Lap, lépés | Régi (`foreignObject`) | Új (HTML-réteg) |
+|---|---|---|
+| `test/tablazat` üresjárat, pásztázás, gyors nagyítás | 60 fps | 60 fps |
+| `test/tablazat` lassú nagyítás | 57,8 fps, legrosszabb 43 ms | 58,9 fps, 42 ms |
+| `test/gorgetes/tipusok` üresjárat, pásztázás, gyors nagyítás | 60 fps | 60 fps |
+| `test/gorgetes/tipusok` lassú nagyítás (3–5 futás) | 58,9 fps, 41–46 ms, 50 ms fölött 0 | 55,7–56,8 fps, 51–59 ms (egyszer 91), 50 ms fölött 1–3 |
+
+- A `tipusok` lassú nagyításának visszaesése valós, de kicsi. Nagyítás közben a DOM nem változik (csak a világ transzformja), a JS legfeljebb 7 ms: a Safari festése lassabb. Élő HTML-lel (`tnPerf` `contentRest: "html"`) 58,3 fps, 43 ms.
+- Nem ez okozza: a nyugalmi kép helye (HTML `<img>` vagy a doboz SVG-jében `<image>`, a fájldoboz HTML-rétege nélkül is), a távoli dobozok kihagyása, `contain: paint` a rétegen vagy a részein, a kép saját rétege. Egyenként (csak a .web, vagy csak a fájldobozok) nincs lassulás, együtt van.
+- Kattintásos lépések (`test/tablazat`, fókuszban lévő Safari-ablakkal, régi ↔ új, az új kétszer): kijelölés 60 ↔ 60 fps, késleltetés p50 25 ↔ 26–30 ms; dobozhúzás 58,9 ↔ 58,9–59,4 fps, indulás és elengedés 25 ↔ 25–32 ms; téglalapos kijelölés 60 ↔ 59,6–60 fps; csoport húzása 59,5 ↔ 59,5 fps; táblázat: görgő nézetben 55,3 ↔ 55,2–55,3 fps, szerkesztésben 60 ↔ 58–60 fps (egyszer egy 93 ms-os képkocka, ismétléskor nem), cellakattintás 60 fps és 28 ↔ 26 ms, tartomány 60 fps. Nincs visszaesés.
+
+**Hátra:** a `tipusok` lassú nagyításának oka (BUGS.md); a már nem használt `Public/scrollbar-drag.js` törlése (engedéllyel).

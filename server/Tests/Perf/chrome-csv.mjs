@@ -16,7 +16,7 @@ export async function run(sheet = "test/csv-nagy", id = "nagy-csv") {
     const box = await focusNode(chrome, io, id, 1);
     await io.click(box.x, box.y); await sleep(1500);
     const state = () => chrome.js(`(() => {
-      const note = document.querySelector('[data-node="${id}"] .node-note'), table = note?.querySelector('table.node-csv');
+      const note = document.querySelector('[data-node="${id}"] .node-note, [data-node-part="${id}"] .node-note'), table = note?.querySelector('table.node-csv');
       if (!note || !table) return null;
       const rows = [...table.tBodies[0].rows].filter(r => !r.classList.contains('csv-spacer'));
       const frame = note.getBoundingClientRect();
@@ -34,17 +34,17 @@ export async function run(sheet = "test/csv-nagy", id = "nagy-csv") {
     out.scrolled = await state();
     out.frames = {fps: frames.fps, worst: frames.worst ?? frames.max, long: frames.long};
     // Ugrás a végére (mint a sáv lehúzása), majd a közepére.
-    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note'); n.scrollTop = n.scrollHeight; return 1; })()`);
+    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note, [data-node-part="${id}"] .node-note'); n.scrollTop = n.scrollHeight; return 1; })()`);
     await sleep(500);
     out.end = await state();
-    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note'); n.scrollTop = n.scrollHeight / 2; return 1; })()`);
+    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note, [data-node-part="${id}"] .node-note'); n.scrollTop = n.scrollHeight / 2; return 1; })()`);
     await sleep(500);
     out.middle = await state();
-    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note'); n.scrollLeft = 1500; return 1; })()`);
+    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note, [data-node-part="${id}"] .node-note'); n.scrollLeft = 1500; return 1; })()`);
     await sleep(500);
     out.right = await state();
     // Vissza a tetejére (a próbalap mentett görgetése ne változzon).
-    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note'); n.scrollTop = 0; n.scrollLeft = 0; return 1; })()`);
+    await chrome.js(`(() => { const n = document.querySelector('[data-node="${id}"] .node-note, [data-node-part="${id}"] .node-note'); n.scrollTop = 0; n.scrollLeft = 0; return 1; })()`);
     await sleep(700);
     // A közös egység: a mentett görgetés (elengedés után) a látott sorra mutat.
     await io.key("Escape"); await sleep(1200);

@@ -36,7 +36,6 @@ import {peerMark, previewRows, renderTable, renderTableEditor, revealActive, tab
 import {askNewTable, askReimport, createEmptyTable, createTableFromTSV, exportURL, extensionOf, importableExtensions, tableBoxProperties, tableFromSource, tableFromUpload} from "./table/table-files.js";
 import {looksTabular} from "./table/table-clipboard.js";
 import {detectSeparator, parseCSVRows, writeCSVRows} from "./table/table-csv.js";
-import {attachScrollbars, detachScrollbars} from "./scrollbar-drag.js?v=2";
 import {colouredLimit, highlightHTML, highlightTokens, supportsHighlight, tokensHTML} from "./highlight/index.js?v=4";
 import {sourceEditor} from "./source-editor.js?v=4";
 import {droppedItems, pickFolder, readFolder, uploadFolder} from "./folder-upload.js";
@@ -129,7 +128,7 @@ function steadyLift(element) {
   element.setAttribute("data-moving", "");
   element.setAttribute("data-lifted", "");
 }
-const {cloneVNode, createApp, computed, getCurrentInstance, h, markRaw, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, shallowRef, toRaw, watch, watchEffect} = window.Vue;
+const {cloneVNode, mergeProps, createApp, computed, getCurrentInstance, h, markRaw, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, shallowRef, toRaw, watch, watchEffect} = window.Vue;
 
 // Az új munkalapállapotban a tartalmilag változatlan dobozok és vonalak a korábbi objektumot kapják vissza.
 // Az elrendezés- és vonalgeometria-gyorsítótárak objektumazonosság szerint működnek; enélkül minden mentés
@@ -892,6 +891,15 @@ const framedType = node => isImage(node) || node.type === "preview";
 const hasFrame = node => isImage(node) ? node.frame === true : node.type === "preview" && node.frame !== false;
 // A téma kitöltött dobozokon nem rajzol keretet (graphics.frame.kind "none", pl. Minimalist).
 const themeFrameless = () => graphics.value.frame?.kind === "none";
+// A dobozok HTML-tartalma (fájl, táblázat, grafikon, kép módú .web, GitHub-nézet, szerkesztőmezők) a doboz saját
+// HTML-rétegében áll (editor.js NodeHtml, docs/foreignobject-kivaltasa-plan.md, 2026-12-07), nem `foreignObject`-ben.
+// Egy rész kerete: a doboz közepéhez képest `x`, `y` helyen, `width` × `height` méretben, abszolút pozicionálva (a régi
+// foreignObject koordinátáival). `pointer-events`: "none" – nem fog egeret, "all" – mindenhol fog.
+function htmlFrame({x, y, width, height, class: kind, key, "pointer-events": events, ...rest}, children) {
+  return h("div", {key, class: ["html-part", kind], style: {left: x + "px", top: y + "px", width: width + "px", height: height + "px",
+    pointerEvents: events === "none" ? "none" : events === "all" ? "auto" : undefined}, ...rest}, children);
+}
+
 function frameOutline(node) {
   if (!hasFrame(node)) return null;
   return h("rect", {x: -node.width/2, y: -node.height/2, width: node.width, height: node.height, rx: 5, fill: "none",
@@ -2787,10 +2795,11 @@ createApp({
       if (event.ctrlKey || event.metaKey) return false;
       const target = event.target;
       const live = target?.closest?.("[data-live], [data-live-bars]");
-      const id = live ? live.dataset.live ?? live.dataset.liveBars : target?.closest?.("[data-node]")?.dataset.node;
+      const owner = target?.closest?.("[data-node], [data-node-part]");
+      const id = live ? live.dataset.live ?? live.dataset.liveBars : owner?.dataset.node ?? owner?.dataset.nodePart;
       if (!id || !selectedLive(id)) return false;
       if (liveWebNode(nodeMap.value.get(id)) && liveStates.get(id) === "ready") return liveActive.value === id;
-      const root = target.closest("[data-node]");
+      const root = owner;
       const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY) || (event.shiftKey && !event.deltaX);
       for (let el = target; el && el !== root?.parentElement; el = el.parentElement) {
         if (el.matches?.(".inline-edit textarea") && el.scrollHeight > el.clientHeight) return true;
@@ -2928,8 +2937,8 @@ createApp({
         const value = box.x > kx1 || box.x + box.width < kx0 || box.y > ky1 || box.y + box.height < ky0 ? "hidden" : "";
         if (element.style.contentVisibility !== value) element.style.contentVisibility = value;
       }
-      // Az élő weboldalak csomagolói ugyanígy (a 10 mp-es elalvásig még a DOM-ban vannak).
-      for (const element of root.querySelectorAll(".web-live")) {
+      // Az élő weboldalak csomagolói (a 10 mp-es elalvásig még a DOM-ban vannak) és a dobozok HTML-rétegei ugyanígy.
+      for (const element of root.querySelectorAll(".web-live, .node-html")) {
         const x = parseFloat(element.style.left), y = parseFloat(element.style.top);
         const value = x > kx1 || x + parseFloat(element.style.width) < kx0 || y > ky1 || y + parseFloat(element.style.height) < ky0 ? "hidden" : "";
         if (element.style.contentVisibility !== value) element.style.contentVisibility = value;
@@ -4104,10 +4113,13 @@ createApp({
       if (!attachments) openForWriting(root);
     }
 
+    // A fókusz a doboz csoportjáé (billentyűk), akkor is, ha a lenyomás a HTML-rétegén történt.
+    const focusNode = (event, node) => (event.currentTarget?.matches?.("[data-node]") ? event.currentTarget
+      : canvas.value?.querySelector?.('g[data-node="' + CSS.escape(node.id) + '"]'))?.focus({preventScroll: true});
     function pressNode(event, node) {
       // Görgetősáv fölött a doboz nem fogható meg, bárhonnan érkezik is az esemény (Safariban a sávra kattintás
       // célpontja nem mindig a görgethető elem); a preventDefault ott a görgetősáv húzását is letiltaná.
-      if (isTextFile(node) && onScrollbar(event, node, event.currentTarget.querySelector?.(".node-note"))) return;
+      if (isTextFile(node) && onScrollbar(event, node, fileNote(node.id))) return;
       finishField();
       if (readOnly) {
         // Olvasóként: kijelölés (és dupla kattintás), mozgatás nélkül – a zárolt dobozéval azonos, mozdulatlan mozdulat.
@@ -4115,7 +4127,7 @@ createApp({
         event.preventDefault();
         event.stopPropagation();
         menu.value = null;
-        event.currentTarget.focus({preventScroll: true});
+        focusNode(event, node);
         gesture.value = {group: [], locked: true, type: "move", pointer: event.pointerId, nodeID: node.id,
           position: {...node.position}, initial: world(event), screen: [event.clientX, event.clientY], moved: false};
         capturePointer(event.currentTarget, event.pointerId);
@@ -4136,7 +4148,7 @@ createApp({
       event.preventDefault();
       event.stopPropagation();
       menu.value = null;
-      event.currentTarget.focus({preventScroll: true});
+      focusNode(event, node);
       const initial = world(event);
       const cabling = controlClick;
       const locked = ancestors(node, nodeMap.value).some(parent => parent.locked);
@@ -4172,10 +4184,10 @@ createApp({
       const vertical = axis === "y", pointer = event.pointerId;
       selectOnBar(node, null);
       const scroller = () => {
-        const group = canvas.value?.querySelector(`[data-node="${CSS.escape(node.id)}"]`);
-        if (!group || group.querySelector(".node-rest")) return null;
+        const groups = nodeRoots(node.id);
+        if (!groups.length || groups.some(group => group.querySelector(".node-rest"))) return null;
         let best = null, room = 0;
-        for (const el of group.querySelectorAll("*")) {
+        for (const el of groups.flatMap(group => [...group.querySelectorAll("*")])) {
           const extra = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
           if (extra > room + 4) { best = el; room = extra; }
         }
@@ -4393,7 +4405,7 @@ createApp({
     const imageLoads = ref(0);
     function naturalSize(node) {
       if (isImage(node)) {
-        const image = document.querySelector('[data-node="' + node.id + '"] img');
+        const image = nodePart(node.id, "img");
         return image?.naturalWidth ? {width: Math.max(64, image.naturalWidth), height: Math.max(40, image.naturalHeight)} : null;
       }
       if (node.type !== "preview" || node.link?.kind !== "url" || node.staticPreview) return null;
@@ -5033,7 +5045,7 @@ createApp({
       canDeselectOnClick = false;
       if (event.target.closest?.("[data-audio-player]")) return;
       if (event.target.closest("[role=link]")?.getAttribute?.("role") === "link") return;
-      const hit = event.target.closest("[data-node], [data-edge]");
+      const hit = event.target.closest("[data-node], [data-node-part], [data-edge]");
       if (event.button === 0 && !reconnect.value) {
         if (event.altKey && !hit) {
           if (!event.shiftKey) clearSelection();
@@ -6497,7 +6509,7 @@ createApp({
     // A doboz szövegének szerkesztője a szöveg helyén (a megjelenített `<text>` helyett, nem fölötte).
     function renderBoxEditor(node) {
       const area = boxEditArea(node);
-      return h("foreignObject", {key: "box-edit", class: "box-edit", x: area.x, y: area.y, width: area.width, height: Math.max(area.height, 20)},
+      return htmlFrame({key: "box-edit", class: "box-edit", x: area.x, y: area.y, width: area.width, height: Math.max(area.height, 20)},
         [h("div", {class: "box-edit-scroll"}, [renderTextEditor(node, node.text ?? "", true)])]);
     }
     // Táblázat doboz (docs/EXCEL.md): olvasó nézet a fájl szövegéből, szerkesztési mód a TableEditor vezérlővel.
@@ -6555,30 +6567,24 @@ createApp({
       return writeCSVRows(rows, source.separator, source);
     }
 
-    const fileNote = id => canvas.value?.querySelector?.('[data-node="' + id + '"] .node-note');
-    // Az olvasó nézetben (duplán) kattintott cella: sor, oszlop és a cella helye a táblázaton belül. A kattintás helyét
-    // a doboz vászonbeli helyéből és a táblázat elrendezéséből számoljuk, nem találatvizsgálatból: a mutatót a doboz
-    // fogja el (az esemény célpontja nem a cella), és Safariban a foreignObject-beli találatvizsgálat sem megbízható.
-    function clickedCell(event, node) {
-      const note = fileNote(node.id), point = world(event);
-      // „Tartalom a dobozhoz”: a táblázat a skálázott rétegben (renderTableFit), a doboz bal felső sarkától 20 / 18 px-re.
-      if (fittedTable(node)) {
-        const table = note?.closest("[data-node]")?.querySelector(".table-fit-note table");
-        if (!table) return null;
-        const scale = tableFitZoom(node, fitDocument(node));
-        return cellIn(table, (point.x - (node.position.x - node.width / 2) - 20) / scale, (point.y - (node.position.y - node.height / 2) - 18) / scale);
-      }
-      const table = note?.querySelector("table");
-      if (!table || note.querySelector("[data-table-editor]")) return null;
-      const pixels = (element, key) => parseFloat(getComputedStyle(element)[key]) || 0;
-      const frame = note.closest(".node-file");
-      const x = point.x - (node.position.x - node.width / 2) - pixels(frame, "paddingLeft") - pixels(note, "paddingLeft") + note.scrollLeft;
-      const y = point.y - (node.position.y - node.height / 2) - pixels(frame, "paddingTop") - pixels(note, "paddingTop") + note.scrollTop;
-      return cellIn(table, x, y);
+    // A doboz egy eleme a doboz csoportjában vagy a HTML-rétegében (NodeHtml).
+    function nodePart(id, selector) {
+      const escaped = CSS.escape(id), root = canvas.value;
+      return root?.querySelector?.('[data-node="' + escaped + '"] ' + selector) ?? root?.querySelector?.('[data-node-part="' + escaped + '"] ' + selector) ?? null;
     }
-    function cellIn(table, x, y) {
-      const row = [...table.rows].find(item => y >= item.offsetTop && y < item.offsetTop + item.offsetHeight);
-      const cell = row && [...row.cells].find(item => x >= item.offsetLeft && x < item.offsetLeft + item.offsetWidth);
+    // A doboz elemei: a csoportja és (HTML-tartalmú doboznál) a HTML-rétege és felső rétege.
+    const nodeRoots = id => [...(canvas.value?.querySelectorAll?.('[data-node="' + CSS.escape(id) + '"], [data-node-part="' + CSS.escape(id) + '"]') ?? [])];
+    const fileNote = id => nodePart(id, ".node-note");
+    // Az olvasó nézetben (duplán) kattintott cella: sor, oszlop és a cella helye a táblázaton belül – találatvizsgálattal,
+    // a pont alatti cella ennek a doboznak az olvasó nézetében (a fölötte álló, egeret nem fogó elemek, pl. az átadás
+    // képe alatt is: elementsFromPoint). A mutatót a doboz fogja el, ezért nem az esemény célpontja számít.
+    function clickedCell(event, node) {
+      const cell = document.elementsFromPoint(event.clientX, event.clientY).map(el => el.closest?.("td, th"))
+        .find(cell => cell && cell.closest("[data-node-part]")?.dataset.nodePart === node.id && !cell.closest("[data-table-editor]"));
+      return cell ? cellOf(cell) : null;
+    }
+    function cellOf(cell) {
+      const row = cell.parentElement;
       // CSV: a nézet kihagyja az üres sorokat, a sor fájlbeli száma a data-row attribútumban van.
       const index = row?.dataset.row === undefined ? row?.rowIndex : Number(row.dataset.row);
       // A nagy CSV (renderVirtualCSV) cellái a valódi oszlopszámukat viszik (data-col): elöl kitöltő oszlop állhat.
@@ -6746,7 +6752,7 @@ createApp({
       if (!(await selectNode(node.id))) return;
       if (tableEdit.value?.id === node.id) { stopTableEdit(); await nextTick(); }
       if (textEdit.value === node.id) { stopTextEdit(); await nextTick(); }
-      const note = canvas.value?.querySelector('[data-node="' + CSS.escape(node.id) + '"] .node-note');
+      const note = fileNote(node.id);
       const table = note?.querySelector("table"), content = table ?? note?.firstElementChild;
       const current = nodeMap.value.get(node.id);
       if (!content || !current || held.value !== node.id) return;
@@ -6860,7 +6866,7 @@ createApp({
       const style = plain ? {background: "transparent", padding: "0 2px", ...plain}
         : isJunction(item) ? {background: "transparent", color: paint(item.textColor, 1), textAlign: "left", fontSize: "14px", padding: "0 2px"}
         : {background, color: light ? "#101010" : "white"};
-      return h("foreignObject", {class: "inline-edit", x, y, width, height, "pointer-events": inline ? "all" : "none",
+      return htmlFrame({class: "inline-edit", x, y, width, height, "pointer-events": inline ? "all" : "none",
         onPointerdown: e => e.stopPropagation(), onClick: e => e.stopPropagation(), onDblclick: e => e.stopPropagation()}, [
         h(key === "text" && !isJunction(item) ? "textarea" : "input", {value: inline ? inlineDraft.value : item[key] || "", onInput: e => { if (inline) inlineDraft.value = e.target.value; }, readonly: !inline, tabindex: inline ? 0 : -1,
           maxlength: key === "text" && !isJunction(item) ? 100000 : 120, style,
@@ -6973,7 +6979,7 @@ createApp({
       let cancelled = false;
       const area = 160;
       const lift = drawn.type === "preview" ? previewNameLift : 0;
-      return h("foreignObject", {key: "box-name-edit", class: "box-name-frame", x: -drawn.width / 2, y: -drawn.height / 2 - area - lift, width: drawn.width, height: area}, [
+      return htmlFrame({key: "box-name-edit", class: "box-name-frame", x: -drawn.width / 2, y: -drawn.height / 2 - area - lift, width: drawn.width, height: area}, [
         h("div", {class: "box-name-edit-wrap align-center"}, [
           h("span", {class: "node-name-edit box-name-edit", contenteditable: "plaintext-only", role: "textbox", "aria-label": "Név", spellcheck: false,
             style: {color: canvasInk()},
@@ -7030,12 +7036,10 @@ createApp({
       else e.preventDefault();
     };
     // A görgethető tartalom (pl. CSV) bárhol megfogva mozgatható; csak a görgetősávokon (a tartalom jobb és alsó
-    // ~16px-es sávjában, ha van mit görgetni) marad a görgetés. A sávot a doboz vászonbeli helyéből számoljuk, nem a
-    // DOM-ból: Safariban a foreignObject-beli elemek getBoundingClientRect-je nem követi a vászon nagyítását és
-    // eltolását, így ott a doboz húzása elkapta a görgetősávot.
+    // ~16px-es sávjában, ha van mit görgetni) marad a görgetés. A sáv helye a doboz vászonbeli helyéből jön. A HTML-
+    // rétegben (NodeHtml) a böngésző saját sávja Safariban is húzható (2026-12-07): saját sáv nem kell.
     function onScrollbar(e, node, el) {
-      // Safariban a natív sáv rejtve van, helyette saját sávok állnak az elem mellett (scrollbar-drag.js).
-      if (!el || el.classList.contains("tn-sb-native-off")) return false;
+      if (!el) return false;
       const point = world(e.touches?.[0] ?? e), band = 16;
       // A fájldoboz belső margója; a passzív webdoboz képének nincs `.node-file` kerete (a sáv a doboz szélén áll).
       const frame = el.closest(".node-file"), inset = frame ? parseFloat(getComputedStyle(frame).paddingRight) || 0 : 0;
@@ -7048,8 +7052,8 @@ createApp({
     const scrollbarPress = (e, node) => { if (onScrollbar(e, node, e.currentTarget)) { e.stopPropagation(); if (!e.button) selectOnBar(node, e.currentTarget); } };
     // Bármely görgethető doboz (szöveg- és kódfájl, Markdown, CSV, táblázat, passzív .web) görgetősávjának megfogása a
     // dobozt is kijelöli (a kijelölt doboz kijelölve marad), már a lenyomáskor: a görgetés csak kijelölt dobozon osztódik
-    // meg a többiekkel (shareScroll), így a húzás közben is ugyanazt látják. Safariban a saját sáv (scrollbar-drag.js)
-    // a `tn-sb-press` eseménnyel jelez; az élő .web ablak sávja a dragLiveScroll-ban jelöl ki.
+    // meg a többiekkel (shareScroll), így a húzás közben is ugyanazt látják. Az élő .web ablak sávja a dragLiveScroll-ban
+    // jelöl ki.
     // A kijelölés után a húzásig elért hely is átmegy.
     // (A lenyomás pointerdown és mousedown eseményként is jön: egy kérés megy.)
     let barSelecting = null;
@@ -7290,7 +7294,7 @@ createApp({
     const hasComment = node => !!node.file || node.type === "preview" || node.type === "chart";
     function renderChartBox(node, editing = false) {
       const comment = renderComment(node, editing);
-      return h("foreignObject", {class: "node-file-frame", x: -node.width / 2, y: -node.height / 2, width: node.width,
+      return htmlFrame({key: "chart", class: "node-file-frame", x: -node.width / 2, y: -node.height / 2, width: node.width,
         height: node.height + (comment ? belowSpace : 0)}, [
         h("div", {class: "node-file-stack", style: {color: paint(node.textColor, 1)}}, [
           h("div", {class: "node-file node-chart-box", style: {height: node.height + "px", color: paint(node.textColor, 1)}},
@@ -7771,9 +7775,8 @@ createApp({
           src: restImage(node).props.src}) : null;
         content = h("div", {key: "note", class: "node-note", style: {fontSize: (node.fontSize ?? 13) + "px"},
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
-          onTnSbPress: e => selectOnBar(node, e.currentTarget),
           onScroll: e => { trackScroll(node, e.currentTarget); shareScroll(node, e.currentTarget); csvScrolled(node, e.currentTarget); },
-          onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); trackScroll(node, el); measureNote(node, el); }, onVnodeUpdated: ({el}) => { attachScrollbars(el); applyScroll(node, el); measureNote(node, el); }, onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)},
+          onVnodeMounted: ({el}) => { applyScroll(node, el, true); trackScroll(node, el); measureNote(node, el); }, onVnodeUpdated: ({el}) => { applyScroll(node, el); measureNote(node, el); }},
           [renderFileText(node)]);
         if (handover) content = [content, handover];
       } else {
@@ -7791,17 +7794,15 @@ createApp({
         onClick: e => { e.stopPropagation(); if (destination) followBoxLink(destination); }},
         [icon(node.link.kind === "url" ? "website" : "link"), h("span", linkCaption(node.link))]) : null;
       // A doboz belsejében csak a tartalom van; a fájlnév a doboz felett, a link és a megjegyzés alatta áll.
-      // Egyetlen foreignObject, normál (nem abszolút) elrendezéssel: a Safari így is jó helyre rajzolja,
-      // és dobozonként csak egy HTML-réteget kell újraelrendezni nagyításkor.
       const below = marker || comment;
-      // Táblázat szerkesztése: a sorszámok sávja a doboztól balra, az oszlopbetűk és a képletsor fölötte állnak, ezért a
-      // foreignObject balra és fölfelé megnő (Safari a foreignObject-en kívülre eső részt nem rajzolja és nem kattintható).
-      const tableOutside = tableEdit.value?.id === node.id && !fittedTable(node), outLeft = tableOutside ? 40 : 0, outTop = tableOutside ? 26 : 0;
-      return [h("foreignObject", {key: "file", class: "node-file-frame", x: -node.width / 2 - outLeft, y: -node.height / 2 - fileNameSpace - outTop, width: node.width + outLeft,
-        height: fileNameSpace + node.height + outTop + (below ? belowSpace : 0)}, [
+      // Táblázat szerkesztése: a sorszámok sávja a doboztól balra, az oszlopbetűk és a képletsor fölötte állnak – a keret
+      // nem vág le (app.css .node-file-frame), a szerkesztő negatív margóval nyúlik ki (app.css .tn-table-editor).
+      const tableOutside = tableEdit.value?.id === node.id && !fittedTable(node);
+      return [htmlFrame({key: "file", class: "node-file-frame", x: -node.width / 2, y: -node.height / 2 - fileNameSpace, width: node.width,
+        height: fileNameSpace + node.height + (below ? belowSpace : 0)}, [
         // A doboz fölötti fájlnév és az alatta álló link-felirat és megjegyzés a vászon előtt áll: a vászon színéhez
         // olvasható, automatikus szín (canvasInk); a tartalom (node-file) a dobozé.
-        h("div", {class: "node-file-stack", style: {color: canvasInk(), paddingLeft: outLeft ? outLeft + "px" : undefined, paddingTop: outTop ? outTop + "px" : undefined}}, [
+        h("div", {class: "node-file-stack", style: {color: canvasInk()}}, [
           h("div", {class: "node-above", style: {height: fileNameSpace + "px"}},
             nameEdit.value === node.id ? [h("header", {class: "node-file-name"}, [renderFileNameEdit(node)])]
               : [h("header", {class: "node-file-name"}, [renderFileDownload(node)])]),
@@ -7815,9 +7816,8 @@ createApp({
       ]), fittedTable(node) ? renderTableFit(node) : null];
     }
 
-    // „Tartalom a dobozhoz”: a táblázat saját foreignObject-ben, SVG-szintű scale()-lel (mint a vászon nagyítása). A CSS
-    // transform / zoom a foreignObject-en belül Safariban nem jó (nem rajzolódik ki, illetve a legkisebb betűméret
-    // visszanöveli a betűt); az SVG-transzform alatt a táblázat skálázatlanul rendeződik, és kattintható marad.
+    // „Tartalom a dobozhoz”: a táblázat skálázatlanul rendeződik, és CSS-transzformmal kicsinyedik a doboz méretére
+    // (a legkisebb betűméret így nem növeli vissza a betűt); kattintható marad.
     // Szerkesztéskor a sorszámok és az oszlopbetűk közvetlenül a táblázat mellett, a képletsor fölötte áll (szintén skálázva).
     function renderTableFit(node) {
       const editing = tableEdit.value?.id === node.id, doc = editing ? tableEdit.value.editor.doc : fitDocument(node);
@@ -7828,8 +7828,9 @@ createApp({
       const inv = editing ? 1 / scale : 1;
       const out = editing ? {left: 40 * inv, top: 56 * inv} : {left: 0, top: 0}, slack = 16;
       const paper = paperKind(node);
-      return h("g", {key: "table-fit", class: "table-fit", transform: "translate(" + (-node.width / 2 + 20) + " " + (-node.height / 2 + 18) + ") scale(" + scale + ")"}, [
-        h("foreignObject", {class: "node-file-frame", x: -out.left, y: -out.top, width: width + out.left + slack, height: height + out.top + slack}, [
+      return h("div", {key: "table-fit", class: "html-part table-fit",
+        style: {left: -node.width / 2 + 20 + "px", top: -node.height / 2 + 18 + "px", transform: "scale(" + scale + ")"}}, [
+        htmlFrame({class: "node-file-frame", x: -out.left, y: -out.top, width: width + out.left + slack, height: height + out.top + slack}, [
           h("div", {class: ["table-fit-body", {"table-editing": editing}], style: {paddingLeft: out.left + "px", paddingTop: out.top + "px",
             fontSize: (node.fontSize ?? 13) + "px", color: paper ? paperInk(node) : paint(node.textColor, 1), "--tn-paper": paper ? paperColor(node, paper) : surfaceColor(node),
             "--tn-inv": editing ? inv : undefined}}, [
@@ -8435,23 +8436,19 @@ createApp({
         if ((plainLeft.get(node.id) ?? 0) !== x) plainLeft.set(node.id, x);
         if (wide && plainWide.get(node.id) !== wide) plainWide.set(node.id, wide);
       };
-      // A görgethető elem HTML-gazdában áll: Safariban a saját görgetősáv (scrollbar-drag.js) a gazda rácsába kerül, és a
-      // foreignObject maga nem lehet rács (a sávok a doboz alá csúsznának, nem látszanának).
-      return h("foreignObject", {key: "plain", class: "web-plain-frame", x: -node.width / 2, y: -node.height / 2, width: Math.max(1, node.width), height: Math.max(1, node.height)}, [h("div", {class: "web-plain-host", onPointerdownCapture: e => { if (e.button === 0 && e.target.closest?.(".tn-sb")) selectOnBar(node, e.currentTarget.querySelector(".web-plain")); }}, [
+      return htmlFrame({key: "plain", class: "web-plain-frame", x: -node.width / 2, y: -node.height / 2, width: Math.max(1, node.width), height: Math.max(1, node.height)}, [h("div", {class: "web-plain-host"}, [
         h("div", {class: "node-note web-plain",
           onPointerdown: e => scrollbarPress(e, node), onMousedown: e => scrollbarPress(e, node), onTouchstart: e => scrollbarPress(e, node), onWheel: e => stopScroll(e, node),
-          onTnSbPress: e => selectOnBar(node, e.currentTarget),
           onScroll: e => { follow(e.currentTarget); shareScroll(node, e.currentTarget); },
-          onVnodeMounted: ({el}) => { attachScrollbars(el); applyScroll(node, el, true); follow(el); },
+          onVnodeMounted: ({el}) => { applyScroll(node, el, true); follow(el); },
           // Kijelöléskor a doboz elemei közé új réteg kerül, és a Vue a képet áthelyezi a DOM-ban: a kivett és visszatett
           // elem görgetési helye elveszne (esemény nélkül 0-ra áll) – a frissítés előtti hely visszaáll.
           onVnodeBeforeUpdate: ({el}) => { el.__kept = [el.scrollLeft, el.scrollTop]; },
           onVnodeUpdated: ({el}) => {
             const kept = el.__kept; el.__kept = null;
             if (kept && (el.scrollLeft !== kept[0] || el.scrollTop !== kept[1])) { el.scrollLeft = kept[0]; el.scrollTop = kept[1]; }
-            attachScrollbars(el); applyScroll(node, el);
-          },
-          onVnodeBeforeUnmount: ({el}) => detachScrollbars(el)}, [
+            applyScroll(node, el);
+          }}, [
           // Szeletrács (sorfolytonos): a szeletek mérete a kísérő adatokból ismert (`aspect-ratio`), így a betöltés előtt is
           // megvan a helyük (a görgetés és a kötések nem ugranak), és a böngésző csak a látható szeleteket tölti be. A
           // doboznál nem szélesebb oldal egy oszlop a doboz szélességében; a szélesebb vízszintesen is görgethető.
@@ -8469,7 +8466,7 @@ createApp({
     // szokott szerkesztője áll a helyén.
     function renderGitHubLabel(node, drawn, color) {
       const area = labelArea(drawn), width = Math.max(10, area.width), height = Math.max(0, area.height);
-      return h("foreignObject", {key: "github", class: "node-github", x: -width / 2, y: -height / 2, width, height, "pointer-events": "none"}, [
+      return htmlFrame({key: "github", class: "node-github", x: -width / 2, y: -height / 2, width, height, "pointer-events": "none"}, [
         h("div", {style: {width: width + "px", height: height + "px", overflow: "hidden", color, fontSize: node.fontSize + "px"}},
           [h(FormattedText, {source: node.text, breaks: true, justified: !!node.justified})])]);
     }
@@ -8487,6 +8484,59 @@ createApp({
     // egy festési egység határa megváltozik (vastagabb keret, megjelenő fogó vagy jelölés); rögzített határral a
     // kijelölés csak újrafestés. Ugyanezért a menet közben megjelenő kitöltött téglalapok lekerekítettek (`softRect`):
     // a sima kitöltött téglalap megjelenése / eltűnése is újrarétegezés (PERF.md 10. szabály).
+    // HTML-tartalmú-e a doboz most (docs/foreignobject-kivaltasa-plan.md 3–4.): fájl, grafikon, kép módú .web, GitHub-nézet,
+    // előnézetes doboz megjegyzése, szerkesztés a dobozon (szöveg, név, felirat). Ilyenkor a doboz három testvérelem a
+    // világban: a doboz SVG-je (NodeBox), fölötte a HTML-rétege (NodeHtml), legfelül a kerete és a fogói (NodeTop).
+    function hasHtml(node, ui = nodeUiOf(node.id)) {
+      return !!(node.file || node.type === "chart" || plainWebNode(node) || ui.editing || (ui.texting && editsOnBox(node))
+        || (isBox(node) && nameEdit.value === node.id) || (node.type === "box" && node.github && node.text?.trim())
+        || previewComment(node, false));
+    }
+    // Előnézetes doboz megjegyzése a doboz alatt (kikapcsolt előnézetnél a szöveg a dobozban van, Rendering.swift noteBelow).
+    const previewComment = (node, editing) => node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && !!(editing || node.text?.trim());
+    function renderPreviewComment(node, editing) {
+      if (!previewComment(node, editing)) return null;
+      return htmlFrame({key: "comment", x: -node.width/2, y: node.height/2, width: node.width, height: 4000,
+        "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: canvasInk()}}, [renderComment(node, editing)])]);
+    }
+    // Felirat / szöveg mezője a vásznon (editOverlay) a doboz szövegének helyén; csomóponton a kör jobb oldalán.
+    function nodeOverlay(node, layout = nodeLayout(node)) {
+      const junction = isJunction(node);
+      return editOverlay(node, junction ? node.width/2 + 2 : -node.width/2,
+        junction ? -14 : (layout.lines[0]?.y ?? (node.file ? node.height/2 - 20 : 0)) - 18,
+        junction ? 180 : node.width, editKey.value === "text" && !junction ? Math.max(34, node.height/2) : 28);
+    }
+    // Más felhasználó kijelölése (és az illesztés célja): a doboz körvonala az ő színével, glow-val.
+    function peerFrameOf(node, ui) {
+      if (!ui.peerColor && !ui.snap) return null;
+      const [outline, dimensions] = selectionOutline(isJunction(node) ? graphics.value.junction ?? "ellipse" : node.shape, node.width, node.height);
+      const color = ui.peerColor ?? selectionTint();
+      return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", color, filter: glow("peer", color, node), fill: "none",
+        stroke: color, "stroke-width": 3, "pointer-events": "none"});
+    }
+    // Átméretezés közben a képet tartalmazó dobozon (kép, előnézet) középen a méret, a kép 50%-kal sötétebb.
+    function sizeBadgeOf(node, ui) {
+      if (!(ui.resizing && (isImage(node) || node.type === "preview"))) return null;
+      return h("g", {class: "resize-size", "pointer-events": "none"}, [
+        h(...(() => { const [tag, attrs] = boxShapeGeometry(node); return [tag, {...attrs, fill: "#000", "fill-opacity": .5, stroke: "none"}]; })()),
+        h("text", {x: 0, y: 0, "text-anchor": "middle", "dominant-baseline": "central", fill: "#fff",
+          "font-size": 14 / view.value.k, "font-weight": 600}, Math.round(node.width) + " × " + Math.round(node.height)),
+      ]);
+    }
+    // A doboz HTML-részei a renderNode sorrendjében (a doboz közepéhez képest elhelyezve, htmlFrame).
+    function nodeHtmlParts(node, ui) {
+      const destination = linkDestination(node.link), commentEditing = ui.editing && editsCommentInPlace(node);
+      const github = node.type === "box" && node.github && !!node.text?.trim();
+      return [
+        node.file ? renderFileBox(node, destination, commentEditing) : node.type === "chart" ? renderChartBox(node, commentEditing) : null,
+        plainWebNode(node) ? renderPlain(node) : null,
+        ui.texting && editsOnBox(node) ? renderBoxEditor(node) : github ? renderGitHubLabel(node, node, boxInk(node)) : null,
+        isBox(node) && nameEdit.value === node.id ? renderBoxNameEdit(node, node) : null,
+        ui.editing ? nodeOverlay(node) : null,
+        renderPreviewComment(node, commentEditing),
+      ];
+    }
+
     function renderNode(node, reachX, reachY) {
       const drawn = node;
       const layout = nodeLayout(node);
@@ -8494,6 +8544,8 @@ createApp({
       // A dobozra vonatkozó jelzők (syncUi): kijelölés, foglaltság, mozdulat. Két eset: a saját kijelölés (világosabb
       // doboz, vastagabb keret, glow nélkül) és a többi felhasználó kijelölése (az ő színükkel pulzáló glow).
       const ui = nodeUiOf(node.id);
+      // HTML-tartalmú doboz: a tartalom a doboz HTML-rétegében (NodeHtml), a keret és a fogók a felső rétegben (NodeTop).
+      const layered = hasHtml(node, ui);
       // A megjegyzés a helyén írható (renderComment); a többi doboznál a vásznon megjelenő mező (editOverlay).
       const commentEditing = ui.editing && editsCommentInPlace(node);
       const owner = ui.claimed, peerOwner = ui.peerColor ? {color: ui.peerColor} : null, ownSelected = ui.own;
@@ -8503,19 +8555,11 @@ createApp({
       const textDrag = ui.textDrag ? gesture.value : null;
       const [, , inset] = shapeLabelRatios(node.shape);
       const [outline, dimensions] = selectionOutline(junction ? graphics.value.junction ?? "ellipse" : drawn.shape, drawn.width, drawn.height);
-      const snapTarget = ui.snap;
       // Más felhasználó kijelölése (és az illesztés célja). Szöveges képernyőn szaggatott, körbefutó keret (app.css), a doboz
       // rajza fölött, hogy a Kiemelés árnyéka ne takarja ki; más témában a doboz alatt, glow-val.
-      const peerFrame = peerOwnerFrame();
+      const peerFrame = peerFrameOf(drawn, ui);
       // .web doboz: a kijelölés a tartalom fölött (webSelection); betöltött élő ablaknál az ablak fölötti rétegben.
       const webBox = node.link?.kind === "web", liveShown = webBox && liveWebNode(node) && liveStates.get(node.id) === "ready";
-      function peerOwnerFrame() {
-        const peerOwner = ui.peerColor ? {color: ui.peerColor} : null;
-        if (!peerOwner && !snapTarget) return null;
-        const color = peerOwner ? peerOwner.color : selectionTint();
-        return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", color, filter: glow("peer", color, node), fill: "none",
-          stroke: color, "stroke-width": 3, "pointer-events": "none"});
-      }
       const strong = false;  // a Félkövér/Dőlt/Aláhúzott gombok megszűntek; a markdown formázás marad
       // A szöveg kulcsa a sorok tartalma: ha a tördelés megváltozik (gépelés, körbefuttatás a mozgó doboz körül), a teljes
       // <text> egy lépésben cserélődik. Soronkénti átírásnál a Safari minden beszúrt / törölt tspan után újraépítette a
@@ -8524,7 +8568,7 @@ createApp({
       // A szöveg színe: a beállított szín, vagy ha a felületen nem olvasható, a téma tintájának jobb változata (boxInk).
       const labelFill = boxInk(node);
       const github = node.type === "box" && node.github && !!node.text?.trim();
-      const labels = ui.texting && editsOnBox(node) ? renderBoxEditor(node) : github ? renderGitHubLabel(node, drawn, labelFill) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
+      const labels = ui.texting && editsOnBox(node) ? (layered ? null : renderBoxEditor(node)) : github ? (layered ? null : renderGitHubLabel(node, drawn, labelFill)) : layout.lines.length ? h("text", {key: layout.lines.map(line => line.text).join("\n"),
           class: layout.source ? "node-text md-source" : "node-text", "font-family": fontFamily(node.font), "pointer-events": "none",
           // A szavak közti több szóköz is látszik (wrapRuns megtartja; a sorok szélein nincs szóköz).
           "xml:space": "preserve"},
@@ -8558,7 +8602,7 @@ createApp({
               "text-decoration": [format.link && "underline", format.strike && "line-through"].filter(Boolean).join(" ") || undefined}, run.text);
           })))) : null;
       // A doboz neve a doboz fölött (geometry.js nameLayout); szerkesztéskor helyette a szerkeszthető felirat.
-      const boxName = isBox(node) ? (nameEdit.value === node.id ? renderBoxNameEdit(node, drawn) : renderBoxName(node, drawn)) : null;
+      const boxName = isBox(node) ? (nameEdit.value === node.id ? (layered ? null : renderBoxNameEdit(node, drawn)) : renderBoxName(node, drawn)) : null;
       const overlapMark = node.structure ? renderOverlapMark(node, drawn) : null;
       const webClip = "web-clip-" + node.id;
       // .web előnézet a doboz méretében (8-as lépés, WebScreenshot.boxSize); húzás közben a korábbi kép marad,
@@ -8593,12 +8637,7 @@ createApp({
         preserveAspectRatio: "xMidYMid meet", "pointer-events": "none"}) : null;
       // Publikus .web: pillangó ikon a doboz felett középen.
       // Átméretezés közben a képet tartalmazó dobozon (kép, előnézet) középen a méret, a kép 50%-kal sötétebb.
-      const resizing = ui.resizing && (isImage(node) || node.type === "preview");
-      const sizeBadge = resizing ? h("g", {class: "resize-size", "pointer-events": "none"}, [
-        h(...(() => { const [tag, attrs] = boxShapeGeometry(drawn); return [tag, {...attrs, fill: "#000", "fill-opacity": .5, stroke: "none"}]; })()),
-        h("text", {x: 0, y: 0, "text-anchor": "middle", "dominant-baseline": "central", fill: "#fff",
-          "font-size": 14 / view.value.k, "font-weight": 600}, Math.round(drawn.width) + " × " + Math.round(drawn.height)),
-      ]) : null;
+      const sizeBadge = layered ? null : sizeBadgeOf(drawn, ui);
       const publicMark = (node.link?.kind === "web" || node.file) && node.webPublic ? h("svg", {class: "ui-icon web-public-mark", "pointer-events": "none",
         x: -10, y: -drawn.height/2 - (node.file ? 54 : node.type === "preview" ? 44 : 26), width: 20, height: 20, viewBox: "0 0 24 24", color: paint(node.textColor, 1)},
         [h("use", {href: "/icons.svg#butterfly"})]) : null;
@@ -8610,6 +8649,79 @@ createApp({
         "aria-label": nodeName(node), "data-link": destination ? "" : undefined,
         class: [nodeClasses(node, ui.container), {"editing-object": ui.editing, occupied: ui.occupied, claimed: owner, "own-selected": ownSelected}],
         transform: "translate(" + position.x + " " + position.y + ")",
+        ...nodeEvents(node, destination, layout),
+      }, [
+        reachX ? h("path", {key: "pins", class: "node-pins", "data-editor-only": "", d: "M" + (1 - reachX) + " " + (1 - reachY) + "h1M" + (reachX - 2) + " " + (reachY - 2) + "h1",
+          stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, fill: "none", "pointer-events": "none"}) : null,
+        terminal() || webBox ? null : peerFrame,
+        // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
+        // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
+        ownSelected && !peerOwner && (junction || backgroundMode(node) === "free" || isImage(node) || themeFrameless())
+          ? h(outline, {"data-editor-only": "", ...dimensions, class: "selection-own", filter: glow("ownFrame", selectionTint(), node), fill: "none", stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
+        ui.candidate ? h(outline, {"data-editor-only": "", ...dimensions, class: "search-candidate", "stroke-width": 3}) : null,
+        ...animateBox(isBox(node) ? node.animation : undefined, [
+          terminal() && ownSelected && node.elevated ? null : elevationShadow(drawn),
+          // Szöveges képernyő: a kijelölt objektum kis kemény árnyéka (terminalShadow).
+          terminal() && ownSelected ? terminalShadow(drawn, true) : null,
+          shape(drawn, !!destination, ui.drop),
+          // Saját kijelölés: világosabb felület, szűrő nélkül (app.css .selection-own-tint).
+          // .web dobozon nincs (a tartalom takarja; a beszúrt elem miatt a Vue a képet áthelyezte, és a görgetése, sávhúzása megszakadt).
+          ownSelected && isBox(node) && node.link?.kind !== "web" && !ui.drop && backgroundMode(node) !== "free" && !sketchedBox(node)
+            ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
+          layered ? null : node.file ? renderFileBox(node, destination, commentEditing) : node.type === "chart" ? renderChartBox(node, commentEditing) : null,
+          junctionLabel,
+          plainWebNode(node) ? (layered ? null : renderPlain(node)) : linkPreview,
+          // .web doboz: a kijelölés (mint a sima dobozé) a tartalom fölött – a felület kerete és a többiek glow-ja a kép alatt
+          // nem látszana. A betöltött élő ablakon az ablak fölötti rétegben (LiveFrame), itt nem.
+          ...(webBox && !liveShown && !layered ? webSelection(drawn, ownSelected && !peerOwner, peerOwner?.color) : []),
+          video && linkPreview ? renderVideoControl(node, drawn, video) : null,
+          layered ? null : frameOutline(drawn),
+          sizeBadge,
+          publicMark,
+          // A szöveg közvetlenül a doboz csoportjában van (nincs dobozonkénti vágás): az elrendezés eleve a dobozon belül tartja.
+          labels,
+          boxName,
+          overlapMark,
+          // Csomópont: a mező a felirat helyén (a kör jobb oldalán), a felirat hosszához elég széles – a csomópont maga
+          // csak 12 egység, abban a begépelt szöveg nem látszott (csak az Enter után, a mentett feliratban).
+          ui.editing && !layered ? nodeOverlay(node, layout) : null,
+          isBox(node) && node.link ? renderLinkMarker(drawn, destination, node.type === "preview") : null,
+          // Kikapcsolt előnézetnél (staticPreview) a szöveg a dobozban van, alatta nem ismétlődik (Rendering.swift noteBelow).
+          layered ? null : renderPreviewComment(node, commentEditing),
+        ]),
+        terminal() && !webBox && !layered ? peerFrame : null,
+        ...(layered ? [] : nodeHandles(drawn, ui)),
+      ]);
+    }
+    // A doboz átméretező fogói: Alt lenyomva a négy sarokban; egyedül kijelölt dobozon a jobb alsó sarokban.
+    function nodeHandles(drawn, ui) {
+      const node = drawn, junction = isJunction(node);
+      return [
+        ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)
+          ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*drawn.width/2, sy*drawn.height/2, {
+              cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
+        // Egyedül kijelölt doboz: a jobb alsó sarka billentyű nélkül is fogható (átméretezés, mint Alt+húzással); a fogó
+        // látszik, a fogható terület a jelnél nagyobb.
+        // Alt lenyomva az Alt+húzásos fogók látszanak (a mutató alatti dobozon), ez a fogó nem.
+        ...(ui.single && !ui.resize && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && gesture.value?.type !== "rectangle"
+          && !(gesture.value?.type === "move" && gesture.value.moved) && !ancestors(node, nodeMap.value).some(n => n.locked) ? (() => {
+            // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
+            const k = zoomScale.value, reach = 14 / k, x = drawn.width / 2, y = drawn.height / 2;
+            return [
+              h("rect", {key: "grip-hit", "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
+                // "dom" rajzoló: a fogható terület nem festődik (kitöltés nélkül, `pointer-events: all`), így kicsinyítve sem
+                // növeli a doboz festési egységének határát (lásd renderNode: rögzítő pontok).
+                fill: "none", "pointer-events": "all", cursor: "nwse-resize", onPointerdown: e => pressCorner(e, node, 1, 1, true)}),
+              resizeHandle(x, y, {key: "grip", class: "node-grip", "pointer-events": "none"}),
+            ];
+          })() : []),
+      ];
+    }
+
+    // A doboz eseménykezelői: a doboz csoportján (renderNode) és a HTML-rétegén (NodeHtml) ugyanezek – a réteg a doboz
+    // része (kijelölés, húzás, dupla kattintás, helyi menü).
+    function nodeEvents(node, destination = linkDestination(node.link), layout = nodeLayout(node)) {
+      return {
         onPointerenter: event => {
           // Buboréksúgó: csak a doboz saját szövegéhez, ha a dobozban nem fér el (a megjegyzés mindig teljesen látszik).
           const tooltip = !hasComment(node) && isBox(node) && layout.overflow;
@@ -8645,68 +8757,7 @@ createApp({
         onKeydown: event => {
           if (event.key === "Enter" && event.shiftKey) openProperties("node", node.id);
         },
-      }, [
-        reachX ? h("path", {key: "pins", class: "node-pins", "data-editor-only": "", d: "M" + (1 - reachX) + " " + (1 - reachY) + "h1M" + (reachX - 2) + " " + (reachY - 2) + "h1",
-          stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, fill: "none", "pointer-events": "none"}) : null,
-        terminal() || webBox ? null : peerFrame,
-        // Saját kijelölés látható felület nélküli objektumon (Free doboz, átlátszó kép, csomópont): vékony, nyugodt körvonal.
-        // Keret nélküli témában (themeFrameless) a kitöltött dobozon sincs vastagodó keret, ezért ott is ez jelzi a kijelölést.
-        ownSelected && !peerOwner && (junction || backgroundMode(node) === "free" || isImage(node) || themeFrameless())
-          ? h(outline, {"data-editor-only": "", ...dimensions, class: "selection-own", filter: glow("ownFrame", selectionTint(), node), fill: "none", stroke: selectionTint(), "stroke-width": 2.5, "pointer-events": "none"}) : null,
-        ui.candidate ? h(outline, {"data-editor-only": "", ...dimensions, class: "search-candidate", "stroke-width": 3}) : null,
-        ...animateBox(isBox(node) ? node.animation : undefined, [
-          terminal() && ownSelected && node.elevated ? null : elevationShadow(drawn),
-          // Szöveges képernyő: a kijelölt objektum kis kemény árnyéka (terminalShadow).
-          terminal() && ownSelected ? terminalShadow(drawn, true) : null,
-          shape(drawn, !!destination, ui.drop),
-          // Saját kijelölés: világosabb felület, szűrő nélkül (app.css .selection-own-tint).
-          // .web dobozon nincs (a tartalom takarja; a beszúrt elem miatt a Vue a képet áthelyezte, és a görgetése, sávhúzása megszakadt).
-          ownSelected && isBox(node) && node.link?.kind !== "web" && !ui.drop && backgroundMode(node) !== "free" && !sketchedBox(node)
-            ? h(boxShapeGeometry(drawn)[0], {...softRect(...boxShapeGeometry(drawn)), "data-editor-only": "", class: "selection-own-tint", "aria-hidden": "true"}) : null,
-          node.file ? renderFileBox(node, destination, commentEditing) : node.type === "chart" ? renderChartBox(node, commentEditing) : null,
-          junctionLabel,
-          plainWebNode(node) ? renderPlain(node) : linkPreview,
-          // .web doboz: a kijelölés (mint a sima dobozé) a tartalom fölött – a felület kerete és a többiek glow-ja a kép alatt
-          // nem látszana. A betöltött élő ablakon az ablak fölötti rétegben (LiveFrame), itt nem.
-          ...(webBox && !liveShown ? webSelection(drawn, ownSelected && !peerOwner, peerOwner?.color) : []),
-          video && linkPreview ? renderVideoControl(node, drawn, video) : null,
-          frameOutline(drawn),
-          sizeBadge,
-          publicMark,
-          // A szöveg közvetlenül a doboz csoportjában van (nincs dobozonkénti vágás): az elrendezés eleve a dobozon belül tartja.
-          labels,
-          boxName,
-          overlapMark,
-          // Csomópont: a mező a felirat helyén (a kör jobb oldalán), a felirat hosszához elég széles – a csomópont maga
-          // csak 12 egység, abban a begépelt szöveg nem látszott (csak az Enter után, a mentett feliratban).
-          ui.editing ? editOverlay(node, junction ? drawn.width/2 + 2 : -drawn.width/2,
-            junction ? -14 : (layout.lines[0]?.y ?? (node.file ? drawn.height/2 - 20 : 0)) - 18,
-            junction ? 180 : drawn.width, editKey.value === "text" && !junction ? Math.max(34, drawn.height/2) : 28) : null,
-          isBox(node) && node.link ? renderLinkMarker(drawn, destination, node.type === "preview") : null,
-          // Kikapcsolt előnézetnél (staticPreview) a szöveg a dobozban van, alatta nem ismétlődik (Rendering.swift noteBelow).
-          node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && (commentEditing || node.text?.trim()) ? h("foreignObject", {x: -drawn.width/2, y: drawn.height/2, width: drawn.width, height: 4000,
-            "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: canvasInk()}}, [renderComment(node, commentEditing)])]) : null,
-        ]),
-        terminal() && !webBox ? peerFrame : null,
-        ...(ui.resize && gesture.value?.type !== "rectangle" && !ui.occupied && !ancestors(node, nodeMap.value).some(n => n.locked)
-          ? [[-1,-1], [1,-1], [1,1], [-1,1]].map(([sx, sy]) => resizeHandle(sx*drawn.width/2, sy*drawn.height/2, {
-              cursor: sx === sy ? "nwse-resize" : "nesw-resize", onPointerdown: e => pressCorner(e, node, sx, sy)})) : []),
-        // Egyedül kijelölt doboz: a jobb alsó sarka billentyű nélkül is fogható (átméretezés, mint Alt+húzással); a fogó
-        // látszik, a fogható terület a jelnél nagyobb.
-        // Alt lenyomva az Alt+húzásos fogók látszanak (a mutató alatti dobozon), ez a fogó nem.
-        ...(ui.single && !ui.resize && !alt.value && !junction && !ui.occupied && !ui.texting && !ui.editing && gesture.value?.type !== "rectangle"
-          && !(gesture.value?.type === "move" && gesture.value.moved) && !ancestors(node, nodeMap.value).some(n => n.locked) ? (() => {
-            // A fogó csak akkor látszik, ha a mutató a sarok közelében van (app.css .node-grip-hit:hover + .node-grip).
-            const k = zoomScale.value, reach = 14 / k, x = drawn.width / 2, y = drawn.height / 2;
-            return [
-              h("rect", {key: "grip-hit", "data-editor-only": "", class: "node-grip-hit", x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach,
-                // "dom" rajzoló: a fogható terület nem festődik (kitöltés nélkül, `pointer-events: all`), így kicsinyítve sem
-                // növeli a doboz festési egységének határát (lásd renderNode: rögzítő pontok).
-                fill: "none", "pointer-events": "all", cursor: "nwse-resize", onPointerdown: e => pressCorner(e, node, 1, 1, true)}),
-              resizeHandle(x, y, {key: "grip", class: "node-grip", "pointer-events": "none"}),
-            ];
-          })() : []),
-      ]);
+      };
     }
 
     // Átméretező fogó a téma szerint (graphics.handle, ennek híján: Liquid Glass – kör, szabadkézi – telt pötty,
@@ -9052,9 +9103,50 @@ createApp({
     // Chrome több kompozitor-rétegre bontja őket (p300: 80-nál 54, 240-nél 145 réteg; a rögzítő pontok nélkül 51 volt).
     // Nagyon kicsinyítve (kb. 17% alatt) a nagyítástól független méretű sarokfogó fogható területe a ráhagyásnál levágódik.
     const nodePad = 80;
-    const NodeBox = {
-      props: {node: Object, upper: Boolean},
+    // A doboz HTML-rétege (docs/foreignobject-kivaltasa-plan.md 3–4.): a doboz SVG-je fölött álló testvérelem a világban,
+    // a doboz helyén és méretében; a részei a doboz közepéhez képest állnak (mint a régi foreignObject-ek). Normál HTML:
+    // a böngésző (Safari is) helyesen méri, rajzolja és találja el – a foreignObject-es kerülőutak itt nem kellenek. A
+    // lenyomás, a dupla kattintás és a helyi menü a dobozé (nodeEvents); a doboz animációja a rétegen is fut.
+    const NodeHtml = {
+      props: {node: Object},
       setup: props => () => {
+        tally("html");
+        const node = props.node, ui = nodeUiOf(node.id), position = renderPosition(node);
+        const motion = isBox(node) && Object.hasOwn(boxMotion, node.animation) ? node.animation : null;
+        if (motion) queueMotionAlign();
+        return h("div", {class: ["node-html", {occupied: ui.occupied, "own-selected": ui.own}], "data-node-part": node.id,
+          style: {left: position.x - node.width / 2 + "px", top: position.y - node.height / 2 + "px", width: node.width + "px", height: node.height + "px"},
+          ...nodeEvents(node)}, [
+          h("div", {class: ["node-html-origin", {"node-motion": motion}], "data-box-animation": motion ?? undefined,
+            style: {left: node.width / 2 + "px", top: node.height / 2 + "px"}}, nodeHtmlParts(node, ui)),
+        ]);
+      },
+    };
+    // A HTML-tartalmú doboz felső rétege: ami a renderNode-ban a tartalom után (fölötte) állt – a keret, a .web doboz
+    // kijelölése, a méretjelzés, a fogók –, a HTML-réteg fölött, a doboz SVG-jével azonos dobozban.
+    const NodeTop = {
+      props: {node: Object, box: Array},
+      setup: props => () => {
+        const node = props.node, ui = nodeUiOf(node.id), position = renderPosition(node), webBox = node.link?.kind === "web";
+        const liveShown = webBox && liveWebNode(node) && liveStates.get(node.id) === "ready";
+        return h("svg", {class: "world-svg node-layer node-top", "data-node-part": node.id, ...boxProps(...props.box)}, [
+          h("g", {class: "node-top-group", transform: "translate(" + position.x + " " + position.y + ")", onContextmenu: event => context(event, "node", node.id)}, [
+            ...animateBox(isBox(node) ? node.animation : undefined, [
+              ...(webBox && !liveShown ? webSelection(node, ui.own && !ui.peerColor, ui.peerColor) : []),
+              frameOutline(node),
+              sizeBadgeOf(node, ui),
+            ]),
+            terminal() && !webBox ? peerFrameOf(node, ui) : null,
+            ...nodeHandles(node, ui),
+          ]),
+        ]);
+      },
+    };
+    const NodeBox = {
+      // A `style` (z-index, withLiveFrames) mindhárom elemre kerül (doboz, HTML-réteg, felső réteg).
+      inheritAttrs: false,
+      props: {node: Object, upper: Boolean},
+      setup: (props, {attrs}) => () => {
         const node = props.node, ui = nodeUiOf(node.id), {extentX, extentY} = nodeLayout(node);
         // A név szerkesztőmezője (a doboz fölött) és a táblázat cellaszerkesztője a doboznál szélesebb lehet.
         const wide = !!(ui.resizing || ui.editing || ui.texting || ui.textDrag || nameEdit.value === node.id || tableEdit.value?.id === node.id);
@@ -9063,9 +9155,13 @@ createApp({
         const halfHeight = Math.max(Number.isFinite(extentY) ? extentY : 0, (node.height || 1) / 2) + pad;
         // Átlátszó vászonszínű doboz alatt álló doboz: maszkos csoportban (underMasks), mint a régi rajzolónál.
         const view = h(NodeView, {key: node.id, node, reachX: halfWidth, reachY: halfHeight});
-        return h("svg", {class: props.upper ? "world-svg node-layer upper" : "world-svg node-layer", "data-layer": "node-layer",
-          ...boxProps(node.position.x - halfWidth, node.position.y - halfHeight, 2 * halfWidth, 2 * halfHeight)},
+        const box = [node.position.x - halfWidth, node.position.y - halfHeight, 2 * halfWidth, 2 * halfHeight];
+        const svg = h("svg", mergeProps({key: "svg", class: props.upper ? "world-svg node-layer upper" : "world-svg node-layer", "data-layer": "node-layer",
+          ...boxProps(...box)}, attrs),
           [underMasks.value.has(node.id) ? h("g", {key: "masked", mask: "url(#" + underMaskID(node.id) + ")"}, [view]) : view]);
+        if (!hasHtml(node, ui)) return svg;
+        const layer = props.upper ? "upper" : undefined;
+        return [svg, h(NodeHtml, mergeProps({key: "html", node, class: layer}, attrs)), h(NodeTop, mergeProps({key: "top", node, box, class: layer}, attrs))];
       },
     };
     // Élő weboldalak (docs/web-elo-ablak-plan.md 5.1, 5.3). Az élő módú .web doboz iframe-je egy csomagolóban ül, a
@@ -9761,7 +9857,9 @@ createApp({
         liveAwake.value.has(id) ? canvas.value?.querySelector?.('.web-live[data-live="' + escaped + '"]') : null,
         liveAwake.value.has(id) ? canvas.value?.querySelector?.('.web-live-bars[data-live-bars="' + escaped + '"]')
           : canvas.value?.querySelector?.('.web-live-bars-rest[data-live-rest="' + escaped + '"]'),
-        playingVideo.value === id ? canvas.value?.querySelector?.('.video-frame[data-video="' + escaped + '"]') : null].filter(Boolean);
+        playingVideo.value === id ? canvas.value?.querySelector?.('.video-frame[data-video="' + escaped + '"]') : null,
+        // A HTML-tartalmú doboz HTML-rétege és felső rétege (NodeHtml, NodeTop).
+        ...(canvas.value?.querySelectorAll?.('[data-node-part="' + escaped + '"]') ?? [])].filter(Boolean);
     }
     // Más felhasználó dobozmozgatása: a mozgó doboz és a tartalma (a leszármazottai) a saját elemükön kapnak eltolást,
     // mint a saját csoportos húzásnál (batchShift, steadyTransform: újrarétegezés nélkül); a vonalak a drawnNode-dal
@@ -9985,14 +10083,14 @@ createApp({
           onClick: event => {
             // D3 suppresses the click after a pan.
             // Az élő doboz kerete (liveEdges) és görgetősávja a dobozé, nem üres vászon.
-            if (canDeselectOnClick && !event.target.closest("[data-node], [data-edge], .web-live, .web-live-bars")) clearSelection();
+            if (canDeselectOnClick && !event.target.closest("[data-node], [data-node-part], [data-edge], .web-live, .web-live-bars")) clearSelection();
             canDeselectOnClick = false;
           },
           onDblclick: event => {
             // Az élő ablak a dupla kattintás második felengedésére interaktív lesz és a doboz fölé kerül: az utána érkező
             // dblclick már az ablakon (vagy a görgetősávján) van – ez nem üres vászon, nem készül új doboz.
             if (readOnly || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-                gesture.value || reconnect.value || event.target.closest("[data-node], [data-edge], .web-live, .web-live-bars")) return;
+                gesture.value || reconnect.value || event.target.closest("[data-node], [data-node-part], [data-edge], .web-live, .web-live-bars")) return;
             addNode(world(event));
           },
           onDragover: event => {

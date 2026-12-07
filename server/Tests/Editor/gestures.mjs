@@ -230,8 +230,18 @@ function find(test, rootNode = root) {
     if (result) return result;
   }
 }
-const prop = (key, value, scope) => find(n => n.props[key] === value, scope);
+// `class`: az osztálylistában (a `class` tömb vagy objektum is lehet).
+const prop = (key, value, scope) => find(n => key === "class" ? classList(value).every(name => classList(n.props.class).includes(name)) : n.props[key] === value, scope);
 const graphic = id => prop("data-node", id);
+// A doboz minden része: a csoportja és – HTML-tartalmú doboznál – a mellette álló HTML-réteg és felső réteg
+// (editor.js NodeHtml, NodeTop; `data-node-part`). Keresési hatókörnek (find / prop) való ál-elem.
+function partsOf(id, node = root, found = []) {
+  if (node.props?.["data-node-part"] === id) found.push(node);
+  for (const child of node.children) partsOf(id, child, found);
+  return found;
+}
+const box = id => ({props: {}, children: [graphic(id), ...partsOf(id)].filter(Boolean)});
+const inBoxOf = (cls, id) => prop("class", cls, box(id));
 // A saját kijelölés a doboz "own-selected" osztálya (világosabb, vastagabb keret); a glow a többi felhasználóé.
 const ownSelected = id => classList(graphic(id).props.class).includes("own-selected") && !prop("class", "selection-glow", graphic(id));
 const canvas = () => prop("aria-label", "Ötletvászon");
@@ -358,13 +368,13 @@ assert.ok(oneWire().parent.children.indexOf(oneWire()) > oneWire().parent.childr
 // a szöveg, a címke és a név a vásznon, helyben szerkeszthető (editor.js editOverlay, „inline-edit”).
 const panel = () => prop("aria-label", "Gyors eszközök");
 const titleActions = [];
-const labelInput = () => find(n => n.tag === "input" || n.tag === "textarea", find(n => n.props.class === "inline-edit") ?? element("none"));
+const labelInput = () => find(n => n.tag === "input" || n.tag === "textarea", find(n => classList(n.props.class).includes("inline-edit")) ?? element("none"));
 // A helyben szerkesztő mező: gépelés (input), majd a mező elhagyása (change) menti az értéket.
 const typeInline = value => { const input = labelInput(); input.props.onInput({target: {value}}); input.props.onChange({target: {value}}); input.props.onBlur?.(); };
 // Új dobozon a szöveg a dobozon (renderBoxEditor, „box-edit”), tartalmas dobozon a megjegyzés a helyén (renderComment,
 // „comment-edit”) írható – egyik sem a vászonra tett, kitöltött hátterű mező (inline-edit).
-const boxEditor = id => prop("class", "box-edit", graphic(id));
-const commentEditor = id => find(n => classList(n.props?.class).includes("comment-edit"), graphic(id));
+const boxEditor = id => inBoxOf("box-edit", id);
+const commentEditor = id => inBoxOf("comment-edit", id);
 const typeComment = (id, value) => commentEditor(id).props.onBlur({target: {innerText: value}});
 root.querySelector = selector => {
   if (!selector.includes(".inline-edit")) return null;
@@ -564,17 +574,17 @@ await step("Dupla kattintás: szerkesztés a dobozon", async () => {
     }
     assert.ok(!panel(), "left clicks do not open the quick tools");
     // A doboz szövege a dobozon, a szöveg helyén szerkeszthető (nincs fölé tett szövegmező).
-    assert.equal(prop("class", "inline-edit", graphic("outer")), undefined);
+    assert.equal(inBoxOf("inline-edit", "outer"), undefined);
     graphic("outer").props.onDblclick({stopPropagation() {}, ctrlKey}); await tick(); await tick();
-    assert.ok(prop("class", "box-edit", graphic("outer")), "double-click edits the box text in place");
+    assert.ok(inBoxOf("box-edit", "outer"), "double-click edits the box text in place");
     assert.equal(prop("class", "node-text", graphic("outer")), undefined, "the editor replaces the drawn text");
     // Shift + Enter új sor (a böngésző beviteli eseménye), az Enter befejezi a szerkesztést.
-    const editor = prop("aria-label", "Doboz szövege", graphic("outer"));
+    const editor = prop("aria-label", "Doboz szövege", box("outer"));
     let kept = false;
     editor.props.onKeydown({key: "Enter", shiftKey: true, stopPropagation() {}, preventDefault() { kept = true; }}); await tick();
-    assert.ok(!kept && prop("class", "box-edit", graphic("outer")), "Shift + Enter stays in the editor");
+    assert.ok(!kept && inBoxOf("box-edit", "outer"), "Shift + Enter stays in the editor");
     editor.props.onKeydown({key: "Enter", stopPropagation() {}, preventDefault() {}}); await tick();
-    assert.equal(prop("class", "box-edit", graphic("outer")), undefined, "Enter finishes editing the box text");
+    assert.equal(inBoxOf("box-edit", "outer"), undefined, "Enter finishes editing the box text");
     toggle("Escape", true); await tick();
   }
 });
@@ -690,7 +700,7 @@ await step("Másolás Alt-tal", async () => {
   // A másolat szövege rögtön írható, a dobozon (nincs fölé tett mező).
   assert.deepEqual(titleActions, []);
   assert.ok(boxEditor(duplicate.id), "a másolt doboz szövege a dobozon írható");
-  assert.equal(prop("class", "inline-edit", graphic(duplicate.id)), undefined);
+  assert.equal(inBoxOf("inline-edit", duplicate.id), undefined);
   toggle("Escape", true); await tick();
   assert.deepEqual(duplicate.position,{x:390,y:45});
   assert.equal(duplicate.fill,sourceBeforeClone.fill);
@@ -1460,7 +1470,7 @@ await step("Fájlfeltöltés", async () => {
   await tick();
   assert.deepEqual(titleActions, []);
   assert.ok(commentEditor(sheet.nodes.at(-1).id), "az új fájldoboz megjegyzése a helyén írható");
-  assert.equal(prop("class", "inline-edit", graphic(sheet.nodes.at(-1).id)), undefined);
+  assert.equal(inBoxOf("inline-edit", sheet.nodes.at(-1).id), undefined);
   typeComment(sheet.nodes.at(-1).id, ""); await tick();
   assert.deepEqual(attachmentUploads, [
     {url: "/api/attachment/test?name=" + encodeURIComponent(documentFile.name), file: documentFile},
@@ -1470,7 +1480,7 @@ await step("Fájlfeltöltés", async () => {
   archiveNode = sheet.nodes.find(n => n.file?.asset === archive.name);
   assert.equal(archiveNode.type, "document");
   assert.equal(archiveNode.file.showFilename, true);
-  const archiveDownload = () => prop("aria-label", "Letöltés · anyag.zip", graphic(archiveNode.id));
+  const archiveDownload = () => prop("aria-label", "Letöltés · anyag.zip", box(archiveNode.id));
   assert.equal(text(archiveDownload()), "anyag.zip");
   await properties(archiveNode.id);
   assert.ok(button("Fájlnév szerkesztése") && button("Megjegyzés szerkesztése") && await findTool("Keret nélkül"));
@@ -1478,12 +1488,12 @@ await step("Fájlfeltöltés", async () => {
   assert.ok(!button("Fájlnév elrejtése") && !button("Text elrejtése") && !button("Balra") && !button("NAGYBETŰS"));
   assert.equal((await findTool("Keret nélkül")).props["aria-pressed"], false);
   await press("Keret nélkül"); await save();
-  assert.equal(prop("class", "node-surface", graphic(archiveNode.id)), undefined);
-  assert.ok(prop("aria-label", "Letöltés · anyag.zip", graphic(archiveNode.id)));
+  assert.equal(prop("class", "node-surface", box(archiveNode.id)), undefined);
+  assert.ok(prop("aria-label", "Letöltés · anyag.zip", box(archiveNode.id)));
   await press("Keret nélkül");
   // Fájlnév: a doboz fölötti feliratban, helyben (a kiterjesztés nélkül); a mező elhagyása nevez át.
   await press("Fájlnév szerkesztése");
-  const archiveName = prop("aria-label", "Fájlnév", graphic(archiveNode.id));
+  const archiveName = prop("aria-label", "Fájlnév", box(archiveNode.id));
   assert.equal(archiveName.textContent, "anyag", "the name is edited without its extension");
   archiveName.props.onBlur({target: {textContent: "új csomag"}});
   await tick();
@@ -1519,7 +1529,7 @@ await step("Fájlfeltöltés", async () => {
   assert.equal(animatedNode.type, "image");
   assert.equal(svgUpload.headers["Content-Type"], "image/svg+xml");
   assert.equal(await svgUpload.body.text(), animation, "the original animation is uploaded intact");
-  assert.ok(prop("src", "/api/attachment/test?inline=1&name=mozgas.svg", graphic(animatedNode.id)));
+  assert.ok(prop("src", "/api/attachment/test?inline=1&name=mozgas.svg", box(animatedNode.id)));
   // Képnél a megjelenés-módosítók közül csak a Kiemelés maradt; a kép háttér (felület) nélkül jelenik meg.
   const imageSurface = () => prop("class", "node-surface", graphic(animatedNode.id));
   await properties(animatedNode.id);
@@ -1562,18 +1572,18 @@ await step("Beillesztés és link", async () => {
     const {x, y} = linkedBox.position;
     canvas().props.onPointermove(event(canvas(), x, y));
     toggle("Alt", true); await tick();
-    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.x > 0, graphic(linkedBox.id));
+    const corner = find(n => n.props.cursor === "nwse-resize" && n.props.x > 0, box(linkedBox.id));
     const cx = x + corner.props.x + 5, cy = y + corner.props.y + 5;
     corner.props.onPointerdown(event(corner, cx, cy, {altKey: true}));
     canvas().props.onPointermove(event(canvas(), cx + 40, cy + 30));
     await tick();
-    const badge = find(n => n.props.class === "resize-size", graphic(linkedBox.id));
+    const badge = find(n => n.props.class === "resize-size", box(linkedBox.id));
     assert.ok(badge, "resizing shows the size badge");
     assert.match(text(badge), /^\d+ × \d+$/);
     assert.ok(find(n => n.props["fill-opacity"] === .5, badge), "the image is darkened by 50%");
     canvas().props.onPointerup(event(canvas(), cx + 40, cy + 30));
     toggle("Alt", false); await tick();
-    assert.equal(find(n => n.props.class === "resize-size", graphic(linkedBox.id)), undefined);
+    assert.equal(find(n => n.props.class === "resize-size", box(linkedBox.id)), undefined);
   }
   await properties(linkedBox.id);
   assert.ok(button("Link törlése"), "a linked box offers removing its link");

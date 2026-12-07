@@ -17,7 +17,8 @@ const SAMPLER = id => `(() => {
   const scroller = box => [box, ...box.querySelectorAll("*")].filter(el => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2)
     .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] ?? null;
   const step = () => {
-    const box = document.querySelector('[data-node="${id}"]');
+    // A tartalom a doboz HTML-rétegében (editor.js NodeHtml), a régi rajzon a csoportjában.
+    const box = document.querySelector('.node-html[data-node-part="${id}"]') ?? document.querySelector('[data-node="${id}"]');
     // A nyugalmi kép, vagy váltáskor az élő tartalom fölött tartott képe (editor.js restHandover).
     const image = box?.querySelector("img.node-rest, img.node-rest-handover");
     if (image) frames.push(image.complete && image.naturalWidth > 0 ? "img" : "img-loading");
@@ -69,7 +70,7 @@ export async function run(sheet = "test/gorgetes/tipusok", {log = console.log} =
       const at = await focusNode(chrome, io, id, 1);
       if (!at) { log("  ✘ " + id + ": nincs ilyen doboz"); failed++; continue; }
       await sleep(1200);
-      const resting = await chrome.js(`!!document.querySelector('[data-node="${id}"] img.node-rest')`);
+      const resting = await chrome.js(`!!document.querySelector('[data-node="${id}"] img.node-rest, [data-node-part="${id}"] img.node-rest')`);
       const picture = await shot(chrome, at);
       await chrome.js(SAMPLER(id));
       // A doboz bal szélére kattintva: a tartalomban link vagy gomb is lehet.
