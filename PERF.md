@@ -47,6 +47,8 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome.mjs` | valódi Chrome külön profillal, CDP, CPU és memória a folyamatfán; közös bemenet (egér, görgő, billentyű), ráközelítés (`zoomAt`, `focusNode`), rögzített szakasz (`recorded`) | a Chrome helye (`TN_CHROME`) vagy a CDP változik |
 | `chrome-trace.mjs LAP [?query] [mp] [idle\|pan\|zoom\|select] [nagyítás]` | hol megy el az idő: az események saját ideje szálanként (főszál: stílus, festés, **újrarétegezés**; raszter, kompozitor); `select`: sorozatos kijelölés, a főszál lépéseinek darabszáma és átlagos ideje kattintásonként | a Chrome nyomkövetési eseménynevei változnak |
 | `chrome-vue.mjs [LAP]` | mennyi a Vue (`vendor/vue.js`) része a főszál munkájából: betöltés, kijelölő kattintás, doboz húzása és elengedése, visszavonás, görgős nagyítás, pásztázás; JS-profil mintánként a legbelső script-URL-hez rendelve (vue.js / editor.js / `(program)` = böngésző), „Vue a veremben” a Vue által hívott render-függvényekkel, és műveletenként az újrarajzolt dobozok és vonalak száma. Alapból `test/perf/doboz-1000`; `DETAIL=1`: a Vue alatt futó és a Vue-t hívó saját függvények. A húzást visszavonja, de a lap revíziója nő | a `__perf.start/stop` számlálói (`node`, `edge`) vagy a `vendor/vue.js` neve változik |
+| `chrome-undo.mjs [LAP]`, `safari-undo.py [LAP]` | elengedés és visszavonás: a mentés utáni leghosszabb képkocka, a visszavonás késése (a Ctrl előre lenyomva, a Z-től a második képkockáig) és az utána következő leghosszabb képkocka, 5 művelet; a Safari-változat a helyességet is nézi (visszavonás, újra, törlés és visszavonása a vonalakkal). Alapból `p1000` (mérő-adatmappa); a lap a végén visszaáll | a `__perf.latencies` / `g.node` `transform` változik |
+| `chrome-undo-peer.mjs [LAP]`, `chrome-undo-delete.mjs` | két Chrome ugyanazon a lapon: húzás, a másik húzása, visszavonás, újra, illetve törlés és visszavonása; a dobozok helye és a vonalak száma mindkét oldalon és újratöltve (működési próba, nem mérés) | a közös szerkesztés vagy a billentyűk változnak |
 | `chrome-click.mjs [LAP] [?query] [kattintások]` | mi fut egy kijelölő kattintás eseménykezelőiben: az `EventDispatch` hossza eseményenként, benne a JS-profil függvényei (teljes és saját idő) | – |
 | `safari-dom.py [LAP ...]` | a rajzoló **működési** ellenőrzése Safariban (nem mérés): kijelölés, pásztázás, nagyítás, találati méretek, doboz- és konténerhúzás, táblázat, szövegfájl, távoli dobozok elrejtése. `TN_PERF`: a `tnPerf` JSON-ja (pl. a nyugalmi kép kapcsolója). A WebDriver dupla kattintást nem tud adni (`detail` mindig 1): a táblázatszerkesztés ilyenkor a helyi menü „Cellák szerkesztése” pontjával nyílik (`tableMenu`). A régi rajzolóval való összevetés megszűnt (az összevető lépések önmagukkal vetnek össze) | a DOM-szerződés változik; a Safari ablaka nem látszik (0 képkocka: megáll) |
 | `chrome-reflow.mjs [LAP] [konténer]` | újratördelődik-e a konténer szövege a konténer húzása közben | a konténer szövegének elemei (`g[data-node] text`) változnak |
@@ -934,3 +936,59 @@ A szerver oldalai (release, `server-pages.py`): főoldal 878 → 110 ms, nagy ol
 
 - A Safari lassú nagyítása a `p300`-on 2026-12-06-án 41 fps volt, 120–130 ms-os képkockákkal.
 - Most 51,6 fps, 73 ms-os csúcs (más lap: `test/perf/doboz-300`, a `p300` utódja).
+
+## Alapmérés az elengedés és a visszavonás javítása előtt – 2026-12-07 (docs/visszavonas-ujrarajzolas-plan.md)
+
+Release szerver tesztmódban a mérő-adatmappával (`thinknodes-perf`), `p1000`, commit `414e63e`, egy futás. A gépen más nem
+futott. Eredmény: `.build/perf-results/ujrarajz-elotte-chrome.json`, `-safari.json`, `-vue.txt`, `-dragdelay.txt`;
+összevetés a javítás után: `node Tests/Perf/compare.mjs ujrarajz-elotte ÚJ`. Parancsok:
+`TN_RUNS=1 TN_SHEETS=p1000 TN_ONLY=pan,drag node Tests/Perf/bench-all.mjs CÍMKE`,
+`TN_RUNS=1 TN_SHEETS=p1000 TN_ONLY=perf,pan python3 -u Tests/Perf/bench-all.py CÍMKE`,
+`node Tests/Perf/chrome-vue.mjs p1000`, `node Tests/Perf/chrome-dragdelay.mjs p1000`.
+
+| Forgatókönyv | Chrome | Safari |
+|---|---|---|
+| Összetett pásztázás, hideg / meleg | 59,1 / 59,6 fps (max 167 / 67 ms) | 58,9 / 59,1 fps (max 60 / 62 ms) |
+| Doboz húzása | 56,1 fps, max 134 ms; lenyomás 29 ms, **elengedés 155 ms** | 45,2 fps, max 260 ms; lenyomás 65 ms, **elengedés 166 ms** |
+| Csoport húzása | 48,7 fps; lenyomás 64 ms, elengedés 136 ms | 47,2 fps, max 244 ms |
+| Konténer húzása | – (nincs látható konténer) | 46,5 fps; lenyomás 26 ms, elengedés 131 ms |
+| Vonal áthúzása / új vonal | elengedés 206 / 295 ms | – |
+| Kijelölő téglalap | 25,8 fps (p95 67 ms) | 33,9 fps |
+| A húzás indulása (`chrome-dragdelay`) | 68 ms (max 73), kijelölés 16 ms | – |
+
+`chrome-vue.mjs` (Chrome-profil, műveletenként): elengedés 1027 ms főszál-munka, 1142 doboz és 1455 vonal rajzolódik
+újra, ebből a Vue 39%; visszavonás 1192 ms, 2322 doboz és 2870 vonal, Vue 48%. Kattintás 223 ms (5 doboz), nagyítás
+és pásztázás alatt 1–2 elem. Safariban a húzás alatt is minden doboz újrarajzolódik (`perf.py` számlálói: `node` 1124,
+`edge` 1559 egy húzásban).
+
+- Safariban a `perf.py` teljes nézetű (minden doboz látszik) forgatókönyvei lassúak: üresjárat 19,5, lassú / gyors
+  pásztázás 22,6 / 20,3, lassú / gyors nagyítás 15,5 / 11,8 fps. Ehhez nincs korábbi `p1000`-as Safari-mérés; ez nem
+  része a mostani munkának.
+- A `bench-all.py` `flat()` a húzás `[lenyomás, elengedés]` késését nem tudta feldolgozni (a `perf.py` 2026-12-07-i
+  változása óta); javítva, a mostani Safari-eredmény a naplóból utólag került a JSON-ba.
+
+## Elengedés és visszavonás – 2026-12-07 (a javítás után; docs/visszavonas-ujrarajzolas-plan.md)
+
+Ugyanazon a gépen és szerveren, mint az alapmérés (fent). A „régi” oszlop a javítás előtti kód ugyanazzal a szkripttel,
+közvetlenül utána mérve (`git stash`). Visszavonás: a Ctrl előre lenyomva (valós használat), a Z lenyomásától a második
+képkockáig; „utána” a mentés válaszával együtt 1,2 mp alatti leghosszabb képkocka. 5 művelet mediánja.
+
+| p1000 | Chrome régi → új | Safari régi → új |
+|---|---|---|
+| Visszavonás késése | 649 → **96 ms** | 713 → **152 ms** |
+| Leghosszabb képkocka a visszavonás után | 584 → 50 ms | 685 → 140 ms |
+| Leghosszabb képkocka az elengedés után (mentéssel) | 217 → **34 ms** | 268 → **90 ms** |
+| Elengedés első képkockája | 155 → 150 ms | 211 → 203 ms (a festés és újrarétegezés, BUGS.md) |
+| Újrarajzolt doboz / vonal: elengedés, visszavonás | 1142 / 1455, 2322 / 2870 → 23 / 21, 3 / 1 | – |
+
+Általános (`compare.mjs ujrarajz-elotte ujrarajz-utana`, egy futás): Chrome pásztázás 59,1 / 59,6 → 59,7 / 59,9 fps,
+hideg pásztázás leghosszabb képkockája 167 → 50 ms; új vonal elengedése 295 → 219 ms, a húzás indulása 68 → 68 ms
+(`chrome-dragdelay`). Safari `perf.py` mozgatás: doboz 45,2 → 50,7 fps (max 260 → 108 ms), konténer 46,5 → 52,8 fps
+(max 246 → 94 ms), csoport 47,2 → 52,3 fps (max 244 → 94 ms); pásztázás változatlan (58,9 / 59,1 fps). A Safari lassú
+nagyításának 322 → 798 ms-os csúcsa nem a javításé: ismételve a régi kóddal is 801 ms (`ujrarajz-elotte2`).
+`chrome-vue.mjs p1000`: visszavonás 1192 → 393 ms főszál-munka (Vue 572 → 62 ms), húzás + elengedés 1027 → 873 ms
+(Vue 402 → 280 ms; a maradék a jelenet 2–3 teljes újrarajzolása lenyomáskor és elengedéskor, 1000 doboz-elem
+összevetése).
+
+Működés: két Chrome ugyanazon a lapon (húzás, másik felhasználó húzása, visszavonás, újra, törlés és visszavonása a
+vonalakkal, újratöltés után a szerver állapota), Safari WebDriverrel ugyanez egy klienssel – mind rendben.

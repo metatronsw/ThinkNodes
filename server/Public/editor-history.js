@@ -9,6 +9,39 @@ const equal = (a, b) => {
 };
 export {equal as sameValue};
 
+// Egy objektum (doboz, vonal) helyben az új állapotra: csak a ténylegesen változott mezők íródnak át, a hiányzók
+// törlődnek. `raw`: a reaktív burok nyers objektuma (a szerkesztőben Vue toRaw), hogy az összevetés ne iratkozzon fel.
+export function patchEntity(target, value, raw = item => item) {
+  const base = raw(target);
+  for (const key of Object.keys(base)) if (!(key in value)) delete target[key];
+  for (const [key, item] of Object.entries(value)) if (!equal(base[key], item)) target[key] = item;
+}
+
+// Új lapállapot átvétele a meglévő objektumokba (mentés válasza, távoli frissítés, visszavonás): a lap, a dobozok és a
+// vonalak azonossága megmarad, csak a változott mezők íródnak át; a dobozok és vonalak listája csak akkor cserélődik,
+// ha elem kerül be, ki, vagy változik a sorrend. Így csak a ténylegesen változott elemek rajzolódnak újra
+// (docs/visszavonas-ujrarajzolas-plan.md).
+export function mergeWorksheet(current, next, raw = item => item) {
+  const base = raw(current);
+  for (const key of Object.keys(base)) if (!(key in next)) delete current[key];
+  for (const [key, value] of Object.entries(next)) {
+    const before = base[key];
+    if (collections.includes(key) && Array.isArray(before) && Array.isArray(value)) {
+      const known = new Map(current[key].map(item => [item.id, item]));
+      const list = value.map(item => {
+        const old = known.get(item.id);
+        if (!old) return item;
+        known.delete(item.id);
+        patchEntity(old, item, raw);
+        // A listába a nyers objektum kerül (a reaktív burok ugyanarra a nyers objektumra ugyanaz marad).
+        return raw(old);
+      });
+      if (list.length !== before.length || list.some((item, i) => raw(item) !== raw(before[i]))) current[key] = list;
+    } else if (!equal(before, value)) current[key] = value;
+  }
+  return current;
+}
+
 export function worksheetChanges(before, after) {
   const changes = [];
   function fields(group, id, old, next) {

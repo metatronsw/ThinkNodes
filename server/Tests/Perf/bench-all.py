@@ -51,7 +51,10 @@ def flat(results):
         # 0 képkocka: a Safari ablaka takarva volt (nem fut a requestAnimationFrame) – ez nem mérés.
         if not d["frames"]: out[key + ".skipped"] = "0 képkocka: a Safari ablaka nem volt elöl"; continue
         for metric in ("fps", "max", "p95", "over25", "over50"): out[key + "." + metric] = d[metric]
-        if d.get("latency"): out[key + ".latency"] = d["latency"]["p50"]; out[key + ".latencyMax"] = d["latency"]["max"]
+        # Húzásnál (node_move, container_move) a késés lista: [lenyomás, elengedés] → következő képkocka, ms.
+        lat = d.get("latency")
+        if isinstance(lat, list) and len(lat) == 2: out[key + ".press"], out[key + ".release"] = lat
+        elif isinstance(lat, dict) and lat: out[key + ".latency"] = lat["p50"]; out[key + ".latencyMax"] = lat["max"]
         if "selected" in d: out[key + ".selected"] = d["selected"]
         if "scrolled" in d: out[key + ".scrolled"] = d["scrolled"]
     return out

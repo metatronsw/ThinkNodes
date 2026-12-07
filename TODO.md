@@ -22,8 +22,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl): a gyorsítótár kész és mérve (2026-12-07, release: főoldal 878 → 110 ms, nagy oldaltérkép 617 → 150 ms). Hátra: a bélyegkép-sor böngészős ellenőrzése nagy adatmappán.
 
 
-# Félretéve
-- Doboz húzásának elengedésekor és visszavonáskor az egész lap újrarajzolódik (`test/perf/doboz-1000`: kb. 0,8 / 0,95 s, a Vue összevetése 30–50%). Félretéve 2026-12-07; terv: `server/docs/visszavonas-ujrarajzolas-plan.md`.
 
 # Struktúra-konténer (Public/structure-boxes.js)
 - Konténer húzása (Safari, `perf.py` `move:container`, `test/kontener/alap`, 2026-12-07 15:5x, release): 53,5 fps (előtte 44,7), de az indulásnál egy 134 ms-os, az elengedésnél egy 80 ms-os képkocka. Az indulás akadása a hátralévő rész; terv: `server/docs/csoport-huzasa-plan.md` (a csoport már a lenyomáskor a rétegbe kerülhet). A Liquid Glass témában nincs újramérve.

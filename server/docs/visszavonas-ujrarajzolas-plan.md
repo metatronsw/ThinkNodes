@@ -1,6 +1,25 @@
 # Elengedés és visszavonás teljes újrarajzolás nélkül (terv, 2026-12-07)
 
-Állapot: félretéve (a felhasználó döntése, 2026-12-07). Kód nem változott.
+Állapot: kész (2026-12-07). Megvalósítva másképp, mint az alábbi lépések: a valódi okokat a mérés mutatta meg.
+
+## Ami készült (2026-12-07)
+
+1. **A lap nem cserélődik** (`editor.js adoptBoard` → `editor-history.js mergeWorksheet`): a mentés válasza, a távoli
+   frissítés és a visszavonás a meglévő lap-, doboz- és vonalobjektumokba írja az új állapotot, csak a változott
+   mezőket (`patchEntity`); a dobozok és vonalak listája csak új, törölt elem vagy sorrendváltozás esetén cserélődik.
+   Az ok: a `board.value = …` csere minden rajzolót újrafuttatott, amely a lap bármely mezőjét olvassa (háttér, téma),
+   a változott doboz új objektuma pedig a dobozlista cseréjével minden konténerben ülő dobozt (`boardNode`).
+2. **A vonal nem figyeli a dobozlistát:** a `dataLink` a rajzolás közben a nem reaktív `nodeLookup()`-ot használja a
+   `nodeMap.value` helyett (ez minden dobozváltozáskor mind az 1435 vonalat újrarajzolta).
+3. **`copy()` a nyers objektumról** (`toRaw`): a reaktív burkon át a lap JSON-másolata kb. kétszer annyi idő volt.
+4. A `keepUnchanged` megszűnt; a `watch(board)` a dobozok és vonalak listáját figyeli.
+
+Eredmény (p1000, újrarajzolt elemek / művelet): elengedés 1142 doboz + 1455 vonal → 1 + 1 (a mentés után), visszavonás
+2322 + 2870 → 2–3 + 1. Mérések: PERF.md „Elengedés és visszavonás – 2026-12-07”. Egységteszt: `Tests/Editor/history.mjs`
+(valódi Vue-reaktivitással). A `historyBase` olcsóbbá tétele és a `replayChanges` másolásai nem kellettek (a
+visszavonás 100 ms alatt van).
+
+## Eredeti terv (2026-12-07 reggel)
 
 ## A hiba
 

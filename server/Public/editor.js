@@ -14,7 +14,7 @@ import {sharedLaser} from "./laser.js?v=6";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=7";
-import {worksheetChanges, replayChanges, sameValue} from "./editor-history.js?v=3";
+import {worksheetChanges, replayChanges, mergeWorksheet} from "./editor-history.js?v=4";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=5";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
@@ -130,20 +130,6 @@ function steadyLift(element) {
 }
 const {cloneVNode, mergeProps, createApp, computed, getCurrentInstance, h, markRaw, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, shallowRef, toRaw, watch, watchEffect} = window.Vue;
 
-// Az új munkalapállapotban a tartalmilag változatlan dobozok és vonalak a korábbi objektumot kapják vissza.
-// Az elrendezés- és vonalgeometria-gyorsítótárak objektumazonosság szerint működnek; enélkül minden mentés
-// és távoli frissítés után a teljes vászon újra tördelődne és újrarajzolódna.
-function keepUnchanged(previous, next) {
-  if (!previous) return next;
-  for (const group of ["nodes", "edges"]) {
-    const old = new Map((previous[group] ?? []).map(item => [item.id, item]));
-    next[group] = next[group].map(item => {
-      const before = old.get(item.id);
-      return before && sameValue(toRaw(before), item) ? before : item;
-    });
-  }
-  return next;
-}
 const endpoint = "/api/worksheet/" + path;
 
 const escapeHTML = text => String(text).replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"})[ch]);
@@ -1768,7 +1754,9 @@ createApp({
       return geometry;
     }
 
-    const dataLink = edge => isDataLink(edge, id => nodeMap.value.get(id));
+    // Rajzolás közben a nem reaktív tükörből (nodeLookup): a `nodeMap.value` olvasása minden vonalat a dobozlista minden
+    // változására feliratott (egy doboz mozgatása után mind az 1435 vonal újrarajzolódott, 2026-12-07).
+    const dataLink = edge => { const lookup = nodeLookup(); return isDataLink(edge, id => lookup.get(id)); };
     function cachedWireDrawing(edge, geometry) {
       const plug = dataLink(edge);
       const inputs = [edge.appearance, resolveWireColor(edge), edge.width, edge.size, edge.type, graphics.value.lineScale, edge.startArrow, edge.endArrow, plug];
@@ -1996,7 +1984,17 @@ createApp({
     // A Log munkalap-hivatkozása (@/lap@x,y,nagyítás): a nézet közepe ez a vászonpont lesz.
     let initialPoint = ["x", "y"].every(key => Number.isFinite(Number(params.get(key))) && params.get(key) !== null)
       ? {x: Number(params.get("x")), y: Number(params.get("y")), k: Number(params.get("k")) || null} : null;
-    const copy = value => JSON.parse(JSON.stringify(value));
+    // A nyers objektumról (toRaw): a reaktív burkon át minden mező olvasása a Vue követésén ment át (p1000-en a
+    // visszavonás egy másolata kb. 20 ms volt, ennek nagy része a burok `get`-je, 2026-12-07).
+    const copy = value => JSON.parse(JSON.stringify(toRaw(value)));
+    // Új lapállapot átvétele (mentés válasza, távoli frissítés, visszavonás) a lap, a dobozok és a vonalak objektumának
+    // cseréje nélkül (editor-history.js mergeWorksheet). Korábban a lap cseréje minden rajzolót újrafuttatott, amely a
+    // lap bármely mezőjét olvassa (háttér, téma), a megváltozott doboz új objektuma pedig a dobozlista cseréjével minden
+    // konténerben ülő dobozt: elengedés és visszavonás után mind az 1000 doboz újrarajzolódott (2026-12-07).
+    function adoptBoard(next) {
+      if (board.value) mergeWorksheet(board.value, next, toRaw);
+      else board.value = next;
+    }
     // Foglalt doboz: más fogja. A tétlen foglalás (1 perce fogja, és azóta nem csinált semmit) nem akadály: kijelöléskor
     // átvehető (Collaboration.swift select).
     const occupied = id => peers.value.find(p => !p.mine && !p.viewing && !p.idle && p.node === id);
@@ -2015,7 +2013,7 @@ createApp({
       // A más által mentett forrásváltozat nem indít itt szinkront: azt a változtató kliense végzi (structureTexts). Itt,
       // a lap cseréjével egy lépésben, mert a figyelő a következő mikrofeladatban már lefut.
       const structureBefore = structureTexts();
-      board.value = keepUnchanged(board.value, rebaseWorksheet(baseline, copy(board.value), latest));
+      adoptBoard(rebaseWorksheet(baseline, copy(board.value), latest));
       for (const key of structureTexts()) if (!structureBefore.has(key)) remoteStructureTexts.add(key);
       baseline = copy(latest);
       if ((gesture.value?.nodeID && !nodeMap.value.has(gesture.value.nodeID)) ||
@@ -2572,7 +2570,7 @@ createApp({
         problem.value = "A művelet ütközik a munkalap jelenlegi állapotával vagy egy másik szerkesztő foglalásával.";
         return;
       }
-      board.value = next;
+      adoptBoard(next);
       historyBase = copy(next);
       destination.value = [...destination.value, entry];
       source.value = source.value.slice(0, -1);
@@ -3696,7 +3694,7 @@ createApp({
         const after = copy(board.value);
         try { await commit(); recordChanges(); }
         catch (error) {
-          board.value = keepUnchanged(board.value, rebaseWorksheet(after, copy(board.value), before));
+          adoptBoard(rebaseWorksheet(after, copy(board.value), before));
           if (!worksheetChanges(baseline, copy(board.value)).length) savedGeneration.value = generation.value;
           throw error;
         }
@@ -4781,7 +4779,8 @@ createApp({
       selectMembers(group);
     }
 
-    watch(board, () => {
+    // A lap helyben frissül (adoptBoard): a dobozok és vonalak listájának cseréjére kell figyelni.
+    watch(() => [board.value?.nodes, board.value?.edges], () => {
       const group = batch.value;
       if (!group) return;
       for (const id of group.nodes) if (!nodeMap.value.has(id)) group.nodes.delete(id);
@@ -5247,7 +5246,7 @@ createApp({
           }
           const saved = decodeWorksheet(await (await checked(result)).json());
           historyBase = rebaseWorksheet(submitted, historyBase, saved);
-          board.value = keepUnchanged(board.value, rebaseWorksheet(submitted, copy(board.value), saved));
+          adoptBoard(rebaseWorksheet(submitted, copy(board.value), saved));
           baseline = copy(saved);
           savedGeneration.value = version;
           problem.value = "";
