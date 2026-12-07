@@ -230,7 +230,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
     addEventListener("pointerup", up);
   };
 
-  const cellInput = () => h("input", {class: "tn-cell-input", value: draft, spellcheck: false, "aria-label": "Cella " + edit.activeName,
+  const cellInput = () => lineField(h, {class: "tn-cell-input", value: draft, spellcheck: false, "aria-label": "Cella " + edit.activeName,
     onVnodeMounted: ({el}) => { el.focus({preventScroll: true}); el.setSelectionRange?.(el.value.length, el.value.length); },
     onInput: e => edit.setDraft(e.target.value), onPointerdown: e => e.stopPropagation()});
 
@@ -314,13 +314,13 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
   }, [
     // Billentyűzet-nyelő: a fókusz itt van, amíg nincs cellaszerkesztés. A gépelést (IME, érintőbillentyűzet,
     // szövegbeszúrás is) elkapja, és cellaszerkesztést indít vele.
-    h("input", {class: "tn-sink", "aria-label": "Táblázat, aktív cella: " + edit.activeName, autocomplete: "off", spellcheck: false,
+    lineField(h, {class: "tn-sink", "aria-label": "Táblázat, aktív cella: " + edit.activeName, autocomplete: "off", spellcheck: false,
       onInput: e => { const text = e.target.value; e.target.value = ""; if (text && edit.draft == null) edit.startDraft(text); },
       onPointerdown: stop}),
     h("div", {class: "tn-formula-bar"}, [
       h("span", {class: "tn-name"}, edit.activeName),
       edit.plain ? null : h("span", {class: "tn-fx"}, "fx"),
-      h("input", {class: "tn-formula", spellcheck: false, "aria-label": edit.plain ? "Cella tartalma" : "Képletsor", value: draft ?? edit.rawText(edit.activeName),
+      lineField(h, {class: "tn-formula", spellcheck: false, "aria-label": edit.plain ? "Cella tartalma" : "Képletsor", value: draft ?? edit.rawText(edit.activeName),
         onFocus: () => { if (edit.draft == null) edit.startDraft(); },
         onInput: e => edit.setDraft(e.target.value), onPointerdown: stop}),
     ]),
@@ -361,6 +361,20 @@ function syncHeads(scroller) {
   const cols = grid?.querySelector(".tn-colstrip"), rows = grid?.querySelector(".tn-rowstrip");
   if (cols && cols.scrollLeft !== scroller.scrollLeft) cols.scrollLeft = scroller.scrollLeft;
   if (rows && rows.scrollTop !== scroller.scrollTop) rows.scrollTop = scroller.scrollTop;
+}
+
+// Egysoros mező textarea-ként (sortörés nélkül; Enter nem tör sort, beillesztett sortörésből szóköz lesz): Safariban a
+// vásznon álló szerkeszthető <input> fókuszálása (p1000: ~50 ms) és minden leütése (~70 ms) a lap méretével nő (az
+// automatikus kitöltés bejárja a környezetét), a textarea-é ~1–5 ms (2026-12-07, PERF.md). A billentyűket a szerkesztő
+// gyökere kezeli tovább (az Enter itt csak az alapértelmezett sortörést veszti el).
+function lineField(h, props) {
+  return h("textarea", {...props, rows: 1, wrap: "off", class: [props.class, "tn-line"],
+    onKeydown: e => { if (e.key === "Enter" && !e.isComposing) e.preventDefault(); },
+    onInput: e => {
+      const el = e.target;
+      if (/[\r\n]/.test(el.value)) { const at = el.selectionStart; el.value = el.value.replace(/\r?\n|\r/g, " "); el.setSelectionRange(at, at); }
+      props.onInput?.(e);
+    }});
 }
 
 // A fókusz a rejtett billentyűzet-nyelőre kerül (ha éppen nincs cellaszerkesztés).

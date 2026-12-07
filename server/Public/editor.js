@@ -7067,6 +7067,7 @@ createApp({
       const key = editKey.value, inline = !objectPanelOpen.value || forcedInline.value === item.id;
       if (!inline && key === "text") return null;
       if (key === "text" && hasComment(item)) return null;
+      const single = !(key === "text" && !isJunction(item));
       const background = automaticGridColor(paint(item.fill, 2));
       const light = parseInt(background.slice(1,3),16)*.299 + parseInt(background.slice(3,5),16)*.587 + parseInt(background.slice(5),16)*.114 > 150;
       // Csomópont felirata: a mező háttér nélkül, a felirat betűjével és színével, a helyén (balra, a kör mellett).
@@ -7075,8 +7076,19 @@ createApp({
         : {background, color: light ? "#101010" : "white"};
       return htmlFrame({class: "inline-edit", x, y, width, height, "pointer-events": inline ? "all" : "none",
         onPointerdown: e => e.stopPropagation(), onClick: e => e.stopPropagation(), onDblclick: e => e.stopPropagation()}, [
-        h(key === "text" && !isJunction(item) ? "textarea" : "input", {value: inline ? inlineDraft.value : item[key] || "", onInput: e => { if (inline) inlineDraft.value = e.target.value; }, readonly: !inline, tabindex: inline ? 0 : -1,
-          maxlength: key === "text" && !isJunction(item) ? 100000 : 120, style,
+        // Egysoros mező is textarea (sortörés nélkül): Safariban a vásznon álló szerkeszthető <input> fókuszálása a lap
+        // méretével nő (p1000: ~50 ms, a textarea-é ~1 ms; az automatikus kitöltés bejárja a környezetét, 2026-12-07).
+        h("textarea", {value: inline ? inlineDraft.value : item[key] || "", readonly: !inline, tabindex: inline ? 0 : -1,
+          ...(single ? {rows: 1, wrap: "off", class: "single-line"} : {}),
+          onInput: e => {
+            if (single && /[\r\n]/.test(e.target.value)) {
+              const at = e.target.selectionStart;
+              e.target.value = e.target.value.replace(/\r?\n|\r/g, " ");
+              e.target.setSelectionRange?.(at, at);
+            }
+            if (inline) inlineDraft.value = e.target.value;
+          },
+          maxlength: single ? 120 : 100000, style,
           onChange: e => {
             if (!inline) return;
             const target = key === "label" ? edgeMap.value.get(item.id) : nodeMap.value.get(item.id);
@@ -7093,7 +7105,7 @@ createApp({
           },
           onKeydown: e => {
             e.stopPropagation();
-            if (e.key === "Enter" && !e.isComposing && !e.shiftKey) { e.preventDefault(); e.target.blur(); return; }
+            if (e.key === "Enter" && !e.isComposing && (!e.shiftKey || single)) { e.preventDefault(); e.target.blur(); return; }
             // Változatlan mezőben a Ctrl/Cmd+Z (Shift-tel: újra) a lapé: új vonal után a felirat mezője kap fókuszt, és a
             // visszavonás eddig a mezőben maradt, a vonal megmaradt (2026-12-07).
             if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z" && e.target.value === (item[key] || "")) {

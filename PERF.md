@@ -1176,3 +1176,32 @@ Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Chrome és Safari.
   kóddal. A többi húzás (doboz, csoport, vonalvég, új vonal), az Alt / Ctrl és a húzás indulása (64 ms) változatlan;
   egységtesztek, `chrome-undo-peer`, `chrome-undo-delete` rendben.
 
+
+## Safari: szerkeszthető mezők a vásznon – 2026-12-07 este
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Safari WebDriver (próbák: a világ elemei közé tett mező).
+
+A Safari az új vonal elengedésekor mért ~130 ms-os stílus- és elrendezés-számolása nem a DOM-változásé volt, hanem a
+mező fajtájáé. A vásznon (a `.world` alatt) álló szerkeszthető `<input>` fókuszálása p1000-en ~50 ms (kirajzolással
+~180 ms), és szinte minden leütése ~70 ms; a lapon kívül 22 ms. A `textarea` és a `contenteditable` fókusza ~1–2 ms, a
+leütés ~5 ms. Valószínű ok a Safari automatikus kitöltése, amely a mező környezetét bejárja. Nem segít: `autocomplete=off`
+(mezőn, `form`-on), `type=search`, `autocorrect` / `spellcheck` ki, `form`-ba tétel. Az írásvédetten fókuszált, utána
+szerkeszthetővé tett `<input>` fókusza 4 ms, de a leütései ugyanúgy ~70 ms-osak, ezért ez nem megoldás.
+
+Javítás: a vásznon álló egysoros mezők `textarea`-k (`rows=1`, `wrap=off`, sortörés nélkül; Enter nem tör sort, beillesztett
+sortörésből szóköz): a vonal felirat-mezője (`editOverlay`) és a táblázat három mezője – a billentyűzet-nyelő, a cella
+szerkesztőmezője és a képletsor (`table-view.js` `lineField`). A méret és a viselkedés változatlan (Chrome és Safari:
+azonos befoglaló dobozok; gépelés, Enter, Alt+Enter, Escape, képletsor egyező).
+
+| p1000, Safari | előtte | most |
+|---|---|---|
+| Új vonal elengedése (`safari-wire`, medián) | ~240 ms | **~117 ms** |
+| – a felirat-mező fókusza | 123–134 ms | 0–1 ms |
+| Táblázat: első betű a cellán (a mező megjelenik) | 79 ms | **29–31 ms** |
+| Táblázat: további betűk | 30 ms | 19 ms |
+| Táblázat: Escape (vissza a nyelőre) | 75–76 ms | 31–32 ms |
+| Táblázat: cellára kattintás | 26 ms | 27 ms |
+
+- A táblázatos próba (8 cella: kattintás, „abc”, Escape; a lapon nem változik semmi) a WebDriver kettős kattintása
+  helyett kijelölés után mesterséges `dblclick`-kel lép a szerkesztőbe (BUGS.md).
+- A panelek (tulajdonságok, keresés) mezői a vásznon kívül állnak: maradtak `<input>`-ok.
