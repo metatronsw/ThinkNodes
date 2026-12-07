@@ -99,7 +99,16 @@ const webBudget = Number(perfOptions.webBudget) > 0 ? Number(perfOptions.webBudg
 // animáció hordozza, amelynek a kulcskockáit cseréljük (nyugalomban nem fut, nem kerül semmibe). Más motorban (Safari) a
 // stílus közvetlen írása olcsó, ott az marad. Kapcsoló: tnPerf.steady = false (mindenhol stílus).
 const steadyAnimations = new WeakMap();
-const steadyEngine = perfOptions.steady !== false && typeof navigator !== "undefined" && /\bChrome\//.test(navigator.userAgent ?? "");
+const chromeEngine = typeof navigator !== "undefined" && /\bChrome\//.test(navigator.userAgent ?? "");
+const steadyEngine = perfOptions.steady !== false && chromeEngine;
+// A húzott elem saját rétege (will-change) és a mozgó vonalak rétegének állandósága motoronként. Chrome: a húzott elem
+// saját rétegen mozog (nincs újrafestés), a mozgó vonalak rétege csak a mozdulat alatt létezik. Safari: egy réteg
+// keletkezése és megszűnése a lap közepén (a húzott doboz will-change-e), és a teljes lap méretű, sarokpontos mozgó
+// vonalréteg be- és kikerülése is a teljes lapot festeti újra (p1000, teljes nézet: ~85–220 ms; PERF.md „Safari: a
+// doboz elengedése”). Ott a húzott elem a festésben mozog (csak a régi és az új helye festődik újra), a mozgó vonalak
+// rétege pedig állandóan megvan. Kapcsolók: tnPerf.liftLayer (true / false), tnPerf.movingLayer ("always" / "gesture").
+const liftLayer = typeof perfOptions.liftLayer === "boolean" ? perfOptions.liftLayer : chromeEngine;
+const movingLayerAlways = perfOptions.movingLayer ? perfOptions.movingLayer === "always" : !chromeEngine;
 function steadyTransform(element, value) {
   if (!steadyEngine || typeof element.animate !== "function") { element.style.transform = value; return; }
   const frames = [{transform: value}, {transform: value}];
@@ -124,7 +133,7 @@ function steadyRelease(element) {
 // `data-lifted`: a húzott doboz a többi (nem kiemelt) doboz fölé kerül `z-index`-szel (app.css) – a DOM átrendezése
 // nélkül (lásd orderedNodes).
 function steadyLift(element) {
-  element.style.willChange = "transform";
+  if (liftLayer) element.style.willChange = "transform";
   element.setAttribute("data-moving", "");
   element.setAttribute("data-lifted", "");
 }
@@ -10224,7 +10233,7 @@ createApp({
         tally("movingWires");
         const moving = [];
         for (const layer of wireLayers.value) for (const edge of layer) if (edgeMotionOf(edge.id).moving) moving.push(edge);
-        if (!moving.length && perfOptions.movingLayer !== "always") return null;
+        if (!moving.length && !movingLayerAlways) return null;
         const [left, top, width, height] = layerBox.value.split(" ").map(Number);
         const pins = h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"});
         return worldSvg("wires/moving", "wire-layer moving", [pins, ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);

@@ -159,6 +159,8 @@ lenyomástól a következő kirajzolt képkockáig.
 | `coalesce` | `true` | `false`: minden egérmozdulat külön feldolgozva (régi). |
 | `pause` | `true` | `false`: az animációk mozgás közben is futnak (régi). |
 | `lift` | `true` | A húzott dobozok (egy doboz, csoport, konténer a tartalmával) a saját elemükön kapnak eltolást, amelyet a grafikus kártya mozgat; a modellbe a mozdulat végén kerülnek. `false`: minden képkockán a modellben mozognak, és újrarajzolódnak. |
+| `liftLayer` | Chrome: `true`, más: `false` | A húzott elem saját rétegen mozog (`will-change`). Safariban a réteg keletkezése és megszűnése a teljes lapot újrafesti (PERF.md „Safari: a doboz elengedése”). |
+| `movingLayer` | Chrome: `"gesture"`, más: `"always"` | A mozgó vonalak rétege csak a mozdulat alatt létezik (`"gesture"`) vagy állandóan (`"always"`; Safariban a be- és kikerülése a teljes lapot újrafestette). |
 | `overlay` | `"canvas"` | A többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a lézer canvasa, `laser.js addPainter`). `"svg"`: a vászon-SVG-ben (régi; minden mozdulatuk a vászon festését váltja ki). |
 | `renderer` | – | Megszűnt (2026-12-01): egyetlen rajzoló van (világkonténer, dobozonként külön SVG-elem, vonalrétegek; lásd „Az új („dom”) rajzoló”). A régi, egy vászon-SVG-s rajzoló kódja és a kapcsolói (`overscan`, `rest`, `layer`, `sharp`, a `grid` `"separate"` / `"canvas"` módja, a húzási réteg) törölve; a lenti régebbi mérések „régi” oszlopai erre vonatkoznak. |
 | `optimistic` | `true` | `false`: a doboz húzása és a kijelölés megjelenése megvárja a szerver foglalását (régi; méréshez). |
@@ -1205,3 +1207,39 @@ azonos befoglaló dobozok; gépelés, Enter, Alt+Enter, Escape, képletsor egyez
 - A táblázatos próba (8 cella: kattintás, „abc”, Escape; a lapon nem változik semmi) a WebDriver kettős kattintása
   helyett kijelölés után mesterséges `dblclick`-kel lép a szerkesztőbe (BUGS.md).
 - A panelek (tulajdonságok, keresés) mezői a vásznon kívül állnak: maradtak `<input>`-ok.
+
+## Safari: a doboz elengedése és a húzás indulása – 2026-12-07 éjjel
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Safari WebDriver. Mérés a lapon belül: a felengedés kezelői, a
+mikrofeladatok, a kényszerített elrendezés, majd a következő képkockák (rAF → setTimeout); a húzás indulásánál az első
+mozdulattól. Az „animációk ki” jelzővel (`data-still`), hogy a futó pöttyök ne zavarjanak (lásd lent).
+
+**Ok.** A felengedés után ~105 ms-ig nem fut JS. A világ elrejtésével (`visibility: hidden`) ez 3 ms, tehát festés: a
+teljes lap újrafestődik. Kiváltói (külön próbákkal, egyenként ~85–220 ms):
+1. a húzott doboz saját rétegének (`will-change: transform`, `steadyLift`) keletkezése és megszűnése a lap közepén;
+2. a mozgó vonalak teljes lap méretű, sarokpontos rétegének (`MovingWires`) be- és kikerülése.
+
+Bármelyik egyedül is teljes újrafestést vált ki: csak az egyiket kiiktatva az elengedés 90–105 ms marad. Ha a réteg az
+elengedés után megmarad, a képkocka 12 ms. A Chrome-ban mindkettő kell (újrarétegezés nélküli mozgás, PERF.md 10. szabály).
+
+**Javítás (csak a Chrome-on kívül):** a húzott elem a festésben mozog, nem kap saját réteget (`tnPerf.liftLayer`), a
+mozgó vonalak rétege pedig állandóan megvan (`tnPerf.movingLayer`). A Chrome alapértékei változatlanok.
+
+| p1000, Safari | előtte | most |
+|---|---|---|
+| Szabad doboz: a húzás indulása, teljes nézet (első mozdulattól a képkockákig) | 268 ms | **77 ms** |
+| – elengedés, teljes nézet | 166 ms | **68 ms** |
+| Konténertag: a húzás indulása / elengedés, teljes nézet | 147 / 128 ms | **67 / 54 ms** |
+| Doboz, közeli nézet (140 px-es doboz): indulás / elengedés | 107 / 94 ms | **71 / 75 ms** |
+| Csomópont, közeli nézet: elengedés | 84 ms | 63 ms |
+| `safari-undo.py` (animációkkal): elengedés / visszavonás | 181 / 72 ms | 150 / 76 ms |
+| `perf.py move` (közeli nézet): doboz / csomópont / konténer / csoport, fps | 53 / 55 / 53 / 60 | 55 / **45** / **47** / 60 |
+
+- Az ár: közeli nézetben a csomópont és a konténer folyamatos húzása ~8–10 fps-sel lassabb (a mozgó elem minden
+  képkockában újrafestődik). A mozgó vonalak rétegének állandó saját rétege ezen nem segít (44 fps). BUGS.md.
+- A felső, lap méretű rétegek (fogantyúk, fedőréteg) állandó saját rétege nem segített (105 ms).
+- Nem segített a `lift: false` sem (a modellben mozgatás): az elengedés 90 ms, a konténer húzásának JS-e 66 → 1077 ms.
+- **Animált vonalak teljes nézetben:** a 38 futó pötty (`tn-dot`) miatt Safariban üresjáratban is minden képkocka ~67 ms
+  (15 fps); „Animációk ki” állásban 17 ms. Minden művelet után ennyi még rárakódik. BUGS.md.
+- Helyesség: Safari `safari-undo.py` (húzás, visszavonás, újra, törlés és visszavonása) és `safari-wire` rendben; Chrome
+  `chrome-dragdelay` 68 ms, `chrome-drag` változatlan; egységtesztek rendben.
