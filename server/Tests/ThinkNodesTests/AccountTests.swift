@@ -225,13 +225,14 @@ import VaporTesting
         // Anna szerkesztőként van a két projektben: a „Szerkesztőként” csoportban két blokk, a főlap kártyájával.
         #expect(page.components(separatedBy: "class=\"account-project\"").count == 3)
         #expect(page.contains("account-project-card\" href=\"/alfa/?map\""))
-        // A neki szóló elöl; a kártya a projekt Logjában nyitja meg a bejegyzést, onnan vissza a Fiókom oldalra.
+        // A neki szóló elöl; a kártya a projekt Logjában nyitja meg a bejegyzést, onnan vissza a projekt oldaltérképére.
         let first = try #require(page.range(of: "Neked szól")), general = try #require(page.range(of: "Általános"))
         #expect(first.lowerBound < general.lowerBound)
         #expect(page.contains("href=\"/alfa/?log&amp;from=%2Faccount#"))
         #expect(page.contains("data-log-total"))
         let log = try await get(browser, "/alfa/?log&from=%2Faccount", headers: ["Cookie": reader.cookie]).body.string
-        #expect(log.contains("data-back=\"/account\""))
+        // A Log Vissza gombja a Fiókom oldalról nyitva is a projekt oldaltérképére visz.
+        #expect(log.contains("data-back=\"/alfa/?map\""))
         // A csevegés olvasása (chat.js `markRead`) után az említés eltűnik.
         let history = try await get(browser, "/api/chat/alfa", headers: ["Cookie": reader.cookie]).body.string
         let tail = try #require(history.components(separatedBy: "\"time\":\"").last)

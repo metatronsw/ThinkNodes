@@ -77,7 +77,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon.svg" type="image/svg+xml">
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-          <link rel="stylesheet" href="/app.css?v=200">
+          <link rel="stylesheet" href="/app.css?v=201">
           <script defer src="/site-mode.js"></script>
           \(assets)
         </head>

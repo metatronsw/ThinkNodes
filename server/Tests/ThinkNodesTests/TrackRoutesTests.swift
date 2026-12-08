@@ -39,10 +39,13 @@ import ThinkTrack
         let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "Content-Type": "application/json"]
 
         // Oldal és a fejléc Log-gombja élő számlálóval.
+        // A Vissza gomb mindig a projekt oldaltérképére visz (lapról nyitva is); egy mappa oldaltérképe megmarad.
         let page = try await get(browser, "/main/?log&from=/main/lap/", headers: headers)
-        #expect(page.status == .ok && page.body.string.contains("id=\"track\"") && page.body.string.contains("data-back=\"/main/lap/\""))
+        #expect(page.status == .ok && page.body.string.contains("id=\"track\"") && page.body.string.contains("data-back=\"/main/?map\""))
         // A Vissza gomb a közös fejlécben (Pages.swift siteHeader `back`).
-        #expect(page.body.string.contains(#"class="button header-button nav-back" href="/main/lap/""#))
+        #expect(page.body.string.contains(#"class="button header-button nav-back" href="/main/?map""#))
+        let fromMap = try await get(browser, "/main/?log&from=%2Fmain%2Flap%2F%3Fmap", headers: headers).body.string
+        #expect(fromMap.contains("data-back=\"/main/lap/?map\""))
         // A munkalap-útvonal nem sérül: a projekt allapja a szerkesztőben nyílik.
         let editor = try await get(browser, "/main/lap/", headers: headers)
         #expect(editor.body.string.contains("id=\"track\"") == false)

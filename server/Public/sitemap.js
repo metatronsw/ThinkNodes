@@ -1,7 +1,7 @@
 // A mappa oldaltérképe (Server.swift sitemapPage). Az oldal szkript nélkül is teljes: itt csak a
 // fokozatos javítás van – az oldal részei változáskor teljes újratöltés nélkül cserélődnek, és a kártyák helyi menüje
 // (cards.js). A lapok csak bélyegképként látszanak; a kártya a szerkesztőt nyitja (a nagy megtekintő vászon megszűnt).
-import {fetchPage, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
+import {fetchPage, keepImages, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
 import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js?v=4";
 import "./peer-popup.js?v=3";
@@ -259,6 +259,8 @@ async function openFolder(address, push) {
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     const next = page.querySelector("#sitemap");
     if (!response.ok || response.redirected || !next) { location.assign(address); return; }
+    // A két mappában közös képek (pl. a főlap kártyája) a helyükön maradnak, nem villannak.
+    keepImages(main, next);
     main.replaceWith(next);
     main = next;
     revealScripted();

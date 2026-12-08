@@ -529,12 +529,16 @@ final class TrackLive: @unchecked Sendable {
     static func returnAddress(_ from: String?, project: String) -> String {
         let encoded = project.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? project
         let fallback = "/" + encoded + "/?map"
-        // A projekt egy oldala (mappa, lap, oldaltérkép; a query megmarad: `?map&page=…`), más cím nem.
+        // A Log és a Chat Vissza gombja mindig a projekt oldaltérképére visz (akkor is, ha a Fiókom oldalról vagy egy lapról
+        // nyílt): a projekt egy mappájának oldaltérképe (a query megmarad: `?map&page=…`) megtartva, minden más cím helyett
+        // a projekt gyökerének oldaltérképe.
         guard let from, !from.contains("//"), !from.contains(":"), !from.contains("\\"), !from.contains("#"),
               !from.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || $0 == " " }) else { return fallback }
         let owned = [project, encoded].contains { name in from.hasPrefix("/" + name + "/") }
-        // A Fiókom oldal (olvasatlan üzenetek) is visszavárja a Logból.
-        return owned || from == "/account" ? from : fallback
+        let sitemap = from.split(separator: "?", maxSplits: 1).dropFirst().first.map { query in
+            query.split(separator: "&").contains { $0 == "map" || $0.hasPrefix("map=") }
+        } ?? false
+        return owned && sitemap ? from : fallback
     }
 
     /// A WebSocket csak azonos eredetű lapról csatlakozhat: ha van `Origin`, a gépneve és a portja egyezzen a `Host`-tal.

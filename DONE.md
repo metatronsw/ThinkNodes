@@ -1,3 +1,9 @@
+- 2026-12-08 · Oldaltérkép: a Files gomb a Feltöltés mellé került (balra); a fájllisták a vászon alatt és a fa minden mappájában becsukható „Files (n)” blokkban, alapból csukva; a Weboldalak alapból csukva, a Mappák nyitva (a nyitott / csukott állapot élő frissítés után is megmarad).
+- 2026-12-08 · Oldaltérkép: a „⋯” menü felugró ablaka nem kerül a fa mélyebb szintjén lévő másik „⋯” gomb alá; a Szerkesztők gomb a bal gombsorral egy vonalban, ugyanakkora.
+- 2026-12-08 · A lábléc (ThinkNodes verzió) minden lapon az ablak aljára igazodik rövid tartalomnál is; a csevegés páros sorszámú üzenetkártyái kissé sötétebbek.
+- 2026-12-08 · Admin: az egymás melletti panelek (pl. Hozzáférés és Projektmappa) egyforma magasak; a Felhasználók táblázatszerű lett (soronként egy felhasználó, oszlopfejléc, ikonos Törlés, keskeny panelen kétszintes sor), az Új felhasználó egy sorban.
+- 2026-12-08 · A Log és a Chat oldal Vissza gombja mindig a projekt oldaltérképére visz (a Fiókom oldalról vagy lapról nyitva is).
+- 2026-12-08 · Oldaltérkép élő frissítése: a kicserélt részekben a meglévő bélyegképek megmaradnak (nem villan egyszerre az összes, és nem kérdez újra a szervertől); változott képnél a régi látszik az új betöltéséig.
 - 2026-12-08 · Struktúra-konténer: belső doboz átméretezése csak a saját tartalmát rendezi újra (a többi doboz helyben marad); a séma `$defs` elemei a rájuk hivatkozó tulajdonság / definíció alá (álló elrendezésben mellé) kerülnek.
 - 2026-12-08 · JSON Schema elrendezése a konténer aránya szerint: álló konténerben a tulajdonságok egymás alatt, a `$defs` jobbra; fekvőre húzottban a tulajdonságok egymás mellett, a `$defs` alattuk.
 - 2026-12-08 · Fedora build Swift 6.3-mal: a `releasedRestored` párhuzamos lezárás-hibája javítva, a fordítás figyelmeztetései (felesleges `nonisolated(unsafe)`, a native build-system elavultsági zaja) kitakarítva.

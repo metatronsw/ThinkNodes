@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-08 éjjel – Oldaltérkép, Admin, Log és Chat
+
+- **Oldaltérkép gombsora:** a Files gomb balra, a Feltöltés mellett.
+- **Becsukható fájllisták:** a vászon alatt és a fa minden mappájában „Files (n)” blokk, alapból csukva; a Weboldalak alapból csukva, a Mappák nyitva. A nyitott / csukott állapot élő frissítés után is megmarad.
+- **Bélyegképek:** élő frissítéskor nem villannak, a változatlan képek helyben maradnak; változott képnél a régi látszik az új betöltéséig.
+- **Lábléc:** a verziószámos lábléc minden lapon az ablak alján van.
+- **Csevegés:** az üzenetkártyák váltakozó háttérrel.
+- **Admin, Felhasználók:** táblázatszerű lista (soronként egy felhasználó, oszlopfejléc, ikonos Törlés); az egymás melletti panelek egyforma magasak.
+- **Log és Chat:** a Vissza gomb mindig a projekt oldaltérképére visz (a Fiókom oldalról nyitva is).
+
 ## 2026-12-08 este – JSON Schema részben kétirányú szerkesztése
 
 - **Séma-konténer szerkeszthető:** a tulajdonság neve, típusa (`string`, `[integer]`, `string | null`, `$defs`-név = `$ref`), a `?` (elhagyható), az alapérték (`integer = 18`) és a konstans (`= "x"`) visszaíródik a `.json` sémába; új, törölt és áthúzott doboz is (a nem látható kulcsok – leírás, szabályok – vele költöznek), az enum-konténerben az értékek is. Változás nélkül a fájl betűre ugyanaz marad.

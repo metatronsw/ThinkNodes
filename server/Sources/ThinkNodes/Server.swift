@@ -558,7 +558,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let failed = req.query[String.self, at: "err"] == "chat"
             return htmlPage(title: "Chat · \(labels.first ?? project)", body: """
                 \(siteHeader(path: encoded, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: labels, here: "/" + encoded + "/?map", next: root.chatAddress))
-                <script type="module" src="/sitemap.js?v=36"></script>
+                <script type="module" src="/sitemap.js?v=37"></script>
                 <main class="shell sitemap chat-page" id="sitemap" data-csrf="\(token(req))" data-folder="\(encoded)" data-editable="false" data-manage="false" data-member="true" data-view="chat">
                   <div class="page-heading chat-page-heading"><h1>\(uiIcon("comment"))Chat</h1>\
                 <input type="search" class="chat-search" data-chat-search placeholder="Keresés a csevegésben…" aria-label="Keresés a csevegésben" hidden data-needs-script>\
@@ -3565,6 +3565,19 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         let more = list.files.count > 200 ? "<p class=\"muted\">… és még \(list.files.count - 200) fájl (Files).</p>" : ""
         return "<ul class=\"file-grid tree-files\(manage ? " with-actions" : "")\">\(rows.joined())</ul>" + more
     }
+    // A fájlok becsukható blokkban (mint a Weboldalak és a Mappák), alapból csukva; zárójelben a fájlok száma. A vászon
+    // alatt (`root`) szekciócímmel, a fában mappaként. A nyitott / csukott állapot az élő frissítés után is megmarad
+    // (sitemap.js `data-web-key`).
+    func filesToggle(_ list: FolderListing, root: Bool) -> String {
+        let rows = fileList(list)
+        guard !rows.isEmpty else { return "" }
+        let key = escaped("#files:" + list.folder.folderURL), count = list.files.count
+        if root {
+            return "<details class=\"section-toggle tree-files-section\" data-web-key=\"\(key)\"><summary><h2>Files <small class=\"muted\">(\(count))</small></h2></summary>\(rows)</details>"
+        }
+        return "<details class=\"tree-folder tree-files-folder\" data-web-key=\"\(key)\"><summary><span class=\"tree-web-name\">\(uiIcon("file"))<span>Files</span></span> <small class=\"muted\">(\(count))</small></summary>"
+            + "<div class=\"tree-children\">\(rows)</div></details>"
+    }
     // A .web mappa a fában (terv 5.): lenyitva a tartalma – almappák és fájlok, a fájl a .web címén nyílik; kezelési joggal
     // minden elemen „⋯” menü (feltöltés ide / csere, új mappa, átnevezés, lomtárba). A név a weboldalt nyitja új lapon.
     // `data-web-key`: a lenyitott állapot az élő frissítés után is megmarad (sitemap.js).
@@ -3660,12 +3673,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         case "up-part": errors.append("<p class=\"error\" role=\"alert\">Nem minden lap töltődött fel (nem .thnode munkalapfájl, hibás vagy túl nagy fájl).</p>")
         default: break
         }
-        return ("<div class=\"sitemap-actions folder-tools\" data-current-sheet=\"\(folder.folderURL)\">\(tools.joined())</div>", errors.joined())
+        return (tools.joined(), errors.joined())
     }
     func branch(_ node: FolderTree, root: Bool) -> String {
         let list = node.listing, url = list.folder.folderURL
         let sheets = list.sheets.isEmpty ? "" : "<ul class=\"tree-sheets\" data-current-sheet=\"\(url)\">\(list.sheets.map(card).joined())</ul>"
-        let fileRows = fileList(list)
+        let fileRows = filesToggle(list, root: root)
         // A mappa prezentációi: mappaként nyithatók (a tartalmuk), a név a weboldalt nyitja.
         let webs: String = root || list.webs.isEmpty ? "" : "<div class=\"tree-webs\">" + list.webs.map { webBranch(list, $0) }.joined() + "</div>"
         let subfolders = node.children.map { branch($0, root: false) }.joined()
@@ -3707,7 +3720,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         }
         // A mappa sora: a neve, zárójelben a lapok száma (és ha van, a fájloké).
         return """
-            <details class="tree-folder" open data-drop-folder="\(url)"\(uploadZone(list))>
+            <details class="tree-folder" open data-web-key="\(escaped("#folder:" + url))" data-drop-folder="\(url)"\(uploadZone(list))>
               <summary><a href="/\(url)/?map">\(uiIcon("folder"))<span>\(escaped(list.title ?? list.folder.name))</span></a> <small class="muted" title="\(count) lap\(list.files.isEmpty ? "" : ", \(list.files.count) fájl")">(\(count)\(list.files.isEmpty ? "" : " lap, \(list.files.count) fájl"))</small></summary>
               \(folderActions)<div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div>
             </details>
@@ -3720,7 +3733,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // A mappa weboldalai: külön, becsukható szekció a lapok és fájlok alatt (a nyitott / csukott állapot az élő frissítés után
     // is megmarad: sitemap.js `data-web-key`). Weboldal nélkül üres, rejtett szekció (az élő frissítés ide teszi az újat).
     let websSection = listing.webs.isEmpty ? "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs hidden></section>"
-        : "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs><details class=\"section-toggle\" open data-web-key=\"#weboldalak\">"
+        : "<section class=\"sitemap-section sitemap-webs\" data-sitemap-webs><details class=\"section-toggle\" data-web-key=\"#weboldalak\">"
         + "<summary><h2>Weboldalak <small class=\"muted\">(\(listing.webs.count))</small></h2></summary>"
         + "<div class=\"tree-webs\">\(listing.webs.map { webBranch(listing, $0) }.joined())</div></details></section>"
     let subfolders = tree.children.map { branch($0, root: false) }.joined()
@@ -3746,7 +3759,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         logSection = ""
     }
 
-    // A projekt összes letölthető fájlja külön oldalon (`/<projekt>/files`): a Files gomb a Projekt beállítások mellett.
+    // A projekt összes letölthető fájlja külön oldalon (`/<projekt>/files`): a Files gomb a Feltöltés mellett.
     let fileCount = tree.folders.reduce(0) { $0 + $1.files.count }
     let filesPageLink = folder.filesAddress + "&from=" + encodeQuery(mapAddress(folder.folderURL))
     // Lomtár (a projekt oldalán, szerkesztési joggal, ha nem üres; a Projekt beállítások mellett felugró panel): a törölt
@@ -3957,8 +3970,8 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         settingsButton = "<a class=\"button small settings-open\" href=\"\(escaped(opener))\"\(atRoot ? " data-dialog=\"project-settings\"" : "")>\(uiIcon("settings"))Projekt beállítások</a>"
         settingsDialog = dialog
     }
-    // A projekt gombjai egy sorban: Projekt beállítások (szerkesztőnek), Files (a projekt letölthető fájljai, mindenkinek, aki
-    // olvassa), Lomtár (a projekt oldalán, ha nem üres).
+    // Files (a projekt letölthető fájljai, mindenkinek, aki olvassa): balra, a mappa kezelése (Feltöltés) mellett; jobbra a
+    // projekt gombjai: Projekt beállítások (szerkesztőnek), Lomtár (a projekt oldalán, ha nem üres).
     let filesButton = buttonLink(filesPageLink, "Files" + (fileCount > 0 ? " (\(fileCount))" : ""), symbol: "download", classes: "button small files-all")
     // Aki nem szerkesztheti a projektet (csak olvasó tag, vendég), az a Projekt beállítások helyett a projekt állapotát
     // látja: nyilvános / belső, zárolt, jelszóval védett.
@@ -3970,11 +3983,12 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         if access.protectedByPassword { states.append("Jelszóval védett") }
         stateNote = "<span class=\"project-state muted\" data-project-state>\(uiIcon(projectRule.guestReadable == true ? "butterfly" : "folder"))\(escaped(states.joined(separator: " · ")))</span>"
     }
-    // Egy sorban: balra a mappa kezelése (Új munkalap, Új mappa, Feltöltés), jobbra igazítva a projekt gombjai.
+    // Egy sorban: balra a mappa kezelése (Új munkalap, Új mappa, Feltöltés) és a Files, jobbra igazítva a projekt gombjai.
     let tools = folderTools()
     let settingsSection = """
         <section class="sitemap-section sitemap-settings" id="sitemap-settings" data-sitemap-settings>
-          <div class="sitemap-toolbar">\(tools.buttons)<div class="sitemap-actions project-buttons">\(stateNote)\(settingsButton)\(filesButton)\(trashBlock)</div></div>
+          <div class="sitemap-toolbar"><div class="sitemap-actions folder-tools" data-current-sheet="\(folder.folderURL)">\(tools.buttons)\(filesButton)</div>\
+        <div class="sitemap-actions project-buttons">\(stateNote)\(settingsButton)\(trashBlock)</div></div>
           \(tools.errors)
           \(settingsDialog)
         </section>
@@ -3992,7 +4006,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     let parentFolder = folder.parts.count > 1 ? mapAddress(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")) : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=36"></script>
+        <script type="module" src="/sitemap.js?v=37"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
@@ -4522,6 +4536,10 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     func googleField(_ email: String?) -> String {
         !google ? "" : "<label>Google-fiók<input name=\"google\" type=\"email\" autocomplete=\"off\" maxlength=\"254\" value=\"\(escaped(email ?? ""))\" placeholder=\"nincs hozzárendelve\"></label>"
     }
+    // A Felhasználók táblázatának mezői: a címke csak a felolvasónak (az oszlopfejléc mutatja), a mező súgója a neve.
+    func userField(_ area: String, _ label: String, _ control: String) -> String {
+        "<label class=\"user-field user-\(area)\" title=\"\(label)\"><span class=\"visually-hidden\">\(label)</span>\(control)</label>"
+    }
     let fieldsClass = google ? "account-fields with-google" : "account-fields"
     // Hozzáférés-kérés Google-fiókkal: szabály a Hozzáférés panelen, kérelmek külön panelen.
     let access = settings.googleAccess ?? GoogleAccess()
@@ -4675,13 +4693,14 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         let currentColor = settings.color(for: account.name)
         let avatarIcon = avatarSymbol(currentAvatar, color: currentColor)
         let dialogID = "avatar-" + escaped(account.name)
-        // A Törlés helye minden sorban megvan (a saját fióknál letiltott gomb), így a sorok egy rácsba esnek.
+        // A Törlés helye minden sorban megvan (a saját fióknál letiltott gomb), így a sorok egy rácsba esnek. Ikongomb: a sor
+        // végén, a Mentéstől elkülönítve; a felirata a súgóban és a felolvasónak.
         let delete = user.name == account.name
-            ? "<div class=\"account-delete\"><button class=\"button danger\" type=\"button\" disabled title=\"A saját fiókodat nem törölheted\">\(uiIcon("trash"))Törlés</button></div>"
+            ? "<div class=\"account-delete\"><button class=\"button small danger icon-button\" type=\"button\" disabled title=\"A saját fiókodat nem törölheted\" aria-label=\"Törlés (a saját fiókodat nem törölheted)\">\(uiIcon("trash"))</button></div>"
             : """
             <form method="post" action="/admin/users/delete" class="account-delete">
               \(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
-              <button class="button danger" type="submit" aria-label="Törlés · \(escaped(account.name))">\(uiIcon("trash"))Törlés</button>
+              <button class="button small danger icon-button" type="submit" title="Törlés" aria-label="Törlés · \(escaped(account.name))">\(uiIcon("trash"))</button>
             </form>
             """
         return """
@@ -4694,11 +4713,11 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
               </dialog>
               <form method="post" action="/admin/users" class="\(fieldsClass) user-fields">
                 \(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
-                <strong>\(escaped(account.name))\(user.name == account.name ? " <small class=\"muted\">(te)</small>" : "")</strong>
-                <label>Szerepkör\(roles(account.role))</label>
-                <label>Új jelszó<input name="password" type="password" autocomplete="new-password" minlength="10" placeholder="Változatlan"></label>
-                \(googleField(account.google))
-                <button class="button" type="submit">\(uiIcon("save"))Mentés</button>
+                <strong class="user-name">\(escaped(account.name))\(user.name == account.name ? " <small class=\"muted\">(te)</small>" : "")</strong>
+                \(userField("role", "Szerepkör", roles(account.role)))
+                \(userField("pass", "Új jelszó", "<input name=\"password\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" placeholder=\"Új jelszó\">"))
+                \(google ? userField("google", "Google-fiók", "<input name=\"google\" type=\"email\" autocomplete=\"off\" maxlength=\"254\" value=\"\(escaped(account.google ?? ""))\" placeholder=\"Google-fiók\">") : "")
+                <button class="button small user-save" type="submit">\(uiIcon("save"))Mentés</button>
               </form>
               \(delete)
             </div>
@@ -4733,10 +4752,13 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
           \(deletedPanel)
           <section class="panel admin-panel admin-users\(deleted.isEmpty ? " admin-wide" : "")" id="users">
             <h2>Felhasználók <small class="muted">\(users.count)</small></h2>
-            \(accountRows)
+            <div class="user-table\(google ? " with-google" : "")">
+              <div class="user-head" aria-hidden="true"><span class="user-name">Felhasználó</span><span class="user-role">Szerepkör</span><span class="user-pass">Új jelszó</span>\(google ? "<span class=\"user-google\">Google-fiók</span>" : "")</div>
+              \(accountRows)
+            </div>
             <details class="new-account">
               <summary class="button">\(uiIcon("plus"))Új felhasználó</summary>
-              <form method="post" action="/admin/users" class="\(fieldsClass) user-fields">
+              <form method="post" action="/admin/users" class="\(fieldsClass) user-fields new-user-fields">
                 \(csrfInput(csrf))
                 <label>Név<input name="name" pattern="[A-Za-z0-9-]+" maxlength="\(userNameLimit)" title="Ékezet nélküli betű, szám, kötőjel; legfeljebb \(userNameLimit) karakter" required></label>
                 <label>Szerepkör\(roles(.editor))</label>

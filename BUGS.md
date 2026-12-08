@@ -5,6 +5,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Oldaltérkép és Admin javításai (2026-12-08)
+- Böngészőben nincs kipróbálva (csak egységteszt és a HTML ellenőrzése): a Files blokkok, a Szerkesztők gomb igazítása, a lábléc az ablak alján (minden lapon), a „⋯” felugró rétegezése, az Admin Felhasználók táblázata széles és keskeny panelen, a bélyegképek megtartása élő frissítéskor.
+* A bélyegkép (`/api/thumbnail`) `no-cache`: a címe nem tartalmazza a megjelenítési módot (világos / sötét), ezért nem tárolható hosszabban; ha a mód a címbe kerülne, a kártyák első kirajzolása is gyorsabb lehetne (`max-age`).
+
 ### JSON Schema kétirányú szerkesztése (`json` ág, 2026-12-08)
 + Böngészőben nincs kipróbálva (csak egységtesztekkel és véletlen próbával): doboz átnevezése, típus átírása, `?`, új / törölt / áthúzott doboz, enum-érték, a hibajelzés megjelenése és eltűnése az „Újragenerálás” gombon, a feliratos nyilak olvashatósága.
 + Safariban: a számok forrásbeli alakja (`1.0`, `1e3`) a visszaíráskor a `JSON.parse` forrásszöveg-hozzáférésétől függ (mint a sima JSON-konténernél).

@@ -525,7 +525,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .new-account[open] > summary { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 /* Beállítások oldal: széles képernyőn két sáv (a Teendők, a kérelmek és a névátállítás teljes szélességben); a
    Törölt projektek és a Felhasználók egymás mellett. */
-.admin-columns { display: grid; gap: 16px; align-items: start; }
+/* Az egymás melletti panelek egyforma magasak (pl. Hozzáférés és Projektmappa). */
+.admin-columns { display: grid; gap: 16px; align-items: stretch; }
 .admin-columns > .admin-panel { margin-bottom: 0; min-width: 0; }
 .admin-panel h2 small { font-size: .9rem; font-weight: 500; }
 /* Törölt projekt sora: balra a név (legalább 8rem, nem törik betűnként), jobbra az új név mezője és a gombok; ha nem
@@ -540,16 +541,47 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   .admin-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-columns > .admin-wide { grid-column: 1 / -1; }
 }
-/* Felhasználó sora: balra az avatar; felül a név és jobbra a Törlés (a saját fióknál letiltva, de a helyén), alatta a
-   szerepkör, a jelszó (és a Google-fiók) a Mentéssel – a Törlés így nem a Mentés mellett van, és minden sor egy rácsba esik. */
-.account-row.user-row { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
-.user-row > .current-avatar { align-self: start; }
-.account-fields.user-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; }
-.account-fields.user-fields.with-google { grid-template-columns: minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1.3fr) auto; }
-.user-fields > strong { grid-column: 1 / -1; min-height: 34px; display: flex; align-items: center; gap: 6px; }
-.user-fields > label:first-of-type:not(:has(select)) { grid-column: 1 / -1; }
+/* Felhasználók: táblázatszerű lista – soronként egy felhasználó, az oszlopok (avatar, név, szerepkör, új jelszó,
+   [Google-fiók], Mentés, Törlés) a fejléccel egy rácsban (subgrid). A mezők címkéje csak a felolvasónak szól, a látható
+   címke az oszlopfejléc. A Törlés ikongomb a sor végén, a Mentéstől elkülönítve. Keskeny panelen (konténerlekérdezés) a
+   sor kétszintes: felül a név a gombokkal, alatta a mezők; a fejléc ilyenkor eltűnik. */
+.admin-users { container-type: inline-size; }
+.user-table { display: grid; grid-template-columns: 34px minmax(6rem, 1fr) 9.5rem minmax(7rem, 1fr) auto auto; column-gap: 8px; }
+.user-table.with-google { grid-template-columns: 34px minmax(6rem, 1fr) 9.5rem minmax(7rem, 1fr) minmax(9rem, 1.3fr) auto auto; }
+.user-head, .account-row.user-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.user-head { padding: 0 0 6px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .8rem; font-weight: 600; }
+.user-head > .user-name { grid-column: 2; }
+.account-row.user-row { gap: 6px 8px; padding: 6px 0; }
+.account-row.user-row > .user-fields { display: contents; }
+.user-row > .current-avatar { width: 34px; height: 34px; min-height: 34px; padding: 0; }
+.user-row > .current-avatar svg { width: 26px; height: 26px; }
+.user-row .user-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.user-row .user-name small { font-weight: 500; }
+.user-row :is(input, select) { min-height: 34px; padding: 5px 8px; font-size: .88rem; }
+.user-row .user-save { justify-self: start; }
 .account-delete { margin: 0; }
 .account-delete .button:disabled { opacity: .4; }
+@container (max-width: 44rem) {
+  .user-table, .user-table.with-google { display: block; }
+  .user-head { display: none; }
+  .account-row.user-row { grid-template-columns: 34px minmax(0, 9.5rem) minmax(0, 1fr) minmax(0, 1fr) auto auto;
+    grid-template-areas: "avatar name name name save del" ". role pass pass pass pass"; }
+  .with-google .account-row.user-row { grid-template-areas: "avatar name name name save del" ". role pass google google google"; }
+  .user-row > .current-avatar { grid-area: avatar; }
+  .user-row .user-name { grid-area: name; }
+  .user-row .user-role { grid-area: role; }
+  .user-row .user-pass { grid-area: pass; }
+  .user-row .user-google { grid-area: google; }
+  .user-row .user-save { grid-area: save; }
+  .user-row > .account-delete { grid-area: del; }
+}
+@container (max-width: 28rem) {
+  .account-row.user-row, .with-google .account-row.user-row { grid-template-columns: 34px minmax(0, 1fr) auto auto;
+    grid-template-areas: "avatar name save del" ". role role role" ". pass pass pass" ". google google google"; }
+}
+/* Új felhasználó: egy sorban a név, a szerepkör, a jelszó (és a Google-fiók) a Létrehozással. */
+.account-fields.new-user-fields { grid-template-columns: minmax(0, 1fr) 9.5rem minmax(0, 1fr) auto; }
+.account-fields.new-user-fields.with-google { grid-template-columns: minmax(0, 1fr) 9.5rem minmax(0, 1fr) minmax(0, 1.3fr) auto; }
 
 @media (max-width: 760px) {
   .account-row:not(.user-row) { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
@@ -2306,8 +2338,12 @@ svg text { text-rendering: geometricPrecision; }
 .section-toggle > summary > h2 small { font-size: .8rem; font-weight: 400; }
 /* A .web mappa almappájának neve (nem link: a weboldal a .web nevén nyílik). */
 .tree-folder > summary > .tree-web-name { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
-/* A mappa letölthető fájljai a lapkártyák után (a vászon alatt és a Mappák fájában is). */
+/* A mappa letölthető fájljai a lapkártyák után (a vászon alatt és a Mappák fájában is), becsukható blokkban (alapból
+   csukva): a vászon alatt szekciócímmel, a fában mappaként (Server.swift filesToggle). */
 .tree-files { margin: .4rem 0 .8rem; font-size: .92rem; }
+.tree-files-section { margin: .4rem 0 0; }
+.tree-files-section > summary > h2 { margin-bottom: .4rem; }
+.tree-files-folder > summary { font-size: .95rem; }
 /* Fájlsorok rácsban: név, dátum, méret, [útvonal] – az oszlopok soronként egy vonalban, bő térközzel. */
 .file-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); align-items: center; gap: 2px 1.6rem; }
 .file-grid.with-path { grid-template-columns: minmax(0, max-content) max-content max-content minmax(0, 1fr); }
@@ -2323,6 +2359,9 @@ svg text { text-rendering: geometricPrecision; }
 .file-actions { position: relative; justify-self: start; }
 .file-actions > summary { list-style: none; cursor: pointer; padding-inline: 6px; }
 .file-actions > summary::-webkit-details-marker { display: none; }
+/* A nyitott menü a többi „⋯” gomb fölé kerül (a .web sorainak gombja saját réteget kap: `z-index: 1`, a fa mélyebb
+   szintjén lévő, később következő gombok különben a felugró ablakra rajzolódnának). */
+#sitemap details.file-actions[open] { z-index: 30; }
 .file-actions-panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 6px; padding: 10px; min-width: 340px; }
 .file-actions-panel form { display: flex; gap: 6px; align-items: center; margin: 0; }
 .file-actions-panel :is(input[type=text], select) { flex: 1; min-width: 0; }
@@ -2414,6 +2453,9 @@ svg text { text-rendering: geometricPrecision; }
 /* A fejléc alatti sor: balra a mappa kezelése (Új munkalap, Új mappa, Feltöltés), jobbra igazítva a projekt gombjai. */
 .sitemap-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sitemap-toolbar > .project-buttons { margin-inline-start: auto; }
+/* A jobb sáv legfelső sora (Szerkesztők) a bal sáv gombsorával egy vonalban, ugyanakkora gombbal. */
+.sitemap-users > h2 { min-height: 34px; }
+.sitemap-users > h2 .section-button { font-size: .85rem; font-weight: 600; }
 .sitemap-settings > .error { margin: .6rem 0 0; }
 .tree-files-label { margin-top: .3rem; font-size: .85rem; }
 .sitemap-rule { border: 0; border-top: 2px solid var(--line); margin: 1rem 0 .4rem; }
@@ -2427,7 +2469,9 @@ svg text { text-rendering: geometricPrecision; }
 .sitemap-chat-list { list-style: none; margin: 0 0 10px; padding: 8px 10px; display: grid; align-content: start; gap: 8px;
   max-height: min(320px, 40vh); overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
-.sitemap-chat-line { display: grid; gap: 2px; }
+.sitemap-chat-line { display: grid; gap: 2px; padding: 4px 6px; border-radius: 6px; }
+/* Az üzenetkártyák váltakozó háttérrel: a páros sorszámúak néhány százalékkal sötétebbek (a napelválasztók nem számítanak). */
+.sitemap-chat-line:nth-child(even of .sitemap-chat-line) { background: color-mix(in srgb, currentColor 5%, transparent); }
 .sitemap-chat-head { display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
 .sitemap-chat-head .track-avatar { width: 16px; height: 16px; flex: none; }
 .sitemap-chat-head strong { font-size: .85rem; }
@@ -2520,7 +2564,11 @@ p.editor-manager { margin-bottom: 0; }
 .tag-chip-remove { opacity: .6; }
 
 /* Lábléc a verziószámmal (Pages.swift htmlPage; a szerkesztőben nincs). */
-.site-footer { margin: 32px auto 20px; text-align: center; font-size: .75rem; color: var(--muted); letter-spacing: .02em; }
+/* Mindig az ablak alján: rövid tartalomnál a body (legalább ablaknyi magas) aljára tolva, hosszúnál a tartalom után.
+   A lábléces oldalak minden közvetlen gyereke (`.shell`) saját szélességű, így a flex-oszlop nem szűkíti őket. */
+body:has(> .site-footer) { display: flex; flex-direction: column; }
+body:has(> .site-footer) > * { flex-shrink: 0; }
+.site-footer { margin: auto 0 0; padding: 0 0 20px; text-align: center; font-size: .75rem; color: var(--muted); letter-spacing: .02em; }
 
 /* Szkript nélküli űrlapok (2026-12-01): „Új projekt / mappa / munkalap” lenyíló űrlapja (Server.swift newItemControl),
    a ZIP-letöltés beállításai és a mutatott lap műveletei (oldaltérkép). Szkripttel a fejükre kattintva ablak nyílik. */

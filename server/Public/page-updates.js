@@ -6,11 +6,37 @@ export async function fetchPage(signal) {
   };
 }
 
+// A képek (bélyegképek, előnézetek) megtartása egy rész cseréjekor: az új példány minden `<img>`-je helyére a régi, már
+// kirajzolt elem kerül, ha ugyanarra a képre mutat (a cím `?v=` nélküli része egyezik). Így a cserénél nem villan (az új
+// `<img>` a dekódolásáig üres, és a `no-cache` miatt mindegyik újra kérdez a szervertől: a lista egésze egyszerre villant).
+// Ha a kép változata (`?v=`) más, a megtartott elem csak az új címet kapja: a böngésző a régi képet mutatja, amíg az új
+// be nem töltődik – az sem villan.
+const imageKey = img => (img.getAttribute("src") ?? "").split("?")[0];
+export function keepImages(existing, replacement) {
+  const old = new Map();
+  for (const img of existing.querySelectorAll("img[src]")) {
+    const key = imageKey(img);
+    if (!old.has(key)) old.set(key, []);
+    old.get(key).push(img);
+  }
+  if (!old.size) return;
+  for (const img of replacement.querySelectorAll("img[src]")) {
+    const kept = old.get(imageKey(img))?.shift();
+    if (!kept) continue;
+    for (const {name, value} of img.attributes) if (name !== "src" && kept.getAttribute(name) !== value) kept.setAttribute(name, value);
+    for (const {name} of [...kept.attributes]) if (!img.hasAttribute(name)) kept.removeAttribute(name);
+    const source = img.getAttribute("src");
+    img.replaceWith(kept);
+    if (kept.getAttribute("src") !== source) kept.setAttribute("src", source);
+  }
+}
+
 let pageUpdated = false;
 export function updateSection(current, incoming, selector) {
   const existing = current.querySelector(selector);
   const replacement = incoming.querySelector(selector);
   if (!existing || !replacement || existing.isEqualNode(replacement)) return;
+  keepImages(existing, replacement);
   existing.replaceWith(replacement);
   if (pageUpdated) return;
   pageUpdated = true;
