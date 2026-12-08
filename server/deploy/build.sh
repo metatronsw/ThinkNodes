@@ -186,7 +186,9 @@ compile() {
             cp "$1" Package.resolved || return 1
             "$swift_bin" package "${swift_paths[@]}" resolve || return 1 ;;
     esac
-    "$swift_bin" build "${swift_paths[@]}" ${build_system[@]+"${build_system[@]}"} --disable-automatic-resolution -c "$configuration" -j "$jobs" --product thinknodes || return 1
+    # A native rendszer elavultságáról szóló figyelmeztetés kiszűrve: tudatosan használjuk (lásd fent), csak zaj.
+    "$swift_bin" build "${swift_paths[@]}" ${build_system[@]+"${build_system[@]}"} --disable-automatic-resolution -c "$configuration" -j "$jobs" --product thinknodes \
+        2> >(grep --line-buffered -v -- "'--build-system native' has been deprecated" >&2) || return 1
 }
 
 if [[ "$pinned" == true ]]; then

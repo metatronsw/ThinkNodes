@@ -76,10 +76,10 @@ package func markdownDocument(_ text: String) -> (html: String, toc: [MarkdownHe
     }
     return (result + html[last...], toc)
 }
-private nonisolated(unsafe) let headingTag = try! NSRegularExpression(pattern: #"<h([1-6])>(.*?)</h\1>"#)
+private let headingTag = try! NSRegularExpression(pattern: #"<h([1-6])>(.*?)</h\1>"#)
 
 /// Csak képeket (esetleg linkbe téve) és közöket / sortöréseket tartalmazó bekezdés a cmark HTML-kimenetében.
-private nonisolated(unsafe) let imageParagraph = try! NSRegularExpression(
+private let imageParagraph = try! NSRegularExpression(
     pattern: #"<p>((?:\s*(?:<a [^>]*>)?<img [^>]*>(?:</a>)?\s*(?:<br />)?)+\s*)</p>"#)
 
 /// A GitHub-nézet elemzése (githubMarkdownHTML és a letöltött SVG githubMarkdownSVG-je közös): cmark-gfm a GFM-kiterjesztésekkel
