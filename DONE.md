@@ -1,3 +1,4 @@
+- 2026-12-08 · A felhasználó kérésére törölve a listákból (nem kell vele foglalkozni): oldaltérkép 4. lépésének maradéka, JSON Schema 2. lépése, konténer húzásának indulása 50 ms alá, nagy csoport húzása, a doboz elengedésének további gyorsítása, a Safari táblázat-kijelölés kézi ellenőrzése, az egyszeri Alt+húzás eset.
 - 2026-12-08 · Konténer húzása Safariban: a belső vonalak a mozdulat elején nem költöznek a mozgó rétegbe és nem rajzolódnak újra (az indulás képkockája 68–71 → 49–50 ms, az elengedésé 64–71 → 56–59 ms).
 - 2026-12-08 · A `test/kontener/alap` mérőlap visszaállítva (a konténer és 8 doboz korábbi próbákból elcsúszott, egy fölösleges vonal törölve; az `uveg` lap szerinti helyek).
 - 2026-12-08 · Újramérés csendes gépen (Chrome p1000 elengedés és húzásindulás, Safari nagyítás, konténer- és csoporthúzás): az eredmények a PERF.md-ben, a nyitott tételek számai frissítve.
