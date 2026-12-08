@@ -435,7 +435,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Lomtárba tett közös elem visszakerült: a többi lapon akkor törölt / üres dobozzá alakított dobozok visszaállnak
     // (döntés: 2026-12-07). Külön szálon: a hívó (mentés, visszaállítás) ne várjon rá, és ne fusson zárak alatt.
     store.releasedRestored = { [weak live] sheets, user, unlocks in
-        DispatchQueue.global(qos: .userInitiated).async {
+        // A belső lezárás is gyengén, saját példányként fogja meg (Swift 6: a külső gyenge `var` nem érhető el
+        // párhuzamosan futó kódból).
+        DispatchQueue.global(qos: .userInitiated).async { [weak live] in
             guard let live else { return }
             for record in sheets {
                 guard let sheet = try? store.sheetPath(url: record.sheet) else { continue }
