@@ -16,7 +16,7 @@ let main = document.querySelector("#sitemap");
 // Csak szkripttel működő gombok (pl. Mappa feltöltése): a szerver rejtve küldi őket.
 const revealScripted = () => {
   for (const element of main.querySelectorAll("[data-needs-script][hidden]")) element.hidden = false;
-  // Kísérleti: a fájlok és mappák „⋯” gombja helyett jobb kattintásos helyi menü (lent, `contextmenu`).
+  // A fájlok és mappák „⋯” gombja helyett jobb kattintásos helyi menü (lent, `contextmenu`).
   main.classList.add("context-menus");
 };
 revealScripted();
@@ -638,7 +638,7 @@ document.addEventListener("pointerdown", event => {
   closePopups(inside ?? null);
 });
 
-// Kísérleti helyi menü (2026-12-08): a fájl sorára, illetve a mappa (és a weboldal mappájának) sorára jobb gombbal
+// Helyi menü (2026-12-08): a fájl sorára, illetve a mappa (és a weboldal mappájának) sorára jobb gombbal
 // kattintva a „⋯” menü panelje nyílik az egér helyén – a gomb maga szkripttel nem látszik (app.css `context-menus`).
 // Billentyűvel (helyi menü gomb, Shift+F10) a sor bal alsó sarkánál, érintéssel hosszú nyomásra (lent). Ahol nincs menü
 // (nincs jogod), a böngészőé marad.

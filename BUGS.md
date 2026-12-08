@@ -8,7 +8,7 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Oldaltérkép és Admin javításai (2026-12-08)
 - Böngészőben nincs kipróbálva (csak egységteszt és a HTML ellenőrzése): a Files blokkok, a Szerkesztők gomb igazítása, a lábléc az ablak alján (minden lapon), a „⋯” felugró rétegezése, az Admin Felhasználók táblázata széles és keskeny panelen, a bélyegképek megtartása élő frissítéskor.
 - Böngészőben nincs kipróbálva: a kártyacím rámutatásos címkéje (hosszú cím, sötét mód), a sötét mód villanásmentes betöltése (nagy lap, Safari), a jobb kattintásos helyi menü (elhelyezés a képernyő szélén, billentyűzet, görgetés).
-+ Kísérleti helyi menü érintéssel (hosszú nyomás, kb. fél másodperc): valódi iPaden / iPhone-on és Androidon kipróbálandó – megnyílik-e, nem jön-e elő a böngésző saját link-előugrója, görgetésnél nem nyílik-e meg, és a felengedés nem nyitja-e meg a linket.
++ Helyi menü érintéssel (hosszú nyomás, kb. fél másodperc): valódi iPaden / iPhone-on és Androidon kipróbálandó – megnyílik-e, nem jön-e elő a böngésző saját link-előugrója, görgetésnél nem nyílik-e meg, és a felengedés nem nyitja-e meg a linket.
 * A bélyegkép (`/api/thumbnail`) `no-cache`: a címe nem tartalmazza a megjelenítési módot (világos / sötét), ezért nem tárolható hosszabban; ha a mód a címbe kerülne, a kártyák első kirajzolása is gyorsabb lehetne (`max-age`).
 
 ### JSON Schema kétirányú szerkesztése (`json` ág, 2026-12-08)

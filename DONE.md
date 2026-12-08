@@ -1,6 +1,6 @@
 - 2026-12-08 · Oldaltérkép: a lapkártya fölé víve a teljes cím kiemelt címkében látszik, a bélyegképpel együtt megemelve (a rács nem mozdul).
 - 2026-12-08 · Sötét módban a lapok nem villannak fel világosan betöltéskor (a mód már az első kirajzolás előtt beáll); a bélyegképek betöltés után nem töltődnek le újra a `mode=` paraméter miatt.
-- 2026-12-08 · Kísérleti: az oldaltérképen a fájlok és mappák „⋯” gombja helyett jobb kattintásos helyi menü, érintésre hosszú nyomással (szkript nélkül a gomb marad).
+- 2026-12-08 · Az oldaltérképen a fájlok és mappák „⋯” gombja helyett jobb kattintásos helyi menü (elfogadva), érintésre hosszú nyomással (szkript nélkül a gomb marad).
 - 2026-12-08 · Oldaltérkép: a Files gomb a Feltöltés mellé került (balra); a fájllisták a vászon alatt és a fa minden mappájában becsukható „Files (n)” blokkban, alapból csukva; a Weboldalak alapból csukva, a Mappák nyitva (a nyitott / csukott állapot élő frissítés után is megmarad).
 - 2026-12-08 · Oldaltérkép: a „⋯” menü felugró ablaka nem kerül a fa mélyebb szintjén lévő másik „⋯” gomb alá; a Szerkesztők gomb a bal gombsorral egy vonalban, ugyanakkora.
 - 2026-12-08 · A lábléc (ThinkNodes verzió) minden lapon az ablak aljára igazodik rövid tartalomnál is; a csevegés páros sorszámú üzenetkártyái kissé sötétebbek.

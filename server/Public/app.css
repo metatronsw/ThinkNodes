@@ -2614,7 +2614,7 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .folder-entry { position: relative; }
 .folder-entry > .folder-actions { position: absolute; top: 0; left: 0; }
 .folder-entry:has(> .folder-actions) > .tree-folder > summary { padding-inline-start: 38px; }
-/* Kísérleti (2026-12-08): szkripttel a fájlok és mappák „⋯” gombja nem látszik, a menüjük jobb kattintásra, az egér
+/* Helyi menü (2026-12-08): szkripttel a fájlok és mappák „⋯” gombja nem látszik, a menüjük jobb kattintásra, az egér
    helyén nyílik (sitemap.js `context-menus`). Szkript nélkül marad a gomb. */
 #sitemap.context-menus :is(.tree-files .file-actions, .folder-entry > .folder-actions, .web-entry > .folder-actions) { position: absolute; top: 0; left: 0; }
 #sitemap.context-menus :is(.tree-files .file-actions, .folder-entry > .folder-actions, .web-entry > .folder-actions) > summary { display: none; }
