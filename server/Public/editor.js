@@ -12,6 +12,7 @@ import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
+import {clientRect, fontZoom} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=7";
 import {worksheetChanges, replayChanges, mergeWorksheet} from "./editor-history.js?v=5";
@@ -896,9 +897,13 @@ const themeFrameless = () => graphics.value.frame?.kind === "none";
 // HTML-rétegében áll (editor.js NodeHtml, docs/foreignobject-kivaltasa-plan.md, 2026-12-07), nem `foreignObject`-ben.
 // Egy rész kerete: a doboz közepéhez képest `x`, `y` helyen, `width` × `height` méretben, abszolút pozicionálva (a régi
 // foreignObject koordinátáival). `pointer-events`: "none" – nem fog egeret, "all" – mindenhol fog.
-function htmlFrame({x, y, width, height, class: kind, key, "pointer-events": events, ...rest}, children) {
-  return h("div", {key, class: ["html-part", kind], style: {left: x + "px", top: y + "px", width: width + "px", height: height + "px",
-    pointerEvents: events === "none" ? "none" : events === "all" ? "auto" : undefined}, ...rest}, children);
+// `zoom`: a réteg a böngésző legkisebb betűméretére érzéketlen (font-zoom.js): `zoom: F` és `scale(1 / F)`; a bal / felső
+// helyzetet a zoom is nagyítja, ezért az F-fel osztva áll.
+function htmlFrame({x, y, width, height, class: kind, key, "pointer-events": events, zoom = false, ...rest}, children) {
+  const z = zoom ? fontZoom : 1;
+  return h("div", {key, class: ["html-part", kind], "data-font-zoom": z > 1 ? "" : undefined, style: {left: x / z + "px", top: y / z + "px", width: width + "px", height: height + "px",
+    pointerEvents: events === "none" ? "none" : events === "all" ? "auto" : undefined,
+    ...(z > 1 ? {zoom: String(z), transform: "scale(" + 1 / z + ")", transformOrigin: "0 0"} : null)}, ...rest}, children);
 }
 
 function frameOutline(node) {
@@ -3039,6 +3044,9 @@ createApp({
     // dobozok rétege és animált vonalak csoportja `data-offscreen` jelzőt kap (app.css: az animációjuk szünetel). Csak a nézet rögzítésekor számol
     // (pásztázás közben nem); újra láthatóvá válva az animáció a közös ütemre igazodik (queueMotionAlign).
     const dotMinimum = 3;
+    // 15% nagyítás alatt (és ott) egyik vonalanimáció sem fut (szaggatás, lüktetés, pötty, nyílhegy; döntés: 2026-12-08):
+    // ilyen kicsiben nem látszik, de minden lépése a látható lapot festi újra. Kapcsoló: tnPerf.wireStill (nagyítás).
+    const wireStillZoom = Number(perfOptions.wireStill ?? .15);
     function pauseOffscreen(transform) {
       const root = canvas.value, {width, height} = size.value;
       if (!root?.querySelectorAll || !width || !height || perfOptions.cull === false) return;
@@ -3064,6 +3072,8 @@ createApp({
           if (element.hasAttribute("data-offscreen")) element.removeAttribute("data-offscreen");
           continue;
         }
+        const still = transform.k <= wireStillZoom;
+        if (still !== element.hasAttribute("data-still")) { element.toggleAttribute("data-still", still); if (!still) resumed = true; }
         const dot = element.querySelector(".wire-dot");
         if (dot) {
           const tiny = (Number(dot.getAttribute("stroke-width")) || 6) * transform.k < dotMinimum;
@@ -4519,6 +4529,9 @@ createApp({
     // Képbetöltés-számláló: a tulajdonságpanel „Eredeti arány/méret” gombjai a betöltés után frissülnek.
     const imageLoads = ref(0);
     function naturalSize(node) {
+      // Táblázat és CSV (döntés: 2026-12-08): a doboz legfeljebb a táblázat mérete; kisebbre véve levág és görgethető.
+      // „Tartalom a dobozhoz” illesztésnél a doboz mérete a nagyítást adja, ott nincs korlát.
+      if (isGrid(node)) return fittedTable(node) ? null : gridContentSize(node);
       if (isImage(node)) {
         const image = nodePart(node.id, "img");
         return image?.naturalWidth ? {width: Math.max(64, image.naturalWidth), height: Math.max(40, image.naturalHeight)} : null;
@@ -4544,7 +4557,8 @@ createApp({
       const node = nodeMap.value.get(operation.nodeID);
       // Felső korlát 4096 × 4096 (.web dobozon a hosszabb oldal 16 000, a terület 4096², web-live.js fitBoxSize); kép és külső
       // megosztási kép legfeljebb az eredeti pixelmérete (1 egység = 1 CSS-pixel a 0-s szinten).
-      const natural = naturalSize(node);
+      // A mozdulat alatt egyszer mérve (táblázatnál a kirajzolt tábla mérete: képkockánként kényszerített elrendezés lenne).
+      const natural = operation.natural ??= naturalSize(node);
       // Rácsra illesztésnél a húzott sarok rácspontra kerül (a szemközti sarok helyben marad).
       let dx = point.x - operation.initial.x, dy = point.y - operation.initial.y;
       if (snapToGrid.value) {
@@ -7026,6 +7040,25 @@ createApp({
     // kódfájl: a leghosszabb sor tördelés nélküli szélessége és a teljes magasság; ha a szélesség a legnagyobb
     // dobozméretbe ütközik, a magasság az ott tördelt szövegé. Formázott (.md) szövegnél a szélesség marad, csak a
     // magasság igazodik. Szerkesztés közben előbb kilép a szerkesztésből (az olvasó nézet méretét mérjük).
+    // A táblázat / CSV teljes kirajzolt mérete (margó nélkül; a doboz legnagyobb mérete és az automatikus méret).
+    // Táblázat: az oszlopszélességek és sormagasságok összege + 1 px keret (az olvasó nézet az első `previewRows` sort
+    // mutatja, alatta a „… további N sor” felirat); CSV: az olvasó nézet kirajzolt táblája.
+    function gridContentSize(node) {
+      const editing = tableEdit.value?.id === node.id;
+      // CSV: a kis fájl olvasó nézete is a táblázatdokumentum (renderFileText), minden sorral.
+      const csvDoc = !editing && node.type === "csv" && (csvParsed.get(node.id)?.rows.length ?? Infinity) <= csvVirtualFrom ? fitDocument(node) : null;
+      const doc = editing ? tableEdit.value.editor.doc : node.type === "table" ? tableOf(node) : csvDoc;
+      if (doc) {
+        let height = tableHeight(doc, editing || csvDoc ? Infinity : previewRows) + 1;
+        if (!editing && !csvDoc && doc.size.rows > previewRows) {
+          const more = fileNote(node.id)?.querySelector(".tn-table-more");
+          height += more ? more.offsetHeight + (parseFloat(getComputedStyle(more).marginTop) || 0) : 20;
+        }
+        return {width: tableWidth(doc) + 1, height};
+      }
+      const table = fileNote(node.id)?.querySelector("table.node-csv");
+      return table?.offsetWidth ? {width: table.offsetWidth, height: table.offsetHeight} : null;
+    }
     async function fitBoxToContent(node) {
       if (!(await selectNode(node.id))) return;
       if (tableEdit.value?.id === node.id) { stopTableEdit(); await nextTick(); }
@@ -7039,7 +7072,11 @@ createApp({
       const insetX = pixels(note, "paddingLeft", "paddingRight") + pixels(frame, "paddingLeft", "paddingRight") + 2;
       const insetY = pixels(note, "paddingTop", "paddingBottom") + pixels(frame, "paddingTop", "paddingBottom") + 2;
       let width, height;
-      if (table) {
+      const grid = isGrid(current) && !fittedTable(current) ? gridContentSize(current) : null;
+      if (grid) {
+        // Táblázat, CSV: a doboz pontosan a táblázat mérete (margó nélkül); a legnagyobb dobozméreten túl görgethető.
+        ({width, height} = grid);
+      } else if (table) {
         const more = note.querySelector(".tn-table-more");
         width = table.offsetWidth + insetX;
         height = table.offsetHeight + (more ? more.offsetHeight + pixels(more, "marginTop", "marginBottom") : 0) + insetY;
@@ -7367,8 +7404,8 @@ createApp({
     // nem változik. A doboz húzásakor (képkockánként új rajzolás a helyzet miatt) így nem épül újra és nem hasonlítódik
     // össze a több ezer cella: ugyanazt a fát a Vue egy lépésben átugorja.
     const gridViews = new Map();
-    // „Tartalom a dobozhoz” (node.contentFit): a táblázat egyenletes nagyítása, hogy a doboz belsejébe (a .node-note
-    // térközén belül: 10 + 10 px oldalt, 8 + 20 px a görgetősávnak, 10 + 8 px fent és lent) pontosan beférjen, torzítás nélkül.
+    // „Tartalom a dobozhoz” (node.contentFit): a táblázat egyenletes nagyítása, hogy a doboz belsejébe (margó nélkül, a
+    // bal felső sarokból; 2026-12-08) pontosan beférjen, torzítás nélkül.
     // Olvasó és szerkesztő nézet ugyanezt a nagyítást kapja (renderTableFit); a szerveroldali pár: Rendering.swift fileBox.
     // CSV-nél a szerkesztő táblázatdokumentuma (csvDocument) rajzolódik, egyszerre a szerkesztéssel is ugyanaz (a szerveroldali
     // pár: Rendering.swift csvGridDocument); a táblázat korlátainál nagyobb CSV marad a sima olvasó nézetben.
@@ -7388,7 +7425,7 @@ createApp({
     function tableFitZoom(node, doc) {
       if (!node.contentFit || !doc) return 1;
       // Illesztésnél minden sor látszik (kicsinyítve), nem csak az olvasó nézet első `previewRows` sora.
-      const height = tableHeight(doc), width = tableWidth(doc) + 1, room = {x: node.width - 20 - 30, y: node.height - 20 - 16};
+      const height = tableHeight(doc), width = tableWidth(doc) + 1, room = {x: node.width, y: node.height};
       return Math.max(.05, Math.min(8, room.x / width, room.y / (height + 1)));
     }
     // Nagy CSV olvasó nézete (2026-12-07, docs/csv-lathato-sorok-plan.md): `csvVirtualFrom` adatsor fölött csak a
@@ -7429,8 +7466,8 @@ createApp({
     function csvWindow(node, parsed, pitch, columns) {
       let at = csvWindows.get(node.id);
       if (!at) {
-        // Első rajzoláskor a mentett (közös egységű) görgetésből: táblázatnézet-sorok (24 px, 8 px térköz), vízszintesen px.
-        const line = Math.max(0, ((node.scroll?.y ?? 0) - 8) / 24);
+        // Első rajzoláskor a mentett (közös egységű) görgetésből: táblázatnézet-sorok (24 px, térköz nélkül), vízszintesen px.
+        const line = Math.max(0, (node.scroll?.y ?? 0) / 24);
         const row = lowerIndex(parsed.rows.length, mid => parsed.rows[mid].index < line);
         const col = Math.max(0, lowerIndex(columns.widths.length, mid => columns.lefts[mid + 1] <= (node.scroll?.x ?? 0)));
         at = {row: Math.floor(row / csvBlock) * csvBlock, col: Math.floor(col / csvColumnBlock) * csvColumnBlock};
@@ -7978,6 +8015,10 @@ createApp({
       if (node.type === "csv") {
         const parsed = csvReaderRows(node.id, preview, ext);
         if (parsed.rows.length > csvVirtualFrom) return renderVirtualCSV(node, parsed);
+        // A kis CSV olvasó nézete a szerkesztőével azonos rács (csvDocument: oszlopszélesség, 24 px-es sorok; 2026-12-08):
+        // szerkesztésbe lépve semmi nem mozdul. A szerver nyugalmi képe ugyanígy (StaticBoxes.swift csvGridDocument).
+        const doc = fitDocument(node);
+        if (doc) return cachedGrid(node.id, doc, peerCells.get(node.id), marks => renderTable(h, doc, {marks, maxRows: doc.size.rows}));
         return cachedGrid(node.id, text, peerCells.get(node.id), marks => {
           const {head, rows} = parsed;
           const marked = (r, c) => { const mark = peerMark(marks, r, c); return mark ? {class: mark.class, style: {"--tn-peer": mark.color}} : null; };
@@ -8094,7 +8135,7 @@ createApp({
       // Táblázat szerkesztése: a sorszámok sávja a doboztól balra, az oszlopbetűk és a képletsor fölötte állnak – a keret
       // nem vág le (app.css .node-file-frame), a szerkesztő negatív margóval nyúlik ki (app.css .tn-table-editor).
       const tableOutside = tableEdit.value?.id === node.id && !fittedTable(node);
-      return [htmlFrame({key: "file", class: "node-file-frame", x: -node.width / 2, y: -node.height / 2 - fileNameSpace, width: node.width,
+      return [htmlFrame({key: "file", class: "node-file-frame", zoom: isGrid(node), x: -node.width / 2, y: -node.height / 2 - fileNameSpace, width: node.width,
         height: fileNameSpace + node.height + (below ? belowSpace : 0)}, [
         // A doboz fölötti fájlnév és az alatta álló link-felirat és megjegyzés a vászon előtt áll: a vászon színéhez
         // olvasható, automatikus szín (canvasInk); a tartalom (node-file) a dobozé.
@@ -8103,7 +8144,7 @@ createApp({
             nameEdit.value === node.id ? [h("header", {class: "node-file-name"}, [renderFileNameEdit(node)])]
               : [h("header", {class: "node-file-name"}, [renderFileDownload(node)])]),
           // A tartalom szövegszíne a dobozé (data-file-ink); --tn-paper: a táblázatszerkesztő háttere.
-          h("div", {class: ["node-file", "node-" + root, paperKind(node) && "paper-" + paperKind(node), tableOutside && "table-editing"], style: {height: node.height + "px",
+          h("div", {class: ["node-file", "node-" + root, isGrid(node) && "node-grid", paperKind(node) && "paper-" + paperKind(node), tableOutside && "table-editing"], style: {height: node.height + "px",
             color: paperKind(node) ? paperInk(node) : paint(node.textColor, 1), "--tn-paper": paperKind(node) ? paperColor(node, paperKind(node)) : surfaceColor(node),
             "--paper-rule": graphics.value.paper?.rule}},
             [h("div", {class: "node-body"}, Array.isArray(content) ? content : [content])]),
@@ -8124,8 +8165,10 @@ createApp({
       const inv = editing ? 1 / scale : 1;
       const out = editing ? {left: 40 * inv, top: 56 * inv} : {left: 0, top: 0}, slack = 16;
       const paper = paperKind(node);
-      return h("div", {key: "table-fit", class: "html-part table-fit",
-        style: {left: -node.width / 2 + 20 + "px", top: -node.height / 2 + 18 + "px", transform: "scale(" + scale + ")"}}, [
+      // A legkisebb betűméret ellen (font-zoom.js) a skálázó réteg nagyít: `zoom: F`, és a skála F-fel kisebb.
+      const z = fontZoom;
+      return h("div", {key: "table-fit", class: "html-part table-fit", "data-font-zoom": z > 1 ? "" : undefined,
+        style: {left: -node.width / 2 / z + "px", top: -node.height / 2 / z + "px", transform: "scale(" + scale / z + ")", zoom: z > 1 ? String(z) : undefined}}, [
         htmlFrame({class: "node-file-frame", x: -out.left, y: -out.top, width: width + out.left + slack, height: height + out.top + slack}, [
           h("div", {class: ["table-fit-body", {"table-editing": editing}], style: {paddingLeft: out.left + "px", paddingTop: out.top + "px",
             fontSize: (node.fontSize ?? 13) + "px", color: paper ? paperInk(node) : paint(node.textColor, 1), "--tn-paper": paper ? paperColor(node, paper) : surfaceColor(node),
@@ -8583,7 +8626,7 @@ createApp({
     function measureNote(node, element) {
       const box = drawnNode(node.id);
       if (!box || !element.isConnected) return;
-      const rect = element.getBoundingClientRect(), scale = rect.height / (element.offsetHeight || rect.height) || 1;
+      const rect = clientRect(element), scale = rect.height / (element.offsetHeight || rect.height) || 1;
       const origin = world({clientX: rect.left + element.clientLeft * scale, clientY: rect.top + element.clientTop * scale});
       const round = value => Math.round(value * 10) / 10;
       const next = {dx: round(origin.x - (box.position.x - box.width / 2)), dy: round(origin.y - (box.position.y - box.height / 2)),

@@ -161,6 +161,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `lift` | `true` | A húzott dobozok (egy doboz, csoport, konténer a tartalmával) a saját elemükön kapnak eltolást, amelyet a grafikus kártya mozgat; a modellbe a mozdulat végén kerülnek. `false`: minden képkockán a modellben mozognak, és újrarajzolódnak. |
 | `liftLayer` | Chrome: `true`, más: `false` | A húzott elem saját rétegen mozog (`will-change`). Safariban a réteg keletkezése és megszűnése a teljes lapot újrafesti (PERF.md „Safari: a doboz elengedése”). |
 | `liftLimit` | `150` | Safari (a `liftLayer` megadása nélkül): a húzott elem akkor kap saját réteget, ha a nézetben legfeljebb ennyi doboz látszik (PERF.md „Safari: a húzott elem rétege a nézettől függ”). |
+| `wireStill` | `0.15` | Ennél kisebb nagyításon (15%) a vonalak animációja áll (`data-still`): kicsiben nem látszik, de Safariban minden lépése a látható lapot festi újra (PERF.md „Táblázat margó nélkül, Safari minimális betűméret, álló vonalak”). |
 | `movingLayer` | Chrome: `"gesture"`, más: `"always"` | A mozgó vonalak rétege csak a mozdulat alatt létezik (`"gesture"`) vagy állandóan (`"always"`; Safariban a be- és kikerülése a teljes lapot újrafestette). |
 | `overlay` | `"canvas"` | A többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a lézer canvasa, `laser.js addPainter`). `"svg"`: a vászon-SVG-ben (régi; minden mozdulatuk a vászon festését váltja ki). |
 | `renderer` | – | Megszűnt (2026-12-01): egyetlen rajzoló van (világkonténer, dobozonként külön SVG-elem, vonalrétegek; lásd „Az új („dom”) rajzoló”). A régi, egy vászon-SVG-s rajzoló kódja és a kapcsolói (`overscan`, `rest`, `layer`, `sharp`, a `grid` `"separate"` / `"canvas"` módja, a húzási réteg) törölve; a lenti régebbi mérések „régi” oszlopai erre vonatkoznak. |
@@ -1293,4 +1294,22 @@ meg van adva, az dönt.
 
 - A kijelölő téglalap (közeli nézet): 54 fps (régi beállítással 58); a különbség a zajon belül van.
 - A teljes nézetű mérés a `Tests/Perf/safari-full-drag.py` próbával készült (H: teljes nézet, két húzás dobozonként).
+
+## Táblázat margó nélkül, Safari minimális betűméret, álló vonalak – 2026-12-08
+
+Release szerver tesztmódban (`thinknodes-perf`), Safari WebDriver.
+
+- **Vonalanimáció 15% alatt áll** (`wireStill`). A p1000 teljes nézete (minden doboz látszik) Safariban, `perf.py`: üresjárat
+  59,9 fps, lassú pásztázás 58,8, gyors 52,8 (előtte kb. 19–23); lassú nagyítás 23,6, gyors 26,3 fps (előtte 11–15). A
+  nagyításban maradnak 100–350 ms-os képkockák; a JS-idő elhanyagolható, ez a Safari újrafestése minden új léptéknél (BUGS.md).
+- **Safari minimális betűmérete** (a felhasználó gépén 14 px): a böngésző a `font-size × zoom` értéket emeli meg, a
+  transzformot nem. A táblázat és a CSV élő HTML-je ezért `zoom: F` + `transform: scale(1/F)` keretben áll
+  (`font-zoom.js`, F = ⌈minimum / 9⌉; a `left` / `top` is F-fel osztva). A régi WebKit-zoom alatt a
+  `getBoundingClientRect` a látványt F-fel osztva adja: az abszolút méréseket a `clientRect()` javítja (az arányos mérések
+  kiejtik). A nyugalmi kép, a kijelölt és a szerkesztett táblázat így Safariban is azonos betűvel, ugrás nélkül jelenik meg.
+- **Táblázat margó nélkül:** a táblázat (saját és CSV) bal és felső széle a doboz kerete, a szerver nyugalmi képe is így
+  rajzol; a 300 sornál kisebb CSV olvasóképe a szerkesztő rácsa (24 px-es sorok), így a szerkesztés nem ugrik.
+- **Végpont-fogantyú Safariban:** valódi egérrel mind a 6 kipróbált fogantyú megkapja a `pointerdown`-t (p300). A korábbi
+  „nem találja” eredményt a mérés okozta: Safariban a fogantyúréteg `getScreenCTM`-je rossz (a `screen-matrix.js` ismert
+  esete), a doboz közepe (`getBoundingClientRect`) 29/30 találat.
 

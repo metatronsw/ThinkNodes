@@ -949,8 +949,9 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(Worksheet(title: "Táblázat", nodes: [node])))
     #expect(saved.nodes[0].contentFit == true)
     let svg = boardSVG(saved, fileText: { _ in text })
-    // 20 sor × 24 px + 1 = 481 magas; (260 - 36) / 481 = 0,4657 (a szélesség: 370 / 401 = 0,92 – a kisebb számít).
-    #expect(svg.contains(#"<g class="table-fit" transform="translate(-190 -112) scale(0.466)">"#))
+    // Margó nélkül, a doboz bal felső sarkából (2026-12-08): 20 sor × 24 px + 1 = 481 magas; 260 / 481 = 0,5405 (a
+    // szélesség: 420 / 401 = 1,047 – a kisebb számít).
+    #expect(svg.contains(#"<g class="table-fit" transform="translate(-210 -130) scale(0.541)">"#))
     // A tábla mérete a vágásban: 5 × 80 + 1 széles, 481 magas.
     #expect(svg.contains(#"<rect width="401" height="481"/>"#))
     node.contentFit = nil
@@ -971,18 +972,37 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     node.height = 200
     node.contentFit = true
     let svg = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
-    // 4 sor × 24 + 1 = 97 magas; 2 × 52 + 1 = 105 széles; (200 - 36) / 97 = 1,691 (a szélesség: 250 / 105 = 2,38).
+    // 4 sor × 24 + 1 = 97 magas; 2 × 52 + 1 = 105 széles; 200 / 97 = 2,062 (a szélesség: 300 / 105 = 2,86).
     #expect(svg.contains(#"<rect width="105" height="97"/>"#))
-    #expect(svg.contains(#"scale(1.691)"#) && svg.contains(">körte</text>"))
+    #expect(svg.contains(#"scale(2.062)"#) && svg.contains(">körte</text>"))
     node.contentFit = nil
     let plain = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
     #expect(!plain.contains("table-fit") && plain.contains(">körte</text>"))
 }
 
-/// A CSV olvasó nézete a szerver képén úgy, mint a szerkesztő HTML-táblájában: a rövid sor után nincs keret (cellánkénti
-/// rács), a sor kerekítetlen (0,9 em × 1,3 + 5), a mentett görgetés (táblázatnézet: fájlsor × 24 + 8) az olvasó sorain.
-@Test func csvRestImageFollowsTheReaderTable() throws {
+/// A kis CSV (legfeljebb 300 adatsor) olvasó nézete a szerver képén a szerkesztő rácsa (csvGridDocument; 2026-12-08):
+/// 24 px-es sorok, margó nélkül, a mentett görgetés (táblázatnézet: fájlsor × 24) közvetlenül.
+@Test func smallCSVRestImageUsesTheEditorGrid() throws {
     var lines = (0..<60).map { "sor\($0),\($0)" }
+    lines[1] = "rovid"
+    let text = lines.joined(separator: "\n")
+    var node = Idea(id: "cv", type: "csv", file: CanvasFile(asset: "file-cv", filename: "adat.csv"), position: Point(x: 0, y: 0))
+    node.width = 300
+    node.height = 200
+    let top = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
+    #expect(top.contains(">sor0</text>") && top.contains(">rovid</text>"))
+    // A rács a doboz bal felső sarkában kezdődik (-150, -100), a sorok 24 px-esek.
+    #expect(top.contains(#"translate(-150 -100)"#) && top.contains("M0 24.5H") && top.contains("M0 48.5H"))
+    node.scroll = Point(x: 0, y: 720)
+    let scrolled = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
+    #expect(scrolled.contains(">sor30</text>") && !scrolled.contains(">sor5</text>"))
+}
+
+/// A nagy CSV (300 adatsor fölött) olvasó nézete a szerver képén úgy, mint a szerkesztő HTML-táblájában: a rövid sor után
+/// nincs keret (cellánkénti rács), a sor kerekítetlen (0,9 em × 1,3 + 5), a mentett görgetés (táblázatnézet: fájlsor × 24)
+/// az olvasó sorain.
+@Test func csvRestImageFollowsTheReaderTable() throws {
+    var lines = (0..<400).map { "sor\($0),\($0)" }
     lines[1] = "rovid"
     let text = lines.joined(separator: "\n")
     var node = Idea(id: "cv", type: "csv", file: CanvasFile(asset: "file-cv", filename: "adat.csv"), position: Point(x: 0, y: 0))
@@ -992,8 +1012,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(top.contains(">sor0</text>") && top.contains(">rovid</text>"))
     // A 2. sor (rovid) egycellás: a 2. oszlop jobb széle ott nem kap függőleges vonalat; a sormagasság 14,4 × 1,3 + 5 = 23,72.
     #expect(top.contains("V23.72M") && top.contains("V47.44"))
-    // 30. fájlsor (30 × 24 + 8 = 728): az olvasó nézetben a 30. sor teteje (8 + 0,5 + 30 × 23,72 = 720,1).
-    node.scroll = Point(x: 0, y: 728)
+    // 30. fájlsor (30 × 24 = 720): az olvasó nézetben a 30. sor teteje (0,5 + 30 × 23,72 = 712,1).
+    node.scroll = Point(x: 0, y: 720)
     let scrolled = boardSVG(Worksheet(title: "CSV", nodes: [node]), fileText: { _ in text })
     #expect(scrolled.contains(">sor30</text>") && !scrolled.contains(">sor5</text>"))
 }

@@ -17,10 +17,11 @@ async function failure(response, fallback) {
   return Error(detail.reason || fallback + " (" + response.status + ")");
 }
 
-// A táblázat doboz tulajdonságai a sor- és oszlopszám alapján.
+// A táblázat doboz tulajdonságai a sor- és oszlopszám alapján: a doboz a táblázat mérete (alapszélességű oszlopok,
+// alapmagasságú sorok, 1 px keret; margó nélkül, 2026-12-08), legfeljebb 760 × 520 – a többi görgethető.
 export function tableBoxProperties({asset, filename, rows, cols}) {
   return {type: "table", file: {asset, filename, showFilename: true}, fontSize: 13,
-    width: Math.round(Math.min(760, Math.max(240, 24 + cols * 80))), height: Math.round(Math.min(520, Math.max(140, 64 + Math.min(rows, 20) * 24)))};
+    width: Math.round(Math.min(760, Math.max(64, cols * 80 + 1))), height: Math.round(Math.min(520, Math.max(40, Math.min(rows, 20) * 24 + 1)))};
 }
 
 // Újraimportálás meglévő táblázatba: {into: a táblázat asset-je, mode: "partial" | "full"}.

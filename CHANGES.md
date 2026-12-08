@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-08 – Táblázat margó nélkül, álló vonalak kis nagyításon
+
+- **Táblázat és CSV:** a táblázat bal és felső széle a doboz saját kerete (nincs belső margó). A doboz nem húzható nagyobbra a táblázatnál; kisebbre véve a táblázatot levágja, és görgetősáv jelenik meg. Az „Automatikus méret” egyszer, pontosan a táblázat méretére állítja a dobozt (a bal felső sarok helyben marad).
+- **Kis CSV:** a 300 sornál rövidebb CSV nyugalomban is a szerkesztő rácsát mutatja, így kijelöléskor és szerkesztéskor nem ugrik.
+- **Safari:** a táblázat és a CSV a böngésző minimális betűméret-beállításától függetlenül ugyanúgy néz ki nyugalomban, kijelölve és szerkesztve.
+- **Vonalak:** 15% alatti nagyításon a vonalak animációja áll.
+
 ## 2026-12-07 este – A kijelölt doboz HTML-je külön rétegben
 
 - **Szerkesztő:** a kijelölt vagy szerkesztett doboz tartalma (táblázat, szöveg- és kódfájl, grafikon, szerkesztőmezők) a vászon fölötti külön rétegben van, beágyazott SVG-HTML (`foreignObject`) nélkül; a dupla kattintás a kattintott cellát nyitja meg.

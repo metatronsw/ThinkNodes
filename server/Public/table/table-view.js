@@ -5,6 +5,7 @@ import {cellName, columnName, styleOf} from "./table-document.js";
 import {display} from "./table-format.js";
 import {tokenize} from "./table-formula.js";
 import {parseHTMLTable, tableMime} from "./table-clipboard.js";
+import {clientRect} from "../font-zoom.js";
 
 export const defaultColumnWidth = 80, defaultRowHeight = 24, previewRows = 200;
 
@@ -222,7 +223,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
   const resizeColumn = (event, c) => {
     event.stopPropagation(); event.preventDefault();
     const startX = event.clientX, startWidth = columnWidth(doc, c);
-    const scale = event.currentTarget.getBoundingClientRect().width / (event.currentTarget.offsetWidth || 1) || 1;
+    const scale = clientRect(event.currentTarget).width / (event.currentTarget.offsetWidth || 1) || 1;
     edit.record();
     const moveHandler = e => edit.setColumnWidth(c, startWidth + (e.clientX - startX) / scale, {record: false});
     const up = () => { removeEventListener("pointermove", moveHandler); removeEventListener("pointerup", up); edit.changed([]); };
@@ -243,7 +244,7 @@ export function renderTableEditor(h, edit, {onExit = () => {}, focusGrid = false
   const headerRow = h("tr", {class: "tn-colhead"},
     Array.from({length: doc.size.cols}, (_, c) => h("th", {class: ["tn-col", {selected: c >= sel.c0 && c <= sel.c1}],
       onPointerdown: e => {
-        const box = e.currentTarget.getBoundingClientRect(), scale = box.width / (e.currentTarget.offsetWidth || 1) || 1;
+        const box = clientRect(e.currentTarget), scale = box.width / (e.currentTarget.offsetWidth || 1) || 1;
         if (e.clientX >= box.right - 6 * scale) { resizeColumn(e, c); return; }
         if (c > 0 && e.clientX <= box.left + 3 * scale) { resizeColumn(e, c - 1); return; }
         e.stopPropagation(); edit.selectColumn(c, e.shiftKey);

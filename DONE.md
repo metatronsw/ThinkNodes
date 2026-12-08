@@ -1,3 +1,9 @@
+- 2026-12-08 · A vonalak animációja 15% alatti nagyításon áll (`wireStill`): Safariban p1000 teljes nézetében a pásztázás kb. 20 → 53–59 fps, a nagyítás 11–15 → 24–26 fps.
+- 2026-12-08 · A táblázat és a CSV bal és felső széle a doboz kerete (nincs belső margó), a nyugalmi kép is így rajzol; a kis CSV olvasóképe a szerkesztő rácsa, így kijelöléskor és szerkesztéskor nem ugrik.
+- 2026-12-08 · Safari minimális betűmérete nem változtatja meg a táblázat és a CSV élő képét (`font-zoom.js`): a kijelölés és a szerkesztés a nyugalmi képpel azonos.
+- 2026-12-08 · A táblázatdoboz nem húzható nagyobbra a táblázatnál, kisebbre véve levág és görgetősávot kap; az „Automatikus méret” pontosan a táblázat méretére állítja (bal felső sarok helyben).
+- 2026-12-08 · Safariban a dupla kattintás a nyugalomban lévő táblázaton és szövegfájlon elsőre nyitja a szerkesztést (a felhasználó ellenőrizte).
+- 2026-12-08 · A vonal végpont-fogantyúja Safariban valódi egérrel megfogható (p300, 6/6); a korábbi hibát a mérés `getScreenCTM`-je okozta.
 - 2026-12-08 · Safariban a húzott elem csak akkor kap saját réteget, ha legfeljebb 150 doboz látszik: közeli nézetben a csomópont és a konténer húzása 41–43 → 51 fps, teljes nézetben az elengedés gyors marad.
 - 2026-12-08 · A kijelölő téglalap kiemelése az elmozgatott dobozt az új helyén mutatja (a körvonal eddig gesztusokon át megmaradt, és a régi helyén rajzolódott).
 - 2026-12-08 · A kijelölő téglalap húzás közben a fedőrétegen emeli ki a találatokat (a dobozok csak elengedéskor jelölődnek ki): p1000 teljes nézetében Chrome-ban 19 → 55 fps.

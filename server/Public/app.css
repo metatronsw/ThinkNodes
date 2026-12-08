@@ -364,6 +364,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .world-svg.wire-layer g.wire[data-offscreen] * { animation-play-state: paused !important; }
 /* A futó pötty kis nagyításon (a képernyőn 3 képpontnál kisebb) a helyén áll (editor.js pauseOffscreen, `data-tiny`). */
 .world-svg.wire-layer .wire-dot[data-tiny] { animation: none !important; }
+/* 15% nagyítás alatt egyik vonalanimáció sem fut (editor.js pauseOffscreen, `data-still` a vonal csoportján). */
+.world-svg.wire-layer g.wire[data-still] * { animation: none !important; }
 /* A képernyőtől távoli dobozokat a szerkesztő kihagyja a rajzolásból (editor.js cullNodes: content-visibility: hidden a
    dobozon), hogy a festés és az újrarétegezés a látható környezettel legyen arányos, ne a lap méretével. */
 .editor-canvas :is(.node, .node-html, .wire-handle, .wire-label, .wire-hit, .wire-line, .junction-handle) { cursor: pointer; }
@@ -1394,9 +1396,11 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .md-styled .md-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85em; }
 .md-styled .hl-c { font-style: normal; }
 .md-source [class^="hl-"] { fill: currentColor; }
-/* Táblázat és CSV: a jobb oldalon nincs a görgetősávnak fenntartott sáv (a tartalomhoz igazított dobozban fölösleges
-   üres hely volt); a görgetősáv, ha kell, a tartalom fölött jelenik meg. */
-.node-note:has(> :is(.node-csv, .tn-table-wrap)) { padding-right: 10px; }
+/* Táblázat és CSV (döntés: 2026-12-08): nincs belső margó, a táblázat bal széle és teteje a doboz kerete; a görgetősáv,
+   ha kell, a tartalom fölött jelenik meg. A sarok lekerekítése a dobozé (editor.js boxShapeGeometry: 5 px). A szerver
+   nyugalmi képe ugyanígy (StaticBoxes.swift fileBox). */
+.node-file.node-grid { padding: 0; }
+.node-grid .node-note { padding: 0; border-radius: 5px; }
 /* Grafikon (chart.js): a doboz teljes tartalomterületét kitölti, nem görög. */
 .node-chart { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .node-chart .tn-chart { display: block; flex: none; }
@@ -2058,23 +2062,21 @@ svg text { text-rendering: geometricPrecision; }
    így szerkesztésbe lépéskor a tartalom nem mozdul. A sorszámok sávja a doboztól balra, az oszlopbetűk és a képletsor
    fölötte: a szerkesztő negatív margóval nyúlik ki a doboz HTML-rétegének keretéből (az nem vág le, editor.js
    renderFileBox).
-   Bal kinyúlás: 36 (sorszámok) + 14 (4 rés + 10 a doboz belső margója); felső: 28 (képletsor) + 24 (oszlopbetűk) + 14. */
+   Bal kinyúlás: 36 (sorszámok) + 4 (rés; a táblázatdoboznak nincs belső margója); felső: 28 (képletsor) + 24
+   (oszlopbetűk) + 4. */
 .node-file.table-editing, .node-file.table-editing .node-body { overflow: visible; }
 .node-file-stack:has(> .table-editing) > .node-above { visibility: hidden; }
-.tn-table-editor { --tn-out-left: 50px; --tn-out-top: 66px; box-sizing: border-box; margin: calc(-1 * var(--tn-out-top)) 0 0 calc(-1 * var(--tn-out-left));
+.tn-table-editor { --tn-out-left: 40px; --tn-out-top: 56px; box-sizing: border-box; margin: calc(-1 * var(--tn-out-top)) 0 0 calc(-1 * var(--tn-out-left));
   width: calc(100% + var(--tn-out-left)); height: calc(100% + var(--tn-out-top)); }
 .tn-table-editor > .tn-formula-bar { flex: none; box-sizing: border-box; height: 28px; border: 1px solid var(--tn-line); border-radius: 6px; }
 .tn-table-editor > .tn-problem { order: 3; }
-.tn-table-editor > .tn-grid { grid-template: 24px 14px minmax(0, 1fr) / 36px 14px minmax(0, 1fr); }
+.tn-table-editor > .tn-grid { grid-template: 24px 4px minmax(0, 1fr) / 36px 4px minmax(0, 1fr); }
 .tn-grid > .tn-corner { grid-area: 1 / 1; border-radius: 5px 0 0 0; }
 .tn-colstrip { grid-area: 1 / 3; border-radius: 5px 5px 0 0; }
 .tn-rowstrip { grid-area: 3 / 1; border-radius: 0 0 0 5px; }
 .tn-grid > .tn-table-scroll-host { grid-area: 3 / 3; }
-/* Az olvasó nézet belső térköze (.node-note: 8 / 20 / 8 / 10 px) a rácsban és a fejlécsávokban is: a cellák és a
-   fejlécek ugyanott állnak, mint olvasáskor. */
-.tn-table-scroll { box-sizing: border-box; padding: 8px 20px 8px 10px; }
-.tn-colstrip { padding-left: 10px; }
-.tn-rowstrip { padding-top: 8px; }
+/* Az olvasó nézethez hasonlóan nincs belső térköz: a cellák és a fejlécek ugyanott állnak, mint olvasáskor. */
+.tn-table-scroll { box-sizing: border-box; padding: 0; }
 /* „Tartalom a dobozhoz” (editor.js renderTableFit, Rendering.swift fileBox): a táblázat CSS-transzformmal kicsinyedik
    (.html-part.table-fit); itt skálázatlanul rendeződik. Szerkesztéskor a sorszámok és az oszlopbetűk 4 px-re a táblázattól. */
 .table-fit-body { box-sizing: border-box; width: max-content; font-family: system-ui, sans-serif; line-height: 1.4; pointer-events: auto; }

@@ -4,8 +4,8 @@
 // nézet a saját soraira számolja át – a sorok a fájlbeli sorszámuk (`data-row`) szerint, ennek hiányában a sorrendjük
 // szerint. Más tartalomnál (szövegfájl, táblázat) a képpont változatlanul megy.
 
-// table-view.js defaultRowHeight; app.css .tn-table-scroll felső belső térköze.
-const rowHeight = 24, scrollPad = 8;
+// table-view.js defaultRowHeight; app.css .tn-table-scroll felső belső térköze (2026-12-08 óta nincs: 0).
+const rowHeight = 24, scrollPad = 0;
 
 // Nagy CSV (2026-12-07, docs/csv-lathato-sorok-plan.md): az olvasó nézet csak a látható sorokat rajzolja ki
 // (`table.node-csv[data-virtual]`), a többit kitöltő sorok tartják. A sorok egyforma magasak, így a helyük számolható:

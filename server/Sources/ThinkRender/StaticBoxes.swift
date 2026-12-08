@@ -722,11 +722,11 @@ private func csvGrid(_ rows: [[String]], fontSize: Double) -> Grid {
     return grid
 }
 
-/// A CSV közös görgetési helyzete (csv-scroll.js: fájlsor × 24 px + 8 px, a táblázatnézet képpontjai) az olvasó nézet
+/// A CSV közös görgetési helyzete (csv-scroll.js: fájlsor × 24 px, a táblázatnézet képpontjai) az olvasó nézet
 /// képpontjaiban (`csvToReader` párja): a sor, amelynek fájlbeli sorszáma eléri a célt, és azon belül az arány.
 private func csvReaderScroll(_ y: Double, lines: [Int], fontSize: Double, padTop: Double) -> Double {
     guard !lines.isEmpty, y > 0 else { return max(0, y) }
-    let target = max(0, y - 8) / 24, line = Int(target.rounded(.down))
+    let target = max(0, y) / 24, line = Int(target.rounded(.down))
     let index = lines.firstIndex { $0 >= line } ?? lines.count - 1
     let height = csvRowHeight(fontSize), top = padTop + 0.5 + Double(index) * height
     return max(0, (top + (lines[index] == line ? (target - Double(line)) * height : 0)).rounded())
@@ -1051,8 +1051,11 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         let grid = node.type == "table" || node.type == "csv"
         // .node-note: 8 px a doboz belső margója, utána a jegyzet saját belső margója.
         let notebook = paper == "notebook"
-        let pad = notebook ? (top: 10.0, right: 14.0, bottom: 10.0, left: 46.0) : (top: 8.0, right: grid ? 10.0 : 20.0, bottom: 8.0, left: 10.0)
-        let box = (x: left + 8, y: top + 8, width: max(0, width - 16), height: max(0, height - 16))
+        // Táblázat és CSV (app.css .node-grid, döntés: 2026-12-08): nincs belső margó, a táblázat bal széle és teteje a doboz kerete.
+        let pad = grid ? (top: 0.0, right: 0.0, bottom: 0.0, left: 0.0)
+            : notebook ? (top: 10.0, right: 14.0, bottom: 10.0, left: 46.0) : (top: 8.0, right: 20.0, bottom: 8.0, left: 10.0)
+        let inset = grid ? 0.0 : 8.0
+        let box = (x: left + inset, y: top + inset, width: max(0, width - 2 * inset), height: max(0, height - 2 * inset))
         let inner = (width: max(10, box.width - pad.left - pad.right), height: max(0, box.height - pad.top - pad.bottom))
         let ext = (file.filename.map { ($0 as NSString).pathExtension } ?? "").lowercased()
         var body = "", contentWidth = inner.width, contentHeight = 0.0
@@ -1074,8 +1077,14 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                 if node.type == "table" { made = (try? TableDocument.decode(Data(text.utf8))).map { tableGrid($0, fontSize: fontSize) } }
                 else {
                     let lines = parseCSVLines(preview, separator: TableCSV.detectSeparator(preview, ext: ext))
-                    made = csvGrid(lines.map(\.cells), fontSize: fontSize)
-                    scrollY = csvReaderScroll(scroll.y, lines: lines.map(\.index), fontSize: fontSize, padTop: pad.top)
+                    // A kis CSV (legfeljebb 300 adatsor, editor.js csvVirtualFrom) olvasó nézete a szerkesztő rácsa
+                    // (csvGridDocument, minden sor; 2026-12-08); a görgetés így a közös egységben van (csv-scroll.js).
+                    if lines.count - 1 <= 300, let document = csvGridDocument(text, ext: ext) {
+                        made = tableGrid(document, fontSize: fontSize, allRows: true)
+                    } else {
+                        made = csvGrid(lines.map(\.cells), fontSize: fontSize)
+                        scrollY = csvReaderScroll(scroll.y, lines: lines.map(\.index), fontSize: fontSize, padTop: pad.top)
+                    }
                 }
                 if let made {
                     contentWidth = made.width + 1
@@ -1137,7 +1146,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
         }
         _ = contentWidth; _ = contentHeight
         if !body.isEmpty {
-            output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(box.width))\" height=\"\(n(box.height))\" rx=\"7\"/></clipPath>"
+            output += "<clipPath id=\"\(clipID)\"><rect x=\"\(n(box.x))\" y=\"\(n(box.y))\" width=\"\(n(box.width))\" height=\"\(n(box.height))\" rx=\"\(grid ? 5 : 7)\"/></clipPath>"
                 + "<g clip-path=\"url(#\(clipID))\">\(body)</g>"
             if StaticRest.scrollbars, let total {
                 output += staticScrollbars(area: box, total: total, scroll: shown, ink: ink)
@@ -1167,8 +1176,8 @@ private func controlStyle(dark: Bool) -> (fill: String, line: String, ink: Strin
     return dark ? ("#253140", "#49596d", "#e4ecf7", "#a7b8ff") : ("#ffffff", "#d8e2ef", "#202d41", "#304ccc")
 }
 
-/// „Tartalom a dobozhoz” táblázat és CSV (fittedTable párja): a tábla egyenletesen nagyítva, a doboz bal felső sarkától
-/// 20 / 18 px-re, a tábla méretére vágva.
+/// „Tartalom a dobozhoz” táblázat és CSV (fittedTable párja): a tábla egyenletesen nagyítva, a doboz bal felső sarkából
+/// (margó nélkül, 2026-12-08), a tábla méretére vágva.
 private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface: String?) -> String? {
     guard let text else { return nil }
     let document: TableDocument
@@ -1184,8 +1193,8 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
         return nil
     }
     let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = size.height + 1
-    let scale = max(0.05, min(8, (node.width - 50) / width, (node.height - 36) / height))
-    let x = node.position.x - node.width / 2 + 20, y = node.position.y - node.height / 2 + 18
+    let scale = max(0.05, min(8, node.width / width, node.height / height))
+    let x = node.position.x - node.width / 2, y = node.position.y - node.height / 2
     let grid = tableGrid(document, fontSize: node.fontSize, allRows: true)
     let clip = "fit-clip-" + escaped(node.id)
     return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) scale(\(number(scale)))\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
