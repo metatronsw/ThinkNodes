@@ -12,6 +12,12 @@ export async function fetchPage(signal) {
 // Ha a kép változata (`?v=`) más, a megtartott elem csak az új címet kapja: a böngésző a régi képet mutatja, amíg az új
 // be nem töltődik – az sem villan.
 const imageKey = img => (img.getAttribute("src") ?? "").split("?")[0];
+// A cím a megjelenítési mód (`mode=`, site-mode.js) nélkül: a megtartott kép módja a lapé, a szerver HTML-je nem hordozza.
+const withoutMode = source => {
+  const url = new URL(source, location.href);
+  url.searchParams.delete("mode");
+  return url.pathname + url.search;
+};
 export function keepImages(existing, replacement) {
   const old = new Map();
   for (const img of existing.querySelectorAll("img[src]")) {
@@ -27,7 +33,7 @@ export function keepImages(existing, replacement) {
     for (const {name} of [...kept.attributes]) if (!img.hasAttribute(name)) kept.removeAttribute(name);
     const source = img.getAttribute("src");
     img.replaceWith(kept);
-    if (kept.getAttribute("src") !== source) kept.setAttribute("src", source);
+    if (withoutMode(kept.getAttribute("src")) !== withoutMode(source)) kept.setAttribute("src", source);
   }
 }
 

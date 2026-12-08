@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-08 késő éjjel – Kártyacím, sötét mód, helyi menü az oldaltérképen
+
+- **Kártyacím:** a lapkártya fölé víve a teljes cím kiemelt címkében látszik, a bélyegképpel együtt.
+- **Sötét mód:** a lapok betöltéskor nem villannak fel világosan; a bélyegképek betöltés után nem töltődnek le újra.
+- **Helyi menü (kísérleti):** a fájlok és mappák „⋯” gombja helyett jobb kattintásra, érintésre hosszú nyomásra nyílik a menü az egér / ujj helyén (billentyűvel: helyi menü gomb, Shift+F10). Szkript nélkül a gomb marad.
+
 ## 2026-12-08 éjjel – Oldaltérkép, Admin, Log és Chat
 
 - **Oldaltérkép gombsora:** a Files gomb balra, a Feltöltés mellett.

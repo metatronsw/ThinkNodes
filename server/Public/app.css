@@ -2322,6 +2322,19 @@ svg text { text-rendering: geometricPrecision; }
 :root { --sheet-card-width: 168px; }
 .tree-sheets { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, var(--sheet-card-width)); gap: 14px; align-items: start; }
 .tree-sheet { min-width: 0; }
+/* A kártya címe egy sorban, levágva („…”); rámutatva (és billentyűvel kijelölve) a teljes cím kiemelt címkében, a
+   bélyegképpel együtt megemelve. A címke a sor alján marad és felfelé nő (a cím doboza egysornyi magas marad), így a
+   rács nem mozdul el, a hosszú cím a fölötte lévő sorra lóg. */
+.tree-sheet .sub-preview.preview-link > .tree-sheet-title { display: flex; align-items: flex-end; height: 1.3em; line-height: 1.3; overflow: visible; white-space: normal; }
+.tree-sheet-title > span { display: block; min-width: 0; max-width: calc(100% + 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-inline: -6px; padding: 1px 6px; border: 1px solid transparent; border-radius: 6px;
+  transition: transform .09s ease, background-color .09s ease, border-color .09s ease; }
+.preview-link:is(:hover, :focus-visible) > .tree-sheet-title > span {
+  position: relative; z-index: 6; max-width: none; white-space: normal; overflow-wrap: anywhere; overflow: visible;
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper)); border-color: var(--accent); color: var(--accent-ink);
+  box-shadow: var(--card-shadow-hover); transform: translateY(-2px); }
+:root[data-display="dark"] .preview-link:is(:hover, :focus-visible) > .tree-sheet-title > span { color: inherit; }
+@media (prefers-reduced-motion: reduce) { .tree-sheet-title > span { transform: none !important; } }
 .tree-folder { margin: .5rem 0; }
 .tree-folder > summary { cursor: pointer; padding: 4px 0; margin-bottom: .5em; font-size: 1.05rem; }
 .tree-folder > summary > a { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
@@ -2596,9 +2609,24 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .opens-up > :is(.file-actions-panel, .new-item-form) { top: auto; bottom: calc(100% + 4px); }
 /* Az almappa „⋯” menüje a mappa sorának jobb szélén (nem foglal külön sort). */
 .tree-folder { position: relative; }
-/* Az almappa „⋯” menüje a mappa sorának bal szélén, a fa vonala mellett (a sor helyet hagy neki). */
-.tree-folder > .folder-actions { position: absolute; top: 0; left: 0; }
-.tree-folder:has(> .folder-actions) > summary { padding-inline-start: 38px; }
+/* Az almappa „⋯” menüje a mappa sorának bal szélén, a fa vonala mellett (a sor helyet hagy neki); a lenyíló elem előtt,
+   így csukott mappánál is elérhető. */
+.folder-entry { position: relative; }
+.folder-entry > .folder-actions { position: absolute; top: 0; left: 0; }
+.folder-entry:has(> .folder-actions) > .tree-folder > summary { padding-inline-start: 38px; }
+/* Kísérleti (2026-12-08): szkripttel a fájlok és mappák „⋯” gombja nem látszik, a menüjük jobb kattintásra, az egér
+   helyén nyílik (sitemap.js `context-menus`). Szkript nélkül marad a gomb. */
+#sitemap.context-menus :is(.tree-files .file-actions, .folder-entry > .folder-actions, .web-entry > .folder-actions) { position: absolute; top: 0; left: 0; }
+#sitemap.context-menus :is(.tree-files .file-actions, .folder-entry > .folder-actions, .web-entry > .folder-actions) > summary { display: none; }
+#sitemap.context-menus .file-grid.with-actions { grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); }
+#sitemap.context-menus .file-grid.with-actions > li { position: relative; }
+#sitemap.context-menus .file-grid.with-actions > li > .file-name { padding-inline-start: 8px; }
+#sitemap.context-menus :is(.folder-entry, .web-entry):has(> .folder-actions) > .tree-folder > summary { padding-inline-start: 0; }
+#sitemap .file-actions.at-pointer > .file-actions-panel { position: fixed; right: auto; bottom: auto; }
+/* Érintésre hosszú nyomással nyílik (sitemap.js): a böngésző saját hosszú nyomásos előugrója (link-előnézet, kijelölés)
+   ne jöjjön elő a fájl- és mappasorokon. */
+#sitemap.context-menus :is(.tree-files > li, .folder-entry > .tree-folder > summary, .web-entry > .tree-folder > summary) {
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .folder-actions > .file-actions-panel, .tree-files .file-actions > .file-actions-panel { left: 0; right: auto; }
 
 /* Az oldaltérképen a projekt állapota azoknak, akik nem szerkeszthetik (a Projekt beállítások gomb helyett). */

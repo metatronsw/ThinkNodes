@@ -14,7 +14,11 @@ import {chatLogDialog, element} from "./chat-log.js?v=1";
 let main = document.querySelector("#sitemap");
 
 // Csak szkripttel működő gombok (pl. Mappa feltöltése): a szerver rejtve küldi őket.
-const revealScripted = () => { for (const element of main.querySelectorAll("[data-needs-script][hidden]")) element.hidden = false; };
+const revealScripted = () => {
+  for (const element of main.querySelectorAll("[data-needs-script][hidden]")) element.hidden = false;
+  // Kísérleti: a fájlok és mappák „⋯” gombja helyett jobb kattintásos helyi menü (lent, `contextmenu`).
+  main.classList.add("context-menus");
+};
 revealScripted();
 
 // A Log sorainál a szerző nevének színe (a Log oldalán is szkript teszi rá: a stílus-attribútum tiltott).
@@ -604,7 +608,16 @@ function closePopups(except = null) {
 }
 document.addEventListener("toggle", event => {
   const popup = event.target;
-  if (!(popup instanceof HTMLDetailsElement) || !popup.matches(popupSelector) || !popup.open) return;
+  if (!(popup instanceof HTMLDetailsElement) || !popup.matches(popupSelector)) return;
+  if (!popup.open) {
+    // Az egér helyén nyílt helyi menü bezárult: a panel visszakapja a szokott helyét.
+    if (popup.classList.contains("at-pointer")) {
+      popup.classList.remove("at-pointer");
+      const panel = popup.querySelector(":scope > .file-actions-panel");
+      if (panel) panel.style.left = panel.style.top = "";
+    }
+    return;
+  }
   closePopups(popup);
   // A fájl áthelyezésének célmappái: az oldal egyetlen listájából (Server.swift fileActions `pick`), a fájl saját mappája nélkül.
   for (const select of popup.querySelectorAll("select[data-move-targets]")) {
@@ -616,7 +629,7 @@ document.addEventListener("toggle", event => {
   }
   popup.classList.remove("opens-up");
   const panel = popup.querySelector(":scope > :is(.file-actions-panel, .new-item-form)");
-  if (!panel || popup.matches(".sheet-properties")) return;
+  if (!panel || popup.matches(".sheet-properties, .at-pointer")) return;
   const below = window.innerHeight - popup.getBoundingClientRect().bottom, above = popup.getBoundingClientRect().top;
   if (panel.getBoundingClientRect().height + 12 > below && above > below) popup.classList.add("opens-up");
 }, true);
@@ -624,6 +637,77 @@ document.addEventListener("pointerdown", event => {
   const inside = event.target.closest?.(popupSelector);
   closePopups(inside ?? null);
 });
+
+// Kísérleti helyi menü (2026-12-08): a fájl sorára, illetve a mappa (és a weboldal mappájának) sorára jobb gombbal
+// kattintva a „⋯” menü panelje nyílik az egér helyén – a gomb maga szkripttel nem látszik (app.css `context-menus`).
+// Billentyűvel (helyi menü gomb, Shift+F10) a sor bal alsó sarkánál, érintéssel hosszú nyomásra (lent). Ahol nincs menü
+// (nincs jogod), a böngészőé marad.
+function contextPopup(target) {
+  const row = target.closest?.("#sitemap .tree-files > li");
+  if (row) return row.querySelector(":scope > .file-actions");
+  const summary = target.closest?.("#sitemap .tree-folder > summary");
+  const holder = summary?.parentElement.parentElement;
+  return holder?.matches(".folder-entry, .web-entry") ? holder.querySelector(":scope > .folder-actions") : null;
+}
+// A menü megnyitása a megadott pontnál (a képernyő szélén belül tartva). `focus`: billentyűvel nyitva az első mező kapja
+// a fókuszt (egérrel és érintéssel nem – érintésnél a billentyűzet felugrana).
+function openAtPointer(popup, x, y, focus) {
+  const panel = popup.querySelector(":scope > .file-actions-panel");
+  if (!panel) return false;
+  closePopups();
+  popup.classList.add("at-pointer");
+  popup.open = true;
+  const size = panel.getBoundingClientRect();
+  panel.style.left = Math.max(8, Math.min(x, innerWidth - size.width - 8)) + "px";
+  panel.style.top = (y + size.height + 8 > innerHeight ? Math.max(8, y - size.height) : y) + "px";
+  if (focus) panel.querySelector("input:not([type=hidden]), select, button")?.focus({preventScroll: true});
+  return true;
+}
+const menuReady = popup => popup && !popup.hidden && main.classList.contains("context-menus");
+document.addEventListener("contextmenu", event => {
+  const popup = contextPopup(event.target);
+  if (!menuReady(popup)) return;
+  event.preventDefault();
+  // Androidon a hosszú nyomás maga is `contextmenu`-t küld: ha a menü már nyitva van (lent), nem nyílik újra.
+  if (popup.open && popup.classList.contains("at-pointer")) return;
+  let x = event.clientX, y = event.clientY;
+  const keyboard = !x && !y;
+  if (keyboard) {
+    const box = (event.target.closest("li, summary") ?? event.target).getBoundingClientRect();
+    x = box.left; y = box.bottom;
+  }
+  openAtPointer(popup, x, y, keyboard);
+});
+// Érintésre: hosszú nyomás (kb. fél másodperc) a fájl vagy mappa során – az iPad / iPhone Safari nem küld `contextmenu`-t.
+// Elmozduló ujj (görgetés) vagy korábbi felengedés nem nyitja meg; a megnyitás után a felengedés nem követi a linket.
+const pressDelay = 500, pressSlop = 10;
+let press = null, swallowClick = 0;
+function cancelPress() { if (press) { clearTimeout(press.timer); press = null; } }
+document.addEventListener("pointerdown", event => {
+  cancelPress();
+  if (event.pointerType !== "touch" || !event.isPrimary) return;
+  const popup = contextPopup(event.target);
+  if (!menuReady(popup)) return;
+  const {clientX: x, clientY: y} = event;
+  press = {x, y, timer: setTimeout(() => {
+    press = null;
+    if (popup.open && popup.classList.contains("at-pointer")) return;
+    if (openAtPointer(popup, x, y + 16, false)) swallowClick = Date.now();
+  }, pressDelay)};
+}, true);
+document.addEventListener("pointermove", event => {
+  if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > pressSlop) cancelPress();
+}, {passive: true});
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, cancelPress, true);
+document.addEventListener("click", event => {
+  if (!swallowClick || Date.now() - swallowClick > 1500) return;
+  // A nyomás felengedése utáni kattintás akkor is elnyelve, ha a frissen nyílt panel egyik gombjára esne.
+  swallowClick = 0;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+// Görgetéskor az egér helyén nyílt menü bezárul (a helye a képernyőhöz kötött, a sor elmozdulna alóla).
+addEventListener("scroll", () => { cancelPress(); for (const popup of document.querySelectorAll("#sitemap details.at-pointer[open]")) popup.open = false; }, {passive: true});
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || !document.querySelector(popupSelector + "[open]")) return;
   closePopups();

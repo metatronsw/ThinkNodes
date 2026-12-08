@@ -558,7 +558,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let failed = req.query[String.self, at: "err"] == "chat"
             return htmlPage(title: "Chat · \(labels.first ?? project)", body: """
                 \(siteHeader(path: encoded, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: labels, here: "/" + encoded + "/?map", next: root.chatAddress))
-                <script type="module" src="/sitemap.js?v=37"></script>
+                <script type="module" src="/sitemap.js?v=39"></script>
                 <main class="shell sitemap chat-page" id="sitemap" data-csrf="\(token(req))" data-folder="\(encoded)" data-editable="false" data-manage="false" data-member="true" data-view="chat">
                   <div class="page-heading chat-page-heading"><h1>\(uiIcon("comment"))Chat</h1>\
                 <input type="search" class="chat-search" data-chat-search placeholder="Keresés a csevegésben…" aria-label="Keresés a csevegésben" hidden data-needs-script>\
@@ -3534,7 +3534,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         return """
             <li class="tree-sheet">
               <a class="sub-preview preview-link" data-scope="sheet" data-main="\(item.path.isMain)" data-path="\(item.path.url)" \(titleData) \(folderData) \(menuState(item.access.sheetRule)) data-manage="\(item.access.manageable)" href="\(item.path.address)" data-map="\(item.path.mapAddress)"\(item.path.url == chosen ? " aria-current=\"true\"" : "") title="Megnyitás a szerkesztőben">
-                <strong>\(sheetMark(item.path.isMain))\(escaped(item.worksheet.title))\(item.access.hidden ? " <small class=\"muted\">· rejtett</small>" : "")</strong>
+                <strong class="tree-sheet-title"><span>\(sheetMark(item.path.isMain))\(escaped(item.worksheet.title))\(item.access.hidden ? " <small class=\"muted\">· rejtett</small>" : "")</span></strong>
                 \(thumbnailFrame(item.path, revision: item.worksheet.revision, stamp: item.thumbnail, locked: item.access.locked))
               </a>
             </li>
@@ -3718,12 +3718,13 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
                 <details class="file-actions folder-actions"\(canManage ? "" : " data-needs-script hidden")><summary class="button small" aria-label="A mappa műveletei · \(escaped(name))" title="A mappa műveletei">\(uiIcon("more"))</summary><div class="file-actions-panel panel">\(upload)\(manage)</div></details>
                 """
         }
-        // A mappa sora: a neve, zárójelben a lapok száma (és ha van, a fájloké).
+        // A mappa sora: a neve, zárójelben a lapok száma (és ha van, a fájloké). A „⋯” menü a lenyíló elem előtt (a csukott
+        // `<details>` a tartalmát elrejtené): szkripttel helyi menüként, a mappa sorára jobb gombbal kattintva nyílik.
         return """
-            <details class="tree-folder" open data-web-key="\(escaped("#folder:" + url))" data-drop-folder="\(url)"\(uploadZone(list))>
+            <div class="folder-entry">\(folderActions)<details class="tree-folder" open data-web-key="\(escaped("#folder:" + url))" data-drop-folder="\(url)"\(uploadZone(list))>
               <summary><a href="/\(url)/?map">\(uiIcon("folder"))<span>\(escaped(list.title ?? list.folder.name))</span></a> <small class="muted" title="\(count) lap\(list.files.isEmpty ? "" : ", \(list.files.count) fájl")">(\(count)\(list.files.isEmpty ? "" : " lap, \(list.files.count) fájl"))</small></summary>
-              \(folderActions)<div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div>
-            </details>
+              <div class="tree-children">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div>
+            </details></div>
             """
     }
     let omitted = tree.omitted > 0 ? "<p class=\"muted\">… és még \(tree.omitted) almappa: a saját oldalukon láthatók.</p>" : ""
@@ -4006,7 +4007,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     let parentFolder = folder.parts.count > 1 ? mapAddress(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")) : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=37"></script>
+        <script type="module" src="/sitemap.js?v=39"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
