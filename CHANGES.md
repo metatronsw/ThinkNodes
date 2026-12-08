@@ -6,6 +6,8 @@
 - **Kis CSV:** a 300 sornál rövidebb CSV nyugalomban is a szerkesztő rácsát mutatja, így kijelöléskor és szerkesztéskor nem ugrik.
 - **Safari:** a táblázat és a CSV a böngésző minimális betűméret-beállításától függetlenül ugyanúgy néz ki nyugalomban, kijelölve és szerkesztve.
 - **Vonalak:** 15% alatti nagyításon a vonalak animációja áll.
+- **Táblázat betűmérete:** a táblázat gyors eszközei között is van betűméret-választó (mint a CSV-nél).
+- **„Tartalom a dobozhoz” táblázat:** átméretezéskor a doboz a táblázat arányát tartja, így a táblázat mindig teljesen kitölti (üres sáv nélkül, torzítás nélkül). A kapcsoló bekapcsolásakor a doboz a táblázat arányát veszi fel, az „Automatikus méret” a táblázat saját méretére állítja.
 
 ## 2026-12-07 este – A kijelölt doboz HTML-je külön rétegben
 

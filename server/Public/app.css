@@ -1401,6 +1401,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    nyugalmi képe ugyanígy (StaticBoxes.swift fileBox). */
 .node-file.node-grid { padding: 0; }
 .node-grid .node-note { padding: 0; border-radius: 5px; }
+.node-grid .node-note[data-fits] { overflow: hidden; }
 /* Grafikon (chart.js): a doboz teljes tartalomterületét kitölti, nem görög. */
 .node-chart { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .node-chart .tn-chart { display: block; flex: none; }

@@ -1,3 +1,8 @@
+- 2026-12-08 · „Tartalom a dobozhoz” táblázat: átméretezéskor arányzár (a doboz a táblázat arányát tartja, mindig teljesen kitöltve), bekapcsoláskor a doboz a táblázat arányát veszi fel, az „Automatikus méret” a táblázat saját mérete; a nagyítás a kirajzolt tábla méretéből számol (vastag cellakeret, nagy betű).
+- 2026-12-08 · Új mérőszkript: `chrome-table-fit.mjs` (az igazított táblázat arányzára); a `safari-table-resize.py` az igazított táblázat kitöltését is kiírja.
+- 2026-12-08 · A táblázatdoboz összehúzás után újra a teljes táblázat méretére húzható: a korlát a kirajzolt táblából mér (nagy betűnél a sor megnő), és ha a doboz befogadja a táblát, Safari sem hagy bent görgetősávot.
+- 2026-12-08 · A táblázat gyors eszközei között is van betűméret-választó (mint a CSV-nél); a kitöltő táblázat skálája nagy betűnél a megnőtt sorokkal számol (szerkesztő és szerver).
+- 2026-12-08 · Új mérőszkriptek: `chrome-table-resize.mjs`, `safari-table-resize.py` (táblázatdoboz összehúzása és visszahúzása valódi egérrel).
 - 2026-12-08 · A vonalak animációja 15% alatti nagyításon áll (`wireStill`): Safariban p1000 teljes nézetében a pásztázás kb. 20 → 53–59 fps, a nagyítás 11–15 → 24–26 fps.
 - 2026-12-08 · A táblázat és a CSV bal és felső széle a doboz kerete (nincs belső margó), a nyugalmi kép is így rajzol; a kis CSV olvasóképe a szerkesztő rácsa, így kijelöléskor és szerkesztéskor nem ugrik.
 - 2026-12-08 · Safari minimális betűmérete nem változtatja meg a táblázat és a CSV élő képét (`font-zoom.js`): a kijelölés és a szerkesztés a nyugalmi képpel azonos.

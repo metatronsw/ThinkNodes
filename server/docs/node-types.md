@@ -234,6 +234,10 @@ Importált szöveges fájl: minden nem bináris fájl (UTF-8, NUL bájt nélkül
    - `csv` (`base: text`): táblázatként jelenik meg (olvasó nézetben legfeljebb 5000 sor × 100 oszlop, a fájl első 1 000 000 karaktere). „Tartalom a dobozhoz”
      (`contentFit`, mint a táblázatnál): a szerkesztő táblázatdokumentuma arányosan a dobozhoz skálázva (`editor.js fitDocument`,
      `Rendering.swift csvGridDocument`).
+   - Méretezés (2026-12-08): a táblázat és a CSV bal és felső széle a doboz kerete (nincs belső margó). Sima nézetben a doboz
+     legfeljebb a kirajzolt táblázat mérete; kisebbre véve levág és görgethető. „Tartalom a dobozhoz” esetén arányzár: a doboz a
+     táblázat arányát tartja (bekapcsoláskor is erre áll), így a táblázat mindig teljesen kitölti. Az „Automatikus méret” a dobozt
+     a táblázat saját méretére állítja (a bal felső sarok helyben marad).
 3. **Fejléc és megjegyzés:** felül a fájlnév (elrejthető), nincs külön cím. Alul megjegyzés: sima szöveg (2026-11-28 előtt markdown),
    balra / középre / jobbra igazítható, elrejthető.
 4. **Egy forrás, mentés:** egy dobozt egyszerre csak egy felhasználó foghat és szerkeszthet (a kijelölés zárol),

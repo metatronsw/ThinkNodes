@@ -39,9 +39,13 @@ const kind = value => typeof value === "number" ? "num" : typeof value === "bool
 const columnWidth = (doc, c) => Math.max(16, Math.min(doc.cols?.[columnName(c)]?.w ?? defaultColumnWidth, 2000));
 export const rowHeight = (doc, r) => Math.max(12, Math.min(doc.rows?.[String(r + 1)]?.h ?? defaultRowHeight, 2000));
 // A táblázat teljes magassága (legfeljebb `maxRows` sor); a „Tartalom a dobozhoz” skálájához (editor.js tableFitZoom).
-export function tableHeight(doc, maxRows = Infinity) {
+// `fontSize`: a doboz betűmérete – a sor legalább a szöveg magas (app.css .tn-table: 0,9 em, 1,3-es sormagasság,
+// 2 + 2 px belső margó, 1 px keret), nagy betűnél a böngésző a 24 px-es sort is megnöveli (StaticBoxes.swift tableGrid).
+export const leastRowHeight = fontSize => fontSize * .9 * 1.3 + 5;
+export function tableHeight(doc, maxRows = Infinity, fontSize = 0) {
+  const least = fontSize ? leastRowHeight(fontSize) : 0;
   let height = 0;
-  for (let r = 0; r < Math.min(doc.size.rows, maxRows); r++) height += rowHeight(doc, r);
+  for (let r = 0; r < Math.min(doc.size.rows, maxRows); r++) height += Math.max(least, rowHeight(doc, r));
   return height;
 }
 

@@ -1192,10 +1192,11 @@ private func staticFittedTable(_ node: Idea, text: String?, ink: String, surface
     default:
         return nil
     }
-    let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = size.height + 1
+    // A magasság a rács sormagasságaiból (nagy betűnél a sor a szöveghez nő, mint a szerkesztőben: tableHeight).
+    let grid = tableGrid(document, fontSize: node.fontSize, allRows: true)
+    let size = TableHTML.size(document, maxRows: document.size.rows), width = size.width + 1, height = grid.heights.reduce(0, +) + 1
     let scale = max(0.05, min(8, node.width / width, node.height / height))
     let x = node.position.x - node.width / 2, y = node.position.y - node.height / 2
-    let grid = tableGrid(document, fontSize: node.fontSize, allRows: true)
     let clip = "fit-clip-" + escaped(node.id)
     return "<g class=\"table-fit\" transform=\"translate(\(n(x)) \(n(y))) scale(\(number(scale)))\"><clipPath id=\"\(clip)\"><rect width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath><g clip-path=\"url(#\(clip))\">"
         + gridSVG(grid, ink: ink, paper: surface, view: (0, 0, width, height), id: "fit-" + escaped(node.id)) + "</g></g>"
