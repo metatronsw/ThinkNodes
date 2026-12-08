@@ -1,3 +1,4 @@
+- 2026-12-08 · Fedora build Swift 6.3-mal: a `releasedRestored` párhuzamos lezárás-hibája javítva, a fordítás figyelmeztetései (felesleges `nonisolated(unsafe)`, a native build-system elavultsági zaja) kitakarítva.
 - 2026-12-08 · Safari nagyítás p1000 teljes nézetében: lassú 26,1 → 53,8, gyors 28,9 → 60 fps (a rács mintája nagyobb csempével, a nézet rétege a rögzített lépték fele alatt mozdulat közben is újra rögzül, a vonalak kiterjedése `getBBox` nélkül).
 - 2026-12-08 · Safari nagyítás `test/perf/doboz-300`: lassú 52,5 → 59,4, gyors 42,2 → 60 fps.
 - 2026-12-08 · Safari nagyítás `test/gorgetes/tipusok`: lassú 54,8 → 60 fps (50% alatt a nem kijelölt dobozok tartalma nem görgethető, így Safari nem rajzolja újra lépésenként).
