@@ -12,7 +12,7 @@ if (document.querySelector("#worksheet-cards")) {
     if (response.status >= 500) throw Error("Az oldal nem érhető el.");
     if (response.redirected || !page.querySelector("#worksheet-cards")) { location.reload(); return; }
     if (!response.ok) throw Error("A projektlista nem érhető el.");
-    updateSection(document, page, "#worksheet-cards");
+    updateSection(document, page, "#worksheet-cards", {inPlace: true});
     updateSection(document, page, ".site-header .header-actions");
   }, {quiet: 3000, maxWait: 10000});
 }

@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-08 – Villanásmentes élő frissítés
+
+- **Oldaltérkép és főoldal:** élő frissítéskor csak az változik, ami tényleg más – egy lap szerkesztése után csak annak a kártyája, új üzenetnél csak az új csevegés-kártya, új ticketnél csak az új Log-sor; a többi kártya nem villan. A lenyitott mappák, a nyitott menü, a félig megírt üzenet és a csevegés görgetése megmarad.
+- **Log oldal:** élő frissítéskor a sorok nem villannak.
+
 ## 2026-12-08 késő éjjel – Kártyacím, sötét mód, helyi menü az oldaltérképen
 
 - **Kártyacím:** a lapkártya fölé víve a teljes cím kiemelt címkében látszik, a bélyegképpel együtt.

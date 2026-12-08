@@ -558,7 +558,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let failed = req.query[String.self, at: "err"] == "chat"
             return htmlPage(title: "Chat · \(labels.first ?? project)", body: """
                 \(siteHeader(path: encoded, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: labels, here: "/" + encoded + "/?map", next: root.chatAddress))
-                <script type="module" src="/sitemap.js?v=39"></script>
+                <script type="module" src="/sitemap.js?v=41"></script>
                 <main class="shell sitemap chat-page" id="sitemap" data-csrf="\(token(req))" data-folder="\(encoded)" data-editable="false" data-manage="false" data-member="true" data-view="chat">
                   <div class="page-heading chat-page-heading"><h1>\(uiIcon("comment"))Chat</h1>\
                 <input type="search" class="chat-search" data-chat-search placeholder="Keresés a csevegésben…" aria-label="Keresés a csevegésben" hidden data-needs-script>\
@@ -3322,8 +3322,10 @@ private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?,
                 + (chat.older > 0 ? "<input type=\"hidden\" name=\"older\" value=\"\(chat.older)\">" : "")
                 + "<button type=\"submit\" title=\"Üzenet törlése\" aria-label=\"Üzenet törlése\">\(uiIcon("trash"))</button></form>"
             : ""
+        // `data-id` mindenhol: az élő frissítés ezzel párosítja az üzeneteket (page-updates.js `morph`), így új üzenetnél csak
+        // az új kártya kerül be, a többi nem cserélődik és nem villan.
         return separator + """
-            <li class="sitemap-chat-line\(message.author == me ? " is-mine" : "")\(mentioned ? " is-mention" : "")"\(full ? " data-id=\"\(escaped(message.id))\"" : "")>\
+            <li class="sitemap-chat-line\(message.author == me ? " is-mine" : "")\(mentioned ? " is-mention" : "")" data-id="\(escaped(message.id))">\
             <span class="sitemap-chat-head">\(avatarSymbol(message.avatar ?? 1, color: message.color ?? "#888888", classes: "track-avatar"))\
             <strong class="track-person-name" data-color="\(escaped(message.color ?? ""))">\(escaped(message.author))</strong>\
             <time datetime="\(ISO8601DateFormatter().string(from: message.time))">\(times.string(from: message.time))</time>\(remove)</span>\
@@ -4007,7 +4009,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     let parentFolder = folder.parts.count > 1 ? mapAddress(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")) : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=39"></script>
+        <script type="module" src="/sitemap.js?v=41"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
@@ -4168,7 +4170,7 @@ private func indexPage(_ items: [ProjectCard], folders: [(path: WorksheetPath, a
     return htmlPage(title: "Munkalapok", body: """
         \(siteHeader(user: session.user, csrf: session.csrf, actions: buttonLink("/utmutato.html", "Útmutató", symbol: "file", classes: headerButtonClass), centerAction: openProject))
         <main class="shell">
-          <script type="module" src="/cards.js?v=4"></script>
+          <script type="module" src="/cards.js?v=5"></script>
           <div class="page-heading"><h1>Munkalapok</h1></div>
           \(guestNotice)
           <div class="project-sections" id="worksheet-cards" data-delete="\(session.user?.role == .admin)" data-csrf="\(session.csrf ?? "")">

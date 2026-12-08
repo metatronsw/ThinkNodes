@@ -357,6 +357,28 @@ function recipientList(names) {
 // Egy ticket sora a listában. A sort a szerver készíti (TrackRoutes.swift trackRowHTML – ugyanezt írja az oldaltérkép is
 // az oldalba): itt csak az kerül rá, ami a lap életében változik – az olvasatlan jele, a kijelölés, az eltelt idő –,
 // és a nevek színe (a stílus-attribútum tiltott, ezért szkript teszi rá).
+// Tartós tárolók (a listák és az oszlopok): újrarajzoláskor ugyanaz az elem marad a helyén, és csak a gyerekei igazodnak
+// (`sync`). Ha a tároló minden kirajzoláskor új volt, a megőrzött sorok is kikerültek az oldalból és visszakerültek
+// (saját rajzolási rétegük újra készült): élő frissítéskor minden kártya villant, egyetlen változott ticket miatt is.
+const containers = new Map();
+function kept(name, tag, props) {
+  let el = containers.get(name);
+  if (!el) containers.set(name, el = element(tag, props));
+  return el;
+}
+// A szülő gyerekei a megadott sorrendben: ami a helyén van, nem mozdul; a fölösleg kikerül, az új / áthelyezett beszúródik.
+function sync(parent, nodes) {
+  const list = nodes.filter(node => node != null && node !== false).map(node => typeof node === "string" ? document.createTextNode(node) : node);
+  const wanted = new Set(list);
+  for (const child of [...parent.childNodes]) if (!wanted.has(child)) child.remove();
+  let cursor = parent.firstChild;
+  for (const node of list) {
+    if (node === cursor) { cursor = cursor.nextSibling; continue; }
+    parent.insertBefore(node, cursor);
+  }
+  return parent;
+}
+
 // A kész sorok elemei azonosítónként megőrizve: ha a sor HTML-je, az olvasatlansága és a kijelölése nem változott, ugyanaz a
 // DOM-elem kerül vissza (újrarajzoláskor nem cserélődik, így az avatarok és a nevek nem villannak fel). Az avatar a
 // betöltött jelből beágyazva (avatarIcon), nem külső `<use>` hivatkozással, amely minden új elemnél újra feloldódik.
@@ -364,9 +386,14 @@ const rowCache = new Map();
 function row(ticket, rows = data.rows) {
   const html = rows.get(ticket.id) ?? "";
   const unseenNow = data.unseen.has(ticket.id), selectedNow = detail?.id === ticket.id && route().name === "ticket";
-  const key = html + "|" + unseenNow + "|" + selectedNow + "|" + ago(ticket.updated);
+  const key = html + "|" + unseenNow + "|" + selectedNow;
   const cached = rowCache.get(ticket.id);
-  if (cached?.key === key && html) return cached.item;
+  // A relatív idő („5 perce”) a megtartott soron frissül, az elem nem cserélődik.
+  if (cached?.key === key && html) {
+    const time = cached.item.querySelector("time"), text = time ? ago(time.dateTime) : "";
+    if (time && time.textContent !== text) time.textContent = text;
+    return cached.item;
+  }
   const template = document.createElement("template");
   template.innerHTML = html;
   const item = template.content.firstElementChild;
@@ -454,13 +481,13 @@ function listView() {
     element("p", {class: "muted track-summary", text: loading ? "Betöltés…"
       : (list.length - hidden) + " látható · összesen " + [...data.tickets.values()].filter(ticket => !ticket.trashed).length + " bejegyzés"
         + (list.length - hidden < list.length ? " (a szűrésnek " + list.length + " felel meg)" : "")}),
-    element("ol", {class: "track-list"}, upper.length ? upper.map(ticket => row(ticket)) : (sections[1].length ? [] : [empty])),
+    sync(kept("list", "ol", {class: "track-list"}), upper.length ? upper.map(ticket => row(ticket)) : (sections[1].length ? [] : [empty])),
     sections[1].length ? element("div", {class: "track-divider"}, [
       element("button", {type: "button", class: "track-divider-toggle", "aria-expanded": String(view.lowerOpen),
         onclick: () => { view.lowerOpen = !view.lowerOpen; saveView(); render(); }},
         [(view.lowerOpen ? "▾ " : "▸ ") + "Lezárt és olvasott (" + sections[1].length + ")"]),
     ]) : null,
-    lower.length ? element("ol", {class: "track-list track-list-lower"}, lower.map(ticket => row(ticket))) : null,
+    lower.length ? sync(kept("lower", "ol", {class: "track-list track-list-lower"}), lower.map(ticket => row(ticket))) : null,
     hidden > 0 ? button("Továbbiak", () => { limit += 100; render(); }, {class: "button track-more"}) : null,
   ];
 }
@@ -846,12 +873,12 @@ function render() {
     : null;
   // A jobb sáv görgetése frissítéskor (pl. élő változás) megmarad.
   const paneScroll = main.querySelector(".track-column-detail")?.scrollTop ?? 0;
-  const content = !wide() ? (routed ?? listView()) : [element("div", {class: "track-columns"}, [
-    element("div", {class: "track-column-list"}, listView().filter(Boolean)),
-    element("div", {class: "track-column-detail"}, routed ?? [element("p", {class: "muted track-placeholder", text: "Válassz egy bejegyzést a listából."})]),
+  const content = !wide() ? (routed ?? listView()) : [sync(kept("columns", "div", {class: "track-columns"}), [
+    sync(kept("columnList", "div", {class: "track-column-list"}), listView()),
+    sync(kept("columnDetail", "div", {class: "track-column-detail"}), routed ?? [element("p", {class: "muted track-placeholder", text: "Válassz egy bejegyzést a listából."})]),
   ])];
   main.classList.toggle("is-wide", wide());
-  main.replaceChildren(...[header(current),
+  sync(main, [header(current),
     problem ? element("p", {class: "track-problem", role: "alert", text: problem}) : null,
     !data.writable && !loading && current.name === "list" ? element("p", {class: "muted", text: "A Logot olvashatod; írni a projekt szerkesztői tudnak."}) : null,
     ...content].filter(Boolean));

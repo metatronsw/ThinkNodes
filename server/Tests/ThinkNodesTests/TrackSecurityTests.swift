@@ -115,8 +115,11 @@ private func signIn(_ browser: some TestingApplicationTester, _ name: String, lo
             let html = try await get(browser, "/titok/?log&from=" + encodeQuery(from), headers: ["Cookie": member.cookie]).body.string
             #expect(html.contains("data-back=\"/titok/?map\""), "from: \(from)")
         }
+        // Lapról nyitva is a projekt oldaltérképére visz; egy mappa oldaltérképe (a mutatott lappal) megmarad.
         let back = try await get(browser, "/titok/?log&from=" + encodeQuery("/titok/al/?page=b"), headers: ["Cookie": member.cookie]).body.string
-        #expect(back.contains("data-back=\"/titok/al/?page=b\""))
+        #expect(back.contains("data-back=\"/titok/?map\""))
+        let map = try await get(browser, "/titok/?log&from=" + encodeQuery("/titok/al/?map&page=b"), headers: ["Cookie": member.cookie]).body.string
+        #expect(map.contains("data-back=\"/titok/al/?map&amp;page=b\"") || map.contains("data-back=\"/titok/al/?map&page=b\""))
     }
 }
 

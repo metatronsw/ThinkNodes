@@ -1,3 +1,7 @@
+- 2026-12-08 · Oldaltérkép: a Szerkesztők, a csevegés és a Log szekció is helyben igazodik élő frissítéskor (eddig a szkript színezése miatt minden frissítéskor kicserélődött és villant); a csevegés csak új üzenetnél görget az aljára.
+- 2026-12-08 · Log oldal: a lista és az oszlopok tárolói megmaradnak újrarajzoláskor, a sorok nem kerülnek ki az oldalból; a relatív idő a megtartott soron frissül (nem cserélődik percenként a sor).
+- 2026-12-08 · A Log Vissza-címének tesztje (TrackSecurityTests) az új viselkedéshez igazítva (lapról nyitva a projekt oldaltérképe).
+- 2026-12-08 · Oldaltérkép és főoldal élő frissítése: a kártyás részek helyben igazodnak (csak a változott kártya frissül), így egy lap szerkesztése után nem villan végig az összes bélyegkép.
 - 2026-12-08 · Oldaltérkép: a lapkártya fölé víve a teljes cím kiemelt címkében látszik, a bélyegképpel együtt megemelve (a rács nem mozdul).
 - 2026-12-08 · Sötét módban a lapok nem villannak fel világosan betöltéskor (a mód már az első kirajzolás előtt beáll); a bélyegképek betöltés után nem töltődnek le újra a `mode=` paraméter miatt.
 - 2026-12-08 · Az oldaltérképen a fájlok és mappák „⋯” gombja helyett jobb kattintásos helyi menü (elfogadva), érintésre hosszú nyomással (szkript nélkül a gomb marad).

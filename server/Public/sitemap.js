@@ -1,7 +1,7 @@
 // A mappa oldaltérképe (Server.swift sitemapPage). Az oldal szkript nélkül is teljes: itt csak a
 // fokozatos javítás van – az oldal részei változáskor teljes újratöltés nélkül cserélődnek, és a kártyák helyi menüje
 // (cards.js). A lapok csak bélyegképként látszanak; a kártya a szerkesztőt nyitja (a nagy megtekintő vászon megszűnt).
-import {fetchPage, keepImages, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
+import {fetchPage, keepImages, morph, updateSection, watchPageUpdates, restartPageUpdates} from "./page-updates.js";
 import {isPost, submitInPlace} from "./inplace-forms.js";
 import "./cards.js?v=4";
 import "./peer-popup.js?v=3";
@@ -27,11 +27,16 @@ paintPeople();
 
 // Csevegés-szekció: a lista az aljára görgetve (a legújabb üzenet látszik), és a látott üzenetek olvasottak – a Fiókom
 // oldal említései ettől tűnnek el (TrackRoutes / Chat.swift `markChatRead`).
-let reportedChat = "";
+let reportedChat = "", scrolledList = null, scrolledLast = null;
 function mountChat() {
   const section = main.querySelector("[data-sitemap-chat]");
   const list = section?.querySelector("[data-chat-list]");
-  if (list) list.scrollTop = list.scrollHeight;
+  // Csak új listánál vagy új üzenetnél görget az aljára (egy változatlan frissítés nem ugrasztja el a felolvasott részt).
+  if (list && (list !== scrolledList || section.dataset.last !== scrolledLast)) {
+    list.scrollTop = list.scrollHeight;
+    scrolledList = list;
+    scrolledLast = section.dataset.last;
+  }
   // A projekt csevegés-csatornája: ha a szekció új feliratkozást hozott, a figyelés átáll.
   if ((section?.dataset.updatesId ?? "") !== watchedChat) watchChat();
   const last = section?.dataset.last, project = section?.dataset.chatProject;
@@ -41,8 +46,10 @@ function mountChat() {
     body: JSON.stringify({time: last})}).catch(() => { reportedChat = ""; });
 }
 
-// A szekció cseréje egy új példányra: a félig megírt üzenet (és a fókusz) megmarad, ha ugyanannak a projektnek a csevegése.
+// A szekció frissítése: ugyanannak a projektnek a csevegése helyben igazodik (csak az új / változott üzenet kerül be, a
+// többi kártya és a félig megírt üzenet a helyén marad, nem villan); más projekté cserével, a félig megírt szöveggel.
 function replaceChat(current, next) {
+  if (current.dataset.chatProject === next.dataset.chatProject) { morph(current, next); paintPeople(); return; }
   const typing = current.querySelector("textarea");
   // Az elküldött szöveg nem marad meg, a fókusz igen (lehet folytatni a gépelést).
   const keep = typing && current.dataset.chatProject === next.dataset.chatProject
@@ -78,7 +85,7 @@ async function refreshChat(signal) {
   if (!next || !now || now.dataset.chatProject !== next.dataset.chatProject) return;
   // A Felhasználók szekció ugyanazzal a csatornával frissül (belépés, kilépés).
   const users = main.querySelector("[data-sitemap-users]"), nextUsers = fragment.querySelector("[data-sitemap-users]");
-  if (users && nextUsers && !users.isEqualNode(nextUsers)) users.replaceWith(nextUsers);
+  if (users && nextUsers && !users.isEqualNode(nextUsers)) morph(users, nextUsers);
   replaceChat(now, next);
   mountChat();
   filterChat();
@@ -173,7 +180,7 @@ function renderChatLog() {
   const form = section.querySelector(".sitemap-chat-form");
   if (form) form.hidden = chatLog.selecting;
   if (!chatLog.selecting) { chatLog.bar?.remove(); chatLog.bar = null; return; }
-  chatLog.bar ??= element("div", {class: "chat-log-bar sitemap-chat-log"});
+  chatLog.bar ??= element("div", {class: "chat-log-bar sitemap-chat-log", "data-client-only": ""});
   if (!section.contains(chatLog.bar)) form ? form.before(chatLog.bar) : section.append(chatLog.bar);
   renderChatLogBar();
 }
@@ -199,7 +206,10 @@ document.addEventListener("keydown", event => {
 // Az oldal részeinek cseréje egy lekért oldalból (változáskor, illetve a mutatott lap váltásakor).
 const sections = ["[data-current-document]", "[data-sitemap-log]", "[data-sitemap-tree]", "[data-sitemap-webs]", "[data-sitemap-folders]", "[data-sitemap-users]",
   "[data-sitemap-settings]", "[data-sitemap-chat]"];
-function adopt(page) {
+// Élő frissítéskor minden rész helyben igazodik (csak a változott kártya, üzenet, Log-sor frissül). A felhasználó saját
+// beküldött űrlapja után (`submitted`) a beállítások és a csevegés cserével jön: ott friss, üres mezők kellenek.
+const imageSections = new Set(["[data-current-document]", "[data-sitemap-tree]", "[data-sitemap-webs]", "[data-sitemap-folders]"]);
+function adopt(page, {submitted = false} = {}) {
   const next = page.querySelector("#sitemap");
   if (!next) return false;
   // A csevegés-szekció megjelenik / eltűnik (pl. kijelentkezve): a jobb sáv tetejére kerül, illetve kikerül.
@@ -214,7 +224,8 @@ function adopt(page) {
   // A csevegés félig megírt üzenete (és a fókusz) megmarad, ha közben más üzenete érkezik – ugyanabban a projektben.
   const typing = main.querySelector("[data-sitemap-chat] textarea");
   const draft = typing && !typing.dataset.sending && nextChat?.dataset.chatProject === chat?.dataset.chatProject ? {text: typing.value, focused: document.activeElement === typing} : null;
-  for (const selector of sections) updateSection(main, next, selector);
+  // A képes részek (lapkártyák, fa, weboldalak, mappák, a mutatott lap) helyben igazítva: csak a változott kártya frissül.
+  for (const selector of sections) updateSection(main, next, selector, {inPlace: !submitted || imageSections.has(selector)});
   const editors = main.querySelector("[data-editor-manager]");
   if (editors && editorsOpen) editors.open = true;
   revealScripted();
@@ -223,6 +234,8 @@ function adopt(page) {
   if (area && draft?.text && !area.value) area.value = draft.text;
   if (area && draft?.focused) area.focus();
   mountChat();
+  filterChat();
+  renderChatLog();
   Object.assign(main.dataset, next.dataset);
   if (document.title !== page.title) document.title = page.title;
   return true;
@@ -330,6 +343,10 @@ document.addEventListener("submit", event => {
     fetch("/api/chat/" + chatSection.dataset.chatProject, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": main.dataset.csrf ?? ""},
       body: JSON.stringify({text})}).then(async response => {
       if (!response.ok) throw Error((await response.json().catch(() => ({}))).reason || "Az üzenet nem ment el.");
+      // A mező helyben marad (a szekció nem cserélődik): az elküldött szöveg innen törlődik, a fókusz marad.
+      if (area.value.trim() === text) area.value = "";
+      delete area.dataset.sending;
+      if (button?.isConnected) button.disabled = false;
       await refreshChat();
     }).catch(error => {
       alert(error.message);
@@ -338,7 +355,7 @@ document.addEventListener("submit", event => {
     });
     return;
   }
-  submitInPlace(event, page => adopt(page));
+  submitInPlace(event, page => adopt(page, {submitted: true}));
 });
 
 // A Projekt beállítások ablaka (`?tab=set`, account.js teszi modálissá): bezáráskor a cím `tab` paramétere (és a

@@ -37,13 +37,84 @@ export function keepImages(existing, replacement) {
   }
 }
 
+// Helyben igazítás (morph): a régi rész csomópontjai maradnak, csak az eltérő attribútumok, szövegek és csomópontok
+// változnak. A teljes csere minden kártyát új elemre cserélt: a bélyegkép-keretek (`.preview-frame`, saját rajzolási
+// réteg) újak lettek, és minden kép újra kirajzolódott – egyetlen megváltozott lap miatt is villant az egész lista.
+// Az elemek párosítása kulccsal (lap útvonala, üzenet / ticket, nyitható elem kulcsa, mappa, azonosító, link – vagy az első gyereké, pl. a
+// kártya `<li>`-je), kulcs nélkül a helyük szerint (azonos elemnév). A lenyíló elemek (`<details>`) nyitott / csukott
+// állapotát nem írja felül (a felhasználóé), a nyitott felugró menüt egészében érintetlenül hagyja (lásd `liveAttribute`). A kép címe csak
+// akkor íródik át, ha a megjelenítési mód (`mode=`) nélkül is más: a böngésző a régi képet mutatja az új betöltéséig.
+const keyAttributes = ["data-path", "data-id", "data-ticket", "data-web-key", "data-drop-folder", "data-web", "id", "href"];
+const ownKey = element => { for (const name of keyAttributes) { const value = element.getAttribute(name); if (value) return name + "=" + value; } return null; };
+function keyOf(node) {
+  if (node.nodeType !== 1) return null;
+  const own = ownKey(node);
+  if (own) return own;
+  const child = node.firstElementChild?.matches("details.file-actions") ? node.firstElementChild.nextElementSibling : node.firstElementChild;
+  const inner = child ? ownKey(child) : null;
+  return inner ? node.tagName + ">" + inner : null;
+}
+// A szkript saját, a szerver HTML-jében nem szereplő elemei (`data-client-only`, pl. a Chat oldal kijelölősávja): a helyükön
+// maradnak, a párosítás átlép rajtuk.
+const clientOnly = node => node?.nodeType === 1 && node.hasAttribute("data-client-only");
+const openPopup = element => element.tagName === "DETAILS" && element.open && element.matches(".file-actions, .new-item");
+// A böngészőben kezelt attribútumok: a lenyíló elem és az ablak nyitottsága (a felhasználóé), a stílus (a szerver HTML-jében
+// a CSP miatt nincs; szkript teszi rá, pl. a nevek színe), a csak szkripttel látszó elemek `hidden`-je (revealScripted).
+const liveAttribute = (element, name) => (name === "open" && (element.tagName === "DETAILS" || element.tagName === "DIALOG"))
+  || name === "style" || (name === "hidden" && element.hasAttribute("data-needs-script"));
+function morphAttributes(from, to) {
+  for (const {name} of [...from.attributes]) {
+    if (to.hasAttribute(name) || liveAttribute(from, name)) continue;
+    from.removeAttribute(name);
+  }
+  for (const {name, value} of to.attributes) {
+    if (liveAttribute(from, name)) continue;
+    const current = from.getAttribute(name);
+    if (current === value) continue;
+    if (name === "src" && from.tagName === "IMG" && current && withoutMode(current) === withoutMode(value)) continue;
+    from.setAttribute(name, value);
+  }
+}
+export function morph(from, to) {
+  if (openPopup(from) || from.isEqualNode(to)) return;
+  morphAttributes(from, to);
+  // Űrlapmezőnél a beírt érték a felhasználóé; a sablon (`<template>`) tartalmát egészében cseréli.
+  if (from.tagName === "TEMPLATE") { from.content.replaceChildren(...[...to.content.childNodes].map(node => document.importNode(node, true))); return; }
+  const keyed = new Map();
+  for (const child of from.children) { const key = keyOf(child); if (key && !keyed.has(key)) keyed.set(key, child); }
+  let cursor = from.firstChild;
+  const skipClient = () => { while (clientOnly(cursor)) cursor = cursor.nextSibling; };
+  skipClient();
+  for (const next of [...to.childNodes]) {
+    const key = keyOf(next);
+    let match = null;
+    if (key) {
+      match = keyed.get(key) ?? null;
+      keyed.delete(key);
+    } else if (cursor && cursor.nodeType === next.nodeType && (cursor.nodeType !== 1 || (cursor.tagName === next.tagName && !keyOf(cursor)))) {
+      match = cursor;
+    }
+    if (!match) { from.insertBefore(document.importNode(next, true), cursor); continue; }
+    if (match === cursor) { cursor = cursor.nextSibling; skipClient(); }
+    else from.insertBefore(match, cursor);
+    if (match.nodeType === 1) morph(match, next);
+    else if (match.nodeValue !== next.nodeValue) match.nodeValue = next.nodeValue;
+  }
+  while (cursor) { const after = cursor.nextSibling; if (!clientOnly(cursor)) cursor.remove(); cursor = after; }
+}
+
 let pageUpdated = false;
-export function updateSection(current, incoming, selector) {
+// `inPlace`: helyben igazítás (morph) csere helyett – a sok képet mutató részeknél (kártyák, fa). Az űrlapos részeknél
+// (beállítások, csevegés) marad a csere: ott a beküldés után friss, üres mezők kellenek.
+export function updateSection(current, incoming, selector, {inPlace = false} = {}) {
   const existing = current.querySelector(selector);
   const replacement = incoming.querySelector(selector);
   if (!existing || !replacement || existing.isEqualNode(replacement)) return;
-  keepImages(existing, replacement);
-  existing.replaceWith(replacement);
+  if (inPlace) morph(existing, replacement);
+  else {
+    keepImages(existing, replacement);
+    existing.replaceWith(replacement);
+  }
   if (pageUpdated) return;
   pageUpdated = true;
   queueMicrotask(() => {
