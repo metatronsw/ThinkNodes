@@ -6,6 +6,7 @@
 - **Kis CSV:** a 300 sornál rövidebb CSV nyugalomban is a szerkesztő rácsát mutatja, így kijelöléskor és szerkesztéskor nem ugrik.
 - **Safari:** a táblázat, a CSV és a szöveg-, kód- és .md fájl a böngésző minimális betűméret-beállításától függetlenül ugyanúgy néz ki nyugalomban, kijelölve és szerkesztve.
 - **Vonalak:** 15% alatti nagyításon a vonalak animációja áll.
+- **Kis nagyítás:** 50% alatt a nem kijelölt dobozok tartalma nem görgethető, a görgő ott is a vásznat nagyítja (a görgetési helyzet megmarad). Safariban a nagyítás így nagy lapon is folyamatos.
 - **Táblázat betűmérete:** a táblázat gyors eszközei között is van betűméret-választó (mint a CSV-nél).
 - **Betűméret mindenhol egyformán:** legalább 10, a léptető 10-esével lép (13 → 20), kézzel bármilyen egész (pl. 12) beírható – doboznál, szöveg-, kód- és CSV-fájlnál, táblázatnál.
 - **Táblázat zsugorodik:** ha a tábla kisebb lesz (sor / oszlop törlése, kisebb betű), a doboz magától követi; a „Tartalom a dobozhoz” kikapcsolásakor a doboz a táblázat saját mérete lesz.

@@ -3093,6 +3093,15 @@ createApp({
     // 15% nagyítás alatt (és ott) egyik vonalanimáció sem fut (szaggatás, lüktetés, pötty, nyílhegy; döntés: 2026-12-08):
     // ilyen kicsiben nem látszik, de minden lépése a látható lapot festi újra. Kapcsoló: tnPerf.wireStill (nagyítás).
     const wireStillZoom = Number(perfOptions.wireStill ?? .15);
+    function wireExtent(id) {
+      const edge = id == null ? null : edgeMap.value.get(id);
+      const points = edge && edgeBounds.get(toRaw(edge))?.points;
+      if (!points?.length) return null;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const {x, y} of points) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+      const pad = 40;
+      return {x: minX - pad, y: minY - pad, width: maxX - minX + 2 * pad, height: maxY - minY + 2 * pad};
+    }
     function pauseOffscreen(transform) {
       const root = canvas.value, {width, height} = size.value;
       if (!root?.querySelectorAll || !width || !height || perfOptions.cull === false) return;
@@ -3125,8 +3134,12 @@ createApp({
           const tiny = (Number(dot.getAttribute("stroke-width")) || 6) * transform.k < dotMinimum;
           if (tiny !== dot.hasAttribute("data-tiny")) { dot.toggleAttribute("data-tiny", tiny); if (!tiny) resumed = true; }
         }
-        let box;
-        try { box = element.getBBox(); } catch { continue; }
+        // A vonal kiterjedése a lap határának számolásakor vonalanként eltárolt pontjaiból (edgeBounds, contentBox); a
+        // getBBox minden hívása kényszerített stílus- és elrendezés-számolás volt: p1000-en a nézet rögzítésekor ~115 ms
+        // (2026-12-08). A pontok a vonal útja; a címke és a nyílhegy miatt egy kis ráhagyással. Csak ha nincs adat: getBBox.
+        const bounds = wireExtent(element.getAttribute("data-edge"));
+        let box = bounds;
+        if (!box) { try { box = element.getBBox(); } catch { continue; } }
         const away = box.x > x1 || box.x + box.width < x0 || box.y > y1 || box.y + box.height < y0;
         if (away === element.hasAttribute("data-offscreen")) continue;
         element.toggleAttribute("data-offscreen", away);
@@ -3148,12 +3161,17 @@ createApp({
     const wheelCommitDelay = Number(perfOptions.wheelCommit ?? 300), panCommitDelay = Number(perfOptions.panCommit ?? 400);
     let commitTimer = null;
     function flushView() { if (commitTimer != null && pendingView) commitView(pendingView); }
+    // Safari: ha a mozdulat a rögzített lépték felénél kisebbre kicsinyít, a világréteget a mozdulat közben is új léptékre rögzíti.
+    // Különben a réteg (a régi léptékkel raszterezve) minden további kicsinyítési lépésnél 110–250 ms-os képkockát adott
+    // (p1000 teljes nézet: lassú 37 → 53, gyors 38 → 60 fps, 2026-12-08); a rögzítés egyetlen újrafestés. Chrome-ban nem kell
+    // (a kompozitor a meglévő raszteren skáláz). Kapcsoló: tnPerf.recommit (arány, 0 = ki).
+    const recommitRatio = Number(perfOptions.recommit ?? (chromeEngine ? 0 : .5));
     function previewView(transform) {
       clearTimeout(commitTimer);
       commitTimer = null;
       pendingView = transform;
       if (!layerElement()?.style) return;
-      placeWorld(transform); cullNodes(transform);
+      placeWorld(transform, worldScale != null && transform.k / worldScale < recommitRatio); cullNodes(transform);
       // A rajzeszközök (filc) canvasa a vászon fölött van: a nézettel együtt újrarajzolódik (csak ha van mit).
       laser.invalidate();
       // A rács nem skálázódik a réteggel: a mintája közvetlenül az élő nézetet követi.
@@ -3242,15 +3260,18 @@ createApp({
         return;
       }
       // Sok pont: egyetlen kitöltés mintával. A csempe egész képpontos, a minta transzformja adja a pontos (tört) rácsközt.
-      const tileSize = Math.max(2, Math.round(period));
+      // A csempe legalább 64 képpontos, pontonként `tileSize` képponttal: a Safari 2D-vászna a mintát csempénként rakja ki,
+      // az egypontos 2–5 képpontos csempével p1000 teljes nézetében egy újrarajzolás 40–320 ms volt (több millió csempe;
+      // nagyítás közben minden negyedik lépésnél, 2026-12-08). A kép ugyanaz: a pontok a csempén belül is `tileSize` távolra.
+      const tileSize = Math.max(2, Math.round(period)), repeat = Math.max(1, Math.ceil(64 / tileSize));
       const key = tileSize + "/" + radius.toFixed(2) + "/" + color;
       if (gridTile?.key !== key) {
         const tile = document.createElement("canvas");
-        tile.width = tile.height = tileSize;
+        tile.width = tile.height = tileSize * repeat;
         const tileContext = tile.getContext("2d");
         tileContext.fillStyle = color;
         tileContext.beginPath();
-        dot(tileContext, tileSize / 2, tileSize / 2);
+        for (let i = 0; i < repeat; i++) for (let j = 0; j < repeat; j++) dot(tileContext, (i + .5) * tileSize, (j + .5) * tileSize);
         tileContext.fill();
         gridTile = {key, tile};
       }

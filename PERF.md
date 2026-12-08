@@ -1348,3 +1348,33 @@ Release szerver tesztmódban (`thinknodes-perf`), Safari WebDriver.
   elengedés 86 → 110–135 ms lett (a nagy vonalrétegben eltolt elemek), ott marad a mozgó réteg. Safariban a konténer saját
   rétege (`liftLayer: true`) rosszabb: indulás 107 ms; az alapbeállítás (150 látható doboz fölött nincs réteg) a jó.
 
+## Safari: nagyítás (p1000, doboz-300, gorgetes/tipusok) – 2026-12-08
+
+Csendes gépen mérve (`perf.py --only zoom_slow,zoom_fast`, release), előtte → utána:
+
+| Lap | Lassú nagyítás | Gyors nagyítás |
+|---|---|---|
+| `p1000` teljes nézet | 26,1 → 53,8 fps (140–320 ms-os képkockák → egy 239 ms-os) | 28,9 → 60 fps |
+| `test/perf/doboz-300` | 52,5 → 59,4 fps | 42,2 → 60 fps |
+| `test/gorgetes/tipusok` | 54,8 → 60 fps | 60 fps |
+
+Chrome `p1000` (`chrome-zoom.mjs`): lassú 49 → 57,8, gyors 56,2 fps, a rögzítés csúcsa 133 → 50 ms.
+
+Három külön ok, kizárásos és lépésenkénti méréssel (a JS lépésenként 0–5 ms, a stílus és az elrendezés ~1 ms volt, mégis
+voltak 50–320 ms-os képkockák):
+
+1. **A háttérrács mintája** (`drawGrid`, sok pont): az egypontos, 2–5 képpontos csempét Safari 2D-vászna csempénként rakta
+   ki; egy újrarajzolás 40–320 ms (a canvas-munka a GPU-folyamatban fut, a JS-időben nem látszik). A csempe most legalább
+   64 képpontos, több ponttal (a kép ugyanaz).
+2. **A nézet rétege** (`.world-shift`): ha a mozdulat a rögzített lépték felénél (0,5) kisebbre kicsinyít, Safari minden
+   további lépésnél 110–250 ms-ot rajzolt; a rögzített lépték felett, vagy kisebb léptékről indulva, nem. Safariban ilyenkor a
+   világ a mozdulat közben is új léptékre rögzül (`editor.js previewView`, `tnPerf.recommit`, 0 = ki): egyetlen újrafestés
+   (p1000: ~240 ms). Chrome-ban nem kell. A `.world-shift` animációként (szüneteltetett Web Animation) való mozgatása
+   Safariban nem segített.
+3. **Görgethető dobozok** (`overflow: auto`): Safari külön rétegként tartja őket, és kb. 40% alatti nagyításon minden
+   léptékváltásnál újrarajzolta (35–60 ms, kisebb léptékről indulva akár 125–490 ms). 50% alatt (`[data-far]`) a nem
+   kijelölt dobozok tartalma `overflow: hidden` (app.css); a görgetési helyzet megmarad.
+
+Mellékesen: a nézet rögzítésekor a `pauseOffscreen` a vonalak kiterjedését az eltárolt pontjaikból számolja (`wireExtent`)
+a `getBBox` helyett (Chrome p1000: ~115 ms rögzítésenként). Nyitva: Chrome-ban a 15% átlépésekor a `getAnimations`
+(`queueMotionAlign`) ~170 ms.

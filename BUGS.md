@@ -12,8 +12,3 @@ Jelölés – minden tétel ezzel kezdődik:
 Elméleti hibák (a működés logikájából adódnak):
 
 Használati logika, érthetőség:
-
-### Teljesítmény: nagyítás, éles kirajzolás (2026-11-24)
-- Safariban a `p1000` teljes nézetének nagyítása (`perf.py`, 2026-12-08, délután újramérve): lassú 26,1, gyors 28,9 fps, 140–320 ms-os képkockákkal; a JS 5–7 ms, a Safari minden új léptéknél újrafesti a látható lapot. Az üresjárat (59,9) és a pásztázás (52,8–58,8 fps) rendben.
-- Safariban a `test/gorgetes/tipusok` lassú nagyítása a HTML-réteg óta kissé lassabb (`perf.py`, release: 2026-12-07 55,7–56,8 fps, 2026-12-08 54,8 fps, 40–59 ms-os képkockák; előtte 58,9 fps, 41–46 ms; a gyors nagyítás 60 fps). Nem a nyugalmi kép helye, nem a kihagyás és nem a `contain`; élő HTML-lel nincs lassulás. Részletek: `server/docs/foreignobject-kivaltasa-plan.md`.
-- Safariban a nagyítás lassú (`test/perf/doboz-300`, `perf.py`, release; 2026-12-08-án változatlan): lassú nagyítás 52,5 fps (72 ms-os csúcs), gyors 42,2 fps, 60–88 ms-os képkockákkal; a pásztázás 60 fps. Lehetséges ok: 100% fölött a nyugalmi réteg megszűnik (`restLayer`).

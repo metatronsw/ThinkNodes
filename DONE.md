@@ -1,3 +1,6 @@
+- 2026-12-08 · Safari nagyítás p1000 teljes nézetében: lassú 26,1 → 53,8, gyors 28,9 → 60 fps (a rács mintája nagyobb csempével, a nézet rétege a rögzített lépték fele alatt mozdulat közben is újra rögzül, a vonalak kiterjedése `getBBox` nélkül).
+- 2026-12-08 · Safari nagyítás `test/perf/doboz-300`: lassú 52,5 → 59,4, gyors 42,2 → 60 fps.
+- 2026-12-08 · Safari nagyítás `test/gorgetes/tipusok`: lassú 54,8 → 60 fps (50% alatt a nem kijelölt dobozok tartalma nem görgethető, így Safari nem rajzolja újra lépésenként).
 - 2026-12-08 · A felhasználó kérésére törölve a listákból (nem kell vele foglalkozni): oldaltérkép 4. lépésének maradéka, JSON Schema 2. lépése, konténer húzásának indulása 50 ms alá, nagy csoport húzása, a doboz elengedésének további gyorsítása, a Safari táblázat-kijelölés kézi ellenőrzése, az egyszeri Alt+húzás eset.
 - 2026-12-08 · Konténer húzása Safariban: a belső vonalak a mozdulat elején nem költöznek a mozgó rétegbe és nem rajzolódnak újra (az indulás képkockája 68–71 → 49–50 ms, az elengedésé 64–71 → 56–59 ms).
 - 2026-12-08 · A `test/kontener/alap` mérőlap visszaállítva (a konténer és 8 doboz korábbi próbákból elcsúszott, egy fölösleges vonal törölve; az `uveg` lap szerinti helyek).
