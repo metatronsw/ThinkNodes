@@ -160,6 +160,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `pause` | `true` | `false`: az animációk mozgás közben is futnak (régi). |
 | `lift` | `true` | A húzott dobozok (egy doboz, csoport, konténer a tartalmával) a saját elemükön kapnak eltolást, amelyet a grafikus kártya mozgat; a modellbe a mozdulat végén kerülnek. `false`: minden képkockán a modellben mozognak, és újrarajzolódnak. |
 | `liftLayer` | Chrome: `true`, más: `false` | A húzott elem saját rétegen mozog (`will-change`). Safariban a réteg keletkezése és megszűnése a teljes lapot újrafesti (PERF.md „Safari: a doboz elengedése”). |
+| `liftLimit` | `150` | Safari (a `liftLayer` megadása nélkül): a húzott elem akkor kap saját réteget, ha a nézetben legfeljebb ennyi doboz látszik (PERF.md „Safari: a húzott elem rétege a nézettől függ”). |
 | `movingLayer` | Chrome: `"gesture"`, más: `"always"` | A mozgó vonalak rétege csak a mozdulat alatt létezik (`"gesture"`) vagy állandóan (`"always"`; Safariban a be- és kikerülése a teljes lapot újrafestette). |
 | `overlay` | `"canvas"` | A többiek egérmutatói és a kijelölő téglalap a vászon fölötti canvasra rajzolódnak (a lézer canvasa, `laser.js addPainter`). `"svg"`: a vászon-SVG-ben (régi; minden mozdulatuk a vászon festését váltja ki). |
 | `renderer` | – | Megszűnt (2026-12-01): egyetlen rajzoló van (világkonténer, dobozonként külön SVG-elem, vonalrétegek; lásd „Az új („dom”) rajzoló”). A régi, egy vászon-SVG-s rajzoló kódja és a kapcsolói (`overscan`, `rest`, `layer`, `sharp`, a `grid` `"separate"` / `"canvas"` módja, a húzási réteg) törölve; a lenti régebbi mérések „régi” oszlopai erre vonatkoznak. |
@@ -1270,3 +1271,26 @@ Release szerver tesztmódban (`thinknodes-perf`), `p1000`.
 - A kiemelés húzás közben más, mint a végleges kijelölés képe (keret / áttetsző sáv a fedőrétegen, fényudvar nélkül).
 - Safari-mérés (téglalap, közeli nézetű húzások) nem hiteles: 2026-12-08 éjjel egy nyitva maradt macOS-ablak miatt a
   WebDriver egéreseményei nem jutottak el a laphoz (BUGS.md).
+
+## Safari: a húzott elem rétege a nézettől függ – 2026-12-08
+
+Release szerver tesztmódban (`thinknodes-perf`), `p1000`, Safari WebDriver (a macOS-ablak lezárása után).
+
+Az újramérés (`perf.py --only rectangle,move`, közeli nézet) a „Safari: a doboz elengedése” javítása után: a csomópont és
+a konténer húzása réteg nélkül 41 / 43 fps, a régi beállítással (`liftLayer: true`) 54 / 51. Külön próbával a különbséget a
+húzott elem saját rétege adja, a mozgó vonalak rétege nem. A réteg keletkezésének ára a látható lap méretével nő: közeli
+nézetben a húzás indulása és az elengedés mindkét változatban hasonló, teljes nézetben viszont réteggel drága.
+
+**Változtatás (csak a Chrome-on kívül):** a húzott elem akkor kap saját réteget (`will-change`), ha a nézetben legfeljebb
+`liftLimit` (150) doboz látszik. A látható dobozokat a nézet rögzítésekor a `pauseOffscreen` számolja. Ha a `liftLayer`
+meg van adva, az dönt.
+
+| p1000, Safari | réteg nélkül (előtte) | a nézettől függő réteg (most) | mindig réteg (`liftLayer: true`) |
+|---|---|---|---|
+| `perf.py move` (közeli nézet): doboz / csomópont / konténer, fps | 54 / 41 / 43 | 54 / **51** / **51** | 53–55 / 53–54 / 49–51 |
+| – lenyomás / felengedés → képkocka (közeli nézet), ms | doboz 42 / 117, csomópont 41 / 76, konténer 31 / 85 | doboz 43 / 129, csomópont 31 / 115, konténer 27 / 105 | doboz 23 / 144, csomópont 40 / 103, konténer 24 / 107 |
+| Csomópont, teljes nézet (1226 látható doboz): fps, lenyomás / felengedés → képkocka | – | 55–56 fps, 26–41 / 61–67 ms (nincs réteg) | 42–46 fps, 43–55 / **172–220 ms** |
+
+- A kijelölő téglalap (közeli nézet): 54 fps (régi beállítással 58); a különbség a zajon belül van.
+- A teljes nézetű mérés a `Tests/Perf/safari-full-drag.py` próbával készült (H: teljes nézet, két húzás dobozonként).
+

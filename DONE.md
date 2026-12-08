@@ -1,3 +1,4 @@
+- 2026-12-08 · Safariban a húzott elem csak akkor kap saját réteget, ha legfeljebb 150 doboz látszik: közeli nézetben a csomópont és a konténer húzása 41–43 → 51 fps, teljes nézetben az elengedés gyors marad.
 - 2026-12-08 · A kijelölő téglalap kiemelése az elmozgatott dobozt az új helyén mutatja (a körvonal eddig gesztusokon át megmaradt, és a régi helyén rajzolódott).
 - 2026-12-08 · A kijelölő téglalap húzás közben a fedőrétegen emeli ki a találatokat (a dobozok csak elengedéskor jelölődnek ki): p1000 teljes nézetében Chrome-ban 19 → 55 fps.
 - 2026-12-08 · A vonalakon futó pötty kis nagyításon (3 képpont alatt) áll, és a képernyőn kívüli pötty valóban megáll (a saját stílusa eddig felülírta a szüneteltetést): Safariban p1000 teljes nézetében az üresjárat 15 → 60 fps.

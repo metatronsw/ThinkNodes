@@ -107,7 +107,13 @@ const steadyEngine = perfOptions.steady !== false && chromeEngine;
 // vonalréteg be- és kikerülése is a teljes lapot festeti újra (p1000, teljes nézet: ~85–220 ms; PERF.md „Safari: a
 // doboz elengedése”). Ott a húzott elem a festésben mozog (csak a régi és az új helye festődik újra), a mozgó vonalak
 // rétege pedig állandóan megvan. Kapcsolók: tnPerf.liftLayer (true / false), tnPerf.movingLayer ("always" / "gesture").
+// Safariban a réteg keletkezésének ára a látható lap méretével nő: ráközelített nézetben (kevés látható doboz) olcsó, és
+// a csomópont / konténer húzása réteggel 49–54 fps, nélküle 41–43 (p1000, 2026-12-08). Ezért ott a húzott elem akkor kap
+// saját réteget, ha a nézetben legfeljebb `liftLimit` doboz látszik (pauseOffscreen számolja). Kapcsoló: tnPerf.liftLimit.
 const liftLayer = typeof perfOptions.liftLayer === "boolean" ? perfOptions.liftLayer : chromeEngine;
+const liftAdaptive = typeof perfOptions.liftLayer !== "boolean" && !chromeEngine;
+const liftLimit = Number(perfOptions.liftLimit ?? 150);
+let visibleNodes = Infinity;
 const movingLayerAlways = perfOptions.movingLayer ? perfOptions.movingLayer === "always" : !chromeEngine;
 function steadyTransform(element, value) {
   if (!steadyEngine || typeof element.animate !== "function") { element.style.transform = value; return; }
@@ -133,7 +139,7 @@ function steadyRelease(element) {
 // `data-lifted`: a húzott doboz a többi (nem kiemelt) doboz fölé kerül `z-index`-szel (app.css) – a DOM átrendezése
 // nélkül (lásd orderedNodes).
 function steadyLift(element) {
-  if (liftLayer) element.style.willChange = "transform";
+  if (liftLayer || liftAdaptive && visibleNodes <= liftLimit) element.style.willChange = "transform";
   element.setAttribute("data-moving", "");
   element.setAttribute("data-lifted", "");
 }
@@ -3038,11 +3044,12 @@ createApp({
       if (!root?.querySelectorAll || !width || !height || perfOptions.cull === false) return;
       const [centerX, centerY] = center(), [left, top] = transform.invert([0, 0]), [right, bottom] = transform.invert([width, height]);
       const x0 = left - centerX, y0 = top - centerY, x1 = right - centerX, y1 = bottom - centerY;
-      let resumed = false;
+      let resumed = false, shown = 0;
       for (const element of root.querySelectorAll("svg.node-layer")) {
         if (element.style.contentVisibility === "hidden") continue;
         const box = element.viewBox.baseVal;
         const away = box.x > x1 || box.x + box.width < x0 || box.y > y1 || box.y + box.height < y0;
+        if (!away) shown++;
         if (away === element.hasAttribute("data-offscreen")) continue;
         element.toggleAttribute("data-offscreen", away);
         if (!away && element.querySelector(".node-motion")) resumed = true;
@@ -3069,6 +3076,7 @@ createApp({
         element.toggleAttribute("data-offscreen", away);
         if (!away) resumed = true;
       }
+      visibleNodes = shown;
       if (resumed) queueMotionAlign();
     }
     // Munkalap → képernyő mátrix az élő nézetből (a lézer / egérmutatók canvasának és a ping helyének): a "dom" rajzolónál
