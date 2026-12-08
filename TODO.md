@@ -24,6 +24,10 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 
 # Struktúra-konténer (Public/structure-boxes.js)
+* JSON Schema (`json` ág, `server/docs/json-schema-plan.md`): a 8. fejezet kérdései (mértékegység a szabálysorban, a nyilak feliratának nyelve, konténer kötelezőségének szerkesztése, a gyökér `closed` jele, szabálydoboz).
+- JSON Schema: az első visszaíráskor a fájl egységes behúzásra formázódik; lehetőség: formátumtartó, szövegszintű módosítás (csak az érintett sorok cseréje).
+- JSON Schema: a csak szabálysorában átírt / kiürített doboz szövege a következő generálásig úgy marad; lehetőség: a doboz szövegének helyreállítása írás nélkül is.
+- JSON Schema: további validációs jelzések (a terv 4. fejezetének ötletei): szabálydoboz, `minProperties` / `propertyNames` / `patternProperties`, leírás buboréksúgóban, érvényesítés élő adaton.
 
 # Konténer – szöveg körbefuttatása
 

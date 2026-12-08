@@ -4,7 +4,7 @@ import {assert, passed} from "./soft-assert.mjs";
 import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
   unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable, objectKeys} from "../../Public/structure-boxes.js";
 import {nameLayout, labelLayout} from "../../Public/geometry.js?v=44";
-import {looksLikeSchema} from "../../Public/schema-boxes.js?v=1";
+import {looksLikeSchema} from "../../Public/schema-boxes.js?v=2";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "adat.json", fontSize: 16};
 
@@ -456,13 +456,13 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
   assert.ok(generate({a: 1, b: {c: 2}}).nodes.every(node => !node.collapsed));
 }
 
-// JSON Schema séma-nézete (schema-boxes.js, docs/json-schema-plan.md 1. lépés): csak olvasás.
+// JSON Schema séma-nézete (schema-boxes.js, docs/json-schema-plan.md); a visszaírás tesztje: schema-boxes.mjs.
 {
   assert.equal(structureFormat("ember.schema.json", "schema"), "schema");
   assert.equal(structureFormat("ember.json"), "json");
   assert.equal(structureFormat("Modell.swift", "schema"), "swift");
   assert.equal(structureFormat("x.schema"), null);
-  assert.equal(writable("schema"), false);
+  assert.equal(writable("schema"), true);
   assert.ok(looksLikeSchema("ember.schema.json", "{}") && looksLikeSchema("a.json", '{"$schema": "https://json-schema.org/draft/2020-12/schema"}'));
   assert.ok(!looksLikeSchema("a.json", '{"name": "x"}'));
   const schema = JSON.stringify({
@@ -498,7 +498,7 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
   assert.deepEqual(child("address").refs, ["Address"]);
   assert.equal(child("pets").list, true);
   assert.equal(child("pets").children[0].children[0].text, '= "dog"');
-  assert.equal(child("contact").note, "oneOf");
+  assert.equal(child("contact").note, "oneOf?");
   assert.equal(child("contact").children[0].name, "Telefon");
   assert.equal(child("contact").children[0].text, "string\n`/^\\+?[0-9]+$/`");
   assert.equal(child("odd").note, "deprecated +1");

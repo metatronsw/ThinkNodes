@@ -7814,7 +7814,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=10"),
+        import("./structure-boxes.js?v=11"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -7885,7 +7885,16 @@ createApp({
       if (sheet.edges.length !== before) changed = true;
       const present = new Set(sheet.edges.map(edge => edge.id));
       for (const edge of wanted.values()) if (!present.has(edge.id)) {
-        sheet.edges.push({id: edge.id, source: edge.source, target: {node: edge.target}, type: "straight", appearance: "dotted", color: 3, endArrow: true});
+        // Feliratos nyíl (séma: tulajdonságok közti szabály, pl. „requires”): szaggatott, a felirat a vonalon.
+        sheet.edges.push({id: edge.id, source: edge.source, target: {node: edge.target}, type: "straight", appearance: edge.label ? "dashed" : "dotted", color: 3, endArrow: true,
+          ...(edge.label ? {label: edge.label} : {})});
+        changed = true;
+      }
+      // A meglévő kezelt nyíl felirata a forrást követi.
+      for (const edge of sheet.edges) {
+        const next = wanted.get(edge.id);
+        if (!next || (edge.label ?? "") === (next.label ?? "")) continue;
+        if (next.label) edge.label = next.label; else delete edge.label;
         changed = true;
       }
       return changed;
@@ -7945,7 +7954,13 @@ createApp({
       applyStructure(sheet, container, result, module);
       pushStructureNeighbours(sheet, container, before);
       // Csak olvasható forrásnál (Swift) nincs visszaírás, így a dobozok ujjlenyomata sem kell.
-      const boxes = module.writable(format) ? module.textDigest(module.boxesSource(sheet.nodes, container.id, {format, previous: text}), format) : undefined;
+      // (Ha a frissen generált dobozokból a forrás nem írható vissza, nincs ujjlenyomat: a következő változás újra próbálja.)
+      let boxes;
+      if (module.writable(format)) {
+        try { boxes = module.textDigest(module.boxesSource(sheet.nodes, container.id, {format, previous: text}), format); } catch (error) {
+          if (!(error instanceof module.StructureError)) throw error;
+        }
+      }
       container.structure = {...container.structure, digest, boxes};
       modified();
       return true;
@@ -7967,6 +7982,9 @@ createApp({
         setStructureStatus(container.id, {error: error.message});
         return;
       }
+      // Sikeres összevetés: a korábbi visszaírási hiba (pl. hibás típus a dobozban) jelzése törlődik.
+      const status = structureStatus.value.get(id);
+      if (status?.error) setStructureStatus(id, {count: status.count, truncated: status.truncated});
       const boxes = module.textDigest(text, format);
       if (container.structure.boxes === boxes) return;
       // Ha közben a forrás is változott (más mentette), a forrás nyer: újragenerálás.
@@ -8058,7 +8076,7 @@ createApp({
       const head = String(chartText(node) ?? "").slice(0, 4000);
       return /^\s*\{/.test(head) && /"\$schema"\s*:/.test(head);
     }
-    // `kind`: "schema" – a .json séma-nézete (csak olvasás, docs/json-schema-plan.md 1. lépés).
+    // `kind`: "schema" – a .json séma-nézete (részben kétirányú, docs/json-schema-plan.md).
     async function addStructureBox(source, kind = null) {
       if (!board.value || !online.value) return;
       finishField();
@@ -11712,9 +11730,9 @@ createApp({
       if (single?.structure) {
         const status = structureStatus.value.get(single.id), source = structureSource(single);
         const schema = single.structure.kind === "schema";
-        const readOnly = source && (schema || /\.swift$/i.test(source.file?.filename ?? ""));
+        const readOnly = source && /\.swift$/i.test(source.file?.filename ?? "");
         const note = !source ? "Köss be egy .json vagy .swift fájlt." : status?.error
-          ?? (readOnly ? "A " + (schema ? "séma-nézet" : ".swift forrás") + " csak olvasható: a dobozok szerkesztése nem íródik vissza (a forrás következő változásakor felülíródik)." : null)
+          ?? (readOnly ? "A .swift forrás csak olvasható: a dobozok szerkesztése nem íródik vissza (a forrás következő változásakor felülíródik)." : null)
           ?? (status?.truncated ? "A forrás túl nagy, csak az első " + status.count + " elem látszik; a dobozok változása nem íródik vissza." : "");
         panels.push(group("Doboz-konténer", [
           propertyTools(
@@ -11725,7 +11743,7 @@ createApp({
             tool("structure-auto", button("Automatikus elrendezés (a kézi szélességek törlése)", () => resetStructureLayout(single),
               {symbol: "fit-objects", disabled: !online.value || !source})),
             // JSON Schema: a forrás séma-nézete (típusok, szabálysor, kötelező / elhagyható) vagy a nyers JSON.
-            schema || (source && isSchemaFile(source)) ? tool("structure-schema", iconToggle("Séma-nézet (típusok és szabályok, csak olvasás)", schema,
+            schema || (source && isSchemaFile(source)) ? tool("structure-schema", iconToggle("Séma-nézet (típusok és szabályok; a név, a típus, a ? és az enum-értékek visszaíródnak)", schema,
               () => transfer(() => setStructureKind(single, schema ? null : "schema")), optionSymbol("path", {d: "M7 4H5v16h2M17 4h2v16h-2M9 9h6M9 12h6M9 15h4"}))) : null,
           ),
           note ? h("p", {class: "muted", role: "status"}, note) : null,

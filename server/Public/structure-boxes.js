@@ -17,7 +17,7 @@
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
 import {nameLayout, textWidth, wrappedRows} from "./geometry.js?v=44";
-import {schemaTree} from "./schema-boxes.js?v=1";
+import {schemaTree, schemaSource} from "./schema-boxes.js?v=2";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;
@@ -70,10 +70,17 @@ export const formats = {
   },
   // Swift: csak olvasás (a dobozok szerkesztése nem írja át a kódot); a fa közvetlenül a forrásból (swiftTree, lent).
   swift: {tree: source => swiftTree(source)},
-  // JSON Schema (schema-boxes.js, docs/json-schema-plan.md 1. lépés): a .json forrás séma-nézete, csak olvasás. Nem
-  // kiterjesztés: a konténer választja (`structure.kind: "schema"`).
-  schema: {tree: source => schemaTree(source, {StructureError, escapeMarkdown, depthLimit, generatedLimit, nameLimit})},
+  // JSON Schema (schema-boxes.js, docs/json-schema-plan.md): a .json forrás séma-nézete; a séma „váza” (név, típus,
+  // kötelezőség, tulajdonságok, enum-értékek) visszaírható, célzott módosítással (`source`). Nem kiterjesztés: a
+  // konténer választja (`structure.kind: "schema"`).
+  schema: {
+    tree: source => schemaTree(source, schemaHelpers()),
+    source: (nodes, rootId, previous) => schemaSource(nodes, rootId, previous, schemaHelpers()),
+  },
 };
+// A séma-modul a közös elemeket paraméterben kapja (körkörös importálás nélkül).
+const schemaHelpers = () => ({StructureError, escapeMarkdown, unescapeMarkdown, parseValue, objectKeys, depthLimit, generatedLimit, nameLimit,
+  parse: formats.json.parse, write: formats.json.write});
 export const structureExtensions = ["json", "swift"];
 // A forrás formátuma a fájlnévből; `kind`: a konténer választása (`schema`: a .json séma-nézete).
 export function structureFormat(filename, kind = null) {
@@ -98,7 +105,7 @@ export const generatedId = (containerId, path) => hash128(containerId + "\u0000"
 // A szerkezetből adódó (kezelt) vonal azonosítója: konténer + két végpont.
 export const structureEdgeId = (containerId, source, target) => hash128(containerId + "\u0000edge\u0000" + source + "\u0000" + target);
 // Szöveg ujjlenyomata (a forrásé és a dobozokból írt JSON-é): ha nem változott, nincs szinkron.
-export const textDigest = (text, format = "json") => hash128("structure:10\u0000" + format + "\u0000" + text).slice(0, 24);
+export const textDigest = (text, format = "json") => hash128("structure:11\u0000" + format + "\u0000" + text).slice(0, 24);
 
 // ---- Értékek ------------------------------------------------------------------------------------------------------
 
@@ -299,6 +306,9 @@ function match(item, existingId, byParent, containerId, path, used) {
   }
   for (const child of item.children ?? []) {
     const childPath = path + "/" + child.key;
+    // A párosított doboz azonosítóját közben más elem kapta meg (pl. a doboz másik konténerbe került, de a forrásban a régi
+    // helyén is megvan az eleme, amely ugyanarra az útvonal-hashre jut): ez az elem új dobozt kap, nem lesz két azonos azonosító.
+    if (child.previous && used.has(child.previous.id)) child.previous = undefined;
     if (child.previous) child.id = child.previous.id;
     else {
       let id = generatedId(containerId, childPath), n = 0;
@@ -711,12 +721,19 @@ export function generateBoxes(source, container, {format = "json", previous = []
   const edges = [];
   const containers = new Map();
   (function collect(item, id) { if (item.ref) containers.set(item.ref, id); for (const child of item.children ?? []) collect(child, child.id); })(root, container.id);
-  const add = (source, target) => { if (source && target && source !== target) edges.push({id: structureEdgeId(container.id, source, target), source, target}); };
+  // `label`: feliratos nyíl (séma: tulajdonságok közti szabály); ugyanarra a párra több felirat összefűzve.
+  const add = (source, target, label) => {
+    if (!source || !target || source === target) return;
+    const id = structureEdgeId(container.id, source, target);
+    const edge = edges.find(item => item.id === id) ?? edges[edges.push({id, source, target}) - 1];
+    if (label) edge.label = (edge.label ? edge.label + "; " + label : label).slice(0, 120);
+  };
   (function walk(item) {
     const byName = new Map((item.children ?? []).map(child => [child.name, child.id]));
     for (const child of item.children ?? []) {
       for (const name of child.deps ?? []) add(byName.get(name), child.id);
       for (const ref of child.refs ?? []) add(child.id, containers.get(ref));
+      for (const relation of child.relations ?? []) add(child.id, relation.target.id, relation.label);
       walk(child);
     }
   })(root);
@@ -762,11 +779,13 @@ export function boxesValue(nodes, rootId, {raw = false} = {}) {
 
 // A dobozokból írt forrásszöveg (a korábbi forrás behúzásával).
 export function boxesSource(nodes, rootId, {format = "json", previous = ""} = {}) {
+  // Saját visszaíró (séma: célzott módosítás a forrás szövegén; változás nélkül a forrás betűre ugyanaz).
+  if (formats[format]?.source) return formats[format].source(nodes, rootId, previous);
   if (!formats[format]?.write) throw new StructureError("A ." + format + " forrás csak olvasható: a dobozok változása nem íródik vissza.");
   return formats[format].write(boxesValue(nodes, rootId, {raw: true}), previous);
 }
 // Visszaírható-e a forrásformátum (a dobozok felől).
-export const writable = format => Boolean(formats[format]?.write);
+export const writable = format => Boolean(formats[format]?.write || formats[format]?.source);
 
 // ---- Swift-forrás (csak olvasás) ----------------------------------------------------------------------------------
 // A forrás structjai (beágyazottak is, „A.B” néven) a gyökérkonténerben egymás mellett álló konténerek; a tulajdonságok
