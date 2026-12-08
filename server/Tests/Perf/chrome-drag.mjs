@@ -12,7 +12,10 @@ export async function run(sheet = "p300", query = "") {
     const io = input(chrome);
     await openEditor(chrome, sheet, query);
     const out = {};
-    const there = (a, dx, dy) => [[a.x, a.y], [a.x + dx, a.y + dy], [a.x, a.y]];
+    // Egyirányú húzás, utána visszavonás (2026-12-08): az oda-vissza út lebegőpontos eltérést hagyott, a konténerbe ejtés a
+    // szülőt is megváltoztatta, így a mérőlap (p1000) futásról futásra elcsúszott. A visszavonás pontosan visszaállít;
+    // ha a húzás nem változtatott, a visszavonási verem üres, a Ctrl+Z nem tesz semmit.
+    const there = (a, dx, dy) => [[a.x, a.y], [a.x + dx / 2, a.y + dy / 2], [a.x + dx, a.y + dy]];
     const undo = async () => { await io.key("z", ["ctrl"]); await sleep(500); };
     // A teljes nézetből a látható terület közepéhez legközelebbi dobozra közelítünk (100%).
     const area = await js("__perf.area()");
@@ -31,7 +34,7 @@ export async function run(sheet = "p300", query = "") {
         window.__movedStop = false; requestAnimationFrame(tick); return 1; })()`);
       Object.assign(out, metrics("drag.box", await recorded(chrome, () => io.drag(there(box, 220, 140), 30), {latency: ["pointerdown", "pointerup"]}), {ends: true}));
       out["drag.box.moved"] = await js("window.__movedStop = true, __moved >= 2");
-      await sleep(600);
+      await sleep(600); await undo();
     } else out["drag.box.skipped"] = "nincs látható doboz 100%-on";
     // Kijelölés megszüntetése, majd téglalapos kijelölés üres pontból.
     let empty = await js("__perf.emptyPoint()");
@@ -47,7 +50,7 @@ export async function run(sheet = "p300", query = "") {
       const grip = await js("__perf.selectedPoint()");
       if (grip && out["drag.rectangle.selected"] > 1) {
         Object.assign(out, metrics("drag.group", await recorded(chrome, () => io.drag(there(grip, 200, 120), 30), {latency: ["pointerdown", "pointerup"]}), {ends: true}));
-        await sleep(600);
+        await sleep(600); await undo();
       } else out["drag.group.skipped"] = "nincs kijelölt csoport";
       empty = await js("__perf.emptyPoint()");
       if (empty) { await io.click(empty.x, empty.y); await sleep(300); }
@@ -87,7 +90,10 @@ export async function run(sheet = "p300", query = "") {
     if (far) {
       await focusNode(chrome, io, far.id, 1);
       const grip = await js(`__perf.container(${JSON.stringify(far.id)})`);
-      if (grip?.hit) Object.assign(out, metrics("drag.container", await recorded(chrome, () => io.drag(there(grip, 200, 120), 30), {latency: ["pointerdown", "pointerup"]}), {ends: true}));
+      if (grip?.hit) {
+        Object.assign(out, metrics("drag.container", await recorded(chrome, () => io.drag(there(grip, 200, 120), 30), {latency: ["pointerdown", "pointerup"]}), {ends: true}));
+        await sleep(600); await undo();
+      }
       else out["drag.container.skipped"] = "a konténer nem fogható";
     } else out["drag.container.skipped"] = "nincs látható konténer";
     return out;

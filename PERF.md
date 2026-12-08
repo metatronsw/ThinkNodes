@@ -1314,4 +1314,13 @@ Release szerver tesztmódban (`thinknodes-perf`), Safari WebDriver.
 - **Végpont-fogantyú Safariban:** valódi egérrel mind a 6 kipróbált fogantyú megkapja a `pointerdown`-t (p300). A korábbi
   „nem találja” eredményt a mérés okozta: Safariban a fogantyúréteg `getScreenCTM`-je rossz (a `screen-matrix.js` ismert
   esete), a doboz közepe (`getBoundingClientRect`) 29/30 találat.
-
+- **A doboz elengedése p1000-en (2026-12-08, Chrome, tájékoztató – közben más folyamat is futott):** a CPU-profil szerint
+  a kezelő nagy része a lap határainak újraszámolása (`nodeExtent` + `contentBox`: az 1434 vonal reaktív bejárása és a
+  Vue függőségkönyvelése, kb. 15–18 ms). A rétegek mérete (`layerBox`) a mozdulat vége után 150 ms-ig a húzás közbeni marad
+  (`layerHold`), így a számolás az elengedés képkockája után, nyugalomban fut. A visszavonási pillanatkép (`snapshotBoard`)
+  csak a változott dobozt / vonalat másolja. Kezelő (EventDispatch, medián) 42 → 30 ms, a képkocka 77 → 67 ms; pontos
+  újramérés csendes gépen kell. A maradék: `syncUi`, `finishPointer`, a mentés JSON-másolata (`commit`: a teljes lap
+  `copy` + `encodeWorksheet`) és az ebből eredő szemétgyűjtés.
+- **Mérőszkriptek Safariban, nagyított rétegben:** a `perf.py` cellakeresője és görgő-lépése a `zoom: F` réteg
+  (font-zoom.js) régi WebKit-téglalapját F-fel szorozva is kipróbálja; a nézetmódbeli görgő eddig a valódi hely felére esett,
+  és a táblázat görgetése helyett a vásznat kicsinyítette (k 0,89 → 0,03).

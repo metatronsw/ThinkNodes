@@ -389,6 +389,12 @@ function numeric(value, change, min, max, {clampValue = false, ...props} = {}) {
   });
 }
 
+// Betűméret mező minden doboznál és objektumnál (döntés: 2026-12-08): legalább 10, a léptető a 10-es rácsra lép (13 → 20),
+// beírni bármilyen egész méret lehet (pl. 12).
+function fontSizeInput(value, change, props = {}) {
+  return numeric(value, v => change(Math.round(v)), minFontSize, 10000, {...controlName("Betűméret"), step: fontSizeStep, clampValue: true, ...props});
+}
+
 function propertyTools(...controls) {
   return h("div", {class: "property-options property-tools"}, controls);
 }
@@ -2085,6 +2091,26 @@ createApp({
     // A nyers objektumról (toRaw): a reaktív burkon át minden mező olvasása a Vue követésén ment át (p1000-en a
     // visszavonás egy másolata kb. 20 ms volt, ennek nagy része a burok `get`-je, 2026-12-07).
     const copy = value => JSON.parse(JSON.stringify(toRaw(value)));
+    // Ugyanaz-e `a` (élő objektum) JSON-alakja, mint `b` (JSON-másolat): a nem definiált mezők és a függvények nem
+    // számítanak (a JSON elhagyja őket), a tömb nem definiált eleme null.
+    function sameAsCopy(a, b) {
+      if (a === b) return true;
+      if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+      if (Array.isArray(a)) {
+        if (!Array.isArray(b) || a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i++) if (!sameAsCopy(a[i] === undefined || typeof a[i] === "function" ? null : a[i], b[i])) return false;
+        return true;
+      }
+      if (Array.isArray(b)) return false;
+      let count = 0;
+      for (const key in a) {
+        const value = a[key];
+        if (value === undefined || typeof value === "function") continue;
+        count++;
+        if (!(key in b) || !sameAsCopy(value, b[key])) return false;
+      }
+      return count === Object.keys(b).length;
+    }
     // Új lapállapot átvétele (mentés válasza, távoli frissítés, visszavonás) a lap, a dobozok és a vonalak objektumának
     // cseréje nélkül (editor-history.js mergeWorksheet). Korábban a lap cseréje minden rajzolót újrafuttatott, amely a
     // lap bármely mezőjét olvassa (háttér, téma), a megváltozott doboz új objektuma pedig a dobozlista cseréjével minden
@@ -2640,8 +2666,24 @@ createApp({
     let structureTimer = null;  // struktúra-konténer szinkronjának időzítője (scheduleStructureSync)
     let fieldChanged = false;
 
+    // A visszavonás alapja: a lap JSON-másolata. A változatlan dobozok és vonalak az előző másolat objektumai maradnak
+    // (azokat soha senki nem módosítja), csak a változottak másolódnak: p1000-en a teljes JSON-oda-vissza és a teljes
+    // összevetés helyett egy összevetés elemenként (az eltérő elem azonnal kiesik), a különbség pedig azonossággal dől el.
+    function snapshotBoard() {
+      const raw = toRaw(board.value), base = historyBase;
+      if (!raw || !base?.nodes || !base.edges) return copy(raw);
+      const out = {};
+      for (const [key, value] of Object.entries(raw)) {
+        if (value === undefined || typeof value === "function") continue;
+        if ((key === "nodes" || key === "edges") && Array.isArray(value)) {
+          const old = new Map(base[key].map(item => [item.id, item]));
+          out[key] = value.map(item => { const before = old.get(item.id); return before && sameAsCopy(item, before) ? before : copy(item); });
+        } else out[key] = sameAsCopy(value, base[key]) ? base[key] : copy(value);
+      }
+      return out;
+    }
     function recordChanges() {
-      const current = copy(board.value);
+      const current = snapshotBoard();
       const entry = worksheetChanges(historyBase, current);
       historyBase = current;
       if (!entry.length) return;
@@ -2944,6 +2986,7 @@ createApp({
           return event.button === 2 && !event.ctrlKey && !gesture.value;
         })
         .on("start", event => {
+          mousePan = event.sourceEvent?.type === "mousedown";
           menu.value = null;
           if (event.sourceEvent) lastClick = null;
           // Előadás követése közben a saját mozdulat leválaszt (kötelező követésnél ide sem jut el).
@@ -2961,6 +3004,7 @@ createApp({
           else commitView(event.transform);
         })
         .on("end", event => {
+          mousePan = false;
           panning.value = false;
           // Görgős nagyítás: a nézet rögzítése (a teljes újrarajzolás, kis nagyításnál 30–130 ms-os képkocka) nem a
           // görgetés minden szünetében történik, hanem csak rövid nyugalom után. Egérgörgőnél így a kattanások egy
@@ -5362,6 +5406,20 @@ createApp({
 
     // A jobb gombos lenyomás követése ablakszintű, elfogó figyelőkkel (a pásztázás a vásznon kívül is végződhet).
     // A felengedéskor dől el, kattintás volt-e: ha a mutató rightClickSlop-nál messzebbre ment, pásztázás volt, menü nincs.
+    // A böngésző saját helyi menüje a szerkesztő lapján sehol nem jelenik meg (döntés: 2026-12-08). A jobb gomb lenyomása
+    // a vásznat pásztázza (d3-zoom, objektum és szerkesztőmező fölött is); ha közben a böngésző menüje megnyílt, az elnyelte
+    // a felengedést, és a pásztázás „beragadt” (pl. a táblázatszerkesztőben jobb kattintás után az egér mozgása tolta a
+    // vásznat). A saját menük (context, gyors eszközök) ettől függetlenül nyílnak: a figyelő csak a böngésző menüjét tiltja.
+    const noBrowserMenu = event => event.preventDefault();
+    // Védőháló: ha egy egérrel indított pásztázás felengedése mégis elveszett (pl. más ablak, rendszerpárbeszéd), az első
+    // gomb nélküli egérmozdulat lezárja (a d3-zoom a window `mouseup` eseményére fejezi be).
+    let mousePan = false;
+    function releaseStuckPan(event) {
+      if (!mousePan || event.buttons & 2) return;
+      mousePan = false;
+      rightPress = null;
+      window.dispatchEvent(new MouseEvent("mouseup", {button: 2, buttons: event.buttons, clientX: event.clientX, clientY: event.clientY, view: window}));
+    }
     function trackRightPress(event) {
       const press = rightPress;
       if (!press || press.released || event.pointerId !== press.pointer) return;
@@ -5876,6 +5934,8 @@ createApp({
       window.addEventListener("pointermove", outsideMove);
       window.addEventListener("pointerup", outsideUp);
       for (const type of ["pointermove", "pointerup", "pointercancel"]) window.addEventListener(type, trackRightPress, true);
+      window.addEventListener("contextmenu", noBrowserMenu, true);
+      window.addEventListener("mousemove", releaseStuckPan, true);
       window.addEventListener("beforeunload", beforeUnload);
       window.addEventListener("pagehide", leaveLiveViews);
       window.addEventListener("pagehide", live.stop);
@@ -5964,6 +6024,8 @@ createApp({
       window.removeEventListener("pointermove", outsideMove);
       window.removeEventListener("pointerup", outsideUp);
       for (const type of ["pointermove", "pointerup", "pointercancel"]) window.removeEventListener(type, trackRightPress, true);
+      window.removeEventListener("contextmenu", noBrowserMenu, true);
+      window.removeEventListener("mousemove", releaseStuckPan, true);
       zoomHost()?.removeEventListener("pointerdown", overlayPress, true);
       zoomHost()?.removeEventListener("pointerover", trackHover, true);
       zoomHost()?.removeEventListener("pointerleave", trackHover);
@@ -7435,12 +7497,35 @@ createApp({
       if (reader?.offsetWidth) return {width: reader.offsetWidth, height: reader.offsetHeight};
       return {width, height};
     }
+    // A táblázat magától zsugorodik (döntés: 2026-12-08): ha a kirajzolt tábla mérete megváltozik (sor / oszlop törlése,
+    // keskenyebb oszlop, kisebb betű), a nagyobb doboz a táblához igazodik (a bal felső sarok helyben marad); nagyobb
+    // táblánál a doboz marad, görgethető. Igazított („Tartalom a dobozhoz”) táblázatnál a doboz szélessége marad, a
+    // magassága a tábla új arányát veszi fel. Csak a dobozt fogó szerkesztő módosít (a többiek a mentést kapják).
+    const gridSeen = new Map();                    // doboz → a legutóbb mért tábla "szélesség×magasság"
+    function followGrid(id, size, fitted = false) {
+      const key = size.width + "x" + size.height, before = gridSeen.get(id);
+      gridSeen.set(id, key);
+      if (before === undefined || before === key || readOnly || held.value !== id || occupied(id)) return;
+      queueMicrotask(() => {
+        const current = nodeMap.value.get(id);
+        if (!current || held.value !== id) return;
+        let next;
+        if (fitted) next = lockedSize(size, current.width / size.width);
+        else next = {width: Math.max(boxLimits.width, Math.min(current.width, size.width)), height: Math.max(boxLimits.height, Math.min(current.height, size.height))};
+        if (Math.abs(next.width - current.width) < .5 && Math.abs(next.height - current.height) < .5) return;
+        current.position = clampPoint({x: current.position.x + (next.width - current.width) / 2, y: current.position.y + (next.height - current.height) / 2});
+        current.width = next.width;
+        current.height = next.height;
+        modified();
+      });
+    }
     function measureFit(node, element) {
       const doc = tableEdit.value?.id === node.id ? null : fitDocument(node), table = doc && element.querySelector("table.tn-table");
       if (!table?.offsetWidth) return;
       const estimate = (tableWidth(doc) + 1) + "x" + (tableHeight(doc, Infinity, node.fontSize ?? 13) + 1);
       const next = {width: table.offsetWidth, height: table.offsetHeight, estimate}, known = fitMeasured.get(node.id);
       if (!known || known.width !== next.width || known.height !== next.height || known.estimate !== estimate) fitMeasured.set(node.id, next);
+      followGrid(node.id, next, true);
     }
     // A táblázat arányú doboz `scale` nagyításon, a dobozkorlátok (64 × 40 – 4096) és a nagyítás korlátai (0,05–8) között.
     function lockedSize(size, scale) {
@@ -7449,13 +7534,20 @@ createApp({
       const s = Math.min(most, Math.max(least, scale));
       return {width: Math.round(size.width * s * 10) / 10, height: Math.round(size.height * s * 10) / 10};
     }
-    // A kapcsoló bekapcsolásakor a doboz a táblázat arányát veszi fel (a területe és a bal felső sarka marad).
+    // A kapcsoló bekapcsolásakor a doboz a táblázat arányát veszi fel (a területe és a bal felső sarka marad);
+    // kikapcsoláskor a doboz a táblázat saját mérete lesz (döntés: 2026-12-08; a legnagyobb dobozméreten túl görgethető).
     function toggleContentFit(node) {
       const current = nodeMap.value.get(node.id);
       if (!current || occupied(current.id)) return;
+      const natural = fittedTable(current) ? fitTableSize(current) : null;
       current.contentFit = current.contentFit ? undefined : true;
       const size = fittedTable(current) ? fitTableSize(current) : null;
-      if (size) {
+      if (!current.contentFit && natural) {
+        const next = {width: limit(natural.width, boxLimits.width, boxLimits.side), height: limit(natural.height, boxLimits.height, boxLimits.side)};
+        current.position = clampPoint({x: current.position.x + (next.width - current.width) / 2, y: current.position.y + (next.height - current.height) / 2});
+        current.width = next.width;
+        current.height = next.height;
+      } else if (size) {
         const next = lockedSize(size, Math.sqrt(current.width * current.height / (size.width * size.height)));
         current.position = clampPoint({x: current.position.x + (next.width - current.width) / 2, y: current.position.y + (next.height - current.height) / 2});
         current.width = next.width;
@@ -8693,6 +8785,7 @@ createApp({
         const table = element.querySelector(":scope > table, :scope > * > table"), more = element.querySelector(".tn-table-more");
         const width = table?.offsetWidth ?? Infinity, height = (table?.offsetHeight ?? Infinity) + (more ? more.offsetHeight + (parseFloat(getComputedStyle(more).marginTop) || 0) : 0);
         element.toggleAttribute("data-fits", width <= element.offsetWidth && height <= element.offsetHeight);
+        if (Number.isFinite(width) && Number.isFinite(height)) followGrid(node.id, {width, height});
       }
     }
     function contentRect(node, anchor) {
@@ -9484,8 +9577,19 @@ createApp({
     // Mozdulat közben a doboz nem számolódik újra (a tartalom doboza minden vonal geometriájától függ: p1000-en
     // képkockánként ~17 ms lenne); a ráhagyás miatt a mozdulat végéig érvényes.
     let lastLayerBox = "";
+    // A mozdulat vége után a réteg mérete még egy rövid ideig a húzás közbeni marad: a lap határainak újraszámolása
+    // (contentBox: minden vonal reaktív bejárása, p1000-en kb. 15–18 ms) így nem az elengedés képkockájában fut, hanem
+    // utána, nyugalomban (a réteg legalább 1024 egységgel nagyobb a lapnál, a húzott doboz ennyin belül marad).
+    const layerHold = ref(false);
+    let layerTimer = 0;
+    watch(() => !!gesture.value?.moved, (moving, was) => {
+      if (moving || !was || !lastLayerBox) return;
+      layerHold.value = true;
+      clearTimeout(layerTimer);
+      layerTimer = setTimeout(() => { layerHold.value = false; }, 150);
+    }, {flush: "sync"});
     const layerBox = computed(() => {
-      if (gesture.value?.moved && lastLayerBox) return lastLayerBox;
+      if ((gesture.value?.moved || layerHold.value) && lastLayerBox) return lastLayerBox;
       const {minX, minY, maxX, maxY} = contentBox.value, step = 512;
       const margin = Math.ceil(Math.max(1024, 1.5 * Math.max(size.value.width, size.value.height) / zoomScale.value) / step) * step;
       const left = Math.floor(minX / step) * step - margin, top = Math.floor(minY / step) * step - margin;
@@ -11463,8 +11567,7 @@ createApp({
       }
 
       if (common.has("text")) {
-        const fontSize = numeric(value("fontSize", defaultFontSize), v => change("fontSize", Math.round(v)), minFontSize, 10000,
-          {...controlName("Betűméret"), step: fontSizeStep, clampValue: true, disabled: nodes.every(n => n.fitText)});
+        const fontSize = fontSizeInput(value("fontSize", defaultFontSize), v => change("fontSize", v), {disabled: nodes.every(n => n.fitText)});
         const fontButton = (index, label) => tool("font-" + index, iconToggle(label, nodes.every(n => (n.font ?? 1) === index),
           () => change("font", index === 1 ? undefined : index),
           h("span", {class: "font-sample", style: {fontFamily: fontFamily(index)}}, "Aa")));
@@ -11526,7 +11629,7 @@ createApp({
             ]),
           propertyTools(
             tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
-              [numeric(single.fontSize ?? 13, v => change("fontSize", Math.round(v)), minFontSize, 72, {...controlName("Betűméret"), step: 1, clampValue: true})])),
+              [fontSizeInput(single.fontSize ?? 13, v => change("fontSize", v))])),
             tool("text-color", color("Szövegszín", "textColor", 1)),
             single.type === "code" ? null : uppercaseToggle(nodes, change),
             single.type === "csv" ? null : fitContentButton(single),
@@ -11564,7 +11667,7 @@ createApp({
               () => modifyTable(single, next => { next.header = (next.header?.rows ?? 0) > 0 ? undefined : {rows: 1, cols: 0}; }), icon("heading")),
             iconToggle("Alaprács", doc?.grid !== false, () => modifyTable(single, next => { next.grid = next.grid === false; }), icon("table-grid")),
             tool("font-size", fieldButton("Betűméret", {value: single.fontSize ?? 13},
-              [numeric(single.fontSize ?? 13, v => change("fontSize", Math.round(v)), minFontSize, 72, {...controlName("Betűméret"), step: 1, clampValue: true})])),
+              [fontSizeInput(single.fontSize ?? 13, v => change("fontSize", v))])),
             fitContentButton(single),
             tool("content-fit", iconToggle("Tartalom a dobozhoz (arányos nagyítás, torzítás nélkül)", single.contentFit === true,
               () => toggleContentFit(single), icon("aspect"))),

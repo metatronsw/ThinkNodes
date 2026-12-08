@@ -238,7 +238,8 @@ ZOOM_TO = """
 def focus_on(s, selector, width):
     """A megadott elem a látható terület közepére és adott képernyőszélességre (görgős nagyítás + húzás üres pontról)."""
     info = s.wait(ZOOM_TO, selector, width)
-    for _ in range(4):
+    # Ráközelített nézetből a cél több ezer képpontra is lehet (p1000: a táblázat -1700-nál), egy lépés legfeljebb 600 × 400.
+    for _ in range(12):
         b = s.js("const b = document.querySelector(arguments[0]).getBoundingClientRect(), a = document.querySelector('.canvas-area').getBoundingClientRect(); return {dx: a.left + (a.width - 420) / 2 - (b.left + b.width / 2), dy: a.top + a.height / 2 - (b.top + b.height / 2)}", selector)
         if abs(b["dx"]) < 30 and abs(b["dy"]) < 30: break
         p = s.js("return __perf.emptyPoint()")
@@ -265,14 +266,37 @@ def table_note(selector):
     # A régi (foreignObject-es) változatban a dobozon belül: összevető mérésnél az is megtalálja.
     return selector.replace("[data-node=", "[data-node-part=") + " .node-note, " + selector + " .node-note"
 
+def table_select(s, selector=None):
+    """A táblázatdoboz kijelölése a közepére kattintva: nyugalomban a doboz a szerver képe, a görgethető `.node-note`
+    csak kijelölve jelenik meg (2026-12-08 óta a perf.py így éri el p1000-en is)."""
+    selector = selector or TABLE
+    p = s.js("""const b = document.querySelector(arguments[0] + ' .node-surface').getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2,
+      e = document.elementFromPoint(x, y); return {x, y, w: b.width, h: b.height, hit: e ? (e.closest('[data-node]')?.dataset.node ?? '-') + ' ' + e.tagName + '.' + (e.className.baseVal ?? e.className) : null}""", selector)
+    # A pásztázás utáni első kattintás néha elvész (a nyugalmi kép még frissül): legfeljebb háromszor próbálja.
+    for attempt in range(3):
+        if attempt: time.sleep(1)
+        s.pointer([move(p["x"], p["y"], 0), DOWN, pause(40), UP, pause(500)])
+        if s.js("return !!document.querySelector(arguments[0] + '.own-selected')", selector): return True
+    print("table_select:", json.dumps(p, ensure_ascii=False), flush=True)
+    return False
+
 def table_scroll_view(s, selector=None):
-    return s.wait(SCROLL, table_note(selector or TABLE), 40, 90)
+    selector = selector or TABLE
+    if not table_select(s, selector): return {"skipped": "a táblázat nem jelölődött ki"}
+    try: return s.wait(SCROLL, table_note(selector), 40, 90)
+    finally: deselect(s)
 
 def table_wheel(s, selector):
     """Görgő a táblázat fölött (a szerkesztő saját kezelőin át), képkockánként egy esemény."""
     return s.wait("""
       const el = document.querySelector(arguments[0]); if (!el) return {skipped: 'nincs elem'};
-      const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      // A nagyított rétegben (font-zoom.js) a régi WebKit-zoom téglalapja a valódi hely / F: az a közép számít, amelyen
+      // az elementFromPoint az elemen áll (különben a görgő a vászon üres részére esne, és a nézetet kicsinyítené).
+      const b = el.getBoundingClientRect();
+      let z = 1; for (let e = el.parentElement; e; e = e.parentElement) z *= parseFloat(getComputedStyle(e).zoom) || 1;
+      const f = [1, z].find(f => { const h = document.elementFromPoint((b.left + b.width / 2) * f, (b.top + b.height / 2) * f); return h && el.contains(h); });
+      if (!f) return {skipped: 'az elem közepe nem fogható'};
+      const x = (b.left + b.width / 2) * f, y = (b.top + b.height / 2) * f;
       return __perf.drive(80, i => { if (i < 60) { __perf.wheel(x, y, 60); el.scrollTop += 60; } });
     """, selector)
 
@@ -280,24 +304,45 @@ def table_wheel_view(s, selector=None):
     selector = selector or TABLE
     """Görgő a kijelölt táblázatdoboz fölött nézetmódban. Kijelöletlen doboz fölött a görgő a vásznat nagyítaná (ez a
     táblázat görgetése helyett a nagyítást mérte, és a nézetet a cellás lépésekhez használhatatlanná kicsinyítette)."""
-    p = s.js("const b = document.querySelector(arguments[0] + ' .node-surface').getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + 12}", selector)
-    s.pointer([move(p["x"], p["y"], 0), DOWN, pause(40), UP, pause(300)])
-    if not s.js("return !!document.querySelector(arguments[0] + '.own-selected')", selector): return {"skipped": "a táblázat nem jelölődött ki"}
+    if not table_select(s, selector): return {"skipped": "a táblázat nem jelölődött ki"}
     try: return table_wheel(s, table_note(selector))
     finally: deselect(s)
 
 def table_edit_enter(s, selector=None):
     selector = selector or TABLE
-    s.js("document.querySelector(arguments[0]).dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); return 1", selector)
-    time.sleep(1.2)
-    return s.js("return !!document.querySelector('.tn-table-scroll')")
+    # A WebDriver valódi dupla kattintást nem ad: kijelölés után mesterséges `dblclick` a doboz felületén (a kijelölt
+    # táblázat fölött a HTML-réteg áll, az elementFromPoint azt adná, amely nem a doboz eleme: ott nem indul a szerkesztés).
+    if not table_select(s, selector): return False
+    for attempt in range(2):
+        s.js("""const surface = document.querySelector(arguments[0] + ' .node-surface'), b = surface.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+          surface.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, clientX: x, clientY: y, detail: 2})); return 1""", selector)
+        for _ in range(15):
+            time.sleep(.2)
+            if s.js("return !!document.querySelector('.tn-table-scroll')"): return True
+    return False
 
 def table_scroll_edit(s): return s.wait(SCROLL, ".tn-table-scroll", 60, 120)
 
+# A szerkesztett táblázat kattintható cellái (képernyő-közép). A Safari „legkisebb betűméret” elleni nagyított rétegben
+# (font-zoom.js, `zoom: F`) a régi WebKit-zoom getBoundingClientRect-je a valódi hely / F: mindkét értelmezést
+# kipróbálja, és azt fogadja el, amelyiknél az elementFromPoint a cellán (vagy a tartalmán) áll.
+CELLS = """
+  const out = [];
+  for (const td of document.querySelectorAll('.tn-table.tn-editing tbody td')) {
+    const b = td.getBoundingClientRect();
+    let z = 1; for (let e = td.parentElement; e; e = e.parentElement) z *= parseFloat(getComputedStyle(e).zoom) || 1;
+    for (const f of z === 1 ? [1] : [1, z]) {
+      const x = (b.left + b.width / 2) * f, y = (b.top + b.height / 2) * f, hit = document.elementFromPoint(x, y);
+      if (b.width * f > 8 && hit && td.contains(hit)) { out.push({x, y}); break; }
+    }
+    if (out.length >= 60) break;
+  }
+  return out;
+"""
+
 def table_cells(s):
     """Cellák kijelölése kattintással szerkesztési módban: késleltetés a következő képkockáig."""
-    cells = s.js("""const out = []; for (const td of document.querySelectorAll('.tn-table.tn-editing tbody td')) { const b = td.getBoundingClientRect(); const x = b.left + b.width / 2, y = b.top + b.height / 2;
-      if (b.width > 8 && document.elementFromPoint(x, y) === td) out.push({x, y}); if (out.length >= 60) break; } return out.filter((_, i) => i % 5 === 0)""")
+    cells = (s.js(CELLS) or [])[::5]
     if not cells: return {"skipped": "nincs kattintható cella"}
     s.js("window.__lat = __perf.latencies(['pointerdown']); return 1")
     def run():
@@ -309,10 +354,10 @@ def table_cells(s):
 
 def table_range(s):
     """Tartomány kijelölése húzással szerkesztési módban."""
-    c = s.js("""const tds = [...document.querySelectorAll('.tn-table.tn-editing tbody td')].filter(td => { const b = td.getBoundingClientRect(); return b.width > 8 && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === td; });
-      if (tds.length < 4) return null; const r = td => { const b = td.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }; return [r(tds[0]), r(tds.at(-1))]""")
-    if not c: return {"skipped": "nincs cella"}
-    return recorded(s, lambda: drag(s, [tuple(c[0]), tuple(c[1]), tuple(c[0]), tuple(c[1])], 25))
+    cells = s.js(CELLS) or []
+    if len(cells) < 4: return {"skipped": "nincs cella"}
+    a, b = (cells[0]["x"], cells[0]["y"]), (cells[-1]["x"], cells[-1]["y"])
+    return recorded(s, lambda: drag(s, [a, b, a, b], 25))
 
 def table_edit_exit(s):
     s.js("document.querySelector('.tn-table-editor')?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1")

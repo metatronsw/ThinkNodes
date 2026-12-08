@@ -1,5 +1,5 @@
 // „Tartalom a dobozhoz” táblázat arányzára (Chrome, valódi egér): t-quarters vízszintes, majd átlós húzása, végül a
-// t-budget kapcsolójának bekapcsolása. Kiírja a doboz méretét és a kitöltést (a táblázat kirajzolt mérete / a doboz).
+// t-budget kapcsolójának be- és kikapcsolása, végül a t-quarters kikapcsolása (a doboz a táblázat saját mérete lesz). Kiírja a doboz méretét és a kitöltést (a táblázat kirajzolt mérete / a doboz).
 // Futtatás: node Tests/Perf/chrome-table-fit.mjs [lap]   (alap: test/szerkesztes/tabla-meret)
 import {launch, openEditor, input, focusNode, sleep} from "./chrome.mjs";
 const sheet = process.argv[2] ?? "test/szerkesztes/tabla-meret";
@@ -9,7 +9,7 @@ try {
   const io = input(chrome);
   const state = (id, label) => chrome.js(`(() => {
     const g = document.querySelector('[data-node="${id}"]'), s = (g.querySelector('.node-surface') ?? g).getBoundingClientRect(), k = __perf.view().k;
-    const fit = document.querySelector('.table-fit .tn-table'), f = fit?.getBoundingClientRect();
+    const fit = g.querySelector('.tn-table'), f = fit?.getBoundingClientRect();
     return {label: ${JSON.stringify(label)}, id: ${JSON.stringify(id)}, box: [+(s.width / k).toFixed(1), +(s.height / k).toFixed(1)], ratio: +(s.width / s.height).toFixed(3),
       fill: f ? [+(f.width / s.width).toFixed(3), +(f.height / s.height).toFixed(3)] : null};
   })()`);
@@ -28,11 +28,19 @@ try {
   await resize("t-quarters", -200, -200);
   console.log(JSON.stringify(await state("t-quarters", "összehúzva")));
   // t-budget: a kapcsoló bekapcsolása a gyors eszközökből.
-  at = await chrome.js(`__perf.node("t-budget")`);
-  await io.click(at.x, at.y); await sleep(600);
-  await io.mouse("mouseMoved", at.x, at.y); await io.mouse("mousePressed", at.x, at.y, 2, "right"); await io.mouse("mouseReleased", at.x, at.y, 0, "right"); await sleep(800);
-  const b = await chrome.js(`(() => { const e = document.querySelector('[aria-label^="Tartalom a dobozhoz"]'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-  if (b) { await io.click(...b); await sleep(1000); }
-  await io.key("Escape"); await sleep(400);
+  const toggle = async id => {
+    const at = await chrome.js(`__perf.node(${JSON.stringify(id)})`);
+    await io.click(at.x, at.y); await sleep(600);
+    await io.mouse("mouseMoved", at.x, at.y); await io.mouse("mousePressed", at.x, at.y, 2, "right"); await io.mouse("mouseReleased", at.x, at.y, 0, "right"); await sleep(800);
+    const b = await chrome.js(`(() => { const e = document.querySelector('[aria-label^="Tartalom a dobozhoz"]'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    if (b) { await io.click(...b); await sleep(1000); }
+    await io.key("Escape"); await sleep(400);
+  };
+  await toggle("t-budget");
   console.log(JSON.stringify(await state("t-budget", "bekapcsolva")));
+  // Kikapcsoláskor a doboz a táblázat saját méretére áll (a táblázat nem ugrik össze egy nagy dobozban).
+  await toggle("t-budget");
+  console.log(JSON.stringify(await state("t-budget", "kikapcsolva")));
+  await toggle("t-quarters");
+  console.log(JSON.stringify(await state("t-quarters", "kikapcsolva")));
 } finally { await chrome.close(); }

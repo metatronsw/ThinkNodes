@@ -21,7 +21,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 # Teljesítmény (PERF.md „Betöltés és szerver – 2026-11-25”)
 
-- Nagy adatmappa (`Tests/Perf/make-structure.py`: 61 projekt, 1161 lap, 2610 fájl): a gyorsítótár kész és mérve (2026-12-07, release: főoldal 878 → 110 ms, nagy oldaltérkép 617 → 150 ms). Hátra: a bélyegkép-sor böngészős ellenőrzése nagy adatmappán.
 
 
 

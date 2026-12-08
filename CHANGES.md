@@ -7,6 +7,9 @@
 - **Safari:** a táblázat, a CSV és a szöveg-, kód- és .md fájl a böngésző minimális betűméret-beállításától függetlenül ugyanúgy néz ki nyugalomban, kijelölve és szerkesztve.
 - **Vonalak:** 15% alatti nagyításon a vonalak animációja áll.
 - **Táblázat betűmérete:** a táblázat gyors eszközei között is van betűméret-választó (mint a CSV-nél).
+- **Betűméret mindenhol egyformán:** legalább 10, a léptető 10-esével lép (13 → 20), kézzel bármilyen egész (pl. 12) beírható – doboznál, szöveg-, kód- és CSV-fájlnál, táblázatnál.
+- **Táblázat zsugorodik:** ha a tábla kisebb lesz (sor / oszlop törlése, kisebb betű), a doboz magától követi; a „Tartalom a dobozhoz” kikapcsolásakor a doboz a táblázat saját mérete lesz.
+- **Nincs böngészőmenü:** a szerkesztőben a jobb kattintás sehol nem hozza elő a böngésző saját helyi menüjét (a táblázatszerkesztőben ez beragadt pásztázáshoz vezetett).
 - **„Tartalom a dobozhoz” táblázat:** átméretezéskor a doboz a táblázat arányát tartja, így a táblázat mindig teljesen kitölti (üres sáv nélkül, torzítás nélkül). A kapcsoló bekapcsolásakor a doboz a táblázat arányát veszi fel, az „Automatikus méret” a táblázat saját méretére állítja.
 
 ## 2026-12-07 este – A kijelölt doboz HTML-je külön rétegben
