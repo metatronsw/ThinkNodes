@@ -7814,7 +7814,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=11"),
+        import("./structure-boxes.js?v=13"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -8141,7 +8141,45 @@ createApp({
       if (!root || !structureSource(root)) return;
       node.layoutWidth = Math.round(node.width);
       node.layoutHeight = Math.round(node.height);
-      transfer(async () => { await loadStructureModule(); if (!regenerateStructure(root.id, true)) modified(); });
+      // Belső doboz: csak a saját tartalma rendeződik újra, a konténer többi doboza helyben marad.
+      transfer(async () => { await loadStructureModule(); if (!(node === root ? regenerateStructure(root.id, true) : relayoutInner(root, node))) modified(); });
+    }
+    // Belső doboz átméretezése (localLayout): a doboz és a leszármazottai a generálás szerint, az ősök legfeljebb nőnek.
+    // Ha a forrás közben változott, teljes újragenerálás.
+    function relayoutInner(root, node) {
+      const sheet = board.value, module = structureModule.value;
+      const source = structureSource(root);
+      if (!sheet || !module || !source || !online.value || textEdit.value === source.id) return false;
+      const format = module.structureFormat(source.file.filename ?? source.file.asset, root.structure.kind);
+      const text = format ? chartText(source) : null;
+      if (text == null) return false;
+      if (root.structure.digest !== module.textDigest(text, format)) return regenerateStructure(root.id, true);
+      const previous = structureDescendants(sheet, root.id);
+      if ([root, ...previous].some(item => occupied(item.id))) return false;
+      let local;
+      try {
+        const result = module.generateBoxes(text, root, {format, previous, typeColors: structureTypeColors, monospace: isMonospaceFont(fontFamily(1))});
+        local = module.localLayout(result, node.id, new Map([root, ...previous].map(item => [item.id, item])));
+      } catch (error) {
+        if (!(error instanceof module.StructureError)) throw error;
+        setStructureStatus(root.id, {error: error.message});
+        return false;
+      }
+      if (!local) return regenerateStructure(root.id, true);
+      const before = structureRect(root);
+      const byId = new Map(sheet.nodes.map(item => [item.id, item]));
+      for (const {id, fields} of local.nodes) {
+        const target = byId.get(id);
+        if (!target) continue;
+        for (const [key, value] of Object.entries(fields)) {
+          if (value === undefined) delete target[key];
+          else if (!sameJSON(target[key], value)) target[key] = key === "position" ? clampPoint(value) : value;
+        }
+      }
+      for (const {id, width, height, position} of local.grown) Object.assign(byId.get(id), {width, height, position: clampPoint(position)});
+      pushStructureNeighbours(sheet, root, before);
+      modified();
+      return true;
     }
     // A doboz struktúra-konténere (önmaga vagy egy őse), ha van.
     const structureRootOf = node => node && [node, ...ancestors(node, nodeMap.value)].find(item => item.structure);

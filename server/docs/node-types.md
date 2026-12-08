@@ -386,6 +386,13 @@ valódi dobozokként jelenik meg benne, és a dobozok szerkesztése visszaíród
     fájl betűre ugyanaz). Csak olvasható: a szabálysor, a `closed`, a `$defs` elemeinek neve és léte, a változatok száma.
   - Ami nem írható vissza, az hibát ad a konténer „Újragenerálás” gombján, és semmi sem íródik (nincs részleges írás);
     írás előtt önellenőrzés fut (a visszaírt szövegből a dobozok már nem kérhetnek módosítást).
+  - **Elrendezés a konténer aránya szerint:** álló konténerben (és kézi méret nélkül) a tulajdonságok egymás alatt, a
+    `$defs` jobbra mellettük; kézzel fekvőre (szélesebbre, mint magas) húzott konténerben a tulajdonságok sorban egymás
+    mellett (a szélességhez tördelve), a `$defs` alattuk. A definíció lehetőleg a rá hivatkozó tulajdonság (vagy
+    definíció) alá – álló elrendezésben mellé, a magasságába – kerül.
+  - **Belső doboz átméretezése** (pl. az enum-konténeré) csak a saját tartalmát rendezi újra (`localLayout`): a többi
+    doboz helyben marad, a doboz bal felső sarka is; az ősei csak nőnek, ha kilógna. A teljes elrendezés a konténer
+    átméretezésekor, a forrás változásakor és az „Újragenerálás” gombra fut.
 - **Üres érték (nil / null):** JSON `null`, Swift `= nil`, illetve alapérték nélküli opcionális `var` (kezdetben nil):
   a doboz csak keretet kap (`backgroundMode: empty`, a keret a típus színe), a szövege dőlt.
 - **Automatikus megjelenés és kézi beállítás:** a kitöltés (típusszín), az alak (lekerekített doboz), az üres háttér és a

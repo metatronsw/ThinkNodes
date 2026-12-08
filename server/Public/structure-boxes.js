@@ -105,7 +105,7 @@ export const generatedId = (containerId, path) => hash128(containerId + "\u0000"
 // A szerkezetből adódó (kezelt) vonal azonosítója: konténer + két végpont.
 export const structureEdgeId = (containerId, source, target) => hash128(containerId + "\u0000edge\u0000" + source + "\u0000" + target);
 // Szöveg ujjlenyomata (a forrásé és a dobozokból írt JSON-é): ha nem változott, nincs szinkron.
-export const textDigest = (text, format = "json") => hash128("structure:11\u0000" + format + "\u0000" + text).slice(0, 24);
+export const textDigest = (text, format = "json") => hash128("structure:13\u0000" + format + "\u0000" + text).slice(0, 24);
 
 // ---- Értékek ------------------------------------------------------------------------------------------------------
 
@@ -564,6 +564,7 @@ function arrange(item) {
     reset();
     return grid(children, best.count);
   }
+  if (item.schemaRoot) return schemaLayout(item, target);
   const side = children.filter(child => child.side), main = children.filter(child => !child.side);
   if (side.length && main.length) {
     // Bal oszlop: a többi tag a forrás sorrendjében; jobb oszlop: a számított tagok, a használt tag magasságában.
@@ -590,6 +591,82 @@ function arrange(item) {
     return stack(columnsOf([columns[0].items]));
   }
   return stack(columns);
+}
+
+// A legtöbb oszlopos rács, amely még elfér a `width` szélességben (legalább egy oszlop).
+function fittingGrid(children, width) {
+  const reset = () => { for (const child of children) if (child.naturalWidth != null) { child.width = child.naturalWidth; child.nameHeight = nameSpace(child, child.width); } };
+  let chosen = 1;
+  for (let count = 2; count <= children.length; count++) {
+    reset();
+    if (grid(children, count).width > width) break;
+    chosen = count;
+  }
+  reset();
+  return grid(children, chosen);
+}
+// Az elem és a leszármazottai által hivatkozott `$defs`-nevek (a forrás sorrendjében).
+function refsOf(item, out = []) {
+  for (const ref of item.refs ?? []) if (!out.includes(ref)) out.push(ref);
+  for (const child of item.children ?? []) refsOf(child, out);
+  return out;
+}
+// A származtatott elemek (`$defs`) elhelyezése a tulajdonságok (`main`) után: `wide` – alattuk, egyébként jobbra mellettük.
+// Lehetőleg a rá hivatkozó elem alá (álló elrendezésben: mellé, a magasságában); a hivatkozott definíció a hivatkozó
+// definíció alá / mellé. Hivatkozás nélkül oda, ahol a legkevésbé kell kitérni (a `limit` szélességen / magasságon belül).
+// Az elhelyezés „elforgatott” koordinátákban fut: `along` az igazítás tengelye, `across` a kitérésé.
+function placeDerived(main, definitions, wide, limit) {
+  const turn = rect => wide ? rect : {x: rect.y, y: rect.x, w: rect.h, h: rect.w};
+  const rectOf = slot => turn({x: slot.x, y: slot.y - slot.child.nameHeight, w: slot.child.width, h: slotHeight(slot.child)});
+  const start = (wide ? main.height : main.width) + (main.slots.length ? gap * 3 : 0);
+  const anchors = new Map();
+  for (const slot of main.slots) for (const ref of refsOf(slot.child)) if (!anchors.has(ref)) anchors.set(ref, rectOf(slot));
+  // Sorrend: a tulajdonsághoz kötöttek a hivatkozó helye szerint, utánuk a többi a forrás sorrendjében.
+  const order = definitions.map((child, index) => ({child, index, anchor: anchors.get(child.ref)}))
+    .sort((a, b) => (a.anchor ? 0 : 1) - (b.anchor ? 0 : 1) || (a.anchor && b.anchor ? a.anchor.x - b.anchor.x || a.anchor.y - b.anchor.y : 0) || a.index - b.index);
+  const placed = [], slots = [...main.slots];
+  for (const {child} of order) {
+    const {w, h} = turn({x: 0, y: 0, w: child.width, h: slotHeight(child)});
+    const floor = x => Math.max(start, ...placed.filter(r => r.x < x + w && x < r.x + r.w).map(r => r.y + r.h + gap));
+    const anchor = anchors.get(child.ref);
+    // Hivatkozott definíció: mindig a hivatkozó alá (álló elrendezésben mellé), ha ott foglalt, tovább kitérve.
+    // Hivatkozás nélkül: ahol a legkevésbé kell kitérni (egyenlőnél az elejéhez közelebb).
+    let x;
+    if (anchor) x = Math.max(0, Math.min(anchor.x, limit - w));
+    else {
+      const candidates = [0, ...placed.map(r => r.x + r.w + gap).filter(c => c + w <= limit)];
+      x = candidates.reduce((best, c) => floor(c) < floor(best) ? c : best, 0);
+    }
+    const rect = {x, y: floor(x), w, h};
+    placed.push(rect);
+    for (const ref of refsOf(child)) if (!anchors.has(ref)) anchors.set(ref, rect);
+    const real = turn(rect);
+    slots.push({child, x: real.x, y: real.y + child.nameHeight});
+  }
+  const right = Math.max(main.width, ...slots.map(slot => slot.x + slot.child.width));
+  const bottom = Math.max(main.height, ...slots.map(slot => slot.y - slot.child.nameHeight + slotHeight(slot.child)));
+  return {slots, width: right, height: bottom};
+}
+// JSON Schema gyökere: a tulajdonságok és a származtatott elemek (`$defs`) külön csoportban. Az irányt a konténer kézi
+// aránya adja: álló (vagy kézi méret nélkül) – a tulajdonságok egymás alatt, a `$defs` jobbra mellettük; fekvő
+// (szélesebb, mint magas) – a tulajdonságok sorban egymás mellett (a szélességhez tördelve), a `$defs` alattuk.
+// A definíció lehetőleg a rá hivatkozó tulajdonság alá (fekvő), illetve mellé (álló) kerül (placeDerived).
+function schemaLayout(item, target) {
+  const properties = item.children.filter(child => !child.definition), definitions = item.children.filter(child => child.definition);
+  const wide = target != null && item.targetHeight != null && item.target > item.targetHeight;
+  if (wide) {
+    const main = properties.length ? fittingGrid(properties, target) : stack([]);
+    return placeDerived(main, definitions, true, Math.max(target, main.width));
+  }
+  const columns = columnsOf(splitByHeight(properties));
+  let left = stack(columns);
+  // Kézzel szélesebbre húzott, `$defs` nélküli konténer: az egyetlen oszlop egyszerű dobozai kitöltik a szélességet.
+  if (!definitions.length && target && columns.length === 1 && columns[0].width < target) {
+    const width = Math.min(sizeLimits.width[1], Math.floor(target));
+    for (const child of columns[0].items) if (!child.children?.length) fitLeaf(child, width);
+    left = stack(columnsOf([columns[0].items]));
+  }
+  return placeDerived(left, definitions, false, Math.max(columnLimit, left.height));
 }
 
 // Helyek kiosztása: a dobozok `position`-je a középpontjuk munkalap-koordinátában.
@@ -693,6 +770,7 @@ export function generateBoxes(source, container, {format = "json", previous = []
   root.fields = {fontSize: container.fontSize ?? 16};
   root.target = container.layoutWidth;
   root.targetHeight = container.layoutHeight;
+  root.schemaRoot = format === "schema";
   // Egyetlen Swift-struct: maga a konténer a struct (név, protokollok); egyébként a konténer saját szövege marad.
   if (!root.sourceText) root.text = summaryText(container.text) ? "" : container.text ?? "";
   root.collapsed = container.collapsed === true && root.children?.length > 0;
@@ -738,6 +816,38 @@ export function generateBoxes(source, container, {format = "json", previous = []
     }
   })(root);
   return {nodes, removed, patch, count, truncated, edges};
+}
+
+// Belső doboz átméretezése: a generálás eredményéből csak a doboz és a leszármazottai változnak (a doboz bal felső sarka
+// marad, ahová a felhasználó húzta), a többi doboz helyben marad; az ősök (a konténerig) csak nőnek, ha a doboz
+// kilógna belőlük. `result`: a generateBoxes eredménye (közvetlenül utána, ugyanazzal a térközzel); `current`: a lap
+// dobozai azonosító szerint (a konténer is). Eredmény: `nodes` [{id, fields}] és `grown` [{id, width, height, position}].
+export function localLayout(result, boxId, current) {
+  const generated = new Map(result.nodes.map(node => [node.id, node]));
+  const own = generated.get(boxId), box = current.get(boxId);
+  if (!own || !box) return null;
+  const inside = new Set([boxId]);
+  for (const node of result.nodes) if (inside.has(node.parent)) inside.add(node.id);
+  const leaf = !result.nodes.some(node => node.parent === boxId);
+  // Egyszerű doboz: a kézzel állított szélesség marad (az oszlop szélességéhez igazítás itt nem számít).
+  const width = leaf ? box.width : own.fields.width, height = own.fields.height;
+  const left = box.position.x - box.width / 2, top = box.position.y - box.height / 2;
+  const dx = left - (own.fields.position.x - own.fields.width / 2), dy = top - (own.fields.position.y - own.fields.height / 2);
+  const nodes = result.nodes.filter(node => inside.has(node.id)).map(node => {
+    const fields = {...node.fields, position: {x: node.fields.position.x + dx, y: node.fields.position.y + dy}};
+    if (node.id === boxId) Object.assign(fields, {width, height, position: {x: left + width / 2, y: top + height / 2}});
+    return {id: node.id, fields};
+  });
+  const grown = [];
+  let rect = {right: left + width, bottom: top + height};
+  for (let parent = current.get(box.parent); parent; parent = current.get(parent.parent)) {
+    const pLeft = parent.position.x - parent.width / 2, pTop = parent.position.y - parent.height / 2;
+    const w = Math.max(parent.width, Math.ceil(rect.right + pad - pLeft)), h = Math.max(parent.height, Math.ceil(rect.bottom + pad - pTop));
+    if (w !== parent.width || h !== parent.height) grown.push({id: parent.id, width: w, height: h, position: {x: pLeft + w / 2, y: pTop + h / 2}});
+    rect = {right: pLeft + w, bottom: pTop + h};
+    if (parent.structure) break;
+  }
+  return {nodes, grown};
 }
 
 // ---- Visszafelé: dobozokból JSON ----------------------------------------------------------------------------------

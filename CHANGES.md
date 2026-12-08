@@ -6,6 +6,7 @@
 - **Biztonságos írás:** ha egy doboz nem írható vissza (elgépelt típus, átírt szabálysor), semmi sem íródik; a hiba a doboz nevével az „Újragenerálás” gombon látszik. Csak olvasható marad: a szabálysor, a `$defs` elemeinek neve, a `oneOf` / `anyOf` / `allOf` változatai.
 - **Összefüggés-nyilak:** a `dependentRequired`, `dependentSchemas` és `if / then / else` szaggatott, feliratos nyíl a feltétel tulajdonságától az érintetthez (pl. `card → billing: requires`).
 - **Szabálysor:** csak a típusra érvényes szabályt mutatja, a hatástalanokat `+N` jelzi.
+- **Elrendezés a konténer aránya szerint:** álló séma-konténerben a tulajdonságok egymás alatt, a `$defs` jobbra; fekvőre húzottban egymás mellett, a `$defs` alattuk (lehetőleg a rá hivatkozó tulajdonság alatt). Egy belső doboz átméretezése csak a saját tartalmát rendezi újra.
 
 ## 2026-12-08 – Táblázat margó nélkül, álló vonalak kis nagyításon
 

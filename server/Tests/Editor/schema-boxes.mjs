@@ -1,7 +1,7 @@
 // JSON Schema ↔ dobozok (Public/schema-boxes.js, docs/json-schema-plan.md): séma-nézet, a váz visszaírása célzott
 // módosítással, tulajdonságok közti szabályok nyilai. Futtatás a server/ mappából: node Tests/Editor/schema-boxes.mjs
 import {assert, passed} from "./soft-assert.mjs";
-import {generateBoxes, boxesSource, boxTree, StructureError, writable, defaultTypeColors} from "../../Public/structure-boxes.js";
+import {generateBoxes, boxesSource, boxTree, StructureError, writable, defaultTypeColors, localLayout} from "../../Public/structure-boxes.js";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "ember.schema.json", fontSize: 16};
 const options = {format: "schema", typeColors: {...defaultTypeColors, string: 5, integer: 4, number: 15, boolean: 6}};
@@ -423,6 +423,71 @@ const person = {
   box(sheet, "billing").name = "invoice";
   sync(sheet);
   assert.equal(edge("card", "invoice").label, "requires");
+}
+
+// ---- Elrendezés: a $defs a tulajdonságok mellett (álló) vagy alattuk (fekvő konténer) ------------------------------
+{
+  const sheet = open(person);
+  const edges = node => ({left: node.position.x - node.width / 2, right: node.position.x + node.width / 2,
+    top: node.position.y - node.height / 2, bottom: node.position.y + node.height / 2});
+  const properties = () => kids(sheet).filter(node => node.name !== "Address").map(edges);
+  const address = () => edges(box(sheet, "Address"));
+  // Kézi méret nélkül (álló): a tulajdonságok egy oszlopban, a $defs jobbra mellettük.
+  assert.equal(new Set(properties().map(item => item.left)).size, 1, "a tulajdonságok egy oszlopban");
+  assert.ok(address().left > Math.max(...properties().map(item => item.right)), "a $defs a tulajdonságoktól jobbra");
+  assert.ok(address().top < Math.max(...properties().map(item => item.bottom)), "a $defs a tulajdonságok mellett, nem alattuk");
+  // Fekvő kézi méret: a tulajdonságok sorban egymás mellett, a $defs alattuk.
+  Object.assign(sheet.nodes[0], {layoutWidth: 1400, layoutHeight: 400});
+  regenerate(sheet);
+  const tops = properties().map(item => item.top);
+  assert.ok(new Set(properties().map(item => item.left)).size > 3, "a tulajdonságok egymás mellett");
+  assert.ok(Math.max(...properties().map(item => item.right)) <= sheet.nodes[0].position.x + sheet.nodes[0].width / 2, "a tulajdonságok a konténer szélességében");
+  assert.ok(address().top > Math.max(...properties().map(item => item.bottom)), "a $defs a tulajdonságok alatt");
+  assert.ok(Math.min(...tops) === tops[0]);
+  assert.equal(sync(sheet), false, "az elrendezés nem módosítja a forrást");
+  // Vissza állóra: újra mellette.
+  Object.assign(sheet.nodes[0], {layoutWidth: 400, layoutHeight: 1400});
+  regenerate(sheet);
+  assert.ok(address().left > Math.max(...properties().map(item => item.right)), "álló konténerben a $defs újra jobbra");
+  // A definíció a rá hivatkozó tulajdonság mellett (álló), illetve alatta (fekvő).
+  const near = (a, b) => Math.abs(a - b) < 1;
+  assert.ok(near(address().top, edges(box(sheet, "address")).top), "álló: az Address az address magasságában");
+  Object.assign(sheet.nodes[0], {layoutWidth: 1400, layoutHeight: 400});
+  regenerate(sheet);
+  const right = sheet.nodes[0].position.x + sheet.nodes[0].width / 2 - 14;
+  assert.ok(near(address().left, Math.min(edges(box(sheet, "address")).left, right - box(sheet, "Address").width)), "fekvő: az Address az address alatt");
+  // Hivatkozott definíció a hivatkozó definíció alá: Address → Street.
+  const chained = open({type: "object", properties: {a: {type: "string"}, b: {$ref: "#/$defs/Address"}},
+    $defs: {Street: {type: "object", properties: {name: {type: "string"}}}, Address: {type: "object", properties: {street: {$ref: "#/$defs/Street"}, city: {type: "string"}}}}});
+  Object.assign(chained.nodes[0], {layoutWidth: 1400, layoutHeight: 300});
+  regenerate(chained);
+  const at = name => edges(box(chained, name));
+  assert.ok(near(at("Address").left, at("b").left) && at("Address").top > at("b").bottom, "Address a b alatt");
+  assert.ok(near(at("Street").left, at("Address").left) && at("Street").top > at("Address").bottom, "Street az Address alatt");
+}
+
+// ---- Belső doboz átméretezése: csak a saját tartalma rendeződik újra ----------------------------------------------
+{
+  const sheet = open(person);
+  const role = box(sheet, "role");
+  const before = new Map(sheet.nodes.map(node => [node.id, structuredClone(node)]));
+  // A felhasználó szélesebbre húzza (a bal felső sarka marad).
+  const left = role.position.x - role.width / 2, top = role.position.y - role.height / 2;
+  Object.assign(role, {width: 700, height: 60, position: {x: left + 350, y: top + 30}, layoutWidth: 700, layoutHeight: 60});
+  const current = new Map(sheet.nodes.map(node => [node.id, node]));
+  const result = generateBoxes(sheet.text, sheet.nodes[0], {...options, previous: sheet.nodes.slice(1)});
+  const local = localLayout(result, role.id, current);
+  const values = kids(sheet, role).map(node => node.id);
+  assert.deepEqual(local.nodes.map(node => node.id).sort(), [role.id, ...values].sort(), "csak a doboz és a leszármazottai");
+  const own = local.nodes.find(node => node.id === role.id).fields;
+  assert.ok(near2(own.position.x - own.width / 2, left) && near2(own.position.y - own.height / 2, top), "a bal felső sarok marad");
+  const tops = local.nodes.filter(node => node.id !== role.id).map(node => node.fields.position.y);
+  assert.equal(new Set(tops).size, 1, "a szélesebb enum-konténerben az értékek egy sorban");
+  assert.deepEqual(local.grown.map(item => item.id), [container.id], "a konténer kiszélesedik");
+  assert.ok(local.grown[0].width >= 700 + 2 * 14);
+  // A többi doboz érintetlen (a localLayout nem módosít).
+  for (const node of sheet.nodes) if (node.id !== role.id) assert.deepEqual(node, before.get(node.id));
+  function near2(a, b) { return Math.abs(a - b) < 1; }
 }
 
 // ---- Véletlen próba: tetszőleges séma és szerkesztés ----------------------------------------------------------------
