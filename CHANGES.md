@@ -4,7 +4,7 @@
 
 - **Táblázat és CSV:** a táblázat bal és felső széle a doboz saját kerete (nincs belső margó). A doboz nem húzható nagyobbra a táblázatnál; kisebbre véve a táblázatot levágja, és görgetősáv jelenik meg. Az „Automatikus méret” egyszer, pontosan a táblázat méretére állítja a dobozt (a bal felső sarok helyben marad).
 - **Kis CSV:** a 300 sornál rövidebb CSV nyugalomban is a szerkesztő rácsát mutatja, így kijelöléskor és szerkesztéskor nem ugrik.
-- **Safari:** a táblázat és a CSV a böngésző minimális betűméret-beállításától függetlenül ugyanúgy néz ki nyugalomban, kijelölve és szerkesztve.
+- **Safari:** a táblázat, a CSV és a szöveg-, kód- és .md fájl a böngésző minimális betűméret-beállításától függetlenül ugyanúgy néz ki nyugalomban, kijelölve és szerkesztve.
 - **Vonalak:** 15% alatti nagyításon a vonalak animációja áll.
 - **Táblázat betűmérete:** a táblázat gyors eszközei között is van betűméret-választó (mint a CSV-nél).
 - **„Tartalom a dobozhoz” táblázat:** átméretezéskor a doboz a táblázat arányát tartja, így a táblázat mindig teljesen kitölti (üres sáv nélkül, torzítás nélkül). A kapcsoló bekapcsolásakor a doboz a táblázat arányát veszi fel, az „Automatikus méret” a táblázat saját méretére állítja.

@@ -1307,6 +1307,8 @@ Release szerver tesztmódban (`thinknodes-perf`), Safari WebDriver.
   (`font-zoom.js`, F = ⌈minimum / 9⌉; a `left` / `top` is F-fel osztva). A régi WebKit-zoom alatt a
   `getBoundingClientRect` a látványt F-fel osztva adja: az abszolút méréseket a `clientRect()` javítja (az arányos mérések
   kiejtik). A nyugalmi kép, a kijelölt és a szerkesztett táblázat így Safariban is azonos betűvel, ugrás nélkül jelenik meg.
+  Később aznap a szöveg-, kód- és .md fájl dobozára is (a kód kijelölve 14 → 11,96 px, mint a nyugalmi képen); a súgó
+  (`tooltip.js`) horgonya is `clientRect`-tel mér.
 - **Táblázat margó nélkül:** a táblázat (saját és CSV) bal és felső széle a doboz kerete, a szerver nyugalmi képe is így
   rajzol; a 300 sornál kisebb CSV olvasóképe a szerkesztő rácsa (24 px-es sorok), így a szerkesztés nem ugrik.
 - **Végpont-fogantyú Safariban:** valódi egérrel mind a 6 kipróbált fogantyú megkapja a `pointerdown`-t (p300). A korábbi

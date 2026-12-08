@@ -3,6 +3,8 @@
 // Csak akkora, amekkora a szövegnek kell; hosszabb szövegnél görgethető (egérgörgő, jobb oldali görgetősáv).
 // Áttűnéssel jelenik meg és tűnik el (0,25 s, mint a doboz alatti Text – app.css); csökkentett mozgásnál azonnal.
 // A dobozt elhagyva rövid ideig nyitva marad, hogy az egérrel rá lehessen menni görgetni.
+import {clientRect} from "./font-zoom.js";
+
 const fade = 250, grace = 400, gap = 32, margin = 8;
 let timer, closing, request, tooltip, owner, pointer = {x: 0, y: 0};
 
@@ -50,7 +52,7 @@ export function showTooltip(event, render, justified, colors, alignment) {
       const html = await render(signal);
       if (signal.aborted || !currentTarget.isConnected) return;
       const anchor = currentTarget.querySelector?.(".node-file, .node-surface, .node-site-preview") ?? currentTarget;
-      const box = anchor.getBoundingClientRect();
+      const box = clientRect(anchor);
       tooltip = document.createElement("div");
       tooltip.className = "formatted-text canvas-tooltip";
       if (justified) tooltip.classList.add("justified-text");

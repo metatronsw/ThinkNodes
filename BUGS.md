@@ -10,8 +10,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - A `bench-all.mjs` húzásos forgatókönyvei nem állítják vissza teljesen a `p1000` mérőlapot: a doboz visszahúzása lebegőpontos eltérést hagy (az új vonal 2026-12-07 este óta visszavonható, már nem marad meg). A lap így futásról futásra elcsúszik (2026-12-07-én 57 doboz helye, 11 szülője, 2 többletvonal). Visszaállítás: a `p1000-glass` tartalma a `p1000` témájával, a szerver leállítása mellett.
 
 ### A rajzoló (2026-11-29 – 2026-12-01; a régi rajzoló 2026-12-01-én törölve, egyetlen rajzoló van)
-- Safari minimális betűméret-beállításánál (pl. 14 px) a szöveg-, kód- és .md fájlok dobozai kijelöléskor még átméreteződhetnek (a nyugalmi kép kis betűje helyett az élő HTML nagyobbat kap); a táblázat és a CSV 2026-12-08 óta érzéketlen rá (`font-zoom.js`), a többi fájlra is ki kellene terjeszteni.
-- A kitöltő (`fitted`) táblázat szerkesztésre nyitva Safariban kb. 1,5 px-et csúszik függőlegesen (a margó megszüntetése előtt is így volt).
 * Ha a táblázat kisebb lesz (sor / oszlop törlése, keskenyebb oszlop), a doboz nem zsugorodik vele: üres terület marad, amíg az „Automatikus méret” nem igazítja.
 - Egyszer előfordult Chrome-ban, hogy Alt+húzás a végpont-fogantyún (n00058 / n00055 egy adott nézetben) nem adott másolatot; sok ismétléssel sem jött elő újra, a régi kód ugyanígy viselkedett.
 

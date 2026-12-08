@@ -1,3 +1,5 @@
+- 2026-12-08 · Safari minimális betűméret-beállítása a szöveg-, kód- és .md fájlok dobozát sem méretezi át kijelöléskor és szerkesztéskor (a `font-zoom.js` rájuk is érvényes; a kód 14 px helyett a megadott 11,96 px-es betűvel, a nyugalmi képpel azonos tördeléssel).
+- 2026-12-08 · Az igazított táblázat szerkesztésre nyitva nem csúszik le (a képletsor magassága is a táblázat nagyításával arányos): Safariban 1,5 → 0,5 px.
 - 2026-12-08 · „Tartalom a dobozhoz” táblázat: átméretezéskor arányzár (a doboz a táblázat arányát tartja, mindig teljesen kitöltve), bekapcsoláskor a doboz a táblázat arányát veszi fel, az „Automatikus méret” a táblázat saját mérete; a nagyítás a kirajzolt tábla méretéből számol (vastag cellakeret, nagy betű).
 - 2026-12-08 · Új mérőszkript: `chrome-table-fit.mjs` (az igazított táblázat arányzára); a `safari-table-resize.py` az igazított táblázat kitöltését is kiírja.
 - 2026-12-08 · A táblázatdoboz összehúzás után újra a teljes táblázat méretére húzható: a korlát a kirajzolt táblából mér (nagy betűnél a sor megnő), és ha a doboz befogadja a táblát, Safari sem hagy bent görgetősávot.

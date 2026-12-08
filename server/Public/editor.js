@@ -8188,7 +8188,7 @@ createApp({
       // Táblázat szerkesztése: a sorszámok sávja a doboztól balra, az oszlopbetűk és a képletsor fölötte állnak – a keret
       // nem vág le (app.css .node-file-frame), a szerkesztő negatív margóval nyúlik ki (app.css .tn-table-editor).
       const tableOutside = tableEdit.value?.id === node.id && !fittedTable(node);
-      return [htmlFrame({key: "file", class: "node-file-frame", zoom: isGrid(node), x: -node.width / 2, y: -node.height / 2 - fileNameSpace, width: node.width,
+      return [htmlFrame({key: "file", class: "node-file-frame", zoom: root === "text", x: -node.width / 2, y: -node.height / 2 - fileNameSpace, width: node.width,
         height: fileNameSpace + node.height + (below ? belowSpace : 0)}, [
         // A doboz fölötti fájlnév és az alatta álló link-felirat és megjegyzés a vászon előtt áll: a vászon színéhez
         // olvasható, automatikus szín (canvasInk); a tartalom (node-file) a dobozé.

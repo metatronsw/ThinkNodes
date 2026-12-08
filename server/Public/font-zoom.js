@@ -1,7 +1,7 @@
 // A böngésző „legkisebb betűméret” beállítása ellen (Safari: Beállítások → Haladó → „Soha ne használjon N-nél kisebb
 // betűméretet”; döntés: 2026-12-08). A beállítás a HTML-szöveget felnagyítja (pl. a táblázat 11,7 px-es betűjét 14 px-re),
 // a szerver nyugalmi képét (SVG-kép) nem: kijelöléskor a táblázat „elugrott”. A minimum a CSS `zoom`-mal nagyított
-// betűméretre vonatkozik, a transzformra nem: a táblázatdoboz HTML-rétege `zoom: F`-et kap és `scale(1 / F)`-fel
+// betűméretre vonatkozik, a transzformra nem: a táblázat- és szövegfájl-doboz HTML-rétege `zoom: F`-et kap és `scale(1 / F)`-fel
 // visszakicsinyedik, így a betű a megadott méretű marad (editor.js htmlFrame `zoom`).
 //
 // A régi WebKit-zoom mellékhatása: a nagyított rétegen belüli elemek getBoundingClientRect-je a zoom nélküli egységben
@@ -28,7 +28,7 @@ function measure() {
 }
 
 const measured = measure();
-/// A táblázatdoboz HTML-rétegének nagyítása (1: nincs szükség rá).
+/// A táblázat- és szövegfájl-doboz HTML-rétegének nagyítása (1: nincs szükség rá; 2026-12-08: a szöveg-, kód- és .md fájlra is).
 export const fontZoom = measured.zoom;
 const rectFactor = measured.factor;
 
