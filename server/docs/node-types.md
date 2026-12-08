@@ -375,6 +375,17 @@ valódi dobozokként jelenik meg benne, és a dobozok szerkesztése visszaíród
   - Nem jelenik meg: `static` / `class` tag, `init`, figyelő (`didSet` / `willSet`), más típus (class / enum / protocol)
     tagjai. Kommentet, szövegliterált (interpolációval, többsoros, nyers) kezel, de nem teljes Swift-elemző. A dobozok
     szerkesztése nem írja át a kódot (a forrás következő változásakor felülíródik).
+- **JSON Schema (`structure.kind: "schema"`, `Public/schema-boxes.js`, teszt: `Tests/Editor/schema-boxes.mjs`; részletek:
+  [json-schema-plan.md](json-schema-plan.md)):** a séma fájl (`*.schema.json`, vagy `$schema` kulcs a gyökérben) dobozán
+  „Séma-konténer létrehozása”, a konténeren a „Séma-nézet” kapcsoló. Tulajdonság → doboz: név = kulcs, szöveg = típus
+  (`string`, `[integer]`, `string | null`, `$defs`-név), elhagyhatónál `?` és csak keret; alatta a szabálysor kódként
+  (`0..150`, `email`); enum → tömb-konténer; `$ref` → pontozott nyíl; tulajdonságok közti szabály (`dependentRequired`,
+  `if / then / else`) → szaggatott, feliratos nyíl.
+  - **Részben kétirányú:** a név, a típus, a `?`, az `= alapérték` / `= konstans`, az új / törölt / áthelyezett
+    tulajdonság és az enum-értékek visszaíródnak, célzott módosítással (a séma többi kulcsa érintetlen; változás nélkül a
+    fájl betűre ugyanaz). Csak olvasható: a szabálysor, a `closed`, a `$defs` elemeinek neve és léte, a változatok száma.
+  - Ami nem írható vissza, az hibát ad a konténer „Újragenerálás” gombján, és semmi sem íródik (nincs részleges írás);
+    írás előtt önellenőrzés fut (a visszaírt szövegből a dobozok már nem kérhetnek módosítást).
 - **Üres érték (nil / null):** JSON `null`, Swift `= nil`, illetve alapérték nélküli opcionális `var` (kezdetben nil):
   a doboz csak keretet kap (`backgroundMode: empty`, a keret a típus színe), a szövege dőlt.
 - **Automatikus megjelenés és kézi beállítás:** a kitöltés (típusszín), az alak (lekerekített doboz), az üres háttér és a

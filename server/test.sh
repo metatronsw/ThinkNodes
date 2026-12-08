@@ -37,7 +37,7 @@ Témák:
   web        .web prezentációk
   package    Projektcsomag (ZIP export/import)
   chart      Grafikon (Public/chart.js)
-  structure  Struktúra-konténer (Public/structure-boxes.js)
+  structure  Struktúra-konténer (Public/structure-boxes.js, Public/schema-boxes.js)
   link       Linkelőnézet
   track      Log / hibakövető (ThinkTrack modul és szerveroldali illesztése)
   core       Minden Swift-teszt (Model.swift, Server.swift, Package.swift … módosításakor)
@@ -74,7 +74,7 @@ js_files[web]="web-live.mjs"
 swift_files[package]="ThinkNodesTests/ProjectPackageTests.swift"
 js_files[package]="package-upload.mjs"
 js_files[chart]="chart.mjs"
-js_files[structure]="structure-boxes.mjs box-names.mjs"
+js_files[structure]="structure-boxes.mjs schema-boxes.mjs box-names.mjs"
 swift_files[link]="ThinkNodesTests/LinkPreviewTests.swift"
 swift_files[track]="ThinkTrackTests/*.swift ThinkNodesTests/TrackRoutesTests.swift ThinkNodesTests/TrackSecurityTests.swift"
 all_topics="table highlight markdown editor render worksheet collab access files web package chart structure link track core"
@@ -88,7 +88,7 @@ topics_for() {
         Tests/ThinkNodesTests/CanvasMarkdownTests.swift|Tests/ThinkNodesTests/TextNoteTests.swift) echo markdown ;;
         Public/package.js|Tests/Editor/package-upload.mjs) echo "package editor" ;;
         Public/chart.js|Public/lib/d3-chart.js|Tests/Editor/chart.mjs) echo "chart editor" ;;
-        Public/structure-boxes.js|Public/structure-types.json|Tests/Editor/structure-boxes.mjs) echo "structure editor" ;;
+        Public/structure-boxes.js|Public/schema-boxes.js|Public/structure-types.json|Tests/Editor/structure-boxes.mjs|Tests/Editor/schema-boxes.mjs) echo "structure editor" ;;
         Tests/Editor/box-names.mjs|Tests/Fixtures/box-names.json) echo "render structure" ;;
         Public/geometry.js|Public/sketch.js|Tests/Fixtures/text-flow.json|Tests/Editor/text-flow.mjs|Tests/Fixtures/source-layout.json|Tests/Editor/source-layout.mjs|Tests/Fixtures/wires.json|Tests/Editor/wires.mjs|Tests/Fixtures/sketch.json|Tests/Editor/sketch.mjs) echo "editor render" ;;
         Public/youtube.js|Tests/Editor/youtube.mjs|Tests/Fixtures/youtube.json) echo "render editor" ;;

@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-08 este – JSON Schema részben kétirányú szerkesztése
+
+- **Séma-konténer szerkeszthető:** a tulajdonság neve, típusa (`string`, `[integer]`, `string | null`, `$defs`-név = `$ref`), a `?` (elhagyható), az alapérték (`integer = 18`) és a konstans (`= "x"`) visszaíródik a `.json` sémába; új, törölt és áthúzott doboz is (a nem látható kulcsok – leírás, szabályok – vele költöznek), az enum-konténerben az értékek is. Változás nélkül a fájl betűre ugyanaz marad.
+- **Biztonságos írás:** ha egy doboz nem írható vissza (elgépelt típus, átírt szabálysor), semmi sem íródik; a hiba a doboz nevével az „Újragenerálás” gombon látszik. Csak olvasható marad: a szabálysor, a `$defs` elemeinek neve, a `oneOf` / `anyOf` / `allOf` változatai.
+- **Összefüggés-nyilak:** a `dependentRequired`, `dependentSchemas` és `if / then / else` szaggatott, feliratos nyíl a feltétel tulajdonságától az érintetthez (pl. `card → billing: requires`).
+- **Szabálysor:** csak a típusra érvényes szabályt mutatja, a hatástalanokat `+N` jelzi.
+
 ## 2026-12-08 – Táblázat margó nélkül, álló vonalak kis nagyításon
 
 - **Táblázat és CSV:** a táblázat bal és felső széle a doboz saját kerete (nincs belső margó). A doboz nem húzható nagyobbra a táblázatnál; kisebbre véve a táblázatot levágja, és görgetősáv jelenik meg. Az „Automatikus méret” egyszer, pontosan a táblázat méretére állítja a dobozt (a bal felső sarok helyben marad).
