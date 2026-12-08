@@ -25,11 +25,11 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 
 # Struktúra-konténer (Public/structure-boxes.js)
-- Konténer húzása (Safari, `perf.py` `move:container`, `test/kontener/alap`, 2026-12-07 15:5x, release): 53,5 fps (előtte 44,7), de az indulásnál egy 134 ms-os, az elengedésnél egy 80 ms-os képkocka. Az indulás akadása a hátralévő rész; terv: `server/docs/csoport-huzasa-plan.md` (a csoport már a lenyomáskor a rétegbe kerülhet). A Liquid Glass témában nincs újramérve.
+- Konténer húzása (Safari, `perf.py` `move:container`, `test/kontener/alap`, release): 2026-12-08 délután a belső vonalak a helyükön maradnak (csak eltolást kapnak): 56–57 fps, az indulásnál 49–50 ms-os (reggel 68–71, 12-07-én 134), az elengedésnél 56–59 ms-os képkocka; az indulás képkockájában a JS ~1 ms, a többi a Safari festése. Hátra: az indulás 50 ms alá (a csoport előkészítése a lenyomáskor, `server/docs/csoport-huzasa-plan.md` 2. pont) és a Liquid Glass téma újramérése.
 * JSON Schema 2. lépése (oda-vissza a konténerben), majd a gráf nézet és az élő adat érvényesítése: `server/docs/json-schema-plan.md` 6. fejezet. Az 1. lépés kész (2026-12-07, a 8. fejezet ajánlott válaszaival). Döntés (2026-12-08): hozzányúlás előtt a terv tartalmát megbeszéljük.
 
 # Konténer – szöveg körbefuttatása
 
-- Csoport húzása Safariban (`perf.py` `move:batch`, `test/perf/doboz-300`, 16 doboz, 2026-12-07): 55,6 fps (előtte 39), az indulásnál 66 ms-os, az elengedés után 74 ms-os képkocka. Nagy csoport (150+ doboz és 200+ vonal) nincs újramérve: a 2026-12-06-i 14 fps óta a csoport minden témában együtt mozog (`moveGroupLive`); terv: `server/docs/csoport-huzasa-plan.md`.
+- Csoport húzása Safariban (`perf.py` `move:batch`, `test/perf/doboz-300`, 16 doboz): 2026-12-08-án 59,4 fps, a legnagyobb képkocka 43 ms (előtte 55,6 fps, 66 ms-os indulás, 74 ms-os elengedés); a `kontener/alap` lapon 59,9–60 fps. Nagy csoport (150+ doboz és 200+ vonal) nincs újramérve: a 2026-12-06-i 14 fps óta a csoport minden témában együtt mozog (`moveGroupLive`); terv: `server/docs/csoport-huzasa-plan.md`.
 
 # GYORS ESZKÖZÖK

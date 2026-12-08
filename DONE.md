@@ -1,3 +1,6 @@
+- 2026-12-08 · Konténer húzása Safariban: a belső vonalak a mozdulat elején nem költöznek a mozgó rétegbe és nem rajzolódnak újra (az indulás képkockája 68–71 → 49–50 ms, az elengedésé 64–71 → 56–59 ms).
+- 2026-12-08 · A `test/kontener/alap` mérőlap visszaállítva (a konténer és 8 doboz korábbi próbákból elcsúszott, egy fölösleges vonal törölve; az `uveg` lap szerinti helyek).
+- 2026-12-08 · Újramérés csendes gépen (Chrome p1000 elengedés és húzásindulás, Safari nagyítás, konténer- és csoporthúzás): az eredmények a PERF.md-ben, a nyitott tételek számai frissítve.
 - 2026-12-08 · Az elengedés képkockájában nem számolódik újra a lap határa: a rétegek mérete a mozdulat után 150 ms-ig a húzás közbeni marad (p1000, Chrome: kezelő kb. 42 → 30 ms, terhelt gépen mérve).
 - 2026-12-08 · `perf.py --only table` p1000-en Safariban minden táblázatos lépést lefuttat (középre igazítás több lépésben, kijelölés ismétléssel, dupla kattintás a doboz felületén, a nagyított réteg koordinátái a cellákhoz és a görgőhöz).
 - 2026-12-08 · A bélyegkép-sor nagy adatmappán (`nagy`, 381 lap) böngészőben ellenőrizve: a helyőrzők kb. fél percen belül maguktól lecserélődnek.

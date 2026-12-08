@@ -116,6 +116,8 @@ const liftAdaptive = typeof perfOptions.liftLayer !== "boolean" && !chromeEngine
 const liftLimit = Number(perfOptions.liftLimit ?? 150);
 let visibleNodes = Infinity;
 const movingLayerAlways = perfOptions.movingLayer ? perfOptions.movingLayer === "always" : !chromeEngine;
+// A csoporton belüli vonalak a mozdulat alatt a helyükön maradnak, csak eltolást kapnak (syncUi `moving`); alapból Safariban.
+const interiorStill = !!perfOptions.lift && (typeof perfOptions.interiorStill === "boolean" ? perfOptions.interiorStill : !chromeEngine);
 function steadyTransform(element, value) {
   if (!steadyEngine || typeof element.animate !== "function") { element.style.transform = value; return; }
   const frames = [{transform: value}, {transform: value}];
@@ -12053,7 +12055,14 @@ createApp({
           candidate: found.has("edge/" + id), editing: editing === id,
           dragged: drag?.edgeID === id || (!!members && !!group?.edges.has(id)) || peerDragged.has(id),
           // A vonal egy éppen húzott dobozhoz kötött (vagy maga mozog): a rajza egyszerűsödik (lásd renderEdge).
-          moving: perfOptions.movingWires !== false && (drag?.edgeID === id || (!!members && !!group?.edges.has(id)) || peerDragged.has(id)) || (!!movingNodes && (movingNodes.has(edge.source) || movingNodes.has(edge.target?.node))),
+          // A csoporton belüli vonal (mindkét vége a mozgó dobozok között) nem „mozgó”: az eleme a dobozokkal közös
+          // eltolást kap (moveGroupLive, batchShift), a rajza nem változik. Mozgóként a mozdulat elején a mozgó vonalak
+          // rétegébe költözött volna (új komponens vonalanként), és a fogantyúi is újrarajzolódtak volna: 150 dobozos
+          // konténernél 141 vonal, Safariban az indulás képkockájában ~50 ms JS (2026-12-08). Csak Safariban (más motorban):
+          // Chrome-ban a nagy vonalrétegben eltolt elemek után az elengedés lassabb lett (p1000 konténer: 86 → 110–135 ms),
+          // ott a mozgó réteg marad. Kapcsoló: tnPerf.interiorStill (true / false).
+          moving: perfOptions.movingWires !== false && (drag?.edgeID === id || (!!members && !!group?.edges.has(id)) || peerDragged.has(id)) || (!!movingNodes && (movingNodes.has(edge.source) || movingNodes.has(edge.target?.node))
+            && !(interiorStill && movingNodes.has(edge.source) && movingNodes.has(edge.target?.node) && !edge.sourceAnchor && !edge.target?.anchor)),
         });
       }
       applyUi(nodeUi, nodes);

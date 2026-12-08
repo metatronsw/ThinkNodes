@@ -48,3 +48,12 @@ Drága témában a mozgó csoport egy húzási rétegbe kerül (`editor.js` `lif
 - `perf.py` (Safari) `p300` csoport, `test/kontener/alap` és `uveg` konténer (`container_move`, 2026-12-06 óta működik), `p1000-glass`.
 - `chrome-drag.mjs`, `chrome-dragdelay.mjs` (Chrome).
 - Előtte-utána táblázat a PERF.md-be; mérés előtt szólni (hiteles mérés).
+
+## Eredmény (2026-12-08)
+
+- **1. pont, részben:** a csoporton belüli vonalak a mozdulat alatt a helyükön maradnak és eltolást kapnak, nem költöznek a
+  mozgó vonalak rétegébe (Safariban; `tnPerf.interiorStill`). A végpont-fogantyúk sem rajzolódnak újra.
+- Safari, `test/kontener/alap`: indulás 68–71 → 49–50 ms, elengedés 64–71 → 56–59 ms. Chrome-ban az elengedés romlott
+  volna (86 → 110–135 ms), ott a régi út marad.
+- Hátra: 2. pont (előkészítés a lenyomáskor), ha az indulás 50 ms alá kell; Liquid Glass (`uveg`) újramérése.
+

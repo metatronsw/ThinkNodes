@@ -1324,3 +1324,27 @@ Release szerver tesztmódban (`thinknodes-perf`), Safari WebDriver.
 - **Mérőszkriptek Safariban, nagyított rétegben:** a `perf.py` cellakeresője és görgő-lépése a `zoom: F` réteg
   (font-zoom.js) régi WebKit-téglalapját F-fel szorozva is kipróbálja; a nézetmódbeli görgő eddig a valódi hely felére esett,
   és a táblázat görgetése helyett a vásznat kicsinyítette (k 0,89 → 0,03).
+- **Újramérés csendes gépen (2026-12-08 délután, release):**
+
+  | Mérés | Előtte | Most |
+  |---|---|---|
+  | Chrome, p1000, doboz elengedése – kezelő / képkocka | 38 / 66 ms | 24 / 68 ms |
+  | Chrome, p1000, konténerből húzott doboz elengedése – kezelő / képkocka | 62 / 87 ms | 40 / 64 ms |
+  | Chrome, p1000, húzás indulása (`chrome-dragdelay`) | 63–69 ms | 70–73 ms; a régi `editor.js`-szel váltott párban ugyanígy 69–71 ms (zaj) |
+  | Safari, p1000 teljes nézet nagyítása, lassú / gyors | 23,6 / 26,3 fps | 26,1 / 28,9 fps (140–320 ms-os képkockák, JS 5–7 ms) |
+  | Safari, `doboz-300` nagyítása, lassú / gyors | 52,5 / 42,7 fps | 52,5 / 42,2 fps |
+  | Safari, `gorgetes/tipusok` lassú nagyítása | 55,7–56,8 fps | 54,8 fps |
+  | Safari, konténer húzása (`kontener/alap`): fps, indulás / elengedés | 53,5 fps, 134 / 80 ms | 56,2–56,7 fps, 68–71 / 64–71 ms |
+  | Safari, csoport húzása (`doboz-300`, 16 doboz): fps, legnagyobb képkocka | 55,6 fps, 66 / 74 ms | 59,4 fps, 43 ms |
+
+  Az elengedés képkockája Chrome-ban a kisebb kezelő ellenére sem rövidebb szabad doboznál: a képkocka a következő
+  vsync-re vár (a részek összege kb. 49 ms, a többi várakozás).
+- **Konténer húzásának indulása (2026-12-08 délután):** a csoporton belüli vonalak (mindkét végük a húzott dobozok között)
+  eddig „mozgónak” számítottak: az első mozdulatnál átköltöztek a mozgó vonalak rétegébe (vonalanként új komponens), és a
+  végpont-fogantyúik is újrarajzolódtak (150 dobozos konténer: 141 + 141 rajzolás az indulás képkockájában). A mozdulat
+  alatt amúgy is közös eltolással mozognak (`moveGroupLive`, `batchShift`), ezért Safariban már nem mozgók
+  (`interiorStill`, kapcsoló: `tnPerf.interiorStill`). Safari, `test/kontener/alap`: indulás 68–71 → 49–50 ms, elengedés
+  64–71 → 56–59 ms, 56–57 fps; az indulás képkockájában a JS ~1 ms. Chrome-ban kipróbálva (p1000, váltott párok) az
+  elengedés 86 → 110–135 ms lett (a nagy vonalrétegben eltolt elemek), ott marad a mozgó réteg. Safariban a konténer saját
+  rétege (`liftLayer: true`) rosszabb: indulás 107 ms; az alapbeállítás (150 látható doboz fölött nincs réteg) a jó.
+
