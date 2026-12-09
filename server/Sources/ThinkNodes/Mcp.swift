@@ -148,6 +148,7 @@ struct McpServer: @unchecked Sendable {
                 "parent": ["type": "string", "description": "Id of the parent box in the hierarchy: draws an arrow parent → this box and places this box below (or right of) it."],
                 "inside": ["type": "string", "description": "Id of a container box from the same call: this box is drawn inside it. A container's own text is its heading."],
                 "name": ["type": "string", "description": "Optional small caption above the box."],
+                "instance_of": ["type": "string", "description": "add_to_sheet only: the real id of an existing plain box; this new box becomes an instance of it (shares its text, name, size and look; `text` here is ignored)."],
                 "color": ["type": "string", "enum": Outline.colors.keys.sorted(), "description": "Optional fill colour."],
                 "shape": ["type": "string", "enum": Outline.shapes, "description": "Optional shape (default rounded)."],
                 "url": ["type": "string", "description": "Optional http(s) link opened from the box."]
@@ -265,7 +266,7 @@ struct McpServer: @unchecked Sendable {
             "annotations": ["readOnlyHint": false, "destructiveHint": false]
         ]),
         ("add_to_sheet", true, pathTool("add_to_sheet", "Add boxes to a sheet",
-            "Adds new boxes and lines to an existing sheet (also the way to fill an empty sheet); the new group is placed to the right of the existing content. `parent` and `links` may also use the real ids of existing boxes (from read_sheet). Existing boxes are not changed.",
+            "Adds new boxes and lines to an existing sheet (also the way to fill an empty sheet); the new group is placed to the right of the existing content. `parent` and `links` may also use the real ids of existing boxes (from read_sheet). Existing boxes are not changed. A node with `instance_of: \"<real id of an existing plain box>\"` becomes an instance of that box: it takes the box's text, name, size and look (its own `text` is ignored; give \"\"), and from then on changing any instance changes all of them.",
             note: sheetNote, destructive: false,
             extra: ["layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote], "nodes": nodesSchema, "links": linksSchema], required: ["nodes"])),
         ("edit_sheet", true, pathTool("edit_sheet", "Change a sheet: boxes, lines, settings",
@@ -277,6 +278,7 @@ struct McpServer: @unchecked Sendable {
                     "properties": ([
                         "id": ["type": "string"], "text": ["type": "string", "description": "Markdown box text. On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
                         "comment": ["type": "string", "description": "Plain boxes only: a plain comment under the box (max 2 lines, 200 characters, no formatting; \"\" removes it)."],
+                        "detach": ["type": "boolean", "description": "true: an instance box (read_sheet shows `instance`) becomes an independent box with its current content."],
                         "color": ["type": "string", "description": "Fill colour: " + Outline.colors.keys.sorted().joined(separator: ", ") + ", or #rrggbb."],
                         "shape": ["type": "string", "enum": Outline.shapes],
                         "url": ["type": "string", "description": "http(s) link opened from the box (\"\" removes it)."]
@@ -621,6 +623,8 @@ struct McpServer: @unchecked Sendable {
                 if attempt == 0, !dry { protect(path, sheet) }
                 let before = sheet.edges, current = sheet
                 var result = try work(&sheet)
+                // Példány közös mezőjének módosítása a csoport többi tagjára is átkerül (a próba is ezt mutatja).
+                try sheet.syncInstances(from: current)
                 try Self.checkElements(sheet, before: before)
                 let touched = try unseenChanges(seenKey(path), from: current, to: sheet)
                 if dry {
@@ -743,7 +747,14 @@ struct McpServer: @unchecked Sendable {
             return try change(path) { sheet in
                 let drawing = try outline.drawing(existing: sheet.nodes, existingEdges: sheet.edges, project: caller.project)
                 guard sheet.nodes.count + drawing.nodes.count <= 2_000 else { throw OutlineError("The sheet would have more than 2000 boxes; create another sheet instead.") }
-                sheet.nodes += drawing.nodes
+                var added = drawing.nodes
+                // `instance_of`: az új doboz egy meglévő doboz példánya (docs/instance-plan.md): a közös mezők a forrásból.
+                for raw in (arguments["nodes"] as? [[String: Any]]) ?? [] {
+                    guard let source = raw["instance_of"] as? String, let key = raw["id"] as? String, let real = drawing.ids[key],
+                          let index = added.firstIndex(where: { $0.id == real }) else { continue }
+                    try SheetEdit.makeInstance(&added[index], of: source, in: &sheet, others: added)
+                }
+                sheet.nodes += added
                 sheet.edges += drawing.edges
                 return ["boxes": drawing.nodes.count, "lines": drawing.edges.count, "ids": drawing.ids]
             }

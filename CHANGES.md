@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-09 éjjel – példány dobozok
+
+- **Példány dobozok:** egy sima dobozról példánymásolat készíthető; a példányok szövege, neve, mérete, színe, alakja és animációja közös (bármelyiket módosítva mind változik), a helyük, vonalaik, megjegyzésük és címkéik sajátok. Csak egy lapon belül él; konténer, linkes doboz, fájldoboz és vonal nem lehet példány, és példányba nem tehető másik doboz.
+- **Létrehozás:** **Shift + Alt + húzás** a dobozon, vagy a helyi menü „Példánymásolat” gombja (a másolat a doboz mellé kerül). Az Alt + húzás továbbra is sima, önálló másolat.
+- **Megszűnt:** a „Klónozás összekötéssel” (Shift + Alt + húzás nyíllal az eredetiből) – a helyét a példánymásolat vette át.
+- **Sorszám:** a példány neve után halványan a sorszáma áll, pl. `Szerver (2)`; mindig 1..N a létrehozás sorrendjében, törléskor a későbbiek előrébb lépnek. Egyedül maradt példányon nincs jel.
+- **Leválasztás:** a helyi menü „Leválasztás a példányokról” gombjával a doboz önálló lesz a mostani tartalmával.
+- **Közös szerkesztés:** ha a példány egy másik másolatát más tartja kijelölve, a közös tulajdonságok nem módosíthatók (figyelmeztetés jelenik meg); mozgatni lehet.
+- **Lapfájl:** a példányok közös része a `.thnode` fájlban egyszer szerepel (`instances`); a példány nélküli lapok alakja nem változott. A letöltött SVG minden példányt teljes dobozként rajzol.
+- **AI-hozzáférés (MCP):** a `read_sheet` mutatja a példányokat (`instance`, `instance_no`), az `add_to_sheet` `instance_of` mezője példányt készít, az `edit_sheet` `detach: true` leválaszt.
+
 ## 2026-12-09 késő este – megjegyzés a sima doboz alatt
 
 - **Megjegyzés a sima doboz alatt:** a helyi menü „Megjegyzés szerkesztése” gombjával a sima doboz is kaphat megjegyzést a doboz alatt, ugyanúgy, mint a fájldoboz (sima szöveg, helyben szerkeszthető; Enter ment, Shift + Enter új sor, Esc elvet). A letöltött SVG-n és az előnézeten is látszik. Linkes (előnézetes) dobozon nem jelenik meg.

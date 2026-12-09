@@ -43,6 +43,12 @@ ellenőriz, és visszaadja, mi változna (`would_change`: hozzáadott, módosít
 de semmit nem ment. A próba és az éles hívás között a lap változhat, ezért a próba nem garancia; a más által közben
 módosított elemet az éles hívás ugyanúgy elutasítja.
 
+**Példány dobozok.** A `read_sheet` az azonos `instance` értékű dobozokat mutatja egy doboz példányaiként (ugyanazon a
+lapon): a szövegük, nevük, méretük és megjelenésük közös, az `id`-jük, a helyük, a vonalaik, a megjegyzésük (`comment`)
+és a címkéik sajátok. Bármelyik közös mezőjét módosítva (`edit_sheet`) mind változik. Új példány: `add_to_sheet`, a
+dobozon `instance_of: "<meglévő doboz id-je>"`. Leválasztás: `edit_sheet` `update` elemében `detach: true`. Konténer,
+linkes doboz, fájldoboz és vonal nem lehet példány. Az `instance_no` a név után zárójelben látszó sorszám (mindig 1..N, a létrehozás sorrendjében; törléskor a többi előrébb lép).
+
 ## 2. Fájlok: képek és adatok
 
 ### Feltöltés

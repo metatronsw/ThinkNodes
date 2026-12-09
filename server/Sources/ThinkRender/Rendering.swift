@@ -431,7 +431,8 @@ package func nameLayout(_ node: Idea) -> (lines: [String], height: Double, marke
     let name = (node.boxName ?? "").trimmingCharacters(in: .whitespaces)
     let noteText = (node.nameNote ?? "").trimmingCharacters(in: .whitespaces)
     let note: String? = noteText.isEmpty ? nil : noteText
-    let marker: String? = node.list.map { $0 ? "[]" : "{}" }
+    // Példány: a név után halványan a sorszáma, zárójelben (geometry.js nameLayout).
+    let marker: String? = node.list.map { $0 ? "[]" : "{}" } ?? (node.type == "box" ? node.instanceNo.map { "(\($0))" } : nil)
     guard !name.isEmpty || marker != nil || note != nil else { return nil }
     let display = [note, name.isEmpty ? nil : name, marker].compactMap { $0 }.joined(separator: " ")
     let measure = letterMeasure(size: nameFontSize, bold: true, monospace: false)
@@ -1805,7 +1806,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
-    var board = collapsedView(board)
+    var board = collapsedView(board.rankedInstances())
     // Textúrás / effektes vásznon (Liquid Glass fényfoltjai, a téma textúrája) a felület a vászon háttere a textúrával
     // együtt (a `canvas-art` másolata a doboz alakjára vágva, boxSurface): a rács, az alatta álló elemek és a doboz saját
     // árnyéka nem látszik (editor.js seeThrough, underMasks). A fájl- és grafikondoboz (HTML-felület) a vászon színét kapja.

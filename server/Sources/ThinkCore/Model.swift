@@ -2501,6 +2501,8 @@ package final class WorksheetStore: @unchecked Sendable {
             updated.creator = current.creator
             updated.revision = current.revision + 1
             updated.resetRevision = restoring ? updated.revision : current.resetRevision
+            // Példányok: a megváltozott tag közös mezői a csoport többi tagjára (docs/instance-plan.md).
+            try updated.syncInstances(from: current)
             try updated.validate()
             updated.schemaVersion = Worksheet.currentSchema
             let url = try worksheetURL(path)

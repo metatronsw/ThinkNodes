@@ -1,6 +1,23 @@
 # Példány (instance) dobozok – terv, 2. változat (2026-12-09)
 
-Állapot: terv, kód még nincs. Az 1. változatot (projektszintű csoportok, lapok közötti terjesztés) ez váltja.
+Állapot: megvalósítva (2026-12-09), a felhasználó próbájára vár. Az 1. változatot (projektszintű csoportok, lapok
+közötti terjesztés) ez váltotta.
+
+Eltérések a tervtől a megvalósításban:
+
+- A saját mezők listája nem a `node-types.json`-ban áll, hanem két helyen, egymásra hivatkozva: `DrawingModel.swift`
+  (`Idea.sharedPart`, `adopting`) és `Public/worksheet-json.js` (`instanceOwnKeys`).
+- Az azonnali követés nem figyelővel, hanem a szerkesztő közös változáspontján (`editor.js modified`) fut: a kijelölt
+  doboz(ok) közül a példányok közös mezői kerülnek a csoportjukra; mentés előtt egy második egyeztetés a tárolt laphoz
+  mérve (visszavonás, csoportos módosítás).
+- Létrehozás (2026-12-09, a felhasználó kérésére): **Shift + Alt + húzás** példánymásolatot ad (a korábbi „klónozás
+  összekötéssel” megszűnt), az Alt + húzás sima másolat maradt (példányról is önálló doboz). A helyi menü
+  „Példánymásolat” gombja a doboz mellé, az első szabad helyre teszi a másolatot. Külön „példány mód” nincs: a forrás
+  magától csoportot kap.
+- A látszó sorszám számított (lásd `no`): mindig 1..N a létrehozás sorrendjében.
+- A tulajdonságpanel „Példány · N db” sora nincs (a panel megszűnt); a jelölés a név utáni sorszám.
+- MCP: az `edit_sheet` válasza nem sorolja fel külön a csoport többi tagját (`instances_updated`); a `dry_run`
+  `would_change` listája mutatja őket.
 
 ## 1. Döntések (2026-12-09)
 
@@ -71,7 +88,7 @@ Miért így (teljesítmény):
 | Mező (JSON) | Jelentés |
 |---|---|
 | `instance` | a csoport azonosítója |
-| `no` | a példány sorszáma a csoportban: létrehozáskor a legnagyobb + 1, később nem változik (törlés után nincs átszámozás, így a `(2)` mindig ugyanazt a dobozt jelenti) |
+| `no` | a létrehozás sorrendje a csoportban: létrehozáskor a legnagyobb + 1, később nem íródik át. A név után **látszó** sorszám ebből számított hely (1..N): törléskor a többi előrébb lép, tárolt adat nem változik (nincs írás a többi dobozra, nincs foglalási ütközés). Egyedül maradt példányon nincs jel. |
 | `comment` | a doboz alatti megjegyzés (2. fejezet) |
 
 **Saját mezők:** `id`, `pos`, `parent` (melyik konténerben áll), `locked`, `elevated`, `tags`, `comment`, `instance`,

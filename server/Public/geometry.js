@@ -711,10 +711,12 @@ export const nameStyle = {size: 13, line: 17, gap: 4};
 // Előnézetes (linkes) dobozon a doboz fölött a link felirata áll: a név fölötte, `lift` képponttal feljebb
 // (Rendering.swift nameLayout).
 export const previewNameLift = 20;
-export function nameLayout(node) {
+// `rank`: példány sorszáma a csoportjában (a szerkesztő számolja; 0: nincs jel). Alapértelmezése a tárolt `no`.
+export function nameLayout(node, rank = node?.instance ? node.no : 0) {
   if (node?.type !== "box" && node?.type !== "preview") return null;
   const name = (node.name ?? "").trim(), note = (node.nameNote ?? "").trim() || null;
-  const marker = node.list == null ? null : node.list ? "[]" : "{}";
+  // Példány: a név után halványan a sorszáma, zárójelben (Rendering.swift nameLayout).
+  const marker = node.list != null ? (node.list ? "[]" : "{}") : node.type === "box" && rank ? "(" + rank + ")" : null;
   if (!name && !marker && !note) return null;
   const display = [note, name, marker].filter(Boolean).join(" ");
   const rows = wrapRuns([{text: display, format: undefined}], Math.max(24, node.width - 8), false, letterMeasure(nameStyle.size, true, false));

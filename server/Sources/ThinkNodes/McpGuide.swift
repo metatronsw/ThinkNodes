@@ -128,6 +128,12 @@ enum McpGuide {
         - A file box shows the file (image, audio player, text, table) and has a comment under it: the box `text`, \
         plain, at most 2 lines and 200 characters. read_sheet shows such boxes with `file` (and `file_from` when the \
         file is in another folder) and `text_is: comment`.
+        - Instances: boxes that read_sheet shows with the same `instance` value are copies of one box on the same \
+        sheet. They share everything (text, name, size, colours, shape, animation); each has its own id, position, \
+        lines, comment and tags. Changing a shared field on any of them with edit_sheet changes all of them (dry_run \
+        lists them). `instance_no` is the number shown after the name, like "Server (2)" (always 1..N in creation order; it shifts when an instance is deleted). Create one with \
+        add_to_sheet: a node with `instance_of: "<real id of a plain box>"`. `detach: true` in edit_sheet `update` \
+        makes an instance independent. Containers, linked boxes, file boxes and lines cannot be instances.
         - A plain box can also have a comment under it: its own `comment` field (read_sheet shows it; edit_sheet \
         `update` sets it, "" removes it). Plain text, at most 2 lines and 200 characters. The box `text` stays the \
         text inside the box.

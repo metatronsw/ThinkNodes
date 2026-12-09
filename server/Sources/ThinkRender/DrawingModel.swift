@@ -406,6 +406,12 @@ package struct Idea: Codable, Equatable, Sendable {
     /// Sima doboz (`type == "box"`) megjegyzése a doboz alatt: sima szöveg, ugyanazzal a rajzzal, mint a fájldoboz
     /// megjegyzése (ott a `text` mező az; Rendering.swift `commentText`). Linkes (előnézetes) dobozon nem látszik.
     package var comment: String?
+    /// Példány (docs/instance-plan.md): a csoport azonosítója. A csoport tagjai ugyanazon a lapon állnak, a közös mezőik
+    /// (minden, ami nem saját: `Idea.keepingOwn`) egyeznek; a lapfájlban a közös rész csoportonként egyszer áll
+    /// (`Worksheet` kódolása). Csak sima dobozon (`type == "box"`), gyermek és struktúra nélkül.
+    package var instance: String?
+    /// A példány sorszáma a csoportban (a fájlban `no`): a név után zárójelben látszik; létrehozás után nem változik.
+    package var instanceNo: Int?
     package var hasFrame: Bool { isImage ? frame == true : type == "preview" && frame != false }
     /// Az élő .web ablak aloldala (`webPage`): a .web címéhez képest relatív, kifelé nem mutathat.
     package static func validWebPage(_ value: String) -> Bool {
@@ -421,7 +427,8 @@ package struct Idea: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
         case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
-        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags, github, comment
+        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags, github, comment, instance
+        case instanceNo = "no"
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
         case fontSize = "fontSz", alignment = "align", verticalAlignment = "vAlign"
@@ -484,6 +491,7 @@ package struct Idea: Codable, Equatable, Sendable {
               layoutHeight.map({ type == "box" && $0.isFinite && (40...4096).contains($0) }) ?? true, collapsed == nil || type == "box",
               tags.map({ Idea.normalizedTags($0) == $0 }) ?? true,
               comment.map({ root == "box" && file == nil && $0.utf8.count <= 100_000 }) ?? true,
+              instance.map({ validSlug($0) && type == "box" && structure == nil && list == nil && container != true && (instanceNo ?? 0) >= 1 }) ?? (instanceNo == nil),
               (1...10000).contains(fontSize), fontSize.rounded() == fontSize, (1...3).contains(font ?? 1),
               [fill, textColor, border].allSatisfy(validColor),
               link.map({ $0.isValid && has("link") }) ?? true,
@@ -505,8 +513,8 @@ package struct Idea: Codable, Equatable, Sendable {
     }
 
     /// Tagonkénti konstruktor (kifejezetten megírva: más modulból a fordító által készített nem érhető el).
-    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, webView: String? = nil, webScale: Double? = nil, webSnapshot: String? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil, comment: String? = nil) {
-        self.id = id; self.type = type; self.text = text; self.file = file; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.webView = webView; self.webScale = webScale; self.webSnapshot = webSnapshot; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags; self.comment = comment
+    package init(id: String, type: String = "box", text: String = "", file: CanvasFile? = nil, position: Point, width: Double = 176, height: Double = 80, shape: Shape = .rounded, fill: String = "#dce9ff", backgroundMode: BoxBackgroundMode? = nil, animation: BoxAnimation? = nil, textColor: String = "#182335", fitText: Bool? = nil, fontSize: Double = 16, bold: Bool? = nil, italic: Bool? = nil, underline: Bool? = nil, font: Int? = nil, justified: Bool? = nil, alignment: LabelAlignment = .center, verticalAlignment: VerticalAlignment? = nil, link: NodeLink? = nil, angle: Double? = nil, parent: String? = nil, container: Bool? = nil, locked: Bool? = nil, textFlow: Bool? = nil, elevated: Bool? = nil, webPublic: Bool? = nil, webView: String? = nil, webScale: Double? = nil, webSnapshot: String? = nil, uppercase: Bool? = nil, frame: Bool? = nil, frameWidth: Double? = nil, contentFit: Bool? = nil, paperInk: String? = nil, labelInk: String? = nil, sketchBase: String? = nil, surfaceBorder: String? = nil, scroll: Point? = nil, chart: ChartSettings? = nil, structure: StructureSettings? = nil, boxName: String? = nil, list: Bool? = nil, nameNote: String? = nil, computed: Bool? = nil, layoutWidth: Double? = nil, layoutHeight: Double? = nil, collapsed: Bool? = nil, tags: [String]? = nil, comment: String? = nil, instance: String? = nil, instanceNo: Int? = nil) {
+        self.id = id; self.type = type; self.text = text; self.file = file; self.position = position; self.width = width; self.height = height; self.shape = shape; self.fill = fill; self.backgroundMode = backgroundMode; self.animation = animation; self.textColor = textColor; self.fitText = fitText; self.fontSize = fontSize; self.bold = bold; self.italic = italic; self.underline = underline; self.font = font; self.justified = justified; self.alignment = alignment; self.verticalAlignment = verticalAlignment; self.link = link; self.angle = angle; self.parent = parent; self.container = container; self.locked = locked; self.textFlow = textFlow; self.elevated = elevated; self.webPublic = webPublic; self.webView = webView; self.webScale = webScale; self.webSnapshot = webSnapshot; self.uppercase = uppercase; self.frame = frame; self.frameWidth = frameWidth; self.contentFit = contentFit; self.paperInk = paperInk; self.labelInk = labelInk; self.sketchBase = sketchBase; self.surfaceBorder = surfaceBorder; self.scroll = scroll; self.chart = chart; self.structure = structure; self.boxName = boxName; self.list = list; self.nameNote = nameNote; self.computed = computed; self.layoutWidth = layoutWidth; self.layoutHeight = layoutHeight; self.collapsed = collapsed; self.tags = tags; self.comment = comment; self.instance = instance; self.instanceNo = instanceNo
     }
 }
 
@@ -711,7 +719,7 @@ package struct Worksheet: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case appearance, schemaVersion, revision, resetRevision, title, text, textJustified, background
-        case creator, nodes, edges
+        case creator, nodes, edges, instances
         case gridSpacing = "gridStep"
     }
 
@@ -766,6 +774,21 @@ package struct Worksheet: Codable, Sendable, Equatable {
             throw RenderError(.invalid, reason: "Érvénytelen munkalapadat.")
         }
         let byID = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+        // Példány: nincs gyermeke, a sorszáma a csoportban egyedi, a csoport közös mezői egyeznek.
+        var groups: [String: (shared: Idea, numbers: Set<Int>)] = [:]
+        for node in nodes {
+            if let parent = node.parent, byID[parent]?.instance != nil {
+                throw RenderError(.invalid, reason: "Példány dobozba nem tehető másik doboz.")
+            }
+            guard let group = node.instance, let number = node.instanceNo else { continue }
+            let part = node.sharedPart(id: group)
+            if var known = groups[group] {
+                guard known.shared == part, known.numbers.insert(number).inserted else {
+                    throw RenderError(.invalid, reason: "Érvénytelen példánycsoport.")
+                }
+                groups[group] = known
+            } else { groups[group] = (part, [number]) }
+        }
         let degrees = junctionDegrees
         var checked = Set<String>()
         for node in nodes {
@@ -996,6 +1019,8 @@ extension Idea {
         collapsed = (try? fields.decode(Bool.self, forKey: .collapsed)) == true ? true : nil
         tags = Idea.normalizedTags(try? fields.decode([String].self, forKey: .tags))
         comment = (try? fields.decode(String.self, forKey: .comment)).flatMap { $0.isEmpty ? nil : $0 }
+        instance = try? fields.decode(String.self, forKey: .instance)
+        instanceNo = instance == nil ? nil : try? fields.decode(Int.self, forKey: .instanceNo)
         normalizePreview()
     }
 
@@ -1026,6 +1051,130 @@ extension Worksheet {
         }
         nodes = try fields.decode([Idea].self, forKey: .nodes)
         edges = fields.contains(.edges) ? try fields.decode([Connection].self, forKey: .edges) : []
+        // Példányok: a fájlban a közös rész csoportonként egyszer áll (`instances`); a memóriában minden példány teljes doboz.
+        if fields.contains(.instances) {
+            let shared = Dictionary((try fields.decode([Idea].self, forKey: .instances)).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for index in nodes.indices {
+                guard let group = nodes[index].instance else { continue }
+                if let source = shared[group] { nodes[index] = nodes[index].adopting(source) }
+                // Csoport nélküli jelölés (sérült fájl): a doboz önálló lesz.
+                else { nodes[index].instance = nil; nodes[index].instanceNo = nil }
+            }
+        } else {
+            for index in nodes.indices where nodes[index].instance != nil { nodes[index].instance = nil; nodes[index].instanceNo = nil }
+        }
+    }
+
+    /// Példány nélküli lap: a megszokott alak. Példányokkal: a közös rész az `instances` listában (a csoport első tagjából,
+    /// `id` = a csoport azonosítója), a példány dobozában csak a saját mezői.
+    package func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encodeIfPresent(appearance, forKey: .appearance)
+        try fields.encode(schemaVersion, forKey: .schemaVersion)
+        try fields.encode(revision, forKey: .revision)
+        try fields.encodeIfPresent(resetRevision, forKey: .resetRevision)
+        try fields.encode(title, forKey: .title)
+        try fields.encodeIfPresent(text, forKey: .text)
+        try fields.encodeIfPresent(textJustified, forKey: .textJustified)
+        try fields.encode(_background, forKey: .background)
+        try fields.encodeIfPresent(gridSpacing, forKey: .gridSpacing)
+        try fields.encodeIfPresent(creator, forKey: .creator)
+        guard nodes.contains(where: { $0.instance != nil }) else {
+            try fields.encode(nodes, forKey: .nodes)
+            try fields.encode(edges, forKey: .edges)
+            return
+        }
+        var shared: [Idea] = [], seen = Set<String>()
+        for node in nodes { if let group = node.instance, seen.insert(group).inserted { shared.append(node.sharedPart(id: group)) } }
+        try fields.encode(shared, forKey: .instances)
+        var list = fields.nestedUnkeyedContainer(forKey: .nodes)
+        for node in nodes {
+            if node.instance == nil { try list.encode(node) } else { try list.encode(InstanceMember(node)) }
+        }
+        try fields.encode(edges, forKey: .edges)
+    }
+
+    /// A példánycsoportok egyeztetése mentés előtt (docs/instance-plan.md 5.): a tárolt laphoz (`previous`) mérve a
+    /// csoport megváltozott tagjának közös mezői a csoport minden tagjára átkerülnek. Ha két tag eltérően változott,
+    /// hiba (a szerkesztő ilyet nem küld). A hiányzó vagy ismétlődő sorszám új számot kap (a legnagyobb + 1).
+    package mutating func syncInstances(from previous: Worksheet?) throws {
+        guard nodes.contains(where: { $0.instance != nil }) else { return }
+        var members: [String: [Int]] = [:], order: [String] = []
+        for index in nodes.indices {
+            guard let group = nodes[index].instance else { continue }
+            if members[group] == nil { order.append(group) }
+            members[group, default: []].append(index)
+        }
+        var stored: [String: Idea] = [:]
+        for node in previous?.nodes ?? [] { if let group = node.instance, stored[group] == nil { stored[group] = node.sharedPart(id: group) } }
+        for group in order {
+            let indices = members[group]!
+            let parts = indices.map { nodes[$0].sharedPart(id: group) }
+            let changed = parts.filter { $0 != stored[group] }
+            if let source = changed.first ?? (stored[group] == nil ? parts.first : nil) {
+                guard changed.allSatisfy({ $0 == source }) || stored[group] == nil else {
+                    throw RenderError(.invalid, reason: "A példány két másolata eltérően változott; a módosítás nem menthető.")
+                }
+                for index in indices { nodes[index] = nodes[index].adopting(source) }
+            }
+            var used = Set<Int>(), highest = indices.compactMap { nodes[$0].instanceNo }.max() ?? 0
+            for index in indices {
+                if let number = nodes[index].instanceNo, number >= 1, used.insert(number).inserted { continue }
+                highest += 1
+                nodes[index].instanceNo = highest
+                used.insert(highest)
+            }
+        }
+    }
+}
+
+extension Worksheet {
+    /// A lap megjelenítéshez: a példányok `instanceNo` mezője a név után látszó sorszám (a doboz helye a csoportjában a
+    /// tárolt sorszám, vagyis a létrehozás sorrendjében: mindig 1..N); egyedül maradt példányon nincs (nincs jel).
+    /// A tárolt sorszám csak a sorrendet adja, törléskor nem íródik át (editor.js instanceRanks).
+    package func rankedInstances() -> Worksheet {
+        var members: [String: [Int]] = [:]
+        for (index, node) in nodes.enumerated() { if let group = node.instance { members[group, default: []].append(index) } }
+        guard !members.isEmpty else { return self }
+        var result = self
+        for indices in members.values {
+            let ordered = indices.sorted { (nodes[$0].instanceNo ?? 0, $0) < (nodes[$1].instanceNo ?? 0, $1) }
+            for (rank, index) in ordered.enumerated() { result.nodes[index].instanceNo = ordered.count > 1 ? rank + 1 : nil }
+        }
+        return result
+    }
+}
+
+/// A példány doboza a lapfájlban: csak a saját mezői (a többi a csoport közös részéből jön).
+private struct InstanceMember: Encodable {
+    var id: String, type: String, instance: String?, no: Int?, pos: Point, parent: String?, locked: Bool?, elevated: Bool?
+    var tags: [String]?, comment: String?
+    init(_ node: Idea) {
+        id = node.id; type = node.type; instance = node.instance; no = node.instanceNo; pos = node.position; parent = node.parent
+        locked = node.locked; elevated = node.elevated; tags = node.tags; comment = node.comment
+    }
+}
+
+extension Idea {
+    /// A csoport közös része: a doboz a saját mezői nélkül (`id` = a csoport azonosítója). Két példány közös mezői akkor
+    /// egyeznek, ha ez a két érték egyenlő. A saját mezők listája itt és az `adopting`-ban áll (a kliens párja:
+    /// Public/instances.js `ownKeys`); minden más mező – a később bevezetettek is – közös.
+    package func sharedPart(id group: String) -> Idea {
+        var part = self
+        part.id = group
+        part.position = Point(x: 0, y: 0)
+        part.parent = nil; part.locked = nil; part.elevated = nil; part.tags = nil; part.comment = nil
+        part.instance = nil; part.instanceNo = nil
+        return part
+    }
+
+    /// A közös rész (`shared`) átvétele: a doboz saját mezői maradnak, minden más a csoportból jön.
+    package func adopting(_ shared: Idea) -> Idea {
+        var result = shared
+        result.id = id; result.position = position
+        result.parent = parent; result.locked = locked; result.elevated = elevated; result.tags = tags; result.comment = comment
+        result.instance = instance; result.instanceNo = instanceNo
+        return result
     }
 }
 

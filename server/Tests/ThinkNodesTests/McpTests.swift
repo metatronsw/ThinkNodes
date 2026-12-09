@@ -122,6 +122,21 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
     #expect(throws: OutlineError.self) { try SheetEdit(updates: [.init(id: id["c"]!, comment: "1\n2\n3")]).apply(to: &sheet) }
     _ = try SheetEdit(updates: [.init(id: id["c"]!, comment: "")]).apply(to: &sheet)
     #expect(sheet.nodes.first { $0.id == id["c"] }?.comment == nil)
+    // Példány: az új doboz átveszi a forrás közös mezőit; a forrás lesz az 1., leválasztva önálló.
+    var twin = Idea(id: "iker", text: "", position: Point(x: 900, y: 900))
+    try SheetEdit.makeInstance(&twin, of: id["c"]!, in: &sheet, others: [])
+    sheet.nodes.append(twin)
+    let origin = try #require(sheet.nodes.first { $0.id == id["c"] })
+    #expect(origin.instanceNo == 1 && twin.instanceNo == 2 && twin.instance == origin.instance && twin.text == origin.text && twin.position.x == 900)
+    try sheet.validate()
+    let unchanged = sheet
+    _ = try SheetEdit(updates: [.init(id: "iker", color: "red")]).apply(to: &sheet)
+    try sheet.syncInstances(from: unchanged)
+    #expect(sheet.nodes.first { $0.id == id["c"] }?.fill == "@7")
+    _ = try SheetEdit(updates: [.init(id: "iker", detach: true)]).apply(to: &sheet)
+    #expect(sheet.nodes.first { $0.id == "iker" }?.instance == nil)
+    sheet.nodes.removeAll { $0.id == "iker" }
+    _ = try SheetEdit(updates: [.init(id: id["c"]!, detach: true)]).apply(to: &sheet)
     // Vonal törlése a két végével.
     done = try SheetEdit(deleteLinks: [SheetEdit.LinkRef(from: id["c"]!, to: id["d"]!)]).apply(to: &sheet)
     #expect(done.lines == 1 && sheet.edges.count == 2)

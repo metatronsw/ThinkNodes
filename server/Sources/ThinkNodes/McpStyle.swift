@@ -393,6 +393,7 @@ enum McpThemes {
 /// A lap vázlata az AI-nak (`read_sheet`): a dobozok a valódi azonosítójukkal (hozzáadáskor, szerkesztéskor ezekkel
 /// hivatkozhatók). `detail`: a hely, a méret és a teljes megjelenés is.
 func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = false, project: String = "") -> [String: Any] {
+    let sheet = sheet.rankedInstances()
     let nodes: [[String: Any]] = sheet.nodes.filter { detail || !$0.isJunction }.map { node in
         var item: [String: Any] = ["id": node.id, "type": node.type]
         // Fájl- és előnézetes doboznál a szöveg a doboz alatti megjegyzés.
@@ -401,6 +402,8 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
         if let name = node.boxName { item["name"] = name }
         // Sima doboz megjegyzése a doboz alatt (külön mező; fájl- és előnézetes doboznál a `text` az).
         if node.type == "box", let comment = node.comment, !comment.isEmpty { item["comment"] = comment }
+        // Példány: a csoport azonosítója és a sorszáma (a név után zárójelben látszik, 1..N); a közös mezők a csoportban egyeznek.
+        if let group = node.instance { item["instance"] = group; if let number = node.instanceNo { item["instance_no"] = number } }
         if let parent = node.parent { item["inside"] = parent }
         if let file = node.file?.filename ?? node.file?.asset { item["file"] = file }
         if let link = node.link, link.kind != .sheet || !detail { item["link"] = link.target }
@@ -438,6 +441,8 @@ struct SheetEdit: Equatable {
         var name: String?
         /// Sima doboz megjegyzése a doboz alatt; üres szöveg: törlés.
         var comment: String?
+        /// Példány leválasztása: önálló doboz lesz.
+        var detach: Bool?
         var color: String?
         var shape: String?
         /// http(s) link; üres szöveg: a link törlése.
@@ -534,7 +539,7 @@ struct SheetEdit: Equatable {
                 guard let item = raw as? [String: Any], let id = item["id"] as? String else { throw OutlineError("update[\(index)] needs a string `id` (the real box id from read_sheet).") }
                 let text = item["text"] as? String
                 guard (text?.count ?? 0) <= Outline.textLimit else { throw OutlineError("update[\(index)].text is longer than \(Outline.textLimit) characters.") }
-                return Update(id: id, text: text, name: item["name"] as? String, comment: item["comment"] as? String, color: item["color"] as? String, shape: item["shape"] as? String,
+                return Update(id: id, text: text, name: item["name"] as? String, comment: item["comment"] as? String, detach: item["detach"] as? Bool, color: item["color"] as? String, shape: item["shape"] as? String,
                               url: item["url"] as? String, style: try BoxStyle(item, at: "update[\(index)]"))
             }
         }
@@ -567,6 +572,24 @@ struct SheetEdit: Equatable {
         }
     }
 
+    /// Az új doboz (`node`) a lap egy meglévő dobozának (`source`) példánya lesz: a forrás – ha még nem példány – csoportot
+    /// kap (ő az 1.), az új doboz átveszi a közös mezőket, a helye és a megjegyzése a sajátja marad.
+    static func makeInstance(_ node: inout Idea, of source: String, in sheet: inout Worksheet, others: [Idea]) throws {
+        guard let index = sheet.nodes.firstIndex(where: { $0.id == source }) else { throw OutlineError("instance_of: no box with id \"\(source)\" on the sheet (use the real ids from read_sheet).") }
+        let original = sheet.nodes[index]
+        guard original.type == "box", original.structure == nil, original.list == nil, !sheet.nodes.contains(where: { $0.parent == source }) else {
+            throw OutlineError("instance_of: \"\(source)\" cannot have instances (only plain boxes without a link and without boxes inside).")
+        }
+        guard !others.contains(where: { $0.parent == node.id }) else { throw OutlineError("instance_of: an instance cannot contain other boxes.") }
+        if original.instance == nil { sheet.nodes[index].instance = Outline.randomID(); sheet.nodes[index].instanceNo = 1 }
+        let group = sheet.nodes[index].instance!
+        let numbers = (sheet.nodes + others).filter { $0.instance == group }.compactMap(\.instanceNo)
+        node.instance = group
+        node.instanceNo = (numbers.max() ?? 0) + 1
+        node.comment = nil; node.tags = nil
+        node = node.adopting(sheet.nodes[index].sharedPart(id: group))
+    }
+
     /// A módosítás a lapon; visszaadja, hány doboz (és vonal, lapbeállítás) változott, hány doboz és hány vonal törlődött.
     /// A törölt konténerrel a tartalma is törlődik, a törölt dobozzal a vonalai is; a vonal nélkül maradt csomópont is eltűnik.
     func apply(to sheet: inout Worksheet, project: String = "") throws -> (updated: Int, boxes: Int, lines: Int) {
@@ -596,6 +619,8 @@ struct SheetEdit: Equatable {
                 let line = name.split(whereSeparator: \.isNewline).joined(separator: " ")
                 node.boxName = line.isEmpty ? nil : String(line.prefix(Idea.nameLimit))
             }
+            if update.detach == true { node.instance = nil; node.instanceNo = nil }
+            if update.url?.isEmpty == false, node.instance != nil { throw OutlineError("\(place): an instance box cannot have a link; detach it first (`detach: true`).") }
             if let comment = update.comment {
                 guard node.type == "box" else { throw OutlineError("\(place): `comment` is for plain boxes; on file and preview boxes (`text_is: comment`) the comment is the `text`.") }
                 guard comment.count <= Outline.captionLimit, comment.split(whereSeparator: \.isNewline).count <= 2 else {

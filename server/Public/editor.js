@@ -7,7 +7,7 @@ import {chooseRemoval, openFileBrowser} from "./file-browser.js";
 import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
-import {decodeWorksheet, encodeWorksheet} from "./worksheet-json.js";
+import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=2";
 import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
@@ -15,7 +15,7 @@ import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {clientRect, fontZoom} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=7";
-import {worksheetChanges, replayChanges, mergeWorksheet} from "./editor-history.js?v=5";
+import {worksheetChanges, replayChanges, mergeWorksheet, sameValue} from "./editor-history.js?v=5";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=5";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {displayShape, useWorksheetGeometry, visibleComment, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=48";
+import {displayShape, useWorksheetGeometry, visibleComment, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=50";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=24";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -1085,7 +1085,9 @@ createApp({
     const insertionEdges = computed(() => {
       const draft = insertion.value;
       if (!draft) return [];
-      return draft.cloneLink && shift.value ? [...draft.edges, draft.cloneLink] : draft.edges;
+      // Példánymásolat (Shift + Alt + húzás): a vonalak sajátok, csak a másolatok közötti vonalak jönnek.
+      if (draft.sources && shift.value) return draft.edges.filter(edge => draft.sources.has(edge.source) && draft.sources.has(edge.target.node));
+      return draft.edges;
     });
     // Más szerkesztő éppen kettéválasztott vonala (Ctrl + húzás a vonalon): a vonal helyett a két fele és a húzott
     // csomópont, mint a húzónál (peerSplitDrafts; a tagság csak a húzás elején / végén változik).
@@ -1304,8 +1306,9 @@ createApp({
       return lastOverlaps = result.size ? result : noOverlaps;
     });
     const edgeMap = computed(() => new Map(board.value?.edges.map(edge => [edge.id, edge])));
+    // Példányba doboz nem ejthető (nem lehet konténer).
     const containerReceivers = computed(() => (board.value?.nodes ?? [])
-      .filter(isBox)
+      .filter(node => isBox(node) && !node.instance)
       .sort((a, b) => a.width * a.height - b.width * b.height));
     // Ugyanez nyers objektumokkal (dropReceiver: képkockánként dobozonként végigjárva).
     const rawReceivers = computed(() => containerReceivers.value.map(node => toRaw(node)));
@@ -2798,7 +2801,94 @@ createApp({
       }
     }
 
+    // --- Példányok (docs/instance-plan.md) ---
+    // A csoport tagjai: csak akkor számolódik, ha egy példányról kérdezik (a példány nélküli lapon nincs munka).
+    const instanceGroups = computed(() => {
+      const groups = new Map();
+      for (const node of board.value?.nodes ?? []) if (node.instance) (groups.get(node.instance) ?? groups.set(node.instance, []).get(node.instance)).push(node);
+      return groups;
+    });
+    const instanceSiblings = node => node.instance ? (instanceGroups.value.get(node.instance) ?? []).filter(other => other.id !== node.id) : [];
+    const nextInstanceNo = group => Math.max(0, ...(instanceGroups.value.get(group) ?? []).map(node => node.no ?? 0)) + 1;
+    // A név utáni sorszám: a doboz helye a csoportjában a létrehozás sorrendjében (a tárolt `no` csak a sorrendet adja,
+    // törléskor nem íródik át), így mindig 1..N. Egyedül maradt példányon nincs jel.
+    const instanceRanks = computed(() => {
+      const ranks = new Map();
+      for (const members of instanceGroups.value.values()) {
+        if (members.length < 2) continue;
+        [...members].sort((a, b) => (a.no ?? 0) - (b.no ?? 0)).forEach((node, index) => ranks.set(node.id, index + 1));
+      }
+      return ranks;
+    });
+    const instanceOwn = new Set(instanceOwnKeys);
+    // A forrás közös mezői a cél dobozra: csak az eltérő mezők íródnak át (csak az érintett dobozok rajzolódnak újra).
+    function adoptShared(target, source) {
+      const part = sharedPart(toRaw(source)), base = toRaw(target);
+      let changed = false;
+      for (const key of Object.keys(base)) if (!instanceOwn.has(key) && !(key in part) && base[key] !== undefined) { delete target[key]; changed = true; }
+      for (const [key, value] of Object.entries(part)) if (!sameValue(base[key], value)) { target[key] = typeof value === "object" && value ? copy(value) : value; changed = true; }
+      return changed;
+    }
+    // A megadott (éppen módosított) példányok közös mezői a csoportjuk többi tagjára. Ha a csoport egy tagját más tartja
+    // kijelölve, a közös mezők nem módosíthatók: a forrás visszaáll a foglalt tag állapotára.
+    function syncInstances(sources) {
+      for (const source of sources) {
+        if (!source?.instance) continue;
+        const siblings = instanceSiblings(source);
+        const taken = siblings.find(other => occupied(other.id));
+        if (taken) {
+          // Figyelmeztetés (nem hiba): a sikeres mentés nem törli, néhány másodpercig látszik.
+          if (adoptShared(source, taken)) warnNotice("A példány egy másik másolatát más szerkeszti; a közös tulajdonságai most nem módosíthatók.", 5000);
+          continue;
+        }
+        for (const other of siblings) adoptShared(other, source);
+      }
+    }
+    // A módosítás forrása: a kijelölt doboz, csoportos kijelölésnél a kijelölt dobozok.
+    function editedInstances() {
+      if (batch.value) return [...batch.value.nodes].map(id => nodeMap.value.get(id)).filter(node => node?.instance);
+      const node = selected.value?.kind === "node" ? nodeMap.value.get(selected.value.id) : null;
+      return node?.instance ? [node] : [];
+    }
+    // A `twin` doboz a `node` példánya lesz: a forrás – ha még nem az – csoportot kap; a megjegyzés és a címke saját.
+    function joinInstance(twin, node) {
+      if (!node.instance) { node.instance = id(); node.no = 1; }
+      twin.instance = node.instance;
+      twin.no = Math.max(nextInstanceNo(node.instance), (node.no ?? 0) + 1, ...board.value.nodes.filter(other => other.instance === node.instance).map(other => (other.no ?? 0) + 1));
+      delete twin.comment; delete twin.tags;
+    }
+    // Új példány a dobozból (helyi menü): az új doboz a doboz mellé kerül, a közös mezőkkel, megjegyzés, címke és vonal nélkül.
+    function canInstance(node) {
+      return node?.type === "box" && !node.link && !node.structure && node.list == null && !containerIDs.value.has(node.id);
+    }
+    async function makeInstance(node) {
+      menu.value = null;
+      if (readOnly || !online.value || !canInstance(node) || occupied(node.id)) return;
+      if (board.value.nodes.length >= 2000) { problem.value = "A művelettel a munkalap túllépné a dobozok számának korlátját."; return; }
+      // Az új doboz a forrás jobb oldalán az első szabad helyre kerül (nem takar el másik dobozt).
+      const step = node.width + 32, spot = {x: node.position.x + step, y: node.position.y};
+      const covers = other => !isJunction(other) && Math.abs(other.position.x - spot.x) < (other.width + node.width) / 2 + 8
+        && Math.abs(other.position.y - spot.y) < (other.height + node.height) / 2 + 8;
+      for (let tries = 0; tries < 40 && board.value.nodes.some(covers); tries++) spot.x += step;
+      // Konténerben álló forrás példánya a konténeren kívülre kerülhet: akkor nincs szülője.
+      const twin = {...copy(sharedPart(toRaw(node))), id: id(), position: clampPoint(spot), parent: undefined};
+      joinInstance(twin, node);
+      board.value.nodes.push(twin);
+      modified();
+      await selectNode(twin.id);
+      if (held.value === twin.id) { selected.value = {kind: "node", id: twin.id}; inspector.value = {kind: "node", id: twin.id}; }
+    }
+    // Leválasztás: a doboz önálló lesz a mostani tartalmával.
+    function detachInstance(node) {
+      menu.value = null;
+      if (readOnly || !node?.instance) return;
+      delete node.instance;
+      delete node.no;
+      modified();
+    }
+
     function modified() {
+      syncInstances(editedInstances());
       syncContainerFlags();
       tidyChartLinks();
       if (editingField) fieldChanged = true;
@@ -4290,15 +4380,19 @@ createApp({
     function cloneBox(source) {
       const originals = moveGroup(source).map(member => nodeMap.value.get(member.id));
       const ids = new Map(originals.map(n => [n.id,id()]));
-      const nodes = originals.map(n => ({...copy(n), id: ids.get(n.id), parent: ids.get(n.parent) ?? n.parent}));
+      // A klón sima másolat (példányé is: önálló doboz); Shift-tel elengedve példány lesz (commitInsertion).
+      const nodes = originals.map(n => {
+        const clone = {...copy(n), id: ids.get(n.id), parent: ids.get(n.parent) ?? n.parent};
+        delete clone.instance; delete clone.no;
+        return clone;
+      });
       const edges = board.value.edges.filter(e => ids.has(e.source) || ids.has(e.target.node)).map(e => {
         const clone = {...copy(e), id: id()};
         if (ids.has(e.source)) clone.source = ids.get(e.source);
         if (ids.has(e.target.node)) clone.target.node = ids.get(e.target.node);
         return clone;
       });
-      const cloneLink = {id: id(), source: source.id, target: {node: nodes[0].id}, type: "straight", endArrow: true};
-      return {nodes, edges, cloneLink};
+      return {nodes, edges, sources: new Map(originals.map(n => [ids.get(n.id), n.id]))};
     }
 
     function stageInsertion(draft) {
@@ -4345,7 +4439,14 @@ createApp({
       }
       const ids = new Set([...nodeMap.value.keys(), ...nodes.map(n => n.id)]);
       if (edges.some(e => e.source && !ids.has(e.source) || e.target.node && !ids.has(e.target.node))) return;
-      board.value.nodes.push(...nodes);
+      // Shift + Alt + húzás: a másolat az eredeti példánya (amelyik doboz lehet példány; a többi sima másolat).
+      const joined = new Set();
+      if (draft.sources && shift.value) for (const node of nodes) {
+        const source = nodeMap.value.get(draft.sources.get(node.id));
+        if (!canInstance(source) || nodes.some(other => other.parent === node.id)) continue;
+        joinInstance(node, source); board.value.nodes.push(node); joined.add(node.id);
+      }
+      board.value.nodes.push(...nodes.filter(node => !joined.has(node.id)));
       if (draft.original) board.value.edges.splice(board.value.edges.findIndex(e => e.id === draft.original.id),1,...edges);
       else board.value.edges.push(...edges);
       if (!attachments) dropParent(root);
@@ -5626,6 +5727,12 @@ createApp({
           if (!dirty.value || (gesture.value?.moved && ["move", "resize"].includes(gesture.value.type))) return;
           const version = generation.value;
           pruneJunctions();
+          // Példányok: ami a kijelölésen kívül változott (pl. visszavonás), az is egyezzen a csoportjával mentés előtt.
+          if (instanceGroups.value.size) {
+            const stored = new Map(baseline.nodes.filter(node => node.instance).map(node => [node.id, node]));
+            syncInstances(board.value.nodes.filter(node => node.instance && stored.has(node.id)
+              && !sameValue(sharedPart(toRaw(node)), sharedPart(stored.get(node.id)))));
+          }
           const submitted = copy(board.value);
           const result = await fetch(endpoint, {method: "PUT", headers: {"Content-Type": "application/json",
             "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client, "If-Match": '"' + baseline.revision + '"'},
@@ -7443,7 +7550,7 @@ createApp({
     // A doboz neve (docs/node-types.md „Név”): SVG-szöveg a doboz fölött, mindig középre zárva (mint a fájlnév);
     // struktúra-konténernél utána halvány [] / {} jel (Rendering.swift nameSVG).
     function renderBoxName(node, drawn) {
-      const layout = nameLayout(drawn);
+      const layout = nameLayout(drawn, instanceRanks.value.get(node.id) ?? 0);
       if (!layout) return null;
       const [x, anchor] = [0, "middle"];
       const count = layout.lines.length;
@@ -11567,6 +11674,10 @@ createApp({
             action("edit-name", "Szöveg szerkesztése", "edit", () => { menu.value = null; startTextEdit(node); });
             // Sima doboz megjegyzése a doboz alatt: ugyanaz a gomb és helyben szerkesztés, mint a fájldobozon.
             action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));
+            // Példány: új másolat ugyanabból a dobozból (bármelyiket módosítva mind változik); leválasztás.
+            if (canInstance(node)) action("instance-add", "Példánymásolat a doboz mellé (vele együtt változik; Shift + Alt + húzás)", "copy",
+              () => makeInstance(node), {disabled: !online.value});
+            if (instanceRanks.value.has(node.id)) action("instance-detach", "Leválasztás a példányokról (önálló doboz lesz)", "unlink", () => detachInstance(node));
           }
           if (isBox(node)) action("box-name", "Név szerkesztése (Shift + dupla kattintás)", "title-outside", () => { menu.value = null; startNameEdit(node); });
           else if (isJunction(node)) action("edit-name", "Címke szerkesztése", "edit", () => editInline("node", node.id));
@@ -11934,7 +12045,8 @@ createApp({
         const raise = !nodes.every(n => n.elevated === true);
         change("elevated", node => { if (raise) node.parent = undefined; return raise ? true : undefined; });
       }, icon("box-elevated")));
-      const linkButton = () => single && common.has("link") && !single.link
+      // Példányon nincs link (a linkes doboz előnézetes doboz, az nem lehet példány).
+      const linkButton = () => single && common.has("link") && !single.link && !single.instance
         ? tool("link-add", h("button", {type: "button", class: "button option-icon link-add", ...controlName("Link hozzáadása"),
             disabled: !online.value, onClick: () => chooseLink(single)}, [icon("link")])) : null;
       const panels = [];

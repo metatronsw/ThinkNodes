@@ -689,10 +689,11 @@ await step("Másolás Alt-tal", async () => {
   assert.equal(wireCount(), 2);
   listeners.keydown({key: "Shift", altKey: true, shiftKey: true});
   await tick();
-  assert.equal(wireCount(), 3, "pressing Shift without moving shows the proposed link");
+  // Shift: példánymásolat lesz (a vonalak sajátok, a másolt vonal nem jön).
+  assert.equal(wireCount(), 1, "Shift: a példánymásolat vonal nélkül készül");
   listeners.keyup({key: "Shift", altKey: true, shiftKey: false});
   await tick();
-  assert.equal(wireCount(), 2, "releasing Shift without moving hides the proposed link");
+  assert.equal(wireCount(), 2, "Shift nélkül újra a másolt vonallal");
   titleActions.length = 0;
   canvas().props.onPointerup(event(canvas(), 390, 45, {altKey: true, shiftKey: true}));
   await save(); await tick();
@@ -704,10 +705,13 @@ await step("Másolás Alt-tal", async () => {
   toggle("Escape", true); await tick();
   assert.deepEqual(duplicate.position,{x:390,y:45});
   assert.equal(duplicate.fill,sourceBeforeClone.fill);
-  assert.ok(sheet.edges.some(e => e.source === "outside" && e.target.node === duplicate.id && e.endArrow));
-  assert.ok(sheet.edges.some(e => e.source === duplicate.id));
-  assert.deepEqual(model("outside"),sourceBeforeClone);
+  // Shift-tel elengedve: az eredeti példánya (közös csoport, saját sorszám), vonal nélkül; az eredeti többi mezője változatlan.
+  assert.ok(!sheet.edges.some(e => e.source === duplicate.id || e.target.node === duplicate.id), "a példánymásolatnak nincs vonala");
+  assert.ok(model("outside").instance && duplicate.instance === model("outside").instance);
+  assert.deepEqual([model("outside").no, duplicate.no], [1, 2]);
+  assert.deepEqual({...model("outside"), instance: undefined, no: undefined}, {...sourceBeforeClone, instance: undefined, no: undefined});
   await press("Visszavonás"); await save();
+  assert.deepEqual(model("outside"), sourceBeforeClone, "visszavonva az eredeti sem példány");
   assert.equal(sheet.nodes.length,5);
   assert.equal(sheet.edges.length,1);
 

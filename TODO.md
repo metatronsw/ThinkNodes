@@ -53,4 +53,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Tömörebb fa (a részfák összetolása), rétegzett elrendezés körkörös folyamatokhoz.
 
 # Példány (instance) dobozok (`server/docs/instance-plan.md`)
-* A terv (2. változat: egy lapon belül) elfogadva (2026-12-09); a megvalósítás a megjegyzés próbája után indul. Nyitott: példány klónja példány-e, a sorszám szabálya (9. fejezet).
++ Példány dobozok próbája szemmel (Chrome, Safari). Géppel ellenőrizve (2026-12-09): két Chrome-felhasználó (`node Tests/Perf/chrome-instances.mjs`) és Safari + Chrome (`python3 -u Tests/Perf/safari-instances.py`) a `test/peldany` lapon – Shift + Alt + húzás, Alt + húzás, menügomb, közös szöveg és méret, törlés utáni újraszámozás, visszavonás, más által fogott példány, leválasztás, újratöltés. Szemmel nézendő: a sorszám és a megjegyzés kinézete, a figyelmeztetés szövege.
+- Példány dobozok: még nem próbált esetek böngészőben: szín / alak / animáció módosítása a helyi menüből, csoportos Shift + Alt + húzás (több doboz, konténer), példány konténerben.
++ Példány dobozok: teljesítménymérés a próba után (`chrome-dragdelay.mjs`, `chrome-type.mjs` példányokkal teli lapon); előtte szólni kell.
+- Példány dobozok: az `edit_sheet` válasza sorolja fel a csoport többi módosult tagját (`instances_updated`); most csak a `dry_run` mutatja.

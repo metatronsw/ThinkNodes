@@ -693,3 +693,59 @@ import VaporTesting
     let encoded = try JSONEncoder().encode(sheet)
     #expect(try JSONDecoder().decode(Worksheet.self, from: encoded) == sheet)
 }
+
+/// Példányok (docs/instance-plan.md): a fájlban a közös rész egyszer áll, betöltve minden példány teljes doboz; a
+/// megváltozott tag közös mezői a csoportra átkerülnek, a saját mezők (hely, megjegyzés, címke) maradnak.
+@Test func instancesShareEverythingButTheirOwnFields() throws {
+    let group = "0123456789abcdef0123456789abcdef"
+    let first = Idea(id: "a", text: "Közös", position: Point(x: 0, y: 0), fill: "@5", boxName: "Szerver", instance: group, instanceNo: 1)
+    var second = first
+    second.id = "b"; second.position = Point(x: 300, y: 0); second.instanceNo = 2; second.comment = "tartalék"; second.tags = ["teszt"]
+    let plain = Idea(id: "c", text: "Sima", position: Point(x: 0, y: 300))
+    var sheet = Worksheet(title: "Példány", nodes: [first, second, plain])
+    try sheet.validate()
+    // Tömör alak: a közös szöveg egyszer szerepel, a példány doboza csak a saját mezőit viszi.
+    let data = try JSONEncoder().encode(sheet)
+    let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect((json["instances"] as? [[String: Any]])?.count == 1)
+    let stored = try #require(json["nodes"] as? [[String: Any]])
+    #expect(stored[0]["text"] == nil && stored[1]["comment"] as? String == "tartalék" && stored[2]["text"] as? String == "Sima")
+    #expect(try JSONDecoder().decode(Worksheet.self, from: data) == sheet)
+    // Példány nélküli lapon nincs `instances` kulcs.
+    let bare = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Worksheet(title: "Sima", nodes: [plain]))) as? [String: Any]
+    #expect(bare?["instances"] == nil)
+    // Az egyik tag módosítása mindre hat; a saját mezők maradnak.
+    var edited = sheet
+    edited.nodes[1].text = "Új szöveg"; edited.nodes[1].fill = "@7"
+    try edited.syncInstances(from: sheet)
+    #expect(edited.nodes[0].text == "Új szöveg" && edited.nodes[0].fill == "@7" && edited.nodes[0].comment == nil)
+    #expect(edited.nodes[1].comment == "tartalék" && edited.nodes[1].position.x == 300 && edited.nodes[2].text == "Sima")
+    try edited.validate()
+    // Két tag eltérő módosítása nem menthető.
+    var conflict = sheet
+    conflict.nodes[0].text = "egy"; conflict.nodes[1].text = "kettő"
+    #expect(throws: RenderError.self) { try conflict.syncInstances(from: sheet) }
+    // Új tag sorszám nélkül: a legnagyobb + 1. Leválasztva önálló doboz; az utolsó taggal a csoport megszűnik.
+    var grown = sheet
+    var third = first; third.id = "d"; third.instanceNo = nil; third.position = Point(x: 600, y: 0)
+    grown.nodes.append(third)
+    try grown.syncInstances(from: sheet)
+    #expect(grown.nodes[3].instanceNo == 3)
+    var alone = sheet
+    alone.nodes.removeAll { $0.id == "a" || $0.id == "b" }
+    #expect((try JSONSerialization.jsonObject(with: JSONEncoder().encode(alone)) as? [String: Any])?["instances"] == nil)
+    // Példányba nem tehető doboz; a név után a sorszám áll a képen.
+    var nested = sheet
+    nested.nodes[2].parent = "a"
+    #expect(throws: RenderError.self) { try nested.validate() }
+    #expect(nameLayout(second)?.lines.joined(separator: " ") == "Szerver (2)")
+    // A látszó sorszám a létrehozás sorrendje szerinti hely (1..N): törlés után a többi előrébb lép; egyedül nincs jel.
+    var four = sheet
+    for (id, number) in [("e", 3), ("f", 4)] { var more = first; more.id = id; more.instanceNo = number; four.nodes.append(more) }
+    four.nodes.removeAll { $0.id == "b" }
+    let ranked = four.rankedInstances().nodes
+    #expect(ranked.map(\.instanceNo) == [1, nil, 2, 3])
+    #expect(four.nodes.map(\.instanceNo) == [1, nil, 3, 4])
+    four.nodes.removeAll { $0.id == "e" || $0.id == "f" }
+    #expect(four.rankedInstances().nodes[0].instanceNo == nil && nameLayout(four.rankedInstances().nodes[0])?.lines == ["Szerver"])
+}
