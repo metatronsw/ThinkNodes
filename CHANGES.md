@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-09 éjjel – AI (MCP): vonalcsomópontok
+
+- **Vonalcsomópontok az AI-nak:** az AI csomópontot hozhat létre elkerülő útnak (meglévő vonal kettévágása egy ponton) vagy elosztónak (egy forrásból több cél), címkézheti, és a címkét a pont körül forgathatja; a lap olvasásakor a csomópontokat is látja.
+
 ## 2026-12-09 éjjel – példány dobozok
 
 - **Példány dobozok:** egy sima dobozról példánymásolat készíthető; a példányok szövege, neve, mérete, színe, alakja és animációja közös (bármelyiket módosítva mind változik), a helyük, vonalaik, megjegyzésük és címkéik sajátok. Csak egy lapon belül él; konténer, linkes doboz, fájldoboz és vonal nem lehet példány, és példányba nem tehető másik doboz.

@@ -107,6 +107,11 @@ két irány mást jelent. A vonal vége a `to_at` / `from_at` mezővel a doboz e
 felső saroktól). Rács: a `read_sheet` `grid` mezője a lap rácsköze (alapból 32); az AI kézi elhelyezésnél a doboz bal
 felső sarkát igazítja rá (a szerver nem igazít magától).
 
+Vonalcsomópontok (2026-12-09): az `edit_sheet` `add_junctions` mezője csomópontot hoz létre (elkerülő út: `on_line` kettévág
+egy vonalat; elosztó: az `add_links` vonalai kötik be), az `update` a címkét, a címke forgatását, a helyet, a színt és az
+átmérőt állítja. A `read_sheet` a csomópontot részletek nélkül is mutatja (`type: junction`, `label`, `lines`). A csomópontba
+futó új vonal alapból nyíl nélküli. Az utasítás és a `guide` „junctions” témája elmagyarázza a két felhasználást.
+
 Biztonságos újrapróbálás (2026-12-09): minden író eszköz elfogad `operation_id` mezőt; ugyanazzal az azonosítóval ismételt
 hívás nem hajtódik végre újra, az eredeti választ kapja (`repeated: true`). Tokenenként és eszközönként egy óráig él, nem
 tárolt. Próba: az `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart` `dry_run: true` mezővel minden ellenőrzést

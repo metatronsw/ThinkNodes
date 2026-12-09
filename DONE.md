@@ -633,3 +633,4 @@
 - 2026-12-09 · MCP: a vonalak azonosítóval olvashatók, módosíthatók és törölhetők; azonos irányú második vonal más végponttal létrehozható; a nem egyértelmű dobozpáros hivatkozás hibát ad, nem töröl mindent.
 - 2026-12-09 · MCP: műveletazonosító (`operation_id`) az író eszközökön: ismételt hívás nem készít másolatot; próba (`dry_run`) változáslistával az `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart` eszközön.
 - 2026-12-09 · Sima doboz megjegyzése a doboz alatt (`comment` mező): rajz a szerkesztőben és a szerver képén, helyben szerkesztés, menügomb, MCP; a felhasználó szemmel ellenőrizte.
+- 2026-12-09 · MCP: az AI vonalcsomópontot hozhat létre (elkerülő út, elosztó), címkézheti és a címkét forgathatja; a `read_sheet` a csomópontokat mindig mutatja, az utasítás elmagyarázza őket.

@@ -860,3 +860,58 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(try store.chat(project: key, user: admin, unlocks: []).count == 1 && (try? load(sheetPath)) != nil)
     }
 }
+
+// Vonalcsomópontok: elosztó (egy forrás, több cél), meglévő vonal kettévágása (elkerülő út), címke és forgatása.
+@Test func mcpJunctionsDistributeSplitAndCarryLabels() throws {
+    let made = try Outline(arguments: ["nodes": [["id": "a", "text": "Forrás"], ["id": "b", "text": "Egy"], ["id": "c", "text": "Kettő"], ["id": "d", "text": "Három"]],
+                                       "links": [["from": "a", "to": "d", "label": "közvetlen", "color": "red"]]])
+    let drawn = try made.drawing()
+    var sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: drawn.nodes, edges: drawn.edges)
+    let id = drawn.ids
+    func node(_ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
+
+    // Elosztó: hely nélkül a forrás és a célok közepe közé kerül; a csomópontba futó vonalon nincs nyíl, a kilépőkön van.
+    var done = try SheetEdit(arguments: ["add_junctions": [["id": "eloszt", "label": "busz", "label_angle": -90]],
+        "add_links": [["from": id["a"]!, "to": "eloszt"], ["from": "eloszt", "to": id["b"]!], ["from": "eloszt", "to": id["c"]!]]]).apply(to: &sheet)
+    let hub = try #require(done.junctions["eloszt"])
+    #expect(node(hub).isJunction && node(hub).text == "busz" && node(hub).angle == -90 && node(hub).width == 12 && ((try? sheet.validate()) != nil))
+    let a = node(id["a"]!).position, b = node(id["b"]!).position, c = node(id["c"]!).position
+    #expect(node(hub).position == Point(x: ((a.x + (b.x + c.x) / 2) / 2).rounded(), y: ((a.y + (b.y + c.y) / 2) / 2).rounded()))
+    #expect(sheet.edges.first { $0.target.node == hub }?.hasEndArrow == false && sheet.edges.filter { $0.source == hub }.allSatisfy(\.hasEndArrow))
+
+    // Meglévő vonal kettévágása megadott ponton: az eleje megtartja a címkét és a színt, a vége az eredeti célba fut.
+    let line = try #require(sheet.edges.first { $0.source == id["a"]! && $0.target.node == id["d"]! })
+    done = try SheetEdit(arguments: ["add_junctions": [["id": "ker", "on_line": line.id, "x": 900, "y": -40]]]).apply(to: &sheet)
+    let way = try #require(done.junctions["ker"])
+    let head = try #require(sheet.edges.first { $0.id == line.id }), tail = try #require(sheet.edges.first { $0.source == way })
+    #expect(head.target.node == way && head.label == "közvetlen" && !head.hasEndArrow && tail.target.node == id["d"]! && tail.label == nil && tail.hasEndArrow)
+    #expect(node(way).position == Point(x: 900, y: -40) && node(way).fill == line.color && ((try? sheet.validate()) != nil))
+
+    // Olvasás: a csomópont részletek nélkül is látszik, a típusával, a címkéjével és a vonalai számával.
+    let read = outlineSummary(sheet)["nodes"] as? [[String: Any]] ?? []
+    let shown = try #require(read.first { $0["id"] as? String == hub })
+    #expect(shown["type"] as? String == "junction" && shown["label"] as? String == "busz" && shown["lines"] as? Int == 3 && shown["text"] == nil)
+    let detailed = (outlineSummary(sheet, detail: true)["nodes"] as? [[String: Any]] ?? []).first { $0["id"] as? String == hub }
+    #expect(detailed?["label_angle"] as? Double == -90 && detailed?["size"] as? Double == 12 && detailed?["x"] != nil)
+
+    // Szerkesztés: címke, forgatás, hely, szín, átmérő; dobozmező csomóponton nincs, csomópontmező dobozon hiba.
+    done = try SheetEdit(arguments: ["update": [["id": hub, "label": "sín", "label_angle": 45, "x": 10, "y": 20, "color": "green", "size": 20]]]).apply(to: &sheet)
+    #expect(done.updated == 1 && node(hub).text == "sín" && node(hub).angle == 45 && node(hub).position == Point(x: 10, y: 20) && node(hub).width == 20 && node(hub).height == 20)
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": id["a"]!, "label_angle": 30]]]).apply(to: &sheet) }
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": hub, "label": "két\nsor"]]]).apply(to: &sheet) }
+
+    // Hibák: kevesebb mint két vonal; ismeretlen vonal; foglalt név; csak az egyik koordináta.
+    let before = sheet
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["add_junctions": [["id": "magányos", "x": 0, "y": 0]], "add_links": [["from": id["a"]!, "to": "magányos"]]]).apply(to: &sheet) }
+    sheet = before
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["add_junctions": [["id": "x", "on_line": "nincs"]]]).apply(to: &sheet) }
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["add_junctions": [["id": id["a"]!, "x": 0, "y": 0]]]).apply(to: &sheet) }
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["add_junctions": [["id": "x", "x": 5]]]) }
+    sheet = before
+
+    // A csomópont törlése a vonalaival együtt; a két vonalnál kevesebbel maradt csomópont magától eltűnik.
+    done = try SheetEdit(deleteBoxes: [way]).apply(to: &sheet)
+    #expect(done.boxes == 1 && done.lines == 2 && !sheet.nodes.contains { $0.id == way })
+    done = try SheetEdit(deleteBoxes: [id["b"]!, id["c"]!]).apply(to: &sheet)
+    #expect(!sheet.nodes.contains(where: \.isJunction) && sheet.edges.isEmpty && ((try? sheet.validate()) != nil))
+}

@@ -191,7 +191,11 @@ struct BoxStyle: Equatable {
     /// a méret mindig.
     static func describe(_ node: Idea, project: String) -> [String: Any] {
         var item: [String: Any] = ["x": node.position.x, "y": node.position.y, "width": node.width, "height": node.height]
-        guard !node.isJunction else { return item }
+        if node.isJunction {
+            item = ["x": node.position.x, "y": node.position.y, "size": node.width, "color": Outline.colorName(node.fill)]
+            if let angle = node.angle, angle != 0 { item["label_angle"] = angle }
+            return item
+        }
         item["color"] = Outline.colorName(node.fill)
         if node.link != nil, node.link?.kind != .web, node.staticPreview != true { item["preview"] = true }
         if let link = node.link, link.kind == .web {
@@ -394,8 +398,16 @@ enum McpThemes {
 /// hivatkozhatók). `detail`: a hely, a méret és a teljes megjelenés is.
 func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = false, project: String = "") -> [String: Any] {
     let sheet = sheet.rankedInstances()
-    let nodes: [[String: Any]] = sheet.nodes.filter { detail || !$0.isJunction }.map { node in
+    let nodes: [[String: Any]] = sheet.nodes.map { node in
         var item: [String: Any] = ["id": node.id, "type": node.type]
+        // Vonalcsomópont: nem doboz; a szövege a címkéje, a rá futó vonalak száma mutatja, mire való (2: töréspont, több: elosztó).
+        if node.isJunction {
+            if !node.text.isEmpty { item["label"] = node.text }
+            item["lines"] = sheet.edges.filter { $0.source == node.id || $0.target.node == node.id }.count
+            if let parent = node.parent { item["inside"] = parent }
+            if detail { item.merge(BoxStyle.describe(node, project: project)) { first, _ in first } }
+            return item
+        }
         // Fájl- és előnézetes doboznál a szöveg a doboz alatti megjegyzés.
         if Outline.isCaption(node) { item["text_is"] = "comment" }
         if !node.text.isEmpty { item["text"] = node.text.count > textLimit ? String(node.text.prefix(textLimit)) + "…" : node.text }
@@ -448,6 +460,28 @@ struct SheetEdit: Equatable {
         /// http(s) link; üres szöveg: a link törlése.
         var url: String?
         var style = BoxStyle()
+        /// Csak csomóponton: a címke (a `text` párja), a címke forgatása fokban, az átmérő.
+        var label: String?
+        var labelAngle: Double?
+        var size: Double?
+    }
+    /// Új vonalcsomópont (`add_junctions`): kis pont a vásznon, amelyben vonalak találkoznak. `id`: helyi név, amellyel
+    /// ugyanennek a hívásnak az `add_links` vonalai hivatkoznak rá. `onLine`: meglévő vonal, amelyet a csomópont kettévág.
+    struct Junction: Equatable {
+        var id: String
+        var x: Double?
+        var y: Double?
+        var label: String?
+        var labelAngle: Double?
+        var color: String?
+        var size: Double?
+        var onLine: LinkRef?
+    }
+    static let junctionLabelLimit = 120
+    static func checkJunction(label: String?, angle: Double?, size: Double?, at place: String) throws {
+        if let label { guard label.count <= junctionLabelLimit, !label.contains(where: \.isNewline) else { throw OutlineError("\(place): a junction label is one line of at most \(junctionLabelLimit) characters.") } }
+        if let angle { guard angle.isFinite, (-360...360).contains(angle) else { throw OutlineError("\(place).label_angle must be between -360 and 360 degrees.") } }
+        if let size { guard (4...128).contains(size) else { throw OutlineError("\(place).size (the dot's diameter) must be between 4 and 128.") } }
     }
     /// Meglévő vonal kijelölése: az azonosítójával (`id`, a `read_sheet`-ből), vagy a két végével (ha a dobozpár között
     /// egyetlen vonal van).
@@ -506,6 +540,7 @@ struct SheetEdit: Equatable {
     var deleteLinks: [LinkRef] = []
     var addLinks: [OutlineLink] = []
     var updateLinks: [LinkUpdate] = []
+    var addJunctions: [Junction] = []
     var settings: Settings?
 
     init(updates: [Update] = [], deleteBoxes: [String] = [], deleteLinks: [LinkRef] = [], addLinks: [OutlineLink] = [],
@@ -540,7 +575,8 @@ struct SheetEdit: Equatable {
                 let text = item["text"] as? String
                 guard (text?.count ?? 0) <= Outline.textLimit else { throw OutlineError("update[\(index)].text is longer than \(Outline.textLimit) characters.") }
                 return Update(id: id, text: text, name: item["name"] as? String, comment: item["comment"] as? String, detach: item["detach"] as? Bool, color: item["color"] as? String, shape: item["shape"] as? String,
-                              url: item["url"] as? String, style: try BoxStyle(item, at: "update[\(index)]"))
+                              url: item["url"] as? String, style: try BoxStyle(item, at: "update[\(index)]"),
+                              label: item["label"] as? String, labelAngle: (item["label_angle"] as? NSNumber)?.doubleValue, size: (item["size"] as? NSNumber)?.doubleValue)
             }
         }
         if let raw = arguments["delete_boxes"] {
@@ -552,6 +588,30 @@ struct SheetEdit: Equatable {
             addLinks = try ends(raw, "add_links").enumerated().map { index, end in
                 OutlineLink(from: end.from, to: end.to, dashed: end.item["dashed"] as? Bool, style: try LineStyle(end.item, at: "add_links[\(index)]"))
             }
+        }
+        if let raw = arguments["add_junctions"] {
+            guard let list = raw as? [[String: Any]], list.count <= 200 else { throw OutlineError("`add_junctions` must be an array of objects (max 200).") }
+            addJunctions = try list.enumerated().map { index, item in
+                let place = "add_junctions[\(index)]"
+                guard let id = Outline.string(item["id"]), !id.isEmpty else { throw OutlineError("\(place) needs an `id`: a name of your choice that the lines in `add_links` use as `from` / `to`.") }
+                func number(_ key: String) throws -> Double? {
+                    guard let raw = item[key], !(raw is NSNull) else { return nil }
+                    guard let value = (raw as? NSNumber)?.doubleValue, value.isFinite, abs(value) <= 100_000 else { throw OutlineError("\(place).\(key) must be a number.") }
+                    return value
+                }
+                var line: LinkRef?
+                if let raw = item["on_line"] {
+                    if let id = raw as? String, !id.isEmpty { line = LinkRef(id: id) }
+                    else if let ends = raw as? [String: Any], let from = Outline.string(ends["from"]), let to = Outline.string(ends["to"]) { line = LinkRef(from: from, to: to) }
+                    else { throw OutlineError("\(place).on_line must be the id of a line (from read_sheet), or {from, to}.") }
+                }
+                let junction = Junction(id: id, x: try number("x"), y: try number("y"), label: item["label"] as? String, labelAngle: try number("label_angle"),
+                                        color: item["color"] as? String, size: try number("size"), onLine: line)
+                guard (junction.x == nil) == (junction.y == nil) else { throw OutlineError("\(place): give both `x` and `y`, or neither.") }
+                try Self.checkJunction(label: junction.label, angle: junction.labelAngle, size: junction.size, at: place)
+                return junction
+            }
+            guard Set(addJunctions.map(\.id)).count == addJunctions.count else { throw OutlineError("`add_junctions`: two junctions have the same `id`.") }
         }
         if let raw = arguments["update_links"] {
             updateLinks = try refs(raw, "update_links").enumerated().map { index, end in
@@ -567,8 +627,8 @@ struct SheetEdit: Equatable {
             guard value != Settings() else { throw OutlineError("`sheet` needs at least one of: description, background, theme, palette.") }
             settings = value
         }
-        guard !updates.isEmpty || !deleteBoxes.isEmpty || !deleteLinks.isEmpty || !addLinks.isEmpty || !updateLinks.isEmpty || settings != nil else {
-            throw OutlineError("Give at least one of `update`, `delete_boxes`, `delete_links`, `add_links`, `update_links`, `sheet`.")
+        guard !updates.isEmpty || !deleteBoxes.isEmpty || !deleteLinks.isEmpty || !addLinks.isEmpty || !updateLinks.isEmpty || !addJunctions.isEmpty || settings != nil else {
+            throw OutlineError("Give at least one of `update`, `delete_boxes`, `delete_links`, `add_junctions`, `add_links`, `update_links`, `sheet`.")
         }
     }
 
@@ -592,14 +652,27 @@ struct SheetEdit: Equatable {
 
     /// A módosítás a lapon; visszaadja, hány doboz (és vonal, lapbeállítás) változott, hány doboz és hány vonal törlődött.
     /// A törölt konténerrel a tartalma is törlődik, a törölt dobozzal a vonalai is; a vonal nélkül maradt csomópont is eltűnik.
-    func apply(to sheet: inout Worksheet, project: String = "") throws -> (updated: Int, boxes: Int, lines: Int) {
+    func apply(to sheet: inout Worksheet, project: String = "") throws -> (updated: Int, boxes: Int, lines: Int, junctions: [String: String]) {
         let position = Dictionary(sheet.nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         var updated = 0
         for update in updates {
             guard let index = position[update.id] else { throw OutlineError("update: no box with id \"\(update.id)\" on the sheet (use the ids from read_sheet).") }
             var node = sheet.nodes[index]
             let place = "update \"\(update.id)\""
-            guard !node.isJunction else { throw OutlineError("update: \"\(update.id)\" is a line junction, not a box.") }
+            if node.isJunction {
+                // Csomópont: címke (és forgatása), hely, szín, átmérő; más mezője nincs.
+                let label = update.label ?? update.text
+                try Self.checkJunction(label: label, angle: update.labelAngle, size: update.size, at: place)
+                if let label { node.text = label }
+                if let angle = update.labelAngle { node.angle = angle == 0 ? nil : angle }
+                if let x = update.style.x { node.position.x = x }
+                if let y = update.style.y { node.position.y = y }
+                if let color = update.color { node.fill = try Outline.paint(color, at: place) }
+                if let size = update.size { node.width = size; node.height = size }
+                if node != sheet.nodes[index] { sheet.nodes[index] = node; updated += 1 }
+                continue
+            }
+            guard update.label == nil, update.labelAngle == nil, update.size == nil else { throw OutlineError("\(place): `label`, `label_angle` and `size` belong to line junctions; this is a box (use `text`, `width`, `height`).") }
             let container = sheet.nodes.contains { $0.parent == node.id }
             if let size = update.style.fontSize, node.isBox { node.fontSize = size }
             if let text = update.text {
@@ -689,7 +762,58 @@ struct SheetEdit: Equatable {
             }
             sheet.edges[index] = edge; updated += 1
         }
+        // Új csomópontok: előbb a pontok (a meglévő vonalat kettévágók is), aztán a rájuk futó új vonalak.
+        var local: [String: String] = [:]
+        var unplaced: [String] = []
+        if !addJunctions.isEmpty {
+            var taken = Set(sheet.nodes.map(\.id))
+            var lines = Set(sheet.edges.map(\.id))
+            let diameter = sheet.nodes.first(where: \.isJunction)?.width ?? 12
+            for (n, junction) in addJunctions.enumerated() {
+                let place = "add_junctions[\(n)]"
+                guard !taken.contains(junction.id) else { throw OutlineError("\(place): the id \"\(junction.id)\" is already a box on the sheet; choose another name.") }
+                var id = "j" + Outline.randomID().prefix(15)
+                while !taken.insert(id).inserted { id = "j" + Outline.randomID().prefix(15) }
+                local[junction.id] = id
+                var color = try junction.color.map { try Outline.paint($0, at: place) }
+                var position = junction.x.flatMap { x in junction.y.map { Point(x: x, y: $0) } }
+                if let line = junction.onLine {
+                    // A vonal kettéválik (mint a szerkesztőben): az eleje nyíl nélkül a csomópontba fut és megtartja a
+                    // címkét, a vége onnan indul az eredeti célba.
+                    let index = try line.index(in: sheet, at: place + ".on_line")
+                    let edge = sheet.edges[index]
+                    var head = edge, tail = edge
+                    head.target = ConnectionTarget(node: id); head.endArrow = false
+                    var other = "e" + Outline.randomID().prefix(15)
+                    while !lines.insert(other).inserted { other = "e" + Outline.randomID().prefix(15) }
+                    tail.id = other; tail.source = id; tail.sourcePoint = nil; tail.sourceAnchor = nil; tail.sourceAt = nil
+                    tail.startArrow = nil; tail.label = nil
+                    sheet.edges.replaceSubrange(index...index, with: [head, tail])
+                    if color == nil { color = edge.color }
+                    if position == nil {
+                        let ends = [edge.source, edge.target.node].compactMap { id in id.flatMap { id in sheet.nodes.first { $0.id == id }?.position } }
+                        guard ends.count == 2 else { throw OutlineError("\(place): give `x` and `y` (this line has a free end, so the middle cannot be worked out).") }
+                        position = Point(x: ((ends[0].x + ends[1].x) / 2).rounded(), y: ((ends[0].y + ends[1].y) / 2).rounded())
+                    }
+                }
+                if position == nil { unplaced.append(id) }
+                let size = junction.size ?? diameter
+                var node = Idea(id: id, type: "junction", text: junction.label ?? "", position: position ?? Point(x: 0, y: 0), width: size, height: size)
+                node.shape = .ellipse
+                node.fill = color ?? "@3"
+                if let angle = junction.labelAngle, angle != 0 { node.angle = angle }
+                sheet.nodes.append(node)
+                updated += 1
+            }
+        }
         if !addLinks.isEmpty {
+            let addLinks = addLinks.map { link -> OutlineLink in
+                var link = link
+                // Csomópontba futó vonal végén alapból nincs nyíl (a nyíl a csomópontból kilépő vonal végén van).
+                if link.arrow == nil, link.style.arrow == nil, sheet.nodes.first(where: { $0.id == (local[link.to] ?? link.to) })?.isJunction == true { link.arrow = "none" }
+                link.from = local[link.from] ?? link.from; link.to = local[link.to] ?? link.to
+                return link
+            }
             let boxes = Set(sheet.nodes.map(\.id))
             var taken = Set(sheet.edges.map(\.id))
             var routes = Dictionary(sheet.edges.compactMap { edge in Self.route(edge).map { ($0, edge.id) } }, uniquingKeysWith: { first, _ in first })
@@ -709,6 +833,35 @@ struct SheetEdit: Equatable {
                 updated += 1
             }
         }
+        // Hely nélkül megadott csomópont: félúton a bejövő és a kimenő vonalai túlsó végei között (elosztó: a forrás és a
+        // célok közepe között); csak egyik oldalon álló szomszédoknál azok közepén.
+        var pending = unplaced
+        while !pending.isEmpty {
+            let waiting = Set(pending)
+            var placed = false
+            for id in pending {
+                func centre(_ ids: [String]) -> Point? {
+                    let points = ids.filter { !waiting.contains($0) }.compactMap { id in sheet.nodes.first { $0.id == id }?.position }
+                    guard !points.isEmpty else { return nil }
+                    return Point(x: points.map(\.x).reduce(0, +) / Double(points.count), y: points.map(\.y).reduce(0, +) / Double(points.count))
+                }
+                let sides = [centre(sheet.edges.filter { $0.target.node == id }.compactMap(\.source)), centre(sheet.edges.filter { $0.source == id }.compactMap(\.target.node))].compactMap { $0 }
+                guard !sides.isEmpty, let index = sheet.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                sheet.nodes[index].position = Point(x: (sides.map(\.x).reduce(0, +) / Double(sides.count)).rounded(), y: (sides.map(\.y).reduce(0, +) / Double(sides.count)).rounded())
+                pending.removeAll { $0 == id }; placed = true
+            }
+            guard placed else { throw OutlineError("add_junctions: give `x` and `y` for the junctions (their place cannot be worked out from the lines).") }
+        }
+        if !local.isEmpty {
+            var degree: [String: Int] = [:]
+            for edge in sheet.edges {
+                if let source = edge.source { degree[source, default: 0] += 1 }
+                if let target = edge.target.node, target != edge.source { degree[target, default: 0] += 1 }
+            }
+            for (name, id) in local.sorted(by: { $0.key < $1.key }) where degree[id, default: 0] < 2 {
+                throw OutlineError("add_junctions: junction \"\(name)\" has \(degree[id, default: 0]) line(s); a junction needs at least two. Connect it in `add_links` of the same call (use \"\(name)\" as `from` / `to`), or split a line with `on_line`. Nothing was saved.")
+            }
+        }
         if let settings {
             let old = (sheet.text, sheet.background, sheet.appearance)
             if let description = settings.description { sheet.text = description.isEmpty ? nil : description }
@@ -720,7 +873,7 @@ struct SheetEdit: Equatable {
             }
             if old.0 != sheet.text || old.1 != sheet.background || old.2 != sheet.appearance { updated += 1 }
         }
-        return (updated, deleted.boxes, deleted.lines)
+        return (updated, deleted.boxes, deleted.lines, local)
     }
 }
 

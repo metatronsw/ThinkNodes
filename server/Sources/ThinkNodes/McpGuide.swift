@@ -4,7 +4,7 @@ import Foundation
 // csak az alapokat adja, a részletek témánként innen kérhetők. A szöveg angol (a kliensek modellje ezt érti a
 // legbiztosabban); a magyar leírás a docs/mcp.md-ben van. Ha egy eszköz viselkedése változik, itt is át kell írni.
 enum McpGuide {
-    static let topics = ["overview", "files", "web", "web_lines", "tables", "all"]
+    static let topics = ["overview", "files", "web", "web_lines", "junctions", "tables", "all"]
 
     static func text(_ topic: String) -> String? {
         switch topic {
@@ -13,7 +13,8 @@ enum McpGuide {
         case "web": web
         case "web_lines": webLines + "\n\n" + lineIds
         case "tables": tables
-        case "all": [overview, files, web, webLines, lineIds, tables].joined(separator: "\n\n")
+        case "junctions": junctions
+        case "all": [overview, files, web, webLines, lineIds, junctions, tables].joined(separator: "\n\n")
         default: nil
         }
     }
@@ -36,6 +37,8 @@ enum McpGuide {
         trash). Details: guide topic "web".
         - Tables and charts: write_table, read_table, add_chart. Details: guide topic "tables".
         - Lines to an element inside a web page box (a button, a heading): guide topic "web_lines".
+        - Line junctions (leading a line around boxes, one source to many targets, labelled branch points): guide \
+        topic "junctions".
         - People: read_messages, post_message (the project's log and chat). What you post is marked "AI" next to \
         the name of the person whose token you use.
 
@@ -216,6 +219,25 @@ enum McpGuide {
         set_public with `name: "name.web"` and `public: true` lets anyone with the address open the page without \
         signing in, even when the project is private. Only do this when the user asks for a public page, and tell \
         them the address. `public: false` takes it back. write_web also accepts `public`.
+        """
+
+    static let junctions = """
+        ## Line junctions (waypoints and distributors)
+        A junction is a small dot on the canvas where lines meet. It is not a box: it has no text body, only an \
+        optional one-line label, and it must keep at least two lines.
+        - Waypoint: to lead a line around boxes, split it: `add_junctions: [{id: "w", on_line: "<line id>", x: 400, \
+        y: 120}]`. The line now runs source → dot → target and bends at the dot. Several waypoints: split the new \
+        second half again in a later call (the result lists it in `added_links`).
+        - Distributor: one source, many targets. `add_junctions: [{id: "d"}]` with `add_links: [{from: A, to: "d"}, \
+        {from: "d", to: B1}, {from: "d", to: B2}, {from: "d", to: B3}]`. Without x / y the dot sits halfway between \
+        the source and the middle of the targets. The line into the dot has no arrowhead; the lines out of it do. \
+        The same works the other way round (many sources into one target).
+        - Label: `label` names the branch point (e.g. a condition, a bus, a signal name); `label_angle` turns it \
+        around the dot (0 = right of the dot, 90 = downwards, -90 = upwards, 180 = left) so it does not cover a line.
+        - Later changes: `update: [{id: "<junction id>", label, label_angle, x, y, color, size}]`; moving the dot \
+        reroutes all its lines. `delete_boxes: ["<junction id>"]` removes the dot together with its lines.
+        - Reading: in read_sheet a junction has `type: "junction"` and `lines` (how many lines meet there). Treat \
+        A → junction → B as a connection from A to B.
         """
 
     static let lineIds = """

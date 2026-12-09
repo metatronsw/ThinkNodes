@@ -33,6 +33,16 @@ Ami mindig igaz:
 törölheti. Amit az AI utolsó `read_sheet` hívása óta más (ember vagy másik AI) megváltoztatott, azt sem írhatja felül:
 hibát kap, semmi nem mentődik, és újra kell olvasnia a lapot. A lap többi doboza és vonala közben írható.
 
+**Vonalcsomópontok.** A csomópont kis pont a vásznon, amelyben vonalak találkoznak; nem doboz, csak egysoros címkéje
+lehet. Az AI két dologra használja: *elkerülő útra* (a vonal a pontban megtörik, így megkerül egy útban lévő dobozt) és
+*elosztóra* (egy forrásból egy vonal fut a pontba, onnan egy-egy a célokhoz, ahelyett hogy egy dobozból sok vonal indulna).
+Az `edit_sheet` `add_junctions` mezője hozza létre: `on_line` egy meglévő vonalat vág ketté a megadott ponton, különben
+ugyanannak a hívásnak az `add_links` vonalai kötik be (legalább kettő kell). Hely nélkül a pont a bekötött dobozok közé
+kerül. A címke (`label`) a pont körül forgatható (`label_angle`, fokban: 0 jobbra, 90 lefelé, -90 felfelé). Az `update`
+a csomópont címkéjét, forgatását, helyét, színét és átmérőjét állítja, a `delete_boxes` a vonalaival együtt törli. A
+`read_sheet` a csomópontot `junction` típussal, a címkéjével és a rá futó vonalak számával mutatja. Példák: `guide`,
+„junctions” téma.
+
 **Biztonságos újrapróbálás.** Minden író eszköz elfogad egy `operation_id` mezőt (az AI által választott egyedi szöveg).
 Ha a válasz elveszik és az AI ugyanazzal az azonosítóval újra hív, a művelet nem hajtódik végre még egyszer, hanem az
 eredeti választ kapja (`repeated: true`): nem keletkezik dupla doboz vagy dupla üzenet. A szerver az azonosítót egy óráig

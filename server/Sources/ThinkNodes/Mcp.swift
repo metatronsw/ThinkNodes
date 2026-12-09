@@ -57,6 +57,22 @@ struct McpServer: @unchecked Sendable {
         When the user asks for a sheet and a fitting empty one exists, fill that one with add_to_sheet (and rename_sheet \
         if its name should change) instead of creating another sheet.
 
+        Instances: boxes that read_sheet shows with the same `instance` value are copies of one box. Their text, name, \
+        size and look are shared, so changing one of them with edit_sheet changes all of them (dry_run lists them); \
+        position, lines, comment and tags are each box's own. To repeat the same box in several places, add it with \
+        `instance_of: "<id of the existing box>"` in add_to_sheet instead of retyping it; `detach: true` in edit_sheet \
+        makes one independent again.
+
+        Junctions: read_sheet lists items of type `junction` among the nodes. A junction is not a box: it is a small \
+        dot where lines meet, with an optional one-line `label`. Lines that share a junction form one connection, so \
+        follow them through it when you read a sheet: A → junction → B means A is connected to B. Two uses: a waypoint \
+        (`lines: 2`) leads a line around boxes that are in the way; a distributor (`lines: 3` or more) fans one line \
+        out to several boxes, or collects several into one, which is tidier than many lines leaving one box. Create \
+        them with `add_junctions` in edit_sheet (`on_line` splits an existing line; otherwise connect it with \
+        `add_links` in the same call), change label, `label_angle`, colour, size and position with `update`, and \
+        remove one with `delete_boxes`. A junction left with fewer than two lines disappears by itself. Put the \
+        arrowhead only on the lines that leave the junction towards the targets.
+
         Layouts (`layout` of create_sheet, add_to_sheet and arrange_sheet): `down` = tree from top to bottom (hierarchy, \
         org chart, process), `right` = tree from left to right (mind map, timeline), `radial` = the root in the middle \
         and its children on rings around it (a central topic), `grid` = strict grid of equal cells (lists, catalogues, \
@@ -125,7 +141,7 @@ struct McpServer: @unchecked Sendable {
         box (`to_element`: the element's id). set_public makes a file or web page readable without signing in: only \
         when the user asks.
 
-        Details and examples: call guide (topics: overview, files, web, web_lines, tables) before your first upload, web \
+        Details and examples: call guide (topics: overview, files, web, web_lines, junctions, tables) before your first upload, web \
         page, line to a page element, table or chart.
 
         Deleting a sheet or folder moves it to the project's trash, where a person can restore it. Before your first \
@@ -276,6 +292,9 @@ struct McpServer: @unchecked Sendable {
                 "update": ["type": "array", "description": "Boxes to change; omitted fields stay as they are.", "items": [
                     "type": "object",
                     "properties": ([
+                        "label": ["type": "string", "description": "Junctions only: the label beside the dot (\"\" removes it)."],
+                        "label_angle": ["type": "number", "description": "Junctions only: rotation of the label around the dot in degrees (0 = right, 90 = down, -90 = up)."],
+                        "size": ["type": "number", "description": "Junctions only: diameter of the dot, 4–128. A junction (type `junction` in read_sheet) accepts only label, label_angle, size, color, x, y."],
                         "id": ["type": "string"], "text": ["type": "string", "description": "Markdown box text. On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
                         "comment": ["type": "string", "description": "Plain boxes only: a plain comment under the box (max 2 lines, 200 characters, no formatting; \"\" removes it)."],
                         "detach": ["type": "boolean", "description": "true: an instance box (read_sheet shows `instance`) becomes an independent box with its current content."],
@@ -285,7 +304,17 @@ struct McpServer: @unchecked Sendable {
                     ] as [String: Any]).merging(styleProperties(placed: true)) { first, _ in first },
                     "required": ["id"]] as [String: Any]] as [String: Any],
                 "delete_boxes": ["type": "array", "items": ["type": "string"], "description": "Ids of boxes to delete."] as [String: Any],
-                "add_links": ["type": "array", "description": "New lines between boxes already on the sheet.",
+                "add_junctions": ["type": "array", "description": "New line junctions: small dots where lines meet (not boxes). Two uses: a waypoint that leads a line around other boxes (a line in, a line out), and a distributor (one line in from the source, one line out to each target, instead of many lines out of one box). Connect each with `add_links` of this call, using its `id` as `from` / `to`; a junction needs at least two lines. The result's `junctions` maps your ids to the real ids.",
+                                  "items": ["type": "object", "properties": [
+                                    "id": ["type": "string", "description": "A name of your choice, used by `add_links` in this call."],
+                                    "x": ["type": "number", "description": "Centre of the dot (same coordinates as box x / y in read_sheet detail). Omit x and y to put it halfway between the boxes it connects; give them to steer a line around something."], "y": ["type": "number"],
+                                    "on_line": ["type": "string", "description": "Id of an existing line to split with this junction: the line's first half then ends in the junction (keeps its label, no arrowhead), a new second half runs on to the old target. No `add_links` needed for that line."],
+                                    "label": ["type": "string", "description": "One line of text beside the dot (max 120 characters)."],
+                                    "label_angle": ["type": "number", "description": "Rotation of the label around the dot in degrees, clockwise; 0 = to the right of the dot, 90 = downwards, -90 = upwards."],
+                                    "color": ["type": "string", "description": "Colour of the dot (name or #rrggbb); usually the colour of its lines."],
+                                    "size": ["type": "number", "description": "Diameter of the dot, 4–128 (default 12)."]
+                                  ] as [String: Any], "required": ["id"]] as [String: Any]] as [String: Any],
+                "add_links": ["type": "array", "description": "New lines between boxes (or junctions) already on the sheet, or junctions of `add_junctions` in this call. A line that ends in a junction gets no arrowhead unless `arrow` says so.",
                               "items": ["type": "object", "properties": lineProperties, "required": ["from", "to"]] as [String: Any]] as [String: Any],
                 "update_links": ["type": "array", "description": "Lines to restyle, relabel or re-point, each found by its `id` (from read_sheet), or by `from` and `to` when there is only one line between those boxes; omitted fields stay.",
                                  "items": ["type": "object", "properties": lineProperties.merging(["id": ["type": "string", "description": "The line's id from read_sheet."]]) { first, _ in first }] as [String: Any]] as [String: Any],
@@ -412,7 +441,7 @@ struct McpServer: @unchecked Sendable {
             extra: ["folder": ["type": "string", "description": folderNote + " The target folder; it must exist and cannot be inside the moved folder."]], required: ["folder"])),
         ("guide", false, [
             "name": "guide", "title": "How to use ThinkNodes (detailed guide)",
-            "description": "Returns the detailed guide of a topic, with rules and examples: overview (the whole system and working order), files (images and data, ZIP upload, using a file on several sheets), web (web pages, live and passive boxes, JavaScript approval, public pages), web_lines (lines to buttons and other elements inside a web page box), tables (tables, formulas, charts), all.",
+            "description": "Returns the detailed guide of a topic, with rules and examples: overview (the whole system and working order), files (images and data, ZIP upload, using a file on several sheets), web (web pages, live and passive boxes, JavaScript approval, public pages), web_lines (lines to buttons and other elements inside a web page box), junctions (dots where lines meet: waypoints and distributors), tables (tables, formulas, charts), all.",
             "inputSchema": ["type": "object", "properties": [
                 "topic": ["type": "string", "enum": McpGuide.topics]
             ] as [String: Any], "required": ["topic"]] as [String: Any],
@@ -766,6 +795,7 @@ struct McpServer: @unchecked Sendable {
                 let known = Set(sheet.edges.map(\.id))
                 let done = try edit.apply(to: &sheet, project: caller.project)
                 var result: [String: Any] = ["updated": done.updated, "deleted_boxes": done.boxes, "deleted_lines": done.lines]
+                if !done.junctions.isEmpty { result["junctions"] = done.junctions }
                 let added = sheet.edges.filter { !known.contains($0.id) }.map { ["id": $0.id, "from": $0.source ?? "", "to": $0.target.node ?? ""] }
                 if !added.isEmpty { result["added_links"] = added }
                 return result
