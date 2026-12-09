@@ -1916,6 +1916,11 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             var box = node
             if let anchor {
                 guard let ratios = contentAnchorRatios(node, anchor) ?? anchors[node.id]?[anchor] else { return node }
+                // A hely a teljes elem téglalapjában számít, és csak utána szorul a dobozra (geometry.js anchoredBox):
+                // a dobozból kilógó elemen így ott a vég, ahová a szerkesztőben a mutató húzta.
+                if let at, at.count == 2, ratios.count == 4 {
+                    return anchorBox(node, ratios: [ratios[0] + at[0] * ratios[2], ratios[1] + at[1] * ratios[3], 0, 0])
+                }
                 box = anchorBox(node, ratios: ratios)
             }
             return at.map { anchorBox(box, ratios: [$0[0], $0[1], 0, 0]) } ?? box

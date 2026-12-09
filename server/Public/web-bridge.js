@@ -2,9 +2,12 @@
 // (WebPresentation.swift WebAsset.response). Ha az oldal nem iframe-ben fut, vagy nem kap kézfogást (`hello`), semmit
 // nem csinál. A homokozó miatt a szülő nem lát bele az oldalba: minden üzenet `{tn: 1, type, …}` alakú, és csak a
 // szülő ablaktól fogadjuk el. Az oldal originje átlátszatlan ("null"), ezért a célorigin "*"; titok nem megy át.
+// Kivétel a szerveres renderelő (ServerRaster.swift, docs/szerver-raszter-plan.md): ott az oldal a legfelső ablak, és a
+// renderelő előre beállítja a `__tnRenderer` jelet – ekkor üzenet nem megy és nem jön, csak a `__tnRender` segédfüggvényei élnek.
 (() => {
   "use strict";
-  if (window.parent === window) return;
+  const renderer = window.parent === window && window.__tnRenderer === true;
+  if (window.parent === window && !renderer) return;
   const parent = window.parent;
   let started = false;
   const send = (type, body = {}) => parent.postMessage({tn: 1, type, ...body}, "*");
@@ -438,6 +441,9 @@
   // (`animation-timeline: view()` / `scroll()`) azt az állapotot veszik fel, amelyben az elem a képernyő közepén állna
   // (a belépő animáció kész, a kilépő még nem indult el) – görgetés nélkül a kezdőállapotukban (pl. átlátszón)
   // maradnának. Az animáció ettől leválik a görgetésről: a kép után az élő ablak megszűnik (kép mód) vagy újratöltődik.
+  // A már nyugalmi állapotba tett (időtengelyre átírt, megállított) görgetéses animációk: az ismételt hívás nem nyúl
+  // hozzájuk (különben időalapúnak látszanának, és a végükre ugranának).
+  const rested = new WeakSet();
   function rest() {
     const edge = (range, fallback) => {
       if (!range || typeof range !== "object") return fallback;
@@ -451,6 +457,7 @@
       }
     };
     for (const animation of document.getAnimations?.() ?? []) {
+      if (rested.has(animation)) continue;
       try {
         const timing = animation.effect?.getComputedTiming?.();
         if (!animation.timeline || animation.timeline instanceof DocumentTimeline) {
@@ -463,6 +470,7 @@
         animation.timeline = document.timeline;
         animation.pause();
         animation.currentTime = progress * 1000;
+        rested.add(animation);
       } catch { /* nem támogatott böngésző vagy animációfajta: marad, ahogy van */ }
     }
   }
@@ -685,7 +693,7 @@
   }
 
   window.addEventListener("message", event => {
-    if (event.source !== parent) return;
+    if (renderer || event.source !== parent) return;
     const message = event.data;
     if (!message || message.tn !== 1 || typeof message.type !== "string") return;
     if (message.type === "hello") { start(); return; }
@@ -773,4 +781,105 @@
       Promise.all([loaded, document.fonts?.ready]).then(settled, settled);
     }
   });
+
+  // --- Szerveres renderelő (ServerRaster.swift): a kép a valódi böngésző rajzáról készül, ugyanabból az állapotból, mint
+  // a kliens `capture`-je – nyugalmi állapot, betöltött képek és betűk; a horgonyok és a köthető elemek arányokban.
+  if (renderer) {
+    const round = value => Math.round(value * 1e5) / 1e5;
+    const frames = () => new Promise(resolve => { let fired = false; const once = () => { if (!fired) { fired = true; resolve(); } };
+      nativeFrame(() => nativeFrame(once)); nativeTimeout(once, 500); });
+    // A képek (legfeljebb `limit` ms) és a betűk megvárása; `all`: a nézetablakon kívüliek is.
+    const pictures = (all, limit) => {
+      const images = [...document.images].filter(image => { const box = image.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && (all || (box.bottom > -64 && box.top < window.innerHeight + 64)) && (image.currentSrc || image.src); }).slice(0, 400);
+      const loaded = Promise.all(images.map(image => image.complete ? (image.naturalWidth ? image.decode?.().catch(() => {}) : null)
+        : new Promise(resolve => { image.addEventListener("load", resolve, {once: true}); image.addEventListener("error", resolve, {once: true}); })));
+      return Promise.race([new Promise(resolve => nativeTimeout(resolve, limit)), Promise.all([loaded, document.fonts?.ready])]);
+    };
+    const settleTimed = () => {
+      for (const animation of document.getAnimations?.() ?? []) {
+        if (rested.has(animation) || (animation.timeline && !(animation.timeline instanceof DocumentTimeline))) continue;
+        try { const timing = animation.effect?.getComputedTiming?.(); if (timing && Number.isFinite(timing.endTime) && animation.playState !== "finished") animation.finish(); } catch {}
+      }
+    };
+    const box = element => { const rect = element.getBoundingClientRect(); return [rect.left + window.scrollX, rect.top + window.scrollY, rect.width, rect.height]; };
+    let heights = null;
+    const sizeOf = () => {
+      const page = document.scrollingElement ?? document.documentElement;
+      return {width: page.scrollWidth > window.innerWidth + 4 ? Math.min(16000, page.scrollWidth) : window.innerWidth,
+        height: Math.min(40000, Math.max(window.innerHeight, page.scrollHeight))};
+    };
+    window.__tnRender = {
+      // Pillanatkép: a megadott görgetés, a látható képek, a véges animációk vége. Teljes kép: a tetejétől, minden kép
+      // betöltve, a görgetéshez kötött animációk nyugalmi állapotban; az elemek magassága feljegyezve (`pin`).
+      async prepare({anchors = [], scroll = [0, 0], full = false} = {}) {
+        anchors = Array.isArray(anchors) ? anchors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64) : [];
+        if (full) {
+          window.scrollTo({left: 0, top: 0, behavior: "instant"});
+          for (const image of document.images) if (image.loading === "lazy") image.loading = "eager";
+          await pictures(true, 6000);
+          for (let round = 0; round < 3; round++) { try { rest(); } catch {} await frames(); }
+          heights = new Map();
+          let count = 0;
+          for (const element of document.documentElement.getElementsByTagName("*")) {
+            if (++count > 20000) break;
+            heights.set(element, element.getBoundingClientRect().height);
+          }
+          heights.set(document.documentElement, document.documentElement.getBoundingClientRect().height);
+          const size = sizeOf();
+          return {width: size.width, height: size.height, view: window.innerWidth};
+        }
+        window.scrollTo({left: Number(scroll[0]) || 0, top: Number(scroll[1]) || 0, behavior: "instant"});
+        await pictures(false, 4000);
+        // A megjelenéskor induló áttűnések (pl. láthatósági figyelővel beúsztatott szöveg) a következő képkockákban
+        // indulnak: a nyugalmi lépés háromszor.
+        // A görgetéshez kötött animációk (pl. `animation-timeline: view()` beúszás) is nyugalmi, kész állapotba kerülnek:
+        // menet közbeni állapotban a doboz alján félig halvány, elcsúszott elemek látszanának (és a kép nem egyezne a
+        // Safari élő oldalával, ahol ezek készen állnak – a nagyítás közbeni képcsere így látszott csúnyának; 2026-12-09).
+        for (let round = 0; round < 3; round++) { try { rest(); } catch {} settleTimed(); await frames(); }
+        const width = window.innerWidth, height = window.innerHeight, out = {};
+        for (const selector of anchors) {
+          const element = find(selector);
+          if (element) { const [x, y, w, h] = rectOf(element); out[selector] = [x / width, y / height, w / width, h / height].map(round); }
+        }
+        return {anchors: out};
+      },
+      // A teljes oldal egy (magas) nézetablakban: ami a nézetablak magasságától függ (`vh`, `100%`-os html / body), az a
+      // doboznyi nézetben mért magasságára áll vissza, a képernyőhöz rögzített elemek az oldalhoz rögzülnek – mint a
+      // kliens másolatán (a kiszámolt stílus képpontban). Eredmény: a végső méret és a köthető elemek helye arányokban.
+      async pin(anchors = []) {
+        for (const [element, before] of heights ?? []) {
+          if (!element.isConnected) continue;
+          const now = element.getBoundingClientRect().height;
+          if (Math.abs(now - before) > 1) for (const name of ["height", "min-height", "max-height"]) element.style.setProperty(name, before + "px", "important");
+        }
+        for (const element of document.documentElement.getElementsByTagName("*")) {
+          const style = getComputedStyle(element);
+          if (style.position !== "fixed") continue;
+          const text = unpinned(style);
+          for (const rule of text.split(";")) { const [name, value] = rule.split(":"); if (name && value) element.style.setProperty(name, value, "important"); }
+        }
+        window.scrollTo({left: 0, top: 0, behavior: "instant"});
+        // A magas nézetablakban minden elem látszik: a láthatóságra induló áttűnések most indulnak, a végükre ugranak.
+        for (let round = 0; round < 3; round++) { try { rest(); } catch {} await frames(); }
+        const size = sizeOf(), targets = {};
+        let count = 0;
+        for (const element of document.querySelectorAll(choosable)) {
+          if (count >= 400) break;
+          const [x, y, w, h] = box(element);
+          if (w < 8 || h < 8 || y > size.height) continue;
+          const selector = selectorOf(element);
+          if (!selector || selector in targets) continue;
+          targets[selector] = [x, y, w, h];
+          count++;
+        }
+        for (const selector of Array.isArray(anchors) ? anchors.slice(0, 64) : []) {
+          const element = typeof selector === "string" ? find(selector) : null;
+          if (element && !(selector in targets)) targets[selector] = box(element);
+        }
+        for (const selector in targets) { const [x, y, w, h] = targets[selector]; targets[selector] = [x / size.width, y / size.height, w / size.width, h / size.height].map(round); }
+        return {width: size.width, height: size.height, view: window.innerWidth, targets};
+      }
+    };
+  }
 })();

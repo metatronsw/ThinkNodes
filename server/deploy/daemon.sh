@@ -124,6 +124,14 @@ printf '== Environment (install.sh) ==\n'
 chown -R thinknodes:thinknodes "$install_dir"
 
 binary="$install_dir/server/thinknodes"
+# A .web képek szerveres raszterezése (Sources/ThinkCore/ServerRaster.swift): a fej nélküli Chrome helye (install.sh
+# telepíti: chromium-headless). Csak akkor fut, ha az Admin bekapcsolja és projektenként engedélyezi; hiányában a képek a
+# böngészőben készülnek. A Chrome a szolgáltatás felhasználójaként fut (saját homokozóval); ha az nem indul, az Admin
+# panel kiírja az okát (szükség esetén: THINKNODES_CHROMIUM_NO_SANDBOX=1 a $env_file fájlban).
+chromium_line="# No headless Chrome found: server-side .web rasterizing is unavailable (install.sh installs chromium-headless)."
+for candidate in /usr/lib64/chromium-browser/headless_shell /usr/bin/chromium-headless-shell /usr/bin/chromium-browser /usr/bin/chromium; do
+    if [[ -x "$candidate" ]]; then chromium_line="Environment=THINKNODES_CHROMIUM=$candidate"; break; fi
+done
 printf '== Service file ==\n'
 cat > "$unit" <<EOF
 [Unit]
@@ -137,6 +145,8 @@ User=thinknodes
 Group=thinknodes
 WorkingDirectory=$install_dir/server
 Environment=HOME=$data_dir
+# Headless Chrome for server-side .web rasterizing (switched on in the Admin panel, per project).
+$chromium_line
 # Settings and secrets, e.g. the Google sign-in (deploy/GOOGLE.md). Kept when daemon.sh runs again.
 EnvironmentFile=-$env_file
 ExecStart=$install_dir/server/run.sh --binary:$binary --project:$data_dir/Projects --tls-dir:$data_dir/tls

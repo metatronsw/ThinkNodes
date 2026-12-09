@@ -19,6 +19,8 @@ Checks the development and runtime environment of ThinkNodes and installs what i
     Only the newest two usable toolchains (and the last one a build succeeded with) are kept.
     macOS: Xcode Command Line Tools + swiftly, the fixed SWIFT_MACOS. Fedora's own swift-lang may
     stay installed, it is not used.
+  - optional: headless Chrome and fonts for server-side .web rasterizing (Fedora: chromium-headless,
+    Noto / Liberation / DejaVu); a failure only warns, the images are then made in the browser
   - Node.js 22+ (editor tests) and Python 3 (tools/)
   - the Swift packages of the server (Vapor and its dependencies), resolved into server/.build
 Anything else already present is left alone. Running it again is safe (deploy/daemon.sh does it on
@@ -352,6 +354,29 @@ elif [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null; then
     brew install librsvg webp
 else
     printf '  missing  rsvg-convert / cwebp (Fedora: librsvg2-tools libwebp-tools; MacPorts: librsvg webp)\n'
+fi
+
+printf '== Server rasterizer (headless Chrome, optional) ==\n'
+# A .web képek szerveres raszterezése (Sources/ThinkCore/ServerRaster.swift, docs/szerver-raszter-plan.md): csak akkor
+# fut, ha az Admin bekapcsolja és projektenként engedélyezi. Nélküle a képek a böngészőben készülnek, ezért hiba esetén
+# csak figyelmeztetünk. A betűk a rendszerbetűs oldalakhoz kellenek (a .web saját webbetűi nélkülük is pontosak).
+if [[ -f /etc/fedora-release ]]; then
+    raster=(chromium-headless google-noto-sans-fonts google-noto-serif-fonts google-noto-color-emoji-fonts
+            liberation-sans-fonts liberation-serif-fonts liberation-mono-fonts dejavu-sans-fonts)
+    raster_missing=()
+    for package in "${raster[@]}"; do
+        rpm -q --whatprovides "$package" >/dev/null 2>&1 && [[ "$force" == false ]] || raster_missing+=("$package")
+    done
+    if ((${#raster_missing[@]} == 0)); then
+        ok "chromium-headless and fonts"
+    else
+        doing "${raster_missing[*]}"
+        "${sudo_cmd[@]}" dnf install -y "${raster_missing[@]}" || warn "headless Chrome or fonts could not be installed: .web images are made in the browser"
+    fi
+elif [[ -x "$HOME/X-Code/RunTime/Chromium/chrome-headless-shell-mac-arm64/chrome-headless-shell" || -x "$HOME/X-Code/RunTime/Chromium/chrome-headless-shell-mac-x64/chrome-headless-shell" || -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+    ok "headless Chrome (local)"
+else
+    printf '  missing  headless Chrome (optional; macOS: Chrome for Testing chrome-headless-shell under ~/X-Code/RunTime/Chromium, or THINKNODES_CHROMIUM)\n'
 fi
 
 printf '== Node.js and Python ==\n'

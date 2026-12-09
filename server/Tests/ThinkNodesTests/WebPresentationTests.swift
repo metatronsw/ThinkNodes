@@ -842,3 +842,67 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
     again.migrate()
     #expect(again.status(of: fresh, path: "demo/new.web").state == .pending)
 }
+
+/// Valódi (dekódolható) PNG zajjal, tömörítés nélküli deflate-blokkokkal: a mérete a képpontokkal arányos (RGB).
+private func noisePNG(_ width: Int, _ height: Int) -> Data {
+    func be(_ value: UInt32) -> [UInt8] { [UInt8(value >> 24 & 0xff), UInt8(value >> 16 & 0xff), UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }
+    var table = [UInt32](repeating: 0, count: 256)
+    for n in 0..<256 { var c = UInt32(n); for _ in 0..<8 { c = c & 1 != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }; table[n] = c }
+    func crc(_ bytes: [UInt8]) -> UInt32 { ~bytes.reduce(UInt32(0xFFFFFFFF)) { table[Int(($0 ^ UInt32($1)) & 0xff)] ^ ($0 >> 8) } }
+    func chunk(_ type: String, _ body: [UInt8]) -> [UInt8] { let typed = Array(type.utf8) + body; return be(UInt32(body.count)) + typed + be(crc(typed)) }
+    var random: UInt32 = 12345
+    var raw: [UInt8] = []
+    raw.reserveCapacity((width * 3 + 1) * height)
+    for _ in 0..<height {
+        raw.append(0)
+        for _ in 0..<(width * 3) { random = random &* 1103515245 &+ 12345; raw.append(UInt8(random >> 16 & 0xff)) }
+    }
+    var a: UInt32 = 1, b: UInt32 = 0
+    for byte in raw { a = (a + UInt32(byte)) % 65521; b = (b + a) % 65521 }
+    var deflate: [UInt8] = [0x78, 0x01]
+    var offset = 0
+    while offset < raw.count {
+        let count = min(65535, raw.count - offset), last: UInt8 = offset + count == raw.count ? 1 : 0
+        deflate += [last, UInt8(count & 0xff), UInt8(count >> 8), UInt8(~count & 0xff), UInt8(~count >> 8 & 0xff)]
+        deflate += raw[offset..<(offset + count)]
+        offset += count
+    }
+    deflate += be((b << 16) | a)
+    let header = be(UInt32(width)) + be(UInt32(height)) + [8, 2, 0, 0, 0]
+    return Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] + chunk("IHDR", header) + chunk("IDAT", deflate) + chunk("IEND", []))
+}
+
+/// A háttérben készülő bélyegkép a nagy (1,5 MB fölötti, pl. Safari PNG-) .web-képnek is elkészíti a kicsinyített
+/// másolatát, és azt ágyazza a rajzba – nem marad a helyén szerveres cím, amelyet a raszterező nem tölt be (2026-12-09).
+@Test(.enabled(if: PreviewRaster.available)) func thumbnailEmbedsLargeWebSnapshot() async throws {
+    let directory = FileManager.default
+    let root = directory.temporaryDirectory.appendingPathComponent("thinknodes-web-thumb-\(UUID())")
+    defer { try? directory.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    try store.setUser(name: "owner", role: .admin, passwordHash: try Bcrypt.hash("owner-password", cost: 4))
+    let owner = try #require(try store.user(named: "owner"))
+    let project = try WorksheetPath(["demo"])
+    var board = try store.open(project, user: owner)
+    let site = root.appendingPathComponent("demo/oldal.web")
+    try directory.createDirectory(at: site, withIntermediateDirectories: true)
+    try Data("<!doctype html><p>Oldal</p>".utf8).write(to: site.appendingPathComponent("index.html"))
+    var web = Idea(id: "web", text: "Oldal", position: Point(x: 0, y: 0), width: 800, height: 600, link: NodeLink(kind: .web, target: "oldal.web"))
+    web.webView = "live"
+    board.nodes = [web]
+    board = try store.update(project, worksheet: board, user: owner)
+    let image = noisePNG(900, 620)
+    #expect(image.count > WorksheetStore.webEmbedLimit)
+    board.nodes[0].webSnapshot = try store.storeWebSnapshot(project, node: "web", image: image, anchors: [:], user: owner, unlocks: [])
+    board = try store.update(project, worksheet: board, user: owner)
+    var made = false
+    for _ in 0..<200 {
+        if case .ready = try store.thumbnailState(project, user: owner) { made = true; break }
+        try await Task.sleep(nanoseconds: 100_000_000)
+    }
+    #expect(made)
+    let folder = root.appendingPathComponent("demo")
+    let drawing = try #require(try directory.contentsOfDirectory(atPath: folder.path).first { $0.hasSuffix(".preview.svg") })
+    let svg = try String(contentsOf: folder.appendingPathComponent(drawing), encoding: .utf8)
+    #expect(!svg.contains("/api/web-snapshot/"), "a kép helyén nem maradhat szerveres cím")
+    #expect(svg.contains("node-site-preview\" href=\"data:image/webp;base64,"))
+}

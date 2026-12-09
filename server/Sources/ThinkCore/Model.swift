@@ -73,6 +73,13 @@ package struct SiteSettings: Codable, Sendable {
     package var googleAccess: GoogleAccess?
     var accessRequests: [AccessRequest]?
     var rejectedGoogle: [String]?
+    /// .web képek szerveres raszterezése (HeadlessChrome, ServerRaster.swift): az Admin kapcsolója; hiányzik = ki.
+    /// Bekapcsolva is csak az Admin által engedélyezett projektekben fut (`DocumentPolicy.serverRaster`).
+    package var serverRaster: Bool?
+    /// A szerveres raszterezés korlátai (Admin panel): összesen ennyi Chrome-folyamat, projektenként ennyi várakozó kép;
+    /// hiányzik = alapérték (ServerRaster.processLimit / queueLimit).
+    package var rasterProcesses: Int?
+    package var rasterQueue: Int?
 
     // A memberwise inicializáló pontos mása (modulhatár).
     package init(requireLogin: Bool = false, preferences: [String: UserPreferences]? = nil, users: [User]? = nil,
@@ -265,6 +272,9 @@ package struct DocumentPolicy: Codable, Sendable, Equatable {
     /// A mappa (projekt) megjelenített neve – ékezettel, nagybetűvel, szóközzel; a fizikai (könyvtár)neve ASCII
     /// (WorksheetPath.slug). Hiányában a fizikai név látszik (régi vagy kézzel bemásolt mappa).
     package var title: String?
+    /// Csak a projekt beállításában: a projekt .web képei a szerveren készülnek (HeadlessChrome, docs/szerver-raszter-plan.md).
+    /// Csak az Admin állítja; a szerverszintű kapcsoló (`SiteSettings.serverRaster`) nélkül hatástalan.
+    package var serverRaster: Bool?
 }
 
 /// Tallózó: egy munkalap mappájának tartalma (csak a projekten belül).
@@ -903,6 +913,9 @@ package final class WorksheetStore: @unchecked Sendable {
             next.accessRequests = existing.accessRequests
             next.rejectedGoogle = existing.rejectedGoogle
             next.googleAccess = settings.googleAccess ?? existing.googleAccess
+            next.serverRaster = existing.serverRaster
+            next.rasterProcesses = existing.rasterProcesses
+            next.rasterQueue = existing.rasterQueue
             try saveSiteSettings(next)
         }
     }
@@ -1394,7 +1407,9 @@ package final class WorksheetStore: @unchecked Sendable {
     /// helyett a listájukat adja (a hívó a zár nélkül elkészíti őket, majd újra kéri).
     private func previewStep(_ path: WorksheetPath, access: (user: User?, unlocks: Set<String>)?, mode: String?,
                              generate: Bool, content: Bool = true) throws -> (preview: String?, pending: [LinkThumb], webPending: [WebImage]) {
-        try lock.withLock {
+        var missing: (project: String, ids: [String])?
+        defer { if let missing, !missing.ids.isEmpty { missingWebPictures?(path, missing.project, missing.ids) } }
+        return try lock.withLock {
             let settings = try readSettings()
             if let access, settings.requireLogin && access.user == nil { throw Abort(.unauthorized) }
             let url = try worksheetURL(path)
@@ -1412,6 +1427,7 @@ package final class WorksheetStore: @unchecked Sendable {
             // .web dobozok képe (pillanatkép vagy a .web mappa saját képe): a kép a lap nélkül is változhat, ezért a
             // beágyazott fájl ideje is a frissesség része.
             let webImages = webImagesLocked(sheet, url: url, path: path)
+            missing = (path.parts[0], sheet.nodes.filter { $0.type == "preview" && $0.link?.kind == .web && $0.webSnapshot == nil && $0.webPlain == nil && $0.webManual == nil }.map(\.id))
             if let modified = date(url), let cached = date(cache), cached > modified && cached > Themes.renderEpoch,
                links.allSatisfy({ date($0.sheetFile).map { $0 < cached } ?? true }),
                wanted.allSatisfy({ date($0.thumb).map { $0 < cached } ?? false }),
@@ -1485,6 +1501,10 @@ package final class WorksheetStore: @unchecked Sendable {
         var made = false
         if links, let first = try? previewStep(link.target, access: nil, mode: mode, generate: true, content: false), first.preview == nil {
             for inner in first.pending.prefix(Self.thumbnailBatch) where inner.thumb != link.thumb { makeThumbnail(inner, mode: mode) }
+            // A .web-képek kicsinyített másolata is (mint a `preview`-ban): nélküle a nagy (1,5 MB fölötti, pl. Safari
+            // PNG-) pillanatkép helyén a rajzban szerveres cím maradt, amelyet a bélyegkép-rajzoló nem tölt be – a doboz
+            // üres volt a bélyegképen, és a kép frissnek számított, így többé nem is készült újra (2026-12-09).
+            for image in first.webPending.prefix(Self.thumbnailBatch) { makeWebEmbed(image) }
         }
         if (try? previewStep(link.target, access: nil, mode: mode, generate: false, content: false))?.preview != nil,
            let source = lock.withLock({ (try? worksheetURL(link.target)).map { previewCache($0, path: link.target, mode: mode, ext: "svg") } }),
@@ -1586,7 +1606,8 @@ package final class WorksheetStore: @unchecked Sendable {
         guard let made = date(target) else { return PreviewRaster.thumbnail(source: source, to: target) ? target : nil }
         if let from = date(source), let changed = date(sheet), made > from, made > changed, made > Themes.renderEpoch { return target }
         // Szerkesztés közben a szünetre időzített készítés hozza az újat; addig a meglévő megy.
-        if pendingThumbs.withLock({ $0[path.url] != nil }) || occupied(path) { return target }
+        if pendingThumbs.withLock({ $0[path.url] != nil }) { return target }
+        if occupied(path) { scheduleThumbnail(path); return target }
         PreviewRaster.refresh(source: source, to: target)
         return target
     }
@@ -1612,7 +1633,12 @@ package final class WorksheetStore: @unchecked Sendable {
         if let made = date(target) {
             let fresh = date(preview).map { made > $0 } ?? false && date(sheetFile).map { made > $0 } ?? false && made > Themes.renderEpoch
             // Elavult kép: a háttérben újra készül – kivéve, ha valaki bent van a lapon (akkor a régi marad a kilépésig).
-            if !fresh && !pendingThumbs.withLock({ $0[path.url] != nil }) && !occupied(path) { queueThumbnail(path, sheetFile: sheetFile, target: target, mode: mode) }
+            if !fresh && !pendingThumbs.withLock({ $0[path.url] != nil }) {
+                // Ha valaki bent van (pl. a lapról épp kilépő szerkesztő oldaltérképe kéri a kilépés feldolgozása előtt), a
+                // kép a szoba kiürülésekor készül el (`flushThumbnail`) – várakozás nélkül mentés nélküli látogatás után sosem
+                // készült újra, a kártya a régi képet mutatta az újratöltésig (2026-12-09).
+                if occupied(path) { scheduleThumbnail(path) } else { queueThumbnail(path, sheetFile: sheetFile, target: target, mode: mode) }
+            }
             return .ready(target)
         }
         if thumbFailed(target) { return .unavailable }
@@ -1743,6 +1769,23 @@ package final class WorksheetStore: @unchecked Sendable {
     package var thumbnailMade: (@Sendable (WorksheetPath) -> Void)? {
         get { thumbnailMadeHandler.withLock { $0 } }
         set { thumbnailMadeHandler.withLock { $0 = newValue } }
+    }
+
+    /// A lap rajzában kép nélküli .web dobozok (nincs pillanatkép, passzív kép és kézi kép): a szerveres renderelő
+    /// (Server.swift) ilyenkor magától elkészíti a képet, ha a projektben engedélyezett (docs/szerver-raszter-plan.md, 5. döntés).
+    private let missingWebPicturesHandler = Locked<(@Sendable (WorksheetPath, String, [String]) -> Void)?>(nil)
+    package var missingWebPictures: (@Sendable (WorksheetPath, String, [String]) -> Void)? {
+        get { missingWebPicturesHandler.withLock { $0 } }
+        set { missingWebPicturesHandler.withLock { $0 = newValue } }
+    }
+    /// A projekt tulajdonosa (a hívó a nevéből keresi ki a fiókot): az automatikus szerveres kép az ő jogával készül.
+    package func projectOwner(_ project: String) -> String? {
+        lock.withLock {
+            guard !project.isEmpty, !project.hasPrefix("."), !project.contains("/"),
+                  let url = try? settingsURL(root.appendingPathComponent(project, isDirectory: true)),
+                  files.fileExists(atPath: url.path) else { return nil }
+            return (try? readPolicy(url))?.owner
+        }
     }
 
     /// A lap szobája kiürült (Collaboration: az utolsó résztvevő is elhagyta a lapot): a várakozó bélyegkép most, a szünet
@@ -1941,7 +1984,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
     /// A passzív kép további szeletei: `<alap>-<n>.webp|png` (n = 1…); az első szelet maga az alapkép.
     /// A további szeletek a képek mappájának rejtett `.slices` almappájában vannak (az oldaltérképen nem látszanak).
-    static let webTileSide = 4096, webTileLimit = 64, webSliceFolder = ".slices"
+    package static let webTileSide = 4096, webTileLimit = 64, webSliceFolder = ".slices"
     private func webSnapshotPart(_ base: URL, _ part: Int) -> URL {
         part == 0 ? base : base.deletingLastPathComponent().appendingPathComponent(Self.webSliceFolder, isDirectory: true)
             .appendingPathComponent(base.lastPathComponent + "-" + String(part))
@@ -1998,7 +2041,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// szeletek magasságát (`tiles`, az első a fő képé); a további szeletek (`part` 1…) utána jönnek. Egy szelet
     /// legfeljebb 4096 × 4096 képpont.
     package func storeWebSnapshot(_ path: WorksheetPath, node: String, image: Data, anchors: [String: [Double]], user: User?, unlocks: Set<String>, kind: WebPicture = .shot,
-                                  part: Int = 0, tiles: [Int] = [], columns: [Int] = [], span: Double = 1) throws -> String {
+                                  part: Int = 0, tiles: [Int] = [], columns: [Int] = [], span: Double = 1, server: Bool = false) throws -> String {
         try lock.withLock {
             guard part == 0 || (kind == .plain && (1..<Self.webTileLimit).contains(part)) else { throw Abort(.badRequest) }
             let whole = try webSnapshotLocation(path, node: node, user: user, unlocks: unlocks, writing: true, kind: kind)
@@ -2041,7 +2084,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 try JSONEncoder().encode(WebScreenshot.Companion(width: grid ? cols.reduce(0, +) : pixels.width, height: grid ? rows.reduce(0, +) : pixels.height,
                                                                  anchors: WebScreenshot.Companion.cleaned(anchors, limit: kind.anchorLimit),
                                                                  tiles: grid && rows.count > 1 ? rows : nil, columns: grid && cols.count > 1 ? cols : nil,
-                                                                 span: kind == .plain && span.isFinite && span > 1.001 && span <= 64 ? span : nil))
+                                                                 span: kind == .plain && span.isFinite && span > 1.001 && span <= 64 ? span : nil, server: server ? true : nil))
                     .write(to: snapshotSide(base, "json"), options: .atomic)
             }
             return kind.mark + String(Int(Date().timeIntervalSince1970 * 1000))
@@ -2601,6 +2644,12 @@ package final class WorksheetStore: @unchecked Sendable {
                 // A főoldali rögzítés mindenkinek látszik: csak a projekt létrehozója és az admin rögzíthet (döntés: 2026-12-06).
                 guard rights.invitable else { throw Abort(.forbidden, reason: "A projektet csak a létrehozója és az admin rögzítheti a főoldalon.") }
                 next.rules[ctx.project]?.pinned = ctx.rules[ctx.project]?.pinned == true ? nil : true
+            case "raster":
+                // Szerveres .web-raszterezés a projektben: a szerveren JavaScript fut, ezért csak az Admin engedélyezheti
+                // (döntés: 2026-12-09).
+                guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
+                guard user.role == .admin else { throw Abort(.forbidden, reason: "A szerveres raszterezést csak az Admin engedélyezheti.") }
+                next.rules[ctx.project]?.serverRaster = ctx.rules[ctx.project]?.serverRaster == true ? nil : true
             case "freeze" where operation.scope == "project" && path.parts.count == 1:
                 // A projekt zárolása: az egész projekt (minden mappa, minden lap).
                 next.rules[ctx.project]?.frozen = ctx.rules[ctx.project]?.frozen == true ? nil : true
@@ -4391,6 +4440,54 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     private var settingsFile: URL { root.appendingPathComponent(".settings.json") }
+
+    /// A szerveres raszterezés szerverszintű kapcsolója (Admin panel).
+    /// Indításkor: a tárolt korlátok érvényesítése a renderelőn.
+    package func applyRasterLimits() {
+        lock.withLock {
+            let settings = try? readSettings()
+            ServerRaster.shared.setLimits(processes: settings?.rasterProcesses, queue: settings?.rasterQueue)
+        }
+    }
+    package func setServerRaster(_ on: Bool, processes: Int? = nil, queue: Int? = nil) throws {
+        try lock.withLock {
+            try rejectLink(settingsFile)
+            var next = try readSettings()
+            next.serverRaster = on ? true : nil
+            // A korlátok: az alapérték nem tárolódik; érvénytelen érték a határok közé kerül.
+            if let processes { let value = min(ServerRaster.processCeiling, max(1, processes)); next.rasterProcesses = value == ServerRaster.processLimit ? nil : value }
+            if let queue { let value = min(ServerRaster.queueCeiling, max(1, queue)); next.rasterQueue = value == ServerRaster.queueLimit ? nil : value }
+            ServerRaster.shared.setLimits(processes: next.rasterProcesses, queue: next.rasterQueue)
+            try saveSiteSettings(next)
+        }
+    }
+
+    /// A szerveres raszterezés állapota egy projektben: `site` – a szerverszintű kapcsoló, `project` – az Admin engedélye.
+    package func serverRaster(project: String) -> (site: Bool, project: Bool) {
+        lock.withLock {
+            let site = (try? readSettings().serverRaster) == true
+            guard !project.isEmpty, !project.hasPrefix("."), !project.contains("/"), !project.contains("\\"),
+                  let url = try? settingsURL(root.appendingPathComponent(project, isDirectory: true)),
+                  files.fileExists(atPath: url.path), let rule = try? readPolicy(url) else { return (site, false) }
+            return (site, rule.serverRaster == true)
+        }
+    }
+
+    /// Az Admin panel listája: minden projekt (fizikai név, megjelenített név) és az engedélye.
+    package func rasterProjects() -> [(name: String, title: String, allowed: Bool)] {
+        lock.withLock {
+            let names = ((try? files.contentsOfDirectory(atPath: root.path)) ?? []).filter { name in
+                guard !name.hasPrefix("."), !name.hasPrefix("_") else { return false }
+                var folder: ObjCBool = false
+                return files.fileExists(atPath: root.appendingPathComponent(name).path, isDirectory: &folder) && folder.boolValue
+            }
+            return names.map { name in
+                let url = root.appendingPathComponent(name).appendingPathComponent(".settings.json")
+                let rule = files.fileExists(atPath: url.path) ? try? readPolicy(url) : nil
+                return (name, rule?.title ?? name, rule?.serverRaster == true)
+            }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        }
+    }
 
     func readSettings() throws -> SiteSettings {
         try rejectLink(settingsFile)

@@ -61,7 +61,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=261"></script>
+                <script type="module" src="/editor.js?v=282"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\" data-build=\"\(BuildStamp.current)\">" } ?? ""
     return response("""
@@ -78,7 +78,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
           <script src="/site-mode.js?v=2"></script>
-          <link rel="stylesheet" href="/app.css?v=203">
+          <link rel="stylesheet" href="/app.css?v=208">
           \(assets)
         </head>
         <body>\(body)\(footer ? "<footer class=\"site-footer\">ThinkNodes \(thinkNodesVersion)</footer>" : "")</body>

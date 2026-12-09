@@ -5,6 +5,27 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Szerveres .web-raszterezés (HeadlessChrome, 2026-12-09)
++ Szemmel nincs megnézve: a szerveres kép hűsége a dobozban az élő oldalhoz képest (Safari / Chrome); a próbák (`Tests/Perf/chrome-server-raster.mjs`, `safari-server-raster.py`) csak a működést ellenőrzik.
++ A Fedora szerveren nincs kipróbálva: `install.sh` (chromium-headless, betűk), a Chrome homokozója a systemd-szolgáltatásban (NoNewPrivileges); ha nem indul, az Admin panel „Utolsó hibák” sora mutatja az okot (tartalék: `THINKNODES_CHROMIUM_NO_SANDBOX=1`).
+- A renderelő hálózati korlátja (csak a saját szerver) helyben, curl-lel nem volt ellenőrizve külső címre mutató oldallal.
+
+### Élő .web doboz: kicsinyítés, bélyegkép, vonal, mozgatás (2026-12-09)
++ Safariban szemmel: Passive dobozon a zoom közbeni kép (látható rész, JPEG) és a szeletek váltása nem látszik-e ugrásnak; nagy ráközelítésnél a kép a mozdulat végéig életlenebb.
++ Safariban szemmel: élő G9 doboz zoom közben – a szerveres pillanatkép árnyékai rendben vannak-e (a régi, böngészős képet a szerkesztő a lap megnyitása után néhány mp-en belül cseréli; kikapcsolt szerveres raszterezésnél a böngészős kép marad, csúnyább árnyékokkal).
++ Szemmel, minden megjelenési témában (világos, sötét, terminál): az üzenetsáv sárga / piros színe és olvashatósága; géppel csak a sötét téma lett ellenőrizve.
++ Szemmel: kijelölt passzív .web dobozon görgetve előjön-e még a vászon kicsinyítése (a két valószínű ok javítva – ferde görgő, nem a kép a cél –, de a felhasználónál látott eset közvetlenül nem lett reprodukálva), és a passzív zoom lassú-e még valahol (melyik lap, hány doboz).
+- Az üzenetek besorolása: piros csak megszakadt kapcsolatnál és szerverhibára utaló szövegnél (minta alapján), minden más hiba sárga – a 70+ üzenet egyenkénti átnézése nem történt meg.
+- A Safari működési próba (scratch `func.py`) közvetlenül a szerver újraindítása után egyszer elakadt az első lépésnél (az élő ablak 30 mp alatt nem lett kész), újrafuttatva 20/20 – ha ismétlődik, vizsgálandó.
+- A `chrome-dragdelay.mjs` alap mérőlapja (`p300`) nincs meg a helyi adatok között; a mérés a `test/webteszt/webteszt` lapon futott.
++ Safariban szemmel: kicsinyítés / nagyítás közben az élő doboz képre vált – nem villan-e (eltérő görgetés, aloldal, animált oldal), és a mozdulat után azonnal visszajön-e az élő oldal (WebTeszt lap, G9 doboz).
+- Böngészőben nincs kipróbálva: a vonal vége nagy oldalelemen a mutató alatt marad-e (élő és kép mód, Safari), és mozgatáskor a kijelölés kerete együtt mozog-e (Safari, Chrome, más felhasználó mozgatásakor is).
+- A görgetett / aloldalon álló élő ablakról Safariban tétlen pillanatban helyi kép készül (kicsinyítéshez); nagy oldalon ez a főszálon ~0,5–1 mp – mérendő, nem akaszt-e (`refreshLocalView`).
+* Kicsinyítés közben az élő doboz helyén a pillanatkép „egyszerűsített” (a szerkesztő rajzolja újra az oldalt: elmosás, szűrők, egyes betűk elvesznek). Az élő oldal a lassító hatások ideiglenes kikapcsolásával nem lett gyorsabb (PERF.md, 2026-12-09); ha a kép hűsége zavar, a kép készítését (web-snapshot.js) kellene javítani – döntés kell.
+- Böngészőben nincs ellenőrizve: az oldaltérkép rövidebb (fél mp-es) első frissítése nem okoz-e sok újralekérést mások szerkesztése közben (`Tests/Perf/chrome-sitemap-throttle.mjs`, 75 mp).
+* Kicsinyítéskor az interaktív (éppen használt) élő ablak továbbra is élőben látszik (lassú marad saját rétegű oldalon): képre váltson-e ilyenkor is?
+- Az `utmutato.html` nem naprakész a sablonhoz képest (`site-mode.js` sora; `tools/generate-guide.py --check` hibát ad, `guide.mjs`), nem ettől a munkától.
+
 ### Oldaltérkép és Admin javításai (2026-12-08)
 - Böngészőben nincs kipróbálva (csak egységteszt és a HTML ellenőrzése): a Files blokkok, a Szerkesztők gomb igazítása, a lábléc az ablak alján (minden lapon), a „⋯” felugró rétegezése, az Admin Felhasználók táblázata széles és keskeny panelen, a bélyegképek megtartása élő frissítéskor.
 - Böngészőben nincs kipróbálva a helyben igazító frissítés (page-updates.js `morph`) a csevegésben, a Log és a Szerkesztők szekcióban: új üzenet / ticket csak a saját kártyáját hozza-e, a félig megírt üzenet és a csevegés görgetése megmarad-e, küldés után kiürül-e a mező, a Chat oldal „Logba” kijelölősávja megmarad-e; a Log oldalon a sorok nem villannak-e élő frissítéskor (széles és keskeny nézetben).

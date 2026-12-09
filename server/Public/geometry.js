@@ -223,6 +223,16 @@ export function placedBox(node, at) {
   return anchorBox(node, {x: node.position.x - node.width / 2 + at[0] * node.width, y: node.position.y - node.height / 2 + at[1] * node.height, width: 0, height: 0});
 }
 
+// Horgonyos vég (élő / passzív .web oldaleleme): ál-doboz a horgony téglalapjából; `at` mellett (nagy elem, a mutató
+// helye az elemen belül) a pont a **teljes** elem téglalapjában számít, és csak ezután szorul a dobozra. A szerkesztő
+// az arányt a teljes elemhez méri (editor.js placeWithinPicked); ha a dobozra vágott téglalapban számolna, a dobozból
+// kilógó (görgetett, széles) elemen a vég messze kerülne a mutatótól (2026-12-09). Rendering.swift `place` a párja.
+export function anchoredBox(node, rect, at) {
+  if (!node || !rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return node;
+  if (!Array.isArray(at) || at.length !== 2) return anchorBox(node, rect);
+  return anchorBox(node, {x: rect.x + at[0] * rect.width, y: rect.y + at[1] * rect.height, width: 0, height: 0});
+}
+
 export function edgeEndpoint(edge, end) {
   return end === "source" ? {node: edge.source, point: edge.sourcePoint, ...(edge.sourceAnchor ? {anchor: edge.sourceAnchor} : {}),
     ...(edge.sourceAt ? {at: edge.sourceAt} : {})} : edge.target;

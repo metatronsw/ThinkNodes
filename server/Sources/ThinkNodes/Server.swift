@@ -93,6 +93,10 @@ enum ThinkNodes {
             BuildStamp.current = BuildStamp.compute(publicDirectory: publicDirectory)
             if publicDirectory != app.directory.workingDirectory + "Public/" { print("Web files: \(publicDirectory)") }
             app.http.server.configuration.tlsConfiguration = tls
+            // A szerveres renderelő (ServerRaster.swift) ezen a címen éri el a saját szervert (és csak ezt).
+            let rasterHost = ["", "::", "0.0.0.0", "localhost", "*"].contains(options.effectiveHost) ? "127.0.0.1"
+                : options.effectiveHost.contains(":") ? "[" + options.effectiveHost + "]" : options.effectiveHost
+            ServerRaster.shared.origin = (options.http ? "http" : "https", rasterHost, port)
             // Tömörített válaszok a szöveges típusokra (HTML, JS, CSS, JSON, SVG): a szerkesztő első betöltése
             // tömörítés nélkül kb. 1 MB; a képek és más, eleve tömörített fájlok változatlanul mennek.
             app.http.server.configuration.responseCompression = .enabledForCompressibleTypes
@@ -454,7 +458,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     store.sheetOccupied = { [weak live] key in live?.occupied(key) ?? false }
     // Az időzítve elkészült bélyegkép után a lapot mutató oldalak (főoldal, oldaltérkép) újra lekérik a kártyákat.
     let pages = live.pages
-    // Sok egyszerre elkészülő kép (pl. a főoldal első betöltése) egy frissítésbe vonva: 1,5 mp csend után.
+    // Sok egyszerre elkészülő kép (pl. a főoldal első betöltése) egy frissítésbe vonva: 0,5 mp-en belül (a lap elhagyása után
+    // a kártya ennyivel hamarabb vált; a további ritkítást a kliens végzi, page-updates.js).
     let madeThumbs = Locked<(paths: [String: WorksheetPath], scheduled: Bool)>(([:], false))
     store.thumbnailMade = { path in
         let schedule = madeThumbs.withLock { state -> Bool in
@@ -463,13 +468,32 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return !state.scheduled
         }
         guard schedule else { return }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.5) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
             let paths = madeThumbs.withLock { state -> [WorksheetPath] in
                 defer { state = ([:], false) }
                 return Array(state.paths.values)
             }
             for path in paths { pages.publish(.content, at: path) }
         }
+    }
+    // Automatikus szerveres kép (docs/szerver-raszter-plan.md, 5. döntés): a lap rajzában kép nélküli .web doboz – ha a
+    // projektben engedélyezett, a szerver a háttérben elkészíti a pillanatképet (a mentett aloldalról és görgetésről), a
+    // projekt tulajdonosának jogával, és a dobozra írja; dobozonként 10 percenként legfeljebb egyszer próbálja.
+    let autoRasterTried = Locked<[String: Date]>([:])
+    store.applyRasterLimits()
+    store.missingWebPictures = { [weak live] path, project, ids in
+        let state = store.serverRaster(project: project)
+        guard state.site, state.project, ServerRaster.shared.available, let origin = ServerRaster.shared.origin,
+              let ownerName = store.projectOwner(project), let owner = try? store.allUsers().first(where: { $0.name == ownerName }) else { return }
+        let fresh = autoRasterTried.withLock { tried -> [String] in
+            let now = Date()
+            tried = tried.filter { now.timeIntervalSince($0.value) < 600 }
+            let list = ids.filter { tried[path.url + "#" + $0] == nil }
+            for id in list { tried[path.url + "#" + id] = now }
+            return list
+        }
+        guard !fresh.isEmpty else { return }
+        Task.detached { await autoWebPictures(path, project: project, ids: Array(fresh.prefix(8)), owner: owner, store: store, live: live) }
     }
     let textFileSaves = KeyedLocks()
     let assets = application.directory.publicDirectory
@@ -844,6 +868,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         // Aki olvashatja, de nem szerkesztheti (vendég publikus projektben, zárolt lap): csak olvasható szerkesztő
         // (`data-readonly`). Az író végpontok a szerveren is szerkesztési jogot kérnek.
         let readOnly = !access.editable
+        // Szerveres .web-raszterezés (ServerRaster.swift): bekapcsolva és a projektben engedélyezve, szerkesztőnek.
+        let serverRaster = !readOnly && path.parts.first.map { project in
+            let state = store.serverRaster(project: project)
+            return state.site && state.project && ServerRaster.shared.available
+        } == true
         // Fejléc: a „Fel” a szülőmappába visz (annak főlapja a szerkesztőben), csak almappában; a „Vissza” csak akkor,
         // ha nem a lap mappájának oldaltérképéről (és nem kívülről / közvetlenül) nyitották – különben ugyanoda vinne,
         // mint a bezárás (X).
@@ -933,7 +962,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return htmlPage(title: worksheet.title, body: """
             <div class="editor-root">
             \(siteHeader(path: path.isMain ? path.folderURL : path.url, project: worksheet.title, user: user, csrf: csrf, centerAction: sheetNav, editing: true, up: upAddress, labels: labels, here: viewAddress, showBack: showBack, next: path.address))
-            <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)" data-readonly="\(readOnly)"\(readOnly ? " data-readonly-reason=\"" + escaped(access.editDenial(user: user) ?? "") + "\"" : "")>
+            <main id="editor" data-themes="\(escaped(themeJSON))" data-preferences="\(escaped(preferences))" data-path="\(path.url)" data-folder="\(path.folderURL)" data-csrf="\(csrf)" data-motion-rate="\(motionRate)" data-role="\(user?.role.rawValue ?? "guest")" data-user="\(escaped(user?.name ?? ""))" data-manage="\(access.manageable && user?.role != .guest)" data-protected="\(access.protectedByPassword)" data-readonly="\(readOnly)"\(serverRaster ? " data-server-raster=\"true\"" : "")\(readOnly ? " data-readonly-reason=\"" + escaped(access.editDenial(user: user) ?? "") + "\"" : "")>
               <p class="canvas-status editor-loading" role="status">\(loading)</p>
               <noscript><p>A szerkesztőhöz JavaScript szükséges.</p><a href="\(escaped(noScriptAddress))">A mappa oldala</a></noscript>
             </main></div>
@@ -1525,6 +1554,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let entry = try await req.application.threadPool.runIfActive {
                 try store.saveVersion(path, user: user, unlocks: identity.unlocks)
             }
+            // Kézi mentés: a lap bélyegképe most elkészül (bent ülő résztvevők mellett is), és az oldaltérkép kártyája frissül.
+            store.scheduleThumbnail(path, after: 0, urgent: true)
             let result = Response(status: .created)
             try result.content.encode(entry)
             return result
@@ -1535,6 +1566,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 sheet.revision = revision
                 return try live.update(path, sheet: sheet, user: user, client: nil, unlocks: identity.unlocks, restoring: true)
             }
+            // Visszaállított állapot: mint a kézi mentésnél, a bélyegkép azonnal (a lap képe egészében változhat).
+            store.scheduleThumbnail(path, after: 0, urgent: true)
             return try worksheetResponse(worksheet)
         default: throw Abort(.badRequest)
         }
@@ -1892,7 +1925,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = try identity.editor()
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
-        guard ["mode", "password", "freeze", "hide", "pin", "picture", "rename", "delete"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
+        guard ["mode", "password", "freeze", "hide", "pin", "raster", "picture", "rename", "delete"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
         let path = try store.sheetPath([raw])
         var back = mapAddress(path.folderURL, page: form.sheet)
         let operation = DocumentAction(scope: "project", action: form.action, value: form.action == "password" ? form.value ?? "" : form.value)
@@ -2271,6 +2304,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Külső letöltések (linkelőnézet, YouTube-bélyegkép, .web betűk): csak nyilvános címről.
     let linkPreviews = LinkPreviews(root: store.dataRoot, eventLoopGroup: application.eventLoopGroup)
     application.lifecycle.use(LinkPreviewShutdown(previews: linkPreviews))
+    application.lifecycle.use(RasterShutdown())
+    application.middleware.use(RasterCORS())
     /// A .web külső webbetűinek tükrözése (WebFonts) az import után, a háttérben: ha került be betű, a nyitott szerkesztők
     /// élő ablakai újratöltődnek (a helyi másolattal).
     @Sendable func mirrorWebFonts(project: String, reference: String) {
@@ -2713,13 +2748,35 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return result
         }
         if req.query[String.self, at: "anchors"] == "1" {
-            let anchors = try await req.application.threadPool.runIfActive { try store.webSnapshotAnchors(path, node: id, user: identity.user, unlocks: identity.unlocks) }
-            let result = response(String(decoding: try JSONEncoder().encode(anchors), as: UTF8.self), type: "application/json")
+            // `size=1`: a kép méretével együtt (a szerkesztő ebből látja, ha a dobozt a kép készülte óta átméretezték).
+            let body: Data
+            if req.query[String.self, at: "size"] == "1" {
+                body = try JSONEncoder().encode(try await req.application.threadPool.runIfActive { try store.webSnapshotCompanion(path, node: id, user: identity.user, unlocks: identity.unlocks) })
+            } else {
+                body = try JSONEncoder().encode(try await req.application.threadPool.runIfActive { try store.webSnapshotAnchors(path, node: id, user: identity.user, unlocks: identity.unlocks) })
+            }
+            let result = response(String(decoding: body, as: UTF8.self), type: "application/json")
             result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
             return result
         }
         let part = req.query[Int.self, at: "part"] ?? 0
-        let (file, type) = try await req.application.threadPool.runIfActive { try store.webSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, kind: kind, part: part) }
+        var (file, type) = try await req.application.threadPool.runIfActive { try store.webSnapshot(path, node: id, user: identity.user, unlocks: identity.unlocks, kind: kind, part: part) }
+        // `half=1` (passzív kép szelete): fél szélességű WebP-másolat a `.slices` mappában (`<alap>-<n>.half.webp`; a
+        // kép törlésekor a szeletekkel együtt törlődik). Ha nem készíthető el, a teljes szelet megy.
+        if kind == .plain, req.query[String.self, at: "half"] == "1" {
+            let source = file
+            let half: URL? = try await req.application.threadPool.runIfActive {
+                let manager = FileManager.default
+                let folder = part == 0 ? source.deletingLastPathComponent().appendingPathComponent(WorksheetStore.webSliceFolder, isDirectory: true) : source.deletingLastPathComponent()
+                let target = folder.appendingPathComponent(source.deletingPathExtension().lastPathComponent + (part == 0 ? "-0" : "") + ".half.webp")
+                let date: (URL) -> Date? = { (try? manager.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
+                if let made = date(target), let from = date(source), from <= made { return target }
+                guard let size = WebScreenshot.pixelSize(source), size.width >= 2 else { return nil }
+                try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                return PreviewRaster.shrink(source: source, to: target, width: max(1, Int(size.width) / 2)) ? target : nil
+            }
+            if let half { file = half; type = "image/webp" }
+        }
         let result = try await req.fileio.asyncStreamFile(at: file.path)
         result.headers.replaceOrAdd(name: .contentType, value: type)
         result.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
@@ -2742,6 +2799,69 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             try store.storeWebSnapshot(path, node: id, image: image, anchors: anchors, user: identity.user, unlocks: identity.unlocks, kind: kind, part: part, tiles: tiles, columns: columns, span: span)
         }
         return ["version": version]
+    }
+    // Szerveres kép egy .web dobozról (docs/szerver-raszter-plan.md): a szerveren futó fej nélküli Chrome készíti, és a
+    // kliens feltöltése helyett ugyanúgy tárolódik (`storeWebSnapshot`). Hiba (503): `{code, reason}` – a szerkesztő ilyenkor
+    // a kliens oldali módszerre vált, és kiírja az okot.
+    app.post("api", "web-render", "**") { req async throws -> Response in
+        struct Body: Content {
+            var id: String; var kind: String; var page: String?; var scroll: [Double]?
+            var width: Double; var height: Double; var boxWidth: Double; var boxHeight: Double; var anchors: [String]?
+        }
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let identity = try session(req, store: store)
+        guard let user = identity.user else { throw Abort(.unauthorized) }
+        let path = try await store.sheetPath(req)
+        let body = try req.content.decode(Body.self)
+        guard let kind = RasterKind(rawValue: body.kind), [body.width, body.height, body.boxWidth, body.boxHeight].allSatisfy({ $0.isFinite && $0 > 0 }) else {
+            throw Abort(.badRequest)
+        }
+        func failed(_ failure: RasterFailure) throws -> Response {
+            let result = Response(status: .serviceUnavailable, body: .init(data: try JSONEncoder().encode(failure)))
+            result.headers.contentType = .json
+            return result
+        }
+        guard let project = path.parts.first else { throw Abort(.badRequest) }
+        let state = store.serverRaster(project: project)
+        guard state.site else { return try failed(RasterFailure("off", "a szerveres raszterezés ki van kapcsolva")) }
+        guard state.project else { return try failed(RasterFailure("project", "a projektben nincs engedélyezve a szerveres raszterezés")) }
+        guard let origin = ServerRaster.shared.origin else { return try failed(.missing) }
+        // A doboz és a .web címe a lapból; szerkesztési jog nélkül a kép nem készül el (a tárolás is ellenőrzi).
+        let reference: WebPresentationReference = try await req.application.threadPool.runIfActive {
+            let sheet = try store.open(path, user: user, unlocks: identity.unlocks)
+            guard try store.access(path, sheet: sheet, user: user, unlocks: identity.unlocks).editable else { throw Abort(.forbidden) }
+            guard let node = sheet.nodes.first(where: { $0.id == body.id }), let reference = node.link?.webReference else { throw Abort(.notFound) }
+            return reference
+        }
+        let page = body.page ?? ""
+        guard page.count <= 2048, !page.hasPrefix("/"), !page.contains(".."), !page.contains("://"), !page.contains("\\") else { throw Abort(.badRequest) }
+        let address = origin.scheme + "://" + origin.host + ":" + String(origin.port) + reference.url(in: project) + page
+        let scroll = body.scroll.flatMap { $0.count == 2 ? $0.map { min(100_000, max(0, $0.isFinite ? $0 : 0)) } : nil } ?? [0, 0]
+        let job = RasterJob(project: project, url: address, kind: kind, width: min(body.width, 16_000), height: min(body.height, 16_000),
+                            boxWidth: body.boxWidth, boxHeight: body.boxHeight, scroll: scroll,
+                            anchors: (body.anchors ?? []).filter { $0.count <= 256 }.prefix(64).map { $0 })
+        let image: RasterImage
+        do { image = try await ServerRaster.shared.render(job, user: user, unlocks: identity.unlocks) }
+        catch let failure as RasterFailure { return try failed(failure) }
+        let pictureKind: WorksheetStore.WebPicture = kind == .plain ? .plain : .shot
+        // A vonalak horgonyai elöl: a korlát (passzív kép 400, pillanatkép 64) a többi elemhelyet vágja le.
+        let limit = kind == .plain ? 400 : 64
+        let valid = WebScreenshot.Companion.cleaned(image.anchors, limit: Int.max)
+        let first = job.anchors.filter { valid[$0] != nil }, rest = valid.keys.filter { !job.anchors.contains($0) }.sorted()
+        let anchors = Dictionary(uniqueKeysWithValues: (first + rest).prefix(limit).map { ($0, valid[$0]!) })
+        let version = try await req.application.threadPool.runIfActive { () -> String in
+            let version = try store.storeWebSnapshot(path, node: body.id, image: image.parts[0], anchors: anchors, user: user, unlocks: identity.unlocks,
+                                                     kind: pictureKind, part: 0, tiles: image.rows, columns: image.columns, span: image.span, server: true)
+            for (index, part) in image.parts.enumerated().dropFirst() {
+                _ = try store.storeWebSnapshot(path, node: body.id, image: part, anchors: [:], user: user, unlocks: identity.unlocks, kind: pictureKind, part: index)
+            }
+            return version
+        }
+        struct Made: Content { var version: String; var anchors: [String: [Double]]; var width: Int; var height: Int; var rows: [Int]; var columns: [Int]; var span: Double }
+        let result = Response(status: .ok, body: .init(data: try JSONEncoder().encode(Made(version: version, anchors: anchors, width: image.width, height: image.height,
+                                                                                            rows: image.rows, columns: image.columns, span: image.span))))
+        result.headers.contentType = .json
+        return result
     }
     app.delete("api", "web-snapshot", "**") { req async throws -> HTTPStatus in
         try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
@@ -3014,10 +3134,16 @@ func uploadedAnchors(_ req: Request) -> [String: [Double]] {
 private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRequest], identity: SessionInfo, store: WorksheetStore,
                                   webSessions: WebPresentationSessions) async throws -> Response? {
     let sessions = req.application.sessions
+    // A szerveres renderelő (ServerRaster.swift) kérései: süti nincs, a jel a képet kérő felhasználó jogát hordozza,
+    // csak a jel projektjén belül és a kép idejére. Érvénytelen jel: névtelen kérés.
+    let renderToken = req.headers.first(name: ServerRaster.tokenHeader)
     for candidate in candidates {
         do {
             let viewer: SessionInfo
-            if let lease = candidate.lease {
+            if let renderToken {
+                guard let grant = ServerRaster.shared.grant(renderToken, scope: candidate.scope) else { throw Abort(.notFound) }
+                viewer = SessionInfo(user: grant.user, unlocks: grant.unlocks)
+            } else if let lease = candidate.lease {
                 guard let session = webSessions.session(lease: lease, scope: candidate.scope,
                     cookie: req.cookies[WebPresentationSessions.cookieName]?.string),
                     let data = try await sessions.driver.readSession(session, for: req).get() else { throw WebLeaseExpired() }
@@ -3066,7 +3192,7 @@ private func serveWebPresentation(_ req: Request, candidates: [WebPresentationRe
             let folders = directory ? candidate.asset : Array(candidate.asset.dropLast())
             // Jóváhagyott szkriptes oldal: a .web mappa (tükrözött címe) szkriptjei futhatnak (WebScripts).
             let approved = scripts?.approved == true
-            guard !publicRead || identity.user != nil, let cookie = req.cookies[sessions.configuration.cookieName] else {
+            guard renderToken == nil, !publicRead || identity.user != nil, let cookie = req.cookies[sessions.configuration.cookieName] else {
                 return try await asset.response(to: req, baseURL: candidate.baseURL(nil, folders: folders),
                                                 scripts: approved ? candidate.baseURL(nil, folders: []) : nil)
             }
@@ -3849,6 +3975,9 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // Főoldali rögzítés: a gomb csak a projekt létrehozójának és az adminnak (a többieknek az állapota).
     rows.append(setting("Rögzítés", rule.pinned == true ? "Elöl rögzítve a főoldalon" : "Nincs rögzítve",
                         access.invitable ? action(rule.pinned == true ? "Rögzítés feloldása" : "Rögzítés elöl", "pin", icon: "pin") : ""))
+    // Szerveres .web-raszterezés (ServerRaster.swift): csak az Admin kapcsolhatja; a többieknek az állapota.
+    rows.append(setting("Szerveres kép", rule.serverRaster == true ? "A .web képek a szerveren készülnek (ha az Admin panelen be van kapcsolva)" : "A .web képek a böngészőben készülnek",
+                        session.user?.role == .admin ? action(rule.serverRaster == true ? "Szerveres kép tiltása" : "Szerveres kép engedélyezése", "raster", icon: "code") : ""))
     // A projekt képe (a főoldal és a Fiókom kártyáján): automatikus (a főlap bélyegképe) vagy a projekt mappájának egy
     // képe, amelyből a szerver a bélyegkép méretére átméretezett önálló másolatot készít (a forrás utána törölhető).
     // Lenyíló kis űrlap: a képek listája és Mentés; az „Automatikus” visszaáll a főlap képére.
@@ -4342,6 +4471,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         guard user.role == .admin else { throw Abort(.forbidden) }
         let settings = try store.settings()
         let legacy = try await req.application.threadPool.runIfActive { store.legacyNames() }
+        let raster = (ServerRaster.shared.status(), try await req.application.threadPool.runIfActive { store.rasterProjects() })
         return adminPage(users: users, settings: settings, requests: try store.accessRequests(),
                          messages: try store.adminMessages(), webApprovals: store.webScripts.pending(),
                          disk: store.alerts.disk(), saveFailures: store.alerts.saveFailures,
@@ -4349,7 +4479,8 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
                          dataDirectoryPath: store.dataDirectoryPath, google: google, updates: updates,
                          legacyNames: legacy, renamed: req.query[Int.self, at: "ok"],
                          restoreFailure: req.query[String.self, at: "restore"].map { (id: $0, taken: req.query[String.self, at: "err"] == "taken",
-                                                                                         name: req.query[String.self, at: "name"] ?? "") })
+                                                                                         name: req.query[String.self, at: "name"] ?? "") },
+                         raster: raster)
     }
 
     app.post("admin", "setup") { req async throws -> Response in
@@ -4364,6 +4495,29 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         try await signIn(req, user: user)
         live.accountChanged()
         return redirect("/admin")
+    }
+
+    // Szerveres raszterezés: a kapcsoló és a projektenkénti engedély (csak Admin).
+    app.post("admin", "raster") { req -> Response in
+        struct Form: Content { var enabled: String?; var processes: Int?; var queue: Int?; var csrf: String }
+        _ = try requireAdmin(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        try store.setServerRaster(form.enabled == "on", processes: form.processes, queue: form.queue)
+        live.accountChanged()
+        return redirect("/admin#server-raster")
+    }
+    app.post("admin", "raster", "project") { req async throws -> Response in
+        struct Form: Content { var project: String; var csrf: String }
+        let identity = try requireAdmin(req, store: store)
+        let admin = try identity.editor()
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        _ = try await req.application.threadPool.runIfActive {
+            try store.manage(WorksheetPath([form.project]), operation: DocumentAction(scope: "project", action: "raster"), user: admin, unlocks: identity.unlocks)
+        }
+        live.accountChanged()
+        return redirect("/admin#server-raster")
     }
 
     app.post("admin", "settings") { req -> Response in
@@ -4534,7 +4688,8 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
                        messages: [AdminMessage], webApprovals: [WebScripts.Pending] = [],
                        disk: SystemAlerts.Disk? = nil, saveFailures: [SystemAlerts.SaveFailure] = [], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
                        dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription, legacyNames: [String] = [], renamed: Int? = nil,
-                       restoreFailure: (id: String, taken: Bool, name: String)? = nil) -> Response {
+                       restoreFailure: (id: String, taken: Bool, name: String)? = nil,
+                       raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool)])? = nil) -> Response {
     // Google-fiók mező: csak akkor látszik, ha a szerveren be van állítva a Google-bejelentkezés.
     func googleField(_ email: String?) -> String {
         !google ? "" : "<label>Google-fiók<input name=\"google\" type=\"email\" autocomplete=\"off\" maxlength=\"254\" value=\"\(escaped(email ?? ""))\" placeholder=\"nincs hozzárendelve\"></label>"
@@ -4669,6 +4824,49 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         </form>
         """
     }.joined()
+    // Szerveres .web-raszterezés (ServerRaster.swift, docs/szerver-raszter-plan.md): kapcsoló, a renderelő állapota, a
+    // projektenkénti engedély és az utolsó hibák – hogy látszódjon, miért nem a szerveren készül egy kép.
+    let rasterPanel: String = {
+        guard let raster else { return "" }
+        let on = settings.serverRaster == true, status = raster.status
+        let time = DateFormatter()
+        time.dateFormat = "MM.dd. HH:mm:ss"
+        let binary = status.binary.map { "<code>\(escaped($0))</code>" + (status.version.map { " <small class=\"muted\">\(escaped($0))</small>" } ?? "") }
+            ?? "<strong>nincs telepítve</strong> – a szerveren a <code>deploy/install.sh</code> telepíti (chromium-headless), vagy a <code>THINKNODES_CHROMIUM</code> változó adja meg"
+        let processes = status.processes.isEmpty ? "nincs futó folyamat"
+            : status.processes.map { "\(escaped($0.project)): " + ($0.busy ? "dolgozik" : "tétlen \($0.idleSeconds) mp") + ($0.queued > 0 ? ", \($0.queued) vár" : "") }.joined(separator: " · ")
+        let projectRows = raster.projects.map { project in
+            """
+            <form method="post" action="/admin/raster/project" class="deleted-row">
+              \(csrfInput(csrf))<input type="hidden" name="project" value="\(escaped(project.name))">
+              <span><strong>\(escaped(project.title))</strong>\(project.title != project.name ? " <small class=\"muted\">\(escaped(project.name))</small>" : "") – \(project.allowed ? "engedélyezve" : "nincs engedélyezve")</span>
+              <span class="deleted-actions"><button class="button\(project.allowed ? "" : " primary")" type="submit">\(project.allowed ? "Tiltás" : "Engedélyezés")</button></span>
+            </form>
+            """
+        }.joined()
+        let problems = status.problems.isEmpty ? "" : "<details class=\"new-account\"><summary>Utolsó hibák (\(status.problems.count))</summary><ul>" +
+            status.problems.map { "<li><small class=\"muted\">\(time.string(from: $0.at))</small> \(escaped($0.project)): \(escaped($0.reason))</li>" }.joined() + "</ul></details>"
+        return """
+            <section class="panel admin-panel admin-wide" id="server-raster">
+              <h2>Szerveres raszterezés <small class="muted">.web képek</small></h2>
+              <p class="muted">Bekapcsolva a .web dobozok képét (pillanatkép, passzív kép, bélyegkép) a szerveren futó fej nélküli Chrome készíti a böngészőbeli képkészítés helyett – csak az itt engedélyezett projektekben. Ilyenkor a .web oldal JavaScriptje a szerveren is fut (a képet kérő szerkesztő jogával, csak a saját szerver felé). Ha a szerver éppen nem tudja elkészíteni a képet, a szerkesztő a böngészős módszerre vált, és kiírja az okot.</p>
+              <form method="post" action="/admin/raster" class="stack">
+                \(csrfInput(csrf))
+                <label class="check"><input type="checkbox" name="enabled"\(on ? " checked" : "")>Szerveres raszterezés bekapcsolva</label>
+                <label>Összesen: egyszerre legfeljebb ennyi Chrome-folyamat fut (1–\(ServerRaster.processCeiling))
+                  <input type="number" name="processes" min="1" max="\(ServerRaster.processCeiling)" step="1" value="\(ServerRaster.shared.limits.processes)" required></label>
+                <label>Projektenként: legfeljebb ennyi kép várhat a sorban (1–\(ServerRaster.queueCeiling)); projektenként egy folyamat, egyszerre egy kép készül
+                  <input type="number" name="queue" min="1" max="\(ServerRaster.queueCeiling)" step="1" value="\(ServerRaster.shared.limits.queue)" required></label>
+                <p class="muted">Ha a korlát betelt, a szerkesztő kiírja az okot, és a képet a böngésző készíti el.</p>
+                <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
+              </form>
+              <p>Renderelő: \(binary)<br>Folyamatok (legfeljebb \(ServerRaster.shared.limits.processes), projektenként egy; soronként legfeljebb \(ServerRaster.shared.limits.queue) várakozó kép): \(processes)<br>Elkészült képek: \(status.made)\(status.made > 0 ? ", átlagosan \(status.averageMs) ms" : "")</p>
+              <h3>Projektek</h3>
+              \(projectRows.isEmpty ? "<p class=\"muted\">Nincs projekt.</p>" : projectRows)
+              \(problems)
+            </section>
+            """
+    }()
     let approvalPanel = webApprovals.isEmpty ? "" : """
         <section class="panel admin-panel admin-wide" id="web-approvals">
           <h2>Szkriptes weboldalak <small class="muted">\(webApprovals.count)</small></h2>
@@ -4750,6 +4948,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             <code class="admin-path">\(escaped(dataDirectoryPath))</code>
           </section>
           \(approvalPanel)
+          \(rasterPanel)
           \(requestPanel)
           \(namePanel)
           \(deletedPanel)
@@ -5159,6 +5358,63 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
 private struct LinkPreviewShutdown: LifecycleHandler {
     let previews: LinkPreviews
     func shutdownAsync(_ application: Application) async { await previews.shutdown() }
+}
+
+/// A szerveres renderelő kérései (ServerRaster.swift): a .web oldal átlátszatlan eredetű (sandbox), a betűi és a fájljai
+/// CORS-kérésként mennek, a renderelő fejléce miatt előkéréssel (OPTIONS). Az előkérésre (csak ha a renderelő fejlécét
+/// kéri) engedély megy; a tényleges válasz csak érvényes, az adott projektre szóló jellel kap CORS-engedélyt (süti nélkül).
+private struct RasterCORS: AsyncMiddleware {
+    func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
+        let header = ServerRaster.tokenHeader.lowercased()
+        if request.method == .OPTIONS,
+           request.headers.first(name: "Access-Control-Request-Headers")?.lowercased().split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces) == header }) == true {
+            let response = Response(status: .noContent)
+            response.headers.replaceOrAdd(name: "Access-Control-Allow-Origin", value: "*")
+            response.headers.replaceOrAdd(name: "Access-Control-Allow-Headers", value: ServerRaster.tokenHeader)
+            response.headers.replaceOrAdd(name: "Access-Control-Allow-Methods", value: "GET")
+            response.headers.replaceOrAdd(name: "Access-Control-Max-Age", value: "600")
+            return response
+        }
+        let response = try await next.respond(to: request)
+        if let token = request.headers.first(name: ServerRaster.tokenHeader), ServerRaster.shared.grant(token, scope: request.url.path) != nil {
+            response.headers.replaceOrAdd(name: "Access-Control-Allow-Origin", value: "*")
+        }
+        return response
+    }
+}
+
+/// Automatikus szerveres kép kép nélküli .web dobozokra (a `missingWebPictures` jelzésére): pillanatkép a mentett aloldalról
+/// és görgetésről, a dobozhoz kötött vonalak horgonyaival; ha közben senki nem tett rá képet, a dobozra kerül.
+private func autoWebPictures(_ path: WorksheetPath, project: String, ids: [String], owner: User, store: WorksheetStore, live: Collaboration?) async {
+    guard let origin = ServerRaster.shared.origin else { return }
+    for id in ids {
+        guard let sheet = try? store.load(path, user: owner, unlocks: []), let node = sheet.nodes.first(where: { $0.id == id }),
+              node.webSnapshot == nil, let reference = node.link?.webReference else { continue }
+        let scale: Double = node.webScale.map { min(2, max(0.25, $0)) } ?? 1
+        var anchors: [String] = []
+        for edge in sheet.edges {
+            if edge.source == id, let anchor = edge.sourceAnchor, !anchor.hasPrefix("@"), !anchors.contains(anchor) { anchors.append(anchor) }
+            if edge.target.node == id, let anchor = edge.target.anchor, !anchor.hasPrefix("@"), !anchors.contains(anchor) { anchors.append(anchor) }
+        }
+        let address = origin.scheme + "://" + origin.host + ":" + String(origin.port) + reference.url(in: project) + (node.webPage ?? "")
+        let scroll: [Double] = [node.webScroll?.x ?? 0, node.webScroll?.y ?? 0]
+        let job = RasterJob(project: project, url: address, kind: .shot, width: node.width / scale, height: node.height / scale,
+                            boxWidth: node.width, boxHeight: node.height, scroll: scroll, anchors: Array(anchors.prefix(64)))
+        guard let image = try? await ServerRaster.shared.render(job, user: owner, unlocks: []) else { continue }
+        do {
+            let version = try store.storeWebSnapshot(path, node: id, image: image.parts[0], anchors: WebScreenshot.Companion.cleaned(image.anchors),
+                                                     user: owner, unlocks: [], kind: .shot, server: true)
+            var current = try store.load(path, user: owner, unlocks: [])
+            guard let index = current.nodes.firstIndex(where: { $0.id == id }), current.nodes[index].webSnapshot == nil else { continue }
+            current.nodes[index].webSnapshot = version
+            _ = try live?.update(path, sheet: current, user: owner, client: nil, unlocks: [], ownSelections: true)
+        } catch {}
+    }
+}
+
+/// Leálláskor a szerveres renderelő (Chrome-folyamatok) is leáll.
+private struct RasterShutdown: LifecycleHandler {
+    func shutdownAsync(_ application: Application) async { ServerRaster.shared.shutdown() }
 }
 
 /// Kulcsonkénti zár (pl. laponként egy szövegfájl-mentés). A zárak a kulcsok számával nőnek (laponként egy).

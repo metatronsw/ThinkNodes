@@ -1378,3 +1378,57 @@ voltak 50–320 ms-os képkockák):
 Mellékesen: a nézet rögzítésekor a `pauseOffscreen` a vonalak kiterjedését az eltárolt pontjaikból számolja (`wireExtent`)
 a `getBBox` helyett (Chrome p1000: ~115 ms rögzítésenként). Nyitva: Chrome-ban a 15% átlépésekor a `getAnimations`
 (`queueMotionAlign`) ~170 ms.
+
+## Élő weboldal kicsinyítés közben – Safari (2026-12-09, WebTeszt lap, G9 .web doboz)
+
+**Tünet:** élő .web dobozos lapon a kicsinyítés Safariban erősen lassul (minél kisebb a nagyítás, annál inkább).
+
+**Mérés** (`perf.py --only zoom_slow,zoom_fast`, debug szerver tesztmódban, `test/webteszt/webteszt`, rövid próbák, 1 futás):
+élő ablakkal lassú / gyors kicsinyítés 11,8 / 24,3 fps, a leghosszabb képkocka 2230 ms; élő ablak nélkül (`webLive: false`)
+60 / 60 fps. Chrome-ban nem lassú (`chrome-trace.mjs … zoom`: 1 → 0,5 → 0,2 nagyításon 39 / 37 / 56 fps, a GPU raszterez).
+
+**Ok** (kizárással, a G9 oldal másolatán, `test/webteszt-meres`): Safari az élő oldal **saját rétegű elemeit** – `backdrop-filter`
+(a ragadós fejléc elmosása), `filter` (árnyék), `will-change` – a szerkesztővel közös szálon minden léptékváltáskor újrarajzolja.
+Egyenként kikapcsolva nem javul (több forrás van), mindhármat kikapcsolva 60 fps; egyszerű oldal ugyanakkora dobozban 60 fps. Nem
+számít: a világréteg újrarögzítése (`recommit`), a csomagoló lekerekített vágása, `will-change` a csomagolón vagy az iframe-en,
+a képek, betűk, animációk, rögzített elemek, a dokumentum hossza. Ha az iframe nagyítás közben rejtve van: 54,8 / 57,3 fps.
+
+**Javítás:** Safariban (`tnPerf.webZoomPicture`, alapból `!chromeEngine`) nagyítás / kicsinyítés közben az élő ablak rejtve van
+(`data-zooming` a csomagolón, Vue-újrarajzolás nélkül), alatta a doboz képe látszik – csak ha a kép a látott állapotot mutatja (a
+látott állapot helyi képe, vagy a kezdőoldal tetején a doboz pillanatképe); az interaktív ablak látszik. A görgetett / aloldalon
+álló ablakról tétlen pillanatban helyi kép készül (`refreshLocalView`), hogy a következő nagyításkor is képre válthasson.
+
+**Utána** (ugyanígy mérve, a végleges kóddal): lassú / gyors kicsinyítés 58,3 / 57,9 fps, a leghosszabb képkocka 79 / 55 ms;
+ugyanekkor `webZoomPicture: false`-szal 31,3 / 25,7 fps, 343 / 808 ms.
+
+## Bélyegkép a lap elhagyása után (2026-12-09)
+
+A lap elhagyása után az oldaltérkép kártyája ~7 mp-cel később váltott az új képre (Safari és Chrome, `Tests/Perf/safari-thumb-exit.py`,
+`chrome-thumb-exit.mjs`, `test/webteszt-meres/g9`): a kép elkészítése ~1–2,5 mp (a G9 lapon a nagy .web-kép kicsinyítése is), utána
+1,5 mp gyűjtés a szerveren (`thumbnailMade`), majd 3 mp csend a kliensen (page-updates.js `settle`). Most: a szerver 0,5 mp-et gyűjt, a
+kliens nyugalmi állapotból jövő első változásnál 0,5 mp-et vár (folyamatos változásnál marad a 3 mp / legfeljebb 10 mp ritkítás) –
+Safariban ~4 mp (1 mp-es mintavétellel). Kézi állapotmentés után a kép azonnal készül, bent ülő résztvevők mellett is (~3 mp a G9 lapon).
+
+**Kipróbált alternatíva** (2026-12-09, `test/webteszt-meres/g9`, kép helyett az élő oldal marad, csak a hatásai kapcsolnak ki a
+mozdulat idejére: a híd szerkeszthető stíluslapja `backdrop-filter / filter: none; will-change: auto !important` – ellenőrizve, hogy
+az elmosás valóban eltűnik; visszakapcsolás 0,8 mp nyugalom után): lassú / gyors kicsinyítés 21,3 / 23,8 fps (max 1084 / 658 ms) –
+beavatkozás nélkül 19,3 / 27,6, képpel 57,3 / 58,4. Ugyanez a szabály a forrásban, betöltéstől érvényben: 60 / 60. Safari a
+már létrehozott rétegeket menet közben nem bontja le, a ki-be kapcsolás nem hozza vissza a sebességet → maradt a kép; a kísérlet
+kódja kikerült.
+
+## Passzív .web doboz a vászon nagyítása közben – Safari (2026-12-09, `test/webteszt-meres/auto`, G9)
+
+A passzív kép szeletei a doboz kétszeres felbontásában készülnek (itt 3462 × 4096 képpont); Safari a foreignObject-ben
+álló szeletet minden új léptéknél egészben újramintázza, akkor is, ha csak a teteje látszik.
+
+| Változat (zoom_slow, WebDriver 1600 × 948) | fps | legnagyobb képkocka |
+|---|---|---|
+| teljes szeletek (eredeti) | 44–46 | 223–229 ms |
+| fél felbontású szeletek | 47–58 | 56–187 ms |
+| `<canvas>` a foreignObject-ben | 20–30 | 600–1400 ms (rosszabb!) |
+| a látható rész képe `<img>`-ként (blob), zoom közben a szeletek rejtve | 60 | 19–36 ms |
+
+- Megoldás: `preparePlainZoom` nyugalomban (görgetés, nagyítás, betöltés után) elkészíti a doboz látható részének
+  képernyőméretű képét; `plainZoomPictures` a nagyítás idejére ezt mutatja (`data-zooming` a `.web-plain-host`-on).
+- Szabály: foreignObject-be vásznat (`<canvas>`) ne tegyünk – Safari minden képkockán visszaolvassa.
+- Kicsinyített nézetben a szeletek fél felbontásban töltődnek (`&half=1`, a szerver `cwebp`-vel készíti, `.slices/…half.webp`).

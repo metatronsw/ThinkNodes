@@ -154,6 +154,8 @@ function newBuild() {
 
 // `quiet` (ms): a változás után ennyi csendet vár a frissítéssel (a közben érkező változások egybeolvadnak), de
 // legfeljebb `maxWait` ms-ig – szerkesztés közben így nem minden mentés hoz új oldalt.
+// Nyugalmi állapotban (az előző változás óta több mint `maxWait` telt el) az első változás ennyi csendet vár.
+const calmQuiet = 500;
 export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
   const meta = document.querySelector('meta[name="thinknodes-updates"]');
   if (!meta?.dataset?.id) return;
@@ -165,6 +167,7 @@ export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
   let {id} = meta.dataset;
   let since = meta.content;
   let controller;
+  let lastChange = 0;
 
   async function start() {
     controller?.abort();
@@ -192,7 +195,11 @@ export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
           const version = await response.text();
           failures = 0;
           if (!signal.aborted && version !== since) {
-            const latest = quiet > 0 ? await settle(version, signal) : version;
+            // Nyugalomból jövő egyetlen változás (pl. a lap elhagyása után elkészült bélyegkép) rövid várakozással jön;
+            // folyamatos változás (szerkesztés) alatt a teljes ritkítás (`quiet`, legfeljebb `maxWait`).
+            const calm = Date.now() - lastChange > Math.max(maxWait, quiet);
+            lastChange = Date.now();
+            const latest = quiet > 0 ? await settle(version, signal, calm ? Math.min(quiet, calmQuiet) : quiet) : version;
             if (signal.aborted) return;
             await onChange(signal);
             if (signal.aborted) return;
@@ -208,10 +215,10 @@ export function watchPageUpdates(onChange, {quiet = 0, maxWait = 0} = {}) {
   }
 
   // Csendre várás: újabb változás a `quiet` időn belül újraindítja, a `maxWait` lejártáig. Az utolsó látott változatot adja.
-  async function settle(version, signal) {
+  async function settle(version, signal, pause = quiet) {
     const deadline = Date.now() + maxWait;
     while (!signal.aborted) {
-      const wait = Math.min(quiet, deadline - Date.now());
+      const wait = Math.min(pause, deadline - Date.now());
       if (wait <= 0) break;
       const poll = new AbortController(), stop = () => poll.abort();
       signal.addEventListener("abort", stop, {once: true});

@@ -5,6 +5,9 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Teljesítmény
 
+# .web képek szerveres raszterezése (HeadlessChrome)
+- A „Rendering…” felirat mutassa, ha a kép a szerveren sorban vár (3. döntés: a negyedik projekt vár); most csak a felirat látszik a válaszig (`server/docs/szerver-raszter-plan.md`).
+
 # Oldaltérkép
 
 # Görgethető dobozok: szinkron, mentés, Safari-lassulás (felhasználói visszajelzés, 2026-12-05, 1.33 után)

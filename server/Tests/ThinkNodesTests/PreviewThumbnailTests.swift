@@ -178,3 +178,33 @@ import VaporTesting
     for _ in 0..<300 where store.thumbnailStamp(path) <= second { Thread.sleep(forTimeInterval: 0.1) }
     #expect(store.thumbnailStamp(path) > second)
 }
+
+/// Elavult kép, várakozó készítés nélkül (pl. mentés nélküli látogatás, vagy a kép a mentés idejéről), és a kártyát még a
+/// kilépés feldolgozása előtt kérik (a lapról az oldaltérképre lépve): a kép a szoba kiürülésekor elkészül, a kártyát
+/// mutató oldalak jelzést kapnak – eddig ilyenkor sosem készült újra, a kártya az újratöltésig a régit mutatta (2026-12-09).
+@Test func staleThumbnailAskedWhileOccupiedIsMadeOnLeave() async throws {
+    guard PreviewRaster.available else { return }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-stale-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: "unused")
+    let admin = try #require(try store.user(named: "admin"))
+    var sheet = try store.open(try WorksheetPath(["proj"]), user: admin)
+    let path = try store.sheetPath(["proj"])
+    _ = try store.thumbnail(path, user: admin)
+    let first = store.thumbnailStamp(path)
+    let notified = Locked<[String]>([])
+    store.thumbnailMade = { path in notified.withLock { $0.append(path.url) } }
+    let occupied = Locked(true)
+    store.sheetOccupied = { _ in occupied.withLock { $0 } }
+    try await Task.sleep(for: .milliseconds(1100))
+    // Mentés `scheduleThumbnail` nélkül: a kép elavult, de nincs várakozó készítés.
+    sheet.nodes.append(Idea(id: "uj", text: "Új doboz", position: Point(x: 300, y: 200)))
+    sheet = try store.update(path, worksheet: sheet, user: admin)
+    guard case .ready = try store.thumbnailState(path, user: admin) else { Issue.record("a meglévő képet adja"); return }
+    #expect(store.thumbnailStamp(path) == first)
+    occupied.withLock { $0 = false }
+    store.flushThumbnail(path.url)
+    #expect(store.thumbnailStamp(path) > first)
+    #expect(notified.withLock { $0 } == [path.url])
+}

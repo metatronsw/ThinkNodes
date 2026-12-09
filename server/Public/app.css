@@ -269,7 +269,11 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    iframe. Betöltésig (és ha a híd nem jelentkezik) láthatatlan: alatta a doboz előnézeti képe látszik. Passzívan a
    vászoné az egér (kijelölés, húzás, vonal); interaktívan (dupla kattintás, Enter) az oldalé. */
 /* Kép mód (webplain): a teljes oldal képe a doboz görgethető elemében. */
-.web-plain-host { height: 100%; box-sizing: border-box; border-radius: 5px; background: #fff; color: #182335; overflow: hidden; }
+.web-plain-host { position: relative; height: 100%; box-sizing: border-box; border-radius: 5px; background: #fff; color: #182335; overflow: hidden; }
+/* Nagyítás közben a szeletrács helyett a látható rész képernyőméretű képe (editor.js plainZoomPictures). */
+.web-plain-zoom { position: absolute; left: 0; top: 0; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }
+.web-plain-host[data-zooming] .web-plain-zoom { visibility: visible; }
+.web-plain-host[data-zooming] .web-plain { visibility: hidden; }
 .node-note.web-plain { padding: 0; height: 100%; box-sizing: border-box; }
 .web-plain-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
 .node-note.web-plain img { display: block; width: 100%; min-width: 0; height: auto; user-select: none; -webkit-user-drag: none; }
@@ -287,6 +291,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
   font: 600 calc(14px / var(--world-k, 1)) / 1.2 system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; }
 /* Felfüggesztett, képre vett ablak: a memóriában marad, de nem rajzolódik (a doboz képe látszik alatta). */
 .web-live.parked { visibility: hidden; }
+/* Safari, nagyítás / kicsinyítés közben: az ablak helyett a doboz (a látott állapotot mutató) képe (editor.js zoomLivePictures). */
+.web-live[data-zooming] { visibility: hidden; }
 /* Interaktív (kijelölt) élő ablak: az egér és a billentyű az oldalé; külön jelzése nincs, csak a kijelölés kerete. */
 .web-live.active { pointer-events: auto; }
 /* Az élő ablak kijelölése (editor.js LiveFrame, webSelection): az ablak fölötti réteg, a sima doboz kijelölésének elemeivel. */
@@ -308,7 +314,6 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .web-live-bars { position: absolute; pointer-events: none; }
 /* Alvó élő doboz sávja (editor.js withLiveFrames): csak jelzés, a lenyomás a dobozé. */
 .web-live-bars-rest .web-live-sb { pointer-events: none; }
-[data-still] .web-live-bars { display: none; }
 .web-live-sb { --sb: calc(11px / var(--world-k, 1)); --sb-end: calc(14px / var(--world-k, 1)); --sb-pad: calc(2px / var(--world-k, 1)); position: absolute; z-index: 1; box-sizing: border-box;
   pointer-events: auto; cursor: default; touch-action: none; color: #1f2b38; }
 /* A sávok a sarkoknál véget érnek: a doboz sarokfogói (.web-live-corner, 14 képpont) szabadon maradnak – a teljes magasságú
@@ -330,8 +335,6 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .web-live-edge-left { top: 0; bottom: 0; left: 0; width: var(--edge); }
 .web-live-edge-right { top: 0; bottom: 0; right: 0; width: var(--edge); }
 .web-live-corner { width: var(--corner); height: var(--corner); }
-/* „Animációk leállítása”: nincs élő ablak (a szerkesztő el is altatja őket: allocateLive). */
-[data-still] .web-live { display: none; }
 .web-probe-shot { position: fixed; right: 8px; bottom: 8px; max-width: 420px; max-height: 320px; border: 2px solid #4168e9; background: #fff; z-index: 1000; pointer-events: none; }
 /* Rétegsorrend a húzott dobozhoz: a vonalak felső rétege és ami fölötte áll (`upper`: Kiemelt dobozok, mozgó vonalak,
    fogantyúk, ideiglenes rajz) állandóan a többi fölött; a húzott doboz (`data-lifted`, editor.js steadyLift) a nem
@@ -433,8 +436,17 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .color-field > .color-tools { grid-column: 1 / -1; }
 .color-field input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 .color-field input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 4px; }
-.canvas-status { position: absolute; inset: auto auto 90px 12px; max-width: calc(100% - 28px); padding: 6px 9px; margin: 0; border-radius: 5px; background: #fff; color: var(--muted); font-size: .85rem; pointer-events: none; }
-.canvas-status.error { color: #9e2230; }
+/* Üzenetsáv: alul középen, egy sorral a gombsor fölött (sosem lóg a gombokra); egy sor magassága egy gombé, több sornál
+   annak többszöröse; legfeljebb a vászon fele széles (hosszabb szöveg több sorba törik). Három szint: sima üzenet,
+   figyelmeztetés (sárga), hiba (piros) – editor.js statusLevel. */
+.canvas-status { position: absolute; left: 50%; bottom: calc(var(--bar-inset, 6px) + 2 * var(--tool-button-size, 32px) + 12px); transform: translateX(-50%);
+  box-sizing: border-box; width: max-content; max-width: min(50%, calc(100% - 28px)); margin: 0; padding: 0 14px;
+  line-height: var(--tool-button-size, 32px); min-height: var(--tool-button-size, 32px); border-radius: var(--btn-radius, 6px);
+  background: #fff; color: var(--ink, #182335); font-size: .9rem; text-align: center; overflow-wrap: anywhere; pointer-events: none;
+  box-shadow: 0 4px 14px #1c31532e; z-index: 5; }
+/* A szint színe minden témában ugyanaz (a témák panelszíne nem írhatja felül). */
+.canvas-status.warning { background: #ffd84d !important; color: #2f2400 !important; border-color: #2f2400 !important; }
+.canvas-status.error { background: #c62836 !important; color: #fff !important; border-color: #fff !important; }
 .worksheet-notes { margin-top: 18px; padding: 22px; }
 .context-menu { position: fixed; z-index: 8; width: 228px; padding: 7px; display: grid; gap: 3px; box-shadow: 0 10px 25px #1c315326; }
 .context-menu .button { justify-content: flex-start; border-color: transparent; white-space: normal; }

@@ -1,3 +1,11 @@
+- 2026-12-09 · Szerveres .web-raszterezés kipróbálva Chrome-ban és Safariban (automatikus első kép, pillanatkép ~0,9 mp, élőből passzívba „Rendering…” felirattal ~6 mp, tartalék a böngészőben kiírt okkal): `Tests/Perf/chrome-server-raster.mjs`, `safari-server-raster.py`.
+- 2026-12-09 · .web képek szerveres raszterezése fej nélküli Chrome-mal (Admin kapcsoló + projektenkénti Admin-engedély): pillanatkép, passzív kép és a kép nélküli doboz automatikus képe a szerveren készül, hiba esetén a böngésző készíti, kiírt okkal.
+- 2026-12-09 · Oldaltérkép: a lap elhagyása után a kártya bélyegképe magától, kb. 3–4 mp alatt frissül (eddig ~7 mp; és ha az oldaltérkép a kilépés feldolgozása előtt kérte a képet mentés nélküli látogatásnál, sosem készült újra az újratöltésig).
+- 2026-12-09 · Kézi állapotmentés (Mentett állapotok → Mentés, Ctrl+S) és visszaállítás után a lap bélyegképe azonnal elkészül, és az oldaltérkép kártyája frissül, akkor is, ha a lapon bent vannak.
+- 2026-12-09 · Élő .web doboz Safariban: kicsinyítés / nagyítás közben az élő ablak helyett a doboz (a látott állapotot mutató) képe látszik – a saját rétegű oldal (elmosás, szűrő, `will-change`) Safariban minden léptékváltáskor újrarajzolódott (G9: 12–20 fps, 1–2 mp-es képkockák → 60 fps).
+- 2026-12-09 · Bélyegkép: a háttérben készülő bélyegkép a .web-dobozok nagy (1,5 MB fölötti, pl. Safari PNG-) képének kicsinyített másolatát is elkészíti – eddig a doboz üres maradt a bélyegképen.
+- 2026-12-09 · A .web dobozba (Ctrl-lal, oldalelemre) húzott vonal vége a mutató alatt marad nagy, a dobozból kilógó elemen is (élő és kép módban; a szerver rajza ugyanígy).
+- 2026-12-09 · Az élő .web doboz mozgatásakor a kijelölés kerete a dobozzal együtt mozog (nem marad ott a régi helyén elengedésig).
 - 2026-12-08 · Oldaltérkép: a Szerkesztők, a csevegés és a Log szekció is helyben igazodik élő frissítéskor (eddig a szkript színezése miatt minden frissítéskor kicserélődött és villant); a csevegés csak új üzenetnél görget az aljára.
 - 2026-12-08 · Log oldal: a lista és az oszlopok tárolói megmaradnak újrarajzoláskor, a sorok nem kerülnek ki az oldalból; a relatív idő a megtartott soron frissül (nem cserélődik percenként a sor).
 - 2026-12-08 · A Log Vissza-címének tesztje (TrackSecurityTests) az új viselkedéshez igazítva (lapról nyitva a projekt oldaltérképe).
@@ -597,3 +605,16 @@
 - 2026-11-30 · Oldaltérkép: a csevegés saját frissítési csatornát kapott – új üzenetnél (a szerkesztőből is) csak a csevegés-szekció töltődik le (`/api/chat-section/…`), az oldal többi része nem, és a szerver sem rajzolja újra; a saját üzenet is a könnyű csevegés-címen megy.
 - 2026-11-30 · Oldaltérkép: a két oldal megcserélve – balra a megtekintő, a fa, a beállítások és a fájlok, jobbra felül a csevegés (legfeljebb rögzített magasságú, belül görgethető lista), alatta a Log.
 - 2026-11-30 · Oldaltérkép: a Projekt beállítások a jobb sávba, a Log alá kerültek; balra a megtekintő, a fa és a letölthető fájlok.
+- 2026-12-09 · Élő .web doboz „statikus, a módváltó tiltva”: az ok a bekapcsolt LowPerformance mód volt (L); mostantól ilyenkor is fut a kijelölt (vagy interaktív) élő doboz, a többi a képét mutatja.
+- 2026-12-09 · Passive .web doboz: a vászon nagyítása közben a szeletek helyett a látható rész képernyőméretű képe skálázódik (Safari: 44 → 60 fps, a legnagyobb képkocka 223 → 19 ms); kicsinyített nézetben fél felbontású szeletek töltődnek.
+- 2026-12-09 · Élő .web doboz átméretezése után a pillanatkép magától újrakészül (a régi arányú kép nagyítva / vágva látszott zoom közben és ébredéskor).
+- 2026-12-09 · A helyi menü azonnal bezárul a Live / Passive módváltó megnyomásakor.
+- 2026-12-09 · Passive .web doboz: a horgonyra kötött, szabad végű vonal nem kerül a doboz mögé, amíg a horgonya látszik.
+- 2026-12-09 · Jobb kattintás (helyi menü) .web dobozon nem vált többé zoom-képre: nincs villanás / „ZoomIn”, a képcsere csak tényleges léptékváltáskor indul.
+- 2026-12-09 · Élő .web doboz csúnya árnyékai zoom közben (Safari): a böngészőben készült pillanatképet bekapcsolt szerveres raszterezésnél a szerver magától újrakészíti; a szerveres képen a görgetéshez kötött beúszások kész állapotban vannak (egyezik az élő oldallal).
+- 2026-12-09 · Szerveres raszterezés: a szerver újraindítása utáni első kép „a renderelő nem indult el” hibája javítva (a csövek leírói ütköztek a gyereknek szánt 3 / 4 leíróval).
+- 2026-12-09 · Admin → Szerveres raszterezés: állítható korlát – összesen hány Chrome-folyamat futhat (1–8), projektenként hány kép várhat (1–50).
+- 2026-12-09 · Szerkesztő: egységes üzenetsáv alul középen, a gombsor fölött (soronként egy gombnyi magas, legfeljebb a vászon fele széles): sima üzenet, sárga figyelmeztetés, piros hiba (megszakadt kapcsolat, szerver).
+- 2026-12-09 · Csak olvasható lapon (pl. bejelentkezés nélkül) doboz vagy vonal húzására / dupla kattintására sárga figyelmeztetés jelenik meg.
+- 2026-12-09 · Passive .web doboz: ha a nagyítás indulásakor nincs kész zoom-kép (friss görgetés, új szeletek), azonnal elkészül, és még a mozdulat alatt a szeletek helyére lép (Safari, görgetés után azonnali zoom: 57–60 fps).
+- 2026-12-09 · Kijelölt passzív .web doboz fölött a görgő már soha nem nagyítja a vásznat: ferde görgetésnél (oldalirány a nagyobb) és akkor sem, ha a mutató alatt nem a görgethető kép van (vonal, rejtett szeletrács); próba: `Tests/Perf/chrome-plain-wheel.mjs`.

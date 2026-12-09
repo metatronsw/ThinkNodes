@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-09 – Szerveres raszterezés a .web képekhez, üzenetsáv
+
+- **Szerveres raszterezés (Admin → Szerveres raszterezés):** bekapcsolva a .web dobozok képét (pillanatkép, passzív kép, bélyegkép) a szerveren futó fej nélküli Chrome készíti – csak az Admin által engedélyezett projektekben. Ha a szerver nem tud képet adni, a szerkesztő kiírja az okot, és a böngésző készíti el. A szerveren a `deploy/install.sh` telepíti a renderelőt.
+- **Korlátok:** az Admin panelen állítható, hogy összesen hány Chrome-folyamat futhat egyszerre (1–8), és projektenként hány kép várhat a sorban (1–50).
+- **LowPerformance mód (L):** a kijelölt (vagy interaktív) élő .web doboz ilyenkor is fut, a többi áll.
+- **Passzív .web doboz:** a vászon nagyítása közben a látható rész képe skálázódik, a valódi szeletek a mozdulat végén jönnek vissza (Safariban jóval simább); kicsinyítve fél felbontású szeletek töltődnek. Kijelölt passzív doboz fölött a görgő mindig a képet görgeti, a vásznat nem nagyítja.
+- **Élő .web doboz:** átméretezés után a pillanatkép magától újrakészül; a horgonyra kötött, szabad végű vonal a doboz fölött marad, amíg a horgonya látszik; a jobb kattintás nem vált képre.
+- **Üzenetsáv:** a szerkesztő minden üzenete alul középen, a gombsor fölött jelenik meg (legfeljebb a vászon fele széles, több sorba tördelve): sima üzenet, sárga figyelmeztetés, piros hiba (megszakadt kapcsolat, szerver).
+- **Csak olvasható lap:** doboz vagy vonal húzására / dupla kattintására sárga figyelmeztetés jelzi, hogy a lap nem szerkeszthető (pl. nincs bejelentkezve).
+- **Helyi menü:** a Live / Passive módváltó megnyomásakor azonnal bezárul.
+
 ## 2026-12-08 – Villanásmentes élő frissítés
 
 - **Oldaltérkép és főoldal:** élő frissítéskor csak az változik, ami tényleg más – egy lap szerkesztése után csak annak a kártyája, új üzenetnél csak az új csevegés-kártya, új ticketnél csak az új Log-sor; a többi kártya nem villan. A lenyitott mappák, a nyitott menü, a félig megírt üzenet és a csevegés görgetése megmarad.

@@ -5,7 +5,7 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
-const {anchorBox, edgeEndpoint, edgeGeometry, placedBox, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc} = await import("../../Public/geometry.js");
+const {anchorBox, anchoredBox, edgeEndpoint, edgeGeometry, placedBox, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc} = await import("../../Public/geometry.js");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
 const box = (id, x, y, extra = {}) => ({id, type: "box", text: id, shape: "rectangle", fill: 2, textCol: 1, fontSz: 16, align: "center",
@@ -43,6 +43,9 @@ const setups = {
   // Nagy weboldal-elemre (CTRL) kötött vég: horgony és benne arányos hely; ismeretlen helyű elemnél a hely nem számít.
   "horgony és hely benne (nagy elem)": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", anchor: "#kartya", at: [.75, .25]}})],
     anchors: {b: {"#kartya": [.1, .1, .6, .8]}}},
+  // A dobozból kilógó (görgetett, széles) elem: a hely a teljes elemben számít, a vég a dobozon belül marad (2026-12-09).
+  "horgony és hely benne, a dobozból kilógó elem": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", anchor: "#keret", at: [.4, .3]}})],
+    anchors: {b: {"#keret": [-.2, -1.5, 1.4, 6]}}},
   "horgony és hely a forrásvégen, ismeretlen elem (a doboz széle)": {nodes: row, edges: [wire("e1", "a", "b", {srcAnchor: "#nincs", srcAt: [.2, .2]})], anchors: {}},
   "konténer és belső doboza (nincs eltolás)": {nodes: [box("a", 0, 0, {w: 600, h: 400, container: true}), box("b", 120, 60, {parent: "a"})],
     edges: [wire("e1", "a", "b"), wire("e2", "b", "a")]},
@@ -62,8 +65,8 @@ function paths({nodes: stored, edges: storedEdges, anchors = {}}) {
       if (anchor) {
         const ratios = anchors[node.id]?.[anchor];
         if (!ratios) return node;
-        node = anchorBox(node, {x: node.position.x - node.width / 2 + ratios[0] * node.width, y: node.position.y - node.height / 2 + ratios[1] * node.height,
-          width: ratios[2] * node.width, height: ratios[3] * node.height});
+        return anchoredBox(node, {x: node.position.x - node.width / 2 + ratios[0] * node.width, y: node.position.y - node.height / 2 + ratios[1] * node.height,
+          width: ratios[2] * node.width, height: ratios[3] * node.height}, at);
       }
       return at ? placedBox(node, at) : node;
     };
@@ -99,5 +102,11 @@ if (process.argv.includes("--write")) {
   const below = anchorBox(node, {x: 50, y: 400, width: 40, height: 20});
   assert.deepStrictEqual([below.position.y, below.height], [100, 1], "a kigörgetett horgony a doboz alsó szélére kerül");
   assert.equal(anchorBox(node, null), node, "hely nélkül a doboz maga");
+  // A dobozból kilógó elemen belüli hely a mutató alatt marad (a teljes elemhez mért arány, utána a dobozra szorítva).
+  const tall = {x: -100, y: -500, width: 400, height: 2000}, under = [(120 + 100) / 400, (60 + 500) / 2000];
+  const at = anchoredBox(node, tall, under).position;
+  assert.ok(Math.abs(at.x - 120) < 1e-9 && Math.abs(at.y - 60) < 1e-9, "a vég a mutató alatt");
+  assert.deepStrictEqual(anchoredBox(node, tall, [.95, .1]).position, {x: 200, y: 0}, "a dobozon kívüli hely a doboz szélére szorul");
+  assert.deepStrictEqual(anchoredBox(node, tall), anchorBox(node, tall), "hely nélkül a vágott elem");
   passed("Passed wire path parity (" + cases.length + " cases).");
 }

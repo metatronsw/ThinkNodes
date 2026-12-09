@@ -243,7 +243,8 @@ function adopt(page, {submitted = false} = {}) {
 
 // Változáskor az oldal újra lekérve, a részei helyben cserélve (a kártyák képe csak új bélyegképnél változik: a lap
 // szerkesztése közben a régi marad, a kép az utolsó résztvevő kilépésekor készül újra). Szerkesztés közben ritkítva: a frissítés a
-// változások után 3 mp csendet vár, de folyamatos szerkesztésnél is legalább 10 mp-enként megjön.
+// változások után 3 mp csendet vár, de folyamatos szerkesztésnél is legalább 10 mp-enként megjön; nyugalomból jövő egyetlen
+// változás (pl. a lap elhagyása után elkészült bélyegkép) fél mp után.
 watchPageUpdates(async (signal, incoming) => {
   const {response, page} = incoming ?? await fetchPage(signal);
   if (signal?.aborted) return;

@@ -8,7 +8,7 @@ import Glibc
 
 /// A szerkesztő hídjának (Public/web-bridge.js) változata a beillesztett címben: a böngésző a régit nem használja
 /// tovább (a fájl gyorsítótárazható). A híd minden változásakor léptetni kell.
-public let webBridgeVersion = 7
+public let webBridgeVersion = 9
 
 /// A .web oldalba injektált `<base>` alatti címek: `{scope}_tn-assets/{lease vagy public}/{a projekten belüli útvonal}`.
 /// Az útvonal a lemezt tükrözi (`mappa/név.web/...`), így a böngésző által feloldott `../` hivatkozás
@@ -678,9 +678,12 @@ package enum WebScreenshot {
         package var columns: [Int]?
         /// A teljes tartalomszélesség a doboz (nézetablak) szélességéhez mérve (≥ 1; a doboznál nem szélesebb oldalnál hiányzik).
         package var span: Double?
+        /// A képet a szerveres renderelő készítette (ServerRaster); a böngészőben készült képnél hiányzik. A szerkesztő
+        /// ebből tudja, hogy a gyengébb (böngészős) képet bekapcsolt szerveres raszterezésnél érdemes újrakészíteni.
+        package var server: Bool?
 
-        package init(width: Int, height: Int, scale: Double? = nil, anchors: [String: [Double]] = [:], tiles: [Int]? = nil, columns: [Int]? = nil, span: Double? = nil) {
-            self.width = width; self.height = height; self.scale = scale; self.anchors = anchors; self.tiles = tiles; self.columns = columns; self.span = span
+        package init(width: Int, height: Int, scale: Double? = nil, anchors: [String: [Double]] = [:], tiles: [Int]? = nil, columns: [Int]? = nil, span: Double? = nil, server: Bool? = nil) {
+            self.width = width; self.height = height; self.scale = scale; self.anchors = anchors; self.tiles = tiles; self.columns = columns; self.span = span; self.server = server
         }
         /// Csak érvényes horgonyok maradnak: legfeljebb 64, választó legfeljebb 256 karakter, négy véges szám.
         package static func cleaned(_ anchors: [String: [Double]], limit: Int = 64) -> [String: [Double]] {
@@ -689,7 +692,7 @@ package enum WebScreenshot {
         }
     }
     /// Képméret a fájl fejlécéből (PNG, WebP VP8 / VP8L / VP8X).
-    static func pixelSize(_ url: URL) -> (width: Int, height: Int)? {
+    package static func pixelSize(_ url: URL) -> (width: Int, height: Int)? {
         guard let handle = try? FileHandle(forReadingFrom: url), let data = try? handle.read(upToCount: 65_536), data.count >= 30 else { return nil }
         let b = [UInt8](data)
         if b.starts(with: [0x89, 0x50, 0x4e, 0x47]) {
