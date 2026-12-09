@@ -619,3 +619,15 @@
 - 2026-12-09 · Passive .web doboz: ha a nagyítás indulásakor nincs kész zoom-kép (friss görgetés, új szeletek), azonnal elkészül, és még a mozdulat alatt a szeletek helyére lép (Safari, görgetés után azonnali zoom: 57–60 fps).
 - 2026-12-09 · Kijelölt passzív .web doboz fölött a görgő már soha nem nagyítja a vásznat: ferde görgetésnél (oldalirány a nagyobb) és akkor sem, ha a mutató alatt nem a görgethető kép van (vonal, rejtett szeletrács); próba: `Tests/Perf/chrome-plain-wheel.mjs`.
 - 2026-12-09 · Szöveg- és kódfájl doboz (json, css, txt): kijelöléskor nem vált betűtípust – a kód a doboz saját betűjét kapja (SF Mono; eddig a lapon Menlo, a nyugalmi képen Courier), a sormagasság egész képpont, a nyugalmi kép a `-` és a `?` után is tör, mint a böngésző.
+- 2026-12-09 · MCP: a projekt-token követi a projekt átnevezését.
+- 2026-12-09 · MCP: tárolt fájl és weboldal átnevezése, lomtárba tétele (`manage_file`), mappa áthelyezése (`move_folder`).
+- 2026-12-09 · MCP: az AI által írt Chat-üzenet és Log-bejegyzés „AI” jelzést kap a név mellett.
+- 2026-12-09 · MCP: táblázat létrehozása, celláinak írása és olvasása (`write_table`, `read_table`), grafikon (`add_chart`).
+- 2026-12-09 · MCP: az AI elkészíttetheti a weboldal-doboz képét a szerveren, ahol az Admin engedélyezte (`render_web`); a `view_sheet` képén a weboldal is látszik.
+- 2026-12-09 · MCP: a `read_table` tartományt és lapozást kapott, és a táblázat CSV-pillanatképként is lekérhető (válaszban és egyszer használható letöltési címen); a böngészős CSV-export tartományt is fogad.
+- 2026-12-09 · MCP: az AI hibát kap, ha olyan dobozt vagy vonalat írna felül, amit az utolsó olvasása óta más módosított; a `write_table` sikertelen lapmentésnél visszaállítja a táblázat régi tartalmát.
+- 2026-12-09 · Négy új dobozalak: letört sarkú, levágott (jobb alsó) sarkú, trapéz, kapszula; új vonaltípus: hullámos (a hullámok száma a távolsággal nő).
+- 2026-12-09 · MCP: az utasítás kimondja a két doboz közti legfeljebb két vonal szabályát és a kétirányú kapcsolat jelölését, leírja a vonalvég pontos helyét a dobozon belül és a rácsot (`read_sheet` `grid`).
+- 2026-12-09 · Gyors eszközök (helyi menü): megjelennek az új dobozalakok és a hullámos vonal gombjai (hiányoztak a `quick-tools.json` listájából).
+- 2026-12-09 · MCP: a vonalak azonosítóval olvashatók, módosíthatók és törölhetők; azonos irányú második vonal más végponttal létrehozható; a nem egyértelmű dobozpáros hivatkozás hibát ad, nem töröl mindent.
+- 2026-12-09 · MCP: műveletazonosító (`operation_id`) az író eszközökön: ismételt hívás nem készít másolatot; próba (`dry_run`) változáslistával az `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart` eszközön.

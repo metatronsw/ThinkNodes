@@ -45,6 +45,9 @@ package func automaticBorder(_ fill: String) -> String {
 package enum Shape: String, Codable, Sendable {
     case rounded, rectangle, ellipse, diamond
     case triangle, pentagon, hexagon, parallelogram
+    /// Téglalap 45°-ban letört sarkokkal; téglalap, amelynek csak a jobb alsó sarka van (jelentősen) letörve; trapéz
+    /// (a teteje rövidebb az aljánál); kapszula (a két rövidebb oldala félkör).
+    case chamfered, cutCorner, trapezoid, capsule
 }
 
 package enum LabelAlignment: String, Codable, Sendable {
@@ -514,7 +517,7 @@ package func plainFirstLine(_ text: String) -> String {
 }
 
 package enum ConnectionType: String, Codable, CaseIterable, Sendable {
-    case straight, sCurve, zigzag, lightning, arc, rope
+    case straight, sCurve, zigzag, lightning, arc, rope, wavy
 
     package var label: String {
         switch self {
@@ -524,6 +527,7 @@ package enum ConnectionType: String, Codable, CaseIterable, Sendable {
         case .lightning: "Zigzag"
         case .arc: "Íves"
         case .rope: "Kötél"
+        case .wavy: "Hullámos"
         }
     }
 }

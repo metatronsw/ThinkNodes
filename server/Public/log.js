@@ -99,6 +99,7 @@ function ago(value) {
   if (seconds < 86400 * 7) return Math.floor(seconds / 86400) + " napja";
   return new Date(value).toLocaleDateString("hu-HU", {year: "numeric", month: "short", day: "numeric"});
 }
+const aiBadge = on => on ? element("span", {class: "ai-badge", title: "AI írta, a szerző nevében", text: "AI"}) : null;
 function person(name, withName = true) {
   const info = data.people[name] ?? {avatar: 1, color: "#888888"};
   const label = element("span", {class: "track-person-name", text: name});
@@ -663,7 +664,7 @@ function detailActions(ticket) {
 
 function commentView(ticket, comment) {
   const mine = comment.author === data.me;
-  const head = element("div", {class: "track-comment-head"}, [person(comment.author),
+  const head = element("div", {class: "track-comment-head"}, [person(comment.author), aiBadge(comment.ai),
     element("time", {datetime: comment.created, title: when(comment.created), text: ago(comment.created)}),
     comment.edited ? element("span", {class: "muted", title: when(comment.edited), text: "(szerkesztve)"}) : null,
     data.writable && !ticket.trashed && mine && editingComment?.id !== comment.id
@@ -727,7 +728,7 @@ function detailView() {
     header,
     // Alul, mint a lista kis kártyáján: balra az adatok (szerző, idő, határidő), jobbra a reakciók.
     element("footer", {class: "track-detail-foot"}, [
-      element("div", {class: "track-row-meta"}, [person(ticket.author), element("time", {datetime: ticket.created, title: when(ticket.created), text: when(ticket.created)}),
+      element("div", {class: "track-row-meta"}, [person(ticket.author), aiBadge(ticket.ai), element("time", {datetime: ticket.created, title: when(ticket.created), text: when(ticket.created)}),
         dueBadge(ticket.due, ticket.status)]),
       ticket.trashed ? null : reactionBar(ticket.reactions, undefined, ticket.author),
     ]),

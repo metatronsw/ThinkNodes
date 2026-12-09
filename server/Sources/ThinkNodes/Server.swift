@@ -819,6 +819,9 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     configureAdmin(app, store: store, live: live, google: google != nil)
     configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts, google: google != nil)
+    // MCP-végpont külső AI-nak (docs/mcp-plan.md): a végpont a munkamenet nélküli gyökéren, a tokenoldal a Fiók alatt.
+    let mcpAccess = McpAccess(file: store.dataRoot.appendingPathComponent(".mcp.json"))
+    configureMcp(application, pages: app, store: store, live: live, track: track.track, access: mcpAccess, passwordAttempts: passwordAttempts)
 
     /// A lap szerkesztője (docs/url-plan.md: a mappa címe query nélkül, vagy `?page=<lap>`). A `path` feloldott lap (a
     /// lapfájl neve ismert): a mentés mindig ennek a kifejezett címére megy (`data-path`), akkor is, ha a mappa címén nyílt.
@@ -1838,6 +1841,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             // A projekt átnevezése: a projekt abszolút laplinkjei (`/regi/...`) az új névre.
             if action.action == "rename", action.scope == "project", let result, result.parts[0] != path.parts[0] {
                 _ = updateFolderLinks(project: result.parts[0], from: [path.parts[0]], to: [result.parts[0]], identity: identity)
+                mcpAccess.renameProject(from: path.parts[0], to: result.parts[0])
             }
             // Lap átnevezése: a rá mutató laplinkek (`mappa/lapnév`) az új nevet kapják, mint a mappa átnevezésénél.
             if action.action == "rename", let result, result.parts == path.parts, let old = path.sheet, let new = result.sheet, old != new {
@@ -1941,6 +1945,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                     // A projekt átnevezése: a projekt abszolút laplinkjei (`/regi/...`) az új névre (mint az /api/document-nél).
                     if form.action == "rename", let moved, moved.parts[0] != path.parts[0] {
                         _ = updateFolderLinks(project: moved.parts[0], from: [path.parts[0]], to: [moved.parts[0]], identity: identity)
+                        mcpAccess.renameProject(from: path.parts[0], to: moved.parts[0])
                     }
                     return moved
                 }
@@ -3024,6 +3029,11 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     /// az útvonalban nem cím: a lapot a `?page=` jelöli.
     @Sendable func worksheetOrPresentation(_ req: Request) async throws -> Response {
         let identity = try session(req, store: store)
+        // `/<projekt>/?mcp` böngészőből: a végpont POST-ot vár (Mcp.swift); itt a projekt tokenjeinek oldala nyílik
+        // (a címben esetleg megadott token nem megy tovább).
+        if mcpQuery(req) != nil, let first = req.url.path.split(separator: "/").first {
+            return redirect("/account/mcp?project=" + String(first))
+        }
         let candidates = try WebPresentationRequest.candidates(req.url.path)
         if !candidates.isEmpty, let result = try await serveWebPresentation(req, candidates: candidates, identity: identity, store: store, webSessions: webSessions) {
             return result
@@ -3453,7 +3463,7 @@ private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?,
         return separator + """
             <li class="sitemap-chat-line\(message.author == me ? " is-mine" : "")\(mentioned ? " is-mention" : "")" data-id="\(escaped(message.id))">\
             <span class="sitemap-chat-head">\(avatarSymbol(message.avatar ?? 1, color: message.color ?? "#888888", classes: "track-avatar"))\
-            <strong class="track-person-name" data-color="\(escaped(message.color ?? ""))">\(escaped(message.author))</strong>\
+            <strong class="track-person-name" data-color="\(escaped(message.color ?? ""))">\(escaped(message.author))</strong>\(message.ai == true ? aiBadge : "")\
             <time datetime="\(ISO8601DateFormatter().string(from: message.time))">\(times.string(from: message.time))</time>\(remove)</span>\
             <span class="sitemap-chat-text">\(escaped(message.text))</span></li>
             """
@@ -5230,6 +5240,7 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
               <a class="button" href="/account?tab=nev" data-dialog="account-name">\(uiIcon("edit"))Megjeleníthető név</a>
               <a class="button" href="/account?tab=pw" data-dialog="account-password">\(uiIcon("lock"))Jelszó módosítása</a>
               \(google || user.google != nil ? "<a class=\"button\" href=\"/account?tab=google\" data-dialog=\"account-google\">Google-fiók</a>" : "")
+              <a class="button" href="/account/mcp">AI-hozzáférés (MCP)</a>
             </div>
             """
         dialogs = dialog("avatar", "Avatar és szín",

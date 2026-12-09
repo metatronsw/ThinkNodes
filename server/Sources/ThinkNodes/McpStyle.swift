@@ -1,0 +1,726 @@
+import Foundation
+import ThinkRender
+
+// MCP: a dobozok és vonalak megjelenése, a lap olvasása és szerkesztése, újrarendezés (docs/mcp-plan.md). A külső nevek
+// (`font_size`, `style`, `thickness`…) a szerződés részei; a lapmodell mezőire itt fordulnak le, így a modell változását
+// a fordító itt jelzi. A hibák az AI-nak szólnak (angolul, hogy javítani tudja a hívást).
+
+extension Outline {
+    /// Szín az AI-tól: a paletta egy neve (`Outline.colors`) vagy `#rrggbb`.
+    static func paint(_ raw: String, at place: String) throws -> String {
+        if let id = colors[raw.lowercased()] { return "@\(id)" }
+        if raw.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil { return raw.lowercased() }
+        throw OutlineError("Unknown color \"\(raw)\" on \(place). Use a name (" + colors.keys.sorted().joined(separator: ", ") + ") or #rrggbb.")
+    }
+
+    /// Megjegyzés (a doboz alatt álló szöveg: fájldoboznál és előnézetet mutató linkes doboznál): legfeljebb két sor,
+    /// 200 karakter, formázás nélkül. A doboz tartalma ilyenkor a fájl, illetve az előnézet – a szöveg csak kísérő.
+    static let captionLimit = 200
+    static func isCaption(_ node: Idea) -> Bool {
+        node.file != nil || (node.link != nil && node.link?.kind != .web && node.staticPreview != true) || node.link?.kind == .web
+    }
+    static func checkCaption(_ text: String, at place: String) throws {
+        let lines = text.split(whereSeparator: \.isNewline)
+        let formatted = text.range(of: #"(^|\n)\s*(#{1,6}\s|[-*+]\s|\d+\.\s|>)|\*\*|__|`|\[[^\]]*\]\("#, options: .regularExpression) != nil
+        guard text.count <= captionLimit, lines.count <= 2, !formatted else {
+            throw OutlineError("\(place): this box shows a file or a preview, so its `text` is a comment under the box: plain text without markdown, at most 2 lines and \(captionLimit) characters.")
+        }
+    }
+
+    /// A tárolt szín neve az AI-nak (a paletta neve, különben a tárolt érték).
+    static func colorName(_ stored: String) -> String {
+        if stored.hasPrefix("@"), let id = Int(stored.dropFirst()), let name = colors.filter({ $0.value == id && $0.key != "default" }).keys.sorted().first { return name }
+        return stored
+    }
+}
+
+private func flag(_ item: [String: Any], _ key: String, at place: String) throws -> Bool? {
+    guard let raw = item[key], !(raw is NSNull) else { return nil }
+    guard let value = raw as? Bool else { throw OutlineError("\(place).\(key) must be true or false.") }
+    return value
+}
+
+private func number(_ item: [String: Any], _ key: String, _ range: ClosedRange<Double>, at place: String) throws -> Double? {
+    guard let raw = item[key], !(raw is NSNull) else { return nil }
+    guard let value = (raw as? NSNumber)?.doubleValue, value.isFinite, range.contains(value) else {
+        throw OutlineError("\(place).\(key) must be a number between \(Int(range.lowerBound)) and \(Int(range.upperBound)).")
+    }
+    return value
+}
+
+private func choice(_ item: [String: Any], _ key: String, _ allowed: [String], at place: String) throws -> String? {
+    guard let raw = item[key], !(raw is NSNull) else { return nil }
+    guard let value = raw as? String, allowed.contains(value) else {
+        throw OutlineError("\(place).\(key) must be one of: " + allowed.joined(separator: ", ") + ".")
+    }
+    return value
+}
+
+/// Egy doboz megjelenése a szövegén, nevén, színén, alakján és linkjén túl; a meg nem adott mező nem változik.
+struct BoxStyle: Equatable {
+    var textColor: String?
+    var fontSize: Double?
+    var bold: Bool?
+    var italic: Bool?
+    var underline: Bool?
+    var uppercase: Bool?
+    var justified: Bool?
+    var align: LabelAlignment?
+    var valign: VerticalAlignment?
+    /// `solid` (kitöltött) vagy `none` (keret és háttér nélkül, csak a szöveg).
+    var background: String?
+    var animation: BoxAnimation?
+    /// Kiemelés (árnyékkal a vászon fölé emelve); konténerben lévő dobozon nincs.
+    var highlight: Bool?
+    var locked: Bool?
+    var tags: [String]?
+    /// Link egy lapra a projekten belül (`mappa/lap`); üres szöveg: a link törlése.
+    var sheet: String?
+    /// Linkes dobozon: true = a hivatkozott lap / oldal előnézete látszik; false (az AI-tól ez az alap) = a doboz szövege.
+    var preview: Bool?
+    /// Weboldal-doboz: `live` (élő oldal) vagy `passive` (az oldal görgethető képe); és az oldalnagyítás százalékban.
+    var webMode: String?
+    var webZoom: Double?
+    var x: Double?
+    var y: Double?
+    var width: Double?
+    var height: Double?
+
+    static let webModes = ["live", "passive"]
+    static let animations = ["none", "pulse", "blink", "rock", "hop"]
+    static let backgrounds = ["solid", "none"]
+
+    init() {}
+
+    init(_ item: [String: Any], at place: String) throws {
+        if let raw = item["text_color"] as? String { textColor = try Outline.paint(raw, at: place) }
+        fontSize = try number(item, "font_size", 8...200, at: place)?.rounded()
+        bold = try flag(item, "bold", at: place)
+        italic = try flag(item, "italic", at: place)
+        underline = try flag(item, "underline", at: place)
+        uppercase = try flag(item, "uppercase", at: place)
+        justified = try flag(item, "justified", at: place)
+        align = try choice(item, "align", ["left", "center", "right"], at: place).flatMap(LabelAlignment.init(rawValue:))
+        valign = try choice(item, "valign", ["top", "middle", "bottom"], at: place).flatMap(VerticalAlignment.init(rawValue:))
+        background = try choice(item, "background", Self.backgrounds, at: place)
+        animation = try choice(item, "animation", Self.animations, at: place).flatMap(BoxAnimation.init(rawValue:))
+        highlight = try flag(item, "highlight", at: place)
+        locked = try flag(item, "locked", at: place)
+        if let raw = item["tags"], !(raw is NSNull) {
+            guard let list = raw as? [String], list.count <= 32 else { throw OutlineError("\(place).tags must be an array of at most 32 words.") }
+            tags = list
+        }
+        if let raw = item["sheet"], !(raw is NSNull) {
+            guard let value = raw as? String else { throw OutlineError("\(place).sheet must be a sheet path inside the project.") }
+            sheet = value
+        }
+        preview = try flag(item, "preview", at: place)
+        webMode = try choice(item, "web_mode", Self.webModes, at: place)
+        webZoom = try number(item, "web_zoom", 25...200, at: place)
+        x = try number(item, "x", -100_000...100_000, at: place)
+        y = try number(item, "y", -100_000...100_000, at: place)
+        width = try number(item, "width", 24...4096, at: place)
+        height = try number(item, "height", 24...16_000, at: place)
+    }
+
+    var changesText: Bool {
+        textColor != nil || fontSize != nil || bold != nil || italic != nil || underline != nil || uppercase != nil || justified != nil
+            || align != nil || valign != nil
+    }
+
+    /// - `project`: a projekt kulcsa (a laplink teljes útvonalához).
+    func apply(to node: inout Idea, project: String, at place: String) throws {
+        if changesText || background != nil || animation != nil {
+            guard node.isBox else { throw OutlineError("\(place): text style, background and animation apply to plain boxes only (this is a \(node.type)).") }
+        }
+        if let textColor { node.textColor = textColor }
+        if let fontSize { node.fontSize = fontSize }
+        if let bold { node.bold = bold ? true : nil }
+        if let italic { node.italic = italic ? true : nil }
+        if let underline { node.underline = underline ? true : nil }
+        if let uppercase { node.uppercase = uppercase ? true : nil }
+        if let justified { node.justified = justified ? true : nil }
+        if let align { node.alignment = align }
+        if let valign { node.verticalAlignment = valign }
+        if let background { node.backgroundMode = background == "none" ? .free : nil }
+        if let animation { node.animation = animation == BoxAnimation.none ? nil : animation }
+        if let highlight {
+            guard !highlight || (node.parent == nil && !node.isJunction) else { throw OutlineError("\(place): `highlight` is not available for boxes inside a container.") }
+            node.elevated = highlight ? true : nil
+        }
+        if let locked { node.locked = locked ? true : nil }
+        if let tags {
+            let clean = Idea.normalizedTags(tags)
+            let wanted = Set(tags.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 })
+            guard (clean?.count ?? 0) == wanted.count else {
+                throw OutlineError("\(place): a tag is one word starting with a letter (letters, digits, - and _), e.g. \"draft\".")
+            }
+            node.tags = clean
+        }
+        if let sheet {
+            if sheet.trimmingCharacters(in: .whitespaces).isEmpty {
+                if node.link?.kind == .sheet { node.link = nil; node.staticPreview = nil }
+            } else {
+                let parts = sheet.split(separator: "/").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                let link = NodeLink(kind: .sheet, target: "/" + ([project] + parts).map(WorksheetPath.encodeSegment).joined(separator: "/"))
+                guard !project.isEmpty, !parts.isEmpty, !parts.contains(".."), link.isValid else { throw OutlineError("\(place).sheet must be a sheet path inside the project, like \"folder/sheet\".") }
+                node.link = link
+                node.staticPreview = true
+            }
+        }
+        if let preview, let link = node.link, link.kind != .web { node.staticPreview = preview ? nil : true }
+        if Outline.isCaption(node), !node.text.isEmpty, preview != nil || sheet != nil { try Outline.checkCaption(node.text, at: place) }
+        if webMode != nil || webZoom != nil {
+            guard node.link?.kind == .web else { throw OutlineError("\(place): `web_mode` and `web_zoom` apply to web page boxes only (made with place_web).") }
+            if let webMode { node.webView = webMode == "passive" ? "plain" : "live" }
+            if let webZoom { node.webScale = webZoom == 100 ? nil : webZoom / 100 }
+        }
+        if let x { node.position.x = x.rounded() }
+        if let y { node.position.y = y.rounded() }
+        if let width { node.width = width.rounded() }
+        if let height { node.height = height.rounded() }
+        // A weboldal-doboz hosszabb lehet (16 000), de a területe legfeljebb 4096²; minden más doboz legfeljebb 4096.
+        if node.link?.kind == .web {
+            guard node.width * node.height <= Idea.webArea else { throw OutlineError("\(place): a web page box may be up to 16000 long, but its area at most 4096 × 4096.") }
+        } else if width != nil || height != nil {
+            guard node.width <= 4096, node.height <= 4096 else { throw OutlineError("\(place): width and height are at most 4096.") }
+        }
+    }
+
+    /// A doboz megjelenése az AI-nak (`read_sheet` részletes módja): csak az alapértelmezettől eltérő mezők, a hely és
+    /// a méret mindig.
+    static func describe(_ node: Idea, project: String) -> [String: Any] {
+        var item: [String: Any] = ["x": node.position.x, "y": node.position.y, "width": node.width, "height": node.height]
+        guard !node.isJunction else { return item }
+        item["color"] = Outline.colorName(node.fill)
+        if node.link != nil, node.link?.kind != .web, node.staticPreview != true { item["preview"] = true }
+        if let link = node.link, link.kind == .web {
+            item["web"] = link.target
+            item["web_mode"] = node.webView == "plain" ? "passive" : "live"
+            if let scale = node.webScale { item["web_zoom"] = (scale * 100).rounded() }
+            if let page = node.webPage { item["web_page"] = page }
+        }
+        if let source = node.file?.source { item["file_from"] = source }
+        if let chart = node.chart { item["chart"] = chart.kind }
+        if node.isBox {
+            if node.shape != .rounded { item["shape"] = node.shape.rawValue }
+            if node.textColor != "@1" { item["text_color"] = Outline.colorName(node.textColor) }
+            if node.fontSize != 16 { item["font_size"] = node.fontSize }
+            if node.bold == true { item["bold"] = true }
+            if node.italic == true { item["italic"] = true }
+            if node.underline == true { item["underline"] = true }
+            if node.uppercase == true { item["uppercase"] = true }
+            if node.justified == true { item["justified"] = true }
+            if node.alignment != .center { item["align"] = node.alignment.rawValue }
+            if let valign = node.verticalAlignment, valign != .middle { item["valign"] = valign.rawValue }
+            if node.resolvedBackgroundMode == .free { item["background"] = "none" }
+            if let animation = node.animation, animation != BoxAnimation.none { item["animation"] = animation.rawValue }
+        }
+        if node.elevated == true { item["highlight"] = true }
+        if node.locked == true { item["locked"] = true }
+        if let tags = node.tags { item["tags"] = tags }
+        if let link = node.link, link.kind == .sheet {
+            let parts = WorksheetLink.resolve(link.target, from: [project])
+            item["sheet"] = (parts.first == project ? Array(parts.dropFirst()) : parts).joined(separator: "/")
+        }
+        return item
+    }
+}
+
+/// Egy vonal megjelenése; a meg nem adott mező nem változik.
+struct LineStyle: Equatable {
+    var type: ConnectionType?
+    var appearance: ConnectionAppearance?
+    var size: Int?
+    var color: String?
+    /// `end` (alap), `none`, `both`, `start`.
+    var arrow: String?
+    var label: String?
+    var animated: Bool?
+    /// A vonalvég a weboldal-doboz egy elemén (CSS-választó; üres: leválasztás) és / vagy a dobozon belüli helyen
+    /// (`[x, y]`, 0–1; üres tömb: leválasztás).
+    var fromElement: String?
+    var toElement: String?
+    var fromAt: [Double]?
+    var toAt: [Double]?
+
+    /// Az AI által adott elemnév választóvá: a puszta név az elem `id`-je (`#név`); a `#`, `[`, `.` kezdetű vagy
+    /// összetett szöveg már választó.
+    static func selector(_ raw: String, at place: String) throws -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return nil }
+        let simple = value.range(of: #"^[A-Za-z_][A-Za-z0-9_-]*$"#, options: .regularExpression) != nil
+        let result = simple ? "#" + value : value
+        guard ConnectionTarget.validAnchor(result), simple || value.hasPrefix("#") || value.hasPrefix("[") || value.hasPrefix(".") || value.contains(" ") || value.contains(":") else {
+            throw OutlineError("\(place): give the element's id (like \"buy-button\"), or a CSS selector such as #buy-button or [data-anchor=\"price\"] (max 256 characters).")
+        }
+        return result
+    }
+    private static func spot(_ item: [String: Any], _ key: String, at place: String) throws -> [Double]? {
+        guard let raw = item[key], !(raw is NSNull) else { return nil }
+        guard let list = raw as? [NSNumber], list.isEmpty || list.count == 2 else { throw OutlineError("\(place).\(key) must be [x, y] with numbers from 0 to 1 ([] removes it).") }
+        let value = list.map(\.doubleValue)
+        guard value.isEmpty || ConnectionTarget.validAt(value) else { throw OutlineError("\(place).\(key) must be [x, y] with numbers from 0 to 1 ([] removes it).") }
+        return value
+    }
+
+    /// A vonalfajták külső neve → a lapmodellé.
+    static let lines: [(name: String, type: ConnectionType)] = [
+        ("straight", .straight), ("curve", .sCurve), ("arc", .arc), ("zigzag", .zigzag), ("lightning", .lightning), ("rope", .rope), ("wavy", .wavy)
+    ]
+    static let styles = ConnectionAppearance.allCases.map(\.rawValue)
+    static let arrows = ["end", "none", "both", "start"]
+
+    init() {}
+
+    init(_ item: [String: Any], at place: String) throws {
+        type = try choice(item, "line", Self.lines.map(\.name), at: place).flatMap { name in Self.lines.first { $0.name == name }?.type }
+        appearance = try choice(item, "style", Self.styles, at: place).flatMap(ConnectionAppearance.init(rawValue:))
+        size = try number(item, "thickness", 1...3, at: place).map { Int($0.rounded()) }
+        if let raw = item["color"] as? String { color = try Outline.paint(raw, at: place) }
+        arrow = try choice(item, "arrow", Self.arrows, at: place)
+        if let raw = item["label"], !(raw is NSNull) {
+            guard let value = Outline.string(raw) else { throw OutlineError("\(place).label must be a string.") }
+            label = value
+        }
+        animated = try flag(item, "animated", at: place)
+        for (key, path) in [("from_element", \LineStyle.fromElement), ("to_element", \LineStyle.toElement)] {
+            guard let raw = item[key], !(raw is NSNull) else { continue }
+            guard let value = raw as? String else { throw OutlineError("\(place).\(key) must be a string.") }
+            self[keyPath: path] = try Self.selector(value, at: place + "." + key) ?? ""
+        }
+        fromAt = try Self.spot(item, "from_at", at: place)
+        toAt = try Self.spot(item, "to_at", at: place)
+    }
+
+    var isEmpty: Bool { self == LineStyle() }
+
+    func apply(to edge: inout Connection, at place: String) throws {
+        if let type { edge.type = type }
+        if let appearance { edge.appearance = appearance }
+        if let size { edge.size = size == 1 ? nil : size }
+        if let color { edge.color = color }
+        if let arrow {
+            guard Self.arrows.contains(arrow) else { throw OutlineError("\(place).arrow must be one of: " + Self.arrows.joined(separator: ", ") + ".") }
+            edge.startArrow = arrow == "both" || arrow == "start" ? true : nil
+            edge.endArrow = arrow == "none" || arrow == "start" ? false : nil
+        }
+        if let label {
+            // Egy sor, vezérlőkarakter nélkül, legfeljebb 100 karakter (a lap szabálya: 120 UTF-16 egység).
+            var text = String(String.UnicodeScalarView(label.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : $0 }))
+            text = String(text.trimmingCharacters(in: .whitespaces).prefix(100))
+            while text.utf16.count > 120 { text = String(text.dropLast()) }
+            edge.label = text.isEmpty ? nil : text
+        }
+        if let animated { edge.animated = animated ? true : nil }
+        if let fromElement { edge.sourceAnchor = fromElement.isEmpty ? nil : fromElement }
+        if let toElement { edge.target.anchor = toElement.isEmpty ? nil : toElement }
+        if let fromAt { edge.sourceAt = fromAt.isEmpty ? nil : fromAt }
+        if let toAt { edge.target.at = toAt.isEmpty ? nil : toAt }
+    }
+
+    static func describe(_ edge: Connection) -> [String: Any] {
+        var item: [String: Any] = [:]
+        if edge.type != .straight { item["line"] = lines.first { $0.type == edge.type }?.name ?? edge.type.rawValue }
+        if edge.appearance != .plain { item["style"] = edge.appearance.rawValue }
+        if let size = edge.size, size > 1 { item["thickness"] = size }
+        if let color = edge.color { item["color"] = Outline.colorName(color) }
+        let arrow = edge.hasStartArrow ? (edge.hasEndArrow ? "both" : "start") : (edge.hasEndArrow ? "end" : "none")
+        if arrow != "end" { item["arrow"] = arrow }
+        if edge.animated == true { item["animated"] = true }
+        if let anchor = edge.sourceAnchor { item["from_element"] = anchor }
+        if let anchor = edge.target.anchor { item["to_element"] = anchor }
+        if let at = edge.sourceAt { item["from_at"] = at }
+        if let at = edge.target.at { item["to_at"] = at }
+        return item
+    }
+}
+
+/// Témák és paletták az AI-nak: név szerint választhatók (a sorszám is jó). A lista a témafájlokból jön
+/// (`Public/themes`, `Themes.catalog`), így az új téma magától megjelenik; a rövid jellemzés itt van (új témához ide
+/// kell egy sor, különben csak a neve és a palettái látszanak).
+enum McpThemes {
+    /// A téma neve → egy mondat arról, milyen és mire illik.
+    static let notes: [String: String] = [
+        "ThinkDefault": "the default: clean, friendly rounded boxes on a light canvas; fits anything",
+        "Blueprint": "technical drawing on tracing paper; fits architecture, engineering, system diagrams",
+        "Liquid Glass": "translucent glass boxes over soft colour gradients; fits presentations and showcase sheets",
+        "WhiteBoard": "hand-drawn marker sketch on a whiteboard; fits brainstorming and the playful layout",
+        "Minimalist": "flat, quiet, lots of white space; fits documentation, strict grids and dense trees",
+        "NCurses": "retro text-terminal look with monospace type; fits developer topics and a deliberate retro mood"
+    ]
+
+    private static func fold(_ text: String) -> String {
+        text.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// A témák listája az utasításba: név, jellemzés, paletták.
+    static func summary(_ catalog: [VisualTheme] = Themes.catalog) -> String {
+        catalog.sorted { $0.id < $1.id }.map { theme in
+            "\"\(theme.name)\"" + (notes[theme.name].map { " – " + $0 } ?? "") + "; palettes: " + theme.palettes.map { "\"\($0.name)\"" }.joined(separator: ", ")
+        }.joined(separator: ". ") + "."
+    }
+
+    static func names(_ appearance: Appearance?, _ catalog: [VisualTheme] = Themes.catalog) -> (theme: String, palette: String)? {
+        let current = appearance ?? Appearance()
+        guard let theme = catalog.first(where: { $0.id == current.theme }) else { return nil }
+        return (theme.name, theme.palettes.first { $0.id == current.palette }?.name ?? theme.palettes.first?.name ?? "")
+    }
+
+    /// A kért téma és paletta (név vagy sorszám) a lap megjelenéseként. Csak paletta: a mostani témán belül; csak téma:
+    /// a téma első palettája (ha a mostani sorszám ott nincs).
+    static func resolve(theme: String?, palette: String?, current: Appearance?, _ catalog: [VisualTheme] = Themes.catalog) throws -> Appearance {
+        var result = current ?? Appearance()
+        var chosen = catalog.first { $0.id == result.theme }
+        if let theme {
+            guard let found = catalog.first(where: { fold($0.name) == fold(theme) || String($0.id) == theme }) else {
+                throw OutlineError("Unknown theme \"\(theme)\". Themes: " + catalog.sorted { $0.id < $1.id }.map { "\"\($0.name)\"" }.joined(separator: ", ") + ".")
+            }
+            chosen = found
+            result.theme = found.id
+            if palette == nil, !found.palettes.contains(where: { $0.id == result.palette }) { result.palette = found.palettes.first?.id ?? 1 }
+        }
+        if let palette {
+            guard let chosen, let found = chosen.palettes.first(where: { fold($0.name) == fold(palette) || String($0.id) == palette }) else {
+                throw OutlineError("Unknown palette \"\(palette)\" in theme \"\(chosen?.name ?? "")\". Palettes: " + (chosen?.palettes.map { "\"\($0.name)\"" }.joined(separator: ", ") ?? "") + ".")
+            }
+            result.palette = found.id
+        }
+        return result
+    }
+}
+
+/// A lap vázlata az AI-nak (`read_sheet`): a dobozok a valódi azonosítójukkal (hozzáadáskor, szerkesztéskor ezekkel
+/// hivatkozhatók). `detail`: a hely, a méret és a teljes megjelenés is.
+func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = false, project: String = "") -> [String: Any] {
+    let nodes: [[String: Any]] = sheet.nodes.filter { detail || !$0.isJunction }.map { node in
+        var item: [String: Any] = ["id": node.id, "type": node.type]
+        // Fájl- és előnézetes doboznál a szöveg a doboz alatti megjegyzés.
+        if Outline.isCaption(node) { item["text_is"] = "comment" }
+        if !node.text.isEmpty { item["text"] = node.text.count > textLimit ? String(node.text.prefix(textLimit)) + "…" : node.text }
+        if let name = node.boxName { item["name"] = name }
+        if let parent = node.parent { item["inside"] = parent }
+        if let file = node.file?.filename ?? node.file?.asset { item["file"] = file }
+        if let link = node.link, link.kind != .sheet || !detail { item["link"] = link.target }
+        if detail { item.merge(BoxStyle.describe(node, project: project)) { first, _ in first } }
+        return item
+    }
+    let links: [[String: Any]] = sheet.edges.compactMap { edge in
+        guard let from = edge.source, let to = edge.target.node else { return nil }
+        var item: [String: Any] = ["id": edge.id, "from": from, "to": to]
+        if let label = edge.label, !label.isEmpty { item["label"] = label }
+        // A vég helye részletek nélkül is látszik: ebből különböztethetők meg az azonos dobozpár vonalai.
+        if !detail {
+            if let anchor = edge.sourceAnchor { item["from_element"] = anchor }
+            if let anchor = edge.target.anchor { item["to_element"] = anchor }
+            if let at = edge.sourceAt { item["from_at"] = at }
+            if let at = edge.target.at { item["to_at"] = at }
+        }
+        if detail { item.merge(LineStyle.describe(edge)) { first, _ in first } }
+        return item
+    }
+    var result: [String: Any] = ["title": sheet.title, "revision": sheet.revision, "nodes": nodes, "links": links, "grid": sheet.gridSpacing ?? 32]
+    if let text = sheet.text, !text.isEmpty { result["description"] = text.count > textLimit ? String(text.prefix(textLimit)) + "…" : text }
+    if detail {
+        if let background = sheet.background { result["background"] = Outline.colorName(background) }
+        if let names = McpThemes.names(sheet.appearance) { result["theme"] = names.theme; result["palette"] = names.palette }
+    }
+    return result
+}
+
+/// Meglévő lap módosítása (`edit_sheet`): dobozok és vonalak a valódi azonosítójukkal (a `read_sheet`-ből).
+struct SheetEdit: Equatable {
+    struct Update: Equatable {
+        var id: String
+        var text: String?
+        var name: String?
+        var color: String?
+        var shape: String?
+        /// http(s) link; üres szöveg: a link törlése.
+        var url: String?
+        var style = BoxStyle()
+    }
+    /// Meglévő vonal kijelölése: az azonosítójával (`id`, a `read_sheet`-ből), vagy a két végével (ha a dobozpár között
+    /// egyetlen vonal van).
+    struct LinkRef: Equatable {
+        var id: String?
+        var from: String?
+        var to: String?
+
+        /// A vonal helye a lapon. Több találatnál hiba, a jelöltek felsorolásával: az AI nem írhat át vagy törölhet
+        /// találomra.
+        func index(in sheet: Worksheet, at field: String) throws -> Int {
+            if let id {
+                guard let index = sheet.edges.firstIndex(where: { $0.id == id }) else { throw OutlineError("\(field): no line with id \"\(id)\" (read_sheet lists the line ids).") }
+                return index
+            }
+            let found = sheet.edges.indices.filter { sheet.edges[$0].source == from && sheet.edges[$0].target.node == to }
+            guard let first = found.first else { throw OutlineError("\(field): no line from \"\(from ?? "")\" to \"\(to ?? "")\".") }
+            guard found.count == 1 else {
+                let list = found.map { index -> String in
+                    let edge = sheet.edges[index]
+                    var parts = ["id \"\(edge.id)\""]
+                    if let label = edge.label, !label.isEmpty { parts.append("label \"\(label)\"") }
+                    if let anchor = edge.target.anchor { parts.append("to_element \(anchor)") }
+                    if let anchor = edge.sourceAnchor { parts.append("from_element \(anchor)") }
+                    if let at = edge.target.at { parts.append("to_at \(at)") }
+                    if let at = edge.sourceAt { parts.append("from_at \(at)") }
+                    return "{" + parts.joined(separator: ", ") + "}"
+                }.joined(separator: ", ")
+                throw OutlineError("\(field): there are \(found.count) lines from \"\(from ?? "")\" to \"\(to ?? "")\"; give the `id` of the one you mean: \(list). Nothing was changed.")
+            }
+            return first
+        }
+    }
+    struct LinkUpdate: Equatable {
+        var ref: LinkRef
+        var style: LineStyle
+    }
+    /// Két vonal akkor „ugyanaz”, ha az iránya és mindkét végének helye (weboldal-elem, pont a dobozon belül) egyezik:
+    /// ilyenből egy lehet (a szerkesztő szabálya, editor.js „Ezen az útvonalon már van kábel.”).
+    static func route(_ edge: Connection) -> String? {
+        guard let from = edge.source, let to = edge.target.node else { return nil }
+        func place(_ anchor: String?, _ at: [Double]?) -> String { (anchor ?? "") + "|" + (at.map { $0.map { String($0) }.joined(separator: ",") } ?? "") }
+        return from + ">" + to + ">" + place(edge.sourceAnchor, edge.sourceAt) + ">" + place(edge.target.anchor, edge.target.at)
+    }
+    /// A lap saját beállításai.
+    struct Settings: Equatable {
+        var description: String?
+        /// Háttérszín; üres szöveg vagy `default`: a téma háttere.
+        var background: String?
+        /// A téma, illetve a paletta neve vagy sorszáma (`McpThemes`).
+        var theme: String?
+        var palette: String?
+    }
+    var updates: [Update] = []
+    var deleteBoxes: [String] = []
+    var deleteLinks: [LinkRef] = []
+    var addLinks: [OutlineLink] = []
+    var updateLinks: [LinkUpdate] = []
+    var settings: Settings?
+
+    init(updates: [Update] = [], deleteBoxes: [String] = [], deleteLinks: [LinkRef] = [], addLinks: [OutlineLink] = [],
+         updateLinks: [LinkUpdate] = [], settings: Settings? = nil) {
+        self.updates = updates; self.deleteBoxes = deleteBoxes; self.deleteLinks = deleteLinks
+        self.addLinks = addLinks; self.updateLinks = updateLinks; self.settings = settings
+    }
+
+    init(arguments: [String: Any]) throws {
+        func ends(_ raw: Any, _ field: String) throws -> [(item: [String: Any], from: String, to: String)] {
+            guard let list = raw as? [[String: Any]], list.count <= 2 * Outline.nodeLimit else { throw OutlineError("`\(field)` must be an array of {from, to}.") }
+            return try list.enumerated().map { index, item in
+                guard let from = Outline.string(item["from"]), let to = Outline.string(item["to"]) else { throw OutlineError("\(field)[\(index)] needs string `from` and `to`.") }
+                return (item, from, to)
+            }
+        }
+        /// Meglévő vonalak: `id`, vagy `from` és `to`.
+        func refs(_ raw: Any, _ field: String) throws -> [(item: [String: Any], ref: LinkRef)] {
+            guard let list = raw as? [[String: Any]], list.count <= 2 * Outline.nodeLimit else { throw OutlineError("`\(field)` must be an array of {id} or {from, to}.") }
+            return try list.enumerated().map { index, item in
+                if let id = item["id"] as? String, !id.isEmpty { return (item, LinkRef(id: id)) }
+                guard let from = Outline.string(item["from"]), let to = Outline.string(item["to"]) else {
+                    throw OutlineError("\(field)[\(index)] needs the line's `id` (from read_sheet), or string `from` and `to`.")
+                }
+                return (item, LinkRef(from: from, to: to))
+            }
+        }
+        if let raw = arguments["update"] {
+            guard let list = raw as? [Any], list.count <= Outline.nodeLimit else { throw OutlineError("`update` must be an array (max \(Outline.nodeLimit) items).") }
+            updates = try list.enumerated().map { index, raw in
+                guard let item = raw as? [String: Any], let id = item["id"] as? String else { throw OutlineError("update[\(index)] needs a string `id` (the real box id from read_sheet).") }
+                let text = item["text"] as? String
+                guard (text?.count ?? 0) <= Outline.textLimit else { throw OutlineError("update[\(index)].text is longer than \(Outline.textLimit) characters.") }
+                return Update(id: id, text: text, name: item["name"] as? String, color: item["color"] as? String, shape: item["shape"] as? String,
+                              url: item["url"] as? String, style: try BoxStyle(item, at: "update[\(index)]"))
+            }
+        }
+        if let raw = arguments["delete_boxes"] {
+            guard let list = raw as? [String] else { throw OutlineError("`delete_boxes` must be an array of box ids.") }
+            deleteBoxes = list
+        }
+        if let raw = arguments["delete_links"] { deleteLinks = try refs(raw, "delete_links").map(\.ref) }
+        if let raw = arguments["add_links"] {
+            addLinks = try ends(raw, "add_links").enumerated().map { index, end in
+                OutlineLink(from: end.from, to: end.to, dashed: end.item["dashed"] as? Bool, style: try LineStyle(end.item, at: "add_links[\(index)]"))
+            }
+        }
+        if let raw = arguments["update_links"] {
+            updateLinks = try refs(raw, "update_links").enumerated().map { index, end in
+                LinkUpdate(ref: end.ref, style: try LineStyle(end.item, at: "update_links[\(index)]"))
+            }
+        }
+        if let raw = arguments["sheet"] {
+            guard let item = raw as? [String: Any] else { throw OutlineError("`sheet` must be an object.") }
+            let description = item["description"] as? String
+            guard (description?.utf8.count ?? 0) <= 20_000 else { throw OutlineError("sheet.description is too long (max 20000 bytes).") }
+            let value = Settings(description: description, background: item["background"] as? String,
+                                 theme: Outline.string(item["theme"]), palette: Outline.string(item["palette"]))
+            guard value != Settings() else { throw OutlineError("`sheet` needs at least one of: description, background, theme, palette.") }
+            settings = value
+        }
+        guard !updates.isEmpty || !deleteBoxes.isEmpty || !deleteLinks.isEmpty || !addLinks.isEmpty || !updateLinks.isEmpty || settings != nil else {
+            throw OutlineError("Give at least one of `update`, `delete_boxes`, `delete_links`, `add_links`, `update_links`, `sheet`.")
+        }
+    }
+
+    /// A módosítás a lapon; visszaadja, hány doboz (és vonal, lapbeállítás) változott, hány doboz és hány vonal törlődött.
+    /// A törölt konténerrel a tartalma is törlődik, a törölt dobozzal a vonalai is; a vonal nélkül maradt csomópont is eltűnik.
+    func apply(to sheet: inout Worksheet, project: String = "") throws -> (updated: Int, boxes: Int, lines: Int) {
+        let position = Dictionary(sheet.nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var updated = 0
+        for update in updates {
+            guard let index = position[update.id] else { throw OutlineError("update: no box with id \"\(update.id)\" on the sheet (use the ids from read_sheet).") }
+            var node = sheet.nodes[index]
+            let place = "update \"\(update.id)\""
+            guard !node.isJunction else { throw OutlineError("update: \"\(update.id)\" is a line junction, not a box.") }
+            let container = sheet.nodes.contains { $0.parent == node.id }
+            if let size = update.style.fontSize, node.isBox { node.fontSize = size }
+            if let text = update.text {
+                node.text = text
+                // Sima doboz a hosszabb szöveghez nő (a közepe marad); konténer és fájldoboz mérete nem változik.
+                if node.type == "box", !container {
+                    let needed = Outline.textSize(text, shape: node.shape.rawValue, font: node.fontSize)
+                    node.width = max(node.width, needed.w); node.height = max(node.height, needed.h)
+                }
+            } else if update.style.fontSize != nil, node.type == "box", !container {
+                // Nagyobb betűnél a doboz a szövegéhez nő.
+                let needed = Outline.textSize(node.text, shape: node.shape.rawValue, font: node.fontSize)
+                node.width = max(node.width, needed.w); node.height = max(node.height, needed.h)
+            }
+            if let name = update.name {
+                guard node.isBox else { throw OutlineError("update: only plain boxes have a `name` (\"\(update.id)\").") }
+                let line = name.split(whereSeparator: \.isNewline).joined(separator: " ")
+                node.boxName = line.isEmpty ? nil : String(line.prefix(Idea.nameLimit))
+            }
+            if let color = update.color { node.fill = try Outline.paint(color, at: place) }
+            if let shape = update.shape {
+                guard node.isBox, Outline.shapes.contains(shape), let value = Shape(rawValue: shape) else {
+                    throw OutlineError("\(place): `shape` must be one of " + Outline.shapes.joined(separator: ", ") + " (plain boxes only).")
+                }
+                node.shape = value
+            }
+            if let url = update.url {
+                if url.isEmpty { if node.link?.kind == .url { node.link = nil; node.staticPreview = nil } } else {
+                    let link = NodeLink(kind: .url, target: url)
+                    guard link.isValid else { throw OutlineError("\(place): `url` must be an http(s) address.") }
+                    node.link = link
+                    node.staticPreview = true
+                }
+            }
+            try update.style.apply(to: &node, project: project, at: place)
+            if update.text != nil, Outline.isCaption(node), !node.text.isEmpty { try Outline.checkCaption(node.text, at: place) }
+            if node != sheet.nodes[index] { sheet.nodes[index] = node; updated += 1 }
+        }
+        var doomed = Set<String>()
+        for id in deleteBoxes {
+            guard position[id] != nil else { throw OutlineError("delete_boxes: no box with id \"\(id)\" on the sheet.") }
+            doomed.insert(id)
+        }
+        // A konténer tartalma is megy (minden szinten).
+        var grew = !doomed.isEmpty
+        while grew {
+            grew = false
+            for node in sheet.nodes where !doomed.contains(node.id) { if let parent = node.parent, doomed.contains(parent) { doomed.insert(node.id); grew = true } }
+        }
+        let before = (nodes: sheet.nodes.count, edges: sheet.edges.count)
+        // Előbb mind kijelölve (a törlés közben a sorszámok változnának), aztán egyszerre törölve.
+        let condemned = Set(try deleteLinks.enumerated().map { n, link in sheet.edges[try link.index(in: sheet, at: "delete_links[\(n)]")].id })
+        sheet.edges.removeAll { condemned.contains($0.id) }
+        // A törölt dobozok vonalai; utána a két vonalnál kevesebbel maradt csomópontok (és azok vonalai), amíg van ilyen.
+        while true {
+            sheet.nodes.removeAll { doomed.contains($0.id) }
+            sheet.edges.removeAll { ($0.source.map(doomed.contains) ?? false) || ($0.target.node.map(doomed.contains) ?? false) }
+            var degree: [String: Int] = [:]
+            for edge in sheet.edges {
+                if let source = edge.source { degree[source, default: 0] += 1 }
+                if let target = edge.target.node, target != edge.source { degree[target, default: 0] += 1 }
+            }
+            let orphans = sheet.nodes.filter { $0.isJunction && degree[$0.id, default: 0] < 2 }.map(\.id)
+            guard !orphans.isEmpty else { break }
+            doomed.formUnion(orphans)
+        }
+        let deleted = (boxes: before.nodes - sheet.nodes.count, lines: before.edges - sheet.edges.count)
+
+        for (n, change) in updateLinks.enumerated() {
+            let index = try change.ref.index(in: sheet, at: "update_links[\(n)]")
+            var edge = sheet.edges[index]
+            try change.style.apply(to: &edge, at: "update_links[\(n)]")
+            guard edge != sheet.edges[index] else { continue }
+            // A vég áthelyezése nem ütközhet egy másik, ugyanoda futó vonallal.
+            if let route = Self.route(edge), route != Self.route(sheet.edges[index]),
+               let twin = sheet.edges.first(where: { $0.id != edge.id && Self.route($0) == route }) {
+                throw OutlineError("update_links[\(n)]: line \"\(twin.id)\" already runs between the same two spots.")
+            }
+            sheet.edges[index] = edge; updated += 1
+        }
+        if !addLinks.isEmpty {
+            let boxes = Set(sheet.nodes.map(\.id))
+            var taken = Set(sheet.edges.map(\.id))
+            var routes = Dictionary(sheet.edges.compactMap { edge in Self.route(edge).map { ($0, edge.id) } }, uniquingKeysWith: { first, _ in first })
+            for (n, link) in addLinks.enumerated() {
+                let field = "add_links[\(n)]"
+                guard boxes.contains(link.from), boxes.contains(link.to) else { throw OutlineError("\(field): `from` and `to` must be ids of boxes on the sheet (from read_sheet).") }
+                guard link.from != link.to else { throw OutlineError("\(field) connects \"\(link.from)\" to itself.") }
+                let edge = try Outline.edge(from: link.from, to: link.to, link: link, curved: false, taken: &taken, at: field)
+                // Azonos irányú második vonal csak más végponttal (másik weboldal-elem, másik pont a dobozon) jöhet létre.
+                if let route = Self.route(edge) {
+                    if let twin = routes[route] {
+                        throw OutlineError("\(field): there is already a line from \"\(link.from)\" to \"\(link.to)\" with the same ends (id \"\(twin)\"). Change it with update_links, or give this one another to_element / from_element or to_at / from_at.")
+                    }
+                    routes[route] = edge.id
+                }
+                sheet.edges.append(edge)
+                updated += 1
+            }
+        }
+        if let settings {
+            let old = (sheet.text, sheet.background, sheet.appearance)
+            if let description = settings.description { sheet.text = description.isEmpty ? nil : description }
+            if let background = settings.background {
+                sheet.background = background.isEmpty || background.lowercased() == "default" ? nil : try Outline.paint(background, at: "sheet.background")
+            }
+            if settings.theme != nil || settings.palette != nil {
+                sheet.appearance = try McpThemes.resolve(theme: settings.theme, palette: settings.palette, current: sheet.appearance)
+            }
+            if old.0 != sheet.text || old.1 != sheet.background || old.2 != sheet.appearance { updated += 1 }
+        }
+        return (updated, deleted.boxes, deleted.lines)
+    }
+}
+
+extension Worksheet {
+    /// A lap dobozainak újrarendezése (`arrange_sheet`): a méretek maradnak (a konténer a tartalmához igazodik), a fát a
+    /// vonalak adják (egy doboz szülője az első rá mutató vonal forrása, ha ugyanabban a konténerben van). A rajz közepe
+    /// a helyén marad. Visszaadja az elmozdított dobozok számát.
+    mutating func arrange(_ layout: OutlineLayout) throws -> Int {
+        guard !nodes.isEmpty else { return 0 }
+        let index = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var parent = [Int?](repeating: nil, count: nodes.count)
+        for edge in edges {
+            guard let from = edge.source.flatMap({ index[$0] }), let to = edge.target.node.flatMap({ index[$0] }), from != to,
+                  parent[to] == nil, nodes[from].parent == nodes[to].parent else { continue }
+            // Kör nem lehet: ha a forrás ősei között ott a cél, ez a vonal nem fa-él.
+            var current: Int? = from, loop = false
+            while let step = current { if step == to { loop = true; break }; current = parent[step] }
+            if !loop { parent[to] = from }
+        }
+        let outline = Outline(nodes: nodes.enumerated().map { i, node in
+            OutlineNode(id: node.id, text: node.isJunction ? "" : node.text, parent: parent[i].map { nodes[$0].id },
+                        inside: node.parent.flatMap { index[$0] == nil ? nil : $0 })
+        }, layout: layout)
+        let old = nodes
+        let placed = try outline.placement(known: []) { i in (old[i].width, old[i].height) }
+        let left = old.map { $0.position.x - $0.width / 2 }.min()!, right = old.map { $0.position.x + $0.width / 2 }.max()!
+        let top = old.map { $0.position.y - $0.height / 2 }.min()!, bottom = old.map { $0.position.y + $0.height / 2 }.max()!
+        let origin = (x: ((left + right - placed.outer.w) / 2).rounded(), y: ((top + bottom - placed.outer.h) / 2).rounded())
+        var moved = 0
+        for i in nodes.indices {
+            nodes[i].width = placed.size[i].w
+            nodes[i].height = placed.size[i].h
+            nodes[i].position = Point(x: (origin.x + placed.corner[i].x + placed.size[i].w / 2).rounded(),
+                                      y: (origin.y + placed.corner[i].y + placed.size[i].h / 2).rounded())
+            if nodes[i] != old[i] { moved += 1 }
+        }
+        return moved
+    }
+}

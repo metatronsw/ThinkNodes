@@ -1099,3 +1099,33 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(!mixed.contains("md-images"))
     #expect(mixed.contains("<img src=\"a.png\""))
 }
+
+/// Az új dobozalakok (letört sarkú, levágott sarkú, trapéz, kapszula) és a hullámos vonal rajza (geometry.js párja).
+@Test func newShapesAndWavyLineAreDrawn() throws {
+    func box(_ id: String, _ shape: Shape, x: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: 0), width: 200, height: 80, shape: shape) }
+    let nodes = [box("a", .chamfered, x: 0), box("b", .cutCorner, x: 300), box("c", .trapezoid, x: 600), box("d", .capsule, x: 900)]
+    let sheet = Worksheet(title: "Alakok", nodes: nodes)
+    try sheet.validate()
+    let svg = boardSVG(sheet)
+    // Letört sarkú: 8 csúcs, 14 egységnyi (0,35 × 40) 45°-os letöréssel; levágott sarkú: 5 csúcs, a jobb alsó sarok 40-nel.
+    #expect(svg.contains("points=\"-86.000,-40.000 86.000,-40.000 100.000,-26.000 100.000,26.000 86.000,40.000 -86.000,40.000 -100.000,26.000 -100.000,-26.000\""))
+    #expect(svg.contains("points=\"-100.000,-40.000 100.000,-40.000 100.000,0.000 60.000,40.000 -100.000,40.000\""))
+    #expect(svg.contains("points=\"-62.000,-40.000 62.000,-40.000 100.000,40.000 -100.000,40.000\""))
+    #expect(svg.contains("width=\"200.000\" height=\"80.000\" rx=\"40.000\""))
+    #expect(capsuleVertices(100, 40).count == 26 && capsuleVertices(50, 50, steps: 4).count == 8 && capsuleVertices(40, 100).allSatisfy { abs($0.x) <= 40.001 && abs($0.y) <= 100.001 })
+    // A forma neve megmarad mentés és betöltés után.
+    let stored = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(sheet))
+    #expect(stored.nodes.map(\.shape) == [.chamfered, .cutCorner, .trapezoid, .capsule])
+
+    // Hullámos vonal: lekerekített hullámok (Q), a számuk a távolsággal nő; rövid vonalon kevés.
+    func waves(_ gap: Double) throws -> Int {
+        let ends = [Idea(id: "p", position: Point(x: 0, y: 0), width: 40, height: 40, shape: .rectangle),
+                    Idea(id: "q", position: Point(x: gap + 40, y: 0), width: 40, height: 40, shape: .rectangle)]
+        let drawn = boardSVG(Worksheet(title: "Hullám", nodes: ends, edges: [Connection(id: "w", source: "p", target: ConnectionTarget(node: "q"), type: .wavy)]))
+        let path = try #require(drawn.range(of: #"<path class="wire-line"[^>]* d="[^"]*""#, options: .regularExpression).map { String(drawn[$0]) })
+        return path.components(separatedBy: " Q ").count - 1
+    }
+    #expect(try waves(40) == 2)
+    #expect(try waves(220) == 10)
+    #expect(try waves(5000) == 80)
+}

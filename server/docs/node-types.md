@@ -122,7 +122,7 @@ Alap doboz; ha belehúznak valamit, konténer lesz (`has-children`).
 
 **Tulajdonságpanel (sorrend):** Cím + tipográfia → Doboz (forma, animáció, háttér, kiemelés, rögzítés) → Text + tipográfia → Link.
 
-**Megjelenés a vásznon:** 8 forma (rounded, rectangle, ellipse, diamond, triangle, pentagon, hexagon, parallelogram);
+**Megjelenés a vásznon:** 12 forma (rounded, rectangle, ellipse, diamond, triangle, pentagon, hexagon, parallelogram, chamfered: 45°-ban letört sarkok, cutCorner: csak a jobb alsó sarok letörve, trapezoid: trapéz, capsule: kapszula);
 háttér: kitöltött / Free / Üres / Áttetsző, vászonszín a paletta 0. színével; automatikus keretszín; árnyék kiemeléskor; animáció
 (pulse, blink, rock, hop); cím lehet a dobozon kívül; szöveg elrejthető vagy automatikusan méretezett;
 linkes doboznál szaggatott keret és hivatkozásjel (új helye: alul középen).

@@ -7,6 +7,10 @@ export const shapes = {
   pentagon: "Ötszög",
   hexagon: "Hatszög",
   parallelogram: "Paralelogramma",
+  chamfered: "Letört sarkú",
+  cutCorner: "Levágott sarkú",
+  trapezoid: "Trapéz",
+  capsule: "Kapszula",
 };
 
 // Clockwise vertices in a box with half-width and half-height of one.
@@ -16,7 +20,30 @@ const polygons = {
   pentagon: [[0,-1], [1,-.24], [.62,1], [-.62,1], [-1,-.24]],
   hexagon: [[-.5,-1], [.5,-1], [1,0], [.5,1], [-.5,1], [-1,0]],
   parallelogram: [[-.55,-1], [1,-1], [.55,1], [-1,1]],
+  trapezoid: [[-.62,-1], [.62,-1], [1,1], [-1,1]],
 };
+// A letört sarkú formák sarka mindig 45°-os, ezért a csúcsok a doboz méretétől függenek (Rendering.swift cornerCut):
+// `chamfered`: mind a négy sarok, kis letöréssel; `cutCorner`: csak a jobb alsó, jelentősen.
+export function cornerCut(shape, x, y) {
+  return shape === "chamfered" ? Math.min(20, .35 * Math.min(x, y)) : Math.min(y, .8 * x);
+}
+// A kapszula félköreinek sugara (a rövidebb oldal fele).
+export const capsuleRadius = (x, y) => Math.min(x, y);
+// A kapszula körvonala sokszögként (ahol sokszög kell: szabadkézi rajz, konténer); `steps` szakasz félkörönként.
+export function capsuleVertices(x, y, steps = 12) {
+  const r = Math.min(x, y), a = x - r, b = y - r, points = [];
+  for (let i = 0; i <= 2 * steps; i++) {
+    const angle = -Math.PI / 2 + i * Math.PI / steps, side = i <= steps ? 1 : -1;
+    // Fekvő: jobb és bal félkör; álló: alsó és felső (a szög negyeddel elforgatva).
+    if (a >= b) { if (i === steps) { points.push([a + r * Math.cos(angle), r * Math.sin(angle)], [-a + r * Math.cos(angle), r * Math.sin(angle)]); continue; }
+      points.push([side * a + r * Math.cos(angle), r * Math.sin(angle)]); }
+    else { const turned = angle + Math.PI / 2;
+      if (i === steps) { points.push([r * Math.cos(turned), b + r * Math.sin(turned)], [r * Math.cos(turned), -b + r * Math.sin(turned)]); continue; }
+      points.push([r * Math.cos(turned), side * b + r * Math.sin(turned)]); }
+  }
+  // Kör (a = b = 0) esetén a félkörök végpontjai egybeesnek: az ismétlődő csúcs kimarad.
+  return points.filter(([px, py], i) => { const [qx, qy] = points[(i + 1) % points.length]; return Math.hypot(px - qx, py - qy) > 1e-9; });
+}
 
 // The viewer receives resolved geometry from the server. The editor supplies its reactive theme.
 let currentGraphics = () => ({});
@@ -36,6 +63,14 @@ export function polygonVertices(shape, halfWidth, halfHeight) {
     const x = halfWidth, y = halfHeight, cut = Math.min(x, y, chamfer);
     return [[-x+cut,-y], [x-cut,-y], [x,-y+cut], [x,y-cut], [x-cut,y], [-x+cut,y], [-x,y-cut], [-x,-y+cut]];
   }
+  if (shape === "chamfered") {
+    const x = halfWidth, y = halfHeight, cut = cornerCut(shape, x, y);
+    return [[-x+cut,-y], [x-cut,-y], [x,-y+cut], [x,y-cut], [x-cut,y], [-x+cut,y], [-x,y-cut], [-x,-y+cut]];
+  }
+  if (shape === "cutCorner") {
+    const x = halfWidth, y = halfHeight, cut = cornerCut(shape, x, y);
+    return [[-x,-y], [x,-y], [x,y-cut], [x-cut,y], [-x,y]];
+  }
   if (Object.hasOwn(polygons, shape)) return verticesFor(shape).map(([x, y]) => [x * halfWidth, y * halfHeight]);
 }
 
@@ -46,6 +81,10 @@ const labelRatios = {
   pentagon: [.58, .58, .60],
   hexagon: [.68, .76, .65],
   parallelogram: [.60, .75, .58],
+  chamfered: [.90, .90, .90],
+  cutCorner: [.80, .86, .80],
+  trapezoid: [.62, .80, .60],
+  capsule: [.80, .88, .80],
 };
 export const shapeLabelRatios = shape => labelRatios[displayShape(shape)] ?? [.94, .94, .94];
 // A doboz szövegének területe (címketerület): a forma aránya, oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
@@ -128,7 +167,8 @@ export function shapeGeometry(shape, width, height, padding = 0) {
   if (shape === "ellipse") return ["ellipse", {rx: x, ry: y}];
   const vertices = polygonVertices(shape, x, y);
   if (vertices) return ["polygon", {points: vertices.map(vertex => vertex.join(",")).join(" ")}];
-  return ["rect", {x: -x, y: -y, width: 2*x, height: 2*y, rx: shape === "rounded" ? (currentGraphics().boxRadius ?? 12) + padding : 0}];
+  return ["rect", {x: -x, y: -y, width: 2*x, height: 2*y,
+    rx: shape === "capsule" ? capsuleRadius(x, y) : shape === "rounded" ? (currentGraphics().boxRadius ?? 12) + padding : 0}];
 }
 
 export function selectionOutline(shape, width, height) {
@@ -159,6 +199,14 @@ export function shapeDistance(node, point, padding = 0) {
       return (dx * (by - ay) - dy * (bx - ax)) / (ax * by - ay * bx);
     }));
   }
+  if (shape === "capsule") {
+    // A középpontból induló sugár és a körvonal metszése: az egyenes szakaszon a téglalapé, a végeken a félköré.
+    const along = w >= h ? Math.abs(dx) : Math.abs(dy), across = w >= h ? Math.abs(dy) : Math.abs(dx);
+    const r = Math.min(w, h), a = Math.max(w, h) - r, d2 = along * along + across * across;
+    if (!d2) return 0;
+    if (across * a >= along * r) return across / r;
+    return d2 / (along * a + Math.sqrt(Math.max(0, along * along * a * a - d2 * (a * a - r * r))));
+  }
   return Math.max(Math.abs(x), Math.abs(y));
 }
 
@@ -171,7 +219,7 @@ export function borderPoint(node, toward) {
   };
 }
 
-export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", zigzag: "Villám", lightning: "Zigzag", arc: "Íves", rope: "Kötél"};
+export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", zigzag: "Villám", lightning: "Zigzag", arc: "Íves", rope: "Kötél", wavy: "Hullámos"};
 export const lineAppearances = {plain: "Sima", thick: "Vastag", dashed: "Szaggatott", dotted: "Pontozott"};
 export const maximumLineWidth = 32;
 
@@ -253,6 +301,19 @@ function route(type, source, target) {
         const offset = Math.min(.08, 24 / length);
         return {command: "L", points: Array.from({length: 6}, (_, i) => {
           const along = (i + 1) / 7, across = i % 2 ? -offset : offset;
+          return {x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across};
+        })};
+      }
+      break;
+    case "wavy":
+      // Hullámvonal: a hullámok száma a távolságtól függ (kb. 44 egységenként egy teljes hullám, rövid vonalon egyetlen
+      // hullám). A pontok a hullámhegyek és -völgyek; a rajz a sarkokat mindig lekerekíti (edgeGeometry), ettől lesz
+      // hullám a tört vonalból. Rendering.swift edgeRoute a párja (egyezniük kell).
+      if (length) {
+        const count = Math.max(2, Math.min(80, Math.round(length / 22))), step = length / (count + 1);
+        const offset = Math.min(7, step * .34) / length;
+        return {command: "L", points: Array.from({length: count}, (_, i) => {
+          const along = (i + 1) / (count + 1), across = i % 2 ? -offset : offset;
           return {x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across};
         })};
       }
@@ -346,7 +407,7 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0) {
   const {command, points: routed} = custom
     ? {command: "L", points: graphics.linePoints.map(p => ({x: source.x+dx*p.x-dy*p.y, y: source.y+dy*p.x+dx*p.y}))}
     : rise && (dx || dy) ? {command: "Q", points: [arcControl(source, target, rise)]} : route(type, source, target);
-  const multiBend = type === "lightning" && !custom;
+  const multiBend = (type === "lightning" || type === "wavy") && !custom;
   let from = source, to = target;
   const centered = source.x === target.x && source.y === target.y;
   const centeredDirection = {x: source.x + 1, y: source.y};
@@ -370,11 +431,13 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0) {
   const sourceToward = points[0] ?? to;
   const targetToward = points.at(-1) ?? from;
   const pair = p => `${p.x} ${p.y}`;
-  const rounded = graphics.roundedWires && command === "L" && points.length && ["zigzag", "lightning"].includes(type);
-  const corners = rounded ? roundedCorners(from, points, to, type === "lightning") : [];
+  // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
+  const wavy = type === "wavy" && !custom;
+  const rounded = command === "L" && points.length && (wavy || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
+  const corners = rounded ? roundedCorners(from, points, to, type !== "zigzag") : [];
   const path = (start, end) => {
     if (!rounded) return `M ${pair(start)} ${command} ${[...points, end].map(pair).join(" ")}`;
-    const bends = roundedCorners(start, points, end, type === "lightning");
+    const bends = roundedCorners(start, points, end, type !== "zigzag");
     return `M ${pair(start)} ${bends.map(([entry, corner, exit]) =>
       `L ${pair(entry)} Q ${pair(corner)} ${pair(exit)}`).join(" ")} L ${pair(end)}`;
   };

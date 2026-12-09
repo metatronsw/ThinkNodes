@@ -1,0 +1,255 @@
+# MCP használati útmutató: fájlok, weboldalak, vonalak a weboldal elemeire
+
+Ez a leírás azt mutatja be, mit tud egy külső AI (Codex, Claude Code …) a ThinkNodes MCP-végpontján a fájlokkal és a
+weboldalakkal, és mit kell tőle kérni. A döntések, a kód és a többi eszköz (lapok, stílus, elrendezés, témák) a
+[mcp-plan.md](mcp-plan.md)-ben van. Az AI ugyanezt angolul kapja meg: röviden a kapcsolódáskor, részletesen a `guide`
+eszközből (`Sources/ThinkNodes/McpGuide.swift`). Ha egy eszköz változik, mindkét szöveget át kell írni.
+
+## 1. A rendszer egyben
+
+Egy kapcsolat egy projektre szól. A projektben mappák vannak; egy mappában:
+
+| Mi | Hol van | Útvonal az AI-nak |
+|---|---|---|
+| munkalap | `mappa/lap.thnode` | `mappa/lap` |
+| fájl (kép, hang, dokumentum, adat) | `mappa/fajlnev.kit` | a mappa + a fájlnév |
+| weboldal | `mappa/nev.web/` (benne `index.html`, css, képek) | `mappa/nev.web` |
+
+A lapon a doboz csak **hivatkozik** a fájlra vagy a weboldalra. Ezért ugyanaz a fájl vagy weboldal több lapon is
+megjelenhet, és a doboz törlése a fájlt, illetve a weboldalt nem törli.
+
+Az AI szokásos munkamenete: `browse` → `read_sheet` → létrehozás (`create_sheet`, `add_to_sheet`) → ellenőrzés
+(`view_sheet`) → javítás (`edit_sheet`, `arrange_sheet`) → fájlok, weboldalak, vonalak → `post_message`.
+
+Ami mindig igaz:
+
+- Az AI nem hozhat létre, nem nevezhet át és nem törölhet projektet, és a projektből nem léphet ki.
+- A törlés a projekt lomtárába tesz; a lap első módosítása előtt mentett állapot készül.
+- A szerver soha nem tölt le az AI által adott címről. Tartalom csak szövegként (`content`) vagy egyszer használható
+  feltöltési címre küldött bájtként érkezhet.
+- Az AI által feltöltött weboldal JavaScriptje soha nem fut jóváhagyás nélkül (4. fejezet).
+
+**Több szerkesztő egy lapon.** Az AI nem fog dobozt. Amit egy ember kijelölve tart, azt az AI nem módosíthatja és nem
+törölheti. Amit az AI utolsó `read_sheet` hívása óta más (ember vagy másik AI) megváltoztatott, azt sem írhatja felül:
+hibát kap, semmi nem mentődik, és újra kell olvasnia a lapot. A lap többi doboza és vonala közben írható.
+
+**Biztonságos újrapróbálás.** Minden író eszköz elfogad egy `operation_id` mezőt (az AI által választott egyedi szöveg).
+Ha a válasz elveszik és az AI ugyanazzal az azonosítóval újra hív, a művelet nem hajtódik végre még egyszer, hanem az
+eredeti választ kapja (`repeated: true`): nem keletkezik dupla doboz vagy dupla üzenet. A szerver az azonosítót egy óráig
+jegyzi meg (újraindításkor elvész).
+
+**Próba mentés nélkül.** Az `add_to_sheet`, `edit_sheet`, `arrange_sheet` és `add_chart` `dry_run: true` mezővel mindent
+ellenőriz, és visszaadja, mi változna (`would_change`: hozzáadott, módosított, törölt dobozok és vonalak azonosítóval),
+de semmit nem ment. A próba és az éles hívás között a lap változhat, ezért a próba nem garancia; a más által közben
+módosított elemet az éles hívás ugyanúgy elutasítja.
+
+## 2. Fájlok: képek és adatok
+
+### Feltöltés
+
+| Mit | Eszköz | Hogyan |
+|---|---|---|
+| egy szövegfájl (md, txt, csv, json, kód) | `add_file` `content` mezővel | a fájl a lap mappájába kerül, és dobozként a lapra; legfeljebb 900 kB |
+| egy kép vagy más bináris fájl | `add_file` `content` nélkül | egyszer használható feltöltési címet ad; a fájl bájtjait `POST`-tal kell odaküldeni; legfeljebb 12 MiB |
+| sok fájl egyben | `upload_zip`, `kind: "files"` | feltöltési címet ad; a ZIP bájtjait kell odaküldeni |
+
+A ZIP-es feltöltés lépései az AI oldalán:
+
+```bash
+zip -j kepek.zip img/*.png adat.csv
+```
+
+```bash
+curl -sS -X POST --data-binary @kepek.zip "<upload_url>"
+```
+
+- A ZIP minden fájlja a `path`-ban megadott lap **mappájába** kerül, a saját nevén. A ZIP-en belüli mappák nem
+  számítanak (a fájlok egy szintre kerülnek), ezért a neveknek egyedinek kell lenniük.
+- Korlátok: a ZIP legfeljebb 100 MiB, legfeljebb 200 fájl, egy fájl legfeljebb 12 MiB. A fájl típusának egyeznie kell
+  a kiterjesztésével (ugyanaz a szabály, mint a szerkesztő feltöltésénél).
+- A válasz felsorolja, mi került be (`stored`) és mi maradt ki (`skipped`, okkal: már van ilyen nevű, túl nagy, nem
+  támogatott típus).
+- `place: true` (alap): minden bekerült fájl dobozként a lapra is kerül, a meglévő tartalom alá. `place: false`: csak
+  tárolás; a kellő fájlokat utána a `place_file` teszi lapra.
+- A feltöltési cím 10 percig él, és egyszer használható. Csak olyan kliens tudja használni, amely HTTP-kérést tud
+  küldeni (Codex, Claude Code igen; a webes csevegők jellemzően nem).
+
+### Használat a lapon, hivatkozás
+
+- `browse "<mappa>"`: a mappa fájljai a `files` listában.
+- `place_file`: egy már tárolt fájl dobozként a lapra. `path` a lap, `filename` a fájl neve.
+- **Másik lap is használhatja:** ha a fájl másik mappában van, a `from` mező adja meg a mappáját (`""` a projekt
+  gyökere). A fájl a helyén marad, a doboz rá hivatkozik; így több lap osztozik egy képen vagy adatfájlon. A
+  `read_sheet` ilyenkor a dobozon `file_from` mezőt mutat. Ugyanazon mappa lapjai eleve közös fájlokat használnak.
+- A fájldoboz megmutatja a fájlt (kép, hanglejátszó, szöveg, táblázat). A doboz alatti megjegyzés a doboz `text`
+  mezője: sima szöveg, legfeljebb 2 sor és 200 karakter.
+- A fájldoboz ugyanúgy mozgatható, méretezhető és köthető vonallal, mint bármely doboz (`edit_sheet`).
+- Minden fájlnak közvetlen címe is van: `<szerver>/<projekt>/<mappa>/<fájlnév>`. Azok nyithatják meg, akik a
+  projektet olvashatják. A `set_public` egy fájlt belépés nélkül is olvashatóvá tesz.
+- **Weboldalon belül a mappa fájljaira nem lehet hivatkozni:** a weboldal csak a saját mappájából tölt be. A
+  weboldal képeit a weboldalba kell tenni (3. fejezet).
+
+Átnevezés és törlés: `manage_file` (`folder`, `name`, `action`: `rename` + `new_name`, vagy `trash`). Az átnevezett
+fájlt mutató dobozok követik a nevet, a kiterjesztés nem változik. A `trash` a projekt lomtárába tesz (ember
+visszaállíthatja); a fájlt mutató dobozok tartalom nélkül a lapon maradnak, ezeket az `edit_sheet` törli. Ugyanez az
+eszköz weboldalra is jó (`name: "nev.web"`): átnevezéskor a weboldal dobozai minden lapon az új névre mutatnak.
+
+## 3. Weboldalak (.web)
+
+A weboldal egy `nev.web` nevű mappa: statikus oldal `index.html`-lel és a saját css-, kép-, betű- és szkriptfájljaival.
+Címe `<szerver>/<projekt>/<mappa>/<nev>.web/`.
+
+### Létrehozás és módosítás
+
+| Eszköz | Mire való |
+|---|---|
+| `write_web` | weboldal szövegfájlokból: `folder`, `name`, `files` (`{path, content}`; kis bináris fájlhoz `base64`). Új oldalhoz kell `index.html`. Ugyanazzal a névvel újra hívva a megadott fájlokat írja a meglévő oldalba (azonos útvonal: csere; a többi marad). Egy hívás kb. 1 MB. |
+| `upload_zip`, `kind: "web"` | egész oldal vagy nagy fájlok ZIP-ben. `name`: az új oldal neve. `replace: "mappa/nev.web"`: meglévő oldal teljes cseréje (a régi a lomtárba kerül; a dobozok, vonalak, a név és a publikus jog marad). Korlát: ZIP 100 MiB, 5000 fájl, kicsomagolva 300 MiB. |
+| `read_web` | az oldal fájljai, publikus-e, a szkriptek állapota, a köthető elemek (`id`, `data-anchor`), és hogy ki készíti a passzív képet. `file` mezővel egy szövegfájl tartalma (szerkesztéshez). |
+| `set_public` | az oldal (vagy egy fájl) belépés nélküli olvashatósága. |
+
+A ZIP-ben az `index.html` legyen a legfelső szinten (egy közös gyökérmappa megengedett).
+
+### Hogyan kell megírni egy oldalt
+
+- **Önálló:** csak a saját mappájából tölt be, relatív címmel (`css/main.css`, `img/logo.png`). CDN, külső betű, külső
+  kép és külső szkript nem töltődik be; amire szükség van, azt a mappába kell másolni. (A szerkesztő feltöltése a külső
+  webbetűket letölti; az MCP-n ez nem történik meg, mert a szerver az AI kérésére nem tölt le.)
+- Elkülönítve fut: nem éri el a ThinkNodes sütijeit és tárhelyét, nem küld űrlapot kifelé, nem nyit felugró ablakot.
+- A dobozban fut, amely gyakran keskeny (320–800 képpont): az elrendezés legyen rugalmas.
+- Minden elem kapjon `id`-t vagy `data-anchor="név"` attribútumot, amire vonal mutathat (gomb, szakasz, kártya, mező).
+- Lehetőleg JavaScript nélkül: a CSS tud hover-t, átmenetet, animációt, füleket (`:target`, rádiógomb), a `<details>`
+  lenyíló részt.
+
+### Publikus weboldal
+
+`set_public` `name: "nev.web"`, `public: true`: az oldalt a címe birtokában bárki megnyithatja belépés nélkül, akkor
+is, ha a projekt privát. A `write_web` `public` mezője ugyanezt teszi. Az AI utasítása szerint ezt csak akkor teheti,
+ha a felhasználó kéri, és a címet meg kell mondania. `public: false` visszavonja.
+
+## 4. JavaScript: adminisztrátori jóváhagyás
+
+- A weboldal bármely szkriptje (`<script>`, `.js` fájl, `onclick=`-féle eseménykezelő) csak akkor fut, ha egy
+  adminisztrátor a szerkesztőben jóváhagyta (a weboldal dobozán a `</>` gomb; narancs: jóváhagyásra vár). Addig az
+  oldal szkript nélkül látszik.
+- A jóváhagyás a pontos tartalomhoz kötött: bármely fájl változása után újra kell.
+- **Az MCP-n át érkező oldal soha nem jóváhagyott magától, adminisztrátor tokenjével sem.** (A szerkesztőben az
+  adminisztrátor saját feltöltése eleve jóváhagyott; az AI-é nem, mert a tartalmat nem az adminisztrátor írta.) Az AI
+  nem tud jóváhagyni: nincs rá eszköze.
+- Az eszközök válaszában `scripts`: `none`, `pending` vagy `approved`. `pending` esetén az AI-nak szólnia kell, hogy
+  az oldalt adminisztrátornak kell jóváhagynia.
+
+## 5. Weboldal-doboz: élő, passzív, szerveres kép
+
+`place_web`: a weboldal dobozként a lapra. `path` a lap, `web` az oldal (`mappa/nev.web`); választható `mode`, `width`,
+`height`, `zoom` (25–200%), `page` (aloldal, pl. `rolunk.html`), `comment`. Ugyanaz az oldal több lapon is lehet.
+
+| Mód | Mit lát a felhasználó | Mikor jó |
+|---|---|---|
+| `live` (alap) | a valódi oldal fut a dobozban; egy kattintás után kattintható, görgethető. Csak a kijelölt doboz fut, a többi áll. | interaktív oldal, bemutató |
+| `passive` | a teljes oldal görgethető képe; nem terheli a böngészőt, mindenkinél ugyanaz | hosszú dokumentum, sok oldal egy lapon, csak olvasott oldal |
+
+**Honnan lesz a passzív kép:**
+
+- Alapból a szerkesztő készíti a felhasználó böngészőjében, amikor valaki először megnyitja a lapot. Addig a passzív
+  doboz üres.
+- **Szerveres raszterezés** (fej nélküli Chrome): ha az Admin bekapcsolta, és a projektben engedélyezte (Admin →
+  Szerveres raszterezés), a képet a szerver készíti. Ilyenkor az oldal JavaScriptje a szerveren is fut, amíg a kép
+  készül.
+- Az AI a `read_web` `passive_picture` mezőjéből látja, melyik érvényes.
+- **`render_web`** (`path`, `box`): ahol a szerveres raszterezés a projektben engedélyezett, az AI azonnal elkészítteti a
+  doboz képét (passzív doboznál a görgethető képet, élőnél a pillanatképet). Utána a `view_sheet` képén a weboldal a
+  dobozban látszik, és az elemekre kötött vonalak a helyükre mutatnak. Ahol nincs engedélyezve, az eszköz hibát ad, és a
+  kép akkor készül, amikor valaki megnyitja a lapot; addig a `view_sheet` képén a doboz csak keret.
+
+Méret: a doboz az oldal böngészőablaka. Jellemző: 480 × 320 kártyának, 800 × 600 oldalnak, 1000 × 3000 hosszú passzív
+dokumentumnak. A weboldal-doboz hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096 × 4096.
+
+Utólag az `edit_sheet` állítja: `web_mode`, `web_zoom`, `x`, `y`, `width`, `height`, `text` (a doboz alatti megjegyzés).
+A `read_sheet` részletes módja a dobozon `web`, `web_mode`, `web_zoom` mezőt mutat. A doboz törlése az oldalt megtartja.
+
+## 6. Vonal a weboldal egy gombjára, elemére
+
+A vonal vége alapból a doboz széléhez fut. Weboldal-dobozon a vonalvég az oldal egy **eleméhez** köthető (gomb, link,
+mező, címsor, kártya): a vonal arra az elemre mutat, és görgetéskor követi.
+
+A vonal mezői (`links` a `create_sheet` / `add_to_sheet` eszközben, `add_links` / `update_links` az `edit_sheet`-ben):
+
+| Mező | Jelentés |
+|---|---|
+| `to_element`, `from_element` | az elem a vonal adott végén lévő weboldal-dobozban: az elem `id`-je (`"gomb"`), vagy CSS-választó (`#gomb`, `[data-anchor="ar"]`, `form input[name="email"]`). `""`: leválasztás. |
+| `to_at`, `from_at` | `[x, y]`, 0–1. Elem nélkül: rögzített hely a dobozon belül (bármely dobozon). Elemmel: hely az elemen belül (nagy elemnél: kártya, kép); a kis elemnél a vég mindig az elem közepén áll. `[]`: leválasztás. |
+
+Példa, egy jegyzet a gombra mutat:
+
+```json
+{"from": "<jegyzet doboz>", "to": "<weboldal-doboz>", "to_element": "gomb", "label": "elindítja a rendelést", "style": "dashed"}
+```
+
+Szabályok:
+
+- Elemre kötni csak weboldal-dobozon lehet (más dobozon hibát ad; ott a `to_at` használható).
+- A választó pontosan egy elemre illeszkedjen. Tartós kötéshez az elemnek legyen `id`-je vagy `data-anchor`
+  attribútuma; a `read_web` `elements` listája ezeket sorolja fel.
+- Egy dobozpár között több vonal is lehet, ha más elemre mutatnak. Az `update_links` és a `delete_links` a két doboz
+  alapján keres, ezért több vonalnál a törlés és újra hozzáadás a biztos út.
+- **Hol rajzolódik a vonal:** élő dobozon a szerkesztő a futó oldaltól kérdezi az elem helyét; passzív dobozon a hely a
+  kép mellett van tárolva. Amíg az oldalt egy szerkesztő nem töltötte be egyszer (vagy a szerver nem készített képet),
+  a vonal a doboz széléig fut, utána ugrik az elemre.
+- Ha az elem a görgetés miatt nem látszik a dobozban, a vonal a doboz mögé kerül.
+
+**Vonal azonosítója, több nyíl ugyanarra a dobozra.** A `read_sheet` minden vonalnál visszaadja az azonosítóját (`id`),
+és ha van, a vég helyét (`to_element`, `to_at`). Az `edit_sheet` `update_links` és `delete_links` listája ezzel jelöli ki
+a vonalat; a régi `from` + `to` hivatkozás addig jó, amíg a két doboz között egyetlen vonal van. Ugyanabból a dobozból
+ugyanarra a weboldal-dobozra több nyíl is húzható, ha más elemre vagy más pontra mutatnak (pl. egy magyarázat két gombra).
+Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat, és semmit nem módosít vagy töröl.
+
+## 7. Táblázat, grafikon, mappák
+
+- **`write_table`**: `name`-mel új táblázat készül a lap mappájában (`nev.tntable`) és dobozként a lapon; `box`-szal egy
+  meglévő táblázat cellái írhatók. `rows`: sorok a `start` cellától (alap `A1`); `cells`: cím → érték
+  (`{"B5": "=SUM(B2:B4)"}`). Érték: szám, szöveg, igaz / hamis, `null` (törlés), vagy `=`-vel kezdődő képlet
+  (`+ - * / ^`, tartomány, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ROUND`, `IF`). A „12%”, „1 200 Ft”, „2026.11.24.”
+  formázott számmá válik, mint a szerkesztőben gépelve. `header_rows`: fejlécsorok (új táblázatnál alapból 1),
+  `replace: true`: előbb minden cella törlődik. A képleteket a szerver számolja; a hibás képleteket a válasz felsorolja.
+  Korlát: 1000 sor × 100 oszlop.
+- **`read_table`** (`box`): a megjelenített értékek soronként, a képletek címenként, a hibák (az első 200 sor, 30 oszlop).
+  Nagy táblázat: `range` (pl. `"A201:AD400"`, legfeljebb 20 000 cella; a válasz `next_range` mezője a következő lap),
+  vagy `format: "csv"`: a teljes táblázat (vagy a `range`) statikus pillanatképe, a képletek helyén az értékükkel. A CSV
+  szövege a válaszban van (400 kB-ig), és mindig jár hozzá egyszer használható letöltési cím (`download_url`, HTTP GET,
+  10 perc). Ugyanezt az exportot adja a böngészőnek a `GET /api/table-export/<lap>?name=<x.tntable>&format=csv`
+  (választható `&range=A1:D50`) útvonal; a szerkesztő helyi menüje erre köthető.
+- **`add_chart`** (`table`, `kind`: `bar` / `line` / `pie` / `scatter`): grafikon a táblázat mellé, vonallal bekötve; a
+  táblázat változását követi. `labels` (címkeoszlop, pl. `"A"`), `values` (adatoszlopok, pl. `["B", "C"]`, legfeljebb 8);
+  nélkülük az első szöveges oszlop a címke és minden számoszlop egy adatsor.
+- **`move_folder`** (`path`, `folder`): mappa áthelyezése másik mappába vagy a gyökérbe (`""`); a rá mutató laplinkek és
+  fájlhivatkozások követik.
+
+Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellett „AI” jelzést kapnak.
+
+## 8. Mit kérj az AI-tól (példák)
+
+- „Készíts táblázatot a havi forgalomról összesítő sorral, és mellé vonalgrafikont.”
+- „Nevezd át a `bolt.web` oldalt `aruhaz`-ra, a régi logót pedig tedd a lomtárba.”
+
+- „Csomagold össze a `kepek` mappa képeit, töltsd fel a Galéria lapra, és rendezd rácsba.”
+- „A logót, ami a gyökérben van, tedd rá a Bemutató lapra is.”
+- „Készíts egy egyoldalas termékoldalt JavaScript nélkül, tedd a Terv lapra élő dobozként, és húzz magyarázó nyilakat a
+  gombokra.”
+- „A hosszú dokumentációs oldalt tedd passzív dobozba, 1000 × 3000 méretben.”
+- „Tedd publikussá a `bolt.web` oldalt, és mondd meg a címét.”
+
+## 9. Korlátok egy helyen
+
+| Mi | Korlát |
+|---|---|
+| szövegfájl `content` mezőben | 900 kB |
+| egy feltöltött fájl | 12 MiB |
+| ZIP (fájlok vagy weboldal) | 100 MiB |
+| fájlok egy ZIP-ben (`kind: "files"`) | 200 |
+| weboldal ZIP-ben | 5000 fájl, kicsomagolva 300 MiB |
+| `write_web` egy hívása | 100 fájl, kb. 1 MB |
+| feltöltési cím | 10 perc, egyszer használható |
+| weboldal-doboz | hosszabb oldal 16 000, terület 4096 × 4096 |
+| táblázat | 1000 sor × 100 oszlop, 50 000 cella |
+| doboz alatti megjegyzés | 2 sor, 200 karakter, formázás nélkül |

@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-09 este – AI-hozzáférés (MCP), új dobozalakok, hullámos vonal
+
+- **AI-hozzáférés (MCP):** külső AI (Claude Code, Codex) egy projekten belül lapokat olvashat, hozhat létre és szerkeszthet a `/<projekt>/?mcp` végponton. Az Admin a Fiókom → AI-hozzáférés oldalon kapcsolja be; ugyanott készíthető és vonható vissza projektenkénti token (író vagy csak olvasó), másolható Claude Code és Codex paranccsal. Leírás: `server/docs/mcp.md`.
+- **Amit az AI tud:** lap vázlatból öt elrendezéssel, dobozok és vonalak teljes megjelenése, témák és paletták, fájlok és ZIP feltöltése, weboldal (.web) írása és doboza, vonal a weboldal elemére, táblázat és grafikon, mappák és fájlok kezelése, Chat és Log, a lap képének megnézése.
+- **Védelem:** az AI nem hozhat létre, nem nevezhet át és nem törölhet projektet; a törlés a lomtárba megy; a feltöltött weboldal JavaScriptje mindig adminisztrátori jóváhagyásra vár; az ember által kijelölt vagy más által közben módosított dobozt az AI nem írhatja felül.
+- **„AI” jelzés:** az AI által írt Chat-üzenet és Log-bejegyzés a szerző neve mellett „AI” jelzést kap (Chat, Log, oldaltérkép).
+- **Új dobozalakok:** letört sarkú (mind a négy sarok 45°-ban), levágott sarkú (a jobb alsó sarok), trapéz, kapszula.
+- **Új vonaltípus:** hullámos; a hullámok száma a vonal hosszával nő.
+- **Táblázat letöltése:** a CSV-export címe tartományt is fogad (`&range=A1:D50`).
+
 ## 2026-12-09 – Szerveres raszterezés a .web képekhez, üzenetsáv
 
 - **Szerveres raszterezés (Admin → Szerveres raszterezés):** bekapcsolva a .web dobozok képét (pillanatkép, passzív kép, bélyegkép) a szerveren futó fej nélküli Chrome készíti – csak az Admin által engedélyezett projektekben. Ha a szerver nem tud képet adni, a szerkesztő kiírja az okot, és a böngésző készíti el. A szerveren a `deploy/install.sh` telepíti a renderelőt.

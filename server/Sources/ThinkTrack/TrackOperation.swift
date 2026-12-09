@@ -51,7 +51,8 @@ struct Operation {
                             kind: request.kind ?? .note, title: title, text: text, author: user, created: now, updated: now,
                             rev: state.rev, activity: state.rev, lastActor: user, status: .open, important: request.important ?? false,
                             pinned: request.pinned ?? false, due: due, assignee: assignee, recipients: recipients, reactions: nil,
-                            comments: [], history: [TicketEvent(time: now, user: user, field: "created")], trashed: nil, trashedBy: nil)
+                            comments: [], history: [TicketEvent(time: now, user: user, field: "created")], trashed: nil, trashedBy: nil,
+                            ai: request.ai == true ? true : nil)
         state.nextNumber += 1
         try state.writeTicket(ticket)
         try markSeen(ticket.id)
@@ -132,7 +133,7 @@ struct Operation {
             guard ticket.comments.count < TrackLimits.comments else { throw TrackError.tooLarge("A tickethez nem fér több hozzászólás.") }
             let text = try cleanText(request.comment ?? "", limit: TrackLimits.comment, field: "A hozzászólás", allowEmpty: false)
             let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
-            ticket.comments.append(TicketComment(id: id, author: user, created: now, text: text))
+            ticket.comments.append(TicketComment(id: id, author: user, created: now, text: text, ai: request.ai == true ? true : nil))
             try checkSize(ticket)
             pend(&ticket, [TicketEvent(time: now, user: user, field: "comment", to: id)])
             try commit(&ticket, notable: true)

@@ -1,4 +1,4 @@
-import {displayShape, polygonVertices} from "./geometry.js?v=45";
+import {displayShape, polygonVertices, capsuleVertices} from "./geometry.js?v=47";
 
 // Positions stay in worksheet coordinates when a node changes parent.
 export function ancestors(node, byID) {
@@ -21,6 +21,7 @@ function outline(node) {
     const angle = i * Math.PI / 24;
     return [x+w*Math.cos(angle), y+h*Math.sin(angle)];
   });
+  if (shape === "capsule") return capsuleVertices(w, h).map(([dx, dy]) => [x + dx, y + dy]);
   if (shape === "rounded") {
     const r = Math.min(12, w, h);
     return [[w-r,h-r],[-w+r,h-r],[-w+r,-h+r],[w-r,-h+r]].flatMap(([cx,cy], corner) =>
@@ -46,7 +47,7 @@ export function overlapFraction(node, container) {
   // belül van – teljesen benne áll, a sokszögek vágása nem kell (csoport húzásakor dobozonként, képkockánként futott).
   const shape = displayShape(container.shape);
   if (shape !== "ellipse" && !polygonVertices(container.shape, container.width / 2, container.height / 2)) {
-    const inset = shape === "rounded" ? Math.min(12, container.width / 2, container.height / 2) : 0;
+    const inset = shape === "capsule" ? Math.min(container.width, container.height) / 2 : shape === "rounded" ? Math.min(12, container.width / 2, container.height / 2) : 0;
     if (Math.abs(node.position.x - container.position.x) + node.width / 2 <= container.width / 2 - inset &&
         Math.abs(node.position.y - container.position.y) + node.height / 2 <= container.height / 2 - inset) return 1;
   }

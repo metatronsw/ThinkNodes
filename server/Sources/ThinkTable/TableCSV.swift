@@ -111,13 +111,16 @@ public enum TableCSV {
     }
 
     /// Táblázat → CSV (vessző, tizedespont, UTF-8 BOM, CRLF). Képletnél az eredmény; a `=`-vel kezdődő szöveg elé `'` kerül.
-    public static func export(_ document: TableDocument) -> Data {
+    /// `rows` / `cols`: csak ez a tartomány (0-tól számolt, a használt területre vágva); nil: a teljes használt terület.
+    /// Pillanatkép: a képletek helyén az értékük áll, a fájl a táblázattal nem tart kapcsolatot.
+    public static func export(_ document: TableDocument, rows: Range<Int>? = nil, cols: Range<Int>? = nil) -> Data {
         var lines: [String] = []
         let usedRows = (document.cells.keys.compactMap { CellAddress($0)?.row }.max() ?? -1) + 1
         let usedCols = (document.cells.keys.compactMap { CellAddress($0)?.col }.max() ?? -1) + 1
-        for r in 0..<usedRows {
+        let rowSpan = (rows ?? 0..<usedRows).clamped(to: 0..<max(usedRows, 0)), colSpan = (cols ?? 0..<usedCols).clamped(to: 0..<max(usedCols, 0))
+        for r in rowSpan {
             var fields: [String] = []
-            for c in 0..<usedCols {
+            for c in colSpan {
                 var text: String
                 switch document[CellAddress(row: r, col: c)]?.v {
                 case nil: text = ""
@@ -136,5 +139,12 @@ public enum TableCSV {
             lines.append(fields.joined(separator: ","))
         }
         return Data([0xEF, 0xBB, 0xBF]) + Data(lines.joined(separator: "\r\n").utf8)
+    }
+
+    /// Tartomány szövegből: "A1:D50" vagy egy cella ("B2"); fordított sarkok is jók. nil, ha nem értelmezhető.
+    public static func range(_ text: String) -> (rows: Range<Int>, cols: Range<Int>)? {
+        let ends = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard ends.count == 1 || ends.count == 2, let first = CellAddress(ends[0]), let last = CellAddress(ends[ends.count - 1]) else { return nil }
+        return (min(first.row, last.row)..<max(first.row, last.row) + 1, min(first.col, last.col)..<max(first.col, last.col) + 1)
     }
 }

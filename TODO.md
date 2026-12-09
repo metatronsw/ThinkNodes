@@ -36,3 +36,18 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 
 # GYORS ESZKÖZÖK
+
+# MCP szerver (`mcp` ág, `server/docs/mcp-plan.md`)
++ A bővített eszközkészlet próbája Codex-szel / Claude Code-dal: doboz stílusa (betűméret, animáció, hely), vonalak jelentése (szaggatott, vastag), az öt elrendezés szemmel (főleg a játékos és a sugaras), kép feltöltése a feltöltési címmel, Log- és Chat-írás.
++ A `view_sheet` képe valódi klienssel: megkapja-e és használja-e az AI az ellenőrzéshez; éles szerveren van-e `rsvg-convert`.
++ Próba webes klienssel (claude.ai / ChatGPT) a tokenes címmel: `/projekt/?mcp=<token>`.
++ Éles szerveren: az MCP bekapcsolása (Fiókom → AI-hozzáférés, admin), elérés HTTPS-en kívülről.
+* OAuth 2.1 (a terv 8. fejezete): döntés 2026-12-09: csak akkor készül el, ha egy webes kliens a tokenes címet nem fogadja el (előbb a próba).
++ A témák AI-nak szóló egymondatos jellemzéseinek átnézése (`McpStyle.swift`, `McpThemes.notes`): jól írják-e le a hangulatot; és a stílusútmutató (alakok, színek jelentése) egyezik-e azzal, ahogy te használod.
+- Táblázat letöltése CSV-ként a szerkesztő helyi menüjéből (értékek pillanatképe, képletek nélkül): a szerveroldal kész (`GET /api/table-export/<lap>?name=<x.tntable>&format=csv`, választható `&range=`), a menüpont hiányzik.
++ Az új dobozalakok (letört sarkú, levágott jobb alsó sarkú, trapéz, kapszula) és a hullámos vonal szemmel a szerkesztőben: arányok (letörés mérete, hullám sűrűsége és magassága), szövegterület, kijelölés, vázlatos és terminál téma, vastag hullámos vonal.
++ Az új MCP-eszközök próbája valódi klienssel: táblázat és grafikon (`write_table`, `add_chart`), fájl / weboldal átnevezése és lomtára (`manage_file`), `move_folder`; az „AI” jelzés szemmel a Chatben, a Logban és az oldaltérképen; a `render_web` olyan projektben, ahol a szerveres raszterezés engedélyezett (a `view_sheet` képén látszik-e a weboldal; éles szerveren van-e `dwebp`).
++ Fájlok és weboldalak próbája valódi klienssel (`server/docs/mcp.md`): képek ZIP-ben, megosztott fájl másik lapon, weboldal írása és doboza (élő, passzív), nyíl a weboldal gombjára, publikussá tétel; a `guide` szövegének átnézése.
+- Meglévő konténerbe (`inside` egy már a lapon lévő dobozra) új doboz hozzáadása az `add_to_sheet` eszközzel.
+- Az `arrange_sheet` a zárolt dobozokat is elmozdítja, és a szabad végű vonalak a helyükön maradnak: döntés után igazítani.
+- Tömörebb fa (a részfák összetolása), rétegzett elrendezés körkörös folyamatokhoz.

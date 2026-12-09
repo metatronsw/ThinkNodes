@@ -1,0 +1,522 @@
+import Foundation
+import ThinkRender
+
+// MCP vázlat → dobozok és vonalak (docs/mcp-plan.md). A külső AI nem a .thnode formátumot és nem koordinátákat ír,
+// hanem egy kis, stabil vázlatot (dobozok szöveggel, fa-szülő, konténer, feliratos nyilak); a méretet és a helyet ez a
+// fájl számolja. Csak Foundation + ThinkRender: a lapmodell változását a fordító itt jelzi, a külső formátum marad.
+
+/// A vázlat hibája: a szöveg az AI-nak szól (angolul, hogy javítani tudja a hívást).
+struct OutlineError: Error, Equatable {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+struct OutlineNode: Equatable {
+    var id: String
+    var text: String
+    /// Fa-szülő: vonal (nyíl) a szülőtől ide; az elrendezés ebből épít fát.
+    var parent: String?
+    /// Konténer: ez a doboz a megadott dobozon belül van.
+    var inside: String?
+    var name: String?
+    var color: String?
+    var shape: String?
+    var url: String?
+    /// További megjelenés (betű, igazítás, animáció, méret…; McpStyle.swift).
+    var style = BoxStyle()
+}
+
+struct OutlineLink: Equatable {
+    var from: String
+    var to: String
+    var label: String?
+    /// `end` (alap), `none`, `both`.
+    var arrow: String?
+    var dashed: Bool?
+    /// További megjelenés (vonalfajta, vastagság, szín, animáció; McpStyle.swift).
+    var style = LineStyle()
+}
+
+enum OutlineLayout: String, CaseIterable {
+    /// Fa felülről lefelé.
+    case down
+    /// Fa balról jobbra (gondolattérkép).
+    case right
+    /// Szigorú rács: egyforma cellák, a dobozok a cellák közepén (nincs fa).
+    case grid
+    /// Sugaras: a gyökér középen, a gyermekei körülötte gyűrűkben.
+    case radial
+    /// Játékos: laza, szabálytalan csoportok (a gyermekek a szülőjük körül szórva), ívelt vonalakkal.
+    case playful
+}
+
+struct Outline: Equatable {
+    var nodes: [OutlineNode]
+    var links: [OutlineLink] = []
+    var layout: OutlineLayout = .down
+
+    static let nodeLimit = 500
+    static let textLimit = 4_000
+    /// A dobozszínek nevei → a téma palettájának sorszáma (a ThinkDefault „Műhely” palettája szerint; a többi téma
+    /// ugyanezeket a sorszámokat használja).
+    static let colors: [String: Int] = [
+        "default": 2, "lightblue": 2, "blue": 9, "green": 10, "yellow": 18, "pink": 20, "gray": 8, "white": 0,
+        "red": 7, "orange": 14, "gold": 6, "teal": 5, "cyan": 12, "indigo": 15, "violet": 11, "purple": 19
+    ]
+    static let shapes = ["rounded", "rectangle", "ellipse", "diamond", "triangle", "pentagon", "hexagon", "parallelogram", "chamfered", "cutCorner", "trapezoid", "capsule"]
+
+    /// A `tools/call` argumentumaiból (JSON-objektum); a hibák az AI-nak szólnak.
+    init(arguments: [String: Any]) throws {
+        guard let rawNodes = arguments["nodes"] as? [Any], !rawNodes.isEmpty else { throw OutlineError("`nodes` must be a non-empty array.") }
+        guard rawNodes.count <= Self.nodeLimit else { throw OutlineError("At most \(Self.nodeLimit) nodes per call; split the content into several sheets.") }
+        nodes = try rawNodes.enumerated().map { index, raw in
+            guard let item = raw as? [String: Any] else { throw OutlineError("nodes[\(index)] must be an object.") }
+            guard let id = Self.string(item["id"]), !id.isEmpty, id.count <= 64 else { throw OutlineError("nodes[\(index)].id must be a non-empty string (max 64 characters).") }
+            let text = Self.string(item["text"]) ?? ""
+            guard text.count <= Self.textLimit else { throw OutlineError("nodes[\(index)].text is longer than \(Self.textLimit) characters.") }
+            return OutlineNode(id: id, text: text, parent: Self.string(item["parent"]), inside: Self.string(item["inside"]),
+                               name: Self.string(item["name"]), color: Self.string(item["color"]), shape: Self.string(item["shape"]),
+                               url: Self.string(item["url"]), style: try BoxStyle(item, at: "nodes[\(index)]"))
+        }
+        if let rawLinks = arguments["links"] {
+            guard let list = rawLinks as? [Any], list.count <= 2 * Self.nodeLimit else { throw OutlineError("`links` must be an array (max \(2 * Self.nodeLimit) items).") }
+            links = try list.enumerated().map { index, raw in
+                guard let item = raw as? [String: Any], let from = Self.string(item["from"]), let to = Self.string(item["to"]) else {
+                    throw OutlineError("links[\(index)] needs string `from` and `to`.")
+                }
+                return OutlineLink(from: from, to: to, dashed: item["dashed"] as? Bool, style: try LineStyle(item, at: "links[\(index)]"))
+            }
+        }
+        if let raw = arguments["layout"] {
+            guard let name = raw as? String, let value = OutlineLayout(rawValue: name) else {
+                throw OutlineError("`layout` must be one of: " + OutlineLayout.allCases.map(\.rawValue).joined(separator: ", ") + ".")
+            }
+            layout = value
+        }
+    }
+
+    init(nodes: [OutlineNode], links: [OutlineLink] = [], layout: OutlineLayout = .down) {
+        self.nodes = nodes; self.links = links; self.layout = layout
+    }
+
+    /// Szöveg vagy szám (az AI néha számot ad azonosítónak).
+    static func string(_ value: Any?) -> String? {
+        if let text = value as? String { return text }
+        if let number = value as? NSNumber, !(value is Bool) { return number.stringValue }
+        return nil
+    }
+}
+
+/// A vázlatból készült dobozok és vonalak; `ids`: a vázlat azonosítója → a lapon kapott azonosító.
+struct OutlineDrawing {
+    var nodes: [Idea]
+    var edges: [Connection]
+    var ids: [String: String]
+}
+
+extension Outline {
+    private static let siblingGap = 32.0, levelGap = 80.0, rootGap = 64.0, gridGap = 40.0, padding = 24.0
+
+    /// - `existing`: a lap meglévő dobozai (hozzáadáskor): a vonalak vége és a konténer (`inside`) rájuk is mutathat a
+    ///   valódi azonosítójukkal; az új dobozok a meglévők mellé (jobbra) kerülnek.
+    func drawing(existing: [Idea] = [], existingEdges: [Connection] = [], project: String = "") throws -> OutlineDrawing {
+        let known = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var index: [String: Int] = [:]
+        for (i, node) in nodes.enumerated() {
+            guard index.updateValue(i, forKey: node.id) == nil else { throw OutlineError("Duplicate node id: \"\(node.id)\".") }
+            guard known[node.id] == nil else { throw OutlineError("Node id \"\(node.id)\" is already used on the sheet; choose another id for the new node.") }
+        }
+        // Új azonosítók (a lap szabálya: kisbetű, szám, kötőjel).
+        var taken = Set(known.keys)
+        var ids: [String: String] = [:]
+        for node in nodes {
+            var id = Self.randomID()
+            while !taken.insert(id).inserted { id = Self.randomID() }
+            ids[node.id] = id
+        }
+
+        let placed = try placement(known: Set(known.keys)) { i in
+            var own = Self.textSize(nodes[i].text, shape: nodes[i].shape, font: nodes[i].style.fontSize ?? 16)
+            if let width = nodes[i].style.width { own.w = width }
+            if let height = nodes[i].style.height { own.h = height }
+            return own
+        }
+        let children = placed.children, size = placed.size
+        // Új lapon a rajz közepe az origó; meglévő lapon a meglévő dobozoktól jobbra, a tetejükhöz igazítva.
+        var origin = (x: -placed.outer.w / 2, y: -placed.outer.h / 2)
+        if !existing.isEmpty {
+            let right = existing.map { $0.position.x + $0.width / 2 }.max() ?? 0
+            let topEdge = existing.map { $0.position.y - $0.height / 2 }.min() ?? 0
+            origin = (right + 120, topEdge)
+        }
+        origin = (origin.x.rounded(), origin.y.rounded())
+        let corner = placed.corner.map { (x: origin.x + $0.x, y: origin.y + $0.y) }
+
+        var ideas: [Idea] = []
+        for (i, node) in nodes.enumerated() {
+            let container = !children[i].isEmpty
+            let long = node.text.count > 160 || node.text.contains("\n- ") || node.text.hasPrefix("- ")
+            var shape = Shape.rounded
+            if let name = node.shape, !container {
+                guard Self.shapes.contains(name), let value = Shape(rawValue: name) else { throw OutlineError("Unknown shape \"\(name)\" on \"\(node.id)\". Use: " + Self.shapes.joined(separator: ", ") + ".") }
+                shape = value
+            }
+            var fill = container ? "@0" : "@2"
+            if let name = node.color { fill = try Self.paint(name, at: "\"\(node.id)\"") }
+            var link: NodeLink?
+            if let url = node.url, !url.isEmpty {
+                let value = NodeLink(kind: .url, target: url)
+                guard value.isValid else { throw OutlineError("`url` of \"\(node.id)\" must be an http(s) address.") }
+                link = value
+            }
+            var name = node.name?.split(whereSeparator: \.isNewline).joined(separator: " ")
+            if let value = name { name = value.isEmpty ? nil : String(value.prefix(Idea.nameLimit)) }
+            let parent = node.inside.flatMap { ids[$0] }
+            var idea = Idea(id: ids[node.id]!, text: node.text,
+                            position: Point(x: (corner[i].x + size[i].w / 2).rounded(), y: (corner[i].y + size[i].h / 2).rounded()),
+                            width: size[i].w, height: size[i].h, shape: shape, fill: fill, textColor: "@1",
+                            alignment: long && !container ? .left : .center, verticalAlignment: container ? .top : nil,
+                            link: link, parent: parent, container: container ? true : nil, boxName: name)
+            // A helyet és a méretet az elrendezés adta (a megadott méret már benne van); a többi megjelenés a dobozra kerül.
+            // Linkes dobozon a szöveg látszik (nem az előnézet), hacsak a vázlat mást nem kér (`preview`).
+            if link != nil { idea.staticPreview = true }
+            var style = node.style
+            style.x = nil; style.y = nil; style.width = nil; style.height = nil
+            try style.apply(to: &idea, project: project, at: "\"\(node.id)\"")
+            ideas.append(idea)
+        }
+
+        // Vonalak: a fa-szülők, aztán a szabad nyilak; ugyanarra az útvonalra csak egy vonal mehet.
+        var pairs = Set(existingEdges.compactMap { edge in edge.source.flatMap { from in edge.target.node.map { from + ">" + $0 } } })
+        var edges: [Connection] = []
+        var edgeIDs = Set(existingEdges.map(\.id))
+        func resolve(_ id: String, _ field: String) throws -> String {
+            if let own = ids[id] { return own }
+            if known[id] != nil { return id }
+            throw OutlineError("\(field) points to unknown node \"\(id)\".")
+        }
+        func connect(_ link: OutlineLink, curved: Bool, field: String) throws {
+            let source = try resolve(link.from, field), target = try resolve(link.to, field)
+            guard source != target else { throw OutlineError("\(field) connects \"\(link.from)\" to itself.") }
+            // Ugyanaz az út (irány és a két vég helye) csak egyszer; más weboldal-elemre vagy pontra mehet második vonal.
+            let edge = try Self.edge(from: source, to: target, link: link, curved: curved, taken: &edgeIDs, at: field)
+            guard pairs.insert(SheetEdit.route(edge) ?? source + ">" + target).inserted else { return }
+            edges.append(edge)
+        }
+        // Játékos elrendezésben a fa vonalai íveltek.
+        for node in nodes { if let parent = node.parent { try connect(OutlineLink(from: parent, to: node.id), curved: layout == .playful, field: "`parent` of \"\(node.id)\"") } }
+        for (i, link) in links.enumerated() { try connect(link, curved: false, field: "links[\(i)]") }
+        return OutlineDrawing(nodes: ideas, edges: edges, ids: ids)
+    }
+
+    /// Új vonal két (már a lap azonosítójával adott) doboz közé; `taken`: a lap vonalazonosítói.
+    static func edge(from source: String, to target: String, link: OutlineLink, curved: Bool, taken: inout Set<String>, at field: String) throws -> Connection {
+        var id = "e" + randomID().prefix(15)
+        while !taken.insert(id).inserted { id = "e" + randomID().prefix(15) }
+        var edge = Connection(id: id, source: source, target: ConnectionTarget(node: target), type: curved ? .sCurve : .straight)
+        var style = link.style
+        if style.label == nil { style.label = link.label }
+        if style.arrow == nil { style.arrow = link.arrow }
+        if style.appearance == nil, link.dashed == true { style.appearance = .dashed }
+        try style.apply(to: &edge, at: field)
+        return edge
+    }
+
+    /// A dobozok mérete és helye (bal felső sarok; a rajz bal felső sarka az origó), a konténerek tartalmával együtt.
+    struct Placement {
+        var size: [(w: Double, h: Double)]
+        var corner: [(x: Double, y: Double)]
+        var children: [[Int]]
+        var outer: (w: Double, h: Double)
+    }
+
+    /// - `known`: a lapon már meglévő dobozok azonosítói (a `parent` rájuk is mutathat; `inside` nem).
+    /// - `leaf`: a nem konténer doboz mérete.
+    func placement(known: Set<String>, leaf: (Int) -> (w: Double, h: Double)) throws -> Placement {
+        let index = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Konténerek: gyermeklista.
+        var children = [[Int]](repeating: [], count: nodes.count)
+        var top: [Int] = []
+        for (i, node) in nodes.enumerated() {
+            guard let inside = node.inside else { top.append(i); continue }
+            if let container = index[inside] {
+                guard container != i else { throw OutlineError("Node \"\(node.id)\" cannot be inside itself.") }
+                children[container].append(i)
+            } else if known.contains(inside) {
+                throw OutlineError("`inside` of \"\(node.id)\" points to a box that is already on the sheet; new boxes can only go inside containers created in the same call.")
+            } else {
+                throw OutlineError("`inside` of \"\(node.id)\" points to unknown node \"\(inside)\".")
+            }
+        }
+        // Körök: a konténerláncon és a fa-szülők láncán.
+        for (i, node) in nodes.enumerated() {
+            var seen: Set<Int> = [i], current = i
+            while let next = nodes[current].inside.flatMap({ index[$0] }) {
+                guard seen.insert(next).inserted else { throw OutlineError("`inside` forms a cycle at node \"\(node.id)\".") }
+                current = next
+            }
+            seen = [i]; current = i
+            while let next = nodes[current].parent.flatMap({ index[$0] }) {
+                guard seen.insert(next).inserted else { throw OutlineError("`parent` forms a cycle at node \"\(node.id)\".") }
+                current = next
+            }
+            if let parent = node.parent, index[parent] == nil, !known.contains(parent) {
+                throw OutlineError("`parent` of \"\(node.id)\" points to unknown node \"\(parent)\".")
+            }
+        }
+        // Méretek (belülről kifelé) és helyek.
+        var size = [(w: Double, h: Double)](repeating: (0, 0), count: nodes.count)
+        var innerOffset = [(x: Double, y: Double)](repeating: (0, 0), count: nodes.count)
+        var innerPlace = [[Int: (x: Double, y: Double)]](repeating: [:], count: nodes.count)
+        func measure(_ i: Int) throws {
+            let node = nodes[i]
+            guard !children[i].isEmpty else { size[i] = leaf(i); return }
+            let own = Self.textSize(node.text, font: node.style.fontSize ?? 16)
+            for child in children[i] { try measure(child) }
+            let inner = arrange(children[i], size: size)
+            let header = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : own.h - 12
+            let width = max(inner.size.w + 2 * Self.padding, own.w)
+            let height = header + inner.size.h + 2 * Self.padding
+            guard width <= 4096, height <= 4096 else { throw OutlineError("Container \"\(node.id)\" is too large; split its content into several containers or sheets.") }
+            size[i] = (width, height)
+            innerOffset[i] = ((width - inner.size.w) / 2, header + Self.padding)
+            innerPlace[i] = inner.place
+        }
+        for i in top { try measure(i) }
+        let outer = arrange(top, size: size)
+        var corner = [(x: Double, y: Double)](repeating: (0, 0), count: nodes.count)
+        func settle(_ i: Int, _ at: (x: Double, y: Double)) {
+            corner[i] = at
+            for child in children[i] {
+                let place = innerPlace[i][child] ?? (0, 0)
+                settle(child, (at.x + innerOffset[i].x + place.x, at.y + innerOffset[i].y + place.y))
+            }
+        }
+        for i in top { settle(i, outer.place[i] ?? (0, 0)) }
+        return Placement(size: size, corner: corner, children: children, outer: outer.size)
+    }
+
+    private typealias Group = (size: (w: Double, h: Double), place: [Int: (x: Double, y: Double)])
+
+    /// Egy csoport (a legfelső szint vagy egy konténer tartalma) elrendezése: a tagok bal felső sarka a csoport bal felső
+    /// sarkához képest, és a csoport mérete. A csoporton belüli fa-szülők adják a fát (`grid`-nél nincs fa).
+    private func arrange(_ members: [Int], size: [(w: Double, h: Double)]) -> Group {
+        guard !members.isEmpty else { return ((0, 0), [:]) }
+        let inGroup = Set(members)
+        let byID = Dictionary(nodes.indices.map { (nodes[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+        var kids: [Int: [Int]] = [:]
+        var roots: [Int] = []
+        for i in members {
+            if layout != .grid, let parent = nodes[i].parent.flatMap({ byID[$0] }), inGroup.contains(parent) { kids[parent, default: []].append(i) }
+            else { roots.append(i) }
+        }
+        switch layout {
+        case .grid: return grid(members, size: size, strict: true)
+        case .playful: return scatter(members, roots: roots, kids: kids, size: size) ?? grid(members, size: size, strict: false)
+        case .radial: return kids.isEmpty ? grid(members, size: size, strict: false) : radial(members, roots: roots, kids: kids, size: size) ?? tree(roots, kids: kids, size: size)
+        case .down, .right: return kids.isEmpty ? grid(members, size: size, strict: false) : tree(roots, kids: kids, size: size)
+        }
+    }
+
+    /// Rács: közel négyzetes. Szigorúan minden cella egyforma (a legszélesebb és a legmagasabb doboz szerint); különben
+    /// soronként a legmagasabb, oszloponként a legszélesebb elemhez igazítva.
+    private func grid(_ members: [Int], size: [(w: Double, h: Double)], strict: Bool) -> Group {
+        var place: [Int: (x: Double, y: Double)] = [:]
+        let columns = members.count <= 3 ? members.count : Int(Double(members.count).squareRoot().rounded(.up))
+        var widths = [Double](repeating: 0, count: columns), heights: [Double] = []
+        for (n, i) in members.enumerated() {
+            widths[n % columns] = max(widths[n % columns], size[i].w)
+            if n % columns == 0 { heights.append(0) }
+            heights[n / columns] = max(heights[n / columns], size[i].h)
+        }
+        if strict {
+            widths = [Double](repeating: widths.max() ?? 0, count: widths.count)
+            heights = [Double](repeating: heights.max() ?? 0, count: heights.count)
+        }
+        var lefts: [Double] = [], tops: [Double] = [], x = 0.0, y = 0.0
+        for width in widths { lefts.append(x); x += width + Self.gridGap }
+        for height in heights { tops.append(y); y += height + Self.gridGap }
+        for (n, i) in members.enumerated() {
+            let column = n % columns, row = n / columns
+            place[i] = (lefts[column] + (widths[column] - size[i].w) / 2, tops[row] + (heights[row] - size[i].h) / 2)
+        }
+        return ((x - Self.gridGap, y - Self.gridGap), place)
+    }
+
+    /// Fa: a szélesség-irányú kiterjedés a részfa helyigénye; a mélység-irányban szintenként a legnagyobb elem.
+    private func tree(_ roots: [Int], kids: [Int: [Int]], size: [(w: Double, h: Double)]) -> Group {
+        var place: [Int: (x: Double, y: Double)] = [:]
+        let across = layout == .right
+        func breadth(_ i: Int) -> Double { across ? size[i].h : size[i].w }
+        func depth(_ i: Int) -> Double { across ? size[i].w : size[i].h }
+        var extent: [Int: Double] = [:], levels: [Double] = []
+        func span(_ i: Int, _ level: Int) -> Double {
+            if levels.count <= level { levels.append(0) }
+            levels[level] = max(levels[level], depth(i))
+            let below = (kids[i] ?? []).map { span($0, level + 1) }
+            let total = below.reduce(0, +) + Self.siblingGap * Double(max(0, below.count - 1))
+            extent[i] = max(breadth(i), total)
+            return extent[i]!
+        }
+        let spans = roots.map { span($0, 0) }
+        var starts: [Double] = [], offset = 0.0
+        for level in levels { starts.append(offset); offset += level + Self.levelGap }
+        func put(_ i: Int, _ from: Double, _ level: Int) {
+            let centre = from + extent[i]! / 2
+            let a = centre - breadth(i) / 2, d = starts[level]
+            place[i] = across ? (d, a) : (a, d)
+            let below = kids[i] ?? []
+            let total = below.reduce(0) { $0 + extent[$1]! } + Self.siblingGap * Double(max(0, below.count - 1))
+            var next = from + (extent[i]! - total) / 2
+            for child in below { put(child, next, level + 1); next += extent[child]! + Self.siblingGap }
+        }
+        var from = 0.0
+        for (n, root) in roots.enumerated() { put(root, from, 0); from += spans[n] + Self.rootGap }
+        let wide = from - Self.rootGap, deep = offset - Self.levelGap
+        return (across ? (deep, wide) : (wide, deep), place)
+    }
+
+    /// Sugaras: gyökerenként egy kör – a gyökér középen, a szintek gyűrűkön, a szögtartomány a levelek számával arányos.
+    private func radial(_ members: [Int], roots: [Int], kids: [Int: [Int]], size: [(w: Double, h: Double)]) -> Group? {
+        func diagonal(_ i: Int) -> Double { (size[i].w * size[i].w + size[i].h * size[i].h).squareRoot() }
+        var centre: [Int: (x: Double, y: Double)] = [:]
+        var left = 0.0
+        for root in roots {
+            var weight: [Int: Double] = [:]
+            func weigh(_ i: Int) -> Double {
+                let below = kids[i] ?? []
+                weight[i] = below.isEmpty ? 1 : below.map(weigh).reduce(0, +)
+                return weight[i]!
+            }
+            _ = weigh(root)
+            var levels: [[Int]] = [], frontier = [root]
+            while !frontier.isEmpty { levels.append(frontier); frontier = frontier.flatMap { kids[$0] ?? [] } }
+            var radius = [0.0]
+            for level in 1..<max(1, levels.count) {
+                let inner: Double = levels[level - 1].map(diagonal).max() ?? 0
+                let outer: Double = levels[level].map(diagonal).max() ?? 0
+                let step: Double = inner / 2 + outer / 2 + 48
+                var ring = 0.0
+                for i in levels[level] { ring += diagonal(i) + 28 }
+                radius.append(max(radius[level - 1] + step, ring / (2 * Double.pi)))
+            }
+            var local: [Int: (x: Double, y: Double)] = [:]
+            func put(_ i: Int, _ level: Int, _ from: Double, _ to: Double) {
+                let angle = (from + to) / 2
+                local[i] = level == 0 ? (0, 0) : (radius[level] * cos(angle), radius[level] * sin(angle))
+                var start = from
+                for child in kids[i] ?? [] {
+                    let share = (to - from) * weight[child]! / weight[i]!
+                    put(child, level + 1, start, start + share)
+                    start += share
+                }
+            }
+            put(root, 0, -.pi / 2, 1.5 * .pi)
+            let minX = local.map { $0.value.x - size[$0.key].w / 2 }.min() ?? 0
+            let maxX = local.map { $0.value.x + size[$0.key].w / 2 }.max() ?? 0
+            for (i, point) in local { centre[i] = (point.x - minX + left, point.y) }
+            left += maxX - minX + 2 * Self.rootGap
+        }
+        return separated(members, centre: centre, size: size)
+    }
+
+    /// Játékos: a gyökerek laza spirálon, a gyermekek a szülőjük körül véletlen irányban és távolságra szórva; utána a
+    /// fedések szétcsúsznak. A „véletlen” a doboz-azonosítókból számolt mag, így ugyanaz a vázlat ugyanúgy rajzolódik.
+    private func scatter(_ members: [Int], roots: [Int], kids: [Int: [Int]], size: [(w: Double, h: Double)]) -> Group? {
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        for i in members { for scalar in nodes[i].id.unicodeScalars { seed = (seed ^ UInt64(scalar.value)) &* 0x0000_0100_0000_01B3 } }
+        func random() -> Double {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(seed >> 11) / Double(1 << 53)
+        }
+        func diagonal(_ i: Int) -> Double { (size[i].w * size[i].w + size[i].h * size[i].h).squareRoot() }
+        let average = members.map(diagonal).reduce(0, +) / Double(members.count)
+        var centre: [Int: (x: Double, y: Double)] = [:]
+        for (n, root) in roots.enumerated() {
+            // Aranyszög-spirál: a gyökerek egyenletesen, de nem rácsban terülnek szét.
+            let angle = Double(n) * 2.399_963 + random() * 0.6
+            let distance = (average + 90) * 1.5 * Double(n).squareRoot()
+            centre[root] = (distance * cos(angle), distance * sin(angle) * 0.75)
+            var frontier = [root]
+            while !frontier.isEmpty {
+                var next: [Int] = []
+                for parent in frontier {
+                    let below = kids[parent] ?? []
+                    let turn = random() * 2 * .pi
+                    for (k, child) in below.enumerated() {
+                        let angle = turn + 2 * .pi * (Double(k) + random() * 0.5) / Double(below.count)
+                        let distance = (diagonal(parent) + diagonal(child)) / 2 + 36 + random() * 70
+                        let from = centre[parent]!
+                        centre[child] = (from.x + distance * cos(angle), from.y + distance * sin(angle) * 0.8)
+                        next.append(child)
+                    }
+                }
+                frontier = next
+            }
+        }
+        return separated(members, centre: centre, size: size)
+    }
+
+    /// A középpontokból a csoport: az egymást fedő (vagy túl közeli) dobozok szétcsúsznak; nil, ha nem sikerült.
+    private func separated(_ members: [Int], centre start: [Int: (x: Double, y: Double)], size: [(w: Double, h: Double)]) -> Group? {
+        var centre = start
+        let margin = 26.0
+        var clean = false
+        for _ in 0..<400 where !clean {
+            clean = true
+            for (n, a) in members.enumerated() {
+                for b in members[(n + 1)...] {
+                    guard let first = centre[a], let second = centre[b] else { return nil }
+                    let dx = second.x - first.x, dy = second.y - first.y
+                    let overX = (size[a].w + size[b].w) / 2 + margin - abs(dx), overY = (size[a].h + size[b].h) / 2 + margin - abs(dy)
+                    guard overX > 0, overY > 0 else { continue }
+                    clean = false
+                    if overX < overY {
+                        let push = overX / 2 + 0.5, way = dx < 0 ? -1.0 : 1.0
+                        centre[a] = (first.x - way * push, first.y); centre[b] = (second.x + way * push, second.y)
+                    } else {
+                        let push = overY / 2 + 0.5, way = dy < 0 ? -1.0 : 1.0
+                        centre[a] = (first.x, first.y - way * push); centre[b] = (second.x, second.y + way * push)
+                    }
+                }
+            }
+        }
+        guard clean else { return nil }
+        let minX = members.map { centre[$0]!.x - size[$0].w / 2 }.min()!, minY = members.map { centre[$0]!.y - size[$0].h / 2 }.min()!
+        let maxX = members.map { centre[$0]!.x + size[$0].w / 2 }.max()!, maxY = members.map { centre[$0]!.y + size[$0].h / 2 }.max()!
+        var place: [Int: (x: Double, y: Double)] = [:]
+        for i in members { place[i] = (centre[i]!.x - size[i].w / 2 - minX, centre[i]!.y - size[i].h / 2 - minY) }
+        return ((maxX - minX, maxY - minY), place)
+    }
+
+    /// A doboz mérete a szövegéből: szavanként tördelve a rendszerbetű mért szélességeivel (a szerkesztő a dobozban
+    /// ugyanígy tördel; a becslés szándékosan bő, hogy a szöveg ne lógjon ki).
+    static func textSize(_ text: String, shape: String? = nil, font base: Double = 16) -> (w: Double, h: Double) {
+        let limit = (text.count > 160 ? 380.0 : 250.0) * max(1, base / 16)
+        var widest = 0.0, height = 0.0
+        for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            var scale = 1.0
+            if line.hasPrefix("#") { scale = 1.4; line = String(line.drop { $0 == "#" || $0 == " " }) }
+            line = line.replacingOccurrences(of: #"[*_`~]"#, with: "", options: .regularExpression)
+            let font = base * scale
+            var rows = 1, row = 0.0
+            let space = sansWidth(" ", size: font, weight: 600)
+            for word in line.split(separator: " ") {
+                let width = min(limit, sansWidth(String(word), size: font, weight: 600))
+                if row > 0, row + space + width > limit { rows += 1; widest = max(widest, row); row = width }
+                else { row += (row > 0 ? space : 0) + width }
+            }
+            widest = max(widest, row)
+            height += Double(rows) * font * 1.4
+        }
+        var width = max(96, (widest * 1.06 + 40).rounded(.up)), tall = max(48, (height + 28).rounded(.up))
+        // Nem téglalap alakban a szöveg helye kisebb.
+        if let shape, shape != "rounded", shape != "rectangle" { width = (width * 1.35).rounded(.up); tall = (tall * 1.5).rounded(.up) }
+        return (min(4096, width), min(4096, tall))
+    }
+
+    static func randomID() -> String {
+        UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+    }
+}

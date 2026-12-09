@@ -75,7 +75,15 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
     const when = document.createElement("time");
     when.dateTime = message.time;
     when.textContent = time(message.time);
-    head.append(name, when);
+    head.append(name);
+    if (message.ai) {
+      const badge = document.createElement("span");
+      badge.className = "ai-badge";
+      badge.title = "AI írta, a szerző nevében";
+      badge.textContent = "AI";
+      head.append(badge);
+    }
+    head.append(when);
     if (!selecting) {
       const toLog = document.createElement("button");
       toLog.type = "button";

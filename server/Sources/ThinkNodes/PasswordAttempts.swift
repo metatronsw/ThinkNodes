@@ -19,7 +19,7 @@ final class PasswordAttempts: Sendable {
         self.trustProxy = trustProxy
     }
 
-    private func address(_ req: Request) -> String { Self.clientAddress(req, trustProxy: trustProxy) }
+    func address(_ req: Request) -> String { Self.clientAddress(req, trustProxy: trustProxy) }
 
     /// A kliens címe: a kapcsolaté; `trustProxy` esetén, ha a kapcsolat helyi gépről vagy magánhálózatról jön (a proxy),
     /// az `X-Forwarded-For` utolsó, nem üres tagja (a proxy ezt fűzi hozzá; a korábbiakat a kliens is írhatta volna).

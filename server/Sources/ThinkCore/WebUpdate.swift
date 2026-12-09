@@ -57,11 +57,13 @@ extension WorksheetStore {
         return web
     }
 
-    private func finishWebUpdate(_ directory: URL, project: String, reference: WebPresentationReference, user: User?, file: String? = nil) -> WebUpdateResult {
+    private func finishWebUpdate(_ directory: URL, project: String, reference: WebPresentationReference, user: User?, file: String? = nil,
+                                 approve: Bool = true) -> WebUpdateResult {
         let page = webPath(project, reference)
         scheduleWebThumbnailsLocked(reference: reference.relativePath, project: project)
         // Adminisztrátor frissítése jóváhagyott marad (a szkriptjei futnak); másé a tartalomhoz kötött szabály szerint vár.
-        if let user, user.role == .admin {
+        // `approve: false` (MCP): az AI frissítése után a szkript jóváhagyásra vár, adminisztrátor tokenjével is.
+        if approve, let user, user.role == .admin {
             _ = try? webScripts.approve(directory, path: page, by: user.name)
         }
         let state = webScripts.status(of: directory, path: page, maxAge: 0).state?.rawValue
@@ -88,7 +90,8 @@ extension WorksheetStore {
     }
 
     /// Teljes csere: a ZIP-ből kicsomagolt weboldal a régi helyére áll, a régi a projekt lomtárába kerül.
-    package func replaceWeb(_ bytes: Data, project: String, reference rawReference: String, user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
+    package func replaceWeb(_ bytes: Data, project: String, reference rawReference: String, user: User?, unlocks: Set<String>,
+                            approve: Bool = true) throws -> WebUpdateResult {
         guard bytes.count <= WebArchive.maximumArchive else { throw Abort(.payloadTooLarge, reason: "A ZIP legfeljebb 100 MiB lehet.") }
         guard bytes.starts(with: [0x50, 0x4b, 0x03, 0x04]) else { throw Abort(.unsupportedMediaType, reason: "A fájl nem ZIP.") }
         let reference = try WebPresentationReference(rawReference)
@@ -134,7 +137,7 @@ extension WorksheetStore {
                 where name.hasPrefix("." + web.directory.lastPathComponent + WebScreenshot.marker) {
                 try? files.removeItem(at: parent.appendingPathComponent(name))
             }
-            return finishWebUpdate(web.directory, project: project, reference: reference, user: user)
+            return finishWebUpdate(web.directory, project: project, reference: reference, user: user, approve: approve)
         }
     }
 
@@ -143,7 +146,7 @@ extension WorksheetStore {
     /// `folder`: a .web egy mappája (útvonal-szegmensek; üres: a gyökér) – ilyenkor pontosan oda kerül (az azonos nevű
     /// fájlt cseréli), keresés nélkül; a mappának léteznie kell (a .web mappa megnyitása, terv 5.).
     package func writeWebFile(_ bytes: Data, named name: String, project: String, reference rawReference: String,
-                              folder: [String]? = nil, user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
+                              folder: [String]? = nil, user: User?, unlocks: Set<String>, approve: Bool = true) throws -> WebUpdateResult {
         guard bytes.count <= Self.webFileLimit else { throw Abort(.payloadTooLarge, reason: "Egy fájl legfeljebb 100 MiB lehet.") }
         guard Self.validWebFileName(name) else { throw Abort(.badRequest, reason: "Érvénytelen fájlnév: \(name)") }
         let reference = try WebPresentationReference(rawReference)
@@ -155,7 +158,7 @@ extension WorksheetStore {
                 guard try webEntryKind(folder, in: web.directory) == S_IFDIR else { throw Abort(.notFound, reason: "A mappa nem található.") }
                 relative = folder + [name]
                 if try webEntryKind(relative, in: web.directory) == S_IFDIR { throw Abort(.conflict, reason: "Ilyen nevű mappa már van.") }
-                return try storeWebFile(bytes, relative: relative, web: web, project: project, reference: reference, user: user)
+                return try storeWebFile(bytes, relative: relative, web: web, project: project, reference: reference, user: user, approve: approve)
             }
             let matches = Self.webFiles(named: name, in: web.directory)
             if matches.contains([name]) { relative = [name] }
@@ -165,14 +168,14 @@ extension WorksheetStore {
                 throw Abort(.conflict, reason: "A weboldalban több „\(name)” nevű fájl van (" +
                     matches.prefix(5).map { $0.joined(separator: "/") }.joined(separator: ", ") + "); nem egyértelmű, melyiket kell cserélni.")
             }
-            return try storeWebFile(bytes, relative: relative, web: web, project: project, reference: reference, user: user)
+            return try storeWebFile(bytes, relative: relative, web: web, project: project, reference: reference, user: user, approve: approve)
         }
     }
 
     /// A fájl írása a .web-be (zár alatt): atomi csere – ideiglenes rejtett fájl, majd átnevezés (a kérés közben nem lát
     /// félkész fájlt).
     private func storeWebFile(_ bytes: Data, relative: [String], web: WebContext, project: String, reference: WebPresentationReference,
-                              user: User?) throws -> WebUpdateResult {
+                              user: User?, approve: Bool = true) throws -> WebUpdateResult {
         let destination = try webEntryURL(relative, in: web.directory)
         let target = destination.deletingLastPathComponent()
         let temporary = target.appendingPathComponent(".tn-upload-" + UUID().uuidString)
@@ -182,7 +185,7 @@ extension WorksheetStore {
             try? files.removeItem(at: temporary)
             throw Abort(.internalServerError, reason: "A fájl nem írható: \(relative.joined(separator: "/"))")
         }
-        return finishWebUpdate(web.directory, project: project, reference: reference, user: user, file: relative.joined(separator: "/"))
+        return finishWebUpdate(web.directory, project: project, reference: reference, user: user, file: relative.joined(separator: "/"), approve: approve)
     }
 
     /// A .web egy elemének helye (minden szegmens ellenőrzött név, link nélkül). Üres útvonal: a .web gyökere.
@@ -207,7 +210,7 @@ extension WorksheetStore {
 
     /// Új (üres) mappa a .web egy mappájában.
     package func createWebFolder(_ parent: [String], named name: String, project: String, reference rawReference: String,
-                                 user: User?, unlocks: Set<String>) throws -> WebUpdateResult {
+                                 user: User?, unlocks: Set<String>, approve: Bool = true) throws -> WebUpdateResult {
         let name = name.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping
         guard Self.validWebFileName(name) else { throw Abort(.badRequest, reason: "Érvénytelen mappanév: \(name)") }
         let reference = try WebPresentationReference(rawReference)
@@ -216,7 +219,7 @@ extension WorksheetStore {
             guard try webEntryKind(parent, in: web.directory) == S_IFDIR else { throw Abort(.notFound) }
             guard try webEntryKind(parent + [name], in: web.directory) == nil else { throw Abort(.conflict, reason: "Ilyen nevű elem már van.") }
             try files.createDirectory(at: webEntryURL(parent + [name], in: web.directory), withIntermediateDirectories: false)
-            return finishWebUpdate(web.directory, project: project, reference: reference, user: user)
+            return finishWebUpdate(web.directory, project: project, reference: reference, user: user, approve: approve)
         }
     }
 
@@ -253,6 +256,67 @@ extension WorksheetStore {
             try files.moveItem(at: source, to: destination)
             return finishWebUpdate(web.directory, project: project, reference: reference, user: user)
         }
+    }
+
+    /// Egy szövegfájl tartalma a .web-ből (aki olvashatja): az MCP `read_web` eszközéhez.
+    package func webText(_ relative: [String], project: String, reference rawReference: String, user: User?, unlocks: Set<String>,
+                         limit: Int = 200_000) throws -> String {
+        let reference = try WebPresentationReference(rawReference)
+        return try lock.withLock {
+            guard let web = try webContext(project: project, reference: reference, user: user, unlocks: unlocks) else { throw Abort(.notFound) }
+            try web.access.authorize(user, unlocks: unlocks)
+            guard !relative.isEmpty, try webEntryKind(relative, in: web.directory) == S_IFREG else { throw Abort(.notFound) }
+            let data = try Data(contentsOf: try webEntryURL(relative, in: web.directory))
+            guard data.count <= limit else { throw Abort(.payloadTooLarge, reason: "A fájl túl nagy a beolvasáshoz.") }
+            guard let text = String(data: data, encoding: .utf8) else { throw Abort(.unsupportedMediaType, reason: "A fájl nem szöveg.") }
+            return text
+        }
+    }
+
+    /// A .web szkriptállapota: "approved", "pending" vagy nil (nincs szkript), és a szkriptes fájlok.
+    package func webScriptState(project: String, reference rawReference: String) -> (state: String?, files: [String]) {
+        guard let reference = try? WebPresentationReference(rawReference), let directory = webDirectory(project: project, reference: rawReference) else { return (nil, []) }
+        let status = webScripts.status(of: directory, path: webPath(project, reference), maxAge: 0)
+        return (status.state?.rawValue, status.scripts)
+    }
+
+    /// Fájlcsomag (.zip) a lap mappájának fájljai közé: minden közönséges fájl a saját nevén (a ZIP mappái nélkül), a
+    /// melléklet szabályai szerint (típus, 12 MiB). A már létező nevű és a nem támogatott fájl kimarad (`skipped`).
+    package func importFileArchive(_ bytes: Data, at path: WorksheetPath, user: User?, unlocks: Set<String>,
+                                   limit: Int = 200) throws -> (stored: [String], skipped: [(name: String, reason: String)]) {
+        guard bytes.count <= WebArchive.maximumArchive else { throw Abort(.payloadTooLarge, reason: "A ZIP legfeljebb 100 MiB lehet.") }
+        guard bytes.starts(with: [0x50, 0x4b, 0x03, 0x04]) else { throw Abort(.unsupportedMediaType, reason: "A fájl nem ZIP.") }
+        let directory: URL = try lock.withLock {
+            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            let ctx = try context(path)
+            guard accessLocked(ctx, user: user, unlocks: unlocks).editable else { throw Abort(.forbidden) }
+            return ctx.directory
+        }
+        let token = ".tn-upload-" + UUID().uuidString
+        let archive = directory.appendingPathComponent(token + ".zip"), staging = directory.appendingPathComponent(token)
+        defer { try? files.removeItem(at: archive); try? files.removeItem(at: staging) }
+        try bytes.write(to: archive, options: .withoutOverwriting)
+        try WebArchive.extractSafely(archive, into: staging, maximumEntries: 2_000, maximumExtracted: 300 * 1024 * 1024,
+                                     sizeMessage: "A kicsomagolt fájlok legfeljebb 300 MiB lehetnek.")
+        var found: [URL] = []
+        if let walker = files.enumerator(at: staging, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
+            for case let url as URL in walker where (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { found.append(url) }
+        }
+        found.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        var stored: [String] = [], skipped: [(name: String, reason: String)] = []
+        for url in found {
+            let name = url.lastPathComponent.precomposedStringWithCanonicalMapping
+            guard stored.count < limit else { skipped.append((name, "too many files (max \(limit) per ZIP)")); continue }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= 12 * 1024 * 1024 else { skipped.append((name, "larger than 12 MiB")); continue }
+            do {
+                try storeAttachment(try Data(contentsOf: url), named: name, at: path, user: user, unlocks: unlocks)
+                stored.append(name)
+            } catch let error as any AbortError {
+                skipped.append((name, error.status == .conflict ? "a file of this name already exists" : error.reason))
+            }
+        }
+        return (stored, skipped)
     }
 
     /// A .web tartalma az oldaltérképhez (aki olvashatja); rejtett elemek, beállításfájl és linkek nélkül. Legfeljebb

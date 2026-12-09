@@ -155,6 +155,25 @@ package enum SocialImage {
 
     package static var available: Bool { rsvg != nil }
 
+    /// Egy SVG rajz PNG-ként, `width` képpont szélesen (az arány marad); nil, ha nincs `rsvg-convert`, vagy nem sikerült.
+    /// Az MCP `view_sheet` eszköze ezzel mutatja meg a lapot a külső AI-nak. JavaScript nem fut; a dobozokba ágyazott
+    /// HTML-t (táblázat, szövegfájl tartalma) a librsvg nem rajzolja ki. `height`: a kép ebbe a keretbe fér bele.
+    package static func png(svg: String, width: Int, height: Int? = nil) -> Data? {
+        guard let rsvg else { return nil }
+        let manager = FileManager.default
+        let work = manager.temporaryDirectory.appendingPathComponent("thinknodes-view-" + UUID().uuidString)
+        let input = work.appendingPathExtension("svg"), output = work.appendingPathExtension("png")
+        defer {
+            try? manager.removeItem(at: input)
+            try? manager.removeItem(at: output)
+        }
+        guard (try? Data(svg.utf8).write(to: input)) != nil else { return nil }
+        PreviewRaster.slots.wait()
+        defer { PreviewRaster.slots.signal() }
+        guard PreviewRaster.run(rsvg, ["--unlimited", "-w", String(width)] + (height.map { ["-h", String($0)] } ?? []) + ["-a", "-f", "png", "-o", output.path, input.path]) else { return nil }
+        return try? Data(contentsOf: output)
+    }
+
     /// `source`: az SVG-előnézet; `background`: a lap háttérszíne; `target`: a kész PNG helye (atomi cserével).
     @discardableResult
     package static func render(source: URL, background: String, to target: URL) -> Bool {

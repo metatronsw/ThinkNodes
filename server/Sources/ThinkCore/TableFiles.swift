@@ -67,7 +67,7 @@ package struct TableImportResult: Content {
 /// - `POST /api/table/<lap>?from=<melléklet>`: a lap egy mellékletéből (pl. .csv) új, független táblázat.
 /// - `POST /api/table/<lap>?name=<fájlnév.csv>` + törzs: feltöltött fájlból új táblázat; a feltöltött fájl nem tárolódik.
 /// - mindkettő `&into=<meglévő .tntable>&mode=full|partial`: újraimportálás a meglévő táblázatba (`TableMerge`).
-/// - `GET /api/table-export/<lap>?name=<x.tntable>&format=csv`: letöltés.
+/// - `GET /api/table-export/<lap>?name=<x.tntable>&format=csv[&range=A1:D50]`: letöltés (értékek pillanatképe, képletek nélkül).
 /// A táblázat és a forrásfájl között nincs kapcsolat: a táblázat a beolvasáskori tartalom másolata.
 package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore,
                          identity: @escaping @Sendable (Request) throws -> (user: User?, unlocks: Set<String>),
@@ -123,10 +123,15 @@ package func registerTableRoutes(_ app: any RoutesBuilder, store: WorksheetStore
         let path = try await store.sheetPath(req)
         guard let name = req.query[String.self, at: "name"] else { throw Abort(.badRequest) }
         guard (req.query[String.self, at: "format"] ?? "csv") == "csv" else { throw Abort(.badRequest, reason: "Ismeretlen formátum.") }
+        // Választható tartomány (`range=A1:D50`); nélküle a teljes táblázat.
+        let span = try req.query[String.self, at: "range"].map { text -> (rows: Range<Int>, cols: Range<Int>) in
+            guard let span = TableCSV.range(text) else { throw Abort(.badRequest, reason: "Hibás tartomány.") }
+            return span
+        }
         let (data, stem) = try await req.application.threadPool.runIfActive {
             guard TableFiles.isTable(try store.attachmentFilename(path, named: name, user: who.user, unlocks: who.unlocks)) else { throw Abort(.badRequest) }
             let document = try TableDocument.decode(store.attachmentData(path, named: name, user: who.user, unlocks: who.unlocks))
-            return (TableCSV.export(document), document.name)
+            return (TableCSV.export(document, rows: span?.rows, cols: span?.cols), document.name)
         }
         let filename = (stem ?? "táblázat") + ".csv"
         var headers = HTTPHeaders()

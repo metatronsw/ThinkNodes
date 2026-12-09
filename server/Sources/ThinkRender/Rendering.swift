@@ -137,7 +137,9 @@ private extension Shape {
         case .pentagon: [(0, -1), (1, -0.24), (0.62, 1), (-0.62, 1), (-1, -0.24)]
         case .hexagon: [(-0.5, -1), (0.5, -1), (1, 0), (0.5, 1), (-0.5, 1), (-1, 0)]
         case .parallelogram: [(-0.55, -1), (1, -1), (0.55, 1), (-1, 1)]
-        case .rounded, .rectangle, .ellipse: []
+        case .trapezoid: [(-0.62, -1), (0.62, -1), (1, 1), (-1, 1)]
+        // A letört sarkú formák csúcsai a doboz méretétől függenek (`chamferedBox`), a kapszula nem sokszög.
+        case .rounded, .rectangle, .ellipse, .chamfered, .cutCorner, .capsule: []
         }
     }
 
@@ -149,6 +151,10 @@ private extension Shape {
         case .pentagon: (0.58, 0.58, 0.60)
         case .hexagon: (0.68, 0.76, 0.65)
         case .parallelogram: (0.60, 0.75, 0.58)
+        case .chamfered: (0.90, 0.90, 0.90)
+        case .cutCorner: (0.80, 0.86, 0.80)
+        case .trapezoid: (0.62, 0.80, 0.60)
+        case .capsule: (0.80, 0.88, 0.80)
         case .rounded, .rectangle: (0.94, 0.94, 0.94)
         }
     }
@@ -203,7 +209,41 @@ private func vertices(_ shape: Shape, _ graphics: VisualTheme.Graphics?) -> [(x:
     return shape.vertices
 }
 
+/// A 45°-os letörés mérete (geometry.js cornerCut): `chamfered`: mind a négy sarok, kicsit; `cutCorner`: csak a jobb
+/// alsó, jelentősen.
+package func cornerCut(_ shape: Shape, _ x: Double, _ y: Double) -> Double {
+    shape == .chamfered ? min(20, 0.35 * min(x, y)) : min(y, 0.8 * x)
+}
+
+/// A kapszula körvonala sokszögként, `steps` szakasz félkörönként (geometry.js capsuleVertices).
+package func capsuleVertices(_ x: Double, _ y: Double, steps: Int = 12) -> [(x: Double, y: Double)] {
+    let r = min(x, y), a = x - r, b = y - r
+    var points: [(x: Double, y: Double)] = []
+    for i in 0...(2 * steps) {
+        let angle = -Double.pi / 2 + Double(i) * Double.pi / Double(steps), side: Double = i <= steps ? 1 : -1
+        if a >= b {
+            if i == steps { points.append((a + r * cos(angle), r * sin(angle))); points.append((-a + r * cos(angle), r * sin(angle))); continue }
+            points.append((side * a + r * cos(angle), r * sin(angle)))
+        } else {
+            let turned = angle + Double.pi / 2
+            if i == steps { points.append((r * cos(turned), b + r * sin(turned))); points.append((r * cos(turned), -b + r * sin(turned))); continue }
+            points.append((r * cos(turned), side * b + r * sin(turned)))
+        }
+    }
+    // Kör (a = b = 0) esetén a félkörök végpontjai egybeesnek: az ismétlődő csúcs kimarad.
+    return points.indices.filter { i in
+        let next = points[(i + 1) % points.count]
+        return hypot(points[i].x - next.x, points[i].y - next.y) > 1e-9
+    }.map { points[$0] }
+}
+
+/// A doboz méretétől függő (nem arányos) sokszög: a téma letört sarkú doboza, a `chamfered` és a `cutCorner` forma.
 private func chamferedBox(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> [(x: Double, y: Double)]? {
+    if node.shape == .chamfered || node.shape == .cutCorner {
+        let x = node.width / 2, y = node.height / 2, c = cornerCut(node.shape, x, y)
+        return node.shape == .chamfered ? [(-x+c,-y), (x-c,-y), (x,-y+c), (x,y-c), (x-c,y), (-x+c,y), (-x,y-c), (-x,-y+c)]
+            : [(-x,-y), (x,-y), (x,y-c), (x-c,y), (-x,y)]
+    }
     guard node.shape == .rounded, let cut = graphics?.boxChamfer, cut > 0 else { return nil }
     let x = node.width / 2, y = node.height / 2, c = min(x, y, cut)
     return [(-x+c,-y), (x-c,-y), (x,-y+c), (x,y-c), (x-c,y), (-x+c,y), (-x,y-c), (-x,-y+c)]
@@ -219,7 +259,14 @@ private func borderPoint(_ idea: Idea, toward point: Point, graphics: VisualThem
     let outline = chamfer?.map { (x: $0.x / (idea.width / 2), y: $0.y / (idea.height / 2)) }
         ?? vertices(idea.shape, graphics)
     let scale: Double
-    if outline.isEmpty {
+    if outline.isEmpty, idea.shape == .capsule {
+        // A középpontból induló sugár és a körvonal metszése: az egyenes szakaszon a téglalapé, a végeken a félköré.
+        let w = idea.width / 2, h = idea.height / 2, wide = w >= h
+        let along = wide ? abs(dx) : abs(dy), across = wide ? abs(dy) : abs(dx)
+        let r = min(w, h), a = max(w, h) - r, d2 = along * along + across * across
+        scale = across * a >= along * r ? r / across
+            : (along * a + max(0, along * along * a * a - d2 * (a * a - r * r)).squareRoot()) / d2
+    } else if outline.isEmpty {
         scale = 1 / (idea.shape == .ellipse ? hypot(x, y) : max(abs(x), abs(y)))
     } else {
         // Normalize each edge's linear distance to one at its boundary.
@@ -248,6 +295,15 @@ private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Po
         let offset = min(0.08, 24 / length)
         return ("L", (1...6).map { index in
             let along = Double(index) / 7, across = index.isMultiple(of: 2) ? -offset : offset
+            return Point(x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across)
+        })
+    case .wavy where length > 0:
+        // Hullámvonal (geometry.js route): a hullámok száma a távolságtól függ; a pontok a hullámhegyek és -völgyek, a
+        // rajz a sarkokat mindig lekerekíti.
+        let count = max(2, min(80, Int((length / 22).rounded()))), step = length / Double(count + 1)
+        let offset = min(7, step * 0.34) / length
+        return ("L", (1...count).map { index in
+            let along = Double(index) / Double(count + 1), across = index.isMultiple(of: 2) ? -offset : offset
             return Point(x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across)
         })
     case .zigzag where length > 0:
@@ -895,9 +951,11 @@ private func boxGeometry(_ node: Idea, graphics: VisualTheme.Graphics?) -> Strin
     switch node.shape {
     case .rectangle, .rounded:
         return "rect x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(node.width))\" height=\"\(number(node.height))\" rx=\"\(node.type == "preview" || node.isImage || node.isGrid ? "5" : node.shape == .rounded ? graphics?.boxRadius.map(number) ?? "12" : "0")\""
+    case .capsule:
+        return "rect x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(node.width))\" height=\"\(number(node.height))\" rx=\"\(number(min(x, y)))\""
     case .ellipse:
         return "ellipse rx=\"\(number(x))\" ry=\"\(number(y))\""
-    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram:
+    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram, .trapezoid, .chamfered, .cutCorner:
         let points = vertices(node.shape, graphics).map { "\(number($0.x * x)),\(number($0.y * y))" }.joined(separator: " ")
         return "polygon points=\"\(points)\""
     }
@@ -982,7 +1040,8 @@ private func frameOutline(_ node: Idea) -> String {
 /// Szabadkézi rajz a dobozhoz (sketch.js; editor.js boxSketch). A sokszög a téma alakjából, a többi a doboz méretéből.
 private func boxSketch(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> (fill: String, strokes: [String])? {
     guard let sketch = graphics?.sketch else { return nil }
-    let polygon = chamferedBox(node, graphics) ?? vertices(node.shape, graphics).map { ($0.x * node.width / 2, $0.y * node.height / 2) }
+    let polygon = chamferedBox(node, graphics) ?? (node.shape == .capsule ? capsuleVertices(node.width / 2, node.height / 2, steps: 5)
+        : vertices(node.shape, graphics).map { ($0.x * node.width / 2, $0.y * node.height / 2) })
     let outline = sketchOutline(node.shape, width: node.width, height: node.height, vertices: polygon)
     return SketchPen.paths(seed: sketchSeed(node.id), outline: outline, rough: sketch.roughness ?? 1.2, passes: sketch.passes ?? 2)
 }
@@ -1143,8 +1202,14 @@ package func terminalFrame(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> S
             let rx = number(x - i), ry = number(y - i), arc = "A\(rx) \(ry) 0 1 0 "
             return "M-\(rx) 0" + arc + "\(rx) 0" + arc + "-\(rx) 0Z"
         }.joined()
-    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram:
-        let points = vertices(node.shape, graphics).map { (x: $0.x * x, y: $0.y * y) }
+    case .capsule:
+        return [outer, inner].map { i in
+            let w = x - i, t = y - i, r = min(w, t), a = w - r, b = t - r, arc = "A\(number(r)) \(number(r)) 0 0 1 "
+            return w >= t ? "M\(number(-a)) \(number(-r))H\(number(a))" + arc + "\(number(a)) \(number(r))H\(number(-a))" + arc + "\(number(-a)) \(number(-r))Z"
+                : "M\(number(r)) \(number(-b))V\(number(b))" + arc + "\(number(-r)) \(number(b))V\(number(-b))" + arc + "\(number(r)) \(number(-b))Z"
+        }.joined()
+    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram, .trapezoid, .chamfered, .cutCorner:
+        let points = chamferedBox(node, graphics) ?? vertices(node.shape, graphics).map { (x: $0.x * x, y: $0.y * y) }
         return [outer, inner].map { "M" + insetPolygon(points, $0).map { "\(number($0.x)) \(number($0.y))" }.joined(separator: "L") + "Z" }.joined()
     case .rectangle:
         return [outer, inner].map { i in "M\(number(-x + i)) \(number(-y + i))H\(number(x - i))V\(number(y - i))H\(number(-x + i))Z" }.joined()
@@ -1945,7 +2010,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             command = "Q"
             points = [arcControl(source, target)]
         } else { (command, points) = edgeRoute(edge.type, from: source, to: target) }
-        let multiBend = edge.type == .lightning && custom == nil
+        let multiBend = (edge.type == .lightning || edge.type == .wavy) && custom == nil
         let targetInside = isInside(nesting.1, nesting.0)
         let sourceInside = isInside(nesting.0, nesting.1)
         let centeredDirection = Point(x: source.x + 1, y: source.y)
@@ -1968,8 +2033,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         if multiBend { points = edgeRoute(edge.type, from: beginning, to: ending).points }
         if command == "Q", rise > 0 { points[0] = arcControl(beginning, ending) }
         let vertices = [beginning] + points + [ending]
-        let corners = graphics?.roundedWires == true && command == "L" && (edge.type == .lightning || edge.type == .zigzag)
-            ? roundedWireCorners(vertices, wide: edge.type == .lightning) : []
+        // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
+        let roundedLine = command == "L" && !points.isEmpty && ((edge.type == .wavy && custom == nil)
+            || (graphics?.roundedWires == true && (edge.type == .lightning || edge.type == .zigzag)))
+        let corners = roundedLine ? roundedWireCorners(vertices, wide: edge.type != .zigzag) : []
         func pair(_ point: Point) -> String { "\(number(point.x)) \(number(point.y))" }
         // A vonal a nyílhegy talpáig tart, nem a csúcsáig (editor.js wireDrawing, geometry.js wireArrow): vastag vonal
         // különben kilógna a nyílhegy mellett. Két nyílhegy rövid, egyenes vonalon legfeljebb a fél hosszig ér.
@@ -1985,7 +2052,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let startHead = head(beginning, points.first ?? ending, edge.hasStartArrow)
         let endHead = head(ending, points.last ?? beginning, edge.hasEndArrow)
         let lineCorners = corners.isEmpty ? corners
-            : roundedWireCorners([startHead.base] + points + [endHead.base], wide: edge.type == .lightning)
+            : roundedWireCorners([startHead.base] + points + [endHead.base], wide: edge.type != .zigzag)
         let segments = lineCorners.isEmpty
             ? command + " " + (points + [endHead.base]).map(pair).joined(separator: " ")
             : lineCorners.map { "L \(pair($0.entry)) Q \(pair($0.corner)) \(pair($0.exit))" }.joined(separator: " ") + " L " + pair(endHead.base)

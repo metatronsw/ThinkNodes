@@ -110,7 +110,11 @@
             "triangle",
             "pentagon",
             "hexagon",
-            "parallelogram"
+            "parallelogram",
+            "chamfered",
+            "cutCorner",
+            "trapezoid",
+            "capsule"
           ]
         },
         "boxChamfer": {
@@ -132,7 +136,8 @@
             "zigzag",
             "lightning",
             "arc",
-            "rope"
+            "rope",
+            "wavy"
           ]
         },
         "roundedWires": {
@@ -238,7 +243,8 @@
               "zigzag",
               "lightning",
               "arc",
-              "rope"
+              "rope",
+              "wavy"
             ]
           },
           "additionalProperties": {

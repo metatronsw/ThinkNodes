@@ -39,7 +39,11 @@
     "shape-triangle",
     "shape-pentagon",
     "shape-hexagon",
-    "shape-parallelogram"
+    "shape-parallelogram",
+    "shape-chamfered",
+    "shape-cutCorner",
+    "shape-trapezoid",
+    "shape-capsule"
    ]
   },
   "animation": {
@@ -71,7 +75,8 @@
     "lineType-zigzag",
     "lineType-lightning",
     "lineType-arc",
-    "lineType-rope"
+    "lineType-rope",
+    "lineType-wavy"
    ]
   },
   "lineAppearance": {
@@ -219,7 +224,8 @@
      "lineType-zigzag",
      "lineType-lightning",
      "lineType-arc",
-     "lineType-rope"
+     "lineType-rope",
+     "lineType-wavy"
     ],
     [
      "lineAppearance-plain",

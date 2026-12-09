@@ -13,8 +13,10 @@ package struct ChatMessage: Content, Sendable, Equatable {
     /// Az író színe és avatarja olvasáskor kerül bele (a beállításokból), nem tárolódik.
     package var color: String?
     package var avatar: Int?
+    /// Az üzenetet a szerző nevében egy AI írta (MCP-n át); tárolt jelző.
+    package var ai: Bool?
 
-    private enum CodingKeys: String, CodingKey { case id, author, time, text, color, avatar }
+    private enum CodingKeys: String, CodingKey { case id, author, time, text, color, avatar, ai }
 }
 
 /// Egy üzenet legfeljebb ennyi karakter; a lekérdezés a legutóbbi ennyi üzenetet adja.
@@ -87,13 +89,14 @@ extension WorksheetStore {
         }
     }
 
-    package func postChat(project: String, text raw: String, user: User?, unlocks: Set<String> = []) throws -> ChatMessage {
+    package func postChat(project: String, text raw: String, user: User?, unlocks: Set<String> = [], ai: Bool = false) throws -> ChatMessage {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw Abort(.badRequest, reason: "Üres üzenet.") }
         guard text.count <= chatMessageLimit else { throw Abort(.payloadTooLarge, reason: "Az üzenet legfeljebb \(chatMessageLimit) karakter lehet.") }
         return try lock.withLock {
             try authorizeChat(project, user: user, unlocks: unlocks)
-            let message = ChatMessage(id: UUID().uuidString.lowercased(), author: user!.name, time: Date(), text: text)
+            var message = ChatMessage(id: UUID().uuidString.lowercased(), author: user!.name, time: Date(), text: text)
+            if ai { message.ai = true }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             var line = try encoder.encode(message)

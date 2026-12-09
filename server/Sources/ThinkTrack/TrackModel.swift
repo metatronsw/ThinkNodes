@@ -41,6 +41,8 @@ public struct TicketComment: Codable, Sendable, Equatable {
     public var edited: Date?
     /// Reakció kulcsa → a reagálók neve.
     public var reactions: [String: [String]]?
+    /// A hozzászólást a szerző nevében egy AI írta (MCP-n át).
+    public var ai: Bool? = nil
 }
 
 /// Egy bejegyzés a ticket változásnaplójában: automatikus, nem törölhető és nem rövidül (csak a ticket végleges
@@ -90,6 +92,8 @@ public struct Ticket: Codable, Sendable, Equatable {
     public var trashedBy: String?
     /// Még nem végleges változások (felhasználónként, időrendben); kilépéskor kerülnek összevonva a naplóba (TrackHistory).
     public var pending: [TicketEvent]? = nil
+    /// A bejegyzést a szerző nevében egy AI írta (MCP-n át).
+    public var ai: Bool? = nil
 }
 
 /// Ticket röviden: a lista és az index egy sora.
@@ -123,6 +127,8 @@ public struct TicketSummary: Codable, Sendable, Equatable {
     public var trashed: Date?
     /// Volt-e már újranyitva (a felület nyitott állapotban rétegzett kártyaként jelzi).
     public var reopened: Bool? = nil
+    /// A bejegyzést AI írta a szerző nevében.
+    public var ai: Bool? = nil
 }
 
 public struct TrackGroup: Codable, Sendable, Equatable {
@@ -253,15 +259,17 @@ public struct TrackRequest: Codable, Sendable {
     public var group: TrackGroup?
     /// Csoport átnevezésénél / törlésénél a régi név.
     public var name: String?
+    /// Új bejegyzés / hozzászólás AI-tól (csak a szerver állítja, az MCP; a webes kérésből törlődik).
+    public var ai: Bool? = nil
 
     public init(action: String, id: String? = nil, commentID: String? = nil, comment: String? = nil, title: String? = nil, text: String? = nil,
                 kind: TicketKind? = nil, status: TicketStatus? = nil, important: Bool? = nil, pinned: Bool? = nil,
                 due: String? = nil, assignee: String? = nil, recipients: [String]? = nil, reaction: String? = nil,
-                value: Bool? = nil, group: TrackGroup? = nil, name: String? = nil) {
+                value: Bool? = nil, group: TrackGroup? = nil, name: String? = nil, ai: Bool? = nil) {
         self.action = action; self.id = id; self.commentID = commentID; self.comment = comment; self.title = title; self.text = text
         self.kind = kind; self.status = status; self.important = important; self.pinned = pinned; self.due = due
         self.assignee = assignee; self.recipients = recipients; self.reaction = reaction; self.value = value
-        self.group = group; self.name = name
+        self.group = group; self.name = name; self.ai = ai
     }
 }
 

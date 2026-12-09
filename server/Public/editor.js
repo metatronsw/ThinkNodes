@@ -25,9 +25,9 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {displayShape, useWorksheetGeometry, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=45";
+import {displayShape, useWorksheetGeometry, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=47";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=22";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=24";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=2";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js";
@@ -343,6 +343,7 @@ function shapeSymbol(value) {
 function lineTypeSymbol(type) {
   if (type === "zigzag") return optionSymbol("path", {d: "M3 12H10L14 8L10 16L14 12H21", "stroke-linecap": "round"});
   if (type === "lightning") return optionSymbol("path", {d: "M2 12L5 8L8 16L11 8L14 16L17 8L20 16L23 12"});
+  if (type === "wavy") return optionSymbol("path", {d: "M2 12Q4.5 6 7 12T12 12T17 12T22 12", "stroke-linecap": "round"});
   const target = {point: {x: 21, y: type === "sCurve" ? 18 : 12}};
   const sourcePoint = {x: 3, y: type === "sCurve" ? 6 : 12};
   const {d} = edgeGeometry({type, sourcePoint, target}, () => undefined);
@@ -669,6 +670,12 @@ function terminalFrame(node) {
     const loop = i => { const rx = n(x - i), ry = n(y - i); return `M${-rx} 0A${rx} ${ry} 0 1 0 ${rx} 0A${rx} ${ry} 0 1 0 ${-rx} 0Z`; };
     return loop(outer) + loop(inner);
   }
+  if (shape === "capsule") {
+    const loop = i => { const w = x - i, t = y - i, r = n(Math.min(w, t)), a = n(w - r), b = n(t - r);
+      return w >= t ? `M${-a} ${-r}H${a}A${r} ${r} 0 0 1 ${a} ${r}H${-a}A${r} ${r} 0 0 1 ${-a} ${-r}Z`
+        : `M${r} ${-b}V${b}A${r} ${r} 0 0 1 ${-r} ${b}V${-b}A${r} ${r} 0 0 1 ${r} ${-b}Z`; };
+    return loop(outer) + loop(inner);
+  }
   const vertices = polygonVertices(node.shape, x, y);
   if (vertices) return [outer, inner].map(i => "M" + insetPolygon(vertices, i).map(([px, py]) => n(px) + " " + n(py)).join("L") + "Z").join("");
   const loop = i => `M${n(-x + i)} ${n(-y + i)}H${n(x - i)}V${n(y - i)}H${n(-x + i)}Z`;
@@ -832,7 +839,8 @@ function boxInk(node) {
 }
 function boxSketch(node) {
   const sketch = graphics.value.sketch;
-  const outline = sketchOutline(displayShape(node.shape), node.width, node.height, polygonVertices(node.shape, node.width / 2, node.height / 2));
+  const outline = sketchOutline(displayShape(node.shape), node.width, node.height, polygonVertices(node.shape, node.width / 2, node.height / 2)
+    ?? (displayShape(node.shape) === "capsule" ? capsuleVertices(node.width / 2, node.height / 2, 5) : undefined));
   return sketchPaths(sketchSeed(node.id), outline, sketch.roughness ?? 1.2, sketch.passes ?? 2);
 }
 
@@ -5066,7 +5074,7 @@ createApp({
         const vertices = polygonVertices(node.shape, w, h);
         if (vertices) { vertices.forEach(([vx, vy], i) => i ? path.lineTo(x + vx, y + vy) : path.moveTo(x + vx, y + vy)); path.closePath(); }
         else if (node.shape === "ellipse") path.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
-        else if (path.roundRect) path.roundRect(x - w, y - h, w * 2, h * 2, node.shape === "rounded" ? Math.min(12, w, h) : 0);
+        else if (path.roundRect) path.roundRect(x - w, y - h, w * 2, h * 2, node.shape === "capsule" ? Math.min(w, h) : node.shape === "rounded" ? Math.min(12, w, h) : 0);
         else path.rect(x - w, y - h, w * 2, h * 2);
         outlines.set(node, path);
         return path;

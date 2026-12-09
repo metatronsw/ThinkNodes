@@ -40,6 +40,7 @@ Témák:
   structure  Struktúra-konténer (Public/structure-boxes.js, Public/schema-boxes.js)
   link       Linkelőnézet
   track      Log / hibakövető (ThinkTrack modul és szerveroldali illesztése)
+  mcp        MCP-végpont külső AI-nak (vázlat, tokenek, eszközök)
   core       Minden Swift-teszt (Model.swift, Server.swift, Package.swift … módosításakor)
 
 Környezet:
@@ -77,7 +78,8 @@ js_files[chart]="chart.mjs"
 js_files[structure]="structure-boxes.mjs schema-boxes.mjs box-names.mjs"
 swift_files[link]="ThinkNodesTests/LinkPreviewTests.swift"
 swift_files[track]="ThinkTrackTests/*.swift ThinkNodesTests/TrackRoutesTests.swift ThinkNodesTests/TrackSecurityTests.swift"
-all_topics="table highlight markdown editor render worksheet collab access files web package chart structure link track core"
+swift_files[mcp]="ThinkNodesTests/McpTests.swift"
+all_topics="table highlight markdown editor render worksheet collab access files web package chart structure link track mcp core"
 
 # Módosított fájl (a server/ mappához képest) → témák. Üres eredmény: nincs hozzá teszt (dokumentáció, ikonok…).
 topics_for() {
@@ -100,6 +102,7 @@ topics_for() {
         Tests/ThinkNodesTests/RenderingTests.swift|Tests/ThinkNodesTests/ThemeTests.swift) echo render ;;
         Sources/ThinkHighlight/*|Tests/ThinkHighlightTests/*) echo "highlight render" ;;
         Public/highlight/*|Tests/Editor/highlight.mjs|Tests/Fixtures/highlight.json|Tests/Fixtures/highlight/*) echo highlight ;;
+        Sources/*/Mcp*.swift|Tests/ThinkNodesTests/McpTests.swift) echo mcp ;;
         Sources/*/Collaboration.swift|Sources/*/PageUpdates.swift) echo "collab access" ;;
         Tests/ThinkNodesTests/CollaborationTests.swift) echo collab ;;
         Tests/ThinkNodesTests/AccessTests.swift) echo access ;;

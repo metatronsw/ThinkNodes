@@ -238,6 +238,12 @@ A vászon módosításai automatikusan szinkronizálódnak. Húzáskor a saját 
 
 Az első szerkesztő csatlakozásakor a szerver visszaállítási pontot készít a munkalapról. A később csatlakozó szerkesztők ugyanezt használják. A **Mentés** és a **Ctrl+S** az aktuális közös állapotot rögzíti új visszaállítási pontként. A **Resign** megerősítés után ebből állítja vissza a vásznat minden résztvevőnél, az aktuális megosztási jogosultságokkal. A munkamenet az utolsó szerkesztő kilépéséig vagy kapcsolatának lejártáig tart. A következő munkamenet a lemezen lévő aktuális munkalapról indul.
 
+## AI-hozzáférés (MCP)
+
+Külső AI (Claude Code, Codex és más MCP-kliens) egy projekten belül lapokat olvashat, hozhat létre és szerkeszthet. A szerver maga nem hív AI-t: csak végrehajtja, amit a kliens kér, a token tulajdonosának jogával. Az Admin a **Fiókom → AI-hozzáférés** oldalon (`/account/mcp`) kapcsolja be; ugyanott minden felhasználó projektenként készíthet tokent (írót vagy csak olvasót), és ott is vonhatja vissza. A végpont címe `/<projekt>/?mcp`, a token az `Authorization: Bearer` fejlécben vagy a címben (`?mcp=<token>`) megy; az oldal másolható parancsot ad a Claude Code-hoz és a Codexhez.
+
+Az AI nem hozhat létre, nem nevezhet át és nem törölhet projektet, és a projektből nem léphet ki. Amit töröl, a projekt lomtárába kerül. Az általa feltöltött weboldal JavaScriptje mindig adminisztrátori jóváhagyásra vár. Amit egy ember kijelölve tart, vagy amit az AI utolsó olvasása óta más módosított, azt az AI nem írhatja felül. A Chatbe és a Logba írt üzenetei „AI” jelzést kapnak. A részletes leírás: [`server/docs/mcp.md`](server/docs/mcp.md), a terv és a döntések: [`server/docs/mcp-plan.md`](server/docs/mcp-plan.md).
+
 ## Dobozlinkek és allapok
 
 A doboz **Link** mezőjében a relatív út kiindulópontja a munkalap mappája. A link a `/open?path=<útvonal>` címen át nyílik: ha az útvonal mappa, a mappa címére (`/main/labor/jegyzet/`), ha lap, a lap címére (`/main/labor/?page=jegyzet`) visz. A belső lapot láncszem, a webcímet földgömb jelöli a doboz jobb alsó sarkában. A hivatkozás ugyanabban a böngészőfülben nyílik meg.

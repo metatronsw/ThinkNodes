@@ -3127,7 +3127,8 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Weboldal-csomag (.zip) feltöltése a munkalap mappájába `név.web` néven; a hivatkozást adja vissza.
-    package func importWebArchive(_ bytes: Data, named filename: String, at path: WorksheetPath, user: User?, unlocks: Set<String>) throws -> WebPresentationInfo {
+    package func importWebArchive(_ bytes: Data, named filename: String, at path: WorksheetPath, user: User?, unlocks: Set<String>,
+                                  approve: Bool = true) throws -> WebPresentationInfo {
         guard bytes.count <= WebArchive.maximumArchive else { throw Abort(.payloadTooLarge, reason: "A ZIP legfeljebb 100 MiB lehet.") }
         guard bytes.starts(with: [0x50, 0x4b, 0x03, 0x04]) else { throw Abort(.unsupportedMediaType, reason: "A fájl nem ZIP.") }
         let directory: URL = try lock.withLock {
@@ -3156,8 +3157,9 @@ package final class WorksheetStore: @unchecked Sendable {
                 try rejectLink(target)
                 if files.fileExists(atPath: target.path) { continue }
                 try files.moveItem(at: site, to: target)
-                // Adminisztrátor feltöltése eleve jóváhagyott (a szkriptjei futnak).
-                if let user, user.role == .admin {
+                // Adminisztrátor feltöltése eleve jóváhagyott (a szkriptjei futnak); `approve: false` (MCP): az AI által
+                // feltöltött oldal szkriptje mindig jóváhagyásra vár.
+                if approve, let user, user.role == .admin {
                     _ = try? webScripts.approve(target, path: webPath(path.parts[0], reference), by: user.name)
                 }
                 let url = reference.url(in: path.parts[0])

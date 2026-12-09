@@ -77,7 +77,7 @@ func trackRowHTML(_ ticket: TicketSummary, _ context: TrackRowContext) -> String
     let exact = DateFormatter()
     exact.locale = Locale(identifier: "hu_HU")
     exact.dateFormat = "yyyy. MM. dd. HH:mm"
-    var meta = [person(ticket.author),
+    var meta = [person(ticket.author) + (ticket.ai == true ? aiBadge : ""),
                 "<time datetime=\"\(stamp)\" title=\"Módosítva: \(exact.string(from: ticket.updated))\">\(trackAgoText(ticket.updated, now: context.now))</time>"]
     if ticket.status != .open { meta.append("<span class=\"track-status status-\(ticket.status.rawValue)\">\(trackStatusNames[ticket.status] ?? ticket.status.rawValue)</span>") }
     if let due = ticket.due, !due.isEmpty {
@@ -442,7 +442,9 @@ final class TrackLive: @unchecked Sendable {
         app.on(.POST, "api", "track", ":project", body: .collect(maxSize: "512kb")) { req async throws -> Response in
             let (access, _) = try await access(req)
             try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-            let request = try req.content.decode(TrackRequest.self)
+            var decoded = try req.content.decode(TrackRequest.self)
+            decoded.ai = nil    // az AI-jelzőt csak a szerver (MCP) állíthatja
+            let request = decoded
             let limiter = ["seen", "unread", "readAll", "leave"].contains(request.action) ? self.personal : self.writes
             guard limiter.allow(access.rights.user ?? req.remoteAddress?.ipAddress ?? "?") else {
                 throw Abort(.tooManyRequests, reason: "Túl sok művelet rövid idő alatt; várj egy kicsit.")
