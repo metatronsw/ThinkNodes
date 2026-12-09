@@ -61,7 +61,7 @@ struct Outline: Equatable {
     /// ugyanezeket a sorszámokat használja).
     static let colors: [String: Int] = [
         "default": 2, "lightblue": 2, "blue": 9, "green": 10, "yellow": 18, "pink": 20, "gray": 8, "white": 0,
-        "red": 7, "orange": 14, "gold": 6, "teal": 5, "cyan": 12, "indigo": 15, "violet": 11, "purple": 19
+        "red": 7, "graphite": 3, "orange": 14, "gold": 6, "teal": 5, "cyan": 12, "indigo": 15, "violet": 11, "purple": 19
     ]
     static let shapes = ["rounded", "rectangle", "ellipse", "diamond", "triangle", "pentagon", "hexagon", "parallelogram", "chamfered", "cutCorner", "trapezoid", "capsule"]
 

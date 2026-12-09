@@ -1313,7 +1313,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
         let r = node.width / 2
         let x = node.position.x, y = node.position.y
         let label = node.text.isEmpty ? "" : """
-            <g class="node-label-turn" transform="translate(\(number(x)) \(number(y))) rotate(\(number(node.angle ?? 0)))"><text class="node-label" x="\(number(r + 4))" y="4" font-size="14" fill="\(escaped(node.textColor))">\(escaped(node.text))</text></g>
+            <g class="node-label-turn" transform="translate(\(number(x)) \(number(y))) rotate(\(number(node.angle ?? 0)))"><text class="node-label" x="\(number(r + 4))" y="4" font-family="system-ui, sans-serif" font-size="14" fill="\(escaped(node.textColor))">\(escaped(node.text))</text></g>
             """
         if node.shape == .rectangle {
             return "<rect x='\(number(x-r))' y='\(number(y-r))' width='\(number(2*r))' height='\(number(2*r))' fill='\(escaped(node.fill))'/>" + label

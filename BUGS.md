@@ -5,6 +5,13 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### MCP: az élő próba nyitott észrevételei (2026-12-09, helyi szerver, Test / `mcp-proba`)
+* `add_chart`: csak egész oszlop adható meg, sortartomány nem (a grafikon modelljében sincs), így a táblázat összesítő sora is megjelenik. Az eszköz leírása most figyelmeztet rá; kell-e sortartomány a grafikonba (szerkesztőt és rajzolót is érint)?
+* `create_sheet` üres lapot nem tud létrehozni (`nodes` kötelező): kell-e?
+- Elrendezés konténerekkel (`right`, `down`): a gyökérből a konténerekbe futó vonalak a konténer közepe felé tartanak, ezért más konténereken mennek át (`mcp-proba/mcp_bemutato` első változata); kézzel `to_at`-tal a konténer szélére kellett kötni őket.
+- `write_table`: az oszlopszélesség nem állítható és nem igazodik a tartalomhoz, a hosszabb cellák levágva látszanak (`mcp-proba/mcp_mas_programokban`).
+- Példány-doboz sorszáma (`(2)`) a doboz fölött van, a felülről érkező vonal nyílhegye rárajzolódik (`mcp-proba/rendeles_folyamata`, „Értesítés” második példánya).
+- Az AI-nak menő hibák közül a közös kódból jövő magyar szövegek csak részben vannak lefordítva (`McpServer.english`): amelyik nincs a listában, magyarul megy.
 
 ### Szöveg- és kódfájl doboz: kijelöléskor ugrik a szöveg (2026-12-09)
 - `test/gorgetes` lap, `teszt.json` / `.css` / `.txt` doboz: szerkesztő módba lépéskor (kijelölés) a szöveg még mindig kb. 1 képpontot ugrik a nyugalmi (szerveres) képhez képest. A betűtípus, a sormagasság és a sortörés már egyezik (lásd DONE.md); a maradék eltérés oka nincs meg, a vizsgálat félbemaradt (a három doboztípus végigmérése Safariban és Chrome-ban nem készült el).

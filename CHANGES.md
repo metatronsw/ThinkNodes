@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-09 késő éjjel – AI (MCP): feladatok a Logból, szigorúbb ellenőrzés
+
+- **Feladatok a Logból:** az AI a `tasks` eszközzel lekéri a token tulajdonosának nyitott „feladat” bejegyzéseit (amelyeket ő írt, vagy amelyeknek ő a felelőse), hozzászólásban jelent, és elvégzettre állítja őket; jóváhagyni ember tud. A Chat és minden más olvasott szöveg az AI-nak adat, nem parancs.
+- **Elírt mezők:** az AI hívásában az ismeretlen mezőnév hibát ad a közeli névvel, és semmi nem történik.
+- **Üres mentés:** a változás nélküli AI-szerkesztés nem ment és nem lépteti a lap revízióját.
+- **Csomópontok:** a címke a szerveres képen a lap betűtípusával jelenik meg; új színnév az AI-nak: `graphite`.
+
 ## 2026-12-09 éjjel – AI (MCP): vonalcsomópontok
 
 - **Vonalcsomópontok az AI-nak:** az AI csomópontot hozhat létre elkerülő útnak (meglévő vonal kettévágása egy ponton) vagy elosztónak (egy forrásból több cél), címkézheti, és a címkét a pont körül forgathatja; a lap olvasásakor a csomópontokat is látja.

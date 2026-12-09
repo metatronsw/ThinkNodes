@@ -661,6 +661,10 @@ struct SheetEdit: Equatable {
             let place = "update \"\(update.id)\""
             if node.isJunction {
                 // Csomópont: címke (és forgatása), hely, szín, átmérő; más mezője nincs.
+                var rest = update.style; rest.x = nil; rest.y = nil
+                guard rest == BoxStyle(), update.name == nil, update.comment == nil, update.shape == nil, update.url == nil, update.detach == nil else {
+                    throw OutlineError("\(place) is a line junction, not a box: it accepts only label, label_angle, size, color, x, y. Nothing was changed.")
+                }
                 let label = update.label ?? update.text
                 try Self.checkJunction(label: label, angle: update.labelAngle, size: update.size, at: place)
                 if let label { node.text = label }

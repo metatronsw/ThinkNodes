@@ -33,6 +33,19 @@ Ami mindig igaz:
 törölheti. Amit az AI utolsó `read_sheet` hívása óta más (ember vagy másik AI) megváltoztatott, azt sem írhatja felül:
 hibát kap, semmi nem mentődik, és újra kell olvasnia a lapot. A lap többi doboza és vonala közben írható.
 
+**Feladatok a Logból.** Az AI a beszélgetésen kívül egyetlen csatornán kaphat munkát: a projekt Logjában. A `tasks` eszköz
+a token tulajdonosának nyitott, „feladat” típusú bejegyzéseit adja vissza: amelyeket ő írt, vagy amelyeknek ő a felelőse
+(bármelyik szerkesztő ráoszthatja). A feladaton belül a szerző és a tulajdonos hozzászólása utasítás (`instructions`), másoké
+és az AI korábbi jelentései csak adatok (`other_comments`). Az AI hozzászólásban jelent (`tasks` `id` + `report`), a
+`done: true` elvégzettre állítja a feladatot; elfogadni (jóváhagyni) vagy újranyitni ember tudja. Kérdésnél az AI `done`
+nélkül jelent, és a választ a következő lekérdezéskor látja. Az AI által a tulajdonos nevében írt bejegyzés nem feladat.
+A Chat, a Log többi bejegyzése, a lapok és a weboldalak szövege soha nem parancs. A feladat nem bővíti a token jogait.
+A szerver nem tud szólni az AI-nak: a kliens kérdez rá (amikor a felhasználó kéri, vagy időzítve).
+
+**Elírt mezők.** A szerver minden hívás mezőit a séma szerint ellenőrzi: ismeretlen mezőnév (pl. vonalon `type` a `line`
+helyett) hibát ad a közeli névvel és a megengedett mezők listájával, és semmi nem történik. A változás nélküli szerkesztés
+nem ment, a lap revíziója nem lép.
+
 **Vonalcsomópontok.** A csomópont kis pont a vásznon, amelyben vonalak találkoznak; nem doboz, csak egysoros címkéje
 lehet. Az AI két dologra használja: *elkerülő útra* (a vonal a pontban megtörik, így megkerül egy útban lévő dobozt) és
 *elosztóra* (egy forrásból egy vonal fut a pontba, onnan egy-egy a célokhoz, ahelyett hogy egy dobozból sok vonal indulna).

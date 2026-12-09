@@ -634,3 +634,9 @@
 - 2026-12-09 · MCP: műveletazonosító (`operation_id`) az író eszközökön: ismételt hívás nem készít másolatot; próba (`dry_run`) változáslistával az `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart` eszközön.
 - 2026-12-09 · Sima doboz megjegyzése a doboz alatt (`comment` mező): rajz a szerkesztőben és a szerver képén, helyben szerkesztés, menügomb, MCP; a felhasználó szemmel ellenőrizte.
 - 2026-12-09 · MCP: az AI vonalcsomópontot hozhat létre (elkerülő út, elosztó), címkézheti és a címkét forgathatja; a `read_sheet` a csomópontokat mindig mutatja, az utasítás elmagyarázza őket.
+- 2026-12-09 · MCP: az elírt (ismeretlen) mezőnév hibát ad a közeli névvel, és semmi nem történik.
+- 2026-12-09 · MCP: változás nélküli szerkesztés nem ment és nem lépteti a revíziót.
+- 2026-12-09 · A csomópont címkéje a szerveres képen a lap betűtípusával jelenik meg; a csomópont színe névvel (`graphite`) olvasható, dobozmezőt a csomópont elutasít.
+- 2026-12-09 · MCP: weboldal elemére kötött vonal után a válasz jelzi, hogy `render_web` kell; a gyakori közös hibaüzenetek angolul mennek az AI-nak.
+- 2026-12-09 · MCP: a Log feladatcsatorna lett (`tasks` eszköz): az AI a token tulajdonosának nyitott feladatait kapja, jelent és elvégzettre állítja; a Chat soha nem parancs.
+- 2026-12-09 · Tanulmány más programok MCP-használatáról (`server/docs/mcp-mas-programok-plan.md`); MCP-vel készült bemutató lapok a Test projekt `mcp-proba` mappájában.

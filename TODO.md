@@ -57,3 +57,7 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Példány dobozok: még nem próbált esetek böngészőben: szín / alak / animáció módosítása a helyi menüből, csoportos Shift + Alt + húzás (több doboz, konténer), példány konténerben.
 + Példány dobozok: teljesítménymérés a próba után (`chrome-dragdelay.mjs`, `chrome-type.mjs` példányokkal teli lapon); előtte szólni kell.
 - Példány dobozok: az `edit_sheet` válasza sorolja fel a csoport többi módosult tagját (`instances_updated`); most csak a `dry_run` mutatja.
+
+### MCP: Log-feladatok (2026-12-09)
++ Valódi klienssel (Claude Code / Codex) kipróbálni: feladat felvétele a Logból, jelentés, elvégzettre állítás, visszakérdezés.
+* „Folyamatban” állapot a Logban (hogy két AI ne vegye fel ugyanazt a feladatot): kell-e?
