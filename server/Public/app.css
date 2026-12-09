@@ -1401,7 +1401,15 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .node-document-icon .ui-icon { width: 32px; height: 32px; opacity: .8; }
 .node-document .node-download.button { align-self: center; margin: 0; height: auto; }
 .node-code, .node-plain { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; line-height: 1.4; }
+/* A sor magassága egész képpont (lefelé kerekítve): a Safari a tört sormagasságot maga is egészre vágja (13 px-es betűnél
+   16,74 helyett 16 px), a Chrome nem – a szerver nyugalmi képe (StaticBoxes.swift monoLineHeight) így mindkettővel sorra egyezik. */
+@supports (line-height: round(down, 1.4em, 1px)) { .node-code, .node-plain { line-height: round(down, 1.4em, 1px); } }
 .node-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A kód `<code>` eleme a böngésző alapja szerint `monospace` lenne: az a lapon a felhasználó beállított betűje (Safari:
+   Menlo), a szerver nyugalmi képében (SVG képként) viszont Courier – kijelöléskor a betű, a sortörés és a sorok helye is
+   megváltozott. A kód ezért a .node-code betűjét örökli (ugyanaz, mint a sima szövegé; StaticBoxes.swift staticPlainMono),
+   így a sor magassága is pontosan 1,4 em (nincs két betűtípus egy sorban). */
+.node-code code { font-family: inherit; }
 /* Kódszínezés (Sources/ThinkHighlight): a színek a doboz szövegszínéhez keverve, így világos és sötét háttéren is olvashatók. */
 .hl-c { color: color-mix(in srgb, currentColor 55%, transparent); font-style: italic; }
 .hl-o { color: color-mix(in srgb, currentColor 65%, transparent); }

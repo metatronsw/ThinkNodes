@@ -10,6 +10,7 @@
 - **Üzenetsáv:** a szerkesztő minden üzenete alul középen, a gombsor fölött jelenik meg (legfeljebb a vászon fele széles, több sorba tördelve): sima üzenet, sárga figyelmeztetés, piros hiba (megszakadt kapcsolat, szerver).
 - **Csak olvasható lap:** doboz vagy vonal húzására / dupla kattintására sárga figyelmeztetés jelzi, hogy a lap nem szerkeszthető (pl. nincs bejelentkezve).
 - **Helyi menü:** a Live / Passive módváltó megnyomásakor azonnal bezárul.
+- **Szöveg- és kódfájl doboz:** kijelöléskor a betűtípus, a sormagasság és a sortörés ugyanaz marad, mint kijelölés nélkül.
 
 ## 2026-12-08 – Villanásmentes élő frissítés
 

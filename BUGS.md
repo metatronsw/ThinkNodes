@@ -5,6 +5,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+
+### Szöveg- és kódfájl doboz: kijelöléskor ugrik a szöveg (2026-12-09)
+- `test/gorgetes` lap, `teszt.json` / `.css` / `.txt` doboz: szerkesztő módba lépéskor (kijelölés) a szöveg még mindig kb. 1 képpontot ugrik a nyugalmi (szerveres) képhez képest. A betűtípus, a sormagasság és a sortörés már egyezik (lásd DONE.md); a maradék eltérés oka nincs meg, a vizsgálat félbemaradt (a három doboztípus végigmérése Safariban és Chrome-ban nem készült el).
+
 ### Szerveres .web-raszterezés (HeadlessChrome, 2026-12-09)
 + Szemmel nincs megnézve: a szerveres kép hűsége a dobozban az élő oldalhoz képest (Safari / Chrome); a próbák (`Tests/Perf/chrome-server-raster.mjs`, `safari-server-raster.py`) csak a működést ellenőrzik.
 + A Fedora szerveren nincs kipróbálva: `install.sh` (chromium-headless, betűk), a Chrome homokozója a systemd-szolgáltatásban (NoNewPrivileges); ha nem indul, az Admin panel „Utolsó hibák” sora mutatja az okot (tartalék: `THINKNODES_CHROMIUM_NO_SANDBOX=1`).

@@ -78,7 +78,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
           <script src="/site-mode.js?v=2"></script>
-          <link rel="stylesheet" href="/app.css?v=208">
+          <link rel="stylesheet" href="/app.css?v=209">
           \(assets)
         </head>
         <body>\(body)\(footer ? "<footer class=\"site-footer\">ThinkNodes \(thinkNodesVersion)</footer>" : "")</body>

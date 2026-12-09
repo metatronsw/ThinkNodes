@@ -618,3 +618,4 @@
 - 2026-12-09 · Csak olvasható lapon (pl. bejelentkezés nélkül) doboz vagy vonal húzására / dupla kattintására sárga figyelmeztetés jelenik meg.
 - 2026-12-09 · Passive .web doboz: ha a nagyítás indulásakor nincs kész zoom-kép (friss görgetés, új szeletek), azonnal elkészül, és még a mozdulat alatt a szeletek helyére lép (Safari, görgetés után azonnali zoom: 57–60 fps).
 - 2026-12-09 · Kijelölt passzív .web doboz fölött a görgő már soha nem nagyítja a vásznat: ferde görgetésnél (oldalirány a nagyobb) és akkor sem, ha a mutató alatt nem a görgethető kép van (vonal, rejtett szeletrács); próba: `Tests/Perf/chrome-plain-wheel.mjs`.
+- 2026-12-09 · Szöveg- és kódfájl doboz (json, css, txt): kijelöléskor nem vált betűtípust – a kód a doboz saját betűjét kapja (SF Mono; eddig a lapon Menlo, a nyugalmi képen Courier), a sormagasság egész képpont, a nyugalmi kép a `-` és a `?` után is tör, mint a böngésző.

@@ -12,14 +12,15 @@ import cmark_gfm_extensions
 // A megtekintő (interaktív) oldal továbbra is a HTML-es változatot kapja (Rendering.swift fileBox, chartBox).
 
 package let staticSans = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
-/// A sima szövegfájl betűje (app.css .node-plain: SF Mono, betűszélesség 0,618 em).
+/// A sima szövegfájl és a kódfájl betűje (app.css .node-plain, .node-code és a benne álló `code`: SF Mono, betűszélesség
+/// 0,618 em, sormagasság 1,4 em). A kódé is név szerint megy: a `monospace` SVG-képben Safariban Courier, a lapon Menlo.
 package let staticPlainMono = "ui-monospace, SFMono-Regular, Menlo, monospace"
-/// A kód betűje: a böngésző `code` elemének alapbetűje (generic monospace – Macen Menlo, 0,602 em), mint a szerkesztőben
-/// (a .node-code `<code>` eleme és a markdown kódrészletei a UA-stílus szerint `monospace`).
+/// A markdown kódrészleteinek betűje (generic monospace – Macen Menlo, 0,602 em).
 package let staticMono = "monospace"
 package let monoAdvance = 0.602, plainMonoAdvance = 0.618
-/// A kódsor magassága: a Menlo betű sora a .node-code (SF Mono, line-height 1.4) sorában kicsit magasabb (Chrome-ban mérve).
-package let codeLineFactor = 1.4416
+/// A szöveg- és kódfájl sorának magassága: 1,4 em, egész képpontra lefelé kerekítve (app.css .node-code, .node-plain:
+/// `round(down, 1.4em, 1px)` – a Safari a tört sormagasságot egyébként is egészre vágja).
+package func monoLineHeight(_ size: Double) -> Double { max(1, (size * 1.4 + 0.0001).rounded(.down)) }
 
 /// Rövid SVG-szám: legfeljebb két tizedes, a záró nullák nélkül (a fájl mérete miatt; a rajzhoz elég pontos).
 private func n(_ value: Double) -> String {
@@ -859,13 +860,29 @@ private func monoReaderY(_ text: String, columns: Int, lineHeight: Double, unit:
 /// A böngésző görgetősávja a görgethető jegyzetben (app.css `.node-note::-webkit-scrollbar`): 11 px-et vesz el a szélességből.
 private let noteScrollbar = 11.0
 
+/// Törhet-e a sor a `at` helyen álló jel után (a szóközön túl): a böngészők (Chrome, Safari; 2026-12-09-én kimérve,
+/// `white-space: pre-wrap`) a `-` és a `?` után törnek, ha utána nem záró írásjel áll. Ahol a két böngésző eltér (`-` után
+/// `/ ! : ; ) ] } $` és ékezetes betű), ott a Safari szabálya érvényes.
+private func monoBreakAfter(_ line: [Character], _ at: Int) -> Bool {
+    guard at + 1 < line.count, line[at] == "-" || line[at] == "?" else { return false }
+    let next = line[at + 1]
+    if next == " " || next == "\t" || next == "\u{00A0}" || next == "-" || next == "?" { return false }
+    if line[at] == "?" { return !"/!.,:;)]}'\"".contains(next) }
+    return next.isASCII && next != "." && next != ","
+}
+
 private func monoRows(_ line: [Character], columns: Int) -> [Range<Int>] {
     guard line.count > columns, columns > 0 else { return [0..<line.count] }
     var rows: [Range<Int>] = [], start = 0
     while line.count - start > columns {
         var end = start + columns
-        // A szóköz a sor végén „lóg”: a törés a sor utolsó szóköze után.
-        if let space = (start..<min(line.count, end + 1)).last(where: { line[$0] == " " || line[$0] == "\t" }), space > start {
+        // A szóköz a sor végén „lóg”: a törés a sor utolsó szóköze után. A böngésző a kötőjel és a kérdőjel után is tör
+        // (pl. dátum, kapcsoló, URL lekérdezése): a kettő közül a későbbi törés számít.
+        let space = (start..<min(line.count, end + 1)).last(where: { line[$0] == " " || line[$0] == "\t" }).flatMap { $0 > start ? $0 : nil }
+        let mark = (start..<end).last(where: { monoBreakAfter(line, $0) })
+        if let mark, mark + 1 > (space ?? -1) + 1 {
+            end = mark + 1
+        } else if let space {
             end = space + 1
             while end < line.count, line[end] == " " { end += 1 }
         }
@@ -879,7 +896,7 @@ private func monoRows(_ line: [Character], columns: Int) -> [Range<Int>] {
 /// Kódfájl, sima szöveg: egyenközű sorok, a kódnál a szakaszok színével (CodeHighlight.colourRules párja).
 private func monoTextSVG(_ text: String, ext: String, colored: Bool, left: Double, top: Double, width: Double,
                          size: Double, lineHeight: Double, ink: String, from viewTop: Double, to viewBottom: Double,
-                         family: String = staticMono, advance: Double = monoAdvance) -> (svg: String, height: Double) {
+                         family: String = staticPlainMono, advance: Double = plainMonoAdvance) -> (svg: String, height: Double) {
     let columns = monoColumns(width: width, size: size, advance: advance)
     // Csak annyi forrássor kell, amennyi a látható részig ér (a tördelés csak növeli a sorok számát).
     let needed = Int(viewBottom / lineHeight) + 2
@@ -1108,10 +1125,10 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     body = plainText("A táblázat nem olvasható.", x: box.x + pad.left, y: box.y + pad.top + 14, size: fontSize, color: ink, extra: " fill-opacity=\"0.6\"")
                 }
             case "code":
-                let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : codeLineFactor)
+                let size = (notebook ? 1 : 0.92) * fontSize, step = notebook ? size * 1.6 : monoLineHeight(size)
                 let mono = monoScrolled(preview, ext: ext, colored: CodeHighlight.supports(ext), width: inner.width, size: size, lineHeight: step,
                                         unit: fontSize * (notebook ? 1 : 0.92) * 1.4, scroll: scroll.y, pad: pad.top, room: box.height, ink: ink,
-                                        family: staticMono, advance: monoAdvance)
+                                        family: staticPlainMono, advance: plainMonoAdvance)
                 shown.y = mono.scroll
                 body = "<g transform=\"translate(\(n(box.x + pad.left)) \(n(box.y + pad.top - mono.scroll)))\">" + mono.svg + "</g>"
                 total = (box.width, mono.height + pad.top + pad.bottom)
@@ -1125,7 +1142,7 @@ package func staticFileBox(_ node: Idea, file: CanvasFile, url: String, download
                     body = "<g transform=\"translate(0 \(n(-sy)))\">" + visible.map(\.svg).joined() + "</g>"
                     total = (box.width, layout.height + pad.top + pad.bottom)
                 } else {
-                    let size = (notebook ? 1 : 0.92) * fontSize, step = size * (notebook ? 1.6 : 1.4)
+                    let size = (notebook ? 1 : 0.92) * fontSize, step = notebook ? size * 1.6 : monoLineHeight(size)
                     let mono = monoScrolled(preview, ext: ext, colored: false, width: inner.width, size: size, lineHeight: step,
                                             unit: fontSize * (notebook ? 1 : 0.92) * 1.4, scroll: scroll.y, pad: pad.top, room: box.height, ink: ink,
                                             family: staticPlainMono, advance: plainMonoAdvance)

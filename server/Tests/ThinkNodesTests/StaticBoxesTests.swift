@@ -83,7 +83,8 @@ private let at = Point(x: 0, y: 0)
     let ink = code.textColor
     let keyword = try #require(oklabMix(Worksheet(title: "", nodes: [code]).painted(mode: nil).nodes[0].textColor, 0.35, "#d6336c"))
     #expect(svg.contains("<tspan fill=\"\(keyword)\">true</tspan>"), "\(ink)")
-    #expect(svg.contains("font-family=\"monospace\""))
+    // A kód betűje név szerint megy (mint a sima szövegé): a `monospace` SVG-képben Safariban Courier, a lapon Menlo.
+    #expect(svg.contains("font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\""))
 }
 
 @Test func colourMixesMatchCSS() {
