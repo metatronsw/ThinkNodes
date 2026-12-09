@@ -115,6 +115,13 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
     #expect(done.updated == 1 && after.text == long && after.boxName == "Felirat" && after.fill == "@18")
     #expect(after.height > before.height && after.position == before.position)
     try sheet.validate()
+    // Sima doboz megjegyzése a doboz alatt: külön mező, üres szöveggel törölhető; három sor már sok.
+    _ = try SheetEdit(updates: [.init(id: id["c"]!, comment: "kísérő szöveg")]).apply(to: &sheet)
+    #expect(sheet.nodes.first { $0.id == id["c"] }?.comment == "kísérő szöveg")
+    #expect((outlineSummary(sheet)["nodes"] as? [[String: Any]])?.contains { $0["comment"] as? String == "kísérő szöveg" } == true)
+    #expect(throws: OutlineError.self) { try SheetEdit(updates: [.init(id: id["c"]!, comment: "1\n2\n3")]).apply(to: &sheet) }
+    _ = try SheetEdit(updates: [.init(id: id["c"]!, comment: "")]).apply(to: &sheet)
+    #expect(sheet.nodes.first { $0.id == id["c"] }?.comment == nil)
     // Vonal törlése a két végével.
     done = try SheetEdit(deleteLinks: [SheetEdit.LinkRef(from: id["c"]!, to: id["d"]!)]).apply(to: &sheet)
     #expect(done.lines == 1 && sheet.edges.count == 2)

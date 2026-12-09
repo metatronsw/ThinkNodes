@@ -276,6 +276,7 @@ struct McpServer: @unchecked Sendable {
                     "type": "object",
                     "properties": ([
                         "id": ["type": "string"], "text": ["type": "string", "description": "Markdown box text. On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
+                        "comment": ["type": "string", "description": "Plain boxes only: a plain comment under the box (max 2 lines, 200 characters, no formatting; \"\" removes it)."],
                         "color": ["type": "string", "description": "Fill colour: " + Outline.colors.keys.sorted().joined(separator: ", ") + ", or #rrggbb."],
                         "shape": ["type": "string", "enum": Outline.shapes],
                         "url": ["type": "string", "description": "http(s) link opened from the box (\"\" removes it)."]

@@ -128,6 +128,9 @@ enum McpGuide {
         - A file box shows the file (image, audio player, text, table) and has a comment under it: the box `text`, \
         plain, at most 2 lines and 200 characters. read_sheet shows such boxes with `file` (and `file_from` when the \
         file is in another folder) and `text_is: comment`.
+        - A plain box can also have a comment under it: its own `comment` field (read_sheet shows it; edit_sheet \
+        `update` sets it, "" removes it). Plain text, at most 2 lines and 200 characters. The box `text` stays the \
+        text inside the box.
         - Move, resize or connect a file box like any other box with edit_sheet; arrange_sheet treats it as a box.
         - Every file also has a direct address: <server>/<project>/<folder>/<filename>. It opens for people who can \
         read the project. set_public with `public: true` makes one file readable without signing in (use it only \

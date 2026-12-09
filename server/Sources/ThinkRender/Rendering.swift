@@ -887,6 +887,8 @@ package func nodeClasses(_ node: Idea, hasChildren: Bool = false) -> String {
 extension Idea {
     /// Megjegyzés a doboz alatt: fájldoboz és előnézetes link-doboz (a `text` mező).
     package var hasComment: Bool { file != nil || type == "preview" || type == "chart" }
+    /// A doboz alatti megjegyzés szövege: fájl-, előnézetes és grafikondoboznál a `text`, sima doboznál a `comment`.
+    package var commentText: String { hasComment ? text : type == "box" ? comment ?? "" : "" }
     /// Táblázat és CSV: 5 px-es lekerekítésű téglalap; a grafikon adatforrása lehet.
     package var isGrid: Bool { type == "table" || type == "csv" }
 }
@@ -896,7 +898,7 @@ extension Idea {
 package func commentRows(_ node: Idea) -> [String] {
     let limit = max(10, node.width)
     let measure: (String) -> Double = { textWidth($0, size: 13) }
-    let text = node.text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    let text = node.commentText.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         .trimmingCharacters(in: .whitespacesAndNewlines)
     var rows: [String] = []
     for source in text.components(separatedBy: "\n") {
@@ -1388,7 +1390,10 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     let hasNoteBelow = node.type == "preview" && node.fillsWithPreview && !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     var local = node
     local.position = Point(x: 0, y: 0)
-    let noteBelow = !hasNoteBelow ? "" : staticBelow(local, top: y, includeLink: false)
+    // Sima doboz megjegyzése (`comment`): a vászon előtt áll, ezért a vászonhoz olvasható színnel (editor.js renderBoxComment).
+    let hasBoxNote = node.type == "box" && !node.commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    if hasBoxNote { local.textColor = node.canvasInk ?? node.textColor }
+    let noteBelow = !(hasNoteBelow || hasBoxNote) ? "" : staticBelow(local, top: y, includeLink: false)
     let previewImage = preview.map { url in
         if node.fillsWithPreview {
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.
@@ -1891,6 +1896,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             }
         } else if node.link != nil {
             include(node.position.x, node.position.y + node.height / 2 + 20, node.width / 2 + padding, padding)
+        } else if node.type == "box", !node.commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Sima doboz megjegyzése a doboz alatt.
+            include(node.position.x, node.position.y + node.height / 2 + staticBelowHeight(node, includeLink: false), node.width / 2 + padding, padding)
         }
         // A doboz neve a doboz felett.
         if let name = nameLayout(node) {

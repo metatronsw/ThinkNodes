@@ -51,3 +51,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 - Meglévő konténerbe (`inside` egy már a lapon lévő dobozra) új doboz hozzáadása az `add_to_sheet` eszközzel.
 - Az `arrange_sheet` a zárolt dobozokat is elmozdítja, és a szabad végű vonalak a helyükön maradnak: döntés után igazítani.
 - Tömörebb fa (a részfák összetolása), rétegzett elrendezés körkörös folyamatokhoz.
+
+# Példány (instance) dobozok (`server/docs/instance-plan.md`)
+* A terv (2. változat: egy lapon belül) elfogadva (2026-12-09); a megvalósítás a megjegyzés próbája után indul. Nyitott: példány klónja példány-e, a sorszám szabálya (9. fejezet).

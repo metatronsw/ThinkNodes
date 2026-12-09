@@ -1129,3 +1129,26 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(try waves(220) == 10)
     #expect(try waves(5000) == 80)
 }
+
+/// Sima doboz megjegyzése (`comment`) a doboz alatt: ugyanaz a rajz, mint a fájldobozé; a doboz szövege a dobozban marad.
+/// Linkes (előnézetes) dobozon a `comment` megmarad, de nem látszik; fájldobozon érvénytelen.
+@Test func plainBoxShowsItsCommentBelow() throws {
+    var box = Idea(id: "doboz", text: "Belül", position: Point(x: 0, y: 0), width: 120, comment: "első sor\n**nem félkövér**")
+    #expect(box.isValid && box.commentText == "első sor\n**nem félkövér**")
+    let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(Worksheet(title: "Megjegyzés", nodes: [box])))
+    #expect(saved.nodes[0].comment == box.comment)
+    let svg = boardSVG(saved)
+    #expect(svg.contains("node-below") && svg.contains(">első sor<") && svg.contains(">**nem félkövér**<") && svg.contains("Belül"))
+    // Megjegyzés nélkül nincs doboz alatti rész; a megjegyzés a lap képének határát lefelé növeli.
+    box.comment = nil
+    #expect(!boardSVG(Worksheet(title: "Megjegyzés", nodes: [box])).contains("node-below"))
+    // Linkes doboz: a megjegyzés mező megmarad, de a doboz alatt a link előnézetének megjegyzése (a `text`) áll.
+    var linked = Idea(id: "link", type: "preview", text: "Szöveg", position: Point(x: 0, y: 0),
+                      link: NodeLink(kind: .url, target: "https://example.com"), comment: "rejtett")
+    linked.staticPreview = true
+    #expect(linked.isValid && linked.commentText == "Szöveg")
+    #expect(!boardSVG(Worksheet(title: "Link", nodes: [linked])).contains("rejtett"))
+    var file = Idea(id: "fajl", type: "document", text: "x", file: CanvasFile(asset: "a.zip"), position: Point(x: 0, y: 0))
+    file.comment = "nem lehet"
+    #expect(!file.isValid)
+}

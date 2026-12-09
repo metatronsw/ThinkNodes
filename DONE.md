@@ -631,3 +631,4 @@
 - 2026-12-09 · Gyors eszközök (helyi menü): megjelennek az új dobozalakok és a hullámos vonal gombjai (hiányoztak a `quick-tools.json` listájából).
 - 2026-12-09 · MCP: a vonalak azonosítóval olvashatók, módosíthatók és törölhetők; azonos irányú második vonal más végponttal létrehozható; a nem egyértelmű dobozpáros hivatkozás hibát ad, nem töröl mindent.
 - 2026-12-09 · MCP: műveletazonosító (`operation_id`) az író eszközökön: ismételt hívás nem készít másolatot; próba (`dry_run`) változáslistával az `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart` eszközön.
+- 2026-12-09 · Sima doboz megjegyzése a doboz alatt (`comment` mező): rajz a szerkesztőben és a szerver képén, helyben szerkesztés, menügomb, MCP; a felhasználó szemmel ellenőrizte.

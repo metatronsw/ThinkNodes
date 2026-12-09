@@ -125,6 +125,7 @@
     [
      "edit-name",
      "box-name",
+     "edit-comment",
      "autosize",
      "font-size",
      "font",
@@ -595,7 +596,7 @@
   "ping": "Ping (minden objektumon; vonalnál a kattintás pontja)",
   "line-color, label-in-line, line-animation, arrow-start, arrow-end, endpoint-source, endpoint-target": "Vonal: szín, felirat a vonalban, animáció, nyilak, végpontok leválasztása / lekötése",
   "edit-name": "Név szerkesztése a vásznon: doboz szövege, fájlnév (a doboz fölötti felirat), vonal és csomópont címkéje",
-  "edit-comment": "Megjegyzés szerkesztése a vásznon (fájldoboz, előnézetes doboz, grafikon)",
+  "edit-comment": "Megjegyzés szerkesztése a vásznon, a doboz alatt (sima doboz, fájldoboz, előnézetes doboz, grafikon)",
   "text-left, text-center, text-right": "Megjegyzés igazítása: balra, középre, jobbra (a .web dobozon a Megjegyzés szerkesztése mellett)",
   "lineSize-<1|2|3>": "Vonalméret (vékony, közepes, vastag; a vastagság a téma szorzóitól függ: themes/*.json graphics.lineScale)",
   "arrange-<left|center|right|top|middle|bottom>": "Csoportos kijelölés: dobozok igazítása oszlopba (bal / közép / jobb) vagy sorba (felső / közép / alsó); csak több kijelölt doboznál",

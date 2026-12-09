@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {displayShape, useWorksheetGeometry, visibleComment, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=47";
+import {displayShape, useWorksheetGeometry, visibleComment, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=48";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=24";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -3825,7 +3825,8 @@ createApp({
       menu.value = null;
       const item = kind === "edge" ? edgeMap.value.get(id) : nodeMap.value.get(id);
       if (!item) return;
-      editKey.value = kind === "edge" ? "label" : "text";
+      // Sima doboz: a helyben szerkesztett mező a doboz alatti megjegyzés (`comment`); a szövege a dobozon írható.
+      editKey.value = kind === "edge" ? "label" : item.type === "box" ? "comment" : "text";
       inlineDraft.value = item[editKey.value] ?? "";
       forcedInline.value = id;
       editingObject.value = id;
@@ -7296,12 +7297,13 @@ createApp({
 
     // Megjegyzés szerkesztése a helyén (fájl-, előnézetes és grafikondoboz): maga a doboz alatti megjegyzés írható, egy
     // rétegben – nincs fölé tett, kitöltött hátterű mező. Enter vagy a mező elhagyása ment, Shift + Enter új sor, Esc elveti.
-    const editsCommentInPlace = node => hasComment(node) && editKey.value === "text" && (!objectPanelOpen.value || forcedInline.value === node.id);
+    const editsCommentInPlace = node => (hasComment(node) ? editKey.value === "text" : node.type === "box" && editKey.value === "comment")
+      && (!objectPanelOpen.value || forcedInline.value === node.id);
     // A megjegyzés mindig középre zárt (a doboz igazítása csak a doboz saját szövegére vonatkozik).
     function renderComment(node, editing) {
       const alignment = "align-center";
       // Soronként egy blokk (a tördelés a geometry.js commentRows szerint); a sor nem törik tovább, ami nem fér ki, „…”-tal vágva.
-      if (!editing) return node.text?.trim() ? h("footer", {class: "node-comment plain-comment " + alignment},
+      if (!editing) return commentText(node).trim() ? h("footer", {class: "node-comment plain-comment " + alignment},
         visibleComment(node).map(row => h("div", {class: "comment-row"}, row || "\u00a0"))) : null;
       const stop = event => event.stopPropagation();
       let cancelled = false;
@@ -7318,7 +7320,11 @@ createApp({
           const value = (event.target.innerText ?? "").replace(/\r/g, "").replace(/\n$/, "");
           if (editingObject.value === node.id) { editingObject.value = null; forcedInline.value = null; }
           const target = nodeMap.value.get(node.id);
-          if (!cancelled && target && held.value === node.id) updateItem(target, "text", value);
+          // Sima dobozon a megjegyzés külön mező (`comment`); üresen a mező törlődik.
+          if (!cancelled && target && held.value === node.id) {
+            if (hasComment(target)) updateItem(target, "text", value);
+            else updateItem(target, "comment", value.trim() ? value : undefined);
+          }
         },
         onVnodeMounted: ({el}) => {
           el.textContent = inlineDraft.value ?? "";
@@ -7334,7 +7340,7 @@ createApp({
       if (editingObject.value !== item.id) return null;
       const key = editKey.value, inline = !objectPanelOpen.value || forcedInline.value === item.id;
       if (!inline && key === "text") return null;
-      if (key === "text" && hasComment(item)) return null;
+      if (key === "comment" || (key === "text" && hasComment(item))) return null;
       const single = !(key === "text" && !isJunction(item));
       const background = automaticGridColor(paint(item.fill, 2));
       const light = parseInt(background.slice(1,3),16)*.299 + parseInt(background.slice(3,5),16)*.587 + parseInt(background.slice(5),16)*.114 > 150;
@@ -9295,7 +9301,24 @@ createApp({
     }
     // Előnézetes doboz megjegyzése a doboz alatt (kikapcsolt előnézetnél a szöveg a dobozban van, Rendering.swift noteBelow).
     const previewComment = (node, editing) => node.type === "preview" && (node.link?.kind === "web" || !node.staticPreview) && !!(editing || node.text?.trim());
+    // Sima doboz megjegyzése a doboz alatt (`comment`): nyugalomban SVG-szöveg a doboz rajzában (nem kell hozzá HTML-réteg;
+    // a sorok, a betű és a hely a fájldoboz megjegyzésével és a szerver rajzával egyezik: StaticBoxes.swift staticBelow),
+    // szerkesztéskor ugyanaz a helyben írható mező, mint a fájldobozé (renderComment) – egyszerre csak az egyik látszik.
+    const commentStep = 13 * 1.35;
+    function renderBoxComment(node) {
+      if (node.type !== "box" || !node.comment?.trim()) return null;
+      const top = node.height / 2 + 6;
+      return h("text", {key: "box-comment", class: "node-comment node-comment-text", "text-anchor": "middle", "font-family": "system-ui, sans-serif",
+        "font-size": 13, fill: canvasInk(), "xml:space": "preserve", "pointer-events": "none"},
+        visibleComment(node).map((row, index) => h("tspan", {x: 0, y: top + index * commentStep + commentStep / 2 + 13 * .35},
+          fitCaption(row, 13, Math.max(10, node.width)))));
+    }
     function renderPreviewComment(node, editing) {
+      if (node.type === "box") {
+        if (!editing) return null;
+        return htmlFrame({key: "comment", x: -node.width/2, y: node.height/2, width: node.width, height: 4000,
+          "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: canvasInk()}}, [renderComment(node, true)])]);
+      }
       if (!previewComment(node, editing)) return null;
       return htmlFrame({key: "comment", x: -node.width/2, y: node.height/2, width: node.width, height: 4000,
         "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: canvasInk()}}, [renderComment(node, editing)])]);
@@ -9489,6 +9512,8 @@ createApp({
           isBox(node) && node.link ? renderLinkMarker(drawn, destination, node.type === "preview") : null,
           // Kikapcsolt előnézetnél (staticPreview) a szöveg a dobozban van, alatta nem ismétlődik (Rendering.swift noteBelow).
           layered ? null : renderPreviewComment(node, commentEditing),
+          // Sima doboz megjegyzése: írás közben a mező áll a helyén (egy réteg).
+          commentEditing ? null : renderBoxComment(node),
         ]),
         terminal() && !webBox && !layered ? peerFrame : null,
         ...(layered ? [] : nodeHandles(drawn, ui)),
@@ -11538,7 +11563,11 @@ createApp({
           if (node.file) {
             action("edit-name", "Fájlnév szerkesztése", "title-outside", () => { menu.value = null; nameEdit.value = node.id; });
             action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));
-          } else if (editsOnBox(node)) action("edit-name", "Szöveg szerkesztése", "edit", () => { menu.value = null; startTextEdit(node); });
+          } else if (editsOnBox(node)) {
+            action("edit-name", "Szöveg szerkesztése", "edit", () => { menu.value = null; startTextEdit(node); });
+            // Sima doboz megjegyzése a doboz alatt: ugyanaz a gomb és helyben szerkesztés, mint a fájldobozon.
+            action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));
+          }
           if (isBox(node)) action("box-name", "Név szerkesztése (Shift + dupla kattintás)", "title-outside", () => { menu.value = null; startNameEdit(node); });
           else if (isJunction(node)) action("edit-name", "Címke szerkesztése", "edit", () => editInline("node", node.id));
           else action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));

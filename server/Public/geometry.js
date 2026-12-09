@@ -1195,9 +1195,12 @@ export {textWidth, wrapRuns, wrappedRows};
 // Megjegyzés (fájl-, előnézetes, grafikon- és .web doboz) a doboz alatt: sima szöveg, a doboz szélességére tördelve
 // (13 képpontos betű, a közös betűszélességekkel; Rendering.swift commentRows). Minden sora látszik (nincs sorkorlát, nincs
 // buboréksúgó).
+// A megjegyzés szövege: fájl-, előnézetes és grafikondoboznál a `text`, sima doboznál (`type: "box"`) a `comment`
+// (Rendering.swift Idea.commentText).
+export const commentText = node => (node.file || node.type === "preview" || node.type === "chart" ? node.text : node.type === "box" ? node.comment : "") ?? "";
 export function commentRows(node) {
   const limit = Math.max(10, node.width ?? 176), rows = [];
-  for (const source of (node.text ?? "").replace(/\r\n?/g, "\n").trim().split("\n")) {
+  for (const source of commentText(node).replace(/\r\n?/g, "\n").trim().split("\n")) {
     let line = "";
     for (const word of source.split(" ").filter(Boolean)) {
       const candidate = line ? line + " " + word : word;

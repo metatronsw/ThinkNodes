@@ -586,7 +586,7 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
 /// A doboz alatt: a link felirata és a megjegyzés (app.css .node-below, .node-link-caption, .node-comment).
 /// `top`: a doboz alja; a link felirat ikonja és szövege középre zárva.
 package func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String {
-    let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let comment = node.commentText.trimmingCharacters(in: .whitespacesAndNewlines)
     let link = includeLink ? node.link : nil
     guard link != nil || !comment.isEmpty else { return "" }
     let left = node.position.x - node.width / 2, width = node.width
@@ -625,7 +625,7 @@ private func plainCommentLayout(_ text: String, width: Double) -> (lines: [Stati
 
 /// A doboz alatti rész magassága a kép keretéhez (link + megjegyzés).
 package func staticBelowHeight(_ node: Idea, includeLink: Bool) -> Double {
-    let comment = node.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let comment = node.commentText.trimmingCharacters(in: .whitespacesAndNewlines)
     var height = includeLink && node.link != nil ? 6 + 18.2 + 4 : 6
     if !comment.isEmpty {
         height += plainCommentLayout(visibleComment(node), width: node.width).height

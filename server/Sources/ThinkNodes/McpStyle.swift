@@ -399,6 +399,8 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
         if Outline.isCaption(node) { item["text_is"] = "comment" }
         if !node.text.isEmpty { item["text"] = node.text.count > textLimit ? String(node.text.prefix(textLimit)) + "…" : node.text }
         if let name = node.boxName { item["name"] = name }
+        // Sima doboz megjegyzése a doboz alatt (külön mező; fájl- és előnézetes doboznál a `text` az).
+        if node.type == "box", let comment = node.comment, !comment.isEmpty { item["comment"] = comment }
         if let parent = node.parent { item["inside"] = parent }
         if let file = node.file?.filename ?? node.file?.asset { item["file"] = file }
         if let link = node.link, link.kind != .sheet || !detail { item["link"] = link.target }
@@ -434,6 +436,8 @@ struct SheetEdit: Equatable {
         var id: String
         var text: String?
         var name: String?
+        /// Sima doboz megjegyzése a doboz alatt; üres szöveg: törlés.
+        var comment: String?
         var color: String?
         var shape: String?
         /// http(s) link; üres szöveg: a link törlése.
@@ -530,7 +534,7 @@ struct SheetEdit: Equatable {
                 guard let item = raw as? [String: Any], let id = item["id"] as? String else { throw OutlineError("update[\(index)] needs a string `id` (the real box id from read_sheet).") }
                 let text = item["text"] as? String
                 guard (text?.count ?? 0) <= Outline.textLimit else { throw OutlineError("update[\(index)].text is longer than \(Outline.textLimit) characters.") }
-                return Update(id: id, text: text, name: item["name"] as? String, color: item["color"] as? String, shape: item["shape"] as? String,
+                return Update(id: id, text: text, name: item["name"] as? String, comment: item["comment"] as? String, color: item["color"] as? String, shape: item["shape"] as? String,
                               url: item["url"] as? String, style: try BoxStyle(item, at: "update[\(index)]"))
             }
         }
@@ -591,6 +595,13 @@ struct SheetEdit: Equatable {
                 guard node.isBox else { throw OutlineError("update: only plain boxes have a `name` (\"\(update.id)\").") }
                 let line = name.split(whereSeparator: \.isNewline).joined(separator: " ")
                 node.boxName = line.isEmpty ? nil : String(line.prefix(Idea.nameLimit))
+            }
+            if let comment = update.comment {
+                guard node.type == "box" else { throw OutlineError("\(place): `comment` is for plain boxes; on file and preview boxes (`text_is: comment`) the comment is the `text`.") }
+                guard comment.count <= Outline.captionLimit, comment.split(whereSeparator: \.isNewline).count <= 2 else {
+                    throw OutlineError("\(place): `comment` is plain text under the box, at most 2 lines and \(Outline.captionLimit) characters.")
+                }
+                node.comment = comment.isEmpty ? nil : comment
             }
             if let color = update.color { node.fill = try Outline.paint(color, at: place) }
             if let shape = update.shape {

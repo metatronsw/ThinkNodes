@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-09 késő este – megjegyzés a sima doboz alatt
+
+- **Megjegyzés a sima doboz alatt:** a helyi menü „Megjegyzés szerkesztése” gombjával a sima doboz is kaphat megjegyzést a doboz alatt, ugyanúgy, mint a fájldoboz (sima szöveg, helyben szerkeszthető; Enter ment, Shift + Enter új sor, Esc elvet). A letöltött SVG-n és az előnézeten is látszik. Linkes (előnézetes) dobozon nem jelenik meg.
+- **AI-hozzáférés (MCP):** a `read_sheet` mutatja, az `edit_sheet` írja a sima doboz megjegyzését (`comment`).
+
 ## 2026-12-09 este – AI-hozzáférés (MCP), új dobozalakok, hullámos vonal
 
 - **AI-hozzáférés (MCP):** külső AI (Claude Code, Codex) egy projekten belül lapokat olvashat, hozhat létre és szerkeszthet a `/<projekt>/?mcp` végponton. Az Admin a Fiókom → AI-hozzáférés oldalon kapcsolja be; ugyanott készíthető és vonható vissza projektenkénti token (író vagy csak olvasó), másolható Claude Code és Codex paranccsal. Leírás: `server/docs/mcp.md`.
