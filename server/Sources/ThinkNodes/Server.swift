@@ -817,10 +817,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return redirect(rest.isEmpty ? address : address + (address.contains("?") ? "&" : "?") + rest.dropFirst())
     }
 
-    configureAdmin(app, store: store, live: live, google: google != nil)
+    let mcpAccess = McpAccess(file: store.dataRoot.appendingPathComponent(".mcp.json"))
+    configureAdmin(app, store: store, live: live, google: google != nil, mcp: mcpAccess)
     configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts, google: google != nil)
     // MCP-végpont külső AI-nak (docs/mcp-plan.md): a végpont a munkamenet nélküli gyökéren, a tokenoldal a Fiók alatt.
-    let mcpAccess = McpAccess(file: store.dataRoot.appendingPathComponent(".mcp.json"))
     configureMcp(application, pages: app, store: store, live: live, track: track.track, access: mcpAccess, passwordAttempts: passwordAttempts)
 
     /// A lap szerkesztője (docs/url-plan.md: a mappa címe query nélkül, vagy `?page=<lap>`). A `path` feloldott lap (a
@@ -4458,7 +4458,7 @@ private func hashPassword(_ input: String?) throws -> String? {
     return try Bcrypt.hash(input)
 }
 
-private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, google: Bool) {
+private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, google: Bool, mcp: McpAccess) {
     app.get("admin") { req async throws -> Response in
         let identity = try session(req, store: store)
         let updates = live.pages.subscribe(.admin)
@@ -4490,7 +4490,17 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
                          legacyNames: legacy, renamed: req.query[Int.self, at: "ok"],
                          restoreFailure: req.query[String.self, at: "restore"].map { (id: $0, taken: req.query[String.self, at: "err"] == "taken",
                                                                                          name: req.query[String.self, at: "name"] ?? "") },
-                         raster: raster)
+                         raster: raster, tokens: mcp.all, tokensRevoked: req.query[Int.self, at: "tokens"])
+    }
+
+    // AI-tokenek (MCP) visszavonása a Felhasználók szekcióból: a kijelöltek egy menetben, bármelyik felhasználóé.
+    app.post("admin", "mcp-tokens") { req -> Response in
+        struct Form: Content { var csrf: String; var tokens: [String]? }
+        _ = try requireAdmin(req, store: store)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        let removed = try mcp.revoke(ids: Set(form.tokens ?? []))
+        return redirect("/admin?tokens=\(removed)#users")
     }
 
     app.post("admin", "setup") { req async throws -> Response in
@@ -4699,7 +4709,15 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
                        disk: SystemAlerts.Disk? = nil, saveFailures: [SystemAlerts.SaveFailure] = [], deleted: [WorksheetStore.DeletedProject], user: User, csrf: String,
                        dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription, legacyNames: [String] = [], renamed: Int? = nil,
                        restoreFailure: (id: String, taken: Bool, name: String)? = nil,
-                       raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool)])? = nil) -> Response {
+                       raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool)])? = nil,
+                       tokens: [String: [McpAccess.Token]] = [:], tokensRevoked: Int? = nil) -> Response {
+    // Szekciójelvény: az a szekció kapja, amelyikben elintézendő tétel van (ezek adják össze a fejléc Admin gombjának
+    // piros számát; AdminMessage).
+    func sectionBadge(_ kinds: AdminMessage.Kind...) -> String {
+        let count = messages.filter { kinds.contains($0.kind) }.reduce(0) { $0 + $1.count }
+        return count == 0 ? "" : " <span class=\"section-badge\" title=\"\(count) elintézendő\">\(count > 99 ? "99+" : String(count))<span class=\"visually-hidden\"> elintézendő</span></span>"
+    }
+    let tokenCount = tokens.values.reduce(0) { $0 + $1.count }
     // Google-fiók mező: csak akkor látszik, ha a szerveren be van állítva a Google-bejelentkezés.
     func googleField(_ email: String?) -> String {
         !google ? "" : "<label>Google-fiók<input name=\"google\" type=\"email\" autocomplete=\"off\" maxlength=\"254\" value=\"\(escaped(email ?? ""))\" placeholder=\"nincs hozzárendelve\"></label>"
@@ -4796,7 +4814,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     let messagePanel = messages.isEmpty ? "" : """
         <section class="panel admin-panel admin-messages admin-wide" id="admin-messages">
           <h2>Teendők</h2>
-          <ul>\(messages.map { "<li data-kind=\"\($0.kind.rawValue)\"><a href=\"\(escaped($0.link))\">\(escaped($0.text))</a></li>" }.joined())</ul>
+          <ul>\(messages.map { "<li data-kind=\"\($0.kind.rawValue)\"><a href=\"\(escaped($0.link))\">\(escaped($0.text))</a> <span class=\"section-badge\">\($0.count > 99 ? "99+" : String($0.count))</span></li>" }.joined())</ul>
         </section>
         """
     // Rendszer (SystemAlerts): kevés lemezterület (csak akkor látszik), sikertelen mentések listája nyugtázó gombbal.
@@ -4806,7 +4824,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     }.joined()
     let systemPanel = !lowDisk && saveFailures.isEmpty ? "" : """
         <section class="panel admin-panel admin-wide" id="system">
-          <h2>Rendszer</h2>
+          <h2>Rendszer\(sectionBadge(.lowDisk, .saveFailures))</h2>
           \(lowDisk ? "<p class=\"error\" role=\"alert\">Kevés a szabad hely az adatmappa lemezén: \(SystemAlerts.describe(disk!)). Ha elfogy, a mentések sikertelenek lesznek.</p>" : "")
           \(saveFailures.isEmpty ? "" : """
             <p>Sikertelen mentések (a legutóbbiak; a szerver újraindításáig vagy nyugtázásig látszanak):</p>
@@ -4879,14 +4897,14 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     }()
     let approvalPanel = webApprovals.isEmpty ? "" : """
         <section class="panel admin-panel admin-wide" id="web-approvals">
-          <h2>Szkriptes weboldalak <small class="muted">\(webApprovals.count)</small></h2>
+          <h2>Szkriptes weboldalak\(sectionBadge(.webScripts))</h2>
           <p class="muted">Ezekben a .web oldalakban JavaScript van, és nem adminisztrátor töltötte fel. Jóváhagyásig a szkriptjeik nem futnak (az oldal szkript nélkül látszik). Jóváhagyás előtt nézd meg a fájlokat: a szkript a néző jogával olvashatja a projekt fájljait. Ha a tartalom később változik, újra jóváhagyásra vár.</p>
           \(approvalRows)
         </section>
         """
     let requestPanel = requests.pending.isEmpty && requests.rejected.isEmpty && !(google && access.requests) ? "" : """
         <section class="panel admin-panel admin-wide" id="access-requests">
-          <h2>Hozzáférési kérelmek\(requests.pending.isEmpty ? "" : " (\(requests.pending.count))")</h2>
+          <h2>Hozzáférési kérelmek\(sectionBadge(.accessRequests))</h2>
           \(requests.pending.isEmpty ? "<p class=\"muted\">Nincs függő kérelem.</p>" : "<p class=\"muted\">Meglévő, Google-fiók nélküli felhasználó nevét megadva a cím hozzá kapcsolódik, a szerepköre nem változik.</p>" + pendingRows)
           \(requests.rejected.isEmpty ? "" : "<details class=\"new-account\"><summary>Elutasított címek (\(requests.rejected.count))</summary>\(rejectedRows)</details>")
         </section>
@@ -4898,6 +4916,35 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         <option value="guest"\(current == .guest ? " selected" : "")>Vendég</option></select>
         """
     }
+    // A felhasználó AI-tokenjei (MCP) a sora alatt: jelölőnégyzet tokenenként, a törlés a szekció alján egy közös gomb
+    // (az űrlap a `form` attribútummal kötött, így a kijelölés felhasználókon átível).
+    let stamp = DateFormatter()
+    stamp.dateFormat = "yyyy-MM-dd HH:mm"
+    func tokenRows(_ name: String) -> String {
+        guard let list = tokens[name], !list.isEmpty else { return "" }
+        let rows = list.map { token in
+            """
+            <li><label class="check"><input type="checkbox" name="tokens[]" value="\(escaped(token.id))" form="mcp-token-delete" aria-label="AI-token kijelölése törlésre · \(escaped(name)) · \(escaped(token.label))">
+              <span class="token-label">\(escaped(token.label))</span></label>
+              <span class="token-project">\(escaped(token.project))</span>
+              <span class="muted">\(token.readOnly == true ? "csak olvasó" : "író")</span>
+              <span class="muted">létrehozva \(day.string(from: token.created))</span>
+              <span class="muted">\(token.used.map { "utoljára használva " + stamp.string(from: $0) } ?? "még nem használt")</span></li>
+            """
+        }.joined()
+        return "<div class=\"user-tokens\"><span class=\"user-tokens-title\">AI-tokenek <small class=\"muted\">\(list.count)</small></span><ul>\(rows)</ul></div>"
+    }
+    let tokenPanel = tokenCount == 0 && tokensRevoked == nil ? "" : """
+        <form method="post" action="/admin/mcp-tokens" id="mcp-token-delete" class="token-delete">
+          \(csrfInput(csrf))
+          \(tokensRevoked.map { "<p class=\"muted\" role=\"status\">\($0 == 0 ? "Nem volt kijelölt token." : "\($0) AI-token törölve.")</p>" } ?? "")
+          \(tokenCount == 0 ? "" : """
+            <label class="check"><input type="checkbox" data-check-all="tokens[]">Mind kijelölése</label>
+            <button class="button danger" type="submit">\(uiIcon("trash"))Kijelölt AI-tokenek törlése</button>
+            <small class="muted">A törölt tokennel az AI azonnal elveszti a hozzáférést; a művelet nem vonható vissza.</small>
+            """)
+        </form>
+        """
     let accountRows = users.map { account in
         let currentAvatar = settings.preferences?[account.name]?.avatar ?? 1
         let explicitColor = settings.preferences?[account.name]?.color
@@ -4931,12 +4978,12 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
                 <button class="button small user-save" type="submit">\(uiIcon("save"))Mentés</button>
               </form>
               \(delete)
-            </div>
+            </div>\(tokenRows(account.name))
             """
     }.joined()
     return htmlPage(title: "Beállítások", body: """
         \(siteHeader(user: user, csrf: csrf, showAdminLogout: true))
-        <script type="module" src="/admin-avatars.js?v=2"></script>
+        <script type="module" src="/admin-avatars.js?v=3"></script>
         <script type="module" src="/inplace-forms.js?v=2"></script>
         <main class="shell admin-shell" data-inplace=".admin-shell, .site-header .header-actions">
           <h1>Beállítások</h1>
@@ -4968,6 +5015,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
               <div class="user-head" aria-hidden="true"><span class="user-name">Felhasználó</span><span class="user-role">Szerepkör</span><span class="user-pass">Új jelszó</span>\(google ? "<span class=\"user-google\">Google-fiók</span>" : "")</div>
               \(accountRows)
             </div>
+            \(tokenPanel)
             <details class="new-account">
               <summary class="button">\(uiIcon("plus"))Új felhasználó</summary>
               <form method="post" action="/admin/users" class="\(fieldsClass) user-fields new-user-fields">

@@ -1029,3 +1029,46 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     #expect(McpTable.boxSize(table).width > 56 + 3 * 104)
     #expect(throws: OutlineError.self) { try McpTable.fitColumns(&table, widths: ["A": 5]) }
 }
+
+// Admin → Felhasználók: a felhasználók AI-tokenjei a soruk alatt, a kijelöltek egy menetben törölhetők (bármelyik
+// felhasználóé); a kérelmes szekciók címe jelvényt kap.
+@Test func adminListsAndRevokesMcpTokensAcrossUsers() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-admin-tokens-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    let file = root.appendingPathComponent(".mcp.json")
+    let seeded = McpAccess(file: file)
+    let first = try #require(try seeded.create(user: "Anna", project: "Egy", label: "Anna gépe", readOnly: false))
+    let second = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Béla gépe", readOnly: true))
+    let kept = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Megmarad", readOnly: false))
+    let none = try seeded.revoke(ids: ["nincs-ilyen"])
+    #expect(seeded.all["Bela"]?.count == 2 && none == 0)
+
+    try await withApp(configure: { try configure($0, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let login = try await get(browser, "/login")
+        let token = try attribute("name=\"csrf\" value=\"", in: login.body.string)
+        let signedIn = try await browser.sendRequest(.POST, "/login", headers: ["Cookie": try cookie(login)]) { request in
+            try request.content.encode(Credentials(name: "admin", password: "titkos-jelszo", csrf: token), as: .urlEncodedForm)
+        }
+        let session = try cookie(signedIn)
+        let page = try await get(browser, "/admin", headers: ["Cookie": session]).body.string
+        #expect(page.contains("Anna gépe") && page.contains("Béla gépe") && page.contains("csak olvasó") && page.contains("Kijelölt AI-tokenek törlése"))
+        #expect(page.contains("value=\"\(first.token.id)\" form=\"mcp-token-delete\""))
+        let csrf = try attribute("name=\"csrf\" value=\"", in: page)
+        let body = "csrf=\(csrf)&tokens%5B%5D=\(first.token.id)&tokens%5B%5D=\(second.token.id)"
+        let done = try await browser.sendRequest(.POST, "/admin/mcp-tokens", headers: ["Cookie": session, "Content-Type": "application/x-www-form-urlencoded"],
+                                                 body: ByteBuffer(string: body))
+        #expect(done.status == .seeOther && done.headers.first(name: .location) == "/admin?tokens=2#users")
+        let after = McpAccess(file: file)
+        #expect(after.all["Anna"] == nil && after.all["Bela"]?.map(\.id) == [kept.token.id])
+        #expect(after.authenticate(first.secret) == nil && after.authenticate(kept.secret) != nil)
+        // CSRF nélkül nem megy.
+        let refused = try await browser.sendRequest(.POST, "/admin/mcp-tokens", headers: ["Cookie": session, "Content-Type": "application/x-www-form-urlencoded"],
+                                                    body: ByteBuffer(string: "csrf=rossz&tokens%5B%5D=\(kept.token.id)"))
+        #expect(refused.status != .seeOther && McpAccess(file: file).all["Bela"]?.count == 1)
+    }
+}

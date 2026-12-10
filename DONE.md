@@ -1,3 +1,6 @@
+- 2026-12-10 · A doboz neve és megjegyzése soronként kap színt aszerint, ami a sor mögött van (konténer vagy vászon): félig kilógó doboznál minden sor olvasható; szöveg nélküli és konténeren kívüli doboznál nincs számítás.
+- 2026-12-10 · Admin → Felhasználók: minden felhasználó alatt látszanak az AI-tokenjei (címke, projekt, író / csak olvasó, létrehozás, utolsó használat); a kijelöltek – bármelyik felhasználóéi – egy gombbal törölhetők, „Mind kijelölése” négyzettel.
+- 2026-12-10 · Admin oldal: a Teendők sorai és az érintett szekciók címe (Hozzáférési kérelmek, Szkriptes weboldalak, Rendszer) piros számjelvényt kap, így látszik, melyik szekció adja az Admin gomb jelvényét.
 - 2026-12-10 · A doboz neve és megjegyzése (fájlnév, link felirata) a mögötte lévő konténer színéhez olvasható, nem csak a vászonéhoz; konténerből kilógó doboznál a következő konténer vagy a vászon számít, félig kilógva a rosszabbik háttér (szerkesztő és szerveres rajz).
 - 2026-12-10 · MCP: meglévő doboz példánnyá tehető (`edit_sheet` `update` `instance_of`), a helyén, a konténerében és a vonalaival marad.
 - 2026-12-10 · MCP: a `read_sheet` `duplicates` az azonos szövegű és nevű dobozokat csoportosítva adja vissza (`match` szűrővel).

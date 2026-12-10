@@ -1,8 +1,15 @@
 # Változások
 
+## 2026-12-10 délután – Admin: AI-tokenek a felhasználóknál, szekciójelvények; gyorsabb szerverfrissítés
+
+- **AI-tokenek az Admin oldalon:** a Felhasználók szekcióban minden felhasználó alatt látszanak az AI-tokenjei (címke, projekt, író / csak olvasó, létrehozás, utolsó használat). A kijelöltek – bármelyik felhasználóéi – egy gombbal törölhetők; „Mind kijelölése” négyzet is van.
+- **Szekciójelvények:** az Admin oldalon a Hozzáférési kérelmek, a Szkriptes weboldalak és a Rendszer szekció címe piros számot kap, ha van benne elintézendő tétel (ezek adják az Admin gomb jelvényét); a Teendők sorai is.
+- **Név és megjegyzés színe soronként:** konténerből félig kilógó doboznál a név és a megjegyzés minden sora külön kap színt aszerint, ami mögötte van.
+- **Szerverfrissítés (`deploy/update.sh`):** a napi frissítés a legutóbb sikeres csomagverziókkal és Swifttel fordít, így csak a ThinkNodes változása fordul újra. A legújabb csomagokat az új `--update-packages` kapcsoló kéri (`build.sh`, `update.sh`); a `daemon.sh` ezzel fut.
+
 ## 2026-12-10 – név és megjegyzés színe konténerben; AI (MCP): példánnyá tétel, ismétlődő dobozok
 
-- **Név és megjegyzés színe konténerben:** a doboz neve, fájlneve, megjegyzése és link-felirata a mögötte lévő konténer színéhez olvasható (eddig csak a vászonéhoz igazodott). Konténerből kilógó doboznál a következő konténer vagy a vászon számít; félig kilógva az a szín, amelyik mindkét háttéren olvasható. A szerkesztőben és a szerveres képen egyformán.
+- **Név és megjegyzés színe konténerben:** a doboz neve, fájlneve, megjegyzése és link-felirata a mögötte lévő konténer színéhez olvasható (eddig csak a vászonéhoz igazodott). Konténerből kilógó doboznál a következő konténer vagy a vászon számít; félig kilógva a név és a megjegyzés minden sora azt a hátteret követi, amelyik mögötte van. A szerkesztőben és a szerveres képen egyformán.
 - **Meglévő doboz példánnyá tétele (AI):** az `edit_sheet` `update` elemében `instance_of` egy meglévő dobozt egy másik példányává tesz; a doboz a helyén, a konténerében és a vonalaival marad.
 - **Ismétlődő dobozok keresése (AI):** a `read_sheet` `duplicates: true` az azonos szövegű és nevű dobozokat csoportosítva adja vissza (`match` szűrővel), a teljes lap letöltése nélkül.
 - **Új doboz meglévő konténerbe (AI):** az `add_to_sheet` `inside` mezője a lap meglévő dobozára is mutathat; a konténer az új dobozhoz nő.

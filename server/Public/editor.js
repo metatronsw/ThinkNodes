@@ -821,29 +821,33 @@ function visibleSurface(node, depth = 0) {
   if (backgroundMode(node) === "free") return back;
   return blendedColor(paint(node.fill, 2), back, boxFillOpacity(node)) ?? paint(node.fill, 2);
 }
-// A doboz fölött (`side` < 0: név, fájlnév), alatt (> 0: megjegyzés, link felirata) vagy mindkét helyen (0) álló szöveg
-// színe. A szöveg nem a dobozon áll, hanem azon, ami mögötte van: a legbelső konténeren, amelybe a szöveg sávja beleesik
-// (konténerből kilógó doboznál a következő konténeren, végül a vásznon). Ha a sáv két különböző háttér fölé esik (félig
-// kilóg), az a tinta nyer, amelyik a rosszabbik háttéren is jobban olvasható. Konténer nélküli doboznál egyetlen
-// vászon-ellenőrzés, mint eddig (Theme.swift Worksheet.painted, `outside`).
-function outsideInk(node, side = 0) {
-  const canvas = paint(currentBoard.value?.background, 0);
-  if (!node.parent || node.parent === node.id) return readableInk(undefined, canvas);
-  const x = node.position.x, top = node.position.y - node.height / 2, bottom = node.position.y + node.height / 2;
-  const points = side < 0 ? [top - 4, top - 20] : side > 0 ? [bottom + 4, bottom + 24] : [top - 12, bottom + 14];
-  let first = null, second = null;
-  for (let index = 0; index < 2; index++) {
-    let back = canvas, host = boardNode(node.parent);
+// A doboz fölött vagy alatt álló szöveg (név, fájlnév, megjegyzés, link felirata) egy sorának színe. A sor nem a dobozon
+// áll, hanem azon, ami mögötte van: a legbelső konténeren, amelybe a sor közepe (`y`, lapkoordináta; vízszintesen a doboz
+// közepe) beleesik – konténerből kilógó doboznál a következő konténeren, végül a vásznon. Soronként hívandó: alul / felül
+// kilógó doboznál így minden sor a saját hátteréhez olvasható. Konténer nélküli doboznál nincs keresés (a vászon tintája);
+// a hívó csak akkor hívja, ha van kirajzolandó szöveg (Theme.swift Worksheet.painted, `inkHosts`).
+let inkMemo = new Map();
+function inkOn(back) {
+  const light = paint(1, 1, "light"), dark = paint(1, 1, "dark"), key = back + light + dark;
+  let ink = inkMemo.get(key);
+  if (ink === undefined) {
+    if (inkMemo.size > 64) inkMemo = new Map();
+    ink = (contrastRatio(dark, back) ?? 0) > (contrastRatio(light, back) ?? 0) ? dark : light;
+    inkMemo.set(key, ink);
+  }
+  return ink;
+}
+function outsideInk(node, y) {
+  let back = null;
+  if (node.parent && node.parent !== node.id) {
+    const x = node.position.x;
+    let host = boardNode(node.parent);
     for (let depth = 0; host && depth < 32; depth++) {
-      if (Math.abs(x - host.position.x) <= host.width / 2 && Math.abs(points[index] - host.position.y) <= host.height / 2) { back = visibleSurface(host); break; }
+      if (Math.abs(x - host.position.x) <= host.width / 2 && Math.abs(y - host.position.y) <= host.height / 2) { back = visibleSurface(host); break; }
       host = host.parent && host.parent !== host.id ? boardNode(host.parent) : null;
     }
-    if (index === 0) first = back; else second = back;
   }
-  if (first === second) return readableInk(undefined, first);
-  const worst = color => Math.min(contrastRatio(color, first) ?? 0, contrastRatio(color, second) ?? 0);
-  const light = paint(1, 1, "light"), dark = paint(1, 1, "dark");
-  return worst(dark) > worst(light) ? dark : light;
+  return inkOn(back ?? paint(currentBoard.value?.background, 0));
 }
 // Buboréksúgó (tooltip.js) színei minden objektumon: a háttér a doboz látott színe, a szöveg ahhoz olvasható.
 function tooltipColors(node) {
@@ -7579,7 +7583,7 @@ createApp({
       const [x, anchor] = [0, "middle"];
       const count = layout.lines.length;
       return h("text", {key: "box-name", class: "node-name", "text-anchor": anchor, "font-family": "system-ui, sans-serif",
-        "font-size": nameStyle.size, "font-weight": 600, fill: outsideInk(node, -1), "xml:space": "preserve"}, layout.lines.map((line, index) => {
+        "font-size": nameStyle.size, "font-weight": 600, "xml:space": "preserve"}, layout.lines.map((line, index) => {
         const y = -drawn.height / 2 - nameStyle.gap - (count - 1 - index) * nameStyle.line - 4 - layout.lift;
         // Halvány részek: elöl a jel (nameNote), a végén a [] / {} jel (Rendering.swift nameSVG).
         const faint = text => h("tspan", {class: "node-name-marker", opacity: .5, "font-weight": 400}, text);
@@ -7589,7 +7593,8 @@ createApp({
         const marked = index === count - 1 && layout.marker && rest.endsWith(layout.marker) && rest.length >= layout.marker.length;
         parts.push(marked ? rest.slice(0, -layout.marker.length) : rest);
         if (marked) parts.push(faint(layout.marker));
-        return h("tspan", {x, y}, parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts);
+        // Soronkénti szín: ami a sor közepe mögött van (konténer vagy vászon).
+        return h("tspan", {x, y, fill: outsideInk(node, node.position.y + y - nameStyle.size * .35)}, parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts);
       }));
     }
     // A név szerkesztése helyben: a felirat helyén szerkeszthető, tördelődő mező (egy réteg: az SVG-felirat ilyenkor nem
@@ -7612,7 +7617,7 @@ createApp({
       return htmlFrame({key: "box-name-edit", class: "box-name-frame", x: -drawn.width / 2, y: -drawn.height / 2 - area - lift, width: drawn.width, height: area}, [
         h("div", {class: "box-name-edit-wrap align-center"}, [
           h("span", {class: "node-name-edit box-name-edit", contenteditable: "plaintext-only", role: "textbox", "aria-label": "Név", spellcheck: false,
-            style: {color: outsideInk(node, -1)},
+            style: {color: outsideInk(node, node.position.y - drawn.height / 2 - nameStyle.gap - 4 - nameStyle.size * .35)},
             onPointerdown: stop, onMousedown: stop, onClick: stop, onDblclick: stop, onContextmenu: stop,
             onKeydown: event => {
               event.stopPropagation();
@@ -8566,7 +8571,7 @@ createApp({
         height: fileNameSpace + node.height + (below ? belowSpace : 0)}, [
         // A doboz fölötti fájlnév és az alatta álló link-felirat és megjegyzés a vászon előtt áll: a vászon színéhez
         // olvasható, automatikus szín (canvasInk); a tartalom (node-file) a dobozé.
-        h("div", {class: "node-file-stack", style: {color: outsideInk(node, 0)}}, [
+        h("div", {class: "node-file-stack", style: {color: outsideInk(node, node.position.y - node.height / 2 - fileNameSpace / 2)}}, [
           h("div", {class: "node-above", style: {height: fileNameSpace + "px"}},
             nameEdit.value === node.id ? [h("header", {class: "node-file-name"}, [renderFileNameEdit(node)])]
               : [h("header", {class: "node-file-name"}, [renderFileDownload(node)])]),
@@ -8575,7 +8580,7 @@ createApp({
             color: paperKind(node) ? paperInk(node) : paint(node.textColor, 1), "--tn-paper": paperKind(node) ? paperColor(node, paperKind(node)) : surfaceColor(node),
             "--paper-rule": graphics.value.paper?.rule}},
             [h("div", {class: "node-body"}, Array.isArray(content) ? content : [content])]),
-          below ? h("div", {class: "node-below"}, [marker, comment]) : null,
+          below ? h("div", {class: "node-below", style: {color: outsideInk(node, node.position.y + node.height / 2 + 15)}}, [marker, comment]) : null,
         ]),
       ]), fittedTable(node) ? renderTableFit(node) : null];
     }
@@ -9440,19 +9445,20 @@ createApp({
       if (node.type !== "box" || !node.comment?.trim()) return null;
       const top = node.height / 2 + 6;
       return h("text", {key: "box-comment", class: "node-comment node-comment-text", "text-anchor": "middle", "font-family": "system-ui, sans-serif",
-        "font-size": 13, fill: outsideInk(node, 1), "xml:space": "preserve", "pointer-events": "none"},
-        visibleComment(node).map((row, index) => h("tspan", {x: 0, y: top + index * commentStep + commentStep / 2 + 13 * .35},
+        "font-size": 13, "xml:space": "preserve", "pointer-events": "none"},
+        visibleComment(node).map((row, index) => h("tspan", {x: 0, y: top + index * commentStep + commentStep / 2 + 13 * .35,
+          fill: outsideInk(node, node.position.y + top + index * commentStep + commentStep / 2)},
           fitCaption(row, 13, Math.max(10, node.width)))));
     }
     function renderPreviewComment(node, editing) {
       if (node.type === "box") {
         if (!editing) return null;
         return htmlFrame({key: "comment", x: -node.width/2, y: node.height/2, width: node.width, height: 4000,
-          "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: outsideInk(node, 1)}}, [renderComment(node, true)])]);
+          "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: outsideInk(node, node.position.y + node.height / 2 + 15)}}, [renderComment(node, true)])]);
       }
       if (!previewComment(node, editing)) return null;
       return htmlFrame({key: "comment", x: -node.width/2, y: node.height/2, width: node.width, height: 4000,
-        "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: outsideInk(node, 1)}}, [renderComment(node, editing)])]);
+        "pointer-events": "none"}, [h("div", {class: "node-below", style: {color: outsideInk(node, node.position.y + node.height / 2 + 15)}}, [renderComment(node, editing)])]);
     }
     // Felirat / szöveg mezője a vásznon (editOverlay) a doboz szövegének helyén; csomóponton a kör jobb oldalán.
     function nodeOverlay(node, layout = nodeLayout(node)) {

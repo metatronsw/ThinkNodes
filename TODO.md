@@ -37,6 +37,15 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 
 # GYORS ESZKÖZÖK
 
+# Fordítási idő: modulok szétszedése (2026-12-10)
+Release-ben a Swift egy modult egyetlen menetben (WMO) fordít, gyakorlatilag egy magon, és egy sor változása az egész modult és a ráépülőket is újrafordítja; a 32 magos szerveren a magok nagy része eközben áll.
+- Az MCP szerver külön modulba (pl. `ThinkMCP`): `Mcp.swift`, `McpAccess.swift`, `McpGuide.swift`, `McpOutline.swift`, `McpStyle.swift`, `McpTable.swift`, `McpWeb.swift` (kb. 4400 sor) – így az MCP és a szerverréteg külön, egymással párhuzamosan fordul, és az egyik változása nem fordítja újra a másikat. Előtte felmérni, mit használ a `Server.swift`-ből (útvonalak, hozzáférés, közös szerkesztés), és ezeket `package` láthatóságú felületen elérhetővé tenni.
+* A `ThinkNodes` modul további szétszedése: a `Server.swift` (5600 sor) útvonalcsoportok szerint, a közös szerkesztés (`Collaboration.swift`) külön modulba; a határokat előbb megbeszélni.
+* A `ThinkCore` `Model.swift` (4900 sor) bontása vagy egy részének külön modulba tétele (minden `ThinkCore`-változás a `ThinkNodes`-ot is újrafordítja).
+- Lassan típusellenőrzött kifejezések átírása (kiírt típus, részkifejezések külön `let`-be; viselkedés nem változik). Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3): ez a hét kifejezés kb. 34 mp a ThinkRender + ThinkTable kb. 42 mp-es típusellenőrzéséből:
+  `Rendering.swift` `boxSketch` (`let polygon = chamferedBox(…) ?? (… ? … : ….map { … })`, 9,6 mp), `darkBackground` (`0.2126 * Double(…) + … < 128`, 8,6 mp), `insetPolygon` (`let flip: Double = … ? 1 : -1`, 5,1 mp), `paperSurface` (`shade` hex-számítás, 2,1 mp); `StaticBoxes.swift` `ticks` (a `map` zárójában a vegyes ternary, 5,0 mp); `TableHTML.swift` `size` (`reduce` + `max`/`min`/`??`, 2,5 mp); `Mcp.swift` `render` (`address` sztring-összefűzés, 0,9 mp).
+  Release-fordítási idő modulonként ugyanott: ThinkRender 100 mp, ThinkCore 106 mp, ThinkNodes 172 mp (egymás után futnak, kb. 6,5 perc). A ThinkNodes-ban a típusellenőrzés csak 16 mp, a többi optimalizálás és kódgenerálás: ott a modulok szétszedése segít, nem a kifejezések.
+
 # MCP szerver (`mcp` ág, `server/docs/mcp-plan.md`)
 + A bővített eszközkészlet próbája Codex-szel / Claude Code-dal: doboz stílusa (betűméret, animáció, hely), vonalak jelentése (szaggatott, vastag), az öt elrendezés szemmel (főleg a játékos és a sugaras), kép feltöltése a feltöltési címmel, Log- és Chat-írás.
 + A `view_sheet` képe valódi klienssel: megkapja-e és használja-e az AI az ellenőrzéshez; éles szerveren van-e `rsvg-convert`.
@@ -48,7 +57,6 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 + Az új dobozalakok (letört sarkú, levágott jobb alsó sarkú, trapéz, kapszula) és a hullámos vonal szemmel a szerkesztőben: arányok (letörés mérete, hullám sűrűsége és magassága), szövegterület, kijelölés, vázlatos és terminál téma, vastag hullámos vonal.
 + Az új MCP-eszközök próbája valódi klienssel: táblázat és grafikon (`write_table`, `add_chart`), fájl / weboldal átnevezése és lomtára (`manage_file`), `move_folder`; az „AI” jelzés szemmel a Chatben, a Logban és az oldaltérképen; a `render_web` olyan projektben, ahol a szerveres raszterezés engedélyezett (a `view_sheet` képén látszik-e a weboldal; éles szerveren van-e `dwebp`).
 + Fájlok és weboldalak próbája valódi klienssel (`server/docs/mcp.md`): képek ZIP-ben, megosztott fájl másik lapon, weboldal írása és doboza (élő, passzív), nyíl a weboldal gombjára, publikussá tétel; a `guide` szövegének átnézése.
-- Meglévő konténerbe (`inside` egy már a lapon lévő dobozra) új doboz hozzáadása az `add_to_sheet` eszközzel.
 - Az `arrange_sheet` a zárolt dobozokat is elmozdítja, és a szabad végű vonalak a helyükön maradnak: döntés után igazítani.
 - Tömörebb fa (a részfák összetolása), rétegzett elrendezés körkörös folyamatokhoz.
 
@@ -61,6 +69,8 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 ### MCP: félretett fejlesztések és javítások (2026-12-10)
 + Éles próba: a `FlexPont/Adatmodell` lap ismétlődő kódjainak példánnyá tétele (`read_sheet` `duplicates`, majd `edit_sheet` `update` `instance_of`, előbb `dry_run`).
 + Szemmel megnézni: a név és a megjegyzés színe sötét / világos konténerben, konténerből kilógó doboznál (szerkesztő és szerveres kép).
+- Oldalt kilógó doboz neve / megjegyzése: a sor egy színt kap (a doboz közepe dönt), a kilógó fele rosszul olvasható lehet; megoldás csak szövegkörvonallal volna (rajzolási költség).
++ Húzásindulási mérés (`chrome-dragdelay.mjs`) a soronkénti névszín után.
 - Új doboz meglévő konténerbe (`add_to_sheet` `inside`): az elhelyezés egyszerű (a meglévő tartalom alá); élő szerveren nincs kipróbálva.
 - Példány-doboz sorszámára rárajzolódik a felülről érkező vonal nyílhegye (`BUGS.md`).
 * Grafikon sortartománya (`add_chart`; a szerkesztőt és a rajzolót is érinti).

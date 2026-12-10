@@ -455,7 +455,11 @@ private func nameSVG(_ node: Idea) -> String {
         if index == 0, let note = layout.note, rest == note || rest.hasPrefix(note + " ") { head = faint(note); rest = String(rest.dropFirst(note.count)) }
         if index == count - 1, let marker = layout.marker, rest.hasSuffix(marker) { tail = faint(marker); rest = String(rest.dropLast(marker.count)) }
         let content = head + escaped(rest) + tail
-        return "<tspan x=\"\(number(x))\" y=\"\(number(baseline))\">\(content)</tspan>"
+        // Konténerben soronkénti szín: ami a sor közepe mögött van (editor.js renderBoxName).
+        // Csak akkor kap saját színt, ha az eltér a szöveg egészének (vászonhoz olvasható) színétől.
+        let ink = node.inkHosts == nil ? nil : node.outsideInk(baseline - nameFontSize * 0.35)
+        let own = ink == nil || ink == node.canvasInk ? "" : " fill=\"\(escaped(ink!))\""
+        return "<tspan x=\"\(number(x))\" y=\"\(number(baseline))\"\(own)>\(content)</tspan>"
     }.joined()
     return "<text class=\"node-name\" text-anchor=\"\(anchor)\" font-family=\"system-ui, sans-serif\" font-size=\"\(number(nameFontSize))\" font-weight=\"600\" fill=\"\(escaped(node.canvasInk ?? node.textColor))\" xml:space=\"preserve\">\(spans)</text>"
 }
@@ -1393,8 +1397,8 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     local.position = Point(x: 0, y: 0)
     // Sima doboz megjegyzése (`comment`): a vászon előtt áll, ezért a vászonhoz olvasható színnel (editor.js renderBoxComment).
     let hasBoxNote = node.type == "box" && !node.commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    if hasBoxNote { local.textColor = node.canvasInkBelow ?? node.canvasInk ?? node.textColor }
-    let noteBelow = !(hasNoteBelow || hasBoxNote) ? "" : staticBelow(local, top: y, includeLink: false)
+    if hasBoxNote { local.textColor = node.canvasInk ?? node.textColor }
+    let noteBelow = !(hasNoteBelow || hasBoxNote) ? "" : staticBelow(local, top: y, includeLink: false, lineInk: hasBoxNote && node.inkHosts != nil)
     let previewImage = preview.map { url in
         if node.fillsWithPreview {
             // Teljes kitöltés a doboz alakjára vágva; .web-nél az arányt a doboz határozza meg.

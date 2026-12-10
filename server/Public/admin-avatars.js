@@ -12,11 +12,22 @@ document.addEventListener("change", event => {
   if (button) button.disabled = !box.checked;
 });
 
+// AI-tokenek: a „Mind kijelölése” négyzet az összes felhasználó összes tokenjét jelöli (vagy veszi le).
+document.addEventListener("change", event => {
+  const all = event.target.closest?.("input[data-check-all]");
+  if (!all) return;
+  for (const box of document.querySelectorAll(`input[type=checkbox][name="${all.dataset.checkAll}"]`)) box.checked = all.checked;
+});
+
 // Kitöltés alatt álló űrlap (CODEX működési hiba): ha a felhasználó gépelt vagy választott valamit, de még nem küldte el,
 // egy másik admin változtatása miatti élő frissítés nem cserélheti le a panelt (elveszne a módosítás); a frissítés a
 // beküldés (az oldal újratöltése) után, vagy a következő változásnál jön.
 const editedForms = new WeakSet();
-const markEdited = event => { const form = event.target.closest?.(".admin-shell form"); if (form) editedForms.add(form); };
+// A `form` attribútummal kötött mező (AI-tokenek jelölőnégyzete) az űrlapján kívül áll: a mező űrlapja számít.
+const markEdited = event => {
+  const form = event.target.closest?.(".admin-shell form") ?? (event.target.form?.closest(".admin-shell") ? event.target.form : null);
+  if (form) editedForms.add(form);
+};
 document.addEventListener("input", markEdited);
 document.addEventListener("change", markEdited);
 document.addEventListener("submit", event => editedForms.delete(event.target), true);

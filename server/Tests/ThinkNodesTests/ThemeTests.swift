@@ -417,16 +417,17 @@ import VaporTesting
         box("free", x: 900, y: 0)], edges: []).painted(mode: "light")
     func node(_ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
     let canvas = try #require(node("free").canvasInk)
-    // A konténer saját neve a vászon fölött áll.
-    #expect(node("host").canvasInk == canvas)
-    // Belül: mindkét szöveg a sötét konténeren, a vászonétól eltérő (világos) tintával.
-    let inside = try #require(node("in").canvasInk)
-    #expect(inside != canvas && node("in").canvasInkBelow == inside)
+    // Konténer nélküli doboznál és a konténer saját nevénél nincs sávkeresés: a vászon tintája.
+    #expect(node("free").inkHosts == nil && node("host").inkHosts == nil && node("host").outsideInk(-220) == canvas)
+    // Belül: a név és a megjegyzés sorai a sötét konténeren, a vászonétól eltérő (világos) tintával.
+    let inside = try #require(node("in").outsideInk(-45))
+    #expect(inside != canvas && node("in").outsideInk(45) == inside && node("in").outsideInk(60) == inside)
     #expect((contrastRatio(inside, "#0b1420") ?? 0) > (contrastRatio(canvas, "#0b1420") ?? 0))
-    // Felül kilógó doboz: a neve a vásznon (sötét tinta), a megjegyzése a konténeren (világos tinta); alul fordítva.
-    #expect(node("top").canvasInk == canvas && node("top").canvasInkBelow == inside)
-    #expect(node("low").canvasInk == inside && node("low").canvasInkBelow == canvas)
+    // Felül kilógó doboz (a teteje a konténer fölött 20 képponttal): a neve a vásznon, a megjegyzése a konténeren.
+    #expect(node("top").outsideInk(-45) == canvas && node("top").outsideInk(45) == inside)
+    // Alul kilógó doboz: a megjegyzés sorai egyenként – ami a szélen belül van, világos; ami kívül, sötét.
+    #expect(node("low").outsideInk(-45) == inside && node("low").outsideInk(5) == inside && node("low").outsideInk(15) == canvas)
     // A rajzban a név a kiszámolt színnel áll.
     let svg = renderWorksheetCanvas(Worksheet(appearance: Appearance(), title: "Lap", nodes: [host, box("in", x: 0, y: 0, parent: "host")], edges: []).painted(mode: "light"), siteHost: nil)
-    #expect(svg.contains("class=\"node-name\"") && svg.contains("fill=\"\(inside)\""))
+    #expect(svg.contains("class=\"node-name\"") && svg.contains("fill=\"\(inside)\">Név</tspan>"))
 }

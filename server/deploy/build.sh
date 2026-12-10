@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: server/deploy/build.sh [--debug] [--pinned] [--help]
+Usage: server/deploy/build.sh [--debug] [--update-packages] [--pinned] [--help]
 
 Builds the ThinkNodes server on macOS or Fedora Linux from the local files as they are
 (updating from GitHub is deploy/update.sh). The binary stays in the build folder:
@@ -14,22 +14,30 @@ it from there; deploy/daemon.sh moves it to server/thinknodes for the systemd se
 Package versions:
   macOS (development machine): the pinned versions of the Package.resolved in git are kept
     (packages a newer Swift needs on top of them are resolved and written to the local file).
-  Linux (server): always the newest compatible versions (swift package update), with the
-    newest usable Swift (deploy/swift.env SWIFT_LINUX=latest, installed by install.sh). After a
-    successful build the versions and the Swift are saved (.build/last-good.resolved,
-    .build/last-good.swift). If the build fails, it is retried with the last good versions,
-    then with the last good Swift too, and finally with the Package.resolved of git; only
-    if all of these fail does the script stop. The local Package.resolved is not committed
-    (deploy/update.sh discards it).
+  Linux (server): after every successful build the package versions and the Swift are saved
+    (.build/last-good.resolved, .build/last-good.swift).
+    By default (everyday update, deploy/update.sh) the last good versions and the last good
+    Swift are used: the packages (Vapor, swift-nio, BoringSSL …) are already compiled, so only
+    what changed in ThinkNodes is compiled again. If that build fails, it is retried with the
+    newest compatible versions and the newest usable Swift.
+    --update-packages (deploy/daemon.sh): the newest compatible versions (swift package update)
+    with the newest usable Swift (deploy/swift.env SWIFT_LINUX=latest, installed by install.sh);
+    a new version means compiling its package and everything that depends on it again. If the
+    build fails, it is retried with the last good versions, then with the last good Swift too.
+    The last fallback in both cases is the Package.resolved of git; only if every combination
+    fails does the script stop. Without saved versions (first build) it works as
+    --update-packages. The local Package.resolved is not committed (deploy/update.sh discards it).
 
 On Linux, run as root: stale SwiftPM lock files in /tmp are removed, and if the checkout
 belongs to another user (on the server: thinknodes), the build runs as that user
 (runuser), so no root-owned file gets into .build.
 
 Options:
-  --debug     Build the debug configuration instead of release.
-  --pinned    Linux: use the Package.resolved of git as on macOS (no update, no fallback).
-  --help      Show this help.
+  --debug            Build the debug configuration instead of release.
+  --update-packages  Linux: the newest compatible package versions and the newest usable Swift
+                     (see above; deploy/daemon.sh, deploy/update.sh --update-packages).
+  --pinned           Linux: use the Package.resolved of git as on macOS (no update, no fallback).
+  --help             Show this help.
 
 Environment:
   THINKNODES_BUILD_SYSTEM  Linux: SwiftPM build system (default: native; Swift Build cannot read the
@@ -47,9 +55,11 @@ original_args=("$@")
 
 configuration=release
 pinned=false
+update_packages=false
 while (($#)); do
     case "$1" in
         --debug) configuration=debug ;;
+        --update-packages) update_packages=true ;;
         --pinned) pinned=true ;;
         -h|--help) usage; exit 0 ;;
         *) printf 'Unknown option: %s (see --help)\n' "$1" >&2; exit 1 ;;
@@ -101,6 +111,20 @@ fi
 if [[ -z "$swift_bin" ]] || ! "$swift_bin" --version 2>/dev/null | grep -Eq 'Swift version ([6-9]|[1-9][0-9])\.'; then
     printf 'Swift %s not found. Run server/deploy/install.sh, or set THINKNODES_SWIFT.\n' "$swift_version" >&2
     exit 1
+fi
+
+# Linux, napi frissítés (--update-packages nélkül): ha nincs még elmentett csomagverzió (első fordítás), úgy fut, mint
+# --update-packages-szel. Egyébként az a Swift, amellyel legutóbb sikerült, ha még megvan: egy közben telepített újabb
+# Swift miatt a .build ne forduljon újra (azt a daemon.sh veszi fel, --update-packages-szel).
+newest_swift="$swift_bin"
+last_good_swift="$(cat .build/last-good.swift 2>/dev/null || true)"
+if [[ "$pinned" == false && "$update_packages" == false ]]; then
+    if [[ ! -f .build/last-good.resolved ]]; then
+        printf 'No saved package versions yet: resolving the newest ones\n'
+        update_packages=true
+    elif [[ -z "${THINKNODES_SWIFT:-}" && -n "$last_good_swift" && -x "$last_good_swift" ]]; then
+        swift_bin="$last_good_swift"
+    fi
 fi
 
 # A .build ehhez a fordítóhoz igazítása: másik (vagy ismeretlen) fordítóval épült modulok és gyorsítótárak nem
@@ -195,10 +219,23 @@ if [[ "$pinned" == true ]]; then
     compile pinned
 else
     # Linux: the Package.resolved of git (made on the development machine) is kept aside as the last fallback.
+    # (--update-packages: newest, then last good versions, then last good Swift too; otherwise: last good, then newest.)
     [[ -f Package.resolved ]] && cp Package.resolved .build/Package.resolved.git
-    newest_swift="$swift_bin"
-    last_good_swift="$(cat .build/last-good.swift 2>/dev/null || true)"
-    if compile update; then
+    if [[ "$update_packages" == false ]]; then
+        # Napi frissítés: a legutóbb sikeres verziók; a csomagok le vannak fordítva, csak a ThinkNodes változása fordul.
+        if compile .build/last-good.resolved; then
+            :
+        elif printf '\nBuild with the last good package versions failed: retrying with the newest ones\n' >&2 &&
+             use_swift "$newest_swift" && compile update; then
+            printf 'warning: built with the newest package versions; the last good ones fail (see above)\n' >&2
+        elif [[ -f .build/Package.resolved.git ]] && printf '\nRetrying with the Package.resolved of git\n' >&2 &&
+             compile .build/Package.resolved.git; then
+            printf 'warning: built with the package versions of git; the others fail (see above)\n' >&2
+        else
+            printf '\nThe build failed with every combination tried (see above).\n' >&2
+            exit 1
+        fi
+    elif compile update; then
         :
     elif [[ -f .build/last-good.resolved ]] && printf '\nBuild with the newest packages failed: retrying with the last good versions\n' >&2 &&
          compile .build/last-good.resolved; then

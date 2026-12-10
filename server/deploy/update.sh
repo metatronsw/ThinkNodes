@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: server/deploy/update.sh [--no-pull] [--no-build] [--start] [--help]
+Usage: server/deploy/update.sh [--no-pull] [--no-build] [--update-packages] [--start] [--help]
 
 Updates this checkout and the running server:
   1. git pull of the current branch from GitHub (fast-forward only). If that fails, or tracked
@@ -12,8 +12,11 @@ Updates this checkout and the running server:
      branch: local changes and untracked files are discarded, ignored data (projects/, .build/)
      is kept. server/Package.resolved is generated: a local change to it is discarded.
      If update.sh itself changed with the pull, it continues with the new version.
-  2. release build (deploy/build.sh). If it fails, it stops here: the running service and its
-     binary are left as they are.
+  2. release build (deploy/build.sh). On Linux with the package versions and the Swift of the
+     last successful build, so the packages (Vapor, swift-nio …) are not compiled again, only
+     what changed in ThinkNodes; --update-packages: the newest compatible versions and the newest
+     usable Swift (as deploy/daemon.sh does). If it fails, it stops here: the running service
+     and its binary are left as they are.
   3. if the systemd service 'thinknodes' runs from this checkout (Fedora, set up by daemon.sh):
      a trial start of the new binary first (deploy/trial.sh: an empty temporary data folder, test
      mode, another local port); if it does not start or answer, nothing is replaced. Then, if it
@@ -32,6 +35,9 @@ replaced as root.
 Options:
   --no-pull   Skip the git pull (build and replace what is in the checkout).
   --no-build  Only the git pull (no build, no restart; used by run.sh --update).
+  --update-packages  Build with the newest compatible package versions and the newest usable
+              Swift (deploy/build.sh --update-packages; used by daemon.sh). Takes longer: every
+              package with a new version is compiled again with everything that depends on it.
   --start     Start the service even if it was not running (used by daemon.sh).
   --help      Show this help.
 EOF
@@ -40,11 +46,13 @@ EOF
 script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 pull=true build=true start=false pull_step=false
+build_args=()
 original_args=("$@")
 while (($#)); do
     case "$1" in
         --no-pull) pull=false ;;
         --no-build) build=false ;;
+        --update-packages) build_args+=(--update-packages) ;;
         --start) start=true ;;
         --pull-step) pull_step=true ;;   # belső: csak a git pull, a checkout tulajdonosaként (lent)
         -h|--help) usage; exit 0 ;;
@@ -115,7 +123,7 @@ fi
 printf '== Build ==\n'
 # A build.sh rootként maga adja át a futást a checkout tulajdonosának. Ha nem sikerül, itt megáll (set -e): a futó
 # szolgáltatás és a bináris érintetlen marad.
-deploy/build.sh
+deploy/build.sh ${build_args[@]+"${build_args[@]}"}
 built="$PWD/.build/release/thinknodes"
 binary="$PWD/thinknodes"
 [[ -x "$built" ]] || { printf 'Build finished, but %s is missing.\n' "$built" >&2; exit 1; }

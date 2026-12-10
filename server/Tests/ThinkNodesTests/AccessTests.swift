@@ -322,7 +322,7 @@ private func queryValue(_ name: String, in url: String) -> String? {
         _ = try store.open(try WorksheetPath(["main"]), user: User(name: "admin", role: .admin, passwordHash: ""))
         let admin = try await login(browser, name: "admin", password: "titkos-jelszo", path: "main")
         let adminPage = try await get(browser, "/admin", headers: ["Cookie": admin.cookie])
-        #expect(adminPage.body.string.contains("Hozzáférési kérelmek (1)"))
+        #expect(adminPage.body.string.contains("Hozzáférési kérelmek <span class=\"section-badge\" title=\"1 elintézendő\">1<"))
         #expect(adminPage.body.string.contains("anna.kis@ceg.hu"))
         // Adminisztrátori jelzés: jelvény a fejléc Admin gombján (minden oldalon) és teendőlista az adminoldalon.
         #expect(try store.adminMessages() == [AdminMessage(kind: .accessRequests, count: 1, text: "1 hozzáférési kérelem vár elbírálásra", link: "/admin#access-requests")])

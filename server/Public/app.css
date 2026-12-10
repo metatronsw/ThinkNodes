@@ -2667,3 +2667,15 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 /* Az oldaltérképen a projekt állapota azoknak, akik nem szerkeszthetik (a Projekt beállítások gomb helyett). */
 .project-state { display: inline-flex; align-items: center; gap: 0.35em; font-size: 0.85em; }
 .project-state .ui-icon { width: 1.1em; height: 1.1em; }
+
+/* Admin: szekciójelvény (elintézendő tételek száma a szekció címében) és a felhasználók AI-tokenjei. */
+.section-badge { display: inline-block; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: #d93025; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; vertical-align: middle; }
+.user-tokens { grid-column: 2 / -1; padding: 2px 0 8px; border-bottom: 1px solid var(--line); font-size: .86rem; }
+.user-table > .account-row.user-row:has(+ .user-tokens) { border-bottom: 0; }
+.user-tokens-title { font-weight: 600; }
+.user-tokens ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.user-tokens li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.user-tokens .token-label { font-weight: 600; overflow-wrap: anywhere; }
+.user-tokens .token-project { overflow-wrap: anywhere; }
+.token-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0; }
+.token-delete p { flex-basis: 100%; margin: 0; }

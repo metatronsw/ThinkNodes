@@ -55,6 +55,21 @@ final class McpAccess: @unchecked Sendable {
         lock.withLock { stored.tokens.filter { $0.user == user }.sorted { $0.created < $1.created } }
     }
 
+    /// Minden token felhasználónként, a létrehozás sorrendjében (Admin → Felhasználók).
+    var all: [String: [Token]] {
+        lock.withLock { Dictionary(grouping: stored.tokens.sorted { $0.created < $1.created }, by: \.user) }
+    }
+
+    /// Adminisztrátori visszavonás: a megadott azonosítójú tokenek, bármelyik felhasználóé. Visszaadja, hány törlődött.
+    @discardableResult func revoke(ids: Set<String>) throws -> Int {
+        try lock.withLock {
+            let before = stored.tokens.count
+            stored.tokens.removeAll { ids.contains($0.id) }
+            if stored.tokens.count != before { try save() }
+            return before - stored.tokens.count
+        }
+    }
+
     /// Hány tokenje van felhasználónként (Admin-áttekintés).
     var counts: [String: Int] {
         lock.withLock { stored.tokens.reduce(into: [:]) { $0[$1.user, default: 0] += 1 } }

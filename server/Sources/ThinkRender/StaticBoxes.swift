@@ -585,7 +585,8 @@ package func githubMarkdownSVG(_ source: String, left: Double, top: Double, widt
 
 /// A doboz alatt: a link felirata és a megjegyzés (app.css .node-below, .node-link-caption, .node-comment).
 /// `top`: a doboz alja; a link felirat ikonja és szövege középre zárva.
-package func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String {
+/// `lineInk`: a megjegyzés sorai egyenként kapnak színt aszerint, ami mögöttük van (`Idea.outsideInk`; konténerbe tett doboz).
+package func staticBelow(_ node: Idea, top: Double, includeLink: Bool, lineInk: Bool = false) -> String {
     let comment = node.commentText.trimmingCharacters(in: .whitespacesAndNewlines)
     let link = includeLink ? node.link : nil
     guard link != nil || !comment.isEmpty else { return "" }
@@ -602,7 +603,14 @@ package func staticBelow(_ node: Idea, top: Double, includeLink: Bool) -> String
     if !comment.isEmpty {
         let layout = plainCommentLayout(visibleComment(node), width: width)
         // A megjegyzés mindig középre zárt.
-        output += plainLinesSVG(layout.lines, left: left, top: y, width: width, align: .center, color: node.textColor)
+        if lineInk {
+            for line in layout.lines {
+                let color = node.outsideInk(y + line.top + line.height / 2 - node.position.y) ?? node.textColor
+                output += plainLinesSVG([line], left: left, top: y, width: width, align: .center, color: color)
+            }
+        } else {
+            output += plainLinesSVG(layout.lines, left: left, top: y, width: width, align: .center, color: node.textColor)
+        }
     }
     return "<g class=\"node-below\">\(output)</g>"
 }
