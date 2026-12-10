@@ -1,3 +1,3 @@
 // A ThinkNodes verziószáma (a lapok láblécében). Ne kézzel írd: a `server/deploy/version.sh` állítja a `server/VERSION`
 // fájlból, push előtt. Fordításkor kerül a binárisba.
-package let thinkNodesVersion = "1.53"
+package let thinkNodesVersion = "1.54"
