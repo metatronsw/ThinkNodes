@@ -90,7 +90,7 @@ struct McpWebBox {
 
     func node(_ reference: String, in sheet: Worksheet) -> Idea {
         let name = (reference.split(separator: "/").last.map(String.init) ?? reference).replacingOccurrences(of: ".web", with: "")
-        var node = Idea(id: UUID().uuidString.lowercased(), type: "preview", text: comment ?? name, position: McpWebBox.slot(sheet, width: width, height: height),
+        var node = Idea(id: Outline.randomID(), type: "preview", text: comment ?? name, position: McpWebBox.slot(sheet, width: width, height: height),
                         width: width, height: height, fill: "@2", textColor: "@1")
         node.link = NodeLink(kind: .web, target: reference)
         node.webView = mode == "passive" ? "plain" : "live"

@@ -243,7 +243,8 @@ export function edgePaint(edge) {
   const dash = appearance === "dashed" ? `${width * 3.5} ${width * 2.5}`
     : appearance === "dotted" ? `0 ${width * 8}` : undefined;
   return {color, width, lineWidth, dash,
-    labelSize: appearance === "thick" ? 18 + 2 * lineWidth : 12 + lineWidth,
+    // A felirat a vonal saját vastagságával nő (a pontozott kétszerese nélkül), korláttal (Rendering.swift; egyezniük kell).
+    labelSize: appearance === "thick" ? Math.min(40, 18 + 2 * width) : Math.min(22, 12 + width),
     labelWeight: appearance === "thick" ? 700 : 400,
     linecap: appearance === "dotted" || appearance === "thick" ? "round" : "butt",
     startArrow: edge.startArrow ?? false, endArrow: edge.endArrow ?? true};

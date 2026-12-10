@@ -1,4 +1,5 @@
 import Foundation
+import ThinkCore
 import ThinkRender
 
 // A lap gyors ellenőrzése kép nélkül (`check_sheet`, és az író eszközök `issues` mezője; docs/mcp-kozponti-vegpont-plan.md
@@ -70,9 +71,12 @@ enum SheetCheck {
             if !outer.contains(inner) { issues.append(["problem": "outside_container", "box": node.id, "container": parent]) }
         }
         // Kilógó szöveg: sima doboz, a becsült szövegmagasság a dobozénál nagyobb.
-        for node in boxes where node.isBox && !node.text.isEmpty && wanted([node.id]) {
-            let needed = textHeight(node.text, width: node.width, font: node.fontSize, bold: node.bold == true, shaped: ![.rounded, .rectangle, .chamfered, .cutCorner, .capsule].contains(node.shape))
-            if needed > node.height + 6 { issues.append(["problem": "text_overflow", "box": node.id, "height": node.height, "needed_height": needed]) }
+        // A rajzoló tördelése dönt (alakzat, nagybetűsítés, a téma betűje); a javasolt méret, amelyben már kifér.
+        let theme = sheet.appearance?.theme
+        for node in boxes where wanted([node.id]) {
+            guard let size = Outline.fitting(node, theme: theme) else { continue }
+            issues.append(["problem": "text_overflow", "box": node.id, "width": node.width, "height": node.height,
+                           "needed_width": size.w, "needed_height": size.h])
         }
         // Vonalak: a két doboz közti egyenes szakasz (a dobozok szélétől).
         var segments: [(id: String, from: String, to: String, a: Point, b: Point)] = []
@@ -125,35 +129,6 @@ enum SheetCheck {
         return Report(issues: Array(issues.prefix(limit)), crossings: crossings, total: issues.count)
     }
 
-    /// A szöveg becsült magassága adott dobozszélességnél (a doboz belső margójával együtt).
-    static func textHeight(_ text: String, width: Double, font base: Double, bold: Bool, shaped: Bool) -> Double {
-        let inner = max(20, (shaped ? width / 1.35 : width) - 32)
-        var height = 0.0
-        for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-            var line = raw.trimmingCharacters(in: .whitespaces)
-            var scale = 1.0, weight = bold ? 600 : 400
-            if line.hasPrefix("#") {
-                let level = line.prefix { $0 == "#" }.count
-                scale = level == 1 ? 1.5 : level == 2 ? 1.3 : 1.15; weight = 600
-                line = String(line.drop { $0 == "#" || $0 == " " })
-            }
-            line = line.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-            line = line.replacingOccurrences(of: #"[*_`~]"#, with: "", options: .regularExpression)
-            let font = base * scale
-            let space = sansWidth(" ", size: font, weight: weight)
-            var rows = 1, row = 0.0
-            for word in line.split(separator: " ") {
-                let w = sansWidth(String(word), size: font, weight: weight)
-                if row > 0, row + space + w > inner { rows += Int((w / inner).rounded(.down)) + 1; row = w.truncatingRemainder(dividingBy: inner) }
-                else if row == 0, w > inner { rows += Int((w / inner).rounded(.down)); row = w.truncatingRemainder(dividingBy: inner) }
-                else { row += (row > 0 ? space : 0) + w }
-            }
-            height += Double(rows) * font * 1.3
-        }
-        let total = height + 20
-        return (shaped ? total * 1.4 : total).rounded(.up)
-    }
-
     /// A doboz szélének pontja a középpontjából egy másik pont felé (téglalappal közelítve).
     static func border(of node: Idea, towards point: Point) -> Point {
         let dx = point.x - node.position.x, dy = point.y - node.position.y
@@ -176,5 +151,100 @@ enum SheetCheck {
         func cross(_ o: Point, _ a: Point, _ b: Point) -> Double { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }
         let d1 = cross(p3, p4, p1), d2 = cross(p3, p4, p2), d3 = cross(p1, p2, p3), d4 = cross(p1, p2, p4)
         return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+    }
+}
+
+// Figyelmeztetések a hivatkozásokra (`warnings`; a mentést nem akadályozzák): nem létező lapra mutató link, a weboldalban
+// nem található elem, hibás JSON, a weboldal külső erőforrása (a megjelenítéskor tiltott).
+extension McpServer {
+    /// A változott dobozok és vonalak hivatkozásai.
+    func referenceWarnings(_ sheet: Worksheet, from current: Worksheet, project: String, user: User) -> [[String: Any]] {
+        let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let wasLine = Dictionary(current.edges.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var warnings: [[String: Any]] = []
+        for node in sheet.nodes where node.link != was[node.id]?.link {
+            guard let link = node.link, link.kind == .sheet else { continue }
+            let parts = link.target.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
+            if (try? store.sheetPath(parts))?.sheet == nil {
+                warnings.append(["problem": "missing_sheet", "box": node.id, "sheet": parts.joined(separator: "/"),
+                                 "note": "No such sheet (yet): the link leads nowhere until it exists."])
+            }
+        }
+        var cache: [String: Set<String>] = [:]
+        func elements(_ id: String?) -> Set<String>? {
+            guard let id, let box = sheet.nodes.first(where: { $0.id == id }), let link = box.link, link.kind == .web else { return nil }
+            if let known = cache[link.target] { return known }
+            let found = webElements(link.target, project: project, user: user)
+            cache[link.target] = found
+            return found
+        }
+        for edge in sheet.edges {
+            let old = wasLine[edge.id]
+            let ends = [(edge.target.anchor, edge.target.node, old?.target.anchor), (edge.sourceAnchor, edge.source, old?.sourceAnchor)]
+            for (anchor, end, previous) in ends {
+                // Csak az azonosító és a data-anchor ellenőrizhető biztosan (más CSS-választó a böngészőben dől el).
+                guard let anchor, anchor != previous, anchor.hasPrefix("#") || anchor.hasPrefix("[data-anchor="),
+                      let known = elements(end), !known.isEmpty, !known.contains(anchor) else { continue }
+                warnings.append(["problem": "element_not_found", "line": edge.id, "element": anchor,
+                                 "note": "The web page has no such element (read_web lists them); the line end falls back to the box."])
+            }
+        }
+        return warnings
+    }
+
+    /// Megadott szövegszín, amelyet a rajz olvashatóra cserél (kevés a kontraszt a doboz hátterével; világos és sötét módban
+    /// is megnézve): a doboz azonosítói.
+    static func overriddenTextColors(_ sheet: Worksheet, from current: Worksheet) -> [String] {
+        let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let changed = Set(sheet.nodes.filter { $0.type == "box" && $0.textColor != was[$0.id]?.textColor }.map(\.id))
+        guard !changed.isEmpty else { return [] }
+        var found = Set<String>()
+        for mode in ["light", "dark"] {
+            for node in sheet.painted(mode: mode).nodes where changed.contains(node.id) && node.labelInk != nil { found.insert(node.id) }
+        }
+        return found.sorted()
+    }
+
+    /// A weboldal köthető elemei (azonosító, data-anchor) a HTML-fájljaiból (legfeljebb 10 fájl, egyenként 500 kB).
+    func webElements(_ reference: String, project: String, user: User) -> Set<String> {
+        guard let contents = try? store.webContents(project: project, reference: reference, user: user, unlocks: []) else { return [] }
+        var pages: [[String]] = []
+        func visit(_ entries: [WebContents.Entry]) {
+            for entry in entries where entry.path.first != "_kepek" {
+                if let children = entry.children { visit(children) }
+                else if ["html", "htm"].contains((entry.path.last! as NSString).pathExtension.lowercased()), entry.size <= 500_000 { pages.append(entry.path) }
+            }
+        }
+        visit(contents.entries)
+        var found = Set<String>()
+        for page in pages.prefix(10) {
+            guard let html = try? store.webText(page, project: project, reference: reference, user: user, unlocks: [], limit: 500_000) else { continue }
+            found.formUnion(McpWeb.elements(in: html, limit: 1000))
+        }
+        return found
+    }
+
+    /// Hibás JSON: a figyelmeztetés szövege, vagy nil, ha a tartalom érvényes JSON.
+    static func jsonProblem(_ data: Data) -> String? {
+        do { _ = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]); return nil } catch {
+            return "The file is not valid JSON; a structure container fed by it stays empty and the editor shows an error until the file is fixed."
+        }
+    }
+
+    /// A weboldal fájljaiban talált külső erőforrások (kép, szkript, stíluslap, betű, keret): megjelenítéskor tiltottak.
+    static func externalResources(_ files: [(path: [String], data: Data)]) -> [[String: Any]] {
+        let patterns = [#"<(?:img|script|link|iframe|source|video|audio|embed|object)\b[^>]*?\b(?:src|href|data|srcset)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"#,
+                        #"url\(\s*["']?((?:https?:)?//[^"')\s]+)"#, #"@import\s+["']((?:https?:)?//[^"']+)"#]
+        let expressions = patterns.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+        var found: [[String: Any]] = []
+        for file in files where ["html", "htm", "css", "svg"].contains(((file.path.last ?? "") as NSString).pathExtension.lowercased()) {
+            let text = String(decoding: file.data, as: UTF8.self) as NSString
+            for expression in expressions {
+                for match in expression.matches(in: text as String, range: NSRange(location: 0, length: text.length)) where found.count < 10 {
+                    found.append(["file": file.path.joined(separator: "/"), "url": text.substring(with: match.range(at: 1))])
+                }
+            }
+        }
+        return found
     }
 }

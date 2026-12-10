@@ -447,8 +447,15 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
         // Példány: a csoport azonosítója és a sorszáma (a név után zárójelben látszik, 1..N); a közös mezők a csoportban egyeznek.
         if let group = node.instance { item["instance"] = group; if let number = node.instanceNo { item["instance_no"] = number } }
         if let parent = node.parent { item["inside"] = parent }
-        if let file = node.file?.filename ?? node.file?.asset { item["file"] = file }
-        if let link = node.link, link.kind != .sheet || !detail { item["link"] = link.target }
+        // A fájl neve mindig kiterjesztéssel (a képdoboz a nevet kiterjesztés nélkül tárolja); a place_file is így várja.
+        if let file = node.file, var name = file.filename ?? Optional(file.asset) {
+            if (name as NSString).pathExtension.isEmpty, let ext = file.fileExtension, !ext.isEmpty { name += "." + ext }
+            item["file"] = name
+        }
+        // A weboldal linkje teljes útvonallal (a projekttel kezdve), mint a `web` mező.
+        if let link = node.link, link.kind != .sheet || !detail {
+            item["link"] = link.kind == .web && !project.isEmpty ? project + "/" + link.target : link.target
+        }
         if detail { item.merge(BoxStyle.describe(node, project: project)) { first, _ in first } }
         return item
     }
@@ -878,6 +885,11 @@ struct SheetEdit: Equatable {
             }
             try update.style.apply(to: &node, project: project, at: place)
             if update.text != nil, Outline.isCaption(node), !node.text.isEmpty { try Outline.checkCaption(node.text, at: place) }
+            // Sima doboz a szövegéhez nő, ha a rajzoló levágná (szöveg, betűméret, nagybetű, alakzat, betűtípus); megadott
+            // méretnél nem.
+            if node != sheet.nodes[index], node.type == "box", !container, update.style.width == nil, update.style.height == nil {
+                Outline.grow(&node, theme: sheet.appearance?.theme)
+            }
             if node != sheet.nodes[index] { sheet.nodes[index] = node; updated += 1 }
         }
         var doomed = Set<String>()

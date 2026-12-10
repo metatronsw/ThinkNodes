@@ -1,3 +1,15 @@
+- 2026-12-10 · Zárolás („Tartalom rögzítése”): csak konténerre tehető; a tartalma az AI-nak is rögzített (mozgatás, méretezés, kivétel, törlés, új doboz: hibaüzenet), a szerkesztő üzenetet ír ki a próbálkozásra.
+- 2026-12-10 · MCP: az outline-export a vonal megjelenését (fajta, stílus, vastagság, szín, nyíl) is átadja.
+- 2026-12-10 · MCP: az `upload_zip` megjegyzése a fájldobozokra is rákerül.
+- 2026-12-10 · MCP: a `check_sheet` levágott szövegét a rajzoló tördelése adja (rombusz, nagybetűsítés, a téma betűje; `needed_width` / `needed_height`), és a vázlat, illetve a szerkesztett doboz ehhez nő.
+- 2026-12-10 · MCP: a `browse`, a `read_web` és a `set_public` jelzi, ha a projekt eleve nyilvános (`project_public`); a fájlsúgó szerint bármilyen fájl feltölthető.
+- 2026-12-10 · Lap csomag-exportja (szerkesztő és MCP) csak a lapon használt fájlokat és weboldalakat viszi; a mappa- és projektexport mindent.
+- 2026-12-10 · Mappa főlapjának törlése: figyelmeztetés a szerkesztőben és az MCP-válaszban; a helyére a mappa következő lapja lép.
+- 2026-12-10 · MCP `warnings`: nem létező lapra mutató link, a weboldalban nem található elem, olvashatóra cserélt szövegszín; hibás JSON (`add_file`, `add_structure`) és külső erőforrás (`write_web`) figyelmeztetése.
+- 2026-12-10 · Vonalfelirat mérete korlátos (vastag, pontozott vonalon se nőjön a doboznál nagyobbra).
+- 2026-12-10 · MCP: a csomag- és ZIP-hibák angolul; a `read_sheet` fájlneve kiterjesztéssel, a weboldal `link` mezője teljes útvonallal; weboldal átnevezésekor a doboz alapértelmezett megjegyzése követi a nevet.
+- 2026-12-10 · Az MCP és a „Fájlok a vászonra” új dobozainak azonosítója a szerkesztőé formájú (32 hexa jegy).
+- 2026-12-10 · MCP: az `add_chart` több diagramot egymás alá tesz a táblázat mellé, a vonalak nem futnak át más dobozon; az áthelyezés korlátai a paraméterleírásban; az `arrange_sheet` nem jelez `instances_updated`-et puszta helyváltozásra.
 - 2026-12-10 · Az MCP külön modulba került (`ThinkMcp`, a szerverrétegtől független, `McpLive` protokollal): MCP-fájl módosítása után a debug build kb. 43 → 15 mp, mert a `Server.swift` nem fordul újra.
 - 2026-12-10 · MCP: központi végpont (`POST /mcp`, az `mcp` foglalt projektnév), felhasználónkénti token az összes projektre (a projektenkénti tokenek és a `?mcp=` cím megszűntek), minden útvonal a projekttel kezdődik, `browse ""` a projektek listája, a `tasks` minden projekt feladatait adja; `GET /mcp` rövid tájékoztató.
 - 2026-12-10 · MCP: a végpont alapból bekapcsolva; új projektenkénti AI-kapcsoló a Projekt beállításaiban (a létrehozó és az admin állítja), szintén alapból be.

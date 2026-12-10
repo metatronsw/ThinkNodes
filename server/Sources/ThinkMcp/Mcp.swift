@@ -192,7 +192,7 @@ struct McpServer: @unchecked Sendable {
             "background": ["type": "string", "enum": BoxStyle.backgrounds, "description": "none: no fill and no border, only the text on the canvas (titles, notes)."],
             "animation": ["type": "string", "enum": BoxStyle.animations, "description": "pulse: focus; blink: warning; rock: uncertain; hop: next action. Use rarely."],
             "highlight": ["type": "boolean", "description": "Lifts the box with a shadow (not inside containers)."],
-            "locked": ["type": "boolean", "description": "People cannot move or edit the box by accident."],
+            "locked": ["type": "boolean", "description": "Containers only (a box with boxes inside): fixes the content, so the boxes inside cannot be moved, resized, taken out or deleted and no box can be added, by people or by you; the container itself stays editable and moves with its content. Lock or unlock only when the user asks."],
             "tags": ["type": "array", "items": ["type": "string"], "description": "One-word tags (not drawn); log entries can refer to them as #tag."] as [String: Any],
             "sheet": ["type": "string", "description": "Path of another sheet of the same project, starting with the project (\"project/folder/sheet\"): the box opens it (\"\" removes the link). A box with a link (sheet or url) is always a plain rectangle without animation."],
             "preview": ["type": "boolean", "description": "On a box with a link: true shows a live preview of the linked sheet or page instead of the box text (default false)."],
@@ -320,7 +320,7 @@ struct McpServer: @unchecked Sendable {
                                      "if_revision": ["type": "integer", "description": "The `revision` of your last picture: if the sheet has not changed since, you get `unchanged: true` and no picture."],
                                      "highlight": ["type": "string", "enum": ["changed"], "description": "\"changed\": boxes that changed since your last picture of this sheet are framed in orange."]])),
         ("check_sheet", false, pathTool("check_sheet", "Check a sheet without a picture",
-            "Finds layout problems from the sheet's geometry and returns them as a short list: overlapping boxes, text that does not fit its box (`needed_height`), boxes sticking out of their container, lines running through other boxes, line labels overlapping each other or a box, isolated boxes, and the number of line crossings. Lines are checked as straight lines between their boxes. Much cheaper and more exact than view_sheet: call it after building or rearranging a sheet, fix what it lists (edit_sheet, arrange_sheet), and use view_sheet only to judge the overall look. The writing tools (create_sheet, add_to_sheet, edit_sheet, arrange_sheet) already return `issues` for the boxes they touched.",
+            "Finds layout problems from the sheet's geometry and returns them as a short list: overlapping boxes, text the box would cut off, judged with the same line breaking as the picture (shape, uppercase, the theme's font; `needed_width`, `needed_height`), boxes sticking out of their container, lines running through other boxes, line labels overlapping each other or a box, isolated boxes, and the number of line crossings. Lines are checked as straight lines between their boxes. Much cheaper and more exact than view_sheet: call it after building or rearranging a sheet, fix what it lists (edit_sheet, arrange_sheet), and use view_sheet only to judge the overall look. The writing tools (create_sheet, add_to_sheet, edit_sheet, arrange_sheet) already return `issues` for the boxes they touched.",
             note: sheetNote)),
         ("create_folder", true, [
             "name": "create_folder", "title": "Create a folder",
@@ -402,7 +402,7 @@ struct McpServer: @unchecked Sendable {
             note: "Sheet path starting with the project, e.g. \"project/folder/sheet\".", destructive: false,
             extra: ["folder": ["type": "string", "description": folderNote + " The target folder; it must exist. It may be in another project."],
                     "copy": ["type": "boolean", "description": "true: keep the original and create a copy."],
-                    "dry_run": ["type": "boolean", "description": "Into another project only: check everything and list `broken_links`, but move nothing."]], required: ["folder"])),
+                    "dry_run": ["type": "boolean", "description": "Only when the target folder is in another project: check everything and list `broken_links`, but move nothing. Within one project it is refused (there every link follows the move)."]], required: ["folder"])),
         ("add_file", true, pathTool("add_file", "Put a file on a sheet",
             "Puts a file on a sheet as a box. Text files (md, txt, csv, json, code): give `content`. Images and other binary files: omit `content`; the result is a one-time upload address (valid 10 minutes, max 12 MiB) – send the file's bytes there with HTTP POST, e.g. curl --data-binary. The server never downloads from an address.",
             note: sheetNote, destructive: false,
@@ -418,7 +418,7 @@ struct McpServer: @unchecked Sendable {
                     "name": ["type": "string", "description": "kind web: name of the new web page (letters, digits, - and _)."],
                     "replace": ["type": "string", "description": "kind web: path of an existing web page of the same project to replace completely, e.g. \"project/folder/site.web\". The old version goes to the trash; its boxes, lines, name and public setting stay."],
                     "mode": ["type": "string", "enum": BoxStyle.webModes, "description": "kind web with place: live (default) or passive box."],
-                    "comment": ["type": "string", "description": "kind web with place: plain comment under the box (max 2 lines, 200 characters)."]], required: ["kind"])),
+                    "comment": ["type": "string", "description": "With place: plain comment under the new box, or under each new file box (max 2 lines, 200 characters)."]], required: ["kind"])),
         ("place_file", true, pathTool("place_file", "Put a stored file on a sheet",
             "Puts a file that is already stored in the project on a sheet as a box (browse lists a folder's files). The file is not copied: the box refers to it, so several sheets can use the same image or data file. Give `from` when the file is in another folder than the sheet.",
             note: sheetNote, destructive: false,
@@ -461,7 +461,7 @@ struct McpServer: @unchecked Sendable {
             extra: ["file": ["type": "string", "description": "A text file inside the page to read, e.g. \"index.html\" (max 200 kB)."]])),
         ("set_public", true, [
             "name": "set_public", "title": "Make a file or web page public or private",
-            "description": "public true: anyone who has the address can open this file or web page without signing in, even if the project is private. false takes it back. Only when the user asks for it; tell them the address.",
+            "description": "public true: anyone who has the address can open this file or web page without signing in, even if the project is private. false takes it back. In a public project (browse shows `project_public: true`) every file and web page is open to anyone anyway, so the setting only matters if the project is made private later. Only when the user asks for it; tell them the address.",
             "inputSchema": ["type": "object", "properties": [
                 "folder": ["type": "string", "description": folderNote],
                 "name": ["type": "string", "description": "File name (\"photo.png\") or web page name (\"site.web\") in that folder."],
@@ -514,8 +514,8 @@ struct McpServer: @unchecked Sendable {
         ("move_folder", true, pathTool("move_folder", "Move a folder", "Moves a folder with everything in it into another folder (or to a project root); sheet links and file references pointing into it follow. The target may be in another project you can edit: then the folder is copied there (sheets, sub-folders, files, web pages; never restore points or passwords), and unless `copy` the original goes into the source project's trash (a person can restore it); links from the rest of the source project do not follow and are listed as `broken_links`. Returns the new path.",
             note: "Folder path starting with the project (not the project root itself), e.g. \"project/folder\".", destructive: false,
             extra: ["folder": ["type": "string", "description": folderNote + " The target folder; it must exist and cannot be inside the moved folder. It may be in another project."],
-                    "copy": ["type": "boolean", "description": "Into another project only: keep the original."],
-                    "dry_run": ["type": "boolean", "description": "Into another project only: check everything and list `broken_links`, but move nothing."]], required: ["folder"])),
+                    "copy": ["type": "boolean", "description": "Only when the target folder is in another project: keep the original. Within one project a folder cannot be copied (copy its sheets one by one with move_sheet and copy)."],
+                    "dry_run": ["type": "boolean", "description": "Only when the target folder is in another project: check everything and list `broken_links`, but move nothing. Within one project it is refused (there every link follows the move)."]], required: ["folder"])),
         ("export_sheet", false, pathTool("export_sheet", "Export a sheet",
             "format \"outline\": the sheet's boxes and lines as `nodes` and `links` you can pass to create_sheet unchanged (in any project), plus the whole sheet as readable text; files, web pages and tables are left out. format \"package\": a ThinkNodes package (ZIP) of the sheet with its files and web pages (a folder path: the folder with all its sheets and sub-folders) on a one-time download address; load it with import_sheet. Restore points and passwords are never exported.",
             note: "A sheet path, or a folder path for a whole folder (package only), starting with the project.",
@@ -539,7 +539,7 @@ struct McpServer: @unchecked Sendable {
         ]),
         ("rename_sheet", true, pathTool("rename_sheet", "Rename a sheet", "Renames a sheet; links pointing to it follow. Returns the new path.",
             note: sheetNote, destructive: false, extra: ["name": ["type": "string", "description": "New display name."]], required: ["name"])),
-        ("delete_sheet", true, pathTool("delete_sheet", "Delete a sheet", "Moves a sheet to the project's trash (a person can restore it).",
+        ("delete_sheet", true, pathTool("delete_sheet", "Delete a sheet", "Moves a sheet to the project's trash (a person can restore it). Deleting a folder's main sheet is allowed: the folder's next sheet becomes the main sheet (the response warns and names it).",
             note: "Sheet path starting with the project, e.g. \"project/folder/sheet\".", destructive: true)),
         ("rename_folder", true, pathTool("rename_folder", "Rename a folder", "Renames a folder; links pointing into it follow. Returns the new path.",
             note: "Folder path starting with the project (not the project root itself), e.g. \"project/folder\".", destructive: false,
@@ -837,11 +837,16 @@ struct McpServer: @unchecked Sendable {
                 // Példány közös mezőjének módosítása a csoport többi tagjára is átkerül (a próba is ezt mutatja).
                 try sheet.syncInstances(from: current)
                 try Self.checkElements(sheet, before: before)
+                try Self.checkLocks(sheet, before: current)
                 let touched = try unseenChanges(seenKey(path), from: current, to: sheet)
                 // Példánycsoport, amelynek több tagja változott (a közös mező módosítása a többi másolatra is átkerült).
                 let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 var shared: [String: [String]] = [:]
-                for node in sheet.nodes where node.instance != nil && was[node.id] != nil && was[node.id] != node { shared[node.instance!, default: []].append(node.id) }
+                // Csak a közös rész (szöveg, név, méret, megjelenés) számít; a hely, a konténer, a megjegyzés példányonként saját.
+                for node in sheet.nodes {
+                    guard let group = node.instance, let old = was[node.id], old.sharedPart(id: group) != node.sharedPart(id: group) else { continue }
+                    shared[group, default: []].append(node.id)
+                }
                 let spread = shared.filter { $0.value.count > 1 }
                 if !spread.isEmpty { result["instances_updated"] = spread.map { ["instance": $0.key, "boxes": $0.value] as [String: Any] } }
                 // Az érintett (új vagy változott) dobozok és vonalak elrendezési hibái: többnyire nem kell külön check_sheet.
@@ -854,6 +859,12 @@ struct McpServer: @unchecked Sendable {
                         result["issues"] = report.issues
                         if report.total > report.issues.count { result["more_issues"] = report.total - report.issues.count }
                     }
+                    var all = referenceWarnings(sheet, from: current, project: caller.project, user: user)
+                    for id in Self.overriddenTextColors(sheet, from: current) {
+                        all.append(["problem": "text_color_overridden", "box": id,
+                                    "note": "The text colour has too little contrast with the box in this theme, so the picture uses a readable colour instead; change the box colour or pick a contrasting text colour."])
+                    }
+                    if !all.isEmpty { result["warnings"] = Array(all.prefix(20)) }
                 }
                 if dry {
                     // Próba: minden ellenőrzés lefutott (a közbeni idegen módosítás is), de semmi nem mentődik.
@@ -896,7 +907,11 @@ struct McpServer: @unchecked Sendable {
             // `""`: a projektek listája (ahol az AI-hozzáférés be van kapcsolva).
             if caller.project.isEmpty {
                 let list = projects(of: user)
-                return ["path": "", "projects": list.map { ["name": $0.key, "title": $0.title, "editable": $0.editable] as [String: Any] },
+                return ["path": "", "projects": list.map { project in
+                            var item: [String: Any] = ["name": project.key, "title": project.title, "editable": project.editable]
+                            if store.projectOpenToGuests(project.key) { item["public"] = true }
+                            return item
+                        },
                         "note": list.isEmpty ? "You cannot open any project with AI access (or AI access is switched off in all of them)."
                             : "Every path starts with a project's `name`, e.g. browse \"" + list[0].key + "\"."]
             }
@@ -911,8 +926,11 @@ struct McpServer: @unchecked Sendable {
             let empty = names("sheet").filter { name in
                 (try? store.load(try WorksheetPath(folder: path.parts, sheet: name, main: false), user: user, unlocks: []))?.nodes.isEmpty == true
             }
-            return ["path": base, "editable": listing.manageable, "folders": names("folder").map(inside), "sheets": names("sheet").map(inside),
-                    "empty_sheets": empty.map(inside), "files": names("file"), "web": names("web")]
+            var listed: [String: Any] = ["path": base, "editable": listing.manageable, "folders": names("folder").map(inside), "sheets": names("sheet").map(inside),
+                                         "empty_sheets": empty.map(inside), "files": names("file"), "web": names("web")]
+            // Nyilvános projektben minden fájl és weboldal belépés nélkül is megnyílik (`set_public` nélkül is).
+            if store.projectOpenToGuests(caller.project) { listed["project_public"] = true }
+            return listed
 
         case "read_sheet":
             let path = try sheet()
@@ -1017,10 +1035,14 @@ struct McpServer: @unchecked Sendable {
             // `nodes` nélkül (vagy üres listával) üres lap készül: később tölthető (add_to_sheet, write_table, place_file …).
             let (arguments, skipped) = try Self.withMermaid(arguments)
             let blank = ((arguments["nodes"] as? [Any])?.isEmpty ?? true) && arguments["links"] == nil
-            let drawing = blank ? OutlineDrawing(nodes: [], edges: [], ids: [:]) : try Outline(arguments: arguments).drawing(project: caller.project)
+            let appearance = try McpThemes.resolve(theme: Outline.string(arguments["theme"]), palette: Outline.string(arguments["palette"]), current: Appearance())
+            let drawing = blank ? OutlineDrawing(nodes: [], edges: [], ids: [:]) : try Outline(arguments: arguments).drawing(project: caller.project, theme: appearance.theme)
             var sheet = Worksheet(title: title, text: description?.isEmpty == false ? description : nil, nodes: drawing.nodes, edges: drawing.edges)
             try Self.checkElements(sheet, before: [])
-            sheet.appearance = try McpThemes.resolve(theme: Outline.string(arguments["theme"]), palette: Outline.string(arguments["palette"]), current: Appearance())
+            var nothing = sheet
+            nothing.nodes = []
+            try Self.checkLocks(sheet, before: nothing)
+            sheet.appearance = appearance
             let filename = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-") + ".thnode"
             let path = try store.uploadSheet(try JSONEncoder().encode(sheet), named: filename, in: folder, user: user, unlocks: [])
             live.pages.publish(.structure, at: path)
@@ -1038,7 +1060,7 @@ struct McpServer: @unchecked Sendable {
             let (arguments, skipped) = try Self.withMermaid(arguments)
             let outline = try Outline(arguments: arguments)
             var outcome = try change(path) { sheet in
-                let drawing = try outline.drawing(existing: sheet.nodes, existingEdges: sheet.edges, project: caller.project)
+                let drawing = try outline.drawing(existing: sheet.nodes, existingEdges: sheet.edges, project: caller.project, theme: sheet.appearance?.theme)
                 guard sheet.nodes.count + drawing.nodes.count <= 2_000 else { throw OutlineError("The sheet would have more than 2000 boxes; create another sheet instead.") }
                 var added = drawing.nodes
                 // `instance_of`: az új doboz egy meglévő doboz példánya (docs/instance-plan.md): a közös mezők a forrásból.
@@ -1185,7 +1207,9 @@ struct McpServer: @unchecked Sendable {
                 return ["file": filename, "box": box.id, "replaced": true, "boxes_refreshed": refreshed,
                         "note": "The file's text was replaced. A structure container fed by this file regenerates its boxes when a person has the sheet open in the editor."]
             }
-            return try place(Data(content.utf8), named: filename, at: path, user: user, origin: origin, comment: comment)
+            var placed = try place(Data(content.utf8), named: filename, at: path, user: user, origin: origin, comment: comment)
+            if (filename as NSString).pathExtension.lowercased() == "json", let problem = Self.jsonProblem(Data(content.utf8)) { placed["warning"] = problem }
+            return placed
 
         case "upload_zip":
             let path = try sheet()
@@ -1253,7 +1277,7 @@ struct McpServer: @unchecked Sendable {
             let shown = source.joined(separator: "/")
             return try change(path) { sheet in
                 var box = template
-                box.id = UUID().uuidString.lowercased()
+                box.id = Outline.randomID()
                 box.file?.source = from
                 box.parent = nil; box.locked = nil; box.tags = nil
                 box.text = comment ?? ""
@@ -1315,6 +1339,11 @@ struct McpServer: @unchecked Sendable {
             result["written"] = written.map { $0.path.joined(separator: "/") }
             result["public"] = (try? store.webContents(project: caller.project, reference: reference, user: user, unlocks: []))?.publicWeb ?? false
             result["next"] = "Show it on a sheet with place_web."
+            let external = Self.externalResources(written)
+            if !external.isEmpty {
+                result["external_resources"] = external
+                result["warning"] = "External resources are blocked when the page is shown (images, scripts, styles, fonts from other sites): copy them into the page and refer to them with a relative path."
+            }
             return result
 
         case "place_web":
@@ -1343,6 +1372,7 @@ struct McpServer: @unchecked Sendable {
             visit(contents.entries)
             var result = webInfo(reference, project: caller.project, origin: origin)
             result["public"] = contents.publicWeb
+            if store.projectOpenToGuests(caller.project) { result["project_public"] = true }
             result["editable"] = contents.manageable
             result["files"] = listed.prefix(300).map { ["path": $0.path.joined(separator: "/"), "bytes": $0.size] as [String: Any] }
             if listed.count > 300 || contents.omitted > 0 { result["more_files"] = max(0, listed.count - 300) + contents.omitted }
@@ -1375,8 +1405,13 @@ struct McpServer: @unchecked Sendable {
                 address = origin + folder.folderAddress + encodeWebAsset(item)
             }
             live.pages.publish(.structure, at: folder)
-            return ["name": item, "public": open, "url": address,
+            var result: [String: Any] = ["name": item, "public": open, "url": address,
                     "note": open ? "Anyone who has the address can open it without signing in." : "Only people who can read the project can open it."]
+            if store.projectOpenToGuests(caller.project) {
+                result["project_public"] = true
+                result["note"] = "The whole project is public (guests can read it without signing in), so this file or page opens for anyone either way; `public` matters only if the project is made private later."
+            }
+            return result
 
         case "write_table", "read_table":
             let path = try sheet()
@@ -1486,14 +1521,31 @@ struct McpServer: @unchecked Sendable {
                 }
                 guard sheet.nodes.count < 2_000 else { throw OutlineError("The sheet is full (2000 boxes).") }
                 // A táblázattól jobbra; ha ott már van valami, a teljes tartalomtól jobbra.
-                var chart = Idea(id: UUID().uuidString.lowercased(), type: "chart", text: comment ?? "",
+                var chart = Idea(id: Outline.randomID(), type: "chart", text: comment ?? "",
                                  position: Point(x: (table.position.x + table.width / 2 + width / 2 + 80).rounded(), y: table.position.y),
                                  width: width, height: height, fill: "@2", textColor: "@1", fontSize: 13)
                 chart.chart = settings
-                let blocked = sheet.nodes.contains { other in
-                    abs(other.position.x - chart.position.x) < (other.width + width) / 2 && abs(other.position.y - chart.position.y) < (other.height + height) / 2
+                // A táblázat melletti oszlopban az első szabad hely (előbb mellette, aztán felváltva alatta és fölötte), ahová a
+                // táblázattól húzott vonal nem fut át más dobozon: így több diagram egymás alá kerül, a vonalaik nem keresztezik
+                // a korábbiakat. Ha nincs ilyen, a teljes tartalomtól jobbra.
+                func free(_ point: Point) -> Bool {
+                    !sheet.nodes.contains { other in
+                        abs(other.position.x - point.x) < (other.width + width) / 2 + 20 && abs(other.position.y - point.y) < (other.height + height) / 2 + 20
+                    }
                 }
-                if blocked { chart.position = McpWebBox.slot(sheet, width: width, height: height) }
+                func clear(_ point: Point) -> Bool {
+                    !sheet.nodes.contains { other in
+                        other.id != table.id && !other.isJunction
+                            && SheetCheck.crosses(table.position, point, SheetCheck.Rect(centre: other.position, width: other.width, height: other.height))
+                    }
+                }
+                let column = chart.position.x
+                let spots = [0.0] + (1...12).flatMap { step in [Double(step), -Double(step)] }
+                if let spot = spots.map({ Point(x: column, y: (table.position.y + $0 * (height + 40)).rounded()) }).first(where: { free($0) && clear($0) }) {
+                    chart.position = spot
+                } else {
+                    chart.position = McpWebBox.slot(sheet, width: width, height: height)
+                }
                 var taken = Set(sheet.edges.map(\.id))
                 sheet.nodes.append(chart)
                 sheet.edges.append(try Outline.edge(from: table.id, to: chart.id, link: OutlineLink(from: table.id, to: chart.id, arrow: "none"), curved: false, taken: &taken, at: "chart"))
@@ -1514,6 +1566,7 @@ struct McpServer: @unchecked Sendable {
                     throw OutlineError(view == "schema" ? "The schema view needs a .json file." : "A structure container needs a .json or .swift file; \"\(name)\" is neither.")
                 }
                 guard file.file?.source == nil else { throw OutlineError("A file shared from another folder cannot feed a structure container; add the file to this sheet's own folder.") }
+                let invalid = kind == "json" ? (try? store.attachmentData(path, named: name, user: user, unlocks: [])).flatMap(Self.jsonProblem) : nil
                 // Egy konténerbe egy forrás köthető; ugyanarra a fájlra több konténer is lehet (adat- és séma-nézet).
                 let wired = Set(sheet.edges.compactMap { edge -> String? in
                     edge.source == file.id ? edge.target.node : edge.target.node == file.id ? edge.source : nil
@@ -1523,7 +1576,7 @@ struct McpServer: @unchecked Sendable {
                 }
                 guard sheet.nodes.count < 2_000 else { throw OutlineError("The sheet is full (2000 boxes).") }
                 let width = 240.0, height = 120.0
-                var box = Idea(id: UUID().uuidString.lowercased(), text: "",
+                var box = Idea(id: Outline.randomID(), text: "",
                                position: Point(x: (file.position.x + file.width / 2 + 80 + width / 2).rounded(), y: file.position.y),
                                width: width, height: height, fill: "@0", textColor: "@1", fontSize: 16)
                 box.boxName = String(name.prefix(Idea.nameLimit))
@@ -1537,8 +1590,10 @@ struct McpServer: @unchecked Sendable {
                 var taken = Set(sheet.edges.map(\.id))
                 sheet.nodes.append(box)
                 sheet.edges.append(try Outline.edge(from: file.id, to: box.id, link: OutlineLink(from: file.id, to: box.id), curved: false, taken: &taken, at: "structure"))
-                return ["container": box.id, "file": file.id, "view": view,
+                var made: [String: Any] = ["container": box.id, "file": file.id, "view": view,
                         "note": "The container is empty until a person opens the sheet in the editor: the editor generates the boxes from the file and keeps them in sync. read_sheet shows them afterwards (marked generated). To change the content, change the file."]
+                if let invalid { made["warning"] = invalid }
+                return made
             }
 
         case "manage_file":
@@ -1561,7 +1616,13 @@ struct McpServer: @unchecked Sendable {
                     var failed: [String] = []
                     for usage in usages {
                         guard let sheet = try? store.sheetPath(url: usage.sheet), var board = try? store.load(sheet, user: user, unlocks: []) else { failed.append(usage.title); continue }
-                        for index in board.nodes.indices where usage.nodes.contains(board.nodes[index].id) { board.nodes[index].link?.target = renamed }
+                        // A doboz megjegyzése, ha az oldal régi neve volt (az alapértelmezés), az új nevet követi.
+                        let oldName = (item as NSString).deletingPathExtension
+                        let newName = ((renamed as NSString).lastPathComponent as NSString).deletingPathExtension
+                        for index in board.nodes.indices where usage.nodes.contains(board.nodes[index].id) {
+                            board.nodes[index].link?.target = renamed
+                            if board.nodes[index].text == oldName { board.nodes[index].text = newName }
+                        }
                         do { _ = try live.save(sheet, sheet: board, user: user, client: nil, unlocks: []) } catch { failed.append(usage.title) }
                     }
                     result = webInfo(renamed, project: caller.project, origin: origin)
@@ -1810,7 +1871,17 @@ struct McpServer: @unchecked Sendable {
                 throw OutlineError("Give the exact sheet path (\"folder/sheet\"), not a folder path; list sheets with browse.")
             }
             _ = try live.manageDocument(path, operation: DocumentAction(scope: "sheet", action: "delete"), user: user, unlocks: [])
-            return ["deleted": Self.relative(path), "trash": "The sheet is in the project's trash and can be restored by a person."]
+            var result: [String: Any] = ["deleted": Self.relative(path), "trash": "The sheet is in the project's trash and can be restored by a person."]
+            // A mappa főlapja törölhető (döntés 2026-12-10): a helyére a mappa következő lapja lép; erről szól a válasz.
+            if path.isMain {
+                if let next = try? store.sheetPath(path.parts), next.sheet != nil {
+                    result["main_sheet"] = Self.relative(next)
+                    result["warning"] = "This was the folder's main sheet (the folder's address opened it). The folder's next sheet, \"\(Self.relative(next))\", is the main sheet now; tell the user."
+                } else {
+                    result["warning"] = "This was the folder's only sheet; the folder has no sheet now."
+                }
+            }
+            return result
 
         case "rename_folder", "delete_folder":
             let given = try parts("path")
@@ -2054,9 +2125,9 @@ struct McpServer: @unchecked Sendable {
             let done = try store.importFileArchive(bytes, at: path, user: user, unlocks: [])
             live.pages.publish(.attachments, at: path)
             var result: [String: Any] = ["folder": path.parts.joined(separator: "/"), "stored": done.stored,
-                                         "skipped": done.skipped.map { ["file": $0.name, "reason": $0.reason] }]
+                                         "skipped": done.skipped.map { ["file": $0.name, "reason": Self.english($0.reason)] }]
             if ticket.place, !done.stored.isEmpty {
-                let placed = try put(done.stored, at: path, user: user)
+                let placed = try put(done.stored, at: path, user: user, comment: ticket.comment)
                 result["boxes"] = placed.boxes.map { ["file": $0.name, "box": $0.id, "type": $0.type] }
                 result["path"] = Self.relative(path); result["url"] = origin + path.address
             } else if !done.stored.isEmpty {
@@ -2080,6 +2151,42 @@ struct McpServer: @unchecked Sendable {
         result["replaced"] = ticket.replace != nil
         if ticket.replace == nil { result["next"] = "Show it on a sheet with place_web." }
         return result
+    }
+
+    /// Zárolt konténer („Tartalom rögzítése”, döntés 2026-12-10): a tartalma nem mozdulhat el a konténerhez képest, nem
+    /// méreteződhet, nem kerülhet ki belőle, nem törölhető, és új doboz sem kerülhet bele; maga a konténer szerkeszthető
+    /// (mozgatásakor a tartalma vele megy). A zárolás csak dobozt tartalmazó dobozra tehető (a szerkesztőben is csak ott van).
+    /// Ha ugyanaz a hívás oldja fel a zárolást, a tartalom módosítható.
+    static func checkLocks(_ sheet: Worksheet, before current: Worksheet) throws {
+        let old = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let now = Dictionary(sheet.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let parents = Set(sheet.nodes.compactMap(\.parent))
+        for node in sheet.nodes where node.locked == true && old[node.id]?.locked != true && !parents.contains(node.id) {
+            throw OutlineError("`locked` fixes the content of a container (the boxes inside it); box \"\(node.id)\" has no boxes inside. Put boxes into it with `inside` first.")
+        }
+        func lockedHost(_ node: Idea, in map: [String: Idea]) -> Idea? {
+            var current = node, depth = 0
+            while depth < 64, let parent = current.parent, let host = map[parent] {
+                if host.locked == true { return host }
+                current = host; depth += 1
+            }
+            return nil
+        }
+        func refuse(_ id: String, _ host: String, _ what: String) -> OutlineError {
+            OutlineError("Box \"\(id)\" is inside locked container \"\(host)\": its content is fixed, \(what) is not allowed. Unlock the container first (edit_sheet update [{\"id\": \"\(host)\", \"locked\": false}]), but only if the user asks for it.")
+        }
+        for before in current.nodes {
+            guard let host = lockedHost(before, in: old), let hostNow = now[host.id], hostNow.locked == true else { continue }
+            guard let after = now[before.id] else { throw refuse(before.id, host.id, "deleting it") }
+            guard after.parent == before.parent else { throw refuse(before.id, host.id, "taking it out") }
+            guard abs(after.width - before.width) < 0.5, abs(after.height - before.height) < 0.5 else { throw refuse(before.id, host.id, "resizing it") }
+            let moved = abs((after.position.x - hostNow.position.x) - (before.position.x - host.position.x)) >= 0.5
+                || abs((after.position.y - hostNow.position.y) - (before.position.y - host.position.y)) >= 0.5
+            if moved { throw refuse(before.id, host.id, "moving it") }
+        }
+        for node in sheet.nodes where old[node.id] == nil || old[node.id]?.parent != node.parent {
+            if let host = lockedHost(node, in: now), old[host.id]?.locked == true { throw refuse(node.id, host.id, "adding a box to it") }
+        }
     }
 
     /// Weboldal-elemre kötött vonalvég csak weboldal-dobozon lehet: az AI új vagy átírt vonalait ellenőrzi (a régieket nem).
@@ -2107,6 +2214,26 @@ struct McpServer: @unchecked Sendable {
     static func english(_ reason: String) -> String {
         let more: [String: String] = [
             "A ZIP fájl sérült vagy nem olvasható.": "The ZIP file is damaged or unreadable.",
+            "A ZIP nem ThinkNodes-csomag: a gyökerében egy munkalap (.thnode) vagy egy munkalapot tartalmazó mappa kell legyen.": "The ZIP is not a ThinkNodes package: its top level must hold a sheet (.thnode) or a folder with a sheet. Use upload_zip for plain files or web pages.",
+            "A csomag legfeljebb 4 GiB lehet.": "The package may be at most 4 GiB.",
+            "A csomag letöltési ideje lejárt; készítsd el újra.": "The package download has expired; export it again.",
+            "A csomag nem hozható létre.": "The package could not be created.",
+            "A csomag sérült.": "The package is damaged.",
+            "A csomag túl nagy.": "The package is too large.",
+            "A feltöltés lejárt; kezdd újra.": "The upload has expired; start again.",
+            "A gyökérlap nem található.": "The package's top sheet was not found.",
+            "A titkosított csomag fejléce hibás.": "The encrypted package's header is damaged.",
+            "A titkosított csomag fejléce nem támogatott.": "The encrypted package's header is not supported.",
+            "Az importálás lejárt; töltsd fel újra a csomagot.": "The import has expired; upload the package again.",
+            "Egy fájl exportálás közben megváltozott; próbáld újra.": "A file changed during the export; try again.",
+            "Előbb add meg a csomagjelszót.": "The package is encrypted with a password; a person has to import it in the editor.",
+            "Exportálni a projekt szerkesztője vagy admin tud.": "Only an editor of the project or an administrator can export.",
+            "Exportálni szerkesztő vagy admin tud.": "Only an editor or an administrator can export.",
+            "Ide csak a projekt szerkesztője vagy admin importálhat.": "Only an editor of the project or an administrator can import here.",
+            "Importálni szerkesztő vagy admin tud.": "Only an editor or an administrator can import.",
+            "Jelszavas projekt csak titkosítva exportálható: adj meg csomagjelszót.": "A password-protected project can only be exported encrypted; a person has to export it in the editor.",
+            "Nincs elég szabad hely a szerveren ehhez a csomaghoz.": "The server has not enough free space for this package.",
+            "Üres fájl.": "Empty file.",
             "A ZIP fájl üres.": "The ZIP file is empty.",
             "A ZIP legfeljebb 100 MiB lehet.": "The ZIP may be at most 100 MiB.",
             "A ZIP nem támogatott fájltípust tartalmaz.": "The ZIP contains an unsupported file type.",
@@ -2188,7 +2315,7 @@ struct McpServer: @unchecked Sendable {
                      "Csak elvégzett ticket hagyható jóvá.": "Only an entry marked done can be approved.",
                      "Jóváhagyni a szerző, a projekt tulajdonosa vagy az admin tud.": "Only the author, the project owner or an admin can approve."]
         if let found = exact[reason] ?? more[reason] { return found }
-        for (prefix, text) in [("A ZIP érvénytelen útvonalat tartalmaz: ", "The ZIP contains an invalid path: "), ("A fájlnévben nincs betű vagy számjegy: ", "The file name has no letter or digit: "), ("A munkalapfájl legfeljebb 12 MiB lehet: ", "A sheet file may be at most 12 MiB: "), ("Csak .thnode munkalapfájl tölthető fel lapként: ", "Only a .thnode sheet file can be uploaded as a sheet: "), ("Érvénytelen fájlnév: ", "Invalid file name: "), ("Érvénytelen mappanév: ", "Invalid folder name: "), ("Érvénytelen munkalapfájl: ", "Invalid sheet file: "), ("Érvénytelen név: ", "Invalid name: "), ("A fájl nem írható: ", "The file cannot be written:")] where reason.hasPrefix(prefix) {
+        for (prefix, text) in [("A ZIP érvénytelen útvonalat tartalmaz: ", "The ZIP contains an invalid path: "), ("A fájlnévben nincs betű vagy számjegy: ", "The file name has no letter or digit: "), ("A munkalapfájl legfeljebb 12 MiB lehet: ", "A sheet file may be at most 12 MiB: "), ("Csak .thnode munkalapfájl tölthető fel lapként: ", "Only a .thnode sheet file can be uploaded as a sheet: "), ("Érvénytelen fájlnév: ", "Invalid file name: "), ("Érvénytelen mappanév: ", "Invalid folder name: "), ("Érvénytelen munkalapfájl: ", "Invalid sheet file: "), ("Érvénytelen név: ", "Invalid name: "), ("A fájl nem írható: ", "The file cannot be written:"), ("Ez a név már foglalt: ", "This name is already taken: "), ("Hibás beállításfájl a csomagban: ", "Damaged settings file in the package: "), ("Hibás munkalap a csomagban: ", "Damaged sheet in the package: "), ("Túl nagy munkalap a csomagban: ", "Too large sheet in the package: "), ("A csomag újabb ThinkNodes-verzióval készült", "The package was made by a newer ThinkNodes version; the server needs an update. Details")] where reason.hasPrefix(prefix) {
             return text + reason.dropFirst(prefix.count)
         }
         return reason

@@ -509,6 +509,13 @@ private func nameSVG(_ node: Idea) -> String {
     return "<text class=\"node-name\" text-anchor=\"\(anchor)\" font-family=\"system-ui, sans-serif\" font-size=\"\(number(nameFontSize))\" font-weight=\"600\" fill=\"\(escaped(node.canvasInk ?? node.textColor))\" xml:space=\"preserve\">\(spans)</text>"
 }
 
+/// Levágja-e a rajzoló a doboz szövegét („…”, elhagyott sorok): ugyanaz a tördelés, mint a rajzon (alakzat, nagybetűsítés,
+/// a téma betűtípusa). Az MCP ellenőrzése és méretezése használja; `theme`: a lap témájának azonosítója.
+package func labelOverflows(_ node: Idea, theme: Int?) -> Bool {
+    let graphics = theme.flatMap { id in Themes.catalog.first { $0.id == id }?.graphics }
+    return ideaDrawing(node, graphics: graphics).overflow
+}
+
 /// Egysoros felirat (link, fájlnév, címke): ha nem fér el, „…”-tal rövidül (geometry.js fitCaption).
 package func fitCaption(_ text: String, size: Double, available: Double) -> String {
     if textWidth(text, size: size) <= available { return text }
@@ -2265,7 +2272,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         if angle > 90 { angle -= 180 }
         if angle < -90 { angle += 180 }
         let thick = edge.appearance == .thick
-        let fontSize = thick ? 18 + 2 * lineWidth : 12 + lineWidth
+        // A felirat a vonal saját vastagságával nő (a pontozott vonal kétszeres rajzvastagsága nélkül), korláttal: a vastag,
+        // pontozott vonalon se legyen a doboznál nagyobb (geometry.js edgePaint labelSize; egyezniük kell).
+        let fontSize = thick ? min(40, 18 + 2 * edge.strokeWidth) : min(22, 12 + edge.strokeWidth)
         let fontWeight = thick ? 700 : 400
         let labelRadius = textWidth(label, size: fontSize) * (thick ? 1.08 : 1) / 2
         let radians = angle * Double.pi / 180

@@ -3876,6 +3876,12 @@ createApp({
     }
 
     const editingText = target => target?.isContentEditable || target?.closest?.("input, textarea, select");
+    // Rögzített tartalmú konténer (Tartalom rögzítése) dobozát próbálja mozgatni vagy méretezni: üzenet 8 mp-ig.
+    function lockedNotice() {
+      const message = "A konténer tartalma rögzített: a benne lévő doboz nem mozgatható és nem méretezhető. A konténer Tartalom rögzítése gombjával oldható fel.";
+      problem.value = message;
+      setTimeout(() => { if (problem.value === message) problem.value = ""; }, 8000);
+    }
     // Jogosulatlan feltöltés (csak olvasható szerkesztő): az üzenetsávban az ok, 8 mp-ig (ha közben más üzenet nem jött).
     function refuseUpload() {
       const message = "Nem tölthetsz fel fájlt erre a lapra. " + readOnlyReason;
@@ -4530,7 +4536,7 @@ createApp({
       const initial = world(event);
       const cabling = controlClick;
       const locked = ancestors(node, nodeMap.value).some(parent => parent.locked);
-      gesture.value = {group: cabling || locked ? [] : moveGroup(node), locked, type: cabling ? "cable" : "move", pointer: event.pointerId, nodeID: node.id,
+      gesture.value = {group: cabling || locked ? [] : moveGroup(node), locked, fixed: locked && !cabling, type: cabling ? "cable" : "move", pointer: event.pointerId, nodeID: node.id,
         position: {...node.position}, initial, screen: [event.clientX, event.clientY], moved: false};
       if (cabling) {
         gesture.value.source = {node: node.id};
@@ -4764,7 +4770,8 @@ createApp({
     function pressCorner(event, node, sx, sy, direct = false) {
       if (readOnly) return;
       finishField();
-      if ((!direct && !event.altKey) || event.button !== 0 || occupied(node.id) || ancestors(node, nodeMap.value).some(n => n.locked)) return;
+      if ((!direct && !event.altKey) || event.button !== 0 || occupied(node.id)) return;
+      if (ancestors(node, nodeMap.value).some(n => n.locked)) { lockedNotice(); return; }
       event.preventDefault();
       event.stopPropagation();
       lastClick = null;
@@ -4853,6 +4860,8 @@ createApp({
       const point = world(event);
       if (operation) {
         operation.moved ||= Math.hypot(event.clientX - operation.screen[0], event.clientY - operation.screen[1]) > 3;
+        // Rögzített tartalmú konténer doboza: húzásonként egyszer üzenet (a doboz nem mozdul).
+        if (operation.fixed && operation.moved && !operation.told) { operation.told = true; lockedNotice(); }
         if (operation.type === "clone" || operation.type === "split") {
           if (operation.moved) {
             if (!insertion.value) stageInsertion(cloneBox(nodeMap.value.get(operation.nodeID)));

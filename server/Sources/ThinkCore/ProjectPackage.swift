@@ -532,6 +532,26 @@ extension WorksheetStore {
             } else {
                 local.owner = nil; local.editors = nil; local.guestReadable = nil; local.worksheets = nil; local.mainSheets = nil
             }
+            // Egy lap csomagjába csak a lapon használt fájlok és weboldalak kerülnek (döntés 2026-12-10); részfánál
+            // (mappa, projekt) a mappák minden fájlja.
+            var usedFiles: Set<String>?, usedWebs: Set<String>?
+            if !tree {
+                var filesUsed = Set<String>(), websUsed = Set<String>()
+                for name in sheetNames[key] ?? [] {
+                    for node in try read(directory.appendingPathComponent(name + ".thnode")).nodes {
+                        if let file = node.file, file.source == nil {
+                            filesUsed.insert(file.asset)
+                            if let shown = local.mediaFiles?[file.asset] { filesUsed.insert(shown) }
+                        }
+                        if let link = node.link, link.kind == .web, let reference = try? WebPresentationReference(link.target),
+                           Array(reference.folders) == base + relative {
+                            websUsed.insert(reference.name + ".web")
+                        }
+                    }
+                }
+                usedFiles = filesUsed; usedWebs = websUsed
+                local.mediaFiles = local.mediaFiles?.filter { filesUsed.contains($0.key) }
+            }
             local.mediaFiles = (local.mediaFiles ?? [:]).merging(policies[key]?.mediaFiles ?? [:]) { $1 }
             policies[key] = local
 
@@ -561,9 +581,9 @@ extension WorksheetStore {
                 }
                 guard !filename.hasPrefix(".") else { continue }
                 if isPlainDirectory(entry) {
-                    guard entry.pathExtension == "web" else { continue }
+                    guard entry.pathExtension == "web", usedWebs?.contains(filename) ?? true else { continue }
                     try addWeb(entry, at: zipPath(relative, filename), to: &entries)
-                } else if isRegularFile(entry), entry.pathExtension.lowercased() != "thnode" {
+                } else if isRegularFile(entry), entry.pathExtension.lowercased() != "thnode", usedFiles?.contains(filename) ?? true {
                     usedNames[key, default: []].insert(filename)
                     entries.append(.init(path: zipPath(relative, filename), source: .file(entry)))
                 }

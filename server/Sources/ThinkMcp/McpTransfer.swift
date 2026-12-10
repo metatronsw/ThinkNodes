@@ -34,18 +34,24 @@ extension McpServer {
         let junctions = Set(sheet.nodes.filter(\.isJunction).map(\.id))
         var links: [[String: Any]] = []
         var seen = Set<String>()
-        func add(_ from: String, _ to: String, _ label: String?) {
+        // A vonal megjelenése (fajta, stílus, vastagság, szín, nyíl, animáció) is átmegy; az elemre kötés és a doboz
+        // pontjához kötés nem, mert a weboldal-doboz nem része a vázlatnak, és az elrendezés úgyis újra kiosztja a dobozokat.
+        func add(_ from: String, _ to: String, _ label: String?, _ look: Connection) {
             guard kept.contains(from), kept.contains(to), from != to, seen.insert(from + "→" + to).inserted else { return }
-            var item: [String: Any] = ["from": from, "to": to]
+            var item = LineStyle.describe(look)
+            for key in ["from_element", "to_element", "from_at", "to_at"] { item[key] = nil }
+            item["from"] = from
+            item["to"] = to
             if let label, !label.isEmpty { item["label"] = label }
             links.append(item)
         }
         for edge in sheet.edges {
             guard let source = edge.source, let target = edge.target.node else { continue }
             if junctions.contains(target) {
-                for next in sheet.edges where next.source == target { if let end = next.target.node, !junctions.contains(end) { add(source, end, edge.label ?? next.label) } }
+                // Csomóponton át: a kimenő ág adja a nyilat és a megjelenést (azon van a nyílhegy).
+                for next in sheet.edges where next.source == target { if let end = next.target.node, !junctions.contains(end) { add(source, end, edge.label ?? next.label, next) } }
             } else if !junctions.contains(source) {
-                add(source, target, edge.label)
+                add(source, target, edge.label, edge)
             }
         }
         var result: [String: Any] = ["title": sheet.title, "nodes": nodes, "links": links, "text": sheetText(sheet).text,

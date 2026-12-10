@@ -122,7 +122,8 @@ extension Outline {
 
     /// - `existing`: a lap meglévő dobozai (hozzáadáskor): a vonalak vége és a konténer (`inside`) rájuk is mutathat a
     ///   valódi azonosítójukkal; az új dobozok a meglévők mellé (jobbra) kerülnek.
-    func drawing(existing: [Idea] = [], existingEdges: [Connection] = [], project: String = "") throws -> OutlineDrawing {
+    /// - `theme`: a lap témájának azonosítója (a dobozok méretezéséhez: a téma betűje szélesebb is lehet).
+    func drawing(existing: [Idea] = [], existingEdges: [Connection] = [], project: String = "", theme: Int? = nil) throws -> OutlineDrawing {
         let known = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var index: [String: Int] = [:]
         for (i, node) in nodes.enumerated() {
@@ -142,7 +143,18 @@ extension Outline {
             var own = Self.textSize(nodes[i].text, shape: nodes[i].shape, font: nodes[i].style.fontSize ?? 16)
             if let width = nodes[i].style.width { own.w = width }
             if let height = nodes[i].style.height { own.h = height }
-            return own
+            // Megadott méret nélkül a rajzoló tördelése dönt: ha így is levágná a szöveget (rombusz, nagybetűs, nagy betű,
+            // a téma betűje), a doboz nő.
+            guard nodes[i].style.width == nil, nodes[i].style.height == nil else { return own }
+            let long = nodes[i].text.count > 160 || nodes[i].text.contains("\n- ") || nodes[i].text.hasPrefix("- ")
+            var probe = Idea(id: "probe", text: nodes[i].text, position: Point(x: 0, y: 0), width: own.w, height: own.h,
+                             shape: nodes[i].shape.flatMap(Shape.init(rawValue:)) ?? .rounded, fill: "@2", textColor: "@1",
+                             alignment: long ? .left : .center)
+            var style = nodes[i].style
+            style.x = nil; style.y = nil; style.width = nil; style.height = nil
+            try? style.apply(to: &probe, project: project, at: "")
+            Self.grow(&probe, theme: theme)
+            return (probe.width, probe.height)
         }
         let children = placed.children, size = placed.size
         // Új lapon a rajz közepe az origó; meglévő lapon a meglévő dobozoktól jobbra, a tetejükhöz igazítva.
@@ -646,6 +658,25 @@ extension Outline {
         // Nem téglalap alakban a szöveg helye kisebb.
         if let shape, shape != "rounded", shape != "rectangle" { width = (width * 1.35).rounded(.up); tall = (tall * 1.5).rounded(.up) }
         return (min(4096, width), min(4096, tall))
+    }
+
+    /// A doboz mérete, amelyben a rajzoló már nem vágja le a szöveget: a becslés után a valódi tördeléssel ellenőrizve,
+    /// lépésenként (10 %) nő mindkét irányban, legfeljebb háromszorosára. `nil`: így is kifér (vagy nem sima doboz).
+    static func fitting(_ node: Idea, theme: Int?) -> (w: Double, h: Double)? {
+        guard node.type == "box", node.file == nil, !node.fillsWithPreview, node.fitText != true,
+              !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, labelOverflows(node, theme: theme) else { return nil }
+        var probe = node
+        for step in 1...20 {
+            let factor = 1 + Double(step) * 0.1
+            probe.width = min(4096, (node.width * factor).rounded(.up)); probe.height = min(4096, (node.height * factor).rounded(.up))
+            if !labelOverflows(probe, theme: theme) { break }
+        }
+        return (probe.width, probe.height)
+    }
+
+    /// A vázlat dobozának mérete: a becslést a rajzoló tördelése igazítja (alakzat, nagybetűsítés, a téma betűje).
+    static func grow(_ idea: inout Idea, theme: Int?) {
+        if let size = fitting(idea, theme: theme) { idea.width = size.w; idea.height = size.h }
     }
 
     static func randomID() -> String {

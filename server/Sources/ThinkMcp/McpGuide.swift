@@ -158,8 +158,8 @@ enum McpGuide {
         `curl -sS -X POST --data-binary @pictures.zip "<upload_url>"`.
           - Every file of the ZIP is stored in the folder of the sheet given in `path`, under its own name; folders \
         inside the ZIP are flattened, so file names must be unique.
-          - Limits: ZIP up to 100 MiB, up to 200 files, each file up to 12 MiB. Allowed are the usual image, audio, \
-        document and text types; the content must match the extension.
+          - Limits: ZIP up to 100 MiB, up to 200 files, each file up to 12 MiB. Any file type can be stored; \
+        for known types (images, audio, video, PDF, Office files) the content must match the extension.
           - The response lists `stored` and `skipped` (with the reason: already exists, too large, unsupported).
           - `place: true` (default) also puts every stored file on the sheet as a box, below the existing content; \
         with `place: false` they are only stored, and you place the ones you need with place_file.

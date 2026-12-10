@@ -5,6 +5,10 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### MCP: másik menet hibalistája (2026-12-10, `test/mcp-proba-2`)
++ A rögzített tartalmú konténer üzenete (húzás és méretezés közben) szemmel nincs megnézve a szerkesztőben.
++ A vonalfelirat új mérete (felső korlát: 22 px, vastag vonalon 40 px; a pontozott vonal nem duplázza) szemmel nincs megnézve a szerkesztőben.
+
 ### Szöveg- és kódfájl doboz: kijelöléskor ugrik a szöveg (2026-12-09)
 - `test/gorgetes` lap, `teszt.json` / `.css` / `.txt` doboz: szerkesztő módba lépéskor (kijelölés) a szöveg még mindig kb. 1 képpontot ugrik a nyugalmi (szerveres) képhez képest. A betűtípus, a sormagasság és a sortörés már egyezik (lásd DONE.md); a maradék eltérés oka nincs meg, a vizsgálat félbemaradt (a három doboztípus végigmérése Safariban és Chrome-ban nem készült el).
 

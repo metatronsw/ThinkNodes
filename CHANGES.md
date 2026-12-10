@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-10 éjfél után – Zárolás a konténer tartalmára; lap exportja csak a használt fájlokkal; AI (MCP): pontosabb ellenőrzés, figyelmeztetések
+
+- **Zárolás („Tartalom rögzítése”):** csak konténerre tehető, és a tartalmát rögzíti mindenkinek, az AI-nak is: a benne lévő doboz nem mozgatható, nem méretezhető, nem vehető ki, nem törölhető, és új doboz sem tehető bele. A szerkesztő próbálkozáskor üzenetet ír ki, az AI hibaüzenetet kap. A doboz szövege és megjelenése, valamint maga a konténer szerkeszthető marad.
+- **Lap exportja (.zip):** egy lap csomagjába csak a lapon használt fájlok és weboldalak kerülnek; a mappa és a projekt exportja továbbra is mindent visz.
+- **A mappa főlapjának törlése:** a megerősítés jelzi, hogy főlapról van szó; a helyére a mappa következő lapja lép.
+- **Vonalfelirat:** a mérete felülről korlátos (vastag, pontozott vonalon sem nő a dobozoknál nagyobbra).
+- **AI – szöveglevágás:** a `check_sheet` a rajz tördelésével dönti el, mi lóg ki (alakzat, nagybetűsítés, a téma betűje), és megadja a szükséges méretet; az AI által létrehozott és szerkesztett doboz ehhez nő.
+- **AI – figyelmeztetések (`warnings`):** nem létező lapra mutató link, a weboldalban nem található elem, a témában olvashatóra cserélt szövegszín, hibás JSON, külső erőforrás a weboldalban. A mentést nem akadályozzák.
+- **AI – nyilvános projekt:** a `browse`, a `read_web` és a `set_public` jelzi, ha a projekt eleve nyilvános (minden fájlja és weboldala belépés nélkül is megnyílik).
+- **AI – egyéb:** a vázlat-export a vonalak megjelenését is átadja; az `upload_zip` megjegyzése a fájldobozokra is rákerül; több diagram ugyanabból a táblázatból egymás alá kerül; a hibaüzenetek angolul jönnek.
+
 ## 2026-12-10 késő éjjel – AI-hozzáférés (MCP): központi végpont, egy token minden projektre; ellenőrzés kép nélkül; lapok át projektek között
 
 - **Új végpont: `https://<szerver>/mcp`** (az `mcp` projektnév foglalt). **A régi, projektenkénti címek (`/<projekt>/?mcp`) és tokenek megszűntek: a frissítés utáni első induláskor törlődnek.** Új tokent a Fiókom → AI-hozzáférés oldalon kell készíteni (projektválasztó nincs), és a kliensben a régi kapcsolatot erre cserélni. A token csak az `Authorization: Bearer` fejlécben adható meg.

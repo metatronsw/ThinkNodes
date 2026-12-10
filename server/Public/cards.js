@@ -131,7 +131,9 @@ export function documentEntries(card) {
       const name = card.dataset.title || decodeURIComponent(pathOf(card).split("/").pop() || "");
       const question = card.dataset.scope === "project"
         ? "Lomtárba helyezed az egész projektet – minden mappájával, lapjával és fájljával: " + name + "?"
-        : "Lomtárba helyezed a munkalapot: " + name + "?\nA mappa és a fájlok megmaradnak.";
+        : "Lomtárba helyezed a munkalapot: " + name + "?\nA mappa és a fájlok megmaradnak." +
+          // A főlap is törölhető: a helyére a mappa következő lapja lép (döntés 2026-12-10).
+          (card.dataset.main === "true" ? "\nEz a mappa főlapja: a helyére a mappa következő lapja lép." : "");
       if (confirm(question)) change(card, "delete");
     }, "trash"],
     [card.dataset.hidden === "true" ? "Megjelenítés" : "Elrejtés", () => change(card, "hide"), "eye"],

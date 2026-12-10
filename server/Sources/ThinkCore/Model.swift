@@ -4475,6 +4475,18 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// A szerveres raszterezés állapota egy projektben: `site` – a szerverszintű kapcsoló, `project` – az Admin engedélye.
+    /// A projekt bejelentkezés nélkül is olvasható-e: a vendég olvashatja, nincs jelszava, és az oldal nem kér belépést.
+    /// Ilyenkor a fájljai és weboldalai `set_public` nélkül is bárkinek megnyílnak (az MCP jelzi az AI-nak).
+    package func projectOpenToGuests(_ project: String) -> Bool {
+        lock.withLock {
+            guard (try? readSettings().requireLogin) == false,
+                  !project.isEmpty, !project.hasPrefix("."), !project.contains("/"), !project.contains("\\"),
+                  let url = try? settingsURL(root.appendingPathComponent(project, isDirectory: true)),
+                  files.fileExists(atPath: url.path), let rule = try? readPolicy(url) else { return false }
+            return rule.guestReadable == true && rule.passwordHash == nil
+        }
+    }
+
     package func serverRaster(project: String) -> (site: Bool, project: Bool) {
         lock.withLock {
             let site = (try? readSettings().serverRaster) == true

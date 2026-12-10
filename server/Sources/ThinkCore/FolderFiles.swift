@@ -554,7 +554,8 @@ extension WorksheetStore {
                 let y = bottom + 55 + height / 2
                 guard y + height / 2 <= 100_000 else { continue }
                 bottom = y + height / 2
-                updated.nodes.append(Idea(id: UUID().uuidString.lowercased(), type: type, file: canvasFile,
+                // Az azonosító a szerkesztőé formájú (32 hexadecimális jegy, editor.js id()).
+                updated.nodes.append(Idea(id: UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: ""), type: type, file: canvasFile,
                                           position: Point(x: x, y: y), width: 320, height: height, fill: "@2", textColor: "@1"))
                 media[canvasFile.asset] = name
             }

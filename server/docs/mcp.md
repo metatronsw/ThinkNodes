@@ -79,6 +79,11 @@ Gondolattérképet (`mindmap`: behúzott sorok, sugaras lap lesz belőle) és á
 hibát ad. A lefelé tartó ábra, amelyben kör vagy összefutó ág van, rétegzett elrendezést kap. A `read_sheet` `format: "text"` a lap tartalmát egy darabban, vázlatként
 adja vissza (cím, dobozok behúzva a konténerük alatt, vonalak), legfeljebb 60 000 karakterig (`truncated`).
 
+**Zárolás** (`locked`, a szerkesztőben „Tartalom rögzítése”, döntés 2026-12-10): csak konténerre tehető, és a tartalmát
+rögzíti. A benne lévő doboz nem mozgatható a konténerhez képest, nem méretezhető, nem vehető ki és nem törölhető, és új
+doboz sem kerülhet bele, sem embernek, sem az AI-nak: az AI hibaüzenetet kap, a szerkesztő üzenetsávban jelez. A doboz
+szövege és megjelenése módosítható; maga a konténer szerkeszthető, mozgatásakor a tartalma vele megy.
+
 **Átrendezés.** Az `arrange_sheet` a zárolt dobozokat a helyükön hagyja (azzal együtt, ami bennük van, és a konténerrel,
 amelyben állnak; a válasz `kept_locked` mezője mutatja a számukat). A vonal dobozhoz nem kötött vége a másik végén lévő
 dobozzal együtt mozdul. A rendezett dobozok a zárolt dobozok mellé kerülnek, nem rájuk. A fa-elrendezés (`down`, `right`)
@@ -161,8 +166,9 @@ curl -sS -X POST --data-binary @kepek.zip "<upload_url>"
 
 - A ZIP minden fájlja a `path`-ban megadott lap **mappájába** kerül, a saját nevén. A ZIP-en belüli mappák nem
   számítanak (a fájlok egy szintre kerülnek), ezért a neveknek egyedinek kell lenniük.
-- Korlátok: a ZIP legfeljebb 100 MiB, legfeljebb 200 fájl, egy fájl legfeljebb 12 MiB. A fájl típusának egyeznie kell
-  a kiterjesztésével (ugyanaz a szabály, mint a szerkesztő feltöltésénél).
+- Korlátok: a ZIP legfeljebb 100 MiB, legfeljebb 200 fájl, egy fájl legfeljebb 12 MiB. Bármilyen fájl feltölthető
+  (döntés 2026-12-10); ismert típusnál (kép, hang, videó, PDF, Office) a tartalomnak egyeznie kell a kiterjesztéssel
+  (ugyanaz a szabály, mint a szerkesztő feltöltésénél).
 - A válasz felsorolja, mi került be (`stored`) és mi maradt ki (`skipped`, okkal: már van ilyen nevű, túl nagy, nem
   támogatott típus).
 - `place: true` (alap): minden bekerült fájl dobozként a lapra is kerül, a meglévő tartalom alá. `place: false`: csak
@@ -221,7 +227,9 @@ A ZIP-ben az `index.html` legyen a legfelső szinten (egy közös gyökérmappa 
 
 `set_public` `name: "nev.web"`, `public: true`: az oldalt a címe birtokában bárki megnyithatja belépés nélkül, akkor
 is, ha a projekt privát. A `write_web` `public` mezője ugyanezt teszi. Az AI utasítása szerint ezt csak akkor teheti,
-ha a felhasználó kéri, és a címet meg kell mondania. `public: false` visszavonja.
+ha a felhasználó kéri, és a címet meg kell mondania. `public: false` visszavonja. Nyilvános projektben (vendég olvashatja, jelszó
+nélkül) minden fájl és weboldal eleve megnyílik belépés nélkül: ezt a `browse` (`project_public: true`, a projektlistában
+`public: true`), a `read_web` és a `set_public` válasza jelzi.
 
 ## 4. JavaScript: adminisztrátori jóváhagyás
 
@@ -339,13 +347,16 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
 ## 9. Ellenőrzés kép nélkül, olcsóbb kép
 
 - **`check_sheet`** (`path`): a lap geometriájából számolt hibalista, kép nélkül (pár száz token): egymást fedő dobozok
-  (`overlap`, a fedés területével), a dobozba nem férő szöveg (`text_overflow`, `needed_height`), konténerből kilógó doboz
+  (`overlap`, a fedés területével), a rajzon levágott szöveg (`text_overflow`, a rajzoló tördelésével: alakzat, nagybetűsítés, a téma betűje; `needed_width`, `needed_height`), konténerből kilógó doboz
   (`outside_container`), dobozon átfutó vonal (`line_through_box`), egymásra vagy dobozra lógó vonalfelirat
   (`label_overlap`, `label_on_box`), elszigetelt doboz (`isolated`, ha a lapon van vonal), és a vonalkeresztezések száma
   (`crossings`). A vonalat a két doboza közti egyenesként vizsgálja (a görbe vonal ettől eltérhet); a szöveg magasságát
   a szerkesztő betűszélességeivel becsüli.
 - Az író eszközök (`create_sheet`, `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart`) válasza `issues` mezőben
   ugyanezt adja az általuk érintett dobozokra és vonalakra (legfeljebb 20), így többnyire külön hívás sem kell.
+- `warnings` (a mentést nem akadályozza, 2026-12-10): nem létező lapra mutató link (`missing_sheet`), a weboldalban nem
+  található elem (`element_not_found`), olvashatóra cserélt szövegszín (`text_color_overridden`). Az `add_file` és az
+  `add_structure` jelzi a hibás JSON-t, a `write_web` a külső erőforrást (`external_resources`: megjelenítéskor tiltott).
 - **`view_sheet`**: alapból 800 képpont széles (a kép drága; nagyobbat csak részlethez). `if_revision`: ha a lap az
   utolsó kép óta nem változott, `unchanged: true` jön kép nélkül. `highlight: "changed"`: az AI ugyanerről a lapról
   készült előző képe óta változott dobozok narancs keretet kapnak (`highlighted`).

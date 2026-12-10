@@ -670,12 +670,12 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
 
         // Fájlok egyben: a ZIP mappái nélkül, a saját nevükön; az azonos nevű második kimarad; dobozként a lapra.
         let pack = McpZip.archive([("kepek/egy.png", png), ("ketto.png", png), ("adat.csv", Data("a;b\n1;2\n".utf8)), ("masik/egy.png", png)])
-        let packed = try await send(try await tool(browser, project: key, token: token, "upload_zip", ["path": sheetPath, "kind": "files"]), pack)
+        let packed = try await send(try await tool(browser, project: key, token: token, "upload_zip", ["path": sheetPath, "kind": "files", "comment": "zip teszt"]), pack)
         #expect(packed.status == .ok && Set(packed.json["stored"] as? [String] ?? []) == ["egy.png", "ketto.png", "adat.csv"])
         #expect((packed.json["skipped"] as? [[String: Any]])?.first?["file"] as? String == "egy.png")
         #expect((packed.json["boxes"] as? [[String: Any]])?.count == 3 && exists("egy.png") && exists("adat.csv"))
         let filed = try load(sheetPath).nodes.filter { $0.file != nil }
-        #expect(filed.count == 3)
+        #expect(filed.count == 3 && filed.allSatisfy { $0.text == "zip teszt" })
         for (i, a) in filed.enumerated() { for b in filed[(i + 1)...] { #expect(!overlaps(a, b)) } }
         #expect((try await tool(browser, project: key, token: token, "browse", ["path": ""])["files"] as? [String])?.contains("ketto.png") == true)
         // Csak tárolva (`place: false`), majd külön a lapra; másodszor már ott van.
@@ -810,6 +810,11 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(drawn.type == "chart" && drawn.chart == ChartSettings(kind: "line", labels: 0, values: [1]))
         #expect(charted.edges.contains { $0.source == tableBox && $0.target.node == drawn.id })
         for other in charted.nodes where other.id != drawn.id { #expect(!overlaps(drawn, other)) }
+        // Még három diagram ugyanabból a táblázatból: a vonalaik nem futnak át más dobozon.
+        for kind in ["bar", "pie", "line"] {
+            let more = try await tool(browser, project: key, token: token, "add_chart", ["path": sheetPath, "table": tableBox, "kind": kind, "labels": "A", "values": ["B"]])
+            #expect(((more["issues"] as? [[String: Any]]) ?? []).allSatisfy { $0["problem"] as? String != "line_through_box" && $0["problem"] as? String != "overlap" }, "\(more)")
+        }
         #expect((try await tool(browser, project: key, token: token, "add_chart", ["path": sheetPath, "table": note]))["error"] != nil)
 
         // Fájl és weboldal átnevezése, lomtárba tétele; a weboldal doboza követi az új nevet.
@@ -1434,6 +1439,19 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     #expect(has("overlap") { ($0["boxes"] as? [String]).map(Set.init) == ["a", "b"] })
     #expect(has("text_overflow") { $0["box"] as? String == "hosszu" && ($0["needed_height"] as? Double ?? 0) > 48 })
     #expect(has("outside_container") { $0["box"] as? String == "kint" && $0["container"] as? String == "k" })
+    // A rajzoló tördelése dönt: a szűk rombusz levágja a szót, a vázlat mérete viszont elég (rombusz; nagybetűs, nagy,
+    // félkövér szöveg a terminál témáján is).
+    let diamond = try Outline(arguments: ["nodes": [["id": "d", "text": "Döntés", "shape": "diamond"]]]).drawing().nodes[0]
+    #expect(!labelOverflows(diamond, theme: nil))
+    var tight = diamond
+    tight.width = 96; tight.height = 48
+    let fit = try #require(Outline.fitting(tight, theme: nil))
+    #expect(fit.w > 96 && fit.h > 48)
+    let tightSheet = Worksheet(appearance: Appearance(), title: "Rombusz", nodes: [tight], edges: [])
+    #expect(SheetCheck.run(tightSheet).issues.contains { $0["problem"] as? String == "text_overflow" && $0["needed_width"] as? Double == fit.w })
+    let mono = try McpThemes.resolve(theme: "NCurses", palette: nil, current: Appearance()).theme
+    let loud = try Outline(arguments: ["nodes": [["id": "u", "text": "A1 félkövér és nagy szöveg", "font_size": 22, "bold": true, "uppercase": true]]]).drawing(theme: mono).nodes[0]
+    #expect(!labelOverflows(loud, theme: mono))
     #expect(has("line_through_box") { $0["box"] as? String == "kozep" })
     #expect(report.crossings >= 1)
     #expect(has("isolated") { ($0["boxes"] as? [String])?.contains("magany") == true })
@@ -1481,20 +1499,59 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         }
         // Forrás: egy lap fájllal, weboldallal és egy másik lapról rá mutató linkkel.
         _ = try await call("create_folder", ["parent": from, "name": "Anyag"])
-        let made = try await call("create_sheet", ["folder": from + "/anyag", "title": "Terv", "nodes": [["id": "a", "text": "**Cél**"], ["id": "b", "text": "Lépés", "parent": "a"]]])
+        let made = try await call("create_sheet", ["folder": from + "/anyag", "title": "Terv", "nodes": [["id": "a", "text": "**Cél**"], ["id": "b", "text": "Lépés"]],
+                                                 "links": [["from": "a", "to": "b", "style": "dashed", "thickness": 3, "arrow": "both", "line": "curve", "label": "majd"]]])
         let sheet = try #require(made["path"] as? String)
         #expect(made["error"] == nil && sheet == from + "/anyag/terv")
         _ = try await call("add_file", ["path": sheet, "filename": "jegyzet.md", "content": "# Jegyzet"])
+        // A mappa másik lapjának fájlja: a lap csomagjába nem kerül.
+        let other = try #require(try await call("create_sheet", ["folder": from + "/anyag", "title": "Másik", "nodes": [["id": "m", "text": "M"]]])["path"] as? String)
+        _ = try await call("add_file", ["path": other, "filename": "felesleges.txt", "content": "nem kell"])
         _ = try await call("write_web", ["folder": from + "/anyag", "name": "oldal", "files": [["path": "index.html", "content": "<h1 id=\"c\">Szia</h1>"]]])
         _ = try await call("place_web", ["path": sheet, "web": from + "/anyag/oldal.web"])
         let linker = try #require(try await call("create_sheet", ["folder": from, "title": "Mutató", "nodes": [["id": "x", "text": "Ide"]]])["path"] as? String)
         let linkerBox = try #require(((try await call("read_sheet", ["path": linker]))["nodes"] as? [[String: Any]])?.first?["id"] as? String)
         #expect((try await call("edit_sheet", ["path": linker, "update": [["id": linkerBox, "sheet": sheet]]]))["error"] == nil)
 
+        // Figyelmeztetések (a mentés megtörténik): nem létező lap, a weboldal nem létező eleme, hibás JSON, külső kép.
+        let missing = try await call("add_to_sheet", ["path": linker, "nodes": [["id": "n", "text": "Sehova", "sheet": from + "/nincs"]]])
+        #expect((missing["warnings"] as? [[String: Any]])?.first?["problem"] as? String == "missing_sheet", "\(missing)")
+        let terv = try #require((try await call("read_sheet", ["path": sheet, "detail": true]))["nodes"] as? [[String: Any]])
+        let goal = try #require(terv.first { ($0["text"] as? String)?.contains("Cél") == true }?["id"] as? String)
+        let page = try #require(terv.first { $0["web"] != nil }?["id"] as? String)
+        let wrong = try await call("edit_sheet", ["path": sheet, "add_links": [["from": goal, "to": page, "to_element": "nincs-ilyen"], ["from": page, "to": goal, "from_element": "c"]]])
+        let problems = (wrong["warnings"] as? [[String: Any]]) ?? []
+        #expect(problems.count == 1 && problems.first?["element"] as? String == "#nincs-ilyen", "\(wrong)")
+        #expect((try await call("add_file", ["path": linker, "filename": "rossz.json", "content": "{nem json"]))["warning"] != nil)
+        #expect((try await call("add_file", ["path": linker, "filename": "jo.json", "content": "{\"a\": 1}"]))["warning"] == nil)
+        let outside = try await call("write_web", ["folder": from, "name": "kulso", "files": [["path": "index.html", "content": "<img src=\"https://example.com/x.png\"><a href=\"https://example.com\">ok</a>"]]])
+        #expect((outside["external_resources"] as? [[String: Any]])?.count == 1, "\(outside)")
+
+        // Zárolt konténer: a tartalma rögzített (mozgatás, méretezés, törlés, új doboz: hiba); a zárolás csak konténerre tehető.
+        let fixed = try await call("create_sheet", ["folder": from, "title": "Rögzített", "nodes": [["id": "g", "text": "Csoport", "locked": true],
+            ["id": "d", "text": "Benne", "inside": "g"], ["id": "e", "text": "Kint"]]])
+        let fixedPath = try #require(fixed["path"] as? String)
+        let ids = try #require(fixed["ids"] as? [String: String])
+        let (group, inner, outer) = (ids["g"]!, ids["d"]!, ids["e"]!)
+        func refused(_ arguments: [String: Any]) async throws -> Bool {
+            ((try await call("edit_sheet", ["path": fixedPath].merging(arguments) { $1 }))["error"] as? String)?.contains("locked container") == true
+        }
+        #expect(try await refused(["update": [["id": inner, "x": 900]]]))
+        #expect(try await refused(["update": [["id": inner, "width": 400]]]))
+        #expect(try await refused(["delete_boxes": [inner]]))
+        #expect(((try await call("add_to_sheet", ["path": fixedPath, "nodes": [["id": "u", "text": "Új", "inside": group]]]))["error"] as? String)?.contains("locked container") == true)
+        #expect((try await call("edit_sheet", ["path": fixedPath, "update": [["id": inner, "text": "Átírva", "color": "red"]]]))["error"] == nil)
+        #expect(((try await call("edit_sheet", ["path": fixedPath, "update": [["id": outer, "locked": true]]]))["error"] as? String)?.contains("no boxes inside") == true)
+        #expect((try await call("edit_sheet", ["path": fixedPath, "update": [["id": group, "locked": false], ["id": inner, "width": 400]]]))["error"] == nil)
+
         // Vázlat: create_sheet-be visszaadható; a fájl- és weboldal-doboz kimarad.
         let outline = try await call("export_sheet", ["path": sheet])
         #expect((outline["nodes"] as? [[String: Any]])?.count == 2 && (outline["links"] as? [[String: Any]])?.count == 1 && (outline["skipped"] as? [[String: Any]])?.count == 2)
         #expect((outline["text"] as? String)?.contains("Lépés") == true)
+        // A vonal megjelenése is átmegy (a create_sheet változatlanul visszaveszi).
+        let look = try #require((outline["links"] as? [[String: Any]])?.first)
+        #expect(look["style"] as? String == "dashed" && look["thickness"] as? Int == 3 && look["arrow"] as? String == "both"
+                && look["line"] as? String == "curve" && look["label"] as? String == "majd")
         let rebuilt = try await call("create_sheet", ["folder": to, "title": "Újraépítve", "nodes": outline["nodes"]!, "links": outline["links"]!])
         #expect(rebuilt["boxes"] as? Int == 2 && rebuilt["lines"] as? Int == 1)
 
@@ -1509,6 +1566,8 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         let imported = try await browser.sendRequest(.POST, upload, body: zip.body)
         #expect(imported.status == .ok && imported.body.string.contains("\"\(to)\\/behozott\"") || imported.body.string.contains("\"\(to)/behozott\""))
         #expect(exists(to + "/behozott"))
+        let unpacked = (FileManager.default.enumerator(atPath: root.appendingPathComponent(to + "/behozott").path)?.allObjects as? [String]) ?? []
+        #expect(unpacked.contains { $0.hasSuffix("jegyzet.md") } && !unpacked.contains { $0.hasSuffix("felesleges.txt") }, "\(unpacked)")
         // Ugyanoda újra: új név, nem csere.
         let again = try await call("import_sheet", ["folder": to, "name": "Behozott"])
         let second = try await browser.sendRequest(.POST, try #require((again["upload_url"] as? String).flatMap { URL(string: $0)?.path }), body: zip.body)
@@ -1532,6 +1591,13 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         // Mappa áthelyezése más projektbe (csomagként), az eredeti a lomtárba.
         let folderMove = try await call("move_folder", ["path": from + "/anyag", "folder": to])
         #expect(folderMove["error"] == nil && (folderMove["path"] as? String)?.hasPrefix(to + "/anyag") == true && !exists(from + "/anyag"))
+        // A mappa főlapja törölhető: figyelmeztetés, a helyére a mappa következő lapja lép.
+        let movedFolder = try #require(folderMove["path"] as? String)
+        let mainBefore = try store.sheetPath(movedFolder.split(separator: "/").map(String.init))
+        let gone = try await call("delete_sheet", ["path": McpServer.relative(mainBefore)])
+        let mainAfter = try store.sheetPath(movedFolder.split(separator: "/").map(String.init))
+        #expect(gone["warning"] != nil && mainAfter.sheet != nil && mainAfter.sheet != mainBefore.sheet
+                && gone["main_sheet"] as? String == McpServer.relative(mainAfter), "\(gone)")
         // A kikapcsolt célprojektbe semmi nem megy.
         _ = try store.manage(try WorksheetPath([to]), operation: DocumentAction(scope: "project", action: "ai"), user: anna, unlocks: [])
         #expect(((try await call("move_sheet", ["path": linker, "folder": to]))["error"] as? String)?.contains("switched off") == true)
