@@ -425,6 +425,28 @@ extension Worksheet {
             surfaces[node.id] = value
             return value
         }
+        // A doboz fölött / alatt álló szöveg (név, megjegyzés) a mögötte lévő felülethez olvasható: konténerben a
+        // legbelső konténer, amelybe a szöveg sávja beleesik (kilógó doboznál a következő, végül a vászon); két
+        // különböző háttérnél az a tinta, amelyik a rosszabbikon is jobban olvasható (editor.js outsideInk).
+        func back(_ node: Idea, _ y: Double) -> String {
+            var current = node, depth = 0
+            while depth < 32, let parent = current.parent, parent != current.id, let index = indexByID[parent] {
+                let host = sheet.nodes[index]
+                if abs(node.position.x - host.position.x) <= host.width / 2, abs(y - host.position.y) <= host.height / 2 { return surface(host, 0) }
+                current = host; depth += 1
+            }
+            return canvasColor
+        }
+        func outside(_ node: Idea, _ first: Double, _ second: Double) -> String? {
+            let backs = [back(node, first), back(node, second)]
+            if backs[0] == backs[1] { return canvasInk(background: backs[0], candidates: inks) }
+            return inks.map { color in (color, backs.map { contrastRatio(color, $0) ?? 0 }.min() ?? 0) }.max { $0.1 < $1.1 }?.0
+        }
+        for i in sheet.nodes.indices where sheet.nodes[i].parent != nil {
+            let node = sheet.nodes[i], top = node.position.y - node.height / 2, bottom = node.position.y + node.height / 2
+            sheet.nodes[i].canvasInk = outside(node, top - 4, top - 20)
+            sheet.nodes[i].canvasInkBelow = outside(node, bottom + 4, bottom + 24)
+        }
         let readable = sheet.nodes.map { labelInk($0, background: canvasColor, under: under($0, 0), graphics: theme.graphics, candidates: inks) }
         for i in sheet.nodes.indices { sheet.nodes[i].labelInk = readable[i] }
         for i in sheet.edges.indices {

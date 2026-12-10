@@ -445,6 +445,46 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
     return result
 }
 
+/// Az azonos tartalmú sima dobozok csoportjai (`read_sheet` `duplicates`): ugyanaz a szöveg és ugyanaz a felirat. Ebből
+/// látja az AI, mit érdemes példánnyá tenni (`edit_sheet` `update` `instance_of`), a teljes lap letöltése nélkül.
+/// `match`: csak azok a csoportok, amelyek szövege vagy felirata tartalmazza (kis- és nagybetű nem számít).
+func duplicateGroups(_ sheet: Worksheet, match: String? = nil, limit: Int = 200) -> [String: Any] {
+    let containers = Set(sheet.nodes.compactMap(\.parent))
+    var groups: [String: [Idea]] = [:], order: [String] = []
+    for node in sheet.nodes where node.type == "box" && !containers.contains(node.id) {
+        let text = node.text.trimmingCharacters(in: .whitespacesAndNewlines), name = node.boxName ?? ""
+        guard !text.isEmpty || !name.isEmpty else { continue }
+        if let match, !match.isEmpty, !(text + "\n" + name).lowercased().contains(match.lowercased()) { continue }
+        let key = name + "\u{1}" + text
+        if groups[key] == nil { order.append(key) }
+        groups[key, default: []].append(node)
+    }
+    let found = order.compactMap { groups[$0] }.filter { $0.count > 1 }.sorted { $0.count > $1.count }
+    let list = found.prefix(limit).map { members -> [String: Any] in
+        let first = members[0]
+        var item: [String: Any] = ["text": first.text.count > 200 ? String(first.text.prefix(200)) + "…" : first.text, "count": members.count,
+                                   "boxes": members.map { node -> [String: Any] in
+                                       var box: [String: Any] = ["id": node.id]
+                                       if let parent = node.parent { box["inside"] = parent }
+                                       if let group = node.instance { box["instance"] = group }
+                                       return box
+                                   }]
+        if let name = first.boxName { item["name"] = name }
+        // Egyezik-e a megjelenés (a példányok közös mezői): ha igen, példánnyá tételkor semmi látható nem változik.
+        item["same_look"] = members.allSatisfy { $0.sharedPart(id: "g") == first.sharedPart(id: "g") }
+        let instanced = Set(members.compactMap(\.instance))
+        item["already_instances"] = instanced.count == 1 && members.allSatisfy { $0.instance != nil }
+        return item
+    }
+    var result: [String: Any] = ["title": sheet.title, "revision": sheet.revision, "duplicates": list, "groups": found.count,
+                                 "boxes_in_groups": found.reduce(0) { $0 + $1.count }]
+    if found.count > list.count { result["note"] = "Only the \(limit) largest groups are listed; narrow with `match`." }
+    else if !list.isEmpty {
+        result["next"] = "To make a group share one content: pick one box as the source and send edit_sheet update [{id: <other box>, instance_of: <source id>}] for the others (dry_run first). The boxes keep their place, container and lines; where `same_look` is false they take the source's size and look."
+    }
+    return result
+}
+
 /// Meglévő lap módosítása (`edit_sheet`): dobozok és vonalak a valódi azonosítójukkal (a `read_sheet`-ből).
 struct SheetEdit: Equatable {
     struct Update: Equatable {
@@ -464,6 +504,9 @@ struct SheetEdit: Equatable {
         var label: String?
         var labelAngle: Double?
         var size: Double?
+        /// Meglévő doboz példánnyá tétele: egy másik meglévő doboz azonosítója (a doboz a helyén, a konténerében, a
+        /// vonalaival marad; a közös mezőket – szöveg, név, méret, megjelenés – a forrástól veszi át).
+        var instanceOf: String?
     }
     /// Új vonalcsomópont (`add_junctions`): kis pont a vásznon, amelyben vonalak találkoznak. `id`: helyi név, amellyel
     /// ugyanennek a hívásnak az `add_links` vonalai hivatkoznak rá. `onLine`: meglévő vonal, amelyet a csomópont kettévág.
@@ -576,7 +619,8 @@ struct SheetEdit: Equatable {
                 guard (text?.count ?? 0) <= Outline.textLimit else { throw OutlineError("update[\(index)].text is longer than \(Outline.textLimit) characters.") }
                 return Update(id: id, text: text, name: item["name"] as? String, comment: item["comment"] as? String, detach: item["detach"] as? Bool, color: item["color"] as? String, shape: item["shape"] as? String,
                               url: item["url"] as? String, style: try BoxStyle(item, at: "update[\(index)]"),
-                              label: item["label"] as? String, labelAngle: (item["label_angle"] as? NSNumber)?.doubleValue, size: (item["size"] as? NSNumber)?.doubleValue)
+                              label: item["label"] as? String, labelAngle: (item["label_angle"] as? NSNumber)?.doubleValue, size: (item["size"] as? NSNumber)?.doubleValue,
+                              instanceOf: item["instance_of"] as? String)
             }
         }
         if let raw = arguments["delete_boxes"] {
@@ -697,6 +741,22 @@ struct SheetEdit: Equatable {
                 node.boxName = line.isEmpty ? nil : String(line.prefix(Idea.nameLimit))
             }
             if update.detach == true { node.instance = nil; node.instanceNo = nil }
+            if let source = update.instanceOf {
+                guard source != node.id else { throw OutlineError("\(place): `instance_of` must be another box.") }
+                guard node.type == "box", !container, node.link == nil, node.structure == nil, node.list == nil else {
+                    throw OutlineError("\(place): only a plain box without a link and without boxes inside can become an instance.")
+                }
+                let target = sheet.nodes.first { $0.id == source }
+                if let group = node.instance, group != target?.instance {
+                    throw OutlineError("\(place) is already an instance of another box; detach it first (`detach: true`), then set `instance_of`.")
+                }
+                if node.instance == nil {
+                    // A saját mezők (hely, konténer, megjegyzés, címkék, zárolás) maradnak; a vonalak a doboz azonosítójához kötöttek.
+                    let own = (comment: node.comment, tags: node.tags)
+                    try Self.makeInstance(&node, of: source, in: &sheet, others: [])
+                    node.comment = own.comment; node.tags = own.tags
+                }
+            }
             if update.url?.isEmpty == false, node.instance != nil { throw OutlineError("\(place): an instance box cannot have a link; detach it first (`detach: true`).") }
             if let comment = update.comment {
                 guard node.type == "box" else { throw OutlineError("\(place): `comment` is for plain boxes; on file and preview boxes (`text_is: comment`) the comment is the `text`.") }

@@ -138,7 +138,11 @@ enum McpGuide {
         lines, comment and tags. Changing a shared field on any of them with edit_sheet changes all of them (dry_run \
         lists them). `instance_no` is the number shown after the name, like "Server (2)" (always 1..N in creation order; it shifts when an instance is deleted). Create one with \
         add_to_sheet: a node with `instance_of: "<real id of a plain box>"`. `detach: true` in edit_sheet `update` \
-        makes an instance independent. Containers, linked boxes, file boxes and lines cannot be instances.
+        makes an instance independent. Containers, linked boxes, file boxes and lines cannot be instances. \
+        An existing box becomes an instance with edit_sheet `update`: {id, instance_of: "<id of the box to follow>"} \
+        (it keeps its id, place, container, lines, comment and tags and takes the other box's shared fields). \
+        read_sheet {duplicates: true, match: "..."} returns only the groups of plain boxes with the same text and \
+        name (count, ids, container, `same_look`, `already_instances`), so a large sheet need not be read whole.
         - A plain box can also have a comment under it: its own `comment` field (read_sheet shows it; edit_sheet \
         `update` sets it, "" removes it). Plain text, at most 2 lines and 200 characters. The box `text` stays the \
         text inside the box.

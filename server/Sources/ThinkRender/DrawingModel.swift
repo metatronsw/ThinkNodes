@@ -371,6 +371,8 @@ package struct Idea: Codable, Equatable, Sendable {
     /// A vászon előtt álló szöveg (a doboz neve, a fájlnév, a megjegyzés, a link felirata) olvasható színe: világos
     /// vásznon sötét, sötéten világos; nem tárolt mező, a `Worksheet.painted` tölti ki (Rendering.swift canvasInk).
     package var canvasInk: String? = nil
+    /// Ugyanez a doboz alatt álló szövegre (megjegyzés): konténerben a név és a megjegyzés más háttér fölé eshet.
+    package var canvasInkBelow: String? = nil
     /// Kiemelt szabadkézi doboz alapszíne (a tábla színe); nem tárolt mező, a renderWorksheetCanvas tölti ki.
     package var sketchBase: String? = nil
     /// Vászonszínű felület textúrás vásznon: a keret színe a vászonszínből (a kitöltés ilyenkor mintára mutat);

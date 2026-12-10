@@ -118,7 +118,33 @@ enum McpTable {
 
     /// A táblázatdoboz mérete a tartalomhoz (a szerkesztő alap oszlopszélességével és sormagasságával számolva).
     static func boxSize(_ document: TableDocument) -> (width: Double, height: Double) {
-        (min(1200, max(240, 56 + Double(document.size.cols) * 104)), min(900, max(120, 44 + Double(document.size.rows) * 26)))
+        let columns = (0..<document.size.cols).reduce(0.0) { $0 + (document.cols?[CellAddress.columnName($1)]?.w ?? TableHTML.defaultColumnWidth) }
+        return (min(1600, max(240, 56 + columns)), min(900, max(120, 44 + Double(document.size.rows) * 26)))
+    }
+
+    /// Oszlopszélességek: az AI által adottak (`widths`: betű → képpont), a többi – ha még nincs tárolt szélessége –
+    /// a leghosszabb cellájához igazodik (a levágott szöveg olvashatatlan a vásznon és a képen).
+    static func fitColumns(_ document: inout TableDocument, widths: [String: Any]) throws {
+        var columns = document.cols ?? [:]
+        var given = Set<String>()
+        for (raw, value) in widths {
+            let index = try column(raw, at: "`column_widths`")
+            guard let width = (value as? NSNumber)?.doubleValue, (24...1000).contains(width) else { throw OutlineError("`column_widths`: a width is a number of pixels between 24 and 1000 (column \(raw)).") }
+            let name = CellAddress.columnName(index)
+            columns[name] = ColumnInfo(w: width.rounded()); given.insert(name)
+        }
+        for col in 0..<document.size.cols {
+            let name = CellAddress.columnName(col)
+            guard !given.contains(name), columns[name]?.w == nil else { continue }
+            var longest = 0
+            for row in 0..<min(document.size.rows, 2_000) {
+                let cell = document[CellAddress(row: row, col: col)]
+                longest = max(longest, TableFormat.display(cell?.v, document.style(of: cell).fmt).count)
+            }
+            let needed = (Double(longest) * 7.6 + 22).rounded()
+            if needed > TableHTML.defaultColumnWidth { columns[name] = ColumnInfo(w: min(420, needed)) }
+        }
+        document.cols = columns.isEmpty ? nil : columns
     }
 
     /// Oszlop az AI-tól: betű ("B") vagy 1-től számolt sorszám → 0-tól számolt index.

@@ -1393,7 +1393,7 @@ private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: Visual
     local.position = Point(x: 0, y: 0)
     // Sima doboz megjegyzése (`comment`): a vászon előtt áll, ezért a vászonhoz olvasható színnel (editor.js renderBoxComment).
     let hasBoxNote = node.type == "box" && !node.commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    if hasBoxNote { local.textColor = node.canvasInk ?? node.textColor }
+    if hasBoxNote { local.textColor = node.canvasInkBelow ?? node.canvasInk ?? node.textColor }
     let noteBelow = !(hasNoteBelow || hasBoxNote) ? "" : staticBelow(local, top: y, includeLink: false)
     let previewImage = preview.map { url in
         if node.fillsWithPreview {

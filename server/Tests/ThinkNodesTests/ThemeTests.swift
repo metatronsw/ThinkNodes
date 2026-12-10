@@ -401,3 +401,32 @@ import VaporTesting
         """#.utf8))
     #expect(both.modes == ["light", "dark"])
 }
+
+// A doboz neve és megjegyzése a mögötte lévő felülethez olvasható: sötét konténerben világos, a konténerből kilógó
+// doboznál (a név már a vászon fölött áll) a vászonhoz igazodik; félig kilógva a rosszabbik háttérhez is olvasható.
+@Test func nameAndCommentInkFollowTheContainerBehindThem() throws {
+    func box(_ id: String, x: Double, y: Double, parent: String? = nil) -> Idea {
+        var node = Idea(id: id, text: "x", position: Point(x: x, y: y), width: 120, height: 60, parent: parent, boxName: "Név")
+        node.comment = "megjegyzés"
+        return node
+    }
+    var host = Idea(id: "host", text: "Konténer", position: Point(x: 0, y: 0), width: 600, height: 400, fill: "#0b1420", container: true, boxName: "Konténer neve")
+    host.verticalAlignment = .top
+    let sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: [
+        host, box("in", x: 0, y: 0, parent: "host"), box("top", x: 0, y: -190, parent: "host"), box("low", x: 0, y: 190, parent: "host"),
+        box("free", x: 900, y: 0)], edges: []).painted(mode: "light")
+    func node(_ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
+    let canvas = try #require(node("free").canvasInk)
+    // A konténer saját neve a vászon fölött áll.
+    #expect(node("host").canvasInk == canvas)
+    // Belül: mindkét szöveg a sötét konténeren, a vászonétól eltérő (világos) tintával.
+    let inside = try #require(node("in").canvasInk)
+    #expect(inside != canvas && node("in").canvasInkBelow == inside)
+    #expect((contrastRatio(inside, "#0b1420") ?? 0) > (contrastRatio(canvas, "#0b1420") ?? 0))
+    // Felül kilógó doboz: a neve a vásznon (sötét tinta), a megjegyzése a konténeren (világos tinta); alul fordítva.
+    #expect(node("top").canvasInk == canvas && node("top").canvasInkBelow == inside)
+    #expect(node("low").canvasInk == inside && node("low").canvasInkBelow == canvas)
+    // A rajzban a név a kiszámolt színnel áll.
+    let svg = renderWorksheetCanvas(Worksheet(appearance: Appearance(), title: "Lap", nodes: [host, box("in", x: 0, y: 0, parent: "host")], edges: []).painted(mode: "light"), siteHost: nil)
+    #expect(svg.contains("class=\"node-name\"") && svg.contains("fill=\"\(inside)\""))
+}

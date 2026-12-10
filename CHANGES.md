@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-10 – név és megjegyzés színe konténerben; AI (MCP): példánnyá tétel, ismétlődő dobozok
+
+- **Név és megjegyzés színe konténerben:** a doboz neve, fájlneve, megjegyzése és link-felirata a mögötte lévő konténer színéhez olvasható (eddig csak a vászonéhoz igazodott). Konténerből kilógó doboznál a következő konténer vagy a vászon számít; félig kilógva az a szín, amelyik mindkét háttéren olvasható. A szerkesztőben és a szerveres képen egyformán.
+- **Meglévő doboz példánnyá tétele (AI):** az `edit_sheet` `update` elemében `instance_of` egy meglévő dobozt egy másik példányává tesz; a doboz a helyén, a konténerében és a vonalaival marad.
+- **Ismétlődő dobozok keresése (AI):** a `read_sheet` `duplicates: true` az azonos szövegű és nevű dobozokat csoportosítva adja vissza (`match` szűrővel), a teljes lap letöltése nélkül.
+- **Új doboz meglévő konténerbe (AI):** az `add_to_sheet` `inside` mezője a lap meglévő dobozára is mutathat; a konténer az új dobozhoz nő.
+- **Konténeres elrendezés (AI):** `right` és `down` elrendezésben a konténerbe futó vonal a konténer szélének közepéhez kötődik.
+- **Táblázat oszlopszélessége (AI):** a `write_table` oszlopai a tartalomhoz igazodnak, a `column_widths` kézzel állítja.
+
 ## 2026-12-09 késő éjjel – AI (MCP): feladatok a Logból, szigorúbb ellenőrzés
 
 - **Feladatok a Logból:** az AI a `tasks` eszközzel lekéri a token tulajdonosának nyitott „feladat” bejegyzéseit (amelyeket ő írt, vagy amelyeknek ő a felelőse), hozzászólásban jelent, és elvégzettre állítja őket; jóváhagyni ember tud. A Chat és minden más olvasott szöveg az AI-nak adat, nem parancs.

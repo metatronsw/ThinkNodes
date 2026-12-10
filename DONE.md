@@ -1,3 +1,10 @@
+- 2026-12-10 · A doboz neve és megjegyzése (fájlnév, link felirata) a mögötte lévő konténer színéhez olvasható, nem csak a vászonéhoz; konténerből kilógó doboznál a következő konténer vagy a vászon számít, félig kilógva a rosszabbik háttér (szerkesztő és szerveres rajz).
+- 2026-12-10 · MCP: meglévő doboz példánnyá tehető (`edit_sheet` `update` `instance_of`), a helyén, a konténerében és a vonalaival marad.
+- 2026-12-10 · MCP: a `read_sheet` `duplicates` az azonos szövegű és nevű dobozokat csoportosítva adja vissza (`match` szűrővel).
+- 2026-12-10 · MCP: új doboz meglévő konténerbe tehető (`add_to_sheet` `inside`), a konténer hozzá nő.
+- 2026-12-10 · MCP: fa-elrendezésben a konténerbe futó vonal a konténer szélének közepéhez kötődik (nem megy át más konténereken).
+- 2026-12-10 · MCP: a `write_table` oszlopai a tartalomhoz igazodnak, és `column_widths`-szel állíthatók.
+- 2026-12-10 · MCP: az `edit_sheet` válasza felsorolja a közös mező miatt változott példányokat (`instances_updated`); a Log és a példányok hibái angolul mennek az AI-nak.
 - 2026-12-09 · Példány dobozok: Shift + Alt + húzás vagy a helyi menü gombja példánymásolatot készít (közös szöveg, név, méret, megjelenés; saját hely, vonal, megjegyzés, címke), a név utáni sorszám mindig 1..N; kipróbálva két Chrome-mal és Safari + Chrome párossal.
 - 2026-12-09 · Szerveres .web-raszterezés kipróbálva Chrome-ban és Safariban (automatikus első kép, pillanatkép ~0,9 mp, élőből passzívba „Rendering…” felirattal ~6 mp, tartalék a böngészőben kiírt okkal): `Tests/Perf/chrome-server-raster.mjs`, `safari-server-raster.py`.
 - 2026-12-09 · .web képek szerveres raszterezése fej nélküli Chrome-mal (Admin kapcsoló + projektenkénti Admin-engedély): pillanatkép, passzív kép és a kép nélküli doboz automatikus képe a szerveren készül, hiba esetén a böngésző készíti, kiírt okkal.

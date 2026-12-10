@@ -70,7 +70,15 @@ módosított elemet az éles hívás ugyanúgy elutasítja.
 lapon): a szövegük, nevük, méretük és megjelenésük közös, az `id`-jük, a helyük, a vonalaik, a megjegyzésük (`comment`)
 és a címkéik sajátok. Bármelyik közös mezőjét módosítva (`edit_sheet`) mind változik. Új példány: `add_to_sheet`, a
 dobozon `instance_of: "<meglévő doboz id-je>"`. Leválasztás: `edit_sheet` `update` elemében `detach: true`. Konténer,
-linkes doboz, fájldoboz és vonal nem lehet példány. Az `instance_no` a név után zárójelben látszó sorszám (mindig 1..N, a létrehozás sorrendjében; törléskor a többi előrébb lép).
+linkes doboz, fájldoboz és vonal nem lehet példány. Meglévő doboz is példánnyá tehető: `edit_sheet` `update` elemében
+`instance_of: "<a követendő doboz id-je>"` – a doboz a helyén, a konténerében, a vonalaival marad, a közös mezőket
+átveszi. Az ismétlődő dobozokat a `read_sheet` `duplicates: true` adja vissza csoportosítva (szöveg, név, darabszám,
+azonosítók, konténer, egyezik-e a megjelenés, példányok-e már), `match` szűri a szövegre; a teljes lapot nem kell hozzá
+letölteni. Ha egy közös mező módosítása több példányt érint, az `edit_sheet` válasza felsorolja őket (`instances_updated`).
+
+**Új doboz meglévő konténerbe.** Az `add_to_sheet` dobozának `inside` mezője a lap egy meglévő sima dobozára is
+mutathat: az új doboz a konténer meglévő tartalma alá kerül, a konténer hozzá nő. Fa-elrendezésben (`right`, `down`) a
+konténerbe futó vonal a konténer szélének közepéhez kötődik. Az `instance_no` a név után zárójelben látszó sorszám (mindig 1..N, a létrehozás sorrendjében; törléskor a többi előrébb lép).
 
 ## 2. Fájlok: képek és adatok
 
@@ -241,7 +249,8 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
   (`+ - * / ^`, tartomány, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ROUND`, `IF`). A „12%”, „1 200 Ft”, „2026.11.24.”
   formázott számmá válik, mint a szerkesztőben gépelve. `header_rows`: fejlécsorok (új táblázatnál alapból 1),
   `replace: true`: előbb minden cella törlődik. A képleteket a szerver számolja; a hibás képleteket a válasz felsorolja.
-  Korlát: 1000 sor × 100 oszlop.
+  Korlát: 1000 sor × 100 oszlop. Az oszlopok a leghosszabb cellájukhoz igazodnak (legfeljebb 420 képpont); a
+  `column_widths` (pl. `{"A": 180}`) kézzel állítja.
 - **`read_table`** (`box`): a megjelenített értékek soronként, a képletek címenként, a hibák (az első 200 sor, 30 oszlop).
   Nagy táblázat: `range` (pl. `"A201:AD400"`, legfeljebb 20 000 cella; a válasz `next_range` mezője a következő lap),
   vagy `format: "csv"`: a teljes táblázat (vagy a `range`) statikus pillanatképe, a képletek helyén az értékükkel. A CSV

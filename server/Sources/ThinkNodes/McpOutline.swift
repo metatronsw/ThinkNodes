@@ -171,7 +171,13 @@ extension Outline {
             }
             var name = node.name?.split(whereSeparator: \.isNewline).joined(separator: " ")
             if let value = name { name = value.isEmpty ? nil : String(value.prefix(Idea.nameLimit)) }
-            let parent = node.inside.flatMap { ids[$0] }
+            var parent = node.inside.flatMap { ids[$0] }
+            if parent == nil, let inside = node.inside, let host = known[inside] {
+                guard host.type == "box", host.instance == nil, host.link == nil, host.structure == nil, host.list == nil else {
+                    throw OutlineError("`inside` of \"\(node.id)\": box \"\(inside)\" cannot hold other boxes (only a plain box without a link that is not an instance).")
+                }
+                parent = inside
+            }
             var idea = Idea(id: ids[node.id]!, text: node.text,
                             position: Point(x: (corner[i].x + size[i].w / 2).rounded(), y: (corner[i].y + size[i].h / 2).rounded()),
                             width: size[i].w, height: size[i].h, shape: shape, fill: fill, textColor: "@1",
@@ -204,7 +210,18 @@ extension Outline {
             edges.append(edge)
         }
         // Játékos elrendezésben a fa vonalai íveltek.
-        for node in nodes { if let parent = node.parent { try connect(OutlineLink(from: parent, to: node.id), curved: layout == .playful, field: "`parent` of \"\(node.id)\"") } }
+        // Fa-elrendezésben a konténerbe futó (és onnan induló) vonal a konténer szélének közepéhez kötődik: a közepe felé
+        // tartó vonal a nagy konténereknél más konténereken menne át.
+        let side: (to: [Double], from: [Double])? = layout == .right ? ([0, 0.5], [1, 0.5]) : layout == .down ? ([0.5, 0], [0.5, 1]) : nil
+        for (i, node) in nodes.enumerated() {
+            guard let parent = node.parent else { continue }
+            var link = OutlineLink(from: parent, to: node.id)
+            if let side {
+                if !children[i].isEmpty { link.style.toAt = side.to }
+                if let source = index[parent], !children[source].isEmpty { link.style.fromAt = side.from }
+            }
+            try connect(link, curved: layout == .playful, field: "`parent` of \"\(node.id)\"")
+        }
         for (i, link) in links.enumerated() { try connect(link, curved: false, field: "links[\(i)]") }
         return OutlineDrawing(nodes: ideas, edges: edges, ids: ids)
     }
@@ -243,7 +260,8 @@ extension Outline {
                 guard container != i else { throw OutlineError("Node \"\(node.id)\" cannot be inside itself.") }
                 children[container].append(i)
             } else if known.contains(inside) {
-                throw OutlineError("`inside` of \"\(node.id)\" points to a box that is already on the sheet; new boxes can only go inside containers created in the same call.")
+                // Meglévő doboz a konténer: az új doboz a többivel együtt kap helyet, a hívó teszi a konténerbe.
+                top.append(i)
             } else {
                 throw OutlineError("`inside` of \"\(node.id)\" points to unknown node \"\(inside)\".")
             }

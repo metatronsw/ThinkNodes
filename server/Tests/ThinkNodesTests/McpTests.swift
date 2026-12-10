@@ -1,3 +1,4 @@
+import ThinkTable
 @testable import ThinkTrack
 import Foundation
 import Testing
@@ -978,4 +979,53 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(((try await tool(browser, project: key, token: token, "tasks", ["id": foreign.id, "report": "x", "done": true]))["error"] as? String)?.contains("not one of your tasks") == true)
         #expect(try human.track.ticket(adminRights.project, id: foreign.id, rights: adminRights.rights).status == .open)
     }
+}
+
+// Meglévő doboz példánnyá tétele, azonos dobozok keresése, új doboz meglévő konténerbe, konténerbe futó vonal vége,
+// táblázat oszlopszélessége.
+@Test func mcpInstancesOfExistingBoxesDuplicatesAndExistingContainers() throws {
+    let drawn = try Outline(arguments: ["layout": "right", "nodes": [
+        ["id": "r", "text": "Gyökér"], ["id": "g", "text": "Csoport", "parent": "r"],
+        ["id": "a", "text": "A1", "inside": "g"], ["id": "b", "text": "A1", "inside": "g", "color": "red"], ["id": "c", "text": "A1", "parent": "r"],
+        ["id": "x", "text": "B2", "inside": "g"], ["id": "y", "text": "B2", "parent": "r"], ["id": "z", "text": "Egyedi", "parent": "r"]]]).drawing()
+    var sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: drawn.nodes, edges: drawn.edges)
+    let id = drawn.ids
+    func node(_ key: String) -> Idea { sheet.nodes.first { $0.id == id[key]! }! }
+
+    // Fa-elrendezésben a konténerbe futó vonal a konténer bal szélének közepéhez kötött.
+    #expect(sheet.edges.first { $0.target.node == id["g"]! }?.target.at == [0, 0.5] && sheet.edges.first { $0.target.node == id["c"]! }?.target.at == nil)
+
+    // Azonos dobozok: két csoport (A1 ×3, B2 ×2), a legnagyobb elöl; az eltérő színű A1 miatt `same_look` hamis.
+    let found = duplicateGroups(sheet)
+    let groups = try #require(found["duplicates"] as? [[String: Any]])
+    #expect(groups.map { $0["text"] as? String } == ["A1", "B2"] && groups.map { $0["count"] as? Int } == [3, 2] && found["boxes_in_groups"] as? Int == 5)
+    #expect(groups[0]["same_look"] as? Bool == false && groups[1]["same_look"] as? Bool == true && groups[0]["already_instances"] as? Bool == false)
+    #expect(((groups[0]["boxes"] as? [[String: Any]])?.first?["inside"] as? String) == id["g"]!)
+    #expect((duplicateGroups(sheet, match: "b2")["duplicates"] as? [[String: Any]])?.count == 1)
+
+    // Példánnyá tétel: a doboz a konténerében, a helyén, a vonalaival marad; a forrás megjelenését veszi át.
+    let before = (b: node("b"), c: node("c"), lines: sheet.edges)
+    let done = try SheetEdit(arguments: ["update": [["id": id["b"]!, "instance_of": id["a"]!], ["id": id["c"]!, "instance_of": id["a"]!]]]).apply(to: &sheet)
+    try sheet.syncInstances(from: Worksheet(appearance: Appearance(), title: "Lap", nodes: drawn.nodes, edges: drawn.edges))
+    #expect(done.updated == 2 && (try? sheet.validate()) != nil && sheet.edges == before.lines)
+    #expect(node("a").instance != nil && node("b").instance == node("a").instance && node("c").instance == node("a").instance)
+    #expect(node("b").parent == id["g"]! && node("b").position == before.b.position && node("c").position == before.c.position && node("b").fill == node("a").fill)
+    #expect(Set([node("a"), node("b"), node("c")].compactMap(\.instanceNo)) == [1, 2, 3])
+    #expect((duplicateGroups(sheet)["duplicates"] as? [[String: Any]])?.first?["already_instances"] as? Bool == true)
+    // Konténer, önmaga és másik csoport tagja nem lehet példány.
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": id["g"]!, "instance_of": id["a"]!]]]).apply(to: &sheet) }
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": id["a"]!, "instance_of": id["a"]!]]]).apply(to: &sheet) }
+
+    // Új doboz meglévő konténerbe: a vázlat elfogadja, a doboz szülője a meglévő konténer.
+    let more = try Outline(arguments: ["nodes": [["id": "n", "text": "Új elem", "inside": id["g"]!]]]).drawing(existing: sheet.nodes, existingEdges: sheet.edges)
+    #expect(more.nodes.first?.parent == id["g"]!)
+    #expect(throws: OutlineError.self) { try Outline(arguments: ["nodes": [["id": "n", "text": "x", "inside": id["a"]!]]]).drawing(existing: sheet.nodes, existingEdges: sheet.edges) }
+
+    // Táblázat: az oszlop a leghosszabb cellájához igazodik, a megadott szélesség elsőbbséget kap.
+    var table = TableDocument(name: "T", rows: 1, cols: 1)
+    _ = try McpTable.write(&table, rows: [["Rövid", "Ez egy jóval hosszabb cellaszöveg a második oszlopban", "x"]], start: CellAddress(row: 0, col: 0), cells: [:])
+    try McpTable.fitColumns(&table, widths: ["C": 200])
+    #expect(table.cols?["A"] == nil && (table.cols?["B"]?.w ?? 0) > 300 && table.cols?["C"]?.w == 200)
+    #expect(McpTable.boxSize(table).width > 56 + 3 * 104)
+    #expect(throws: OutlineError.self) { try McpTable.fitColumns(&table, widths: ["A": 5]) }
 }

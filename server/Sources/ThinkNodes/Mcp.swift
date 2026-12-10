@@ -61,7 +61,9 @@ struct McpServer: @unchecked Sendable {
         size and look are shared, so changing one of them with edit_sheet changes all of them (dry_run lists them); \
         position, lines, comment and tags are each box's own. To repeat the same box in several places, add it with \
         `instance_of: "<id of the existing box>"` in add_to_sheet instead of retyping it; `detach: true` in edit_sheet \
-        makes one independent again.
+        makes one independent again. Boxes that already repeat on a sheet: read_sheet {duplicates: true} lists them in \
+        groups, and edit_sheet update [{id, instance_of: "<id of the box to follow>"}] turns an existing box into an \
+        instance in place (it keeps its container, position and lines).
 
         Junctions: read_sheet lists items of type `junction` among the nodes. A junction is not a box: it is a small \
         dot where lines meet, with an optional one-line `label`. Lines that share a junction form one connection, so \
@@ -171,7 +173,7 @@ struct McpServer: @unchecked Sendable {
                 "id": ["type": "string", "description": "Your own short id for this box, unique within the call (e.g. \"a\", \"n1\"); used by parent, inside and links."],
                 "text": ["type": "string", "description": "Box text in Markdown; the usual conventions apply (# heading, **bold**, *italic*, `code`, lists, [link](url), blank line = new paragraph). Keep it short. With `preview: true` it is a plain comment under the box (max 2 lines, 200 characters)."],
                 "parent": ["type": "string", "description": "Id of the parent box in the hierarchy: draws an arrow parent → this box and places this box below (or right of) it."],
-                "inside": ["type": "string", "description": "Id of a container box from the same call: this box is drawn inside it. A container's own text is its heading."],
+                "inside": ["type": "string", "description": "Id of a container box: this box is drawn inside it. Either a box from the same call, or (add_to_sheet) the real id of a plain box already on the sheet: the new box goes below what is in it and the container grows. A container's own text is its heading."],
                 "name": ["type": "string", "description": "Optional small caption above the box."],
                 "instance_of": ["type": "string", "description": "add_to_sheet only: the real id of an existing plain box; this new box becomes an instance of it (shares its text, name, size and look; `text` here is ignored)."],
                 "color": ["type": "string", "enum": Outline.colors.keys.sorted(), "description": "Optional fill colour."],
@@ -296,7 +298,9 @@ struct McpServer: @unchecked Sendable {
     nonisolated(unsafe) static let tools: [(name: String, writes: Bool, definition: [String: Any])] = [
         ("browse", false, pathTool("browse", "Browse a folder", "Lists the sub-folders, sheets and files of the project root or a folder; `empty_sheets` are sheets without any box, ready to be filled with add_to_sheet. Start here.", note: folderNote)),
         ("read_sheet", false, pathTool("read_sheet", "Read a sheet", "Returns an outline of a sheet: its boxes (with their real ids), containers and links. With `detail` also every box's position, size and style and every line's style.", note: sheetNote,
-            extra: ["detail": ["type": "boolean", "description": "true: positions, sizes and styles too (needed before restyling or moving boxes)."]])),
+            extra: ["detail": ["type": "boolean", "description": "true: positions, sizes and styles too (needed before restyling or moving boxes)."],
+                    "duplicates": ["type": "boolean", "description": "true: instead of the whole sheet, returns only the groups of plain boxes with the same text and name (count, ids, container, whether they look the same, whether they are already instances). Use it to find repeated boxes on a large sheet, e.g. before making them instances."],
+                    "match": ["type": "string", "description": "With `duplicates`: only groups whose text or name contains this (case-insensitive)."]])),
         ("view_sheet", false, pathTool("view_sheet", "See a sheet as an image",
             "Returns a picture (PNG) of the whole sheet, so you can check how your work looks: overlaps, cut-off text, balance, colours. Call it after creating or rearranging a sheet and fix what looks wrong. The inside of table and text-file boxes is not drawn, and animations do not show.",
             note: sheetNote, extra: ["width": ["type": "integer", "minimum": 400, "maximum": 1600, "description": "Image width in pixels (default 1200)."],
@@ -341,6 +345,7 @@ struct McpServer: @unchecked Sendable {
                         "size": ["type": "number", "description": "Junctions only: diameter of the dot, 4–128. A junction (type `junction` in read_sheet) accepts only label, label_angle, size, color, x, y."],
                         "id": ["type": "string"], "text": ["type": "string", "description": "Markdown box text. On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
                         "comment": ["type": "string", "description": "Plain boxes only: a plain comment under the box (max 2 lines, 200 characters, no formatting; \"\" removes it)."],
+                        "instance_of": ["type": "string", "description": "Id of another plain box on the sheet: this existing box becomes an instance of it. It keeps its id, place, container, lines, comment and tags, and takes the other box's text, name, size and look. Find repeated boxes with read_sheet {duplicates: true}."],
                         "detach": ["type": "boolean", "description": "true: an instance box (read_sheet shows `instance`) becomes an independent box with its current content."],
                         "color": ["type": "string", "description": "Fill colour: " + Outline.colors.keys.sorted().joined(separator: ", ") + ", or #rrggbb."],
                         "shape": ["type": "string", "enum": Outline.shapes],
@@ -451,6 +456,7 @@ struct McpServer: @unchecked Sendable {
                     "box": ["type": "string", "description": "Id of an existing table box (from read_sheet, type table) to write into."],
                     "rows": ["type": "array", "description": "Rows of cell values, written from `start` to the right and down.", "items": ["type": "array", "items": [String: Any]()] as [String: Any]] as [String: Any],
                     "start": ["type": "string", "description": "Top left cell for `rows` (default \"A1\")."],
+                    "column_widths": ["type": "object", "description": "Optional column widths in pixels by column letter, like {\"A\": 180}. Columns without a width fit their longest cell (up to 420)."],
                     "cells": ["type": "object", "description": "Single cells: address → value, e.g. {\"B5\": \"=SUM(B2:B4)\"}."],
                     "header_rows": ["type": "integer", "minimum": 0, "maximum": 10, "description": "How many top rows are the header (bold, kept as header in charts). Default 1 for a new table."],
                     "replace": ["type": "boolean", "description": "true: clear all existing cells first."],
@@ -714,6 +720,12 @@ struct McpServer: @unchecked Sendable {
                 try sheet.syncInstances(from: current)
                 try Self.checkElements(sheet, before: before)
                 let touched = try unseenChanges(seenKey(path), from: current, to: sheet)
+                // Példánycsoport, amelynek több tagja változott (a közös mező módosítása a többi másolatra is átkerült).
+                let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var shared: [String: [String]] = [:]
+                for node in sheet.nodes where node.instance != nil && was[node.id] != nil && was[node.id] != node { shared[node.instance!, default: []].append(node.id) }
+                let spread = shared.filter { $0.value.count > 1 }
+                if !spread.isEmpty { result["instances_updated"] = spread.map { ["instance": $0.key, "boxes": $0.value] as [String: Any] } }
                 if dry {
                     // Próba: minden ellenőrzés lefutott (a közbeni idegen módosítás is), de semmi nem mentődik.
                     result["dry_run"] = true
@@ -770,7 +782,9 @@ struct McpServer: @unchecked Sendable {
             let path = try sheet()
             let read = try store.load(path, user: user, unlocks: [])
             runtime.remember(seenKey(path), read)
-            var summary = outlineSummary(read, detail: arguments["detail"] as? Bool == true, project: caller.project)
+            var summary = arguments["duplicates"] as? Bool == true
+                ? duplicateGroups(read.rankedInstances(), match: arguments["match"] as? String)
+                : outlineSummary(read, detail: arguments["detail"] as? Bool == true, project: caller.project)
             summary["path"] = Self.relative(path)
             summary["url"] = origin + path.address
             return summary
@@ -845,6 +859,33 @@ struct McpServer: @unchecked Sendable {
                     guard let source = raw["instance_of"] as? String, let key = raw["id"] as? String, let real = drawing.ids[key],
                           let index = added.firstIndex(where: { $0.id == real }) else { continue }
                     try SheetEdit.makeInstance(&added[index], of: source, in: &sheet, others: added)
+                }
+                // Meglévő konténerbe (`inside` a lap egy dobozára) kért új dobozok: a konténer meglévő tartalma alá kerülnek,
+                // a konténer hozzájuk nő (a bal felső sarka a helyén marad).
+                let present = Set(sheet.nodes.map(\.id))
+                for host in Set(added.compactMap(\.parent)).intersection(present).sorted() {
+                    guard let at = sheet.nodes.firstIndex(where: { $0.id == host }) else { continue }
+                    var moving = Set(added.filter { $0.parent == host }.map(\.id)), grew = true
+                    while grew {
+                        grew = false
+                        for node in added where !moving.contains(node.id) { if let parent = node.parent, moving.contains(parent) { moving.insert(node.id); grew = true } }
+                    }
+                    let members = added.filter { $0.parent == host }
+                    let box = sheet.nodes[at]
+                    let left = box.position.x - box.width / 2, top = box.position.y - box.height / 2
+                    let kids = sheet.nodes.filter { $0.parent == host }
+                    let header = box.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Outline.textSize(box.text, font: box.fontSize).h - 12
+                    let start = kids.map { $0.position.y + $0.height / 2 }.max() ?? (top + header)
+                    let dx = (left + 24 - (members.map { $0.position.x - $0.width / 2 }.min() ?? left)).rounded()
+                    let dy = (start + 24 - (members.map { $0.position.y - $0.height / 2 }.min() ?? top)).rounded()
+                    for index in added.indices where moving.contains(added[index].id) { added[index].position.x += dx; added[index].position.y += dy }
+                    let right = max(box.position.x + box.width / 2, (members.map { $0.position.x + $0.width / 2 }.max() ?? left) + dx + 24)
+                    let bottom = max(box.position.y + box.height / 2, (members.map { $0.position.y + $0.height / 2 }.max() ?? top) + dy + 24)
+                    guard right - left <= 4096, bottom - top <= 4096 else { throw OutlineError("Container \"\(host)\" would be too large; put the new boxes elsewhere.") }
+                    sheet.nodes[at].width = right - left; sheet.nodes[at].height = bottom - top
+                    sheet.nodes[at].position = Point(x: ((left + right) / 2).rounded(), y: ((top + bottom) / 2).rounded())
+                    sheet.nodes[at].container = true
+                    if kids.isEmpty { sheet.nodes[at].verticalAlignment = .top }
                 }
                 sheet.nodes += added
                 sheet.edges += drawing.edges
@@ -1144,12 +1185,14 @@ struct McpServer: @unchecked Sendable {
             let cells = arguments["cells"] as? [String: Any] ?? [:]
             guard let start = CellAddress(arguments["start"] as? String ?? "A1") else { throw OutlineError("`start` must be a cell address like \"A1\".") }
             let header = (arguments["header_rows"] as? NSNumber).map { min(10, max(0, $0.intValue)) }
+            let widths = arguments["column_widths"] as? [String: Any] ?? [:]
             if let id = arguments["box"] as? String, !id.isEmpty {
                 var (file, document) = try table(id)
                 if arguments["replace"] as? Bool == true { document.cells = [:] }
                 let written = try McpTable.write(&document, rows: rows, start: start, cells: cells)
                 if let header { McpTable.setHeader(&document, rows: header) }
                 TableEngine.recalculate(&document)
+                try McpTable.fitColumns(&document, widths: widths)
                 let previous = try store.attachmentData(path, named: file.asset, user: user, unlocks: [])
                 try store.storeAttachment(try document.encoded(), named: file.asset, at: path, user: user, unlocks: [], replaceText: true)
                 // A fájl számlálója nő: a nyitott szerkesztők ebből tudják, hogy újra kell tölteniük a táblázatot. Ha a lap
@@ -1179,6 +1222,7 @@ struct McpServer: @unchecked Sendable {
             let written = try McpTable.write(&document, rows: rows, start: start, cells: cells)
             McpTable.setHeader(&document, rows: header ?? (document.size.rows > 1 ? 1 : 0))
             TableEngine.recalculate(&document)
+            try McpTable.fitColumns(&document, widths: widths)
             let filename = stem + ".tntable"
             try store.storeAttachment(try document.encoded(), named: filename, at: path, user: user, unlocks: [])
             live.pages.publish(.attachments, at: path)
@@ -1699,7 +1743,16 @@ struct McpServer: @unchecked Sendable {
     /// A közös (a felületnek magyarul írt) hibaszövegek angolul az AI-nak; az ismeretlen szöveg marad.
     static func english(_ reason: String) -> String {
         let exact = ["Érvénytelen munkalapútvonal.": "", "A csomóponthoz legalább két vonal szükséges.": "A junction needs at least two lines.",
-                     "Érvénytelen példánycsoport.": "Invalid instance group."]
+                     "Érvénytelen példánycsoport.": "Invalid instance group.",
+                     "A példány két másolata eltérően változott; a módosítás nem menthető.": "Two copies of an instance were changed differently; nothing was saved.",
+                     "A naplóba csak a projekt szerkesztői írhatnak.": "Only editors of the project can write to the log.",
+                     "Ehhez a projekthez nincs hozzáférésed.": "This user has no access to the project.",
+                     "A cím nem lehet üres.": "The title must not be empty.", "A szöveg nem lehet üres.": "The text must not be empty.",
+                     "A hozzászólás nem lehet üres.": "The comment must not be empty.",
+                     "A lomtárban lévő ticket nem módosítható.": "A log entry in the trash cannot be changed.",
+                     "A lomtárban lévő tickethez nem lehet hozzászólni.": "A log entry in the trash cannot be commented.",
+                     "Csak elvégzett ticket hagyható jóvá.": "Only an entry marked done can be approved.",
+                     "Jóváhagyni a szerző, a projekt tulajdonosa vagy az admin tud.": "Only the author, the project owner or an admin can approve."]
         if let found = exact[reason] { return found }
         for (prefix, text) in [("A ZIP érvénytelen útvonalat tartalmaz: ", "The ZIP contains an invalid path: ")] where reason.hasPrefix(prefix) {
             return text + reason.dropFirst(prefix.count)
@@ -1713,7 +1766,7 @@ struct McpServer: @unchecked Sendable {
             switch error {
             case .notFound: return "Log entry not found."
             case .unauthorized: return "Permission denied for this user."
-            case .forbidden(let reason), .invalid(let reason), .tooLarge(let reason): return "Log: " + reason
+            case .forbidden(let reason), .invalid(let reason), .tooLarge(let reason): return "Log: " + english(reason)
             }
         }
         if let error = error as? RenderError {
