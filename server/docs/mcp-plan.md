@@ -267,14 +267,21 @@ eszközből kapja (`McpGuide.swift`, angolul). A döntések:
 
 ## 5. Kód
 
+Az MCP saját modul (`ThinkMcp`, 2026-12-10): a `ThinkCore`-ra épül, a szerverréteg (`ThinkNodes`) nem kell neki. A közös
+szerkesztést a `McpLive` protokollon, a böngésző munkamenetét, a CSRF-ellenőrzést és a kliens címét a `configureMcp`
+paraméterein át kapja. Így az MCP módosítása nem fordítja újra a `Server.swift`-et, és fordítva.
+
 | Fájl | Tartalom |
 |---|---|
-| `Sources/ThinkNodes/Mcp.swift` | a végpont (JSON-RPC, kézfogás, `tools/list`, `tools/call`), az eszközök, a tokenoldal |
-| `Sources/ThinkNodes/McpAccess.swift` | a kapcsoló és a projekt-tokenek (`.mcp.json`); a futás közbeni állapot (feltöltési jegyek, mentett állapotok ideje) |
-| `Sources/ThinkNodes/McpOutline.swift` | vázlat → dobozok és vonalak, méretezés, az öt elrendezés (csak Foundation + ThinkRender) |
-| `Sources/ThinkNodes/McpStyle.swift` | a doboz és a vonal megjelenése (külső nevek ↔ lapmodell), a lap olvasása, szerkesztése, újrarendezése |
-| `Sources/ThinkNodes/McpWeb.swift` | tömörítetlen ZIP építése, a weboldal-doboz beállításai, a köthető elemek kigyűjtése |
-| `Sources/ThinkNodes/McpGuide.swift` | a `guide` eszköz szövege (angolul); párja a `docs/mcp.md` |
+| `Sources/ThinkMcp/Mcp.swift` | a végpont (JSON-RPC, kézfogás, `tools/list`, `tools/call`), az eszközök, a tokenoldal |
+| `Sources/ThinkMcp/McpAccess.swift` | a kapcsoló és a projekt-tokenek (`.mcp.json`); a futás közbeni állapot (feltöltési jegyek, mentett állapotok ideje) |
+| `Sources/ThinkMcp/McpOutline.swift` | vázlat → dobozok és vonalak, méretezés, az öt elrendezés (csak Foundation + ThinkRender) |
+| `Sources/ThinkMcp/McpStyle.swift` | a doboz és a vonal megjelenése (külső nevek ↔ lapmodell), a lap olvasása, szerkesztése, újrarendezése |
+| `Sources/ThinkMcp/McpWeb.swift` | tömörítetlen ZIP építése, a weboldal-doboz beállításai, a köthető elemek kigyűjtése |
+| `Sources/ThinkMcp/McpGuide.swift` | a `guide` eszköz szövege (angolul); párja a `docs/mcp.md` |
+| `Sources/ThinkMcp/McpCheck.swift` | a `check_sheet` és az író eszközök `issues` mezője (hibalista a lap geometriájából) |
+| `Sources/ThinkMcp/McpTransfer.swift` | `export_sheet`, `import_sheet`, lap és mappa áthelyezése projektek között |
+| `Sources/ThinkMcp/McpLive.swift` | a közös szerkesztés felülete (`McpLive`), amelyet a szerverréteg `Collaboration` osztálya teljesít |
 | `Sources/ThinkCore/WebUpdate.swift` | `importFileArchive`, `webText`, `webScriptState`; `approve` kapcsoló a .web írásánál |
 | `Public/copy-block.js` | a tokenoldal másolható blokkjai (Token, tokenes cím, Claude Code és Codex parancs) |
 | `Tests/ThinkNodesTests/McpTests.swift` | 12 teszt; futtatás: `server/test.sh mcp` |

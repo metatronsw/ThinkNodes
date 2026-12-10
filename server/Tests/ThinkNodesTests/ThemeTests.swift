@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VaporTesting
 @testable import ThinkCore
+@testable import ThinkMcp
 @testable import ThinkNodes
 
 @Test func themeProjectRoundTrip() throws {

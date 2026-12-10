@@ -64,10 +64,23 @@ let package = Package(
                 .product(name: "_CryptoExtras", package: "swift-crypto")
             ]
         ),
+        // MCP-végpont (külső AI): eszközök, vázlat és elrendezés, ellenőrzés, átvitel, tokenek. Külön modul, hogy az MCP
+        // módosításakor a szerverréteg ne forduljon újra (és fordítva); a közös szerkesztést a `McpLive` protokollon át éri el.
+        .target(
+            name: "ThinkMcp",
+            dependencies: [
+                "ThinkCore",
+                "ThinkRender",
+                "ThinkTable",
+                "ThinkTrack",
+                .product(name: "Vapor", package: "vapor")
+            ]
+        ),
         // Szerver: útvonalak, közös szerkesztés, linkelőnézet, indítás, LAN-tanúsítvány.
         .executableTarget(
             name: "ThinkNodes",
             dependencies: [
+                "ThinkMcp",
                 "ThinkCore",
                 "ThinkRender",
                 "ThinkTable",
@@ -82,7 +95,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ThinkNodesTests",
-            dependencies: ["ThinkNodes", "ThinkCore", "ThinkRender", "ThinkTrack", .product(name: "VaporTesting", package: "vapor")]
+            dependencies: ["ThinkNodes", "ThinkMcp", "ThinkCore", "ThinkRender", "ThinkTrack", .product(name: "VaporTesting", package: "vapor")]
         ),
         .testTarget(name: "ThinkTableTests", dependencies: ["ThinkTable"]),
         .testTarget(name: "ThinkHighlightTests", dependencies: ["ThinkHighlight"]),

@@ -64,9 +64,10 @@ A Swift-kód fő moduljai (`server/Sources/`; mellettük a `ThinkHighlight` kód
 | `ThinkTable` | Táblázatmotor, Vapor nélkül |
 | `ThinkRender` | Rajzmag, Vapor nélkül: a rajzmodell (munkalap, doboz, vonal, útvonal), témák, geometria, szöveg-elrendezés, SVG-rajzoló – a szerver és később a natív kliens közös kódja |
 | `ThinkCore` | Tároló és jogosultság, oldalsablonok, prezentációk, csomagok; a `ThinkRender`-t továbbadja (`@_exported import`) |
+| `ThinkMcp` | Az MCP-végpont (külső AI): eszközök, vázlat és elrendezés, ellenőrzés, átvitel, tokenek; a szerverréteget nem ismeri, a közös szerkesztést a `McpLive` protokollon át éri el |
 | `ThinkNodes` | A futtatható szerver: útvonalak, közös szerkesztés, linkelőnézet, indítás, LAN-tanúsítvány |
 
-A `ThinkRender` és a `ThinkCore` deklarációi, amelyeket más modul használ, `package` láthatóságúak; új, a szerverből is használt típus, függvény vagy tag is így kell. A struktúrák szintetizált memberwise inicializálója modulhatáron túl nem látszik, ezért ilyenkor explicit `package init` kell. A szerverréteg módosítása után a release build kb. 25 s, a `ThinkCore` módosítása után kb. 65 s.
+A `ThinkRender`, a `ThinkCore` és a `ThinkMcp` deklarációi, amelyeket más modul használ, `package` láthatóságúak; új, a szerverből is használt típus, függvény vagy tag is így kell. A struktúrák szintetizált memberwise inicializálója modulhatáron túl nem látszik, ezért ilyenkor explicit `package init` kell. A szerverréteg módosítása után a release build kb. 25 s, a `ThinkCore` módosítása után kb. 65 s.
 
 ## Indítás
 

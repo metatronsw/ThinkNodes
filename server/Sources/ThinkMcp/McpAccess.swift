@@ -7,17 +7,17 @@ import ThinkRender
 /// egyszer, létrehozáskor látszik. A token a felhasználó nevében, annak jogaival dolgozik, az összes projektjében (ahol a projekt
 /// AI-kapcsolója be van kapcsolva); a fiók törlésével érvényét veszti (a jelszó cseréje nem vonja vissza – az a Fiók oldalon,
 /// tokenenként történik). Egy felhasználónak több tokenje lehet, az admin bármelyiket visszavonhatja.
-final class McpAccess: @unchecked Sendable {
-    struct Token: Codable, Sendable, Equatable {
-        var id: String
-        var user: String
+package final class McpAccess: @unchecked Sendable {
+    package struct Token: Codable, Sendable, Equatable {
+        package var id: String
+        package var user: String
         /// Régi, egy projektre szóló token jele (a `/<projekt>/?mcp` végponté): ilyen már nem készül, a meglévők
         /// betöltéskor törlődnek (döntés 2026-12-10).
         var project: String?
-        var label: String
+        package var label: String
         var hash: String
-        var created: Date
-        var used: Date?
+        package var created: Date
+        package var used: Date?
         /// Régi, csak olvasó token jele: ilyen már nem készül, a meglévők betöltéskor törlődnek (döntés 2026-12-10).
         var readOnly: Bool?
     }
@@ -36,7 +36,7 @@ final class McpAccess: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: Stored
 
-    init(file: URL) {
+    package init(file: URL) {
         self.file = file
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
@@ -51,7 +51,7 @@ final class McpAccess: @unchecked Sendable {
     }
 
     /// Az Admin kapcsolója; alapból be.
-    var enabled: Bool { lock.withLock { stored.disabled != true } }
+    package var enabled: Bool { lock.withLock { stored.disabled != true } }
 
     func setEnabled(_ on: Bool) throws {
         try lock.withLock {
@@ -65,12 +65,12 @@ final class McpAccess: @unchecked Sendable {
     }
 
     /// Minden token felhasználónként, a létrehozás sorrendjében (Admin → Felhasználók).
-    var all: [String: [Token]] {
+    package var all: [String: [Token]] {
         lock.withLock { Dictionary(grouping: stored.tokens.sorted { $0.created < $1.created }, by: \.user) }
     }
 
     /// Adminisztrátori visszavonás: a megadott azonosítójú tokenek, bármelyik felhasználóé. Visszaadja, hány törlődött.
-    @discardableResult func revoke(ids: Set<String>) throws -> Int {
+    @discardableResult package func revoke(ids: Set<String>) throws -> Int {
         try lock.withLock {
             let before = stored.tokens.count
             stored.tokens.removeAll { ids.contains($0.id) }

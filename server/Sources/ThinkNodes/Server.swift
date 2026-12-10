@@ -1,5 +1,6 @@
 import Foundation
 import ThinkCore
+import ThinkMcp
 import ThinkTrack
 import NIOSSL
 import Vapor
@@ -821,7 +822,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     configureAdmin(app, store: store, live: live, google: google != nil, mcp: mcpAccess)
     configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts, google: google != nil)
     // MCP-végpont külső AI-nak (docs/mcp-kozponti-vegpont-plan.md): `POST /mcp` a munkamenet nélküli gyökéren, a tokenoldal a Fiók alatt.
-    configureMcp(application, pages: app, store: store, live: live, track: track.track, access: mcpAccess, passwordAttempts: passwordAttempts)
+    configureMcp(application, pages: app, store: store, live: live, track: track.track, access: mcpAccess,
+                 clientAddress: { passwordAttempts.address($0) },
+                 session: { req in let identity = try session(req, store: store); return (identity.user, identity.csrf) },
+                 verify: { req, token in try verify(req, token: token) })
 
     /// A lap szerkesztője (docs/url-plan.md: a mappa címe query nélkül, vagy `?page=<lap>`). A `path` feloldott lap (a
     /// lapfájl neve ismert): a mentés mindig ennek a kifejezett címére megy (`data-path`), akkor is, ha a mappa címén nyílt.

@@ -1,5 +1,6 @@
 import Foundation
 import ThinkCore
+import ThinkMcp
 import Vapor
 
 /// A projekt egy bejelentkezett jelenlévője (oldaltérkép, Felhasználók szekció) és a helyei (lapfülenként egy).
@@ -1203,5 +1204,15 @@ struct WebLiveFrame: Equatable {
             return
         }
         return nil
+    }
+}
+
+// Az MCP-modul (ThinkMcp) ezen a felületen át ír a közös szerkesztésbe.
+extension Collaboration: McpLive {
+    func save(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String>, ownSelections: Bool) throws -> Worksheet {
+        try update(path, sheet: sheet, user: user, client: client, unlocks: unlocks, ownSelections: ownSelections)
+    }
+    func manageDocument(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>) throws -> WorksheetPath? {
+        try manage(path, operation: operation, user: user, unlocks: unlocks)
     }
 }

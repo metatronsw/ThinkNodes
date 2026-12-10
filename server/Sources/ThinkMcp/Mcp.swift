@@ -15,11 +15,11 @@ import Vapor
 // soha nem hív; a dokumentumot a csatlakozó AI dolgozza fel, ide csak a kész vázlat érkezik.
 
 /// Az AI által (MCP-n át) írt Chat-üzenet és Log-bejegyzés jelzése a szerző neve mellett.
-let aiBadge = "<span class=\"ai-badge\" title=\"AI írta, a szerző nevében\">AI</span>"
+package let aiBadge = "<span class=\"ai-badge\" title=\"AI írta, a szerző nevében\">AI</span>"
 
 struct McpServer: @unchecked Sendable {
     let store: WorksheetStore
-    let live: Collaboration
+    let live: any McpLive
     /// A projekt naplója (Log).
     let track: TrackStore
     let runtime: McpRuntime
@@ -793,7 +793,7 @@ struct McpServer: @unchecked Sendable {
         /// Átnevezés után a régi helyre mutató laplinkek az új helyre (a közös szerkesztésen át, a hívó jogaival).
         func relink(from old: [String], to new: [String]) {
             for item in store.folderLinkUpdates(project: caller.project, from: old, to: new, hosts: []) {
-                _ = try? live.update(item.path, sheet: item.sheet, user: user, client: nil, unlocks: [])
+                _ = try? live.save(item.path, sheet: item.sheet, user: user, client: nil, unlocks: [])
             }
         }
 
@@ -870,7 +870,7 @@ struct McpServer: @unchecked Sendable {
                     return result
                 }
                 do {
-                    let saved = try live.update(path, sheet: sheet, user: user, client: nil, unlocks: [])
+                    let saved = try live.save(path, sheet: sheet, user: user, client: nil, unlocks: [])
                     // A tárolt (betöltéskor normalizált) alakot jegyzi meg: a következő hívás is ezt látja majd.
                     runtime.remember(seenKey(path), (try? store.load(path, user: user, unlocks: [])) ?? saved, only: touched)
                     result["path"] = Self.relative(path); result["url"] = origin + path.address; result["revision"] = saved.revision
@@ -1127,7 +1127,7 @@ struct McpServer: @unchecked Sendable {
                             "broken_links": broken, "note": "Nothing was moved. Repeat without dry_run to carry it out."]
                 }
                 let made = try copySheet(path, to: folder, user: user)
-                if !copy { _ = try live.manage(path, operation: DocumentAction(scope: "sheet", action: "delete"), user: user, unlocks: []) }
+                if !copy { _ = try live.manageDocument(path, operation: DocumentAction(scope: "sheet", action: "delete"), user: user, unlocks: []) }
                 live.pages.publish(.structure, at: path)
                 live.pages.publish(.structure, at: made.path)
                 var result = made.report
@@ -1137,7 +1137,7 @@ struct McpServer: @unchecked Sendable {
             }
             guard !dry else { throw OutlineError("`dry_run` of move_sheet is for moves into another project only; nothing was done.") }
             let operation = DocumentAction(scope: "sheet", action: copy ? "copy" : "move", value: folder.map(WorksheetPath.encodeSegment).joined(separator: "/"))
-            let target = try live.manage(path, operation: operation, user: user, unlocks: []) ?? path
+            let target = try live.manageDocument(path, operation: operation, user: user, unlocks: []) ?? path
             if !copy, let new = target.sheet, target.parts + [new] != path.parts + [old] { relink(from: path.parts + [old], to: target.parts + [new]) }
             live.pages.publish(.structure, at: path)
             live.pages.publish(.structure, at: target)
@@ -1179,7 +1179,7 @@ struct McpServer: @unchecked Sendable {
                         board.nodes[index].file?.rev = rev + 1
                         refreshed += 1
                     }
-                    _ = try? live.update(place, sheet: board, user: user, client: nil, unlocks: [], ownSelections: true)
+                    _ = try? live.save(place, sheet: board, user: user, client: nil, unlocks: [], ownSelections: true)
                 }
                 live.pages.publish(.attachments, at: path)
                 return ["file": filename, "box": box.id, "replaced": true, "boxes_refreshed": refreshed,
@@ -1562,7 +1562,7 @@ struct McpServer: @unchecked Sendable {
                     for usage in usages {
                         guard let sheet = try? store.sheetPath(url: usage.sheet), var board = try? store.load(sheet, user: user, unlocks: []) else { failed.append(usage.title); continue }
                         for index in board.nodes.indices where usage.nodes.contains(board.nodes[index].id) { board.nodes[index].link?.target = renamed }
-                        do { _ = try live.update(sheet, sheet: board, user: user, client: nil, unlocks: []) } catch { failed.append(usage.title) }
+                        do { _ = try live.save(sheet, sheet: board, user: user, client: nil, unlocks: []) } catch { failed.append(usage.title) }
                     }
                     result = webInfo(renamed, project: caller.project, origin: origin)
                     result["renamed_from"] = caller.project + "/" + reference
@@ -1798,7 +1798,7 @@ struct McpServer: @unchecked Sendable {
 
         case "rename_sheet":
             let path = try sheet()
-            let renamed = try live.manage(path, operation: DocumentAction(scope: "sheet", action: "rename", value: try text("name")), user: user, unlocks: []) ?? path
+            let renamed = try live.manageDocument(path, operation: DocumentAction(scope: "sheet", action: "rename", value: try text("name")), user: user, unlocks: []) ?? path
             if let old = path.sheet, let new = renamed.sheet, old != new { relink(from: path.parts + [old], to: renamed.parts + [new]) }
             return ["path": Self.relative(renamed), "url": origin + renamed.address]
 
@@ -1809,7 +1809,7 @@ struct McpServer: @unchecked Sendable {
             guard let name = path.sheet, given == path.parts + [name] else {
                 throw OutlineError("Give the exact sheet path (\"folder/sheet\"), not a folder path; list sheets with browse.")
             }
-            _ = try live.manage(path, operation: DocumentAction(scope: "sheet", action: "delete"), user: user, unlocks: [])
+            _ = try live.manageDocument(path, operation: DocumentAction(scope: "sheet", action: "delete"), user: user, unlocks: [])
             return ["deleted": Self.relative(path), "trash": "The sheet is in the project's trash and can be restored by a person."]
 
         case "rename_folder", "delete_folder":
@@ -1875,7 +1875,7 @@ struct McpServer: @unchecked Sendable {
             }
             guard !boxes.isEmpty else { return ([], nil) }
             do {
-                return (boxes, try live.update(path, sheet: sheet, user: user, client: nil, unlocks: []).revision)
+                return (boxes, try live.save(path, sheet: sheet, user: user, client: nil, unlocks: []).revision)
             } catch let error as any AbortError where error.status == .preconditionFailed && attempt < 2 {
                 continue
             }
@@ -1902,7 +1902,7 @@ struct McpServer: @unchecked Sendable {
             let node = box.node(reference, in: sheet)
             sheet.nodes.append(node)
             do {
-                let saved = try live.update(path, sheet: sheet, user: user, client: nil, unlocks: [])
+                let saved = try live.save(path, sheet: sheet, user: user, client: nil, unlocks: [])
                 var result = webInfo(reference, project: path.parts[0], origin: origin)
                 result["box"] = node.id; result["mode"] = box.mode
                 result["path"] = Self.relative(path); result["sheet_url"] = origin + path.address; result["revision"] = saved.revision
@@ -1972,7 +1972,7 @@ struct McpServer: @unchecked Sendable {
             var current = try store.load(path, user: user, unlocks: [])
             guard let index = current.nodes.firstIndex(where: { $0.id == id }) else { break }
             if kind == .plain { current.nodes[index].webPlain = version } else { current.nodes[index].webSnapshot = version }
-            do { _ = try live.update(path, sheet: current, user: user, client: nil, unlocks: []); break }
+            do { _ = try live.save(path, sheet: current, user: user, client: nil, unlocks: []); break }
             catch let error as any AbortError where error.status == .preconditionFailed && attempt < 2 { continue }
         }
         let missing = job.anchors.filter { kept[$0] == nil }
@@ -2235,8 +2235,12 @@ struct McpServer: @unchecked Sendable {
 
 /// Az MCP-végpont és a tokenkezelő oldal útvonalai. `application`: munkamenet (süti) nélküli gyökér – a végpont csak a
 /// tokent nézi, így CSRF-token nem kell hozzá; `pages`: a munkamenetes csoport (a Fiók oldal része).
-func configureMcp(_ application: Application, pages: any RoutesBuilder, store: WorksheetStore, live: Collaboration, track: TrackStore,
-                  access: McpAccess, passwordAttempts: PasswordAttempts) {
+/// - `clientAddress`: a kérés kliensének címe (a hibás-token korláthoz); `session`: a böngésző belépett felhasználója és
+///   CSRF-tokenje; `verify`: az űrlap CSRF-tokenjének ellenőrzése. A szerverrétegtől kapja, így ez a modul nem függ tőle.
+package func configureMcp(_ application: Application, pages: any RoutesBuilder, store: WorksheetStore, live: any McpLive, track: TrackStore,
+                          access: McpAccess, clientAddress: @escaping @Sendable (Request) -> String,
+                          session: @escaping @Sendable (Request) throws -> (user: User?, csrf: String?),
+                          verify: @escaping @Sendable (Request, String?) throws -> Void) {
     let runtime = McpRuntime()
     let server = McpServer(store: store, live: live, track: track, runtime: runtime)
     // Hibás token: címenként 10 próba / perc; érvényes token: 120 hívás / perc (legfeljebb 60 egyszerre); egy felhasználó
@@ -2261,7 +2265,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
         let origin = WebAsset.origin(of: req) ?? ""
         // Böngészőből jövő, idegen eredetű kérés (DNS-átkötés elleni védelem, a protokoll előírása).
         if let sent = req.headers.first(name: .origin), sent.lowercased() != origin { return plain(.forbidden, "Origin not allowed.") }
-        let address = passwordAttempts.address(req)
+        let address = clientAddress(req)
         guard failures.available(address) else { return plain(.tooManyRequests, "Too many failed attempts; wait a minute.") }
         let challenge: HTTPHeaders = ["WWW-Authenticate": "Bearer realm=\"ThinkNodes MCP\""]
         guard let secret = req.headers.bearerAuthorization?.token, let token = access.authenticate(secret) else {
@@ -2285,7 +2289,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
 
     // `GET /mcp` böngészőből: rövid tájékoztató (embernek). Token, projektlista, szerverállapot nincs rajta.
     pages.get("mcp") { req async throws -> Response in
-        let identity = try session(req, store: store)
+        let identity = try session(req)
         return mcpInfoPage(user: identity.user, csrf: identity.csrf, origin: WebAsset.origin(of: req) ?? "", enabled: access.enabled)
     }
 
@@ -2293,7 +2297,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
     // (10 percig él, egy fájlra és egy lapra szól); a feltöltő jogát a tároló itt újra ellenőrzi.
     application.on(.POST, "api", "mcp-upload", ":ticket", body: .stream) { req async throws -> Response in
         guard access.enabled else { return plain(.notFound, "MCP is not enabled on this server.") }
-        let address = passwordAttempts.address(req)
+        let address = clientAddress(req)
         guard failures.available(address) else { return plain(.tooManyRequests, "Too many failed attempts; wait a minute.") }
         guard let id = req.parameters.get("ticket"), let ticket = runtime.redeem(id) else {
             _ = failures.allow(address)
@@ -2337,7 +2341,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
     // letöltés pillanatában olvassa, a jegy tulajdonosának jogával; ugyanaz az export, mint a `/api/table-export` útvonalé.
     application.get("api", "mcp-download", ":ticket") { req async throws -> Response in
         guard access.enabled else { return plain(.notFound, "MCP is not enabled on this server.") }
-        let address = passwordAttempts.address(req)
+        let address = clientAddress(req)
         guard failures.available(address) else { return plain(.tooManyRequests, "Too many failed attempts; wait a minute.") }
         guard let id = req.parameters.get("ticket"), let ticket = runtime.redeem(id), ["csv", "package"].contains(ticket.kind) else {
             _ = failures.allow(address)
@@ -2382,7 +2386,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
     // MARK: Tokenek a Fiók oldalról (`/account/mcp`); az Admin itt kapcsolja a végpontot.
 
     @Sendable func member(_ req: Request) throws -> (User, String) {
-        let identity = try session(req, store: store)
+        let identity = try session(req)
         guard let user = identity.user, let csrf = identity.csrf else { throw Abort(.unauthorized) }
         return (user, csrf)
     }
@@ -2390,7 +2394,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
         Response(status: .seeOther, headers: ["Location": "/account/mcp" + query, "Cache-Control": "no-store"])
     }
     pages.get("account", "mcp") { req async throws -> Response in
-        let identity = try session(req, store: store)
+        let identity = try session(req)
         guard let user = identity.user, let csrf = identity.csrf else {
             return Response(status: .seeOther, headers: ["Location": "/login?next=/account/mcp", "Cache-Control": "no-store"])
         }
@@ -2404,7 +2408,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
         struct Form: Content { var label: String?; var csrf: String }
         let (user, csrf) = try member(req)
         let form = try req.content.decode(Form.self)
-        try verify(req, token: form.csrf)
+        try verify(req, form.csrf)
         guard user.role != .guest else { throw Abort(.forbidden) }
         guard let made = try access.create(user: user.name, label: form.label ?? "") else { return back("?ok=limit") }
         // A titok csak ebben a válaszban látszik (nincs átirányítás: a címbe és a naplóba nem kerülhet).
@@ -2415,7 +2419,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
         struct Form: Content { var id: String; var csrf: String }
         let (user, _) = try member(req)
         let form = try req.content.decode(Form.self)
-        try verify(req, token: form.csrf)
+        try verify(req, form.csrf)
         try access.revoke(id: form.id, user: user.name)
         return back("?ok=revoked")
     }
@@ -2425,7 +2429,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
         let (user, _) = try member(req)
         guard user.role == .admin else { throw Abort(.forbidden) }
         let form = try req.content.decode(Form.self)
-        try verify(req, token: form.csrf)
+        try verify(req, form.csrf)
         try access.setEnabled(form.enabled == "on")
         return Response(status: .seeOther, headers: ["Location": "/admin?mcp=" + (form.enabled == "on" ? "on" : "off") + "#mcp-endpoint", "Cache-Control": "no-store"])
     }

@@ -1,5 +1,6 @@
 import Foundation
 import ThinkCore
+import ThinkMcp
 import ThinkTrack
 import Vapor
 

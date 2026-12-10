@@ -3,7 +3,7 @@
 Ez a leírás azt mutatja be, mit tud egy külső AI (Codex, Claude Code …) a ThinkNodes MCP-végpontján a fájlokkal és a
 weboldalakkal, és mit kell tőle kérni. A döntések, a kód és a többi eszköz (lapok, stílus, elrendezés, témák) a
 [mcp-plan.md](mcp-plan.md)-ben van. Az AI ugyanezt angolul kapja meg: röviden a kapcsolódáskor, részletesen a `guide`
-eszközből (`Sources/ThinkNodes/McpGuide.swift`). Ha egy eszköz változik, mindkét szöveget át kell írni.
+eszközből (`Sources/ThinkMcp/McpGuide.swift`). Ha egy eszköz változik, mindkét szöveget át kell írni.
 
 ## 0. Csatlakozás: egy végpont, egy token
 

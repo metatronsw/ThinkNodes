@@ -169,7 +169,7 @@ extension McpServer {
             copied.nodes.removeAll { lost.contains($0.id) }
             copied.edges.removeAll { edge in edge.source.map(lost.contains) == true || edge.target.node.map(lost.contains) == true }
         }
-        _ = try live.update(made, sheet: copied, user: user, client: nil, unlocks: [])
+        _ = try live.save(made, sheet: copied, user: user, client: nil, unlocks: [])
         var report: [String: Any] = ["files_copied": Set(stored.keys).count, "web_pages_copied": references.count]
         if !external.isEmpty { report["external_links"] = external.sorted() }
         if !notCopied.isEmpty { report["not_copied"] = notCopied; report["boxes_left_out"] = lost.sorted() }
