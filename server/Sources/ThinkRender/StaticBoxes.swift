@@ -1357,7 +1357,11 @@ private func ticks(_ start: Double, _ stop: Double, _ count: Double) -> [Double]
     if start == stop { return [start] }
     let (i1, i2, inc) = tickSpec(start, stop, count)
     guard i2 >= i1 else { return [] }
-    return (0...Int(i2 - i1)).map { inc < 0 ? (i1 + Double($0)) / -inc : (i1 + Double($0)) * inc }
+    // Kiírt típusokkal: a vegyes ternary egy zárójelben másodpercekig tartott a típusellenőrzésben.
+    return (0...Int(i2 - i1)).map { (step: Int) -> Double in
+        let index: Double = i1 + Double(step)
+        return inc < 0 ? index / -inc : index * inc
+    }
 }
 
 private func niceDomain(_ low: Double, _ high: Double, _ count: Double) -> (Double, Double) {

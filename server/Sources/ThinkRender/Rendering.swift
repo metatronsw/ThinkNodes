@@ -999,7 +999,10 @@ private func elevationShadow(_ node: Idea, geometry: String, graphics: VisualThe
 private func darkBackground(_ board: Worksheet) -> Bool {
     let hex = board.backgroundColor.dropFirst()
     guard hex.count == 6, let value = Int(hex, radix: 16) else { return false }
-    return 0.2126 * Double(value >> 16 & 255) + 0.7152 * Double(value >> 8 & 255) + 0.0722 * Double(value & 255) < 128
+    // Külön, kiírt típusú lépésekben: egy kifejezésben a vegyes Int / Double műveletek típusellenőrzése másodpercekig tartott.
+    let red = Double(value >> 16 & 255), green = Double(value >> 8 & 255), blue = Double(value & 255)
+    let luminance: Double = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    return luminance < 128
 }
 
 /// A liquid látványcsomag definíciói (editor.js liquidDefinitions párja): perem, csillogás, árnyék, a háttér három
@@ -1047,8 +1050,17 @@ private func frameOutline(_ node: Idea) -> String {
 /// Szabadkézi rajz a dobozhoz (sketch.js; editor.js boxSketch). A sokszög a téma alakjából, a többi a doboz méretéből.
 private func boxSketch(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> (fill: String, strokes: [String])? {
     guard let sketch = graphics?.sketch else { return nil }
-    let polygon = chamferedBox(node, graphics) ?? (node.shape == .capsule ? capsuleVertices(node.width / 2, node.height / 2, steps: 5)
-        : vertices(node.shape, graphics).map { ($0.x * node.width / 2, $0.y * node.height / 2) })
+    // Ágakra bontva (`??` + `? :` + `map` egy kifejezésben a típusellenőrzést másodpercekig tartotta).
+    let polygon: [(x: Double, y: Double)]
+    if let chamfered = chamferedBox(node, graphics) {
+        polygon = chamfered
+    } else if node.shape == .capsule {
+        polygon = capsuleVertices(node.width / 2, node.height / 2, steps: 5)
+    } else {
+        polygon = vertices(node.shape, graphics).map { (point: (x: Double, y: Double)) -> (x: Double, y: Double) in
+            (point.x * node.width / 2, point.y * node.height / 2)
+        }
+    }
     let outline = sketchOutline(node.shape, width: node.width, height: node.height, vertices: polygon)
     return SketchPen.paths(seed: sketchSeed(node.id), outline: outline, rough: sketch.roughness ?? 1.2, passes: sketch.passes ?? 2)
 }
@@ -1150,8 +1162,12 @@ private func paperSurface(_ node: Idea, kind: String, graphics: VisualTheme.Grap
     if kind == "sticky" {
         let c = min(26, 0.14 * min(node.width, node.height)), tape = min(96, node.width * 0.36)
         let tilt = Int(sketchSeed(node.id) % 9) - 4
-        let shade = "#" + [16, 8, 0].map { shift in
-            String(format: "%02x", Int((Double((Int(node.fill.dropFirst(), radix: 16) ?? 0) >> shift & 255) * 0.84 + 0.5).rounded(.down)))
+        // A kitöltés 84%-os sötétebb változata, csatornánként (kiírt típusú lépésekben a gyors típusellenőrzésért).
+        let fillValue = Int(node.fill.dropFirst(), radix: 16) ?? 0
+        let shade = "#" + [16, 8, 0].map { (shift: Int) -> String in
+            let channel = Double(fillValue >> shift & 255)
+            let darker: Double = (channel * 0.84 + 0.5).rounded(.down)
+            return String(format: "%02x", Int(darker))
         }.joined()
         return "<path class=\"paper-shadow\" d=\"M\(number(-x + 5)) \(number(-y + 8))L\(number(x + 4)) \(number(-y + 10))L\(number(x + 3)) \(number(y - c + 6))L\(number(x - c + 5)) \(number(y + 7))Q0 \(number(y + 12)) \(number(-x + 3)) \(number(y + 5))Z\" fill=\"#000\" fill-opacity=\".2\"\(quiet)/>"
             + "<path class=\"node-surface paper-sheet\" d=\"M\(number(-x)) \(number(-y))H\(number(x))V\(number(y - c))L\(number(x - c)) \(number(y))H\(number(-x))Z\" fill=\"\(escaped(node.fill))\" stroke=\"#000\" stroke-opacity=\".08\" stroke-width=\"1\"/>"
@@ -1229,13 +1245,17 @@ package func insetPolygon(_ points: [(x: Double, y: Double)], _ distance: Double
     let lines = points.indices.map { i -> (px: Double, py: Double, ex: Double, ey: Double) in
         let p = points[i], q = points[(i + 1) % points.count], ex = q.x - p.x, ey = q.y - p.y
         let length = max(hypot(ex, ey), 1e-9)
-        let flip: Double = ey * (p.x + q.x) - ex * (p.y + q.y) > 0 ? 1 : -1
-        return (p.x - flip * ey / length * distance, p.y + flip * ex / length * distance, ex, ey)
+        // Kiírt típusú részlépések: egy kifejezésben (`… > 0 ? 1 : -1`) a típusellenőrzés másodpercekig tartott.
+        let side: Double = ey * (p.x + q.x) - ex * (p.y + q.y)
+        let flip: Double = side > 0 ? 1 : -1
+        let px: Double = p.x - flip * ey / length * distance, py: Double = p.y + flip * ex / length * distance
+        return (px, py, ex, ey)
     }
-    return lines.indices.map { i in
-        let a = lines[(i + lines.count - 1) % lines.count], b = lines[i], cross = a.ex * b.ey - a.ey * b.ex
+    return lines.indices.map { i -> (x: Double, y: Double) in
+        let a = lines[(i + lines.count - 1) % lines.count], b = lines[i]
+        let cross: Double = a.ex * b.ey - a.ey * b.ex
         guard abs(cross) > 1e-9 else { return (b.px, b.py) }
-        let t = ((b.px - a.px) * b.ey - (b.py - a.py) * b.ex) / cross
+        let t: Double = ((b.px - a.px) * b.ey - (b.py - a.py) * b.ex) / cross
         return (a.px + a.ex * t, a.py + a.ey * t)
     }
 }

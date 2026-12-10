@@ -19,7 +19,10 @@ Package versions:
     By default (everyday update, deploy/update.sh) the last good versions and the last good
     Swift are used: the packages (Vapor, swift-nio, BoringSSL …) are already compiled, so only
     what changed in ThinkNodes is compiled again. If that build fails, it is retried with the
-    newest compatible versions and the newest usable Swift.
+    newest compatible versions and the newest usable Swift. After the build it checks whether
+    newer package versions exist (swift package update --dry-run: only a look-up, nothing is
+    changed or compiled) and lists them (also in .build/package-updates.txt, which
+    deploy/update.sh repeats at its end); use them with --update-packages.
     --update-packages (deploy/daemon.sh): the newest compatible versions (swift package update)
     with the newest usable Swift (deploy/swift.env SWIFT_LINUX=latest, installed by install.sh);
     a new version means compiling its package and everything that depends on it again. If the
@@ -197,6 +200,7 @@ if [[ "$platform" != macOS ]]; then build_system=(--build-system "${THINKNODES_B
 # Package.resolved to start from. Then the build itself may not resolve anything further
 # (--disable-automatic-resolution). Returns 1 on failure (set -e does not apply inside a condition).
 compile() {
+    built_with="$1"   # a legutóbbi (sikeres fordításnál: a használt) csomagverzió-forrás
     case "$1" in
         update)
             printf '== Packages: newest compatible versions ==\n'
@@ -264,3 +268,28 @@ if [[ "$pinned" == false ]]; then
     printf '%s\n' "$swift_bin" > .build/last-good.swift
 fi
 printf '\nBuilt: %s/%s\n' "$PWD" "$built"
+
+# --- Available package updates (Linux, built without the newest versions) ------------------------------------------
+# Csak jelzés: a `swift package update --dry-run` a hálózaton megnézi a legújabb kompatibilis verziókat, de semmit nem
+# változtat (a Package.resolved, a checkoutok és a lefordított modulok maradnak), és nem fordít. A lista a
+# .build/package-updates.txt-be is kerül, ezt az update.sh a végén megismétli. Hálózati hiba a fordítást nem érinti.
+updates_file=.build/package-updates.txt
+rm -f "$updates_file"
+if [[ "$platform" != macOS && "$pinned" == false && "$built_with" != update ]]; then
+    printf '\n== Package updates (check only, nothing is changed) ==\n'
+    limit=()
+    command -v timeout >/dev/null && limit=(timeout 300)
+    if dry_run="$(${limit[@]+"${limit[@]}"} "$swift_bin" package "${swift_paths[@]}" update --dry-run 2>/dev/null)"; then
+        changes="$(printf '%s\n' "$dry_run" | grep -E '^[~+-] ' || true)"
+        if [[ -n "$changes" ]]; then
+            printf '%s\n' "$changes" > "$updates_file"
+            printf 'Newer package versions are available (this build does not use them):\n'
+            sed 's/^/  /' "$updates_file"
+            printf 'To build with them: deploy/update.sh --update-packages (or deploy/daemon.sh); every package\nwith a new version and everything that depends on it is compiled again.\n'
+        else
+            printf 'The packages are up to date.\n'
+        fi
+    else
+        printf 'warning: could not check for package updates (network?); the build is not affected\n' >&2
+    fi
+fi

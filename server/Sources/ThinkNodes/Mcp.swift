@@ -1576,8 +1576,10 @@ struct McpServer: @unchecked Sendable {
         }
         let kind: RasterKind = node.webView == "plain" ? .plain : .shot
         let scale = node.webScale ?? 1
-        let anchors = sheet.edges.flatMap { [($0.source, $0.sourceAnchor), ($0.target.node, $0.target.anchor)] }
-            .compactMap { $0.0 == id ? $0.1 : nil }.filter { $0.count <= 256 }
+        // Kiírt típusú zárójelekkel (típus nélkül ez a lánc közel egy másodpercig tartott a típusellenőrzésben).
+        let anchors = sheet.edges.flatMap { edge -> [(node: String?, anchor: String?)] in
+            [(edge.source, edge.sourceAnchor), (edge.target.node, edge.target.anchor)]
+        }.compactMap { end -> String? in end.node == id ? end.anchor : nil }.filter { $0.count <= 256 }
         let address = server.scheme + "://" + server.host + ":" + String(server.port) + reference.url(in: project) + (node.webPage ?? "")
         let job = RasterJob(project: project, url: address, kind: kind, width: min(node.width / scale, 16_000), height: min(node.height / scale, 16_000),
                             boxWidth: node.width, boxHeight: node.height, anchors: Array(Set(anchors).sorted().prefix(64)))
@@ -1809,7 +1811,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
     let failures = TrackRateLimiter(perMinute: 10, burst: 10)
     let calls = TrackRateLimiter(perMinute: 120, burst: 60)
 
-    func plain(_ status: HTTPResponseStatus, _ text: String, headers: HTTPHeaders = [:]) -> Response {
+    @Sendable func plain(_ status: HTTPResponseStatus, _ text: String, headers: HTTPHeaders = [:]) -> Response {
         var all = headers
         all.replaceOrAdd(name: .contentType, value: "text/plain; charset=utf-8")
         all.replaceOrAdd(name: .cacheControl, value: "no-store")
@@ -1919,12 +1921,12 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
 
     // MARK: Tokenek a Fiók oldalról (`/account/mcp`); az Admin itt kapcsolja a végpontot.
 
-    func member(_ req: Request) throws -> (User, String) {
+    @Sendable func member(_ req: Request) throws -> (User, String) {
         let identity = try session(req, store: store)
         guard let user = identity.user, let csrf = identity.csrf else { throw Abort(.unauthorized) }
         return (user, csrf)
     }
-    func back(_ query: String = "") -> Response {
+    @Sendable func back(_ query: String = "") -> Response {
         Response(status: .seeOther, headers: ["Location": "/account/mcp" + query, "Cache-Control": "no-store"])
     }
     /// A felhasználó által szerkeszthető projektek (kulcs és megjelenített név): ezekre készíthet tokent.

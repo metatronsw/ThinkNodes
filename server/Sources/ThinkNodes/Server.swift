@@ -483,7 +483,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     store.applyRasterLimits()
     store.missingWebPictures = { [weak live] path, project, ids in
         let state = store.serverRaster(project: project)
-        guard state.site, state.project, ServerRaster.shared.available, let origin = ServerRaster.shared.origin,
+        guard state.site, state.project, ServerRaster.shared.available, ServerRaster.shared.origin != nil,
               let ownerName = store.projectOwner(project), let owner = try? store.allUsers().first(where: { $0.name == ownerName }) else { return }
         let fresh = autoRasterTried.withLock { tried -> [String] in
             let now = Date()

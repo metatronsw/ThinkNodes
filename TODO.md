@@ -42,9 +42,8 @@ Release-ben a Swift egy modult egyetlen menetben (WMO) fordít, gyakorlatilag eg
 - Az MCP szerver külön modulba (pl. `ThinkMCP`): `Mcp.swift`, `McpAccess.swift`, `McpGuide.swift`, `McpOutline.swift`, `McpStyle.swift`, `McpTable.swift`, `McpWeb.swift` (kb. 4400 sor) – így az MCP és a szerverréteg külön, egymással párhuzamosan fordul, és az egyik változása nem fordítja újra a másikat. Előtte felmérni, mit használ a `Server.swift`-ből (útvonalak, hozzáférés, közös szerkesztés), és ezeket `package` láthatóságú felületen elérhetővé tenni.
 * A `ThinkNodes` modul további szétszedése: a `Server.swift` (5600 sor) útvonalcsoportok szerint, a közös szerkesztés (`Collaboration.swift`) külön modulba; a határokat előbb megbeszélni.
 * A `ThinkCore` `Model.swift` (4900 sor) bontása vagy egy részének külön modulba tétele (minden `ThinkCore`-változás a `ThinkNodes`-ot is újrafordítja).
-- Lassan típusellenőrzött kifejezések átírása (kiírt típus, részkifejezések külön `let`-be; viselkedés nem változik). Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3): ez a hét kifejezés kb. 34 mp a ThinkRender + ThinkTable kb. 42 mp-es típusellenőrzéséből:
-  `Rendering.swift` `boxSketch` (`let polygon = chamferedBox(…) ?? (… ? … : ….map { … })`, 9,6 mp), `darkBackground` (`0.2126 * Double(…) + … < 128`, 8,6 mp), `insetPolygon` (`let flip: Double = … ? 1 : -1`, 5,1 mp), `paperSurface` (`shade` hex-számítás, 2,1 mp); `StaticBoxes.swift` `ticks` (a `map` zárójában a vegyes ternary, 5,0 mp); `TableHTML.swift` `size` (`reduce` + `max`/`min`/`??`, 2,5 mp); `Mcp.swift` `render` (`address` sztring-összefűzés, 0,9 mp).
-  Release-fordítási idő modulonként ugyanott: ThinkRender 100 mp, ThinkCore 106 mp, ThinkNodes 172 mp (egymás után futnak, kb. 6,5 perc). A ThinkNodes-ban a típusellenőrzés csak 16 mp, a többi optimalizálás és kódgenerálás: ott a modulok szétszedése segít, nem a kifejezések.
+Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3), release-fordítás modulonként: ThinkRender 100 mp, ThinkCore 106 mp, ThinkNodes 172 mp (egymás után futnak, kb. 6,5 perc). A ThinkNodes-ban a típusellenőrzés csak kb. 16 mp, a többi optimalizálás és kódgenerálás: ott a modulok szétszedése segít. (A lassú kifejezések javítva, lásd `DONE.md`.)
+- Következő lassabb kifejezések (egyenként 0,4–0,9 mp típusellenőrzés): `StaticBoxes.swift` `chartRows`, `Rendering.swift` `borderPoint`; javítás: kiírt típus, részkifejezések külön `let`-be.
 
 # MCP szerver (`mcp` ág, `server/docs/mcp-plan.md`)
 + A bővített eszközkészlet próbája Codex-szel / Claude Code-dal: doboz stílusa (betűméret, animáció, hely), vonalak jelentése (szaggatott, vastag), az öt elrendezés szemmel (főleg a játékos és a sugaras), kép feltöltése a feltöltési címmel, Log- és Chat-írás.
@@ -67,6 +66,9 @@ Release-ben a Swift egy modult egyetlen menetben (WMO) fordít, gyakorlatilag eg
 - Példány dobozok: az `edit_sheet` válasza sorolja fel a csoport többi módosult tagját (`instances_updated`); most csak a `dry_run` mutatja.
 
 ### MCP: félretett fejlesztések és javítások (2026-12-10)
+- A csak olvasó tokenek megszüntetése: a Fiókom → AI-hozzáférés oldalról kikerül a „Csak olvasás” négyzet, új olvasó token nem készíthető (a meglévőkről dönteni: maradnak olvasónak, íróvá válnak vagy törlődnek).
+- A Fiókom → AI-hozzáférés oldal „Végpont” szekciója (adminisztrátor, „MCP-végpont bekapcsolva” kapcsoló) kerüljön át az Admin oldalra.
+- Csak olvasó tokennél a szerver leírása (`instructions`) mondja meg egyértelműen, hogy a token csak olvasásra szól, és ne említse az író eszközöket (`create_sheet`, `add_to_sheet`, `edit_sheet` …); a `browse` jelezze külön a token jogát is, ne csak a tulajdonosét. Egy kliens AI ebből nem tudta kitalálni, miért nem lát író eszközt (2026-12-10).
 + Éles próba: a `FlexPont/Adatmodell` lap ismétlődő kódjainak példánnyá tétele (`read_sheet` `duplicates`, majd `edit_sheet` `update` `instance_of`, előbb `dry_run`).
 + Szemmel megnézni: a név és a megjegyzés színe sötét / világos konténerben, konténerből kilógó doboznál (szerkesztő és szerveres kép).
 - Oldalt kilógó doboz neve / megjegyzése: a sor egy színt kap (a doboz közepe dönt), a kilógó fele rosszul olvasható lehet; megoldás csak szövegkörvonallal volna (rajzolási költség).

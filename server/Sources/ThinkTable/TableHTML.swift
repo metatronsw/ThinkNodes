@@ -68,8 +68,17 @@ public enum TableHTML {
     /// a „Tartalom a dobozhoz” skálájához (Rendering.swift fileBox, editor.js tableFitZoom párja).
     public static func size(_ document: TableDocument, maxRows: Int = maxPreviewRows) -> (width: Double, height: Double) {
         let rows = min(document.size.rows, maxRows)
-        let width = (0..<document.size.cols).reduce(0.0) { $0 + Double(Int(max(16, min(document.cols?[CellAddress.columnName($1)]?.w ?? defaultColumnWidth, 2000)))) }
-        let height = (0..<rows).reduce(0.0) { $0 + max(12, min(document.rows?[String($1 + 1)]?.h ?? defaultRowHeight, 2000)) }
+        // Ciklusban, kiírt típusokkal (a `reduce` + `max` / `min` / `??` egy kifejezésben lassan típusellenőrződött).
+        var width = 0.0
+        for column in 0..<document.size.cols {
+            let set: Double = document.cols?[CellAddress.columnName(column)]?.w ?? defaultColumnWidth
+            width += Double(Int(max(16, min(set, 2000))))
+        }
+        var height = 0.0
+        for row in 0..<rows {
+            let set: Double = document.rows?[String(row + 1)]?.h ?? defaultRowHeight
+            height += max(12, min(set, 2000))
+        }
         return (width, height + (document.size.rows > rows ? 24 : 0))
     }
 

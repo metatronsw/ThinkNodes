@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-10 este – szerverfrissítés: újabb csomagverziók jelzése
+
+- **Csomagfrissítések jelzése (`deploy/update.sh`, `deploy/build.sh`):** a napi frissítés a fordítás után megnézi, van-e újabb verzió a Swift-csomagokból (`swift package update --dry-run`: csak lekérdezés, nem fordít és nem változtat), és kiírja őket; az `update.sh` a végén megismétli a listát. Használatuk: `update.sh --update-packages` vagy `daemon.sh`.
+
 ## 2026-12-10 délután – Admin: AI-tokenek a felhasználóknál, szekciójelvények; gyorsabb szerverfrissítés
 
 - **AI-tokenek az Admin oldalon:** a Felhasználók szekcióban minden felhasználó alatt látszanak az AI-tokenjei (címke, projekt, író / csak olvasó, létrehozás, utolsó használat). A kijelöltek – bármelyik felhasználóéi – egy gombbal törölhetők; „Mind kijelölése” négyzet is van.

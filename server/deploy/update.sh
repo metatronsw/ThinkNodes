@@ -15,8 +15,9 @@ Updates this checkout and the running server:
   2. release build (deploy/build.sh). On Linux with the package versions and the Swift of the
      last successful build, so the packages (Vapor, swift-nio …) are not compiled again, only
      what changed in ThinkNodes; --update-packages: the newest compatible versions and the newest
-     usable Swift (as deploy/daemon.sh does). If it fails, it stops here: the running service
-     and its binary are left as they are.
+     usable Swift (as deploy/daemon.sh does). Without --update-packages it then lists the newer
+     package versions that exist (a look-up only; repeated at the end). If it fails, it stops
+     here: the running service and its binary are left as they are.
   3. if the systemd service 'thinknodes' runs from this checkout (Fedora, set up by daemon.sh):
      a trial start of the new binary first (deploy/trial.sh: an empty temporary data folder, test
      mode, another local port); if it does not start or answer, nothing is replaced. Then, if it
@@ -179,4 +180,11 @@ if [[ "$was_running" == true || "$start" == true ]]; then
     systemctl --no-pager --lines=5 status thinknodes || true
 else
     printf 'New binary and web files in place: %s (the service was not running; start it: systemctl start thinknodes)\n' "$binary"
+fi
+# A build.sh által talált újabb csomagverziók (csak jelzés; a build kiírta, de a próbaindítás és a csere kimenete
+# elfedi): itt a végén még egyszer.
+if [[ -s .build/package-updates.txt ]]; then
+    printf '\nNewer package versions are available (not used yet):\n'
+    sed 's/^/  /' .build/package-updates.txt
+    printf 'To build with them: sudo %s --update-packages (or deploy/daemon.sh)\n' "$script"
 fi
