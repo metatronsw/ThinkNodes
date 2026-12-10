@@ -1,5 +1,19 @@
 # Változások
 
+## 2026-12-10 éjjel – JSON Schema: érvényesítés és formátumtartó írás; AI (MCP): Mermaid, struktúra-konténer, rétegzett elrendezés
+
+- **Érvényesítés élő adaton:** ha egy `.json` adatfájl gyökerében `"$schema": "fájlnév"` áll és az a sémafájl a lapon van, a szerkesztő az adat-konténer dobozait a séma szerint ellenőrzi. A hibás doboz szaggatott piros keretet kap, az ok a doboz fölé állva olvasható; hiányzó kötelező tulajdonságnál az objektum konténere jelez.
+- **Séma-nézet, formátumtartó visszaírás:** a dobozokon végzett módosítás csak az érintett sorokat írja át, a fájl többi része (egysoros alak, behúzás, igazítás) betűre megmarad.
+- **Séma-nézet, új jelzések:** az objektumszabályok a konténer szövegében (`closed`, `1..5 props`, `names: /minta/`, mintás kulcsok); a tulajdonság címe, leírása és példái buboréksúgóban. A csak szabálysorában átírt doboz a forrásból magától helyreáll.
+- **Vonalvég a névnél és a megjegyzésnél:** a dobozba kötött vonal a doboz fölötti név, illetve az alatta álló megjegyzés külső szélénél áll meg, nem fut bele a szövegbe (szerkesztő és szerveres kép).
+- **„Rendering…” felirat:** jelzi, ha a kép a szerveren sorban vár („sorban vár”, „még N kép vár”).
+- **Log: „Folyamatban” állapot:** a feladat folyamatban lévőre állítható (szűrő, gombok, jelvény); az AI a `tasks` eszközzel is jelzi, hogy elkezdte.
+- **Mermaid bemenet (AI):** a `create_sheet` és az `add_to_sheet` `mermaid` mezője folyamatábrát, gondolattérképet (`mindmap`) és állapotdiagramot (`stateDiagram`) fogad, és dobozokká, vonalakká alakítja.
+- **Rétegzett elrendezés (AI):** új `layered` elrendezés kereszthivatkozásos, körkörös ábrákhoz; a fa-elrendezés tömörebb.
+- **Átrendezés (AI):** az `arrange_sheet` a zárolt dobozokat a helyükön hagyja, a többit melléjük rendezi; a struktúra-konténer egy darabként mozog.
+- **Struktúra-konténer (AI):** új `add_structure` eszköz egy `.json` fájl adat- vagy séma-nézetéhez; a `read_sheet` jelöli a konténert és a generált dobozokat; az `add_file` `replace: true` a meglévő szövegfájl tartalmát cseréli; új `structures` útmutató-téma.
+- **Lap szövegként (AI):** a `read_sheet` `format: "text"` a lapot tömör szövegként adja vissza; az eszközök hibaüzenetei angolul érkeznek.
+
 ## 2026-12-10 este – AI-hozzáférés: csak olvasó token megszűnt, a kapcsoló az Admin oldalon
 
 - **Csak olvasó AI-token nincs többé:** a Fiókom → AI-hozzáférés oldalról kikerült a „Csak olvasás” négyzet; minden token a tulajdonosa jogával olvas és ír. **A korábban készült csak olvasó tokenek a frissítés utáni első induláskor törlődnek** – helyettük újat kell készíteni, és a kliensben kicserélni.

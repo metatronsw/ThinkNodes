@@ -286,6 +286,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Képkészítés (élőből passzívba váltás): az oldal elhalványul, középen „Rendering…” – a felirat képernyőn állandó méretű. */
 .web-live.rendering { opacity: 1; }
 .web-live.rendering iframe { opacity: .3; transition: opacity .15s; }
+/* Érvényesítés élő adaton: a sémának nem megfelelő adatdoboz (az ok a buboréksúgóban). */
+.schema-invalid .node-surface { stroke: var(--danger, #c0392b); stroke-width: 2; stroke-dasharray: 6 3; }
 .web-rendering { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .web-rendering span { padding: .35em .9em; border-radius: 999px; background: rgba(20, 22, 26, .78); color: #fff;
   font: 600 calc(14px / var(--world-k, 1)) / 1.2 system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; }
@@ -883,6 +885,7 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .track-changelog time { font-variant-numeric: tabular-nums; }
 .track-changelog strong { color: var(--ink); font-weight: 600; }
 .track-changelog-toggle { margin-top: 4px; border: none; background: none; padding: 0; color: var(--accent-ink); font: inherit; cursor: pointer; }
+.status-progress { color: #8a5a00; border-color: #e2a336; background: color-mix(in srgb, #e2a336 16%, transparent); }
 .status-approved { color: #1d6b3b; border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, transparent); }
 /* Újranyitott (és most nyitott) ticket: rétegzett kártya, mint a főoldal projektjei, de csak a jobb oldalon (két lap). */
 .track-row.is-reopened { margin-right: 12px; box-shadow: 5px 0 0 -3px var(--panel-surface, #fff), 6px 0 0 -3px var(--line-strong, #8a99ad), 10px 0 0 -6px var(--panel-surface, #fff), 11px 0 0 -6px var(--line-strong, #8a99ad); }

@@ -95,13 +95,14 @@ részsémáját a nem ábrázolt kulcsokkal viszi) → különben új tulajdons�
 
 ### Ismert korlátok
 
-- Az első módosításkor a fájl egységes behúzásra formázódik (az egysoros `{ "type": "string" }` alak több sor lesz).
+- (Megoldva 2026-12-10: a visszaírás formátumtartó. Ami nem változott, a forrás betűivel marad – egysoros alak, saját
+  behúzás, igazító szóközök, `\u`-írásmód –, csak az érintett sorok íródnak újra, a forrásbeli stílusban.)
 - Egész szám alakú kulcsok (`"2"`, `"10"`) a böngészőben előre rendeződnek (a sima JSON-konténernél is).
 - Egy szinkronon belül átnevezett **és** áttípusozott doboz törlésnek + új tulajdonságnak számít (a rejtett kulcsai
   elvesznek); külön lépésben mindkettő megőrzi őket.
 - A gyökér `closed` jele nem látszik (a gyökérkonténer szövege a felhasználóé).
-- A csak a szabálysorában átírt vagy kiürített doboz szövege a következő generálásig úgy marad (nem ír, nem hibázik,
-  ha az első sor változatlan).
+- (Megoldva 2026-12-10: a csak a szabálysorában átírt vagy kiürített doboz a következő szinkronkor a forrásból
+  helyreáll, írás nélkül.)
 
 ## 4. Validáció: egyirányú jelzés (kód → rajz)
 
@@ -113,6 +114,8 @@ részsémáját a nem ábrázolt kulcsokkal viszi) → különben új tulajdons�
 | kitöltött / csak keret | kötelező / elhagyható |
 | `+N` jel | ennyi kulcs nincs ábrázolva (vagy a típuson hatástalan) |
 | **szaggatott, feliratos nyíl** | összefüggés két tulajdonság között |
+| objektumszabályok a konténer szövegében, kódként (2026-12-10) | `closed`, `1..5 props` (`minProperties` / `maxProperties`), `names: /minta/` (`propertyNames`), `/minta/: típus` (`patternProperties`) |
+| buboréksúgó (`hint`, 2026-12-10) | a tulajdonság címe, leírása és példái (`title`, `description`, `examples`); a vásznon nem foglal helyet |
 
 A nyíl a feltétel tulajdonságától az érintetthez mutat; a felirat a szabály:
 
@@ -134,9 +137,9 @@ követi a dobozokat, a szabály törlésekor eltűnik.
 2. **Szabálydoboz** a több tulajdonságot érintő feltételhez: kis rombusz a feltétellel (`country = "US"`), belőle nyilak
    az érintettekhez. Több elem, de három vagy több tulajdonságnál olvashatóbb, mint a páronkénti nyíl.
 3. **A feltételben szereplő doboz jelölése** (jel a név előtt: `if`), hogy nyíl nélkül, összecsukva is látsszon.
-4. **Objektumszintű szabályok a konténer szövegében**: `1..5 mező` (`minProperties`), `név: /^[a-z]+$/`
-   (`propertyNames`), mintás kulcsok (`patternProperties`) külön dobozként `/minta/` névvel.
-5. **Leírás buboréksúgóban** (`description`, `examples`): a vásznon nem foglal helyet.
+4. (Kész 2026-12-10: objektumszintű szabályok a konténer szövegében; a mintás kulcsok nem külön dobozok, hanem a
+   szabálysor részei.)
+5. (Kész 2026-12-10: leírás buboréksúgóban.)
 6. **Színes vonal fajtánként** (hivatkozás, `requires`, `if`), ha a téma palettája engedi.
 7. **Érvényesítés élő adaton:** ha egy sima JSON-konténer és egy séma-konténer össze van kötve, az adat dobozai
    ellenőrizhetők, a hibás doboz jelet kap („age: 200 > 150”). Saját, böngészőben futó érvényesítő kell (kb. 300 sor).
@@ -191,3 +194,12 @@ A visszaírás technikája (3. fejezet) változatlanul használható: csak a sz�
 * Konténer (objektum, enum) kötelezősége szerkeszthető legyen-e, és hol (a név előtti jel ma nem szerkeszthető)?
 * A gyökér `closed` jele hol látsszon?
 * Kell-e a szabálydoboz (4. fejezet 2. ötlet) a sok tulajdonságot érintő feltételekhez?
+
+## Érvényesítés élő adaton (kész 2026-12-10)
+
+Az adat-konténer forrásának gyökerében álló `"$schema": "fájlnév"` a lap egy sémafájljára mutat. A szerkesztő a saját,
+böngészőben futó érvényesítőjével (`Public/schema-validate.js`) ellenőrzi az adatot; ami nem felel meg, az a dobozán
+szaggatott piros keretet kap, az ok a buboréksúgóban áll (hiányzó kötelező tulajdonság: az objektum konténerén). Csak
+nézet: a lapba nem íródik be, a szerveres képen és a `read_sheet` válaszában nem látszik. Nem ellenőrzött: `format`,
+más fájlra mutató `$ref`, `unevaluatedProperties`. Próba: `node Tests/Editor/schema-boxes.mjs`,
+`node Tests/Perf/chrome-schema-validate.mjs`.

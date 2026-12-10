@@ -398,8 +398,35 @@ enum McpThemes {
 /// hivatkozhatók). `detail`: a hely, a méret és a teljes megjelenés is.
 func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = false, project: String = "") -> [String: Any] {
     let sheet = sheet.rankedInstances()
+    // Struktúra-konténerek (a .json / .swift fájlból a szerkesztő által generált dobozok): a konténer forrása és nézete,
+    // a leszármazottak `generated` jele (a tartalmuk a fájlból jön; a fájlt kell módosítani).
+    let containers = sheet.nodes.filter { $0.structure != nil }
+    var generated = Set<String>()
+    if !containers.isEmpty {
+        var frontier = Set(containers.map(\.id))
+        while !frontier.isEmpty {
+            let next = Set(sheet.nodes.filter { node in node.parent.map(frontier.contains) == true && !generated.contains(node.id) }.map(\.id))
+            generated.formUnion(next)
+            frontier = next
+        }
+    }
     let nodes: [[String: Any]] = sheet.nodes.map { node in
         var item: [String: Any] = ["id": node.id, "type": node.type]
+        if let structure = node.structure {
+            var info: [String: Any] = ["view": structure.kind == "schema" ? "schema" : "data", "generated": structure.digest != nil]
+            let source = sheet.edges.lazy.compactMap { edge -> Idea? in
+                let other = edge.source == node.id ? edge.target.node : edge.target.node == node.id ? edge.source : nil
+                return other.flatMap { id in sheet.nodes.first { $0.id == id && $0.file != nil } }
+            }.first
+            if let source { info["file_box"] = source.id; if let name = source.file?.filename ?? source.file?.asset { info["file"] = name } }
+            item["structure"] = info
+        }
+        if generated.contains(node.id) {
+            item["generated"] = true
+            if let list = node.list { item["holds"] = list ? "array" : "object" }
+            if let note = node.nameNote { item["note"] = note }
+            if let hint = node.hint { item["hint"] = hint.count > 300 ? String(hint.prefix(300)) + "…" : hint }
+        }
         // Vonalcsomópont: nem doboz; a szövege a címkéje, a rá futó vonalak száma mutatja, mire való (2: töréspont, több: elosztó).
         if node.isJunction {
             if !node.text.isEmpty { item["label"] = node.text }
@@ -443,6 +470,72 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
         if let names = McpThemes.names(sheet.appearance) { result["theme"] = names.theme; result["palette"] = names.palette }
     }
     return result
+}
+
+/// A lap tartalma egy darabban, olvasható szövegként (`read_sheet` `format: "text"`): cím, leírás, a dobozok vázlata
+/// (a konténer tartalma behúzva, a doboz teljes szövegével) és a vonalak „A → B: címke” sorokként. Arra való, hogy az AI
+/// megértse és összefoglalja a lapot; szerkesztéshez (azonosítók, stílus, hely) a JSON-nézet kell.
+func sheetText(_ sheet: Worksheet, limit: Int = 60_000) -> (text: String, truncated: Bool) {
+    let sheet = sheet.rankedInstances()
+    let byID = Dictionary(sheet.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    func oneLine(_ text: String, _ max: Int = 60) -> String {
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let plain = line.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        return plain.count > max ? String(plain.prefix(max)) + "…" : plain
+    }
+    /// A doboz rövid megnevezése a vonalak sorában.
+    func title(_ node: Idea) -> String {
+        if node.isJunction { return node.text.isEmpty ? "(junction)" : "(junction: \(oneLine(node.text)))" }
+        let head = oneLine(node.text)
+        if !head.isEmpty { return "\"" + head + "\"" }
+        if let name = node.boxName, !name.isEmpty { return "\"" + name + "\"" }
+        if let file = node.file?.filename ?? node.file?.asset { return "file " + file }
+        return node.type
+    }
+    var out = "# " + sheet.title + "\n"
+    if let text = sheet.text, !text.isEmpty { out += "\n" + text + "\n" }
+    var children: [String: [Idea]] = [:], top: [Idea] = []
+    for node in sheet.nodes where !node.isJunction {
+        if let parent = node.parent, byID[parent] != nil, parent != node.id { children[parent, default: []].append(node) } else { top.append(node) }
+    }
+    // Olvasási sorrend: fentről lefelé, azon belül balról jobbra.
+    let reading = { (a: Idea, b: Idea) in abs(a.position.y - b.position.y) > 24 ? a.position.y < b.position.y : a.position.x < b.position.x }
+    var seen = Set<String>()
+    func write(_ node: Idea, _ depth: Int) {
+        guard seen.insert(node.id).inserted, depth < 32 else { return }
+        let pad = String(repeating: "  ", count: depth)
+        var notes: [String] = []
+        if node.type != "box" { notes.append(node.type) }
+        if let name = node.boxName, !name.isEmpty { notes.append("name: " + (node.instanceNo.map { "\(name) (\($0))" } ?? name)) }
+        if let file = node.file?.filename ?? node.file?.asset { notes.append("file: " + file) }
+        if let link = node.link { notes.append("link: " + link.target) }
+        if children[node.id] != nil { notes.append("container") }
+        let lines = node.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        let first = lines.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+        out += pad + "- [" + node.id + "] " + first + (notes.isEmpty ? "" : (first.isEmpty ? "" : " ") + "(" + notes.joined(separator: "; ") + ")") + "\n"
+        var started = false
+        for line in lines {
+            if !started { if line == first { started = true }; continue }
+            out += pad + "  " + line + "\n"
+        }
+        if node.type == "box", let comment = node.comment, !comment.isEmpty { out += pad + "  (comment: " + comment.replacingOccurrences(of: "\n", with: " / ") + ")\n" }
+        for child in (children[node.id] ?? []).sorted(by: reading) { write(child, depth + 1) }
+    }
+    out += "\n## Boxes\n"
+    for node in top.sorted(by: reading) { write(node, 0) }
+    let edges = sheet.edges.filter { $0.source != nil && $0.target.node != nil }
+    if !edges.isEmpty {
+        out += "\n## Lines\n"
+        for edge in edges {
+            guard let from = edge.source.flatMap({ byID[$0] }), let to = edge.target.node.flatMap({ byID[$0] }) else { continue }
+            let both = edge.startArrow == true && edge.endArrow != false, none = edge.startArrow != true && edge.endArrow == false
+            let arrow = both ? "↔" : none ? "—" : edge.startArrow == true ? "←" : "→"
+            out += "- [\(from.id)] \(title(from)) \(arrow) [\(to.id)] \(title(to))" + ((edge.label?.isEmpty == false) ? ": " + edge.label!.replacingOccurrences(of: "\n", with: " ") : "")
+                + (edge.appearance == .dashed ? " (dashed)" : "") + "\n"
+        }
+    }
+    guard out.count > limit else { return (out, false) }
+    return (String(out.prefix(limit)) + "\n… (truncated)\n", true)
 }
 
 /// Az azonos tartalmú sima dobozok csoportjai (`read_sheet` `duplicates`): ugyanaz a szöveg és ugyanaz a felirat. Ebből
@@ -945,34 +1038,97 @@ extension Worksheet {
     /// A lap dobozainak újrarendezése (`arrange_sheet`): a méretek maradnak (a konténer a tartalmához igazodik), a fát a
     /// vonalak adják (egy doboz szülője az első rá mutató vonal forrása, ha ugyanabban a konténerben van). A rajz közepe
     /// a helyén marad. Visszaadja az elmozdított dobozok számát.
-    mutating func arrange(_ layout: OutlineLayout) throws -> Int {
+    mutating func arrange(_ layout: OutlineLayout) throws -> Int { try arrange(layout, kept: nil) }
+
+    /// `kept`: ide kerül a helyükön hagyott (zárolt) dobozok száma. A zárolt doboz nem mozdul: vele marad minden, ami
+    /// benne van, és minden konténer, amelyben áll (különben kiesne belőle); a többi doboz rendeződik. A vonal szabad
+    /// (dobozhoz nem kötött) vége a másik végén lévő dobozzal együtt mozdul.
+    mutating func arrange(_ layout: OutlineLayout, kept: UnsafeMutablePointer<Int>?) throws -> Int {
         guard !nodes.isEmpty else { return 0 }
-        let index = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var parent = [Int?](repeating: nil, count: nodes.count)
+        let all = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var pinned = Set<Int>()
+        for i in nodes.indices where nodes[i].locked == true {
+            var current: Int? = i, depth = 0
+            while let step = current, depth < 64 { pinned.insert(step); current = nodes[step].parent.flatMap { all[$0] }; depth += 1 }
+        }
+        // Struktúra-konténer (fájlból generált dobozok): a belsejét a szerkesztő rendezi; a konténer egy darabként
+        // mozog, a tartalma vele együtt.
+        var rigid: [Int: Int] = [:]
+        for i in nodes.indices where !pinned.contains(i) {
+            var current = nodes[i].parent.flatMap { all[$0] }, depth = 0
+            while let step = current, depth < 64 {
+                if nodes[step].structure != nil { rigid[i] = step }
+                current = nodes[step].parent.flatMap { all[$0] }; depth += 1
+            }
+        }
+        var grew = !pinned.isEmpty
+        while grew {
+            grew = false
+            for i in nodes.indices where !pinned.contains(i) { if let parent = nodes[i].parent.flatMap({ all[$0] }), pinned.contains(parent) { pinned.insert(i); grew = true } }
+        }
+        kept?.pointee = pinned.count
+        let free = nodes.indices.filter { !pinned.contains($0) && rigid[$0] == nil }
+        guard !free.isEmpty else { return 0 }
+        // A szabad dobozok sorszáma a rendezendő vázlatban.
+        let index = Dictionary(free.enumerated().map { (nodes[$1].id, $0) }, uniquingKeysWith: { first, _ in first })
+        var parent = [Int?](repeating: nil, count: free.count)
         for edge in edges {
             guard let from = edge.source.flatMap({ index[$0] }), let to = edge.target.node.flatMap({ index[$0] }), from != to,
-                  parent[to] == nil, nodes[from].parent == nodes[to].parent else { continue }
+                  parent[to] == nil, nodes[free[from]].parent == nodes[free[to]].parent else { continue }
             // Kör nem lehet: ha a forrás ősei között ott a cél, ez a vonal nem fa-él.
             var current: Int? = from, loop = false
             while let step = current { if step == to { loop = true; break }; current = parent[step] }
             if !loop { parent[to] = from }
         }
-        let outline = Outline(nodes: nodes.enumerated().map { i, node in
-            OutlineNode(id: node.id, text: node.isJunction ? "" : node.text, parent: parent[i].map { nodes[$0].id },
-                        inside: node.parent.flatMap { index[$0] == nil ? nil : $0 })
+        let outline = Outline(nodes: free.enumerated().map { n, i in
+            OutlineNode(id: nodes[i].id, text: nodes[i].isJunction ? "" : nodes[i].text, parent: parent[n].map { nodes[free[$0]].id },
+                        inside: nodes[i].parent.flatMap { index[$0] == nil ? nil : $0 })
+        }, links: layout != .layered ? [] : edges.compactMap { edge in
+            // Rétegzett elrendezésnél a fán kívüli vonalak is számítanak.
+            guard let from = edge.source, let to = edge.target.node, index[from] != nil, index[to] != nil else { return nil }
+            return OutlineLink(from: from, to: to)
         }, layout: layout)
         let old = nodes
-        let placed = try outline.placement(known: []) { i in (old[i].width, old[i].height) }
-        let left = old.map { $0.position.x - $0.width / 2 }.min()!, right = old.map { $0.position.x + $0.width / 2 }.max()!
-        let top = old.map { $0.position.y - $0.height / 2 }.min()!, bottom = old.map { $0.position.y + $0.height / 2 }.max()!
-        let origin = (x: ((left + right - placed.outer.w) / 2).rounded(), y: ((top + bottom - placed.outer.h) / 2).rounded())
+        let placed = try outline.placement(known: []) { n in (old[free[n]].width, old[free[n]].height) }
+        let was = free.map { old[$0] }
+        let left = was.map { $0.position.x - $0.width / 2 }.min()!, right = was.map { $0.position.x + $0.width / 2 }.max()!
+        let top = was.map { $0.position.y - $0.height / 2 }.min()!, bottom = was.map { $0.position.y + $0.height / 2 }.max()!
+        var origin = (x: ((left + right - placed.outer.w) / 2).rounded(), y: ((top + bottom - placed.outer.h) / 2).rounded())
+        // A helyben maradt (zárolt) dobozok kikerülése: ha a rendezett csoport rájuk esne, a csoport a kisebb eltolással
+        // (jobbra vagy lefelé) melléjük kerül.
+        let gap = 48.0
+        for _ in 0..<32 {
+            guard let hit = pinned.first(where: { i in
+                let node = old[i]
+                return origin.x < node.position.x + node.width / 2 + gap && origin.x + placed.outer.w > node.position.x - node.width / 2 - gap
+                    && origin.y < node.position.y + node.height / 2 + gap && origin.y + placed.outer.h > node.position.y - node.height / 2 - gap
+            }) else { break }
+            let across = old[hit].position.x + old[hit].width / 2 + gap - origin.x, down = old[hit].position.y + old[hit].height / 2 + gap - origin.y
+            if across <= down { origin.x += across.rounded(.up) } else { origin.y += down.rounded(.up) }
+        }
         var moved = 0
-        for i in nodes.indices {
-            nodes[i].width = placed.size[i].w
-            nodes[i].height = placed.size[i].h
-            nodes[i].position = Point(x: (origin.x + placed.corner[i].x + placed.size[i].w / 2).rounded(),
-                                      y: (origin.y + placed.corner[i].y + placed.size[i].h / 2).rounded())
+        var shift: [String: (x: Double, y: Double)] = [:]
+        for (n, i) in free.enumerated() {
+            nodes[i].width = placed.size[n].w
+            nodes[i].height = placed.size[n].h
+            nodes[i].position = Point(x: (origin.x + placed.corner[n].x + placed.size[n].w / 2).rounded(),
+                                      y: (origin.y + placed.corner[n].y + placed.size[n].h / 2).rounded())
             if nodes[i] != old[i] { moved += 1 }
+            shift[nodes[i].id] = (nodes[i].position.x - old[i].position.x, nodes[i].position.y - old[i].position.y)
+        }
+        // A struktúra-konténer tartalma a (legkülső) konténerével együtt mozdul.
+        for (i, host) in rigid where !pinned.contains(host) {
+            guard let delta = shift[nodes[host].id], delta.x != 0 || delta.y != 0 else { continue }
+            nodes[i].position = Point(x: nodes[i].position.x + delta.x, y: nodes[i].position.y + delta.y)
+            shift[nodes[i].id] = delta
+        }
+        // Félig szabad vonal: a szabad vég a kötött vég dobozával együtt mozdul (mindkét végén szabad vonal marad).
+        for e in edges.indices {
+            if let point = edges[e].target.point, edges[e].target.node == nil, let delta = edges[e].source.flatMap({ shift[$0] }) {
+                edges[e].target.point = Point(x: point.x + delta.x, y: point.y + delta.y)
+            } else if let point = edges[e].sourcePoint, edges[e].source == nil, let delta = edges[e].target.node.flatMap({ shift[$0] }) {
+                edges[e].sourcePoint = Point(x: point.x + delta.x, y: point.y + delta.y)
+            }
         }
         return moved
     }

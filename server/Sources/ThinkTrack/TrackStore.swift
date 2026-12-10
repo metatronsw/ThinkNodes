@@ -568,7 +568,7 @@ final class ProjectState: @unchecked Sendable {
                              assignee: ticket.assignee, recipients: ticket.recipients, mentions: mentions, tags: head.tags,
                              links: links, comments: ticket.comments.count, lastCommenter: ticket.comments.last?.author,
                              reactions: reactions?.isEmpty == false ? reactions : nil, trashed: ticket.trashed,
-                             reopened: (ticket.history + (ticket.pending ?? [])).contains { $0.field == "status" && $0.to == TicketStatus.open.rawValue } ? true : nil,
+                             reopened: (ticket.history + (ticket.pending ?? [])).contains { $0.field == "status" && $0.to == TicketStatus.open.rawValue && $0.from != TicketStatus.progress.rawValue } ? true : nil,
                              ai: ticket.ai)
     }
 }

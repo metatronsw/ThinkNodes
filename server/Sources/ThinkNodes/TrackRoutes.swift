@@ -25,7 +25,7 @@ struct TrackRowContext: Sendable {
     var now = Date()
 }
 
-private let trackStatusNames: [TicketStatus: String] = [.open: "Nyitott", .done: "Elvégezve", .approved: "Jóváhagyva", .inactive: "Inaktív"]
+private let trackStatusNames: [TicketStatus: String] = [.open: "Nyitott", .progress: "Folyamatban", .done: "Elvégezve", .approved: "Jóváhagyva", .inactive: "Inaktív"]
 private let trackReactionSigns: [(String, String)] = [("like", "👍"), ("dislike", "👎"), ("heart", "❤️"), ("laugh", "😄"), ("wow", "😮"), ("sad", "😢"),
                                                       ("party", "🎉"), ("question", "❓"), ("exclaim", "❗")]
 
@@ -65,7 +65,7 @@ func trackRowHTML(_ ticket: TicketSummary, _ context: TrackRowContext) -> String
         return "<span class=\"track-person\" title=\"\(escaped(name))\">\(avatarSymbol(info.avatar, color: info.color, classes: "track-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(info.color))\">\(escaped(name))</span></span>"
     }
     let classes = ["track-row", "kind-" + ticket.kind.rawValue, unseen ? "is-unseen" : "is-read", ticket.pinned ? "is-pinned" : nil, ticket.important ? "is-important" : nil,
-                   ticket.status != .open ? "is-closed" : nil, ticket.reopened == true && ticket.status == .open ? "is-reopened" : nil].compactMap { $0 }.joined(separator: " ")
+                   !ticket.status.isActive ? "is-closed" : nil, ticket.reopened == true && ticket.status.isActive ? "is-reopened" : nil].compactMap { $0 }.joined(separator: " ")
     // Bal oszlop, egymás alatt: a sorszám, majd a jelzők egyforma méretű ikonnal és súgóval – rögzítve, fontos, olvasatlan.
     let side = "<span class=\"track-side\"><span class=\"track-number\">\(ticket.number).</span>"
         + (ticket.pinned ? trackFlag("pin", "Rögzítve") : "") + (ticket.important ? trackFlag("important", "Fontos") : "")
@@ -81,7 +81,7 @@ func trackRowHTML(_ ticket: TicketSummary, _ context: TrackRowContext) -> String
                 "<time datetime=\"\(stamp)\" title=\"Módosítva: \(exact.string(from: ticket.updated))\">\(trackAgoText(ticket.updated, now: context.now))</time>"]
     if ticket.status != .open { meta.append("<span class=\"track-status status-\(ticket.status.rawValue)\">\(trackStatusNames[ticket.status] ?? ticket.status.rawValue)</span>") }
     if let due = ticket.due, !due.isEmpty {
-        let late = ticket.status == .open && due < context.today
+        let late = ticket.status.isActive && due < context.today
         meta.append("<span class=\"track-due\(late ? " is-late" : "")\" title=\"Határidő\">⏱ \(escaped(due))</span>")
     }
     if let assignee = ticket.assignee { meta.append("<span class=\"track-assignee\" title=\"Felelős\">→ \(person(assignee))</span>") }
@@ -305,7 +305,7 @@ final class TrackLive: @unchecked Sendable {
             <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
               <noscript><p>A Log szerkesztéséhez JavaScript szükséges. <a href="\(escaped(address))&amp;lista">A bejegyzések listája (csak olvasható)</a></p></noscript>
             </main>
-            <script type="module" src="/log.js?v=28"></script>
+            <script type="module" src="/log.js?v=29"></script>
             """, updates: pages?.subscribe(.index))
     }
 

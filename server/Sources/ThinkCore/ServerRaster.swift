@@ -306,6 +306,15 @@ package final class ServerRaster: @unchecked Sendable {
         for chrome in chromes { chrome.close() }
     }
 
+    /// Egy projekt sora a szerkesztő „Rendering…” feliratához: fut-e most kép a projektnek, és hány vár még.
+    /// `waitingForSlot`: van várakozó kép, de a projektnek nincs futó folyamata (a folyamathelyek foglaltak).
+    package func queue(project: String) -> (running: Bool, queued: Int, waitingForSlot: Bool) {
+        lock.withLock {
+            guard let slot = slots[project] else { return (false, 0, false) }
+            return (slot.busy, slot.queue.count, !slot.busy && slot.chrome == nil && !slot.queue.isEmpty)
+        }
+    }
+
     package func status() -> RasterStatus {
         lock.withLock {
             RasterStatus(binary: Self.binary, version: version,

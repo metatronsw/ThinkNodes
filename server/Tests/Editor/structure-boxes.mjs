@@ -4,7 +4,7 @@ import {assert, passed} from "./soft-assert.mjs";
 import {generateBoxes, boxesValue, boxesSource, parseValue, formatValue, typeInfo, automaticFill, structureFormat, escapeMarkdown,
   unescapeMarkdown, StructureError, generatedLimit, defaultTypeColors, textDigest, inferList, boxTree, structureEdgeId, writable, objectKeys} from "../../Public/structure-boxes.js";
 import {nameLayout, labelLayout} from "../../Public/geometry.js?v=44";
-import {looksLikeSchema} from "../../Public/schema-boxes.js?v=2";
+import {looksLikeSchema} from "../../Public/schema-boxes.js?v=3";
 
 const container = {id: "c0ffee", type: "box", position: {x: 100, y: 100}, width: 240, height: 120, text: "", name: "adat.json", fontSize: 16};
 

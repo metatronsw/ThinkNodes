@@ -566,4 +566,146 @@ const person = {
   }
 }
 
+
+// ---- Formátumtartó visszaírás: csak az érintett sorok változnak ----
+{
+  const source = String.raw`{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Term\u00e9k",
+    "type": "object",
+    "properties": {
+        "id":    { "type": "integer", "minimum": 1 },
+        "name":  { "type": "string", "minLength": 1, "description": "N\u00e9v" },
+        "price": {"type":"number","minimum":0.50},
+        "tags":  { "type": "array", "items": { "type": "string" } },
+        "size":  { "enum": ["S", "M", "L"] },
+        "box": {
+            "type": "object",
+            "properties": {
+                "width": { "type": "number" }
+            }
+        }
+    },
+    "required": ["id", "name"]
+}
+`;
+  const lines = text => text.split("\n");
+  const changedLines = (before, after) => lines(after).filter(line => !lines(before).includes(line));
+  // Típusváltás: egyetlen sor változik, a többi betűre ugyanaz (behúzás, igazító szóközök, \u-írásmód, 0.50).
+  let sheet = open(source);
+  box(sheet, "id").text = "string";
+  assert.ok(sync(sheet), "a típusváltás ír");
+  assert.equal(changedLines(source, sheet.text).length, 1, "csak az id sora változik: " + JSON.stringify(changedLines(source, sheet.text)));
+  assert.match(changedLines(source, sheet.text)[0], /^ {8}"id": {4}\{ "type": "string", "minimum": 1 \},$/);
+  assert.equal(lines(sheet.text).length, lines(source).length, "a sorok száma nem változik");
+  assert.ok(sheet.text.includes('"price": {"type":"number","minimum":0.50},') && sheet.text.includes('"title": "Term\\u00e9k"'), "az érintetlen sorok írásmódja marad");
+  // Új tulajdonság: egy új sor, a testvérek stílusában (egy sorban); a `required` sora marad.
+  sheet = open(source);
+  add(sheet, null, {name: "stock", text: "integer?"});
+  assert.ok(sync(sheet));
+  let fresh = changedLines(source, sheet.text);
+  assert.ok(fresh.some(line => /^ {8}"stock": \{ "type": "integer" \}$/.test(line)), "új sor a testvérek stílusában: " + JSON.stringify(fresh));
+  assert.ok(sheet.text.includes('    "required": ["id", "name"]\n'), "a required sora változatlan");
+  assert.ok(sheet.text.endsWith("}\n") && JSON.parse(sheet.text).properties.stock.type === "integer");
+  // Kötelezővé tétel: csak a `required` sora változik, egy sorban marad.
+  sheet = open(source);
+  box(sheet, "price").text = "number";
+  sync(sheet);
+  fresh = changedLines(source, sheet.text);
+  assert.deepEqual(fresh, ['    "required": ["id", "name", "price"]'], "csak a required sora: " + JSON.stringify(fresh));
+  // Enum-érték törlése és átnevezés: a sor egy sorban marad; az átnevezett kulcs értéke betűre a régi.
+  sheet = open(source);
+  remove(sheet, kids(sheet, box(sheet, "size")).find(node => node.text.includes("M")));
+  box(sheet, "name").name = "label";
+  sync(sheet);
+  fresh = changedLines(source, sheet.text);
+  assert.ok(fresh.includes('        "size":  { "enum": ["S", "L"] },'), "enum egy sorban: " + JSON.stringify(fresh));
+  assert.ok(fresh.includes('        "label":  { "type": "string", "minLength": 1, "description": "N\\u00e9v" },'), "átnevezés: az érték betűre marad: " + JSON.stringify(fresh));
+  // Beágyazott (többsoros) objektum belsejében: csak a belső sor változik.
+  sheet = open(source);
+  box(sheet, "width", box(sheet, "box")).text = "integer?";
+  sync(sheet);
+  assert.deepEqual(changedLines(source, sheet.text), ['                "width": { "type": "integer" }']);
+  // Tabulátoros és CRLF nélküli, tömör (egysoros) fájl is stabil.
+  const compact = '{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"integer"}},"required":["a","b"]}';
+  sheet = open(compact);
+  box(sheet, "b").text = "number";
+  sync(sheet);
+  assert.equal(sheet.text, '{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"number"}},"required":["a","b"]}', "a tömör fájl tömör marad");
+}
+
+
+// ---- Objektumszintű szabályok a konténer szövegében, leírás buboréksúgóként ----
+{
+  const sheet = open({type: "object", properties: {
+    meta: {type: "object", description: "Szabad kulcsok.", minProperties: 1, maxProperties: 5, additionalProperties: false,
+      propertyNames: {pattern: "^[a-z]+$"}, patternProperties: {"^x-": {type: "string", minLength: 2}}, properties: {id: {type: "integer", title: "Azonosító", examples: [1, 42]}}},
+    plain: {type: "object", properties: {a: {type: "string"}}},
+  }});
+  const meta = box(sheet, "meta"), plain = box(sheet, "plain");
+  assert.equal(meta.text, "`closed, 1..5 props, names: /^[a-z]+$/, /^x-/: string 2..`", "objektumszabályok egy kódsorban");
+  assert.equal(meta.nameNote, "?", "az új kulcsok nem számítanak a +N jelbe");
+  assert.equal(plain.text, "", "szabály nélkül üres a konténer szövege");
+  assert.equal(meta.hint, "Szabad kulcsok.");
+  assert.equal(box(sheet, "id", meta).hint, "Azonosító\ne.g. 1, 42");
+  assert.equal(box(sheet, "a", plain).hint, undefined);
+  // A szabálysor csak olvasható: a váz szerkesztése mellett a fájlban marad.
+  box(sheet, "id", meta).text = "string?";
+  assert.ok(sync(sheet));
+  const written = schemaOf(sheet).properties.meta;
+  assert.deepEqual([written.minProperties, written.maxProperties, written.propertyNames, written.patternProperties["^x-"].minLength, written.properties.id.type],
+    [1, 5, {pattern: "^[a-z]+$"}, 2, "string"]);
+}
+
 passed("schema-boxes: rendben");
+
+// ---- Érvényesítés élő adaton (schema-validate.js, structure-boxes.js dataProblems) ---------------------------------
+{
+  const {validate} = await import("../../Public/schema-validate.js?v=1");
+  const {dataProblems, generateBoxes} = await import("../../Public/structure-boxes.js?v=17");
+  const rules = {type: "object", required: ["name", "price"], additionalProperties: false, properties: {
+    name: {type: "string", minLength: 2}, price: {type: "number", minimum: 0}, kind: {enum: ["a", "b"]},
+    tags: {type: "array", items: {$ref: "#/$defs/tag"}, uniqueItems: true, maxItems: 3},
+    size: {oneOf: [{type: "integer"}, {type: "string", pattern: "^[SML]$"}]}},
+    $defs: {tag: {type: "string", maxLength: 4}},
+    if: {properties: {kind: {const: "b"}}, required: ["kind"]}, then: {required: ["size"]}};
+  const at = (data, path) => validate(rules, data).filter(item => JSON.stringify(item.path) === JSON.stringify(path)).map(item => item.message);
+  assert.deepEqual(validate(rules, {name: "Alma", price: 1.5, kind: "a", tags: ["x", "y"], size: "M"}), []);
+  assert.deepEqual(at({name: "Alma"}, []), ["hiányzik: price"]);
+  assert.deepEqual(at({name: "A", price: -1}, ["name"]), ["legalább 2 karakter kell"]);
+  assert.deepEqual(at({name: "A", price: -1}, ["price"]), ["legalább 0 kell"]);
+  assert.equal(at({name: "Alma", price: "sok"}, ["price"])[0], "szám kell, itt szöveg áll");
+  assert.equal(at({name: "Alma", price: 1, kind: "c"}, ["kind"])[0], 'csak ezek egyike lehet: "a", "b"');
+  assert.deepEqual(at({name: "Alma", price: 1, extra: 1}, ["extra"]), ["a séma nem ismer ilyen tulajdonságot"]);
+  assert.deepEqual(at({name: "Alma", price: 1, tags: ["ok", "hosszu"]}, ["tags", 1]), ["legfeljebb 4 karakter lehet"]);
+  assert.deepEqual(at({name: "Alma", price: 1, tags: ["a", "a"]}, ["tags"]), ["az elemek nem ismétlődhetnek"]);
+  assert.deepEqual(at({name: "Alma", price: 1, size: "XL"}, ["size"]), ["egyik megengedett változatnak sem felel meg"]);
+  assert.deepEqual(at({name: "Alma", price: 1, kind: "b"}, []), ["hiányzik: size"]);
+  // Ismeretlen kulcsszó és külső hivatkozás nem hiba; a logikai séma érvényes.
+  assert.deepEqual(validate({format: "email", $ref: "https://example.com/x.json", unevaluatedProperties: false}, {a: 1}), []);
+  assert.deepEqual(validate(true, 1), []);
+  assert.equal(validate(false, 1).length, 1);
+  assert.equal(validate({type: "integer"}, 2.0).length, 0);
+  assert.equal(validate({type: "integer"}, 2.5).length, 1);
+  // A hiba azon a dobozon áll, amelyik az értéket mutatja; a hiányzó tulajdonság a konténeren.
+  const source = '{"$schema": "aru.schema.json", "name": "A", "price": 39.10, "tags": ["ok", "hosszu"], "box": {"w": 1}}\n';
+  const schemaText = JSON.stringify({type: "object", required: ["id"], properties: {name: {minLength: 2}, price: {maximum: 10},
+    tags: {items: {maxLength: 4}}, box: {required: ["h"]}}});
+  const container = {id: "k", type: "box", position: {x: 0, y: 0}, width: 240, height: 120, text: "", fontSize: 16};
+  const made = generateBoxes(source, container, {format: "json"});
+  const sheet = [container, ...made.nodes.map(node => ({id: node.id, parent: node.parent, ...node.fields}))];
+  const found = dataProblems(source, schemaText, sheet, "k");
+  const named = name => sheet.find(node => node.name === name).id;
+  assert.equal(found.count, 5);
+  assert.deepEqual(found.boxes.get("k"), ["hiányzik: id"]);
+  assert.deepEqual(found.boxes.get(named("name")), ["legalább 2 karakter kell"]);
+  assert.deepEqual(found.boxes.get(named("price")), ["legfeljebb 10 lehet"]);
+  assert.deepEqual(found.boxes.get(named("box")), ["hiányzik: h"]);
+  const tagBoxes = sheet.filter(node => node.parent === named("tags"));
+  assert.deepEqual(found.boxes.get(tagBoxes[1].id), ["legfeljebb 4 karakter lehet"]);
+  assert.equal(found.boxes.has(tagBoxes[0].id), false);
+  assert.equal(dataProblems("{hibás", schemaText, sheet, "k"), null);
+  assert.equal(dataProblems(source, "nem json", sheet, "k"), null);
+  assert.equal(dataProblems('{"id": 1}', schemaText, [container], "k").count, 0);
+}
+console.log("schema-validate: rendben");

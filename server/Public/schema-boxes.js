@@ -28,7 +28,7 @@
 const known = new Set(["$schema", "$id", "$defs", "definitions", "$comment", "type", "properties", "required", "items", "prefixItems",
   "enum", "const", "default", "$ref", "oneOf", "anyOf", "allOf", "description", "title", "examples", "deprecated",
   "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "pattern", "format",
-  "minItems", "maxItems", "uniqueItems", "additionalProperties"]);
+  "minItems", "maxItems", "uniqueItems", "additionalProperties", "minProperties", "maxProperties", "propertyNames", "patternProperties"]);
 // Objektumon nyílként ábrázolt kulcsok (tulajdonságok közti szabályok).
 const relationKeys = new Set(["dependentRequired", "dependentSchemas", "dependencies", "if", "then", "else"]);
 const combinators = ["oneOf", "anyOf", "allOf"];
@@ -221,11 +221,38 @@ function treeOf(schema, helpers) {
     return parts.length ? parts.join(" ").slice(0, 24) : undefined;
   }
 
+  // Buboréksúgó: a cím, a leírás és a példák (a vásznon nem foglal helyet); legfeljebb 2000 karakter.
+  function hintOf(node) {
+    if (!isObject(node)) return undefined;
+    const parts = [];
+    if (typeof node.title === "string" && node.title.trim()) parts.push(node.title.trim());
+    if (typeof node.description === "string" && node.description.trim()) parts.push(node.description.trim());
+    if (Array.isArray(node.examples) && node.examples.length) parts.push("e.g. " + node.examples.slice(0, 5).map(value => JSON.stringify(value) ?? "null").join(", "));
+    return parts.length ? parts.join("\n").slice(0, 2000) : undefined;
+  }
+  // Objektumszintű szabályok a konténer szövegében, kódként: `closed`, a tulajdonságok száma (`1..5 props`), a kulcsok
+  // mintája (`names: /minta/`), mintás kulcsok (`/minta/: típus`). Csak olvasható.
+  function objectRules(node) {
+    const parts = [];
+    if (node.additionalProperties === false) parts.push("closed");
+    if (node.minProperties != null || node.maxProperties != null) parts.push((node.minProperties ?? "") + ".." + (node.maxProperties ?? "") + " props");
+    if (isObject(node.propertyNames)) {
+      const names = ruleParts({...node.propertyNames, type: "string"});
+      if (names.length) parts.push("names: " + names.join(", "));
+    }
+    for (const [pattern, part] of Object.entries(isObject(node.patternProperties) ? node.patternProperties : {}).slice(0, 6)) {
+      const rule = isObject(part) ? [renderType(typeOf(part)), ...ruleParts(part)].filter(Boolean).join(" ") : part === false ? "never" : "any";
+      parts.push("/" + pattern + "/: " + rule);
+    }
+    if (!parts.length) return "";
+    const line = parts.join(", ").slice(0, 300);
+    return line.includes("`") ? "`` " + line + " ``" : "`" + line + "`";
+  }
   // Egy tulajdonság (vagy tömbelem, változat) eleme. `optional`: nincs a `required`-ben; `at`: az útja a dokumentumban.
   function item(key, name, node, optional, depth, at) {
     counted();
     if (depth > depthLimit) throw new StructureError("Túl mély séma (legfeljebb " + depthLimit + " szint).");
-    const base = {key, name: name == null ? undefined : cleanName(name), optional: optional || undefined, at};
+    const base = {key, name: name == null ? undefined : cleanName(name), optional: optional || undefined, at, hint: hintOf(node)};
     if (isObject(node) && isObject(node.properties) && node.$ref == null) {
       return {...base, kind: "object", note: noteFor(node, null, {body: true, optional}), ...objectBody(node, depth, at)};
     }
@@ -292,7 +319,8 @@ function treeOf(schema, helpers) {
       children.push({key: "#" + word, ...group, at, note: word, fixed: true, pseudo: true});
     }
     keyed(children);
-    return {list: false, children, ...(node.additionalProperties === false ? {text: "`closed`", sourceText: true} : {text: ""})};
+    const rule = objectRules(node);
+    return {list: false, children, ...(rule ? {text: rule, sourceText: true} : {text: ""})};
   }
 
   // Tulajdonságok közti szabályok: feliratos nyíl a feltétel tulajdonságától az érintetthez (`relations` a forráson).

@@ -13,7 +13,7 @@ const api = "/api/track/" + encodeURIComponent(project);
 const prefsKey = "thinknodes:track-view-2";
 
 const kinds = {bug: "Hiba", warning: "Figyelmeztetés", idea: "Ötlet", question: "Kérdés", note: "Megjegyzés", task: "Feladat"};
-const statuses = {open: "Nyitott", done: "Elvégezve", approved: "Jóváhagyva", inactive: "Inaktív"};
+const statuses = {open: "Nyitott", progress: "Folyamatban", done: "Elvégezve", approved: "Jóváhagyva", inactive: "Inaktív"};
 // Felhasználónként egy reakció (a szerver az újjal felváltja a régit).
 const reactions = {like: "👍", dislike: "👎", heart: "❤️", laugh: "😄", wow: "😮", sad: "😢", party: "🎉", question: "❓", exclaim: "❗"};
 // Változásnapló (Ticket.history): mezőnként a felirat; az értékek a felület nyelvén.
@@ -343,7 +343,7 @@ function ordered(list) {
 function kindBadge(kind) { return element("span", {class: "track-kind kind-" + kind, text: kinds[kind] ?? kind}); }
 function dueBadge(due, status) {
   if (!due) return null;
-  const late = status === "open" && due < new Date().toISOString().slice(0, 10);
+  const late = (status === "open" || status === "progress") && due < new Date().toISOString().slice(0, 10);
   return element("span", {class: "track-due" + (late ? " is-late" : ""), title: "Határidő", text: "⏱ " + due});
 }
 
@@ -457,7 +457,7 @@ function filterBar() {
   const cleared = JSON.stringify({...view, lowerOpen: true}) !== JSON.stringify({...defaults}) || query;
   return element("div", {class: "track-filters panel"}, [
     element("div", {class: "track-filter-row track-filter-top"}, [search, select("person", people, "Személy vagy csoport")]),
-    choice("status", "Állapot", [["all", "Mind", "list"], ["open", "Nyitott", "play"], ["done", "Elvégezve", "check"],
+    choice("status", "Állapot", [["all", "Mind", "list"], ["open", "Nyitott", "play"], ["progress", "Folyamatban", "clock"], ["done", "Elvégezve", "check"],
       ["approved", "Jóváhagyva", "approve"], ["inactive", "Inaktív", "pause"], ["trash", "Lomtár", "trash"]]),
     choice("sort", "Rendezés", [["updated", "Legutóbb módosított", "edit"], ["created", "Legújabb", "plus"], ["due", "Határidő szerint", "clock"]]),
     element("div", {class: "track-filter-group"}, [element("span", {class: "track-filter-label", text: "Típus"}), kindChips]),
@@ -638,12 +638,14 @@ function detailActions(ticket) {
   // kezelés (szerkesztés, lomtárba). Üres csoport nem jelenik meg.
   const group = (label, items) => items.some(Boolean) ? element("div", {class: "track-action-group", role: "group", "aria-label": label}, items) : null;
   const groups = [
-    // Állapotgombok, minden típusra ugyanígy: nyitott → elvégezve → jóváhagyva (a szerző, a tulajdonos vagy az admin);
-    // bármelyikből újranyitható.
+    // Állapotgombok, minden típusra ugyanígy: nyitott → (folyamatban →) elvégezve → jóváhagyva (a szerző, a tulajdonos
+    // vagy az admin); bármelyikből újranyitható. Folyamatban: valaki (ember vagy AI) felvette, de még nincs kész.
     group("Állapot", [
-      can && ticket.status === "open" ? button("Elvégezve", () => act({action: "update", id: ticket.id, status: "done"}), {class: "button primary"}) : null,
+      can && ticket.status === "open" ? button("Folyamatban", () => act({action: "update", id: ticket.id, status: "progress"})) : null,
+      can && (ticket.status === "open" || ticket.status === "progress") ? button("Elvégezve", () => act({action: "update", id: ticket.id, status: "done"}), {class: "button primary"}) : null,
       can && author && ticket.status === "done" ? button("Jóváhagyás", () => act({action: "update", id: ticket.id, status: "approved"}), {class: "button primary"}) : null,
-      can && ticket.status !== "open" ? button("Újranyitás", () => act({action: "update", id: ticket.id, status: "open"})) : null,
+      can && ticket.status === "progress" ? button("Vissza nyitottra", () => act({action: "update", id: ticket.id, status: "open"})) : null,
+      can && ticket.status !== "open" && ticket.status !== "progress" ? button("Újranyitás", () => act({action: "update", id: ticket.id, status: "open"})) : null,
       can && ticket.status === "open" ? button("Inaktív", () => act({action: "update", id: ticket.id, status: "inactive"})) : null,
     ]),
     group("Jelölés", [

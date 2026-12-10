@@ -16,8 +16,9 @@
 // vonalai, kézzel állított színe és betűbeállításai nem változnak. Új doboz azonosítója a konténerből és az útvonalból
 // képzett hash. A helyet és a méretet mindig az elrendezés adja.
 
-import {nameLayout, textWidth, wrappedRows} from "./geometry.js?v=50";
-import {schemaTree, schemaSource} from "./schema-boxes.js?v=2";
+import {nameLayout, textWidth, wrappedRows} from "./geometry.js?v=51";
+import {schemaTree, schemaSource} from "./schema-boxes.js?v=3";
+import {validate} from "./schema-validate.js?v=1";
 
 export const generatedLimit = 600;
 export const depthLimit = 12;
@@ -78,9 +79,175 @@ export const formats = {
     source: (nodes, rootId, previous) => schemaSource(nodes, rootId, previous, schemaHelpers()),
   },
 };
+// ---- Formátumtartó JSON-írás --------------------------------------------------------------------------------------
+
+// Az érték egyértelmű alakja az összevetéshez (a számok a forrásbeli alakjukkal, a kulcsok sorrendje számít).
+function canonical(value) {
+  if (value instanceof RawNumber) return value.raw;
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (value != null && typeof value === "object") return "{" + Object.keys(value).map(key => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
+  return JSON.stringify(value) ?? "null";
+}
+// A forrás szerkezete helyekkel: {start, end, canon, members: [{key, keyText, value}] | items: [...]}.
+function jsonSpans(text) {
+  let at = 0;
+  const fail = () => { throw new StructureError("Hibás JSON."); };
+  const space = () => { while (at < text.length && " \t\r\n".includes(text[at])) at++; };
+  const string = () => {
+    const start = at;
+    if (text[at] !== '"') fail();
+    for (at++; at < text.length && text[at] !== '"'; at++) if (text[at] === "\\") at++;
+    if (at >= text.length) fail();
+    at++;
+    return text.slice(start, at);
+  };
+  function value() {
+    space();
+    const start = at, letter = text[at];
+    if (letter === "{") {
+      at++;
+      const members = [];
+      space();
+      if (text[at] === "}") at++;
+      else for (;;) {
+        space();
+        const keyText = string();
+        space();
+        if (text[at++] !== ":") fail();
+        members.push({key: JSON.parse(keyText), keyText, value: value()});
+        space();
+        const next = text[at++];
+        if (next === "}") break;
+        if (next !== ",") fail();
+      }
+      return {start, end: at, members, canon: "{" + members.map(member => JSON.stringify(member.key) + ":" + member.value.canon).join(",") + "}"};
+    }
+    if (letter === "[") {
+      at++;
+      const items = [];
+      space();
+      if (text[at] === "]") at++;
+      else for (;;) {
+        items.push(value());
+        space();
+        const next = text[at++];
+        if (next === "]") break;
+        if (next !== ",") fail();
+      }
+      return {start, end: at, items, canon: "[" + items.map(item => item.canon).join(",") + "]"};
+    }
+    if (letter === '"') { const raw = string(); return {start, end: at, canon: JSON.stringify(JSON.parse(raw))}; }
+    const match = /^(-?\d[\d.eE+-]*|true|false|null)/.exec(text.slice(at, at + 64));
+    if (!match) fail();
+    at += match[0].length;
+    return {start, end: at, canon: match[0]};
+  }
+  const root = value();
+  space();
+  if (at !== text.length) fail();
+  return root;
+}
+function preservingWrite(value, previous) {
+  const root = jsonSpans(previous);
+  const unit = (/\n([ \t]+)\S/.exec(previous)?.[1]) ?? "  ";
+  const slice = span => previous.slice(span.start, span.end);
+  // A hely sorának behúzása (a forrásban).
+  const indentOf = span => /^[ \t]*/.exec(previous.slice(previous.lastIndexOf("\n", span.start - 1) + 1))[0];
+  const multiline = span => slice(span).includes("\n");
+  // Változatlan érték a forrás betűivel; többsorosnál az új behúzáshoz igazítva.
+  const kept = (span, indent) => {
+    const text = slice(span);
+    if (!text.includes("\n")) return text;
+    const base = /\n([ \t]*)[\]}]$/.exec(text)?.[1] ?? indentOf(span);
+    return base === indent ? text : text.split("\n").map((line, index) => index && line.startsWith(base) ? indent + line.slice(base.length) : line).join("\n");
+  };
+  // Új (a forrásban nem szereplő) érték: `flat` – a szülő stílusa szerint egy sorban.
+  function fresh(item, indent, flat) {
+    if (item instanceof RawNumber) return item.raw;
+    const list = Array.isArray(item);
+    if (item == null || typeof item !== "object") return JSON.stringify(item) ?? "null";
+    const parts = list ? item.map(child => fresh(child, indent + unit, flat)) : Object.keys(item).map(key => JSON.stringify(key) + ": " + fresh(item[key], indent + unit, flat));
+    if (!parts.length) return list ? "[]" : "{}";
+    if (flat) return list ? "[" + parts.join(", ") + "]" : "{ " + parts.join(", ") + " }";
+    return (list ? "[" : "{") + "\n" + parts.map(part => indent + unit + part).join(",\n") + "\n" + indent + (list ? "]" : "}");
+  }
+  function emit(item, span, indent, flat) {
+    if (!span) return fresh(item, indent, flat);
+    if (canonical(item) === span.canon) return kept(span, indent);
+    const list = Array.isArray(item);
+    if (item == null || typeof item !== "object" || item instanceof RawNumber || (list ? !span.items : !span.members)) return fresh(item, indent, flat);
+    const single = !multiline(span);
+    const sources = list ? span.items.map(value => ({value})) : span.members;
+    // A forrás elemei előtti szöveg (sortörés, behúzás, kulcs, kettőspont a saját szóközeivel) elemenként megmarad:
+    // `pre` a kulcs (tömbnél az érték) előtt, `sep` a kulcs és az érték között; `tail` az utolsó elem után.
+    const own = indentOf(span);
+    let from = span.start + 1;
+    for (const source of sources) {
+      const lead = previous.slice(from, source.value.start).replace(/^\s*,/, "");
+      if (list) { source.pre = lead; source.sep = ""; }
+      else { const at = lead.indexOf(source.keyText); source.pre = lead.slice(0, at); source.sep = lead.slice(at + source.keyText.length); }
+      from = source.value.end;
+    }
+    const tail = sources.length ? previous.slice(from, span.end - 1) : single ? "" : "\n" + own;
+    // Új elem helye: az utolsó forráselemé (annak behúzásával); üres forrásnál a konténer stílusa szerint.
+    const last = sources.at(-1);
+    const freshPre = last ? last.pre : single ? "" : "\n" + own + unit;
+    const freshSep = list ? "" : last ? (/^:\s/.test(last.sep) ? ": " : ":") : ": ";
+    // A gyermekek stílusa: az új konténer egy sorban, ha a forrásbeli testvérei többségében úgy állnak.
+    const peers = sources.map(source => source.value).filter(child => child.items || child.members);
+    const flatKids = single || (peers.length > 0 && peers.filter(child => !multiline(child)).length * 2 > peers.length);
+    const inner = /\n([ \t]*)$/.exec(freshPre)?.[1] ?? indent;
+    const used = new Set();
+    const take = at => { if (at >= 0) used.add(at); return at >= 0 ? sources[at] : null; };
+    let parts;
+    if (list) {
+      // Elemek: helyben egyező, különben bármelyik még fel nem használt, azonos értékű forráselem (törlés, beszúrás után).
+      parts = item.map((child, index) => {
+        const text = canonical(child), free = at => sources[at] && !used.has(at);
+        let at = free(index) && sources[index].value.canon === text ? index : sources.findIndex((source, n) => !used.has(n) && source.value.canon === text);
+        if (at < 0 && free(index) && typeof child === "object" && child !== null && !(child instanceof RawNumber)) at = index;
+        const source = take(at);
+        return (source ? source.pre : freshPre) + emit(child, source?.value, inner, flatKids);
+      });
+    } else {
+      // Tagok: kulcs szerint; átnevezett kulcsnál az azonos értékű, már nem létező kulcsú forrástag.
+      const keys = new Set(Object.keys(item));
+      parts = Object.keys(item).map(key => {
+        let at = sources.findIndex((source, n) => !used.has(n) && source.key === key);
+        const text = canonical(item[key]);
+        if (at < 0) at = sources.findIndex((source, n) => !used.has(n) && !keys.has(source.key) && source.value.canon === text);
+        const source = take(at);
+        const keyText = source && source.key === key ? source.keyText : JSON.stringify(key);
+        return (source ? source.pre : freshPre) + keyText + (source ? source.sep : freshSep) + emit(item[key], source?.value, inner, flatKids);
+      });
+    }
+    const open = list ? "[" : "{", close = list ? "]" : "}";
+    if (!parts.length) return open + close;
+    // Egysoros konténerben az elemek közé szóköz kerül, ha a forrásban is volt (az első elem előtti szöveg nem az).
+    if (single && sources.length > 1) {
+      const between = sources[1].pre;
+      parts = parts.map((part, index) => index && !/^\s/.test(part) ? between + part : part);
+    }
+    return open + parts.join(",") + tail + close;
+  }
+  return previous.slice(0, root.start) + emit(value, root, indentOf(root), false) + previous.slice(root.end);
+}
+
+// Formátumtartó író (a séma célzott visszaírásához, docs/json-schema-plan.md 3.): ami az értékben nem változott, a
+// forrás betűivel kerül vissza (egysoros `{ "type": "string" }`, saját behúzás, kulcsok és szövegek írásmódja); csak a
+// változott objektum / tömb saját sorai íródnak újra, a forrásbeli stílusában. Ha a forrás nem olvasható, vagy az
+// eredmény nem ugyanazt az értéket adná, a sima író dolgozik.
+function preserve(value, previous = "") {
+  try {
+    const text = preservingWrite(value, previous);
+    if (canonical(formats.json.parse(text)) === canonical(value)) return text;
+  } catch {}
+  return formats.json.write(value, previous);
+}
+
 // A séma-modul a közös elemeket paraméterben kapja (körkörös importálás nélkül).
 const schemaHelpers = () => ({StructureError, escapeMarkdown, unescapeMarkdown, parseValue, objectKeys, depthLimit, generatedLimit, nameLimit,
-  parse: formats.json.parse, write: formats.json.write});
+  parse: formats.json.parse, write: preserve});
 export const structureExtensions = ["json", "swift"];
 // A forrás formátuma a fájlnévből; `kind`: a konténer választása (`schema`: a .json séma-nézete).
 export function structureFormat(filename, kind = null) {
@@ -786,7 +953,7 @@ export function generateBoxes(source, container, {format = "json", previous = []
   const nodes = placed.map(({item, position}) => {
     const leaf = leafLayout(item);
     return {id: item.id, parent: parentOf.get(item), previous: item.previous,
-      fields: {...item.fields, type: "box", name: item.name, nameNote: item.note, computed: item.computed, text: item.text ?? "", list: leaf ? undefined : item.list,
+      fields: {...item.fields, type: "box", name: item.name, nameNote: item.note, computed: item.computed, hint: item.hint, text: item.text ?? "", list: leaf ? undefined : item.list,
         position, width: item.width, height: item.height, ...(leaf ? {} : {verticalAlignment: "top"}), ...(item.autoCollapsed ? {collapsed: true} : {})}};
   });
   const kept = new Set(nodes.map(node => node.id));
@@ -816,6 +983,46 @@ export function generateBoxes(source, container, {format = "json", previous = []
     }
   })(root);
   return {nodes, removed, patch, count, truncated, edges};
+}
+
+// Érvényesítés élő adaton (schema-validate.js): az adat-konténer `.json` forrása a megadott séma szerint. Eredmény:
+// {count, boxes: Map(dobozazonosító → üzenetek tömbje)}; a hiba azon a dobozon áll, amelyik az értéket mutatja (hiányzó
+// tulajdonságnál az objektum konténerén, a gyökérnél a struktúra-konténeren). `null`: nem ellenőrizhető (hibás JSON /
+// séma). Csak olvas: a dobozokat a forrás sorrendje és a generálás párosítása (match) szerint találja meg.
+export function dataProblems(source, schemaSource, nodes, containerId) {
+  let value, schema, root;
+  try {
+    value = formats.json.parse(source);
+    schema = JSON.parse(schemaSource);
+    ({root} = boxTree(source, "json"));
+  } catch { return null; }
+  if (schema === null || (typeof schema !== "object" && typeof schema !== "boolean") || Array.isArray(schema)) return null;
+  const plain = item => item instanceof RawNumber ? item.value : Array.isArray(item) ? item.map(plain)
+    : isPlainObject(item) ? Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, plain(inner)])) : item;
+  const problems = validate(schema, plain(value));
+  const byParent = new Map();
+  for (const node of nodes) {
+    if (node.type !== "box" || !node.parent) continue;
+    if (!byParent.has(node.parent)) byParent.set(node.parent, []);
+    byParent.get(node.parent).push(node);
+  }
+  match(root, containerId, byParent, containerId, "", new Set([containerId]));
+  const composite = Array.isArray(value) || isPlainObject(value);
+  const boxes = new Map();
+  for (const problem of problems) {
+    let item = root, data = value, id = containerId;
+    // Egyszerű érték a gyökérben: a konténerben egyetlen doboz mutatja.
+    if (!composite && root.children?.[0]?.previous) id = root.children[0].id;
+    for (const key of composite ? problem.path : []) {
+      const index = Array.isArray(data) ? key : Object.keys(data ?? {}).indexOf(key);
+      const child = item.children?.[index];
+      if (!child?.previous) break;
+      item = child; id = child.id; data = data[key];
+    }
+    // Az üzenet elé a hely, ha a doboz nem maga a hibás érték (a mélyebb doboz hiányzik vagy csonkolt a forrás).
+    (boxes.get(id) ?? boxes.set(id, []).get(id)).push(problem.message);
+  }
+  return {count: problems.length, boxes};
 }
 
 // Belső doboz átméretezése: a generálás eredményéből csak a doboz és a leszármazottai változnak (a doboz bal felső sarka

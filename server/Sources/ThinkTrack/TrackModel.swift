@@ -12,7 +12,10 @@ public enum TicketKind: String, Codable, Sendable, CaseIterable {
 /// újranyitható. Minden típusra ugyanez. A lomtár külön jelző (`Ticket.trashed`), mert a lomtárból visszaállítva az előző
 /// állapot marad.
 public enum TicketStatus: String, Codable, Sendable, CaseIterable {
-    case open, done, approved, inactive
+    /// `progress`: folyamatban – valaki (ember vagy AI) felvette, de még nincs kész; a nyitottakhoz hasonlóan élő tétel.
+    case open, progress, done, approved, inactive
+    /// Élő (még elintézendő) tétel: nyitott vagy folyamatban.
+    public var isActive: Bool { self == .open || self == .progress }
 }
 
 /// A választható reakciók kulcsai (a felület rendel hozzájuk jelet).

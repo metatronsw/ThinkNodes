@@ -1234,8 +1234,9 @@ private enum ChartValue { case number(Double), text(String), bool(Bool), empty }
 private func chartRows(_ source: Idea, text: String) -> [[ChartValue]]? {
     if source.type == "table" {
         guard let document = try? TableDocument.decode(Data(text.utf8)) else { return nil }
-        return (0..<document.size.rows).map { r in
-            (0..<document.size.cols).map { c in
+        // Kiírt típusok: a kétszintű lezárás típusának kikövetkeztetése lassú volt (TODO „Fordítási idő”).
+        return (0..<document.size.rows).map { (r: Int) -> [ChartValue] in
+            (0..<document.size.cols).map { (c: Int) -> ChartValue in
                 switch document[CellAddress(row: r, col: c)]?.v {
                 case .number(let value)?: .number(value)
                 case .text(let value)?: .text(value)

@@ -48,6 +48,9 @@ enum OutlineLayout: String, CaseIterable {
     case radial
     /// Játékos: laza, szabálytalan csoportok (a gyermekek a szülőjük körül szórva), ívelt vonalakkal.
     case playful
+    /// Rétegzett: folyamat felülről lefelé, minden vonal (a `links` is) számít; a visszamutató vonal (kör) nem húzza
+    /// szét az ábrát. Körkörös folyamatokhoz, állapotgépekhez, hálókhoz.
+    case layered
 }
 
 struct Outline: Equatable {
@@ -212,17 +215,25 @@ extension Outline {
         // Játékos elrendezésben a fa vonalai íveltek.
         // Fa-elrendezésben a konténerbe futó (és onnan induló) vonal a konténer szélének közepéhez kötődik: a közepe felé
         // tartó vonal a nagy konténereknél más konténereken menne át.
-        let side: (to: [Double], from: [Double])? = layout == .right ? ([0, 0.5], [1, 0.5]) : layout == .down ? ([0.5, 0], [0.5, 1]) : nil
+        let side: (to: [Double], from: [Double])? = layout == .right ? ([0, 0.5], [1, 0.5]) : layout == .down || layout == .layered ? ([0.5, 0], [0.5, 1]) : nil
+        // Ha a szülő–gyerek párra a hívó külön vonalat is adott (címkével, stílussal), a fa vonala azt a megjelenést kapja
+        // (különben a külön vonal ugyanarra az útra esne, és elveszne).
+        let explicit = Dictionary(links.map { ($0.from + ">" + $0.to, $0) }, uniquingKeysWith: { first, _ in first })
+        var drawnAsTree = Set<String>()
         for (i, node) in nodes.enumerated() {
             guard let parent = node.parent else { continue }
-            var link = OutlineLink(from: parent, to: node.id)
+            var link = explicit[parent + ">" + node.id] ?? OutlineLink(from: parent, to: node.id)
+            if explicit[parent + ">" + node.id] != nil { drawnAsTree.insert(parent + ">" + node.id) }
             if let side {
-                if !children[i].isEmpty { link.style.toAt = side.to }
-                if let source = index[parent], !children[source].isEmpty { link.style.fromAt = side.from }
+                if !children[i].isEmpty, link.style.toAt == nil, link.style.toElement == nil { link.style.toAt = side.to }
+                if let source = index[parent], !children[source].isEmpty, link.style.fromAt == nil, link.style.fromElement == nil { link.style.fromAt = side.from }
             }
             try connect(link, curved: layout == .playful, field: "`parent` of \"\(node.id)\"")
         }
-        for (i, link) in links.enumerated() { try connect(link, curved: false, field: "links[\(i)]") }
+        // A fa vonalaként már megrajzolt külön vonal nem készül el másodszor (a konténer szélére kötött fa-vonal útja más).
+        for (i, link) in links.enumerated() where !(drawnAsTree.contains(link.from + ">" + link.to) && explicit[link.from + ">" + link.to] == link) {
+            try connect(link, curved: false, field: "links[\(i)]")
+        }
         return OutlineDrawing(nodes: ideas, edges: edges, ids: ids)
     }
 
@@ -333,7 +344,84 @@ extension Outline {
         case .playful: return scatter(members, roots: roots, kids: kids, size: size) ?? grid(members, size: size, strict: false)
         case .radial: return kids.isEmpty ? grid(members, size: size, strict: false) : radial(members, roots: roots, kids: kids, size: size) ?? tree(roots, kids: kids, size: size)
         case .down, .right: return kids.isEmpty ? grid(members, size: size, strict: false) : tree(roots, kids: kids, size: size)
+        case .layered:
+            // A csoport tagjai közti minden vonal: a fa-szülők és a külön vonalak.
+            var arrows: [(from: Int, to: Int)] = []
+            for (parent, below) in kids { for child in below { arrows.append((parent, child)) } }
+            for link in links { if let from = byID[link.from], let to = byID[link.to], from != to, inGroup.contains(from), inGroup.contains(to) { arrows.append((from, to)) } }
+            return arrows.isEmpty ? grid(members, size: size, strict: false) : layers(members, arrows: arrows, size: size)
         }
+    }
+
+    /// Rétegzett elrendezés: a visszamutató vonalak (körök) kihagyásával minden doboz a leghosszabb odavezető út szerinti
+    /// rétegbe kerül; a rétegeken belüli sorrendet a szomszéd rétegek súlypontja adja (kevesebb kereszteződés); a doboz
+    /// a fölötte lévő szomszédai közepe alá igyekszik.
+    private func layers(_ members: [Int], arrows: [(from: Int, to: Int)], size: [(w: Double, h: Double)]) -> Group {
+        var out: [Int: [Int]] = [:]
+        for arrow in arrows where !(out[arrow.from]?.contains(arrow.to) ?? false) { out[arrow.from, default: []].append(arrow.to) }
+        // Visszamutató vonalak: mélységi bejárás a tagok sorrendjében; ami egy éppen bejárt dobozra mutat, kimarad.
+        var state: [Int: Int] = [:], forward: [(from: Int, to: Int)] = []
+        func visit(_ i: Int) {
+            state[i] = 1
+            for next in out[i] ?? [] {
+                if state[next] == 1 { continue }
+                forward.append((i, next))
+                if state[next] == nil { visit(next) }
+            }
+            state[i] = 2
+        }
+        let targets = Set(arrows.map(\.to))
+        for i in members where !targets.contains(i) && state[i] == nil { visit(i) }
+        for i in members where state[i] == nil { visit(i) }
+        // Réteg: a leghosszabb út hossza (a bejárás utáni vonalak körmentesek).
+        var above: [Int: [Int]] = [:], below: [Int: [Int]] = [:]
+        for arrow in forward { above[arrow.to, default: []].append(arrow.from); below[arrow.from, default: []].append(arrow.to) }
+        var rank: [Int: Int] = [:]
+        func level(_ i: Int) -> Int {
+            if let known = rank[i] { return known }
+            let value = (above[i] ?? []).map { level($0) + 1 }.max() ?? 0
+            rank[i] = value
+            return value
+        }
+        for i in members { _ = level(i) }
+        var rows = [[Int]](repeating: [], count: (rank.values.max() ?? 0) + 1)
+        for i in members { rows[rank[i]!].append(i) }
+        // Sorrend a rétegen belül: a szomszéd réteg szerinti súlypont, lefelé és fölfelé felváltva.
+        var spot: [Int: Double] = [:]
+        for row in rows { for (n, i) in row.enumerated() { spot[i] = Double(n) } }
+        func sweep(_ row: Int, by near: [Int: [Int]]) {
+            var weight: [Int: Double] = [:]
+            for i in rows[row] {
+                let neighbours = near[i] ?? []
+                weight[i] = neighbours.isEmpty ? spot[i]! : neighbours.reduce(0) { $0 + spot[$1]! } / Double(neighbours.count)
+            }
+            let sorted = rows[row].enumerated().sorted { (weight[$0.element]!, $0.offset) < (weight[$1.element]!, $1.offset) }.map(\.element)
+            rows[row] = sorted
+            for (n, i) in sorted.enumerated() { spot[i] = Double(n) }
+        }
+        for _ in 0..<4 {
+            for row in rows.indices.dropFirst() { sweep(row, by: above) }
+            for row in rows.indices.dropLast().reversed() { sweep(row, by: below) }
+        }
+        // Helyek: a doboz a fölötte lévő szomszédai közepe alá igyekszik, a sorban az előző után.
+        var centre: [Int: Double] = [:], top: [Int: Double] = [:]
+        var y = 0.0
+        for row in rows {
+            var cursor = -Double.infinity, packed = 0.0
+            for i in row {
+                let neighbours = above[i] ?? []
+                let wish = neighbours.isEmpty ? packed + size[i].w / 2 : neighbours.reduce(0) { $0 + centre[$1]! } / Double(neighbours.count)
+                let x = max(wish, cursor + size[i].w / 2)
+                centre[i] = x; top[i] = y
+                cursor = x + size[i].w / 2 + Self.siblingGap
+                packed = cursor
+            }
+            y += (row.map { size[$0].h }.max() ?? 0) + Self.levelGap
+        }
+        let left = members.map { centre[$0]! - size[$0].w / 2 }.min() ?? 0, right = members.map { centre[$0]! + size[$0].w / 2 }.max() ?? 0
+        var place: [Int: (x: Double, y: Double)] = [:]
+        for i in members { place[i] = (centre[i]! - size[i].w / 2 - left, top[i]!) }
+        return ((right - left, y - Self.levelGap), place)
     }
 
     /// Rács: közel négyzetes. Szigorúan minden cella egyforma (a legszélesebb és a legmagasabb doboz szerint); különben
@@ -361,36 +449,62 @@ extension Outline {
         return ((x - Self.gridGap, y - Self.gridGap), place)
     }
 
-    /// Fa: a szélesség-irányú kiterjedés a részfa helyigénye; a mélység-irányban szintenként a legnagyobb elem.
+    /// Fa: mélység-irányban szintenként a legnagyobb elem ad helyet; szélesség-irányban a részfák a körvonaluk szerint
+    /// tolódnak össze (szintenként csak akkora hely kell, amekkorát ott a két szomszédos részfa valóban elfoglal, így egy
+    /// keskeny részfa a szomszédja szélesebb szintje alá / fölé csúszhat). A szülő a gyerekei közepe fölött áll.
     private func tree(_ roots: [Int], kids: [Int: [Int]], size: [(w: Double, h: Double)]) -> Group {
         var place: [Int: (x: Double, y: Double)] = [:]
         let across = layout == .right
         func breadth(_ i: Int) -> Double { across ? size[i].h : size[i].w }
         func depth(_ i: Int) -> Double { across ? size[i].w : size[i].h }
-        var extent: [Int: Double] = [:], levels: [Double] = []
-        func span(_ i: Int, _ level: Int) -> Double {
+        var levels: [Double] = []
+        func measure(_ i: Int, _ level: Int) {
             if levels.count <= level { levels.append(0) }
             levels[level] = max(levels[level], depth(i))
-            let below = (kids[i] ?? []).map { span($0, level + 1) }
-            let total = below.reduce(0, +) + Self.siblingGap * Double(max(0, below.count - 1))
-            extent[i] = max(breadth(i), total)
-            return extent[i]!
+            for child in kids[i] ?? [] { measure(child, level + 1) }
         }
-        let spans = roots.map { span($0, 0) }
+        for root in roots { measure(root, 0) }
+        typealias Contour = [(lo: Double, hi: Double)]
+        /// A testvérek egymás mellé tétele: mindegyik a lehető legközelebb az előzőkhöz. Visszaadja a helyüket (az első
+        /// közepéhez mérve) és az együttes körvonalukat.
+        func pack(_ contours: [Contour], gap: Double) -> (offsets: [Double], merged: Contour) {
+            var offsets: [Double] = [], merged: Contour = []
+            for contour in contours {
+                var offset = 0.0
+                if !merged.isEmpty {
+                    offset = -Double.infinity
+                    for level in 0..<min(merged.count, contour.count) { offset = max(offset, merged[level].hi + gap - contour[level].lo) }
+                }
+                offsets.append(offset)
+                for (level, span) in contour.enumerated() {
+                    if level < merged.count { merged[level] = (min(merged[level].lo, span.lo + offset), max(merged[level].hi, span.hi + offset)) }
+                    else { merged.append((span.lo + offset, span.hi + offset)) }
+                }
+            }
+            return (offsets, merged)
+        }
+        var shift: [Int: [Double]] = [:]
+        /// A részfa körvonala szintenként, a gyökere közepéhez mérve.
+        func shape(_ i: Int) -> Contour {
+            let half = breadth(i) / 2
+            let below = kids[i] ?? []
+            guard !below.isEmpty else { return [(-half, half)] }
+            let packed = pack(below.map(shape), gap: Self.siblingGap)
+            let middle = (packed.offsets[0] + packed.offsets[packed.offsets.count - 1]) / 2
+            shift[i] = packed.offsets.map { $0 - middle }
+            return [(-half, half)] + packed.merged.map { ($0.lo - middle, $0.hi - middle) }
+        }
+        let whole = pack(roots.map(shape), gap: Self.rootGap)
+        let low = whole.merged.map(\.lo).min() ?? 0, high = whole.merged.map(\.hi).max() ?? 0
         var starts: [Double] = [], offset = 0.0
         for level in levels { starts.append(offset); offset += level + Self.levelGap }
-        func put(_ i: Int, _ from: Double, _ level: Int) {
-            let centre = from + extent[i]! / 2
+        func put(_ i: Int, _ centre: Double, _ level: Int) {
             let a = centre - breadth(i) / 2, d = starts[level]
             place[i] = across ? (d, a) : (a, d)
-            let below = kids[i] ?? []
-            let total = below.reduce(0) { $0 + extent[$1]! } + Self.siblingGap * Double(max(0, below.count - 1))
-            var next = from + (extent[i]! - total) / 2
-            for child in below { put(child, next, level + 1); next += extent[child]! + Self.siblingGap }
+            for (n, child) in (kids[i] ?? []).enumerated() { put(child, centre + (shift[i]?[n] ?? 0), level + 1) }
         }
-        var from = 0.0
-        for (n, root) in roots.enumerated() { put(root, from, 0); from += spans[n] + Self.rootGap }
-        let wide = from - Self.rootGap, deep = offset - Self.levelGap
+        for (n, root) in roots.enumerated() { put(root, whole.offsets[n] - low, 0) }
+        let wide = high - low, deep = offset - Self.levelGap
         return (across ? (deep, wide) : (wide, deep), place)
     }
 

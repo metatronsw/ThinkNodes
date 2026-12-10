@@ -431,3 +431,27 @@ import VaporTesting
     let svg = renderWorksheetCanvas(Worksheet(appearance: Appearance(), title: "Lap", nodes: [host, box("in", x: 0, y: 0, parent: "host")], edges: []).painted(mode: "light"), siteHost: nil)
     #expect(svg.contains("class=\"node-name\"") && svg.contains("fill=\"\(inside)\">Név</tspan>"))
 }
+
+// A bekötött vonal vége a doboz fölötti név, illetve a doboz alatti megjegyzés külső szélénél áll meg; szöveg nélküli
+// doboznál és a szöveg mellett elhaladó vonalnál nem változik.
+@Test func lineEndsStopAtTheNameAndCommentOutsideTheBox() {
+    var named = Idea(id: "n", text: "Doboz", position: Point(x: 0, y: 0), width: 160, height: 60)
+    named.boxName = "Név"
+    named.comment = "megjegyzés"
+    let boxes = outsideTextBoxes(named)
+    #expect(boxes.count == 2 && boxes[0].y1 == -30 && boxes[0].y0 < -30 && boxes[1].y0 == 30 && boxes[1].y1 > 30)
+    // Felülről, középen érkező vonal: a név teteje.
+    let above = clearOfText(Point(x: 0, y: -30), toward: Point(x: 0, y: -300), node: named)
+    #expect(above.x == 0 && above.y == boxes[0].y0)
+    // Alulról: a megjegyzés alja.
+    let below = clearOfText(Point(x: 0, y: 30), toward: Point(x: 0, y: 300), node: named)
+    #expect(below.y == boxes[1].y1)
+    // Oldalról és a szöveg mellett felfelé: változatlan.
+    #expect(clearOfText(Point(x: 80, y: 0), toward: Point(x: 400, y: 0), node: named) == Point(x: 80, y: 0))
+    #expect(clearOfText(Point(x: 70, y: -30), toward: Point(x: 70, y: -300), node: named) == Point(x: 70, y: -30))
+    // Ferdén: a szöveg oldalán lép ki.
+    let slanted = clearOfText(Point(x: 0, y: -30), toward: Point(x: 300, y: -60), node: named)
+    #expect(abs(slanted.x - boxes[0].x1) < 0.001 && slanted.y < -30 && slanted.y > boxes[0].y0)
+    // Szöveg nélkül nincs téglalap.
+    #expect(outsideTextBoxes(Idea(id: "x", text: "Doboz", position: Point(x: 0, y: 0), width: 160, height: 60)).isEmpty)
+}

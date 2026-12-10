@@ -2808,6 +2808,18 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Szerveres kép egy .web dobozról (docs/szerver-raszter-plan.md): a szerveren futó fej nélküli Chrome készíti, és a
     // kliens feltöltése helyett ugyanúgy tárolódik (`storeWebSnapshot`). Hiba (503): `{code, reason}` – a szerkesztő ilyenkor
     // a kliens oldali módszerre vált, és kiírja az okot.
+    // A projekt képsora a szerkesztő „Rendering…” feliratához (a képkérés a kész képig vár; közben ez mutatja, hogy a
+    // kép sorban áll-e): `waiting` – még nem indult el (minden folyamathely foglalt), `queued` – ennyi kép vár.
+    app.get("api", "web-render-queue", "**") { req async throws -> [String: Int] in
+        let identity = try session(req, store: store)
+        guard identity.user != nil else { throw Abort(.unauthorized) }
+        let path = try await store.sheetPath(req)
+        guard let project = path.parts.first else { throw Abort(.badRequest) }
+        _ = try await req.application.threadPool.runIfActive { try store.open(path, user: identity.user, unlocks: identity.unlocks) }
+        let state = ServerRaster.shared.queue(project: project)
+        return ["queued": state.queued, "running": state.running ? 1 : 0, "waiting": state.waitingForSlot ? 1 : 0]
+    }
+
     app.post("api", "web-render", "**") { req async throws -> Response in
         struct Body: Content {
             var id: String; var kind: String; var page: String?; var scroll: [Double]?

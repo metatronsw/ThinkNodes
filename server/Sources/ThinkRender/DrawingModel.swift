@@ -402,6 +402,9 @@ package struct Idea: Codable, Equatable, Sendable {
     package var nameNote: String?
     /// Számított érték (Swift-forrás számított változója): szaggatott keret; csak dobozon.
     package var computed: Bool?
+    /// Buboréksúgó (pl. a JSON Schema `description` szövege): a szerkesztőben a doboz fölé állva látszik, a vásznon nem
+    /// foglal helyet; legfeljebb 2000 karakter, csak dobozon.
+    package var hint: String?
     /// Struktúra-konténerben kézzel beállított szélesség (átméretezés): a konténer ehhez igazítja az oszlopai számát, a
     /// doboz szövege ehhez tördel (Public/structure-boxes.js). 64–4096; csak dobozon.
     package var layoutWidth: Double?
@@ -437,7 +440,7 @@ package struct Idea: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
         case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
-        case structure, list, nameNote, computed, layoutWidth, layoutHeight, collapsed, tags, github, comment, instance
+        case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, tags, github, comment, instance
         case instanceNo = "no"
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -497,6 +500,7 @@ package struct Idea: Codable, Equatable, Sendable {
               structure.map({ $0.isValid && type == "box" }) ?? true, list == nil || type == "box",
               boxName.map({ root == "box" && $0.count <= Self.nameLimit && !$0.contains(where: \.isNewline) }) ?? true,
               nameNote.map({ type == "box" && $0.count <= 24 && !$0.contains(where: \.isNewline) }) ?? true, computed == nil || type == "box",
+              hint.map({ type == "box" && $0.count <= 2000 }) ?? true,
               layoutWidth.map({ type == "box" && $0.isFinite && (64...4096).contains($0) }) ?? true,
               layoutHeight.map({ type == "box" && $0.isFinite && (40...4096).contains($0) }) ?? true, collapsed == nil || type == "box",
               tags.map({ Idea.normalizedTags($0) == $0 }) ?? true,
@@ -1024,6 +1028,7 @@ extension Idea {
         list = try? fields.decode(Bool.self, forKey: .list)
         nameNote = (try? fields.decode(String.self, forKey: .nameNote)).flatMap { $0.isEmpty ? nil : $0 }
         computed = (try? fields.decode(Bool.self, forKey: .computed)) == true ? true : nil
+        hint = (try? fields.decode(String.self, forKey: .hint)).flatMap { $0.isEmpty ? nil : $0 }
         layoutWidth = try? fields.decode(Double.self, forKey: .layoutWidth)
         layoutHeight = try? fields.decode(Double.self, forKey: .layoutHeight)
         collapsed = (try? fields.decode(Bool.self, forKey: .collapsed)) == true ? true : nil

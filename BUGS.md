@@ -5,10 +5,6 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
-### MCP: az élő próba nyitott észrevételei (2026-12-09, helyi szerver, Test / `mcp-proba`)
-- Az AI-nak menő hibák: a Log és a példányok gyakori magyar szövegei le vannak fordítva, de a közös kódból jövő ritkább hibák továbbra is magyarul mehetnek (`McpServer.english`).
-- Példány-doboz sorszáma (`(2)`) a doboz fölött van, a felülről érkező vonal nyílhegye rárajzolódik (`mcp-proba/rendeles_folyamata`, „Értesítés” második példánya).
-
 ### Szöveg- és kódfájl doboz: kijelöléskor ugrik a szöveg (2026-12-09)
 - `test/gorgetes` lap, `teszt.json` / `.css` / `.txt` doboz: szerkesztő módba lépéskor (kijelölés) a szöveg még mindig kb. 1 képpontot ugrik a nyugalmi (szerveres) képhez képest. A betűtípus, a sormagasság és a sortörés már egyezik (lásd DONE.md); a maradék eltérés oka nincs meg, a vizsgálat félbemaradt (a három doboztípus végigmérése Safariban és Chrome-ban nem készült el).
 
@@ -31,7 +27,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * Kicsinyítés közben az élő doboz helyén a pillanatkép „egyszerűsített” (a szerkesztő rajzolja újra az oldalt: elmosás, szűrők, egyes betűk elvesznek). Az élő oldal a lassító hatások ideiglenes kikapcsolásával nem lett gyorsabb (PERF.md, 2026-12-09); ha a kép hűsége zavar, a kép készítését (web-snapshot.js) kellene javítani – döntés kell.
 - Böngészőben nincs ellenőrizve: az oldaltérkép rövidebb (fél mp-es) első frissítése nem okoz-e sok újralekérést mások szerkesztése közben (`Tests/Perf/chrome-sitemap-throttle.mjs`, 75 mp).
 * Kicsinyítéskor az interaktív (éppen használt) élő ablak továbbra is élőben látszik (lassú marad saját rétegű oldalon): képre váltson-e ilyenkor is?
-- Az `utmutato.html` nem naprakész a sablonhoz képest (`site-mode.js` sora; `tools/generate-guide.py --check` hibát ad, `guide.mjs`), nem ettől a munkától.
 
 ### Oldaltérkép és Admin javításai (2026-12-08)
 - Böngészőben nincs kipróbálva (csak egységteszt és a HTML ellenőrzése): a Files blokkok, a Szerkesztők gomb igazítása, a lábléc az ablak alján (minden lapon), a „⋯” felugró rétegezése, az Admin Felhasználók táblázata széles és keskeny panelen, a bélyegképek megtartása élő frissítéskor.

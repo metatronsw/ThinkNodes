@@ -249,6 +249,44 @@ private func chamferedBox(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> [(
     return [(-x+c,-y), (x-c,-y), (x,-y+c), (x,y-c), (x-c,y), (-x+c,y), (-x,y-c), (-x,-y+c)]
 }
 
+/// A dobozon kívüli szöveg helye a doboz közepéhez mérve: a név (és a példány sorszáma) a doboz fölött, a sima doboz
+/// megjegyzése alatta. A bekötött vonal vége ezek külső szélénél áll meg (geometry.js outsideTextBoxes párja).
+package func outsideTextBoxes(_ node: Idea) -> [(x0: Double, x1: Double, y0: Double, y1: Double)] {
+    var boxes: [(x0: Double, x1: Double, y0: Double, y1: Double)] = []
+    if let name = nameLayout(node) {
+        let measure = letterMeasure(size: nameFontSize, bold: true, monospace: false)
+        let widest: Double = name.lines.map { line in line.reduce(0.0) { $0 + measure($1, nil) } }.max() ?? 0
+        let half = widest / 2 + 3
+        boxes.append((-half, half, -node.height / 2 - name.height, -node.height / 2))
+    }
+    if node.type == "box", !node.commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let rows = commentRows(node)
+        let widest: Double = rows.map { textWidth($0, size: 13) }.max() ?? 0
+        let half = widest / 2 + 3
+        boxes.append((-half, half, node.height / 2, node.height / 2 + 6 + Double(rows.count) * 13 * 1.35))
+    }
+    return boxes
+}
+
+/// A `point` → `toward` szakasz kezdőpontja a `node` dobozon kívüli szövegén túlra tolva (geometry.js clearOfText).
+package func clearOfText(_ point: Point, toward: Point, node: Idea) -> Point {
+    var start = point
+    for box in outsideTextBoxes(node) {
+        let dx = toward.x - start.x, dy = toward.y - start.y
+        let px = start.x - node.position.x, py = start.y - node.position.y
+        var enter = 0.0, exit = 1.0, hit = true
+        let sides: [(p: Double, q: Double)] = [(-dx, px - box.x0), (dx, box.x1 - px), (-dy, py - box.y0), (dy, box.y1 - py)]
+        for side in sides {
+            if side.p == 0 { if side.q < 0 { hit = false; break }; continue }
+            let r = side.q / side.p
+            if side.p < 0 { if r > exit { hit = false; break }; if r > enter { enter = r } }
+            else { if r < enter { hit = false; break }; if r < exit { exit = r } }
+        }
+        if hit, exit < 1, exit > 0 { start = Point(x: start.x + dx * exit, y: start.y + dy * exit) }
+    }
+    return start
+}
+
 private func borderPoint(_ idea: Idea, toward point: Point, graphics: VisualTheme.Graphics?) -> Point {
     let dx = point.x - idea.position.x
     let dy = point.y - idea.position.y
@@ -256,16 +294,23 @@ private func borderPoint(_ idea: Idea, toward point: Point, graphics: VisualThem
     let x = dx / (idea.width / 2)
     let y = dy / (idea.height / 2)
     let chamfer = chamferedBox(idea, graphics)
-    let outline = chamfer?.map { (x: $0.x / (idea.width / 2), y: $0.y / (idea.height / 2)) }
-        ?? vertices(idea.shape, graphics)
+    // Kiírt típusok, külön lépésekben: az egy kifejezésben álló `map … ?? …` típusellenőrzése lassú volt.
+    let halfWidth: Double = idea.width / 2, halfHeight: Double = idea.height / 2
+    let outline: [(x: Double, y: Double)]
+    if let chamfer {
+        outline = chamfer.map { (corner: (x: Double, y: Double)) -> (x: Double, y: Double) in (x: corner.x / halfWidth, y: corner.y / halfHeight) }
+    } else {
+        outline = vertices(idea.shape, graphics)
+    }
     let scale: Double
     if outline.isEmpty, idea.shape == .capsule {
         // A középpontból induló sugár és a körvonal metszése: az egyenes szakaszon a téglalapé, a végeken a félköré.
         let w = idea.width / 2, h = idea.height / 2, wide = w >= h
         let along = wide ? abs(dx) : abs(dy), across = wide ? abs(dy) : abs(dx)
         let r = min(w, h), a = max(w, h) - r, d2 = along * along + across * across
-        scale = across * a >= along * r ? r / across
-            : (along * a + max(0, along * along * a * a - d2 * (a * a - r * r)).squareRoot()) / d2
+        let inner: Double = along * along * a * a - d2 * (a * a - r * r)
+        let onCap: Double = (along * a + max(0, inner).squareRoot()) / d2
+        scale = across * a >= along * r ? r / across : onCap
     } else if outline.isEmpty {
         scale = 1 / (idea.shape == .ellipse ? hypot(x, y) : max(abs(x), abs(y)))
     } else {
@@ -2047,8 +2092,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let targetInside = isInside(nesting.1, nesting.0)
         let sourceInside = isInside(nesting.0, nesting.1)
         let centeredDirection = Point(x: source.x + 1, y: source.y)
-        let beginning: Point
-        let ending: Point
+        var beginning: Point
+        var ending: Point
         if dataLinks.contains(edge.id), let sourceNode, let targetNode {
             // Adatvonal: mindig a doboz másik doboz felé eső oldalának közepéhez csatlakozik.
             beginning = sideMidpoint(sourceNode, toward: target)
@@ -2062,6 +2107,11 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         } else {
             beginning = sourceNode.map { borderPoint($0, toward: multiBend ? target : points.first ?? target, graphics: graphics) } ?? source
             ending = targetNode.map { borderPoint($0, toward: multiBend ? source : points.last ?? source, graphics: graphics) } ?? target
+            // Dobozon kívüli szöveg (név, megjegyzés): a mindkét végén bekötött vonal a szöveg külső szélénél áll meg.
+            if let from = nesting.0, let to = nesting.1 {
+                beginning = clearOfText(beginning, toward: multiBend ? ending : points.first ?? ending, node: from)
+                ending = clearOfText(ending, toward: multiBend ? beginning : points.last ?? beginning, node: to)
+            }
         }
         if multiBend { points = edgeRoute(edge.type, from: beginning, to: ending).points }
         if command == "Q", rise > 0 { points[0] = arcControl(beginning, ending) }

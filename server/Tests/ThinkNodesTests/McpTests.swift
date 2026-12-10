@@ -35,7 +35,7 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
         let root = try #require(drawing.nodes.first { $0.id == drawing.ids["root"] })
         let child = try #require(drawing.nodes.first { $0.id == drawing.ids["b0"] })
         switch layout {
-        case .down: #expect(child.position.y > root.position.y)
+        case .down, .layered: #expect(child.position.y > root.position.y)
         case .right: #expect(child.position.x > root.position.x)
         case .grid, .radial, .playful: break
         }
@@ -272,11 +272,11 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
             let schema = item["inputSchema"] as? [String: Any] ?? [:]
             return (item["name"] as? String ?? "") + "(" + (schema["required"] as? [String] ?? []).joined(separator: ",") + ")"
         }
-        #expect(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title,nodes)",
-                             "add_to_sheet(path,nodes)", "edit_sheet(path)", "arrange_sheet(path,layout)", "move_sheet(path,folder)",
+        #expect(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title)",
+                             "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "move_sheet(path,folder)",
                              "add_file(path,filename)", "upload_zip(path,kind)", "place_file(path,filename)", "write_web(folder,name)",
                              "place_web(path,web)", "render_web(path,box)", "read_web(path)", "set_public(folder,name,public)",
-                             "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "manage_file(folder,name,action)", "move_folder(path,folder)", "guide(topic)",
+                             "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "guide(topic)",
                              "rename_sheet(path,name)", "delete_sheet(path)",
                              "rename_folder(path,name)", "delete_folder(path)", "read_messages(kind)", "post_message(kind,text)", "tasks()"])
         // Minden token ugyanazt a teljes eszközkészletet látja (csak olvasó token már nincs).
@@ -401,6 +401,33 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "update": [["id": noteBox, "text": "Két sor\nsima szöveg"]]]))["updated"] as? Int == 1)
         #expect((try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "masik.md", "content": "x", "comment": "# Cím"]))["error"] != nil)
         #expect(((try await tool(browser, project: key, token: read, "read_sheet", ["path": sheetPath]))["nodes"] as? [[String: Any]])?.first { $0["id"] as? String == noteBox }?["text_is"] as? String == "comment")
+        // Struktúra-konténer: .json fájl mellé adat- és séma-nézet; a read_sheet jelöli a konténert; a fájl tartalma
+        // cserélhető (`replace`), a doboz változatszáma nő; az útmutató ismeri a témát.
+        let dataFile = try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{\"a\": 1}"])
+        let dataBox = try #require(dataFile["box"] as? String)
+        let madeStructure = try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": dataBox])
+        let holder = try #require(madeStructure["container"] as? String)
+        let schemaView = try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": dataBox, "view": "schema"])
+        #expect(schemaView["container"] is String && schemaView["container"] as? String != holder)
+        #expect((try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": dataBox]))["container"] as? String == holder)
+        #expect((try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": noteBox]))["error"] != nil)
+        #expect((try await tool(browser, project: key, token: write, "add_structure", ["path": sheetPath, "file": holder]))["error"] != nil)
+        let structured = try load(sheetPath)
+        let holderNode = try #require(structured.nodes.first { $0.id == holder })
+        #expect(holderNode.structure != nil && holderNode.structure?.kind == nil && holderNode.boxName == "adat.json")
+        #expect(structured.nodes.first { $0.id == schemaView["container"] as? String }?.structure?.kind == "schema")
+        #expect(structured.edges.contains { $0.source == dataBox && $0.target.node == holder })
+        let structureRead = try await tool(browser, project: key, token: read, "read_sheet", ["path": sheetPath])
+        let structureNodes = try #require(structureRead["nodes"] as? [[String: Any]])
+        let structureInfo = try #require(structureNodes.first { $0["id"] as? String == holder }?["structure"] as? [String: Any])
+        #expect(structureInfo["view"] as? String == "data" && structureInfo["file"] as? String == "adat.json")
+        #expect(structureInfo["file_box"] as? String == dataBox && structureInfo["generated"] as? Bool == false)
+        #expect((try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{}"]))["error"] != nil)
+        let replaced = try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "adat.json", "content": "{\"a\": 2}", "replace": true])
+        #expect(replaced["replaced"] as? Bool == true && replaced["boxes_refreshed"] as? Int == 1)
+        #expect(try load(sheetPath).nodes.first { $0.id == dataBox }?.file?.rev == 1)
+        #expect((try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "nincs.json", "content": "{}", "replace": true]))["error"] != nil)
+        #expect(((try await tool(browser, project: key, token: read, "guide", ["topic": "structures"]))["guide"] as? String)?.contains("add_structure") == true)
         // A lap képe: PNG az eszköz válaszában (ha a gépen van rsvg-convert; különben magyarázó megjegyzés).
         let viewed = try await rpc(browser, project: key, token: read, "tools/call", ["name": "view_sheet", "arguments": ["path": sheetPath, "width": 600]])
         let parts = try #require((viewed.json["result"] as? [String: Any])?["content"] as? [[String: Any]])
@@ -423,7 +450,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         let uploaded = try await browser.sendRequest(.POST, address, body: ByteBuffer(data: png))
         #expect(uploaded.status == .ok && uploaded.body.string.contains("\"type\":\"image\"") && exists("novenyek/pont.png"))
         #expect(try await browser.sendRequest(.POST, address, body: ByteBuffer(data: png)).status == .notFound)
-        #expect(try load(sheetPath).nodes.filter { $0.file != nil }.count == 2)
+        #expect(try load(sheetPath).nodes.filter { $0.file != nil }.count == 3)
         #expect((try await tool(browser, project: key, token: other, "add_file", ["path": sheetPath, "filename": "idegen.png"]))["error"] != nil)
 
         // Másolás a projekt gyökerébe (az eredeti marad).
@@ -457,7 +484,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect((try await tool(browser, project: key, token: other, "create_sheet", ["folder": folder, "title": "Idegen", "nodes": [["id": "a", "text": "x"]]]))["error"] != nil)
         #expect((try await tool(browser, project: key, token: other, "edit_sheet", ["path": sheetPath, "delete_boxes": [anchor]]))["error"] != nil)
         #expect((try await tool(browser, project: key, token: other, "delete_sheet", ["path": sheetPath]))["error"] != nil)
-        #expect(try load(sheetPath).nodes.filter { $0.file == nil }.count == 3)
+        #expect(try load(sheetPath).nodes.filter { $0.file == nil }.count == 5)
 
         // Átnevezés és törlés: a lap és a mappa a lomtárba megy; a projekt nem törölhető és nem nevezhető át.
         let renamed = try #require(try await tool(browser, project: key, token: write, "rename_sheet", ["path": sheetPath, "name": "Fény és cukor"])["path"] as? String)
@@ -984,6 +1011,21 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         // Kész: elvégzettre áll, és kikerül a listából.
         #expect((try await tool(browser, project: key, token: token, "tasks", ["id": assigned.id, "report": "Elkészült.", "done": true]))["status"] as? String == "done")
         #expect(((try await tool(browser, project: key, token: token, "tasks", [:]))["tasks"] as? [[String: Any]])?.map { $0["id"] as? String } == [own.id])
+        // Felvétel: „folyamatban” – a nyitottak listájából kikerül, külön (`in_progress`) látszik, utasításokkal együtt;
+        // onnan elvégezhető. A nyitottra visszatett feladat nem számít újranyitottnak.
+        let started = try await tool(browser, project: key, token: token, "tasks", ["id": own.id, "start": true])
+        #expect(started["status"] as? String == "progress" && started["started"] as? Bool == true && started["reported"] == nil)
+        let during = try await tool(browser, project: key, token: token, "tasks", [:])
+        #expect((during["tasks"] as? [[String: Any]])?.isEmpty == true)
+        #expect((during["in_progress"] as? [[String: Any]])?.first?["id"] as? String == own.id && (during["in_progress"] as? [[String: Any]])?.first?["instructions"] != nil)
+        #expect(try human.track.ticket(adminRights.project, id: own.id, rights: adminRights.rights).status == .progress)
+        #expect(try human.track.snapshot(adminRights.project, rights: adminRights.rights).tickets.first { $0.id == own.id }?.reopened == nil)
+        #expect((try await tool(browser, project: key, token: token, "tasks", ["id": own.id, "report": "Kész.", "done": true]))["status"] as? String == "done")
+        #expect(((try await tool(browser, project: key, token: token, "tasks", ["id": own.id, "start": true]))["error"] as? String)?.contains("already done") == true)
+        // Üres lap: `nodes` nélkül is létrejön.
+        let blank = try await tool(browser, project: key, token: token, "create_sheet", ["folder": "", "title": "Üres lap"])
+        #expect(blank["boxes"] as? Int == 0 && blank["path"] as? String != nil)
+        #expect(((try await tool(browser, project: key, token: token, "read_sheet", ["path": blank["path"] as? String ?? ""]))["nodes"] as? [[String: Any]])?.isEmpty == true)
         // Más bejegyzésére nem jelenthet feladatként.
         let foreign = try #require(try human.track.snapshot(adminRights.project, rights: adminRights.rights).tickets.first { $0.title == "Béla saját feladata" })
         #expect(((try await tool(browser, project: key, token: token, "tasks", ["id": foreign.id, "report": "x", "done": true]))["error"] as? String)?.contains("not one of your tasks") == true)
@@ -1081,4 +1123,217 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
                                                     body: ByteBuffer(string: "csrf=rossz&tokens%5B%5D=\(kept.token.id)"))
         #expect(refused.status != .seeOther && McpAccess(file: file).all["Bela"]?.count == 1)
     }
+}
+
+// A lap szöveges exportja: cím, a dobozok vázlata (konténer tartalma behúzva, többsoros szöveg megtartva), vonalak.
+@Test func mcpSheetTextExportIsAReadableOutline() throws {
+    let drawn = try Outline(arguments: ["layout": "down", "nodes": [
+        ["id": "a", "text": "# Rendelés\nA vevő **leadja**.", "name": "Kezdet"], ["id": "g", "text": "Raktár", "parent": "a"],
+        ["id": "b", "text": "Csomagolás", "inside": "g", "comment": "két ember"], ["id": "c", "text": "Feladás", "inside": "g"]],
+        "links": [["from": "b", "to": "c", "label": "kész", "dashed": true]]]).drawing()
+    var sheet = Worksheet(appearance: Appearance(), title: "Folyamat", text: "Leírás.", nodes: drawn.nodes, edges: drawn.edges)
+    sheet.nodes[sheet.nodes.firstIndex { $0.id == drawn.ids["b"]! }!].comment = "két ember"
+    let text = sheetText(sheet).text
+    let id = drawn.ids
+    #expect(text.hasPrefix("# Folyamat\n\nLeírás.\n\n## Boxes\n- [\(id["a"]!)] # Rendelés (name: Kezdet)\n  A vevő **leadja**.\n"))
+    #expect(text.contains("- [\(id["g"]!)] Raktár (container)\n  - [\(id["b"]!)] Csomagolás\n    (comment: két ember)\n  - [\(id["c"]!)] Feladás\n"))
+    #expect(text.contains("## Lines\n") && text.contains("- [\(id["b"]!)] \"Csomagolás\" → [\(id["c"]!)] \"Feladás\": kész (dashed)"))
+    #expect(text.contains("[\(id["a"]!)] \"Rendelés\" → [\(id["g"]!)] \"Raktár\""))
+    let short = sheetText(sheet, limit: 40)
+    #expect(short.truncated && short.text.hasSuffix("… (truncated)\n"))
+}
+
+// Átrendezés: a zárolt doboz (és a konténere, a tartalma) a helyén marad; a félig szabad vonal vége a dobozzal mozdul.
+@Test func mcpArrangeKeepsLockedBoxesAndMovesFreeLineEnds() throws {
+    var locked = Idea(id: "zar", text: "Zárolt", position: Point(x: 900, y: 700), width: 120, height: 60)
+    locked.locked = true
+    let host = Idea(id: "kont", text: "Konténer", position: Point(x: 880, y: 680), width: 400, height: 300, container: true)
+    var inside = locked; inside.parent = "kont"
+    let a = Idea(id: "a", text: "A", position: Point(x: 0, y: 0), width: 120, height: 60)
+    let b = Idea(id: "b", text: "B", position: Point(x: 37, y: 411), width: 120, height: 60)
+    let c = Idea(id: "c", text: "C", position: Point(x: 518, y: 93), width: 120, height: 60)
+    var loose = Connection(id: "szabad", source: "b", target: ConnectionTarget(point: Point(x: 137, y: 511)))
+    loose.endArrow = true
+    var sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: [host, inside, a, b, c],
+                          edges: [Connection(id: "ab", source: "a", target: ConnectionTarget(node: "b")), Connection(id: "ac", source: "a", target: ConnectionTarget(node: "c")), loose])
+    var kept = 0
+    let moved = try sheet.arrange(.down, kept: &kept)
+    func node(_ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
+    #expect(kept == 2 && moved > 0 && node("zar") == inside && node("kont") == host)
+    #expect(node("b").position.y > node("a").position.y && node("c").position.y == node("b").position.y)
+    // A szabad vég ugyanannyival mozdult, mint a „B” doboz.
+    let end = try #require(sheet.edges.first { $0.id == "szabad" }?.target.point)
+    #expect(end.x - 137 == node("b").position.x - 37 && end.y - 511 == node("b").position.y - 411)
+    // A rendezett dobozok nem esnek a helyben maradt dobozokra.
+    for free in ["a", "b", "c"] { for fixed in ["kont"] {
+        let one = node(free), other = node(fixed)
+        #expect(abs(one.position.x - other.position.x) >= (one.width + other.width) / 2 || abs(one.position.y - other.position.y) >= (one.height + other.height) / 2)
+    } }
+    var crowded = Worksheet(appearance: Appearance(), title: "Lap", nodes: [locked, Idea(id: "p", text: "P", position: Point(x: 900, y: 700), width: 120, height: 60),
+                                                                           Idea(id: "q", text: "Q", position: Point(x: 910, y: 710), width: 120, height: 60)], edges: [])
+    _ = try crowded.arrange(.grid)
+    for moved in crowded.nodes.dropFirst() {
+        #expect(abs(moved.position.x - 900) >= 120 || abs(moved.position.y - 700) >= 60)
+    }
+    // Ha minden doboz zárolt, semmi nem mozdul.
+    var fixed = Worksheet(appearance: Appearance(), title: "Lap", nodes: [locked], edges: [])
+    #expect(try fixed.arrange(.grid) == 0 && fixed.nodes[0] == locked)
+}
+
+// Tömör fa: a keskeny részfa a szomszédja mellé csúszik (a régi elrendezésnél a teljes részfa-szélesség foglalt helyet),
+// a dobozok nem fedik egymást, a szülő a gyerekei közepe fölött áll.
+@Test func mcpTreeLayoutPacksSubtreesByContour() throws {
+    // „a” alatt egy hosszú lánc (a1 → a2), „b” alatt öt levél: az „a” lánca a „b” levelei mellé fér.
+    var nodes: [[String: Any]] = [["id": "r", "text": "Gyökér"], ["id": "a", "text": "A", "parent": "r"], ["id": "b", "text": "B", "parent": "r"],
+                                  ["id": "a1", "text": "A1", "parent": "a"]]
+    for n in 1...5 { nodes.append(["id": "b\(n)", "text": "B\(n)", "parent": "b"]) }
+    for n in 1...5 { nodes.append(["id": "c\(n)", "text": "C\(n)", "parent": "a1"]) }
+    let drawn = try Outline(arguments: ["layout": "down", "nodes": nodes]).drawing()
+    func node(_ key: String) -> Idea { drawn.nodes.first { $0.id == drawn.ids[key]! }! }
+    // Nincs átfedés.
+    for (i, first) in drawn.nodes.enumerated() {
+        for second in drawn.nodes[(i + 1)...] {
+            let apart = abs(first.position.x - second.position.x) >= (first.width + second.width) / 2 || abs(first.position.y - second.position.y) >= (first.height + second.height) / 2
+            #expect(apart, "\(first.text) és \(second.text) fedi egymást")
+        }
+    }
+    // A szülő a gyerekei közepe fölött áll.
+    #expect(abs(node("b").position.x - (node("b1").position.x + node("b5").position.x) / 2) <= 1)
+    #expect(abs(node("r").position.x - (node("a").position.x + node("b").position.x) / 2) <= 1)
+    // Tömörség: a „B” levelei (2. szint) és a „C” levelek (3. szint) más szinten vannak, ezért a két részfa átlapolhat:
+    // a teljes szélesség kisebb, mint a két levélsor egymás mellett.
+    let row = { (keys: [String]) in (keys.map { node($0).position.x + node($0).width / 2 }.max()! - keys.map { node($0).position.x - node($0).width / 2 }.min()!) }
+    let total = drawn.nodes.map { $0.position.x + $0.width / 2 }.max()! - drawn.nodes.map { $0.position.x - $0.width / 2 }.min()!
+    #expect(total < row((1...5).map { "b\($0)" }) + row((1...5).map { "c\($0)" }))
+}
+
+// Mermaid-folyamatábra → vázlat: irány, alakok, címkés / szaggatott / vastag vonalak, láncok, csoportos végek, subgraph.
+@Test func mcpMermaidFlowchartBecomesBoxesAndLines() throws {
+    let source = """
+    ---
+    title: Rendelés
+    ---
+    flowchart LR
+      %% megjegyzés
+      A[Rendelés<br/>beérkezik] --> B{Van készlet?}
+      B -->|igen| C([Csomagolás])
+      B -- nem --> D((Beszerzés)); D -.-> B
+      subgraph raktar [Raktár]
+        C ==> E[/Feladás/]
+        subgraph belso
+          F & G --> E
+        end
+      end
+      E --- H
+      classDef piros fill:#f00
+      class A piros
+    """
+    let made = try Mermaid.outline(source)
+    #expect(made.arguments["layout"] as? String == "right" && made.skipped.count == 2)
+    let nodes = try #require(made.arguments["nodes"] as? [[String: Any]])
+    func node(_ id: String) -> [String: Any] { nodes.first { $0["id"] as? String == id } ?? [:] }
+    #expect(nodes.compactMap { $0["id"] as? String } == ["A", "B", "C", "D", "raktar", "E", "belso", "F", "G", "H"])
+    #expect(node("A")["text"] as? String == "Rendelés\nbeérkezik" && node("A")["shape"] == nil && node("B")["shape"] as? String == "diamond")
+    #expect(node("C")["shape"] as? String == "capsule" && node("D")["shape"] as? String == "ellipse" && node("E")["shape"] as? String == "parallelogram")
+    #expect(node("raktar")["text"] as? String == "Raktár" && node("E")["inside"] as? String == "raktar" && node("belso")["inside"] as? String == "raktar")
+    #expect(node("F")["inside"] as? String == "belso" && node("H")["text"] as? String == "H" && node("B")["parent"] as? String == "A")
+    let links = try #require(made.arguments["links"] as? [[String: Any]])
+    func link(_ from: String, _ to: String) -> [String: Any]? { links.first { $0["from"] as? String == from && $0["to"] as? String == to } }
+    #expect(links.count == 8 && link("B", "C")?["label"] as? String == "igen" && link("B", "D")?["label"] as? String == "nem")
+    #expect(link("D", "B")?["dashed"] as? Bool == true && link("C", "E")?["style"] as? String == "thick" && link("E", "H")?["arrow"] as? String == "none")
+    #expect(link("F", "E") != nil && link("G", "E") != nil)
+    // A vázlat lerajzolható, a címke a fa vonalán is megmarad, a subgraph konténer.
+    let drawn = try Outline(arguments: made.arguments).drawing()
+    let sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: drawn.nodes, edges: drawn.edges)
+    #expect((try? sheet.validate()) != nil && drawn.nodes.count == 10 && drawn.edges.count == 8)
+    #expect(drawn.edges.first { $0.source == drawn.ids["B"] && $0.target.node == drawn.ids["C"] }?.label == "igen")
+    #expect(drawn.nodes.first { $0.id == drawn.ids["E"] }?.parent == drawn.ids["raktar"])
+    // Hibák: nem folyamatábra, lezáratlan szöveg, lezáratlan subgraph, olvashatatlan vonal.
+    #expect(throws: OutlineError.self) { try Mermaid.outline("sequenceDiagram\n A->>B: szia") }
+    #expect(throws: OutlineError.self) { try Mermaid.outline("flowchart TD\n A[nyitva --> B") }
+    #expect(throws: OutlineError.self) { try Mermaid.outline("flowchart TD\n subgraph x\n A --> B") }
+    #expect(throws: OutlineError.self) { try Mermaid.outline("flowchart TD\n A ~~ B") }
+    #expect(throws: OutlineError.self) { try McpServer.withMermaid(["mermaid": "flowchart TD\n A --> B", "nodes": [["id": "x"]]]) }
+    // Lefelé tartó ábra, hosszabbított és kétirányú vonal, idézett szöveg zárójellel.
+    let down = try Mermaid.outline("graph TD\n a[\"Szöveg (zárójellel)\"] ----> b\n b <--> c")
+    #expect(down.arguments["layout"] as? String == "down" && ((down.arguments["nodes"] as? [[String: Any]])?.first?["text"] as? String) == "Szöveg (zárójellel)")
+    #expect(((down.arguments["links"] as? [[String: Any]])?.last?["arrow"] as? String) == "both")
+}
+
+// Mermaid gondolattérkép és állapotdiagram.
+@Test func mcpMermaidMindmapAndStateDiagram() throws {
+    let map = try Mermaid.outline("""
+    mindmap
+      root((Projekt))
+        Tervezés
+          Vázlat
+          id2[Költség]
+        ::icon(fa fa-book)
+        Kivitelezés
+    """)
+    let nodes = try #require(map.arguments["nodes"] as? [[String: Any]])
+    #expect(map.arguments["layout"] as? String == "radial" && nodes.count == 5 && map.skipped.count == 1)
+    #expect(nodes[0]["text"] as? String == "Projekt" && nodes[0]["shape"] as? String == "ellipse" && nodes[0]["parent"] == nil)
+    #expect(nodes[1]["parent"] as? String == "m1" && nodes[2]["parent"] as? String == "m2" && nodes[3]["text"] as? String == "Költség")
+    #expect(nodes[3]["parent"] as? String == "m2" && nodes[4]["parent"] as? String == "m1")
+    #expect(try Outline(arguments: map.arguments).drawing().nodes.count == 5)
+
+    let made = try Mermaid.outline("""
+    stateDiagram-v2
+      direction LR
+      [*] --> Várakozik
+      Várakozik --> Fut : indítás
+      Fut : éppen dolgozik
+      state "Hiba történt" as Hiba
+      Fut --> Hiba : kivétel
+      state Javítás {
+        [*] --> Elemzés
+        Elemzés --> Kész
+        Kész --> [*]
+      }
+      Hiba --> Javítás
+      state dontes <<choice>>
+      Javítás --> dontes
+      dontes --> Fut : sikerült
+      dontes --> [*] : feladva
+      note right of Fut : megjegyzés
+    """)
+    let states = try #require(made.arguments["nodes"] as? [[String: Any]])
+    func state(_ id: String) -> [String: Any] { states.first { $0["id"] as? String == id } ?? [:] }
+    #expect(made.arguments["layout"] as? String == "right" && made.skipped.count == 1)
+    #expect(state("start")["text"] as? String == "●" && state("Fut")["text"] as? String == "éppen dolgozik" && state("Hiba")["text"] as? String == "Hiba történt")
+    #expect(state("Elemzés")["inside"] as? String == "Javítás" && state("start_Javítás")["inside"] as? String == "Javítás" && state("end_Javítás")["inside"] as? String == "Javítás")
+    #expect(state("dontes")["shape"] as? String == "diamond" && state("end")["text"] as? String == "◉")
+    let links = try #require(made.arguments["links"] as? [[String: Any]])
+    #expect(links.count == 10 && links.contains { $0["from"] as? String == "dontes" && $0["to"] as? String == "end" && $0["label"] as? String == "feladva" })
+    let drawn = try Outline(arguments: made.arguments).drawing()
+    #expect((try? Worksheet(appearance: Appearance(), title: "Lap", nodes: drawn.nodes, edges: drawn.edges).validate()) != nil && drawn.edges.count == 10)
+    #expect(throws: OutlineError.self) { try Mermaid.outline("stateDiagram-v2\n state X {\n A --> B") }
+    #expect(throws: OutlineError.self) { try Mermaid.outline("mindmap") }
+}
+
+// Rétegzett elrendezés: a kör (visszamutató vonal) nem rontja el a rétegeket, az összefutó ágak célja lejjebb kerül,
+// a dobozok nem fedik egymást; a Mermaid a körkörös, lefelé tartó ábrához ezt választja, az átrendezés is tudja.
+@Test func mcpLayeredLayoutHandlesCyclesAndJoins() throws {
+    let nodes: [[String: Any]] = ["a", "b", "c", "d", "e"].map { ["id": $0, "text": $0.uppercased()] }
+    let links: [[String: Any]] = [["from": "a", "to": "b"], ["from": "a", "to": "c"], ["from": "b", "to": "d"], ["from": "c", "to": "d"],
+                                  ["from": "d", "to": "e"], ["from": "e", "to": "a", "label": "újra"]]
+    let drawn = try Outline(arguments: ["layout": "layered", "nodes": nodes, "links": links]).drawing()
+    func node(_ key: String) -> Idea { drawn.nodes.first { $0.id == drawn.ids[key]! }! }
+    #expect(drawn.edges.count == 6)
+    #expect(node("a").position.y < node("b").position.y && node("b").position.y == node("c").position.y)
+    #expect(node("d").position.y > node("b").position.y && node("e").position.y > node("d").position.y)
+    // A „D” a két szülője közepe alatt áll.
+    #expect(abs(node("d").position.x - (node("b").position.x + node("c").position.x) / 2) <= 1)
+    for (i, first) in drawn.nodes.enumerated() { for second in drawn.nodes[(i + 1)...] {
+        #expect(abs(first.position.x - second.position.x) >= (first.width + second.width) / 2 || abs(first.position.y - second.position.y) >= (first.height + second.height) / 2)
+    } }
+    // Mermaid: körkörös, lefelé tartó ábra rétegzett; tiszta fa marad fa.
+    #expect(try Mermaid.outline("flowchart TD\n A --> B\n B --> C\n C --> A").arguments["layout"] as? String == "layered")
+    #expect(try Mermaid.outline("flowchart TD\n A --> B\n A --> C").arguments["layout"] as? String == "down")
+    // Átrendezés meglévő lapon: a fán kívüli vonal is számít.
+    var sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: drawn.nodes.map { var n = $0; n.position = Point(x: 0, y: 0); return n }, edges: drawn.edges)
+    #expect(try sheet.arrange(.layered) > 0)
+    let d = sheet.nodes.first { $0.id == drawn.ids["d"]! }!, b = sheet.nodes.first { $0.id == drawn.ids["b"]! }!, c = sheet.nodes.first { $0.id == drawn.ids["c"]! }!
+    #expect(d.position.y > b.position.y && b.position.y == c.position.y)
 }

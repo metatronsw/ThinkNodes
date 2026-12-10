@@ -4,7 +4,7 @@ import Foundation
 // csak az alapokat adja, a részletek témánként innen kérhetők. A szöveg angol (a kliensek modellje ezt érti a
 // legbiztosabban); a magyar leírás a docs/mcp.md-ben van. Ha egy eszköz viselkedése változik, itt is át kell írni.
 enum McpGuide {
-    static let topics = ["overview", "files", "web", "web_lines", "junctions", "tables", "all"]
+    static let topics = ["overview", "files", "web", "web_lines", "junctions", "tables", "structures", "all"]
 
     static func text(_ topic: String) -> String? {
         switch topic {
@@ -14,7 +14,8 @@ enum McpGuide {
         case "web_lines": webLines + "\n\n" + lineIds
         case "tables": tables
         case "junctions": junctions
-        case "all": [overview, files, web, webLines, lineIds, junctions, tables].joined(separator: "\n\n")
+        case "structures": structures
+        case "all": [overview, files, web, webLines, lineIds, junctions, tables, structures].joined(separator: "\n\n")
         default: nil
         }
     }
@@ -37,6 +38,8 @@ enum McpGuide {
         trash). Details: guide topic "web".
         - Tables and charts: write_table, read_table, add_chart. Details: guide topic "tables".
         - Lines to an element inside a web page box (a button, a heading): guide topic "web_lines".
+        - A .json file shown as nested boxes, and the JSON Schema view (typed property boxes, rules, arrows): \
+        add_structure, guide topic "structures".
         - Line junctions (leading a line around boxes, one source to many targets, labelled branch points): guide \
         topic "junctions".
         - People: read_messages, post_message (the project's log and chat). What you post is marked "AI" next to \
@@ -44,7 +47,9 @@ enum McpGuide {
 
         ## A normal working order
         1. browse "" to see the project; read_sheet before changing a sheet (detail: true before restyling).
-        2. Build with an outline (create_sheet / add_to_sheet); the server lays the boxes out.
+        2. Build with an outline (create_sheet / add_to_sheet); the server lays the boxes out. If you already have \
+        the diagram as a Mermaid flowchart, pass it as `mermaid` instead of `nodes` / `links`. read_sheet with \
+        `format: "text"` gives the whole sheet as one readable outline.
         3. Look at it: view_sheet. Fix with edit_sheet or arrange_sheet.
         4. Add files and web pages, connect them with lines.
         5. For a large change tell the people: post_message.
@@ -225,6 +230,72 @@ enum McpGuide {
         set_public with `name: "name.web"` and `public: true` lets anyone with the address open the page without \
         signing in, even when the project is private. Only do this when the user asks for a public page, and tell \
         them the address. `public: false` takes it back. write_web also accepts `public`.
+        """
+
+    static let structures = """
+        # Structure containers: a JSON file as boxes, and the JSON Schema view
+
+        A structure container is a box connected by a line to a file box of a .json file (read-only also .swift). The \
+        editor generates nested boxes inside it from the file and keeps the two in sync. The server does not generate \
+        them: they appear (and refresh after the file changes) when a person has the sheet open in the editor.
+
+        ## Setting one up
+        1. Put the file on the sheet: add_file {path, filename: "config.json", content: "..."} (read_sheet shows the \
+        box with a `file` field).
+        2. add_structure {path, file: "<file box id>"} for the data view, or with `view: "schema"` for a JSON Schema. \
+        One file can have both a data and a schema container.
+        3. Tell the user that the boxes appear when the sheet is opened in the editor. Afterwards read_sheet shows the \
+        container with `structure: {view, file, file_box, generated: true}` and every box inside with `generated: true`.
+
+        ## Data view (`view: "data"`)
+        - An object is a container marked `{}` (`holds: "object"`): each child box has the key as its `name` and the \
+        value as its text. An array is a container marked `[]` (`holds: "array"`): the children are the elements in order.
+        - Values: `3` number, `true` / `false`, `null`; text in quotes ("3") is always a string; anything else is a string.
+        - Two-way: when a person edits, adds, removes or moves a box, the editor rewrites the file.
+        - Type words as values (Int, Double, Bool, String, Date, URL, UUID, T?, [T]) colour the box by type.
+
+        ## Schema view (`view: "schema"`, for a JSON Schema file)
+        The box shows the schema's own words:
+        - a property is a box: name = key, text = type (`string`, `integer`, `number`, `boolean`);
+        - `string?` = not in `required` (the box is only an outline); `string | null` = nullable;
+        - `[string]` = array of simple items; an array of objects is a `[]` container with the item inside;
+        - `enum` is a container with one box per value; `= "x"` is a const, `integer = 18` a default;
+        - a name from `$defs` as the type is a `$ref` (dotted arrow to the definition, which stands after the properties);
+        - `oneOf` / `anyOf` / `allOf` is a container of the variants;
+        - the second text line, as code, shows the rules: `0..150` (range: value for numbers, length for strings, item \
+        count for arrays), `>0`, `*5` (multipleOf), `/pattern/`, `email` (format), `unique`;
+        - an object container's text shows object rules: `closed` (additionalProperties: false), `1..5 props`, \
+        `names: /pattern/` (propertyNames), `/pattern/: type` (patternProperties);
+        - `+N` in the mark before the name: N keywords of the schema are not drawn;
+        - a dashed, labelled arrow between two properties is a rule between them: `requires` (dependentRequired), \
+        `if set → required`, `if = "US" → required`, `if = "US" → /^[0-9]{5}$/` (if / then / else, dependentSchemas);
+        - `hint` (shown as a tooltip in the editor): the title, description and examples of the property.
+
+        What a person can change through the boxes (written back to the file, touching only the affected lines): a \
+        property's name, its type, the `?`, default and const, new / deleted / moved properties, enum values, turning a \
+        leaf into an object. Read-only in the boxes (change them in the file): the rule line, `closed` and the other \
+        object rules, the names of `$defs`, the variants of oneOf / anyOf / allOf, the arrows.
+
+        ## Checking data against a schema
+        If a data file has `"$schema": "name.schema.json"` at the top of its root object and a file with that name is \
+        on the same sheet, the editor checks the data against it: a box whose value breaks the schema gets a dashed red \
+        outline and the reason in its tooltip (a missing required property is marked on the object's container). This is \
+        only shown in the editor; read_sheet does not report it. Checked: type, enum, const, number and length limits, \
+        pattern, required, additionalProperties, patternProperties, propertyNames, items, prefixItems, contains, \
+        uniqueItems, local $ref, allOf / anyOf / oneOf / not, if / then / else, dependentRequired. Not checked: format, \
+        references to other files.
+
+        ## Rules for you
+        - To change the data or the schema, change the FILE: add_file with the same filename, the new content and \
+        `replace: true` replaces it. The editor regenerates the boxes; boxes that still match keep their ids, lines and colours.
+        - Do not edit, add, move or delete boxes that read_sheet marks `generated: true`, and do not restyle them: the \
+        next sync overwrites them or, worse, writes your change back into the file. arrange_sheet leaves the inside of \
+        a structure container to the editor too: do not call it on a sheet only to tidy a structure container.
+        - You may move the container itself, connect lines to it or to the boxes inside, and put ordinary boxes beside it.
+        - Keep files small enough to read as boxes: at most 600 generated boxes and 12 levels; a larger file is cut \
+        short and is then not written back.
+        - You read the real content with read_sheet (the generated boxes) or, exactly, from the file itself.
+        - To remove the view, delete the container with edit_sheet delete_boxes; the file stays.
         """
 
     static let junctions = """

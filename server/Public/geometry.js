@@ -384,7 +384,53 @@ export const reverseWidth = (edge, routes) => edge.source && edge.target?.node &
   ? routes.get(edge.target.node + ">" + edge.source) ?? 0 : 0;
 
 // `paired`: az ellenirányú pár vastagsága (0 = nincs pár).
-export function edgeGeometry(edge, findNode, nested = 0, paired = 0) {
+// A dobozon kívüli szöveg helye a doboz közepéhez mérve: a név (és a példány sorszáma) a doboz fölött, a sima doboz
+// megjegyzése alatta; null, ha nincs ilyen. A bekötött vonal vége ezek külső szélénél áll meg (clearOfText), hogy a
+// nyílhegy ne rajzolódjon a szövegre. Rendering.swift outsideTextBoxes párja.
+const outsideTexts = new WeakMap();
+export function outsideTextBoxes(node) {
+  if (!node || (!node.name && !node.instance && node.list == null && !node.nameNote && !node.comment)) return null;
+  // A doboz helyben is módosulhat: a tárolt eredmény csak változatlan szövegnél és méretnél érvényes.
+  const key = [node.type, node.name, node.nameNote, node.comment, node.width, node.height, node.instance && node.no, node.list].join("\u0001");
+  const known = outsideTexts.get(node);
+  if (known?.key === key) return known.boxes;
+  const boxes = [];
+  const name = nameLayout(node);
+  if (name) {
+    const half = Math.max(...name.lines.map(line => textWidth(line, nameStyle.size, {bold: true}))) / 2 + 3;
+    boxes.push({x0: -half, x1: half, y0: -node.height / 2 - name.height, y1: -node.height / 2});
+  }
+  if (node.type === "box" && node.comment?.trim()) {
+    const rows = commentRows(node);
+    const half = Math.max(...rows.map(row => textWidth(row, 13))) / 2 + 3;
+    boxes.push({x0: -half, x1: half, y0: node.height / 2, y1: node.height / 2 + 6 + rows.length * 13 * 1.35});
+  }
+  const result = boxes.length ? boxes : null;
+  outsideTexts.set(node, {key, boxes: result});
+  return result;
+}
+// A `point` → `toward` szakasz kezdőpontja a szövegtéglalapokon túlra tolva (ahol a szakasz kilép belőlük).
+export function clearOfText(point, toward, boxes, centre) {
+  if (!boxes) return point;
+  let start = point;
+  for (const box of boxes) {
+    const dx = toward.x - start.x, dy = toward.y - start.y;
+    const px = start.x - centre.x, py = start.y - centre.y;
+    let enter = 0, exit = 1, hit = true;
+    for (const [p, q] of [[-dx, px - box.x0], [dx, box.x1 - px], [-dy, py - box.y0], [dy, box.y1 - py]]) {
+      if (p === 0) { if (q < 0) { hit = false; break; } continue; }
+      const r = q / p;
+      if (p < 0) { if (r > exit) { hit = false; break; } if (r > enter) enter = r; }
+      else { if (r < enter) { hit = false; break; } if (r < exit) exit = r; }
+    }
+    if (hit && exit < 1 && exit > 0) start = {x: start.x + dx * exit, y: start.y + dy * exit};
+  }
+  return start;
+}
+
+// `texts`: a két vég dobozon kívüli szövege ({source, target}: outsideTextBoxes és a doboz közepe); csak mindkét végén
+// bekötött vonalnál adja a hívó.
+export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null) {
   let sourceNode = findNode(edge.source);
   let targetNode = findNode(edge.target.node);
   if (paired && !nested && sourceNode && targetNode && !isDataLink(edge, findNode)) {
@@ -425,6 +471,10 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0) {
   if (sourceNode && targetNode && isDataLink(edge, findNode)) {
     from = sideMidpoint(sourceNode, target);
     to = sideMidpoint(targetNode, source);
+  }
+  if (texts && sourceNode && targetNode) {
+    if (texts.source) from = clearOfText(from, multiBend ? to : routed[0] ?? to, texts.source.boxes, texts.source.centre);
+    if (texts.target) to = clearOfText(to, multiBend ? from : routed.at(-1) ?? from, texts.target.boxes, texts.target.centre);
   }
   const points = multiBend ? route(type, from, to).points : routed;
   if (command === "Q" && rise) points[0] = arcControl(from, to, rise);

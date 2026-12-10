@@ -25,9 +25,9 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {displayShape, useWorksheetGeometry, visibleComment, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=50";
+import {displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=51";
 
-import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=24";
+import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=25";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
 import {boxLimits, fitBoxSize, frameAttributes, liveFrames, liveSlots, pageCost, validAct, validSelector} from "./web-live.js?v=2";
 import {captureFrame, forgetStoredPreviews, rasterize, selfContained} from "./web-snapshot.js";
@@ -1839,6 +1839,13 @@ createApp({
       // elem) a horgony téglalapján belül, és csak ha annak helye ismert.
       const anchored = !!(((edge.sourceAnchor || edge.sourceAt) && source) || ((edge.target.anchor || edge.target.at) && target));
       const nested = nestingDirection(source, target);
+      // Dobozon kívüli szöveg (név, megjegyzés): a vonal a külső szélénél áll meg – csak mindkét végén bekötött, nem
+      // egymásba ágyazott dobozok között; szöveg nélküli doboznál nincs számolás (geometry.js outsideTextBoxes).
+      let texts = null;
+      if (source && target && !nested) {
+        const from = outsideTextBoxes(source), to = outsideTextBoxes(target);
+        if (from || to) texts = {source: from && {boxes: from, centre: source.position}, target: to && {boxes: to, centre: target.position}};
+      }
       const place = (node, anchor, at) => {
         if (!node) return node;
         if (anchor) {
@@ -1853,10 +1860,11 @@ createApp({
       const paired = anchored ? 0 : pairedWidth(edge);
       const inputs = [graphics.value, edge.type, nested, paired, paired && edgePaint(edge).lineWidth,
         start.x, start.y, source?.width, source?.height, source?.shape, source?.type,
-        end.x, end.y, target?.width, target?.height, target?.shape, target?.type];
+        end.x, end.y, target?.width, target?.height, target?.shape, target?.type,
+        texts?.source?.boxes, texts?.source?.centre.x, texts?.source?.centre.y, texts?.target?.boxes, texts?.target?.centre.x, texts?.target?.centre.y];
       const cached = edgeGeometries.get(edge);
       if (cached && inputs.every((value, i) => value === cached.inputs[i])) return cached.geometry;
-      const geometry = edgeGeometry(edge, id => id === edge.source ? source : target, nested, paired);
+      const geometry = edgeGeometry(edge, id => id === edge.source ? source : target, nested, paired, texts);
       edgeGeometries.set(edge, {inputs, geometry});
       return geometry;
     }
@@ -8022,13 +8030,45 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=14"),
+        import("./structure-boxes.js?v=17"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
         structureModule.value = markRaw(module);
       }).catch(() => { structureLoading = null; problem.value = "A struktúra-konténer modulja nem tölthető be."; });
       return structureLoading;
+    }
+    // Érvényesítés élő adaton (schema-validate.js): az adat-konténer forrásának gyökerében álló `"$schema": "fájlnév"` a
+    // lap egy sémafájljára mutat – ami a sémának nem felel meg, azt a doboz jelzi (szaggatott piros keret, az ok a
+    // buboréksúgóban). Csak nézet: a lapba nem kerül be. A szinkron ütemezésével számolódik (húzás, gépelés közben nem).
+    const structureProblems = shallowRef(new Map());
+    const structureProblemCounts = new Map();
+    function schemaFileFor(container) {
+      if (!container?.structure || container.structure.kind) return null;
+      const source = structureSource(container);
+      if (!source || !/\.json$/i.test(source.file?.filename ?? source.file?.asset ?? "")) return null;
+      const name = /^\s*\{[^{}\[\]]*?"\$schema"\s*:\s*"([^"\\]+)"/.exec(String(chartText(source) ?? "").slice(0, 4000))?.[1];
+      const wanted = name?.split(/[\/#?]/).filter(Boolean).pop();
+      if (!wanted) return null;
+      return (board.value?.nodes ?? []).find(node => node !== source && isStructureFileNode(node) && (node.file.filename ?? node.file.asset) === wanted) ?? null;
+    }
+    function checkStructureData() {
+      const sheet = board.value, module = structureModule.value;
+      if (!sheet || !module?.dataProblems) return;
+      const next = new Map();
+      structureProblemCounts.clear();
+      for (const container of sheet.nodes) {
+        const schema = schemaFileFor(container);
+        if (!schema) continue;
+        const text = chartText(structureSource(container)), rules = chartText(schema);
+        if (text == null || rules == null) continue;
+        const found = module.dataProblems(text, rules, sheet.nodes, container.id);
+        if (!found) continue;
+        structureProblemCounts.set(container.id, found.count);
+        for (const [id, messages] of found.boxes) next.set(id, "Nem felel meg a sémának (" + (schema.file.filename ?? "") + "): " + messages.slice(0, 6).join("; ") + (messages.length > 6 ? " …" : ""));
+      }
+      const before = structureProblems.value;
+      if (next.size !== before.size || [...next].some(([id, text]) => before.get(id) !== text)) structureProblems.value = next;
     }
     // Konténerenként az utolsó szinkron eredménye: {error} vagy {count, truncated}.
     const structureStatus = shallowRef(new Map());
@@ -8136,6 +8176,12 @@ createApp({
       shift(right, dx, 0);
       shift(below, 0, dy);
     }
+    // A konténer dobozainak látható tartalma (szöveg, név, jel) egy szövegben: a séma-nézetben ebből látszik, hogy egy
+    // doboz úgy változott, hogy a forrás nem (pl. csak a szabálysora lett átírva, vagy kiürült) – ilyenkor a dobozok a
+    // forrásból helyreállnak (writeStructure). `structureLooks`: az utolsó generálás utáni állapot, konténerenként.
+    const structureLooks = new Map();
+    const structureLook = (sheet, id) => structureDescendants(sheet, id)
+      .map(node => node.id + "\u0001" + (node.text ?? "") + "\u0001" + (node.name ?? "") + "\u0001" + (node.nameNote ?? "")).join("\u0002");
     // A forrás felől: a dobozok újraépítése (`force`: akkor is, ha a forrás nem változott – Újragenerálás gomb).
     function regenerateStructure(id, force = false) {
       const sheet = board.value, module = structureModule.value;
@@ -8170,6 +8216,7 @@ createApp({
         }
       }
       container.structure = {...container.structure, digest, boxes};
+      structureLooks.set(id, structureLook(sheet, id));
       modified();
       return true;
     }
@@ -8194,6 +8241,13 @@ createApp({
       const status = structureStatus.value.get(id);
       if (status?.error) setStructureStatus(id, {count: status.count, truncated: status.truncated});
       const boxes = module.textDigest(text, format);
+      // Célzott visszaírásnál (séma) a forrást nem érintő dobozváltozás (átírt / kiürített szabálysor) nem maradhat a
+      // dobozban: a dobozok a forrásból helyreállnak, írás nélkül. Az első futáskor csak az alapállapot rögzül.
+      if (text === current && module.formats[format]?.source) {
+        const look = structureLook(sheet, id), known = structureLooks.get(id);
+        if (known == null) structureLooks.set(id, look);
+        else if (known !== look && container.structure.digest === module.textDigest(current, format)) { regenerateStructure(id, true); return; }
+      }
       if (container.structure.boxes === boxes) return;
       // Ha közben a forrás is változott (más mentette), a forrás nyer: újragenerálás.
       if (container.structure.digest !== module.textDigest(current, format)) { regenerateStructure(id); return; }
@@ -8228,6 +8282,7 @@ createApp({
           if (textEdit.value && structureDescendants(board.value, node.id).some(item => item.id === textEdit.value)) continue;
           if (!regenerateStructure(node.id)) await writeStructure(node.id);
         }
+        checkStructureData();
       });
     }
     // A forrás szövege (a kódszerkesztő elhagyása, a betöltés), a bekötés, a szerkesztés és a húzás vége indítja. Csak a
@@ -8247,7 +8302,10 @@ createApp({
       if (!containers.length || !online.value) return "";
       return [textEdit.value, nameEdit.value, !!gesture.value, ...containers.map(node => {
         const source = structureSource(node);
-        return node.id + "\t" + (source ? fileTextKey(source, latestRev(source.file)) + "\t" + (chartText(source) != null) : "");
+        // A séma, amely szerint az adat ellenőrizve van (checkStructureData): a változása is szinkront indít.
+        const rules = source ? schemaFileFor(node) : null;
+        return node.id + "\t" + (source ? fileTextKey(source, latestRev(source.file)) + "\t" + (chartText(source) != null) : "")
+          + (rules ? "\t" + fileTextKey(rules, latestRev(rules.file)) + "\t" + (chartText(rules) != null) : "");
       })].join("\n");
     }, (key, old) => {
       if (!key) return;
@@ -9011,11 +9069,33 @@ createApp({
     // renderelő hiányában a munkamenet végéig nem próbálkozik újra.
     const serverRasterOn = mount.dataset.serverRaster === "true";
     let serverRasterOff = false;
+    // A „Rendering…” felirat kiegészítése, amíg a kép a szerveren sorban vár (a képkérés a kész képig vár, közben a
+    // projekt sorát külön, ritkán kérdezzük le): "" – nincs mit mutatni.
+    const rasterWait = shallowRef("");
+    let rasterPending = 0, rasterWaitTimer = null;
+    async function pollRasterWait() {
+      rasterWaitTimer = null;
+      if (!rasterPending) { rasterWait.value = ""; return; }
+      try {
+        const response = await fetch("/api/web-render-queue/" + path, {cache: "no-store"});
+        const state = response.ok ? await response.json() : null;
+        rasterWait.value = !rasterPending || !state ? "" : state.waiting ? "sorban vár" : state.queued > 0 ? "még " + state.queued + " kép vár" : "";
+      } catch { rasterWait.value = ""; }
+      if (rasterPending) rasterWaitTimer = setTimeout(pollRasterWait, 2000);
+    }
+    function rasterStarted() { if (++rasterPending === 1 && !rasterWaitTimer) rasterWaitTimer = setTimeout(pollRasterWait, 1500); }
+    function rasterFinished() {
+      if (--rasterPending > 0) return;
+      rasterPending = 0;
+      clearTimeout(rasterWaitTimer); rasterWaitTimer = null;
+      rasterWait.value = "";
+    }
     async function serverRender(node, kind, anchors) {
       if (!serverRasterOn || serverRasterOff || !online.value) return null;
       const scale = webScaleOf(node), entry = webFrames.frames.get(node.id), base = linkDestination(node.link)?.href;
       const page = base && entry?.path?.startsWith(base) ? entry.path.slice(base.length) : (node.webPage ?? "");
       const scroll = liveScroll.get(node.id)?.scroll ?? (node.webScroll ? [node.webScroll.x, node.webScroll.y] : [0, 0]);
+      rasterStarted();
       try {
         const response = await fetch("/api/web-render/" + path, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
           body: JSON.stringify({id: node.id, kind, page, scroll: kind === "shot" ? scroll.map(Math.round) : [0, 0],
@@ -9025,6 +9105,7 @@ createApp({
         if (["off", "project", "missing"].includes(failure?.code)) serverRasterOff = true;
         return {failed: failure?.reason ?? "a szerver hibát adott (" + response.status + ")"};
       } catch { return {failed: "a szerver nem válaszolt"}; }
+      finally { rasterFinished(); }
     }
     function rasterFallback(reason) {
       warnNotice("A szerver nem tudta elkészíteni a képet: " + reason + ". A böngésző készíti.", 8000);
@@ -9564,6 +9645,7 @@ createApp({
           })))) : null;
       // A doboz neve a doboz fölött (geometry.js nameLayout); szerkesztéskor helyette a szerkeszthető felirat.
       const boxName = isBox(node) ? (nameEdit.value === node.id ? (layered ? null : renderBoxNameEdit(node, drawn)) : renderBoxName(node, drawn)) : null;
+      const problemText = structureProblems.value.size ? structureProblems.value.get(node.id) : undefined;
       const overlapMark = node.structure ? renderOverlapMark(node, drawn) : null;
       const webClip = "web-clip-" + node.id;
       // .web előnézet a doboz méretében (8-as lépés, WebScreenshot.boxSize); húzás közben a korábbi kép marad,
@@ -9608,7 +9690,7 @@ createApp({
       return h("g", {key: node.id, "data-node": node.id, "data-type": node.type, "data-width": drawn.width, "data-height": drawn.height, tabindex: 0,
         role: rootType(node.type) === "audio" ? "group" : "button",
         "aria-label": nodeName(node), "data-link": destination ? "" : undefined,
-        class: [nodeClasses(node, ui.container), {"editing-object": ui.editing, occupied: ui.occupied, claimed: owner, "own-selected": ownSelected}],
+        class: [nodeClasses(node, ui.container), {"editing-object": ui.editing, occupied: ui.occupied, claimed: owner, "own-selected": ownSelected, "schema-invalid": !!problemText}],
         transform: "translate(" + position.x + " " + position.y + ")",
         ...nodeEvents(node, destination, layout),
       }, [
@@ -9642,6 +9724,8 @@ createApp({
           // A szöveg közvetlenül a doboz csoportjában van (nincs dobozonkénti vágás): az elrendezés eleve a dobozon belül tartja.
           labels,
           boxName,
+          // Buboréksúgó (`hint`: pl. a JSON Schema leírása): a böngésző saját súgója, a vásznon nem foglal helyet.
+          node.hint || problemText ? h("title", {key: "hint"}, [problemText, node.hint].filter(Boolean).join("\n\n")) : null,
           overlapMark,
           // Csomópont: a mező a felirat helyén (a kör jobb oldalán), a felirat hosszához elég széles – a csomópont maga
           // csak 12 egység, abban a begépelt szöveg nem látszott (csak az Enter után, a mentett feliratban).
@@ -10723,7 +10807,7 @@ createApp({
           // fogható másolata az oldal fölött is látszik – ezek a vonalak sosem tűnhetnek el (2026-12-03).
           active ? liveWires(node, position) : null,
           state === "ready" && (active || selectedLive(node.id)) ? liveEdges(node) : null,
-          rendering ? h("div", {key: "rendering", class: "web-rendering", role: "status"}, [h("span", null, "Rendering…")]) : null,
+          rendering ? h("div", {key: "rendering", class: "web-rendering", role: "status"}, [h("span", null, "Rendering…" + (rasterWait.value && !peerRendering.has(node.id) ? " (" + rasterWait.value + ")" : ""))]) : null,
         ]);
         // A görgetősáv külön rétegben, minden fölött (a dobozon átfutó vonalak és a fölötte álló dobozok sem takarják). A
         // szerkezet mindig ugyanaz (csomagoló + sávréteg vagy üres hely): különben a Vue újra létrehozná az iframe-et, és az
@@ -12227,7 +12311,9 @@ createApp({
         const status = structureStatus.value.get(single.id), source = structureSource(single);
         const schema = single.structure.kind === "schema";
         const readOnly = source && /\.swift$/i.test(source.file?.filename ?? "");
+        const invalid = structureProblemCounts.get(single.id);
         const note = !source ? "Köss be egy .json vagy .swift fájlt." : status?.error
+          ?? (invalid ? invalid + " helyen nem felel meg a sémának (a jelölt dobozok fölé állva látszik az ok)." : null)
           ?? (readOnly ? "A .swift forrás csak olvasható: a dobozok szerkesztése nem íródik vissza (a forrás következő változásakor felülíródik)." : null)
           ?? (status?.truncated ? "A forrás túl nagy, csak az első " + status.count + " elem látszik; a dobozok változása nem íródik vissza." : "");
         panels.push(group("Doboz-konténer", [

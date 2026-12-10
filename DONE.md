@@ -656,3 +656,27 @@
 - 2026-12-09 · MCP: weboldal elemére kötött vonal után a válasz jelzi, hogy `render_web` kell; a gyakori közös hibaüzenetek angolul mennek az AI-nak.
 - 2026-12-09 · MCP: a Log feladatcsatorna lett (`tasks` eszköz): az AI a token tulajdonosának nyitott feladatait kapja, jelent és elvégzettre állítja; a Chat soha nem parancs.
 - 2026-12-09 · Tanulmány más programok MCP-használatáról (`server/docs/mcp-mas-programok-plan.md`); MCP-vel készült bemutató lapok a Test projekt `mcp-proba` mappájában.
+- 2026-12-10 · MCP: a `create_sheet` dobozok nélkül üres lapot hoz létre.
+- 2026-12-10 · Log: új „Folyamatban” állapot a feladatoknál; az AI a felvett feladatot erre állítja (`tasks` `start`), ember is állíthatja.
+- 2026-12-10 · MCP: a lap tartalma szövegként, egy darabban (`read_sheet` `format: "text"`).
+- 2026-12-10 · MCP: az `arrange_sheet` a zárolt dobozokat a helyükön hagyja, a vonal szabad vége a dobozával mozdul.
+- 2026-12-10 · MCP: tömörebb fa-elrendezés (a részfák a körvonaluk szerint tolódnak össze); a címkés vonal a fa vonalán is megmarad.
+- 2026-12-10 · MCP: Mermaid-folyamatábra bemenet (`mermaid` mező a `create_sheet` és az `add_to_sheet` eszközben), saját Swift-értelmezővel.
+- 2026-12-10 · A két lassan típusellenőrzött kifejezés (`chartRows`, `borderPoint`) kiírt típusokkal átírva.
+- 2026-12-10 · Terv a `ThinkCore` bontásáról (`server/docs/thinkcore-bontas-plan.md`).
+- 2026-12-10 · A táblázat CSV-letöltése a szerkesztő gyors eszközei között már megvolt (letöltés gomb), a TODO-tétel lezárva.
+- 2026-12-10 · A mindkét végén bekötött vonal a doboz fölötti név (példány-sorszám) és a doboz alatti megjegyzés külső szélénél áll meg, a nyílhegy nem rajzolódik a szövegre (szerkesztő és szerveres kép).
+- 2026-12-10 · MCP: Mermaid gondolattérkép (`mindmap`) és állapotdiagram (`stateDiagram-v2`) bemenet.
+- 2026-12-10 · MCP: új rétegzett (`layered`) elrendezés körkörös folyamatokhoz; a Mermaid a körkörös, lefelé tartó ábrához ezt választja.
+- 2026-12-10 · MCP: az `arrange_sheet` a rendezett dobozokat a zárolt dobozok mellé teszi, nem rájuk.
+- 2026-12-10 · MCP: a konténerbe futó, címkével is megadott fa-vonal nem rajzolódik meg kétszer.
+- 2026-12-10 · MCP: a közös kód fájl-, mappa-, ZIP-, táblázat- és laphibái angolul mennek az AI-nak (`McpServer.english`).
+- 2026-12-10 · JSON Schema: a visszaírás formátumtartó (csak az érintett sorok változnak, a fájl írásmódja marad).
+- 2026-12-10 · JSON Schema: a csak szabálysorában átírt vagy kiürített doboz a forrásból helyreáll, írás nélkül.
+- 2026-12-10 · JSON Schema: objektumszabályok a konténer szövegében (`closed`, `1..5 props`, `names: /minta/`, mintás kulcsok); leírás buboréksúgóban (új `hint` dobozmező).
+- 2026-12-10 · MCP: `add_structure` eszköz (a `.json` fájl adat- vagy séma-nézete dobozokként), a `read_sheet` jelöli a konténert és a generált dobozokat, `add_file` `replace` a fájl tartalmát cseréli, új `structures` útmutató-téma.
+- 2026-12-10 · MCP: az `arrange_sheet` a struktúra-konténert egy darabként mozgatja.
+- 2026-12-10 · JSON Schema: érvényesítés élő adaton – az adatfájl `"$schema"` kulcsa a lap sémafájljára mutat, a hibás doboz szaggatott piros keretet és okot (buboréksúgó) kap.
+- 2026-12-10 · „Rendering…” felirat: jelzi, ha a kép a szerveren sorban vár.
+- 2026-12-10 · Az `utmutato.html` ellenőrzése (`generate-guide.py --check`) újra hibátlan, a BUGS-tétel lezárva.
+- 2026-12-10 · Példány dobozok kétfelhasználós Chrome-próbája a mai változások után hibátlan (36 ellenőrzés).
