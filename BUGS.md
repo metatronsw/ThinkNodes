@@ -6,8 +6,6 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### MCP: az élő próba nyitott észrevételei (2026-12-09, helyi szerver, Test / `mcp-proba`)
-* `add_chart`: csak egész oszlop adható meg, sortartomány nem (a grafikon modelljében sincs), így a táblázat összesítő sora is megjelenik. Az eszköz leírása most figyelmeztet rá; kell-e sortartomány a grafikonba (szerkesztőt és rajzolót is érint)?
-* `create_sheet` üres lapot nem tud létrehozni (`nodes` kötelező): kell-e?
 - Az AI-nak menő hibák: a Log és a példányok gyakori magyar szövegei le vannak fordítva, de a közös kódból jövő ritkább hibák továbbra is magyarul mehetnek (`McpServer.english`).
 - Példány-doboz sorszáma (`(2)`) a doboz fölött van, a felülről érkező vonal nyílhegye rárajzolódik (`mcp-proba/rendeles_folyamata`, „Értesítés” második példánya).
 

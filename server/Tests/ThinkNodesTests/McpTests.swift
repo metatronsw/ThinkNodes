@@ -158,8 +158,15 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
     defer { try? FileManager.default.removeItem(at: file) }
     let access = McpAccess(file: file)
     #expect(!access.enabled)
-    let made = try #require(try access.create(user: "Anna", project: "teszt", label: "  Claude   Code ", readOnly: true))
-    #expect(made.secret.hasPrefix("tn_") && made.token.label == "Claude Code" && made.token.readOnly == true && made.token.project == "teszt")
+    let made = try #require(try access.create(user: "Anna", project: "teszt", label: "  Claude   Code "))
+    #expect(made.secret.hasPrefix("tn_") && made.token.label == "Claude Code" && made.token.readOnly == nil && made.token.project == "teszt")
+    // A korábban készült csak olvasó token (a fájlban `readOnly: true`) a következő betöltéskor megszűnik.
+    let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-regi-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: legacy) }
+    try Data(#"{"tokens":[{"id":"r1","user":"Anna","project":"teszt","label":"régi","hash":"x","created":1,"readOnly":true},{"id":"w1","user":"Anna","project":"teszt","label":"író","hash":"y","created":2}]}"#.utf8).write(to: legacy)
+    let survivors = McpAccess(file: legacy).tokens(of: "Anna").map(\.id)
+    let rewritten = String(decoding: try Data(contentsOf: legacy), as: UTF8.self)
+    #expect(survivors == ["w1"] && !rewritten.contains("r1"))
     #expect(!String(decoding: try Data(contentsOf: file), as: UTF8.self).contains(made.secret))
     // A titok címbe írható (nincs benne kódolandó karakter).
     #expect(made.secret.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) == made.secret && !made.secret.contains("&") && !made.secret.contains("="))
@@ -173,8 +180,8 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
     #expect(again.authenticate(made.secret) != nil)
     try again.revoke(id: made.token.id, user: "Anna")
     #expect(again.authenticate(made.secret) == nil && again.tokens(of: "Anna").isEmpty)
-    for _ in 0..<McpAccess.perUser { #expect(try again.create(user: "Anna", project: "teszt", label: "t", readOnly: false) != nil) }
-    #expect(try again.create(user: "Anna", project: "teszt", label: "t", readOnly: false) == nil)
+    for _ in 0..<McpAccess.perUser { #expect(try again.create(user: "Anna", project: "teszt", label: "t") != nil) }
+    #expect(try again.create(user: "Anna", project: "teszt", label: "t") == nil)
 }
 
 /// JSON-RPC kérés a projekt végpontjára; `inURL`: a token a címben (`?mcp=<token>`) megy, nem a fejlécben.
@@ -215,10 +222,10 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(key).appendingPathComponent(path).path) }
 
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
-    let write = try #require(try access.create(user: "Anna", project: key, label: "író", readOnly: false)).secret
-    let read = try #require(try access.create(user: "Anna", project: key, label: "olvasó", readOnly: true)).secret
-    let other = try #require(try access.create(user: "Bela", project: key, label: "más", readOnly: false)).secret
-    let gone = try #require(try access.create(user: "Nincs", project: key, label: "törölt fiók", readOnly: false)).secret
+    let write = try #require(try access.create(user: "Anna", project: key, label: "író")).secret
+    let read = try #require(try access.create(user: "Anna", project: key, label: "olvasó")).secret
+    let other = try #require(try access.create(user: "Bela", project: key, label: "más")).secret
+    let gone = try #require(try access.create(user: "Nincs", project: key, label: "törölt fiók")).secret
 
     // Kikapcsolva a végpont nem él.
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
@@ -272,11 +279,9 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
                              "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "manage_file(folder,name,action)", "move_folder(path,folder)", "guide(topic)",
                              "rename_sheet(path,name)", "delete_sheet(path)",
                              "rename_folder(path,name)", "delete_folder(path)", "read_messages(kind)", "post_message(kind,text)", "tasks()"])
-        // Csak olvasó token: az író eszközök nem látszanak és nem hívhatók.
-        let limited = try #require((try await rpc(browser, project: key, token: read, "tools/list").json["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        #expect(limited.compactMap { $0["name"] as? String } == ["browse", "read_sheet", "view_sheet", "read_web", "read_table", "guide", "read_messages"])
-        let refused = try await rpc(browser, project: key, token: read, "tools/call", ["name": "create_folder", "arguments": ["parent": "", "name": "x"]])
-        #expect((refused.json["error"] as? [String: Any])?["code"] as? Int == -32602)
+        // Minden token ugyanazt a teljes eszközkészletet látja (csak olvasó token már nincs).
+        let unknown = try await rpc(browser, project: key, token: read, "tools/call", ["name": "nincs_ilyen", "arguments": [String: Any]()])
+        #expect((unknown.json["error"] as? [String: Any])?["code"] as? Int == -32602)
 
         // Mappa és lap; az útvonalak a projekten belüliek.
         let folder = try #require(try await tool(browser, project: key, token: write, "create_folder", ["parent": "", "name": "Növények"])["path"] as? String)
@@ -496,7 +501,12 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
 
         struct Switch: Content { var enabled: String?; var csrf: String }
         let on = try await browser.sendRequest(.POST, "/admin/mcp", headers: ["Cookie": session]) { try $0.content.encode(Switch(enabled: "on", csrf: csrf), as: .urlEncodedForm) }
-        #expect(on.status == .seeOther)
+        #expect(on.status == .seeOther && on.headers.first(name: .location) == "/admin?mcp=on#mcp-endpoint")
+        // A kapcsoló az Admin oldalon van; a tokenoldalon nincs kapcsoló és nincs „Csak olvasás” négyzet.
+        let adminPage = try await browser.sendRequest(.GET, "/admin?mcp=on", headers: ["Cookie": session]).body.string
+        #expect(adminPage.contains("id=\"mcp-endpoint\"") && adminPage.contains("name=\"enabled\" checked") && adminPage.contains("Az MCP-végpont bekapcsolva."))
+        let tokenPage = try await browser.sendRequest(.GET, "/account/mcp", headers: ["Cookie": session]).body.string
+        #expect(!tokenPage.contains("name=\"enabled\"") && !tokenPage.contains("name=\"readOnly\"") && tokenPage.contains("/admin#mcp-endpoint"))
 
         struct New: Content { var project: String; var label: String; var csrf: String }
         let made = try await browser.sendRequest(.POST, "/account/mcp/create", headers: ["Cookie": session]) { try $0.content.encode(New(project: key, label: "Teszt", csrf: csrf), as: .urlEncodedForm) }
@@ -573,10 +583,10 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(key).appendingPathComponent(path).path) }
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
     // Adminisztrátor tokenje: a szkript így is jóváhagyásra vár.
-    var token = try #require(try access.create(user: "admin", project: key, label: "író", readOnly: false)).secret
+    var token = try #require(try access.create(user: "admin", project: key, label: "író")).secret
     // Tartalék tokenek (a szerver indulása előtt kell létrejönniük): a teszt sok hívása egy tokennel elérné a
     // tokenenkénti kéréskorlátot (60 hívás egy lökésben).
-    var spares = try (0..<2).map { try #require(try access.create(user: "admin", project: key, label: "tartalék \($0)", readOnly: false)).secret }
+    var spares = try (0..<2).map { try #require(try access.create(user: "admin", project: key, label: "tartalék \($0)")).secret }
     try access.setEnabled(true)
     let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
 
@@ -776,8 +786,8 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-rename-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: file) }
     let access = McpAccess(file: file)
-    let moved = try #require(try access.create(user: "Anna", project: "regi", label: "a", readOnly: false)).secret
-    let kept = try #require(try access.create(user: "Anna", project: "masik", label: "b", readOnly: true)).secret
+    let moved = try #require(try access.create(user: "Anna", project: "regi", label: "a")).secret
+    let kept = try #require(try access.create(user: "Anna", project: "masik", label: "b")).secret
     access.renameProject(from: "regi", to: "uj")
     #expect(access.authenticate(moved)?.project == "uj" && access.authenticate(kept)?.project == "masik")
     // Az átnevezés tárolódik: újraolvasva is az új névre szól.
@@ -806,7 +816,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     let key = try store.createNamed(.project, in: [], name: "Próba", user: admin).parts[0]
     func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath([key] + path.split(separator: "/").map(String.init)), user: admin) }
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
-    let token = try #require(try access.create(user: "admin", project: key, label: "író", readOnly: false)).secret
+    let token = try #require(try access.create(user: "admin", project: key, label: "író")).secret
     try access.setEnabled(true)
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
@@ -938,7 +948,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     let admin = try #require(try store.user(named: "admin")), bela = try #require(try store.user(named: "Bela"))
     let key = try store.createNamed(.project, in: [], name: "Próba", user: admin).parts[0]
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
-    let token = try #require(try access.create(user: "admin", project: key, label: "író", readOnly: false)).secret
+    let token = try #require(try access.create(user: "admin", project: key, label: "író")).secret
     try access.setEnabled(true)
     // Emberi bejegyzések a szerver indulása előtt (a Log tárolója lemezről olvas).
     let human = TrackLive(store: store)
@@ -1041,9 +1051,9 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     let file = root.appendingPathComponent(".mcp.json")
     let seeded = McpAccess(file: file)
-    let first = try #require(try seeded.create(user: "Anna", project: "Egy", label: "Anna gépe", readOnly: false))
-    let second = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Béla gépe", readOnly: true))
-    let kept = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Megmarad", readOnly: false))
+    let first = try #require(try seeded.create(user: "Anna", project: "Egy", label: "Anna gépe"))
+    let second = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Béla gépe"))
+    let kept = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Megmarad"))
     let none = try seeded.revoke(ids: ["nincs-ilyen"])
     #expect(seeded.all["Bela"]?.count == 2 && none == 0)
 
@@ -1056,7 +1066,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         }
         let session = try cookie(signedIn)
         let page = try await get(browser, "/admin", headers: ["Cookie": session]).body.string
-        #expect(page.contains("Anna gépe") && page.contains("Béla gépe") && page.contains("csak olvasó") && page.contains("Kijelölt AI-tokenek törlése"))
+        #expect(page.contains("Anna gépe") && page.contains("Béla gépe") && page.contains("Kijelölt AI-tokenek törlése"))
         #expect(page.contains("value=\"\(first.token.id)\" form=\"mcp-token-delete\""))
         let csrf = try attribute("name=\"csrf\" value=\"", in: page)
         let body = "csrf=\(csrf)&tokens%5B%5D=\(first.token.id)&tokens%5B%5D=\(second.token.id)"

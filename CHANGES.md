@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-10 este – AI-hozzáférés: csak olvasó token megszűnt, a kapcsoló az Admin oldalon
+
+- **Csak olvasó AI-token nincs többé:** a Fiókom → AI-hozzáférés oldalról kikerült a „Csak olvasás” négyzet; minden token a tulajdonosa jogával olvas és ír. **A korábban készült csak olvasó tokenek a frissítés utáni első induláskor törlődnek** – helyettük újat kell készíteni, és a kliensben kicserélni.
+- **Az MCP-végpont kapcsolója az Admin oldalra került** (új „AI-hozzáférés (MCP)” szekció); a tokenoldalon adminnak hivatkozás mutat rá.
+
 ## 2026-12-10 este – szerverfrissítés: újabb csomagverziók jelzése
 
 - **Csomagfrissítések jelzése (`deploy/update.sh`, `deploy/build.sh`):** a napi frissítés a fordítás után megnézi, van-e újabb verzió a Swift-csomagokból (`swift package update --dry-run`: csak lekérdezés, nem fordít és nem változtat), és kiírja őket; az `update.sh` a végén megismétli a listát. Használatuk: `update.sh --update-packages` vagy `daemon.sh`.

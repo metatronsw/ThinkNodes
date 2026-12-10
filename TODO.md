@@ -38,10 +38,10 @@ Közös fájlok / .web / lomtár – hátralévő (2026-11-23):
 # GYORS ESZKÖZÖK
 
 # Fordítási idő: modulok szétszedése (2026-12-10)
+- Terv a `ThinkCore` `Model.swift` (4900 sor) bontásáról / részben külön modulba tételéről (`server/docs`, `-plan.md`); a bontás csak a terv jóváhagyása után (döntés 2026-12-10).
+* A `ThinkNodes` modul további szétszedése (`Server.swift`, `Collaboration.swift`): döntés 2026-12-10: előbb csak az MCP modul válik le, a többiről a mért nyereség után döntünk.
 Release-ben a Swift egy modult egyetlen menetben (WMO) fordít, gyakorlatilag egy magon, és egy sor változása az egész modult és a ráépülőket is újrafordítja; a 32 magos szerveren a magok nagy része eközben áll.
 - Az MCP szerver külön modulba (pl. `ThinkMCP`): `Mcp.swift`, `McpAccess.swift`, `McpGuide.swift`, `McpOutline.swift`, `McpStyle.swift`, `McpTable.swift`, `McpWeb.swift` (kb. 4400 sor) – így az MCP és a szerverréteg külön, egymással párhuzamosan fordul, és az egyik változása nem fordítja újra a másikat. Előtte felmérni, mit használ a `Server.swift`-ből (útvonalak, hozzáférés, közös szerkesztés), és ezeket `package` láthatóságú felületen elérhetővé tenni.
-* A `ThinkNodes` modul további szétszedése: a `Server.swift` (5600 sor) útvonalcsoportok szerint, a közös szerkesztés (`Collaboration.swift`) külön modulba; a határokat előbb megbeszélni.
-* A `ThinkCore` `Model.swift` (4900 sor) bontása vagy egy részének külön modulba tétele (minden `ThinkCore`-változás a `ThinkNodes`-ot is újrafordítja).
 Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3), release-fordítás modulonként: ThinkRender 100 mp, ThinkCore 106 mp, ThinkNodes 172 mp (egymás után futnak, kb. 6,5 perc). A ThinkNodes-ban a típusellenőrzés csak kb. 16 mp, a többi optimalizálás és kódgenerálás: ott a modulok szétszedése segít. (A lassú kifejezések javítva, lásd `DONE.md`.)
 - Következő lassabb kifejezések (egyenként 0,4–0,9 mp típusellenőrzés): `StaticBoxes.swift` `chartRows`, `Rendering.swift` `borderPoint`; javítás: kiírt típus, részkifejezések külön `let`-be.
 
@@ -63,22 +63,19 @@ Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3), release-fordítás 
 + Példány dobozok próbája szemmel (Chrome, Safari). Géppel ellenőrizve (2026-12-09): két Chrome-felhasználó (`node Tests/Perf/chrome-instances.mjs`) és Safari + Chrome (`python3 -u Tests/Perf/safari-instances.py`) a `test/peldany` lapon – Shift + Alt + húzás, Alt + húzás, menügomb, közös szöveg és méret, törlés utáni újraszámozás, visszavonás, más által fogott példány, leválasztás, újratöltés. Szemmel nézendő: a sorszám és a megjegyzés kinézete, a figyelmeztetés szövege.
 - Példány dobozok: még nem próbált esetek böngészőben: szín / alak / animáció módosítása a helyi menüből, csoportos Shift + Alt + húzás (több doboz, konténer), példány konténerben.
 + Példány dobozok: teljesítménymérés a próba után (`chrome-dragdelay.mjs`, `chrome-type.mjs` példányokkal teli lapon); előtte szólni kell.
-- Példány dobozok: az `edit_sheet` válasza sorolja fel a csoport többi módosult tagját (`instances_updated`); most csak a `dry_run` mutatja.
 
 ### MCP: félretett fejlesztések és javítások (2026-12-10)
-- A csak olvasó tokenek megszüntetése: a Fiókom → AI-hozzáférés oldalról kikerül a „Csak olvasás” négyzet, új olvasó token nem készíthető (a meglévőkről dönteni: maradnak olvasónak, íróvá válnak vagy törlődnek).
-- A Fiókom → AI-hozzáférés oldal „Végpont” szekciója (adminisztrátor, „MCP-végpont bekapcsolva” kapcsoló) kerüljön át az Admin oldalra.
-- Csak olvasó tokennél a szerver leírása (`instructions`) mondja meg egyértelműen, hogy a token csak olvasásra szól, és ne említse az író eszközöket (`create_sheet`, `add_to_sheet`, `edit_sheet` …); a `browse` jelezze külön a token jogát is, ne csak a tulajdonosét. Egy kliens AI ebből nem tudta kitalálni, miért nem lát író eszközt (2026-12-10).
+- Üres lap létrehozása MCP-ből: a `create_sheet` dobozok (`nodes`) nélkül is hozza létre a lapot (döntés 2026-12-10: igen).
+- „Folyamatban” állapot a Log feladatainál (döntés 2026-12-10: új állapot, ember is állíthatja): az AI a feladat felvételekor beállítja, a többi AI a `tasks` listájában nem kapja meg; a Log felületét is érinti.
+- Mermaid bemenet a lap létrehozásához (döntés 2026-12-10: kell): az AI Mermaid-folyamatábrát ad, a szerver saját értelmezővel (JS nélkül) dobozokká és vonalakká alakítja (`server/docs/mcp-mas-programok-plan.md`).
+- Lap exportja szövegként az AI-nak (döntés 2026-12-10: kell): a lap tartalma egy darabban, vázlat / Markdown formában.
+* A tanulmány többi javaslata nem készül el (döntés 2026-12-10): törlő eszközök kapcsolója és napi keret tokenenként, MCP Apps. Ha később mégis kell, újra megbeszélendő.
 + Éles próba: a `FlexPont/Adatmodell` lap ismétlődő kódjainak példánnyá tétele (`read_sheet` `duplicates`, majd `edit_sheet` `update` `instance_of`, előbb `dry_run`).
 + Szemmel megnézni: a név és a megjegyzés színe sötét / világos konténerben, konténerből kilógó doboznál (szerkesztő és szerveres kép).
 - Oldalt kilógó doboz neve / megjegyzése: a sor egy színt kap (a doboz közepe dönt), a kilógó fele rosszul olvasható lehet; megoldás csak szövegkörvonallal volna (rajzolási költség).
 + Húzásindulási mérés (`chrome-dragdelay.mjs`) a soronkénti névszín után.
 - Új doboz meglévő konténerbe (`add_to_sheet` `inside`): az elhelyezés egyszerű (a meglévő tartalom alá); élő szerveren nincs kipróbálva.
 - Példány-doboz sorszámára rárajzolódik a felülről érkező vonal nyílhegye (`BUGS.md`).
-* Grafikon sortartománya (`add_chart`; a szerkesztőt és a rajzolót is érinti).
-* Üres lap létrehozása MCP-ből (`create_sheet` `nodes` nélkül).
-* A tanulmány javaslatai (`server/docs/mcp-mas-programok-plan.md`): Mermaid bemenet a lap létrehozásához; törlő eszközök kapcsolója tokenenként; napi keret tokenenként; lap exportja szövegként az AI-nak; MCP Apps (beágyazott nézet).
 
 ### MCP: Log-feladatok (2026-12-09)
 + Valódi klienssel (Claude Code / Codex) kipróbálni: feladat felvétele a Logból, jelentés, elvégzettre állítás, visszakérdezés.
-* „Folyamatban” állapot a Logban (hogy két AI ne vegye fel ugyanazt a feladatot): kell-e?

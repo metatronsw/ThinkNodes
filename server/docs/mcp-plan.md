@@ -43,7 +43,7 @@ A szerver semmit nem fizet: a nyelvi modell a csatlakozó félnél fut, az ő el
 
 ## 3. Használat
 
-1. Adminisztrátor: **Fiókom → AI-hozzáférés (MCP)** (`/account/mcp`) → „MCP-végpont bekapcsolva”.
+1. Adminisztrátor: **Admin oldal → AI-hozzáférés (MCP)** (`/admin#mcp-endpoint`) → „MCP-végpont bekapcsolva”.
 2. Felhasználó: ugyanott **Új token**: projekt, megnevezés, igény szerint „csak olvasás”. A token egyszer látszik,
    a tokenes címmel és a Claude Code paranccsal együtt. (A `/<projekt>/?mcp` cím böngészőben ide visz, a projekttel.)
 3. Bekötés:
@@ -92,7 +92,7 @@ eszköze (jelenlét, lézer, kijelölés, előadás, nagyítás, visszavonás), 
 | `read_messages` | a projekt Logja (bejegyzések, egy bejegyzés a hozzászólásaival) vagy Chatje |
 | `post_message` | Chat-üzenet, új Log-bejegyzés vagy hozzászólás egy bejegyzéshez |
 
-Összesen 29 eszköz. A csak olvasó token a `browse`, `read_sheet`, `view_sheet`, `read_web`, `read_table`, `guide`, `read_messages` eszközt látja.
+Összesen 29 eszköz. Csak olvasó token nincs többé (2026-12-10: újat nem lehet készíteni, a régiek a szerver indulásakor törlődnek); korábban az ilyen token a `browse`, `read_sheet`, `view_sheet`, `read_web`, `read_table`, `guide`, `read_messages` eszközt látja.
 Az AI által írt Chat-üzenet és Log-bejegyzés a szerző neve mellett „AI” jelzést kap (tárolt jelző; a webes felületről nem állítható). A lapot módosító eszközök a közös
 szerkesztésen át mentenek: a nyitott szerkesztők azonnal látják, és amit valaki éppen kijelölve tart, azt az AI nem
 írhatja felül. Törölt konténerrel a tartalma, törölt dobozzal a vonalai is törlődnek.

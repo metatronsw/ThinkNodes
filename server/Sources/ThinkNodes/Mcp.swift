@@ -548,11 +548,10 @@ struct McpServer: @unchecked Sendable {
         let message: String
     }
 
-    /// A hívás környezete: a token felhasználója, a projekt, a csak olvasás és a szerver címe (a visszaadott webcímekhez).
+    /// A hívás környezete: a token felhasználója, a projekt és a szerver címe (a visszaadott webcímekhez).
     struct Caller: Sendable {
         let user: User
         let project: String
-        let readOnly: Bool
         let origin: String
         /// A token azonosítója: ehhez tartozik, amit az AI a lapokból látott.
         var token = ""
@@ -603,9 +602,9 @@ struct McpServer: @unchecked Sendable {
         case "ping":
             return [:]
         case "tools/list":
-            return ["tools": Self.tools.filter { !caller.readOnly || !$0.writes }.map { Self.definition($0.name, writes: $0.writes, $0.definition) }]
+            return ["tools": Self.tools.map { Self.definition($0.name, writes: $0.writes, $0.definition) }]
         case "tools/call":
-            guard let name = params["name"] as? String, let tool = Self.tools.first(where: { $0.name == name }), !caller.readOnly || !tool.writes else {
+            guard let name = params["name"] as? String, let tool = Self.tools.first(where: { $0.name == name }) else {
                 throw RpcError(code: -32602, message: "Unknown tool: \(params["name"] as? String ?? "")")
             }
             let arguments = params["arguments"] as? [String: Any] ?? [:]
@@ -1845,7 +1844,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
             let user = try store.user(named: token.user)
                 ?? (store.testMode && isTesterName(token.user) ? User(name: token.user, role: .admin, passwordHash: "") : nil)
             guard let user else { return nil }
-            return .some(server.respond(to: body, caller: .init(user: user, project: project, readOnly: token.readOnly == true, origin: origin, token: token.id)))
+            return .some(server.respond(to: body, caller: .init(user: user, project: project, origin: origin, token: token.id)))
         }
         guard let reply else { return plain(.unauthorized, "The account of this token no longer exists.", headers: challenge) }
         guard let reply else { return Response(status: .accepted, headers: ["Cache-Control": "no-store"]) }
@@ -1946,7 +1945,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
         guard let user = identity.user, let csrf = identity.csrf else {
             return Response(status: .seeOther, headers: ["Location": "/login?next=/account/mcp", "Cache-Control": "no-store"])
         }
-        let notices = ["revoked": "A token visszavonva.", "on": "Az MCP-végpont bekapcsolva.", "off": "Az MCP-végpont kikapcsolva.",
+        let notices = ["revoked": "A token visszavonva.",
                        "limit": "Legfeljebb \(McpAccess.perUser) tokened lehet; előbb vonj vissza egyet.",
                        "project": "Ehhez a projekthez nem készíthetsz tokent (nincs szerkesztési jogod)."]
         let list = try await req.application.threadPool.runIfActive { try projects(user) }
@@ -1955,14 +1954,14 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
     }
 
     pages.post("account", "mcp", "create") { req async throws -> Response in
-        struct Form: Content { var project: String; var label: String?; var readOnly: String?; var csrf: String }
+        struct Form: Content { var project: String; var label: String?; var csrf: String }
         let (user, csrf) = try member(req)
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
         guard user.role != .guest else { throw Abort(.forbidden) }
         let list = try await req.application.threadPool.runIfActive { try projects(user) }
         guard list.contains(where: { $0.key == form.project }) else { return back("?ok=project") }
-        guard let made = try access.create(user: user.name, project: form.project, label: form.label ?? "", readOnly: form.readOnly == "on") else { return back("?ok=limit") }
+        guard let made = try access.create(user: user.name, project: form.project, label: form.label ?? "") else { return back("?ok=limit") }
         // A titok csak ebben a válaszban látszik (nincs átirányítás: a címbe és a naplóba nem kerülhet).
         return mcpPage(user: user, csrf: csrf, access: access, origin: WebAsset.origin(of: req) ?? "", projects: list, selected: form.project,
                        notice: nil, created: (made.token, made.secret))
@@ -1984,7 +1983,7 @@ func configureMcp(_ application: Application, pages: any RoutesBuilder, store: W
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
         try access.setEnabled(form.enabled == "on")
-        return back(form.enabled == "on" ? "?ok=on" : "?ok=off")
+        return Response(status: .seeOther, headers: ["Location": "/admin?mcp=" + (form.enabled == "on" ? "on" : "off") + "#mcp-endpoint", "Cache-Control": "no-store"])
     }
 }
 
@@ -2000,7 +1999,7 @@ private func mcpPage(user: User, csrf: String, access: McpAccess, origin: String
         """
         <form method="post" action="/account/mcp/revoke" class="deleted-row">
           \(csrfInput(csrf))<input type="hidden" name="id" value="\(escaped(token.id))">
-          <span><strong>\(escaped(token.label))</strong> – \(escaped(titles[token.project] ?? token.project))\(token.readOnly == true ? " <small class=\"muted\">csak olvasás</small>" : "")<br>\
+          <span><strong>\(escaped(token.label))</strong> – \(escaped(titles[token.project] ?? token.project))<br>\
         <small class="muted"><code>\(escaped(endpoint(token.project)))</code><br>Készült: \(day.string(from: token.created)) · Utoljára használva: \(token.used.map(day.string(from:)) ?? "még nem")</small></span>
           <span class="deleted-actions"><button class="button danger" type="submit">Visszavonás</button></span>
         </form>
@@ -2031,18 +2030,6 @@ private func mcpPage(user: User, csrf: String, access: McpAccess, origin: String
         </section>
         """
     } ?? ""
-    let counts = access.counts
-    let admin = user.role != .admin ? "" : """
-        <section class="panel">
-          <h2>Végpont <small class="muted">adminisztrátor</small></h2>
-          <form method="post" action="/admin/mcp" class="stack">
-            \(csrfInput(csrf))
-            <label class="check"><input type="checkbox" name="enabled"\(enabled ? " checked" : "")>MCP-végpont bekapcsolva</label>
-            <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
-          </form>
-          <p class="muted">Tokenek: \(counts.isEmpty ? "nincs" : counts.sorted { $0.key < $1.key }.map { "\(escaped($0.key)): \($0.value)" }.joined(separator: " · "))</p>
-        </section>
-        """
     let options = projects.map { "<option value=\"\(escaped($0.key))\"\($0.key == selected ? " selected" : "")>\(escaped($0.title))</option>" }.joined()
     let create = user.role == .guest ? "<p class=\"muted\">Vendég fiókkal nem készíthető token.</p>"
         : projects.isEmpty ? "<p class=\"muted\">Nincs olyan projekted, amelyet szerkeszthetsz.</p>" : """
@@ -2051,7 +2038,6 @@ private func mcpPage(user: User, csrf: String, access: McpAccess, origin: String
           <label>Projekt<select name="project" required>\(options)</select></label>
           <label>Megnevezés <small class="muted">(pl. melyik gépen vagy programban használod)</small>\
         <input name="label" type="text" maxlength="\(McpAccess.labelLimit)" placeholder="Claude Code – laptop" required></label>
-          <label class="check"><input type="checkbox" name="readOnly">Csak olvasás (nem hozhat létre, nem módosíthat és nem törölhet)</label>
           <button class="button primary" type="submit">\(uiIcon("plus"))Új token</button>
         </form>
         """
@@ -2064,14 +2050,13 @@ private func mcpPage(user: User, csrf: String, access: McpAccess, origin: String
           <p>Külső AI (pl. Claude Code, Claude Desktop, Cursor, claude.ai) egy projekt tokenjével a te nevedben, a te jogaiddal éri el \
         azt az egy projektet: olvashatja, lapokat hozhat létre és szerkeszthet, lapot és mappát a lomtárba tehet. Projektet létrehozni \
         és törölni nem tud. A végpont címe: <code>/projekt/?mcp</code>.</p>
-          <p>Állapot: \(enabled ? "bekapcsolva" : "<strong>kikapcsolva</strong> (az adminisztrátor kapcsolhatja be)")</p>
+          <p>Állapot: \(enabled ? "bekapcsolva" : "<strong>kikapcsolva</strong> (az adminisztrátor kapcsolhatja be)")\(user.role == .admin ? " · <a href=\"/admin#mcp-endpoint\">Kapcsoló az Admin oldalon</a>" : "")</p>
           \(secret)
           <section class="panel">
             <h2>Tokenjeim <small class="muted">\(tokens.count) / \(McpAccess.perUser)</small></h2>
             \(rows.isEmpty ? "<p class=\"muted\">Még nincs tokened.</p>" : rows)
             \(create)
           </section>
-          \(admin)
         </main>
         <script type="module" src="/copy-block.js?v=1"></script>
         """)

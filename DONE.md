@@ -1,3 +1,6 @@
+- 2026-12-10 · Csak olvasó AI-token nincs többé: a „Csak olvasás” négyzet megszűnt, a korábban készült olvasó tokenek a szerver indulásakor törlődnek.
+- 2026-12-10 · Döntés: a grafikonba (`add_chart`) nem kell sortartomány; a tétel lezárva.
+- 2026-12-10 · Az MCP-végpont kapcsolója a Fiókom → AI-hozzáférés oldalról az Admin oldalra került (AI-hozzáférés (MCP) szekció).
 - 2026-12-10 · Fordítási idő: hét lassan típusellenőrzött kifejezés átírva kiírt típusokkal (`boxSketch`, `darkBackground`, `insetPolygon`, `paperSurface`, `ticks`, `TableHTML.size`, az MCP `render` horgonylistája); a ThinkRender típusellenőrzése a fejlesztőgépen 37 → 13 mp.
 - 2026-12-10 · A szerveren (újabb Swift) jelzett build-figyelmeztetések javítva: az MCP útvonalak helyi függvényei (`plain`, `member`, `back`) `@Sendable`-k, a `missingWebPictures` nem használt `origin` változója kikerült.
 - 2026-12-10 · `update.sh` / `build.sh`: a napi frissítés a legutóbb sikeres csomagverziókkal és Swifttel fordít (a függőségek nem fordulnak újra); fordítás után megnézi és kiírja az újabb csomagverziókat (`--dry-run`, nem fordít; az `update.sh` a végén megismétli), ezeket a `daemon.sh` vagy az `--update-packages` hozza.

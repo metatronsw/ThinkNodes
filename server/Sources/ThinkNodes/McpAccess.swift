@@ -17,7 +17,7 @@ final class McpAccess: @unchecked Sendable {
         var hash: String
         var created: Date
         var used: Date?
-        /// Csak olvasó token: a létrehozó és módosító eszközöket nem látja.
+        /// Régi, csak olvasó token jele: ilyen már nem készül, a meglévők betöltéskor törlődnek (döntés 2026-12-10).
         var readOnly: Bool?
     }
 
@@ -39,6 +39,11 @@ final class McpAccess: @unchecked Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         stored = (try? Data(contentsOf: file)).flatMap { try? decoder.decode(Stored.self, from: $0) } ?? Stored()
+        // Csak olvasó token már nem készíthető, a korábban készültek megszűnnek (döntés 2026-12-10): betöltéskor törlődnek.
+        if stored.tokens.contains(where: { $0.readOnly == true }) {
+            stored.tokens.removeAll { $0.readOnly == true }
+            try? save()
+        }
     }
 
     /// Az Admin kapcsolója; alapból ki.
@@ -76,7 +81,7 @@ final class McpAccess: @unchecked Sendable {
     }
 
     /// Új token; a visszaadott titok csak most látható.
-    func create(user: String, project: String, label rawLabel: String, readOnly: Bool) throws -> (token: Token, secret: String)? {
+    func create(user: String, project: String, label rawLabel: String) throws -> (token: Token, secret: String)? {
         let label = String(rawLabel.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(Self.labelLimit))
         var bytes = [UInt8](repeating: 0, count: 32)
         var generator = SystemRandomNumberGenerator()
@@ -86,7 +91,7 @@ final class McpAccess: @unchecked Sendable {
         return try lock.withLock {
             guard stored.tokens.filter({ $0.user == user }).count < Self.perUser else { return nil }
             let token = Token(id: UUID().uuidString.lowercased(), user: user, project: project, label: label.isEmpty ? "Token" : label,
-                              hash: Self.digest(secret), created: Date(), used: nil, readOnly: readOnly ? true : nil)
+                              hash: Self.digest(secret), created: Date(), used: nil, readOnly: nil)
             stored.tokens.append(token)
             try save()
             return (token, secret)

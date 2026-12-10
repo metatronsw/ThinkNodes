@@ -4490,7 +4490,8 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
                          legacyNames: legacy, renamed: req.query[Int.self, at: "ok"],
                          restoreFailure: req.query[String.self, at: "restore"].map { (id: $0, taken: req.query[String.self, at: "err"] == "taken",
                                                                                          name: req.query[String.self, at: "name"] ?? "") },
-                         raster: raster, tokens: mcp.all, tokensRevoked: req.query[Int.self, at: "tokens"])
+                         raster: raster, tokens: mcp.all, tokensRevoked: req.query[Int.self, at: "tokens"],
+                         mcp: (mcp.enabled, req.query[String.self, at: "mcp"]))
     }
 
     // AI-tokenek (MCP) visszavonása a Felhasználók szekcióból: a kijelöltek egy menetben, bármelyik felhasználóé.
@@ -4710,7 +4711,21 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
                        dataDirectoryPath: String, google: Bool, updates: PageUpdates.Subscription, legacyNames: [String] = [], renamed: Int? = nil,
                        restoreFailure: (id: String, taken: Bool, name: String)? = nil,
                        raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool)])? = nil,
-                       tokens: [String: [McpAccess.Token]] = [:], tokensRevoked: Int? = nil) -> Response {
+                       tokens: [String: [McpAccess.Token]] = [:], tokensRevoked: Int? = nil,
+                       mcp: (enabled: Bool, changed: String?) = (false, nil)) -> Response {
+    // AI-hozzáférés (MCP): a végpont kapcsolója (a tokeneket a felhasználók a Fiókom → AI-hozzáférés oldalon készítik).
+    let mcpPanel = """
+        <section class="panel admin-panel" id="mcp-endpoint">
+          <h2>AI-hozzáférés (MCP)</h2>
+          \(mcp.changed.map { "<p class=\"muted\" role=\"status\">Az MCP-végpont \($0 == "on" ? "bekapcsolva" : "kikapcsolva").</p>" } ?? "")
+          <form method="post" action="/admin/mcp" class="stack">
+            \(csrfInput(csrf))
+            <label class="check"><input type="checkbox" name="enabled"\(mcp.enabled ? " checked" : "")>MCP-végpont bekapcsolva</label>
+            <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
+          </form>
+          <p class="muted">Kikapcsolva egyetlen token sem működik. A tokenek a <a href="#users">Felhasználók</a> szekcióban látszanak és törölhetők; újat mindenki a <a href="/account/mcp">Fiókom → AI-hozzáférés</a> oldalon készít.</p>
+        </section>
+        """
     // Szekciójelvény: az a szekció kapja, amelyikben elintézendő tétel van (ezek adják össze a fejléc Admin gombjának
     // piros számát; AdminMessage).
     func sectionBadge(_ kinds: AdminMessage.Kind...) -> String {
@@ -4927,7 +4942,6 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             <li><label class="check"><input type="checkbox" name="tokens[]" value="\(escaped(token.id))" form="mcp-token-delete" aria-label="AI-token kijelölése törlésre · \(escaped(name)) · \(escaped(token.label))">
               <span class="token-label">\(escaped(token.label))</span></label>
               <span class="token-project">\(escaped(token.project))</span>
-              <span class="muted">\(token.readOnly == true ? "csak olvasó" : "író")</span>
               <span class="muted">létrehozva \(day.string(from: token.created))</span>
               <span class="muted">\(token.used.map { "utoljára használva " + stamp.string(from: $0) } ?? "még nem használt")</span></li>
             """
@@ -5005,6 +5019,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             <code class="admin-path">\(escaped(dataDirectoryPath))</code>
           </section>
           \(approvalPanel)
+          \(mcpPanel)
           \(rasterPanel)
           \(requestPanel)
           \(namePanel)
