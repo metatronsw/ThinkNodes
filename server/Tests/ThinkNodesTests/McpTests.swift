@@ -820,7 +820,13 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         // Fájl és weboldal átnevezése, lomtárba tétele; a weboldal doboza követi az új nevet.
         #expect((try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "harom.png", "action": "rename", "new_name": "negyedik"]))["name"] as? String == "negyedik.png")
         #expect(exists("negyedik.png") && !exists("harom.png"))
-        #expect((try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "egy.png", "action": "trash"]))["trashed"] as? String == "egy.png")
+        let binned = try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "egy.png", "action": "trash"])
+        #expect(binned["trashed"] as? String == "egy.png" && (binned["boxes_left_on_sheets"] as? [[String: Any]])?.isEmpty == false, "\(binned)")
+        // A doboza megmarad, de jelölve: read_sheet `file_missing`, check_sheet `missing_file`.
+        let orphan = try await tool(browser, project: key, token: token, "read_sheet", ["path": sheetPath])
+        #expect((orphan["nodes"] as? [[String: Any]])?.filter { $0["file_missing"] as? Bool == true }.count == 1, "\(orphan)")
+        let checked = try await tool(browser, project: key, token: token, "check_sheet", ["path": sheetPath])
+        #expect((checked["issues"] as? [[String: Any]])?.first?["problem"] as? String == "missing_file" && checked["ok"] as? Bool == false)
         #expect(!exists("egy.png"))
         let renamed = try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "masodik.web", "action": "rename", "new_name": "harmadik"])
         #expect(renamed["web"] as? String == key + "/harmadik.web" && exists("harmadik.web/index.html") && !exists("masodik.web"))
@@ -1439,6 +1445,12 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     #expect(has("overlap") { ($0["boxes"] as? [String]).map(Set.init) == ["a", "b"] })
     #expect(has("text_overflow") { $0["box"] as? String == "hosszu" && ($0["needed_height"] as? Double ?? 0) > 48 })
     #expect(has("outside_container") { $0["box"] as? String == "kint" && $0["container"] as? String == "k" })
+    // Összeérő dobozok: „too_close”, és a köztük futó vonal feliratát a saját doboza takarja.
+    var labelled = line("p", "q")
+    labelled.label = "lásd még"
+    let close = Worksheet(appearance: Appearance(), title: "Szoros", nodes: [box("p", 0, 0), box("q", 124, 0)], edges: [labelled])
+    let squeezed = SheetCheck.run(close).issues
+    #expect(squeezed.contains { $0["problem"] as? String == "too_close" } && squeezed.contains { $0["problem"] as? String == "label_on_box" }, "\(squeezed)")
     // A rajzoló tördelése dönt: a szűk rombusz levágja a szót, a vázlat mérete viszont elég (rombusz; nagybetűs, nagy,
     // félkövér szöveg a terminál témáján is).
     let diamond = try Outline(arguments: ["nodes": [["id": "d", "text": "Döntés", "shape": "diamond"]]]).drawing().nodes[0]
@@ -1499,7 +1511,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         }
         // Forrás: egy lap fájllal, weboldallal és egy másik lapról rá mutató linkkel.
         _ = try await call("create_folder", ["parent": from, "name": "Anyag"])
-        let made = try await call("create_sheet", ["folder": from + "/anyag", "title": "Terv", "nodes": [["id": "a", "text": "**Cél**"], ["id": "b", "text": "Lépés"]],
+        let made = try await call("create_sheet", ["folder": from + "/anyag", "title": "Terv", "nodes": [["id": "a", "text": "**Cél**", "font_size": 22, "bold": true, "uppercase": true, "text_color": "red"], ["id": "b", "text": "Lépés"]],
                                                  "links": [["from": "a", "to": "b", "style": "dashed", "thickness": 3, "arrow": "both", "line": "curve", "label": "majd"]]])
         let sheet = try #require(made["path"] as? String)
         #expect(made["error"] == nil && sheet == from + "/anyag/terv")
@@ -1539,8 +1551,10 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(try await refused(["update": [["id": inner, "x": 900]]]))
         #expect(try await refused(["update": [["id": inner, "width": 400]]]))
         #expect(try await refused(["delete_boxes": [inner]]))
-        #expect(((try await call("add_to_sheet", ["path": fixedPath, "nodes": [["id": "u", "text": "Új", "inside": group]]]))["error"] as? String)?.contains("locked container") == true)
-        #expect((try await call("edit_sheet", ["path": fixedPath, "update": [["id": inner, "text": "Átírva", "color": "red"]]]))["error"] == nil)
+        let added = ((try await call("add_to_sheet", ["path": fixedPath, "nodes": [["id": "u", "text": "Új", "inside": group]]]))["error"] as? String) ?? ""
+        #expect(added.contains("Container \"\(group)\" is locked") && !added.contains(inner), "\(added)")
+        // Szövegcsere (hosszabb is): a doboz nem nő meg magától, így nem „átméretezés”.
+        #expect((try await call("edit_sheet", ["path": fixedPath, "update": [["id": inner, "text": "Átírva, jóval hosszabb szöveggel, több sorban", "color": "red"]]]))["error"] == nil)
         #expect(((try await call("edit_sheet", ["path": fixedPath, "update": [["id": outer, "locked": true]]]))["error"] as? String)?.contains("no boxes inside") == true)
         #expect((try await call("edit_sheet", ["path": fixedPath, "update": [["id": group, "locked": false], ["id": inner, "width": 400]]]))["error"] == nil)
 
@@ -1549,6 +1563,9 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect((outline["nodes"] as? [[String: Any]])?.count == 2 && (outline["links"] as? [[String: Any]])?.count == 1 && (outline["skipped"] as? [[String: Any]])?.count == 2)
         #expect((outline["text"] as? String)?.contains("Lépés") == true)
         // A vonal megjelenése is átmegy (a create_sheet változatlanul visszaveszi).
+        let styled = try #require((outline["nodes"] as? [[String: Any]])?.first { ($0["text"] as? String)?.contains("Cél") == true })
+        #expect(styled["font_size"] as? Double == 22 && styled["bold"] as? Bool == true && styled["uppercase"] as? Bool == true
+                && styled["text_color"] != nil && styled["x"] == nil && styled["width"] == nil, "\(styled)")
         let look = try #require((outline["links"] as? [[String: Any]])?.first)
         #expect(look["style"] as? String == "dashed" && look["thickness"] as? Int == 3 && look["arrow"] as? String == "both"
                 && look["line"] as? String == "curve" && look["label"] as? String == "majd")

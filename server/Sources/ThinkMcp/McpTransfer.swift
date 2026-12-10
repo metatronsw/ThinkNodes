@@ -25,6 +25,12 @@ extension McpServer {
             let color = Outline.colorName(node.fill)
             if !color.isEmpty { item["color"] = color }
             if node.shape != .rounded { item["shape"] = node.shape.rawValue }
+            // A doboz formázása (betűméret, félkövér, nagybetűs, szövegszín, igazítás, kiemelés …) a create_sheet kulcsaival.
+            // A hely és a méret nem (a szerver újra elrendezi), a laplink sem (más projektben a create_sheet elutasítaná).
+            var look = BoxStyle.describe(node, project: "")
+            for key in ["x", "y", "width", "height", "color", "shape", "sheet"] { look[key] = nil }
+            item.merge(look) { first, _ in first }
+            if let link = node.link, link.kind == .url { item["url"] = link.target }
             nodes.append(item)
             kept.insert(node.id)
         }

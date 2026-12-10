@@ -9,7 +9,8 @@
 - **AI – szöveglevágás:** a `check_sheet` a rajz tördelésével dönti el, mi lóg ki (alakzat, nagybetűsítés, a téma betűje), és megadja a szükséges méretet; az AI által létrehozott és szerkesztett doboz ehhez nő.
 - **AI – figyelmeztetések (`warnings`):** nem létező lapra mutató link, a weboldalban nem található elem, a témában olvashatóra cserélt szövegszín, hibás JSON, külső erőforrás a weboldalban. A mentést nem akadályozzák.
 - **AI – nyilvános projekt:** a `browse`, a `read_web` és a `set_public` jelzi, ha a projekt eleve nyilvános (minden fájlja és weboldala belépés nélkül is megnyílik).
-- **AI – egyéb:** a vázlat-export a vonalak megjelenését is átadja; az `upload_zip` megjegyzése a fájldobozokra is rákerül; több diagram ugyanabból a táblázatból egymás alá kerül; a hibaüzenetek angolul jönnek.
+- **AI – ellenőrzés:** a `check_sheet` az összeérő dobozokat (`too_close`), a saját dobozától takart vonalfeliratot és a lomtárba került fájl dobozát (`missing_file`) is jelzi; a `read_sheet` az ilyen dobozt `file_missing`-gel jelöli, a fájl lomtárba tételének válasza felsorolja, hol maradt doboza.
+- **AI – egyéb:** a vázlat-export a vonalak megjelenését és a dobozok formázását is átadja; az `upload_zip` megjegyzése a fájldobozokra is rákerül; több diagram ugyanabból a táblázatból egymás alá kerül; a hibaüzenetek angolul jönnek.
 
 ## 2026-12-10 késő éjjel – AI-hozzáférés (MCP): központi végpont, egy token minden projektre; ellenőrzés kép nélkül; lapok át projektek között
 

@@ -320,7 +320,7 @@ struct McpServer: @unchecked Sendable {
                                      "if_revision": ["type": "integer", "description": "The `revision` of your last picture: if the sheet has not changed since, you get `unchanged: true` and no picture."],
                                      "highlight": ["type": "string", "enum": ["changed"], "description": "\"changed\": boxes that changed since your last picture of this sheet are framed in orange."]])),
         ("check_sheet", false, pathTool("check_sheet", "Check a sheet without a picture",
-            "Finds layout problems from the sheet's geometry and returns them as a short list: overlapping boxes, text the box would cut off, judged with the same line breaking as the picture (shape, uppercase, the theme's font; `needed_width`, `needed_height`), boxes sticking out of their container, lines running through other boxes, line labels overlapping each other or a box, isolated boxes, and the number of line crossings. Lines are checked as straight lines between their boxes. Much cheaper and more exact than view_sheet: call it after building or rearranging a sheet, fix what it lists (edit_sheet, arrange_sheet), and use view_sheet only to judge the overall look. The writing tools (create_sheet, add_to_sheet, edit_sheet, arrange_sheet) already return `issues` for the boxes they touched.",
+            "Finds layout problems from the sheet's geometry and returns them as a short list: overlapping boxes, boxes touching each other (`too_close`), text the box would cut off, judged with the same line breaking as the picture (shape, uppercase, the theme's font; `needed_width`, `needed_height`), boxes sticking out of their container, lines running through other boxes, line labels overlapping each other or a box, isolated boxes, and the number of line crossings. Lines are checked as straight lines between their boxes. Much cheaper and more exact than view_sheet: call it after building or rearranging a sheet, fix what it lists (edit_sheet, arrange_sheet), and use view_sheet only to judge the overall look. The writing tools (create_sheet, add_to_sheet, edit_sheet, arrange_sheet) already return `issues` for the boxes they touched.",
             note: sheetNote)),
         ("create_folder", true, [
             "name": "create_folder", "title": "Create a folder",
@@ -949,12 +949,27 @@ struct McpServer: @unchecked Sendable {
                 : outlineSummary(read, detail: arguments["detail"] as? Bool == true, project: caller.project)
             summary["path"] = Self.relative(path)
             summary["url"] = origin + path.address
+            // A lomtárba tett (vagy törölt) fájl doboza megmarad tartalom nélkül: jelölve.
+            let missing = Set(missingFiles(read, at: path, user: user))
+            if !missing.isEmpty, var nodes = summary["nodes"] as? [[String: Any]] {
+                for index in nodes.indices where missing.contains(nodes[index]["id"] as? String ?? "") { nodes[index]["file_missing"] = true }
+                summary["nodes"] = nodes
+                summary["note_files"] = "Boxes marked `file_missing` show a file that is no longer there (moved to the trash or deleted); delete them with edit_sheet or ask a person to restore the file."
+            }
             return summary
 
         case "check_sheet":
             let path = try sheet()
             let sheet = try store.load(path, user: user, unlocks: [])
             var result = SheetCheck.run(sheet).json
+            // A hiányzó fájlú dobozok is hibának számítanak.
+            let missing = missingFiles(sheet, at: path, user: user)
+            if !missing.isEmpty {
+                result["issues"] = [["problem": "missing_file", "boxes": missing,
+                                     "note": "The file of these boxes is no longer there (trash or deleted); delete the boxes or ask a person to restore the file."]]
+                    + (result["issues"] as? [[String: Any]] ?? [])
+                result["ok"] = false
+            }
             result["path"] = Self.relative(path); result["revision"] = sheet.revision
             result["boxes"] = sheet.nodes.filter { !$0.isJunction }.count; result["lines"] = sheet.edges.count
             if result["ok"] as? Bool == true { result["note"] = "No layout problems found (lines are checked as straight lines)." }
@@ -1646,11 +1661,16 @@ struct McpServer: @unchecked Sendable {
                 live.pages.publish(.structure, at: folder)
                 return ["folder": inner, "name": wanted, "renamed_from": item]
             }
+            let usages = store.fileUsage(asset: item, at: folder)
             try store.trashFolderFile(folder, named: item, user: user, unlocks: [])
             live.pages.publish(.attachments, at: folder)
             live.pages.publish(.structure, at: folder)
-            return ["trashed": item, "folder": inner, "trash": "The file is in the project's trash and can be restored by a person.",
-                    "next": "Boxes that showed it stay on their sheets without content; delete them with edit_sheet."]
+            var trashed: [String: Any] = ["trashed": item, "folder": inner, "trash": "The file is in the project's trash and can be restored by a person."]
+            if !usages.isEmpty {
+                trashed["boxes_left_on_sheets"] = usages.map { ["sheet": $0.sheet.removingPercentEncoding ?? $0.sheet, "title": $0.title, "boxes": $0.nodes] as [String: Any] }
+                trashed["next"] = "These boxes stay on their sheets without content (read_sheet marks them `file_missing`); delete them with edit_sheet, unless the user wants the file restored."
+            }
+            return trashed
 
         case "move_folder":
             let given = try parts("path")
@@ -2175,6 +2195,15 @@ struct McpServer: @unchecked Sendable {
         func refuse(_ id: String, _ host: String, _ what: String) -> OutlineError {
             OutlineError("Box \"\(id)\" is inside locked container \"\(host)\": its content is fixed, \(what) is not allowed. Unlock the container first (edit_sheet update [{\"id\": \"\(host)\", \"locked\": false}]), but only if the user asks for it.")
         }
+        // Előbb a hozzáadás (az új doboz a konténer többi dobozát is eltolhatja, de az ok a hozzáadás); az új doboz azonosítóját
+        // a szerver adja, ezért a hiba a konténert nevezi meg.
+        for node in sheet.nodes where old[node.id] == nil || old[node.id]?.parent != node.parent {
+            guard let host = lockedHost(node, in: now), old[host.id]?.locked == true else { continue }
+            if old[node.id] == nil {
+                throw OutlineError("Container \"\(host.id)\" is locked: its content is fixed, so no new box can be put into it. Unlock it first (edit_sheet update [{\"id\": \"\(host.id)\", \"locked\": false}]), but only if the user asks for it.")
+            }
+            throw refuse(node.id, host.id, "putting it into the container")
+        }
         for before in current.nodes {
             guard let host = lockedHost(before, in: old), let hostNow = now[host.id], hostNow.locked == true else { continue }
             guard let after = now[before.id] else { throw refuse(before.id, host.id, "deleting it") }
@@ -2183,9 +2212,6 @@ struct McpServer: @unchecked Sendable {
             let moved = abs((after.position.x - hostNow.position.x) - (before.position.x - host.position.x)) >= 0.5
                 || abs((after.position.y - hostNow.position.y) - (before.position.y - host.position.y)) >= 0.5
             if moved { throw refuse(before.id, host.id, "moving it") }
-        }
-        for node in sheet.nodes where old[node.id] == nil || old[node.id]?.parent != node.parent {
-            if let host = lockedHost(node, in: now), old[host.id]?.locked == true { throw refuse(node.id, host.id, "adding a box to it") }
         }
     }
 

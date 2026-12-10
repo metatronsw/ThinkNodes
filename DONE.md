@@ -1,3 +1,6 @@
+- 2026-12-10 · MCP: a szövegszín-figyelmeztetés csak a megadott színre szól (NCurses témán sem hamis); a vázlat-export a doboz formázását is átadja.
+- 2026-12-10 · MCP: zárolt konténer tartalma szerkesztéskor nem nő magától (szövegcsere nem „átméretezés”); új doboznál a hiba a konténert nevezi meg.
+- 2026-12-10 · MCP `check_sheet`: összeérő dobozok (`too_close`), a saját dobozától takart vonalfelirat, a lomtárba került fájl doboza (`missing_file`; `read_sheet`: `file_missing`).
 - 2026-12-10 · Zárolás („Tartalom rögzítése”): csak konténerre tehető; a tartalma az AI-nak is rögzített (mozgatás, méretezés, kivétel, törlés, új doboz: hibaüzenet), a szerkesztő üzenetet ír ki a próbálkozásra.
 - 2026-12-10 · MCP: az outline-export a vonal megjelenését (fajta, stílus, vastagság, szín, nyíl) is átadja.
 - 2026-12-10 · MCP: az `upload_zip` megjegyzése a fájldobozokra is rákerül.

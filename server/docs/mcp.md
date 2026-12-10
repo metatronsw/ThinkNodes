@@ -354,6 +354,9 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   a szerkesztő betűszélességeivel becsüli.
 - Az író eszközök (`create_sheet`, `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart`) válasza `issues` mezőben
   ugyanezt adja az általuk érintett dobozokra és vonalakra (legfeljebb 20), így többnyire külön hívás sem kell.
+- A `check_sheet` az összeérő (10 egységnél közelebbi) dobozokat is jelzi (`too_close`), a vonal feliratát takaró saját
+  végpontdobozt is (`label_on_box`), és a lomtárba került fájl dobozát (`missing_file`); a `read_sheet` ezeket a dobozokat
+  `file_missing: true`-val jelöli, a `manage_file trash` válasza felsorolja a lapokat, ahol a doboz megmaradt.
 - `warnings` (a mentést nem akadályozza, 2026-12-10): nem létező lapra mutató link (`missing_sheet`), a weboldalban nem
   található elem (`element_not_found`), olvashatóra cserélt szövegszín (`text_color_overridden`). Az `add_file` és az
   `add_structure` jelzi a hibás JSON-t, a `write_web` a külső erőforrást (`external_resources`: megjelenítéskor tiltott).

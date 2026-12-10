@@ -825,15 +825,17 @@ struct SheetEdit: Equatable {
             }
             guard update.label == nil, update.labelAngle == nil, update.size == nil else { throw OutlineError("\(place): `label`, `label_angle` and `size` belong to line junctions; this is a box (use `text`, `width`, `height`).") }
             let container = sheet.nodes.contains { $0.parent == node.id }
+            // Zárolt konténer tartalma nem méreteződik magától (a levágott szöveget az `issues` jelzi).
+            let fixed = sheet.insideLockedContainer(node)
             if let size = update.style.fontSize, node.isBox { node.fontSize = size }
             if let text = update.text {
                 node.text = text
                 // Sima doboz a hosszabb szöveghez nő (a közepe marad); konténer és fájldoboz mérete nem változik.
-                if node.type == "box", !container {
+                if node.type == "box", !container, !fixed {
                     let needed = Outline.textSize(text, shape: node.shape.rawValue, font: node.fontSize)
                     node.width = max(node.width, needed.w); node.height = max(node.height, needed.h)
                 }
-            } else if update.style.fontSize != nil, node.type == "box", !container {
+            } else if update.style.fontSize != nil, node.type == "box", !container, !fixed {
                 // Nagyobb betűnél a doboz a szövegéhez nő.
                 let needed = Outline.textSize(node.text, shape: node.shape.rawValue, font: node.fontSize)
                 node.width = max(node.width, needed.w); node.height = max(node.height, needed.h)
@@ -887,7 +889,7 @@ struct SheetEdit: Equatable {
             if update.text != nil, Outline.isCaption(node), !node.text.isEmpty { try Outline.checkCaption(node.text, at: place) }
             // Sima doboz a szövegéhez nő, ha a rajzoló levágná (szöveg, betűméret, nagybetű, alakzat, betűtípus); megadott
             // méretnél nem.
-            if node != sheet.nodes[index], node.type == "box", !container, update.style.width == nil, update.style.height == nil {
+            if node != sheet.nodes[index], node.type == "box", !container, !fixed, update.style.width == nil, update.style.height == nil {
                 Outline.grow(&node, theme: sheet.appearance?.theme)
             }
             if node != sheet.nodes[index] { sheet.nodes[index] = node; updated += 1 }
@@ -1146,5 +1148,18 @@ extension Worksheet {
             }
         }
         return moved
+    }
+}
+
+extension Worksheet {
+    /// A doboz zárolt („Tartalom rögzítése”) konténerben áll-e (bármely szinten).
+    func insideLockedContainer(_ node: Idea) -> Bool {
+        let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var current = node, depth = 0
+        while depth < 64, let parent = current.parent, let host = byID[parent] {
+            if host.locked == true { return true }
+            current = host; depth += 1
+        }
+        return false
     }
 }

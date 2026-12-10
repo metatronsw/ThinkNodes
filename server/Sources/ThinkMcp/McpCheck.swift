@@ -61,7 +61,11 @@ enum SheetCheck {
         for (i, a) in boxes.enumerated() {
             for b in boxes[(i + 1)...] where !related(a.id, b.id) && wanted([a.id, b.id]) {
                 let area = rects[a.id]!.inset(0.5).overlap(rects[b.id]!.inset(0.5))
-                if area >= 1 { issues.append(["problem": "overlap", "boxes": [a.id, b.id], "area": area.rounded()]) }
+                if area >= 1 { issues.append(["problem": "overlap", "boxes": [a.id, b.id], "area": area.rounded()]); continue }
+                // Összeérő (10 egységnél közelebbi) dobozok: a rajzon egybefolynak, a köztük futó vonal és felirata nem látszik.
+                let ra = rects[a.id]!, rb = rects[b.id]!
+                let gap = max(max(ra.left, rb.left) - min(ra.right, rb.right), max(ra.top, rb.top) - min(ra.bottom, rb.bottom))
+                if gap < 10 { issues.append(["problem": "too_close", "boxes": [a.id, b.id], "gap": max(0, gap).rounded()]) }
             }
         }
         // Konténerből kilógó doboz.
@@ -114,8 +118,12 @@ enum SheetCheck {
             for b in labels[(i + 1)...] where wanted([a.id, b.id]) && a.rect.overlap(b.rect) >= 4 {
                 issues.append(["problem": "label_overlap", "lines": [a.id, b.id]])
             }
-            for box in boxes where !a.ends.contains(box.id) && !a.ends.contains(where: { related($0, box.id) }) && wanted([a.id, box.id]) {
-                if a.rect.overlap(rects[box.id]!.inset(2)) >= 4 { issues.append(["problem": "label_on_box", "line": a.id, "box": box.id]) }
+            // A vonal saját végpontjának doboza is takarhatja (túl közel a két doboz, a felirat nem fér el köztük).
+            for box in boxes where !a.ends.contains(where: { $0 != box.id && related($0, box.id) }) && wanted([a.id, box.id]) {
+                guard a.rect.overlap(rects[box.id]!.inset(2)) >= 4 else { continue }
+                var issue: [String: Any] = ["problem": "label_on_box", "line": a.id, "box": box.id]
+                if a.ends.contains(box.id) { issue["note"] = "The line is too short for its label: move its boxes apart." }
+                issues.append(issue)
             }
         }
         // Elszigetelt doboz: van vonal a lapon, de ehhez a dobozhoz egy sem fut, és nincs konténerben, és nem konténer.
@@ -196,7 +204,9 @@ extension McpServer {
     /// is megnézve): a doboz azonosítói.
     static func overriddenTextColors(_ sheet: Worksheet, from current: Worksheet) -> [String] {
         let was = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let changed = Set(sheet.nodes.filter { $0.type == "box" && $0.textColor != was[$0.id]?.textColor }.map(\.id))
+        // Új doboznál csak a megadott (az alapértelmezett @1-től eltérő) szín számít: a téma saját tintáját is cserélheti a
+        // rajz, az nem az AI választása.
+        let changed = Set(sheet.nodes.filter { $0.type == "box" && $0.textColor != (was[$0.id]?.textColor ?? "@1") }.map(\.id))
         guard !changed.isEmpty else { return [] }
         var found = Set<String>()
         for mode in ["light", "dark"] {
@@ -246,5 +256,32 @@ extension McpServer {
             }
         }
         return found
+    }
+}
+
+extension McpServer {
+    /// A lap fájldobozai, amelyeknek a fájlja már nincs meg (lomtárba került vagy törölték): a doboz megmarad, tartalom
+    /// nélkül. A doboz saját mappáját, illetve a `source` mappát nézi; a közös könyvtár (@common) fájljait nem.
+    func missingFiles(_ sheet: Worksheet, at path: WorksheetPath, user: User) -> [String] {
+        var listed: [String: [(name: String, asset: String?)]] = [:]
+        func files(in folder: [String]) -> [(name: String, asset: String?)]? {
+            let key = folder.joined(separator: "/")
+            if let known = listed[key] { return known }
+            guard let place = try? WorksheetPath(folder), let listing = try? store.browse(place, user: user, unlocks: []),
+                  let raw = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(listing))) as? [String: Any] else { return nil }
+            let found = (raw["entries"] as? [[String: Any]] ?? []).filter { $0["kind"] as? String == "file" }
+                .compactMap { entry in (entry["name"] as? String).map { (name: $0, asset: entry["asset"] as? String) } }
+            listed[key] = found
+            return found
+        }
+        var missing: [String] = []
+        for node in sheet.nodes {
+            guard let file = node.file, !file.isCommon else { continue }
+            let folder = file.source.map { source in [path.parts[0]] + source.split(separator: "/").map(String.init) } ?? path.parts
+            guard let present = files(in: folder) else { continue }
+            let found = present.contains { entry in entry.asset == file.asset || entry.name == file.asset || Self.names(file, entry.name) }
+            if !found { missing.append(node.id) }
+        }
+        return missing
     }
 }
