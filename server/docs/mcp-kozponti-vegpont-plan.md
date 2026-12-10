@@ -1,419 +1,256 @@
-# MCP: központi végpont (`mcp.szerver.com`), egy token, bővített hatáskör
+# MCP: központi végpont (`/mcp`), egy token, bővített hatáskör
 
-Terv és tanulmány, 2026-12-10. Állapot: **javaslat, döntésre vár** (a nyitott kérdések a 10. fejezetben és a `TODO.md`
-„MCP: központi végpont” szakaszában). Kód nem változott.
+Terv, 2026-12-10, a felhasználó döntései szerint átírva. Állapot: **minden kérdés eldöntve** (8. fejezet); az 1–3.
+lépés **elkészült** (2026-12-10, 7. fejezet), a „később” sor nyitott.
 
-Kapcsolódó: [mcp-plan.md](mcp-plan.md) (a mai megvalósítás és döntései), [mcp.md](mcp.md) (használati útmutató),
+Kapcsolódó: [mcp-plan.md](mcp-plan.md) (a mai megvalósítás), [mcp.md](mcp.md) (használati útmutató),
 [mcp-mas-programok-plan.md](mcp-mas-programok-plan.md) (más programok MCP-je).
 
-## 0. Összefoglalás
+## 0. Döntések (2026-12-10)
 
-| Kérdés | Javaslat |
+| Kérdés | Döntés |
 |---|---|
-| Cím | `https://mcp.szerver.com/` – a Fedorán **Caddy** fordított proxy, automatikus Let's Encrypt-tanúsítvánnyal; a ThinkNodes mögötte `127.0.0.1:8080`-on, HTTP-n (2. fejezet, A változat) |
-| Token | **felhasználónként egy (vagy néhány) token**, amely a felhasználó összes szerkeszthető projektjére szól; a projektenkénti token megszűnik (3. fejezet) |
-| Projekt létrehozása / törlése | továbbra sem lehet; a projekt csak az útvonal első tagja |
-| Tájékoztató oldal | az AI-nak **nem kell külön**: a kapcsolódáskor kapott `instructions` és a `guide` eszköz elég. Embernek igen: a `GET https://mcp.szerver.com/` egy rövid bekötési oldal (4. fejezet) |
-| Új eszközök | lap letöltése és feltöltése (csomagként), lap és mappa áthelyezése / másolása projektek között (5. fejezet) |
-| Gyors ellenőrzés | `check_sheet`: géppel számolt hibalista (átfedés, kilógó szöveg, dobozon átfutó vonal…) kép nélkül; a kép kisebb, kivágott, és csak változáskor (7. fejezet) |
-| Egységes ábrák, kódtérképek | **sablonok** (doboz-„fajták” → megjelenés, lapként szerkeszthetők), **rétegzett elrendezés** (függőségi gráfokhoz), **`import_graph`**: kódbázis gráfja több szintű, egymásra linkelő lapokra (8. fejezet) |
-
-Sorrend-javaslat (9. fejezet): 1. domain + proxy → 2. egy token, projekt az útvonalban → 3. `check_sheet` → 4. lap
-le-/feltöltés, projektek közötti áthelyezés → 5. sablonok → 6. rétegzett elrendezés → 7. `import_graph`.
+| Cím | **először `https://szerver.com/mcp`**; az `mcp` foglalt projektnév lesz. Az `mcp.szerver.com` később (7. fejezet) |
+| Proxy | **nincs Caddy**: amit kell, a Vapor oldja meg (TLS, címfelismerés) |
+| Token | a felhasználóé, az ő jogaival; **egy token az összes projektjére** (a projekt az útvonal első tagja). Egy felhasználónak több tokenje is lehet, az admin elveheti – ez marad |
+| AI-fiók | nincs külön fiók: az AI a token tulajdonosának jogaival dolgozik |
+| A címben adott token (`?mcp=tn_…`) | **megszűnik**: token csak a fejlécben (`Authorization: Bearer`) |
+| Régi (projekt-) tokenek | **azonnal megszűnnek** (betöltéskor törlődnek), a régi `/<projekt>/?mcp` cím is |
+| Globális kapcsoló | marad (Admin), **alapból be** |
+| Projektenkénti kapcsoló | új: a projekt beállításaiban „AI (MCP) hozzáférés”, **alapból be**; az admin és a projekt létrehozója állíthatja (nem felhasználónként) |
+| Mentett állapotok | **az AI nem kezelhet mentett állapotot**: nincs eszköze menteni, visszaállítani, törölni – ez az ember biztonsági hálója, ha valaki elront valamit vagy jogtalanul beleír (2.4) |
+| Tájékoztatás | az AI mindent az `initialize` válaszából (`instructions`) és a `guide`-ból tud; a `GET /mcp` weboldal csak röviden: belépés után hol és hogyan kell tokent készíteni |
+| Projekt létrehozása / törlése | továbbra sem lehet MCP-n |
+| Webes kliensek | most csak a tokent fejlécben küldő AI-alkalmazások (Claude Code, Codex, Cursor…); a webes kliensek OAuth-tal, később |
+| Mozgatás projektek között | másolás, az eredeti a forrás projekt lomtárába kerül |
+| Sablonok | később (6.3) |
 
 ## 1. A mai állapot röviden
 
-- Végpont projektenként: `POST /<projekt>/?mcp`, a token a fejlécben vagy a címben (`?mcp=tn_…`).
-- `McpAccess` (`.mcp.json`): a token egy felhasználóé **és egy projekté** (`Token.project`); fejenként legfeljebb 20.
-  A hitelesítés ellenőrzi, hogy a cím projektje a tokené (`token.project == project`).
-- Az eszközök útvonalai a projekthez viszonyítva értendők (`mappa/lap`); a `browse ""` a projekt gyökere.
-- `move_sheet`, `move_folder` csak projekten belül működik; projektcsomag (ZIP export/import) van
-  (`ThinkCore/ProjectPackage.swift`), de csak egész projektre és csak a szerkesztőből.
-- A szerver a Fedorán maga végzi a TLS-t a 443-as porton (`daemon.sh`, saját LAN-CA vagy `--tls-cert`/`--tls-key`).
-  Proxy mögötti futáshoz már minden kapcsoló megvan: `--http`, `--port:`, `--host:`, `--secure-cookies`,
-  `--trust-proxy`; a `WebAsset.origin` az `X-Forwarded-Proto`-t figyeli.
-- Döntések, amelyeket ez a terv tiszteletben tart (TODO.md, 2026-12-10): a csak olvasó token megszűnt; a Mermaid-bemenet
-  és a lap szöveges exportja kell; a törlő eszközök kapcsolója, a napi keret és az MCP Apps nem készül (lásd 6.3 – a
-  központi, internetről elérhető végpont miatt az első kettőt érdemes újra megbeszélni).
+- Végpont projektenként: `POST /<projekt>/?mcp`, token a fejlécben vagy a címben. A `McpAccess.Token` egy
+  felhasználóé és egy projekté (`project`); fejenként legfeljebb 20; az admin bárkiét visszavonhatja.
+- Az útvonalak a projekthez viszonyítva értendők (`mappa/lap`).
+- A globális kapcsoló a `.mcp.json` `enabled` mezője, alapból ki.
+- Az AI első módosítása előtt a szerver laponként (legfeljebb félóránként) mentett állapotot készít
+  (`McpServer` `protect` → `store.saveVersion`); ezt ember állítja vissza a szerkesztő „Mentett állapotok” listájából.
+  Az AI-nak ma sincs a mentett állapotokra eszköze.
+- A foglalt első szegmensek: `WorksheetPath.reserved` (`ThinkRender/DrawingModel.swift`): `account`, `admin`, `api`,
+  `common`, `export`, `login`, `logout`, `health`, `open`, `vendor`.
 
-## 2. Domain a Fedora szerveren
+## 2. Az első lépés: `https://szerver.com/mcp`
 
-### 2.1 Ami mindenképp kell
+### 2.1 Útvonalak
 
-1. **DNS-rekord** a domain szolgáltatójánál:
-   - `mcp.szerver.com.  A     <a szerver nyilvános IPv4-címe>` (és ha van: `AAAA` az IPv6-címre), vagy
-   - `mcp.szerver.com.  CNAME szerver.com.`, ha a `szerver.com` már a jó címre mutat.
-   - Változó otthoni IP-nél: dinamikus DNS (pl. a router DDNS-e), és a `mcp` erre mutató `CNAME`.
-2. **Router / tűzfal kívül**: a 443-as (és a tanúsítványhoz a 80-as) port továbbítása a szerverre.
-3. **firewalld** a szerveren:
+| Cím | Mit csinál |
+|---|---|
+| `POST /mcp` | a központi MCP-végpont (JSON-RPC, Streamable HTTP, mint ma); token csak az `Authorization: Bearer tn_…` fejlécben |
+| `GET /mcp` | rövid weboldal (2.6) |
+| `POST /api/mcp-upload/<jegy>`, `GET /api/mcp-download/<jegy>` | változatlan (egyszer használható fel- és letöltési címek) |
+| `POST /<projekt>/?mcp`, `?mcp=tn_…` | **megszűnik** (404, kivétel nélkül) |
 
-   ```bash
-   firewall-cmd --permanent --add-service=http --add-service=https
-   ```
+- Az `mcp` bekerül a `WorksheetPath.reserved` listába: ilyen nevű projekt nem hozható létre, és átnevezéssel sem lesz
+  ilyen. Az éles szerveren nincs `mcp` nevű projekt (2026-12-10), átnevezni nem kell.
+- Az `Origin`-ellenőrzés (DNS-átkötés ellen) és a korlátok (hibás tokennel 10 próba / perc címenként, tokenenként
+  120 hívás / perc) maradnak; mellé felhasználónkénti összkorlát (pl. 240 / perc), mert egy felhasználó több tokent is
+  használhat egyszerre.
 
-   ```bash
-   firewall-cmd --reload
-   ```
+### 2.2 Tokenek
 
-4. **Ellenőrzés kívülről** (pl. mobilnetről): `dig +short mcp.szerver.com`, majd `curl -I https://mcp.szerver.com/`.
+- `McpAccess.Token.project` megszűnik. A `.mcp.json` betöltésekor minden `project` mezős (régi) token törlődik –
+  ugyanúgy, ahogy a csak olvasó tokenek törlődtek.
+- Fejenként legfeljebb 20 token marad (gépenként / kliensenként egy-egy, külön visszavonható), a megnevezéssel és az
+  „utoljára használva” idővel. Az admin a Felhasználók oldalon ugyanúgy elveheti bármelyiket.
+- A Fiók → AI-hozzáférés oldal (`/account/mcp`): nincs projektválasztó; „Új token” + megnevezés. A kész token egyszer
+  látszik, mellette a bekötés: a végpont címe (`https://szerver.com/mcp`) és a Claude Code / Codex parancs fejléccel.
+- A token a fiókkal él: törölt fiók tokenje érvénytelen; a jelszócsere nem vonja vissza (mint ma).
 
-Fontos különbség a mai állapothoz képest: a Google-belépéshez elég volt, hogy a név csak belső hálón oldódjon fel
-(`GOOGLE.md`). **A webes AI-kliensek (claude.ai, ChatGPT csatlakozói) viszont a saját felhőjükből hívják a végpontot**,
-ezért a `mcp.szerver.com`-nak az internetről elérhetőnek kell lennie, valódi (nem saját CA-s) tanúsítvánnyal. A helyi
-kliensek (Claude Code, Codex) a felhasználó gépéről hívnak; nekik a belső háló is elég.
+### 2.3 Hatókör: a projekt az útvonalban
 
-### 2.2 Három változat
+- Minden útvonal első tagja a projekt: `projekt/mappa/lap`. A `browse ""` a hozzáférhető projekteket listázza: név,
+  megjelenített cím, szerkesztheti-e, AI-hozzáférés engedélyezett-e. Projektet létrehozni, átnevezni, törölni nem lehet.
+- A jog **minden hívásnál újra** számolódik: a felhasználó joga a projektben (mint a szerkesztőben) ∧ a globális
+  kapcsoló ∧ a projekt AI-kapcsolója. Ha a projektben a kapcsoló ki van kapcsolva, a projekt a `browse ""`-ban sem
+  látszik, és minden rá mutató hívás hibát ad („AI access is switched off for this project”).
+- Ahol két útvonal van egy hívásban (`move_sheet`, `move_folder`, `place_file` `from`), mindkét projektre külön
+  ellenőrzés.
+- Belső változások: `McpServer.Caller.project` helyett az útvonalból kiolvasott projekt; a laphoz kötött belső kulcsok
+  (`seenKey`, a mentett állapot kulcsa, `operation_id`) már most tokenhez + teljes laphoz kötöttek, maradnak.
 
-| | A) Caddy proxy előtte (**javasolt**) | B) A ThinkNodes maga, két névre szóló tanúsítvánnyal | C) Nincs aldomain: `https://szerver.com/mcp` |
-|---|---|---|---|
-| Tanúsítvány | Caddy automatikusan kéri és megújítja (Let's Encrypt) | certbot; megújításkor másolás a `thinknodes` felhasználónak és újraindítás | ami most is van |
-| Kódváltozás | kicsi: a `daemon.sh` kapjon proxy-módot (ne írja vissza a 443-at); a ThinkNodes a `Host` alapján ismerje fel az MCP-címet | ugyanaz a `Host`-felismerés + tanúsítvány újratöltése | csak az új útvonal |
-| Külön kezelhető az MCP | igen: külön naplózás, korlát, IP-szűrés, akár csak az `mcp.` nyilvános, a szerkesztő marad belső | nem | nem |
-| Kockázat | eggyel több szolgáltatás; SELinux-beállítás | a tanúsítvány megújítása törékeny (újraindítás, jogok) | az egész szerkesztő kerül az internetre |
+### 2.4 Mentett állapotok: az AI nem nyúlhat hozzájuk
 
-**Miért a Caddy:** a tanúsítványt magától intézi, a Fedora tárolójában benne van, és lehetővé teszi, hogy **csak az
-MCP-cím legyen nyilvános**, a szerkesztő (`szerver.com`) maradhat a belső hálón. Ez a legnagyobb biztonsági nyereség.
+- Az AI-nak nincs és nem is lesz eszköze mentett állapot készítésére, visszaállítására vagy törlésére, és a lomtárból
+  sem állíthat vissza. Ezek az ember eszközei: ha az AI (vagy jogtalanul valaki a tokenjével) elront valamit, a
+  projekt visszaállítható.
+- **A szerver automatikus mentése marad:** az AI első módosítása előtt a lapról mentett állapot készül (laponként
+  legfeljebb félóránként). Ezt nem az AI kéri, és nem tudja megakadályozni (megerősítve 2026-12-10).
+- Ami eddig is így volt, és így marad: a törlés lomtárba tesz, végleges törlés nincs; projektek közötti mozgatásnál az
+  eredeti a forrás lomtárába kerül (4.3).
+- A mentett állapotok száma nincs korlátozva (`saveVersion` nem töröl régit), ezért az AI sűrű írása sem szoríthat ki
+  régi állapotot.
 
-### 2.3 A változat lépései (Caddy)
+### 2.5 Kapcsolók
 
-1. Telepítés:
+- **Globális** (Admin → AI-hozzáférés): marad, de **alapból be**. A tárolás megfordul: `enabled: Bool?` helyett
+  `disabled: Bool?` (nil = be). Következmény: ahol eddig ki volt kapcsolva, a frissítés után bekapcsol – mivel minden
+  régi token megszűnik, ez csak akkor nyit hozzáférést, ha valaki új tokent készít.
+- **Projektenkénti**: a projekt beállításában (`DocumentPolicy`, projektszint) `mcpDisabled: Bool?` (nil = be). A
+  projekt beállításai párbeszédablakban egy jelölőnégyzet; csak az admin és a projekt létrehozója látja és állíthatja
+  (ugyanaz a szabály, mint a szerkesztők kezelésénél). Az AI nem láthatja és nem állíthatja.
+- Kikapcsolva: a végpont / a projekt hívásai hibát adnak; a tokenek megmaradnak (visszakapcsoláskor újra működnek).
 
-   ```bash
-   dnf install caddy
-   ```
+### 2.6 Tájékoztatás: `initialize`, `instructions`, `guide`, weboldal
 
-2. A ThinkNodes szolgáltatás indítása proxy mögött (a `daemon.sh` által írt egységfájlban; a `daemon.sh`-nak ehhez új
-   kapcsoló kell, különben minden futáskor visszaírja a 443-at – lásd 9. fejezet, 1. lépés):
+- **`instructions`** (minden kapcsolódáskor): az új hatókör („This connection works in the projects of <user>; the
+  first part of every path is the project; call browse "" to list them; you cannot create, rename or delete projects;
+  saved states and the trash are for people only…”), és a mai tartalom (szöveg, elrendezés, példányok, csomópontok…)
+  rövidítve, mert a projektlista miatt bővül. A projektek listája nem kerül bele: a `browse ""` adja.
+- **`guide`**: új téma `projects` (útvonalak, projektek közötti mozgatás, le- és feltöltés, mi nem megengedett).
+- **`GET /mcp` weboldal** (embernek, néhány sor): mi ez a cím; tokent belépés után a Fiók → AI-hozzáférés oldalon
+  (`/account/mcp`) lehet készíteni; a token csak egyszer látszik, és a kliensben az `Authorization: Bearer` fejlécbe
+  kell tenni. Belépett felhasználónak egy gomb az oldalra. Token, projektlista, szerverállapot nem jelenik meg rajta.
+- Az `mcp.md` és az `mcp-plan.md` átírása az új címre, hatókörre és kapcsolókra.
 
-   ```
-   ExecStart=…/run.sh --binary:… --project:/var/lib/thinknodes/Projects --http --host:127.0.0.1 --port:8080 --secure-cookies --trust-proxy
-   ```
+### 2.7 Tesztek
 
-   (Az `AmbientCapabilities=CAP_NET_BIND_SERVICE` ilyenkor elhagyható.)
+Idegen projekt, kikapcsolt projekt, kikapcsolt globális végpont, megvont szerkesztési jog, régi token (törlődik),
+`?mcp=` a címben (elutasítva), `/<projekt>/?mcp` (404), `mcp` projektnév (foglalt), projekt létrehozása / törlése
+(lehetetlen), útvonal `..`-tal vagy üres projekttel, két projektet érintő hívás, a token nem kerül a naplóba.
 
-3. `/etc/caddy/Caddyfile` (vagy a Fedorán `/etc/caddy/Caddyfile.d/thinknodes.caddyfile`):
+Becslés: 500–700 sor változás (`Mcp.swift`, `McpAccess.swift`, a tokenoldal, a projekt beállításai, `DrawingModel.swift`,
+tesztek) + az `instructions`, a `guide` és a két dokumentum.
 
-   ```
-   # Csak az MCP nyilvános.
-   mcp.szerver.com {
-       # A gyökér (POST /) a központi MCP-végpont; a feltöltési / letöltési jegyek útvonala is itt él.
-       @allowed path / /api/mcp-upload/* /api/mcp-download/* /.well-known/*
-       handle @allowed {
-           reverse_proxy 127.0.0.1:8080
-       }
-       handle {
-           respond 404
-       }
-       request_body {
-           max_size 110MB
-       }
-       log {
-           output file /var/log/caddy/mcp.log
-       }
-   }
+### 2.8 Ami ezzel elveszik: a webes kliensek
 
-   # A szerkesztő: ha csak belső hálón érhető el, a tanúsítvány DNS-kihívással (vagy a mai LAN-CA-val) készül;
-   # ha nyilvános, a Caddy ugyanúgy automatikusan intézi.
-   szerver.com {
-       reverse_proxy 127.0.0.1:8080
-   }
-   ```
+A claude.ai és a ChatGPT csatlakozói nem tudnak egyedi fejlécet küldeni; nekik eddig a címben adott token szolgált.
+**A `?mcp=` megszűnésével a webes kliensek nem tudnak csatlakozni**, amíg nincs OAuth (`mcp-plan.md` 8. fejezet). A
+helyi kliensek (Claude Code, Codex, Cursor, a Claude Desktop helyi beállítással) fejléccel továbbra is működnek.
+Döntés (2026-12-10): ez most elfogadott, a webes kliensek OAuth-tal később jönnek (5. fejezet).
 
-   A Caddy az `X-Forwarded-For` / `X-Forwarded-Proto` fejlécet magától küldi; a `--trust-proxy` miatt a
-   próbálkozás-korlát a valódi kliens címét látja.
+## 3. Gyors ellenőrzés a kliens oldalán
 
-4. SELinux: a Caddy (httpd tartomány) csak engedéllyel csatlakozhat a 8080-as helyi portra:
+A `view_sheet` ma legfeljebb 1600 képpont széles PNG-t ad (MCP `image` tartalomként). Drága: a modellek a képet a
+képpontszám szerint számolják (a formátum mindegy), egy 1200×800-as kép nagyjából 1300 token, és a kis hibákat (pár
+képpontos átfedés) a képből az AI nem látja biztosan.
 
-   ```bash
-   setsebool -P httpd_can_network_connect 1
-   ```
+### 3.1 `check_sheet`: hibalista kép nélkül
 
-   Ha mégis 502-t ad: `ausearch -m avc -ts recent`.
+A szerver a lap geometriájából (ugyanabból, amiből a képet rajzolja, `ThinkRender`) JSON-ban adja vissza:
 
-5. Indítás:
+| Ellenőrzés | Példa |
+|---|---|
+| egymást fedő dobozok | `{"overlap": ["a1", "b7"], "area": 340}` |
+| kilógó / levágott szöveg | `{"text_overflow": "c3", "needed_height": 120}` |
+| dobozon átfutó vonal | `{"line_through_box": "e12", "box": "d4"}` |
+| vonalkeresztezések száma | `{"crossings": 7}` |
+| konténerből kilógó doboz | `{"outside_container": "f2", "container": "k1"}` |
+| elszigetelt doboz, lógó vonal | `{"isolated": ["g5"]}` |
+| egymásra lógó feliratok | `{"label_overlap": ["e3", "e9"]}` |
 
-   ```bash
-   systemctl enable --now caddy
-   ```
+Pár száz token, pontos, közvetlenül javítható. Az író eszközök válasza az érintett dobozokra ugyanezt adhatja
+(`issues`), így többnyire külön hívás sem kell.
 
-   ```bash
-   systemctl restart thinknodes
-   ```
+### 3.2 A kép olcsóbban
 
-6. Az élő szerveren minden lépés engedélyköteles (AGENTS.md); ezt a felhasználó futtatja, vagy külön engedéllyel én.
+- alapból kisebb (pl. 800 képpont széles áttekintő), részletekhez a meglévő `boxes` kivágás;
+- `if_revision`: ha a lap nem változott az utolsó kép óta, a válasz „unchanged”, kép nélkül;
+- `highlight: "changed"`: az utolsó kép óta változott dobozok kiemelve;
+- nagy lapnál áttekintő + a `check_sheet` által jelzett helyek kivágása.
 
-### 2.4 Mit kell ehhez a ThinkNodes-ban változtatni
+Becslés: 3.1–3.2 együtt 1–2 nap.
 
-- **A `Host` felismerése:** ha a kérés `Host`-ja egy beállított MCP-név (pl. `THINKNODES_MCP_HOST=mcp.szerver.com` a
-  `thinknodes.env`-ben), akkor a `POST /` a központi végpont, a `GET /` a bekötési oldal, minden más 404. Így nem kell a
-  proxyban útvonalat írni, és az MCP-névről nem érhető el a szerkesztő akkor sem, ha a proxy elnézi.
-- **A válaszokban adott címek:** ma a `url` mezők a kérés eredetéből készülnek (`origin + path.address`). Az MCP-névről
-  jött kérésnél a szerkesztő címe (`THINKNODES_PUBLIC_URL=https://szerver.com`) kell, a feltöltési / letöltési jegyeké
-  viszont az MCP-név (ha a szerkesztő belső, a jegyeknek kívülről is elérhetőnek kell lenniük).
-- Az `Origin`-ellenőrzés (DNS-átkötés ellen) marad; a böngészőből jövő, idegen eredetű kérés továbbra is 403.
+## 4. Lapok le- és feltöltése, áthelyezés projektek között
 
-## 3. Egy token, az összes projekt
-
-### 3.1 Javasolt modell
-
-- A token **egy felhasználóé**, az ő jogaival dolgozik (mint ma). A `Token.project` helyett `projects: [String]?`:
-  `nil` = minden projekt, amelyet a felhasználó szerkeszthet; lista = csak ezek (ha valaki egy érzékeny projektet ki
-  akar zárni). Fejenként legfeljebb néhány token (pl. 5: géphez / klienshez egy-egy, külön visszavonhatóan).
-- **Az útvonal első tagja a projekt:** `projekt/mappa/lap`. A `browse ""` a hozzáférhető projekteket listázza
-  (név, megjelenített cím, utolsó módosítás); projektet létrehozni, átnevezni, törölni továbbra sem lehet.
-  A `create_folder` a projekt gyökerébe is írhat (`parent: "projekt"`), de projektszintre nem.
-- Az `instructions` szövege: „This connection gives access to the projects of <user> … the first part of every path is
-  the project …”. A projektlista **nem** kerül bele (változhat, és minden beszélgetésben helyet foglalna) – a `browse ""`
-  adja.
-- Projektenkénti **AI-kapcsoló** (javaslat): a projekt beállításaiban „AI (MCP) hozzáférhet”, alapból be. Az
-  adminisztrátor vagy a projekt tulajdonosa kikapcsolhatja – így egy projekt akkor is védett, ha valakinek „minden
-  projektre” szóló tokenje van.
-
-### 3.2 Alternatíva: külön „AI-fiók”
-
-Az admin létrehoz egy `AI` felhasználót, és a projektek megosztásával dönti el, mit lát. Előny: a meglévő megosztási
-felület szabályozza, a naplóban egyértelmű, ki írt. Hátrány: mindenki ugyanazzal a fiókkal dolgozik, a Log-feladatok
-(`tasks`) „a token tulajdonosáé” elve nem működik, és nem látszik, kinek a kérésére dolgozott az AI. **Nem javaslom
-alapmegoldásnak**; ha egyetlen közös AI-hozzáférés kell (pl. egy automatikus ügynöknek), a 3.1 modellben egy külön
-felhasználó tokenje ugyanezt adja.
-
-### 3.3 Átállás
-
-- Új token csak a központi végpontra készül. A régi projekt-tokenek: **javaslat**, hogy a régi címen
-  (`/<projekt>/?mcp`) egy átmeneti ideig (pl. a következő 2–3 verzióig) még működjenek, a tokenoldal jelezze, hogy
-  elavultak, utána betöltéskor törlődjenek (mint a csak olvasó tokenek). Egyszerűbb változat: azonnali megszüntetés.
-- A Fiók → AI-hozzáférés oldal: egy gomb („Token készítése”), megnevezés, választható projektszűkítés; a kész
-  token mellett a bekötési parancsok (Claude Code, Codex, claude.ai-cím).
-- Belső változások: `McpAccess.Token` (`projects`), `authenticate` nem vizsgál projektet; `McpServer.Caller.project`
-  helyett minden eszközben az útvonalból kiolvasott projekt, és **minden hívásnál újra** ellenőrzött jog (a token
-  projektlistája ∩ a felhasználó szerkeszthető projektjei ∩ az AI-kapcsoló). A `seenKey`, a mentett állapot kulcsa és
-  az `operation_id` kulcsa már most tokenhez + laphoz kötött, ez marad.
-- Tesztek: projekt-hatókör (idegen projekt, kizárt projekt, kikapcsolt AI-kapcsoló, megvont szerkesztési jog),
-  projekt létrehozása / törlése továbbra is lehetetlen, a projekt neve nem lehet `..` / üres.
-
-Becslés: 400–600 sor változás (főleg `Mcp.swift`, `McpAccess.swift`, a tokenoldal, tesztek), és az `instructions`,
-a `guide` és az `mcp.md` átírása.
-
-## 4. Kell-e külön tájékoztatás a `mcp.szerver.com`-ról?
-
-**Az AI-nak nem.** Az MCP-kliens nem olvas weboldalt: amit a szerverről tud, azt a kapcsolódáskor kapja
-(`initialize` → `instructions`), az eszközök leírásából (`tools/list`), és amikor kell, a `guide` eszközből. Ez ma is
-így működik, és jól skálázódik: a rövid rész mindig ott van, a részletes csak kérésre kerül a beszélgetésbe. Egy külön
-„olvasd el ezt az oldalt” csatorna fölösleges tokenköltség, és nem minden kliens tudja letölteni.
-
-Amit érdemes:
-
-- **Embernek:** `GET https://mcp.szerver.com/` (böngészőből) egy rövid oldal: mi ez, hol lehet tokent kérni (link a
-  szerkesztő Fiók oldalára, ha az elérhető), a bekötés parancsai. Token nem kerülhet rá.
-- **Gépnek, később:** az MCP-ben készülő „server card” (`/.well-known/mcp…`, a szerver neve, verziója, hitelesítés
-  módja) – ha a kliensek ténylegesen használni kezdik; most nem szükséges.
-- **Az `instructions` frissítése** a több projektre (3.1) és egy mondat a sablonokról / ellenőrzésről, ha elkészülnek.
-- **Új `guide`-témák:** `projects` (útvonalak, áthelyezés projektek között), `templates`, `code_maps`, `checking`.
-
-## 5. Új eszközök: lapok le- és feltöltése, áthelyezés projektek között
-
-### 5.1 Lap letöltése (`export_sheet`)
-
-Két forma, mert két különböző igény van:
+### 4.1 `export_sheet`
 
 | Forma | Mire | Hogyan |
 |---|---|---|
-| `format: "outline"` (szöveg) | az AI olvassa, átírja, más lapra viszi | a válaszban: a vázlat (dobozok, konténerek, vonalak, `kind`-ok) vagy Markdown – ez a TODO-ban már eldöntött „lap exportja szövegként” |
-| `format: "package"` (ZIP) | mentés, áttétel másik szerverre, verziókezelés a kliens gépén | egyszer használható **letöltési cím** (mint a CSV-nél: `/api/mcp-download/<jegy>`), benne a `.thnode`, a lap által használt fájlok és `.web`-ek – ugyanaz a formátum, mint a projektcsomagé, csak egy lapra / mappára szűkítve |
+| `format: "outline"` | az AI olvassa, átírja, máshová viszi | a válaszban: vázlat vagy Markdown (a TODO-ban már eldöntött „lap exportja szövegként”) |
+| `format: "package"` | mentés, áttétel, verziókezelés a kliens gépén | egyszer használható letöltési cím (`/api/mcp-download/<jegy>`); a `.thnode`, a lap fájljai és `.web`-jei, a projektcsomag formátumában (`ProjectPackage`), egy lapra / mappára szűkítve. Mentett állapotok nincsenek benne |
 
-### 5.2 Lap feltöltése (`import_sheet`)
+### 4.2 `import_sheet`
 
-- Egyszer használható **feltöltési cím** (mint az `upload_zip`), a ZIP egy 5.1-es csomag (vagy a szerkesztő
-  projektexportjának egy részlete). Cél: `folder` (projekt/mappa) és név; névütközésnél új név (`lap-2`), nem csere.
-- A bejövő `.thnode`-ot ugyanaz az ellenőrzés éri, mint a projektimportot (`ProjectPackage`): mezők, méretkorlát,
-  fájltípus, a `.web` szkriptjei **nem jóváhagyottak** (4. fejezet a `mcp.md`-ben), jelszó / jogosultság nem jön át.
-- Laplinkek: a csomagon belüliek átíródnak; a kifelé mutatók megmaradnak, de a válasz felsorolja őket
-  (`external_links`), mert a célhelyen lehet, hogy nem léteznek.
+- Egyszer használható feltöltési cím; a ZIP egy 4.1-es csomag. Cél: `projekt/mappa` és név; névütközésnél új név
+  (`lap-2`), soha nem csere.
+- Ugyanaz az ellenőrzés, mint a projektimportnál: mezők, méret, fájltípus; a `.web` szkriptjei nem jóváhagyottak;
+  jelszó, jogosultság, mentett állapot nem jön át.
+- A csomagon belüli laplinkek átíródnak; a kifelé mutatók megmaradnak, a válasz felsorolja őket (`external_links`).
 
-### 5.3 Áthelyezés és másolás projektek között
+### 4.3 Áthelyezés és másolás projektek között
 
-A mai `move_sheet` / `move_folder` kapjon projektek közötti célt (az útvonal első tagja eltérhet). Szabályok:
+A `move_sheet` / `move_folder` célja más projekt is lehet (`copy: true` másol).
 
-- Mindkét projektben szerkesztési jog kell, és mindkettőben engedélyezett az AI (3.1).
-- **Mozgatás = másolás + az eredeti a forrás projekt lomtárába.** Így visszaállítható, és a fájlok sem vesznek el. A
-  projekten belüli mozgatás marad, ahogy ma (helyben, a laplinkek követik).
-- **Fájlok:** a lap mappájának fájljai és `.web`-jei közül azok, amelyekre a lap hivatkozik, másolódnak; a más mappából
-  hivatkozott (`file_from`) fájlok is másolódnak, a doboz az új helyre mutat. Amit más lap is használ a forrásban, az
-  ott megmarad (másolás, nem mozgatás).
-- **Laplinkek:** a forrás projektben a mozgatott lapra mutató linkek nem követhetik (más projekt, más jogosultság):
-  a válasz felsorolja őket (`broken_links`), és `dry_run: true`-val előre is látszanak.
-- Publikus jog, `.web`-jóváhagyás, mentett állapotok (verziók) **nem** jönnek át; a cél projekt beállításai (téma,
-  jelszó) érvényesek.
-- A főlapot (a mappa egyetlen / fő lapját) nem lehet elvinni a mappájából; az egész mappát a `move_folder` viszi.
+- Mindkét projektben szerkesztési jog és bekapcsolt AI-hozzáférés kell.
+- **Mozgatás = másolás + az eredeti a forrás projekt lomtárába** (visszaállítható; az AI a lomtárból nem állíthat
+  vissza). Projekten belül marad a mai, helyben mozgatás.
+- Fájlok: amire a lap hivatkozik (a mappa fájljai, `.web`-ek, a `file_from` fájlok), másolódik; a forrásban, ha más
+  lap is használja, megmarad.
+- A forrásban a lapra mutató laplinkek nem követik (más projekt): a válasz felsorolja őket (`broken_links`), a
+  `dry_run: true` előre is.
+- Publikus jog, `.web`-jóváhagyás, mentett állapotok nem jönnek át; a cél projekt beállításai érvényesek.
 
-Becslés: 5.1–5.3 együtt 500–800 sor; a csomagírás és -olvasás nagy része a `ProjectPackage`-ből újrahasznosítható.
+Becslés: 4.1–4.3 együtt 2–3 nap; a csomag írása / olvasása a `ProjectPackage`-ből újrahasznosítható.
 
-## 6. Veszélyek és előnyök
+## 5. További irányok (későbbre)
 
-### 6.1 Előnyök
-
-- **Egyszerűbb bekötés:** egy cím, egy token, minden kliensben egyszer kell beállítani; nem kell projektenként új
-  csatlakozót felvenni (a claude.ai-ban ez ma projektenként egy csatlakozó).
-- **Projekteken átívelő munka:** áthelyezés, másolás, összevetés, egy kódbázis térképe több projektbe szétosztva.
-- **Tisztább hálózati határ:** külön név, külön proxy-szabály; a szerkesztő maradhat belső, csak az MCP nyilvános.
-- **Valódi tanúsítvány:** nem kell a saját CA-t a kliensekre telepíteni; a webes kliensek is elérik.
-- Egységes hely a későbbi OAuth-hoz (`/.well-known/oauth-*` az `mcp.` néven).
-
-### 6.2 Veszélyek és ellenszereik
-
-| Veszély | Miért nagyobb, mint ma | Ellenszer |
+| Irány | Lényege | Becslés |
 |---|---|---|
-| **Kiszivárgott token** | egy projekt helyett a felhasználó összes projektje sérül | fejléces token előnyben; a címben lévő token (`?mcp=`) csak külön kapcsolóval; projektszűkítés a tokenen; „utoljára használva” + IP a tokenoldalon; azonnali visszavonás; később OAuth (rövid életű tokenek) |
-| **Az AI a beszélgetésbe került szövegtől félrevezetve (prompt injection)** ír / töröl | több projekt, és projektek közötti mozgatás | a törlés ma is lomtárba megy; a mozgatás másolás + lomtár; a Log/Chat/lap szövege nem utasítás (marad); **javaslat:** a törlő és mozgató eszközök projektenként kapcsolhatók, és tokenenként napi keret (a 2026-12-10-i döntés ezt elvetette – központi végpontnál újra megbeszélendő) |
-| **Internetre kerül a szerver** | a webes klienseknek ez kell | csak az `mcp.` név nyilvános (Caddy `handle`), a `Host`-felismerés a ThinkNodes-ban is; a próbálkozás-korlát a valódi IP-re (`--trust-proxy`); választható IP-szűrés (pl. csak a használt AI-szolgáltató közzétett címtartományai + saját hálózat) |
-| **Terhelés** | minden projekt egy tokenen, több kliens | tokenenkénti korlát marad (120/perc), plusz felhasználónkénti összkorlát; a `view_sheet` raszterezése sorban (egyszerre legfeljebb N) |
-| **Adatkiszivárgás a válaszban** | egy hívás több projektet érhet | a `browse ""` csak nevet, címet ad; az eszközök csak a kért lapot olvassák; a naplóba a token nem kerül (ma is teszt ellenőrzi) |
-| **Rossz cél a mozgatásnál** | más projekt, más jogosultságú olvasók | `dry_run` kötelezően ajánlott a `guide`-ban; a válasz megmondja, kik látják a cél projektet (szerep szerint) |
-| **Visszafelé nem kompatibilis** | a régi projektcímek megszűnnek | átmeneti idő (3.3) |
-| **Tanúsítvány / proxy hibája** | új összetevő | Caddy automatikus megújítás; a ThinkNodes közvetlen 443-as módja megmarad (visszaállás a `daemon.sh`-val) |
+| **OAuth 2.1** | a webes kliensek (claude.ai, ChatGPT) csatlakozása a `?mcp=` nélkül (2.8); rövid életű tokenek | 3–4 nap |
+| **Rétegzett elrendezés** | függőségi gráfokhoz, folyamatokhoz (Sugiyama: rétegek, keresztezések csökkentése), konténerekkel; derékszögű vonalvezetés a csomópontokkal mint töréspontokkal; tömörebb fa és a zárolt dobozok megtartása (mindkettő már a TODO-ban) | 3–5 nap |
+| **`import_graph`, kódtérkép** | a kódot a kliens oldali AI elemzi, a szerverre gráf érkezik (`key`, `kind`, `parent`, élek); több szintű, laplinkkel összekötött lapok (áttekintő → modul → típus), stabil kulcsokkal frissíthető (az ember által elrendezett dobozok maradnak); a `guide` `code_maps` témája nyelvenkénti recepttel. A sablonokig a `kind` beépített alapmegjelenést kap | 2–3 nap |
+| **Mermaid-bemenet** | már eldöntött (TODO) | – |
+| **Sablonok** | később (6.3) | – |
 
-### 6.3 Javaslat a korábban elvetett két elemre
+## 6. Később
 
-A 2026-12-10-i döntés (nincs törlő-kapcsoló, nincs napi keret) a projektenkénti, jellemzően belső hálón használt
-tokenre született. Központi, internetről elérhető végpontnál **a projektenkénti AI-kapcsolót (3.1) mindenképp
-javaslom**, a napi keretet és a törlő-kapcsolót pedig érdemes újra mérlegelni. Megbeszélendő, nem része az 1–2. lépésnek.
+### 6.1 Veszélyek, előnyök – mi változott a döntésekkel
 
-## 7. Gyors ellenőrzés a kliens oldalán
-
-A mai `view_sheet` egy legfeljebb 1600 képpont széles PNG-t ad (MCP `image` tartalomként). Ez drága: a modellek a képet a
-**képpontszám** szerint számolják (nem a fájlméret szerint – PNG, JPEG vagy WebP ugyanannyi), egy 1200×800-as kép
-nagyjából 1300 token, és sok hibát (2 doboz 5 képponttal fedi egymást) a kép alapján az AI nem is lát biztosan.
-
-### 7.1 `check_sheet` – hibalista kép nélkül (**ez a fő javaslat**)
-
-A szerver a lap geometriájából (ugyanabból, amiből a képet rajzolja) kiszámolja, és JSON-ban adja vissza:
-
-| Ellenőrzés | Példa a válaszban |
+| | |
 |---|---|
-| egymást fedő dobozok | `{"overlap": ["a1", "b7"], "area": 340}` |
-| kilógó / levágott szöveg (a doboz kisebb, mint a szöveg) | `{"text_overflow": "c3", "needed_height": 120}` |
-| dobozon átfutó vonal | `{"line_through_box": "e12", "box": "d4"}` |
-| egymást keresztező vonalak száma | `{"crossings": 7}` |
-| konténerből kilógó doboz | `{"outside_container": "f2", "container": "k1"}` |
-| vonal nélküli (elszigetelt) doboz, lógó vonal | `{"isolated": ["g5"]}` |
-| egymásra lógó feliratok (vonal, név, megjegyzés) | `{"label_overlap": ["e3", "e9"]}` |
-| túl hosszú szöveg egy dobozban (javaslat a bontásra) | `{"long_text": "h1", "chars": 1800}` |
+| Kiszivárgott token | a felhasználó összes projektjét éri el. Ellenszer: csak fejléces token (a cím nem kerül naplóba, előzménybe), több külön visszavonható token, az admin elveheti, projektenkénti kapcsoló, és a mentett állapotokhoz / lomtárhoz az AI nem fér hozzá, így minden visszaállítható |
+| Félrevezetett AI (prompt injection) | több projekt érhető el; a törlés lomtárba megy, a mozgatás másolás + lomtár, a szöveg nem utasítás (marad). A napi keret és a törlő-kapcsoló a 2026-12-10-i döntés szerint nem készül |
+| Elérhetőség | a `/mcp` a meglévő néven, a meglévő tanúsítvánnyal megy; kívülről csak akkor érhető el, ha a szerver eddig is az volt |
+| Webes kliensek | OAuth-ig nem csatlakozhatnak (2.8) |
 
-- Pár száz token, pontos, és az AI közvetlenül javítani tudja (`edit_sheet`, `arrange_sheet`).
-- **Az író eszközök válasza is tartalmazhatja** (`issues`, csak az érintett dobozokra), így legtöbbször külön hívás
-  sem kell.
-- A szöveg méretének becslése ugyanaz, amit a szerveres kép rajzolója használ (`ThinkRender`), tehát a kép és a lista
-  egyezik.
+### 6.2 `mcp.szerver.com` (Vapor, proxy nélkül)
 
-### 7.2 A kép olcsóbban
+Amikor sorra kerül:
 
-- **Alapból kisebb** (pl. 800 képpont széles áttekintő), a részletekhez a meglévő `boxes` kivágás.
-- **Csak változáskor:** `if_revision`: ha a lap revíziója nem változott az utolsó kép óta, a válasz „unchanged”, kép
-  nélkül.
-- **Különbségkép:** `highlight: "changed"` – az utolsó `view_sheet` óta változott dobozok kiemelve, a többi halványan.
-- **Csempék:** nagy lapnál egy kis áttekintő + a hibás részek kivágása (a `check_sheet` helyeiből).
-- A kép ma is MCP `image` tartalomként megy ki (nem a JSON szövegében), ez így marad.
+- DNS: `mcp.szerver.com` `A` / `AAAA` rekord vagy `CNAME szerver.com.`; a webes kliensekhez az internetről elérhetőnek
+  kell lennie (a felhőjükből hívnak), firewalld-ben a `https` szolgáltatás nyitva, routeren a 443 továbbítva.
+- Vapor: ha a kérés `Host`-ja a beállított MCP-név (`THINKNODES_MCP_HOST`), akkor a `POST /` a végpont, a `GET /` a
+  tájékoztató, minden más 404; a válaszokban a szerkesztő címe a `THINKNODES_PUBLIC_URL`.
+- Tanúsítvány a két névre (vagy helyettesítő karakteres): a mai `--tls-cert:` / `--tls-key:` kapcsolókkal; Let's Encrypthez
+  certbot (DNS-kihívással, vagy HTTP-kihívással, ha a Vapor kiszolgálja a `/.well-known/acme-challenge/` címet a
+  80-as porton), megújításkor másolás a `thinknodes` felhasználónak és a szolgáltatás újraindítása. Később a Vapor
+  maga is újratöltheti a tanúsítványt újraindítás nélkül.
 
-### 7.3 Térkép szövegként (kiegészítő)
+### 6.3 Sablonok
 
-A `read_sheet` `detail: true` mellé egy tömör „rács” forma: a dobozok sorrendje soronként és oszloponként, a szomszédok
-és a vonalak iránya. Kép nélkül ad térbeli képet az AI-nak (pl. „a b7 a c3 alatt, átfedésben”). Olcsó, de a 7.1 után
-csak akkor, ha a gyakorlat szerint kell.
+A sablon egy ThinkNodes-lap („Sablonok” projekt), a jelmagyarázat dobozai a fajták (`service`, `database`, `calls`…)
+megjelenésével; az AI csak `kind`-ot ad, a kinézetet a sablon adja; `list_templates`, `template` mező,
+`apply_template`. A kódtérkép és a Mermaid-bemenet ezzel lesz igazán egységes. Részletek a sorra kerüléskor.
 
-## 8. Egységes gráfok, sablonok, kódbázisok rajza
+## 7. Sorrend
 
-### 8.1 Sablonok
-
-Cél: ugyanarra a kérésre minden AI (és ugyanaz az AI máskor is) ugyanúgy kinéző ábrát rajzoljon.
-
-- **A sablon maga is egy ThinkNodes-lap** egy „Sablonok” projektben (ember szerkeszti a szerkesztőben): a lap
-  jelmagyarázat-dobozai a „fajták”: a doboz neve a fajta neve (`service`, `database`, `queue`, `external`, `ui`…), a
-  doboz alakja, színe, betűje a fajta megjelenése; a vonalak ugyanígy (`calls`, `imports`, `data`, `async`). A lap
-  témája, háttere és az elrendezés (`layout`) is a sablon része.
-- Az AI csak **fajtát** ad: `{"id": "api", "text": "REST API", "kind": "service"}`; a megjelenést a sablon adja. Így
-  nem kell színeket és alakokat találgatnia, és ha a sablon változik, az `apply_template` a meglévő lapokat is
-  átfestheti.
-- Eszközök: `list_templates` (név, leírás, fajták egy sorban), `create_sheet` / `add_to_sheet` `template` mezővel,
-  `apply_template` (meglévő lapra). A sablon jelmagyarázata választhatóan a lapra is kerül.
-- Kezdő sablonok: rendszerarchitektúra, adatfolyam, modul-függőség, osztály / típus, állapotgép, folyamat (BPMN-szerű),
-  ER (adatmodell), szekvencia (idővonal), gondolattérkép.
-- A Mermaid-bemenet (TODO, már eldöntött) a sablonnal együtt a legerősebb: a Mermaid adja a szerkezetet, a sablon a
-  kinézetet (a Mermaid `classDef` → fajta).
-
-### 8.2 Automatikus elrendezés
-
-A mai öt mód (`down`, `right`, `radial`, `grid`, `playful`) fákra jó; kódhoz és folyamathoz **nem fa** kell:
-
-| Új elem | Mire | Becslés |
-|---|---|---|
-| **rétegzett elrendezés** (Sugiyama: rétegek, keresztezések csökkentése baricentrummal, koordináták) | függőségi gráf, adatfolyam, folyamat körökkel | 600–900 sor, a legnagyobb nyereség |
-| konténerek tisztelete (összetett gráf: a modulok konténerek, bennük a fájlok) | kódtérkép | a rétegzett elrendezés része, +200–300 sor |
-| derékszögű vonalvezetés, a meglévő **csomópontokkal** mint töréspontokkal | átlátható nagy ábrák | 300–500 sor |
-| tömörebb fa (TODO-ban már szerepel) | nagy fák | 150 sor |
-| `arrange_sheet` `keep`: a zárolt / ember által elhelyezett dobozok maradnak (TODO-ban) | vegyes munka | 100 sor |
-
-A `check_sheet` keresztezésszáma (7.1) egyben az elrendezés minőségének mérőszáma: a tesztek ezt figyelhetik.
-
-### 8.3 Kódbázis és program vizuálisan: `import_graph`
-
-**Elv:** a kódot a kliens oldali AI elemzi (neki van hozzáférése a forráshoz és eszközökhöz); a szerver nem futtat
-elemzőt és nem hív nyelvi modellt (a `mcp-plan.md` költség-elve). A szerverre egy **gráf** érkezik:
-
-```json
-{
-  "template": "Sablonok/Modul-függőség",
-  "root": "projekt/Kódtérkép",
-  "nodes": [
-    {"key": "ThinkCore", "kind": "module", "text": "ThinkCore\nmodell, tárolás"},
-    {"key": "ThinkCore/Model.swift", "kind": "file", "parent": "ThinkCore", "text": "Model.swift", "lines": 4900}
-  ],
-  "edges": [
-    {"from": "ThinkNodes", "to": "ThinkCore", "kind": "imports"}
-  ],
-  "max_per_sheet": 60
-}
-```
-
-- **Szintek, külön lapokon:** áttekintő lap (modulok), modulonként egy lap (fájlok / típusok), igény szerint típusonként
-  (metódusok, hívások). A dobozok **laplinkkel** vezetnek egy szinttel lejjebb; a `max_per_sheet` felett a szerver
-  magától bont.
-- **Stabil kulcsok (`key`)**: újrafuttatáskor nem új lap készül, hanem frissül: a meglévő doboz a helyén marad (amit
-  ember elrendezett, megmarad), az új a rétegzett elrendezéssel kerül be, a megszűnt megjelölve vagy lomtárba (válaszható).
-  Így a kódtérkép a kóddal együtt karbantartható (pl. minden kiadás után).
-- **Méret:** egy hívás legfeljebb 500 doboz (mai korlát); nagyobbhoz több hívás `operation_id`-vel, vagy feltöltési
-  címre küldött JSON.
-- **A kliensnek recept a `guide` `code_maps` témájában:** mit érdemes kinyerni nyelvenként (Swift: `swift package
-  describe --type json` a modulokhoz, `import`-sorok a függőségekhez; JS/TS: `import`-gráf; Python: `import`-ok), és
-  mekkora részletesség ad olvasható ábrát (modulonként 10–40 doboz).
-- Egyéb nézetek ugyanebből a gráfból: hívási lánc egy belépési ponttól (szekvencia-sablon), adatmodell (ER-sablon),
-  állapotgép (a `switch`/`enum` alapján, ha a kliens kinyeri).
-
-Becslés: `import_graph` 500–800 sor (a rétegzett elrendezés nélkül), a sablonok 400–600 sor.
-
-## 9. Ütemezés (javasolt sorrend)
-
-| # | Lépés | Fő munka | Becslés |
+| # | Lépés | Becslés | Állapot |
 |---|---|---|---|
-| 1 | Domain + proxy | `daemon.sh` proxy-mód (`--proxy:8080`: HTTP, `127.0.0.1`, `--secure-cookies --trust-proxy`), Caddy-minta a `deploy/` alá, `THINKNODES_MCP_HOST`, `THINKNODES_PUBLIC_URL`, `Host`-felismerés, bekötési oldal; éles beállítás a felhasználóval | 1 nap + éles próba |
-| 2 | Egy token, projekt az útvonalban | 3. fejezet; `instructions`, `guide`, `mcp.md` | 2–3 nap |
-| 3 | `check_sheet` + kisebb / változáskori kép | 7.1, 7.2 | 1–2 nap |
-| 4 | Lap le- és feltöltés, áthelyezés projektek között | 5. fejezet | 2–3 nap |
-| 5 | Sablonok (+ a már eldöntött Mermaid-bemenet) | 8.1 | 2–3 nap |
-| 6 | Rétegzett elrendezés, konténerekkel | 8.2 | 3–4 nap |
-| 7 | `import_graph`, kódtérkép-recept | 8.3 | 2–3 nap |
-| – | OAuth 2.1 | `mcp-plan.md` 8. fejezet; a központi végpont után valószínűbben kell (webes csatlakozók, a címben lévő token kiváltása) | 3–4 nap |
+| 1 | `/mcp`, egy token, projekt az útvonalban, kapcsolók, tájékoztatás (2. fejezet) | 2–3 nap | kész |
+| 2 | `check_sheet`, olcsóbb kép (3. fejezet) | 1–2 nap | kész |
+| 3 | lap le- és feltöltés, áthelyezés projektek között (4. fejezet) | 2–3 nap | kész |
+| később | OAuth a webes klienseknek (2.8), `import_graph` (5. fejezet), `mcp.szerver.com` (6.2), sablonok (6.3) | – | nyitott |
 
-Az 1. és a 3. lépés egymástól független; a 4. a 2.-re épül; a 7. az 5.-re és a 6.-ra.
+Megvalósítási eltérések a tervtől (2026-12-10):
+- A projektek közötti **lapmozgatás** saját másolással megy (a lap fájljai és weboldalai a cél lap mappájába, a laplinkek
+  abszolúttá válnak); a **mappamozgatás** és az `import_sheet` a projektcsomagon (`ProjectPackage`) át, ezért a csomag
+  mindig új mappa lesz a célban. Ami nem másolható (túl nagy fájl, hiányzó weboldal), annak a doboza kimarad
+  (`not_copied`, `boxes_left_out`).
+- A `check_sheet` a vonalat egyenesként vizsgálja; a görbe vonal és a kézi töréspont ettől eltérhet.
+- A rétegzett elrendezést közben egy másik munkamenet elkészítette (1.58).
 
-## 10. Döntendő kérdések
+## 8. Eldöntött kérdések (2026-12-10)
 
-1. Domain: **A) Caddy** (javasolt), B) ThinkNodes saját tanúsítvánnyal, vagy C) útvonal a meglévő néven?
-2. A szerkesztő (`szerver.com`) maradjon-e belső hálón, és csak az `mcp.` legyen nyilvános?
-3. Token: felhasználónként (javasolt, projektszűkítéssel) vagy közös AI-fiók?
-4. A régi projekt-tokenek: átmeneti idő, vagy azonnali megszűnés?
-5. Projektenkénti AI-kapcsoló: legyen-e (javasolt: igen, alapból be)?
-6. A címben adott token (`?mcp=`) a központi végponton: maradjon alapból engedélyezve, vagy admin-kapcsolóval?
-7. Napi keret és törlő / mozgató eszközök kapcsolója: újra megnyitjuk-e a 2026-12-10-i döntést (6.3)?
-8. Projektek közötti mozgatás: a forrásban lomtárba kerüljön (javasolt), vagy csak másolás legyen?
-9. Sablonok helye: egy „Sablonok” projekt a szerveren (javasolt), vagy beépített, kódban tartott sablonok?
-10. A kódtérkép frissítésekor a megszűnt elemek: lomtárba, vagy megjelölve a lapon maradjanak?
+1. **Mentett állapot:** az AI-nak nincs eszköze a mentett állapotokhoz és a lomtárhoz; a szerver automatikus mentése
+   az AI első módosítása előtt marad.
+2. **Webes kliensek:** most csak a tokent fejlécben küldő AI-alkalmazások; a claude.ai / ChatGPT OAuth-tal, később.
+3. **Projektek közötti mozgatás:** másolás + az eredeti a forrás projekt lomtárába.
+4. **Éles szerver:** nincs `mcp` nevű projekt.

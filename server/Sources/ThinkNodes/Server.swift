@@ -820,7 +820,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     let mcpAccess = McpAccess(file: store.dataRoot.appendingPathComponent(".mcp.json"))
     configureAdmin(app, store: store, live: live, google: google != nil, mcp: mcpAccess)
     configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts, google: google != nil)
-    // MCP-végpont külső AI-nak (docs/mcp-plan.md): a végpont a munkamenet nélküli gyökéren, a tokenoldal a Fiók alatt.
+    // MCP-végpont külső AI-nak (docs/mcp-kozponti-vegpont-plan.md): `POST /mcp` a munkamenet nélküli gyökéren, a tokenoldal a Fiók alatt.
     configureMcp(application, pages: app, store: store, live: live, track: track.track, access: mcpAccess, passwordAttempts: passwordAttempts)
 
     /// A lap szerkesztője (docs/url-plan.md: a mappa címe query nélkül, vagy `?page=<lap>`). A `path` feloldott lap (a
@@ -1841,7 +1841,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             // A projekt átnevezése: a projekt abszolút laplinkjei (`/regi/...`) az új névre.
             if action.action == "rename", action.scope == "project", let result, result.parts[0] != path.parts[0] {
                 _ = updateFolderLinks(project: result.parts[0], from: [path.parts[0]], to: [result.parts[0]], identity: identity)
-                mcpAccess.renameProject(from: path.parts[0], to: result.parts[0])
             }
             // Lap átnevezése: a rá mutató laplinkek (`mappa/lapnév`) az új nevet kapják, mint a mappa átnevezésénél.
             if action.action == "rename", let result, result.parts == path.parts, let old = path.sheet, let new = result.sheet, old != new {
@@ -1929,7 +1928,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let user = try identity.editor()
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
-        guard ["mode", "password", "freeze", "hide", "pin", "raster", "picture", "rename", "delete"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
+        guard ["mode", "password", "freeze", "hide", "pin", "ai", "raster", "picture", "rename", "delete"].contains(form.action), let raw = req.parameters.get("project") else { throw Abort(.badRequest) }
         let path = try store.sheetPath([raw])
         var back = mapAddress(path.folderURL, page: form.sheet)
         let operation = DocumentAction(scope: "project", action: form.action, value: form.action == "password" ? form.value ?? "" : form.value)
@@ -1945,7 +1944,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                     // A projekt átnevezése: a projekt abszolút laplinkjei (`/regi/...`) az új névre (mint az /api/document-nél).
                     if form.action == "rename", let moved, moved.parts[0] != path.parts[0] {
                         _ = updateFolderLinks(project: moved.parts[0], from: [path.parts[0]], to: [moved.parts[0]], identity: identity)
-                        mcpAccess.renameProject(from: path.parts[0], to: moved.parts[0])
                     }
                     return moved
                 }
@@ -3041,11 +3039,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     /// az útvonalban nem cím: a lapot a `?page=` jelöli.
     @Sendable func worksheetOrPresentation(_ req: Request) async throws -> Response {
         let identity = try session(req, store: store)
-        // `/<projekt>/?mcp` böngészőből: a végpont POST-ot vár (Mcp.swift); itt a projekt tokenjeinek oldala nyílik
-        // (a címben esetleg megadott token nem megy tovább).
-        if mcpQuery(req) != nil, let first = req.url.path.split(separator: "/").first {
-            return redirect("/account/mcp?project=" + String(first))
-        }
         let candidates = try WebPresentationRequest.candidates(req.url.path)
         if !candidates.isEmpty, let result = try await serveWebPresentation(req, candidates: candidates, identity: identity, store: store, webSessions: webSessions) {
             return result
@@ -3997,6 +3990,9 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     // Főoldali rögzítés: a gomb csak a projekt létrehozójának és az adminnak (a többieknek az állapota).
     rows.append(setting("Rögzítés", rule.pinned == true ? "Elöl rögzítve a főoldalon" : "Nincs rögzítve",
                         access.invitable ? action(rule.pinned == true ? "Rögzítés feloldása" : "Rögzítés elöl", "pin", icon: "pin") : ""))
+    // Külső AI (MCP) hozzáférése: a projekt létrehozója és az admin kapcsolja; a többieknek az állapota.
+    rows.append(setting("AI-hozzáférés", rule.mcpOff == true ? "Kikapcsolva: külső AI (MCP) nem éri el a projektet" : "Bekapcsolva: külső AI (MCP) a felhasználó tokenjével, az ő jogaival éri el",
+                        access.invitable ? action(rule.mcpOff == true ? "AI-hozzáférés bekapcsolása" : "AI-hozzáférés kikapcsolása", "ai", icon: "code") : ""))
     // Szerveres .web-raszterezés (ServerRaster.swift): csak az Admin kapcsolhatja; a többieknek az állapota.
     rows.append(setting("Szerveres kép", rule.serverRaster == true ? "A .web képek a szerveren készülnek (ha az Admin panelen be van kapcsolva)" : "A .web képek a böngészőben készülnek",
                         session.user?.role == .admin ? action(rule.serverRaster == true ? "Szerveres kép tiltása" : "Szerveres kép engedélyezése", "raster", icon: "code") : ""))
@@ -4735,7 +4731,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             <label class="check"><input type="checkbox" name="enabled"\(mcp.enabled ? " checked" : "")>MCP-végpont bekapcsolva</label>
             <button class="button primary" type="submit">\(uiIcon("save"))Mentés</button>
           </form>
-          <p class="muted">Kikapcsolva egyetlen token sem működik. A tokenek a <a href="#users">Felhasználók</a> szekcióban látszanak és törölhetők; újat mindenki a <a href="/account/mcp">Fiókom → AI-hozzáférés</a> oldalon készít.</p>
+          <p class="muted">A végpont címe <code>/mcp</code>; alapból bekapcsolva. Kikapcsolva egyetlen token sem működik. Egy token a felhasználó összes projektjére szól (ahol a projekt beállításában az AI-hozzáférés nincs kikapcsolva). A tokenek a <a href="#users">Felhasználók</a> szekcióban látszanak és törölhetők; újat mindenki a <a href="/account/mcp">Fiókom → AI-hozzáférés</a> oldalon készít.</p>
         </section>
         """
     // Szekciójelvény: az a szekció kapja, amelyikben elintézendő tétel van (ezek adják össze a fejléc Admin gombjának
@@ -4953,7 +4949,6 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             """
             <li><label class="check"><input type="checkbox" name="tokens[]" value="\(escaped(token.id))" form="mcp-token-delete" aria-label="AI-token kijelölése törlésre · \(escaped(name)) · \(escaped(token.label))">
               <span class="token-label">\(escaped(token.label))</span></label>
-              <span class="token-project">\(escaped(token.project))</span>
               <span class="muted">létrehozva \(day.string(from: token.created))</span>
               <span class="muted">\(token.used.map { "utoljára használva " + stamp.string(from: $0) } ?? "még nem használt")</span></li>
             """

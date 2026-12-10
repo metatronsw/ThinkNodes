@@ -864,8 +864,8 @@ package struct WorksheetPath: Sendable {
     /// Kanonikus cím a gyökér után, kódolt szegmensekkel: lapnál `mappa/lapnév`, feloldatlan főlapnál a mappa címe.
     package let url: String
 
-    /// Az első szegmensként foglalt nevek: a szerver saját címei, és a `common` (a közös könyvtár statikus címe, `/common/...`).
-    private static let reserved = ["account", "admin", "api", "common", "export", "login", "logout", "health", "open", "vendor"]
+    /// Az első szegmensként foglalt nevek: a szerver saját címei (az `mcp` a központi MCP-végpont), és a `common` (a közös könyvtár statikus címe, `/common/...`).
+    private static let reserved = ["account", "admin", "api", "common", "export", "login", "logout", "health", "mcp", "open", "vendor"]
 
     /// A mappa útvonala kódolt szegmensekkel, perjelek nélkül a két végén (`projekt/sub`); API-címekhez és azonosítónak.
     package var folderURL: String { parts.map(Self.encodeSegment).joined(separator: "/") }

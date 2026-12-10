@@ -2,17 +2,18 @@ import Crypto
 import Foundation
 import ThinkRender
 
-/// Az MCP-végpont (`POST /mcp`, docs/mcp-plan.md) kapcsolója és a személyes tokenek. Külön fájlban él az adatmappában
-/// (`.mcp.json`, csak a tulajdonos olvashatja); a tokeneknek csak az SHA-256 lenyomata tárolódik, a teljes érték egyszer,
-/// létrehozáskor látszik. A token egy projektre szól, és a felhasználó nevében, annak jogaival dolgozik; a fiók törlésével érvényét veszti
-/// (a jelszó cseréje nem vonja vissza – az a Fiók oldalon, tokenenként történik).
+/// Az MCP-végpont (`POST /mcp`, docs/mcp-kozponti-vegpont-plan.md) kapcsolója és a személyes tokenek. Külön fájlban él az
+/// adatmappában (`.mcp.json`, csak a tulajdonos olvashatja); a tokeneknek csak az SHA-256 lenyomata tárolódik, a teljes érték
+/// egyszer, létrehozáskor látszik. A token a felhasználó nevében, annak jogaival dolgozik, az összes projektjében (ahol a projekt
+/// AI-kapcsolója be van kapcsolva); a fiók törlésével érvényét veszti (a jelszó cseréje nem vonja vissza – az a Fiók oldalon,
+/// tokenenként történik). Egy felhasználónak több tokenje lehet, az admin bármelyiket visszavonhatja.
 final class McpAccess: @unchecked Sendable {
     struct Token: Codable, Sendable, Equatable {
         var id: String
         var user: String
-        /// A projekt (a mappa fizikai neve), amelyre a token szól: a végpont címe `/<projekt>/?mcp`. A projekt
-        /// átnevezését a token követi (`renameProject`); a kliensben csak a címet kell átírni.
-        var project: String
+        /// Régi, egy projektre szóló token jele (a `/<projekt>/?mcp` végponté): ilyen már nem készül, a meglévők
+        /// betöltéskor törlődnek (döntés 2026-12-10).
+        var project: String?
         var label: String
         var hash: String
         var created: Date
@@ -22,7 +23,8 @@ final class McpAccess: @unchecked Sendable {
     }
 
     private struct Stored: Codable {
-        var enabled: Bool?
+        /// Az Admin kapcsolója: nil = bekapcsolva (alapból be, döntés 2026-12-10). A régi `enabled` mezőt nem olvassuk.
+        var disabled: Bool?
         var tokens: [Token] = []
     }
 
@@ -39,19 +41,21 @@ final class McpAccess: @unchecked Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         stored = (try? Data(contentsOf: file)).flatMap { try? decoder.decode(Stored.self, from: $0) } ?? Stored()
-        // Csak olvasó token már nem készíthető, a korábban készültek megszűnnek (döntés 2026-12-10): betöltéskor törlődnek.
-        if stored.tokens.contains(where: { $0.readOnly == true }) {
-            stored.tokens.removeAll { $0.readOnly == true }
+        // A csak olvasó és a projektenkénti (régi) tokenek megszűnnek (döntések 2026-12-10): betöltéskor törlődnek.
+        // A fájl a mostani alakban íródik vissza (a régi `enabled` mező is kikerül).
+        let raw = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        if stored.tokens.contains(where: { $0.readOnly == true || $0.project != nil }) || raw?["enabled"] != nil {
+            stored.tokens.removeAll { $0.readOnly == true || $0.project != nil }
             try? save()
         }
     }
 
-    /// Az Admin kapcsolója; alapból ki.
-    var enabled: Bool { lock.withLock { stored.enabled == true } }
+    /// Az Admin kapcsolója; alapból be.
+    var enabled: Bool { lock.withLock { stored.disabled != true } }
 
     func setEnabled(_ on: Bool) throws {
         try lock.withLock {
-            stored.enabled = on ? true : nil
+            stored.disabled = on ? nil : true
             try save()
         }
     }
@@ -81,7 +85,7 @@ final class McpAccess: @unchecked Sendable {
     }
 
     /// Új token; a visszaadott titok csak most látható.
-    func create(user: String, project: String, label rawLabel: String) throws -> (token: Token, secret: String)? {
+    func create(user: String, label rawLabel: String) throws -> (token: Token, secret: String)? {
         let label = String(rawLabel.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(Self.labelLimit))
         var bytes = [UInt8](repeating: 0, count: 32)
         var generator = SystemRandomNumberGenerator()
@@ -90,20 +94,11 @@ final class McpAccess: @unchecked Sendable {
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return try lock.withLock {
             guard stored.tokens.filter({ $0.user == user }).count < Self.perUser else { return nil }
-            let token = Token(id: UUID().uuidString.lowercased(), user: user, project: project, label: label.isEmpty ? "Token" : label,
+            let token = Token(id: UUID().uuidString.lowercased(), user: user, project: nil, label: label.isEmpty ? "Token" : label,
                               hash: Self.digest(secret), created: Date(), used: nil, readOnly: nil)
             stored.tokens.append(token)
             try save()
             return (token, secret)
-        }
-    }
-
-    /// A projekt átnevezése után a tokenjei az új névre szólnak (különben érvényüket vesztenék).
-    func renameProject(from old: String, to new: String) {
-        lock.withLock {
-            guard old != new, stored.tokens.contains(where: { $0.project == old }) else { return }
-            for index in stored.tokens.indices where stored.tokens[index].project == old { stored.tokens[index].project = new }
-            try? save()
         }
     }
 
@@ -238,6 +233,19 @@ final class McpRuntime: @unchecked Sendable {
         lock.withLock {
             guard let entry = seen[key], Date().timeIntervalSince(entry.at) < Self.seenLifetime else { return nil }
             return (entry.nodes, entry.edges)
+        }
+    }
+
+    /// A `view_sheet` utolsó képének dobozai (lapra és tokenre): a `highlight: "changed"` ehhez hasonlít.
+    private var views: [String: (nodes: [Idea], at: Date)] = [:]
+
+    func viewed(_ key: String) -> [Idea]? { lock.withLock { views[key]?.nodes } }
+
+    func remember(view key: String, _ sheet: Worksheet) {
+        let now = Date()
+        lock.withLock {
+            if views.count >= 200, let oldest = views.min(by: { $0.value.at < $1.value.at })?.key { views.removeValue(forKey: oldest) }
+            views[key] = (sheet.nodes, now)
         }
     }
 

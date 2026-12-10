@@ -62,9 +62,8 @@ Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3), release-fordítás 
 + Példány dobozok: teljesítménymérés a próba után (`chrome-dragdelay.mjs`, `chrome-type.mjs` példányokkal teli lapon); előtte szólni kell.
 
 ### MCP: központi végpont, egy token (`server/docs/mcp-kozponti-vegpont-plan.md`, 2026-12-10)
-* A terv 10. fejezetének döntései: domain-változat (Caddy / saját tanúsítvány / útvonal), a szerkesztő maradjon-e belső, felhasználónkénti token vagy AI-fiók, a régi projekt-tokenek sorsa, projektenkénti AI-kapcsoló, a címben adott token, napi keret és törlő-kapcsoló újranyitása, mozgatás projektek között (lomtár vagy csak másolás), sablonok helye, kódtérkép frissítésekor a megszűnt elemek.
-+ Éles szerveren: DNS-rekord (`mcp.`), router-porttovábbítás (80, 443), firewalld, Caddy telepítése és SELinux-beállítás (a terv 2.3 fejezete); elérés kívülről.
-- A jóváhagyott lépések megvalósítása a terv 9. fejezetének sorrendjében: proxy-mód és `Host`-felismerés, egy token, `check_sheet`, lap le-/feltöltés és áthelyezés projektek között, sablonok, rétegzett elrendezés, `import_graph`.
++ Éles próba a frissítés után: token a Fiókom → AI-hozzáférés oldalon, Claude Code / Codex a `https://<szerver>/mcp` címmel; `browse ""`, egy lap áthelyezése két saját projekt között, a projekt AI-kapcsolója a Projekt beállításaiban. A régi (`?mcp=`) kapcsolatokat a kliensekben törölni kell.
+- Később: OAuth a webes klienseknek (claude.ai, ChatGPT), `import_graph`, `mcp.szerver.com` a Vaporban (proxy nélkül), sablonok.
 
 ### MCP: félretett fejlesztések és javítások (2026-12-10)
 * A tanulmány többi javaslata nem készül el (döntés 2026-12-10): törlő eszközök kapcsolója és napi keret tokenenként, MCP Apps. Ha később mégis kell, újra megbeszélendő.

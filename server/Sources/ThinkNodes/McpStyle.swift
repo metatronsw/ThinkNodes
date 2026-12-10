@@ -111,7 +111,7 @@ struct BoxStyle: Equatable {
             tags = list
         }
         if let raw = item["sheet"], !(raw is NSNull) {
-            guard let value = raw as? String else { throw OutlineError("\(place).sheet must be a sheet path inside the project.") }
+            guard let value = raw as? String else { throw OutlineError("\(place).sheet must be a sheet path starting with the project, like \"project/folder/sheet\".") }
             sheet = value
         }
         preview = try flag(item, "preview", at: place)
@@ -128,7 +128,7 @@ struct BoxStyle: Equatable {
             || align != nil || valign != nil
     }
 
-    /// - `project`: a projekt kulcsa (a laplink teljes útvonalához).
+    /// - `project`: a lap projektje; a laplink (`sheet`) a projekttel kezdődik, és csak ugyanebbe a projektbe mutathat.
     func apply(to node: inout Idea, project: String, at place: String) throws {
         if changesText || background != nil || animation != nil {
             guard node.isBox else { throw OutlineError("\(place): text style, background and animation apply to plain boxes only (this is a \(node.type)).") }
@@ -161,9 +161,13 @@ struct BoxStyle: Equatable {
             if sheet.trimmingCharacters(in: .whitespaces).isEmpty {
                 if node.link?.kind == .sheet { node.link = nil; node.staticPreview = nil }
             } else {
-                let parts = sheet.split(separator: "/").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                let given = sheet.split(separator: "/").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                guard given.first?.precomposedStringWithCanonicalMapping == project else {
+                    throw OutlineError("\(place).sheet must be a sheet path of the same project, starting with it: \"\(project)/folder/sheet\".")
+                }
+                let parts = Array(given.dropFirst())
                 let link = NodeLink(kind: .sheet, target: "/" + ([project] + parts).map(WorksheetPath.encodeSegment).joined(separator: "/"))
-                guard !project.isEmpty, !parts.isEmpty, !parts.contains(".."), link.isValid else { throw OutlineError("\(place).sheet must be a sheet path inside the project, like \"folder/sheet\".") }
+                guard !project.isEmpty, !parts.isEmpty, !parts.contains(".."), link.isValid else { throw OutlineError("\(place).sheet must be a sheet path of the project, like \"\(project)/folder/sheet\".") }
                 node.link = link
                 node.staticPreview = true
             }
@@ -199,12 +203,12 @@ struct BoxStyle: Equatable {
         item["color"] = Outline.colorName(node.fill)
         if node.link != nil, node.link?.kind != .web, node.staticPreview != true { item["preview"] = true }
         if let link = node.link, link.kind == .web {
-            item["web"] = link.target
+            item["web"] = project.isEmpty ? link.target : project + "/" + link.target
             item["web_mode"] = node.webView == "plain" ? "passive" : "live"
             if let scale = node.webScale { item["web_zoom"] = (scale * 100).rounded() }
             if let page = node.webPage { item["web_page"] = page }
         }
-        if let source = node.file?.source { item["file_from"] = source }
+        if let source = node.file?.source { item["file_from"] = project.isEmpty ? source : ([project] + source.split(separator: "/").map(String.init)).joined(separator: "/") }
         if let chart = node.chart { item["chart"] = chart.kind }
         if node.isBox {
             if node.shape != .rounded { item["shape"] = node.shape.rawValue }
@@ -224,8 +228,7 @@ struct BoxStyle: Equatable {
         if node.locked == true { item["locked"] = true }
         if let tags = node.tags { item["tags"] = tags }
         if let link = node.link, link.kind == .sheet {
-            let parts = WorksheetLink.resolve(link.target, from: [project])
-            item["sheet"] = (parts.first == project ? Array(parts.dropFirst()) : parts).joined(separator: "/")
+            item["sheet"] = WorksheetLink.resolve(link.target, from: [project]).joined(separator: "/")
         }
         return item
     }

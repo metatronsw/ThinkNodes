@@ -1,3 +1,7 @@
+- 2026-12-10 · MCP: központi végpont (`POST /mcp`, az `mcp` foglalt projektnév), felhasználónkénti token az összes projektre (a projektenkénti tokenek és a `?mcp=` cím megszűntek), minden útvonal a projekttel kezdődik, `browse ""` a projektek listája, a `tasks` minden projekt feladatait adja; `GET /mcp` rövid tájékoztató.
+- 2026-12-10 · MCP: a végpont alapból bekapcsolva; új projektenkénti AI-kapcsoló a Projekt beállításaiban (a létrehozó és az admin állítja), szintén alapból be.
+- 2026-12-10 · MCP: `check_sheet` (átfedés, kilógó szöveg, konténerből kilógó doboz, dobozon átfutó vonal, egymásra lógó felirat, elszigetelt doboz, keresztezések) kép nélkül; az író eszközök `issues` mezőben jelzik az érintett hibákat; a `view_sheet` alapból 800 képpont, `if_revision` és `highlight: "changed"`.
+- 2026-12-10 · MCP: `export_sheet` (vázlat vagy csomag letöltési címmel), `import_sheet` (csomag új mappaként), `move_sheet` / `move_folder` más projektbe (másolás a fájlokkal és weboldalakkal, az eredeti a forrás lomtárába, `broken_links`, `dry_run`).
 - 2026-12-10 · Csak olvasó AI-token nincs többé: a „Csak olvasás” négyzet megszűnt, a korábban készült olvasó tokenek a szerver indulásakor törlődnek.
 - 2026-12-10 · Döntés: a grafikonba (`add_chart`) nem kell sortartomány; a tétel lezárva.
 - 2026-12-10 · Az MCP-végpont kapcsolója a Fiókom → AI-hozzáférés oldalról az Admin oldalra került (AI-hozzáférés (MCP) szekció).

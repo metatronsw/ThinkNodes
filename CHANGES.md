@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-10 késő éjjel – AI-hozzáférés (MCP): központi végpont, egy token minden projektre; ellenőrzés kép nélkül; lapok át projektek között
+
+- **Új végpont: `https://<szerver>/mcp`** (az `mcp` projektnév foglalt). **A régi, projektenkénti címek (`/<projekt>/?mcp`) és tokenek megszűntek: a frissítés utáni első induláskor törlődnek.** Új tokent a Fiókom → AI-hozzáférés oldalon kell készíteni (projektválasztó nincs), és a kliensben a régi kapcsolatot erre cserélni. A token csak az `Authorization: Bearer` fejlécben adható meg.
+- **Egy token, minden projekt:** a token a felhasználó jogaival minden olyan projektjében dolgozik, ahol az AI be van kapcsolva; az útvonalak a projekttel kezdődnek, a `browse ""` a projektek listája, a `tasks` minden projekt feladatait adja. Projektet létrehozni, átnevezni, törölni továbbra sem tud; a mentett állapotokhoz és a lomtárhoz nincs eszköze.
+- **Kapcsolók:** a végpont alapból bekapcsolva (Admin oldal → AI-hozzáférés (MCP)); új projektenkénti „AI-hozzáférés” kapcsoló a Projekt beállításaiban (a létrehozó és az admin állítja), szintén alapból be.
+- **Tájékoztató:** a `/mcp` böngészőben megnyitva röviden leírja, hol és hogyan kell tokent készíteni.
+- **Ellenőrzés kép nélkül (AI):** új `check_sheet` eszköz (egymást fedő dobozok, kilógó szöveg, konténerből kilógó doboz, dobozon átfutó vonal, egymásra lógó feliratok, elszigetelt doboz, keresztezések); az író eszközök válasza `issues` mezőben jelzi az érintett hibákat. A `view_sheet` alapból 800 képpont széles, `if_revision` mellett változatlan lapnál nem küld képet, `highlight: "changed"` kiemeli a változott dobozokat.
+- **Lapok le- és feltöltése (AI):** `export_sheet` (vázlat, amelyet a `create_sheet` elfogad, vagy csomag letöltési címmel), `import_sheet` (csomag új mappaként, meglévőt soha nem cserél).
+- **Áthelyezés projektek között (AI):** a `move_sheet` / `move_folder` célja más projektben is lehet; a lap a fájljaival és weboldalaival másolódik, az eredeti a forrás projekt lomtárába kerül (`copy: true` megtartja). A forrásban rá mutató linkeket a válasz felsorolja (`broken_links`, előre `dry_run`-nal).
+- **Kéréskorlát:** felhasználónként (minden tokenje együtt) 240 hívás percenként.
+
 ## 2026-12-10 éjjel – JSON Schema: érvényesítés és formátumtartó írás; AI (MCP): Mermaid, struktúra-konténer, rétegzett elrendezés
 
 - **Érvényesítés élő adaton:** ha egy `.json` adatfájl gyökerében `"$schema": "fájlnév"` áll és az a sémafájl a lapon van, a szerkesztő az adat-konténer dobozait a séma szerint ellenőrzi. A hibás doboz szaggatott piros keretet kap, az ok a doboz fölé állva olvasható; hiányzó kötelező tulajdonságnál az objektum konténere jelez.

@@ -4,18 +4,19 @@ import Foundation
 // csak az alapokat adja, a részletek témánként innen kérhetők. A szöveg angol (a kliensek modellje ezt érti a
 // legbiztosabban); a magyar leírás a docs/mcp.md-ben van. Ha egy eszköz viselkedése változik, itt is át kell írni.
 enum McpGuide {
-    static let topics = ["overview", "files", "web", "web_lines", "junctions", "tables", "structures", "all"]
+    static let topics = ["overview", "projects", "files", "web", "web_lines", "junctions", "tables", "structures", "all"]
 
     static func text(_ topic: String) -> String? {
         switch topic {
         case "overview": overview
+        case "projects": projects
         case "files": files
         case "web": web
         case "web_lines": webLines + "\n\n" + lineIds
         case "tables": tables
         case "junctions": junctions
         case "structures": structures
-        case "all": [overview, files, web, webLines, lineIds, junctions, tables, structures].joined(separator: "\n\n")
+        case "all": [overview, projects, files, web, webLines, lineIds, junctions, tables, structures].joined(separator: "\n\n")
         default: nil
         }
     }
@@ -23,14 +24,17 @@ enum McpGuide {
     static let overview = """
         # ThinkNodes over MCP: the whole system
 
-        One connection = one project. Inside it: folders → sheets → boxes and lines. Next to the sheets a folder also \
-        holds files (images, documents, data) and web pages (folders named `name.web`). Everything you address is a \
-        path inside the project: "" (root), "folder", "folder/sheet", "folder/photo.png", "folder/site.web".
+        One connection = one person's token: you work in every project that person can open (except projects where \
+        AI access is switched off), with their rights. A project holds folders → sheets → boxes and lines. Next to the \
+        sheets a folder also holds files (images, documents, data) and web pages (folders named `name.web`). Every \
+        path starts with the project: "project" (its root), "project/folder", "project/folder/sheet", \
+        "project/folder/photo.png", "project/folder/site.web". browse "" lists the projects. Details: guide topic \
+        "projects".
 
         ## What exists and which tool handles it
         - Folders: browse, create_folder, rename_folder, move_folder, delete_folder.
-        - Sheets: create_sheet, add_to_sheet, read_sheet, view_sheet (picture), edit_sheet, arrange_sheet, \
-        rename_sheet, move_sheet, delete_sheet.
+        - Sheets: create_sheet, add_to_sheet, read_sheet, check_sheet (layout problems, no picture), view_sheet \
+        (picture), edit_sheet, arrange_sheet, rename_sheet, move_sheet, delete_sheet, export_sheet, import_sheet.
         - Files of a folder: add_file (one file), upload_zip kind "files" (many at once), place_file (put a stored \
         file on a sheet, also from another folder), set_public, manage_file (rename, trash). Details: guide topic "files".
         - Web pages: write_web (from text files), upload_zip kind "web" (a whole site), read_web, place_web (as a box \
@@ -46,18 +50,23 @@ enum McpGuide {
         the name of the person whose token you use.
 
         ## A normal working order
-        1. browse "" to see the project; read_sheet before changing a sheet (detail: true before restyling).
+        1. browse "" to see the projects, browse "project" to see one; read_sheet before changing a sheet (detail: \
+        true before restyling).
         2. Build with an outline (create_sheet / add_to_sheet); the server lays the boxes out. If you already have \
         the diagram as a Mermaid flowchart, pass it as `mermaid` instead of `nodes` / `links`. read_sheet with \
         `format: "text"` gives the whole sheet as one readable outline.
-        3. Look at it: view_sheet. Fix with edit_sheet or arrange_sheet.
+        3. Check it: the writing tools return `issues` for what they touched; check_sheet lists every layout \
+        problem of the sheet (overlaps, text that does not fit, lines through boxes). Fix with edit_sheet or \
+        arrange_sheet. view_sheet (a picture) only to judge the overall look: it is expensive, keep the default width \
+        and pass `if_revision` to skip an unchanged sheet.
         4. Add files and web pages, connect them with lines.
         5. For a large change tell the people: post_message.
 
         ## Rules that always hold
-        - You cannot create, rename or delete a project, and you cannot leave it.
+        - You cannot create, rename or delete a project, and you cannot open projects the person cannot open.
         - Deleting moves things to the project's trash; a person can restore them. Before your first change to a \
-        sheet the server stores a restore point.
+        sheet the server stores a restore point. Restore points and the trash are for people only: you have no tool \
+        to save, restore or delete them.
         - The server never downloads from an address you give. Content comes in as `content`, or as bytes sent to a \
         one-time upload address.
         - JavaScript in a web page runs only after an administrator approved it in the editor. You cannot approve it.
@@ -75,6 +84,32 @@ enum McpGuide {
         call fails, nothing is saved). A box or line someone else changed since your last read_sheet cannot be \
         overwritten either: the call fails, read_sheet again and apply the change to the current state. Other boxes \
         of the sheet stay writable.
+        """
+
+    static let projects = """
+        # Projects and paths
+
+        - Your token belongs to one person. You work with that person's rights in every project they can open, except \
+        projects where AI access is switched off in the project's settings (only its creator or an administrator can \
+        switch it). browse "" lists the projects you can reach: `name` (use it in paths), `title`, `editable`.
+        - Every path starts with the project's name: "project" is its root folder (a folder path alone means the \
+        folder's main sheet), "project/folder/sheet" a sheet. The paths in results have the same form, so you can pass \
+        them on unchanged.
+        - One call works in one project: the project of its main path (`path`, `folder`, `parent`, or `project` for \
+        read_messages, post_message and tasks). Other paths of the same call (`from`, `web`, `replace`, a box's \
+        `sheet` link) must be in the same project.
+        - The log and the chat belong to a project: read_messages and post_message need `project`. tasks without \
+        `project` lists your open tasks of all projects; every task tells its `project`, give it back with `id`.
+        - Moving between projects: move_sheet / move_folder with a target folder in another project copies the \
+        sheet (with its files and web pages) or the folder there; unless `copy`, the original goes into the source \
+        project's trash. Links from the source project do not follow: `broken_links` lists them, `dry_run: true` \
+        shows them before moving. You need editing rights and AI access in both projects.
+        - Taking a sheet out and bringing it back: export_sheet format "outline" gives `nodes` / `links` that \
+        create_sheet accepts unchanged; format "package" gives a ZIP download (sheet, files, web pages) that \
+        import_sheet loads into any project as a new folder.
+        - You cannot create, rename or delete projects. Restore points and the trash are for people only.
+        - Rights are checked on every call: if a person takes away your owner's editing right or switches AI access \
+        off, the next call fails with an explanation.
         """
 
     static let tables = """
@@ -131,9 +166,9 @@ enum McpGuide {
         - An upload address is valid for 10 minutes and works once. The server does not fetch files from the internet.
 
         ## Using a stored file on a sheet
-        - browse "<folder>" lists the folder's files under `files`.
+        - browse "project/folder" lists the folder's files under `files`.
         - place_file puts a stored file on a sheet as a box: `path` = the sheet, `filename` = the file's name. If the \
-        file is in another folder of the project, give that folder in `from` ("" = the project root). The file stays \
+        file is in another folder of the same project, give that folder in `from` ("project" = the project root). The file stays \
         where it is; the box is a reference. This is how several sheets share one image or data file.
         - A file box shows the file (image, audio player, text, table) and has a comment under it: the box `text`, \
         plain, at most 2 lines and 200 characters. read_sheet shows such boxes with `file` (and `file_from` when the \
@@ -170,7 +205,7 @@ enum McpGuide {
 
         A web page is a folder named `name.web` inside a project folder: a static site with `index.html` and its own \
         css, images, fonts and scripts. Its address is <server>/<project>/<folder>/<name>.web/ and its path in this \
-        connection is "folder/name.web". browse lists them under `web`; read_web shows one.
+        connection is "project/folder/name.web". browse lists them under `web`; read_web shows one.
 
         ## Creating and changing a page
         - write_web: `folder`, `name`, `files` (a list of {path, content}; `base64` instead of `content` for a small \
@@ -179,7 +214,7 @@ enum McpGuide {
         limited to about 1 MB.
         - upload_zip with `kind: "web"`: for a whole site or large assets. ZIP the site so that index.html is at the \
         top (one common top folder is fine), POST the ZIP to the returned address. `name` names the new page; \
-        `replace: "folder/name.web"` instead replaces an existing page completely (the old version goes to the \
+        `replace: "project/folder/name.web"` instead replaces an existing page completely (the old version goes to the \
         trash; boxes, lines, the name and the public setting stay). Limits: ZIP 100 MiB, 5000 files, 300 MiB unpacked.
         - read_web: the page's files, whether it is public, its script state, and the linkable elements found in its \
         HTML. With `file` it returns the text of one file, so you can edit and write it back.
@@ -205,7 +240,7 @@ enum McpGuide {
         an administrator has to approve the page.
 
         ## Showing a page on a sheet: the web page box
-        place_web puts a page on a sheet: `path` = the sheet, `web` = "folder/name.web", optional `mode`, `width`, \
+        place_web puts a page on a sheet: `path` = the sheet, `web` = "project/folder/name.web", optional `mode`, `width`, \
         `height`, `zoom`, `page` (a sub-page such as "about.html"), `comment`. The same page can be on many sheets.
         - `mode: "live"` (default): the real page runs in the box. A person clicks it once to interact, scrolls it, \
         follows links. Only the selected box runs; the others are paused. Best for interactive pages and demos.

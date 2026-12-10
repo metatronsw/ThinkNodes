@@ -275,6 +275,9 @@ package struct DocumentPolicy: Codable, Sendable, Equatable {
     /// Csak a projekt beállításában: a projekt .web képei a szerveren készülnek (HeadlessChrome, docs/szerver-raszter-plan.md).
     /// Csak az Admin állítja; a szerverszintű kapcsoló (`SiteSettings.serverRaster`) nélkül hatástalan.
     package var serverRaster: Bool?
+    /// Csak a projekt beállításában: a külső AI (MCP, docs/mcp-kozponti-vegpont-plan.md) nem érheti el a projektet.
+    /// nil: elérheti (alapból be); a projekt létrehozója és az admin kapcsolja (`ai` művelet).
+    package var mcpOff: Bool?
 }
 
 /// Tallózó: egy munkalap mappájának tartalma (csak a projekten belül).
@@ -2652,6 +2655,11 @@ package final class WorksheetStore: @unchecked Sendable {
                 guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
                 guard user.role == .admin else { throw Abort(.forbidden, reason: "A szerveres raszterezést csak az Admin engedélyezheti.") }
                 next.rules[ctx.project]?.serverRaster = ctx.rules[ctx.project]?.serverRaster == true ? nil : true
+            case "ai":
+                // Külső AI (MCP) hozzáférése a projekthez: a projekt létrehozója és az admin kapcsolja (döntés 2026-12-10).
+                guard operation.scope == "project", path.parts.count == 1 else { throw Abort(.badRequest) }
+                guard rights.invitable else { throw Abort(.forbidden, reason: "Az AI-hozzáférést csak a projekt létrehozója és az admin kapcsolhatja.") }
+                next.rules[ctx.project]?.mcpOff = ctx.rules[ctx.project]?.mcpOff == true ? nil : true
             case "freeze" where operation.scope == "project" && path.parts.count == 1:
                 // A projekt zárolása: az egész projekt (minden mappa, minden lap).
                 next.rules[ctx.project]?.frozen = ctx.rules[ctx.project]?.frozen == true ? nil : true
@@ -4474,6 +4482,16 @@ package final class WorksheetStore: @unchecked Sendable {
                   let url = try? settingsURL(root.appendingPathComponent(project, isDirectory: true)),
                   files.fileExists(atPath: url.path), let rule = try? readPolicy(url) else { return (site, false) }
             return (site, rule.serverRaster == true)
+        }
+    }
+
+    /// A külső AI (MCP) elérheti-e a projektet (a projekt beállítása; alapból igen). Nem létező projektnél hamis.
+    package func mcpEnabled(project: String) -> Bool {
+        lock.withLock {
+            guard !project.isEmpty, !project.hasPrefix("."), !project.contains("/"), !project.contains("\\"),
+                  let url = try? settingsURL(root.appendingPathComponent(project, isDirectory: true)),
+                  files.fileExists(atPath: url.path), let rule = try? readPolicy(url) else { return false }
+            return rule.mcpOff != true
         }
     }
 

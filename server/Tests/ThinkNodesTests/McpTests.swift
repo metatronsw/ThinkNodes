@@ -157,20 +157,24 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: file) }
     let access = McpAccess(file: file)
-    #expect(!access.enabled)
-    let made = try #require(try access.create(user: "Anna", project: "teszt", label: "  Claude   Code "))
-    #expect(made.secret.hasPrefix("tn_") && made.token.label == "Claude Code" && made.token.readOnly == nil && made.token.project == "teszt")
-    // A korábban készült csak olvasó token (a fájlban `readOnly: true`) a következő betöltéskor megszűnik.
+    // A végpont alapból be van kapcsolva (döntés 2026-12-10).
+    #expect(access.enabled)
+    let made = try #require(try access.create(user: "Anna", label: "  Claude   Code "))
+    #expect(made.secret.hasPrefix("tn_") && made.token.label == "Claude Code" && made.token.readOnly == nil && made.token.project == nil)
+    #expect(!String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("project"))
+    // A korábban készült csak olvasó és projektenkénti tokenek a következő betöltéskor megszűnnek; a régi `enabled`
+    // mező is kikerül (a végpont attól bekapcsolva marad).
     let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-regi-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: legacy) }
-    try Data(#"{"tokens":[{"id":"r1","user":"Anna","project":"teszt","label":"régi","hash":"x","created":1,"readOnly":true},{"id":"w1","user":"Anna","project":"teszt","label":"író","hash":"y","created":2}]}"#.utf8).write(to: legacy)
-    let survivors = McpAccess(file: legacy).tokens(of: "Anna").map(\.id)
+    try Data(#"{"enabled":true,"tokens":[{"id":"r1","user":"Anna","project":"teszt","label":"régi","hash":"x","created":1,"readOnly":true},{"id":"p1","user":"Anna","project":"teszt","label":"projektes","hash":"y","created":2},{"id":"w1","user":"Anna","label":"új","hash":"z","created":3}]}"#.utf8).write(to: legacy)
+    let loaded = McpAccess(file: legacy)
     let rewritten = String(decoding: try Data(contentsOf: legacy), as: UTF8.self)
-    #expect(survivors == ["w1"] && !rewritten.contains("r1"))
+    #expect(loaded.tokens(of: "Anna").map(\.id) == ["w1"] && loaded.enabled && !rewritten.contains("r1") && !rewritten.contains("p1") && !rewritten.contains("enabled"))
+    // Kikapcsolva tárolódik (`disabled`), és újraolvasva is ki van kapcsolva.
+    try loaded.setEnabled(false)
+    #expect(!McpAccess(file: legacy).enabled)
     #expect(!String(decoding: try Data(contentsOf: file), as: UTF8.self).contains(made.secret))
-    // A titok címbe írható (nincs benne kódolandó karakter).
     #expect(made.secret.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) == made.secret && !made.secret.contains("&") && !made.secret.contains("="))
-    try access.setEnabled(true)
     // Újraolvasva is érvényes; hibás titok nem.
     let again = McpAccess(file: file)
     #expect(again.enabled && again.authenticate(made.secret)?.user == "Anna")
@@ -180,26 +184,39 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
     #expect(again.authenticate(made.secret) != nil)
     try again.revoke(id: made.token.id, user: "Anna")
     #expect(again.authenticate(made.secret) == nil && again.tokens(of: "Anna").isEmpty)
-    for _ in 0..<McpAccess.perUser { #expect(try again.create(user: "Anna", project: "teszt", label: "t") != nil) }
-    #expect(try again.create(user: "Anna", project: "teszt", label: "t") == nil)
+    for _ in 0..<McpAccess.perUser { #expect(try again.create(user: "Anna", label: "t") != nil) }
+    #expect(try again.create(user: "Anna", label: "t") == nil)
 }
 
-/// JSON-RPC kérés a projekt végpontjára; `inURL`: a token a címben (`?mcp=<token>`) megy, nem a fejlécben.
-private func rpc(_ browser: some TestingApplicationTester, project: String, token: String?, _ method: String, _ params: [String: Any] = [:], id: Any? = 1,
-                 inURL: Bool = false, headers extra: HTTPHeaders = [:]) async throws -> (status: HTTPStatus, json: [String: Any]) {
+/// JSON-RPC kérés a központi végpontra (`POST /mcp`, token a fejlécben). A `project` csak a hívó oldal olvashatóságáért van
+/// itt (a végpont nem projektenkénti); a `tool` ebből egészíti ki az útvonalakat.
+private func rpc(_ browser: some TestingApplicationTester, project: String? = nil, token: String?, _ method: String, _ params: [String: Any] = [:], id: Any? = 1,
+                 path: String = "/mcp", headers extra: HTTPHeaders = [:]) async throws -> (status: HTTPStatus, json: [String: Any]) {
     var message: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": params]
     if let id { message["id"] = id }
     var headers = extra
     headers.replaceOrAdd(name: .contentType, value: "application/json")
-    if let token, !inURL { headers.replaceOrAdd(name: .authorization, value: "Bearer " + token) }
+    if let token { headers.replaceOrAdd(name: .authorization, value: "Bearer " + token) }
     let body = try JSONSerialization.data(withJSONObject: message)
-    let response = try await browser.sendRequest(.POST, "/\(project)/?mcp" + (inURL ? "=" + (token ?? "") : ""), headers: headers, body: ByteBuffer(data: body))
+    let response = try await browser.sendRequest(.POST, path, headers: headers, body: ByteBuffer(data: body))
     let json = (try? JSONSerialization.jsonObject(with: Data(response.body.readableBytesView))) as? [String: Any] ?? [:]
     return (response.status, json)
 }
 
-/// Eszközhívás: a szöveges tartalom JSON-ként (hibánál `["error": szöveg]`).
+/// A teszt projekten belüli útvonala teljes útvonallá (a projekt az első tag): "" → "projekt", "mappa/lap" →
+/// "projekt/mappa/lap"; a már projekttel kezdődő útvonal (pl. egy eszköz válaszából) marad.
+func full(_ value: String, in project: String) -> String {
+    value.isEmpty ? project : value == project || value.hasPrefix(project + "/") ? value : project + "/" + value
+}
+
+/// Eszközhívás: a szöveges tartalom JSON-ként (hibánál `["error": szöveg]`). A `project` a fő útvonalmezők elé kerül
+/// (`full`), a Log / Chat / feladat eszközök `project` mezőt kapnak.
 private func tool(_ browser: some TestingApplicationTester, project: String, token: String, _ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+    var arguments = arguments
+    for field in ["path", "folder", "parent", "from", "web", "replace"] {
+        if let value = arguments[field] as? String, !(name == "upload_zip" && field == "replace" && value.isEmpty) { arguments[field] = full(value, in: project) }
+    }
+    if ["read_messages", "post_message", "tasks"].contains(name), arguments["project"] == nil { arguments["project"] = project }
     let reply = try await rpc(browser, project: project, token: token, "tools/call", ["name": name, "arguments": arguments])
     #expect(reply.status == .ok)
     let result = try #require(reply.json["result"] as? [String: Any])
@@ -218,16 +235,20 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     let anna = try #require(try store.user(named: "Anna"))
     let key = try store.createNamed(.project, in: [], name: "Biológia", user: anna).parts[0]
     let otherKey = try store.createNamed(.project, in: [], name: "Kémia", user: anna).parts[0]
-    func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath([key] + path.split(separator: "/").map(String.init)), user: anna) }
+    // Belső útvonal ("mappa/lap") vagy az eszközök teljes útvonala ("projekt/mappa/lap").
+    func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath(full(path, in: key).split(separator: "/").map(String.init)), user: anna) }
     func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(key).appendingPathComponent(path).path) }
 
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
-    let write = try #require(try access.create(user: "Anna", project: key, label: "író")).secret
-    let read = try #require(try access.create(user: "Anna", project: key, label: "olvasó")).secret
-    let other = try #require(try access.create(user: "Bela", project: key, label: "más")).secret
-    let gone = try #require(try access.create(user: "Nincs", project: key, label: "törölt fiók")).secret
+    let write = try #require(try access.create(user: "Anna", label: "író")).secret
+    let read = try #require(try access.create(user: "Anna", label: "olvasó")).secret
+    let other = try #require(try access.create(user: "Bela", label: "más")).secret
+    let gone = try #require(try access.create(user: "Nincs", label: "törölt fiók")).secret
+    // Tartalék (a tokenenkénti kéréskorlát, 60 hívás egy lökésben, miatt): az ellenőrző szakasz ezzel fut.
+    let spare = try #require(try access.create(user: "Anna", label: "tartalék")).secret
 
-    // Kikapcsolva a végpont nem él.
+    // Kikapcsolva a végpont nem él (alapból be van kapcsolva).
+    try access.setEnabled(false)
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let off = try await rpc(try app.testing(), project: key, token: write, "ping")
         #expect(off.status == .notFound)
@@ -237,33 +258,33 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
         // Token nélkül, hibás tokennel, törölt fiók tokenjével: 401; idegen eredetről: 403.
-        let anonymous = try await browser.sendRequest(.POST, "/\(key)/?mcp", headers: ["Content-Type": "application/json"], body: ByteBuffer(string: "{}"))
+        let anonymous = try await browser.sendRequest(.POST, "/mcp", headers: ["Content-Type": "application/json"], body: ByteBuffer(string: "{}"))
         #expect(anonymous.status == .unauthorized && anonymous.headers.first(name: "WWW-Authenticate")?.hasPrefix("Bearer") == true)
         #expect(try await rpc(browser, project: key, token: "tn_hibas", "ping").status == .unauthorized)
         #expect(try await rpc(browser, project: key, token: gone, "ping").status == .unauthorized)
         #expect(try await rpc(browser, project: key, token: write, "ping", headers: ["Origin": "https://evil.example"]).status == .forbidden)
-        // A token csak a saját projektjének címén érvényes; a címben adott token is működik; `mcp` nélkül nincs ilyen cím.
-        #expect(try await rpc(browser, project: otherKey, token: write, "ping").status == .unauthorized)
-        #expect(try await rpc(browser, project: key, token: write, "ping", inURL: true).status == .ok)
-        #expect(try await rpc(browser, project: otherKey, token: write, "ping", inURL: true).status == .unauthorized)
+        // A régi projektenkénti cím (`/<projekt>/?mcp`) és a címben adott token megszűnt.
+        #expect(try await rpc(browser, token: write, "ping", path: "/\(key)/?mcp").status == .notFound)
+        #expect(try await rpc(browser, token: nil, "ping", path: "/mcp?mcp=" + write).status == .unauthorized)
         #expect(try await browser.sendRequest(.POST, "/\(key)/", headers: ["Authorization": "Bearer " + write], body: ByteBuffer(string: "{}")).status == .notFound)
-        // Böngészőből a cím a tokenoldalra visz; a címbeli token nem megy tovább.
-        let opened = try await browser.sendRequest(.GET, "/\(key)/?mcp=" + write)
-        #expect(opened.status == .seeOther && opened.headers.first(name: .location) == "/account/mcp?project=" + key)
+        #expect(try await browser.sendRequest(.GET, "/\(key)/?mcp=" + write).headers.first(name: .location)?.contains("account/mcp") != true)
+        // Böngészőből a `/mcp` rövid tájékoztató: hol és hogyan kell tokent készíteni (token, projekt nincs rajta).
+        let infoPage = try await browser.sendRequest(.GET, "/mcp")
+        #expect(infoPage.status == .ok && infoPage.body.string.contains("/account/mcp") && !infoPage.body.string.contains("Biológia"))
 
         // Kézfogás: a kért (ismert) verzió jön vissza, ismeretlennél a legújabb; értesítésre 202.
         let hello = try await rpc(browser, project: key, token: write, "initialize", ["protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "teszt", "version": "1"]])
         let info = try #require(hello.json["result"] as? [String: Any])
         #expect(info["protocolVersion"] as? String == "2025-06-18")
         #expect((info["serverInfo"] as? [String: Any])?["name"] as? String == "thinknodes")
-        #expect((info["instructions"] as? String)?.contains("Biológia") == true)
+        #expect((info["instructions"] as? String)?.contains("\"Anna\"") == true && (info["instructions"] as? String)?.contains("browse with path \"\"") == true)
         // A témák név szerint, a palettáikkal, az utasításban (a témafájlokból).
         #expect((info["instructions"] as? String)?.contains("\"WhiteBoard\"") == true && (info["instructions"] as? String)?.contains("\"Napnyugta\"") == true)
         let newer = try await rpc(browser, project: key, token: write, "initialize", ["protocolVersion": "2099-01-01"])
         #expect((newer.json["result"] as? [String: Any])?["protocolVersion"] as? String == McpServer.protocolVersions[0])
         #expect(try await rpc(browser, project: key, token: write, "notifications/initialized", id: nil).status == .accepted)
         #expect(((try await rpc(browser, project: key, token: write, "resources/list").json["error"] as? [String: Any])?["code"] as? Int) == -32601)
-        let broken = try await browser.sendRequest(.POST, "/\(key)/?mcp", headers: ["Authorization": "Bearer " + write, "Content-Type": "application/json"], body: ByteBuffer(string: "{nem json"))
+        let broken = try await browser.sendRequest(.POST, "/mcp", headers: ["Authorization": "Bearer " + write, "Content-Type": "application/json"], body: ByteBuffer(string: "{nem json"))
         #expect(broken.body.string.contains("-32700"))
 
         // A külső szerződés: az eszközök neve és kötelező mezői. Bővíteni szabad; átnevezni, törölni, kötelezővé tenni nem.
@@ -272,20 +293,20 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
             let schema = item["inputSchema"] as? [String: Any] ?? [:]
             return (item["name"] as? String ?? "") + "(" + (schema["required"] as? [String] ?? []).joined(separator: ",") + ")"
         }
-        #expect(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title)",
+        #expect(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "check_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title)",
                              "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "move_sheet(path,folder)",
                              "add_file(path,filename)", "upload_zip(path,kind)", "place_file(path,filename)", "write_web(folder,name)",
                              "place_web(path,web)", "render_web(path,box)", "read_web(path)", "set_public(folder,name,public)",
-                             "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "guide(topic)",
+                             "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "export_sheet(path)", "import_sheet(folder)", "guide(topic)",
                              "rename_sheet(path,name)", "delete_sheet(path)",
-                             "rename_folder(path,name)", "delete_folder(path)", "read_messages(kind)", "post_message(kind,text)", "tasks()"])
+                             "rename_folder(path,name)", "delete_folder(path)", "read_messages(project,kind)", "post_message(project,kind,text)", "tasks()"])
         // Minden token ugyanazt a teljes eszközkészletet látja (csak olvasó token már nincs).
         let unknown = try await rpc(browser, project: key, token: read, "tools/call", ["name": "nincs_ilyen", "arguments": [String: Any]()])
         #expect((unknown.json["error"] as? [String: Any])?["code"] as? Int == -32602)
 
-        // Mappa és lap; az útvonalak a projekten belüliek.
+        // Mappa és lap; az útvonalak a projekttel kezdődnek (a válaszokban is).
         let folder = try #require(try await tool(browser, project: key, token: write, "create_folder", ["parent": "", "name": "Növények"])["path"] as? String)
-        #expect(folder == "novenyek")
+        #expect(folder == key + "/novenyek")
         let created = try await tool(browser, project: key, token: write, "create_sheet", [
             "folder": folder, "title": "Fotoszintézis", "description": "AI által készített lap.", "layout": "right", "theme": "Minimalist", "palette": "fjord",
             "nodes": [["id": "a", "text": "**Fotoszintézis**"], ["id": "b", "text": "Fényszakasz", "parent": "a"],
@@ -293,7 +314,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
             "links": [["from": "b", "to": "c", "label": "ATP, NADPH"]]
         ])
         let sheetPath = try #require(created["path"] as? String)
-        #expect(sheetPath == "novenyek/fotoszintezis")
+        #expect(sheetPath == key + "/novenyek/fotoszintezis")
         #expect(created["boxes"] as? Int == 3 && created["lines"] as? Int == 3)
         #expect((created["url"] as? String)?.contains("/\(key)/novenyek/") == true)
         let saved = try load(sheetPath)
@@ -305,12 +326,15 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         let boxes = try #require(outline["nodes"] as? [[String: Any]])
         #expect(boxes.count == 3 && (outline["links"] as? [[String: Any]])?.count == 3 && outline["path"] as? String == sheetPath)
         // (Az új mappának saját első lapja is van, a mappa nevével.)
-        #expect((try await tool(browser, project: key, token: read, "browse", ["path": folder]))["sheets"] as? [String] == [sheetPath, "novenyek/novenyek"])
+        #expect((try await tool(browser, project: key, token: read, "browse", ["path": folder]))["sheets"] as? [String] == [sheetPath, key + "/novenyek/novenyek"])
         let top = try await tool(browser, project: key, token: write, "browse", ["path": ""])
         #expect(top["folders"] as? [String] == [folder])
         // A projekt magától létrejött első lapja üres: a tallózás jelzi, hogy ezt lehet kitölteni.
-        #expect(top["empty_sheets"] as? [String] == [key])
-        #expect((try await tool(browser, project: key, token: read, "browse", ["path": folder]))["empty_sheets"] as? [String] == ["novenyek/novenyek"])
+        #expect(top["empty_sheets"] as? [String] == [key + "/" + key])
+        // A "" a projektek listája: amit Anna megnyithat (mindkét projektje).
+        let listedProjects = try await tool(browser, project: "", token: write, "browse", ["path": ""])
+        #expect((listedProjects["projects"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.sorted() == [key, otherKey].sorted())
+        #expect((try await tool(browser, project: key, token: read, "browse", ["path": folder]))["empty_sheets"] as? [String] == [key + "/novenyek/novenyek"])
         let filled = try await tool(browser, project: key, token: write, "add_to_sheet", ["path": key, "nodes": [["id": "a", "text": "Első doboz"]]])
         #expect(filled["boxes"] as? Int == 1)
         #expect((try await tool(browser, project: key, token: write, "browse", ["path": ""]))["empty_sheets"] as? [String] == [])
@@ -338,7 +362,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         var touchedByOther = try load(sheetPath)
         let othersIndex = try #require(touchedByOther.nodes.firstIndex { $0.id == anchor })
         touchedByOther.nodes[othersIndex].text = "Ember írta át"
-        _ = try store.update(try store.sheetPath([key] + sheetPath.split(separator: "/").map(String.init)), worksheet: touchedByOther, user: anna)
+        _ = try store.update(try store.sheetPath(sheetPath.split(separator: "/").map(String.init)), worksheet: touchedByOther, user: anna)
         let overwrite = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "update": [["id": anchor, "text": "AI felülírná"]]])
         #expect((overwrite["error"] as? String)?.contains("Someone else changed") == true && (overwrite["error"] as? String)?.contains(anchor) == true)
         #expect(try load(sheetPath).nodes.first { $0.id == anchor }?.text == "Ember írta át")
@@ -351,7 +375,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         let second = try #require(current.nodes.first { $0.id != anchor && !$0.isJunction }?.id)
         let styled = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath,
             "update": [["id": anchor, "font_size": 28, "bold": true, "align": "left", "animation": "hop", "x": 500, "y": -40, "text_color": "#aa0000",
-                        "shape": "hexagon", "tags": ["vazlat"]], ["id": second, "sheet": key]],
+                        "shape": "hexagon", "tags": ["vazlat"]], ["id": second, "sheet": key + "/" + key]],
             "update_links": [["from": anchor, "to": second, "style": "dashed", "thickness": 2, "label": "gyenge", "arrow": "both", "animated": true]],
             "sheet": ["description": "Átírt leírás", "background": "#101820", "theme": "liquid glass", "palette": "Aurora"]])
         #expect(styled["updated"] as? Int == 4)
@@ -378,7 +402,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(seen["font_size"] as? Double == 28 && seen["animation"] as? String == "hop" && seen["x"] as? Double == 500 && seen["shape"] as? String == "hexagon")
         #expect((detailed["links"] as? [[String: Any]])?.contains { $0["style"] as? String == "dashed" && $0["arrow"] as? String == "both" } == true)
         // Az első módosítás előtt mentett állapot készült a lapról.
-        #expect(try store.versions(try store.sheetPath([key] + sheetPath.split(separator: "/").map(String.init)), user: anna, unlocks: []).versions.count == 1)
+        #expect(try store.versions(try store.sheetPath(sheetPath.split(separator: "/").map(String.init)), user: anna, unlocks: []).versions.count == 1)
 
         // Újrarendezés: a dobozok elmozdulnak, nem fedik egymást; ismeretlen elrendezés hiba.
         for layout in ["grid", "playful", "radial", "down"] {
@@ -443,6 +467,14 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         // Közelítés megadott dobozokra; ismeretlen azonosító hiba.
         #expect((try await tool(browser, project: key, token: read, "view_sheet", ["path": sheetPath, "boxes": [anchor]]))["zoomed_to"] as? [String] == [anchor])
         #expect((try await tool(browser, project: key, token: read, "view_sheet", ["path": sheetPath, "boxes": ["nincs"]]))["error"] != nil)
+        // Ellenőrzés kép nélkül; változatlan lapnál nincs új kép; a változott dobozok kiemelése.
+        let checkedSheet = try await tool(browser, project: key, token: spare, "check_sheet", ["path": sheetPath])
+        #expect(checkedSheet["issues"] is [[String: Any]] && checkedSheet["crossings"] is Int && checkedSheet["path"] as? String == sheetPath)
+        let revisionNow = try #require((try await tool(browser, project: key, token: spare, "read_sheet", ["path": sheetPath]))["revision"] as? Int)
+        #expect((try await tool(browser, project: key, token: spare, "view_sheet", ["path": sheetPath, "if_revision": revisionNow]))["unchanged"] as? Bool == true)
+        _ = try await tool(browser, project: key, token: spare, "view_sheet", ["path": sheetPath])
+        _ = try await tool(browser, project: key, token: spare, "edit_sheet", ["path": sheetPath, "update": [["id": anchor, "x": 520]]])
+        #expect((try await tool(browser, project: key, token: spare, "view_sheet", ["path": sheetPath, "highlight": "changed"]))["highlighted"] as? [String] == [anchor])
         let ticket = try await tool(browser, project: key, token: write, "add_file", ["path": sheetPath, "filename": "pont.png"])
         let address = try #require((ticket["upload_url"] as? String).flatMap { URL(string: $0)?.path })
         let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
@@ -455,7 +487,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
 
         // Másolás a projekt gyökerébe (az eredeti marad).
         let copied = try await tool(browser, project: key, token: write, "move_sheet", ["path": sheetPath, "folder": "", "copy": true])
-        #expect(copied["path"] as? String == "fotoszintezis" && exists("fotoszintezis.thnode") && exists("novenyek/fotoszintezis.thnode"))
+        #expect(copied["path"] as? String == key + "/fotoszintezis" && exists("fotoszintezis.thnode") && exists("novenyek/fotoszintezis.thnode"))
 
         // Csevegés és Log: írás, olvasás (a csak olvasó token nem írhat).
         #expect((try await tool(browser, project: key, token: write, "post_message", ["kind": "chat", "text": "Elkészült a lap."]))["posted"] as? String == "chat")
@@ -479,6 +511,9 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         // A projektből nem lehet kilépni.
         #expect((try await tool(browser, project: key, token: write, "browse", ["path": "../" + otherKey]))["error"] != nil)
         #expect((try await tool(browser, project: key, token: write, "create_folder", ["parent": "..", "name": "kint"]))["error"] != nil)
+        // Más projekt útvonala egy hívás mellékmezőjében (itt a `from`) nem lehet.
+        let foreign = try await rpc(browser, token: write, "tools/call", ["name": "place_file", "arguments": ["path": sheetPath, "filename": "jegyzet.md", "from": otherKey]])
+        #expect((((foreign.json["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String)?.contains("same project") == true)
 
         // Más felhasználó a saját jogaival: Anna projektjébe nem írhat.
         #expect((try await tool(browser, project: key, token: other, "create_sheet", ["folder": folder, "title": "Idegen", "nodes": [["id": "a", "text": "x"]]]))["error"] != nil)
@@ -488,13 +523,13 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
 
         // Átnevezés és törlés: a lap és a mappa a lomtárba megy; a projekt nem törölhető és nem nevezhető át.
         let renamed = try #require(try await tool(browser, project: key, token: write, "rename_sheet", ["path": sheetPath, "name": "Fény és cukor"])["path"] as? String)
-        #expect(renamed == "novenyek/feny_es_cukor")
+        #expect(renamed == key + "/novenyek/feny_es_cukor")
         #expect(exists("novenyek/feny_es_cukor.thnode") && !exists("novenyek/fotoszintezis.thnode"))
         #expect((try await tool(browser, project: key, token: write, "delete_sheet", ["path": folder]))["error"] != nil)
         #expect((try await tool(browser, project: key, token: write, "delete_sheet", ["path": renamed]))["deleted"] as? String == renamed)
         #expect(!exists("novenyek/feny_es_cukor.thnode"))
         let moved = try #require(try await tool(browser, project: key, token: write, "rename_folder", ["path": folder, "name": "Algák"])["path"] as? String)
-        #expect(moved == "algak" && exists("algak") && !exists("novenyek"))
+        #expect(moved == key + "/algak" && exists("algak") && !exists("novenyek"))
         #expect((try await tool(browser, project: key, token: write, "delete_folder", ["path": moved]))["deleted"] as? String == moved)
         #expect(!exists("algak"))
         #expect((try await tool(browser, project: key, token: write, "delete_folder", ["path": ""]))["error"] != nil)
@@ -505,7 +540,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     }
 }
 
-@Test func mcpAccountPageCreatesAndRevokesProjectTokens() async throws {
+@Test func mcpAccountPageCreatesAndRevokesTokens() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -521,12 +556,16 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
             try request.content.encode(Credentials(name: "admin", password: "titkos-jelszo", csrf: try attribute("name=\"csrf\" value=\"", in: loginPage.body.string)), as: .urlEncodedForm)
         }
         let session = try cookie(signedIn)
-        let page = try await browser.sendRequest(.GET, "/account/mcp?project=" + key, headers: ["Cookie": session])
-        #expect(page.status == .ok && page.body.string.contains("kikapcsolva") && page.body.string.contains("Még nincs tokened."))
-        #expect(page.body.string.contains("<option value=\"\(key)\" selected>Próba</option>"))
+        // Alapból bekapcsolva; projektválasztó nincs (a token minden projektre szól).
+        let page = try await browser.sendRequest(.GET, "/account/mcp", headers: ["Cookie": session])
+        #expect(page.status == .ok && page.body.string.contains("bekapcsolva") && page.body.string.contains("Még nincs tokened."))
+        #expect(!page.body.string.contains("<option") && !page.body.string.contains(key) && page.body.string.contains("/mcp</code>"))
         let csrf = try attribute("name=\"csrf\" value=\"", in: page.body.string)
 
         struct Switch: Content { var enabled: String?; var csrf: String }
+        let off = try await browser.sendRequest(.POST, "/admin/mcp", headers: ["Cookie": session]) { try $0.content.encode(Switch(enabled: nil, csrf: csrf), as: .urlEncodedForm) }
+        let offPage = try await browser.sendRequest(.GET, "/account/mcp", headers: ["Cookie": session]).body.string
+        #expect(off.status == .seeOther && offPage.contains("kikapcsolva"))
         let on = try await browser.sendRequest(.POST, "/admin/mcp", headers: ["Cookie": session]) { try $0.content.encode(Switch(enabled: "on", csrf: csrf), as: .urlEncodedForm) }
         #expect(on.status == .seeOther && on.headers.first(name: .location) == "/admin?mcp=on#mcp-endpoint")
         // A kapcsoló az Admin oldalon van; a tokenoldalon nincs kapcsoló és nincs „Csak olvasás” négyzet.
@@ -535,27 +574,27 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         let tokenPage = try await browser.sendRequest(.GET, "/account/mcp", headers: ["Cookie": session]).body.string
         #expect(!tokenPage.contains("name=\"enabled\"") && !tokenPage.contains("name=\"readOnly\"") && tokenPage.contains("/admin#mcp-endpoint"))
 
-        struct New: Content { var project: String; var label: String; var csrf: String }
-        let made = try await browser.sendRequest(.POST, "/account/mcp/create", headers: ["Cookie": session]) { try $0.content.encode(New(project: key, label: "Teszt", csrf: csrf), as: .urlEncodedForm) }
+        struct New: Content { var label: String; var csrf: String }
+        let made = try await browser.sendRequest(.POST, "/account/mcp/create", headers: ["Cookie": session]) { try $0.content.encode(New(label: "Teszt", csrf: csrf), as: .urlEncodedForm) }
         #expect(made.status == .ok)
         let shown = try #require(made.body.string.range(of: "<code class=\"copy-block-text\">tn_"))
         let secret = "tn_" + made.body.string[shown.upperBound...].prefix { $0 != "<" }
-        #expect(made.body.string.contains("/\(key)/?mcp=" + secret))
-        #expect(made.body.string.contains("codex mcp add thinknodes-") && made.body.string.contains("--bearer-token-env-var THINKNODES_MCP_TOKEN"))
-        #expect(try await rpc(browser, project: key, token: secret, "ping").status == .ok)
-        // CSRF-token nélkül és nem létező projektre nem készül token.
-        let forged = try await browser.sendRequest(.POST, "/account/mcp/create", headers: ["Cookie": session]) { try $0.content.encode(New(project: key, label: "Hamis", csrf: "x"), as: .urlEncodedForm) }
+        // A címben nincs token; a parancsok a központi végpontot adják, `thinknodes` néven.
+        #expect(!made.body.string.contains("?mcp=") && made.body.string.contains("/mcp\\&quot;") == false)
+        #expect(made.body.string.contains("claude mcp add --transport http thinknodes ") && made.body.string.contains("codex mcp add thinknodes --url"))
+        #expect(made.body.string.contains("--bearer-token-env-var THINKNODES_MCP_TOKEN"))
+        #expect(try await rpc(browser, token: secret, "ping").status == .ok)
+        // CSRF-token nélkül nem készül token.
+        let forged = try await browser.sendRequest(.POST, "/account/mcp/create", headers: ["Cookie": session]) { try $0.content.encode(New(label: "Hamis", csrf: "x"), as: .urlEncodedForm) }
         #expect(forged.status != .ok)
-        let missing = try await browser.sendRequest(.POST, "/account/mcp/create", headers: ["Cookie": session]) { try $0.content.encode(New(project: "nincs", label: "Hamis", csrf: csrf), as: .urlEncodedForm) }
-        #expect(missing.headers.first(name: .location) == "/account/mcp?ok=project")
 
         let listed = try await browser.sendRequest(.GET, "/account/mcp", headers: ["Cookie": session])
-        #expect(listed.body.string.contains("<strong>Teszt</strong> – Próba") && !listed.body.string.contains(secret))
+        #expect(listed.body.string.contains("<strong>Teszt</strong>") && !listed.body.string.contains(secret))
         struct Revoke: Content { var id: String; var csrf: String }
         let id = try attribute("name=\"id\" value=\"", in: listed.body.string)
         let revoked = try await browser.sendRequest(.POST, "/account/mcp/revoke", headers: ["Cookie": session]) { try $0.content.encode(Revoke(id: id, csrf: csrf), as: .urlEncodedForm) }
         #expect(revoked.status == .seeOther)
-        #expect(try await rpc(browser, project: key, token: secret, "ping").status == .unauthorized)
+        #expect(try await rpc(browser, token: secret, "ping").status == .unauthorized)
     }
 }
 
@@ -606,14 +645,14 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
     let admin = try #require(try store.user(named: "admin"))
     let key = try store.createNamed(.project, in: [], name: "Bolt", user: admin).parts[0]
-    func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath([key] + path.split(separator: "/").map(String.init)), user: admin) }
+    func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath(full(path, in: key).split(separator: "/").map(String.init)), user: admin) }
     func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(key).appendingPathComponent(path).path) }
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
     // Adminisztrátor tokenje: a szkript így is jóváhagyásra vár.
-    var token = try #require(try access.create(user: "admin", project: key, label: "író")).secret
+    var token = try #require(try access.create(user: "admin", label: "író")).secret
     // Tartalék tokenek (a szerver indulása előtt kell létrejönniük): a teszt sok hívása egy tokennel elérné a
     // tokenenkénti kéréskorlátot (60 hívás egy lökésben).
-    var spares = try (0..<2).map { try #require(try access.create(user: "admin", project: key, label: "tartalék \($0)")).secret }
+    var spares = try (0..<2).map { try #require(try access.create(user: "admin", label: "tartalék \($0)")).secret }
     try access.setEnabled(true)
     let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
 
@@ -652,13 +691,13 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         let shared = try await tool(browser, project: key, token: token, "place_file", ["path": gallery, "filename": "ketto.png", "from": ""])
         let reference = try #require(try load(gallery).nodes.first { $0.id == shared["box"] as? String })
         #expect(reference.file?.source == "" && reference.type == "image" && !exists("galeria/ketto.png"))
-        #expect((try await tool(browser, project: key, token: token, "read_sheet", ["path": gallery, "detail": true])["nodes"] as? [[String: Any]])?.contains { $0["file_from"] as? String == "" } == true)
+        #expect((try await tool(browser, project: key, token: token, "read_sheet", ["path": gallery, "detail": true])["nodes"] as? [[String: Any]])?.contains { $0["file_from"] as? String == key } == true)
 
         // Weboldal szövegfájlokból; a szkript adminisztrátor tokenjével is jóváhagyásra vár.
         let page = "<h1 id=\"cim\">Bolt</h1><button id=\"gomb\">Megveszem</button><p data-anchor=\"ar\">990 Ft</p><script>document.title = 'x'</script>"
         let site = try await tool(browser, project: key, token: token, "write_web", ["folder": "", "name": "bolt oldal", "files": [
             ["path": "index.html", "content": page], ["path": "css/main.css", "content": "h1 { color: teal }"]]])
-        #expect(site["web"] as? String == "bolt_oldal.web" && site["created"] as? Bool == true && site["scripts"] as? String == "pending" && site["scripts_note"] != nil)
+        #expect(site["web"] as? String == key + "/bolt_oldal.web" && site["created"] as? Bool == true && site["scripts"] as? String == "pending" && site["scripts_note"] != nil)
         #expect(exists("bolt_oldal.web/index.html") && exists("bolt_oldal.web/css/main.css"))
         // Ugyanaz a név: a meglévő oldalba ír (új mappával is), a többi fájl marad.
         let again = try await tool(browser, project: key, token: token, "write_web", ["folder": "", "name": "bolt oldal", "public": true, "files": [
@@ -692,7 +731,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(wired.edges.contains { $0.source == box && $0.sourceAnchor == "[data-anchor=\"ar\"]" })
         let detail = try await tool(browser, project: key, token: token, "read_sheet", ["path": sheetPath, "detail": true])
         #expect((detail["links"] as? [[String: Any]])?.contains { $0["to_element"] as? String == "#gomb" } == true)
-        #expect((detail["nodes"] as? [[String: Any]])?.contains { $0["web"] as? String == "bolt_oldal.web" && $0["web_mode"] as? String == "live" } == true)
+        #expect((detail["nodes"] as? [[String: Any]])?.contains { $0["web"] as? String == key + "/bolt_oldal.web" && $0["web_mode"] as? String == "live" } == true)
         token = spares.removeLast()
         // Vonalazonosító: ugyanabból a dobozból ugyanazon weboldal két elemére két nyíl mehet; ugyanoda kétszer nem.
         let second = try await tool(browser, project: key, token: token, "edit_sheet", ["path": sheetPath, "add_links": [["from": note, "to": box, "to_element": "cim", "label": "cím"]]])
@@ -726,7 +765,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         // Egész weboldal ZIP-ben (közös gyökérmappával), dobozzal; majd teljes csere.
         let zipped = try await send(try await tool(browser, project: key, token: token, "upload_zip", ["path": sheetPath, "kind": "web", "name": "masodik", "mode": "passive"]),
                                     McpZip.archive([("site/index.html", Data("<p id=\"a\">egy</p>".utf8)), ("site/img/pont.png", png)]))
-        #expect(zipped.status == .ok && zipped.json["web"] as? String == "masodik.web" && zipped.json["scripts"] as? String == "none" && exists("masodik.web/img/pont.png"))
+        #expect(zipped.status == .ok && zipped.json["web"] as? String == key + "/masodik.web" && zipped.json["scripts"] as? String == "none" && exists("masodik.web/img/pont.png"))
         #expect(try load(sheetPath).nodes.first { $0.id == zipped.json["box"] as? String }?.webView == "plain")
         let replaced = try await send(try await tool(browser, project: key, token: token, "upload_zip", ["path": sheetPath, "kind": "web", "replace": "masodik.web"]),
                                       McpZip.archive([("index.html", Data("<p>ketto</p>".utf8))]))
@@ -778,14 +817,14 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect((try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "egy.png", "action": "trash"]))["trashed"] as? String == "egy.png")
         #expect(!exists("egy.png"))
         let renamed = try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "masodik.web", "action": "rename", "new_name": "harmadik"])
-        #expect(renamed["web"] as? String == "harmadik.web" && exists("harmadik.web/index.html") && !exists("masodik.web"))
+        #expect(renamed["web"] as? String == key + "/harmadik.web" && exists("harmadik.web/index.html") && !exists("masodik.web"))
         #expect(try load(sheetPath).nodes.contains { $0.link?.target == "harmadik.web" })
         let trashed = try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "harmadik.web", "action": "trash"])
-        #expect(trashed["trashed"] as? String == "harmadik.web" && trashed["boxes_left_on_sheets"] != nil && !exists("harmadik.web"))
+        #expect(trashed["trashed"] as? String == key + "/harmadik.web" && trashed["boxes_left_on_sheets"] != nil && !exists("harmadik.web"))
         #expect((try await tool(browser, project: key, token: token, "manage_file", ["folder": "", "name": "nincs.png", "action": "trash"]))["error"] != nil)
         // Mappa áthelyezése másik mappába.
         _ = try await tool(browser, project: key, token: token, "create_folder", ["parent": "", "name": "Archív"])
-        #expect((try await tool(browser, project: key, token: token, "move_folder", ["path": "galeria", "folder": "archiv"]))["path"] as? String == "archiv/galeria")
+        #expect((try await tool(browser, project: key, token: token, "move_folder", ["path": "galeria", "folder": "archiv"]))["path"] as? String == key + "/archiv/galeria")
         #expect(exists("archiv/galeria/kepek.thnode") && !exists("galeria"))
         #expect((try await tool(browser, project: key, token: token, "move_folder", ["path": "archiv", "folder": "archiv"]))["error"] != nil)
 
@@ -809,18 +848,6 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     }
 }
 
-@Test func mcpTokensFollowAProjectRename() throws {
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-rename-\(UUID().uuidString).json")
-    defer { try? FileManager.default.removeItem(at: file) }
-    let access = McpAccess(file: file)
-    let moved = try #require(try access.create(user: "Anna", project: "regi", label: "a")).secret
-    let kept = try #require(try access.create(user: "Anna", project: "masik", label: "b")).secret
-    access.renameProject(from: "regi", to: "uj")
-    #expect(access.authenticate(moved)?.project == "uj" && access.authenticate(kept)?.project == "masik")
-    // Az átnevezés tárolódik: újraolvasva is az új névre szól.
-    #expect(McpAccess(file: file).authenticate(moved)?.project == "uj")
-}
-
 @Test func mcpZipIsReadableAndElementsAreFound() throws {
     #expect(McpZip.crc(Data("123456789".utf8)) == 0xCBF4_3926)
     #expect(McpWeb.name(" Bolt oldal.web ") == "Bolt_oldal" && McpWeb.name("../..") == "")
@@ -841,9 +868,9 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
     let admin = try #require(try store.user(named: "admin"))
     let key = try store.createNamed(.project, in: [], name: "Próba", user: admin).parts[0]
-    func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath([key] + path.split(separator: "/").map(String.init)), user: admin) }
+    func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath(full(path, in: key).split(separator: "/").map(String.init)), user: admin) }
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
-    let token = try #require(try access.create(user: "admin", project: key, label: "író")).secret
+    let token = try #require(try access.create(user: "admin", label: "író")).secret
     try access.setEnabled(true)
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
@@ -975,7 +1002,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     let admin = try #require(try store.user(named: "admin")), bela = try #require(try store.user(named: "Bela"))
     let key = try store.createNamed(.project, in: [], name: "Próba", user: admin).parts[0]
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
-    let token = try #require(try access.create(user: "admin", project: key, label: "író")).secret
+    let token = try #require(try access.create(user: "admin", label: "író")).secret
     try access.setEnabled(true)
     // Emberi bejegyzések a szerver indulása előtt (a Log tárolója lemezről olvas).
     let human = TrackLive(store: store)
@@ -1093,9 +1120,9 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     let file = root.appendingPathComponent(".mcp.json")
     let seeded = McpAccess(file: file)
-    let first = try #require(try seeded.create(user: "Anna", project: "Egy", label: "Anna gépe"))
-    let second = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Béla gépe"))
-    let kept = try #require(try seeded.create(user: "Bela", project: "Ketto", label: "Megmarad"))
+    let first = try #require(try seeded.create(user: "Anna", label: "Anna gépe"))
+    let second = try #require(try seeded.create(user: "Bela", label: "Béla gépe"))
+    let kept = try #require(try seeded.create(user: "Bela", label: "Megmarad"))
     let none = try seeded.revoke(ids: ["nincs-ilyen"])
     #expect(seeded.all["Bela"]?.count == 2 && none == 0)
 
@@ -1336,4 +1363,176 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     #expect(try sheet.arrange(.layered) > 0)
     let d = sheet.nodes.first { $0.id == drawn.ids["d"]! }!, b = sheet.nodes.first { $0.id == drawn.ids["b"]! }!, c = sheet.nodes.first { $0.id == drawn.ids["c"]! }!
     #expect(d.position.y > b.position.y && b.position.y == c.position.y)
+}
+
+// Projektenkénti AI-kapcsoló (a létrehozó és az admin állítja), idegen projekt, a foglalt `mcp` név.
+@Test func mcpProjectSwitchAndForeignProjectsAreClosed() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-switch-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
+    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava"))
+    let anna = try #require(try store.user(named: "Anna"))
+    let bela = try #require(try store.user(named: "Bela"))
+    let open = try store.createNamed(.project, in: [], name: "Nyitott", user: anna).parts[0]
+    let closed = try store.createNamed(.project, in: [], name: "Zárt", user: anna).parts[0]
+    let foreign = try store.createNamed(.project, in: [], name: "Béláé", user: bela).parts[0]
+    // A `mcp` foglalt név: ilyen kulcsú projekt nem jöhet létre (a cím a végponté).
+    #expect((try? store.createNamed(.project, in: [], name: "mcp", user: anna).parts[0]) != "mcp")
+    // Az AI-kapcsolót más szerkesztő nem állíthatja, a létrehozó igen.
+    #expect(throws: (any Error).self) { try store.manage(try WorksheetPath([closed]), operation: DocumentAction(scope: "project", action: "ai"), user: bela, unlocks: []) }
+    _ = try store.manage(try WorksheetPath([closed]), operation: DocumentAction(scope: "project", action: "ai"), user: anna, unlocks: [])
+    #expect(store.mcpEnabled(project: open) && !store.mcpEnabled(project: closed) && !store.mcpEnabled(project: "nincs"))
+
+    let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
+    let token = try #require(try access.create(user: "Anna", label: "író")).secret
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        func call(_ name: String, _ arguments: [String: Any]) async throws -> String {
+            let reply = try await rpc(browser, token: token, "tools/call", ["name": name, "arguments": arguments])
+            return (((reply.json["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
+        }
+        // A listában csak a nyitott saját projekt van (a kikapcsolt és az idegen nincs).
+        let list = try await call("browse", ["path": ""])
+        #expect(list.contains("\"\(open)\"") && !list.contains("\"\(closed)\"") && !list.contains("\"\(foreign)\""))
+        // A kikapcsolt projektben és az idegenben semmi nem megy; a hiba megmondja, miért.
+        #expect(try await call("browse", ["path": closed]).contains("AI access is switched off"))
+        #expect(try await call("create_sheet", ["folder": closed, "title": "x"]).contains("AI access is switched off"))
+        #expect(try await call("read_messages", ["project": closed, "kind": "chat"]).contains("AI access is switched off"))
+        #expect(!(try await call("browse", ["path": foreign])).contains("\"sheets\""))
+        // A nyitott projektben működik; a válasz útvonala a projekttel kezdődik.
+        let made = try await call("create_sheet", ["folder": open, "title": "Lap", "nodes": [["id": "a", "text": "x"]]])
+        #expect(made.contains("\"\(open)/lap\"") || made.contains("\"\(open)\\/lap\""))
+        // Visszakapcsolva újra elérhető.
+        _ = try store.manage(try WorksheetPath([closed]), operation: DocumentAction(scope: "project", action: "ai"), user: anna, unlocks: [])
+        #expect(!(try await call("browse", ["path": closed])).contains("switched off"))
+    }
+}
+
+// Ellenőrzés kép nélkül: átfedés, kilógó szöveg, konténerből kilógó doboz, dobozon átfutó vonal, keresztezés, elszigetelt
+// doboz; a szerver saját elrendezései nem adnak átfedést és kilógó szöveget.
+@Test func sheetCheckFindsLayoutProblems() throws {
+    func box(_ id: String, _ x: Double, _ y: Double, _ w: Double = 120, _ h: Double = 60, text: String = "x", parent: String? = nil) -> Idea {
+        var node = try! Outline(arguments: ["nodes": [["id": "a", "text": text]]]).drawing().nodes[0]
+        node.id = id; node.position = Point(x: x, y: y); node.width = w; node.height = h; node.parent = parent
+        return node
+    }
+    var taken = Set<String>()
+    func line(_ a: String, _ b: String) -> Connection { try! Outline.edge(from: a, to: b, link: OutlineLink(from: a, to: b), curved: false, taken: &taken, at: "t") }
+    let sheet = Worksheet(appearance: Appearance(), title: "Hibák", nodes: [
+        box("a", 0, 0), box("b", 60, 20),                                   // fedik egymást
+        box("hosszu", 400, 0, 100, 48, text: String(repeating: "hosszú szöveg ", count: 12)),
+        box("k", 0, 400, 200, 120), box("kint", 150, 400, 120, 60, parent: "k"),
+        box("bal", -600, -300), box("jobb", 600, -300), box("kozep", 0, -300), // a bal → jobb vonal átmegy a középsőn
+        box("fent", -300, -600), box("lent", -300, -100),                    // a fent → lent vonal keresztezi a bal → jobb vonalat
+        box("magany", 900, 900)
+    ], edges: [line("bal", "jobb"), line("fent", "lent"), line("a", "kozep")])
+    let report = SheetCheck.run(sheet)
+    func has(_ problem: String, _ where: (([String: Any]) -> Bool) = { _ in true }) -> Bool { report.issues.contains { $0["problem"] as? String == problem && `where`($0) } }
+    #expect(has("overlap") { ($0["boxes"] as? [String]).map(Set.init) == ["a", "b"] })
+    #expect(has("text_overflow") { $0["box"] as? String == "hosszu" && ($0["needed_height"] as? Double ?? 0) > 48 })
+    #expect(has("outside_container") { $0["box"] as? String == "kint" && $0["container"] as? String == "k" })
+    #expect(has("line_through_box") { $0["box"] as? String == "kozep" })
+    #expect(report.crossings >= 1)
+    #expect(has("isolated") { ($0["boxes"] as? [String])?.contains("magany") == true })
+    // Csak a megadott elemeket érintő hibák.
+    let only = SheetCheck.run(sheet, only: ["hosszu"])
+    #expect(Set(only.issues.compactMap { $0["problem"] as? String }) == ["text_overflow", "isolated"])
+
+    // A szerver elrendezései: nincs átfedés, nincs kilógó szöveg.
+    let outline = try Outline(arguments: ["nodes": [["id": "r", "text": "**Gyökér** fogalom"],
+        ["id": "a", "text": "Első ág, kicsit hosszabb szöveggel, hogy több sorba törjön", "parent": "r"],
+        ["id": "b", "text": "# Cím\nMásodik ág", "parent": "r"], ["id": "c", "text": "Harmadik", "parent": "a"],
+        ["id": "g", "text": "Csoport"], ["id": "d", "text": "Benne egy", "inside": "g"], ["id": "e", "text": "Benne kettő", "inside": "g"]]])
+    let drawing = try outline.drawing()
+    var built = Worksheet(appearance: Appearance(), title: "Rend", nodes: drawing.nodes, edges: drawing.edges)
+    for layout in OutlineLayout.allCases {
+        _ = try built.arrange(layout)
+        let found = SheetCheck.run(built).issues.filter { ["overlap", "text_overflow", "outside_container"].contains($0["problem"] as? String ?? "") }
+        #expect(found.isEmpty, "\(layout): \(found)")
+    }
+}
+
+// Export (vázlat és csomag), import, áthelyezés és másolás projektek között.
+@Test func mcpExportsImportsAndMovesAcrossProjects() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-transfer-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
+    let anna = try #require(try store.user(named: "Anna"))
+    let from = try store.createNamed(.project, in: [], name: "Forrás", user: anna).parts[0]
+    let to = try store.createNamed(.project, in: [], name: "Cél", user: anna).parts[0]
+    func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) }
+    let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
+    let tokens = try (0..<3).map { try #require(try access.create(user: "Anna", label: "t\($0)")).secret }
+    var calls = 0
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        func call(_ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+            calls += 1
+            let reply = try await rpc(browser, token: tokens[calls / 50], "tools/call", ["name": name, "arguments": arguments])
+            let result = try #require(reply.json["result"] as? [String: Any])
+            let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String ?? ""
+            if result["isError"] as? Bool == true { return ["error": text] }
+            return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? ["text": text]
+        }
+        // Forrás: egy lap fájllal, weboldallal és egy másik lapról rá mutató linkkel.
+        _ = try await call("create_folder", ["parent": from, "name": "Anyag"])
+        let made = try await call("create_sheet", ["folder": from + "/anyag", "title": "Terv", "nodes": [["id": "a", "text": "**Cél**"], ["id": "b", "text": "Lépés", "parent": "a"]]])
+        let sheet = try #require(made["path"] as? String)
+        #expect(made["error"] == nil && sheet == from + "/anyag/terv")
+        _ = try await call("add_file", ["path": sheet, "filename": "jegyzet.md", "content": "# Jegyzet"])
+        _ = try await call("write_web", ["folder": from + "/anyag", "name": "oldal", "files": [["path": "index.html", "content": "<h1 id=\"c\">Szia</h1>"]]])
+        _ = try await call("place_web", ["path": sheet, "web": from + "/anyag/oldal.web"])
+        let linker = try #require(try await call("create_sheet", ["folder": from, "title": "Mutató", "nodes": [["id": "x", "text": "Ide"]]])["path"] as? String)
+        let linkerBox = try #require(((try await call("read_sheet", ["path": linker]))["nodes"] as? [[String: Any]])?.first?["id"] as? String)
+        #expect((try await call("edit_sheet", ["path": linker, "update": [["id": linkerBox, "sheet": sheet]]]))["error"] == nil)
+
+        // Vázlat: create_sheet-be visszaadható; a fájl- és weboldal-doboz kimarad.
+        let outline = try await call("export_sheet", ["path": sheet])
+        #expect((outline["nodes"] as? [[String: Any]])?.count == 2 && (outline["links"] as? [[String: Any]])?.count == 1 && (outline["skipped"] as? [[String: Any]])?.count == 2)
+        #expect((outline["text"] as? String)?.contains("Lépés") == true)
+        let rebuilt = try await call("create_sheet", ["folder": to, "title": "Újraépítve", "nodes": outline["nodes"]!, "links": outline["links"]!])
+        #expect(rebuilt["boxes"] as? Int == 2 && rebuilt["lines"] as? Int == 1)
+
+        // Csomag: letöltés egyszer, import a célba új mappaként.
+        let package = try await call("export_sheet", ["path": sheet, "format": "package"])
+        let download = try #require((package["download_url"] as? String).flatMap { URL(string: $0)?.path })
+        let zip = try await browser.sendRequest(.GET, download)
+        #expect(zip.status == .ok && zip.body.readableBytes > 100)
+        #expect(try await browser.sendRequest(.GET, download).status == .notFound)
+        let ticket = try await call("import_sheet", ["folder": to, "name": "Behozott"])
+        let upload = try #require((ticket["upload_url"] as? String).flatMap { URL(string: $0)?.path })
+        let imported = try await browser.sendRequest(.POST, upload, body: zip.body)
+        #expect(imported.status == .ok && imported.body.string.contains("\"\(to)\\/behozott\"") || imported.body.string.contains("\"\(to)/behozott\""))
+        #expect(exists(to + "/behozott"))
+        // Ugyanoda újra: új név, nem csere.
+        let again = try await call("import_sheet", ["folder": to, "name": "Behozott"])
+        let second = try await browser.sendRequest(.POST, try #require((again["upload_url"] as? String).flatMap { URL(string: $0)?.path }), body: zip.body)
+        #expect(second.status == .ok && exists(to + "/behozott-2"))
+
+        // Áthelyezés más projektbe: próba (a törött linkek listája), majd valódi; az eredeti a lomtárba.
+        let trial = try await call("move_sheet", ["path": sheet, "folder": to, "dry_run": true])
+        #expect(trial["dry_run"] as? Bool == true && (trial["broken_links"] as? [String])?.contains(linker) == true && exists(from + "/anyag/terv.thnode"))
+        #expect((try await call("move_sheet", ["path": sheet, "folder": from, "dry_run": true]))["error"] != nil)
+        let moved = try await call("move_sheet", ["path": sheet, "folder": to])
+        let target = try #require(moved["path"] as? String)
+        #expect(target.hasPrefix(to + "/") && moved["files_copied"] as? Int == 1 && moved["web_pages_copied"] as? Int == 1)
+        #expect(!exists(from + "/anyag/terv.thnode") && exists(to + "/terv.thnode") && exists(to + "/jegyzet.md") && exists(to + "/oldal.web/index.html"))
+        let arrived = try await call("read_sheet", ["path": target, "detail": true])
+        #expect((arrived["nodes"] as? [[String: Any]])?.contains { $0["web"] as? String == to + "/oldal.web" } == true)
+        #expect(try store.trashContents(from, user: anna, unlocks: []).count >= 1)
+        // Másolás vissza: az eredeti marad.
+        let copied = try await call("move_sheet", ["path": target, "folder": from, "copy": true])
+        #expect((copied["path"] as? String)?.hasPrefix(from + "/") == true && exists(to + "/terv.thnode"))
+
+        // Mappa áthelyezése más projektbe (csomagként), az eredeti a lomtárba.
+        let folderMove = try await call("move_folder", ["path": from + "/anyag", "folder": to])
+        #expect(folderMove["error"] == nil && (folderMove["path"] as? String)?.hasPrefix(to + "/anyag") == true && !exists(from + "/anyag"))
+        // A kikapcsolt célprojektbe semmi nem megy.
+        _ = try store.manage(try WorksheetPath([to]), operation: DocumentAction(scope: "project", action: "ai"), user: anna, unlocks: [])
+        #expect(((try await call("move_sheet", ["path": linker, "folder": to]))["error"] as? String)?.contains("switched off") == true)
+    }
 }

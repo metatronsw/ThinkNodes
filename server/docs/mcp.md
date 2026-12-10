@@ -5,26 +5,53 @@ weboldalakkal, és mit kell tőle kérni. A döntések, a kód és a többi eszk
 [mcp-plan.md](mcp-plan.md)-ben van. Az AI ugyanezt angolul kapja meg: röviden a kapcsolódáskor, részletesen a `guide`
 eszközből (`Sources/ThinkNodes/McpGuide.swift`). Ha egy eszköz változik, mindkét szöveget át kell írni.
 
+## 0. Csatlakozás: egy végpont, egy token
+
+A végpont címe `https://<szerver>/mcp` (az `mcp` foglalt projektnév). A tokent belépés után a **Fiókom → AI-hozzáférés**
+oldalon (`/account/mcp`) lehet készíteni; egy felhasználónak több tokenje lehet (gépenként, programonként), mindegyik
+visszavonható, és az Admin is törölheti őket. A token a kliens `Authorization: Bearer <token>` fejlécében megy; címben
+(`?mcp=`) nem adható meg. A régi, projektenkénti címek (`/<projekt>/?mcp`) és tokenek megszűntek (2026-12-10).
+
+- A token a felhasználóhoz tartozik, nem a projekthez: az AI a felhasználó jogaival dolgozik minden olyan projektjében,
+  ahol az AI-hozzáférés be van kapcsolva. Külön AI-fiók nincs.
+- Két kapcsoló van, mindkettő alapból bekapcsolva: a **globális** (Admin oldal → AI-hozzáférés (MCP)), és a
+  **projektenkénti** (Projekt beállításai → AI-hozzáférés; a projekt létrehozója és az admin állítja). Kikapcsolt
+  projektet az AI nem lát (`browse ""` nem listázza), és minden hívás érthető hibát ad.
+- A `GET /mcp` böngészőben rövid tájékoztató: hol és hogyan kell tokent készíteni. Minden mást az AI a kapcsolódáskor
+  (`instructions`) és a `guide` eszközből tud meg.
+- Kéréskorlát: tokenenként 120, felhasználónként (minden tokenje együtt) 240 hívás percenként.
+
 ## 1. A rendszer egyben
 
-Egy kapcsolat egy projektre szól. A projektben mappák vannak; egy mappában:
+Egy kapcsolat egy felhasználó tokenjére szól, és a felhasználó minden projektjét eléri, ahol az AI be van kapcsolva.
+**Minden útvonal a projekttel kezdődik**, a válaszokban is (így a kimenet változatlanul továbbadható). A `browse ""` a
+projektek listája (`name`, `title`, `editable`). Egy hívás egy projektben dolgozik: a fő útvonalmező (`path`, `folder`,
+`parent`; a `read_messages`, `post_message`, `tasks` eszköznél a `project`) projektjében; a többi útvonal (`from`, `web`,
+`replace`, a doboz `sheet` linkje) ugyanebben a projektben kell legyen. Kivétel a projektek közötti áthelyezés (10.
+fejezet). A `tasks` `project` nélkül minden projekt feladatait listázza, mindegyik mellett a projektjével.
+
+A projektben mappák vannak; egy mappában:
 
 | Mi | Hol van | Útvonal az AI-nak |
 |---|---|---|
-| munkalap | `mappa/lap.thnode` | `mappa/lap` |
-| fájl (kép, hang, dokumentum, adat) | `mappa/fajlnev.kit` | a mappa + a fájlnév |
-| weboldal | `mappa/nev.web/` (benne `index.html`, css, képek) | `mappa/nev.web` |
+| munkalap | `projekt/mappa/lap.thnode` | `projekt/mappa/lap` |
+| fájl (kép, hang, dokumentum, adat) | `projekt/mappa/fajlnev.kit` | a mappa + a fájlnév |
+| weboldal | `projekt/mappa/nev.web/` (benne `index.html`, css, képek) | `projekt/mappa/nev.web` |
 
 A lapon a doboz csak **hivatkozik** a fájlra vagy a weboldalra. Ezért ugyanaz a fájl vagy weboldal több lapon is
 megjelenhet, és a doboz törlése a fájlt, illetve a weboldalt nem törli.
 
 Az AI szokásos munkamenete: `browse` → `read_sheet` → létrehozás (`create_sheet`, `add_to_sheet`) → ellenőrzés
-(`view_sheet`) → javítás (`edit_sheet`, `arrange_sheet`) → fájlok, weboldalak, vonalak → `post_message`.
+(`check_sheet`, szükség esetén `view_sheet`) → javítás (`edit_sheet`, `arrange_sheet`) → fájlok, weboldalak, vonalak →
+`post_message`.
 
 Ami mindig igaz:
 
-- Az AI nem hozhat létre, nem nevezhet át és nem törölhet projektet, és a projektből nem léphet ki.
-- A törlés a projekt lomtárába tesz; a lap első módosítása előtt mentett állapot készül.
+- Az AI nem hozhat létre, nem nevezhet át és nem törölhet projektet, és nem nyithat meg olyan projektet, amelyet a
+  felhasználó sem.
+- A törlés a projekt lomtárába tesz; a lap első módosítása előtt mentett állapot készül. A mentett állapotokhoz és a
+  lomtárhoz az AI-nak nincs eszköze: nem menthet, nem állíthat vissza és nem törölhet állapotot (ez az ember biztonsági
+  hálója, ha valaki elront vagy jogtalanul átír valamit).
 - A szerver soha nem tölt le az AI által adott címről. Tartalom csak szövegként (`content`) vagy egyszer használható
   feltöltési címre küldött bájtként érkezhet.
 - Az AI által feltöltött weboldal JavaScriptje soha nem fut jóváhagyás nélkül (4. fejezet).
@@ -147,7 +174,7 @@ curl -sS -X POST --data-binary @kepek.zip "<upload_url>"
 
 - `browse "<mappa>"`: a mappa fájljai a `files` listában.
 - `place_file`: egy már tárolt fájl dobozként a lapra. `path` a lap, `filename` a fájl neve.
-- **Másik lap is használhatja:** ha a fájl másik mappában van, a `from` mező adja meg a mappáját (`""` a projekt
+- **Másik lap is használhatja:** ha a fájl másik mappában van, a `from` mező adja meg a mappáját (`"projekt"` a projekt
   gyökere). A fájl a helyén marad, a doboz rá hivatkozik; így több lap osztozik egy képen vagy adatfájlon. A
   `read_sheet` ilyenkor a dobozon `file_from` mezőt mutat. Ugyanazon mappa lapjai eleve közös fájlokat használnak.
 - A fájldoboz megmutatja a fájlt (kép, hanglejátszó, szöveg, táblázat). A doboz alatti megjegyzés a doboz `text`
@@ -210,7 +237,7 @@ ha a felhasználó kéri, és a címet meg kell mondania. `public: false` vissza
 
 ## 5. Weboldal-doboz: élő, passzív, szerveres kép
 
-`place_web`: a weboldal dobozként a lapra. `path` a lap, `web` az oldal (`mappa/nev.web`); választható `mode`, `width`,
+`place_web`: a weboldal dobozként a lapra. `path` a lap, `web` az oldal (`projekt/mappa/nev.web`); választható `mode`, `width`,
 `height`, `zoom` (25–200%), `page` (aloldal, pl. `rolunk.html`), `comment`. Ugyanaz az oldal több lapon is lehet.
 
 | Mód | Mit lát a felhasználó | Mikor jó |
@@ -292,8 +319,8 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
 - **`add_chart`** (`table`, `kind`: `bar` / `line` / `pie` / `scatter`): grafikon a táblázat mellé, vonallal bekötve; a
   táblázat változását követi. `labels` (címkeoszlop, pl. `"A"`), `values` (adatoszlopok, pl. `["B", "C"]`, legfeljebb 8);
   nélkülük az első szöveges oszlop a címke és minden számoszlop egy adatsor.
-- **`move_folder`** (`path`, `folder`): mappa áthelyezése másik mappába vagy a gyökérbe (`""`); a rá mutató laplinkek és
-  fájlhivatkozások követik.
+- **`move_folder`** (`path`, `folder`): mappa áthelyezése másik mappába vagy a projekt gyökerébe (`"projekt"`); a rá
+  mutató laplinkek és fájlhivatkozások követik. Más projektbe is mehet (10. fejezet).
 
 Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellett „AI” jelzést kapnak.
 
@@ -309,7 +336,40 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
 - „A hosszú dokumentációs oldalt tedd passzív dobozba, 1000 × 3000 méretben.”
 - „Tedd publikussá a `bolt.web` oldalt, és mondd meg a címét.”
 
-## 9. Korlátok egy helyen
+## 9. Ellenőrzés kép nélkül, olcsóbb kép
+
+- **`check_sheet`** (`path`): a lap geometriájából számolt hibalista, kép nélkül (pár száz token): egymást fedő dobozok
+  (`overlap`, a fedés területével), a dobozba nem férő szöveg (`text_overflow`, `needed_height`), konténerből kilógó doboz
+  (`outside_container`), dobozon átfutó vonal (`line_through_box`), egymásra vagy dobozra lógó vonalfelirat
+  (`label_overlap`, `label_on_box`), elszigetelt doboz (`isolated`, ha a lapon van vonal), és a vonalkeresztezések száma
+  (`crossings`). A vonalat a két doboza közti egyenesként vizsgálja (a görbe vonal ettől eltérhet); a szöveg magasságát
+  a szerkesztő betűszélességeivel becsüli.
+- Az író eszközök (`create_sheet`, `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart`) válasza `issues` mezőben
+  ugyanezt adja az általuk érintett dobozokra és vonalakra (legfeljebb 20), így többnyire külön hívás sem kell.
+- **`view_sheet`**: alapból 800 képpont széles (a kép drága; nagyobbat csak részlethez). `if_revision`: ha a lap az
+  utolsó kép óta nem változott, `unchanged: true` jön kép nélkül. `highlight: "changed"`: az AI ugyanerről a lapról
+  készült előző képe óta változott dobozok narancs keretet kapnak (`highlighted`).
+
+## 10. Le- és feltöltés, áthelyezés projektek között
+
+- **`export_sheet`** (`path`, `format`): `"outline"` (alap) a lap dobozai és vonalai `nodes` / `links` alakban, amelyet
+  a `create_sheet` változatlanul elfogad (bármelyik projektben; az elrendezést a szerver újra adja), és a lap szövegesen.
+  A fájl-, weboldal- és táblázatdobozok kimaradnak (`skipped`). `"package"`: ThinkNodes-csomag (ZIP, ugyanaz a forma,
+  mint a projektexporté) egyszer használható letöltési címen (`download_url`, 10 perc): a lap a fájljaival és
+  weboldalaival; mappa útvonalánál a mappa minden lapjával és almappájával. Mentett állapot és jelszó soha nincs benne;
+  jelszavas projekt csomagja az MCP-n át nem készíthető.
+- **`import_sheet`** (`folder`, `name`): egyszer használható feltöltési címet ad; a csomag új mappa lesz a célmappában
+  (a csomag lapja a főlapja), foglalt névnél számozott névvel — meglévőt soha nem cserél. Ugyanazok az ellenőrzések
+  futnak, mint a projektimportnál; jelszó, jogosultság, mentett állapot nem jön át, a weboldalak szkriptje jóváhagyásra
+  vár. A csomagból kifelé mutató laplinkek megmaradnak (`external_links`). Titkosított csomagot csak ember importálhat.
+- **Áthelyezés más projektbe**: a `move_sheet` / `move_folder` célmappája más projektben is lehet (mindkét projektben
+  szerkesztési jog és bekapcsolt AI-hozzáférés kell). Ilyenkor **másolás + az eredeti a forrás projekt lomtárába**
+  (ember visszaállíthatja); `copy: true` megtartja az eredetit. A lap a fájljaival (a máshonnan használtakat is
+  bemásolva) és weboldalaival együtt megy; a mappa csomagként. A forrás projekt lapjai, amelyek rá mutattak, nem követik:
+  a válasz `broken_links` mezője felsorolja őket, a `dry_run: true` előre, mozgatás nélkül. A lapról kifelé mutató
+  laplinkek abszolút címmé válnak (`external_links`). Publikus jog, szkript-jóváhagyás, mentett állapot nem megy át.
+
+## 11. Korlátok egy helyen
 
 | Mi | Korlát |
 |---|---|
@@ -319,7 +379,8 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
 | fájlok egy ZIP-ben (`kind: "files"`) | 200 |
 | weboldal ZIP-ben | 5000 fájl, kicsomagolva 300 MiB |
 | `write_web` egy hívása | 100 fájl, kb. 1 MB |
-| feltöltési cím | 10 perc, egyszer használható |
+| feltöltési és letöltési cím | 10 perc, egyszer használható |
+| hívások | tokenenként 120, felhasználónként 240 / perc |
 | weboldal-doboz | hosszabb oldal 16 000, terület 4096 × 4096 |
 | táblázat | 1000 sor × 100 oszlop, 50 000 cella |
 | doboz alatti megjegyzés | 2 sor, 200 karakter, formázás nélkül |
