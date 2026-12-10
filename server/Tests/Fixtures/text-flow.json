@@ -117,62 +117,62 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -349.2,
-    "y": -260.57,
+    "x": -370,
+    "y": -275.17,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": -217.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": -232.22,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": -197.62,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": -212.22,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": -177.62,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -192.22,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": -137.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": -152.22,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": -117.62,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": -132.22,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": -97.62,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -112.22,
     "anchor": "start"
    },
    {
     "text": "• első felsorolási elem",
-    "x": -349.2,
-    "y": -57.62,
+    "x": -370,
+    "y": -72.22,
     "anchor": "start"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási elem, amely átfordul",
-    "x": -349.2,
-    "y": -37.62,
+    "x": -370,
+    "y": -52.22,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
-    "x": -349.2,
-    "y": 2.38,
+    "x": -370,
+    "y": -12.22,
     "anchor": "start"
    }
   ]
@@ -312,74 +312,74 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -349.2,
-    "y": -260.57,
+    "x": -370,
+    "y": -275.17,
     "anchor": "start"
    },
    {
     "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do",
-    "x": -349.2,
-    "y": -217.62,
+    "x": -370,
+    "y": -232.22,
     "anchor": "start"
    },
    {
     "text": "eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut",
-    "x": -349.2,
-    "y": -197.62,
+    "x": -370,
+    "y": -212.22,
     "anchor": "start"
    },
    {
-    "text": "enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": -177.62,
+    "text": "enim ad minim veniam, quis nostrud exercitation ullamco laboris",
+    "x": -370,
+    "y": -192.22,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": -157.62,
+    "text": "nisi ut aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -172.22,
     "anchor": "start"
    },
    {
     "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do",
-    "x": -349.2,
-    "y": -117.62,
+    "x": -370,
+    "y": -132.22,
     "anchor": "start"
    },
    {
     "text": "eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut",
-    "x": -349.2,
-    "y": -97.62,
+    "x": -370,
+    "y": -112.22,
     "anchor": "start"
    },
    {
-    "text": "enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea",
-    "x": -349.2,
-    "y": -77.62,
+    "text": "enim ad minim veniam, quis nostrud exercitation ullamco laboris",
+    "x": -370,
+    "y": -92.22,
     "anchor": "start"
    },
    {
-    "text": "commodo consequat.",
-    "x": -349.2,
-    "y": -57.62,
+    "text": "nisi ut aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -72.22,
     "anchor": "start"
    },
    {
     "text": "• első felsorolási elem",
-    "x": -349.2,
-    "y": -17.62,
+    "x": -370,
+    "y": -32.22,
     "anchor": "start"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási elem, amely átfordul",
-    "x": -349.2,
-    "y": 2.38,
+    "x": -370,
+    "y": -12.22,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
-    "x": -349.2,
-    "y": 42.38,
+    "x": -370,
+    "y": 27.78,
     "anchor": "start"
    }
   ]
@@ -519,62 +519,62 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -349.2,
-    "y": -260.57,
+    "x": -370,
+    "y": -275.17,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": -217.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": -232.22,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": -197.62,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": -212.22,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": -177.62,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -192.22,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": -137.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": -152.22,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": -117.62,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": -132.22,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": -97.62,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -112.22,
     "anchor": "start"
    },
    {
     "text": "• első felsorolási elem",
     "x": -152,
-    "y": -57.62,
+    "y": -72.22,
     "anchor": "start"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási elem, amely átfordul",
     "x": -152,
-    "y": -37.62,
+    "y": -52.22,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
     "x": -152,
-    "y": 2.38,
+    "y": -12.22,
     "anchor": "start"
    }
   ]
@@ -732,80 +732,74 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -349.2,
-    "y": -260.57,
+    "x": -370,
+    "y": -275.17,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit,",
-    "x": -349.2,
-    "y": -217.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed",
+    "x": -370,
+    "y": -232.22,
     "anchor": "start"
    },
    {
-    "text": "sed do eiusmod tempor incididunt ut labore et dolore",
-    "x": -349.2,
-    "y": -197.62,
+    "text": "do eiusmod tempor incididunt ut labore et dolore magna",
+    "x": -370,
+    "y": -212.22,
     "anchor": "start"
    },
    {
-    "text": "magna aliqua. Ut enim ad minim veniam, quis nostrud",
-    "x": -349.2,
-    "y": -177.62,
+    "text": "aliqua. Ut enim ad minim veniam, quis nostrud exercitation",
+    "x": -370,
+    "y": -192.22,
     "anchor": "start"
    },
    {
-    "text": "exercitation ullamco laboris nisi ut aliquip ex ea commodo",
-    "x": -349.2,
-    "y": -157.62,
+    "text": "ullamco laboris nisi ut aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -172.22,
     "anchor": "start"
    },
    {
-    "text": "consequat.",
-    "x": -349.2,
-    "y": -137.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed",
+    "x": -370,
+    "y": -132.22,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit,",
-    "x": -349.2,
-    "y": -97.62,
+    "text": "do eiusmod tempor incididunt ut labore et dolore magna",
+    "x": -370,
+    "y": -112.22,
     "anchor": "start"
    },
    {
-    "text": "sed do eiusmod tempor incididunt ut labore et dolore",
-    "x": -349.2,
-    "y": -77.62,
+    "text": "aliqua. Ut enim ad minim veniam, quis nostrud exercitation",
+    "x": -370,
+    "y": -92.22,
     "anchor": "start"
    },
    {
-    "text": "magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
-    "x": -349.2,
-    "y": -57.62,
-    "anchor": "start"
-   },
-   {
-    "text": "aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": -37.62,
+    "text": "ullamco laboris nisi ut aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -72.22,
     "anchor": "start"
    },
    {
     "text": "• első felsorolási elem",
-    "x": -349.2,
-    "y": 2.38,
+    "x": -370,
+    "y": -32.22,
     "anchor": "start"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási elem, amely átfordul",
-    "x": -349.2,
-    "y": 22.38,
+    "x": -370,
+    "y": -12.22,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
-    "x": -122,
-    "y": 62.38,
+    "x": -370,
+    "y": 27.78,
     "anchor": "start"
    }
   ]
@@ -945,92 +939,92 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -349.2,
-    "y": -260.57,
+    "x": -370,
+    "y": -275.17,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": -217.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": -232.22,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": -197.62,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": -212.22,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": -177.62,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": -192.22,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": -137.62,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": -152.22,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": -117.62,
-    "anchor": "start"
-   },
-   {
-    "text": "laboris nisi ut",
-    "x": -349.2,
-    "y": -97.62,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": -132.22,
     "anchor": "start"
    },
    {
     "text": "aliquip ex ea",
-    "x": -349.2,
-    "y": -77.62,
+    "x": -370,
+    "y": -112.22,
     "anchor": "start"
    },
    {
     "text": "commodo",
-    "x": -349.2,
-    "y": -57.62,
+    "x": -370,
+    "y": -92.22,
     "anchor": "start"
    },
    {
     "text": "consequat.",
-    "x": -349.2,
-    "y": -37.62,
+    "x": -370,
+    "y": -72.22,
     "anchor": "start"
    },
    {
-    "text": "• első",
-    "x": -349.2,
-    "y": 2.38,
+    "text": "• első felsorolási",
+    "x": -370,
+    "y": -32.22,
     "anchor": "start"
    },
    {
-    "text": "felsorolási elem",
-    "x": -349.2,
-    "y": 22.38,
+    "text": "elem",
+    "x": -370,
+    "y": -12.22,
     "anchor": "start"
    },
    {
     "text": "• második,",
-    "x": -349.2,
-    "y": 42.38,
+    "x": -370,
+    "y": 7.78,
     "anchor": "start"
    },
    {
-    "text": "valamivel hosszabb felsorolási elem, amely átfordul",
-    "x": -349.2,
-    "y": 62.38,
+    "text": "valamivel",
+    "x": -370,
+    "y": 27.78,
+    "anchor": "start"
+   },
+   {
+    "text": "hosszabb felsorolási elem, amely átfordul",
+    "x": -370,
+    "y": 47.78,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
-    "x": -349.2,
-    "y": 102.38,
+    "x": -370,
+    "y": 87.78,
     "anchor": "start"
    }
   ]
@@ -1170,62 +1164,62 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -108.6,
-    "y": -121.57,
+    "x": -118,
+    "y": -121.17,
     "anchor": "middle"
    },
    {
     "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
     "x": 0,
-    "y": -78.62,
+    "y": -78.22,
     "anchor": "middle"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
+    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris",
     "x": 0,
-    "y": -58.62,
+    "y": -58.22,
     "anchor": "middle"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
+    "text": "nisi ut aliquip ex ea commodo consequat.",
     "x": 0,
-    "y": -38.62,
+    "y": -38.22,
     "anchor": "middle"
    },
    {
     "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
     "x": 0,
-    "y": 1.38,
+    "y": 1.78,
     "anchor": "middle"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
+    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris",
     "x": 0,
-    "y": 21.38,
+    "y": 21.78,
     "anchor": "middle"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
+    "text": "nisi ut aliquip ex ea commodo consequat.",
     "x": 0,
-    "y": 41.38,
+    "y": 41.78,
     "anchor": "middle"
    },
    {
     "text": "• első felsorolási elem",
     "x": 0,
-    "y": 81.38,
+    "y": 81.78,
     "anchor": "middle"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási elem, amely átfordul",
     "x": 0,
-    "y": 101.38,
+    "y": 101.78,
     "anchor": "middle"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
     "x": 0,
-    "y": 141.38,
+    "y": 141.78,
     "anchor": "middle"
    }
   ]
@@ -1366,62 +1360,62 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": 349.2,
-    "y": 17.43,
+    "x": 370,
+    "y": 31.83,
     "anchor": "end"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": 60.38,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": 74.78,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": 80.38,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": 94.78,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": 100.38,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": 114.78,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
-    "y": 140.38,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
+    "y": 154.78,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
-    "y": 160.38,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
+    "y": 174.78,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
-    "y": 180.38,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
+    "y": 194.78,
     "anchor": "start"
    },
    {
     "text": "• első felsorolási elem",
-    "x": -349.2,
-    "y": 220.38,
+    "x": -370,
+    "y": 234.78,
     "anchor": "start"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási elem, amely átfordul",
-    "x": -349.2,
-    "y": 240.38,
+    "x": -370,
+    "y": 254.78,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
-    "x": -349.2,
-    "y": 280.38,
+    "x": -370,
+    "y": 294.78,
     "anchor": "start"
    }
   ]
@@ -1561,146 +1555,140 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -161.2,
-    "y": -392.17,
-    "anchor": "start"
-   },
-   {
-    "text": "Lorem ipsum",
-    "x": -161.2,
-    "y": -349.22,
-    "anchor": "start"
-   },
-   {
-    "text": "dolor sit amet,",
-    "x": -161.2,
-    "y": -329.22,
-    "anchor": "start"
-   },
-   {
-    "text": "consectetur",
-    "x": -161.2,
-    "y": -309.22,
-    "anchor": "start"
-   },
-   {
-    "text": "adipiscing elit,",
-    "x": -161.2,
-    "y": -289.22,
-    "anchor": "start"
-   },
-   {
-    "text": "sed do",
-    "x": -161.2,
-    "y": -269.22,
-    "anchor": "start"
-   },
-   {
-    "text": "eiusmod",
-    "x": -161.2,
-    "y": -249.22,
-    "anchor": "start"
-   },
-   {
-    "text": "tempor",
-    "x": -161.2,
-    "y": -229.22,
-    "anchor": "start"
-   },
-   {
-    "text": "incididunt ut",
-    "x": -161.2,
-    "y": -209.22,
-    "anchor": "start"
-   },
-   {
-    "text": "labore et",
-    "x": -161.2,
-    "y": -189.22,
-    "anchor": "start"
-   },
-   {
-    "text": "dolore magna aliqua. Ut enim ad minim",
-    "x": -161.2,
-    "y": -169.22,
-    "anchor": "start"
-   },
-   {
-    "text": "veniam, quis nostrud exercitation ullamco",
-    "x": -161.2,
-    "y": -149.22,
-    "anchor": "start"
-   },
-   {
-    "text": "laboris nisi ut aliquip ex ea commodo",
-    "x": -161.2,
-    "y": -129.22,
-    "anchor": "start"
-   },
-   {
-    "text": "consequat.",
-    "x": -161.2,
-    "y": -109.22,
+    "x": -170,
+    "y": -415.17,
     "anchor": "start"
    },
    {
     "text": "Lorem ipsum dolor sit amet, consectetur",
-    "x": -161.2,
-    "y": -69.22,
+    "x": -170,
+    "y": -372.22,
+    "anchor": "start"
+   },
+   {
+    "text": "adipiscing elit,",
+    "x": -170,
+    "y": -352.22,
+    "anchor": "start"
+   },
+   {
+    "text": "sed do eiusmod",
+    "x": -170,
+    "y": -332.22,
+    "anchor": "start"
+   },
+   {
+    "text": "tempor",
+    "x": -170,
+    "y": -312.22,
+    "anchor": "start"
+   },
+   {
+    "text": "incididunt ut",
+    "x": -170,
+    "y": -292.22,
+    "anchor": "start"
+   },
+   {
+    "text": "labore et dolore",
+    "x": -170,
+    "y": -272.22,
+    "anchor": "start"
+   },
+   {
+    "text": "magna aliqua.",
+    "x": -170,
+    "y": -252.22,
+    "anchor": "start"
+   },
+   {
+    "text": "Ut enim ad",
+    "x": -170,
+    "y": -232.22,
+    "anchor": "start"
+   },
+   {
+    "text": "minim veniam,",
+    "x": -170,
+    "y": -212.22,
+    "anchor": "start"
+   },
+   {
+    "text": "quis nostrud",
+    "x": -170,
+    "y": -192.22,
+    "anchor": "start"
+   },
+   {
+    "text": "exercitation ullamco laboris nisi ut aliquip ex",
+    "x": -170,
+    "y": -172.22,
+    "anchor": "start"
+   },
+   {
+    "text": "ea commodo consequat.",
+    "x": -170,
+    "y": -152.22,
+    "anchor": "start"
+   },
+   {
+    "text": "Lorem ipsum dolor sit amet, consectetur",
+    "x": -170,
+    "y": -112.22,
     "anchor": "start"
    },
    {
     "text": "adipiscing elit, sed do eiusmod tempor",
-    "x": -161.2,
-    "y": -49.22,
+    "x": -170,
+    "y": -92.22,
     "anchor": "start"
    },
    {
     "text": "incididunt ut labore et dolore magna aliqua.",
-    "x": -161.2,
-    "y": -29.22,
+    "x": -170,
+    "y": -72.22,
     "anchor": "start"
    },
    {
     "text": "Ut enim ad minim veniam, quis nostrud",
-    "x": -161.2,
-    "y": -9.22,
+    "x": -170,
+    "y": -52.22,
     "anchor": "start"
    },
    {
-    "text": "exercitation ullamco laboris nisi ut aliquip",
-    "x": -161.2,
-    "y": 10.78,
+    "text": "exercitation ullamco laboris nisi ut aliquip ex",
+    "x": -170,
+    "y": -32.22,
     "anchor": "start"
    },
    {
-    "text": "ex ea commodo consequat.",
-    "x": -161.2,
-    "y": 30.78,
+    "text": "ea commodo consequat.",
+    "x": -170,
+    "y": -12.22,
     "anchor": "start"
    },
    {
     "text": "• első felsorolási elem",
-    "x": -161.2,
-    "y": 70.78,
+    "x": -170,
+    "y": 27.78,
     "anchor": "start"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási",
-    "x": -161.2,
-    "y": 90.78,
+    "x": -170,
+    "y": 47.78,
     "anchor": "start"
    },
    {
     "text": "elem, amely átfordul",
-    "x": -161.2,
-    "y": 110.78,
+    "x": -170,
+    "y": 67.78,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
-    "x": -161.2,
-    "y": 150.78,
+    "x": -170,
+    "y": 107.78,
     "anchor": "start"
    }
   ]
@@ -1841,61 +1829,61 @@
   "lines": [
    {
     "text": "Címsor a konténerben",
-    "x": -349.2,
+    "x": -370,
     "y": -121.42,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
     "y": -78.47,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
     "y": -58.47,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
     "y": -38.47,
     "anchor": "start"
    },
    {
-    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut",
-    "x": -349.2,
+    "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore",
+    "x": -370,
     "y": 1.53,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco",
-    "x": -349.2,
+    "text": "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "x": -370,
     "y": 21.53,
     "anchor": "start"
    },
    {
-    "text": "laboris nisi ut aliquip ex ea commodo consequat.",
-    "x": -349.2,
+    "text": "aliquip ex ea commodo consequat.",
+    "x": -370,
     "y": 41.53,
     "anchor": "start"
    },
    {
     "text": "• első felsorolási elem",
-    "x": -349.2,
+    "x": -370,
     "y": 81.53,
     "anchor": "start"
    },
    {
     "text": "• második, valamivel hosszabb felsorolási elem, amely átfordul",
-    "x": -349.2,
+    "x": -370,
     "y": 101.53,
     "anchor": "start"
    },
    {
     "text": "Záró bekezdés rövid szöveggel.",
-    "x": -349.2,
+    "x": -370,
     "y": 141.53,
     "anchor": "start"
    }
@@ -1943,19 +1931,19 @@
    {
     "text": "Két  szóköz,   három szóköz és",
     "x": 0,
-    "y": -91.52,
+    "y": -92.72,
     "anchor": "middle"
    },
    {
     "text": "négy, majd egy hosszabb    sor,",
     "x": 0,
-    "y": -71.52,
+    "y": -72.72,
     "anchor": "middle"
    },
    {
     "text": "amely    átfordul a következőbe.",
     "x": 0,
-    "y": -51.52,
+    "y": -52.72,
     "anchor": "middle"
    }
   ]
@@ -2330,62 +2318,62 @@
   "lines": [
    {
     "text": "Címsor a",
-    "x": -236.4,
-    "y": -110.17,
+    "x": -250,
+    "y": -115.17,
     "anchor": "start"
    },
    {
     "text": "konténerben",
-    "x": -236.4,
-    "y": -77.67,
+    "x": -250,
+    "y": -82.67,
     "anchor": "start"
    },
    {
     "text": "Lorem ipsum dolor sit amet,",
-    "x": -236.4,
-    "y": -34.72,
+    "x": -250,
+    "y": -39.72,
     "anchor": "start"
    },
    {
     "text": "consectetur adipiscing elit, sed",
-    "x": -236.4,
-    "y": -14.72,
+    "x": -250,
+    "y": -19.72,
     "anchor": "start"
    },
    {
     "text": "do eiusmod tempor incididunt ut",
-    "x": -236.4,
-    "y": 5.28,
+    "x": -250,
+    "y": 0.28,
     "anchor": "start"
    },
    {
-    "text": "labore et dolore magna aliqua. Ut enim ad minim veniam, quis",
-    "x": -236.4,
-    "y": 25.28,
+    "text": "labore et dolore magna aliqua. Ut",
+    "x": -250,
+    "y": 20.28,
     "anchor": "start"
    },
    {
-    "text": "nostrud exercitation ullamco laboris nisi ut aliquip ex ea",
-    "x": -236.4,
-    "y": 45.28,
+    "text": "enim ad minim veniam, quis nostrud exercitation ullamco laboris",
+    "x": -250,
+    "y": 40.28,
     "anchor": "start"
    },
    {
-    "text": "commodo consequat.",
-    "x": -236.4,
-    "y": 65.28,
+    "text": "nisi ut aliquip ex ea commodo consequat.",
+    "x": -250,
+    "y": 60.28,
     "anchor": "start"
    },
    {
     "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do",
-    "x": -236.4,
-    "y": 105.28,
+    "x": -250,
+    "y": 100.28,
     "anchor": "start"
    },
    {
-    "text": "eiusmod tempor incididunt ut labore et dolore magna aliqua. U…",
-    "x": -236.4,
-    "y": 125.28,
+    "text": "eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut…",
+    "x": -250,
+    "y": 120.28,
     "anchor": "start"
    }
   ]

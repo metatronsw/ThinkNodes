@@ -1,3 +1,12 @@
+- 2026-12-10 · Javítva: Safariban a csomópont és a címkéje nem került a vonalak és dobozok fölé (a felső réteg z-indexe hiányzott).
+- 2026-12-10 · Vonal: többsoros, tördelt felirat minden módban (fölötte 90%, a vonalban 80%), új vízszintes mód a vonal közepén, Shift+Enter új sor.
+- 2026-12-10 · Vonal: a „Vastag” stílus és animációja megszűnt (a régi adat eggyel vastagabb sima vonal); nyíl nélküli végen kerek a vonalvég.
+- 2026-12-10 · Vonal: a szár 1 egységgel a nyílhegy alá fut (nincs rés); a hullámos és a zigzag vonal első és utolsó 10%-a egyenes.
+- 2026-12-10 · Doboz: a szövegmargó 10 egység, középre igazított szövegnél 12 (a JSON-szerkezetdobozok méretezése is ehhez igazodik).
+- 2026-12-10 · Szerkesztő: az üzenetsáv középen, a gombsor fölött mért réssel; a kapcsolat megszakadása csak a központi sávban, egységes szöveggel.
+- 2026-12-10 · Csomópont: méret 5 / 10 / 20 gombbal (alapból 5), vonalak a középpontig, nyílhegy 2 egységre, ±90° fölött megforduló vagy automatikus címke, csomópont és címke legfelül, nagyobb fogó távoli nézetben.
+- 2026-12-10 · Doboz: négy új forma (félkapszulák, fordított trapéz és háromszög), új sorrend a formaválasztóban, a választó ikonjai nem olvadnak össze, kisebb levágott sarok, egyforma szövegmargó téglalapon.
+- 2026-12-10 · MCP: csomópontméret 5 / 10 / 20, `label_auto`, az új formák.
 - 2026-12-10 · MCP: a szövegszín-figyelmeztetés csak a megadott színre szól (NCurses témán sem hamis); a vázlat-export a doboz formázását is átadja.
 - 2026-12-10 · MCP: zárolt konténer tartalma szerkesztéskor nem nő magától (szövegcsere nem „átméretezés”); új doboznál a hiba a konténert nevezi meg.
 - 2026-12-10 · MCP `check_sheet`: összeérő dobozok (`too_close`), a saját dobozától takart vonalfelirat, a lomtárba került fájl doboza (`missing_file`; `read_sheet`: `file_missing`).

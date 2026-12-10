@@ -681,37 +681,31 @@
     "lineScale": {
       "straight": {
         "plain": 0.9,
-        "thick": 0.7,
         "dashed": 0.8,
         "dotted": 0.7
       },
       "sCurve": {
         "plain": 0.9,
-        "thick": 0.7,
         "dashed": 0.8,
         "dotted": 0.7
       },
       "zigzag": {
         "plain": 0.8,
-        "thick": 0.65,
         "dashed": 0.75,
         "dotted": 0.65
       },
       "lightning": {
         "plain": 0.8,
-        "thick": 0.65,
         "dashed": 0.75,
         "dotted": 0.65
       },
       "arc": {
         "plain": 1,
-        "thick": 0.75,
         "dashed": 0.85,
         "dotted": 0.7
       },
       "rope": {
         "plain": 1.1,
-        "thick": 0.8,
         "dashed": 0.9,
         "dotted": 0.75
       }

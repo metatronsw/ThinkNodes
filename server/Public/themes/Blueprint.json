@@ -117,12 +117,12 @@
     "line": "straight",
     "junctionSize": 8,
     "lineScale": {
-      "straight": {"plain": 1, "thick": 1, "dashed": 1, "dotted": 1},
-      "sCurve": {"plain": 1, "thick": 1, "dashed": 1, "dotted": 1},
-      "zigzag": {"plain": 1, "thick": 1, "dashed": 1, "dotted": 1},
-      "lightning": {"plain": 1, "thick": 1, "dashed": 1, "dotted": 1},
-      "arc": {"plain": 1, "thick": 1, "dashed": 1, "dotted": 1},
-      "rope": {"plain": 1, "thick": 1, "dashed": 1, "dotted": 1}
+      "straight": {"plain": 1, "dashed": 1, "dotted": 1},
+      "sCurve": {"plain": 1, "dashed": 1, "dotted": 1},
+      "zigzag": {"plain": 1, "dashed": 1, "dotted": 1},
+      "lightning": {"plain": 1, "dashed": 1, "dotted": 1},
+      "arc": {"plain": 1, "dashed": 1, "dotted": 1},
+      "rope": {"plain": 1, "dashed": 1, "dotted": 1}
     },
     "motionSpeed": 0.65,
     "junction": "rectangle",

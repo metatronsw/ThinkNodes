@@ -345,8 +345,12 @@ enum McpGuide {
         the source and the middle of the targets. The line into the dot has no arrowhead; the lines out of it do. \
         The same works the other way round (many sources into one target).
         - Label: `label` names the branch point (e.g. a condition, a bus, a signal name); `label_angle` turns it \
-        around the dot (0 = right of the dot, 90 = downwards, -90 = upwards, 180 = left) so it does not cover a line.
-        - Later changes: `update: [{id: "<junction id>", label, label_angle, x, y, color, size}]`; moving the dot \
+        around the dot (0 = right of the dot, 90 = downwards, -90 = upwards, 180 = left) so it does not cover a line; \
+        beyond ±90 the text is turned so it stays readable. `label_auto: true` places it automatically: horizontal, \
+        on the side of the dot with the fewest lines. The label is drawn above every line and box.
+        - Size: `size` is 5 (default), 10 or 20. Lines without an arrowhead run into the centre of the dot; an \
+        arrowhead stops just outside it.
+        - Later changes: `update: [{id: "<junction id>", label, label_angle, label_auto, x, y, color, size}]`; moving the dot \
         reroutes all its lines. `delete_boxes: ["<junction id>"]` removes the dot together with its lines.
         - Reading: in read_sheet a junction has `type: "junction"` and `lines` (how many lines meet there). Treat \
         A → junction → B as a connection from A to B.

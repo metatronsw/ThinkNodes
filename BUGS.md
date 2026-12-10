@@ -5,6 +5,15 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Szerkesztő: üzenetsáv, csomópont, formák (2026-12-10)
++ Szemmel nincs megnézve: az üzenetsáv helye (középen, a gombsor fölött a gombok és a vászon széle közti réssel; kis és összehúzott ablakban is), és hogy a kapcsolat megszakadása csak itt jelenik meg.
++ Szemmel nincs megnézve: csomópont 5 / 10 / 20 méretben (a vonal rés nélkül fut be, a nyílhegy 2 egységre áll meg), a ±90° fölött megforduló és az automatikus címke, a címke a vonalak és dobozok fölött.
++ Szemmel nincs megnézve: a formaválasztó (új sorrend, négy új forma, választás után nem olvad össze a két ikon), a kisebb levágott sarok, az egyforma szövegmargó.
++ Szemmel nincs megnézve: Safariban a csomópont és a címkéje most a vonalak és dobozok fölött van-e (szerkesztőben és szerveres képen).
++ Szemmel nincs megnézve: a vonalfelirat három módja (fölötte, a vonalban, vízszintesen), a többsoros tördelés, a Shift+Enter a felirat szerkesztésekor, a szerkesztőmező helye többsoros feliratnál.
++ Szemmel nincs megnézve: a nyíl és a szár közti rés eltűnt-e (Safari, Chrome), a kerek vonalvég, a hullámos / zigzag vonal egyenes vége, az új szövegmargó (10 / 12).
+- A csomópont fogója távoli nézetben nagyobb lett (CSS); hogy a gyakorlatban a vonalvég helyett valóban a csomópontot fogja-e meg, böngészős próba nem volt.
+
 ### MCP: másik menet hibalistája (2026-12-10, `test/mcp-proba-2`)
 + A rögzített tartalmú konténer üzenete (húzás és méretezés közben) szemmel nincs megnézve a szerkesztőben.
 + A vonalfelirat új mérete (felső korlát: 22 px, vastag vonalon 40 px; a pontozott vonal nem duplázza) szemmel nincs megnézve a szerkesztőben.

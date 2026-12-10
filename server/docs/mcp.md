@@ -119,6 +119,10 @@ kerül. A címke (`label`) a pont körül forgatható (`label_angle`, fokban: 0 
 a csomópont címkéjét, forgatását, helyét, színét és átmérőjét állítja, a `delete_boxes` a vonalaival együtt törli. A
 `read_sheet` a csomópontot `junction` típussal, a címkéjével és a rá futó vonalak számával mutatja. Példák: `guide`,
 „junctions” téma.
+A csomópont mérete 5 (alapértelmezett), 10 vagy 20 (a szerkesztő helyi menüjével egyezően); a `label_auto: true` a címkét
+vízszintesen, a legkevesebb vonalat tartalmazó oldalra teszi (a `label_angle` ilyenkor nem számít), a kézi szög ±90° fölött
+megfordított, olvasható szöveggel rajzolódik (2026-12-10). Új formák: `capsuleLeft`, `capsuleRight`, `invertedTrapezoid`,
+`invertedTriangle`.
 
 **Biztonságos újrapróbálás.** Minden író eszköz elfogad egy `operation_id` mezőt (az AI által választott egyedi szöveg).
 Ha a válasz elveszik és az AI ugyanazzal az azonosítóval újra hív, a művelet nem hajtódik végre még egyszer, hanem az
@@ -281,6 +285,7 @@ A vonal mezői (`links` a `create_sheet` / `add_to_sheet` eszközben, `add_links
 
 | Mező | Jelentés |
 |---|---|
+| `label`, `label_position` | a vonal felirata: sima szöveg, legfeljebb 250 karakter, a `\n` új sor; középre igazítva. A `label_position`: `above` (alap, a vonal fölött, a vonal irányában; a sor legfeljebb a vonal 90%-a, utána tördel), `inline` (a vonalban, a vonal irányában, a vonal a felirat helyén megszakad; sor legfeljebb a vonal 80%-a), `flat` (vízszintesen a vonal közepén, a vonal körülötte megszakad; csak a `\n` tör). A `style` értéke `plain`, `dashed` vagy `dotted`; a régi `thick` vastag (3-as) sima vonal lesz. |
 | `to_element`, `from_element` | az elem a vonal adott végén lévő weboldal-dobozban: az elem `id`-je (`"gomb"`), vagy CSS-választó (`#gomb`, `[data-anchor="ar"]`, `form input[name="email"]`). `""`: leválasztás. |
 | `to_at`, `from_at` | `[x, y]`, 0–1. Elem nélkül: rögzített hely a dobozon belül (bármely dobozon). Elemmel: hely az elemen belül (nagy elemnél: kártya, kép); a kis elemnél a vég mindig az elem közepén áll. `[]`: leválasztás. |
 

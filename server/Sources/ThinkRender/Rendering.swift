@@ -138,8 +138,10 @@ private extension Shape {
         case .hexagon: [(-0.5, -1), (0.5, -1), (1, 0), (0.5, 1), (-0.5, 1), (-1, 0)]
         case .parallelogram: [(-0.55, -1), (1, -1), (0.55, 1), (-1, 1)]
         case .trapezoid: [(-0.62, -1), (0.62, -1), (1, 1), (-1, 1)]
-        // A letört sarkú formák csúcsai a doboz méretétől függenek (`chamferedBox`), a kapszula nem sokszög.
-        case .rounded, .rectangle, .ellipse, .chamfered, .cutCorner, .capsule: []
+        case .invertedTrapezoid: [(-1, -1), (1, -1), (0.62, 1), (-0.62, 1)]
+        case .invertedTriangle: [(-1, -1), (1, -1), (0, 1)]
+        // A letört sarkú formák és a félkapszulák csúcsai a doboz méretétől függenek (`chamferedBox`), a kapszula nem sokszög.
+        case .rounded, .rectangle, .ellipse, .chamfered, .cutCorner, .capsule, .capsuleLeft, .capsuleRight: []
         }
     }
 
@@ -153,18 +155,27 @@ private extension Shape {
         case .parallelogram: (0.60, 0.75, 0.58)
         case .chamfered: (0.90, 0.90, 0.90)
         case .cutCorner: (0.80, 0.86, 0.80)
-        case .trapezoid: (0.62, 0.80, 0.60)
+        case .trapezoid, .invertedTrapezoid: (0.62, 0.80, 0.60)
+        case .invertedTriangle: (0.42, 0.42, 0.38)
         case .capsule: (0.80, 0.88, 0.80)
+        case .capsuleLeft, .capsuleRight: (0.86, 0.90, 0.86)
         case .rounded, .rectangle: (0.94, 0.94, 0.94)
         }
     }
 }
 
-/// A doboz szövegének területe (címketerület): a forma aránya, oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
-/// (se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi margóval tölti ki (geometry.js labelArea).
+/// A doboz szövegének területe (címketerület): téglalapon (lekerekített, téglalap) oldalanként `boxLabelMargin` (minden
+/// irányban ugyanannyi, a mérettől függetlenül: 10, középre igazított szövegnél 12; kísérleti, 2026-12-10), más formán a forma aránya, oldalanként 8 / 6 egység
+/// margóval. Keret nélküli dobozon (se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi
+/// margóval tölti ki (geometry.js labelArea).
 package let freeLabelPadding = 1.0
+package func boxLabelMargin(_ node: Idea) -> Double { node.alignment == .center ? 12 : 10 }
 package func labelArea(_ node: Idea) -> (width: Double, height: Double) {
     if node.backgroundMode == .free { return (max(12, node.width - 2 * freeLabelPadding), node.height - 2 * freeLabelPadding) }
+    if node.shape == .rounded || node.shape == .rectangle {
+        let margin = boxLabelMargin(node)
+        return (max(12, node.width - 2 * margin), node.height - 2 * margin)
+    }
     let (widthRatio, heightRatio, _) = node.shape.labelRatios
     return (max(12, node.width * widthRatio - 16), node.height * heightRatio - 12)
 }
@@ -210,9 +221,79 @@ private func vertices(_ shape: Shape, _ graphics: VisualTheme.Graphics?) -> [(x:
 }
 
 /// A 45°-os letörés mérete (geometry.js cornerCut): `chamfered`: mind a négy sarok, kicsit; `cutCorner`: csak a jobb
-/// alsó, jelentősen.
+/// alsó, a szélességből (a magasság csak felső korlát: függőleges nyújtáskor nem nő).
 package func cornerCut(_ shape: Shape, _ x: Double, _ y: Double) -> Double {
-    shape == .chamfered ? min(20, 0.35 * min(x, y)) : min(y, 0.8 * x)
+    shape == .chamfered ? min(20, 0.35 * min(x, y)) : min(y, 0.15 * x)
+}
+
+/// A csomóponthoz kötött vonalvég (geometry.js junctionEnd): nyíl nélkül a középpont, nyíllal a kör szélén túl 2 egységgel,
+/// a `border` (a kör szélének pontja a vonal felől) irányában.
+package func junctionEnd(_ node: Idea, _ border: Point, arrow: Bool) -> Point {
+    guard arrow else { return node.position }
+    let dx = border.x - node.position.x, dy = border.y - node.position.y, length = hypot(dx, dy)
+    guard length > 0 else { return node.position }
+    let reach = node.width / 2 + 2
+    return Point(x: node.position.x + dx / length * reach, y: node.position.y + dy / length * reach)
+}
+
+/// A csomópont címkéjének helye a középponthoz mérve (geometry.js junctionLabelPlacement): kézi szögnél ±90°-on túl a
+/// szöveg megfordul (a túloldalon, jobbra zárva olvasható); automatikus módban (`labelAuto`) vízszintes, azon az oldalon
+/// (jobb, bal, fent, lent), amerre a legkevesebb vonal indul (`directions`: a vonalak iránya a középpontból).
+package func junctionLabelPlacement(_ node: Idea, directions: [Point]) -> (angle: Double, x: Double, y: Double, anchor: String) {
+    let r = node.width / 2 + 4
+    if node.labelAuto == true {
+        var count = [0, 0, 0, 0] // jobb, lent, bal, fent
+        for direction in directions where direction.x != 0 || direction.y != 0 {
+            let quarter = Int((atan2(direction.y, direction.x) / (Double.pi / 2)).rounded())
+            count[((quarter % 4) + 4) % 4] += 1
+        }
+        let side = [0, 2, 3, 1].reduce(0) { count[$1] < count[$0] ? $1 : $0 }
+        switch side {
+        case 1: return (0, 0, r + 11, "middle")
+        case 2: return (0, -r, 4, "end")
+        case 3: return (0, 0, -r, "middle")
+        default: return (0, r, 4, "start")
+        }
+    }
+    var angle = (node.angle ?? 0).truncatingRemainder(dividingBy: 360)
+    if angle > 180 { angle -= 360 } else if angle <= -180 { angle += 360 }
+    if angle > 90 || angle < -90 { return (angle > 0 ? angle - 180 : angle + 180, -r, 4, "end") }
+    return (angle, r, 4, "start")
+}
+
+/// A vonal feliratának sortávolsága és tördelése (geometry.js wrapWireLabel párja; egyezniük kell): a `\n` mindig sortörés,
+/// `maxWidth > 0` mellett a szavak a sor szélességéig férnek (egy túl hosszú szó a saját sorában marad).
+package let wireLabelLineHeight = 1.25
+package func wrapWireLabel(_ text: String, fontSize: Double, maxWidth: Double) -> [String] {
+    var rows: [String] = []
+    for paragraph in text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
+        let words = paragraph.split(separator: " ").map(String.init)
+        if maxWidth <= 0 || words.count < 2 { rows.append(words.joined(separator: " ")); continue }
+        var row = ""
+        for word in words {
+            let next = row.isEmpty ? word : row + " " + word
+            if !row.isEmpty && textWidth(next, size: fontSize) > maxWidth { rows.append(row); row = word } else { row = next }
+        }
+        rows.append(row)
+    }
+    while rows.count > 1, rows.last?.isEmpty == true { rows.removeLast() }
+    return rows
+}
+
+/// Félkapszula körvonala (geometry.js halfCapsuleVertices): az egyik oldal félkör (sugara a magasság fele, keskeny dobozon
+/// fél ellipszis), a másik egyenes; a lépésszám a görbület méretéhez igazodik.
+package func halfCapsuleVertices(_ x: Double, _ y: Double, left: Bool) -> [(x: Double, y: Double)] {
+    let rx = min(y, 2 * x), steps = max(12, min(48, Int((rx / 3).rounded(.up)))), cx = left ? -x + rx : x - rx
+    var points: [(x: Double, y: Double)] = left ? [(x, -y), (x, y)] : [(-x, -y)]
+    for i in 0...steps {
+        let angle = (left ? Double.pi / 2 : -Double.pi / 2) + Double(i) * Double.pi / Double(steps)
+        points.append((cx + rx * cos(angle), y * sin(angle)))
+    }
+    if !left { points.append((-x, y)) }
+    return points.indices.filter { i in
+        let next = points[(i + 1) % points.count]
+        return hypot(points[i].x - next.x, points[i].y - next.y) > 1e-6
+    }.map { points[$0] }
 }
 
 /// A kapszula körvonala sokszögként, `steps` szakasz félkörönként (geometry.js capsuleVertices).
@@ -239,6 +320,9 @@ package func capsuleVertices(_ x: Double, _ y: Double, steps: Int = 12) -> [(x: 
 
 /// A doboz méretétől függő (nem arányos) sokszög: a téma letört sarkú doboza, a `chamfered` és a `cutCorner` forma.
 private func chamferedBox(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> [(x: Double, y: Double)]? {
+    if node.shape == .capsuleLeft || node.shape == .capsuleRight {
+        return halfCapsuleVertices(node.width / 2, node.height / 2, left: node.shape == .capsuleLeft)
+    }
     if node.shape == .chamfered || node.shape == .cutCorner {
         let x = node.width / 2, y = node.height / 2, c = cornerCut(node.shape, x, y)
         return node.shape == .chamfered ? [(-x+c,-y), (x-c,-y), (x,-y+c), (x,y-c), (x-c,y), (-x+c,y), (-x,y-c), (-x,-y+c)]
@@ -336,21 +420,24 @@ private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Po
         return ("C", abs(dx) >= abs(dy)
             ? [Point(x: x, y: source.y), Point(x: x, y: target.y)]
             : [Point(x: source.x, y: y), Point(x: target.x, y: y)])
+    // A zigzag és a hullámvonal mindkét végén a vonal 10%-a egyenes (geometry.js route): a nyílhegy a vonal irányába mutat.
     case .lightning where length > 0:
         let offset = min(0.08, 24 / length)
-        return ("L", (1...6).map { index in
-            let along = Double(index) / 7, across = index.isMultiple(of: 2) ? -offset : offset
+        func on(_ along: Double) -> Point { Point(x: source.x + dx * along, y: source.y + dy * along) }
+        return ("L", [on(0.1)] + (1...6).map { index in
+            let along = 0.1 + 0.8 * Double(index) / 7, across = index.isMultiple(of: 2) ? -offset : offset
             return Point(x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across)
-        })
+        } + [on(0.9)])
     case .wavy where length > 0:
         // Hullámvonal (geometry.js route): a hullámok száma a távolságtól függ; a pontok a hullámhegyek és -völgyek, a
         // rajz a sarkokat mindig lekerekíti.
-        let count = max(2, min(80, Int((length / 22).rounded()))), step = length / Double(count + 1)
+        let inner = length * 0.8, count = max(2, min(80, Int((inner / 22).rounded()))), step = inner / Double(count + 1)
         let offset = min(7, step * 0.34) / length
-        return ("L", (1...count).map { index in
-            let along = Double(index) / Double(count + 1), across = index.isMultiple(of: 2) ? -offset : offset
+        func on(_ along: Double) -> Point { Point(x: source.x + dx * along, y: source.y + dy * along) }
+        return ("L", [on(0.1)] + (1...count).map { index in
+            let along = 0.1 + 0.8 * Double(index) / Double(count + 1), across = index.isMultiple(of: 2) ? -offset : offset
             return Point(x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across)
-        })
+        } + [on(0.9)])
     case .zigzag where length > 0:
         let offset = 0.028
         return ("L", [
@@ -1014,7 +1101,8 @@ private func boxGeometry(_ node: Idea, graphics: VisualTheme.Graphics?) -> Strin
         return "rect x=\"\(number(-x))\" y=\"\(number(-y))\" width=\"\(number(node.width))\" height=\"\(number(node.height))\" rx=\"\(number(min(x, y)))\""
     case .ellipse:
         return "ellipse rx=\"\(number(x))\" ry=\"\(number(y))\""
-    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram, .trapezoid, .chamfered, .cutCorner:
+    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram, .trapezoid, .chamfered, .cutCorner,
+         .capsuleLeft, .capsuleRight, .invertedTrapezoid, .invertedTriangle:
         let points = vertices(node.shape, graphics).map { "\(number($0.x * x)),\(number($0.y * y))" }.joined(separator: " ")
         return "polygon points=\"\(points)\""
     }
@@ -1283,7 +1371,8 @@ package func terminalFrame(_ node: Idea, _ graphics: VisualTheme.Graphics?) -> S
             return w >= t ? "M\(number(-a)) \(number(-r))H\(number(a))" + arc + "\(number(a)) \(number(r))H\(number(-a))" + arc + "\(number(-a)) \(number(-r))Z"
                 : "M\(number(r)) \(number(-b))V\(number(b))" + arc + "\(number(-r)) \(number(b))V\(number(-b))" + arc + "\(number(r)) \(number(-b))Z"
         }.joined()
-    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram, .trapezoid, .chamfered, .cutCorner:
+    case .diamond, .triangle, .pentagon, .hexagon, .parallelogram, .trapezoid, .chamfered, .cutCorner,
+         .capsuleLeft, .capsuleRight, .invertedTrapezoid, .invertedTriangle:
         let points = chamferedBox(node, graphics) ?? vertices(node.shape, graphics).map { (x: $0.x * x, y: $0.y * y) }
         return [outer, inner].map { "M" + insetPolygon(points, $0).map { "\(number($0.x)) \(number($0.y))" }.joined(separator: "L") + "Z" }.joined()
     case .rectangle:
@@ -1383,13 +1472,15 @@ package func videoPlayMark(width: Double, height: Double) -> String {
 }
 
 private func nodeSVG(_ drawing: IdeaDrawing, siteHost: String?, graphics: VisualTheme.Graphics?, preview: String? = nil,
-                     video: Bool = false) -> String {
+                     video: Bool = false, labelDirections: [Point] = []) -> String {
     let node = drawing.node
     if node.isJunction {
         let r = node.width / 2
         let x = node.position.x, y = node.position.y
+        let place = junctionLabelPlacement(node, directions: labelDirections)
+        let anchor = place.anchor == "start" ? "" : " text-anchor=\"\(place.anchor)\""
         let label = node.text.isEmpty ? "" : """
-            <g class="node-label-turn" transform="translate(\(number(x)) \(number(y))) rotate(\(number(node.angle ?? 0)))"><text class="node-label" x="\(number(r + 4))" y="4" font-family="system-ui, sans-serif" font-size="14" fill="\(escaped(node.textColor))">\(escaped(node.text))</text></g>
+            <g class="node-label-turn" transform="translate(\(number(x)) \(number(y))) rotate(\(number(place.angle)))"><text class="node-label" x="\(number(place.x))" y="\(number(place.y))"\(anchor) font-family="system-ui, sans-serif" font-size="14" fill="\(escaped(node.textColor))">\(escaped(node.text))</text></g>
             """
         if node.shape == .rectangle {
             return "<rect x='\(number(x-r))' y='\(number(y-r))' width='\(number(2*r))' height='\(number(2*r))' fill='\(escaped(node.fill))'/>" + label
@@ -1575,19 +1666,15 @@ private func taperedWireArc(_ edge: Connection, from: Point, control: Point, to:
         }
         return "M " + (side(1) + side(-1).reversed()).joined(separator: " L ") + " Z"
     }
-    return (startLength, endLength, outline(1), edge.animated == true && edge.appearance == .thick ? outline(edge.pulseWidth / edge.lineWidth) : nil)
+    return (startLength, endLength, outline(1), nil)
 }
 
-/// A vonal animációja: vastag vonal lüktet, szaggatott / pontozott vonal mintája halad, sima vonalon egy kis pötty fut
+/// A vonal animációja: szaggatott / pontozott vonal mintája halad, sima vonalon egy kis pötty fut
 /// végig örök ismétléssel a nyíl irányában (két nyílnál oda-vissza); `path`: a vonal útja (editor.js animatedWire).
 private func wireAnimation(_ edge: Connection, from: Point, to: Point, path: String) -> (stroke: String, shaft: String, dot: String) {
     let color = escaped(edge.strokeColor)
     guard edge.animated == true else { return (color, "", "") }
     let width = edge.strokeWidth
-    if edge.appearance == .thick {
-        let values = [width, edge.pulseWidth, width].map(number).joined(separator: ";")
-        return (color, "<animate attributeName=\"stroke-width\" values=\"\(values)\" dur=\"3s\" repeatCount=\"indefinite\"/>", "")
-    }
     let reverse = edge.hasStartArrow && !edge.hasEndArrow
     let roundTrip = edge.hasStartArrow && edge.hasEndArrow
     if edge.appearance == .dashed || edge.appearance == .dotted {
@@ -2120,6 +2207,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                 ending = clearOfText(ending, toward: multiBend ? beginning : points.last ?? beginning, node: to)
             }
         }
+        // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől
+        // 2 egységre áll (geometry.js junctionEnd).
+        if let sourceNode, sourceNode.isJunction { beginning = junctionEnd(sourceNode, beginning, arrow: edge.startArrow == true) }
+        if let targetNode, targetNode.isJunction { ending = junctionEnd(targetNode, ending, arrow: edge.endArrow ?? true) }
         if multiBend { points = edgeRoute(edge.type, from: beginning, to: ending).points }
         if command == "Q", rise > 0 { points[0] = arcControl(beginning, ending) }
         let vertices = [beginning] + points + [ending]
@@ -2137,7 +2228,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             let distance = hypot(toward.x - tip.x, toward.y - tip.y)
             let length = min(arrowLength, distance, headLimit)
             guard shown, distance > 0 else { return (length, tip) }
-            return (length, Point(x: tip.x + (toward.x - tip.x) * length / distance, y: tip.y + (toward.y - tip.y) * length / distance))
+            // A vonal 1 egységgel a nyílhegy alá lóg (geometry.js wireArrow): a talpánál nem marad rés.
+            let reach = max(0, length - 1)
+            return (length, Point(x: tip.x + (toward.x - tip.x) * reach / distance, y: tip.y + (toward.y - tip.y) * reach / distance))
         }
         let startHead = head(beginning, points.first ?? ending, edge.hasStartArrow)
         let endHead = head(ending, points.last ?? beginning, edge.hasEndArrow)
@@ -2148,44 +2241,40 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             : lineCorners.map { "L \(pair($0.entry)) Q \(pair($0.corner)) \(pair($0.exit))" }.joined(separator: " ") + " L " + pair(endHead.base)
         let drawing = "M \(pair(startHead.base)) \(segments)"
         let taper = custom == nil && (edge.type == .arc || rise > 0)
-            && (edge.appearance == .plain || edge.appearance == .thick) && (edge.hasStartArrow || edge.hasEndArrow)
+            && edge.appearance == .plain && (edge.hasStartArrow || edge.hasEndArrow)
             ? taperedWireArc(edge, from: beginning, control: points.first ?? arcControl(beginning, ending), to: ending) : nil
         for point in vertices { include(point.x, point.y, 40, 40) }
         let color = escaped(edge.strokeColor)
         let motion = wireAnimation(edge, from: beginning, to: ending, path: drawing)
-        let label = edge.label.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-        let inlineLabel = edge.labelInLine == true && label != nil
+        let label = edge.label.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let inlineLabel = (edge.labelInLine == true || edge.labelFlat == true) && label != nil
         let gapID = "wire-gap-" + edge.id
         let marker = "arrow-" + edge.id
         // Rövid, kétnyilas vonalon a nyílhegyek kisebbek a szokottnál: ilyenkor külön rajzolt nyílhegy kell (a jelölő mérete fix).
         let usesMarkers = taper == nil && !inlineLabel && headLimit >= arrowLength
         var markers = ""
         if usesMarkers && ((edge.hasStartArrow && sourceNode != nil) || (edge.hasEndArrow && targetNode != nil)) {
-            let pulse = edge.animated == true && edge.appearance == .thick
-                ? "<animateTransform attributeName=\"transform\" type=\"scale\" additive=\"sum\" values=\"1;1.12;1\" dur=\"3s\" repeatCount=\"indefinite\"/>" : ""
+            // A vonal 1 egységgel a nyílhegy alá lóg (`head`): a jelölő ugyanennyivel hátrébb áll (refX), a csúcsa a helyén marad.
             definitions.append("""
-                <marker id="\(marker)" color="\(color)" markerUnits="userSpaceOnUse" markerWidth="\(number(arrowLength))" markerHeight="\(number(arrowLength))" viewBox="0 0 10 10" refX="0" refY="5" orient="auto-start-reverse" overflow="visible"><path d="M 1 0 L -9 -5 L -9 5 Z" transform="translate(9 5)" fill="currentColor">\(pulse)</path></marker>
+                <marker id="\(marker)" color="\(color)" markerUnits="userSpaceOnUse" markerWidth="\(number(arrowLength))" markerHeight="\(number(arrowLength))" viewBox="0 0 10 10" refX="\(number(arrowLength > 1 ? 10 / arrowLength : 0))" refY="5" orient="auto-start-reverse" overflow="visible"><path d="M 1 0 L -9 -5 L -9 5 Z" transform="translate(9 5)" fill="currentColor"></path></marker>
                 """)
         }
         if usesMarkers && edge.hasStartArrow && sourceNode != nil { markers += " marker-start=\"url(#\(marker))\"" }
         if usesMarkers && edge.hasEndArrow && targetNode != nil { markers += " marker-end=\"url(#\(marker))\"" }
+        // Lekerekített vonalvég (a nyílhegy alatti nem látszik); a szaggatott mintája szögletes marad (geometry.js edgePaint).
         switch edge.appearance {
-        case .thick:
+        case .plain:
             markers += " stroke-linecap=\"round\""
         case .dashed:
             markers += " stroke-dasharray=\"\(number(edge.strokeWidth * 3.5)) \(number(edge.strokeWidth * 2.5))\""
         case .dotted:
             markers += " stroke-linecap=\"round\" stroke-dasharray=\"0 \(number(edge.strokeWidth * 8))\""
-        default: break
         }
         var heads = ""
         func arrow(_ end: String, tip: Point, toward: Point, length: Double) -> String {
             let angle = atan2(tip.y-toward.y, tip.x-toward.x)*180/Double.pi
-            let animation = edge.animated == true && edge.appearance == .thick
-                ? "><animateTransform attributeName=\"transform\" type=\"scale\" additive=\"sum\" values=\"1;1.12;1\" dur=\"3s\" repeatCount=\"indefinite\"/></path>"
-                : "/>"
             return """
-                <path class="wire-arrow" data-arrow-end="\(end)" d="M0 0L-1 -.5V.5Z" transform="translate(\(number(tip.x)) \(number(tip.y))) rotate(\(number(angle))) scale(\(number(length)))" fill="\(color)" stroke="none" pointer-events="none"\(animation)
+                <path class="wire-arrow" data-arrow-end="\(end)" d="M0 0L-1 -.5V.5Z" transform="translate(\(number(tip.x)) \(number(tip.y))) rotate(\(number(angle))) scale(\(number(length)))" fill="\(color)" stroke="none" pointer-events="none"/>
                 """
         }
         if edge.hasStartArrow && (sourceNode == nil || !usesMarkers) {
@@ -2271,43 +2360,61 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         var angle = atan2(b.y-a.y,b.x-a.x) * 180 / Double.pi
         if angle > 90 { angle -= 180 }
         if angle < -90 { angle += 180 }
-        let thick = edge.appearance == .thick
-        // A felirat a vonal saját vastagságával nő (a pontozott vonal kétszeres rajzvastagsága nélkül), korláttal: a vastag,
-        // pontozott vonalon se legyen a doboznál nagyobb (geometry.js edgePaint labelSize; egyezniük kell).
-        let fontSize = thick ? min(40, 18 + 2 * edge.strokeWidth) : min(22, 12 + edge.strokeWidth)
-        let fontWeight = thick ? 700 : 400
-        let labelRadius = textWidth(label, size: fontSize) * (thick ? 1.08 : 1) / 2
-        let radians = angle * Double.pi / 180
+        // A felirat elrendezése (geometry.js wireLabelLayout; egyezniük kell): sima, többsoros szöveg, középre igazítva. A
+        // vonal fölött a vonal irányába forgatva (sor ≤ a vonal 90%-a), a vonalban forgatva, kivágással (sor ≤ 80%), vízszintesen
+        // a vonal közepén, téglalap alakú kivágással (csak a `\n` tör).
+        // A felirat a vonal saját vastagságával nő (a pontozott vonal kétszeres rajzvastagsága nélkül), korláttal (geometry.js
+        // edgePaint labelSize; egyezniük kell).
+        let fontSize = min(22, 12 + edge.strokeWidth)
+        let lineHeight = fontSize * wireLabelLineHeight
+        let pathLength = lengths.reduce(0, +)
+        func widest(_ rows: [String]) -> Double { rows.map { textWidth($0, size: fontSize) }.max() ?? 0 }
+        func centred(_ rows: [String]) -> [Double] { rows.indices.map { (Double($0) - Double(rows.count - 1) / 2) * lineHeight } }
+        let reach = (vertices.map { hypot($0.x - center.x, $0.y - center.y) }.max() ?? 0) + 40 + 2 * lineWidth
+        let flat = edge.labelFlat == true
+        let radians = (flat ? 0 : angle) * Double.pi / 180
         let cosine = cos(radians), sine = sin(radians)
-        let transform = "translate(\(pair(center))) rotate(\(number(angle)))"
+        let transform = flat ? "translate(\(pair(center)))" : "translate(\(pair(center))) rotate(\(number(angle)))"
         func alongLabel(_ point: Point) -> Double {
             abs((point.x - center.x) * cosine + (point.y - center.y) * sine)
         }
-        let room = min(alongLabel(beginning), alongLabel(ending))
-        // A felirat mindig eredeti betűmérettel és arányokkal látszik: ha a vonalba nem fér el, a vonal fölé kerül.
-        let gapPadding = min(8, room / 5)
-        let hasGap = inlineLabel && room >= 2 && labelRadius <= room - gapPadding - min(20, room / 3)
-        var labelAttributes = ""
-        let displayedRadius = labelRadius
-        if hasGap {
-            let padding = gapPadding
-            let gap = number(displayedRadius + padding), extent = number(
-                (vertices.map { hypot($0.x - center.x, $0.y - center.y) }.max() ?? 0) + 40 + 2 * lineWidth
-            )
-            let clip = "M -\(extent) -\(extent) H -\(gap) V \(extent) H -\(extent) Z M \(gap) -\(extent) H \(extent) V \(extent) H \(gap) Z"
-            definitions.append("<clipPath id=\"\(gapID)\"><path d=\"\(clip)\" transform=\"\(transform)\"/></clipPath>")
-            labelAttributes = " dominant-baseline=\"central\""
+        func clearance(_ half: Double) -> Double {
+            samples.reduce(0.0) { offset, point in
+                let x = point.x - center.x, y = point.y - center.y
+                return abs(x * cosine + y * sine) <= half ? min(offset, y * cosine - x * sine) : offset
+            }
         }
-        let clearance = samples.reduce(0.0) { offset, point in
-            let x = point.x - center.x, y = point.y - center.y
-            return abs(x * cosine + y * sine) <= labelRadius ? min(offset, y * cosine - x * sine) : offset
+        var rows: [String], baselines: [Double], clip: String?
+        let room = min(alongLabel(beginning), alongLabel(ending)), gapPadding = min(8, room / 5)
+        if flat {
+            rows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0)
+            let hx = widest(rows) / 2 + 6, hy = Double(rows.count) * lineHeight / 2 + 3, extent = reach + hx + hy
+            clip = "M \(number(-extent)) \(number(-extent)) H \(number(extent)) V \(number(extent)) H \(number(-extent)) Z M \(number(-hx)) \(number(-hy)) H \(number(hx)) V \(number(hy)) H \(number(-hx)) Z"
+            baselines = centred(rows)
+        } else if inlineLabel, room >= 2, case let inRows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0.8 * pathLength),
+                  widest(inRows) <= 2 * (room - gapPadding) {
+            rows = inRows
+            let gap = number(widest(rows) / 2 + gapPadding), extent = number(reach)
+            clip = "M -\(extent) -\(extent) H -\(gap) V \(extent) H -\(extent) Z M \(gap) -\(extent) H \(extent) V \(extent) H \(gap) Z"
+            baselines = centred(rows)
+        } else {
+            // A vonal fölött: az utolsó sor alapvonala a vonal fölött, a többi fölötte.
+            rows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0.9 * pathLength)
+            let base = clearance(widest(rows) / 2) - lineWidth / 2 - 10 - (fontSize - 14) / 4
+            baselines = rows.indices.map { base - Double(rows.count - 1 - $0) * lineHeight }
+            clip = nil
         }
-        let labelY = hasGap ? 0 : clearance - lineWidth / 2 - 10 - (fontSize - 14) / 4
-        let padding = max(28, fontSize + 12)
-        include(center.x - sine * labelY, center.y + cosine * labelY,
-                abs(cosine) * displayedRadius + padding, abs(sine) * displayedRadius + padding)
+        let hasGap = clip != nil
+        if let clip {
+            definitions.append("<clipPath id=\"\(gapID)\"><path d=\"\(clip)\" transform=\"\(transform)\" clip-rule=\"evenodd\"/></clipPath>")
+        }
+        let labelAttributes = hasGap ? " dominant-baseline=\"central\"" : ""
+        let half = widest(rows) / 2, middle = ((baselines.first ?? 0) + (baselines.last ?? 0)) / 2
+        let padding = max(28, fontSize + 12) + Double(rows.count - 1) * lineHeight / 2
+        include(center.x - sine * middle, center.y + cosine * middle, abs(cosine) * half + abs(sine) * padding + padding, abs(sine) * half + abs(cosine) * padding + padding)
+        let spans = zip(rows, baselines).map { "<tspan x=\"0\" y=\"\(number($0.1))\">\(escaped($0.0))</tspan>" }.joined()
         return (wireLayer, wirePath(gap: hasGap) + """
-            <text class="wire-label" transform="\(transform)" y="\(number(labelY))"\(labelAttributes) font-family="system-ui, sans-serif" font-size="\(number(fontSize))" font-weight="\(fontWeight)" text-anchor="middle" stroke="none" fill="\(color)">\(escaped(label))</text>
+            <text class="wire-label" transform="\(transform)"\(labelAttributes) font-family="system-ui, sans-serif" font-size="\(number(fontSize))" font-weight="400" text-anchor="middle" stroke="none" fill="\(color)">\(spans)</text>
             """)
     }
     let base = assetBase ?? ""
@@ -2339,9 +2446,21 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let text = node.file != nil && (node.isTextFile || node.root == "audio") ? fileText(node) : nil
         let chart = node.type == "chart" ? chartSources[node.id] : nil
         let chartText = chart.flatMap(fileText)
+        // Az automatikus címkéjű csomópont rajza a szomszédai helyétől is függ: nem a gyorsítótárból (olcsó rajz).
+        if node.isJunction, node.labelAuto == true { return renderFresh(drawing, text: nil, chartText: nil) }
         return fragments.markup(drawing.node, context: renderContext, graphics: graphics, obstacles: obstacles[node.id] ?? [], markdownSource: markdownSource,
                                 hasChildren: containers.contains(node.id), text: text, chart: chart, chartText: chartText) {
             renderFresh(drawing, text: text, chartText: chartText)
+        }
+    }
+    // Az automatikus címkéjű csomópont vonalainak iránya a középpontjából (a másik vég doboza vagy szabad pontja felé).
+    func junctionDirections(_ node: Idea) -> [Point] {
+        board.edges.compactMap { edge -> Point? in
+            let other: Point?
+            if edge.source == node.id { other = edge.target.node.flatMap { id in board.nodes.first { $0.id == id }?.position } ?? edge.target.point }
+            else if edge.target.node == node.id { other = edge.source.flatMap { id in board.nodes.first { $0.id == id }?.position } ?? edge.sourcePoint }
+            else { return nil }
+            return other.map { Point(x: $0.x - node.position.x, y: $0.y - node.position.y) }
         }
     }
     func renderFresh(_ drawing: IdeaDrawing, text: String?, chartText: String?) -> String {
@@ -2363,7 +2482,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                 ?? node.webManual.map { "/api/web-snapshot" + base + "?id=" + encodeQuery(node.id) + "&kind=manual&v=" + $0 }
             let preview = video.map { YouTube.thumbURL(base: base, id: $0, width: node.width, height: node.height) } ?? snapshot ?? destination?.preview
             graphic = nodeSVG(drawing, siteHost: siteHost, graphics: graphics, preview: node.fillsWithPreview ? preview : nil,
-                              video: video != nil && node.fillsWithPreview)
+                              video: video != nil && node.fillsWithPreview,
+                              labelDirections: node.isJunction && node.labelAuto == true ? junctionDirections(node) : [])
         }
         let classes = nodeClasses(node, hasChildren: containers.contains(node.id))
         // Önálló SVG: a külső link kattintható (új lapon nyílik); a belső címek a fájlon kívül nem élnének.
@@ -2374,11 +2494,14 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     }
     let wiresByLayer = Dictionary(grouping: edges, by: \.layer)
     var scene: [String] = []
+    // A csomópontok (pötty és címke) minden vonal és doboz fölött (editor.js DomScene).
+    var junctions: [String] = []
     for (index, drawing) in ordered.enumerated() {
         scene.append(contentsOf: wiresByLayer[index, default: []].map(\.markup))
-        scene.append(render(drawing))
+        if drawing.node.isJunction { junctions.append(render(drawing)) } else { scene.append(render(drawing)) }
     }
     scene.append(contentsOf: wiresByLayer[ordered.count, default: []].map(\.markup))
+    scene.append(contentsOf: junctions)
     if bounds.minX > bounds.maxX { bounds = (-360, -240, 360, 240) }
     // Legalább 720 × 480-as kép, a tartalom közepére igazítva.
     let centerX = (bounds.minX + bounds.maxX) / 2, centerY = (bounds.minY + bounds.maxY) / 2

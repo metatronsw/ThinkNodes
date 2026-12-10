@@ -53,7 +53,7 @@ import VaporTesting
     withoutArrows.edges[0].startArrow = false
     withoutArrows.edges[0].endArrow = false
     #expect(boardSVG(withoutArrows, mode: "dark").contains("M 0.000 80.000 Q 60.000 65.600 120.000 80.000"))
-    #expect(glass.contains("M 0.000 100.000 C 60.000 100.000 60.000 140.000 107.850 140.000"))
+    #expect(glass.contains("M 0.000 100.000 C 60.000 100.000 60.000 140.000 108.850 140.000"))
     #expect(!glass.contains("glass-ambient"))
     liquidGlass.edges = [
         Connection(id: "bolt", sourcePoint: Point(x: 0, y: 80),
@@ -62,8 +62,9 @@ import VaporTesting
                    target: ConnectionTarget(point: Point(x: 140, y: 100)), type: .lightning, label: "Zigzag"),
     ]
     let rounded = boardSVG(liquidGlass, mode: "dark")
-    #expect(rounded.components(separatedBy: " Q ").count - 1 == 8)
-    #expect(rounded.contains(">Zigzag</text>"))
+    // A zigzag egyenes kezdő- és végszakasza két további lekerekített töréspont.
+    #expect(rounded.components(separatedBy: " Q ").count - 1 == 10)
+    #expect(rounded.contains(">Zigzag</tspan></text>"))
     var otherEdit = reopened
     otherEdit.title = "Közös szerkesztés"
     _ = try store.update(path, worksheet: otherEdit, user: other)
@@ -124,15 +125,15 @@ import VaporTesting
 
 @Test func lineScaleByTypeAndAppearance() throws {
     let scale = try JSONDecoder().decode([String: LineScale].self,
-        from: Data(#"{"straight": 2, "arc": {"plain": 0.5, "thick": 1.5}}"#.utf8))
+        from: Data(#"{"straight": 2, "arc": {"plain": 0.5, "dashed": 1.5, "thick": 3}}"#.utf8))
     var wire = Connection(id: "wire", sourcePoint: Point(x: 0, y: 0), target: ConnectionTarget(point: Point(x: 100, y: 0)))
     #expect(wire.scaledWidth(scale) == 4)
     wire.type = .arc
     #expect(wire.scaledWidth(scale) == 1)
-    wire.appearance = .thick
-    #expect(wire.scaledWidth(scale) == 6)
-    // Megjelenés, amelyhez a téma nem ad szorzót: 1.
     wire.appearance = .dashed
+    #expect(wire.scaledWidth(scale) == 3)
+    // Megjelenés, amelyhez a téma nem ad szorzót: 1 (a régi „thick” kulcs érvényes, de hatástalan).
+    wire.appearance = .dotted
     #expect(wire.scaledWidth(scale) == 2)
     let allValid = scale.values.allSatisfy { $0.valid }
     #expect(allValid)

@@ -1063,9 +1063,10 @@ await step("Vonalvégek és csomópontok", async () => {
   // A nyílhegy háromszöge a munkalap koordinátáiban, a csúcsával kezdve (editor.js arrowPath: transzform nélkül).
   assert.ok(find(n => n.props.class === "wire-arrow" && String(n.props.d).startsWith("M-510.00 -315.00L"), freeWire));
   const freeShaft = find(n => n.props.class === "wire-line", freeWire);
-  assert.equal(freeShaft.props["stroke-linecap"], "butt");
+  // Kerek vonalvég (a nyíl alatt nem látszik); a szár 1 egységgel a nyílhegy alá fut (nincs rés köztük).
+  assert.equal(freeShaft.props["stroke-linecap"], "round");
   const shaftEnd = freeShaft.props.d.split(" ").slice(-2).map(Number);
-  assert.ok(Math.abs(Math.hypot(shaftEnd[0]+510,shaftEnd[1]+315)-6.75*freeShaft.props["stroke-width"]) < 1e-8);
+  assert.ok(Math.abs(Math.hypot(shaftEnd[0]+510,shaftEnd[1]+315)-(6.75*freeShaft.props["stroke-width"]-1)) < 1e-8);
   const freeHandle = endpoint(sheet.edges.at(-1).id, "source");
   assert.ok(freeHandle);
 
@@ -1807,20 +1808,22 @@ await step("Vonal beállításai", async () => {
   assert.equal(find(n => n.props?.style?.["--tn-shift"], oneWire()).props.style["--tn-shift"], "-16px");
   await press("Szaggatott");
   assert.equal(find(n => n.props?.style?.["--tn-shift"], oneWire()).props.style["--tn-shift"], "-12px");
-  await pressIn("Megjelenés", "Vastag");
+  await pressIn("Vonalméret", "Vastag");
   // A címke a vásznon szerkeszthető; utána a gyors eszközök újra megnyílnak.
   const setWireLabel = async value => { await press("Címke szerkesztése"); typeInline(value); await tick(); await properties("one"); };
   await setWireLabel("Középen");
   const wireLabel = () => prop("class", "wire-label", oneWire());
+  const labelRows = () => wireLabel().children.filter(n => n.tag === "tspan");
   assert.equal(button("Felirat a vonalban").props["aria-pressed"], false);
   assert.equal(prop("id", "editor-wire-gap-one", oneWire()), undefined);
-  assert.equal(wireLabel().props["font-weight"], 700);
-  assert.equal(wireLabel().props["font-size"], 26);
-  assert.ok(wireLabel().props.y < 0);
+  // A vastag (3) vonal felirata 12 + 10,5, legfeljebb 22; normál betűvastagság.
+  assert.equal(wireLabel().props["font-weight"], 400);
+  assert.equal(wireLabel().props["font-size"], 22);
+  assert.ok(labelRows()[0].props.y < 0);
   await press("Felirat a vonalban");
   const wireGap = prop("id", "editor-wire-gap-one", oneWire());
   const inlineLabel = wireLabel();
-  assert.equal(inlineLabel.props.y, 0);
+  assert.equal(labelRows()[0].props.y, 0);
   assert.equal(inlineLabel.props["dominant-baseline"], "central");
   assert.equal(inlineLabel.props.textLength, undefined, "inline labels keep their natural glyph proportions");
   assert.equal(wireGap.children[0].props.transform, inlineLabel.props.transform);
@@ -1829,23 +1832,31 @@ await step("Vonal beállításai", async () => {
   assert.equal(edge("one").labelInLine, true);
   await press("Szaggatott");
   assert.ok(prop("id", "editor-wire-gap-one", oneWire()));
+  assert.equal(wireLabel().props["font-size"], 22);
+  await pressIn("Vonalméret", "Vékony");
   assert.equal(wireLabel().props["font-size"], 14);
   assert.equal(wireLabel().props["font-weight"], 400);
   // Vonalméret: a „Közepes” (5) szaggatott vonal felirata 12 + 5.
   await pressIn("Vonalméret", "Közepes");
   assert.equal(wireLabel().props["font-size"], 17);
   await pressIn("Vonalméret", "Vékony");
-  await pressIn("Megjelenés", "Vastag");
+  // Vízszintes felirat: nem forgatott, a vonal a felirat téglalapjában kivágva; kikapcsolva újra a vonal fölött.
+  await press("Felirat vízszintesen a vonal közepén");
+  await save();
+  assert.equal(edge("one").labelFlat, true);
+  assert.ok(!String(wireLabel().props.transform).includes("rotate"));
+  assert.ok(prop("id", "editor-wire-gap-one", oneWire()));
+  await press("Felirat vízszintesen a vonal közepén");
+  await pressIn("Vonalméret", "Vastag");
   await press("Felirat a vonalban");
   await setWireLabel("");
   assert.equal(prop("id", "editor-wire-gap-one", oneWire()), undefined);
-  // Vastag animált vonal: a szár lüktet (CSS, --tn-pulse = 1,45 × vastagság), a nyílhegy a csúcsa körül pulzál.
-  const thickShaft = () => find(n => classList(n.props.class).includes("wire-motion-thick"), oneWire());
-  assert.equal(thickShaft().props.style["--tn-pulse"], "5.8px");
-  const arrow = find(n => n.props.d === "M0 0L-1 -.5V.5Z" && classList(n.props.class).includes("wire-arrow"), oneWire());
+  // A megszűnt vastag stílus lüktetése nincs többé.
+  assert.equal(find(n => classList(n.props.class).includes("wire-motion-thick"), oneWire()), undefined);
+  const arrow = find(n => n.props.class === "wire-arrow", oneWire());
   // Kijelölve a nyílhegy is kap kijelölés-sávot (a szár sávjával közös, áttetsző csoportban).
   assert.ok(find(n => n.props.class === "wire-arrow-halo", oneWire()));
-  assert.ok(classList(arrow.props.class).includes("wire-arrow-pulse"), "a lüktető nyílhegy");
+  assert.ok(!classList(arrow.props.class).includes("wire-arrow-pulse"));
   // Saját kijelölés: glow nélkül, világosabb és vastagabb vonal (alátét); a nyíl megtartja az eredeti színét.
   assert.equal(prop("class", "wire-glow", oneWire()), undefined);
   // A saját kijelölést a vonal csoportjának "wire-own" osztálya jelzi (app.css), külön alátét-elem nincs.
@@ -1854,12 +1865,7 @@ await step("Vonal beállításai", async () => {
   assert.equal(prop("class", "wire-selected", oneWire()), undefined);
   assert.equal(prop("class", "selection-glow", oneWire()), undefined);
   await press("Íves");
-  // Kúpos vastag vonal: a kitöltés köré rajzolt, azonos színű körvonal vastagodik (Safari a CSS `d`-t nem tudja).
-  const arcPulse = find(n => classList(n.props.class).includes("wire-motion-taper"), oneWire());
-  assert.notEqual(arcPulse.props.fill, "#0090ff");
-  assert.equal(arcPulse.props.stroke, arcPulse.props.fill);
-  assert.ok(parseFloat(arcPulse.props.style["--tn-pulse"]) > 0);
-  assert.ok(find(n => classList(n.props.class).includes("wire-arrow-pulse"), oneWire()));
+  assert.equal(find(n => classList(n.props.class).includes("wire-motion-taper"), oneWire()), undefined);
   await press("Animáció bekapcsolása");
   assert.equal(find(n => classList(n.props.class).includes("wire-motion-taper"), oneWire()), undefined);
   await press("Egyenes");
@@ -1912,14 +1918,15 @@ await step("Geometria", async () => {
   assert.equal(route("sCurve").d, "M -100 0 L 100 0");
   assert.equal(route("sCurve", 60).d, "M -100 0 C 0 0 0 60 100 60");
   assert.ok(Math.abs(route("lightning").labelPosition.x) < 1e-10);
-  assert.equal(route("lightning").boundsPoints.length, 8);
+  // A zigzag első és utolsó 10%-a egyenes (a nyíl a vonal irányába mutat).
+  assert.equal(route("lightning").boundsPoints.length, 10);
   assert.equal(route("lightning").corners.length, 0);
   assert.ok(route("arc").labelPosition.y < 0 && route("rope").labelPosition.y > 0);
   const arc = route("arc");
   assert.ok(edgeInRectangle(arc, {x:-1,y:-30,width:2,height:2}, true), "the rectangle touches the arc at its apex");
   assert.ok(!edgeInRectangle(arc, {x:-1,y:-32,width:2,height:2}, true), "a control hull alone is insufficient");
   assert.ok(edgeInRectangle(arc, {x:-100,y:-28,width:200,height:28}, false));
-  assert.equal(edgePaint({appearance: "thick"}).width, 4);
+  assert.equal(edgePaint({appearance: "thick"}).width, 2, "a régi vastag stílus sima vonal");
   assert.equal(edgePaint({appearance: "dotted"}).linecap, "round");
 });
 
@@ -2006,10 +2013,12 @@ await step("Téma, paletta, sötét mód", async () => {
   assert.equal(prop("id", "glass-ambient", canvas()), undefined);
   const zigzagWire = themedGeometry({type: "lightning", sourcePoint: from, target: {point: to}}, () => undefined);
   const boltWire = themedGeometry({type: "zigzag", sourcePoint: from, target: {point: to}}, () => undefined);
-  assert.equal(zigzagWire.corners.length, 6);
+  // Az első és utolsó 10% egyenes szakasza két további töréspont.
+  assert.equal(zigzagWire.corners.length, 8);
   assert.equal(boltWire.corners.length, 2);
-  assert.equal((zigzagWire.d.match(/ Q /g) ?? []).length, 6);
-  const [entry, sharpTip] = zigzagWire.corners[0];
+  assert.equal((zigzagWire.d.match(/ Q /g) ?? []).length, 8);
+  // Az első töréspont az egyenes kezdőszakasz vége; a cikcakk első éles csúcsa a második.
+  const [entry, sharpTip] = zigzagWire.corners[1];
   assert.ok(Math.hypot(entry.x - sharpTip.x, entry.y - sharpTip.y) > 10);
   assert.ok(!edgeInRectangle(zigzagWire, {x: sharpTip.x - .1, y: sharpTip.y - .1, width: .2, height: .2}, true));
   const shallowArc = themedGeometry({type: "straight", sourcePoint: from, target: {point: to}}, () => undefined);
@@ -2023,10 +2032,12 @@ await step("Téma, paletta, sötét mód", async () => {
     return [0, 16, 32].map(i => Math.hypot(points[i][0] - points[65 - i][0], points[i][1] - points[65 - i][1]))
       .map(Math.round);
   };
-  // A laposabb íven (lineArc 0,06) a vastag vég a teljes 10,5-ös vastagság, kerekítve 11.
-  assert.deepEqual(widths(false, true), [3, 7, 11]);
-  assert.deepEqual(widths(true, false), [11, 7, 3]);
-  assert.deepEqual(widths(true, true), [11, 3, 11]);
+  // A laposabb íven (lineArc 0,06) a vastag vég a teljes 10,5-ös vastagság (a mért szélesség a görbület miatt kerekítve 10
+  // vagy 11: a szár 1 egységgel a nyílhegy alá fut).
+  const near = (got, want) => got.every((value, i) => Math.abs(value - want[i]) <= 1);
+  assert.ok(near(widths(false, true), [3, 7, 11]));
+  assert.ok(near(widths(true, false), [11, 7, 3]));
+  assert.ok(near(widths(true, true), [11, 3, 11]));
   assert.equal(taperedArc(shallowArc, edgePaint({startArrow: false, endArrow: false})), null);
   assert.equal(taperedArc(shallowArc, edgePaint({appearance: "dashed"})), null);
   assert.equal(arrowLength(2), 13.5);

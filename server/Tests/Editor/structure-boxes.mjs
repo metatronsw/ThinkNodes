@@ -207,8 +207,8 @@ assert.match(textDigest("{}"), /^[0-9a-f]{24}$/);
   assert.ok(arr.nodes.every(node => node.fields.position.x + node.fields.width / 2 <= arr.patch.position.x + arr.patch.width / 2 + .001));
   assert.ok(arr.patch.width <= 400 + .001);
   // Nagyobbra húzva: a magasság sem vágódik vissza.
-  const tall = generateBoxes(JSON.stringify(value), {...container, layoutWidth: 700, layoutHeight: 900});
-  assert.deepEqual([tall.patch.width, tall.patch.height], [700, 900]);
+  const tall = generateBoxes(JSON.stringify(value), {...container, layoutWidth: 700, layoutHeight: 1000});
+  assert.deepEqual([tall.patch.width, tall.patch.height], [700, 1000]);
   // Egyetlen belső tömb ({"tagok": [...]}): a külső átméretezése a belsőt is újrarendezi (kitölti a külsőt).
   const wrapped = JSON.stringify({tagok: Array.from({length: 24}, (_, i) => "elem " + i)});
   const narrowWrap = apply(generateBoxes(wrapped, {...container, layoutWidth: 300}), container);
@@ -426,7 +426,8 @@ assert.deepEqual(objectKeys([{name: ""}, {name: "a"}, {}, {name: "a"}, {name: "m
     const layout = labelLayout(node, blocksOf(node));
     assert.equal(layout.overflow, false, `kilóg: ${node.name} (${node.width}×${node.height})`);
     const steps = layout.lines.reduce((sum, line) => sum + line.step, 0);
-    assert.ok(node.height === 40 || node.height * .94 - 12 - steps < (node.fontSize ?? 14) * 1.25 + 7, `fölösleges hely: ${node.name} (${node.height}, ${steps})`);
+    // Téglalapon oldalanként fix margó (geometry.js boxLabelMargin; a levél középre igazított: 12).
+    assert.ok(node.height <= 42 || node.height - 24 - steps < (node.fontSize ?? 14) * 1.25 + 2, `fölösleges hely: ${node.name} (${node.height}, ${steps})`);
   }
   // Rövid szöveg egy sorban marad (nem tördelődik a szélessége miatt).
   for (const name of ["rövid", "szám", "kicsi", "széles"]) assert.equal(labelLayout(byName(nodes, name), blocksOf(byName(nodes, name))).lines.length, 1, name);

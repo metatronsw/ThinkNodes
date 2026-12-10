@@ -48,6 +48,9 @@ package enum Shape: String, Codable, Sendable {
     /// Téglalap 45°-ban letört sarkokkal; téglalap, amelynek csak a jobb alsó sarka van (jelentősen) letörve; trapéz
     /// (a teteje rövidebb az aljánál); kapszula (a két rövidebb oldala félkör).
     case chamfered, cutCorner, trapezoid, capsule
+    /// Félkapszula: csak a bal, illetve csak a jobb oldala félkör; fordított (a talpán álló helyett csúcsával lefelé
+    /// mutató) trapéz és háromszög.
+    case capsuleLeft, capsuleRight, invertedTrapezoid, invertedTriangle
 }
 
 package enum LabelAlignment: String, Codable, Sendable {
@@ -320,8 +323,11 @@ package struct Idea: Codable, Equatable, Sendable {
     package var alignment: LabelAlignment = .center
     package var verticalAlignment: VerticalAlignment?
     package var link: NodeLink?
-    /// junction: a címke elforgatása fokban a középpont körül.
+    /// junction: a címke elforgatása fokban a középpont körül (±90° fölött a szöveg megfordul, hogy olvasható maradjon).
     package var angle: Double?
+    /// junction: automatikus címkehely – vízszintes címke azon az oldalon, ahol a legkevesebb vonal fut (az `angle` ilyenkor
+    /// nem számít).
+    package var labelAuto: Bool?
     package var parent: String?
     /// box: konténer jelző. Konténer az a doboz, amiben éppen van másik objektum; a szerkesztő a jelzőt ehhez igazítja
     /// mentéskor, a rajzolás és az ellenőrzés viszont a tényleges szülő–gyermek kapcsolatból dolgozik (a jelző lehet elavult).
@@ -439,7 +445,7 @@ package struct Idea: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
-        case angle, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
+        case angle, labelAuto, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
         case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, tags, github, comment, instance
         case instanceNo = "no"
         case boxName = "name"
@@ -509,7 +515,7 @@ package struct Idea: Codable, Equatable, Sendable {
               (1...10000).contains(fontSize), fontSize.rounded() == fontSize, (1...3).contains(font ?? 1),
               [fill, textColor, border].allSatisfy(validColor),
               link.map({ $0.isValid && has("link") }) ?? true,
-              angle.map({ $0.isFinite && isJunction }) ?? true, container != true || isBox,
+              angle.map({ $0.isFinite && isJunction }) ?? true, labelAuto == nil || isJunction, container != true || isBox,
               !isJunction || (text.count <= 120 && !text.contains("\n")) else { return false }
         guard let kind = NodeTypes.fileKind(type) else { return file == nil }
         guard let file, validImageStem(file.asset), file.filename.map(validImageStem) ?? true,
@@ -558,8 +564,9 @@ package enum ConnectionType: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// A vonal megjelenése. A „vastag” (`thick`) 2026-12-10-én megszűnt: beolvasáskor sima vonal lesz, eggyel nagyobb mérettel.
 package enum ConnectionAppearance: String, Codable, CaseIterable, Sendable {
-    case plain, thick, dashed, dotted
+    case plain, dashed, dotted
 }
 
 package struct ConnectionTarget: Equatable, Codable, Sendable {
@@ -637,9 +644,18 @@ package struct Connection: Equatable, Codable, Sendable {
     package var endArrow: Bool?
     package var label: String?
     package var labelInLine: Bool?
+    /// A felirat vízszintesen a vonal közepén (nem forgatva), a vonal a helyén megszakad; csak a `\n` tör sort.
+    package var labelFlat: Bool?
+
+    /// A felirat: sima, többsoros szöveg (a `\n` sortörés, más vezérlőkarakter nem), legfeljebb `labelLimit` UTF-16 egység.
+    package static let labelLimit = 300
+    package static func validLabel(_ value: String?) -> Bool {
+        guard let value else { return true }
+        return value.utf16.count <= labelLimit && !value.unicodeScalars.contains { $0 != "\n" && CharacterSet.controlCharacters.contains($0) }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine
+        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine, labelFlat
         case sourcePoint = "srcPt", sourceAnchor = "srcAnchor", sourceAt = "srcAt"
     }
 
@@ -649,10 +665,9 @@ package struct Connection: Equatable, Codable, Sendable {
     /// A három méret alapvastagsága (geometry.js lineBaseWidths; egyezniük kell).
     package static let baseWidths: [Double] = [2, 5, 10.5]
     package var sizeIndex: Int { min(3, max(1, size ?? 1)) - 1 }
-    /// A vastagság a téma szorzójával (`scale`: vonaltípus neve → szorzó, akár megjelenésenként; híján 1); a vastag
-    /// megjelenés mindig kétszeres.
+    /// A vastagság a téma szorzójával (`scale`: vonaltípus neve → szorzó, akár megjelenésenként; híján 1).
     package func scaledWidth(_ scale: [String: LineScale]?) -> Double {
-        min(Self.maximumWidth, Self.baseWidths[sizeIndex] * (appearance == .thick ? 2 : 1) * (scale?[type.rawValue]?.factor(appearance) ?? 1))
+        min(Self.maximumWidth, Self.baseWidths[sizeIndex] * (scale?[type.rawValue]?.factor(appearance) ?? 1))
     }
     package var strokeWidth: Double { width ?? scaledWidth(nil) }
     package var lineWidth: Double { min(Self.maximumWidth, strokeWidth * (appearance == .dotted ? 2 : 1)) }
@@ -684,17 +699,21 @@ extension Connection {
         if target.node == nil && target.point == nil { target.point = Point(x: 0, y: 0) }
         if source == nil && sourcePoint == nil { sourcePoint = Point(x: 0, y: 0) }
         type = (try? fields.decode(ConnectionType.self, forKey: .type)) ?? (legacy == .rope ? .rope : .straight)
-        appearance = (try? fields.decode(ConnectionAppearance.self, forKey: .appearance)) ?? (legacy == .dashed ? .dashed : .plain)
+        let storedAppearance = try? fields.decode(String.self, forKey: .appearance)
+        appearance = storedAppearance.flatMap(ConnectionAppearance.init(rawValue:)) ?? (legacy == .dashed ? .dashed : .plain)
         animated = try? fields.decode(Bool.self, forKey: .animated)
         color = (try? fields.decode(StoredPaint.self, forKey: .color).wrappedValue)
         // Régi egyedi vastagság (`w`): a legközelebbi méretre vált (az eddigi alapértelmezett 2 a vékony).
         let oldWidth = try? decoder.container(keyedBy: LegacyKey.self).decodeIfPresent(Double.self, forKey: .w)
         size = (try? fields.decode(Int.self, forKey: .size)) ?? oldWidth.map { $0 <= 3.5 ? 1 : $0 <= 7.5 ? 2 : 3 }
+        // A megszűnt vastag megjelenés (kétszeres vastagság): sima vonal, eggyel nagyobb mérettel.
+        if storedAppearance == "thick" { size = min(3, (size ?? 1) + 1) }
         if size == 1 { size = nil }
         startArrow = (try? fields.decode(Bool.self, forKey: .startArrow)) ?? (legacy == .both ? true : nil)
         endArrow = (try? fields.decode(Bool.self, forKey: .endArrow)) ?? (legacy == .rope || legacy == .solid ? false : nil)
         label = (try? fields.decode(String.self, forKey: .label))
         labelInLine = try? fields.decode(Bool.self, forKey: .labelInLine)
+        labelFlat = (try? fields.decode(Bool.self, forKey: .labelFlat)) == true ? true : nil
     }
 }
 
@@ -782,7 +801,7 @@ package struct Worksheet: Codable, Sendable, Equatable {
                   validSlug($0.id) && $0.origin.isValid(in: nodeIDs) && $0.target.isValid(in: nodeIDs)
                       && ($0.source == nil || $0.source != $0.target.node)
                       && validColor($0.strokeColor) && (1...3).contains($0.size ?? 1)
-                      && validComment($0.label) && ($0.label?.utf16.count ?? 0) <= 120
+                      && Connection.validLabel($0.label)
               })
         else {
             throw RenderError(.invalid, reason: "Érvénytelen munkalapadat.")
@@ -989,6 +1008,7 @@ extension Idea {
         verticalAlignment = try? fields.decode(VerticalAlignment.self, forKey: .verticalAlignment)
         link = try fields.decodeIfPresent(NodeLink.self, forKey: .link)
         angle = try? fields.decode(Double.self, forKey: .angle)
+        labelAuto = (try? fields.decode(Bool.self, forKey: .labelAuto)) == true ? true : nil
         parent = try? fields.decode(String.self, forKey: .parent)
         container = try? fields.decode(Bool.self, forKey: .container)
         locked = try? fields.decode(Bool.self, forKey: .locked)

@@ -292,7 +292,7 @@ package enum LineScale: Codable, Equatable, Sendable {
         switch self {
         case .uniform(let factor): (0.1...10.0).contains(factor)
         case .byAppearance(let factors):
-            factors.allSatisfy { ConnectionAppearance(rawValue: $0.key) != nil && (0.1...10.0).contains($0.value) }
+            factors.allSatisfy { (ConnectionAppearance(rawValue: $0.key) != nil || $0.key == "thick") && (0.1...10.0).contains($0.value) }
         }
     }
 }

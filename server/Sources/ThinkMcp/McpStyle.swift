@@ -197,7 +197,8 @@ struct BoxStyle: Equatable {
         var item: [String: Any] = ["x": node.position.x, "y": node.position.y, "width": node.width, "height": node.height]
         if node.isJunction {
             item = ["x": node.position.x, "y": node.position.y, "size": node.width, "color": Outline.colorName(node.fill)]
-            if let angle = node.angle, angle != 0 { item["label_angle"] = angle }
+            if let angle = node.angle, angle != 0, node.labelAuto != true { item["label_angle"] = angle }
+            if node.labelAuto == true { item["label_auto"] = true }
             return item
         }
         item["color"] = Outline.colorName(node.fill)
@@ -243,6 +244,9 @@ struct LineStyle: Equatable {
     /// `end` (alap), `none`, `both`, `start`.
     var arrow: String?
     var label: String?
+    /// A felirat helye: `above` (alap, a vonal fölött), `inline` (a vonalban, a vonal irányában), `flat` (vízszintesen a
+    /// vonal közepén).
+    var labelPosition: String?
     var animated: Bool?
     /// A vonalvég a weboldal-doboz egy elemén (CSS-választó; üres: leválasztás) és / vagy a dobozon belüli helyen
     /// (`[x, y]`, 0–1; üres tömb: leválasztás).
@@ -277,13 +281,17 @@ struct LineStyle: Equatable {
     ]
     static let styles = ConnectionAppearance.allCases.map(\.rawValue)
     static let arrows = ["end", "none", "both", "start"]
+    static let labelPositions = ["above", "inline", "flat"]
 
     init() {}
 
     init(_ item: [String: Any], at place: String) throws {
         type = try choice(item, "line", Self.lines.map(\.name), at: place).flatMap { name in Self.lines.first { $0.name == name }?.type }
-        appearance = try choice(item, "style", Self.styles, at: place).flatMap(ConnectionAppearance.init(rawValue:))
-        size = try number(item, "thickness", 1...3, at: place).map { Int($0.rounded()) }
+        // A megszűnt `thick` stílus (2026-12-10): vastag sima vonal (thickness 3, ha nincs megadva).
+        let legacyThick = item["style"] as? String == "thick"
+        appearance = legacyThick ? .plain : try choice(item, "style", Self.styles, at: place).flatMap(ConnectionAppearance.init(rawValue:))
+        size = try number(item, "thickness", 1...3, at: place).map { Int($0.rounded()) } ?? (legacyThick ? 3 : nil)
+        labelPosition = try choice(item, "label_position", Self.labelPositions, at: place)
         if let raw = item["color"] as? String { color = try Outline.paint(raw, at: place) }
         arrow = try choice(item, "arrow", Self.arrows, at: place)
         if let raw = item["label"], !(raw is NSNull) {
@@ -313,11 +321,16 @@ struct LineStyle: Equatable {
             edge.endArrow = arrow == "none" || arrow == "start" ? false : nil
         }
         if let label {
-            // Egy sor, vezérlőkarakter nélkül, legfeljebb 100 karakter (a lap szabálya: 120 UTF-16 egység).
-            var text = String(String.UnicodeScalarView(label.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : $0 }))
-            text = String(text.trimmingCharacters(in: .whitespaces).prefix(100))
-            while text.utf16.count > 120 { text = String(text.dropLast()) }
+            // Sima szöveg, a `\n` sortörés (más vezérlőkarakter szóköz), legfeljebb 250 karakter (a lap szabálya: 300 UTF-16 egység).
+            var text = String(String.UnicodeScalarView(label.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.map {
+                $0 != "\n" && CharacterSet.controlCharacters.contains($0) ? " " : $0 }))
+            text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(250))
+            while text.utf16.count > Connection.labelLimit { text = String(text.dropLast()) }
             edge.label = text.isEmpty ? nil : text
+        }
+        if let labelPosition {
+            edge.labelInLine = labelPosition == "inline" ? true : nil
+            edge.labelFlat = labelPosition == "flat" ? true : nil
         }
         if let animated { edge.animated = animated ? true : nil }
         if let fromElement { edge.sourceAnchor = fromElement.isEmpty ? nil : fromElement }
@@ -335,6 +348,7 @@ struct LineStyle: Equatable {
         let arrow = edge.hasStartArrow ? (edge.hasEndArrow ? "both" : "start") : (edge.hasEndArrow ? "end" : "none")
         if arrow != "end" { item["arrow"] = arrow }
         if edge.animated == true { item["animated"] = true }
+        if edge.labelFlat == true { item["label_position"] = "flat" } else if edge.labelInLine == true { item["label_position"] = "inline" }
         if let anchor = edge.sourceAnchor { item["from_element"] = anchor }
         if let anchor = edge.target.anchor { item["to_element"] = anchor }
         if let at = edge.sourceAt { item["from_at"] = at }
@@ -607,6 +621,8 @@ struct SheetEdit: Equatable {
         var label: String?
         var labelAngle: Double?
         var size: Double?
+        /// Csak csomóponton: automatikus címkehely (true) vagy kézi szög (false).
+        var labelAuto: Bool?
         /// Meglévő doboz példánnyá tétele: egy másik meglévő doboz azonosítója (a doboz a helyén, a konténerében, a
         /// vonalaival marad; a közös mezőket – szöveg, név, méret, megjelenés – a forrástól veszi át).
         var instanceOf: String?
@@ -622,12 +638,16 @@ struct SheetEdit: Equatable {
         var color: String?
         var size: Double?
         var onLine: LinkRef?
+        var labelAuto: Bool?
     }
     static let junctionLabelLimit = 120
+    /// A csomópont választható átmérői (a szerkesztő helyi menüjével egyezően) és az új csomópont mérete.
+    static let junctionSizes: [Double] = [5, 10, 20]
+    static let junctionSize = 5.0
     static func checkJunction(label: String?, angle: Double?, size: Double?, at place: String) throws {
         if let label { guard label.count <= junctionLabelLimit, !label.contains(where: \.isNewline) else { throw OutlineError("\(place): a junction label is one line of at most \(junctionLabelLimit) characters.") } }
         if let angle { guard angle.isFinite, (-360...360).contains(angle) else { throw OutlineError("\(place).label_angle must be between -360 and 360 degrees.") } }
-        if let size { guard (4...128).contains(size) else { throw OutlineError("\(place).size (the dot's diameter) must be between 4 and 128.") } }
+        if let size { guard Self.junctionSizes.contains(size) else { throw OutlineError("\(place).size (the dot's diameter) must be 5, 10 or 20.") } }
     }
     /// Meglévő vonal kijelölése: az azonosítójával (`id`, a `read_sheet`-ből), vagy a két végével (ha a dobozpár között
     /// egyetlen vonal van).
@@ -723,7 +743,7 @@ struct SheetEdit: Equatable {
                 return Update(id: id, text: text, name: item["name"] as? String, comment: item["comment"] as? String, detach: item["detach"] as? Bool, color: item["color"] as? String, shape: item["shape"] as? String,
                               url: item["url"] as? String, style: try BoxStyle(item, at: "update[\(index)]"),
                               label: item["label"] as? String, labelAngle: (item["label_angle"] as? NSNumber)?.doubleValue, size: (item["size"] as? NSNumber)?.doubleValue,
-                              instanceOf: item["instance_of"] as? String)
+                              labelAuto: item["label_auto"] as? Bool, instanceOf: item["instance_of"] as? String)
             }
         }
         if let raw = arguments["delete_boxes"] {
@@ -753,7 +773,7 @@ struct SheetEdit: Equatable {
                     else { throw OutlineError("\(place).on_line must be the id of a line (from read_sheet), or {from, to}.") }
                 }
                 let junction = Junction(id: id, x: try number("x"), y: try number("y"), label: item["label"] as? String, labelAngle: try number("label_angle"),
-                                        color: item["color"] as? String, size: try number("size"), onLine: line)
+                                        color: item["color"] as? String, size: try number("size"), onLine: line, labelAuto: item["label_auto"] as? Bool)
                 guard (junction.x == nil) == (junction.y == nil) else { throw OutlineError("\(place): give both `x` and `y`, or neither.") }
                 try Self.checkJunction(label: junction.label, angle: junction.labelAngle, size: junction.size, at: place)
                 return junction
@@ -810,12 +830,13 @@ struct SheetEdit: Equatable {
                 // Csomópont: címke (és forgatása), hely, szín, átmérő; más mezője nincs.
                 var rest = update.style; rest.x = nil; rest.y = nil
                 guard rest == BoxStyle(), update.name == nil, update.comment == nil, update.shape == nil, update.url == nil, update.detach == nil else {
-                    throw OutlineError("\(place) is a line junction, not a box: it accepts only label, label_angle, size, color, x, y. Nothing was changed.")
+                    throw OutlineError("\(place) is a line junction, not a box: it accepts only label, label_angle, label_auto, size, color, x, y. Nothing was changed.")
                 }
                 let label = update.label ?? update.text
                 try Self.checkJunction(label: label, angle: update.labelAngle, size: update.size, at: place)
                 if let label { node.text = label }
                 if let angle = update.labelAngle { node.angle = angle == 0 ? nil : angle }
+                if let auto = update.labelAuto { node.labelAuto = auto ? true : nil }
                 if let x = update.style.x { node.position.x = x }
                 if let y = update.style.y { node.position.y = y }
                 if let color = update.color { node.fill = try Outline.paint(color, at: place) }
@@ -823,7 +844,7 @@ struct SheetEdit: Equatable {
                 if node != sheet.nodes[index] { sheet.nodes[index] = node; updated += 1 }
                 continue
             }
-            guard update.label == nil, update.labelAngle == nil, update.size == nil else { throw OutlineError("\(place): `label`, `label_angle` and `size` belong to line junctions; this is a box (use `text`, `width`, `height`).") }
+            guard update.label == nil, update.labelAngle == nil, update.size == nil, update.labelAuto == nil else { throw OutlineError("\(place): `label`, `label_angle`, `label_auto` and `size` belong to line junctions; this is a box (use `text`, `width`, `height`).") }
             let container = sheet.nodes.contains { $0.parent == node.id }
             // Zárolt konténer tartalma nem méreteződik magától (a levágott szöveget az `issues` jelzi).
             let fixed = sheet.insideLockedContainer(node)
@@ -942,7 +963,7 @@ struct SheetEdit: Equatable {
         if !addJunctions.isEmpty {
             var taken = Set(sheet.nodes.map(\.id))
             var lines = Set(sheet.edges.map(\.id))
-            let diameter = sheet.nodes.first(where: \.isJunction)?.width ?? 12
+            let diameter = Self.junctionSize
             for (n, junction) in addJunctions.enumerated() {
                 let place = "add_junctions[\(n)]"
                 guard !taken.contains(junction.id) else { throw OutlineError("\(place): the id \"\(junction.id)\" is already a box on the sheet; choose another name.") }
@@ -976,6 +997,7 @@ struct SheetEdit: Equatable {
                 node.shape = .ellipse
                 node.fill = color ?? "@3"
                 if let angle = junction.labelAngle, angle != 0 { node.angle = angle }
+                if junction.labelAuto == true { node.labelAuto = true }
                 sheet.nodes.append(node)
                 updated += 1
             }

@@ -33,17 +33,21 @@
    "columns": 4,
    "items": [
     "shape-rounded",
-    "shape-rectangle",
-    "shape-ellipse",
-    "shape-diamond",
-    "shape-triangle",
-    "shape-pentagon",
-    "shape-hexagon",
-    "shape-parallelogram",
     "shape-chamfered",
     "shape-cutCorner",
+    "shape-rectangle",
+    "shape-capsule",
+    "shape-capsuleLeft",
+    "shape-capsuleRight",
+    "shape-ellipse",
     "shape-trapezoid",
-    "shape-capsule"
+    "shape-invertedTrapezoid",
+    "shape-parallelogram",
+    "shape-diamond",
+    "shape-triangle",
+    "shape-invertedTriangle",
+    "shape-pentagon",
+    "shape-hexagon"
    ]
   },
   "animation": {
@@ -84,7 +88,6 @@
    "open": "row",
    "items": [
     "lineAppearance-plain",
-    "lineAppearance-thick",
     "lineAppearance-dashed",
     "lineAppearance-dotted"
    ]
@@ -232,10 +235,10 @@
     ],
     [
      "lineAppearance-plain",
-     "lineAppearance-thick",
      "lineAppearance-dashed",
      "lineAppearance-dotted",
      "label-in-line",
+     "label-flat",
      "line-animation"
     ],
     [
@@ -520,9 +523,14 @@
    "rows": [
     [
      "edit-name",
+     "label-auto",
      "rotation",
-     "diameter",
      "fill"
+    ],
+    [
+     "junctionSize-5",
+     "junctionSize-10",
+     "junctionSize-20"
     ],
     [
      "tags",
@@ -581,7 +589,7 @@
   "justify": "Sorkizárás",
   "uppercase": "NAGYBETŰS",
   "align-<top|middle|bottom>-<left|center|right>": "Szöveg igazítása (9 hely)",
-  "shape-<forma>": "Forma (rounded, rectangle, ellipse, diamond, triangle, pentagon, hexagon, parallelogram)",
+  "shape-<forma>": "Forma (rounded, chamfered, cutCorner, rectangle, capsule, capsuleLeft, capsuleRight, ellipse, trapezoid, invertedTrapezoid, parallelogram, diamond, triangle, invertedTriangle, pentagon, hexagon)",
   "animation-<none|pulse|blink|rock|hop>": "Animáció",
   "fill": "Háttérszín (színválasztó; a 0. szín a vászonszín: a rács nem látszik át, textúrás vásznon átlátszó)",
   "elevation": "Kiemelés",
@@ -596,7 +604,7 @@
   "lineType-<típus>, lineAppearance-<megjelenés>": "Vonal típusa és megjelenése",
   "delete": "Törlés (minden objektumon)",
   "ping": "Ping (minden objektumon; vonalnál a kattintás pontja)",
-  "line-color, label-in-line, line-animation, arrow-start, arrow-end, endpoint-source, endpoint-target": "Vonal: szín, felirat a vonalban, animáció, nyilak, végpontok leválasztása / lekötése",
+  "line-color, label-in-line, label-flat, line-animation, arrow-start, arrow-end, endpoint-source, endpoint-target": "Vonal: szín, felirat a vonalban, animáció, nyilak, végpontok leválasztása / lekötése",
   "edit-name": "Név szerkesztése a vásznon: doboz szövege, fájlnév (a doboz fölötti felirat), vonal és csomópont címkéje",
   "edit-comment": "Megjegyzés szerkesztése a vásznon, a doboz alatt (sima doboz, fájldoboz, előnézetes doboz, grafikon)",
   "text-left, text-center, text-right": "Megjegyzés igazítása: balra, középre, jobbra (a .web dobozon a Megjegyzés szerkesztése mellett)",
@@ -606,7 +614,7 @@
   "content-fit": "Táblázat és CSV: a tartalom a dobozhoz igazítva (arányos nagyítás, torzítás nélkül)",
   "font-size": "Betűméret (mezőgomb: a gombon az érték, kattintásra számmező)",
   "frame-width": "Kép: keret vastagsága (mezőgomb)",
-  "rotation, diameter": "Csomópont: elforgatás (fok), átmérő (mezőgomb)",
+  "label-auto, rotation, junctionSize-<5|10|20>": "Csomópont: címke helye automatikus / kézi (kapcsoló), elforgatás (fok, kézi módban), méret (5, 10, 20)",
   "chart-type, chart-labels, chart-values, chart-header": "Grafikon: típus, kategóriák / X tengely / szeletek neve, értékoszlopok (mezőgombok), az első sor fejléc (kapcsoló)",
   "link-target, web-name": "Link célja, illetve weboldal neve (mezőgomb, szövegmező)",
   "table-name, table-csv": "Táblázat neve (mezőgomb), letöltés CSV-ként",

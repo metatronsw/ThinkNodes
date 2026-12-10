@@ -44,7 +44,7 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
         #expect(drawing.edges.first?.type == (layout == .playful ? .sCurve : .straight))
         if layout == .grid { #expect(Set(drawing.nodes.map { $0.position.x }).count <= 5 && Set(drawing.nodes.map { $0.position.y }).count <= 4) }
         let cross = try #require(drawing.edges.last)
-        #expect(cross.label == "kapcsolat két sorban" && cross.startArrow == true && cross.appearance == .dashed)
+        #expect(cross.label == "kapcsolat\nkét sorban" && cross.startArrow == true && cross.appearance == .dashed)
     }
 }
 
@@ -377,7 +377,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         let styled = try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath,
             "update": [["id": anchor, "font_size": 28, "bold": true, "align": "left", "animation": "hop", "x": 500, "y": -40, "text_color": "#aa0000",
                         "shape": "hexagon", "tags": ["vazlat"]], ["id": second, "sheet": key + "/" + key]],
-            "update_links": [["from": anchor, "to": second, "style": "dashed", "thickness": 2, "label": "gyenge", "arrow": "both", "animated": true]],
+            "update_links": [["from": anchor, "to": second, "style": "dashed", "thickness": 2, "label": "gyenge", "label_position": "flat", "arrow": "both", "animated": true]],
             "sheet": ["description": "Átírt leírás", "background": "#101820", "theme": "liquid glass", "palette": "Aurora"]])
         #expect(styled["updated"] as? Int == 4)
         current = try load(sheetPath)
@@ -389,12 +389,14 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(linked.link?.kind == .sheet && linked.type == "preview" && linked.staticPreview == true)
         let line = try #require(current.edges.first { $0.source == anchor && $0.target.node == second })
         #expect(line.appearance == .dashed && line.size == 2 && line.label == "gyenge" && line.startArrow == true && line.animated == true)
+        #expect(line.labelFlat == true && line.labelInLine == nil)
+        #expect(LineStyle.describe(line)["label_position"] as? String == "flat")
         #expect(current.text == "Átírt leírás" && current.background == "#101820" && current.appearance == Appearance(theme: 4, palette: 2))
         #expect(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "sheet": ["theme": "Neon"]]))["error"] as? String)?.contains("Minimalist") == true)
         #expect(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "sheet": ["palette": "Kő"]]))["error"] as? String)?.contains("Aurora") == true)
         let third = try #require(current.nodes.first { $0.id != anchor && $0.id != second && !$0.isJunction }?.id)
         #expect(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "add_links": [["from": third, "to": anchor, "style": "thick", "line": "curve"]]]))["updated"] as? Int) == 1)
-        #expect(try load(sheetPath).edges.contains { $0.source == third && $0.target.node == anchor && $0.appearance == .thick && $0.type == .sCurve })
+        #expect(try load(sheetPath).edges.contains { $0.source == third && $0.target.node == anchor && $0.appearance == .plain && $0.size == 3 && $0.type == .sCurve })
         #expect(((try await tool(browser, project: key, token: write, "edit_sheet", ["path": sheetPath, "update": [["id": anchor, "font_size": 3]]]))["error"] as? String)?.contains("font_size") == true)
         // Részletes olvasás: hely, méret, megjelenés; a vonal stílusa.
         let detailed = try await tool(browser, project: key, token: read, "read_sheet", ["path": sheetPath, "detail": true])
@@ -749,7 +751,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
         #expect(try load(sheetPath).edges.filter { $0.source == note && $0.target.node == box }.count == 2)
         // Azonosítóval: átnevezés, majd törlés; a másik nyíl felirata, stílusa és célja végig ugyanaz marad.
         #expect((try await tool(browser, project: key, token: token, "edit_sheet", ["path": sheetPath, "update_links": [["id": secondID, "label": "főcím", "style": "thick"]]]))["updated"] as? Int == 1)
-        #expect(try load(sheetPath).edges.first { $0.id == secondID }.map { $0.label == "főcím" && $0.appearance == .thick && $0.target.anchor == "#cim" } == true)
+        #expect(try load(sheetPath).edges.first { $0.id == secondID }.map { $0.label == "főcím" && $0.appearance == .plain && $0.size == 3 && $0.target.anchor == "#cim" } == true)
         // Egy vonal vége nem helyezhető át oda, ahová már fut egy másik.
         #expect((try await tool(browser, project: key, token: token, "edit_sheet", ["path": sheetPath, "update_links": [["id": secondID, "to_element": "gomb", "to_at": [0.5, 0.5]]]]))["error"] != nil)
         #expect((try await tool(browser, project: key, token: token, "edit_sheet", ["path": sheetPath, "delete_links": [["id": secondID]]]))["deleted_lines"] as? Int == 1)
@@ -959,7 +961,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     var done = try SheetEdit(arguments: ["add_junctions": [["id": "eloszt", "label": "busz", "label_angle": -90]],
         "add_links": [["from": id["a"]!, "to": "eloszt"], ["from": "eloszt", "to": id["b"]!], ["from": "eloszt", "to": id["c"]!]]]).apply(to: &sheet)
     let hub = try #require(done.junctions["eloszt"])
-    #expect(node(hub).isJunction && node(hub).text == "busz" && node(hub).angle == -90 && node(hub).width == 12 && ((try? sheet.validate()) != nil))
+    #expect(node(hub).isJunction && node(hub).text == "busz" && node(hub).angle == -90 && node(hub).width == 5 && ((try? sheet.validate()) != nil))
     let a = node(id["a"]!).position, b = node(id["b"]!).position, c = node(id["c"]!).position
     #expect(node(hub).position == Point(x: ((a.x + (b.x + c.x) / 2) / 2).rounded(), y: ((a.y + (b.y + c.y) / 2) / 2).rounded()))
     #expect(sheet.edges.first { $0.target.node == hub }?.hasEndArrow == false && sheet.edges.filter { $0.source == hub }.allSatisfy(\.hasEndArrow))
@@ -977,7 +979,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     let shown = try #require(read.first { $0["id"] as? String == hub })
     #expect(shown["type"] as? String == "junction" && shown["label"] as? String == "busz" && shown["lines"] as? Int == 3 && shown["text"] == nil)
     let detailed = (outlineSummary(sheet, detail: true)["nodes"] as? [[String: Any]] ?? []).first { $0["id"] as? String == hub }
-    #expect(detailed?["label_angle"] as? Double == -90 && detailed?["size"] as? Double == 12 && detailed?["x"] != nil)
+    #expect(detailed?["label_angle"] as? Double == -90 && detailed?["size"] as? Double == 5 && detailed?["x"] != nil)
 
     // Szerkesztés: címke, forgatás, hely, szín, átmérő; dobozmező csomóponton nincs, csomópontmező dobozon hiba.
     done = try SheetEdit(arguments: ["update": [["id": hub, "label": "sín", "label_angle": 45, "x": 10, "y": 20, "color": "green", "size": 20]]]).apply(to: &sheet)
@@ -985,6 +987,13 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": id["a"]!, "label_angle": 30]]]).apply(to: &sheet) }
     #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": hub, "label": "két\nsor"]]]).apply(to: &sheet) }
     #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": hub, "shape": "diamond"]]]).apply(to: &sheet) }
+    // Méret csak 5, 10 vagy 20; automatikus címkehely be és ki.
+    #expect(throws: OutlineError.self) { try SheetEdit(arguments: ["update": [["id": hub, "size": 12]]]).apply(to: &sheet) }
+    _ = try SheetEdit(arguments: ["update": [["id": hub, "label_auto": true]]]).apply(to: &sheet)
+    let automatic = (outlineSummary(sheet, detail: true)["nodes"] as? [[String: Any]] ?? []).first { $0["id"] as? String == hub }
+    #expect(node(hub).labelAuto == true && automatic?["label_auto"] as? Bool == true && automatic?["label_angle"] == nil)
+    _ = try SheetEdit(arguments: ["update": [["id": hub, "label_auto": false]]]).apply(to: &sheet)
+    #expect(node(hub).labelAuto == nil)
     #expect(outlineSummary(sheet, detail: true).description.contains("green") && Outline.colorName("@3") == "graphite")
 
     // Hibák: kevesebb mint két vonal; ismeretlen vonal; foglalt név; csak az egyik koordináta.
@@ -1279,7 +1288,7 @@ private func tool(_ browser: some TestingApplicationTester, project: String, tok
     let links = try #require(made.arguments["links"] as? [[String: Any]])
     func link(_ from: String, _ to: String) -> [String: Any]? { links.first { $0["from"] as? String == from && $0["to"] as? String == to } }
     #expect(links.count == 8 && link("B", "C")?["label"] as? String == "igen" && link("B", "D")?["label"] as? String == "nem")
-    #expect(link("D", "B")?["dashed"] as? Bool == true && link("C", "E")?["style"] as? String == "thick" && link("E", "H")?["arrow"] as? String == "none")
+    #expect(link("D", "B")?["dashed"] as? Bool == true && link("C", "E")?["thickness"] as? Int == 3 && link("E", "H")?["arrow"] as? String == "none")
     #expect(link("F", "E") != nil && link("G", "E") != nil)
     // A vázlat lerajzolható, a címke a fa vonalán is megmarad, a subgraph konténer.
     let drawn = try Outline(arguments: made.arguments).drawing()

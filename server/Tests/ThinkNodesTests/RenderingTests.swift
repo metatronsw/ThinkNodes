@@ -99,18 +99,19 @@ import VaporTesting
     var edge = Connection(id: "wide", sourcePoint: Point(x: 0, y: 0), target: ConnectionTarget(point: Point(x: 200, y: 0)),
                           appearance: .dotted, animated: true, size: 3)
     try Worksheet(title: "Vonal", edges: [edge]).validate()
-    // Erős témaszorzóval a vastagság eléri a felső korlátot (10,5 × 2 × 2 = 42 → 32), a pontozott sem nő tovább.
-    let strong: [String: LineScale] = ["straight": .uniform(2)]
-    edge.appearance = .thick
-    edge.width = edge.scaledWidth(strong)
+    // Erős témaszorzóval a vastagság eléri a felső korlátot (10,5 × 4 = 42 → 32), a pontozott (10,5 × 2 × 2) sem nő tovább.
+    edge.appearance = .plain
+    edge.width = edge.scaledWidth(["straight": .uniform(4)])
     #expect(edge.lineWidth == 32 && edge.pulseWidth == 32)
     edge.appearance = .dotted
-    edge.width = edge.scaledWidth(strong)
+    edge.width = edge.scaledWidth(["straight": .uniform(2)])
     #expect(edge.width == 21 && edge.lineWidth == 32)
-    // Téma nélkül: vastag, 3-as méret = 21, lüktetés 1,45-szörösre.
+    // A megszűnt vastag stílus: a régi adat sima vonal eggyel nagyobb mérettel, a szár nem lüktet.
+    let legacy = try JSONDecoder().decode(Connection.self, from: Data(#"{"id":"old","srcPt":{"x":0,"y":0},"target":{"point":{"x":9,"y":0}},"appearance":"thick","size":2}"#.utf8))
+    #expect(legacy.appearance == .plain && legacy.size == 3)
     edge.width = nil
-    edge.appearance = .thick
-    #expect(boardSVG(Worksheet(title: "Vonal", edges: [edge])).contains(#"values="21.000;30.450;21.000""#))
+    edge.appearance = .plain
+    #expect(!boardSVG(Worksheet(title: "Vonal", edges: [edge])).contains(#"attributeName="stroke-width""#))
     edge.size = 4
     #expect(throws: RenderError.self) { try Worksheet(title: "Vonal", edges: [edge]).validate() }
 }
@@ -255,10 +256,13 @@ import VaporTesting
 
     edge.type = .lightning
     edge.target.point = to
-    edge.appearance = .thick
+    edge.appearance = .plain
+    edge.size = 2
     let zigzag = render()
-    #expect(zigzag.contains("L -71.429 -16.000 -42.857 16.000 -14.286 -16.000 14.286 16.000 42.857 -16.000 71.429 16.000 100.000 0.000"))
-    #expect(zigzag.contains("stroke-width=\"4.000\""))
+    // Az első és utolsó 10% egyenes (a nyíl a vonal irányába mutat), a cikcakk a középső 80%-on.
+    #expect(zigzag.contains("L -80.000 0.000") && zigzag.contains("80.000 0.000 100.000 0.000"))
+    #expect(zigzag.contains("stroke-width=\"5.000\"") && zigzag.contains("stroke-linecap=\"round\""))
+    edge.size = nil
     #expect(edge.type.label == "Zigzag")
     edge.type = .arc
     #expect(render().contains("Q 0.000 -56.000"))
@@ -309,19 +313,18 @@ import VaporTesting
     #expect(render().contains(#"<circle class="wire-dot" r="3.000""#))
     #expect(render().contains(#"keyPoints="0;1;0" keyTimes="0;0.5;1" repeatCount="indefinite""#))
     #expect(render().contains(#"dur="3.000s""#))
-    edge.appearance = .thick
-    #expect(render().contains("attributeName=\"stroke-width\" values=\"4.000;5.800;4.000\""))
-    #expect(render().contains("type=\"scale\" additive=\"sum\""))
+    // A vastag stílus lüktetése megszűnt: a szár vastagsága és a nyílhegy nem animálódik.
+    #expect(!render().contains("attributeName=\"stroke-width\"") && !render().contains("type=\"scale\" additive=\"sum\""))
     edge.label = "Inline"
     let above = render()
     #expect(!above.contains("clip-path="))
-    #expect(above.contains(#"font-size="26.000" font-weight="700""#))
+    #expect(above.contains(#"font-size="14.000" font-weight="400""#))
     edge.labelInLine = true
     edge = try JSONDecoder().decode(Connection.self, from: JSONEncoder().encode(edge))
     #expect(edge.labelInLine == true)
     let labeled = render()
-    // A vonalba nem férő felirat a vonal fölé kerül, nem nyomódik össze és nem vágódik le.
-    #expect(!labeled.contains("wire-gap-animated") && !labeled.contains("textLength"))
+    // A vonalba férő felirat kivágja a vonalat, a betűi nem nyomódnak össze.
+    #expect(labeled.contains("wire-gap-animated") && !labeled.contains("textLength"))
     #expect(labeled.contains(#"data-arrow-end="target""#))
     edge.appearance = .dashed
     #expect(render().contains(##"clip-path="url(#wire-gap-animated)""##))
@@ -637,8 +640,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let edge = try JSONDecoder().decode(Connection.self, from: data)
     let sheet = Worksheet(title: "Pontok", nodes: [box, second], edges: [edge])
     try sheet.validate()
-    // A vonal a nyílhegy talpáig tart (13,5 képponttal a végpont előtt).
-    #expect(boardSVG(sheet).contains("M 60.000 18.000 L 127.069 38.121"))
+    // A vonal 1 egységgel a nyílhegy talpa alá fut (12,5 képponttal a végpont előtt).
+    #expect(boardSVG(sheet).contains("M 60.000 18.000 L 128.027 38.408"))
     let encoded = String(decoding: try JSONEncoder().encode(edge), as: UTF8.self)
     #expect(!encoded.lowercased().contains("anchor"))
 }
@@ -667,9 +670,9 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let other = try decode(#"{"id":"e2","source":"box","target":{"node":"second","at":[0.5,0.5]}}"#)
     try Worksheet(title: "Pontok", nodes: [box, second], edges: [placed, other]).validate()
     #expect(throws: (any Error).self) { try Worksheet(title: "Pontok", nodes: [box, second], edges: [other, Connection(id: "e3", source: "box", target: other.target)]).validate() }
-    // A vonal a doboz belsejében ér véget (a nyílhegy talpa 13,5 képponttal a pont előtt): a cél (255, 20).
+    // A vonal a doboz belsejében ér véget (12,5 képponttal a pont előtt, a nyílhegy talpa alatt): a cél (255, 20).
     let svg = boardSVG(Worksheet(title: "Pontok", nodes: [box, second], edges: [placed]))
-    #expect(svg.contains("M 48.500 -31.883 L 256.356 16.804"), "\(svg)")
+    #expect(svg.contains("M 48.500 -31.883 L 257.329 17.032"), "\(svg)")
     #expect(worksheetMarkdown(Worksheet(title: "Pontok", nodes: [box, second], edges: [placed])).contains("Doboz › 90% · 10% → Kép › 25% · 75%"))
 }
 
@@ -699,8 +702,8 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     }
     let known = try #require(end(boardSVG(Worksheet(title: "Elem", nodes: [box, page], edges: [target]), anchors: anchors)))
     let reach = ((275 - known.0) * (275 - known.0) + (-75 - known.1) * (-75 - known.1)).squareRoot()
-    // A nyílhegy (13,5) és a pontnyi ál-doboz fél képpontja.
-    #expect(abs(reach - 14) < 0.1, "\(known)")
+    // A nyílhegy (13,5, a szár 1 egységgel alá fut) és a pontnyi ál-doboz fél képpontja.
+    #expect(abs(reach - 13) < 0.1, "\(known)")
     // Ismeretlen elemhely: mintha nem is lenne hely (a doboz széle).
     let plain = Connection(id: "e3", source: "box", target: ConnectionTarget(node: "web"))
     #expect(end(boardSVG(Worksheet(title: "Elem", nodes: [box, page], edges: [target]))).map { "\($0)" } == end(boardSVG(Worksheet(title: "Elem", nodes: [box, page], edges: [plain]))).map { "\($0)" })
@@ -1107,9 +1110,12 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     let sheet = Worksheet(title: "Alakok", nodes: nodes)
     try sheet.validate()
     let svg = boardSVG(sheet)
-    // Letört sarkú: 8 csúcs, 14 egységnyi (0,35 × 40) 45°-os letöréssel; levágott sarkú: 5 csúcs, a jobb alsó sarok 40-nel.
+    // Letört sarkú: 8 csúcs, 14 egységnyi (0,35 × 40) 45°-os letöréssel; levágott sarkú: 5 csúcs, a jobb alsó sarok a
+    // szélesség fele 15%-ával (15), a magasságtól függetlenül.
     #expect(svg.contains("points=\"-86.000,-40.000 86.000,-40.000 100.000,-26.000 100.000,26.000 86.000,40.000 -86.000,40.000 -100.000,26.000 -100.000,-26.000\""))
-    #expect(svg.contains("points=\"-100.000,-40.000 100.000,-40.000 100.000,0.000 60.000,40.000 -100.000,40.000\""))
+    #expect(svg.contains("points=\"-100.000,-40.000 100.000,-40.000 100.000,25.000 85.000,40.000 -100.000,40.000\""))
+    // Magasabb dobozon a levágás ugyanakkora marad.
+    #expect(cornerCut(.cutCorner, 100, 40) == cornerCut(.cutCorner, 100, 200))
     #expect(svg.contains("points=\"-62.000,-40.000 62.000,-40.000 100.000,40.000 -100.000,40.000\""))
     #expect(svg.contains("width=\"200.000\" height=\"80.000\" rx=\"40.000\""))
     #expect(capsuleVertices(100, 40).count == 26 && capsuleVertices(50, 50, steps: 4).count == 8 && capsuleVertices(40, 100).allSatisfy { abs($0.x) <= 40.001 && abs($0.y) <= 100.001 })
@@ -1125,9 +1131,9 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
         let path = try #require(drawn.range(of: #"<path class="wire-line"[^>]* d="[^"]*""#, options: .regularExpression).map { String(drawn[$0]) })
         return path.components(separatedBy: " Q ").count - 1
     }
-    #expect(try waves(40) == 2)
-    #expect(try waves(220) == 10)
-    #expect(try waves(5000) == 80)
+    let counts = [try waves(40), try waves(220), try waves(5000)]
+    // A hullámok a középső 80%-on; az egyenes kezdő- és végszakasz két további lekerekített töréspont.
+    #expect(counts == [4, 10, 82], "\(counts)")
 }
 
 /// Sima doboz megjegyzése (`comment`) a doboz alatt: ugyanaz a rajz, mint a fájldobozé; a doboz szövege a dobozban marad.
@@ -1151,4 +1157,80 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     var file = Idea(id: "fajl", type: "document", text: "x", file: CanvasFile(asset: "a.zip"), position: Point(x: 0, y: 0))
     file.comment = "nem lehet"
     #expect(!file.isValid)
+}
+
+/// Az új formák (félkapszulák, fordított trapéz és háromszög) érvényesek és kirajzolódnak; a téglalap szövegmargója
+/// minden oldalon ugyanannyi.
+@Test func halfCapsulesAndInvertedShapesAreDrawn() throws {
+    func box(_ id: String, _ shape: Shape, x: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: 0), width: 200, height: 80, shape: shape) }
+    let sheet = Worksheet(title: "Új alakok", nodes: [box("a", .capsuleLeft, x: 0), box("b", .capsuleRight, x: 300),
+                                                     box("c", .invertedTrapezoid, x: 600), box("d", .invertedTriangle, x: 900)])
+    try sheet.validate()
+    let svg = boardSVG(sheet)
+    #expect(svg.contains("points=\"-100.000,-40.000 100.000,-40.000 62.000,40.000 -62.000,40.000\""))
+    #expect(svg.contains("points=\"-100.000,-40.000 100.000,-40.000 0.000,40.000\""))
+    // Bal félkapszula: a jobb oldala egyenes, a bal széle a doboz szélén (félkör, sugara a magasság fele).
+    let left = halfCapsuleVertices(100, 40, left: true)
+    #expect(left.contains { $0.x == 100 && $0.y == -40 } && left.contains { $0.x == 100 && $0.y == 40 })
+    #expect(abs((left.map(\.x).min() ?? 0) + 100) < 0.001 && left.allSatisfy { abs($0.y) <= 40.001 })
+    let right = halfCapsuleVertices(100, 40, left: false)
+    #expect(abs((right.map(\.x).max() ?? 0) - 100) < 0.001 && right.contains { $0.x == -100 && $0.y == 40 })
+    let area = labelArea(Idea(id: "t", position: Point(x: 0, y: 0), width: 600, height: 80, shape: .rectangle))
+    #expect(area.width == 600 - 24 && area.height == 80 - 24)
+    var aligned = Idea(id: "l", position: Point(x: 0, y: 0), width: 600, height: 80, shape: .rounded)
+    aligned.alignment = .left
+    #expect(labelArea(aligned).width == 600 - 20 && labelArea(aligned).height == 80 - 20)
+}
+
+/// Csomópont: a nyíl nélküli vonal a középpontjáig fut, a nyílhegy csúcsa a kör szélétől 2 egységre; a címke ±90° fölött
+/// megfordul, automatikus módban a szabad oldalra kerül; a csomópont a vonalak fölött rajzolódik.
+@Test func junctionLinesEndAtCentreAndLabelsTurn() throws {
+    var dot = Idea(id: "j", type: "junction", text: "busz", position: Point(x: 0, y: 0), width: 10, height: 10, shape: .ellipse)
+    #expect(junctionEnd(dot, Point(x: 5, y: 0), arrow: false) == dot.position)
+    #expect(junctionEnd(dot, Point(x: 5, y: 0), arrow: true) == Point(x: 7, y: 0))
+    dot.angle = 135
+    let turned = junctionLabelPlacement(dot, directions: [])
+    #expect(turned.angle == -45 && turned.x < 0 && turned.anchor == "end")
+    dot.angle = 90
+    #expect(junctionLabelPlacement(dot, directions: []).anchor == "start")
+    dot.angle = nil; dot.labelAuto = true
+    // Jobbra és balra fut vonal, fent és lent nincs: a címke fölé kerül (a jobb és bal foglalt, a fent előbb jön a lentnél).
+    let auto = junctionLabelPlacement(dot, directions: [Point(x: 100, y: 0), Point(x: -100, y: 10)])
+    #expect(auto.angle == 0 && auto.x == 0 && auto.y < 0 && auto.anchor == "middle")
+    #expect(junctionLabelPlacement(dot, directions: [Point(x: -100, y: 0)]).anchor == "start")
+    let sheet = Worksheet(title: "Csomópont", nodes: [Idea(id: "a", text: "A", position: Point(x: -200, y: 0)),
+                                                      Idea(id: "b", text: "B", position: Point(x: 200, y: 0)), dot],
+                          edges: [Connection(id: "e", source: "a", target: ConnectionTarget(node: "j"), endArrow: false),
+                                  Connection(id: "f", source: "j", target: ConnectionTarget(node: "b"))])
+    try sheet.validate()
+    let svg = boardSVG(sheet)
+    // A vonal (path) a csomópont köre előtt áll a rajzban, és a középpontig (0 0) fut.
+    let line = try #require(svg.range(of: "<path")), circle = try #require(svg.range(of: "<circle"))
+    #expect(line.lowerBound < circle.lowerBound)
+    #expect(svg.contains("0.000 0.000\"") || svg.contains(" 0.000 0.000"))
+}
+
+@Test func wireLabelsWrapAndFlatModeCutsTheLine() throws {
+    var edge = Connection(id: "w", sourcePoint: Point(x: -150, y: 0), target: ConnectionTarget(point: Point(x: 150, y: 0)),
+                          label: "első sor\nmásodik sor")
+    func render() -> String { boardSVG(Worksheet(title: "Felirat", edges: [edge])) }
+    try Worksheet(title: "Felirat", edges: [edge]).validate()
+    // A `\n` sortörés: soronként egy tspan, középre igazítva, a vonal fölött.
+    #expect(render().components(separatedBy: "<tspan x=\"0\"").count == 3 && !render().contains("clip-path="))
+    // Hosszú felirat a vonal 90%-áig tördel.
+    edge.label = String(repeating: "szó ", count: 40)
+    #expect(render().components(separatedBy: "<tspan").count > 3)
+    // Vízszintes mód: nem forgatott, a vonal a felirat helyén kivágva; csak a `\n` tör.
+    edge.label = "egy\nkettő"
+    edge.labelFlat = true
+    edge = try JSONDecoder().decode(Connection.self, from: JSONEncoder().encode(edge))
+    #expect(edge.labelFlat == true)
+    let flat = render()
+    #expect(flat.contains("clip-path=") && flat.contains(#"<text class="wire-label" transform="translate(0.000 0.000)" dominant-baseline="central""#))
+    #expect(flat.components(separatedBy: "<tspan").count == 3)
+    // Más vezérlőkarakter és a túl hosszú felirat érvénytelen.
+    edge.label = "a\tb"
+    #expect(throws: RenderError.self) { try Worksheet(title: "Felirat", edges: [edge]).validate() }
+    edge.label = String(repeating: "x", count: Connection.labelLimit + 1)
+    #expect(throws: RenderError.self) { try Worksheet(title: "Felirat", edges: [edge]).validate() }
 }

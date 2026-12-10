@@ -65,7 +65,7 @@ struct McpServer: @unchecked Sendable {
         (`lines: 2`) leads a line around boxes that are in the way; a distributor (`lines: 3` or more) fans one line \
         out to several boxes, or collects several into one, which is tidier than many lines leaving one box. Create \
         them with `add_junctions` in edit_sheet (`on_line` splits an existing line; otherwise connect it with \
-        `add_links` in the same call), change label, `label_angle`, colour, size and position with `update`, and \
+        `add_links` in the same call), change label, `label_angle` / `label_auto`, colour, size (5, 10, 20) and position with `update`, and \
         remove one with `delete_boxes`. A junction left with fewer than two lines disappears by itself. Put the \
         arrowhead only on the lines that leave the junction towards the targets.
 
@@ -87,7 +87,7 @@ struct McpServer: @unchecked Sendable {
 
         Lines carry meaning, so use them consistently and say what a non-default line means when it is not obvious: \
         a plain arrow is a direct relation, step or hierarchy; `style: dashed` is an optional, planned, indirect or weak \
-        relation; `style: dotted` is a loose reference ("see also"); `style: thick` or `thickness: 2–3` marks the main \
+        relation; `style: dotted` is a loose reference ("see also"); `thickness: 2–3` marks the main \
         path or the strongest relation; `arrow: none` is an association without direction, `arrow: both` a mutual \
         relation; `animated: true` shows a live flow (data, money, movement) and should be rare. `line` only changes \
         the drawing (straight, curve, arc, zigzag, lightning, rope, wavy), not the meaning. Label a line when the relation \
@@ -109,7 +109,8 @@ struct McpServer: @unchecked Sendable {
         gray for background information; leave most boxes in the default colour. Shapes carry meaning too: rounded = \
         a concept, rectangle = a fact or data, diamond = a decision, ellipse = a start, end or actor, hexagon = a \
         process step, parallelogram = input / output, trapezoid = a manual step, capsule = a state or a tag, cutCorner = a \
-        document or card, chamfered = a technical part or module. Keep one visual language per sheet, group related boxes in a \
+        document or card, chamfered = a technical part or module, capsuleLeft / capsuleRight = a tab or the open start / end \
+        of a row, invertedTriangle / invertedTrapezoid = a funnel, filter or merge. Keep one visual language per sheet, group related boxes in a \
         container instead of colouring each one, and prefer several small sheets to one crowded sheet. After a larger \
         change look at the result with view_sheet and fix overlaps, cramped text and stray boxes.
 
@@ -209,9 +210,10 @@ struct McpServer: @unchecked Sendable {
     }
     nonisolated(unsafe) private static let lineProperties: [String: Any] = [
         "from": ["type": "string"], "to": ["type": "string"],
-        "label": ["type": "string", "description": "Short text on the line (max 100 characters; \"\" removes it)."],
+        "label": ["type": "string", "description": "Short plain text on the line (max 250 characters; \"\\n\" starts a new row; long text wraps automatically, except with label_position flat; \"\" removes it)."],
+        "label_position": ["type": "string", "enum": LineStyle.labelPositions, "description": "Where the label sits: above (default, above the line, along it), inline (inside the line along it, the line is cut around it), flat (horizontal in the middle of the line, the line is cut around it; only \"\\n\" breaks rows)."],
         "arrow": ["type": "string", "enum": LineStyle.arrows, "description": "Arrow heads (default end; none: association, both: mutual)."],
-        "style": ["type": "string", "enum": LineStyle.styles, "description": "plain: direct relation; dashed: optional, planned or weak; dotted: loose reference; thick: main path."],
+        "style": ["type": "string", "enum": LineStyle.styles, "description": "plain: direct relation; dashed: optional, planned or weak; dotted: loose reference. For the main path use thickness 2–3."],
         "thickness": ["type": "integer", "minimum": 1, "maximum": 3, "description": "1 thin (default), 2 medium, 3 heavy."],
         "line": ["type": "string", "enum": LineStyle.lines.map(\.name), "description": "How the line is drawn (default straight)."],
         "color": ["type": "string", "description": "A colour name or #rrggbb."],
@@ -359,8 +361,9 @@ struct McpServer: @unchecked Sendable {
                     "type": "object",
                     "properties": ([
                         "label": ["type": "string", "description": "Junctions only: the label beside the dot (\"\" removes it)."],
-                        "label_angle": ["type": "number", "description": "Junctions only: rotation of the label around the dot in degrees (0 = right, 90 = down, -90 = up)."],
-                        "size": ["type": "number", "description": "Junctions only: diameter of the dot, 4–128. A junction (type `junction` in read_sheet) accepts only label, label_angle, size, color, x, y."],
+                        "label_angle": ["type": "number", "description": "Junctions only: rotation of the label around the dot in degrees (0 = right, 90 = down, -90 = up); beyond ±90 the text is turned so it stays readable."],
+                        "label_auto": ["type": "boolean", "description": "Junctions only: true = automatic label place (horizontal, on the side of the dot with the fewest lines; label_angle is then ignored); false = back to label_angle."],
+                        "size": ["type": "number", "description": "Junctions only: diameter of the dot: 5, 10 or 20. A junction (type `junction` in read_sheet) accepts only label, label_angle, label_auto, size, color, x, y."],
                         "id": ["type": "string"], "text": ["type": "string", "description": "Markdown box text. On boxes marked `text_is: comment` by read_sheet (files, previews) it is the plain comment under the box: max 2 lines, 200 characters, no formatting."], "name": ["type": "string", "description": "Small caption above the box (\"\" removes it)."],
                         "comment": ["type": "string", "description": "Plain boxes only: a plain comment under the box (max 2 lines, 200 characters, no formatting; \"\" removes it)."],
                         "instance_of": ["type": "string", "description": "Id of another plain box on the sheet: this existing box becomes an instance of it. It keeps its id, place, container, lines, comment and tags, and takes the other box's text, name, size and look. Find repeated boxes with read_sheet {duplicates: true}."],
@@ -377,9 +380,10 @@ struct McpServer: @unchecked Sendable {
                                     "x": ["type": "number", "description": "Centre of the dot (same coordinates as box x / y in read_sheet detail). Omit x and y to put it halfway between the boxes it connects; give them to steer a line around something."], "y": ["type": "number"],
                                     "on_line": ["type": "string", "description": "Id of an existing line to split with this junction: the line's first half then ends in the junction (keeps its label, no arrowhead), a new second half runs on to the old target. No `add_links` needed for that line."],
                                     "label": ["type": "string", "description": "One line of text beside the dot (max 120 characters)."],
-                                    "label_angle": ["type": "number", "description": "Rotation of the label around the dot in degrees, clockwise; 0 = to the right of the dot, 90 = downwards, -90 = upwards."],
+                                    "label_angle": ["type": "number", "description": "Rotation of the label around the dot in degrees, clockwise; 0 = to the right of the dot, 90 = downwards, -90 = upwards; beyond ±90 the text is turned so it stays readable."],
+                                    "label_auto": ["type": "boolean", "description": "true: the label is placed automatically, horizontally, on the side of the dot with the fewest lines (label_angle is ignored)."],
                                     "color": ["type": "string", "description": "Colour of the dot (name or #rrggbb); usually the colour of its lines."],
-                                    "size": ["type": "number", "description": "Diameter of the dot, 4–128 (default 12)."]
+                                    "size": ["type": "number", "description": "Diameter of the dot: 5, 10 or 20 (default 5)."]
                                   ] as [String: Any], "required": ["id"]] as [String: Any]] as [String: Any],
                 "add_links": ["type": "array", "description": "New lines between boxes (or junctions) already on the sheet, or junctions of `add_junctions` in this call. A line that ends in a junction gets no arrowhead unless `arrow` says so.",
                               "items": ["type": "object", "properties": lineProperties, "required": ["from", "to"]] as [String: Any]] as [String: Any],

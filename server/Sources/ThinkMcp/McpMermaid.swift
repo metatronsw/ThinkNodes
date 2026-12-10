@@ -321,7 +321,7 @@ enum Mermaid {
                 var item: [String: Any] = ["from": line.from, "to": line.to]
                 if let label = line.label, !label.isEmpty { item["label"] = String(label.replacingOccurrences(of: "\n", with: " ").prefix(200)) }
                 if line.dashed { item["dashed"] = true }
-                if line.thick { item["style"] = "thick" }
+                if line.thick { item["thickness"] = 3 }
                 if line.arrow != "end" { item["arrow"] = line.arrow }
                 return item
             }

@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-10 este – Vonalfelirat több sorban és vízszintesen; „Vastag” vonalstílus megszűnt; csomópontméretek; új dobozformák; egyforma szövegmargó
+
+- **Vonalfelirat:** több soros és tördelhető, sima szöveg, mindig középre igazítva. A vonal fölött a sor legfeljebb a vonal 90%-a, a vonalban 80%-a; új mód: **vízszintesen a vonal közepén** (a vonal a felirat körül megszakad, a felirat nem követi a vonal irányát, csak a Shift+Enter tör sort). Szerkesztéskor a Shift+Enter új sort kezd. Hossza legfeljebb 300 karakter.
+- **Vonal:** a „Vastag” megjelenés és animációja megszűnt; a meglévő vastag vonal eggyel nagyobb méretű sima vonal lesz. A nyíl nélküli vonalvég kerek; a szár a nyílhegy alá fut (nincs rés köztük). A hullámos és a zigzag vonal első és utolsó 10%-a egyenes, így a nyíl a vonal irányába mutat.
+- **Csomópont:** méret három gombbal (5, 10, 20; alap 5), az egyedi átmérő mező megszűnt. A vonalak rés nélkül futnak a közepébe, a nyílhegy 2 egységgel a kör előtt áll meg. A címke ±90° fölött megfordul; új kapcsoló: automatikus címkehely (vízszintesen, a legkevesebb vonalat tartalmazó oldalon). A csomópont és a címkéje minden vonal és doboz fölött van (Safariban is), távoli nézetben könnyebben megfogható.
+- **Dobozformák:** új formák: balra és jobbra félkapszula, fordított trapéz, fordított háromszög; új sorrend a formaválasztóban. A levágott sarok kisebb, és függőleges nyújtásnál nem nő. A formaválasztó ikonjai nem olvadnak össze.
+- **Szövegmargó:** lekerekített és téglalap dobozon a szöveg margója minden oldalon egyforma, a mérettől független: 10 egység, középre igazított szövegnél 12 (kísérleti).
+- **Üzenetsáv:** középen, a gombsor fölött, nem takarja a gombsort; a kapcsolat megszakadása is csak itt jelenik meg (a jobb alsó külön jelzés megszűnt).
+- **AI (MCP):** a vonal `label`-je több soros lehet (`\n`), új `label_position` (`above`, `inline`, `flat`); a `style: thick` helyett `thickness`; csomópont `size` csak 5, 10 vagy 20, új `label_auto`; az új formák elérhetők.
+
 ## 2026-12-10 éjfél után – Zárolás a konténer tartalmára; lap exportja csak a használt fájlokkal; AI (MCP): pontosabb ellenőrzés, figyelmeztetések
 
 - **Zárolás („Tartalom rögzítése”):** csak konténerre tehető, és a tartalmát rögzíti mindenkinek, az AI-nak is: a benne lévő doboz nem mozgatható, nem méretezhető, nem vehető ki, nem törölhető, és új doboz sem tehető bele. A szerkesztő próbálkozáskor üzenetet ír ki, az AI hibaüzenetet kap. A doboz szövege és megjelenése, valamint maga a konténer szerkeszthető marad.

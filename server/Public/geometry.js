@@ -1,16 +1,21 @@
+// A sorrend a formaválasztóé (négyesével egy sor): szögletesek, kerekek, ferde oldalúak, sokszögek.
 export const shapes = {
   rounded: "Lekerekített",
-  rectangle: "Téglalap",
-  ellipse: "Ellipszis",
-  diamond: "Rombusz",
-  triangle: "Háromszög",
-  pentagon: "Ötszög",
-  hexagon: "Hatszög",
-  parallelogram: "Paralelogramma",
   chamfered: "Letört sarkú",
   cutCorner: "Levágott sarkú",
-  trapezoid: "Trapéz",
+  rectangle: "Téglalap",
   capsule: "Kapszula",
+  capsuleLeft: "Csak bal oldalt kerek",
+  capsuleRight: "Csak jobb oldalt kerek",
+  ellipse: "Ellipszis",
+  trapezoid: "Trapéz",
+  invertedTrapezoid: "Fordított trapéz",
+  parallelogram: "Paralelogramma",
+  diamond: "Rombusz",
+  triangle: "Háromszög",
+  invertedTriangle: "Fordított háromszög",
+  pentagon: "Ötszög",
+  hexagon: "Hatszög",
 };
 
 // Clockwise vertices in a box with half-width and half-height of one.
@@ -21,11 +26,28 @@ const polygons = {
   hexagon: [[-.5,-1], [.5,-1], [1,0], [.5,1], [-.5,1], [-1,0]],
   parallelogram: [[-.55,-1], [1,-1], [.55,1], [-1,1]],
   trapezoid: [[-.62,-1], [.62,-1], [1,1], [-1,1]],
+  invertedTrapezoid: [[-1,-1], [1,-1], [.62,1], [-.62,1]],
+  invertedTriangle: [[-1,-1], [1,-1], [0,1]],
 };
 // A letört sarkú formák sarka mindig 45°-os, ezért a csúcsok a doboz méretétől függenek (Rendering.swift cornerCut):
 // `chamfered`: mind a négy sarok, kis letöréssel; `cutCorner`: csak a jobb alsó, jelentősen.
+// A `cutCorner` letörése a szélességből jön (a magasság csak felső korlát): függőleges nyújtáskor nem nő.
 export function cornerCut(shape, x, y) {
-  return shape === "chamfered" ? Math.min(20, .35 * Math.min(x, y)) : Math.min(y, .8 * x);
+  return shape === "chamfered" ? Math.min(20, .35 * Math.min(x, y)) : Math.min(y, .15 * x);
+}
+// Félkapszula (`capsuleLeft` / `capsuleRight`): az egyik oldala félkör (sugara a magasság fele; keskeny dobozon fél
+// ellipszis, legfeljebb a teljes szélességig), a másik egyenes. Sokszögként, a görbület méretéhez igazított lépésekkel
+// (Rendering.swift halfCapsuleVertices párja).
+export function halfCapsuleVertices(x, y, left) {
+  const rx = Math.min(y, 2 * x), steps = Math.max(12, Math.min(48, Math.ceil(rx / 3))), points = [];
+  const cx = left ? -x + rx : x - rx;
+  if (left) points.push([x, -y], [x, y]); else points.push([-x, -y]);
+  for (let i = 0; i <= steps; i++) {
+    const angle = (left ? Math.PI / 2 : -Math.PI / 2) + i * Math.PI / steps;
+    points.push([cx + rx * Math.cos(angle), y * Math.sin(angle)]);
+  }
+  if (!left) points.push([-x, y]);
+  return points.filter(([px, py], i) => { const [qx, qy] = points[(i + 1) % points.length]; return Math.hypot(px - qx, py - qy) > 1e-6; });
 }
 // A kapszula félköreinek sugara (a rövidebb oldal fele).
 export const capsuleRadius = (x, y) => Math.min(x, y);
@@ -71,6 +93,7 @@ export function polygonVertices(shape, halfWidth, halfHeight) {
     const x = halfWidth, y = halfHeight, cut = cornerCut(shape, x, y);
     return [[-x,-y], [x,-y], [x,y-cut], [x-cut,y], [-x,y]];
   }
+  if (shape === "capsuleLeft" || shape === "capsuleRight") return halfCapsuleVertices(halfWidth, halfHeight, shape === "capsuleLeft");
   if (Object.hasOwn(polygons, shape)) return verticesFor(shape).map(([x, y]) => [x * halfWidth, y * halfHeight]);
 }
 
@@ -84,15 +107,27 @@ const labelRatios = {
   chamfered: [.90, .90, .90],
   cutCorner: [.80, .86, .80],
   trapezoid: [.62, .80, .60],
+  invertedTrapezoid: [.62, .80, .60],
+  invertedTriangle: [.42, .42, .38],
   capsule: [.80, .88, .80],
+  capsuleLeft: [.86, .90, .86],
+  capsuleRight: [.86, .90, .86],
 };
 export const shapeLabelRatios = shape => labelRatios[displayShape(shape)] ?? [.94, .94, .94];
-// A doboz szövegének területe (címketerület): a forma aránya, oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
+// Téglalap alakú dobozon (lekerekített, téglalap) a szöveg margója minden oldalon ugyanannyi, a doboz méretétől
+// függetlenül: 10, középre igazított szövegnél 12 (kísérleti, 2026-12-10; Rendering.swift boxLabelMargin).
+export const boxLabelMargin = node => (node.alignment ?? "center") === "center" ? 12 : 10;
+// A doboz szövegének területe (címketerület): téglalapon oldalanként `boxLabelMargin`, más formán a forma aránya,
+// oldalanként 8 / 6 egység margóval. Keret nélküli dobozon
 // (`backgroundMode: "free"`: se keret, se háttér) a forma nem számít, a szöveg a dobozt oldalanként 1 egységnyi
 // margóval tölti ki (Rendering.swift labelArea párja).
 export const freeLabelPadding = 1;
 export function labelArea(node) {
   if (node.backgroundMode === "free") return {width: Math.max(12, node.width - 2 * freeLabelPadding), height: node.height - 2 * freeLabelPadding};
+  if (!labelRatios[displayShape(node.shape)]) {
+    const margin = boxLabelMargin(node);
+    return {width: Math.max(12, node.width - 2 * margin), height: node.height - 2 * margin};
+  }
   const [widthRatio, heightRatio] = shapeLabelRatios(node.shape);
   return {width: Math.max(12, node.width * widthRatio - 16), height: node.height * heightRatio - 12};
 }
@@ -220,7 +255,7 @@ export function borderPoint(node, toward) {
 }
 
 export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", zigzag: "Villám", lightning: "Zigzag", arc: "Íves", rope: "Kötél", wavy: "Hullámos"};
-export const lineAppearances = {plain: "Sima", thick: "Vastag", dashed: "Szaggatott", dotted: "Pontozott"};
+export const lineAppearances = {plain: "Sima", dashed: "Szaggatott", dotted: "Pontozott"};
 export const maximumLineWidth = 32;
 
 // Vonalméret: minden vonalnak három mérete van (1 vékony – alapértelmezett, 2 közepes, 3 vastag). A vastagság a méret
@@ -233,20 +268,22 @@ export function lineSize(edge) {
   return Math.min(3, Math.max(1, Math.round(size) || 1));
 }
 export function edgePaint(edge) {
-  const appearance = edge.appearance ?? "plain";
+  // A „vastag” megjelenés megszűnt (2026-12-10): a régi érték sima vonalként rajzolódik (a szerver beolvasáskor átírja).
+  const appearance = edge.appearance === "thick" ? "plain" : edge.appearance ?? "plain";
   const color = edge.color ?? cableColor;
   // A téma szorzója vonaltípusonként egy szám, vagy megjelenésenként külön szám (Theme.swift LineScale).
   const scale = currentGraphics().lineScale?.[edge.type ?? "straight"] ?? 1;
   const width = Math.min(maximumLineWidth, lineBaseWidths[lineSize(edge) - 1]
-    * (appearance === "thick" ? 2 : 1) * (typeof scale === "number" ? scale : scale[appearance] ?? 1));
+    * (typeof scale === "number" ? scale : scale[appearance] ?? 1));
   const lineWidth = Math.min(maximumLineWidth, width * (appearance === "dotted" ? 2 : 1));
   const dash = appearance === "dashed" ? `${width * 3.5} ${width * 2.5}`
     : appearance === "dotted" ? `0 ${width * 8}` : undefined;
   return {color, width, lineWidth, dash,
     // A felirat a vonal saját vastagságával nő (a pontozott kétszerese nélkül), korláttal (Rendering.swift; egyezniük kell).
-    labelSize: appearance === "thick" ? Math.min(40, 18 + 2 * width) : Math.min(22, 12 + width),
-    labelWeight: appearance === "thick" ? 700 : 400,
-    linecap: appearance === "dotted" || appearance === "thick" ? "round" : "butt",
+    labelSize: Math.min(22, 12 + width),
+    labelWeight: 400,
+    // Lekerekített vég (a nyílhegy alatti vég nem látszik); a szaggatott mintája szögletes marad.
+    linecap: appearance === "dashed" ? "butt" : "round",
     startArrow: edge.startArrow ?? false, endArrow: edge.endArrow ?? true};
 }
 
@@ -297,13 +334,15 @@ function route(type, source, target) {
         ? [{x, y: source.y}, {x, y: target.y}]
         : [{x: source.x, y}, {x: target.x, y}]};
       break;
+    // A zigzag és a hullámvonal mindkét végén a vonal 10%-a egyenes (a nyílhegy a vonal irányába mutat): a törések a
+    // középső 80%-on vannak, előttük és utánuk egy-egy pont a vonalon (Rendering.swift edgeRoute párja).
     case "lightning":
       if (length) {
-        const offset = Math.min(.08, 24 / length);
-        return {command: "L", points: Array.from({length: 6}, (_, i) => {
-          const along = (i + 1) / 7, across = i % 2 ? -offset : offset;
+        const offset = Math.min(.08, 24 / length), on = along => ({x: source.x + dx * along, y: source.y + dy * along});
+        return {command: "L", points: [on(.1), ...Array.from({length: 6}, (_, i) => {
+          const along = .1 + .8 * (i + 1) / 7, across = i % 2 ? -offset : offset;
           return {x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across};
-        })};
+        }), on(.9)]};
       }
       break;
     case "wavy":
@@ -311,12 +350,12 @@ function route(type, source, target) {
       // hullám). A pontok a hullámhegyek és -völgyek; a rajz a sarkokat mindig lekerekíti (edgeGeometry), ettől lesz
       // hullám a tört vonalból. Rendering.swift edgeRoute a párja (egyezniük kell).
       if (length) {
-        const count = Math.max(2, Math.min(80, Math.round(length / 22))), step = length / (count + 1);
-        const offset = Math.min(7, step * .34) / length;
-        return {command: "L", points: Array.from({length: count}, (_, i) => {
-          const along = (i + 1) / (count + 1), across = i % 2 ? -offset : offset;
+        const inner = length * .8, count = Math.max(2, Math.min(80, Math.round(inner / 22))), step = inner / (count + 1);
+        const offset = Math.min(7, step * .34) / length, on = along => ({x: source.x + dx * along, y: source.y + dy * along});
+        return {command: "L", points: [on(.1), ...Array.from({length: count}, (_, i) => {
+          const along = .1 + .8 * (i + 1) / (count + 1), across = i % 2 ? -offset : offset;
           return {x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across};
-        })};
+        }), on(.9)]};
       }
       break;
     case "zigzag":
@@ -431,6 +470,31 @@ export function clearOfText(point, toward, boxes, centre) {
 
 // `texts`: a két vég dobozon kívüli szövege ({source, target}: outsideTextBoxes és a doboz közepe); csak mindkét végén
 // bekötött vonalnál adja a hívó.
+// A csomóponthoz kötött vonalvég: nyíl nélkül a középpont, nyíllal a kör szélén túl 2 egységgel, a `border` irányában.
+export function junctionEnd(node, border, arrow) {
+  if (!arrow) return node.position;
+  const dx = border.x - node.position.x, dy = border.y - node.position.y, length = Math.hypot(dx, dy);
+  if (!length) return node.position;
+  const reach = node.width / 2 + 2;
+  return {x: node.position.x + dx / length * reach, y: node.position.y + dy / length * reach};
+}
+// A csomópont címkéjének helye a középponthoz mérve (Rendering.swift junctionLabelPlacement): kézi szögnél ±90°-on túl a
+// szöveg megfordul (a túloldalon, jobbra zárva olvasható); automatikus módban (`labelAuto`) vízszintes, azon az oldalon
+// (jobb, bal, fent, lent), amerre a legkevesebb vonal indul (`directions`: a vonalak iránya a középpontból).
+export function junctionLabelPlacement(node, directions = []) {
+  const r = node.width / 2 + 4;
+  if (node.labelAuto) {
+    const count = [0, 0, 0, 0]; // jobb, lent, bal, fent
+    for (const {x, y} of directions) if (x || y) count[((Math.round(Math.atan2(y, x) / (Math.PI / 2)) % 4) + 4) % 4]++;
+    const side = [0, 2, 3, 1].reduce((best, i) => count[i] < count[best] ? i : best, 0);
+    return [{angle: 0, x: r, y: 4, anchor: "start"}, {angle: 0, x: 0, y: r + 11, anchor: "middle"},
+      {angle: 0, x: -r, y: 4, anchor: "end"}, {angle: 0, x: 0, y: -r, anchor: "middle"}][side];
+  }
+  let angle = (node.angle ?? 0) % 360;
+  if (angle > 180) angle -= 360; else if (angle <= -180) angle += 360;
+  if (angle > 90 || angle < -90) return {angle: angle > 0 ? angle - 180 : angle + 180, x: -r, y: 4, anchor: "end"};
+  return {angle, x: r, y: 4, anchor: "start"};
+}
 export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null) {
   let sourceNode = findNode(edge.source);
   let targetNode = findNode(edge.target.node);
@@ -477,6 +541,10 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     if (texts.source) from = clearOfText(from, multiBend ? to : routed[0] ?? to, texts.source.boxes, texts.source.centre);
     if (texts.target) to = clearOfText(to, multiBend ? from : routed.at(-1) ?? from, texts.target.boxes, texts.target.centre);
   }
+  // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől 2
+  // egységre áll (Rendering.swift junctionEnd).
+  if (sourceNode?.type === "junction") from = junctionEnd(sourceNode, from, edge.startArrow ?? false);
+  if (targetNode?.type === "junction") to = junctionEnd(targetNode, to, edge.endArrow ?? true);
   const points = multiBend ? route(type, from, to).points : routed;
   if (command === "Q" && rise) points[0] = arcControl(from, to, rise);
   const sourceToward = points[0] ?? to;
@@ -588,13 +656,50 @@ export function edgeInRectangle({boundsPoints, command, corners}, box, touching)
   return visit(boundsPoints, 0);
 }
 
-export function wireLabelLayout(geometry, label, paint, inline) {
+// A vonal feliratának sortávolsága (a betűméret szorzója) és tördelése: a `\n` mindig sortörés, `maxWidth` mellett a
+// szavak a sor szélességéig férnek (egy túl hosszú szó a saját sorában marad). Rendering.swift wrapWireLabel párja.
+export const wireLabelLineHeight = 1.25;
+export function wrapWireLabel(text, fontSize, maxWidth) {
+  const rows = [];
+  for (const paragraph of String(text).replace(/\r/g, "").split("\n")) {
+    const words = paragraph.split(" ").filter(Boolean);
+    if (!maxWidth || words.length < 2) { rows.push(words.join(" ")); continue; }
+    let row = "";
+    for (const word of words) {
+      const next = row ? row + " " + word : word;
+      if (row && textWidth(next, fontSize) > maxWidth) { rows.push(row); row = word; } else row = next;
+    }
+    rows.push(row);
+  }
+  while (rows.length > 1 && !rows.at(-1)) rows.pop();
+  return rows;
+}
+// A vonal feliratának elrendezése (Rendering.swift párja; egyezniük kell). Sima szöveg, mindig középre igazítva, három mód:
+// - a vonal fölött (alap): a vonal irányába forgatva, a sor legfeljebb a vonal hosszának 90%-a, a sorok fölfelé épülnek;
+// - a vonalban (`inline`): a vonal irányába forgatva, a vonal a felirat helyén ki van vágva, a sor legfeljebb a vonal 80%-a;
+//   ha egy szó sem fér el a vonalban, a felirat a vonal fölé kerül;
+// - vízszintesen (`flat`): a vonal közepén, nem forgatva, a vonal a felirat téglalapjában ki van vágva; csak a `\n` tör.
+// `rows`: a sorok szövege és alapvonala (a `central` jelzésnél a sor közepe) a transzformált rendszerben.
+export function wireLabelLayout(geometry, label, paint, inline, flat = false) {
   const {labelPosition: center, angle, from, to, boundsPoints} = geometry;
   const {labelSize: fontSize, labelWeight: fontWeight, lineWidth} = paint;
-  const naturalWidth = textWidth(label, fontSize) * (fontWeight === 700 ? 1.08 : 1);
+  const lineHeight = fontSize * wireLabelLineHeight, length = geometry.length;
+  const widest = rows => Math.max(0, ...rows.map(row => textWidth(row, fontSize)));
+  const centred = rows => rows.map((text, i) => ({text, y: (i - (rows.length - 1) / 2) * lineHeight}));
+  const reach = () => Math.max(...boundsPoints.map(point => Math.hypot(point.x - center.x, point.y - center.y))) + 40 + 2 * lineWidth;
+  if (flat) {
+    const rows = wrapWireLabel(label, fontSize, 0), width = widest(rows), height = rows.length * lineHeight;
+    const hx = width / 2 + 6, hy = height / 2 + 3, extent = reach() + hx + hy;
+    const clip = `M ${-extent} ${-extent} H ${extent} V ${extent} H ${-extent} Z M ${-hx} ${-hy} H ${hx} V ${hy} H ${-hx} Z`;
+    return {transform: `translate(${center.x} ${center.y})`, rows: centred(rows), fontSize, fontWeight, width, height, central: true, clip};
+  }
   const transform = `translate(${center.x} ${center.y}) rotate(${angle})`;
-  const above = () => ({transform, fontSize, fontWeight, width: naturalWidth,
-    y: geometry.labelClearance(naturalWidth / 2) - lineWidth / 2 - 10 - (fontSize - 14) / 4});
+  const above = () => {
+    const rows = wrapWireLabel(label, fontSize, .9 * length), width = widest(rows);
+    const base = geometry.labelClearance(width / 2) - lineWidth / 2 - 10 - (fontSize - 14) / 4;
+    return {transform, rows: rows.map((text, i) => ({text, y: base - (rows.length - 1 - i) * lineHeight})), fontSize, fontWeight,
+      width, height: rows.length * lineHeight};
+  };
   if (!inline) return above();
   const radians = angle * Math.PI / 180;
   const cosine = Math.cos(radians), sine = Math.sin(radians);
@@ -602,12 +707,12 @@ export function wireLabelLayout(geometry, label, paint, inline) {
   const room = Math.min(distanceAlongLabel(from), distanceAlongLabel(to));
   if (room < 2) return above();
   const padding = Math.min(8, room / 5);
+  const rows = wrapWireLabel(label, fontSize, .8 * length), width = widest(rows);
   // Az eredeti betűarányokat nem nyomjuk össze: ha a vonalba nem fér el, a felirat a vonal fölé kerül.
-  if (naturalWidth > 2 * (room - padding - Math.min(20, room / 3))) return above();
-  const gap = naturalWidth / 2 + padding;
-  const extent = Math.max(...boundsPoints.map(point => Math.hypot(point.x - center.x, point.y - center.y))) + 40 + 2 * paint.lineWidth;
+  if (width > 2 * (room - padding)) return above();
+  const gap = width / 2 + padding, extent = reach();
   const clip = `M ${-extent} ${-extent} H ${-gap} V ${extent} H ${-extent} Z M ${gap} ${-extent} H ${extent} V ${extent} H ${gap} Z`;
-  return {transform, y: 0, fontSize, fontWeight, width: naturalWidth, clip};
+  return {transform, rows: centred(rows), fontSize, fontWeight, width, height: rows.length * lineHeight, central: true, clip};
 }
 
 export function arrowLength(width) {
@@ -652,7 +757,8 @@ export function wireArrow(tip, toward, width, visible, limit = Infinity) {
   const dx = toward.x - tip.x, dy = toward.y - tip.y;
   const distance = Math.hypot(dx, dy);
   const length = Math.min(arrowLength(width), distance, limit);
-  const ratio = visible && distance ? length / distance : 0;
+  // A vonal 1 egységgel a nyílhegy alá lóg (különben a talpánál fél-egy képpontos rés látszik); a nyílhegy helye nem változik.
+  const ratio = visible && distance ? Math.max(0, length - 1) / distance : 0;
   return {visible, transform: arrowTransform(tip, toward, length),
     base: {x: tip.x + dx * ratio, y: tip.y + dy * ratio}};
 }

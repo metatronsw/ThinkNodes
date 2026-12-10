@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=51";
+import {displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=53";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=25";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -523,6 +523,14 @@ function nodeClasses(node, hasChildren = false) {
   return classes;
 }
 const isJunction = node => node?.type === "junction";
+// A vonal feliratának hossza (Model.swift Connection; többsoros, a `\n` sortörés).
+const wireLabelLimit = 300;
+// A csomópont választható átmérői (helyi menü) és az új csomópont mérete (a téma `junctionSize`-a nem számít, 2026-12-10).
+const junctionSizes = {5: "Kicsi", 10: "Közepes", 20: "Nagy"};
+const junctionSize = 5;
+function junctionSizeSymbol(size) {
+  return optionSymbol("circle", {cx: 12, cy: 12, r: {5: 2.5, 10: 5, 20: 9}[size], fill: "currentColor", stroke: "none"});
+}
 // Doboz: a sima doboz és az előnézetes link-doboz (`preview`, Model.swift normalizePreview).
 const isBox = node => node?.type === "box" || node?.type === "preview";
 // Linkes doboz mindig `preview` (téglalap, 5 px lekerekítés, animáció nélkül); link nélkül sima `box`.
@@ -1049,19 +1057,13 @@ function wireDrawing(edge, geometry, plug = false) {
   return {ends, stroke, paint};
 }
 
-// A vonal animációja: vastag vonal lüktet, szaggatott / pontozott vonal mintája halad, sima vonalon egy kis pötty fut
+// A vonal animációja: szaggatott / pontozott vonal mintája halad, sima vonalon egy kis pötty fut
 // végig örök ismétléssel, a nyíl irányában (csak kezdőnyílnál visszafelé, két nyílnál oda-vissza). `route`: a vonal
 // teljes útja (Rendering.swift wireAnimation párja).
 function animatedWire(edge, paint, from, to, taper, shaftPath, route) {
   if (!edge.animated) return {};
   // CSS-animáció (app.css „Tartalom-animációk”); a letölthető SVG ugyanezt SMIL-lel rajzolja (Rendering.swift wireAnimation).
   queueMotionAlign();
-  if (edge.appearance === "thick") {
-    const pulse = Math.min(maximumLineWidth, paint.lineWidth * 1.45);
-    // Kúpos vastag vonal (kitöltött körvonal): a kitöltés köré rajzolt, azonos színű körvonal vastagodik.
-    return {shaft: taper ? {class: "wire-motion-taper", stroke: paint.color, style: {"--tn-pulse": pulse - paint.lineWidth + "px"}}
-      : {class: "wire-motion-thick", style: {"--tn-pulse": pulse + "px"}}};
-  }
   const reverse = paint.startArrow && !paint.endArrow;
   const roundTrip = paint.startArrow && paint.endArrow;
   if (paint.dash) {
@@ -1511,7 +1513,7 @@ createApp({
           const original = edgeMap.value.get(wire.splitID);
           if (!original) continue;
           const joint = reactive({...makeNode(wire.shownTo.point, "junction"), shape: "ellipse",
-            width: graphics.value.junctionSize ?? 12, height: graphics.value.junctionSize ?? 12, fill: original.color ?? 3});
+            width: junctionSize, height: junctionSize, fill: original.color ?? 3});
           draft = {original: original.id, joint, head: {...copy(original), target: {node: joint.id}, endArrow: false},
             tail: {...copy(original), id: "peer-split-" + joint.id, source: joint.id, sourcePoint: undefined, sourceAnchor: undefined, sourceAt: undefined, startArrow: false, label: ""}};
           (next ??= new Map(current)).set(id, draft);
@@ -2509,6 +2511,9 @@ createApp({
       const group = canvas.value?.querySelector('[data-node="' + CSS.escape(target.node) + '"]');
       return (group?.querySelector(".node-surface, .junction-surface, .node-file, :scope > [data-editor-only]:not(.node-pins)") || group)?.getBoundingClientRect() ?? null;
     }
+    // A kapcsolat megszakadásának egyetlen szövege (az üzenetsáv piros szintje is ebből ismeri fel).
+    const connectionLost = "A kapcsolat megszakadt, újrakapcsolódás…";
+    const networkFailure = /Failed to fetch|Load failed|NetworkError|network connection was lost|kapcsolat megszakadt/i;
     const live = liveConnection(path, csrf, async state => {
       if (!online.value) {
         problem.value = "";
@@ -2558,7 +2563,8 @@ createApp({
       held.value = null;
       if (gesture.value) finishPointer({pointerId: gesture.value.pointer}, true);
       if (inspector.value?.kind === "node") inspectNothing();
-      problem.value = error.message;
+      // A hálózati hiba (böngészőnként más nyers szöveg) egy közös üzenet; az ismétlődő újrapróbálás ugyanazt írja.
+      problem.value = networkFailure.test(error.message ?? "") ? connectionLost : error.message;
     }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // Az éppen húzott vonal a többieknek (új vonal, vonalvég áthelyezése; bármely dobozok között): a két vég – doboz, a
@@ -3297,7 +3303,7 @@ createApp({
       // lépése a látható lapot újrafestette – Safariban p1000 teljes nézetében 38 pötty miatt üresjáratban is ~67 ms-os
       // képkockák (15 fps; döntés: 2026-12-08, PERF.md „Safari: a doboz elengedése”).
       for (const element of root.querySelectorAll("svg.wire-layer:not(.moving) g.wire")) {
-        if (!element.querySelector(".wire-dot, [class*='wire-motion'], .wire-arrow-pulse")) {
+        if (!element.querySelector(".wire-dot, [class*='wire-motion']")) {
           if (element.hasAttribute("data-offscreen")) element.removeAttribute("data-offscreen");
           continue;
         }
@@ -3787,7 +3793,7 @@ createApp({
           // A .csv önálló szöveges dokumentum: táblázat csak kifejezett kérésre készül belőle (docs/EXCEL.md 7. fejezet).
           const properties = await importFile(blob, path, csrf, {source: ownSource});
           if (!properties) continue;
-          if (!online.value) throw Error("A kapcsolat megszakadt.");
+          if (!online.value) throw Error(connectionLost);
           const y = bottom + (belowButton || bottom !== position.y ? properties.height / 2 : 0);
           addNode({x: position.x, y}, properties);
           bottom = y + properties.height / 2 + 46;
@@ -3814,7 +3820,7 @@ createApp({
               progress: (done, total, name) => { notice.value = "Feltöltés: " + folderData.name + " – " + done + " / " + total + (name ? " – " + name : ""); }});
             if (!result) continue;
             if (result.mode === "web") {
-              if (!online.value) throw Error("A kapcsolat megszakadt.");
+              if (!online.value) throw Error(connectionLost);
               addNode(next, {text: result.web.title, link: {kind: "web", target: result.web.reference}, webView: "live", width: 320, height: 200});
               next = {x: next.x, y: next.y + 246};
             } else {
@@ -4701,7 +4707,7 @@ createApp({
       const edge = edgeMap.value.get(edgeID), index = board.value.edges.findIndex(candidate => candidate.id === edgeID);
       if (!edge || index < 0) return null;
       const joint = {...makeNode(clampPoint(point), "junction"), shape: "ellipse",
-        width: graphics.value.junctionSize ?? 12, height: graphics.value.junctionSize ?? 12, fill: edge.color ?? 3};
+        width: junctionSize, height: junctionSize, fill: edge.color ?? 3};
       const head = {...copy(edge), target: {node: joint.id}, endArrow: false};
       const tail = {...copy(edge), id: id(), source: joint.id, startArrow: false, label: ""};
       delete tail.sourcePoint; delete tail.sourceAnchor; delete tail.sourceAt;
@@ -4721,7 +4727,7 @@ createApp({
         }
         if (!commit) return {point: free.point, junction: free.point};
         const node = {...makeNode(free.point, "junction"),
-          shape: "ellipse", fill: free.edge.color ?? 3, width: graphics.value.junctionSize ?? 12, height: graphics.value.junctionSize ?? 12};
+          shape: "ellipse", fill: free.edge.color ?? 3, width: junctionSize, height: junctionSize};
         board.value.nodes.push(node);
         dropParent(node);
         setEndpoint(free.edge, free.end, {node: node.id});
@@ -5045,7 +5051,7 @@ createApp({
           const branch = operation.branch && edgeMap.value.get(operation.branch.edgeID);
           if (branch && !edgeEndpoint(branch, operation.branch.end).node) {
             const junction = {...makeNode(operation.branch.point, "junction"),
-              shape: "ellipse", fill: branch.color ?? 3, width: graphics.value.junctionSize ?? 12, height: graphics.value.junctionSize ?? 12};
+              shape: "ellipse", fill: branch.color ?? 3, width: junctionSize, height: junctionSize};
             board.value.nodes.push(junction);
             dropParent(junction);
             setEndpoint(branch, operation.branch.end, {node: junction.id});
@@ -6231,6 +6237,21 @@ createApp({
           // a névsor változásakor újramérve (eseményre, időzítő nélkül).
           const peopleBar = mount.querySelector(".canvas-people");
           if (peopleBar && window.ResizeObserver) new ResizeObserver(fitPeople).observe(peopleBar);
+          // Az üzenetsáv alja a gombsorok fölött annyival, amennyire a gombok a vászon aljától vannak (mérve: a téma, a
+          // gombméret és a sorok száma is számít). Csak a gombsorok méretváltozásakor fut, a mozdulatokat nem érinti.
+          if (window.ResizeObserver) {
+            const workspace = mount.querySelector(".editor-workspace");
+            const placeStatus = () => {
+              const buttons = [...mount.querySelectorAll(".canvas-controls .button, .canvas-people .button")].map(button => button.getBoundingClientRect()).filter(rect => rect.height > 0);
+              if (!workspace || !buttons.length) return;
+              const bottom = workspace.getBoundingClientRect().bottom;
+              const gap = Math.max(0, Math.min(...buttons.map(rect => bottom - rect.bottom)));
+              const top = Math.max(...buttons.map(rect => bottom - rect.top));
+              workspace.style.setProperty("--status-bottom", Math.round(top + gap) + "px");
+            };
+            const bars = new ResizeObserver(placeStatus);
+            for (const bar of mount.querySelectorAll(".canvas-controls, .canvas-people")) bars.observe(bar);
+          }
           watch([peers, elsewherePeople, online], () => nextTick(fitPeople));
           // `?chat`: nyitott csevegővel (a Fiókom oldal említéseiből).
           if (new URLSearchParams(location.search).get("tab") === "chat") chat?.open();
@@ -7493,7 +7514,8 @@ createApp({
       const key = editKey.value, inline = !objectPanelOpen.value || forcedInline.value === item.id;
       if (!inline && key === "text") return null;
       if (key === "comment" || (key === "text" && hasComment(item))) return null;
-      const single = !(key === "text" && !isJunction(item));
+      // Többsoros: a doboz szövege és a vonal felirata (Shift+Enter új sor); egysoros: a csomópont címkéje és a nevek.
+      const single = !((key === "text" && !isJunction(item)) || key === "label");
       const background = automaticGridColor(paint(item.fill, 2));
       const light = parseInt(background.slice(1,3),16)*.299 + parseInt(background.slice(3,5),16)*.587 + parseInt(background.slice(5),16)*.114 > 150;
       // Csomópont felirata: a mező háttér nélkül, a felirat betűjével és színével, a helyén (balra, a kör mellett).
@@ -7514,7 +7536,7 @@ createApp({
             }
             if (inline) inlineDraft.value = e.target.value;
           },
-          maxlength: single ? 120 : 100000, style,
+          maxlength: single ? 120 : key === "label" ? wireLabelLimit : 100000, style,
           onChange: e => {
             if (!inline) return;
             const target = key === "label" ? edgeMap.value.get(item.id) : nodeMap.value.get(item.id);
@@ -8039,7 +8061,7 @@ createApp({
     let structureTypeColors = null;
     function loadStructureModule() {
       structureLoading ??= Promise.all([
-        import("./structure-boxes.js?v=17"),
+        import("./structure-boxes.js?v=18"),
         fetch("/structure-types.json", {cache: "no-cache"}).then(response => response.json()).catch(() => ({})),
       ]).then(([module, types]) => {
         structureTypeColors = {...module.defaultTypeColors, ...(types?.types ?? {})};
@@ -9694,8 +9716,12 @@ createApp({
         x: -10, y: -drawn.height/2 - (node.file ? 54 : node.type === "preview" ? 44 : 26), width: 20, height: 20, viewBox: "0 0 24 24", color: paint(node.textColor, 1)},
         [h("use", {href: "/icons.svg#butterfly"})]) : null;
       // Felirat írása közben a mező áll a helyén (editOverlay), a rajzolt felirat nem látszik alatta (egy réteg).
-      const junctionLabel = junction && node.text && !ui.editing ? h("g", {class: "node-label-turn", transform: "rotate(" + (node.angle ?? 0) + ")"}, [
-        h("text", {class: "node-label", x: drawn.width/2 + 4, y: 4, fill: paint(node.textColor, 1), "font-size": 14}, node.text)]) : null;
+      // Csomópont címkéje: kézi szögnél ±90°-on túl megfordítva, automatikus módban vízszintesen a szabadabb oldalon
+      // (geometry.js junctionLabelPlacement). A csomópont minden vonal és doboz fölött áll (DomScene), így a címke is.
+      const place = junction && node.text && !ui.editing ? junctionLabelPlacement(drawn, node.labelAuto ? junctionDirections(drawn) : []) : null;
+      const junctionLabel = place ? h("g", {class: "node-label-turn", transform: "rotate(" + place.angle + ")"}, [
+        h("text", {class: "node-label", x: place.x, y: place.y, "text-anchor": place.anchor === "start" ? undefined : place.anchor,
+          fill: paint(node.textColor, 1), "font-size": 14}, node.text)]) : null;
       return h("g", {key: node.id, "data-node": node.id, "data-type": node.type, "data-width": drawn.width, "data-height": drawn.height, tabindex: 0,
         role: rootType(node.type) === "audio" ? "group" : "button",
         "aria-label": nodeName(node), "data-link": destination ? "" : undefined,
@@ -9829,6 +9855,16 @@ createApp({
     // "dom" rajzoló: a menet közben megjelenő kitöltött téglalap alig észrevehetően lekerekített (lásd renderNode).
     function softRect(tag, attributes) { return tag === "rect" && !attributes.rx ? {...attributes, rx: .01} : attributes; }
 
+    // A csomópont vonalainak iránya a középpontjából (a másik vég doboza vagy szabad pontja felé): az automatikus címkéhez.
+    function junctionDirections(node) {
+      const directions = [];
+      for (const edge of board.value?.edges ?? []) {
+        const other = edge.source === node.id ? (edge.target.node ? drawnNode(edge.target.node)?.position : edge.target.point)
+          : edge.target.node === node.id ? (edge.source ? drawnNode(edge.source)?.position : edge.sourcePoint) : null;
+        if (other) directions.push({x: other.x - node.position.x, y: other.y - node.position.y});
+      }
+      return directions;
+    }
     function renderJunctionHandles() {
       // Transparent centers keep junctions reachable under the wires' wider hit areas.
       const handles = orderedNodes.value.filter(isJunction).map(node => {
@@ -9845,15 +9881,8 @@ createApp({
       return h("g", {"data-editor-only": ""}, handles);
     }
 
-    function renderArrow(head, color, animated = false) {
+    function renderArrow(head, color) {
       if (!head.visible) return null;
-      // Lüktető nyíl (app.css .wire-arrow-pulse): a CSS-transzform a transform attribútumot felülírná, ezért a helyet a
-      // burkoló csoport adja, a nyíl a saját csúcsa körül skálázódik.
-      if (animated) {
-        queueMotionAlign();
-        return h("g", {transform: head.transform, "pointer-events": "none"},
-          [h("path", {class: "wire-arrow wire-arrow-pulse", stroke: "none", fill: color, d: "M0 0L-1 -.5V.5Z"})]);
-      }
       return h("path", {class: "wire-arrow", stroke: "none", fill: color, "pointer-events": "none", d: arrowPath(head.transform)});
     }
     // "dom" rajzoló: a nyílhegy háromszöge a munkalap koordinátáiban (a `translate(x y) rotate(szög) scale(hossz)` helyett
@@ -9911,7 +9940,7 @@ createApp({
       const geometry = wireGeometry(edge);
       const {d, from, to} = geometry;
       const {stroke, ends, paint, taper} = cachedWireDrawing(edge, geometry);
-      const label = edge.label?.trim() ? wireLabelLayout(geometry, edge.label, paint, edge.labelInLine) : null;
+      const label = edge.label?.trim() ? wireLabelLayout(geometry, edge.label, paint, edge.labelInLine, edge.labelFlat) : null;
       const clipId = "editor-wire-gap-" + edge.id;
       const ui = edgeUiOf(original.id);
       // A címke helyén a vonal ki van vágva (clipPath). Amíg a vonal mozog (húzott dobozhoz kötött), a kivágás elmarad:
@@ -9926,7 +9955,6 @@ createApp({
       // `gesture` olvasása miatt az első mozdulatnál a lap minden animált vonala újrarajzolódott, a pöttyük kikerült a
       // DOM-ból, és ez a Chrome-ban a teljes lap újrarétegezése volt (p1000: 38 pötty; PERF.md 7. és 10. szabály).
       const still = !!edge.animated && ui.moving;
-      const animatedArrows = !still && edge.animated && edge.appearance === "thick";
       // Saját kijelölés: világosabb és vastagabb vonal; más felhasználó kijelölése: az ő színű glow.
       const local = mine || ui.local;
       const selectionColor = ui.peerColor;
@@ -9970,7 +9998,7 @@ createApp({
           if (Math.min(nearest, length-nearest) < 8/view.value.k) return;
           const p = pathElement.getPointAtLength(nearest);
           const joint = {...makeNode(clampPoint(p), "junction"), shape: "ellipse",
-            width: graphics.value.junctionSize ?? 12, height: graphics.value.junctionSize ?? 12, fill: edge.color ?? 3};
+            width: junctionSize, height: junctionSize, fill: edge.color ?? 3};
           const tail = {...edge, id: id(), source: joint.id, sourcePoint: undefined, startArrow: false, label: ""};
           const head = {...copy(edge), target: {node: joint.id}, endArrow: false};
           beginDrag(event,"split",{edgeID: edge.id});
@@ -9984,7 +10012,7 @@ createApp({
         onContextmenu: event => context(event, "edge", edge.id),
       }, [
         gap ? h("defs", [h("clipPath", {id: clipId}, [
-          h("path", {d: label.clip, transform: label.transform}),
+          h("path", {d: label.clip, transform: label.transform, "clip-rule": "evenodd"}),
         ])]) : null,
         ui.candidate ? h("path", {"data-editor-only": "", d: taper ? d : stroke.d, class: "search-candidate", "clip-path": clipPath,
           "stroke-width": paint.lineWidth + 9 / zoomScale.value}) : null,
@@ -10044,8 +10072,8 @@ createApp({
           sketching() ? h("path", {class: "wire-sketch", ...stroke, ...(taper ? {fill: shaftColor, "fill-opacity": .4} : {stroke: shaftColor, "stroke-opacity": .5}),
             transform: "translate(" + sketchShift(sketchSeed(edge.id), sketching().roughness ?? 1.2).join(" ") + ")",
             "pointer-events": "none", "aria-hidden": "true", "clip-path": clipPath}) : null,
-          renderArrow(ends.source, color, animatedArrows),
-          renderArrow(ends.target, color, animatedArrows),
+          renderArrow(ends.source, color),
+          renderArrow(ends.target, color),
           animation.dot ?? null,
           ...(dataLink(edge) ? [[edge.source, from], [edge.target.node, to]].map(([nodeID, tip]) => {
             const box = drawnNode(nodeID);
@@ -10055,10 +10083,11 @@ createApp({
         ]),
         // A felirat (a vonal irányába forgatva: transzform) a mozgó vonalon nem rajzolódik – a mozdulat végén visszatér.
         // Címke írása közben a mező áll a helyén (EdgeLabelEdit, háttér nélkül), a rajzolt címke nem látszik alatta (egy réteg).
-        label && !lean && !ui.editing ? h("text", {transform: label.transform, y: label.y, textLength: label.textLength,
-          "dominant-baseline": label.clip ? "central" : undefined,
+        // Többsoros felirat: soronként egy tspan (sima szöveg, középre igazítva; geometry.js wireLabelLayout).
+        label && !lean && !ui.editing ? h("text", {transform: label.transform,
+          "dominant-baseline": label.central ? "central" : undefined,
           "font-family": "system-ui, sans-serif", "font-size": label.fontSize, "font-weight": label.fontWeight, "text-anchor": "middle",
-          stroke: "none", fill: paint.color, class: "wire-label"}, edge.label) : null,
+          stroke: "none", fill: paint.color, class: "wire-label"}, label.rows.map(row => h("tspan", {x: 0, y: row.y}, row.text))) : null,
       ]);
     }
 
@@ -11137,8 +11166,11 @@ createApp({
         const id = editingObject.value, original = id == null ? null : edgeMap.value.get(id);
         if (!original) return null;
         const edge = displayedEdge(original), geometry = wireGeometry(edge), {paint} = cachedWireDrawing(edge, geometry);
-        const field = editOverlay(original, geometry.labelPosition.x - 80, geometry.labelPosition.y - 30, 160, 28,
-          {color: paint.color, fontSize: (paint.labelSize ?? 14) + "px", fontWeight: paint.labelWeight ?? 400});
+        // A mező a felirat sorainak számával nő (Shift+Enter új sor).
+        const rows = Math.max(1, String(inlineDraft.value ?? original.label ?? "").split("\n").length);
+        const height = Math.max(28, rows * (paint.labelSize ?? 14) * 1.25 + 10);
+        const field = editOverlay(original, geometry.labelPosition.x - 110, geometry.labelPosition.y - height + 2, 220, height,
+          {color: paint.color, fontSize: (paint.labelSize ?? 14) + "px", fontWeight: paint.labelWeight ?? 400, textAlign: "center"});
         return field && h("div", {class: "node-html edge-html upper", "data-edge-part": original.id},
           [h("div", {class: "node-html-origin"}, [field])]);
       },
@@ -11156,12 +11188,19 @@ createApp({
         // A vonalak felső rétege és ami fölötte áll (Kiemelt dobozok, mozgó vonalak, fogantyúk): `upper`.
         const firstElevated = orderedNodes.value.findIndex(node => elevatedNodes.value.has(node.id));
         const top = firstElevated >= 0 ? firstElevated : orderedNodes.value.length;
+        // A csomópontok (pötty és címke) minden vonal és doboz fölött: a beléjük futó vonalak végét a pötty takarja, a
+        // címkét semmi.
+        const junctions = [];
         orderedNodes.value.forEach((node, index) => {
           wires(index);
-          children.push(h(NodeBox, {key: "node/" + node.id, node, upper: index >= top}));
+          // A csomópont a felső réteg jelzőjét is kapja: a vonalak felső rétege `z-index: 2` (app.css `.world > .upper`),
+          // jelző nélkül a DOM-sorrend hiába, a vonal fölé kerülne (Safariban így látszott).
+          if (isJunction(node)) junctions.push(h(NodeBox, {key: "node/" + node.id, node, upper: true}));
+          else children.push(h(NodeBox, {key: "node/" + node.id, node, upper: index >= top}));
         });
         if (layers.length > 1 || !orderedNodes.value.length) wires(layers.length - 1);
         children.push(h(MovingWires, {key: "wires/moving"}));
+        children.push(...junctions);
         // A fogantyúk egy csoportban: a réteg SVG-je maga nem fog egeret (app.css .world-svg), a közvetlen csoportjai igen.
         children.push(worldSvg("handles", "handle-layer", [h("g", [h(HandleLayer, {key: "handles"})])], true));
         children.push(h(EdgeLabelEdit, {key: "edge-label-edit"}));
@@ -11345,7 +11384,8 @@ createApp({
           // A jelenlévők és a csevegés gombja egy csoportban (a keretes témáknál egy keretben); a csevegés gombját a
           // chat.js teszi a `chat-slot` helyre.
           h("div", {class: "participants", "aria-label": "Jelenlévők"}, [
-            ...(!online.value && problem.value ? [h("span", {key: "lost", class: "connection-lost", role: "status"}, "Kapcsolat megszakadt")] : [...peers.value.filter(p => !p.mine).map((p, index) =>
+            // A kapcsolat megszakadása csak a központi üzenetsávban látszik (egy esemény, egy üzenet).
+            ...(!online.value && problem.value ? [] : [...peers.value.filter(p => !p.mine).map((p, index) =>
               // A jelenlévők gombok (a saját gomb nem látszik). A név és az avatar a felhasználó színével látszik; aki nem
               // nézi a lapot, annak a gombja szürke. Az egér fölötte: felugró ablak a helyével és a szürkeség okával (peer-popup.js).
               h("button", {key: (p.id ?? index) + ":" + (pingFlashes.value.get(p.id) ?? 0), type: "button",
@@ -11666,8 +11706,11 @@ createApp({
     function renderFlyout({group: name, buttons}) {
       const group = quickLayout.groups[name], label = group.label ?? name, open = openFlyout.value === name;
       const current = buttons.find(item => item.props?.["aria-pressed"] === true);
-      const face = group.icon ? [icon(group.icon)]
-        : [(current ?? buttons[0]).children].flat().map(child => child && typeof child === "object" ? cloneVNode(child) : child);
+      // Az arc a kiválasztott gomb ikonjának mély másolata: a felületes másolat (cloneVNode) a gyermek-vnode-okat közösen
+      // használta a lista gombjával, így választáskor a régi ikon eleme ottmaradt, és az újjal összeolvadt.
+      const copy = child => child && typeof child === "object"
+        ? h(child.type, {...child.props}, Array.isArray(child.children) ? child.children.map(copy) : child.children) : child;
+      const face = group.icon ? [icon(group.icon)] : [(current ?? buttons[0]).children].flat().map(copy);
       const title = label + (current ? ": " + (current.props.title ?? "") : "");
       const mode = ["row", "column", "grid"].includes(group.open) ? group.open : "row";
       const place = ({el}) => placePopup(el, el.parentNode?.querySelector?.(".quick-flyout-trigger"), quickDirection(el));
@@ -12176,8 +12219,12 @@ createApp({
 
       if (common.has("label")) panels.push(group("Címke", [
         single ? input(single.text ?? "", v => change("text", v), {"aria-label": "Címke", "data-object-label": "", maxlength: 120}) : null,
-        propertyTools(tool("rotation", fieldButton("Elforgatás (fok)", {symbol: "rotate", value: value("angle", 0) + "°"}, [
-          numeric(value("angle", 0), v => change("angle", v ? Math.round(v) : undefined), -360, 360, {...controlName("Elforgatás (fok)"), step: 1})]))),
+        propertyTools(
+          // Automatikus címkehely: vízszintesen, a legkevesebb vonalat tartalmazó oldalon; kézi: a megadott szögben.
+          tool("label-auto", iconToggle(value("labelAuto", false) ? "Címke helye: automatikus" : "Címke helye: kézi (elforgatással)", !!value("labelAuto", false),
+            () => change("labelAuto", value("labelAuto", false) ? undefined : true), icon("label-auto"))),
+          tool("rotation", fieldButton("Elforgatás (fok)", {symbol: "rotate", value: value("angle", 0) + "°", disabled: !!value("labelAuto", false)}, [
+            numeric(value("angle", 0), v => change("angle", v ? Math.round(v) : undefined), -360, 360, {...controlName("Elforgatás (fok)"), step: 1})]))),
       ]));
 
       if (common.has("file") && single) {
@@ -12473,11 +12520,11 @@ createApp({
         ]));
       }
 
-      if (common.has("diameter")) panels.push(group("Megjelenés", [propertyTools(
-        tool("diameter", fieldButton("Átmérő", {value: value("width", 12)}, [
-          numeric(value("width", 12), size => change("width", node => { node.height = size; return size; }), 4, 128, controlName("Átmérő"))])),
-        color("Szín", "fill", 2),
-      )]));
+      if (common.has("diameter")) panels.push(group("Megjelenés", [
+        optionPicker("Méret", junctionSizes, value("width", null) == null ? null : String(value("width", null)),
+          v => change("width", node => { node.height = Number(v); return Number(v); }), junctionSizeSymbol, "junctionSize"),
+        propertyTools(color("Szín", "fill", 2)),
+      ]));
 
       if (single?.file && !isCommonFile(single.file)) panels.push(h("fieldset", {class: "property-group stack link-group"}, [
         h("legend", [h("span", "Hozzáférés")]),
@@ -12596,6 +12643,9 @@ createApp({
         group("Megjelenés", [h("div", {class: "property-options line-appearance-options"}, [
           optionPicker("Megjelenés", lineAppearances, value("appearance", "plain"), v => change("appearance", v), lineAppearanceSymbol, "lineAppearance"),
           tool("label-in-line", iconToggle("Felirat a vonalban", all("labelInLine", false), () => change("labelInLine", all("labelInLine", false) ? undefined : true), icon("wire-label"))),
+          // Vízszintes felirat a vonal közepén, a vonal a felirat helyén megszakad (nem követi a vonal irányát; csak a
+          // Shift+Enter tör sort).
+          tool("label-flat", iconToggle("Felirat vízszintesen a vonal közepén", all("labelFlat", false), () => change("labelFlat", all("labelFlat", false) ? undefined : true), icon("wire-label-flat"))),
           tool("line-animation", iconToggle("Animáció bekapcsolása", all("animated", false), () => change("animated", !all("animated", false)), icon("play"))),
         ])]),
         group("Végpontok", [h("div", {class: "property-options property-tools endpoint-tools"}, [

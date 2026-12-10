@@ -353,7 +353,9 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    a 20 képpontos fogók a pár képpontos dobozokat eltakarták, a kattintás a vonalvéget fogta meg a doboz helyett. */
 .dom-canvas .wire-hit { stroke-width: min(calc(14px / var(--world-k, 1)), 28px); }
 .dom-canvas .wire-handle { stroke-width: min(calc(20px / var(--world-k, 1)), 40px); }
-.dom-canvas .junction-handle { stroke-width: min(calc(26px / var(--world-k, 1)), 52px); }
+/* A csomópont fogója kicsinyítve is nagy marad (képernyőn ~13 képpont a kör körül, legfeljebb 200 egység): távoli nézetben
+   is könnyen megfogható, és a fölötte álló réteg miatt a vonalvég fogója előtt kapja a kattintást. */
+.dom-canvas .junction-handle { stroke-width: min(calc(26px / var(--world-k, 1)), 200px); }
 /* 50% alatt (editor.js placeWorld: data-far a világon) a dobozhoz kötött vonalvég nem fogható meg, a kattintás a dobozé;
    a kijelölt vonal végei (editor.js HandleLayer: .selected-handles) és a szabad vonalvégek megfoghatók maradnak. */
 [data-far] [data-endpoint-handles] > .wire-handle.is-attached { pointer-events: none; }
@@ -441,7 +443,8 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 /* Üzenetsáv: alul középen, egy sorral a gombsor fölött (sosem lóg a gombokra); egy sor magassága egy gombé, több sornál
    annak többszöröse; legfeljebb a vászon fele széles (hosszabb szöveg több sorba törik). Három szint: sima üzenet,
    figyelmeztetés (sárga), hiba (piros) – editor.js statusLevel. */
-.canvas-status { position: absolute; left: 50%; bottom: calc(var(--bar-inset, 6px) + 2 * var(--tool-button-size, 32px) + 12px); transform: translateX(-50%);
+/* Üzenetsáv: alul középen, a gombsorok fölött a gombok és a vászon széle közti réssel (--status-bottom: editor.js mér). */
+.canvas-status { position: absolute; left: 50%; bottom: var(--status-bottom, calc(2 * var(--bar-inset, 6px) + var(--tool-button-size, 32px))); transform: translateX(-50%);
   box-sizing: border-box; width: max-content; max-width: min(50%, calc(100% - 28px)); margin: 0; padding: 0 14px;
   line-height: var(--tool-button-size, 32px); min-height: var(--tool-button-size, 32px); border-radius: var(--btn-radius, 6px);
   background: #fff; color: var(--ink, #182335); font-size: .9rem; text-align: center; overflow-wrap: anywhere; pointer-events: none;
@@ -776,7 +779,6 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 }
 .preview-link img { display: block; object-fit: cover; }
 .preview-link small { color: var(--muted); }
-.connection-lost, .participants.connection-lost { background: #a62739; color: white; border-radius: 5px; padding: 4px 7px; }
 /* Viewer canvas controls match the editor: 6px inset, 4px gap, compact buttons; users in the lower right corner. */
 /* Előadás (prezentáció mód): sáv a vászon tetején, indító választó az eszköztár fölött. */
 .presentation-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 8px;
@@ -2209,18 +2211,13 @@ svg text { text-rendering: geometricPrecision; }
    körvonallal vastagodik, sima vonalon pötty fut (offset-path), lüktető nyílhegy. */
 .editor-canvas .wire-motion-dash { animation: tn-dash 1.6s steps(32) infinite; }
 .editor-canvas .wire-motion-dash.is-round-trip { animation-direction: alternate; }
-.editor-canvas .wire-motion-thick { animation: tn-thick 1.5s steps(30) infinite alternate; }
-.editor-canvas .wire-motion-taper { stroke-width: 0; stroke-linejoin: round; animation: tn-thick 1.5s steps(30) infinite alternate; }
 /* A futó pötty: nulla hosszú, kerek végű szaggatás a vonal útján (editor.js animatedWire), az eltolása viszi végig. */
-.editor-canvas .wire-arrow-pulse { animation: tn-arrow 1.5s steps(30) infinite alternate; }
 @keyframes tn-dash { to { stroke-dashoffset: var(--tn-shift); } }
-@keyframes tn-thick { to { stroke-width: var(--tn-pulse); } }
 @keyframes tn-dot { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -1; } }
-@keyframes tn-arrow { to { transform: scale(1.12); } }
 
 /* „Animációk ki” (vezérlősáv; böngészőnként tárolva): minden folyamatos animáció leáll a vásznon (tartalom, kijelölés
    fénye), a futó pötty eltűnik. A ping és a rámutatás rövid áttűnései maradnak. */
-.editor-workspace[data-still] .editor-canvas :is(.node-motion, [class*="wire-motion"], .wire-arrow-pulse, .selection-own-tint,
+.editor-workspace[data-still] .editor-canvas :is(.node-motion, [class*="wire-motion"], .selection-own-tint,
   .selection-own, .wire-own-halo, .selection-glow, .search-candidate, .drop-target) { animation: none; }
 .editor-workspace[data-still] .editor-canvas .wire-dot { display: none; }
 /* „Háttér ki” (vezérlősáv; böngészőnként tárolva): a díszítő hátterek nem rajzolódnak ki (Liquid Glass fényei, a téma
