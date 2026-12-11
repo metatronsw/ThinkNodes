@@ -1539,6 +1539,19 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return try await req.application.threadPool.runIfActive { request.answer() }
     }
 
+    // A kereső parancsai (Public/commands.js: /ellenőrzés, /vázlat): állapot nélküli vizsgálat a lap pillanatnyi
+    // állapotából, mint a rendezés (a szerkesztő a lapot küldi, a válasz a check_sheet jelentése vagy a lap vázlata).
+    app.on(.POST, "api", "inspect", body: .collect(maxSize: "13mb")) { req async throws -> Response in
+        _ = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let request = try req.content.decode(InspectRequest.self)
+        guard SheetInspection.kinds.contains(request.kind) else { throw Abort(.badRequest) }
+        guard let data = try await req.application.threadPool.runIfActive({ SheetInspection.answer(request.sheet, kind: request.kind) }) else {
+            throw Abort(.internalServerError)
+        }
+        return Response(status: .ok, headers: ["Content-Type": "application/json; charset=utf-8"], body: .init(data: data))
+    }
+
     // „Fájlok a vászonra”: a lap mappájának azon fájljai, amelyek a lapon nincsenek dobozon, új dobozként a lapra.
     app.post("api", "place-files", "**") { req async throws -> [String: Int] in
         let identity = try session(req, store: store)

@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-11 – Parancsok a keresőben
+
+- **Parancsmód.** A szerkesztő keresőjébe (Enter) `/` jellel kezdve parancs írható. A lista első sora mindig kijelölt, a fel / le nyíl lépteti, az Enter a kijelölt sort futtatja (így `/vo` + Enter már a `/vonalak`). A kijelölt sor hiányzó vége szürkén látszik (→ a sor végén beírja). A **Tab** a következő elágazásig egészít ki (`/vo` → `/vonal`, ahol a vonalak, vonaltípus, vonalméret és vonalstílus elválik), egyetlen lehetőségnél a teljes szóig. A szavak ékezet nélkül is beírhatók; ékezetes betűvel csak az ékezetesen egyezők jönnek (`/ö` → `/összeköt`).
+- **Értékek a parancs után**: szó a listából (`/forma rombusz`), szám (`/betűméret 20`, `/nagyítás 150`), szöveg (`/doboz Új ötlet`) vagy szín (`/szín kék`, `/szín 3`, `/szín #ff8800`). A szót váró parancsnál az Enter előbb a lehetőségeket mutatja; hibás értéknél a sor és egy figyelmeztetés mondja meg, mi lehet.
+- **Kijelölés**: `/vonalak [ki | be | köztük]`, `/út [iránytalan]` (legrövidebb út két doboz között), `/magányos` (vonal nélküli dobozok), `/ismétlődők [szöveg]` (azonos szövegű dobozok), `/ellenőrzés` (a lap hibái – átfedés, vonal dobozon át, kilógó szöveg … – kijelölve, összesítve).
+- **Szerkesztés**: `/összeköt [derékszögű | egyenes | ív]`, `/középre` (a kompozíció a vászon közepére, a dobozok egymáshoz képest nem mozdulnak), `/doboz [szöveg]`, `/név [szöveg]`, `/törlés`, `/rendezés <elrendezés>`, `/igazítás <bal | jobb | fent | lent | függőleges | vízszintes>`, `/elosztás <vízszintes | függőleges>`, `/újravezetés`, `/leválasztás <kezdőpont | végpont>`.
+- **Megjelenés** (a kijelölt dobozokon; vonalnál a kijelölt vonalakon, ezek híján a kijelölt dobozok vonalain): `/forma`, `/szín`, `/szövegszín`, `/betűméret <szám | auto>`, `/nagybetűs`, `/kiemelés`, `/animáció`, `/vonaltípus`, `/vonalméret`, `/vonalstílus`, `/nyíl <vége | eleje | mindkettő | nincs>`.
+- **Nézet és lap**: `/nagyítás <százalék | illesztés>`, `/origó`, `/ping`, `/szerkesztés`, `/munkalap [név]`, `/mappa [név]`, `/táblázat`, `/cellák`, `/grafikon [típus]`, `/konténer [séma]`, `/link <másolás | hozzáadás>`, `/fájlok`, `/vázlat` (a lap szöveges vázlata a vágólapra), `/letöltés` (.zip).
+
 ## 2026-12-11 – MCP: vonalak keresése és összekötés
 
 - **`find_lines`**: az AI a teljes lap beolvasása nélkül megkapja egy vagy több doboz bekötött vonalait (kimenő, bejövő vagy csak a dobozok egymás közti vonalai); csomóponton át a folytatás is látszik.

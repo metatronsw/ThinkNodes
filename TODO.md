@@ -20,7 +20,9 @@ Jelölés – minden tétel ezzel kezdődik:
 * Automatikus kötegelés: a 200 vonalas küszöb átlépésekor (fel és le) a kötegbe kerülő vonalak újravezetődnek; kell-e hiszterézis vagy lapszintű kapcsoló (be / ki / automatikus)?
 * Megszakítás Esc-re, és megerősítés a „mindet újra” vezetés előtt nagy lapon – kell-e?
 - Közös törzs: a levágott törzsszakaszra eső hidat csak a gazda vonal rajzolja; a köteg egészének kijelölése (törzsre kattintva) nincs.
-* A vonalgráf-segédfüggvények a szerkesztőben is (helyi menü két kijelölt doboznál: „Bekötött vonalak kijelölése”, „Út kijelölése”, „Összekötés”) és konzolparancsként – kell-e? Az MCP-ben kész (`find_lines`, `find_path`, `connect_boxes`).
++ A kereső parancsmódja Safariban: a szürke kiegészítés pontosan a kurzor után áll-e a Safari keresőmezőjében. Chrome-ban géppel ellenőrizve (2026-12-11, `test/parancsok/parancsok`).
+- A bővített parancskészlet böngészős próbája (Chrome): `/ellenőrzés`, `/vázlat` (vágólap), `/rendezés`, `/szín` palettanévvel, `/nagyítás`, `/munkalap név`; a többit a gestures.mjs lefedi.
+* `/publikus` parancs (MCP set_public): most a gyors eszközök Publikus gombja; kell-e parancs is?
 + Az új MCP-eszközök (`find_lines`, `find_path`, `connect_boxes`) próbája valódi klienssel (Claude Code / Codex) nagy lapon.
 - Útkereső: ritka gráf a teljes finom rács helyett (1000 szórt doboznál a rács 210 MB), utána kötegelt párhuzamos keresés több szálon.
 - Az MCP-ből indított vezetésnek (`routeOrthoLines`) nincs időkorlátja.

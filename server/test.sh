@@ -63,7 +63,7 @@ swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs text-indent.mjs"
-js_files[editor]="gestures.mjs instances.mjs history.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs"
+js_files[editor]="commands.mjs gestures.mjs instances.mjs history.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift ThinkNodesTests/WebFontsTests.swift ThinkNodesTests/PreviewThumbnailTests.swift"
 swift_files[routing]="ThinkNodesTests/LineRoutingTests.swift"
@@ -101,6 +101,9 @@ topics_for() {
         Public/log.js|Public/log-badge.js) echo track ;;
         Public/web-live.js|Public/web-bridge.js|Public/web-snapshot.js|Tests/Editor/web-live.mjs) echo "web editor" ;;
         docs/hotkeys.json|docs/guide.template.html|Public/utmutato.html|tools/generate-guide.py) echo editor ;;
+        # Vonalgráf: a szerver (MCP find_lines / find_path) és a szerkesztő parancsai (commands.js) ugyanazt számolják; a
+        # Mcp.swift eszközlistáját a commands.mjs is ellenőrzi (minden eszköz parancs vagy indokolt kivétel).
+        Sources/*/LineGraph.swift|Sources/*/Mcp.swift|Public/commands.js|Tests/Editor/commands.mjs) echo "mcp editor" ;;
         Tests/Editor/*|Public/*.js) echo editor ;;
         Sources/*/Rendering.swift|Sources/*/Theme.swift|Sources/*/Sketch.swift|Public/themes/*|docs/theme.schema.json) echo render ;;
         Tests/ThinkNodesTests/RenderingTests.swift|Tests/ThinkNodesTests/ThemeTests.swift) echo render ;;

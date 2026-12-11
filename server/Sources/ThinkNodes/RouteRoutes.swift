@@ -163,6 +163,12 @@ struct ArrangeRequest: Content {
     }
 }
 
+/// A `/api/inspect` kérése: a lap (a mentés formájában) és a vizsgálat fajtája (`check` / `outline`).
+struct InspectRequest: Content {
+    var sheet: Worksheet
+    var kind: String
+}
+
 struct ArrangeResponse: Content {
     /// Doboz → `[x, y, szélesség, magasság]` (a doboz közepe).
     var boxes: [String: [Double]] = [:]

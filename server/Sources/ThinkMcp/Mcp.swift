@@ -331,7 +331,9 @@ struct McpServer: @unchecked Sendable {
     }
 
     /// Az eszközök (név, ír-e, leírás és bemeneti séma). A lista a külső szerződés: bővíteni szabad, átnevezni és
-    /// kötelezővé tenni nem (a `tools/list` kimenetét teszt rögzíti).
+    /// kötelezővé tenni nem (a `tools/list` kimenetét teszt rögzíti). Új eszköznél (AGENTS.md): ha az ember számára is
+    /// értelmes, a szerkesztő keresőjébe is parancs kell (Public/commands.js `mcp` mezője), különben indok a
+    /// `mcpSkipped`-be; a Tests/Editor/commands.mjs ellenőrzi.
     nonisolated(unsafe) static let tools: [(name: String, writes: Bool, definition: [String: Any])] = [
         ("browse", false, pathTool("browse", "Browse projects and folders", "With path \"\": lists your projects (name, title, whether you can edit). With a project or folder path: lists its sub-folders, sheets and files; `empty_sheets` are sheets without any box, ready to be filled with add_to_sheet. Start here.", note: "\"\" for the list of projects, or a folder path starting with the project, e.g. \"project\" or \"project/folder\".")),
         ("read_sheet", false, pathTool("read_sheet", "Read a sheet", "Returns an outline of a sheet: its boxes (with their real ids), containers and links. With `detail` also every box's position, size and style and every line's style.", note: sheetNote,

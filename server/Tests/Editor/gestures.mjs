@@ -1353,7 +1353,8 @@ await step("Keresés", async () => {
   const beforeSearch = selectedNode;
   const candidate = id => prop("class", "search-candidate", graphic(id));
   search.props.onInput({target: {value: "t"}}); await tick();
-  const rows = () => search.parent.children.filter(n => n.props.class === "search-row");
+  // A mező a `.search-field` burkolóban van; a sorok a kereső panelén.
+  const rows = () => search.parent.parent.children.filter(n => n.props?.class === "search-row");
   const first = text(rows()[0].children[0]), second = text(rows()[1].children[0]);
   assert.ok(candidate(first));
   rows()[0].children[1].props.onClick(); await tick();
@@ -2098,5 +2099,113 @@ await step("Fájldoboz törlése lomtárba", async () => {
   dialogButton(await removalShown(), "A fájl is a lomtárba kerül").handlers.click();
   await tick(); await tick(); await save();
   assert.equal(model(archiveNode.id), undefined);
+});
+await step("Parancsok a keresőben", async () => {
+  // A kereső `/`-rel parancsot vár (commands.js): szürke kiegészítés, Tab, Enter; összekötés, vonalak, út, középre.
+  const {compositionBounds} = await import("../../Public/commands.js");
+  if (panel()) { toggle("Escape", true); await tick(); }
+  const [first, second] = sheet.nodes.filter(n => n.type !== "junction" && !n.parent && graphic(n.id)).map(n => n.id);
+  assert.ok(first && second, "két doboz a próbához");
+  const input = () => prop("aria-label", "Keresés a munkalapon");
+  const command = async (line, keys = []) => {
+    toggle("Enter", true); await tick();
+    input().props.onInput({target: {value: line}}); await tick();
+    for (const key of keys) { listeners.keydown({key, preventDefault() {}}); await tick(); }
+  };
+  const pick = async (...ids) => {
+    await properties(ids[0]);
+    for (const id of ids.slice(1)) {
+      const hit = {dataset: {node: id}};
+      canvas().props.onPointerdownCapture(event(canvas(), 0, 0, {shiftKey: true, target: {closest: selector => /\[data-(node|edge)\]/.test(selector) ? hit : null}}));
+      await tick();
+    }
+  };
+  // Kiegészítés: a szó vége szürkén, Tab a teljes szót írja be; a lista a parancsokat mutatja.
+  await command("/ö");
+  assert.equal(text(prop("class", "command-ghost")), "/összeköt", "a beírt rész és a szürke vég");
+  assert.equal(input().props.value, "/ö");
+  assert.ok(find(n => n.props?.class === "search-row command-row"), "parancslista");
+  listeners.keydown({key: "Tab", preventDefault() {}}); await tick();
+  assert.equal(input().props.value, "/összeköt ", "Tab: kiegészítve");
+  toggle("Escape", true); await tick();
+  // Összekötés: a két kijelölt doboz között derékszögű vonal, az elsőként kijelöltből; másodszor a meglévő marad.
+  await pick(first, second);
+  const before = sheet.edges.length;
+  await command("/össz", ["Enter"]); await save();
+  const made = sheet.edges.find(e => e.source === first && e.target?.node === second);
+  assert.ok(made && made.type === "ortho" && sheet.edges.length === before + 1, "új derékszögű vonal");
+  await pick(first, second);
+  await command("/összeköt", ["Enter"]); await save();
+  assert.equal(sheet.edges.length, before + 1, "meglévő kapcsolatnál nincs új vonal");
+  // Vonalak: a kijelölt doboz kimenő vonalai kijelölve.
+  await pick(first);
+  await command("/vonalak ki", ["Enter"]);
+  assert.ok(find(n => classList(n.props.class).includes("wire-own"), prop("data-edge", made.id)), "a vonal kijelölve");
+  // Út: a két doboz és a köztük futó vonal.
+  await pick(second, first);
+  await command("/ut", ["Enter"]);
+  assert.ok(ownSelected(first) && ownSelected(second), "az út dobozai kijelölve");
+  // Középre: minden együtt mozdul, a kompozíció közepe a 0, 0 pont; visszavonható egy lépésben.
+  const gap = model(second).position.x - model(first).position.x, start = {...model(first).position};
+  await command("/középre", ["Enter"]); await save();
+  const bounds = compositionBounds(sheet.nodes, sheet.edges);
+  assert.ok(Math.abs(bounds.left + bounds.right) <= 1 && Math.abs(bounds.top + bounds.bottom) <= 1, "a kompozíció középen");
+  assert.equal(model(second).position.x - model(first).position.x, gap, "egymáshoz képest nem mozdult");
+  assert.equal(requestedZoom.x, 600 - 600 * requestedZoom.k, "a nézet a vászon közepére áll");
+  const centred = {...model(first).position};
+  assert.notDeepEqual(centred, start, "a próbalap nem volt középen");
+  listeners.keydown({key: "z", ctrlKey: true, preventDefault() {}}); await tick(); await save();
+  assert.deepEqual(model(first).position, start, "egy visszavonással a régi helyére");
+  listeners.keydown({key: "y", ctrlKey: true, preventDefault() {}}); await tick(); await save();
+  assert.deepEqual(model(first).position, centred, "újra középre");
+  // Nyilak: a kijelölt sor lép, a szürke vég és a Tab a kijelölt sorét követi; Enter szót váró parancsnál kiegészít.
+  await command("/vo");
+  assert.equal(text(prop("class", "command-ghost")), "/vonalak", "az első sor kijelölve");
+  listeners.keydown({key: "ArrowDown", preventDefault() {}}); await tick();
+  assert.equal(text(prop("class", "command-ghost")), "/vonaltípus ", "a nyíl a következő sorra lép");
+  listeners.keydown({key: "Enter", preventDefault() {}}); await tick();
+  assert.equal(input().props.value, "/vonaltípus ", "szót váró parancs: az Enter kiegészít");
+  toggle("Escape", true); await tick();
+  await command("/vo", ["Tab"]);
+  assert.equal(input().props.value, "/vonal", "Tab: a következő elágazásig");
+  toggle("Escape", true); await tick();
+  // Megjelenés értékkel: betűméret, forma, szín a kijelölt dobozon; a vonaltípus és a nyíl a kijelölt doboz vonalain.
+  await pick(first);
+  await command("/betűméret 30", ["Enter"]); await save();
+  await command("/forma rombusz", ["Enter"]); await save();
+  await command("/szín #ff0000", ["Enter"]); await save();
+  assert.ok(model(first).fontSize === 30 && model(first).shape === "diamond" && model(first).fill === "#ff0000", "betűméret, forma, szín");
+  await command("/vonaltípus egyenes", ["Enter"]); await save();
+  await command("/nyíl mindkettő", ["Enter"]); await save();
+  const line = sheet.edges.find(e => e.id === made.id);
+  assert.ok(line.type === "straight" && !line.via && line.startArrow === true && line.endArrow === true, "vonaltípus és nyilak a doboz vonalán");
+  await command("/betűméret 3", ["Enter"]);
+  assert.equal(model(first).fontSize, 30, "hibás érték: nem változik");
+  assert.ok(input(), "hibás értéknél a kereső nyitva marad");
+  toggle("Escape", true); await tick();
+  // Igazítás: a két kijelölt doboz bal széle egy vonalba.
+  await pick(first, second);
+  await command("/igazítás bal", ["Enter"]); await save();
+  const left = id => model(id).position.x - model(id).width / 2;
+  assert.ok(Math.abs(left(first) - left(second)) < 1, "bal szélük egy vonalban");
+  // Új doboz szöveggel a nézet közepén; a név parancs átírja; törlés.
+  const count = sheet.nodes.length;
+  await command("/doboz Parancsból", ["Enter"]); await save();
+  const added = sheet.nodes.find(n => n.text === "Parancsból");
+  assert.ok(added && sheet.nodes.length === count + 1, "új doboz a megadott szöveggel");
+  await pick(added.id);
+  await command("/név Átírva", ["Enter"]); await save();
+  assert.equal(model(added.id).text, "Átírva", "a név parancs átírja a szöveget");
+  await command("/törlés", ["Enter"]); await save();
+  assert.ok(sheet.nodes.length === count && !model(added.id), "törlés");
+  // Magányos: a vonal nélküli dobozok kijelölve, a bekötöttek nem.
+  await command("/doboz Egyedül", ["Enter"]); await save();
+  const alone = sheet.nodes.find(n => n.text === "Egyedül");
+  await command("/magányos", ["Enter"]);
+  assert.ok(alone && ownSelected(alone.id) && !ownSelected(first), "a vonal nélküli doboz kijelölve, a bekötött nem");
+  // Ismeretlen parancs: nem fut semmi, a kereső nyitva marad.
+  await command("/nincsilyen", ["Enter"]);
+  assert.ok(input(), "ismeretlen parancsnál a kereső nyitva marad");
+  toggle("Escape", true); await tick();
 });
 passed("Passed editor gestures (" + stepCount() + " szakasz).");

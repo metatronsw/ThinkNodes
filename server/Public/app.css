@@ -2686,3 +2686,15 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .user-tokens .token-label { font-weight: 600; overflow-wrap: anywhere; }
 .token-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0; }
 .token-delete p { flex-basis: 100%; margin: 0; }
+
+/* Kereső parancsmódja (`/`): a beírt szó vége szürkén a mező fölött (a beírt rész átlátszó, így a kiegészítés pontosan
+   a kurzor után áll), a parancslista sorai a leírással. */
+.quick-search > .search-field { position: sticky; top: 0; z-index: 1; display: grid; }
+.search-field > * { grid-area: 1 / 1; }
+.search-field > input { -webkit-appearance: none; appearance: none; }
+.command-ghost { pointer-events: none; padding: 9px 10px; white-space: pre; overflow: hidden; color: #98a3b3; line-height: normal; align-self: center; }
+.command-typed { color: transparent; }
+.command-row .search-title { display: grid; justify-items: start; text-align: left; white-space: normal; }
+.command-hint { color: #7b8797; font-weight: normal; }
+.command-summary { color: #5d6b7e; font-size: .86em; white-space: normal; }
+.command-row[data-error] .command-summary { color: #b45309; }

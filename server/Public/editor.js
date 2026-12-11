@@ -24,6 +24,7 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=2";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
 import {orthoRoute, orthoBox, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=58";
 
@@ -3976,16 +3977,17 @@ createApp({
       const last = (lastCreatedBox && nodeMap.value.get(lastCreatedBox)) ?? nodes.findLast(node => node.type === "box" && !node.file && !node.preview && !node.link);
       return last && last.type === "box" ? {fill: last.fill ?? 2, textColor: last.textColor ?? 1} : {};
     }
-    function addNode(position = worldAtCenter(), properties = {}) {
+    function addNode(position = worldAtCenter(), properties = {}, write = true) {
       if (readOnly) return null;
-      if (!board.value || !online.value) return;
+      if (!board.value || !online.value) return null;
       finishField();
       const plain = (properties.type ?? "box") === "box" && !properties.file && !properties.preview && !properties.link;
       const node = normalizePreview({...makeNode(position, properties.type), ...(plain ? lastBoxColors() : {}), ...properties});
       if (plain) lastCreatedBox = node.id;
       board.value.nodes.push(node);
       modified();
-      openForWriting(node);
+      if (write) openForWriting(node);
+      return node;
     }
 
     // Új doboz: azonnal írható, rárétegzett, kitöltött mező nélkül – sima doboznál a szöveg a dobozon (startTextEdit,
@@ -4215,14 +4217,14 @@ createApp({
 
     // Új munkalap a lap mappájába (`Lapnev.thnode`), vagy új almappa (`kind: "folder"`, a főlapjával; eddig csak az
     // oldaltérképről lehetett).
-    async function addSubworksheet(kind = "sheet") {
+    async function addSubworksheet(kind = "sheet", given = "") {
       menu.value = null;
       const heading = kind === "folder" ? "Új mappa" : "Új munkalap";
       // A név bármi lehet (szóközzel is): a lap címe lesz; a fájlnevet a szerver képzi belőle (Server.swift createNamed).
       // Böngészőben a névadó ablak (élő névellenőrzéssel); ahol nincs <dialog> (szerkesztő-tesztek), egyszerű kérdés.
-      const name = typeof HTMLDialogElement === "function"
+      const name = given.trim() || (typeof HTMLDialogElement === "function"
         ? await askName({heading, label: "Név", kind, parent: folder, confirm: "Létrehozás"})
-        : window.prompt(heading + " neve")?.trim();
+        : window.prompt(heading + " neve")?.trim());
       if (!name) return;
       try {
         await enqueue(commit);
@@ -6318,6 +6320,9 @@ createApp({
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (!event.repeat && !readOnly) saveVersion();
+      }
+      if (searchQuery.value !== null && commandLine.value) {
+        if (commandKey(event)) return;
       }
       if (searchQuery.value !== null) {
         if (event.key === "Escape" || event.key === "Enter") {
@@ -12251,7 +12256,7 @@ createApp({
 
     const searchHits = computed(() => {
       const term = searchQuery.value?.trim().toLocaleLowerCase("hu");
-      if (!term || !board.value) return [];
+      if (!term || term.startsWith("/") || !board.value) return [];
       const titles = [], bodies = [];
       const matches = text => text?.toLocaleLowerCase("hu").includes(term);
       for (const n of board.value.nodes) {
@@ -12304,6 +12309,359 @@ createApp({
       searchHistoryIndex.value = -1;
       searchQuery.value = query;
       cursorKey.value = omittedKey.value = null;
+      commandIndex.value = 0;
+    }
+
+    // Parancsmód (commands.js): a kereső `/`-rel kezdve parancsot vár. A lista első sora mindig kijelölt (a nyilak
+    // léptetik), az Enter a kijelölt sort futtatja; a kijelölt sor hiányzó vége szürkén látszik (→ a sor végén
+    // elfogadja). A Tab a következő elágazásig egészít ki (a parancsszavak fájában), egyetlen lehetőségnél a teljes szóig.
+    const commandContext = computed(() => ({colors: activePalette.value?.colors ?? []}));
+    const commandLine = computed(() => searchQuery.value?.startsWith("/") ? parseCommand(searchQuery.value, commandContext.value) : null);
+    const commandIndex = ref(0);
+    const commandRows = computed(() => listCommandRows(commandLine.value, commandContext.value));
+    const activeCommandRow = computed(() => commandRows.value[Math.min(commandIndex.value, commandRows.value.length - 1)] ?? null);
+    const commandGhostText = computed(() => commandLine.value ? commandGhost(searchQuery.value, activeCommandRow.value) : "");
+    // A parancsmód billentyűi; true: kezelve.
+    function commandKey(event) {
+      if (event.isComposing) return false;
+      const rows = commandRows.value, row = activeCommandRow.value;
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault?.();
+        if (!event.repeat) chooseCommandRow(row);
+        return true;
+      }
+      const input = event.target;
+      const atEnd = input?.selectionStart === input?.value?.length && input?.selectionEnd === input?.value?.length;
+      if (event.key === "Tab" && !event.shiftKey) {
+        event.preventDefault?.();
+        // Nyilakkal választott sornál a sor szövege, egyébként a következő elágazásig.
+        const next = commandIndex.value > 0 && row && !row.error ? row.title + (row.complete ? " " : "") : completeCommand(searchQuery.value, commandContext.value);
+        if (next !== searchQuery.value) setSearchQuery(next);
+        return true;
+      }
+      if (event.key === "ArrowRight" && atEnd && commandGhostText.value) {
+        event.preventDefault?.();
+        setSearchQuery(searchQuery.value + commandGhostText.value);
+        return true;
+      }
+      if (["ArrowUp", "ArrowDown"].includes(event.key) && rows.length) {
+        event.preventDefault?.();
+        const index = Math.min(commandIndex.value, rows.length - 1), up = event.key === "ArrowUp";
+        commandIndex.value = (index + (up ? -1 : 1) + rows.length) % rows.length;
+        scrollToSearchRow();
+        return true;
+      }
+      return false;
+    }
+    // A sor választása (Enter, kattintás): szót váró parancsnál kiegészítés, hibás értéknél jelzés, egyébként futtatás.
+    function chooseCommandRow(row) {
+      if (!row) { warnNotice("Ismeretlen parancs: " + searchQuery.value + ". A / után a lista mutatja a lehetőségeket.", 4000); return; }
+      if (row.error) { warnNotice(row.error, 4000); return; }
+      if (row.complete) { setSearchQuery(row.title + " "); nextTick(() => searchInput.value?.focus()); return; }
+      runCommand(row.command, row.value, row.arg);
+    }
+
+    function tell(message, ms = 3500) {
+      notice.value = message;
+      setTimeout(() => { if (notice.value === message) notice.value = ""; }, ms);
+    }
+
+    // A parancsok célpontjai a kijelölésből.
+    function commandTargets() {
+      const group = selectionMembers();
+      const nodes = [...group.nodes].map(key => nodeMap.value.get(key)).filter(Boolean);
+      const edges = [...group.edges].map(key => edgeMap.value.get(key)).filter(Boolean);
+      return {nodes, boxes: nodes.filter(node => node.type !== "junction"), edges};
+    }
+    // Mező beállítása a kijelölt (nem foglalt) objektumokon; egy visszavonási lépés. Eredmény: hány objektum változott.
+    function setOnSelected(items, apply) {
+      const free = items.filter(item => !occupied(item.id));
+      for (const item of free) apply(item);
+      if (free.length) modified();
+      if (free.length < items.length) problem.value = "Néhány objektum most más szerkesztésében van: azok nem változtak.";
+      return free.length;
+    }
+    const hasAnyTrait = (node, ...names) => names.some(name => traits(node.type).has(name));
+    // A kijelölt vonalak; ha nincs kijelölt vonal, a kijelölt dobozok vonalai.
+    function commandEdges(targets) {
+      if (targets.edges.length) return targets.edges;
+      const sheet = board.value;
+      return targets.boxes.length ? linesOf(toRaw(sheet.nodes), toRaw(sheet.edges), targets.boxes.map(node => node.id)).map(edge => edgeMap.value.get(edge.id)).filter(Boolean) : [];
+    }
+    // A lap állapot nélküli vizsgálata a szerveren (/api/inspect: ellenőrzés, vázlat), a lap pillanatnyi állapotából.
+    async function inspectSheet(kind) {
+      const response = await fetch("/api/inspect", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+        body: JSON.stringify({sheet: encodeWorksheet(toRaw(board.value)), kind})});
+      if (!response.ok) throw new Error("A vizsgálat nem sikerült (" + response.status + ").");
+      return response.json();
+    }
+    const problemNames = {overlap: "átfedés", too_close: "túl közeli doboz", text_overflow: "kilógó szöveg", line_through_box: "vonal dobozon át",
+      line_through_text: "vonal szövegen át", label_overlap: "egymásra csúszó felirat", label_on_box: "felirat dobozon", crossing: "vonalkeresztezés",
+      isolated: "vonal nélküli doboz", outside_container: "konténerből kilógó doboz", missing_sheet: "hiányzó lap", element_not_found: "hiányzó weboldal-elem",
+      junction_label_overlap: "csomópont címkéje takarva"};
+
+    // Egy parancs végrehajtása a kijelölésen (vagy az egész lapon). `value`: a választott szó értéke vagy a beírt érték.
+    // A módosító parancs egy visszavonási lépés.
+    async function runCommand(command, value, arg = null) {
+      rememberSearch();
+      const sheet = board.value;
+      if (!sheet) return;
+      const targets = commandTargets(), boxes = targets.boxes.map(node => node.id);
+      const name = command.name, need = text => { warnNotice(text + " (/" + name + ").", 4000); };
+      if (command.edits && (readOnly || !online.value)) { warnNotice(readOnly ? readOnlyWarning : "A parancshoz aktív kapcsolat kell.", 5000); return; }
+      if (command.boxes === "some" && !boxes.length) { need("Előbb jelölj ki legalább egy dobozt"); return; }
+      if (command.boxes === 2 && boxes.length !== 2) { need("Pontosan két dobozt jelölj ki"); return; }
+      const nodes = toRaw(sheet.nodes), edges = toRaw(sheet.edges);
+      const single = targets.nodes.length === 1 && !targets.edges.length ? targets.nodes[0] : null;
+      const singleEdge = targets.edges.length === 1 && !targets.nodes.length ? targets.edges[0] : null;
+      const select = (nodeIDs, edgeIDs = []) => selectMembers({nodes: new Set(nodeIDs), edges: new Set(edgeIDs)});
+      const plural = (count, noun) => count + " " + noun;
+      // A vágólapra írás a billentyűleütés pillanatában indul (Safari csak így engedi); a tartalom később érkezik.
+      if (name === "vázlat") {
+        closeSearch();
+        const text = inspectSheet("outline").then(result => result.text);
+        try {
+          if (globalThis.ClipboardItem && navigator.clipboard?.write) {
+            await navigator.clipboard.write([new ClipboardItem({"text/plain": text.then(value => new Blob([value], {type: "text/plain"}))})]);
+          } else await writeText(await text);
+          tell("A lap vázlata a vágólapon.");
+        } catch (error) { problem.value = error.message || "A másolás nem sikerült."; }
+        return;
+      }
+      closeSearch();
+      switch (name) {
+      case "vonalak": {
+        const found = linesOf(nodes, edges, boxes, {direction: value === "out" || value === "in" ? value : "both", between: value === "between"});
+        if (!found.length) {
+          tell({out: "A kijelölt dobozoknak nincs kimenő vonala.", in: "A kijelölt dobozoknak nincs bejövő vonala.", between: "A kijelölt dobozok között nincs vonal."}[value]
+            ?? "A kijelölt dobozoknak nincs vonala.");
+          return;
+        }
+        select([], found.map(edge => edge.id));
+        tell(plural(found.length, "vonal") + " kijelölve.");
+        return;
+      }
+      case "út": {
+        const [first, second] = boxes, directed = value !== "undirected";
+        let paths = shortestPaths(nodes, edges, first, second, {directed});
+        if (!paths.length && directed) paths = shortestPaths(nodes, edges, second, first, {directed});
+        if (!paths.length) {
+          const loose = directed && shortestPaths(nodes, edges, first, second, {directed: false, limit: 1}).length;
+          tell(loose ? "A vonalak irányában nincs út a két doboz között; irány nélkül van: /út iránytalan." : "A két dobozt nem köti össze vonallánc.", 5000);
+          return;
+        }
+        select(paths.flatMap(item => item.boxes), paths.flatMap(item => item.lines));
+        tell((paths[0].boxes.length - 1) + " lépés" + (paths.length > 1 ? ", " + paths.length + " egyforma hosszú út" : "") + ".");
+        return;
+      }
+      case "magányos": {
+        const lonely = isolatedBoxes(nodes, edges);
+        if (!lonely.length) { tell("Minden dobozhoz fut vonal."); return; }
+        select(lonely);
+        tell(plural(lonely.length, "vonal nélküli doboz") + " kijelölve.");
+        return;
+      }
+      case "ismétlődők": {
+        const groups = duplicateGroups(nodes, value ?? "");
+        if (!groups.length) { tell(value ? "Nincs ismétlődő doboz ezzel a szöveggel: " + value + "." : "Nincs ismétlődő doboz."); return; }
+        select(groups.flat());
+        tell(plural(groups.length, "csoport") + ", " + plural(groups.flat().length, "doboz") + " kijelölve.");
+        return;
+      }
+      case "ellenőrzés": {
+        try {
+          const report = await inspectSheet("check");
+          if (report.ok) { tell("A lapon nem találtam hibát."); return; }
+          const nodeIDs = new Set(), edgeIDs = new Set(), counts = new Map();
+          for (const issue of report.issues) {
+            counts.set(issue.problem, (counts.get(issue.problem) ?? 0) + 1);
+            for (const key of [issue.box, ...(issue.boxes ?? []), issue.junction].filter(Boolean)) if (nodeMap.value.has(key)) nodeIDs.add(key);
+            for (const key of [issue.line, ...(issue.lines ?? [])].filter(Boolean)) if (edgeMap.value.has(key)) edgeIDs.add(key);
+          }
+          if (nodeIDs.size || edgeIDs.size) select([...nodeIDs], [...edgeIDs]);
+          const total = report.issues.length + (report.more_issues ?? 0);
+          tell(plural(total, "eltérés") + ": " + [...counts].map(([key, count]) => count + " " + (problemNames[key] ?? key)).join(", ") + ".", 8000);
+        } catch (error) { problem.value = error.message; }
+        return;
+      }
+      case "összeköt": {
+        const [source, target] = boxes;
+        const existing = edges.find(edge => (edge.source === source && edge.target?.node === target) || (edge.source === target && edge.target?.node === source));
+        let lineID = existing?.id;
+        if (existing) tell("A két doboz már össze van kötve: a meglévő vonal kijelölve.");
+        else {
+          if (occupied(source) || occupied(target)) { problem.value = "A doboz most más szerkesztésében van."; return; }
+          lineID = id();
+          sheet.edges.push({id: lineID, source, target: {node: target}, type: value ?? "ortho", appearance: "plain", endArrow: true, labelInLine: true});
+          modified();
+        }
+        if (await selectNode(null, lineID)) selected.value = {kind: "edge", id: lineID};
+        return;
+      }
+      case "középre": {
+        const shift = centeringShift(nodes, edges);
+        if (shift) {
+          if (sheet.nodes.some(node => occupied(node.id))) { problem.value = "Valaki éppen szerkeszt egy dobozt: a lap most nem tolható el."; return; }
+          shiftSheet(sheet.nodes, sheet.edges, shift);
+          modified();
+          // Minden együtt mozdult (a töréspontok is): a vonalakat nem kell újravezetni.
+          if (routeBase) routeBase = routeSnapshot();
+        }
+        const [cx, cy] = center(), k = view.value.k;
+        d3.select(zoomHost()).call(zoom.transform, d3.zoomIdentity.translate(cx - cx * k, cy - cy * k).scale(k));
+        tell(shift ? "A kompozíció a vászon közepére került." : "A kompozíció már a vászon közepén van.");
+        return;
+      }
+      case "doboz": {
+        const node = addNode(worldAtCenter(), value ? {text: value} : {}, !value);
+        if (node && value) await selectNode(node.id);
+        return;
+      }
+      case "név": {
+        if (single && isBox(single)) {
+          if (value === undefined) { startNameEdit(single); return; }
+          if (setOnSelected([single], node => { node.text = value; })) tell("A doboz szövege megváltozott.");
+        } else if (singleEdge) {
+          if (value === undefined) { openProperties("edge", singleEdge.id, true); return; }
+          setOnSelected([singleEdge], edge => { edge.label = value; });
+          tell("A vonal címkéje megváltozott.");
+        } else need("Egy dobozt vagy egy vonalat jelölj ki");
+        return;
+      }
+      case "törlés":
+        if (!targets.nodes.length && !targets.edges.length) { need("Előbb jelölj ki valamit"); return; }
+        deleteSelection();
+        return;
+      case "rendezés":
+        arrangeLayout(value, boxes.length > 1 ? {only: boxes} : {});
+        return;
+      case "igazítás":
+        if (boxes.length < 2 || !batch.value) { need("Legalább két dobozt jelölj ki"); return; }
+        arrangeBoxes(value);
+        return;
+      case "elosztás":
+        if (boxes.length < 3 || !batch.value) { need("Legalább három dobozt jelölj ki"); return; }
+        distributeBoxes(value);
+        return;
+      case "újravezetés": {
+        const chosen = commandEdges(targets).filter(edge => edge.type === "ortho");
+        if (!hasOrthoWires()) { tell("A lapon nincs derékszögű vonal."); return; }
+        if ((targets.edges.length || targets.boxes.length) && !chosen.length) { tell("A kijelöltek között nincs derékszögű vonal."); return; }
+        rerouteWires(chosen.length ? chosen.map(edge => edge.id) : undefined);
+        tell(chosen.length ? plural(chosen.length, "vonal") + " újravezetése." : "A lap derékszögű vonalainak újravezetése.");
+        return;
+      }
+      case "leválasztás":
+        if (!singleEdge) { need("Egy vonalat jelölj ki"); return; }
+        if (!edgeEndpoint(singleEdge, value).node) { tell("Ez a vég nincs dobozhoz kötve."); return; }
+        detach(singleEdge, value);
+        return;
+      case "forma": case "animáció": {
+        const list = targets.nodes.filter(node => hasAnyTrait(node, "shape"));
+        if (!list.length) { need("Jelölj ki dobozt"); return; }
+        const key = name === "forma" ? "shape" : "animation";
+        setOnSelected(list, node => { node[key] = value === "none" ? undefined : value; });
+        tell((name === "forma" ? "Forma: " : "Animáció: ") + arg.word + " (" + plural(list.length, "doboz") + ").");
+        return;
+      }
+      case "szín": case "szövegszín": {
+        if (typeof value === "number" && !(commandContext.value.colors.some(color => color.id === value))) { warnNotice("Nincs ilyen palettaszín: " + value + ".", 4000); return; }
+        const text = name === "szövegszín";
+        const list = targets.nodes.filter(node => text ? hasAnyTrait(node, "text", "fileText") : hasAnyTrait(node, "surface"));
+        const lines = text ? [] : targets.edges;
+        if (!list.length && !lines.length) { need(text ? "Jelölj ki szöveges dobozt" : "Jelölj ki dobozt vagy vonalat"); return; }
+        setOnSelected([...list, ...lines], item => {
+          if (lines.includes(item)) item.color = value;
+          else if (text) item.textColor = value;
+          else { if (!isImage(item)) item.backgroundMode = undefined; item.fill = value; }
+        });
+        tell((text ? "Szövegszín" : "Szín") + " beállítva (" + plural(list.length + lines.length, "objektum") + ").");
+        return;
+      }
+      case "betűméret": {
+        const list = targets.nodes.filter(node => hasAnyTrait(node, "text", "fileText"));
+        if (!list.length) { need("Jelölj ki szöveges dobozt"); return; }
+        setOnSelected(list, node => {
+          if (value === "auto") node.fitText = true;
+          else { node.fitText = undefined; node.fontSize = Math.round(value); }
+        });
+        tell((value === "auto" ? "AutoSize" : "Betűméret: " + Math.round(value)) + " (" + plural(list.length, "doboz") + ").");
+        return;
+      }
+      case "nagybetűs": case "kiemelés": {
+        const key = name === "nagybetűs" ? "uppercase" : "elevated";
+        const list = targets.nodes.filter(node => name === "nagybetűs" ? hasAnyTrait(node, "text", "fileText") : hasAnyTrait(node, "elevation"));
+        if (!list.length) { need("Jelölj ki dobozt"); return; }
+        const on = value ?? !list.every(node => node[key] === true);
+        setOnSelected(list, node => { if (key === "elevated" && on) node.parent = undefined; node[key] = on ? true : undefined; });
+        tell((name === "nagybetűs" ? "NAGYBETŰS: " : "Kiemelés: ") + (on ? "be" : "ki") + ".");
+        return;
+      }
+      case "vonaltípus": case "vonalméret": case "vonalstílus": case "nyíl": {
+        let list = commandEdges(targets);
+        if (name === "nyíl") list = list.filter(edge => !dataLink(edge));
+        if (!list.length) { need("Jelölj ki vonalat, vagy dobozt a vonalaival"); return; }
+        setOnSelected(list, edge => {
+          if (name === "vonaltípus") {
+            // Töréspont és kézi jel csak derékszögű vonalon van: más típusra váltva törlődnek (mint a panelen).
+            if (value !== "ortho") { delete edge.via; delete edge.viaAt; delete edge.route; delete edge.hops; }
+            edge.type = value;
+          } else if (name === "vonalméret") { edge.width = undefined; edge.size = Number(value) === 1 ? undefined : Number(value); }
+          else if (name === "vonalstílus") edge.appearance = value;
+          else { edge.startArrow = value === "start" || value === "both"; edge.endArrow = value === "end" || value === "both"; }
+        });
+        tell(plural(list.length, "vonal") + " módosítva.");
+        return;
+      }
+      case "nagyítás":
+        if (value === "fit") fit();
+        else if (zoom) d3.select(zoomHost()).call(zoom.scaleTo, value / 100);
+        return;
+      case "origó":
+        centerOrigin();
+        return;
+      case "ping":
+        if (!online.value) { warnNotice("A pinghez aktív kapcsolat kell.", 4000); return; }
+        if (targets.nodes.length) ping({node: targets.nodes[0].id});
+        else ping({point: clampPoint(worldAtCenter())});
+        return;
+      case "szerkesztés":
+        if (single) openProperties("node", single.id);
+        else if (singleEdge) openProperties("edge", singleEdge.id);
+        else need("Egy objektumot jelölj ki");
+        return;
+      case "munkalap": case "mappa":
+        addSubworksheet(name === "mappa" ? "folder" : "sheet", value ?? "");
+        return;
+      case "táblázat":
+        transfer(() => newTable(worldAtCenter()));
+        return;
+      case "cellák": case "grafikon":
+        if (!single || !isGrid(single)) { need("Egy táblázatot jelölj ki"); return; }
+        if (name === "cellák") startTableEdit(single); else addChartBox(single, value ?? "bar");
+        return;
+      case "konténer":
+        if (!single || !isStructureFileNode(single)) { need("Egy .json vagy .yaml fájldobozt jelölj ki"); return; }
+        if (value === "schema" && !isSchemaFile(single)) { tell("A fájl nem JSON Schema."); return; }
+        transfer(() => addStructureBox(single, value ?? null));
+        return;
+      case "link":
+        if (!single) { need("Egy dobozt jelölj ki"); return; }
+        if (value === "copy") {
+          if (!single.file) { tell("Csak fájldoboz linkje másolható."); return; }
+          transfer(() => writeText(objectURL(path, single.id)).then(() => tell("A link a vágólapon.")));
+        } else {
+          if (!hasTrait(single, "link") || single.link) { tell(single.link ? "A dobozon már van link." : "Erre a dobozra nem tehető link."); return; }
+          chooseLink(single);
+        }
+        return;
+      case "fájlok":
+        placeFolderFiles();
+        return;
+      case "letöltés":
+        exportPackage({path, csrf, protected: mount.dataset.protected === "true"});
+        return;
+      }
     }
 
     function scrollToSearchRow() {
@@ -12378,9 +12736,19 @@ createApp({
     function renderSearch() {
       if (searchQuery.value === null) return null;
       return h("div", {class: "quick-search panel stack", role: "dialog", "aria-label": "Gyorskereső"}, [
-        h("input", {ref: searchInput, type: "search", value: searchQuery.value, placeholder: "Keresés a munkalapon",
-          "aria-label": "Keresés a munkalapon", onInput: e => setSearchQuery(e.target.value)}),
-        searchHistoryIndex.value >= 0 ? h("ul", {class: "search-history", "aria-label": "Keresési előzmények"},
+        h("div", {class: "search-field"}, [
+          h("input", {ref: searchInput, type: "search", value: searchQuery.value, placeholder: "Keresés a munkalapon (/ parancs)",
+            "aria-label": "Keresés a munkalapon", title: "Keresés; / jellel kezdve parancs (Tab: kiegészítés)", spellcheck: "false", autocomplete: "off", onInput: e => setSearchQuery(e.target.value)}),
+          commandGhostText.value ? h("div", {class: "command-ghost", "aria-hidden": "true"},
+            [h("span", {class: "command-typed"}, searchQuery.value), commandGhostText.value]) : null,
+        ]),
+        commandLine.value ? commandRows.value.map((row, index) => h("div", {key: row.key, class: "search-row command-row",
+          "data-active": row === activeCommandRow.value, "data-error": row.error ? "true" : undefined, onMouseenter: () => { commandIndex.value = index; }}, [
+          button(h("span", {class: "search-title"}, [h("span", [h("strong", row.title), row.hint ? h("span", {class: "command-hint"}, " " + row.hint) : null]),
+            row.summary ? h("span", {class: "command-summary"}, row.summary) : null]), () => chooseCommandRow(row), {
+            symbol: row.command.symbol, title: row.title + " – " + row.summary, onFocus: () => { commandIndex.value = index; },
+          }),
+        ])) : searchHistoryIndex.value >= 0 ? h("ul", {class: "search-history", "aria-label": "Keresési előzmények"},
           searchHistory.map((term, index) => h("li", {key: term, "data-active": index === searchHistoryIndex.value}, [
             button(h("span", {class: "search-title"}, term), () => useSearchHistory(term), {
               symbol: "search", title: term, onFocus: () => { searchHistoryIndex.value = index; },
@@ -12396,7 +12764,8 @@ createApp({
             "aria-label": "Candidate rögzítése · " + hit.title, "aria-pressed": pinnedHits.value.has(hit.key),
             onClick: () => toggleCandidate(hit)}, "☞"),
         ])),
-        searchQuery.value.trim() && !searchHits.value.length ? h("p", "Nincs találat.") : null,
+        commandLine.value && !commandRows.value.length ? h("p", "Nincs ilyen parancs.") :
+          !commandLine.value && searchQuery.value.trim() && !searchHits.value.length ? h("p", "Nincs találat.") : null,
       ]);
     }
 

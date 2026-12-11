@@ -25,6 +25,8 @@
 
 # A `FUTURE.md` nekem szól, ne olvasd és ne módosítsd! 
 
+# Minden MCP-eszköznek, amely az ember számára is értelmesen használható, a szerkesztő keresőjében is meg kell jelennie `/` parancsként, magyar névvel (`server/Public/commands.js`, a parancs `mcp` mezője). Ami nem kerül be, az indokával a `mcpSkipped` listába megy; a `server/Tests/Editor/commands.mjs` ezt ellenőrzi. Új vagy bővített MCP-eszköznél ezt is el kell készíteni (és a helyi menük új műveleteinél is mérlegelni kell a parancsot). A részletek: `server/docs/kereso-parancsok-plan.md`.
+
 # Minden terv vagy tanulmány amit készítesz a `server/docs` alatt legyen ás kapjon `-plan.md` utótagot.
 
 

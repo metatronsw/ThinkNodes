@@ -1922,3 +1922,17 @@ private struct McpShop {
         #expect((try await call("find_path", ["path": path, "from": a, "to": d]))["steps"] as? Int == 1)
     }
 }
+
+/// A szerkesztő /ellenőrzés és /vázlat parancsának vizsgálata (/api/inspect): a check_sheet jelentése és a lap vázlata.
+@Test func sheetInspectionForEditorCommands() throws {
+    func box(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: "Doboz " + id, position: Point(x: x, y: y)) }
+    // a és b egymáson; c magában áll (van vonal a lapon, de hozzá nem fut).
+    let sheet = Worksheet(title: "Vizsgálat", nodes: [box("a", 0, 0), box("b", 10, 0), box("c", 600, 0), box("d", 0, 400)],
+                          edges: [Connection(id: "ad", source: "a", target: ConnectionTarget(node: "d"))])
+    let check = try #require(SheetInspection.answer(sheet, kind: "check").flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    let problems = (check["issues"] as? [[String: Any]] ?? []).compactMap { $0["problem"] as? String }
+    #expect(check["ok"] as? Bool == false && problems.contains("overlap") && problems.contains("isolated"))
+    let outline = try #require(SheetInspection.answer(sheet, kind: "outline").flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    #expect((outline["text"] as? String)?.contains("Doboz c") == true)
+    #expect(SheetInspection.answer(sheet, kind: "other") == nil)
+}

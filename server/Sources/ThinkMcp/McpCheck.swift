@@ -454,3 +454,22 @@ extension McpServer {
         return missing
     }
 }
+
+/// A szerkesztő parancsainak (/ellenőrzés, /vázlat) állapot nélküli vizsgálata a lap pillanatnyi állapotából (a
+/// szerkesztő a lapot küldi, mint a rendezésnél): `check` a check_sheet jelentése, `outline` a lap szöveges vázlata
+/// (export_sheet „outline” szövege). Eredmény: a válasz JSON-ja, nil ismeretlen fajtánál.
+package enum SheetInspection {
+    package static let kinds: Set<String> = ["check", "outline"]
+
+    package static func answer(_ sheet: Worksheet, kind: String) -> Data? {
+        let result: [String: Any]
+        switch kind {
+        case "check": result = SheetCheck.run(sheet, limit: 500).json
+        case "outline":
+            let text = sheetText(sheet)
+            result = ["text": text.text, "truncated": text.truncated]
+        default: return nil
+        }
+        return try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+    }
+}

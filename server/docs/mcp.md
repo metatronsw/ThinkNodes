@@ -374,6 +374,10 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   helyén marad), `inside` (egy konténer tartalma; a konténer a tartalmához méreteződik). A szerkesztő ugyanezt a
   rendezést kínálja a vászon menüjében, csoportos kijelölésen és konténeren.
 
+### Ugyanez kézzel: parancsok a szerkesztő keresőjében
+
+Amit az AI az MCP-n át megtehet, és az embernek is értelmes, az a szerkesztőben is kiadható: a keresőbe (Enter) `/` jellel kezdve parancs írható, magyar névvel (`/vonalak`, `/út`, `/összeköt`, `/ellenőrzés`, `/rendezés`, `/forma rombusz`, `/betűméret 20` …). A teljes lista és az MCP-eszközök megfeleltetése: `docs/kereso-parancsok-plan.md`. Az eszközök neve és leírása angol (az AI így használja a legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
+
 ## 8. Mit kérj az AI-tól (példák)
 
 - „Készíts táblázatot a havi forgalomról összesítő sorral, és mellé vonalgrafikont.”
