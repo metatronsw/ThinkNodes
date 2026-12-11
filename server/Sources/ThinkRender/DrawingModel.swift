@@ -661,6 +661,11 @@ package struct Connection: Equatable, Codable, Sendable {
     package var viaAt: [Double]?
     /// `"manual"`: a töréspontokat kézzel (MCP) adták meg, az automatikus vezetés kihagyja; híján automatikus.
     package var route: String?
+    /// Hidak (docs/vonal-athidalas-plan.md): a pontok, ahol a vonal vízszintes szakasza ívvel lép át egy másik derékszögű
+    /// vonal függőleges szakaszán (`[[x, y], …]`, a töréspontokkal egy koordinátákban: a `viaAt` eltolása rájuk is áll).
+    /// Csak rajz; az útkereső írja (LineRouting.swift orthoHops).
+    package var hops: [[Double]]?
+    package var hopPoints: [Point] { type == .ortho ? (hops ?? []).map { Point(x: $0[0], y: $0[1]) } : [] }
 
     package static let viaLimit = 64
     package static func validVia(_ value: [[Double]]?) -> Bool {
@@ -682,7 +687,7 @@ package struct Connection: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine, labelFlat, via, viaAt, route
+        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine, labelFlat, via, viaAt, route, hops
         case sourcePoint = "srcPt", sourceAnchor = "srcAnchor", sourceAt = "srcAt"
     }
 
@@ -748,6 +753,8 @@ extension Connection {
             let ends = try? fields.decode([Double].self, forKey: .viaAt)
             viaAt = via != nil ? ends.flatMap { Self.validViaAt($0) ? $0 : nil } : nil
             route = (try? fields.decode(String.self, forKey: .route)) == "manual" ? "manual" : nil
+            let jumps = try? fields.decode([[Double]].self, forKey: .hops)
+            hops = jumps.flatMap { !$0.isEmpty && Self.validVia($0) ? $0 : nil }
         }
     }
 }
@@ -838,7 +845,8 @@ package struct Worksheet: Codable, Sendable, Equatable {
                       && validColor($0.strokeColor) && (1...3).contains($0.size ?? 1)
                       && Connection.validLabel($0.label) && Connection.validVia($0.via) && Connection.validViaAt($0.viaAt)
                       && ($0.viaAt == nil || $0.via != nil)
-                      && ($0.type == .ortho || ($0.via == nil && $0.route == nil)) && ($0.route == nil || $0.route == "manual")
+                      && ($0.type == .ortho || ($0.via == nil && $0.route == nil && $0.hops == nil)) && ($0.route == nil || $0.route == "manual")
+                      && Connection.validVia($0.hops)
               })
         else {
             throw RenderError(.invalid, reason: "Érvénytelen munkalapadat.")

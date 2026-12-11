@@ -353,7 +353,7 @@ struct LineStyle: Equatable {
         // Töréspont és kézi jel csak derékszögű vonalon; más típusra váltva törlődnek.
         guard edge.type == .ortho else {
             guard via?.isEmpty ?? true, route == nil else { throw OutlineError("\(place): `via` and `route` need `line: ortho`.") }
-            edge.via = nil; edge.viaAt = nil; edge.route = nil
+            edge.via = nil; edge.viaAt = nil; edge.route = nil; edge.hops = nil
             return
         }
         if let via {

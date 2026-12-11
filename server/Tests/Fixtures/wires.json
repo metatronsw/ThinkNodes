@@ -2550,6 +2550,440 @@
   ]
  },
  {
+  "name": "derékszögű, hidak a vízszintes szakaszon",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": -120
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 280,
+     "y": 160
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b"
+    },
+    "type": "ortho",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      -300,
+      -250
+     ],
+     [
+      280,
+      -250
+     ]
+    ],
+    "hops": [
+     [
+      -100,
+      -250
+     ],
+     [
+      50,
+      -250
+     ],
+     [
+      54,
+      -250
+     ],
+     [
+      277,
+      -250
+     ],
+     [
+      280,
+      -100
+     ]
+    ]
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -300,
+     -160,
+     "L",
+     -300,
+     -240,
+     "Q",
+     -300,
+     -250,
+     -290,
+     -250,
+     "L",
+     -105,
+     -250,
+     "A",
+     5,
+     5,
+     0,
+     0,
+     1,
+     -95,
+     -250,
+     "L",
+     45,
+     -250,
+     "A",
+     5,
+     5,
+     0,
+     0,
+     1,
+     55,
+     -250,
+     "L",
+     270,
+     -250,
+     "Q",
+     280,
+     -250,
+     280,
+     -240,
+     "L",
+     280,
+     107.5
+    ]
+   }
+  ]
+ },
+ {
+  "name": "derékszögű, híd visszafelé haladva, vastag vonalon",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": -120
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 280,
+     "y": 160
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "b",
+    "target": {
+     "node": "a"
+    },
+    "type": "ortho",
+    "appearance": "plain",
+    "endArrow": true,
+    "size": 3,
+    "via": [
+     [
+      280,
+      -250
+     ],
+     [
+      -300,
+      -250
+     ]
+    ],
+    "hops": [
+     [
+      0,
+      -250
+     ]
+    ]
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     280,
+     120,
+     "L",
+     280,
+     -240,
+     "Q",
+     280,
+     -250,
+     270,
+     -250,
+     "L",
+     10.5,
+     -250,
+     "A",
+     10.5,
+     10.5,
+     0,
+     0,
+     0,
+     -10.5,
+     -250,
+     "L",
+     -290,
+     -250,
+     "Q",
+     -300,
+     -250,
+     -300,
+     -240,
+     "L",
+     -300,
+     -189.5
+    ]
+   }
+  ]
+ },
+ {
+  "name": "derékszögű, híd egyenes vonalon",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 300,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b"
+    },
+    "type": "ortho",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      0,
+      0
+     ]
+    ],
+    "hops": [
+     [
+      40,
+      0
+     ]
+    ]
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -230,
+     0,
+     "L",
+     35,
+     0,
+     "A",
+     5,
+     5,
+     0,
+     0,
+     1,
+     45,
+     0,
+     "L",
+     217.5,
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "name": "derékszögű, a híd a töréspontokkal együtt tolódik",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": -120
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 280,
+     "y": 160
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b"
+    },
+    "type": "ortho",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      -400,
+      -350
+     ],
+     [
+      180,
+      -350
+     ]
+    ],
+    "viaAt": [
+     -400,
+     -220,
+     180,
+     60
+    ],
+    "hops": [
+     [
+      -100,
+      -350
+     ]
+    ]
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -300,
+     -160,
+     "L",
+     -300,
+     -240,
+     "Q",
+     -300,
+     -250,
+     -290,
+     -250,
+     "L",
+     -5,
+     -250,
+     "A",
+     5,
+     5,
+     0,
+     0,
+     1,
+     5,
+     -250,
+     "L",
+     270,
+     -250,
+     "Q",
+     280,
+     -250,
+     280,
+     -240,
+     "L",
+     280,
+     107.5
+    ]
+   }
+  ]
+ },
+ {
   "name": "derékszögű, csomópont",
   "nodes": [
    {

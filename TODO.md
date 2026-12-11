@@ -10,6 +10,7 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Derékszögű vonal és vonalvezetés (`route` ág, `server/docs/vonalvezetes-plan.md`)
 - Az útkereső ideje nagy lapon: 300 doboz / ~400 vonal teljes újravezetése debug buildben ~10 mp; release-ben mérni kell, és ha kell, gyorsítani (az A* állapotszáma, a keresési ablak). A részleges (elengedés utáni) újraszámolás ennél jóval kisebb.
+- Híd (kereszteződés íve): a vonalban álló felirat alá eső híd helyét a számítás nem nézi; ha a felirat éppen egy kereszteződésre esik, a híd a felirat rése mellett csonkán látszhat.
 - A dobozon kívüli szöveg (név, megjegyzés) nem része az akadálynak: a vonal átmehet rajta.
 - Közös törzsnél a feliratok a törzsön egymásra kerülhetnek (a terv szerint a szétválás utáni szakaszra kellene tenni).
 * Az AI (MCP) által létrehozott vonal felirata alapból továbbra is a vonal fölött áll (`label_position: above`); legyen ott is a vonalban az alap?

@@ -2331,9 +2331,39 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let endHead = head(ending, points.last ?? beginning, edge.hasEndArrow)
         let lineCorners = corners.isEmpty ? corners
             : roundedWireCorners([startHead.base] + points + [endHead.base], wide: edge.type != .zigzag, cap: cornerCap)
-        let segments = lineCorners.isEmpty
-            ? command + " " + (points + [endHead.base]).map(pair).joined(separator: " ")
-            : lineCorners.map { "L \(pair($0.entry)) Q \(pair($0.corner)) \(pair($0.exit))" }.joined(separator: " ") + " L " + pair(endHead.base)
+        // Hidak (docs/vonal-athidalas-plan.md): a tárolt pontoknál a vízszintes szakasz ívvel lép át a keresztező vonalon.
+        var jumps: [Point] = []
+        if let ortho, !edge.hopPoints.isEmpty {
+            let shift = orthoShift(OrthoBox(sourceNode, point: source), OrthoBox(targetNode, point: target), ends: ortho.points.isEmpty ? nil : edge.viaAt)
+            jumps = edge.hopPoints.map { Point(x: $0.x + shift.x, y: $0.y + shift.y) }
+        }
+        let segments: String
+        if jumps.isEmpty {
+            segments = lineCorners.isEmpty
+                ? command + " " + (points + [endHead.base]).map(pair).joined(separator: " ")
+                : lineCorners.map { "L \(pair($0.entry)) Q \(pair($0.corner)) \(pair($0.exit))" }.joined(separator: " ") + " L " + pair(endHead.base)
+        } else {
+            let radius = hopRadius(edge.lineWidth)
+            var at = startHead.base, parts: [String] = []
+            // Az egy vonalba eső közbenső pont nem sarok: kimarad, hogy a híd a helyére is kerülhessen (geometry.js path).
+            var bends: [Point] = []
+            for (k, point) in points.enumerated() {
+                let before = bends.last ?? startHead.base, after = k + 1 < points.count ? points[k + 1] : endHead.base
+                let level = abs(before.y - point.y) <= 0.5 && abs(point.y - after.y) <= 0.5, upright = abs(before.x - point.x) <= 0.5 && abs(point.x - after.x) <= 0.5
+                if !level && !upright { bends.append(point) }
+            }
+            let jumpCorners = corners.isEmpty || bends.isEmpty ? [] : roundedWireCorners([startHead.base] + bends + [endHead.base], wide: edge.type != .zigzag, cap: cornerCap)
+            if jumpCorners.isEmpty {
+                for point in bends + [endHead.base] { parts.append(hopRun(at, point, hops: jumps, radius: radius, number: number)); at = point }
+            } else {
+                for bend in jumpCorners {
+                    parts.append(hopRun(at, bend.entry, hops: jumps, radius: radius, number: number) + " Q \(pair(bend.corner)) \(pair(bend.exit))")
+                    at = bend.exit
+                }
+                parts.append(hopRun(at, endHead.base, hops: jumps, radius: radius, number: number))
+            }
+            segments = parts.joined(separator: " ")
+        }
         let drawing = "M \(pair(startHead.base)) \(segments)"
         let taper = custom == nil && (edge.type == .arc || rise > 0)
             && edge.appearance == .plain && (edge.hasStartArrow || edge.hasEndArrow)

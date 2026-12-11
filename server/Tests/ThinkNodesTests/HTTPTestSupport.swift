@@ -6,6 +6,14 @@ import VaporTesting
 
 // Közös HTTP-segédfüggvények a tesztekhez (bejelentkezés, mentés, sütik).
 
+/// Ellenőrzés a hosszú forgatókönyv-tesztekhez: ugyanaz, mint az `#expect(feltétel)` (hibánál a hívás sorát jelzi), de
+/// makró nélkül. Egy több száz `#expect`-et tartalmazó async függvény fordítása több GB memóriát kér (a McpTests.swift
+/// 10 GB-ot kért); az ilyen függvényekben ezt kell használni. Rövid tesztben marad az `#expect` (a hibánál az értékeket
+/// is kiírja).
+func verify(_ condition: Bool, _ comment: @autoclosure () -> String = "", sourceLocation: SourceLocation = #_sourceLocation) {
+    if !condition { Issue.record(Comment(rawValue: "Az ellenőrzés nem teljesült. " + comment()), sourceLocation: sourceLocation) }
+}
+
 func remove(_ browser: some TestingApplicationTester, path: String, session: (cookie: String, csrf: String)) async throws -> TestingHTTPResponse {
     try await browser.sendRequest(.DELETE, "/api/worksheet/\(path)", headers: [
         "Cookie": session.cookie, "If-Match": "\"2\"", "X-CSRF-Token": session.csrf

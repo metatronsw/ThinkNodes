@@ -4,7 +4,7 @@ import Foundation
 // csak az alapokat adja, a részletek témánként innen kérhetők. A szöveg angol (a kliensek modellje ezt érti a
 // legbiztosabban); a magyar leírás a docs/mcp.md-ben van. Ha egy eszköz viselkedése változik, itt is át kell írni.
 enum McpGuide {
-    static let topics = ["overview", "projects", "files", "web", "web_lines", "junctions", "tables", "structures", "all"]
+    static let topics = ["overview", "projects", "files", "web", "web_lines", "junctions", "lines", "tables", "structures", "all"]
 
     static func text(_ topic: String) -> String? {
         switch topic {
@@ -15,8 +15,9 @@ enum McpGuide {
         case "web_lines": webLines + "\n\n" + lineIds
         case "tables": tables
         case "junctions": junctions
+        case "lines": lines
         case "structures": structures
-        case "all": [overview, projects, files, web, webLines, lineIds, junctions, tables, structures].joined(separator: "\n\n")
+        case "all": [overview, projects, files, web, webLines, lineIds, junctions, lines, tables, structures].joined(separator: "\n\n")
         default: nil
         }
     }
@@ -336,6 +337,48 @@ enum McpGuide {
         short and is then not written back.
         - You read the real content with read_sheet (the generated boxes) or, exactly, from the file itself.
         - To remove the view, delete the container with edit_sheet delete_boxes; the file stays.
+        """
+
+    static let lines = """
+        ## Right-angled lines (`line: ortho`): code, technical and complex diagrams
+        An ortho line runs in horizontal and vertical pieces with rounded corners. The server finds its path: around \
+        the boxes, parallel lines side by side at an even distance, the ends spread along the side of the box. It is \
+        still one line between two boxes (same `id`, label, style, arrows as any line); the bends are only its \
+        drawing. You never compute coordinates for it.
+
+        When to use it (make it your default there, on every line of the sheet):
+        - Program code and software: class diagrams (inheritance, composition, calls), modules and packages with \
+        their dependencies, call graphs, data flow between functions or services, API and service maps, database \
+        tables with their foreign keys, state machines, build and deploy pipelines, folder and file structures.
+        - Complex relations and complicated structures in any subject: many lines on one sheet, boxes with several \
+        incoming and outgoing lines, long lines across the sheet, containers whose contents are wired to each other, \
+        networks, org charts, process and decision flows, wiring-like diagrams.
+        - Any sheet where straight lines would run through boxes, hide behind them or tangle.
+        When not: mind maps, brainstorming, mood boards and small sketches with a handful of lines read better with \
+        straight or curved lines. Do not mix ortho and other line shapes on one sheet without a reason.
+
+        How:
+        - New sheet: give `line: "ortho"` on every item of `links` (create_sheet / add_to_sheet); lines that come \
+        from `parent` are restyled afterwards with edit_sheet `update_links: [{id, line: "ortho"}, …]` (read_sheet \
+        lists the ids). Existing sheet: the same update_links call converts it.
+        - Layout: `layered` suits flows, dependencies and anything with loops; `down` / `right` suit strict trees; \
+        group the parts of a system in containers (`inside`). After arrange_sheet the ortho lines are routed again.
+        - Crossings: where a horizontal ortho line crosses a vertical one, the horizontal one steps over it with a \
+        small arc (a bridge). This is automatic and only between ortho lines; you do not set anything. Fewer \
+        crossings are still better: check_sheet reports `crossings`, and a better layout or box order removes most.
+        - Sides: route_lines `lines: [{id, from_side: "right", to_side: "left"}]` makes a line leave and enter on the \
+        side you name (top, right, bottom, left), e.g. every dependency leaves at the bottom and enters at the top.
+        - One source, many targets (a base class, a bus, a shared service): route_lines `bundle: ["<box id>"]` makes \
+        the same-looking ortho lines of that box share one trunk and part later, with a dot at the fork. They stay \
+        separate lines. `unbundle` turns it off.
+        - Spacing: route_lines `margin` (distance from boxes, default 16) and `spacing` (between parallel lines, \
+        default 12) for a whole-sheet routing.
+        - A fixed path by hand is rarely needed: `via: [[x, y], …]` on the line (it becomes `route: manual`); \
+        `route: "auto"` or route_lines gives it back to the server.
+        - `unrouted_lines` in a result: those lines found no free path and are drawn straight; move the boxes \
+        apart (or call arrange_sheet) and they are routed again by themselves.
+        - Meaning stays in the style, not in the shape: dashed = optional or indirect, thickness = importance, \
+        colour = kind of relation (e.g. inheritance vs. call), label = the name of the relation.
         """
 
     static let junctions = """

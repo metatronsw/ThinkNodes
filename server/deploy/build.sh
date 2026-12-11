@@ -45,6 +45,7 @@ Options:
 Environment:
   THINKNODES_BUILD_SYSTEM  Linux: SwiftPM build system (default: native; Swift Build cannot read the
                      version of the GNU linker on Fedora).
+  THINKNODES_JOBS    Parallel compile jobs (default: 3 on macOS, 8 on Linux, never more than the cores).
   THINKNODES_SWIFT   Swift executable to use as it is (default: the version in deploy/swift.env – Linux:
                      the newest usable /opt/swift-<version> for latest, else /opt/swift-<SWIFT_LINUX>;
                      macOS: ~/X-Code/RunTime/Swift/<SWIFT_MACOS>, swiftly or the PATH; another version
@@ -190,7 +191,12 @@ if [[ "$platform" == macOS && "$(xcrun --sdk macosx --show-sdk-version | cut -d.
     done
 fi
 
-jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+# Fordítási szálak: a fejlesztőgépen (macOS, 8 GB memória) legfeljebb 3, a szerveren (Linux) legfeljebb 8 – több
+# párhuzamos fordító a memóriát fogyasztja el. A gép magjainál több soha; THINKNODES_JOBS-szal más is kérhető.
+cores="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+if [[ "$platform" == macOS ]]; then jobs=3; else jobs=8; fi
+((jobs > cores)) && jobs="$cores"
+[[ "${THINKNODES_JOBS:-}" =~ ^[1-9][0-9]*$ ]] && jobs="$THINKNODES_JOBS"
 # Linux: a SwiftPM saját (native) fordítórendszere. Az újabb Swift (6.4) alapból a Swift Buildet használja, ami a linkert
 # Apple-módra kérdezi (`ld -version_details`), és a Fedora GNU ld-jének válaszán elakad („Could not parse output … as
 # JSON”). THINKNODES_BUILD_SYSTEM-mel más is kérhető (pl. swiftbuild).

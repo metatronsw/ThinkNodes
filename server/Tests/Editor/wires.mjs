@@ -61,6 +61,15 @@ const setups = {
     edges: [wire("e1", "a", "b", {type: "ortho", via: [[-400, -350], [180, -350]], viaAt: [-400, -220, 180, 60]})]},
   "derékszögű, csak az egyik vég mozdult (nincs tolás)": {nodes: slanted,
     edges: [wire("e1", "a", "b", {type: "ortho", via: [[-300, -250], [280, -250]], viaAt: [-300, -120, 100, 160]})]},
+  // Hidak (docs/vonal-athidalas-plan.md): a tárolt pontoknál a vízszintes szakasz félkörrel lép át; a sarokhoz túl közeli,
+  // a függőleges szakaszra eső és az egymáshoz túl közeli pont kimarad.
+  "derékszögű, hidak a vízszintes szakaszon": {nodes: slanted,
+    edges: [wire("e1", "a", "b", {type: "ortho", via: [[-300, -250], [280, -250]], hops: [[-100, -250], [50, -250], [54, -250], [277, -250], [280, -100]]})]},
+  "derékszögű, híd visszafelé haladva, vastag vonalon": {nodes: slanted,
+    edges: [wire("e1", "b", "a", {type: "ortho", size: 3, via: [[280, -250], [-300, -250]], hops: [[0, -250]]})]},
+  "derékszögű, híd egyenes vonalon": {nodes: row, edges: [wire("e1", "a", "b", {type: "ortho", via: [[0, 0]], hops: [[40, 0]]})]},
+  "derékszögű, a híd a töréspontokkal együtt tolódik": {nodes: slanted,
+    edges: [wire("e1", "a", "b", {type: "ortho", via: [[-400, -350], [180, -350]], viaAt: [-400, -220, 180, 60], hops: [[-100, -350]]})]},
   "derékszögű, csomópont": {nodes: [box("a", -300, 0), {...box("j", 200, 150, {w: 10, h: 10}), type: "junction", shape: "ellipse", text: ""}],
     edges: [wire("e1", "a", "j", {type: "ortho", via: [[0, 0], [0, 150]]}), wire("e2", "j", "a", {type: "ortho", endArrow: false})]},
   // (A szabad végű vonal a szerveren a többi vonal alatt, előbb rajzolódik: külön esetben áll.)

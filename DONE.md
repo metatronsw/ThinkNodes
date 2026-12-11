@@ -1,3 +1,7 @@
+- 2026-12-11 · Tesztek fordítási memóriája: a McpTests.swift 10 GB-ot, a WorksheetTests.swift 1,8 GB-ot kért a fordítótól az óriás async tesztfüggvények miatt; szakaszokra bontva 1,2 GB és 0,4 GB (a tesztmodul fordításának csúcsa 1,4 GB).
+- 2026-12-11 · Fordítási szálak: macOS-en legfeljebb 3, Linuxon 8 (`deploy/build.sh`, `test.sh`, `THINKNODES_JOBS`).
+- 2026-12-11 · MCP: ajánlás a derékszögű vonalra programkód és összetett szerkezetek rajzához (utasítás, `line` leírás, új `lines` útmutató-téma).
+- 2026-12-11 · Derékszögű vonalak kereszteződése: a vízszintes szakasz ívvel lép át a függőlegesen (`hops` mező, az útkereső számolja, mindkét rajzoló rajzolja; LowPerformance módban nem).
 - 2026-12-11 · Vonal: az „Automatikus vezetés” kapcsoló megszűnt; a feliratkapcsoló megfordult („Felirat a vonal fölött”), a vonalban álló felirat nem ugrik a vonal fölé, derékszögű vonalon a leghosszabb szakaszra kerül.
 - 2026-12-11 · Csomópont: nagyobb fogó (16 képpont a kör körül, 50% alatt 24); vonaltípusok új sorrendje a választóban.
 - 2026-12-11 · Új „Derékszögű” (`ortho`) vonaltípus töréspontokkal (`via`), a két rajzolóban egyformán; a szerver útkeresője (LineRouting.swift) kikerüli a dobozokat és egymás mellé teszi a párhuzamos vonalakat.

@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {orthoRoute, orthoBox, orthoForks, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=56";
+import {orthoRoute, orthoBox, orthoForks, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=57";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=26";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -1861,13 +1861,15 @@ createApp({
       target = place(target, edge.target.anchor, edge.target.at);
       const start = source?.position ?? edge.sourcePoint, end = target?.position ?? edge.target.point;
       const paired = anchored ? 0 : pairedWidth(edge);
-      const inputs = [graphics.value, edge.type, edge.via, edge.viaAt, nested, paired, paired && edgePaint(edge).lineWidth,
+      // LowPerformance módban a hidak (kereszteződések ívei) nem rajzolódnak.
+      const plain = lowPerformance.value;
+      const inputs = [graphics.value, edge.type, edge.via, edge.viaAt, edge.hops, plain, nested, paired, paired && edgePaint(edge).lineWidth,
         start.x, start.y, source?.width, source?.height, source?.shape, source?.type,
         end.x, end.y, target?.width, target?.height, target?.shape, target?.type,
         texts?.source?.boxes, texts?.source?.centre.x, texts?.source?.centre.y, texts?.target?.boxes, texts?.target?.centre.x, texts?.target?.centre.y];
       const cached = edgeGeometries.get(edge);
       if (cached && inputs.every((value, i) => value === cached.inputs[i])) return cached.geometry;
-      const geometry = edgeGeometry(edge, id => id === edge.source ? source : target, nested, paired, texts);
+      const geometry = edgeGeometry(edge, id => id === edge.source ? source : target, nested, paired, texts, plain);
       edgeGeometries.set(edge, {inputs, geometry});
       return geometry;
     }
@@ -3018,7 +3020,10 @@ createApp({
         for (const [id, old] of routeBase.boxes) if (!now.boxes.has(id)) changed.push({id, x: old.x, y: old.y, w: old.w, h: old.h});
         // Átkötött, új vagy automatikusra visszaállított vonal: név szerint.
         for (const [id, {line, mark}] of now.lines) if (!line.manual && routeBase.lines.get(id)?.mark !== mark) only.add(id);
-        if (!changed.length && !only.size && !routeWanted.all) { routeBase = now; return; }
+        // Eltűnt derékszögű vonal (törlés, típusváltás): a rajta átlépő hidakat a szerver újraszámolja.
+        let gone = false;
+        for (const id of routeBase.lines.keys()) if (!now.lines.has(id)) { gone = true; break; }
+        if (!changed.length && !only.size && !routeWanted.all && !gone) { routeBase = now; return; }
       }
       routeBusy = true;
       const wanted = {release: new Set(routeWanted.release), command: routeWanted.command}, entry = undo.value.at(-1);
@@ -3056,10 +3061,16 @@ createApp({
           if (!sameValue(raw.via, via) || !sameValue(raw.viaAt, at)) { edge.via = via; if (at) edge.viaAt = at; else delete edge.viaAt; touched = true; }
         } else if ((via || cleared.has(edge.id)) && (raw.via || raw.viaAt)) { delete edge.via; delete edge.viaAt; touched = true; }
         if (wanted.release.has(edge.id) && raw.route) { delete edge.route; touched = true; }
+        // Hidak: a válasz az egész lapra szól; amelyik vonal nincs benne, annak nincs hídja.
+        if (result.hops) {
+          const hops = result.hops[edge.id];
+          if (hops?.length) { if (!sameValue(raw.hops, hops)) { edge.hops = hops; touched = true; } }
+          else if (raw.hops) { delete edge.hops; touched = true; }
+        }
       }
       if (wanted.command && result.blocked?.length) warnNotice(result.blocked.length + " vonalnak nincs szabad útja a dobozok között; egyenesen maradt.");
       if (!touched) return;
-      const keys = ["via", "viaAt", "route"];
+      const keys = ["via", "viaAt", "route", "hops"];
       const extra = worksheetChanges(historyBase, snapshotBoard()).filter(change => change.group === "edges" && keys.includes(change.key));
       if (!extra.length) return;
       // A napló alapja csak ezekkel a mezőkkel lép előre (a szerkesztés alatt álló mező változása a saját lépésében marad).
@@ -4937,7 +4948,7 @@ createApp({
       const tail = {...copy(edge), id: id(), source: joint.id, startArrow: false, label: ""};
       delete tail.sourcePoint; delete tail.sourceAnchor; delete tail.sourceAt;
       // Derékszögű vonal: a két fél új vonal, az útjukat az újravezetés adja (a kézi jel a régi vonalé volt).
-      for (const half of [head, tail]) { delete half.via; delete half.viaAt; delete half.route; }
+      for (const half of [head, tail]) { delete half.via; delete half.viaAt; delete half.route; delete half.hops; }
       board.value.nodes.push(joint);
       dropParent(joint);
       board.value.edges.splice(index, 1, head, tail);
@@ -12888,7 +12899,7 @@ createApp({
         ]),
         group("Vonaltípus", [optionPicker("Vonaltípus", lineTypes, value("type", "straight"), v => {
           // Töréspont és kézi jel csak derékszögű vonalon van: más típusra váltva törlődnek.
-          if (v !== "ortho") for (const edge of edges) { delete edge.via; delete edge.viaAt; delete edge.route; }
+          if (v !== "ortho") for (const edge of edges) { delete edge.via; delete edge.viaAt; delete edge.route; delete edge.hops; }
           change("type", v);
         }, lineTypeSymbol, "lineType"),
         ]),

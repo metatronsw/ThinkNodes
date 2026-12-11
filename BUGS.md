@@ -6,6 +6,7 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Derékszögű vonal, vonalvezetés, dobozrendezés (2026-12-11, `route` ág)
++ Híd a kereszteződésnél: szemmel nincs megnézve a szerkesztőben (ív alakja vastag / animált / szaggatott vonalon, LowPerformance váltás, visszavonás).
 + Szemmel nincs megnézve a szerkesztőben: derékszögű vonal rajzolása és típusváltás, újravezetés doboz / vonalvég elengedésekor, húzás közbeni ideiglenes alak, visszavonás egy lépésben, „Újravezetés”, „Automatikus vezetés”.
 + Szemmel nincs megnézve: „Dobozok rendezése” a vászon menüjéből, csoportos kijelölésen és konténeren (új ikonok a gyors eszközökben), „Vonalak összefogása” és az elágazási pont.
 + Szemmel nincs megnézve: a fordított feliratkapcsoló és az új ikon, a vonalban álló felirat helye (rövid és derékszögű vonalon), a csomópont megfoghatósága távoli nézetben, a vonaltípusok új sorrendje.

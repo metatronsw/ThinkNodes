@@ -598,7 +598,32 @@ export function junctionLabelPlacement(node, directions = []) {
   if (angle > 90 || angle < -90) return {angle: angle > 0 ? angle - 180 : angle + 180, x: -r, y: 4, anchor: "end"};
   return {angle, x: r, y: 4, anchor: "start"};
 }
-export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null) {
+// A töréspontok (és a hidak) eltolása, ha a vonal mindkét vége ugyanannyival mozdult el a számolás óta (OrthoLine.swift
+// orthoShift; az orthoRoute ugyanezt alkalmazza a töréspontokra).
+function orthoShift(s, t, ends) {
+  if (ends?.length !== 4) return null;
+  const dx = s.x - ends[0], dy = s.y - ends[1];
+  return (dx || dy) && Math.abs(t.x - ends[2] - dx) < .01 && Math.abs(t.y - ends[3] - dy) < .01 ? {x: dx, y: dy} : null;
+}
+// Hidak (docs/vonal-athidalas-plan.md): a híd ívének sugara, és egy egyenes szakasz (`a` → `b`) rajza a rá eső hidakkal –
+// vízszintes szakaszon minden hídnál fölfelé domborodó félkör, a szakasz végétől legalább sugárnyira; a túl közeli hidak
+// közül az első marad (OrthoLine.swift hopRadius, hopRun; egyezniük kell).
+export const hopRadius = lineWidth => Math.max(5, lineWidth);
+function hopRun(a, b, hops, r) {
+  const end = `L ${b.x} ${b.y}`;
+  if (!hops.length || Math.abs(a.y - b.y) > .5 || Math.abs(b.x - a.x) <= 2 * r) return end;
+  const forward = b.x > a.x, low = Math.min(a.x, b.x) + r, high = Math.max(a.x, b.x) - r, d = forward ? r : -r;
+  let out = "", last = null;
+  for (const hop of hops.filter(hop => Math.abs(hop.y - a.y) < .75 && hop.x >= low && hop.x <= high).sort((p, q) => forward ? p.x - q.x : q.x - p.x)) {
+    if (last !== null && Math.abs(hop.x - last) < 2 * r + .5) continue;
+    out += `L ${hop.x - d} ${a.y} A ${r} ${r} 0 0 ${forward ? 1 : 0} ${hop.x + d} ${a.y} `;
+    last = hop.x;
+  }
+  return out + end;
+}
+
+// `plain`: hidak nélkül (a szerkesztő LowPerformance módja).
+export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null, plain = false) {
   let sourceNode = findNode(edge.source);
   let targetNode = findNode(edge.target.node);
   if (paired && !nested && sourceNode && targetNode && edge.type !== "ortho" && !isDataLink(edge, findNode)) {
@@ -666,7 +691,33 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   const rounded = command === "L" && points.length && (wavy || ortho || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
   const wide = ortho ? 10 : type !== "zigzag";
   const corners = rounded ? roundedCorners(from, points, to, wide) : [];
+  // Hidak: a tárolt pontoknál a vízszintes szakasz ívvel lép át a keresztező vonalon.
+  let jumps = null, jumpRadius = 0;
+  if (ortho && !plain && edge.hops?.length) {
+    const shift = ortho.points.length ? orthoShift(orthoBox(sourceNode, source), orthoBox(targetNode, target), edge.viaAt) : null;
+    jumps = edge.hops.map(([x, y]) => ({x: x + (shift?.x ?? 0), y: y + (shift?.y ?? 0)}));
+    jumpRadius = hopRadius(edgePaint(edge).lineWidth);
+  }
   const path = (start, end) => {
+    if (jumps) {
+      let at = start;
+      const parts = [], bends = [];
+      // Az egy vonalba eső közbenső pont nem sarok: kimarad, hogy a híd a helyére is kerülhessen (Rendering.swift).
+      points.forEach((point, k) => {
+        const before = bends.at(-1) ?? start, after = points[k + 1] ?? end;
+        const level = Math.abs(before.y - point.y) <= .5 && Math.abs(point.y - after.y) <= .5, upright = Math.abs(before.x - point.x) <= .5 && Math.abs(point.x - after.x) <= .5;
+        if (!level && !upright) bends.push(point);
+      });
+      if (!rounded || !bends.length) for (const point of [...bends, end]) { parts.push(hopRun(at, point, jumps, jumpRadius)); at = point; }
+      else {
+        for (const [entry, corner, exit] of roundedCorners(start, bends, end, wide)) {
+          parts.push(`${hopRun(at, entry, jumps, jumpRadius)} Q ${pair(corner)} ${pair(exit)}`);
+          at = exit;
+        }
+        parts.push(hopRun(at, end, jumps, jumpRadius));
+      }
+      return `M ${pair(start)} ${parts.join(" ")}`;
+    }
     if (!rounded) return `M ${pair(start)} ${command} ${[...points, end].map(pair).join(" ")}`;
     const bends = roundedCorners(start, points, end, wide);
     return `M ${pair(start)} ${bends.map(([entry, corner, exit]) =>

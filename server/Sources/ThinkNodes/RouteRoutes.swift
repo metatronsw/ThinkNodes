@@ -77,8 +77,21 @@ struct RouteLinesRequest: Content {
         let result = routeScene(obstacles: boxes.map(\.obstacle), lines: scene, explicit: Set(only ?? []), changed: old, all: all == true,
                                 options: RouteOptions(margin: margin ?? 16, spacing: spacing ?? 12))
         func rounded(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+        // Hidak az egész lapra, a vezetés utáni útvonalakból (az újraszámoltaké az új, a többié a küldött töréspontok).
+        let sizes = Dictionary(boxes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func box(_ end: RouteLinesRequest.End) -> OrthoBox {
+            guard let id = end.node, let host = sizes[id], host.dot != true, end.pinned != true else { return OrthoBox(x: end.x, y: end.y) }
+            return OrthoBox(x: host.x, y: host.y, w: host.w / 2, h: host.h / 2)
+        }
+        let dropped = Set(result.blocked).union(result.nested)
+        let hops = orthoHops(lines.compactMap { line in
+            if dropped.contains(line.id) { return nil }
+            let fresh = result.via[line.id]
+            return HopLine(id: line.id, source: box(line.s), target: box(line.t), via: fresh ?? (line.via ?? []).map { Point(x: $0[0], y: $0[1]) },
+                           ends: fresh != nil ? result.ends[line.id] : line.at, width: line.width ?? 2, bundle: line.bundle)
+        })
         return RouteLinesResponse(via: result.via.mapValues { $0.map { [rounded($0.x), rounded($0.y)] } }, at: result.ends,
-                                  cleared: (result.blocked + result.nested).sorted(), blocked: result.blocked)
+                                  cleared: (result.blocked + result.nested).sorted(), blocked: result.blocked, hops: hops)
     }
 }
 
@@ -89,6 +102,8 @@ struct RouteLinesResponse: Content {
     var at: [String: [Double]]
     var cleared: [String]
     var blocked: [String]
+    /// Hidak a lap minden derékszögű vonalára (vonal → pontok); amelyik vonal nincs benne, annak nincs hídja.
+    var hops: [String: [[Double]]] = [:]
 }
 
 /// A `/api/arrange` kérése: a lap (a mentés formájában), az elrendezés és a kör.

@@ -99,3 +99,32 @@ package func orthoForks(_ paths: [[Point]]) -> [[Point]] {
     }
     return result
 }
+
+/// A töréspontok (és a hidak) eltolása, ha a vonal mindkét vége ugyanannyival mozdult el a számolás óta (`ends`: a két
+/// vég akkori közepe); különben nulla. Az `orthoRoute` ugyanezt a szabályt alkalmazza a töréspontokra.
+package func orthoShift(_ s: OrthoBox, _ t: OrthoBox, ends: [Double]?) -> (x: Double, y: Double) {
+    guard let ends, ends.count == 4 else { return (0, 0) }
+    let dx = s.x - ends[0], dy = s.y - ends[1]
+    return (dx != 0 || dy != 0) && abs(t.x - ends[2] - dx) < 0.01 && abs(t.y - ends[3] - dy) < 0.01 ? (dx, dy) : (0, 0)
+}
+
+/// A híd ívének sugara a vonal vastagságából (geometry.js hopRadius; egyezniük kell).
+package func hopRadius(_ lineWidth: Double) -> Double { max(5, lineWidth) }
+
+/// Egy egyenes szakasz (`a` → `b`) rajza a rá eső hidakkal: vízszintes szakaszon minden hídnál fölfelé domborodó félkör
+/// (SVG `A`), a szakasz végétől legalább sugárnyira; a túl közeli hidak közül az első marad. Eredmény: az útparancsok a
+/// szakasz végéig (`L …`). A szerkesztő párja: geometry.js hopRun.
+package func hopRun(_ a: Point, _ b: Point, hops: [Point], radius r: Double, number: (Double) -> String) -> String {
+    let end = "L \(number(b.x)) \(number(b.y))"
+    guard !hops.isEmpty, abs(a.y - b.y) <= 0.5, abs(b.x - a.x) > 2 * r else { return end }
+    let forward = b.x > a.x, low = min(a.x, b.x) + r, high = max(a.x, b.x) - r
+    let on = hops.filter { abs($0.y - a.y) < 0.75 && $0.x >= low && $0.x <= high }.sorted { forward ? $0.x < $1.x : $0.x > $1.x }
+    var out = "", last: Double?
+    for hop in on {
+        if let last, abs(hop.x - last) < 2 * r + 0.5 { continue }
+        let d = forward ? r : -r
+        out += "L \(number(hop.x - d)) \(number(a.y)) A \(number(r)) \(number(r)) 0 0 \(forward ? 1 : 0) \(number(hop.x + d)) \(number(a.y)) "
+        last = hop.x
+    }
+    return out + end
+}

@@ -589,6 +589,11 @@ Vonal két doboz, csomópont vagy szabad pont között.
   érintett vonalakra (`POST /api/route-lines`, állapot nélkül), a mozdulat visszavonási lépésébe olvasztva; húzás közben
   az utolsó törésponttól derékszögű törés megy a mozgó végig. `route: "manual"`: kézzel (MCP-ből) adott út, az automatika
   kihagyja; a vonal „Újravezetés” parancsa oldja fel. Más típusra váltva a töréspontok törlődnek.
+- **Híd a kereszteződésnél (`hops`, 2026-12-11; `docs/vonal-athidalas-plan.md`):** ahol egy derékszögű vonal vízszintes
+  szakasza egy másik derékszögű vonal függőleges szakaszát keresztezi, a vízszintes félkörívvel lép át. A pontokat az
+  útkereső számolja minden vezetéskor az egész lapra (`orthoHops`), és a vonalon tárolja (`hops`: `[[x, y], …]`,
+  legfeljebb 64, a töréspontokkal együtt tolódik); a rajzolók csak kirajzolják (`hopRun`). Saroknál, vonalvégnél és egy
+  köteg tagjai között nincs híd. A szerkesztő LowPerformance módban nem rajzolja.
 - **Közös törzs:** a doboz `bundle: true` jelével („Vonalak összefogása”) az egyforma színű, vastagságú, megjelenésű és
   nyilazású derékszögű vonalai ugyanott hagyják el a dobozt és együtt futnak az elágazásig; ott pont rajzolódik
   (`orthoForks` mindkét rajzolóban).

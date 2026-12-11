@@ -44,6 +44,7 @@ Témák:
   core       Minden Swift-teszt (Model.swift, Server.swift, Package.swift … módosításakor)
 
 Környezet:
+  THINKNODES_JOBS   Fordítási szálak száma (alapból macOS-en 3, Linuxon 8, a magok számánál több soha)
   THINKNODES_SWIFT  Swift 6 (alapból ~/X-Code/RunTime/Swift/6.0.3, swiftly vagy a PATH)
   THINKNODES_NODE   Node.js (alapból a PATH, majd ~/X-Code/RunTime/NodeJS)
 
@@ -252,7 +253,12 @@ if ((swift_all || ${#swift_list[@]})); then
         printf '\n== Swift build (debug)\n'
         build_started=$SECONDS
         build_log="$(mktemp -t thinknodes-test-build)"
-        "$swift_bin" build --build-tests "${swift_paths[@]}" >"$build_log" 2>&1
+        # Fordítási szálak (mint a deploy/build.sh-ban): macOS-en legfeljebb 3, Linuxon 8, a magok számánál több soha.
+        cores="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+        if [[ "$(uname -s)" == Darwin ]]; then jobs=3; else jobs=8; fi
+        ((jobs > cores)) && jobs="$cores"
+        [[ "${THINKNODES_JOBS:-}" =~ ^[1-9][0-9]*$ ]] && jobs="$THINKNODES_JOBS"
+        "$swift_bin" build --build-tests -j "$jobs" "${swift_paths[@]}" >"$build_log" 2>&1
         build_status=$?
         # Csak a saját modulok fordítása és a hibák látszanak.
         grep -E 'error:|Compiling (ThinkNodes|ThinkTable)|Build complete' "$build_log"

@@ -852,8 +852,102 @@ extension Worksheet {
             if explicit.contains(id) { edges[index].route = nil }
         }
         summary.blocked = result.blocked; summary.nested = result.nested
+        writeHops()
         return summary
     }
+
+    /// A hidak újraszámolása a lap minden derékszögű vonalára, a mostani útvonalakból (vezetés után, és ha a vonalak
+    /// alakja másképp változott).
+    package mutating func writeHops() {
+        let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var lines: [HopLine] = []
+        for edge in edges where edge.type == .ortho {
+            let s = edge.source.flatMap { byID[$0] }, t = edge.target.node.flatMap { byID[$0] }
+            guard let a = s?.position ?? edge.sourcePoint, let b = t?.position ?? edge.target.point else { continue }
+            if let s, let t, s.id == t.id { continue }
+            let bundle = edge.source.flatMap { byID[$0]?.bundle == true ? $0 + "|" + edge.bundleLook : nil }
+                ?? edge.target.node.flatMap { byID[$0]?.bundle == true ? $0 + "|" + edge.bundleLook : nil }
+            lines.append(HopLine(id: edge.id, source: OrthoBox(s, point: a), target: OrthoBox(t, point: b), via: edge.viaPoints, ends: edge.viaAt,
+                                 width: edge.lineWidth, bundle: bundle))
+        }
+        let found = orthoHops(lines)
+        for index in edges.indices where edges[index].type == .ortho || edges[index].hops != nil {
+            edges[index].hops = edges[index].type == .ortho ? found[edges[index].id] : nil
+        }
+    }
+}
+
+/// Egy derékszögű vonal a hídszámításhoz: a két vég doboza, a töréspontok (a `ends` eltolási szabályával), a vastagság
+/// és a köteg (a közös törzs tagjai egymáson nem hidalnak).
+package struct HopLine {
+    package var id: String
+    package var source: OrthoBox, target: OrthoBox
+    package var via: [Point]
+    package var ends: [Double]?
+    package var width: Double
+    package var bundle: String?
+
+    package init(id: String, source: OrthoBox, target: OrthoBox, via: [Point], ends: [Double]? = nil, width: Double = 2, bundle: String? = nil) {
+        self.id = id; self.source = source; self.target = target; self.via = via; self.ends = ends; self.width = width; self.bundle = bundle
+    }
+}
+
+/// Hidak (docs/vonal-athidalas-plan.md): ahol egy vonal vízszintes szakasza egy másik vonal függőleges szakaszát
+/// keresztezi, a vízszintes kap hidat. Nincs híd saroknál és vonalvégnél (ott kanyar vagy csatlakozás van, nem átmenő
+/// kereszteződés), és egy köteg tagjai között. Eredmény: vonal → pontok (két tizedesre, legfeljebb 64, a töréspontok
+/// koordinátáiban: a `ends` szerinti eltolás levonva); a híd nélküli vonal kimarad.
+package func orthoHops(_ lines: [HopLine]) -> [String: [[Double]]] {
+    struct Run { var line: Int, at: Double, low: Double, high: Double }
+    var across: [Run] = [], down: [Run] = []
+    for (index, line) in lines.enumerated() {
+        let route = orthoRoute(line.source, line.target, via: line.via, ends: line.ends)
+        // Az egy vonalba eső szomszédos szakaszok egy szakasznak számítanak (az egyenes vonal közbenső pontja nem sarok).
+        var path: [Point] = []
+        for point in [route.from] + route.points + [route.to] {
+            if path.count >= 2 {
+                let p = path[path.count - 2], q = path[path.count - 1]
+                if (abs(p.y - q.y) <= 0.5 && abs(q.y - point.y) <= 0.5) || (abs(p.x - q.x) <= 0.5 && abs(q.x - point.x) <= 0.5) { path.removeLast() }
+            }
+            path.append(point)
+        }
+        for (a, b) in zip(path, path.dropFirst()) {
+            if abs(a.y - b.y) <= 0.5, abs(a.x - b.x) > 0.5 { across.append(Run(line: index, at: a.y, low: min(a.x, b.x), high: max(a.x, b.x))) }
+            else if abs(a.x - b.x) <= 0.5, abs(a.y - b.y) > 0.5 { down.append(Run(line: index, at: a.x, low: min(a.y, b.y), high: max(a.y, b.y))) }
+        }
+    }
+    guard !across.isEmpty, !down.isEmpty else { return [:] }
+    down.sort { $0.at < $1.at }
+    let columns = down.map(\.at)
+    // A sarok lekerekítése (10) a függőleges szakasz végén; a vízszintesén az ív sugara is.
+    let corner = 10.0
+    var found: [Int: [Point]] = [:]
+    for run in across {
+        let radius = hopRadius(lines[run.line].width), low = run.low + radius + corner, high = run.high - radius - corner
+        guard low <= high else { continue }
+        // Az első függőleges szakasz, amelynek helye ≥ low (felezéses keresés).
+        var first = 0, last = columns.count
+        while first < last { let mid = (first + last) / 2; if columns[mid] < low { first = mid + 1 } else { last = mid } }
+        var k = first
+        while k < down.count, down[k].at <= high {
+            let other = down[k]
+            k += 1
+            guard other.line != run.line, run.at >= other.low + corner, run.at <= other.high - corner else { continue }
+            if let bundle = lines[run.line].bundle, bundle == lines[other.line].bundle { continue }
+            found[run.line, default: []].append(Point(x: other.at, y: run.at))
+        }
+    }
+    var result: [String: [[Double]]] = [:]
+    for (index, points) in found {
+        let line = lines[index]
+        let shift = line.via.isEmpty ? (x: 0.0, y: 0.0) : orthoShift(line.source, line.target, ends: line.ends)
+        var unique: [[Double]] = []
+        for point in points.sorted(by: { $0.y != $1.y ? $0.y < $1.y : $0.x < $1.x }) {
+            let pair = [((point.x - shift.x) * 100).rounded() / 100, ((point.y - shift.y) * 100).rounded() / 100]
+            if unique.last != pair { unique.append(pair) }
+        }
+        result[line.id] = Array(unique.prefix(Connection.viaLimit))
+    }
+    return result
 }
 
 extension Worksheet {

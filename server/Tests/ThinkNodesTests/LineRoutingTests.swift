@@ -279,7 +279,9 @@ func writeRoutingDemoSheet() throws {
     loose.endArrow = true
     let edges = [wire("fa", "forras", "a"), wire("fb", "forras", "b"), wire("fc", "forras", "c"),
                  wire("bv", "b", "vege", label: "megkerüli"), wire("av", "a", "vege"), wire("cv", "c", "vege"),
-                 wire("af", "a", "fent"), wire("cl", "c", "lent"), wire("lk", "lent", "k1"), wire("k12", "k1", "k2"), wire("vk", "vege", "k2"), loose]
+                 wire("af", "a", "fent"), wire("cl", "c", "lent"), wire("lk", "lent", "k1"), wire("k12", "k1", "k2"), wire("vk", "vege", "k2"),
+                 // Keresztező vonalak: a kereszteződéseknél híd (docs/vonal-athidalas-plan.md).
+                 wire("fl", "fent", "lent", label: "keresztez"), wire("ak1", "a", "k1"), loose]
     var sheet = Worksheet(title: "Vonalvezetés", text: "Derékszögű vonalak próbalapja: mozgasd a dobozokat, a vonalak elengedéskor újravezetődnek.", nodes: nodes, edges: edges)
     let summary = sheet.routeOrthoLines(all: true)
     try sheet.validate()
@@ -289,4 +291,62 @@ func writeRoutingDemoSheet() throws {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try encoder.encode(sheet).write(to: url)
     print("ROUTE_DEMO routed \(summary.routed.count) blocked \(summary.blocked) nested \(summary.nested)")
+}
+
+// Hidak (docs/vonal-athidalas-plan.md): a vízszintes szakasz hidal a függőlegesen; saroknál, vonalvégnél és kötegen belül nem.
+private func hopLine(_ id: String, _ points: [Point], bundle: String? = nil) -> HopLine {
+    let first = points.first!, last = points.last!
+    let via: [Point] = Array(points.dropFirst().dropLast())
+    return HopLine(id: id, source: OrthoBox(x: first.x, y: first.y), target: OrthoBox(x: last.x, y: last.y), via: via, bundle: bundle)
+}
+private func hopXs(_ found: [String: [[Double]]], _ id: String) -> [Double] {
+    let points: [[Double]] = found[id] ?? []
+    return points.map { $0[0] }
+}
+
+@Test func hopsWhereHorizontalCrossesVertical() throws {
+    let across: [Point] = [Point(x: -200, y: 0), Point(x: 0, y: 0), Point(x: 200, y: 0)]
+    let down: [Point] = [Point(x: 50, y: -200), Point(x: 50, y: 0.2), Point(x: 50, y: 200)]
+    // Egy vízszintes és egy függőleges vonal: a vízszintes kap hidat a metszéspontban.
+    let cross = orthoHops([hopLine("h", across), hopLine("v", down)])
+    let crossH: [Double] = hopXs(cross, "h"), crossV: [Double] = hopXs(cross, "v")
+    #expect(crossH == [50])
+    #expect(crossV.isEmpty)
+    // A függőleges vonal a vízszintesen ér véget (csatlakozás), vagy a sarkánál keresztezi: nincs híd.
+    let ending: [Point] = [Point(x: 50, y: -200), Point(x: 50, y: -100), Point(x: 50, y: 0)]
+    let joint = orthoHops([hopLine("h", across), hopLine("v", ending)])
+    #expect(joint.isEmpty)
+    let bent: [Point] = [Point(x: -200, y: 0), Point(x: 60, y: 0), Point(x: 60, y: 200)]
+    let straight: [Point] = [Point(x: 50, y: -200), Point(x: 50, y: 0), Point(x: 50, y: 200)]
+    let corner = orthoHops([hopLine("h", bent), hopLine("v", straight)])
+    #expect(corner.isEmpty)
+    // Egy köteg tagjai egymáson nem hidalnak; több kereszteződés sorban áll.
+    let left: [Point] = [Point(x: -80, y: -200), Point(x: -80, y: 0), Point(x: -80, y: 200)]
+    let right: [Point] = [Point(x: 120, y: 200), Point(x: 120, y: 0), Point(x: 120, y: -200)]
+    let bundled = orthoHops([hopLine("h", across, bundle: "k"), hopLine("v", straight, bundle: "k"), hopLine("w", left), hopLine("z", right)])
+    let bundledH: [Double] = hopXs(bundled, "h")
+    #expect(bundledH == [-80, 120])
+}
+
+// Lapon: a vezetés beírja a hidakat, a rajzban ív (A parancs) jelenik meg; a keresztező vonal törlésével a híd is eltűnik.
+@Test func worksheetRoutingWritesHops() throws {
+    func node(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: 80, shape: .rectangle) }
+    func wire(_ id: String, _ a: String, _ b: String) -> Connection { Connection(id: id, source: a, target: ConnectionTarget(node: b), type: .ortho) }
+    let nodes: [Idea] = [node("a", -400, 0), node("b", 400, 0), node("c", 0, -300), node("d", 0, 300)]
+    var sheet = Worksheet(title: "Hidak", nodes: nodes, edges: [wire("ab", "a", "b"), wire("cd", "c", "d")])
+    _ = sheet.routeOrthoLines(all: true)
+    let ab: Int = sheet.edges[0].hops?.count ?? 0, cd: Int = sheet.edges[1].hops?.count ?? 0
+    #expect(ab == 1)
+    #expect(cd == 0)
+    try sheet.validate()
+    let svg: String = boardSVG(sheet)
+    let arc: Bool = svg.contains(" A 5.000 5.000 0 0 1 ")
+    #expect(arc)
+    let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(sheet))
+    let kept: Bool = saved.edges[0].hops == sheet.edges[0].hops
+    #expect(kept)
+    sheet.edges.remove(at: 1)
+    sheet.writeHops()
+    let left: Int = sheet.edges[0].hops?.count ?? 0
+    #expect(left == 0)
 }

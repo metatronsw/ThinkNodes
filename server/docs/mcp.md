@@ -343,6 +343,13 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   a dobozokat, a párhuzamos vonalak egymás mellett futnak. Minden írás (`create_sheet`, `add_to_sheet`, `edit_sheet`,
   `add_chart`, `arrange_sheet`) után az érintett derékszögű vonalak útja újraszámolódik; az AI-nak töréspontot adnia
   nem kell. Ha egy vonal nem talál szabad utat, a válasz `unrouted_lines` mezője sorolja fel (egyenesen rajzolódik).
+- **Mikor ajánlja a szerver az AI-nak (az utasításban, a `line` mező leírásában és a `guide` `lines` témájában):**
+  alapértelmezésként derékszögű vonalat használjon, ha programkódot vagy más műszaki szerkezetet rajzol (osztályok,
+  modulok és függőségek, hívási gráf, adatfolyam, adatbázistáblák, állapotgép, folyamat), és ha a kapcsolatok
+  összetettek vagy a szerkezet bonyolult (sok vonal, több be- és kimenő vonalú dobozok, kereszteződések, dobozokon
+  átfutó vonalak). Gondolattérképhez, laza vázlathoz marad az egyenes vagy íves vonal.
+- **Híd a kereszteződésnél:** ahol két derékszögű vonal keresztezi egymást, a vízszintes ívvel lép át a függőlegesen.
+  Automatikus (minden MCP-írás után az egész lapra újraszámolódik), az AI-nak nincs vele teendője.
 - **Kézi út:** a vonal `via` mezője (`[[x, y], …]`, a `from` végtől a `to` végig) rögzíti az utat; a vonal `route: manual`
   lesz, az automatika kihagyja, a `read_sheet` ilyenkor mutatja a `via`-t. `via: []` vagy `route: "auto"` visszaadja az
   automatikának.

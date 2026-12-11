@@ -72,9 +72,18 @@ struct McpServer: @unchecked Sendable {
         Right-angled lines: `line: ortho` draws a line with right-angle bends that the server routes by itself: \
         around the boxes, parallel lines side by side, the ends spread along the side of the box, and it is routed \
         again whenever boxes move, appear or disappear (also after arrange_sheet). It is still ONE line between its \
-        two boxes; the bend points are only how it is drawn and you normally never give them. Prefer ortho for \
-        flowcharts, architecture and network diagrams and any dense sheet with many lines; keep straight or curved \
-        lines for mind maps and loose sketches. route_lines routes again on request and takes the side a line should \
+        two boxes; the bend points are only how it is drawn and you normally never give them. Where a horizontal \
+        ortho line crosses a vertical one it steps over it with a small arc (a bridge), so crossing lines stay \
+        readable; this is automatic. USE ORTHO BY DEFAULT in two cases. (1) Whenever you draw or visualise program \
+        code or anything technical: classes and their relations, modules and dependencies, call graphs, data flow, \
+        database tables and their keys, APIs and services, state machines, pipelines, file and folder structures. \
+        (2) Whenever the relations are complex or the structure is complicated: many lines, boxes with several \
+        incoming and outgoing lines, lines that would cross boxes or each other, containers with lines between \
+        their contents, org charts, networks, flowcharts and architecture diagrams. Set `line: ortho` on every line \
+        of such a sheet (one visual language per sheet), and pick a matching layout (`layered` for flows, `down` or \
+        `right` for trees). Keep straight or curved lines for mind maps, brainstorming and loose sketches with few \
+        lines. If a sheet has become hard to read because lines run through boxes or tangle, switch its lines to \
+        ortho with edit_sheet update_links. Details: guide topic `lines`. route_lines routes again on request and takes the side a line should \
         leave or enter; `via` on a line fixes its path by hand (route: manual) until you set `route: auto`. \
         route_lines `bundle` makes the same-looking ortho lines of a box share one trunk and fan out later (a bus, \
         one source feeding many targets); they remain separate lines.
@@ -100,7 +109,7 @@ struct McpServer: @unchecked Sendable {
         relation; `style: dotted` is a loose reference ("see also"); `thickness: 2–3` marks the main \
         path or the strongest relation; `arrow: none` is an association without direction, `arrow: both` a mutual \
         relation; `animated: true` shows a live flow (data, money, movement) and should be rare. `line` only changes \
-        the drawing (straight, curve, arc, zigzag, lightning, rope, wavy), not the meaning. Label a line when the relation \
+        the drawing (straight, curve, arc, zigzag, lightning, rope, wavy, ortho), not the meaning. Label a line when the relation \
         has a name ("causes", "part of"). Every line has an `id` (read_sheet lists it, add_links returns it): use it in \
         update_links and delete_links; `from` + `to` also work while there is only one line between those two boxes. \
         Between two boxes there is normally one line per direction. A second line in the same direction is only \
@@ -149,7 +158,7 @@ struct McpServer: @unchecked Sendable {
         box (`to_element`: the element's id). set_public makes a file or web page readable without signing in: only \
         when the user asks.
 
-        Details and examples: call guide (topics: overview, files, web, web_lines, junctions, tables, structures) before your first upload, web \
+        Details and examples: call guide (topics: overview, files, web, web_lines, junctions, lines, tables, structures) before your first upload, web \
         page, line to a page element, table or chart.
 
         Deleting a sheet or folder moves it to the project's trash, where a person can restore it. Before your first \
@@ -225,7 +234,7 @@ struct McpServer: @unchecked Sendable {
         "arrow": ["type": "string", "enum": LineStyle.arrows, "description": "Arrow heads (default end; none: association, both: mutual)."],
         "style": ["type": "string", "enum": LineStyle.styles, "description": "plain: direct relation; dashed: optional, planned or weak; dotted: loose reference. For the main path use thickness 2–3."],
         "thickness": ["type": "integer", "minimum": 1, "maximum": 3, "description": "1 thin (default), 2 medium, 3 heavy."],
-        "line": ["type": "string", "enum": LineStyle.lines.map(\.name), "description": "How the line is drawn (default straight). ortho: a right-angled line that the server routes around the boxes by itself, parallel lines side by side; best for flowcharts, architecture and dense diagrams."],
+        "line": ["type": "string", "enum": LineStyle.lines.map(\.name), "description": "How the line is drawn (default straight). ortho: a right-angled line that the server routes around the boxes by itself, parallel lines side by side, with a small bridge where two lines cross. Use ortho for every line when you visualise program code or other technical structures (classes, modules, dependencies, data flow, database tables, state machines), and whenever the relations are complex (many lines, crossings, lines that would run through boxes). Straight or curve: mind maps and loose sketches."],
         "via": ["type": "array", "items": ["type": "array", "items": ["type": "number"]], "description": "Only with line: ortho, and rarely needed: the bend points of the line by hand, [[x, y], …] in sheet coordinates from the `from` end to the `to` end; the line then keeps this path (route: manual). [] returns it to automatic routing."] as [String: Any],
         "route": ["type": "string", "enum": LineStyle.routes, "description": "Only with line: ortho. auto (default): the server routes the line and re-routes it when boxes move; manual: the line keeps its current path."],
         "color": ["type": "string", "description": "A colour name or #rrggbb."],
@@ -568,7 +577,7 @@ struct McpServer: @unchecked Sendable {
         ]),
         ("guide", false, [
             "name": "guide", "title": "How to use ThinkNodes (detailed guide)",
-            "description": "Returns the detailed guide of a topic, with rules and examples: overview (the whole system and working order), projects (paths, several projects, what you may not do), files (images and data, ZIP upload, using a file on several sheets), web (web pages, live and passive boxes, JavaScript approval, public pages), web_lines (lines to buttons and other elements inside a web page box), junctions (dots where lines meet: waypoints and distributors), tables (tables, formulas, charts), structures (a .json file as nested boxes kept in sync with the file, and the JSON Schema view: what the boxes, rule lines and arrows mean, what can be changed where), all.",
+            "description": "Returns the detailed guide of a topic, with rules and examples: overview (the whole system and working order), projects (paths, several projects, what you may not do), files (images and data, ZIP upload, using a file on several sheets), web (web pages, live and passive boxes, JavaScript approval, public pages), web_lines (lines to buttons and other elements inside a web page box), junctions (dots where lines meet: waypoints and distributors), lines (right-angled ortho lines: when to use them, code and complex diagrams, routing, sides, shared trunk, bridges), tables (tables, formulas, charts), structures (a .json file as nested boxes kept in sync with the file, and the JSON Schema view: what the boxes, rule lines and arrows mean, what can be changed where), all.",
             "inputSchema": ["type": "object", "properties": [
                 "topic": ["type": "string", "enum": McpGuide.topics]
             ] as [String: Any], "required": ["topic"]] as [String: Any],
@@ -873,6 +882,8 @@ struct McpServer: @unchecked Sendable {
                 var result = try work(&sheet)
                 // Derékszögű vonalak: a módosítás által érintettek útja újraszámolódik, még a mentés előtt.
                 let routing = sheet.rerouteOrthoLines(after: current)
+                // Hidak: az egész lapra, akkor is, ha útvonal nem változott (pl. törölt vagy más típusra váltott vonal).
+                sheet.writeHops()
                 if !routing.blocked.isEmpty {
                     result["unrouted_lines"] = routing.blocked
                     result["routing_note"] = "These ortho lines found no free path between the boxes and are drawn straight; move the boxes apart."
