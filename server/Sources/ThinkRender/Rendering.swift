@@ -2456,8 +2456,21 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             i += 1
         }
         let a = samples[i], b = samples[i+1], fraction = lengths[i] == 0 ? 0 : remaining/lengths[i]
-        let center = Point(x: a.x+(b.x-a.x)*fraction, y: a.y+(b.y-a.y)*fraction)
+        var center = Point(x: a.x+(b.x-a.x)*fraction, y: a.y+(b.y-a.y)*fraction)
         var angle = atan2(b.y-a.y,b.x-a.x) * 180 / Double.pi
+        var labelSpan = lengths.reduce(0, +)
+        if ortho != nil {
+            // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (geometry.js measure).
+            var best = 0
+            labelSpan = -1
+            for k in 0..<(vertices.count - 1) {
+                let part = hypot(vertices[k + 1].x - vertices[k].x, vertices[k + 1].y - vertices[k].y)
+                if part > labelSpan + 1e-6 { labelSpan = part; best = k }
+            }
+            let p = vertices[best], q = vertices[best + 1]
+            center = Point(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
+            angle = atan2(q.y - p.y, q.x - p.x) * 180 / Double.pi
+        }
         if angle > 90 { angle -= 180 }
         if angle < -90 { angle += 180 }
         // A felirat elrendezése (geometry.js wireLabelLayout; egyezniük kell): sima, többsoros szöveg, középre igazítva. A
@@ -2467,7 +2480,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         // edgePaint labelSize; egyezniük kell).
         let fontSize = min(22, 12 + edge.strokeWidth)
         let lineHeight = fontSize * wireLabelLineHeight
-        let pathLength = lengths.reduce(0, +)
+        let pathLength = labelSpan
         func widest(_ rows: [String]) -> Double { rows.map { textWidth($0, size: fontSize) }.max() ?? 0 }
         func centred(_ rows: [String]) -> [Double] { rows.indices.map { (Double($0) - Double(rows.count - 1) / 2) * lineHeight } }
         let reach = (vertices.map { hypot($0.x - center.x, $0.y - center.y) }.max() ?? 0) + 40 + 2 * lineWidth
@@ -2485,15 +2498,15 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             }
         }
         var rows: [String], baselines: [Double], clip: String?
-        let room = min(alongLabel(beginning), alongLabel(ending)), gapPadding = min(8, room / 5)
+        let room = min(alongLabel(beginning), alongLabel(ending)), gapPadding = min(8, max(2, room / 5))
         if flat {
             rows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0)
             let hx = widest(rows) / 2 + 6, hy = Double(rows.count) * lineHeight / 2 + 3, extent = reach + hx + hy
             clip = "M \(number(-extent)) \(number(-extent)) H \(number(extent)) V \(number(extent)) H \(number(-extent)) Z M \(number(-hx)) \(number(-hy)) H \(number(hx)) V \(number(hy)) H \(number(-hx)) Z"
             baselines = centred(rows)
-        } else if inlineLabel, room >= 2, case let inRows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0.8 * pathLength),
-                  widest(inRows) <= 2 * (room - gapPadding) {
-            rows = inRows
+        } else if inlineLabel {
+            // A vonalban kért felirat mindig a vonal síkjában marad (rövid vonalon is).
+            rows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0.8 * pathLength)
             let gap = number(widest(rows) / 2 + gapPadding), extent = number(reach)
             clip = "M -\(extent) -\(extent) H -\(gap) V \(extent) H -\(extent) Z M \(gap) -\(extent) H \(extent) V \(extent) H \(gap) Z"
             baselines = centred(rows)

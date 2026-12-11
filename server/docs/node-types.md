@@ -588,7 +588,7 @@ Vonal két doboz, csomópont vagy szabad pont között.
   első / utolsó töréspont merőleges vetülete a doboz oldalára. Újravezetés: doboz vagy vonalvég elengedésekor, csak az
   érintett vonalakra (`POST /api/route-lines`, állapot nélkül), a mozdulat visszavonási lépésébe olvasztva; húzás közben
   az utolsó törésponttól derékszögű törés megy a mozgó végig. `route: "manual"`: kézzel (MCP-ből) adott út, az automatika
-  kihagyja; a vonal „Automatikus vezetés” kapcsolója oldja fel. Más típusra váltva a töréspontok törlődnek.
+  kihagyja; a vonal „Újravezetés” parancsa oldja fel. Más típusra váltva a töréspontok törlődnek.
 - **Közös törzs:** a doboz `bundle: true` jelével („Vonalak összefogása”) az egyforma színű, vastagságú, megjelenésű és
   nyilazású derékszögű vonalai ugyanott hagyják el a dobozt és együtt futnak az elágazásig; ott pont rajzolódik
   (`orthoForks` mindkét rajzolóban).

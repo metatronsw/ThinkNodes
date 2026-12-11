@@ -76,12 +76,12 @@
    "items": [
     "lineType-straight",
     "lineType-sCurve",
-    "lineType-zigzag",
-    "lineType-lightning",
+    "lineType-ortho",
     "lineType-arc",
     "lineType-rope",
+    "lineType-zigzag",
     "lineType-wavy",
-    "lineType-ortho"
+    "lineType-lightning"
    ]
   },
   "lineAppearance": {
@@ -243,19 +243,18 @@
     [
      "lineType-straight",
      "lineType-sCurve",
-     "lineType-zigzag",
-     "lineType-lightning",
+     "lineType-ortho",
      "lineType-arc",
      "lineType-rope",
+     "lineType-zigzag",
      "lineType-wavy",
-     "lineType-ortho",
-     "line-auto-route"
+     "lineType-lightning"
     ],
     [
      "lineAppearance-plain",
      "lineAppearance-dashed",
      "lineAppearance-dotted",
-     "label-in-line",
+     "label-above",
      "label-flat",
      "line-animation"
     ],
@@ -621,10 +620,9 @@
   "web-scale, web-reload, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés (a böngészők ikonjával; az oldal a kezdőlapjáról újra betöltődik); mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
   "anchor-source, anchor-target": "Vonal: az élő weboldal egy eleméhez kötött vég (horgony) leválasztása – a vég a doboz egészéhez kötődik (ha van horgony)",
   "lineType-<típus>, lineAppearance-<megjelenés>": "Vonal típusa és megjelenése",
-  "line-auto-route": "Derékszögű vonal: automatikus vezetés be / ki (kikapcsolva a vonal a mostani útján marad)",
   "delete": "Törlés (minden objektumon)",
   "ping": "Ping (minden objektumon; vonalnál a kattintás pontja)",
-  "line-color, label-in-line, label-flat, line-animation, arrow-start, arrow-end, endpoint-source, endpoint-target": "Vonal: szín, felirat a vonalban, animáció, nyilak, végpontok leválasztása / lekötése",
+  "line-color, label-above, label-flat, line-animation, arrow-start, arrow-end, endpoint-source, endpoint-target": "Vonal: szín, felirat a vonal fölött (alapból a vonalban áll), animáció, nyilak, végpontok leválasztása / lekötése",
   "edit-name": "Név szerkesztése a vásznon: doboz szövege, fájlnév (a doboz fölötti felirat), vonal és csomópont címkéje",
   "edit-comment": "Megjegyzés szerkesztése a vásznon, a doboz alatt (sima doboz, fájldoboz, előnézetes doboz, grafikon)",
   "text-left, text-center, text-right": "Megjegyzés igazítása: balra, középre, jobbra (a .web dobozon a Megjegyzés szerkesztése mellett)",

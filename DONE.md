@@ -1,3 +1,5 @@
+- 2026-12-11 · Vonal: az „Automatikus vezetés” kapcsoló megszűnt; a feliratkapcsoló megfordult („Felirat a vonal fölött”), a vonalban álló felirat nem ugrik a vonal fölé, derékszögű vonalon a leghosszabb szakaszra kerül.
+- 2026-12-11 · Csomópont: nagyobb fogó (16 képpont a kör körül, 50% alatt 24); vonaltípusok új sorrendje a választóban.
 - 2026-12-11 · Új „Derékszögű” (`ortho`) vonaltípus töréspontokkal (`via`), a két rajzolóban egyformán; a szerver útkeresője (LineRouting.swift) kikerüli a dobozokat és egymás mellé teszi a párhuzamos vonalakat.
 - 2026-12-11 · Szerkesztő: a derékszögű vonalak elengedéskor maguktól újravezetődnek (`/api/route-lines`), a változás a mozdulat visszavonási lépésébe kerül; „Újravezetés” és „Automatikus vezetés” parancs.
 - 2026-12-11 · MCP: `line: ortho`, `via` / `route` mező, automatikus újravezetés minden írás után, új `route_lines` eszköz.

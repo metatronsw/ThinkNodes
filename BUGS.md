@@ -8,6 +8,7 @@ Jelölés – minden tétel ezzel kezdődik:
 ### Derékszögű vonal, vonalvezetés, dobozrendezés (2026-12-11, `route` ág)
 + Szemmel nincs megnézve a szerkesztőben: derékszögű vonal rajzolása és típusváltás, újravezetés doboz / vonalvég elengedésekor, húzás közbeni ideiglenes alak, visszavonás egy lépésben, „Újravezetés”, „Automatikus vezetés”.
 + Szemmel nincs megnézve: „Dobozok rendezése” a vászon menüjéből, csoportos kijelölésen és konténeren (új ikonok a gyors eszközökben), „Vonalak összefogása” és az elágazási pont.
++ Szemmel nincs megnézve: a fordított feliratkapcsoló és az új ikon, a vonalban álló felirat helye (rövid és derékszögű vonalon), a csomópont megfoghatósága távoli nézetben, a vonaltípusok új sorrendje.
 - Böngészőben nincs kipróbálva a `/api/route-lines` és a `/api/arrange` végpont a szerkesztőből (csak egységtesztek és a szerkesztő Node-tesztjei futottak).
 - Nincs mérve: a húzás indulási késése és a pásztázás a változások után (`chrome-dragdelay.mjs`); az útkereső ideje release buildben.
 

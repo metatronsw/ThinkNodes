@@ -353,9 +353,12 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
    a 20 képpontos fogók a pár képpontos dobozokat eltakarták, a kattintás a vonalvéget fogta meg a doboz helyett. */
 .dom-canvas .wire-hit { stroke-width: min(calc(14px / var(--world-k, 1)), 28px); }
 .dom-canvas .wire-handle { stroke-width: min(calc(20px / var(--world-k, 1)), 40px); }
-/* A csomópont fogója kicsinyítve is nagy marad (képernyőn ~13 képpont a kör körül, legfeljebb 200 egység): távoli nézetben
-   is könnyen megfogható, és a fölötte álló réteg miatt a vonalvég fogója előtt kapja a kattintást. */
-.dom-canvas .junction-handle { stroke-width: min(calc(26px / var(--world-k, 1)), 200px); }
+/* A csomópont fogója bő (képernyőn ~16 képpont a kör körül), és a fölötte álló réteg miatt a vonalvég fogója és a vonal
+   találati sávja előtt kapja a kattintást. */
+.dom-canvas .junction-handle { stroke-width: calc(32px / var(--world-k, 1)); }
+/* Távoli nézetben (50% alatt) a csomópont pár képpontos: a fogója ott még nagyobb (képernyőn ~24 képpont a kör körül,
+   legfeljebb 600 egység), hogy a belé futó vonalak találati sávja előtt biztosan megfogható legyen. */
+.dom-canvas [data-far] .junction-handle { stroke-width: min(calc(48px / var(--world-k, 1)), 600px); }
 /* 50% alatt (editor.js placeWorld: data-far a világon) a dobozhoz kötött vonalvég nem fogható meg, a kattintás a dobozé;
    a kijelölt vonal végei (editor.js HandleLayer: .selected-handles) és a szabad vonalvégek megfoghatók maradnak. */
 [data-far] [data-endpoint-handles] > .wire-handle.is-attached { pointer-events: none; }

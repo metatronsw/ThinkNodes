@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {orthoRoute, orthoBox, orthoForks, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=55";
+import {orthoRoute, orthoBox, orthoForks, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=56";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=26";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -7690,7 +7690,7 @@ createApp({
       const node = {...makeNode({x: table.position.x + table.width / 2 + width / 2 + 80, y: table.position.y}, "chart"),
         width, height, fontSize: 13, chart: {kind}};
       board.value.nodes.push(node);
-      board.value.edges.push({id: id(), source: table.id, target: {node: node.id}, type: "straight", appearance: "plain"});
+      board.value.edges.push({id: id(), source: table.id, target: {node: node.id}, type: "straight", appearance: "plain", labelInLine: true});
       modified();
       openForWriting(node);
     }
@@ -8616,7 +8616,7 @@ createApp({
       const node = {...makeNode(freeSpot(source, width, height), "box"), width, height, name: nodeName(source), fill: 0,
         alignment: "left", verticalAlignment: "top", structure: kind ? {kind} : {}};
       sheet.nodes.push(node);
-      sheet.edges.push({id: id(), source: source.id, target: {node: node.id}, type: "straight", appearance: "plain"});
+      sheet.edges.push({id: id(), source: source.id, target: {node: node.id}, type: "straight", appearance: "plain", labelInLine: true});
       modified();
     }
     // Szabad hely a `near` doboztól jobbra (lefelé haladva): ahol a `width` × `height` méretű doboz nem takar mást.
@@ -8650,7 +8650,7 @@ createApp({
       const left = {position: {x: container.position.x - container.width / 2 - 80 - width - 80, y: container.position.y}, width: 0, height: container.height};
       const source = {...makeNode(freeSpot(left, width, height), properties.type), ...properties, width, height};
       sheet.nodes.push(source);
-      sheet.edges.push({id: id(), source: source.id, target: {node: container.id}, type: "straight", appearance: "plain"});
+      sheet.edges.push({id: id(), source: source.id, target: {node: container.id}, type: "straight", appearance: "plain", labelInLine: true});
       const digest = module.textDigest(text);
       container.structure = {digest, boxes: digest};
       fileTexts.value = new Map(fileTexts.value).set(fileTextKey(source), text);
@@ -12891,13 +12891,12 @@ createApp({
           if (v !== "ortho") for (const edge of edges) { delete edge.via; delete edge.viaAt; delete edge.route; }
           change("type", v);
         }, lineTypeSymbol, "lineType"),
-          // Derékszögű vonal: az utat az automatika adja; kikapcsolva (kézi – pl. az MCP által megadott töréspontok) a
-          // vonal a mostani útján marad. Visszakapcsolva újraszámolódik.
-          edges.every(edge => edge.type === "ortho") ? tool("line-auto-route", iconToggle("Automatikus vezetés", edges.every(edge => edge.route !== "manual"),
-            () => change("route", edges.every(edge => edge.route !== "manual") ? "manual" : undefined), icon("route"))) : null]),
+        ]),
         group("Megjelenés", [h("div", {class: "property-options line-appearance-options"}, [
           optionPicker("Megjelenés", lineAppearances, value("appearance", "plain"), v => change("appearance", v), lineAppearanceSymbol, "lineAppearance"),
-          tool("label-in-line", iconToggle("Felirat a vonalban", all("labelInLine", false), () => change("labelInLine", all("labelInLine", false) ? undefined : true), icon("wire-label"))),
+          // A felirat alapból a vonalban áll (a vonal a helyén megszakad); a kapcsoló a vonal fölé teszi.
+          tool("label-above", iconToggle("Felirat a vonal fölött", edges.every(edge => !edge.labelInLine),
+            () => change("labelInLine", edges.every(edge => !edge.labelInLine) ? true : undefined), icon("wire-label-above"))),
           // Vízszintes felirat a vonal közepén, a vonal a felirat helyén megszakad (nem követi a vonal irányát; csak a
           // Shift+Enter tör sort).
           tool("label-flat", iconToggle("Felirat vízszintesen a vonal közepén", all("labelFlat", false), () => change("labelFlat", all("labelFlat", false) ? undefined : true), icon("wire-label-flat"))),

@@ -11,7 +11,8 @@ Jelölés – minden tétel ezzel kezdődik:
 # Derékszögű vonal és vonalvezetés (`route` ág, `server/docs/vonalvezetes-plan.md`)
 - Az útkereső ideje nagy lapon: 300 doboz / ~400 vonal teljes újravezetése debug buildben ~10 mp; release-ben mérni kell, és ha kell, gyorsítani (az A* állapotszáma, a keresési ablak). A részleges (elengedés utáni) újraszámolás ennél jóval kisebb.
 - A dobozon kívüli szöveg (név, megjegyzés) nem része az akadálynak: a vonal átmehet rajta.
-- A felirat a vonal felénél áll, nem a leghosszabb szakaszon; közös törzsnél a feliratok a törzsön egymásra kerülhetnek (a terv szerint a szétválás utáni szakaszra kellene tenni).
+- Közös törzsnél a feliratok a törzsön egymásra kerülhetnek (a terv szerint a szétválás utáni szakaszra kellene tenni).
+* Az AI (MCP) által létrehozott vonal felirata alapból továbbra is a vonal fölött áll (`label_position: above`); legyen ott is a vonalban az alap?
 - Csomópont beszúrásakor a két fél töréspontjai nem osztódnak szét, hanem törlődnek és újraszámolódnak (a terv szétosztást írt).
 - Rendezés konténeren belül: a megnőtt konténer rálóghat a szomszédaira (a külső dobozok nem húzódnak el), és a külső konténere sem nő vele.
 - Közös törzs: a köteg vonalai nem mindig ugyanabban a pontban ágaznak le (az egyik a rés közepén, a másik a céldobozok előtt); szebb volna egy közös elágazási oszlop.

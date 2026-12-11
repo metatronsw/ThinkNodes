@@ -1814,13 +1814,14 @@ await step("Vonal beállításai", async () => {
   await setWireLabel("Középen");
   const wireLabel = () => prop("class", "wire-label", oneWire());
   const labelRows = () => wireLabel().children.filter(n => n.tag === "tspan");
-  assert.equal(button("Felirat a vonalban").props["aria-pressed"], false);
+  // A felirat kapcsolója fordított: bekapcsolva a vonal fölött áll (a régi, jelöletlen vonal ilyen), kikapcsolva a vonalban.
+  assert.equal(button("Felirat a vonal fölött").props["aria-pressed"], true);
   assert.equal(prop("id", "editor-wire-gap-one", oneWire()), undefined);
   // A vastag (3) vonal felirata 12 + 10,5, legfeljebb 22; normál betűvastagság.
   assert.equal(wireLabel().props["font-weight"], 400);
   assert.equal(wireLabel().props["font-size"], 22);
   assert.ok(labelRows()[0].props.y < 0);
-  await press("Felirat a vonalban");
+  await press("Felirat a vonal fölött");
   const wireGap = prop("id", "editor-wire-gap-one", oneWire());
   const inlineLabel = wireLabel();
   assert.equal(labelRows()[0].props.y, 0);
@@ -1848,7 +1849,7 @@ await step("Vonal beállításai", async () => {
   assert.ok(prop("id", "editor-wire-gap-one", oneWire()));
   await press("Felirat vízszintesen a vonal közepén");
   await pressIn("Vonalméret", "Vastag");
-  await press("Felirat a vonalban");
+  await press("Felirat a vonal fölött");
   await setWireLabel("");
   assert.equal(prop("id", "editor-wire-gap-one", oneWire()), undefined);
   // A megszűnt vastag stílus lüktetése nincs többé.

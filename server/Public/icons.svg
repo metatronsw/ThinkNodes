@@ -113,4 +113,5 @@
 <symbol id="layout-playful" viewBox="0 0 24 24"><path d="M3 5h6v4H3zM13 3h7v5h-7zM6 15h6v5H6zM16 13h5v4h-5zM6 9q-1 3 2 6M16 8q1 3 2 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="layout-layered" viewBox="0 0 24 24"><path d="M8 3h8v4H8zM3 10h7v4H3zM14 10h7v4h-7zM8 17h8v4H8zM12 7v1.5M6.5 10V8.5h11V10M6.5 14v1.5h11V14M12 15.5V17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="bundle" viewBox="0 0 24 24"><path d="M3 12h8M11 12q3 0 3-3V7q0-2 2-2h5M11 12h10M11 12q3 0 3 3v2q0 2 2 2h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11" cy="12" r="2" fill="currentColor"/></symbol>
+<symbol id="wire-label-above" viewBox="0 0 24 24"><path d="M2 18h20M9 5h6m-3 0v8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
 </svg>

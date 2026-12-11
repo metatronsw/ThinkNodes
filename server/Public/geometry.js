@@ -254,7 +254,7 @@ export function borderPoint(node, toward) {
   };
 }
 
-export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", zigzag: "Villám", lightning: "Zigzag", arc: "Íves", rope: "Kötél", wavy: "Hullámos", ortho: "Derékszögű"};
+export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", ortho: "Derékszögű", arc: "Íves", rope: "Kötél", zigzag: "Villám", wavy: "Hullámos", lightning: "Zigzag"};
 export const lineAppearances = {plain: "Sima", dashed: "Szaggatott", dotted: "Pontozott"};
 export const maximumLineWidth = 32;
 
@@ -693,9 +693,22 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     const a = samples[index], b = samples[index+1], fraction = lengths[index] ? remaining/lengths[index] : 0;
     const labelPosition = {x: a.x+(b.x-a.x)*fraction, y: a.y+(b.y-a.y)*fraction};
     let angle = Math.atan2(b.y-a.y,b.x-a.x) * 180 / Math.PI;
+    let span = length;
+    if (ortho) {
+      // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (nem a sarkon).
+      let best = 0;
+      span = -1;
+      for (let i = 0; i + 1 < vertices.length; i++) {
+        const part = Math.hypot(vertices[i + 1].x - vertices[i].x, vertices[i + 1].y - vertices[i].y);
+        if (part > span + 1e-6) { span = part; best = i; }
+      }
+      const p = vertices[best], q = vertices[best + 1];
+      labelPosition.x = (p.x + q.x) / 2; labelPosition.y = (p.y + q.y) / 2;
+      angle = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
+    }
     if (angle > 90) angle -= 180;
     if (angle < -90) angle += 180;
-    return metrics = {length, labelPosition, angle, samples};
+    return metrics = {length, labelPosition, angle, samples, span};
   }
   const arc = !custom && (type === "arc" || rise > 0) ? points[0] ?? arcControl(from, to, 0) : null;
   return {from, to, sourceToward, targetToward, bent: points.length > 0, boundsPoints: vertices, command, corners,
@@ -703,6 +716,8 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     get length() { return measure().length; },
     get labelPosition() { return measure().labelPosition; },
     get angle() { return measure().angle; },
+    // A felirat rendelkezésére álló hossz: a vonal hossza, derékszögű vonalon a feliratot vivő szakaszé.
+    get labelSpan() { return measure().span; },
     labelClearance(halfWidth) {
       const {samples, labelPosition, angle} = measure();
       const radians = angle * Math.PI / 180;
@@ -795,7 +810,7 @@ export function wrapWireLabel(text, fontSize, maxWidth) {
 export function wireLabelLayout(geometry, label, paint, inline, flat = false) {
   const {labelPosition: center, angle, from, to, boundsPoints} = geometry;
   const {labelSize: fontSize, labelWeight: fontWeight, lineWidth} = paint;
-  const lineHeight = fontSize * wireLabelLineHeight, length = geometry.length;
+  const lineHeight = fontSize * wireLabelLineHeight, length = geometry.labelSpan ?? geometry.length;
   const widest = rows => Math.max(0, ...rows.map(row => textWidth(row, fontSize)));
   const centred = rows => rows.map((text, i) => ({text, y: (i - (rows.length - 1) / 2) * lineHeight}));
   const reach = () => Math.max(...boundsPoints.map(point => Math.hypot(point.x - center.x, point.y - center.y))) + 40 + 2 * lineWidth;
@@ -817,11 +832,10 @@ export function wireLabelLayout(geometry, label, paint, inline, flat = false) {
   const cosine = Math.cos(radians), sine = Math.sin(radians);
   const distanceAlongLabel = point => Math.abs((point.x - center.x) * cosine + (point.y - center.y) * sine);
   const room = Math.min(distanceAlongLabel(from), distanceAlongLabel(to));
-  if (room < 2) return above();
-  const padding = Math.min(8, room / 5);
+  const padding = Math.min(8, Math.max(2, room / 5));
   const rows = wrapWireLabel(label, fontSize, .8 * length), width = widest(rows);
-  // Az eredeti betűarányokat nem nyomjuk össze: ha a vonalba nem fér el, a felirat a vonal fölé kerül.
-  if (width > 2 * (room - padding)) return above();
+  // A vonalban kért felirat mindig a vonal síkjában marad (rövid vonalon is: a vonal a felirat alatt megszakad); a
+  // betűarányokat nem nyomjuk össze.
   const gap = width / 2 + padding, extent = reach();
   const clip = `M ${-extent} ${-extent} H ${-gap} V ${extent} H ${-extent} Z M ${gap} ${-extent} H ${extent} V ${extent} H ${gap} Z`;
   return {transform, rows: centred(rows), fontSize, fontWeight, width, height: rows.length * lineHeight, central: true, clip};
