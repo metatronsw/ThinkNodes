@@ -109,6 +109,7 @@ topics_for() {
         Sources/*/Mcp*.swift|Tests/ThinkNodesTests/McpTests.swift) echo mcp ;;
         # Útkereső és derékszögű vonal: a rajzoló és az MCP (mentés utáni újravezetés) is használja.
         Sources/*/LineRouting.swift|Sources/*/OrthoLine.swift) echo "routing render mcp" ;;
+        Tests/Fixtures/bundles.json) echo "routing editor" ;;
         Sources/*/RouteRoutes.swift) echo routing ;;
         Sources/*/StaticBoxes.swift|Sources/*/PreviewRaster.swift|Sources/*/WebFonts.swift) echo render ;;
         Sources/*/FolderFiles.swift) echo files ;;

@@ -100,6 +100,33 @@ private func has(_ issues: [[String: Any]], _ problem: String, _ fields: [String
     }
 }
 
+// Nagy lap rendezése: minden elrendezés maradjon gyors (a szerkesztő `/api/arrange` kérése ezt futtatja).
+@Test func arrangeStaysFastOnLargeSheets() {
+    let count = fullSizePerfTests ? 1000 : 150
+    var nodes: [Idea] = [], edges: [Connection] = []
+    for i in 0..<count {
+        nodes.append(box("n\(i)", Double((i * 37) % 53) * 190, Double((i * 11) % 47) * 130, 140, 60))
+        if i > 0 { var edge = line("n\((i - 1) / 3)", "n\(i)"); edge.id = "e\(i)"; edges.append(edge) }
+        if i % 7 == 3 { var edge = line("n\(i)", "n\((i * 5 + 2) % count)"); edge.id = "x\(i)"; edge.type = .ortho; edges.append(edge) }
+    }
+    let clock = ContinuousClock()
+    for layout in Worksheet.arrangeLayouts {
+        var sheet = Worksheet(title: "Nagy", nodes: nodes, edges: edges)
+        var moved: Int?
+        let time = clock.measure { moved = sheet.arrangeBoxes(layout: layout) }
+        print("arrange \(layout): \(count) doboz, \(edges.count) vonal, \(time)")
+        #expect(moved != nil && time < .seconds(10), "\(layout)")
+        // A rendezett dobozok nem fedik egymást.
+        var overlaps = 0
+        let placed = sheet.nodes
+        for a in placed.indices { for b in placed.indices where b > a {
+            let dx = abs(placed[a].position.x - placed[b].position.x), dy = abs(placed[a].position.y - placed[b].position.y)
+            if dx < (placed[a].width + placed[b].width) / 2, dy < (placed[a].height + placed[b].height) / 2 { overlaps += 1 }
+        } }
+        #expect(overlaps == 0, "\(layout): \(overlaps) fedés")
+    }
+}
+
 // Nagy lap: az ellenőrzés (a rajz mértanával együtt) az író eszközök minden válaszában fut, maradjon gyors.
 @Test func checkStaysFastOnLargeSheets() {
     var nodes: [Idea] = [], edges: [Connection] = []

@@ -100,6 +100,43 @@ package func orthoForks(_ paths: [[Point]]) -> [[Point]] {
     return result
 }
 
+/// Közös törzs egyszeri rajzolása (docs/nagy-lap-vonalvezetes-plan.md 3.): a köteg vonalai közül a leghosszabb (a
+/// „gazda”) a teljes útját rajzolja, a többi csak a saját ágát, attól a ponttól, ahol elválik a már megrajzolt
+/// vonalaktól. `paths`: a köteg rajzolt útjai, mind a közös doboztól indulva. Eredmény vonalanként: a megrajzolandó ág
+/// (az elágazási ponttól a vonal végéig), vagy nil, ha a vonal a teljes útját rajzolja. A szerkesztő párja:
+/// geometry.js orthoTrunks.
+package func orthoTrunks(_ paths: [[Point]]) -> [[Point]?] {
+    var result = [[Point]?](repeating: nil, count: paths.count)
+    func same(_ a: Point, _ b: Point) -> Bool { abs(a.x - b.x) < 0.75 && abs(a.y - b.y) < 0.75 }
+    func length(_ path: [Point]) -> Double { zip(path, path.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) } }
+    let lengths = paths.map(length)
+    let order = paths.indices.sorted { lengths[$0] > lengths[$1] || (lengths[$0] == lengths[$1] && $0 < $1) }
+    for (place, i) in order.enumerated() where place > 0 {
+        let p = paths[i]
+        var best: (shared: Double, path: [Point])?
+        for j in order[..<place] {
+            let q = paths[j]
+            guard p.count > 1, q.count > 1, same(p[0], q[0]) else { continue }
+            var k = 0, shared = 0.0
+            while k + 1 < p.count, k + 1 < q.count, same(p[k + 1], q[k + 1]) { shared += hypot(p[k + 1].x - p[k].x, p[k + 1].y - p[k].y); k += 1 }
+            // Itt elválnak (vagy az egyik véget ért: akkor a vonal vége a másik útján van, a teljes útját rajzolja).
+            guard k + 1 < p.count, k + 1 < q.count else { continue }
+            var cut = Array(p[k...])
+            let ax = p[k + 1].x - p[k].x, ay = p[k + 1].y - p[k].y, bx = q[k + 1].x - q[k].x, by = q[k + 1].y - q[k].y
+            let la = hypot(ax, ay), lb = hypot(bx, by)
+            if la > 0.01, lb > 0.01, abs(ax * by - ay * bx) < 0.01 * la * lb, ax * bx + ay * by > 0 {
+                // Egy irányban mennek tovább: a rövidebb szakasz végéig közös.
+                if la <= lb { shared += la; cut = Array(p[(k + 1)...]) }
+                else { shared += lb; cut = [q[k + 1]] + Array(p[(k + 1)...]) }
+            }
+            guard cut.count >= 2, shared > 0.5 else { continue }
+            if best == nil || shared > best!.shared { best = (shared, cut) }
+        }
+        result[i] = best?.path
+    }
+    return result
+}
+
 /// A töréspontok (és a hidak) eltolása, ha a vonal mindkét vége ugyanannyival mozdult el a számolás óta (`ends`: a két
 /// vég akkori közepe); különben nulla. Az `orthoRoute` ugyanezt a szabályt alkalmazza a töréspontokra.
 package func orthoShift(_ s: OrthoBox, _ t: OrthoBox, ends: [Double]?) -> (x: Double, y: Double) {

@@ -2186,25 +2186,31 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     }
     // Közös törzs: az összefogott doboz (`bundle`) egyforma megjelenésű derékszögű vonalainak elágazási pontjai
     // (OrthoLine.swift orthoForks; a szerkesztőben editor.js wireForkPoints).
-    var forks: [String: [Point]] = [:]
-    let hubs = Set(board.nodes.filter { $0.bundle == true }.map(\.id))
-    if !hubs.isEmpty {
-        var groups: [String: [(id: String, path: [Point])]] = [:]
+    // A törzs egyszer rajzolódik: a köteg nem-gazda vonalai csak a saját águkat rajzolják (`trunks`: az ág útja az
+    // elágazástól, OrthoLine.swift orthoTrunks). A kötegek: LineRouting.swift lineBundles (kézi és automatikus).
+    var forks: [String: [Point]] = [:], trunks: [String: (atSource: Bool, path: [Point])] = [:]
+    let bundles = board.lineBundles()
+    if !bundles.isEmpty {
+        var groups: [String: [(id: String, atSource: Bool, path: [Point])]] = [:]
         for edge in board.edges where edge.type == .ortho {
-            let atSource = edge.source.map(hubs.contains) ?? false
-            guard let hub = atSource ? edge.source : edge.target.node.flatMap({ hubs.contains($0) ? $0 : nil }) else { continue }
+            guard let bundle = bundles[edge.id] else { continue }
+            let atSource = bundle.atSource
             let s = edge.source.flatMap { nodes[$0] }, t = edge.target.node.flatMap { nodes[$0] }
             guard let a = s?.position ?? edge.sourcePoint, let b = t?.position ?? edge.target.point else { continue }
             let route = orthoRoute(OrthoBox(s, point: a), OrthoBox(t, point: b), via: edge.viaPoints, ends: edge.viaAt)
             let path = [route.from] + route.points + [route.to]
-            groups[hub + "|" + edge.bundleLook, default: []].append((edge.id, atSource ? path : Array(path.reversed())))
+            groups[bundle.key, default: []].append((edge.id, atSource, atSource ? path : Array(path.reversed())))
         }
         for group in groups.values where group.count > 1 {
-            let found = orthoForks(group.map(\.path))
-            for (n, item) in group.enumerated() where !found[n].isEmpty { forks[item.id] = found[n] }
+            let found = orthoForks(group.map(\.path)), cut = orthoTrunks(group.map(\.path))
+            for (n, item) in group.enumerated() {
+                if !found[n].isEmpty { forks[item.id] = found[n] }
+                if let path = cut[n] { trunks[item.id] = (item.atSource, path) }
+            }
         }
     }
-    let edges = board.edges.compactMap { edge -> (layer: Int, markup: String)? in
+    let edges = board.edges.compactMap { original -> (layer: Int, markup: String)? in
+        var edge = original
         var sourceNode = edge.source.flatMap { nodes[$0] }
         var targetNode = edge.target.node.flatMap { nodes[$0] }
         // Horgonyos vonalnál az oda-vissza pár eltolása nem kell (geometry.js / editor.js wireGeometry).
@@ -2259,9 +2265,16 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (OrthoLine.swift).
         let ortho = edge.type == .ortho && !targetInside && !sourceInside
             ? orthoRoute(OrthoBox(sourceNode, point: source), OrthoBox(targetNode, point: target), via: edge.viaPoints, ends: edge.viaAt) : nil
+        // Közös törzs: a köteg nem-gazda vonala az elágazási ponttól rajzol (a közös végén nyílhegy nélkül); a horgonyos
+        // végű vonal a teljes útját rajzolja.
+        let trunk = ortho != nil && !anchored ? trunks[edge.id] : nil
+        let forkStart = trunk.flatMap { $0.atSource ? $0.path[0] : nil }, forkEnd = trunk.flatMap { $0.atSource ? nil : $0.path[0] }
+        if forkStart != nil { edge.startArrow = false }
+        if forkEnd != nil { edge.endArrow = false }
         if let ortho {
             command = "L"
             points = ortho.points
+            if let trunk { let inner = Array(trunk.path.dropFirst().dropLast()); points = trunk.atSource ? inner : inner.reversed() }
         } else if let bends = custom {
             let dx = target.x-source.x, dy = target.y-source.y
             command = "L"
@@ -2275,12 +2288,14 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         var beginning: Point
         var ending: Point
         if let ortho {
-            beginning = orthoShapeEdge(sourceNode, ortho.from, toward: points.first ?? ortho.to, graphics: graphics)
-            ending = orthoShapeEdge(targetNode, ortho.to, toward: points.last ?? ortho.from, graphics: graphics)
+            beginning = orthoShapeEdge(sourceNode, ortho.from, toward: points.first ?? forkEnd ?? ortho.to, graphics: graphics)
+            ending = orthoShapeEdge(targetNode, ortho.to, toward: points.last ?? forkStart ?? ortho.from, graphics: graphics)
             if let from = nesting.0, let to = nesting.1 {
                 beginning = clearOfText(beginning, toward: points.first ?? ending, node: from)
                 ending = clearOfText(ending, toward: points.last ?? beginning, node: to)
             }
+            if let forkStart { beginning = forkStart }
+            if let forkEnd { ending = forkEnd }
         } else if dataLinks.contains(edge.id), let sourceNode, let targetNode {
             // Adatvonal: mindig a doboz másik doboz felé eső oldalának közepéhez csatlakozik.
             beginning = sideMidpoint(sourceNode, toward: target)
@@ -2303,8 +2318,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől
         // 2 egységre áll (geometry.js junctionEnd).
         // (Derékszögű vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
-        if let sourceNode, sourceNode.isJunction { beginning = junctionEnd(sourceNode, ortho != nil ? points.first ?? ending : beginning, arrow: edge.startArrow == true) }
-        if let targetNode, targetNode.isJunction { ending = junctionEnd(targetNode, ortho != nil ? points.last ?? beginning : ending, arrow: edge.endArrow ?? true) }
+        if let sourceNode, sourceNode.isJunction, forkStart == nil { beginning = junctionEnd(sourceNode, ortho != nil ? points.first ?? ending : beginning, arrow: edge.startArrow == true) }
+        if let targetNode, targetNode.isJunction, forkEnd == nil { ending = junctionEnd(targetNode, ortho != nil ? points.last ?? beginning : ending, arrow: edge.endArrow ?? true) }
         if multiBend { points = edgeRoute(edge.type, from: beginning, to: ending).points }
         if command == "Q", rise > 0 { points[0] = arcControl(beginning, ending) }
         let vertices = [beginning] + points + [ending]

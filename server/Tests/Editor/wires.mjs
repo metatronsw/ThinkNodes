@@ -5,7 +5,8 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
-const {anchorBox, anchoredBox, edgeEndpoint, edgeGeometry, placedBox, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc} = await import("../../Public/geometry.js");
+const {anchorBox, anchoredBox, edgeEndpoint, edgeGeometry, placedBox, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc, lineBundles, bundleShape,
+  orthoTrunks, autoBundleFrom} = await import("../../Public/geometry.js");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
 const box = (id, x, y, extra = {}) => ({id, type: "box", text: id, shape: "rectangle", fill: 2, textCol: 1, fontSz: 16, align: "center",
@@ -78,6 +79,17 @@ const setups = {
   "derékszögű, szabad hely a dobozon": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "ortho", srcAt: [1, .25], target: {node: "b", at: [.5, 0]}, via: [[280, -140]]})]},
   "derékszögű, konténer és belső doboza (egyenes)": {nodes: [box("a", 0, 0, {w: 600, h: 400, container: true}), box("b", 120, 60, {parent: "a"})],
     edges: [wire("e1", "a", "b", {type: "ortho"})]},
+  // Közös törzs (docs/nagy-lap-vonalvezetes-plan.md 3.): a köteg leghosszabb vonala a teljes útját rajzolja, a többi
+  // csak a saját ágát az elágazástól, a közös végén nyílhegy nélkül.
+  "köteg: a törzs egyszer, az ágak az elágazástól": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 300, -200), box("b", 300, 0), box("c", 300, 200)],
+    edges: [wire("e1", "h", "a", {type: "ortho", via: [[0, 0], [0, -200]]}), wire("e2", "h", "b", {type: "ortho"}),
+      wire("e3", "h", "c", {type: "ortho", via: [[0, 0], [0, 200]]})]},
+  "köteg a célvégen: egy nyílhegy a közös dobozon": {nodes: [box("h", 400, 0, {bundle: true}), box("a", -300, -200), box("b", -300, 200), box("c", -500, 420)],
+    edges: [wire("e1", "a", "h", {type: "ortho", via: [[100, -200], [100, 0]]}), wire("e2", "b", "h", {type: "ortho", via: [[100, 200], [100, 0]]}),
+      wire("e3", "c", "h", {type: "ortho", via: [[100, 420], [100, 0]], startArrow: true})]},
+  "köteg: egy irányban továbbhaladó ágak és eltérő megjelenés": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 200, -200), box("b", 500, -320), box("c", 300, 200)],
+    edges: [wire("e1", "h", "a", {type: "ortho", via: [[0, 0], [0, -200]]}), wire("e2", "h", "b", {type: "ortho", via: [[0, 0], [0, -320]]}),
+      wire("e3", "h", "c", {type: "ortho", size: 2, via: [[0, 0], [0, 200]]})]},
   "konténer és belső doboza (nincs eltolás)": {nodes: [box("a", 0, 0, {w: 600, h: 400, container: true}), box("b", 120, 60, {parent: "a"})],
     edges: [wire("e1", "a", "b"), wire("e2", "b", "a")]},
 };
@@ -85,6 +97,13 @@ const setups = {
 function paths({nodes: stored, edges: storedEdges, anchors = {}}) {
   const {nodes, edges} = decodeWorksheet({nodes: stored, edges: storedEdges});
   const index = new Map(nodes.map(node => [node.id, node])), routes = wireRoutes(edges);
+  // Kötegek: a nem-gazda vonal csak a saját ágát rajzolja (a szerkesztőben: editor.js renderEdge, bundleShapeOf).
+  const groups = new Map(), trunks = new Map();
+  for (const [id, bundle] of lineBundles(edges, index)) {
+    const edge = edges.find(item => item.id === id);
+    (groups.get(bundle.key) ?? groups.set(bundle.key, []).get(bundle.key)).push({edge, atSource: bundle.atSource});
+  }
+  for (const members of groups.values()) if (members.length > 1) for (const [id, trunk] of bundleShape(members, index).trunks) trunks.set(id, trunk);
   const inside = (node, outer) => { for (let at = node; at?.parent; at = index.get(at.parent)) if (at.parent === outer.id) return true; return false; };
   return edges.map(edge => {
     const source = index.get(edge.source), target = index.get(edge.target.node);
@@ -103,8 +122,9 @@ function paths({nodes: stored, edges: storedEdges, anchors = {}}) {
     };
     const anchored = !!(((edge.sourceAnchor || edge.sourceAt) && source) || ((edge.target.anchor || edge.target.at) && target));
     const ends = {[edge.source]: placed(source, edge.sourceAnchor, edge.sourceAt), [edge.target.node]: placed(target, edge.target.anchor, edge.target.at)};
-    const geometry = edgeGeometry(edge, id => ends[id], nested, anchored ? 0 : reverseWidth(edge, routes));
-    const paint = edgePaint(edge);
+    const trunk = anchored ? null : trunks.get(edge.id) ?? null;
+    const geometry = edgeGeometry(edge, id => ends[id], nested, anchored ? 0 : reverseWidth(edge, routes), null, false, trunk);
+    const paint = edgePaint(trunk ? {...edge, ...(trunk.atSource ? {startArrow: false} : {endArrow: false})} : edge);
     assert.equal(taperedArc(geometry, paint), null, "ívelt (kúpos) vonal nincs az esetek között");
     const heads = wireHeads(geometry, paint);
     return {id: edge.id, d: geometry.path(heads.source.base, heads.target.base)};
@@ -113,8 +133,33 @@ function paths({nodes: stored, edges: storedEdges, anchors = {}}) {
 // Az útvonal betűi és számai (3 tizedesre), hogy a két oldal számformátuma ne számítson.
 const tokens = d => d.match(/[A-Za-z]|-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(token => /[A-Za-z]/.test(token) ? token : Math.round(Number(token) * 1000) / 1000);
 
+// Automatikus kötegek nagy lapon: a szabály a két oldalon egyezzen (Tests/Fixtures/bundles.json; a Swift-teszt:
+// lineBundlesMatchSharedFixture). A lap: 60 doboz, köztük összefogott doboz és csomópont; vegyes megjelenésű, részben
+// kézi töréspontú vonalak; a derékszögű vonalak száma a küszöb fölött.
+function bundleSheet() {
+  const nodes = [], edges = [];
+  for (let i = 0; i < 60; i++) nodes.push(i === 7 ? {...box("n7", 700, 0), bundle: true}
+    : i % 19 === 5 ? {...box("n" + i, i * 100, 300, {w: 10, h: 10}), type: "junction", shape: "ellipse", text: ""} : box("n" + i, i * 100, (i % 6) * 200));
+  let seed = 12345;
+  const next = n => (seed = (seed * 48271) % 2147483647) % n;
+  for (let i = 0; i < 260; i++) {
+    const hubby = next(3) > 0, a = hubby ? [0, 7, 10, 15, 24, 25, 30, 35][next(8)] : next(60), b = next(60);
+    edges.push(wire("e" + i, "n" + (i % 2 ? a : b), "n" + (i % 2 ? b : a), {type: i % 13 === 4 ? "straight" : "ortho",
+      ...(i % 11 === 3 ? {size: 2} : {}), ...(i % 17 === 6 ? {route: "manual"} : {}), ...(i % 23 === 9 ? {endArrow: false} : {}), ...(i % 29 === 2 ? {color: 3} : {})}));
+  }
+  return {nodes, edges};
+}
+function bundlesOf({nodes: stored, edges: storedEdges}) {
+  const {nodes, edges} = decodeWorksheet({nodes: stored, edges: storedEdges});
+  return [...lineBundles(edges, new Map(nodes.map(node => [node.id, node])))].map(([id, bundle]) => ({id, hub: bundle.hub, atSource: bundle.atSource}))
+    .sort((a, b) => a.id < b.id ? -1 : 1);
+}
+const bundleFixture = "Tests/Fixtures/bundles.json";
+
 const fixture = "Tests/Fixtures/wires.json";
 if (process.argv.includes("--write")) {
+  const sheet = bundleSheet();
+  writeFileSync(bundleFixture, JSON.stringify({...sheet, bundles: bundlesOf(sheet)}) + "\n");
   writeFileSync(fixture, JSON.stringify(Object.entries(setups).map(([name, sheet]) => ({name, ...sheet,
     paths: paths(sheet).map(({id, d}) => ({id, path: tokens(d)}))})), null, 1) + "\n");
   console.log("Fixture újraírva: " + fixture);
@@ -139,5 +184,18 @@ if (process.argv.includes("--write")) {
   assert.ok(Math.abs(at.x - 120) < 1e-9 && Math.abs(at.y - 60) < 1e-9, "a vég a mutató alatt");
   assert.deepStrictEqual(anchoredBox(node, tall, [.95, .1]).position, {x: 200, y: 0}, "a dobozon kívüli hely a doboz szélére szorul");
   assert.deepStrictEqual(anchoredBox(node, tall), anchorBox(node, tall), "hely nélkül a vágott elem");
+  // Közös törzs: a gazda (a leghosszabb út) teljes, a többi az elágazástól; közös szakasz nélkül nincs vágás.
+  const P = (...list) => { const out = []; for (let i = 0; i < list.length; i += 2) out.push({x: list[i], y: list[i + 1]}); return out; };
+  assert.deepStrictEqual(orthoTrunks([P(0, 0, 100, 0, 100, 50), P(0, 0, 100, 0, 100, -300), P(0, 0, 100, 0, 300, 0)]),
+    [P(100, 0, 100, 50), null, P(100, 0, 300, 0)], "az ágak a törzs végétől");
+  assert.deepStrictEqual(orthoTrunks([P(0, 0, 100, 0, 100, 500), P(0, 0, 60, 0, 60, 90)]), [null, P(60, 0, 60, 90)], "egy irányban: a rövidebb szakasz végétől");
+  assert.deepStrictEqual(orthoTrunks([P(0, 0, 0, 500), P(0, 0, 90, 0)]), [null, null], "közös szakasz nélkül nincs vágás");
+  assert.deepStrictEqual(orthoTrunks([P(0, 0, 100, 0, 100, 500), P(0, 0, 100, 0)]), [null, null], "a másik útján véget érő vonal teljes marad");
+  // Automatikus kötegek: a tárolt lapon ugyanaz, mint a szerveren; a küszöb alatt nincs automatikus köteg.
+  const stored = JSON.parse(readFileSync(bundleFixture, "utf8"));
+  assert.deepStrictEqual(bundlesOf(stored), stored.bundles, "a kötegek eltérnek a tárolttól (--write)");
+  assert.ok(stored.edges.filter(edge => edge.type === "ortho").length >= autoBundleFrom && stored.bundles.some(item => item.hub !== "n7"), "van automatikus köteg");
+  const few = bundlesOf({nodes: stored.nodes, edges: stored.edges.slice(0, 150)});
+  assert.ok(few.length > 0 && few.every(item => item.hub === "n7"), "kis lapon csak az összefogott doboz kötegel");
   passed("Passed wire path parity (" + cases.length + " cases).");
 }

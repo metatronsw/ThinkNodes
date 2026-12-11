@@ -459,6 +459,106 @@ export function orthoForks(paths) {
   return result;
 }
 
+// Közös törzs egyszeri rajzolása (OrthoLine.swift orthoTrunks párja): a köteg leghosszabb vonala (a „gazda”) a teljes
+// útját rajzolja, a többi csak a saját ágát, attól a ponttól, ahol elválik a már megrajzolt vonalaktól. `paths`: a köteg
+// rajzolt útjai, mind a közös doboztól indulva. Eredmény vonalanként: a megrajzolandó ág (az elágazástól a vonal
+// végéig), vagy null, ha a vonal a teljes útját rajzolja.
+export function orthoTrunks(paths) {
+  const result = paths.map(() => null);
+  const same = (a, b) => Math.abs(a.x - b.x) < .75 && Math.abs(a.y - b.y) < .75;
+  const lengths = paths.map(path => {
+    let sum = 0;
+    for (let k = 0; k + 1 < path.length; k++) sum += Math.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y);
+    return sum;
+  });
+  const order = paths.map((_, i) => i).sort((a, b) => lengths[b] - lengths[a] || a - b);
+  order.forEach((i, place) => {
+    if (!place) return;
+    const p = paths[i];
+    let best = null;
+    for (const j of order.slice(0, place)) {
+      const q = paths[j];
+      if (p.length < 2 || q.length < 2 || !same(p[0], q[0])) continue;
+      let k = 0, shared = 0;
+      while (k + 1 < p.length && k + 1 < q.length && same(p[k + 1], q[k + 1])) { shared += Math.hypot(p[k + 1].x - p[k].x, p[k + 1].y - p[k].y); k++; }
+      // Itt elválnak (vagy az egyik véget ért: akkor a vonal vége a másik útján van, a teljes útját rajzolja).
+      if (k + 1 >= p.length || k + 1 >= q.length) continue;
+      let cut = p.slice(k);
+      const ax = p[k + 1].x - p[k].x, ay = p[k + 1].y - p[k].y, bx = q[k + 1].x - q[k].x, by = q[k + 1].y - q[k].y;
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (la > .01 && lb > .01 && Math.abs(ax * by - ay * bx) < .01 * la * lb && ax * bx + ay * by > 0) {
+        // Egy irányban mennek tovább: a rövidebb szakasz végéig közös.
+        if (la <= lb) { shared += la; cut = p.slice(k + 1); }
+        else { shared += lb; cut = [q[k + 1], ...p.slice(k + 1)]; }
+      }
+      if (cut.length < 2 || shared <= .5) continue;
+      if (!best || shared > best.shared) best = {shared, path: cut};
+    }
+    result[i] = best?.path ?? null;
+  });
+  return result;
+}
+
+// A köteg megjelenés-kulcsa: csak az egyforma megjelenésű vonalak futnak közös törzsön (LineRouting.swift bundleLook).
+export const bundleLook = edge => [edge.color ?? "", lineSize(edge), edge.appearance ?? "plain", edge.startArrow ? "s" : "", edge.endArrow ?? true ? "e" : ""].join("/");
+// Ennyi derékszögű vonaltól kötegel a lap magától, és ennyi egyforma vonal kell hozzá egy dobozon.
+export const autoBundleFrom = 200, autoBundleSize = 3;
+// A lap kötegei (a szerver párja: LineRouting.swift lineBundles; egyezniük kell: Tests/Fixtures/bundles.json).
+// Eredmény: vonal → {key, hub, atSource}; a nem kötegelt vonal kimarad. `nodes`: Map (azonosító → doboz).
+// - Kézi: az összefogott doboz (`bundle`) minden egyforma megjelenésű vonala (a forrás doboza az első).
+// - Automatikus, nagy lapon (legalább `autoBundleFrom` derékszögű vonal): ha egy dobozból legalább `autoBundleSize`
+//   egyforma megjelenésű vonal indul, vagy ennyi érkezik oda, azok egy köteg. Közös vég nélkül nincs összevonás (nem
+//   látszana, melyik vonal hová megy), a kimenők és a bejövők külön kötegek, a kézi töréspontú vonal és a csomópont
+//   kimarad; ha a vonal mindkét végén volna köteg, a nagyobbé lesz.
+export function lineBundles(edges, nodes) {
+  const result = new Map(), free = [];
+  for (const edge of edges) {
+    if (edge.type !== "ortho") continue;
+    const s = nodes.get(edge.source), t = nodes.get(edge.target?.node);
+    if (s?.bundle) result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
+    else if (t?.bundle) result.set(edge.id, {key: t.id + "|" + bundleLook(edge), hub: t.id, atSource: false});
+    else free.push(edge);
+  }
+  if (result.size + free.length < autoBundleFrom) return result;
+  const ends = edge => {
+    if (edge.route === "manual" || edge.source === edge.target?.node) return [null, null];
+    const hub = id => { const node = id ? nodes.get(id) : null; return node && node.type !== "junction" ? node.id : null; };
+    const look = bundleLook(edge), out = hub(edge.source), into = hub(edge.target?.node);
+    return [out && out + "|" + look + "|out", into && into + "|" + look + "|in"];
+  };
+  const sizes = new Map();
+  for (const edge of free) for (const key of ends(edge)) if (key) sizes.set(key, (sizes.get(key) ?? 0) + 1);
+  for (const edge of free) {
+    const [out, into] = ends(edge), leaving = out ? sizes.get(out) : 0, arriving = into ? sizes.get(into) : 0;
+    if (out && leaving >= autoBundleSize && leaving >= arriving) result.set(edge.id, {key: out, hub: edge.source, atSource: true});
+    else if (into && arriving >= autoBundleSize) result.set(edge.id, {key: into, hub: edge.target.node, atSource: false});
+  }
+  return result;
+}
+// Egy köteg alakja (`members`: [{edge, atSource}], a lap sorrendjében): tagonként az elágazási pontok (`forks`: ahol a
+// vonal elválik egy társától) és a nem-gazda tagok ága (`trunks`: {atSource, path}, orthoTrunks). `mark`: az utak
+// lenyomata (változatlan utaknál a hívó megtarthatja az előző eredményt). A szerver párja: Rendering.swift.
+export function bundleShape(members, nodes) {
+  const paths = [], ids = [], sides = [], forks = new Map(), trunks = new Map();
+  let mark = "";
+  for (const {edge, atSource} of members) {
+    const s = nodes.get(edge.source), t = nodes.get(edge.target.node), a = s?.position ?? edge.sourcePoint, b = t?.position ?? edge.target.point;
+    if (!a || !b) continue;
+    const route = orthoRoute(orthoBox(s, a), orthoBox(t, b), edge.via, edge.viaAt), path = [route.from, ...route.points, route.to];
+    if (!atSource) path.reverse();
+    paths.push(path); ids.push(edge.id); sides.push(atSource);
+    mark += edge.id + (atSource ? ">" : "<") + path.map(point => point.x + "," + point.y).join(" ") + ";";
+  }
+  if (paths.length > 1) {
+    const found = orthoForks(paths), cut = orthoTrunks(paths);
+    ids.forEach((id, n) => {
+      if (found[n].length) forks.set(id, found[n]);
+      if (cut[n]) trunks.set(id, {atSource: sides[n], path: cut[n]});
+    });
+  }
+  return {forks, trunks, mark};
+}
+
 export function orthoRoute(s, t, via, ends) {
   let points = (via ?? []).map(([x, y]) => ({x, y}));
   if (ends?.length === 4 && points.length) {
@@ -622,8 +722,9 @@ function hopRun(a, b, hops, r) {
   return out + end;
 }
 
-// `plain`: hidak nélkül (a szerkesztő LowPerformance módja).
-export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null, plain = false) {
+// `plain`: hidak nélkül (a szerkesztő LowPerformance módja). `trunk`: közös törzs nem-gazda vonala – csak a saját ágát
+// rajzolja (`{atSource, path}`: az ág útja az elágazástól, orthoTrunks; Rendering.swift `trunks`).
+export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null, plain = false, trunk = null) {
   let sourceNode = findNode(edge.source);
   let targetNode = findNode(edge.target.node);
   if (paired && !nested && sourceNode && targetNode && edge.type !== "ortho" && !isDataLink(edge, findNode)) {
@@ -646,7 +747,9 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (orthoRoute).
   const ortho = type === "ortho" && !nested
     ? orthoRoute(orthoBox(sourceNode, source), orthoBox(targetNode, target), edge.via, edge.viaAt) : null;
-  const {command, points: routed} = ortho ? {command: "L", points: ortho.points} : custom
+  const inner = ortho && trunk ? trunk.path.slice(1, -1) : null;
+  const forkStart = inner && trunk.atSource ? trunk.path[0] : null, forkEnd = inner && !trunk.atSource ? trunk.path[0] : null;
+  const {command, points: routed} = ortho ? {command: "L", points: inner ? (trunk.atSource ? inner : inner.reverse()) : ortho.points} : custom
     ? {command: "L", points: graphics.linePoints.map(p => ({x: source.x+dx*p.x-dy*p.y, y: source.y+dy*p.x+dx*p.y}))}
     : rise && (dx || dy) ? {command: "Q", points: [arcControl(source, target, rise)]} : route(type, source, target);
   const multiBend = (type === "lightning" || type === "wavy") && !custom;
@@ -660,8 +763,8 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     to = borderPoint(targetNode, centered ? centeredDirection : source);
     from = borderPoint(sourceNode, to);
   } else if (ortho) {
-    from = orthoShapeEdge(sourceNode, ortho.from, routed[0] ?? ortho.to);
-    to = orthoShapeEdge(targetNode, ortho.to, routed.at(-1) ?? ortho.from);
+    from = orthoShapeEdge(sourceNode, ortho.from, routed[0] ?? forkEnd ?? ortho.to);
+    to = orthoShapeEdge(targetNode, ortho.to, routed.at(-1) ?? forkStart ?? ortho.from);
   } else {
     if (sourceNode) from = borderPoint(sourceNode, multiBend ? target : routed[0] ?? target);
     if (targetNode) to = borderPoint(targetNode, multiBend ? source : routed.at(-1) ?? source);
@@ -675,11 +778,13 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     if (texts.source) from = clearOfText(from, multiBend ? to : routed[0] ?? to, texts.source.boxes, texts.source.centre);
     if (texts.target) to = clearOfText(to, multiBend ? from : routed.at(-1) ?? from, texts.target.boxes, texts.target.centre);
   }
+  if (forkStart) from = forkStart;
+  if (forkEnd) to = forkEnd;
   // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől 2
   // egységre áll (Rendering.swift junctionEnd).
   // (Derékszögű vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
-  if (sourceNode?.type === "junction") from = junctionEnd(sourceNode, ortho ? routed[0] ?? to : from, edge.startArrow ?? false);
-  if (targetNode?.type === "junction") to = junctionEnd(targetNode, ortho ? routed.at(-1) ?? from : to, edge.endArrow ?? true);
+  if (sourceNode?.type === "junction" && !forkStart) from = junctionEnd(sourceNode, ortho ? routed[0] ?? to : from, edge.startArrow ?? false);
+  if (targetNode?.type === "junction" && !forkEnd) to = junctionEnd(targetNode, ortho ? routed.at(-1) ?? from : to, edge.endArrow ?? true);
   const points = multiBend ? route(type, from, to).points : routed;
   if (command === "Q" && rise) points[0] = arcControl(from, to, rise);
   const sourceToward = points[0] ?? to;

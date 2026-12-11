@@ -14,6 +14,14 @@ Jelölés – minden tétel ezzel kezdődik:
 - A bélyegkép- és a közös szerkesztés tesztek fix várakozásai (1–1,2 mp) állítható időzítéssel kiválthatók volnának; az éles időzítési logikát érinti.
 - `writeRoutingDemoSheet`: próbalap-generátor tesztnek álcázva; szkriptbe való.
 
+# Nagy lap: vonalvezetés (`server/docs/nagy-lap-vonalvezetes-plan.md`)
+* Automatikus kötegelés: a 200 vonalas küszöb átlépésekor (fel és le) a kötegbe kerülő vonalak újravezetődnek; kell-e hiszterézis vagy lapszintű kapcsoló (be / ki / automatikus)?
+* Megszakítás Esc-re, és megerősítés a „mindet újra” vezetés előtt nagy lapon – kell-e?
+- Közös törzs: a levágott törzsszakaszra eső hidat csak a gazda vonal rajzolja; a köteg egészének kijelölése (törzsre kattintva) nincs.
+* Segédfüggvények MCP-hez és konzolhoz: dobozok vonalainak kijelölése, út két doboz között, két doboz összekötése.
+- Útkereső: ritka gráf a teljes finom rács helyett (1000 szórt doboznál a rács 210 MB), utána kötegelt párhuzamos keresés több szálon.
+- Az MCP-ből indított vezetésnek (`routeOrthoLines`) nincs időkorlátja.
+
 # Derékszögű vonal és vonalvezetés (`route` ág, `server/docs/vonalvezetes-plan.md`)
 - Az útkereső ideje nagy lapon: 300 doboz / ~400 vonal teljes újravezetése debug buildben ~10 mp; release-ben mérni kell, és ha kell, gyorsítani (az A* állapotszáma, a keresési ablak). A részleges (elengedés utáni) újraszámolás ennél jóval kisebb.
 - Híd (kereszteződés íve): a vonalban álló felirat alá eső híd helyét a számítás nem nézi; ha a felirat éppen egy kereszteződésre esik, a híd a felirat rése mellett csonkán látszhat.

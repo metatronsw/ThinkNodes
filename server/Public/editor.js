@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {orthoRoute, orthoBox, orthoForks, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=57";
+import {orthoRoute, orthoBox, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=58";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=26";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -1045,9 +1045,11 @@ function shape(node, linked, dropTarget = false) {
 function resolveWireColor(edge) { return paint(edge.color, 3); }
 
 // `plug`: adatvonal (táblázat ↔ grafikon) – nyíl nélkül rajzolódik, a végjeleit a renderEdge teszi rá.
-function wireDrawing(edge, geometry, plug = false) {
+// `cut`: közös törzs nem-gazda vonala – a közös végén ("s": forrás, "t": cél) nincs nyílhegy (a gazda rajzolja).
+function wireDrawing(edge, geometry, plug = false, cut = "") {
   const {from, to, sourceToward, targetToward, bent, path} = geometry;
-  const paint = edgePaint({...edge, color: resolveWireColor(edge), ...(plug ? {startArrow: false, endArrow: false} : {})});
+  const paint = edgePaint({...edge, color: resolveWireColor(edge), ...(plug ? {startArrow: false, endArrow: false} : {}),
+    ...(cut === "s" ? {startArrow: false} : cut === "t" ? {endArrow: false} : {})});
   const taper = taperedArc(geometry, paint);
   if (taper) {
     return {ends: taper.ends, stroke: {d: taper.outline(), fill: paint.color, stroke: "none"}, paint, taper};
@@ -1834,7 +1836,9 @@ createApp({
       if (!cell) reverseCells.set(route, cell = computed(() => routes.value.get(route) ?? 0));
       return cell.value;
     };
-    function wireGeometry(edge) {
+    // `trunk`: közös törzs nem-gazda vonalának ága (bundleShape); horgonyos végű vonalnál nem érvényesül.
+    const trunkGeometries = new WeakMap();
+    function wireGeometry(edge, trunk = null) {
       let source = drawnNode(edge.source), target = drawnNode(edge.target.node);
       // Horgonyos vég (élő .web doboz eleme): a doboz helyett a horgony téglalapja (geometry.js anchorBox); ismeretlen
       // helyű horgonynál a doboz maga. Az oda-vissza pár eltolása horgonyos vonalnál nem kell.
@@ -1863,26 +1867,28 @@ createApp({
       const paired = anchored ? 0 : pairedWidth(edge);
       // LowPerformance módban a hidak (kereszteződések ívei) nem rajzolódnak.
       const plain = lowPerformance.value;
-      const inputs = [graphics.value, edge.type, edge.via, edge.viaAt, edge.hops, plain, nested, paired, paired && edgePaint(edge).lineWidth,
+      if (anchored) trunk = null;
+      const inputs = [trunk, graphics.value, edge.type, edge.via, edge.viaAt, edge.hops, plain, nested, paired, paired && edgePaint(edge).lineWidth,
         start.x, start.y, source?.width, source?.height, source?.shape, source?.type,
         end.x, end.y, target?.width, target?.height, target?.shape, target?.type,
         texts?.source?.boxes, texts?.source?.centre.x, texts?.source?.centre.y, texts?.target?.boxes, texts?.target?.centre.x, texts?.target?.centre.y];
-      const cached = edgeGeometries.get(edge);
+      const cache = trunk ? trunkGeometries : edgeGeometries;
+      const cached = cache.get(edge);
       if (cached && inputs.every((value, i) => value === cached.inputs[i])) return cached.geometry;
-      const geometry = edgeGeometry(edge, id => id === edge.source ? source : target, nested, paired, texts, plain);
-      edgeGeometries.set(edge, {inputs, geometry});
+      const geometry = edgeGeometry(edge, id => id === edge.source ? source : target, nested, paired, texts, plain, trunk);
+      cache.set(edge, {inputs, geometry});
       return geometry;
     }
 
     // Rajzolás közben a nem reaktív tükörből (nodeLookup): a `nodeMap.value` olvasása minden vonalat a dobozlista minden
     // változására feliratott (egy doboz mozgatása után mind az 1435 vonal újrarajzolódott, 2026-12-07).
     const dataLink = edge => { const lookup = nodeLookup(); return isDataLink(edge, id => lookup.get(id)); };
-    function cachedWireDrawing(edge, geometry) {
+    function cachedWireDrawing(edge, geometry, cut = "") {
       const plug = dataLink(edge);
-      const inputs = [edge.appearance, resolveWireColor(edge), edge.width, edge.size, edge.type, graphics.value.lineScale, edge.startArrow, edge.endArrow, plug];
+      const inputs = [cut, edge.appearance, resolveWireColor(edge), edge.width, edge.size, edge.type, graphics.value.lineScale, edge.startArrow, edge.endArrow, plug];
       const cached = wireDrawings.get(edge);
       if (cached?.geometry === geometry && inputs.every((value, i) => value === cached.inputs[i])) return cached.drawing;
-      const drawing = wireDrawing(edge, geometry, plug);
+      const drawing = wireDrawing(edge, geometry, plug, cut);
       wireDrawings.set(edge, {geometry, inputs, drawing});
       return drawing;
     }
@@ -2089,6 +2095,18 @@ createApp({
     // Figyelmeztetés (sárga) az üzenetsávban: nem hiba, de a felhasználónak tudnia kell (pl. csak olvasható lapon
     // szerkesztési kísérlet, tartalék útra váltás). Magától eltűnik.
     const caution = ref("");
+    // Hosszú szerveres számolás (vonalvezetés, dobozrendezés) jelzése: ha a kérés 300 ms-nál tovább tart, az üzenetsávban
+    // megjelenik, Megszakítás gombbal (gyors kérésnél semmi nem villan). `abort`: a kérés megszakítása.
+    const working = shallowRef(null);
+    function startWork(text, abort) {
+      const job = {text, abort};
+      job.timer = setTimeout(() => { working.value = job; }, 300);
+      return job;
+    }
+    function endWork(job) {
+      clearTimeout(job.timer);
+      if (working.value === job) working.value = null;
+    }
     function warnNotice(message, ms = 6000) {
       caution.value = message;
       setTimeout(() => { if (caution.value === message) caution.value = ""; }, ms);
@@ -2975,6 +2993,7 @@ createApp({
       const raw = toRaw(board.value);
       if (!raw?.edges.some(edge => edge.type === "ortho")) return null;
       const nodes = new Map(raw.nodes.map(node => [node.id, node])), boxes = new Map(), lines = new Map();
+      const bundles = lineBundles.value;
       let key = "";
       for (const node of raw.nodes) {
         const box = {id: node.id, x: node.position.x, y: node.position.y, w: node.width, h: node.height};
@@ -2990,8 +3009,8 @@ createApp({
         const line = {id: edge.id, s, t, width: edgePaint(edge).lineWidth};
         if (edge.via?.length) { line.via = edge.via; if (edge.viaAt) line.at = edge.viaAt; }
         if (edge.route === "manual") line.manual = true;
-        const hub = [edge.source, edge.target.node].find(id => id && nodes.get(id)?.bundle);
-        if (hub) line.bundle = hub + "|" + bundleLook(edge);
+        const bundle = bundles.get(edge.id);
+        if (bundle) line.bundle = bundle.key;
         // A vég azonossága a dobozához mérve: a doboz mozgatása nem változtat rajta, az átkötés igen.
         const place = (end) => [end.node ?? "", end.pinned ? 1 : 0, end.node ? end.x - nodes.get(end.node).position.x : end.x, end.node ? end.y - nodes.get(end.node).position.y : end.y];
         const mark = JSON.stringify([place(s), place(t), line.manual ? 1 : 0, line.bundle ?? ""]);
@@ -3027,10 +3046,17 @@ createApp({
       }
       routeBusy = true;
       const wanted = {release: new Set(routeWanted.release), command: routeWanted.command}, entry = undo.value.at(-1);
+      // Megszakítás: a kérés bontása, és külön szólunk a szervernek, hogy a számolást is hagyja abba (`job`).
+      const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf};
+      const control = new AbortController(), job = (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)) + "";
+      const work = startWork("Vonalak vezetése…", () => {
+        control.abort();
+        fetch("/api/route-cancel", {method: "POST", headers, body: JSON.stringify({job}), keepalive: true}).catch(() => {});
+      });
       try {
-        const response = await fetch("/api/route-lines", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+        const response = await fetch("/api/route-lines", {method: "POST", headers, signal: control.signal,
           body: JSON.stringify({boxes: [...now.boxes.values()], lines: [...now.lines.values()].map(item => item.line), only: [...only], changed,
-            all: routeWanted.all || undefined})});
+            all: routeWanted.all || undefined, job})});
         if (!response.ok) throw new Error("route-lines " + response.status);
         const result = await response.json();
         // A válasz csak a küldött geometriára érvényes: ha közben változott, eldobva, és újra kérjük.
@@ -3038,12 +3064,22 @@ createApp({
           routeWanted.only.clear(); routeWanted.release.clear(); routeWanted.all = routeWanted.command = false;
           applyRouting(result, wanted, entry);
           routeBase = routeSnapshot();
+          // A szerver időkorlátja: ami nem került sorra, a régi útján maradt; magától nem kérjük újra.
+          if (result.unfinished?.length) warnNotice(result.unfinished.length + " vonal vezetése nem fért bele az időbe; a régi útjukon maradtak.", 9000);
         } else routeAgain = true;
       } catch (error) {
-        // Kapcsolat nélkül (vagy hibánál) a vonal a rajzoló ideiglenes alakjában marad; a következő módosítás újra kéri.
-        if (wanted.command) problem.value = "A vonalak újravezetése most nem sikerült.";
-        routeWanted.command = false;
+        if (error?.name === "AbortError") {
+          // Megszakítva: a vonalak a mostani alakjukban maradnak, és ezt a munkát magától nem kéri újra (a következő
+          // módosítás érintett vonalait igen).
+          routeWanted.only.clear(); routeWanted.release.clear(); routeWanted.all = routeWanted.command = false;
+          routeBase = now;
+        } else {
+          // Kapcsolat nélkül (vagy hibánál) a vonal a rajzoló ideiglenes alakjában marad; a következő módosítás újra kéri.
+          if (wanted.command) problem.value = "A vonalak újravezetése most nem sikerült.";
+          routeWanted.command = false;
+        }
       } finally {
+        endWork(work);
         routeBusy = false;
         if (routeAgain && !gesture.value) { routeAgain = false; scheduleRouting(); }
       }
@@ -3124,8 +3160,9 @@ createApp({
       if (arranging || readOnly || !online.value || !board.value) return;
       arranging = true;
       const sheet = board.value;
+      const control = new AbortController(), work = startWork("Dobozok rendezése…", () => control.abort());
       try {
-        const response = await fetch("/api/arrange", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+        const response = await fetch("/api/arrange", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, signal: control.signal,
           body: JSON.stringify({sheet: encodeWorksheet(toRaw(sheet)), layout, only: scope.only, inside: scope.inside})});
         if (!response.ok) throw new Error("arrange " + response.status);
         const result = await response.json();
@@ -3147,32 +3184,50 @@ createApp({
         }
         if (touched) modified();
       } catch (error) {
-        problem.value = "A dobozok rendezése most nem sikerült.";
+        if (error?.name !== "AbortError") problem.value = "A dobozok rendezése most nem sikerült.";
       } finally {
+        endWork(work);
         arranging = false;
       }
     }
-    // Közös törzs (docs/vonalvezetes-plan.md 8.): az összefogott doboz (`bundle`) egyforma megjelenésű derékszögű
-    // vonalai az elágazásig együtt futnak. `bundleLook`: a megjelenés kulcsa (a szerveren Connection.bundleLook).
-    const bundleLook = edge => [edge.color ?? "", lineSize(edge), edge.appearance ?? "plain", edge.startArrow ? "s" : "", edge.endArrow ?? true ? "e" : ""].join("/");
-    const bundleHub = (edge, nodes) => nodes.get(edge.source)?.bundle ? edge.source : nodes.get(edge.target?.node)?.bundle ? edge.target.node : null;
-    // Egy vonal elágazási pontjai (ahol elválik a társaitól); csak összefogott doboz vonalán számol (a szerver párja:
-    // Rendering.swift `forks`). Mozgó vonalon nem rajzolódik (renderEdge).
-    function wireForkPoints(edge) {
-      if (edge.type !== "ortho") return null;
-      const nodes = nodeMap.value, hub = bundleHub(edge, nodes);
-      if (!hub) return null;
-      const look = bundleLook(edge), paths = [];
-      let own = -1;
-      for (const other of board.value.edges) {
-        if (other.type !== "ortho" || bundleHub(other, nodes) !== hub || bundleLook(other) !== look) continue;
-        const s = nodes.get(other.source), t = nodes.get(other.target.node), a = s?.position ?? other.sourcePoint, b = t?.position ?? other.target.point;
-        if (!a || !b) continue;
-        const route = orthoRoute(orthoBox(s, a), orthoBox(t, b), other.via, other.viaAt), path = [route.from, ...route.points, route.to];
-        if (other.id === edge.id) own = paths.length;
-        paths.push(other.source === hub ? path : path.reverse());
+    // Közös törzs (docs/vonalvezetes-plan.md 8., docs/nagy-lap-vonalvezetes-plan.md 3.): a köteg egyforma megjelenésű
+    // derékszögű vonalai az elágazásig együtt futnak, és a törzs csak egyszer rajzolódik.
+    // A lap kötegei (geometry.js lineBundles; kézi: az összefogott doboz vonalai, automatikus: nagy lapon az egy dobozból
+    // induló / oda érkező egyforma vonalak): vonal → {key, hub, atSource}.
+    const lineBundles = computed(() => bundlesOf(board.value?.edges ?? [], nodeMap.value));
+    // Rajzoláskor vonalanként és kötegenként külön számított érték (PERF.md 7. szabály): a vonal csak a saját kötegének
+    // jelét olvassa (szöveg: változatlan értéknél nem rajzolódik újra), a köteg alakját pedig csak a tagjai.
+    const bundleKeyCells = new Map(), bundleShapeCells = new Map();
+    const bundleKeyOf = id => {
+      let cell = bundleKeyCells.get(id);
+      if (!cell) bundleKeyCells.set(id, cell = computed(() => lineBundles.value.get(id)?.key ?? ""));
+      return cell.value;
+    };
+    const bundleGroups = computed(() => {
+      const groups = new Map(), bundles = lineBundles.value;
+      if (!bundles.size) return groups;
+      for (const edge of board.value?.edges ?? []) {
+        const bundle = bundles.get(edge.id);
+        if (bundle) (groups.get(bundle.key) ?? groups.set(bundle.key, []).get(bundle.key)).push({edge, atSource: bundle.atSource});
       }
-      return own < 0 || paths.length < 2 ? null : orthoForks(paths)[own];
+      return groups;
+    });
+    // Egy köteg alakja: tagonként az elágazási pontok (`forks`) és a nem-gazda tagok ága (`trunks`: a törzs egyszer
+    // rajzolódik, a többi vonal az elágazástól – geometry.js bundleShape; a szerver párja: Rendering.swift `forks` /
+    // `trunks`). Változatlan utaknál ugyanaz az objektum (a tagok nem rajzolódnak újra). A mozgó vonal (húzott doboz
+    // vonala) kimarad: a teljes útját rajzolja, és a társai húzás közben nem számolódnak újra képkockánként.
+    function bundleShapeOf(key) {
+      let cell = bundleShapeCells.get(key);
+      if (!cell) {
+        let last = null;
+        bundleShapeCells.set(key, cell = computed(() => {
+          const members = bundleGroups.value.get(key)?.filter(member => !edgeMotionOf(member.edge.id).moving);
+          if (!members || members.length < 2) return last = null;
+          const shape = bundleShape(members, nodeMap.value);
+          return last = shape.mark === last?.mark ? last : markRaw(shape);
+        }));
+      }
+      return cell.value;
     }
     function toggleBundle(node) {
       menu.value = null;
@@ -10175,12 +10230,18 @@ createApp({
     function releasePath(id, d) { heldPaths.delete(id); return d; }
     function renderEdge(original) {
       const edge = displayedEdge(original);
-      const geometry = wireGeometry(edge);
+      const ui = edgeUiOf(original.id);
+      // Közös törzs: a köteg nem-gazda vonala csak a saját ágát rajzolja, az elágazástól (a közös végén nyílhegy nélkül).
+      // A mozgó és a kijelölt vonal a teljes útját mutatja. A találati sáv is csak az ág: a törzsre kattintva a gazda
+      // jelölődik ki. (Húzás közben a találati sáv alakját a heldPath tartja: PERF.md 10. szabály.)
+      const bundle = edge.type === "ortho" ? bundleKeyOf(original.id) : "";
+      const shape = bundle && !ui.moving ? bundleShapeOf(bundle) : null;
+      const trunk = shape && !ui.mine && !ui.local ? shape.trunks.get(original.id) ?? null : null;
+      const geometry = wireGeometry(edge, trunk);
       const {d, from, to} = geometry;
-      const {stroke, ends, paint, taper} = cachedWireDrawing(edge, geometry);
+      const {stroke, ends, paint, taper} = cachedWireDrawing(edge, geometry, trunk ? (trunk.atSource ? "s" : "t") : "");
       const label = edge.label?.trim() ? wireLabelLayout(geometry, edge.label, paint, edge.labelInLine, edge.labelFlat) : null;
       const clipId = "editor-wire-gap-" + edge.id;
-      const ui = edgeUiOf(original.id);
       // A címke helyén a vonal ki van vágva (clipPath). Amíg a vonal mozog (húzott dobozhoz kötött), a kivágás elmarad:
       // a képkockánként változó vágóút a Chrome-ban minden képkockán a teljes lap újrarétegezését váltja ki (PERF.md).
       // (Csak a "dom" rajzolónál; a régi a mozgó vonalat is teljes rajzzal mutatja.)
@@ -10313,7 +10374,7 @@ createApp({
           renderArrow(ends.source, color),
           renderArrow(ends.target, color),
           // Közös törzs elágazási pontja (mozgó vonalon nem: a mozdulat végén, az újravezetés után tér vissza).
-          ...(edge.type === "ortho" && !ui.moving ? (wireForkPoints(edge) ?? []).map(point => h("circle", {class: "wire-fork", cx: point.x, cy: point.y,
+          ...(shape ? (shape.forks.get(original.id) ?? []).map(point => h("circle", {class: "wire-fork", cx: point.x, cy: point.y,
             r: paint.lineWidth * 1.25 + 1.5, fill: color, stroke: "none", "pointer-events": "none"})) : []),
           animation.dot ?? null,
           ...(dataLink(edge) ? [[edge.source, from], [edge.target.node, to]].map(([nodeID, tip]) => {
@@ -13069,7 +13130,10 @@ createApp({
           "--glow-search": glow("search", "#cf8200"),
         }}, [
           renderCanvas(),
-          currentStatus ? h("p", {class: ["canvas-status", statusLevel], role: statusLevel === "info" ? "status" : "alert", "data-level": statusLevel}, currentStatus) : null,
+          currentStatus ? h("p", {class: ["canvas-status", statusLevel], role: statusLevel === "info" ? "status" : "alert", "data-level": statusLevel}, currentStatus)
+            : working.value ? h("p", {class: ["canvas-status", "info", "working"], role: "status", "data-level": "info"}, [
+              h("span", working.value.text),
+              h("button", {type: "button", class: "status-cancel", onClick: () => working.value?.abort()}, "Megszakítás")]) : null,
           canvasPanelOpen.value ? h("div", {class: "inspector-column canvas-inspector-column"}, [renderCanvasInspector()]) : null,
           renderAppearancePopup(),
           renderSearch(),

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import ThinkNodes
 @testable import ThinkRender
 
 // Derékszögű vonalak automatikus vezetése (LineRouting.swift, docs/vonalvezetes-plan.md 3. szakasz).
@@ -176,6 +177,54 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     #expect(elapsed < 20)
 }
 
+/// Szórtan álló dobozok (a valódi lapok ilyenek: nincs két doboz egy vonalban): a rács a dobozszám négyzetével nő, a
+/// keresés ilyenkor ritkított sávokon fut. Minden vonalnak legyen útja, és egyik se menjen át dobozon.
+@Test func scatteredBoxesRouteOnThinnedLanes() {
+    var boxes: [RouteObstacle] = [], seed: UInt64 = 12345
+    func random() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 40) / Double(1 << 24) }
+    let rows = fullSizePerfTests ? 25 : 9, columns = fullSizePerfTests ? 40 : 10, count = fullSizePerfTests ? 1500 : 110
+    for row in 0..<rows { for column in 0..<columns {
+        boxes.append(box("b\(row)-\(column)", Double(column) * 260 + random() * 90, Double(row) * 180 + random() * 70))
+    } }
+    var lines: [RouteLine] = []
+    for index in 0..<count {
+        let a = boxes[(index * 7) % boxes.count], b = boxes[(index * 7 + 1 + (index * 13) % 45) % boxes.count]
+        if a.id != b.id { lines.append(link("l\(index)", a, b)) }
+    }
+    let started = Date()
+    let result = routeLines(obstacles: boxes, lines: lines)
+    print("routeLines (szórt): \(boxes.count) doboz, \(lines.count) vonal, \(Int(Date().timeIntervalSince(started) * 1000)) ms, elakadt: \(result.blocked.count)")
+    #expect(result.blocked.isEmpty && result.unfinished.isEmpty)
+    var through = 0, crooked = 0
+    for line in lines {
+        let path = drawn(line, result.via[line.id] ?? [], boxes)
+        if !orthogonal(path) { crooked += 1 }
+        for o in boxes where o.id != line.source.node && o.id != line.target.node && crosses(path, o) { through += 1 }
+    }
+    #expect(through == 0 && crooked == 0)
+    // Azonos bemenetre azonos eredmény.
+    let again = routeLines(obstacles: boxes, lines: Array(lines.prefix(30)))
+    let once = routeLines(obstacles: boxes, lines: Array(lines.prefix(30)))
+    #expect(again.via.mapValues { $0.map { [$0.x, $0.y] } } == once.via.mapValues { $0.map { [$0.x, $0.y] } })
+}
+
+@Test func routingStopsAtTheDeadlineOrWhenCancelled() {
+    let a = box("a", 0, 0), b = box("b", 400, 0), c = box("c", 0, 300), d = box("d", 400, 300)
+    let lines = [link("ab", a, b), link("cd", c, d), link("ad", a, d)]
+    var options = RouteOptions()
+    options.deadline = Date().addingTimeInterval(-1)
+    let late = routeLines(obstacles: [a, b, c, d], lines: lines, options: options)
+    #expect(late.via.isEmpty && late.blocked.isEmpty && late.unfinished == ["ab", "ad", "cd"])
+    // Megszakítás menet közben: ami addig elkészült, megmarad.
+    final class Counter: @unchecked Sendable { let lock = NSLock(); var value = 0; func next() -> Int { lock.withLock { value += 1; return value } } }
+    let asked = Counter()
+    options.deadline = nil
+    options.cancelled = { asked.next() > 1 }
+    let partial = routeLines(obstacles: [a, b, c, d], lines: lines, options: options)
+    #expect(partial.via.count == 1 && partial.unfinished.count == 2)
+    #expect(routeLines(obstacles: [a, b, c, d], lines: lines).unfinished.isEmpty)
+}
+
 @Test func worksheetRoutingTouchesOnlyAffectedLines() throws {
     func node(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: 80, shape: .rectangle) }
     func wire(_ id: String, _ a: String, _ b: String) -> Connection { Connection(id: id, source: a, target: ConnectionTarget(node: b), type: .ortho) }
@@ -244,6 +293,82 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     let loose: [[Point]] = orthoForks(apart)
     let dots: Int = loose.reduce(0) { $0 + $1.count }
     #expect(dots == 0)
+}
+
+// Közös törzs egyszeri rajzolása: a gazda (a leghosszabb út) teljes, a többi az elágazástól (geometry.js orthoTrunks
+// párja; ugyanezek az esetek: Tests/Editor/wires.mjs).
+@Test func trunkBranchesOfSharedPrefixes() {
+    func path(_ points: [(Double, Double)]) -> [Point] { points.map { Point(x: $0.0, y: $0.1) } }
+    let branches = orthoTrunks([path([(0, 0), (100, 0), (100, 50)]), path([(0, 0), (100, 0), (100, -300)]), path([(0, 0), (100, 0), (300, 0)])])
+    #expect(branches[0] == path([(100, 0), (100, 50)]))
+    #expect(branches[1] == nil)
+    #expect(branches[2] == path([(100, 0), (300, 0)]))
+    // Egy irányban mennek tovább: a rövidebb szakasz végétől.
+    #expect(orthoTrunks([path([(0, 0), (100, 0), (100, 500)]), path([(0, 0), (60, 0), (60, 90)])]) == [nil, path([(60, 0), (60, 90)])])
+    // Közös szakasz nélkül, vagy ha a vonal a másik útján ér véget, nincs vágás.
+    #expect(orthoTrunks([path([(0, 0), (0, 500)]), path([(0, 0), (90, 0)])]) == [nil, nil])
+    #expect(orthoTrunks([path([(0, 0), (100, 0), (100, 500)]), path([(0, 0), (100, 0)])]) == [nil, nil])
+}
+
+/// A kötegek szabálya (kézi és automatikus) egyezzen a szerkesztőével: közös próbalap a Tests/Fixtures/bundles.json
+/// (Tests/Editor/wires.mjs írja: --write; Public/geometry.js lineBundles).
+@Test func lineBundlesMatchSharedFixture() throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/bundles.json")
+    struct Bundle: Decodable, Equatable { let id: String; let hub: String; let atSource: Bool }
+    struct Case: Decodable { let nodes: [Idea]; let edges: [Connection]; let bundles: [Bundle] }
+    let item = try JSONDecoder().decode(Case.self, from: Data(contentsOf: fixture))
+    func bundles(_ edges: [Connection]) -> [Bundle] {
+        Worksheet(title: "Kötegek", nodes: item.nodes, edges: edges).lineBundles()
+            .map { Bundle(id: $0.key, hub: $0.value.hub, atSource: $0.value.atSource) }.sorted { $0.id < $1.id }
+    }
+    let found = bundles(item.edges)
+    #expect(found.count == item.bundles.count)
+    #expect(found == item.bundles.sorted { $0.id < $1.id })
+    #expect(found.contains { $0.hub != "n7" })
+    // A küszöb alatt csak az összefogott doboz kötegel.
+    let few = bundles(Array(item.edges.prefix(150)))
+    #expect(!few.isEmpty && few.allSatisfy { $0.hub == "n7" })
+}
+
+// Nagy lapon magától is kötegel: az egy dobozból induló egyforma vonalak közös törzsön futnak, a kézi töréspontú és a
+// más megjelenésű vonal kimarad.
+@Test func largeSheetsBundleLinesOfOneBoxAutomatically() {
+    func node(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: 80, shape: .rectangle) }
+    var nodes = [node("hub", 0, 0)], edges: [Connection] = []
+    for i in 0..<12 { nodes.append(node("t\(i)", 600 + Double(i / 6) * 300, Double(i % 6) * 160 - 400)) }
+    for i in 0..<12 {
+        var edge = Connection(id: "h\(i)", source: "hub", target: ConnectionTarget(node: "t\(i)"), type: .ortho)
+        if i == 3 { edge.route = "manual"; edge.via = [[300, -300]] }
+        if i == 4 { edge.size = 3 }
+        edges.append(edge)
+    }
+    // Töltelék a küszöbig: páronként összekötött dobozok (egy vonal dobozonként: nem köteg).
+    for i in 0..<Worksheet.autoBundleFrom {
+        nodes.append(node("a\(i)", Double(i % 20) * 260, 900 + Double(i / 20) * 300)); nodes.append(node("b\(i)", Double(i % 20) * 260, 1040 + Double(i / 20) * 300))
+        edges.append(Connection(id: "p\(i)", source: "a\(i)", target: ConnectionTarget(node: "b\(i)"), type: .ortho))
+    }
+    var sheet = Worksheet(title: "Nagy", nodes: nodes, edges: edges)
+    let bundles = sheet.lineBundles()
+    #expect(bundles.count == 10)
+    #expect(bundles["h3"] == nil && bundles["h4"] == nil && bundles["p0"] == nil)
+    #expect(bundles["h0"] == LineBundle(key: bundles["h1"]!.key, hub: "hub", atSource: true))
+    // A vezetés után a köteg vonalai ugyanott hagyják el a dobozt, és a törzs csak egyszer rajzolódik.
+    let summary = sheet.routeOrthoLines(all: true)
+    #expect(summary.blocked.isEmpty && summary.unfinished.isEmpty)
+    let hub = sheet.nodes[0]
+    var paths: [[Point]] = []
+    for edge in sheet.edges where bundles[edge.id] != nil {
+        let target = sheet.nodes.first { $0.id == edge.target.node }!
+        let route = orthoRoute(OrthoBox(hub, point: hub.position), OrthoBox(target, point: target.position), via: edge.viaPoints, ends: edge.viaAt)
+        paths.append([route.from] + route.points + [route.to])
+    }
+    #expect(Set(paths.map { "\($0[0].x),\($0[0].y)" }).count == 1)
+    let branches = orthoTrunks(paths)
+    #expect(branches.filter { $0 == nil }.count == 1)
+    func length(_ path: [Point]) -> Double { zip(path, path.dropFirst()).reduce(0) { $0 + abs($1.1.x - $1.0.x) + abs($1.1.y - $1.0.y) } }
+    let whole = paths.reduce(0) { $0 + length($1) }, drawn = zip(paths, branches).reduce(0) { $0 + length($1.1 ?? $1.0) }
+    print("köteg: \(paths.count) vonal, teljes hossz \(Int(whole)), rajzolt hossz \(Int(drawn))")
+    #expect(drawn < whole * 0.8)
 }
 
 @Test func forkPointsOfSharedPrefixes() {
@@ -351,4 +476,22 @@ private func hopXs(_ found: [String: [[Double]]], _ id: String) -> [Double] {
     sheet.writeHops()
     let left: Int = sheet.edges[0].hops?.count ?? 0
     #expect(left == 0)
+}
+
+// A futó vezetés megszakítása (`/api/route-cancel`): a megjelölt munka egy vonalat sem vezet, a régi utak megmaradnak;
+// ismeretlen azonosító nem hagy nyomot, és a kész munka kikerül a nyilvántartásból.
+@Test func routeJobsCancelRunningWork() throws {
+    let jobs = RouteJobs.shared
+    jobs.cancel("nincs-ilyen")
+    #expect(!jobs.isCancelled("nincs-ilyen"))
+    jobs.begin("fut"); #expect(!jobs.isCancelled("fut"))
+    jobs.cancel("fut"); #expect(jobs.isCancelled("fut"))
+    jobs.end("fut"); #expect(!jobs.isCancelled("fut"))
+    let json = #"{"boxes":[{"id":"a","x":0,"y":0,"w":120,"h":60},{"id":"b","x":400,"y":200,"w":120,"h":60}],"# +
+        #""lines":[{"id":"e1","s":{"node":"a","x":0,"y":0},"t":{"node":"b","x":400,"y":200}}],"all":true,"job":"proba"}"#
+    let request = try JSONDecoder().decode(RouteLinesRequest.self, from: Data(json.utf8))
+    #expect(request.isValid)
+    let answer = request.answer()
+    #expect(answer.unfinished.isEmpty && answer.blocked.isEmpty)
+    #expect(!jobs.isCancelled("proba"))
 }

@@ -3,6 +3,21 @@ import ThinkMcp
 import ThinkRender
 import Vapor
 
+/// A futó vezetések megszakítása (`/api/route-cancel`): a szerkesztő a kérésben egy véletlen azonosítót (`job`) küld, a
+/// Megszakítás gomb ugyanazzal szól; a számolás vonalanként megnézi a jelzőt. (A Vapor a bontott kapcsolatot a kérés
+/// kezelőjének nem jelzi, ezért kell külön kérés.)
+final class RouteJobs: @unchecked Sendable {
+    static let shared = RouteJobs()
+    private let lock = NSLock()
+    private var cancelled: [String: Bool] = [:]
+
+    func begin(_ id: String) { lock.withLock { cancelled[id] = false } }
+    func end(_ id: String) { lock.withLock { cancelled[id] = nil } }
+    /// Csak futó munkát jelöl meg (ismeretlen azonosító nem hagy nyomot).
+    func cancel(_ id: String) { lock.withLock { if cancelled[id] != nil { cancelled[id] = true } } }
+    func isCancelled(_ id: String) -> Bool { lock.withLock { cancelled[id] == true } }
+}
+
 /// A `/api/route-lines` kérése (Public/editor.js routeWires): a szerkesztő pillanatnyi geometriája.
 struct RouteLinesRequest: Content {
     /// Doboz: közép és méret; `dot`: csomópont.
@@ -52,6 +67,8 @@ struct RouteLinesRequest: Content {
     var all: Bool?
     var margin: Double?
     var spacing: Double?
+    /// A kérés azonosítója a megszakításhoz (`RouteJobs`).
+    var job: String?
 
     struct ChangedBox: Codable {
         var id: String
@@ -60,8 +77,11 @@ struct RouteLinesRequest: Content {
 
     var isValid: Bool {
         boxes.allSatisfy(\.isValid) && lines.allSatisfy(\.isValid) && (changed?.count ?? 0) <= 2_000 && (only?.count ?? 0) <= 4_000
-            && [margin, spacing].allSatisfy { $0?.isFinite ?? true }
+            && [margin, spacing].allSatisfy { $0?.isFinite ?? true } && (job?.utf8.count ?? 0) <= 64
     }
+
+    /// Egy kérés legfeljebb ennyi ideig számol (másodperc).
+    static let timeLimit: TimeInterval = 20
 
     func answer() -> RouteLinesResponse {
         var old: [String: RouteObstacle?] = [:]
@@ -74,8 +94,16 @@ struct RouteLinesRequest: Content {
             SceneLine(line: RouteLine(id: line.id, source: line.s.end, target: line.t.end, width: line.width ?? 2, bundle: line.bundle),
                       via: (line.via ?? []).map { Point(x: $0[0], y: $0[1]) }, ends: line.at, manual: line.manual == true)
         }
+        // Időkorlát: a túl hosszú számolás magától leáll; a sorra nem került vonalak útja a régi marad (`unfinished`).
+        var options = RouteOptions(margin: margin ?? 16, spacing: spacing ?? 12)
+        options.deadline = Date().addingTimeInterval(Self.timeLimit)
+        if let job, !job.isEmpty {
+            RouteJobs.shared.begin(job)
+            options.cancelled = { RouteJobs.shared.isCancelled(job) }
+        }
+        defer { if let job { RouteJobs.shared.end(job) } }
         let result = routeScene(obstacles: boxes.map(\.obstacle), lines: scene, explicit: Set(only ?? []), changed: old, all: all == true,
-                                options: RouteOptions(margin: margin ?? 16, spacing: spacing ?? 12))
+                                options: options)
         func rounded(_ value: Double) -> Double { (value * 100).rounded() / 100 }
         // Hidak az egész lapra, a vezetés utáni útvonalakból (az újraszámoltaké az új, a többié a küldött töréspontok).
         let sizes = Dictionary(boxes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -91,7 +119,8 @@ struct RouteLinesRequest: Content {
                            ends: fresh != nil ? result.ends[line.id] : line.at, width: line.width ?? 2, bundle: line.bundle)
         })
         return RouteLinesResponse(via: result.via.mapValues { $0.map { [rounded($0.x), rounded($0.y)] } }, at: result.ends,
-                                  cleared: (result.blocked + result.nested).sorted(), blocked: result.blocked, hops: hops)
+                                  cleared: (result.blocked + result.nested).sorted(), blocked: result.blocked, hops: hops,
+                                  unfinished: result.unfinished)
     }
 }
 
@@ -104,6 +133,8 @@ struct RouteLinesResponse: Content {
     var blocked: [String]
     /// Hidak a lap minden derékszögű vonalára (vonal → pontok); amelyik vonal nincs benne, annak nincs hídja.
     var hops: [String: [[Double]]] = [:]
+    /// Az időkorlát miatt újra nem számolt vonalak (az útjuk a régi maradt); üres, ha minden elkészült.
+    var unfinished: [String] = []
 }
 
 /// A `/api/arrange` kérése: a lap (a mentés formájában), az elrendezés és a kör.

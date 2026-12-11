@@ -1,3 +1,11 @@
+- 2026-12-11 · Szerkesztő: hosszú vonalvezetésnél / dobozrendezésnél jelzés az üzenetsávban Megszakítás gombbal (300 ms után); a vezetés a szerveren is leáll (`/api/route-cancel`, `RouteJobs`); üzenet az időkorlát miatt kimaradt vonalakról.
+- 2026-12-11 · Közös törzs: a köteg közös szakaszát csak a leghosszabb vonal rajzolja, a többi az elágazástól (`orthoTrunks`, szerver és szerkesztő egyformán); a találati sáv is csak az ág.
+- 2026-12-11 · Automatikus kötegelés 200 derékszögű vonal fölött: egy doboz legalább 3 egyforma kimenő vagy bejövő vonala egy köteg (`lineBundles`; közös próbalap: `Tests/Fixtures/bundles.json`).
+- 2026-12-11 · Szerkesztő: a kötegelt vonal rajzolása már nem járja be a lap összes vonalát (kötegenkénti számított érték); a mozgó vonal kimarad a köteg számításából.
+- 2026-12-11 · Dobozrendezés nagy lapon: a sugaras és a játékos elrendezés 1000 dobozon ~70 mp volt (a fedések szétcsúsztatása minden párt megnézett); térbeli ráccsal és előzetes széthúzással 1,5 / 3,9 mp (debug).
+- 2026-12-11 · Chrome-próba a `test/nagy-lap` lapokon: jelzés, megszakítás, időkorlát-üzenet, közös törzs és kijelölés rendben; a szerkesztő vonalútjai egyeznek a szerver exportjával; a húzás indulása nem romlott (57 → 59 ms, 29 → 30 ms).
+- 2026-12-11 · Útkereső nagy lapon: ritkított sávok és enyhén mohó keresés 60 000 rácscella fölött (300 szórt doboz / 400 vonal: 57 mp → 1,1 mp; 1000 / 1500: 5,5 mp), a keresés memóriája az ablakkal arányos, időkorlát és megszakítás (`RouteOptions.deadline` / `cancelled`, `/api/route-lines`: 20 mp, `unfinished`).
+- 2026-12-11 · Útkereső: a fél képpontnál közelebbi rácsvonalak összeolvadása miatt ferde csonk elcsúsztatta a vonal végét (a vonal dobozon ment át); a csonk a rácspont vonalába igazodik.
 - 2026-12-11 · Projektcsomag: kérhető navigációs oldal (`<Név>.html`, szkript nélküli összecsukható fa) és lapképek (`<Név>.files/`: `.webp` bélyegkép, `.svg` rajz) a ZIP gyökerében; importáláskor kimaradnak.
 - 2026-12-11 · `deploy/update.sh`: a végén kiírja a teljes futásidőt (hibánál is).
 - 2026-12-11 · Tesztek gyorsítása: a teljes készlet párhuzamosan 30–35 mp helyett 21 mp, sorosan 100 helyett 61 mp (napló-korlát állítható, teljesítménytesztek kis lapon, olcsó jelszó-hash a tesztekben).

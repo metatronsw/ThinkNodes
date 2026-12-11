@@ -1,5 +1,15 @@
 # Változások
 
+## 2026-12-11 – Vonalvezetés nagy lapon
+
+- **Gyorsabb vezetés sok doboznál.** A derékszögű vonalak vezetése nagy, szórtan álló dobozokból álló lapon nagyságrendekkel gyorsabb (300 doboz és 400 vonal: kb. 1 perc helyett 1 másodperc). Ilyen lapon a vonalak valamivel több töréssel és kereszteződéssel futhatnak, mint eddig; kis lapon semmi nem változik.
+- **Időkorlát.** Egy vezetés legfeljebb 20 másodpercig számol; ami addig nem kerül sorra, a régi útján marad, és a szerkesztő kiírja, hány vonal maradt ki.
+- **Jelzés és megszakítás.** Ha a vonalak vezetése vagy a dobozok rendezése tovább tart a szokásosnál, a szerkesztő alján megjelenik a „Vonalak vezetése…” / „Dobozok rendezése…” sor egy **Megszakítás** gombbal; megszakítva minden a mostani helyén marad.
+- **Közös törzs egyszer rajzolva.** Az összefogott doboz vonalainál a közös szakaszt már csak egy vonal rajzolja, a többi az elágazástól indul; a közös végen egy nyílhegy van. A törzsre kattintva a köteg leghosszabb vonala, az ágra kattintva az ág vonala jelölődik ki; a kijelölt vonal a teljes útját mutatja.
+- **Automatikus kötegelés nagy lapon.** 200 derékszögű vonal fölött a lap magától is összefogja az egy dobozból induló (vagy oda érkező), egyforma megjelenésű vonalakat, ha legalább három van belőlük; a kézi töréspontú vonal és a csomópont kimarad. Így sok vonalnál kevesebb vonal fekszik egymáson, a rajz tisztább és gyorsabb.
+- **Gyorsabb rendezés nagy lapon.** A „sugaras” és a „játékos” elrendezés ezer doboznál percnyi várakozás helyett néhány másodperc alatt elkészül.
+- **Javítás.** Nem pontosan egy vonalban álló dobozoknál a vonal vége néha elcsúszott, és a vonal átment egy dobozon.
+
 ## 2026-12-11 – Projekt letöltése navigációs oldallal
 
 - **Navigációs oldal a ZIP-ben.** A projekt (mappa, lap) letöltésekor a csomag gyökerébe a projekt mappája mellé egy `<Név>.html` is kerül: az oldaltérkép fájához hasonló áttekintés, minden mappa kinyitva és összecsukható, benne minden munkalap (bélyegképpel), fájl és weboldal megnyitható. JavaScript nincs benne, szerver nélkül, kicsomagolás után a böngészőben működik.

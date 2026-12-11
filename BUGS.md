@@ -73,3 +73,8 @@ Jelölés – minden tétel ezzel kezdődik:
 Elméleti hibák (a működés logikájából adódnak):
 
 Használati logika, érthetőség:
+- A `packageNavigationPageAndPictures` teszt (ProjectPackageTests.swift) az 1.62-es main-en elbukik: „Érvénytelen munkalapútvonal.” (2026-12-11; a navigációs ZIP munkamenetéből, nem a vonalvezetésből).
+- Az `unreadMentionCountFeedsTheHeaderBadge` teszt (AccountTests.swift) terhelt gépen néha elbukik (1 mp-es várakozási korlát); külön futtatva átmegy (2026-12-11).
++ Böngészőben nincs kipróbálva: a „Dobozok rendezése…” jelzés és megszakítása; Safariban a vezetés jelzése és a közös törzs (Chrome-ban rendben, 2026-12-11).
+- Debug buildben a 300 szórt dobozos / 400 vonalas próbalap (`test/nagy-lap/szort`) teljes újravezetése nem fér bele a 20 mp-es korlátba (107 vonal kimarad); release-ben mérni kell (a mérőprogram szerint ~1 mp) (2026-12-11).
+- `editedSheetThumbnailIsMadeAfterThePause` (PreviewThumbnailTests.swift:105) a teljes méretű teljesítménytesztekkel együtt futtatva (`test.sh routing render mcp`) elbukik: a háttérben készülő bélyegkép 20 mp alatt nem jut szóhoz; önmagában és a `render` témában átmegy (2026-12-11).

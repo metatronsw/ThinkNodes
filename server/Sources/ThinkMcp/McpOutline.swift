@@ -638,34 +638,80 @@ extension Outline {
     }
 
     /// A középpontokból a csoport: az egymást fedő (vagy túl közeli) dobozok szétcsúsznak; nil, ha nem sikerült.
+    /// Kis csoportnál minden pár sorra kerül körönként; `separateByGridFrom` doboz fölött csak a közeli párok (térbeli
+    /// rács a kör eleji helyekből): 1000 dobozon a teljes páros bejárás 400 körrel percekig tartott (2026-12-11).
+    /// A rács elavulhat a körön belül (a dobozok közben csúsznak), de a kör csak akkor „tiszta”, ha semmi nem mozdult,
+    /// akkor pedig a rács pontos volt.
+    private static let separateByGridFrom = 200
     private func separated(_ members: [Int], centre start: [Int: (x: Double, y: Double)], size: [(w: Double, h: Double)]) -> Group? {
-        var centre = start
+        let count = members.count
+        guard count > 0 else { return nil }
+        var xs = [Double](repeating: 0, count: count), ys = xs
+        for (n, i) in members.enumerated() {
+            guard let point = start[i] else { return nil }
+            xs[n] = point.x; ys[n] = point.y
+        }
+        let w = members.map { size[$0].w }, h = members.map { size[$0].h }
         let margin = 26.0
+        // Egy pár: ha fedik egymást, a kisebb átfedés irányában szétcsúsznak; igaz, ha mozdultak.
+        func push(_ a: Int, _ b: Int) -> Bool {
+            let dx = xs[b] - xs[a], dy = ys[b] - ys[a]
+            let overX = (w[a] + w[b]) / 2 + margin - abs(dx), overY = (h[a] + h[b]) / 2 + margin - abs(dy)
+            guard overX > 0, overY > 0 else { return false }
+            if overX < overY {
+                let push = overX / 2 + 0.5, way = dx < 0 ? -1.0 : 1.0
+                xs[a] -= way * push; xs[b] += way * push
+            } else {
+                let push = overY / 2 + 0.5, way = dy < 0 ? -1.0 : 1.0
+                ys[a] -= way * push; ys[b] += way * push
+            }
+            return true
+        }
+        // Nagy csoport túl sűrű kiindulásból (játékos szórás: ezer doboz néhány doboznyi helyen) a szétcsúsztatással nem
+        // terül szét 400 kör alatt: előbb a középpontok a közepük körül akkorára nyúlnak, hogy a dobozok elférjenek.
+        if count >= Self.separateByGridFrom {
+            var need = 0.0
+            for n in 0..<count { need += (w[n] + margin) * (h[n] + margin) }
+            let have = max(1, (xs.max()! - xs.min()!) * (ys.max()! - ys.min()!))
+            let stretch = (need * 2 / have).squareRoot()
+            if stretch > 1 {
+                let midX = xs.reduce(0, +) / Double(count), midY = ys.reduce(0, +) / Double(count)
+                for n in 0..<count { xs[n] = midX + (xs[n] - midX) * stretch; ys[n] = midY + (ys[n] - midY) * stretch }
+            }
+        }
+        struct Cell: Hashable { var x: Int, y: Int }
+        let cellW = (w.max() ?? 0) + margin + 1, cellH = (h.max() ?? 0) + margin + 1
         var clean = false
         for _ in 0..<400 where !clean {
             clean = true
-            for (n, a) in members.enumerated() {
-                for b in members[(n + 1)...] {
-                    guard let first = centre[a], let second = centre[b] else { return nil }
-                    let dx = second.x - first.x, dy = second.y - first.y
-                    let overX = (size[a].w + size[b].w) / 2 + margin - abs(dx), overY = (size[a].h + size[b].h) / 2 + margin - abs(dy)
-                    guard overX > 0, overY > 0 else { continue }
-                    clean = false
-                    if overX < overY {
-                        let push = overX / 2 + 0.5, way = dx < 0 ? -1.0 : 1.0
-                        centre[a] = (first.x - way * push, first.y); centre[b] = (second.x + way * push, second.y)
-                    } else {
-                        let push = overY / 2 + 0.5, way = dy < 0 ? -1.0 : 1.0
-                        centre[a] = (first.x, first.y - way * push); centre[b] = (second.x, second.y + way * push)
-                    }
-                }
+            if count < Self.separateByGridFrom {
+                for a in 0..<count { for b in (a + 1)..<count where push(a, b) { clean = false } }
+                continue
+            }
+            var grid: [Cell: [Int]] = [:]
+            var cells = [Cell](repeating: Cell(x: 0, y: 0), count: count)
+            for n in 0..<count {
+                cells[n] = Cell(x: Int((xs[n] / cellW).rounded(.down)), y: Int((ys[n] / cellH).rounded(.down)))
+                grid[cells[n], default: []].append(n)
+            }
+            var near: [Int] = []
+            for a in 0..<count {
+                near.removeAll(keepingCapacity: true)
+                for dx in -1...1 { for dy in -1...1 {
+                    for b in grid[Cell(x: cells[a].x + dx, y: cells[a].y + dy)] ?? [] where b > a { near.append(b) }
+                } }
+                near.sort()
+                for b in near where push(a, b) { clean = false }
             }
         }
         guard clean else { return nil }
-        let minX = members.map { centre[$0]!.x - size[$0].w / 2 }.min()!, minY = members.map { centre[$0]!.y - size[$0].h / 2 }.min()!
-        let maxX = members.map { centre[$0]!.x + size[$0].w / 2 }.max()!, maxY = members.map { centre[$0]!.y + size[$0].h / 2 }.max()!
+        var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+        for n in 0..<count {
+            minX = min(minX, xs[n] - w[n] / 2); maxX = max(maxX, xs[n] + w[n] / 2)
+            minY = min(minY, ys[n] - h[n] / 2); maxY = max(maxY, ys[n] + h[n] / 2)
+        }
         var place: [Int: (x: Double, y: Double)] = [:]
-        for i in members { place[i] = (centre[i]!.x - size[i].w / 2 - minX, centre[i]!.y - size[i].h / 2 - minY) }
+        for (n, i) in members.enumerated() { place[i] = (xs[n] - w[n] / 2 - minX, ys[n] - h[n] / 2 - minY) }
         return ((maxX - minX, maxY - minY), place)
     }
 
