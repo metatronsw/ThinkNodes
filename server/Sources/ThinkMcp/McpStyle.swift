@@ -254,6 +254,10 @@ struct LineStyle: Equatable {
     var toElement: String?
     var fromAt: [Double]?
     var toAt: [Double]?
+    /// Derékszögű vonal töréspontjai kézzel (`[[x, y], …]`; a vonal kézi lesz, az automatika kihagyja); üres tömb:
+    /// vissza automatikusra. `route`: `auto` / `manual` (a mostani út megtartása).
+    var via: [[Double]]?
+    var route: String?
 
     /// Az AI által adott elemnév választóvá: a puszta név az elem `id`-je (`#név`); a `#`, `[`, `.` kezdetű vagy
     /// összetett szöveg már választó.
@@ -277,8 +281,9 @@ struct LineStyle: Equatable {
 
     /// A vonalfajták külső neve → a lapmodellé.
     static let lines: [(name: String, type: ConnectionType)] = [
-        ("straight", .straight), ("curve", .sCurve), ("arc", .arc), ("zigzag", .zigzag), ("lightning", .lightning), ("rope", .rope), ("wavy", .wavy)
+        ("straight", .straight), ("curve", .sCurve), ("arc", .arc), ("zigzag", .zigzag), ("lightning", .lightning), ("rope", .rope), ("wavy", .wavy), ("ortho", .ortho)
     ]
+    static let routes = ["auto", "manual"]
     static let styles = ConnectionAppearance.allCases.map(\.rawValue)
     static let arrows = ["end", "none", "both", "start"]
     static let labelPositions = ["above", "inline", "flat"]
@@ -306,6 +311,13 @@ struct LineStyle: Equatable {
         }
         fromAt = try Self.spot(item, "from_at", at: place)
         toAt = try Self.spot(item, "to_at", at: place)
+        if let raw = item["via"], !(raw is NSNull) {
+            guard let list = raw as? [[NSNumber]], list.count <= Connection.viaLimit else { throw OutlineError("\(place).via must be an array of [x, y] points (max \(Connection.viaLimit); [] returns the line to automatic routing).") }
+            let points = list.map { $0.map(\.doubleValue) }
+            guard Connection.validVia(points) else { throw OutlineError("\(place).via must be an array of [x, y] points with sheet coordinates.") }
+            via = points
+        }
+        route = try choice(item, "route", Self.routes, at: place)
     }
 
     var isEmpty: Bool { self == LineStyle() }
@@ -337,6 +349,18 @@ struct LineStyle: Equatable {
         if let toElement { edge.target.anchor = toElement.isEmpty ? nil : toElement }
         if let fromAt { edge.sourceAt = fromAt.isEmpty ? nil : fromAt }
         if let toAt { edge.target.at = toAt.isEmpty ? nil : toAt }
+        // Töréspont és kézi jel csak derékszögű vonalon; más típusra váltva törlődnek.
+        guard edge.type == .ortho else {
+            guard via?.isEmpty ?? true, route == nil else { throw OutlineError("\(place): `via` and `route` need `line: ortho`.") }
+            edge.via = nil; edge.viaAt = nil; edge.route = nil
+            return
+        }
+        if let via {
+            // Kézzel adott út: az automatika kihagyja. Üres lista: vissza automatikusra (a mentéskor újraszámolódik).
+            edge.via = via.isEmpty ? nil : via; edge.viaAt = nil; edge.route = via.isEmpty ? nil : "manual"
+        }
+        if route == "manual" { edge.route = "manual" }
+        if route == "auto", via?.isEmpty ?? true, edge.route == "manual" { edge.route = nil; edge.via = nil; edge.viaAt = nil }
     }
 
     static func describe(_ edge: Connection) -> [String: Any] {
@@ -353,6 +377,8 @@ struct LineStyle: Equatable {
         if let anchor = edge.target.anchor { item["to_element"] = anchor }
         if let at = edge.sourceAt { item["from_at"] = at }
         if let at = edge.target.at { item["to_at"] = at }
+        // A töréspontok csak kézi vonalon látszanak (az automatikusat a szerver számolja, nem kell vele foglalkozni).
+        if edge.isManualRoute { item["route"] = "manual"; if let via = edge.via { item["via"] = via } }
         return item
     }
 }

@@ -295,7 +295,7 @@ func tool(_ browser: some TestingApplicationTester, project: String, token: Stri
             return (item["name"] as? String ?? "") + "(" + (schema["required"] as? [String] ?? []).joined(separator: ",") + ")"
         }
         #expect(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "check_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title)",
-                             "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "move_sheet(path,folder)",
+                             "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "route_lines(path)", "move_sheet(path,folder)",
                              "add_file(path,filename)", "upload_zip(path,kind)", "place_file(path,filename)", "write_web(folder,name)",
                              "place_web(path,web)", "render_web(path,box)", "read_web(path)", "set_public(folder,name,public)",
                              "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "export_sheet(path)", "import_sheet(folder)", "guide(topic)",
@@ -1192,6 +1192,38 @@ func tool(_ browser: some TestingApplicationTester, project: String, token: Stri
 }
 
 // Átrendezés: a zárolt doboz (és a konténere, a tartalma) a helyén marad; a félig szabad vonal vége a dobozzal mozdul.
+// Derékszögű vonal az MCP-ben (docs/vonalvezetes-plan.md 6.): a típus, a kézi töréspontok és a módosítás utáni újravezetés.
+@Test func mcpOrthoLinesAreRoutedAfterEveryChange() throws {
+    let a = Idea(id: "a", text: "A", position: Point(x: -300, y: 0), width: 140, height: 80)
+    let b = Idea(id: "b", text: "B", position: Point(x: 300, y: 0), width: 140, height: 80)
+    let c = Idea(id: "c", text: "C", position: Point(x: 0, y: 400), width: 140, height: 200)
+    let before = Worksheet(appearance: Appearance(), title: "Lap", nodes: [a, b, c], edges: [Connection(id: "ab", source: "a", target: ConnectionTarget(node: "b"))])
+    var sheet = before
+    // Típusváltás: a vonal azonnal utat kap.
+    try LineStyle(["line": "ortho"], at: "update_links[0]").apply(to: &sheet.edges[0], at: "update_links[0]")
+    #expect(sheet.edges[0].type == .ortho && sheet.edges[0].via == nil)
+    #expect(sheet.rerouteOrthoLines(after: before).routed["ab"] != nil && sheet.edges[0].via != nil)
+    #expect(LineStyle.describe(sheet.edges[0])["line"] as? String == "ortho" && LineStyle.describe(sheet.edges[0])["via"] == nil)
+    // A „C” doboz a vonal útjába kerül: a vonal megkerüli.
+    var moved = sheet
+    moved.nodes[2].position = Point(x: 0, y: 0)
+    #expect(moved.rerouteOrthoLines(after: sheet).routed["ab"] ?? 0 >= 2)
+    try moved.validate()
+    // Kézi töréspontok: a vonal kézi lesz, az automatika kihagyja; `route: auto` visszaadja az automatikának.
+    var manual = moved
+    try LineStyle(["via": [[-300, -200], [300, -200]]], at: "x").apply(to: &manual.edges[0], at: "x")
+    #expect(manual.edges[0].route == "manual" && manual.edges[0].via?.count == 2)
+    #expect(manual.rerouteOrthoLines(after: moved).routed.isEmpty)
+    #expect((LineStyle.describe(manual.edges[0])["via"] as? [[Double]])?.count == 2 && LineStyle.describe(manual.edges[0])["route"] as? String == "manual")
+    var automatic = manual
+    try LineStyle(["route": "auto"], at: "x").apply(to: &automatic.edges[0], at: "x")
+    #expect(automatic.edges[0].route == nil && automatic.rerouteOrthoLines(after: manual).routed["ab"] != nil)
+    // Más típusra váltva a töréspontok törlődnek; töréspont csak derékszögű vonalon adható.
+    try LineStyle(["line": "straight"], at: "x").apply(to: &automatic.edges[0], at: "x")
+    #expect(automatic.edges[0].via == nil && automatic.edges[0].viaAt == nil)
+    #expect(throws: OutlineError.self) { try LineStyle(["via": [[0, 0]]], at: "x").apply(to: &automatic.edges[0], at: "x") }
+}
+
 @Test func mcpArrangeKeepsLockedBoxesAndMovesFreeLineEnds() throws {
     var locked = Idea(id: "zar", text: "Zárolt", position: Point(x: 900, y: 700), width: 120, height: 60)
     locked.locked = true

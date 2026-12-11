@@ -834,6 +834,31 @@ extension Worksheet {
     }
 }
 
+extension Worksheet {
+    /// Módosítás utáni újravezetés (MCP, szerveroldali szerkesztés): a `before` állapothoz képest megváltozott dobozok
+    /// (elmozdult, átméretezett, új, törölt) és az átkötött, új vagy automatikusra visszaállított derékszögű vonalak
+    /// alapján csak az érintett vonalak útja számolódik újra. Derékszögű vonal nélküli lapon nem csinál semmit.
+    @discardableResult
+    package mutating func rerouteOrthoLines(after before: Worksheet, options: RouteOptions = RouteOptions()) -> RouteSummary {
+        guard edges.contains(where: { $0.type == .ortho }) else { return RouteSummary() }
+        let old = Dictionary(before.routeObstacles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let now = Dictionary(routeObstacles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var changed: [String: RouteObstacle?] = [:]
+        for (id, box) in now {
+            guard let was = old[id] else { changed.updateValue(nil, forKey: id); continue }
+            if was.x0 != box.x0 || was.y0 != box.y0 || was.x1 != box.x1 || was.y1 != box.y1 || was.parent != box.parent { changed[id] = was }
+        }
+        for (id, was) in old where now[id] == nil { changed[id] = was }
+        let wasEdge = Dictionary(before.edges.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var explicit = Set<String>()
+        for edge in edges where edge.type == .ortho && !edge.isManualRoute {
+            guard let was = wasEdge[edge.id] else { explicit.insert(edge.id); continue }
+            if was.type != .ortho || was.isManualRoute || was.origin != edge.origin || was.target != edge.target { explicit.insert(edge.id) }
+        }
+        return routeOrthoLines(explicit: explicit, changed: changed, options: options)
+    }
+}
+
 extension Connection {
     /// A közös törzshöz egyformának számító megjelenés (szín, méret, megjelenés, nyilak).
     package var bundleLook: String {

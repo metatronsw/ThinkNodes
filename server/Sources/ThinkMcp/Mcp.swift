@@ -69,6 +69,14 @@ struct McpServer: @unchecked Sendable {
         remove one with `delete_boxes`. A junction left with fewer than two lines disappears by itself. Put the \
         arrowhead only on the lines that leave the junction towards the targets.
 
+        Right-angled lines: `line: ortho` draws a line with right-angle bends that the server routes by itself: \
+        around the boxes, parallel lines side by side, the ends spread along the side of the box, and it is routed \
+        again whenever boxes move, appear or disappear (also after arrange_sheet). It is still ONE line between its \
+        two boxes; the bend points are only how it is drawn and you normally never give them. Prefer ortho for \
+        flowcharts, architecture and network diagrams and any dense sheet with many lines; keep straight or curved \
+        lines for mind maps and loose sketches. route_lines routes again on request and takes the side a line should \
+        leave or enter; `via` on a line fixes its path by hand (route: manual) until you set `route: auto`.
+
         Layouts (`layout` of create_sheet, add_to_sheet and arrange_sheet): `down` = tree from top to bottom (hierarchy, \
         org chart, process), `right` = tree from left to right (mind map, timeline), `radial` = the root in the middle \
         and its children on rings around it (a central topic), `grid` = strict grid of equal cells (lists, catalogues, \
@@ -215,7 +223,9 @@ struct McpServer: @unchecked Sendable {
         "arrow": ["type": "string", "enum": LineStyle.arrows, "description": "Arrow heads (default end; none: association, both: mutual)."],
         "style": ["type": "string", "enum": LineStyle.styles, "description": "plain: direct relation; dashed: optional, planned or weak; dotted: loose reference. For the main path use thickness 2–3."],
         "thickness": ["type": "integer", "minimum": 1, "maximum": 3, "description": "1 thin (default), 2 medium, 3 heavy."],
-        "line": ["type": "string", "enum": LineStyle.lines.map(\.name), "description": "How the line is drawn (default straight)."],
+        "line": ["type": "string", "enum": LineStyle.lines.map(\.name), "description": "How the line is drawn (default straight). ortho: a right-angled line that the server routes around the boxes by itself, parallel lines side by side; best for flowcharts, architecture and dense diagrams."],
+        "via": ["type": "array", "items": ["type": "array", "items": ["type": "number"]], "description": "Only with line: ortho, and rarely needed: the bend points of the line by hand, [[x, y], …] in sheet coordinates from the `from` end to the `to` end; the line then keeps this path (route: manual). [] returns it to automatic routing."] as [String: Any],
+        "route": ["type": "string", "enum": LineStyle.routes, "description": "Only with line: ortho. auto (default): the server routes the line and re-routes it when boxes move; manual: the line keeps its current path."],
         "color": ["type": "string", "description": "A colour name or #rrggbb."],
         "animated": ["type": "boolean", "description": "Moving line: a live flow. Use rarely."],
         "dashed": ["type": "boolean", "description": "Same as style: dashed."],
@@ -244,7 +254,7 @@ struct McpServer: @unchecked Sendable {
     /// A lapot csak a közös mentésen (`change`) át módosító eszközök: ezek tudnak próbát futtatni (`dry_run`).
     /// A `view_sheet` SVG-kimenetének felső korlátja (bájt).
     static let svgLimit = 512 * 1024
-    static let dryRunTools: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart"]
+    static let dryRunTools: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines"]
 
     /// Az eszköz leírása a közös mezőkkel: minden író eszköz kap `operation_id`-t, a próbát tudók `dry_run`-t.
     /// `mermaid` mező (create_sheet, add_to_sheet): a folyamatábra szövegéből `nodes` / `links` / `layout` lesz
@@ -405,6 +415,20 @@ struct McpServer: @unchecked Sendable {
             "Lays out all boxes of a sheet again in the chosen style; sizes stay, the lines give the hierarchy, and each box's name (above it) and comment (below it) get room too. Locked boxes do not move (nor what is inside them, nor the containers around them); a line end that is not attached to a box moves with the box at the other end. Use it when the user asks to tidy up, or wants a tree, a strict grid, or a playful / artistic arrangement.",
             note: sheetNote, destructive: false,
             extra: ["layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote]], required: ["layout"])),
+        ("route_lines", true, pathTool("route_lines", "Route the right-angled lines of a sheet again",
+            "Routes ortho lines (line: ortho) again: around the boxes, parallel lines side by side, the ends spread along the box side. Normally not needed: the server routes the affected ortho lines by itself after every change. Use it to force a fresh routing of the whole sheet, to return hand-routed (manual) lines to automatic, or to ask for the side of the box a line leaves or enters (`from_side` / `to_side`; such a line is then kept as it is: route manual). Returns the number of bend points per line and the lines that found no free path.",
+            note: sheetNote, destructive: false,
+            extra: [
+                "lines": ["type": "array", "description": "The lines to route, each by its `id` (from read_sheet); omitted: every ortho line of the sheet.", "items": [
+                    "type": "object", "properties": [
+                        "id": ["type": "string"],
+                        "from_side": ["type": "string", "enum": RouteSide.allCases.map(\.rawValue), "description": "The side of the `from` box where the line leaves."],
+                        "to_side": ["type": "string", "enum": RouteSide.allCases.map(\.rawValue), "description": "The side of the `to` box where the line arrives."]
+                    ] as [String: Any], "required": ["id"]] as [String: Any]] as [String: Any],
+                "keep_manual": ["type": "boolean", "description": "Only without `lines`: true (default) leaves hand-routed lines as they are; false routes them too and returns them to automatic."],
+                "margin": ["type": "number", "minimum": 8, "maximum": 80, "description": "Distance between lines and boxes (default 16)."],
+                "spacing": ["type": "number", "minimum": 4, "maximum": 60, "description": "Distance between parallel lines (default 12)."]
+            ])),
         ("move_sheet", true, pathTool("move_sheet", "Move or copy a sheet", "Moves a sheet to another folder (links pointing to it follow), or copies it there with `copy`. The target folder may be in another project you can edit: then the sheet is copied there with its files and web pages, and a move puts the original into the source project's trash (a person can restore it); links in the source project that point to it do not follow and are listed as `broken_links`. Returns the new path.",
             note: "Sheet path starting with the project, e.g. \"project/folder/sheet\".", destructive: false,
             extra: ["folder": ["type": "string", "description": folderNote + " The target folder; it must exist. It may be in another project."],
@@ -834,13 +858,19 @@ struct McpServer: @unchecked Sendable {
             return Set(nodes).union(edges)
         }
         let dry = arguments["dry_run"] as? Bool == true
-        let checked: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart"]
+        let checked: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines"]
         func change(_ path: WorksheetPath, _ work: (inout Worksheet) throws -> [String: Any]) throws -> [String: Any] {
             for attempt in 0..<3 {
                 var sheet = try store.load(path, user: user, unlocks: [])
                 if attempt == 0, !dry { protect(path, sheet) }
                 let before = sheet.edges, current = sheet
                 var result = try work(&sheet)
+                // Derékszögű vonalak: a módosítás által érintettek útja újraszámolódik, még a mentés előtt.
+                let routing = sheet.rerouteOrthoLines(after: current)
+                if !routing.blocked.isEmpty {
+                    result["unrouted_lines"] = routing.blocked
+                    result["routing_note"] = "These ortho lines found no free path between the boxes and are drawn straight; move the boxes apart."
+                }
                 // Példány közös mezőjének módosítása a csoport többi tagjára is átkerül (a próba is ezt mutatja).
                 try sheet.syncInstances(from: current)
                 try Self.checkElements(sheet, before: before)
@@ -1078,6 +1108,7 @@ struct McpServer: @unchecked Sendable {
             nothing.nodes = []
             try Self.checkLocks(sheet, before: nothing)
             sheet.appearance = appearance
+            sheet.routeOrthoLines(all: true)
             let filename = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-") + ".thnode"
             let path = try store.uploadSheet(try JSONEncoder().encode(sheet), named: filename, in: folder, user: user, unlocks: [])
             live.pages.publish(.structure, at: path)
@@ -1165,6 +1196,47 @@ struct McpServer: @unchecked Sendable {
                 var kept = 0
                 var result: [String: Any] = ["moved": try sheet.arrange(layout, kept: &kept), "layout": layout.rawValue]
                 if kept > 0 { result["kept_locked"] = kept; result["note"] = "Locked boxes (with what is inside them and the containers around them) stayed in place; the arranged boxes were put beside them." }
+                return result
+            }
+
+        case "route_lines":
+            let path = try sheet()
+            var wanted: [(id: String, from: RouteSide?, to: RouteSide?)] = []
+            if let raw = arguments["lines"], !(raw is NSNull) {
+                guard let list = raw as? [[String: Any]], list.count <= 4_000 else { throw OutlineError("`lines` must be an array of objects with an `id`.") }
+                wanted = try list.enumerated().map { index, item in
+                    guard let id = item["id"] as? String, !id.isEmpty else { throw OutlineError("lines[\(index)] needs the line's `id` (from read_sheet).") }
+                    func side(_ key: String) throws -> RouteSide? {
+                        guard let raw = item[key], !(raw is NSNull) else { return nil }
+                        guard let value = (raw as? String).flatMap(RouteSide.init(rawValue:)) else { throw OutlineError("lines[\(index)].\(key) must be one of: " + RouteSide.allCases.map(\.rawValue).joined(separator: ", ") + ".") }
+                        return value
+                    }
+                    return (id, try side("from_side"), try side("to_side"))
+                }
+            }
+            func measure(_ key: String, _ range: ClosedRange<Double>) throws -> Double? {
+                guard let raw = arguments[key], !(raw is NSNull) else { return nil }
+                guard let value = (raw as? NSNumber)?.doubleValue, range.contains(value) else { throw OutlineError("`\(key)` must be a number from \(Int(range.lowerBound)) to \(Int(range.upperBound)).") }
+                return value
+            }
+            let options = RouteOptions(margin: try measure("margin", 8...80) ?? 16, spacing: try measure("spacing", 4...60) ?? 12)
+            let keepManual = arguments["keep_manual"] as? Bool ?? true
+            return try change(path) { sheet in
+                let ortho = Set(sheet.edges.filter { $0.type == .ortho }.map(\.id))
+                for item in wanted where !ortho.contains(item.id) {
+                    throw OutlineError("\"\(item.id)\" is not an ortho line of this sheet (read_sheet lists the lines; set `line: ortho` with edit_sheet update_links first).")
+                }
+                guard !ortho.isEmpty else { throw OutlineError("This sheet has no ortho lines; set `line: ortho` on lines with edit_sheet update_links (or in `links` when creating).") }
+                var sides: [String: (from: RouteSide?, to: RouteSide?)] = [:]
+                for item in wanted where item.from != nil || item.to != nil { sides[item.id] = (item.from, item.to) }
+                let summary = wanted.isEmpty
+                    ? sheet.routeOrthoLines(explicit: keepManual ? [] : ortho, all: true, options: options)
+                    : sheet.routeOrthoLines(explicit: Set(wanted.map(\.id)), sides: sides, options: options)
+                // A kért oldallal vezetett vonal megtartja az útját (különben a következő automatikus vezetés felülírná).
+                for index in sheet.edges.indices where sides[sheet.edges[index].id] != nil && sheet.edges[index].via != nil { sheet.edges[index].route = "manual" }
+                var result: [String: Any] = ["routed": summary.routed.count, "bends": summary.routed]
+                if !summary.blocked.isEmpty { result["unrouted_lines"] = summary.blocked; result["note"] = "The unrouted lines found no free path between the boxes and are drawn straight; move the boxes apart." }
+                if !summary.nested.isEmpty { result["straight_lines"] = summary.nested; result["straight_note"] = "Lines between a container and a box inside it are drawn straight." }
                 return result
             }
 
