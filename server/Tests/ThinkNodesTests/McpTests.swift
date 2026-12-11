@@ -1224,6 +1224,58 @@ func tool(_ browser: some TestingApplicationTester, project: String, token: Stri
     #expect(throws: OutlineError.self) { try LineStyle(["via": [[0, 0]]], at: "x").apply(to: &automatic.edges[0], at: "x") }
 }
 
+// Részleges rendezés (docs/vonalvezetes-plan.md 7.): csak a kijelölt dobozok, illetve egy konténer tartalma.
+@Test func arrangeOnlySelectedBoxesOrContainerContent() throws {
+    func box(_ id: String, _ x: Double, _ y: Double, parent: String? = nil) -> Idea {
+        var node = Idea(id: id, text: id, position: Point(x: x, y: y), width: 120, height: 60)
+        node.parent = parent
+        return node
+    }
+    let host = Idea(id: "kont", text: "", position: Point(x: 1000, y: 1000), width: 500, height: 400, container: true)
+    let nodes = [box("a", 0, 0), box("b", 310, 77), box("c", 95, 240), box("kivul", 600, 600), host,
+                 box("k1", 900, 930, parent: "kont"), box("k2", 1130, 1120, parent: "kont"), box("k3", 880, 1100, parent: "kont")]
+    let edges = [Connection(id: "ab", source: "a", target: ConnectionTarget(node: "b")), Connection(id: "ac", source: "a", target: ConnectionTarget(node: "c")),
+                 Connection(id: "k12", source: "k1", target: ConnectionTarget(node: "k2")), Connection(id: "k13", source: "k1", target: ConnectionTarget(node: "k3"))]
+    let before = Worksheet(appearance: Appearance(), title: "Lap", nodes: nodes, edges: edges)
+    func node(_ sheet: Worksheet, _ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
+    // Kijelölés: csak a három doboz mozdul, a csoport bal felső sarka a helyén marad.
+    var selected = before
+    #expect(try selected.arrange(.down, kept: nil, only: ["a", "b", "c"]) > 0)
+    for id in ["kivul", "kont", "k1", "k2", "k3"] { #expect(node(selected, id) == node(before, id)) }
+    let rowB: Double = node(selected, "b").position.y, rowC: Double = node(selected, "c").position.y, rowA: Double = node(selected, "a").position.y
+    #expect(rowB == rowC)
+    #expect(rowB > rowA)
+    let group: [Idea] = ["a", "b", "c"].map { node(selected, $0) }
+    let lefts: [Double] = group.map { $0.position.x - 60 }, tops: [Double] = group.map { $0.position.y - 30 }
+    #expect(lefts.min() == -60)
+    #expect(tops.min() == -30)
+    // Konténer tartalma: kívül semmi nem mozdul, a konténer bal felső sarka marad, és a tartalma belefér.
+    var inner = before
+    #expect(try inner.arrange(.down, kept: nil, inside: "kont") > 0)
+    for id in ["a", "b", "c", "kivul"] { #expect(node(inner, id) == node(before, id)) }
+    let box = node(inner, "kont")
+    let cornerX: Double = box.position.x - box.width / 2, cornerY: Double = box.position.y - box.height / 2
+    #expect(cornerX == 750)
+    #expect(cornerY == 800)
+    for id in ["k1", "k2", "k3"] {
+        let child = node(inner, id)
+        let x: Double = child.position.x, y: Double = child.position.y
+        #expect(child.parent == "kont")
+        #expect(x - 60 >= cornerX)
+        #expect(x + 60 <= cornerX + box.width)
+        #expect(y - 30 >= cornerY)
+        #expect(y + 30 <= cornerY + box.height)
+    }
+    let row2: Double = node(inner, "k2").position.y, row3: Double = node(inner, "k3").position.y
+    #expect(row2 == row3)
+    try inner.validate()
+    // A szerkesztő végpontja ugyanezt hívja, név szerint.
+    var named = before
+    let count: Int = named.arrangeBoxes(layout: "grid", only: ["a", "b", "c"]) ?? 0
+    #expect(count > 0)
+    #expect(named.arrangeBoxes(layout: "spiral") == nil)
+}
+
 @Test func mcpArrangeKeepsLockedBoxesAndMovesFreeLineEnds() throws {
     var locked = Idea(id: "zar", text: "Zárolt", position: Point(x: 900, y: 700), width: 120, height: 60)
     locked.locked = true

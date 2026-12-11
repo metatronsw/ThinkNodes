@@ -106,6 +106,19 @@
     "arrange-bottom"
    ]
   },
+  "layout": {
+   "label": "Dobozok rendezése",
+   "open": "row",
+   "icon": "layout-down",
+   "items": [
+    "layout-down",
+    "layout-right",
+    "layout-grid",
+    "layout-radial",
+    "layout-playful",
+    "layout-layered"
+   ]
+  },
   "distribute": {
    "label": "Dobozok egyenlő elosztása",
    "open": "row",
@@ -148,7 +161,8 @@
      "background-free",
      "elevation",
      "lock",
-     "text-flow"
+     "text-flow",
+     "layout"
     ],
     [
      "link-target",
@@ -580,7 +594,8 @@
    "before": [
     [
      "arrange",
-     "distribute"
+     "distribute",
+     "layout"
     ]
    ]
   }
@@ -613,6 +628,7 @@
   "edit-comment": "Megjegyzés szerkesztése a vásznon, a doboz alatt (sima doboz, fájldoboz, előnézetes doboz, grafikon)",
   "text-left, text-center, text-right": "Megjegyzés igazítása: balra, középre, jobbra (a .web dobozon a Megjegyzés szerkesztése mellett)",
   "lineSize-<1|2|3>": "Vonalméret (vékony, közepes, vastag; a vastagság a téma szorzóitól függ: themes/*.json graphics.lineScale)",
+  "layout-<down|right|grid|radial|playful|layered>": "Dobozok rendezése a választott elrendezésbe: csoportos kijelölésnél a kijelölt dobozok, konténeren a konténer tartalma (az egész lapra a vászon menüjéből)",
   "arrange-<left|center|right|top|middle|bottom>": "Csoportos kijelölés: dobozok igazítása oszlopba (bal / közép / jobb) vagy sorba (felső / közép / alsó); csak több kijelölt doboznál",
   "distribute-<x|y>": "Csoportos kijelölés: egyenlő elosztás vízszintesen / függőlegesen a két legszélső doboz között; legalább három doboznál",
   "content-fit": "Táblázat és CSV: a tartalom a dobozhoz igazítva (arányos nagyítás, torzítás nélkül)",

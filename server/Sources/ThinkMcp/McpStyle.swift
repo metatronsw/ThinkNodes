@@ -1108,9 +1108,28 @@ extension Worksheet {
     /// `kept`: ide kerül a helyükön hagyott (zárolt) dobozok száma. A zárolt doboz nem mozdul: vele marad minden, ami
     /// benne van, és minden konténer, amelyben áll (különben kiesne belőle); a többi doboz rendeződik. A vonal szabad
     /// (dobozhoz nem kötött) vége a másik végén lévő dobozzal együtt mozdul.
-    mutating func arrange(_ layout: OutlineLayout, kept: UnsafeMutablePointer<Int>?) throws -> Int {
+    ///
+    /// `only`: csak ezek a dobozok (és ami bennük van) rendeződnek, a többi a helyén marad és nem számít akadálynak; a
+    /// rendezett csoport befoglaló téglalapjának bal felső sarka a helyén marad. `inside`: egy konténer tartalma
+    /// rendeződik; a konténer bal felső sarka marad, a mérete a tartalmához igazodik.
+    mutating func arrange(_ layout: OutlineLayout, kept: UnsafeMutablePointer<Int>?, only: Set<String>? = nil, inside: String? = nil) throws -> Int {
         guard !nodes.isEmpty else { return 0 }
         let all = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // A rendezés köre: a megnevezett dobozok a tartalmukkal, illetve a konténer tartalma (a konténer maga nem).
+        var scope: Set<Int>?
+        if only != nil || inside != nil {
+            var chosen = Set<Int>()
+            for i in nodes.indices {
+                var current: Int? = i, depth = 0, first = true
+                while let step = current, depth < 64 {
+                    if only?.contains(nodes[step].id) == true || (!first && nodes[step].id == inside) { chosen.insert(i); break }
+                    current = nodes[step].parent.flatMap { all[$0] }; depth += 1; first = false
+                }
+            }
+            scope = chosen
+        }
+        let host = inside.flatMap { all[$0] }
+        if let host, nodes[host].structure != nil || nodes[host].locked == true { return 0 }
         var pinned = Set<Int>()
         for i in nodes.indices where nodes[i].locked == true {
             var current: Int? = i, depth = 0
@@ -1131,8 +1150,9 @@ extension Worksheet {
             grew = false
             for i in nodes.indices where !pinned.contains(i) { if let parent = nodes[i].parent.flatMap({ all[$0] }), pinned.contains(parent) { pinned.insert(i); grew = true } }
         }
-        kept?.pointee = pinned.count
-        let free = nodes.indices.filter { !pinned.contains($0) && rigid[$0] == nil }
+        // A struktúra-konténer közvetlen rendezésekor (kör: a tartalma) a konténer maga nincs a körben: nem mozdul.
+        kept?.pointee = scope.map { pinned.intersection($0).count } ?? pinned.count
+        let free = nodes.indices.filter { !pinned.contains($0) && rigid[$0] == nil && scope?.contains($0) != false }
         guard !free.isEmpty else { return 0 }
         // A szabad dobozok sorszáma a rendezendő vázlatban.
         let index = Dictionary(free.enumerated().map { (nodes[$1].id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -1164,11 +1184,14 @@ extension Worksheet {
         let left = was.map { $0.position.x - $0.width / 2 }.min()!, right = was.map { $0.position.x + $0.width / 2 }.max()!
         let top = was.map { $0.position.y - $0.height / 2 }.min()!, bottom = was.map { $0.position.y + $0.height / 2 }.max()!
         var origin = (x: ((left + right - placed.outer.w) / 2).rounded(), y: ((top + bottom - placed.outer.h) / 2).rounded())
+        // Részleges rendezésnél a csoport bal felső sarka marad a helyén (a lap többi része nem mozdul).
+        if scope != nil { origin = (left.rounded(), top.rounded()) }
         // A helyben maradt (zárolt) dobozok kikerülése: ha a rendezett csoport rájuk esne, a csoport a kisebb eltolással
         // (jobbra vagy lefelé) melléjük kerül.
         let gap = 48.0
         for _ in 0..<32 {
             guard let hit = pinned.first(where: { i in
+                guard scope?.contains(i) != false else { return false }
                 let node = old[i]
                 return origin.x < node.position.x + node.width / 2 + gap && origin.x + placed.outer.w > node.position.x - node.width / 2 - gap
                     && origin.y < node.position.y + node.height / 2 + gap && origin.y + placed.outer.h > node.position.y - node.height / 2 - gap
@@ -1187,7 +1210,7 @@ extension Worksheet {
             shift[nodes[i].id] = (nodes[i].position.x - old[i].position.x, nodes[i].position.y - old[i].position.y)
         }
         // A struktúra-konténer tartalma a (legkülső) konténerével együtt mozdul.
-        for (i, host) in rigid where !pinned.contains(host) {
+        for (i, host) in rigid where !pinned.contains(host) && scope?.contains(i) != false {
             guard let delta = shift[nodes[host].id], delta.x != 0 || delta.y != 0 else { continue }
             nodes[i].position = Point(x: nodes[i].position.x + delta.x, y: nodes[i].position.y + delta.y)
             shift[nodes[i].id] = delta
@@ -1200,7 +1223,31 @@ extension Worksheet {
                 edges[e].sourcePoint = Point(x: point.x + delta.x, y: point.y + delta.y)
             }
         }
+        // Konténer tartalmának rendezése: a konténer a bal felső sarkánál marad, és a tartalmához méreteződik (a régi
+        // bal és felső belső margóval; ha az nem értelmezhető, 24-gyel).
+        if let host, moved > 0 {
+            let box = old[host], now = free.map { nodes[$0] }
+            let corner = (x: box.position.x - box.width / 2, y: box.position.y - box.height / 2)
+            let padX = left - corner.x >= 8 ? left - corner.x : 24, padY = top - corner.y >= 8 ? top - corner.y : 24
+            let dx = corner.x + padX - left.rounded(), dy = corner.y + padY - top.rounded()
+            if dx != 0 || dy != 0 {
+                for i in nodes.indices where scope?.contains(i) == true && !pinned.contains(i) { nodes[i].position = Point(x: nodes[i].position.x + dx, y: nodes[i].position.y + dy) }
+            }
+            var far = (x: now.map { $0.position.x + $0.width / 2 }.max()! + dx, y: now.map { $0.position.y + $0.height / 2 }.max()! + dy)
+            // A helyben maradt (zárolt) tartalom sem lóghat ki.
+            for i in pinned where scope?.contains(i) == true { far.x = max(far.x, old[i].position.x + old[i].width / 2); far.y = max(far.y, old[i].position.y + old[i].height / 2) }
+            let width = (far.x + padX - corner.x).rounded(.up), height = (far.y + min(padX, padY) - corner.y).rounded(.up)
+            nodes[host].width = max(width, 60); nodes[host].height = max(height, 40)
+            nodes[host].position = Point(x: corner.x + nodes[host].width / 2, y: corner.y + nodes[host].height / 2)
+        }
         return moved
+    }
+
+    /// A rendezés a szerkesztőnek (`/api/arrange`) és az `arrange_sheet` részleges módjának: az elrendezés neve szerint.
+    package static let arrangeLayouts = OutlineLayout.allCases.map(\.rawValue)
+    package mutating func arrangeBoxes(layout: String, only: Set<String>? = nil, inside: String? = nil) -> Int? {
+        guard let layout = OutlineLayout(rawValue: layout) else { return nil }
+        return try? arrange(layout, kept: nil, only: only, inside: inside)
     }
 }
 

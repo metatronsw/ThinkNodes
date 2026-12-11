@@ -1517,6 +1517,17 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return try await req.application.threadPool.runIfActive { request.answer() }
     }
 
+    // Dobozok rendezése a szerkesztőnek (docs/vonalvezetes-plan.md 7.): állapot nélküli számolás. A szerkesztő a lap
+    // pillanatnyi állapotát küldi (a mentés formájában) az elrendezés nevével és a körrel (kijelölt dobozok vagy egy
+    // konténer tartalma); a válasz a megváltozott dobozok helye és mérete, valamint az elmozdult szabad vonalvégek.
+    app.on(.POST, "api", "arrange", body: .collect(maxSize: "13mb")) { req async throws -> ArrangeResponse in
+        _ = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let request = try req.content.decode(ArrangeRequest.self)
+        guard Worksheet.arrangeLayouts.contains(request.layout), (request.only?.count ?? 0) <= 5_000 else { throw Abort(.badRequest) }
+        return try await req.application.threadPool.runIfActive { request.answer() }
+    }
+
     // „Fájlok a vászonra”: a lap mappájának azon fájljai, amelyek a lapon nincsenek dobozon, új dobozként a lapra.
     app.post("api", "place-files", "**") { req async throws -> [String: Int] in
         let identity = try session(req, store: store)

@@ -3102,6 +3102,45 @@ createApp({
       routeWanted.command = true;
       scheduleRouting();
     }
+    // Dobozok rendezése (docs/vonalvezetes-plan.md 7.): mindig külön parancs, soha nem automatikus. A számolás a
+    // szerveren fut (/api/arrange, állapot nélkül, a lap pillanatnyi állapotából); a szerkesztő a kapott helyeket és
+    // méreteket írja a dobozokra. `scope.only`: csak a kijelölt dobozok, `scope.inside`: egy konténer tartalma; híján
+    // az egész lap. A derékszögű vonalak utána maguktól újravezetődnek, ugyanabba a visszavonási lépésbe olvasztva.
+    const layoutChoices = [["down", "Fa lefelé"], ["right", "Fa jobbra"], ["grid", "Rács"], ["radial", "Sugaras"], ["playful", "Laza"], ["layered", "Rétegzett (folyamat)"]];
+    let arranging = false;
+    async function arrangeLayout(layout, scope = {}) {
+      menu.value = null;
+      if (arranging || readOnly || !online.value || !board.value) return;
+      arranging = true;
+      const sheet = board.value;
+      try {
+        const response = await fetch("/api/arrange", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+          body: JSON.stringify({sheet: encodeWorksheet(toRaw(sheet)), layout, only: scope.only, inside: scope.inside})});
+        if (!response.ok) throw new Error("arrange " + response.status);
+        const result = await response.json();
+        if (board.value !== sheet || gesture.value) return;
+        // Más által éppen szerkesztett doboz nem mozdul.
+        let touched = false;
+        for (const node of sheet.nodes) {
+          const box = result.boxes?.[node.id];
+          if (!box || occupied(node.id)) continue;
+          node.position = {x: box[0], y: box[1]};
+          if (node.width !== box[2]) node.width = box[2];
+          if (node.height !== box[3]) node.height = box[3];
+          touched = true;
+        }
+        for (const edge of sheet.edges) {
+          const ends = result.ends?.[edge.id];
+          if (ends?.source && edge.sourcePoint) { edge.sourcePoint = {x: ends.source[0], y: ends.source[1]}; touched = true; }
+          if (ends?.target && edge.target?.point) { edge.target.point = {x: ends.target[0], y: ends.target[1]}; touched = true; }
+        }
+        if (touched) modified();
+      } catch (error) {
+        problem.value = "A dobozok rendezése most nem sikerült.";
+      } finally {
+        arranging = false;
+      }
+    }
     const hasOrthoWires = () => !!toRaw(board.value)?.edges.some(edge => edge.type === "ortho");
 
     const center = () => [size.value.width / 2, size.value.height / 2];
@@ -11695,7 +11734,9 @@ createApp({
         edge.type === "ortho" ? button("Újravezetés", () => rerouteWires([edge.id]), {symbol: "route", disabled: readOnly || !online.value}) : null,
         ...endpointActions(edge),
         button("Kapcsolat törlése", () => removeEdge(edge), {class: "button danger", symbol: "trash"}),
-      ] : [
+      ] : type === "arrange" ? layoutChoices.map(([layout, label]) =>
+        button(label, () => arrangeLayout(layout), {symbol: "layout-" + layout, disabled: readOnly || !online.value})
+      ) : [
         // A vászon menüje: csak ikonok, a felirat súgóként (title) és akadálymentes névként marad.
         iconButton("Ping", () => ping({point: clampPoint(open.position)}), {symbol: "center", disabled: !online.value}),
         iconButton("Objektum létrehozása", () => {
@@ -11707,9 +11748,11 @@ createApp({
         iconButton("Új mappa", () => addSubworksheet("folder"), {symbol: "folder", disabled: !online.value}),
         iconButton("A mappa fájljai a vászonra", placeFolderFiles, {symbol: "paste", disabled: !online.value || readOnly}),
         iconButton("Középre állítás", () => { menu.value = null; centerOrigin(); }, {symbol: "fit-content"}),
+        iconButton("Dobozok rendezése (az egész lap)", () => { menu.value = {...open, kind: "arrange"}; },
+          {symbol: "layout-down", disabled: readOnly || !online.value || !board.value?.nodes.length}),
         hasOrthoWires() ? iconButton("Derékszögű vonalak újravezetése", () => rerouteWires(), {symbol: "route", disabled: readOnly || !online.value}) : null,
       ];
-      const iconMenu = type !== "node" && type !== "edge";
+      const iconMenu = type !== "node" && type !== "edge" && type !== "arrange";
       // A menü mindig a böngészőablakon belül marad (jobbra/lent kilógás helyett eltolódik).
       const fit = ({el}) => {
         if (!el?.getBoundingClientRect || typeof innerWidth !== "number") return;
@@ -11973,6 +12016,9 @@ createApp({
           for (const [how, title] of [["left", "Bal szélük egy vonalba"], ["center", "Függőleges közepük egy vonalba"], ["right", "Jobb szélük egy vonalba"],
             ["top", "Felső szélük egy vonalba"], ["middle", "Vízszintes közepük egy vonalba"], ["bottom", "Alsó szélük egy vonalba"]])
             action("arrange-" + how, title, "box-align-" + how, () => arrangeBoxes(how), {disabled: blocked});
+          // A kijelölt dobozok rendezése (a lap többi része a helyén marad).
+          for (const [layout, label] of layoutChoices)
+            action("layout-" + layout, "Rendezés: " + label, "layout-" + layout, () => arrangeLayout(layout, {only: [...batch.value.nodes]}), {disabled: blocked || readOnly});
           if (batch.value.nodes.size > 2) {
             action("distribute-x", "Egyenlő elosztás vízszintesen", "distribute-x", () => distributeBoxes("x"), {disabled: blocked});
             action("distribute-y", "Egyenlő elosztás függőlegesen", "distribute-y", () => distributeBoxes("y"), {disabled: blocked});
@@ -12008,6 +12054,10 @@ createApp({
               () => makeInstance(node), {disabled: !online.value});
             if (instanceRanks.value.has(node.id)) action("instance-detach", "Leválasztás a példányokról (önálló doboz lesz)", "unlink", () => detachInstance(node));
           }
+          // Konténer: a tartalma rendezhető (a konténer a tartalmához méreteződik).
+          if (containerIDs.value.has(node.id) && !node.structure && !node.locked && board.value.nodes.some(item => item.parent === node.id))
+            for (const [layout, label] of layoutChoices)
+              action("layout-" + layout, "Tartalom rendezése: " + label, "layout-" + layout, () => arrangeLayout(layout, {inside: node.id}), {disabled: !online.value || readOnly});
           if (isBox(node)) action("box-name", "Név szerkesztése (Shift + dupla kattintás)", "title-outside", () => { menu.value = null; startNameEdit(node); });
           else if (isJunction(node)) action("edit-name", "Címke szerkesztése", "edit", () => editInline("node", node.id));
           else action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));

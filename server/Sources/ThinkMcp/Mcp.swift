@@ -414,7 +414,9 @@ struct McpServer: @unchecked Sendable {
         ("arrange_sheet", true, pathTool("arrange_sheet", "Rearrange the boxes of a sheet",
             "Lays out all boxes of a sheet again in the chosen style; sizes stay, the lines give the hierarchy, and each box's name (above it) and comment (below it) get room too. Locked boxes do not move (nor what is inside them, nor the containers around them); a line end that is not attached to a box moves with the box at the other end. Use it when the user asks to tidy up, or wants a tree, a strict grid, or a playful / artistic arrangement.",
             note: sheetNote, destructive: false,
-            extra: ["layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote]], required: ["layout"])),
+            extra: ["layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote],
+                    "boxes": ["type": "array", "items": ["type": "string"], "description": "Arrange only these boxes (with what is inside them); the rest of the sheet stays, and the top left corner of the group keeps its place. Omitted: the whole sheet."] as [String: Any],
+                    "inside": ["type": "string", "description": "Arrange only the content of this container; the container keeps its top left corner and is resized to fit."]], required: ["layout"])),
         ("route_lines", true, pathTool("route_lines", "Route the right-angled lines of a sheet again",
             "Routes ortho lines (line: ortho) again: around the boxes, parallel lines side by side, the ends spread along the box side. Normally not needed: the server routes the affected ortho lines by itself after every change. Use it to force a fresh routing of the whole sheet, to return hand-routed (manual) lines to automatic, or to ask for the side of the box a line leaves or enters (`from_side` / `to_side`; such a line is then kept as it is: route manual). Returns the number of bend points per line and the lines that found no free path.",
             note: sheetNote, destructive: false,
@@ -1192,9 +1194,19 @@ struct McpServer: @unchecked Sendable {
             guard let raw = arguments["layout"] as? String, let layout = OutlineLayout(rawValue: raw) else {
                 throw OutlineError("`layout` must be one of: " + OutlineLayout.allCases.map(\.rawValue).joined(separator: ", ") + ".")
             }
+            var only: Set<String>?
+            if let raw = arguments["boxes"], !(raw is NSNull) {
+                guard let list = raw as? [String], !list.isEmpty else { throw OutlineError("`boxes` must be an array of box ids (from read_sheet).") }
+                only = Set(list)
+            }
+            let inside = arguments["inside"] as? String
+            guard only == nil || inside == nil else { throw OutlineError("Give either `boxes` or `inside`, not both.") }
             return try change(path) { sheet in
+                let known = Set(sheet.nodes.map(\.id))
+                for id in (only ?? []).union(inside.map { [$0] } ?? []) where !known.contains(id) { throw OutlineError("There is no box \"\(id)\" on this sheet (read_sheet lists the ids).") }
+                if let inside, sheet.nodes.first(where: { $0.id == inside })?.container != true { throw OutlineError("\"\(inside)\" is not a container.") }
                 var kept = 0
-                var result: [String: Any] = ["moved": try sheet.arrange(layout, kept: &kept), "layout": layout.rawValue]
+                var result: [String: Any] = ["moved": try sheet.arrange(layout, kept: &kept, only: only, inside: inside), "layout": layout.rawValue]
                 if kept > 0 { result["kept_locked"] = kept; result["note"] = "Locked boxes (with what is inside them and the containers around them) stayed in place; the arranged boxes were put beside them." }
                 return result
             }
