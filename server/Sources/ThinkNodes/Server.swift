@@ -2086,7 +2086,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     // Projektcsomag letöltése űrlappal (szkript nélkül, a Projekt beállításokból): a válasz maga a ZIP; hibánál vissza a
     // beállításokhoz (`package=error`).
     app.post("api", "package", "export-form", "**") { req async throws -> Response in
-        struct Form: Content { var scope: String?; var versions: String?; var external: String?; var password: String?; var again: String?; var csrf: String }
+        struct Form: Content { var scope: String?; var versions: String?; var external: String?; var navigation: String?; var password: String?; var again: String?; var csrf: String }
         let identity = try session(req, store: store)
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
@@ -2095,7 +2095,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let password = form.password.flatMap { $0.isEmpty ? nil : $0 }
         if let password, password.count < 12 || password != form.again { return redirect(back) }
         let options = PackageExportRequest(scope: form.scope == "sheet" ? "sheet" : "tree", versions: form.versions == "true",
-                                           external: form.external == "copy" ? "copy" : "keep", password: password)
+                                           external: form.external == "copy" ? "copy" : "keep", password: password,
+                                           navigation: form.navigation == "true")
         let file: URL
         do {
             file = try await req.application.threadPool.runIfActive {
@@ -4105,6 +4106,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
         <label><input type="checkbox" name="versions" value="true"> Mentett állapotok (.version) is</label>\
         <fieldset><legend>Más lapok fájljai</legend><label><input type="radio" name="external" value="keep" checked> Hivatkozás marad</label>\
         <label><input type="radio" name="external" value="copy"> Bemásolás a csomagba</label></fieldset>\
+        <label title="A ZIP gyökerébe szerver nélkül is megnyitható áttekintő oldal kerül: a mappák fája, minden lap képével és minden fájllal."><input type="checkbox" name="navigation" value="true" checked> Navigációs oldal (HTML) és a lapok képei</label>\
         <label>Csomagjelszó\(locked ? " (jelszavas projektnél kötelező)" : " (nem kötelező)") <input type="password" name="password" autocomplete="new-password" minlength="12"\(locked ? " required" : "")></label>\
         <label>Csomagjelszó újra <input type="password" name="again" autocomplete="new-password"></label>\
         <button type="submit" class="button small primary">\(uiIcon("download"))Letöltés</button></form></details></div>

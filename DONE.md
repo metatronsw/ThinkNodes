@@ -1,3 +1,5 @@
+- 2026-12-11 · Projektcsomag: kérhető navigációs oldal (`<Név>.html`, szkript nélküli összecsukható fa) és lapképek (`<Név>.files/`: `.webp` bélyegkép, `.svg` rajz) a ZIP gyökerében; importáláskor kimaradnak.
+- 2026-12-11 · `deploy/update.sh`: a végén kiírja a teljes futásidőt (hibánál is).
 - 2026-12-11 · Tesztek gyorsítása: a teljes készlet párhuzamosan 30–35 mp helyett 21 mp, sorosan 100 helyett 61 mp (napló-korlát állítható, teljesítménytesztek kis lapon, olcsó jelszó-hash a tesztekben).
 - 2026-12-11 · `test.sh`: minden tesztfájl témához tartozik, új `routing` téma, a `text-indent.mjs` is fut, egyetlen tesztfájl módosítása csak azt futtatja; `THINKNODES_PERF_TESTS`.
 - 2026-12-11 · Tesztek fordítási memóriája: a McpTests.swift 10 GB-ot, a WorksheetTests.swift 1,8 GB-ot kért a fordítótól az óriás async tesztfüggvények miatt; szakaszokra bontva 1,2 GB és 0,4 GB (a tesztmodul fordításának csúcsa 1,4 GB).

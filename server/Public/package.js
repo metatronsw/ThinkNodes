@@ -44,6 +44,9 @@ export function exportPackage({path, csrf, protected: locked = false}) {
   ]);
   encrypt.addEventListener("change", () => { secret.hidden = !encrypt.checked; });
   const versions = el("input", {type: "checkbox"});
+  // Navigációs oldal: `<Név>.html` a ZIP gyökerében (összecsukható fa minden lappal és fájllal) és a lapok képei
+  // (`<Név>.files/`: bélyegkép .webp, rajz .svg) – a csomag szerver nélkül is böngészhető; importáláskor kimarad.
+  const navigation = el("input", {type: "checkbox", checked: true});
   const submit = el("button", {class: "button primary", text: "Letöltés"});
   const form = el("form", {class: "stack"}, [
     el("fieldset", {class: "stack"}, [el("legend", {text: "Tartalom"}),
@@ -51,6 +54,8 @@ export function exportPackage({path, csrf, protected: locked = false}) {
     el("label", {class: "package-choice"}, [versions, "Mentett állapotok (.version) is"]),
     el("fieldset", {class: "stack"}, [el("legend", {text: "Más lapok fájljai"}),
       choice("external", "keep", "Hivatkozás marad (figyelmeztetéssel)", true), choice("external", "copy", "Bemásolás a csomagba", false)]),
+    el("label", {class: "package-choice", title: "A ZIP gyökerébe szerver nélkül is megnyitható áttekintő oldal kerül: a mappák fája, minden lap képével és minden fájllal."},
+      [navigation, "Navigációs oldal (HTML) és a lapok képei"]),
     el("label", {class: "package-choice"}, [encrypt, locked ? "Titkosítás jelszóval (jelszavas projektnél kötelező)" : "Titkosítás jelszóval"]),
     secret, status,
     el("div", {class: "property-inline"}, [submit, el("button", {class: "button", type: "button", text: "Mégse", onclick: () => dialog.close()})]),
@@ -68,7 +73,7 @@ export function exportPackage({path, csrf, protected: locked = false}) {
       const response = await fetch("/api/package/export/" + path + "?prepare=1", {method: "POST",
         headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
         body: JSON.stringify({scope: form.elements.scope.value, external: form.elements.external.value,
-          versions: versions.checked, password: encrypt.checked ? password.value : undefined})});
+          versions: versions.checked, navigation: navigation.checked, password: encrypt.checked ? password.value : undefined})});
       if (!response.ok) throw await failure(response, "A csomag nem készült el");
       // A csomag a szerveren várja a letöltést (egy óráig): a böngésző közvetlenül lemezre tölti, nem a lap memóriájába,
       // és megszakadás után a saját letöltéskezelőjével folytatni tudja.

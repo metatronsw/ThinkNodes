@@ -123,7 +123,7 @@ export function documentEntries(card) {
     if (value != null) change(card, action, value.trim());
   }, icon];
   if (card.dataset.scope === "attachment") return entries;
-  entries.push(["Letöltés (.zip)", () => exportPackage({path: pathOf(card).slice(1), csrf: card.closest("[data-csrf]")?.dataset.csrf,
+  entries.push([card.dataset.scope === "project" ? "Projekt letöltése (.zip)" : "Letöltés (.zip)", () => exportPackage({path: pathOf(card).slice(1), csrf: card.closest("[data-csrf]")?.dataset.csrf,
     protected: card.dataset.password === "true"}), "download"]);
   entries.push(
     // A megerősítés megmondja, mi kerül a lomtárba: az egész projekt, vagy csak a lap (a mappa és a fájlok maradnak).

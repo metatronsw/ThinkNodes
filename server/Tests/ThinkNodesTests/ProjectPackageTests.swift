@@ -338,3 +338,52 @@ private func entries(_ zip: URL) throws -> Set<String> { Set(try WebArchive.entr
     #expect(try String(contentsOf: root.appendingPathComponent("fajlok-2/al/belso.txt"), encoding: .utf8) == "belso")
     #expect(store.sheetlessProjects(user: owner, unlocks: []).map(\.path.url).contains(copy.url))
 }
+
+/// Navigációs oldal: a ZIP gyökerében `<Név>.html` (szkript nélküli, összecsukható fa relatív hivatkozásokkal) és
+/// `<Név>.files/` a lapok képeivel; kérés nélkül nincs, importáláskor kimarad.
+@Test func packageNavigationPageAndPictures() throws {
+    let (store, root) = try makeStore()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = User(name: "owner", role: .editor, passwordHash: "")
+    let project = try WorksheetPath(["navi"])
+    var board = try store.open(project, user: owner)
+    board.nodes = [Idea(id: "a", text: "Doboz", position: Point(x: 0, y: 0))]
+    _ = try store.update(project, worksheet: board, user: owner)
+    _ = try store.open(try WorksheetPath(["navi", "al lap"]), user: owner)
+    try Data("jegyzet".utf8).write(to: root.appendingPathComponent("navi/al lap/árvíz & <tűrő>.txt"))
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("navi/w.web/css"), withIntermediateDirectories: true)
+    try Data("<title>web</title>".utf8).write(to: root.appendingPathComponent("navi/w.web/index.html"))
+    try Data("body{}".utf8).write(to: root.appendingPathComponent("navi/w.web/css/a.css"))
+
+    let plain = try store.exportPackage(project, options: PackageExportRequest(), user: owner, unlocks: [])
+    #expect(!(try entries(plain)).contains { $0.hasPrefix("navi.") })
+    try FileManager.default.removeItem(at: plain)
+
+    let zip = try store.exportPackage(project, options: PackageExportRequest(navigation: true), user: owner, unlocks: [])
+    let listed = try entries(zip)
+    #expect(listed.isSuperset(of: ["navi.html", "navi.files/navi.svg", "navi.files/al lap/al lap.svg", "navi/navi.thnode", "navi/al lap/al lap.thnode"]))
+    if PreviewRaster.available { #expect(listed.isSuperset(of: ["navi.files/navi.webp", "navi.files/al lap/al lap.webp"])) }
+    let bytes = try Data(contentsOf: zip)
+    let unpacked = root.appendingPathComponent("kibontva")
+    try WebArchive.extractSafely(zip, into: unpacked, maximumEntries: 1000, maximumExtracted: 1 << 30, sizeMessage: "nagy")
+    try? FileManager.default.removeItem(at: zip)
+    let page = try String(contentsOf: unpacked.appendingPathComponent("navi.html"), encoding: .utf8)
+    #expect(!page.contains("<script") && page.contains("<details class=\"folder\" open>"))
+    #expect(page.contains("href=\"navi.files/navi.svg\"") && page.contains("href=\"navi.files/al%20lap/al%20lap.svg\""))
+    #expect(page.contains("href=\"navi/al%20lap/al%20lap.thnode\"") && page.contains("href=\"navi/w.web/index.html\""))
+    #expect(page.contains("href=\"navi/w.web/css/a.css\"") && page.contains("<details class=\"web\">"))
+    #expect(page.contains("%C3%A1rv%C3%ADz%20%26%20%3Ct%C5%B1r%C5%91%3E.txt\">árvíz &amp; &lt;tűrő&gt;.txt</a>"))
+    #expect(!page.contains(".settings.json") && page.contains("2 munkalap · 4 fájl"))
+    #expect(page.contains("src=\"navi.files/navi.webp\"") == PreviewRaster.available)
+    let drawing = try String(contentsOf: unpacked.appendingPathComponent("navi.files/navi.svg"), encoding: .utf8)
+    #expect(drawing.contains("<svg") && drawing.contains("Doboz"))
+
+    // Visszaimportálva a navigációs oldal és a képek nem kerülnek a projektbe.
+    let report = try store.uploadPackage(bytes, target: nil, user: owner, unlocks: [])
+    #expect(report.name == "navi-2" && report.sheets == 2)
+    let copy = try store.commitPackage(PackageCommit(token: report.token, name: "navi-masolat"), user: owner, unlocks: [])
+    #expect(try store.load(copy, user: owner).nodes.map(\.id) == ["a"])
+    let names = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("navi-masolat").path)
+    #expect(names.contains("w.web") && names.contains("al lap") && !names.contains { $0.hasSuffix(".html") || $0.hasSuffix(".files") || $0.hasSuffix(".svg") })
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("navi.html").path))
+}

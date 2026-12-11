@@ -220,6 +220,132 @@ package enum PackageCrypto {
     }
 }
 
+// MARK: - Navigációs oldal
+
+/// A csomag önálló, szkript nélküli navigációs oldala: az oldaltérkép fájához hasonló, `<details>`-szel összecsukható
+/// mappák, bennük a lapok (bélyegképpel, a lap rajzára mutatva), a fájlok és a weboldalak – relatív hivatkozásokkal.
+enum PackageNavigation {
+    private final class Branch {
+        var folders: [(name: String, branch: Branch)] = []
+        var sheets: [String] = []
+        var files: [String] = []
+        func child(_ name: String) -> Branch {
+            if let found = folders.first(where: { $0.name == name }) { return found.branch }
+            let branch = Branch()
+            folders.append((name, branch))
+            return branch
+        }
+        var count: Int { sheets.count + files.count + folders.reduce(0) { $0 + $1.branch.count } }
+        var sheetCount: Int { sheets.count + folders.reduce(0) { $0 + $1.branch.sheetCount } }
+    }
+
+    private static let segmentAllowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+    static func address(_ parts: [String]) -> String {
+        escaped(parts.map { $0.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? $0 }.joined(separator: "/"))
+    }
+
+    /// `paths`: a csomag bejegyzései (`<root>/…`); a ponttal kezdődő nevek (beállítás, mentett állapot, Log) kimaradnak.
+    static func page(root: String, paths: [String], sheets: [WorksheetStore.PackagedSheet],
+                     pictures: [String: (svg: Bool, thumb: Bool)]) -> String {
+        let tree = Branch()
+        for path in paths {
+            let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+            guard parts.count >= 2, parts[0] == root else { continue }
+            let folders = parts.dropFirst().dropLast(), name = parts[parts.count - 1]
+            guard !folders.contains(where: { $0.hasPrefix(".") }) else { continue }
+            var branch = tree
+            for folder in folders { branch = branch.child(folder) }
+            guard !name.hasPrefix(".") else { continue }
+            if name.hasSuffix(".thnode"), !folders.contains(where: { $0.hasSuffix(".web") }) { branch.sheets.append(String(name.dropLast(7))) }
+            else { branch.files.append(name) }
+        }
+        var titles: [String: String] = [:]
+        for sheet in sheets { titles[(sheet.relative + [sheet.name]).joined(separator: "/")] = sheet.title }
+
+        func sheetCard(_ relative: [String], _ name: String) -> String {
+            let key = (relative + [name]).joined(separator: "/")
+            let title = titles[key].flatMap { $0.isEmpty ? nil : $0 } ?? name
+            let source = address([root] + relative + [name + ".thnode"])
+            let picture = pictures[key]
+            let base = [root + ".files"] + relative
+            let image = picture?.thumb == true
+                ? "<img src=\"\(address(base + [name + ".webp"]))\" width=\"400\" height=\"250\" loading=\"lazy\" alt=\"\">"
+                : "<span class=\"blank\"></span>"
+            let href = picture?.svg == true ? address(base + [name + ".svg"]) : source
+            return "<li><a class=\"card\" href=\"\(href)\">\(image)<strong>\(escaped(title))</strong></a>"
+                + "<a class=\"source\" href=\"\(source)\">\(escaped(name)).thnode</a></li>"
+        }
+        func render(_ branch: Branch, _ relative: [String], web: Bool) -> String {
+            var html = ""
+            if !branch.sheets.isEmpty { html += "<ul class=\"sheets\">" + branch.sheets.map { sheetCard(relative, $0) }.joined() + "</ul>" }
+            if web, branch.files.contains("index.html") {
+                html += "<p><a class=\"open\" href=\"\(address([root] + relative + ["index.html"]))\">Weboldal megnyitása</a></p>"
+            }
+            if !branch.files.isEmpty {
+                html += "<ul class=\"files\">" + branch.files.map {
+                    "<li><a href=\"\(address([root] + relative + [$0]))\">\(escaped($0))</a></li>"
+                }.joined() + "</ul>"
+            }
+            // Előbb a weboldalak, utána az almappák (mint az oldaltérképen); a weboldal fájljai csukva indulnak.
+            let webs = branch.folders.filter { $0.name.hasSuffix(".web") }, plain = branch.folders.filter { !$0.name.hasSuffix(".web") }
+            for (name, child) in webs + plain {
+                let inside = web || name.hasSuffix(".web")
+                let inner = render(child, relative + [name], web: inside)
+                html += "<details class=\"\(inside ? "web" : "folder")\"\(inside ? "" : " open")><summary><span>\(escaped(name))</span> <small>(\(child.count))</small></summary>"
+                    + "<div class=\"children\">\(inner.isEmpty ? "<p class=\"muted\">Üres mappa.</p>" : inner)</div></details>"
+            }
+            return html
+        }
+        let heading = titles[sheets.first { $0.relative.isEmpty }.map(\.name) ?? ""].flatMap { $0.isEmpty ? nil : $0 } ?? root
+        let body = render(tree, [], web: false)
+        let sheetCount = tree.sheetCount, files = tree.count - sheetCount
+        return """
+            <!doctype html>
+            <html lang="hu">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="color-scheme" content="light dark">
+            <title>\(escaped(heading))</title>
+            <style>
+            :root { --ink: #1c1f24; --soft: #6b7280; --line: #d9dde3; --page: #f6f7f9; --card: #fff; --link: #1d4ed8; }
+            @media (prefers-color-scheme: dark) { :root { --ink: #e6e8eb; --soft: #9aa3af; --line: #343a43; --page: #14171b; --card: #1d2126; --link: #8ab4ff; } }
+            * { box-sizing: border-box; }
+            body { margin: 0; padding: 24px; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--page); }
+            main { max-width: 1180px; margin: 0 auto; }
+            h1 { margin: 0 0 4px; font-size: 26px; }
+            a { color: var(--link); text-decoration: none; }
+            a:hover { text-decoration: underline; }
+            .muted, small { color: var(--soft); font-weight: 400; }
+            ul { list-style: none; margin: 10px 0; padding: 0; }
+            .sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+            .sheets li { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+            .card { display: block; color: var(--ink); }
+            .card img, .card .blank { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; background: var(--page); border-bottom: 1px solid var(--line); }
+            .card strong { display: block; padding: 8px 10px 0; overflow-wrap: anywhere; }
+            .source { display: block; padding: 2px 10px 8px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
+            .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 18px; }
+            .files li { overflow-wrap: anywhere; }
+            details { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+            details details { background: transparent; }
+            summary { padding: 8px 12px; cursor: pointer; font-weight: 600; }
+            .children { padding: 0 12px 6px 24px; }
+            .tree > .sheets, .tree > .files { margin-top: 18px; }
+            </style>
+            </head>
+            <body>
+            <main>
+            <h1>\(escaped(heading))</h1>
+            <p class="muted">\(sheetCount) munkalap · \(files) fájl</p>
+            <div class="tree">\(body.isEmpty ? "<p class=\"muted\">Üres csomag.</p>" : body)</div>
+            </main>
+            </body>
+            </html>
+
+            """
+    }
+}
+
 // MARK: - Kérések és válaszok
 
 package struct PackageExportRequest: Content {
@@ -229,12 +355,15 @@ package struct PackageExportRequest: Content {
     /// "copy": a csomagon kívüli fájlok bemásolása; "keep": hivatkozás marad (alapértelmezett).
     var external: String?
     var password: String?
+    /// true: a csomag gyökerébe navigációs oldal (`<Név>.html`) és a lapok képei (`<Név>.files/`) is kerülnek.
+    package var navigation: Bool?
 
-    package init(scope: String? = nil, versions: Bool? = nil, external: String? = nil, password: String? = nil) {
+    package init(scope: String? = nil, versions: Bool? = nil, external: String? = nil, password: String? = nil, navigation: Bool? = nil) {
         self.scope = scope
         self.versions = versions
         self.external = external
         self.password = password
+        self.navigation = navigation
     }
 }
 
@@ -337,7 +466,7 @@ extension WorksheetStore {
         if let password, !PackageCrypto.validPassword(password) {
             throw Abort(.unprocessableEntity, reason: "A csomagjelszó legalább 12 karakter legyen.")
         }
-        let (entries, projectHash) = try lock.withLock {
+        var (entries, projectHash, sheets) = try lock.withLock {
             try packageEntriesLocked(path, tree: scope == "tree", versions: options.versions == true,
                                      copyExternal: external == "copy", user: user, unlocks: unlocks)
         }
@@ -346,6 +475,9 @@ extension WorksheetStore {
         }
         if let password, let projectHash, try Bcrypt.verify(password, created: projectHash) {
             throw Abort(.unprocessableEntity, reason: "A csomagjelszó nem egyezhet a projekt jelszavával.")
+        }
+        if options.navigation == true {
+            entries += navigationEntries(path, entries: entries, sheets: sheets, user: user, unlocks: unlocks)
         }
         cleanPackageStaging()
         let staging = try stagingDirectory()
@@ -410,7 +542,7 @@ extension WorksheetStore {
     }
 
     private func packageEntriesLocked(_ path: WorksheetPath, tree: Bool, versions: Bool, copyExternal: Bool,
-                                      user: User, unlocks: Set<String>) throws -> ([ZipWriter.Entry], String?) {
+                                      user: User, unlocks: Set<String>) throws -> ([ZipWriter.Entry], String?, [PackagedSheet]) {
         let ctx = try context(path)
         let access = accessLocked(ctx, user: user, unlocks: unlocks)
         if access.locked { throw Abort(.locked, reason: "Ehhez a munkalaphoz jelszó szükséges.") }
@@ -443,6 +575,7 @@ extension WorksheetStore {
         }
 
         var entries: [ZipWriter.Entry] = []
+        var packaged: [PackagedSheet] = []
         var policies: [String: DocumentPolicy] = [:]
         var usedNames: [String: Set<String>] = [:]
         func zipPath(_ relative: [String], _ name: String) -> String { ([rootName] + relative + [name]).joined(separator: "/") }
@@ -560,6 +693,7 @@ extension WorksheetStore {
                 var sheet = try read(directory.appendingPathComponent(name + ".thnode"))
                 try rewrite(&sheet, relative: relative, copy: copyExternal)
                 entries.append(.init(path: zipPath(relative, name + ".thnode"), source: .data(try encoded(sheet))))
+                packaged.append(PackagedSheet(relative: relative, name: name, title: sheet.title))
             }
 
             for entry in try sortedContents(directory) {
@@ -608,7 +742,48 @@ extension WorksheetStore {
             let groups = log.appendingPathComponent("groups.json")
             if isRegularFile(groups) { entries.append(.init(path: zipPath([], ".log/groups.json"), source: .file(groups))) }
         }
-        return (entries, projectRule.passwordHash)
+        return (entries, projectRule.passwordHash, packaged)
+    }
+
+    // MARK: Navigációs oldal
+
+    /// A csomagba került lap: a mappája a csomag gyökeréhez viszonyítva, a fájlnév töve és a címe.
+    struct PackagedSheet { let relative: [String]; let name: String; let title: String }
+
+    /// A csomag szerver nélkül is böngészhető kiegészítése (a zár nélkül készül): `<Név>.html` a ZIP gyökerében – az
+    /// oldaltérkép fájához hasonló, szkript nélküli, összecsukható fa, minden lappal és fájllal –, és `<Név>.files/`
+    /// alatt laponként a bélyegkép (`<lap>.webp`) és a lap önálló rajza (`<lap>.svg`, erre mutat a lap hivatkozása; a
+    /// `.thnode` szerver nélkül nem nyitható meg). A képek a lapok meglévő előnézeti gyorsítótárából jönnek
+    /// (`.<lap>.preview.svg`, `.<lap>.preview.thumb.webp`); a hiányzó itt készül el. Importáláskor mindez kimarad
+    /// (`packageRoot`).
+    private func navigationEntries(_ path: WorksheetPath, entries: [ZipWriter.Entry], sheets: [PackagedSheet],
+                                   user: User, unlocks: Set<String>) -> [ZipWriter.Entry] {
+        let rootName = path.parts.last!
+        var result: [ZipWriter.Entry] = []
+        var pictures: [String: (svg: Bool, thumb: Bool)] = [:]
+        for sheet in sheets {
+            let parts = path.parts + sheet.relative
+            guard let sheetPath = try? lock.withLock({ try namedSheetLocked(parts, sheet.name) }),
+                  let directory = try? folder(WorksheetPath(parts)) else { continue }
+            // A bélyegkép kérése az előnézeti rajzot is frissíti; eszköz (rsvg-convert, cwebp) nélkül csak a rajz készül.
+            if (try? thumbnail(sheetPath, user: user, unlocks: unlocks)) == nil { _ = try? preview(sheetPath, user: user, unlocks: unlocks) }
+            let prefix = ([rootName + ".files"] + sheet.relative + [sheet.name]).joined(separator: "/")
+            let svg = directory.appendingPathComponent("." + sheet.name + ".preview.svg")
+            let thumb = directory.appendingPathComponent("." + sheet.name + ".preview.thumb.webp")
+            var found = (svg: false, thumb: false)
+            if isRegularFile(svg) {
+                result.append(.init(path: prefix + ".svg", source: .file(svg)))
+                found.svg = true
+            }
+            // A kis bélyegkép a memóriából megy: a háttérben frissülő fájl írás közben nem változhat meg.
+            if isRegularFile(thumb), let data = try? Data(contentsOf: thumb), !data.isEmpty {
+                result.append(.init(path: prefix + ".webp", source: .data(data)))
+                found.thumb = true
+            }
+            pictures[(sheet.relative + [sheet.name]).joined(separator: "/")] = found
+        }
+        let page = PackageNavigation.page(root: rootName, paths: entries.map(\.path), sheets: sheets, pictures: pictures)
+        return [.init(path: rootName + ".html", source: .data(Data(page.utf8)))] + result
     }
 
     /// .web mappa minden közönséges fájlja; a saját `.settings.json`-ból csak a nyilvánosság marad.
@@ -875,7 +1050,10 @@ extension WorksheetStore {
     /// A csomag gyökere: egyetlen .thnode a ZIP gyökerében, vagy egyetlen mappa legalább egy .thnode-dal.
     /// `stem`: a javasolt név (a mappa, illetve a lap neve).
     private func packageRoot(_ tree: URL) throws -> (folder: URL, stem: String) {
-        let visible = try sortedContents(tree).filter { !$0.lastPathComponent.hasPrefix(".") && $0.lastPathComponent != "__MACOSX" }
+        var visible = try sortedContents(tree).filter { !$0.lastPathComponent.hasPrefix(".") && $0.lastPathComponent != "__MACOSX" }
+        // A navigációs oldal és a lapképek (`<Név>.html`, `<Név>.files/` a csomag mappája mellett) nem részei a csomagnak.
+        let extras = Set(visible.filter(isPlainDirectory).flatMap { [$0.lastPathComponent + ".html", $0.lastPathComponent + ".files"] })
+        visible.removeAll { extras.contains($0.lastPathComponent) }
         let sheets = visible.filter { $0.pathExtension.lowercased() == "thnode" && isRegularFile($0) }
         if sheets.count == 1 { return (tree, sheets[0].deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping) }
         // Egyetlen mappa a gyökérben: lappal, vagy lap nélkül a csomag beállításfájljával (lap nélküli projekt / mappa exportja:

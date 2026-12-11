@@ -64,6 +64,15 @@ done
 
 source deploy/as-owner.sh
 
+# A teljes futás ideje (indítástól a befejezésig) a végén, hiba esetén is. Az indulás idejét a környezet viszi át, ha a
+# frissítés után a szkript új változata folytatja (exec); a --pull-step belső lépés, az nem ír ki időt.
+export THINKNODES_UPDATE_STARTED="${THINKNODES_UPDATE_STARTED:-$(date +%s)}"
+report_elapsed() {
+    local status=$? elapsed=$(( $(date +%s) - THINKNODES_UPDATE_STARTED ))
+    printf '\nTotal time: %d min %d s%s\n' $((elapsed / 60)) $((elapsed % 60)) "$([[ $status -eq 0 ]] || printf ' (failed, exit %d)' "$status")"
+}
+[[ "$pull_step" == true ]] || trap report_elapsed EXIT
+
 # --- 1. git pull (a checkout tulajdonosaként) ------------------------------------------------------------------------
 
 reset_to_remote() {

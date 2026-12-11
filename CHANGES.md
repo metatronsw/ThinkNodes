@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-11 – Projekt letöltése navigációs oldallal
+
+- **Navigációs oldal a ZIP-ben.** A projekt (mappa, lap) letöltésekor a csomag gyökerébe a projekt mappája mellé egy `<Név>.html` is kerül: az oldaltérkép fájához hasonló áttekintés, minden mappa kinyitva és összecsukható, benne minden munkalap (bélyegképpel), fájl és weboldal megnyitható. JavaScript nincs benne, szerver nélkül, kicsomagolás után a böngészőben működik.
+- **Lapképek külön fájlban.** A `<Név>.files/` mappában laponként ott a bélyegkép (`.webp`) és a lap teljes rajza (`.svg`); a navigációs oldalon a lapra kattintva a rajz nyílik meg, alatta a `.thnode` forrás hivatkozása.
+- **Hol:** a főoldalon a projekt helyi menüjében („Projekt letöltése (.zip)”), az oldaltérképen a Projekt beállítások alján (szkript nélkül is), és a szerkesztő Letöltés (.zip) parancsában; az ablakban a „Navigációs oldal (HTML) és a lapok képei” jelölő kapcsolja (alapból be).
+- **Importálás:** a navigációs oldal és a képek visszatöltéskor kimaradnak, a csomag ugyanúgy importálható.
+
 ## 2026-12-11 – Derékszögű vonal automatikus vezetéssel; dobozok rendezése a szerkesztőben
 
 - **Új vonaltípus: „Derékszögű”.** A vonal derékszögű törésekkel fut, és magától vezetődik: kikerüli a dobozokat, a párhuzamos vonalak egymás mellett mennek, az egy dobozból induló vagy oda érkező vonalak nem keresztezik egymást. Logikailag egy vonal marad a két vége között; a töréspontok csak a rajzát adják, kézzel nem szerkeszthetők. A régi vonaltípusok változatlanok.
