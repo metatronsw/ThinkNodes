@@ -2184,6 +2184,26 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         guard let from = edge.source, let to = edge.target.node else { continue }
         routes[from + ">" + to] = max(routes[from + ">" + to] ?? 0, edge.lineWidth)
     }
+    // Közös törzs: az összefogott doboz (`bundle`) egyforma megjelenésű derékszögű vonalainak elágazási pontjai
+    // (OrthoLine.swift orthoForks; a szerkesztőben editor.js wireForkPoints).
+    var forks: [String: [Point]] = [:]
+    let hubs = Set(board.nodes.filter { $0.bundle == true }.map(\.id))
+    if !hubs.isEmpty {
+        var groups: [String: [(id: String, path: [Point])]] = [:]
+        for edge in board.edges where edge.type == .ortho {
+            let atSource = edge.source.map(hubs.contains) ?? false
+            guard let hub = atSource ? edge.source : edge.target.node.flatMap({ hubs.contains($0) ? $0 : nil }) else { continue }
+            let s = edge.source.flatMap { nodes[$0] }, t = edge.target.node.flatMap { nodes[$0] }
+            guard let a = s?.position ?? edge.sourcePoint, let b = t?.position ?? edge.target.point else { continue }
+            let route = orthoRoute(OrthoBox(s, point: a), OrthoBox(t, point: b), via: edge.viaPoints, ends: edge.viaAt)
+            let path = [route.from] + route.points + [route.to]
+            groups[hub + "|" + edge.bundleLook, default: []].append((edge.id, atSource ? path : Array(path.reversed())))
+        }
+        for group in groups.values where group.count > 1 {
+            let found = orthoForks(group.map(\.path))
+            for (n, item) in group.enumerated() where !found[n].isEmpty { forks[item.id] = found[n] }
+        }
+    }
     let edges = board.edges.compactMap { edge -> (layer: Int, markup: String)? in
         var sourceNode = edge.source.flatMap { nodes[$0] }
         var targetNode = edge.target.node.flatMap { nodes[$0] }
@@ -2387,7 +2407,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                 return "<g class=\"wire\" fill=\"none\">\(fill)\(secondPass(taper.outline, clip: clip, filled: true))\(heads)\(motion.dot)</g>"
             }
             let stroke = "<path class=\"wire-line\" d=\"\(drawing)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(lineWidth))\"\(markers)\(clip)\(shaft)"
-            return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(motion.dot)</g>"
+            let forkDots = (forks[edge.id] ?? []).map {
+                "<circle class=\"wire-fork\" cx=\"\(number($0.x))\" cy=\"\(number($0.y))\" r=\"\(number(lineWidth * 1.25 + 1.5))\" fill=\"\(motion.stroke)\" stroke=\"none\" pointer-events=\"none\"/>"
+            }.joined()
+            return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(forkDots)\(motion.dot)</g>"
         }
         // Vonalak rétege (editor.js wireLayers): minden vonal minden doboz fölött fut, a Kiemelt objektumok alatt;
         // a data-connection (táblázat ↔ grafikon adatvonal) és a szabad végű vonal (legalább az egyik vége a vásznon áll)

@@ -432,6 +432,33 @@ function orthoEnd(box, p, q) {
 // (vagy alatt) közös sávban áll, egyenes; különben Z alak a köztük lévő rés közepén törve.
 // `ends`: a két vég közepe a töréspontok számolásakor (`viaAt`: [forrás x, y, cél x, y]); ha azóta mindkét vég
 // ugyanannyival mozdult el (csoport, konténer mozgatása), a töréspontok is ennyivel tolódnak.
+// Közös törzs elágazási pontjai (a szerver párja: OrthoLine.swift orthoForks): a `paths` egy doboz egyforma megjelenésű
+// vonalainak rajzolt útjai, mind a közös doboztól indulva. Eredmény vonalanként: a pontok, ahol a vonal elválik egy
+// társától (a doboznál és a vonal végén nincs pont).
+export function orthoForks(paths) {
+  const result = paths.map(() => []);
+  const same = (a, b) => Math.abs(a.x - b.x) < .75 && Math.abs(a.y - b.y) < .75;
+  const add = (point, index) => { if (!result[index].some(other => same(other, point))) result[index].push(point); };
+  for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) {
+    const p = paths[i], q = paths[j];
+    if (p.length < 2 || q.length < 2 || !same(p[0], q[0])) continue;
+    let k = 0;
+    while (k + 1 < p.length && k + 1 < q.length && same(p[k + 1], q[k + 1])) k++;
+    if (k + 1 >= p.length || k + 1 >= q.length) continue;
+    const ax = p[k + 1].x - p[k].x, ay = p[k + 1].y - p[k].y, bx = q[k + 1].x - q[k].x, by = q[k + 1].y - q[k].y;
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la <= .01 || lb <= .01) continue;
+    let point = p[k];
+    if (Math.abs(ax * by - ay * bx) < .01 * la * lb && ax * bx + ay * by > 0) {
+      // Egy irányban mennek tovább: a rövidebb szakasz végén válnak el (ha ott nem ér véget a vonal).
+      if (la < lb) { if (k + 1 >= p.length - 1) continue; point = p[k + 1]; }
+      else { if (k + 1 >= q.length - 1) continue; point = q[k + 1]; }
+    } else if (k === 0) continue;
+    add(point, i); add(point, j);
+  }
+  return result;
+}
+
 export function orthoRoute(s, t, via, ends) {
   let points = (via ?? []).map(([x, y]) => ({x, y}));
   if (ends?.length === 4 && points.length) {

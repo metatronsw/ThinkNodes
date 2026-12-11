@@ -130,6 +130,8 @@ private struct LineRouter {
     var hUse: [Int16] = [], vUse: [Int16] = [], hThrough: [Int16] = [], vThrough: [Int16] = []
     /// A rácsszakaszon futó közös törzsek jelei (a saját törzsével a vonal költség nélkül fut együtt).
     var bundleUse: [Int: Set<String>] = [:]
+    /// Köteg → a közös doboz kilépési pontja (rácspont, irány), amelyet az első vonala választott.
+    var bundlePort: [String: (node: Int, direction: Int)] = [:]
     // A* munkaterület (vonalanként bélyeggel érvényesítve, törlés nélkül).
     var best: [Double] = [], from: [Int32] = [], stamp: [Int32] = []
     var heap = Heap()
@@ -636,7 +638,18 @@ private struct LineRouter {
             for obstacle in skipped { mark(obstacles[obstacle], -1) }
             defer { for obstacle in skipped { mark(obstacles[obstacle], 1) } }
             let straight = straightLanes(line)
-            let starts = ports(line.source, skipping: Set(skipped), straight: straight), goals = ports(line.target, skipping: Set(skipped), straight: straight)
+            var starts = ports(line.source, skipping: Set(skipped), straight: straight), goals = ports(line.target, skipping: Set(skipped), straight: straight)
+            // Közös törzs: a köteg vonalai ugyanott hagyják el a közös dobozt, ahol az első (a legrövidebb) vonaluk.
+            let hubAtSource = line.bundle.map { key in line.source.node.map { key.hasPrefix($0 + "|") } ?? false } ?? false
+            if let bundle = line.bundle, let port = bundlePort[bundle] {
+                if hubAtSource {
+                    let same = starts.filter { $0.node == port.node && $0.direction == port.direction }
+                    if !same.isEmpty { starts = same }
+                } else {
+                    let same = goals.filter { $0.node == port.node && $0.direction == port.direction }
+                    if !same.isEmpty { goals = same }
+                }
+            }
             guard !starts.isEmpty, !goals.isEmpty else { result.blocked.append(line.id); continue }
             // Előbb a két vég környékén keres, csak utána az egész rácson.
             let reach = max(240, span(line) * 0.6)
@@ -647,6 +660,9 @@ private struct LineRouter {
             if found == nil { found = search(Int32(number * 2 + 1), starts: starts, goals: goals, window: (0, nx - 1, 0, ny - 1), bundle: line.bundle) }
             guard let found else { result.blocked.append(line.id); continue }
             occupy(found.path, bundle: line.bundle)
+            if let bundle = line.bundle, bundlePort[bundle] == nil {
+                bundlePort[bundle] = hubAtSource ? (found.start.node, found.start.direction) : (found.goal.node, found.goal.direction)
+            }
             var points = found.path.map { Point(x: xs[$0 % nx], y: ys[$0 / nx]) }
             if found.start.direction >= 0 { points.insert(found.start.side, at: 0) }
             if found.goal.direction >= 0 { points.append(found.goal.side) }

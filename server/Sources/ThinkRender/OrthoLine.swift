@@ -70,3 +70,32 @@ package func orthoRoute(_ s: OrthoBox, _ t: OrthoBox, via: [Point], ends: [Doubl
     if let elbow = last.elbow { points.append(elbow) }
     return (first.point, points, last.point)
 }
+
+/// Közös törzs (docs/vonalvezetes-plan.md 8.) elágazási pontjai: a `paths` egy doboz egyforma megjelenésű vonalainak
+/// rajzolt útjai, mind a közös doboztól indulva. Eredmény vonalanként: a pontok, ahol a vonal elválik egy társától (a
+/// doboznál és a vonal végén nincs pont). A szerkesztő párja: geometry.js orthoForks.
+package func orthoForks(_ paths: [[Point]]) -> [[Point]] {
+    var result = [[Point]](repeating: [], count: paths.count)
+    func same(_ a: Point, _ b: Point) -> Bool { abs(a.x - b.x) < 0.75 && abs(a.y - b.y) < 0.75 }
+    func add(_ point: Point, to index: Int) { if !result[index].contains(where: { same($0, point) }) { result[index].append(point) } }
+    for i in paths.indices {
+        for j in paths.indices where j > i {
+            let p = paths[i], q = paths[j]
+            guard p.count > 1, q.count > 1, same(p[0], q[0]) else { continue }
+            var k = 0
+            while k + 1 < p.count, k + 1 < q.count, same(p[k + 1], q[k + 1]) { k += 1 }
+            guard k + 1 < p.count, k + 1 < q.count else { continue }
+            let ax = p[k + 1].x - p[k].x, ay = p[k + 1].y - p[k].y, bx = q[k + 1].x - q[k].x, by = q[k + 1].y - q[k].y
+            let la = hypot(ax, ay), lb = hypot(bx, by)
+            guard la > 0.01, lb > 0.01 else { continue }
+            var point = p[k]
+            if abs(ax * by - ay * bx) < 0.01 * la * lb, ax * bx + ay * by > 0 {
+                // Egy irányban mennek tovább: a rövidebb szakasz végén válnak el (ha ott nem ér véget a vonal).
+                if la < lb { guard k + 1 < p.count - 1 else { continue }; point = p[k + 1] }
+                else { guard k + 1 < q.count - 1 else { continue }; point = q[k + 1] }
+            } else if k == 0 { continue }
+            add(point, to: i); add(point, to: j)
+        }
+    }
+    return result
+}

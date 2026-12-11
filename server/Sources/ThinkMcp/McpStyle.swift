@@ -195,6 +195,7 @@ struct BoxStyle: Equatable {
     /// a méret mindig.
     static func describe(_ node: Idea, project: String) -> [String: Any] {
         var item: [String: Any] = ["x": node.position.x, "y": node.position.y, "width": node.width, "height": node.height]
+        if node.bundle == true { item["bundle_lines"] = true }
         if node.isJunction {
             item = ["x": node.position.x, "y": node.position.y, "size": node.width, "color": Outline.colorName(node.fill)]
             if let angle = node.angle, angle != 0, node.labelAuto != true { item["label_angle"] = angle }

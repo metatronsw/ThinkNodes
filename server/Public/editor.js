@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=54";
+import {orthoRoute, orthoBox, orthoForks, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=55";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=26";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -2989,7 +2989,7 @@ createApp({
         if (edge.via?.length) { line.via = edge.via; if (edge.viaAt) line.at = edge.viaAt; }
         if (edge.route === "manual") line.manual = true;
         const hub = [edge.source, edge.target.node].find(id => id && nodes.get(id)?.bundle);
-        if (hub) line.bundle = hub + "|" + [edge.color ?? "", lineSize(edge), edge.appearance ?? "plain", edge.startArrow ? "s" : "", edge.endArrow ?? true ? "e" : ""].join("/");
+        if (hub) line.bundle = hub + "|" + bundleLook(edge);
         // A vég azonossága a dobozához mérve: a doboz mozgatása nem változtat rajta, az átkötés igen.
         const place = (end) => [end.node ?? "", end.pinned ? 1 : 0, end.node ? end.x - nodes.get(end.node).position.x : end.x, end.node ? end.y - nodes.get(end.node).position.y : end.y];
         const mark = JSON.stringify([place(s), place(t), line.manual ? 1 : 0, line.bundle ?? ""]);
@@ -3140,6 +3140,33 @@ createApp({
       } finally {
         arranging = false;
       }
+    }
+    // Közös törzs (docs/vonalvezetes-plan.md 8.): az összefogott doboz (`bundle`) egyforma megjelenésű derékszögű
+    // vonalai az elágazásig együtt futnak. `bundleLook`: a megjelenés kulcsa (a szerveren Connection.bundleLook).
+    const bundleLook = edge => [edge.color ?? "", lineSize(edge), edge.appearance ?? "plain", edge.startArrow ? "s" : "", edge.endArrow ?? true ? "e" : ""].join("/");
+    const bundleHub = (edge, nodes) => nodes.get(edge.source)?.bundle ? edge.source : nodes.get(edge.target?.node)?.bundle ? edge.target.node : null;
+    // Egy vonal elágazási pontjai (ahol elválik a társaitól); csak összefogott doboz vonalán számol (a szerver párja:
+    // Rendering.swift `forks`). Mozgó vonalon nem rajzolódik (renderEdge).
+    function wireForkPoints(edge) {
+      if (edge.type !== "ortho") return null;
+      const nodes = nodeMap.value, hub = bundleHub(edge, nodes);
+      if (!hub) return null;
+      const look = bundleLook(edge), paths = [];
+      let own = -1;
+      for (const other of board.value.edges) {
+        if (other.type !== "ortho" || bundleHub(other, nodes) !== hub || bundleLook(other) !== look) continue;
+        const s = nodes.get(other.source), t = nodes.get(other.target.node), a = s?.position ?? other.sourcePoint, b = t?.position ?? other.target.point;
+        if (!a || !b) continue;
+        const route = orthoRoute(orthoBox(s, a), orthoBox(t, b), other.via, other.viaAt), path = [route.from, ...route.points, route.to];
+        if (other.id === edge.id) own = paths.length;
+        paths.push(other.source === hub ? path : path.reverse());
+      }
+      return own < 0 || paths.length < 2 ? null : orthoForks(paths)[own];
+    }
+    function toggleBundle(node) {
+      menu.value = null;
+      if (node.bundle) delete node.bundle; else node.bundle = true;
+      modified();
     }
     const hasOrthoWires = () => !!toRaw(board.value)?.edges.some(edge => edge.type === "ortho");
 
@@ -10274,6 +10301,9 @@ createApp({
             "pointer-events": "none", "aria-hidden": "true", "clip-path": clipPath}) : null,
           renderArrow(ends.source, color),
           renderArrow(ends.target, color),
+          // Közös törzs elágazási pontja (mozgó vonalon nem: a mozdulat végén, az újravezetés után tér vissza).
+          ...(edge.type === "ortho" && !ui.moving ? (wireForkPoints(edge) ?? []).map(point => h("circle", {class: "wire-fork", cx: point.x, cy: point.y,
+            r: paint.lineWidth * 1.25 + 1.5, fill: color, stroke: "none", "pointer-events": "none"})) : []),
           animation.dot ?? null,
           ...(dataLink(edge) ? [[edge.source, from], [edge.target.node, to]].map(([nodeID, tip]) => {
             const box = drawnNode(nodeID);
@@ -12058,6 +12088,10 @@ createApp({
           if (containerIDs.value.has(node.id) && !node.structure && !node.locked && board.value.nodes.some(item => item.parent === node.id))
             for (const [layout, label] of layoutChoices)
               action("layout-" + layout, "Tartalom rendezése: " + label, "layout-" + layout, () => arrangeLayout(layout, {inside: node.id}), {disabled: !online.value || readOnly});
+          // Közös törzs: a doboz egyforma derékszögű vonalai együtt indulnak, és később ágaznak szét.
+          if (!isJunction(node) && board.value.edges.filter(item => item.type === "ortho" && (item.source === node.id || item.target.node === node.id)).length > 1)
+            action("bundle", node.bundle ? "Vonalak szétválasztása (külön indulnak)" : "Vonalak összefogása (közös törzs, később ágaznak szét)", "bundle",
+              () => toggleBundle(node), {disabled: !online.value || readOnly, class: node.bundle ? "soft" : undefined});
           if (isBox(node)) action("box-name", "Név szerkesztése (Shift + dupla kattintás)", "title-outside", () => { menu.value = null; startNameEdit(node); });
           else if (isJunction(node)) action("edit-name", "Címke szerkesztése", "edit", () => editInline("node", node.id));
           else action("edit-comment", "Megjegyzés szerkesztése", "comment", () => editInline("node", node.id));

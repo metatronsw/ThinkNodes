@@ -202,3 +202,51 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     // A rajz a töréspontokból készül.
     #expect(boardSVG(sheet).contains("wire-line"))
 }
+
+// Közös törzs (docs/vonalvezetes-plan.md 8.): az összefogott doboz egyforma vonalai együtt indulnak és később válnak szét.
+@Test func bundledLinesShareATrunkAndFork() throws {
+    func node(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: 80, shape: .rectangle) }
+    func wire(_ id: String, _ b: String) -> Connection { Connection(id: id, source: "hub", target: ConnectionTarget(node: b), type: .ortho) }
+    var hub = node("hub", 0, 0)
+    hub.bundle = true
+    var sheet = Worksheet(title: "Törzs", nodes: [hub, node("b", 500, -200), node("c", 500, 0), node("d", 500, 200)],
+                          edges: [wire("hb", "b"), wire("hc", "c"), wire("hd", "d")])
+    let summary = sheet.routeOrthoLines(all: true)
+    #expect(summary.blocked.isEmpty)
+    var paths: [[Point]] = []
+    for edge in sheet.edges {
+        let target = sheet.nodes.first { $0.id == edge.target.node }!
+        let route = orthoRoute(OrthoBox(sheet.nodes[0], point: sheet.nodes[0].position), OrthoBox(target, point: target.position), via: edge.viaPoints, ends: edge.viaAt)
+        paths.append([route.from] + route.points + [route.to])
+    }
+    // Mindhárom vonal ugyanott hagyja el a dobozt, és a két szélső egy közös pontban válik el a középsőtől.
+    let starts: [Point] = paths.map { $0[0] }
+    #expect(starts[0] == starts[1])
+    #expect(starts[1] == starts[2])
+    let forks = orthoForks(paths)
+    #expect(!forks[0].isEmpty)
+    #expect(!forks[2].isEmpty)
+    #expect(forks[0].first == forks[2].first)
+    // Kikapcsolva külön indulnak: nincs elágazási pont.
+    sheet.nodes[0].bundle = nil
+    _ = sheet.routeOrthoLines(all: true)
+    var apart: [[Point]] = []
+    for edge in sheet.edges {
+        let target = sheet.nodes.first { $0.id == edge.target.node }!
+        let route = orthoRoute(OrthoBox(sheet.nodes[0], point: sheet.nodes[0].position), OrthoBox(target, point: target.position), via: edge.viaPoints, ends: edge.viaAt)
+        apart.append([route.from] + route.points + [route.to])
+    }
+    let loose: [[Point]] = orthoForks(apart)
+    let dots: Int = loose.reduce(0) { $0 + $1.count }
+    #expect(dots == 0)
+}
+
+@Test func forkPointsOfSharedPrefixes() {
+    func path(_ points: [(Double, Double)]) -> [Point] { points.map { Point(x: $0.0, y: $0.1) } }
+    let forks = orthoForks([path([(0, 0), (50, 0), (50, -80), (200, -80)]), path([(0, 0), (200, 0)]), path([(0, 0), (50, 0), (50, 80), (200, 80)]),
+                            path([(0, 0), (50, 0), (50, -80), (120, -80), (120, -160), (200, -160)])])
+    #expect(forks[0] == [Point(x: 50, y: 0), Point(x: 120, y: -80)])
+    #expect(forks[1] == [Point(x: 50, y: 0)])
+    #expect(forks[2] == [Point(x: 50, y: 0)])
+    #expect(forks[3] == [Point(x: 120, y: -80), Point(x: 50, y: 0)])
+}

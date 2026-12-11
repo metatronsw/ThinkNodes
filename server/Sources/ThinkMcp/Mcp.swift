@@ -75,7 +75,9 @@ struct McpServer: @unchecked Sendable {
         two boxes; the bend points are only how it is drawn and you normally never give them. Prefer ortho for \
         flowcharts, architecture and network diagrams and any dense sheet with many lines; keep straight or curved \
         lines for mind maps and loose sketches. route_lines routes again on request and takes the side a line should \
-        leave or enter; `via` on a line fixes its path by hand (route: manual) until you set `route: auto`.
+        leave or enter; `via` on a line fixes its path by hand (route: manual) until you set `route: auto`. \
+        route_lines `bundle` makes the same-looking ortho lines of a box share one trunk and fan out later (a bus, \
+        one source feeding many targets); they remain separate lines.
 
         Layouts (`layout` of create_sheet, add_to_sheet and arrange_sheet): `down` = tree from top to bottom (hierarchy, \
         org chart, process), `right` = tree from left to right (mind map, timeline), `radial` = the root in the middle \
@@ -427,6 +429,8 @@ struct McpServer: @unchecked Sendable {
                         "from_side": ["type": "string", "enum": RouteSide.allCases.map(\.rawValue), "description": "The side of the `from` box where the line leaves."],
                         "to_side": ["type": "string", "enum": RouteSide.allCases.map(\.rawValue), "description": "The side of the `to` box where the line arrives."]
                     ] as [String: Any], "required": ["id"]] as [String: Any]] as [String: Any],
+                "bundle": ["type": "array", "items": ["type": "string"], "description": "Box ids: the ortho lines of each of these boxes that look the same (colour, thickness, style, arrows) share one trunk from the box and fan out later, with a dot where they part (a bus or a one-to-many relation). They stay separate lines. The setting is kept on the box (read_sheet shows bundle_lines)."] as [String: Any],
+                "unbundle": ["type": "array", "items": ["type": "string"], "description": "Box ids: turn the shared trunk off again."] as [String: Any],
                 "keep_manual": ["type": "boolean", "description": "Only without `lines`: true (default) leaves hand-routed lines as they are; false routes them too and returns them to automatic."],
                 "margin": ["type": "number", "minimum": 8, "maximum": 80, "description": "Distance between lines and boxes (default 16)."],
                 "spacing": ["type": "number", "minimum": 4, "maximum": 60, "description": "Distance between parallel lines (default 12)."]
@@ -1233,12 +1237,22 @@ struct McpServer: @unchecked Sendable {
             }
             let options = RouteOptions(margin: try measure("margin", 8...80) ?? 16, spacing: try measure("spacing", 4...60) ?? 12)
             let keepManual = arguments["keep_manual"] as? Bool ?? true
+            func boxes(_ key: String) throws -> [String] {
+                guard let raw = arguments[key], !(raw is NSNull) else { return [] }
+                guard let list = raw as? [String] else { throw OutlineError("`\(key)` must be an array of box ids.") }
+                return list
+            }
+            let bundle = try boxes("bundle"), unbundle = try boxes("unbundle")
             return try change(path) { sheet in
+                for id in bundle + unbundle {
+                    guard let index = sheet.nodes.firstIndex(where: { $0.id == id }), !sheet.nodes[index].isJunction else { throw OutlineError("There is no box \"\(id)\" on this sheet (read_sheet lists the ids).") }
+                    sheet.nodes[index].bundle = bundle.contains(id) ? true : nil
+                }
                 let ortho = Set(sheet.edges.filter { $0.type == .ortho }.map(\.id))
                 for item in wanted where !ortho.contains(item.id) {
                     throw OutlineError("\"\(item.id)\" is not an ortho line of this sheet (read_sheet lists the lines; set `line: ortho` with edit_sheet update_links first).")
                 }
-                guard !ortho.isEmpty else { throw OutlineError("This sheet has no ortho lines; set `line: ortho` on lines with edit_sheet update_links (or in `links` when creating).") }
+                guard !ortho.isEmpty || !(bundle + unbundle).isEmpty else { throw OutlineError("This sheet has no ortho lines; set `line: ortho` on lines with edit_sheet update_links (or in `links` when creating).") }
                 var sides: [String: (from: RouteSide?, to: RouteSide?)] = [:]
                 for item in wanted where item.from != nil || item.to != nil { sides[item.id] = (item.from, item.to) }
                 let summary = wanted.isEmpty
