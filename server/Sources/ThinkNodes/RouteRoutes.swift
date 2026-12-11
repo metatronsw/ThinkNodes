@@ -1,0 +1,91 @@
+import Foundation
+import ThinkRender
+import Vapor
+
+/// A `/api/route-lines` kérése (Public/editor.js routeWires): a szerkesztő pillanatnyi geometriája.
+struct RouteLinesRequest: Content {
+    /// Doboz: közép és méret; `dot`: csomópont.
+    struct Box: Codable {
+        var id: String
+        var x: Double, y: Double, w: Double, h: Double
+        var parent: String?
+        var dot: Bool?
+
+        var isValid: Bool { [x, y, w, h].allSatisfy { $0.isFinite && abs($0) <= 200_000 } && w >= 0 && h >= 0 && id.utf8.count <= 128 }
+        var obstacle: RouteObstacle {
+            RouteObstacle(id: id, x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, parent: parent, dot: dot == true)
+        }
+    }
+    /// Vonalvég: a doboz (híján szabad vég), a vég helye (doboznál a közepe), `pinned`: rögzített pont (szabad vég,
+    /// csomópont, a dobozon belüli szabad hely, horgony), `side`: kért oldal.
+    struct End: Codable {
+        var node: String?
+        var x: Double, y: Double
+        var pinned: Bool?
+        var side: String?
+
+        var isValid: Bool { x.isFinite && y.isFinite && abs(x) <= 200_000 && abs(y) <= 200_000 }
+        var end: RouteEnd {
+            RouteEnd(node: node, centre: Point(x: x, y: y), pinned: pinned == true || node == nil, sides: side.flatMap(RouteSide.init(rawValue:)).map { [$0] })
+        }
+    }
+    struct Line: Codable {
+        var id: String
+        var s: End, t: End
+        var width: Double?
+        var via: [[Double]]?
+        var at: [Double]?
+        var manual: Bool?
+        var bundle: String?
+
+        var isValid: Bool {
+            s.isValid && t.isValid && id.utf8.count <= 128 && Connection.validVia(via) && Connection.validViaAt(at) && (bundle?.utf8.count ?? 0) <= 256
+        }
+    }
+    var boxes: [Box]
+    var lines: [Line]
+    /// Név szerint kért vonalak (a kézi jelűek is), a megváltozott dobozok régi helye (új doboznál csak az azonosító),
+    /// vagy minden automatikus vonal.
+    var only: [String]?
+    var changed: [ChangedBox]?
+    var all: Bool?
+    var margin: Double?
+    var spacing: Double?
+
+    struct ChangedBox: Codable {
+        var id: String
+        var x: Double?, y: Double?, w: Double?, h: Double?
+    }
+
+    var isValid: Bool {
+        boxes.allSatisfy(\.isValid) && lines.allSatisfy(\.isValid) && (changed?.count ?? 0) <= 2_000 && (only?.count ?? 0) <= 4_000
+            && [margin, spacing].allSatisfy { $0?.isFinite ?? true }
+    }
+
+    func answer() -> RouteLinesResponse {
+        var old: [String: RouteObstacle?] = [:]
+        for box in changed ?? [] {
+            if let x = box.x, let y = box.y, let w = box.w, let h = box.h, [x, y, w, h].allSatisfy(\.isFinite) {
+                old[box.id] = RouteObstacle(id: box.id, x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2)
+            } else { old[box.id] = RouteObstacle?.none }
+        }
+        let scene = lines.map { line in
+            SceneLine(line: RouteLine(id: line.id, source: line.s.end, target: line.t.end, width: line.width ?? 2, bundle: line.bundle),
+                      via: (line.via ?? []).map { Point(x: $0[0], y: $0[1]) }, ends: line.at, manual: line.manual == true)
+        }
+        let result = routeScene(obstacles: boxes.map(\.obstacle), lines: scene, explicit: Set(only ?? []), changed: old, all: all == true,
+                                options: RouteOptions(margin: margin ?? 16, spacing: spacing ?? 12))
+        func rounded(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+        return RouteLinesResponse(via: result.via.mapValues { $0.map { [rounded($0.x), rounded($0.y)] } }, at: result.ends,
+                                  cleared: (result.blocked + result.nested).sorted(), blocked: result.blocked)
+    }
+}
+
+/// Válasz: az újraszámolt vonalak töréspontjai (`via`) és a végek közepe (`at` → `viaAt`); `cleared`: újraszámolt, de
+/// töréspont nélkül maradó vonalak (nincs szabad út, vagy egymásba ágyazott dobozok); `blocked`: ebből az elakadtak.
+struct RouteLinesResponse: Content {
+    var via: [String: [[Double]]]
+    var at: [String: [Double]]
+    var cleared: [String]
+    var blocked: [String]
+}

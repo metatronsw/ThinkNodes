@@ -1506,6 +1506,17 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
+    // Derékszögű vonalak vezetése a szerkesztőnek (docs/vonalvezetes-plan.md 4.): állapot nélküli számolás. A szerkesztő a
+    // saját pillanatnyi geometriáját küldi (dobozok, derékszögű vonalak a mostani töréspontjaikkal, a megváltozott dobozok
+    // régi helye), a válasz az újraszámolt vonalak töréspontjai; a lapot a szerkesztő módosítja, a szokásos mentéssel.
+    app.post("api", "route-lines") { req async throws -> RouteLinesResponse in
+        _ = try session(req, store: store)
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let request = try req.content.decode(RouteLinesRequest.self)
+        guard request.boxes.count <= 2_000, request.lines.count <= 4_000, request.isValid else { throw Abort(.badRequest) }
+        return try await req.application.threadPool.runIfActive { request.answer() }
+    }
+
     // „Fájlok a vászonra”: a lap mappájának azon fájljai, amelyek a lapon nincsenek dobozon, új dobozként a lapra.
     app.post("api", "place-files", "**") { req async throws -> [String: Int] in
         let identity = try session(req, store: store)

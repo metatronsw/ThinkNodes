@@ -2792,6 +2792,8 @@ createApp({
       }
       adoptBoard(next);
       historyBase = copy(next);
+      // A visszaállított lap töréspontjai a naplóból jönnek: nincs újravezetés, a következő módosítás tiszta lappal indul.
+      routeBase = null;
       destination.value = [...destination.value, entry];
       source.value = source.value.slice(0, -1);
       markDirty();
@@ -2938,6 +2940,7 @@ createApp({
       else recordChanges();
       markDirty();
       scheduleStructureSync();
+      scheduleRouting();
     }
 
     function markDirty() {
@@ -2945,6 +2948,161 @@ createApp({
       scheduleSave();
       problem.value = "";
     }
+
+    // Derékszögű vonalak automatikus vezetése (docs/vonalvezetes-plan.md 5.). Minden helyi módosítás után (elengedéskor,
+    // nem mozdulat közben) a szerkesztő összeveti a dobozok helyét a legutóbbi vezetéskorival, és ha van változás, a
+    // szervertől kéri az érintett vonalak új útját (/api/route-lines; az útkereső a szerveren fut). A válasz a kiváltó
+    // művelet visszavonási lépésébe olvad. Derékszögű vonal nélküli lapon nincs semmi teendő (egy szűrés a vonalakon).
+    // `routeBase`: a legutóbbi sikeres vezetés pillanatképe (null: nincs – a szerver ilyenkor csak az érvénytelen
+    // vonalakat számolja újra). `routeWanted`: a parancsra kért vonalak, amíg a válaszuk meg nem jön.
+    let routeBase = null, routeBusy = false, routeAgain = false, routeTimer = null;
+    const routeWanted = {only: new Set(), release: new Set(), all: false, command: false};
+    function routeEnd(edge, end, nodes) {
+      const point = edgeEndpoint(edge, end);
+      if (!point.node) return point.point ? {x: point.point.x, y: point.point.y, pinned: true} : null;
+      const node = nodes.get(point.node);
+      if (!node) return null;
+      const centre = {node: node.id, x: node.position.x, y: node.position.y};
+      if (isJunction(node)) return {...centre, pinned: true};
+      // Horgonyos vagy szabad helyre kötött vég: a rajzoló ál-dobozának közepe (wireGeometry `place`), rögzített pontként.
+      const rect = point.anchor ? anchorRect(node, point.anchor) : null;
+      const placed = rect ? anchoredBox(node, rect, point.at) : !point.anchor && point.at ? placedBox(node, point.at) : null;
+      return placed ? {node: node.id, x: placed.position.x, y: placed.position.y, pinned: true} : centre;
+    }
+    function routeSnapshot() {
+      const raw = toRaw(board.value);
+      if (!raw?.edges.some(edge => edge.type === "ortho")) return null;
+      const nodes = new Map(raw.nodes.map(node => [node.id, node])), boxes = new Map(), lines = new Map();
+      let key = "";
+      for (const node of raw.nodes) {
+        const box = {id: node.id, x: node.position.x, y: node.position.y, w: node.width, h: node.height};
+        if (node.parent) box.parent = node.parent;
+        if (isJunction(node)) box.dot = true;
+        boxes.set(node.id, box);
+        key += node.id + "," + box.x + "," + box.y + "," + box.w + "," + box.h + "," + (node.parent ?? "") + ";";
+      }
+      for (const edge of raw.edges) {
+        if (edge.type !== "ortho") continue;
+        const s = routeEnd(edge, "source", nodes), t = routeEnd(edge, "target", nodes);
+        if (!s || !t) continue;
+        const line = {id: edge.id, s, t, width: edgePaint(edge).lineWidth};
+        if (edge.via?.length) { line.via = edge.via; if (edge.viaAt) line.at = edge.viaAt; }
+        if (edge.route === "manual") line.manual = true;
+        const hub = [edge.source, edge.target.node].find(id => id && nodes.get(id)?.bundle);
+        if (hub) line.bundle = hub + "|" + [edge.color ?? "", lineSize(edge), edge.appearance ?? "plain", edge.startArrow ? "s" : "", edge.endArrow ?? true ? "e" : ""].join("/");
+        // A vég azonossága a dobozához mérve: a doboz mozgatása nem változtat rajta, az átkötés igen.
+        const place = (end) => [end.node ?? "", end.pinned ? 1 : 0, end.node ? end.x - nodes.get(end.node).position.x : end.x, end.node ? end.y - nodes.get(end.node).position.y : end.y];
+        const mark = JSON.stringify([place(s), place(t), line.manual ? 1 : 0, line.bundle ?? ""]);
+        lines.set(edge.id, {line, mark});
+        key += edge.id + mark + ";";
+      }
+      return {boxes, lines, key};
+    }
+    function scheduleRouting() {
+      if (readOnly) return;
+      clearTimeout(routeTimer);
+      routeTimer = setTimeout(routeWires, 0);
+    }
+    watch(gesture, value => { if (!value && routeAgain) { routeAgain = false; scheduleRouting(); } });
+    async function routeWires() {
+      if (routeBusy || gesture.value) { routeAgain = true; return; }
+      const now = routeSnapshot();
+      if (!now) { routeBase = null; routeWanted.only.clear(); routeWanted.release.clear(); routeWanted.all = routeWanted.command = false; return; }
+      const changed = [], only = new Set(routeWanted.only);
+      if (routeBase) {
+        for (const [id, box] of now.boxes) {
+          const old = routeBase.boxes.get(id);
+          if (!old) changed.push({id});
+          else if (old.x !== box.x || old.y !== box.y || old.w !== box.w || old.h !== box.h || old.parent !== box.parent) changed.push({id, x: old.x, y: old.y, w: old.w, h: old.h});
+        }
+        for (const [id, old] of routeBase.boxes) if (!now.boxes.has(id)) changed.push({id, x: old.x, y: old.y, w: old.w, h: old.h});
+        // Átkötött, új vagy automatikusra visszaállított vonal: név szerint.
+        for (const [id, {line, mark}] of now.lines) if (!line.manual && routeBase.lines.get(id)?.mark !== mark) only.add(id);
+        if (!changed.length && !only.size && !routeWanted.all) { routeBase = now; return; }
+      }
+      routeBusy = true;
+      const wanted = {release: new Set(routeWanted.release), command: routeWanted.command}, entry = undo.value.at(-1);
+      try {
+        const response = await fetch("/api/route-lines", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+          body: JSON.stringify({boxes: [...now.boxes.values()], lines: [...now.lines.values()].map(item => item.line), only: [...only], changed,
+            all: routeWanted.all || undefined})});
+        if (!response.ok) throw new Error("route-lines " + response.status);
+        const result = await response.json();
+        // A válasz csak a küldött geometriára érvényes: ha közben változott, eldobva, és újra kérjük.
+        if (routeSnapshot()?.key === now.key && !gesture.value) {
+          routeWanted.only.clear(); routeWanted.release.clear(); routeWanted.all = routeWanted.command = false;
+          applyRouting(result, wanted, entry);
+          routeBase = routeSnapshot();
+        } else routeAgain = true;
+      } catch (error) {
+        // Kapcsolat nélkül (vagy hibánál) a vonal a rajzoló ideiglenes alakjában marad; a következő módosítás újra kéri.
+        if (wanted.command) problem.value = "A vonalak újravezetése most nem sikerült.";
+        routeWanted.command = false;
+      } finally {
+        routeBusy = false;
+        if (routeAgain && !gesture.value) { routeAgain = false; scheduleRouting(); }
+      }
+    }
+    // A válasz alkalmazása: a töréspontok a vonalakra, a változás a kiváltó művelet visszavonási lépésébe (`entry`)
+    // olvasztva; parancsnál (és ha nincs kiváltó lépés) önálló lépésként.
+    function applyRouting(result, wanted, entry) {
+      const cleared = new Set(result.cleared ?? []);
+      let touched = false;
+      for (const edge of board.value.edges) {
+        if (edge.type !== "ortho") continue;
+        const raw = toRaw(edge), via = result.via?.[edge.id];
+        if (via?.length) {
+          const at = result.at?.[edge.id];
+          if (!sameValue(raw.via, via) || !sameValue(raw.viaAt, at)) { edge.via = via; if (at) edge.viaAt = at; else delete edge.viaAt; touched = true; }
+        } else if ((via || cleared.has(edge.id)) && (raw.via || raw.viaAt)) { delete edge.via; delete edge.viaAt; touched = true; }
+        if (wanted.release.has(edge.id) && raw.route) { delete edge.route; touched = true; }
+      }
+      if (wanted.command && result.blocked?.length) warnNotice(result.blocked.length + " vonalnak nincs szabad útja a dobozok között; egyenesen maradt.");
+      if (!touched) return;
+      const keys = ["via", "viaAt", "route"];
+      const extra = worksheetChanges(historyBase, snapshotBoard()).filter(change => change.group === "edges" && keys.includes(change.key));
+      if (!extra.length) return;
+      // A napló alapja csak ezekkel a mezőkkel lép előre (a szerkesztés alatt álló mező változása a saját lépésében marad).
+      const patch = new Map();
+      for (const change of extra) (patch.get(change.id) ?? patch.set(change.id, []).get(change.id)).push(change);
+      historyBase = {...historyBase, edges: historyBase.edges.map(item => {
+        const changes = patch.get(item.id);
+        if (!changes) return item;
+        const next = {...item};
+        for (const change of changes) { if (change.after === undefined) delete next[change.key]; else next[change.key] = copy(change.after); }
+        return next;
+      })};
+      const target = !wanted.command && entry && undo.value.includes(entry) ? entry : null;
+      if (target) {
+        for (const change of extra) {
+          // Az ugyanebben a lépésben létrejött vonal: a töréspont a létrehozás rekordjába kerül (külön mezőváltozásként
+          // a visszavonás nem találná a már törölt vonalat).
+          const created = target.find(item => item.group === "edges" && item.id === change.id && !item.key && item.after);
+          const same = target.find(item => item.group === "edges" && item.id === change.id && item.key === change.key);
+          if (created) {
+            const after = {...created.after};
+            if (change.after === undefined) delete after[change.key]; else after[change.key] = copy(change.after);
+            created.after = after;
+          } else if (same) same.after = change.after;
+          else target.push(change);
+        }
+      } else {
+        undo.value = [...undo.value.slice(-99), extra];
+        if (wanted.command) redo.value = [];
+      }
+      markDirty();
+    }
+    // Parancs (helyi menü): a megadott vonalak – híján minden automatikus derékszögű vonal – újravezetése. A név szerint
+    // kért kézi vonalak jele feloldódik.
+    function rerouteWires(ids) {
+      menu.value = null;
+      if (readOnly || !online.value) return;
+      if (ids) for (const id of ids) { routeWanted.only.add(id); routeWanted.release.add(id); }
+      else routeWanted.all = true;
+      routeWanted.command = true;
+      scheduleRouting();
+    }
+    const hasOrthoWires = () => !!toRaw(board.value)?.edges.some(edge => edge.type === "ortho");
 
     const center = () => [size.value.width / 2, size.value.height / 2];
     const worldAtCenter = () => {
@@ -4712,6 +4870,8 @@ createApp({
       const head = {...copy(edge), target: {node: joint.id}, endArrow: false};
       const tail = {...copy(edge), id: id(), source: joint.id, startArrow: false, label: ""};
       delete tail.sourcePoint; delete tail.sourceAnchor; delete tail.sourceAt;
+      // Derékszögű vonal: a két fél új vonal, az útjukat az újravezetés adja (a kézi jel a régi vonalé volt).
+      for (const half of [head, tail]) { delete half.via; delete half.viaAt; delete half.route; }
       board.value.nodes.push(joint);
       dropParent(joint);
       board.value.edges.splice(index, 1, head, tail);
@@ -11532,6 +11692,7 @@ createApp({
         button("Törlés", () => { menu.value = null; deleteNode(node); }, {class: "button danger", symbol: "trash", disabled: !!occupied(node.id)}),
       ] : type === "edge" && edge ? [
         button("Szerkesztés", () => openProperties("edge", edge.id), {symbol: "edit"}),
+        edge.type === "ortho" ? button("Újravezetés", () => rerouteWires([edge.id]), {symbol: "route", disabled: readOnly || !online.value}) : null,
         ...endpointActions(edge),
         button("Kapcsolat törlése", () => removeEdge(edge), {class: "button danger", symbol: "trash"}),
       ] : [
@@ -11546,6 +11707,7 @@ createApp({
         iconButton("Új mappa", () => addSubworksheet("folder"), {symbol: "folder", disabled: !online.value}),
         iconButton("A mappa fájljai a vászonra", placeFolderFiles, {symbol: "paste", disabled: !online.value || readOnly}),
         iconButton("Középre állítás", () => { menu.value = null; centerOrigin(); }, {symbol: "fit-content"}),
+        hasOrthoWires() ? iconButton("Derékszögű vonalak újravezetése", () => rerouteWires(), {symbol: "route", disabled: readOnly || !online.value}) : null,
       ];
       const iconMenu = type !== "node" && type !== "edge";
       // A menü mindig a böngészőablakon belül marad (jobbra/lent kilógás helyett eltolódik).
@@ -12644,7 +12806,11 @@ createApp({
           // Töréspont és kézi jel csak derékszögű vonalon van: más típusra váltva törlődnek.
           if (v !== "ortho") for (const edge of edges) { delete edge.via; delete edge.viaAt; delete edge.route; }
           change("type", v);
-        }, lineTypeSymbol, "lineType")]),
+        }, lineTypeSymbol, "lineType"),
+          // Derékszögű vonal: az utat az automatika adja; kikapcsolva (kézi – pl. az MCP által megadott töréspontok) a
+          // vonal a mostani útján marad. Visszakapcsolva újraszámolódik.
+          edges.every(edge => edge.type === "ortho") ? tool("line-auto-route", iconToggle("Automatikus vezetés", edges.every(edge => edge.route !== "manual"),
+            () => change("route", edges.every(edge => edge.route !== "manual") ? "manual" : undefined), icon("route"))) : null]),
         group("Megjelenés", [h("div", {class: "property-options line-appearance-options"}, [
           optionPicker("Megjelenés", lineAppearances, value("appearance", "plain"), v => change("appearance", v), lineAppearanceSymbol, "lineAppearance"),
           tool("label-in-line", iconToggle("Felirat a vonalban", all("labelInLine", false), () => change("labelInLine", all("labelInLine", false) ? undefined : true), icon("wire-label"))),

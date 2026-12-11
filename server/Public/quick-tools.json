@@ -234,7 +234,7 @@
      "lineType-rope",
      "lineType-wavy",
      "lineType-ortho",
-    "lineType-ortho"
+     "line-auto-route"
     ],
     [
      "lineAppearance-plain",
@@ -605,6 +605,7 @@
   "web-scale, web-reload, web-snapshot, web-snapshot-remove": ".web doboz: oldalnagyítás; aktív módban újratöltés (a böngészők ikonjával; az oldal a kezdőlapjáról újra betöltődik); mód váltása (web-snapshot, a cél módot mutatja): élő dobozon kép ikon – passzív módra (az oldal görgethető képe), passzív dobozon lejátszás ikon – Live módra; pillanatkép törlése (ha van; áthúzott fényképezőgép)",
   "anchor-source, anchor-target": "Vonal: az élő weboldal egy eleméhez kötött vég (horgony) leválasztása – a vég a doboz egészéhez kötődik (ha van horgony)",
   "lineType-<típus>, lineAppearance-<megjelenés>": "Vonal típusa és megjelenése",
+  "line-auto-route": "Derékszögű vonal: automatikus vezetés be / ki (kikapcsolva a vonal a mostani útján marad)",
   "delete": "Törlés (minden objektumon)",
   "ping": "Ping (minden objektumon; vonalnál a kattintás pontja)",
   "line-color, label-in-line, label-flat, line-animation, arrow-start, arrow-end, endpoint-source, endpoint-target": "Vonal: szín, felirat a vonalban, animáció, nyilak, végpontok leválasztása / lekötése",
