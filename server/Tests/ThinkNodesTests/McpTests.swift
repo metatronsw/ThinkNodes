@@ -230,9 +230,9 @@ func tool(_ browser: some TestingApplicationTester, project: String, token: Stri
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
-    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
-    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava", cost: 4))
+    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava", cost: 4))
     let anna = try #require(try store.user(named: "Anna"))
     let key = try store.createNamed(.project, in: [], name: "Biológia", user: anna).parts[0]
     let otherKey = try store.createNamed(.project, in: [], name: "Kémia", user: anna).parts[0]
@@ -584,7 +584,7 @@ private struct McpWorld {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     let key = try store.createNamed(.project, in: [], name: "Próba", user: try #require(try store.user(named: "admin"))).parts[0]
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
@@ -682,7 +682,7 @@ private struct McpWorld {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-web-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     let admin = try #require(try store.user(named: "admin"))
     let key = try store.createNamed(.project, in: [], name: "Bolt", user: admin).parts[0]
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
@@ -953,7 +953,7 @@ private struct McpShop {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-retry-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     let admin = try #require(try store.user(named: "admin"))
     let key = try store.createNamed(.project, in: [], name: "Próba", user: admin).parts[0]
     func load(_ path: String) throws -> Worksheet { try store.load(try store.sheetPath(full(path, in: key).split(separator: "/").map(String.init)), user: admin) }
@@ -1092,8 +1092,8 @@ private struct McpShop {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-tasks-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
-    try store.setUser(name: "Bela", role: .admin, passwordHash: try Bcrypt.hash("bela-jelszava"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Bela", role: .admin, passwordHash: try Bcrypt.hash("bela-jelszava", cost: 4))
     let admin = try #require(try store.user(named: "admin")), bela = try #require(try store.user(named: "Bela"))
     let key = try store.createNamed(.project, in: [], name: "Próba", user: admin).parts[0]
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
@@ -1549,9 +1549,9 @@ private struct McpShop {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-switch-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
-    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
-    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava", cost: 4))
+    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava", cost: 4))
     let anna = try #require(try store.user(named: "Anna"))
     let bela = try #require(try store.user(named: "Bela"))
     let open = try store.createNamed(.project, in: [], name: "Nyitott", user: anna).parts[0]
@@ -1657,8 +1657,8 @@ private struct McpShop {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-transfer-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
-    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava", cost: 4))
     let anna = try #require(try store.user(named: "Anna"))
     let from = try store.createNamed(.project, in: [], name: "Forrás", user: anna).parts[0]
     let to = try store.createNamed(.project, in: [], name: "Cél", user: anna).parts[0]

@@ -335,7 +335,7 @@ struct Operation {
 
     /// A ticket fájlja nem nőhet `TrackLimits.ticketBytes` fölé tartalommal (szöveg, hozzászólás).
     private func checkSize(_ ticket: Ticket) throws {
-        guard let size = try? ProjectState.encoder.encode(ticket).count, size > TrackLimits.ticketBytes else { return }
+        guard let size = try? ProjectState.encoder.encode(ticket).count, size > store.ticketBytes else { return }
         throw TrackError.tooLarge("A ticket elérte a legnagyobb méretet (1 MB); folytasd egy új ticketben.")
     }
 

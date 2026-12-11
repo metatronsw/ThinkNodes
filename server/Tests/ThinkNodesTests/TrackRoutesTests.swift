@@ -12,7 +12,7 @@ import ThinkTrack
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-track-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorksheetStore(root: root)
-    let hash = try Bcrypt.hash("titkos-jelszo")
+    let hash = try Bcrypt.hash("titkos-jelszo", cost: 4)
     try store.setUser(name: "admin", role: .admin, passwordHash: hash)
     try store.setUser(name: "owner", role: .editor, passwordHash: hash)
     try store.setUser(name: "member", role: .editor, passwordHash: hash)
@@ -114,7 +114,7 @@ import ThinkTrack
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-track-rename-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try WorksheetStore(root: root)
-    let hash = try Bcrypt.hash("titkos-jelszo")
+    let hash = try Bcrypt.hash("titkos-jelszo", cost: 4)
     try store.setUser(name: "admin", role: .admin, passwordHash: hash)
     try store.setUser(name: "owner", role: .editor, passwordHash: hash)
     let owner = User(name: "owner", role: .editor, passwordHash: "")

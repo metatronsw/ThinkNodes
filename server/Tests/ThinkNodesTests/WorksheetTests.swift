@@ -368,7 +368,7 @@ private func roundTripAdminAndDelete(_ browser: some TestingApplicationTester, s
         #expect(failed.status == .unauthorized)
         #expect(failed.body.string.contains(notice))
 
-        try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+        try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
         let ready = try await get(browser, "/login")
         #expect(!ready.body.string.contains(notice))
     }

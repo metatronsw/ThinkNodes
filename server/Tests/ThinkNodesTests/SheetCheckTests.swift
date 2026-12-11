@@ -103,7 +103,9 @@ private func has(_ issues: [[String: Any]], _ problem: String, _ fields: [String
 // Nagy lap: az ellenőrzés (a rajz mértanával együtt) az író eszközök minden válaszában fut, maradjon gyors.
 @Test func checkStaysFastOnLargeSheets() {
     var nodes: [Idea] = [], edges: [Connection] = []
-    for i in 0..<1000 {
+    // Teljes méret (1000 doboz) csak kérésre; különben 200 (lásd fullSizePerfTests).
+    let count = fullSizePerfTests ? 1000 : 200
+    for i in 0..<count {
         var node = box("n\(i)", Double(i % 40) * 200, Double(i / 40) * 140, 140, 60)
         if i % 3 == 0 { node.boxName = "Név \(i)" }
         if i % 5 == 0 { node.comment = "Megjegyzés \(i)" }
@@ -118,8 +120,8 @@ private func has(_ issues: [[String: Any]], _ problem: String, _ fields: [String
     let sheet = Worksheet(appearance: Appearance(), title: "Nagy", nodes: nodes, edges: edges)
     let clock = ContinuousClock()
     let full = clock.measure { _ = SheetCheck.run(sheet) }
-    let partial = clock.measure { _ = SheetCheck.run(sheet, only: ["n500", "e500"]) }
+    let partial = clock.measure { _ = SheetCheck.run(sheet, only: ["n100", "e100"]) }
     let drawing = clock.measure { _ = renderWorksheetCanvas(sheet, siteHost: nil, showGrid: false, geometry: DrawnGeometry()) }
-    print("check 1000 doboz: teljes \(full), egy dobozra \(partial), ebből a rajz \(drawing)")
+    print("check \(count) doboz: teljes \(full), egy dobozra \(partial), ebből a rajz \(drawing)")
     #expect(full < .seconds(10) && partial < .seconds(10))
 }

@@ -17,7 +17,7 @@ Használat: server/test.sh [KAPCSOLÓK] [TÉMA...]
 Téma nélkül a git szerinti módosításokból (commitolatlan + új fájlok) választ témát.
 
 Kapcsolók:
-  --all        Minden teszt (Swift és JS).
+  --all        Minden teszt (Swift és JS), a teljes méretű teljesítménytesztekkel.
   --swift      Csak a Swift-tesztek (a választott témákból).
   --js         Csak a JS-tesztek (a választott témákból).
   --since REF  A módosítások a REF óta (pl. HEAD~3, main); alapból a commitolatlan változások.
@@ -29,7 +29,8 @@ Témák:
   highlight  Kódszínezés (ThinkHighlight)
   markdown   Vászon-markdown és szövegdobozok
   editor     Szerkesztő (Public/*.js) – gestures.mjs
-  render     SVG-renderelés és témák
+  render     SVG-renderelés, témák, bélyegképek
+  routing    Derékszögű vonalak útkeresője (LineRouting.swift, OrthoLine.swift, /api/route-lines)
   worksheet  Munkalapformátum, útvonalak, teljes HTTP-körút
   collab     Közös szerkesztés, munkamenetek
   access     Jogosultságok, jelszavak
@@ -61,17 +62,19 @@ declare -A swift_files js_files
 swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
-js_files[markdown]="text-flow.mjs"
-js_files[editor]="gestures.mjs instances.mjs history.mjs laser.mjs text-flow.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs"
+js_files[markdown]="text-flow.mjs text-indent.mjs"
+js_files[editor]="gestures.mjs instances.mjs history.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
-swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift"
+swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift ThinkNodesTests/WebFontsTests.swift ThinkNodesTests/PreviewThumbnailTests.swift"
+swift_files[routing]="ThinkNodesTests/LineRoutingTests.swift"
+js_files[routing]="wires.mjs"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
 js_files[highlight]="highlight.mjs source-layout.mjs"
-swift_files[worksheet]="ThinkNodesTests/WorksheetTests.swift"
+swift_files[worksheet]="ThinkNodesTests/WorksheetTests.swift ThinkNodesTests/HomePinTests.swift ThinkNodesTests/StaticCompressionTests.swift"
 swift_files[collab]="ThinkNodesTests/CollaborationTests.swift"
-swift_files[access]="ThinkNodesTests/AccessTests.swift ThinkNodesTests/AuditFixTests.swift"
-swift_files[files]="ThinkNodesTests/AttachmentTests.swift ThinkNodesTests/SharedFilesTests.swift"
-swift_files[web]="ThinkNodesTests/WebPresentationTests.swift"
+swift_files[access]="ThinkNodesTests/AccessTests.swift ThinkNodesTests/AuditFixTests.swift ThinkNodesTests/AccountTests.swift"
+swift_files[files]="ThinkNodesTests/AttachmentTests.swift ThinkNodesTests/SharedFilesTests.swift ThinkNodesTests/FolderFilesTests.swift"
+swift_files[web]="ThinkNodesTests/WebPresentationTests.swift ThinkNodesTests/ServerRasterTests.swift"
 js_files[web]="web-live.mjs"
 swift_files[package]="ThinkNodesTests/ProjectPackageTests.swift"
 js_files[package]="package-upload.mjs"
@@ -79,8 +82,8 @@ js_files[chart]="chart.mjs"
 js_files[structure]="structure-boxes.mjs schema-boxes.mjs box-names.mjs"
 swift_files[link]="ThinkNodesTests/LinkPreviewTests.swift"
 swift_files[track]="ThinkTrackTests/*.swift ThinkNodesTests/TrackRoutesTests.swift ThinkNodesTests/TrackSecurityTests.swift"
-swift_files[mcp]="ThinkNodesTests/McpTests.swift"
-all_topics="table highlight markdown editor render worksheet collab access files web package chart structure link track mcp core"
+swift_files[mcp]="ThinkNodesTests/McpTests.swift ThinkNodesTests/McpViewTests.swift ThinkNodesTests/SheetCheckTests.swift ThinkNodesTests/SheetLayoutTests.swift"
+all_topics="table highlight markdown editor render routing worksheet collab access files web package chart structure link track mcp core"
 
 # Módosított fájl (a server/ mappához képest) → témák. Üres eredmény: nincs hozzá teszt (dokumentáció, ikonok…).
 topics_for() {
@@ -104,6 +107,12 @@ topics_for() {
         Sources/ThinkHighlight/*|Tests/ThinkHighlightTests/*) echo "highlight render" ;;
         Public/highlight/*|Tests/Editor/highlight.mjs|Tests/Fixtures/highlight.json|Tests/Fixtures/highlight/*) echo highlight ;;
         Sources/*/Mcp*.swift|Tests/ThinkNodesTests/McpTests.swift) echo mcp ;;
+        # Útkereső és derékszögű vonal: a rajzoló és az MCP (mentés utáni újravezetés) is használja.
+        Sources/*/LineRouting.swift|Sources/*/OrthoLine.swift) echo "routing render mcp" ;;
+        Sources/*/RouteRoutes.swift) echo routing ;;
+        Sources/*/StaticBoxes.swift|Sources/*/PreviewRaster.swift|Sources/*/WebFonts.swift) echo render ;;
+        Sources/*/FolderFiles.swift) echo files ;;
+        Sources/*/ServerRaster.swift|Sources/*/WebScripts.swift|Sources/*/WebUpdate.swift) echo web ;;
         Sources/*/Collaboration.swift|Sources/*/PageUpdates.swift) echo "collab access" ;;
         Tests/ThinkNodesTests/CollaborationTests.swift) echo collab ;;
         Tests/ThinkNodesTests/AccessTests.swift) echo access ;;
@@ -116,16 +125,19 @@ topics_for() {
         Sources/ThinkTrack/*|Tests/ThinkTrackTests/*|Sources/*/TrackRoutes.swift|Sources/*/TrackAccess.swift|Tests/ThinkNodesTests/TrackRoutesTests.swift|Tests/ThinkNodesTests/TrackSecurityTests.swift) echo track ;;
         Tests/ThinkNodesTests/WorksheetTests.swift) echo worksheet ;;
         # Minden más Swift-forrás (Model, Server, WorksheetFile …), a csomagleírás és a közös tesztsegéd: minden Swift-teszt.
+        Tests/ThinkNodesTests/HTTPTestSupport.swift) echo core ;;
+        # Egyetlen tesztfájl módosítása: csak az a fájl fut (a fenti, témához kötött tesztfájlok a témájukat futtatják).
+        Tests/ThinkNodesTests/*Tests.swift) echo "file:$1" ;;
         Sources/*|Tests/*|Package.swift|Package.resolved|Patches/*|test.sh) echo core ;;
         *) ;;
     esac
 }
 
 # --- Kapcsolók ---------------------------------------------------------------------------------
-want_swift=1 want_js=1 list_only=0 since="" selected=""
+want_swift=1 want_js=1 list_only=0 since="" selected="" perf_tests=0
 while (($#)); do
     case "$1" in
-        --all) selected="$all_topics" ;;
+        --all) selected="$all_topics"; perf_tests=1 ;;
         --swift) want_js=0 ;;
         --js) want_swift=0 ;;
         --since) since="${2:?--since: hiányzik a REF}"; shift ;;
@@ -156,6 +168,10 @@ if [[ -z "${selected// /}" ]]; then
         selected+=" $found"
     done <<<"$changed"
 fi
+# Teljes méretű teljesítménytesztek (nagy lap útkeresése, ellenőrzése): csak ha az útkereső vagy az MCP közvetlenül
+# érintett, vagy --all; a „core” miatti teljes futásban kis lapon futnak (Tests: fullSizePerfTests).
+[[ " $selected " == *" routing "* || " $selected " == *" mcp "* ]] && perf_tests=1
+export THINKNODES_PERF_TESTS="$perf_tests"
 [[ " $selected " == *" core "* ]] && selected+=" $all_topics"
 selected="$(tr ' ' '\n' <<<"$selected" | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
 
@@ -163,6 +179,7 @@ selected="$(tr ' ' '\n' <<<"$selected" | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
 swift_all=0 swift_list=() js_list=()
 for topic in $selected; do
     [[ "$topic" == core ]] && { swift_all=1; continue; }
+    [[ "$topic" == file:* ]] && { [[ -f "${topic#file:}" ]] && swift_list+=("${topic#file:}"); continue; }
     for pattern in ${swift_files[$topic]:-}; do
         for file in Tests/$pattern; do [[ -f "$file" ]] && swift_list+=("$file"); done
     done

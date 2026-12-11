@@ -10,7 +10,7 @@ import VaporTesting
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-names-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    let hash = try Bcrypt.hash("titkos-jelszo")
+    let hash = try Bcrypt.hash("titkos-jelszo", cost: 4)
     try store.setUser(name: "admin", role: .admin, passwordHash: hash)
     try store.setUser(name: "Gabor-Kis12", role: .editor, passwordHash: hash)
     #expect(try store.user(named: "Gabor-Kis12") != nil)
@@ -30,8 +30,8 @@ import VaporTesting
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-account-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
-    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava", cost: 4))
 
     try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
         let browser = try app.testing()
@@ -106,8 +106,8 @@ import VaporTesting
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-editors-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
-    try store.setUser(name: "Owner", role: .editor, passwordHash: try Bcrypt.hash("owner-jelszava"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    try store.setUser(name: "Owner", role: .editor, passwordHash: try Bcrypt.hash("owner-jelszava", cost: 4))
     try store.setUser(name: "Bea", role: .editor, passwordHash: "unused")
     try store.setUser(name: "Cili", role: .editor, passwordHash: "unused")
     try store.setUser(name: "Vendeg", role: .guest, passwordHash: "unused")
@@ -316,7 +316,7 @@ import VaporTesting
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-google-sub-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     try store.setUser(name: "Anna", role: .editor, passwordHash: nil, google: "anna@example.com")
     #expect(try store.user(google: "anna@example.com", subject: "111")?.name == "Anna")
     #expect(try store.user(named: "Anna")?.googleSubject == "111")
@@ -327,7 +327,7 @@ import VaporTesting
     #expect(try store.user(named: "Anna")?.googleSubject == nil)
     #expect(try store.user(google: "anna@masik.com", subject: "333")?.name == "Anna")
     // Összekötés az azonosítóval: másik fiók ugyanazzal az azonosítóval nem köthető.
-    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava"))
+    try store.setUser(name: "Bela", role: .editor, passwordHash: try Bcrypt.hash("bela-jelszava", cost: 4))
     #expect(throws: Abort.self) { try store.linkOwnGoogle(name: "Bela", email: "bela@example.com", subject: "333") }
     #expect(try store.linkOwnGoogle(name: "Bela", email: "bela@example.com", subject: "444").googleSubject == "444")
 }
@@ -337,8 +337,8 @@ import VaporTesting
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-google-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"), google: "admin@example.com")
-    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4), google: "admin@example.com")
+    try store.setUser(name: "Anna", role: .editor, passwordHash: try Bcrypt.hash("anna-jelszava", cost: 4))
     #expect(throws: Abort.self) { try store.linkOwnGoogle(name: "Anna", email: "ADMIN@example.com") }
     #expect(try store.linkOwnGoogle(name: "Anna", email: " Anna@Example.com ").google == "anna@example.com")
     #expect(try store.user(google: "anna@example.com")?.name == "Anna")

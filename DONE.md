@@ -1,3 +1,5 @@
+- 2026-12-11 · Tesztek gyorsítása: a teljes készlet párhuzamosan 30–35 mp helyett 21 mp, sorosan 100 helyett 61 mp (napló-korlát állítható, teljesítménytesztek kis lapon, olcsó jelszó-hash a tesztekben).
+- 2026-12-11 · `test.sh`: minden tesztfájl témához tartozik, új `routing` téma, a `text-indent.mjs` is fut, egyetlen tesztfájl módosítása csak azt futtatja; `THINKNODES_PERF_TESTS`.
 - 2026-12-11 · Tesztek fordítási memóriája: a McpTests.swift 10 GB-ot, a WorksheetTests.swift 1,8 GB-ot kért a fordítótól az óriás async tesztfüggvények miatt; szakaszokra bontva 1,2 GB és 0,4 GB (a tesztmodul fordításának csúcsa 1,4 GB).
 - 2026-12-11 · Fordítási szálak: macOS-en legfeljebb 3, Linuxon 8 (`deploy/build.sh`, `test.sh`, `THINKNODES_JOBS`).
 - 2026-12-11 · MCP: ajánlás a derékszögű vonalra programkód és összetett szerkezetek rajzához (utasítás, `line` leírás, új `lines` útmutató-téma).

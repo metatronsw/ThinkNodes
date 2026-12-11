@@ -146,7 +146,7 @@ private func queryValue(_ name: String, in url: String) -> String? {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-google-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     // Jelszó nélküli fiók csak Google-fiókkal jöhet létre; egy Google-fiók egy felhasználóhoz tartozhat.
     #expect(throws: Abort.self) { try store.setUser(name: "anna", role: .editor, passwordHash: nil) }
     try store.setUser(name: "anna", role: .editor, passwordHash: nil, google: " Anna@Example.com ")
@@ -238,7 +238,7 @@ private func queryValue(_ name: String, in url: String) -> String? {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-google-request-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     try store.setUser(name: "regi", role: .editor, passwordHash: "unused")
 
     // Tároló: kikapcsolva senki nem kérhet; domainszűrés; címenként egy kérelem; lejárat; elutasítás és feloldás.
@@ -395,7 +395,7 @@ private func queryValue(_ name: String, in url: String) -> String? {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-alerts-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     let owner = try #require(try store.user(named: "admin"))
     _ = try store.open(try WorksheetPath(["main"]), user: owner)
     #expect(try store.adminMessages().isEmpty)

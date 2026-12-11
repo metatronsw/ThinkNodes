@@ -11,7 +11,7 @@ import VaporTesting
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-svg-\(UUID().uuidString)")
     let store = try WorksheetStore(root: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo"))
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
     let admin = try #require(try store.user(named: "admin"))
     let key = try store.createNamed(.project, in: [], name: "Kép", user: admin).parts[0]
     let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))

@@ -153,9 +153,11 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
 
 @Test func largeSheetRoutesQuickly() {
     var boxes: [RouteObstacle] = []
-    for row in 0..<15 { for column in 0..<20 { boxes.append(box("b\(row)-\(column)", Double(column) * 260, Double(row) * 180)) } }
+    // Teljes méret (300 doboz, 400 vonal, debug buildben ~9 mp) csak kérésre; különben kis lap (lásd fullSizePerfTests).
+    let rows = fullSizePerfTests ? 15 : 6, columns = fullSizePerfTests ? 20 : 8, count = fullSizePerfTests ? 400 : 70
+    for row in 0..<rows { for column in 0..<columns { boxes.append(box("b\(row)-\(column)", Double(column) * 260, Double(row) * 180)) } }
     var lines: [RouteLine] = []
-    for index in 0..<400 {
+    for index in 0..<count {
         let a = boxes[(index * 7) % boxes.count], b = boxes[(index * 7 + 1 + (index * 13) % 45) % boxes.count]
         if a.id != b.id { lines.append(link("l\(index)", a, b)) }
     }

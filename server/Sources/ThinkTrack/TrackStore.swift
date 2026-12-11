@@ -17,8 +17,12 @@ public final class TrackStore: @unchecked Sendable {
     private var states: [String: ProjectState] = [:]
     private let files = FileManager.default
 
-    public init(flushDelay: TimeInterval = 2) {
+    /// Egy ticket fájljának legnagyobb mérete; a tesztek kisebbel futnak (a valódi korlátig tölteni lassú).
+    let ticketBytes: Int
+
+    public init(flushDelay: TimeInterval = 2, ticketBytes: Int = TrackLimits.ticketBytes) {
         self.flushDelay = flushDelay
+        self.ticketBytes = ticketBytes
     }
 
     // MARK: - Lekérdezések

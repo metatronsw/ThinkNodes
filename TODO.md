@@ -8,6 +8,12 @@ Jelölés – minden tétel ezzel kezdődik:
 # .web képek szerveres raszterezése (HeadlessChrome)
 + A „Rendering…” felirat sorban állása szemmel: ha a projekt képe a szerveren vár, a felirat „(sorban vár)” vagy „(még N kép vár)” kiegészítést kap (új `/api/web-render-queue` útvonal, 2 mp-enként kérdezi). Géppel csak az útvonal válasza volt ellenőrizve; a várakozást több projekt egyidejű képkérésével lehet előidézni.
 
+# Tesztek (`server/docs/teszt-optimalizalas-plan.md`)
+* A tesztmodul bontása modulonként (rajzoló, mag, MCP, HTTP-szerver), hogy a szerverréteg módosítása után csak a HTTP-tesztek forduljanak újra – jóváhagyásra vár.
+* Átfedő tesztek listája fájlonként (a nagy forgatókönyv-tesztek és a kisebb, célzott tesztek között), döntésre.
+- A bélyegkép- és a közös szerkesztés tesztek fix várakozásai (1–1,2 mp) állítható időzítéssel kiválthatók volnának; az éles időzítési logikát érinti.
+- `writeRoutingDemoSheet`: próbalap-generátor tesztnek álcázva; szkriptbe való.
+
 # Derékszögű vonal és vonalvezetés (`route` ág, `server/docs/vonalvezetes-plan.md`)
 - Az útkereső ideje nagy lapon: 300 doboz / ~400 vonal teljes újravezetése debug buildben ~10 mp; release-ben mérni kell, és ha kell, gyorsítani (az A* állapotszáma, a keresési ablak). A részleges (elengedés utáni) újraszámolás ennél jóval kisebb.
 - Híd (kereszteződés íve): a vonalban álló felirat alá eső híd helyét a számítás nem nézi; ha a felirat éppen egy kereszteződésre esik, a híd a felirat rése mellett csonkán látszhat.

@@ -418,12 +418,13 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
     #expect(current.history.map(\.field) == ["created", "comment", "commentDeleted"])
     #expect(current.history.last?.user == "anna" && current.history.last?.from == "bela")
     // Sok változás után sem rövidül (felváltva két felhasználó, így mindegyik végleges).
-    for index in 0..<510 {
+    // (150 lépés: a napló minden lépéssel nő; 510 lépéssel a teszt ~8 mp volt.)
+    for index in 0..<150 {
         current = try store.perform(project, TrackRequest(action: "update", id: ticket.id, pinned: index % 2 == 0),
                                     rights: writer(index % 2 == 0 ? "anna" : "bela"), members: members).ticket!
     }
     current = try store.perform(project, TrackRequest(action: "leave", id: ticket.id), rights: writer("bela"), members: members).ticket!
-    #expect(current.history.count == 513 && current.history.first?.field == "created")
+    #expect(current.history.count == 153 && current.history.first?.field == "created")
 }
 
 @Test func trackOldReadStateWithHiddenStillLoads() throws {
@@ -529,11 +530,13 @@ private func create(_ store: TrackStore, _ project: TrackProject, _ title: Strin
 }
 
 @Test func trackTicketSizeIsLimited() throws {
-    let store = TrackStore(flushDelay: 60), project = try temporaryProject()
+    // Kis korláttal (a valódi 1 MB-ig tölteni ~9 mp volt): a szabály ugyanaz.
+    let limit = 60_000
+    let store = TrackStore(flushDelay: 60, ticketBytes: limit), project = try temporaryProject()
     let ticket = try create(store, project, "Nagy")
     let chunk = String(repeating: "a", count: TrackLimits.comment)
     var rejected = false
-    for _ in 0..<(TrackLimits.ticketBytes / TrackLimits.comment + 2) {
+    for _ in 0..<(limit / TrackLimits.comment + 2) {
         do { _ = try store.perform(project, TrackRequest(action: "comment", id: ticket.id, comment: chunk), rights: writer("bela"), members: members) }
         catch TrackError.tooLarge { rejected = true; break }
     }

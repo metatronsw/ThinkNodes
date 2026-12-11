@@ -6,6 +6,10 @@ import VaporTesting
 
 // Közös HTTP-segédfüggvények a tesztekhez (bejelentkezés, mentés, sütik).
 
+/// Teljes méretű teljesítménytesztek (nagy lap útkeresése, ellenőrzése): csak `THINKNODES_PERF_TESTS=1` mellett – a
+/// `test.sh --all` és az érintett témák (routing, mcp) állítják be. Enélkül ugyanazok a tesztek kis lapon futnak.
+let fullSizePerfTests = ProcessInfo.processInfo.environment["THINKNODES_PERF_TESTS"] == "1"
+
 /// Ellenőrzés a hosszú forgatókönyv-tesztekhez: ugyanaz, mint az `#expect(feltétel)` (hibánál a hívás sorát jelzi), de
 /// makró nélkül. Egy több száz `#expect`-et tartalmazó async függvény fordítása több GB memóriát kér (a McpTests.swift
 /// 10 GB-ot kért); az ilyen függvényekben ezt kell használni. Rövid tesztben marad az `#expect` (a hibánál az értékeket
