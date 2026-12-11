@@ -242,6 +242,8 @@ struct McpServer: @unchecked Sendable {
     }
 
     /// A lapot csak a közös mentésen (`change`) át módosító eszközök: ezek tudnak próbát futtatni (`dry_run`).
+    /// A `view_sheet` SVG-kimenetének felső korlátja (bájt).
+    static let svgLimit = 512 * 1024
     static let dryRunTools: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart"]
 
     /// Az eszköz leírása a közös mezőkkel: minden író eszköz kap `operation_id`-t, a próbát tudók `dry_run`-t.
@@ -315,10 +317,11 @@ struct McpServer: @unchecked Sendable {
                     "duplicates": ["type": "boolean", "description": "true: instead of the whole sheet, returns only the groups of plain boxes with the same text and name (count, ids, container, whether they look the same, whether they are already instances). Use it to find repeated boxes on a large sheet, e.g. before making them instances."],
                     "match": ["type": "string", "description": "With `duplicates`: only groups whose text or name contains this (case-insensitive)."]])),
         ("view_sheet", false, pathTool("view_sheet", "See a sheet as an image",
-            "Returns a picture (PNG) of the whole sheet, so you can check how it looks: balance, colours, readability. A picture is expensive; for overlaps, cut-off text and lines through boxes call check_sheet first (exact and much cheaper). The inside of table and text-file boxes is not drawn, and animations do not show.",
+            "Shows how a sheet looks, as a picture (PNG, default) or as the drawing's SVG text (`format: \"svg\"`). Choose freely: PNG when you can look at images and want the overall impression (balance, colours, readability, how a person sees it); its cost is about the same whatever is on the sheet. SVG when you cannot look at images (or the server has no image converter), or you need exact drawn details as text: where a text really wraps, the colours after the theme, the route of a line; its cost grows with the content, so use it on small sheets or with `boxes` (large sheets: PNG or zoom in). Both are expensive compared with check_sheet: for overlaps, cut-off text and lines through boxes call check_sheet first (exact and much cheaper), and for positions and sizes as data use read_sheet with detail: true. The inside of table and text-file boxes is not drawn, and animations do not show.",
             note: sheetNote, extra: ["width": ["type": "integer", "minimum": 400, "maximum": 1600, "description": "Image width in pixels (default 800; larger only when you need detail)."],
                                      "boxes": ["type": "array", "items": ["type": "string"], "description": "Box ids to zoom in on (the image shows the area around them); omit for the whole sheet."] as [String: Any],
                                      "dark": ["type": "boolean", "description": "true: the dark appearance."],
+                                     "format": ["type": "string", "enum": ["png", "svg"], "description": "png (default): a picture, for the overall look; needs a client that can view images. svg: the drawing as SVG text (max 512 KB), for exact drawn details or when you cannot view images; grows with the content, so zoom in with `boxes` on large sheets. `width` does not apply to svg."],
                                      "if_revision": ["type": "integer", "description": "The `revision` of your last picture: if the sheet has not changed since, you get `unchanged: true` and no picture."],
                                      "highlight": ["type": "string", "enum": ["changed"], "description": "\"changed\": boxes that changed since your last picture of this sheet are framed in orange."]])),
         ("check_sheet", false, pathTool("check_sheet", "Check a sheet without a picture",
@@ -1028,9 +1031,22 @@ struct McpServer: @unchecked Sendable {
                     svg.replaceSubrange(end, with: "<g>" + frames + "</g></svg>")
                 }
             }
+            // SVG-kimenet: a kép szövegként (nem kell hozzá rsvg-convert; a koordináták, színek, szövegek kiolvashatók). A
+            // weboldal-pillanatkép nincs beágyazva (túl nagy lenne): a szerver relatív címei teljes címre írva.
+            if arguments["format"] as? String == "svg" {
+                svg = svg.replacingOccurrences(of: #"(href|src)="/"#, with: "$1=\"" + origin + "/", options: .regularExpression)
+                guard svg.utf8.count <= Self.svgLimit else {
+                    result["note"] = "The SVG is too large (\(svg.utf8.count / 1024) KB, limit \(Self.svgLimit / 1024) KB): pass `boxes` to zoom in on a part, or ask for the PNG picture."
+                    return result
+                }
+                result["svg"] = svg
+                result["note"] = (result["zoomed_to"] == nil ? "The SVG shows the whole sheet." : "The SVG shows the area of the given boxes.")
+                    + " Coordinates are the sheet's own (the same as x / y in read_sheet). The inside of table and text-file boxes is not drawn, animations are included as SMIL."
+                return result
+            }
             svg = inlineWebPictures(svg, at: path, user: user)
             guard let png = SocialImage.png(svg: svg, width: width, height: 2 * width) else {
-                result["note"] = "This server cannot render images (rsvg-convert is not installed or failed); use read_sheet with detail: true to check positions and sizes."
+                result["note"] = "This server cannot render images (rsvg-convert is not installed or failed); ask for `format: \"svg\"`, or use read_sheet with detail: true to check positions and sizes."
                 return result
             }
             result["note"] = (result["zoomed_to"] == nil ? "The image shows the whole sheet; on a large sheet pass `boxes` to zoom in on a part." : "The image shows the area of the given boxes.") + " The inside of table and text-file boxes is not drawn; animations do not show. Next time pass `if_revision: \(sheet.revision)` to skip an unchanged sheet."

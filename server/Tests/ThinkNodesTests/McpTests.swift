@@ -191,7 +191,7 @@ private func contains(_ outer: Idea, _ inner: Idea) -> Bool {
 
 /// JSON-RPC kérés a központi végpontra (`POST /mcp`, token a fejlécben). A `project` csak a hívó oldal olvashatóságáért van
 /// itt (a végpont nem projektenkénti); a `tool` ebből egészíti ki az útvonalakat.
-private func rpc(_ browser: some TestingApplicationTester, project: String? = nil, token: String?, _ method: String, _ params: [String: Any] = [:], id: Any? = 1,
+func rpc(_ browser: some TestingApplicationTester, project: String? = nil, token: String?, _ method: String, _ params: [String: Any] = [:], id: Any? = 1,
                  path: String = "/mcp", headers extra: HTTPHeaders = [:]) async throws -> (status: HTTPStatus, json: [String: Any]) {
     var message: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": params]
     if let id { message["id"] = id }
@@ -212,7 +212,7 @@ func full(_ value: String, in project: String) -> String {
 
 /// Eszközhívás: a szöveges tartalom JSON-ként (hibánál `["error": szöveg]`). A `project` a fő útvonalmezők elé kerül
 /// (`full`), a Log / Chat / feladat eszközök `project` mezőt kapnak.
-private func tool(_ browser: some TestingApplicationTester, project: String, token: String, _ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+func tool(_ browser: some TestingApplicationTester, project: String, token: String, _ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
     var arguments = arguments
     for field in ["path", "folder", "parent", "from", "web", "replace"] {
         if let value = arguments[field] as? String, !(name == "upload_zip" && field == "replace" && value.isEmpty) { arguments[field] = full(value, in: project) }

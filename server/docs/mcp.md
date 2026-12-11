@@ -373,6 +373,16 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
 - **`view_sheet`**: alapból 800 képpont széles (a kép drága; nagyobbat csak részlethez). `if_revision`: ha a lap az
   utolsó kép óta nem változott, `unchanged: true` jön kép nélkül. `highlight: "changed"`: az AI ugyanerről a lapról
   készült előző képe óta változott dobozok narancs keretet kapnak (`highlighted`).
+- **`view_sheet` `format`** (2026-12-11): `"png"` (alap) kép, vagy `"svg"`: a rajz SVG-szövegként (legfeljebb 512 kB;
+  a `boxes` itt is kivág, a `highlight` keretei is benne vannak, a `width` nem számít; a weboldal-pillanatkép nincs
+  beágyazva, a szerver címei teljes címre írva). Az AI szabadon választ, a leírás szerint:
+  - **PNG**: ha a kliense képet lát, és az összhatás kell (egyensúly, színek, olvashatóság, ahogy az ember látja); az
+    ára nagyjából állandó, a lap tartalmától független. Kell hozzá a szerveren az `rsvg-convert`.
+  - **SVG**: ha képet nem lát (vagy a szerveren nincs képátalakító), vagy pontos rajzolt részlet kell szövegként: hol
+    tördel valójában a szöveg, milyen színt adott a téma, merre fut a vonal. Az ára a tartalommal nő: kis lapon vagy
+    `boxes`-szal érdemes, nagy lapon inkább PNG vagy kivágás.
+  - Mindkettőnél olcsóbb: elrendezési hibákra a `check_sheet`, helyekre és méretekre adatként a `read_sheet`
+    `detail: true`-val.
 
 ## 10. Le- és feltöltés, áthelyezés projektek között
 

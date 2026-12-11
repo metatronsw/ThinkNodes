@@ -58,8 +58,12 @@ enum McpGuide {
         3. Check it: the writing tools return `issues` for what they touched; check_sheet lists every layout \
         problem of the sheet (overlaps, text that does not fit, lines through boxes, a box's name, comment or a \
         label lying on something). Fix with edit_sheet or \
-        arrange_sheet. view_sheet (a picture) only to judge the overall look: it is expensive, keep the default width \
-        and pass `if_revision` to skip an unchanged sheet.
+        arrange_sheet. view_sheet only to judge the overall look: it is expensive, keep the default width \
+        and pass `if_revision` to skip an unchanged sheet. It gives a PNG picture (default: when you can view \
+        images; the cost does not depend on the content) or the SVG text (`format: "svg"`: when you cannot view \
+        images, or need exact drawn details such as real text wrapping, colours after the theme, line routes; \
+        the cost grows with the content, so zoom in with `boxes` on large sheets). For positions and sizes as \
+        data read_sheet with detail: true is cheaper than either.
         4. Add files and web pages, connect them with lines.
         5. For a large change tell the people: post_message.
 

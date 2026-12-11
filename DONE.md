@@ -1,3 +1,4 @@
+- 2026-12-11 · MCP: a `view_sheet` SVG-szövegként is adhatja a rajzot (`format: "svg"`), leírással, mikor melyiket érdemes kérni.
 - 2026-12-11 · MCP-ellenőrzés: a doboz neve, megjegyzése és a csomópont címkéje is számít (`name_overlap`, `comment_overlap`, `junction_label_overlap`, `line_through_text`).
 - 2026-12-11 · MCP-ellenőrzés: a vonalak a rajzolt útjuk (ív, hullám, zigzag), a feliratok a valódi tördelésük szerint; térbeli index, 1000 dobozon is gyors.
 - 2026-12-11 · MCP-rendezés: az `arrange_sheet` és az új lap a doboz nevének és megjegyzésének is helyet hagy; a diagram helye a rajzolt vonalút szerint.
