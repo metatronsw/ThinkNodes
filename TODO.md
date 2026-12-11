@@ -4,6 +4,8 @@ Jelölés – minden tétel ezzel kezdődik:
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
 # Teljesítmény
+* Bélyegkép: az elhagyott apró szöveg helyén halvány vonal („greeking”), hogy a doboz ne tűnjön üresnek – kell-e? (`server/docs/belyegkep-szoveg-plan.md`)
+- Bélyegkép: a megmaradó szöveg fix ára ~0,4 mp (a librsvg minden konvertáláskor betölti a betűkészletet); állandóan futó rajzolóval eltűnne.
 
 # .web képek szerveres raszterezése (HeadlessChrome)
 + A „Rendering…” felirat sorban állása szemmel: ha a projekt képe a szerveren vár, a felirat „(sorban vár)” vagy „(még N kép vár)” kiegészítést kap (új `/api/web-render-queue` útvonal, 2 mp-enként kérdezi). Géppel csak az útvonal válasza volt ellenőrizve; a várakozást több projekt egyidejű képkérésével lehet előidézni.

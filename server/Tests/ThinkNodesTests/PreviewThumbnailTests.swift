@@ -66,6 +66,93 @@ import VaporTesting
     #expect(result == #"<image href="data:a" x="-1" y="-1" width="320" height="180"/><image href="data:a" x="-1" y="-1" width="150" height="300"/><image href="/api/thumbnail/b" x="0" y="0" width="10" height="10"/>"#)
 }
 
+/// A bélyegképen olvashatatlanul apró szöveg kimarad (PreviewRaster.withoutSmallText): a döntés a kész képen mért
+/// betűméretből születik (betűméret × a rajz kicsinyítése × a csoportok nagyítása), soronként.
+@Test func thumbnailDropsUnreadableText() {
+    // 4000 egység széles rajz 400 képpontra: a kicsinyítés 0,1 (16-os betű 1,6, 32-es 3,2, 50-es 5 képpont).
+    func sheet(_ body: String, width: Int = 4000) -> String {
+        #"<svg xmlns="http://www.w3.org/2000/svg" class="canvas passive-canvas" width="\#(width)" height="\#(width * 5 / 8)" viewBox="-100 -50 \#(width) \#(width * 5 / 8)"><title>Lap</title>"# + body + "</svg>"
+    }
+    func strip(_ svg: String) -> String { String(decoding: PreviewRaster.withoutSmallText(Data(svg.utf8)), as: UTF8.self) }
+    let box = #"<g class="node"><rect class="node-surface" width="200" height="80"/>"#
+    // Apró szöveg: az egész elem kimarad, a doboz marad.
+    #expect(strip(sheet(box + #"<text class="node-text"><tspan x="0" y="5" font-size="16.000" font-weight="400">apró</tspan></text></g>"#)) == sheet(box + "</g>"))
+    // Nagy betű marad; félkövérnél a határ 3, normálnál 4 képpont.
+    let large = sheet(box + #"<text><tspan x="0" y="5" font-size="50">Nagy cím</tspan></text></g>"#)
+    #expect(strip(large) == large)
+    let bold = sheet(#"<text font-size="32" font-weight="600"><tspan x="0" y="5">Félkövér</tspan></text>"#)
+    #expect(strip(bold) == bold)
+    #expect(strip(sheet(#"<text font-size="32" font-weight="400"><tspan x="0" y="5">Normál</tspan></text><rect/>"#)) == sheet("<rect/>"))
+    // Címsor és törzsszöveg egy dobozban: a címsor marad, az apró sorok (a beágyazott kiemeléssel együtt) kimaradnak.
+    let mixed = #"<text class="node-text"><tspan x="0" y="-20" font-size="44.800" font-weight="700">Címsor</tspan>"#
+        + #"<tspan x="0" y="5" font-size="16.000" font-weight="400"><tspan font-weight="700">apró</tspan> sor</tspan>"#
+        + #"<tspan x="0" y="27" font-size="16.000" font-weight="400">másik sor</tspan></text>"#
+    #expect(strip(sheet(mixed)) == sheet(#"<text class="node-text"><tspan x="0" y="-20" font-size="44.800" font-weight="700">Címsor</tspan></text>"#))
+    // Saját hely (x és y) nélküli sor a megmaradó elemben nem hagyható el (a következő sor helye tőle függhet).
+    let flowing = sheet(#"<text y="20" font-size="50"><tspan x="0">Cím</tspan><tspan x="0" font-size="10">folytatás</tspan></text>"#)
+    #expect(strip(flowing) == flowing)
+    // Szöveg `tspan` nélkül és örökölt betűméret; a csoport nagyítása is számít (16 × 3 × 0,1 = 4,8 képpont).
+    #expect(strip(sheet(#"<g font-size="11"><text>cella</text><text font-weight="700">fej</text></g>"#)) == sheet(#"<g font-size="11"></g>"#))
+    let zoomed = sheet(#"<g transform="translate(5 5) scale(3)"><text font-size="16">nagyított</text></g>"#)
+    #expect(strip(zoomed) == zoomed)
+    #expect(strip(sheet(#"<svg x="0" y="0" width="100" height="100" viewBox="0 0 1000 1000"><text font-size="200">kicsinyített</text></svg>"#))
+            == sheet(#"<svg x="0" y="0" width="100" height="100" viewBox="0 0 1000 1000"></svg>"#))
+    // Kis lapon (1000 egység: a 16-os betű 6,4 képpont) semmi nem változik; az üres szövegelem kimarad.
+    let near = sheet(box + #"<text class="node-text"><tspan x="0" y="5" font-size="16.000">olvasható</tspan></text></g>"#, width: 1000)
+    #expect(strip(near) == near)
+    #expect(strip(sheet(#"<text class="node-text"></text><rect/>"#, width: 1000)) == sheet("<rect/>", width: 1000))
+    // Idegen SVG (nem a rajzolónké) változatlan: ott a betűméret stíluslapból is jöhet.
+    let foreign = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4000 2500"><text font-size="16">idegen</text></svg>"#
+    #expect(strip(foreign) == foreign)
+    // Megjegyzés és idézőjelben álló `>` nem zavarja meg az olvasót.
+    #expect(strip(sheet(#"<!-- a > b --><g aria-label="a > b"><text font-size="16">apró</text></g>"#)) == sheet(#"<!-- a > b --><g aria-label="a > b"></g>"#))
+}
+
+/// Valódi lapon: nagy, kizoomolt lap bélyegképén a törzsszöveg kimarad, a dobozok és a vonalak megmaradnak; a nagy
+/// betűs cím megmarad. Ugyanaz a doboz kis lapon megtartja a szövegét.
+@Test func thumbnailTextFollowsTheZoomOfTheSheet() {
+    func texts(_ svg: String) -> Int { svg.components(separatedBy: "<tspan").count - 1 }
+    func surfaces(_ svg: String) -> Int { svg.components(separatedBy: "node-surface").count - 1 }
+    func strip(_ svg: String) -> String { String(decoding: PreviewRaster.withoutSmallText(Data(svg.utf8)), as: UTF8.self) }
+    var nodes: [Idea] = []
+    for i in 0..<120 { nodes.append(Idea(id: "n\(i)", text: "Doboz \(i)", position: Point(x: Double(i % 12) * 400, y: Double(i / 12) * 300))) }
+    var title = Idea(id: "cim", text: "Nagy cím", position: Point(x: 2000, y: -600), width: 1600, height: 300)
+    title.fontSize = 160
+    let far = boardSVG(Worksheet(title: "Távoli", nodes: nodes + [title]), aspect: PreviewRaster.aspect)
+    let farThumb = strip(far)
+    #expect(texts(far) >= 121)
+    #expect(texts(farThumb) == 1 && farThumb.contains("Nagy cím") && !farThumb.contains("Doboz 7<"))
+    #expect(surfaces(farThumb) == surfaces(far))
+    let near = boardSVG(Worksheet(title: "Közeli", nodes: Array(nodes.prefix(3))), aspect: PreviewRaster.aspect)
+    #expect(strip(near) == near)
+}
+
+/// Nagy lapon a szűrő maga gyors, és a bélyegkép szöveg nélkül készül (a mért időket kiírja).
+@Test func largeSheetThumbnailSkipsItsText() throws {
+    var nodes: [Idea] = [], edges: [Connection] = []
+    for i in 0..<1000 {
+        nodes.append(Idea(id: "n\(i)", text: "# Doboz \(i)\n\nterv állapot vázlat réteg szerver", position: Point(x: Double(i % 40) * 280, y: Double(i / 40) * 200), width: 230, height: 110))
+        if i > 0 { edges.append(Connection(id: "e\(i)", source: "n\(i - 1)", target: ConnectionTarget(node: "n\(i)"))) }
+    }
+    let svg = Data(boardSVG(Worksheet(title: "Nagy", nodes: nodes, edges: edges), aspect: PreviewRaster.aspect).utf8)
+    let clock = ContinuousClock()
+    var stripped = Data()
+    let filter = clock.measure { stripped = PreviewRaster.withoutSmallText(svg) }
+    print("bélyegkép-szűrő: \(svg.count / 1024) KB → \(stripped.count / 1024) KB, \(filter)")
+    #expect(filter < .seconds(2))
+    #expect(!String(decoding: stripped, as: UTF8.self).contains("<tspan"))
+    guard PreviewRaster.available else { return }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-thumbtext-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = folder.appendingPathComponent("lap.svg"), target = folder.appendingPathComponent("lap.webp")
+    try svg.write(to: source)
+    var made = false
+    let whole = clock.measure { made = PreviewRaster.thumbnail(source: source, to: target) }
+    print("bélyegkép 1000 dobozból: \(whole)")
+    #expect(made && whole < .seconds(10))
+}
+
 /// Az előnézeti rajz 16 : 10-es: a rövidebb irány bővül, a vászon háttere a bővített területet is kitölti.
 @Test func previewDrawingIsSixteenByTen() throws {
     let sheet = Worksheet(title: "Magas", nodes: [Idea(id: "a", text: "Fent", position: Point(x: 0, y: 0)), Idea(id: "b", text: "Lent", position: Point(x: 0, y: 1200))])

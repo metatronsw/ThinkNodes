@@ -1,5 +1,9 @@
 # Változások
 
+## 2026-12-11 – Gyorsabb bélyegkép
+
+- **A lapok bélyegképe gyorsabban készül.** A bélyegképen olvashatatlanul apró szöveg (a kész képen normál betűnél 4, félkövérnél 3 képpont alatt) kimarad; a dobozok, vonalak és a nagy betűs címek megmaradnak. Sok dobozos lapon a bélyegkép 5–20-szor gyorsabban készül el. Hogy egy szöveg látszik-e, a lap méretén múlik: a bélyegkép mindig az egész lapot mutatja, így kis lapon a szöveg megmarad, nagy lapon csak a nagy címek. A letöltött SVG és a szerkesztő nem változik.
+
 ## 2026-12-11 – Vonalvezetés nagy lapon
 
 - **Gyorsabb vezetés sok doboznál.** A derékszögű vonalak vezetése nagy, szórtan álló dobozokból álló lapon nagyságrendekkel gyorsabb (300 doboz és 400 vonal: kb. 1 perc helyett 1 másodperc). Ilyen lapon a vonalak valamivel több töréssel és kereszteződéssel futhatnak, mint eddig; kis lapon semmi nem változik.

@@ -34,10 +34,12 @@ package enum PreviewRaster {
     /// középről vágva tölti ki a képet.
     @discardableResult
     package static func thumbnail(source: URL, to target: URL) -> Bool {
-        guard let tools, let content = try? Data(contentsOf: source) else { return false }
+        guard let tools, var content = try? Data(contentsOf: source) else { return false }
         // A forrás data URI-ként a burkoló SVG-ben: nincs ideiglenes mappa, és a librsvg semmilyen más fájlt nem olvas.
         let types = ["svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif"]
         guard let type = types[source.pathExtension.lowercased()] else { return false }
+        // A kész képen olvashatatlanul apró szöveg kimarad (a konvertálás idejének nagy része a szöveg).
+        if type == "image/svg+xml" { content = withoutSmallText(content) }
         let href = "data:" + type + ";base64," + content.base64EncodedString()
         let wrapper = """
             <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="\(width)" height="\(height)" viewBox="0 0 \(width) \(height)">
@@ -54,6 +56,179 @@ package enum PreviewRaster {
             else { try manager.moveItem(at: staged, to: target) }
         } catch { return false }
         return true
+    }
+
+    /// Ennél kisebb betű (a kész bélyegképen, képpontban) nem olvasható, ezért nem rajzolódik ki: normál vastagságnál 4,
+    /// félkövérnél (címsor, dobozcím) 3 képpont. Mérés és próbaképek: docs/belyegkep-szoveg-plan.md.
+    package static let textLimit = 4.0, boldTextLimit = 3.0
+
+    /// A lap előnézeti rajza (`boardSVG`) a bélyegképhez: a kész képen olvashatatlanul apró szöveg nélkül. A bélyegkép
+    /// idejének nagy részét a szöveg viszi el (1000 doboznál 1,2 mp-ből 1 mp), miközben sok doboznál egy betű sem
+    /// olvasható. A döntés soronként születik (a sorok felső szintű, saját helyű `tspan`-ok), a betűméretből, a
+    /// csoportok nagyításából és a rajz kicsinyítéséből: a nagy betűs címsor megmarad akkor is, ha a doboz többi
+    /// szövege kimarad. Más (nem a rajzolónktól származó) SVG változatlan marad: ott a betűméret stíluslapból is jöhet.
+    package static func withoutSmallText(_ svg: Data, width: Int = PreviewRaster.width, height: Int = PreviewRaster.height) -> Data {
+        let bytes = [UInt8](svg)
+        let count = bytes.count
+        struct Tag { var start = 0, end = 0, closing = false, selfClosing = false, name = 0..<0, attributes = 0..<0 }
+        let lt = UInt8(ascii: "<"), gt = UInt8(ascii: ">"), slash = UInt8(ascii: "/"), quote = UInt8(ascii: "\""), apostrophe = UInt8(ascii: "'")
+        func isSpace(_ byte: UInt8) -> Bool { byte == 32 || byte == 9 || byte == 10 || byte == 13 }
+        // A következő elemcímke `from`-tól (megjegyzés, feldolgozási utasítás, DOCTYPE kimarad); `limit`: eddig keres.
+        func nextTag(_ from: Int, _ limit: Int) -> Tag? {
+            var i = from
+            while i < limit {
+                guard bytes[i] == lt else { i += 1; continue }
+                guard i + 1 < limit else { return nil }
+                let next = bytes[i + 1]
+                if next == UInt8(ascii: "!") || next == UInt8(ascii: "?") {
+                    let comment = i + 3 < limit && bytes[i + 2] == UInt8(ascii: "-") && bytes[i + 3] == UInt8(ascii: "-")
+                    i += 2
+                    while i < limit, !(bytes[i] == gt && (!comment || (bytes[i - 1] == UInt8(ascii: "-") && bytes[i - 2] == UInt8(ascii: "-")))) { i += 1 }
+                    i += 1
+                    continue
+                }
+                var tag = Tag()
+                tag.start = i
+                var j = i + 1
+                if j < limit, bytes[j] == slash { tag.closing = true; j += 1 }
+                let nameStart = j
+                while j < limit, !isSpace(bytes[j]), bytes[j] != gt, bytes[j] != slash { j += 1 }
+                tag.name = nameStart..<j
+                let attributeStart = j
+                var open: UInt8 = 0
+                while j < limit, open != 0 || bytes[j] != gt {
+                    if open != 0 { if bytes[j] == open { open = 0 } } else if bytes[j] == quote || bytes[j] == apostrophe { open = bytes[j] }
+                    j += 1
+                }
+                guard j < limit else { return nil }
+                tag.selfClosing = j > attributeStart && bytes[j - 1] == slash
+                tag.attributes = attributeStart..<(tag.selfClosing ? j - 1 : j)
+                tag.end = j + 1
+                return tag
+            }
+            return nil
+        }
+        func named(_ tag: Tag, _ name: StaticString) -> Bool {
+            name.withUTF8Buffer { tag.name.count == $0.count && bytes[tag.name].elementsEqual($0) }
+        }
+        // Egy attribútum értéke (idézőjelek nélkül).
+        func value(_ tag: Tag, _ name: StaticString) -> String? {
+            name.withUTF8Buffer { wanted -> String? in
+                var i = tag.attributes.lowerBound
+                let end = tag.attributes.upperBound
+                while i < end {
+                    while i < end, isSpace(bytes[i]) { i += 1 }
+                    let start = i
+                    while i < end, bytes[i] != UInt8(ascii: "="), !isSpace(bytes[i]) { i += 1 }
+                    let key = start..<i
+                    while i < end, isSpace(bytes[i]) { i += 1 }
+                    guard i < end, bytes[i] == UInt8(ascii: "=") else { continue }
+                    i += 1
+                    while i < end, isSpace(bytes[i]) { i += 1 }
+                    guard i < end, bytes[i] == quote || bytes[i] == apostrophe else { continue }
+                    let mark = bytes[i]
+                    i += 1
+                    let from = i
+                    while i < end, bytes[i] != mark { i += 1 }
+                    if key.count == wanted.count, bytes[key].elementsEqual(wanted) { return String(decoding: bytes[from..<i], as: UTF8.self) }
+                    i += 1
+                }
+                return nil
+            }
+        }
+        func numbers(_ text: Substring) -> [Double] {
+            text.split(whereSeparator: { !($0.isNumber || $0 == "." || $0 == "-" || $0 == "e" || $0 == "+") }).compactMap { Double($0) }
+        }
+        func number(_ text: String?) -> Double? { text.flatMap { numbers(Substring($0)).first } }
+        func weight(_ text: String?) -> Double? {
+            guard let text else { return nil }
+            return text == "bold" || text == "bolder" ? 700 : text == "normal" || text == "lighter" ? 400 : Double(text)
+        }
+        // A `transform` nagyítása (scale, matrix); eltolás és forgatás nem számít.
+        func zoom(_ text: String?) -> Double {
+            guard let text, text.contains("scale(") || text.contains("matrix(") else { return 1 }
+            var factor = 1.0
+            for part in text.split(separator: ")") {
+                guard let open = part.firstIndex(of: "(") else { continue }
+                let n = numbers(part[part.index(after: open)...])
+                if part[..<open].hasSuffix("scale"), let a = n.first { factor *= abs(a * (n.count > 1 ? n[1] : a)).squareRoot() }
+                else if part[..<open].hasSuffix("matrix"), n.count >= 4 { factor *= abs(n[0] * n[3] - n[1] * n[2]).squareRoot() }
+            }
+            return factor
+        }
+        let closeText = Array("</text>".utf8)
+        func textEnd(_ from: Int) -> Int? {
+            var i = from
+            while i + closeText.count <= count {
+                if bytes[i] == lt, bytes[i + 1] == slash, bytes[i..<(i + closeText.count)].elementsEqual(closeText) { return i }
+                i += 1
+            }
+            return nil
+        }
+        func blank(_ range: Range<Int>) -> Bool { range.isEmpty || bytes[range].allSatisfy(isSpace) }
+
+        var output: [UInt8] = []
+        var copied = 0, position = 0, changed = false
+        var stack: [(font: Double, weight: Double, scale: Double)] = []
+        func drop(_ range: Range<Int>) {
+            if !changed { output.reserveCapacity(count); changed = true }
+            output.append(contentsOf: bytes[copied..<range.lowerBound])
+            copied = range.upperBound
+        }
+        while let tag = nextTag(position, count) {
+            position = tag.end
+            if tag.closing { if !stack.isEmpty { stack.removeLast() }; continue }
+            var (font, bold, scale) = stack.last ?? (16, 400, 1)
+            if let own = number(value(tag, "font-size")) { font = own }
+            if let own = weight(value(tag, "font-weight")) { bold = own }
+            scale *= zoom(value(tag, "transform"))
+            if named(tag, "svg") {
+                let box = value(tag, "viewBox").map { numbers(Substring($0)) } ?? []
+                if stack.isEmpty {
+                    // Csak a saját rajzolónk képe (Rendering.swift boardSVG); a kicsinyítés a kép kitöltéséből (slice).
+                    guard value(tag, "class")?.contains("passive-canvas") == true, box.count == 4, box[2] > 0, box[3] > 0 else { return svg }
+                    scale = max(Double(width) / box[2], Double(height) / box[3])
+                } else if box.count == 4, box[2] > 0, box[3] > 0, let w = number(value(tag, "width")), let h = number(value(tag, "height")) {
+                    scale *= min(w / box[2], h / box[3])
+                }
+            } else if stack.isEmpty { return svg }
+            guard named(tag, "text"), !tag.selfClosing else {
+                if !tag.selfClosing { stack.append((font, bold, scale)) }
+                continue
+            }
+            guard let end = textEnd(tag.end) else { break }
+            func small(_ size: Double, _ weight: Double) -> Bool { size * scale < (weight >= 600 ? boldTextLimit : textLimit) }
+            // A sorok: felső szintű `tspan`-ok (bennük a kiemelések beágyazva); `loose`: szöveg a `tspan`-okon kívül.
+            var lines: [(range: Range<Int>, size: Double, weight: Double, placed: Bool)] = []
+            var depth = 0, loose = false, at = tag.end
+            var line = (start: 0, size: 0.0, weight: 0.0, placed: false)
+            while let inner = nextTag(at, end) {
+                if depth == 0, !blank(at..<inner.start) { loose = true }
+                at = inner.end
+                guard named(inner, "tspan"), !inner.selfClosing else { continue }
+                if inner.closing {
+                    depth -= 1
+                    if depth == 0 { lines.append((line.start..<inner.end, line.size, line.weight, line.placed)) }
+                } else {
+                    let size = number(value(inner, "font-size"))
+                    if depth == 0 {
+                        line = (inner.start, size ?? font, weight(value(inner, "font-weight")) ?? bold, value(inner, "x") != nil && value(inner, "y") != nil)
+                    } else if let size { line.size = max(line.size, size) }
+                    depth += 1
+                }
+            }
+            if depth == 0, !blank(at..<end) { loose = true }
+            if (!loose || small(font, bold)) && lines.allSatisfy({ small($0.size, $0.weight) }) {
+                drop(tag.start..<(end + closeText.count))
+            } else {
+                // A saját helyű (x és y) sor a többitől függetlenül elhagyható; a folytatólagos sor marad.
+                for item in lines where item.placed && small(item.size, item.weight) { drop(item.range) }
+            }
+            position = end + closeText.count
+        }
+        guard changed else { return svg }
+        output.append(contentsOf: bytes[copied...])
+        return Data(output)
     }
 
     /// Raszterkép (PNG, JPEG, WebP) kicsinyített WebP-másolata legfeljebb `width` képpont szélesre (kisebbet nem nagyít):
