@@ -86,7 +86,9 @@ struct McpServer: @unchecked Sendable {
         ortho with edit_sheet update_links. Details: guide topic `lines`. route_lines routes again on request and takes the side a line should \
         leave or enter; `via` on a line fixes its path by hand (route: manual) until you set `route: auto`. \
         route_lines `bundle` makes the same-looking ortho lines of a box share one trunk and fan out later (a bus, \
-        one source feeding many targets); they remain separate lines.
+        one source feeding many targets); they remain separate lines. On large sheets, find_lines lists the lines of \
+        given boxes, find_path the shortest chain of lines between two boxes, and connect_boxes draws one routed \
+        line between two boxes (or returns the one already there).
 
         Layouts (`layout` of create_sheet, add_to_sheet and arrange_sheet): `down` = tree from top to bottom (hierarchy, \
         org chart, process), `right` = tree from left to right (mind map, timeline), `radial` = the root in the middle \
@@ -265,7 +267,7 @@ struct McpServer: @unchecked Sendable {
     /// A lapot csak a közös mentésen (`change`) át módosító eszközök: ezek tudnak próbát futtatni (`dry_run`).
     /// A `view_sheet` SVG-kimenetének felső korlátja (bájt).
     static let svgLimit = 512 * 1024
-    static let dryRunTools: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines"]
+    static let dryRunTools: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines", "connect_boxes"]
 
     /// Az eszköz leírása a közös mezőkkel: minden író eszköz kap `operation_id`-t, a próbát tudók `dry_run`-t.
     /// `mermaid` mező (create_sheet, add_to_sheet): a folyamatábra szövegéből `nodes` / `links` / `layout` lesz
@@ -444,6 +446,30 @@ struct McpServer: @unchecked Sendable {
                 "margin": ["type": "number", "minimum": 8, "maximum": 80, "description": "Distance between lines and boxes (default 16)."],
                 "spacing": ["type": "number", "minimum": 4, "maximum": 60, "description": "Distance between parallel lines (default 12)."]
             ])),
+        ("find_lines", false, pathTool("find_lines", "Find the lines of boxes",
+            "Lists the lines connected to the given boxes, without reading the whole sheet: outgoing, incoming or both, or only the lines between the given boxes (`between`). Lines through a junction count as one connection: A → junction → B lists both pieces, and `from_boxes` / `to_boxes` name the boxes at the far side of the junction. Use it on large sheets to see what a box is connected to, before restyling, re-routing or deleting its lines (the ids work with edit_sheet update_links / delete_links and route_lines).",
+            note: sheetNote,
+            extra: ["boxes": ["type": "array", "items": ["type": "string"], "description": "Box ids (from read_sheet)."] as [String: Any],
+                    "direction": ["type": "string", "enum": LineDirection.allCases.map(\.rawValue), "description": "out: lines leaving the boxes; in: lines arriving; both (default)."],
+                    "between": ["type": "boolean", "description": "true: only the lines that run between the given boxes (both ends among them)."]],
+            required: ["boxes"])),
+        ("find_path", false, pathTool("find_path", "Find the path between two boxes",
+            "Finds the shortest chain of lines from one box to another: the boxes on the way and the lines in order; when several paths are equally short, all of them (max 10). Steps count the boxes passed, a junction is not a step. By default it follows the lines' direction (from → to); `directed: false` ignores it. Use it to answer how two things are related, to trace a flow, or to highlight a path (e.g. restyle its lines with edit_sheet).",
+            note: sheetNote,
+            extra: ["from": ["type": "string", "description": "Id of the start box."],
+                    "to": ["type": "string", "description": "Id of the end box."],
+                    "directed": ["type": "boolean", "description": "true (default): only along the lines' direction; false: in either direction."],
+                    "max_steps": ["type": "integer", "minimum": 1, "maximum": 100, "description": "Longest path to look for (default 50)."]],
+            required: ["from", "to"])),
+        ("connect_boxes", true, pathTool("connect_boxes", "Connect two boxes with a line",
+            "Draws one line from a box to another; by default a right-angled line (`line: ortho`) that the server routes around the boxes at once. If the two boxes are already connected (in either direction), nothing is added and the existing line is returned (`existing: true`). For several lines at once use edit_sheet add_links.",
+            note: sheetNote, destructive: false,
+            extra: ["from": ["type": "string", "description": "Id of the box the line starts at."],
+                    "to": ["type": "string", "description": "Id of the box the line ends at (the arrow points here)."],
+                    "line": lineProperties["line"]!, "label": lineProperties["label"]!, "label_position": lineProperties["label_position"]!,
+                    "arrow": lineProperties["arrow"]!, "style": lineProperties["style"]!, "thickness": lineProperties["thickness"]!,
+                    "color": lineProperties["color"]!, "animated": lineProperties["animated"]!],
+            required: ["from", "to"])),
         ("move_sheet", true, pathTool("move_sheet", "Move or copy a sheet", "Moves a sheet to another folder (links pointing to it follow), or copies it there with `copy`. The target folder may be in another project you can edit: then the sheet is copied there with its files and web pages, and a move puts the original into the source project's trash (a person can restore it); links in the source project that point to it do not follow and are listed as `broken_links`. Returns the new path.",
             note: "Sheet path starting with the project, e.g. \"project/folder/sheet\".", destructive: false,
             extra: ["folder": ["type": "string", "description": folderNote + " The target folder; it must exist. It may be in another project."],
@@ -873,7 +899,7 @@ struct McpServer: @unchecked Sendable {
             return Set(nodes).union(edges)
         }
         let dry = arguments["dry_run"] as? Bool == true
-        let checked: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines"]
+        let checked: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines", "connect_boxes"]
         func change(_ path: WorksheetPath, _ work: (inout Worksheet) throws -> [String: Any]) throws -> [String: Any] {
             for attempt in 0..<3 {
                 var sheet = try store.load(path, user: user, unlocks: [])
@@ -1275,6 +1301,88 @@ struct McpServer: @unchecked Sendable {
                 if !summary.blocked.isEmpty { result["unrouted_lines"] = summary.blocked; result["note"] = "The unrouted lines found no free path between the boxes and are drawn straight; move the boxes apart." }
                 if !summary.nested.isEmpty { result["straight_lines"] = summary.nested; result["straight_note"] = "Lines between a container and a box inside it are drawn straight." }
                 return result
+            }
+
+        case "find_lines", "find_path":
+            let path = try sheet()
+            let read = try store.load(path, user: user, unlocks: [])
+            let boxes = Set(read.nodes.filter { !$0.isJunction }.map(\.id))
+            func box(_ id: String) throws -> String {
+                guard boxes.contains(id) else { throw OutlineError("There is no box \"\(id)\" on this sheet (read_sheet lists the ids).") }
+                return id
+            }
+            var result: [String: Any] = ["path": Self.relative(path), "revision": read.revision]
+            if name == "find_lines" {
+                guard let list = arguments["boxes"] as? [String], !list.isEmpty, list.count <= 2_000 else { throw OutlineError("`boxes` must be an array of box ids (from read_sheet, max 2000).") }
+                let wanted = Set(try list.map(box))
+                var direction = LineDirection.both
+                if let raw = arguments["direction"], !(raw is NSNull) {
+                    guard let value = (raw as? String).flatMap(LineDirection.init(rawValue:)) else { throw OutlineError("`direction` must be one of: out, in, both.") }
+                    direction = value
+                }
+                let found = read.lines(of: wanted, direction: direction, between: arguments["between"] as? Bool == true)
+                let ends = read.boxEnds(of: found)
+                let limit = 1_000
+                result["count"] = found.count
+                result["lines"] = found.prefix(limit).map { edge -> [String: Any] in
+                    var item: [String: Any] = ["id": edge.id, "from": edge.source ?? "", "to": edge.target.node ?? ""]
+                    if let label = edge.label, !label.isEmpty { item["label"] = label }
+                    if let far = ends[edge.id] {
+                        if far.from != [edge.source ?? ""] { item["from_boxes"] = far.from }
+                        if far.to != [edge.target.node ?? ""] { item["to_boxes"] = far.to }
+                    }
+                    return item
+                }
+                if found.count > limit { result["truncated"] = true }
+                let reached = Set(ends.values.flatMap { $0.from + $0.to }).subtracting(wanted)
+                result["other_boxes"] = reached.sorted()
+                return result
+            }
+            guard let from = arguments["from"] as? String, let to = arguments["to"] as? String else { throw OutlineError("`from` and `to` must be box ids (from read_sheet).") }
+            _ = try box(from); _ = try box(to)
+            guard from != to else { throw OutlineError("`from` and `to` are the same box.") }
+            let steps = (arguments["max_steps"] as? NSNumber)?.intValue ?? 50
+            guard (1...100).contains(steps) else { throw OutlineError("`max_steps` must be a whole number from 1 to 100.") }
+            let directed = arguments["directed"] as? Bool ?? true
+            let limit = 10
+            let found = read.paths(from: from, to: to, directed: directed, maxSteps: steps, limit: limit)
+            result["found"] = !found.isEmpty
+            guard let first = found.first else {
+                result["note"] = directed
+                    ? "No path from \"\(from)\" to \"\(to)\" along the lines' direction" + (read.paths(from: from, to: to, directed: false, maxSteps: steps, limit: 1).isEmpty ? " (and none ignoring direction either)." : "; there is one against the direction: call again with directed: false.")
+                    : "The two boxes are not connected by lines" + (steps < 100 ? " within \(steps) steps." : ".")
+                return result
+            }
+            result["steps"] = first.boxes.count - 1
+            result["paths"] = found.map { ["boxes": $0.boxes, "lines": $0.lines] }
+            if found.count == limit { result["more_paths_possible"] = true }
+            return result
+
+        case "connect_boxes":
+            let path = try sheet()
+            guard let from = arguments["from"] as? String, let to = arguments["to"] as? String else { throw OutlineError("`from` and `to` must be box ids (from read_sheet).") }
+            guard from != to else { throw OutlineError("`from` and `to` are the same box.") }
+            var item = arguments
+            if item["line"] == nil || item["line"] is NSNull { item["line"] = "ortho" }
+            let style = try LineStyle(item, at: "connect_boxes")
+            return try change(path) { sheet in
+                for id in [from, to] where !sheet.nodes.contains(where: { $0.id == id }) {
+                    throw OutlineError("There is no box \"\(id)\" on this sheet (read_sheet lists the ids).")
+                }
+                if let line = sheet.edges.first(where: { ($0.source == from && $0.target.node == to) || ($0.source == to && $0.target.node == from) }) {
+                    let reverse = line.source == to
+                    return ["existing": true, "line": line.id, "from": line.source ?? "", "to": line.target.node ?? "",
+                            "note": reverse
+                                ? "These boxes are already connected by a line in the other direction (from \"\(to)\" to \"\(from)\"); nothing was added. Change it with edit_sheet update_links, or add a second line with edit_sheet add_links."
+                                : "These boxes are already connected; nothing was added. Change the line with edit_sheet update_links."]
+                }
+                var link = OutlineLink(from: from, to: to, style: style)
+                // Csomópontba futó vonal végén alapból nincs nyíl (mint az edit_sheet add_links-ben).
+                if style.arrow == nil, sheet.nodes.first(where: { $0.id == to })?.isJunction == true { link.arrow = "none" }
+                var taken = Set(sheet.edges.map(\.id))
+                let edge = try Outline.edge(from: from, to: to, link: link, curved: false, taken: &taken, at: "connect_boxes")
+                sheet.edges.append(edge)
+                return ["added": true, "line": edge.id, "from": from, "to": to]
             }
 
         case "move_sheet":

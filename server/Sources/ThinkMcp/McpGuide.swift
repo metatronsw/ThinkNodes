@@ -371,6 +371,9 @@ enum McpGuide {
         - One source, many targets (a base class, a bus, a shared service): route_lines `bundle: ["<box id>"]` makes \
         the same-looking ortho lines of that box share one trunk and part later, with a dot at the fork. They stay \
         separate lines. `unbundle` turns it off.
+        - Large sheets: find_lines `boxes: [...]` lists the lines of those boxes (out, in, or only `between` them) \
+        without reading the whole sheet; find_path `from`, `to` gives the shortest chain of lines between two boxes \
+        (all equally short ones); connect_boxes `from`, `to` draws one routed ortho line, or returns the existing one.
         - Spacing: route_lines `margin` (distance from boxes, default 16) and `spacing` (between parallel lines, \
         default 12) for a whole-sheet routing.
         - A fixed path by hand is rarely needed: `via: [[x, y], …]` on the line (it becomes `route: manual`); \

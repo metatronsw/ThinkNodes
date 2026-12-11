@@ -157,7 +157,13 @@ A szerveren JS nem fut, ez mind Swift (`DispatchQueue.concurrentPerform`), a ké
 **Dobozrendezés.** A rendezők (fa, rács, sugaras, rétegzett) egy menetben futnak; mérés még nincs róluk nagy lapon.
 Ha lassú, előbb az algoritmust kell megnézni (ahogy a vezetésnél is az volt a baj), a szálak csak utána.
 
-## 5. Segédfüggvények (MCP, később konzol)
+## 5. Segédfüggvények (MCP, később konzol) – MCP kész (2026-12-11)
+
+Elkészült: `Sources/ThinkRender/LineGraph.swift` (`lines(of:direction:between:)`, `boxEnds(of:)`,
+`paths(from:to:directed:maxSteps:limit:)`) és az MCP-eszközök: `find_lines`, `find_path`, `connect_boxes` (leírás:
+`docs/mcp.md`). Eltérés a tervtől: külön eszközök (nem egy `thinknodes` eszköz műveletei), mert az MCP-ben minden
+művelet saját eszköz; a `connect_boxes` bármelyik irányú meglévő vonalat visszaadja. A szerkesztő helyi menüje és a
+konzolparancs még nincs meg.
 
 Közös, állapot nélküli függvények a `ThinkRender`-ben (a lap adataiból számolnak), erre épül az MCP-eszköz és később
 a konzolparancs:

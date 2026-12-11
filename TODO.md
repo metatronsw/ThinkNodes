@@ -20,7 +20,8 @@ Jelölés – minden tétel ezzel kezdődik:
 * Automatikus kötegelés: a 200 vonalas küszöb átlépésekor (fel és le) a kötegbe kerülő vonalak újravezetődnek; kell-e hiszterézis vagy lapszintű kapcsoló (be / ki / automatikus)?
 * Megszakítás Esc-re, és megerősítés a „mindet újra” vezetés előtt nagy lapon – kell-e?
 - Közös törzs: a levágott törzsszakaszra eső hidat csak a gazda vonal rajzolja; a köteg egészének kijelölése (törzsre kattintva) nincs.
-* Segédfüggvények MCP-hez és konzolhoz: dobozok vonalainak kijelölése, út két doboz között, két doboz összekötése.
+* A vonalgráf-segédfüggvények a szerkesztőben is (helyi menü két kijelölt doboznál: „Bekötött vonalak kijelölése”, „Út kijelölése”, „Összekötés”) és konzolparancsként – kell-e? Az MCP-ben kész (`find_lines`, `find_path`, `connect_boxes`).
++ Az új MCP-eszközök (`find_lines`, `find_path`, `connect_boxes`) próbája valódi klienssel (Claude Code / Codex) nagy lapon.
 - Útkereső: ritka gráf a teljes finom rács helyett (1000 szórt doboznál a rács 210 MB), utána kötegelt párhuzamos keresés több szálon.
 - Az MCP-ből indított vezetésnek (`routeOrthoLines`) nincs időkorlátja.
 

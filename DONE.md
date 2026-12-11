@@ -3,6 +3,7 @@
 - 2026-12-11 · Automatikus kötegelés 200 derékszögű vonal fölött: egy doboz legalább 3 egyforma kimenő vagy bejövő vonala egy köteg (`lineBundles`; közös próbalap: `Tests/Fixtures/bundles.json`).
 - 2026-12-11 · Szerkesztő: a kötegelt vonal rajzolása már nem járja be a lap összes vonalát (kötegenkénti számított érték); a mozgó vonal kimarad a köteg számításából.
 - 2026-12-11 · Dobozrendezés nagy lapon: a sugaras és a játékos elrendezés 1000 dobozon ~70 mp volt (a fedések szétcsúsztatása minden párt megnézett); térbeli ráccsal és előzetes széthúzással 1,5 / 3,9 mp (debug).
+- 2026-12-11 · MCP segédeszközök: `find_lines`, `find_path`, `connect_boxes` (közös gráffüggvények: `Sources/ThinkRender/LineGraph.swift`), tesztekkel.
 - 2026-12-11 · Bélyegkép: a kész képen olvashatatlanul apró szöveg (normál < 4, félkövér < 3 képpont) kimarad, soronként, a lap kicsinyítése szerint (`PreviewRaster.withoutSmallText`); 1000 doboznál 1,19 → 0,21 mp, 300-nál 0,74 → 0,09 mp.
 - 2026-12-11 · Chrome-próba a `test/nagy-lap` lapokon: jelzés, megszakítás, időkorlát-üzenet, közös törzs és kijelölés rendben; a szerkesztő vonalútjai egyeznek a szerver exportjával; a húzás indulása nem romlott (57 → 59 ms, 29 → 30 ms).
 - 2026-12-11 · Útkereső nagy lapon: ritkított sávok és enyhén mohó keresés 60 000 rácscella fölött (300 szórt doboz / 400 vonal: 57 mp → 1,1 mp; 1000 / 1500: 5,5 mp), a keresés memóriája az ablakkal arányos, időkorlát és megszakítás (`RouteOptions.deadline` / `cancelled`, `/api/route-lines`: 20 mp, `unfinished`).

@@ -358,6 +358,18 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   (`keep_manual: false` a kézieket is). `margin` (távolság a dobozoktól, alap 16), `spacing` (távolság a párhuzamos
   vonalak között, alap 12). `bundle` / `unbundle` (dobozazonosítók): a doboz egyforma megjelenésű derékszögű vonalai
   közös törzsön indulnak és később ágaznak szét (a `read_sheet` a dobozon `bundle_lines: true`-t mutat). Tud `dry_run`-t.
+- **`find_lines`** (`path`, `boxes`): a dobozok bekötött vonalai a teljes lap beolvasása nélkül. `direction`: `out`,
+  `in`, `both` (alap); `between: true`: csak a megadott dobozok egymás közti vonalai. Csomóponton át a folytatás is a
+  dobozé; a válaszban a vonal `from` / `to` mezője mellett a csomópont túlsó dobozai (`from_boxes`, `to_boxes`), és a
+  másik végeken álló dobozok (`other_boxes`). Legfeljebb 1000 vonal (`truncated`).
+- **`find_path`** (`path`, `from`, `to`): a legrövidebb vonallánc két doboz között: a dobozok és a vonalak sorban,
+  egyforma hosszú utaknál mind (legfeljebb 10, `more_paths_possible`). A lépés a közbeeső doboz, a csomópont nem lépés.
+  `directed` (alap `true`: csak a vonalak irányában), `max_steps` (alap 50). Ha irányban nincs út, a válasz megmondja,
+  van-e irány nélkül.
+- **`connect_boxes`** (`path`, `from`, `to`): egy vonal két doboz között, alapból derékszögű (`line: ortho`), a mentés
+  előtt vezetve; a vonal megjelenése (`label`, `label_position`, `arrow`, `style`, `thickness`, `color`, `animated`,
+  `line`) megadható. Ha a két doboz között már van vonal (bármelyik irányban), nem rajzol újat, hanem azt adja vissza
+  (`existing: true`). Tud `dry_run`-t. Több vonalhoz továbbra is az `edit_sheet` `add_links`.
 - **`arrange_sheet`** új mezői: `boxes` (csak ezek a dobozok rendeződnek a tartalmukkal; a csoport bal felső sarka a
   helyén marad), `inside` (egy konténer tartalma; a konténer a tartalmához méreteződik). A szerkesztő ugyanezt a
   rendezést kínálja a vászon menüjében, csoportos kijelölésen és konténeren.

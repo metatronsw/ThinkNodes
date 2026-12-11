@@ -317,7 +317,7 @@ private struct McpWorld {
         return (item["name"] as? String ?? "") + "(" + (schema["required"] as? [String] ?? []).joined(separator: ",") + ")"
     }
     verify(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "check_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title)",
-                         "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "route_lines(path)", "move_sheet(path,folder)",
+                         "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "route_lines(path)", "find_lines(path,boxes)", "find_path(path,from,to)", "connect_boxes(path,from,to)", "move_sheet(path,folder)",
                          "add_file(path,filename)", "upload_zip(path,kind)", "place_file(path,filename)", "write_web(folder,name)",
                          "place_web(path,web)", "render_web(path,box)", "read_web(path)", "set_public(folder,name,public)",
                          "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "export_sheet(path)", "import_sheet(folder)", "guide(topic)",
@@ -1814,4 +1814,111 @@ private struct McpShop {
     let intro: String = McpServer.instructions(user: "Anna")
     #expect(intro.contains("USE ORTHO BY DEFAULT"))
     #expect(intro.contains("program"))
+}
+
+/// A vonalak gráfja (LineGraph.swift): egy doboz vonalai irány szerint és csomóponton át, a dobozok közti vonalak,
+/// a legrövidebb utak (mind, ha több egyforma), irány nélkül is.
+@Test func lineGraphFindsLinesAndShortestPaths() {
+    func box(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id.uppercased(), position: Point(x: x, y: y)) }
+    let junction = Idea(id: "j", type: "junction", text: "", position: Point(x: 600, y: 300), width: 10, height: 10)
+    func line(_ id: String, _ from: String, _ to: String) -> Connection { Connection(id: id, source: from, target: ConnectionTarget(node: to)) }
+    // a → b → d, a → c → d (két egyforma út), d → e; a → j → f és j → g (csomópont); h magában; szabad végű vonal.
+    var free = line("free", "a", "x")
+    free.target = ConnectionTarget(node: nil, point: Point(x: 0, y: 900))
+    let sheet = Worksheet(title: "Gráf", nodes: [box("a", 0, 0), box("b", 300, -100), box("c", 300, 100), box("d", 600, 0), box("e", 900, 0),
+                                                 junction, box("f", 900, 250), box("g", 900, 350), box("h", 0, 600)],
+                          edges: [line("ab", "a", "b"), line("bd", "b", "d"), line("ac", "a", "c"), line("cd", "c", "d"), line("de", "d", "e"),
+                                  line("aj", "a", "j"), line("jf", "j", "f"), line("jg", "j", "g"), free])
+    func ids(_ lines: [Connection]) -> [String] { lines.map(\.id) }
+    // Kimenő, bejövő, mindkettő; a csomóponton át a folytatás is a dobozé.
+    #expect(ids(sheet.lines(of: ["a"], direction: .outgoing)) == ["ab", "ac", "aj", "jf", "jg"])
+    #expect(ids(sheet.lines(of: ["d"], direction: .incoming)) == ["bd", "cd"])
+    #expect(ids(sheet.lines(of: ["d"])) == ["bd", "cd", "de"])
+    #expect(ids(sheet.lines(of: ["f"], direction: .incoming)) == ["aj", "jf"])
+    #expect(sheet.lines(of: ["h"]).isEmpty)
+    // Csak a megadott dobozok közti vonalak: a csomóponton át is, de a máshová vezető ág nélkül.
+    #expect(ids(sheet.lines(of: ["a", "b", "d"], between: true)) == ["ab", "bd"])
+    #expect(ids(sheet.lines(of: ["a", "f"], between: true)) == ["aj", "jf"])
+    // A csomópontos vonal túlsó dobozai.
+    let ends = sheet.boxEnds(of: sheet.lines(of: ["a"], direction: .outgoing))
+    #expect(ends["aj"]?.to == ["f", "g"] && ends["jf"]?.from == ["a"] && ends["ab"]?.to == ["b"])
+    // Legrövidebb utak: két egyforma (a–b–d, a–c–d), tovább e-ig; a csomópont nem lépés.
+    let two = sheet.paths(from: "a", to: "e")
+    #expect(Set(two.map(\.boxes)) == [["a", "b", "d", "e"], ["a", "c", "d", "e"]] && Set(two.map(\.lines)) == [["ab", "bd", "de"], ["ac", "cd", "de"]])
+    #expect(sheet.paths(from: "a", to: "f") == [LinePath(boxes: ["a", "f"], lines: ["aj", "jf"])])
+    #expect(sheet.paths(from: "a", to: "e", limit: 1).count == 1)
+    // Irány: visszafelé csak irány nélkül; f-ből g-be csak a csomóponton át, irány nélkül.
+    #expect(sheet.paths(from: "e", to: "a").isEmpty)
+    #expect(sheet.paths(from: "e", to: "a", directed: false).count == 2)
+    #expect(sheet.paths(from: "f", to: "g", directed: false) == [LinePath(boxes: ["f", "g"], lines: ["jf", "jg"])])
+    // Lépéskorlát, nem összekötött doboz, önmaga.
+    #expect(sheet.paths(from: "a", to: "e", maxSteps: 2).isEmpty && sheet.paths(from: "a", to: "h", directed: false).isEmpty && sheet.paths(from: "a", to: "a").isEmpty)
+}
+
+/// Az MCP segédeszközei a végponton: find_lines, find_path, connect_boxes (derékszögű, azonnal vezetett vonal; a
+/// meglévő vonalat adja vissza; próba mentés nélkül).
+@Test func mcpFindsLinesAndPathsAndConnectsBoxes() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-mcp-graph-\(UUID().uuidString)")
+    let store = try WorksheetStore(root: root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash("titkos-jelszo", cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    let key = try store.createNamed(.project, in: [], name: "Gráf", user: admin).parts[0]
+    let access = McpAccess(file: root.appendingPathComponent(".mcp.json"))
+    let token = try #require(try access.create(user: "admin", label: "író")).secret
+    try access.setEnabled(true)
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        // A `tool` segéd a `from` mezőt útvonalnak venné: itt doboz, ezért közvetlen hívás.
+        func call(_ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+            let reply = try await rpc(browser, project: key, token: token, "tools/call", ["name": name, "arguments": arguments])
+            let result = try #require(reply.json["result"] as? [String: Any])
+            let text = try #require((result["content"] as? [[String: Any]])?.first?["text"] as? String)
+            if result["isError"] as? Bool == true { return ["error": text] }
+            return try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        }
+        let created = try await tool(browser, project: key, token: token, "create_sheet", ["folder": "", "title": "Lánc", "layout": "right",
+            "nodes": [["id": "a", "text": "Kezdet"], ["id": "b", "text": "Közép", "parent": "a"], ["id": "c", "text": "Vég", "parent": "b"], ["id": "d", "text": "Külön"]]])
+        let path = try #require(created["path"] as? String)
+        let ids = try #require(created["ids"] as? [String: String])
+        let a = try #require(ids["a"]), b = try #require(ids["b"]), c = try #require(ids["c"]), d = try #require(ids["d"])
+        func load() throws -> Worksheet { try store.load(try store.sheetPath(path.split(separator: "/").map(String.init)), user: admin) }
+
+        // A doboz vonalai.
+        let lines = try await call("find_lines", ["path": path, "boxes": [b]])
+        #expect(lines["count"] as? Int == 2 && (lines["other_boxes"] as? [String]) == [a, c].sorted())
+        let outgoing = try await call("find_lines", ["path": path, "boxes": [b], "direction": "out"])
+        #expect((outgoing["lines"] as? [[String: Any]])?.map { $0["to"] as? String } == [c])
+        #expect((try await call("find_lines", ["path": path, "boxes": [a, c], "between": true]))["count"] as? Int == 0)
+        #expect((try await call("find_lines", ["path": path, "boxes": ["nincs"]]))["error"] as? String != nil)
+        // Út: a → b → c; visszafelé csak irány nélkül; a különálló dobozhoz nincs.
+        let route = try await call("find_path", ["path": path, "from": a, "to": c])
+        #expect(route["found"] as? Bool == true && route["steps"] as? Int == 2 && ((route["paths"] as? [[String: Any]])?.first?["boxes"] as? [String]) == [a, b, c])
+        let back = try await call("find_path", ["path": path, "from": c, "to": a])
+        #expect(back["found"] as? Bool == false && (back["note"] as? String)?.contains("directed: false") == true)
+        #expect((try await call("find_path", ["path": path, "from": c, "to": a, "directed": false]))["steps"] as? Int == 2)
+        #expect((try await call("find_path", ["path": path, "from": a, "to": d]))["found"] as? Bool == false)
+
+        // Összekötés: próba nem ment; utána derékszögű, vezetett vonal felirattal; másodszor a meglévőt adja.
+        let revision = try load().revision
+        let dry = try await call("connect_boxes", ["path": path, "from": c, "to": d, "dry_run": true])
+        #expect(try dry["saved"] as? Bool == false && load().revision == revision)
+        let made = try await call("connect_boxes", ["path": path, "from": c, "to": d, "label": "tovább"])
+        let id = try #require(made["line"] as? String)
+        #expect(made["added"] as? Bool == true)
+        let edge = try #require(try load().edges.first { $0.id == id })
+        #expect(edge.source == c && edge.target.node == d && edge.type == .ortho && edge.label == "tovább" && edge.via != nil)
+        let twice = try await call("connect_boxes", ["path": path, "from": d, "to": c])
+        #expect(twice["existing"] as? Bool == true && twice["line"] as? String == id && (twice["note"] as? String)?.contains("other direction") == true)
+        #expect(try load().edges.count == 3)
+        // Egyenes vonal kérhető; hibás doboz és önmaga hiba.
+        let straight = try await call("connect_boxes", ["path": path, "from": a, "to": d, "line": "straight"])
+        let straightID = straight["line"] as? String
+        #expect(try load().edges.first { $0.id == straightID }?.type == .straight)
+        #expect((try await call("connect_boxes", ["path": path, "from": a, "to": "nincs"]))["error"] != nil)
+        #expect((try await call("connect_boxes", ["path": path, "from": a, "to": a]))["error"] != nil)
+        // Most már van út a különálló dobozhoz is.
+        #expect((try await call("find_path", ["path": path, "from": a, "to": d]))["steps"] as? Int == 1)
+    }
 }

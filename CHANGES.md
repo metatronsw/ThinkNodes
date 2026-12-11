@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-11 – MCP: vonalak keresése és összekötés
+
+- **`find_lines`**: az AI a teljes lap beolvasása nélkül megkapja egy vagy több doboz bekötött vonalait (kimenő, bejövő vagy csak a dobozok egymás közti vonalai); csomóponton át a folytatás is látszik.
+- **`find_path`**: a legrövidebb vonallánc két doboz között (a közbeeső dobozokkal és vonalakkal), több egyforma hosszúnál mind; a vonalak irányában vagy irány nélkül.
+- **`connect_boxes`**: két doboz összekötése egy hívással; alapból derékszögű vonal, amelyet a szerver azonnal a dobozok körül vezet. Ha a két doboz már össze van kötve, nem rajzol újat, hanem a meglévőt adja vissza.
+
 ## 2026-12-11 – Gyorsabb bélyegkép
 
 - **A lapok bélyegképe gyorsabban készül.** A bélyegképen olvashatatlanul apró szöveg (a kész képen normál betűnél 4, félkövérnél 3 képpont alatt) kimarad; a dobozok, vonalak és a nagy betűs címek megmaradnak. Sok dobozos lapon a bélyegkép 5–20-szor gyorsabban készül el. Hogy egy szöveg látszik-e, a lap méretén múlik: a bélyegkép mindig az egész lapot mutatja, így kis lapon a szöveg megmarad, nagy lapon csak a nagy címek. A letöltött SVG és a szerkesztő nem változik.
