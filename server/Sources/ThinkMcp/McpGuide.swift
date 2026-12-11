@@ -56,7 +56,8 @@ enum McpGuide {
         the diagram as a Mermaid flowchart, pass it as `mermaid` instead of `nodes` / `links`. read_sheet with \
         `format: "text"` gives the whole sheet as one readable outline.
         3. Check it: the writing tools return `issues` for what they touched; check_sheet lists every layout \
-        problem of the sheet (overlaps, text that does not fit, lines through boxes). Fix with edit_sheet or \
+        problem of the sheet (overlaps, text that does not fit, lines through boxes, a box's name, comment or a \
+        label lying on something). Fix with edit_sheet or \
         arrange_sheet. view_sheet (a picture) only to judge the overall look: it is expensive, keep the default width \
         and pass `if_revision` to skip an unchanged sheet.
         4. Add files and web pages, connect them with lines.

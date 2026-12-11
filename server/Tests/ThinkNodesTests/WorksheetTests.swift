@@ -255,7 +255,7 @@ import VaporTesting
         #expect(svg.body.string.contains("fill=\"#f9f9fb\""))
         #expect(svg.body.string.contains("stroke=\"#0090ff\" stroke-width=\"5.000\""))
         #expect(svg.body.string.contains("rotate(49.931)"))
-        #expect(svg.body.string.contains(">Szabad vonal</text>"))
+        #expect(svg.body.string.contains(">Szabad vonal</tspan></text>"))
         #expect(!svg.body.string.contains("<a href="))
 
         let markdown = try await get(browser, "/export/text/\(path)")

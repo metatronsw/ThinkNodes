@@ -1128,7 +1128,12 @@ extension Worksheet {
             return OutlineLink(from: from, to: to)
         }, layout: layout)
         let old = nodes
-        let placed = try outline.placement(known: []) { n in (old[free[n]].width, old[free[n]].height) }
+        // A doboz neve (fölötte) és megjegyzése (alatta) is helyet kap: rendezés után nem lóg másik dobozra.
+        let placed = try outline.placement(known: []) { n in (old[free[n]].width, old[free[n]].height) } outside: { n, size in
+            var probe = old[free[n]]
+            probe.width = size.w; probe.height = size.h
+            return Outline.outside(probe)
+        }
         let was = free.map { old[$0] }
         let left = was.map { $0.position.x - $0.width / 2 }.min()!, right = was.map { $0.position.x + $0.width / 2 }.max()!
         let top = was.map { $0.position.y - $0.height / 2 }.min()!, bottom = was.map { $0.position.y + $0.height / 2 }.max()!

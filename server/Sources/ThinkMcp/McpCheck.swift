@@ -6,8 +6,9 @@ import ThinkRender
 // 3.1): a lap geometriájából számolt hibalista JSON-ban. Pár száz token, pontos, közvetlenül javítható: olcsóbb és
 // biztosabb, mint a kép (a kis átfedést a képből az AI nem látja biztosan).
 //
-// Közelítések: a vonal a két végpont doboza közti egyenes (a görbe vonal ettől eltérhet); a felirat a vonal közepén
-// ül; a szöveg magasságát a szerkesztő betűszélességeivel becsüljük (a Markdown jelek nélkül).
+// A vonalak útját és a feliratok helyét a rajzoló adja (DrawnGeometry): pontosan az, ami a képen látszik. A doboz neve
+// és megjegyzése (outsideTextBoxes), a csomópont címkéje (junctionLabelCorners) is a rajzoló mértana. Közelítés: a
+// görbéket mintavételezve, a szöveg magasságát a szerkesztő betűszélességeivel becsüljük.
 enum SheetCheck {
     /// Egy téglalap (bal, felső, jobb, alsó).
     struct Rect {
@@ -19,6 +20,19 @@ enum SheetCheck {
         init(centre: Point, width: Double, height: Double) {
             left = centre.x - width / 2; right = centre.x + width / 2; top = centre.y - height / 2; bottom = centre.y + height / 2
         }
+        init(left: Double, top: Double, right: Double, bottom: Double) { self.left = left; self.top = top; self.right = right; self.bottom = bottom }
+        /// A pontok befoglaló téglalapja.
+        init(_ points: [Point]) {
+            left = points.map(\.x).min() ?? 0; right = points.map(\.x).max() ?? 0
+            top = points.map(\.y).min() ?? 0; bottom = points.map(\.y).max() ?? 0
+        }
+        /// A négy sarok (az óramutató járásával; a képernyő tengelyeivel).
+        var corners: [Point] { [Point(x: left, y: top), Point(x: right, y: top), Point(x: right, y: bottom), Point(x: left, y: bottom)] }
+        /// `touching`: az érintkezés (nulla területű közös rész) is számít (befoglaló téglalapok előszűrése).
+        func overlap(_ other: Rect, touching: Bool) -> Bool {
+            min(right, other.right) >= max(left, other.left) && min(bottom, other.bottom) >= max(top, other.top)
+        }
+        func expanded(_ by: Double) -> Rect { inset(-by) }
         func inset(_ by: Double) -> Rect { var copy = self; copy.left += by; copy.top += by; copy.right -= by; copy.bottom -= by; return copy }
         func overlap(_ other: Rect) -> Double {
             max(0, min(right, other.right) - max(left, other.left)) * max(0, min(bottom, other.bottom) - max(top, other.top))
@@ -27,6 +41,36 @@ enum SheetCheck {
             other.left >= left - slack && other.right <= right + slack && other.top >= top - slack && other.bottom <= bottom + slack
         }
         func contains(_ point: Point) -> Bool { point.x > left && point.x < right && point.y > top && point.y < bottom }
+    }
+
+    /// Egyenletes rács a közeli elemek kereséséhez: a páronkénti vizsgálat így csak a szomszédokat veti össze (1000
+    /// dobozos lapon a teljes összevetés másodpercekig tartana). A nagyon nagy elem (konténer, hosszú vonal) minden
+    /// kérdésre jelölt.
+    struct Grid {
+        let cell: Double
+        var buckets: [Int64: [Int]] = [:]
+        var large: [Int] = []
+        init(_ bounds: [Rect], cell: Double = 256) {
+            self.cell = cell
+            for (i, rect) in bounds.enumerated() {
+                guard let range = cells(rect), (range.x1 - range.x0 + 1) * (range.y1 - range.y0 + 1) <= 64 else { large.append(i); continue }
+                for x in range.x0...range.x1 { for y in range.y0...range.y1 { buckets[x << 32 &+ y, default: []].append(i) } }
+            }
+        }
+        private func cells(_ rect: Rect) -> (x0: Int64, x1: Int64, y0: Int64, y1: Int64)? {
+            let values = [rect.left, rect.right, rect.top, rect.bottom].map { ($0 / cell).rounded(.down) }
+            guard values.allSatisfy({ $0.isFinite && abs($0) < 1e6 }) else { return nil }
+            return (Int64(values[0]), Int64(values[1]), Int64(values[2]), Int64(values[3]))
+        }
+        /// A téglalap közelében lévő elemek sorszáma (növekvő, ismétlés nélkül).
+        func near(_ rect: Rect) -> [Int] {
+            guard let range = cells(rect), (range.x1 - range.x0 + 1) * (range.y1 - range.y0 + 1) <= 4096 else {
+                return Array(Set(buckets.values.joined()).union(large)).sorted()
+            }
+            var found = Set(large)
+            for x in range.x0...range.x1 { for y in range.y0...range.y1 { if let list = buckets[x << 32 &+ y] { found.formUnion(list) } } }
+            return found.sorted()
+        }
     }
 
     /// Az ellenőrzés eredménye: a hibák (legfeljebb `limit`), a vonalkeresztezések száma és a hibák teljes száma.
@@ -57,9 +101,12 @@ enum SheetCheck {
         let boxes = nodes.filter { !$0.isJunction }
         let rects = Dictionary(boxes.map { ($0.id, Rect($0)) }, uniquingKeysWith: { first, _ in first })
 
+        let boxGrid = Grid(boxes.map { rects[$0.id]! })
         // Egymást fedő dobozok (a konténer és a benne lévő doboz nem számít).
         for (i, a) in boxes.enumerated() {
-            for b in boxes[(i + 1)...] where !related(a.id, b.id) && wanted([a.id, b.id]) {
+            for j in boxGrid.near(rects[a.id]!.expanded(10)) where j > i {
+                let b = boxes[j]
+                guard !related(a.id, b.id), wanted([a.id, b.id]) else { continue }
                 let area = rects[a.id]!.inset(0.5).overlap(rects[b.id]!.inset(0.5))
                 if area >= 1 { issues.append(["problem": "overlap", "boxes": [a.id, b.id], "area": area.rounded()]); continue }
                 // Összeérő (10 egységnél közelebbi) dobozok: a rajzon egybefolynak, a köztük futó vonal és felirata nem látszik.
@@ -82,47 +129,107 @@ enum SheetCheck {
             issues.append(["problem": "text_overflow", "box": node.id, "width": node.width, "height": node.height,
                            "needed_width": size.w, "needed_height": size.h])
         }
-        // Vonalak: a két doboz közti egyenes szakasz (a dobozok szélétől).
-        var segments: [(id: String, from: String, to: String, a: Point, b: Point)] = []
-        for edge in sheet.edges {
-            guard let source = edge.source.flatMap({ byID[$0] }), let target = edge.target.node.flatMap({ byID[$0] }) else { continue }
-            let a = border(of: source, towards: target.position), b = border(of: target, towards: source.position)
-            segments.append((edge.id, source.id, target.id, a, b))
+        // A rajz mértana (DrawnGeometry): a vonalak rajzolt útja (ív, hullám, zigzag, csomóponton át) és a vonalfeliratok
+        // helye, pontosan úgy, ahogy a rajzoló teszi (tördelés, mód, betűméret).
+        let drawn = DrawnGeometry()
+        _ = renderWorksheetCanvas(sheet, siteHost: nil, showGrid: false, geometry: drawn)
+        let ends = Dictionary(sheet.edges.map { ($0.id, [$0.source, $0.target.node].compactMap { $0 }) }, uniquingKeysWith: { first, _ in first })
+        let paths: [(id: String, points: [Point], bounds: Rect)] = sheet.edges.compactMap { edge in
+            guard let points = drawn.wires[edge.id], points.count >= 2 else { return nil }
+            return (edge.id, points, Rect(points))
         }
         // Dobozon átfutó vonal (a két végpont dobozán és azok konténerein kívül).
-        for segment in segments {
-            for box in boxes where box.id != segment.from && box.id != segment.to && !related(box.id, segment.from) && !related(box.id, segment.to) {
-                guard wanted([segment.id, box.id, segment.from, segment.to]), crosses(segment.a, segment.b, rects[box.id]!.inset(3)) else { continue }
-                issues.append(["problem": "line_through_box", "line": segment.id, "box": box.id])
+        for path in paths {
+            let own = ends[path.id] ?? []
+            for j in boxGrid.near(path.bounds) {
+                let box = boxes[j], rect = rects[box.id]!.inset(3)
+                guard path.bounds.overlap(rect, touching: true), !own.contains(box.id), !own.contains(where: { related(box.id, $0) }),
+                      wanted([path.id, box.id] + own), Self.crosses(path.points, rect.corners) else { continue }
+                issues.append(["problem": "line_through_box", "line": path.id, "box": box.id])
             }
         }
         // Vonalkeresztezések (a közös végpontú vonalak nem keresztezik egymást).
         var crossings = 0
-        for (i, s) in segments.enumerated() {
-            for t in segments[(i + 1)...] where Set([s.from, s.to]).isDisjoint(with: [t.from, t.to]) {
-                if intersect(s.a, s.b, t.a, t.b) {
+        let pathGrid = Grid(paths.map(\.bounds))
+        let endSets = paths.map { Set(ends[$0.id] ?? []) }
+        for (i, a) in paths.enumerated() {
+            for j in pathGrid.near(a.bounds) where j > i && a.bounds.overlap(paths[j].bounds, touching: true) && endSets[i].isDisjoint(with: endSets[j]) {
+                let b = paths[j]
+                if Self.intersect(a.points, b.points) {
                     crossings += 1
-                    if only != nil, wanted([s.id, t.id]) { issues.append(["problem": "crossing", "lines": [s.id, t.id]]) }
+                    if only != nil, wanted([a.id, b.id]) { issues.append(["problem": "crossing", "lines": [a.id, b.id]]) }
                 }
             }
         }
-        // Egymásra lógó vonalfeliratok, és dobozra lógó felirat.
-        let labels: [(id: String, rect: Rect, ends: Set<String>)] = sheet.edges.compactMap { edge in
-            guard let text = edge.label, !text.isEmpty, let segment = segments.first(where: { $0.id == edge.id }) else { return nil }
-            let width = min(240, sansWidth(text, size: 13, weight: 400) + 10)
-            let rows = max(1, (sansWidth(text, size: 13, weight: 400) + 10) / 240).rounded(.up)
-            let centre = Point(x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2)
-            return (edge.id, Rect(centre: centre, width: width, height: 18 * rows), [segment.from, segment.to])
-        }
-        for (i, a) in labels.enumerated() {
-            for b in labels[(i + 1)...] where wanted([a.id, b.id]) && a.rect.overlap(b.rect) >= 4 {
-                issues.append(["problem": "label_overlap", "lines": [a.id, b.id]])
+        // Dobozon kívüli szövegek: a doboz neve (fölötte), megjegyzése (alatta), a csomópont címkéje és a vonalfelirat.
+        struct Text { var owner: String; var part: String; var shape: [Point]; var bounds: Rect }
+        var texts: [Text] = []
+        for node in boxes {
+            let named = nameLayout(node) != nil
+            for (n, area) in outsideTextBoxes(node).enumerated() {
+                let shape = Rect(left: node.position.x + area.x0, top: node.position.y + area.y0,
+                                 right: node.position.x + area.x1, bottom: node.position.y + area.y1).corners
+                texts.append(Text(owner: node.id, part: n == 0 && named ? "name" : "comment", shape: shape, bounds: Rect(shape)))
             }
-            // A vonal saját végpontjának doboza is takarhatja (túl közel a két doboz, a felirat nem fér el köztük).
-            for box in boxes where !a.ends.contains(where: { $0 != box.id && related($0, box.id) }) && wanted([a.id, box.id]) {
-                guard a.rect.overlap(rects[box.id]!.inset(2)) >= 4 else { continue }
-                var issue: [String: Any] = ["problem": "label_on_box", "line": a.id, "box": box.id]
-                if a.ends.contains(box.id) { issue["note"] = "The line is too short for its label: move its boxes apart." }
+        }
+        for node in nodes where node.isJunction {
+            if let shape = junctionLabelCorners(node, in: sheet) { texts.append(Text(owner: node.id, part: "junction_label", shape: shape, bounds: Rect(shape))) }
+        }
+        for edge in sheet.edges {
+            if let shape = drawn.wireLabels[edge.id] { texts.append(Text(owner: edge.id, part: "line_label", shape: shape, bounds: Rect(shape))) }
+        }
+        // A szöveg „gazdájának” dobozai: a szöveg nem ütközik velük (a név a saját dobozán és konténerein, a vonalfelirat a
+        // végpontjai konténerein; a vonalfelirat a saját végpontja dobozán viszont jelzett: túl rövid a vonal).
+        func hosts(_ text: Text) -> [String] { text.part == "line_label" ? ends[text.owner] ?? [] : [text.owner] }
+        func ignores(_ text: Text, box: String) -> Bool {
+            if text.part == "line_label" { return hosts(text).contains { $0 != box && related($0, box) } }
+            return box == text.owner || related(text.owner, box)
+        }
+        let order = ["name", "comment", "junction_label", "line_label"]
+        func report(_ text: Text, with part: String, of id: String) {
+            var issue: [String: Any]
+            switch text.part {
+            case "line_label" where part == "box":
+                issue = ["problem": "label_on_box", "line": text.owner, "box": id]
+                if hosts(text).contains(id) { issue["note"] = "The line is too short for its label: move its boxes apart." }
+            case "line_label" where part == "line_label": issue = ["problem": "label_overlap", "lines": [text.owner, id]]
+            case "line_label": issue = ["problem": "label_overlap", "line": text.owner, "with": part, "with_id": id]
+            case "junction_label": issue = ["problem": "junction_label_overlap", "junction": text.owner, "with": part, "with_id": id]
+            default: issue = ["problem": text.part + "_overlap", "box": text.owner, "with": part, "with_id": id]
+            }
+            issues.append(issue)
+        }
+        let textGrid = Grid(texts.map(\.bounds))
+        for (i, text) in texts.enumerated() {
+            // Szöveg a dobozon.
+            for j in boxGrid.near(text.bounds) {
+                let box = boxes[j], rect = rects[box.id]!.inset(2)
+                guard text.bounds.overlap(rect) > 0, !ignores(text, box: box.id), wanted(hosts(text) + [box.id]),
+                      Self.overlap(text.shape, rect.corners) >= 4 else { continue }
+                report(text, with: "box", of: box.id)
+            }
+            // Két szöveg egymáson (a jelentés az előrébb soroltnál: név, megjegyzés, csomópontcímke, vonalfelirat).
+            for j in textGrid.near(text.bounds) where j > i {
+                let other = texts[j]
+                guard other.owner != text.owner || other.part != text.part else { continue }
+                guard !(other.owner == text.owner && text.part != "line_label"), wanted(hosts(text) + hosts(other)),
+                      text.bounds.overlap(other.bounds) > 0, Self.overlap(text.shape, other.shape) >= 4 else { continue }
+                let (first, second) = order.firstIndex(of: text.part)! <= order.firstIndex(of: other.part)! ? (text, other) : (other, text)
+                report(first, with: second.part, of: second.owner)
+            }
+        }
+        // Vonal a szövegen át (név, megjegyzés, csomópontcímke, más vonal felirata). A vonal saját felirata és a végpontjai
+        // dobozának neve / megjegyzése nem számít (a vonal ott megáll); a saját csomópontja címkéje igen.
+        for path in paths {
+            let own = ends[path.id] ?? []
+            for j in textGrid.near(path.bounds) {
+                let text = texts[j]
+                if text.part == "line_label" ? text.owner == path.id : (text.part != "junction_label" && own.contains(text.owner)) { continue }
+                guard path.bounds.overlap(text.bounds, touching: true), wanted([path.id] + own + hosts(text)),
+                      Self.crosses(path.points, Self.shrunk(text.shape, by: 1)) else { continue }
+                var issue: [String: Any] = ["problem": "line_through_text", "line": path.id, "text": text.part, "of": text.owner]
+                if text.part == "junction_label", own.contains(text.owner) { issue["note"] = "The junction's own line runs through its label: turn the label (label_angle) or set label_auto."
+                }
                 issues.append(issue)
             }
         }
@@ -137,21 +244,83 @@ enum SheetCheck {
         return Report(issues: Array(issues.prefix(limit)), crossings: crossings, total: issues.count)
     }
 
-    /// A doboz szélének pontja a középpontjából egy másik pont felé (téglalappal közelítve).
-    static func border(of node: Idea, towards point: Point) -> Point {
-        let dx = point.x - node.position.x, dy = point.y - node.position.y
-        guard !node.isJunction, dx != 0 || dy != 0 else { return node.position }
-        let scale = min(abs(dx) > 0 ? (node.width / 2) / abs(dx) : .infinity, abs(dy) > 0 ? (node.height / 2) / abs(dy) : .infinity)
-        guard scale < 1 else { return node.position }
-        return Point(x: node.position.x + dx * scale, y: node.position.y + dy * scale)
+    /// Pont a konvex sokszög belsejében (a csúcsok bármely körüljárással).
+    static func inside(_ point: Point, _ polygon: [Point]) -> Bool {
+        var sign = 0.0
+        for i in polygon.indices {
+            let a = polygon[i], b = polygon[(i + 1) % polygon.count]
+            let cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)
+            if abs(cross) < 1e-9 { return false }
+            if sign == 0 { sign = cross } else if (cross > 0) != (sign > 0) { return false }
+        }
+        return true
     }
 
-    /// Átmegy-e a szakasz a téglalapon (belép a belsejébe).
-    static func crosses(_ a: Point, _ b: Point, _ rect: Rect) -> Bool {
-        guard rect.right > rect.left, rect.bottom > rect.top else { return false }
-        if rect.contains(a) || rect.contains(b) { return true }
-        let corners = [Point(x: rect.left, y: rect.top), Point(x: rect.right, y: rect.top), Point(x: rect.right, y: rect.bottom), Point(x: rect.left, y: rect.bottom)]
-        return (0..<4).contains { intersect(a, b, corners[$0], corners[($0 + 1) % 4]) }
+    /// Átmegy-e a vonal (törött vonal) a konvex sokszögön (belép a belsejébe).
+    static func crosses(_ line: [Point], _ polygon: [Point]) -> Bool {
+        guard polygon.count >= 3, abs(area(polygon)) > 0.5 else { return false }
+        if line.contains(where: { inside($0, polygon) }) { return true }
+        for (a, b) in zip(line, line.dropFirst()) {
+            if polygon.indices.contains(where: { intersect(a, b, polygon[$0], polygon[($0 + 1) % polygon.count]) }) { return true }
+        }
+        return false
+    }
+
+    /// Két törött vonal metszi-e egymást.
+    static func intersect(_ first: [Point], _ second: [Point]) -> Bool {
+        for (a, b) in zip(first, first.dropFirst()) {
+            let box = Rect([a, b])
+            for (c, d) in zip(second, second.dropFirst()) where box.overlap(Rect([c, d]), touching: true) {
+                if intersect(a, b, c, d) { return true }
+            }
+        }
+        return false
+    }
+
+    /// A sokszög előjeles területe.
+    static func area(_ polygon: [Point]) -> Double {
+        polygon.indices.reduce(0.0) { sum, i in
+            let a = polygon[i], b = polygon[(i + 1) % polygon.count]
+            return sum + a.x * b.y - b.x * a.y
+        } / 2
+    }
+
+    /// Két konvex sokszög közös területe (Sutherland–Hodgman vágás).
+    static func overlap(_ subject: [Point], _ clip: [Point]) -> Double {
+        let orientation: Double = area(clip) >= 0 ? 1 : -1
+        var output = subject
+        for i in clip.indices {
+            let a = clip[i], b = clip[(i + 1) % clip.count]
+            func side(_ p: Point) -> Double { orientation * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) }
+            let input = output
+            output = []
+            guard !input.isEmpty else { return 0 }
+            for j in input.indices {
+                let current = input[j], previous = input[(j + input.count - 1) % input.count]
+                let now = side(current), before = side(previous)
+                if now >= 0 {
+                    if before < 0 { output.append(cut(previous, current, before, now)) }
+                    output.append(current)
+                } else if before >= 0 {
+                    output.append(cut(previous, current, before, now))
+                }
+            }
+        }
+        return output.count >= 3 ? abs(area(output)) : 0
+        func cut(_ p: Point, _ q: Point, _ sp: Double, _ sq: Double) -> Point {
+            let t = sp / (sp - sq)
+            return Point(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)
+        }
+    }
+
+    /// A konvex sokszög a középpontja felé zsugorítva (a csúcsok `by` egységgel beljebb, közelítőleg).
+    static func shrunk(_ polygon: [Point], by: Double) -> [Point] {
+        let cx = polygon.map(\.x).reduce(0, +) / Double(polygon.count), cy = polygon.map(\.y).reduce(0, +) / Double(polygon.count)
+        return polygon.map { p in
+            let dx = p.x - cx, dy = p.y - cy, length = hypot(dx, dy)
+            guard length > by else { return Point(x: cx, y: cy) }
+            return Point(x: p.x - dx / length * by, y: p.y - dy / length * by)
+        }
     }
 
     /// Két szakasz valódi metszése (érintés és közös végpont nem számít).

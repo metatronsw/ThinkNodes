@@ -78,3 +78,6 @@ Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3), release-fordítás 
 + Valódi klienssel (Claude Code / Codex) kipróbálni: feladat felvétele a Logból, jelentés, elvégzettre állítás, visszakérdezés.
 + A Log „Folyamatban” állapota szemmel: szűrő, a két gomb („Folyamatban”, „Vissza nyitottra”), a jelvény színe világos / sötét témában.
 + Mermaid bemenet valódi klienssel: az AI által írt ábrák (folyamatábra subgraphokkal, gondolattérkép, állapotdiagram) elrendezése szemmel; mely Mermaid-elemek hiányoznak a gyakorlatban. A rétegzett (`layered`) elrendezés szemmel: kereszteződések, a visszamutató vonalak útja, széles rétegek.
+
+# Google-bejelentkezés (`server/deploy/GOOGLE.md`)
++ Éles beállítás és első próba valódi Google OAuth-klienssel: a `client_secret_….json` két értéke a `/var/lib/thinknodes/thinknodes.env` fájlba, újraindítás, Google-fiók összekötése (Fiókom vagy adminoldal), belépés a Google-gombbal.

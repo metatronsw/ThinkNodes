@@ -1,3 +1,6 @@
+- 2026-12-11 · MCP-ellenőrzés: a doboz neve, megjegyzése és a csomópont címkéje is számít (`name_overlap`, `comment_overlap`, `junction_label_overlap`, `line_through_text`).
+- 2026-12-11 · MCP-ellenőrzés: a vonalak a rajzolt útjuk (ív, hullám, zigzag), a feliratok a valódi tördelésük szerint; térbeli index, 1000 dobozon is gyors.
+- 2026-12-11 · MCP-rendezés: az `arrange_sheet` és az új lap a doboz nevének és megjegyzésének is helyet hagy; a diagram helye a rajzolt vonalút szerint.
 - 2026-12-10 · Javítva: Safariban a csomópont és a címkéje nem került a vonalak és dobozok fölé (a felső réteg z-indexe hiányzott).
 - 2026-12-10 · Vonal: többsoros, tördelt felirat minden módban (fölötte 90%, a vonalban 80%), új vízszintes mód a vonal közepén, Shift+Enter új sor.
 - 2026-12-10 · Vonal: a „Vastag” stílus és animációja megszűnt (a régi adat eggyel vastagabb sima vonal); nyíl nélküli végen kerek a vonalvég.

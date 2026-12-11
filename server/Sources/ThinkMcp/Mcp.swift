@@ -322,7 +322,7 @@ struct McpServer: @unchecked Sendable {
                                      "if_revision": ["type": "integer", "description": "The `revision` of your last picture: if the sheet has not changed since, you get `unchanged: true` and no picture."],
                                      "highlight": ["type": "string", "enum": ["changed"], "description": "\"changed\": boxes that changed since your last picture of this sheet are framed in orange."]])),
         ("check_sheet", false, pathTool("check_sheet", "Check a sheet without a picture",
-            "Finds layout problems from the sheet's geometry and returns them as a short list: overlapping boxes, boxes touching each other (`too_close`), text the box would cut off, judged with the same line breaking as the picture (shape, uppercase, the theme's font; `needed_width`, `needed_height`), boxes sticking out of their container, lines running through other boxes, line labels overlapping each other or a box, isolated boxes, and the number of line crossings. Lines are checked as straight lines between their boxes. Much cheaper and more exact than view_sheet: call it after building or rearranging a sheet, fix what it lists (edit_sheet, arrange_sheet), and use view_sheet only to judge the overall look. The writing tools (create_sheet, add_to_sheet, edit_sheet, arrange_sheet) already return `issues` for the boxes they touched.",
+            "Finds layout problems from the sheet's geometry and returns them as a short list: overlapping boxes, boxes touching each other (`too_close`), text the box would cut off, judged with the same line breaking as the picture (shape, uppercase, the theme's font; `needed_width`, `needed_height`), boxes sticking out of their container, lines running through other boxes, line labels overlapping each other or a box, a box's name (above it) or comment (below it) and a junction's label lying on a box or on other text (`name_overlap`, `comment_overlap`, `junction_label_overlap`; `with` says what it hits, `with_id` which one), lines running through such text (`line_through_text`), isolated boxes, and the number of line crossings. Lines and labels are checked as they are drawn (arcs, waves, zigzags, the wrapped label). Much cheaper and more exact than view_sheet: call it after building or rearranging a sheet, fix what it lists (edit_sheet, arrange_sheet), and use view_sheet only to judge the overall look. The writing tools (create_sheet, add_to_sheet, edit_sheet, arrange_sheet) already return `issues` for the boxes they touched.",
             note: sheetNote)),
         ("create_folder", true, [
             "name": "create_folder", "title": "Create a folder",
@@ -399,7 +399,7 @@ struct McpServer: @unchecked Sendable {
                 ] as [String: Any]] as [String: Any]
             ])),
         ("arrange_sheet", true, pathTool("arrange_sheet", "Rearrange the boxes of a sheet",
-            "Lays out all boxes of a sheet again in the chosen style; sizes stay, the lines give the hierarchy. Locked boxes do not move (nor what is inside them, nor the containers around them); a line end that is not attached to a box moves with the box at the other end. Use it when the user asks to tidy up, or wants a tree, a strict grid, or a playful / artistic arrangement.",
+            "Lays out all boxes of a sheet again in the chosen style; sizes stay, the lines give the hierarchy, and each box's name (above it) and comment (below it) get room too. Locked boxes do not move (nor what is inside them, nor the containers around them); a line end that is not attached to a box moves with the box at the other end. Use it when the user asks to tidy up, or wants a tree, a strict grid, or a playful / artistic arrangement.",
             note: sheetNote, destructive: false,
             extra: ["layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote]], required: ["layout"])),
         ("move_sheet", true, pathTool("move_sheet", "Move or copy a sheet", "Moves a sheet to another folder (links pointing to it follow), or copies it there with `copy`. The target folder may be in another project you can edit: then the sheet is copied there with its files and web pages, and a move puts the original into the source project's trash (a person can restore it); links in the source project that point to it do not follow and are listed as `broken_links`. Returns the new path.",
@@ -1552,10 +1552,21 @@ struct McpServer: @unchecked Sendable {
                         abs(other.position.x - point.x) < (other.width + width) / 2 + 20 && abs(other.position.y - point.y) < (other.height + height) / 2 + 20
                     }
                 }
+                // A vonal a rajz szerinti útján (a téma az egyenest is ívvé hajlíthatja): a táblázatból és a jelölt helyű
+                // diagramból álló kis lapon rajzolva (DrawnGeometry), ugyanazzal a megjelenéssel.
+                var probeTaken = Set(sheet.edges.map(\.id))
+                let probeEdge = try Outline.edge(from: table.id, to: chart.id, link: OutlineLink(from: table.id, to: chart.id, arrow: "none"),
+                                                 curved: false, taken: &probeTaken, at: "chart")
                 func clear(_ point: Point) -> Bool {
-                    !sheet.nodes.contains { other in
+                    var candidate = chart
+                    candidate.position = point
+                    let drawn = DrawnGeometry()
+                    _ = renderWorksheetCanvas(Worksheet(appearance: sheet.appearance, title: "", nodes: [table, candidate], edges: [probeEdge]),
+                                              siteHost: nil, showGrid: false, geometry: drawn)
+                    let route = drawn.wires[probeEdge.id] ?? [table.position, point]
+                    return !sheet.nodes.contains { other in
                         other.id != table.id && !other.isJunction
-                            && SheetCheck.crosses(table.position, point, SheetCheck.Rect(centre: other.position, width: other.width, height: other.height))
+                            && SheetCheck.crosses(route, SheetCheck.Rect(centre: other.position, width: other.width, height: other.height).corners)
                     }
                 }
                 let column = chart.position.x

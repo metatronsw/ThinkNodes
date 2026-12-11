@@ -355,8 +355,13 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   (`overlap`, a fedés területével), a rajzon levágott szöveg (`text_overflow`, a rajzoló tördelésével: alakzat, nagybetűsítés, a téma betűje; `needed_width`, `needed_height`), konténerből kilógó doboz
   (`outside_container`), dobozon átfutó vonal (`line_through_box`), egymásra vagy dobozra lógó vonalfelirat
   (`label_overlap`, `label_on_box`), elszigetelt doboz (`isolated`, ha a lapon van vonal), és a vonalkeresztezések száma
-  (`crossings`). A vonalat a két doboza közti egyenesként vizsgálja (a görbe vonal ettől eltérhet); a szöveg magasságát
-  a szerkesztő betűszélességeivel becsüli.
+  (`crossings`). A dobozon kívüli szöveg is számít (2026-12-11): a doboz neve (`name_overlap`) és megjegyzése
+  (`comment_overlap`), a csomópont címkéje (`junction_label_overlap`) dobozra vagy más szövegre lóg – a `with` mondja meg,
+  mire (`box`, `name`, `comment`, `junction_label`, `line_label`), a `with_id` melyikre –, és a szövegen átfutó vonal
+  (`line_through_text`: `text`, `of`). A vonal útját és a feliratok helyét a rajzoló adja: az íves, hullámos, zigzag vonal
+  és a csomóponton át futó út úgy számít, ahogy kirajzolódik; a vonalfelirat a valódi tördelésével, módjával és
+  betűméretével. A szöveg magasságát a szerkesztő betűszélességeivel becsüli.
+- Az `arrange_sheet` és az új lap elrendezése a doboz nevének (fölötte) és megjegyzésének (alatta) is helyet hagy.
 - Az író eszközök (`create_sheet`, `add_to_sheet`, `edit_sheet`, `arrange_sheet`, `add_chart`) válasza `issues` mezőben
   ugyanezt adja az általuk érintett dobozokra és vonalakra (legfeljebb 20), így többnyire külön hívás sem kell.
 - A `check_sheet` az összeérő (10 egységnél közelebbi) dobozokat is jelzi (`too_close`), a vonal feliratát takaró saját

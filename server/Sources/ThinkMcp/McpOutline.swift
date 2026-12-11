@@ -156,6 +156,11 @@ extension Outline {
             try? style.apply(to: &probe, project: project, at: "")
             Self.grow(&probe, theme: theme)
             return (probe.width, probe.height)
+        } outside: { i, size in
+            // A doboz neve fölötte (a doboz szélességére tördelve): annyi hely kell fölötte.
+            let name = nodes[i].name?.split(whereSeparator: \.isNewline).joined(separator: " ")
+            return Self.outside(Idea(id: "probe", position: Point(x: 0, y: 0), width: size.w, height: size.h,
+                                     boxName: name.map { String($0.prefix(Idea.nameLimit)) }))
         }
         let children = placed.children, size = placed.size
         // Új lapon a rajz közepe az origó; meglévő lapon a meglévő dobozoktól jobbra, a tetejükhöz igazítva.
@@ -271,9 +276,27 @@ extension Outline {
         var outer: (w: Double, h: Double)
     }
 
+    /// A dobozon kívüli szöveg helyigénye (a doboz neve fölötte, a megjegyzése alatta): ennyi hely kell a doboz fölött és
+    /// alatt, és legalább ilyen széles sáv (a doboznál szélesebb név vagy megjegyzés).
+    typealias Outside = (top: Double, bottom: Double, width: Double)
+
+    /// A doboz nevének és megjegyzésének helyigénye a rajzoló mértanával (outsideTextBoxes).
+    static func outside(_ node: Idea) -> Outside {
+        var result: Outside = (0, 0, 0)
+        for area in outsideTextBoxes(node) {
+            result.top = max(result.top, -node.height / 2 - area.y0)
+            result.bottom = max(result.bottom, area.y1 - node.height / 2)
+            result.width = max(result.width, area.x1 - area.x0)
+        }
+        return result
+    }
+
     /// - `known`: a lapon már meglévő dobozok azonosítói (a `parent` rájuk is mutathat; `inside` nem).
     /// - `leaf`: a nem konténer doboz mérete.
-    func placement(known: Set<String>, leaf: (Int) -> (w: Double, h: Double)) throws -> Placement {
+    /// - `outside`: a doboz (konténer is) neve és megjegyzése a doboz mérete mellett; az elrendezés ezzel a nagyobb
+    ///   helyigénnyel számol, a `corner` a doboz saját bal felső sarka marad.
+    func placement(known: Set<String>, leaf: (Int) -> (w: Double, h: Double),
+                   outside: (Int, (w: Double, h: Double)) -> Outside = { _, _ in (0, 0, 0) }) throws -> Placement {
         let index = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Konténerek: gyermeklista.
         var children = [[Int]](repeating: [], count: nodes.count)
@@ -308,14 +331,23 @@ extension Outline {
         }
         // Méretek (belülről kifelé) és helyek.
         var size = [(w: Double, h: Double)](repeating: (0, 0), count: nodes.count)
+        // A helyigény (a doboz a nevével és megjegyzésével) és benne a doboz bal felső sarka.
+        var foot = [(w: Double, h: Double)](repeating: (0, 0), count: nodes.count)
+        var inset = [(x: Double, y: Double)](repeating: (0, 0), count: nodes.count)
+        func reserve(_ i: Int) {
+            let extra = outside(i, size[i])
+            let width = max(size[i].w, extra.width)
+            foot[i] = (width, size[i].h + extra.top + extra.bottom)
+            inset[i] = ((width - size[i].w) / 2, extra.top)
+        }
         var innerOffset = [(x: Double, y: Double)](repeating: (0, 0), count: nodes.count)
         var innerPlace = [[Int: (x: Double, y: Double)]](repeating: [:], count: nodes.count)
         func measure(_ i: Int) throws {
             let node = nodes[i]
-            guard !children[i].isEmpty else { size[i] = leaf(i); return }
+            guard !children[i].isEmpty else { size[i] = leaf(i); reserve(i); return }
             let own = Self.textSize(node.text, font: node.style.fontSize ?? 16)
             for child in children[i] { try measure(child) }
-            let inner = arrange(children[i], size: size)
+            let inner = arrange(children[i], size: foot)
             let header = node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : own.h - 12
             let width = max(inner.size.w + 2 * Self.padding, own.w)
             let height = header + inner.size.h + 2 * Self.padding
@@ -323,15 +355,18 @@ extension Outline {
             size[i] = (width, height)
             innerOffset[i] = ((width - inner.size.w) / 2, header + Self.padding)
             innerPlace[i] = inner.place
+            reserve(i)
         }
         for i in top { try measure(i) }
-        let outer = arrange(top, size: size)
+        let outer = arrange(top, size: foot)
         var corner = [(x: Double, y: Double)](repeating: (0, 0), count: nodes.count)
+        // `at`: a helyigény bal felső sarka; a doboz ettől `inset`-tel beljebb.
         func settle(_ i: Int, _ at: (x: Double, y: Double)) {
-            corner[i] = at
+            let box = (x: at.x + inset[i].x, y: at.y + inset[i].y)
+            corner[i] = box
             for child in children[i] {
                 let place = innerPlace[i][child] ?? (0, 0)
-                settle(child, (at.x + innerOffset[i].x + place.x, at.y + innerOffset[i].y + place.y))
+                settle(child, (box.x + innerOffset[i].x + place.x, box.y + innerOffset[i].y + place.y))
             }
         }
         for i in top { settle(i, outer.place[i] ?? (0, 0)) }

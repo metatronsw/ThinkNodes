@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-11 – AI (MCP): pontosabb ellenőrzés a dobozon kívüli szövegre, rendezés a nevekkel és megjegyzésekkel
+
+- **Ellenőrzés (`check_sheet`, az író eszközök `issues` mezője):** jelzi, ha a doboz neve (`name_overlap`) vagy megjegyzése (`comment_overlap`), illetve a csomópont címkéje (`junction_label_overlap`) másik dobozra vagy szövegre lóg, és ha vonal fut át ilyen szövegen (`line_through_text`). A vonalakat a rajzolt útjuk szerint vizsgálja (íves, hullámos, zigzag, csomóponton át), a vonalfeliratot a valódi tördelésével és módjával.
+- **Rendezés (`arrange_sheet`, új lap):** a doboz neve és megjegyzése is helyet kap, rendezés után nem lóg másik dobozra. A diagram (`add_chart`) helye a vonal rajzolt útja szerint dől el (a téma ívessé hajlította vonal sem fut át más dobozon).
+
 ## 2026-12-10 este – Vonalfelirat több sorban és vízszintesen; „Vastag” vonalstílus megszűnt; csomópontméretek; új dobozformák; egyforma szövegmargó
 
 - **Vonalfelirat:** több soros és tördelhető, sima szöveg, mindig középre igazítva. A vonal fölött a sor legfeljebb a vonal 90%-a, a vonalban 80%-a; új mód: **vízszintesen a vonal közepén** (a vonal a felirat körül megszakad, a felirat nem követi a vonal irányát, csak a Shift+Enter tör sort). Szerkesztéskor a Shift+Enter új sort kezd. Hossza legfeljebb 300 karakter.

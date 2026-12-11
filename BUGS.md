@@ -14,6 +14,10 @@ Jelölés – minden tétel ezzel kezdődik:
 + Szemmel nincs megnézve: a nyíl és a szár közti rés eltűnt-e (Safari, Chrome), a kerek vonalvég, a hullámos / zigzag vonal egyenes vége, az új szövegmargó (10 / 12).
 - A csomópont fogója távoli nézetben nagyobb lett (CSS); hogy a gyakorlatban a vonalvég helyett valóban a csomópontot fogja-e meg, böngészős próba nem volt.
 
+### MCP: ellenőrzés és rendezés a dobozon kívüli szöveggel (2026-12-11)
+- Az előnézetes (linkes) doboz alatti megjegyzés (`text_is: comment`) helyét a rajzoló `outsideTextBoxes` csak sima dobozra adja: ha a rajzon az előnézetes doboz alatt is van szöveg, az ellenőrzés és a rendezés még nem számol vele.
+- A konténer saját neve a rendezésben helyet kap, de a konténer fejlécének szövegével együtt valódi AI-menetben nem próbáltuk ki (`test/` alatti próbalapon).
+
 ### MCP: másik menet hibalistája (2026-12-10, `test/mcp-proba-2`)
 + A rögzített tartalmú konténer üzenete (húzás és méretezés közben) szemmel nincs megnézve a szerkesztőben.
 + A vonalfelirat új mérete (felső korlát: 22 px, vastag vonalon 40 px; a pontozott vonal nem duplázza) szemmel nincs megnézve a szerkesztőben.

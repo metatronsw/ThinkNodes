@@ -261,6 +261,40 @@ package func junctionLabelPlacement(_ node: Idea, directions: [Point]) -> (angle
     return (angle, r, 4, "start")
 }
 
+/// A rajz mértani adatai az ellenőrzéshez (MCP check_sheet): a vonalak rajzolt útja (a csúcstól csúcsig, a görbéken
+/// mintavételezve) és a vonalfeliratok befoglaló négyszöge (a forgatott felirat négy sarka), a munkalap koordinátáiban.
+/// A `renderWorksheetCanvas` tölti ki, ha megkapja; így az ellenőrzés pontosan azt látja, amit a rajz.
+package final class DrawnGeometry {
+    package var wires: [String: [Point]] = [:]
+    package var wireLabels: [String: [Point]] = [:]
+    package init() {}
+}
+
+/// Az automatikus címkéjű csomópont vonalainak iránya a középpontjából (a másik vég doboza vagy szabad pontja felé).
+package func junctionDirections(_ node: Idea, in board: Worksheet) -> [Point] {
+    board.edges.compactMap { edge -> Point? in
+        let other: Point?
+        if edge.source == node.id { other = edge.target.node.flatMap { id in board.nodes.first { $0.id == id }?.position } ?? edge.target.point }
+        else if edge.target.node == node.id { other = edge.source.flatMap { id in board.nodes.first { $0.id == id }?.position } ?? edge.sourcePoint }
+        else { return nil }
+        return other.map { Point(x: $0.x - node.position.x, y: $0.y - node.position.y) }
+    }
+}
+
+/// A csomópont címkéjének befoglaló négyszöge (négy sarok, a munkalap koordinátáiban; nodeSVG címkéjének párja: 14-es
+/// betű, alapvonal a `junctionLabelPlacement` szerint, a pont körül elforgatva). Címke nélkül nil.
+package func junctionLabelCorners(_ node: Idea, in board: Worksheet) -> [Point]? {
+    guard node.isJunction, !node.text.isEmpty else { return nil }
+    let place = junctionLabelPlacement(node, directions: node.labelAuto == true ? junctionDirections(node, in: board) : [])
+    let width = textWidth(node.text, size: 14)
+    let left = place.anchor == "end" ? place.x - width : place.anchor == "middle" ? place.x - width / 2 : place.x
+    let top = place.y - 14 * 0.8, bottom = place.y + 14 * 0.25
+    let radians = place.angle * Double.pi / 180, c = cos(radians), s = sin(radians)
+    return [(left, top), (left + width, top), (left + width, bottom), (left, bottom)].map { x, y in
+        Point(x: node.position.x + x * c - y * s, y: node.position.y + x * s + y * c)
+    }
+}
+
 /// A vonal feliratának sortávolsága és tördelése (geometry.js wrapWireLabel párja; egyezniük kell): a `\n` mindig sortörés,
 /// `maxWidth > 0` mellett a szavak a sor szélességéig férnek (egy túl hosszú szó a saját sorában marad).
 package let wireLabelLineHeight = 1.25
@@ -1965,7 +1999,8 @@ package func boardSVG(_ board: Worksheet, siteHost: String? = nil, assetBase: St
 package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetBase: String? = nil, linkBase: String? = nil,
                            frame: (x: Double, y: Double, width: Double, height: Double)? = nil, aspect: Double? = nil,
                            fileText: (Idea) -> String? = { _ in nil }, markdownSource: Bool = false,
-                           anchors: WebAnchors = [:], showGrid: Bool = true, only: Set<String>? = nil) -> String {
+                           anchors: WebAnchors = [:], showGrid: Bool = true, only: Set<String>? = nil,
+                           geometry: DrawnGeometry? = nil) -> String {
     let graphics = Themes.catalog.first { $0.id == board.appearance?.theme }?.graphics
     // Vászonszín háttérmód: a doboz felülete a munkalap háttérszínét kapja (editor.js surfaceColor); a papír (cetli) kivétel.
     // Összecsukott konténer: a tartalma nem rajzolódik, a vonalai a konténerhez futnak (collapsedView).
@@ -2327,20 +2362,19 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         }
         let sunk = [sunkLayer(edge.source, edge.sourceAnchor), sunkLayer(edge.target.node, edge.target.anchor)].compactMap { $0 }.min()
         let wireLayer = dataLinks.contains(edge.id) || freeEnded ? 0 : min(freeWireLayer, sunk ?? freeWireLayer)
-        guard let label else { return (wireLayer, wirePath()) }
-        let samples: [Point]
-        if !corners.isEmpty {
-            samples = [beginning] + corners.flatMap { bend in
-                (0...8).map { i in
-                    let t = Double(i) / 8, u = 1 - t
-                    return Point(x: bend.entry.x*u*u + bend.corner.x*2*u*t + bend.exit.x*t*t,
-                                 y: bend.entry.y*u*u + bend.corner.y*2*u*t + bend.exit.y*t*t)
-                }
-            } + [ending]
-        } else if command == "L" {
-            samples = vertices
-        } else {
-            samples = (0...32).map { i in
+        // A vonal útja mintavételezve (a felirat helyéhez, és az ellenőrzésnek: DrawnGeometry).
+        func sampled() -> [Point] {
+            if !corners.isEmpty {
+                return [beginning] + corners.flatMap { bend in
+                    (0...8).map { i in
+                        let t = Double(i) / 8, u = 1 - t
+                        return Point(x: bend.entry.x*u*u + bend.corner.x*2*u*t + bend.exit.x*t*t,
+                                     y: bend.entry.y*u*u + bend.corner.y*2*u*t + bend.exit.y*t*t)
+                    }
+                } + [ending]
+            }
+            if command == "L" { return vertices }
+            return (0...32).map { i in
                 let t = Double(i) / 32, u = 1 - t
                 let weights = command == "Q" ? [u*u, 2*u*t, t*t] : [u*u*u, 3*u*u*t, 3*u*t*t, t*t*t]
                 return zip(vertices, weights).reduce(Point(x: 0, y: 0)) { sum, pair in
@@ -2348,6 +2382,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                 }
             }
         }
+        if let geometry { geometry.wires[edge.id] = sampled() }
+        guard let label else { return (wireLayer, wirePath()) }
+        let samples = sampled()
         let lengths = zip(samples, samples.dropFirst()).map { hypot($1.x-$0.x, $1.y-$0.y) }
         var remaining = lengths.reduce(0,+)/2
         var i = 0
@@ -2410,6 +2447,14 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         }
         let labelAttributes = hasGap ? " dominant-baseline=\"central\"" : ""
         let half = widest(rows) / 2, middle = ((baselines.first ?? 0) + (baselines.last ?? 0)) / 2
+        if let geometry {
+            // A felirat befoglaló négyszöge: középre zárt sorok; `central` jelzésnél az alapvonal a sor közepe.
+            let top = (baselines.first ?? 0) - (hasGap ? lineHeight / 2 : fontSize * 0.8)
+            let bottom = (baselines.last ?? 0) + (hasGap ? lineHeight / 2 : fontSize * 0.25)
+            geometry.wireLabels[edge.id] = [(-half, top), (half, top), (half, bottom), (-half, bottom)].map { x, y in
+                Point(x: center.x + x * cosine - y * sine, y: center.y + x * sine + y * cosine)
+            }
+        }
         let padding = max(28, fontSize + 12) + Double(rows.count - 1) * lineHeight / 2
         include(center.x - sine * middle, center.y + cosine * middle, abs(cosine) * half + abs(sine) * padding + padding, abs(sine) * half + abs(cosine) * padding + padding)
         let spans = zip(rows, baselines).map { "<tspan x=\"0\" y=\"\(number($0.1))\">\(escaped($0.0))</tspan>" }.joined()
@@ -2453,16 +2498,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             renderFresh(drawing, text: text, chartText: chartText)
         }
     }
-    // Az automatikus címkéjű csomópont vonalainak iránya a középpontjából (a másik vég doboza vagy szabad pontja felé).
-    func junctionDirections(_ node: Idea) -> [Point] {
-        board.edges.compactMap { edge -> Point? in
-            let other: Point?
-            if edge.source == node.id { other = edge.target.node.flatMap { id in board.nodes.first { $0.id == id }?.position } ?? edge.target.point }
-            else if edge.target.node == node.id { other = edge.source.flatMap { id in board.nodes.first { $0.id == id }?.position } ?? edge.sourcePoint }
-            else { return nil }
-            return other.map { Point(x: $0.x - node.position.x, y: $0.y - node.position.y) }
-        }
-    }
+    func junctionDirections(_ node: Idea) -> [Point] { ThinkRender.junctionDirections(node, in: board) }
     func renderFresh(_ drawing: IdeaDrawing, text: String?, chartText: String?) -> String {
         let node = drawing.node
         let destination = node.link.flatMap(target)
