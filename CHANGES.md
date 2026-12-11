@@ -1,5 +1,14 @@
 # Változások
 
+## 2026-12-11 – Derékszögű vonal automatikus vezetéssel; dobozok rendezése a szerkesztőben
+
+- **Új vonaltípus: „Derékszögű”.** A vonal derékszögű törésekkel fut, és magától vezetődik: kikerüli a dobozokat, a párhuzamos vonalak egymás mellett mennek, az egy dobozból induló vagy oda érkező vonalak nem keresztezik egymást. Logikailag egy vonal marad a két vége között; a töréspontok csak a rajzát adják, kézzel nem szerkeszthetők. A régi vonaltípusok változatlanok.
+- **Mikor vezetődik újra:** doboz vagy vonalvég elengedésekor, átméretezéskor, törléskor, átkötéskor – csak az érintett vonalak, a mozdulat visszavonási lépésébe olvasztva. Húzás közben a vonal az utolsó töréspontjától derékszögű töréssel követi a mozgó véget. A szabad végű vonal és a csomópontra kötött vonal is vezetődik; csomópont a vonal bármely pontjára beszúrható (két külön vonal lesz).
+- **Parancsok:** a vonal menüjében „Újravezetés”, a vászon menüjében „Derékszögű vonalak újravezetése”. A vonal eszközei között „Automatikus vezetés” kapcsoló: ha az AI kézzel adott utat egy vonalnak, ezzel adható vissza az automatikának.
+- **Vonalak összefogása (közös törzs):** a dobozon bekapcsolva az egyforma megjelenésű derékszögű vonalai ugyanott hagyják el a dobozt, együtt futnak, és később ágaznak szét; az elágazásnál pont jelzi. Továbbra is külön vonalak.
+- **Dobozok rendezése a szerkesztőben:** a hat elrendezés (fa lefelé, fa jobbra, rács, sugaras, laza, rétegzett) mostantól a szerkesztőből is kérhető: a vászon menüjéből az egész lapra, csoportos kijelölésen csak a kijelölt dobozokra (a lap többi része a helyén marad), konténeren a konténer tartalmára (a konténer a tartalmához méreteződik). Mindig külön parancs, magától soha nem fut; egy visszavonási lépés. A derékszögű vonalak utána újravezetődnek.
+- **AI (MCP):** a vonal `line: ortho` típusa; a szerver minden írás után újravezeti az érintett derékszögű vonalakat. Új `route_lines` eszköz (újravezetés, kért oldal: `from_side` / `to_side`, távolságok, `bundle` / `unbundle`); a vonal `via` mezőjével kézi út adható (`route: manual`), a `route: auto` visszaadja az automatikának. Az `arrange_sheet` új mezői: `boxes` (csak ezek a dobozok), `inside` (egy konténer tartalma).
+
 ## 2026-12-11 – AI (MCP): pontosabb ellenőrzés a dobozon kívüli szövegre, rendezés a nevekkel és megjegyzésekkel
 
 - **Ellenőrzés (`check_sheet`, az író eszközök `issues` mezője):** jelzi, ha a doboz neve (`name_overlap`) vagy megjegyzése (`comment_overlap`), illetve a csomópont címkéje (`junction_label_overlap`) másik dobozra vagy szövegre lóg, és ha vonal fut át ilyen szövegen (`line_through_text`). A vonalakat a rajzolt útjuk szerint vizsgálja (íves, hullámos, zigzag, csomóponton át), a vonalfeliratot a valódi tördelésével és módjával.

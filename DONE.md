@@ -1,3 +1,8 @@
+- 2026-12-11 · Új „Derékszögű” (`ortho`) vonaltípus töréspontokkal (`via`), a két rajzolóban egyformán; a szerver útkeresője (LineRouting.swift) kikerüli a dobozokat és egymás mellé teszi a párhuzamos vonalakat.
+- 2026-12-11 · Szerkesztő: a derékszögű vonalak elengedéskor maguktól újravezetődnek (`/api/route-lines`), a változás a mozdulat visszavonási lépésébe kerül; „Újravezetés” és „Automatikus vezetés” parancs.
+- 2026-12-11 · MCP: `line: ortho`, `via` / `route` mező, automatikus újravezetés minden írás után, új `route_lines` eszköz.
+- 2026-12-11 · Dobozrendezés a szerkesztőben (`/api/arrange`): az egész lap, a kijelölt dobozok vagy egy konténer tartalma; `arrange_sheet` `boxes` / `inside`.
+- 2026-12-11 · Közös törzs: a doboz „Vonalak összefogása” kapcsolója, elágazási pont mindkét rajzolóban; `route_lines` `bundle` / `unbundle`.
 - 2026-12-11 · MCP: a `view_sheet` SVG-szövegként is adhatja a rajzot (`format: "svg"`), leírással, mikor melyiket érdemes kérni.
 - 2026-12-11 · MCP-ellenőrzés: a doboz neve, megjegyzése és a csomópont címkéje is számít (`name_overlap`, `comment_overlap`, `junction_label_overlap`, `line_through_text`).
 - 2026-12-11 · MCP-ellenőrzés: a vonalak a rajzolt útjuk (ív, hullám, zigzag), a feliratok a valódi tördelésük szerint; térbeli index, 1000 dobozon is gyors.

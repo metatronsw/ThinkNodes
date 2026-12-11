@@ -8,6 +8,16 @@ Jelölés – minden tétel ezzel kezdődik:
 # .web képek szerveres raszterezése (HeadlessChrome)
 + A „Rendering…” felirat sorban állása szemmel: ha a projekt képe a szerveren vár, a felirat „(sorban vár)” vagy „(még N kép vár)” kiegészítést kap (új `/api/web-render-queue` útvonal, 2 mp-enként kérdezi). Géppel csak az útvonal válasza volt ellenőrizve; a várakozást több projekt egyidejű képkérésével lehet előidézni.
 
+# Derékszögű vonal és vonalvezetés (`route` ág, `server/docs/vonalvezetes-plan.md`)
+- Az útkereső ideje nagy lapon: 300 doboz / ~400 vonal teljes újravezetése debug buildben ~10 mp; release-ben mérni kell, és ha kell, gyorsítani (az A* állapotszáma, a keresési ablak). A részleges (elengedés utáni) újraszámolás ennél jóval kisebb.
+- A dobozon kívüli szöveg (név, megjegyzés) nem része az akadálynak: a vonal átmehet rajta.
+- A felirat a vonal felénél áll, nem a leghosszabb szakaszon; közös törzsnél a feliratok a törzsön egymásra kerülhetnek (a terv szerint a szétválás utáni szakaszra kellene tenni).
+- Csomópont beszúrásakor a két fél töréspontjai nem osztódnak szét, hanem törlődnek és újraszámolódnak (a terv szétosztást írt).
+- Rendezés konténeren belül: a megnőtt konténer rálóghat a szomszédaira (a külső dobozok nem húzódnak el), és a külső konténere sem nő vele.
+- Közös törzs: a köteg vonalai nem mindig ugyanabban a pontban ágaznak le (az egyik a rés közepén, a másik a céldobozok előtt); szebb volna egy közös elágazási oszlop.
+* Kell-e „Rendezés” parancs a hagyományos (szöveges) helyi menübe is, vagy elég a gyors eszközökben és a vászon menüjében?
+* Közös törzs: jó-e, hogy dobozonként kapcsolható (minden egyforma vonalára), vagy vonalcsoportonként kellene?
+
 # Oldaltérkép
 
 # Görgethető dobozok: szinkron, mentés, Safari-lassulás (felhasználói visszajelzés, 2026-12-05, 1.33 után)

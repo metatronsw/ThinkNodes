@@ -5,6 +5,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Derékszögű vonal, vonalvezetés, dobozrendezés (2026-12-11, `route` ág)
++ Szemmel nincs megnézve a szerkesztőben: derékszögű vonal rajzolása és típusváltás, újravezetés doboz / vonalvég elengedésekor, húzás közbeni ideiglenes alak, visszavonás egy lépésben, „Újravezetés”, „Automatikus vezetés”.
++ Szemmel nincs megnézve: „Dobozok rendezése” a vászon menüjéből, csoportos kijelölésen és konténeren (új ikonok a gyors eszközökben), „Vonalak összefogása” és az elágazási pont.
+- Böngészőben nincs kipróbálva a `/api/route-lines` és a `/api/arrange` végpont a szerkesztőből (csak egységtesztek és a szerkesztő Node-tesztjei futottak).
+- Nincs mérve: a húzás indulási késése és a pásztázás a változások után (`chrome-dragdelay.mjs`); az útkereső ideje release buildben.
+
 ### Szerkesztő: üzenetsáv, csomópont, formák (2026-12-10)
 + Szemmel nincs megnézve: az üzenetsáv helye (középen, a gombsor fölött a gombok és a vászon széle közti réssel; kis és összehúzott ablakban is), és hogy a kapcsolat megszakadása csak itt jelenik meg.
 + Szemmel nincs megnézve: csomópont 5 / 10 / 20 méretben (a vonal rés nélkül fut be, a nyílhegy 2 egységre áll meg), a ±90° fölött megforduló és az automatikus címke, a címke a vonalak és dobozok fölött.

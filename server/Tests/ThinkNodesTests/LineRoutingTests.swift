@@ -219,14 +219,17 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
         let route = orthoRoute(OrthoBox(sheet.nodes[0], point: sheet.nodes[0].position), OrthoBox(target, point: target.position), via: edge.viaPoints, ends: edge.viaAt)
         paths.append([route.from] + route.points + [route.to])
     }
-    // Mindhárom vonal ugyanott hagyja el a dobozt, és a két szélső egy közös pontban válik el a középsőtől.
+    // Mindhárom vonal ugyanott hagyja el a dobozt, és a két szélső a középső törzséről ágazik le.
     let starts: [Point] = paths.map { $0[0] }
     #expect(starts[0] == starts[1])
     #expect(starts[1] == starts[2])
     let forks = orthoForks(paths)
     #expect(!forks[0].isEmpty)
     #expect(!forks[2].isEmpty)
-    #expect(forks[0].first == forks[2].first)
+    // Az elágazás a középső (egyenes) vonal törzsén van.
+    let upper: Double = forks[0].first?.y ?? -1, lower: Double = forks[2].first?.y ?? -1
+    #expect(upper == 0)
+    #expect(lower == 0)
     // Kikapcsolva külön indulnak: nincs elágazási pont.
     sheet.nodes[0].bundle = nil
     _ = sheet.routeOrthoLines(all: true)
@@ -249,4 +252,41 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     #expect(forks[1] == [Point(x: 50, y: 0)])
     #expect(forks[2] == [Point(x: 50, y: 0)])
     #expect(forks[3] == [Point(x: 120, y: -80), Point(x: 50, y: 0)])
+}
+
+// Próbalap a szerkesztőhöz (a Test projekt `vonalvezetes` mappájába): csak kérésre fut, a kimenet helye a
+// TN_ROUTE_DEMO környezeti változóban (pl. projects/test/vonalvezetes/vonalvezetes.thnode).
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TN_ROUTE_DEMO"] != nil))
+func writeRoutingDemoSheet() throws {
+    func node(_ id: String, _ text: String, _ x: Double, _ y: Double, w: Double = 160, h: Double = 70, parent: String? = nil) -> Idea {
+        var item = Idea(id: id, text: text, position: Point(x: x, y: y), width: w, height: h)
+        item.parent = parent
+        return item
+    }
+    func wire(_ id: String, _ a: String, _ b: String, label: String? = nil) -> Connection {
+        var line = Connection(id: id, source: a, target: ConnectionTarget(node: b), type: .ortho)
+        line.label = label
+        return line
+    }
+    var hub = node("forras", "Forrás (összefogott vonalak)", -700, 0)
+    hub.bundle = true
+    let host = Idea(id: "kont", text: "", position: Point(x: 620, y: 420), width: 520, height: 300, container: true)
+    let nodes = [hub, node("a", "A cél", -250, -220), node("b", "B cél", -250, 0), node("c", "C cél", -250, 220),
+                 node("akadaly", "Akadály", 80, 0, w: 180, h: 200), node("vege", "Vége", 420, 0),
+                 node("fent", "Fent", 420, -260), node("lent", "Lent", 80, 420),
+                 host, node("k1", "Belül 1", 480, 420, parent: "kont"), node("k2", "Belül 2", 760, 420, parent: "kont")]
+    var loose = Connection(id: "szabad", source: "fent", target: ConnectionTarget(point: Point(x: 800, y: -120)), type: .ortho)
+    loose.endArrow = true
+    let edges = [wire("fa", "forras", "a"), wire("fb", "forras", "b"), wire("fc", "forras", "c"),
+                 wire("bv", "b", "vege", label: "megkerüli"), wire("av", "a", "vege"), wire("cv", "c", "vege"),
+                 wire("af", "a", "fent"), wire("cl", "c", "lent"), wire("lk", "lent", "k1"), wire("k12", "k1", "k2"), wire("vk", "vege", "k2"), loose]
+    var sheet = Worksheet(title: "Vonalvezetés", text: "Derékszögű vonalak próbalapja: mozgasd a dobozokat, a vonalak elengedéskor újravezetődnek.", nodes: nodes, edges: edges)
+    let summary = sheet.routeOrthoLines(all: true)
+    try sheet.validate()
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let url = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TN_ROUTE_DEMO"]!)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try encoder.encode(sheet).write(to: url)
+    print("ROUTE_DEMO routed \(summary.routed.count) blocked \(summary.blocked) nested \(summary.nested)")
 }

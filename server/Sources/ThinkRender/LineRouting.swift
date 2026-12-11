@@ -130,6 +130,8 @@ private struct LineRouter {
     var hUse: [Int16] = [], vUse: [Int16] = [], hThrough: [Int16] = [], vThrough: [Int16] = []
     /// A rácsszakaszon futó közös törzsek jelei (a saját törzsével a vonal költség nélkül fut együtt).
     var bundleUse: [Int: Set<String>] = [:]
+    /// Rácspont → az ott áthaladó kötegek.
+    var bundleNodes: [Int: Set<String>] = [:]
     /// Köteg → a közös doboz kilépési pontja (rácspont, irány), amelyet az első vonala választott.
     var bundlePort: [String: (node: Int, direction: Int)] = [:]
     // A* munkaterület (vonalanként bélyeggel érvényesítve, törlés nélkül).
@@ -388,7 +390,8 @@ private struct LineRouter {
                     let own = bundle.map { bundleUse[edge * 2 + (horizontal ? 0 : 1)]?.contains($0) == true } ?? false
                     cost += own ? -length * 0.05 : length * Self.share * Double(min(used, 4))
                 }
-                if (horizontal ? vThrough[next] : hThrough[next]) > 0 { cost += Self.crossing }
+                // A saját kötegéről leágazás nem kereszteződés.
+                if (horizontal ? vThrough[next] : hThrough[next]) > 0, !(bundle.map { bundleNodes[next]?.contains($0) == true } ?? false) { cost += Self.crossing }
                 visit(next * 4 + nd, item.g + cost, Int32(state))
             }
         }
@@ -407,7 +410,10 @@ private struct LineRouter {
             let horizontal = a / nx == b / nx, edge = horizontal ? min(a, b) : min(a, b)
             if horizontal { hUse[edge] += 1; hThrough[a] += 1; hThrough[b] += 1 }
             else { vUse[edge] += 1; vThrough[a] += 1; vThrough[b] += 1 }
-            if let bundle { bundleUse[edge * 2 + (horizontal ? 0 : 1), default: []].insert(bundle) }
+            if let bundle {
+                bundleUse[edge * 2 + (horizontal ? 0 : 1), default: []].insert(bundle)
+                bundleNodes[a, default: []].insert(bundle); bundleNodes[b, default: []].insert(bundle)
+            }
         }
     }
 

@@ -337,6 +337,24 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
 
 Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellett „AI” jelzést kapnak.
 
+### Derékszögű vonalak és rendezés
+
+- **`line: "ortho"`** (a `links`, `add_links`, `update_links` vonalain): derékszögű vonal, amelyet a szerver vezet: kikerüli
+  a dobozokat, a párhuzamos vonalak egymás mellett futnak. Minden írás (`create_sheet`, `add_to_sheet`, `edit_sheet`,
+  `add_chart`, `arrange_sheet`) után az érintett derékszögű vonalak útja újraszámolódik; az AI-nak töréspontot adnia
+  nem kell. Ha egy vonal nem talál szabad utat, a válasz `unrouted_lines` mezője sorolja fel (egyenesen rajzolódik).
+- **Kézi út:** a vonal `via` mezője (`[[x, y], …]`, a `from` végtől a `to` végig) rögzíti az utat; a vonal `route: manual`
+  lesz, az automatika kihagyja, a `read_sheet` ilyenkor mutatja a `via`-t. `via: []` vagy `route: "auto"` visszaadja az
+  automatikának.
+- **`route_lines`** (`path`): újravezetés kérésre. `lines` (`id`, választható `from_side` / `to_side`: `top`, `right`,
+  `bottom`, `left` – a kért oldallal vezetett vonal megtartja az útját); nélküle a lap minden derékszögű vonala
+  (`keep_manual: false` a kézieket is). `margin` (távolság a dobozoktól, alap 16), `spacing` (távolság a párhuzamos
+  vonalak között, alap 12). `bundle` / `unbundle` (dobozazonosítók): a doboz egyforma megjelenésű derékszögű vonalai
+  közös törzsön indulnak és később ágaznak szét (a `read_sheet` a dobozon `bundle_lines: true`-t mutat). Tud `dry_run`-t.
+- **`arrange_sheet`** új mezői: `boxes` (csak ezek a dobozok rendeződnek a tartalmukkal; a csoport bal felső sarka a
+  helyén marad), `inside` (egy konténer tartalma; a konténer a tartalmához méreteződik). A szerkesztő ugyanezt a
+  rendezést kínálja a vászon menüjében, csoportos kijelölésen és konténeren.
+
 ## 8. Mit kérj az AI-tól (példák)
 
 - „Készíts táblázatot a havi forgalomról összesítő sorral, és mellé vonalgrafikont.”

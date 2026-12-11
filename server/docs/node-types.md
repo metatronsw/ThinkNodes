@@ -581,6 +581,17 @@ Vonal két doboz, csomópont vagy szabad pont között.
 - Panel: Vonal (címke, szín, vastagság) → Vonaltípus → Megjelenés → Végpontok.
 - A munkalap panelén vonal-alapértékek állíthatók.
 - Megjegyzés: a `zigzag` és a `lightning` felirata fel van cserélve („Villám” / „Zigzag”).
+- **Derékszögű vonal (`ortho`, 2026-12-11; `docs/vonalvezetes-plan.md`):** derékszögű törésekkel fut, az útját a
+  szerver számolja (`LineRouting.swift`): kikerüli a dobozokat, a párhuzamos vonalak egymás mellett mennek. A
+  töréspontok a vonalon tárolódnak (`via`: `[[x, y], …]`, legfeljebb 64; `viaAt`: a két vég közepe a számoláskor – ha
+  mindkét vég ugyanannyival mozdult, a rajzoló a töréspontokat is eltolja), kézzel nem szerkeszthetők. A vonal vége az
+  első / utolsó töréspont merőleges vetülete a doboz oldalára. Újravezetés: doboz vagy vonalvég elengedésekor, csak az
+  érintett vonalakra (`POST /api/route-lines`, állapot nélkül), a mozdulat visszavonási lépésébe olvasztva; húzás közben
+  az utolsó törésponttól derékszögű törés megy a mozgó végig. `route: "manual"`: kézzel (MCP-ből) adott út, az automatika
+  kihagyja; a vonal „Automatikus vezetés” kapcsolója oldja fel. Más típusra váltva a töréspontok törlődnek.
+- **Közös törzs:** a doboz `bundle: true` jelével („Vonalak összefogása”) az egyforma színű, vastagságú, megjelenésű és
+  nyilazású derékszögű vonalai ugyanott hagyják el a dobozt és együtt futnak az elágazásig; ott pont rajzolódik
+  (`orthoForks` mindkét rajzolóban).
 
 **Döntések (elfogadva):**
 1. **Felirat = `text` képesség, egyszerűsítve:** a címke egysoros marad (markdown nélkül), mert a vonal mentén fut.
