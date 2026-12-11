@@ -419,6 +419,9 @@ package struct Idea: Codable, Equatable, Sendable {
     /// Összecsukott (struktúra-)konténer: csak a neve és az összegzése látszik; a tartalma nem rajzolódik, a rá mutató vonalak
     /// a konténerhez futnak (Rendering.swift collapsedView). Csak dobozon.
     package var collapsed: Bool?
+    /// Közös törzs (docs/vonalvezetes-plan.md 8.): a doboz egyforma megjelenésű derékszögű vonalai a szétválásig egy
+    /// úton futnak. Csak látvány: a vonalak külön vonalak maradnak.
+    package var bundle: Bool?
     /// Címkék (`#címke`): a naplóbejegyzések ezen keresztül is a dobozhoz köthetők. Tárolt alak:
     /// `#` nélkül, kisbetűvel (ThinkTrack `TrackText.normalizedTag`); legfeljebb 32, a vásznon nem látszanak.
     package var tags: [String]?
@@ -446,7 +449,7 @@ package struct Idea: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, type, text, file, fitText, shape, fill, backgroundMode, animation, bold, italic, underline, font, justified, link
         case angle, labelAuto, parent, container, locked, textFlow, elevated, staticPreview, webPublic, webScripts, webView, webScale, webSnapshot, webManual, webPlain, webPage, webScroll, uppercase, frame, frameWidth, scroll, chart, contentFit
-        case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, tags, github, comment, instance
+        case structure, list, nameNote, computed, hint, layoutWidth, layoutHeight, collapsed, bundle, tags, github, comment, instance
         case instanceNo = "no"
         case boxName = "name"
         case position = "pos", width = "w", height = "h", textColor = "textCol"
@@ -1086,6 +1089,7 @@ extension Idea {
         layoutWidth = try? fields.decode(Double.self, forKey: .layoutWidth)
         layoutHeight = try? fields.decode(Double.self, forKey: .layoutHeight)
         collapsed = (try? fields.decode(Bool.self, forKey: .collapsed)) == true ? true : nil
+        bundle = (try? fields.decode(Bool.self, forKey: .bundle)) == true ? true : nil
         tags = Idea.normalizedTags(try? fields.decode([String].self, forKey: .tags))
         comment = (try? fields.decode(String.self, forKey: .comment)).flatMap { $0.isEmpty ? nil : $0 }
         instance = try? fields.decode(String.self, forKey: .instance)

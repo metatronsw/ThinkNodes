@@ -1,0 +1,204 @@
+import Foundation
+import Testing
+@testable import ThinkRender
+
+// Derékszögű vonalak automatikus vezetése (LineRouting.swift, docs/vonalvezetes-plan.md 3. szakasz).
+
+private func box(_ id: String, _ x: Double, _ y: Double, _ w: Double = 140, _ h: Double = 80, parent: String? = nil) -> RouteObstacle {
+    RouteObstacle(id: id, x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, parent: parent)
+}
+private func centre(_ o: RouteObstacle) -> Point { Point(x: (o.x0 + o.x1) / 2, y: (o.y0 + o.y1) / 2) }
+private func link(_ id: String, _ a: RouteObstacle, _ b: RouteObstacle) -> RouteLine {
+    RouteLine(id: id, source: RouteEnd(node: a.id, centre: centre(a)), target: RouteEnd(node: b.id, centre: centre(b)))
+}
+/// A rajzolt út (a rajzoló szerint): a két vég a dobozok oldalán, köztük a töréspontok.
+private func drawn(_ line: RouteLine, _ via: [Point], _ boxes: [RouteObstacle]) -> [Point] {
+    func ortho(_ end: RouteEnd) -> OrthoBox {
+        guard let node = end.node, let o = boxes.first(where: { $0.id == node }), !o.dot, !end.pinned else { return OrthoBox(x: end.centre.x, y: end.centre.y) }
+        return OrthoBox(x: (o.x0 + o.x1) / 2, y: (o.y0 + o.y1) / 2, w: (o.x1 - o.x0) / 2, h: (o.y1 - o.y0) / 2)
+    }
+    let route = orthoRoute(ortho(line.source), ortho(line.target), via: via)
+    return [route.from] + route.points + [route.to]
+}
+private func crosses(_ path: [Point], _ o: RouteObstacle) -> Bool {
+    zip(path, path.dropFirst()).contains { a, b in
+        max(a.x, b.x) > o.x0 + 0.5 && min(a.x, b.x) < o.x1 - 0.5 && max(a.y, b.y) > o.y0 + 0.5 && min(a.y, b.y) < o.y1 - 0.5
+    }
+}
+private func orthogonal(_ path: [Point]) -> Bool {
+    zip(path, path.dropFirst()).allSatisfy { abs($0.x - $1.x) < 0.01 || abs($0.y - $1.y) < 0.01 }
+}
+/// Két út valódi kereszteződéseinek száma (egy vízszintes és egy függőleges szakasz belső metszése).
+private func crossings(_ p: [Point], _ q: [Point]) -> Int {
+    var count = 0
+    for (a, b) in zip(p, p.dropFirst()) { for (c, d) in zip(q, q.dropFirst()) {
+        let (h0, h1, v0, v1): (Point, Point, Point, Point)
+        if abs(a.y - b.y) < 0.01 && abs(c.x - d.x) < 0.01 { (h0, h1, v0, v1) = (a, b, c, d) }
+        else if abs(a.x - b.x) < 0.01 && abs(c.y - d.y) < 0.01 { (h0, h1, v0, v1) = (c, d, a, b) }
+        else { continue }
+        if v0.x > min(h0.x, h1.x) + 0.01 && v0.x < max(h0.x, h1.x) - 0.01 && h0.y > min(v0.y, v1.y) + 0.01 && h0.y < max(v0.y, v1.y) - 0.01 { count += 1 }
+    } }
+    return count
+}
+
+/// Van-e a két útnak egymásra futó (azonos sávban átfedő) szakasza.
+private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
+    for (a1, b1) in zip(p, p.dropFirst()) { for (a2, b2) in zip(q, q.dropFirst()) {
+        let level1 = abs(a1.y - b1.y) < 0.01, level2 = abs(a2.y - b2.y) < 0.01
+        let upright1 = abs(a1.x - b1.x) < 0.01, upright2 = abs(a2.x - b2.x) < 0.01
+        if level1 && level2 && abs(a1.y - a2.y) < 2 {
+            let from: Double = max(min(a1.x, b1.x), min(a2.x, b2.x)), to: Double = min(max(a1.x, b1.x), max(a2.x, b2.x))
+            if to - from > 1 { return true }
+        }
+        if upright1 && upright2 && abs(a1.x - a2.x) < 2 {
+            let from: Double = max(min(a1.y, b1.y), min(a2.y, b2.y)), to: Double = min(max(a1.y, b1.y), max(a2.y, b2.y))
+            if to - from > 1 { return true }
+        }
+    } }
+    return false
+}
+
+@Test func routeGoesAroundTheBoxInTheWay() {
+    let a = box("a", -300, 0), b = box("b", 300, 0), c = box("c", 0, 0, 120, 200)
+    let line = link("l", a, b)
+    let result = routeLines(obstacles: [a, b, c], lines: [line])
+    let via = result.via["l"] ?? []
+    #expect(result.blocked.isEmpty && via.count >= 2)
+    let path = drawn(line, via, [a, b, c])
+    #expect(orthogonal(path), "\(path)")
+    #expect(!crosses(path, c) && !crosses(Array(path.dropFirst()), a) && !crosses(Array(path.dropLast()), b), "\(path)")
+}
+
+@Test func straightLineBetweenFacingBoxes() {
+    let a = box("a", -300, 0), b = box("b", 300, 20)
+    let line = link("l", a, b)
+    let via = routeLines(obstacles: [a, b], lines: [line]).via["l"] ?? []
+    let path = drawn(line, via, [a, b])
+    #expect(orthogonal(path) && Set(path.map(\.y)).count == 1, "\(path)")
+}
+
+@Test func parallelLinesRunSideBySide() {
+    let a = box("a", -300, 0), b = box("b", 300, 0), c = box("c", 0, 0, 120, 200)
+    let lines = [link("l1", a, b), link("l2", a, b), link("l3", a, b)]
+    let result = routeLines(obstacles: [a, b, c], lines: lines)
+    let paths = lines.map { drawn($0, result.via[$0.id] ?? [], [a, b, c]) }
+    for path in paths { #expect(orthogonal(path) && !crosses(path, c), "\(path)") }
+    // A csatlakozási pontok a doboz oldalán szétosztva, a vonalak nem fedik egymást.
+    #expect(Set(paths.map { $0[0].y }).count == 3, "\(paths.map { $0[0] })")
+    for i in 0..<3 { for j in (i + 1)..<3 {
+        #expect(crossings(paths[i], paths[j]) == 0, "\(paths[i]) × \(paths[j])")
+        let shared = overlapping(paths[i], paths[j])
+        #expect(!shared, "egymásra futó szakasz: \(paths[i]) / \(paths[j])")
+    } }
+}
+
+@Test func fanOutFromOneBoxDoesNotCross() {
+    let a = box("a", -300, 0)
+    let targets = [box("t1", 300, -300), box("t2", 300, -150), box("t3", 300, 0), box("t4", 300, 150), box("t5", 300, 300)]
+    let lines = targets.map { link("to-" + $0.id, a, $0) }
+    let all = [a] + targets
+    let result = routeLines(obstacles: all, lines: lines)
+    #expect(result.blocked.isEmpty)
+    let paths = lines.map { drawn($0, result.via[$0.id] ?? [], all) }
+    for path in paths { #expect(orthogonal(path), "\(path)") }
+    for i in paths.indices { for j in paths.indices where i < j { #expect(crossings(paths[i], paths[j]) == 0, "\(paths[i]) × \(paths[j])") } }
+}
+
+@Test func containerIsNoObstacleForItsOwnBoxes() {
+    let container = box("c", 0, 0, 500, 400), inner = box("in", -100, 0, 120, 60, parent: "c"), other = box("in2", 120, 100, 120, 60, parent: "c")
+    let outside = box("out", 600, 0), left = box("left", -600, 0)
+    let all = [container, inner, other, outside, left]
+    let leaving = link("leaving", inner, outside), within = link("within", inner, other), around = link("around", left, outside)
+    let result = routeLines(obstacles: all, lines: [leaving, within, around])
+    #expect(result.blocked.isEmpty, "\(result.blocked)")
+    let path = drawn(around, result.via["around"] ?? [], all)
+    #expect(orthogonal(path) && !crosses(path, container), "\(path)")
+    #expect(orthogonal(drawn(leaving, result.via["leaving"] ?? [], all)))
+    let inside = drawn(within, result.via["within"] ?? [], all)
+    #expect(inside.allSatisfy { abs($0.x) <= 250 && abs($0.y) <= 200 }, "\(inside)")
+    // A konténer és a saját doboza közti vonal nem vezetett (egyenes marad).
+    #expect(routeLines(obstacles: all, lines: [link("nested", container, inner)]).nested == ["nested"])
+}
+
+@Test func freeEndAndJunction() {
+    let a = box("a", 0, 0), wall = box("w", 300, 0, 60, 300)
+    let dot = RouteObstacle(id: "j", x0: 595, y0: 95, x1: 605, y1: 105, dot: true)
+    let toPoint = RouteLine(id: "p", source: RouteEnd(node: "a", centre: centre(a)), target: RouteEnd(centre: Point(x: 600, y: -40), pinned: true))
+    let toDot = RouteLine(id: "d", source: RouteEnd(node: "a", centre: centre(a)), target: RouteEnd(node: "j", centre: Point(x: 600, y: 100), pinned: true))
+    let result = routeLines(obstacles: [a, wall, dot], lines: [toPoint, toDot])
+    #expect(result.blocked.isEmpty)
+    for line in [toPoint, toDot] {
+        let path = drawn(line, result.via[line.id] ?? [], [a, wall, dot])
+        #expect(orthogonal(path) && !crosses(path, wall), "\(line.id): \(path)")
+        #expect(path.last == line.target.centre)
+    }
+}
+
+@Test func enclosedTargetIsReportedAsBlocked() {
+    let a = box("a", -400, 0), b = box("b", 0, 0, 100, 60)
+    let walls = [box("n", 0, -80, 300, 60), box("s", 0, 80, 300, 60), box("w", -110, 0, 80, 220), box("e", 110, 0, 80, 220)]
+    let result = routeLines(obstacles: [a, b] + walls, lines: [link("l", a, b)])
+    #expect(result.blocked == ["l"] && result.via.isEmpty)
+}
+
+@Test func sideRestrictionAndDeterminism() {
+    let a = box("a", -300, 0), b = box("b", 300, 200)
+    var line = link("l", a, b)
+    line.source.sides = [.top]; line.target.sides = [.bottom]
+    let first = routeLines(obstacles: [a, b], lines: [line]), second = routeLines(obstacles: [a, b], lines: [line])
+    #expect(first.via["l"] == second.via["l"])
+    let path = drawn(line, first.via["l"] ?? [], [a, b])
+    #expect(orthogonal(path) && path[0].y == -40 && path[path.count - 1].y == 240, "\(path)")
+}
+
+@Test func largeSheetRoutesQuickly() {
+    var boxes: [RouteObstacle] = []
+    for row in 0..<15 { for column in 0..<20 { boxes.append(box("b\(row)-\(column)", Double(column) * 260, Double(row) * 180)) } }
+    var lines: [RouteLine] = []
+    for index in 0..<400 {
+        let a = boxes[(index * 7) % boxes.count], b = boxes[(index * 7 + 1 + (index * 13) % 45) % boxes.count]
+        if a.id != b.id { lines.append(link("l\(index)", a, b)) }
+    }
+    let started = Date()
+    let result = routeLines(obstacles: boxes, lines: lines)
+    let elapsed = Date().timeIntervalSince(started)
+    print("routeLines: \(boxes.count) doboz, \(lines.count) vonal, \(Int(elapsed * 1000)) ms, elakadt: \(result.blocked.count)")
+    #expect(result.blocked.isEmpty)
+    var through = 0
+    for line in lines {
+        let path = drawn(line, result.via[line.id] ?? [], boxes)
+        #expect(orthogonal(path), "\(line.id): \(path)")
+        for o in boxes where o.id != line.source.node && o.id != line.target.node && crosses(path, o) { through += 1 }
+    }
+    #expect(through == 0)
+    #expect(elapsed < 20)
+}
+
+@Test func worksheetRoutingTouchesOnlyAffectedLines() throws {
+    func node(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: 80, shape: .rectangle) }
+    func wire(_ id: String, _ a: String, _ b: String) -> Connection { Connection(id: id, source: a, target: ConnectionTarget(node: b), type: .ortho) }
+    var sheet = Worksheet(title: "Vezetés", nodes: [node("a", -300, 0), node("b", 300, 0), node("c", 0, 0), node("d", -300, 400), node("e", 300, 400)],
+                          edges: [wire("ab", "a", "b"), wire("de", "d", "e"), Connection(id: "old", source: "a", target: ConnectionTarget(node: "d"))])
+    let first = sheet.routeOrthoLines()
+    #expect(Set(first.routed.keys) == ["ab", "de"] && first.blocked.isEmpty)
+    #expect(sheet.edges[0].via != nil && sheet.edges[0].viaAt == [-300, 0, 300, 0])
+    #expect(sheet.edges[2].via == nil, "a régi típusú vonal érintetlen")
+    try sheet.validate()
+    // A lap a töréspontokkal együtt menthető és visszaolvasható.
+    let saved = try JSONDecoder().decode(Worksheet.self, from: JSONEncoder().encode(sheet))
+    #expect(saved.edges[0].via == sheet.edges[0].via && saved.edges[0].viaAt == sheet.edges[0].viaAt)
+    // Változatlan lapon nincs mit számolni.
+    #expect(sheet.routeOrthoLines().routed.isEmpty)
+    // A „c” doboz a „de” vonal útjába kerül: csak az számolódik újra (és a régi helyét kerülő „ab”).
+    let before = sheet.routeObstacles.first { $0.id == "c" }
+    sheet.nodes[2].position = Point(x: 0, y: 400)
+    let second = sheet.routeOrthoLines(changed: ["c": before])
+    #expect(Set(second.routed.keys) == ["ab", "de"])
+    #expect(sheet.edges[0].via?.count == 1, "az „ab” újra egyenes: \(sheet.edges[0].via ?? [])")
+    // Kézi vonal: az automatika kihagyja, név szerint kérve újraszámolódik, és a jele törlődik.
+    sheet.edges[1].via = [[0, 700]]; sheet.edges[1].viaAt = nil; sheet.edges[1].route = "manual"
+    #expect(sheet.routeOrthoLines(all: true).routed["de"] == nil && sheet.edges[1].via == [[0, 700]])
+    #expect(sheet.routeOrthoLines(explicit: ["de"]).routed["de"] != nil && sheet.edges[1].route == nil)
+    // A rajz a töréspontokból készül.
+    #expect(boardSVG(sheet).contains("wire-line"))
+}
