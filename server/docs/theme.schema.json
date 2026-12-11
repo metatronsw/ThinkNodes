@@ -244,7 +244,8 @@
               "lightning",
               "arc",
               "rope",
-              "wavy"
+              "wavy",
+              "ortho"
             ]
           },
           "additionalProperties": {

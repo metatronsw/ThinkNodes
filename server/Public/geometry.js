@@ -254,7 +254,7 @@ export function borderPoint(node, toward) {
   };
 }
 
-export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", zigzag: "Villám", lightning: "Zigzag", arc: "Íves", rope: "Kötél", wavy: "Hullámos"};
+export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", zigzag: "Villám", lightning: "Zigzag", arc: "Íves", rope: "Kötél", wavy: "Hullámos", ortho: "Derékszögű"};
 export const lineAppearances = {plain: "Sima", dashed: "Szaggatott", dotted: "Pontozott"};
 export const maximumLineWidth = 32;
 
@@ -385,18 +385,94 @@ function arcControl(from, to, rise) {
     y: (from.y + to.y) / 2 - (to.x - from.x) * rise * 2};
 }
 
+// `wide`: igaz (24-es sugár), hamis (5-ös), vagy szám: a lekerekítés legnagyobb sugara (derékszögű vonal).
 function roundedCorners(start, bends, end, wide) {
   const vertices = [start, ...bends, end];
+  const cap = typeof wide === "number" ? wide : wide ? 24 : 5;
   return bends.map((corner, i) => {
     const neighbors = [vertices[i], vertices[i + 2]];
     const distances = neighbors.map(point => Math.hypot(point.x - corner.x, point.y - corner.y));
-    const trim = Math.min(wide ? 24 : 5, Math.min(...distances) * (wide ? .45 : .22));
+    const trim = Math.min(cap, Math.min(...distances) * (wide ? .45 : .22));
     const edges = neighbors.map((point, index) => {
       const fraction = distances[index] ? trim / distances[index] : 0;
       return {x: corner.x + (point.x - corner.x) * fraction, y: corner.y + (point.y - corner.y) * fraction};
     });
     return [edges[0], corner, edges[1]];
   });
+}
+
+// Derékszögű vonal (`ortho`, docs/vonalvezetes-plan.md). A vonal útja: a forrásvég, a tárolt töréspontok (`via`), a
+// célvég. A rajzoló nem keres utat: azt rajzolja, ami a listában van, és csak a két végét igazítja a dobozokhoz.
+// Rendering.swift / OrthoLine.swift orthoRoute a párja (egyezniük kell).
+// A vég doboza: közép és fél méretek; szabad vég és csomópont nulla méretű.
+export function orthoBox(node, point) {
+  if (!node) return {x: point.x, y: point.y, w: 0, h: 0};
+  const dot = node.type === "junction";
+  return {x: node.position.x, y: node.position.y, w: dot ? 0 : node.width / 2, h: dot ? 0 : node.height / 2};
+}
+const orthoInside = (box, p) => Math.abs(p.x - box.x) <= box.w && Math.abs(p.y - box.y) <= box.h;
+// A vég helye a doboz (téglalap) oldalán a szomszédos törésponthoz (`p`): annak merőleges vetülete. Ha a pont a doboz
+// egyik oldala elé sem esik (átlósan áll, pl. a doboz mozgatása közben), a vonal egy könyökkel (`elbow`) jut el hozzá:
+// a doboz oldalának közepéről indul (`q`: a pont utáni töréspont, híján a másik vég).
+function orthoEnd(box, p, q) {
+  const dx = p.x - box.x, dy = p.y - box.y;
+  const overX = Math.abs(dx) - box.w, overY = Math.abs(dy) - box.h;
+  const across = overX <= .5, down = overY <= .5;
+  if (across && (!down || overY >= overX)) return {point: {x: p.x, y: box.y + Math.sign(dy) * box.h}};
+  if (down) return {point: {x: box.x + Math.sign(dx) * box.w, y: p.y}};
+  // Két könyök lehetséges: függőleges kilépés (a pontba vízszintesen érkezik) vagy vízszintes kilépés. Az a jó, amelyik a
+  // következő szakasz egyenes folytatása (egy töréssel kevesebb), kivéve ha így a vonal visszafordulna önmagára.
+  const level = Math.abs(q.y - p.y) <= Math.abs(q.x - p.x);
+  const upright = level ? dx * (q.x - p.x) > 0 : dy * (q.y - p.y) <= 0;
+  if (upright) return {point: {x: box.x, y: box.y + Math.sign(dy) * box.h}, elbow: {x: box.x, y: p.y}};
+  return {point: {x: box.x + Math.sign(dx) * box.w, y: box.y}, elbow: {x: p.x, y: box.y}};
+}
+// `via`: [[x, y], …]. Eredmény: {from, points, to} – a két vég a dobozok téglalapján, köztük a rajzolt töréspontok.
+// A dobozba eső szélső töréspontok kimaradnak (a doboz rájuk húzódott). Töréspont nélkül: ha a két doboz egymás mellett
+// (vagy alatt) közös sávban áll, egyenes; különben Z alak a köztük lévő rés közepén törve.
+// `ends`: a két vég közepe a töréspontok számolásakor (`viaAt`: [forrás x, y, cél x, y]); ha azóta mindkét vég
+// ugyanannyival mozdult el (csoport, konténer mozgatása), a töréspontok is ennyivel tolódnak.
+export function orthoRoute(s, t, via, ends) {
+  let points = (via ?? []).map(([x, y]) => ({x, y}));
+  if (ends?.length === 4 && points.length) {
+    const dx = s.x - ends[0], dy = s.y - ends[1];
+    if ((dx || dy) && Math.abs(t.x - ends[2] - dx) < .01 && Math.abs(t.y - ends[3] - dy) < .01) {
+      points = points.map(p => ({x: p.x + dx, y: p.y + dy}));
+    }
+  }
+  while (points.length && orthoInside(s, points[0])) points.shift();
+  while (points.length && orthoInside(t, points.at(-1))) points.pop();
+  if (!points.length) {
+    const dx = t.x - s.x, dy = t.y - s.y;
+    if (Math.abs(dx) - s.w - t.w >= Math.abs(dy) - s.h - t.h) {
+      const sx = s.x + Math.sign(dx) * s.w, tx = t.x - Math.sign(dx) * t.w;
+      const low = Math.max(s.y - s.h, t.y - t.h), high = Math.min(s.y + s.h, t.y + t.h);
+      if (low <= high) return {from: {x: sx, y: (low + high) / 2}, points: [], to: {x: tx, y: (low + high) / 2}};
+      const x = (sx + tx) / 2;
+      return {from: {x: sx, y: s.y}, points: [{x, y: s.y}, {x, y: t.y}], to: {x: tx, y: t.y}};
+    }
+    const sy = s.y + Math.sign(dy) * s.h, ty = t.y - Math.sign(dy) * t.h;
+    const low = Math.max(s.x - s.w, t.x - t.w), high = Math.min(s.x + s.w, t.x + t.w);
+    if (low <= high) return {from: {x: (low + high) / 2, y: sy}, points: [], to: {x: (low + high) / 2, y: ty}};
+    const y = (sy + ty) / 2;
+    return {from: {x: s.x, y: sy}, points: [{x: s.x, y}, {x: t.x, y}], to: {x: t.x, y: ty}};
+  }
+  const first = orthoEnd(s, points[0], points[1] ?? t), last = orthoEnd(t, points.at(-1), points.at(-2) ?? s);
+  if (first.elbow) points.unshift(first.elbow);
+  if (last.elbow) points.push(last.elbow);
+  return {from: first.point, points, to: last.point};
+}
+// A téglalap oldalán álló vég a doboz tényleges alakjának szélére húzva (ellipszis, rombusz, …): a vonal irányában
+// (`toward` felé, tengelyirányban) befelé keresve. Téglalapnál a pont marad.
+function orthoShapeEdge(node, point, toward) {
+  if (!node || node.type === "junction" || shapeDistance(node, point) <= 1.0005) return point;
+  const level = Math.abs(toward.y - point.y) < Math.abs(toward.x - point.x);
+  let inner = level ? {x: node.position.x, y: point.y} : {x: point.x, y: node.position.y}, outer = point;
+  for (let i = 0; i < 16; i++) {
+    const middle = {x: (inner.x + outer.x) / 2, y: (inner.y + outer.y) / 2};
+    if (shapeDistance(node, middle) <= 1) inner = middle; else outer = middle;
+  }
+  return inner;
 }
 
 // Oda-vissza kötés (A → B és B → A): a két vonal ne fedje egymást. Mindkettő a saját haladási irányához képest jobbra
@@ -498,7 +574,7 @@ export function junctionLabelPlacement(node, directions = []) {
 export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null) {
   let sourceNode = findNode(edge.source);
   let targetNode = findNode(edge.target.node);
-  if (paired && !nested && sourceNode && targetNode && !isDataLink(edge, findNode)) {
+  if (paired && !nested && sourceNode && targetNode && edge.type !== "ortho" && !isDataLink(edge, findNode)) {
     const across = targetNode.position.x - sourceNode.position.x, down = targetNode.position.y - sourceNode.position.y;
     const length = Math.hypot(across, down);
     if (length > 0) {
@@ -515,7 +591,10 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   const dx = target.x-source.x, dy = target.y-source.y;
   const rise = type === "straight" ? graphics.lineArc : 0;
   const custom = type === graphics.line && graphics.linePoints;
-  const {command, points: routed} = custom
+  // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (orthoRoute).
+  const ortho = type === "ortho" && !nested
+    ? orthoRoute(orthoBox(sourceNode, source), orthoBox(targetNode, target), edge.via, edge.viaAt) : null;
+  const {command, points: routed} = ortho ? {command: "L", points: ortho.points} : custom
     ? {command: "L", points: graphics.linePoints.map(p => ({x: source.x+dx*p.x-dy*p.y, y: source.y+dy*p.x+dx*p.y}))}
     : rise && (dx || dy) ? {command: "Q", points: [arcControl(source, target, rise)]} : route(type, source, target);
   const multiBend = (type === "lightning" || type === "wavy") && !custom;
@@ -528,12 +607,15 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   } else if (nested < 0) {
     to = borderPoint(targetNode, centered ? centeredDirection : source);
     from = borderPoint(sourceNode, to);
+  } else if (ortho) {
+    from = orthoShapeEdge(sourceNode, ortho.from, routed[0] ?? ortho.to);
+    to = orthoShapeEdge(targetNode, ortho.to, routed.at(-1) ?? ortho.from);
   } else {
     if (sourceNode) from = borderPoint(sourceNode, multiBend ? target : routed[0] ?? target);
     if (targetNode) to = borderPoint(targetNode, multiBend ? source : routed.at(-1) ?? source);
   }
   // Adatvonal (táblázat ↔ grafikon): mindig a doboz másik doboz felé eső oldalának közepéhez csatlakozik.
-  if (sourceNode && targetNode && isDataLink(edge, findNode)) {
+  if (sourceNode && targetNode && !ortho && isDataLink(edge, findNode)) {
     from = sideMidpoint(sourceNode, target);
     to = sideMidpoint(targetNode, source);
   }
@@ -543,8 +625,9 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   }
   // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől 2
   // egységre áll (Rendering.swift junctionEnd).
-  if (sourceNode?.type === "junction") from = junctionEnd(sourceNode, from, edge.startArrow ?? false);
-  if (targetNode?.type === "junction") to = junctionEnd(targetNode, to, edge.endArrow ?? true);
+  // (Derékszögű vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
+  if (sourceNode?.type === "junction") from = junctionEnd(sourceNode, ortho ? routed[0] ?? to : from, edge.startArrow ?? false);
+  if (targetNode?.type === "junction") to = junctionEnd(targetNode, ortho ? routed.at(-1) ?? from : to, edge.endArrow ?? true);
   const points = multiBend ? route(type, from, to).points : routed;
   if (command === "Q" && rise) points[0] = arcControl(from, to, rise);
   const sourceToward = points[0] ?? to;
@@ -552,11 +635,13 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   const pair = p => `${p.x} ${p.y}`;
   // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
   const wavy = type === "wavy" && !custom;
-  const rounded = command === "L" && points.length && (wavy || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
-  const corners = rounded ? roundedCorners(from, points, to, type !== "zigzag") : [];
+  // A derékszögű vonal sarkai mindig lekerekítettek (10-es sugárral).
+  const rounded = command === "L" && points.length && (wavy || ortho || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
+  const wide = ortho ? 10 : type !== "zigzag";
+  const corners = rounded ? roundedCorners(from, points, to, wide) : [];
   const path = (start, end) => {
     if (!rounded) return `M ${pair(start)} ${command} ${[...points, end].map(pair).join(" ")}`;
-    const bends = roundedCorners(start, points, end, type !== "zigzag");
+    const bends = roundedCorners(start, points, end, wide);
     return `M ${pair(start)} ${bends.map(([entry, corner, exit]) =>
       `L ${pair(entry)} Q ${pair(corner)} ${pair(exit)}`).join(" ")} L ${pair(end)}`;
   };

@@ -80,7 +80,8 @@
     "lineType-lightning",
     "lineType-arc",
     "lineType-rope",
-    "lineType-wavy"
+    "lineType-wavy",
+    "lineType-ortho"
    ]
   },
   "lineAppearance": {
@@ -231,7 +232,9 @@
      "lineType-lightning",
      "lineType-arc",
      "lineType-rope",
-     "lineType-wavy"
+     "lineType-wavy",
+     "lineType-ortho",
+    "lineType-ortho"
     ],
     [
      "lineAppearance-plain",

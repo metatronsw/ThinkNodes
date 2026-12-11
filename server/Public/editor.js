@@ -25,7 +25,7 @@ import {liveConnection, rebaseWorksheet} from "./collaboration.js?v=6";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=53";
+import {displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=54";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=25";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -344,6 +344,7 @@ function lineTypeSymbol(type) {
   if (type === "zigzag") return optionSymbol("path", {d: "M3 12H10L14 8L10 16L14 12H21", "stroke-linecap": "round"});
   if (type === "lightning") return optionSymbol("path", {d: "M2 12L5 8L8 16L11 8L14 16L17 8L20 16L23 12"});
   if (type === "wavy") return optionSymbol("path", {d: "M2 12Q4.5 6 7 12T12 12T17 12T22 12", "stroke-linecap": "round"});
+  if (type === "ortho") return optionSymbol("path", {d: "M3 6H10Q12 6 12 8V16Q12 18 14 18H21", "stroke-linecap": "round"});
   const target = {point: {x: 21, y: type === "sCurve" ? 18 : 12}};
   const sourcePoint = {x: 3, y: type === "sCurve" ? 6 : 12};
   const {d} = edgeGeometry({type, sourcePoint, target}, () => undefined);
@@ -1860,7 +1861,7 @@ createApp({
       target = place(target, edge.target.anchor, edge.target.at);
       const start = source?.position ?? edge.sourcePoint, end = target?.position ?? edge.target.point;
       const paired = anchored ? 0 : pairedWidth(edge);
-      const inputs = [graphics.value, edge.type, nested, paired, paired && edgePaint(edge).lineWidth,
+      const inputs = [graphics.value, edge.type, edge.via, edge.viaAt, nested, paired, paired && edgePaint(edge).lineWidth,
         start.x, start.y, source?.width, source?.height, source?.shape, source?.type,
         end.x, end.y, target?.width, target?.height, target?.shape, target?.type,
         texts?.source?.boxes, texts?.source?.centre.x, texts?.source?.centre.y, texts?.target?.boxes, texts?.target?.centre.x, texts?.target?.centre.y];
@@ -12639,7 +12640,11 @@ createApp({
               v => { change("width", undefined); change("size", Number(v) === 1 ? undefined : Number(v)); }, lineSizeSymbol, "lineSize"),
           ),
         ]),
-        group("Vonaltípus", [optionPicker("Vonaltípus", lineTypes, value("type", "straight"), v => change("type", v), lineTypeSymbol, "lineType")]),
+        group("Vonaltípus", [optionPicker("Vonaltípus", lineTypes, value("type", "straight"), v => {
+          // Töréspont és kézi jel csak derékszögű vonalon van: más típusra váltva törlődnek.
+          if (v !== "ortho") for (const edge of edges) { delete edge.via; delete edge.viaAt; delete edge.route; }
+          change("type", v);
+        }, lineTypeSymbol, "lineType")]),
         group("Megjelenés", [h("div", {class: "property-options line-appearance-options"}, [
           optionPicker("Megjelenés", lineAppearances, value("appearance", "plain"), v => change("appearance", v), lineAppearanceSymbol, "lineAppearance"),
           tool("label-in-line", iconToggle("Felirat a vonalban", all("labelInLine", false), () => change("labelInLine", all("labelInLine", false) ? undefined : true), icon("wire-label"))),

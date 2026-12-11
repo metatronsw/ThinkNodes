@@ -409,6 +409,31 @@ private func borderPoint(_ idea: Idea, toward point: Point, graphics: VisualThem
     let dx = point.x - idea.position.x
     let dy = point.y - idea.position.y
     guard dx != 0 || dy != 0 else { return idea.position }
+    let scale = borderScale(idea, toward: point, graphics: graphics)
+    return Point(x: idea.position.x + dx * scale, y: idea.position.y + dy * scale)
+}
+
+/// A derékszögű vonal téglalapon álló vége a doboz tényleges alakjának szélére húzva (geometry.js orthoShapeEdge):
+/// a vonal irányában (`toward` felé, tengelyirányban) befelé keresve. Téglalapnál a pont marad.
+private func orthoShapeEdge(_ node: Idea?, _ point: Point, toward: Point, graphics: VisualTheme.Graphics?) -> Point {
+    guard let node, !node.isJunction else { return point }
+    func distance(_ p: Point) -> Double {
+        p == node.position ? 0 : 1 / borderScale(node, toward: p, graphics: graphics)
+    }
+    guard distance(point) > 1.0005 else { return point }
+    let level = abs(toward.y - point.y) < abs(toward.x - point.x)
+    var inner = level ? Point(x: node.position.x, y: point.y) : Point(x: point.x, y: node.position.y), outer = point
+    for _ in 0..<16 {
+        let middle = Point(x: (inner.x + outer.x) / 2, y: (inner.y + outer.y) / 2)
+        if distance(middle) <= 1 { inner = middle } else { outer = middle }
+    }
+    return inner
+}
+
+/// A középpontból a pont felé húzott sugár szorzója, amellyel a doboz szélét éri el (1 / a geometry.js shapeDistance).
+private func borderScale(_ idea: Idea, toward point: Point, graphics: VisualTheme.Graphics?) -> Double {
+    let dx = point.x - idea.position.x
+    let dy = point.y - idea.position.y
     let x = dx / (idea.width / 2)
     let y = dy / (idea.height / 2)
     let chamfer = chamferedBox(idea, graphics)
@@ -442,7 +467,7 @@ private func borderPoint(_ idea: Idea, toward point: Point, graphics: VisualThem
         }
         scale = 1 / distance
     }
-    return Point(x: idea.position.x + dx * scale, y: idea.position.y + dy * scale)
+    return scale
 }
 
 private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Point) -> (command: String, points: [Point]) {
@@ -488,12 +513,12 @@ private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Po
     }
 }
 
-private func roundedWireCorners(_ vertices: [Point], wide: Bool) -> [(entry: Point, corner: Point, exit: Point)] {
+private func roundedWireCorners(_ vertices: [Point], wide: Bool, cap: Double? = nil) -> [(entry: Point, corner: Point, exit: Point)] {
     vertices.indices.dropFirst().dropLast().map { i in
         let previous = vertices[i - 1], corner = vertices[i], next = vertices[i + 1]
         let before = hypot(previous.x - corner.x, previous.y - corner.y)
         let after = hypot(next.x - corner.x, next.y - corner.y)
-        let trim = min(wide ? 24 : 5, min(before, after) * (wide ? 0.45 : 0.22))
+        let trim = min(cap ?? (wide ? 24 : 5), min(before, after) * (wide ? 0.45 : 0.22))
         func toward(_ point: Point, distance: Double) -> Point {
             let fraction = distance > 0 ? trim / distance : 0
             return Point(x: corner.x + (point.x - corner.x) * fraction, y: corner.y + (point.y - corner.y) * fraction)
@@ -2165,7 +2190,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         // Horgonyos vonalnál az oda-vissza pár eltolása nem kell (geometry.js / editor.js wireGeometry).
         let anchored = ((edge.sourceAnchor != nil || edge.sourceAt != nil) && sourceNode != nil)
             || ((edge.target.anchor != nil || edge.target.at != nil) && targetNode != nil)
-        if !anchored, let from = sourceNode, let to = targetNode, from.id != to.id, let partner = routes[to.id + ">" + from.id],
+        if !anchored, edge.type != .ortho, let from = sourceNode, let to = targetNode, from.id != to.id, let partner = routes[to.id + ">" + from.id],
            !dataLinks.contains(edge.id), !isInside(to, from), !isInside(from, to) {
             let across = to.position.x - from.position.x, down = to.position.y - from.position.y
             let length = (across * across + down * down).squareRoot()
@@ -2209,7 +2234,15 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                   y: (from.y + to.y) / 2 - (to.x - from.x) * rise * 2)
         }
         let custom = graphics?.line == edge.type ? graphics?.linePoints : nil
-        if let bends = custom {
+        let targetInside = isInside(nesting.1, nesting.0)
+        let sourceInside = isInside(nesting.0, nesting.1)
+        // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (OrthoLine.swift).
+        let ortho = edge.type == .ortho && !targetInside && !sourceInside
+            ? orthoRoute(OrthoBox(sourceNode, point: source), OrthoBox(targetNode, point: target), via: edge.viaPoints, ends: edge.viaAt) : nil
+        if let ortho {
+            command = "L"
+            points = ortho.points
+        } else if let bends = custom {
             let dx = target.x-source.x, dy = target.y-source.y
             command = "L"
             points = bends.map { Point(x: source.x+dx*$0.x-dy*$0.y, y: source.y+dy*$0.x+dx*$0.y) }
@@ -2218,12 +2251,17 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             points = [arcControl(source, target)]
         } else { (command, points) = edgeRoute(edge.type, from: source, to: target) }
         let multiBend = (edge.type == .lightning || edge.type == .wavy) && custom == nil
-        let targetInside = isInside(nesting.1, nesting.0)
-        let sourceInside = isInside(nesting.0, nesting.1)
         let centeredDirection = Point(x: source.x + 1, y: source.y)
         var beginning: Point
         var ending: Point
-        if dataLinks.contains(edge.id), let sourceNode, let targetNode {
+        if let ortho {
+            beginning = orthoShapeEdge(sourceNode, ortho.from, toward: points.first ?? ortho.to, graphics: graphics)
+            ending = orthoShapeEdge(targetNode, ortho.to, toward: points.last ?? ortho.from, graphics: graphics)
+            if let from = nesting.0, let to = nesting.1 {
+                beginning = clearOfText(beginning, toward: points.first ?? ending, node: from)
+                ending = clearOfText(ending, toward: points.last ?? beginning, node: to)
+            }
+        } else if dataLinks.contains(edge.id), let sourceNode, let targetNode {
             // Adatvonal: mindig a doboz másik doboz felé eső oldalának közepéhez csatlakozik.
             beginning = sideMidpoint(sourceNode, toward: target)
             ending = sideMidpoint(targetNode, toward: source)
@@ -2244,15 +2282,17 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         }
         // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől
         // 2 egységre áll (geometry.js junctionEnd).
-        if let sourceNode, sourceNode.isJunction { beginning = junctionEnd(sourceNode, beginning, arrow: edge.startArrow == true) }
-        if let targetNode, targetNode.isJunction { ending = junctionEnd(targetNode, ending, arrow: edge.endArrow ?? true) }
+        // (Derékszögű vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
+        if let sourceNode, sourceNode.isJunction { beginning = junctionEnd(sourceNode, ortho != nil ? points.first ?? ending : beginning, arrow: edge.startArrow == true) }
+        if let targetNode, targetNode.isJunction { ending = junctionEnd(targetNode, ortho != nil ? points.last ?? beginning : ending, arrow: edge.endArrow ?? true) }
         if multiBend { points = edgeRoute(edge.type, from: beginning, to: ending).points }
         if command == "Q", rise > 0 { points[0] = arcControl(beginning, ending) }
         let vertices = [beginning] + points + [ending]
         // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
-        let roundedLine = command == "L" && !points.isEmpty && ((edge.type == .wavy && custom == nil)
+        let cornerCap: Double? = ortho != nil ? 10 : nil
+        let roundedLine = command == "L" && !points.isEmpty && (ortho != nil || (edge.type == .wavy && custom == nil)
             || (graphics?.roundedWires == true && (edge.type == .lightning || edge.type == .zigzag)))
-        let corners = roundedLine ? roundedWireCorners(vertices, wide: edge.type != .zigzag) : []
+        let corners = roundedLine ? roundedWireCorners(vertices, wide: edge.type != .zigzag, cap: cornerCap) : []
         func pair(_ point: Point) -> String { "\(number(point.x)) \(number(point.y))" }
         // A vonal a nyílhegy talpáig tart, nem a csúcsáig (editor.js wireDrawing, geometry.js wireArrow): vastag vonal
         // különben kilógna a nyílhegy mellett. Két nyílhegy rövid, egyenes vonalon legfeljebb a fél hosszig ér.
@@ -2270,7 +2310,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let startHead = head(beginning, points.first ?? ending, edge.hasStartArrow)
         let endHead = head(ending, points.last ?? beginning, edge.hasEndArrow)
         let lineCorners = corners.isEmpty ? corners
-            : roundedWireCorners([startHead.base] + points + [endHead.base], wide: edge.type != .zigzag)
+            : roundedWireCorners([startHead.base] + points + [endHead.base], wide: edge.type != .zigzag, cap: cornerCap)
         let segments = lineCorners.isEmpty
             ? command + " " + (points + [endHead.base]).map(pair).joined(separator: " ")
             : lineCorners.map { "L \(pair($0.entry)) Q \(pair($0.corner)) \(pair($0.exit))" }.joined(separator: " ") + " L " + pair(endHead.base)

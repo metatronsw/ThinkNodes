@@ -550,6 +550,9 @@ package func plainFirstLine(_ text: String) -> String {
 
 package enum ConnectionType: String, Codable, CaseIterable, Sendable {
     case straight, sCurve, zigzag, lightning, arc, rope, wavy
+    /// Derékszögű, automatikusan vezetett vonal: egyedül ez használ töréspontokat (`Connection.via`;
+    /// docs/vonalvezetes-plan.md).
+    case ortho
 
     package var label: String {
         switch self {
@@ -560,6 +563,7 @@ package enum ConnectionType: String, Codable, CaseIterable, Sendable {
         case .arc: "Íves"
         case .rope: "Kötél"
         case .wavy: "Hullámos"
+        case .ortho: "Derékszögű"
         }
     }
 }
@@ -646,6 +650,26 @@ package struct Connection: Equatable, Codable, Sendable {
     package var labelInLine: Bool?
     /// A felirat vízszintesen a vonal közepén (nem forgatva), a vonal a helyén megszakad; csak a `\n` tör sort.
     package var labelFlat: Bool?
+    /// Töréspontok (`[[x, y], …]`, lapkoordináta, a forrástól a cél felé): csak `ortho` típusnál. Nem önálló objektumok:
+    /// a vonal egy vonal marad, a pontok csak a rajzolt utat adják. A szerkesztőben az útkereső írja (LineRouting.swift).
+    package var via: [[Double]]?
+    /// A két vég (doboz vagy szabad pont) közepe a töréspontok számolásakor: `[forrás x, y, cél x, y]`. Ha azóta mindkét
+    /// vég ugyanannyival mozdult el (csoport, konténer mozgatása), a rajzoló a töréspontokat is ennyivel tolja.
+    package var viaAt: [Double]?
+    /// `"manual"`: a töréspontokat kézzel (MCP) adták meg, az automatikus vezetés kihagyja; híján automatikus.
+    package var route: String?
+
+    package static let viaLimit = 64
+    package static func validVia(_ value: [[Double]]?) -> Bool {
+        guard let value else { return true }
+        return value.count <= viaLimit && value.allSatisfy { $0.count == 2 && Point(x: $0[0], y: $0[1]).isValid }
+    }
+    package static func validViaAt(_ value: [Double]?) -> Bool {
+        guard let value else { return true }
+        return value.count == 4 && value.allSatisfy { $0.isFinite && abs($0) <= 100_000 }
+    }
+    package var viaPoints: [Point] { type == .ortho ? (via ?? []).map { Point(x: $0[0], y: $0[1]) } : [] }
+    package var isManualRoute: Bool { type == .ortho && route == "manual" }
 
     /// A felirat: sima, többsoros szöveg (a `\n` sortörés, más vezérlőkarakter nem), legfeljebb `labelLimit` UTF-16 egység.
     package static let labelLimit = 300
@@ -655,7 +679,7 @@ package struct Connection: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine, labelFlat
+        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine, labelFlat, via, viaAt, route
         case sourcePoint = "srcPt", sourceAnchor = "srcAnchor", sourceAt = "srcAt"
     }
 
@@ -714,6 +738,14 @@ extension Connection {
         label = (try? fields.decode(String.self, forKey: .label))
         labelInLine = try? fields.decode(Bool.self, forKey: .labelInLine)
         labelFlat = (try? fields.decode(Bool.self, forKey: .labelFlat)) == true ? true : nil
+        // Töréspont és kézi jel csak derékszögű vonalon; érvénytelen lista eldobva (a vonal alapalakban rajzolódik).
+        if type == .ortho {
+            let points = try? fields.decode([[Double]].self, forKey: .via)
+            via = points.flatMap { !$0.isEmpty && Self.validVia($0) ? $0 : nil }
+            let ends = try? fields.decode([Double].self, forKey: .viaAt)
+            viaAt = via != nil ? ends.flatMap { Self.validViaAt($0) ? $0 : nil } : nil
+            route = (try? fields.decode(String.self, forKey: .route)) == "manual" ? "manual" : nil
+        }
     }
 }
 
@@ -801,7 +833,9 @@ package struct Worksheet: Codable, Sendable, Equatable {
                   validSlug($0.id) && $0.origin.isValid(in: nodeIDs) && $0.target.isValid(in: nodeIDs)
                       && ($0.source == nil || $0.source != $0.target.node)
                       && validColor($0.strokeColor) && (1...3).contains($0.size ?? 1)
-                      && Connection.validLabel($0.label)
+                      && Connection.validLabel($0.label) && Connection.validVia($0.via) && Connection.validViaAt($0.viaAt)
+                      && ($0.viaAt == nil || $0.via != nil)
+                      && ($0.type == .ortho || ($0.via == nil && $0.route == nil)) && ($0.route == nil || $0.route == "manual")
               })
         else {
             throw RenderError(.invalid, reason: "Érvénytelen munkalapadat.")
