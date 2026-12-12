@@ -9,6 +9,11 @@ Jelölés – minden tétel ezzel kezdődik:
 # .web képek szerveres raszterezése (HeadlessChrome)
 + A „Rendering…” felirat sorban állása szemmel: ha a projekt képe a szerveren vár, a felirat „(sorban vár)” vagy „(még N kép vár)” kiegészítést kap (új `/api/web-render-queue` útvonal, 2 mp-enként kérdezi). Géppel csak az útvonal válasza volt ellenőrizve; a várakozást több projekt egyidejű képkérésével lehet előidézni.
 
+# .web: JavaScript és külső elérés egy jóváhagyással (2026-12-12)
+- Böngészős próba (Chrome): Tailwind CDN-es (`<script src="https://cdn.tailwindcss.com">`) és Google Fonts-os .web oldal jóváhagyás előtt (stílus és betű nélkül, narancs `</>` jel) és után (élő ablakban, a böngészős képben is); egységteszt a CSP-t és a felismerést ellenőrzi.
+* Szerveres kép külső forrásos oldalhoz: most kimarad (a böngésző készíti), mert a szerver Chrome-ja csak a saját szerver felé kapcsolódhat. Ha kell, belső hálózatot tiltó (SSRF-biztos) proxy kellene hozzá.
+* A már feltöltött, szkript nélküli, de külső címről töltő oldalak most jóváhagyásra várnak (Admin → Jóváhagyásra váró weboldalak). Egyszer automatikusan jóváhagyjuk őket, vagy maradjon a kézi jóváhagyás?
+
 # Tesztek (`server/docs/teszt-optimalizalas-plan.md`)
 * A tesztmodul bontása modulonként (rajzoló, mag, MCP, HTTP-szerver), hogy a szerverréteg módosítása után csak a HTTP-tesztek forduljanak újra – jóváhagyásra vár.
 * Átfedő tesztek listája fájlonként (a nagy forgatókönyv-tesztek és a kisebb, célzott tesztek között), döntésre.

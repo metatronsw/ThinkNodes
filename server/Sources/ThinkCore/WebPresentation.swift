@@ -218,9 +218,10 @@ package struct WebAsset: Sendable {
 
     package var isHTML: Bool { mime.hasPrefix("text/html") }
 
-    /// `scripts`: jóváhagyott szkriptes .web oldalnál a .web mappa tükrözött címe (`WebPresentationRequest.baseURL`
-    /// `folders: []`-szal): innen futhat szkript. nil: csak a szerkesztő hídja (`/web-bridge.js`) fut, beágyazott
-    /// szkript, eseménykezelő attribútum, `eval` nem (`WebScripts`).
+    /// `scripts`: jóváhagyott .web oldalnál a .web mappa tükrözött címe (`WebPresentationRequest.baseURL`
+    /// `folders: []`-szal): innen futhat szkript, és az oldal külső (`https:`) forrásokat is elér – CDN-szkript
+    /// (pl. Tailwind), stíluslap, betű, kép, média, keret, kérés. nil: csak a szerkesztő hídja (`/web-bridge.js`) fut,
+    /// beágyazott szkript, eseménykezelő attribútum, `eval` és külső forrás nem (`WebScripts`).
     package func response(to req: Request, baseURL: String? = nil, scripts: String? = nil) async throws -> Response {
         let range = try baseURL == nil ? byteRange(for: req.headers) : nil
         let prefix: Data
@@ -257,16 +258,22 @@ package struct WebAsset: Sendable {
         // Szkript: a nem jóváhagyott oldalon csak a híd (pontos útvonallal), a jóváhagyotton a .web mappa saját
         // fájljai is (a `../` hivatkozással elért projektfájlok nem: azok a jóváhagyás után is változhatnak). Az útvonalas
         // forrás csak névvel megadott originnel működik, a homokozó átlátszatlan originje miatt amúgy is az kell.
+        // Külső elérés (ugyanaz a jóváhagyás): a jóváhagyott oldal `https:` címről is tölthet szkriptet (CDN, Tailwind),
+        // stíluslapot, betűt, képet, médiát, keretet, és küldhet kérést (`wss:` is). A homokozó (átlátszatlan origin,
+        // nincs süti, felugró ablak, űrlap) marad; `http:` nem kell (vegyes tartalom).
         let origin = Self.origin(of: req)
         let own = origin.map { "'self' " + $0 } ?? "'self'"
+        let external = scripts != nil && origin != nil
+        let outside = external ? " https:" : ""
         let script = origin.map { origin in
-            scripts.map { "\(origin)/web-bridge.js \(origin)\($0) 'unsafe-inline' 'unsafe-eval'" } ?? "\(origin)/web-bridge.js"
+            scripts.map { "\(origin)/web-bridge.js \(origin)\($0) 'unsafe-inline' 'unsafe-eval' https:" } ?? "\(origin)/web-bridge.js"
         } ?? "'none'"
         headers.replaceOrAdd(name: "Content-Security-Policy", value: """
             sandbox allow-scripts; default-src 'none'; \
-            script-src \(script); style-src \(own) 'unsafe-inline'; \
-            img-src \(own) data: blob:; font-src \(own) data:; media-src \(own) blob:; \
-            connect-src \(own); object-src 'none'; base-uri \(baseURL == nil ? "'none'" : own); \
+            script-src \(script); style-src \(own) 'unsafe-inline'\(outside); \
+            img-src \(own) data: blob:\(outside); font-src \(own) data:\(outside); media-src \(own) blob:\(outside); \
+            connect-src \(own)\(external ? " https: wss:" : ""); \(external ? "frame-src https:; worker-src \(own) blob:; " : "")\
+            object-src 'none'; base-uri \(baseURL == nil ? "'none'" : own); \
             form-action 'none'; frame-ancestors \(origin ?? "'self'")
             """)
         if baseURL == nil, let etag, let wanted = req.headers.first(name: .ifNoneMatch),

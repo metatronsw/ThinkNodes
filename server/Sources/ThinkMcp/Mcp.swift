@@ -158,9 +158,9 @@ struct McpServer: @unchecked Sendable {
         Web pages: a folder named `name.web` is a static web page (index.html with its own css, images, scripts). \
         Create one with write_web (text files) or upload_zip (`kind: "web"`), inspect it with read_web, and show it on \
         a sheet with place_web: `mode: live` runs the real page in the box, `mode: passive` shows a scrollable picture \
-        of it. A page loads only its own files (no CDN, no external fonts). JavaScript runs only after an \
-        administrator approved the page in the editor; you cannot approve it, so prefer HTML and CSS and tell the user \
-        when a page waits for approval (`scripts: pending`). A line end can point at one element inside a web page \
+        of it. JavaScript and external resources (CDN, external fonts and images) work only after an administrator \
+        approved the page in the editor; you cannot approve it, so prefer HTML and CSS with the page's own files and \
+        tell the user when a page waits for approval (`scripts: pending`). A line end can point at one element inside a web page \
         box (`to_element`: the element's id). set_public makes a file or web page readable without signing in: only \
         when the user asks.
 
@@ -497,7 +497,7 @@ struct McpServer: @unchecked Sendable {
                     "comment": ["type": "string", "description": "Optional plain comment under the box: max 2 lines, 200 characters, no formatting."]], required: ["filename"])),
         ("write_web", true, [
             "name": "write_web", "title": "Create or change a web page",
-            "description": "Creates a static web page (a `name.web` folder) from text files, or writes files into an existing one (same path = replaced, other files stay). A new page needs index.html. The page may only load its own files with relative addresses. JavaScript does not run until an administrator approves the page in the editor (result `scripts: pending`): prefer HTML and CSS. For a large site use upload_zip. See guide web.",
+            "description": "Creates a static web page (a `name.web` folder) from text files, or writes files into an existing one (same path = replaced, other files stay). A new page needs index.html. Prefer loading only its own files with relative addresses: JavaScript and external resources (CDN, external fonts and images) do not work until an administrator approves the page in the editor (result `scripts: pending`). Prefer HTML and CSS. For a large site use upload_zip. See guide web.",
             "inputSchema": ["type": "object", "properties": [
                 "folder": ["type": "string", "description": folderNote + " The page is created in this existing folder."],
                 "name": ["type": "string", "description": "Name of the web page (letters, digits, - and _), without \".web\"."],
@@ -522,11 +522,11 @@ struct McpServer: @unchecked Sendable {
                     "page": ["type": "string", "description": "A sub-page to open instead of index.html, e.g. \"about.html\"."],
                     "comment": ["type": "string", "description": "Plain comment under the box: max 2 lines, 200 characters (default: the page's name)."]], required: ["web"])),
         ("render_web", true, pathTool("render_web", "Render the picture of a web page box on the server",
-            "Makes the picture of a web page box now, on the server (headless Chrome): the scrollable picture of a passive box, or the snapshot of a live box. Afterwards view_sheet shows the page inside the box, and lines tied to page elements point at them. Works only where the administrator enabled server rendering for this project (read_web tells: `passive_picture`); otherwise the picture is made when a person opens the sheet. The page's JavaScript runs during rendering only if an administrator approved it. Takes a few seconds.",
+            "Makes the picture of a web page box now, on the server (headless Chrome): the scrollable picture of a passive box, or the snapshot of a live box. Afterwards view_sheet shows the page inside the box, and lines tied to page elements point at them. Works only where the administrator enabled server rendering for this project (read_web tells: `passive_picture`); otherwise the picture is made when a person opens the sheet. The page's JavaScript runs during rendering only if an administrator approved it; a page that loads external resources is not rendered on the server (its picture is made by the editor). Takes a few seconds.",
             note: sheetNote, destructive: false,
             extra: ["box": ["type": "string", "description": "Id of the web page box (from place_web or read_sheet)."]], required: ["box"])),
         ("read_web", false, pathTool("read_web", "Read a web page",
-            "Shows a web page of the project: its address, files, whether it is public, its JavaScript state (none, pending = waits for an administrator, approved), the elements lines can point at (ids and data-anchor names), and who makes the picture of passive boxes. With `file` returns the text of one file.",
+            "Shows a web page of the project: its address, files, whether it is public, its JavaScript and external-access state (none, pending = waits for an administrator, approved), the elements lines can point at (ids and data-anchor names), and who makes the picture of passive boxes. With `file` returns the text of one file.",
             note: "Path of the web page, e.g. \"project/folder/site.web\".",
             extra: ["file": ["type": "string", "description": "A text file inside the page to read, e.g. \"index.html\" (max 200 kB)."]])),
         ("set_public", true, [
@@ -1569,7 +1569,7 @@ struct McpServer: @unchecked Sendable {
             let external = Self.externalResources(written)
             if !external.isEmpty {
                 result["external_resources"] = external
-                result["warning"] = "External resources are blocked when the page is shown (images, scripts, styles, fonts from other sites): copy them into the page and refer to them with a relative path."
+                result["warning"] = "External resources (images, scripts, styles, fonts from other sites) are blocked until an administrator approves the page, and server-made pictures never show them: better copy them into the page and refer to them with a relative path."
             }
             return result
 
@@ -2248,6 +2248,9 @@ struct McpServer: @unchecked Sendable {
         guard try store.access(path, sheet: sheet, user: user, unlocks: []).editable else { throw Abort(.forbidden) }
         guard let node = sheet.nodes.first(where: { $0.id == id }), let reference = node.link?.webReference else {
             throw OutlineError("`box` must be the id of a web page box on this sheet (made with place_web).")
+        }
+        if store.webNeedsNetwork(project: project, reference: reference) {
+            throw OutlineError("This page loads external resources (CDN, fonts, images), which the server's renderer cannot reach. The picture will be made when a person opens the sheet in the editor.")
         }
         let kind: RasterKind = node.webView == "plain" ? .plain : .shot
         let scale = node.webScale ?? 1

@@ -144,7 +144,7 @@ package struct AdminMessage: Sendable, Equatable {
     package enum Kind: String, Sendable {
         /// Elbírálásra váró hozzáférés-kérelmek (Google-fiókkal).
         case accessRequests
-        /// Jóváhagyásra váró szkriptes .web oldalak (`WebScripts`).
+        /// Jóváhagyásra váró .web oldalak: JavaScript vagy külső elérés (`WebScripts`).
         case webScripts
         /// Kevés a szabad hely az adatmappa lemezén (SystemAlerts).
         case lowDisk
@@ -4291,7 +4291,7 @@ package final class WorksheetStore: @unchecked Sendable {
         let scripts = webScripts.pending().count
         if scripts > 0 {
             messages.append(AdminMessage(kind: .webScripts, count: scripts,
-                                         text: "\(scripts) szkriptes weboldal vár jóváhagyásra", link: "/admin#web-approvals"))
+                                         text: "\(scripts) weboldal vár jóváhagyásra (JavaScript, külső elérés)", link: "/admin#web-approvals"))
         }
         if let disk = alerts.disk(now: now), SystemAlerts.isLow(disk) {
             messages.append(AdminMessage(kind: .lowDisk, count: 1, text: "Kevés a szabad lemezterület: \(SystemAlerts.describe(disk))", link: "/admin#system"))
@@ -4780,6 +4780,15 @@ extension WorksheetStore {
         let parts = path.split(separator: "/").map(String.init)
         guard parts.count >= 2, let reference = try? WebPresentationReference(parts.dropFirst().joined(separator: "/")) else { throw Abort(.badRequest) }
         return try approveWeb(project: parts[0], reference: reference, user: user, unlocks: [], expected: expected)
+    }
+
+    /// Jóváhagyott .web oldal, amely külső címről tölt be erőforrást (CDN, betű, kép): a szerveres kép (HeadlessChrome,
+    /// csak a saját szerver felé kapcsolódhat) nem adná vissza hűen, ezért a képet a böngésző készíti. A hívó a jogot már
+    /// ellenőrizte.
+    package func webNeedsNetwork(project: String, reference: WebPresentationReference) -> Bool {
+        let directory = root.appendingPathComponent(project).appendingPathComponent(reference.relativePath)
+        let status = webScripts.status(of: directory, path: webPath(project, reference))
+        return status.approved && status.external
     }
 
     /// A .web mappa útvonala az adatkönyvtárhoz képest (`WebScripts` kulcsa).

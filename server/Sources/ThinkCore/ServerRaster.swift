@@ -24,6 +24,7 @@ package struct RasterFailure: Error, Sendable, Codable {
     static func load(_ seconds: Int) -> RasterFailure { RasterFailure("load", "az oldal \(seconds) mp alatt nem töltődött be") }
     static func crashed(_ detail: String) -> RasterFailure { RasterFailure("crashed", "a renderelő hibával leállt" + (detail.isEmpty ? "" : " (" + detail + ")")) }
     static let size = RasterFailure("size", "az oldal túl nagy a szerveres képhez")
+    package static let network = RasterFailure("network", "a weboldal külső forrásokat használ (CDN, betű, kép), ezeket a szerver renderelője nem éri el")
     static func page(_ detail: String) -> RasterFailure { RasterFailure("page", "az oldal nem nyílt meg a renderelőben" + (detail.isEmpty ? "" : " (" + detail + ")")) }
 }
 

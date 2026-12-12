@@ -27,7 +27,7 @@ export function setWebPublic(path, csrf, reference, publicWeb) {
   return post("/api/web-presentations/" + path, csrf, {reference, publicWeb}, "PATCH");
 }
 
-// Szkriptes .web jóváhagyása (csak adminisztrátor): ezután a .web mappa saját szkriptjei futnak.
+// .web jóváhagyása (csak adminisztrátor): ezután a .web mappa saját szkriptjei futnak, és külső forrást is elér.
 export function approveWebScripts(path, csrf, reference) {
   return post("/api/web-approve/" + path, csrf, {reference});
 }

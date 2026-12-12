@@ -410,18 +410,14 @@ extension McpServer {
         }
     }
 
-    /// A weboldal fájljaiban talált külső erőforrások (kép, szkript, stíluslap, betű, keret): megjelenítéskor tiltottak.
+    /// A weboldal fájljaiban talált külső erőforrások (kép, szkript, stíluslap, betű, keret): adminisztrátori jóváhagyásig
+    /// tiltottak (`WebScripts.externalReferences`, ugyanaz a felismerés, mint a jóváhagyásé).
     static func externalResources(_ files: [(path: [String], data: Data)]) -> [[String: Any]] {
-        let patterns = [#"<(?:img|script|link|iframe|source|video|audio|embed|object)\b[^>]*?\b(?:src|href|data|srcset)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"#,
-                        #"url\(\s*["']?((?:https?:)?//[^"')\s]+)"#, #"@import\s+["']((?:https?:)?//[^"']+)"#]
-        let expressions = patterns.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
         var found: [[String: Any]] = []
         for file in files where ["html", "htm", "css", "svg"].contains(((file.path.last ?? "") as NSString).pathExtension.lowercased()) {
-            let text = String(decoding: file.data, as: UTF8.self) as NSString
-            for expression in expressions {
-                for match in expression.matches(in: text as String, range: NSRange(location: 0, length: text.length)) where found.count < 10 {
-                    found.append(["file": file.path.joined(separator: "/"), "url": text.substring(with: match.range(at: 1))])
-                }
+            guard found.count < 10 else { break }
+            for url in WebScripts.externalReferences(in: String(decoding: file.data, as: UTF8.self), limit: 10 - found.count) {
+                found.append(["file": file.path.joined(separator: "/"), "url": url])
             }
         }
         return found

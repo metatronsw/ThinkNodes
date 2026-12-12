@@ -243,11 +243,12 @@ ha a felhasználó kéri, és a címet meg kell mondania. `public: false` vissza
 nélkül) minden fájl és weboldal eleve megnyílik belépés nélkül: ezt a `browse` (`project_public: true`, a projektlistában
 `public: true`), a `read_web` és a `set_public` válasza jelzi.
 
-## 4. JavaScript: adminisztrátori jóváhagyás
+## 4. JavaScript és külső elérés: adminisztrátori jóváhagyás
 
-- A weboldal bármely szkriptje (`<script>`, `.js` fájl, `onclick=`-féle eseménykezelő) csak akkor fut, ha egy
-  adminisztrátor a szerkesztőben jóváhagyta (a weboldal dobozán a `</>` gomb; narancs: jóváhagyásra vár). Addig az
-  oldal szkript nélkül látszik.
+- A weboldal bármely szkriptje (`<script>`, `.js` fájl, `onclick=`-féle eseménykezelő) csak akkor fut, és külső
+  címről (CDN, webbetű, kép, stíluslap) csak akkor tölt be bármit, ha egy adminisztrátor a szerkesztőben jóváhagyta (a
+  weboldal dobozán a `</>` gomb; narancs: jóváhagyásra vár) – a kettő egy jóváhagyás. Addig az oldal szkript és
+  külső forrás nélkül látszik. Külső forrásos oldal képét a szerver nem készíti el (`render_web` hibát ad).
 - A jóváhagyás a pontos tartalomhoz kötött: bármely fájl változása után újra kell.
 - **Az MCP-n át érkező oldal soha nem jóváhagyott magától, adminisztrátor tokenjével sem.** (A szerkesztőben az
   adminisztrátor saját feltöltése eleve jóváhagyott; az AI-é nem, mert a tartalmat nem az adminisztrátor írta.) Az AI

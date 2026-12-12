@@ -160,10 +160,11 @@ const endpoint = "/api/worksheet/" + path;
 
 const escapeHTML = text => String(text).replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"})[ch]);
 
-// .web JavaScript jelzése (a link neve előtt): jóváhagyásra várva figyelmeztető szín (a szerver: WebScripts).
+// .web JavaScript / külső elérés jelzése (a link neve előtt): jóváhagyásra várva figyelmeztető szín (a szerver: WebScripts).
 const webScriptsPending = "#d9822b";
 function webScriptsTitle(state) {
-  return state === "pending" ? "JavaScript – adminisztrátori jóváhagyásra vár, addig nem fut" : "JavaScript – jóváhagyva";
+  return state === "pending" ? "JavaScript és külső elérés – adminisztrátori jóváhagyásra vár, addig nem működik"
+    : "JavaScript és külső elérés – jóváhagyva";
 }
 
 function icon(name) {
@@ -9323,8 +9324,8 @@ createApp({
       ]);
     }
 
-    // Szkriptes .web jóváhagyása (csak adminisztrátor, szerver: WebScripts). Utána a doboz(ok) élő oldala újratöltődik,
-    // hogy az új (szkriptet engedő) CSP-vel fusson.
+    // .web jóváhagyása – JavaScript és külső elérés – (csak adminisztrátor, szerver: WebScripts). Utána a doboz(ok) élő
+    // oldala újratöltődik, hogy az új (szkriptet és külső forrást engedő) CSP-vel fusson.
     function approveScripts(node) {
       const reference = node.link.target;
       transfer(async () => {
@@ -9722,6 +9723,9 @@ createApp({
         if (response.ok) return await response.json();
         const failure = response.status === 503 ? await response.json().catch(() => null) : null;
         if (["off", "project", "missing"].includes(failure?.code)) serverRasterOff = true;
+        // Külső forrásos (jóváhagyott) weboldal: a szerver renderelője nem éri el a külső címeket – nem átmeneti hiba,
+        // a böngésző készíti a képet, figyelmeztetés nélkül.
+        if (failure?.code === "network") return {failed: failure.reason, quiet: true};
         return {failed: failure?.reason ?? "a szerver hibát adott (" + response.status + ")"};
       } catch { return {failed: "a szerver nem válaszolt"}; }
       finally { rasterFinished(); }
@@ -9746,8 +9750,8 @@ createApp({
         // Automatikus képnél az átmeneti szerverhiba (foglalt, lassan induló renderelő) után nem a böngészős tartalék
         // készül (Safariban gyengébb: csúnya árnyékok, hiányzó képek), hanem később újrapróbálja; csak az utolsó
         // próbálkozás vált a böngészőre.
-        if (made?.failed && auto && !lastTry && !serverRasterOff) return false;
-        if (made?.failed) rasterFallback(made.failed);
+        if (made?.failed && !made.quiet && auto && !lastTry && !serverRasterOff) return false;
+        if (made?.failed && !made.quiet) rasterFallback(made.failed);
         const image = await captureFrame(webFrames, node.id, {anchors: [...new Set(anchors)].slice(0, 64)});
         if (image.error) return failed("A pillanatkép nem készült el: " + image.error);
         if (image.missing) return failed("A pillanatkép nem készült el: " + image.missing + " kép vagy stílusfájl nem töltődött be. Próbáld újra.");
@@ -9975,7 +9979,7 @@ createApp({
         const wanted = [...new Set(sceneEdges.value.flatMap(edge => [[edge.source, edge.sourceAnchor], [edge.target.node, edge.target.anchor]]).filter(([other, anchor]) => other === node.id && anchor && !contentAnchor(anchor)).map(([, anchor]) => anchor))].slice(0, 64);
         // Szerveres kép: a szeletek már a szerveren vannak; a doboz ugyanúgy vált, mint a feltöltés után.
         const made = await serverRender(node, "plain", wanted);
-        if (made?.failed) rasterFallback(made.failed);
+        if (made?.failed && !made.quiet) rasterFallback(made.failed);
         const {version, info, missing} = made && !made.failed
           ? {version: made.version, missing: 0, info: {version: made.version, width: made.width, height: made.height, tiles: made.rows?.length > 1 ? made.rows : null,
               columns: made.columns?.length > 1 ? made.columns : null, span: made.span > 1.001 ? Math.round(made.span * 1e4) / 1e4 : 1, anchors: made.anchors ?? {}}}
@@ -13584,10 +13588,11 @@ createApp({
             // Publikus jog: a gyors eszközökben a Törlés mellett áll (quick-tools.json).
             single.link.kind === "web" ? tool("link-public", iconToggle(single.webPublic ? "Publikus: bárki megnézheti" : "Publikus: ki",
               !!single.webPublic, () => toggleWebPublic(single), icon("butterfly"), !online.value)) : null,
-            // .web JavaScriptje: jóváhagyva (fut) / jóváhagyásra vár (nem fut); jóváhagyni csak adminisztrátor tud.
+            // .web JavaScriptje és külső elérése (CDN, betű, kép): jóváhagyva (működik) / jóváhagyásra vár; jóváhagyni csak
+            // adminisztrátor tud.
             single.link.kind === "web" && single.webScripts ? tool("web-scripts", iconToggle(single.webScripts === "approved"
-              ? "JavaScript: jóváhagyva, fut" : mount.dataset.role === "admin" ? "JavaScript: jóváhagyásra vár – jóváhagyás"
-              : "JavaScript: adminisztrátori jóváhagyásra vár, addig nem fut",
+              ? "JavaScript és külső elérés: jóváhagyva" : mount.dataset.role === "admin" ? "JavaScript és külső elérés: jóváhagyásra vár – jóváhagyás"
+              : "JavaScript és külső elérés: adminisztrátori jóváhagyásra vár, addig nem működik",
               single.webScripts === "approved", () => approveScripts(single), icon("code"),
               single.webScripts === "approved" || mount.dataset.role !== "admin" || !online.value)) : null,
             // .web tartalmának frissítése (ZIP / mappa: teljes csere, fájlok: összefésülés); csak kezelési joggal.

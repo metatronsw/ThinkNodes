@@ -2877,6 +2877,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             guard let node = sheet.nodes.first(where: { $0.id == body.id }), let reference = node.link?.webReference else { throw Abort(.notFound) }
             return reference
         }
+        // Külső forrásos (jóváhagyott) oldal: a szerver renderelője nem éri el a külső címeket, a böngésző készíti a képet.
+        if store.webNeedsNetwork(project: project, reference: reference) { return try failed(.network) }
         let page = body.page ?? ""
         guard page.count <= 2048, !page.hasPrefix("/"), !page.contains(".."), !page.contains("://"), !page.contains("\\") else { throw Abort(.badRequest) }
         let address = origin.scheme + "://" + origin.host + ":" + String(origin.port) + reference.url(in: project) + page
@@ -4900,7 +4902,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         return """
         <form method="post" action="/admin/web-approve" class="rejected-request web-approval">
           \(csrfInput(csrf))<input type="hidden" name="path" value="\(escaped(entry.path))"><input type="hidden" name="fingerprint" value="\(escaped(entry.fingerprint))">
-          <span><a href="\(escaped(page))" target="_blank" rel="noopener"><strong>\(escaped(entry.path))</strong></a> <small class="muted">\(day.string(from: Date(timeIntervalSince1970: entry.date)))</small><br><small>\(files)</small></span>
+          <span><a href="\(escaped(page))" target="_blank" rel="noopener"><strong>\(escaped(entry.path))</strong></a> <small class="muted">\(day.string(from: Date(timeIntervalSince1970: entry.date)))\(entry.external == true ? " · külső forrást használ" : "")</small><br><small>\(files)</small></span>
           <span class="deleted-actions"><button class="button primary" type="submit">\(uiIcon("code"))Jóváhagyás</button></span>
         </form>
         """
@@ -4950,8 +4952,8 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     }()
     let approvalPanel = webApprovals.isEmpty ? "" : """
         <section class="panel admin-panel admin-wide" id="web-approvals">
-          <h2>Szkriptes weboldalak\(sectionBadge(.webScripts))</h2>
-          <p class="muted">Ezekben a .web oldalakban JavaScript van, és nem adminisztrátor töltötte fel. Jóváhagyásig a szkriptjeik nem futnak (az oldal szkript nélkül látszik). Jóváhagyás előtt nézd meg a fájlokat: a szkript a néző jogával olvashatja a projekt fájljait. Ha a tartalom később változik, újra jóváhagyásra vár.</p>
+          <h2>Jóváhagyásra váró weboldalak <small class="muted">JavaScript és külső elérés</small>\(sectionBadge(.webScripts))</h2>
+          <p class="muted">Ezekben a .web oldalakban JavaScript van, vagy külső címről töltenek be valamit (CDN, pl. Tailwind; webbetű, kép, stíluslap), és nem adminisztrátor töltötte fel őket. Jóváhagyásig a szkriptjeik nem futnak és külső forrást nem érnek el (az oldal ezek nélkül látszik). A jóváhagyás egyszerre engedi a szkriptet és a külső elérést: a szkript a néző jogával olvashatja a projekt fájljait, és külső címre is küldhet adatot – jóváhagyás előtt nézd meg a fájlokat. Ha a tartalom később változik, újra jóváhagyásra vár.</p>
           \(approvalRows)
         </section>
         """
@@ -5500,7 +5502,8 @@ private func autoWebPictures(_ path: WorksheetPath, project: String, ids: [Strin
     guard let origin = ServerRaster.shared.origin else { return }
     for id in ids {
         guard let sheet = try? store.load(path, user: owner, unlocks: []), let node = sheet.nodes.first(where: { $0.id == id }),
-              node.webSnapshot == nil, let reference = node.link?.webReference else { continue }
+              node.webSnapshot == nil, let reference = node.link?.webReference,
+              !store.webNeedsNetwork(project: project, reference: reference) else { continue }
         let scale: Double = node.webScale.map { min(2, max(0.25, $0)) } ?? 1
         var anchors: [String] = []
         for edge in sheet.edges {

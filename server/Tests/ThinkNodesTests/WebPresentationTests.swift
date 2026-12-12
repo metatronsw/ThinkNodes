@@ -794,7 +794,7 @@ private func fakePNG(_ width: Int, _ height: Int) -> Data {
         #expect(throws: (any Error).self) { try store.approveWeb(project: "demo", reference: try WebPresentationReference("app.web"), user: writer, unlocks: []) }
         try store.approveWeb(project: "demo", reference: try WebPresentationReference("app.web"), user: admin, unlocks: [])
         #expect(try await scriptSource("/demo/app.web/") ==
-            "script-src http://localhost:8888/web-bridge.js http://localhost:8888/demo/app.web/_tn-assets/public/app.web/ 'unsafe-inline' 'unsafe-eval'")
+            "script-src http://localhost:8888/web-bridge.js http://localhost:8888/demo/app.web/_tn-assets/public/app.web/ 'unsafe-inline' 'unsafe-eval' https:")
         #expect(try store.adminMessages().first { $0.kind == .webScripts }?.count == 1)
         loaded = try store.load(project, user: admin)
         #expect(loaded.nodes.first { $0.id == "app" }?.webScripts == "approved")
@@ -905,4 +905,76 @@ private func noisePNG(_ width: Int, _ height: Int) -> Data {
     let svg = try String(contentsOf: folder.appendingPathComponent(drawing), encoding: .utf8)
     #expect(!svg.contains("/api/web-snapshot/"), "a kép helyén nem maradhat szerveres cím")
     #expect(svg.contains("node-site-preview\" href=\"data:image/webp;base64,"))
+}
+
+/// Külső elérés (CDN, betű, kép) ugyanazzal a jóváhagyással, mint a JavaScript: a felismerés jóváhagyásra váróvá teszi
+/// az oldalt, a jóváhagyott oldal CSP-je `https:` forrást is enged, a nem jóváhagyotté nem; a szerveres kép kimarad.
+@Test func externalWebResourcesNeedTheSameApproval() async throws {
+    // Felismerés: betöltő elemek, CSS; hivatkozás, preconnect, relatív cím nem.
+    #expect(WebScripts.containsExternal(Data(#"<script src="https://cdn.tailwindcss.com"></script>"#.utf8)))
+    #expect(WebScripts.containsExternal(Data(#"<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">"#.utf8)))
+    #expect(WebScripts.containsExternal(Data(#"<img alt=x src='//example.com/a.png'>"#.utf8)))
+    #expect(WebScripts.containsExternal(Data(#"body { background: url("https://example.com/bg.jpg") }"#.utf8)))
+    #expect(WebScripts.containsExternal(Data(#"@import "https://example.com/a.css";"#.utf8)))
+    #expect(!WebScripts.containsExternal(Data(#"<a href="https://example.com">Link</a><link rel="preconnect" href="https://fonts.gstatic.com">"#.utf8)))
+    #expect(!WebScripts.containsExternal(Data(#"<img src="img/a.png" data-src="https://x.com/a.png"><link rel="canonical" href="https://x.com/">"#.utf8)))
+    #expect(WebScripts.externalReferences(in: #"<link href="https://a.com/s.css" rel=stylesheet>"#) == ["https://a.com/s.css"])
+
+    let fileManager = FileManager.default
+    let root = fileManager.temporaryDirectory.appendingPathComponent("thinknodes-webext-\(UUID())")
+    defer { try? fileManager.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let hash = try Bcrypt.hash("presentation-password", cost: 4)
+    try store.setUser(name: "boss", role: .admin, passwordHash: hash)
+    let admin = try #require(try store.user(named: "boss"))
+    let project = try WorksheetPath(["demo"])
+    _ = try store.open(project, user: admin)
+    _ = try store.manage(project, operation: DocumentAction(scope: "project", action: "mode", value: "public"), user: admin, unlocks: [])
+    func write(_ text: String, _ path: String) throws {
+        let url = root.appendingPathComponent(path)
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+    // Szkript nélkül, csak külső stíluslap (CSS fájlból is felismeri).
+    try write(#"<!doctype html><title>Fonts</title><link rel="stylesheet" href="css/main.css"><p>Szia</p>"#, "demo/fonts.web/index.html")
+    try write(#"@import url("https://fonts.googleapis.com/css2?family=Inter"); body { font-family: Inter }"#, "demo/fonts.web/css/main.css")
+    let directory = root.appendingPathComponent("demo/fonts.web")
+    let reference = try WebPresentationReference("fonts.web")
+    let pending = store.webScripts.status(of: directory, path: "demo/fonts.web", maxAge: 0)
+    #expect(pending.state == .pending && pending.external && pending.scripts == ["css/main.css"])
+    #expect(store.webScripts.pending().first { $0.path == "demo/fonts.web" }?.external == true)
+    #expect(!store.webNeedsNetwork(project: "demo", reference: reference))
+
+    try await withApp(configure: { app in configure(app, store: store, secureCookies: false) }) { app in
+        let browser = try app.testing()
+        let host: HTTPHeaders = ["Host": "localhost:8888"]
+        func policy() async throws -> [String: String] {
+            let page = try await get(browser, "/demo/fonts.web/", headers: host)
+            #expect(page.status == .ok)
+            let csp = try #require(page.headers.first(name: "Content-Security-Policy"))
+            var result: [String: String] = [:]
+            for part in csp.split(separator: ";") {
+                let words = part.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)
+                if let name = words.first { result[String(name)] = words.count > 1 ? String(words[1]) : "" }
+            }
+            return result
+        }
+        // Jóváhagyás előtt nincs külső forrás.
+        let before = try await policy()
+        #expect(!(before.values.contains { $0.contains("https:") }))
+        #expect(before["frame-src"] == nil && before["sandbox"] == "allow-scripts")
+
+        try store.approveWeb(project: "demo", reference: reference, user: admin, unlocks: [])
+        let after = try await policy()
+        for directive in ["script-src", "style-src", "img-src", "font-src", "media-src", "connect-src", "frame-src"] {
+            #expect(after[directive]?.split(separator: " ").contains("https:") == true, "\(directive)")
+        }
+        #expect(after["connect-src"]?.contains("wss:") == true)
+        #expect(after["style-src"]?.contains("'unsafe-inline'") == true)
+        // A homokozó és a tiltott elemek maradnak.
+        #expect(after["sandbox"] == "allow-scripts" && after["object-src"] == "'none'" && after["form-action"] == "'none'")
+        #expect(!(after.values.contains { $0.split(separator: " ").contains("http:") }))
+        // A szerveres kép (csak a saját szerver felé kapcsolódik) ilyen oldalt nem készít.
+        #expect(store.webNeedsNetwork(project: "demo", reference: reference))
+    }
 }

@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-12 – .web: JavaScript és külső elérés egy jóváhagyással
+
+- **A .web oldal jóváhagyása a külső elérést is engedi**: a jóváhagyott oldal a saját szkriptjein túl külső (`https:`) címről is betölthet szkriptet (CDN, pl. Tailwind), stíluslapot, webbetűt, képet, médiát, keretet, és külső címre kérést küldhet. Nem külön kapcsoló: ugyanaz a jóváhagyás, mint a JavaScripté (a doboz `</>` gombja vagy az Admin oldal).
+- **Külső címről töltő oldal szkript nélkül is jóváhagyásra vár**; jóváhagyásig a külső forrásai nem töltődnek be. Hivatkozás (`<a href>`) és `preconnect` nem számít külső forrásnak.
+- **Az Admin oldal panelje „Jóváhagyásra váró weboldalak”** (JavaScript és külső elérés); a sor jelzi, ha az oldal külső forrást használ.
+- **Szerveres kép külső forrásos oldalhoz nem készül**: a jóváhagyott, külső címről töltő oldal képét a böngésző készíti (a szerver renderelője nem éri el a külső címeket), figyelmeztetés nélkül.
+
 ## 2026-12-12 – A derékszögű vonal megszűnt; AI ügynök és a kijelölés
 
 - **A derékszögű vonaltípus megszűnt**: a régi lapok derékszögű vonalai beolvasáskor Circuit vonallá válnak, és a szerkesztőben újravezetődnek. A szerveroldali útkereső és a `/api/route-lines`, `/api/route-cancel` végpont is megszűnt.

@@ -7,7 +7,12 @@ import Darwin
 import Glibc
 #endif
 
-/// Szkriptes .web oldalak (JavaScript) adminisztrátori jóváhagyása.
+/// .web oldalak adminisztrátori jóváhagyása: JavaScript és külső elérés (egy beállítás, 2026-12-12).
+///
+/// - Jóváhagyásra vár minden .web oldal, amelyben szkript van, vagy amely külső címről tölt be erőforrást (CDN-szkript,
+///   pl. Tailwind; külső stíluslap, betű, kép, `@import`, `url(https://…)`). A jóváhagyott oldal a saját szkriptjein túl
+///   külső (`https:`) szkriptet, stíluslapot, betűt, képet, médiát, keretet is betölthet, és külső címre kérést küldhet
+///   (`WebAsset.response`, `external`). Nem jóváhagyott oldalon minden külső forrás tilos.
 ///
 /// - A jóváhagyás kulcsa a .web mappa **tartalmi ujjlenyomata**: a rejtett fájlokon kívül minden közönséges fájl
 ///   relatív útvonala és SHA-256-ja. Ha bármelyik fájl változik (új, törölt, módosított), az oldal újra jóváhagyásra vár.
@@ -22,11 +27,14 @@ package final class WebScripts: @unchecked Sendable {
 
     package struct Status: Sendable, Equatable {
         package let fingerprint: String
-        /// Szkriptet tartalmazó fájlok (a .web mappán belüli útvonal), legfeljebb `listLimit` darab.
+        /// Jóváhagyást igénylő fájlok – szkript vagy külső hivatkozás – (a .web mappán belüli útvonal), legfeljebb
+        /// `listLimit` darab.
         package let scripts: [String]
-        /// Az összes szkriptet tartalmazó fájl száma.
+        /// Az összes jóváhagyást igénylő fájl száma.
         package let scriptCount: Int
         package let approved: Bool
+        /// Van-e a jelölőnyelvű / CSS fájlokban külső címről betöltött erőforrás (a szerveres kép ezt nem éri el).
+        package var external: Bool = false
         package var scripted: Bool { scriptCount > 0 }
         /// A doboz jelzése: nincs szkript → nil.
         package var state: State? { scripted ? (approved ? .approved : .pending) : nil }
@@ -47,6 +55,8 @@ package final class WebScripts: @unchecked Sendable {
         package var scripts: [String]
         package var scriptCount: Int
         package var date: Double
+        /// Külső hivatkozás is van benne (nil: nincs; régi bejegyzésben sincs).
+        package var external: Bool?
     }
 
     private struct Saved: Codable {
@@ -63,6 +73,8 @@ package final class WebScripts: @unchecked Sendable {
     static let scanLimit = 16 << 20
     static let scriptExtensions: Set<String> = ["js", "mjs", "cjs", "wasm"]
     static let markupExtensions: Set<String> = ["html", "htm", "xhtml", "shtml", "svg", "xml", "xsl", "xslt"]
+    /// Ezekben csak külső hivatkozást keres (szkriptet nem).
+    static let styleExtensions: Set<String> = ["css"]
 
     package let file: URL
     private let root: URL
@@ -70,8 +82,8 @@ package final class WebScripts: @unchecked Sendable {
     private var saved: Saved
     private var approvedSet: Set<String>
     private struct FileKey: Equatable { let size: Int64; let modified: Int64; let inode: UInt64 }
-    private var fileCache: [String: (key: FileKey, hash: String, scripted: Bool)] = [:]
-    private var folderCache: [String: (checked: Date, fingerprint: String, scripts: [String], count: Int)] = [:]
+    private var fileCache: [String: (key: FileKey, hash: String, scripted: Bool, external: Bool)] = [:]
+    private var folderCache: [String: (checked: Date, fingerprint: String, scripts: [String], count: Int, external: Bool)] = [:]
     /// Az első indításkor (a jóváhagyások fájlja még nincs) a meglévő szkriptes .web mappák egyszer jóváhagyódnak.
     package private(set) var needsMigration: Bool
 
@@ -107,7 +119,8 @@ package final class WebScripts: @unchecked Sendable {
             approvedSet = Set(saved.approved.map(\.fingerprint))
             saved.pending.removeAll { $0.path == path }
             try persist()
-            return Status(fingerprint: current.fingerprint, scripts: current.scripts, scriptCount: current.scriptCount, approved: true)
+            return Status(fingerprint: current.fingerprint, scripts: current.scripts, scriptCount: current.scriptCount, approved: true,
+                          external: current.external)
         }
     }
 
@@ -188,13 +201,13 @@ package final class WebScripts: @unchecked Sendable {
 
     private func statusLocked(_ directory: URL, path: String, maxAge: TimeInterval) -> Status {
         let now = Date()
-        let scan: (fingerprint: String, scripts: [String], count: Int)
+        let scan: (fingerprint: String, scripts: [String], count: Int, external: Bool)
         if maxAge > 0, let hit = folderCache[path], now.timeIntervalSince(hit.checked) < maxAge {
-            scan = (hit.fingerprint, hit.scripts, hit.count)
+            scan = (hit.fingerprint, hit.scripts, hit.count, hit.external)
         } else {
             scan = walk(directory)
             if folderCache.count > 2_000 { folderCache.removeAll() }
-            folderCache[path] = (now, scan.fingerprint, scan.scripts, scan.count)
+            folderCache[path] = (now, scan.fingerprint, scan.scripts, scan.count, scan.external)
         }
         let approved = approvedSet.contains(scan.fingerprint)
         // A jóváhagyásra váró lista követi az állapotot.
@@ -203,7 +216,7 @@ package final class WebScripts: @unchecked Sendable {
         if waiting {
             let entry = Pending(path: path, fingerprint: scan.fingerprint, scripts: scan.scripts, scriptCount: scan.count,
                                 date: index.map { saved.pending[$0].fingerprint == scan.fingerprint ? saved.pending[$0].date : now.timeIntervalSince1970 }
-                                    ?? now.timeIntervalSince1970)
+                                    ?? now.timeIntervalSince1970, external: scan.external ? true : nil)
             if let index {
                 if saved.pending[index] != entry { saved.pending[index] = entry; try? persist() }
             } else {
@@ -214,10 +227,10 @@ package final class WebScripts: @unchecked Sendable {
             saved.pending.remove(at: index)
             try? persist()
         }
-        return Status(fingerprint: scan.fingerprint, scripts: scan.scripts, scriptCount: scan.count, approved: approved)
+        return Status(fingerprint: scan.fingerprint, scripts: scan.scripts, scriptCount: scan.count, approved: approved, external: scan.external)
     }
 
-    private func walk(_ directory: URL) -> (fingerprint: String, scripts: [String], count: Int) {
+    private func walk(_ directory: URL) -> (fingerprint: String, scripts: [String], count: Int, external: Bool) {
         var entries: [(relative: String, url: URL, key: FileKey)] = []
         func visit(_ url: URL, _ relative: [String]) {
             guard relative.count < 32, entries.count < Self.fileLimit else { return }
@@ -242,16 +255,18 @@ package final class WebScripts: @unchecked Sendable {
         var digest = SHA256()
         var scripts: [String] = []
         var count = 0
+        var external = false
         for entry in entries {
-            let (hash, scripted) = fileState(entry.url, key: entry.key)
+            let (hash, scripted, outside) = fileState(entry.url, key: entry.key)
             digest.update(data: Data((entry.relative + "\u{0}" + hash + "\n").utf8))
-            if scripted {
+            external = external || outside
+            if scripted || outside {
                 count += 1
                 if scripts.count < Self.listLimit { scripts.append(entry.relative) }
             }
         }
         if entries.count >= Self.fileLimit { digest.update(data: Data("truncated".utf8)) }
-        return (digest.finalize().map { String(format: "%02x", $0) }.joined(), scripts, count)
+        return (digest.finalize().map { String(format: "%02x", $0) }.joined(), scripts, count, external)
     }
 
     private static func key(_ info: stat) -> FileKey {
@@ -263,27 +278,28 @@ package final class WebScripts: @unchecked Sendable {
         return FileKey(size: Int64(info.st_size), modified: seconds * 1_000_000_000 + nanos, inode: UInt64(info.st_ino))
     }
 
-    private func fileState(_ url: URL, key: FileKey) -> (hash: String, scripted: Bool) {
-        if let hit = fileCache[url.path], hit.key == key { return (hit.hash, hit.scripted) }
+    private func fileState(_ url: URL, key: FileKey) -> (hash: String, scripted: Bool, external: Bool) {
+        if let hit = fileCache[url.path], hit.key == key { return (hit.hash, hit.scripted, hit.external) }
         let ext = url.pathExtension.lowercased()
         var digest = SHA256()
         var scripted = Self.scriptExtensions.contains(ext)
-        let markup = Self.markupExtensions.contains(ext)
+        let markup = Self.markupExtensions.contains(ext), style = Self.styleExtensions.contains(ext)
         var sample = Data()
         if let handle = try? FileHandle(forReadingFrom: url) {
             defer { try? handle.close() }
             while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty {
                 digest.update(data: chunk)
-                if markup, sample.count < Self.scanLimit { sample.append(chunk) }
+                if markup || style, sample.count < Self.scanLimit { sample.append(chunk) }
             }
         } else {
             digest.update(data: Data("unreadable".utf8))
         }
         if markup { scripted = scripted || key.size > Int64(Self.scanLimit) || Self.containsScript(sample) }
+        let external = (markup || style) && Self.containsExternal(sample)
         let hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
         if fileCache.count > 100_000 { fileCache.removeAll() }
-        fileCache[url.path] = (key, hash, scripted)
-        return (hash, scripted)
+        fileCache[url.path] = (key, hash, scripted, external)
+        return (hash, scripted, external)
     }
 
     /// Szkript a jelölőnyelvű fájlban: `<script>`, eseménykezelő attribútum (`onclick=` …), `javascript:` cím.
@@ -291,6 +307,44 @@ package final class WebScripts: @unchecked Sendable {
         let text = String(decoding: data, as: UTF8.self)
         let pattern = #"(?i)<script[\s>/]|<[a-z][^>]*[\s/"']on[a-z]+\s*=|=\s*["']?\s*javascript\s*:"#
         return text.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// Külső címről betöltött erőforrás a jelölőnyelvű vagy CSS fájlban (`externalReferences`).
+    static func containsExternal(_ data: Data) -> Bool {
+        !externalReferences(in: String(decoding: data, as: UTF8.self), limit: 1).isEmpty
+    }
+
+    static let externalTag = try! NSRegularExpression(pattern:
+        #"<(link|script|img|image|source|video|audio|track|iframe|frame|embed|object|input|use|feimage)\b[^>]*>"#, options: [.caseInsensitive])
+    static let externalAttribute = try! NSRegularExpression(pattern:
+        #"\s(?:src|href|xlink:href|srcset|imagesrcset|poster|data)\s*=\s*["']?\s*((?:https?:)?//[^"'\s>]+)"#, options: [.caseInsensitive])
+    /// `<link>`: csak a betöltő kapcsolat számít (a `preconnect`, `canonical`, `alternate` … nem tölt be semmit).
+    static let loadingRel = try! NSRegularExpression(pattern:
+        #"\srel\s*=\s*["']?[^"'>]*\b(?:stylesheet|icon|preload|modulepreload|prefetch|manifest|apple-touch-icon)\b"#, options: [.caseInsensitive])
+    static let externalStyle = try! NSRegularExpression(pattern:
+        #"url\(\s*["']?\s*((?:https?:)?//[^"')\s]+)|@import\s+["']\s*((?:https?:)?//[^"']+)"#, options: [.caseInsensitive])
+
+    /// A szövegben (HTML, SVG, CSS) külső címről betöltött erőforrások címei: betöltő elem `src` / `href` / `srcset` …
+    /// attribútuma, CSS `url(…)` és `@import`. Hivatkozás (`<a href>`), űrlap, `preconnect` nem számít.
+    package static func externalReferences(in text: String, limit: Int = 10) -> [String] {
+        let source = text as NSString
+        let whole = NSRange(location: 0, length: source.length)
+        var found: [String] = []
+        for tag in externalTag.matches(in: text, range: whole) {
+            guard found.count < limit else { return found }
+            let markup = source.substring(with: tag.range)
+            let range = NSRange(location: 0, length: (markup as NSString).length)
+            if source.substring(with: tag.range(at: 1)).lowercased() == "link", loadingRel.firstMatch(in: markup, range: range) == nil { continue }
+            if let attribute = externalAttribute.firstMatch(in: markup, range: range) {
+                found.append((markup as NSString).substring(with: attribute.range(at: 1)))
+            }
+        }
+        for match in externalStyle.matches(in: text, range: whole) {
+            guard found.count < limit else { return found }
+            let group = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
+            found.append(source.substring(with: group))
+        }
+        return found
     }
 
     private func persist() throws {
