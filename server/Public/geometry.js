@@ -254,11 +254,10 @@ export function borderPoint(node, toward) {
   };
 }
 
-// A választható vonaltípusok. A derékszögű (`ortho`) jelenleg nem választható (docs/kliens-vezetes-circuit-plan.md): a
-// meglévők a szerkesztőben Circuit vonallá válnak; a rajzoló továbbra is ismeri.
-export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", circuit: "Circuit", arc: "Íves", rope: "Kötél", zigzag: "Villám", wavy: "Hullámos", lightning: "Zigzag"};
-// Az automatikusan vezetett (töréspontos) vonaltípusok (DrawingModel.swift ConnectionType.isRouted).
-export const isRoutedType = type => type === "ortho" || type === "circuit";
+// A választható vonaltípusok (a sorrend a választóké is; a Circuit az utolsó).
+export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", arc: "Íves", rope: "Kötél", zigzag: "Villám", wavy: "Hullámos", lightning: "Zigzag", circuit: "Circuit"};
+// Az automatikusan vezetett (töréspontos) vonaltípus: a Circuit (DrawingModel.swift ConnectionType.isRouted).
+export const isRoutedType = type => type === "circuit";
 export const lineAppearances = {plain: "Sima", dashed: "Szaggatott", dotted: "Pontozott"};
 export const maximumLineWidth = 32;
 
@@ -389,7 +388,7 @@ function arcControl(from, to, rise) {
     y: (from.y + to.y) / 2 - (to.x - from.x) * rise * 2};
 }
 
-// `wide`: igaz (24-es sugár), hamis (5-ös), vagy szám: a lekerekítés legnagyobb sugara (derékszögű vonal).
+// `wide`: igaz (24-es sugár), hamis (5-ös), vagy szám: a lekerekítés legnagyobb sugara.
 function roundedCorners(start, bends, end, wide) {
   const vertices = [start, ...bends, end];
   const cap = typeof wide === "number" ? wide : wide ? 24 : 5;
@@ -405,11 +404,11 @@ function roundedCorners(start, bends, end, wide) {
   });
 }
 
-// Derékszögű vonal (`ortho`, docs/vonalvezetes-plan.md). A vonal útja: a forrásvég, a tárolt töréspontok (`via`), a
-// célvég. A rajzoló nem keres utat: azt rajzolja, ami a listában van, és csak a két végét igazítja a dobozokhoz.
+// A Circuit vonal derékszögű váza (docs/kliens-vezetes-circuit-plan.md). Az út: a forrásvég, a tárolt töréspontok (`via`),
+// a célvég. A rajzoló nem keres utat: azt rajzolja, ami a listában van, és csak a két végét igazítja a dobozokhoz.
 // Rendering.swift / OrthoLine.swift orthoRoute a párja (egyezniük kell).
 // A vég doboza: közép és fél méretek; szabad vég és csomópont nulla méretű.
-// Derékszögű vonal kettévágása a `point` pontban (csomópont beszúrása): a rajzolt út (`from`, töréspontok, `to`)
+// A Circuit vonal vázának kettévágása a `point` pontban (csomópont beszúrása): a rajzolt út (`from`, töréspontok, `to`)
 // legközelebbi szakaszára vetített pont (`at`), és a két fél töréspontjai (`head`: a forrástól a pontig, `tail`: onnan
 // a célig) – így a két fél pontosan az eddigi úton fut. `hops`: a vonal hídjai a két fél szerint szétosztva.
 export function splitOrthoPath(route, point, hops = []) {
@@ -513,7 +512,7 @@ export function labelStretch(vertices, forks, atSource) {
   return length > 1 ? part : vertices;
 }
 
-// A derékszögű vonal feliratának helye (OrthoLine.swift labelPiece párja): a leghosszabb egyenes darab a `stretch` útján,
+// A Circuit vonal feliratának helye (OrthoLine.swift labelPiece párja): a leghosszabb egyenes darab a `stretch` útján,
 // ahol a hidak (`hops`; Circuit vonalon ferde szakaszon is) a szakaszt kettévágják (a híd két oldalán `radius` réssel) – így a
 // felirat (a vonalban állónak a kivágása is) nem esik kereszteződésre. Eredmény: a darab két vége és hossza.
 export function labelPiece(stretch, hops, radius) {
@@ -598,14 +597,14 @@ export function orthoTrunks(paths) {
   return result;
 }
 
-// A köteg megjelenés-kulcsa: csak az egyforma megjelenésű vonalak futnak közös törzsön (LineRouting.swift bundleLook).
+// A köteg megjelenés-kulcsa: csak az egyforma megjelenésű vonalak futnak közös törzsön (LineBundles.swift bundleLook).
 export const bundleLook = edge => [edge.color ?? "", lineSize(edge), edge.appearance ?? "plain", edge.startArrow ? "s" : "", edge.endArrow ?? true ? "e" : ""].join("/");
-// Ennyi derékszögű vonaltól kötegel a lap magától, és ennyi egyforma vonal kell hozzá egy dobozon.
+// Ennyi Circuit vonaltól kötegel a lap magától, és ennyi egyforma vonal kell hozzá egy dobozon.
 export const autoBundleFrom = 200, autoBundleSize = 3;
-// A lap kötegei (a szerver párja: LineRouting.swift lineBundles; egyezniük kell: Tests/Fixtures/bundles.json).
+// A lap kötegei (a szerver párja: LineBundles.swift lineBundles; egyezniük kell: Tests/Fixtures/bundles.json).
 // Eredmény: vonal → {key, hub, atSource}; a nem kötegelt vonal kimarad. `nodes`: Map (azonosító → doboz).
 // - Kézi: az összefogott doboz (`bundle`) minden egyforma megjelenésű vonala (a forrás doboza az első).
-// - Automatikus, nagy lapon (legalább `autoBundleFrom` derékszögű vonal): ha egy dobozból legalább `autoBundleSize`
+// - Automatikus, nagy lapon (legalább `autoBundleFrom` Circuit vonal): ha egy dobozból legalább `autoBundleSize`
 //   egyforma megjelenésű vonal indul, vagy ennyi érkezik oda, azok egy köteg. Közös vég nélkül nincs összevonás (nem
 //   látszana, melyik vonal hová megy), a kimenők és a bejövők külön kötegek, a kézi töréspontú vonal és a csomópont
 //   kimarad; ha a vonal mindkét végén volna köteg, a nagyobbé lesz.
@@ -617,15 +616,14 @@ export function lineBundles(edges, nodes) {
   for (const edge of edges) {
     // Vonalanként (`bundle`): true – a forrás dobozánál kötegel (a doboz kapcsolója nélkül is), false – sosem.
     if (!isRoutedType(edge.type) || edge.bundle === false) continue;
-    const s = nodes.get(edge.source), t = nodes.get(edge.target?.node);
+    const s = nodes.get(edge.source);
     if (edge.bundle === true && s && s.type !== "junction") result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
     else if (s?.bundle) result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
-    else if (edge.type !== "circuit" && t?.bundle) result.set(edge.id, {key: t.id + "|" + bundleLook(edge), hub: t.id, atSource: false});
     else free.push(edge);
   }
   if (result.size + free.length >= autoBundleFrom) autoBundles(free, nodes, result);
   for (const edge of free) {
-    if (edge.type !== "circuit" || result.has(edge.id) || edge.route === "manual" || edge.source === edge.target?.node) continue;
+    if (result.has(edge.id) || edge.route === "manual" || edge.source === edge.target?.node) continue;
     if (edge.target?.anchor || edge.target?.at) continue;
     const t = nodes.get(edge.target?.node);
     if (t && t.type !== "junction") result.set(edge.id, {key: t.id + "|" + bundleLook(edge) + "|tail", hub: t.id, atSource: false, tail: true});
@@ -644,7 +642,6 @@ function autoBundles(free, nodes, result) {
   for (const edge of free) {
     const [out, into] = ends(edge), leaving = out ? sizes.get(out) : 0, arriving = into ? sizes.get(into) : 0;
     if (out && leaving >= autoBundleSize && leaving >= arriving) result.set(edge.id, {key: out, hub: edge.source, atSource: true});
-    else if (into && arriving >= autoBundleSize && edge.type !== "circuit") result.set(edge.id, {key: into, hub: edge.target.node, atSource: false});
   }
 }
 // Egy köteg alakja (`members`: [{edge, atSource}], a lap sorrendjében): tagonként az elágazási pontok (`forks`: ahol a
@@ -762,10 +759,9 @@ export function circuitRoute(route, cuts) {
   }
   return {from: v[0], points, to: v[n - 1]};
 }
-// A vezetett vonal rajzolt útja: derékszögűnél a váz, Circuit vonalnál a ferde sarkú út.
+// A Circuit vonal rajzolt útja: a váz, a sarkai helyén ferde szakasszal.
 export function routedPath(edge, s, t) {
-  const route = orthoRoute(s, t, edge.via, edge.viaAt);
-  return edge.type === "circuit" ? circuitRoute(route, edge.cuts) : route;
+  return circuitRoute(orthoRoute(s, t, edge.via, edge.viaAt), edge.cuts);
 }
 // A téglalap oldalán álló vég a doboz tényleges alakjának szélére húzva (ellipszis, rombusz, …): a vonal irányában
 // (`toward` felé, tengelyirányban) befelé keresve. Téglalapnál a pont marad.
@@ -943,10 +939,10 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   const dx = target.x-source.x, dy = target.y-source.y;
   const rise = type === "straight" ? graphics.lineArc : 0;
   const custom = type === graphics.line && graphics.linePoints;
-  // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (orthoRoute).
-  // Circuit vonal: a váz sarkai helyén ferde szakasz (circuitRoute), éles sarkokkal.
+  // Circuit vonal (egymásba ágyazott dobozok között egyenes): a tárolt derékszögű váz (orthoRoute), a sarkai helyén
+  // ferde szakasz (circuitRoute), éles sarkokkal.
   const circuit = type === "circuit" && !nested;
-  const ortho = (type === "ortho" || circuit) && !nested ? routedPath(edge, orthoBox(sourceNode, source), orthoBox(targetNode, target)) : null;
+  const ortho = circuit ? routedPath(edge, orthoBox(sourceNode, source), orthoBox(targetNode, target)) : null;
   const inner = ortho && trunk ? trunk.path.slice(1, -1) : null;
   const forkStart = inner && trunk.atSource ? trunk.path[0] : null, forkEnd = inner && !trunk.atSource ? trunk.path[0] : null;
   const {command, points: routed} = ortho ? {command: "L", points: inner ? (trunk.atSource ? inner : inner.reverse()) : ortho.points} : custom
@@ -982,7 +978,7 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   if (forkEnd) to = forkEnd;
   // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől 2
   // egységre áll (Rendering.swift junctionEnd).
-  // (Derékszögű vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
+  // (Circuit vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
   if (sourceNode?.type === "junction" && !forkStart) from = junctionEnd(sourceNode, ortho ? routed[0] ?? to : from, edge.startArrow ?? false);
   if (targetNode?.type === "junction" && !forkEnd) to = junctionEnd(targetNode, ortho ? routed.at(-1) ?? from : to, edge.endArrow ?? true);
   const points = multiBend ? route(type, from, to).points : routed;
@@ -992,9 +988,8 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   const pair = p => `${p.x} ${p.y}`;
   // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
   const wavy = type === "wavy" && !custom;
-  // A derékszögű vonal sarkai mindig lekerekítettek (10-es sugárral).
-  const rounded = command === "L" && points.length && !circuit && (wavy || ortho || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
-  const wide = ortho ? 10 : type !== "zigzag";
+  const rounded = command === "L" && points.length && !circuit && (wavy || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
+  const wide = type !== "zigzag";
   const corners = rounded ? roundedCorners(from, points, to, wide) : [];
   // Hidak: a tárolt pontoknál a vízszintes szakasz ívvel lép át a keresztező vonalon.
   let jumps = null, jumpRadius = 0;
@@ -1051,7 +1046,7 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     let angle = Math.atan2(b.y-a.y,b.x-a.x) * 180 / Math.PI;
     let span = length;
     if (ortho) {
-      // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (nem a sarkon); köteg
+      // Circuit vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (nem a sarkon); köteg
       // tagjánál csak az elágazás utáni részen (`split`: {atSource, forks}, labelStretch).
       // A hidak a szakaszt kettévágják: a felirat a leghosszabb hídmentes darabra kerül (labelPiece).
       const stretch = split ? labelStretch(vertices, split.forks, split.atSource) : vertices;
@@ -1070,7 +1065,7 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     get length() { return measure().length; },
     get labelPosition() { return measure().labelPosition; },
     get angle() { return measure().angle; },
-    // A felirat rendelkezésére álló hossz: a vonal hossza, derékszögű vonalon a feliratot vivő szakaszé.
+    // A felirat rendelkezésére álló hossz: a vonal hossza, Circuit vonalon a feliratot vivő szakaszé.
     get labelSpan() { return measure().span; },
     labelClearance(halfWidth) {
       const {samples, labelPosition, angle} = measure();

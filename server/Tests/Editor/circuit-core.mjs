@@ -1,47 +1,9 @@
-// Circuit vonalak ferdítése (Public/circuit-core.js; docs/kliens-vezetes-circuit-plan.md 3.): a rögzített lapokon
-// (Tests/Fixtures/route-core.json) minden vezetett vonalat Circuit-ként vezetve a rajzolt útban csak vízszintes,
-// függőleges és 60° / 120°-os szakasz van, és nincs derékszögű fordulás (a 90° tiltott). Futtatás a server/ mappából, Node 22+.
+// Circuit vonalak (Public/circuit-core.js; docs/kliens-vezetes-circuit-plan.md 3.). Futtatás a server/ mappából, Node 22+.
 import {assert, passed} from "./soft-assert.mjs";
-import {readFileSync} from "node:fs";
 
-const {layoutTask} = await import("../../Public/layout-task.js");
-const {circuitRoute, orthoRoute} = await import("../../Public/geometry.js");
-const cases = JSON.parse(readFileSync(new URL("../Fixtures/route-core.json", import.meta.url), "utf8"));
-
-for (const sample of cases) {
-  const request = structuredClone(sample.request);
-  for (const line of request.lines) { line.circuit = true; line.heads = [false, true]; }
-  const result = layoutTask("route", request);
-  const sizes = new Map(request.boxes.map(box => [box.id, box]));
-  const end = raw => {
-    const host = raw.node != null ? sizes.get(raw.node) : null;
-    return !host || host.dot || raw.pinned ? {x: raw.x, y: raw.y, w: 0, h: 0} : {x: host.x, y: host.y, w: host.w / 2, h: host.h / 2};
-  };
-  let right = 0, slanted = 0, turns = 0;
-  const bad = [];
-  for (const line of request.lines) {
-    if ((result.cleared ?? []).includes(line.id)) continue;
-    const cuts = result.cuts[line.id];
-    assert.ok(Array.isArray(cuts) && cuts.every(value => Number.isFinite(value) && value >= 0), `${sample.name} ${line.id}: levágások`);
-    const route = circuitRoute(orthoRoute(end(line.s), end(line.t), result.via?.[line.id] ?? line.via ?? [], result.at?.[line.id] ?? line.at ?? null), cuts);
-    const points = [route.from, ...route.points, route.to].filter((p, k, all) => !k || Math.hypot(p.x - all[k - 1].x, p.y - all[k - 1].y) > .01);
-    for (let k = 0; k + 1 < points.length; k++) {
-      const angle = ((Math.atan2(points[k + 1].y - points[k].y, points[k + 1].x - points[k].x) * 180 / Math.PI) % 180 + 180) % 180;
-      if (![0, 60, 90, 120, 180].some(allowed => Math.abs(angle - allowed) < .5)) bad.push(`${line.id}: ${angle.toFixed(1)}°`);
-      if (Math.abs(angle - 60) < .5 || Math.abs(angle - 120) < .5) slanted++;
-    }
-    for (let k = 1; k + 1 < points.length; k++) {
-      const ax = points[k].x - points[k - 1].x, ay = points[k].y - points[k - 1].y, bx = points[k + 1].x - points[k].x, by = points[k + 1].y - points[k].y;
-      turns++;
-      if (Math.abs((ax * bx + ay * by) / Math.hypot(ax, ay) / Math.hypot(bx, by)) < .05) right++;
-    }
-  }
-  assert.deepEqual(bad, [], `${sample.name}: csak 0° / 60° / 90° / 120°-os szakasz`);
-  assert.equal(right, 0, `${sample.name}: nincs derékszögű fordulás (${turns} fordulásból)`);
-  assert.ok(slanted > 0, `${sample.name}: van ferde szakasz`);
-}
 // Oldalközép és rövid közös törzs (docs/oldal-kozep-torzs-plan.md): a vég a doboz oldalának közepén (ha ugyanazon az
 // oldalon befutó is van, az induló az oldal harmadánál); a célba befutó vonalak egy pontban érnek a ≤ 100 hosszú törzsbe.
+const {layoutTask} = await import("../../Public/layout-task.js");
 const {lineBundles, bundleShape, bundleLook, routedPath, orthoBox} = await import("../../Public/geometry.js");
 function routeSheet(nodes, edges) {
   const index = new Map(nodes.map(node => [node.id, node])), bundles = lineBundles(edges, index);
@@ -91,4 +53,4 @@ const near = (p, x, y) => Math.abs(p.x - x) < .6 && Math.abs(p.y - y) < .6;
   assert.ok(near(drawn.get("at").at(-1), 330, 0), "befutó: a bal oldal közepén");
   assert.ok(near(drawn.get("tb")[0], 330, 100 / 3), "induló ugyanazon az oldalon: az oldal harmadánál");
 }
-passed(`Passed circuit-core (${cases.length} lap, derékszög nélkül).`);
+passed("Passed circuit-core.");

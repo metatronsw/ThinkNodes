@@ -79,6 +79,19 @@ export function rebaseWorksheet(base, local, remote) {
   return result;
 }
 
+// Lemondott (más által átvett) dobozok: a lista ezeken a helyeken a `base` állapotát kapja (a helyben törölt visszakerül, a
+// `base`-ben nem lévő kiesik). Így a félbehagyott helyi módosításuk elvész, a következő összefésülésben (rebaseWorksheet)
+// nem marad rajtuk helyi eltérés, és az átvevő módosítása érvényesül.
+export function forfeitNodes(list, base, ids) {
+  if (!ids?.size || !base?.nodes) return list;
+  const stored = new Map(base.nodes.filter(node => ids.has(node.id)).map(node => [node.id, node]));
+  const clone = node => JSON.parse(JSON.stringify(node));
+  const result = list.flatMap(node => !ids.has(node.id) ? [node] : stored.has(node.id) ? [clone(stored.get(node.id))] : []);
+  const present = new Set(list.map(node => node.id));
+  for (const [id, node] of stored) if (!present.has(id)) result.push(clone(node));
+  return result;
+}
+
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).

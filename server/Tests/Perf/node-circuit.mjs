@@ -1,7 +1,6 @@
-// A Circuit vezetés ideje Node-ban (böngésző nélkül): a route-core.json lapjai Circuit vonalakkal, és egy generált nagy
-// lap (rács, befutó csomópontokkal a rövid közös törzshöz). Fázisonként: vezetés (route-core.js) és ferdítés
+// A Circuit vezetés ideje Node-ban (böngésző nélkül): egy generált nagy lap (rács, befutó csomópontokkal a rövid közös
+// törzshöz). Fázisonként: vezetés (route-core.js) és ferdítés
 // (circuit-core.js). Futtatás: node Tests/Perf/node-circuit.mjs [--big N] [--runs K] [--only név]
-import {readFileSync} from "node:fs";
 import {performance} from "node:perf_hooks";
 
 const {routeLinesRequest} = await import("../../Public/route-core.js");
@@ -48,8 +47,7 @@ function bigRequest(size) {
   return {all: true, boxes, lines};
 }
 
-const cases = JSON.parse(readFileSync(new URL("../Fixtures/route-core.json", import.meta.url), "utf8"))
-  .filter(item => item.request.all).map(item => ({name: item.name, request: circuitRequest(item.request)}));
+const cases = [];
 if (side > 0) cases.push({name: `nagy-${side}x${side}`, request: circuitRequest(bigRequest(side))});
 
 const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];

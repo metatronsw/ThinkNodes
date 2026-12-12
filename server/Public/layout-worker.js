@@ -2,7 +2,7 @@
 // rendezése itt fut, hogy a kezelőfelület ne álljon meg. Üzenet: {id, kind: "route" | "arrange", request (JSON szöveg)};
 // válasz menet közben {id, progress: [kész, összes]}, a végén {id, result} vagy {id, error}. Megszakítás: a szerkesztő
 // leállítja a szálat (terminate), és újat indít.
-import {layoutTask} from "./layout-task.js?v=6";
+import {layoutTask} from "./layout-task.js?v=7";
 
 self.onmessage = ({data}) => {
   const {id, kind, request} = data;

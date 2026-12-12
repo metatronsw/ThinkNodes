@@ -1,5 +1,9 @@
 # Automatikus vonalvezetés és dobozrendezés (terv, 2026-12-11)
 
+> **2026-12-12:** a derékszögű (`ortho`) vonaltípus, a szerveroldali útkereső (`LineRouting.swift`) és a
+> `/api/route-lines` végpont megszűnt; a vezetés a böngészőben fut, csak Circuit vonalra (`docs/kliens-vezetes-circuit-plan.md`).
+> Ez a dokumentum történeti.
+
 Ág: `route`. Két összefüggő, de külön használható feladat: a „Derékszögű” vonaltípus automatikus vezetése, és a dobozok
 rendezése parancsra a szerkesztőből.
 

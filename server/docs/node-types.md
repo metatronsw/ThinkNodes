@@ -581,22 +581,19 @@ Vonal két doboz, csomópont vagy szabad pont között.
 - Panel: Vonal (címke, szín, vastagság) → Vonaltípus → Megjelenés → Végpontok.
 - A munkalap panelén vonal-alapértékek állíthatók.
 - Megjegyzés: a `zigzag` és a `lightning` felirata fel van cserélve („Villám” / „Zigzag”).
-- **Derékszögű vonal (`ortho`, 2026-12-11; `docs/vonalvezetes-plan.md`):** derékszögű törésekkel fut, az útját a
-  szerver számolja (`LineRouting.swift`): kikerüli a dobozokat, a párhuzamos vonalak egymás mellett mennek. A
-  töréspontok a vonalon tárolódnak (`via`: `[[x, y], …]`, legfeljebb 64; `viaAt`: a két vég közepe a számoláskor – ha
-  mindkét vég ugyanannyival mozdult, a rajzoló a töréspontokat is eltolja), kézzel nem szerkeszthetők. A vonal vége az
-  első / utolsó töréspont merőleges vetülete a doboz oldalára. Újravezetés: doboz vagy vonalvég elengedésekor, csak az
-  érintett vonalakra (`POST /api/route-lines`, állapot nélkül), a mozdulat visszavonási lépésébe olvasztva; húzás közben
-  az utolsó törésponttól derékszögű törés megy a mozgó végig. `route: "manual"`: kézzel (MCP-ből) adott út, az automatika
-  kihagyja; a vonal „Újravezetés” parancsa oldja fel. Más típusra váltva a töréspontok törlődnek.
-- **Híd a kereszteződésnél (`hops`, 2026-12-11; `docs/vonal-athidalas-plan.md`):** ahol egy derékszögű vonal vízszintes
-  szakasza egy másik derékszögű vonal függőleges szakaszát keresztezi, a vízszintes félkörívvel lép át. A pontokat az
-  útkereső számolja minden vezetéskor az egész lapra (`orthoHops`), és a vonalon tárolja (`hops`: `[[x, y], …]`,
-  legfeljebb 64, a töréspontokkal együtt tolódik); a rajzolók csak kirajzolják (`hopRun`). Saroknál, vonalvégnél és egy
-  köteg tagjai között nincs híd. A szerkesztő LowPerformance módban nem rajzolja.
+- **Circuit vonal (`circuit`, 2026-12-12; `docs/kliens-vezetes-circuit-plan.md`):** vízszintes, függőleges és 60°-os
+  ferde szakaszokból áll, derékszög nélkül. Az útját a szerkesztő számolja (a böngészőben, háttérszálon:
+  `route-core.js`, `circuit-core.js`): kikerüli a dobozokat, a párhuzamos vonalak egymás mellett mennek, a doboz
+  oldalának közepére csatlakozik. Tárolt mezők: `via` (a derékszögű váz töréspontjai, legfeljebb 64), `viaAt` (a két
+  vég közepe a számoláskor – ha mindkét vég ugyanannyival mozdult, a rajzoló a töréspontokat is eltolja), `cuts` (a
+  sarkok levágása), `hops` (hidak), `route: "manual"` (kézi út). Más típusra váltva ezek törlődnek. A régi derékszögű
+  (`ortho`) típus 2026-12-12-én megszűnt: beolvasáskor Circuit vonal lesz.
+- **Híd a kereszteződésnél (`hops`; `docs/vonal-athidalas-plan.md`):** ahol két Circuit vonal keresztezi egymást, a
+  vízszinteshez közelebbi ívvel lép át a másikon; közös szakaszon nincs híd. A rajzolók csak kirajzolják (`hopRun`).
+  A szerkesztő LowPerformance módban nem rajzolja.
 - **Közös törzs:** a doboz `bundle: true` jelével („Vonalak összefogása”) az egyforma színű, vastagságú, megjelenésű és
-  nyilazású derékszögű vonalai ugyanott hagyják el a dobozt és együtt futnak az elágazásig; ott pont rajzolódik
-  (`orthoForks` mindkét rajzolóban).
+  nyilazású Circuit vonalai ugyanott hagyják el a dobozt és együtt futnak az elágazásig (`orthoForks` mindkét
+  rajzolóban); a befutó vonalak rövid közös törzse a cél előtt magától keletkezik.
 
 **Döntések (elfogadva):**
 1. **Felirat = `text` képesség, egyszerűsítve:** a címke egysoros marad (markdown nélkül), mert a vonal mentén fut.

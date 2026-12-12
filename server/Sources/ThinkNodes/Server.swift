@@ -1506,28 +1506,6 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return .noContent
     }
 
-    // Derékszögű vonalak vezetése a szerkesztőnek (docs/vonalvezetes-plan.md 4.): állapot nélküli számolás. A szerkesztő a
-    // saját pillanatnyi geometriáját küldi (dobozok, derékszögű vonalak a mostani töréspontjaikkal, a megváltozott dobozok
-    // régi helye), a válasz az újraszámolt vonalak töréspontjai; a lapot a szerkesztő módosítja, a szokásos mentéssel.
-    app.post("api", "route-lines") { req async throws -> RouteLinesResponse in
-        _ = try session(req, store: store)
-        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        let request = try req.content.decode(RouteLinesRequest.self)
-        guard request.boxes.count <= 2_000, request.lines.count <= 4_000, request.isValid else { throw Abort(.badRequest) }
-        return try await req.application.threadPool.runIfActive { request.answer() }
-    }
-
-    // A futó vezetés megszakítása (a szerkesztő Megszakítás gombja): a `job` azonosítójú számolás a következő vonalnál leáll.
-    app.post("api", "route-cancel") { req async throws -> HTTPStatus in
-        _ = try session(req, store: store)
-        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
-        struct Cancel: Content { var job: String }
-        let cancel = try req.content.decode(Cancel.self)
-        guard cancel.job.utf8.count <= 64 else { throw Abort(.badRequest) }
-        RouteJobs.shared.cancel(cancel.job)
-        return .noContent
-    }
-
     // Dobozok rendezése a szerkesztőnek (docs/vonalvezetes-plan.md 7.): állapot nélküli számolás. A szerkesztő a lap
     // pillanatnyi állapotát küldi (a mentés formájában) az elrendezés nevével és a körrel (kijelölt dobozok vagy egy
     // konténer tartalma); a válasz a megváltozott dobozok helye és mérete, valamint az elmozdult szabad vonalvégek.

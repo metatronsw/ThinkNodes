@@ -5,12 +5,15 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### MCP: kijelölés átvétele az AI ügynöktől (2026-12-12)
+- Böngészőben nincs kipróbálva: a három üzenet a szerkesztő alján (saját AI átvette; más AI-ja el akarta venni – 10 mp-ig; tétlenség utáni átvétel AI-tól), és hogy átvételkor a fogás, a szövegszerkesztés és a kijelölés rendben megszűnik, a félbehagyott gépelés pedig elvész (szövegdobozon és szövegfájl-dobozon is). Szerveroldalon egységteszt ellenőrzi.
+
 ### Circuit vonal, vezetés és rendezés a böngészőben (2026-12-12)
-+ A Circuit vonal szemmel (Chrome, Safari): ferdítés, kapuk, közös törzs, húzás közbeni alak, visszavonás. Géppel ellenőrizve (2026-12-12, Chrome, `test/circuit/atvaltas`, `test/circuit/torzs`): megnyitáskor a derékszögű vonalak Circuit-té válnak és újravezetődnek, csak 0° / 60° / 90° / 120°-os szakaszok, 30° és 60°-os fordulások (derékszög nincs), a `cuts` mentődik, nincs hiba; a szerveres rajz egyezése a közös fixture-rel (wires.json).
++ A Circuit vonal szemmel (Chrome, Safari): ferdítés, kapuk, közös törzs, húzás közbeni alak, visszavonás; az új Circuit ikon a vonaltípus-sor végén. Géppel ellenőrizve (2026-12-12, Chrome, `test/circuit/atvaltas`, `test/circuit/torzs`): megnyitáskor a derékszögű vonalak Circuit-té válnak és újravezetődnek, csak 0° / 60° / 90° / 120°-os szakaszok, 30° és 60°-os fordulások (derékszög nincs), a `cuts` mentődik, nincs hiba; a szerveres rajz egyezése a közös fixture-rel (wires.json).
 - Feliratos vonal szűk folyosóban (két doboz között): a szomszéd vonalak a felirattal sem kerülnek távolabb (a rögzített nagy lapon a feliratos szakaszok ~⅓-ánál marad túl közeli szomszéd, felirat nélkül ~⅔).
-* A szerveres (MCP) rendezés és vezetés a vonalfeliratot nem veszi figyelembe (csak a böngészős); kell-e a Swift-oldalon is?
+* A szerveres (MCP) rendezés a vonalfeliratot nem veszi figyelembe (csak a böngészős); kell-e a Swift-oldalon is?
 - Nincs mérve böngészőben: a háttérszálas vezetés és rendezés ideje nagy lapon, és hogy a fagyás megszűnt-e; a húzás indulási késése a változás után (`chrome-dragdelay.mjs`). Node-ban mérve (2026-12-12, `Tests/Perf/node-circuit.mjs`): 1600 doboz / 2624 Circuit vonal vezetése 0,7 s, ferdítése 0,2 s.
-- A vezetés idejének nagyobbik része az A* keresés (`search`, route-core.js); gyorsítása csak a Swift-párjával együtt (a `route-core.json` egyezés miatt), vagy a böngészős változat külön útra lépésével lehetséges.
+- A vezetés idejének nagyobbik része az A* keresés (`search`, route-core.js); a Swift-egyezés 2026-12-12-én megszűnt, így önállóan gyorsítható.
 + Oldalközép és rövid törzs szemmel (`test/circuit/oldalkozep`, nagy lapon is): géppel ellenőrizve Chrome-ban (egy pontban futnak be az ágak, egy nyíl, derékszög nincs, hiba nincs).
 + Vizuális lapok szemmel (`test/vizualis`, 9 lap): a `chrome-vizualis.mjs` géppel hibátlannak találja (2026-12-12); a sűrű nagy lap és a konténerek közti vonalak olvashatóságát csak szemmel lehet megítélni.
 - Rövid törzs, kétszintű keresztezés: ha két ág a törzs előtti és az azt megelőző szakaszán is egymás mellett fut, és csak a kettő együttes cseréje oldaná fel (nagy lap: e131 és e134), az ágak keresztezik egymást; a csere most szakaszonként, egyesével történik.
@@ -21,12 +24,11 @@ Jelölés – minden tétel ezzel kezdődik:
 - A szerveres rendezés zárolt dobozok kikerülésénél halmazon megy végig (`pinned.first(where:)`, `McpStyle.swift`): két zárolt doboznál futásonként más eredmény lehet; a böngészős változat a legkisebb sorszámút veszi.
 - A fájl-, előnézet- és grafikondoboz alatti megjegyzés foglalt magasságát a szerver más szélességméréssel számolja, mint amivel rajzolja (`plainCommentLayout`), néha több helyet hagy.
 
-### Derékszögű vonal, vonalvezetés, dobozrendezés (2026-12-11, `route` ág)
+### Vonalvezetés, dobozrendezés (2026-12-11, `route` ág)
 + Híd a kereszteződésnél: szemmel nincs megnézve a szerkesztőben (ív alakja vastag / animált / szaggatott vonalon, LowPerformance váltás, visszavonás).
-+ Szemmel nincs megnézve a szerkesztőben: derékszögű vonal rajzolása és típusváltás, újravezetés doboz / vonalvég elengedésekor, húzás közbeni ideiglenes alak, visszavonás egy lépésben, „Újravezetés”, „Automatikus vezetés”.
 + Szemmel nincs megnézve: „Dobozok rendezése” a vászon menüjéből, csoportos kijelölésen és konténeren (új ikonok a gyors eszközökben), „Vonalak összefogása” és az elágazási pont.
-+ Szemmel nincs megnézve: a fordított feliratkapcsoló és az új ikon, a vonalban álló felirat helye (rövid és derékszögű vonalon), a csomópont megfoghatósága távoli nézetben, a vonaltípusok új sorrendje.
-- Nincs mérve: a húzás indulási késése és a pásztázás a változások után (`chrome-dragdelay.mjs`); az útkereső ideje release buildben.
++ Szemmel nincs megnézve: a fordított feliratkapcsoló és az új ikon, a vonalban álló felirat helye (rövid és Circuit vonalon), a csomópont megfoghatósága távoli nézetben, a vonaltípusok új sorrendje.
+- Nincs mérve: a húzás indulási késése és a pásztázás a változások után (`chrome-dragdelay.mjs`).
 
 ### Szerkesztő: üzenetsáv, csomópont, formák (2026-12-10)
 + Szemmel nincs megnézve: az üzenetsáv helye (középen, a gombsor fölött a gombok és a vászon széle közti réssel; kis és összehúzott ablakban is), és hogy a kapcsolat megszakadása csak itt jelenik meg.

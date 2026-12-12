@@ -30,7 +30,7 @@ Témák:
   markdown   Vászon-markdown és szövegdobozok
   editor     Szerkesztő (Public/*.js) – gestures.mjs
   render     SVG-renderelés, témák, bélyegképek
-  routing    Derékszögű vonalak útkeresője (LineRouting.swift, OrthoLine.swift, /api/route-lines)
+  routing    Circuit vonalak váza és közös törzse (LineBundles.swift, OrthoLine.swift)
   worksheet  Munkalapformátum, útvonalak, teljes HTTP-körút
   collab     Közös szerkesztés, munkamenetek
   access     Jogosultságok, jelszavak
@@ -63,10 +63,10 @@ swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs text-indent.mjs"
-js_files[editor]="commands.mjs gestures.mjs instances.mjs history.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs route-core.mjs arrange-core.mjs circuit-core.mjs circuit-tail.mjs layout-labels.mjs"
+js_files[editor]="commands.mjs gestures.mjs instances.mjs history.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs arrange-core.mjs circuit-core.mjs circuit-tail.mjs layout-labels.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift ThinkNodesTests/WebFontsTests.swift ThinkNodesTests/PreviewThumbnailTests.swift"
-swift_files[routing]="ThinkNodesTests/LineRoutingTests.swift"
+swift_files[routing]="ThinkNodesTests/LineBundlesTests.swift"
 js_files[routing]="wires.mjs"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
 js_files[highlight]="highlight.mjs source-layout.mjs"
@@ -110,10 +110,9 @@ topics_for() {
         Sources/ThinkHighlight/*|Tests/ThinkHighlightTests/*) echo "highlight render" ;;
         Public/highlight/*|Tests/Editor/highlight.mjs|Tests/Fixtures/highlight.json|Tests/Fixtures/highlight/*) echo highlight ;;
         Sources/*/Mcp*.swift|Tests/ThinkNodesTests/McpTests.swift) echo mcp ;;
-        # Útkereső és derékszögű vonal: a rajzoló és az MCP (mentés utáni újravezetés) is használja.
-        Sources/*/LineRouting.swift|Sources/*/OrthoLine.swift) echo "routing render mcp" ;;
+        # A Circuit vonal váza és közös törzse: a rajzoló és az MCP is használja.
+        Sources/*/LineBundles.swift|Sources/*/OrthoLine.swift) echo "routing render mcp" ;;
         Tests/Fixtures/bundles.json) echo "routing editor" ;;
-        Sources/*/RouteRoutes.swift) echo routing ;;
         Sources/*/StaticBoxes.swift|Sources/*/PreviewRaster.swift|Sources/*/WebFonts.swift) echo render ;;
         Sources/*/FolderFiles.swift) echo files ;;
         Sources/*/ServerRaster.swift|Sources/*/WebScripts.swift|Sources/*/WebUpdate.swift) echo web ;;

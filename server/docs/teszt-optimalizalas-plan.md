@@ -1,5 +1,9 @@
 # Tesztek: sebesség, szükségesség, célzott futtatás – felmérés és javaslat
 
+> **2026-12-12:** a derékszögű (`ortho`) vonaltípus, a szerveroldali útkereső (`LineRouting.swift`) és a
+> `/api/route-lines` végpont megszűnt; a vezetés a böngészőben fut, csak Circuit vonalra (`docs/kliens-vezetes-circuit-plan.md`).
+> Ez a dokumentum történeti.
+
 Állapot: felmérés (2026-12-11, `route` ág, fejlesztőgép: 4 mag, 8 GB). **Az 1. és a 3. pont (a javasolt sorrend 1–2.
 lépése) elkészült** – lásd a végén, „Elkészült”. A 2. pont (modulbontás) és a 4. pont (átfedő tesztek listája)
 jóváhagyásra vár.

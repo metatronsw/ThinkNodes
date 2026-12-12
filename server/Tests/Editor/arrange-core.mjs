@@ -1,5 +1,5 @@
 // A dobozok rendezése a böngészőben (Public/arrange-core.js: arrangeRequest) pontosan egyezzen a szerverével
-// (`/api/arrange`: RouteRoutes.swift ArrangeRequest.answer, McpStyle.swift Worksheet.arrange, McpOutline.swift Outline).
+// (`/api/arrange`: SheetRequests.swift ArrangeRequest.answer, McpStyle.swift Worksheet.arrange, McpOutline.swift Outline).
 // Az elvárt eredmény: Tests/Fixtures/arrange-core.json – a Swift megvalósításból rögzített kérések és válaszok.
 // Futtatás a server/ mappából (vagy bárhonnan), Node 22+.
 import {assert, passed} from "./soft-assert.mjs";

@@ -1737,6 +1737,34 @@ await step("Párhuzamos szerkesztés összefésülése", async () => {
   assert.deepEqual(rebaseWorksheet(base, local, remote).edges[0].target, {point: {x: 40, y: 10}});
 });
 
+await step("Átvett doboz: a félbehagyott helyi módosítás elvész", async () => {
+  const {forfeitNodes, rebaseWorksheet} = await import("../../Public/collaboration.js");
+  const base = {revision: 1, nodes: [node("a", 0, 0), node("b", 40, 10), node("c", 80, 0)], edges: []};
+  base.nodes[0].text = "Régi";
+  // Helyben: az átvett „a” szövegét gépelte, „b”-t (nem átvett) is módosította, „c”-t törölte (átvett).
+  const local = structuredClone(base);
+  local.nodes[0].text = "Félbe";
+  local.nodes[1].text = "Saját";
+  local.nodes.pop();
+  // Közben az AI ügynök (az átvevő) „a”-t átírta és mentette.
+  const remote = structuredClone(base);
+  remote.nodes[0].text = "AI";
+  remote.revision++;
+  const ids = new Set(["a", "c"]);
+  const aligned = forfeitNodes(local.nodes, base, ids);
+  assert.deepEqual(aligned.map(n => n.id), ["a", "b", "c"], "a helyben törölt átvett doboz visszakerül");
+  assert.equal(aligned[0].text, "Régi");
+  assert.notEqual(aligned[0], base.nodes[0], "másolat, nem a közös állapot objektuma");
+  const merged = rebaseWorksheet(base, {...local, nodes: aligned}, remote);
+  assert.deepEqual(merged.nodes.map(n => n.text ?? null), ["AI", "Saját", base.nodes[2].text ?? null],
+    "az átvevő módosítása érvényesül, a többi helyi módosítás megmarad");
+  // Lemondás nélkül a helyi gépelés felülírná az AI-ét (ezt kerüli el).
+  assert.equal(rebaseWorksheet(base, local, remote).nodes[0].text, "Félbe");
+  // A `base`-ben nem lévő átvett doboz kiesik; üres halmaz: változatlan lista.
+  assert.deepEqual(forfeitNodes([node("x", 0, 0)], base, new Set(["x"])), []);
+  assert.equal(forfeitNodes(local.nodes, base, new Set()), local.nodes);
+});
+
 await step("Visszavonás-előzmény", async () => {
   const {replayChanges, worksheetChanges} = await import("../../Public/editor-history.js");
   const parent = {id: "parent", type: "box", container: true};

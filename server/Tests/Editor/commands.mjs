@@ -108,7 +108,7 @@ assert.equal(shortestPaths(nodes, edges, "a", "h", {directed: false}).length, 0,
 // Középre: a befoglaló téglalap közepe a 0, 0 pontra; a dobozok egymáshoz képest nem mozdulnak, a töréspontok és a
 // szabad végek velük mennek.
 const sheet = {nodes: [box("p", 1000, 500), box("q", 1400, 700)],
-  edges: [{id: "pq", source: "p", target: {node: "q"}, type: "ortho", via: [[1200, 500], [1200, 700]], viaAt: [1000, 500, 1400, 700], hops: [[1200, 600]]},
+  edges: [{id: "pq", source: "p", target: {node: "q"}, type: "circuit", via: [[1200, 500], [1200, 700]], viaAt: [1000, 500, 1400, 700], hops: [[1200, 600]]},
     {id: "loose", source: "q", target: {point: {x: 1500, y: 800}}, type: "straight"}]};
 const before = compositionBounds(sheet.nodes, sheet.edges);
 assert.deepEqual(before, {left: 950, top: 475, right: 1500, bottom: 800}, "befoglaló téglalap a szabad véggel");

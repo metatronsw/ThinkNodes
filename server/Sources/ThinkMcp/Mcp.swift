@@ -69,26 +69,27 @@ struct McpServer: @unchecked Sendable {
         remove one with `delete_boxes`. A junction left with fewer than two lines disappears by itself. Put the \
         arrowhead only on the lines that leave the junction towards the targets.
 
-        Circuit lines: `line: circuit` draws a line in horizontal, vertical and 60° slanted pieces (no right \
-        angles) that is routed by itself: around the boxes, parallel lines side by side, the ends spread along the \
-        side of the box. The routing runs in the ThinkNodes editor: a new circuit line keeps a simple shape until the \
-        sheet is opened there, then it is routed and saved. It is still ONE line between its two boxes; the bends \
-        are only how it is drawn and you normally never give them. Where two circuit lines cross, the one closer to \
-        horizontal steps over the other with a small arc (a bridge); this is automatic. USE CIRCUIT BY DEFAULT in \
-        two cases. (1) Whenever you draw or visualise program code or anything technical: classes and their \
-        relations, modules and dependencies, call graphs, data flow, database tables and their keys, APIs and \
-        services, state machines, pipelines, file and folder structures. (2) Whenever the relations are complex or \
-        the structure is complicated: many lines, boxes with several incoming and outgoing lines, lines that would \
-        cross boxes or each other, containers with lines between their contents, org charts, networks, flowcharts \
-        and architecture diagrams. Set `line: circuit` on every line of such a sheet (one visual language per \
-        sheet), and pick a matching layout (`layered` for flows, `down` or `right` for trees). Keep straight or \
-        curved lines for mind maps, brainstorming and loose sketches with few lines. If a sheet has become hard to \
-        read because lines run through boxes or tangle, switch its lines to circuit with edit_sheet update_links. \
-        The right-angled `line: ortho` is not available at the moment. Details: guide topic `lines`. \
-        route_lines `bundle` makes the same-looking circuit lines of a box share one trunk and fan out later (a \
-        bus, one source feeding many targets); they remain separate lines. On large sheets, find_lines lists the \
-        lines of given boxes, find_path the shortest chain of lines between two boxes, and connect_boxes draws one \
-        circuit line between two boxes (or returns the one already there).
+        Circuit lines: `line: circuit` draws a line like a trace on a circuit board: horizontal, vertical and 60° \
+        slanted pieces, never a right angle, never a slanted end at a box. It is routed by itself around the boxes, \
+        parallel lines side by side; it leaves and enters a box at the middle of a side, lines arriving at a box with \
+        the same look merge into one short trunk with one arrowhead, and where two lines cross, one steps over the \
+        other with a small bridge. The routing runs in the ThinkNodes editor, not on the server: a new circuit line \
+        keeps a simple shape until the sheet is opened there, then it is routed and saved (and re-routed live while \
+        a box is dragged). It is still ONE line between its two boxes; the bends are only how it is drawn and you \
+        normally never give them. USE CIRCUIT BY DEFAULT in two cases. (1) Whenever you draw or visualise program \
+        code or anything technical: classes and their relations, modules and dependencies, call graphs, data flow, \
+        database tables and their keys, APIs and services, state machines, pipelines, file and folder structures. \
+        (2) Whenever the relations are complex or the structure is complicated: many lines, boxes with several \
+        incoming and outgoing lines, lines that would cross boxes or each other, containers with lines between their \
+        contents, org charts, networks, flowcharts and architecture diagrams. Set `line: circuit` on every line of \
+        such a sheet (one visual language per sheet), and pick a matching layout (`layered` for flows, `down` or \
+        `right` for trees). Keep straight or curved lines for mind maps, brainstorming and loose sketches with few \
+        lines. If a sheet has become hard to read because lines run through boxes or tangle, switch its lines to \
+        circuit with edit_sheet update_links. Details: guide topic `lines`. bundle_lines `bundle` makes the \
+        same-looking circuit lines of a box share one trunk from the box and fan out later (a bus, one source \
+        feeding many targets); they remain separate lines. On large sheets, find_lines lists the lines of given \
+        boxes, find_path the shortest chain of lines between two boxes, and connect_boxes draws one circuit line \
+        between two boxes (or returns the one already there).
 
         Layouts (`layout` of create_sheet, add_to_sheet and arrange_sheet): `down` = tree from top to bottom (hierarchy, \
         org chart, process), `right` = tree from left to right (mind map, timeline), `radial` = the root in the middle \
@@ -104,7 +105,10 @@ struct McpServer: @unchecked Sendable {
         right, y grows down). The canvas has a grid (read_sheet gives `grid`, normally 32): people snap the top left \
         corner of a box to it, so when you place or move boxes by hand choose x and y so that x − width / 2 and \
         y − height / 2 are multiples of the grid, and prefer sizes that are multiples of it; the automatic layouts do \
-        not need this.
+        not need this. Changing a box that someone holds selected in the editor: you take over the selection of your \
+        own user ("\(user)") at once, another person's only after about a minute of their inactivity; both are \
+        notified. While another person is active on the box the call fails, nothing is saved, and they are told that \
+        you wanted it.
 
         Lines carry meaning, so use them consistently and say what a non-default line means when it is not obvious: \
         a plain arrow is a direct relation, step or hierarchy; `style: dashed` is an optional, planned, indirect or weak \
@@ -236,7 +240,7 @@ struct McpServer: @unchecked Sendable {
         "arrow": ["type": "string", "enum": LineStyle.arrows, "description": "Arrow heads (default end; none: association, both: mutual)."],
         "style": ["type": "string", "enum": LineStyle.styles, "description": "plain: direct relation; dashed: optional, planned or weak; dotted: loose reference. For the main path use thickness 2–3."],
         "thickness": ["type": "integer", "minimum": 1, "maximum": 3, "description": "1 thin (default), 2 medium, 3 heavy."],
-        "line": ["type": "string", "enum": LineStyle.lines.map(\.name), "description": "How the line is drawn (default straight). circuit: a line of horizontal, vertical and 60° slanted pieces that is routed around the boxes by itself (in the editor, when the sheet is open there), parallel lines side by side, with a small bridge where two lines cross. Use circuit for every line when you visualise program code or other technical structures (classes, modules, dependencies, data flow, database tables, state machines), and whenever the relations are complex (many lines, crossings, lines that would run through boxes). Straight or curve: mind maps and loose sketches."],
+        "line": ["type": "string", "enum": LineStyle.lines.map(\.name), "description": "How the line is drawn (default straight). circuit: like a trace on a circuit board, horizontal, vertical and 60° slanted pieces, no right angles; routed around the boxes by itself (in the editor, when the sheet is open there), attached at the middle of a box side, parallel lines side by side, lines arriving at a box merge into one short trunk, a small bridge where two lines cross (guide topic `lines`). Use circuit for every line when you visualise program code or other technical structures (classes, modules, dependencies, data flow, database tables, state machines), and whenever the relations are complex (many lines, crossings, lines that would run through boxes). Straight or curve: mind maps and loose sketches."],
         "via": ["type": "array", "items": ["type": "array", "items": ["type": "number"]], "description": "Only with line: circuit, and rarely needed: the right-angled skeleton of the line by hand (its corners are still slanted), [[x, y], …] in sheet coordinates from the `from` end to the `to` end; the line then keeps this path (route: manual). [] returns it to automatic routing."] as [String: Any],
         "route": ["type": "string", "enum": LineStyle.routes, "description": "Only with line: circuit. auto (default): the line is routed and re-routed when boxes move; manual: the line keeps its current path."],
         "color": ["type": "string", "description": "A colour name or #rrggbb."],
@@ -267,7 +271,7 @@ struct McpServer: @unchecked Sendable {
     /// A lapot csak a közös mentésen (`change`) át módosító eszközök: ezek tudnak próbát futtatni (`dry_run`).
     /// A `view_sheet` SVG-kimenetének felső korlátja (bájt).
     static let svgLimit = 512 * 1024
-    static let dryRunTools: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines", "connect_boxes"]
+    static let dryRunTools: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "bundle_lines", "connect_boxes"]
 
     /// Az eszköz leírása a közös mezőkkel: minden író eszköz kap `operation_id`-t, a próbát tudók `dry_run`-t.
     /// `mermaid` mező (create_sheet, add_to_sheet): a folyamatábra szövegéből `nodes` / `links` / `layout` lesz
@@ -432,25 +436,16 @@ struct McpServer: @unchecked Sendable {
             extra: ["layout": ["type": "string", "enum": OutlineLayout.allCases.map(\.rawValue), "description": layoutNote],
                     "boxes": ["type": "array", "items": ["type": "string"], "description": "Arrange only these boxes (with what is inside them); the rest of the sheet stays, and the top left corner of the group keeps its place. Omitted: the whole sheet."] as [String: Any],
                     "inside": ["type": "string", "description": "Arrange only the content of this container; the container keeps its top left corner and is resized to fit."]], required: ["layout"])),
-        ("route_lines", true, pathTool("route_lines", "Route the lines of a sheet again, shared trunks",
-            "Sets the shared trunk of circuit lines (`bundle`, `unbundle`, `line_bundle`). Circuit lines themselves are routed by the ThinkNodes editor when the sheet is open there, not here. `lines` / whole-sheet routing only applies to old right-angled lines (line: ortho) that have not been converted yet: around the boxes, parallel lines side by side, the ends spread along the box side; `from_side` / `to_side` ask for the side of the box a line leaves or enters. Returns the number of bend points per routed line and the lines that found no free path.",
+        ("bundle_lines", true, pathTool("bundle_lines", "Shared trunk of circuit lines",
+            "Turns the shared trunk of circuit lines on or off: per box (`bundle`, `unbundle`) or per line (`line_bundle`). Lines in a shared trunk leave their box together and fan out later; they stay separate lines. The routing itself happens in the ThinkNodes editor when the sheet is open there (see guide topic `lines`).",
             note: sheetNote, destructive: false,
             extra: [
-                "lines": ["type": "array", "description": "Old right-angled (ortho) lines to route, each by its `id` (from read_sheet); omitted: every ortho line of the sheet.", "items": [
-                    "type": "object", "properties": [
-                        "id": ["type": "string"],
-                        "from_side": ["type": "string", "enum": RouteSide.allCases.map(\.rawValue), "description": "The side of the `from` box where the line leaves."],
-                        "to_side": ["type": "string", "enum": RouteSide.allCases.map(\.rawValue), "description": "The side of the `to` box where the line arrives."]
-                    ] as [String: Any], "required": ["id"]] as [String: Any]] as [String: Any],
                 "bundle": ["type": "array", "items": ["type": "string"], "description": "Box ids: the circuit lines of each of these boxes that look the same (colour, thickness, style, arrows) share one trunk from the box and fan out in one common column (a bus or a one-to-many relation). They stay separate lines. The setting is kept on the box (read_sheet shows bundle_lines)."] as [String: Any],
                 "unbundle": ["type": "array", "items": ["type": "string"], "description": "Box ids: turn the shared trunk off again."] as [String: Any],
-                "line_bundle": ["type": "object", "additionalProperties": ["type": "string", "enum": ["on", "off", "auto"]], "description": "Per line (circuit line id → value): \"on\" the line shares the trunk of its source box even without `bundle` on the box; \"off\" it is never bundled (not by the box, not automatically on large sheets); \"auto\" back to the box setting. read_sheet shows the value as `bundle` on the line."] as [String: Any],
-                "keep_manual": ["type": "boolean", "description": "Only without `lines`: true (default) leaves hand-routed lines as they are; false routes them too and returns them to automatic."],
-                "margin": ["type": "number", "minimum": 8, "maximum": 80, "description": "Distance between lines and boxes (default 16)."],
-                "spacing": ["type": "number", "minimum": 4, "maximum": 60, "description": "Distance between parallel lines (default 12)."]
+                "line_bundle": ["type": "object", "additionalProperties": ["type": "string", "enum": ["on", "off", "auto"]], "description": "Per line (circuit line id → value): \"on\" the line shares the trunk of its source box even without `bundle` on the box; \"off\" it is never bundled (not by the box, not automatically on large sheets); \"auto\" back to the box setting. read_sheet shows the value as `bundle` on the line."] as [String: Any]
             ])),
         ("find_lines", false, pathTool("find_lines", "Find the lines of boxes",
-            "Lists the lines connected to the given boxes, without reading the whole sheet: outgoing, incoming or both, or only the lines between the given boxes (`between`). Lines through a junction count as one connection: A → junction → B lists both pieces, and `from_boxes` / `to_boxes` name the boxes at the far side of the junction. Use it on large sheets to see what a box is connected to, before restyling, re-routing or deleting its lines (the ids work with edit_sheet update_links / delete_links and route_lines).",
+            "Lists the lines connected to the given boxes, without reading the whole sheet: outgoing, incoming or both, or only the lines between the given boxes (`between`). Lines through a junction count as one connection: A → junction → B lists both pieces, and `from_boxes` / `to_boxes` name the boxes at the far side of the junction. Use it on large sheets to see what a box is connected to, before restyling, re-routing or deleting its lines (the ids work with edit_sheet update_links / delete_links and bundle_lines).",
             note: sheetNote,
             extra: ["boxes": ["type": "array", "items": ["type": "string"], "description": "Box ids (from read_sheet)."] as [String: Any],
                     "direction": ["type": "string", "enum": LineDirection.allCases.map(\.rawValue), "description": "out: lines leaving the boxes; in: lines arriving; both (default)."],
@@ -902,22 +897,13 @@ struct McpServer: @unchecked Sendable {
             return Set(nodes).union(edges)
         }
         let dry = arguments["dry_run"] as? Bool == true
-        let checked: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "route_lines", "connect_boxes"]
+        let checked: Set<String> = ["add_to_sheet", "edit_sheet", "arrange_sheet", "add_chart", "bundle_lines", "connect_boxes"]
         func change(_ path: WorksheetPath, _ work: (inout Worksheet) throws -> [String: Any]) throws -> [String: Any] {
             for attempt in 0..<3 {
                 var sheet = try store.load(path, user: user, unlocks: [])
                 if attempt == 0, !dry { protect(path, sheet) }
                 let before = sheet.edges, current = sheet
                 var result = try work(&sheet)
-                // Derékszögű vonalak: a módosítás által érintettek útja újraszámolódik, még a mentés előtt.
-                let routing = sheet.rerouteOrthoLines(after: current, options: Self.timedRouting())
-                // Hidak: az egész lapra, akkor is, ha útvonal nem változott (pl. törölt vagy más típusra váltott vonal).
-                sheet.writeHops()
-                if !routing.unfinished.isEmpty { result["unfinished_lines"] = routing.unfinished; result["unfinished_note"] = Self.unfinishedNote }
-                if !routing.blocked.isEmpty {
-                    result["unrouted_lines"] = routing.blocked
-                    result["routing_note"] = "These ortho lines found no free path between the boxes and are drawn straight; move the boxes apart."
-                }
                 // Példány közös mezőjének módosítása a csoport többi tagjára is átkerül (a próba is ezt mutatja).
                 try sheet.syncInstances(from: current)
                 try Self.checkElements(sheet, before: before)
@@ -956,7 +942,7 @@ struct McpServer: @unchecked Sendable {
                     result["saved"] = false
                     result["would_change"] = Self.difference(from: current, to: sheet)
                     result["path"] = Self.relative(path); result["revision"] = current.revision
-                    result["note"] = "Nothing was saved. Repeat the call without dry_run to carry it out; a box a person holds selected at that moment can still refuse it."
+                    result["note"] = "Nothing was saved. Repeat the call without dry_run to carry it out; a box another person holds selected at that moment can still refuse it."
                     return result
                 }
                 // Változás nélkül nincs mentés (a revízió sem lép, a többi szerkesztő nem kap frissítést).
@@ -1155,7 +1141,6 @@ struct McpServer: @unchecked Sendable {
             nothing.nodes = []
             try Self.checkLocks(sheet, before: nothing)
             sheet.appearance = appearance
-            sheet.routeOrthoLines(all: true, options: Self.timedRouting())
             let filename = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-") + ".thnode"
             let path = try store.uploadSheet(try JSONEncoder().encode(sheet), named: filename, in: folder, user: user, unlocks: [])
             live.pages.publish(.structure, at: path)
@@ -1256,35 +1241,17 @@ struct McpServer: @unchecked Sendable {
                 return result
             }
 
-        case "route_lines":
+        case "bundle_lines":
             let path = try sheet()
-            var wanted: [(id: String, from: RouteSide?, to: RouteSide?)] = []
-            if let raw = arguments["lines"], !(raw is NSNull) {
-                guard let list = raw as? [[String: Any]], list.count <= 4_000 else { throw OutlineError("`lines` must be an array of objects with an `id`.") }
-                wanted = try list.enumerated().map { index, item in
-                    guard let id = item["id"] as? String, !id.isEmpty else { throw OutlineError("lines[\(index)] needs the line's `id` (from read_sheet).") }
-                    func side(_ key: String) throws -> RouteSide? {
-                        guard let raw = item[key], !(raw is NSNull) else { return nil }
-                        guard let value = (raw as? String).flatMap(RouteSide.init(rawValue:)) else { throw OutlineError("lines[\(index)].\(key) must be one of: " + RouteSide.allCases.map(\.rawValue).joined(separator: ", ") + ".") }
-                        return value
-                    }
-                    return (id, try side("from_side"), try side("to_side"))
-                }
-            }
-            func measure(_ key: String, _ range: ClosedRange<Double>) throws -> Double? {
-                guard let raw = arguments[key], !(raw is NSNull) else { return nil }
-                guard let value = (raw as? NSNumber)?.doubleValue, range.contains(value) else { throw OutlineError("`\(key)` must be a number from \(Int(range.lowerBound)) to \(Int(range.upperBound)).") }
-                return value
-            }
-            var options = RouteOptions(margin: try measure("margin", 8...80) ?? 16, spacing: try measure("spacing", 4...60) ?? 12)
-            options.deadline = Self.timedRouting().deadline
-            let keepManual = arguments["keep_manual"] as? Bool ?? true
             func boxes(_ key: String) throws -> [String] {
                 guard let raw = arguments[key], !(raw is NSNull) else { return [] }
                 guard let list = raw as? [String] else { throw OutlineError("`\(key)` must be an array of box ids.") }
                 return list
             }
             let bundle = try boxes("bundle"), unbundle = try boxes("unbundle")
+            guard !(bundle + unbundle).isEmpty || arguments["line_bundle"].map({ !($0 is NSNull) }) == true else {
+                throw OutlineError("Give `bundle`, `unbundle` or `line_bundle`.")
+            }
             var lineBundle: [String: Bool?] = [:]
             if let raw = arguments["line_bundle"], !(raw is NSNull) {
                 guard let map = raw as? [String: Any], map.count <= 4_000 else { throw OutlineError("`line_bundle` must be an object: line id → \"on\", \"off\" or \"auto\".") }
@@ -1308,32 +1275,7 @@ struct McpServer: @unchecked Sendable {
                     guard let index = sheet.nodes.firstIndex(where: { $0.id == id }), !sheet.nodes[index].isJunction else { throw OutlineError("There is no box \"\(id)\" on this sheet (read_sheet lists the ids).") }
                     sheet.nodes[index].bundle = bundle.contains(id) ? true : nil
                 }
-                let ortho = Set(sheet.edges.filter { $0.type == .ortho }.map(\.id))
-                let circuit = Set(sheet.edges.filter { $0.type == .circuit }.map(\.id))
-                for item in wanted where !ortho.contains(item.id) {
-                    if circuit.contains(item.id) {
-                        throw OutlineError("\"\(item.id)\" is a circuit line: the ThinkNodes editor routes it when the sheet is open there (route_lines only sets its trunk).")
-                    }
-                    throw OutlineError("\"\(item.id)\" is not a routed line of this sheet (read_sheet lists the lines; set `line: circuit` with edit_sheet update_links first).")
-                }
-                let switches = !(bundle + unbundle).isEmpty || !lineBundle.isEmpty
-                guard !ortho.isEmpty || switches else {
-                    throw OutlineError(circuit.isEmpty
-                        ? "This sheet has no circuit lines; set `line: circuit` on lines with edit_sheet update_links (or in `links` when creating)."
-                        : "Circuit lines are routed by the ThinkNodes editor when the sheet is open there; route_lines only sets their shared trunk (`bundle`, `unbundle`, `line_bundle`).")
-                }
-                var sides: [String: (from: RouteSide?, to: RouteSide?)] = [:]
-                for item in wanted where item.from != nil || item.to != nil { sides[item.id] = (item.from, item.to) }
-                let summary = wanted.isEmpty
-                    ? sheet.routeOrthoLines(explicit: keepManual ? [] : ortho, all: true, options: options)
-                    : sheet.routeOrthoLines(explicit: Set(wanted.map(\.id)), sides: sides, options: options)
-                // A kért oldallal vezetett vonal megtartja az útját (különben a következő automatikus vezetés felülírná).
-                for index in sheet.edges.indices where sides[sheet.edges[index].id] != nil && sheet.edges[index].via != nil { sheet.edges[index].route = "manual" }
-                var result: [String: Any] = ["routed": summary.routed.count, "bends": summary.routed]
-                if !summary.blocked.isEmpty { result["unrouted_lines"] = summary.blocked; result["note"] = "The unrouted lines found no free path between the boxes and are drawn straight; move the boxes apart." }
-                if !summary.unfinished.isEmpty { result["unfinished_lines"] = summary.unfinished; result["unfinished_note"] = Self.unfinishedNote }
-                if !summary.nested.isEmpty { result["straight_lines"] = summary.nested; result["straight_note"] = "Lines between a container and a box inside it are drawn straight." }
-                return result
+                return ["bundled_boxes": sheet.nodes.filter { $0.bundle == true }.map(\.id), "lines": lineBundle.count]
             }
 
         case "find_lines", "find_path":
@@ -2512,11 +2454,6 @@ struct McpServer: @unchecked Sendable {
     }
 
     /// A lap teljes útvonala a projekttel kezdve, kódolatlanul (ahogy az eszközök várják).
-    /// A vonalvezetés időkorlátja (a szerkesztő /api/route-lines kérésével egyezően): óriási lapon se tartson fel egy
-    /// MCP-hívást a végtelenségig; a sorra nem került vonalak a mostani útjukon maradnak, a válasz megnevezi őket.
-    static let routeTimeLimit: TimeInterval = 20
-    static func timedRouting() -> RouteOptions { var options = RouteOptions(); options.deadline = Date().addingTimeInterval(routeTimeLimit); return options }
-    static let unfinishedNote = "The routing time limit ran out: these ortho lines kept their previous path. Call route_lines for them (or fewer lines at once)."
 
     static func relative(_ path: WorksheetPath) -> String {
         (path.parts + [path.sheet].compactMap { $0 }).joined(separator: "/")
@@ -2555,7 +2492,7 @@ struct McpServer: @unchecked Sendable {
             "A cél csak táblázat lehet.": "The target must be a table.",
             "A célmappában már van ilyen nevű fájl vagy mappa.": "The target folder already has a file or folder with this name.",
             "A célmappában már van ilyen nevű mappa vagy munkalap.": "The target folder already has a folder or sheet with this name.",
-            "A dobozt egy másik felhasználó jelölte ki.": "Another user has the box selected.",
+            "A dobozt egy másik felhasználó jelölte ki.": "Another person has the box selected and is working on it; they were told that you wanted it. Leave the box alone or try again later.",
             "A fájl kiterjesztése nem változtatható meg.": "The file extension cannot be changed.",
             "A fájl legfeljebb 12 MiB lehet.": "The file may be at most 12 MiB.",
             "A fájl nem ZIP.": "The file is not a ZIP.",

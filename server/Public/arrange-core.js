@@ -1,13 +1,13 @@
 // A dobozok rendezése (`/api/arrange`) a böngészőben: DOM és Vue nélkül, Web Workerben és Node-ban is fut.
 // A Swift párjai – pontosan egyezniük kell (Tests/Fixtures/arrange-core.json, Tests/Editor/arrange-core.mjs):
-//   RouteRoutes.swift   ArrangeRequest.answer()                          → arrangeRequest
+//   SheetRequests.swift ArrangeRequest.answer()                          → arrangeRequest
 //   McpStyle.swift      Worksheet.arrange(_:kept:only:inside:), makeRoom → arrangeSheet, makeRoom
 //   McpOutline.swift    Outline.placement, arrange, layers, grid, tree, radial, scatter, separated, textSize, outside
 //   Rendering.swift     outsideTextBoxes, occupiedTextBoxes              → occupiedTextBoxes
 //   StaticBoxes.swift   staticBelowHeight, plainCommentLayout, sansLetter, sansWidth (a `sansWidths` táblával)
 //   DrawingModel.swift  Idea / Connection / Worksheet init(from:)        → decodeNode, decodeEdge, decodeSheet
 // A név és a megjegyzés tördelése a geometry.js közös függvényeivel megy (nameLayout, commentRows, textWidth, wrapRuns).
-import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=63";
+import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=64";
 
 // Az elrendezések a Swift sorrendjében (OutlineLayout.allCases).
 export const arrangeLayouts = ["down", "right", "grid", "radial", "playful", "layered"];
@@ -830,7 +830,7 @@ function makeRoom(nodes, grown, was, all, pinned) {
   return count;
 }
 
-// MARK: - A kérés (RouteRoutes.swift ArrangeRequest.answer)
+// MARK: - A kérés (SheetRequests.swift ArrangeRequest.answer)
 
 // `request`: {sheet, layout, only?, inside?}, ahogy a szerkesztő a `/api/arrange`-nek küldi (a lap a mentés formájában).
 // `hooks`: {cancelled: () => boolean, progress: (kész, összes) => void} – mindkettő elhagyható.

@@ -10,7 +10,7 @@
 // A vonalgráf a szerver LineGraph.swift párja (MCP: find_lines, find_path): ugyanazok a szabályok – a csomópont nem
 // doboz, a rajta átmenő vonal egy kapcsolat, csak dobozra kötött mindkét végű vonal számít.
 
-import {lineAppearances, lineTypes, shapes} from "./geometry.js?v=63";
+import {lineAppearances, lineTypes, shapes} from "./geometry.js?v=64";
 
 /// Kisbetűs, ékezet nélküli alak: a parancsszavak így ékezet nélkül is beírhatók („ut” → „út”). A hossz nem változik
 /// (az ékezetes betű egy betű marad), így az ékezet nélküli egyezés hossza az eredeti szövegre is érvényes.
@@ -78,8 +78,8 @@ export const commands = [
       ["middle", "vízszintes", "vízszintes közepük egy vonalba"]].map(([value, word, summary]) => ({word, value, summary}))},
   {name: "elosztás", symbol: "distribute-x", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "Legalább három kijelölt doboz egyenlő közökkel",
     args: [{word: "vízszintes", value: "x", summary: "vízszintesen"}, {word: "függőleges", value: "y", summary: "függőlegesen"}]},
-  {name: "újravezetés", symbol: "route", edits: true, mcp: ["route_lines"], summary: "A Circuit vonalak újravezetése (a kijelöltek, vagy az egész lapé)"},
-  {name: "törzs", symbol: "bundle", edits: true, summary: "Közös törzs: a kijelölt dobozok egyforma Circuit vonalai, vagy a kijelölt vonalak együtt indulnak, és később ágaznak szét (szó nélkül vált)",
+  {name: "újravezetés", symbol: "route", edits: true, summary: "A Circuit vonalak újravezetése (a kijelöltek, vagy az egész lapé)"},
+  {name: "törzs", symbol: "bundle", edits: true, mcp: ["bundle_lines"], summary: "Közös törzs: a kijelölt dobozok egyforma Circuit vonalai, vagy a kijelölt vonalak együtt indulnak, és később ágaznak szét (szó nélkül vált)",
     args: [{word: "be", value: true, summary: "közös törzsön"}, {word: "ki", value: false, summary: "külön (vonalnál: sosem kötegelt)"},
       {word: "alap", value: "default", summary: "vonalnál: a doboz beállítása és az automatikus szabály szerint"}]},
   {name: "leválasztás", symbol: "unlink", edits: true, argRequired: true, summary: "A kijelölt vonal végének leválasztása a dobozról",
@@ -397,7 +397,7 @@ export function compositionBounds(nodes, edges) {
   }
   for (const edge of edges) {
     for (const point of [edge.sourcePoint, edge.target?.point]) if (point) add(point.x, point.y, point.x, point.y);
-    if (edge.type === "ortho" || edge.type === "circuit") for (const [x, y] of edge.via ?? []) add(x, y, x, y);
+    if (edge.type === "circuit") for (const [x, y] of edge.via ?? []) add(x, y, x, y);
   }
   return left === Infinity ? null : {left, top, right, bottom};
 }
@@ -412,7 +412,7 @@ export function centeringShift(nodes, edges) {
 }
 
 /// Az egész lap eltolása helyben: a dobozok, a szabad vonalvégek, a töréspontok (és a hozzájuk tartozó `viaAt`, a
-/// hidak) együtt mozdulnak, így a derékszögű vonalakat nem kell újravezetni.
+/// hidak) együtt mozdulnak, így a Circuit vonalakat nem kell újravezetni.
 export function shiftSheet(nodes, edges, {dx, dy}) {
   for (const node of nodes) node.position = {x: node.position.x + dx, y: node.position.y + dy};
   const shift = list => list?.map(([x, y, ...rest]) => [x + dx, y + dy, ...rest]);

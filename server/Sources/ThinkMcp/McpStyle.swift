@@ -255,7 +255,7 @@ struct LineStyle: Equatable {
     var toElement: String?
     var fromAt: [Double]?
     var toAt: [Double]?
-    /// Derékszögű vonal töréspontjai kézzel (`[[x, y], …]`; a vonal kézi lesz, az automatika kihagyja); üres tömb:
+    /// A Circuit vonal derékszögű váza kézzel (`[[x, y], …]`; a vonal kézi lesz, az automatika kihagyja); üres tömb:
     /// vissza automatikusra. `route`: `auto` / `manual` (a mostani út megtartása).
     var via: [[Double]]?
     var route: String?
@@ -292,9 +292,6 @@ struct LineStyle: Equatable {
     init() {}
 
     init(_ item: [String: Any], at place: String) throws {
-        if item["line"] as? String == "ortho" {
-            throw OutlineError("\(place).line: `ortho` (right-angled) is not available at the moment; use `line: circuit`.")
-        }
         type = try choice(item, "line", Self.lines.map(\.name), at: place).flatMap { name in Self.lines.first { $0.name == name }?.type }
         // A megszűnt `thick` stílus (2026-12-10): vastag sima vonal (thickness 3, ha nincs megadva).
         let legacyThick = item["style"] as? String == "thick"
@@ -353,13 +350,12 @@ struct LineStyle: Equatable {
         if let toElement { edge.target.anchor = toElement.isEmpty ? nil : toElement }
         if let fromAt { edge.sourceAt = fromAt.isEmpty ? nil : fromAt }
         if let toAt { edge.target.at = toAt.isEmpty ? nil : toAt }
-        // Töréspont és kézi jel csak vezetett (Circuit, derékszögű) vonalon; más típusra váltva törlődnek.
+        // Töréspont és kézi jel csak Circuit vonalon; más típusra váltva törlődnek.
         guard edge.type.isRouted else {
             guard via?.isEmpty ?? true, route == nil else { throw OutlineError("\(place): `via` and `route` need `line: circuit`.") }
             edge.via = nil; edge.viaAt = nil; edge.route = nil; edge.hops = nil; edge.cuts = nil
             return
         }
-        if edge.type != .circuit { edge.cuts = nil }
         if let via {
             // Kézzel adott út: az automatika kihagyja. Üres lista: vissza automatikusra (a mentéskor újraszámolódik).
             edge.via = via.isEmpty ? nil : via; edge.viaAt = nil; edge.route = via.isEmpty ? nil : "manual"; edge.cuts = nil
@@ -384,7 +380,7 @@ struct LineStyle: Equatable {
         if let at = edge.target.at { item["to_at"] = at }
         // A töréspontok csak kézi vonalon látszanak (az automatikusat a szerver számolja, nem kell vele foglalkozni).
         if edge.isManualRoute { item["route"] = "manual"; if let via = edge.via { item["via"] = via } }
-        // Saját közös törzs (route_lines `line_bundle`): "on" – a forrás dobozánál kötegel, "off" – soha.
+        // Saját közös törzs (bundle_lines `line_bundle`): "on" – a forrás dobozánál kötegel, "off" – soha.
         if edge.type.isRouted, let bundle = edge.bundle { item["bundle"] = bundle ? "on" : "off" }
         return item
     }
@@ -1017,9 +1013,9 @@ struct SheetEdit: Equatable {
                     while !lines.insert(other).inserted { other = "e" + Outline.randomID().prefix(15) }
                     tail.id = other; tail.source = id; tail.sourcePoint = nil; tail.sourceAnchor = nil; tail.sourceAt = nil
                     tail.startArrow = nil; tail.label = nil
-                    // Derékszögű, töréspontos vonal hely megadása nélkül: a csomópont az út közepére kerül, a két fél az
-                    // eddigi úton fut tovább (töréspontok és hidak szétosztva; rerouteOrthoLines `settled`). Különben a két
-                    // fél útját az újravezetés adja.
+                    // Circuit vonal hely megadása nélkül: a csomópont az út közepére kerül, a két fél az eddigi úton fut
+                    // tovább (töréspontok és hidak szétosztva; a `viaAt` jelzi, hogy az útjuk a helyén van). Különben a két
+                    // fél útját a szerkesztő vezeti újra.
                     for half in [\Connection.via, \Connection.hops] { head[keyPath: half] = nil; tail[keyPath: half] = nil }
                     head.viaAt = nil; tail.viaAt = nil; head.route = nil; tail.route = nil; head.cuts = nil; tail.cuts = nil
                     if edge.type.isRouted, position == nil, let via = edge.via, !via.isEmpty {

@@ -48,45 +48,11 @@ const setups = {
   "horgony és hely benne, a dobozból kilógó elem": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", anchor: "#keret", at: [.4, .3]}})],
     anchors: {b: {"#keret": [-.2, -1.5, 1.4, 6]}}},
   "horgony és hely a forrásvégen, ismeretlen elem (a doboz széle)": {nodes: row, edges: [wire("e1", "a", "b", {srcAnchor: "#nincs", srcAt: [.2, .2]})], anchors: {}},
-  // Derékszögű vonal (docs/vonalvezetes-plan.md): az út a tárolt töréspontokból, a végek a dobozok oldalára vetítve.
-  "derékszögű, töréspont nélkül, egy sorban (egyenes)": {nodes: [box("a", -300, 0), box("b", 300, 30)], edges: [wire("e1", "a", "b", {type: "ortho"})]},
-  "derékszögű, töréspont nélkül, ferdén (Z alak)": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "ortho"})]},
-  "derékszögű, töréspont nélkül, egymás alatt": {nodes: [box("a", 0, -200), box("b", 300, 200)], edges: [wire("e1", "a", "b", {type: "ortho", size: 2})]},
-  "derékszögű, töréspontokkal (felül kerül)": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "ortho", via: [[-300, -250], [280, -250]]})]},
-  "derékszögű, a töréspont átlósan áll (könyök)": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "ortho", via: [[-100, 300], [100, 300]], startArrow: true})]},
-  "derékszögű, a könyök nem fordul vissza": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "ortho", via: [[0, -300], [-600, -300], [-600, 400], [280, 400]]})]},
-  "derékszögű, a dobozba eső töréspont kimarad": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "ortho", via: [[-280, -100], [0, -120], [0, 160], [260, 170]]})]},
-  "derékszögű, ellipszis és rombusz": {nodes: [box("a", -300, 0, {shape: "ellipse", w: 160, h: 120}), box("b", 300, 200, {shape: "diamond", w: 160, h: 120})],
-    edges: [wire("e1", "a", "b", {type: "ortho", via: [[-250, -200], [340, -200]]})]},
-  "derékszögű, együtt elmozdult végek (a töréspontok is tolódnak)": {nodes: slanted,
-    edges: [wire("e1", "a", "b", {type: "ortho", via: [[-400, -350], [180, -350]], viaAt: [-400, -220, 180, 60]})]},
-  "derékszögű, csak az egyik vég mozdult (nincs tolás)": {nodes: slanted,
-    edges: [wire("e1", "a", "b", {type: "ortho", via: [[-300, -250], [280, -250]], viaAt: [-300, -120, 100, 160]})]},
   // Hidak (docs/vonal-athidalas-plan.md): a tárolt pontoknál a vízszintes szakasz félkörrel lép át; a sarokhoz túl közeli,
   // a függőleges szakaszra eső és az egymáshoz túl közeli pont kimarad.
-  "derékszögű, hidak a vízszintes szakaszon": {nodes: slanted,
-    edges: [wire("e1", "a", "b", {type: "ortho", via: [[-300, -250], [280, -250]], hops: [[-100, -250], [50, -250], [54, -250], [277, -250], [280, -100]]})]},
-  "derékszögű, híd visszafelé haladva, vastag vonalon": {nodes: slanted,
-    edges: [wire("e1", "b", "a", {type: "ortho", size: 3, via: [[280, -250], [-300, -250]], hops: [[0, -250]]})]},
-  "derékszögű, híd egyenes vonalon": {nodes: row, edges: [wire("e1", "a", "b", {type: "ortho", via: [[0, 0]], hops: [[40, 0]]})]},
-  "derékszögű, a híd a töréspontokkal együtt tolódik": {nodes: slanted,
-    edges: [wire("e1", "a", "b", {type: "ortho", via: [[-400, -350], [180, -350]], viaAt: [-400, -220, 180, 60], hops: [[-100, -350]]})]},
-  "derékszögű, csomópont": {nodes: [box("a", -300, 0), {...box("j", 200, 150, {w: 10, h: 10}), type: "junction", shape: "ellipse", text: ""}],
-    edges: [wire("e1", "a", "j", {type: "ortho", via: [[0, 0], [0, 150]]}), wire("e2", "j", "a", {type: "ortho", endArrow: false})]},
   // (A szabad végű vonal a szerveren a többi vonal alatt, előbb rajzolódik: külön esetben áll.)
-  "derékszögű, szabad vég": {nodes: [box("a", -300, 0)],
-    edges: [{id: "e1", srcPt: {x: 400, y: -200}, target: {node: "a"}, type: "ortho", appearance: "plain", via: [[-300, -200]]}]},
-  "derékszögű, szabad hely a dobozon": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "ortho", srcAt: [1, .25], target: {node: "b", at: [.5, 0]}, via: [[280, -140]]})]},
-  "derékszögű, konténer és belső doboza (egyenes)": {nodes: [box("a", 0, 0, {w: 600, h: 400, container: true}), box("b", 120, 60, {parent: "a"})],
-    edges: [wire("e1", "a", "b", {type: "ortho"})]},
   // Közös törzs (docs/nagy-lap-vonalvezetes-plan.md 3.): a köteg leghosszabb vonala a teljes útját rajzolja, a többi
   // csak a saját ágát az elágazástól, a közös végén nyílhegy nélkül.
-  "köteg: a törzs egyszer, az ágak az elágazástól": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 300, -200), box("b", 300, 0), box("c", 300, 200)],
-    edges: [wire("e1", "h", "a", {type: "ortho", via: [[0, 0], [0, -200]]}), wire("e2", "h", "b", {type: "ortho"}),
-      wire("e3", "h", "c", {type: "ortho", via: [[0, 0], [0, 200]]})]},
-  "köteg a célvégen: egy nyílhegy a közös dobozon": {nodes: [box("h", 400, 0, {bundle: true}), box("a", -300, -200), box("b", -300, 200), box("c", -500, 420)],
-    edges: [wire("e1", "a", "h", {type: "ortho", via: [[100, -200], [100, 0]]}), wire("e2", "b", "h", {type: "ortho", via: [[100, 200], [100, 0]]}),
-      wire("e3", "c", "h", {type: "ortho", via: [[100, 420], [100, 0]], startArrow: true})]},
   // Circuit vonal (docs/kliens-vezetes-circuit-plan.md 3.): a váz sarkai helyén 60°-os ferde szakasz, éles sarkokkal.
   "circuit: Z alak egy hosszú ferde szakasszal": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "circuit", via: [[0, -120], [0, 160]], cuts: [60, 101.66]})]},
   "circuit: alap levágás (cuts nélkül), U alak": {nodes: [box("a", -300, -120), box("b", -300, 160)],
@@ -107,9 +73,6 @@ const setups = {
   "circuit: rövid közös törzs, eltérő kinézet külön": {nodes: [box("t", 400, 0, {h: 60}), box("a", -200, -260, {h: 60}), box("b", -200, -60, {h: 60})],
     edges: [wire("at", "a", "t", {type: "circuit", via: [[400, -260]], cuts: [98.15]}),
       wire("bt", "b", "t", {type: "circuit", appearance: "dashed", via: [[400, -60]], cuts: [5.77]})]},
-  "köteg: egy irányban továbbhaladó ágak és eltérő megjelenés": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 200, -200), box("b", 500, -320), box("c", 300, 200)],
-    edges: [wire("e1", "h", "a", {type: "ortho", via: [[0, 0], [0, -200]]}), wire("e2", "h", "b", {type: "ortho", via: [[0, 0], [0, -320]]}),
-      wire("e3", "h", "c", {type: "ortho", size: 2, via: [[0, 0], [0, 200]]})]},
   "konténer és belső doboza (nincs eltolás)": {nodes: [box("a", 0, 0, {w: 600, h: 400, container: true}), box("b", 120, 60, {parent: "a"})],
     edges: [wire("e1", "a", "b"), wire("e2", "b", "a")]},
 };
@@ -155,9 +118,9 @@ const tokens = d => d.match(/[A-Za-z]|-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(token =>
 
 // Automatikus kötegek nagy lapon: a szabály a két oldalon egyezzen (Tests/Fixtures/bundles.json; a Swift-teszt:
 // lineBundlesMatchSharedFixture). A lap: 60 doboz, köztük összefogott doboz és csomópont; vegyes megjelenésű, részben
-// kézi töréspontú vonalak, néhány vonalanként be- (bundle: true) vagy kikapcsolt (false) törzzsel; a derékszögű vonalak
-// száma a küszöb fölött. A vonalak egy része Circuit (a célnál rövid közös törzs, `tail`), köztük szabad helyre (`at`)
-// vagy horgonyra kötött célú, amely kimarad a törzsből.
+// kézi töréspontú vonalak, néhány vonalanként be- (bundle: true) vagy kikapcsolt (false) törzzsel; a Circuit vonalak
+// száma a küszöb fölött (a célnál rövid közös törzs, `tail`), köztük szabad helyre (`at`) kötött célú, amely kimarad a
+// törzsből.
 function bundleSheet() {
   const nodes = [], edges = [];
   for (let i = 0; i < 60; i++) nodes.push(i === 7 ? {...box("n7", 700, 0), bundle: true}
@@ -167,7 +130,7 @@ function bundleSheet() {
   for (let i = 0; i < 260; i++) {
     const hubby = next(3) > 0, a = hubby ? [0, 7, 10, 15, 24, 25, 30, 35][next(8)] : next(60), b = next(60);
     const circuit = i % 5 === 1 || i % 5 === 2;
-    edges.push(wire("e" + i, "n" + (i % 2 ? a : b), "n" + (i % 2 ? b : a), {type: i % 13 === 4 ? "straight" : circuit ? "circuit" : "ortho",
+    edges.push(wire("e" + i, "n" + (i % 2 ? a : b), "n" + (i % 2 ? b : a), {type: i % 13 === 4 ? "straight" : "circuit",
 
       ...(i % 11 === 3 ? {size: 2} : {}), ...(i % 17 === 6 ? {route: "manual"} : {}), ...(i % 23 === 9 ? {endArrow: false} : {}), ...(i % 29 === 2 ? {color: 3} : {}),
       ...(i % 31 === 7 ? {bundle: false} : {}), ...(i % 37 === 11 ? {bundle: true} : {})}));
@@ -228,7 +191,7 @@ if (process.argv.includes("--write")) {
   const stored = JSON.parse(readFileSync(bundleFixture, "utf8"));
   assert.deepStrictEqual(bundlesOf(stored), stored.bundles, "a kötegek eltérnek a tárolttól (--write)");
   const own = new Set(stored.edges.filter(edge => edge.bundle === true).map(edge => edge.id));
-  assert.ok(stored.edges.filter(edge => edge.type === "ortho" || edge.type === "circuit").length >= autoBundleFrom
+  assert.ok(stored.edges.filter(edge => edge.type === "circuit").length >= autoBundleFrom
     && stored.bundles.some(item => item.hub !== "n7" && !item.tail && !own.has(item.id)), "van automatikus köteg");
   // A Circuit vonal rövid törzse (`tail`) nem automatikus köteg: a küszöb alatt is megvan.
   const few = bundlesOf({nodes: stored.nodes, edges: stored.edges.slice(0, 150)});
@@ -243,24 +206,17 @@ if (process.argv.includes("--write")) {
   assert.deepStrictEqual([cut.headHops, cut.tailHops], [[[50, 0], [100, 60]], [[100, 150], [250, 200]]], "a hidak szétosztva");
   const straight = splitOrthoPath({from: {x: 0, y: 0}, points: [], to: {x: 300, y: 0}}, {x: 120, y: 4});
   assert.deepStrictEqual([straight.at, straight.head, straight.tail], [{x: 120, y: 0}, [], []], "egyenes vonalon nincs töréspont");
-  // A köteg tagjának felirata az elágazás után (a Swift párja: LineRoutingTests labelStretchSkipsTheTrunk).
+  // A köteg tagjának felirata az elágazás után (a Swift párja: LineBundlesTests labelStretchSkipsTheTrunk).
   const host = [{x: 0, y: 0}, {x: 400, y: 0}, {x: 400, y: 60}];
   assert.deepStrictEqual(labelStretch(host, [{x: 100, y: 0}, {x: 300, y: 0}], true), [{x: 300, y: 0}, {x: 400, y: 0}, {x: 400, y: 60}], "a legtávolabbi elágazástól");
   assert.deepStrictEqual(labelStretch(host, [{x: 100, y: 0}, {x: 300, y: 0}], false), [{x: 0, y: 0}, {x: 100, y: 0}], "célnál kötegelve a forrás felőli rész");
   assert.deepStrictEqual(labelStretch(host, [{x: 400, y: 60}], true), host, "a vonal végén lévő pontnál a teljes út");
   assert.deepStrictEqual(labelStretch(host, [], true), host);
-  const labelled = {id: "g", source: "a", target: {node: "b"}, type: "ortho", label: "gazda", via: [[400, 0]], viaAt: [0, 0, 400, 100]};
-  const ends = id => ({a: {id: "a", position: {x: 0, y: 0}, width: 2, height: 2}, b: {id: "b", position: {x: 400, y: 100}, width: 40, height: 40}})[id];
-  const free = edgeGeometry(labelled, ends), cut2 = edgeGeometry(labelled, ends, 0, 0, null, false, null, {atSource: true, forks: [{x: 300, y: 0}]});
-  assert.ok(free.labelPosition.y === 0 && free.labelPosition.x < 300, "köteg nélkül a leghosszabb (közös) szakaszon");
-  assert.ok(cut2.labelPosition.x >= 300, "a gazda felirata az elágazás után: " + JSON.stringify(cut2.labelPosition));
-  // A felirat a leghosszabb hídmentes darabon (a Swift párja: LineRoutingTests labelPieceAvoidsHops).
+  // A felirat a leghosszabb hídmentes darabon (a Swift párja: LineBundlesTests labelPieceAvoidsHops).
   const road = [{x: 0, y: 0}, {x: 300, y: 0}, {x: 300, y: 120}];
   assert.deepStrictEqual(labelPiece(road, [{x: 150, y: 0}], 6), {p: {x: 0, y: 0}, q: {x: 144, y: 0}, length: 144}, "a híd kettévágja a szakaszt");
   assert.deepStrictEqual(labelPiece(road, [{x: 100, y: 0}], 6), {p: {x: 106, y: 0}, q: {x: 300, y: 0}, length: 194});
   assert.deepStrictEqual(labelPiece([...road].reverse(), [{x: 100, y: 0}, {x: 250, y: 0}], 6), {p: {x: 244, y: 0}, q: {x: 106, y: 0}, length: 138}, "visszafelé, két híddal: a középső darab");
   assert.deepStrictEqual(labelPiece(road, null, 6).length, 300);
-  const crossed = edgeGeometry({...labelled, hops: [[200, 0]], via: [[400, 0]]}, ends);
-  assert.ok(Math.abs(crossed.labelPosition.x - 303) < 1 && crossed.labelPosition.y === 0, "a felirat nem a hídon: " + JSON.stringify(crossed.labelPosition));
   passed("Passed wire path parity (" + cases.length + " cases).");
 }

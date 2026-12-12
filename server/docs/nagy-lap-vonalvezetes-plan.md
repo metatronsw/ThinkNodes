@@ -1,5 +1,9 @@
 # Nagy lap: vonalvezetés és rendezés sebessége, jelzés, megszakítás, közös törzs – felmérés és terv
 
+> **2026-12-12:** a derékszögű (`ortho`) vonaltípus, a szerveroldali útkereső (`LineRouting.swift`) és a
+> `/api/route-lines` végpont megszűnt; a vezetés a böngészőben fut, csak Circuit vonalra (`docs/kliens-vezetes-circuit-plan.md`).
+> Ez a dokumentum történeti.
+
 Állapot: 2026-12-11. Az 1. pont (az útkereső gyorsítása, időkorlát a szerveren) elkészült; a többi javaslat, döntésre vár.
 
 ## 1. Miért fagy be – mérés

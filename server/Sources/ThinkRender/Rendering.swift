@@ -429,7 +429,7 @@ private func borderPoint(_ idea: Idea, toward point: Point, graphics: VisualThem
     return Point(x: idea.position.x + dx * scale, y: idea.position.y + dy * scale)
 }
 
-/// A derékszögű vonal téglalapon álló vége a doboz tényleges alakjának szélére húzva (geometry.js orthoShapeEdge):
+/// A Circuit vonal téglalapon álló vége a doboz tényleges alakjának szélére húzva (geometry.js orthoShapeEdge):
 /// a vonal irányában (`toward` felé, tengelyirányban) befelé keresve. Téglalapnál a pont marad.
 private func orthoShapeEdge(_ node: Idea?, _ point: Point, toward: Point, graphics: VisualTheme.Graphics?) -> Point {
     guard let node, !node.isJunction else { return point }
@@ -2200,10 +2200,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         guard let from = edge.source, let to = edge.target.node else { continue }
         routes[from + ">" + to] = max(routes[from + ">" + to] ?? 0, edge.lineWidth)
     }
-    // Közös törzs: az összefogott doboz (`bundle`) egyforma megjelenésű derékszögű vonalainak elágazási pontjai
+    // Közös törzs: az összefogott doboz (`bundle`) egyforma megjelenésű Circuit vonalainak elágazási pontjai
     // (OrthoLine.swift orthoForks; a szerkesztőben editor.js wireForkPoints).
     // A törzs egyszer rajzolódik: a köteg nem-gazda vonalai csak a saját águkat rajzolják (`trunks`: az ág útja az
-    // elágazástól, OrthoLine.swift orthoTrunks). A kötegek: LineRouting.swift lineBundles (kézi és automatikus).
+    // elágazástól, OrthoLine.swift orthoTrunks). A kötegek: LineBundles.swift lineBundles (kézi és automatikus).
     var forks: [String: [Point]] = [:], trunks: [String: (atSource: Bool, path: [Point])] = [:]
     let bundles = board.lineBundles()
     if !bundles.isEmpty {
@@ -2278,8 +2278,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let custom = graphics?.line == edge.type ? graphics?.linePoints : nil
         let targetInside = isInside(nesting.1, nesting.0)
         let sourceInside = isInside(nesting.0, nesting.1)
-        // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (OrthoLine.swift).
-        // Circuit vonal: a váz sarkai helyén ferde szakasz (OrthoLine.swift circuitRoute), éles sarkokkal.
+        // Circuit vonal (egymásba ágyazott dobozok között egyenes): a tárolt derékszögű váz (OrthoLine.swift), a sarkai
+        // helyén ferde szakasz (circuitRoute), éles sarkokkal.
         let circuit = edge.type == .circuit && !targetInside && !sourceInside
         let ortho = edge.type.isRouted && !targetInside && !sourceInside
             ? routedPath(edge, OrthoBox(sourceNode, point: source), OrthoBox(targetNode, point: target)) : nil
@@ -2335,7 +2335,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         }
         // Csomópont: a nyíl nélküli vég a középpontig fut (a pötty takarja, rés nélkül), a nyílhegy csúcsa a kör szélétől
         // 2 egységre áll (geometry.js junctionEnd).
-        // (Derékszögű vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
+        // (Circuit vonalnál a vég a csomópont közepe: az irányt a szomszédos töréspont adja.)
         if let sourceNode, sourceNode.isJunction, forkStart == nil { beginning = junctionEnd(sourceNode, ortho != nil ? points.first ?? ending : beginning, arrow: edge.startArrow == true) }
         if let targetNode, targetNode.isJunction, forkEnd == nil { ending = junctionEnd(targetNode, ortho != nil ? points.last ?? beginning : ending, arrow: edge.endArrow ?? true) }
         if multiBend { points = edgeRoute(edge.type, from: beginning, to: ending).points }
@@ -2521,7 +2521,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         var angle = atan2(b.y-a.y,b.x-a.x) * 180 / Double.pi
         var labelSpan = lengths.reduce(0, +)
         if ortho != nil {
-            // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (geometry.js measure);
+            // Circuit vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (geometry.js measure);
             // köteg tagjánál csak az elágazás utáni részen (labelStretch).
             let split = anchored ? nil : forks[edge.id].flatMap { points in bundles[edge.id].map { (points, $0.atSource) } }
             // A hidak a szakaszt kettévágják: a felirat a leghosszabb hídmentes darabra kerül (labelPiece).

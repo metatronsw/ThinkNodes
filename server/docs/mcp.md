@@ -56,9 +56,17 @@ Ami mindig igaz:
   feltöltési címre küldött bájtként érkezhet.
 - Az AI által feltöltött weboldal JavaScriptje soha nem fut jóváhagyás nélkül (4. fejezet).
 
-**Több szerkesztő egy lapon.** Az AI nem fog dobozt. Amit egy ember kijelölve tart, azt az AI nem módosíthatja és nem
-törölheti. Amit az AI utolsó `read_sheet` hívása óta más (ember vagy másik AI) megváltoztatott, azt sem írhatja felül:
-hibát kap, semmi nem mentődik, és újra kell olvasnia a lapot. A lap többi doboza és vonala közben írható.
+**Több szerkesztő egy lapon.** Az AI nem fog dobozt. A kijelölt doboz módosításakor (döntés 2026-12-12):
+- a token tulajdonosának (az AI saját felhasználójának) kijelölését az AI mindig átveszi: a módosítás mentődik, a
+  felhasználó kijelölése megszűnik, és a szerkesztő alján üzenetet kap („Az AI ügynök MCP kapcsolattal átvette a
+  szerkesztést, a kijelölést emiatt elvesztetted.”);
+- más felhasználó kijelölését csak a tétlenségi idő (egy perc fogás és tétlenség) után veheti át, ugyanúgy, ahogy egy
+  ember is; a gazda üzenetet kap („XY felhasználó AI ügynöke átvette a dobozt …”);
+- más tevékeny felhasználó kijelölt dobozát nem módosíthatja és nem törölheti: hibát kap, semmi nem mentődik, a gazda pedig
+  üzenetet kap („XY felhasználó AI ügynöke MCP kapcsolattal el akarta venni a kijelölésedet; a doboz nálad maradt.”).
+
+Amit az AI utolsó `read_sheet` hívása óta más (ember vagy másik AI) megváltoztatott, azt sem írhatja felül: hibát kap,
+semmi nem mentődik, és újra kell olvasnia a lapot. A lap többi doboza és vonala közben írható.
 
 **Feladatok a Logból.** Az AI a beszélgetésen kívül egyetlen csatornán kaphat munkát: a projekt Logjában. A `tasks` eszköz
 a token tulajdonosának nyitott, „feladat” típusú bejegyzéseit adja vissza: amelyeket ő írt, vagy amelyeknek ő a felelőse
@@ -344,9 +352,11 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   böngészőben, háttérszálon), nem a szerver: az MCP-vel felvett Circuit vonal egyszerű alakban áll (dobozon is
   átfuthat), amíg a lapot valaki szerkesztésre meg nem nyitja; akkor vezetődik és mentődik. Az AI-nak töréspontot adnia
   nem kell.
-- **A derékszögű vonal (`line: "ortho"`) jelenleg nem választható:** az MCP hibát ad rá; a lapokon lévő derékszögű
-  vonalak a szerkesztőben megnyitáskor Circuit vonallá válnak. A `route_lines` a még át nem váltott derékszögű
-  vonalakat továbbra is a szerveren vezeti.
+- **Hogyan néz ki (a vezető szabályai):** derékszög nincs, minden sarok helyén 60°-os ferde szakasz; a vonal a doboz
+  oldalának közepére csatlakozik, mindig egyenesen (nyilas végen legalább 50, nyíl nélkül 12 egység egyenes); az egy
+  dobozba befutó, egyforma kinézetű vonalak legfeljebb 100 egységes közös törzsbe futnak egy nyílheggyel; a doboz
+  mozgatásakor a vonal ragaszkodik az eddigi oldalához. A régi lapok derékszögű (`ortho`) vonalai beolvasáskor Circuit
+  vonallá válnak (a típus 2026-12-12-én megszűnt; az MCP nem fogadja el).
 - **Mikor ajánlja a szerver az AI-nak (az utasításban, a `line` mező leírásában és a `guide` `lines` témájában):**
   alapértelmezésként Circuit vonalat használjon, ha programkódot vagy más műszaki szerkezetet rajzol (osztályok,
   modulok és függőségek, hívási gráf, adatfolyam, adatbázistáblák, állapotgép, folyamat), és ha a kapcsolatok
@@ -357,11 +367,10 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
 - **Kézi út:** a vonal `via` mezője (`[[x, y], …]`, a `from` végtől a `to` végig) a derékszögű vázát rögzíti (a sarkok
   ferdék maradnak); a vonal `route: manual` lesz, az automatika kihagyja, a `read_sheet` ilyenkor mutatja a `via`-t.
   `via: []` vagy `route: "auto"` visszaadja az automatikának.
-- **`route_lines`** (`path`): közös törzs: `bundle` / `unbundle` (dobozazonosítók): a doboz egyforma megjelenésű
+- **`bundle_lines`** (`path`): közös törzs: `bundle` / `unbundle` (dobozazonosítók): a doboz egyforma megjelenésű
   Circuit vonalai közös törzsön indulnak és később ágaznak szét (a `read_sheet` a dobozon `bundle_lines: true`-t
-  mutat); `line_bundle` vonalanként. Circuit vonalat nem vezet (név szerint kérve hibát ad). A még derékszögű vonalakra:
-  `lines` (`id`, választható `from_side` / `to_side`), nélküle a lap minden derékszögű vonala (`keep_manual: false` a
-  kézieket is), `margin` (alap 16), `spacing` (alap 12). Tud `dry_run`-t.
+  mutat); `line_bundle` vonalanként (`on` / `off` / `auto`). Vonalat nem vezet (azt a szerkesztő teszi). Tud
+  `dry_run`-t. (2026-12-12 előtt `route_lines` volt a neve, a derékszögű vonalak szerveroldali vezetésével.)
 - **`find_lines`** (`path`, `boxes`): a dobozok bekötött vonalai a teljes lap beolvasása nélkül. `direction`: `out`,
   `in`, `both` (alap); `between: true`: csak a megadott dobozok egymás közti vonalai. Csomóponton át a folytatás is a
   dobozé; a válaszban a vonal `from` / `to` mezője mellett a csomópont túlsó dobozai (`from_boxes`, `to_boxes`), és a

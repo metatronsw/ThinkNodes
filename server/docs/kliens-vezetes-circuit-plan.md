@@ -1,6 +1,7 @@
 # Vezetés és rendezés a böngészőben, Circuit vonaltípus – terv
 
-Állapot: **jóváhagyásra vár** (2026-12-12). Három rész, ebben a sorrendben készül.
+Állapot: elkészült (2026-12-12). A derékszögű (`ortho`) típus azóta megszűnt, a régi lapokon beolvasáskor Circuit
+vonal lesz; a Swift-egyezés (`route-core.json`) és a szerveroldali útkereső törölve. Három rész, ebben a sorrendben készült.
 
 ## 1. Amit megbeszéltünk (döntések)
 

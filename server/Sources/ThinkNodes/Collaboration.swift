@@ -59,14 +59,20 @@ struct Participant: Content {
     /// Tétlen foglalás: legalább `idleHold` ideje fogja a dobozt, és azóta nem csinált semmit (egér, billentyű, görgetés,
     /// mentés); a dobozt más átveheti (kijelöléskor).
     var idle: Bool = false
-    /// Csak a saját sorban, egyszer: a dobozt más vette át tőled (tétlenség miatt).
+    /// Csak a saját sorban, egyszer: a dobozt más vette át tőled (tétlenség miatt, vagy a saját AI ügynököd MCP-n át).
     var lost: LostHold? = nil
+    /// Csak a saját sorban, egyszer: egy másik felhasználó AI ügynöke (MCP) módosította volna a kijelölt dobozodat; nem
+    /// kapta meg, a doboz nálad maradt.
+    var wanted: LostHold? = nil
 }
 
-/// A tétlenség miatt átvett doboz és az átvevő neve.
+/// Az átvett (vagy átvenni akart) doboz és az átvevő felhasználóneve. `agent`: az átvevő felhasználó AI ügynöke vette át
+/// MCP-kapcsolattal (nem ő maga, a szerkesztőben); `own`: a saját AI ügynököd volt (a saját kijelölésedet bármikor átveheti).
 struct LostHold: Content {
     let node: String
     let by: String
+    var agent: Bool? = nil
+    var own: Bool? = nil
 }
 
 /// Folyamatban lévő előadás (prezentáció mód) a szobában: ki adja elő, milyen módban („invite”: a követők leválhatnak;
@@ -158,6 +164,7 @@ final class Collaboration: @unchecked Sendable {
         /// A tétlenség jelzése (a változáskor a szoba verziója nő, a többiek azonnal látják).
         var idle = false
         var lost: LostHold?
+        var wanted: LostHold?
         /// Rajzeszköz-üzenetek kerete (CODEX F1): a kliens 100 ms-onként küld, a keret ennek kétszerese (másodpercenként
         /// 20, egyszerre legfeljebb 40); a fölötte érkezőket a szerver nem továbbítja.
         var laser = MessageBudget(perSecond: 20, burst: 40)
@@ -548,10 +555,12 @@ final class Collaboration: @unchecked Sendable {
                 return a.value.joined == b.value.joined ? a.key < b.key : a.value.joined < b.value.joined
             }.map {
                 Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1), display: $0.value.display, mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
-                            idle: $0.value.idle, lost: $0.key == client ? $0.value.lost : nil)
+                            idle: $0.value.idle, lost: $0.key == client ? $0.value.lost : nil,
+                            wanted: $0.key == client ? $0.value.wanted : nil)
             })
-            // Az átvételről szóló értesítés egyszer megy ki.
+            // Az átvételről (és az átvételi kísérletről) szóló értesítés egyszer megy ki.
             if room.peers[client]?.lost != nil { room.peers[client]?.lost = nil }
+            if room.peers[client]?.wanted != nil { room.peers[client]?.wanted = nil }
             if let presentation = room.presentation, let presenter = room.peers[presentation.client] {
                 state.presentation = PresentationState(presenter: presenter.cursorID, name: presenter.name ?? "Vendég", color: presenter.color,
                                                        avatar: presenter.avatar ?? (presenter.name == nil ? nil : 1), mode: presentation.mode,
@@ -587,11 +596,16 @@ final class Collaboration: @unchecked Sendable {
 
     /// `ownSelections`: a mentő felhasználó saját (másik ablakban lévő) kijelölése nem zárja a dobozt – a külön ablakos
     /// szövegszerkesztő így akkor is menthet, ha a lap szerkesztőjében ugyanő éppen kijelölve tartja a dobozt.
+    /// `agent`: a mentés a felhasználó AI ügynökétől jön (MCP). A kijelölt doboz módosításakor átveszi a kijelölést a
+    /// felhasználó saját kijelöléseinél (mindig) és a tétlen foglalásoknál (`idleHold`); a gazda értesül (`lost`). Más
+    /// felhasználó tevékeny kijelölésénél hibát kap, a gazda erről is értesül (`wanted`), és semmi nem mentődik.
     func update(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [], restoring: Bool = false,
-                ownSelections: Bool = false) throws -> Worksheet {
+                ownSelections: Bool = false, agent: Bool = false) throws -> Worksheet {
         try lock.withLock {
             rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
             var snapshotsBefore: [String: String] = [:]
+            // Az AI ügynök által átvett kijelölések (résztvevő → doboz); csak sikeres mentés után szűnnek meg.
+            var taken: [(peer: String, node: String)] = []
             let saved = try store.update(path, worksheet: sheet, user: user, restoring: restoring, unlocks: unlocks) { current in
                 snapshotsBefore = Self.webSnapshots(current)
                 // Visszaállításkor a más által kijelölt dobozok nem akadályoznak; a kijelölések alább megszűnnek.
@@ -603,15 +617,25 @@ final class Collaboration: @unchecked Sendable {
                     rooms[path.url]?.peers[client]?.active = .now
                 }
                 guard let room = rooms[path.url] else { return }
-                let locked = Set(room.peers.filter { $0.key != client && !$0.value.viewing && !(ownSelections && $0.value.name == user?.name) }
-                    .values.compactMap(\.node))
-                guard !locked.isEmpty else { return }
+                let holders = room.peers.filter { $0.key != client && !$0.value.viewing && $0.value.node != nil
+                    && !(ownSelections && $0.value.name == user?.name) }
+                guard !holders.isEmpty else { return }
                 let submitted = Dictionary(sheet.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                for node in current.nodes where locked.contains(node.id) && submitted[node.id] != node {
-                    // Removing the last cable also removes its orphaned connection point.
-                    if node.isJunction && submitted[node.id] == nil { continue }
+                // Removing the last cable also removes its orphaned connection point.
+                let changed = Set(current.nodes.filter { submitted[$0.id] != $0 && !($0.isJunction && submitted[$0.id] == nil) }.map(\.id))
+                let touched = holders.filter { changed.contains($0.value.node!) }
+                guard !touched.isEmpty else { return }
+                guard agent, let user else { throw Abort(.locked, reason: "A dobozt egy másik felhasználó jelölte ki.") }
+                // Az AI ügynök a saját felhasználója kijelölését mindig, másét csak tétlen foglalásnál veheti át.
+                let blocked = touched.filter { $0.value.name != user.name && !$0.value.isIdle(idleHold) }
+                if !blocked.isEmpty {
+                    for (id, peer) in blocked {
+                        rooms[path.url]?.peers[id]?.wanted = LostHold(node: peer.node!, by: user.name, agent: true)
+                    }
+                    rooms[path.url]?.changed()
                     throw Abort(.locked, reason: "A dobozt egy másik felhasználó jelölte ki.")
                 }
+                taken = touched.map { ($0.key, $0.value.node!) }
             }
             if var room = rooms[path.url] {
                 room.revision = saved.revision
@@ -620,6 +644,13 @@ final class Collaboration: @unchecked Sendable {
                 for (id, peer) in room.peers {
                     if let node = peer.node, restoring || !ids.contains(node) { room.peers[id]?.node = nil }
                     if let edge = peer.edge, restoring || !edges.contains(edge) { room.peers[id]?.edge = nil }
+                }
+                for item in taken where room.peers[item.peer]?.node == item.node {
+                    let own = room.peers[item.peer]?.name == user?.name
+                    room.peers[item.peer]?.node = nil
+                    room.peers[item.peer]?.edge = nil
+                    room.peers[item.peer]?.idle = false
+                    room.peers[item.peer]?.lost = LostHold(node: item.node, by: user?.name ?? "", agent: true, own: own ? true : nil)
                 }
                 if !room.peers.values.contains(where: \.editing) { room.checkpoint = nil }
                 room.changed()
@@ -1210,7 +1241,7 @@ struct WebLiveFrame: Equatable {
 // Az MCP-modul (ThinkMcp) ezen a felületen át ír a közös szerkesztésbe.
 extension Collaboration: McpLive {
     func save(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String>, ownSelections: Bool) throws -> Worksheet {
-        try update(path, sheet: sheet, user: user, client: client, unlocks: unlocks, ownSelections: ownSelections)
+        try update(path, sheet: sheet, user: user, client: client, unlocks: unlocks, ownSelections: ownSelections, agent: client == nil)
     }
     func manageDocument(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>) throws -> WorksheetPath? {
         try manage(path, operation: operation, user: user, unlocks: unlocks)

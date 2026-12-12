@@ -1,7 +1,8 @@
-// Derékszögű vonalak automatikus vezetése a böngészőben (docs/vonalvezetes-plan.md 3. szakasz). A szerver
-// Sources/ThinkRender/LineRouting.swift párja (a rajzolt úthoz az OrthoLine.swift orthoRoute / orthoEnd / orthoShift, a
-// kérés és a válasz formájához a RouteRoutes.swift RouteLinesRequest.answer); egyezniük kell: Tests/Fixtures/route-core.json
-// (Tests/Editor/route-core.mjs). Önálló modul: nincs import, DOM, Vue – Web Workerben és Node-ban változatlanul fut.
+// A Circuit vonalak derékszögű vázának vezetése a böngészőben (docs/vonalvezetes-plan.md 3. szakasz,
+// docs/kliens-vezetes-circuit-plan.md); a ferdítést utána a circuit-core.js végzi. A rajzolt úthoz a szerver
+// OrthoLine.swift orthoRoute / orthoEnd / orthoShift párja. (Eredetileg a szerver – azóta törölt – útkeresőjének
+// pontos párja volt; a Swift-hivatkozások ebből maradtak.) Önálló modul: nincs import, DOM, Vue – Web Workerben és
+// Node-ban változatlanul fut.
 //
 // Lépések: 1. ritka rács a dobozok margóval növelt széleiből, a szomszédos dobozok közti rések közepéből és a végek
 // helyéből; 2. vonalanként A* a rácson (hossz + törés + kereszteződés + közös sáv költsége); 3. sávkiosztás: az egy
@@ -302,7 +303,6 @@ class LineRouter {
     }
     // Circuit vonal vége: a kilépési pont az egyenes vég után (`reachOf`, szűk helyen `shortOf`), saját rácsvonallal.
     for (const line of lines) {
-      if (!line.circuit) continue;
       for (const [end, k] of [[line.source, 0], [line.target, 1]]) {
         const box = this.host(end);
         if (!box) continue;
@@ -327,9 +327,6 @@ class LineRouter {
     for (const line of lines) {
       xValues.push([line.source.centre.x, 1], [line.target.centre.x, 1]);
       yValues.push([line.source.centre.y, 1], [line.target.centre.y, 1]);
-      const straight = this.straightLanes(line);
-      if (straight.x != null) xValues.push([straight.x, 1]);
-      if (straight.y != null) yValues.push([straight.y, 1]);
     }
     // A szemben álló dobozok közti rés közepe (a szűk résben ez az egyetlen járható sáv).
     const limit = 640, least = 2 * options.clear + 2;
@@ -452,21 +449,6 @@ class LineRouter {
     }
   }
 
-  // Két egymással szemben álló doboz közös sávjának közepe (ha van): ezen a vonalon egyenes vonal köti össze őket,
-  // akkor is, ha a közepük nincs egy vonalban.
-  straightLanes(line) {
-    // Circuit vonal: csak az oldal közepére csatlakozik (docs/oldal-kozep-torzs-plan.md), közös sáv nincs.
-    if (line.circuit || line.source.pinned || line.target.pinned) return {x: null, y: null};
-    const a = this.host(line.source), b = this.host(line.target);
-    if (!a || !b) return {x: null, y: null};
-    const middle = (a0, a1, b0, b1) => {
-      const inset = Math.min(8, (a1 - a0) / 4, (b1 - b0) / 4);
-      const low = Math.max(a0, b0) + inset, high = Math.min(a1, b1) - inset;
-      return low <= high ? (low + high) / 2 : null;
-    };
-    return {x: middle(a.x0, a.x1, b.x0, b.x1), y: middle(a.y0, a.y1, b.y0, b.y1)};
-  }
-
   // Térbeli index az akadályokhoz (csak gyorsítás: a lekérdezés a téglalapot metsző akadályok bővebb halmazát adja, a
   // hívó a pontos feltételt maga vizsgálja, a sorrendtől független módon). Cellánként a tiltott téglalap és a doboz
   // uniójába eső akadályok sorszámai. Kevés akadálynál nincs index (a teljes lista a jelölt).
@@ -587,16 +569,14 @@ class LineRouter {
     return false;
   }
 
-  // A vég kilépési pontjának távolsága a doboztól: a sávköz (`margin`); Circuit vonalon az egyenes vég (`endStraight`
-  // `run`) + 18: a doboz előtt egyenes marad, előtte még a legalább 14-es ferde szakasz (circuit-core.js `sharp`) is elfér.
+  // A vég kilépési pontjának távolsága a doboztól: az egyenes vég (`endStraight` `run`) + 18, de legalább a sávköz
+  // (`margin`): a doboz előtt egyenes marad, előtte még a legalább 14-es ferde szakasz (circuit-core.js `sharp`) is elfér.
   reachOf(line, k) {
-    const m = this.options.margin;
-    return line.circuit ? Math.max(m, Math.ceil(endStraight(line.arrows[k]).run + 18)) : m;
+    return Math.max(this.options.margin, Math.ceil(endStraight(line.arrows[k]).run + 18));
   }
-  // Szűk helyen (drágábban, `shortExit`) a rövid kilépés: a sávköz, Circuit vonalon legalább a szűk egyenes (`tight`) + 8.
+  // Szűk helyen (drágábban, `shortExit`) a rövid kilépés: legalább a szűk egyenes (`tight`) + 8, és a sávköz.
   shortOf(line, k) {
-    const m = this.options.margin;
-    return line.circuit ? Math.max(m, Math.ceil(endStraight(line.arrows[k]).tight + 8)) : m;
+    return Math.max(this.options.margin, Math.ceil(endStraight(line.arrows[k]).tight + 8));
   }
 
   // Az előző út két végének oldala (0: jobb, 1: lent, 2: bal, 3: fent; null: nem állapítható meg) a doboz akkori
@@ -620,7 +600,7 @@ class LineRouter {
   // A vég kilépési pontjai: {node: rácspont, direction: a doboztól kifelé mutató irány, side: a doboz oldalán álló pont,
   // reach: a kilépési pont távolsága, extra: többletköltség}. Rögzített, doboz nélküli végnél egyetlen pont, irány nélkül
   // (−1). Ha `reach` nagyobb a rövid kilépésnél (`short`), az is megmarad, de drágábban (szűk hely).
-  ports(end, skipping, straight, reach = this.options.margin, short = reach) {
+  ports(end, skipping, reach = this.options.margin, short = reach) {
     const {xs, ys, nx, nodeBlock, obstacles} = this;
     const box = this.host(end);
     if (!box) {
@@ -630,14 +610,9 @@ class LineRouter {
     // Rögzített hely a dobozon belül: a kilépés a pont vonalában; különben a doboz közepének vonalában.
     const c = end.pinned ? end.centre : {x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2};
     const result = [];
-    // Oldalanként a közép vonalában, és (ha van) a másik véggel közös sáv vonalában is.
+    // Oldalanként a közép vonalában (a Circuit vonal csak az oldal közepére csatlakozik: docs/oldal-kozep-torzs-plan.md).
     const places = [];
-    for (let side = 0; side < 4; side += 1) {
-      if (end.sides && !end.sides.includes(sideNames[side])) continue;
-      places.push([side, c]);
-      if (side % 2 === 0 && straight.y != null && Math.abs(straight.y - c.y) > 0.5) places.push([side, {x: c.x, y: straight.y}]);
-      if (side % 2 === 1 && straight.x != null && Math.abs(straight.x - c.x) > 0.5) places.push([side, {x: straight.x, y: c.y}]);
-    }
+    for (let side = 0; side < 4; side += 1) if (!end.sides || end.sides.includes(sideNames[side])) places.push([side, c]);
     const distances = reach > short ? [[reach, 0], [short, shortExit]] : [[reach, 0]];
     for (const [side, at] of places) for (const [m, extra] of distances) {
       let onSide, exit;
@@ -931,7 +906,7 @@ class LineRouter {
       if (k === 0) attach(line.source, route.sourceHost);
       if (k === points.length - 2) attach(line.target, route.targetHost);
       // Circuit vonal: a vég helye az oldalon rögzített (`slots`), a rövid közös törzs előtti szakasz a törzs hosszán túl.
-      if (line.circuit && this.slots) {
+      if (this.slots) {
         if (k === 0) { const slot = this.slots.get(route.line + ">"); if (slot !== undefined) { segment.limit = [slot, slot]; segment.forced = true; } }
         if (k === points.length - 2) { const slot = this.slots.get(route.line + "<"); if (slot !== undefined) { segment.limit = [slot, slot]; segment.forced = true; } }
         if (k > 0 && k === points.length - 3) {
@@ -1002,7 +977,7 @@ class LineRouter {
     const sides = new Map(), ends = [], totals = new Map();
     routes.forEach((route, r) => {
       const line = lines[route.line];
-      if (!line.circuit || route.points.length < 2) return;
+      if (route.points.length < 2) return;
       for (const atSource of [true, false]) {
         const end = atSource ? line.source : line.target, host = atSource ? route.sourceHost : route.targetHost;
         if (!host || end.pinned) continue;
@@ -1451,9 +1426,8 @@ class LineRouter {
   // Egy vonal útja a rácson (a saját akadályai levéve); null, ha nincs szabad út.
   routeOne(number, index, skipped) {
     const {xs, ys, nx, ny} = this, line = this.lines[index];
-    const straight = this.straightLanes(line);
-    let starts = this.ports(line.source, skipped, straight, this.reachOf(line, 0), this.shortOf(line, 0));
-    let goals = this.ports(line.target, skipped, straight, this.reachOf(line, 1), this.shortOf(line, 1));
+    let starts = this.ports(line.source, skipped, this.reachOf(line, 0), this.shortOf(line, 0));
+    let goals = this.ports(line.target, skipped, this.reachOf(line, 1), this.shortOf(line, 1));
     // Ragaszkodás az előző úthoz (Circuit): a vég a doboza másik oldalára csak akkor kerül, ha ott érezhetően rövidebb
     // vagy egyszerűbb az út – a többi oldal kilépése drágább (`stickCost`). Így a doboz kis mozgatására (élő vezetés
     // húzás közben is) a vonal nem billeg két oldal között.
@@ -1533,7 +1507,7 @@ class LineRouter {
 
 // MARK: Lap szintű vezetés: mely vonalak számolódnak újra
 
-// A lap derékszögű vonalainak (részleges) újravezetése (LineRouting.swift routeScene).
+// A lap Circuit vonalainak (részleges) újravezetése.
 // - `lines`: [{line, via: [{x, y}], ends, manual}]; `explicit`: név szerint kért vonalak (a kézi jelűek is).
 // - `changed`: Map: a megváltozott dobozok azonosítója → **régi** téglalapja (új doboznál null). Az érintett automatikus
 //   vonalak számolódnak újra: a dobozra kötöttek, az új helyén átfutók, a régi helyét kikerülők, és minden vonal, amely
@@ -1627,13 +1601,12 @@ function routeScene(obstacles, lines, explicit, changed, all, options, hooks) {
   return result;
 }
 
-// MARK: Kérés → válasz (RouteRoutes.swift RouteLinesRequest.answer)
+// MARK: Kérés → válasz
 
-// `request`: ugyanaz a JSON, amelyet a szerkesztő a /api/route-lines címre küld ({boxes, lines, only, changed, all,
-// margin, spacing}). `hooks` (mind elhagyható): `deadline`: időpont (epoch ms), amely után a hátralévő vonalak útja a
-// mostani marad (→ `unfinished`; híján nincs időkorlát: a szerver 20 mp-es korlátját a hívó adja); `cancelled()`:
-// megszakítás, vonalanként kérdezi; `progress(kész, összes)`: vonalanként egyszer. Eredmény: a szerver válasza
-// ({via, at, cleared, blocked, hops, unfinished}). A kérés érvényességét (isValid) a hívó ellenőrzi.
+// `request`: a szerkesztő vezetési kérése ({boxes, lines, only, changed, all, margin, spacing, stick}; a vonalak mind
+// Circuit vonalak). `hooks` (mind elhagyható): `deadline`: időpont (epoch ms), amely után a hátralévő vonalak útja a
+// mostani marad (→ `unfinished`; híján nincs időkorlát); `cancelled()`: megszakítás, vonalanként kérdezi;
+// `progress(kész, összes)`: vonalanként egyszer. Eredmény: {via, at, cleared, blocked, hops, unfinished}.
 // A rövid közös törzs hossza (docs/oldal-kozep-torzs-plan.md): legfeljebb 100, és a doboz oldala előtti szabad hely
 // (a legközelebbi, az oldallal szemben álló akadályig; a doboz saját feliratai és a csomópontok nem számítanak) fele,
 // de ha elfér, legalább 50 (a nyilas vég egyenese, `arrowRun`; az akadály előtt 36 marad), és mindenképp legalább 24.
@@ -1652,7 +1625,7 @@ export function tailLength(obstacles, host, side) {
   return Math.max(24, Math.min(100, Math.max(room / 2, Math.min(arrowRun, room - 36))));
 }
 // A felirat a kérésben (a szerkesztőtől, geometry.js wireLabelExtent): [szélesség, magasság, mód]; a mód 0: a vonal
-// fölött, 1: a vonalban, 2: vízszintesen. A Swift-vezetésben nincs párja (a szerver kérésében nincs felirat).
+// fölött, 1: a vonalban, 2: vízszintesen.
 function labelOf(raw) {
   if (!Array.isArray(raw) || raw.length < 3 || !raw.slice(0, 3).every(value => typeof value === "number" && Number.isFinite(value))) return null;
   return {w: Math.max(0, raw[0]), h: Math.max(0, raw[1]), mode: raw[2]};
@@ -1681,18 +1654,18 @@ export function routeLinesRequest(request, hooks = {}) {
     sides: sideNames.includes(raw.side) ? [raw.side] : null});
   const points = via => (via ?? []).map(p => ({x: p[0], y: p[1]}));
   // Circuit vonal előző útja (a töréspontok és a két vég akkori helye): a vezető ragaszkodik az akkori oldalakhoz.
-  const previousRoute = line => line.circuit === true && line.manual !== true && Array.isArray(line.via) && line.via.length &&
+  const previousRoute = line => line.manual !== true && Array.isArray(line.via) && line.via.length &&
     Array.isArray(line.at) && line.at.length === 4 ? {via: points(line.via), ends: line.at} : null;
   // A nyílhegyek hossza (a szerkesztő küldi, geometry.js arrowLength); ha hiányzik, a `heads` és a szélesség szerint.
   const arrowsOf = line => {
     if (Array.isArray(line.arrows)) return [Number(line.arrows[0]) || 0, Number(line.arrows[1]) || 0];
     const width = typeof line.width === "number" && line.width > 0 ? line.width : 2, head = Math.min(width * 6.75, 13.5 + (width - 2) * 2);
-    const heads = Array.isArray(line.heads) ? line.heads : [false, line.circuit === true];
+    const heads = Array.isArray(line.heads) ? line.heads : [false, true];
     return [heads[0] ? head : 0, heads[1] ? head : 0];
   };
   const scene = lines.map(line => ({
     line: {id: line.id, source: end(line.s), target: end(line.t), width: line.width ?? 2, bundle: line.bundle ?? null, label: labelOf(line.label),
-      circuit: line.circuit === true, look: typeof line.look === "string" ? line.look : "", tail: typeof line.tail === "string" ? line.tail : null,
+      look: typeof line.look === "string" ? line.look : "", tail: typeof line.tail === "string" ? line.tail : null,
       arrows: arrowsOf(line), before: previousRoute(line)},
     via: points(line.via), ends: line.at ?? null, manual: line.manual === true}));
   const options = {...routeOptions(request.margin ?? 16, request.spacing ?? 12), stick: request.stick !== false};

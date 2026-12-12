@@ -30,8 +30,8 @@
 // lapon előbb álló vonal); a szakaszok végétől (sarkától) távol, köteg és rövid törzs tagjai között nem (route-core.js
 // orthoHops szabályai, bármilyen irányú szakaszra). Közös szakaszon (amelyen más vonal is fut) nincs híd: ott a
 // keresztező vonal kap hidat, ha az nem közös; ha mindkettő közös, egyik sem.
-import {circuitCorners, circuitRoute, circuitSlope, circuitStub, orthoRoute, arrowLength, hopRadius} from "./geometry.js?v=63";
-import {tailLength, endStraight} from "./route-core.js?v=5";
+import {circuitCorners, circuitRoute, circuitSlope, circuitStub, orthoRoute, arrowLength, hopRadius} from "./geometry.js?v=64";
+import {tailLength, endStraight} from "./route-core.js?v=6";
 
 const sharp = 14, boxClear = 6, lineGap = 5, uGap = 8, cornerGap = 10, cellSize = 96, viaLimit = 64;
 const roundAway = value => value < 0 ? -Math.round(-value) : Math.round(value);

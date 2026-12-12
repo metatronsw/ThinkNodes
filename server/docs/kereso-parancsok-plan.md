@@ -45,23 +45,23 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 | Parancs | Érték | Mit csinál | MCP |
 |---|---|---|---|
 | `/vonalak` | ki · be · köztük | A kijelölt dobozok vonalainak kijelölése | find_lines |
-| `/vonaltípus` | kötelező: egyenes · s-forma · derékszögű · íves · kötél · villám · … | A kijelölt vonalak típusa | edit_sheet |
+| `/vonaltípus` | kötelező: egyenes · s-forma · íves · kötél · villám · … · circuit | A kijelölt vonalak típusa | edit_sheet |
 | `/vonalméret` | kötelező: vékony · közepes · vastag · ‹1–3› | A kijelölt vonalak vastagsága (1–3) | edit_sheet |
 | `/vonalstílus` | kötelező: sima · szaggatott · pontozott | A kijelölt vonalak megjelenése | edit_sheet |
 | `/út` | iránytalan | A legrövidebb út két kijelölt doboz között (dobozok és vonalak) | find_path |
 | `/magányos` | – | A vonal nélküli dobozok kijelölése | check_sheet |
 | `/ismétlődők` | ‹szöveg, amit tartalmazzon› | Az azonos szövegű és nevű dobozok kijelölése (szűrhető szöveggel) | read_sheet |
 | `/ellenőrzés` | – | A lap ellenőrzése (átfedés, vonal dobozon át, kilógó szöveg …): a hibás elemek kijelölése | check_sheet |
-| `/összeköt` | derékszögű · egyenes · ív | A két kijelölt doboz összekötése (alapból derékszögű vonallal) | connect_boxes |
+| `/összeköt` | circuit · egyenes · ív | A két kijelölt doboz összekötése (alapból Circuit vonallal) | connect_boxes |
 | `/középre` | – | Az egész kompozíció a vászon közepére (a dobozok egymáshoz képest nem mozdulnak) |  |
 | `/doboz` | ‹szöveg› | Új doboz a nézet közepén (a megadott szöveggel) | add_to_sheet |
 | `/név` | ‹új szöveg› | A kijelölt doboz szövege (vonalnál a címkéje); szöveg nélkül szerkesztés a vásznon | edit_sheet |
 | `/törlés` | – | A kijelölt objektumok törlése | edit_sheet |
 | `/rendezés` | kötelező: lefelé · jobbra · rács · sugaras · laza · rétegzett | Dobozok rendezése: több kijelölt dobozzal csak azok, kijelölt konténerrel a tartalma, egyébként az egész lap | arrange_sheet |
-| `/törzs` | be · ki · alap (szó nélkül vált) | Közös törzs: a kijelölt vonalak saját kapcsolója (`alap`: a doboz szerint), csak dobozzal kijelölve a doboz egyforma vonalai | route_lines (bundle, line_bundle) |
+| `/törzs` | be · ki · alap (szó nélkül vált) | Közös törzs: a kijelölt vonalak saját kapcsolója (`alap`: a doboz szerint), csak dobozzal kijelölve a doboz egyforma vonalai | bundle_lines (bundle, line_bundle) |
 | `/igazítás` | kötelező: bal · jobb · fent · lent · függőleges · vízszintes | A kijelölt dobozok igazítása oszlopba vagy sorba | edit_sheet |
 | `/elosztás` | kötelező: vízszintes · függőleges | Legalább három kijelölt doboz egyenlő közökkel | edit_sheet |
-| `/újravezetés` | – | A derékszögű vonalak újravezetése (a kijelöltek, vagy az egész lapé) | route_lines |
+| `/újravezetés` | – | A Circuit vonalak újravezetése (a kijelöltek, vagy az egész lapé) | – (a szerkesztő vezet) |
 | `/leválasztás` | kötelező: kezdőpont · végpont | A kijelölt vonal végének leválasztása a dobozról |  |
 | `/forma` | kötelező: lekerekített · letört sarkú · levágott sarkú · téglalap · kapszula · csak bal oldalt kerek · … | A kijelölt dobozok formája | edit_sheet |
 | `/szín` | kötelező: ‹palettaszín neve› · ‹paletta neve, sorszáma vagy #rrggbb› | A kijelölt dobozok háttérszíne, vonalaké a színe | edit_sheet |

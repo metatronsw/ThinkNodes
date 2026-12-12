@@ -76,12 +76,12 @@
    "items": [
     "lineType-straight",
     "lineType-sCurve",
-    "lineType-ortho",
     "lineType-arc",
     "lineType-rope",
     "lineType-zigzag",
     "lineType-wavy",
-    "lineType-lightning"
+    "lineType-lightning",
+    "lineType-circuit"
    ]
   },
   "lineAppearance": {
@@ -243,12 +243,12 @@
     [
      "lineType-straight",
      "lineType-sCurve",
-     "lineType-ortho",
      "lineType-arc",
      "lineType-rope",
      "lineType-zigzag",
      "lineType-wavy",
-     "lineType-lightning"
+     "lineType-lightning",
+     "lineType-circuit"
     ],
     [
      "lineAppearance-plain",
@@ -627,7 +627,7 @@
   "edit-comment": "Megjegyzés szerkesztése a vásznon, a doboz alatt (sima doboz, fájldoboz, előnézetes doboz, grafikon)",
   "text-left, text-center, text-right": "Megjegyzés igazítása: balra, középre, jobbra (a .web dobozon a Megjegyzés szerkesztése mellett)",
   "lineSize-<1|2|3>": "Vonalméret (vékony, közepes, vastag; a vastagság a téma szorzóitól függ: themes/*.json graphics.lineScale)",
-  "bundle": "Vonalak összefogása: a doboz egyforma megjelenésű derékszögű vonalai közös törzsön indulnak és később ágaznak szét (csak ha a doboznak legalább két derékszögű vonala van)",
+  "bundle": "Vonalak összefogása: a doboz egyforma megjelenésű Circuit vonalai közös törzsön indulnak és később ágaznak szét (csak ha a doboznak legalább két Circuit vonala van)",
   "layout-<down|right|grid|radial|playful|layered>": "Dobozok rendezése a választott elrendezésbe: csoportos kijelölésnél a kijelölt dobozok, konténeren a konténer tartalma (az egész lapra a vászon menüjéből)",
   "arrange-<left|center|right|top|middle|bottom>": "Csoportos kijelölés: dobozok igazítása oszlopba (bal / közép / jobb) vagy sorba (felső / közép / alsó); csak több kijelölt doboznál",
   "distribute-<x|y>": "Csoportos kijelölés: egyenlő elosztás vízszintesen / függőlegesen a két legszélső doboz között; legalább három doboznál",

@@ -60,6 +60,12 @@ function collapseInstances(sheet) {
   return {...sheet, instances, nodes};
 }
 
-export const decodeWorksheet = document => expandInstances(mapKeys(document, modelKeys));
+// A régi derékszögű (`ortho`) vonal beolvasáskor Circuit vonal (a szerver is így olvassa: DrawingModel.swift
+// ConnectionType); a szerkesztő megnyitáskor újravezeti (levágás nélküli, sarkos váz).
+function legacyLines(sheet) {
+  for (const edge of Array.isArray(sheet?.edges) ? sheet.edges : []) if (edge?.type === "ortho") edge.type = "circuit";
+  return sheet;
+}
+export const decodeWorksheet = document => legacyLines(expandInstances(mapKeys(document, modelKeys)));
 export const encodeWorksheet = document => mapKeys(collapseInstances(document), shortKeys);
 export const decodeConnection = document => mapKeys(document, modelKeys);

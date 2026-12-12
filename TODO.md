@@ -18,7 +18,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * Automatikus kötegelés: a 200 vonalas küszöb átlépésekor (fel és le) a kötegbe kerülő vonalak újravezetődnek; kell-e hiszterézis vagy lapszintű kapcsoló (be / ki / automatikus)?
 * Megszakítás Esc-re, és megerősítés a „mindet újra” vezetés előtt nagy lapon – kell-e?
 * Közös törzs: a törzsre kattintva most a gazda vonal (amely a törzset rajzolja) jelölődik ki. Legyen inkább a köteg összes vonala (vagy dupla kattintásra)? A törzsre eső hidat a gazda rajzolja, a többi tagé ugyanott van, így ez nem hiba.
-* `writeRoutingDemoSheet` (próbalap-generátor tesztnek álcázva): szkriptből csak a szerver útkeresőjével lehet vezetni – új parancssori kapcsoló a `thinknodes`-ban (pl. `--route-sheet <fájl>`), vagy futó szerveren MCP-n át? Addig marad (csak `TN_ROUTE_DEMO`-val fut).
 + A kereső parancsmódja Safariban: a szürke kiegészítés pontosan a kurzor után áll-e a Safari keresőmezőjében. Chrome-ban géppel ellenőrizve (2026-12-11, `test/parancsok/parancsok`).
 - A bővített parancskészlet böngészős próbája (Chrome): `/ellenőrzés`, `/vázlat` (vágólap), `/rendezés`, `/szín` palettanévvel, `/nagyítás`, `/munkalap név`; a többit a gestures.mjs lefedi.
 + Az új MCP-eszközök (`find_lines`, `find_path`, `connect_boxes`) próbája valódi klienssel (Claude Code / Codex) nagy lapon.
@@ -26,18 +25,17 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Circuit vonal (`server/docs/kliens-vezetes-circuit-plan.md`)
 - Félretett mérés (2026-12-12, zárolt képernyő miatt): nagy lapon (1000 doboz) a háttérszálas vezetés és rendezés ideje, megszűnt-e a fagyás; a húzás indulási késése (`chrome-dragdelay.mjs`). Előtte szólni kell, a képernyő legyen feloldva és ébren.
-* A derékszögű vonal böngészős útkeresőjének visszakapcsolása (most nem választható; a rajzoló és a szerveres útkereső megvan).
+- Új tesztek a Circuit vonalra a 2026-12-12-én törölt derékszögű tesztek helyett: a váz rajza (végek, alakzatok, csomópont, szabad vég, hidak, eltolás – a régi `wires.json` esetek), kötegek nagy lapon (automatikus köteg), vezetés rögzített lapokon (csak 0° / 60° / 90° / 120°, derékszög nincs), feliratos vonal mellett kevesebb túl közeli szomszéd, az MCP `via` / `route` kezelése, Node-os mérés rögzített lapokon.
 * Ferde (30°-os, lapos) szakasz ott, ahol a 60°-os nem fér el; íves sarkok később.
 
 # Élő vezetés húzás közben (`server/docs/elo-vezetes-plan.md`)
 - Automatikus mérő, amely nagy, lassú lapon kikapcsolja: az első változat kész (ha a kérés összeállítása 12 ms-nál vagy a háttérszál válasza 250 ms-nál tovább tart két egymás utáni megállásnál, az élő vezetés arra a lapra kikapcsol, egy üzenettel). Hátra van: a küszöbök beállítása mérés alapján nagy lapon (1000 doboz), a húzás képkockaidejének figyelése is (nem csak a háttérszálé), és hogy a lap újranyitásáig vagy csak egy ideig maradjon-e kikapcsolva.
 * A társak (közös törzs, útban lévő vonalak) most csak elengedéskor igazodnak – ha zavaró a lépés, élőben is mutathatók (több újrarajzolás).
-* MCP-ből felvett Circuit vonal: a szerver nem vezeti (a lap megnyitásáig egyszerű alakban áll). Kell-e a szerveren is a váz vezetése (a Swift útkeresővel) és a ferdítés?
+* MCP-ből felvett Circuit vonal: a szerver nem vezeti (a lap megnyitásáig egyszerű alakban áll); a Swift útkereső 2026-12-12-én megszűnt. Kell-e szerveroldali vezetés (JS nélkül csak új Swift-port lehetne)?
 * Kézi alakítás (szakasz elhúzása) Circuit vonalon: most a vázon működik; kell-e a ferde szakaszok fogása?
-- A szerveres `/api/route-lines`, `/api/route-cancel`, `/api/arrange` végpontot a szerkesztő már nem hívja; törlésükről dönteni kell (régi, nyitva maradt lapok miatt maradtak).
+* A szerveres `/api/arrange` végpontot a szerkesztő már nem hívja (a rendezés a böngészőben fut); törölhető-e? (A `/api/route-lines` és `/api/route-cancel` 2026-12-12-én törölve.)
 
-# Derékszögű vonal és vonalvezetés (`route` ág, `server/docs/vonalvezetes-plan.md`)
-- Az útkereső ideje nagy lapon: 300 doboz / ~400 vonal teljes újravezetése debug buildben ~10 mp; release-ben mérni kell, és ha kell, gyorsítani (az A* állapotszáma, a keresési ablak). A részleges (elengedés utáni) újraszámolás ennél jóval kisebb.
+# Vonalfelirat (MCP)
 * Az AI (MCP) által létrehozott vonal felirata alapból továbbra is a vonal fölött áll (`label_position: above`); legyen ott is a vonalban az alap?
 
 # Oldaltérkép

@@ -1,7 +1,8 @@
 import Foundation
 
-/// Derékszögű vonal (`ConnectionType.ortho`, docs/vonalvezetes-plan.md) rajzolt útja a tárolt töréspontokból.
-/// A rajzoló nem keres utat: azt rajzolja, ami a listában van, és csak a két végét igazítja a dobozokhoz.
+/// A Circuit vonal derékszögű váza (docs/kliens-vezetes-circuit-plan.md) a tárolt töréspontokból, és a rá épülő rajz
+/// (ferde sarkok, hidak, közös törzs, felirat helye). A rajzoló nem keres utat (azt a szerkesztő teszi: route-core.js):
+/// azt rajzolja, ami a listában van, és csak a két végét igazítja a dobozokhoz.
 /// A szerkesztő párja: Public/geometry.js orthoRoute / orthoEnd (egyezniük kell; közös esetek: Tests/Fixtures/wires.json).
 
 /// A vonalvég doboza: közép és fél méretek; szabad vég és csomópont nulla méretű.
@@ -71,7 +72,7 @@ package func orthoRoute(_ s: OrthoBox, _ t: OrthoBox, via: [Point], ends: [Doubl
     return (first.point, points, last.point)
 }
 
-/// A derékszögű vonal feliratának helye (geometry.js labelPiece párja): a leghosszabb egyenes darab a `stretch` útján, ahol a
+/// A Circuit vonal feliratának helye (geometry.js labelPiece párja): a leghosszabb egyenes darab a `stretch` útján, ahol a
 /// hidak (Circuit vonalon ferde szakaszon is) a szakaszt kettévágják (a híd két oldalán `radius` réssel).
 package func labelPiece(_ stretch: [Point], hops: [Point], radius: Double) -> (p: Point, q: Point, length: Double) {
     var best: (p: Point, q: Point, length: Double)?
@@ -312,13 +313,13 @@ package func circuitRoute(_ route: (from: Point, points: [Point], to: Point), cu
     return (v[0], points, v[n - 1])
 }
 
-/// A vezetett vonal rajzolt útja (geometry.js routedPath): derékszögűnél a váz, Circuit vonalnál a ferde sarkú út.
+/// A Circuit vonal rajzolt útja (geometry.js routedPath): a váz, a sarkai helyén ferde szakasszal.
 package func routedPath(_ edge: Connection, _ s: OrthoBox, _ t: OrthoBox) -> (from: Point, points: [Point], to: Point) {
     let route = orthoRoute(s, t, via: edge.viaPoints, ends: edge.viaAt)
-    return edge.type == .circuit ? circuitRoute(route, cuts: edge.cuts) : route
+    return circuitRoute(route, cuts: edge.cuts)
 }
 
-/// Derékszögű vonal kettévágása (csomópont beszúrása; geometry.js splitOrthoPath párja): a `point` a rajzolt út
+/// A Circuit vonal vázának kettévágása (csomópont beszúrása; geometry.js splitOrthoPath párja): a `point` a rajzolt út
 /// legközelebbi szakaszára vetítve (`at`), a két fél töréspontjai (`head`: a forrástól a pontig, `tail`: onnan a célig) és
 /// a hidak a két fél szerint. `point` nélkül a pont az út hossza szerinti közepe.
 package func splitOrthoPath(_ route: (from: Point, points: [Point], to: Point), at point: Point?, hops: [[Double]] = [])

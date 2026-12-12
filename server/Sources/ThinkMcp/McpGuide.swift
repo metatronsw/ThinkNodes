@@ -86,8 +86,11 @@ enum McpGuide {
         - Check first: add_to_sheet, edit_sheet, arrange_sheet and add_chart accept `dry_run: true`: everything is \
         checked and `would_change` lists the boxes and lines that would be added, changed or deleted, but nothing is \
         saved. Use it before deleting or rearranging a sheet other people work on.
-        - Other people and other AIs may edit the same sheet. A box a person holds selected cannot be changed (the \
-        call fails, nothing is saved). A box or line someone else changed since your last read_sheet cannot be \
+        - Other people and other AIs may edit the same sheet. A box your own user (the owner of your token) holds \
+        selected is taken over when you change it: the selection ends and they see a notice. A box another person \
+        holds selected cannot be changed while they are active (the call fails, nothing is saved, and they are told \
+        that you wanted it); after about a minute of their inactivity you take it over too, and they are told. \
+        A box or line someone else changed since your last read_sheet cannot be \
         overwritten either: the call fails, read_sheet again and apply the change to the current state. Other boxes \
         of the sheet stay writable.
         """
@@ -341,16 +344,32 @@ enum McpGuide {
 
     static let lines = """
         ## Circuit lines (`line: circuit`): code, technical and complex diagrams
-        A circuit line runs in horizontal, vertical and slanted (60°) pieces, like a trace on a circuit board; it \
-        has no right-angle corners. Its path is routed automatically: around the boxes, parallel lines side by \
-        side at an even distance, the ends spread along the side of the box, a long slanted piece where there is \
-        room. It is still one line between two boxes (same `id`, label, style, arrows as any line); the bends are \
-        only its drawing. You never compute coordinates for it.
-        The routing runs in the ThinkNodes editor (in the browser), not on the server: a circuit line you add is \
-        drawn in a simple shape (and may cross boxes) until somebody opens the sheet in the editor; then it is \
-        routed and saved, and read_sheet shows its path. Tell the user to open the sheet once after a large change.
-        The right-angled `line: ortho` is not available at the moment; existing ortho lines become circuit lines \
-        when the sheet is opened in the editor.
+        What it is for: a circuit line keeps a sheet with many relations readable. It runs like a trace on a circuit \
+        board, in horizontal, vertical and slanted (60°) pieces, around the boxes instead of through them, so the \
+        eye can follow every line from box to box even when there are dozens of them. It is still one line between \
+        two boxes (same `id`, label, style, arrows as any line); the bends are only its drawing. You never compute \
+        coordinates for it.
+
+        How it looks (the rules the router keeps):
+        - No right angles: every corner is cut by a 60° slanted piece; a long slanted piece where there is room.
+        - The ends meet a box straight, never slanted: a line leaves and enters a box at the middle of one side (when \
+        a line leaves and another arrives on the same side, the leaving one sits at one third). Before an arrowhead \
+        the last 50 units are straight (at least 12 where there is no arrowhead).
+        - Parallel lines run side by side at an even distance, around the boxes and their names.
+        - Lines arriving at the same box with the same look (colour, thickness, style, arrows) merge into one short \
+        trunk in front of it (at most 100 units) with a single arrowhead; their branches do not cross each other \
+        needlessly.
+        - Where two circuit lines cross, the one closer to horizontal steps over the other with a small arc (a \
+        bridge). Lines that run together on a shared piece get no bridge there.
+        - When a box is moved, its lines keep the side of the box they used before, unless another side is clearly \
+        shorter or simpler; so a small move does not make the lines jump from side to side.
+
+        How it works: the routing runs in the ThinkNodes editor (in the browser, in the background), not on the \
+        server. A circuit line you add is drawn in a simple shape (and may cross boxes) until somebody opens the \
+        sheet in the editor; then it is routed and saved, and read_sheet shows its path. While a box is dragged \
+        there, its lines are routed live during the pauses of the mouse; the bridges are drawn when it is released. \
+        Tell the user to open the sheet once after a large change. Old right-angled lines of earlier sheets are \
+        read as circuit lines and routed again when the sheet is opened.
 
         When to use it (make it your default there, on every line of the sheet):
         - Program code and software: class diagrams (inheritance, composition, calls), modules and packages with \
@@ -368,14 +387,14 @@ enum McpGuide {
         from `parent` are restyled afterwards with edit_sheet `update_links: [{id, line: "circuit"}, …]` (read_sheet \
         lists the ids). Existing sheet: the same update_links call converts it.
         - Layout: `layered` suits flows, dependencies and anything with loops; `down` / `right` suit strict trees; \
-        group the parts of a system in containers (`inside`).
-        - Crossings: where two circuit lines cross, the one closer to horizontal steps over the other with a small \
-        arc (a bridge). This is automatic; you do not set anything. Fewer crossings are still better: check_sheet \
-        reports `crossings`, and a better layout or box order removes most.
-        - One source, many targets (a base class, a bus, a shared service): route_lines `bundle: ["<box id>"]` makes \
-        the same-looking circuit lines of that box share one trunk and part in one common column. They stay \
-        separate lines. `unbundle` turns it off. Per line: `line_bundle: {"<line id>": "on" | "off" | "auto"}` \
-        (on: joins the trunk of its source box; off: never bundled, also not automatically on large sheets).
+        group the parts of a system in containers (`inside`). Leave room between the boxes: the lines need lanes.
+        - Crossings: fewer are still better: check_sheet reports `crossings`, and a better layout or box order \
+        removes most.
+        - One source, many targets (a base class, a bus, a shared service): bundle_lines `bundle: ["<box id>"]` makes \
+        the same-looking circuit lines of that box share one trunk from the box and part in one common column. They \
+        stay separate lines. `unbundle` turns it off. Per line: `line_bundle: {"<line id>": "on" | "off" | "auto"}` \
+        (on: joins the trunk of its source box; off: never bundled, also not automatically). On large sheets (200 \
+        circuit lines or more) boxes with at least 3 same-looking outgoing lines are bundled automatically.
         - Large sheets: find_lines `boxes: [...]` lists the lines of those boxes (out, in, or only `between` them) \
         without reading the whole sheet; find_path `from`, `to` gives the shortest chain of lines between two boxes \
         (all equally short ones); connect_boxes `from`, `to` draws one circuit line, or returns the existing one.

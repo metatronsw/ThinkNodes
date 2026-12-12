@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-12-12 – A derékszögű vonal megszűnt; AI ügynök és a kijelölés
+
+- **A derékszögű vonaltípus megszűnt**: a régi lapok derékszögű vonalai beolvasáskor Circuit vonallá válnak, és a szerkesztőben újravezetődnek. A szerveroldali útkereső és a `/api/route-lines`, `/api/route-cancel` végpont is megszűnt.
+- **Circuit ikon** (áramköri vezeték két forrasztási ponttal) a vonaltípus-választóban és a helyi menü sorában; a Circuit az utolsó a sorban.
+- **MCP:** a `route_lines` helyett `bundle_lines` (csak a közös törzs: `bundle`, `unbundle`, `line_bundle`); a szerver mentéskor nem vezet újra vonalat. Az MCP utasítása és a `guide` `lines` témája részletesen leírja a Circuit vonalat (mire való, hogyan működik, mikor ajánlott).
+- **A saját AI ügynök átveheti a kijelölést**: az MCP-n dolgozó AI a saját felhasználója kijelölt dobozát módosításkor átveszi; a felhasználó a szerkesztő alján üzenetet kap. Más felhasználó AI-ja tevékeny kijelölésnél továbbra is hibát kap, a kijelölés gazdája pedig üzenetet, hogy el akarta venni. Tétlenség (egy perc) után az AI is átveheti a dobozt, erről is üzenet szól.
+- **Átvételkor a félbehagyott helyi módosítás elvész**: ha a dobozt átveszik (saját AI vagy tétlenség utáni átvétel), a még el nem mentett gépelés, húzás vagy méretezés megszakad, és az átvevő módosítása érvényesül.
+
 ## 2026-12-12 – Circuit vonal, vezetés és rendezés a böngészőben
 
 - **Új vonaltípus: Circuit.** Vízszintes, függőleges és 60°-os ferde szakaszokból áll, derékszög nélkül; magától vezetődik (kikerüli a dobozokat, a párhuzamos vonalak egymás mellett futnak), a sarkok helyén ahol van hely, hosszú ferde szakasz fut. Kereszteződésnél a vízszinteshez közelebbi vonal híddal lép át a másikon (ferde szakaszon is). Közös törzs ugyanúgy kapcsolható (doboz: „Vonalak összefogása”, `/törzs`); az ágak ferdén válnak ki. Új kötésnél (`/összeköt`) ez az alap.

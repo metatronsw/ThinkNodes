@@ -381,6 +381,66 @@ import VaporTesting
     #expect(!gone.participants.contains { $0.name == "anna" } && gone.participants.first { $0.name == "bela" }?.node == "box")
 }
 
+/// Az AI ügynök (MCP, `client` nélküli mentés) és a kijelölés: a saját felhasználója kijelölését mindig átveszi (a gazda
+/// egyszer értesül: `lost`, `agent`, `own`); más tevékeny kijelölésénél hibát kap, semmi nem mentődik, a gazda értesül
+/// (`wanted`); tétlen foglalást átvesz (`lost`, `agent`). A nem AI-tól jövő, kliens nélküli mentést a kijelölés továbbra is
+/// visszatartja.
+@Test func mcpAgentTakesOwnAndIdleSelectionsOnly() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-agent-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let live = Collaboration(store: store)
+    // Mint fent: 1,5 mp-es foglalási idő bő tartalékkal.
+    live.idleHold = .milliseconds(1500)
+    let path = try WorksheetPath(["main", "agent"])
+    let a = User(name: "anna", role: .admin, passwordHash: "")
+    let b = User(name: "bela", role: .admin, passwordHash: "")
+    var sheet = try store.open(path, user: a)
+    sheet.nodes = [Idea(id: "box", text: "Doboz", position: Point(x: 0, y: 0)), Idea(id: "other", text: "Másik", position: Point(x: 300, y: 0))]
+    sheet = try store.update(path, worksheet: sheet, user: a)
+    let eventLoop = MultiThreadedEventLoopGroup.singleton.next()
+    func act(_ user: User, _ action: String, node: String? = nil) throws -> LiveState {
+        try live.presence(path, user: user, client: user.name, action: action, node: node, since: nil, loop: eventLoop).0
+    }
+    func moved(_ user: User, _ id: String) throws -> Worksheet {
+        var board = try store.load(path, user: user, unlocks: [])
+        board.nodes[try #require(board.nodes.firstIndex { $0.id == id })].position.x += 32
+        return board
+    }
+    func agent(_ user: User, _ id: String) throws {
+        _ = try live.save(path, sheet: try moved(user, id), user: user, client: nil, unlocks: [], ownSelections: false)
+    }
+    _ = try act(a, "select", node: "box")
+    _ = try act(b, "select", node: "other")
+
+    // Saját kijelölés: az AI azonnal átveszi, a gazda egyszer értesül.
+    try agent(a, "box")
+    let own = try act(a, "poll")
+    let ownRow = try #require(own.participants.first { $0.mine })
+    #expect(ownRow.node == nil && ownRow.lost?.node == "box" && ownRow.lost?.by == "anna" && ownRow.lost?.agent == true && ownRow.lost?.own == true)
+    #expect(try act(a, "poll").participants.first { $0.mine }?.lost == nil)
+
+    // Más tevékeny kijelölése: hiba, semmi nem mentődik, a gazda egyszer értesül, a doboz nála marad.
+    let revision = try store.load(path, user: a, unlocks: []).revision
+    #expect(throws: Abort.self) { try agent(a, "other") }
+    #expect(try store.load(path, user: a, unlocks: []).revision == revision)
+    let warned = try act(b, "poll")
+    let warnedRow = try #require(warned.participants.first { $0.mine })
+    #expect(warnedRow.node == "other" && warnedRow.wanted?.node == "other" && warnedRow.wanted?.by == "anna" && warnedRow.wanted?.agent == true)
+    #expect(warnedRow.lost == nil)
+    #expect(try act(b, "poll").participants.first { $0.mine }?.wanted == nil)
+    // Nem AI-tól jövő, kliens nélküli mentés (pl. fájlfrissítés): a kijelölés visszatartja, értesítés nélkül.
+    #expect(throws: Abort.self) { try live.update(path, sheet: try moved(a, "other"), user: a, client: nil) }
+    #expect(try act(b, "poll").participants.first { $0.mine }?.wanted == nil)
+
+    // Tétlen foglalás: az AI is átveszi, a gazda értesül (nem a saját AI-ja).
+    try await Task.sleep(for: .milliseconds(1800))
+    try agent(a, "other")
+    let idle = try act(b, "poll")
+    let idleRow = try #require(idle.participants.first { $0.mine })
+    #expect(idleRow.node == nil && idleRow.lost?.node == "other" && idleRow.lost?.by == "anna" && idleRow.lost?.agent == true && idleRow.lost?.own == nil)
+}
+
 /// Az oldaltérkép nézője is a projekt jelenlévője (Felhasználók szekció): név szerint egyszer, a vendég csak számként;
 /// kijelentkezéskor kikerül.
 @Test func sitemapVisitorsArePresentInTheProject() throws {

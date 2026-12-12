@@ -419,7 +419,7 @@ package struct Idea: Codable, Equatable, Sendable {
     /// Összecsukott (struktúra-)konténer: csak a neve és az összegzése látszik; a tartalma nem rajzolódik, a rá mutató vonalak
     /// a konténerhez futnak (Rendering.swift collapsedView). Csak dobozon.
     package var collapsed: Bool?
-    /// Közös törzs (docs/vonalvezetes-plan.md 8.): a doboz egyforma megjelenésű derékszögű vonalai a szétválásig egy
+    /// Közös törzs (docs/vonalvezetes-plan.md 8.): a doboz egyforma megjelenésű Circuit vonalai a szétválásig egy
     /// úton futnak. Csak látvány: a vonalak külön vonalak maradnak.
     package var bundle: Bool?
     /// Címkék (`#címke`): a naplóbejegyzések ezen keresztül is a dobozhoz köthetők. Tárolt alak:
@@ -553,17 +553,21 @@ package func plainFirstLine(_ text: String) -> String {
 
 package enum ConnectionType: String, Codable, CaseIterable, Sendable {
     case straight, sCurve, zigzag, lightning, arc, rope, wavy
-    /// Derékszögű, automatikusan vezetett vonal: egyedül ez használ töréspontokat (`Connection.via`;
-    /// docs/vonalvezetes-plan.md).
-    case ortho
-    /// Áramköri vonal (docs/kliens-vezetes-circuit-plan.md): a derékszögű vonal váza (`via`), a sarkai helyén ferde,
-    /// a vízszinteshez 60°-os szakasszal (`Connection.cuts`); derékszög nincs. Az útját a szerkesztő számolja.
+    /// Áramköri vonal (docs/kliens-vezetes-circuit-plan.md): derékszögű váz (`Connection.via`), a sarkai helyén ferde,
+    /// a vízszinteshez 60°-os szakasszal (`Connection.cuts`); derékszög nincs. Az útját a szerkesztő számolja. Egyedül
+    /// ez használ töréspontokat. A régi „ortho” (derékszögű) vonal beolvasáskor ez lesz (a szerkesztő újravezeti).
     case circuit
 
-    /// Az automatikusan vezetett (töréspontos) vonaltípusok.
-    package var isRouted: Bool { self == .ortho || self == .circuit }
-    /// Új vonalhoz és a kereső / MCP választójához elérhető-e (a derékszögű jelenleg nem: docs/kliens-vezetes-circuit-plan.md).
-    package var isOffered: Bool { self != .ortho }
+    /// Az automatikusan vezetett (töréspontos) vonaltípus.
+    package var isRouted: Bool { self == .circuit }
+
+    package init(from decoder: any Decoder) throws {
+        let name = try decoder.singleValueContainer().decode(String.self)
+        guard let type = name == "ortho" ? .circuit : ConnectionType(rawValue: name) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Ismeretlen vonaltípus: \(name)"))
+        }
+        self = type
+    }
 
     package var label: String {
         switch self {
@@ -574,7 +578,6 @@ package enum ConnectionType: String, Codable, CaseIterable, Sendable {
         case .arc: "Íves"
         case .rope: "Kötél"
         case .wavy: "Hullámos"
-        case .ortho: "Derékszögű"
         case .circuit: "Circuit"
         }
     }
@@ -662,17 +665,17 @@ package struct Connection: Equatable, Codable, Sendable {
     package var labelInLine: Bool?
     /// A felirat vízszintesen a vonal közepén (nem forgatva), a vonal a helyén megszakad; csak a `\n` tör sort.
     package var labelFlat: Bool?
-    /// Töréspontok (`[[x, y], …]`, lapkoordináta, a forrástól a cél felé): csak `ortho` típusnál. Nem önálló objektumok:
-    /// a vonal egy vonal marad, a pontok csak a rajzolt utat adják. A szerkesztőben az útkereső írja (LineRouting.swift).
+    /// A váz töréspontjai (`[[x, y], …]`, lapkoordináta, a forrástól a cél felé): csak Circuit vonalon. Nem önálló
+    /// objektumok: a vonal egy vonal marad, a pontok csak a rajzolt utat adják. A szerkesztő útkeresője írja (route-core.js).
     package var via: [[Double]]?
     /// A két vég (doboz vagy szabad pont) közepe a töréspontok számolásakor: `[forrás x, y, cél x, y]`. Ha azóta mindkét
     /// vég ugyanannyival mozdult el (csoport, konténer mozgatása), a rajzoló a töréspontokat is ennyivel tolja.
     package var viaAt: [Double]?
     /// `"manual"`: a töréspontokat kézzel (MCP) adták meg, az automatikus vezetés kihagyja; híján automatikus.
     package var route: String?
-    /// Hidak (docs/vonal-athidalas-plan.md): a pontok, ahol a vonal vízszintes szakasza ívvel lép át egy másik derékszögű
-    /// vonal függőleges szakaszán (`[[x, y], …]`, a töréspontokkal egy koordinátákban: a `viaAt` eltolása rájuk is áll).
-    /// Csak rajz; az útkereső írja (LineRouting.swift orthoHops).
+    /// Hidak (docs/vonal-athidalas-plan.md): a pontok, ahol a vonal ívvel lép át egy másik Circuit vonalon (`[[x, y], …]`,
+    /// a töréspontokkal egy koordinátákban: a `viaAt` eltolása rájuk is áll). Csak rajz; a szerkesztő írja
+    /// (circuit-core.js).
     package var hops: [[Double]]?
     package var hopPoints: [Point] { type.isRouted ? (hops ?? []).map { Point(x: $0[0], y: $0[1]) } : [] }
     /// Circuit vonal: a váz sarkainak levágása a sarkok sorrendjében (a vízszintes szár felőli rész hossza; a függőleges
@@ -767,7 +770,7 @@ extension Connection {
         labelInLine = try? fields.decode(Bool.self, forKey: .labelInLine)
         labelFlat = (try? fields.decode(Bool.self, forKey: .labelFlat)) == true ? true : nil
         bundle = try? fields.decode(Bool.self, forKey: .bundle)
-        // Töréspont és kézi jel csak derékszögű vonalon; érvénytelen lista eldobva (a vonal alapalakban rajzolódik).
+        // Töréspont és kézi jel csak Circuit vonalon; érvénytelen lista eldobva (a vonal alapalakban rajzolódik).
         if type.isRouted {
             let points = try? fields.decode([[Double]].self, forKey: .via)
             via = points.flatMap { !$0.isEmpty && Self.validVia($0) ? $0 : nil }

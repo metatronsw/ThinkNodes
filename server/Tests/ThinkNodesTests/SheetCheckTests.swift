@@ -119,7 +119,7 @@ private func has(_ issues: [[String: Any]], _ problem: String, _ fields: [String
     for i in 0..<count {
         nodes.append(box("n\(i)", Double((i * 37) % 53) * 190, Double((i * 11) % 47) * 130, 140, 60))
         if i > 0 { var edge = line("n\((i - 1) / 3)", "n\(i)"); edge.id = "e\(i)"; edges.append(edge) }
-        if i % 7 == 3 { var edge = line("n\(i)", "n\((i * 5 + 2) % count)"); edge.id = "x\(i)"; edge.type = .ortho; edges.append(edge) }
+        if i % 7 == 3 { var edge = line("n\(i)", "n\((i * 5 + 2) % count)"); edge.id = "x\(i)"; edge.type = .circuit; edges.append(edge) }
     }
     let clock = ContinuousClock()
     for layout in Worksheet.arrangeLayouts {

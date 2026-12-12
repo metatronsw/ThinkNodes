@@ -1,5 +1,9 @@
 # Vonalak áthidalása kereszteződésnél (jump lines) – terv
 
+> **2026-12-12:** a derékszögű (`ortho`) vonaltípus, a szerveroldali útkereső (`LineRouting.swift`) és a
+> `/api/route-lines` végpont megszűnt; a vezetés a böngészőben fut, csak Circuit vonalra (`docs/kliens-vezetes-circuit-plan.md`).
+> Ez a dokumentum történeti.
+
 Állapot: a döntések megvannak (2026-12-11), megvalósításra vár. Előzmény: `docs/vonalvezetes-plan.md` (derékszögű vonal, útkereső).
 
 ## Cél

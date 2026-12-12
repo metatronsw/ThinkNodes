@@ -317,7 +317,7 @@ private struct McpWorld {
         return (item["name"] as? String ?? "") + "(" + (schema["required"] as? [String] ?? []).joined(separator: ",") + ")"
     }
     verify(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "check_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title)",
-                         "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "route_lines(path)", "find_lines(path,boxes)", "find_path(path,from,to)", "connect_boxes(path,from,to)", "move_sheet(path,folder)",
+                         "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "bundle_lines(path)", "find_lines(path,boxes)", "find_path(path,from,to)", "connect_boxes(path,from,to)", "move_sheet(path,folder)",
                          "add_file(path,filename)", "upload_zip(path,kind)", "place_file(path,filename)", "write_web(folder,name)",
                          "place_web(path,web)", "render_web(path,box)", "read_web(path)", "set_public(folder,name,public)",
                          "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "export_sheet(path)", "import_sheet(folder)", "guide(topic)",
@@ -1265,47 +1265,6 @@ private struct McpShop {
     #expect(short.truncated && short.text.hasSuffix("… (truncated)\n"))
 }
 
-// Átrendezés: a zárolt doboz (és a konténere, a tartalma) a helyén marad; a félig szabad vonal vége a dobozzal mozdul.
-// Derékszögű vonal az MCP-ben (docs/vonalvezetes-plan.md 6.): a típus, a kézi töréspontok és a módosítás utáni újravezetés.
-@Test func mcpOrthoLinesAreRoutedAfterEveryChange() throws {
-    let a = Idea(id: "a", text: "A", position: Point(x: -300, y: 0), width: 140, height: 80)
-    let b = Idea(id: "b", text: "B", position: Point(x: 300, y: 0), width: 140, height: 80)
-    let c = Idea(id: "c", text: "C", position: Point(x: 0, y: 400), width: 140, height: 200)
-    let before = Worksheet(appearance: Appearance(), title: "Lap", nodes: [a, b, c], edges: [Connection(id: "ab", source: "a", target: ConnectionTarget(node: "b"))])
-    var sheet = before
-    // A derékszögű típus nem választható (docs/kliens-vezetes-circuit-plan.md); a Circuit vonalat a szerkesztő vezeti,
-    // a szerver nem: kézi váz adható neki.
-    #expect(throws: OutlineError.self) { try LineStyle(["line": "ortho"], at: "x") }
-    var circuit = before
-    try LineStyle(["line": "circuit"], at: "x").apply(to: &circuit.edges[0], at: "x")
-    #expect(circuit.edges[0].type == .circuit && circuit.rerouteOrthoLines(after: before).routed.isEmpty && circuit.edges[0].via == nil)
-    try LineStyle(["via": [[0, 0]]], at: "x").apply(to: &circuit.edges[0], at: "x")
-    #expect(circuit.edges[0].route == "manual" && LineStyle.describe(circuit.edges[0])["line"] as? String == "circuit")
-    try circuit.validate()
-    // A még át nem váltott derékszögű vonalat a szerver továbbra is vezeti: típusváltás után azonnal utat kap.
-    sheet.edges[0].type = .ortho
-    #expect(sheet.rerouteOrthoLines(after: before).routed["ab"] != nil && sheet.edges[0].via != nil)
-    #expect(LineStyle.describe(sheet.edges[0])["line"] as? String == "ortho" && LineStyle.describe(sheet.edges[0])["via"] == nil)
-    // A „C” doboz a vonal útjába kerül: a vonal megkerüli.
-    var moved = sheet
-    moved.nodes[2].position = Point(x: 0, y: 0)
-    #expect(moved.rerouteOrthoLines(after: sheet).routed["ab"] ?? 0 >= 2)
-    try moved.validate()
-    // Kézi töréspontok: a vonal kézi lesz, az automatika kihagyja; `route: auto` visszaadja az automatikának.
-    var manual = moved
-    try LineStyle(["via": [[-300, -200], [300, -200]]], at: "x").apply(to: &manual.edges[0], at: "x")
-    #expect(manual.edges[0].route == "manual" && manual.edges[0].via?.count == 2)
-    #expect(manual.rerouteOrthoLines(after: moved).routed.isEmpty)
-    #expect((LineStyle.describe(manual.edges[0])["via"] as? [[Double]])?.count == 2 && LineStyle.describe(manual.edges[0])["route"] as? String == "manual")
-    var automatic = manual
-    try LineStyle(["route": "auto"], at: "x").apply(to: &automatic.edges[0], at: "x")
-    #expect(automatic.edges[0].route == nil && automatic.rerouteOrthoLines(after: manual).routed["ab"] != nil)
-    // Más típusra váltva a töréspontok törlődnek; töréspont csak derékszögű vonalon adható.
-    try LineStyle(["line": "straight"], at: "x").apply(to: &automatic.edges[0], at: "x")
-    #expect(automatic.edges[0].via == nil && automatic.edges[0].viaAt == nil)
-    #expect(throws: OutlineError.self) { try LineStyle(["via": [[0, 0]]], at: "x").apply(to: &automatic.edges[0], at: "x") }
-}
-
 // Részleges rendezés (docs/vonalvezetes-plan.md 7.): csak a kijelölt dobozok, illetve egy konténer tartalma.
 @Test func arrangeOnlySelectedBoxesOrContainerContent() throws {
     func box(_ id: String, _ x: Double, _ y: Double, parent: String? = nil) -> Idea {
@@ -1849,8 +1808,8 @@ private struct McpShop {
     }
 }
 
-// Az útmutató a derékszögű vonalat ajánlja programkód és összetett szerkezetek rajzához (utasítás, `lines` téma).
-@Test func mcpGuideRecommendsOrthoLinesForCodeAndComplexDiagrams() {
+// Az útmutató a Circuit vonalat ajánlja programkód és összetett szerkezetek rajzához (utasítás, `lines` téma).
+@Test func mcpGuideRecommendsCircuitLinesForCodeAndComplexDiagrams() {
     let guide: String = McpGuide.text("lines") ?? ""
     #expect(guide.contains("Program code"))
     #expect(guide.contains("bridge"))
@@ -1965,15 +1924,15 @@ private struct McpShop {
         #expect((try await call("connect_boxes", ["path": path, "from": a, "to": a]))["error"] != nil)
         // Most már van út a különálló dobozhoz is.
         #expect((try await call("find_path", ["path": path, "from": a, "to": d]))["steps"] as? Int == 1)
-        // Közös törzs vonalanként (route_lines `line_bundle`): a read_sheet `bundle`-ként mutatja; "auto" törli.
-        #expect((try await call("route_lines", ["path": path, "line_bundle": [id: "off"]]))["error"] == nil)
+        // Közös törzs vonalanként (bundle_lines `line_bundle`): a read_sheet `bundle`-ként mutatja; "auto" törli.
+        #expect((try await call("bundle_lines", ["path": path, "line_bundle": [id: "off"]]))["error"] == nil)
         #expect(try load().edges.first { $0.id == id }?.bundle == false)
         let listed = try #require((try await call("read_sheet", ["path": path]))["links"] as? [[String: Any]])
         #expect(listed.first { $0["id"] as? String == id }?["bundle"] as? String == "off")
-        _ = try await call("route_lines", ["path": path, "line_bundle": [id: "auto"]])
+        _ = try await call("bundle_lines", ["path": path, "line_bundle": [id: "auto"]])
         #expect(try load().edges.first { $0.id == id }?.bundle == nil)
-        #expect((try await call("route_lines", ["path": path, "line_bundle": [straightID ?? "": "on"]]))["error"] != nil, "egyenes vonalon nincs törzs")
-        #expect((try await call("route_lines", ["path": path, "line_bundle": [id: "igen"]]))["error"] != nil)
+        #expect((try await call("bundle_lines", ["path": path, "line_bundle": [straightID ?? "": "on"]]))["error"] != nil, "egyenes vonalon nincs törzs")
+        #expect((try await call("bundle_lines", ["path": path, "line_bundle": [id: "igen"]]))["error"] != nil)
         // Csomópont a vonalba (hely nélkül): az út közepére kerül, a két fél az eddigi úton marad (kézi vázzal).
         let spots = try load().nodes
         let cBox = try #require(spots.first { $0.id == c }), dBox = try #require(spots.first { $0.id == d })

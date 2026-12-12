@@ -29,7 +29,6 @@ const bundlesOf = (nodes, edges) => lineBundles(edges, new Map(nodes.map(item =>
     link("junction", "a", "j"),
     link("self", "t", "t"),
     link("fromHub", "c", "t"),
-    link("ortho", "a", "t", {type: "ortho"}),
   ];
   const found = bundlesOf(nodes, edges);
   assert.equal(found.get("plain")?.tail, true, "befutó Circuit: rövid törzs");
@@ -38,8 +37,6 @@ const bundlesOf = (nodes, edges) => lineBundles(edges, new Map(nodes.map(item =>
   for (const id of ["at", "anchor", "manual", "off", "junction", "self"]) assert.ok(!found.get(id)?.tail, id + ": nincs rövid törzs");
   assert.equal(found.get("fromHub").atSource, true, "az összefogott forrás doboz köteget ad (induló logika)");
   assert.ok(!found.get("fromHub").tail);
-  assert.equal(found.get("ortho").atSource, false, "derékszögű vonal: a cél kapcsolója továbbra is hosszú köteg");
-  assert.ok(!found.get("ortho").tail);
 }
 // Nagy lapon (200 vezetett vonal fölött): az induló automatikus köteg Circuit vonalon is, a befutó nem.
 {
