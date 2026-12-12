@@ -179,7 +179,7 @@ if (process.argv.includes("--write")) {
     assert.ok(close(geometry.labelSpan, Math.hypot(to.x - from.x, to.y - from.y)), "a felirat helye az egyenes szakasz hossza");
     assert.ok(geometry.length > geometry.labelSpan, "a hullám útja hosszabb az egyenesnél");
   }
-  // Zigzag (2026-12-12): a törések száma a távolsággal arányos, és minden törés 60°-os.
+  // Zigzag (2026-12-12): a törések száma a távolsággal arányos, és minden törés 108°-os.
   {
     const bends = distance => {
       const {nodes, edges} = decodeWorksheet({nodes: [box("a", 0, 0), box("b", distance, 0)], edges: [wire("z", "a", "b", {type: "lightning"})]});
@@ -194,7 +194,7 @@ if (process.argv.includes("--write")) {
     for (const points of [short, long]) for (let i = 2; i < points.length - 2; i++) {
       const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
       const turn = Math.abs(Math.atan2(a.y - b.y, a.x - b.x) - Math.atan2(c.y - b.y, c.x - b.x)) * 180 / Math.PI;
-      assert.ok(Math.abs(Math.min(turn, 360 - turn) - 60) < 1e-6, "60°-os törés (" + turn + ")");
+      assert.ok(Math.abs(Math.min(turn, 360 - turn) - 108) < 1e-6, "108°-os törés (" + turn + ")");
     }
   }
   // A horgony a vonal végpontjában is megjelenik, és az ál-doboz a dobozon belül marad.

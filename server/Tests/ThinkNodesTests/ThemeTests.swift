@@ -62,9 +62,9 @@ import VaporTesting
                    target: ConnectionTarget(point: Point(x: 140, y: 100)), type: .lightning, label: "Zigzag"),
     ]
     let rounded = boardSVG(liquidGlass, mode: "dark")
-    // A zigzag (140 hosszon 4 törés, a távolsággal arányos) egyenes kezdő- és végszakasza két további lekerekített
+    // A zigzag (140 hosszon 2 törés, a távolsággal arányos) egyenes kezdő- és végszakasza két további lekerekített
     // töréspont; a villám 2.
-    #expect(rounded.components(separatedBy: " Q ").count - 1 == 8)
+    #expect(rounded.components(separatedBy: " Q ").count - 1 == 6)
     #expect(rounded.contains(">Zigzag</tspan></text>"))
     var otherEdit = reopened
     otherEdit.title = "Közös szerkesztés"

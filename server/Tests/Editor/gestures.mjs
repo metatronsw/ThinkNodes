@@ -1985,8 +1985,8 @@ await step("Geometria", async () => {
   assert.equal(route("sCurve").d, "M -100 0 L 100 0");
   assert.equal(route("sCurve", 60).d, "M -100 0 C 0 0 0 60 100 60");
   assert.ok(Math.abs(route("lightning").labelPosition.x) < 1e-10);
-  // A zigzag első és utolsó 10%-a egyenes (a nyíl a vonal irányába mutat).
-  assert.equal(route("lightning").boundsPoints.length, 10);
+  // A zigzag két vége egyenes (50 egység, itt a hossz negyede; a nyíl a vonal irányába mutat), köztük 100 / 38,5 ≈ 3 törés.
+  assert.equal(route("lightning").boundsPoints.length, 7);
   assert.equal(route("lightning").corners.length, 0);
   assert.ok(route("arc").labelPosition.y < 0 && route("rope").labelPosition.y > 0);
   const arc = route("arc");
@@ -2078,13 +2078,13 @@ await step("Téma, paletta, sötét mód", async () => {
   assert.ok(prop("stroke", "url(#fx-rim)", canvas()).props["stroke-width"] > 0);
   const from = {x: 0, y: 0}, to = {x: 200, y: 0};
   assert.equal(prop("id", "glass-ambient", canvas()), undefined);
-  // Zigzag 600 hosszon: a két vég 50-50 egységnyi egyenes, köztük 500 / 16 ≈ 31 törés (a távolsággal arányos).
+  // Zigzag 600 hosszon: a két vég 50-50 egységnyi egyenes, köztük 500 / 38,5 ≈ 13 törés (a távolsággal arányos).
   const zigzagWire = themedGeometry({type: "lightning", sourcePoint: from, target: {point: {x: 600, y: 0}}}, () => undefined);
   const boltWire = themedGeometry({type: "zigzag", sourcePoint: from, target: {point: to}}, () => undefined);
   // Az egyenes kezdő- és végszakasz vége két további töréspont.
-  assert.equal(zigzagWire.corners.length, 33);
+  assert.equal(zigzagWire.corners.length, 15);
   assert.equal(boltWire.corners.length, 2);
-  assert.equal((zigzagWire.d.match(/ Q /g) ?? []).length, 33);
+  assert.equal((zigzagWire.d.match(/ Q /g) ?? []).length, 15);
   // Az első töréspont az egyenes kezdőszakasz vége; a cikcakk első éles csúcsa a második (lekerekítve).
   const [entry, sharpTip] = zigzagWire.corners[1];
   assert.ok(Math.hypot(entry.x - sharpTip.x, entry.y - sharpTip.y) > 5);

@@ -498,10 +498,11 @@ private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Po
     // A zigzag és a hullámvonal mindkét végén 50 egységnyi egyenes, rövid vonalon legfeljebb a hossz negyede
     // (geometry.js route): a nyílhegy a vonal irányába mutat.
     case .lightning where length > 0:
-        // Zigzag (geometry.js route): a törések száma a távolsággal arányos, minden törés 60°-os.
+        // Zigzag (geometry.js route): a törések száma a távolsággal arányos, minden törés 108°-os, a kitérés kb. 14.
         let lead = min(50, length / 4) / length, inner = length * (1 - 2 * lead)
-        let count = max(2, min(150, Int((inner / 16).rounded()))), step = inner / Double(count)
-        let offset = step * 3.0.squareRoot() / 2 / length
+        let half = tan(54 * Double.pi / 180), nominal = 2 * 14 * half
+        let count = max(2, min(300, Int((inner / nominal).rounded()))), step = inner / Double(count)
+        let offset = step / (2 * half) / length
         func on(_ along: Double) -> Point { Point(x: source.x + dx * along, y: source.y + dy * along) }
         return ("L", [on(lead)] + (1...count).map { index in
             let along = lead + (1 - 2 * lead) * (Double(index) - 0.5) / Double(count), across = index.isMultiple(of: 2) ? -offset : offset
