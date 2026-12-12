@@ -259,7 +259,7 @@ private func slantHopRun(_ a: Point, _ b: Point, hops: [Point], radius r: Double
 /// váz sarkai helyén ferde szakasz, a vízszinteshez 60°-ban. `cuts`: sarkonként a levágás a vízszintes szár felől (a
 /// függőleges száron √3-szorosa); hiányzó érték: `circuitCut`. A váz egy vonalba eső pontjai kimaradnak. A levágás a
 /// szárak hosszához igazodik; két összeérő, egy irányba menő ferde szakasz (Z alak) egy szakasz lesz.
-package let circuitSlope = 3.0.squareRoot(), circuitCut = 10.0, circuitStub = 4.0
+package let circuitSlope = 3.0.squareRoot(), circuitCut = 40.0, circuitStub = 4.0
 package func circuitCorners(_ route: (from: Point, points: [Point], to: Point)) -> [Point] {
     var out = [route.from]
     for p in route.points + [route.to] {

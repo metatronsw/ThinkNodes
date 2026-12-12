@@ -397,22 +397,37 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
 /// (Tests/Editor/wires.mjs írja: --write; Public/geometry.js lineBundles).
 @Test func lineBundlesMatchSharedFixture() throws {
     let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/bundles.json")
-    struct Bundle: Decodable, Equatable { let id: String; let hub: String; let atSource: Bool }
+    // A köteg jele helyett a fajtája (tail / out / in / kézi) és a csoportja (a legkisebb tagazonosító): a jelben a
+    // kinézet kódolása a két oldalon eltér.
+    struct Bundle: Decodable, Equatable { let id: String; let kind: String; let group: String; let hub: String; let atSource: Bool; var tail: Bool? }
     struct Case: Decodable { let nodes: [Idea]; let edges: [Connection]; let bundles: [Bundle] }
     let item = try JSONDecoder().decode(Case.self, from: Data(contentsOf: fixture))
     func bundles(_ edges: [Connection]) -> [Bundle] {
-        Worksheet(title: "Kötegek", nodes: item.nodes, edges: edges).lineBundles()
-            .map { Bundle(id: $0.key, hub: $0.value.hub, atSource: $0.value.atSource) }.sorted { $0.id < $1.id }
+        let found = Worksheet(title: "Kötegek", nodes: item.nodes, edges: edges).lineBundles()
+        var first: [String: String] = [:]
+        for (id, bundle) in found where first[bundle.key].map({ id < $0 }) ?? true { first[bundle.key] = id }
+        func kind(_ key: String) -> String { ["tail", "out", "in"].first { key.hasSuffix("|" + $0) } ?? "" }
+        return found.map { Bundle(id: $0.key, kind: kind($0.value.key), group: first[$0.value.key]!, hub: $0.value.hub, atSource: $0.value.atSource, tail: $0.value.tail ? true : nil) }
+            .sorted { $0.id < $1.id }
     }
     let found = bundles(item.edges)
     #expect(found.count == item.bundles.count)
     #expect(found == item.bundles.sorted { $0.id < $1.id })
-    #expect(found.contains { $0.hub != "n7" })
-    // A küszöb alatt csak az összefogott doboz és a saját törzsű vonal (`bundle: true`) kötegel; a kikapcsolt sosem.
+    // A küszöb alatt csak az összefogott doboz és a saját törzsű vonal (`bundle: true`) kötegel (és a Circuit vonal
+    // rövid törzse, `tail`); a kikapcsolt sosem.
     let own = Set(item.edges.filter { $0.bundle == true }.map(\.id)), off = Set(item.edges.filter { $0.bundle == false }.map(\.id))
+    #expect(found.contains { $0.hub != "n7" && $0.tail == nil && !own.contains($0.id) })
     let few = bundles(Array(item.edges.prefix(150)))
-    #expect(!few.isEmpty && few.allSatisfy { $0.hub == "n7" || own.contains($0.id) } && few.contains { own.contains($0.id) })
+    #expect(!few.isEmpty && few.allSatisfy { $0.hub == "n7" || own.contains($0.id) || $0.tail == true } && few.contains { own.contains($0.id) })
+    #expect(few.contains { $0.tail == true })
     #expect(!off.isEmpty && !found.contains { off.contains($0.id) })
+    // Circuit vonal (docs/oldal-kozep-torzs-plan.md): a célnál csak rövid törzs (`tail`), hosszú köteg nem; a szabad
+    // helyre vagy horgonyra kötött és a kézi vonal kimarad belőle.
+    let byID = Dictionary(uniqueKeysWithValues: item.edges.map { ($0.id, $0) })
+    let circuitIn = found.filter { byID[$0.id]?.type == .circuit && !$0.atSource }
+    #expect(!circuitIn.isEmpty && circuitIn.allSatisfy { $0.tail == true && $0.kind == "tail" })
+    let exempt = item.edges.filter { $0.type == .circuit && ($0.target.at != nil || $0.target.anchor != nil || $0.isManualRoute) }.map(\.id)
+    #expect(!exempt.isEmpty && !found.contains { exempt.contains($0.id) && $0.tail == true })
 }
 
 // Nagy lapon magától is kötegel: az egy dobozból induló egyforma vonalak közös törzsön futnak, a kézi töréspontú és a

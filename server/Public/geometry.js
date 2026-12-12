@@ -609,6 +609,9 @@ export const autoBundleFrom = 200, autoBundleSize = 3;
 //   egyforma megjelenésű vonal indul, vagy ennyi érkezik oda, azok egy köteg. Közös vég nélkül nincs összevonás (nem
 //   látszana, melyik vonal hová megy), a kimenők és a bejövők külön kötegek, a kézi töréspontú vonal és a csomópont
 //   kimarad; ha a vonal mindkét végén volna köteg, a nagyobbé lesz.
+// - Circuit vonal (docs/oldal-kozep-torzs-plan.md): a becsatlakozó végen nincs (hosszú) köteg; helyette a doboz minden
+//   egyforma megjelenésű, oda befutó vonala egy rövid közös törzs csoportja (`tail: true`, jel: „doboz|kinézet|tail”).
+//   A törzset csak a rajzolók fogják össze (bundleShape); az útkereső nem köteg, hanem `tail` jelként kapja.
 export function lineBundles(edges, nodes) {
   const result = new Map(), free = [];
   for (const edge of edges) {
@@ -617,10 +620,19 @@ export function lineBundles(edges, nodes) {
     const s = nodes.get(edge.source), t = nodes.get(edge.target?.node);
     if (edge.bundle === true && s && s.type !== "junction") result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
     else if (s?.bundle) result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
-    else if (t?.bundle) result.set(edge.id, {key: t.id + "|" + bundleLook(edge), hub: t.id, atSource: false});
+    else if (edge.type !== "circuit" && t?.bundle) result.set(edge.id, {key: t.id + "|" + bundleLook(edge), hub: t.id, atSource: false});
     else free.push(edge);
   }
-  if (result.size + free.length < autoBundleFrom) return result;
+  if (result.size + free.length >= autoBundleFrom) autoBundles(free, nodes, result);
+  for (const edge of free) {
+    if (edge.type !== "circuit" || result.has(edge.id) || edge.route === "manual" || edge.source === edge.target?.node) continue;
+    if (edge.target?.anchor || edge.target?.at) continue;
+    const t = nodes.get(edge.target?.node);
+    if (t && t.type !== "junction") result.set(edge.id, {key: t.id + "|" + bundleLook(edge) + "|tail", hub: t.id, atSource: false, tail: true});
+  }
+  return result;
+}
+function autoBundles(free, nodes, result) {
   const ends = edge => {
     if (edge.route === "manual" || edge.source === edge.target?.node) return [null, null];
     const hub = id => { const node = id ? nodes.get(id) : null; return node && node.type !== "junction" ? node.id : null; };
@@ -632,9 +644,8 @@ export function lineBundles(edges, nodes) {
   for (const edge of free) {
     const [out, into] = ends(edge), leaving = out ? sizes.get(out) : 0, arriving = into ? sizes.get(into) : 0;
     if (out && leaving >= autoBundleSize && leaving >= arriving) result.set(edge.id, {key: out, hub: edge.source, atSource: true});
-    else if (into && arriving >= autoBundleSize) result.set(edge.id, {key: into, hub: edge.target.node, atSource: false});
+    else if (into && arriving >= autoBundleSize && edge.type !== "circuit") result.set(edge.id, {key: into, hub: edge.target.node, atSource: false});
   }
-  return result;
 }
 // Egy köteg alakja (`members`: [{edge, atSource}], a lap sorrendjében): tagonként az elágazási pontok (`forks`: ahol a
 // vonal elválik egy társától) és a nem-gazda tagok ága (`trunks`: {atSource, path}, orthoTrunks). `mark`: az utak
@@ -696,7 +707,7 @@ export function orthoRoute(s, t, via, ends) {
 // a szárak hosszához igazodik (a vég mellett `circuitStub` egyenes marad; két sarok közös szárán együtt sem több a
 // szár hosszánál). Ha két szomszédos sarok ferde szakasza egy egyenesbe esik és összeér (Z alak), egy szakasz lesz
 // belőlük. OrthoLine.swift circuitRoute a párja (egyezniük kell).
-export const circuitSlope = Math.sqrt(3), circuitCut = 10, circuitStub = 4;
+export const circuitSlope = Math.sqrt(3), circuitCut = 40, circuitStub = 4;
 export function circuitCorners(route) {
   const all = [route.from, ...route.points, route.to], out = [all[0]];
   for (let k = 1; k < all.length; k++) {
@@ -1154,6 +1165,16 @@ export function wrapWireLabel(text, fontSize, maxWidth) {
 // síkjába. Az alapvonal számolt, nem `dominant-baseline: central` (a Safari a tspan-re nem örökíti, ott az alapvonal
 // ült a vonalon).
 export const labelMiddle = .35;
+// A vonal feliratának helyigénye a vezetéshez és a rendezéshez (docs/kliens-vezetes-circuit-plan.md 8.): `w` a leghosszabb
+// sor szélessége (tördelés nélkül, csak `\n`), `h` a sorok magassága, `mode`: "inline" (a vonalban), "flat" (vízszintesen)
+// vagy "above" (a vonal fölött). Felirat nélkül null.
+export function wireLabelExtent(edge) {
+  const label = edge.label?.trim();
+  if (!label) return null;
+  const fontSize = edgePaint(edge).labelSize, rows = wrapWireLabel(label, fontSize, 0);
+  return {w: Math.max(0, ...rows.map(row => textWidth(row, fontSize))), h: rows.length * fontSize * wireLabelLineHeight,
+    mode: edge.labelFlat ? "flat" : edge.labelInLine ? "inline" : "above"};
+}
 export function wireLabelLayout(geometry, label, paint, inline, flat = false) {
   const {labelPosition: center, angle, from, to, boundsPoints} = geometry;
   const {labelSize: fontSize, labelWeight: fontWeight, lineWidth} = paint;

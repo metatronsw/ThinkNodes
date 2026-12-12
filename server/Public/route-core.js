@@ -11,6 +11,16 @@
 const sideNames = ["right", "bottom", "left", "top"];
 const stepX = [1, 0, -1, 0], stepY = [0, 1, 0, -1];
 const bendCost = 40, crossingCost = 26, shareCost = 0.18;
+// A nyilas Circuit vég rövid (sávköznyi) kilépésének többletköltsége: csak ha a hosszú nem fér el.
+const shortExit = 400;
+// A Circuit vonal soha nem csatlakozik ferdén a dobozhoz: minden vége vízszintes vagy függőleges egyenessel ér az
+// oldalra (circuit-core.js is ezt használja). `run`: a kívánt egyenes; nyilas végen legalább `arrowRun` (vastag vonalon a
+// nyílhegy + 4, ha az több), nyíl nélkül `endRun`. `tight`: szűk helyen ennél kevesebb nem lehet: a nyílhegy + 4 (a
+// nyílhegy egészen egyenesen áll), nyíl nélkül `endTight`. `arrow`: a nyílhegy hossza, 0: nincs nyíl.
+export const arrowRun = 50, endRun = 12, endTight = 6;
+export function endStraight(arrow) {
+  return arrow > 0 ? {run: Math.max(arrowRun, arrow + 4), tight: arrow + 4} : {run: endRun, tight: endTight};
+}
 // A köteg törzséről nem az elágazási pontban leforduló vonal többletköltsége (`bundleTrunk`).
 const forkBend = 160;
 const thinAbove = 60000, thinTarget = 45000, greedy = 1.2;
@@ -258,6 +268,7 @@ class LineRouter {
         this.kx0[index] = o.x0 - options.clear; this.ky0[index] = o.y0 - options.clear; this.kx1[index] = o.x1 + options.clear; this.ky1[index] = o.y1 + options.clear;
       }
     });
+    this.buildIndex();
     // Rács.
     this.xs = new Float64Array(0); this.ys = new Float64Array(0); this.xWeight = new Float64Array(0); this.yWeight = new Float64Array(0);
     this.nx = 0; this.ny = 0;
@@ -286,6 +297,19 @@ class LineRouter {
       if (o.dot) continue;
       xValues.push([o.x0 - m, 1.03], [o.x1 + m, 1.03]);
       yValues.push([o.y0 - m, 1.03], [o.y1 + m, 1.03]);
+    }
+    // Circuit vonal vége: a kilépési pont az egyenes vég után (`reachOf`, szűk helyen `shortOf`), saját rácsvonallal.
+    for (const line of lines) {
+      if (!line.circuit) continue;
+      for (const [end, k] of [[line.source, 0], [line.target, 1]]) {
+        const box = this.host(end);
+        if (!box) continue;
+        for (const reach of new Set([this.reachOf(line, k), this.shortOf(line, k)])) {
+          if (reach <= m) continue;
+          xValues.push([box.x0 - reach, 1.03], [box.x1 + reach, 1.03]);
+          yValues.push([box.y0 - reach, 1.03], [box.y1 + reach, 1.03]);
+        }
+      }
     }
     // A résekhez a doboz a kívüli szövegével együtt számít (a szöveg nem külön tag: a párok száma nem nő).
     const boxes = [];
@@ -429,7 +453,8 @@ class LineRouter {
   // Két egymással szemben álló doboz közös sávjának közepe (ha van): ezen a vonalon egyenes vonal köti össze őket,
   // akkor is, ha a közepük nincs egy vonalban.
   straightLanes(line) {
-    if (line.source.pinned || line.target.pinned) return {x: null, y: null};
+    // Circuit vonal: csak az oldal közepére csatlakozik (docs/oldal-kozep-torzs-plan.md), közös sáv nincs.
+    if (line.circuit || line.source.pinned || line.target.pinned) return {x: null, y: null};
     const a = this.host(line.source), b = this.host(line.target);
     if (!a || !b) return {x: null, y: null};
     const middle = (a0, a1, b0, b1) => {
@@ -438,6 +463,51 @@ class LineRouter {
       return low <= high ? (low + high) / 2 : null;
     };
     return {x: middle(a.x0, a.x1, b.x0, b.x1), y: middle(a.y0, a.y1, b.y0, b.y1)};
+  }
+
+  // Térbeli index az akadályokhoz (csak gyorsítás: a lekérdezés a téglalapot metsző akadályok bővebb halmazát adja, a
+  // hívó a pontos feltételt maga vizsgálja, a sorrendtől független módon). Cellánként a tiltott téglalap és a doboz
+  // uniójába eső akadályok sorszámai. Kevés akadálynál nincs index (a teljes lista a jelölt).
+  buildIndex() {
+    const {obstacles} = this, count = obstacles.length;
+    this.grid = null;
+    if (count < 48) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const lowX = i => Math.min(this.kx0[i], obstacles[i].x0), lowY = i => Math.min(this.ky0[i], obstacles[i].y0);
+    const highX = i => Math.max(this.kx1[i], obstacles[i].x1), highY = i => Math.max(this.ky1[i], obstacles[i].y1);
+    for (let i = 0; i < count; i += 1) {
+      minX = Math.min(minX, lowX(i)); minY = Math.min(minY, lowY(i)); maxX = Math.max(maxX, highX(i)); maxY = Math.max(maxY, highY(i));
+    }
+    if (!(maxX > minX) || !(maxY > minY)) return;
+    // Cellaméret: nagyjából négy akadály cellánként, legalább 64.
+    const cell = Math.max(64, Math.sqrt((maxX - minX) * (maxY - minY) / count) * 2);
+    const cols = Math.max(1, Math.ceil((maxX - minX) / cell)), rows = Math.max(1, Math.ceil((maxY - minY) / cell));
+    const cells = Array.from({length: cols * rows}, () => []);
+    for (let i = 0; i < count; i += 1) {
+      const c0 = Math.max(0, Math.floor((lowX(i) - minX) / cell)), c1 = Math.min(cols - 1, Math.floor((highX(i) - minX) / cell));
+      const r0 = Math.max(0, Math.floor((lowY(i) - minY) / cell)), r1 = Math.min(rows - 1, Math.floor((highY(i) - minY) / cell));
+      for (let r = r0; r <= r1; r += 1) for (let c = c0; c <= c1; c += 1) cells[r * cols + c].push(i);
+    }
+    this.grid = {minX, minY, cell, cols, rows, cells, seen: new Int32Array(count), query: 0, found: []};
+  }
+
+  // A téglalapot (zárt) metsző akadályok jelöltjei (index nélkül mind). Az eredmény tömbjét a következő hívás felülírja.
+  near(x0, y0, x1, y1) {
+    const grid = this.grid;
+    if (!grid) return this.everyone ??= this.obstacles.map((_, index) => index);
+    const {minX, minY, cell, cols, rows, cells, seen, found} = grid;
+    found.length = 0;
+    const query = ++grid.query;
+    const c0 = Math.max(0, Math.floor((x0 - minX) / cell)), c1 = Math.min(cols - 1, Math.floor((x1 - minX) / cell));
+    const r0 = Math.max(0, Math.floor((y0 - minY) / cell)), r1 = Math.min(rows - 1, Math.floor((y1 - minY) / cell));
+    for (let r = r0; r <= r1; r += 1) for (let c = c0; c <= c1; c += 1) {
+      const list = cells[r * cols + c];
+      for (let k = 0; k < list.length; k += 1) {
+        const index = list[k];
+        if (seen[index] !== query) { seen[index] = query; found.push(index); }
+      }
+    }
+    return found;
   }
 
   // A legközelebbi rácsvonal sorszáma.
@@ -515,16 +585,28 @@ class LineRouter {
     return false;
   }
 
-  // A vég kilépési pontjai: {node: rácspont, direction: a doboztól kifelé mutató irány, side: a doboz oldalán álló pont}.
-  // Rögzített, doboz nélküli végnél egyetlen pont, irány nélkül (−1).
-  ports(end, skipping, straight) {
+  // A vég kilépési pontjának távolsága a doboztól: a sávköz (`margin`); Circuit vonalon az egyenes vég (`endStraight`
+  // `run`) + 18: a doboz előtt egyenes marad, előtte még a legalább 14-es ferde szakasz (circuit-core.js `sharp`) is elfér.
+  reachOf(line, k) {
+    const m = this.options.margin;
+    return line.circuit ? Math.max(m, Math.ceil(endStraight(line.arrows[k]).run + 18)) : m;
+  }
+  // Szűk helyen (drágábban, `shortExit`) a rövid kilépés: a sávköz, Circuit vonalon legalább a szűk egyenes (`tight`) + 8.
+  shortOf(line, k) {
+    const m = this.options.margin;
+    return line.circuit ? Math.max(m, Math.ceil(endStraight(line.arrows[k]).tight + 8)) : m;
+  }
+
+  // A vég kilépési pontjai: {node: rácspont, direction: a doboztól kifelé mutató irány, side: a doboz oldalán álló pont,
+  // reach: a kilépési pont távolsága, extra: többletköltség}. Rögzített, doboz nélküli végnél egyetlen pont, irány nélkül
+  // (−1). Ha `reach` nagyobb a rövid kilépésnél (`short`), az is megmarad, de drágábban (szűk hely).
+  ports(end, skipping, straight, reach = this.options.margin, short = reach) {
     const {xs, ys, nx, nodeBlock, obstacles} = this;
     const box = this.host(end);
     if (!box) {
       const i = this.index(end.centre.x, xs), j = this.index(end.centre.y, ys);
       return nodeBlock[j * nx + i] > 0 ? [] : [{node: j * nx + i, direction: -1, side: end.centre}];
     }
-    const m = this.options.margin;
     // Rögzített hely a dobozon belül: a kilépés a pont vonalában; különben a doboz közepének vonalában.
     const c = end.pinned ? end.centre : {x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2};
     const result = [];
@@ -536,7 +618,8 @@ class LineRouter {
       if (side % 2 === 0 && straight.y != null && Math.abs(straight.y - c.y) > 0.5) places.push([side, {x: c.x, y: straight.y}]);
       if (side % 2 === 1 && straight.x != null && Math.abs(straight.x - c.x) > 0.5) places.push([side, {x: straight.x, y: c.y}]);
     }
-    for (const [side, at] of places) {
+    const distances = reach > short ? [[reach, 0], [short, shortExit]] : [[reach, 0]];
+    for (const [side, at] of places) for (const [m, extra] of distances) {
       let onSide, exit;
       if (side === 0) { onSide = {x: box.x1, y: at.y}; exit = {x: box.x1 + m, y: at.y}; }
       else if (side === 2) { onSide = {x: box.x0, y: at.y}; exit = {x: box.x0 - m, y: at.y}; }
@@ -547,11 +630,13 @@ class LineRouter {
       // A doboztól a kilépési pontig tartó csonk nem mehet át más dobozon.
       const x0 = Math.min(onSide.x, exit.x), x1 = Math.max(onSide.x, exit.x), y0 = Math.min(onSide.y, exit.y), y1 = Math.max(onSide.y, exit.y);
       let free = true;
-      for (let index = 0; index < obstacles.length; index += 1) {
+      const candidates = this.near(x0, y0, x1, y1);
+      for (let k = 0; k < candidates.length; k += 1) {
+        const index = candidates[k];
         if (obstacles[index].id === box.id || skipping.has(index)) continue;
         if (x1 > this.kx0[index] && x0 < this.kx1[index] && y1 > this.ky0[index] && y0 < this.ky1[index]) { free = false; break; }
       }
-      if (free) result.push({node: j * nx + i, direction: side, side: onSide});
+      if (free) result.push({node: j * nx + i, direction: side, side: onSide, reach: m, extra});
     }
     return result;
   }
@@ -627,7 +712,7 @@ class LineRouter {
       const place = cell(start.node);
       if (place < 0) continue;
       if (start.direction < 0) { for (let d = 0; d < 4; d += 1) visit(place * 4 + d, 0, -1); }
-      else visit(place * 4 + start.direction, m, -1);
+      else visit(place * 4 + start.direction, (start.reach ?? m) + (start.extra ?? 0), -1);
     }
     const trunk = bundle != null ? this.bundleTrunk.get(bundle) : undefined;
     const hasBundle = bundle != null;
@@ -644,7 +729,7 @@ class LineRouter {
         const direction = goalDirection[k];
         if (direction >= 0) {
           if (d === direction) continue;
-          total += m + (d === (direction + 2) % 4 ? 0 : bendCost);
+          total += (goals[k].reach ?? m) + (goals[k].extra ?? 0) + (d === (direction + 2) % 4 ? 0 : bendCost);
         }
         if (foundState < 0 || total < foundCost) { foundCost = total; foundState = state; foundGoal = k; }
       }
@@ -746,22 +831,25 @@ class LineRouter {
     const direction = horizontal ? stepX[port.direction] : stepY[port.direction];
     const step = horizontal ? direction : direction * nx;
     const start = horizontal ? xs[port.node % nx] : ys[Math.floor(port.node / nx)];
-    let nearest = Infinity;
+    let nearest = Infinity, label = 0;
     for (const line of this.lines) {
       if (line.bundle !== bundle) continue;
+      label = Math.max(label, labelAlong(line.label, horizontal));
       const other = hubAtSource ? line.target : line.source, o = this.host(other);
       const edge = o ? (horizontal ? (direction > 0 ? o.x0 : o.x1) : (direction > 0 ? o.y0 : o.y1)) : (horizontal ? other.centre.x : other.centre.y);
       const ahead = (edge - start) * direction;
       if (ahead > options.margin) nearest = Math.min(nearest, ahead);
     }
     if (!Number.isFinite(nearest)) return null;
+    // Feliratos köteg: az elágazás a közös doboz felé tolódik, hogy az ágakon a felirat elférjen (a rés közepéig).
+    const wanted = label > 0 ? Math.min(nearest / 2, Math.max(options.margin, nearest - label)) : nearest / 2;
     // A rés közepéhez legközelebbi rácspont a kilépés sorában (a doboztól és a céltól legalább fél margónyira).
     const trunk = new Set(), walked = [], row = Math.floor(port.node / nx);
     let node = port.node, column = -1, best = Infinity;
     while (node >= 0 && node < nx * ny && (!horizontal || Math.floor(node / nx) === row) && (node === port.node || nodeBlock[node] === 0)) {
       const along = ((horizontal ? xs[node % nx] : ys[Math.floor(node / nx)]) - start) * direction;
       if (along >= nearest - options.margin / 2) break;
-      if (along > options.margin / 2 && Math.abs(along - nearest / 2) < best) { best = Math.abs(along - nearest / 2); column = node; }
+      if (along > options.margin / 2 && Math.abs(along - wanted) < best) { best = Math.abs(along - wanted); column = node; }
       walked.push(node); node += step;
     }
     if (column < 0) return null;
@@ -822,6 +910,35 @@ class LineRouter {
       };
       if (k === 0) attach(line.source, route.sourceHost);
       if (k === points.length - 2) attach(line.target, route.targetHost);
+      // Circuit vonal: a vég helye az oldalon rögzített (`slots`), a rövid közös törzs előtti szakasz a törzs hosszán túl.
+      if (line.circuit && this.slots) {
+        if (k === 0) { const slot = this.slots.get(route.line + ">"); if (slot !== undefined) { segment.limit = [slot, slot]; segment.forced = true; } }
+        if (k === points.length - 2) { const slot = this.slots.get(route.line + "<"); if (slot !== undefined) { segment.limit = [slot, slot]; segment.forced = true; } }
+        if (k > 0 && k === points.length - 3) {
+          const floor = this.tailFloors.get(route.line);
+          if (floor) {
+            segment.limit = floor; segment.forced = true; segment.away = this.tailAway.get(route.line);
+            // A rövid törzs ágainak sorrendjéhez: a csoport (jel + az összefutás helye), és honnan, milyen messziről jön.
+            const along = p => horizontal ? p.x : p.y, across = p => horizontal ? p.y : p.x, from = along(a) - along(b);
+            // `inside`: az előző szakasz a doboz felől jön (a sávoktól a doboz felé eső oldalról).
+            const inside = k > 0 && Math.sign(across(points[k - 1]) - across(a)) === -segment.away;
+            segment.branch = {group: line.tail + "|" + (horizontal ? "h" : "v") + segment.away + "|" + Math.round(along(b)) + "|" + Math.sign(from), span: Math.abs(from), inside};
+          }
+        }
+        // Circuit vég: a vég előtti (az oldallal párhuzamos) szakasz legalább a kilépési távolságra a doboztól (az egyenes
+        // vég elfér előtte); ha az nem fér a szakasz helyére, a szűk (rövid) kilépésre.
+        for (const [index, key] of [[1, ">"], [points.length - 3, "<"]]) {
+          const floor = k === index && k > 0 && k < points.length - 2 ? this.arrowFloors.get(route.line + key) : undefined;
+          if (!floor) continue;
+          const [low, high] = segment.limit ?? [-Infinity, Infinity];
+          for (const range of floor.ranges) {
+            const both = [Math.max(low, range[0]), Math.min(high, range[1])];
+            if (both[0] > both[1]) continue;
+            segment.limit = both; segment.forced = true; segment.away ??= floor.away;
+            break;
+          }
+        }
+      }
       // A szomszédos szakaszok iránya és hossza a két végen (a sorrendhez).
       const turn = (corner, far) => {
         const delta = horizontal ? far.y - corner.y : far.x - corner.x;
@@ -840,7 +957,10 @@ class LineRouter {
   corridor(horizontal, coordinate, low, high) {
     let least = coordinate - 2000, most = coordinate + 2000;
     const obstacles = this.obstacles;
-    for (let index = 0; index < obstacles.length; index += 1) {
+    // Csak a ±2000-es sávba eső akadály változtathat a határokon.
+    const candidates = horizontal ? this.near(low, least, high, most) : this.near(least, low, most, high);
+    for (let k = 0; k < candidates.length; k += 1) {
+      const index = candidates[k];
       if (obstacles[index].dot) continue;
       const a0 = horizontal ? this.kx0[index] : this.ky0[index], a1 = horizontal ? this.kx1[index] : this.ky1[index];
       const c0 = horizontal ? this.ky0[index] : this.kx0[index], c1 = horizontal ? this.ky1[index] : this.kx1[index];
@@ -852,8 +972,119 @@ class LineRouter {
     return [least, most];
   }
 
+  // A Circuit vonalak végeinek helye az oldalon (docs/oldal-kozep-torzs-plan.md): oldalanként (doboz, oldal) a befutó
+  // vonalak kinézetenként a közép körül (a leggyakoribb a közepén, a többi `spacing` távolságra felváltva), az indulók
+  // ugyanígy – ha az oldalon befutó is van, az oldal harmadánál. A rövid közös törzsbe (`tail`) futó, legalább kéttagú
+  // csoportban a törzs előtti szakasz a törzs hosszán (`tailLength`) túl, hogy az ág ferdén érkezhessen.
+  circuitSlots(routes) {
+    const {lines, options} = this;
+    this.slots = new Map(); this.tailFloors = new Map(); this.tailAway = new Map(); this.arrowFloors = new Map();
+    const sides = new Map(), ends = [], totals = new Map();
+    routes.forEach((route, r) => {
+      const line = lines[route.line];
+      if (!line.circuit || route.points.length < 2) return;
+      for (const atSource of [true, false]) {
+        const end = atSource ? line.source : line.target, host = atSource ? route.sourceHost : route.targetHost;
+        if (!host || end.pinned) continue;
+        const p = atSource ? route.points[0] : route.points[route.points.length - 1];
+        const side = Math.abs(p.x - host.x1) < .6 ? 0 : Math.abs(p.x - host.x0) < .6 ? 2 : Math.abs(p.y - host.y1) < .6 ? 1 : Math.abs(p.y - host.y0) < .6 ? 3 : -1;
+        if (side < 0) continue;
+        const key = host.id + "|" + side;
+        let entry = sides.get(key);
+        if (!entry) sides.set(key, entry = {host, side, in: new Map(), out: new Map(), tails: new Map(), heading: 0, from: new Map()});
+        // Az induló vonal merre tart az oldal mentén (a doboztól a második töréspont felé): az induló hely erre esik.
+        if (atSource && route.points.length > 2) {
+          const level = side % 2 === 0, next = route.points[2];
+          entry.heading += Math.sign((level ? next.y - (host.y0 + host.y1) / 2 : next.x - (host.x0 + host.x1) / 2));
+        }
+        const role = atSource ? entry.out : entry.in, total = host.id + "|" + (atSource ? "out" : "in") + "|" + line.look;
+        totals.set(total, (totals.get(total) ?? 0) + 1);
+        role.set(line.look, (role.get(line.look) ?? 0) + 1);
+        // Honnan érkezik (merre tart) a vonal az oldal mentén: a végtől visszafelé az első pont, amely az oldal mentén
+        // máshol áll; egyenes vonalnál a másik vég közepe. Kinézetenként átlagolva ez adja a helyek sorrendjét.
+        {
+          const level = side % 2 === 0, along = q => level ? q.y : q.x, points = route.points;
+          let from = along(atSource ? line.target.centre : line.source.centre);
+          for (let k = 1; k < points.length; k++) {
+            const q = atSource ? points[k] : points[points.length - 1 - k];
+            if (Math.abs(along(q) - along(p)) > .6) { from = along(q); break; }
+          }
+          const tally = (atSource ? "out|" : "in|") + line.look, sum = entry.from.get(tally) ?? [0, 0];
+          sum[0] += from; sum[1] += 1; entry.from.set(tally, sum);
+        }
+        if (!atSource && line.tail != null) entry.tails.set(line.tail, (entry.tails.get(line.tail) ?? 0) + 1);
+        ends.push({route, key, atSource, look: line.look, tail: atSource ? null : line.tail});
+      }
+    });
+    const slotOf = new Map();
+    for (const [key, entry] of sides) {
+      const {host, side} = entry, level = side % 2 === 0;
+      const whole = (counts, look) => totals.get(host.id + "|" + (counts === entry.in ? "in" : "out") + "|" + look) ?? 0;
+      const low = level ? host.y0 : host.x0, high = level ? host.y1 : host.x1, inset = Math.min(8, (high - low) / 4);
+      const centre = (low + high) / 2, third = (high - low) / 6;
+      // A leggyakoribb kinézet (holtversenyben a doboz egészén gyakoribb, majd a jel szerint) a `base` helyre kerül, a
+      // többi mellé, a vonalaik iránya szerinti sorrendben (honnan érkeznek az oldal mentén, `from`): így a különböző
+      // dobozokból jövő vonalak nem keresztezik egymást a doboz előtt. Visszaadja az eltolásokat.
+      const spread = (counts, base) => {
+        const role = counts === entry.in ? "in" : "out";
+        const ranked = [...counts].sort((a, b) => b[1] - a[1] || whole(counts, b[0]) - whole(counts, a[0]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([look]) => look);
+        const from = look => { const [sum, n] = entry.from.get(role + "|" + look) ?? [0, 0]; return n ? sum / n : (low + high) / 2; };
+        const ordered = ranked.map((look, rank) => ({look, rank, from: from(look)})).sort((a, b) => a.from - b.from || a.rank - b.rank);
+        const middle = ordered.findIndex(item => item.rank === 0), offsets = [];
+        ordered.forEach((item, j) => {
+          const offset = (j - middle) * options.spacing;
+          offsets.push(offset);
+          slotOf.set(key + "|" + role + "|" + item.look, Math.min(Math.max(base + offset, low + inset), high - inset));
+        });
+        return offsets;
+      };
+      const incoming = spread(entry.in, centre);
+      // Az induló az oldal harmadánál, a befutók szétosztásának másik oldalán, tőlük legalább egy sávköznyire.
+      let base = centre;
+      if (entry.in.size) {
+        const up = Math.max(...incoming), down = Math.min(...incoming), sign = entry.heading !== 0 ? Math.sign(entry.heading) : up > -down ? -1 : 1;
+        base = centre + sign * Math.max(third, (sign > 0 ? up : -down) + options.spacing);
+      }
+      spread(entry.out, base);
+    }
+    for (const item of ends) {
+      // Circuit vég (`reachOf`): az előtte futó, az oldallal párhuzamos szakasz ne kerüljön a kilépési pontnál közelebb.
+      const exit = this.reachOf(lines[item.route.line], item.atSource ? 0 : 1);
+      if (exit > options.margin) {
+        const {host, side} = sides.get(item.key);
+        const edge = side === 0 ? host.x1 : side === 2 ? host.x0 : side === 1 ? host.y1 : host.y0, sign = side === 0 || side === 1 ? 1 : -1;
+        const short = this.shortOf(lines[item.route.line], item.atSource ? 0 : 1), range = d => sign > 0 ? [edge + d, Infinity] : [-Infinity, edge - d];
+        this.arrowFloors.set(item.route.line + (item.atSource ? ">" : "<"), {away: sign, ranges: short < exit ? [range(exit), range(short)] : [range(exit)]});
+      }
+      const slot = slotOf.get(item.key + "|" + (item.atSource ? "out" : "in") + "|" + item.look);
+      if (slot !== undefined) this.slots.set(item.route.line + (item.atSource ? ">" : "<"), slot);
+      if (item.tail == null || item.route.points.length < 4) continue;
+      const entry = sides.get(item.key);
+      if ((entry.tails.get(item.tail) ?? 0) < 2) continue;
+      // A törzs előtti szakasz távolsága az oldaltól: a törzs hossza + 12 és a törzs hossza + amennyit a 60°-os ferde
+      // szakasz a szakasz hosszán (`span`) befut – így az ág ferde szakasza pont az összefutási pontban ér a törzsbe.
+      // A doboz-akadályok közti folyosón belül; ha ez nem fér bele, csak a minimális távolság marad.
+      const {host, side} = entry, level = side % 2 === 0;
+      const length = entry.tailLength ??= tailLength(this.obstacles, host, side);
+      const points = item.route.points, before = points[points.length - 3];
+      const span = slot === undefined ? 0 : Math.abs((level ? before.y : before.x) - slot);
+      const reach = level ? span / Math.sqrt(3) : span * Math.sqrt(3), near = Math.max(length + 12, exit), far = length + Math.max(0, reach - 2);
+      const edge = side === 0 ? host.x1 : side === 2 ? host.x0 : side === 1 ? host.y1 : host.y0, sign = side === 0 || side === 1 ? 1 : -1;
+      let window = far >= near ? [edge + sign * near, edge + sign * far] : [edge + sign * near, edge + sign * Infinity];
+      if (sign < 0) window = [window[1], window[0]];
+      if (slot !== undefined && far >= near) {
+        const at = level ? before.x : before.y, low = Math.min(slot, level ? before.y : before.x), high = Math.max(slot, level ? before.y : before.x);
+        const [least, most] = this.corridor(!level, Math.min(Math.max(at, window[0]), window[1]), low, high);
+        const narrowed = [Math.max(window[0], least), Math.min(window[1], most)];
+        window = narrowed[0] <= narrowed[1] ? narrowed : sign > 0 ? [edge + near, Infinity] : [-Infinity, edge - near];
+      }
+      this.tailFloors.set(item.route.line, window); this.tailAway.set(item.route.line, sign);
+    }
+  }
+
   nudge(routes) {
     const {lines, options} = this;
+    this.circuitSlots(routes);
     const all = [];
     for (const route of routes) for (const segment of this.segments(route)) all.push(segment);
     // A helyükön maradó vonalak szakaszai: foglalt helyek.
@@ -866,6 +1097,14 @@ class LineRouter {
       }
     }
     const coordinates = all.map(segment => segment.coordinate);
+    // Feliratos vonal: a felirat a leghosszabb szakaszra kerül (geometry.js labelPiece); ez a szakasz szélesebb sávot kap.
+    const longest = new Map();
+    all.forEach((segment, index) => {
+      if (!lines[segment.line].label) return;
+      const best = longest.get(segment.line);
+      if (best === undefined || segment.high - segment.low > all[best].high - all[best].low) longest.set(segment.line, index);
+    });
+    const halfOf = index => longest.get(all[index].line) === index ? labelHalf(lines[all[index].line].label, all[index].horizontal) : 0;
     // Sávonként: az átfedő szakaszok csoportjai.
     const lanes = new Map();
     all.forEach((segment, index) => {
@@ -923,6 +1162,28 @@ class LineRouter {
       if (common && !disjoint) { least = Math.max(least, common[0]); most = Math.min(most, common[1]); }
       if (most < least) { least = coordinate; most = coordinate; }
       const count = ordered.length;
+      // Feliratos szakasz a csoportban: a szomszédjától a felirat fél vastagságával (és egy kis réssel) távolabb áll;
+      // ha nem fér el, arányosan szűkül (a foglalt helyek kihagyása itt nincs).
+      const halves = longest.size ? ordered.map(unit => Math.max(0, ...unit.map(halfOf))) : null;
+      if (halves && halves.some(value => value > 0)) {
+        const gaps = [];
+        for (let k = 0; k + 1 < count; k += 1) gaps.push(Math.max(options.spacing, halves[k] + halves[k + 1] + 4));
+        const total = gaps.reduce((sum, value) => sum + value, 0), room = Math.max(0, most - least);
+        const scale = total > room ? (total ? room / total : 0) : 1, span = total * scale;
+        let position = Math.min(Math.max(coordinate - span / 2, least), Math.max(least, most - span));
+        const slots = [position];
+        for (const gap of gaps) slots.push(position += gap * scale);
+        const result = [];
+        ordered.forEach((unit, k) => {
+          for (const index of unit) {
+            let value = slots[k];
+            const limit = all[index].limit;
+            if (limit) value = Math.min(Math.max(value, limit[0]), limit[1]);
+            result.push([index, value]);
+          }
+        });
+        return result;
+      }
       const step = count > 1 ? Math.min(options.spacing, (most - least) / (count - 1)) : options.spacing;
       const start = Math.min(Math.max(coordinate - step * (count - 1) / 2, least), Math.max(least, most - step * (count - 1)));
       // Helyek sorban; a foglalt helyek közelébe eső kimarad, amíg van hely.
@@ -961,6 +1222,130 @@ class LineRouter {
       placed.push(...place(cluster));
       for (const [index, value] of placed) coordinates[index] = value;
     }
+    // Circuit vonal: a rögzített hely (oldalközép, a rövid törzs előtti távolság) a sávjában egyedül álló szakaszra is.
+    all.forEach((segment, index) => {
+      if (segment.forced) coordinates[index] = Math.min(Math.max(coordinates[index], segment.limit[0]), segment.limit[1]);
+    });
+    // A szorítás egy helyre tolhatta a rövid törzs előtti szakaszokat (ha a sávjuk az ablakon kívül volt): az átfedő,
+    // egymáshoz `spacing`-nél közelebbi szakaszok a doboztól kifelé széthúzva, mindegyik a saját ablakán belül
+    // (különben a két ág hosszan egymáson futna).
+    const floors = [];
+    all.forEach((segment, index) => { if (segment.away) floors.push(index); });
+    floors.sort((a, b) => coordinates[a] * all[a].away - coordinates[b] * all[b].away || a - b);
+    const settled = [];
+    for (const index of floors) {
+      const segment = all[index];
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const clash = settled.find(other => all[other].horizontal === segment.horizontal && Math.abs(coordinates[other] - coordinates[index]) < options.spacing - 0.01
+          && Math.min(all[other].high, segment.high) - Math.max(all[other].low, segment.low) > 1);
+        if (clash === undefined) break;
+        const wanted = coordinates[clash] + segment.away * options.spacing;
+        if (wanted < segment.limit[0] - 0.01 || wanted > segment.limit[1] + 0.01) break;
+        coordinates[index] = wanted;
+      }
+      settled.push(index);
+    }
+    // Egy szakasz új helyén nem fut dobozon át, és a sávköznél (`margin`) nem megy közelebb egyetlen dobozhoz sem (a
+    // vonal saját végeinek dobozai és a kihagyottak kivételével).
+    const routeOf = new Map(routes.map(route => [route.line, route]));
+    // A két szomszédos (merőleges) szár is: a mostani helyről mért túlsó végükig.
+    const laneFree = (index, value) => {
+      const g = all[index], route = routeOf.get(g.line);
+      if (!route) return false;
+      const own = new Set([route.sourceHost?.id, route.targetHost?.id]), now = coordinates[index];
+      const free = (a0, a1, b0, b1) => {
+        const x0 = g.horizontal ? Math.min(a0, a1) : Math.min(b0, b1), x1 = g.horizontal ? Math.max(a0, a1) : Math.max(b0, b1);
+        const y0 = g.horizontal ? Math.min(b0, b1) : Math.min(a0, a1), y1 = g.horizontal ? Math.max(b0, b1) : Math.max(a0, a1);
+        for (const candidate of this.near(x0, y0, x1, y1)) {
+          const o = this.obstacles[candidate];
+          if (o.dot || own.has(o.id) || route.skipped?.has(candidate)) continue;
+          const m = options.margin - 0.5;
+          if (x1 > o.x0 - m && x0 < o.x1 + m && y1 > o.y0 - m && y0 < o.y1 + m) return false;
+        }
+        return true;
+      };
+      return free(g.low, g.high, value, value) && free(g.low, g.low, value, now + g.turnLow * g.reachLow) && free(g.high, g.high, value, now + g.turnHigh * g.reachHigh);
+    };
+    // Rövid törzs ágai: az ugyanarról az oldalról érkező ágak sávjai a törzs ablakának doboz felőli szélétől kifelé,
+    // sávközönként: előbb a doboz felől érkezők, a közelebbről jövővel kezdve, utánuk a túloldalról érkezők, a
+    // messzebbről jövővel kezdve – így egyik ág sem vágja át a másik szárát. Ha egy
+    // ág nem fér a helyére (doboz), marad, ahol van, és a többi kívül kerül tőle – szükség esetén az ablakán túl is (akkor
+    // korábban csatlakozik a törzsbe, de nem keresztez).
+    const branches = new Map();
+    for (const index of floors) {
+      const branch = all[index].branch;
+      if (branch) (branches.get(branch.group) ?? branches.set(branch.group, []).get(branch.group)).push(index);
+    }
+    for (const group of branches.values()) {
+      if (group.length < 2) continue;
+      const away = all[group[0]].away;
+      group.sort((a, b) => {
+        const p = all[a].branch, q = all[b].branch;
+        if (p.inside !== q.inside) return p.inside ? -1 : 1;
+        return (p.inside ? p.span - q.span : q.span - p.span) || a - b;
+      });
+      const base = away > 0 ? Math.min(...group.map(index => all[index].limit[0])) : Math.max(...group.map(index => all[index].limit[1]));
+      let previous = null;
+      for (const index of group) {
+        const [low, high] = all[index].limit, target = previous === null ? base : previous + away * options.spacing;
+        const beyond = value => previous === null || (value - previous) * away >= options.spacing - 0.01;
+        const choice = [Math.min(Math.max(target, low), high), coordinates[index], target].find(value => beyond(value) && laneFree(index, value));
+        if (choice !== undefined) coordinates[index] = choice;
+        previous = coordinates[index];
+      }
+    }
+    // Egymás melletti vég előtti szakaszok sorrendje: ha két átfedő, párhuzamos, egymáshoz közeli (legfeljebb négy
+    // sávköznyire futó) szakasz helycseréjével kevesebb a keresztezés (a végeikről induló merőleges szárak a másik
+    // szakaszon), és a határaik engedik, helyet cserélnek.
+    const stubs = (index, at) => {
+      const g = all[index];
+      return [[g.low, at, at + g.turnLow * g.reachLow], [g.high, at, at + g.turnHigh * g.reachHigh]];
+    };
+    const hits = (index, at, other, otherAt) => {
+      const o = all[other];
+      let count = 0;
+      for (const [place, from, to] of stubs(index, at)) {
+        if (place <= o.low + .5 || place >= o.high - .5) continue;
+        if (Math.min(from, to) < otherAt - .5 && Math.max(from, to) > otherAt + .5) count += 1;
+      }
+      return count;
+    };
+    const crossings = (p, pAt, q, qAt) => hits(p, pAt, q, qAt) + hits(q, qAt, p, pAt);
+
+    for (let round = 0; round < 3; round += 1) {
+      let swapped = false;
+      for (let i = 0; i < floors.length; i += 1) for (let j = i + 1; j < floors.length; j += 1) {
+        const p = floors[i], q = floors[j], a = coordinates[p], b = coordinates[q];
+        if (all[p].horizontal !== all[q].horizontal || all[p].line === all[q].line || Math.abs(a - b) < 0.01 || Math.abs(a - b) > 4 * options.spacing + 0.01) continue;
+        if (Math.min(all[p].high, all[q].high) - Math.max(all[p].low, all[q].low) <= 1) continue;
+        const fits = (index, value) => value >= all[index].limit[0] - 0.01 && value <= all[index].limit[1] + 0.01 && laneFree(index, value);
+        if (!fits(p, b) || !fits(q, a)) continue;
+        if (crossings(p, b, q, a) < crossings(p, a, q, b)) { coordinates[p] = b; coordinates[q] = a; swapped = true; }
+      }
+      if (!swapped) break;
+    }
+    // Feliratos szakasz: a más sávba került, túl közel futó párhuzamos szakaszok (más vonalé, nem a köteg társáé)
+    // arrébb kerülnek a felirat fél vastagságán túlra, ha a folyosójuk (és a doboz oldala) engedi. A dobozon áthaladó
+    // út az újraépítésnél úgyis visszaáll.
+    if (longest.size) {
+      for (const index of [...longest.values()].sort((a, b) => a - b)) {
+        const half = halfOf(index);
+        if (!(half > 0)) continue;
+        const own = all[index], at = coordinates[index];
+        for (let other = 0; other < all.length; other += 1) {
+          const s = all[other];
+          if (s.line === own.line || s.horizontal !== own.horizontal || s.pinned) continue;
+          if (own.bundle != null && s.bundle === own.bundle) continue;
+          if (Math.min(s.high, own.high) - Math.max(s.low, own.low) < 20) continue;
+          const distance = coordinates[other] - at, need = half + halfOf(other) + 4;
+          if (Math.abs(distance) >= need) continue;
+          const wanted = at + (distance >= 0 ? 1 : -1) * need;
+          if (s.limit && (wanted < s.limit[0] || wanted > s.limit[1])) continue;
+          const [least, most] = this.corridor(s.horizontal, coordinates[other], s.low, s.high);
+          if (wanted >= least && wanted <= most) coordinates[other] = wanted;
+        }
+      }
+    }
     // Az utak újraépítése a szakaszok új helyéből.
     const result = routes.map(route => route.points);
     let offset = 0;
@@ -987,8 +1372,9 @@ class LineRouter {
     for (let k = 0; k + 1 < points.length; k += 1) {
       const a = points[k], b = points[k + 1];
       const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
-      for (let index = 0; index < obstacles.length; index += 1) {
-        const o = obstacles[index];
+      const candidates = this.near(x0, y0, x1, y1);
+      for (let c = 0; c < candidates.length; c += 1) {
+        const index = candidates[c], o = obstacles[index];
         if (o.dot || skip.has(index)) continue;
         if (k === 0 && sourceID !== null && o.id === sourceID) continue;
         if (k === points.length - 2 && targetID !== null && o.id === targetID) continue;
@@ -1046,7 +1432,8 @@ class LineRouter {
   routeOne(number, index, skipped) {
     const {xs, ys, nx, ny} = this, line = this.lines[index];
     const straight = this.straightLanes(line);
-    let starts = this.ports(line.source, skipped, straight), goals = this.ports(line.target, skipped, straight);
+    let starts = this.ports(line.source, skipped, straight, this.reachOf(line, 0), this.shortOf(line, 0));
+    let goals = this.ports(line.target, skipped, straight, this.reachOf(line, 1), this.shortOf(line, 1));
     // Közös törzs: a köteg vonalai ugyanott hagyják el a közös dobozt, ahol az első (a legrövidebb) vonaluk.
     const bundle = line.bundle;
     const hubAtSource = bundle != null && line.source.node != null && bundle.startsWith(line.source.node + "|");
@@ -1065,8 +1452,17 @@ class LineRouter {
     const sx = line.source.centre.x, sy = line.source.centre.y, tx = line.target.centre.x, ty = line.target.centre.y;
     const reach = Math.max(240, (Math.abs(sx - tx) + Math.abs(sy - ty)) * 0.6);
     const x0 = Math.min(sx, tx) - reach, x1 = Math.max(sx, tx) + reach, y0 = Math.min(sy, ty) - reach, y1 = Math.max(sy, ty) + reach;
-    const firstFrom = (values, least) => { for (let k = 0; k < values.length; k += 1) if (values[k] >= least) return k; return 0; };
-    const lastTo = (values, most) => { for (let k = values.length - 1; k >= 0; k -= 1) if (values[k] <= most) return k; return values.length - 1; };
+    // A rácsvonalak növekvő sorban: bináris kereséssel (az első ≥ least, híján 0; az utolsó ≤ most, híján az utolsó).
+    const firstFrom = (values, least) => {
+      let low = 0, high = values.length;
+      while (low < high) { const middle = (low + high) >> 1; if (values[middle] >= least) high = middle; else low = middle + 1; }
+      return low < values.length ? low : 0;
+    };
+    const lastTo = (values, most) => {
+      let low = 0, high = values.length;
+      while (low < high) { const middle = (low + high) >> 1; if (values[middle] <= most) low = middle + 1; else high = middle; }
+      return low > 0 ? low - 1 : values.length - 1;
+    };
     const near = {i0: firstFrom(xs, x0), i1: lastTo(xs, x1), j0: firstFrom(ys, y0), j1: lastTo(ys, y1)};
     const whole = {i0: 0, i1: nx - 1, j0: 0, j1: ny - 1};
     let found = this.search(number * 4, starts, goals, near, bundle);
@@ -1176,11 +1572,17 @@ function routeScene(obstacles, lines, explicit, changed, all, options, hooks) {
     }
     picked.push(affected);
   }
-  const hot = new Set();
-  lines.forEach((item, k) => { if (picked[k] && item.line.bundle != null) hot.add(item.line.bundle); });
+  // A köteg és a rövid közös törzs (Circuit) társai is újravezetődnek: a helyük egymástól függ.
+  const hot = new Set(), hotTails = new Set();
+  lines.forEach((item, k) => {
+    if (!picked[k]) return;
+    if (item.line.bundle != null) hot.add(item.line.bundle);
+    if (item.line.tail != null) hotTails.add(item.line.tail);
+  });
   const chosen = [], fixed = [];
   lines.forEach((item, k) => {
-    if (picked[k] || (!item.manual && item.line.bundle != null && hot.has(item.line.bundle))) chosen.push(item); else fixed.push(drawn(item));
+    const companion = !item.manual && ((item.line.bundle != null && hot.has(item.line.bundle)) || (item.line.tail != null && hotTails.has(item.line.tail)));
+    if (picked[k] || companion) chosen.push(item); else fixed.push(drawn(item));
   });
   const result = {via: new Map(), ends: new Map(), blocked: [], nested: [], unfinished: []};
   if (!chosen.length) return result;
@@ -1203,6 +1605,38 @@ function routeScene(obstacles, lines, explicit, changed, all, options, hooks) {
 // mostani marad (→ `unfinished`; híján nincs időkorlát: a szerver 20 mp-es korlátját a hívó adja); `cancelled()`:
 // megszakítás, vonalanként kérdezi; `progress(kész, összes)`: vonalanként egyszer. Eredmény: a szerver válasza
 // ({via, at, cleared, blocked, hops, unfinished}). A kérés érvényességét (isValid) a hívó ellenőrzi.
+// A rövid közös törzs hossza (docs/oldal-kozep-torzs-plan.md): legfeljebb 100, és a doboz oldala előtti szabad hely
+// (a legközelebbi, az oldallal szemben álló akadályig; a doboz saját feliratai és a csomópontok nem számítanak) fele,
+// de ha elfér, legalább 50 (a nyilas vég egyenese, `arrowRun`; az akadály előtt 36 marad), és mindenképp legalább 24.
+// A vezető osztály a tesztekhez (Tests/Editor/circuit-tail.mjs: a térbeli index).
+export {LineRouter, routeOptions};
+export function tailLength(obstacles, host, side) {
+  let room = Infinity;
+  for (const o of obstacles) {
+    if (o.dot || o.id === host.id || o.owner === host.id) continue;
+    if (side % 2 === 0 ? !(o.y1 > host.y0 && o.y0 < host.y1) : !(o.x1 > host.x0 && o.x0 < host.x1)) continue;
+    if (side === 0 && o.x0 >= host.x1) room = Math.min(room, o.x0 - host.x1);
+    else if (side === 2 && o.x1 <= host.x0) room = Math.min(room, host.x0 - o.x1);
+    else if (side === 1 && o.y0 >= host.y1) room = Math.min(room, o.y0 - host.y1);
+    else if (side === 3 && o.y1 <= host.y0) room = Math.min(room, host.y0 - o.y1);
+  }
+  return Math.max(24, Math.min(100, Math.max(room / 2, Math.min(arrowRun, room - 36))));
+}
+// A felirat a kérésben (a szerkesztőtől, geometry.js wireLabelExtent): [szélesség, magasság, mód]; a mód 0: a vonal
+// fölött, 1: a vonalban, 2: vízszintesen. A Swift-vezetésben nincs párja (a szerver kérésében nincs felirat).
+function labelOf(raw) {
+  if (!Array.isArray(raw) || raw.length < 3 || !raw.slice(0, 3).every(value => typeof value === "number" && Number.isFinite(value))) return null;
+  return {w: Math.max(0, raw[0]), h: Math.max(0, raw[1]), mode: raw[2]};
+}
+// A felirat helyigénye a vonalra merőlegesen (fél vastagság), a szakasz iránya szerint.
+function labelHalf(label, horizontal) {
+  if (!label) return 0;
+  if (label.mode === 2) return horizontal ? label.h / 2 + 3 : label.w / 2 + 6;
+  if (label.mode === 1) return label.h / 2 + 3;
+  return label.h + 10;
+}
+// A felirat helyigénye a vonal mentén (a köteg elágazása után).
+const labelAlong = (label, horizontal) => !label ? 0 : (label.mode === 2 && !horizontal ? label.h : label.w) + 24;
 export function routeLinesRequest(request, hooks = {}) {
   const boxes = request.boxes ?? [], lines = request.lines ?? [];
   const obstacles = boxes.map(box => ({id: box.id, x0: box.x - box.w / 2, y0: box.y - box.h / 2, x1: box.x + box.w / 2, y1: box.y + box.h / 2,
@@ -1217,8 +1651,17 @@ export function routeLinesRequest(request, hooks = {}) {
   const end = raw => ({node: raw.node ?? null, centre: {x: raw.x, y: raw.y}, pinned: raw.pinned === true || raw.node == null,
     sides: sideNames.includes(raw.side) ? [raw.side] : null});
   const points = via => (via ?? []).map(p => ({x: p[0], y: p[1]}));
+  // A nyílhegyek hossza (a szerkesztő küldi, geometry.js arrowLength); ha hiányzik, a `heads` és a szélesség szerint.
+  const arrowsOf = line => {
+    if (Array.isArray(line.arrows)) return [Number(line.arrows[0]) || 0, Number(line.arrows[1]) || 0];
+    const width = typeof line.width === "number" && line.width > 0 ? line.width : 2, head = Math.min(width * 6.75, 13.5 + (width - 2) * 2);
+    const heads = Array.isArray(line.heads) ? line.heads : [false, line.circuit === true];
+    return [heads[0] ? head : 0, heads[1] ? head : 0];
+  };
   const scene = lines.map(line => ({
-    line: {id: line.id, source: end(line.s), target: end(line.t), width: line.width ?? 2, bundle: line.bundle ?? null},
+    line: {id: line.id, source: end(line.s), target: end(line.t), width: line.width ?? 2, bundle: line.bundle ?? null, label: labelOf(line.label),
+      circuit: line.circuit === true, look: typeof line.look === "string" ? line.look : "", tail: typeof line.tail === "string" ? line.tail : null,
+      arrows: arrowsOf(line)},
     via: points(line.via), ends: line.at ?? null, manual: line.manual === true}));
   const options = routeOptions(request.margin ?? 16, request.spacing ?? 12);
   const result = routeScene(obstacles, scene, new Set(request.only ?? []), changed, request.all === true, options, hooks);

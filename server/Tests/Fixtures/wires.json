@@ -3853,13 +3853,13 @@
      -230,
      -120,
      "L",
-     -10,
+     -40,
      -120,
      0,
-     -102.679,
+     -50.718,
      0,
-     142.679,
-     -10,
+     90.718,
+     -40,
      160,
      -217.5,
      160
@@ -4242,6 +4242,364 @@
      200,
      217.5,
      200
+    ]
+   }
+  ]
+ },
+ {
+  "name": "circuit: rövid közös törzs a célnál",
+  "nodes": [
+   {
+    "id": "t",
+    "type": "box",
+    "text": "t",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 400,
+     "y": 0
+    },
+    "w": 140,
+    "h": 60
+   },
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -200,
+     "y": -260
+    },
+    "w": 140,
+    "h": 60
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -200,
+     "y": -60
+    },
+    "w": 140,
+    "h": 60
+   },
+   {
+    "id": "c",
+    "type": "box",
+    "text": "c",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -200,
+     "y": 200
+    },
+    "w": 140,
+    "h": 60
+   },
+   {
+    "id": "d",
+    "type": "box",
+    "text": "d",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 420,
+     "y": 400
+    },
+    "w": 140,
+    "h": 60
+   }
+  ],
+  "edges": [
+   {
+    "id": "at",
+    "source": "a",
+    "target": {
+     "node": "t"
+    },
+    "type": "circuit",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      400,
+      -260
+     ]
+    ],
+    "cuts": [
+     98.15
+    ]
+   },
+   {
+    "id": "bt",
+    "source": "b",
+    "target": {
+     "node": "t"
+    },
+    "type": "circuit",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      400,
+      -60
+     ]
+    ],
+    "cuts": [
+     5.77
+    ]
+   },
+   {
+    "id": "ct",
+    "source": "c",
+    "target": {
+     "node": "t"
+    },
+    "type": "circuit",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      100,
+      200
+     ],
+     [
+      100,
+      0
+     ]
+    ],
+    "cuts": [
+     57.74,
+     57.74
+    ]
+   },
+   {
+    "id": "dt",
+    "source": "d",
+    "target": {
+     "node": "t"
+    },
+    "type": "circuit",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      420,
+      70
+     ],
+     [
+      400,
+      70
+     ]
+    ],
+    "cuts": [
+     10,
+     10
+    ]
+   }
+  ],
+  "paths": [
+   {
+    "id": "at",
+    "path": [
+     "M",
+     -130,
+     -260,
+     "L",
+     301.85,
+     -260,
+     400,
+     -89.999,
+     400,
+     -42.5
+    ]
+   },
+   {
+    "id": "bt",
+    "path": [
+     "M",
+     -130,
+     -60,
+     "L",
+     394.23,
+     -60,
+     400,
+     -50.006
+    ]
+   },
+   {
+    "id": "ct",
+    "path": [
+     "M",
+     -130,
+     200,
+     "L",
+     42.265,
+     200,
+     157.735,
+     0,
+     317.5,
+     0
+    ]
+   },
+   {
+    "id": "dt",
+    "path": [
+     "M",
+     420,
+     370,
+     "L",
+     420,
+     87.321,
+     400,
+     52.679,
+     400,
+     42.5
+    ]
+   }
+  ]
+ },
+ {
+  "name": "circuit: rövid közös törzs, eltérő kinézet külön",
+  "nodes": [
+   {
+    "id": "t",
+    "type": "box",
+    "text": "t",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 400,
+     "y": 0
+    },
+    "w": 140,
+    "h": 60
+   },
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -200,
+     "y": -260
+    },
+    "w": 140,
+    "h": 60
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -200,
+     "y": -60
+    },
+    "w": 140,
+    "h": 60
+   }
+  ],
+  "edges": [
+   {
+    "id": "at",
+    "source": "a",
+    "target": {
+     "node": "t"
+    },
+    "type": "circuit",
+    "appearance": "plain",
+    "endArrow": true,
+    "via": [
+     [
+      400,
+      -260
+     ]
+    ],
+    "cuts": [
+     98.15
+    ]
+   },
+   {
+    "id": "bt",
+    "source": "b",
+    "target": {
+     "node": "t"
+    },
+    "type": "circuit",
+    "appearance": "dashed",
+    "endArrow": true,
+    "via": [
+     [
+      400,
+      -60
+     ]
+    ],
+    "cuts": [
+     5.77
+    ]
+   }
+  ],
+  "paths": [
+   {
+    "id": "at",
+    "path": [
+     "M",
+     -130,
+     -260,
+     "L",
+     301.85,
+     -260,
+     400,
+     -89.999,
+     400,
+     -42.5
+    ]
+   },
+   {
+    "id": "bt",
+    "path": [
+     "M",
+     -130,
+     -60,
+     "L",
+     394.23,
+     -60,
+     400,
+     -50.006,
+     400,
+     -42.5
     ]
    }
   ]

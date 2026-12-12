@@ -147,3 +147,27 @@ kettévágása csomóponttal.
    derékszögű típus kikapcsolása.
 3. Ferdítés (`cuts`), kapuk ferde szakaszon, közös törzs ferde ágakkal.
 4. Tesztek, próbalap, jegyzetek (`CHANGES.md`, `DONE.md`, `TODO.md`, `README.md`, útmutató).
+
+## 8. Kiegészítés (2026-12-12): derékszög nincs, a felirat helyet kap
+
+**Derékszög nincs** (a felhasználó kérése: „90° tiltott”). A ferdítés (`circuit-core.js`) sarkonként legalább 14-es
+levágást ad; ha ekkora sehol nem fér el (dobozok, más vonalak), akkor a dobozokat kerülő legnagyobbat (több
+kereszteződéssel, ezekre kapu kerül); ha az sem, a sarok a szár teljes szabad részét kapja: a ferde szakasz a
+szomszéd sarokéval vagy a vég melletti rövid egyenessel ér össze, a fordulás így 30° / 60°. A nyílhegy nélküli vég
+mellett csak a rajzoló rövid vége (4) marad egyenes, nyílhegynél a nyílhegy hossza; ha a szár ennél alig hosszabb,
+a ferde szakasz a nyílhegyig ér. A köteg közös sarkán a tagok legkisebb levágása, de ha az 14 alatti, a szűk hely
+legkisebbike. A még nem vezetett Circuit vonal (tárolt levágás nélkül) alap levágása 40 (mindkét rajzolóban).
+Teszt: `Tests/Editor/circuit-core.mjs` (a rögzített lapokon nincs derékszögű fordulás, csak 0° / 60° / 90° / 120°).
+
+**A vonal felirata** (a szerkesztő a kérésben küldi: `geometry.js wireLabelExtent` – szélesség, magasság, mód):
+- vezetés (`route-core.js`, vonal `label`): a felirat a vonal leghosszabb szakaszára kerül; a sávkiosztásban ez a
+  szakasz a felirat fél vastagságával (+4) távolabb áll a szomszédjaitól (ha a folyosó engedi, különben arányosan
+  szűkül), és a más sávba került, túl közel futó párhuzamos szakaszokat a folyosójukon belül arrébb tolja;
+- közös törzs: feliratos köteg elágazása a közös doboz felé tolódik, hogy az ágakon a felirat elférjen;
+- ferdítés: a feliratos vonal leghosszabb szárán a felirat hossza (+16) egyenes marad, ha a derékszög nélkül elfér;
+- rendezés (`arrange-core.js`, kérés `labels`: „forrás>cél” → méret): a fa és a rétegzett elrendezés szintjei között,
+  a rácsban és a szétcsúsztatásnál a feliratos vonal két doboza között a felirat hossza + 48 hely marad (vízszintes
+  felirat függőleges vonalon csak a magasságát kéri).
+A Swift-vezetésben és -rendezésben (MCP) nincs párja; a rögzített esetekben nincs felirat, így az egyezés megmarad.
+Teszt: `Tests/Editor/layout-labels.mjs`. Korlát: szűk folyosóban (két doboz között) a vonalak a felirattal sem
+férnek távolabb egymástól.

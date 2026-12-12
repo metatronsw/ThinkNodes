@@ -97,6 +97,16 @@ const setups = {
   "circuit: köteg ferdén kiváló ágakkal": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 300, -200), box("b", 300, 0), box("c", 300, 200)],
     edges: [wire("e1", "h", "a", {type: "circuit", via: [[0, 0], [0, -200]], cuts: [30, 30]}), wire("e2", "h", "b", {type: "circuit"}),
       wire("e3", "h", "c", {type: "circuit", via: [[0, 0], [0, 200]], cuts: [50, 20]})]},
+  // Rövid közös törzs (docs/oldal-kozep-torzs-plan.md): a célba befutó Circuit vonalak egy pontban érnek a törzsbe;
+  // a törzset egy vonal rajzolja (egy nyílhegy), a többi az összefutási pontig; a más oldalra futó vonal külön marad.
+  "circuit: rövid közös törzs a célnál": {nodes: [box("t", 400, 0, {h: 60}), box("a", -200, -260, {h: 60}), box("b", -200, -60, {h: 60}),
+      box("c", -200, 200, {h: 60}), box("d", 420, 400, {h: 60})],
+    edges: [wire("at", "a", "t", {type: "circuit", via: [[400, -260]], cuts: [98.15]}), wire("bt", "b", "t", {type: "circuit", via: [[400, -60]], cuts: [5.77]}),
+      wire("ct", "c", "t", {type: "circuit", via: [[100, 200], [100, 0]], cuts: [57.74, 57.74]}),
+      wire("dt", "d", "t", {type: "circuit", via: [[420, 70], [400, 70]], cuts: [10, 10]})]},
+  "circuit: rövid közös törzs, eltérő kinézet külön": {nodes: [box("t", 400, 0, {h: 60}), box("a", -200, -260, {h: 60}), box("b", -200, -60, {h: 60})],
+    edges: [wire("at", "a", "t", {type: "circuit", via: [[400, -260]], cuts: [98.15]}),
+      wire("bt", "b", "t", {type: "circuit", appearance: "dashed", via: [[400, -60]], cuts: [5.77]})]},
   "köteg: egy irányban továbbhaladó ágak és eltérő megjelenés": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 200, -200), box("b", 500, -320), box("c", 300, 200)],
     edges: [wire("e1", "h", "a", {type: "ortho", via: [[0, 0], [0, -200]]}), wire("e2", "h", "b", {type: "ortho", via: [[0, 0], [0, -320]]}),
       wire("e3", "h", "c", {type: "ortho", size: 2, via: [[0, 0], [0, 200]]})]},
@@ -146,7 +156,8 @@ const tokens = d => d.match(/[A-Za-z]|-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(token =>
 // Automatikus kötegek nagy lapon: a szabály a két oldalon egyezzen (Tests/Fixtures/bundles.json; a Swift-teszt:
 // lineBundlesMatchSharedFixture). A lap: 60 doboz, köztük összefogott doboz és csomópont; vegyes megjelenésű, részben
 // kézi töréspontú vonalak, néhány vonalanként be- (bundle: true) vagy kikapcsolt (false) törzzsel; a derékszögű vonalak
-// száma a küszöb fölött.
+// száma a küszöb fölött. A vonalak egy része Circuit (a célnál rövid közös törzs, `tail`), köztük szabad helyre (`at`)
+// vagy horgonyra kötött célú, amely kimarad a törzsből.
 function bundleSheet() {
   const nodes = [], edges = [];
   for (let i = 0; i < 60; i++) nodes.push(i === 7 ? {...box("n7", 700, 0), bundle: true}
@@ -155,15 +166,25 @@ function bundleSheet() {
   const next = n => (seed = (seed * 48271) % 2147483647) % n;
   for (let i = 0; i < 260; i++) {
     const hubby = next(3) > 0, a = hubby ? [0, 7, 10, 15, 24, 25, 30, 35][next(8)] : next(60), b = next(60);
-    edges.push(wire("e" + i, "n" + (i % 2 ? a : b), "n" + (i % 2 ? b : a), {type: i % 13 === 4 ? "straight" : "ortho",
+    const circuit = i % 5 === 1 || i % 5 === 2;
+    edges.push(wire("e" + i, "n" + (i % 2 ? a : b), "n" + (i % 2 ? b : a), {type: i % 13 === 4 ? "straight" : circuit ? "circuit" : "ortho",
+
       ...(i % 11 === 3 ? {size: 2} : {}), ...(i % 17 === 6 ? {route: "manual"} : {}), ...(i % 23 === 9 ? {endArrow: false} : {}), ...(i % 29 === 2 ? {color: 3} : {}),
       ...(i % 31 === 7 ? {bundle: false} : {}), ...(i % 37 === 11 ? {bundle: true} : {})}));
+    const target = edges[edges.length - 1].target;
+    if (circuit && i % 7 === 3) target.at = [.25, .75];
+    if (circuit && i % 9 === 4) target.anchor = "#elem";
   }
   return {nodes, edges};
 }
 function bundlesOf({nodes: stored, edges: storedEdges}) {
   const {nodes, edges} = decodeWorksheet({nodes: stored, edges: storedEdges});
-  return [...lineBundles(edges, new Map(nodes.map(node => [node.id, node])))].map(([id, bundle]) => ({id, hub: bundle.hub, atSource: bundle.atSource}))
+  // A köteg jelében a kinézet kódolása a két oldalon eltér (csak a saját oldalán belül számít): a jel helyett a fajtája
+  // (`kind`: tail / out / in / kézi) és a csoport (a jelű kötegtagok közül a legkisebb azonosító) kerül a fixture-be.
+  const found = [...lineBundles(edges, new Map(nodes.map(node => [node.id, node])))], first = new Map();
+  for (const [id, bundle] of found) if (!first.has(bundle.key) || id < first.get(bundle.key)) first.set(bundle.key, id);
+  const kind = key => /\|(tail|out|in)$/.exec(key)?.[1] ?? "";
+  return found.map(([id, bundle]) => ({id, kind: kind(bundle.key), group: first.get(bundle.key), hub: bundle.hub, atSource: bundle.atSource, ...(bundle.tail ? {tail: true} : {})}))
     .sort((a, b) => a.id < b.id ? -1 : 1);
 }
 const bundleFixture = "Tests/Fixtures/bundles.json";
@@ -206,10 +227,13 @@ if (process.argv.includes("--write")) {
   // Automatikus kötegek: a tárolt lapon ugyanaz, mint a szerveren; a küszöb alatt nincs automatikus köteg.
   const stored = JSON.parse(readFileSync(bundleFixture, "utf8"));
   assert.deepStrictEqual(bundlesOf(stored), stored.bundles, "a kötegek eltérnek a tárolttól (--write)");
-  assert.ok(stored.edges.filter(edge => edge.type === "ortho").length >= autoBundleFrom && stored.bundles.some(item => item.hub !== "n7"), "van automatikus köteg");
-  const few = bundlesOf({nodes: stored.nodes, edges: stored.edges.slice(0, 150)});
   const own = new Set(stored.edges.filter(edge => edge.bundle === true).map(edge => edge.id));
-  assert.ok(few.length > 0 && few.every(item => item.hub === "n7" || own.has(item.id)), "kis lapon csak az összefogott doboz és a saját törzsű vonal kötegel");
+  assert.ok(stored.edges.filter(edge => edge.type === "ortho" || edge.type === "circuit").length >= autoBundleFrom
+    && stored.bundles.some(item => item.hub !== "n7" && !item.tail && !own.has(item.id)), "van automatikus köteg");
+  // A Circuit vonal rövid törzse (`tail`) nem automatikus köteg: a küszöb alatt is megvan.
+  const few = bundlesOf({nodes: stored.nodes, edges: stored.edges.slice(0, 150)});
+  assert.ok(few.length > 0 && few.every(item => item.hub === "n7" || own.has(item.id) || item.tail), "kis lapon csak az összefogott doboz és a saját törzsű vonal kötegel");
+  assert.ok(few.some(item => item.tail), "kis lapon is van rövid törzs");
   assert.ok(few.some(item => own.has(item.id)), "a vonal saját törzse kis lapon is kötegel");
   // Kettévágás (csomópont beszúrása): a két fél az eddigi úton, a hidak a saját felükön.
   const cut = splitOrthoPath({from: {x: 0, y: 0}, points: [{x: 100, y: 0}, {x: 100, y: 200}], to: {x: 300, y: 200}}, {x: 103, y: 120},

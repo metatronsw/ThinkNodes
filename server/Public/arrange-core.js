@@ -7,12 +7,12 @@
 //   StaticBoxes.swift   staticBelowHeight, plainCommentLayout, sansLetter, sansWidth (a `sansWidths` táblával)
 //   DrawingModel.swift  Idea / Connection / Worksheet init(from:)        → decodeNode, decodeEdge, decodeSheet
 // A név és a megjegyzés tördelése a geometry.js közös függvényeivel megy (nameLayout, commentRows, textWidth, wrapRuns).
-import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=62";
+import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=63";
 
 // Az elrendezések a Swift sorrendjében (OutlineLayout.allCases).
 export const arrangeLayouts = ["down", "right", "grid", "radial", "playful", "layered"];
 
-const siblingGap = 32, levelGap = 80, rootGap = 64, gridGap = 40, padding = 24;
+const labelPadding = 48, siblingGap = 32, levelGap = 80, rootGap = 64, gridGap = 40, padding = 24;
 const separateByGridFrom = 200;
 
 // Megszakítás (hooks.cancelled): a rendezés kivétellel áll le, az eredmény null.
@@ -204,6 +204,25 @@ function decodeSheet(sheet) {
 function placement(outline, leaf, extra, hooks) {
   const {nodes, links, layout} = outline;
   const index = firstWins(nodes.map((node, i) => [node.id, i]));
+  // A vonalak felirata (a szerkesztő kéréséből; a Swift-rendezésben nincs párja): két doboz között a felirat a vonal
+  // mentén elférjen. `vertical`: a vonal függőlegesen fut (vízszintes feliratnál ekkor a magasság számít). 0: nincs.
+  const labelled = outline.labels ?? null;
+  const labelGap = (i, j, vertical) => {
+    if (!labelled) return 0;
+    const one = labelled.get(nodes[i].id + ">" + nodes[j].id) ?? labelled.get(nodes[j].id + ">" + nodes[i].id);
+    return one ? (one[2] === 2 && vertical ? one[1] : one[0]) + labelPadding : 0;
+  };
+  // A csoport tagjai közti legnagyobb feliratigény (a rácshoz és a szétcsúsztatáshoz).
+  const groupLabelGap = (members, vertical) => {
+    if (!labelled) return 0;
+    const inGroup = new Set(members);
+    let need = 0;
+    for (const [key, one] of labelled) {
+      const [a, b] = key.split(">"), i = index.get(a), j = index.get(b);
+      if (i !== undefined && j !== undefined && inGroup.has(i) && inGroup.has(j)) need = Math.max(need, (one[2] === 2 && vertical ? one[1] : one[0]) + labelPadding);
+    }
+    return need;
+  };
   let done = 0;
   const tick = count => {
     if (hooks.cancelled?.()) throw cancelledMark;
@@ -326,8 +345,14 @@ function placement(outline, leaf, extra, hooks) {
     }
     // Helyek: a doboz a fölötte lévő szomszédai közepe alá igyekszik, a sorban az előző után.
     const centre = new Map(), topOf = new Map();
+    // A sor alatti rés: a következő sorba tartó feliratos vonalak szerint is.
+    const after = rows.map(() => levelGap);
+    for (const [from, to] of arrows) {
+      const a = rank.get(from), b = rank.get(to);
+      if (a !== undefined && b !== undefined && Math.abs(a - b) === 1) after[Math.min(a, b)] = Math.max(after[Math.min(a, b)], labelGap(from, to, true));
+    }
     let y = 0;
-    for (const row of rows) {
+    rows.forEach((row, r) => {
       let cursor = -Infinity, packed = 0;
       for (const i of row) {
         const neighbours = above.get(i) ?? [];
@@ -337,12 +362,12 @@ function placement(outline, leaf, extra, hooks) {
         cursor = x + size[i].w / 2 + siblingGap;
         packed = cursor;
       }
-      y += Math.max(0, most(row.map(i => size[i].h))) + levelGap;
-    }
+      y += Math.max(0, most(row.map(i => size[i].h))) + after[r];
+    });
     const left = least(members.map(i => centre.get(i) - size[i].w / 2)), right = most(members.map(i => centre.get(i) + size[i].w / 2));
     const place = new Map();
     for (const i of members) place.set(i, {x: centre.get(i) - size[i].w / 2 - left, y: topOf.get(i)});
-    return {w: right - left, h: y - levelGap, place};
+    return {w: right - left, h: y - (after[rows.length - 1] ?? levelGap), place};
   }
 
   // Rács (Outline.grid): szigorúan egyforma cellák, különben soronként / oszloponként a legnagyobb elemhez igazítva.
@@ -361,14 +386,15 @@ function placement(outline, leaf, extra, hooks) {
       heights = heights.map(() => Math.max(0, most(heights)));
     }
     const lefts = [], tops = [];
+    const gapX = Math.max(gridGap, groupLabelGap(members, false)), gapY = Math.max(gridGap, groupLabelGap(members, true));
     let x = 0, y = 0;
-    for (const width of widths) { lefts.push(x); x += width + gridGap; }
-    for (const height of heights) { tops.push(y); y += height + gridGap; }
+    for (const width of widths) { lefts.push(x); x += width + gapX; }
+    for (const height of heights) { tops.push(y); y += height + gapY; }
     members.forEach((i, n) => {
       const column = n % columns, row = Math.trunc(n / columns);
       place.set(i, {x: lefts[column] + (widths[column] - size[i].w) / 2, y: tops[row] + (heights[row] - size[i].h) / 2});
     });
-    return {w: x - gridGap, h: y - gridGap, place};
+    return {w: x - gapX, h: y - gapY, place};
   }
 
   // Fa (Outline.tree): a részfák a körvonaluk szerint tolódnak össze, a szülő a gyerekei közepe fölött áll.
@@ -376,8 +402,11 @@ function placement(outline, leaf, extra, hooks) {
     const place = new Map(), across = layout === "right";
     const breadth = i => across ? size[i].h : size[i].w, depth = i => across ? size[i].w : size[i].h;
     const levels = [];
+    const after = [];
     function measure(i, level) {
       if (levels.length <= level) levels.push(0);
+      if (after.length <= level) after.push(levelGap);
+      for (const child of kids.get(i) ?? []) after[level] = Math.max(after[level], labelGap(i, child, !across));
       levels[level] = Math.max(levels[level], depth(i));
       for (const child of kids.get(i) ?? []) measure(child, level + 1);
     }
@@ -413,14 +442,14 @@ function placement(outline, leaf, extra, hooks) {
     const low = whole.merged.length ? least(whole.merged.map(span => span.lo)) : 0, high = whole.merged.length ? most(whole.merged.map(span => span.hi)) : 0;
     const starts = [];
     let offset = 0;
-    for (const level of levels) { starts.push(offset); offset += level + levelGap; }
+    levels.forEach((level, n) => { starts.push(offset); offset += level + after[n]; });
     function put(i, centre, level) {
       const a = centre - breadth(i) / 2, d = starts[level];
       place.set(i, across ? {x: d, y: a} : {x: a, y: d});
       (kids.get(i) ?? []).forEach((child, n) => put(child, centre + (shift.get(i)?.[n] ?? 0), level + 1));
     }
     roots.forEach((root, n) => put(root, whole.offsets[n] - low, 0));
-    const wide = high - low, deep = offset - levelGap;
+    const wide = high - low, deep = offset - (after[levels.length - 1] ?? levelGap);
     return across ? {w: deep, h: wide, place} : {w: wide, h: deep, place};
   }
 
@@ -518,7 +547,7 @@ function placement(outline, leaf, extra, hooks) {
       if (!at) return null;
       xs[n] = at.x; ys[n] = at.y;
     }
-    const w = members.map(i => size[i].w), h = members.map(i => size[i].h), margin = 26;
+    const w = members.map(i => size[i].w), h = members.map(i => size[i].h), margin = Math.max(26, groupLabelGap(members, false));
     // Egy pár: ha fedik egymást, a kisebb átfedés irányában szétcsúsznak; igaz, ha mozdultak.
     function push(a, b) {
       const dx = xs[b] - xs[a], dy = ys[b] - ys[a];
@@ -615,7 +644,7 @@ function placement(outline, leaf, extra, hooks) {
 // MARK: - A lap rendezése (McpStyle.swift)
 
 // Worksheet.arrange(_:kept:only:inside:): a `nodes` és az `edges` helyben módosul; eredmény: az elmozdított dobozok száma.
-function arrangeSheet(nodes, edges, layout, only, inside, hooks) {
+function arrangeSheet(nodes, edges, layout, only, inside, hooks, labels = null) {
   if (!nodes.length) return 0;
   const all = firstWins(nodes.map((node, i) => [node.id, i]));
   const parentOf = i => nodes[i].parent == null ? undefined : all.get(nodes[i].parent);
@@ -675,7 +704,7 @@ function arrangeSheet(nodes, edges, layout, only, inside, hooks) {
     // Rétegzett elrendezésnél a fán kívüli vonalak is számítanak.
     links: layout !== "layered" ? [] : edges.filter(edge => edge.source != null && edge.target.node != null && index.has(edge.source) && index.has(edge.target.node))
       .map(edge => ({from: edge.source, to: edge.target.node})),
-    layout,
+    layout, labels,
   };
   const old = nodes.map(node => ({...node, position: {...node.position}}));
   // A doboz neve (fölötte) és megjegyzése (alatta) is helyet kap: rendezés után nem lóg másik dobozra.
@@ -808,6 +837,15 @@ function makeRoom(nodes, grown, was, all, pinned) {
 // Eredmény: {boxes: {doboz: [x, y, szélesség, magasság]}, ends: {vonal: {source?: [x, y], target?: [x, y]}}} – csak a
 // megváltozott dobozok és szabad vonalvégek; ismeretlen elrendezésnél és a vázlat hibájánál (pl. túl nagy konténer) üres.
 // Megszakításkor (hooks.cancelled) null.
+// A kérés felirat-listája ({"forrás>cél": [szélesség, magasság, mód]}, a mód 2: vízszintes felirat) → Map; üresen null.
+function labelMap(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const map = new Map();
+  for (const [key, value] of Object.entries(raw)) {
+    if (Array.isArray(value) && value.length >= 3 && value.slice(0, 3).every(item => typeof item === "number" && Number.isFinite(item))) map.set(key, value);
+  }
+  return map.size ? map : null;
+}
 export function arrangeRequest(request, hooks = {}) {
   const response = {boxes: {}, ends: {}};
   if (!arrangeLayouts.includes(request?.layout)) return response;
@@ -816,7 +854,7 @@ export function arrangeRequest(request, hooks = {}) {
   const lines = firstWins(sheet.edges.map(edge => [edge.id, {sourcePoint: edge.sourcePoint, point: edge.target.point}]));
   try {
     arrangeSheet(sheet.nodes, sheet.edges, request.layout, Array.isArray(request.only) ? new Set(request.only) : null,
-      typeof request.inside === "string" ? request.inside : null, hooks);
+      typeof request.inside === "string" ? request.inside : null, hooks, labelMap(request.labels));
   } catch (error) {
     if (error === cancelledMark) return null;
     if (error instanceof OutlineError) return response;

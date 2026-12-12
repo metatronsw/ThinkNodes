@@ -6,8 +6,17 @@ Jelölés – minden tétel ezzel kezdődik:
 ## Nyitott
 
 ### Circuit vonal, vezetés és rendezés a böngészőben (2026-12-12)
-- A Circuit vonal (ferdítés, kapuk, közös törzs) böngészős próbája és a szerveres rajz egyezése szemmel: a commit után következik (Chrome, `test/circuit`).
-- Nincs mérve: a háttérszálas vezetés és rendezés ideje nagy lapon (1000 doboz), és hogy a fagyás megszűnt-e; a húzás indulási késése a változás után (`chrome-dragdelay.mjs`).
++ A Circuit vonal szemmel (Chrome, Safari): ferdítés, kapuk, közös törzs, húzás közbeni alak, visszavonás. Géppel ellenőrizve (2026-12-12, Chrome, `test/circuit/atvaltas`, `test/circuit/torzs`): megnyitáskor a derékszögű vonalak Circuit-té válnak és újravezetődnek, csak 0° / 60° / 90° / 120°-os szakaszok, 30° és 60°-os fordulások (derékszög nincs), a `cuts` mentődik, nincs hiba; a szerveres rajz egyezése a közös fixture-rel (wires.json).
+- Feliratos vonal szűk folyosóban (két doboz között): a szomszéd vonalak a felirattal sem kerülnek távolabb (a rögzített nagy lapon a feliratos szakaszok ~⅓-ánál marad túl közeli szomszéd, felirat nélkül ~⅔).
+* A szerveres (MCP) rendezés és vezetés a vonalfeliratot nem veszi figyelembe (csak a böngészős); kell-e a Swift-oldalon is?
+- Nincs mérve böngészőben: a háttérszálas vezetés és rendezés ideje nagy lapon, és hogy a fagyás megszűnt-e; a húzás indulási késése a változás után (`chrome-dragdelay.mjs`). Node-ban mérve (2026-12-12, `Tests/Perf/node-circuit.mjs`): 1600 doboz / 2624 Circuit vonal vezetése 0,7 s, ferdítése 0,2 s.
+- A vezetés idejének nagyobbik része az A* keresés (`search`, route-core.js); gyorsítása csak a Swift-párjával együtt (a `route-core.json` egyezés miatt), vagy a böngészős változat külön útra lépésével lehetséges.
++ Oldalközép és rövid törzs szemmel (`test/circuit/oldalkozep`, nagy lapon is): géppel ellenőrizve Chrome-ban (egy pontban futnak be az ágak, egy nyíl, derékszög nincs, hiba nincs).
++ Vizuális lapok szemmel (`test/vizualis`, 9 lap): a `chrome-vizualis.mjs` géppel hibátlannak találja (2026-12-12); a sűrű nagy lap és a konténerek közti vonalak olvashatóságát csak szemmel lehet megítélni.
+- Rövid törzs, kétszintű keresztezés: ha két ág a törzs előtti és az azt megelőző szakaszán is egymás mellett fut, és csak a kettő együttes cseréje oldaná fel (nagy lap: e131 és e134), az ágak keresztezik egymást; a csere most szakaszonként, egyesével történik.
+- Rövid törzs, L alakú ág: az egyetlen sarkú ág sarka a forrásdobozhoz kötött, ha a 60°-os ferde nem ér el a 100-as törzs elejéig, hosszabb törzzsel fut be (nagy lap: e107, 117 px); az útkereső adhatna neki egy kitérőt.
+- Azonos irányba induló ágak közös ferde szakasza: a rövid törzs csoportjában két ág ugyanazon a 60°-os ferdén fut a törzsig (géppel elfogadott, de szemre egy vonalnak tűnhet).
+- Rövid törzs: ha a törzs előtti szakasz a dobozok közti folyosóba nem fér úgy, hogy a ferde ág pont az összefutási pontba érjen, az ág egyenesen fut tovább a törzsön (a törzsbe egy másik pontban csatlakozik); kézi vonalnál (manual) és szabad helyre kötött végnél nincs törzs.
 + Safariban nincs kipróbálva a háttérszál (modul-Worker) és a Circuit rajz.
 - A szerveres rendezés zárolt dobozok kikerülésénél halmazon megy végig (`pinned.first(where:)`, `McpStyle.swift`): két zárolt doboznál futásonként más eredmény lehet; a böngészős változat a legkisebb sorszámút veszi.
 - A fájl-, előnézet- és grafikondoboz alatti megjegyzés foglalt magasságát a szerver más szélességméréssel számolja, mint amivel rajzolja (`plainCommentLayout`), néha több helyet hagy.

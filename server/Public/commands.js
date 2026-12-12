@@ -10,7 +10,7 @@
 // A vonalgráf a szerver LineGraph.swift párja (MCP: find_lines, find_path): ugyanazok a szabályok – a csomópont nem
 // doboz, a rajta átmenő vonal egy kapcsolat, csak dobozra kötött mindkét végű vonal számít.
 
-import {lineAppearances, lineTypes, shapes} from "./geometry.js?v=62";
+import {lineAppearances, lineTypes, shapes} from "./geometry.js?v=63";
 
 /// Kisbetűs, ékezet nélküli alak: a parancsszavak így ékezet nélkül is beírhatók („ut” → „út”). A hossz nem változik
 /// (az ékezetes betű egy betű marad), így az ékezet nélküli egyezés hossza az eredeti szövegre is érvényes.

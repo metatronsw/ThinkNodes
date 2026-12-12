@@ -25,6 +25,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Útkereső: ritka gráf a teljes finom rács helyett (1000 szórt doboznál a rács 210 MB), utána kötegelt párhuzamos keresés több szálon.
 
 # Circuit vonal (`server/docs/kliens-vezetes-circuit-plan.md`)
+- Félretett mérés (2026-12-12, zárolt képernyő miatt): nagy lapon (1000 doboz) a háttérszálas vezetés és rendezés ideje, megszűnt-e a fagyás; a húzás indulási késése (`chrome-dragdelay.mjs`). Előtte szólni kell, a képernyő legyen feloldva és ébren.
 * A derékszögű vonal böngészős útkeresőjének visszakapcsolása (most nem választható; a rajzoló és a szerveres útkereső megvan).
 * Ferde (30°-os, lapos) szakasz ott, ahol a 60°-os nem fér el; íves sarkok később.
 * MCP-ből felvett Circuit vonal: a szerver nem vezeti (a lap megnyitásáig egyszerű alakban áll). Kell-e a szerveren is a váz vezetése (a Swift útkeresővel) és a ferdítés?

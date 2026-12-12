@@ -26,7 +26,7 @@ import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=3";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {isRoutedType, orthoRoute, orthoBox, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout} from "./geometry.js?v=62";
+import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=63";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=27";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -2134,10 +2134,10 @@ createApp({
     function layoutJob(kind, request, onProgress) {
       const text = JSON.stringify(request);
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=2").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=5").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=2", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=5", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -3072,11 +3072,20 @@ createApp({
         const s = routeEnd(edge, "source", nodes), t = routeEnd(edge, "target", nodes);
         if (!s || !t) continue;
         const line = {id: edge.id, s, t, width: edgePaint(edge).lineWidth};
-        if (edge.type === "circuit") line.circuit = true;
+        if (edge.type === "circuit") {
+          line.circuit = true; line.heads = [edge.startArrow ?? false, edge.endArrow ?? true]; line.look = bundleLook(edge);
+          // A nyílhegyek hossza (route-core.js: a nyilas vég kilépési pontja legalább ennyire a doboztól).
+          const head = Math.round(arrowLength(edgePaint(edge).width) * 10) / 10;
+          line.arrows = line.heads.map(on => on ? head : 0);
+        }
+        // A felirat helyigénye (route-core.js: szélesebb sáv, az elágazás a közös doboz felé; circuit-core.js: egyenes szár).
+        const extent = wireLabelExtent(edge);
+        if (extent) line.label = [Math.round(extent.w), Math.round(extent.h), extent.mode === "flat" ? 2 : extent.mode === "inline" ? 1 : 0];
         if (edge.via?.length) { line.via = edge.via; if (edge.viaAt) line.at = edge.viaAt; }
         if (edge.route === "manual") line.manual = true;
         const bundle = bundles.get(edge.id);
-        if (bundle) line.bundle = bundle.key;
+        // A rövid közös törzs (Circuit, becsatlakozó vég) nem köteg az útkeresőnek: csak a jele megy (route-core.js `tail`).
+        if (bundle?.tail) line.tail = bundle.key; else if (bundle) line.bundle = bundle.key;
         // A vég azonossága a dobozához mérve: a doboz mozgatása nem változtat rajta, az átkötés igen.
         const place = (end) => [end.node ?? "", end.pinned ? 1 : 0, end.node ? end.x - nodes.get(end.node).position.x : end.x, end.node ? end.y - nodes.get(end.node).position.y : end.y];
         const mark = JSON.stringify([place(s), place(t), line.manual ? 1 : 0, line.bundle ?? ""]);
@@ -3227,7 +3236,13 @@ createApp({
       if (arranging || readOnly || !board.value) return;
       arranging = true;
       const sheet = board.value;
-      const run = layoutJob("arrange", {sheet: encodeWorksheet(toRaw(sheet)), layout, only: scope.only, inside: scope.inside},
+      // A vonalak felirata (arrange-core.js): a két doboz között a felirat is elférjen. Kulcs: "forrás>cél".
+      const labels = {};
+      for (const edge of sheet.edges) {
+        const extent = edge.source && edge.target?.node ? wireLabelExtent(edge) : null;
+        if (extent) labels[edge.source + ">" + edge.target.node] = [Math.round(extent.w), Math.round(extent.h), extent.mode === "flat" ? 2 : extent.mode === "inline" ? 1 : 0];
+      }
+      const run = layoutJob("arrange", {sheet: encodeWorksheet(toRaw(sheet)), layout, only: scope.only, inside: scope.inside, labels},
         (done, total) => workProgress(work, done, total));
       const work = startWork("Dobozok rendezése…", run.cancel);
       try {
@@ -3308,7 +3323,34 @@ createApp({
       if (readOnly || !board.value) return;
       const edges = board.value.edges, old = edges.filter(edge => edge.type === "ortho");
       if (old.length) { for (const edge of old) edge.type = "circuit"; modified(); return; }
-      if (edges.some(edge => edge.type === "circuit" && (!edge.via?.length || !edge.cuts))) { routeWanted.refresh = true; scheduleRouting(); }
+      // Vezetetlen Circuit vonal: nincs útja, vagy van sarka, de nincs levágása (a sarok nélküli, egyenes vonalnak nincs
+      // tárolt `cuts` mezője – az üres listát a mentés elhagyja –, ezért az nem számít vezetetlennek).
+      const byID = new Map(board.value.nodes.map(node => [node.id, node]));
+      const unrouted = edge => {
+        if (edge.type !== "circuit") return false;
+        if (!edge.via?.length) return true;
+        if (edge.cuts) return false;
+        const s = byID.get(edge.source), t = byID.get(edge.target?.node);
+        if (!s || !t) return true;
+        return orthoRoute(orthoBox(s, s.position), orthoBox(t, t.position), edge.via, edge.viaAt).points.length > 0;
+      };
+      // Ferde végű Circuit vonal (a „soha nem csatlakozik ferdén” szabály előtt vezetve: a doboz előtt legalább 6 egyenes
+      // kell, route-core.js `endStraight`): név szerint újravezetődik. A szabad helyre, horgonyra kötött, kézi és
+      // csomóponti vég kivétel.
+      const slanted = edge => {
+        if (edge.type !== "circuit" || !edge.via?.length || !edge.cuts?.length || edge.route === "manual") return false;
+        const s = byID.get(edge.source), t = byID.get(edge.target?.node);
+        if (!s || !t || s === t) return false;
+        const r = circuitRoute(orthoRoute(orthoBox(s, s.position), orthoBox(t, t.position), edge.via, edge.viaAt), edge.cuts);
+        const p = [r.from, ...r.points, r.to];
+        const square = (a, b) => (Math.abs(a.x - b.x) < .5 || Math.abs(a.y - b.y) < .5) && Math.hypot(a.x - b.x, a.y - b.y) >= 5.5;
+        const free = end => end === "source" ? edge.sourceAt || edge.sourceAnchor || s.type === "junction" : edge.target.at || edge.target.anchor || t.type === "junction";
+        return (!free("source") && !square(p[0], p[1])) || (!free("target") && !square(p.at(-1), p.at(-2)));
+      };
+      const redo = edges.filter(slanted);
+      for (const edge of redo) routeWanted.only.add(edge.id);
+      if (edges.some(unrouted)) routeWanted.refresh = true;
+      if (redo.length || routeWanted.refresh) scheduleRouting();
     }
 
     const center = () => [size.value.width / 2, size.value.height / 2];

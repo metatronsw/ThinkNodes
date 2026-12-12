@@ -1,4 +1,4 @@
-import {displayShape, polygonVertices, capsuleVertices} from "./geometry.js?v=62";
+import {displayShape, polygonVertices, capsuleVertices} from "./geometry.js?v=63";
 
 // Positions stay in worksheet coordinates when a node changes parent.
 export function ancestors(node, byID) {

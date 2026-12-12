@@ -1079,6 +1079,8 @@ package struct LineBundle: Sendable, Equatable {
     package var key: String
     package var hub: String
     package var atSource: Bool
+    /// Rövid közös törzs (Circuit vonal becsatlakozó vége, docs/oldal-kozep-torzs-plan.md): csak a rajzolók fogják össze.
+    package var tail = false
 }
 
 extension Worksheet {
@@ -1100,10 +1102,19 @@ extension Worksheet {
             if edge.bundle == true, let hub = edge.source, byID[hub].map({ !$0.isJunction }) == true {
                 result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: true)
             } else if let hub = edge.source, byID[hub]?.bundle == true { result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: true) }
-            else if let hub = edge.target.node, byID[hub]?.bundle == true { result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: false) }
+            else if edge.type != .circuit, let hub = edge.target.node, byID[hub]?.bundle == true { result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: false) }
             else { free.append(edge) }
         }
-        guard result.count + free.count >= Self.autoBundleFrom else { return result }
+        if result.count + free.count >= Self.autoBundleFrom { autoBundles(free, byID, into: &result) }
+        // Circuit vonal: a becsatlakozó végen a rövid közös törzs csoportja (geometry.js lineBundles).
+        for edge in free where edge.type == .circuit && result[edge.id] == nil && !edge.isManualRoute && edge.source != edge.target.node {
+            guard edge.target.anchor == nil, edge.target.at == nil, let hub = edge.target.node, let node = byID[hub], !node.isJunction else { continue }
+            result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook + "|tail", hub: hub, atSource: false, tail: true)
+        }
+        return result
+    }
+
+    private func autoBundles(_ free: [Connection], _ byID: [String: Idea], into result: inout [String: LineBundle]) {
         func ends(_ edge: Connection) -> (out: String?, into: String?) {
             guard !edge.isManualRoute, edge.source != edge.target.node else { return (nil, nil) }
             func hub(_ id: String?) -> String? { id.flatMap { byID[$0] }.flatMap { $0.isJunction ? nil : $0.id } }
@@ -1115,9 +1126,8 @@ extension Worksheet {
             let (out, into) = ends(edge)
             let leaving = out.map { sizes[$0] ?? 0 } ?? 0, arriving = into.map { sizes[$0] ?? 0 } ?? 0
             if let out, let hub = edge.source, leaving >= Self.autoBundleSize, leaving >= arriving { result[edge.id] = LineBundle(key: out, hub: hub, atSource: true) }
-            else if let into, let hub = edge.target.node, arriving >= Self.autoBundleSize { result[edge.id] = LineBundle(key: into, hub: hub, atSource: false) }
+            else if let into, let hub = edge.target.node, arriving >= Self.autoBundleSize, edge.type != .circuit { result[edge.id] = LineBundle(key: into, hub: hub, atSource: false) }
         }
-        return result
     }
 
     /// A lap dobozai akadályként (a csomópont pontként).
