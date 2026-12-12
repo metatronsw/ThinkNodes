@@ -997,7 +997,9 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
   const wavy = type === "wavy" && !custom;
   const rounded = command === "L" && points.length && !circuit && (wavy || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
-  const wide = type !== "zigzag";
+  // Nagy lekerekítés (24) csak a hosszú szakaszokon; a villám és a sűrű törésű Zigzag kicsit (5) kap, különben a
+  // lekerekített csúcsok összeérnének, és a Zigzag hullámnak látszana (Rendering.swift a párja).
+  const wide = type !== "zigzag" && !(type === "lightning" && !custom);
   const corners = rounded ? roundedCorners(from, points, to, wide) : [];
   // Hidak: a tárolt pontoknál a vízszintes szakasz ívvel lép át a keresztező vonalon.
   let jumps = null, jumpRadius = 0;

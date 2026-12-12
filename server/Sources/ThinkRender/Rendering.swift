@@ -2365,7 +2365,9 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let cornerCap: Double? = ortho != nil ? 10 : nil
         let roundedLine = command == "L" && !points.isEmpty && !circuit && (ortho != nil || (edge.type == .wavy && custom == nil)
             || (graphics?.roundedWires == true && (edge.type == .lightning || edge.type == .zigzag)))
-        let corners = roundedLine ? roundedWireCorners(vertices, wide: edge.type != .zigzag, cap: cornerCap) : []
+        // Nagy lekerekítés csak a hosszú szakaszokon; a villám és a sűrű törésű Zigzag kicsit (geometry.js wide).
+        let wideCorners = edge.type != .zigzag && !(edge.type == .lightning && custom == nil)
+        let corners = roundedLine ? roundedWireCorners(vertices, wide: wideCorners, cap: cornerCap) : []
         func pair(_ point: Point) -> String { "\(number(point.x)) \(number(point.y))" }
         // A vonal a nyílhegy talpáig tart, nem a csúcsáig (editor.js wireDrawing, geometry.js wireArrow): vastag vonal
         // különben kilógna a nyílhegy mellett. Két nyílhegy rövid, egyenes vonalon legfeljebb a fél hosszig ér.
@@ -2383,7 +2385,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let startHead = head(beginning, points.first ?? ending, edge.hasStartArrow)
         let endHead = head(ending, points.last ?? beginning, edge.hasEndArrow)
         let lineCorners = corners.isEmpty ? corners
-            : roundedWireCorners([startHead.base] + points + [endHead.base], wide: edge.type != .zigzag, cap: cornerCap)
+            : roundedWireCorners([startHead.base] + points + [endHead.base], wide: wideCorners, cap: cornerCap)
         // Hidak (docs/vonal-athidalas-plan.md): a tárolt pontoknál a vízszintes szakasz ívvel lép át a keresztező vonalon.
         var jumps: [Point] = []
         if let ortho, !edge.hopPoints.isEmpty {
@@ -2405,7 +2407,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                 let level = abs(before.y - point.y) <= 0.5 && abs(point.y - after.y) <= 0.5, upright = abs(before.x - point.x) <= 0.5 && abs(point.x - after.x) <= 0.5
                 if !level && !upright { bends.append(point) }
             }
-            let jumpCorners = corners.isEmpty || bends.isEmpty ? [] : roundedWireCorners([startHead.base] + bends + [endHead.base], wide: edge.type != .zigzag, cap: cornerCap)
+            let jumpCorners = corners.isEmpty || bends.isEmpty ? [] : roundedWireCorners([startHead.base] + bends + [endHead.base], wide: wideCorners, cap: cornerCap)
             if jumpCorners.isEmpty {
                 for point in bends + [endHead.base] { parts.append(hopRun(at, point, hops: jumps, radius: radius, slanted: circuit, number: number)); at = point }
             } else {
