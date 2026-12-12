@@ -80,7 +80,19 @@ Csak akkor, ha a rajz egyértelmű marad: az összevont vonalaknak közös a vé
 szakasza félrevezető volna: nem látszana, hogy A-ból B-be vagy D-be megy. A szabály (`Worksheet.lineBundles`,
 LineRouting.swift; a szerkesztőben `lineBundles`, geometry.js – a kettő egyezését a `Tests/Fixtures/bundles.json` őrzi):
 
+- **Vonalanként** (`bundle` a vonalon, a szerkesztő `/törzs` parancsa kijelölt vonalakra): `true` – a forrás dobozánál
+  kötegel a doboz kapcsolója nélkül is; `false` – sosem kötegelt (sem a doboz kapcsolója, sem az automatikus szabály).
+  MCP-ből: `route_lines` `line_bundle: {"<vonal>": "on" | "off" | "auto"}`; a `read_sheet` a vonalon `bundle`-ként mutatja.
 - **Kézi:** az összefogott doboz (`bundle` kapcsoló) minden egyforma megjelenésű derékszögű vonala, mint eddig.
+
+**Közös elágazási oszlop** (LineRouting.swift `forkColumn`, `bundleTrunk`): az oszlop a közös doboz kilépési oldala és a
+legközelebbi előre eső társ-vég (a köteg többi vonalának másik doboza) közti rés közepén áll (a rácsban ehhez saját
+sáv van, `buildGrid`); a köteg első vonala az oszlop kijelölése után ehhez igazodva újra keres. A törzs a kilépési
+ponttól az oszlopig és az oszlopon túli egyenes folytatása az első akadályig; ezen a köteg vonala csak `forkBend` (160)
+többletköltséggel fordulhat el, így mind egy oszlopban ágazik le (fa alak). Ha nincs előre eső társ-vég, a törzs az
+első megtört vonal első egyenes szakasza. Ha a cél ennél jobban
+mellette van (pl. a doboz és az oszlop között), a vonal korábban fordul. A köteg egy érintett vonalával a társai is
+újravezetődnek (`routeScene`): a közös kilépési pontot és oszlopot csak az együtt vezetett tagok ismerik.
 - **Automatikus, nagy lapon:** ha a lapon legalább **200 derékszögű vonal** van, és egy dobozból legalább **3 egyforma
   megjelenésű** vonal indul, vagy ennyi érkezik oda, azok egy köteg.
   - a kimenők és a bejövők külön kötegek (különben a nyíl iránya nem olvasható);
@@ -103,8 +115,9 @@ editor.js `bundleShapeOf` / `renderEdge`):
 - a köteg **gazdája** (a leghosszabb rajzolt út; egyenlőnél a lapon előbb álló) a teljes útját rajzolja;
 - minden további vonal csak a saját ágát rajzolja, attól a ponttól, ahol elválik a nála hosszabb (már megrajzolt)
   vonalaktól – a leghosszabb közös szakasz végétől – a saját végéig;
-- a közös végnél egy nyílhegy (a gazdáé), az ágak végén a sajátjuk; az elágazásnál pötty (mint eddig);
-- a vonal felirata a saját ágára kerül;
+- a közös végnél egy nyílhegy (a gazdáé), az ágak végén a sajátjuk; az elágazásnál nincs pötty (2026-12-12 óta);
+- a vonal felirata a saját ágára kerül; a gazdáé (és minden tagé, amelytől később másik vonal válik el) a legtávolabbi
+  elágazási pont utáni részre, nem a közös törzsre (`labelStretch`, OrthoLine.swift és geometry.js);
 - horgonyos (élő weboldal elemére kötött) végű vonal a teljes útját rajzolja.
 
 Mérés (egységteszt, 10 vonalas automatikus köteg egy dobozból 12 cél felé): a vonalak teljes úthossza 9062, a

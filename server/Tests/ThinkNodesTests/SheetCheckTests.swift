@@ -43,6 +43,18 @@ private func has(_ issues: [[String: Any]], _ problem: String, _ fields: [String
     #expect(!boxHit)
 }
 
+// Az előnézetes (linkes) doboz alatti megjegyzés (a `text` mező) is helyet foglal: az ellenőrzés és a rendezés számol vele.
+@Test func previewBoxCommentIsCheckedAndArranged() {
+    var preview = box("elo", 0, 0)
+    preview.type = "preview"
+    preview.text = "Megjegyzés az előnézet alatt\nmásodik sor"
+    let found = problems([preview, box("lent", 0, 66, 120, 20)])
+    let commentHit = has(found, "comment_overlap", ["box": "elo", "with_id": "lent"])
+    #expect(commentHit, "\(found)")
+    let room = Outline.outside(preview)
+    #expect(room.bottom > 20, "\(room)")
+}
+
 @Test func checkFindsJunctionLabelOverlaps() {
     var hub = Idea(id: "hub", text: "elosztó csomópont", position: Point(x: 0, y: 0), width: 5, height: 5)
     hub.type = "junction"

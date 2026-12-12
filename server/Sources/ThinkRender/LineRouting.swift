@@ -20,9 +20,11 @@ package struct RouteObstacle: Sendable {
     package var x0: Double, y0: Double, x1: Double, y1: Double
     package var parent: String?
     package var dot: Bool
+    /// A doboz, amelynek a dobozon kívüli szövege (neve, megjegyzése) ez az akadály: a saját vonalainak nem akadály.
+    package var owner: String?
 
-    package init(id: String, x0: Double, y0: Double, x1: Double, y1: Double, parent: String? = nil, dot: Bool = false) {
-        self.id = id; self.x0 = x0; self.y0 = y0; self.x1 = x1; self.y1 = y1; self.parent = parent; self.dot = dot
+    package init(id: String, x0: Double, y0: Double, x1: Double, y1: Double, parent: String? = nil, dot: Bool = false, owner: String? = nil) {
+        self.id = id; self.x0 = x0; self.y0 = y0; self.x1 = x1; self.y1 = y1; self.parent = parent; self.dot = dot; self.owner = owner
     }
 }
 
@@ -125,6 +127,8 @@ private struct LineRouter {
     let fixed: [[Point]]
     let options: RouteOptions
     let byID: [String: Int]
+    /// Doboz → a dobozon kívüli szövegeinek akadályai.
+    let texts: [String: [Int]]
 
     // Rács.
     var xs: [Double] = [], ys: [Double] = []
@@ -140,6 +144,10 @@ private struct LineRouter {
     var bundleNodes: [Int: Set<String>] = [:]
     /// Köteg → a közös doboz kilépési pontja (rácspont, irány), amelyet az első vonala választott.
     var bundlePort: [String: (node: Int, direction: Int)] = [:]
+    /// Köteg → a törzs rácspontjai: az első megtört vonalának a közös dobozhoz eső egyenes szakasza (a törés pontja nélkül)
+    /// és annak egyenes folytatása. Itt a köteg vonala csak drágán fordulhat el: a tagok egy helyen, a törzs végén
+    /// (közös elágazási oszlopban) ágaznak le, nem mindegyik a saját céljánál.
+    var bundleTrunk: [String: Set<Int>] = [:]
     /// Nagy rácson (`thin`) a keresés csak a kiválasztott sávokon (és a vonal saját sávjain) fordulhat; a foglaltság és
     /// a tiltások a teljes (finom) rácson maradnak. Kis rácson minden sáv él: a keresés a régi.
     var laneX: [Bool] = [], laneY: [Bool] = []
@@ -152,10 +160,16 @@ private struct LineRouter {
     var heap = Heap()
 
     static let bend = 40.0, crossing = 26.0, share = 0.18
+    /// A köteg törzséről nem az elágazási pontban leforduló vonal többletköltsége (`bundleTrunk`): ennyi kerülőt még megér
+    /// a közös oszlop; ha a cél ennél jobban mellette van (pl. a doboz és az oszlop között), a vonal korábban fordul.
+    static let forkBend = 160.0
 
     init(obstacles: [RouteObstacle], lines: [RouteLine], fixed: [[Point]], options: RouteOptions) {
         self.obstacles = obstacles; self.lines = lines; self.fixed = fixed; self.options = options
         byID = Dictionary(obstacles.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var texts: [String: [Int]] = [:]
+        for (index, o) in obstacles.enumerated() { if let owner = o.owner { texts[owner, default: []].append(index) } }
+        self.texts = texts
     }
 
     // MARK: Rács
@@ -174,10 +188,18 @@ private struct LineRouter {
         // Érték és súly: a doboz melletti sáv kicsit drágább, mint a rés közepe vagy a végek vonala (egyenlő hosszú utak
         // közül így a rés közepén törő nyer).
         var xValues: [(Double, Double)] = [], yValues: [(Double, Double)] = []
-        let boxes = obstacles.filter { !$0.dot }
-        for o in boxes {
+        for o in obstacles where !o.dot {
             xValues.append((o.x0 - m, 1.03)); xValues.append((o.x1 + m, 1.03))
             yValues.append((o.y0 - m, 1.03)); yValues.append((o.y1 + m, 1.03))
+        }
+        // A résekhez a doboz a kívüli szövegével együtt számít (a szöveg nem külön tag: a párok száma nem nő).
+        let boxes = obstacles.filter { !$0.dot && $0.owner == nil }.map { box -> RouteObstacle in
+            var whole = box
+            for index in texts[box.id] ?? [] {
+                let t = obstacles[index]
+                whole.x0 = min(whole.x0, t.x0); whole.y0 = min(whole.y0, t.y0); whole.x1 = max(whole.x1, t.x1); whole.y1 = max(whole.y1, t.y1)
+            }
+            return whole
         }
         for line in lines {
             for end in [line.source, line.target] {
@@ -201,6 +223,32 @@ private struct LineRouter {
                         let gap = max(b.y0 - a.y1, a.y0 - b.y1)
                         if gap > least && gap < limit { let y = (b.y0 > a.y1 ? a.y1 + b.y0 : b.y1 + a.y0) / 2; yValues.append((y, 1)); gapY.append((y, gap)) }
                     }
+                }
+            }
+        }
+        // Közös törzs: a köteg dobozától minden irányban a legközelebbi társ-végig tartó rés közepe külön sáv – itt áll a
+        // közös elágazási oszlop (`forkColumn`); a doboz és a cél nem szemben álló pár, ezért a fenti résközép hiányozhat.
+        let byBox = Dictionary(boxes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var ahead: [String: [Double]] = [:]
+        for line in lines {
+            guard let bundle = line.bundle, let hubID = bundle.split(separator: "|").first.map(String.init) else { continue }
+            let other = line.source.node == hubID ? line.target : line.source
+            guard let hub = byBox[hubID], let id = other.node, let o = byBox[id] else { continue }
+            var gaps = ahead[bundle] ?? [.infinity, .infinity, .infinity, .infinity]
+            if o.x0 > hub.x1 { gaps[0] = min(gaps[0], o.x0 - hub.x1) }
+            if o.y0 > hub.y1 { gaps[1] = min(gaps[1], o.y0 - hub.y1) }
+            if o.x1 < hub.x0 { gaps[2] = min(gaps[2], hub.x0 - o.x1) }
+            if o.y1 < hub.y0 { gaps[3] = min(gaps[3], hub.y0 - o.y1) }
+            ahead[bundle] = gaps
+        }
+        for (bundle, gaps) in ahead {
+            guard let hub = bundle.split(separator: "|").first.flatMap({ byBox[String($0)] }) else { continue }
+            for (direction, gap) in gaps.enumerated() where gap.isFinite && gap > least {
+                switch direction {
+                case 0: xValues.append((hub.x1 + gap / 2, 1)); gapX.append((hub.x1 + gap / 2, gap))
+                case 1: yValues.append((hub.y1 + gap / 2, 1)); gapY.append((hub.y1 + gap / 2, gap))
+                case 2: xValues.append((hub.x0 - gap / 2, 1)); gapX.append((hub.x0 - gap / 2, gap))
+                default: yValues.append((hub.y0 - gap / 2, 1)); gapY.append((hub.y0 - gap / 2, gap))
                 }
             }
         }
@@ -314,11 +362,13 @@ private struct LineRouter {
 
     // MARK: Útkeresés
 
-    /// A vonal számára nem akadály: a végeit tartalmazó konténerek, és a saját csomópontjai.
+    /// A vonal számára nem akadály: a végeit tartalmazó konténerek, a saját csomópontjai, és a végdobozai kívüli szövege
+    /// (a rajzoló a vonal végét a szövegen túl kezdi: clearOfText).
     func excluded(_ line: RouteLine) -> [Int] {
         var result: [Int] = []
         for end in [line.source, line.target] {
             guard let node = end.node, let own = byID[node] else { continue }
+            result.append(contentsOf: texts[node] ?? [])
             if obstacles[own].dot { result.append(own) }
             var current = obstacles[own].parent, depth = 0
             while let id = current, let index = byID[id], depth < 64 { result.append(index); current = obstacles[index].parent; depth += 1 }
@@ -468,6 +518,7 @@ private struct LineRouter {
                 guard nri >= 0, nri < wide, nrj >= 0, nrj < tall else { continue }
                 let horizontal = nd % 2 == 0
                 var cost = nd != d ? Self.bend : 0, blocked = false
+                if nd != d, let bundle, bundleTrunk[bundle]?.contains(j * nx + i) == true { cost += Self.forkBend }
                 if horizontal {
                     let target = ax[nri], step = target > i ? 1 : -1, weight = even ? 1 : yWeight[j]
                     var k = i
@@ -524,6 +575,72 @@ private struct LineRouter {
         let first = path[0]
         guard let start = starts.first(where: { $0.node == first && ($0.direction < 0 || $0.direction == seed) }) else { return nil }
         return (path, start, goals[found.goal])
+    }
+
+    /// A köteg törzse (`bundleTrunk`) egy útból, a közös doboztól indulva (`path`: finom rácspontok): az első egyenes
+    /// szakasz a törés pontja nélkül, és a törés utáni egyenes folytatása az első akadályig. Egyenes (törés nélküli) útból
+    /// nincs törzs: a következő megtört vonal adja.
+    func trunkNodes(_ path: [Int]) -> Set<Int>? {
+        guard path.count >= 3 else { return nil }
+        let step = path[1] - path[0]
+        var k = 1
+        while k + 1 < path.count && path[k + 1] - path[k] == step { k += 1 }
+        guard k + 1 < path.count else { return nil }
+        var trunk = Set(path[..<k])
+        let corner = path[k], horizontal = abs(step) == 1
+        var node = corner + step
+        while node >= 0 && node < nx * ny && (!horizontal || node / nx == corner / nx) && nodeBlock[node] == 0 {
+            trunk.insert(node); node += step
+        }
+        return trunk
+    }
+
+    /// A köteg közös elágazási oszlopa (`bundleTrunk`): a közös doboz kilépési pontjától (`port`) a kilépés irányában a
+    /// legközelebbi társ-vég (a köteg többi vonalának másik doboza) felé eső rés közepéhez legközelebbi rácsvonalig tart a
+    /// törzs; ezen, és az oszlopon túli egyenes folytatásán a köteg vonala csak drágán fordulhat. Nil, ha nincs előre eső
+    /// társ-vég vagy a résben nincs rácsvonal.
+    func forkColumn(_ bundle: String, port: (node: Int, direction: Int), hubAtSource: Bool) -> Set<Int>? {
+        guard port.direction >= 0 else { return nil }
+        let horizontal = port.direction % 2 == 0
+        let sign = Double(horizontal ? Self.stepX[port.direction] : Self.stepY[port.direction])
+        let step = horizontal ? Self.stepX[port.direction] : Self.stepY[port.direction] * nx
+        let start = horizontal ? xs[port.node % nx] : ys[port.node / nx]
+        var nearest = Double.infinity
+        for line in lines where line.bundle == bundle {
+            let other = hubAtSource ? line.target : line.source
+            let edge: Double
+            if let o = host(other) { edge = horizontal ? (sign > 0 ? o.x0 : o.x1) : (sign > 0 ? o.y0 : o.y1) }
+            else { edge = horizontal ? other.centre.x : other.centre.y }
+            let ahead = (edge - start) * sign
+            if ahead > options.margin { nearest = min(nearest, ahead) }
+        }
+        guard nearest.isFinite else { return nil }
+        // A rés közepéhez legközelebbi rácspont a kilépés sorában (a doboztól és a céltól legalább fél margónyira).
+        var trunk = Set<Int>(), node = port.node, column: Int?, best = Double.infinity
+        var walked: [Int] = []
+        while node >= 0 && node < nx * ny && (!horizontal || node / nx == port.node / nx) && (node == port.node || nodeBlock[node] == 0) {
+            let along = ((horizontal ? xs[node % nx] : ys[node / nx]) - start) * sign
+            if along >= nearest - options.margin / 2 { break }
+            if along > options.margin / 2, abs(along - nearest / 2) < best { best = abs(along - nearest / 2); column = node }
+            walked.append(node); node += step
+        }
+        guard let column else { return nil }
+        for item in walked { if item == column { break }; trunk.insert(item) }
+        // Az oszlopon túli egyenes folytatás az első akadályig.
+        node = column + step
+        while node >= 0 && node < nx * ny && (!horizontal || node / nx == column / nx) && nodeBlock[node] == 0 { trunk.insert(node); node += step }
+        return trunk
+    }
+
+    /// Az `occupy` visszavonása (a köteg első vonala az oszlophoz igazodva újra keres; a jelek csak tőle valók).
+    mutating func release(_ path: [Int], bundle: String) {
+        for (a, b) in zip(path, path.dropFirst()) {
+            let horizontal = a / nx == b / nx, edge = min(a, b)
+            if horizontal { hUse[edge] -= 1; hThrough[a] -= 1; hThrough[b] -= 1 }
+            else { vUse[edge] -= 1; vThrough[a] -= 1; vThrough[b] -= 1 }
+            bundleUse[edge * 2 + (horizontal ? 0 : 1)]?.remove(bundle)
+            bundleNodes[a]?.remove(bundle); bundleNodes[b]?.remove(bundle)
+        }
     }
 
     /// A levezetett út felvétele a foglaltságba (a későbbi vonalak költségéhez).
@@ -790,14 +907,29 @@ private struct LineRouter {
             let y0 = min(line.source.centre.y, line.target.centre.y) - reach, y1 = max(line.source.centre.y, line.target.centre.y) + reach
             let near = (i0: xs.firstIndex { $0 >= x0 } ?? 0, i1: xs.lastIndex { $0 <= x1 } ?? nx - 1, j0: ys.firstIndex { $0 >= y0 } ?? 0, j1: ys.lastIndex { $0 <= y1 } ?? ny - 1)
             let whole = (i0: 0, i1: nx - 1, j0: 0, j1: ny - 1)
-            var found = search(Int32(number * 3), starts: starts, goals: goals, window: near, bundle: line.bundle)
-            if found == nil { found = search(Int32(number * 3 + 1), starts: starts, goals: goals, window: whole, bundle: line.bundle) }
+            var found = search(Int32(number * 4), starts: starts, goals: goals, window: near, bundle: line.bundle)
+            if found == nil { found = search(Int32(number * 4 + 1), starts: starts, goals: goals, window: whole, bundle: line.bundle) }
             // Ritkított sávokon nincs út: a két vég környékén minden sávval (szűk hely, amelyet a ritkítás elzárt).
-            if found == nil, thin { found = search(Int32(number * 3 + 2), starts: starts, goals: goals, window: near, bundle: line.bundle, all: true) }
-            guard let found else { result.blocked.append(line.id); continue }
+            if found == nil, thin { found = search(Int32(number * 4 + 2), starts: starts, goals: goals, window: near, bundle: line.bundle, all: true) }
+            guard var found else { result.blocked.append(line.id); continue }
             occupy(found.path, bundle: line.bundle)
             if let bundle = line.bundle, bundlePort[bundle] == nil {
                 bundlePort[bundle] = hubAtSource ? (found.start.node, found.start.direction) : (found.goal.node, found.goal.direction)
+            }
+            if let bundle = line.bundle, bundleTrunk[bundle] == nil {
+                // A köteg első vonala: a közös oszlop a doboz és a legközelebbi társ-vég közti rés közepén (`forkColumn`);
+                // az első vonal ehhez igazodva újra keres. Ha nincs ilyen rés, a törzs az első megtört vonal első szakasza.
+                if let trunk = forkColumn(bundle, port: bundlePort[bundle]!, hubAtSource: hubAtSource) {
+                    bundleTrunk[bundle] = trunk
+                    release(found.path, bundle: bundle)
+                    let port = bundlePort[bundle]!
+                    let close = hubAtSource ? starts.filter { $0.node == port.node && $0.direction == port.direction } : starts
+                    let into = hubAtSource ? goals : goals.filter { $0.node == port.node && $0.direction == port.direction }
+                    if let again = search(Int32(number * 4 + 3), starts: close, goals: into, window: whole, bundle: bundle) { found = again }
+                    occupy(found.path, bundle: bundle)
+                } else if let trunk = trunkNodes(hubAtSource ? found.path : found.path.reversed()) {
+                    bundleTrunk[bundle] = trunk
+                }
             }
             var points = found.path.map { Point(x: xs[$0 % nx], y: ys[$0 / nx]) }
             // A doboz oldalán álló pont a rácspont vonalába igazítva: az egymáshoz fél képpontnál közelebbi rácsvonalak
@@ -858,6 +990,8 @@ package struct SceneRouting: Sendable {
 ///   doboznál nil). Az érintett automatikus vonalak számolódnak újra: a dobozra kötöttek, az új helyén átfutók, a régi
 ///   helyét kikerülők, és minden vonal, amely most dobozon megy át vagy még nincs töréspontja.
 /// - `all`: minden automatikus vonal.
+/// A köteg érintett vonalával a köteg többi automatikus vonala is újraszámolódik: a közös kilépési pontot és elágazási
+/// oszlopot csak az együtt vezetett tagok ismerik.
 /// A többi derékszögű vonal a helyén marad, és foglalt sávként számít.
 package func routeScene(obstacles: [RouteObstacle], lines: [SceneLine], explicit: Set<String> = [], changed: [String: RouteObstacle?] = [:],
                         all: Bool = false, options: RouteOptions = RouteOptions()) -> SceneRouting {
@@ -885,7 +1019,7 @@ package func routeScene(obstacles: [RouteObstacle], lines: [SceneLine], explicit
         guard let node, let before = changed[node] ?? nil, let now = byID[node] else { return nil }
         return Point(x: (now.x0 + now.x1 - before.x0 - before.x1) / 2, y: (now.y0 + now.y1 - before.y0 - before.y1) / 2)
     }
-    var chosen: [SceneLine] = [], fixed: [[Point]] = []
+    var picked: [Bool] = []
     for item in lines {
         var affected = explicit.contains(item.line.id)
         if !affected && !item.manual {
@@ -897,7 +1031,7 @@ package func routeScene(obstacles: [RouteObstacle], lines: [SceneLine], explicit
             }
             if !affected {
                 let path = drawn(item), skip = ancestors(a).union(ancestors(b))
-                for o in obstacles where !o.dot && !skip.contains(o.id) && o.id != a && o.id != b {
+                for o in obstacles where !o.dot && !skip.contains(o.id) && o.id != a && o.id != b && (o.owner == nil || (o.owner != a && o.owner != b)) {
                     if hits(path, o.x0 + 1, o.y0 + 1, o.x1 - 1, o.y1 - 1) { affected = true; break }
                 }
                 // A saját dobozán is átmehet (a doboz rácsúszott a töréspontokra): a két szélső szakasz kivételével.
@@ -908,7 +1042,12 @@ package func routeScene(obstacles: [RouteObstacle], lines: [SceneLine], explicit
                 if !affected { affected = old.contains { hits(path, $0.x0 - reach, $0.y0 - reach, $0.x1 + reach, $0.y1 + reach) } }
             }
         }
-        if affected { chosen.append(item) } else { fixed.append(drawn(item)) }
+        picked.append(affected)
+    }
+    let hot = Set(zip(lines, picked).compactMap { $1 ? $0.line.bundle : nil })
+    var chosen: [SceneLine] = [], fixed: [[Point]] = []
+    for (item, affected) in zip(lines, picked) {
+        if affected || (!item.manual && item.line.bundle.map(hot.contains) == true) { chosen.append(item) } else { fixed.append(drawn(item)) }
     }
     var result = SceneRouting()
     guard !chosen.isEmpty else { return result }
@@ -948,6 +1087,7 @@ extension Worksheet {
 
     /// A lap derékszögű vonalainak kötegei (docs/nagy-lap-vonalvezetes-plan.md 3.; a szerkesztő párja: editor.js
     /// `lineBundles`). Vonal → köteg; a nem kötegelt vonal kimarad.
+    /// - Vonalanként (`Connection.bundle`): `true` a forrás dobozánál kötegel, `false` sosem kötegel.
     /// - Kézi: az összefogott doboz (`bundle`) minden egyforma megjelenésű vonala (a forrás doboza az első).
     /// - Automatikus, nagy lapon (legalább `autoBundleFrom` derékszögű vonal): ha egy dobozból legalább `autoBundleSize`
     ///   egyforma megjelenésű vonal indul, vagy ennyi érkezik oda, azok egy köteg. Közös vég nélkül nincs összevonás
@@ -956,8 +1096,10 @@ extension Worksheet {
     package func lineBundles() -> [String: LineBundle] {
         let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result: [String: LineBundle] = [:], free: [Connection] = []
-        for edge in edges where edge.type == .ortho {
-            if let hub = edge.source, byID[hub]?.bundle == true { result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: true) }
+        for edge in edges where edge.type.isRouted && edge.bundle != false {
+            if edge.bundle == true, let hub = edge.source, byID[hub].map({ !$0.isJunction }) == true {
+                result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: true)
+            } else if let hub = edge.source, byID[hub]?.bundle == true { result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: true) }
             else if let hub = edge.target.node, byID[hub]?.bundle == true { result[edge.id] = LineBundle(key: hub + "|" + edge.bundleLook, hub: hub, atSource: false) }
             else { free.append(edge) }
         }
@@ -979,11 +1121,22 @@ extension Worksheet {
     }
 
     /// A lap dobozai akadályként (a csomópont pontként).
+    /// A doboz neve (fölötte) és megjegyzése (alatta) külön akadály (`owner`: a doboz; azonosítója a dobozé `#` jellel
+    /// és sorszámmal): a vonal nem fut át rajta, a doboz saját vonalai viszont igen (outsideTextBoxes).
     package var routeObstacles: [RouteObstacle] {
-        nodes.map { node in
-            RouteObstacle(id: node.id, x0: node.position.x - node.width / 2, y0: node.position.y - node.height / 2,
-                          x1: node.position.x + node.width / 2, y1: node.position.y + node.height / 2, parent: node.parent, dot: node.isJunction)
+        var result: [RouteObstacle] = []
+        result.reserveCapacity(nodes.count)
+        for node in nodes {
+            let x = node.position.x, y = node.position.y
+            result.append(RouteObstacle(id: node.id, x0: x - node.width / 2, y0: y - node.height / 2,
+                                        x1: x + node.width / 2, y1: y + node.height / 2, parent: node.parent, dot: node.isJunction))
+            guard !node.isJunction else { continue }
+            for (number, area) in outsideTextBoxes(node).enumerated() {
+                result.append(RouteObstacle(id: node.id + "#" + String(number), x0: x + area.x0, y0: y + area.y0, x1: x + area.x1, y1: y + area.y1,
+                                            parent: node.parent, owner: node.id))
+            }
         }
+        return result
     }
 
     /// A lap derékszögű vonalainak újravezetése (lásd `routeScene`); az eredmény a vonalak `via` / `viaAt` mezőjébe kerül.
@@ -1053,7 +1206,8 @@ extension Worksheet {
                                  width: edge.lineWidth, bundle: bundle))
         }
         let found = orthoHops(lines)
-        for index in edges.indices where edges[index].type == .ortho || edges[index].hops != nil {
+        // A Circuit vonal hídjait a szerkesztő számolja (Public/circuit-core.js): azok maradnak.
+        for index in edges.indices where edges[index].type != .circuit && (edges[index].type == .ortho || edges[index].hops != nil) {
             edges[index].hops = edges[index].type == .ortho ? found[edges[index].id] : nil
         }
     }
@@ -1141,17 +1295,32 @@ extension Worksheet {
         guard edges.contains(where: { $0.type == .ortho }) else { return RouteSummary() }
         let old = Dictionary(before.routeObstacles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let now = Dictionary(routeObstacles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Már a helyén lévő út (kettévágott vonal fele): a `viaAt` a mostani végek közepe (töréspont nélkül is: az egyenes
+        // fél) – nem kell újravezetni; az új csomópont, amelynek minden vonala ilyen, nem számít változásnak.
+        let nodeAt = Dictionary(nodes.map { ($0.id, $0.position) }, uniquingKeysWith: { first, _ in first })
+        func settled(_ edge: Connection) -> Bool {
+            guard edge.type == .ortho, let at = edge.viaAt, at.count == 4,
+                  let a = edge.source.flatMap({ nodeAt[$0] }) ?? edge.sourcePoint, let b = edge.target.node.flatMap({ nodeAt[$0] }) ?? edge.target.point
+            else { return false }
+            return abs(at[0] - a.x) < 0.01 && abs(at[1] - a.y) < 0.01 && abs(at[2] - b.x) < 0.01 && abs(at[3] - b.y) < 0.01
+        }
+        let wasEdgeIDs = Set(before.edges.map(\.id))
+        func fresh(_ edge: Connection) -> Bool { !wasEdgeIDs.contains(edge.id) || before.edges.first { $0.id == edge.id }.map { $0.target != edge.target || $0.origin != edge.origin } == true }
         var changed: [String: RouteObstacle?] = [:]
         for (id, box) in now {
-            guard let was = old[id] else { changed.updateValue(nil, forKey: id); continue }
+            guard let was = old[id] else {
+                let lines = edges.filter { $0.source == id || $0.target.node == id }
+                if box.dot, !lines.isEmpty, lines.allSatisfy({ settled($0) && fresh($0) }) { continue }
+                changed.updateValue(nil, forKey: id); continue
+            }
             if was.x0 != box.x0 || was.y0 != box.y0 || was.x1 != box.x1 || was.y1 != box.y1 || was.parent != box.parent { changed[id] = was }
         }
         for (id, was) in old where now[id] == nil { changed[id] = was }
         let wasEdge = Dictionary(before.edges.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var explicit = Set<String>()
         for edge in edges where edge.type == .ortho && !edge.isManualRoute {
-            guard let was = wasEdge[edge.id] else { explicit.insert(edge.id); continue }
-            if was.type != .ortho || was.isManualRoute || was.origin != edge.origin || was.target != edge.target { explicit.insert(edge.id) }
+            guard let was = wasEdge[edge.id] else { if !settled(edge) { explicit.insert(edge.id) }; continue }
+            if was.type != .ortho || was.isManualRoute || was.origin != edge.origin || was.target != edge.target, !settled(edge) { explicit.insert(edge.id) }
         }
         return routeOrthoLines(explicit: explicit, changed: changed, options: options)
     }

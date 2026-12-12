@@ -51,6 +51,11 @@
     window.addEventListener("wheel", lockedWheel, {capture: true, passive: false});
   }
   if (window.name === "tn-live") lockWheel(true);
+  // Az interaktív oldal első érintése (kattintás, billentyű, mező értéke) óta a szerkesztő képe már nem a látott állapot:
+  // egyszer jelezzük (`touched`; editor.js livePictured). Az interaktívvá válás nullázza.
+  let interactive = false, touched = false;
+  const touch = event => { if (!interactive || touched || !event.isTrusted) return; touched = true; send("touched"); };
+  for (const type of ["pointerdown", "keydown", "input"]) window.addEventListener(type, touch, true);
 
   function start() {
     if (started) { send("ready", {path: path(), title: document.title.slice(0, 200)}); lastMetrics = ""; queueMetrics(); return; }
@@ -698,7 +703,7 @@
     if (!message || message.tn !== 1 || typeof message.type !== "string") return;
     if (message.type === "hello") { start(); return; }
     if (!started) return;
-    if (message.type === "interactive") { lockWheel(message.on !== true); return; }
+    if (message.type === "interactive") { interactive = message.on === true; touched = false; lockWheel(!interactive); return; }
     if (message.type === "watch" && Array.isArray(message.selectors)) {
       watch(message.selectors.filter(selector => typeof selector === "string" && selector.length <= 256).slice(0, 64));
       return;

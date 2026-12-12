@@ -1273,9 +1273,17 @@ private struct McpShop {
     let c = Idea(id: "c", text: "C", position: Point(x: 0, y: 400), width: 140, height: 200)
     let before = Worksheet(appearance: Appearance(), title: "Lap", nodes: [a, b, c], edges: [Connection(id: "ab", source: "a", target: ConnectionTarget(node: "b"))])
     var sheet = before
-    // Típusváltás: a vonal azonnal utat kap.
-    try LineStyle(["line": "ortho"], at: "update_links[0]").apply(to: &sheet.edges[0], at: "update_links[0]")
-    #expect(sheet.edges[0].type == .ortho && sheet.edges[0].via == nil)
+    // A derékszögű típus nem választható (docs/kliens-vezetes-circuit-plan.md); a Circuit vonalat a szerkesztő vezeti,
+    // a szerver nem: kézi váz adható neki.
+    #expect(throws: OutlineError.self) { try LineStyle(["line": "ortho"], at: "x") }
+    var circuit = before
+    try LineStyle(["line": "circuit"], at: "x").apply(to: &circuit.edges[0], at: "x")
+    #expect(circuit.edges[0].type == .circuit && circuit.rerouteOrthoLines(after: before).routed.isEmpty && circuit.edges[0].via == nil)
+    try LineStyle(["via": [[0, 0]]], at: "x").apply(to: &circuit.edges[0], at: "x")
+    #expect(circuit.edges[0].route == "manual" && LineStyle.describe(circuit.edges[0])["line"] as? String == "circuit")
+    try circuit.validate()
+    // A még át nem váltott derékszögű vonalat a szerver továbbra is vezeti: típusváltás után azonnal utat kap.
+    sheet.edges[0].type = .ortho
     #expect(sheet.rerouteOrthoLines(after: before).routed["ab"] != nil && sheet.edges[0].via != nil)
     #expect(LineStyle.describe(sheet.edges[0])["line"] as? String == "ortho" && LineStyle.describe(sheet.edges[0])["via"] == nil)
     // A „C” doboz a vonal útjába kerül: a vonal megkerüli.
@@ -1348,6 +1356,43 @@ private struct McpShop {
     let count: Int = named.arrangeBoxes(layout: "grid", only: ["a", "b", "c"]) ?? 0
     #expect(count > 0)
     #expect(named.arrangeBoxes(layout: "spiral") == nil)
+}
+
+// Konténer tartalmának rendezése után a megnőtt konténer nem lóg a szomszédaira (azok arrébb kerülnek a tartalmukkal),
+// és a külső konténere is megnő, hogy beleférjen.
+@Test func arrangingInsideAContainerMakesRoomAround() throws {
+    func box(_ id: String, _ x: Double, _ y: Double, _ w: Double = 120, _ h: Double = 60, in parent: String? = nil, container: Bool = false) -> Idea {
+        var node = Idea(id: id, text: id, position: Point(x: x, y: y), width: w, height: h, container: container)
+        node.parent = parent
+        return node
+    }
+    // Külső (0…800 × 0…400): benne a belső (20…220 × 20…120, három dobozzal egymásra), jobbra „jobb”, alatta „lent”
+    // (a „lent”-ben egy gyerek), kívül „szomszéd” a külső jobb oldalán.
+    var sheet = Worksheet(appearance: Appearance(), title: "Lap", nodes: [
+        box("kulso", 400, 200, 800, 400, container: true), box("belso", 120, 70, 200, 100, in: "kulso", container: true),
+        box("k1", 120, 70, in: "belso"), box("k2", 120, 70, in: "belso"), box("k3", 120, 70, in: "belso"),
+        box("jobb", 330, 70, in: "kulso"), box("lent", 120, 250, 200, 100, in: "kulso", container: true), box("lg", 120, 250, in: "lent"),
+        box("szomszed", 1000, 200)],
+        edges: [Connection(id: "e1", source: "k1", target: ConnectionTarget(node: "k2")), Connection(id: "e2", source: "k1", target: ConnectionTarget(node: "k3"))])
+    let before = sheet
+    #expect(try sheet.arrange(.down, kept: nil, inside: "belso") > 0)
+    func node(_ id: String) -> Idea { sheet.nodes.first { $0.id == id }! }
+    func rect(_ id: String) -> (x0: Double, y0: Double, x1: Double, y1: Double) {
+        let n = node(id); return (n.position.x - n.width / 2, n.position.y - n.height / 2, n.position.x + n.width / 2, n.position.y + n.height / 2)
+    }
+    func overlaps(_ a: String, _ b: String) -> Bool { let p = rect(a), q = rect(b); return p.x1 > q.x0 && p.x0 < q.x1 && p.y1 > q.y0 && p.y0 < q.y1 }
+    let inner = rect("belso")
+    #expect(inner.x0 == 20 && inner.y0 == 20 && (inner.x1 > 220 || inner.y1 > 120), "a belső megnőtt: \(inner)")
+    #expect(!overlaps("belso", "jobb") && !overlaps("belso", "lent"), "a szomszédok arrébb kerültek")
+    // A „lent” gyereke vele mozdult.
+    let shift = node("lent").position.y - 250
+    #expect(node("lg").position.y - 250 == shift && node("lg").parent == "lent")
+    // A külső tartalma belefér, a bal felső sarka marad; a lapon kívüli szomszéd (amelyet a külső nem ér el) helyben.
+    let outer = rect("kulso")
+    #expect(outer.x0 == 0 && outer.y0 == 0)
+    for id in ["belso", "jobb", "lent"] { let r = rect(id); #expect(r.x1 <= outer.x1 && r.y1 <= outer.y1, "\(id) a külsőben") }
+    #expect(outer.x1 > 1000 - 60 ? node("szomszed").position.x > before.nodes.last!.position.x : node("szomszed") == before.nodes.last!)
+    try sheet.validate()
 }
 
 @Test func mcpArrangeKeepsLockedBoxesAndMovesFreeLineEnds() throws {
@@ -1810,9 +1855,9 @@ private struct McpShop {
     #expect(guide.contains("Program code"))
     #expect(guide.contains("bridge"))
     let all: String = McpGuide.text("all") ?? ""
-    #expect(all.contains("line: ortho"))
+    #expect(all.contains("line: circuit"))
     let intro: String = McpServer.instructions(user: "Anna")
-    #expect(intro.contains("USE ORTHO BY DEFAULT"))
+    #expect(intro.contains("USE CIRCUIT BY DEFAULT"))
     #expect(intro.contains("program"))
 }
 
@@ -1900,7 +1945,7 @@ private struct McpShop {
         #expect((try await call("find_path", ["path": path, "from": c, "to": a, "directed": false]))["steps"] as? Int == 2)
         #expect((try await call("find_path", ["path": path, "from": a, "to": d]))["found"] as? Bool == false)
 
-        // Összekötés: próba nem ment; utána derékszögű, vezetett vonal felirattal; másodszor a meglévőt adja.
+        // Összekötés: próba nem ment; utána Circuit vonal felirattal (az útját a szerkesztő számolja); másodszor a meglévőt adja.
         let revision = try load().revision
         let dry = try await call("connect_boxes", ["path": path, "from": c, "to": d, "dry_run": true])
         #expect(try dry["saved"] as? Bool == false && load().revision == revision)
@@ -1908,7 +1953,7 @@ private struct McpShop {
         let id = try #require(made["line"] as? String)
         #expect(made["added"] as? Bool == true)
         let edge = try #require(try load().edges.first { $0.id == id })
-        #expect(edge.source == c && edge.target.node == d && edge.type == .ortho && edge.label == "tovább" && edge.via != nil)
+        #expect(edge.source == c && edge.target.node == d && edge.type == .circuit && edge.label == "tovább" && edge.via == nil)
         let twice = try await call("connect_boxes", ["path": path, "from": d, "to": c])
         #expect(twice["existing"] as? Bool == true && twice["line"] as? String == id && (twice["note"] as? String)?.contains("other direction") == true)
         #expect(try load().edges.count == 3)
@@ -1920,6 +1965,35 @@ private struct McpShop {
         #expect((try await call("connect_boxes", ["path": path, "from": a, "to": a]))["error"] != nil)
         // Most már van út a különálló dobozhoz is.
         #expect((try await call("find_path", ["path": path, "from": a, "to": d]))["steps"] as? Int == 1)
+        // Közös törzs vonalanként (route_lines `line_bundle`): a read_sheet `bundle`-ként mutatja; "auto" törli.
+        #expect((try await call("route_lines", ["path": path, "line_bundle": [id: "off"]]))["error"] == nil)
+        #expect(try load().edges.first { $0.id == id }?.bundle == false)
+        let listed = try #require((try await call("read_sheet", ["path": path]))["links"] as? [[String: Any]])
+        #expect(listed.first { $0["id"] as? String == id }?["bundle"] as? String == "off")
+        _ = try await call("route_lines", ["path": path, "line_bundle": [id: "auto"]])
+        #expect(try load().edges.first { $0.id == id }?.bundle == nil)
+        #expect((try await call("route_lines", ["path": path, "line_bundle": [straightID ?? "": "on"]]))["error"] != nil, "egyenes vonalon nincs törzs")
+        #expect((try await call("route_lines", ["path": path, "line_bundle": [id: "igen"]]))["error"] != nil)
+        // Csomópont a vonalba (hely nélkül): az út közepére kerül, a két fél az eddigi úton marad (kézi vázzal).
+        let spots = try load().nodes
+        let cBox = try #require(spots.first { $0.id == c }), dBox = try #require(spots.first { $0.id == d })
+        let middle = (cBox.position.x + dBox.position.x) / 2
+        #expect((try await call("edit_sheet", ["path": path, "update_links": [["id": id, "via": [[middle, cBox.position.y], [middle, dBox.position.y]]]]]))["error"] == nil)
+        let whole = try #require(try load().edges.first { $0.id == id })
+        let ends = try load().nodes
+        func box(_ id: String?) -> Idea? { ends.first { $0.id == id } }
+        let drawn = orthoRoute(OrthoBox(box(whole.source), point: .init(x: 0, y: 0)), OrthoBox(box(whole.target.node), point: .init(x: 0, y: 0)), via: whole.viaPoints, ends: whole.viaAt)
+        #expect((try await call("edit_sheet", ["path": path, "add_junctions": [["id": "w", "on_line": id]]]))["error"] == nil)
+        let after = try load()
+        let joint = try #require(after.nodes.first { $0.isJunction })
+        let head = try #require(after.edges.first { $0.id == id }), tail = try #require(after.edges.first { $0.source == joint.id })
+        #expect(head.target.node == joint.id && tail.target.node == whole.target.node)
+        let full = [drawn.from] + drawn.points + [drawn.to]
+        #expect(zip(full, full.dropFirst()).contains { a, b in
+            (abs(a.x - b.x) < 0.01 && abs(joint.position.x - a.x) < 0.01) || (abs(a.y - b.y) < 0.01 && abs(joint.position.y - a.y) < 0.01) }, "a csomópont az úton")
+        let rejoined = (head.via ?? []) + [[joint.position.x, joint.position.y]] + (tail.via ?? [])
+        let kept = drawn.points.map { [$0.x, $0.y] }
+        #expect(kept.allSatisfy { (point: [Double]) -> Bool in rejoined.contains(point) }, "a két fél az eddigi töréspontokon: \(rejoined) / \(kept)")
     }
 }
 

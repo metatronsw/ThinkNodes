@@ -340,11 +340,17 @@ enum McpGuide {
         """
 
     static let lines = """
-        ## Right-angled lines (`line: ortho`): code, technical and complex diagrams
-        An ortho line runs in horizontal and vertical pieces with rounded corners. The server finds its path: around \
-        the boxes, parallel lines side by side at an even distance, the ends spread along the side of the box. It is \
-        still one line between two boxes (same `id`, label, style, arrows as any line); the bends are only its \
-        drawing. You never compute coordinates for it.
+        ## Circuit lines (`line: circuit`): code, technical and complex diagrams
+        A circuit line runs in horizontal, vertical and slanted (60°) pieces, like a trace on a circuit board; it \
+        has no right-angle corners. Its path is routed automatically: around the boxes, parallel lines side by \
+        side at an even distance, the ends spread along the side of the box, a long slanted piece where there is \
+        room. It is still one line between two boxes (same `id`, label, style, arrows as any line); the bends are \
+        only its drawing. You never compute coordinates for it.
+        The routing runs in the ThinkNodes editor (in the browser), not on the server: a circuit line you add is \
+        drawn in a simple shape (and may cross boxes) until somebody opens the sheet in the editor; then it is \
+        routed and saved, and read_sheet shows its path. Tell the user to open the sheet once after a large change.
+        The right-angled `line: ortho` is not available at the moment; existing ortho lines become circuit lines \
+        when the sheet is opened in the editor.
 
         When to use it (make it your default there, on every line of the sheet):
         - Program code and software: class diagrams (inheritance, composition, calls), modules and packages with \
@@ -355,31 +361,26 @@ enum McpGuide {
         networks, org charts, process and decision flows, wiring-like diagrams.
         - Any sheet where straight lines would run through boxes, hide behind them or tangle.
         When not: mind maps, brainstorming, mood boards and small sketches with a handful of lines read better with \
-        straight or curved lines. Do not mix ortho and other line shapes on one sheet without a reason.
+        straight or curved lines. Do not mix circuit and other line shapes on one sheet without a reason.
 
         How:
-        - New sheet: give `line: "ortho"` on every item of `links` (create_sheet / add_to_sheet); lines that come \
-        from `parent` are restyled afterwards with edit_sheet `update_links: [{id, line: "ortho"}, …]` (read_sheet \
+        - New sheet: give `line: "circuit"` on every item of `links` (create_sheet / add_to_sheet); lines that come \
+        from `parent` are restyled afterwards with edit_sheet `update_links: [{id, line: "circuit"}, …]` (read_sheet \
         lists the ids). Existing sheet: the same update_links call converts it.
         - Layout: `layered` suits flows, dependencies and anything with loops; `down` / `right` suit strict trees; \
-        group the parts of a system in containers (`inside`). After arrange_sheet the ortho lines are routed again.
-        - Crossings: where a horizontal ortho line crosses a vertical one, the horizontal one steps over it with a \
-        small arc (a bridge). This is automatic and only between ortho lines; you do not set anything. Fewer \
-        crossings are still better: check_sheet reports `crossings`, and a better layout or box order removes most.
-        - Sides: route_lines `lines: [{id, from_side: "right", to_side: "left"}]` makes a line leave and enter on the \
-        side you name (top, right, bottom, left), e.g. every dependency leaves at the bottom and enters at the top.
+        group the parts of a system in containers (`inside`).
+        - Crossings: where two circuit lines cross, the one closer to horizontal steps over the other with a small \
+        arc (a bridge). This is automatic; you do not set anything. Fewer crossings are still better: check_sheet \
+        reports `crossings`, and a better layout or box order removes most.
         - One source, many targets (a base class, a bus, a shared service): route_lines `bundle: ["<box id>"]` makes \
-        the same-looking ortho lines of that box share one trunk and part later, with a dot at the fork. They stay \
-        separate lines. `unbundle` turns it off.
+        the same-looking circuit lines of that box share one trunk and part in one common column. They stay \
+        separate lines. `unbundle` turns it off. Per line: `line_bundle: {"<line id>": "on" | "off" | "auto"}` \
+        (on: joins the trunk of its source box; off: never bundled, also not automatically on large sheets).
         - Large sheets: find_lines `boxes: [...]` lists the lines of those boxes (out, in, or only `between` them) \
         without reading the whole sheet; find_path `from`, `to` gives the shortest chain of lines between two boxes \
-        (all equally short ones); connect_boxes `from`, `to` draws one routed ortho line, or returns the existing one.
-        - Spacing: route_lines `margin` (distance from boxes, default 16) and `spacing` (between parallel lines, \
-        default 12) for a whole-sheet routing.
-        - A fixed path by hand is rarely needed: `via: [[x, y], …]` on the line (it becomes `route: manual`); \
-        `route: "auto"` or route_lines gives it back to the server.
-        - `unrouted_lines` in a result: those lines found no free path and are drawn straight; move the boxes \
-        apart (or call arrange_sheet) and they are routed again by themselves.
+        (all equally short ones); connect_boxes `from`, `to` draws one circuit line, or returns the existing one.
+        - A fixed path by hand is rarely needed: `via: [[x, y], …]` on the line gives its right-angled skeleton (it \
+        becomes `route: manual`; the corners are still slanted); `route: "auto"` gives it back to the router.
         - Meaning stays in the style, not in the shape: dashed = optional or indirect, thickness = importance, \
         colour = kind of relation (e.g. inheritance vs. call), label = the name of the relation.
         """

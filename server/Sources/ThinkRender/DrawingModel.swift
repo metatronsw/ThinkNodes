@@ -556,6 +556,14 @@ package enum ConnectionType: String, Codable, CaseIterable, Sendable {
     /// Derékszögű, automatikusan vezetett vonal: egyedül ez használ töréspontokat (`Connection.via`;
     /// docs/vonalvezetes-plan.md).
     case ortho
+    /// Áramköri vonal (docs/kliens-vezetes-circuit-plan.md): a derékszögű vonal váza (`via`), a sarkai helyén ferde,
+    /// a vízszinteshez 60°-os szakasszal (`Connection.cuts`); derékszög nincs. Az útját a szerkesztő számolja.
+    case circuit
+
+    /// Az automatikusan vezetett (töréspontos) vonaltípusok.
+    package var isRouted: Bool { self == .ortho || self == .circuit }
+    /// Új vonalhoz és a kereső / MCP választójához elérhető-e (a derékszögű jelenleg nem: docs/kliens-vezetes-circuit-plan.md).
+    package var isOffered: Bool { self != .ortho }
 
     package var label: String {
         switch self {
@@ -567,6 +575,7 @@ package enum ConnectionType: String, Codable, CaseIterable, Sendable {
         case .rope: "Kötél"
         case .wavy: "Hullámos"
         case .ortho: "Derékszögű"
+        case .circuit: "Circuit"
         }
     }
 }
@@ -665,7 +674,14 @@ package struct Connection: Equatable, Codable, Sendable {
     /// vonal függőleges szakaszán (`[[x, y], …]`, a töréspontokkal egy koordinátákban: a `viaAt` eltolása rájuk is áll).
     /// Csak rajz; az útkereső írja (LineRouting.swift orthoHops).
     package var hops: [[Double]]?
-    package var hopPoints: [Point] { type == .ortho ? (hops ?? []).map { Point(x: $0[0], y: $0[1]) } : [] }
+    package var hopPoints: [Point] { type.isRouted ? (hops ?? []).map { Point(x: $0[0], y: $0[1]) } : [] }
+    /// Circuit vonal: a váz sarkainak levágása a sarkok sorrendjében (a vízszintes szár felőli rész hossza; a függőleges
+    /// száron ennek √3-szorosa). Hiányzó érték: alap levágás (OrthoLine.swift circuitRoute). A szerkesztő útkeresője írja.
+    package var cuts: [Double]?
+    /// Közös törzs vonalanként (a szerkesztő `/törzs` parancsa): `true` – a forrás dobozánál az egyforma megjelenésű
+    /// társaival közös törzsön indul (a doboz kapcsolója nélkül is), `false` – soha nem kötegelt (a doboz kapcsolója és az
+    /// automatikus kötegelés sem fogja össze); híján a doboz kapcsolója és az automatikus szabály dönt.
+    package var bundle: Bool?
 
     package static let viaLimit = 64
     package static func validVia(_ value: [[Double]]?) -> Bool {
@@ -676,8 +692,12 @@ package struct Connection: Equatable, Codable, Sendable {
         guard let value else { return true }
         return value.count == 4 && value.allSatisfy { $0.isFinite && abs($0) <= 100_000 }
     }
-    package var viaPoints: [Point] { type == .ortho ? (via ?? []).map { Point(x: $0[0], y: $0[1]) } : [] }
-    package var isManualRoute: Bool { type == .ortho && route == "manual" }
+    package var viaPoints: [Point] { type.isRouted ? (via ?? []).map { Point(x: $0[0], y: $0[1]) } : [] }
+    package var isManualRoute: Bool { type.isRouted && route == "manual" }
+    package static func validCuts(_ value: [Double]?) -> Bool {
+        guard let value else { return true }
+        return value.count <= viaLimit && value.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 100_000 }
+    }
 
     /// A felirat: sima, többsoros szöveg (a `\n` sortörés, más vezérlőkarakter nem), legfeljebb `labelLimit` UTF-16 egység.
     package static let labelLimit = 300
@@ -687,7 +707,7 @@ package struct Connection: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine, labelFlat, via, viaAt, route, hops
+        case id, source, target, type, appearance, animated, color, size, startArrow, endArrow, label, labelInLine, labelFlat, via, viaAt, route, hops, cuts, bundle
         case sourcePoint = "srcPt", sourceAnchor = "srcAnchor", sourceAt = "srcAt"
     }
 
@@ -746,8 +766,9 @@ extension Connection {
         label = (try? fields.decode(String.self, forKey: .label))
         labelInLine = try? fields.decode(Bool.self, forKey: .labelInLine)
         labelFlat = (try? fields.decode(Bool.self, forKey: .labelFlat)) == true ? true : nil
+        bundle = try? fields.decode(Bool.self, forKey: .bundle)
         // Töréspont és kézi jel csak derékszögű vonalon; érvénytelen lista eldobva (a vonal alapalakban rajzolódik).
-        if type == .ortho {
+        if type.isRouted {
             let points = try? fields.decode([[Double]].self, forKey: .via)
             via = points.flatMap { !$0.isEmpty && Self.validVia($0) ? $0 : nil }
             let ends = try? fields.decode([Double].self, forKey: .viaAt)
@@ -755,6 +776,10 @@ extension Connection {
             route = (try? fields.decode(String.self, forKey: .route)) == "manual" ? "manual" : nil
             let jumps = try? fields.decode([[Double]].self, forKey: .hops)
             hops = jumps.flatMap { !$0.isEmpty && Self.validVia($0) ? $0 : nil }
+            if type == .circuit {
+                let cut = try? fields.decode([Double].self, forKey: .cuts)
+                cuts = cut.flatMap { !$0.isEmpty && Self.validCuts($0) ? $0 : nil }
+            }
         }
     }
 }
@@ -845,8 +870,8 @@ package struct Worksheet: Codable, Sendable, Equatable {
                       && validColor($0.strokeColor) && (1...3).contains($0.size ?? 1)
                       && Connection.validLabel($0.label) && Connection.validVia($0.via) && Connection.validViaAt($0.viaAt)
                       && ($0.viaAt == nil || $0.via != nil)
-                      && ($0.type == .ortho || ($0.via == nil && $0.route == nil && $0.hops == nil)) && ($0.route == nil || $0.route == "manual")
-                      && Connection.validVia($0.hops)
+                      && ($0.type.isRouted || ($0.via == nil && $0.route == nil && $0.hops == nil)) && ($0.route == nil || $0.route == "manual")
+                      && Connection.validVia($0.hops) && Connection.validCuts($0.cuts) && ($0.cuts == nil || $0.type == .circuit)
               })
         else {
             throw RenderError(.invalid, reason: "Érvénytelen munkalapadat.")

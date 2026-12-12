@@ -61,6 +61,9 @@ package enum PreviewRaster {
     /// Ennél kisebb betű (a kész bélyegképen, képpontban) nem olvasható, ezért nem rajzolódik ki: normál vastagságnál 4,
     /// félkövérnél (címsor, dobozcím) 3 képpont. Mérés és próbaképek: docs/belyegkep-szoveg-plan.md.
     package static let textLimit = 4.0, boldTextLimit = 3.0
+    /// Az elhagyott sor helyén halvány sáv („greeking”): a sor színével, ekkora átlátszatlansággal, hogy a doboz ne
+    /// tűnjön üresnek. A sáv szélessége a sor betűinek számából becsült (átlagos betűszélesség × betűk).
+    package static let greekingOpacity = 0.4
 
     /// A lap előnézeti rajza (`boardSVG`) a bélyegképhez: a kész képen olvashatatlanul apró szöveg nélkül. A bélyegkép
     /// idejének nagy részét a szöveg viszi el (1000 doboznál 1,2 mp-ből 1 mp), miközben sok doboznál egy betű sem
@@ -169,18 +172,58 @@ package enum PreviewRaster {
 
         var output: [UInt8] = []
         var copied = 0, position = 0, changed = false
-        var stack: [(font: Double, weight: Double, scale: Double)] = []
+        var stack: [(font: Double, weight: Double, scale: Double, anchor: String, fill: String)] = []
         func drop(_ range: Range<Int>) {
             if !changed { output.reserveCapacity(count); changed = true }
             output.append(contentsOf: bytes[copied..<range.lowerBound])
             copied = range.upperBound
         }
+        func insert(_ text: String, at index: Int) {
+            guard !text.isEmpty else { return }
+            if !changed { output.reserveCapacity(count); changed = true }
+            output.append(contentsOf: bytes[copied..<index])
+            copied = index
+            output.append(contentsOf: Array(text.utf8))
+        }
+        // A betűk száma egy szakaszban (címkék nélkül; a karakterhivatkozás egy betű).
+        func letters(_ range: Range<Int>) -> Int {
+            var total = 0, i = range.lowerBound, inTag = false
+            while i < range.upperBound {
+                let byte = bytes[i]
+                if inTag { if byte == gt { inTag = false } }
+                else if byte == lt { inTag = true }
+                else if byte == UInt8(ascii: "&") {
+                    total += 1
+                    while i < range.upperBound, bytes[i] != UInt8(ascii: ";") { i += 1 }
+                } else if byte & 0xC0 != 0x80, !isSpace(byte) || total > 0 { total += 1 }
+                i += 1
+            }
+            return total
+        }
+        func format(_ value: Double) -> String {
+            let rounded = (value * 10).rounded() / 10
+            return rounded == rounded.rounded() && abs(rounded) < 1e15 ? String(Int(rounded)) : String(rounded)
+        }
+        // Egy sor sávja: alapvonal (x, y), betűméret, igazítás, szín és a betűk száma.
+        func bar(x: Double, y: Double, size: Double, weight: Double, anchor: String, fill: String, letters: Int) -> String {
+            guard letters > 0, size > 0 else { return "" }
+            let width = Double(letters) * size * (weight >= 600 ? 0.58 : 0.52), height = size * 0.45
+            let left = anchor == "middle" ? x - width / 2 : anchor == "end" ? x - width : x
+            return "<rect x=\"\(format(left))\" y=\"\(format(y - size * 0.55))\" width=\"\(format(width))\" height=\"\(format(height))\" rx=\"\(format(height / 2))\" fill=\"\(fill)\"/>"
+        }
+        func greeking(_ bars: [String], transform: String?) -> String {
+            let joined = bars.joined()
+            guard !joined.isEmpty else { return "" }
+            return "<g class=\"greeking\" opacity=\"\(greekingOpacity)\"" + (transform.map { " transform=\"\($0)\"" } ?? "") + ">" + joined + "</g>"
+        }
         while let tag = nextTag(position, count) {
             position = tag.end
             if tag.closing { if !stack.isEmpty { stack.removeLast() }; continue }
-            var (font, bold, scale) = stack.last ?? (16, 400, 1)
+            var (font, bold, scale, anchor, fill) = stack.last ?? (16, 400, 1, "start", "#000")
             if let own = number(value(tag, "font-size")) { font = own }
             if let own = weight(value(tag, "font-weight")) { bold = own }
+            if let own = value(tag, "text-anchor") { anchor = own }
+            if let own = value(tag, "fill"), own != "none" { fill = own }
             scale *= zoom(value(tag, "transform"))
             if named(tag, "svg") {
                 let box = value(tag, "viewBox").map { numbers(Substring($0)) } ?? []
@@ -193,36 +236,51 @@ package enum PreviewRaster {
                 }
             } else if stack.isEmpty { return svg }
             guard named(tag, "text"), !tag.selfClosing else {
-                if !tag.selfClosing { stack.append((font, bold, scale)) }
+                if !tag.selfClosing { stack.append((font, bold, scale, anchor, fill)) }
                 continue
             }
             guard let end = textEnd(tag.end) else { break }
             func small(_ size: Double, _ weight: Double) -> Bool { size * scale < (weight >= 600 ? boldTextLimit : textLimit) }
             // A sorok: felső szintű `tspan`-ok (bennük a kiemelések beágyazva); `loose`: szöveg a `tspan`-okon kívül.
-            var lines: [(range: Range<Int>, size: Double, weight: Double, placed: Bool)] = []
-            var depth = 0, loose = false, at = tag.end
-            var line = (start: 0, size: 0.0, weight: 0.0, placed: false)
+            typealias Line = (range: Range<Int>, size: Double, weight: Double, placed: Bool, x: Double, y: Double, anchor: String, fill: String)
+            var lines: [Line] = []
+            var depth = 0, loose = false, looseLetters = 0, at = tag.end
+            var line: Line = (0..<0, 0, 0, false, 0, 0, anchor, fill)
             while let inner = nextTag(at, end) {
-                if depth == 0, !blank(at..<inner.start) { loose = true }
+                if depth == 0, !blank(at..<inner.start) { loose = true; looseLetters += letters(at..<inner.start) }
                 at = inner.end
                 guard named(inner, "tspan"), !inner.selfClosing else { continue }
                 if inner.closing {
                     depth -= 1
-                    if depth == 0 { lines.append((line.start..<inner.end, line.size, line.weight, line.placed)) }
+                    if depth == 0 { line.range = line.range.lowerBound..<inner.end; lines.append(line) }
                 } else {
                     let size = number(value(inner, "font-size"))
                     if depth == 0 {
-                        line = (inner.start, size ?? font, weight(value(inner, "font-weight")) ?? bold, value(inner, "x") != nil && value(inner, "y") != nil)
+                        let x = number(value(inner, "x")), y = number(value(inner, "y"))
+                        line = (inner.start..<inner.start, size ?? font, weight(value(inner, "font-weight")) ?? bold, x != nil && y != nil, x ?? 0, y ?? 0,
+                                value(inner, "text-anchor") ?? anchor, value(inner, "fill").flatMap { $0 == "none" ? nil : $0 } ?? fill)
                     } else if let size { line.size = max(line.size, size) }
                     depth += 1
                 }
             }
-            if depth == 0, !blank(at..<end) { loose = true }
+            if depth == 0, !blank(at..<end) { loose = true; looseLetters += letters(at..<end) }
+            func barOf(_ item: Line) -> String {
+                item.placed ? bar(x: item.x, y: item.y, size: item.size, weight: item.weight, anchor: item.anchor, fill: item.fill, letters: letters(item.range)) : ""
+            }
+            let after = end + closeText.count
             if (!loose || small(font, bold)) && lines.allSatisfy({ small($0.size, $0.weight) }) {
-                drop(tag.start..<(end + closeText.count))
+                drop(tag.start..<after)
+                // A sorok helyén halvány sáv (a szöveg saját nagyítása / forgatása a csoportra kerül).
+                var bars = lines.map(barOf)
+                if loose, let x = number(value(tag, "x")), let y = number(value(tag, "y")) {
+                    bars.append(bar(x: x, y: y, size: font, weight: bold, anchor: anchor, fill: fill, letters: looseLetters))
+                }
+                insert(greeking(bars, transform: value(tag, "transform")), at: after)
             } else {
                 // A saját helyű (x és y) sor a többitől függetlenül elhagyható; a folytatólagos sor marad.
-                for item in lines where item.placed && small(item.size, item.weight) { drop(item.range) }
+                let dropped = lines.filter { $0.placed && small($0.size, $0.weight) }
+                for item in dropped { drop(item.range) }
+                insert(greeking(dropped.map(barOf), transform: value(tag, "transform")), at: after)
             }
             position = end + closeText.count
         }

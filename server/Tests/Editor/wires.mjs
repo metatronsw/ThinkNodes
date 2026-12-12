@@ -5,7 +5,7 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 
-const {anchorBox, anchoredBox, edgeEndpoint, edgeGeometry, placedBox, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc, lineBundles, bundleShape,
+const {labelPiece, labelStretch, splitOrthoPath, anchorBox, anchoredBox, edgeEndpoint, edgeGeometry, placedBox, edgePaint, reverseWidth, wireHeads, wireRoutes, taperedArc, lineBundles, bundleShape,
   orthoTrunks, autoBundleFrom} = await import("../../Public/geometry.js");
 const {decodeWorksheet} = await import("../../Public/worksheet-json.js");
 
@@ -87,6 +87,16 @@ const setups = {
   "köteg a célvégen: egy nyílhegy a közös dobozon": {nodes: [box("h", 400, 0, {bundle: true}), box("a", -300, -200), box("b", -300, 200), box("c", -500, 420)],
     edges: [wire("e1", "a", "h", {type: "ortho", via: [[100, -200], [100, 0]]}), wire("e2", "b", "h", {type: "ortho", via: [[100, 200], [100, 0]]}),
       wire("e3", "c", "h", {type: "ortho", via: [[100, 420], [100, 0]], startArrow: true})]},
+  // Circuit vonal (docs/kliens-vezetes-circuit-plan.md 3.): a váz sarkai helyén 60°-os ferde szakasz, éles sarkokkal.
+  "circuit: Z alak egy hosszú ferde szakasszal": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "circuit", via: [[0, -120], [0, 160]], cuts: [60, 101.66]})]},
+  "circuit: alap levágás (cuts nélkül), U alak": {nodes: [box("a", -300, -120), box("b", -300, 160)],
+    edges: [wire("e1", "a", "b", {type: "circuit", via: [[0, -120], [0, 160]]})]},
+  "circuit: a szárnál hosszabb levágás igazodik": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "circuit", via: [[0, -120], [0, 160]], cuts: [500, 3]})]},
+  "circuit: hidak ferde és függőleges szakaszon": {nodes: slanted,
+    edges: [wire("e1", "a", "b", {type: "circuit", via: [[0, -120], [0, 160]], cuts: [40, 40], hops: [[-20, -85.36], [0, 20]]})]},
+  "circuit: köteg ferdén kiváló ágakkal": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 300, -200), box("b", 300, 0), box("c", 300, 200)],
+    edges: [wire("e1", "h", "a", {type: "circuit", via: [[0, 0], [0, -200]], cuts: [30, 30]}), wire("e2", "h", "b", {type: "circuit"}),
+      wire("e3", "h", "c", {type: "circuit", via: [[0, 0], [0, 200]], cuts: [50, 20]})]},
   "köteg: egy irányban továbbhaladó ágak és eltérő megjelenés": {nodes: [box("h", -400, 0, {bundle: true}), box("a", 200, -200), box("b", 500, -320), box("c", 300, 200)],
     edges: [wire("e1", "h", "a", {type: "ortho", via: [[0, 0], [0, -200]]}), wire("e2", "h", "b", {type: "ortho", via: [[0, 0], [0, -320]]}),
       wire("e3", "h", "c", {type: "ortho", size: 2, via: [[0, 0], [0, 200]]})]},
@@ -135,7 +145,8 @@ const tokens = d => d.match(/[A-Za-z]|-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(token =>
 
 // Automatikus kötegek nagy lapon: a szabály a két oldalon egyezzen (Tests/Fixtures/bundles.json; a Swift-teszt:
 // lineBundlesMatchSharedFixture). A lap: 60 doboz, köztük összefogott doboz és csomópont; vegyes megjelenésű, részben
-// kézi töréspontú vonalak; a derékszögű vonalak száma a küszöb fölött.
+// kézi töréspontú vonalak, néhány vonalanként be- (bundle: true) vagy kikapcsolt (false) törzzsel; a derékszögű vonalak
+// száma a küszöb fölött.
 function bundleSheet() {
   const nodes = [], edges = [];
   for (let i = 0; i < 60; i++) nodes.push(i === 7 ? {...box("n7", 700, 0), bundle: true}
@@ -145,7 +156,8 @@ function bundleSheet() {
   for (let i = 0; i < 260; i++) {
     const hubby = next(3) > 0, a = hubby ? [0, 7, 10, 15, 24, 25, 30, 35][next(8)] : next(60), b = next(60);
     edges.push(wire("e" + i, "n" + (i % 2 ? a : b), "n" + (i % 2 ? b : a), {type: i % 13 === 4 ? "straight" : "ortho",
-      ...(i % 11 === 3 ? {size: 2} : {}), ...(i % 17 === 6 ? {route: "manual"} : {}), ...(i % 23 === 9 ? {endArrow: false} : {}), ...(i % 29 === 2 ? {color: 3} : {})}));
+      ...(i % 11 === 3 ? {size: 2} : {}), ...(i % 17 === 6 ? {route: "manual"} : {}), ...(i % 23 === 9 ? {endArrow: false} : {}), ...(i % 29 === 2 ? {color: 3} : {}),
+      ...(i % 31 === 7 ? {bundle: false} : {}), ...(i % 37 === 11 ? {bundle: true} : {})}));
   }
   return {nodes, edges};
 }
@@ -196,6 +208,35 @@ if (process.argv.includes("--write")) {
   assert.deepStrictEqual(bundlesOf(stored), stored.bundles, "a kötegek eltérnek a tárolttól (--write)");
   assert.ok(stored.edges.filter(edge => edge.type === "ortho").length >= autoBundleFrom && stored.bundles.some(item => item.hub !== "n7"), "van automatikus köteg");
   const few = bundlesOf({nodes: stored.nodes, edges: stored.edges.slice(0, 150)});
-  assert.ok(few.length > 0 && few.every(item => item.hub === "n7"), "kis lapon csak az összefogott doboz kötegel");
+  const own = new Set(stored.edges.filter(edge => edge.bundle === true).map(edge => edge.id));
+  assert.ok(few.length > 0 && few.every(item => item.hub === "n7" || own.has(item.id)), "kis lapon csak az összefogott doboz és a saját törzsű vonal kötegel");
+  assert.ok(few.some(item => own.has(item.id)), "a vonal saját törzse kis lapon is kötegel");
+  // Kettévágás (csomópont beszúrása): a két fél az eddigi úton, a hidak a saját felükön.
+  const cut = splitOrthoPath({from: {x: 0, y: 0}, points: [{x: 100, y: 0}, {x: 100, y: 200}], to: {x: 300, y: 200}}, {x: 103, y: 120},
+    [[50, 0], [100, 150], [100, 60], [250, 200]]);
+  assert.deepStrictEqual(cut.at, {x: 100, y: 120}, "a pont a legközelebbi szakaszra vetítve");
+  assert.deepStrictEqual([cut.head, cut.tail], [[{x: 100, y: 0}], [{x: 100, y: 200}]], "a töréspontok szétosztva");
+  assert.deepStrictEqual([cut.headHops, cut.tailHops], [[[50, 0], [100, 60]], [[100, 150], [250, 200]]], "a hidak szétosztva");
+  const straight = splitOrthoPath({from: {x: 0, y: 0}, points: [], to: {x: 300, y: 0}}, {x: 120, y: 4});
+  assert.deepStrictEqual([straight.at, straight.head, straight.tail], [{x: 120, y: 0}, [], []], "egyenes vonalon nincs töréspont");
+  // A köteg tagjának felirata az elágazás után (a Swift párja: LineRoutingTests labelStretchSkipsTheTrunk).
+  const host = [{x: 0, y: 0}, {x: 400, y: 0}, {x: 400, y: 60}];
+  assert.deepStrictEqual(labelStretch(host, [{x: 100, y: 0}, {x: 300, y: 0}], true), [{x: 300, y: 0}, {x: 400, y: 0}, {x: 400, y: 60}], "a legtávolabbi elágazástól");
+  assert.deepStrictEqual(labelStretch(host, [{x: 100, y: 0}, {x: 300, y: 0}], false), [{x: 0, y: 0}, {x: 100, y: 0}], "célnál kötegelve a forrás felőli rész");
+  assert.deepStrictEqual(labelStretch(host, [{x: 400, y: 60}], true), host, "a vonal végén lévő pontnál a teljes út");
+  assert.deepStrictEqual(labelStretch(host, [], true), host);
+  const labelled = {id: "g", source: "a", target: {node: "b"}, type: "ortho", label: "gazda", via: [[400, 0]], viaAt: [0, 0, 400, 100]};
+  const ends = id => ({a: {id: "a", position: {x: 0, y: 0}, width: 2, height: 2}, b: {id: "b", position: {x: 400, y: 100}, width: 40, height: 40}})[id];
+  const free = edgeGeometry(labelled, ends), cut2 = edgeGeometry(labelled, ends, 0, 0, null, false, null, {atSource: true, forks: [{x: 300, y: 0}]});
+  assert.ok(free.labelPosition.y === 0 && free.labelPosition.x < 300, "köteg nélkül a leghosszabb (közös) szakaszon");
+  assert.ok(cut2.labelPosition.x >= 300, "a gazda felirata az elágazás után: " + JSON.stringify(cut2.labelPosition));
+  // A felirat a leghosszabb hídmentes darabon (a Swift párja: LineRoutingTests labelPieceAvoidsHops).
+  const road = [{x: 0, y: 0}, {x: 300, y: 0}, {x: 300, y: 120}];
+  assert.deepStrictEqual(labelPiece(road, [{x: 150, y: 0}], 6), {p: {x: 0, y: 0}, q: {x: 144, y: 0}, length: 144}, "a híd kettévágja a szakaszt");
+  assert.deepStrictEqual(labelPiece(road, [{x: 100, y: 0}], 6), {p: {x: 106, y: 0}, q: {x: 300, y: 0}, length: 194});
+  assert.deepStrictEqual(labelPiece([...road].reverse(), [{x: 100, y: 0}, {x: 250, y: 0}], 6), {p: {x: 244, y: 0}, q: {x: 106, y: 0}, length: 138}, "visszafelé, két híddal: a középső darab");
+  assert.deepStrictEqual(labelPiece(road, null, 6).length, 300);
+  const crossed = edgeGeometry({...labelled, hops: [[200, 0]], via: [[400, 0]]}, ends);
+  assert.ok(Math.abs(crossed.labelPosition.x - 303) < 1 && crossed.labelPosition.y === 0, "a felirat nem a hídon: " + JSON.stringify(crossed.labelPosition));
   passed("Passed wire path parity (" + cases.length + " cases).");
 }

@@ -71,6 +71,73 @@ package func orthoRoute(_ s: OrthoBox, _ t: OrthoBox, via: [Point], ends: [Doubl
     return (first.point, points, last.point)
 }
 
+/// A derékszögű vonal feliratának helye (geometry.js labelPiece párja): a leghosszabb egyenes darab a `stretch` útján, ahol a
+/// hidak (Circuit vonalon ferde szakaszon is) a szakaszt kettévágják (a híd két oldalán `radius` réssel).
+package func labelPiece(_ stretch: [Point], hops: [Point], radius: Double) -> (p: Point, q: Point, length: Double) {
+    var best: (p: Point, q: Point, length: Double)?
+    for k in 0..<max(0, stretch.count - 1) {
+        let a = stretch[k], b = stretch[k + 1]
+        var pieces = [(a, b)]
+        if !hops.isEmpty && abs(a.y - b.y) <= 0.5 {
+            let forward = b.x >= a.x, low = min(a.x, b.x), high = max(a.x, b.x), sign: Double = forward ? 1 : -1
+            let cuts = hops.filter { abs($0.y - a.y) < 0.75 && $0.x > low && $0.x < high }.map(\.x).sorted { forward ? $0 < $1 : $0 > $1 }
+            if !cuts.isEmpty {
+                pieces = []
+                var at = a.x
+                for x in cuts.map(Optional.some) + [nil] {
+                    let end = x.map { $0 - sign * radius } ?? b.x
+                    if (end - at) * sign > 0 { pieces.append((Point(x: at, y: a.y), Point(x: end, y: a.y))) }
+                    if let x { at = x + sign * radius }
+                }
+            }
+        }
+        else if !hops.isEmpty {
+            // Ferde vagy függőleges szakasz (Circuit vonal): a rajta álló hidak ugyanígy vágják.
+            let length = hypot(b.x - a.x, b.y - a.y), ux = length > 0 ? (b.x - a.x) / length : 0, uy = length > 0 ? (b.y - a.y) / length : 0
+            let cuts = hops.map { (t: ($0.x - a.x) * ux + ($0.y - a.y) * uy, off: abs(($0.x - a.x) * uy - ($0.y - a.y) * ux)) }
+                .filter { $0.off < 0.75 && $0.t > 0 && $0.t < length }.map(\.t).sorted()
+            if !cuts.isEmpty {
+                pieces = []
+                var at = 0.0
+                func point(_ t: Double) -> Point { Point(x: a.x + ux * t, y: a.y + uy * t) }
+                for t in cuts.map(Optional.some) + [nil] {
+                    let end = t.map { $0 - radius } ?? length
+                    if end - at > 0 { pieces.append((at == 0 ? a : point(at), t == nil ? b : point(end))) }
+                    if let t { at = t + radius }
+                }
+            }
+        }
+        for (p, q) in pieces {
+            let length = hypot(q.x - p.x, q.y - p.y)
+            if best == nil || length > best!.length + 1e-6 { best = (p, q, length) }
+        }
+    }
+    return best ?? (stretch.first ?? Point(x: 0, y: 0), stretch.last ?? Point(x: 0, y: 0), 0)
+}
+
+/// A köteg vonalának feliratot vivő része (geometry.js labelStretch párja): a rajzolt út (a vonal irányában) a legtávolabbi
+/// elágazási ponttól a köteg nélküli végéig. `atSource`: a köteg a forrásnál van. Elágazás nélkül: a teljes út.
+package func labelStretch(_ vertices: [Point], forks: [Point], atSource: Bool) -> [Point] {
+    guard !forks.isEmpty, vertices.count >= 2 else { return vertices }
+    var best: (at: Double, k: Int, fork: Point)?
+    for fork in forks {
+        var along = 0.0
+        for k in 0..<(vertices.count - 1) {
+            let a = vertices[k], b = vertices[k + 1], length = hypot(b.x - a.x, b.y - a.y)
+            if min(a.x, b.x) - 0.75 <= fork.x && fork.x <= max(a.x, b.x) + 0.75 && min(a.y, b.y) - 0.75 <= fork.y && fork.y <= max(a.y, b.y) + 0.75 {
+                let at = along + hypot(fork.x - a.x, fork.y - a.y)
+                if best == nil || (atSource ? at > best!.at : at < best!.at) { best = (at, k, fork) }
+                break
+            }
+            along += length
+        }
+    }
+    guard let best else { return vertices }
+    let part = atSource ? [best.fork] + vertices[(best.k + 1)...] : Array(vertices[...best.k]) + [best.fork]
+    let length = zip(part, part.dropFirst()).reduce(0.0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
+    return length > 1 ? part : vertices
+}
+
 /// Közös törzs (docs/vonalvezetes-plan.md 8.) elágazási pontjai: a `paths` egy doboz egyforma megjelenésű vonalainak
 /// rajzolt útjai, mind a közös doboztól indulva. Eredmény vonalanként: a pontok, ahol a vonal elválik egy társától (a
 /// doboznál és a vonal végén nincs pont). A szerkesztő párja: geometry.js orthoForks.
@@ -151,9 +218,11 @@ package func hopRadius(_ lineWidth: Double) -> Double { max(5, lineWidth) }
 /// Egy egyenes szakasz (`a` → `b`) rajza a rá eső hidakkal: vízszintes szakaszon minden hídnál fölfelé domborodó félkör
 /// (SVG `A`), a szakasz végétől legalább sugárnyira; a túl közeli hidak közül az első marad. Eredmény: az útparancsok a
 /// szakasz végéig (`L …`). A szerkesztő párja: geometry.js hopRun.
-package func hopRun(_ a: Point, _ b: Point, hops: [Point], radius r: Double, number: (Double) -> String) -> String {
+/// `slanted`: Circuit vonal – a nem vízszintes szakaszon is lehet híd (slantHopRun).
+package func hopRun(_ a: Point, _ b: Point, hops: [Point], radius r: Double, slanted: Bool = false, number: (Double) -> String) -> String {
     let end = "L \(number(b.x)) \(number(b.y))"
-    guard !hops.isEmpty, abs(a.y - b.y) <= 0.5, abs(b.x - a.x) > 2 * r else { return end }
+    if !hops.isEmpty && abs(a.y - b.y) > 0.5 { return slanted ? slantHopRun(a, b, hops: hops, radius: r, number: number) : end }
+    guard !hops.isEmpty, abs(b.x - a.x) > 2 * r else { return end }
     let forward = b.x > a.x, low = min(a.x, b.x) + r, high = max(a.x, b.x) - r
     let on = hops.filter { abs($0.y - a.y) < 0.75 && $0.x >= low && $0.x <= high }.sorted { forward ? $0.x < $1.x : $0.x > $1.x }
     var out = "", last: Double?
@@ -164,4 +233,122 @@ package func hopRun(_ a: Point, _ b: Point, hops: [Point], radius r: Double, num
         last = hop.x
     }
     return out + end
+}
+
+/// Híd nem vízszintes szakaszon (Circuit vonal ferde vagy függőleges szakasza; geometry.js slantHopRun párja): a félkör a
+/// felfelé (függőlegesen balra) eső oldalra domborodik; a szabályok a vízszintesével azonosak.
+private func slantHopRun(_ a: Point, _ b: Point, hops: [Point], radius r: Double, number: (Double) -> String) -> String {
+    let end = "L \(number(b.x)) \(number(b.y))", length = hypot(b.x - a.x, b.y - a.y)
+    guard length > 2 * r else { return end }
+    let ux = (b.x - a.x) / length, uy = (b.y - a.y) / length
+    // Az 1-es ív a haladási iránytól balra (képernyőn) domborodik: (uy, −ux) felé. Az legyen a felső (függőlegesen a bal) oldal.
+    let sweep = ux > 1e-9 || (abs(ux) <= 1e-9 && uy < 0) ? 1 : 0
+    let along = hops.map { (t: ($0.x - a.x) * ux + ($0.y - a.y) * uy, off: abs(($0.x - a.x) * uy - ($0.y - a.y) * ux)) }
+        .filter { $0.off < 0.75 && $0.t >= r && $0.t <= length - r }.map(\.t).sorted()
+    var out = "", last: Double?
+    for t in along {
+        if let last, t - last < 2 * r + 0.5 { continue }
+        let s0 = t - r, s1 = t + r
+        out += "L \(number(a.x + ux * s0)) \(number(a.y + uy * s0)) A \(number(r)) \(number(r)) 0 0 \(sweep) \(number(a.x + ux * s1)) \(number(a.y + uy * s1)) "
+        last = t
+    }
+    return out + end
+}
+
+/// Circuit vonal (docs/kliens-vezetes-circuit-plan.md 3.; geometry.js circuitRoute párja, egyezniük kell): a derékszögű
+/// váz sarkai helyén ferde szakasz, a vízszinteshez 60°-ban. `cuts`: sarkonként a levágás a vízszintes szár felől (a
+/// függőleges száron √3-szorosa); hiányzó érték: `circuitCut`. A váz egy vonalba eső pontjai kimaradnak. A levágás a
+/// szárak hosszához igazodik; két összeérő, egy irányba menő ferde szakasz (Z alak) egy szakasz lesz.
+package let circuitSlope = 3.0.squareRoot(), circuitCut = 10.0, circuitStub = 4.0
+package func circuitCorners(_ route: (from: Point, points: [Point], to: Point)) -> [Point] {
+    var out = [route.from]
+    for p in route.points + [route.to] {
+        let q = out[out.count - 1]
+        if abs(p.x - q.x) < 0.01 && abs(p.y - q.y) < 0.01 { continue }
+        if out.count >= 2 {
+            let o = out[out.count - 2]
+            if (abs(o.x - q.x) < 0.01 && abs(q.x - p.x) < 0.01) || (abs(o.y - q.y) < 0.01 && abs(q.y - p.y) < 0.01) { out.removeLast() }
+        }
+        out.append(p)
+    }
+    return out
+}
+package func circuitRoute(_ route: (from: Point, points: [Point], to: Point), cuts: [Double]?) -> (from: Point, points: [Point], to: Point) {
+    let v = circuitCorners(route), n = v.count
+    guard n >= 3 else { return (v[0], [], v[n - 1]) }
+    var legs: [(length: Double, x: Double, y: Double, factor: Double)] = []
+    for k in 0..<(n - 1) {
+        let dx = v[k + 1].x - v[k].x, dy = v[k + 1].y - v[k].y, length = hypot(dx, dy)
+        legs.append((length, length > 0 ? dx / length : 0, length > 0 ? dy / length : 0, abs(dy) > abs(dx) ? circuitSlope : 1))
+    }
+    var a: [Double] = []
+    for i in 1..<(n - 1) {
+        let value = cuts.flatMap { i - 1 < $0.count ? $0[i - 1] : nil }
+        a.append(value.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? circuitCut)
+    }
+    for k in legs.indices {
+        let leg = legs[k], room = max(0, leg.length - (k == 0 ? circuitStub : 0) - (k == legs.count - 1 ? circuitStub : 0))
+        let left = k >= 1 ? a[k - 1] : 0, right = k + 1 <= n - 2 ? a[k] : 0, used = (left + right) * leg.factor
+        if used > room && used > 0 {
+            let scale = room / used
+            if k >= 1 { a[k - 1] *= scale }
+            if k + 1 <= n - 2 { a[k] *= scale }
+        }
+    }
+    var points: [Point] = []
+    for i in 1..<(n - 1) {
+        let cut = a[i - 1], before = legs[i - 1], after = legs[i], corner = v[i]
+        if cut <= 0 { points.append(corner); continue }
+        let p = Point(x: corner.x - before.x * cut * before.factor, y: corner.y - before.y * cut * before.factor)
+        let q = Point(x: corner.x + after.x * cut * after.factor, y: corner.y + after.y * cut * after.factor)
+        if let last = points.last, abs(last.x - p.x) < 0.1 && abs(last.y - p.y) < 0.1 {
+            let o = points.count >= 2 ? points[points.count - 2] : v[0]
+            let ax = last.x - o.x, ay = last.y - o.y, bx = q.x - p.x, by = q.y - p.y
+            points.removeLast()
+            if !(abs(ax * by - ay * bx) < 0.02 * hypot(ax, ay) * hypot(bx, by) && ax * bx + ay * by > 0) { points.append(p) }
+            points.append(q)
+        } else { points += [p, q] }
+    }
+    return (v[0], points, v[n - 1])
+}
+
+/// A vezetett vonal rajzolt útja (geometry.js routedPath): derékszögűnél a váz, Circuit vonalnál a ferde sarkú út.
+package func routedPath(_ edge: Connection, _ s: OrthoBox, _ t: OrthoBox) -> (from: Point, points: [Point], to: Point) {
+    let route = orthoRoute(s, t, via: edge.viaPoints, ends: edge.viaAt)
+    return edge.type == .circuit ? circuitRoute(route, cuts: edge.cuts) : route
+}
+
+/// Derékszögű vonal kettévágása (csomópont beszúrása; geometry.js splitOrthoPath párja): a `point` a rajzolt út
+/// legközelebbi szakaszára vetítve (`at`), a két fél töréspontjai (`head`: a forrástól a pontig, `tail`: onnan a célig) és
+/// a hidak a két fél szerint. `point` nélkül a pont az út hossza szerinti közepe.
+package func splitOrthoPath(_ route: (from: Point, points: [Point], to: Point), at point: Point?, hops: [[Double]] = [])
+    -> (at: Point, head: [Point], tail: [Point], headHops: [[Double]], tailHops: [[Double]]) {
+    let full = [route.from] + route.points + [route.to]
+    var k = 0, at = full[0]
+    if let point {
+        var best = Double.infinity
+        for i in 0..<(full.count - 1) {
+            let a = full[i], b = full[i + 1], dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+            let t = length > 0 ? max(0, min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length)) : 0
+            let p = Point(x: a.x + t * dx, y: a.y + t * dy), d = hypot(point.x - p.x, point.y - p.y)
+            if d < best { best = d; k = i; at = p }
+        }
+    } else {
+        let lengths = zip(full, full.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+        var rest = lengths.reduce(0, +) / 2
+        while k < lengths.count - 1 && rest > lengths[k] { rest -= lengths[k]; k += 1 }
+        let a = full[k], b = full[k + 1], f = lengths[k] > 0 ? rest / lengths[k] : 0
+        at = Point(x: ((a.x + (b.x - a.x) * f) * 10).rounded() / 10, y: ((a.y + (b.y - a.y) * f) * 10).rounded() / 10)
+    }
+    var headHops: [[Double]] = [], tailHops: [[Double]] = []
+    for hop in hops where hop.count == 2 {
+        let p = Point(x: hop[0], y: hop[1])
+        guard let i = (0..<(full.count - 1)).first(where: { i in
+            let a = full[i], b = full[i + 1]
+            return min(a.x, b.x) - 0.01 <= p.x && p.x <= max(a.x, b.x) + 0.01 && min(a.y, b.y) - 0.01 <= p.y && p.y <= max(a.y, b.y) + 0.01
+        }) else { continue }
+        let a = full[i]
+        if i < k || (i == k && hypot(p.x - a.x, p.y - a.y) < hypot(at.x - a.x, at.y - a.y)) { headHops.append(hop) } else { tailHops.append(hop) }
+    }
+    return (at, Array(full[1...k]), Array(full[(k + 1)..<(full.count - 1)]), headHops, tailHops)
 }

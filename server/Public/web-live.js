@@ -93,6 +93,8 @@ const shapes = {
   nav: message => text(message.path, 2048) && pair(message.scroll) && (message.at === undefined || (message.at && validSelector(message.at.selector) && Number.isFinite(message.at.offset))),
   // Előadás: a vezető művelete az oldalon (kattintás, mező értéke, billentyű) – a követőknél lejátszva (`validAct`).
   act: message => validAct(message),
+  // Az interaktív oldalt a felhasználó megérintette (kattintás, billentyű, mező).
+  touched: () => true,
   // Görgetés a saját sávhoz: a görgetés helye, a dokumentum teljes mérete és a nézetablak (CSS-képpont).
   metrics: message => pair(message.scroll) && pair(message.size) && pair(message.viewport),
   captured: message => text(message.error, 200) ||
@@ -116,7 +118,7 @@ export function escaped(frame) {
   return true;
 }
 
-export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onPointer = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}, onAct = () => {}} = {}) {
+export function liveFrames({onState = () => {}, onEscape = () => {}, onContext = () => {}, onPointer = () => {}, onWheel = () => {}, onDelete = () => {}, onRects = () => {}, onPicked = () => {}, onNav = () => {}, onMetrics = () => {}, onAct = () => {}, onTouched = () => {}} = {}) {
   // azonosító → {frame, state: "loading" | "ready", path, loads, waiting: Map(type → [resolve])}
   const frames = new Map();
   const post = (entry, type, body = {}) => entry.frame.contentWindow?.postMessage({tn: 1, type, ...body}, "*");
@@ -139,6 +141,7 @@ export function liveFrames({onState = () => {}, onEscape = () => {}, onContext =
       if (message.type === "nav") { entry.path = message.path; onNav(id, message); }
       if (message.type === "metrics") onMetrics(id, message);
       if (message.type === "act") onAct(id, message);
+      if (message.type === "touched") onTouched(id);
       const waiting = entry.waiting.get(message.type);
       if (waiting) { entry.waiting.delete(message.type); waiting.forEach(resolve => resolve(message)); }
       return;

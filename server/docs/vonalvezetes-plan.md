@@ -116,6 +116,14 @@ Tesztek: `Tests/Fixtures/wires.json` és `Tests/Editor/wires.mjs` bővítése `o
 - A konténer nem akadály annak a vonalnak, amelynek valamelyik vége a konténerben (vagy annak leszármazottjában) van,
   sem annak, amely magára a konténerre kötődik.
 - Minden más vonalnak akadály, a tartalmával együtt egy téglalapként.
+- A doboz neve (fölötte) és megjegyzése (alatta) külön akadály (`RouteObstacle.owner`, a szerkesztő is elküldi:
+  `routeSnapshot`): a többi vonal kikerüli, a doboz saját vonalai átmehetnek rajta (a rajzoló a szöveg szélénél kezdi).
+- Csomópont beszúrásakor (vonalvég egy töréspontos vonalra ejtve) a csomópont az útra kerül, a két fél az eddigi úton
+  fut tovább: a töréspontok és a hidak szétosztva (`splitOrthoPath`), az újravezetés egyszer kihagyja őket. MCP-ből
+  (`add_junctions` `on_line` hely nélkül) ugyanígy: a csomópont az út közepére kerül (Swift `splitOrthoPath`), és a
+  `rerouteOrthoLines` a helyén lévő utat (a `viaAt` a mostani végek közepe) és az ilyen új csomópontot nem vezeti újra.
+- A felirat a leghosszabb egyenes darabon áll, ahol a hidak a szakaszt kettévágják (`labelPiece`): a vonalban álló
+  felirat kivágása így nem esik kereszteződésre.
 - Két, ugyanabban a konténerben lévő doboz vonala a konténeren belül marad, ha ott van szabad út.
 
 **Ha nincs szabad út** (egymásra tolt vagy összeérő dobozok, bezárt cél): a vonal `via` nélkül marad (L / Z alak), és a

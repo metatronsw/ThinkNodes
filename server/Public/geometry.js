@@ -254,7 +254,11 @@ export function borderPoint(node, toward) {
   };
 }
 
-export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", ortho: "Derékszögű", arc: "Íves", rope: "Kötél", zigzag: "Villám", wavy: "Hullámos", lightning: "Zigzag"};
+// A választható vonaltípusok. A derékszögű (`ortho`) jelenleg nem választható (docs/kliens-vezetes-circuit-plan.md): a
+// meglévők a szerkesztőben Circuit vonallá válnak; a rajzoló továbbra is ismeri.
+export const lineTypes = {straight: "Egyenes", sCurve: "S-forma", circuit: "Circuit", arc: "Íves", rope: "Kötél", zigzag: "Villám", wavy: "Hullámos", lightning: "Zigzag"};
+// Az automatikusan vezetett (töréspontos) vonaltípusok (DrawingModel.swift ConnectionType.isRouted).
+export const isRoutedType = type => type === "ortho" || type === "circuit";
 export const lineAppearances = {plain: "Sima", dashed: "Szaggatott", dotted: "Pontozott"};
 export const maximumLineWidth = 32;
 
@@ -405,6 +409,31 @@ function roundedCorners(start, bends, end, wide) {
 // célvég. A rajzoló nem keres utat: azt rajzolja, ami a listában van, és csak a két végét igazítja a dobozokhoz.
 // Rendering.swift / OrthoLine.swift orthoRoute a párja (egyezniük kell).
 // A vég doboza: közép és fél méretek; szabad vég és csomópont nulla méretű.
+// Derékszögű vonal kettévágása a `point` pontban (csomópont beszúrása): a rajzolt út (`from`, töréspontok, `to`)
+// legközelebbi szakaszára vetített pont (`at`), és a két fél töréspontjai (`head`: a forrástól a pontig, `tail`: onnan
+// a célig) – így a két fél pontosan az eddigi úton fut. `hops`: a vonal hídjai a két fél szerint szétosztva.
+export function splitOrthoPath(route, point, hops = []) {
+  const full = [route.from, ...route.points, route.to];
+  let best = Infinity, k = 0, at = full[0];
+  for (let i = 0; i + 1 < full.length; i++) {
+    const a = full[i], b = full[i + 1], dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length)) : 0;
+    const p = {x: a.x + t * dx, y: a.y + t * dy}, d = Math.hypot(point.x - p.x, point.y - p.y);
+    if (d < best) { best = d; k = i; at = p; }
+  }
+  // A hidak helye a szakasz sorszáma és a szakaszon mért távolság szerint.
+  const place = p => {
+    for (let i = 0; i + 1 < full.length; i++) {
+      const a = full[i], b = full[i + 1];
+      if (Math.min(a.x, b.x) - .01 <= p.x && p.x <= Math.max(a.x, b.x) + .01 && Math.min(a.y, b.y) - .01 <= p.y && p.y <= Math.max(a.y, b.y) + .01)
+        return i < k || (i === k && Math.hypot(p.x - a.x, p.y - a.y) < Math.hypot(at.x - a.x, at.y - a.y)) ? "head" : "tail";
+    }
+    return null;
+  };
+  const split = {at, head: full.slice(1, k + 1), tail: full.slice(k + 1, -1), headHops: [], tailHops: []};
+  for (const hop of hops) { const side = place({x: hop[0], y: hop[1]}); if (side) split[side + "Hops"].push(hop); }
+  return split;
+}
 export function orthoBox(node, point) {
   if (!node) return {x: point.x, y: point.y, w: 0, h: 0};
   const dot = node.type === "junction";
@@ -457,6 +486,76 @@ export function orthoForks(paths) {
     add(point, i); add(point, j);
   }
   return result;
+}
+
+// A köteg vonalának feliratot vivő része (OrthoLine.swift labelStretch párja): a rajzolt út (`vertices`, a vonal irányában)
+// a legtávolabbi elágazási ponttól a köteg nélküli végéig – a közös törzsön a felirat nem tudná, melyik vonalé. `atSource`:
+// a köteg a forrásnál van (különben a célnál). Elágazás nélkül, vagy ha a pont a vonal végén van: a teljes út.
+export function labelStretch(vertices, forks, atSource) {
+  if (!forks?.length || vertices.length < 2) return vertices;
+  let best = null;
+  for (const fork of forks) {
+    let along = 0;
+    for (let k = 0; k + 1 < vertices.length; k++) {
+      const a = vertices[k], b = vertices[k + 1], length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (Math.min(a.x, b.x) - .75 <= fork.x && fork.x <= Math.max(a.x, b.x) + .75 && Math.min(a.y, b.y) - .75 <= fork.y && fork.y <= Math.max(a.y, b.y) + .75) {
+        const at = along + Math.hypot(fork.x - a.x, fork.y - a.y);
+        if (!best || (atSource ? at > best.at : at < best.at)) best = {at, k, fork};
+        break;
+      }
+      along += length;
+    }
+  }
+  if (!best) return vertices;
+  const part = atSource ? [best.fork, ...vertices.slice(best.k + 1)] : [...vertices.slice(0, best.k + 1), best.fork];
+  let length = 0;
+  for (let k = 0; k + 1 < part.length; k++) length += Math.hypot(part[k + 1].x - part[k].x, part[k + 1].y - part[k].y);
+  return length > 1 ? part : vertices;
+}
+
+// A derékszögű vonal feliratának helye (OrthoLine.swift labelPiece párja): a leghosszabb egyenes darab a `stretch` útján,
+// ahol a hidak (`hops`; Circuit vonalon ferde szakaszon is) a szakaszt kettévágják (a híd két oldalán `radius` réssel) – így a
+// felirat (a vonalban állónak a kivágása is) nem esik kereszteződésre. Eredmény: a darab két vége és hossza.
+export function labelPiece(stretch, hops, radius) {
+  let best = null;
+  for (let k = 0; k + 1 < stretch.length; k++) {
+    const a = stretch[k], b = stretch[k + 1];
+    let pieces = [[a, b]];
+    if (hops?.length && Math.abs(a.y - b.y) <= .5) {
+      const forward = b.x >= a.x, low = Math.min(a.x, b.x), high = Math.max(a.x, b.x);
+      const cuts = hops.filter(hop => Math.abs(hop.y - a.y) < .75 && hop.x > low && hop.x < high).map(hop => hop.x).sort((p, q) => forward ? p - q : q - p);
+      if (cuts.length) {
+        pieces = [];
+        let at = a.x;
+        const sign = forward ? 1 : -1;
+        for (const x of [...cuts, null]) {
+          const end = x === null ? b.x : x - sign * radius;
+          if ((end - at) * sign > 0) pieces.push([{x: at, y: a.y}, {x: end, y: a.y}]);
+          if (x !== null) at = x + sign * radius;
+        }
+      }
+    } else if (hops?.length) {
+      // Ferde vagy függőleges szakasz (Circuit vonal): a rajta álló hidak ugyanígy vágják.
+      const length = Math.hypot(b.x - a.x, b.y - a.y), ux = length ? (b.x - a.x) / length : 0, uy = length ? (b.y - a.y) / length : 0;
+      const cuts = hops.map(hop => ({t: (hop.x - a.x) * ux + (hop.y - a.y) * uy, off: Math.abs((hop.x - a.x) * uy - (hop.y - a.y) * ux)}))
+        .filter(item => item.off < .75 && item.t > 0 && item.t < length).map(item => item.t).sort((p, q) => p - q);
+      if (cuts.length) {
+        pieces = [];
+        let at = 0;
+        const point = t => ({x: a.x + ux * t, y: a.y + uy * t});
+        for (const t of [...cuts, null]) {
+          const end = t === null ? length : t - radius;
+          if (end - at > 0) pieces.push([at === 0 ? a : point(at), t === null ? b : point(end)]);
+          if (t !== null) at = t + radius;
+        }
+      }
+    }
+    for (const [p, q] of pieces) {
+      const length = Math.hypot(q.x - p.x, q.y - p.y);
+      if (!best || length > best.length + 1e-6) best = {p, q, length};
+    }
+  }
+  return best ?? {p: stretch[0], q: stretch[stretch.length - 1], length: 0};
 }
 
 // Közös törzs egyszeri rajzolása (OrthoLine.swift orthoTrunks párja): a köteg leghosszabb vonala (a „gazda”) a teljes
@@ -513,9 +612,11 @@ export const autoBundleFrom = 200, autoBundleSize = 3;
 export function lineBundles(edges, nodes) {
   const result = new Map(), free = [];
   for (const edge of edges) {
-    if (edge.type !== "ortho") continue;
+    // Vonalanként (`bundle`): true – a forrás dobozánál kötegel (a doboz kapcsolója nélkül is), false – sosem.
+    if (!isRoutedType(edge.type) || edge.bundle === false) continue;
     const s = nodes.get(edge.source), t = nodes.get(edge.target?.node);
-    if (s?.bundle) result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
+    if (edge.bundle === true && s && s.type !== "junction") result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
+    else if (s?.bundle) result.set(edge.id, {key: s.id + "|" + bundleLook(edge), hub: s.id, atSource: true});
     else if (t?.bundle) result.set(edge.id, {key: t.id + "|" + bundleLook(edge), hub: t.id, atSource: false});
     else free.push(edge);
   }
@@ -539,12 +640,12 @@ export function lineBundles(edges, nodes) {
 // vonal elválik egy társától) és a nem-gazda tagok ága (`trunks`: {atSource, path}, orthoTrunks). `mark`: az utak
 // lenyomata (változatlan utaknál a hívó megtarthatja az előző eredményt). A szerver párja: Rendering.swift.
 export function bundleShape(members, nodes) {
-  const paths = [], ids = [], sides = [], forks = new Map(), trunks = new Map();
+  const paths = [], ids = [], sides = [], forks = new Map(), trunks = new Map(), splits = new Map();
   let mark = "";
   for (const {edge, atSource} of members) {
     const s = nodes.get(edge.source), t = nodes.get(edge.target.node), a = s?.position ?? edge.sourcePoint, b = t?.position ?? edge.target.point;
     if (!a || !b) continue;
-    const route = orthoRoute(orthoBox(s, a), orthoBox(t, b), edge.via, edge.viaAt), path = [route.from, ...route.points, route.to];
+    const route = routedPath(edge, orthoBox(s, a), orthoBox(t, b)), path = [route.from, ...route.points, route.to];
     if (!atSource) path.reverse();
     paths.push(path); ids.push(edge.id); sides.push(atSource);
     mark += edge.id + (atSource ? ">" : "<") + path.map(point => point.x + "," + point.y).join(" ") + ";";
@@ -552,11 +653,11 @@ export function bundleShape(members, nodes) {
   if (paths.length > 1) {
     const found = orthoForks(paths), cut = orthoTrunks(paths);
     ids.forEach((id, n) => {
-      if (found[n].length) forks.set(id, found[n]);
+      if (found[n].length) { forks.set(id, found[n]); splits.set(id, {atSource: sides[n], forks: found[n]}); }
       if (cut[n]) trunks.set(id, {atSource: sides[n], path: cut[n]});
     });
   }
-  return {forks, trunks, mark};
+  return {forks, trunks, splits, mark};
 }
 
 export function orthoRoute(s, t, via, ends) {
@@ -588,6 +689,72 @@ export function orthoRoute(s, t, via, ends) {
   if (first.elbow) points.unshift(first.elbow);
   if (last.elbow) points.push(last.elbow);
   return {from: first.point, points, to: last.point};
+}
+// Circuit vonal (docs/kliens-vezetes-circuit-plan.md 3.): a derékszögű váz (orthoRoute) sarkai helyén ferde szakasz,
+// a vízszinteshez 60°-ban. `cuts`: sarkonként a levágás a vízszintes szár felől (a függőleges száron √3-szorosa);
+// hiányzó érték: `circuitCut`. A váz egy vonalba eső pontjai kimaradnak, a sarkok sorrendje ezután számít. A levágás
+// a szárak hosszához igazodik (a vég mellett `circuitStub` egyenes marad; két sarok közös szárán együtt sem több a
+// szár hosszánál). Ha két szomszédos sarok ferde szakasza egy egyenesbe esik és összeér (Z alak), egy szakasz lesz
+// belőlük. OrthoLine.swift circuitRoute a párja (egyezniük kell).
+export const circuitSlope = Math.sqrt(3), circuitCut = 10, circuitStub = 4;
+export function circuitCorners(route) {
+  const all = [route.from, ...route.points, route.to], out = [all[0]];
+  for (let k = 1; k < all.length; k++) {
+    const p = all[k], q = out[out.length - 1];
+    if (Math.abs(p.x - q.x) < .01 && Math.abs(p.y - q.y) < .01) continue;
+    if (out.length >= 2) {
+      const o = out[out.length - 2];
+      if ((Math.abs(o.x - q.x) < .01 && Math.abs(q.x - p.x) < .01) || (Math.abs(o.y - q.y) < .01 && Math.abs(q.y - p.y) < .01)) out.pop();
+    }
+    out.push(p);
+  }
+  return out;
+}
+export function circuitRoute(route, cuts) {
+  const v = circuitCorners(route), n = v.length;
+  if (n < 3) return {from: v[0], points: [], to: v[n - 1] ?? v[0]};
+  const legs = [];
+  for (let k = 0; k + 1 < n; k++) {
+    const dx = v[k + 1].x - v[k].x, dy = v[k + 1].y - v[k].y, length = Math.hypot(dx, dy);
+    legs.push({length, x: length ? dx / length : 0, y: length ? dy / length : 0, factor: Math.abs(dy) > Math.abs(dx) ? circuitSlope : 1});
+  }
+  const a = [];
+  for (let i = 1; i < n - 1; i++) {
+    const value = cuts?.[i - 1];
+    a.push(typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : circuitCut);
+  }
+  // A szárak: a rájuk eső levágások együtt sem hosszabbak a szárnál (a két szélsőn a vég melletti egyenes marad).
+  for (let k = 0; k < legs.length; k++) {
+    const leg = legs[k], room = Math.max(0, leg.length - (k === 0 ? circuitStub : 0) - (k === legs.length - 1 ? circuitStub : 0));
+    const left = k >= 1 ? a[k - 1] : 0, right = k + 1 <= n - 2 ? a[k] : 0, used = (left + right) * leg.factor;
+    if (used > room && used > 0) {
+      const scale = room / used;
+      if (k >= 1) a[k - 1] *= scale;
+      if (k + 1 <= n - 2) a[k] *= scale;
+    }
+  }
+  const points = [];
+  for (let i = 1; i < n - 1; i++) {
+    const cut = a[i - 1], before = legs[i - 1], after = legs[i], corner = v[i];
+    if (cut <= 0) { points.push(corner); continue; }
+    const p = {x: corner.x - before.x * cut * before.factor, y: corner.y - before.y * cut * before.factor};
+    const q = {x: corner.x + after.x * cut * after.factor, y: corner.y + after.y * cut * after.factor};
+    const last = points[points.length - 1];
+    if (last && Math.abs(last.x - p.x) < .1 && Math.abs(last.y - p.y) < .1) {
+      // Összeér az előző sarok ferde szakaszával: ha egy irányba mennek (Z alak), a közös pont kimarad.
+      const o = points[points.length - 2] ?? v[0];
+      const ax = last.x - o.x, ay = last.y - o.y, bx = q.x - p.x, by = q.y - p.y;
+      if (Math.abs(ax * by - ay * bx) < .02 * Math.hypot(ax, ay) * Math.hypot(bx, by) && ax * bx + ay * by > 0) points.pop();
+      else points.pop(), points.push(p);
+      points.push(q);
+    } else points.push(p, q);
+  }
+  return {from: v[0], points, to: v[n - 1]};
+}
+// A vezetett vonal rajzolt útja: derékszögűnél a váz, Circuit vonalnál a ferde sarkú út.
+export function routedPath(edge, s, t) {
+  const route = orthoRoute(s, t, edge.via, edge.viaAt);
+  return edge.type === "circuit" ? circuitRoute(route, edge.cuts) : route;
 }
 // A téglalap oldalán álló vég a doboz tényleges alakjának szélére húzva (ellipszis, rombusz, …): a vonal irányában
 // (`toward` felé, tengelyirányban) befelé keresve. Téglalapnál a pont marad.
@@ -709,9 +876,10 @@ function orthoShift(s, t, ends) {
 // vízszintes szakaszon minden hídnál fölfelé domborodó félkör, a szakasz végétől legalább sugárnyira; a túl közeli hidak
 // közül az első marad (OrthoLine.swift hopRadius, hopRun; egyezniük kell).
 export const hopRadius = lineWidth => Math.max(5, lineWidth);
-function hopRun(a, b, hops, r) {
+function hopRun(a, b, hops, r, slanted = false) {
   const end = `L ${b.x} ${b.y}`;
-  if (!hops.length || Math.abs(a.y - b.y) > .5 || Math.abs(b.x - a.x) <= 2 * r) return end;
+  if (hops.length && Math.abs(a.y - b.y) > .5) return slanted ? slantHopRun(a, b, hops, r) : end;
+  if (!hops.length || Math.abs(b.x - a.x) <= 2 * r) return end;
   const forward = b.x > a.x, low = Math.min(a.x, b.x) + r, high = Math.max(a.x, b.x) - r, d = forward ? r : -r;
   let out = "", last = null;
   for (const hop of hops.filter(hop => Math.abs(hop.y - a.y) < .75 && hop.x >= low && hop.x <= high).sort((p, q) => forward ? p.x - q.x : q.x - p.x)) {
@@ -722,12 +890,32 @@ function hopRun(a, b, hops, r) {
   return out + end;
 }
 
+// Híd nem vízszintes szakaszon (Circuit vonal ferde vagy függőleges szakasza): a félkör a felfelé (függőlegesen balra)
+// eső oldalra domborodik; a szabályok a vízszintesével azonosak (OrthoLine.swift hopRun).
+function slantHopRun(a, b, hops, r) {
+  const end = `L ${b.x} ${b.y}`, length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (length <= 2 * r) return end;
+  const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+  // Az 1-es ív a haladási iránytól balra (képernyőn) domborodik: (uy, −ux) felé. Az legyen a felső (függőlegesen a bal) oldal.
+  const sweep = ux > 1e-9 || (Math.abs(ux) <= 1e-9 && uy < 0) ? 1 : 0;
+  const along = hops.map(hop => ({t: (hop.x - a.x) * ux + (hop.y - a.y) * uy, off: Math.abs((hop.x - a.x) * uy - (hop.y - a.y) * ux)}))
+    .filter(item => item.off < .75 && item.t >= r && item.t <= length - r).sort((p, q) => p.t - q.t);
+  let out = "", last = null;
+  for (const {t} of along) {
+    if (last !== null && t - last < 2 * r + .5) continue;
+    const s0 = t - r, s1 = t + r;
+    out += `L ${a.x + ux * s0} ${a.y + uy * s0} A ${r} ${r} 0 0 ${sweep} ${a.x + ux * s1} ${a.y + uy * s1} `;
+    last = t;
+  }
+  return out + end;
+}
+
 // `plain`: hidak nélkül (a szerkesztő LowPerformance módja). `trunk`: közös törzs nem-gazda vonala – csak a saját ágát
 // rajzolja (`{atSource, path}`: az ág útja az elágazástól, orthoTrunks; Rendering.swift `trunks`).
-export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null, plain = false, trunk = null) {
+export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = null, plain = false, trunk = null, split = null) {
   let sourceNode = findNode(edge.source);
   let targetNode = findNode(edge.target.node);
-  if (paired && !nested && sourceNode && targetNode && edge.type !== "ortho" && !isDataLink(edge, findNode)) {
+  if (paired && !nested && sourceNode && targetNode && !isRoutedType(edge.type) && !isDataLink(edge, findNode)) {
     const across = targetNode.position.x - sourceNode.position.x, down = targetNode.position.y - sourceNode.position.y;
     const length = Math.hypot(across, down);
     if (length > 0) {
@@ -745,8 +933,9 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   const rise = type === "straight" ? graphics.lineArc : 0;
   const custom = type === graphics.line && graphics.linePoints;
   // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (orthoRoute).
-  const ortho = type === "ortho" && !nested
-    ? orthoRoute(orthoBox(sourceNode, source), orthoBox(targetNode, target), edge.via, edge.viaAt) : null;
+  // Circuit vonal: a váz sarkai helyén ferde szakasz (circuitRoute), éles sarkokkal.
+  const circuit = type === "circuit" && !nested;
+  const ortho = (type === "ortho" || circuit) && !nested ? routedPath(edge, orthoBox(sourceNode, source), orthoBox(targetNode, target)) : null;
   const inner = ortho && trunk ? trunk.path.slice(1, -1) : null;
   const forkStart = inner && trunk.atSource ? trunk.path[0] : null, forkEnd = inner && !trunk.atSource ? trunk.path[0] : null;
   const {command, points: routed} = ortho ? {command: "L", points: inner ? (trunk.atSource ? inner : inner.reverse()) : ortho.points} : custom
@@ -793,7 +982,7 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
   // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
   const wavy = type === "wavy" && !custom;
   // A derékszögű vonal sarkai mindig lekerekítettek (10-es sugárral).
-  const rounded = command === "L" && points.length && (wavy || ortho || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
+  const rounded = command === "L" && points.length && !circuit && (wavy || ortho || graphics.roundedWires && ["zigzag", "lightning"].includes(type));
   const wide = ortho ? 10 : type !== "zigzag";
   const corners = rounded ? roundedCorners(from, points, to, wide) : [];
   // Hidak: a tárolt pontoknál a vízszintes szakasz ívvel lép át a keresztező vonalon.
@@ -813,7 +1002,7 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
         const level = Math.abs(before.y - point.y) <= .5 && Math.abs(point.y - after.y) <= .5, upright = Math.abs(before.x - point.x) <= .5 && Math.abs(point.x - after.x) <= .5;
         if (!level && !upright) bends.push(point);
       });
-      if (!rounded || !bends.length) for (const point of [...bends, end]) { parts.push(hopRun(at, point, jumps, jumpRadius)); at = point; }
+      if (!rounded || !bends.length) for (const point of [...bends, end]) { parts.push(hopRun(at, point, jumps, jumpRadius, circuit)); at = point; }
       else {
         for (const [entry, corner, exit] of roundedCorners(start, bends, end, wide)) {
           parts.push(`${hopRun(at, entry, jumps, jumpRadius)} Q ${pair(corner)} ${pair(exit)}`);
@@ -851,14 +1040,12 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     let angle = Math.atan2(b.y-a.y,b.x-a.x) * 180 / Math.PI;
     let span = length;
     if (ortho) {
-      // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (nem a sarkon).
-      let best = 0;
-      span = -1;
-      for (let i = 0; i + 1 < vertices.length; i++) {
-        const part = Math.hypot(vertices[i + 1].x - vertices[i].x, vertices[i + 1].y - vertices[i].y);
-        if (part > span + 1e-6) { span = part; best = i; }
-      }
-      const p = vertices[best], q = vertices[best + 1];
+      // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (nem a sarkon); köteg
+      // tagjánál csak az elágazás utáni részen (`split`: {atSource, forks}, labelStretch).
+      // A hidak a szakaszt kettévágják: a felirat a leghosszabb hídmentes darabra kerül (labelPiece).
+      const stretch = split ? labelStretch(vertices, split.forks, split.atSource) : vertices;
+      const {p, q, length: piece} = labelPiece(stretch, jumps, jumpRadius);
+      span = piece;
       labelPosition.x = (p.x + q.x) / 2; labelPosition.y = (p.y + q.y) / 2;
       angle = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
     }
@@ -962,19 +1149,23 @@ export function wrapWireLabel(text, fontSize, maxWidth) {
 // - a vonalban (`inline`): a vonal irányába forgatva, a vonal a felirat helyén ki van vágva, a sor legfeljebb a vonal 80%-a;
 //   ha egy szó sem fér el a vonalban, a felirat a vonal fölé kerül;
 // - vízszintesen (`flat`): a vonal közepén, nem forgatva, a vonal a felirat téglalapjában ki van vágva; csak a `\n` tör.
-// `rows`: a sorok szövege és alapvonala (a `central` jelzésnél a sor közepe) a transzformált rendszerben.
+// `rows`: a sorok szövege és alapvonala a transzformált rendszerben. A vonalban és vízszintesen álló felirat sorai a
+// vonalra középre zártak: a nagybetű magasságának közepe (`labelMiddle` × betűméret az alapvonal fölött) esik a vonal
+// síkjába. Az alapvonal számolt, nem `dominant-baseline: central` (a Safari a tspan-re nem örökíti, ott az alapvonal
+// ült a vonalon).
+export const labelMiddle = .35;
 export function wireLabelLayout(geometry, label, paint, inline, flat = false) {
   const {labelPosition: center, angle, from, to, boundsPoints} = geometry;
   const {labelSize: fontSize, labelWeight: fontWeight, lineWidth} = paint;
   const lineHeight = fontSize * wireLabelLineHeight, length = geometry.labelSpan ?? geometry.length;
   const widest = rows => Math.max(0, ...rows.map(row => textWidth(row, fontSize)));
-  const centred = rows => rows.map((text, i) => ({text, y: (i - (rows.length - 1) / 2) * lineHeight}));
+  const centred = rows => rows.map((text, i) => ({text, y: (i - (rows.length - 1) / 2) * lineHeight + labelMiddle * fontSize}));
   const reach = () => Math.max(...boundsPoints.map(point => Math.hypot(point.x - center.x, point.y - center.y))) + 40 + 2 * lineWidth;
   if (flat) {
     const rows = wrapWireLabel(label, fontSize, 0), width = widest(rows), height = rows.length * lineHeight;
     const hx = width / 2 + 6, hy = height / 2 + 3, extent = reach() + hx + hy;
     const clip = `M ${-extent} ${-extent} H ${extent} V ${extent} H ${-extent} Z M ${-hx} ${-hy} H ${hx} V ${hy} H ${-hx} Z`;
-    return {transform: `translate(${center.x} ${center.y})`, rows: centred(rows), fontSize, fontWeight, width, height, central: true, clip};
+    return {transform: `translate(${center.x} ${center.y})`, rows: centred(rows), fontSize, fontWeight, width, height, clip};
   }
   const transform = `translate(${center.x} ${center.y}) rotate(${angle})`;
   const above = () => {
@@ -994,7 +1185,7 @@ export function wireLabelLayout(geometry, label, paint, inline, flat = false) {
   // betűarányokat nem nyomjuk össze.
   const gap = width / 2 + padding, extent = reach();
   const clip = `M ${-extent} ${-extent} H ${-gap} V ${extent} H ${-extent} Z M ${gap} ${-extent} H ${extent} V ${extent} H ${gap} Z`;
-  return {transform, rows: centred(rows), fontSize, fontWeight, width, height: rows.length * lineHeight, central: true, clip};
+  return {transform, rows: centred(rows), fontSize, fontWeight, width, height: rows.length * lineHeight, clip};
 }
 
 export function arrowLength(width) {

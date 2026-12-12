@@ -1825,8 +1825,9 @@ await step("Vonal beállításai", async () => {
   await press("Felirat a vonal fölött");
   const wireGap = prop("id", "editor-wire-gap-one", oneWire());
   const inlineLabel = wireLabel();
-  assert.equal(labelRows()[0].props.y, 0);
-  assert.equal(inlineLabel.props["dominant-baseline"], "central");
+  // A vonalban: a nagybetű magasságának közepe a vonalon (az alapvonal 0,35 betűméretnyivel lejjebb), számolt alapvonallal.
+  assert.ok(Math.abs(labelRows()[0].props.y - .35 * 22) < 1e-9, "a betű közepe a vonalon: " + labelRows()[0].props.y);
+  assert.equal(inlineLabel.props["dominant-baseline"], undefined);
   assert.equal(inlineLabel.props.textLength, undefined, "inline labels keep their natural glyph proportions");
   assert.equal(wireGap.children[0].props.transform, inlineLabel.props.transform);
   assert.ok(prop("clip-path", "url(#editor-wire-gap-one)", oneWire()));
@@ -2128,12 +2129,12 @@ await step("Parancsok a keresőben", async () => {
   listeners.keydown({key: "Tab", preventDefault() {}}); await tick();
   assert.equal(input().props.value, "/összeköt ", "Tab: kiegészítve");
   toggle("Escape", true); await tick();
-  // Összekötés: a két kijelölt doboz között derékszögű vonal, az elsőként kijelöltből; másodszor a meglévő marad.
+  // Összekötés: a két kijelölt doboz között Circuit vonal, az elsőként kijelöltből; másodszor a meglévő marad.
   await pick(first, second);
   const before = sheet.edges.length;
   await command("/össz", ["Enter"]); await save();
   const made = sheet.edges.find(e => e.source === first && e.target?.node === second);
-  assert.ok(made && made.type === "ortho" && sheet.edges.length === before + 1, "új derékszögű vonal");
+  assert.ok(made && made.type === "circuit" && sheet.edges.length === before + 1, "új Circuit vonal");
   await pick(first, second);
   await command("/összeköt", ["Enter"]); await save();
   assert.equal(sheet.edges.length, before + 1, "meglévő kapcsolatnál nincs új vonal");
@@ -2179,6 +2180,16 @@ await step("Parancsok a keresőben", async () => {
   await command("/nyíl mindkettő", ["Enter"]); await save();
   const line = sheet.edges.find(e => e.id === made.id);
   assert.ok(line.type === "straight" && !line.via && line.startArrow === true && line.endArrow === true, "vonaltípus és nyilak a doboz vonalán");
+  // Közös törzs: kijelölt vonalaknál a vonalak sajátja, csak dobozzal kijelölve a doboz kapcsolója.
+  await command("/vonaltípus circuit", ["Enter"]); await save();
+  await pick(first);
+  await command("/vonalak ki", ["Enter"]);
+  await command("/törzs ki", ["Enter"]); await save();
+  assert.equal(sheet.edges.find(e => e.id === made.id).bundle, false, "/törzs ki a kijelölt vonalon: sosem kötegelt");
+  listeners.keydown({key: "Escape", preventDefault() {}}); await tick();
+  await pick(first);
+  await command("/törzs", ["Enter"]); await save();
+  assert.equal(model(first).bundle, true, "/törzs a dobozon: be");
   await command("/betűméret 3", ["Enter"]);
   assert.equal(model(first).fontSize, 30, "hibás érték: nem változik");
   assert.ok(input(), "hibás értéknél a kereső nyitva marad");

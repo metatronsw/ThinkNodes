@@ -1401,6 +1401,23 @@ látott állapot helyi képe, vagy a kezdőoldal tetején a doboz pillanatképe)
 **Utána** (ugyanígy mérve, a végleges kóddal): lassú / gyors kicsinyítés 58,3 / 57,9 fps, a leghosszabb képkocka 79 / 55 ms;
 ugyanekkor `webZoomPicture: false`-szal 31,3 / 25,7 fps, 343 / 808 ms.
 
+## Interaktív élő ablak kicsinyítés közben – Safari (2026-12-11, `test/webteszt-meres/interaktiv`, G9)
+
+Eddig zoom közben csak a nem interaktív élő ablak váltott képre (fent); az éppen használt ablak élő maradt. Most az
+interaktív ablak is képre vált, amíg a felhasználó nem érintette meg (kattintás, billentyű, mező: a híd egyszer szól,
+`touched`; görgetés és aloldal után amúgy sincs a látott állapotot mutató kép). A rejtett ablak elveszti a fókuszt: a zoom
+végén visszakapja (`focusLive`). Kapcsoló: `tnPerf.webZoomActive` (alapból be, ahol a `webZoomPicture` él: Safari).
+
+Mérés: `python3 -u Tests/Perf/safari-web-zoom-active.py 2` (debug szerver tesztmódban, `TN_FRONT=1`), 2 kör:
+
+| Interaktív G9 ablak | lassú kicsinyítés | gyors kicsinyítés | p95 | leghosszabb képkocka |
+|---|---|---|---|---|
+| élő marad (`webZoomActive: false`) | 54,3 / 28,0 fps | 52,3 / 53,1 fps | 35–39 ms | 63 / 1501 ms |
+| képre vált (alap) | 59,5 / 59,5 fps | 59,4 / 58,4 fps | 18–22 ms | 54 / 45 ms |
+| megérintve (élő marad) | 56,8 / 53,4 fps | 54,1 / 54,0 fps | 31–36 ms | 43 / 109 ms |
+
+A fókusz mindhárom esetben az oldalnál maradt, az ablak interaktív maradt. Szemmel (villanás) nincs megnézve.
+
 ## Bélyegkép a lap elhagyása után (2026-12-09)
 
 A lap elhagyása után az oldaltérkép kártyája ~7 mp-cel később váltott az új képre (Safari és Chrome, `Tests/Perf/safari-thumb-exit.py`,

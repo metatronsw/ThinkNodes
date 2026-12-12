@@ -254,6 +254,28 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     #expect(boardSVG(sheet).contains("wire-line"))
 }
 
+// A dobozon kívüli szöveg (a doboz fölötti név) akadály: a vonal kikerüli; a doboz saját vonalának nem akadály.
+@Test func routeAvoidsTheNameAboveABox() throws {
+    func node(_ id: String, _ x: Double, _ y: Double, _ h: Double = 80) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: h, shape: .rectangle) }
+    func wire(_ id: String, _ a: String, _ b: String) -> Connection { Connection(id: id, source: a, target: ConnectionTarget(node: b), type: .ortho) }
+    var sheet = Worksheet(title: "Név", nodes: [node("a", -400, 0), node("b", 400, 0), node("c", 0, 40, 60), node("d", 0, 400)],
+                          edges: [wire("ab", "a", "b"), wire("cd", "c", "d")])
+    func path(_ id: String) -> [Point] {
+        let obstacles = sheet.routeObstacles, edge = sheet.edges.first { $0.id == id }!
+        let a = obstacles.first { $0.id == edge.source }!, b = obstacles.first { $0.id == edge.target.node }!
+        return drawn(link(id, a, b), (edge.via ?? []).map { Point(x: $0[0], y: $0[1]) }, obstacles)
+    }
+    sheet.routeOrthoLines(all: true)
+    #expect(sheet.edges[0].via?.count == 1, "név nélkül egyenes: \(sheet.edges[0].via ?? [])")
+    sheet.nodes[2].boxName = "Hosszú név a doboz fölött"
+    let name = try #require(sheet.routeObstacles.first { $0.owner == "c" })
+    #expect(name.y0 < 0 && name.y1 > 0 && name.x0 < -40 && name.x1 > 40, "a név a vonal útjában: \(name)")
+    let summary = sheet.routeOrthoLines(all: true)
+    #expect(summary.blocked.isEmpty && Set(summary.routed.keys) == ["ab", "cd"])
+    #expect(!crosses(path("ab"), name), "az „ab” kikerüli a nevet: \(path("ab"))")
+    #expect(orthogonal(path("cd")) && !crosses(path("cd"), sheet.routeObstacles.first { $0.id == "a" }!))
+}
+
 // Közös törzs (docs/vonalvezetes-plan.md 8.): az összefogott doboz egyforma vonalai együtt indulnak és később válnak szét.
 @Test func bundledLinesShareATrunkAndFork() throws {
     func node(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: 80, shape: .rectangle) }
@@ -295,6 +317,44 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     #expect(dots == 0)
 }
 
+// Közös elágazási oszlop: a köteg vonalai a törzsről egy helyen (az első megtört vonal első törésénél) ágaznak le, akkor
+// is, ha a céljaik különböző távolságra vannak; mindkét irányban (a köteg a forrásnál és a célnál).
+@Test func bundledLinesForkInOneColumn() throws {
+    func node(_ id: String, _ x: Double, _ y: Double) -> Idea { Idea(id: id, text: id, position: Point(x: x, y: y), width: 140, height: 80, shape: .rectangle) }
+    for atSource in [true, false] {
+        func wire(_ id: String, _ b: String) -> Connection {
+            atSource ? Connection(id: id, source: "hub", target: ConnectionTarget(node: b), type: .ortho)
+                     : Connection(id: id, source: b, target: ConnectionTarget(node: "hub"), type: .ortho)
+        }
+        var hub = node("hub", 0, 0)
+        hub.bundle = true
+        let targets = [node("b", 420, -260), node("c", 900, -140), node("d", 660, 200), node("e", 1150, 330), node("f", 1400, -380)]
+        var sheet = Worksheet(title: "Oszlop", nodes: [hub] + targets, edges: targets.map { wire("h" + $0.id, $0.id) })
+        let summary = sheet.routeOrthoLines(all: true)
+        #expect(summary.blocked.isEmpty)
+        func columns(_ sheet: Worksheet) -> [Double] {
+            var found: [Double] = []
+            for edge in sheet.edges {
+                let s = sheet.nodes.first { $0.id == edge.source }!, t = sheet.nodes.first { $0.id == edge.target.node }!
+                let route = orthoRoute(OrthoBox(s, point: s.position), OrthoBox(t, point: t.position), via: edge.viaPoints, ends: edge.viaAt)
+                let path = atSource ? [route.from] + route.points + [route.to] : ([route.from] + route.points + [route.to]).reversed()
+                // Az első törés a közös doboztól nézve: itt hagyja el a vonal a törzset.
+                if path.count > 2 { found.append((path[1].x * 10).rounded() / 10) }
+            }
+            return found
+        }
+        let first = columns(sheet)
+        #expect(first.count == targets.count)
+        #expect(Set(first).count == 1, "\(atSource ? "forrásnál" : "célnál"): az elágazások oszlopai \(first)")
+        // Egy cél elmozdul: csak az ő vonala érintett, de a köteg együtt vezetődik újra – az oszlop közös marad.
+        let before = sheet
+        sheet.nodes[sheet.nodes.firstIndex { $0.id == "e" }!].position = Point(x: 1250, y: 480)
+        sheet.rerouteOrthoLines(after: before)
+        let moved = columns(sheet)
+        #expect(moved.count == targets.count && Set(moved).count == 1, "elmozdítás után: \(moved)")
+    }
+}
+
 // Közös törzs egyszeri rajzolása: a gazda (a leghosszabb út) teljes, a többi az elágazástól (geometry.js orthoTrunks
 // párja; ugyanezek az esetek: Tests/Editor/wires.mjs).
 @Test func trunkBranchesOfSharedPrefixes() {
@@ -308,6 +368,29 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     // Közös szakasz nélkül, vagy ha a vonal a másik útján ér véget, nincs vágás.
     #expect(orthoTrunks([path([(0, 0), (0, 500)]), path([(0, 0), (90, 0)])]) == [nil, nil])
     #expect(orthoTrunks([path([(0, 0), (100, 0), (100, 500)]), path([(0, 0), (100, 0)])]) == [nil, nil])
+}
+
+// A köteg tagjának felirata az elágazás után (geometry.js labelStretch párja; ugyanezek: Tests/Editor/wires.mjs).
+@Test func labelStretchSkipsTheTrunk() {
+    func path(_ points: [(Double, Double)]) -> [Point] { points.map { Point(x: $0.0, y: $0.1) } }
+    let host = path([(0, 0), (400, 0), (400, 60)])
+    #expect(labelStretch(host, forks: path([(100, 0), (300, 0)]), atSource: true) == path([(300, 0), (400, 0), (400, 60)]))
+    #expect(labelStretch(host, forks: path([(100, 0), (300, 0)]), atSource: false) == path([(0, 0), (100, 0)]))
+    #expect(labelStretch(host, forks: path([(400, 60)]), atSource: true) == host)
+    #expect(labelStretch(host, forks: [], atSource: true) == host)
+}
+
+// A felirat a leghosszabb hídmentes darabon (geometry.js labelPiece párja; ugyanezek: Tests/Editor/wires.mjs).
+@Test func labelPieceAvoidsHops() {
+    func path(_ points: [(Double, Double)]) -> [Point] { points.map { Point(x: $0.0, y: $0.1) } }
+    let road = path([(0, 0), (300, 0), (300, 120)])
+    let one = labelPiece(road, hops: path([(150, 0)]), radius: 6)
+    #expect(one.p == Point(x: 0, y: 0) && one.q == Point(x: 144, y: 0) && one.length == 144)
+    let other = labelPiece(road, hops: path([(100, 0)]), radius: 6)
+    #expect(other.p == Point(x: 106, y: 0) && other.q == Point(x: 300, y: 0) && other.length == 194)
+    let back = labelPiece(road.reversed(), hops: path([(100, 0), (250, 0)]), radius: 6)
+    #expect(back.p == Point(x: 244, y: 0) && back.q == Point(x: 106, y: 0) && back.length == 138)
+    #expect(labelPiece(road, hops: [], radius: 6).length == 300)
 }
 
 /// A kötegek szabálya (kézi és automatikus) egyezzen a szerkesztőével: közös próbalap a Tests/Fixtures/bundles.json
@@ -325,9 +408,11 @@ private func overlapping(_ p: [Point], _ q: [Point]) -> Bool {
     #expect(found.count == item.bundles.count)
     #expect(found == item.bundles.sorted { $0.id < $1.id })
     #expect(found.contains { $0.hub != "n7" })
-    // A küszöb alatt csak az összefogott doboz kötegel.
+    // A küszöb alatt csak az összefogott doboz és a saját törzsű vonal (`bundle: true`) kötegel; a kikapcsolt sosem.
+    let own = Set(item.edges.filter { $0.bundle == true }.map(\.id)), off = Set(item.edges.filter { $0.bundle == false }.map(\.id))
     let few = bundles(Array(item.edges.prefix(150)))
-    #expect(!few.isEmpty && few.allSatisfy { $0.hub == "n7" })
+    #expect(!few.isEmpty && few.allSatisfy { $0.hub == "n7" || own.contains($0.id) } && few.contains { own.contains($0.id) })
+    #expect(!off.isEmpty && !found.contains { off.contains($0.id) })
 }
 
 // Nagy lapon magától is kötegel: az egy dobozból induló egyforma vonalak közös törzsön futnak, a kézi töréspontú és a
@@ -418,6 +503,51 @@ func writeRoutingDemoSheet() throws {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try encoder.encode(sheet).write(to: url)
     print("ROUTE_DEMO routed \(summary.routed.count) blocked \(summary.blocked) nested \(summary.nested)")
+}
+
+// Próbalap a közös elágazási oszlophoz (a Test projekt `kozos-torzs` mappájába): csak kérésre fut, a kimenet helye a
+// TN_FORK_DEMO környezeti változóban (pl. projects/test/kozos-torzs/oszlop.thnode). Három csoport egymás alatt: köteg a
+// forrásnál, köteg a célnál, és ugyanaz kötegelés nélkül (összehasonlításnak).
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TN_FORK_DEMO"] != nil))
+func writeForkColumnDemoSheet() throws {
+    func node(_ id: String, _ text: String, _ x: Double, _ y: Double, w: Double = 150, h: Double = 70) -> Idea {
+        Idea(id: id, text: text, position: Point(x: x, y: y), width: w, height: h)
+    }
+    func wire(_ id: String, _ a: String, _ b: String) -> Connection {
+        var line = Connection(id: id, source: a, target: ConnectionTarget(node: b), type: .ortho)
+        line.endArrow = true
+        return line
+    }
+    let spots: [(Double, Double)] = [(420, -260), (900, -140), (660, 200), (1150, 330), (1400, -380)]
+    var nodes: [Idea] = [], edges: [Connection] = []
+    for (group, (title, bundled, outward)) in [("Köteg a forrásnál", true, true), ("Köteg a célnál", true, false),
+                                               ("Kötegelés nélkül", false, true)].enumerated() {
+        let top = Double(group) * 1100, prefix = "g\(group)"
+        var hub = node(prefix + "hub", title, 0, top, w: 190, h: 90)
+        hub.bundle = bundled ? true : nil
+        nodes.append(hub)
+        for (n, spot) in spots.enumerated() {
+            let id = prefix + "t\(n)"
+            nodes.append(node(id, (outward ? "Cél " : "Forrás ") + String(n + 1), spot.0, top + spot.1))
+            var line = outward ? wire(prefix + "e\(n)", hub.id, id) : wire(prefix + "e\(n)", id, hub.id)
+            // Az első csoport vonalain vonalban álló felirat: a betűk közepe a vonalon, az elágazás utáni részen.
+            if group == 0 { line.label = "Ág \(n + 1)"; line.labelInLine = true }
+            edges.append(line)
+        }
+    }
+    var sheet = Worksheet(title: "Közös elágazási oszlop",
+                          text: "A köteg vonalai egy helyen, közös oszlopban ágaznak le a törzsről. Mozgasd a célokat: elengedéskor a köteg együtt vezetődik újra.",
+                          nodes: nodes, edges: edges)
+    let summary = sheet.routeOrthoLines(all: true)
+    try sheet.validate()
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let url = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TN_FORK_DEMO"]!)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try encoder.encode(sheet).write(to: url)
+    // A lap képe is (TN_FORK_DEMO_SVG: a szerveres rajzoló SVG-je, megnézéshez).
+    if let picture = ProcessInfo.processInfo.environment["TN_FORK_DEMO_SVG"] { try Data(boardSVG(sheet).utf8).write(to: URL(fileURLWithPath: picture)) }
+    print("FORK_DEMO routed \(summary.routed.count) blocked \(summary.blocked)")
 }
 
 // Hidak (docs/vonal-athidalas-plan.md): a vízszintes szakasz hidal a függőlegesen; saroknál, vonalvégnél és kötegen belül nem.

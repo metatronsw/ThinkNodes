@@ -337,27 +337,31 @@ Ha a dobozpár nem egyértelmű, a szerver felsorolja a szóba jövő vonalakat,
 
 Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellett „AI” jelzést kapnak.
 
-### Derékszögű vonalak és rendezés
+### Circuit vonalak és rendezés
 
-- **`line: "ortho"`** (a `links`, `add_links`, `update_links` vonalain): derékszögű vonal, amelyet a szerver vezet: kikerüli
-  a dobozokat, a párhuzamos vonalak egymás mellett futnak. Minden írás (`create_sheet`, `add_to_sheet`, `edit_sheet`,
-  `add_chart`, `arrange_sheet`) után az érintett derékszögű vonalak útja újraszámolódik; az AI-nak töréspontot adnia
-  nem kell. Ha egy vonal nem talál szabad utat, a válasz `unrouted_lines` mezője sorolja fel (egyenesen rajzolódik).
+- **`line: "circuit"`** (a `links`, `add_links`, `update_links` vonalain): vízszintes, függőleges és 60°-os ferde
+  szakaszokból álló vonal, derékszög nélkül (docs/kliens-vezetes-circuit-plan.md). Az útját a szerkesztő számolja (a
+  böngészőben, háttérszálon), nem a szerver: az MCP-vel felvett Circuit vonal egyszerű alakban áll (dobozon is
+  átfuthat), amíg a lapot valaki szerkesztésre meg nem nyitja; akkor vezetődik és mentődik. Az AI-nak töréspontot adnia
+  nem kell.
+- **A derékszögű vonal (`line: "ortho"`) jelenleg nem választható:** az MCP hibát ad rá; a lapokon lévő derékszögű
+  vonalak a szerkesztőben megnyitáskor Circuit vonallá válnak. A `route_lines` a még át nem váltott derékszögű
+  vonalakat továbbra is a szerveren vezeti.
 - **Mikor ajánlja a szerver az AI-nak (az utasításban, a `line` mező leírásában és a `guide` `lines` témájában):**
-  alapértelmezésként derékszögű vonalat használjon, ha programkódot vagy más műszaki szerkezetet rajzol (osztályok,
+  alapértelmezésként Circuit vonalat használjon, ha programkódot vagy más műszaki szerkezetet rajzol (osztályok,
   modulok és függőségek, hívási gráf, adatfolyam, adatbázistáblák, állapotgép, folyamat), és ha a kapcsolatok
   összetettek vagy a szerkezet bonyolult (sok vonal, több be- és kimenő vonalú dobozok, kereszteződések, dobozokon
   átfutó vonalak). Gondolattérképhez, laza vázlathoz marad az egyenes vagy íves vonal.
-- **Híd a kereszteződésnél:** ahol két derékszögű vonal keresztezi egymást, a vízszintes ívvel lép át a függőlegesen.
-  Automatikus (minden MCP-írás után az egész lapra újraszámolódik), az AI-nak nincs vele teendője.
-- **Kézi út:** a vonal `via` mezője (`[[x, y], …]`, a `from` végtől a `to` végig) rögzíti az utat; a vonal `route: manual`
-  lesz, az automatika kihagyja, a `read_sheet` ilyenkor mutatja a `via`-t. `via: []` vagy `route: "auto"` visszaadja az
-  automatikának.
-- **`route_lines`** (`path`): újravezetés kérésre. `lines` (`id`, választható `from_side` / `to_side`: `top`, `right`,
-  `bottom`, `left` – a kért oldallal vezetett vonal megtartja az útját); nélküle a lap minden derékszögű vonala
-  (`keep_manual: false` a kézieket is). `margin` (távolság a dobozoktól, alap 16), `spacing` (távolság a párhuzamos
-  vonalak között, alap 12). `bundle` / `unbundle` (dobozazonosítók): a doboz egyforma megjelenésű derékszögű vonalai
-  közös törzsön indulnak és később ágaznak szét (a `read_sheet` a dobozon `bundle_lines: true`-t mutat). Tud `dry_run`-t.
+- **Híd a kereszteződésnél:** ahol két Circuit vonal keresztezi egymást, a vízszinteshez közelebbi ívvel lép át a
+  másikon (ferde szakaszon is). Automatikus, a szerkesztő számolja.
+- **Kézi út:** a vonal `via` mezője (`[[x, y], …]`, a `from` végtől a `to` végig) a derékszögű vázát rögzíti (a sarkok
+  ferdék maradnak); a vonal `route: manual` lesz, az automatika kihagyja, a `read_sheet` ilyenkor mutatja a `via`-t.
+  `via: []` vagy `route: "auto"` visszaadja az automatikának.
+- **`route_lines`** (`path`): közös törzs: `bundle` / `unbundle` (dobozazonosítók): a doboz egyforma megjelenésű
+  Circuit vonalai közös törzsön indulnak és később ágaznak szét (a `read_sheet` a dobozon `bundle_lines: true`-t
+  mutat); `line_bundle` vonalanként. Circuit vonalat nem vezet (név szerint kérve hibát ad). A még derékszögű vonalakra:
+  `lines` (`id`, választható `from_side` / `to_side`), nélküle a lap minden derékszögű vonala (`keep_manual: false` a
+  kézieket is), `margin` (alap 16), `spacing` (alap 12). Tud `dry_run`-t.
 - **`find_lines`** (`path`, `boxes`): a dobozok bekötött vonalai a teljes lap beolvasása nélkül. `direction`: `out`,
   `in`, `both` (alap); `between: true`: csak a megadott dobozok egymás közti vonalai. Csomóponton át a folytatás is a
   dobozé; a válaszban a vonal `from` / `to` mezője mellett a csomópont túlsó dobozai (`from_boxes`, `to_boxes`), és a
@@ -366,8 +370,8 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   egyforma hosszú utaknál mind (legfeljebb 10, `more_paths_possible`). A lépés a közbeeső doboz, a csomópont nem lépés.
   `directed` (alap `true`: csak a vonalak irányában), `max_steps` (alap 50). Ha irányban nincs út, a válasz megmondja,
   van-e irány nélkül.
-- **`connect_boxes`** (`path`, `from`, `to`): egy vonal két doboz között, alapból derékszögű (`line: ortho`), a mentés
-  előtt vezetve; a vonal megjelenése (`label`, `label_position`, `arrow`, `style`, `thickness`, `color`, `animated`,
+- **`connect_boxes`** (`path`, `from`, `to`): egy vonal két doboz között, alapból Circuit (`line: circuit`; az útját a
+  szerkesztő számolja); a vonal megjelenése (`label`, `label_position`, `arrow`, `style`, `thickness`, `color`, `animated`,
   `line`) megadható. Ha a két doboz között már van vonal (bármelyik irányban), nem rajzol újat, hanem azt adja vissza
   (`existing: true`). Tud `dry_run`-t. Több vonalhoz továbbra is az `edit_sheet` `add_links`.
 - **`arrange_sheet`** új mezői: `boxes` (csak ezek a dobozok rendeződnek a tartalmukkal; a csoport bal felső sarka a

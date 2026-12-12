@@ -57,7 +57,8 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 | `/doboz` | ‹szöveg› | Új doboz a nézet közepén (a megadott szöveggel) | add_to_sheet |
 | `/név` | ‹új szöveg› | A kijelölt doboz szövege (vonalnál a címkéje); szöveg nélkül szerkesztés a vásznon | edit_sheet |
 | `/törlés` | – | A kijelölt objektumok törlése | edit_sheet |
-| `/rendezés` | kötelező: lefelé · jobbra · rács · sugaras · laza · rétegzett | Dobozok rendezése: több kijelölt dobozzal csak azok, egyébként az egész lap | arrange_sheet |
+| `/rendezés` | kötelező: lefelé · jobbra · rács · sugaras · laza · rétegzett | Dobozok rendezése: több kijelölt dobozzal csak azok, kijelölt konténerrel a tartalma, egyébként az egész lap | arrange_sheet |
+| `/törzs` | be · ki · alap (szó nélkül vált) | Közös törzs: a kijelölt vonalak saját kapcsolója (`alap`: a doboz szerint), csak dobozzal kijelölve a doboz egyforma vonalai | route_lines (bundle, line_bundle) |
 | `/igazítás` | kötelező: bal · jobb · fent · lent · függőleges · vízszintes | A kijelölt dobozok igazítása oszlopba vagy sorba | edit_sheet |
 | `/elosztás` | kötelező: vízszintes · függőleges | Legalább három kijelölt doboz egyenlő közökkel | edit_sheet |
 | `/újravezetés` | – | A derékszögű vonalak újravezetése (a kijelöltek, vagy az egész lapé) | route_lines |

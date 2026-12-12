@@ -305,8 +305,9 @@ import VaporTesting
     #expect(store.unreadMentionCount(user: anna) == 1)
     try store.markChatRead(project: "egy", time: first.time, user: anna)
     #expect(store.unreadMentionCount(user: anna) == 0)
-    // A figyelő háttérszálon fut: rövid várakozás után mind a négy változás (3 új, 1 olvasás) megérkezett.
-    for _ in 0..<50 where changed.withLock({ $0.count }) < 4 { try await Task.sleep(nanoseconds: 20_000_000) }
+    // A figyelő háttérszálon fut: mind a négy változás (3 új, 1 olvasás) megérkezik. Terhelt gépen (párhuzamos tesztek)
+    // ez 1 mp-nél tovább is tarthat: legfeljebb 10 mp-ig vár, de amint megvan, továbblép.
+    for _ in 0..<500 where changed.withLock({ $0.count }) < 4 { try await Task.sleep(nanoseconds: 20_000_000) }
     #expect(changed.withLock { $0 } == ["anna", "anna", "anna", "anna"])
 }
 

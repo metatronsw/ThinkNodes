@@ -245,7 +245,8 @@
               "arc",
               "rope",
               "wavy",
-              "ortho"
+              "ortho",
+              "circuit"
             ]
           },
           "additionalProperties": {

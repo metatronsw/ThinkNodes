@@ -4,7 +4,6 @@ Jelölés – minden tétel ezzel kezdődik:
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
 # Teljesítmény
-* Bélyegkép: az elhagyott apró szöveg helyén halvány vonal („greeking”), hogy a doboz ne tűnjön üresnek – kell-e? (`server/docs/belyegkep-szoveg-plan.md`)
 - Bélyegkép: a megmaradó szöveg fix ára ~0,4 mp (a librsvg minden konvertáláskor betölti a betűkészletet); állandóan futó rajzolóval eltűnne.
 
 # .web képek szerveres raszterezése (HeadlessChrome)
@@ -14,30 +13,27 @@ Jelölés – minden tétel ezzel kezdődik:
 * A tesztmodul bontása modulonként (rajzoló, mag, MCP, HTTP-szerver), hogy a szerverréteg módosítása után csak a HTTP-tesztek forduljanak újra – jóváhagyásra vár.
 * Átfedő tesztek listája fájlonként (a nagy forgatókönyv-tesztek és a kisebb, célzott tesztek között), döntésre.
 - A bélyegkép- és a közös szerkesztés tesztek fix várakozásai (1–1,2 mp) állítható időzítéssel kiválthatók volnának; az éles időzítési logikát érinti.
-- `writeRoutingDemoSheet`: próbalap-generátor tesztnek álcázva; szkriptbe való.
 
 # Nagy lap: vonalvezetés (`server/docs/nagy-lap-vonalvezetes-plan.md`)
 * Automatikus kötegelés: a 200 vonalas küszöb átlépésekor (fel és le) a kötegbe kerülő vonalak újravezetődnek; kell-e hiszterézis vagy lapszintű kapcsoló (be / ki / automatikus)?
 * Megszakítás Esc-re, és megerősítés a „mindet újra” vezetés előtt nagy lapon – kell-e?
-- Közös törzs: a levágott törzsszakaszra eső hidat csak a gazda vonal rajzolja; a köteg egészének kijelölése (törzsre kattintva) nincs.
+* Közös törzs: a törzsre kattintva most a gazda vonal (amely a törzset rajzolja) jelölődik ki. Legyen inkább a köteg összes vonala (vagy dupla kattintásra)? A törzsre eső hidat a gazda rajzolja, a többi tagé ugyanott van, így ez nem hiba.
+* `writeRoutingDemoSheet` (próbalap-generátor tesztnek álcázva): szkriptből csak a szerver útkeresőjével lehet vezetni – új parancssori kapcsoló a `thinknodes`-ban (pl. `--route-sheet <fájl>`), vagy futó szerveren MCP-n át? Addig marad (csak `TN_ROUTE_DEMO`-val fut).
 + A kereső parancsmódja Safariban: a szürke kiegészítés pontosan a kurzor után áll-e a Safari keresőmezőjében. Chrome-ban géppel ellenőrizve (2026-12-11, `test/parancsok/parancsok`).
 - A bővített parancskészlet böngészős próbája (Chrome): `/ellenőrzés`, `/vázlat` (vágólap), `/rendezés`, `/szín` palettanévvel, `/nagyítás`, `/munkalap név`; a többit a gestures.mjs lefedi.
-* `/publikus` parancs (MCP set_public): most a gyors eszközök Publikus gombja; kell-e parancs is?
 + Az új MCP-eszközök (`find_lines`, `find_path`, `connect_boxes`) próbája valódi klienssel (Claude Code / Codex) nagy lapon.
 - Útkereső: ritka gráf a teljes finom rács helyett (1000 szórt doboznál a rács 210 MB), utána kötegelt párhuzamos keresés több szálon.
-- Az MCP-ből indított vezetésnek (`routeOrthoLines`) nincs időkorlátja.
+
+# Circuit vonal (`server/docs/kliens-vezetes-circuit-plan.md`)
+* A derékszögű vonal böngészős útkeresőjének visszakapcsolása (most nem választható; a rajzoló és a szerveres útkereső megvan).
+* Ferde (30°-os, lapos) szakasz ott, ahol a 60°-os nem fér el; íves sarkok később.
+* MCP-ből felvett Circuit vonal: a szerver nem vezeti (a lap megnyitásáig egyszerű alakban áll). Kell-e a szerveren is a váz vezetése (a Swift útkeresővel) és a ferdítés?
+* Kézi alakítás (szakasz elhúzása) Circuit vonalon: most a vázon működik; kell-e a ferde szakaszok fogása?
+- A szerveres `/api/route-lines`, `/api/route-cancel`, `/api/arrange` végpontot a szerkesztő már nem hívja; törlésükről dönteni kell (régi, nyitva maradt lapok miatt maradtak).
 
 # Derékszögű vonal és vonalvezetés (`route` ág, `server/docs/vonalvezetes-plan.md`)
 - Az útkereső ideje nagy lapon: 300 doboz / ~400 vonal teljes újravezetése debug buildben ~10 mp; release-ben mérni kell, és ha kell, gyorsítani (az A* állapotszáma, a keresési ablak). A részleges (elengedés utáni) újraszámolás ennél jóval kisebb.
-- Híd (kereszteződés íve): a vonalban álló felirat alá eső híd helyét a számítás nem nézi; ha a felirat éppen egy kereszteződésre esik, a híd a felirat rése mellett csonkán látszhat.
-- A dobozon kívüli szöveg (név, megjegyzés) nem része az akadálynak: a vonal átmehet rajta.
-- Közös törzsnél a feliratok a törzsön egymásra kerülhetnek (a terv szerint a szétválás utáni szakaszra kellene tenni).
 * Az AI (MCP) által létrehozott vonal felirata alapból továbbra is a vonal fölött áll (`label_position: above`); legyen ott is a vonalban az alap?
-- Csomópont beszúrásakor a két fél töréspontjai nem osztódnak szét, hanem törlődnek és újraszámolódnak (a terv szétosztást írt).
-- Rendezés konténeren belül: a megnőtt konténer rálóghat a szomszédaira (a külső dobozok nem húzódnak el), és a külső konténere sem nő vele.
-- Közös törzs: a köteg vonalai nem mindig ugyanabban a pontban ágaznak le (az egyik a rés közepén, a másik a céldobozok előtt); szebb volna egy közös elágazási oszlop.
-* Kell-e „Rendezés” parancs a hagyományos (szöveges) helyi menübe is, vagy elég a gyors eszközökben és a vászon menüjében?
-* Közös törzs: jó-e, hogy dobozonként kapcsolható (minden egyforma vonalára), vagy vonalcsoportonként kellene?
 
 # Oldaltérkép
 

@@ -5,12 +5,18 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Circuit vonal, vezetés és rendezés a böngészőben (2026-12-12)
+- A Circuit vonal (ferdítés, kapuk, közös törzs) böngészős próbája és a szerveres rajz egyezése szemmel: a commit után következik (Chrome, `test/circuit`).
+- Nincs mérve: a háttérszálas vezetés és rendezés ideje nagy lapon (1000 doboz), és hogy a fagyás megszűnt-e; a húzás indulási késése a változás után (`chrome-dragdelay.mjs`).
++ Safariban nincs kipróbálva a háttérszál (modul-Worker) és a Circuit rajz.
+- A szerveres rendezés zárolt dobozok kikerülésénél halmazon megy végig (`pinned.first(where:)`, `McpStyle.swift`): két zárolt doboznál futásonként más eredmény lehet; a böngészős változat a legkisebb sorszámút veszi.
+- A fájl-, előnézet- és grafikondoboz alatti megjegyzés foglalt magasságát a szerver más szélességméréssel számolja, mint amivel rajzolja (`plainCommentLayout`), néha több helyet hagy.
+
 ### Derékszögű vonal, vonalvezetés, dobozrendezés (2026-12-11, `route` ág)
 + Híd a kereszteződésnél: szemmel nincs megnézve a szerkesztőben (ív alakja vastag / animált / szaggatott vonalon, LowPerformance váltás, visszavonás).
 + Szemmel nincs megnézve a szerkesztőben: derékszögű vonal rajzolása és típusváltás, újravezetés doboz / vonalvég elengedésekor, húzás közbeni ideiglenes alak, visszavonás egy lépésben, „Újravezetés”, „Automatikus vezetés”.
 + Szemmel nincs megnézve: „Dobozok rendezése” a vászon menüjéből, csoportos kijelölésen és konténeren (új ikonok a gyors eszközökben), „Vonalak összefogása” és az elágazási pont.
 + Szemmel nincs megnézve: a fordított feliratkapcsoló és az új ikon, a vonalban álló felirat helye (rövid és derékszögű vonalon), a csomópont megfoghatósága távoli nézetben, a vonaltípusok új sorrendje.
-- Böngészőben nincs kipróbálva a `/api/route-lines` és a `/api/arrange` végpont a szerkesztőből (csak egységtesztek és a szerkesztő Node-tesztjei futottak).
 - Nincs mérve: a húzás indulási késése és a pásztázás a változások után (`chrome-dragdelay.mjs`); az útkereső ideje release buildben.
 
 ### Szerkesztő: üzenetsáv, csomópont, formák (2026-12-10)
@@ -23,7 +29,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - A csomópont fogója távoli nézetben nagyobb lett (CSS); hogy a gyakorlatban a vonalvég helyett valóban a csomópontot fogja-e meg, böngészős próba nem volt.
 
 ### MCP: ellenőrzés és rendezés a dobozon kívüli szöveggel (2026-12-11)
-- Az előnézetes (linkes) doboz alatti megjegyzés (`text_is: comment`) helyét a rajzoló `outsideTextBoxes` csak sima dobozra adja: ha a rajzon az előnézetes doboz alatt is van szöveg, az ellenőrzés és a rendezés még nem számol vele.
 - A konténer saját neve a rendezésben helyet kap, de a konténer fejlécének szövegével együtt valódi AI-menetben nem próbáltuk ki (`test/` alatti próbalapon).
 
 ### MCP: másik menet hibalistája (2026-12-10, `test/mcp-proba-2`)
@@ -43,7 +48,7 @@ Jelölés – minden tétel ezzel kezdődik:
 + Safariban szemmel: élő G9 doboz zoom közben – a szerveres pillanatkép árnyékai rendben vannak-e (a régi, böngészős képet a szerkesztő a lap megnyitása után néhány mp-en belül cseréli; kikapcsolt szerveres raszterezésnél a böngészős kép marad, csúnyább árnyékokkal).
 + Szemmel, minden megjelenési témában (világos, sötét, terminál): az üzenetsáv sárga / piros színe és olvashatósága; géppel csak a sötét téma lett ellenőrizve.
 + Szemmel: kijelölt passzív .web dobozon görgetve előjön-e még a vászon kicsinyítése (a két valószínű ok javítva – ferde görgő, nem a kép a cél –, de a felhasználónál látott eset közvetlenül nem lett reprodukálva), és a passzív zoom lassú-e még valahol (melyik lap, hány doboz).
-- Az üzenetek besorolása: piros csak megszakadt kapcsolatnál és szerverhibára utaló szövegnél (minta alapján), minden más hiba sárga – a 70+ üzenet egyenkénti átnézése nem történt meg.
+- Az üzenetek besorolása (piros: kapcsolat- és szerverhiba, 5xx, modul betöltése; sárga: minden más) a szerkesztő üzenetein átnézve (2026-12-11); a szerver `reason` szövegű 5xx válasza szöveg alapján nem ismerhető fel, az sárga marad. Ugyanezt a többi lap (chat, csomag, web-snapshot) üzeneteire még nem néztük át meg.
 - A Safari működési próba (scratch `func.py`) közvetlenül a szerver újraindítása után egyszer elakadt az első lépésnél (az élő ablak 30 mp alatt nem lett kész), újrafuttatva 20/20 – ha ismétlődik, vizsgálandó.
 - A `chrome-dragdelay.mjs` alap mérőlapja (`p300`) nincs meg a helyi adatok között; a mérés a `test/webteszt/webteszt` lapon futott.
 + Safariban szemmel: kicsinyítés / nagyítás közben az élő doboz képre vált – nem villan-e (eltérő görgetés, aloldal, animált oldal), és a mozdulat után azonnal visszajön-e az élő oldal (WebTeszt lap, G9 doboz).
@@ -51,7 +56,8 @@ Jelölés – minden tétel ezzel kezdődik:
 - A görgetett / aloldalon álló élő ablakról Safariban tétlen pillanatban helyi kép készül (kicsinyítéshez); nagy oldalon ez a főszálon ~0,5–1 mp – mérendő, nem akaszt-e (`refreshLocalView`).
 * Kicsinyítés közben az élő doboz helyén a pillanatkép „egyszerűsített” (a szerkesztő rajzolja újra az oldalt: elmosás, szűrők, egyes betűk elvesznek). Az élő oldal a lassító hatások ideiglenes kikapcsolásával nem lett gyorsabb (PERF.md, 2026-12-09); ha a kép hűsége zavar, a kép készítését (web-snapshot.js) kellene javítani – döntés kell.
 - Böngészőben nincs ellenőrizve: az oldaltérkép rövidebb (fél mp-es) első frissítése nem okoz-e sok újralekérést mások szerkesztése közben (`Tests/Perf/chrome-sitemap-throttle.mjs`, 75 mp).
-* Kicsinyítéskor az interaktív (éppen használt) élő ablak továbbra is élőben látszik (lassú marad saját rétegű oldalon): képre váltson-e ilyenkor is?
++ Safariban szemmel: az interaktív (még nem érintett) élő ablak kicsinyítés közben képre vált (2026-12-11, PERF.md) – nem villan-e a váltás, és a zoom után az oldalba írva a billentyűk az oldalhoz mennek-e (`test/webteszt-meres/interaktiv`). Géppel mérve: lassú kicsinyítés 28–54 → 59,5 fps, a fókusz megmarad.
+- Az interaktív ablak érintés (kattintás, gépelés) vagy görgetés után zoom közben élő marad (nincs róla a látott állapotot mutató kép); ilyenkor továbbra is lassú lehet. Helyi kép csak tétlen pillanatban, a főszálon ~0,5–1 mp-ig készülhetne – ez az interaktív ablaknál látható akadás volna.
 
 ### Oldaltérkép és Admin javításai (2026-12-08)
 - Böngészőben nincs kipróbálva (csak egységteszt és a HTML ellenőrzése): a Files blokkok, a Szerkesztők gomb igazítása, a lábléc az ablak alján (minden lapon), a „⋯” felugró rétegezése, az Admin Felhasználók táblázata széles és keskeny panelen, a bélyegképek megtartása élő frissítéskor.
@@ -73,8 +79,5 @@ Jelölés – minden tétel ezzel kezdődik:
 Elméleti hibák (a működés logikájából adódnak):
 
 Használati logika, érthetőség:
-- A `packageNavigationPageAndPictures` teszt (ProjectPackageTests.swift) az 1.62-es main-en elbukik: „Érvénytelen munkalapútvonal.” (2026-12-11; a navigációs ZIP munkamenetéből, nem a vonalvezetésből).
-- Az `unreadMentionCountFeedsTheHeaderBadge` teszt (AccountTests.swift) terhelt gépen néha elbukik (1 mp-es várakozási korlát); külön futtatva átmegy (2026-12-11).
 + Böngészőben nincs kipróbálva: a „Dobozok rendezése…” jelzés és megszakítása; Safariban a vezetés jelzése és a közös törzs (Chrome-ban rendben, 2026-12-11).
 - Debug buildben a 300 szórt dobozos / 400 vonalas próbalap (`test/nagy-lap/szort`) teljes újravezetése nem fér bele a 20 mp-es korlátba (107 vonal kimarad); release-ben mérni kell (a mérőprogram szerint ~1 mp) (2026-12-11).
-- `editedSheetThumbnailIsMadeAfterThePause` (PreviewThumbnailTests.swift:105) a teljes méretű teljesítménytesztekkel együtt futtatva (`test.sh routing render mcp`) elbukik: a háttérben készülő bélyegkép 20 mp alatt nem jut szóhoz; önmagában és a `render` témában átmegy (2026-12-11).

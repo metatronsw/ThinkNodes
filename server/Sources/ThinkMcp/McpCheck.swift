@@ -7,7 +7,7 @@ import ThinkRender
 // biztosabb, mint a kép (a kis átfedést a képből az AI nem látja biztosan).
 //
 // A vonalak útját és a feliratok helyét a rajzoló adja (DrawnGeometry): pontosan az, ami a képen látszik. A doboz neve
-// és megjegyzése (outsideTextBoxes), a csomópont címkéje (junctionLabelCorners) is a rajzoló mértana. Közelítés: a
+// és megjegyzése (occupiedTextBoxes: a fájl- és előnézetes doboz alatti megjegyzéssel), a csomópont címkéje (junctionLabelCorners) is a rajzoló mértana. Közelítés: a
 // görbéket mintavételezve, a szöveg magasságát a szerkesztő betűszélességeivel becsüljük.
 enum SheetCheck {
     /// Egy téglalap (bal, felső, jobb, alsó).
@@ -166,7 +166,7 @@ enum SheetCheck {
         var texts: [Text] = []
         for node in boxes {
             let named = nameLayout(node) != nil
-            for (n, area) in outsideTextBoxes(node).enumerated() {
+            for (n, area) in occupiedTextBoxes(node).enumerated() {
                 let shape = Rect(left: node.position.x + area.x0, top: node.position.y + area.y0,
                                  right: node.position.x + area.x1, bottom: node.position.y + area.y1).corners
                 texts.append(Text(owner: node.id, part: n == 0 && named ? "name" : "comment", shape: shape, bounds: Rect(shape)))

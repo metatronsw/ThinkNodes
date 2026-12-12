@@ -1,3 +1,25 @@
+- 2026-12-12 · A vonalak vezetése és a dobozok rendezése a böngészőben, háttérszálon (`layout-worker.js`, `route-core.js`, `arrange-core.js`; a Swift-kóddal pontosan egyezik: `Tests/Fixtures/route-core.json`, `arrange-core.json`); haladásjelzés („120 / 400”) és azonnali megszakítás.
+- 2026-12-12 · Circuit vonaltípus: derékszögű váz + 60°-os ferde sarkok (`cuts`, `circuit-core.js`), kapuk bármilyen irányú szakaszon, közös törzs ferde ágakkal; mindkét rajzolóban (`circuitRoute`); a derékszögű típus nem választható, megnyitáskor Circuit lesz.
+- 2026-12-12 · Közös törzs: a köteg vonalai egy közös elágazási oszlopban ágaznak le, a közös doboz és a legközelebbi társ-vég közti rés közepén (`forkColumn`, `bundleTrunk`, `forkBend`, saját rácsvonal); a köteg érintett vonalával a társai is újravezetődnek.
+- 2026-12-12 · Közös törzs: az elágazásnál nincs pötty (mindkét rajzolóban).
+- 2026-12-12 · Vonalban és vízszintesen álló felirat: a nagybetű magasságának közepe esik a vonalra (számolt alapvonal, `labelMiddle` / `wireLabelMiddle` 0,35); a `dominant-baseline: central` megszűnt, mert a Safari és a librsvg a tspan-re nem örökítette (ott az alapvonal ült a vonalon).
+- 2026-12-12 · Próbalap: `test/kozos-torzs/oszlop` (köteg a forrásnál, a célnál, és kötegelés nélkül), a `writeForkColumnDemoSheet` (`TN_FORK_DEMO`) készíti.
+- 2026-12-11 · MCP: vonalankénti közös törzs (`route_lines` `line_bundle`: on / off / auto), a `read_sheet` a vonalon `bundle`-ként mutatja.
+- 2026-12-11 · MCP `add_junctions` `on_line` (hely nélkül): a csomópont az út közepére kerül, a két fél az eddigi úton marad (Swift `splitOrthoPath`, az újravezetés kihagyja a helyén lévő utat).
+- 2026-12-11 · Ellenőrzés és rendezés: az előnézetes, fájl- és grafikondoboz alatti megjegyzés is helyet foglal (`occupiedTextBoxes`).
+- 2026-12-11 · Közös törzs: a köteg vonalának felirata az elágazás utáni részre kerül, nem a közös törzsre (`labelStretch`, mindkét rajzolóban).
+- 2026-12-11 · Derékszögű vonal felirata a leghosszabb hídmentes darabon áll, nem esik kereszteződésre (`labelPiece`, mindkét rajzolóban).
+- 2026-12-11 · `editedSheetThumbnailIsMadeAfterThePause`: a teljes tesztterhelés melletti várakozás felső korlátja 90 mp (a konvertálások közös sora miatt bukott).
+- 2026-12-11 · Szerkesztő üzenetsáv: a szerver 5xx válasza, a Safari hálózati hibája és a modul betöltési hibája is piros.
+- 2026-12-11 · Safari: az interaktív, még nem érintett élő .web ablak is képre vált kicsinyítés közben (lassú kicsinyítés 28–54 → 59,5 fps), a fókusz a zoom után visszakerül az oldalhoz; mérő: `Tests/Perf/safari-web-zoom-active.py`.
+- 2026-12-11 · Bélyegkép: az elhagyott apró szöveg helyén halvány sáv (greeking, 0,4 átlátszatlanság, a sor színével és igazításával, forgatással).
+- 2026-12-11 · Közös törzs vonalanként (`bundle` a vonalon: be / ki / alap) és a `/törzs` parancs (vonalra vagy dobozra); a szerver és a szerkesztő kötegelése egyezik (közös próbalap bővítve).
+- 2026-12-11 · `/rendezés` kijelölt konténerrel a tartalmát rendezi; a megnőtt konténer arrébb teszi a szomszédait, és a külső konténere is megnő (`makeRoom`).
+- 2026-12-11 · Útkereső: a doboz neve és megjegyzése akadály (szerveren és a szerkesztő kérésében is), a doboz saját vonalainak nem.
+- 2026-12-11 · Csomópont beszúrásakor a töréspontos vonal két fele az eddigi úton marad (töréspontok és hidak szétosztva, `splitOrthoPath`).
+- 2026-12-11 · MCP-ből indított vezetés 20 mp-es időkorláttal (`unfinished_lines` a válaszban).
+- 2026-12-11 · A `packageNavigationPageAndPictures` teszt javítva (a lapnév szóközös volt, és a fájlnév ékezete macOS-en felbontott alakú); az `unreadMentionCountFeedsTheHeaderBadge` legfeljebb 10 mp-ig vár.
+- 2026-12-11 · A `commands.js` a verziózott `geometry.js`-t tölti (eddig külön példányban töltődött be).
 - 2026-12-11 · Szerkesztő: hosszú vonalvezetésnél / dobozrendezésnél jelzés az üzenetsávban Megszakítás gombbal (300 ms után); a vezetés a szerveren is leáll (`/api/route-cancel`, `RouteJobs`); üzenet az időkorlát miatt kimaradt vonalakról.
 - 2026-12-11 · Közös törzs: a köteg közös szakaszát csak a leghosszabb vonal rajzolja, a többi az elágazástól (`orthoTrunks`, szerver és szerkesztő egyformán); a találati sáv is csak az ág.
 - 2026-12-11 · Automatikus kötegelés 200 derékszögű vonal fölött: egy doboz legalább 3 egyforma kimenő vagy bejövő vonala egy köteg (`lineBundles`; közös próbalap: `Tests/Fixtures/bundles.json`).

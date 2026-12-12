@@ -280,10 +280,11 @@ extension Outline {
     /// alatt, és legalább ilyen széles sáv (a doboznál szélesebb név vagy megjegyzés).
     typealias Outside = (top: Double, bottom: Double, width: Double)
 
-    /// A doboz nevének és megjegyzésének helyigénye a rajzoló mértanával (outsideTextBoxes).
+    /// A doboz nevének és megjegyzésének helyigénye a rajzoló mértanával (occupiedTextBoxes: a fájl- és előnézetes doboz
+    /// alatti megjegyzéssel együtt).
     static func outside(_ node: Idea) -> Outside {
         var result: Outside = (0, 0, 0)
-        for area in outsideTextBoxes(node) {
+        for area in occupiedTextBoxes(node) {
             result.top = max(result.top, -node.height / 2 - area.y0)
             result.bottom = max(result.bottom, area.y1 - node.height / 2)
             result.width = max(result.width, area.x1 - area.x0)

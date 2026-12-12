@@ -10,7 +10,7 @@
 // A vonalgráf a szerver LineGraph.swift párja (MCP: find_lines, find_path): ugyanazok a szabályok – a csomópont nem
 // doboz, a rajta átmenő vonal egy kapcsolat, csak dobozra kötött mindkét végű vonal számít.
 
-import {lineAppearances, lineTypes, shapes} from "./geometry.js";
+import {lineAppearances, lineTypes, shapes} from "./geometry.js?v=62";
 
 /// Kisbetűs, ékezet nélküli alak: a parancsszavak így ékezet nélkül is beírhatók („ut” → „út”). A hossz nem változik
 /// (az ékezetes betű egy betű marad), így az ékezet nélküli egyezés hossza az eredeti szövegre is érvényes.
@@ -48,7 +48,7 @@ export const commands = [
     args: [{word: "ki", value: "out", summary: "csak a kimenők"}, {word: "be", value: "in", summary: "csak a bejövők"},
       {word: "köztük", value: "between", summary: "csak a kijelöltek egymás közti vonalai"}]},
   {name: "vonaltípus", symbol: "route", edits: true, mcp: ["edit_sheet"], summary: "A kijelölt vonalak típusa", argRequired: true,
-    args: words(lineTypes, value => value === "ortho" ? "automatikusan vezetett" : "")},
+    args: words(lineTypes, value => value === "circuit" ? "automatikusan vezetett, ferde sarkú" : "")},
   {name: "vonalméret", symbol: "route", edits: true, mcp: ["edit_sheet"], summary: "A kijelölt vonalak vastagsága (1–3)", argRequired: true,
     args: [{word: "vékony", value: 1}, {word: "közepes", value: 2}, {word: "vastag", value: 3}].map(arg => ({...arg, summary: String(arg.value)})),
     param: {kind: "number", min: 1, max: 3, hint: "1–3"}},
@@ -60,8 +60,8 @@ export const commands = [
     param: {kind: "text", hint: "szöveg, amit tartalmazzon"}},
   {name: "ellenőrzés", symbol: "check", mcp: ["check_sheet"], summary: "A lap ellenőrzése (átfedés, vonal dobozon át, kilógó szöveg …): a hibás elemek kijelölése"},
   // Szerkesztés
-  {name: "összeköt", symbol: "link", boxes: 2, edits: true, mcp: ["connect_boxes"], summary: "A két kijelölt doboz összekötése (alapból derékszögű vonallal)",
-    args: [{word: "derékszögű", value: "ortho", summary: "automatikusan vezetett, derékszögű"}, {word: "egyenes", value: "straight", summary: "egyenes vonal"},
+  {name: "összeköt", symbol: "link", boxes: 2, edits: true, mcp: ["connect_boxes"], summary: "A két kijelölt doboz összekötése (alapból Circuit vonallal)",
+    args: [{word: "circuit", value: "circuit", summary: "automatikusan vezetett, ferde sarkú"}, {word: "egyenes", value: "straight", summary: "egyenes vonal"},
       {word: "ív", value: "sCurve", summary: "ívelt vonal"}]},
   {name: "középre", symbol: "center", edits: true, summary: "Az egész kompozíció a vászon közepére (a dobozok egymáshoz képest nem mozdulnak)"},
   {name: "doboz", symbol: "plus", edits: true, mcp: ["add_to_sheet"], summary: "Új doboz a nézet közepén (a megadott szöveggel)", param: {kind: "text", hint: "szöveg"}},
@@ -69,7 +69,7 @@ export const commands = [
     param: {kind: "text", hint: "új szöveg"}},
   {name: "törlés", symbol: "trash", edits: true, mcp: ["edit_sheet"], summary: "A kijelölt objektumok törlése"},
   {name: "rendezés", symbol: "layout-down", edits: true, mcp: ["arrange_sheet"], argRequired: true,
-    summary: "Dobozok rendezése: több kijelölt dobozzal csak azok, egyébként az egész lap",
+    summary: "Dobozok rendezése: több kijelölt dobozzal csak azok, kijelölt konténerrel a tartalma, egyébként az egész lap",
     args: [["down", "lefelé", "fa lefelé"], ["right", "jobbra", "fa jobbra"], ["grid", "rács", "rácsba"], ["radial", "sugaras", "a középpont körül"],
       ["playful", "laza", "laza, kézzel rajzolt hatás"], ["layered", "rétegzett", "folyamat, rétegekben"]].map(([value, word, summary]) => ({word, value, summary}))},
   {name: "igazítás", symbol: "box-align-left", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "A kijelölt dobozok igazítása oszlopba vagy sorba",
@@ -78,7 +78,10 @@ export const commands = [
       ["middle", "vízszintes", "vízszintes közepük egy vonalba"]].map(([value, word, summary]) => ({word, value, summary}))},
   {name: "elosztás", symbol: "distribute-x", edits: true, mcp: ["edit_sheet"], argRequired: true, summary: "Legalább három kijelölt doboz egyenlő közökkel",
     args: [{word: "vízszintes", value: "x", summary: "vízszintesen"}, {word: "függőleges", value: "y", summary: "függőlegesen"}]},
-  {name: "újravezetés", symbol: "route", edits: true, mcp: ["route_lines"], summary: "A derékszögű vonalak újravezetése (a kijelöltek, vagy az egész lapé)"},
+  {name: "újravezetés", symbol: "route", edits: true, mcp: ["route_lines"], summary: "A Circuit vonalak újravezetése (a kijelöltek, vagy az egész lapé)"},
+  {name: "törzs", symbol: "bundle", edits: true, summary: "Közös törzs: a kijelölt dobozok egyforma Circuit vonalai, vagy a kijelölt vonalak együtt indulnak, és később ágaznak szét (szó nélkül vált)",
+    args: [{word: "be", value: true, summary: "közös törzsön"}, {word: "ki", value: false, summary: "külön (vonalnál: sosem kötegelt)"},
+      {word: "alap", value: "default", summary: "vonalnál: a doboz beállítása és az automatikus szabály szerint"}]},
   {name: "leválasztás", symbol: "unlink", edits: true, argRequired: true, summary: "A kijelölt vonal végének leválasztása a dobozról",
     args: [{word: "kezdőpont", value: "source", summary: "a vonal eleje"}, {word: "végpont", value: "target", summary: "a vonal vége"}]},
   // Megjelenés
@@ -394,7 +397,7 @@ export function compositionBounds(nodes, edges) {
   }
   for (const edge of edges) {
     for (const point of [edge.sourcePoint, edge.target?.point]) if (point) add(point.x, point.y, point.x, point.y);
-    if (edge.type === "ortho") for (const [x, y] of edge.via ?? []) add(x, y, x, y);
+    if (edge.type === "ortho" || edge.type === "circuit") for (const [x, y] of edge.via ?? []) add(x, y, x, y);
   }
   return left === Infinity ? null : {left, top, right, bottom};
 }

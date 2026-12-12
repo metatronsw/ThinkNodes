@@ -3,7 +3,7 @@
 // sütivel), `data:` URL-re cseréljük, SVG `foreignObject`-be csomagoljuk, képként betöltjük és canvasra rajzoljuk.
 // Az SVG képként nem futtat szkriptet, és nem tölt külső erőforrást.
 
-import {boxLimits} from "./web-live.js?v=2";
+import {boxLimits} from "./web-live.js?v=3";
 
 // A kép: a hosszabb oldala legfeljebb 16 000, a területe legfeljebb 4096² képpont (mint a .web doboz, web-live.js boxLimits;
 // a szerver is ennyit fogad el: Model.swift storeWebSnapshot).

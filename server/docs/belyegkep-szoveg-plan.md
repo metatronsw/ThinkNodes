@@ -69,9 +69,14 @@ előnézeti rajzára:
   változatlan, mert ott a betűméret stíluslapból is jöhet.
 - Az előnézeti SVG, a letöltött SVG és a szerkesztő nem változik: csak a bélyegkép.
 
+## Halvány vonal az elhagyott szöveg helyén (kész, 2026-12-11)
+
+Az elhagyott sor helyén lekerekített, halvány sáv áll (`PreviewRaster.withoutSmallText`, `greeking` csoport, 0,4-es
+átlátszatlanság), hogy a doboz ne tűnjön üresnek: a sor színével, a szöveg igazítása (`text-anchor`) szerint, a
+betűméret 45%-a magasan, hossza a betűszám × méret × 0,52 (félkövérnél 0,58). A forgatott szöveg sávja a forgatással
+együtt áll. Ára: 1000 dobozos lapon a szűrő ~0,14 → ~0,22 mp, a teljes bélyegkép ~0,6 → ~0,77 mp (a sávok rajzolása).
+
 ## Nyitott
 
-- *Megbeszélendő:* az elhagyott szöveg helyén lehetne halvány vonal („greeking”), hogy a doboz ne tűnjön üresnek
-  (olcsó: egy téglalap soronként). Most a doboz üres marad.
 - A megmaradó szöveg fix ára (~0,4 mp betűkészlet-betöltés) csak egy állandóan futó rajzolóval tűnne el (pl. a librsvg
   könyvtárként, nem külön folyamatként) – nagyobb munka.

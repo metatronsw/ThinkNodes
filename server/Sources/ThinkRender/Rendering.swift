@@ -386,6 +386,22 @@ package func outsideTextBoxes(_ node: Idea) -> [(x0: Double, x1: Double, y0: Dou
     return boxes
 }
 
+/// A vonalban és vízszintesen álló felirat: a nagybetű magasságának közepe ennyi betűméretnyire van az alapvonal fölött,
+/// ez esik a vonal síkjába (geometry.js labelMiddle).
+package let wireLabelMiddle = 0.35
+
+/// A dobozon kívüli szöveg helye az ellenőrzésnek és a rendezésnek (McpCheck, McpOutline): `outsideTextBoxes`, és a fájl-,
+/// előnézetes és grafikondoboz alatti megjegyzés (fájlnál a link sorával) – ez utóbbi a vonalvégnek nem akadály, de a
+/// rajzon helyet foglal (staticBelowHeight; a megjegyzés a doboz szélességére tördelődik).
+package func occupiedTextBoxes(_ node: Idea) -> [(x0: Double, x1: Double, y0: Double, y1: Double)] {
+    var boxes = outsideTextBoxes(node)
+    let comment = node.hasComment && !node.commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    if comment || (node.file != nil && node.link != nil) {
+        boxes.append((-node.width / 2, node.width / 2, node.height / 2, node.height / 2 + staticBelowHeight(node, includeLink: node.file != nil)))
+    }
+    return boxes
+}
+
 /// A `point` → `toward` szakasz kezdőpontja a `node` dobozon kívüli szövegén túlra tolva (geometry.js clearOfText).
 package func clearOfText(_ point: Point, toward: Point, node: Idea) -> Point {
     var start = point
@@ -2192,12 +2208,12 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     let bundles = board.lineBundles()
     if !bundles.isEmpty {
         var groups: [String: [(id: String, atSource: Bool, path: [Point])]] = [:]
-        for edge in board.edges where edge.type == .ortho {
+        for edge in board.edges where edge.type.isRouted {
             guard let bundle = bundles[edge.id] else { continue }
             let atSource = bundle.atSource
             let s = edge.source.flatMap { nodes[$0] }, t = edge.target.node.flatMap { nodes[$0] }
             guard let a = s?.position ?? edge.sourcePoint, let b = t?.position ?? edge.target.point else { continue }
-            let route = orthoRoute(OrthoBox(s, point: a), OrthoBox(t, point: b), via: edge.viaPoints, ends: edge.viaAt)
+            let route = routedPath(edge, OrthoBox(s, point: a), OrthoBox(t, point: b))
             let path = [route.from] + route.points + [route.to]
             groups[bundle.key, default: []].append((edge.id, atSource, atSource ? path : Array(path.reversed())))
         }
@@ -2216,7 +2232,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         // Horgonyos vonalnál az oda-vissza pár eltolása nem kell (geometry.js / editor.js wireGeometry).
         let anchored = ((edge.sourceAnchor != nil || edge.sourceAt != nil) && sourceNode != nil)
             || ((edge.target.anchor != nil || edge.target.at != nil) && targetNode != nil)
-        if !anchored, edge.type != .ortho, let from = sourceNode, let to = targetNode, from.id != to.id, let partner = routes[to.id + ">" + from.id],
+        if !anchored, !edge.type.isRouted, let from = sourceNode, let to = targetNode, from.id != to.id, let partner = routes[to.id + ">" + from.id],
            !dataLinks.contains(edge.id), !isInside(to, from), !isInside(from, to) {
             let across = to.position.x - from.position.x, down = to.position.y - from.position.y
             let length = (across * across + down * down).squareRoot()
@@ -2263,8 +2279,10 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let targetInside = isInside(nesting.1, nesting.0)
         let sourceInside = isInside(nesting.0, nesting.1)
         // Derékszögű vonal (egymásba ágyazott dobozok között egyenes): az út a tárolt töréspontokból (OrthoLine.swift).
-        let ortho = edge.type == .ortho && !targetInside && !sourceInside
-            ? orthoRoute(OrthoBox(sourceNode, point: source), OrthoBox(targetNode, point: target), via: edge.viaPoints, ends: edge.viaAt) : nil
+        // Circuit vonal: a váz sarkai helyén ferde szakasz (OrthoLine.swift circuitRoute), éles sarkokkal.
+        let circuit = edge.type == .circuit && !targetInside && !sourceInside
+        let ortho = edge.type.isRouted && !targetInside && !sourceInside
+            ? routedPath(edge, OrthoBox(sourceNode, point: source), OrthoBox(targetNode, point: target)) : nil
         // Közös törzs: a köteg nem-gazda vonala az elágazási ponttól rajzol (a közös végén nyílhegy nélkül); a horgonyos
         // végű vonal a teljes útját rajzolja.
         let trunk = ortho != nil && !anchored ? trunks[edge.id] : nil
@@ -2325,7 +2343,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let vertices = [beginning] + points + [ending]
         // A hullámvonal sarkai mindig lekerekítettek (ettől hullám); a villám és a zigzag csak a téma kérésére.
         let cornerCap: Double? = ortho != nil ? 10 : nil
-        let roundedLine = command == "L" && !points.isEmpty && (ortho != nil || (edge.type == .wavy && custom == nil)
+        let roundedLine = command == "L" && !points.isEmpty && !circuit && (ortho != nil || (edge.type == .wavy && custom == nil)
             || (graphics?.roundedWires == true && (edge.type == .lightning || edge.type == .zigzag)))
         let corners = roundedLine ? roundedWireCorners(vertices, wide: edge.type != .zigzag, cap: cornerCap) : []
         func pair(_ point: Point) -> String { "\(number(point.x)) \(number(point.y))" }
@@ -2369,7 +2387,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             }
             let jumpCorners = corners.isEmpty || bends.isEmpty ? [] : roundedWireCorners([startHead.base] + bends + [endHead.base], wide: edge.type != .zigzag, cap: cornerCap)
             if jumpCorners.isEmpty {
-                for point in bends + [endHead.base] { parts.append(hopRun(at, point, hops: jumps, radius: radius, number: number)); at = point }
+                for point in bends + [endHead.base] { parts.append(hopRun(at, point, hops: jumps, radius: radius, slanted: circuit, number: number)); at = point }
             } else {
                 for bend in jumpCorners {
                     parts.append(hopRun(at, bend.entry, hops: jumps, radius: radius, number: number) + " Q \(pair(bend.corner)) \(pair(bend.exit))")
@@ -2452,10 +2470,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                 return "<g class=\"wire\" fill=\"none\">\(fill)\(secondPass(taper.outline, clip: clip, filled: true))\(heads)\(motion.dot)</g>"
             }
             let stroke = "<path class=\"wire-line\" d=\"\(drawing)\" stroke=\"\(motion.stroke)\" stroke-width=\"\(number(lineWidth))\"\(markers)\(clip)\(shaft)"
-            let forkDots = (forks[edge.id] ?? []).map {
-                "<circle class=\"wire-fork\" cx=\"\(number($0.x))\" cy=\"\(number($0.y))\" r=\"\(number(lineWidth * 1.25 + 1.5))\" fill=\"\(motion.stroke)\" stroke=\"none\" pointer-events=\"none\"/>"
-            }.joined()
-            return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(forkDots)\(motion.dot)</g>"
+            // Az elágazásnál nincs pötty (a köteg ágai pötty nélkül válnak el; editor.js renderEdge).
+            return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(motion.dot)</g>"
         }
         // Vonalak rétege (editor.js wireLayers): minden vonal minden doboz fölött fut, a Kiemelt objektumok alatt;
         // a data-connection (táblázat ↔ grafikon adatvonal) és a szabad végű vonal (legalább az egyik vége a vásznon áll)
@@ -2505,14 +2521,14 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         var angle = atan2(b.y-a.y,b.x-a.x) * 180 / Double.pi
         var labelSpan = lengths.reduce(0, +)
         if ortho != nil {
-            // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (geometry.js measure).
-            var best = 0
-            labelSpan = -1
-            for k in 0..<(vertices.count - 1) {
-                let part = hypot(vertices[k + 1].x - vertices[k].x, vertices[k + 1].y - vertices[k].y)
-                if part > labelSpan + 1e-6 { labelSpan = part; best = k }
-            }
-            let p = vertices[best], q = vertices[best + 1]
+            // Derékszögű vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (geometry.js measure);
+            // köteg tagjánál csak az elágazás utáni részen (labelStretch).
+            let split = anchored ? nil : forks[edge.id].flatMap { points in bundles[edge.id].map { (points, $0.atSource) } }
+            // A hidak a szakaszt kettévágják: a felirat a leghosszabb hídmentes darabra kerül (labelPiece).
+            let stretch = split.map { labelStretch(vertices, forks: $0.0, atSource: $0.1) } ?? vertices
+            let piece = labelPiece(stretch, hops: jumps, radius: hopRadius(edge.lineWidth))
+            labelSpan = piece.length
+            let p = piece.p, q = piece.q
             center = Point(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
             angle = atan2(q.y - p.y, q.x - p.x) * 180 / Double.pi
         }
@@ -2548,13 +2564,13 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             rows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0)
             let hx = widest(rows) / 2 + 6, hy = Double(rows.count) * lineHeight / 2 + 3, extent = reach + hx + hy
             clip = "M \(number(-extent)) \(number(-extent)) H \(number(extent)) V \(number(extent)) H \(number(-extent)) Z M \(number(-hx)) \(number(-hy)) H \(number(hx)) V \(number(hy)) H \(number(-hx)) Z"
-            baselines = centred(rows)
+            baselines = centred(rows).map { $0 + wireLabelMiddle * fontSize }
         } else if inlineLabel {
             // A vonalban kért felirat mindig a vonal síkjában marad (rövid vonalon is).
             rows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0.8 * pathLength)
             let gap = number(widest(rows) / 2 + gapPadding), extent = number(reach)
             clip = "M -\(extent) -\(extent) H -\(gap) V \(extent) H -\(extent) Z M \(gap) -\(extent) H \(extent) V \(extent) H \(gap) Z"
-            baselines = centred(rows)
+            baselines = centred(rows).map { $0 + wireLabelMiddle * fontSize }
         } else {
             // A vonal fölött: az utolsó sor alapvonala a vonal fölött, a többi fölötte.
             rows = wrapWireLabel(label, fontSize: fontSize, maxWidth: 0.9 * pathLength)
@@ -2566,12 +2582,14 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         if let clip {
             definitions.append("<clipPath id=\"\(gapID)\"><path d=\"\(clip)\" transform=\"\(transform)\" clip-rule=\"evenodd\"/></clipPath>")
         }
-        let labelAttributes = hasGap ? " dominant-baseline=\"central\"" : ""
-        let half = widest(rows) / 2, middle = ((baselines.first ?? 0) + (baselines.last ?? 0)) / 2
+        // A vonalban és vízszintesen álló felirat alapvonala számolt (a nagybetű közepe a vonalon, `wireLabelMiddle`), nem
+        // `dominant-baseline: central`: a Safari és a librsvg a tspan-re nem örökíti (geometry.js wireLabelLayout).
+        let lifted = hasGap ? wireLabelMiddle * fontSize : 0
+        let half = widest(rows) / 2, middle = ((baselines.first ?? 0) + (baselines.last ?? 0)) / 2 - lifted
         if let geometry {
             // A felirat befoglaló négyszöge: középre zárt sorok; `central` jelzésnél az alapvonal a sor közepe.
-            let top = (baselines.first ?? 0) - (hasGap ? lineHeight / 2 : fontSize * 0.8)
-            let bottom = (baselines.last ?? 0) + (hasGap ? lineHeight / 2 : fontSize * 0.25)
+            let top = (baselines.first ?? 0) - lifted - (hasGap ? lineHeight / 2 : fontSize * 0.8)
+            let bottom = (baselines.last ?? 0) - lifted + (hasGap ? lineHeight / 2 : fontSize * 0.25)
             geometry.wireLabels[edge.id] = [(-half, top), (half, top), (half, bottom), (-half, bottom)].map { x, y in
                 Point(x: center.x + x * cosine - y * sine, y: center.y + x * sine + y * cosine)
             }
@@ -2580,7 +2598,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         include(center.x - sine * middle, center.y + cosine * middle, abs(cosine) * half + abs(sine) * padding + padding, abs(sine) * half + abs(cosine) * padding + padding)
         let spans = zip(rows, baselines).map { "<tspan x=\"0\" y=\"\(number($0.1))\">\(escaped($0.0))</tspan>" }.joined()
         return (wireLayer, wirePath(gap: hasGap) + """
-            <text class="wire-label" transform="\(transform)"\(labelAttributes) font-family="system-ui, sans-serif" font-size="\(number(fontSize))" font-weight="400" text-anchor="middle" stroke="none" fill="\(color)">\(spans)</text>
+            <text class="wire-label" transform="\(transform)" font-family="system-ui, sans-serif" font-size="\(number(fontSize))" font-weight="400" text-anchor="middle" stroke="none" fill="\(color)">\(spans)</text>
             """)
     }
     let base = assetBase ?? ""

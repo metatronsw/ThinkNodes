@@ -1,5 +1,30 @@
 # Változások
 
+## 2026-12-12 – Circuit vonal, vezetés és rendezés a böngészőben
+
+- **Új vonaltípus: Circuit.** Vízszintes, függőleges és 60°-os ferde szakaszokból áll, derékszög nélkül; magától vezetődik (kikerüli a dobozokat, a párhuzamos vonalak egymás mellett futnak), a sarkok helyén ahol van hely, hosszú ferde szakasz fut. Kereszteződésnél a vízszinteshez közelebbi vonal híddal lép át a másikon (ferde szakaszon is). Közös törzs ugyanúgy kapcsolható (doboz: „Vonalak összefogása”, `/törzs`); az ágak ferdén válnak ki. Új kötésnél (`/összeköt`) ez az alap.
+- **A derékszögű vonal nem választható** (vonaltípus-választó, `/vonaltípus`, `/összeköt`, MCP). A lap szerkesztőben való megnyitásakor a derékszögű vonalak Circuit vonallá válnak (egy visszavonható lépésben).
+- **A vonalak vezetése és a dobozok rendezése a böngészőben fut**, háttérszálon: a szerkesztő nem fagy be, a szervert nem terheli. Hosszú számolásnál az üzenetsávban „Vonalak vezetése… 120 / 400” vagy „Dobozok rendezése…” és Megszakítás gomb látszik; a megszakítás azonnali. Kapcsolat nélkül is működik. A vezetésnek nincs időkorlátja.
+- **MCP:** `line: "circuit"` az új vonaltípus (a `connect_boxes` alapja is); `line: "ortho"` hibát ad. A Circuit vonalat a szerver nem vezeti: a lap szerkesztőben való megnyitásáig egyszerű alakban áll. A `route_lines` Circuit vonalon a közös törzset kapcsolja (`bundle`, `unbundle`, `line_bundle`).
+
+## 2026-12-11 – Közös törzs vonalanként, rendezés konténerben, halvány sor a bélyegképen
+
+- **`/törzs [be | ki | alap]`**: kijelölt vonalaknál a vonalak saját kapcsolója – `be`: a forrás dobozánál közös törzsön fut a doboz kapcsolója nélkül is, `ki`: soha nem kötegelt (az automatikus kötegelés sem fogja össze), `alap`: a doboz beállítása szerint. Csak dobozt kijelölve a doboz egyforma vonalait kapcsolja, mint eddig a helyi menü. Szó nélkül vált.
+- **`/rendezés` egy kijelölt konténerrel** a konténer tartalmát rendezi.
+- **Rendezés konténerben**: ha a konténer a rendezéstől megnő, a mellette és alatta álló dobozok (a tartalmukkal) arrébb kerülnek, és a külső konténere is megnő, hogy beleférjen.
+- **A doboz neve és megjegyzése akadály** a derékszögű vonalak vezetésében: a többi vonal kikerüli (a doboz saját vonalai továbbra is a szöveg szélénél indulnak).
+- **Csomópont beszúrása töréspontos vonalba** (vonalvég Ctrl-lal egy vonalra ejtve): a csomópont az útra kerül, a két fél az eddigi úton fut tovább, nem vezetődik újra.
+- **Bélyegkép**: az elhagyott apró szöveg helyén halvány, lekerekített sáv áll (a sor színével és igazításával), így a doboz nem tűnik üresnek.
+- **Élő weboldal kicsinyítése Safariban**: az éppen használt (interaktív) ablak is képre vált a nagyítás / kicsinyítés idejére, amíg az oldalon nem kattintottál vagy gépeltél – így a zoom egyenletes marad. Utána az oldal ugyanott folytatódik, a billentyűzet is az övé marad.
+- **Közös törzs**: a köteg vonalai a doboz és a legközelebbi cél közti rés közepén, egy közös oszlopban ágaznak le (fa alak), nem mindegyik a saját céljánál; az elágazásnál nincs pötty. Ha a köteg egyik vonala újravezetődik, a társai is vele mennek.
+- **Vonalban álló felirat**: a betűk magasságának közepe esik a vonalra (eddig Safariban és a bélyegképen a betűk talpa ült a vonalon); ugyanígy a vízszintes feliratnál.
+- **Vonalfelirat helye**: a derékszögű vonal felirata nem kerül kereszteződésre (a híd mellé, a leghosszabb szabad darabra áll), a köteg vonaláé pedig az elágazás utáni részre, nem a közös törzsre.
+- **MCP – közös törzs vonalanként**: `route_lines` `line_bundle: {"<vonal>": "on" | "off" | "auto"}`; a `read_sheet` a vonalon `bundle`-ként mutatja.
+- **MCP – csomópont a vonalba** (`add_junctions` `on_line`, hely nélkül): a csomópont a vonal útjának közepére kerül, a két fél az eddigi úton marad.
+- **MCP-ellenőrzés és rendezés**: az előnézetes, fájl- és grafikondoboz alatti megjegyzéssel is számol.
+- **Üzenetsáv**: a szerverhiba (5xx) és a modul betöltési hibája is piros.
+- **MCP**: a vonalvezetés (`route_lines`, a lapot módosító eszközök utáni újravezetés, új lap) legfeljebb 20 másodpercig számol; ami kimarad, a régi útján marad, a válasz `unfinished_lines`-ban nevezi meg.
+
 ## 2026-12-11 – Parancsok a keresőben
 
 - **Parancsmód.** A szerkesztő keresőjébe (Enter) `/` jellel kezdve parancs írható. A lista első sora mindig kijelölt, a fel / le nyíl lépteti, az Enter a kijelölt sort futtatja (így `/vo` + Enter már a `/vonalak`). A kijelölt sor hiányzó vége szürkén látszik (→ a sor végén beírja). A **Tab** a következő elágazásig egészít ki (`/vo` → `/vonal`, ahol a vonalak, vonaltípus, vonalméret és vonalstílus elválik), egyetlen lehetőségnél a teljes szóig. A szavak ékezet nélkül is beírhatók; ékezetes betűvel csak az ékezetesen egyezők jönnek (`/ö` → `/összeköt`).

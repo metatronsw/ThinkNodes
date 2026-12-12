@@ -20,16 +20,18 @@ final class RouteJobs: @unchecked Sendable {
 
 /// A `/api/route-lines` kérése (Public/editor.js routeWires): a szerkesztő pillanatnyi geometriája.
 struct RouteLinesRequest: Content {
-    /// Doboz: közép és méret; `dot`: csomópont.
+    /// Doboz: közép és méret; `dot`: csomópont; `owner`: a doboz kívüli szövege (neve, megjegyzése) – a doboz
+    /// azonosítója (Worksheet.routeObstacles párja).
     struct Box: Codable {
         var id: String
         var x: Double, y: Double, w: Double, h: Double
         var parent: String?
         var dot: Bool?
+        var owner: String?
 
-        var isValid: Bool { [x, y, w, h].allSatisfy { $0.isFinite && abs($0) <= 200_000 } && w >= 0 && h >= 0 && id.utf8.count <= 128 }
+        var isValid: Bool { [x, y, w, h].allSatisfy { $0.isFinite && abs($0) <= 200_000 } && w >= 0 && h >= 0 && id.utf8.count <= 132 && (owner?.utf8.count ?? 0) <= 128 }
         var obstacle: RouteObstacle {
-            RouteObstacle(id: id, x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, parent: parent, dot: dot == true)
+            RouteObstacle(id: id, x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, parent: parent, dot: dot == true, owner: owner)
         }
     }
     /// Vonalvég: a doboz (híján szabad vég), a vég helye (doboznál a közepe), `pinned`: rögzített pont (szabad vég,

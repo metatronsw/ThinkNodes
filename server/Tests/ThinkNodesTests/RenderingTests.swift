@@ -1226,7 +1226,10 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     edge = try JSONDecoder().decode(Connection.self, from: JSONEncoder().encode(edge))
     #expect(edge.labelFlat == true)
     let flat = render()
-    #expect(flat.contains("clip-path=") && flat.contains(#"<text class="wire-label" transform="translate(0.000 0.000)" dominant-baseline="central""#))
+    #expect(flat.contains("clip-path=") && flat.contains(#"<text class="wire-label" transform="translate(0.000 0.000)" font-family"#))
+    // A sorok a vonalra középre zárva, számolt alapvonallal: a nagybetű közepe (0,35 betűméret) a vonalon.
+    let firstRow = -14 * wireLabelLineHeight / 2 + wireLabelMiddle * 14
+    #expect(flat.contains(#"<tspan x="0" y="\#(String(format: "%.3f", firstRow))">egy</tspan>"#), "\(firstRow)")
     #expect(flat.components(separatedBy: "<tspan").count == 3)
     // Más vezérlőkarakter és a túl hosszú felirat érvénytelen.
     edge.label = "a\tb"

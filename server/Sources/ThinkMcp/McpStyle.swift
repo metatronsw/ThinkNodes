@@ -282,7 +282,7 @@ struct LineStyle: Equatable {
 
     /// A vonalfajták külső neve → a lapmodellé.
     static let lines: [(name: String, type: ConnectionType)] = [
-        ("straight", .straight), ("curve", .sCurve), ("arc", .arc), ("zigzag", .zigzag), ("lightning", .lightning), ("rope", .rope), ("wavy", .wavy), ("ortho", .ortho)
+        ("straight", .straight), ("curve", .sCurve), ("arc", .arc), ("zigzag", .zigzag), ("lightning", .lightning), ("rope", .rope), ("wavy", .wavy), ("circuit", .circuit)
     ]
     static let routes = ["auto", "manual"]
     static let styles = ConnectionAppearance.allCases.map(\.rawValue)
@@ -292,6 +292,9 @@ struct LineStyle: Equatable {
     init() {}
 
     init(_ item: [String: Any], at place: String) throws {
+        if item["line"] as? String == "ortho" {
+            throw OutlineError("\(place).line: `ortho` (right-angled) is not available at the moment; use `line: circuit`.")
+        }
         type = try choice(item, "line", Self.lines.map(\.name), at: place).flatMap { name in Self.lines.first { $0.name == name }?.type }
         // A megszűnt `thick` stílus (2026-12-10): vastag sima vonal (thickness 3, ha nincs megadva).
         let legacyThick = item["style"] as? String == "thick"
@@ -350,15 +353,16 @@ struct LineStyle: Equatable {
         if let toElement { edge.target.anchor = toElement.isEmpty ? nil : toElement }
         if let fromAt { edge.sourceAt = fromAt.isEmpty ? nil : fromAt }
         if let toAt { edge.target.at = toAt.isEmpty ? nil : toAt }
-        // Töréspont és kézi jel csak derékszögű vonalon; más típusra váltva törlődnek.
-        guard edge.type == .ortho else {
-            guard via?.isEmpty ?? true, route == nil else { throw OutlineError("\(place): `via` and `route` need `line: ortho`.") }
-            edge.via = nil; edge.viaAt = nil; edge.route = nil; edge.hops = nil
+        // Töréspont és kézi jel csak vezetett (Circuit, derékszögű) vonalon; más típusra váltva törlődnek.
+        guard edge.type.isRouted else {
+            guard via?.isEmpty ?? true, route == nil else { throw OutlineError("\(place): `via` and `route` need `line: circuit`.") }
+            edge.via = nil; edge.viaAt = nil; edge.route = nil; edge.hops = nil; edge.cuts = nil
             return
         }
+        if edge.type != .circuit { edge.cuts = nil }
         if let via {
             // Kézzel adott út: az automatika kihagyja. Üres lista: vissza automatikusra (a mentéskor újraszámolódik).
-            edge.via = via.isEmpty ? nil : via; edge.viaAt = nil; edge.route = via.isEmpty ? nil : "manual"
+            edge.via = via.isEmpty ? nil : via; edge.viaAt = nil; edge.route = via.isEmpty ? nil : "manual"; edge.cuts = nil
         }
         if route == "manual" { edge.route = "manual" }
         if route == "auto", via?.isEmpty ?? true, edge.route == "manual" { edge.route = nil; edge.via = nil; edge.viaAt = nil }
@@ -380,6 +384,8 @@ struct LineStyle: Equatable {
         if let at = edge.target.at { item["to_at"] = at }
         // A töréspontok csak kézi vonalon látszanak (az automatikusat a szerver számolja, nem kell vele foglalkozni).
         if edge.isManualRoute { item["route"] = "manual"; if let via = edge.via { item["via"] = via } }
+        // Saját közös törzs (route_lines `line_bundle`): "on" – a forrás dobozánál kötegel, "off" – soha.
+        if edge.type.isRouted, let bundle = edge.bundle { item["bundle"] = bundle ? "on" : "off" }
         return item
     }
 }
@@ -510,6 +516,7 @@ func outlineSummary(_ sheet: Worksheet, textLimit: Int = 2_000, detail: Bool = f
             if let anchor = edge.target.anchor { item["to_element"] = anchor }
             if let at = edge.sourceAt { item["from_at"] = at }
             if let at = edge.target.at { item["to_at"] = at }
+            if edge.type.isRouted, let bundle = edge.bundle { item["bundle"] = bundle ? "on" : "off" }
         }
         if detail { item.merge(LineStyle.describe(edge)) { first, _ in first } }
         return item
@@ -1010,6 +1017,25 @@ struct SheetEdit: Equatable {
                     while !lines.insert(other).inserted { other = "e" + Outline.randomID().prefix(15) }
                     tail.id = other; tail.source = id; tail.sourcePoint = nil; tail.sourceAnchor = nil; tail.sourceAt = nil
                     tail.startArrow = nil; tail.label = nil
+                    // Derékszögű, töréspontos vonal hely megadása nélkül: a csomópont az út közepére kerül, a két fél az
+                    // eddigi úton fut tovább (töréspontok és hidak szétosztva; rerouteOrthoLines `settled`). Különben a két
+                    // fél útját az újravezetés adja.
+                    for half in [\Connection.via, \Connection.hops] { head[keyPath: half] = nil; tail[keyPath: half] = nil }
+                    head.viaAt = nil; tail.viaAt = nil; head.route = nil; tail.route = nil; head.cuts = nil; tail.cuts = nil
+                    if edge.type.isRouted, position == nil, let via = edge.via, !via.isEmpty {
+                        let byID = Dictionary(sheet.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                        let s = edge.source.flatMap { byID[$0] }, t = edge.target.node.flatMap { byID[$0] }
+                        if let a = s?.position ?? edge.sourcePoint, let b = t?.position ?? edge.target.point {
+                            let route = orthoRoute(OrthoBox(s, point: a), OrthoBox(t, point: b), via: edge.viaPoints, ends: edge.viaAt)
+                            let split = splitOrthoPath(route, at: nil, hops: edge.hops ?? [])
+                            position = split.at
+                            // A töréspont nélküli fél egyenes; a `viaAt` jelzi, hogy az útja már a helyén van.
+                            head.via = split.head.isEmpty ? nil : split.head.map { [$0.x, $0.y] }; head.viaAt = [a.x, a.y, split.at.x, split.at.y]
+                            tail.via = split.tail.isEmpty ? nil : split.tail.map { [$0.x, $0.y] }; tail.viaAt = [split.at.x, split.at.y, b.x, b.y]
+                            if !split.headHops.isEmpty { head.hops = split.headHops }
+                            if !split.tailHops.isEmpty { tail.hops = split.tailHops }
+                        }
+                    }
                     sheet.edges.replaceSubrange(index...index, with: [head, tail])
                     if color == nil { color = edge.color }
                     if position == nil {
@@ -1240,8 +1266,62 @@ extension Worksheet {
             let width = (far.x + padX - corner.x).rounded(.up), height = (far.y + min(padX, padY) - corner.y).rounded(.up)
             nodes[host].width = max(width, 60); nodes[host].height = max(height, 40)
             nodes[host].position = Point(x: corner.x + nodes[host].width / 2, y: corner.y + nodes[host].height / 2)
+            moved += makeRoom(for: host, was: old[host], all: all, pinned: pinned)
         }
         return moved
+    }
+
+    /// A megnőtt konténer (`grown`, előtte `was`; a bal felső sarka a helyén) helyet csinál magának: a jobbra, illetve
+    /// lefelé eső testvérei (a tartalmukkal) annyival arrébb kerülnek, amennyivel nőtt – a mögöttük állók is, ha
+    /// útban vannak –, a külső konténere pedig megnő, hogy a tartalma beleférjen; az is helyet csinál, fölfelé haladva.
+    /// A zárolt (`pinned`) doboz nem mozdul. Eredmény: az arrébb tett és a megnőtt dobozok száma.
+    private mutating func makeRoom(for grown: Int, was: Idea, all: [String: Int], pinned: Set<Int>) -> Int {
+        typealias Rect = (x0: Double, y0: Double, x1: Double, y1: Double)
+        func rect(_ i: Int) -> Rect {
+            let node = nodes[i]
+            return (node.position.x - node.width / 2, node.position.y - node.height / 2, node.position.x + node.width / 2, node.position.y + node.height / 2)
+        }
+        func shift(_ i: Int, _ dx: Double, _ dy: Double) {
+            for j in nodes.indices {
+                var current: Int? = j, depth = 0
+                while let step = current, depth < 64 {
+                    if step == i { nodes[j].position = Point(x: nodes[j].position.x + dx, y: nodes[j].position.y + dy); break }
+                    current = nodes[step].parent.flatMap { all[$0] }; depth += 1
+                }
+            }
+        }
+        var count = 0, current = grown, before: Rect = (was.position.x - was.width / 2, was.position.y - was.height / 2,
+                                                         was.position.x + was.width / 2, was.position.y + was.height / 2)
+        for _ in 0..<64 {
+            let parent = nodes[current].parent, now = rect(current)
+            let siblings = nodes.indices.filter { $0 != current && nodes[$0].parent == parent && !pinned.contains($0) }
+            // Sáv: a megnőtt doboz, és amit már arrébb tettünk; ami a régi széle mögött áll és a sávba lógna, az is megy.
+            for horizontal in [true, false] {
+                let grow = horizontal ? now.x1 - before.x1 : now.y1 - before.y1
+                guard grow > 0.5 else { continue }
+                var band = [now], pushed = Set<Int>(), more = true
+                while more {
+                    more = false
+                    for i in siblings where !pushed.contains(i) {
+                        let r = rect(i)
+                        let behind = horizontal ? r.x0 >= before.x1 - 1 : r.y0 >= before.y1 - 1
+                        guard behind, band.contains(where: { b in horizontal ? r.y1 > b.y0 && r.y0 < b.y1 : r.x1 > b.x0 && r.x0 < b.x1 }) else { continue }
+                        pushed.insert(i); band.append(r); more = true
+                    }
+                }
+                for i in pushed { shift(i, horizontal ? grow : 0, horizontal ? 0 : grow) }
+                count += pushed.count
+            }
+            // A külső konténer: a tartalma (24 egység szegéllyel) beleférjen; a bal felső sarka marad.
+            guard let id = parent, let host = all[id], !pinned.contains(host) else { break }
+            let box = rect(host), kids = nodes.indices.filter { nodes[$0].parent == id }.map(rect)
+            let needX = (kids.map(\.x1).max() ?? box.x1) + 24, needY = (kids.map(\.y1).max() ?? box.y1) + 24
+            guard needX > box.x1 + 0.5 || needY > box.y1 + 0.5 else { break }
+            nodes[host].width = (max(box.x1, needX) - box.x0).rounded(.up); nodes[host].height = (max(box.y1, needY) - box.y0).rounded(.up)
+            nodes[host].position = Point(x: box.x0 + nodes[host].width / 2, y: box.y0 + nodes[host].height / 2)
+            count += 1; before = box; current = host
+        }
+        return count
     }
 
     /// A rendezés a szerkesztőnek (`/api/arrange`) és az `arrange_sheet` részleges módjának: az elrendezés neve szerint.

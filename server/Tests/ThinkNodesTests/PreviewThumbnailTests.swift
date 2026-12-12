@@ -73,7 +73,9 @@ import VaporTesting
     func sheet(_ body: String, width: Int = 4000) -> String {
         #"<svg xmlns="http://www.w3.org/2000/svg" class="canvas passive-canvas" width="\#(width)" height="\#(width * 5 / 8)" viewBox="-100 -50 \#(width) \#(width * 5 / 8)"><title>Lap</title>"# + body + "</svg>"
     }
-    func strip(_ svg: String) -> String { String(decoding: PreviewRaster.withoutSmallText(Data(svg.utf8)), as: UTF8.self) }
+    // A szöveg nélküli rajz (a helyükön álló halvány sávok nélkül; azokat a végén külön nézzük).
+    func raw(_ svg: String) -> String { String(decoding: PreviewRaster.withoutSmallText(Data(svg.utf8)), as: UTF8.self) }
+    func strip(_ svg: String) -> String { raw(svg).replacingOccurrences(of: #"<g class="greeking"[^>]*>(<rect[^>]*/>)*</g>"#, with: "", options: .regularExpression) }
     let box = #"<g class="node"><rect class="node-surface" width="200" height="80"/>"#
     // Apró szöveg: az egész elem kimarad, a doboz marad.
     #expect(strip(sheet(box + #"<text class="node-text"><tspan x="0" y="5" font-size="16.000" font-weight="400">apró</tspan></text></g>"#)) == sheet(box + "</g>"))
@@ -106,6 +108,19 @@ import VaporTesting
     #expect(strip(foreign) == foreign)
     // Megjegyzés és idézőjelben álló `>` nem zavarja meg az olvasót.
     #expect(strip(sheet(#"<!-- a > b --><g aria-label="a > b"><text font-size="16">apró</text></g>"#)) == sheet(#"<!-- a > b --><g aria-label="a > b"></g>"#))
+    // Az elhagyott sor helyén halvány sáv a sor színével: szélessége a betűk száma × 0,52 × betűméret (félkövérnél
+    // 0,58), magassága a betűméret 0,45-szöröse, az alapvonal fölött; az igazítás (középre, jobbra) szerint áll.
+    let greek = #"<g class="greeking" opacity="0.4">"#
+    #expect(raw(sheet(box + ##"<text class="node-text"><tspan x="0" y="5" font-size="16.000" font-weight="400" fill="#123456">apró</tspan></text></g>"##))
+            .contains(greek + ##"<rect x="0" y="-3.8" width="33.3" height="7.2" rx="3.6" fill="#123456"/></g>"##))
+    let centred = raw(sheet(##"<text fill="#fff" text-anchor="middle"><tspan x="100" y="5" font-size="16">abcd</tspan><tspan x="100" y="27" font-size="16" font-weight="700">ab</tspan></text>"##))
+    #expect(centred.contains(##"<rect x="83.4" y="-3.8" width="33.3" height="7.2" rx="3.6" fill="#fff"/><rect x="90.7" y="18.2" width="18.6" height="7.2" rx="3.6" fill="#fff"/>"##))
+    // Vegyes elemben csak az elhagyott sorok kapnak sávot (az elem után), a megmaradó címsor nem.
+    let kept = raw(sheet(mixed))
+    #expect(kept.components(separatedBy: "<rect").count - 1 == 2 && kept.contains("Címsor</tspan></text>" + greek))
+    // A szöveg saját forgatása a sávok csoportjára kerül; a tspan nélküli szöveg helye az elem x / y-ja.
+    #expect(raw(sheet(#"<text x="10" y="20" font-size="16" transform="rotate(30)">felirat</text>"#))
+            .contains(##"<g class="greeking" opacity="0.4" transform="rotate(30)"><rect x="10" y="11.2" width="58.2" height="7.2" rx="3.6" fill="#000"/></g>"##))
 }
 
 /// Valódi lapon: nagy, kizoomolt lap bélyegképén a törzsszöveg kimarad, a dobozok és a vonalak megmaradnak; a nagy
@@ -186,8 +201,10 @@ import VaporTesting
     _ = try store.thumbnail(path, user: admin)
     Thread.sleep(forTimeInterval: 0.3)
     #expect(try made() == first)
-    // A szünet után a háttérben készül (teljes tesztterhelésnél a konvertálások sorára is várhat).
-    let deadline = Date().addingTimeInterval(20)
+    // A szünet után a háttérben készül. Teljes tesztterhelésnél a konvertálások közös sorára (PreviewRaster.slots: 2
+    // hely a folyamat minden tesztjének) és a CPU-ra is várhat: a nagy lapos teljesítménytesztek mellett 20 mp nem volt
+    // elég, ezért a felső korlát bő; üresjáratban a kép ~1 mp alatt kész, a ciklus akkor kilép.
+    let deadline = Date().addingTimeInterval(90)
     while try made() <= first, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
     #expect(try made() > first)
 }
