@@ -26,7 +26,7 @@ import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=5";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=65";
+import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=66";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=27";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -126,6 +126,11 @@ let visibleNodes = Infinity;
 const movingLayerAlways = perfOptions.movingLayer ? perfOptions.movingLayer === "always" : !chromeEngine;
 // A dobozok alatti mozgó vonalak rétege (editor.js MovingWires `low`) alapból állandó; kapcsoló: tnPerf.movingLow ("always" / "gesture").
 const lowLayerAlways = (perfOptions.movingLow ?? "always") === "always";
+// A felső vonalréteg (kijelölt vonal, kijelölt doboz vonalai: editor.js RaisedWires) alapból állandó: a keletkezése nem a
+// doboz lenyomásának képkockájában fut. Kapcsoló: tnPerf.raisedLayer ("always" / "selection").
+const raisedLayerAlways = (perfOptions.raisedLayer ?? "always") === "always";
+// Legfeljebb ennyi, kijelölt dobozhoz kötött vonal kerül a felső rétegbe (nagy csoportos kijelölésnél a többi a helyén marad).
+const raisedLimit = Number(perfOptions.raisedLimit ?? 150);
 // A csoporton belüli vonalak a mozdulat alatt a helyükön maradnak, csak eltolást kapnak (syncUi `moving`); alapból Safariban.
 const interiorStill = !!perfOptions.lift && (typeof perfOptions.interiorStill === "boolean" ? perfOptions.interiorStill : !chromeEngine);
 function steadyTransform(element, value) {
@@ -1777,7 +1782,8 @@ createApp({
     // A vonal mozgásjelzői (moving, dragged) külön is: a szelet, a fogantyú és a mozgó réteg csak ezeket olvassa, így a
     // vonal többi jelzőjének változása (kijelölés, kijelölő téglalap) nem rajzolja újra őket (p1000, téglalap: a
     // szeletek 617-szer, a fogantyúk 3240-szer rajzolódtak egy húzás alatt, 2026-12-07).
-    // `raised`: a saját (egyetlen) kijelölt vonal: a kijelöltek rétegében, minden doboz és vonal fölött rajzolódik (DomScene).
+    // `raised`: a felső rétegben (RaisedWires), minden doboz (a Kiemeltek is) és vonal fölött rajzolódik: a saját (egyetlen)
+    // kijelölt vonal, és a saját kijelölt doboz(ok)hoz kötött vonalak (ezek nem jelölődnek ki, csak fölül futnak).
     const edgeMotion = reactive(new Map()), noMotion = markRaw({moving: false, dragged: false, raised: false});
     const edgeMotionOf = id => edgeMotion.get(id) ?? noMotion;
     // A dobozok kikeresése rajzolás közben: nem reaktív tükör (a nodeMap minden mentés után új objektum, és azzal minden
@@ -11877,7 +11883,8 @@ createApp({
       setup: props => () => {
         tally("movingWires");
         const moving = [];
-        wireLayers.value.forEach((layer, index) => { if (!index === props.low) for (const edge of layer) if (edgeMotionOf(edge.id).moving) moving.push(edge); });
+        // A felső rétegbe emelt vonal mozgás közben is ott marad (RaisedWires): az első mozdulatnál nem költözik.
+        wireLayers.value.forEach((layer, index) => { if (!index === props.low) for (const edge of layer) { const motion = edgeMotionOf(edge.id); if (motion.moving && !motion.raised) moving.push(edge); } });
         // Az alsó mozgó réteg mindig megvan (Chrome-ban is): a jelenet elejére, minden doboz elé kerülő réteg keletkezése a
         // húzás indulásakor ~6 ms-mal lassította az első mozduló képkockát (test/perf/doboz-1000: 68 → 74 ms; állandóan:
         // 64 ms, 2026-12-12). Üresen csak a két rögzítő pont van benne, nyugalomban nem fest.
@@ -11885,15 +11892,16 @@ createApp({
         return worldSvg(props.low ? "wires/moving-low" : "wires/moving", "wire-layer moving", [layerPins(), ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], !props.low);
       },
     };
-    // A saját kijelölt vonal (és a felirata) minden doboz és vonal fölött, a csomópontok és a fogantyúk alatt. Mint a
-    // mozgó rétegek: Chrome-ban csak a kijelölés alatt létezik, másutt állandóan (movingLayerAlways), a sarkaiban rögzítő
-    // pontokkal.
+    // Felső réteg: a saját kijelölt vonal (és a felirata), valamint a saját kijelölt dobozokhoz kötött vonalak, minden doboz
+    // (a Kiemeltek is) és vonal fölött, a csomópontok és a fogantyúk alatt. A doboz lenyomásakor (kijelölés) kerülnek ide, és
+    // húzás közben is itt maradnak (a mozgó vonal egyszerűsített rajzával): az első mozdulat nem helyezi át őket. A réteg
+    // alapból állandó (raisedLayerAlways), a sarkaiban rögzítő pontokkal: a képkockánkénti változás csak újrafestés.
     const RaisedWires = {
       setup: () => () => {
         tally("raisedWires");
         const raised = [];
-        for (const layer of wireLayers.value) for (const edge of layer) { const motion = edgeMotionOf(edge.id); if (motion.raised && !motion.moving) raised.push(edge); }
-        if (!raised.length && !movingLayerAlways) return null;
+        for (const layer of wireLayers.value) for (const edge of layer) if (edgeMotionOf(edge.id).raised) raised.push(edge);
+        if (!raised.length && !movingLayerAlways && !raisedLayerAlways) return null;
         return worldSvg("wires/raised", "wire-layer raised", [layerPins(), ...raised.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);
       },
     };
@@ -13900,7 +13908,17 @@ createApp({
       applyUi(nodeUi, nodes);
       applyUi(edgeUi, edges);
       const motion = new Map(), shifts = new Map();
-      for (const [id, {moving, dragged, mine}] of edges) if (moving || dragged || mine) motion.set(id, {moving, dragged, raised: mine});
+      // A saját kijelölt dobozokhoz kötött vonalak a felső rétegbe (a horgonyos, .web elemhez kötött vonal kivételével).
+      const owned = new Set();
+      for (const [id, {own}] of nodes) if (own) owned.add(id);
+      let lifted = 0;
+      for (const [id, entry] of edges) {
+        const edge = entry.edge;
+        const attached = owned.size > 0 && lifted < raisedLimit && (owned.has(edge.source) || owned.has(edge.target?.node)) && !edge.sourceAnchor && !edge.target?.anchor;
+        if (attached) lifted++;
+        const {moving, dragged, mine} = entry, raised = mine || attached;
+        if (moving || dragged || raised) motion.set(id, {moving, dragged, raised});
+      }
       for (const [id, {shifted}] of nodes) if (shifted) shifts.set(id, {shifted});
       applyUi(edgeMotion, motion);
       applyUi(nodeShift, shifts);

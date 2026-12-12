@@ -337,15 +337,21 @@ function route(type, source, target) {
         ? [{x, y: source.y}, {x, y: target.y}]
         : [{x: source.x, y}, {x: target.x, y}]};
       break;
-    // A zigzag és a hullámvonal mindkét végén a vonal 10%-a egyenes (a nyílhegy a vonal irányába mutat): a törések a
-    // középső 80%-on vannak, előttük és utánuk egy-egy pont a vonalon (Rendering.swift edgeRoute párja).
+    // A zigzag és a hullámvonal mindkét végén 100 egységnyi egyenes (a nyílhegy a vonal irányába mutat; rövid vonalon
+    // legfeljebb a hossz negyede): a törések a kettő között vannak, előttük és utánuk egy-egy pont a vonalon
+    // (Rendering.swift edgeRoute párja).
+    // Zigzag: a törések száma a távolsággal arányos (kb. 16 egységenként egy), minden törés 60°-os (a szakaszok a vonal
+    // irányával 60°-ot zárnak be: egyenlő oldalú háromszögek), így a kitérés a lépéssel együtt nő vagy csökken. Az első és
+    // az utolsó törés fél lépésre van az egyenes végektől, így ott is 60° a szög.
     case "lightning":
       if (length) {
-        const offset = Math.min(.08, 24 / length), on = along => ({x: source.x + dx * along, y: source.y + dy * along});
-        return {command: "L", points: [on(.1), ...Array.from({length: 6}, (_, i) => {
-          const along = .1 + .8 * (i + 1) / 7, across = i % 2 ? -offset : offset;
+        const lead = Math.min(100, length / 4) / length, inner = length * (1 - 2 * lead);
+        const count = Math.max(2, Math.min(150, Math.round(inner / 16))), step = inner / count;
+        const offset = step * Math.sqrt(3) / 2 / length, on = along => ({x: source.x + dx * along, y: source.y + dy * along});
+        return {command: "L", points: [on(lead), ...Array.from({length: count}, (_, i) => {
+          const along = lead + (1 - 2 * lead) * (i + .5) / count, across = i % 2 ? -offset : offset;
           return {x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across};
-        }), on(.9)]};
+        }), on(1 - lead)]};
       }
       break;
     case "wavy":
@@ -353,12 +359,13 @@ function route(type, source, target) {
       // hullám). A pontok a hullámhegyek és -völgyek; a rajz a sarkokat mindig lekerekíti (edgeGeometry), ettől lesz
       // hullám a tört vonalból. Rendering.swift edgeRoute a párja (egyezniük kell).
       if (length) {
-        const inner = length * .8, count = Math.max(2, Math.min(80, Math.round(inner / 22))), step = inner / (count + 1);
+        const lead = Math.min(100, length / 4) / length, inner = length * (1 - 2 * lead);
+        const count = Math.max(2, Math.min(80, Math.round(inner / 22))), step = inner / (count + 1);
         const offset = Math.min(7, step * .34) / length, on = along => ({x: source.x + dx * along, y: source.y + dy * along});
-        return {command: "L", points: [on(.1), ...Array.from({length: count}, (_, i) => {
-          const along = .1 + .8 * (i + 1) / (count + 1), across = i % 2 ? -offset : offset;
+        return {command: "L", points: [on(lead), ...Array.from({length: count}, (_, i) => {
+          const along = lead + (1 - 2 * lead) * (i + 1) / (count + 1), across = i % 2 ? -offset : offset;
           return {x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across};
-        }), on(.9)]};
+        }), on(1 - lead)]};
       }
       break;
     case "zigzag":
@@ -1045,8 +1052,8 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     const labelPosition = {x: a.x+(b.x-a.x)*fraction, y: a.y+(b.y-a.y)*fraction};
     let angle = Math.atan2(b.y-a.y,b.x-a.x) * 180 / Math.PI;
     let span = length;
-    if (wavy) {
-      // Hullámvonal: a felirat a hullám nélküli, egyenes vonalhoz igazodik (a két vég közti szakasz közepén, annak
+    if (multiBend) {
+      // Hullámvonal és Zigzag: a felirat a hullám nélküli, egyenes vonalhoz igazodik (a két vég közti szakasz közepén, annak
       // irányában és hosszával), nem a hullám helyi ívéhez. A vonal fölötti felirat magassága (labelClearance) a hullám
       // kitérését is számolja. Rendering.swift a párja.
       labelPosition.x = (from.x + to.x) / 2; labelPosition.y = (from.y + to.y) / 2;

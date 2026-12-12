@@ -1929,6 +1929,14 @@ await step("Vonalak rétegrendje", async () => {
   await press("Címke szerkesztése"); typeInline(""); await tick();
   toggle("Escape", true); await tick();
   toggle("Escape", true); await tick();
+  // A kijelölt doboz vonala a felső rétegbe kerül (minden doboz fölé), de nem jelölődik ki.
+  await properties("outside");
+  assert.ok(classList(layerOf(oneWire()).props.class).includes("raised"), "a kijelölt doboz vonala a felső rétegben");
+  assert.ok(paintOrder(oneWire()) > paintOrder(graphic("outside")) && paintOrder(oneWire()) > paintOrder(graphic("outer")), "a kijelölt doboz vonala minden doboz fölött");
+  assert.equal(find(n => classList(n.props?.class).includes("wire-own"), oneWire()), undefined, "a vonal nem jelölődik ki");
+  toggle("Escape", true); await tick();
+  toggle("Escape", true); await tick();
+  assert.ok(!classList(layerOf(oneWire()).props.class).includes("raised"), "a kijelölés végén a vonal visszakerül a helyére");
   await save();
 });
 
@@ -2070,15 +2078,16 @@ await step("Téma, paletta, sötét mód", async () => {
   assert.ok(prop("stroke", "url(#fx-rim)", canvas()).props["stroke-width"] > 0);
   const from = {x: 0, y: 0}, to = {x: 200, y: 0};
   assert.equal(prop("id", "glass-ambient", canvas()), undefined);
-  const zigzagWire = themedGeometry({type: "lightning", sourcePoint: from, target: {point: to}}, () => undefined);
+  // Zigzag 600 hosszon: a két vég 100-100 egységnyi egyenes, köztük 400 / 16 = 25 törés (a távolsággal arányos).
+  const zigzagWire = themedGeometry({type: "lightning", sourcePoint: from, target: {point: {x: 600, y: 0}}}, () => undefined);
   const boltWire = themedGeometry({type: "zigzag", sourcePoint: from, target: {point: to}}, () => undefined);
-  // Az első és utolsó 10% egyenes szakasza két további töréspont.
-  assert.equal(zigzagWire.corners.length, 8);
+  // Az egyenes kezdő- és végszakasz vége két további töréspont.
+  assert.equal(zigzagWire.corners.length, 27);
   assert.equal(boltWire.corners.length, 2);
-  assert.equal((zigzagWire.d.match(/ Q /g) ?? []).length, 8);
-  // Az első töréspont az egyenes kezdőszakasz vége; a cikcakk első éles csúcsa a második.
+  assert.equal((zigzagWire.d.match(/ Q /g) ?? []).length, 27);
+  // Az első töréspont az egyenes kezdőszakasz vége; a cikcakk első éles csúcsa a második (lekerekítve).
   const [entry, sharpTip] = zigzagWire.corners[1];
-  assert.ok(Math.hypot(entry.x - sharpTip.x, entry.y - sharpTip.y) > 10);
+  assert.ok(Math.hypot(entry.x - sharpTip.x, entry.y - sharpTip.y) > 5);
   assert.ok(!edgeInRectangle(zigzagWire, {x: sharpTip.x - .1, y: sharpTip.y - .1, width: .2, height: .2}, true));
   const shallowArc = themedGeometry({type: "straight", sourcePoint: from, target: {point: to}}, () => undefined);
   assert.equal(shallowArc.path(from, to), "M 0 0 Q 100 -24 200 0");

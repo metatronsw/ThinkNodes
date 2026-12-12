@@ -6,7 +6,10 @@
 - **A .web dobozok vonalai változatlanok**: az oldal eleméhez (horgonyhoz) kötött vonal továbbra is a dobozok fölött fut, a kigörgetett horgonyú a .web doboz mögött.
 - **A vonal felirata más vonal fölött áll**: egy másik vonal nem takarja ki.
 - **A kijelölt vonal és a felirata legfelülre kerül**, minden doboz és vonal fölé (a csomópontok alá).
+- **A kijelölt doboz vonalai is legfelülre kerülnek** (a Kiemelt doboz fölé is), a doboz húzása közben is; a vonalak ettől nem jelölődnek ki. A .web elemhez kötött vonal kivétel.
 - **Hullámos vonal felirata**: a hullám nélküli, egyenes vonal közepén és irányában áll, nem a hullám helyi ívét követi.
+- **Zigzag vonal**: a törések száma a vonal hosszával arányosan nő (nem fix hat), minden törés 60°-os; a felirata a hullámoséhoz hasonlóan az egyenes vonalhoz igazodik.
+- **A Zigzag és a hullámos vonal két vége** 100 egységnyi egyenes (rövid vonalon legfeljebb a hossz negyede), nem a vonal hosszával arányos.
 
 ## 2026-12-12 – MCP: kijelölések lekérdezése és elkérése
 

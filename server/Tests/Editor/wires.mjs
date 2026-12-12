@@ -27,6 +27,8 @@ const setups = {
   "oda-vissza pár, ellipszis és doboz": {nodes: [box("a", -300, 0, {shape: "ellipse", w: 120, h: 120}), box("b", 300, 60)], edges: [wire("e1", "a", "b"), wire("e2", "b", "a")]},
   "S-görbe, vastag": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "sCurve", w: 12})]},
   "kötél, vastag": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "rope", w: 12})]},
+  "Zigzag, ferde": {nodes: slanted, edges: [wire("e1", "a", "b", {type: "lightning"})]},
+  "Zigzag, rövid": {nodes: [box("a", -150, 0), box("b", 150, 0)], edges: [wire("e1", "a", "b", {type: "lightning", w: 6})]},
   "közepes méret (size 2), pár": {nodes: slanted, edges: [wire("e1", "a", "b", {size: 2}), wire("e2", "b", "a", {size: 3, appearance: "thick"})]},
   // Horgonyos vég (élő .web doboz eleme): a doboz helyett a horgony téglalapja; `anchors`: doboz → választó → arányok.
   "horgony a dobozban": {nodes: slanted, edges: [wire("e1", "a", "b", {target: {node: "b", anchor: "#gomb"}})],
@@ -165,10 +167,10 @@ if (process.argv.includes("--write")) {
   for (const item of cases) {
     assert.deepStrictEqual(paths(item).map(({id, d}) => ({id, path: tokens(d)})), item.paths, "Eltérés: " + item.name);
   }
-  // Hullámvonal felirata (2026-12-12): a két vég közti egyenes szakasz közepén, annak irányában és hosszával – nem a
-  // hullám helyi ívéhez igazodik (Rendering.swift: wavyLabelFollowsTheStraightLine).
-  {
-    const {nodes, edges} = decodeWorksheet({nodes: slanted, edges: [wire("w", "a", "b", {type: "wavy", label: "Hullám"})]});
+  // Hullámvonal és Zigzag felirata (2026-12-12): a két vég közti egyenes szakasz közepén, annak irányában és hosszával –
+  // nem a hullám vagy a törés helyi irányához igazodik (Rendering.swift: wavyLabelFollowsTheStraightLine).
+  for (const type of ["wavy", "lightning"]) {
+    const {nodes, edges} = decodeWorksheet({nodes: slanted, edges: [wire("w", "a", "b", {type, label: "Hullám"})]});
     const index = new Map(nodes.map(node => [node.id, node]));
     const geometry = edgeGeometry(edges[0], id => index.get(id), 0, 0);
     const {from, to} = geometry, close = (a, b) => Math.abs(a - b) < 1e-9;
@@ -176,6 +178,24 @@ if (process.argv.includes("--write")) {
     assert.ok(close(geometry.angle, Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI), "a felirat az egyenes szakasz irányában");
     assert.ok(close(geometry.labelSpan, Math.hypot(to.x - from.x, to.y - from.y)), "a felirat helye az egyenes szakasz hossza");
     assert.ok(geometry.length > geometry.labelSpan, "a hullám útja hosszabb az egyenesnél");
+  }
+  // Zigzag (2026-12-12): a törések száma a távolsággal arányos, és minden törés 60°-os.
+  {
+    const bends = distance => {
+      const {nodes, edges} = decodeWorksheet({nodes: [box("a", 0, 0), box("b", distance, 0)], edges: [wire("z", "a", "b", {type: "lightning"})]});
+      const index = new Map(nodes.map(node => [node.id, node]));
+      return edgeGeometry(edges[0], id => index.get(id), 0, 0).boundsPoints;
+    };
+    const short = bends(300), long = bends(1200);
+    // A két vég egyenese 100 egység (rövid vonalon legfeljebb a hossz negyede), a vonal hosszától függetlenül.
+    for (const points of [long, bends(2400)]) for (const [end, next] of [[points[0], points[1]], [points.at(-1), points.at(-2)]])
+      assert.ok(Math.abs(Math.hypot(next.x - end.x, next.y - end.y) - 100) < 1e-6, "100 egységnyi egyenes vég");
+    assert.ok(long.length > short.length * 3, "hosszabb vonalon arányosan több törés (" + short.length + " / " + long.length + ")");
+    for (const points of [short, long]) for (let i = 2; i < points.length - 2; i++) {
+      const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
+      const turn = Math.abs(Math.atan2(a.y - b.y, a.x - b.x) - Math.atan2(c.y - b.y, c.x - b.x)) * 180 / Math.PI;
+      assert.ok(Math.abs(Math.min(turn, 360 - turn) - 60) < 1e-6, "60°-os törés (" + turn + ")");
+    }
   }
   // A horgony a vonal végpontjában is megjelenik, és az ál-doboz a dobozon belül marad.
   assert.deepStrictEqual(edgeEndpoint({source: "a", sourceAnchor: "#x", target: {node: "b", anchor: "#y"}}, "source"), {node: "a", point: undefined, anchor: "#x"});

@@ -495,24 +495,29 @@ private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Po
         return ("C", abs(dx) >= abs(dy)
             ? [Point(x: x, y: source.y), Point(x: x, y: target.y)]
             : [Point(x: source.x, y: y), Point(x: target.x, y: y)])
-    // A zigzag és a hullámvonal mindkét végén a vonal 10%-a egyenes (geometry.js route): a nyílhegy a vonal irányába mutat.
+    // A zigzag és a hullámvonal mindkét végén 100 egységnyi egyenes, rövid vonalon legfeljebb a hossz negyede
+    // (geometry.js route): a nyílhegy a vonal irányába mutat.
     case .lightning where length > 0:
-        let offset = min(0.08, 24 / length)
+        // Zigzag (geometry.js route): a törések száma a távolsággal arányos, minden törés 60°-os.
+        let lead = min(100, length / 4) / length, inner = length * (1 - 2 * lead)
+        let count = max(2, min(150, Int((inner / 16).rounded()))), step = inner / Double(count)
+        let offset = step * 3.0.squareRoot() / 2 / length
         func on(_ along: Double) -> Point { Point(x: source.x + dx * along, y: source.y + dy * along) }
-        return ("L", [on(0.1)] + (1...6).map { index in
-            let along = 0.1 + 0.8 * Double(index) / 7, across = index.isMultiple(of: 2) ? -offset : offset
+        return ("L", [on(lead)] + (1...count).map { index in
+            let along = lead + (1 - 2 * lead) * (Double(index) - 0.5) / Double(count), across = index.isMultiple(of: 2) ? -offset : offset
             return Point(x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across)
-        } + [on(0.9)])
+        } + [on(1 - lead)])
     case .wavy where length > 0:
         // Hullámvonal (geometry.js route): a hullámok száma a távolságtól függ; a pontok a hullámhegyek és -völgyek, a
         // rajz a sarkokat mindig lekerekíti.
-        let inner = length * 0.8, count = max(2, min(80, Int((inner / 22).rounded()))), step = inner / Double(count + 1)
+        let lead = min(100, length / 4) / length, inner = length * (1 - 2 * lead)
+        let count = max(2, min(80, Int((inner / 22).rounded()))), step = inner / Double(count + 1)
         let offset = min(7, step * 0.34) / length
         func on(_ along: Double) -> Point { Point(x: source.x + dx * along, y: source.y + dy * along) }
-        return ("L", [on(0.1)] + (1...count).map { index in
-            let along = 0.1 + 0.8 * Double(index) / Double(count + 1), across = index.isMultiple(of: 2) ? -offset : offset
+        return ("L", [on(lead)] + (1...count).map { index in
+            let along = lead + (1 - 2 * lead) * Double(index) / Double(count + 1), across = index.isMultiple(of: 2) ? -offset : offset
             return Point(x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across)
-        } + [on(0.9)])
+        } + [on(1 - lead)])
     case .zigzag where length > 0:
         let offset = 0.028
         return ("L", [
@@ -2544,8 +2549,8 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         var center = Point(x: a.x+(b.x-a.x)*fraction, y: a.y+(b.y-a.y)*fraction)
         var angle = atan2(b.y-a.y,b.x-a.x) * 180 / Double.pi
         var labelSpan = lengths.reduce(0, +)
-        if edge.type == .wavy, custom == nil {
-            // Hullámvonal: a felirat a hullám nélküli, egyenes vonalhoz igazodik (a két vég közti szakasz közepén, annak
+        if edge.type == .wavy || edge.type == .lightning, custom == nil {
+            // Hullámvonal és Zigzag: a felirat a hullám nélküli, egyenes vonalhoz igazodik (a két vég közti szakasz közepén, annak
             // irányában és hosszával), nem a hullám helyi ívéhez (geometry.js measure).
             center = Point(x: (beginning.x + ending.x) / 2, y: (beginning.y + ending.y) / 2)
             angle = atan2(ending.y - beginning.y, ending.x - beginning.x) * 180 / Double.pi

@@ -259,8 +259,8 @@ import VaporTesting
     edge.appearance = .plain
     edge.size = 2
     let zigzag = render()
-    // Az első és utolsó 10% egyenes (a nyíl a vonal irányába mutat), a cikcakk a középső 80%-on.
-    #expect(zigzag.contains("L -80.000 0.000") && zigzag.contains("80.000 0.000 100.000 0.000"))
+    // A két vég egyenes (100 egység, rövid vonalon a hossz negyede: itt 50; a nyíl a vonal irányába mutat), köztük a cikcakk.
+    #expect(zigzag.contains("L -50.000 0.000") && zigzag.contains("50.000 0.000 100.000 0.000"))
     #expect(zigzag.contains("stroke-width=\"5.000\"") && zigzag.contains("stroke-linecap=\"round\""))
     edge.size = nil
     #expect(edge.type.label == "Zigzag")
@@ -408,13 +408,14 @@ import VaporTesting
 /// (geometry.js measure; Tests/Editor/wires.mjs).
 @Test func wavyLabelFollowsTheStraightLine() throws {
     let a = Idea(id: "a", text: "A", position: Point(x: -300, y: 0)), b = Idea(id: "b", text: "B", position: Point(x: 300, y: 0))
-    for inline in [false, true] {
+    // A Zigzag felirata is (2026-12-12).
+    for type in [ConnectionType.wavy, .lightning] { for inline in [false, true] {
         var wave = Connection(id: "w", source: "a", target: ConnectionTarget(node: "b"), label: "Hullám")
-        wave.type = .wavy
+        wave.type = type
         wave.labelInLine = inline
         let svg = boardSVG(Worksheet(title: "Hullám", nodes: [a, b], edges: [wave]))
-        #expect(svg.contains(#"<text class="wire-label" transform="translate(0.000 0.000) rotate(0.000)""#), "\(inline)")
-    }
+        #expect(svg.contains(#"<text class="wire-label" transform="translate(0.000 0.000) rotate(0.000)""#), "\(type) \(inline)")
+    } }
 }
 
 @Test func wiresBetweenBoxesInDifferentContainersRenderAboveBothContainers() throws {
@@ -1178,8 +1179,9 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
         return path.components(separatedBy: " Q ").count - 1
     }
     let counts = [try waves(40), try waves(220), try waves(5000)]
-    // A hullámok a középső 80%-on; az egyenes kezdő- és végszakasz két további lekerekített töréspont.
-    #expect(counts == [4, 10, 82], "\(counts)")
+    // A hullámok a két egyenes vég (100 egység, rövid vonalon a hossz negyede) között; az egyenes kezdő- és végszakasz két
+    // további lekerekített töréspont.
+    #expect(counts == [4, 7, 82], "\(counts)")
 }
 
 /// Sima doboz megjegyzése (`comment`) a doboz alatt: ugyanaz a rajz, mint a fájldobozé; a doboz szövege a dobozban marad.

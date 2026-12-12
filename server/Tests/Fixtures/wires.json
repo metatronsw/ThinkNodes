@@ -801,6 +801,185 @@
   ]
  },
  {
+  "name": "Zigzag, ferde",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -300,
+     "y": -120
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 280,
+     "y": 160
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b"
+    },
+    "type": "lightning",
+    "appearance": "plain",
+    "endArrow": true
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -230,
+     -86.207,
+     "L",
+     -139.945,
+     -42.732,
+     -126.689,
+     -51.751,
+     -124.324,
+     -19.773,
+     -97.813,
+     -37.81,
+     -95.447,
+     -5.832,
+     -68.936,
+     -23.87,
+     -66.57,
+     8.108,
+     -40.059,
+     -9.93,
+     -37.694,
+     22.049,
+     -11.183,
+     4.011,
+     -8.817,
+     35.989,
+     17.694,
+     17.951,
+     20.059,
+     49.93,
+     46.57,
+     31.892,
+     48.936,
+     63.87,
+     75.447,
+     45.832,
+     77.813,
+     77.81,
+     104.324,
+     59.773,
+     106.689,
+     91.751,
+     119.945,
+     82.732,
+     198.743,
+     120.773
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Zigzag, rövid",
+  "nodes": [
+   {
+    "id": "a",
+    "type": "box",
+    "text": "a",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": -150,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   },
+   {
+    "id": "b",
+    "type": "box",
+    "text": "b",
+    "shape": "rectangle",
+    "fill": 2,
+    "textCol": 1,
+    "fontSz": 16,
+    "align": "center",
+    "pos": {
+     "x": 150,
+     "y": 0
+    },
+    "w": 140,
+    "h": 80
+   }
+  ],
+  "edges": [
+   {
+    "id": "e1",
+    "source": "a",
+    "target": {
+     "node": "b"
+    },
+    "type": "lightning",
+    "appearance": "plain",
+    "endArrow": true,
+    "w": 6
+   }
+  ],
+  "paths": [
+   {
+    "id": "e1",
+    "path": [
+     "M",
+     -80,
+     0,
+     "L",
+     -40,
+     0,
+     -32,
+     -13.856,
+     -16,
+     13.856,
+     0,
+     -13.856,
+     16,
+     13.856,
+     32,
+     -13.856,
+     40,
+     0,
+     61.5,
+     0
+    ]
+   }
+  ]
+ },
+ {
   "name": "közepes méret (size 2), pár",
   "nodes": [
    {

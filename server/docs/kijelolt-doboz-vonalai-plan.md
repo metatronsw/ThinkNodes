@@ -1,5 +1,7 @@
 # Kijelölt doboz vonalai: jobb láthatóság (2026-12-12) – megbeszélendő
 
+> **Döntés (2026-12-12):** a felhasználó nem kiemelést kért, hanem rétegrendet: a kijelölt doboz vonalai (kijelölés nélkül) kerüljenek a felső rétegbe, minden doboz – a Kiemelt is – fölé, a lehető legolcsóbban. Megvalósítva a C változat szerint: a `syncUi` `raised` jelzője (célzott, vonalanként), a felső réteg (`RaisedWires`) állandó (`tnPerf.raisedLayer`), a felemelt vonal húzás közben is ott marad (nem költözik a mozgó rétegbe), korlát 150 vonal (`tnPerf.raisedLimit`), a horgonyos (.web) vonal kivétel. Szín- vagy vastagságváltás (A) nincs. Az alábbi elemzés ennek előzménye.
+
 ## Kérés
 
 „Kijelölt doboz esetén a vonalak, amelyek kapcsolódnak hozzá, legyenek jobban láthatóak.” A felhasználó külön kérte,
