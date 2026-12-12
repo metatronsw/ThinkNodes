@@ -5,6 +5,16 @@ Jelölés – minden tétel ezzel kezdődik:
 
 ## Nyitott
 
+### Horgonyos, szabad végű vonal rétege eltér a szerkesztő és a szerver között (2026-12-12)
+- Ha a vonal egyik vége a vásznon áll, a másik egy .web doboz eleméhez (horgonyhoz) kötött, a szerkesztő a nem kiemelt dobozok fölé rajzolja (`editor.js freeEnded` a horgonyosat nem tekinti szabad végűnek), a szerver (bélyegkép, letöltött SVG) minden doboz alá (`Rendering.swift freeEnded`). Régi eltérés; a .web bekötéshez a felhasználó kérésére most nem nyúltunk.
+
+### Közös munka a távoli szerveren belassul, beakad (2026-12-12)
++ Több felhasználónál az éles szerveren a kijelölés és a helyi menü nem reagál, a munkamenet megbízhatatlan; egyedül, helyben nem jön elő. Nincs reprodukálva és nincs mérve.
+- Gyanú (kódolvasás alapján): zárlánc. A `Collaboration.lock` minden szobára egy; a `presence` / `update` alatta tölti, illetve írja a lapot a `store.lock` alatt, a WebSocket-üzenetek (kurzor, mozgás, lézer) pedig ugyanezt a zárat a NIO eseményszálon veszik fel, így egy lassú mentés vagy mappabejárás minden kapcsolatot megállíthat.
+- Gyanú: a kliensen a kijelölés (`selectNode`) és a mentés egy sorban vár (`enqueue`), a `fetch`-nek nincs időkorlátja. Egyetlen elakadt kérés minden későbbi kijelölést és a dobozon nyíló helyi menüt (`openQuickTools` → `selectNode`) is megállítja.
+- Gyanú: minden szobaváltozás (`room.changed`) minden résztvevő hosszú lekérdezését felébreszti, és mindegyik újra betölti és összeveti a teljes lapot. A szálkészlet a Vapor alapértéke (magszám), kis VPS-en ez kevés.
+* Diagnosztika kell (szerveres lassúság- és zárnapló, eseményszál-akadás mérése, kliens oldali kérésidők), és helyi terheléses reprodukció virtuális résztvevőkkel a késleltető proxyn át.
+
 ### Időzítésfüggő tesztek terhelés alatt (2026-12-12)
 - A `shutdownReleasesLongPolls` (1 mp-es korlát) és az `idleHoldsCanBeTakenAndDisconnectedPeersLeave` (1,5 mp-es foglalási idő) a teljes készlet párhuzamos futásakor néha elbukik (a lépések között több idő telik el, mint a korlát), önállóan átmegy. Bővebb időkeret vagy közvetlenül indított szál kell (mint az `agentSeesAndRequestsSelections`-ben).
 

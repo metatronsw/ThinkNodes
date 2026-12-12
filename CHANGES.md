@@ -1,5 +1,13 @@
 # Változások
 
+## 2026-12-12 – Rétegrend: vonalak a dobozok alatt
+
+- **A vonal a dobozok alatt fut**: nem halad át dobozon, és nem takarja ki a doboz szövegét, nevét (a doboz fölött) és megjegyzését (a doboz alatt). Csak a végei konténerei fölött fut, így a konténer tartalmát összekötő vonal a konténerben látszik; a dobozon belüli helyre kötött vonal a doboz fölött fut. Húzás közben is így marad. A szerkesztőben, a bélyegképen és a letöltött SVG-ben egyformán.
+- **A .web dobozok vonalai változatlanok**: az oldal eleméhez (horgonyhoz) kötött vonal továbbra is a dobozok fölött fut, a kigörgetett horgonyú a .web doboz mögött.
+- **A vonal felirata más vonal fölött áll**: egy másik vonal nem takarja ki.
+- **A kijelölt vonal és a felirata legfelülre kerül**, minden doboz és vonal fölé (a csomópontok alá).
+- **Hullámos vonal felirata**: a hullám nélküli, egyenes vonal közepén és irányában áll, nem a hullám helyi ívét követi.
+
 ## 2026-12-12 – MCP: kijelölések lekérdezése és elkérése
 
 - **Az AI látja, ki mit jelölt ki** (`selections`): a szerkesztésre fogott dobozt vagy vonalat és a többes kijelölés (keretezés, Shift-kattintás) dobozait, a szövegük elejével; a saját felhasználójáét külön jelölve. Így érti az „aktuális doboz” és a „kijelölt dobozok” kérést (pl. „Formázd az aktuális doboz szövegét”, „Rendezd sorba a kijelölt dobozokat”).

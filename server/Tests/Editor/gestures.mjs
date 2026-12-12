@@ -362,8 +362,6 @@ await step("Revízió-értesítés húzás közben", async () => {
 });
 
 const oneWire = () => find(n => n.tag === "g" && n.props["data-edge"] === "one");
-// Minden vonal minden (nem kiemelt) doboz fölött van.
-assert.ok(oneWire().parent.children.indexOf(oneWire()) > oneWire().parent.children.indexOf(graphic("outside")));
 // A tulajdonságpanel megszűnt (2026-11-27): az objektum gombjai a gyors eszközökben vannak (jobb kattintás az objektumon),
 // a szöveg, a címke és a név a vásznon, helyben szerkeszthető (editor.js editOverlay, „inline-edit”).
 const panel = () => prop("aria-label", "Gyors eszközök");
@@ -1901,6 +1899,36 @@ await step("Vonal beállításai", async () => {
   assert.equal(find(n => classList(n.props.class).includes("wire-motion-taper"), oneWire()), undefined);
   await press("Egyenes");
   await press("Sima");
+  await save();
+});
+
+// Rétegrend (2026-12-12, editor.js wireLayers / RaisedWires / WireLayer): a vonal a dobozok alatt fut; a kijelölt vonal a
+// felirattal együtt minden doboz fölé kerül; a rétegben a feliratok a vonalak után, külön menetben (wire-text) rajzolódnak.
+await step("Vonalak rétegrendje", async () => {
+  const layerOf = n => { let at = n; while (at && !classList(at.props?.class).includes("wire-layer")) at = at.parent; return at; };
+  await properties("one");
+  await press("Címke szerkesztése"); typeInline("Réteg"); await tick();
+  await properties("one");
+  assert.ok(classList(layerOf(oneWire()).props.class).includes("raised"), "a kijelölt vonal a kijelöltek rétegében");
+  assert.ok(paintOrder(oneWire()) > paintOrder(graphic("outside")) && paintOrder(oneWire()) > paintOrder(graphic("outer")), "a kijelölt vonal minden doboz fölött");
+  assert.ok(prop("class", "wire-label", oneWire()), "a kijelölt vonal felirata a vonallal együtt, a felső rétegben");
+  toggle("Escape", true); await tick();
+  toggle("Escape", true); await tick();
+  assert.ok(!classList(layerOf(oneWire()).props.class).includes("raised"), "a kijelölés után a vonal visszakerül a helyére");
+  assert.ok(paintOrder(oneWire()) < paintOrder(graphic("outside")), "a vonal a dobozok alatt fut");
+  assert.equal(prop("class", "wire-label", oneWire()), undefined, "a rétegben a felirat nem a vonal csoportjában van");
+  const label = find(n => classList(n.props?.class).includes("wire-text") && n.props["data-edge"] === "one");
+  assert.ok(label && prop("class", "wire-label", label), "a felirat külön csoportban");
+  assert.equal(layerOf(label), layerOf(oneWire()), "a felirat a vonal rétegében");
+  assert.ok(paintOrder(label) === paintOrder(oneWire()) && find(n => n === label, layerOf(label)), "egy rétegben");
+  const order = [];
+  const walk = n => { if (n === oneWire()) order.push("line"); if (n === label) order.push("label"); n.children?.forEach(walk); };
+  walk(layerOf(label));
+  assert.deepEqual(order, ["line", "label"], "a felirat a vonalak után");
+  await properties("one");
+  await press("Címke szerkesztése"); typeInline(""); await tick();
+  toggle("Escape", true); await tick();
+  toggle("Escape", true); await tick();
   await save();
 });
 

@@ -165,6 +165,18 @@ if (process.argv.includes("--write")) {
   for (const item of cases) {
     assert.deepStrictEqual(paths(item).map(({id, d}) => ({id, path: tokens(d)})), item.paths, "Eltérés: " + item.name);
   }
+  // Hullámvonal felirata (2026-12-12): a két vég közti egyenes szakasz közepén, annak irányában és hosszával – nem a
+  // hullám helyi ívéhez igazodik (Rendering.swift: wavyLabelFollowsTheStraightLine).
+  {
+    const {nodes, edges} = decodeWorksheet({nodes: slanted, edges: [wire("w", "a", "b", {type: "wavy", label: "Hullám"})]});
+    const index = new Map(nodes.map(node => [node.id, node]));
+    const geometry = edgeGeometry(edges[0], id => index.get(id), 0, 0);
+    const {from, to} = geometry, close = (a, b) => Math.abs(a - b) < 1e-9;
+    assert.ok(close(geometry.labelPosition.x, (from.x + to.x) / 2) && close(geometry.labelPosition.y, (from.y + to.y) / 2), "a felirat az egyenes szakasz közepén");
+    assert.ok(close(geometry.angle, Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI), "a felirat az egyenes szakasz irányában");
+    assert.ok(close(geometry.labelSpan, Math.hypot(to.x - from.x, to.y - from.y)), "a felirat helye az egyenes szakasz hossza");
+    assert.ok(geometry.length > geometry.labelSpan, "a hullám útja hosszabb az egyenesnél");
+  }
   // A horgony a vonal végpontjában is megjelenik, és az ál-doboz a dobozon belül marad.
   assert.deepStrictEqual(edgeEndpoint({source: "a", sourceAnchor: "#x", target: {node: "b", anchor: "#y"}}, "source"), {node: "a", point: undefined, anchor: "#x"});
   assert.equal(edgeEndpoint({source: "a", target: {node: "b", anchor: "#y"}}, "target").anchor, "#y");

@@ -7,7 +7,7 @@
 //   StaticBoxes.swift   staticBelowHeight, plainCommentLayout, sansLetter, sansWidth (a `sansWidths` táblával)
 //   DrawingModel.swift  Idea / Connection / Worksheet init(from:)        → decodeNode, decodeEdge, decodeSheet
 // A név és a megjegyzés tördelése a geometry.js közös függvényeivel megy (nameLayout, commentRows, textWidth, wrapRuns).
-import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=64";
+import {nameLayout, textWidth, commentRows, wrapRuns} from "./geometry.js?v=65";
 
 // Az elrendezések a Swift sorrendjében (OutlineLayout.allCases).
 export const arrangeLayouts = ["down", "right", "grid", "radial", "playful", "layered"];

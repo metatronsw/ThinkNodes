@@ -2181,7 +2181,21 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
     }
     ordered += lower.filter { !placed.contains($0.node.id) }.sorted(by: siblings)
     ordered += drawings.filter { elevated.contains($0.node.id) }.sorted(by: bySize)
+    // A horgonyos vonalak rétege (a Kiemelt dobozok előtt; mint 2026-12-12 előtt minden vonalé).
     let freeWireLayer = ordered.firstIndex { elevated.contains($0.node.id) } ?? ordered.count
+    // A vonalak rétegéhez (editor.js wireLayers): dobozonként az ősei (konténerei) közül a rétegsorrendben legmagasabb sorszáma.
+    var orderIndex: [String: Int] = [:]
+    for (index, drawing) in ordered.enumerated() where orderIndex[drawing.node.id] == nil { orderIndex[drawing.node.id] = index }
+    var ancestorReach: [String: Int] = [:]
+    for drawing in ordered {
+        var best = -1, parent = drawing.node.parent, steps = 0
+        while let id = parent, steps < 64, let node = nodes[id] {
+            best = max(best, orderIndex[id] ?? -1)
+            parent = node.parent
+            steps += 1
+        }
+        ancestorReach[drawing.node.id] = best
+    }
     func isInside(_ node: Idea?, _ outer: Idea?) -> Bool {
         guard let outer else { return false }
         var parent = node?.parent
@@ -2225,7 +2239,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             }
         }
     }
-    let edges = board.edges.compactMap { original -> (layer: Int, markup: String)? in
+    let edges = board.edges.compactMap { original -> (layer: Int, markup: String, label: String)? in
         var edge = original
         var sourceNode = edge.source.flatMap { nodes[$0] }
         var targetNode = edge.target.node.flatMap { nodes[$0] }
@@ -2473,9 +2487,12 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             // Az elágazásnál nincs pötty (a köteg ágai pötty nélkül válnak el; editor.js renderEdge).
             return "<g class=\"wire\" fill=\"none\" stroke-linecap=\"round\">\(heads)\(stroke)\(secondPass(drawing, clip: clip))\(motion.dot)</g>"
         }
-        // Vonalak rétege (editor.js wireLayers): minden vonal minden doboz fölött fut, a Kiemelt objektumok alatt;
-        // a data-connection (táblázat ↔ grafikon adatvonal) és a szabad végű vonal (legalább az egyik vége a vásznon áll)
-        // mindig minden objektum mögött van.
+        // Vonalak rétege (editor.js wireLayers): a vonal a dobozok alatt fut (nem halad át dobozon, nem takarja a doboz
+        // szövegét, nevét, megjegyzését), csak a végei dobozainak ősei (konténerei) fölött, és ha a vége a dobozon belüli
+        // szabad helyre van kötve, annak a doboznak a fölött is: a legmagasabb ilyen doboz után. Ős nélkül a legalsó
+        // rétegben. A horgonyos vonal (.web doboz eleméhez kötött) változatlanul minden nem kiemelt doboz fölött fut.
+        // A data-connection (táblázat ↔ grafikon adatvonal) és a szabad végű vonal (legalább az egyik vége a vásznon áll)
+        // mindig a legalsó rétegben.
         // Kigörgetett horgony (a tárolt helye teljesen a dobozon kívül esik): a vonal a .web doboz mögé kerül, hogy ne
         // fusson át a weboldal képén (editor.js sunkEdges párja).
         let freeEnded = edge.source == nil || edge.target.node == nil
@@ -2484,8 +2501,15 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
                   r[0] + r[2] <= 0 || r[0] >= 1 || r[1] + r[3] <= 0 || r[1] >= 1 else { return nil }
             return ordered.firstIndex { $0.node.id == node }
         }
+        func within(_ node: String?, _ at: [Double]?) -> Int {
+            guard let node, at != nil else { return -1 }
+            return orderIndex[node] ?? -1
+        }
+        let resting = edge.sourceAnchor != nil || edge.target.anchor != nil ? freeWireLayer
+            : 1 + max(edge.source.flatMap { ancestorReach[$0] } ?? -1, edge.target.node.flatMap { ancestorReach[$0] } ?? -1,
+                      within(edge.source, edge.sourceAt), within(edge.target.node, edge.target.at))
         let sunk = [sunkLayer(edge.source, edge.sourceAnchor), sunkLayer(edge.target.node, edge.target.anchor)].compactMap { $0 }.min()
-        let wireLayer = dataLinks.contains(edge.id) || freeEnded ? 0 : min(freeWireLayer, sunk ?? freeWireLayer)
+        let wireLayer = dataLinks.contains(edge.id) || freeEnded ? 0 : min(resting, sunk ?? resting)
         // A vonal útja mintavételezve (a felirat helyéhez, és az ellenőrzésnek: DrawnGeometry).
         func sampled() -> [Point] {
             if !corners.isEmpty {
@@ -2507,7 +2531,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
             }
         }
         if let geometry { geometry.wires[edge.id] = sampled() }
-        guard let label else { return (wireLayer, wirePath()) }
+        guard let label else { return (wireLayer, wirePath(), "") }
         let samples = sampled()
         let lengths = zip(samples, samples.dropFirst()).map { hypot($1.x-$0.x, $1.y-$0.y) }
         var remaining = lengths.reduce(0,+)/2
@@ -2520,6 +2544,13 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         var center = Point(x: a.x+(b.x-a.x)*fraction, y: a.y+(b.y-a.y)*fraction)
         var angle = atan2(b.y-a.y,b.x-a.x) * 180 / Double.pi
         var labelSpan = lengths.reduce(0, +)
+        if edge.type == .wavy, custom == nil {
+            // Hullámvonal: a felirat a hullám nélküli, egyenes vonalhoz igazodik (a két vég közti szakasz közepén, annak
+            // irányában és hosszával), nem a hullám helyi ívéhez (geometry.js measure).
+            center = Point(x: (beginning.x + ending.x) / 2, y: (beginning.y + ending.y) / 2)
+            angle = atan2(ending.y - beginning.y, ending.x - beginning.x) * 180 / Double.pi
+            labelSpan = hypot(ending.x - beginning.x, ending.y - beginning.y)
+        }
         if ortho != nil {
             // Circuit vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (geometry.js measure);
             // köteg tagjánál csak az elágazás utáni részen (labelStretch).
@@ -2597,7 +2628,7 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         let padding = max(28, fontSize + 12) + Double(rows.count - 1) * lineHeight / 2
         include(center.x - sine * middle, center.y + cosine * middle, abs(cosine) * half + abs(sine) * padding + padding, abs(sine) * half + abs(cosine) * padding + padding)
         let spans = zip(rows, baselines).map { "<tspan x=\"0\" y=\"\(number($0.1))\">\(escaped($0.0))</tspan>" }.joined()
-        return (wireLayer, wirePath(gap: hasGap) + """
+        return (wireLayer, wirePath(gap: hasGap), """
             <text class="wire-label" transform="\(transform)" font-family="system-ui, sans-serif" font-size="\(number(fontSize))" font-weight="400" text-anchor="middle" stroke="none" fill="\(color)">\(spans)</text>
             """)
     }
@@ -2668,14 +2699,19 @@ package func renderWorksheetCanvas(_ board: Worksheet, siteHost: String?, assetB
         return "<g class=\"\(classes)\">\(graphic)</g>"
     }
     let wiresByLayer = Dictionary(grouping: edges, by: \.layer)
+    // Egy vonalréteg: előbb a vonalak, utánuk a feliratuk (más vonal nem takarja ki a feliratot; editor.js WireLayer).
+    func layerMarkup(_ index: Int) -> [String] {
+        let list = wiresByLayer[index, default: []]
+        return list.map(\.markup) + list.map(\.label).filter { !$0.isEmpty }
+    }
     var scene: [String] = []
     // A csomópontok (pötty és címke) minden vonal és doboz fölött (editor.js DomScene).
     var junctions: [String] = []
     for (index, drawing) in ordered.enumerated() {
-        scene.append(contentsOf: wiresByLayer[index, default: []].map(\.markup))
+        scene.append(contentsOf: layerMarkup(index))
         if drawing.node.isJunction { junctions.append(render(drawing)) } else { scene.append(render(drawing)) }
     }
-    scene.append(contentsOf: wiresByLayer[ordered.count, default: []].map(\.markup))
+    scene.append(contentsOf: layerMarkup(ordered.count))
     scene.append(contentsOf: junctions)
     if bounds.minX > bounds.maxX { bounds = (-360, -240, 360, 240) }
     // Legalább 720 × 480-as kép, a tartalom közepére igazítva.

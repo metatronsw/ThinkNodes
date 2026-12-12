@@ -1045,6 +1045,14 @@ export function edgeGeometry(edge, findNode, nested = 0, paired = 0, texts = nul
     const labelPosition = {x: a.x+(b.x-a.x)*fraction, y: a.y+(b.y-a.y)*fraction};
     let angle = Math.atan2(b.y-a.y,b.x-a.x) * 180 / Math.PI;
     let span = length;
+    if (wavy) {
+      // Hullámvonal: a felirat a hullám nélküli, egyenes vonalhoz igazodik (a két vég közti szakasz közepén, annak
+      // irányában és hosszával), nem a hullám helyi ívéhez. A vonal fölötti felirat magassága (labelClearance) a hullám
+      // kitérését is számolja. Rendering.swift a párja.
+      labelPosition.x = (from.x + to.x) / 2; labelPosition.y = (from.y + to.y) / 2;
+      angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+      span = Math.hypot(to.x - from.x, to.y - from.y);
+    }
     if (ortho) {
       // Circuit vonal: a felirat a leghosszabb egyenes szakasz közepén áll, annak irányában (nem a sarkon); köteg
       // tagjánál csak az elágazás utáni részen (`split`: {atSource, forks}, labelStretch).

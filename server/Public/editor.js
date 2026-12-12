@@ -26,7 +26,7 @@ import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=5";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
-import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=64";
+import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=65";
 
 import {ancestors, layerOrder, overlapFraction} from "./containers.js?v=27";
 import {glowFilter, glowId, glowMargin, glowReach, glowVNode} from "./glow.js?v=2";
@@ -124,6 +124,8 @@ const liftAdaptive = typeof perfOptions.liftLayer !== "boolean" && !chromeEngine
 const liftLimit = Number(perfOptions.liftLimit ?? 150);
 let visibleNodes = Infinity;
 const movingLayerAlways = perfOptions.movingLayer ? perfOptions.movingLayer === "always" : !chromeEngine;
+// A dobozok alatti mozgó vonalak rétege (editor.js MovingWires `low`) alapból állandó; kapcsoló: tnPerf.movingLow ("always" / "gesture").
+const lowLayerAlways = (perfOptions.movingLow ?? "always") === "always";
 // A csoporton belüli vonalak a mozdulat alatt a helyükön maradnak, csak eltolást kapnak (syncUi `moving`); alapból Safariban.
 const interiorStill = !!perfOptions.lift && (typeof perfOptions.interiorStill === "boolean" ? perfOptions.interiorStill : !chromeEngine);
 function steadyTransform(element, value) {
@@ -1236,11 +1238,16 @@ createApp({
       const hidden = hiddenNodes.value, result = hidden.size ? ordered.filter(node => !hidden.has(node.id)) : ordered;
       return sameList(result, lastOrder) ? lastOrder : (lastOrder = result);
     });
-    // Vonalak rétege – alapszabály: minden vonal minden doboz fölött fut (konténer, a tartalma és a sima dobozok
-    // fölött is), kivéve a Kiemelt objektumokat: azok a vonalak fölött vannak. Két kivétel mindig minden objektum mögött
-    // van: a data-connection (táblázatot és grafikont összekötő adatvonal), és a szabad végű vonal (legalább az egyik
-    // vége a vásznon áll, nem dobozon): azt a dobozok kitakarhatják. Húzás közben a mozgó vonal úgyis a mozgó rétegbe
-    // kerül (DomScene), elengedés után áll vissza a helyére.
+    // Vonalak rétege (2026-12-12) – alapszabály: a vonal a dobozok alatt fut, nem halad át dobozon, és nem takarja ki a
+    // doboz szövegét, nevét, megjegyzését. Csak azok fölött a dobozok fölött van, amelyekben a vége áll: a végei dobozainak
+    // ősei (konténerei) fölött, és ha a vége a dobozon belüli szabad helyre van kötve, annak a doboznak a fölött is. A
+    // horgonyos vonal (a .web doboz eleméhez kötött) változatlanul minden nem kiemelt doboz fölött fut. A konténer tartalmát összekötő vonal így a konténer fölött, a tartalma alatt fut;
+    // a réteg a legmagasabb ilyen doboz utáni (a rétegsorrendben a konténer és a tartalma egy tömb: layerOrder). Ős nélküli
+    // vonal a legalsó rétegben. Kivételek: a data-connection (táblázatot és grafikont összekötő adatvonal) és a szabad végű
+    // vonal (legalább az egyik vége a vásznon áll, nem dobozon) mindig a legalsó rétegben; a kigörgetett horgonyú vonal
+    // (sunkEdges) a .web doboza alatt. Húzás közben a mozgó vonal a mozgó rétegbe kerül (a legalsó rétegbeli a dobozok
+    // alá, a többi fölé: DomScene), a kijelölt vonal a kijelöltek rétegébe (minden doboz és vonal fölé); elengedés, illetve
+    // a kijelölés vége után áll vissza a helyére. Rendering.swift a párja.
     // A rejtett dobozhoz kötött vonal rajzolt változata: a végpontja a látható ősé (az objektum ugyanaz marad, amíg a
     // végpontok nem változnak – a geometria-gyorsítótár objektum szerint működik). Ha mindkét vége ugyanoda kerül, nem rajzolódik.
     const displayEdges = new WeakMap();
@@ -1281,15 +1288,41 @@ createApp({
     });
     let lastLayers = [];
     const wireLayers = computed(() => {
-      const nodes = orderedNodes.value;
+      const nodes = orderedNodes.value, lookup = nodeMap.value;
+      const layers = Array.from({length: nodes.length + 1}, () => []), sunk = sunkEdges.value;
+      const order = new Map(nodes.map((node, index) => [node.id, index]));
+      // A doboz őseinek legmagasabb sorszáma a rétegsorrendben (önmaga nélkül; -1: nincs őse), dobozonként egyszer.
+      const reach = new Map();
+      const above = id => {
+        if (!id) return -1;
+        let best = reach.get(id);
+        if (best !== undefined) return best;
+        best = -1;
+        for (let at = lookup.get(id), steps = 0; at?.parent && steps < 64; steps++) {
+          at = lookup.get(at.parent);
+          if (!at) break;
+          best = Math.max(best, order.get(at.id) ?? -1);
+        }
+        reach.set(id, best);
+        return best;
+      };
+      // A Kiemelt dobozok előtti réteg: a horgonyos vonalaké (változatlanul, mint 2026-12-12 előtt minden vonalé).
       const firstElevated = nodes.findIndex(node => elevatedNodes.value.has(node.id));
       const top = firstElevated >= 0 ? firstElevated : nodes.length;
-      const layers = Array.from({length: nodes.length + 1}, () => []), sunk = sunkEdges.value;
+      // A dobozon belüli szabad helyre kötött vég: a vonal a doboz fölött is.
+      const within = (id, at) => id && at ? order.get(id) ?? -1 : -1;
       for (const original of sceneEdges.value) {
         const edge = displayEdge(original);
         if (!edge) continue;
-        const under = sunk.size && sunk.has(original.id) ? nodes.findIndex(node => node.id === sunk.get(original.id)) : -1;
-        layers[dataLink(edge) || freeEnded(edge) ? 0 : under >= 0 ? Math.min(under, top) : top].push(edge);
+        if (dataLink(edge) || freeEnded(edge)) { layers[0].push(edge); continue; }
+        const source = edge.source, target = edge.target?.node;
+        // Horgonyos vonal (.web doboz eleme): a régi szabály szerint minden nem kiemelt doboz fölött; a kigörgetett
+        // horgonyú a .web doboza alatt (sunkEdges).
+        let layer = edge.sourceAnchor || edge.target?.anchor ? top
+          : 1 + Math.max(above(source), above(target), within(source, edge.sourceAt), within(target, edge.target?.at));
+        const under = sunk.size && sunk.has(original.id) ? order.get(sunk.get(original.id)) ?? -1 : -1;
+        if (under >= 0) layer = Math.min(layer, under);
+        layers[layer].push(edge);
       }
       // A változatlan réteg az előző tömb marad: a vonalszeletek (WireChunk) a rétegük tömbjét kapják, így csak a
       // valóban változott réteg szeletei rajzolódnak újra.
@@ -1744,7 +1777,8 @@ createApp({
     // A vonal mozgásjelzői (moving, dragged) külön is: a szelet, a fogantyú és a mozgó réteg csak ezeket olvassa, így a
     // vonal többi jelzőjének változása (kijelölés, kijelölő téglalap) nem rajzolja újra őket (p1000, téglalap: a
     // szeletek 617-szer, a fogantyúk 3240-szer rajzolódtak egy húzás alatt, 2026-12-07).
-    const edgeMotion = reactive(new Map()), noMotion = markRaw({moving: false, dragged: false});
+    // `raised`: a saját (egyetlen) kijelölt vonal: a kijelöltek rétegében, minden doboz és vonal fölött rajzolódik (DomScene).
+    const edgeMotion = reactive(new Map()), noMotion = markRaw({moving: false, dragged: false, raised: false});
     const edgeMotionOf = id => edgeMotion.get(id) ?? noMotion;
     // A dobozok kikeresése rajzolás közben: nem reaktív tükör (a nodeMap minden mentés után új objektum, és azzal minden
     // vonal újrarajzolódna); a doboz cseréjét a nodeUi kulcsa jelzi. Az összesítő frissíti, a rajzolás előtt.
@@ -10579,49 +10613,16 @@ createApp({
     const heldPaths = new Map();
     function heldPath(id, d) { if (!heldPaths.has(id)) heldPaths.set(id, d); return heldPaths.get(id); }
     function releasePath(id, d) { heldPaths.delete(id); return d; }
-    function renderEdge(original) {
-      const edge = displayedEdge(original);
-      const ui = edgeUiOf(original.id);
-      // Közös törzs: a köteg nem-gazda vonala csak a saját ágát rajzolja, az elágazástól (a közös végén nyílhegy nélkül).
-      // A mozgó és a kijelölt vonal a teljes útját mutatja. A találati sáv is csak az ág: a törzsre kattintva a gazda
-      // jelölődik ki. (Húzás közben a találati sáv alakját a heldPath tartja: PERF.md 10. szabály.)
-      const bundle = isRoutedType(edge.type) ? bundleKeyOf(original.id) : "";
-      const shape = bundle && !ui.moving ? bundleShapeOf(bundle) : null;
-      const trunk = shape && !ui.mine && !ui.local ? shape.trunks.get(original.id) ?? null : null;
-      // A köteg tagjának felirata az elágazás utáni részen áll (a közös törzsön nem tudni, melyik vonalé).
-      const geometry = wireGeometry(edge, trunk, shape?.splits.get(original.id) ?? null);
-      const {d, from, to} = geometry;
-      const {stroke, ends, paint, taper} = cachedWireDrawing(edge, geometry, trunk ? (trunk.atSource ? "s" : "t") : "");
-      const label = edge.label?.trim() ? wireLabelLayout(geometry, edge.label, paint, edge.labelInLine, edge.labelFlat) : null;
-      const clipId = "editor-wire-gap-" + edge.id;
-      // A címke helyén a vonal ki van vágva (clipPath). Amíg a vonal mozog (húzott dobozhoz kötött), a kivágás elmarad:
-      // a képkockánként változó vágóút a Chrome-ban minden képkockán a teljes lap újrarétegezését váltja ki (PERF.md).
-      // (Csak a "dom" rajzolónál; a régi a mozgó vonalat is teljes rajzzal mutatja.)
-      const lean = ui.moving && perfOptions.gap !== "keep";
-      const gap = label?.clip && !lean;
-      const clipPath = gap ? "url(#" + clipId + ")" : undefined;
-      const mine = ui.mine;
-      // Húzás közben a mozgó vonal (húzott dobozhoz kötött, vagy a végét húzzák) animációja szünetel: a futó animáció
-      // (pötty, lüktető nyíl) Safariban a régi helyén maradt és megállt. A többi animált vonal fut tovább: korábban a közös
-      // `gesture` olvasása miatt az első mozdulatnál a lap minden animált vonala újrarajzolódott, a pöttyük kikerült a
-      // DOM-ból, és ez a Chrome-ban a teljes lap újrarétegezése volt (p1000: 38 pötty; PERF.md 7. és 10. szabály).
-      const still = !!edge.animated && ui.moving;
-      // Saját kijelölés: világosabb és vastagabb vonal; más felhasználó kijelölése: az ő színű glow.
-      const local = mine || ui.local;
-      const selectionColor = ui.peerColor;
-      // Kijelöléskor a vonal és a nyilak megőrzik az eredeti színüket; a felhasználó színű glow az eredeti alakot követi.
-      const color = paint.color;
-      // A pötty a látható szár útján fut (a nyílhegyek tövétől); a csúcstól csúcsig tartó `d` S-vonalon más görbe.
-      const animation = still ? {} : animatedWire(edge, {...paint, color}, from, to, taper, stroke.d, taper ? d : stroke.d);
-      const shaftColor = color;
-      return h("g", {key: "edge/" + edge.id, class: "wire", "data-edge": edge.id, fill: "none", "stroke-linecap": "round",
-        tabindex: 0, role: "button", "aria-label": edge.label || "Vonal",
+    // A vonal eseménykezelői: a vonal csoportján és a külön rajzolt feliratán (wire-text) is ugyanezek.
+    function wireEvents(edge) {
+      return {
         onPointerdown: event => {
           if (event.button !== 0 || readOnly) return;
           event.preventDefault();
           if (event.shiftKey || reconnect.value || !online.value) return;
-          event.currentTarget.focus({preventScroll: true});
-          const pathElement = event.currentTarget.querySelector(".wire-hit");
+          const pathElement = wireHitOf(event.currentTarget, edge.id);
+          if (!pathElement) return;
+          (pathElement.closest?.("g.wire") ?? event.currentTarget).focus?.({preventScroll: true});
           const length = pathElement.getTotalLength();
           const point = world(event);
           const distance = t => {
@@ -10661,7 +10662,62 @@ createApp({
           editObject("edge", edge.id, true);
         },
         onContextmenu: event => context(event, "edge", edge.id),
-      }, [
+      };
+    }
+    // A vonal találati sávja: a csoportjában, vagy (a feliratáról) a vonal csoportjában.
+    function wireHitOf(element, id) {
+      return element.querySelector?.(".wire-hit") ?? canvas.value?.querySelector?.('g.wire[data-edge="' + (globalThis.CSS?.escape?.(id) ?? id) + '"]')?.querySelector?.(".wire-hit") ?? null;
+    }
+    // A felirat (a vonal irányába forgatva: transzform). Többsoros felirat: soronként egy tspan (sima szöveg, középre
+    // igazítva; geometry.js wireLabelLayout).
+    function wireLabelText(label, paint) {
+      return h("text", {transform: label.transform,
+        "font-family": "system-ui, sans-serif", "font-size": label.fontSize, "font-weight": label.fontWeight, "text-anchor": "middle",
+        stroke: "none", fill: paint.color, class: "wire-label"}, label.rows.map(row => h("tspan", {x: 0, y: row.y}, row.text)));
+    }
+    // `part`: "all" (vonal és felirat), "line" (csak a vonal) vagy "label" (csak a felirat). A vonalrétegekben a feliratok
+    // a réteg összes vonala után, külön menetben rajzolódnak (WireLabels): más vonal nem takarja ki őket.
+    function renderEdge(original, part = "all") {
+      const edge = displayedEdge(original);
+      const ui = edgeUiOf(original.id);
+      // Közös törzs: a köteg nem-gazda vonala csak a saját ágát rajzolja, az elágazástól (a közös végén nyílhegy nélkül).
+      // A mozgó és a kijelölt vonal a teljes útját mutatja. A találati sáv is csak az ág: a törzsre kattintva a gazda
+      // jelölődik ki. (Húzás közben a találati sáv alakját a heldPath tartja: PERF.md 10. szabály.)
+      const bundle = isRoutedType(edge.type) ? bundleKeyOf(original.id) : "";
+      const shape = bundle && !ui.moving ? bundleShapeOf(bundle) : null;
+      const trunk = shape && !ui.mine && !ui.local ? shape.trunks.get(original.id) ?? null : null;
+      // A köteg tagjának felirata az elágazás utáni részen áll (a közös törzsön nem tudni, melyik vonalé).
+      const geometry = wireGeometry(edge, trunk, shape?.splits.get(original.id) ?? null);
+      const {d, from, to} = geometry;
+      const {stroke, ends, paint, taper} = cachedWireDrawing(edge, geometry, trunk ? (trunk.atSource ? "s" : "t") : "");
+      const label = edge.label?.trim() ? wireLabelLayout(geometry, edge.label, paint, edge.labelInLine, edge.labelFlat) : null;
+      const clipId = "editor-wire-gap-" + edge.id;
+      // A címke helyén a vonal ki van vágva (clipPath). Amíg a vonal mozog (húzott dobozhoz kötött), a kivágás elmarad:
+      // a képkockánként változó vágóút a Chrome-ban minden képkockán a teljes lap újrarétegezését váltja ki (PERF.md).
+      // (Csak a "dom" rajzolónál; a régi a mozgó vonalat is teljes rajzzal mutatja.)
+      const lean = ui.moving && perfOptions.gap !== "keep";
+      if (part === "label") {
+        const text = label && !lean && !ui.editing ? wireLabelText(label, paint) : null;
+        return text && h("g", {key: "label/" + edge.id, class: "wire-text", "data-edge": edge.id, ...wireEvents(edge)}, [text]);
+      }
+      const gap = label?.clip && !lean;
+      const clipPath = gap ? "url(#" + clipId + ")" : undefined;
+      const mine = ui.mine;
+      // Húzás közben a mozgó vonal (húzott dobozhoz kötött, vagy a végét húzzák) animációja szünetel: a futó animáció
+      // (pötty, lüktető nyíl) Safariban a régi helyén maradt és megállt. A többi animált vonal fut tovább: korábban a közös
+      // `gesture` olvasása miatt az első mozdulatnál a lap minden animált vonala újrarajzolódott, a pöttyük kikerült a
+      // DOM-ból, és ez a Chrome-ban a teljes lap újrarétegezése volt (p1000: 38 pötty; PERF.md 7. és 10. szabály).
+      const still = !!edge.animated && ui.moving;
+      // Saját kijelölés: világosabb és vastagabb vonal; más felhasználó kijelölése: az ő színű glow.
+      const local = mine || ui.local;
+      const selectionColor = ui.peerColor;
+      // Kijelöléskor a vonal és a nyilak megőrzik az eredeti színüket; a felhasználó színű glow az eredeti alakot követi.
+      const color = paint.color;
+      // A pötty a látható szár útján fut (a nyílhegyek tövétől); a csúcstól csúcsig tartó `d` S-vonalon más görbe.
+      const animation = still ? {} : animatedWire(edge, {...paint, color}, from, to, taper, stroke.d, taper ? d : stroke.d);
+      const shaftColor = color;
+      return h("g", {key: "edge/" + edge.id, class: "wire", "data-edge": edge.id, fill: "none", "stroke-linecap": "round",
+        tabindex: 0, role: "button", "aria-label": edge.label || "Vonal", ...wireEvents(edge)}, [
         gap ? h("defs", [h("clipPath", {id: clipId}, [
           h("path", {d: label.clip, transform: label.transform, "clip-rule": "evenodd"}),
         ])]) : null,
@@ -10736,9 +10792,7 @@ createApp({
         // A felirat (a vonal irányába forgatva: transzform) a mozgó vonalon nem rajzolódik – a mozdulat végén visszatér.
         // Címke írása közben a mező áll a helyén (EdgeLabelEdit, háttér nélkül), a rajzolt címke nem látszik alatta (egy réteg).
         // Többsoros felirat: soronként egy tspan (sima szöveg, középre igazítva; geometry.js wireLabelLayout).
-        label && !lean && !ui.editing ? h("text", {transform: label.transform,
-          "font-family": "system-ui, sans-serif", "font-size": label.fontSize, "font-weight": label.fontWeight, "text-anchor": "middle",
-          stroke: "none", fill: paint.color, class: "wire-label"}, label.rows.map(row => h("tspan", {x: 0, y: row.y}, row.text))) : null,
+        part === "all" && label && !lean && !ui.editing ? wireLabelText(label, paint) : null,
       ]);
     }
 
@@ -10757,13 +10811,14 @@ createApp({
     };
 
     // Vonalanként külön komponens: húzáskor csak a mozgatott dobozhoz kötött vonalak rajzolódnak újra.
+    // `part`: lásd renderEdge (a vonalrétegek szeleteiben "line" és "label", a mozgó és a kijelölt vonal rétegében "all").
     const EdgeView = {
-      props: {edge: Object},
+      props: {edge: Object, part: {type: String, default: "all"}},
       setup: props => () => {
-        tally("edge");
+        tally(props.part === "label" ? "edgeLabel" : "edge");
         const inner = !!liftShift.interior?.has(props.edge.id) || batchInterior.has(props.edge.id);
         if (inner) liftBypass++;
-        try { return timed("edgeRender", () => renderEdge(props.edge)); } finally { if (inner) liftBypass--; }
+        try { return timed("edgeRender", () => renderEdge(props.edge, props.part)); } finally { if (inner) liftBypass--; }
       },
     };
 
@@ -11777,19 +11832,24 @@ createApp({
       }
       return slices;
     };
+    // Egy szelet vonalai (`labels`: csak a feliratuk). A mozgó és a kijelölt vonal a saját rétegében rajzolódik.
     const WireChunk = {
-      props: {list: Array},
+      props: {list: Array, labels: Boolean},
       setup: props => () => {
-        tally("wireChunk");
-        const masks = underMasks.value, out = [];
+        tally(props.labels ? "wireLabels" : "wireChunk");
+        const masks = underMasks.value, out = [], kind = props.labels ? "label/" : "edge/";
         for (const edge of props.list) {
-          if (edgeMotionOf(edge.id).moving) continue;
-          const view = h(EdgeView, {key: "edge/" + edge.id, edge});
-          out.push(masks.has("edge/" + edge.id) ? h("g", {key: "masked/edge/" + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view);
+          if (props.labels && !edge.label?.trim()) continue;
+          const motion = edgeMotionOf(edge.id);
+          if (motion.moving || motion.raised) continue;
+          const view = h(EdgeView, {key: kind + edge.id, edge, part: props.labels ? "label" : "line"});
+          out.push(masks.has("edge/" + edge.id) ? h("g", {key: "masked/" + kind + edge.id, mask: "url(#" + underMaskID("edge/" + edge.id) + ")"}, [view]) : view);
         }
         return out;
       },
     };
+    // Egy vonalréteg: előbb a vonalak, utánuk (külön menetben) a feliratuk – a réteg egyik vonala sem takarja ki egy másik
+    // vonal feliratát.
     const WireLayer = {
       props: {index: Number, layerKey: String, flag: Boolean},
       setup: props => {
@@ -11797,7 +11857,8 @@ createApp({
         return () => {
           tally("wireLayer");
           slices = stableSlices(wireLayers.value[props.index] ?? [], slices);
-          return worldSvg(props.layerKey, "wire-layer", slices.map((list, i) => h(WireChunk, {key: i, list})), props.flag);
+          return worldSvg(props.layerKey, "wire-layer", [...slices.map((list, i) => h(WireChunk, {key: i, list})),
+            ...slices.map((list, i) => h(WireChunk, {key: "labels/" + i, list, labels: true}))], props.flag);
         };
       },
     };
@@ -11805,15 +11866,35 @@ createApp({
     // többi vonal fölé. Ebben a rétegben nincs vágás, maszk, transzform (a mozgó vonal rajza egyszerűsített), a két
     // sarkában egy-egy szinte láthatatlan pont rögzíti a festési egység határát: így a vonalak képkockánkénti
     // változása csak újrafestés, nem újrarétegezés (a Chrome a festési egység határának változására újrarétegez).
+    // Két mozgó réteg van: a legalsó vonalrétegből (a dobozok alatt futó) mozgó vonalak a dobozok alatt (`low`), a többi
+    // (konténer fölött futó) a dobozok fölött – így a húzott dobozhoz kötött vonal húzás közben sem fut át a dobozokon.
+    const layerPins = () => {
+      const [left, top, width, height] = layerBox.value.split(" ").map(Number);
+      return h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"});
+    };
     const MovingWires = {
-      setup: () => () => {
+      props: {low: Boolean},
+      setup: props => () => {
         tally("movingWires");
         const moving = [];
-        for (const layer of wireLayers.value) for (const edge of layer) if (edgeMotionOf(edge.id).moving) moving.push(edge);
-        if (!moving.length && !movingLayerAlways) return null;
-        const [left, top, width, height] = layerBox.value.split(" ").map(Number);
-        const pins = h("path", {key: "pins", d: "M" + left + " " + top + "h1M" + (left + width - 1) + " " + (top + height - 1) + "h1", stroke: "#000", "stroke-opacity": .004, "stroke-width": 1, "pointer-events": "none"});
-        return worldSvg("wires/moving", "wire-layer moving", [pins, ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);
+        wireLayers.value.forEach((layer, index) => { if (!index === props.low) for (const edge of layer) if (edgeMotionOf(edge.id).moving) moving.push(edge); });
+        // Az alsó mozgó réteg mindig megvan (Chrome-ban is): a jelenet elejére, minden doboz elé kerülő réteg keletkezése a
+        // húzás indulásakor ~6 ms-mal lassította az első mozduló képkockát (test/perf/doboz-1000: 68 → 74 ms; állandóan:
+        // 64 ms, 2026-12-12). Üresen csak a két rögzítő pont van benne, nyugalomban nem fest.
+        if (!moving.length && !movingLayerAlways && !(props.low && lowLayerAlways)) return null;
+        return worldSvg(props.low ? "wires/moving-low" : "wires/moving", "wire-layer moving", [layerPins(), ...moving.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], !props.low);
+      },
+    };
+    // A saját kijelölt vonal (és a felirata) minden doboz és vonal fölött, a csomópontok és a fogantyúk alatt. Mint a
+    // mozgó rétegek: Chrome-ban csak a kijelölés alatt létezik, másutt állandóan (movingLayerAlways), a sarkaiban rögzítő
+    // pontokkal.
+    const RaisedWires = {
+      setup: () => () => {
+        tally("raisedWires");
+        const raised = [];
+        for (const layer of wireLayers.value) for (const edge of layer) { const motion = edgeMotionOf(edge.id); if (motion.raised && !motion.moving) raised.push(edge); }
+        if (!raised.length && !movingLayerAlways) return null;
+        return worldSvg("wires/raised", "wire-layer raised", [layerPins(), ...raised.map(edge => h(EdgeView, {key: "edge/" + edge.id, edge}))], true);
       },
     };
     // A vonal címkéjének mezője (editOverlay) HTML-elemként a világban, a címke helyén, minden réteg fölött. Az SVG-ben
@@ -11839,11 +11920,12 @@ createApp({
         const layers = wireLayers.value, children = [];
         const wires = index => {
           if (!layers[index].length) return;
-          // Köztes réteg: a kigörgetett horgonyú vonalak a .web dobozuk alatt (sunkEdges).
-          const key = !index ? "wires/data" : index >= top ? "wires/top" : "wires/under/" + orderedNodes.value[index].id;
+          // Köztes rétegek (wireLayers): a konténer fölött futó vonalak (a konténer után, a tartalma alatt) és a kigörgetett
+          // horgonyú vonalak a .web dobozuk alatt (sunkEdges). A réteg kulcsa a közvetlenül fölötte álló doboz.
+          const key = !index ? "wires/data" : index >= orderedNodes.value.length ? "wires/top" : "wires/under/" + orderedNodes.value[index].id;
           children.push(h(WireLayer, {key: "layer/" + key, index, layerKey: key, flag: index > 0 && index >= top}));
         };
-        // A vonalak felső rétege és ami fölötte áll (Kiemelt dobozok, mozgó vonalak, fogantyúk): `upper`.
+        // A Kiemelt dobozok és ami fölöttük áll (a Kiemelt doboz fölötti vonalak, mozgó és kijelölt vonalak, fogantyúk): `upper`.
         const firstElevated = orderedNodes.value.findIndex(node => elevatedNodes.value.has(node.id));
         const top = firstElevated >= 0 ? firstElevated : orderedNodes.value.length;
         // A csomópontok (pötty és címke) minden vonal és doboz fölött: a beléjük futó vonalak végét a pötty takarja, a
@@ -11851,13 +11933,16 @@ createApp({
         const junctions = [];
         orderedNodes.value.forEach((node, index) => {
           wires(index);
+          if (!index) children.push(h(MovingWires, {key: "wires/moving-low", low: true}));
           // A csomópont a felső réteg jelzőjét is kapja: a vonalak felső rétege `z-index: 2` (app.css `.world > .upper`),
           // jelző nélkül a DOM-sorrend hiába, a vonal fölé kerülne (Safariban így látszott).
           if (isJunction(node)) junctions.push(h(NodeBox, {key: "node/" + node.id, node, upper: true}));
           else children.push(h(NodeBox, {key: "node/" + node.id, node, upper: index >= top}));
         });
         if (layers.length > 1 || !orderedNodes.value.length) wires(layers.length - 1);
+        if (!orderedNodes.value.length) children.push(h(MovingWires, {key: "wires/moving-low", low: true}));
         children.push(h(MovingWires, {key: "wires/moving"}));
+        children.push(h(RaisedWires, {key: "wires/raised"}));
         children.push(...junctions);
         // A fogantyúk egy csoportban: a réteg SVG-je maga nem fog egeret (app.css .world-svg), a közvetlen csoportjai igen.
         children.push(worldSvg("handles", "handle-layer", [h("g", [h(HandleLayer, {key: "handles"})])], true));
@@ -13815,7 +13900,7 @@ createApp({
       applyUi(nodeUi, nodes);
       applyUi(edgeUi, edges);
       const motion = new Map(), shifts = new Map();
-      for (const [id, {moving, dragged}] of edges) if (moving || dragged) motion.set(id, {moving, dragged});
+      for (const [id, {moving, dragged, mine}] of edges) if (moving || dragged || mine) motion.set(id, {moving, dragged, raised: mine});
       for (const [id, {shifted}] of nodes) if (shifted) shifts.set(id, {shifted});
       applyUi(edgeMotion, motion);
       applyUi(nodeShift, shifts);

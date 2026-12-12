@@ -3,6 +3,15 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Rétegrend és vonalak (2026-12-12)
+* Kijelölt dobozhoz kapcsolódó vonalak jobb láthatósága: lehetőségek, teljesítmény és javaslat a `server/docs/kijelolt-doboz-vonalai-plan.md`-ben – megbeszélendő, nincs megvalósítva.
+* Konténer saját szövege: a konténer tartalmát összekötő vonal a konténer fölött (a tartalma alatt) fut, így a konténer saját szövegén (és a konténer fölötti nevén) átfuthat. Teljes megoldás a konténer szövegének külön, a vonalak fölötti rétege volna (több elem, minden konténeren) – kell-e?
+* A csomópontok (pötty és címke) a kijelölt vonal fölött maradnak (a pötty takarja a befutó vonal végét); a kijelölt vonal nem kerül föléjük. Így maradjon?
+* Csoportos (téglalapos, Shift) kijelölésnél a kijelölt vonalak nem kerülnek a felső rétegbe, csak az egyetlen kijelölt vonal (sok vonal áthelyezése kijelöléskor drága). Kell-e korláttal?
+- A „Zigzag” (`lightning`) vonal felirata a hullámoshoz hasonlóan a törés helyi irányát követi; ha zavaró, ugyanígy az egyenes vonalhoz igazítható.
+- Az állandó alsó mozgó vonalréteg (`tnPerf.movingLow`) ára pásztázáskor és üresjáratban nincs mérve (üres, rögzítő pontos réteg; Chrome-ban a húzás indulása vele 65 ms, nélküle 74 ms a `test/perf/doboz-1000`-en, tájékoztató futás). Hiteles mérés: `bench-test.mjs` (előtte szólni).
++ Szemmel (Chrome és Safari): vonal a dobozok alatt, felirat más vonal fölött, kijelölt vonal legfelül, hullámos vonal felirata; konténerben futó vonal; .web doboz horgonyos vonala.
+
 # Teljesítmény
 - Bélyegkép: a megmaradó szöveg fix ára ~0,4 mp (a librsvg minden konvertáláskor betölti a betűkészletet); állandóan futó rajzolóval eltűnne.
 

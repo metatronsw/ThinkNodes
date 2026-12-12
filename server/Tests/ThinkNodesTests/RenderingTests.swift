@@ -177,8 +177,8 @@ import VaporTesting
     let groupStart = try #require(svg.range(of: "aria-label=\"Konténer\" transform="))
     let edgeStart = try #require(svg.range(of: "marker-end=\"url(#arrow-line)"))
     let childStart = try #require(svg.range(of: "aria-label=\"Ötlet\" transform="))
-    // Minden vonal minden doboz fölött van (a konténer és a tartalma fölött is).
-    #expect(groupStart.lowerBound < edgeStart.lowerBound && childStart.lowerBound < edgeStart.lowerBound)
+    // A konténer tartalmából induló vonal a konténer fölött, a tartalma (a végei dobozai) alatt fut.
+    #expect(groupStart.lowerBound < edgeStart.lowerBound && edgeStart.lowerBound < childStart.lowerBound)
     let plain = boardSVG(board)
     #expect(!plain.contains("worksheet-grid"))
     #expect(!plain.contains("stroke=\"none\"/>"))
@@ -360,7 +360,7 @@ import VaporTesting
     #expect(!boardSVG(Worksheet(title: "Animáció", nodes: [box])).contains("data-box-animation"))
 }
 
-@Test func wiresRenderAboveEveryBoxExceptElevatedOnes() throws {
+@Test func wiresRunUnderTheBoxesAboveTheirContainers() throws {
     let container = Idea(id: "container", text: "Konténer", position: Point(x: 0, y: 0),
                          width: 600, height: 320, container: true)
     let source = Idea(id: "source", text: "Kezdőpont", position: Point(x: -120, y: 0), parent: container.id)
@@ -373,9 +373,48 @@ import VaporTesting
     let sourceOffset = try #require(svg.range(of: ">Kezdőpont")).lowerBound
     let targetOffset = try #require(svg.range(of: ">Végpont")).lowerBound
     let raisedOffset = try #require(svg.range(of: ">Kiemelt")).lowerBound
-    // A vonal minden doboz fölött van, a Kiemelt objektum alatt.
-    #expect(containerOffset < wireOffset && sourceOffset < wireOffset && targetOffset < wireOffset)
+    // A vonal a végei konténere fölött, a végei dobozai és a Kiemelt objektum alatt fut (editor.js wireLayers).
+    #expect(containerOffset < wireOffset && wireOffset < sourceOffset && wireOffset < targetOffset)
     #expect(wireOffset < raisedOffset)
+    // Konténer nélkül a vonal minden doboz alatt van.
+    let plain = boardSVG(Worksheet(title: "Rétegek", nodes: [Idea(id: "a", text: "Egyik", position: Point(x: 0, y: 0)),
+                                                              Idea(id: "b", text: "Másik", position: Point(x: 400, y: 0))],
+                                   edges: [Connection(id: "w", source: "a", target: ConnectionTarget(node: "b"))]))
+    let wire = try #require(plain.range(of: "class=\"wire\"")).lowerBound
+    #expect(try #require(plain.range(of: ">Egyik")).lowerBound > wire && (try #require(plain.range(of: ">Másik")).lowerBound) > wire)
+    // A horgonyos vonal (a doboz eleméhez kötött) változatlanul minden nem kiemelt doboz fölött fut.
+    var anchored = Connection(id: "h", source: "a", target: ConnectionTarget(node: "b"))
+    anchored.target.anchor = "#gomb"
+    let hooked = boardSVG(Worksheet(title: "Rétegek", nodes: [Idea(id: "a", text: "Egyik", position: Point(x: 0, y: 0)),
+                                                               Idea(id: "b", text: "Másik", position: Point(x: 400, y: 0))],
+                                    edges: [anchored]))
+    let hook = try #require(hooked.range(of: "class=\"wire\"")).lowerBound
+    #expect(try #require(hooked.range(of: ">Egyik")).lowerBound < hook && (try #require(hooked.range(of: ">Másik")).lowerBound) < hook)
+}
+
+/// Egy vonalrétegben a feliratok a vonalak után állnak: más vonal nem takarja ki őket (editor.js WireLayer).
+@Test func wireLabelsRenderAfterEveryWireOfTheirLayer() throws {
+    let a = Idea(id: "a", text: "A", position: Point(x: 0, y: 0)), b = Idea(id: "b", text: "B", position: Point(x: 400, y: 0))
+    let c = Idea(id: "c", text: "C", position: Point(x: 200, y: -200)), d = Idea(id: "d", text: "D", position: Point(x: 200, y: 200))
+    let labelled = Connection(id: "elso", source: "a", target: ConnectionTarget(node: "b"), label: "Felirat")
+    let crossing = Connection(id: "masodik", source: "c", target: ConnectionTarget(node: "d"))
+    let svg = boardSVG(Worksheet(title: "Feliratok", nodes: [a, b, c, d], edges: [labelled, crossing]))
+    let lines = svg.components(separatedBy: "class=\"wire-line\"").count - 1
+    let label = try #require(svg.range(of: "class=\"wire-label\"")).lowerBound
+    #expect(lines == 2 && String(svg[..<label]).components(separatedBy: "class=\"wire-line\"").count - 1 == 2)
+}
+
+/// Hullámvonal felirata: a két vég közti egyenes szakasz közepén, annak irányában, nem a hullám helyi ívéhez igazodva
+/// (geometry.js measure; Tests/Editor/wires.mjs).
+@Test func wavyLabelFollowsTheStraightLine() throws {
+    let a = Idea(id: "a", text: "A", position: Point(x: -300, y: 0)), b = Idea(id: "b", text: "B", position: Point(x: 300, y: 0))
+    for inline in [false, true] {
+        var wave = Connection(id: "w", source: "a", target: ConnectionTarget(node: "b"), label: "Hullám")
+        wave.type = .wavy
+        wave.labelInLine = inline
+        let svg = boardSVG(Worksheet(title: "Hullám", nodes: [a, b], edges: [wave]))
+        #expect(svg.contains(#"<text class="wire-label" transform="translate(0.000 0.000) rotate(0.000)""#), "\(inline)")
+    }
 }
 
 @Test func wiresBetweenBoxesInDifferentContainersRenderAboveBothContainers() throws {
@@ -414,18 +453,25 @@ import VaporTesting
         let svg = boardSVG(Worksheet(title: "Vonalak", nodes: item.nodes, edges: item.edges), anchors: item.anchors ?? [:])
         let drawn = line.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range(at: 1), in: svg)!]) }
         #expect(drawn.count == item.paths.count, "Vonalak száma eltér: \(item.name)")
-        for (d, expected) in zip(drawn, item.paths) {
-            let tokens = piece.matches(in: d, range: NSRange(d.startIndex..., in: d)).map { match -> Token in
+        // A rajzban a vonalak rétegenként állnak (a dobozon belül végződő vonal a doboza fölött, a többi alatta: editor.js
+        // wireLayers), nem a lap sorrendjében: minden elvárt útnak egy (még nem párosított) rajzolt út feleljen meg.
+        var unmatched = drawn.map { d in
+            piece.matches(in: d, range: NSRange(d.startIndex..., in: d)).map { match -> Token in
                 let text = String(d[Range(match.range, in: d)!])
                 return Double(text).map(Token.number) ?? .command(text)
             }
-            let same = tokens.count == expected.path.count && zip(tokens, expected.path).allSatisfy { actual, wanted in
-                switch (actual, wanted) {
-                case let (.number(a), .number(b)): abs(a - b) < 0.002
-                default: actual == wanted
+        }
+        for expected in item.paths {
+            let index = unmatched.firstIndex { tokens in
+                tokens.count == expected.path.count && zip(tokens, expected.path).allSatisfy { actual, wanted in
+                    switch (actual, wanted) {
+                    case let (.number(a), .number(b)): abs(a - b) < 0.002
+                    default: actual == wanted
+                    }
                 }
             }
-            #expect(same, "Eltérés: \(item.name) / \(expected.id): \(d)")
+            #expect(index != nil, "Eltérés: \(item.name) / \(expected.id)")
+            if let index { unmatched.remove(at: index) }
         }
     }
 }
@@ -721,7 +767,7 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     #expect(svg.contains("Egyszer látszik"))
 }
 
-/// A szabad végű vonal (legalább az egyik vége a vásznon áll) minden doboz mögött van, a két dobozt összekötő fölöttük.
+/// A szabad végű vonal (legalább az egyik vége a vásznon áll) minden doboz mögött van, a két dobozt összekötő is.
 @Test func freeEndedWireRunsBehindTheBoxes() throws {
     let a = Idea(id: "a", text: "A", position: Point(x: 0, y: 0)), b = Idea(id: "b", text: "B", position: Point(x: 400, y: 0))
     let free = Connection(id: "szabad", source: "a", target: ConnectionTarget(node: nil, point: Point(x: 200, y: 300)))
@@ -732,10 +778,10 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
     try sheet.validate()
     let svg = boardSVG(sheet)
     let firstBox = try #require(svg.range(of: "class=\"node-surface\"")).lowerBound
-    // A vonalak csoportja (`class="wire"`): kettő a dobozok előtt, egy utánuk.
+    // A vonalak csoportja (`class="wire"`): mind a dobozok előtt (a két dobozt összekötő is: a vonal a dobozok alatt fut).
     let wires = svg.components(separatedBy: "class=\"wire\"").count - 1
     let before = String(svg[..<firstBox]).components(separatedBy: "class=\"wire\"").count - 1
-    #expect(wires == 3 && before == 2)
+    #expect(wires == 3 && before == 3)
 }
 
 @Test func chartIsAStandaloneObjectFedByTheConnectedTable() throws {
