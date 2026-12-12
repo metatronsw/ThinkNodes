@@ -28,6 +28,10 @@ Jelölés – minden tétel ezzel kezdődik:
 - Félretett mérés (2026-12-12, zárolt képernyő miatt): nagy lapon (1000 doboz) a háttérszálas vezetés és rendezés ideje, megszűnt-e a fagyás; a húzás indulási késése (`chrome-dragdelay.mjs`). Előtte szólni kell, a képernyő legyen feloldva és ébren.
 * A derékszögű vonal böngészős útkeresőjének visszakapcsolása (most nem választható; a rajzoló és a szerveres útkereső megvan).
 * Ferde (30°-os, lapos) szakasz ott, ahol a 60°-os nem fér el; íves sarkok később.
+
+# Élő vezetés húzás közben (`server/docs/elo-vezetes-plan.md`)
+- Automatikus mérő, amely nagy, lassú lapon kikapcsolja: az első változat kész (ha a kérés összeállítása 12 ms-nál vagy a háttérszál válasza 250 ms-nál tovább tart két egymás utáni megállásnál, az élő vezetés arra a lapra kikapcsol, egy üzenettel). Hátra van: a küszöbök beállítása mérés alapján nagy lapon (1000 doboz), a húzás képkockaidejének figyelése is (nem csak a háttérszálé), és hogy a lap újranyitásáig vagy csak egy ideig maradjon-e kikapcsolva.
+* A társak (közös törzs, útban lévő vonalak) most csak elengedéskor igazodnak – ha zavaró a lépés, élőben is mutathatók (több újrarajzolás).
 * MCP-ből felvett Circuit vonal: a szerver nem vezeti (a lap megnyitásáig egyszerű alakban áll). Kell-e a szerveren is a váz vezetése (a Swift útkeresővel) és a ferdítés?
 * Kézi alakítás (szakasz elhúzása) Circuit vonalon: most a vázon működik; kell-e a ferde szakaszok fogása?
 - A szerveres `/api/route-lines`, `/api/route-cancel`, `/api/arrange` végpontot a szerkesztő már nem hívja; törlésükről dönteni kell (régi, nyitva maradt lapok miatt maradtak).

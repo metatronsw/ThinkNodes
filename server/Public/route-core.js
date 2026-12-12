@@ -18,6 +18,8 @@ const shortExit = 400;
 // nyílhegy + 4, ha az több), nyíl nélkül `endRun`. `tight`: szűk helyen ennél kevesebb nem lehet: a nyílhegy + 4 (a
 // nyílhegy egészen egyenesen áll), nyíl nélkül `endTight`. `arrow`: a nyílhegy hossza, 0: nincs nyíl.
 export const arrowRun = 50, endRun = 12, endTight = 6;
+// Az előző oldal elhagyásának ára (Circuit): a két doboz távolságának ötöde, legalább 40.
+const stickCost = line => Math.max(40, 0.2 * (Math.abs(line.source.centre.x - line.target.centre.x) + Math.abs(line.source.centre.y - line.target.centre.y)));
 export function endStraight(arrow) {
   return arrow > 0 ? {run: Math.max(arrowRun, arrow + 4), tight: arrow + 4} : {run: endRun, tight: endTight};
 }
@@ -595,6 +597,24 @@ class LineRouter {
   shortOf(line, k) {
     const m = this.options.margin;
     return line.circuit ? Math.max(m, Math.ceil(endStraight(line.arrows[k]).tight + 8)) : m;
+  }
+
+  // Az előző út két végének oldala (0: jobb, 1: lent, 2: bal, 3: fent; null: nem állapítható meg) a doboz akkori
+  // helyéhez mérve: az első, illetve az utolsó töréspont melyik oldal sávjában áll.
+  previousSides(line) {
+    const before = line.before;
+    if (!before) return null;
+    const side = (end, point, cx, cy) => {
+      const box = this.host(end);
+      if (!box || end.pinned || !point) return null;
+      const w = (box.x1 - box.x0) / 2, h = (box.y1 - box.y0) / 2, dx = point.x - cx, dy = point.y - cy;
+      if (Math.abs(dy) <= h + 0.5 && Math.abs(dx) > w) return dx > 0 ? 0 : 2;
+      if (Math.abs(dx) <= w + 0.5 && Math.abs(dy) > h) return dy > 0 ? 1 : 3;
+      return null;
+    };
+    const [sx, sy, tx, ty] = before.ends;
+    const result = [side(line.source, before.via[0], sx, sy), side(line.target, before.via.at(-1), tx, ty)];
+    return result[0] == null && result[1] == null ? null : result;
   }
 
   // A vég kilépési pontjai: {node: rácspont, direction: a doboztól kifelé mutató irány, side: a doboz oldalán álló pont,
@@ -1434,6 +1454,15 @@ class LineRouter {
     const straight = this.straightLanes(line);
     let starts = this.ports(line.source, skipped, straight, this.reachOf(line, 0), this.shortOf(line, 0));
     let goals = this.ports(line.target, skipped, straight, this.reachOf(line, 1), this.shortOf(line, 1));
+    // Ragaszkodás az előző úthoz (Circuit): a vég a doboza másik oldalára csak akkor kerül, ha ott érezhetően rövidebb
+    // vagy egyszerűbb az út – a többi oldal kilépése drágább (`stickCost`). Így a doboz kis mozgatására (élő vezetés
+    // húzás közben is) a vonal nem billeg két oldal között.
+    const sides = this.options.stick ? this.previousSides(line) : null;
+    if (sides) {
+      const extra = stickCost(line);
+      const prefer = (list, side) => side == null ? list : list.map(item => item.direction < 0 || item.direction === side ? item : {...item, extra: (item.extra ?? 0) + extra});
+      starts = prefer(starts, sides[0]); goals = prefer(goals, sides[1]);
+    }
     // Közös törzs: a köteg vonalai ugyanott hagyják el a közös dobozt, ahol az első (a legrövidebb) vonaluk.
     const bundle = line.bundle;
     const hubAtSource = bundle != null && line.source.node != null && bundle.startsWith(line.source.node + "|");
@@ -1651,6 +1680,9 @@ export function routeLinesRequest(request, hooks = {}) {
   const end = raw => ({node: raw.node ?? null, centre: {x: raw.x, y: raw.y}, pinned: raw.pinned === true || raw.node == null,
     sides: sideNames.includes(raw.side) ? [raw.side] : null});
   const points = via => (via ?? []).map(p => ({x: p[0], y: p[1]}));
+  // Circuit vonal előző útja (a töréspontok és a két vég akkori helye): a vezető ragaszkodik az akkori oldalakhoz.
+  const previousRoute = line => line.circuit === true && line.manual !== true && Array.isArray(line.via) && line.via.length &&
+    Array.isArray(line.at) && line.at.length === 4 ? {via: points(line.via), ends: line.at} : null;
   // A nyílhegyek hossza (a szerkesztő küldi, geometry.js arrowLength); ha hiányzik, a `heads` és a szélesség szerint.
   const arrowsOf = line => {
     if (Array.isArray(line.arrows)) return [Number(line.arrows[0]) || 0, Number(line.arrows[1]) || 0];
@@ -1661,9 +1693,9 @@ export function routeLinesRequest(request, hooks = {}) {
   const scene = lines.map(line => ({
     line: {id: line.id, source: end(line.s), target: end(line.t), width: line.width ?? 2, bundle: line.bundle ?? null, label: labelOf(line.label),
       circuit: line.circuit === true, look: typeof line.look === "string" ? line.look : "", tail: typeof line.tail === "string" ? line.tail : null,
-      arrows: arrowsOf(line)},
+      arrows: arrowsOf(line), before: previousRoute(line)},
     via: points(line.via), ends: line.at ?? null, manual: line.manual === true}));
-  const options = routeOptions(request.margin ?? 16, request.spacing ?? 12);
+  const options = {...routeOptions(request.margin ?? 16, request.spacing ?? 12), stick: request.stick !== false};
   const result = routeScene(obstacles, scene, new Set(request.only ?? []), changed, request.all === true, options, hooks);
   // Hidak az egész lapra, a vezetés utáni útvonalakból (az újraszámoltaké az új, a többié a küldött töréspontok).
   const sizes = new Map();

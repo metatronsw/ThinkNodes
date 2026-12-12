@@ -72,7 +72,8 @@ const timed = (name, run) => window.__perf ? window.__perf.time(name, run) : run
 // Teszt ág: üresjárati mérés Safariban (Public/bench-idle.js, Tests/Perf/safari-idle.py).
 if (new URLSearchParams(location.search).has("bench")) import("./bench-idle.js");
 // A `?tnPerf=<JSON>` címparaméter felülírja a localStorage értékeit (a mérőszkriptek így választanak változatot).
-const perfOptions = {moving: "gesture", shield: true, grid: "draw", coalesce: true, pause: true, lift: true, overlay: "canvas", contentRest: "img",
+// `liveRoute`: egyetlen doboz húzása közben (megálláskor) a hozzá kötött vonalak teljes útja újravezetődik.
+const perfOptions = {liveRoute: true, moving: "gesture", shield: true, grid: "draw", coalesce: true, pause: true, lift: true, overlay: "canvas", contentRest: "img",
   ...(() => { try { return JSON.parse(localStorage.getItem("tnPerf") || "{}"); } catch { return {}; } })(),
   ...(() => { try { return JSON.parse(new URLSearchParams(location.search).get("tnPerf") || "{}"); } catch { return {}; } })()};
 // A rajzoló: világkonténer, dobozonként külön SVG-elem a saját helyén, a vonalak külön SVG-rétegekben (PERF.md
@@ -153,7 +154,7 @@ function steadyLift(element) {
   element.setAttribute("data-moving", "");
   element.setAttribute("data-lifted", "");
 }
-const {cloneVNode, mergeProps, createApp, computed, getCurrentInstance, h, markRaw, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, shallowRef, toRaw, watch, watchEffect} = window.Vue;
+const {cloneVNode, mergeProps, createApp, computed, getCurrentInstance, h, markRaw, nextTick, onMounted, onUnmounted, onUpdated, reactive, ref, shallowReactive, shallowRef, toRaw, watch, watchEffect} = window.Vue;
 
 const endpoint = "/api/worksheet/" + path;
 
@@ -2131,13 +2132,12 @@ createApp({
       for (const job of layoutJobs.values()) job.reject(aborted());
       layoutJobs.clear();
     }
-    function layoutJob(kind, request, onProgress) {
-      const text = JSON.stringify(request);
+    function layoutJob(kind, request, onProgress, text = JSON.stringify(request)) {
       if (typeof Worker === "undefined") {
-        return {cancel() {}, promise: import("./layout-task.js?v=5").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
+        return {cancel() {}, promise: import("./layout-task.js?v=6").then(module => module.layoutTask(kind, JSON.parse(text), {progress: onProgress}))};
       }
       if (!layoutWorker) {
-        layoutWorker = new Worker(new URL("./layout-worker.js?v=5", import.meta.url), {type: "module"});
+        layoutWorker = new Worker(new URL("./layout-worker.js?v=6", import.meta.url), {type: "module"});
         layoutWorker.onmessage = ({data}) => {
           const job = layoutJobs.get(data.id);
           if (!job) return;
@@ -3044,13 +3044,15 @@ createApp({
       const placed = rect ? anchoredBox(node, rect, point.at) : !point.anchor && point.at ? placedBox(node, point.at) : null;
       return placed ? {node: node.id, x: placed.position.x, y: placed.position.y, pinned: true} : centre;
     }
-    function routeSnapshot() {
+    // `moved` ({id, dx, dy}): a húzott doboz a modellbeli helyétől eltolva számít (élő vezetés húzás közben).
+    function routeSnapshot(moved = null) {
       const raw = toRaw(board.value);
       if (!raw?.edges.some(edge => isRoutedType(edge.type))) return null;
-      const nodes = new Map(raw.nodes.map(node => [node.id, node])), boxes = new Map(), lines = new Map();
+      const list = moved ? raw.nodes.map(node => node.id === moved.id ? {...node, position: {x: node.position.x + moved.dx, y: node.position.y + moved.dy}} : node) : raw.nodes;
+      const nodes = new Map(list.map(node => [node.id, node])), boxes = new Map(), lines = new Map();
       const bundles = lineBundles.value;
       let key = "";
-      for (const node of raw.nodes) {
+      for (const node of list) {
         const box = {id: node.id, x: node.position.x, y: node.position.y, w: node.width, h: node.height};
         if (node.parent) box.parent = node.parent;
         if (isJunction(node)) box.dot = true;
@@ -3099,13 +3101,15 @@ createApp({
       clearTimeout(routeTimer);
       routeTimer = setTimeout(routeWires, 0);
     }
-    watch(gesture, value => { if (!value && routeAgain) { routeAgain = false; scheduleRouting(); } });
-    async function routeWires() {
-      if (routeBusy || gesture.value) { routeAgain = true; return; }
-      const now = routeSnapshot();
-      if (!now) { routeBase = null; routeWanted.only.clear(); routeWanted.release.clear(); routeWanted.all = routeWanted.command = routeWanted.refresh = false; return; }
-      const changed = [], only = new Set(routeWanted.only), keep = new Set(routeKeep);
-      routeKeep.clear();
+    watch(gesture, value => {
+      if (value) return;
+      // Élő vezetés után a routeWires mindenképp lefut: ez alkalmazza vagy dobja el a húzás közbeni rajzot.
+      if (routeAgain || liveRoutes.size || liveRoute.text) { routeAgain = false; scheduleRouting(); }
+    });
+    // A kérés a legutóbbi vezetéshez (`routeBase`) képest: a megmozdult dobozok, a név szerint kért vonalak. Null: nincs
+    // teendő. `keep`: az egyszer kihagyandók (routeKeep).
+    function routeRequest(now, keep) {
+      const changed = [], only = new Set(routeWanted.only);
       if (routeBase) {
         for (const [id, box] of now.boxes) {
           const old = routeBase.boxes.get(id);
@@ -3119,25 +3123,44 @@ createApp({
         // Eltűnt derékszögű vonal (törlés, típusváltás): a rajta átlépő hidakat az útkereső újraszámolja.
         let gone = false;
         for (const id of routeBase.lines.keys()) if (!now.lines.has(id)) { gone = true; break; }
-        if (!changed.length && !only.size && !routeWanted.all && !routeWanted.refresh && !gone) { routeBase = now; return; }
+        if (!changed.length && !only.size && !routeWanted.all && !routeWanted.refresh && !gone) return null;
       }
+      return {boxes: [...now.boxes.values()], lines: [...now.lines.values()].map(item => item.line), only: [...only], changed,
+        all: routeWanted.all || undefined};
+    }
+    async function routeWires() {
+      if (routeBusy || gesture.value) { routeAgain = true; return; }
+      const now = routeSnapshot();
+      if (!now) { routeBase = null; routeWanted.only.clear(); routeWanted.release.clear(); routeWanted.all = routeWanted.command = routeWanted.refresh = false; dropLiveRoutes(); return; }
+      const keep = new Set(routeKeep);
+      routeKeep.clear();
+      const request = routeRequest(now, keep);
+      if (!request) { routeBase = now; dropLiveRoutes(); return; }
       routeBusy = true;
       const wanted = {release: new Set(routeWanted.release), command: routeWanted.command}, entry = undo.value.at(-1);
-      // A számolás a háttérszálon fut (layout-worker.js); megszakítás: a szál leállítása.
-      const run = layoutJob("route", {boxes: [...now.boxes.values()], lines: [...now.lines.values()].map(item => item.line), only: [...only], changed,
-        all: routeWanted.all || undefined}, (done, total) => workProgress(work, done, total));
-      const work = startWork("Vonalak vezetése…", run.cancel);
+      const text = JSON.stringify(request);
+      let work = null;
       try {
-        const result = await run.promise;
+        // Az élő vezetés (húzás közben) ugyanerre a kérésre már kiszámolta, vagy éppen számolja: nem kell újra.
+        let result = liveRoute.text === text ? liveRoute.result : null;
+        if (!result && liveRoute.pending?.text === text) result = await liveRoute.pending.promise.catch(() => null);
+        if (!result) {
+          // A számolás a háttérszálon fut (layout-worker.js); megszakítás: a szál leállítása.
+          const run = layoutJob("route", request, (done, total) => workProgress(work, done, total), text);
+          work = startWork("Vonalak vezetése…", run.cancel);
+          result = await run.promise;
+        }
         // A válasz csak a küldött geometriára érvényes: ha közben változott, eldobva, és újra kérjük.
         if (routeSnapshot()?.key === now.key && !gesture.value) {
           routeWanted.only.clear(); routeWanted.release.clear(); routeWanted.all = routeWanted.command = routeWanted.refresh = false;
           applyRouting(result, wanted, entry);
+          dropLiveRoutes();
           routeBase = routeSnapshot();
           // Időkorlát (ha van): ami nem került sorra, a régi útján maradt; magától nem kérjük újra.
           if (result.unfinished?.length) warnNotice(result.unfinished.length + " vonal vezetése nem fért bele az időbe; a régi útjukon maradtak.", 9000);
         } else routeAgain = true;
       } catch (error) {
+        dropLiveRoutes();
         if (error?.name === "AbortError") {
           // Megszakítva: a vonalak a mostani alakjukban maradnak, és ezt a munkát magától nem kéri újra (a következő
           // módosítás érintett vonalait igen).
@@ -3149,9 +3172,84 @@ createApp({
           routeWanted.command = false;
         }
       } finally {
-        endWork(work);
+        if (work) endWork(work);
         routeBusy = false;
         if (routeAgain && !gesture.value) { routeAgain = false; scheduleRouting(); }
+      }
+    }
+    // Élő vezetés (2026-12-12, server/docs/elo-vezetes-plan.md; perfOptions.liveRoute): egyetlen doboz húzása közben, amikor a mutató megáll
+    // (`liveRouteRest` ms-ig nem mozdul), a háttérszál a doboz pillanatnyi helyével vezeti újra a lapot, pontosan azzal a
+    // kéréssel, amelyet elengedéskor a routeWires küldene. A válaszból húzás közben csak a doboz saját vonalainak útja
+    // látszik (a társak és az útban lévő vonalak elengedéskor igazodnak), kapuk nélkül: a kapuk elengedéskor kerülnek a
+    // helyükre. Egyszerre egy kérés fut. A válasz nem kerül a modellbe: a rajz vonalanként felülírja vele a vonal útját
+    // (`liveRoutes`, displayedEdge), elengedéskor pedig, ha a hely azonos, a routeWires ezt a választ alkalmazza
+    // számolás nélkül. A húzás indulását nem késlelteti: kérés csak mozdulat utáni nyugalomban, időzítőből megy.
+    // Önmérés: ha a lapon a kérés összeállítása vagy a háttérszál válasza lassú (`liveRouteSlow`), az élő vezetés erre a
+    // lapra kikapcsol (a vonalak a régi módon, elengedéskor vezetődnek újra).
+    const liveRouteRest = 120, liveRouteSlow = {snapshot: 12, answer: 250, strikes: 2};
+    const liveRoutes = shallowReactive(new Map());
+    const liveRoute = {timer: null, busy: false, again: false, text: null, result: null, pending: null, off: false, strikes: 0};
+    function dropLiveRoutes() {
+      liveRoute.text = liveRoute.result = null;
+      if (liveRoutes.size) liveRoutes.clear();
+    }
+    function liveRouteTarget() {
+      const drag = gesture.value;
+      if (readOnly || !perfOptions.liveRoute || liveRoute.off || !drag || drag.type !== "move" || !drag.moved || drag.locked || drag.waiting) return null;
+      if (drag.group.length !== 1 || toRaw(liftShift.group) !== toRaw(drag.group) || occupied(drag.nodeID)) return null;
+      const id = drag.group[0].id;
+      if (!toRaw(board.value).edges.some(edge => isRoutedType(edge.type) && (edge.source === id || edge.target?.node === id))) return null;
+      return {drag, moved: {id, dx: liftShift.dx, dy: liftShift.dy}};
+    }
+    // Minden mozdulat újraindítja a nyugalmi időzítőt; ha közben kérés fut, a válasza után indul újra.
+    function kickLiveRoute() {
+      if (!perfOptions.liveRoute || liveRoute.off) return;
+      clearTimeout(liveRoute.timer);
+      liveRoute.timer = setTimeout(runLiveRoute, liveRouteRest);
+    }
+    function liveRouteMeasure(snapshot, answer) {
+      if (snapshot <= liveRouteSlow.snapshot && answer <= liveRouteSlow.answer) { liveRoute.strikes = 0; return; }
+      if (++liveRoute.strikes < liveRouteSlow.strikes && snapshot <= liveRouteSlow.snapshot * 3) return;
+      liveRoute.off = true;
+      dropLiveRoutes();
+      warnNotice("Nagy lap: a vonalak húzás közben nem vezetődnek újra, csak elengedéskor.", 6000);
+    }
+    async function runLiveRoute() {
+      liveRoute.timer = null;
+      if (liveRoute.busy) { liveRoute.again = true; return; }
+      const target = liveRouteTarget();
+      if (!target) return;
+      const started = performance.now();
+      const now = routeSnapshot(target.moved), request = now && routeRequest(now, new Set(routeKeep));
+      if (!request) { dropLiveRoutes(); return; }
+      const text = JSON.stringify(request), built = performance.now();
+      if (text === liveRoute.text) { showLiveRoutes(liveRoute.result, target.moved.id); return; }
+      liveRoute.busy = true;
+      const promise = layoutJob("route", request, null, text).promise;
+      liveRoute.pending = {text, promise};
+      try {
+        const result = await promise;
+        liveRoute.text = text; liveRoute.result = result;
+        liveRouteMeasure(built - started, performance.now() - built);
+        if (gesture.value === target.drag && !liveRoute.off) showLiveRoutes(result, target.moved.id);
+      } catch { /* a háttérszál leállt: elengedéskor a routeWires úgyis számol */ } finally {
+        if (liveRoute.pending?.promise === promise) liveRoute.pending = null;
+        liveRoute.busy = false;
+        if (liveRoute.again) { liveRoute.again = false; kickLiveRoute(); }
+      }
+    }
+    // A válaszból a húzott doboz (`id`) vonalai, kapuk nélkül (az applyRouting szabályai szerint; csak ahol változott).
+    function showLiveRoutes(result, id) {
+      const cleared = new Set(result.cleared ?? []);
+      for (const edge of toRaw(board.value).edges) {
+        if (!isRoutedType(edge.type) || (edge.source !== id && edge.target?.node !== id)) continue;
+        const next = {via: edge.via, viaAt: edge.viaAt, cuts: edge.cuts, hops: undefined}, via = result.via?.[edge.id];
+        if (via?.length) { next.via = via; next.viaAt = result.at?.[edge.id]; }
+        else if (via || cleared.has(edge.id)) next.via = next.viaAt = undefined;
+        const cuts = edge.type === "circuit" ? result.cuts?.[edge.id] : undefined;
+        if (cuts) next.cuts = cuts.length ? cuts : undefined;
+        const shown = liveRoutes.get(edge.id);
+        if (!shown || !sameValue(shown, next)) liveRoutes.set(edge.id, markRaw(next));
       }
     }
     // A válasz alkalmazása: a töréspontok a vonalakra, a változás a kiváltó művelet visszavonási lépésébe (`entry`)
@@ -4587,6 +4685,7 @@ createApp({
           steadyTransform(wire, shift);
         }
         liftTick.value++;
+        kickLiveRoute();
         return;
       }
       translateGroup(group, dx, dy);
@@ -10348,6 +10447,9 @@ createApp({
     // A vonal húzás közbeni (csoportos mozgatás, végpont húzása) megjelenített változata.
     function displayedEdge(original) {
       let edge = original;
+      // Élő vezetés húzás közben: a háttérszál által adott út (a modellbe elengedéskor kerül).
+      const live = liveRoutes.get(original.id);
+      if (live) edge = {...original, ...live};
       if (!edgeMotionOf(original.id).dragged || liftBypass) return edge;
       if (peerDraggedEdges.value.has(original.id)) return peerDraggedEdge(original) ?? edge;
       const drag = gesture.value;

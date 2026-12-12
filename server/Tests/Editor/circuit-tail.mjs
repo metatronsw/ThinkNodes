@@ -254,4 +254,41 @@ function route(boxes, lines) {
       assert.ok(!crosses(paths[edges[i].id], paths[edges[j].id]), `${name}: ${edges[i].id} és ${edges[j].id} nem keresztezik egymást`);
   }
 }
-console.log("Passed circuit-tail (oldalközép, rövid törzs, nyilas egyenes, híd, forrás felőli hely, ágak sorrendje, térbeli index).");
+// 8. Ragaszkodás az előző oldalhoz: a cél doboz lépésenkénti mozgatásakor (minden lépés az előző útból vezet tovább)
+//    a vonalak vége ritkábban vált oldalt, mint ragaszkodás nélkül (élő vezetés húzás közben: kevesebb billegés).
+{
+  const nodes = [node("cel", 500, 0, {width: 200, height: 120}), node("f1", -100, -320, {width: 160, height: 70}), node("f2", 200, -340, {width: 160, height: 70}),
+    node("f3", -230, -85, {width: 160, height: 70}), node("f4", -137, 89, {width: 160, height: 70}), node("f5", -177, 247, {width: 160, height: 70})];
+  const index = new Map(nodes.map(item => [item.id, item]));
+  const side = (point, box) => {
+    const dx = point[0] - box.position.x, dy = point[1] - box.position.y;
+    if (Math.abs(dy) <= box.height / 2 + .5 && Math.abs(dx) > box.width / 2) return dx > 0 ? 0 : 2;
+    return dy > 0 ? 1 : 3;
+  };
+  const flips = stick => {
+    const edges = ["f1", "f2", "f3", "f4", "f5"].map(id => link("e" + id, id, "cel")), bundles = lineBundles(edges, index), cel = index.get("cel");
+    const routes = new Map(), last = new Map();
+    let count = 0;
+    for (let k = 0; k <= 20; k++) {
+      cel.position = {x: 500 + 15 * k, y: -10 * k};
+      const boxes = nodes.map(n => ({id: n.id, x: n.position.x, y: n.position.y, w: n.width, h: n.height}));
+      const lines = edges.map(edge => ({id: edge.id, s: {node: edge.source, ...index.get(edge.source).position}, t: {node: "cel", ...cel.position}, width: 2, circuit: true,
+        heads: [false, true], arrows: [0, 13.5], look: bundleLook(edge), tail: bundles.get(edge.id).key, via: routes.get(edge.id)?.via, at: routes.get(edge.id)?.at}));
+      const result = layoutTask("route", {boxes, lines, stick, only: k ? [] : edges.map(edge => edge.id),
+        changed: k ? [{id: "cel", x: 500 + 15 * (k - 1), y: -10 * (k - 1), w: 200, h: 120}] : []});
+      for (const edge of edges) {
+        const via = result.via[edge.id];
+        if (!via?.length) continue;
+        routes.set(edge.id, {via, at: result.at[edge.id]});
+        const now = side(via.at(-1), cel);
+        if (last.has(edge.id) && last.get(edge.id) !== now) count++;
+        last.set(edge.id, now);
+      }
+    }
+    cel.position = {x: 500, y: 0};
+    return count;
+  };
+  const loose = flips(false), sticky = flips(true);
+  assert.ok(sticky < loose, `ragaszkodással kevesebb oldalváltás (${sticky} < ${loose})`);
+}
+console.log("Passed circuit-tail (oldalközép, rövid törzs, nyilas egyenes, híd, forrás felőli hely, ágak sorrendje, ragaszkodás, térbeli index).");
