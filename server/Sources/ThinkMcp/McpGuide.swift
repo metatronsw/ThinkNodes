@@ -91,6 +91,10 @@ enum McpGuide {
         selected is taken over when you change it: the selection ends and they see a notice. A box another person \
         holds selected cannot be changed while they are active (the call fails, nothing is saved, and they are told \
         that you wanted it); after about a minute of their inactivity you take it over too, and they are told. \
+        selections shows what everyone has selected right now (`you: true` is your own user): "this box", "the \
+        current box", "the selected boxes" mean those. To work on boxes another person has selected, call \
+        request_selection first: they are asked to hand the selection over, and you change the boxes only after \
+        `granted: true`. \
         A box or line someone else changed since your last read_sheet cannot be \
         overwritten either: the call fails, read_sheet again and apply the change to the current state. Other boxes \
         of the sheet stay writable.

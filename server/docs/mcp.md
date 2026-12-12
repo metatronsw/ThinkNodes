@@ -65,6 +65,17 @@ Ami mindig igaz:
 - más tevékeny felhasználó kijelölt dobozát nem módosíthatja és nem törölheti: hibát kap, semmi nem mentődik, a gazda pedig
   üzenetet kap („XY felhasználó AI ügynöke MCP kapcsolattal el akarta venni a kijelölésedet; a doboz nálad maradt.”).
 
+**Kijelölések lekérdezése és elkérése** (2026-12-12):
+- `selections` (`path`: lap, vagy a projekt – akkor minden lap, ahol dolgoznak; `user` szűrő): szerkesztőablakonként a
+  fogott doboz (`box`) vagy vonal (`line`), a többes kijelölés dobozai (`boxes`, keretezés / Shift-kattintás), a szövegük
+  eleje (`texts`), `you: true` a token tulajdonosánál, `idle`, `away`, `read_only`. Erre épül pl. „Formázd az aktuális
+  doboz szövegét” vagy „Rendezd sorba a kijelölt dobozokat”. A többes kijelölést a szerkesztő jelenti a szervernek
+  (`group` jelenléti művelet); nem foglal.
+- `request_selection` (`path`, `user`, `wait` 5–60 mp, alapból 30): a saját felhasználó és a tétlen kijelölés kérdés
+  nélkül átjön; másnál a gazda szerkesztőjében sáv jelenik meg („XY AI ügynöke elkéri a kijelölésedet” – **Átadom** /
+  **Nem**), és a hívás a válaszig vár. Átadáskor a függő módosítás előbb mentődik, a kijelölés megszűnik; az eredmény
+  `granted: true` és `boxes`, különben `reason`: `declined`, `timeout` vagy `nothing`.
+
 Amit az AI utolsó `read_sheet` hívása óta más (ember vagy másik AI) megváltoztatott, azt sem írhatja felül: hibát kap,
 semmi nem mentődik, és újra kell olvasnia a lapot. A lap többi doboza és vonala közben írható.
 

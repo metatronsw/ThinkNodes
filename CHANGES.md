@@ -1,5 +1,11 @@
 # Változások
 
+## 2026-12-12 – MCP: kijelölések lekérdezése és elkérése
+
+- **Az AI látja, ki mit jelölt ki** (`selections`): a szerkesztésre fogott dobozt vagy vonalat és a többes kijelölés (keretezés, Shift-kattintás) dobozait, a szövegük elejével; a saját felhasználójáét külön jelölve. Így érti az „aktuális doboz” és a „kijelölt dobozok” kérést (pl. „Formázd az aktuális doboz szövegét”, „Rendezd sorba a kijelölt dobozokat”).
+- **Az AI elkérheti más kijelölését** (`request_selection`): a felhasználó szerkesztőjében sáv jelenik meg („… AI ügynöke elkéri a kijelölésedet” – **Átadom** / **Nem**). Átadáskor a félbehagyott módosítás előbb mentődik, és a kijelölés megszűnik; az AI legfeljebb egy percig (alapból 30 mp-ig) vár a válaszra. A saját és a tétlen kijelölés kérdés nélkül átjön.
+- **A többes kijelölést a szerkesztő jelenti a szervernek** (nem foglal, csak az AI látja).
+
 ## 2026-12-12 – .web: JavaScript és külső elérés egy jóváhagyással
 
 - **A .web oldal jóváhagyása a külső elérést is engedi**: a jóváhagyott oldal a saját szkriptjein túl külső (`https:`) címről is betölthet szkriptet (CDN, pl. Tailwind), stíluslapot, webbetűt, képet, médiát, keretet, és külső címre kérést küldhet. Nem külön kapcsoló: ugyanaz a jóváhagyás, mint a JavaScripté (a doboz `</>` gombja vagy az Admin oldal).

@@ -3,6 +3,7 @@ import Testing
 import VaporTesting
 @testable import ThinkCore
 @testable import ThinkNodes
+import ThinkMcp
 
 // Közös szerkesztés: kijelölés, munkamenetek, élő frissítés, vendégek.
 
@@ -439,6 +440,100 @@ import VaporTesting
     let idle = try act(b, "poll")
     let idleRow = try #require(idle.participants.first { $0.mine })
     #expect(idleRow.node == nil && idleRow.lost?.node == "other" && idleRow.lost?.by == "anna" && idleRow.lost?.agent == true && idleRow.lost?.own == nil)
+}
+
+/// MCP `selections` / `request_selection`: a fogott doboz és a többes kijelölés látszik; a saját és a tétlen kijelölés
+/// kérdés nélkül átjön, máshoz a gazda „Átadom” / „Nem” kérdést kap (`handover`), a hívás a válaszig (vagy lejáratig) vár.
+@Test func agentSeesAndRequestsSelections() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-handover-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let live = Collaboration(store: store)
+    // Terhelt gépen (párhuzamos tesztek) a lépések között is eltelhet idő: bő foglalási idő, és minden kérés előtt friss
+    // tevékenység.
+    live.idleHold = .seconds(3)
+    let path = try WorksheetPath(["main", "hand"])
+    let a = User(name: "anna", role: .admin, passwordHash: "")
+    var b = User(name: "bela", role: .admin, passwordHash: "")
+    b.displayName = "Béla"
+    var sheet = try store.open(path, user: a)
+    sheet.nodes = ["x", "y", "z"].enumerated().map { Idea(id: $1, text: "Doboz " + $1, position: Point(x: Double($0) * 300, y: 0)) }
+    sheet = try store.update(path, worksheet: sheet, user: a)
+    let eventLoop = MultiThreadedEventLoopGroup.singleton.next()
+    func act(_ user: User, _ action: String, node: String? = nil, nodes: [String]? = nil, handover: String? = nil, answer: Bool? = nil) throws -> LiveState {
+        try live.presence(path, user: user, client: user.name, action: action, node: node, since: nil, loop: eventLoop,
+                          nodes: nodes, handover: handover, answer: answer).0
+    }
+    // A kérés a válaszig blokkol (élesben az MCP munkaszálán): a tesztben azonnal induló saját szálon fut (a közös
+    // szálkészlet terhelt gépen másodpercekig késhet, addigra a kijelölés tétlen lenne).
+    final class Asked: @unchecked Sendable {
+        var value: McpHandover?
+        let done = DispatchSemaphore(value: 0)
+        func result() -> McpHandover? { done.wait(timeout: .now() + 25) == .success ? value : nil }
+    }
+    func asking(_ wait: TimeInterval) -> Asked {
+        let asked = Asked()
+        Thread.detachNewThread { asked.value = live.requestSelection(path, from: "bela", by: a, wait: wait); asked.done.signal() }
+        return asked
+    }
+    _ = try act(a, "select", node: "x")
+    _ = try act(b, "select", node: "y")
+    _ = try act(b, "group", nodes: ["z", "nincs", "z"])
+
+    // Lekérdezés: a fogott doboz és a többes kijelölés (a nem létező doboz és az ismétlés kiesik).
+    let all = live.selections(project: "main", sheet: nil)
+    #expect(all.count == 2)
+    let bela = try #require(all.first { $0.user == "bela" })
+    #expect(bela.box == "y" && bela.boxes == ["z"] && bela.display == "Béla" && bela.path.url == path.url)
+    #expect(live.selections(project: "masik", sheet: nil).isEmpty)
+
+    // Saját kijelölés: azonnal átjön, a gazda (a saját ablak) értesül.
+    #expect(live.requestSelection(path, from: "anna", by: a, wait: 5) == .granted(boxes: ["x"], how: "own"))
+    #expect(try act(a, "poll").participants.first { $0.mine }?.lost?.own == true)
+
+    // Más tevékeny kijelölése: kérdés; „Nem” → elutasítva, a kijelölés marad.
+    _ = try act(b, "group", nodes: ["z"])
+    let declined = asking(20)
+    var request: HandoverRequest?
+    for _ in 0..<300 where request == nil {
+        try await Task.sleep(for: .milliseconds(50))
+        request = try act(b, "poll").participants.first { $0.mine }?.handover
+    }
+    let asked = try #require(request)
+    #expect(asked.by == "anna" && asked.boxes == 2)
+    _ = try act(b, "handover", handover: asked.id, answer: false)
+    #expect(declined.result() == .declined)
+    let kept = try #require(try act(b, "poll").participants.first { $0.mine })
+    #expect(kept.node == "y" && kept.handover == nil)
+
+    // „Átadom” → a foglalás és a többes kijelölés megszűnik, az AI módosíthat.
+    _ = try act(b, "group", nodes: ["z"])
+    let given = asking(20)
+    request = nil
+    for _ in 0..<300 where request == nil {
+        try await Task.sleep(for: .milliseconds(50))
+        request = try act(b, "poll").participants.first { $0.mine }?.handover
+    }
+    _ = try act(b, "handover", handover: try #require(request).id, answer: true)
+    #expect(given.result() == .granted(boxes: ["y", "z"], how: "given"))
+    #expect(try act(b, "poll").participants.first { $0.mine }?.node == nil)
+    #expect(live.selections(project: "main", sheet: path).first { $0.user == "bela" }?.boxes == [])
+    var board = try store.load(path, user: a, unlocks: [])
+    board.nodes[1].text = "AI"
+    _ = try live.save(path, sheet: board, user: a, client: nil, unlocks: [], ownSelections: false)
+    // A régi kérésre adott válasz már nem érvényes.
+    #expect(throws: Abort.self) { try act(b, "handover", handover: try #require(request).id, answer: true) }
+
+    // Nincs válasz: lejár, a kérdés eltűnik.
+    _ = try act(b, "select", node: "y")
+    #expect(live.requestSelection(path, from: "bela", by: a, wait: 1) == .timeout)
+    #expect(try act(b, "poll").participants.first { $0.mine }?.handover == nil)
+    // Tétlen kijelölés: kérdés nélkül átjön.
+    try await Task.sleep(for: .milliseconds(3300))
+    #expect(live.requestSelection(path, from: "bela", by: a, wait: 5) == .granted(boxes: ["y"], how: "idle"))
+    // Akinek nincs kijelölése.
+    #expect(live.requestSelection(path, from: "bela", by: a, wait: 5) == .nothing)
+    #expect(live.requestSelection(path, from: "senki", by: a, wait: 5) == .nothing)
 }
 
 /// Az oldaltérkép nézője is a projekt jelenlévője (Felhasználók szekció): név szerint egyszer, a vendég csak számként;

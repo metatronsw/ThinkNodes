@@ -64,6 +64,17 @@ struct Participant: Content {
     /// Csak a saját sorban, egyszer: egy másik felhasználó AI ügynöke (MCP) módosította volna a kijelölt dobozodat; nem
     /// kapta meg, a doboz nálad maradt.
     var wanted: LostHold? = nil
+    /// Csak a saját sorban, amíg válaszra vár: egy AI ügynök (MCP `request_selection`) elkéri a kijelölésedet; a szerkesztő
+    /// „Átadom” / „Nem” kérdést mutat (`handover` művelet).
+    var handover: HandoverRequest? = nil
+}
+
+/// Kijelölés elkérése: az azonosító (a válaszhoz), a kérő felhasználó (az ő AI ügynöke kéri) és az érintett dobozok száma.
+struct HandoverRequest: Content, Equatable {
+    let id: String
+    let by: String
+    var display: String? = nil
+    let boxes: Int
 }
 
 /// Az átvett (vagy átvenni akart) doboz és az átvevő felhasználóneve. `agent`: az átvevő felhasználó AI ügynöke vette át
@@ -165,6 +176,10 @@ final class Collaboration: @unchecked Sendable {
         var idle = false
         var lost: LostHold?
         var wanted: LostHold?
+        /// Többes kijelölés (keretezés, Shift-kattintás) dobozai: csak tájékoztató (az MCP `selections` látja), nem foglal.
+        var group: [String] = []
+        /// Válaszra váró kijelölés-elkérés (MCP `request_selection`).
+        var handover: HandoverRequest?
         /// Rajzeszköz-üzenetek kerete (CODEX F1): a kliens 100 ms-onként küld, a keret ennek kétszerese (másodpercenként
         /// 20, egyszerre legfeljebb 40); a fölötte érkezőket a szerver nem továbbítja.
         var laser = MessageBudget(perSecond: 20, burst: 40)
@@ -177,6 +192,11 @@ final class Collaboration: @unchecked Sendable {
 
         func isIdle(_ hold: Duration) -> Bool {
             node != nil && !viewing && heldSince.duration(to: .now) >= hold && active.duration(to: .now) >= hold
+        }
+
+        /// Elkéréskor kérdés nélkül átadható: tétlen foglalás, vagy csak többes kijelölés, és `hold` ideje nem csinált semmit.
+        func handsOver(_ hold: Duration) -> Bool {
+            isIdle(hold) || (node == nil && active.duration(to: .now) >= hold)
         }
     }
 
@@ -193,6 +213,8 @@ final class Collaboration: @unchecked Sendable {
     }
 
     private struct Room {
+        /// A lap (az MCP `selections` ebből adja vissza a szoba lapját).
+        var path: WorksheetPath?
         var presentation: Presentation?
         var checkpoint: Worksheet?
         var revision = 0
@@ -253,6 +275,9 @@ final class Collaboration: @unchecked Sendable {
     private let store: WorksheetStore
     private let lock = NSLock()
     private var rooms: [String: Room] = [:]
+    /// Kijelölés-elkérések (MCP `request_selection`): a várakozó hívás jelzője és a válasz (true: átadta).
+    private var handoverSignals: [String: DispatchSemaphore] = [:]
+    private var handoverAnswers: [String: Bool] = [:]
 
     /// Az oldaltérképet nézők (nem szobatagok): projektenként (kódolt projektnév) a lapfülek azonosítója szerint. A
     /// sitemap.js 20 mp-enként jelentkezik; 45 mp jelentkezés nélkül kiesik.
@@ -373,7 +398,8 @@ final class Collaboration: @unchecked Sendable {
     func presence(_ path: WorksheetPath, user: User?, client: String, action: String, node: String?, edge: String? = nil,
                   since: String?, loop: any EventLoop, editing: Bool = false,
                   revision: Int? = nil, checkpointRevision: Int? = nil, unlocks: Set<String> = [], point: Point? = nil,
-                  away: Bool? = nil, mode: String? = nil, session: String? = nil, target: String? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
+                  away: Bool? = nil, mode: String? = nil, session: String? = nil, target: String? = nil,
+                  nodes: [String]? = nil, handover: String? = nil, answer: Bool? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
         try lock.withLock {
             expireInactiveRooms()
             // A projekt jelenlévőinek változásakor (belépés, kilépés) az oldaltérképek Felhasználók szekciója frissül.
@@ -388,6 +414,7 @@ final class Collaboration: @unchecked Sendable {
             var board = try store.load(path, user: user, unlocks: unlocks)
             let access = try store.access(path, sheet: board, user: user, unlocks: unlocks)
             var room = rooms[path.url] ?? Room()
+            room.path = path
             room.expire(hold: idleHold, grace: disconnectGrace)
             room.revision = board.revision
             if let existing = room.peers[client], existing.name != user?.name { throw Abort(.forbidden) }
@@ -452,7 +479,36 @@ final class Collaboration: @unchecked Sendable {
                     if room.checkpoint == nil { room.checkpoint = board; room.changed() }
                 }
                 room.peers[client]?.seen = .now
-                if ["select", "ping", "present", "unpresent", "checkpoint", "resign"].contains(action) { room.peers[client]?.active = .now }
+                if ["select", "ping", "present", "unpresent", "checkpoint", "resign", "group", "handover"].contains(action) { room.peers[client]?.active = .now }
+                // Többes kijelölés (csak tájékoztató, nem foglal): a lapon lévő dobozok, legfeljebb 2000. A többiek nem
+                // kapnak róla jelzést (a szoba verziója nem változik).
+                if action == "group" {
+                    guard access.editable else { throw Abort(.forbidden) }
+                    let present = Set(board.nodes.map(\.id))
+                    var seen = Set<String>()
+                    room.peers[client]?.group = (nodes ?? []).filter { present.contains($0) && seen.insert($0).inserted }.prefix(2_000).map { $0 }
+                }
+                // Válasz a kijelölés elkérésére (MCP `request_selection`): átadáskor a felhasználó minden ablakának foglalása
+                // és többes kijelölése megszűnik; a kérés minden ablakából eltűnik.
+                if action == "handover" {
+                    guard let handover, let answer, let peer = room.peers[client], peer.handover?.id == handover else {
+                        throw Abort(.conflict, reason: "A kijelölés elkérése már lejárt.")
+                    }
+                    for (id, other) in room.peers where other.name == peer.name && other.handover?.id == handover {
+                        room.peers[id]?.handover = nil
+                        if answer {
+                            room.peers[id]?.node = nil
+                            room.peers[id]?.edge = nil
+                            room.peers[id]?.group = []
+                            room.peers[id]?.idle = false
+                        }
+                    }
+                    if handoverSignals[handover] != nil, handoverAnswers[handover] == nil {
+                        handoverAnswers[handover] = answer
+                        handoverSignals[handover]?.signal()
+                    }
+                    room.changed()
+                }
                 if action == "ping" {
                     guard user != nil || access.editable, let peer = room.peers[client], peer.seen.duration(to: .now) < .seconds(45),
                           node.map({ id in board.nodes.contains { $0.id == id } }) ?? (point?.isValid == true) else { throw Abort(.forbidden) }
@@ -556,7 +612,7 @@ final class Collaboration: @unchecked Sendable {
             }.map {
                 Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1), display: $0.value.display, mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
                             idle: $0.value.idle, lost: $0.key == client ? $0.value.lost : nil,
-                            wanted: $0.key == client ? $0.value.wanted : nil)
+                            wanted: $0.key == client ? $0.value.wanted : nil, handover: $0.key == client ? $0.value.handover : nil)
             })
             // Az átvételről (és az átvételi kísérletről) szóló értesítés egyszer megy ki.
             if room.peers[client]?.lost != nil { room.peers[client]?.lost = nil }
@@ -1245,5 +1301,72 @@ extension Collaboration: McpLive {
     }
     func manageDocument(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>) throws -> WorksheetPath? {
         try manage(path, operation: operation, user: user, unlocks: unlocks)
+    }
+
+    func selections(project: String, sheet: WorksheetPath?) -> [McpSelection] {
+        lock.withLock {
+            let keys = sheet.map { [$0.url] } ?? Array(rooms.keys)
+            var result: [McpSelection] = []
+            for key in keys {
+                rooms[key]?.expire(hold: idleHold, grace: disconnectGrace)
+                guard let room = rooms[key], let path = room.path, path.parts.first == project else { continue }
+                for peer in room.peers.values.sorted(by: { $0.joined < $1.joined }) {
+                    guard let name = peer.name else { continue }
+                    result.append(McpSelection(path: path, user: name, display: peer.display, box: peer.node, line: peer.edge,
+                                               boxes: peer.group, idle: peer.idle, away: peer.away, viewing: peer.viewing))
+                }
+            }
+            return result
+        }
+    }
+
+    func requestSelection(_ path: WorksheetPath, from: String, by: User, wait: TimeInterval) -> McpHandover {
+        let id = UUID().uuidString
+        let signal = DispatchSemaphore(value: 0)
+        let asked: (result: McpHandover?, boxes: [String]) = lock.withLock {
+            rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
+            guard var room = rooms[path.url] else { return (.nothing, []) }
+            let targets = room.peers.filter { $0.value.name == from && !$0.value.viewing && ($0.value.node != nil || !$0.value.group.isEmpty) }
+            guard !targets.isEmpty else { return (.nothing, []) }
+            var seen = Set<String>()
+            let boxes = targets.values.sorted { $0.joined < $1.joined }.flatMap { ($0.node.map { [$0] } ?? []) + $0.group }.filter { seen.insert($0).inserted }
+            let own = from == by.name
+            // A saját kijelölés (a saját AI ügynök bármikor átveheti) és a tétlen kijelölés kérdés nélkül átjön.
+            if own || targets.values.allSatisfy({ $0.handsOver(idleHold) }) {
+                for (key, peer) in targets {
+                    if let node = peer.node { room.peers[key]?.lost = LostHold(node: node, by: by.name, agent: true, own: own ? true : nil) }
+                    room.peers[key]?.node = nil
+                    room.peers[key]?.edge = nil
+                    room.peers[key]?.group = []
+                    room.peers[key]?.idle = false
+                }
+                room.changed()
+                rooms[path.url] = room
+                return (.granted(boxes: boxes, how: own ? "own" : "idle"), boxes)
+            }
+            let request = HandoverRequest(id: id, by: by.name, display: by.displayName, boxes: boxes.count)
+            for key in targets.keys { room.peers[key]?.handover = request }
+            handoverSignals[id] = signal
+            room.changed()
+            rooms[path.url] = room
+            return (nil, boxes)
+        }
+        if let result = asked.result { return result }
+        _ = signal.wait(timeout: .now() + max(1, wait))
+        return lock.withLock {
+            handoverSignals.removeValue(forKey: id)
+            let answer = handoverAnswers.removeValue(forKey: id)
+            if answer == nil, var room = rooms[path.url] {
+                // Lejárt: a kérdés eltűnik a gazda szerkesztőjéből.
+                for (key, peer) in room.peers where peer.handover?.id == id { room.peers[key]?.handover = nil }
+                room.changed()
+                rooms[path.url] = room
+            }
+            switch answer {
+            case true?: return .granted(boxes: asked.boxes, how: "given")
+            case false?: return .declined
+            case nil: return .timeout
+            }
+        }
     }
 }

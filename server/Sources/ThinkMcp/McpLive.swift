@@ -16,6 +16,43 @@ package protocol McpLive: AnyObject, Sendable {
     func manageDocument(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>) throws -> WorksheetPath?
     func broadcastChat(project: String, message: String)
     func webUpdated(project: String, url: String, scripts: String?)
+    /// A projekt nyitott szerkesztőinek kijelölései (`sheet` nélkül a projekt minden lapjáé): ki melyik dobozt fogja,
+    /// és mit jelölt ki többes kijelöléssel. A jogot a hívó ellenőrzi (laponként).
+    func selections(project: String, sheet: WorksheetPath?) -> [McpSelection]
+    /// A `from` felhasználó kijelölésének elkérése a lapon `by` AI ügynöke számára. A saját és a tétlen kijelölés
+    /// azonnal átjön; másnál a gazda szerkesztője „Átadom” / „Nem” kérdést mutat, és a hívás legfeljebb `wait`
+    /// másodpercig vár a válaszra (a munkaszálon).
+    func requestSelection(_ path: WorksheetPath, from: String, by: User, wait: TimeInterval) -> McpHandover
+}
+
+/// Egy szerkesztőablak kijelölése (`McpLive.selections`).
+package struct McpSelection: Sendable {
+    package let path: WorksheetPath
+    package let user: String
+    package let display: String?
+    /// A fogott (szerkesztésre kijelölt) doboz, illetve vonal.
+    package let box: String?
+    package let line: String?
+    /// Többes kijelölés (keretezés, Shift-kattintás): a dobozok; nem foglal.
+    package let boxes: [String]
+    package let idle: Bool
+    package let away: Bool
+    /// Csak olvasóként nézi a lapot (a kijelölése nem foglal).
+    package let viewing: Bool
+    package init(path: WorksheetPath, user: String, display: String?, box: String?, line: String?, boxes: [String], idle: Bool, away: Bool, viewing: Bool) {
+        self.path = path; self.user = user; self.display = display; self.box = box; self.line = line; self.boxes = boxes
+        self.idle = idle; self.away = away; self.viewing = viewing
+    }
+}
+
+/// A kijelölés elkérésének eredménye. `boxes`: az átadott dobozok (a fogott és a többes kijelölés).
+package enum McpHandover: Sendable, Equatable {
+    /// Átadta (vagy a saját / tétlen kijelölés lévén azonnal átjött).
+    case granted(boxes: [String], how: String)
+    case declined
+    case timeout
+    /// A felhasználó nincs a lapon szerkesztőként, vagy nem jelölt ki semmit.
+    case nothing
 }
 
 extension McpLive {

@@ -110,6 +110,13 @@ struct McpServer: @unchecked Sendable {
         notified. While another person is active on the box the call fails, nothing is saved, and they are told that \
         you wanted it.
 
+        What people have selected right now: selections lists, per open editor, the box (or line) a person holds and \
+        the boxes of their multiple selection, with the start of the text; `you: true` is your own user. When the user \
+        speaks of "this box", "the current box" or "the selected boxes", call selections first and work on those boxes. \
+        To change boxes another person has selected, call request_selection: their editor asks them to hand the \
+        selection over (yes / no) and the call waits for the answer (default 30 s); only change the boxes after \
+        `granted: true`, and leave them alone when the person declined.
+
         Lines carry meaning, so use them consistently and say what a non-default line means when it is not obvious: \
         a plain arrow is a direct relation, step or hierarchy; `style: dashed` is an optional, planned, indirect or weak \
         relation; `style: dotted` is a loose reference ("see also"); `thickness: 2–3` marks the main \
@@ -459,6 +466,17 @@ struct McpServer: @unchecked Sendable {
                     "directed": ["type": "boolean", "description": "true (default): only along the lines' direction; false: in either direction."],
                     "max_steps": ["type": "integer", "minimum": 1, "maximum": 100, "description": "Longest path to look for (default 50)."]],
             required: ["from", "to"])),
+        ("selections", false, pathTool("selections", "What people have selected",
+            "Shows who is working in the editor right now and what they have selected: `box` is the box a person holds for editing (or `line`), `boxes` the boxes of a multiple selection (frame or Shift-click), each with the start of its text (`texts`). `you: true` marks your own user (the owner of this token): when the user says \"this box\", \"the current box\" or \"the selected boxes\", these are the boxes meant. With a project path it lists every sheet where someone is working; `user` keeps one person (user name or display name). To change boxes someone else has selected, call request_selection first.",
+            note: "Sheet path starting with the project (a folder path means its main sheet), or the project alone: then every sheet where someone is working.",
+            extra: ["user": ["type": "string", "description": "Only this person (user name or display name)."]])),
+        ("request_selection", true, pathTool("request_selection", "Ask a person to hand over their selection",
+            "Asks a person for their selection so that you may change those boxes: their editor shows the question (hand over / no) and the call waits for the answer. The selection of your own user and an inactive selection (about a minute without activity) come over at once without asking. Result: `granted: true` with `boxes` (the held box and the multiple selection), then change them (edit_sheet …); `granted: false` with `reason`: declined (leave the boxes alone and tell the user), timeout (no answer in time) or nothing (the person has nothing selected on that sheet). With a project path it finds the sheet where the person has a selection.",
+            note: "Sheet path starting with the project (a folder path means its main sheet), or the project alone: then the sheet where the person has something selected.",
+            destructive: false,
+            extra: ["user": ["type": "string", "description": "The person (user name or display name, as selections lists them)."],
+                    "wait": ["type": "integer", "minimum": 5, "maximum": 60, "description": "Seconds to wait for the answer (default 30)."]],
+            required: ["user"])),
         ("connect_boxes", true, pathTool("connect_boxes", "Connect two boxes with a line",
             "Draws one line from a box to another; by default a circuit line (`line: circuit`), routed around the boxes when the sheet is open in the editor. If the two boxes are already connected (in either direction), nothing is added and the existing line is returned (`existing: true`). For several lines at once use edit_sheet add_links.",
             note: sheetNote, destructive: false,
@@ -1277,6 +1295,95 @@ struct McpServer: @unchecked Sendable {
                 }
                 return ["bundled_boxes": sheet.nodes.filter { $0.bundle == true }.map(\.id), "lines": lineBundle.count]
             }
+
+        case "selections", "request_selection":
+            let segments = try parts("path", root: true)
+            let wantedName = (arguments["user"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if arguments["user"] != nil, !(arguments["user"] is NSNull), wantedName?.isEmpty != false { throw OutlineError("`user` must be a user name.") }
+            var place: WorksheetPath? = nil
+            if segments.count > 1 {
+                let path = try sheet()
+                _ = try store.load(path, user: user, unlocks: [])
+                place = path
+            }
+            // A jelenlévők a projekt (vagy a lap) nyitott szerkesztőiből; csak az a lap számít, amelyet a felhasználó olvashat.
+            var readable: [String: Worksheet?] = [:]
+            func sheetOf(_ path: WorksheetPath) -> Worksheet? {
+                if let known = readable[path.url] { return known }
+                let read = try? store.load(path, user: user, unlocks: [])
+                readable[path.url] = read
+                return read
+            }
+            func matches(_ item: McpSelection) -> Bool {
+                guard let wantedName else { return true }
+                return item.user.caseInsensitiveCompare(wantedName) == .orderedSame || item.display?.caseInsensitiveCompare(wantedName) == .orderedSame
+            }
+            let found = live.selections(project: caller.project, sheet: place).filter { matches($0) && sheetOf($0.path) != nil }
+            func short(_ text: String) -> String {
+                let line = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                return line.count > 80 ? String(line.prefix(79)) + "…" : line
+            }
+            if name == "selections" {
+                let list = found.map { item -> [String: Any] in
+                    var entry: [String: Any] = ["sheet": Self.relative(item.path), "user": item.user, "you": item.user == user.name]
+                    if let display = item.display, !display.isEmpty { entry["display_name"] = display }
+                    let nodes = Dictionary((sheetOf(item.path)?.nodes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    var texts: [String: String] = [:]
+                    if let box = item.box { entry["box"] = box; texts[box] = short(nodes[box]?.text ?? "") }
+                    if let line = item.line { entry["line"] = line }
+                    if !item.boxes.isEmpty {
+                        entry["boxes"] = item.boxes
+                        for id in item.boxes.prefix(200) { texts[id] = short(nodes[id]?.text ?? "") }
+                    }
+                    if !texts.isEmpty { entry["texts"] = texts }
+                    if item.viewing { entry["read_only"] = true }
+                    if item.idle { entry["idle"] = true }
+                    if item.away { entry["away"] = true }
+                    return entry
+                }
+                var result: [String: Any] = ["path": segments.joined(separator: "/"), "selections": list]
+                if list.isEmpty {
+                    result["note"] = wantedName.map { "\($0) is not working in the editor here right now." } ?? "Nobody is working in the editor here right now."
+                } else if !list.contains(where: { $0["box"] != nil || $0["boxes"] != nil || $0["line"] != nil }) {
+                    result["note"] = "Nobody has anything selected."
+                }
+                return result
+            }
+            guard let wantedName else { throw OutlineError("`user` is required: the person whose selection you ask for.") }
+            var wait = 30.0
+            if let raw = arguments["wait"], !(raw is NSNull) {
+                guard let value = (raw as? NSNumber)?.doubleValue, (5...60).contains(value) else { throw OutlineError("`wait` must be a number of seconds from 5 to 60.") }
+                wait = value
+            }
+            let holding = found.filter { !$0.viewing && ($0.box != nil || !$0.boxes.isEmpty) }
+            let sheets = Array(Set(holding.map(\.path.url))).sorted()
+            guard let target = place ?? holding.first?.path else {
+                return ["granted": false, "reason": "nothing", "note": "\(wantedName) has nothing selected in the editor " + (segments.count > 1 ? "on this sheet." : "in this project.")]
+            }
+            if place == nil, sheets.count > 1 {
+                throw OutlineError("\(wantedName) has selections on several sheets: " + holding.map { Self.relative($0.path) }.joined(separator: ", ") + ". Give the sheet in `path`.")
+            }
+            guard let read = sheetOf(target), try store.access(target, sheet: read, user: user, unlocks: []).editable else { throw Abort(.forbidden) }
+            let person = holding.first(where: { $0.path.url == target.url })?.user ?? found.first?.user ?? wantedName
+            var result: [String: Any] = ["sheet": Self.relative(target), "user": person]
+            switch live.requestSelection(target, from: person, by: user, wait: wait) {
+            case .granted(let boxes, let how):
+                result["granted"] = true
+                result["boxes"] = boxes
+                result["how"] = how
+                result["note"] = how == "given" ? "\(person) handed the selection over: you may change these boxes now." : how == "own"
+                    ? "This is your own user's selection: you may change these boxes now (the editor was told)." : "The selection was inactive and came over: you may change these boxes now (\(person) was told)."
+            case .declined:
+                result["granted"] = false; result["reason"] = "declined"
+                result["note"] = "\(person) declined: leave these boxes alone and tell the user."
+            case .timeout:
+                result["granted"] = false; result["reason"] = "timeout"
+                result["note"] = "\(person) did not answer within \(Int(wait)) seconds; nothing changed. Ask again later or tell the user."
+            case .nothing:
+                result["granted"] = false; result["reason"] = "nothing"
+                result["note"] = "\(person) has nothing selected in the editor on this sheet."
+            }
+            return result
 
         case "find_lines", "find_path":
             let path = try sheet()

@@ -1006,13 +1006,17 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let away: Bool?
             let mode: String?
             let target: String?
+            /// `group`: a többes kijelölés dobozai; `handover`: válasz a kijelölés elkérésére (azonosító, `answer`).
+            let nodes: [String]?
+            let handover: String?
+            let answer: Bool?
         }
         let path = try await store.sheetPath(req)
         let sessions = req.application.sessions
         guard let cookie = req.cookies[sessions.configuration.cookieName],
               let token = req.headers.first(name: "X-CSRF-Token") else { throw Abort(.forbidden) }
         let form = try req.content.decode(Form.self)
-        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "present-goto", "unpresent", "ready"].contains(form.action),
+        guard ["poll", "select", "view-select", "leave", "checkpoint", "resign", "ping", "status", "present", "present-goto", "unpresent", "ready", "group", "handover"].contains(form.action),
               let client = req.headers.first(name: "X-Worksheet-Client"),
               client.count == 32, validSlug(client) else { throw Abort(.badRequest) }
         @Sendable func state(_ action: String, since: String?) async throws -> (LiveState, EventLoopFuture<Void>?) {
@@ -1026,7 +1030,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 return try live.presence(path, user: user, client: client, action: action,
                                   node: form.node, edge: form.edge, since: since, loop: req.eventLoop, editing: form.editing == true,
                                   revision: form.revision, checkpointRevision: form.checkpointRevision, unlocks: documentUnlocks(data), point: form.point,
-                                  away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string, target: form.target)
+                                  away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string, target: form.target,
+                                  nodes: form.nodes.map { Array($0.prefix(2_000)) }, handover: form.handover, answer: form.answer)
             }
         }
         var (snapshot, wait) = try await state(form.action, since: form.since)

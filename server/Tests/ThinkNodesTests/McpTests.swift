@@ -317,7 +317,7 @@ private struct McpWorld {
         return (item["name"] as? String ?? "") + "(" + (schema["required"] as? [String] ?? []).joined(separator: ",") + ")"
     }
     verify(contract == ["browse(path)", "read_sheet(path)", "view_sheet(path)", "check_sheet(path)", "create_folder(parent,name)", "create_sheet(folder,title)",
-                         "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "bundle_lines(path)", "find_lines(path,boxes)", "find_path(path,from,to)", "connect_boxes(path,from,to)", "move_sheet(path,folder)",
+                         "add_to_sheet(path)", "edit_sheet(path)", "arrange_sheet(path,layout)", "bundle_lines(path)", "find_lines(path,boxes)", "find_path(path,from,to)", "selections(path)", "request_selection(path,user)", "connect_boxes(path,from,to)", "move_sheet(path,folder)",
                          "add_file(path,filename)", "upload_zip(path,kind)", "place_file(path,filename)", "write_web(folder,name)",
                          "place_web(path,web)", "render_web(path,box)", "read_web(path)", "set_public(folder,name,public)",
                          "write_table(path)", "read_table(path,box)", "add_chart(path,table)", "add_structure(path,file)", "manage_file(folder,name,action)", "move_folder(path,folder)", "export_sheet(path)", "import_sheet(folder)", "guide(topic)",

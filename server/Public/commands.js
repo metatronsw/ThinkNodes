@@ -145,6 +145,8 @@ export const mcpSkipped = {
   read_messages: "a Log és a Chat panelen olvasható",
   post_message: "a Log és a Chat panelen írható",
   tasks: "az AI feladatlistája",
+  selections: "a jelenlévők kijelölése a vásznon látszik (a gazda színével)",
+  request_selection: "az ember a kijelölt dobozt egyeztetéssel kapja meg; az elkérés az AI ügynöké",
 };
 
 const commandArgs = (command, context) => typeof command.args === "function" ? command.args(context) : command.args ?? [];

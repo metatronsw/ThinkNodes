@@ -330,5 +330,9 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
     checkpoint: (action, revision, checkpointRevision) => request(action, {revision, checkpointRevision}),
     viewSelect: node => request("view-select", {node}),
-    select: (node, edge) => request("select", {node, edge})};
+    select: (node, edge) => request("select", {node, edge}),
+    // Többes kijelölés dobozai (csak tájékoztató: az MCP `selections` látja, nem foglal).
+    group: nodes => request("group", {nodes}),
+    // Válasz a kijelölés elkérésére (MCP `request_selection`): true átadja, false elutasítja.
+    answerHandover: (handover, answer) => request("handover", {handover, answer})};
 }

@@ -21,10 +21,10 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=7";
+import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=8";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=4";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=5";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
 import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=64";
 
@@ -2628,6 +2628,53 @@ createApp({
       const group = canvas.value?.querySelector('[data-node="' + CSS.escape(target.node) + '"]');
       return (group?.querySelector(".node-surface, .junction-surface, .node-file, :scope > [data-editor-only]:not(.node-pins)") || group)?.getBoundingClientRect() ?? null;
     }
+    // Kijelölés elkérése (MCP request_selection): egy AI ügynök kéri a fogott dobozt és a többes kijelölést. Átadáskor a
+    // függő módosítás előbb mentődik, a kijelölés megszűnik, és csak utána megy a válasz (a szerver is elengedi).
+    const handover = ref(null);
+    const handoverBusy = ref(false);
+    async function answerHandover(answer) {
+      const request = handover.value;
+      if (!request || handoverBusy.value) return;
+      handoverBusy.value = true;
+      try {
+        if (answer) {
+          await enqueue(async () => { if (dirty.value) await commit(); });
+          batch.value = null;
+          clearSelection();
+          await enqueue(async () => {});
+        }
+        await live.answerHandover(request.id, answer);
+        if (handover.value?.id === request.id) handover.value = null;
+      } catch (error) {
+        problem.value = error.message;
+        if (handover.value?.id === request.id) handover.value = null;
+      } finally {
+        handoverBusy.value = false;
+      }
+    }
+    function handoverBar() {
+      const request = handover.value;
+      if (!request || readOnly) return null;
+      const who = request.display || request.by;
+      return h("div", {class: "presentation-bar handover-bar", role: "alertdialog", "aria-label": "Kijelölés elkérése",
+        onPointerdown: event => event.stopPropagation()}, [
+        h("span", null, who + " AI ügynöke elkéri a kijelölésedet" + (request.boxes > 1 ? " (" + request.boxes + " doboz)" : "") + "."),
+        button("Átadom", () => answerHandover(true), {symbol: "check", disabled: handoverBusy.value}),
+        button("Nem", () => answerHandover(false), {symbol: "close", disabled: handoverBusy.value}),
+      ]);
+    }
+    // A többes kijelölés dobozai a szervernek (az AI ügynök így látja, mit jelöltem ki); változáskor, kis késleltetéssel.
+    let groupTimer = null, groupSent = "";
+    watch(() => [batch.value ? [...batch.value.nodes].join("\n") : "", online.value], ([ids, connected]) => {
+      if (readOnly || !connected) return;
+      clearTimeout(groupTimer);
+      groupTimer = setTimeout(() => {
+        if (ids === groupSent) return;
+        const nodes = ids ? ids.split("\n").slice(0, 2000) : [];
+        live.group(nodes).then(() => { groupSent = ids; }).catch(() => {});
+      }, 300);
+    });
+
     // Az átvett kijelölés üzenete: a saját AI ügynök bármikor, más (ember vagy AI ügynöke) tétlenség után veheti át.
     function lostHoldMessage(lost) {
       if (lost.own) return "Az AI ügynök MCP kapcsolattal átvette a szerkesztést, a kijelölést emiatt elvesztetted.";
@@ -2656,6 +2703,8 @@ createApp({
         if (selected.value?.id === lost.node) clearSelection();
         problem.value = lostHoldMessage(lost);
       }
+      // Egy AI ügynök elkéri a kijelölésemet (MCP request_selection): „Átadom” / „Nem” sáv, amíg a kérés él.
+      handover.value = mine?.handover ?? null;
       // Más felhasználó AI ügynöke el akarta venni a kijelölt dobozomat (nem kapta meg): üzenet 10 mp-ig.
       if (mine?.wanted) {
         const message = mine.wanted.by + " felhasználó AI ügynöke MCP kapcsolattal el akarta venni a kijelölésedet; a doboz nálad maradt.";
@@ -11989,6 +12038,7 @@ createApp({
         // A létrehozó neve nem jelenik meg a vásznon (a megtekintő cím sorában látszik); itt csak a jelenlévők.
         ...(presentationOverlay() ?? []),
         presentationBar(),
+        handoverBar(),
         h("div", {class: "canvas-people"}, [
           // A jelenlévők és a csevegés gombja egy csoportban (a keretes témáknál egy keretben); a csevegés gombját a
           // chat.js teszi a `chat-slot` helyre.

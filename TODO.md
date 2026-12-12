@@ -96,6 +96,10 @@ Mérés 2026-12-10, fejlesztőgép (i5, 4 mag, Swift 6.0.3), release-fordítás 
 - Példány dobozok: még nem próbált esetek böngészőben: szín / alak / animáció módosítása a helyi menüből, csoportos Shift + Alt + húzás (több doboz, konténer), példány konténerben.
 + Példány dobozok: teljesítménymérés a próba után (`chrome-dragdelay.mjs`, `chrome-type.mjs` példányokkal teli lapon); előtte szólni kell.
 
+### MCP: kijelölések lekérdezése és elkérése (2026-12-12)
+- Böngészős próba (Chrome, két felhasználó): a többes kijelölés eljut a szerverhez (`selections` `boxes`), az „Átadom” / „Nem” sáv megjelenik, átadáskor a függő gépelés mentődik és a kijelölés megszűnik, lejáratkor a sáv eltűnik, előadás közben a sáv az előadásé alatt áll; egységteszt a szerveroldalt ellenőrzi.
++ Valódi AI-klienssel (Claude Code / Codex): „Formázd az aktuális doboz szövegét”, „Rendezd sorba a kijelölt dobozokat”, „Kérd el XY-tól és színezd át a dobozokat”.
+
 ### MCP: központi végpont, egy token (`server/docs/mcp-kozponti-vegpont-plan.md`, 2026-12-10)
 + Éles próba a frissítés után: token a Fiókom → AI-hozzáférés oldalon, Claude Code / Codex a `https://<szerver>/mcp` címmel; `browse ""`, egy lap áthelyezése két saját projekt között, a projekt AI-kapcsolója a Projekt beállításaiban. A régi (`?mcp=`) kapcsolatokat a kliensekben törölni kell.
 - Később: OAuth a webes klienseknek (claude.ai, ChatGPT), `import_graph`, `mcp.szerver.com` a Vaporban (proxy nélkül), sablonok.
