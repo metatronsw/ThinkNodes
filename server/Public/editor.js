@@ -24,7 +24,7 @@ import {justifyRows, justifyShifts} from "./justify.js?v=7";
 import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=8";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=5";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
 import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=69";
 
@@ -12897,6 +12897,16 @@ createApp({
         }
         select(paths.flatMap(item => item.boxes), paths.flatMap(item => item.lines));
         tell((paths[0].boxes.length - 1) + " lépés" + (paths.length > 1 ? ", " + paths.length + " egyforma hosszú út" : "") + ".");
+        return;
+      }
+      case "összeskijelölése": {
+        // A lap adott fajtájú objektumai (commands.js objectsOfKind); az összecsukott konténer rejtett tartalma kimarad.
+        const kind = objectKinds.find(item => item.value === value);
+        const hidden = hiddenNodes.value, found = objectsOfKind(nodes, edges, value);
+        const nodeIDs = found.nodes.filter(key => !hidden.has(key));
+        if (!kind || !nodeIDs.length && !found.edges.length) { tell("Nincs " + (kind?.word ?? "ilyen") + " a lapon."); return; }
+        select(nodeIDs, found.edges);
+        tell(plural(nodeIDs.length + found.edges.length, kind.word) + " kijelölve.");
         return;
       }
       case "magányos": {

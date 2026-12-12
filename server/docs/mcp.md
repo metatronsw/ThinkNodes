@@ -387,6 +387,12 @@ Az AI Chat-üzenetei és Log-bejegyzései (`post_message`) a szerző neve mellet
   `in`, `both` (alap); `between: true`: csak a megadott dobozok egymás közti vonalai. Csomóponton át a folytatás is a
   dobozé; a válaszban a vonal `from` / `to` mezője mellett a csomópont túlsó dobozai (`from_boxes`, `to_boxes`), és a
   másik végeken álló dobozok (`other_boxes`). Legfeljebb 1000 vonal (`truncated`).
+- **`find_objects`** (`path`, `kind`): egy fajta minden objektuma a teljes lap beolvasása nélkül. `kind`: `lines`,
+  `boxes` (sima doboz: konténer, link és .web nélkül), `junctions`, `containers`, `tables` (táblázat és CSV), `images`,
+  `web`, `code`, `text_files`, `charts`, `audio`, `documents`, `links` (munkalapra vagy külső címre mutató doboz),
+  `elevated`. A válasz `count`, vonalaknál `lines` (`id`, `from`, `to`, `label`), egyébként `objects` (`id`, `type`,
+  a szöveg eleje `text`, konténerben `inside`); legfeljebb 2000 (`truncated`). A szerkesztőben a párja az
+  `/összeskijelölése` parancs (a fajták közösek: `ObjectKinds.swift`, `commands.js objectKinds`).
 - **`find_path`** (`path`, `from`, `to`): a legrövidebb vonallánc két doboz között: a dobozok és a vonalak sorban,
   egyforma hosszú utaknál mind (legfeljebb 10, `more_paths_possible`). A lépés a közbeeső doboz, a csomópont nem lépés.
   `directed` (alap `true`: csak a vonalak irányában), `max_steps` (alap 50). Ha irányban nincs út, a válasz megmondja,

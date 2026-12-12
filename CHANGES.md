@@ -1,5 +1,10 @@
 # Változások
 
+## 2026-12-12 – Összes kijelölése fajta szerint
+
+- **`/összeskijelölése <fajta>`** a szerkesztő keresőjében: a lap összes vonala, sima doboza, csomópontja, konténere, táblázata, képe, .web oldala, kódfájlja, szövegfájlja, grafikonja, hangfájlja, dokumentuma, linkes doboza vagy Kiemelt doboza egyszerre kijelölve.
+- **MCP: `find_objects`** (`kind`): ugyanezek a fajták az AI-nak, azonosítóval és a szöveg elejével, a teljes lap beolvasása nélkül.
+
 ## 2026-12-12 – Rétegrend: vonalak a dobozok alatt
 
 - **A vonal a dobozok alatt fut**: nem halad át dobozon, és nem takarja ki a doboz szövegét, nevét (a doboz fölött) és megjegyzését (a doboz alatt). Csak a végei konténerei fölött fut, így a konténer tartalmát összekötő vonal a konténerben látszik; a dobozon belüli helyre kötött vonal a doboz fölött fut. Húzás közben is így marad. A szerkesztőben, a bélyegképen és a letöltött SVG-ben egyformán.

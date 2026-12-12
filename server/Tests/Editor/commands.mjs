@@ -5,7 +5,7 @@
 import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync} from "node:fs";
 const {parseCommand, commandRows, commandGhost, completeCommand, commands, mcpSkipped, plainWord, duplicateGroups, isolatedBoxes,
-  linesOf, shortestPaths, centeringShift, shiftSheet, compositionBounds} = await import("../../Public/commands.js");
+  linesOf, shortestPaths, centeringShift, shiftSheet, compositionBounds, objectKinds, objectsOfKind} = await import("../../Public/commands.js");
 
 // Értelmezés, sorok (az első az Enteré), szürke kiegészítés és Tab (a következő elágazásig).
 const context = {colors: [{id: 0, name: "Vászon"}, {id: 2, name: "Kék"}, {id: 3, name: "Kékeszöld"}, {id: 4, name: "Piros"}]};
@@ -21,8 +21,9 @@ assert.equal(tab("/vonal"), "/vonal", "elágazásnál a Tab nem ír semmit");
 assert.equal(tab("/vonala"), "/vonalak ", "egyetlen lehetőség: a teljes szó és szóköz");
 assert.equal(tab("/na"), "/nagy", "nagybetűs / nagyítás elágazása");
 assert.equal(tab("/ut"), "/út ", "ékezet nélkül is (a parancs ékezetes alakjával)");
-assert.equal(tab("/ö"), "/összeköt ", "ékezetes beírás: csak az ékezetesen egyezők (az origó nem)");
-assert.deepEqual(titles("/o").slice(0, 2), ["/összeköt", "/origó"], "ékezet nélkül mindkettő");
+assert.equal(tab("/ö"), "/össze", "ékezetes beírás: csak az ékezetesen egyezők (az origó nem), a közös elejükig");
+assert.deepEqual(titles("/ö").sort(), ["/összeköt", "/összeskijelölése"], "ékezetes beírás: az origó nem");
+assert.ok(["/összeköt", "/origó"].every(title => titles("/o").includes(title)), "ékezet nélkül mindkettő");
 assert.equal(ghost("/ut"), "", "ékezet nélkül teljes szó: nincs kiegészítés");
 assert.equal(rows("/ut")[0].command.name, "út", "ékezet nélkül is az");
 assert.deepEqual(titles("/vonalak k"), ["/vonalak ki", "/vonalak köztük"], "a szavak lehetőségei");
@@ -79,6 +80,31 @@ const sample = [plain("a", "Kód"), plain("b", "Kód"), plain("c", "Kód", {name
 assert.deepEqual(duplicateGroups(sample), [["a", "b", "g"], ["d", "e"]], "azonos szöveg és név (a konténer nem)");
 assert.deepEqual(duplicateGroups(sample, "tes"), [["d", "e"]], "szűrés szöveggel");
 assert.deepEqual(isolatedBoxes(sample, [{id: "x", source: "a", target: {node: "d"}}]), ["b", "c", "e", "f", "l"], "vonal nélküli dobozok");
+
+// Összes kijelölése fajta szerint (McpObjects / ObjectKinds.swift a párja: a fajták egyezzenek).
+{
+  const kinds = [...readFileSync(new URL("../../Sources/ThinkRender/ObjectKinds.swift", import.meta.url), "utf8")
+    .matchAll(/^    case ([^\n]+)$/gm)].flatMap(match => match[1].split(",").map(part => part.trim()))
+    .map(part => part.match(/= "([a-z_]+)"/)?.[1] ?? part).filter(name => /^[a-z_]+$/.test(name));
+  assert.deepEqual(objectKinds.map(kind => kind.value), kinds.slice(0, objectKinds.length), "a fajták sorrendje a Swift ObjectKind szerint");
+  assert.equal(new Set(kinds.slice(0, objectKinds.length)).size, objectKinds.length, "a Swift fajtái");
+  const items = [...sample, {id: "w", type: "preview", link: {kind: "web", target: "a.web"}}, {id: "s", type: "box", link: {kind: "sheet", target: "x"}},
+    {id: "t", type: "table"}, {id: "v", type: "csv"}, {id: "i", type: "image"}, {id: "o", type: "code"}, {id: "m", type: "text"}, {id: "h", type: "chart"},
+    {id: "u", type: "audio"}, {id: "p", type: "document"}, plain("e2", "Kiemelt", {elevated: true})];
+  const wires = [{id: "x", source: "a", target: {node: "d"}}, {id: "y", sourcePoint: {x: 0, y: 0}, target: {point: {x: 1, y: 1}}}];
+  const of = kind => objectsOfKind(items, wires, kind);
+  assert.deepEqual(of("lines"), {nodes: [], edges: ["x", "y"]}, "minden vonal");
+  assert.deepEqual(of("boxes").nodes, ["a", "b", "c", "d", "e", "f", "g", "l", "e2"], "sima dobozok (konténer, link, web nélkül)");
+  assert.deepEqual(of("containers").nodes, ["k"], "konténer");
+  assert.deepEqual(of("junctions").nodes, ["j"], "csomópont");
+  assert.deepEqual(of("web").nodes, ["w"], "web");
+  assert.deepEqual(of("links").nodes, ["s"], "linkes doboz");
+  assert.deepEqual(of("tables").nodes, ["t", "v"], "táblázat és CSV");
+  for (const [kind, id] of [["images", "i"], ["code", "o"], ["text_files", "m"], ["charts", "h"], ["audio", "u"], ["documents", "p"], ["elevated", "e2"]])
+    assert.deepEqual(of(kind).nodes, [id], kind);
+  const parsed = parseCommand("/összeskijelölése kép");
+  assert.equal(parsed?.command?.name, "összeskijelölése", "a parancs");
+}
 
 // Vonalgráf: a → b → d, a → c → d, d → e; a → j (csomópont) → f és j → g; h magában; szabad végű vonal.
 const box = (id, x, y) => ({id, type: "box", position: {x, y}, width: 100, height: 50});

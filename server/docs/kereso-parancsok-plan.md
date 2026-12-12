@@ -52,6 +52,7 @@ legbiztosabban); a felhasználóval az AI a felhasználó nyelvén beszél.
 | `/magányos` | – | A vonal nélküli dobozok kijelölése | check_sheet |
 | `/ismétlődők` | ‹szöveg, amit tartalmazzon› | Az azonos szövegű és nevű dobozok kijelölése (szűrhető szöveggel) | read_sheet |
 | `/ellenőrzés` | – | A lap ellenőrzése (átfedés, vonal dobozon át, kilógó szöveg …): a hibás elemek kijelölése | check_sheet |
+| `/összeskijelölése` | kötelező: vonal · doboz · csomópont · konténer · táblázat · kép · web · kód · szövegfájl · grafikon · hang · dokumentum · link · kiemelt | A lap összes adott fajtájú objektumának kijelölése (az összecsukott konténer rejtett tartalma nélkül) | find_objects |
 | `/összeköt` | circuit · egyenes · ív | A két kijelölt doboz összekötése (alapból Circuit vonallal) | connect_boxes |
 | `/középre` | – | Az egész kompozíció a vászon közepére (a dobozok egymáshoz képest nem mozdulnak) |  |
 | `/doboz` | ‹szöveg› | Új doboz a nézet közepén (a megadott szöveggel) | add_to_sheet |

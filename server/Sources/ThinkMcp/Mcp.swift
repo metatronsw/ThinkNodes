@@ -88,8 +88,9 @@ struct McpServer: @unchecked Sendable {
         circuit with edit_sheet update_links. Details: guide topic `lines`. bundle_lines `bundle` makes the \
         same-looking circuit lines of a box share one trunk from the box and fan out later (a bus, one source \
         feeding many targets); they remain separate lines. On large sheets, find_lines lists the lines of given \
-        boxes, find_path the shortest chain of lines between two boxes, and connect_boxes draws one circuit line \
-        between two boxes (or returns the one already there).
+        boxes, find_objects every object of one kind (all lines, all images, all junctions …), find_path the \
+        shortest chain of lines between two boxes, and connect_boxes draws one circuit line between two boxes (or \
+        returns the one already there).
 
         Layouts (`layout` of create_sheet, add_to_sheet and arrange_sheet): `down` = tree from top to bottom (hierarchy, \
         org chart, process), `right` = tree from left to right (mind map, timeline), `radial` = the root in the middle \
@@ -458,6 +459,12 @@ struct McpServer: @unchecked Sendable {
                     "direction": ["type": "string", "enum": LineDirection.allCases.map(\.rawValue), "description": "out: lines leaving the boxes; in: lines arriving; both (default)."],
                     "between": ["type": "boolean", "description": "true: only the lines that run between the given boxes (both ends among them)."]],
             required: ["boxes"])),
+        ("find_objects", false, pathTool("find_objects", "Find every object of a kind",
+            "Lists every object of one kind on a sheet, without reading the whole sheet: all lines, all plain boxes, junctions, containers, tables, images, web pages, code files … with their ids (and the start of their text, or the ends of a line). Use it before changing all objects of a kind at once (e.g. restyle every line, move every image), or to count them. The ids work with edit_sheet, find_lines and the other tools. In the editor a person does the same with /összeskijelölése.",
+            note: sheetNote,
+            extra: ["kind": ["type": "string", "enum": ObjectKind.allCases.map(\.rawValue),
+                             "description": "What to list: " + ObjectKind.allCases.map { $0.rawValue + " (" + $0.summary + ")" }.joined(separator: ", ") + "."] as [String: Any]],
+            required: ["kind"])),
         ("find_path", false, pathTool("find_path", "Find the path between two boxes",
             "Finds the shortest chain of lines from one box to another: the boxes on the way and the lines in order; when several paths are equally short, all of them (max 10). Steps count the boxes passed, a junction is not a step. By default it follows the lines' direction (from → to); `directed: false` ignores it. Use it to answer how two things are related, to trace a flow, or to highlight a path (e.g. restyle its lines with edit_sheet).",
             note: sheetNote,
@@ -1385,6 +1392,33 @@ struct McpServer: @unchecked Sendable {
             }
             return result
 
+        case "find_objects":
+            let path = try sheet()
+            let read = try store.load(path, user: user, unlocks: [])
+            guard let kind = (arguments["kind"] as? String).flatMap(ObjectKind.init(rawValue:)) else {
+                throw OutlineError("`kind` must be one of: " + ObjectKind.allCases.map(\.rawValue).joined(separator: ", ") + ".")
+            }
+            let found = read.objects(of: kind), limit = 2_000
+            var result: [String: Any] = ["path": Self.relative(path), "revision": read.revision, "kind": kind.rawValue,
+                                         "count": found.nodes.count + found.edges.count]
+            if kind == .lines {
+                result["lines"] = found.edges.prefix(limit).map { edge -> [String: Any] in
+                    var item: [String: Any] = ["id": edge.id, "from": edge.source ?? "", "to": edge.target.node ?? ""]
+                    if let label = edge.label, !label.isEmpty { item["label"] = label }
+                    return item
+                }
+            } else {
+                result["objects"] = found.nodes.prefix(limit).map { node -> [String: Any] in
+                    var item: [String: Any] = ["id": node.id, "type": node.type]
+                    let text = node.name
+                    if !text.isEmpty { item["text"] = String(text.prefix(60)) }
+                    if let parent = node.parent { item["inside"] = parent }
+                    return item
+                }
+            }
+            if found.nodes.count + found.edges.count > limit { result["truncated"] = true }
+            if found.nodes.isEmpty && found.edges.isEmpty { result["note"] = "There is no object of this kind on the sheet." }
+            return result
         case "find_lines", "find_path":
             let path = try sheet()
             let read = try store.load(path, user: user, unlocks: [])

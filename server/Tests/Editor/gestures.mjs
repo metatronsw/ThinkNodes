@@ -2191,6 +2191,10 @@ await step("Parancsok a keresőben", async () => {
   assert.equal(text(prop("class", "command-ghost")), "/összeköt", "a beírt rész és a szürke vég");
   assert.equal(input().props.value, "/ö");
   assert.ok(find(n => n.props?.class === "search-row command-row"), "parancslista");
+  // A Tab a következő elágazásig (összeköt / összeskijelölése); a közös elejük után a „k” dönt.
+  listeners.keydown({key: "Tab", preventDefault() {}}); await tick();
+  assert.equal(input().props.value, "/össze", "Tab: kiegészítve az elágazásig");
+  input().props.onInput({target: {value: "/összek"}}); await tick();
   listeners.keydown({key: "Tab", preventDefault() {}}); await tick();
   assert.equal(input().props.value, "/összeköt ", "Tab: kiegészítve");
   toggle("Escape", true); await tick();
@@ -2279,6 +2283,16 @@ await step("Parancsok a keresőben", async () => {
   const alone = sheet.nodes.find(n => n.text === "Egyedül");
   await command("/magányos", ["Enter"]);
   assert.ok(alone && ownSelected(alone.id) && !ownSelected(first), "a vonal nélküli doboz kijelölve, a bekötött nem");
+  // Összes kijelölése fajta szerint: minden sima doboz (a bekötött is), majd a képek.
+  await command("/összeskijelölése doboz", ["Enter"]);
+  assert.ok(ownSelected(alone.id) && ownSelected(first) && ownSelected(second), "minden doboz kijelölve");
+  const image = sheet.nodes.find(n => n.type === "image");
+  await command("/összeskijelölése kép", ["Enter"]);
+  assert.ok(image && ownSelected(image.id) && !ownSelected(alone.id), "a képek kijelölve, a dobozok nem");
+  // Csomópont nincs a lapon: a kijelölés nem változik.
+  assert.ok(!sheet.nodes.some(n => n.type === "junction"), "nincs csomópont a lapon");
+  await command("/összeskijelölése csomópont", ["Enter"]);
+  assert.ok(ownSelected(image.id), "nincs csomópont: a kijelölés marad");
   // Ismeretlen parancs: nem fut semmi, a kereső nyitva marad.
   await command("/nincsilyen", ["Enter"]);
   assert.ok(input(), "ismeretlen parancsnál a kereső nyitva marad");

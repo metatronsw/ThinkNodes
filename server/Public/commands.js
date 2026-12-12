@@ -36,6 +36,49 @@ const paletteWords = context => (context.colors ?? []).filter(color => color.nam
   .map(color => ({word: color.name.toLocaleLowerCase("hu"), value: color.id, summary: color.id === 0 ? "a vászon színe" : "palettaszín " + color.id}));
 const onOff = [{word: "be", value: true, summary: "bekapcsolás"}, {word: "ki", value: false, summary: "kikapcsolás"}];
 
+/// Objektumfajták az `/összeskijelölése` parancshoz és a `find_objects` MCP-eszközhöz (McpObjects.swift `ObjectKind` a
+/// párja, a szavak és a szabályok egyezzenek). A `value` az MCP `kind` értéke.
+export const objectKinds = [
+  {word: "vonal", value: "lines", summary: "minden vonal"},
+  {word: "doboz", value: "boxes", summary: "sima dobozok (konténer, link és .web nélkül)"},
+  {word: "csomópont", value: "junctions", summary: "a vonalak csomópontjai"},
+  {word: "konténer", value: "containers", summary: "a tartalmat hordozó dobozok"},
+  {word: "táblázat", value: "tables", summary: "táblázat és CSV"},
+  {word: "kép", value: "images", summary: "képek"},
+  {word: "web", value: "web", summary: ".web weboldalak"},
+  {word: "kód", value: "code", summary: "kódfájlok"},
+  {word: "szövegfájl", value: "text_files", summary: "szöveg- és Markdown-fájlok"},
+  {word: "grafikon", value: "charts", summary: "grafikonok"},
+  {word: "hang", value: "audio", summary: "hangfájlok"},
+  {word: "dokumentum", value: "documents", summary: "PDF, Office és más dokumentumok"},
+  {word: "link", value: "links", summary: "munkalapra vagy külső címre mutató dobozok"},
+  {word: "kiemelt", value: "elevated", summary: "a Kiemelt dobozok"},
+];
+
+/// A lap adott fajtájú objektumai (`objectKinds` `value`): {nodes, edges} azonosítókkal, a lap sorrendjében. A szerkesztő
+/// a dobozzal kötött dobozt `preview` típusúnak tartja, a tárolt lap `box`-nak: mindkettő doboz.
+export function objectsOfKind(nodes, edges, kind) {
+  if (kind === "lines") return {nodes: [], edges: edges.map(edge => edge.id)};
+  const containers = new Set(nodes.map(node => node.parent).filter(Boolean));
+  const boxLike = node => node.type === "box" || node.type === "preview";
+  const test = {
+    boxes: node => boxLike(node) && !node.link && !containers.has(node.id),
+    junctions: node => node.type === "junction",
+    containers: node => containers.has(node.id),
+    tables: node => node.type === "table" || node.type === "csv",
+    images: node => node.type === "image",
+    web: node => boxLike(node) && node.link?.kind === "web",
+    code: node => node.type === "code",
+    text_files: node => node.type === "text",
+    charts: node => node.type === "chart",
+    audio: node => node.type === "audio",
+    documents: node => node.type === "document",
+    links: node => boxLike(node) && !!node.link && node.link.kind !== "web",
+    elevated: node => node.elevated === true,
+  }[kind];
+  return {nodes: test ? nodes.filter(test).map(node => node.id) : [], edges: []};
+}
+
 /// A parancsok. Mezők:
 /// - `name` (egy szó), `symbol` (ikon), `summary` (rövid leírás), `mcp`: a megfelelő MCP-eszköz(ök);
 /// - `args`: választható szavak ({word, value, summary}; lehet függvény is, ami a context-ből adja), `param`: szabad
@@ -63,6 +106,8 @@ export const commands = [
   {name: "összeköt", symbol: "link", boxes: 2, edits: true, mcp: ["connect_boxes"], summary: "A két kijelölt doboz összekötése (alapból Circuit vonallal)",
     args: [{word: "circuit", value: "circuit", summary: "automatikusan vezetett, ferde sarkú"}, {word: "egyenes", value: "straight", summary: "egyenes vonal"},
       {word: "ív", value: "sCurve", summary: "ívelt vonal"}]},
+  {name: "összeskijelölése", symbol: "list", mcp: ["find_objects"], argRequired: true, summary: "A lap összes adott típusú objektumának kijelölése",
+    args: objectKinds.map(({word, value, summary}) => ({word, value, summary}))},
   {name: "középre", symbol: "center", edits: true, summary: "Az egész kompozíció a vászon közepére (a dobozok egymáshoz képest nem mozdulnak)"},
   {name: "doboz", symbol: "plus", edits: true, mcp: ["add_to_sheet"], summary: "Új doboz a nézet közepén (a megadott szöveggel)", param: {kind: "text", hint: "szöveg"}},
   {name: "név", symbol: "title-outside", edits: true, mcp: ["edit_sheet"], summary: "A kijelölt doboz szövege (vonalnál a címkéje); szöveg nélkül szerkesztés a vásznon",
