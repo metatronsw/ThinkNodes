@@ -9,7 +9,7 @@
 - **A kijelölt doboz vonalai is legfelülre kerülnek** (a Kiemelt doboz fölé is), a doboz húzása közben is; a vonalak ettől nem jelölődnek ki. A .web elemhez kötött vonal kivétel.
 - **Hullámos vonal felirata**: a hullám nélküli, egyenes vonal közepén és irányában áll, nem a hullám helyi ívét követi.
 - **Zigzag vonal**: a törések száma a vonal hosszával arányosan nő (nem fix hat), minden törés 60°-os; a felirata a hullámoséhoz hasonlóan az egyenes vonalhoz igazodik.
-- **A Zigzag és a hullámos vonal két vége** 100 egységnyi egyenes (rövid vonalon legfeljebb a hossz negyede), nem a vonal hosszával arányos.
+- **A Zigzag és a hullámos vonal két vége** 50 egységnyi egyenes (rövid vonalon legfeljebb a hossz negyede), nem a vonal hosszával arányos; a hullámos vonal kitérése kétszeres.
 
 ## 2026-12-12 – MCP: kijelölések lekérdezése és elkérése
 

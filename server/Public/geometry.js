@@ -337,7 +337,7 @@ function route(type, source, target) {
         ? [{x, y: source.y}, {x, y: target.y}]
         : [{x: source.x, y}, {x: target.x, y}]};
       break;
-    // A zigzag és a hullámvonal mindkét végén 100 egységnyi egyenes (a nyílhegy a vonal irányába mutat; rövid vonalon
+    // A zigzag és a hullámvonal mindkét végén 50 egységnyi egyenes (a nyílhegy a vonal irányába mutat; rövid vonalon
     // legfeljebb a hossz negyede): a törések a kettő között vannak, előttük és utánuk egy-egy pont a vonalon
     // (Rendering.swift edgeRoute párja).
     // Zigzag: a törések száma a távolsággal arányos (kb. 16 egységenként egy), minden törés 60°-os (a szakaszok a vonal
@@ -345,7 +345,7 @@ function route(type, source, target) {
     // az utolsó törés fél lépésre van az egyenes végektől, így ott is 60° a szög.
     case "lightning":
       if (length) {
-        const lead = Math.min(100, length / 4) / length, inner = length * (1 - 2 * lead);
+        const lead = Math.min(50, length / 4) / length, inner = length * (1 - 2 * lead);
         const count = Math.max(2, Math.min(150, Math.round(inner / 16))), step = inner / count;
         const offset = step * Math.sqrt(3) / 2 / length, on = along => ({x: source.x + dx * along, y: source.y + dy * along});
         return {command: "L", points: [on(lead), ...Array.from({length: count}, (_, i) => {
@@ -359,9 +359,9 @@ function route(type, source, target) {
       // hullám). A pontok a hullámhegyek és -völgyek; a rajz a sarkokat mindig lekerekíti (edgeGeometry), ettől lesz
       // hullám a tört vonalból. Rendering.swift edgeRoute a párja (egyezniük kell).
       if (length) {
-        const lead = Math.min(100, length / 4) / length, inner = length * (1 - 2 * lead);
+        const lead = Math.min(50, length / 4) / length, inner = length * (1 - 2 * lead);
         const count = Math.max(2, Math.min(80, Math.round(inner / 22))), step = inner / (count + 1);
-        const offset = Math.min(7, step * .34) / length, on = along => ({x: source.x + dx * along, y: source.y + dy * along});
+        const offset = Math.min(14, step * .68) / length, on = along => ({x: source.x + dx * along, y: source.y + dy * along});
         return {command: "L", points: [on(lead), ...Array.from({length: count}, (_, i) => {
           const along = lead + (1 - 2 * lead) * (i + 1) / (count + 1), across = i % 2 ? -offset : offset;
           return {x: source.x + dx * along + dy * across, y: source.y + dy * along - dx * across};

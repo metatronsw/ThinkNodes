@@ -187,9 +187,9 @@ if (process.argv.includes("--write")) {
       return edgeGeometry(edges[0], id => index.get(id), 0, 0).boundsPoints;
     };
     const short = bends(300), long = bends(1200);
-    // A két vég egyenese 100 egység (rövid vonalon legfeljebb a hossz negyede), a vonal hosszától függetlenül.
+    // A két vég egyenese 50 egység (rövid vonalon legfeljebb a hossz negyede), a vonal hosszától függetlenül.
     for (const points of [long, bends(2400)]) for (const [end, next] of [[points[0], points[1]], [points.at(-1), points.at(-2)]])
-      assert.ok(Math.abs(Math.hypot(next.x - end.x, next.y - end.y) - 100) < 1e-6, "100 egységnyi egyenes vég");
+      assert.ok(Math.abs(Math.hypot(next.x - end.x, next.y - end.y) - 50) < 1e-6, "50 egységnyi egyenes vég");
     assert.ok(long.length > short.length * 3, "hosszabb vonalon arányosan több törés (" + short.length + " / " + long.length + ")");
     for (const points of [short, long]) for (let i = 2; i < points.length - 2; i++) {
       const [a, b, c] = [points[i - 1], points[i], points[i + 1]];

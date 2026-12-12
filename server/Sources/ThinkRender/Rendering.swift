@@ -495,11 +495,11 @@ private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Po
         return ("C", abs(dx) >= abs(dy)
             ? [Point(x: x, y: source.y), Point(x: x, y: target.y)]
             : [Point(x: source.x, y: y), Point(x: target.x, y: y)])
-    // A zigzag és a hullámvonal mindkét végén 100 egységnyi egyenes, rövid vonalon legfeljebb a hossz negyede
+    // A zigzag és a hullámvonal mindkét végén 50 egységnyi egyenes, rövid vonalon legfeljebb a hossz negyede
     // (geometry.js route): a nyílhegy a vonal irányába mutat.
     case .lightning where length > 0:
         // Zigzag (geometry.js route): a törések száma a távolsággal arányos, minden törés 60°-os.
-        let lead = min(100, length / 4) / length, inner = length * (1 - 2 * lead)
+        let lead = min(50, length / 4) / length, inner = length * (1 - 2 * lead)
         let count = max(2, min(150, Int((inner / 16).rounded()))), step = inner / Double(count)
         let offset = step * 3.0.squareRoot() / 2 / length
         func on(_ along: Double) -> Point { Point(x: source.x + dx * along, y: source.y + dy * along) }
@@ -510,9 +510,9 @@ private func edgeRoute(_ type: ConnectionType, from source: Point, to target: Po
     case .wavy where length > 0:
         // Hullámvonal (geometry.js route): a hullámok száma a távolságtól függ; a pontok a hullámhegyek és -völgyek, a
         // rajz a sarkokat mindig lekerekíti.
-        let lead = min(100, length / 4) / length, inner = length * (1 - 2 * lead)
+        let lead = min(50, length / 4) / length, inner = length * (1 - 2 * lead)
         let count = max(2, min(80, Int((inner / 22).rounded()))), step = inner / Double(count + 1)
-        let offset = min(7, step * 0.34) / length
+        let offset = min(14, step * 0.68) / length
         func on(_ along: Double) -> Point { Point(x: source.x + dx * along, y: source.y + dy * along) }
         return ("L", [on(lead)] + (1...count).map { index in
             let along = lead + (1 - 2 * lead) * Double(index) / Double(count + 1), across = index.isMultiple(of: 2) ? -offset : offset

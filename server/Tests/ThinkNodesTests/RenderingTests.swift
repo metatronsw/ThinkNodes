@@ -259,7 +259,7 @@ import VaporTesting
     edge.appearance = .plain
     edge.size = 2
     let zigzag = render()
-    // A két vég egyenes (100 egység, rövid vonalon a hossz negyede: itt 50; a nyíl a vonal irányába mutat), köztük a cikcakk.
+    // A két vég egyenes (50 egység, rövid vonalon legfeljebb a hossz negyede: itt 50; a nyíl a vonal irányába mutat), köztük a cikcakk.
     #expect(zigzag.contains("L -50.000 0.000") && zigzag.contains("50.000 0.000 100.000 0.000"))
     #expect(zigzag.contains("stroke-width=\"5.000\"") && zigzag.contains("stroke-linecap=\"round\""))
     edge.size = nil
@@ -1179,7 +1179,7 @@ func polygonBoxesRoundTrip(shape: Shape, corners: Int, borderX: String) throws {
         return path.components(separatedBy: " Q ").count - 1
     }
     let counts = [try waves(40), try waves(220), try waves(5000)]
-    // A hullámok a két egyenes vég (100 egység, rövid vonalon a hossz negyede) között; az egyenes kezdő- és végszakasz két
+    // A hullámok a két egyenes vég (50 egység, rövid vonalon a hossz negyede) között; az egyenes kezdő- és végszakasz két
     // további lekerekített töréspont.
     #expect(counts == [4, 7, 82], "\(counts)")
 }
