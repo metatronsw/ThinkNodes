@@ -1,7 +1,7 @@
 // Két valódi Chrome ugyanazon a lapon: a módosításalapú szinkron (docs/szinkron-modositasok-plan.md) böngészős próbája.
 // A az egyik, B a másik szerkesztő. Ellenőrzi: a mentés különbségként megy (nem a teljes lap), más mentése után nincs
 // teljes letöltés; a húzás, a csoportos húzás és az átméretezés a másiknál menet közben látszik; a csoport tagja a
-// húzás alatt nem jelölhető ki; megszakított átméretezés a másiknál visszaáll; a gépelt szöveg a szerkesztés közben
+// húzás alatt nem jelölhető ki; megszakított átméretezés a másiknál visszaáll; a gépelt szöveg a szerkesztés közben (mentés nélkül, élő keretből)
 // megjelenik; egyszerre húzott két doboz mindkettője megmarad; a mesterségesen elrontott lap magától helyreáll
 // (szinkronellenőrzés); újratöltve (szerver) ugyanaz az állapot; nincs JS-hiba.
 // Használat: node Tests/Perf/chrome-sync-peer.mjs [LAP]
@@ -187,7 +187,8 @@ try {
     await empty(A, ia);
   }
 
-  // 5. Gépelés: a szöveg a szerkesztés közben megjelenik B-n (fél másodperces mentés).
+  // 5. Gépelés: a szöveg a szerkesztés közben megjelenik B-n (élő keret fél másodpercenként, mentés nélkül); a mentés a
+  // szövegszerkesztés végén megy, egyszer.
   console.log("5. Gépelés");
   {
     // Olyan doboz, amelyhez a próba eddig nem nyúlt, és a közepén valóban ő van felül (a mozgatott dobozok takarhatnak).
@@ -211,12 +212,15 @@ try {
       await typing;
       check("B-n a szöveg eleje megjelent, miközben A még gépel", shown !== null, shown !== null ? `${shown} ms az első leütéstől (a szó ${first.length * 120} ms alatt készült el)` : "");
       const saves = wa.count(ma, "POST /api/worksheet-patch"), seconds = (Date.now() - started) / 1000;
-      check("gépelés közben a mentés kb. fél másodpercenként megy", saves >= Math.floor(seconds / 0.75) && saves <= Math.ceil(seconds / 0.4) + 1, `${saves} mentés ${seconds.toFixed(1)} mp alatt, ${wa.bytes(ma, "POST /api/worksheet-patch")} bájt fel összesen`);
+      check("gépelés közben nem megy mentés (csak élő keret)", saves === 0, `${saves} mentés ${seconds.toFixed(1)} mp alatt`);
       await sleep(900);
-      check("a teljes szöveg megjelent B-n (A még szerkeszt)", (await text(B, two))?.includes(first + second), (await text(B, two))?.slice(0, 80));
+      check("a teljes szöveg megjelent B-n (A még szerkeszt, mentés még nem volt)", (await text(B, two))?.includes(first + second)
+        && wa.count(ma, "POST /api/worksheet-patch") === 0, (await text(B, two))?.slice(0, 80));
       check("gépelés közben sincs teljes lap", wa.count(ma, "PUT /api/worksheet") === 0 && wb.count(mb, "GET /api/worksheet") === 0 && !wa.refused(ma).length, wa.refused(ma).join(", "));
       // A mező elhagyása (kattintás üres pontra) lezárja a szerkesztést; a gépelés egyetlen visszavonási lépés.
       await empty(A, ia); await sleep(1200);
+      check("a szöveg végén egyetlen mentés megy, B nem ment semmit", wa.count(ma, "POST /api/worksheet-patch") === 1 && wb.count(mb, "POST /api/worksheet-patch") === 0,
+        `${wa.count(ma, "POST /api/worksheet-patch")} mentés A-tól (${wa.bytes(ma, "POST /api/worksheet-patch")} bájt), ${wb.count(mb, "POST /api/worksheet-patch")} B-től`);
       const done = await text(A, two);
       check("a szerkesztés végén mindkét oldalon ugyanaz a szöveg", done?.includes(first + second) && done === await text(B, two), done?.slice(0, 60));
       await ia.key("z", ["ctrl"]); await sleep(1500);

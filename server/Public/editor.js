@@ -8,7 +8,7 @@ import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
-import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, sheetPrint, warmPrints} from "./sheet-patch.js?v=2";
+import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, warmPrints} from "./sheet-patch.js?v=2";
 import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=12";
+import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=13";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
@@ -1407,7 +1407,12 @@ createApp({
     // vagy a záró keretnél ér véget (pruneMotions). A húzott csoport közös eltolása `"@" + résztvevő` kulccsal él; a
     // tagjait a résztvevő csoportzára adja (grabHolders).
     function receiveMotion(frame) {
-      if (!frame) { motions.value = new Map(); for (const id of [...peerRects.keys()]) endRect(id, true); return; }
+      if (!frame) {
+        motions.value = new Map();
+        for (const id of [...peerRects.keys()]) endRect(id, true);
+        for (const entry of [...peerTexts.values()]) endText(entry, true);
+        return;
+      }
       if (typeof frame.grab === "string") frame = {node: "@" + frame.grab, revision: frame.revision, delta: frame.delta};
       else if (frame.ping && frame.revision !== board.value?.revision) return;
       if (frame.ping) {
@@ -1493,6 +1498,52 @@ createApp({
           || node.width !== entry.shown[2] || node.height !== entry.shown[3]) return;
       applyRect(id, null, entry.original);
     }
+    // Más éppen gépelt szövege (2026-12-13): gépelés közben nincs mentés, a szerkesztő a szövegmező eltérését küldi a
+    // MENTETT szövegtől (`typing` keret: hely, kivágott hossz, beszúrt szöveg; a mentett szöveg hossza és kódja). Az
+    // ideiglenes szöveg – mint az élő átméretezésnél – a helyi lapra, a nyugtázott lapra és a visszavonás alapjára
+    // egyszerre kerül: nem helyi módosítás, és a doboz a szokásos úton rajzolódik. A szövegszerkesztés végén érkező
+    // mentés véglegesít; ha a fogó mentés nélkül engedi el (vagy megszakad a kapcsolat), a mentett szöveg áll vissza.
+    const typingKeys = {node: ["text", "comment", "boxName", "nameNote", "hint"], edge: ["label"]};
+    const peerTexts = new Map();   // "node|edge:azonosító:mező" → {kind, id, key, original, shown}
+    function textTargets(kind, id) {
+      const list = kind === "edge" ? "edges" : "nodes";
+      return [(kind === "edge" ? edgeMap : nodeMap).value.get(id), baseline?.[list]?.find(item => item.id === id),
+        historyBase?.[list]?.find(item => item.id === id)].filter(Boolean);
+    }
+    function applyText(entry, value) {
+      for (const target of textTargets(entry.kind, entry.id)) {
+        forgetPrint(target);   // helyben módosul: a szinkronellenőrzés kódja újraszámolódik (az ideiglenes szöveg alatt nincs ellenőrzés)
+        if (value === undefined) delete target[entry.key];
+        else target[entry.key] = value;
+      }
+    }
+    const textHolder = (kind, id) => kind === "edge" ? peers.value.find(peer => !peer.mine && !peer.viewing && peer.edge === id) : occupied(id);
+    function receiveTyping(frame) {
+      const kind = typeof frame.edge === "string" ? "edge" : "node", id = kind === "edge" ? frame.edge : frame.node, key = frame.key;
+      const item = (kind === "edge" ? edgeMap : nodeMap).value.get(id);
+      if (!item || !typingKeys[kind].includes(key) || !textHolder(kind, id) || typeof frame.add !== "string"
+          || !Number.isInteger(frame.at) || !Number.isInteger(frame.cut) || frame.at < 0 || frame.cut < 0) return;
+      const name = kind + ":" + id + ":" + key;
+      let entry = peerTexts.get(name);
+      // Az alap a mentett szöveg: az első keretnél a doboz mostani szövege (a fogott dobozt más nem módosítja).
+      const original = entry ? entry.original : item[key];
+      const base = original ?? "";
+      if (typeof base !== "string" || base.length !== frame.size || printHash(base) !== frame.sum || frame.at + frame.cut > base.length) return;
+      const value = base.slice(0, frame.at) + frame.add + base.slice(frame.at + frame.cut);
+      if (value === base) { if (entry) endText(entry, true); return; }
+      if (!entry) peerTexts.set(name, entry = {kind, id, key, original});
+      entry.shown = value;
+      applyText(entry, value);
+    }
+    // Az ideiglenes szöveg vége. `restore`: a mentett szöveg áll vissza (nem jött mentés) – csak ha a mező még az
+    // általunk megjelenített ideiglenes szöveget mutatja.
+    function endText(entry, restore) {
+      const name = entry.kind + ":" + entry.id + ":" + entry.key;
+      if (peerTexts.get(name) !== entry) return;
+      peerTexts.delete(name);
+      const item = (entry.kind === "edge" ? edgeMap : nodeMap).value.get(entry.id);
+      if (restore && item && item[entry.key] === entry.shown) applyText(entry, entry.original);
+    }
     // A dobozra (vagy valamelyik konténerére) érvényes távoli mozgás: a sajátja, vagy a fogójának közös csoporteltolása.
     function motionFor(node, index, moving = motions.value) {
       const grabs = grabHolders.value;
@@ -1507,6 +1558,7 @@ createApp({
     // A megszűnt mozgások kiszórása: a fogó már nem fogja, vagy a mentése megérkezett (`touched`: a különbség dobozai).
     function pruneMotions(touched, floor) {
       for (const id of [...peerRects.keys()]) if (!occupied(id)) endRect(id, true);
+      for (const entry of [...peerTexts.values()]) if (!textHolder(entry.kind, entry.id)) endText(entry, true);
       if (!motions.value.size) return;
       motions.value = new Map([...motions.value].filter(([id, frame]) => {
         if (floor != null && frame.revision < floor) return false;
@@ -2475,8 +2527,12 @@ createApp({
 
     // A szerver lapjának (`latest`) átvétele: a helyi, még nem mentett módosítások ráépülnek (rebaseWorksheet).
     // `force`: azonos sorszámú lap is átvehető (szinkroneltérés javítása: a letöltött lap az érvényes).
-    function adoptLatest(latest, touched = null, force = false) {
+    function adoptLatest(latest, touched = null, force = false, touchedEdges = null) {
       if (latest.revision < baseline.revision || (latest.revision === baseline.revision && !force)) return;
+      // Más éppen gépelt (ideiglenes) szövege: az objektum mentése megérkezett, vagy a teljes lap jött.
+      for (const entry of [...peerTexts.values()]) {
+        if (!touched || (entry.kind === "edge" ? touchedEdges?.has(entry.id) : touched.has(entry.id))) endText(entry, false);
+      }
       // Más élő átméretezésének ideiglenes mérete (peerRects): a doboz mentése megérkezett (`touched`), illetve a teljes
       // lap jött – innen a szerver állapota érvényes, az eredeti méret már nem áll vissza.
       for (const id of touched ?? [...peerRects.keys()]) endRect(id, false);
@@ -2529,7 +2585,7 @@ createApp({
       const fields = {};
       if (syncHealed) { fields.healed = syncHealed; syncHealed = null; }
       // Más élő átméretezése alatt a nyugtázott lap ideiglenesen eltér (peerRects): addig nincs ellenőrzés.
-      if (syncOff || !baseline || peerRects.size) return fields;
+      if (syncOff || !baseline || peerRects.size || peerTexts.size) return fields;
       if (!warmPrints(baseline, 1)) { syncWarming ??= setTimeout(warmSync, 40); return fields; }
       const code = sheetPrint(baseline).code;
       if (syncOk?.revision === baseline.revision && syncOk.code === code) return fields;
@@ -2580,7 +2636,8 @@ createApp({
       if (patch.from !== baseline.revision) return false;
       const latest = applyPatch(baseline, decodePatch(patch));
       latest.revision = patch.rev;
-      adoptLatest(latest, new Set([...(patch.nodes ?? []).map(node => node.id), ...(patch.removedNodes ?? [])]));
+      adoptLatest(latest, new Set([...(patch.nodes ?? []).map(node => node.id), ...(patch.removedNodes ?? [])]), false,
+        new Set([...(patch.edges ?? []).map(edge => edge.id), ...(patch.removedEdges ?? [])]));
       return true;
     }
     // Pótlás: a lemaradt lap a szobanaplóból (csak a különbségek); ha a napló nem ér vissza addig (410), a teljes lap.
@@ -3024,7 +3081,7 @@ createApp({
       if (inspector.value?.kind === "node") inspectNothing();
       // A hálózati hiba (böngészőnként más nyers szöveg) egy közös üzenet; az ismétlődő újrapróbálás ugyanazt írja.
       problem.value = networkFailure.test(error.message ?? "") ? connectionLost : error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, onHold: receiveHold, pollFields: syncFields, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onTyping: receiveTyping, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, onHold: receiveHold, pollFields: syncFields, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // Az éppen húzott vonal a többieknek (új vonal, vonalvég áthelyezése; bármely dobozok között): a két vég – doboz, a
     // dobozon belüli horgony (élő .web elem) és hely, vagy szabad pont –, a küldés ütemében (`rate`). Változatlan végeknél
@@ -3104,11 +3161,27 @@ createApp({
     // másodpercen belül látják a gépelt szöveget; korábban, amíg a teljes lap ment, 2 mp volt a korlát). Folyamatos
     // gépelésnél ez fél másodpercenként egy mentés. `tnPerf.typingSave`: a korlát ms-ban (próbához). Egyébként (húzás,
     // gomb) 70 ms után ment.
+    //
+    // Gépelés közben nincs mentés (2026-12-13, a felhasználó döntése): ha a függő módosítás csak a szerkesztett doboz
+    // vagy vonal szövege, a gépelés ütemében (`typingSave`) csak egy kis élő keret megy a többieknek (`typing`: az eltérés
+    // a mentett szövegtől; a szerver nem tárolja), a mentés a szövegszerkesztés végén jön (a mező elhagyása: finishField).
+    // Biztonsági mentés: ha a gépelés `typingIdle` ideig (5 mp) szünetel, vagy a lap a háttérbe kerül. Minden más
+    // mezőnél (szám, szín, választó, link, példány) marad a gépelés ütemű mentés. `tnPerf.typingLive: false`: a régi
+    // működés (fél másodpercenkénti mentés); `tnPerf.typingIdle`: a szünet ms-ban (0: nincs szünetbeli mentés).
     const typingSave = Math.min(5000, Math.max(100, Number(perfOptions.typingSave) || 500));
+    const typingIdle = perfOptions.typingIdle === 0 ? 0 : Math.min(60000, Math.max(500, Number(perfOptions.typingIdle) || 5000));
     let saveDue = null;
-    function fireSave() { saveTimer = null; saveDue = null; save(); }
+    let typingOpen = false;      // gépelés közben élő keret ment mentés helyett: a szöveg befejezésekor mentés kell
+    let typingSent = null;       // {kind, id, keys}: amiről élő keret ment a legutóbbi mentés óta
+    let typingIdleTimer = null;
+    function fireSave() {
+      saveTimer = null; saveDue = null; typingOpen = false;
+      clearTimeout(typingIdleTimer); typingIdleTimer = null;
+      save();
+    }
     function scheduleSave() {
       if (readOnly) return;
+      clearTimeout(typingIdleTimer); typingIdleTimer = null;
       if (!editingField) {
         if (saveTimer && saveDue === null) return;
         clearTimeout(saveTimer);
@@ -3119,8 +3192,76 @@ createApp({
       const now = performance.now();
       saveDue ??= now + typingSave;
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(fireSave, Math.max(0, Math.min(500, saveDue - now)));
+      saveTimer = setTimeout(typingTick, Math.max(0, Math.min(500, saveDue - now)));
     }
+    // A gépelés üteme: élő keret megy, ha lehet; különben mentés (a régi út).
+    function typingTick() {
+      saveTimer = null;
+      // Folyamatban lévő mentés után a friss mentett szöveghez képest megy a keret.
+      if (saving.value) { saveTimer = setTimeout(typingTick, 150); return; }
+      if (!editingField || !sendTyping()) { fireSave(); return; }
+      saveDue = null;
+      typingOpen = true;
+      clearTimeout(typingIdleTimer);
+      typingIdleTimer = typingIdle ? setTimeout(() => { typingIdleTimer = null; if (typingOpen && dirty.value && !saveTimer) fireSave(); }, typingIdle) : null;
+    }
+    // A két szöveg eltérése: az `at` helytől `cut` hosszú rész helyére `add` (UTF-16 egységek; helyettesítő pár nem szakad ketté).
+    function textSplice(before, after) {
+      const max = Math.min(before.length, after.length);
+      let start = 0, end = 0;
+      while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) start++;
+      while (end < max - start && before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)) end++;
+      const code = start > 0 ? before.charCodeAt(start - 1) : 0, next = end > 0 ? before.charCodeAt(before.length - end) : 0;
+      if (code >= 0xD800 && code <= 0xDBFF) start--;
+      if (next >= 0xDC00 && next <= 0xDFFF) end--;
+      return {at: start, cut: before.length - start - end, add: after.slice(start, after.length - end)};
+    }
+    // A függő (még nem mentett) módosítás élő keretként a többieknek. true: a módosítás csak a szerkesztett objektum
+    // szövege volt, a keret elment (vagy nincs kinek) – mentés most nem kell. false: más is változott, vagy nem küldhető.
+    function sendTyping() {
+      if (perfOptions.typingLive === false || perfOptions.sync === "full" || !baseline || pendingPatch) return false;
+      const patch = diffSheet(baseline, toRaw(board.value));
+      // A gépelt szöveg visszaállt a mentettre: a többieknél is.
+      if (emptyPatch(patch)) return typingReset();
+      const nodes = patch.nodes ?? [], edges = patch.edges ?? [];
+      if (patch.sheet || patch.removedNodes || patch.removedEdges || patch.nodeOrder || patch.edgeOrder || nodes.length + edges.length !== 1) return false;
+      const kind = nodes.length ? "node" : "edge", item = toRaw(nodes[0] ?? edges[0]);
+      const stored = (kind === "edge" ? baseline.edges : baseline.nodes)?.find(other => other.id === item.id);
+      if (!stored) return false;
+      const frames = [];
+      for (const key of new Set([...Object.keys(stored), ...Object.keys(item)])) {
+        if (sameContent(stored[key] ?? null, item[key] ?? null)) continue;
+        const before = stored[key] ?? "", after = item[key] ?? "";
+        if (!typingKeys[kind].includes(key) || typeof before !== "string" || typeof after !== "string") return false;
+        frames.push({[kind]: item.id, key, ...textSplice(before, after), size: before.length, sum: printHash(before)});
+      }
+      if (!frames.length || frames.some(frame => frame.add.length > 2000)) return false;
+      // A korábban küldött, közben a mentettre visszaállt mezők is (a többieknél az ideiglenes szöveg megszűnik).
+      const sentKeys = new Set(frames.map(frame => frame.key));
+      if (typingSent && (typingSent.kind !== kind || typingSent.id !== item.id)) typingReset();
+      else for (const key of typingSent?.keys ?? []) {
+        if (sentKeys.has(key)) continue;
+        const value = stored[key] ?? "";
+        frames.push({[kind]: item.id, key, at: 0, cut: 0, add: "", size: value.length, sum: printHash(value)});
+      }
+      for (const frame of frames) if (!live.typing(frame)) return false;
+      typingSent = {kind, id: item.id, keys: new Set([...(typingSent?.keys ?? []), ...sentKeys])};
+      return true;
+    }
+    // A többieknél az ideiglenes (gépelt) szöveg vissza a mentettre.
+    function typingReset() {
+      const sent = typingSent;
+      typingSent = null;
+      const stored = sent && (sent.kind === "edge" ? baseline?.edges : baseline?.nodes)?.find(other => other.id === sent.id);
+      if (!stored) return true;
+      for (const key of sent.keys) {
+        const value = stored[key] ?? "";
+        live.typing({[sent.kind]: sent.id, key, at: 0, cut: 0, add: "", size: value.length, sum: printHash(value)});
+      }
+      return true;
+    }
+    // A háttérbe kerülő lapon (lapfülváltás, ablak elrejtése) a gépelt, még nem mentett szöveg mentődik.
+    function saveWhenHidden() { if (document.hidden && typingOpen && dirty.value) { clearTimeout(saveTimer); fireSave(); } }
 
     async function selectNode(id, edge = null) {
       batch.value = null;
@@ -3237,8 +3378,8 @@ createApp({
       editingField = false;
       if (fieldChanged) recordChanges();
       fieldChanged = false;
-      // A mező elhagyásakor a gépelés miatt késleltetett mentés azonnal (70 ms) indul.
-      if (saveDue !== null && dirty.value) scheduleSave();
+      // A mező elhagyásakor (a szöveg befejezése) a gépelés miatt elhalasztott mentés azonnal (70 ms) indul.
+      if ((saveDue !== null || typingOpen) && dirty.value) scheduleSave();
     }
 
     function replay(forward) {
@@ -4876,7 +5017,7 @@ createApp({
       inlineTimer ??= setTimeout(() => {
         inlineTimer = null;
         // A beírt piszkozat rögtön megy (nem vár még egy gépelési ütemet a mentésre).
-        if (commitInline() && dirty.value && !readOnly) { clearTimeout(saveTimer); fireSave(); }
+        if (commitInline() && dirty.value && !readOnly) { clearTimeout(saveTimer); typingTick(); }
       }, typingSave);
     }
     // Szerkesztés a vásznon nyitott tulajdonságpanel mellett is (gyors eszközök: név / megjegyzés gomb): az objektum
@@ -6816,7 +6957,7 @@ createApp({
             if (!sent) {
               submitted = copy(board.value);
               const patch = diffSheet(baseline, submitted);
-              if (emptyPatch(patch)) { savedGeneration.value = version; problem.value = ""; return; }
+              if (emptyPatch(patch)) { typingReset(); savedGeneration.value = version; problem.value = ""; return; }
               sent = pendingPatch = {submitted, version,
                 body: JSON.stringify(encodePatch({...patch, id: patchID(), base: baseline.revision}))};
             }
@@ -6856,6 +6997,7 @@ createApp({
           historyBase = rebaseWorksheet(submitted, historyBase, saved);
           adoptBoard(rebaseWorksheet(submitted, copy(board.value), saved));
           if (saved !== baseline) setBaseline(saved);
+          typingSent = null;   // a mentés a többieknél az ideiglenes (gépelt) szöveget véglegesítette
           savedGeneration.value = sent ? sent.version : version;
           problem.value = "";
           if (sent && answer.rejected) reportRejected(answer.rejected);
@@ -7240,6 +7382,7 @@ createApp({
       window.addEventListener("beforeunload", beforeUnload);
       window.addEventListener("pagehide", leaveLiveViews);
       window.addEventListener("pagehide", live.stop);
+      document.addEventListener("visibilitychange", saveWhenHidden);
       window.addEventListener("pageshow", restore);
       try {
         const response = await checked(await fetch(endpoint));
@@ -7330,6 +7473,7 @@ createApp({
       live.stop();
       window.removeEventListener("pagehide", leaveLiveViews);
       window.removeEventListener("pagehide", live.stop);
+      document.removeEventListener("visibilitychange", saveWhenHidden);
       window.removeEventListener("pageshow", restore);
       resizeObserver?.disconnect();
       window.removeEventListener("copy", onCopy);

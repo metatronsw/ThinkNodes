@@ -373,7 +373,7 @@ Egységtesztek: `./test.sh --swift collab worksheet access mcp` 141 teszt rendbe
 `sheet-print.mjs`); `gestures.mjs` 45 szakasz (új: „Szinkronellenőrzés: a lap kódja, eltérésnél csendes újratöltés”);
 `live-frames-check.mjs` rendben.
 
-### Laponkénti zár és olcsóbb mentés (ez a commit)
+### Laponkénti zár és olcsóbb mentés (8c6aef2)
 
 A felhasználó kérése (2026-12-13): „munkalaponkénti zár kell … maximálisan optimalizálod a szerver terhelést, és csak
 szükséges esetben lesz egész oldal mentés”. A 4. fázisnál a laponkénti zár kimaradt, mert úgy tűnt, a napló után a közös
@@ -454,3 +454,49 @@ Egységtesztek: a teljes `./test.sh --swift` kör 367 teszt rendben (új: `RoomL
 függetlenek, a jelenlévők kivonata, párhuzamos terhelés teljes írásokkal; `scopedDiffAndValidationMatchFull`; a
 naplótesztben a lapcím változása azonnali fájlírás); `./test.sh --js collab editor` rendben. Böngészős próba ennél a
 commitnál nem futott (a következő, gépelést átalakító fázis végén fut).
+
+### Gépelés élő kerettel, mentés a szöveg végén (ez a commit)
+
+A felhasználó kérése (2026-12-13): „mentés csak szöveg befejezésekor legyen, gépelés közben csak egy sima diff üzenet”.
+Gépelés közben a szerkesztő nem ment: fél másodpercenként egy kis `typing` keret megy a WebSocketen (a szövegmező
+eltérése a mentett szövegtől: hely, kivágott hossz, beszúrt szöveg, a mentett szöveg hossza és kódja). A szerver csak
+a fogót ellenőrzi és továbbítja – nem tárolja, a lap és a sorszáma nem változik. A fogadó ideiglenes szövegként
+mutatja; a mentés a mező elhagyásakor jön, egyszer. Biztonsági mentés: a gépelés 5 mp-es szünetében, és ha a lap a
+háttérbe kerül. Nyitott WebSocket nélkül, illetve ha nem csak a szerkesztett objektum szövege változott (szám, szín,
+link, példány), marad a fél másodpercenkénti mentés.
+
+Tíz gépelő résztvevő az 1000 dobozos lapon, 20 mp (`node-collab-load.mjs … 10 20 --seed=2 --type=10`, debug szerver;
+a „régi út” ugyanezen a szerveren: `--type-save`):
+
+| | régi út (mentés fél másodpercenként) | élő keret, mentés a szöveg végén |
+|---|---|---|
+| mentés (db) | 345 | 40 |
+| élő gépelt keret (db, fel KB) | – | 359 db, 37 |
+| mentés fel / le (KB) | 87 / 170 | 10 / 23 |
+| különbség a WebSocketen (db, KB a tíz fogadónál együtt) | 3105 db, 750 | 360 db, 85 |
+| gépelt keret a fogadóknál (db, KB együtt) | – | 3231 db, 330 |
+| konvergencia, szinkronellenőrzés | rendben, 10 / 10 | rendben, 10 / 10 |
+
+A szerveren egy gépelési ütem így egy fogó-ellenőrzés és továbbítás (nincs lapolvasás, ellenőrzés, összevetés,
+naplóírás); mentés gépelőnként kb. 5 mp-enként egy (a virtuális résztvevő 10 ütemenként „fejezi be” a szöveget).
+
+Két Chrome (`chrome-sync-peer.mjs`, a teljes kör): 45 ellenőrzés rendben, nincs JS-hiba. Az 5. forgatókönyv (43 leütés,
+6,0 mp folyamatos gépelés): gépelés közben **0 mentés**; a szöveg eleje a másik böngészőben 1553 ms-mal az első leütés
+után megjelent (a szó 960 ms alatt készült el); a teljes szöveg a mentés előtt is látszott; a mező elhagyásakor
+**1 mentés, 271 bájt** (a 7. fázisban 9 mentés ment ugyanennyi gépelésre); a másik böngésző semmit nem mentett; egy
+visszavonás az egész gépelést visszaveszi mindkét oldalon.
+
+Tájékoztató mérések az 1000 dobozos lapon (egy Chrome, debug szerver; a gépen közben más böngésző is futott):
+
+| | 8. fázis | ez a commit |
+|---|---|---|
+| húzás indulása (`chrome-dragdelay.mjs`): lenyomás → mozduló doboz | 63 ms (max 72) | 74 ms (max 81) és 65 ms (max 75) (két futás) |
+| gépelés (`chrome-type.mjs`): leütés → képkocka, medián / max | 26 / 43 és 25,4 / 51,2 ms | 27,7 / 116,4 és 27,5 / 79,9 ms (két futás) |
+
+A medián változatlan; a legnagyobb érték futásonként szór (a 8. fázis első futása 76 ms volt). A húzás kódja nem
+változott.
+
+Tesztek: a teljes `./test.sh --swift` kör 368 teszt rendben (új: `typingFrameValidation`); `./test.sh --js collab
+editor` rendben; `gestures.mjs` 47 szakasz (új: „Gépelés közben nincs mentés: élő keret megy, a szöveg végén egy
+mentés”, „Más gépelt szövege élőben látszik (typing)”); `live-frames-check.mjs` rendben (új: a gépelt keret csak a
+fogott doboz szövegmezőjére megy át, 512 bájtnál nagyobb is, a lap sorszáma nem változik).

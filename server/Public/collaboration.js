@@ -95,7 +95,7 @@ export function forfeitNodes(list, base, ids) {
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, onHold, pollFields, rate = 100} = {}) {
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, onHold, onTyping, pollFields, rate = 100} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -164,6 +164,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       else if (frame.video) onWeb?.(frame);   // YouTube közös lejátszása (indítás, megállítás, tekerés)
       else if (frame.scroll) onScroll?.(frame);
       else if (frame.wire) onWire?.(frame);   // más szerkesztő éppen húzott vonala
+      else if (frame.typing) onTyping?.(frame);   // más éppen gépelt szövege (nem mentés)
       else onMotion(frame); };
     opened.onclose = () => {
       if (socket === opened) { socket = null; onMotion(null); onCursor?.(null); onCells?.(null); onLaser?.(null); onChat?.(null); onWire?.(null); }
@@ -239,6 +240,14 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   function flushMotion() {
     clearTimeout(timer);
     sendPending();
+  }
+  // Gépelt szöveg élőben (nem mentés): a szerkesztett doboz / vonal szövegmezőjének eltérése a mentett szövegtől
+  // ({node | edge, key, at, cut, add, size, sum}; Collaboration.swift TypingFrame). A `typing` kulcs áll elöl (a szerver
+  // erről ismeri fel). false: most nem küldhető (nincs kapcsolat) – a hívó ilyenkor ment.
+  function typing(frame) {
+    if (socket?.readyState !== 1) return false;
+    if (audience) socket.send(JSON.stringify({typing: true, ...frame}));
+    return true;
   }
   function endMotion(node, revision) {
     clearTimeout(timer);
@@ -349,7 +358,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   return {client, start, stop, cursor, cells, scroll, wire, web, laser, present, setToken,
     presentStart: mode => request("present", {mode}), presentStop: () => request("unpresent", {}),
     // Előadás: lapváltás az előadótól (a szerver a többiek WebSocketjén küldi tovább; a követők a címre lépnek).
-    presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, endGroupMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
+    presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, endGroupMotion, typing, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
     checkpoint: (action, revision, checkpointRevision) => request(action, {revision, checkpointRevision}),
     viewSelect: node => request("view-select", {node}),
     select: (node, edge) => request("select", {node, edge}),

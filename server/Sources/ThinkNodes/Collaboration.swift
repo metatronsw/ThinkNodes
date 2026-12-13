@@ -1226,6 +1226,21 @@ final class Collaboration: @unchecked Sendable {
         }
         guard attached else { socket.close(promise: nil); return }
         socket.onText { [weak self] socket, text in
+            // Gépelt szöveg élőben: a szerkesztett doboz / vonal egy szövegmezőjének eltérése a mentett szövegtől. Nem
+            // mentés: a szerver csak a fogót ellenőrzi és továbbítja (nem tárolja, a lap és a sorszáma nem változik); a
+            // lapba a szövegszerkesztés végén érkező mentés viszi. Egyedül ez a keret lehet 512 bájtnál nagyobb.
+            if text.hasPrefix(TypingFrame.prefix) {
+                guard text.utf8.count < TypingFrame.limit, let frame = try? JSONDecoder().decode(TypingFrame.self, from: Data(text.utf8)),
+                      frame.isValid, let message = frame.message else { return }
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket, !sender.viewing,
+                          sender.seen.duration(to: .now) < .seconds(45),
+                          frame.node.map({ sender.node == $0 || sender.grab.contains($0) }) ?? (sender.edge == frame.edge) else { return }
+                    slot?.peers[client]?.active = .now
+                    for (id, peer) in room.peers where id != client && peer.seen.duration(to: .now) < .seconds(45) { peer.socket?.send(message) }
+                }
+                return
+            }
             guard text.utf8.count < 512 else { return }
             // Tevékenység (egér, billentyű, görgetés a lapon; a kliens legfeljebb 10 mp-enként küldi): a tétlen foglalás
             // ebből számol.
@@ -1906,5 +1921,59 @@ struct PatchOutcome: Encodable, Sendable {
         try fields.encodeIfPresent(patches, forKey: .patches)
         try fields.encodeIfPresent(sheet, forKey: .sheet)
         if !rejected.isEmpty { try fields.encode(rejected, forKey: .rejected) }
+    }
+}
+
+/// Gépelt szöveg élő kerete a WebSocketen (`{"typing":true,…}`): a fogott doboz (`node`) vagy a kijelölt vonal (`edge`)
+/// egy szövegmezőjének (`key`) eltérése a MENTETT szövegtől – az `at` helytől `cut` hosszú rész helyére az `add` kerül
+/// (UTF-16 egységekben, ahogy a böngésző számol). `size` és `sum`: a mentett szöveg hossza és kódja; a fogadó csak
+/// akkor alkalmazza, ha nála is ez a mentett szöveg. A szerver a tartalmat nem értelmezi és nem tárolja.
+struct TypingFrame: Codable, Equatable {
+    static let prefix = "{\"typing\":true,"
+    /// A keret (és ezzel a motion-WebSocket kereteinek) legnagyobb mérete bájtban.
+    static let limit = 8192
+    static let nodeKeys: Set<String> = ["text", "comment", "boxName", "nameNote", "hint"]
+    static let edgeKeys: Set<String> = ["label"]
+
+    let typing: Bool
+    var node: String?
+    var edge: String?
+    let key: String
+    let at: Int
+    let cut: Int
+    let add: String
+    let size: Int
+    let sum: UInt32
+
+    var isValid: Bool {
+        guard typing, (node == nil) != (edge == nil), validSlug(node ?? edge ?? ""),
+              node != nil ? Self.nodeKeys.contains(key) : Self.edgeKeys.contains(key),
+              at >= 0, cut >= 0, size >= 0, size <= 100_000, at <= size, cut <= size - at,
+              size - cut + add.utf16.count <= 100_000 else { return false }
+        return true
+    }
+
+    /// A továbbított üzenet (ugyanaz az alak, a `typing` kulccsal elöl).
+    var message: String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(Relay(frame: self)) else { return nil }
+        return Self.prefix + String(String(decoding: data, as: UTF8.self).dropFirst())
+    }
+
+    private struct Relay: Encodable {
+        let frame: TypingFrame
+        private enum Keys: String, CodingKey { case node, edge, key, at, cut, add, size, sum }
+        func encode(to encoder: any Encoder) throws {
+            var fields = encoder.container(keyedBy: Keys.self)
+            try fields.encodeIfPresent(frame.node, forKey: .node)
+            try fields.encodeIfPresent(frame.edge, forKey: .edge)
+            try fields.encode(frame.key, forKey: .key)
+            try fields.encode(frame.at, forKey: .at)
+            try fields.encode(frame.cut, forKey: .cut)
+            try fields.encode(frame.add, forKey: .add)
+            try fields.encode(frame.size, forKey: .size)
+            try fields.encode(frame.sum, forKey: .sum)
+        }
     }
 }

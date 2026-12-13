@@ -147,7 +147,7 @@ function node(id, x, y, width, height) {
     fill: "#bbbbbb", textColor: "#111111", alignment: "center", fontSize: 16};
 }
 const {decodeWorksheet, encodeWorksheet} = await import("../../Public/worksheet-json.js");
-const {applyPatch, decodePatch, sheetPrint} = await import("../../Public/sheet-patch.js");
+const {applyPatch, decodePatch, printHash, sheetPrint} = await import("../../Public/sheet-patch.js");
 let sheet = {schemaVersion: 3, appearance: {theme:1,palette:1}, creator: "admin", title: "Próba", revision: 1, nodes: [
   {...node("outer", 0, 0, 300, 240), text: "outer\n\nchild"}, node("inner", 10, 10, 160, 120), node("child", 10, 10, 64, 40),
   node("outside", 340, 0, 100, 80), {...node("auto", -420, 0, 120, 60), fitText: true},
@@ -1061,6 +1061,112 @@ await step("A vásznon gépelt szöveg menet közben mentődik", async () => {
   await press("Visszavonás"); await save();
   assert.equal(edge("one").label, undefined, "a gépelés egyetlen visszavonási lépés");
   toggle("Escape", true); await tick();
+});
+await step("Gépelés közben nincs mentés: élő keret megy, a szöveg végén egy mentés", async () => {
+  // 2026-12-13: nyitott kapcsolatnál a gépelés ütemében csak a `typing` keret megy (az eltérés a MENTETT szövegtől), a
+  // mentés a mező elhagyásakor jön; biztonsági mentés a gépelés 5 mp-es szünetében. (Kapcsolat nélkül a régi út él:
+  // az előző szakasz.)
+  const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
+  const bela = {mine: false, id: "p2", name: "bela", color: "#d63636", node: null, viewing: false, away: false};
+  const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
+  const wait = async ms => { await new Promise(resolve => setTimeout(resolve, ms)); await tick(); };
+  await poll(Response.json({version: "t1", revision: sheet.revision, holds: 40, participants: [me, bela]}));
+  const sent = [], typed = () => sent.filter(item => item.typing);
+  socket.send = data => sent.push(JSON.parse(data));
+  socket.readyState = 1;
+  await properties("one");
+  await press("Címke szerkesztése");
+  const writes = patchBodies.length;
+  labelInput().props.onInput({target: {value: "Fel"}});
+  await wait(650);
+  assert.equal(patchBodies.length, writes, "gépelés közben nincs mentés");
+  assert.deepEqual(typed().at(-1), {typing: true, edge: "one", key: "label", at: 0, cut: 0, add: "Fel", size: 0, sum: printHash("")},
+    "az élő keret a mentett (üres) szövegtől való eltérést viszi");
+  assert.equal(edge("one").label, undefined, "a szerver lapja változatlan");
+  labelInput().props.onInput({target: {value: "Felirat"}});
+  await wait(650);
+  assert.equal(patchBodies.length, writes, "a második ütemben sincs mentés");
+  assert.equal(typed().at(-1).add, "Felirat", "a keret mindig a mentett szöveghez mér");
+  assert.ok(labelInput(), "a mező nyitva maradt");
+  typeInline("Felirat kész");
+  await save();
+  assert.equal(patchBodies.length, writes + 1, "a szöveg végén egyetlen mentés");
+  assert.equal(edge("one").label, "Felirat kész");
+  // Szünet a gépelésben (5 mp): biztonsági mentés, a mező nyitva marad.
+  await properties("one");
+  await press("Címke szerkesztése");
+  labelInput().props.onInput({target: {value: "Felirat kész!"}});
+  await wait(650);
+  assert.equal(patchBodies.length, writes + 1);
+  assert.deepEqual(typed().at(-1), {typing: true, edge: "one", key: "label", at: 12, cut: 0, add: "!", size: 12, sum: printHash("Felirat kész")},
+    "mentés után a keret az új mentett szöveghez mér");
+  await wait(5300);
+  assert.equal(patchBodies.length, writes + 2, "a gépelés szünetében mentés megy");
+  assert.equal(edge("one").label, "Felirat kész!");
+  assert.ok(labelInput(), "a mező a szünetbeli mentésnél is nyitva maradt");
+  // A mentettre visszaírt szöveg: a többieknél az ideiglenes szöveg megszűnik (üres eltérés), mentés nem megy.
+  labelInput().props.onInput({target: {value: "Felirat kész!?"}});
+  await wait(650);
+  assert.equal(typed().at(-1).add, "?");
+  labelInput().props.onInput({target: {value: "Felirat kész!"}});
+  await wait(650);
+  assert.deepEqual(typed().at(-1), {typing: true, edge: "one", key: "label", at: 0, cut: 0, add: "", size: 13, sum: printHash("Felirat kész!")},
+    "a visszaírt szövegnél üres eltérés megy");
+  typeInline("Felirat kész!");
+  await save();
+  assert.equal(patchBodies.length, writes + 2, "változatlan szövegnél nincs mentés");
+  delete socket.send;
+  delete socket.readyState;
+  await press("Visszavonás"); await save();
+  await press("Visszavonás"); await save();
+  assert.equal(edge("one").label, undefined, "visszavonva");
+  toggle("Escape", true); await tick();
+  await poll(Response.json({version: "t2", revision: sheet.revision, holds: 41, participants: [me]}));
+});
+await step("Más gépelt szövege élőben látszik (typing)", async () => {
+  // A fogott doboz / kijelölt vonal ideiglenes szövege a `typing` keretekből: nem helyi módosítás (nem mentődik), a
+  // mentés megérkezése véglegesít, mentés nélküli elengedésnél a mentett szöveg áll vissza.
+  const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
+  const bela = (node, edge) => ({mine: false, id: "p2", name: "bela", color: "#d63636", node, edge, viewing: false, away: false});
+  const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  // A vonal felirata a rajzolt vonal akadálymentes nevében is áll (felirat nélkül: „Vonal”).
+  const shown = () => find(n => n.props?.["data-edge"] === "one" && n.props["aria-label"] != null)?.props["aria-label"] ?? "";
+  const writesBefore = patchBodies.length, before = shown();
+  const typing = (add, base = "", extra = {}) => ({typing: true, edge: "one", key: "label", at: base.length, cut: 0, add, size: base.length, sum: printHash(base), ...extra});
+  await poll(Response.json({version: "y1", revision: sheet.revision, holds: 50, participants: [me, bela(null, "one")]}));
+  await frame(typing("Élő"));
+  assert.ok(shown().includes("Élő"), "az ideiglenes szöveg látszik: " + shown());
+  await frame(typing("Élő felirat"));
+  assert.ok(shown().includes("Élő felirat"), "a következő keret is a mentett szöveghez mér");
+  await frame(typing("Hibás", "más alap"));
+  assert.ok(shown().includes("Élő felirat"), "más mentett szöveghez mért keret kimarad");
+  await frame({...typing("Idegen"), edge: undefined, node: "outer", key: "text"});
+  assert.ok(!text(graphic("outer")).includes("Idegen"), "nem fogott dobozra nem hat");
+  // Üres eltérés: a mentett szöveg áll vissza.
+  await frame(typing(""));
+  assert.equal(shown(), before, "üres eltérésnél a mentett szöveg");
+  // Elengedés mentés nélkül: visszaáll.
+  await frame(typing("Elvész"));
+  assert.ok(shown().includes("Elvész"));
+  await poll(Response.json({version: "y2", revision: sheet.revision, holds: 51, participants: [me, bela(null, undefined)]}));
+  assert.equal(shown(), before, "mentés nélküli elengedésnél a mentett szöveg");
+  // A mentés megérkezése véglegesít.
+  await poll(Response.json({version: "y3", revision: sheet.revision, holds: 52, participants: [me, bela(null, "one")]}));
+  await frame(typing("Mentve"));
+  const from = sheet.revision;
+  edge("one").label = "Mentve";
+  sheet.revision++;
+  await frame({patch: {from, rev: sheet.revision, edges: encodeWorksheet({nodes: [], edges: [edge("one")]}).edges}});
+  await poll(Response.json({version: "y4", revision: sheet.revision, holds: 53, participants: [me]}));
+  assert.ok(shown().includes("Mentve"), "a mentett szöveg marad az elengedés után");
+  // Az ideiglenes szöveg nem helyi módosítás: mentés nem indul tőle.
+  await save();
+  assert.equal(patchBodies.length, writesBefore, "más gépelt szövege nem mentődik");
+  delete edge("one").label;
+  sheet.revision++;
+  await frame({patch: {from: sheet.revision - 1, rev: sheet.revision, edges: encodeWorksheet({nodes: [], edges: [edge("one")]}).edges}});
+  assert.equal(shown(), before);
 });
 await step("Konténerek", async () => {
   assert.equal(button("Konténer"), undefined);

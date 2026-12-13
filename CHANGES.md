@@ -7,7 +7,7 @@
 - **A más által fogott doboz csak önmagát zárja**: ha a mentésed egy más által közben megfogott dobozt is érintene, csak az marad ki, a többi változtatásod mentődik (eddig az egész mentés elveszett).
 - **Megszakadt kapcsolatnál a mentés magától újra megy**, és nem alkalmazódik kétszer.
 - **A többes kijelölés húzása a többieknél élőben látszik**, és a húzás idejére a csoport minden doboza foglalt: más nem jelölheti ki és nem módosíthatja. Ha ketten egyszerre fognák meg, az első nyer; a másiknál a húzás megszakad, üzenettel.
-- **A gépelt szöveg gépelés közben, kb. fél másodpercenként megjelenik a többieknél** (doboz szövege, vonal felirata; eddig a szövegmezőnél csak a szerkesztés végén, a dobozon szerkesztett szövegnél 2 másodpercenként).
+- **A gépelt szöveg gépelés közben, kb. fél másodpercenként megjelenik a többieknél** (doboz szövege, megjegyzése, neve, vonal felirata; eddig a szövegmezőnél csak a szerkesztés végén, a dobozon szerkesztett szövegnél 2 másodpercenként). **Gépelés közben a lap nem mentődik**: a többiek az éppen gépelt szöveget ideiglenesen látják, a mentés a szöveg befejezésekor megy (a mező elhagyása), biztonságból a gépelés 5 másodperces szünetében is.
 - **Más átméretezése is élőben látszik** (eddig csak az elengedés után).
 - **Más dobozmozgatása nem akad meg**, ha közben valaki más ment a lapon.
 - **A szerkesztő magától észreveszi és kijavítja, ha a lapja eltér a szerverétől**: a háttérben, külön kérés nélkül ellenőrzi a tartalmat; eltérésnél csendben újratölti a lapot (a mentetlen módosítások megmaradnak), és az Admin „Rendszer” listájába jelzés kerül arról, mi tért el.

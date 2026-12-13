@@ -1361,3 +1361,29 @@ private extension PatchRoom {
     let after = try check("a", sheet)
     #expect(after.synced?.revision == sheet.revision && after.drift == nil)
 }
+
+/// A gépelt szöveg élő kerete (TypingFrame): érvényesség, és a továbbított alak ugyanazt a keretet adja vissza.
+@Test func typingFrameValidation() throws {
+    func frame(_ json: String) -> TypingFrame? { try? JSONDecoder().decode(TypingFrame.self, from: Data(json.utf8)) }
+    func valid(_ json: String) -> Bool { frame(json)?.isValid == true }
+    let ok = try #require(frame(#"{"typing":true,"node":"n1","key":"text","at":3,"cut":2,"add":"é🙂 \"/","size":10,"sum":4000000000}"#))
+    #expect(ok.isValid)
+    let message = try #require(ok.message)
+    #expect(message.hasPrefix(TypingFrame.prefix) && message.utf8.count < TypingFrame.limit)
+    #expect(frame(message) == ok)
+    #expect(valid(#"{"typing":true,"edge":"e1","key":"label","at":0,"cut":0,"add":"","size":0,"sum":0}"#))
+    #expect(valid(#"{"typing":true,"node":"n1","key":"comment","at":0,"cut":4,"add":"x","size":4,"sum":1}"#))
+    // Érvénytelen: nem szövegmező, vonalnál dobozmező, mindkét / egyik célpont sem, a szövegen túli hely, negatív érték.
+    for bad in [#"{"typing":true,"node":"n1","key":"type","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
+                #"{"typing":true,"edge":"e1","key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
+                #"{"typing":true,"node":"n1","edge":"e1","key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
+                #"{"typing":true,"key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
+                #"{"typing":true,"node":"N 1","key":"text","at":0,"cut":0,"add":"x","size":0,"sum":0}"#,
+                #"{"typing":true,"node":"n1","key":"text","at":5,"cut":0,"add":"x","size":4,"sum":0}"#,
+                #"{"typing":true,"node":"n1","key":"text","at":2,"cut":3,"add":"x","size":4,"sum":0}"#,
+                #"{"typing":true,"node":"n1","key":"text","at":-1,"cut":0,"add":"x","size":4,"sum":0}"#,
+                #"{"typing":false,"node":"n1","key":"text","at":0,"cut":0,"add":"x","size":4,"sum":0}"#] {
+        #expect(!valid(bad), "\(bad)")
+    }
+    #expect(!valid(#"{"typing":true,"node":"n1","key":"text","at":0,"cut":0,"add":""# + String(repeating: "a", count: 100_001) + #"","size":0,"sum":0}"#))
+}

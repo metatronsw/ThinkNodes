@@ -184,7 +184,9 @@ lenyomástól a következő kirajzolt képkockáig.
 | `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
 | `syncCheck` | `true` | `false`: nincs szinkronellenőrzés (a lap tartalomkódja nem megy a hosszú lekérdezéssel, eltérésnél nincs csendes újratöltés). |
 | `syncProbe` | – | `true`: mérőfelület a szinkronellenőrzés próbáihoz (`window.__syncProbe`: `state()`, `corrupt(doboz, dx)` – mesterséges eltérés; `chrome-sync-peer.mjs`). |
-| `typingSave` | `500` | Gépelés közben a mentés felső korlátja ms-ban (az első leütéstől; 100–5000). `2000`: a 2026-12-13 előtti ütem. |
+| `typingSave` | `500` | A gépelés üteme ms-ban (az első leütéstől; 100–5000): ennyi időnként megy a gépelt szöveg élő kerete a többieknek (mentés nélkül), illetve – ahol élő keret nem mehet – a mentés. |
+| `typingLive` | `true` | `false`: gépelés közben élő keret helyett mentés megy a gépelés ütemében (a 2026-12-13 előtti működés). |
+| `typingIdle` | `5000` | Gépelés közben ennyi ms szünet után megy biztonsági mentés (500–60000); `0`: nincs, csak a mező elhagyásakor ment. |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-states-probe.mjs`, `safari-web-states.py`). |
 
 A régi, egy vászon-SVG-s rajzoló és a hozzá tartozó kapcsolók 2026-12-01-én megszűntek (nem kapcsolhatók vissza).

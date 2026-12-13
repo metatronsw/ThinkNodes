@@ -3,7 +3,7 @@
 // ment – ugyanazzal a hálózati forgalommal, mint a szerkesztő, és ugyanazzal a különbség-kóddal (Public/sheet-patch.js).
 // Méri a forgalmat (bájt, fajtánként) és a körútidőket. Tesztmódban (`run.sh --test`) minden példány külön „TesterN”;
 // fiókkal: TN_USER és TN_PASSWORD környezeti változó (a jelszót a futtató adja meg, a szkript nem tárolja).
-import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch, printDifference, sameContent, sheetPrint} from "../../Public/sheet-patch.js";
+import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch, printDifference, printHash, sameContent, sheetPrint} from "../../Public/sheet-patch.js";
 import {decodeWorksheet, encodeWorksheet} from "../../Public/worksheet-json.js";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -176,7 +176,7 @@ export class VirtualClient {
     socket.onopen = () => socket.send(this.client);
     socket.onmessage = event => {
       const frame = JSON.parse(event.data);
-      const kind = frame.patch ? "WebSocket: különbség" : frame.hold ? "WebSocket: foglalás" : frame.cursor ? "WebSocket: kurzor" : frame.delta || frame.node ? "WebSocket: mozgás" : "WebSocket: egyéb";
+      const kind = frame.patch ? "WebSocket: különbség" : frame.hold ? "WebSocket: foglalás" : frame.cursor ? "WebSocket: kurzor" : frame.typing ? "WebSocket: gépelés" : frame.delta || frame.node ? "WebSocket: mozgás" : "WebSocket: egyéb";
       this.bytes("received", kind, Buffer.byteLength(event.data));
       this.count(kind);
       if (frame.patch) this.receivePatch(frame.patch);
@@ -194,6 +194,14 @@ export class VirtualClient {
     this.bytes("sent", kind, Buffer.byteLength(text));
     this.socket.send(text);
     return true;
+  }
+  // Gépelt szöveg élő kerete (nem mentés): a fogott doboz `key` mezőjének eltérése a nyugtázott (mentett) szövegtől.
+  typing(node, key, value) {
+    const before = this.baseline.nodes.find(item => item.id === node)?.[key] ?? "";
+    let start = 0;
+    while (start < before.length && start < value.length && before[start] === value[start]) start++;
+    return this.send("WebSocket: gépelés", {typing: true, node, key, at: start, cut: before.length - start, add: value.slice(start),
+      size: before.length, sum: printHash(before)});
   }
   adoptPatch(patch) {
     if (patch.from !== this.baseline.revision) return false;

@@ -11,7 +11,8 @@
 //     --stall=8000,2500   véletlen megakadás: átlagosan ennyi ms-onként, legfeljebb ennyi ms-ig
 //     --drop=10000        a WebSocket bontása átlagosan ennyi ms-onként
 //     --pause=400         szünet egy résztvevő két mozdulata között (ms, átlag)
-//     --type=3            az első ennyi résztvevő húzás helyett gépel: egy fogott doboz szövegét menti fél másodpercenként
+//     --type=3            az első ennyi résztvevő húzás helyett gépel: egy fogott doboz szövegét fél másodpercenként élő
+//                         keretként küldi, és a szöveg végén (10 keret után) menti; --type-save: a régi út (minden ütem mentés)
 //     --corrupt           a végén az első résztvevő nyugtázott lapja mesterségesen elromlik (egy doboz elmozdul): a
 //                         szinkronellenőrzésnek észre kell vennie, és a résztvevőnek magától helyre kell állnia
 //     --seed=1            a véletlen választások (doboz, elmozdulás, szünet) magja: azonos maggal hasonló terhelés
@@ -27,7 +28,7 @@ const numbers = name => (flag(name)?.split("=")[1] ?? "").split(",").filter(Bool
 const [sheet = "test/szinkron/doboz-300", count = "5", seconds = "20"] = positional;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const pause = numbers("pause")[0] ?? 400;
-// --type=N: az első N résztvevő húzás helyett gépel (egy fogott doboz szövegét menti fél másodpercenként).
+// --type=N: az első N résztvevő húzás helyett gépel (élő keret fél másodpercenként, mentés a szöveg végén).
 const typists = numbers("type")[0] ?? 0;
 // Magozott véletlen (mulberry32): a terhelés futásról futásra hasonló (az időzítés miatt nem azonos).
 let seed = (numbers("seed")[0] ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
@@ -58,8 +59,15 @@ try {
   await Promise.all(clients.map(async (client, index) => {
     await sleep(index * 50);
     if (index < typists) {
-      // Gépelés (7. fázis): a résztvevő megfog egy dobozt, és a szövegét fél másodpercenként menti.
+      // Gépelés: a résztvevő megfog egy dobozt; a gépelt szöveg fél másodpercenként élő keretként megy (nem mentés), a
+      // szöveg végén (10 ütem, kb. 5 mp) egy mentés. `--type-save`: a 7. fázis útja, minden ütem mentés.
       let node = null, typed = 0;
+      const text = () => "Gépelt szöveg " + "abcdefghij".repeat(3).slice(0, typed % 30);
+      const store = () => client.save(board => {
+        const target = board.nodes.find(item => item.id === node);
+        if (!target) return false;
+        target.text = text();
+      });
       while (Date.now() < until) {
         if (!node) {
           const free = client.freeNodes(), pick = free[Math.floor(random() * free.length)];
@@ -68,14 +76,13 @@ try {
         }
         typed++;
         try {
-          if (await client.save(board => {
-            const target = board.nodes.find(item => item.id === node);
-            if (!target) return false;
-            target.text = "Gépelt szöveg " + "abcdefghij".repeat(3).slice(0, typed % 30);
-          })) moves++;
+          if (flag("type-save") || typed % 10 === 0) { if (await store()) moves++; }
+          else if (client.typing(node, "text", text())) client.count("gépelt keret");
         } catch (error) { client.count("hiba: " + (error.name ?? "ismeretlen")); }
         await sleep(500);
       }
+      // A szöveg befejezése: a még nem mentett gépelés mentése.
+      if (node && typed % 10) { try { if (await store()) moves++; } catch (error) { client.count("hiba: " + (error.name ?? "ismeretlen")); } }
       return;
     }
     while (Date.now() < until) {

@@ -88,6 +88,17 @@ Eltérések a tervtől a megvalósításban:
   helyett), a korlát `tnPerf.typingSave` kapcsolóval állítható (PERF.md). A fogadó célzott összefésülése nem készült el
   előtte: minden különbségnél a teljes lap fésülődik össze (lásd lent), és a szerver mentésenkénti költsége is a lap
   méretével nő – a mérés (szinkron-meresek-plan.md, D futás) szerint sok egyszerre gépelő résztvevőnél ez a korlát.
+  **Módosítva 2026-12-13-án (a felhasználó kérésére): gépelés közben nincs mentés.** Ha a függő módosítás csak a
+  szerkesztett doboz vagy vonal szövege (`text`, `comment`, `boxName`, `nameNote`, `hint`, illetve `label`), a gépelés
+  ütemében (`typingSave`, fél másodperc) csak egy `typing` keret megy a WebSocketen: a mező eltérése a MENTETT
+  szövegtől (`at`, `cut`, `add` UTF-16 egységekben; `size`, `sum`: a mentett szöveg hossza és FNV-kódja). A szerver
+  (`TypingFrame`, legfeljebb 8192 bájt – a motion-WebSocket keretkorlátja ennyire nőtt) a fogót ellenőrzi és
+  továbbítja; nem tárol, nincs sorszám. A fogadó (`receiveTyping`, `peerTexts`) csak akkor alkalmazza, ha nála is ez a
+  mentett szöveg; az ideiglenes szöveg – mint az élő átméretezésnél – a helyi lapra, a nyugtázott lapra és a
+  visszavonás alapjára egyszerre kerül, a mentés megérkezése véglegesít, mentés nélküli elengedésnél a mentett szöveg
+  áll vissza. A mentés a szöveg befejezésekor megy (a mező elhagyása: `finishField`); biztonsági mentés a gépelés
+  5 mp-es szünetében (`tnPerf.typingIdle`) és a lap háttérbe kerülésekor. Kapcsolat nélkül, más mezőknél (szám, szín,
+  választó, link) és példány doboznál marad a gépelés ütemű mentés; `tnPerf.typingLive: false`: mindig az.
 - Böngészős próba (2026-12-13, két Chrome, `Tests/Perf/chrome-sync-peer.mjs`; eredmény a mérési naplóban): a 2–7.
   fázis valódi böngészőben működik. Két hibát fogott, javítva: (1) a már átvett különbség WebSocket-kerete nem zárta
   le az élő mozgást (kétszeresen eltolt doboz); (2) a vásznon álló szövegmező csak a szerkesztés végén írt a lapba –

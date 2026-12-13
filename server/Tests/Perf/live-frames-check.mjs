@@ -4,6 +4,7 @@
 //   node Tests/Perf/live-frames-check.mjs [SZERVER] [LAP]
 import assert from "node:assert/strict";
 import {VirtualClient} from "./virtual-client.mjs";
+import {printHash} from "../../Public/sheet-patch.js";
 
 const base = process.argv[2] ?? "http://localhost:8888", sheet = process.argv[3] ?? "test/szinkron/doboz-300";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -48,6 +49,23 @@ assert.equal((await grab([])).status, 200);
 check(await b.select(two), "elengedés után kijelölhető");
 await b.select(null);
 
+// Gépelt szöveg élő kerete (nem mentés): csak a fogott doboz megengedett szövegmezőjére megy át, változatlan tartalommal.
+assert.ok(await a.select(one), "a küldő újra kijelölte az első dobozt");
+const stored = a.baseline.nodes.find(node => node.id === one).text ?? "";
+const typed = extra => ({typing: true, node: one, key: "text", at: stored.length, cut: 0, add: " gépelve", size: stored.length, sum: printHash(stored), ...extra});
+const revisionBefore = (await a.presence("poll")).json?.revision;
+check(await relayed(typed(), f => f.typing === true && f.node === one && f.key === "text" && f.add === " gépelve" && f.at === stored.length
+  && f.size === stored.length && f.sum === printHash(stored)), "a fogott doboz gépelt szövege (typing) átmegy");
+check(await relayed(typed({add: "é🙂".repeat(900)}), f => f.typing && f.add === "é🙂".repeat(900)), "512 bájtnál nagyobb gépelt keret is átmegy (ékezet, emoji)");
+check(await relayed(typed({key: "comment"}), f => f.typing && f.key === "comment"), "a megjegyzés mezője is");
+check(!await relayed(typed({node: two}), f => f.typing), "nem fogott doboz gépelt szövege nem megy át");
+check(!await relayed(typed({key: "type"}), f => f.typing), "nem szövegmező nem megy át");
+check(!await relayed(typed({at: stored.length + 5}), f => f.typing), "a szövegen túli hely nem megy át");
+check(!await relayed({...typed(), node: undefined, edge: "nincs"}, f => f.typing), "nem kijelölt vonal felirata nem megy át");
+check((await a.presence("poll")).json?.revision === revisionBefore, "a gépelt keret nem változtat a lap sorszámán (nem mentés)");
+check(a.socket?.readyState === 1, "a kapcsolat a nagy keret után is él");
+await a.select(null);
+
 // A kapcsolat bezárása felszabadítja a csoportzárat.
 assert.equal((await grab([two, three])).status, 200);
 const closing = seen.length;
@@ -57,5 +75,5 @@ check(seen.slice(closing).some(f => f.hold === hold?.hold && !f.grab), "a kapcso
 
 await a.close();
 await b.close();
-console.log(failed ? failed + " sikertelen ellenőrzés" : "Rendben: az élő mozgás keretei.");
+console.log(failed ? failed + " sikertelen ellenőrzés" : "Rendben: az élő mozgás és a gépelés keretei.");
 process.exit(failed ? 1 : 0);

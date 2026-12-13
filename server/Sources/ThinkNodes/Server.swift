@@ -1026,7 +1026,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return result
     }
 
-    application.webSocket("api", "motion", "**", maxFrameSize: 512) { req, socket in
+    // A keretek kicsik (mozgás, foglalás: 512 bájt alatt); a gépelt szöveg élő kerete lehet nagyobb (TypingFrame.limit).
+    application.webSocket("api", "motion", "**", maxFrameSize: WebSocketMaxFrameSize(integerLiteral: TypingFrame.limit)) { req, socket in
         guard let path = try? store.sheetPath(req.parameters.getCatchall()) else { socket.close(promise: nil); return }
         socket.onText { socket, client in live.attach(socket, path: path, client: client) }
     }
