@@ -160,7 +160,8 @@ globalThis.location = new URL("http://localhost/test");
 globalThis.WebSocket = window.WebSocket = class {
   constructor() { socket = this; }
 };
-let selectedNode, archiveNode, holdSelect = null, denySelect = false;
+let selectedNode, archiveNode, holdSelect = null, denySelect = false, denyGrab = false;
+const grabRequests = [];
 let writes = 0;
 const attachmentUploads = [];
 let svgUpload;
@@ -199,6 +200,11 @@ globalThis.fetch = async (url, options) => {
       if (holdSelect) await holdSelect;
       if (denySelect) return Response.json({reason: "Más már megfogta ezt a dobozt."}, {status: 409});
       selectedNode = node;
+    }
+    // Csoportzár (5. fázis): a kérések rögzítve; megtagadható (`denyGrab`).
+    if (action === "grab") {
+      grabRequests.push(JSON.parse(options.body).nodes);
+      if (denyGrab) return Response.json({reason: "bela már fogja a kijelölés egy részét."}, {status: 423});
     }
     if (action === "checkpoint") checkpoint = structuredClone(sheet);
     if (action === "resign") {
@@ -862,6 +868,80 @@ await step("Téglalapos kijelölés, csoport, igazítás", async () => {
   assert.equal(model("outer").verticalAlignment,"top");
   await press("Visszavonás"); await save();
   assert.equal(model("outer").alignment,"center");
+});
+await step("Csoportzár és élő csoportos húzás (grab)", async () => {
+  // docs/szinkron-modositasok-plan.md, 5. fázis: más húzott csoportja a foglalás-keretből (`grab`) ismert, és egyetlen
+  // közös eltolással mozog; a mozgás nem a lapsorszámhoz kötött, a mentés megérkezése vagy az elengedés zárja le.
+  const shownAt = id => {
+    const g = graphic(id), [, x, y] = /translate\(([^ ]+) ([^)]+)\)/.exec(g.props.transform);
+    const lifted = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/.exec(String(g.closest(".world-svg")?.style.transform ?? ""));
+    return "translate(" + (+x + (lifted ? +lifted[1] : 0)) + " " + (+y + (lifted ? +lifted[2] : 0)) + ")";
+  };
+  const at = (id, dx = 0, dy = 0) => "translate(" + (model(id).position.x + dx) + " " + (model(id).position.y + dy) + ")";
+  const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
+  const bela = {mine: false, id: "p2", name: "bela", color: "#d63636", node: null, viewing: false, away: false};
+  const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  await poll(Response.json({version: "g1", revision: sheet.revision, holds: 20, participants: [me, bela]}));
+  await frame({hold: "p2", seq: 21, viewing: false, grab: ["auto", "outside"]});
+  await frame({grab: "p2", revision: sheet.revision - 1, delta: {x: 30, y: 10}});
+  assert.equal(shownAt("outside"), at("outside", 30, 10), "a csoport tagja a közös eltolással látszik (régebbi sorszámú keretnél is)");
+  assert.equal(shownAt("auto"), at("auto", 30, 10), "a csoport minden tagja mozog");
+  assert.equal(shownAt("outer"), at("outer"), "a csoporton kívüli doboz nem");
+  // A csoport mentése megérkezik: a mozgás lezárul, nincs kettős eltolás.
+  const from = sheet.revision;
+  model("outside").position.x += 32; model("auto").position.x += 32;
+  sheet.revision++;
+  await frame({patch: {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside"), model("auto")]}).nodes}});
+  assert.equal(shownAt("outside"), at("outside"), "a mentés megérkezése lezárja a mozgást");
+  assert.equal(shownAt("auto"), at("auto"));
+  // Záró keret, illetve elengedés (a foglalás megszűnik).
+  await frame({grab: "p2", revision: sheet.revision, delta: {x: -16, y: 0}});
+  assert.equal(shownAt("outside"), at("outside", -16, 0));
+  await frame({grab: "p2", revision: sheet.revision});
+  assert.equal(shownAt("outside"), at("outside"), "a záró keret megszünteti az eltolást");
+  await frame({grab: "p2", revision: sheet.revision, delta: {x: 8, y: 8}});
+  await frame({hold: "p2", seq: 22, viewing: false});
+  assert.equal(shownAt("auto"), at("auto"), "elengedés után nincs eltolás");
+  model("outside").position.x -= 32; model("auto").position.x -= 32;
+  sheet.revision++;
+  await frame({patch: {from: sheet.revision - 1, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside"), model("auto")]}).nodes}});
+
+  // Küldés: a többes kijelölés húzása lefoglalja a tagokat, közös eltolást küld, a mentés után elenged.
+  const sent = [];
+  socket.readyState = 1;
+  socket.send = text => sent.push(JSON.parse(text));
+  const dragGroup = async (x, y) => {
+    selectArea(-160,-130,160,130); await tick();
+    canvas().props.onPointerdownCapture(event(canvas(),0,0,{target:{closest: selector => selector.includes("[data-node]") ? {dataset:{node:"outer"}} : null}}));
+    canvas().props.onPointermove(event(canvas(),x,y));
+    await tick(); await tick();
+    canvas().props.onPointerup(event(canvas(),x,y));
+    await save();
+  };
+  grabRequests.length = 0;
+  await dragGroup(25, 35);
+  assert.deepEqual([...grabRequests[0]].sort(), ["child", "inner", "outer"], "a húzás indulása lefoglalja a csoportot");
+  assert.deepEqual(grabRequests.at(-1), [], "a mentés után elengedi");
+  assert.equal(grabRequests.length, 2);
+  assert.deepEqual(sent.filter(item => item.grab === true).at(-1)?.delta, {x: 25, y: 35}, "a közös eltolás megy a többieknek");
+  assert.deepEqual(model("outer").position, {x: 25, y: 35});
+  await press("Visszavonás"); await save();
+  assert.deepEqual(model("outer").position, {x: 0, y: 0});
+  // Elutasítás (más előbb fogta meg valamelyik tagot): a húzás megszakad, semmi nem mozdul.
+  denyGrab = true;
+  grabRequests.length = 0; sent.length = 0;
+  const revision = sheet.revision;
+  await dragGroup(40, 20);
+  denyGrab = false;
+  assert.equal(grabRequests.length, 1);
+  assert.deepEqual(model("outer").position, {x: 0, y: 0}, "az elutasított húzás nem ment semmit");
+  assert.equal(sheet.revision, revision);
+  assert.ok(sent.some(item => item.grab === true && !item.delta), "a megszakadt húzás záró keretet küld");
+  delete socket.send;
+  delete socket.readyState;
+  await poll(Response.json({version: "g2", revision: sheet.revision, holds: 23, participants: [me]}));
+  selectArea(-160,-130,160,130); await tick();
 });
 // A panel mezői helyett a címke a vásznon, helyben szerkeszthető; a módosítás egy lépésben visszavonható.
 await step("Vonalcímke a vásznon, visszavonás", async () => {

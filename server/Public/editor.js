@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=10";
+import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=11";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
@@ -1402,9 +1402,14 @@ createApp({
       board.value?.nodes.filter(node => isBox(node) && node.text).map(node => node.text)
     )]);
     const motions = shallowRef(new Map());
+    // A mozgás nem a lapsorszámhoz kötött (5. fázis): a fogott dobozt csak a fogója mozgatja, más közbeni mentése nem
+    // szakítja meg a látványt. A mozgás a doboz mentésének megérkezésekor (a különbség érinti), a foglalás megszűnésekor
+    // vagy a záró keretnél ér véget (pruneMotions). A húzott csoport közös eltolása `"@" + résztvevő` kulccsal él; a
+    // tagjait a résztvevő csoportzára adja (grabHolders).
     function receiveMotion(frame) {
       if (!frame) { motions.value = new Map(); return; }
-      if (frame.revision !== board.value?.revision) return;
+      if (typeof frame.grab === "string") frame = {node: "@" + frame.grab, revision: frame.revision, delta: frame.delta};
+      else if (frame.ping && frame.revision !== board.value?.revision) return;
       if (frame.ping) {
         if (frame.point) flashPoint(canvas.value?.querySelector("[data-scene]"), frame.point, 24, 24, "node-ping", frame.color || undefined);
         else flashNode(canvas.value, frame.node, frame.color || undefined);
@@ -1423,6 +1428,27 @@ createApp({
       else next.delete(frame.node);
       motions.value = next;
       glideMotion(frame);
+    }
+    // A dobozra (vagy valamelyik konténerére) érvényes távoli mozgás: a sajátja, vagy a fogójának közös csoporteltolása.
+    function motionFor(node, index, moving = motions.value) {
+      const grabs = grabHolders.value;
+      for (const item of node.parent ? [node, ...ancestors(node, index)] : [node]) {
+        const own = moving.get(item.id);
+        if (own) return own;
+        const holder = grabs.size ? grabs.get(item.id) : null, shared = holder && moving.get("@" + holder.id);
+        if (shared) return shared;
+      }
+      return null;
+    }
+    // A megszűnt mozgások kiszórása: a fogó már nem fogja, vagy a mentése megérkezett (`touched`: a különbség dobozai).
+    function pruneMotions(touched, floor) {
+      if (!motions.value.size) return;
+      motions.value = new Map([...motions.value].filter(([id, frame]) => {
+        if (floor != null && frame.revision < floor) return false;
+        if (id[0] !== "@") return !touched?.has(id) && !!occupied(id);
+        const holder = peers.value.find(peer => !peer.mine && peer.id === id.slice(1));
+        return !!holder?.grab?.length && !(touched && holder.grab.some(member => touched.has(member)));
+      }));
     }
     // Más felhasználó dobozmozgatásának simítása (lineáris interpoláció). A mozgás `rate` ms-onként érkezik (alapból 100):
     // lépésenként kirakva a doboz ugrálna. A megjelenített eltolás (`motionShown`) ezért az előző megjelenített helyről
@@ -1814,8 +1840,7 @@ createApp({
       const drag = gesture.value;
       if (drag?.type === "batch" && drag.members.has(node.id)) return shifted(node.position, drag.delta);
       if (motions.value.size) {
-        const motion = [node, ...ancestors(node, nodeLookup())].map(n => motions.value.get(n.id))
-          .find(m => m && m.revision === board.value.revision);
+        const motion = motionFor(node, nodeLookup());
         if (motion) { const delta = shownDelta(motion); return {x: node.position.x + delta.x, y: node.position.y + delta.y}; }
       }
       return node.position;
@@ -2247,7 +2272,8 @@ createApp({
       if (state.holds < holdSeq) {
         const known = new Map(peers.value.map(peer => [peer.id, peer]));
         list = list.map(peer => peer.mine || !known.has(peer.id) ? peer
-          : {...peer, node: known.get(peer.id).node, edge: known.get(peer.id).edge, viewing: known.get(peer.id).viewing, idle: known.get(peer.id).idle});
+          : {...peer, node: known.get(peer.id).node, edge: known.get(peer.id).edge, viewing: known.get(peer.id).viewing, idle: known.get(peer.id).idle,
+            grab: known.get(peer.id).grab});
       } else if (state.holds != null) holdSeq = state.holds;
       peers.value = list;
       if (Array.isArray(state.projectPeople)) projectPeople.value = state.projectPeople;
@@ -2362,7 +2388,13 @@ createApp({
     }
     // Foglalt doboz: más fogja. A tétlen foglalás (1 perce fogja, és azóta nem csinált semmit) nem akadály: kijelöléskor
     // átvehető (Collaboration.swift select).
-    const occupied = id => peers.value.find(p => !p.mine && !p.viewing && !p.idle && p.node === id);
+    // Csoportzár: más éppen húzott többes kijelölésének dobozai (doboz → résztvevő); a húzás idejére foglaltak.
+    const grabHolders = computed(() => {
+      const holders = new Map();
+      for (const peer of peers.value) if (!peer.mine && peer.grab) for (const id of peer.grab) holders.set(id, peer);
+      return holders;
+    });
+    const occupied = id => peers.value.find(p => !p.mine && !p.viewing && !p.idle && p.node === id) ?? grabHolders.value.get(id);
     const groupBlocked = node => moveGroup(node).some(member => occupied(member.id));
     function enqueue(task) {
       const next = queued.then(task);
@@ -2428,20 +2460,20 @@ createApp({
       const index = peers.value.findIndex(peer => peer.id === frame.hold && !peer.mine);
       if (index < 0) return;   // még ismeretlen résztvevő: a jelenlét következő állapota hozza
       const peer = peers.value[index], node = frame.node ?? null, edge = frame.edge ?? null, viewing = !!frame.viewing;
-      if ((peer.node ?? null) === node && (peer.edge ?? null) === edge && !!peer.viewing === viewing && !peer.idle) return;
+      const grab = frame.grab?.length ? frame.grab : undefined;
+      if ((peer.node ?? null) === node && (peer.edge ?? null) === edge && !!peer.viewing === viewing && !peer.idle
+          && (peer.grab ?? []).join("\n") === (grab ?? []).join("\n")) return;
       const next = peers.value.slice();
-      next[index] = {...peer, node, edge, viewing, idle: false};
+      next[index] = {...peer, node, edge, viewing, idle: false, grab};
       peers.value = next;
-      motions.value = new Map([...motions.value].filter(([id, motion]) =>
-        motion.revision === board.value.revision && occupied(id)));
+      pruneMotions();
     }
     function receivePatch(patch) {
       enqueue(async () => {
         if (patch.rev <= baseline.revision) return;
         if (perfOptions.sync === "full" || !adoptPatch(patch)) await catchUp();
         settleWires();
-        motions.value = new Map([...motions.value].filter(([id, frame]) =>
-          frame.revision === board.value.revision && occupied(id)));
+        pruneMotions(new Set((patch.nodes ?? []).map(node => node.id)));
       }).catch(() => {});   // hálózati hiba: a hosszú lekérdezés következő állapota újra pótol
     }
 
@@ -2814,11 +2846,12 @@ createApp({
       takeParticipants(state);
       receivePresentation(state.presentation);
       resumePresentation(state);
+      let caughtUp = false;
       if (state.revision > baseline.revision) await enqueue(async () => {
-        if (state.revision > baseline.revision) { await catchUp(); settleWires(); }
+        if (state.revision > baseline.revision) { await catchUp(); settleWires(); caughtUp = true; }
       });
-      motions.value = new Map([...motions.value].filter(([id, frame]) =>
-        frame.revision === board.value.revision && occupied(id)));
+      // Pótlás után (nem tudni, mely dobozokat érintette) a régebbi lapváltozathoz küldött mozgások megszűnnek.
+      pruneMotions(null, caughtUp ? board.value.revision : null);
       if (initialNode) {
         const id = initialNode;
         initialNode = null;
@@ -5631,6 +5664,7 @@ createApp({
             delta.y = bounds ? limit(delta.y, Math.min(0,-n.height/2-bounds.top), Math.max(0,n.height/2-bounds.bottom)) : limit(delta.y,-n.height,n.height);
           }
           operation.delta = delta;
+          if (operation.type === "batch" && operation.moved) shareBatch(operation);
           return;
         }
         if (operation.type === "resize") {
@@ -5710,11 +5744,12 @@ createApp({
         modifiers(event);
         pointerScreen = {x: event.clientX, y: event.clientY, pointerId: event.pointerId};
       } else if (!cancel) updatePointer(event);
+      if (operation.type === "batch" && cancel) releaseBatch(operation, false);
       if (insertion.value) {
         if (cancel) insertion.value = null;
         else commitInsertion();
       } else if (operation.type === "rectangle" && operation.moved && !cancel) selectRectangle(operation);
-      else if (operation.type === "batch" && operation.moved && !cancel) finishBatch(operation);
+      else if (operation.type === "batch" && operation.moved && !cancel) { finishBatch(operation); releaseBatch(operation, true); }
       else if (operation.type === "text" && operation.moved && !cancel && !operation.locked) {
         const node = nodeMap.value.get(operation.nodeID);
         const drawn = drawnNode(node.id);
@@ -6059,6 +6094,36 @@ createApp({
       return result;
     }
 
+    // Csoportzár és élő csoportos húzás (docs/szinkron-modositasok-plan.md, 5. fázis): a többes kijelölés húzásának
+    // indulásakor a tagok lefoglalása (`grab`; a húzás nem vár a válaszra), közben egyetlen közös eltolás megy a
+    // többieknek a `--rate` ütemében. Elutasításnál (más előbb fogta meg valamelyiket) a húzás megszakad. Elengedés:
+    // a mozdulat mentése után (save), mentés nélkül azonnal; a szerveren kapcsolatbontáskor és tétlenségnél is.
+    // 2000 doboz fölött nincs foglalás és élő látvány (az ütközést a mentés „első nyer” szabálya rendezi).
+    let grabRelease = false;
+    function shareBatch(operation) {
+      if (readOnly || !online.value || operation.members.size > 2000) return;
+      if (operation.grab === undefined) {
+        operation.grab = "pending";
+        live.grab([...operation.members]).then(() => { if (operation.grab) operation.grab = "held"; }, error => {
+          operation.grab = null;
+          if (error.status !== 423) return;
+          live.endGroupMotion(baseline.revision);
+          if (gesture.value === operation) { gesture.value = null; problem.value = error.message; }
+        });
+      }
+      if (operation.grab && operation.delta) live.motion({grab: true, revision: baseline.revision, delta: operation.delta});
+    }
+    function releaseBatch(operation, moved) {
+      if (!operation.grab) return;
+      operation.grab = null;
+      // Mentett mozdulatnál az utolsó eltolás a mentés megérkezéséig a helyén tartja a csoportot a többieknél.
+      if (moved && dirty.value) { live.flushMotion(); grabRelease = true; }
+      else { live.endGroupMotion(baseline.revision); dropGrab(); }
+    }
+    function dropGrab() {
+      grabRelease = false;
+      enqueue(() => live.grab([])).catch(() => {});
+    }
     function finishBatch(drag) {
       if (!batch.value || batchBlocked(drag.members)) return;
       const boxes = new Map();
@@ -6608,8 +6673,11 @@ createApp({
     async function save() {
       if (readOnly) return;
       if (!online.value || gesture.value?.type === "endpoint") return;
-      try { await enqueue(commit); }
-      catch (error) {
+      try {
+        await enqueue(commit);
+        if (grabRelease && !dirty.value) dropGrab();
+      } catch (error) {
+        if (grabRelease) { live.endGroupMotion(baseline.revision); dropGrab(); }
         if (held.value) live.endMotion(held.value, baseline.revision);
         problem.value = error.name === "TimeoutError" ? "A mentés nem ért célba, újrapróbálkozás…" : error.message;
         if (!error.status || error.status >= 500) setTimeout(() => { if (dirty.value) save(); }, 1200);
@@ -11854,7 +11922,7 @@ createApp({
       const shifts = new Map(), index = nodeMap.value;
       for (const node of current.nodes) {
         if (nodeUiOf(node.id).batch) continue;
-        const motion = (node.parent ? [node, ...ancestors(node, index)] : [node]).map(n => moving.get(n.id)).find(m => m && m.revision === current.revision);
+        const motion = motionFor(node, index, moving);
         if (motion) shifts.set(node.id, shownDelta(motion));
       }
       return shifts;
@@ -14005,7 +14073,7 @@ createApp({
           single: !group && item?.kind === "node" && item.id === id && held.value === id,
           textDrag: drag?.type === "text" && drag.nodeID === id, resizing: drag?.type === "resize" && drag.nodeID === id,
           batch: !!members?.has(id),
-          shifted: !!members?.has(id) || (moving.size > 0 && (moving.has(id) || (!!node.parent && ancestors(node, index).some(parent => moving.has(parent.id))))),
+          shifted: !!members?.has(id) || (moving.size > 0 && !!motionFor(node, index, moving)),
         });
       }
       for (const edge of sceneEdges.value) {

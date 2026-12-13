@@ -1,6 +1,6 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b és a 4. fázis (a szobánkénti zár nélkül) megvalósítva, egységtesztekkel és virtuális
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül) és az 5. fázis megvalósítva, egységtesztekkel és virtuális
 résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
 Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
@@ -49,6 +49,24 @@ Eltérések a tervtől a megvalósításban:
     és az admin rendszerjelzést kap (a mentési hibák között).
   - **A szobánkénti zár elmaradt:** a mentés a zár alatt már nem ír teljes fájlt, így a közös zár rövid ideig foglalt.
     Akkor érdemes megcsinálni, ha a hiteles (release) mérés szerint a zár még mindig szűk keresztmetszet.
+- 5. fázis, ahogy elkészült:
+  - **Csoportzár:** a többes kijelölés húzásának indulásakor `grab` jelenléti kérés a tagokkal (legfeljebb 2000); a
+    szerver a résztvevő `grab` halmazában tartja. Elutasítva (423), ha bármelyik tagot más fogja (kijelölte és nem
+    tétlen, vagy a saját csoportjával húzza) – az nyer, aki előbb fogta meg; a húzás a kliensen megszakad, üzenettel.
+    A csoport tagját más nem jelölheti ki, a mentése (különbség) azon a dobozon kimarad, a teljes mentés (régi út,
+    AI ügynök) elutasítva. A foglalás a `hold` keretben (`grab` lista) és a jelenlét állapotában megy a többieknek.
+  - **Elengedés:** a kliens a mozdulat mentése után enged el (üres `grab`), mentés nélkül azonnal; a szerveren a
+    kapcsolat bezárásakor, 20 mp tétlenség után (a mozgáskeretek frissítik), visszaállításnál és a kijelölés
+    átadásakor is megszűnik. A törölt doboz kikerül a csoportból.
+  - **Élő csoportos húzás:** egyetlen közös eltolás megy (`{"grab": true, "revision", "delta"}` → a többieknek
+    `{"grab": résztvevő, …}`), a `--rate` ütemében; a fogadó a csoport tagjait a foglalásból ismeri, a simítás a
+    meglévő (`"@" + résztvevő` kulccsal). 2000 doboz fölött nincs foglalás és élő látvány.
+  - **A mozgáskeret nem a lapsorszámhoz kötött:** a szerver és a fogadó sem dobja el más sorszámnál (mozdulatsorszám
+    – `g` – nem kellett hozzá). A mozgás a fogadónál akkor ér véget, amikor a doboz mentése megérkezik (a különbség
+    érinti), a foglalás megszűnik, vagy záró keret jön; pótlás (teljes letöltés) után a régebbi sorszámú mozgások
+    megszűnnek.
+  - Kimaradt: a csoporttal együtt húzott szabad végű vonalak élő látványa (a dobozokhoz kötött vonalak követik a
+    dobozokat), és a más által húzott csoport tagjainak külön jelölése (a mozgásuk látszik).
 - Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 

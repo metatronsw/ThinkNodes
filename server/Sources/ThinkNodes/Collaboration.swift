@@ -67,6 +67,8 @@ struct Participant: Content {
     /// Csak a saját sorban, amíg válaszra vár: egy AI ügynök (MCP `request_selection`) elkéri a kijelölésedet; a szerkesztő
     /// „Átadom” / „Nem” kérdést mutat (`handover` művelet).
     var handover: HandoverRequest? = nil
+    /// Csoportzár: a résztvevő által éppen húzott többes kijelölés dobozai (más nem jelölheti ki, nem módosíthatja).
+    var grab: [String]? = nil
 }
 
 /// Kijelölés elkérése: az azonosító (a válaszhoz), a kérő felhasználó (az ő AI ügynöke kéri) és az érintett dobozok száma.
@@ -181,6 +183,9 @@ final class Collaboration: @unchecked Sendable {
         var wanted: LostHold?
         /// Többes kijelölés (keretezés, Shift-kattintás) dobozai: csak tájékoztató (az MCP `selections` látja), nem foglal.
         var group: [String] = []
+        /// Csoportzár (5. fázis): a többes kijelölés húzásának idejére lefoglalt dobozok. Más nem jelölheti ki és nem
+        /// módosíthatja őket; elengedéskor, kapcsolatbontáskor és `Room.grabHold` tétlenség után felszabadul.
+        var grab: Set<String> = []
         /// Válaszra váró kijelölés-elkérés (MCP `request_selection`).
         var handover: HandoverRequest?
         /// Rajzeszköz-üzenetek kerete (CODEX F1): a kliens 100 ms-onként küld, a keret ennek kétszerese (másodpercenként
@@ -251,8 +256,9 @@ final class Collaboration: @unchecked Sendable {
         }
 
         static func holdFrame(_ peer: Peer, seq: Int) -> String? {
-            struct Frame: Encodable { let hold: String; let seq: Int; let node: String?; let edge: String?; let viewing: Bool }
-            let frame = Frame(hold: peer.cursorID, seq: seq, node: peer.node, edge: peer.edge, viewing: peer.viewing)
+            struct Frame: Encodable { let hold: String; let seq: Int; let node: String?; let edge: String?; let viewing: Bool; let grab: [String]? }
+            let frame = Frame(hold: peer.cursorID, seq: seq, node: peer.node, edge: peer.edge, viewing: peer.viewing,
+                              grab: peer.grab.isEmpty ? nil : peer.grab.sorted())
             return (try? JSONEncoder().encode(frame)).map { String(decoding: $0, as: UTF8.self) }
         }
 
@@ -316,6 +322,16 @@ final class Collaboration: @unchecked Sendable {
                 idleChanged = true
             }
             if !expired.isEmpty || idleChanged { changed() }
+            // Beragadt csoportzár (a húzás mozgáskeretei frissítik a tevékenységet): tétlenség után felszabadul.
+            for (id, peer) in peers where !peer.grab.isEmpty && peer.active.duration(to: .now) >= Room.grabHold {
+                peers[id]?.grab = []
+                announceHold(id)
+            }
+        }
+        static let grabHold: Duration = .seconds(20)
+        /// A más (nem `client`) résztvevők által a húzás idejére lefoglalt dobozok.
+        func grabbed(except client: String?) -> Set<String> {
+            peers.reduce(into: Set<String>()) { result, entry in if entry.key != client { result.formUnion(entry.value.grab) } }
         }
 
         /// Fiók nélküli résztvevő színe: a palettának a szobában még nem használt színe (a fiókok színe a beállításokból jön).
@@ -539,7 +555,27 @@ final class Collaboration: @unchecked Sendable {
                     if room.checkpoint == nil { room.checkpoint = board; room.changed() }
                 }
                 room.peers[client]?.seen = .now
-                if ["select", "ping", "present", "unpresent", "checkpoint", "resign", "group", "handover"].contains(action) { room.peers[client]?.active = .now }
+                if ["select", "ping", "present", "unpresent", "checkpoint", "resign", "group", "grab", "handover"].contains(action) { room.peers[client]?.active = .now }
+                // Csoportzár a húzás idejére (5. fázis): a kért dobozok lefoglalása; üres lista: elengedés. Ha bármelyiket
+                // más fogja (kijelölte és nem tétlen, vagy a saját csoportjával húzza), a kérés elutasítva (423) – az nyer,
+                // aki előbb fogta meg.
+                if action == "grab" {
+                    guard access.editable else { throw Abort(.forbidden) }
+                    let present = Set(board.nodes.map(\.id))
+                    let wanted = Set((nodes ?? []).prefix(2_000).filter { present.contains($0) })
+                    if !wanted.isEmpty {
+                        let others = room.peers.filter { $0.key != client && !$0.value.viewing }
+                        if let owner = others.values.first(where: { peer in
+                            !peer.grab.isDisjoint(with: wanted) || (peer.node.map(wanted.contains) == true && !peer.isIdle(idleHold))
+                        }) {
+                            throw Abort(.locked, reason: "\(owner.name ?? "Vendég") már fogja a kijelölés egy részét.")
+                        }
+                    }
+                    if room.peers[client]?.grab != wanted {
+                        room.peers[client]?.grab = wanted
+                        room.announceHold(client)
+                    }
+                }
                 // Többes kijelölés (csak tájékoztató, nem foglal): a lapon lévő dobozok, legfeljebb 2000. A többiek nem
                 // kapnak róla jelzést (a szoba verziója nem változik).
                 if action == "group" {
@@ -560,6 +596,7 @@ final class Collaboration: @unchecked Sendable {
                             room.peers[id]?.node = nil
                             room.peers[id]?.edge = nil
                             room.peers[id]?.group = []
+                            room.peers[id]?.grab = []
                             room.peers[id]?.idle = false
                         }
                     }
@@ -623,6 +660,9 @@ final class Collaboration: @unchecked Sendable {
                     guard viewing ? user != nil : access.editable else { throw Abort(.forbidden) }
                     if let node {
                         guard board.nodes.contains(where: { $0.id == node }) else { throw Abort(.notFound) }
+                        if !viewing, let holder = room.peers.first(where: { $0.key != client && $0.value.grab.contains(node) }) {
+                            throw Abort(.locked, reason: "\(holder.value.name ?? "Vendég") éppen mozgatja ezt a dobozt.")
+                        }
                         if !viewing, let owner = room.peers.first(where: { $0.key != client && !$0.value.viewing && $0.value.node == node }) {
                             // Tétlen foglalás (legalább `idleHold` ideje fogja, és azóta nem csinált semmit): átvehető;
                             // a régi gazdája a következő lekérdezésben értesül (`lost`).
@@ -681,7 +721,8 @@ final class Collaboration: @unchecked Sendable {
             }.map {
                 Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1), display: $0.value.display, mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
                             idle: $0.value.idle, lost: $0.key == client ? $0.value.lost : nil,
-                            wanted: $0.key == client ? $0.value.wanted : nil, handover: $0.key == client ? $0.value.handover : nil)
+                            wanted: $0.key == client ? $0.value.wanted : nil, handover: $0.key == client ? $0.value.handover : nil,
+                            grab: $0.value.grab.isEmpty ? nil : $0.value.grab.sorted())
             })
             // Az átvételről (és az átvételi kísérletről) szóló értesítés egyszer megy ki.
             if room.peers[client]?.lost != nil { room.peers[client]?.lost = nil }
@@ -759,10 +800,13 @@ final class Collaboration: @unchecked Sendable {
                 guard let room = rooms[path.url] else { return }
                 let holders = room.peers.filter { $0.key != client && !$0.value.viewing && $0.value.node != nil
                     && !(ownSelections && $0.value.name == user?.name) }
-                guard !holders.isEmpty else { return }
+                let grabbed = room.grabbed(except: client)
+                guard !holders.isEmpty || !grabbed.isEmpty else { return }
                 let submitted = Dictionary(sheet.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 // Removing the last cable also removes its orphaned connection point.
                 let changed = Set(current.nodes.filter { submitted[$0.id] != $0 && !($0.isJunction && submitted[$0.id] == nil) }.map(\.id))
+                // Más éppen húzott csoportja (csoportzár): senki nem módosíthatja, az AI ügynök sem veheti át.
+                guard changed.isDisjoint(with: grabbed) else { throw Abort(.locked, reason: "A dobozt egy másik felhasználó éppen mozgatja.") }
                 let touched = holders.filter { changed.contains($0.value.node!) }
                 guard !touched.isEmpty else { return }
                 guard agent, let user else { throw Abort(.locked, reason: "A dobozt egy másik felhasználó jelölte ki.") }
@@ -786,6 +830,10 @@ final class Collaboration: @unchecked Sendable {
                 for (id, peer) in room.peers {
                     if let node = peer.node, restoring || !ids.contains(node) { room.peers[id]?.node = nil; presenceChanged = true }
                     if let edge = peer.edge, restoring || !edges.contains(edge) { room.peers[id]?.edge = nil; presenceChanged = true }
+                    if !peer.grab.isEmpty, restoring || !peer.grab.isSubset(of: ids) {
+                        room.peers[id]?.grab = restoring ? [] : peer.grab.intersection(ids)
+                        presenceChanged = true
+                    }
                 }
                 for item in taken where room.peers[item.peer]?.node == item.node {
                     let own = room.peers[item.peer]?.name == user?.name
@@ -874,6 +922,7 @@ final class Collaboration: @unchecked Sendable {
             }
             // Más által fogott doboz (mint a teljes mentésnél, de csak az az egy doboz marad ki).
             let held = Set(room.peers.filter { $0.key != client && !$0.value.viewing }.values.compactMap(\.node))
+                .union(room.grabbed(except: client))
             let nodes = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let edges = Dictionary(current.edges.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             var accepted = patch
@@ -1138,10 +1187,29 @@ final class Collaboration: @unchecked Sendable {
                 let revision: Int
                 let delta: Point?
             }
+            // A húzott csoport (csoportzár) közös eltolása: egyetlen `delta`, nem dobozonkénti adat. A fogadók a küldő
+            // csoportját a foglalás-keretből (`hold` … `grab`) ismerik. `delta` nélkül: a mozgás vége.
+            struct GroupMotion: Decodable { let grab: Bool; let revision: Int; let delta: Point? }
+            if let frame = try? JSONDecoder().decode(GroupMotion.self, from: Data(text.utf8)) {
+                guard frame.grab, frame.delta.map({ abs($0.x) <= 200_000 && abs($0.y) <= 200_000 }) ?? true else { return }
+                self?.lock.withLock {
+                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                          !sender.viewing, !sender.grab.isEmpty || frame.delta == nil,
+                          sender.seen.duration(to: .now) < .seconds(45) else { return }
+                    struct Relay: Encodable { let grab: String; let revision: Int; let delta: Point? }
+                    guard let data = try? JSONEncoder().encode(Relay(grab: sender.cursorID, revision: frame.revision, delta: frame.delta)) else { return }
+                    let message = String(decoding: data, as: UTF8.self)
+                    self?.rooms[path.url]?.peers[client]?.active = .now
+                    for (id, peer) in room.peers where id != client && peer.seen.duration(to: .now) < .seconds(45) { peer.socket?.send(message) }
+                }
+                return
+            }
             guard text.utf8.count < 512, let frame = try? JSONDecoder().decode(Motion.self, from: Data(text.utf8)),
                   frame.delta.map({ abs($0.x) <= 200_000 && abs($0.y) <= 200_000 }) ?? true else { return }
             self?.lock.withLock {
-                guard let room = self?.rooms[path.url], room.revision == frame.revision,
+                // A keret nem a lapsorszámhoz kötött (5. fázis): a fogott dobozt csak a fogója mozgathatja, más közbeni
+                // mentése (új sorszám) nem akasztja meg a mozgás továbbítását.
+                guard let room = self?.rooms[path.url],
                       let sender = room.peers[client], sender.socket === socket, !sender.viewing, sender.node == frame.node,
                       sender.seen.duration(to: .now) < .seconds(45) else { return }
                 guard let data = try? JSONEncoder().encode(frame) else { return }
@@ -1169,6 +1237,10 @@ final class Collaboration: @unchecked Sendable {
                     }
                     self?.rooms[path.url]?.peers[client]?.socket = nil
                     self?.rooms[path.url]?.peers[client]?.disconnected = .now
+                    if self?.rooms[path.url]?.peers[client]?.grab.isEmpty == false {
+                        self?.rooms[path.url]?.peers[client]?.grab = []
+                        self?.rooms[path.url]?.announceHold(client)
+                    }
                     if let room = self?.rooms[path.url], let node = room.peers[client]?.node {
                         let clear = "{\"node\":\"\(node)\",\"revision\":\(room.revision)}"
                         for peer in room.peers.values { peer.socket?.send(clear) }
@@ -1577,6 +1649,7 @@ extension Collaboration: McpLive {
                     room.peers[key]?.node = nil
                     room.peers[key]?.edge = nil
                     room.peers[key]?.group = []
+                    room.peers[key]?.grab = []
                     room.peers[key]?.idle = false
                 }
                 room.changed()

@@ -36,6 +36,7 @@ Hogyan olvasd:
 | 3. fázis | 26 | 28 | 135 |
 | 3b fázis | 15 | 19 | 118 |
 | 4. fázis | 13 | 16 | 49 |
+| 5. fázis | 13 | 16 | 51 |
 
 ## Mérések
 
@@ -141,7 +142,7 @@ mentés a teljes lapot ellenőrzi és írja (4. fázis). Egységtesztek: `./test
 rendben (új: `selectionChangesAnnounceHoldsWithoutNewVersion`), `./test.sh --swift mcp` 44 teszt rendben; `gestures.mjs`
 40 szakasz rendben (új: „Más foglalása keretként érkezik”).
 
-### 4. fázis (ez a commit): élő lap a memóriában, napló
+### 4. fázis (89f0a84): élő lap a memóriában, napló
 
 | | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
 |---|---|---|---|
@@ -175,3 +176,28 @@ lap címét használja. A korábbi fázisok mérését ez nem érintette (ott az
 Egységtesztek: `./test.sh --swift core` 355 teszt rendben (új: `liveSheetIsJournaledAndFlushed`,
 `journalIsReplayedAfterCrash`, `externalChangeWinsOverJournal`, `liveSheetFlushTriggers`); `./test.sh --js collab editor`
 rendben.
+
+### 5. fázis (ez a commit): csoportzár, élő csoportos húzás
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 89 | 63 | 96 |
+| összes forgalom / mozdulat (KB) | 13.0 | 15.8 | 51.0 |
+| összes forgalom fel / le (KB) | 53 / 1102 | 39 / 959 | 62 / 4834 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3359 |
+| mentés (db, KB fel + le) | 89 db, 53 | 63 db, 46 | 96 db, 98 |
+| különbség a WebSocketen (db, KB) | 356 db, 86 | 246 db, 59 | 864 db, 212 |
+| foglalás a WebSocketen (db, KB) | 754 db, 59 | 535 db, 42 | 1845 db, 145 |
+| pótlás a naplóból (db, KB) | 0 db, 0 | 14 db, 6 | 10 db, 5 |
+| jelenléti kérés (db, KB) | 211 db, 338 | 167 db, 269 | 275 db, 793 |
+| sorszám-ütközés (412) | 0 | 0 | 0 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 0 | 0 / 0 |
+| kijelölés körútja: átlag / 95% (ms) | 28.1 / 87.7 | 268.9 / 960.4 | 245.6 / 782.1 |
+| mentés körútja: átlag / 95% (ms) | 68.9 / 123.8 | 348.7 / 1015.6 | 429.5 / 890.4 |
+| konvergencia | rendben | rendben | rendben |
+
+Megfigyelés: a számok a 4. fáziséval egyeznek (a szórásukon belül) – a készlet egy dobozt mozgat, csoportos húzás nincs
+benne, a fázis a meglévő utakat nem lassította. A csoportzárat és az élő csoportos húzást egységteszt fedi:
+`./test.sh --swift collab worksheet access mcp` 136 teszt rendben (új: `groupGrabLocksMembersForTheDrag`,
+`groupGrabFollowsTheSheet`); `gestures.mjs` 41 szakasz rendben (új: „Csoportzár és élő csoportos húzás”). A virtuális
+résztvevő csoportos húzása (és a mérése) még hiányzik.

@@ -1210,3 +1210,59 @@ private extension PatchRoom {
     let saved = try room.live.update(room.path, sheet: sheet, user: room.user, client: nil)
     #expect(try !room.store.livePending(room.path) && room.diskRevision() == saved.revision)
 }
+
+// Csoportzár a húzás idejére, 5. fázis (docs/szinkron-modositasok-plan.md).
+
+private extension PatchRoom {
+    func grab(_ client: String, _ nodes: [String]) throws -> LiveState {
+        try live.presence(path, user: user, client: client, action: "grab", node: nil, since: nil, loop: loop, editing: true, nodes: nodes).0
+    }
+    func state(_ client: String) throws -> LiveState {
+        try live.presence(path, user: user, client: client, action: "poll", node: nil, since: nil, loop: loop, editing: true).0
+    }
+}
+
+/// A húzott csoport tagjai foglaltak: más nem jelölheti ki, nem foghatja meg és nem módosíthatja őket; az első nyer.
+/// Elengedés után minden szabad. A foglalás a szoba változatát nem növeli (a többiek keretet kapnak róla).
+@Test func groupGrabLocksMembersForTheDrag() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    let before = try room.state("b")
+    let grabbed = try room.grab("a", ["egy", "ketto", "nincs-ilyen"])
+    #expect(grabbed.participants.first { $0.mine }?.grab == ["egy", "ketto"])
+    let seen = try room.state("b")
+    #expect(seen.participants.first { !$0.mine }?.grab == ["egy", "ketto"] && seen.version == before.version && seen.holds == before.holds + 1)
+    // Más nem jelölheti ki és nem foghatja meg a csoport tagját; a csoporton kívülit igen.
+    #expect { try room.select("b", "egy") } throws: { ($0 as? Abort)?.status == .locked }
+    #expect { try room.grab("b", ["ketto", "harom"]) } throws: { ($0 as? Abort)?.status == .locked }
+    try room.select("b", "harom")
+    // „a” nem foghatja meg, amit „b” kijelölt.
+    #expect { try room.grab("a", ["egy", "harom"]) } throws: { ($0 as? Abort)?.status == .locked }
+    #expect(try room.state("a").participants.first { $0.mine }?.grab == ["egy", "ketto"])
+    // „b” mentése a csoport tagján kimarad (objektumonként), a többi mentődik; a teljes mentés (régi út) elutasítva.
+    let sheet = try room.current()
+    let attempt = try room.send("b", base: sheet) { $0.nodes[0].position = Point(x: 64, y: 64); $0.nodes[2].text = "Szabad" }
+    #expect(attempt.rejected == PatchRejection(nodes: ["egy"]) && attempt.saved)
+    var whole = try room.current()
+    whole.nodes[1].text = "Tilos"
+    #expect { try room.live.update(room.path, sheet: whole, user: room.user, client: "b") } throws: { ($0 as? Abort)?.status == .locked }
+    // A fogó maga menthet; az elengedés (üres lista) után más is.
+    let moved = try room.send("a", base: try room.current()) { $0.nodes[0].position = Point(x: 96, y: 0); $0.nodes[1].position = Point(x: 396, y: 0) }
+    #expect(moved.saved && moved.rejected.isEmpty)
+    #expect(try room.grab("a", []).participants.first { $0.mine }?.grab == nil)
+    try room.select("b", "egy")
+    #expect(try room.send("b", base: try room.current()) { $0.nodes[0].text = "Most már" }.rejected.isEmpty)
+}
+
+/// A törölt doboz kikerül a csoportzárból; a visszaállítás minden csoportzárat megszüntet.
+@Test func groupGrabFollowsTheSheet() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    _ = try room.grab("a", ["ketto", "harom"])
+    _ = try room.send("a", base: try room.current()) { $0.nodes.removeAll { $0.id == "harom" } }
+    #expect(try room.state("b").participants.first { !$0.mine }?.grab == ["ketto"])
+    var restored = room.sheet
+    restored.revision = try room.current().revision
+    _ = try room.live.update(room.path, sheet: restored, user: room.user, client: nil, restoring: true)
+    #expect(try room.state("b").participants.first { !$0.mine }?.grab == nil)
+}

@@ -246,6 +246,13 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     pending = null;
     if (socket?.readyState === 1 && audience) socket.send(JSON.stringify({node, revision}));
   }
+  // A húzott csoport (csoportzár) mozgásának vége: a többieknél a közös eltolás megszűnik.
+  function endGroupMotion(revision) {
+    clearTimeout(timer);
+    timer = null;
+    pending = null;
+    if (socket?.readyState === 1 && audience) socket.send(JSON.stringify({grab: true, revision}));
+  }
   // Minden kérés időkorlátos (docs/szinkron-modositasok-plan.md, 3b fázis): egy válasz nélkül maradt kérés ne állítsa
   // meg a szerkesztő sorát (kijelölés, mentés). A hosszú lekérdezés a szerveren 12 mp-ig vár, a korlátja ezért 30 mp.
   async function request(action, fields, options = {}) {
@@ -341,12 +348,15 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
   return {client, start, stop, cursor, cells, scroll, wire, web, laser, present, setToken,
     presentStart: mode => request("present", {mode}), presentStop: () => request("unpresent", {}),
     // Előadás: lapváltás az előadótól (a szerver a többiek WebSocketjén küldi tovább; a követők a címre lépnek).
-    presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
+    presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, endGroupMotion, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
     checkpoint: (action, revision, checkpointRevision) => request(action, {revision, checkpointRevision}),
     viewSelect: node => request("view-select", {node}),
     select: (node, edge) => request("select", {node, edge}),
     // Többes kijelölés dobozai (csak tájékoztató: az MCP `selections` látja, nem foglal).
     group: nodes => request("group", {nodes}),
+    // Csoportzár a húzás idejére (5. fázis): a többes kijelölés dobozainak lefoglalása; üres lista: elengedés. Ha
+    // bármelyiket más fogja, a kérés 423-mal elutasítva.
+    grab: nodes => request("grab", {nodes}),
     // Válasz a kijelölés elkérésére (MCP `request_selection`): true átadja, false elutasítja.
     answerHandover: (handover, answer) => request("handover", {handover, answer})};
 }
