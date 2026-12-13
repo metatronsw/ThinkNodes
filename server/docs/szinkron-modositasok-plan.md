@@ -81,6 +81,11 @@ Eltérések a tervtől a megvalósításban:
   helyett), a korlát `tnPerf.typingSave` kapcsolóval állítható (PERF.md). A fogadó célzott összefésülése nem készült el
   előtte: minden különbségnél a teljes lap fésülődik össze (lásd lent), és a szerver mentésenkénti költsége is a lap
   méretével nő – a mérés (szinkron-meresek-plan.md, D futás) szerint sok egyszerre gépelő résztvevőnél ez a korlát.
+- Böngészős próba (2026-12-13, két Chrome, `Tests/Perf/chrome-sync-peer.mjs`; eredmény a mérési naplóban): a 2–7.
+  fázis valódi böngészőben működik. Két hibát fogott, javítva: (1) a már átvett különbség WebSocket-kerete nem zárta
+  le az élő mozgást (kétszeresen eltolt doboz); (2) a vásznon álló szövegmező csak a szerkesztés végén írt a lapba –
+  most a piszkozat a gépelési ütemben (`typingSave`) kerül be és mentődik, a leütés maga nem nyúl a laphoz. Nem élő
+  még: a megjegyzés és az egysoros mezők (TODO.md).
 - Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 

@@ -992,6 +992,37 @@ await step("Más átméretezése élőben látszik (rect)", async () => {
   assert.equal(drawn("outside"), before);
   await poll(Response.json({version: "r2", revision: sheet.revision, holds: 34, participants: [me]}));
 });
+await step("A már átvett különbség kerete is lezárja az élő mozgást", async () => {
+  // Böngészős próbában talált hiba (2026-12-13): ha más mentése előbb érkezik meg más úton (a saját mentés válaszában
+  // vagy pótlással), mint a WebSocket-kerete, a keret eldobásakor az élő eltolás megmaradt, és a doboz az új helyén
+  // kétszeresen eltolva látszott.
+  const shownAt = id => {
+    const g = graphic(id), [, x, y] = /translate\(([^ ]+) ([^)]+)\)/.exec(g.props.transform);
+    const lifted = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/.exec(String(g.closest(".world-svg")?.style.transform ?? ""));
+    return "translate(" + (+x + (lifted ? +lifted[1] : 0)) + " " + (+y + (lifted ? +lifted[2] : 0)) + ")";
+  };
+  const at = (id, dx = 0, dy = 0) => "translate(" + (model(id).position.x + dx) + " " + (model(id).position.y + dy) + ")";
+  const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
+  const bela = {mine: false, id: "p2", name: "bela", color: "#d63636", node: "outside", viewing: false, away: false};
+  const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
+  const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
+  await poll(Response.json({version: "k1", revision: sheet.revision, holds: 40, participants: [me, bela]}));
+  const start = structuredClone(model("outside").position), from = sheet.revision;
+  model("outside").position.x += 48;
+  sheet.revision++;
+  const saved = {patch: {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside")]}).nodes}};
+  await frame(saved);
+  assert.equal(shownAt("outside"), at("outside"), "a mentés megérkezett");
+  // Újabb mozgáskeret, majd ugyanaz a (már átvett) különbség még egyszer: a mozgás ettől is lezárul.
+  await frame({node: "outside", revision: sheet.revision, delta: {x: 48, y: 0}});
+  assert.equal(shownAt("outside"), at("outside", 48, 0), "az élő eltolás látszik");
+  await frame(saved);
+  assert.equal(shownAt("outside"), at("outside"), "a már átvett különbség kerete után nincs kettős eltolás");
+  model("outside").position = start;
+  sheet.revision++;
+  await frame({patch: {from: sheet.revision - 1, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside")]}).nodes}});
+  await poll(Response.json({version: "k2", revision: sheet.revision, holds: 41, participants: [me]}));
+});
 // A panel mezői helyett a címke a vásznon, helyben szerkeszthető; a módosítás egy lépésben visszavonható.
 await step("Vonalcímke a vásznon, visszavonás", async () => {
   await properties("one");
@@ -1006,6 +1037,27 @@ await step("Vonalcímke a vásznon, visszavonás", async () => {
   await press("Újra"); await save();
   assert.equal(edge("one").label, "Felirat");
   await press("Visszavonás"); await save();
+  toggle("Escape", true); await tick();
+});
+await step("A vásznon gépelt szöveg menet közben mentődik", async () => {
+  // docs/szinkron-modositasok-plan.md, 7. fázis: a helyben szerkesztett mező piszkozata a gépelés ütemében (fél
+  // másodperc) a lapba kerül és mentődik, a mező közben nyitva marad; a gépelés egyetlen visszavonási lépés.
+  await properties("one");
+  await press("Címke szerkesztése");
+  const writes = patchBodies.length;
+  labelInput().props.onInput({target: {value: "Fel"}});
+  await tick();
+  assert.equal(edge("one").label, undefined, "a leütés maga nem ír a lapba");
+  await new Promise(resolve => setTimeout(resolve, 650)); await tick();
+  assert.ok(labelInput(), "a mező nyitva maradt");
+  assert.equal(edge("one").label, "Fel", "a piszkozat fél másodperc után mentve");
+  assert.equal(patchBodies.length, writes + 1, "egy mentés ment");
+  labelInput().props.onInput({target: {value: "Felirat"}});
+  typeInline("Felirat kész");
+  await save();
+  assert.equal(edge("one").label, "Felirat kész", "a mező elhagyása a végső szöveget menti");
+  await press("Visszavonás"); await save();
+  assert.equal(edge("one").label, undefined, "a gépelés egyetlen visszavonási lépés");
   toggle("Escape", true); await tick();
 });
 await step("Konténerek", async () => {

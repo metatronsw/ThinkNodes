@@ -2537,9 +2537,12 @@ createApp({
     }
     function receivePatch(patch) {
       enqueue(async () => {
-        if (patch.rev <= baseline.revision) return;
-        if (perfOptions.sync === "full" || !adoptPatch(patch)) await catchUp();
-        settleWires();
+        // A különbség már megérkezhetett más úton (a saját mentés válaszában vagy pótlással): a mozgás ekkor is véget ért
+        // (különben a doboz az új helyén az élő eltolással együtt, kétszeresen eltolva maradna).
+        if (patch.rev > baseline.revision) {
+          if (perfOptions.sync === "full" || !adoptPatch(patch)) await catchUp();
+          settleWires();
+        }
         pruneMotions(new Set((patch.nodes ?? []).map(node => node.id)));
       }).catch(() => {});   // hálózati hiba: a hosszú lekérdezés következő állapota újra pótol
     }
@@ -4770,6 +4773,35 @@ createApp({
 
     const editKey = ref("text");
     const inlineDraft = ref("");
+    // A vásznon álló mezőbe (doboz szövege, vonal felirata) gépelt szöveg menet közben is a lapba kerül, a gépelés
+    // közbeni mentés ütemében (`typingSave`, fél másodperc): a többiek így szerkesztés közben látják
+    // (docs/szinkron-modositasok-plan.md, 7. fázis). A leütés maga nem nyúl a laphoz (nincs leütésenkénti újraszámolás
+    // és szerverkérés a szöveg formázásához): a piszkozat az ütem végén kerül be, és azonnal mentődik. A gépelés
+    // egyetlen visszavonási lépés, a mező elhagyásakor rögzítve (finishField).
+    let inlineTyped = false;     // gépeltek-e a mezőbe a megnyitása óta
+    let inlinePending = null;    // {id, key, value}: a lapba még be nem írt piszkozat
+    let inlineTimer = null;
+    function commitInline() {
+      clearTimeout(inlineTimer);
+      inlineTimer = null;
+      const pending = inlinePending;
+      inlinePending = null;
+      if (!pending) return false;
+      const target = pending.key === "label" ? edgeMap.value.get(pending.id) : nodeMap.value.get(pending.id);
+      if (!target || (pending.key !== "label" && held.value !== pending.id) || (target[pending.key] ?? "") === pending.value) return false;
+      editingField = true;
+      updateItem(target, pending.key, pending.value);
+      return true;
+    }
+    function draftInline(id, key, value) {
+      inlineTyped = true;
+      inlinePending = {id, key, value};
+      inlineTimer ??= setTimeout(() => {
+        inlineTimer = null;
+        // A beírt piszkozat rögtön megy (nem vár még egy gépelési ütemet a mentésre).
+        if (commitInline() && dirty.value && !readOnly) { clearTimeout(saveTimer); fireSave(); }
+      }, typingSave);
+    }
     // Szerkesztés a vásznon nyitott tulajdonságpanel mellett is (gyors eszközök: név / megjegyzés gomb): az objektum
     // azonosítója, amíg a vásznon álló mezője szerkeszthető.
     const forcedInline = ref(null);
@@ -4780,6 +4812,7 @@ createApp({
       // Sima doboz: a helyben szerkesztett mező a doboz alatti megjegyzés (`comment`); a szövege a dobozon írható.
       editKey.value = kind === "edge" ? "label" : item.type === "box" ? "comment" : "text";
       inlineDraft.value = item[editKey.value] ?? "";
+      inlineTyped = false;
       forcedInline.value = id;
       editingObject.value = id;
       await nextTick();
@@ -4797,6 +4830,7 @@ createApp({
       editKey.value = kind === "edge" ? "label" : "text";
       const item = kind === "edge" ? edgeMap.value.get(id) : nodeMap.value.get(id);
       inlineDraft.value = item?.[editKey.value] ?? "";
+      inlineTyped = false;
       editingObject.value = id;
       await nextTick();
       const input = mount.querySelector?.(".inline-edit input, .inline-edit textarea");
@@ -4820,6 +4854,7 @@ createApp({
         editKey.value = kind === "edge" ? "label" : "text";
         const item = kind === "edge" ? edgeMap.value.get(itemID) : nodeMap.value.get(itemID);
         inlineDraft.value = item?.[editKey.value] ?? "";
+        inlineTyped = false;
         editingObject.value = itemID;
         focusOnMount = itemID;
         await nextTick();
@@ -6664,6 +6699,8 @@ createApp({
       const chain = (outcome.patches ?? []).filter(patch => patch.rev > baseline.revision);
       const own = outcome.saved ? chain.pop() : null;
       for (const patch of chain) if (!adoptPatch(patch)) break;
+      // Mások közben érkezett mentései: az érintett dobozok élő mozgása véget ért (a WebSocket-keretük később jön).
+      if (chain.length) pruneMotions(new Set(chain.flatMap(patch => (patch.nodes ?? []).map(node => node.id))));
       let saved = baseline;
       if (own?.from === baseline.revision) {
         saved = applyPatch(baseline, decodePatch(own));
@@ -8475,17 +8512,24 @@ createApp({
               e.target.value = e.target.value.replace(/\r?\n|\r/g, " ");
               e.target.setSelectionRange?.(at, at);
             }
-            if (inline) inlineDraft.value = e.target.value;
+            if (!inline) return;
+            inlineDraft.value = e.target.value;
+            // A doboz szövege és a vonal felirata gépelés közben is a lapba kerül (draftInline).
+            if (key === "text" || key === "label") draftInline(item.id, key, e.target.value);
           },
           maxlength: single ? 120 : key === "label" ? wireLabelLimit : 100000, style,
           onChange: e => {
             if (!inline) return;
+            clearTimeout(inlineTimer);
+            inlineTimer = inlinePending = null;
             const target = key === "label" ? edgeMap.value.get(item.id) : nodeMap.value.get(item.id);
             if (!target || (key !== "label" && held.value !== item.id)) return;
             const value = e.target.value;
             updateItem(target, key, value);
           },
-          onBlur: () => { if (inline) { editingObject.value = null; forcedInline.value = null; } },
+          onBlur: () => { if (inline) { editingObject.value = null; forcedInline.value = null; if (inlineTyped) finishField(); } },
+          // A mező fókuszvesztés nélkül is megszűnhet (a szerkesztést más zárja le): a gépelés ekkor is lezárul.
+          onVnodeBeforeUnmount: () => { if (!inline) return; commitInline(); if (inlineTyped && editingField) finishField(); },
           onVnodeMounted: ({el}) => {
             if (!inline || focusOnMount !== item.id) return;
             focusOnMount = null;
@@ -8497,7 +8541,7 @@ createApp({
             if (e.key === "Enter" && !e.isComposing && (!e.shiftKey || single)) { e.preventDefault(); e.target.blur(); return; }
             // Változatlan mezőben a Ctrl/Cmd+Z (Shift-tel: újra) a lapé: új vonal után a felirat mezője kap fókuszt, és a
             // visszavonás eddig a mezőben maradt, a vonal megmaradt (2026-12-07).
-            if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z" && e.target.value === (item[key] || "")) {
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z" && !inlineTyped && e.target.value === (item[key] || "")) {
               e.preventDefault(); e.target.blur(); replay(e.shiftKey);
             }
           }})

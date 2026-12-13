@@ -40,6 +40,7 @@ Hogyan olvasd:
 | 5. fázis | 13 | 16 | 51 |
 | 6. fázis | 13 | 16 | 51 |
 | 7. fázis | – | – | – |
+| böngészős próba javításai | – | – | – |
 
 ## Mérések
 
@@ -237,7 +238,7 @@ jelenlét-végpont engedélyezett műveletei közül (400), így böngészőből
 mcp` 136 teszt rendben; `gestures.mjs` 42 szakasz rendben (új: „Más átméretezése élőben látszik”, és az „Átméretezés”
 szakasz a küldést is ellenőrzi).
 
-### 7. fázis (ez a commit): gépelt szöveg fél másodpercenként
+### 7. fázis (9b59e9c): gépelt szöveg fél másodpercenként
 
 A fázis csak a szerkesztőt érinti (a gépelés közbeni mentés felső korlátja 2 mp → 0,5 mp, `tnPerf.typingSave`); a
 szerver kódja nem változott, a rögzített készlet (amely nem gépel) számai a 6. fáziséi – nem futott újra.
@@ -264,3 +265,43 @@ Hiteles (release) méréssel kell eldönteni, kell-e célzott ellenőrzés vagy 
 
 Egységtesztek: `gestures.mjs` 42 szakasz rendben, `./test.sh --js collab editor` rendben (a szerver kódja nem változott:
 a 6. fázis Swift-eredménye érvényes).
+
+### Böngészős próba két Chrome-mal (ez a commit)
+
+Az első próba valódi böngészőben (a 2–7. fázisra), új szkripttel: `node Tests/Perf/chrome-sync-peer.mjs` (két Chrome,
+tesztmódú debug szerver, saját próbalap: `test/szinkron-chrome/doboz-300`, 300 doboz, 100%-os nagyítás). Működési
+próba, nem időmérés. A végső kóddal kétszer futott, mind a 37 ellenőrzés rendben:
+
+| Forgatókönyv | Eredmény |
+|---|---|
+| Egy doboz húzása | a másiknál a húzás közben mozog (9 mozgáskeret); a mentés 1 különbség, 297 bájt fel; a másik 1 különbséget kap, teljes lapot nem tölt le |
+| Ketten egyszerre húznak két dobozt | mindkettő megmarad mindkét oldalon; nincs elutasított kérés (412 / 423), nincs teljes letöltés |
+| Három doboz csoportos húzása | a másiknál minden tag mozog a húzás közben (7 csoportkeret); a tagot a húzás alatt nem lehet kijelölni, utána igen; a mentés 1 különbség, 924 bájt |
+| Átméretezés | a másiknál menet közben nő (8 méretkeret); megszakítva (Esc) mindkét oldalon visszaáll, mentés nélkül |
+| Gépelés a doboz szövegmezőjében (5,4 mp) | a másiknál a szöveg eleje 1,1 mp-cel az első leütés után megjelent (a szó 0,96 mp alatt készült el); 9 mentés, összesen 2261 bájt fel; egy visszavonás az egész gépelést visszaveszi mindkét oldalon |
+| Újratöltés (a szerver állapota) | a dobozok helye, mérete, szövege egyezik |
+| JS-hiba | nincs egyik oldalon sem |
+
+A próba két hibát fogott, mindkettő javítva ebben a commitban (és a `gestures.mjs` két új szakasza őrzi, összesen 44):
+
+- **Kétszeresen eltolt doboz** (5. fázis óta): ha más mentése előbb érkezett meg a saját mentés válaszában, mint a
+  WebSocket-kerete (ketten egyszerre húznak), a keret eldobásakor az élő eltolás megmaradt. Az egyik futásban a másik
+  doboza −64, 64 helyett −128, 128-cal látszott eltolva.
+- **A doboz szövegmezője nem mentett gépelés közben** (7. fázis): a vásznon álló mező (doboz szövege, vonal felirata)
+  csak a szerkesztés végén írt a lapba, így a fél másodperces mentésnek nem volt mit vinnie (0 mentés 6,7 mp gépelés
+  alatt). Most a piszkozat fél másodpercenként kerül a lapba és mentődik; a leütés maga nem nyúl a laphoz.
+
+Tájékoztató mérések az 1000 dobozos lapon (`test/szinkron/doboz-1000`, egy Chrome, debug szerver, egy futás):
+
+| | a javítás előtt | a javítással |
+|---|---|---|
+| gépelés (`chrome-type.mjs`): leütés → képkocka, medián / max | 26,8 / 114,9 ms | 27,5 / 48,4 ms |
+| gépelés: képkockák, fps / leghosszabb | 60 / 17,7 ms | 60 / 17,7 ms |
+| húzás indulása (`chrome-dragdelay.mjs`): lenyomás → mozduló doboz | – | 67 ms (max 74); 150 ms hálózati késéssel 57 ms (max 66) |
+
+A húzás indulása a PERF.md korábbi p1000-es értékével (68 ms, max 73) egyezik. Egy közbenső változat (a piszkozat
+leütésenként a lapba) 50 ms-os képkockát és leütésenként egy szerverkérést adott (`/api/text/canvas`, a szöveg
+formázása) – ezért lett ütemezett.
+
+Egységtesztek: `gestures.mjs` 44 szakasz rendben, `./test.sh --js collab editor` rendben, `./test.sh --swift collab` 33
+teszt rendben (a szerver kódja nem változott, csak a szerkesztő változatszáma).

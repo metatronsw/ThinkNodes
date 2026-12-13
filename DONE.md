@@ -1,3 +1,6 @@
+- 2026-12-13 · Kétszerkesztős böngészős próba a szinkronra (`Tests/Perf/chrome-sync-peer.mjs`, két Chrome): húzás, egyidejű húzás, csoportzár, átméretezés, gépelés, szerverállapot – rendben; a húzás indulása nem lassult (67 ms).
+- 2026-12-13 · Más mozgatott doboza kétszeresen eltolva maradt, ha a mentése előbb érkezett meg a saját mentés válaszában, mint a WebSocketen (egyszerre húzott két doboznál).
+- 2026-12-13 · A vásznon álló szövegmező (doboz szövege, vonal felirata) csak a szerkesztés végén írt a lapba; most gépelés közben, fél másodpercenként menti.
 - 2026-12-13 · Módosításalapú szinkron, 7. fázis: gépelés közben a mentés legfeljebb fél másodpercenként megy (2 mp helyett; `tnPerf.typingSave`); a terheléses próba gépelni is tud (`--type=N`).
 - 2026-12-13 · Módosításalapú szinkron, 6. fázis: más átméretezése élőben látszik (`rect` keret, simítva; megszakításnál visszaáll, a mentés véglegesít).
 - 2026-12-13 · A csoportzár (`grab`) kérését a jelenlét-végpont elutasította (hiányzott az engedélyezett műveletek közül); az új `live-frames-check.mjs` futó szerveren ellenőrzi az élő kereteket.
