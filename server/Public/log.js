@@ -78,7 +78,13 @@ function svgElement(className, viewBox, content, fallback) {
   return svg;
 }
 const icon = (name, className = "ui-icon") => svgElement(className, sprites.get(name)?.viewBox ?? "0 0 24 24", sprites.get(name)?.nodes, "/icons.svg#" + name);
-function avatarIcon(number, color) {
+function avatarIcon(number, color, photo) {
+  // Google-profilkép (a szerver csak bejelentkezett nézőnek küldi, saját címről): kerek kép a színnel keretezve.
+  if (typeof photo === "string" && /^\/avatar\/[A-Za-z0-9-]+\?v=\d+$/.test(photo)) {
+    const image = element("img", {class: "track-avatar avatar-photo", src: photo, alt: "", decoding: "async"});
+    if (color) image.style.setProperty("--avatar-ring", color);
+    return image;
+  }
   const svg = svgElement("track-avatar", "0 0 24 24", avatars.get(number) ? [avatars.get(number)] : null, "/icons/avatar-" + number + ".svg#a");
   if (color) svg.setAttribute("fill", color);
   return svg;
@@ -104,7 +110,7 @@ function person(name, withName = true) {
   const info = data.people[name] ?? {avatar: 1, color: "#888888"};
   const label = element("span", {class: "track-person-name", text: name});
   label.style.color = info.color;
-  return element("span", {class: "track-person", title: name}, [avatarIcon(info.avatar, info.color), withName ? label : null]);
+  return element("span", {class: "track-person", title: name}, [avatarIcon(info.avatar, info.color, info.photo), withName ? label : null]);
 }
 const sheetHref = link => {
   const parts = [project, ...(link.sheet ? link.sheet.split("/") : [])].map(encodeURIComponent).join("/");

@@ -23,6 +23,22 @@ package protocol McpLive: AnyObject, Sendable {
     /// azonnal átjön; másnál a gazda szerkesztője „Átadom” / „Nem” kérdést mutat, és a hívás legfeljebb `wait`
     /// másodpercig vár a válaszra (a munkaszálon).
     func requestSelection(_ path: WorksheetPath, from: String, by: User, wait: TimeInterval) -> McpHandover
+    /// A projekt éppen jelen lévő bejelentkezett felhasználói (szerkesztőben, oldaltérképen, a Chat oldalon) a helyeikkel.
+    func presentPeople(project: String) -> [McpPresence]
+    /// Meghívás a munkalapra (`agent`: MCP-eszközzel): a címzett szerkesztője vagy oldaltérképe „Odamegyek” / „Most nem”
+    /// sávot mutat. Hibánál (nincs jelen, nem láthatja a lapot, túl sűrű) `Abort` a magyar okkal.
+    func invite(_ path: WorksheetPath, to: String, from: User, agent: Bool) throws
+}
+
+/// A projekt egy jelenlévője (`McpLive.presentPeople`): a helyei olvasható alakban (pl. „Lap: Terv – szerkeszti”).
+package struct McpPresence: Sendable {
+    package let user: String
+    package let display: String?
+    package let places: [String]
+    package let away: Bool
+    package init(user: String, display: String?, places: [String], away: Bool) {
+        self.user = user; self.display = display; self.places = places; self.away = away
+    }
 }
 
 /// Egy szerkesztőablak kijelölése (`McpLive.selections`).

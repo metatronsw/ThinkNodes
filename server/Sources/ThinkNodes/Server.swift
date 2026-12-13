@@ -42,6 +42,12 @@ enum ThinkNodes {
             try addUser(name: name, role: role, store: store)
             return
         }
+        if case let .photo(name, file) = options.command {
+            let data = try Data(contentsOf: URL(fileURLWithPath: file, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath)))
+            try store.setLocalPhoto(data, for: name)
+            print("Avatar photo of \(name) stored; restart the running server to see it.")
+            return
+        }
         // A lapok előmelegítése a háttérben (WorksheetStore.warmSheets): az indulás nem vár rá.
         Thread.detachNewThread { store.warmSheets() }
 
@@ -336,6 +342,32 @@ private func signIn(_ req: Request, user: User, google: String? = nil) async thr
     _ = token(req)
 }
 
+/// Google-belépés vagy -összekötés után: a profilkép címének rögzítése, és ha kell, a kép letöltése a háttérben
+/// (UserPhotos.swift). A belépést nem késlelteti; ha a letöltés nem sikerül, a régi állapot marad.
+private func googlePhotoAfterSignIn(_ req: Request, name: String, picture: String?, google: GoogleSignIn,
+                                    store: WorksheetStore, live: Collaboration) {
+    guard let download = try? store.recordGooglePicture(name: name, picture: picture) else { return }
+    let client = req.application.client, logger = req.logger
+    Task.detached {
+        await downloadGooglePhoto(download, google: google, client: client, store: store, live: live, logger: logger)
+    }
+}
+
+/// A profilkép letöltése és mentése; siker esetén a fiókot mutató oldalak és az élő résztvevők frissülnek.
+@discardableResult
+private func downloadGooglePhoto(_ download: PhotoDownload, google: GoogleSignIn, client: any Client, store: WorksheetStore,
+                                 live: Collaboration, logger: Logger) async -> Bool {
+    do {
+        let data = try await google.fetchPicture(client, GoogleSignIn.photoAddress(download.picture))
+        guard try store.storePhoto(data, for: download) else { return true }
+        live.accountChanged()
+        return true
+    } catch {
+        logger.warning("Google profile picture of \(download.name) not stored: \((error as? any AbortError)?.reason ?? String(describing: error))")
+        return false
+    }
+}
+
 private let statusUpdatesScript = #"<script type="module" src="/status-updates.js"></script>"#
 
 private func loginPage(_ req: Request, next: String, message: String? = nil, noAccounts: Bool = false,
@@ -528,7 +560,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     let compression = StaticCompression()
     application.middleware.use(ThinkNodesPublicFiles(directory: assets, compression: compression))
     if application.environment != .testing { DispatchQueue.global(qos: .utility).async { compression.warm(assets.hasSuffix("/") ? assets : assets + "/") } }
-    let app = application.grouped(application.sessions.middleware)
+    let app = application.grouped(application.sessions.middleware, ActivityMiddleware(live: live))
     application.routes.defaultMaxBodySize = "16mb"
 
     app.get("health") { _ in "ok" }
@@ -585,7 +617,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let failed = req.query[String.self, at: "err"] == "chat"
             return htmlPage(title: "Chat · \(labels.first ?? project)", body: """
                 \(siteHeader(path: encoded, project: project, user: identity.user, csrf: identity.csrf, back: back, labels: labels, here: "/" + encoded + "/?map", next: root.chatAddress))
-                <script type="module" src="/sitemap.js?v=41"></script>
+                <script type="module" src="/sitemap.js?v=42"></script>
                 <main class="shell sitemap chat-page" id="sitemap" data-csrf="\(token(req))" data-folder="\(encoded)" data-editable="false" data-manage="false" data-member="true" data-view="chat">
                   <div class="page-heading chat-page-heading"><h1>\(uiIcon("comment"))Chat</h1>\
                 <input type="search" class="chat-search" data-chat-search placeholder="Keresés a csevegésben…" aria-label="Keresés a csevegésben" hidden data-needs-script>\
@@ -676,14 +708,15 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         guard let code = req.query[String.self, at: "code"], !code.isEmpty else {
             return try await failed("A Google-bejelentkezés megszakadt.")
         }
-        let email: String, subject: String?
+        let googleIdentity: GoogleSignIn.Identity
         do {
             let form = google.tokenRequest(code: code, redirect: google.redirect(for: req, secure: secure), verifier: verifier)
-            (email, subject) = try google.verifiedIdentity(idToken: try await google.exchange(req, form), nonce: nonce)
+            googleIdentity = try google.verifiedIdentity(idToken: try await google.exchange(req, form), nonce: nonce)
         } catch {
             req.logger.warning("Google sign-in failed: \((error as? any AbortError)?.reason ?? String(describing: error))")
             return try await failed("A Google-bejelentkezés nem sikerült. Próbáld újra.")
         }
+        let email = googleIdentity.email, subject = googleIdentity.subject
         if let linking {
             // Összekötés: csak ugyanabban a bejelentkezett munkamenetben, amelyik elindította.
             guard try session(req, store: store).user?.name == linking else { return redirect("/login?next=/account") }
@@ -693,17 +726,21 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                 return redirect("/account?err=google-taken")
             }
             live.accountChanged()
+            googlePhotoAfterSignIn(req, name: linking, picture: googleIdentity.picture, google: google, store: store, live: live)
             return redirect("/account?ok=google")
         }
         guard let user = try await req.application.threadPool.runIfActive({ try store.user(google: email, subject: subject) }) else {
             // Ismeretlen fiók: ha a hozzáférés-kérés be van kapcsolva, a kérelem oldalára jut (a cím a munkamenetben marad).
             if try await req.application.threadPool.runIfActive({ try store.accessRequestState(email: email) }) != .closed {
                 req.session.data["google-request"] = email
+                req.session.data["google-request-picture"] = googleIdentity.picture
                 return redirect("/login/request")
             }
             return try await failed("A(z) \(email) Google-fiókhoz nem tartozik ThinkNodes-fiók. Kérd meg az adminisztrátort, hogy rendelje hozzá a fiókodhoz.")
         }
         try await signIn(req, user: user, google: email)
+        live.signedIn(user.name)
+        googlePhotoAfterSignIn(req, name: user.name, picture: googleIdentity.picture, google: google, store: store, live: live)
         return redirect(next)
     }
 
@@ -724,7 +761,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
         do {
-            try await req.application.threadPool.runIfActive { try store.requestAccess(email: email, name: form.name) }
+            let picture = req.session.data["google-request-picture"]
+            try await req.application.threadPool.runIfActive { try store.requestAccess(email: email, name: form.name, picture: picture) }
         } catch let error as any AbortError {
             let state = try await req.application.threadPool.runIfActive { try store.accessRequestState(email: email) }
             let response = accessRequestPage(req, email: email, state: state, message: error.reason, name: form.name)
@@ -761,6 +799,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             return response
         }
         try await signIn(req, user: user)
+        live.signedIn(user.name)
         return redirect(next)
     }
 
@@ -769,6 +808,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         try verify(req, token: req.content.decode(Form.self).csrf)
         track.endSession(req.session.id?.string)
         live.endSession(req.session.id?.string)
+        if let name = req.session.data["user"] { live.signedOut(name) }
         req.session.destroy()
         return redirect("/")
     }
@@ -821,8 +861,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     let mcpAccess = McpAccess(file: store.dataRoot.appendingPathComponent(".mcp.json"))
-    configureAdmin(app, store: store, live: live, google: google != nil, mcp: mcpAccess)
-    configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts, google: google != nil)
+    configureAdmin(app, store: store, live: live, google: google != nil, mcp: mcpAccess, googleSignIn: google)
+    configureAccount(app, store: store, live: live, track: track.track, passwordAttempts: passwordAttempts, google: google != nil, googleSignIn: google)
     // MCP-végpont külső AI-nak (docs/mcp-kozponti-vegpont-plan.md): `POST /mcp` a munkamenet nélküli gyökéren, a tokenoldal a Fiók alatt.
     configureMcp(application, pages: app, store: store, live: live, track: track.track, access: mcpAccess,
                  clientAddress: { passwordAttempts.address($0) },
@@ -1178,7 +1218,7 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
 
     // Oldaltérkép-látogató jelentkezése (sitemap.js, 20 mp-enként; `leave`: a lap bezárult – sendBeacon, ezért a CSRF a
     // törzsben). A Felhasználók szekcióban ő is látszik; vendég csak a számban. Csak aki a projektet olvashatja.
-    app.post("api", "sitemap-presence", ":project") { req async throws -> HTTPStatus in
+    app.post("api", "sitemap-presence", ":project") { req async throws -> Response in
         struct Form: Content { var client: String; var leave: String?; var csrf: String?; var away: String?; var folder: String?; var view: String? }
         let identity = try session(req, store: store)
         let form = try req.content.decode(Form.self)
@@ -1197,6 +1237,46 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         live.visit(project: project, client: form.client, user: identity.user, color: color, avatar: avatar, leaving: form.leave == "1",
                    away: form.away == "1", folder: folder, view: form.view == "chat" ? "chat" : "map",
                    session: req.cookies[req.application.sessions.configuration.cookieName]?.string)
+        // A bejelentkezett látogatónak szóló meghívók (meghívás a munkalapra): az oldaltérkép sávot mutat.
+        guard let name = identity.user?.name, form.leave != "1" else { return Response(status: .noContent) }
+        struct Pending: Content { let invites: [SheetInvite] }
+        let pending = live.invites(for: name, project: WorksheetPath.encodeSegment(project))
+        if pending.isEmpty { return Response(status: .noContent) }
+        let response = Response()
+        try response.content.encode(Pending(invites: pending))
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return response
+    }
+
+    // Meghívás a munkalapra (docs/google-avatar-plan.md, 9. pont): a küldő (`sheet`: az ő lapja) a projektben jelen lévő
+    // felhasználót hívja oda; `view`: a küldő nézete (x, y, szélesség, magasság), „Odamegyek” után a címzett ezt látja.
+    app.post("api", "invite", ":project") { req async throws -> Response in
+        struct Form: Content { var to: String; var sheet: String; var view: [Double]? }
+        let identity = try session(req, store: store)
+        guard let user = identity.user else { throw Abort(.unauthorized) }
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let project = try chatProject(req)
+        let form = try req.content.decode(Form.self)
+        let invite = try await req.application.threadPool.runIfActive { () throws -> SheetInvite in
+            let path = try store.sheetPath(url: form.sheet.hasPrefix("/") ? String(form.sheet.dropFirst()) : form.sheet)
+            guard path.parts.first == project else { throw Abort(.badRequest) }
+            return try live.invite(path, to: form.to, from: user, unlocks: identity.unlocks, view: form.view, agent: false)
+        }
+        struct Sent: Content { let id: String }
+        let response = Response()
+        try response.content.encode(Sent(id: invite.id))
+        return response
+    }
+
+    // A meghívó megválaszolása (`accept`: „Odamegyek”, különben „Most nem”).
+    app.post("api", "invite-answer", ":project") { req async throws -> HTTPStatus in
+        struct Form: Content { var id: String; var accept: Bool }
+        let identity = try session(req, store: store)
+        guard let user = identity.user else { throw Abort(.unauthorized) }
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        _ = try chatProject(req)
+        let form = try req.content.decode(Form.self)
+        try live.answerInvite(id: form.id, user: user, accept: form.accept)
         return .noContent
     }
 
@@ -1800,6 +1880,20 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
     }
 
     // A projekt saját képe (Projekt beállítások; a főoldal és a Fiókom kártyája), a fájl idejével azonosítva.
+    // A felhasználó Google-profilképe mint avatar (UserPhotos.swift): csak bejelentkezve (a vendég az ikont látja).
+    // A cím `?v=` értéke a kép ideje, ezért hosszan gyorsítótárazható.
+    app.get("avatar", ":name") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        guard identity.user != nil, let name = req.parameters.get("name"),
+              let photo = try await req.application.threadPool.runIfActive({ try store.photo(of: name) }) else { throw Abort(.notFound) }
+        let response = Response(status: .ok, body: .init(data: photo.data))
+        response.headers.replaceOrAdd(name: .contentType, value: photo.type)
+        response.headers.replaceOrAdd(name: .cacheControl, value: req.query[String.self, at: "v"] == nil ? "private, no-cache" : "private, max-age=31536000, immutable")
+        response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        response.headers.replaceOrAdd(name: "Content-Security-Policy", value: "sandbox; default-src 'none'")
+        return response
+    }
+
     app.get("api", "project-picture", ":project") { req async throws -> Response in
         let identity = try session(req, store: store)
         guard let raw = req.parameters.get("project") else { throw Abort(.notFound) }
@@ -3176,6 +3270,16 @@ private struct FrameGuardMiddleware: AsyncMiddleware {
     }
 }
 
+/// A bejelentkezett kérések ideje felhasználónként (csak memóriában): az admin „Jelenlévők” szakaszának „Projekten
+/// kívül” sorához (docs/google-avatar-plan.md, 10. pont).
+private struct ActivityMiddleware: AsyncMiddleware {
+    let live: Collaboration
+    func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
+        if request.hasSession, let name = request.session.data["user"] { live.noteActivity(name) }
+        return try await next.respond(to: request)
+    }
+}
+
 private struct InvalidAddressMiddleware: AsyncMiddleware {
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
         guard request.url.string.isEmpty else { return try await next.respond(to: request) }
@@ -3555,7 +3659,7 @@ private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?,
         // az új kártya kerül be, a többi nem cserélődik és nem villan.
         return separator + """
             <li class="sitemap-chat-line\(message.author == me ? " is-mine" : "")\(mentioned ? " is-mention" : "")" data-id="\(escaped(message.id))">\
-            <span class="sitemap-chat-head">\(avatarSymbol(message.avatar ?? 1, color: message.color ?? "#888888", classes: "track-avatar"))\
+            <span class="sitemap-chat-head">\(avatarMarkup(message.avatar ?? 1, color: message.color ?? "#888888", photo: message.photo, classes: "track-avatar"))\
             <strong class="track-person-name" data-color="\(escaped(message.color ?? ""))">\(escaped(message.author))</strong>\(message.ai == true ? aiBadge : "")\
             <time datetime="\(ISO8601DateFormatter().string(from: message.time))">\(times.string(from: message.time))</time>\(remove)</span>\
             <span class="sitemap-chat-text">\(escaped(message.text))</span></li>
@@ -3575,7 +3679,7 @@ private func sitemapChatSection(_ chat: SitemapChat, me: String, sheet: String?,
         // A megjeleníthető név (Fiókom) látszik; a megemlítés a felhasználónévvel megy (`data-mention`).
         let shown = person.display ?? person.name
         let info = peerInfoJSON(person.places.map(\.label), away: person.away ? "Szürke: egyik helyén sincs a fókusz – másik ablak vagy böngészőfül van előtérben." : nil)
-        return "<button type=\"button\" class=\"button small participant\" data-mention=\"\(escaped(person.name))\" data-peer-info=\"\(escaped(info))\"\(person.away ? " data-away" : "") aria-label=\"\(escaped(shown)): megemlítés a csevegésben\"\(person.display == nil ? "" : " title=\"@" + escaped(person.name) + "\"")>\(avatarSymbol(person.avatar, color: person.color, classes: "peer-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(person.color))\">\(escaped(shown))</span></button>"
+        return "<button type=\"button\" class=\"button small participant\" data-mention=\"\(escaped(person.name))\" data-peer-info=\"\(escaped(info))\"\(person.away ? " data-away" : "") aria-label=\"\(escaped(shown)): megemlítés a csevegésben\"\(person.display == nil ? "" : " title=\"@" + escaped(person.name) + "\"")>\(avatarMarkup(person.avatar, color: person.color, photo: person.photo, classes: "peer-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(person.color))\">\(escaped(shown))</span></button>"
     }
     let online = Dictionary(others.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
     let memberItems = chat.members.filter { $0 != me }.map { name in
@@ -3658,7 +3762,7 @@ private func sitemapResponse(_ req: Request, folder: WorksheetPath, selected: Wo
                 let settings = try? store.settings()
                 var people: [String: TrackRowContext.Person] = [:]
                 for name in Set(shown.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } }) {
-                    people[name] = .init(color: settings?.color(for: name) ?? "#888888", avatar: settings?.preferences?[name]?.avatar ?? 1)
+                    people[name] = .init(name, settings: settings, photos: identity.user != nil)
                 }
                 // A csoportok tagsága csak annak megy ki, aki írhat; a kérő saját csoportjai a „neked szól” jelhez kellenek.
                 let writer = access.rights.write && access.rights.user != nil
@@ -4245,7 +4349,7 @@ private func sitemapPage(_ req: Request, tree: FolderTree, selected: WorksheetPa
     let parentFolder = folder.parts.count > 1 ? mapAddress(folder.parts.dropLast().map(WorksheetPath.encodeSegment).joined(separator: "/")) : nil
     return htmlPage(title: folder.name, body: """
         \(siteHeader(path: folder.folderURL, project: folder.name, user: session.user, csrf: session.csrf, canEdit: access.editable, up: parentFolder, labels: labels))
-        <script type="module" src="/sitemap.js?v=41"></script>
+        <script type="module" src="/sitemap.js?v=42"></script>
         <script type="module" src="/account.js?v=4"></script>
         <main class="shell sitemap" id="sitemap" data-csrf="\(token(req))" data-folder="\(folder.folderURL)" data-editable="\(access.editable)" data-manage="\(access.manageable)" data-member="\(session.user != nil)"\(uploadDenied)>
           \(document)
@@ -4555,7 +4659,8 @@ private func hashPassword(_ input: String?) throws -> String? {
     return try Bcrypt.hash(input)
 }
 
-private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, google: Bool, mcp: McpAccess) {
+private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, google: Bool, mcp: McpAccess,
+                            googleSignIn: GoogleSignIn? = nil) {
     app.get("admin") { req async throws -> Response in
         let identity = try session(req, store: store)
         let updates = live.pages.subscribe(.admin)
@@ -4588,7 +4693,21 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
                          restoreFailure: req.query[String.self, at: "restore"].map { (id: $0, taken: req.query[String.self, at: "err"] == "taken",
                                                                                          name: req.query[String.self, at: "name"] ?? "") },
                          raster: raster, tokens: mcp.all, tokensRevoked: req.query[Int.self, at: "tokens"],
-                         mcp: (mcp.enabled, req.query[String.self, at: "mcp"]))
+                         mcp: (mcp.enabled, req.query[String.self, at: "mcp"]),
+                         presence: adminPresenceSection(live: live, store: store),
+                         photoChecked: Dictionary(uniqueKeysWithValues: users.compactMap { account in store.photoChecked(of: account.name).map { (account.name, $0) } }),
+                         logins: Dictionary(uniqueKeysWithValues: users.compactMap { account in live.logins.entry(account.name).map { (account.name, $0) } }),
+                         online: Set(live.recentActivity().keys))
+    }
+
+    // Az admin „Jelenlévők” szakasza önmagában (HTML-darab): az admin-presence.js 10 mp-enként kéri le (látható fülön).
+    app.get("admin", "presence") { req async throws -> Response in
+        _ = try requireAdmin(req, store: store)
+        let section = try await req.application.threadPool.runIfActive { adminPresenceSection(live: live, store: store) }
+        let response = Response(status: .ok, body: .init(string: section))
+        response.headers.replaceOrAdd(name: .contentType, value: "text/html; charset=utf-8")
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return response
     }
 
     // AI-tokenek (MCP) visszavonása a Felhasználók szekcióból: a kijelöltek egy menetben, bármelyik felhasználóé.
@@ -4611,6 +4730,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
             return User(name: form.name, role: .admin, passwordHash: hash)
         }
         try await signIn(req, user: user)
+        live.signedIn(user.name)
         live.accountChanged()
         return redirect("/admin")
     }
@@ -4658,16 +4778,19 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         _ = try requireAdmin(req, store: store)
         let form = try req.content.decode(Form.self)
         try verify(req, token: form.csrf)
-        try await req.application.threadPool.runIfActive {
+        // Jóváhagyáskor a kérelem Google-profilképe (ha volt) azonnal az új fiók avatarja lesz (a háttérben letöltve).
+        let approved = try await req.application.threadPool.runIfActive { () throws -> (name: String, picture: String)? in
             switch form.action {
             case "approve":
                 guard let name = form.name, let role = form.role else { throw Abort(.badRequest) }
-                try store.approveAccess(email: form.email, name: name, role: role)
+                return try store.approveAccess(email: form.email, name: name, role: role).map { (name, $0) }
             case "reject": try store.rejectAccess(email: form.email)
             case "forget": try store.forgetRejectedAccess(email: form.email)
             default: throw Abort(.badRequest)
             }
+            return nil
         }
+        if let approved, let googleSignIn { googlePhotoAfterSignIn(req, name: approved.name, picture: approved.picture, google: googleSignIn, store: store, live: live) }
         live.accountChanged()
         return redirect("/admin")
     }
@@ -4712,6 +4835,7 @@ private func configureAdmin(_ app: any RoutesBuilder, store: WorksheetStore, liv
         try verify(req, token: form.csrf)
         guard form.name != identity.user?.name else { throw Abort(.forbidden, reason: "A saját fiókodat nem törölheted.") }
         try store.removeUser(named: form.name)
+        live.logins.forget(form.name)
         live.accountChanged()
         return redirect("/admin")
     }
@@ -4809,7 +4933,11 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
                        restoreFailure: (id: String, taken: Bool, name: String)? = nil,
                        raster: (status: RasterStatus, projects: [(name: String, title: String, allowed: Bool)])? = nil,
                        tokens: [String: [McpAccess.Token]] = [:], tokensRevoked: Int? = nil,
-                       mcp: (enabled: Bool, changed: String?) = (false, nil)) -> Response {
+                       mcp: (enabled: Bool, changed: String?) = (false, nil), presence: String = "",
+                       photoChecked: [String: Date] = [:], logins: [String: LoginLog.Entry] = [:], online: Set<String> = []) -> Response {
+    let photoDates = DateFormatter()
+    photoDates.locale = Locale(identifier: "hu_HU")
+    photoDates.dateFormat = "yyyy. MM. dd. HH:mm"
     // AI-hozzáférés (MCP): a végpont kapcsolója (a tokeneket a felhasználók a Fiókom → AI-hozzáférés oldalon készítik).
     let mcpPanel = """
         <section class="panel admin-panel" id="mcp-endpoint">
@@ -5055,11 +5183,30 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
             """)
         </form>
         """
+    // Az utolsó belépés és a bejelentkezett idő (LoginLog): a belépéstől a kilépésig, illetve az utolsó kérésig; aki
+    // most is aktív (15 percen belül kérése volt, és nem lépett ki), annál „most is bent”.
+    func loginLine(_ name: String) -> String {
+        guard let entry = logins[name] else { return "<small class=\"user-login muted\">Még nem lépett be (a napló 2026-12-13 óta)</small>" }
+        let now = online.contains(name) && entry.out != true
+        var parts: [String] = []
+        if let login = entry.login {
+            parts.append("Utolsó belépés: " + photoDates.string(from: Date(timeIntervalSince1970: login)))
+            if let duration = entry.duration { parts.append((now ? "eddig " : "") + loginDuration(duration)) }
+        } else {
+            parts.append("Utoljára aktív: " + photoDates.string(from: Date(timeIntervalSince1970: entry.seen)))
+        }
+        if now { parts.append("most is bent") }
+        return "<small class=\"user-login muted\"\(now ? " data-online" : "")>" + escaped(parts.joined(separator: " · ")) + "</small>"
+    }
     let accountRows = users.map { account in
         let currentAvatar = settings.preferences?[account.name]?.avatar ?? 1
         let explicitColor = settings.preferences?[account.name]?.color
         let currentColor = settings.color(for: account.name)
-        let avatarIcon = avatarSymbol(currentAvatar, color: currentColor)
+        let photo = settings.photoAddress(of: account.name)
+        let avatarIcon = avatarMarkup(currentAvatar, color: currentColor, photo: photo)
+        // A Google-profilkép állapota a párbeszédablakban: mikor ellenőrizte a szerver utoljára (belépéskor frissül).
+        let photoNote = photo == nil ? "" : "<p class=\"muted account-hint\">Avatarja a Google-profilképe"
+            + (photoChecked[account.name].map { "; utoljára ellenőrizve: " + photoDates.string(from: $0) } ?? "") + ". Ikon választásával a kép törlődik.</p>"
         let dialogID = "avatar-" + escaped(account.name)
         // A Törlés helye minden sorban megvan (a saját fióknál letiltott gomb), így a sorok egy rácsba esnek. Ikongomb: a sor
         // végén, a Mentéstől elkülönítve; a felirata a súgóban és a felolvasónak.
@@ -5076,12 +5223,13 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
               <button type="button" class="button current-avatar" data-avatar-dialog="\(dialogID)" aria-haspopup="dialog" aria-label="Avatar kiválasztása · \(escaped(account.name))">\(avatarIcon)</button>
               <dialog id="\(dialogID)" class="panel avatar-dialog" aria-labelledby="\(dialogID)-title">
                 <h3 id="\(dialogID)-title">Avatar és szín · \(escaped(account.name))</h3>
-                \(appearanceForms(name: account.name, avatar: currentAvatar, color: currentColor, explicitColor: explicitColor, csrf: csrf, base: "/admin"))
+                \(photoNote)
+                \(appearanceForms(name: account.name, avatar: photo == nil ? currentAvatar : 0, color: currentColor, explicitColor: explicitColor, csrf: csrf, base: "/admin"))
                 <form method="dialog"><button class="button">Bezárás</button></form>
               </dialog>
               <form method="post" action="/admin/users" class="\(fieldsClass) user-fields">
                 \(csrfInput(csrf))<input type="hidden" name="name" value="\(escaped(account.name))">
-                <strong class="user-name">\(escaped(account.name))\(user.name == account.name ? " <small class=\"muted\">(te)</small>" : "")</strong>
+                <strong class="user-name">\(escaped(account.name))\(user.name == account.name ? " <small class=\"muted\">(te)</small>" : "")\(loginLine(account.name))</strong>
                 \(userField("role", "Szerepkör", roles(account.role)))
                 \(userField("pass", "Új jelszó", "<input name=\"password\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" placeholder=\"Új jelszó\">"))
                 \(google ? userField("google", "Google-fiók", "<input name=\"google\" type=\"email\" autocomplete=\"off\" maxlength=\"254\" value=\"\(escaped(account.google ?? ""))\" placeholder=\"Google-fiók\">") : "")
@@ -5094,11 +5242,13 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
     return htmlPage(title: "Beállítások", body: """
         \(siteHeader(user: user, csrf: csrf, showAdminLogout: true))
         <script type="module" src="/admin-avatars.js?v=3"></script>
+        <script type="module" src="/admin-presence.js?v=2"></script>
         <script type="module" src="/inplace-forms.js?v=2"></script>
         <main class="shell admin-shell" data-inplace=".admin-shell, .site-header .header-actions">
           <h1>Beállítások</h1>
           <div class="admin-columns">
           \(messagePanel)
+          \(presence)
           \(systemPanel)
           <section class="panel admin-panel">
             <h2>Hozzáférés</h2>
@@ -5144,10 +5294,91 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
         """, updates: updates)
 }
 
+/// Az admin „Jelenlévők” szakasza (docs/google-avatar-plan.md, 10. pont): ki van most a szerveren, melyik projektben és
+/// ott hol (oldaltérkép, Chat, lap – szerkeszti vagy nézi); aki be van jelentkezve, de egyik projektben sincs, a
+/// legutóbbi kérése idejével; alul a vendégek projektenként. Csak a pillanatnyi állapot, előzmény nincs.
+func adminPresenceSection(live: Collaboration, store: WorksheetStore, now: Date = Date()) -> String {
+    let settings = (try? store.settings()) ?? SiteSettings()
+    let accounts = Set(((try? store.allUsers()) ?? []).map(\.name))
+    // A változás csatornája (`PageUpdates.Scope.presence`): a feliratkozás az összesítés előtt, így a közben történt
+    // változás sem vész el (a kliens hosszú lekérdezése rögtön visszatér, és újra lekéri a szakaszt).
+    let feed = live.pages.subscribe(.presence)
+    let (people, guests) = live.serverPeople()
+    let projectName = { (key: String) in key.removingPercentEncoding ?? key }
+    let encode = { (path: String) in path.split(separator: "/").map { WorksheetPath.encodeSegment(String($0)) }.joined(separator: "/") }
+    func placeLink(_ key: String, _ place: ProjectPlace) -> String {
+        // A lap a szerkesztő címén (`/projekt/mappa/?page=lap`), a mappa az oldaltérképén, a Chat a projekt Chat oldalán.
+        let href: String
+        if let sheet = place.sheet {
+            href = (try? store.sheetPath(url: sheet.isEmpty ? key : key + "/" + encode(sheet)))?.address ?? "/" + key + "/"
+        } else if place.chat { href = "/" + key + "/?chat" }
+        else { href = "/" + key + "/" + (place.folder.map { $0.isEmpty ? "" : encode($0) + "/" } ?? "") + "?map" }
+        return "<a href=\"\(escaped(href))\"\(place.away ? " class=\"muted\"" : "")>\(escaped(place.label))</a>"
+    }
+    let rows = people.map { person -> String in
+        var byProject: [(String, [ProjectPlace])] = []
+        for (key, place) in person.places {
+            if let index = byProject.firstIndex(where: { $0.0 == key }) { byProject[index].1.append(place) } else { byProject.append((key, [place])) }
+        }
+        let places = byProject.map { key, list in
+            "<span class=\"presence-project\"><a href=\"/\(escaped(key))/\"><strong>\(escaped(projectName(key)))</strong></a>: "
+                + list.map { placeLink(key, $0) }.joined(separator: ", ") + "</span>"
+        }.joined()
+        let display = person.display == nil ? "" : " <small class=\"muted\">(\(escaped(person.name)))</small>"
+        return "<li class=\"presence-row\"\(person.away ? " data-away" : "")><span class=\"presence-person\">"
+            + avatarMarkup(person.avatar, color: person.color, photo: person.photo, classes: "track-avatar")
+            + "<strong>\(escaped(person.display ?? person.name))</strong>\(display)</span><span class=\"presence-places\">\(places)</span></li>"
+    }
+    let present = Set(people.map(\.name))
+    let elsewhere = live.recentActivity(now: now).filter { !present.contains($0.key) && accounts.contains($0.key) }
+        .sorted { $0.value > $1.value }
+    let iso = ISO8601DateFormatter()
+    func ago(_ date: Date) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        return minutes < 1 ? "most" : "\(minutes) perce"
+    }
+    let outside = elsewhere.map { name, date -> String in
+        let preferences = settings.preferences?[name]
+        let photo = UserPhotos.address(name: name, stamp: preferences?.photo)
+        return "<li class=\"presence-row\" data-away><span class=\"presence-person\">"
+            + avatarMarkup(preferences?.avatar ?? 1, color: settings.color(for: name), photo: photo, classes: "track-avatar")
+            + "<strong>\(escaped(preferences?.displayName ?? name))</strong></span><span class=\"presence-places muted\">Projekten kívül · <time data-ago datetime=\"\(iso.string(from: date))\">\(ago(date))</time></span></li>"
+    }
+    let guestLine = guests.isEmpty ? "" : "<p class=\"muted presence-guests\">Vendégek: "
+        + guests.sorted { $0.key < $1.key }.map { "\(escaped(projectName($0.key))) \($0.value)" }.joined(separator: ", ") + "</p>"
+    let count = people.count + elsewhere.count
+    let list = rows + outside
+    return """
+        <section class="panel admin-panel admin-wide" id="presence" data-refresh="/admin/presence" data-feed="\(feed.id.uuidString)" data-version="\(feed.version.uuidString)">
+          <h2>Jelenlévők <small class="muted">\(count)</small></h2>
+          \(list.isEmpty ? "<p class=\"muted\">Most senki sincs bejelentkezve.</p>" : "<ul class=\"presence-list\">\(list.joined())</ul>")
+          \(guestLine)
+        </section>
+        """
+}
+
+/// Bejelentkezett idő olvashatóan: „1 percnél rövidebb”, „25 perc”, „2 óra 5 perc”, „3 nap 4 óra”.
+func loginDuration(_ seconds: Double) -> String {
+    let minutes = Int(seconds / 60)
+    if minutes < 1 { return "1 percnél rövidebb" }
+    if minutes < 60 { return "\(minutes) perc" }
+    let hours = minutes / 60
+    if hours < 24 { return "\(hours) óra" + (minutes % 60 == 0 ? "" : " \(minutes % 60) perc") }
+    return "\(hours / 24) nap" + (hours % 24 == 0 ? "" : " \(hours % 24) óra")
+}
+
 /// Avatar- és színválasztó űrlapok (az admin felhasználólistájának párbeszédablaka és a Fiókom oldal közös része).
 /// `base`: `/admin` (a `name` mezővel jelölt felhasználónak) vagy `/account` (a bejelentkezett felhasználónak, név nélkül).
-private func appearanceForms(name: String, avatar: Int, color: String, explicitColor: String?, csrf: String, base: String) -> String {
+/// `photo` (csak `/account`): a Google-profilkép gombja – nil: nincs Google-fiók összekötve (a gomb nem látszik).
+private func appearanceForms(name: String, avatar: Int, color: String, explicitColor: String?, csrf: String, base: String,
+                             photo: (active: Bool, known: Bool)? = nil) -> String {
     let target = base == "/admin" ? "<input type=\"hidden\" name=\"name\" value=\"\(escaped(name))\">" : ""
+    let photoForm = photo.map { photo in
+        photo.known
+            ? "<form class=\"photo-choice\" method=\"post\" action=\"/account/photo\">\(csrfInput(csrf))<button class=\"button\" type=\"submit\" aria-pressed=\"\(photo.active)\">\(uiIcon("camera"))Google-profilkép</button>"
+                + "<span class=\"muted account-hint\">\(photo.active ? "Most ez az avatarod; ikon választásával törlődik." : "A Google-fiókod képe legyen az avatarod.")</span></form>"
+            : "<p class=\"muted account-hint\">A Google-profilképed avatarnak: lépj be egyszer a Google-fiókoddal.</p>"
+    } ?? ""
     let avatars = (1...avatarCount).map { number in
         "<button name='avatar' value='\(number)' aria-label='Avatar \(number)' aria-pressed='\(avatar == number)'>\(avatarSymbol(number, color: color))</button>"
     }.joined()
@@ -5155,6 +5386,7 @@ private func appearanceForms(name: String, avatar: Int, color: String, explicitC
         "<button name='color' value='\(swatch)' aria-label='Szín \(swatch)' aria-pressed='\(explicitColor == swatch)'><svg viewBox='0 0 1 1' aria-hidden='true'><rect width='1' height='1' rx='.2' fill='\(swatch)'/></svg></button>"
     }.joined()
     return """
+        \(photoForm)
         <form class="avatar-picker" method="post" action="\(base)/avatar">\(csrfInput(csrf))\(target)\(avatars)</form>
         <h4>Szín\(explicitColor == nil ? " (automatikus)" : "")</h4>
         <form class="color-picker" method="post" action="\(base)/color">\(csrfInput(csrf))\(target)\(swatches)</form>
@@ -5224,7 +5456,7 @@ private func accountInbox(store: WorksheetStore, track: TrackStore, user: User, 
             tickets = Array(listed.prefix(3))
             var people: [String: TrackRowContext.Person] = [:]
             for person in Set(tickets.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } }) {
-                people[person] = .init(color: settings?.color(for: person) ?? "#888888", avatar: settings?.preferences?[person]?.avatar ?? 1)
+                people[person] = .init(person, settings: settings, photos: true)
             }
             // A csoportok tagsága csak annak megy ki, aki írhat; a saját csoportjai a „neked szól” jelhez kellenek.
             let writer = trackAccess.rights.write
@@ -5241,7 +5473,7 @@ private func accountInbox(store: WorksheetStore, track: TrackStore, user: User, 
 }
 
 private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, live: Collaboration, track: TrackStore, passwordAttempts: PasswordAttempts,
-                              google: Bool = false) {
+                              google: Bool = false, googleSignIn: GoogleSignIn? = nil) {
     /// A bejelentkezett, tárolt fiókkal rendelkező felhasználó (a tesztmód névtelen „Tester” látogatójának nincs fiókja).
     @Sendable func member(_ req: Request) throws -> (SessionInfo, User, String) {
         let identity = try session(req, store: store)
@@ -5256,7 +5488,8 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
             (try store.user(named: user.name) != nil, accountInbox(store: store, track: track, user: user, unlocks: identity.unlocks))
         }
         let settings = try store.settings()
-        let errors = ["google-taken": "Ez a Google-fiók már egy másik felhasználóhoz tartozik."]
+        let errors = ["google-taken": "Ez a Google-fiók már egy másik felhasználóhoz tartozik.",
+                      "photo": "A Google-profilkép nem tölthető le. Lépj be egyszer a Google-fiókoddal, és próbáld újra."]
         return accountPage(user: user, stored: stored, settings: settings, csrf: csrf, notice: req.query[String.self, at: "ok"],
                            problem: req.query[String.self, at: "err"].flatMap { errors[$0] },
                            panel: req.query[String.self, at: "tab"].flatMap { ["ava": "avatar", "pw": "password", "nev": "name", "google": "google"][$0] },
@@ -5317,6 +5550,17 @@ private func configureAccount(_ app: any RoutesBuilder, store: WorksheetStore, l
         return redirect("/account?ok=avatar")
     }
 
+    // A Google-profilkép legyen az avatar (Fiókom, „Avatar és szín”): a kép most töltődik le (UserPhotos.swift).
+    app.post("account", "photo") { req async throws -> Response in
+        struct Form: Content { var csrf: String }
+        let (_, user, _) = try member(req)
+        let form = try req.content.decode(Form.self)
+        try verify(req, token: form.csrf)
+        guard let googleSignIn, let download = try store.requestGooglePhoto(name: user.name) else { return redirect("/account?tab=ava&err=photo") }
+        let stored = await downloadGooglePhoto(download, google: googleSignIn, client: req.application.client, store: store, live: live, logger: req.logger)
+        return redirect(stored ? "/account?ok=photo" : "/account?tab=ava&err=photo")
+    }
+
     app.post("account", "color") { req -> Response in
         struct Form: Content { var color: String; var csrf: String }
         let (_, user, _) = try member(req)
@@ -5368,8 +5612,9 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
     let explicitColor = settings.preferences?[user.name]?.color
     let color = settings.color(for: user.name)
     let avatar = settings.preferences?[user.name]?.avatar ?? 1
+    let photo = settings.photoAddress(of: user.name)
     let displayName = settings.preferences?[user.name]?.displayName
-    let notices = ["avatar": "Az avatar elmentve.", "color": "A szín elmentve.", "name": "A név elmentve.", "google": "A Google-fiók összekötve: ezzel is be tudsz lépni.",
+    let notices = ["avatar": "Az avatar elmentve.", "photo": "A Google-profilkép lett az avatarod.", "color": "A szín elmentve.", "name": "A név elmentve.", "google": "A Google-fiók összekötve: ezzel is be tudsz lépni.",
                    "google-off": "A Google-fiók leválasztva; jelszóval tudsz belépni.", "password": "Az új jelszó elmentve; a többi eszközön újra be kell jelentkezni."]
     let message = problem.map { "<p class=\"error\" role=\"alert\">\(escaped($0))</p>" }
         ?? notice.flatMap { notices[$0] }.map { "<p class=\"account-notice\" role=\"status\">\(escaped($0))</p>" } ?? ""
@@ -5395,7 +5640,7 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
             : "<label>Jelenlegi jelszó <small class=\"muted\">(ha van; Google-fiókkal elhagyható)</small><input name=\"current\" type=\"password\" autocomplete=\"current-password\"></label>"
         actions = """
             <div class="account-actions">
-              <a class="button" href="/account?tab=ava" data-dialog="account-avatar">\(avatarSymbol(avatar, color: color, classes: "avatar-symbol account-action-avatar"))Avatar és szín</a>
+              <a class="button" href="/account?tab=ava" data-dialog="account-avatar">\(avatarMarkup(avatar, color: color, photo: photo, classes: "avatar-symbol account-action-avatar"))Avatar és szín</a>
               <a class="button" href="/account?tab=nev" data-dialog="account-name">\(uiIcon("edit"))Megjeleníthető név</a>
               <a class="button" href="/account?tab=pw" data-dialog="account-password">\(uiIcon("lock"))Jelszó módosítása</a>
               \(google || user.google != nil ? "<a class=\"button\" href=\"/account?tab=google\" data-dialog=\"account-google\">Google-fiók</a>" : "")
@@ -5403,7 +5648,8 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
             </div>
             """
         dialogs = dialog("avatar", "Avatar és szín",
-                         appearanceForms(name: user.name, avatar: avatar, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account"))
+                         appearanceForms(name: user.name, avatar: photo == nil ? avatar : 0, color: color, explicitColor: explicitColor, csrf: csrf, base: "/account",
+                                         photo: user.google == nil ? nil : (photo != nil, user.googlePicture != nil)))
             + dialog("name", "Megjeleníthető név", """
                 <form method="post" action="/account/name" class="stack">
                   \(csrfInput(csrf))
@@ -5446,7 +5692,7 @@ private func accountPage(user: User, stored: Bool, settings: SiteSettings, csrf:
     let profile = """
         <section class="panel account-profile">
           <div class="account-identity">
-            \(avatarSymbol(avatar, color: color, classes: "avatar-symbol account-big-avatar"))
+            \(avatarMarkup(avatar, color: color, photo: photo, classes: "avatar-symbol account-big-avatar"))
             <div>
               <h2>\(escaped(displayName ?? user.name))</h2>
               <p class="muted">\(displayName == nil ? "" : escaped(user.name) + " · ")\(roles[user.role] ?? user.role.rawValue)\(user.google.map { " · Google-fiók: " + escaped($0) } ?? "")</p>

@@ -1,3 +1,8 @@
+- 2026-12-13 · Meghívó: az „Odamegyek” a lap szerkesztőjének címére visz (eddig a lap belső útjára mutatott, és 404 jött); az admin Jelenlévők laplinkjei is javítva.
+- 2026-12-13 · Admin Jelenlévők: eseményre frissül (projekt- vagy lapváltás, belépés, kilépés; hosszú lekérdezés), a 10 mp-es lekérdezés megszűnt.
+- 2026-12-13 · Admin Felhasználók: utolsó belépés és bejelentkezett idő (a `.logins.json` naplóból), „most is bent” jelzéssel.
+- 2026-12-13 · A vendég mindenhol a fix vendégikont kapja (a kurzorán sem megy számozott avatar); ezt regisztrált felhasználó nem választhatja, a szerver csak az 1–32 ikont fogadja el.
+- 2026-12-13 · Google-profilkép mint avatar (belépéskor letöltve, 30 naponta ellenőrizve, csak bejelentkezetteknek), név nélküli kurzor (vendégnél vendégikon és sorszám), meghívás a munkalapra (szerkesztő, oldaltérkép, `/meghívás`, MCP `invite_to_sheet` / `list_present_users`), admin „Jelenlévők”, és a hozzáférés-kérés profilképe (`server/docs/google-avatar-plan.md`).
 - 2026-12-13 · A tároló a mappalistákat a mappa idejéhez kötve megjegyzi (kérésenként nem listáz a zár alatt); az egyidejű előnézet-kérések egy rajzolásra várnak; az élő lap kiírásakor a régi lap a záron kívül szabadul fel.
 - 2026-12-13 · Az előnézet rajzolása a tároló közös zárján kívül fut (a Fedorán 268–502 ms-ig minden kérés várt rá).
 - 2026-12-13 · Szinkron 9. fázis: a szerkesztő régi útja (teljes lapmentés, `tnPerf.sync: "full"`) megszűnt; a teljes letöltés csak helyreállításra marad.

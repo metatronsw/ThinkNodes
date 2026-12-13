@@ -35,6 +35,7 @@ Examples:
   ./run.sh --http --port:8888 --test       local test server
   ./run.sh --update                        update, build, start with HTTPS on port 443
   ./run.sh user admin admin                create an admin account (asks for the password)
+  ./run.sh photo anna kep.jpg              local testing: the image becomes anna's avatar photo
 EOF
 }
 
@@ -101,7 +102,7 @@ if [[ -t 0 && "${server_args[0]:-}" == user ]]; then
     printf '%s\n' "$password" | "$binary" "${server_args[@]}"
     exit
 fi
-[[ "${server_args[0]:-}" == user ]] && exec "$binary" "${server_args[@]}"
+[[ "${server_args[0]:-}" == user || "${server_args[0]:-}" == photo ]] && exec "$binary" "${server_args[@]}"
 
 # --- Running instances ---------------------------------------------------------------------
 # Every ThinkNodes server on this machine is listed, whoever runs it (e.g. the systemd service
@@ -167,7 +168,7 @@ while read -r pid user args; do
     read -r -a words <<<"$args"
     # ${…##*/} a basename helyett: a "-bash"-hez hasonló (kötőjellel kezdődő) folyamatnevet a basename kapcsolónak venné.
     [[ "${words[0]##*/}" == thinknodes ]] || continue
-    [[ "${words[1]:-}" == user || "${words[1]:-}" == --help || "${words[1]:-}" == -h ]] && continue
+    [[ "${words[1]:-}" == user || "${words[1]:-}" == photo || "${words[1]:-}" == --help || "${words[1]:-}" == -h ]] && continue
     port="$(effective_port "${words[@]:1}")"
     data="$(data_folder "$(process_dir "$pid")" "${words[0]}" "${words[@]:1}")"
     if ((listed == 0)); then echo "Running ThinkNodes servers:"; listed=1; fi

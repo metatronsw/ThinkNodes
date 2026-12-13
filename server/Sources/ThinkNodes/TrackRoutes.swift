@@ -15,6 +15,15 @@ struct TrackRowContext: Sendable {
     struct Person: Encodable, Sendable {
         let color: String
         let avatar: Int
+        /// A Google-profilkép címe: csak bejelentkezett nézőnek (a vendég az ikont látja).
+        var photo: String? = nil
+
+        /// A beállításokból; `photos`: a néző be van jelentkezve.
+        init(color: String, avatar: Int, photo: String? = nil) { self.color = color; self.avatar = avatar; self.photo = photo }
+        init(_ name: String, settings: SiteSettings?, photos: Bool) {
+            self.init(color: settings?.color(for: name) ?? "#888888", avatar: settings?.preferences?[name]?.avatar ?? 1,
+                      photo: photos ? settings?.photoAddress(of: name) : nil)
+        }
     }
     var unseen: Set<String>
     var people: [String: Person]
@@ -63,7 +72,7 @@ func trackRowHTML(_ ticket: TicketSummary, _ context: TrackRowContext) -> String
     func person(_ name: String) -> String {
         let info = context.people[name] ?? .init(color: "#888888", avatar: 1)
         // A név színe szkripttel kerül rá (`data-color`): a stílus-attribútumot az oldalak tartalombiztonsági szabálya tiltja.
-        return "<span class=\"track-person\" title=\"\(escaped(name))\">\(avatarSymbol(info.avatar, color: info.color, classes: "track-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(info.color))\">\(escaped(name))</span></span>"
+        return "<span class=\"track-person\" title=\"\(escaped(name))\">\(avatarMarkup(info.avatar, color: info.color, photo: info.photo, classes: "track-avatar"))<span class=\"track-person-name\" data-color=\"\(escaped(info.color))\">\(escaped(name))</span></span>"
     }
     let classes = ["track-row", "kind-" + ticket.kind.rawValue, unseen ? "is-unseen" : "is-read", ticket.pinned ? "is-pinned" : nil, ticket.important ? "is-important" : nil,
                    !ticket.status.isActive ? "is-closed" : nil, ticket.reopened == true && ticket.status.isActive ? "is-reopened" : nil].compactMap { $0 }.joined(separator: " ")
@@ -306,7 +315,7 @@ final class TrackLive: @unchecked Sendable {
             <main class="shell track-page" id="track" data-project="\(escaped(project))" data-csrf="\(identity.csrf ?? "")" data-back="\(escaped(back))">
               <noscript><p>A Log szerkesztéséhez JavaScript szükséges. <a href="\(escaped(address))&amp;lista">A bejegyzések listája (csak olvasható)</a></p></noscript>
             </main>
-            <script type="module" src="/log.js?v=29"></script>
+            <script type="module" src="/log.js?v=30"></script>
             """, updates: pages?.subscribe(.index))
     }
 
@@ -322,7 +331,7 @@ final class TrackLive: @unchecked Sendable {
             let settings = try? store.settings()
             var people: [String: TrackRowContext.Person] = [:]
             for name in Set(listed.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } }) {
-                people[name] = .init(color: settings?.color(for: name) ?? "#888888", avatar: settings?.preferences?[name]?.avatar ?? 1)
+                people[name] = .init(name, settings: settings, photos: access.rights.user != nil)
             }
             let writer = access.rights.write && access.rights.user != nil
             let groups = snapshot.groups.map { group in
@@ -397,7 +406,7 @@ final class TrackLive: @unchecked Sendable {
                 }
                 if let me = access.rights.user { names.insert(me) }
                 let people = Dictionary(uniqueKeysWithValues: names.map {
-                    ($0, Person(color: settings.color(for: $0), avatar: settings.preferences?[$0]?.avatar ?? 1))
+                    ($0, Person($0, settings: settings, photos: access.rights.user != nil))
                 })
                 let context = TrackRowContext(unseen: Set(snapshot.unseen), people: people, groups: rowGroups, me: snapshot.me)
                 let rows = Dictionary(uniqueKeysWithValues: snapshot.tickets.map { ($0.id, trackRowHTML($0, context)) })
@@ -430,7 +439,7 @@ final class TrackLive: @unchecked Sendable {
                 let snapshot = try track.snapshot(access.project, rights: access.rights, since: nil)
                 let settings = try store.settings()
                 let names = Set(tickets.flatMap { [$0.author] + [$0.assignee].compactMap { $0 } })
-                let people = Dictionary(uniqueKeysWithValues: names.map { ($0, Person(color: settings.color(for: $0), avatar: settings.preferences?[$0]?.avatar ?? 1)) })
+                let people = Dictionary(uniqueKeysWithValues: names.map { ($0, Person($0, settings: settings, photos: access.rights.user != nil)) })
                 let own = snapshot.groups.filter { group in snapshot.me.map(group.members.contains) ?? false }
                 let writer = access.rights.write && access.rights.user != nil
                 let groups = writer ? snapshot.groups : snapshot.groups.map { group in own.first { $0.name == group.name } ?? TrackGroup(name: group.name, members: []) }

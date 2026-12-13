@@ -10,6 +10,7 @@ import {copySheet, moveSheet} from "./sheet-move.js";
 import {droppedItems, isHTMLFile, readFolder, singlePageFolder, uploadFolder, uploadFolderAsWeb} from "./folder-upload.js";
 import {writeWebFile} from "./web-update.js";
 import {chatLogDialog, element} from "./chat-log.js?v=1";
+import {avatarSymbol, usePhotos} from "./presence.js?v=3";
 
 let main = document.querySelector("#sitemap");
 
@@ -413,7 +414,53 @@ function visit(leave = false) {
   const body = new URLSearchParams({client: visitClient, csrf: main.dataset.csrf ?? "", folder: folderOf(), away: reportedAway ? "1" : "0",
     view: main.dataset.view ?? "map"});
   if (leave) { body.set("leave", "1"); navigator.sendBeacon?.("/api/sitemap-presence/" + project, body); return; }
-  fetch("/api/sitemap-presence/" + project, {method: "POST", body, cache: "no-store"}).catch(() => {});
+  fetch("/api/sitemap-presence/" + project, {method: "POST", body, cache: "no-store"})
+    .then(response => response.status === 200 ? response.json() : null)
+    .then(result => { if (Array.isArray(result?.invites)) showInvites(project, result.invites); })
+    .catch(() => {});
+}
+
+// Meghívás a munkalapra (docs/google-avatar-plan.md, 9. pont): a jelentkezés válasza hozza a nekem szóló meghívókat;
+// felül sáv „Odamegyek” / „Most nem” gombbal. Elfogadáskor a lap a meghívó nézetével nyílik meg (a szerkesztő a
+// sessionStorage-ból veszi át, mint a saját meghívósávjánál).
+usePhotos(!!main.dataset.csrf);
+const answeredInvites = new Set();
+let inviteBar = null;
+function showInvites(project, list) {
+  const invite = list.find(item => !answeredInvites.has(item.id) && item.expires > Date.now());
+  if (!invite) { inviteBar?.remove(); inviteBar = null; return; }
+  if (inviteBar?.dataset.invite === invite.id) return;
+  inviteBar?.remove();
+  const bar = inviteBar = document.createElement("div");
+  bar.className = "presentation-bar handover-bar invite-bar sitemap-invite";
+  bar.dataset.invite = invite.id;
+  bar.setAttribute("role", "alertdialog");
+  bar.setAttribute("aria-label", "Meghívás a munkalapra");
+  const text = document.createElement("span");
+  text.textContent = (invite.display || invite.from) + " meghív" + (invite.agent ? " (MI-ügynökön keresztül)" : "") + " a(z) „" + invite.title + "” lapra.";
+  const answer = async accept => {
+    answeredInvites.add(invite.id);
+    bar.remove();
+    if (inviteBar === bar) inviteBar = null;
+    try {
+      await fetch("/api/invite-answer/" + project, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": main.dataset.csrf ?? ""},
+        body: JSON.stringify({id: invite.id, accept})});
+    } catch {}
+    if (!accept) return;
+    try { sessionStorage.setItem("thinknodes:invite-view", JSON.stringify({sheet: invite.sheet, view: invite.view, at: Date.now()})); } catch {}
+    if (invite.sheet.startsWith("/") && !invite.sheet.startsWith("//")) location.assign(invite.sheet);
+  };
+  const go = document.createElement("button"), later = document.createElement("button");
+  go.type = later.type = "button";
+  go.className = later.className = "button";
+  go.textContent = "Odamegyek";
+  later.textContent = "Most nem";
+  go.addEventListener("click", () => answer(true));
+  later.addEventListener("click", () => answer(false));
+  bar.append(avatarSymbol(invite.avatar || 1, invite.color, "peer-avatar", invite.photo), text, go, later);
+  document.body.append(bar);
+  // Lejáratkor eltűnik.
+  setTimeout(() => { if (inviteBar === bar) { bar.remove(); inviteBar = null; } }, Math.max(1000, invite.expires - Date.now()));
 }
 visit();
 setInterval(() => visit(), 20000);

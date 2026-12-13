@@ -6,6 +6,8 @@ import Vapor
 /// A projekt egy bejelentkezett jelenlévője (oldaltérkép, Felhasználók szekció) és a helyei (lapfülenként egy).
 struct ProjectPerson: Sendable {
     let name: String, color: String, avatar: Int
+    /// A Google-profilkép címe (UserPhotos.address), ha az az avatar.
+    var photo: String? = nil
     /// Megjeleníthető név (Fiókom); nil: a felhasználónév látszik.
     var display: String? = nil
     var places: [ProjectPlace] = []
@@ -17,6 +19,7 @@ struct ProjectPerson: Sendable {
 /// nem ezen a lapon van (oldaltérképen, másik lapon, a Chat oldalon), az is látszik a jelenlévők között, szürkén.
 struct ProjectPersonView: Content {
     let name: String, color: String, avatar: Int
+    var photo: String? = nil
     let display: String?
     /// A felugró ablak sorai (ProjectPlace.label).
     let places: [String]
@@ -24,7 +27,7 @@ struct ProjectPersonView: Content {
 }
 
 extension ProjectPerson {
-    var view: ProjectPersonView { ProjectPersonView(name: name, color: color, avatar: avatar, display: display, places: places.map(\.label), away: away) }
+    var view: ProjectPersonView { ProjectPersonView(name: name, color: color, avatar: avatar, photo: photo, display: display, places: places.map(\.label), away: away) }
 }
 
 /// Egy jelenlévő egy helye: egy lap (`sheet`: a projekt utáni útvonal), az oldaltérkép (`folder`: a nézett mappa) vagy a
@@ -48,6 +51,10 @@ struct Participant: Content {
     let node: String?
     let edge: String?
     var avatar: Int?
+    /// A Google-profilkép címe, ha az az avatar (vendég kérőnek nem megy: ő az ikont látja).
+    var photo: String? = nil
+    /// Vendég sorszáma a lapon (1, 2, …): a kurzora és a jelenlévők között „Vendég 2”.
+    var guest: Int? = nil
     /// Megjeleníthető név (Fiókom), ha van; a `name` a felhasználónév.
     var display: String? = nil
     let mine: Bool
@@ -97,6 +104,7 @@ struct PresentationState: Content {
     let name: String
     let color: String
     let avatar: Int?
+    var photo: String? = nil
     let mode: String
     let rect: [Double]?
 }
@@ -124,6 +132,32 @@ struct LiveState: Content {
     /// `drift` – ennél a sorszámnál a kód eltért: a kliens csendben újratölti a lapot.
     var synced: SyncCheck? = nil
     var drift: Int? = nil
+    /// A kérőnek szóló, még élő meghívók (meghívás a munkalapra): a WebSocket is hozza őket, ez a lekérdezéses út és
+    /// az újracsatlakozás tartaléka.
+    var invites: [SheetInvite]? = nil
+}
+
+/// Meghívás a munkalapra (docs/google-avatar-plan.md, 9. pont): a küldő arra a lapra hívja a címzettet, ahol ő van.
+/// Csak memóriában él (`Collaboration.inviteLifetime`), a szerver újraindulásával elvész.
+struct SheetInvite: Content, Equatable {
+    let id: String
+    /// A küldő felhasználóneve, megjeleníthető neve, színe, avatarja és fotója (a címzett sávjához).
+    let from: String
+    let display: String?
+    let color: String
+    let avatar: Int
+    let photo: String?
+    /// MCP-eszközzel (AI ügynökön keresztül) küldték.
+    let agent: Bool
+    /// A lap szerkesztőjének címe (`/projekt/mappa/?page=lap`, főlapnál `/projekt/mappa/`), a lap kanonikus útja
+    /// (`projekt/mappa/lap`: a szerkesztő `data-path` értéke, az „ugyanez a lap-e” döntéshez) és olvasható neve.
+    let sheet: String
+    let path: String
+    let title: String
+    /// A küldő nézete (munkalap-koordinátában: x, y, szélesség, magasság): „Odamegyek” után a címzett ezt látja.
+    let view: [Double]?
+    /// Lejárat (ezredmásodperc 1970 óta).
+    let expires: Double
 }
 
 /// A kliens nyugtázott lapjának sorszáma és tartalomkódja (SheetFingerprint).
@@ -151,7 +185,11 @@ final class Collaboration: @unchecked Sendable {
         let color: String
         /// A kurzor mellé írt név, illetve rajzolt avatar (a néző választja ki, melyik látszódjon).
         let name: String
-        let avatar: Int
+        /// Vendégnél nincs: ő a fix vendégikont kapja (`guest-avatar.svg`), amelyet regisztrált felhasználó nem választhat.
+        let avatar: Int?
+        /// A kurzor mellett csak a fotó vagy az ikon látszik (a név nem); vendégnél a vendégikon és a sorszáma.
+        var photo: String? = nil
+        var guest: Int? = nil
         var point: Point?
 
         var message: String {
@@ -188,6 +226,10 @@ final class Collaboration: @unchecked Sendable {
         let role: Role?
         var color: String
         var avatar: Int?
+        /// A Google-profilkép címe (UserPhotos.address), ha az az avatar.
+        var photo: String?
+        /// Vendég sorszáma a lapon (`Room.guestNumber`).
+        var guest: Int?
         var display: String?
         var away = false
         var editing = false
@@ -378,9 +420,18 @@ final class Collaboration: @unchecked Sendable {
             let used = Set(peers.values.map(\.color))
             return userPalette.first(where: { !used.contains($0) }) ?? userPalette[peers.count % userPalette.count]
         }
+
+        /// Új vendég sorszáma: ugyanannak a munkamenetnek (több lapfül) ugyanaz, különben a legkisebb szabad szám.
+        func guestNumber(session: String?) -> Int {
+            if let session, let same = peers.values.first(where: { $0.name == nil && $0.session == session })?.guest { return same }
+            let used = Set(peers.values.compactMap(\.guest))
+            return (1...).first { !used.contains($0) }!
+        }
     }
 
     let pages = PageUpdates()
+    /// Az utolsó belépés és a bejelentkezett idő felhasználónként (admin Felhasználók szekció; `.logins.json`).
+    let logins: LoginLog
     /// Ennyi ideje fogott és ennyi ideje tétlen résztvevő dobozát más átveheti (a tesztek rövidebbre állítják).
     var idleHold: Duration = .seconds(60)
     /// A bezárult WebSocket után ennyi idővel esik ki a résztvevő, ha nem csatlakozott újra és nem kérdezett le.
@@ -404,6 +455,7 @@ final class Collaboration: @unchecked Sendable {
     /// (`occupied`) ebből számol, más szoba zárja nélkül. A szoba művelete végén frissül (`settle`).
     private struct RosterEntry: Equatable {
         let id: String; let name: String?; let display: String?; let color: String; let avatar: Int?
+        var photo: String? = nil
         let session: String?; let editing: Bool; let away: Bool
     }
     private var roster: [String: [RosterEntry]] = [:]
@@ -453,7 +505,7 @@ final class Collaboration: @unchecked Sendable {
         guard gone || people else { return (false, nil) }
         let entries = (box.room?.peers ?? [:]).map {
             RosterEntry(id: $0.key, name: $0.value.name, display: $0.value.display, color: $0.value.color, avatar: $0.value.avatar,
-                        session: $0.value.session, editing: $0.value.editing, away: $0.value.away)
+                        photo: $0.value.photo, session: $0.value.session, editing: $0.value.editing, away: $0.value.away)
         }.sorted { $0.id < $1.id }
         let project = String(key.split(separator: "/").first ?? "")
         let changed = lock.withLock { () -> Bool in
@@ -478,6 +530,7 @@ final class Collaboration: @unchecked Sendable {
     private func announcePeople(_ key: String) {
         if let root = try? WorksheetPath([key.removingPercentEncoding ?? key]) { pages.publish(.chat, at: root) }
         broadcastPeople(key)
+        pages.publishPresence()
     }
     /// Kijelölés-elkérések (MCP `request_selection`): a várakozó hívás jelzője és a válasz (true: átadta).
     private var handoverSignals: [String: DispatchSemaphore] = [:]
@@ -485,7 +538,7 @@ final class Collaboration: @unchecked Sendable {
 
     /// Az oldaltérképet nézők (nem szobatagok): projektenként (kódolt projektnév) a lapfülek azonosítója szerint. A
     /// sitemap.js 20 mp-enként jelentkezik; 45 mp jelentkezés nélkül kiesik.
-    private struct Visitor { let name: String?; var display: String? = nil; let color: String; let avatar: Int; let away: Bool; let folder: String; let view: String
+    private struct Visitor { let name: String?; var display: String? = nil; let color: String; let avatar: Int; var photo: String? = nil; let away: Bool; let folder: String; let view: String
         /// A munkamenet (süti): a vendég, aki a szerkesztőben is bent van, egyszer számít.
         var session: String? = nil
         var seen = ContinuousClock.now }
@@ -504,8 +557,9 @@ final class Collaboration: @unchecked Sendable {
             if leaving { visitors[key]?.removeValue(forKey: client) }
             // Projektenként legfeljebb 200 lapfül (a vendég jelentkezése belépés nélküli: ne lehessen végtelen sokat felvenni).
             else if visitors[key]?[client] != nil || (visitors[key]?.count ?? 0) < 200 {
-                visitors[key, default: [:]][client] = Visitor(name: user?.name, display: user?.displayName, color: color, avatar: avatar, away: away, folder: folder, view: view,
-                                                              session: session)
+                visitors[key, default: [:]][client] = Visitor(name: user?.name, display: user?.displayName, color: color, avatar: avatar,
+                                                              photo: user.flatMap { UserPhotos.address(name: $0.name, stamp: $0.photo) },
+                                                              away: away, folder: folder, view: view, session: session)
             }
             if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
             return peopleKeyLocked(key) != before
@@ -554,14 +608,14 @@ final class Collaboration: @unchecked Sendable {
             let sheet = readable(Array(roomKey.split(separator: "/").dropFirst()))
             for peer in entries {
                 guard let name = peer.name else { guestKeys.insert(peer.session.map { "s:" + $0 } ?? "p:" + peer.id); continue }
-                users[name, default: ProjectPerson(name: name, color: peer.color, avatar: peer.avatar ?? 1, display: peer.display)].places
+                users[name, default: ProjectPerson(name: name, color: peer.color, avatar: peer.avatar ?? 1, photo: peer.photo, display: peer.display)].places
                     .append(ProjectPlace(sheet: sheet, folder: nil, chat: false, editing: peer.editing, away: peer.away))
             }
         }
         // Az oldaltérképet nézők is (a lejártak nélkül).
         for (client, visitor) in visitors[key] ?? [:] where visitor.seen.duration(to: .now) <= .seconds(45) {
             guard let name = visitor.name else { guestKeys.insert(visitor.session.map { "s:" + $0 } ?? "v:" + client); continue }
-            users[name, default: ProjectPerson(name: name, color: visitor.color, avatar: visitor.avatar, display: visitor.display)].places
+            users[name, default: ProjectPerson(name: name, color: visitor.color, avatar: visitor.avatar, photo: visitor.photo, display: visitor.display)].places
                 .append(ProjectPlace(sheet: nil, folder: visitor.folder, chat: visitor.view == "chat", editing: false, away: visitor.away))
         }
         for name in users.keys { users[name]?.places.sort { $0.order < $1.order } }
@@ -603,6 +657,7 @@ final class Collaboration: @unchecked Sendable {
 
     init(store: WorksheetStore) {
         self.store = store
+        logins = LoginLog(file: URL(fileURLWithPath: store.dataDirectoryPath).appendingPathComponent(".logins.json"))
     }
 
     func presence(_ path: WorksheetPath, user: User?, client: String, action: String, node: String?, edge: String? = nil,
@@ -656,7 +711,9 @@ final class Collaboration: @unchecked Sendable {
                     room.changed()
                 }
                 if room.peers[client] == nil {
-                    room.peers[client] = Peer(name: user?.name, role: user?.role, color: user == nil && !access.editable ? "" : user?.color ?? room.guestColor())
+                    var peer = Peer(name: user?.name, role: user?.role, color: user == nil && !access.editable ? "" : user?.color ?? room.guestColor())
+                    if user == nil { peer.guest = room.guestNumber(session: session) }
+                    room.peers[client] = peer
                     room.changed()
                 }
                 if let color = user?.color, room.peers[client]?.color != color {
@@ -675,9 +732,11 @@ final class Collaboration: @unchecked Sendable {
                     }
                 }
                 if let session { room.peers[client]?.session = session }
-                if room.peers[client]?.avatar != user?.avatar || room.peers[client]?.display != user?.displayName {
+                let photo = user.flatMap { UserPhotos.address(name: $0.name, stamp: $0.photo) }
+                if room.peers[client]?.avatar != user?.avatar || room.peers[client]?.display != user?.displayName || room.peers[client]?.photo != photo {
                     room.peers[client]?.avatar = user?.avatar
                     room.peers[client]?.display = user?.displayName
+                    room.peers[client]?.photo = photo
                     room.changed()
                 }
                 if editing && action == "poll" {
@@ -756,11 +815,14 @@ final class Collaboration: @unchecked Sendable {
                         let color: String
                         let name: String
                         let avatar: Int?
+                        let photo: String?
+                        let guest: Int?
                         /// A küldő azonosítója (`Participant.id`).
                         let peer: String
                     }
                     let data = try JSONEncoder().encode(Ping(revision: board.revision, node: node, point: point, color: peer.color,
                                                              name: peer.name ?? "Vendég", avatar: peer.avatar ?? (peer.name == nil ? nil : 1),
+                                                             photo: peer.photo, guest: peer.name == nil ? peer.guest : nil,
                                                              peer: peer.cursorID))
                     for (id, receiver) in room.peers where id != client {
                         receiver.socket?.send(String(decoding: data, as: UTF8.self))
@@ -881,7 +943,8 @@ final class Collaboration: @unchecked Sendable {
                 if adminA != adminB { return adminA }
                 return a.value.joined == b.value.joined ? a.key < b.key : a.value.joined < b.value.joined
             }.map {
-                Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1), display: $0.value.display, mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
+                Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1),
+                            photo: user == nil ? nil : $0.value.photo, guest: $0.value.guest, display: $0.value.display, mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
                             idle: $0.value.idle, lost: $0.key == client ? $0.value.lost : nil,
                             wanted: $0.key == client ? $0.value.wanted : nil, handover: $0.key == client ? $0.value.handover : nil,
                             grab: $0.value.grab.isEmpty ? nil : $0.value.grab.sorted(),
@@ -892,7 +955,8 @@ final class Collaboration: @unchecked Sendable {
             if room.peers[client]?.wanted != nil { room.peers[client]?.wanted = nil }
             if let presentation = room.presentation, let presenter = room.peers[presentation.client] {
                 state.presentation = PresentationState(presenter: presenter.cursorID, name: presenter.name ?? "Vendég", color: presenter.color,
-                                                       avatar: presenter.avatar ?? (presenter.name == nil ? nil : 1), mode: presentation.mode,
+                                                       avatar: presenter.avatar ?? (presenter.name == nil ? nil : 1),
+                                                       photo: user == nil ? nil : presenter.photo, mode: presentation.mode,
                                                        rect: presentation.rect)
             }
             state.server = instance
@@ -910,6 +974,10 @@ final class Collaboration: @unchecked Sendable {
         }
         // A projekt jelenlévői a szoba művelete után: a kivonat már ezt a belépést / kilépést is mutatja.
         if user != nil, result.0.partial != true { result.0.projectPeople = lock.withLock { peopleLocked(project).users.map(\.view) } }
+        if let name = user?.name, result.0.partial != true {
+            let pending = invites(for: name, project: project)
+            result.0.invites = pending.isEmpty ? nil : pending
+        }
         return result
     }
 
@@ -1271,10 +1339,12 @@ final class Collaboration: @unchecked Sendable {
             if let pointer = try? JSONDecoder().decode(Pointer.self, from: Data(text.utf8)) {
                 guard pointer.mouse, pointer.point?.isValid != false else { return }
                 self?.withRoom(path.url) { slot in
-                    guard let room = slot, let peer = room.peers[client], let name = peer.name,
+                    // Vendég kurzora csak akkor megy, ha szerkesztheti a lapot (van színe): a vendégikonnal és a sorszámával.
+                    guard let room = slot, let peer = room.peers[client], peer.name != nil || (peer.guest != nil && !peer.color.isEmpty),
                           peer.socket === socket, peer.seen.duration(to: .now) < .seconds(45),
                           !peer.away || pointer.point == nil else { return }
-                    let cursor = Cursor(cursor: peer.cursorID, color: peer.color, name: name, avatar: peer.avatar ?? 1, point: pointer.point)
+                    let cursor = Cursor(cursor: peer.cursorID, color: peer.color, name: peer.name ?? "Vendég", avatar: peer.name == nil ? nil : peer.avatar ?? 1,
+                                        photo: peer.photo, guest: peer.name == nil ? peer.guest : nil, point: pointer.point)
                     slot?.peers[client]?.cursor = pointer.point == nil ? nil : cursor
                     if pointer.point != nil { slot?.peers[client]?.active = .now }
                     let message = cursor.message
@@ -1642,6 +1712,174 @@ final class Collaboration: @unchecked Sendable {
     /// Egy projekt jogainak változása (lapkezelés, tagok): a Log-postafiókok frissítéséhez (TrackLive.projectAccessChanged).
     var onProjectAccess: (@Sendable (String) -> Void)?
 
+    // MARK: Admin: a szerver jelenlévői (docs/google-avatar-plan.md, 10. pont)
+
+    /// Egy bejelentkezett felhasználó a szerveren: minden projektbeli helye (a projekt kódolt nevével).
+    struct ServerPerson: Sendable {
+        let name: String, color: String, avatar: Int
+        var photo: String?
+        var display: String?
+        var places: [(project: String, place: ProjectPlace)] = []
+        var away: Bool { !places.isEmpty && places.allSatisfy(\.place.away) }
+    }
+
+    /// A szerver minden projektjének jelenlévői felhasználónként egyesítve (név szerint), és a vendégek száma
+    /// projektenként (kódolt projektnév → szám).
+    func serverPeople() -> (users: [ServerPerson], guests: [String: Int]) {
+        lock.withLock {
+            expireVisitorsLocked()
+            let keys = Set(roster.keys.compactMap { $0.split(separator: "/").first.map(String.init) }).union(visitors.keys)
+            var users: [String: ServerPerson] = [:], guests: [String: Int] = [:]
+            for key in keys.sorted() {
+                let people = peopleLocked(key)
+                if people.guests > 0 { guests[key] = people.guests }
+                for person in people.users {
+                    var entry = users[person.name] ?? ServerPerson(name: person.name, color: person.color, avatar: person.avatar,
+                                                                     photo: person.photo, display: person.display)
+                    entry.places += person.places.map { (key, $0) }
+                    users[person.name] = entry
+                }
+            }
+            return (users.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, guests)
+        }
+    }
+
+    /// A bejelentkezett kérések ideje felhasználónként (csak memóriában): az admin „Projekten kívül” sorához.
+    private let activityLock = NSLock()
+    private var activity: [String: Date] = [:]
+    /// Ennyi csend után a felhasználó kikerül a „Projekten kívül” listából.
+    static let activityWindow: TimeInterval = 15 * 60
+
+    /// Egy bejelentkezett kérés: ha a felhasználó eddig nem volt az aktívak között, az admin Jelenlévők azonnal frissül.
+    func noteActivity(_ name: String, now: Date = Date()) {
+        let fresh = activityLock.withLock { () -> Bool in
+            let previous = activity.updateValue(now, forKey: name)
+            return previous.map { now.timeIntervalSince($0) >= Self.activityWindow } ?? true
+        }
+        logins.seen(name, now: now)
+        if fresh { pages.publishPresence() }
+    }
+
+    /// Belépés (jelszóval, Google-lal, az első admin létrehozásával): a napló és az admin Jelenlévők.
+    func signedIn(_ name: String, now: Date = Date()) {
+        activityLock.withLock { activity[name] = now }
+        logins.signedIn(name, now: now)
+        pages.publishPresence()
+    }
+
+    /// Kilépés: a felhasználó kikerül a „Projekten kívül” sorból, a napló lezárja a bejelentkezett időt.
+    func signedOut(_ name: String, now: Date = Date()) {
+        activityLock.withLock { _ = activity.removeValue(forKey: name) }
+        logins.signedOut(name, now: now)
+        pages.publishPresence()
+    }
+
+    /// Az utóbbi `activityWindow` időben aktív felhasználók és a legutóbbi kérésük ideje.
+    func recentActivity(now: Date = Date()) -> [String: Date] {
+        activityLock.withLock {
+            activity = activity.filter { now.timeIntervalSince($0.value) < Self.activityWindow }
+            return activity
+        }
+    }
+
+    // MARK: Meghívás a munkalapra (docs/google-avatar-plan.md, 9. pont)
+
+    /// Ennyi ideig él egy meghívó, és ugyanaz a küldő ugyanannak a címzettnek legfeljebb ennyi időnként küldhet.
+    static let inviteLifetime: TimeInterval = 120
+    static let inviteInterval: TimeInterval = 30
+    private struct PendingInvite {
+        let invite: SheetInvite
+        /// A projekt kódolt neve (a szobák kulcsának első tagja) és a címzett felhasználóneve.
+        let project: String
+        let to: String
+        var answered = false
+    }
+    private var pendingInvites: [String: PendingInvite] = [:]
+    private var lastInvites: [String: Date] = [:]
+
+    private func expireInvitesLocked(_ now: Date) {
+        let limit = now.timeIntervalSince1970 * 1000
+        pendingInvites = pendingInvites.filter { $0.value.invite.expires > limit }
+        lastInvites = lastInvites.filter { now.timeIntervalSince($0.value) < Self.inviteInterval }
+    }
+
+    /// Meghívó küldése: `user` a `path` lapra hívja a projektben éppen jelen lévő `recipient` felhasználót. `view`: a küldő
+    /// nézete (x, y, szélesség, magasság). `agent`: MCP-eszközzel küldték (a címzett sávja ezt jelzi). A címzett minden
+    /// lapfülén megjelenik (WebSocket azonnal, az oldaltérképen a következő jelentkezéskor).
+    @discardableResult
+    func invite(_ path: WorksheetPath, to recipient: String, from user: User, unlocks: Set<String>, view: [Double]?, agent: Bool,
+                now: Date = Date()) throws -> SheetInvite {
+        guard let first = path.parts.first else { throw Abort(.badRequest) }
+        let key = WorksheetPath.encodeSegment(first)
+        guard recipient != user.name else { throw Abort(.unprocessableEntity, reason: "Magadat nem hívhatod meg.") }
+        _ = try store.load(path, user: user, unlocks: unlocks)
+        guard let target = try store.user(named: recipient) else { throw Abort(.notFound, reason: "Nincs ilyen felhasználó: \(recipient).") }
+        let who = target.displayName ?? target.name
+        guard store.sheetReadable(path, user: target) else { throw Abort(.forbidden, reason: "\(who) nem láthatja ezt a lapot.") }
+        let settings = try store.settings()
+        let view = view.flatMap { $0.count == 4 && $0.allSatisfy(\.isFinite) && $0[2] > 0 && $0[3] > 0 ? $0 : nil }
+        let invite = try lock.withLock { () throws -> SheetInvite in
+            expireInvitesLocked(now)
+            guard peopleLocked(key).users.contains(where: { $0.name == recipient }) else {
+                throw Abort(.conflict, reason: "\(who) most nincs a projektben.")
+            }
+            let pair = user.name + "\n" + recipient
+            if lastInvites[pair] != nil { throw Abort(.tooManyRequests, reason: "\(who) az imént kapott tőled meghívót; várj egy kicsit.") }
+            lastInvites[pair] = now
+            let invite = SheetInvite(id: UUID().uuidString, from: user.name, display: user.displayName, color: settings.color(for: user.name),
+                                     avatar: settings.preferences?[user.name]?.avatar ?? 1,
+                                     photo: UserPhotos.address(name: user.name, stamp: settings.preferences?[user.name]?.photo),
+                                     agent: agent, sheet: path.address, path: path.url,
+                                     title: (path.parts + (path.isMain ? [] : [path.name])).joined(separator: " / "), view: view,
+                                     expires: ((now.timeIntervalSince1970 + Self.inviteLifetime) * 1000).rounded())
+            pendingInvites[invite.id] = PendingInvite(invite: invite, project: key, to: recipient)
+            return invite
+        }
+        struct Frame: Encodable { let invite: SheetInvite }
+        if let data = try? JSONEncoder().encode(Frame(invite: invite)) { send(String(decoding: data, as: UTF8.self), to: recipient, project: key) }
+        return invite
+    }
+
+    /// A címzett válasza (`accept`: „Odamegyek”, különben „Most nem”): a küldő jelzést kap, a címzett többi lapfülén a
+    /// sáv eltűnik. Lejárt, megválaszolt vagy másnak szóló meghívóra 410.
+    func answerInvite(id: String, user: User, accept: Bool, now: Date = Date()) throws {
+        let pending = try lock.withLock { () throws -> PendingInvite in
+            expireInvitesLocked(now)
+            guard var pending = pendingInvites[id], pending.to == user.name, !pending.answered else {
+                throw Abort(.gone, reason: "A meghívó már nem él.")
+            }
+            pending.answered = true
+            pendingInvites[id] = pending
+            return pending
+        }
+        struct Answer: Encodable { let id: String; let to: String; let display: String?; let accept: Bool }
+        struct AnswerFrame: Encodable { let inviteAnswer: Answer }
+        struct Closed: Encodable { let inviteClosed: String }
+        let encoder = JSONEncoder()
+        if let data = try? encoder.encode(AnswerFrame(inviteAnswer: Answer(id: id, to: user.name, display: user.displayName, accept: accept))) {
+            send(String(decoding: data, as: UTF8.self), to: pending.invite.from, project: pending.project)
+        }
+        if let data = try? encoder.encode(Closed(inviteClosed: id)) { send(String(decoding: data, as: UTF8.self), to: user.name, project: pending.project) }
+    }
+
+    /// A felhasználónak szóló, még élő, megválaszolatlan meghívók a projektben (kódolt projektnév).
+    func invites(for name: String, project key: String, now: Date = Date()) -> [SheetInvite] {
+        lock.withLock {
+            expireInvitesLocked(now)
+            return pendingInvites.values.filter { $0.to == name && $0.project == key && !$0.answered }.map(\.invite)
+                .sorted { $0.expires < $1.expires }
+        }
+    }
+
+    /// Üzenet egy felhasználó minden szerkesztőablakának a projektben (WebSocketen; szobazár nélkül hívandó).
+    private func send(_ message: String, to name: String, project key: String) {
+        for roomKey in roomKeys({ $0 == key || $0.hasPrefix(key + "/") }) {
+            withRoom(roomKey) { room in
+                for peer in (room?.peers ?? [:]).values where peer.name == name { peer.socket?.send(message) }
+            }
+        }
+    }
+
     func accountChanged() {
         for key in roomKeys() { withRoom(key) { $0?.changed() } }
         pages.publishAccountChange()
@@ -1831,6 +2069,14 @@ struct WebLiveFrame: Equatable {
 
 // Az MCP-modul (ThinkMcp) ezen a felületen át ír a közös szerkesztésbe.
 extension Collaboration: McpLive {
+    func presentPeople(project: String) -> [McpPresence] {
+        projectPeople(project).users.map { McpPresence(user: $0.name, display: $0.display, places: $0.places.map(\.label), away: $0.away) }
+    }
+
+    func invite(_ path: WorksheetPath, to recipient: String, from user: User, agent: Bool) throws {
+        try invite(path, to: recipient, from: user, unlocks: [], view: nil, agent: agent)
+    }
+
     func save(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String>, ownSelections: Bool) throws -> Worksheet {
         try update(path, sheet: sheet, user: user, client: client, unlocks: unlocks, ownSelections: ownSelections, agent: client == nil)
     }

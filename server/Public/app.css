@@ -802,6 +802,14 @@ input[type="color"] { height: 37px; padding: 3px; cursor: pointer; }
 .editor-root .presentation-bar ~ .handover-bar { top: 96px; }
 .editor-root:has(> .worksheet-nav.stacked) .presentation-bar ~ .handover-bar { top: 140px; }
 :root[data-display="dark"] .presentation-bar, :root[data-display="dark"] .presentation-chooser { background: #1f2430f2; color: var(--ink); }
+/* Meghívás a munkalapra: a címzett sávja (mint a kijelölés elkérése) és a jelenlévő menüje (jobb alsó sarok). */
+.invite-bar .peer-avatar { width: 22px; height: 22px; }
+.sitemap-invite { position: fixed; top: 12px; z-index: 40; }
+.peer-menu { position: fixed; z-index: 30; display: grid; gap: 4px; padding: 6px; min-width: 200px; }
+.peer-menu .button { justify-content: flex-start; }
+/* Google-profilkép mint avatar (a kliens rajzolja): kerek kép a felhasználó színével keretezve; a méretet az ikon osztálya adja. */
+img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box; border: 1.5px solid var(--avatar-ring, currentColor);
+  background: var(--avatar-ring, transparent); }
 .presentation-chooser { position: absolute; left: 8px; bottom: 52px; z-index: 7; display: grid; gap: 6px; width: min(320px, calc(100% - 16px)); padding: 12px; }
 .presentation-chooser p { margin: 0; font-size: .85rem; }
 /* A keret a képernyőn: szaggatott vonal az előadó színével, a kereten kívül halványító maszk; az előadónak fogók. */
@@ -2702,3 +2710,19 @@ body:has(> .site-footer) > * { flex-shrink: 0; }
 .command-hint { color: #7b8797; font-weight: normal; }
 .command-summary { color: #5d6b7e; font-size: .86em; white-space: normal; }
 .command-row[data-error] .command-summary { color: #b45309; }
+
+/* Admin: Jelenlévők (ki van most a szerveren, és hol). */
+.presence-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.presence-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.presence-row[data-away] .presence-person { opacity: .6; }
+.presence-person { display: inline-flex; align-items: center; gap: 6px; min-width: 12em; }
+.presence-person .track-avatar { align-self: center; }
+.presence-places { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.presence-guests { margin-top: 8px; }
+/* Szerveren rajzolt avatar Google-profilképpel (ThinkRender avatarMarkup: SVG-be ágyazott kép, a színnel keretezve). */
+.avatar-photo-svg image { image-rendering: auto; }
+.photo-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
+.photo-choice .button[aria-pressed="true"] { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
+/* Admin Felhasználók: utolsó belépés és bejelentkezett idő a név alatt. */
+.user-name .user-login { display: block; font-weight: 400; font-size: .78rem; margin-top: 2px; }
+.user-name .user-login[data-online] { color: var(--ok, #2e8540); }

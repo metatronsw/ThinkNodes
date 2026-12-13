@@ -136,7 +136,7 @@ kérünk, ezért a szerver magától nem tudhatja meg, ha valaki új profilképe
     kapják.
   - A szám a résztvevők adataiban új mezőként megy (`guest: Int?`). A jobb alsó sarok listájában és a ping nyilán is
     ugyanez látszik: „Vendég 2”.
-  - Új ikonfájl: `Public/icons/avatar-guest.svg`. Ez nincs a választható 32 ikon között.
+  - Új ikonfájl: `Public/icons/guest-avatar.svg`. Ez nincs a választható 32 ikon között (más a neve, hogy az `avatar-N.svg` készlet ne változzon).
 - Mindkét rajzolási mód érintett a `mouse.js`-ben: a vászonra rajzolt (`paint`, a szerkesztő alapja) és az SVG-jelölős
   (`label`). A címke („pill”) és a szövegszélesség mérése kikerül, ami a kurzorrajzolást még olcsóbbá is teszi.
 - Hogy ki kicsoda, azt a jobb alsó sarok résztvevőlistája mutatja (ugyanaz a fotó vagy ikon, mellette a név).
@@ -233,8 +233,8 @@ pillanatnyi állapot látszik.
 **Kapcsolódás:** a sor nevére kattintva az admin innen is küldhet meghívót (9. pont), ha éppen egy lapon van. Ez a 9. pont
 után, külön lépésben jöhet.
 
-**MCP:** az admin számára egy `list_present_users` eszköz (9. pont) ugyanezt az összesítőt adhatja vissza: adminnak
-minden projektre, másnak csak a saját projektjére.
+**MCP:** a `list_present_users` eszköz (9. pont) a token projektjének jelenlévőit adja (adminnak sem a többi
+projektét: az MCP-token egy projekthez kötött); a szerver egészét az admin oldal mutatja.
 
 **Tesztek:** egységteszt az összesítőre (két projekt, egy felhasználó több helyen, vendégek, lejárat), és az admin
 végpont jogosultságára (nem admin: 403).
@@ -276,3 +276,20 @@ próba (`+`).
 7. **Meghívás:** a 2. fázis. „Odamegyek” után a nézet a meghívó nézetére áll (9. pont).
 8. **Meghívás MCP-eszközzel is** (`invite_to_sheet`, 9. pont).
 9. **Admin: jelenlévők** az admin oldalon, élőben (10. pont).
+
+## Megvalósítás (2026-12-13)
+
+Mind a hét fázis elkészült; a kézi, böngészős ellenőrzés a felhasználóé. Eltérések a tervtől:
+
+- A vendégikon fájlja `Public/icons/guest-avatar.svg` (nem `avatar-guest.svg`), hogy a választható `avatar-N.svg`
+  készlet (és a darabszámát ellenőrző teszt) ne változzon.
+- A vendégek kurzora eddig egyáltalán nem volt megosztva; most a szerkesztő (színnel rendelkező) vendégé igen, a
+  vendégikonnal és a sorszámmal.
+- `list_present_users`: projekt-szintű (lásd fent).
+- A meghívó nézete a meghívó teljes látható vászonterülete (munkalap-koordinátában); érkezéskor a címzett nézete ezt
+  tölti ki (`fitRect`, az előadás követésével közös).
+- Az admin „Jelenlévők” a `GET /admin/presence` HTML-darabját 10 mp-enként kéri (`Public/admin-presence.js`, csak
+  látható fülön); a „Projekten kívül” sor a bejelentkezett kérések memóriabeli idejéből jön (15 perc).
+- A szerveren rajzolt oldalakon (Log, oldaltérkép csevegése és jelenlévői, fejléc, Fiókom, admin) a fotó SVG-be ágyazott
+  kép (`avatarMarkup`), mert a CSP a stílus-attribútumot tiltja; a kliens (szerkesztő, Log) `<img>`-et használ.
+- Tesztek: `Tests/ThinkNodesTests/UserPhotoTests.swift`, `InviteTests.swift`; a `McpTests` eszközlistája bővült.

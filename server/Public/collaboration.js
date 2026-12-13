@@ -142,7 +142,7 @@ export function forfeitNodes(list, base, ids) {
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, onHold, onTyping, pollFields, rate = 100} = {}) {
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onInvite, onWeb, onRestart, onMoved, onPatch, onHold, onTyping, pollFields, rate = 100} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -203,6 +203,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       else if (frame.present) onPresent?.(frame);
       else if (frame.chat) onChat?.(frame.chat);
       else if (frame.projectPeople) onPeople?.(frame.projectPeople);
+      else if (frame.invite || frame.inviteAnswer || frame.inviteClosed) onInvite?.(frame);   // meghívás a munkalapra
       else if (frame.cells) onCells?.(frame);
       else if (frame.webUpdated) onWeb?.(frame);   // .web tartalma frissült (WebUpdate)
       else if (frame.webNav) onWeb?.(frame);   // a webNav-ban is van `scroll`: előbb ez

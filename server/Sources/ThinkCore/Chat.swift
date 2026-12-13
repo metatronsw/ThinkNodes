@@ -13,10 +13,12 @@ package struct ChatMessage: Content, Sendable, Equatable {
     /// Az író színe és avatarja olvasáskor kerül bele (a beállításokból), nem tárolódik.
     package var color: String?
     package var avatar: Int?
+    /// Az író Google-profilképének címe (olvasáskor, nem tárolódik; a csevegés csak bejelentkezve olvasható).
+    package var photo: String?
     /// Az üzenetet a szerző nevében egy AI írta (MCP-n át); tárolt jelző.
     package var ai: Bool?
 
-    private enum CodingKeys: String, CodingKey { case id, author, time, text, color, avatar, ai }
+    private enum CodingKeys: String, CodingKey { case id, author, time, text, color, avatar, photo, ai }
 }
 
 /// Egy üzenet legfeljebb ennyi karakter; a lekérdezés a legutóbbi ennyi üzenetet adja.
@@ -40,6 +42,7 @@ extension WorksheetStore {
         var message = message
         message.color = settings.color(for: message.author)
         message.avatar = settings.preferences?[message.author]?.avatar ?? 1
+        message.photo = settings.photoAddress(of: message.author)
         return message
     }
 

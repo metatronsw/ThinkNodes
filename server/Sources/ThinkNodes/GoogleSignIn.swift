@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import ThinkCore
 import Vapor
 
 /// Google-bejelentkezés: OpenID Connect, „authorization code” folyamat PKCE-vel.
@@ -8,6 +9,8 @@ import Vapor
 /// előre hozzárendelt ThinkNodes-fiók tartozik (`User.google`); a Google-től új fiók nem jön létre.
 /// Az ID tokent a szerver közvetlenül a Google token-végpontjától kapja TLS-en, ezért az aláírását nem
 /// ellenőrzi külön (OpenID Connect Core 3.1.3.7), a tartalmát (kibocsátó, címzett, lejárat, nonce) igen.
+/// A `profile` hatókör a profilkép címéért kell (`picture`): a kép a felhasználó avatarja lehet (UserPhotos.swift,
+/// docs/google-avatar-plan.md); a nevet nem használjuk.
 struct GoogleSignIn: Sendable {
     static let callbackPath = "/login/google/callback"
 
@@ -17,6 +20,15 @@ struct GoogleSignIn: Sendable {
     var redirectURI: String?
     /// A hitelesítő kód beváltása ID tokenre (a tesztek lecserélik).
     var exchange: @Sendable (Request, [String: String]) async throws -> String = GoogleSignIn.exchangeAtGoogle
+    /// A profilkép letöltése (a tesztek lecserélik): a kép címe (`photoAddress`) → a kép bájtjai.
+    var fetchPicture: @Sendable (any Client, String) async throws -> Data = GoogleSignIn.fetchAtGoogle
+
+    /// A Google által igazolt adatok: e-mail-cím, a fiók állandó azonosítója (`sub`) és a profilkép címe, ha van.
+    struct Identity: Sendable {
+        var email: String
+        var subject: String?
+        var picture: String?
+    }
 
     /// `THINKNODES_GOOGLE_CLIENT_ID` és `THINKNODES_GOOGLE_CLIENT_SECRET`; ha bármelyik hiányzik, nincs Google-belépés.
     static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> GoogleSignIn? {
@@ -43,7 +55,7 @@ struct GoogleSignIn: Sendable {
             .init(name: "client_id", value: clientID),
             .init(name: "redirect_uri", value: redirect),
             .init(name: "response_type", value: "code"),
-            .init(name: "scope", value: "openid email"),
+            .init(name: "scope", value: "openid email profile"),
             .init(name: "state", value: state),
             .init(name: "nonce", value: nonce),
             .init(name: "code_challenge", value: Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))),
@@ -66,10 +78,10 @@ struct GoogleSignIn: Sendable {
     }
 
     /// Az ID token ellenőrzése: a Google által igazolt e-mail-cím és a Google-fiók állandó azonosítója (`sub`).
-    func verifiedIdentity(idToken: String, nonce: String, now: Date = Date()) throws -> (email: String, subject: String?) {
+    func verifiedIdentity(idToken: String, nonce: String, now: Date = Date()) throws -> Identity {
         struct Claims: Decodable {
-            var iss: String, aud: String, exp: Double, nonce: String?, email: String?, verified: Bool, sub: String?
-            enum CodingKeys: String, CodingKey { case iss, aud, exp, nonce, email, verified = "email_verified", sub }
+            var iss: String, aud: String, exp: Double, nonce: String?, email: String?, verified: Bool, sub: String?, picture: String?
+            enum CodingKeys: String, CodingKey { case iss, aud, exp, nonce, email, verified = "email_verified", sub, picture }
             init(from decoder: any Decoder) throws {
                 let values = try decoder.container(keyedBy: CodingKeys.self)
                 iss = try values.decode(String.self, forKey: .iss)
@@ -78,6 +90,7 @@ struct GoogleSignIn: Sendable {
                 nonce = try values.decodeIfPresent(String.self, forKey: .nonce)
                 email = try values.decodeIfPresent(String.self, forKey: .email)
                 sub = try values.decodeIfPresent(String.self, forKey: .sub)
+                picture = try? values.decodeIfPresent(String.self, forKey: .picture)
                 verified = (try? values.decode(Bool.self, forKey: .verified))
                     ?? ((try? values.decode(String.self, forKey: .verified)) == "true")
             }
@@ -96,7 +109,36 @@ struct GoogleSignIn: Sendable {
         guard claims.verified, let email = claims.email, !email.isEmpty else {
             throw Abort(.badGateway, reason: "Google ID token: no verified e-mail")
         }
-        return (email.lowercased(), claims.sub.flatMap { $0.isEmpty || $0.count > 255 ? nil : $0 })
+        return Identity(email: email.lowercased(), subject: claims.sub.flatMap { $0.isEmpty || $0.count > 255 ? nil : $0 },
+                        picture: claims.picture.flatMap(Self.acceptedPicture))
+    }
+
+    /// A profilkép címe csak akkor fogadható el, ha a Google képtárhelyére mutat (https, `*.googleusercontent.com`),
+    /// és nem túl hosszú; különben `nil` (a kép ilyenkor nem töltődik le).
+    static func acceptedPicture(_ raw: String) -> String? {
+        guard raw.utf8.count <= 1000, let components = URLComponents(string: raw), components.scheme == "https",
+              components.user == nil, components.password == nil, components.port == nil,
+              let host = components.host?.lowercased(), host.hasSuffix(".googleusercontent.com") else { return nil }
+        return raw
+    }
+
+    /// A letöltendő kép címe: 128 képpontos, négyzetesre vágott változat (a Google a cím végén `=s96-c` alakú
+    /// méretjelzést fogad; a meglévőt lecseréli).
+    static func photoAddress(_ picture: String) -> String {
+        var base = picture
+        if let range = base.range(of: #"=[swh][0-9][0-9A-Za-z-]*$"#, options: .regularExpression) { base.removeSubrange(range) }
+        return base + "=s128-c"
+    }
+
+    private static func fetchAtGoogle(_ client: any Client, _ address: String) async throws -> Data {
+        let response = try await client.get(URI(string: address)) { request in request.timeout = .seconds(10) }
+        guard response.status == .ok, var body = response.body else {
+            throw Abort(.badGateway, reason: "Google profile picture: HTTP \(response.status.code)")
+        }
+        guard body.readableBytes <= UserPhotos.sizeLimit, let bytes = body.readBytes(length: body.readableBytes) else {
+            throw Abort(.badGateway, reason: "Google profile picture: too large")
+        }
+        return Data(bytes)
     }
 
     private static func exchangeAtGoogle(_ req: Request, _ form: [String: String]) async throws -> String {

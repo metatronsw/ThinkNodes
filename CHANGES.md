@@ -1,5 +1,16 @@
 # Változások
 
+## 2026-12-13 – Google-profilkép, meghívás a munkalapra, admin jelenlévők
+
+- **A Google-profilkép lehet az avatar**: Google-belépéskor a szerver letölti, és ha nincs saját választott ikonod, ez lesz az avatarod mindenhol (szerkesztő, kurzor, csevegés, Log, oldaltérkép, fejléc, Fiókom, admin). Ikon választásával a kép törlődik; a Fiókom → Avatar és szín ablakban a „Google-profilkép” gombbal vissza lehet állni. Belépéskor magától frissül (új kép, vagy 30 naponta ellenőrizve). A képet csak bejelentkezett felhasználók látják; a Google-belépés ehhez a `profile` adatkört is kéri (a Google egyszer jóváhagyást kér).
+- **Hozzáférés-kérésnél** a kérelmező Google-profilképe jóváhagyáskor rögtön az új fiók avatarja.
+- **A többiek kurzora mellett nincs név**: a profilkép, ha nincs, az avatar ikon látszik. **A vendég fix vendégikont kap** (ezt regisztrált felhasználó nem választhatja) a sorszámával („Vendég 2”); a szerkesztő vendégek kurzora is megosztott.
+- **Meghívás a munkalapra**: a jobb alsó sarokban a projektben máshol lévő névre kattintva „Meghívás a munkalapra” vagy „Üzenet”; a keresőben `/meghívás név`. A címzett felül sávot kap (szerkesztőben és oldaltérképen): „Odamegyek” – a lap a meghívó nézetével nyílik meg; „Most nem” – a meghívó jelzést kap. A meghívó 2 percig él, ugyanazt 30 másodpercen belül nem lehet újra meghívni.
+- **MCP: `list_present_users`** (ki van most a projektben, és hol) **és `invite_to_sheet`** (meghívás egy lapra, a sávban „MI-ügynökön keresztül” jelzéssel).
+- **Admin: Jelenlévők szakasz**: ki van bejelentkezve, melyik projektben és ott hol (oldaltérkép, Chat, lap – szerkeszti vagy nézi), ki van projekten kívül (az utolsó kérése idejével), és a vendégek száma projektenként. Azonnal frissül, amikor valaki projektet vagy lapot vált, belép vagy kilép.
+- **Admin: Felhasználók**: a név alatt az utolsó belépés ideje és a bejelentkezett idő, „most is bent” jelzéssel (az adatmappa `.logins.json` naplójából).
+- **Helyi próbához**: `./run.sh photo NÉV kep.jpg` – a kép Google nélkül a felhasználó avatarja lesz.
+
 ## 2026-12-13 – Közös szerkesztés: csak a módosítás megy a hálózaton
 
 - **A mentés és a többiek frissítése a módosítást viszi**, nem a teljes lapot: egy doboz mozgatása néhány száz bájt (eddig a teljes lap ment fel, és minden résztvevő újra letöltötte). Nagy lapon, több résztvevővel a munka nem lassul a lap méretével.

@@ -6,7 +6,8 @@ package final class PageUpdates: @unchecked Sendable {
 
     package enum Scope: Hashable {
         /// `chat(projekt)`: csak a projekt csevegése (az oldaltérkép csevegés-szekciója saját csatornán frissül, nem az egész oldal).
-        case index, admin, viewer(String), editor(String), chat(String)
+        /// `presence`: az admin „Jelenlévők” szakasza (ki melyik projektben, lapon van; belépés, kilépés).
+        case index, admin, viewer(String), editor(String), chat(String), presence
     }
 
     package enum Change {
@@ -129,8 +130,14 @@ package final class PageUpdates: @unchecked Sendable {
                     || (change == .structure && url.hasPrefix(folder + "/")))))
             case .chat(let project):
                 change == .chat && project == path.parts[0]
+            case .presence: false
             }
         }
+    }
+
+    /// A szerver jelenlévői változtak (projekt- vagy lapváltás, belépés, kilépés): csak az admin Jelenlévők szakasza ébred.
+    package func publishPresence() {
+        wake { $0 == .presence }
     }
 
     package func publishAccountChange() {

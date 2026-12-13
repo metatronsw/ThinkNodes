@@ -11,6 +11,8 @@ struct LaunchOptions {
     enum Command: Equatable {
         case serve
         case user(name: String, role: String)
+        /// Helyi próbához: kép a felhasználó avatarjának (Google nélkül; docs/google-avatar-plan.md).
+        case photo(name: String, file: String)
         case help
     }
 
@@ -46,6 +48,7 @@ struct LaunchOptions {
         Usage:
           thinknodes [options] [-- vapor serve arguments]
           thinknodes user NAME admin|editor|guest [--project:DIR]   (password read from stdin)
+          thinknodes photo NAME IMAGE [--project:DIR]               (local testing: JPEG/PNG/WebP as the user's avatar photo)
 
         Options:
           --help              Show this help and exit.
@@ -88,6 +91,10 @@ struct LaunchOptions {
             rest = rest.dropFirst()
             guard rest.count >= 2 else { throw Problem(description: "Usage: thinknodes user NAME admin|editor|guest") }
             options.command = .user(name: rest.removeFirst(), role: rest.removeFirst())
+        } else if rest.first == "photo" {
+            rest = rest.dropFirst()
+            guard rest.count >= 2 else { throw Problem(description: "Usage: thinknodes photo NAME IMAGE") }
+            options.command = .photo(name: rest.removeFirst(), file: rest.removeFirst())
         }
         while let argument = rest.popFirst() {
             if argument == "--" {

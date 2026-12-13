@@ -477,6 +477,14 @@ struct McpServer: @unchecked Sendable {
             "Shows who is working in the editor right now and what they have selected: `box` is the box a person holds for editing (or `line`), `boxes` the boxes of a multiple selection (frame or Shift-click), each with the start of its text (`texts`). `you: true` marks your own user (the owner of this token): when the user says \"this box\", \"the current box\" or \"the selected boxes\", these are the boxes meant. With a project path it lists every sheet where someone is working; `user` keeps one person (user name or display name). To change boxes someone else has selected, call request_selection first.",
             note: "Sheet path starting with the project (a folder path means its main sheet), or the project alone: then every sheet where someone is working.",
             extra: ["user": ["type": "string", "description": "Only this person (user name or display name)."]])),
+        ("list_present_users", false, pathTool("list_present_users", "Who is in the project right now",
+            "Lists the signed-in people who are in the project right now and where: on a sheet (`editing` or viewing it), on the sitemap of a folder, or on the chat page. `away: true`: none of their windows is in front. Use it before invite_to_sheet.",
+            note: "The project (a longer path counts as its project).")),
+        ("invite_to_sheet", true, pathTool("invite_to_sheet", "Invite a person to a sheet",
+            "Invites a signed-in person who is in the project right now (list_present_users) to open a sheet: their editor or sitemap shows \"<your user> invites you (via an AI agent) to <sheet>\" with the buttons go there / not now for two minutes. The call does not wait for the answer. The same person can be invited again by you after 30 seconds.",
+            note: sheetNote, destructive: false,
+            extra: ["user": ["type": "string", "description": "The person (user name or display name, as list_present_users lists them)."]],
+            required: ["user"])),
         ("request_selection", true, pathTool("request_selection", "Ask a person to hand over their selection",
             "Asks a person for their selection so that you may change those boxes: their editor shows the question (hand over / no) and the call waits for the answer. The selection of your own user and an inactive selection (about a minute without activity) come over at once without asking. Result: `granted: true` with `boxes` (the held box and the multiple selection), then change them (edit_sheet …); `granted: false` with `reason`: declined (leave the boxes alone and tell the user), timeout (no answer in time) or nothing (the person has nothing selected on that sheet). With a project path it finds the sheet where the person has a selection.",
             note: "Sheet path starting with the project (a folder path means its main sheet), or the project alone: then the sheet where the person has something selected.",
@@ -1302,6 +1310,43 @@ struct McpServer: @unchecked Sendable {
                 }
                 return ["bundled_boxes": sheet.nodes.filter { $0.bundle == true }.map(\.id), "lines": lineBundle.count]
             }
+
+        case "list_present_users":
+            _ = try parts("path", root: true)
+            let people = live.presentPeople(project: caller.project).map { person -> [String: Any] in
+                var entry: [String: Any] = ["user": person.user, "places": person.places, "you": person.user == user.name]
+                if let display = person.display, !display.isEmpty { entry["display_name"] = display }
+                if person.away { entry["away"] = true }
+                return entry
+            }
+            var result: [String: Any] = ["project": caller.project, "people": people]
+            if people.isEmpty { result["note"] = "Nobody is signed in to this project right now." }
+            return result
+
+        case "invite_to_sheet":
+            let path = try sheet()
+            _ = try store.load(path, user: user, unlocks: [])
+            guard let wanted = (arguments["user"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !wanted.isEmpty else {
+                throw OutlineError("`user` is required: the person to invite.")
+            }
+            let present = live.presentPeople(project: caller.project)
+            guard let person = present.first(where: { $0.user.caseInsensitiveCompare(wanted) == .orderedSame })
+                    ?? present.first(where: { $0.display?.caseInsensitiveCompare(wanted) == .orderedSame }) else {
+                throw OutlineError("\(wanted) is not in this project right now (list_present_users shows who is).")
+            }
+            do {
+                try live.invite(path, to: person.user, from: user, agent: true)
+            } catch let error as any AbortError {
+                switch error.status {
+                case .forbidden: throw OutlineError("\(person.user) cannot read this sheet; the invitation was not sent.")
+                case .tooManyRequests: throw OutlineError("You invited \(person.user) less than 30 seconds ago; try again later.")
+                case .conflict: throw OutlineError("\(person.user) is not in this project right now.")
+                case .unprocessableEntity: throw OutlineError("You cannot invite yourself.")
+                default: throw error
+                }
+            }
+            return ["invited": person.user, "sheet": Self.relative(path),
+                    "note": "\(person.user) sees the invitation for two minutes (go there / not now); the answer is not reported back."]
 
         case "selections", "request_selection":
             let segments = try parts("path", root: true)

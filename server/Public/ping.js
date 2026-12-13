@@ -1,4 +1,4 @@
-import {avatarSymbol} from "./presence.js?v=2";
+import {avatarSymbol, guestName} from "./presence.js?v=3";
 
 // Ping hangja: rövid, csengő kéthangú szinuszjel (Public/ping.wav; a korábbi Web Audio-hanggal azonos paraméterekkel
 // előállítva). Teszt ág: a Web Audio hangkörnyezete (new AudioContext) Chrome-ban 250–290 ms-ig szinkron blokkolta a
@@ -35,7 +35,7 @@ export function flashPoint(layer, point, width = 24, height = 24, kind = "node-p
 // színével és avatarjával; a pinggel együtt halványul el. `locate()`: a ping helye a képernyőn (DOMRect), kattintáskor
 // is újra lekérdezve; `jump(rect, bounds)`: a nézet odaigazítása. Ha a ping közepe jól láthatóan a területen belül
 // van (a széleitől legalább `margin` pixelre), nem rajzol semmit; a szélén épp csak belógó vagy a panel alá eső ping is nyilat kap.
-export function pingOffscreen(locate, bounds, {color, name, avatar}, jump, margin = 24) {
+export function pingOffscreen(locate, bounds, {color, name, avatar, photo, guest}, jump, margin = 24) {
   const target = locate();
   if (!target || !bounds || bounds.width <= 0 || bounds.height <= 0) return null;
   const tx = (target.left + target.right) / 2, ty = (target.top + target.bottom) / 2;
@@ -47,6 +47,7 @@ export function pingOffscreen(locate, bounds, {color, name, avatar}, jump, margi
   const arrow = document.createElement("button");
   arrow.type = "button";
   arrow.className = "ping-arrow";
+  if (guest) name = guestName(guest);
   arrow.title = (name ? name + " pingelt" : "Ping") + " – ugrás oda";
   arrow.setAttribute("aria-label", arrow.title);
   arrow.style.left = cx + dx * reach + "px";
@@ -59,7 +60,7 @@ export function pingOffscreen(locate, bounds, {color, name, avatar}, jump, margi
   pointer.innerHTML = '<path d="M29 0 17-9.5V9.5z" stroke="white" stroke-width="2" stroke-linejoin="round"/>';
   pointer.style.transform = "rotate(" + Math.atan2(dy, dx) + "rad)";
   arrow.append(pointer);
-  if (avatar) arrow.append(avatarSymbol(avatar, color, "ping-arrow-avatar"));
+  if (avatar || guest) arrow.append(avatarSymbol(guest ? "guest" : avatar, color, "ping-arrow-avatar", guest ? null : photo));
   arrow.addEventListener("animationend", () => arrow.remove(), {once: true});
   arrow.addEventListener("click", () => {
     arrow.remove();

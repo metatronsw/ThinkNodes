@@ -61,7 +61,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
     let assets = scripts ? """
         <script defer src="/vendor/vue.js"></script>
         <script defer src="/lib/d3-zoom.js?v=1"></script>
-                <script type="module" src="/editor.js?v=336"></script>
+                <script type="module" src="/editor.js?v=338"></script>
         """ : ""
     let live = updates.map { "<meta name=\"thinknodes-updates\" data-id=\"\($0.id)\" content=\"\($0.version)\" data-build=\"\(BuildStamp.current)\">" } ?? ""
     return response("""
@@ -78,7 +78,7 @@ package func htmlPage(title: String, body: String, scripts: Bool = false, update
           <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
           <link rel="apple-touch-icon" href="/apple-touch-icon.png">
           <script src="/site-mode.js?v=2"></script>
-          <link rel="stylesheet" href="/app.css?v=219">
+          <link rel="stylesheet" href="/app.css?v=221">
           \(assets)
         </head>
         <body>\(body)\(footer ? "<footer class=\"site-footer\">ThinkNodes \(thinkNodesVersion)</footer>" : "")</body>
@@ -126,7 +126,8 @@ package func buttonLink(_ url: String, _ label: String, symbol: String, classes:
 private func accountLink(_ user: User) -> String {
     let name = "<span>\(escaped(user.name))</span>"
     if isTesterName(user.name) { return name }
-    let avatar = avatarSymbol(user.avatar ?? 1, color: user.color ?? "currentColor", classes: "avatar-symbol account-avatar")
+    let avatar = avatarMarkup(user.avatar ?? 1, color: user.color ?? "currentColor", photo: UserPhotos.address(name: user.name, stamp: user.photo),
+                              classes: "avatar-symbol account-avatar")
     // Piros jelvény: az olvasatlan Log-bejegyzések és csevegés-említések száma minden projektből (log-badge.js postafiók;
     // szkript nélkül nincs).
     let badge = "<b class=\"log-badge account-badge\" data-log-total hidden></b>"

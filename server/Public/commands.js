@@ -164,6 +164,11 @@ export const commands = [
   {name: "fájlok", symbol: "paste", edits: true, mcp: ["place_file"], summary: "A mappa lapon még nem szereplő fájljai a vászonra"},
   {name: "vázlat", symbol: "copy", mcp: ["export_sheet"], summary: "A lap szöveges vázlata a vágólapra (dobozok, vonalak, konténerek)"},
   {name: "letöltés", symbol: "download", mcp: ["export_sheet"], summary: "A lap letöltése csomagként (.zip)"},
+  // Meghívás a munkalapra: a projektben máshol lévő bejelentkezett jelenlévők közül (a szerkesztő adja: context.people).
+  {name: "meghívás", symbol: "send", mcp: ["invite_to_sheet", "list_present_users"], argRequired: true,
+    summary: "Meghívás erre a lapra: a projektben máshol lévő felhasználó",
+    args: context => (context.people ?? []).map(person => ({word: person.name.toLocaleLowerCase("hu"), value: person.name,
+      summary: [person.display, person.places?.[0]].filter(Boolean).join(" · ") || "a projektben"}))},
 ];
 
 /// Az MCP-eszközök, amelyeknek nincs parancsuk, és miért (a teszt szerint minden eszköz vagy parancs, vagy itt áll).

@@ -9,23 +9,23 @@ import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
 import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=2";
-import {sharedMouse} from "./mouse.js?v=7";
-import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
+import {sharedMouse} from "./mouse.js?v=8";
+import {avatarIcon, cursorSharing, guestName, photoAddress, useAccountCursorSharing, usePhotos} from "./presence.js?v=3";
 import {sharedLaser} from "./laser.js?v=6";
 import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {clientRect, fontZoom} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
-import {sharedChat} from "./chat.js?v=7";
+import {sharedChat} from "./chat.js?v=8";
 import {worksheetChanges, replayChanges, mergeWorksheet, patchEntity, sameValue} from "./editor-history.js?v=5";
-import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=5";
+import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=6";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=16";
+import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=17";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
-import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
+import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=7";
 import {youtubeCommand, youtubeEmbedURL, youtubeID, youtubeListen, youtubeOrigin, youtubeThumbURL} from "./youtube.js?v=4";
 import {isRoutedType, orthoRoute, orthoBox, circuitRoute, splitOrthoPath, lineBundles as bundlesOf, bundleShape, displayShape, useWorksheetGeometry, visibleComment, outsideTextBoxes, commentText, automaticBorder, automaticGridColor, defaultGridSpacing, anchorBox, anchoredBox, placedBox, edgeEndpoint, edgeGeometry, wireHeads, reverseWidth, wireRoutes, edgeInRectangle, edgePaint, labelLayout, editLabelLayout, sourceLabelLayout, limit, linkCaption, nameLayout, nameStyle, previewNameLift, fitCaption, textWidth, isMonospaceFont, lineAppearances, lineTypes, maximumLineWidth, isDataLink, isGridType, isStructureFileNode, plugPath, plugTransform, polygonVertices, selectionOutline, shapeDistance, shapeGeometry, shapeLabelRatios, labelArea, capsuleVertices, junctionLabelPlacement, freeLabelPadding, shapes, taperedArc, lineSize, wireLabelLayout, wireLabelExtent, bundleLook, arrowLength} from "./geometry.js?v=70";
 
@@ -46,6 +46,8 @@ import {updateWeb} from "./web-update.js";
 
 const mount = document.querySelector("#editor");
 const {path, user, motionRate, role: pageRole} = mount.dataset;
+// A Google-profilképek csak bejelentkezett nézőnek látszanak (a vendég az ikonokat látja).
+usePhotos(!!user);
 // Csak olvasható szerkesztő: aki a lapot olvashatja, de nem szerkesztheti (vendég publikus
 // projektben, zárolt lap). Marad a nézet (pásztázás, nagyítás), a kijelölés, a linkek követése, a keresés, az előadás
 // követése és a csevegés; nincs húzás, átméretezés, szövegszerkesztés, létrehozás, törlés, beillesztés, mentés. A
@@ -2405,6 +2407,17 @@ createApp({
       const here = new Set(peers.value.map(p => p.name));
       return projectPeople.value.filter(p => p.name !== user && !here.has(p.name));
     });
+    // Egy jelenlévő avatarja (vnode): a Google-profilkép (kerek, a színével keretezve), vagy a színezett ikon; vendégnél
+    // a vendégikon. A fotó csak bejelentkezett nézőnek (photoAddress).
+    function peerAvatar(p, className = "peer-avatar") {
+      const photo = p.guest ? null : photoAddress(p.photo);
+      if (photo) return h("img", {class: className + " avatar-photo", src: photo, alt: "", decoding: "async", "aria-hidden": "true",
+        style: p.color ? {"--avatar-ring": p.color} : undefined});
+      const avatar = p.guest ? "guest" : p.avatar;
+      return avatar ? h("svg", {class: className, viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
+        [h("use", {href: avatarIcon(avatar) + "#a"})]) : null;
+    }
+    const peerLabel = p => p.guest ? guestName(p.guest) : p.display || p.name;
     const held = ref(null);
     // Elengedéskor a doboz függő görgetés-mentése rögtön megy (shareScroll).
     watch(held, (now, before) => { if (before != null && before !== now) flushScroll(before); }, {flush: "sync"});
@@ -2845,14 +2858,20 @@ createApp({
     // közben csak a CSS-réteg mozog, nyugalomban rajzol újra), így a folyamatos követés nem rajzolja újra a lapot minden lépésnél.
     function applyFollow() {
       const rect = presentRect.value;
-      if (!rect || presenting.value || !following.value || !zoom) return;
+      if (!rect || presenting.value || !following.value) return;
+      fitRect(rect, true);
+    }
+    // A nézet úgy, hogy a munkalap `rect` téglalapja (x, y, szélesség, magasság) kitöltse a látható területet.
+    function fitRect(rect, presentation = false) {
+      if (!Array.isArray(rect) || rect.length !== 4 || !zoom) return;
       const bounds = pingBounds(), area = zoomHost()?.getBoundingClientRect();
       if (!bounds || !area || !bounds.width || !bounds.height) return;
       const [x, y, w, h] = rect, [cx, cy] = center();
+      if (!(w > 0 && h > 0)) return;
       const k = limit(Math.min(bounds.width / w, bounds.height / h), 0.0005, maxScale);
       const tx = bounds.left + bounds.width / 2 - area.left, ty = bounds.top + bounds.height / 2 - area.top;
       d3.select(zoomHost()).call(zoom.transform, d3.zoomIdentity.translate(tx - k * (x + w / 2 + cx), ty - k * (y + h / 2 + cy)).scale(k),
-        null, {type: "wheel", presentation: true});
+        null, {type: "wheel", presentation});
     }
     async function startPresentation(mode) {
       presentChooser.value = false;
@@ -2987,8 +3006,7 @@ createApp({
           {symbol: "fit", title: "A keret a teljes látható vászon"}) : null,
         button("Befejezés", stopPresentation, {symbol: "close"}),
       ] : [
-        p.avatar ? h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
-          [h("use", {href: "/icons/avatar-" + p.avatar + ".svg#a"})]) : null,
+        peerAvatar(p),
         h("span", {class: "presentation-label", style: p.color ? {color: p.color} : undefined}, p.name),
         h("span", null, " előad · " + mode + (presenterPeer?.away ? " · nem aktív" : "")),
         p.mode === "forced" ? null : following.value
@@ -3042,6 +3060,109 @@ createApp({
         handoverBusy.value = false;
       }
     }
+    // --- Meghívás a munkalapra (docs/google-avatar-plan.md, 9. pont) ---
+    // A jobb alsó sarokban a máshol lévő (szürke) jelenlévő gombja menüt nyit: „Meghívás a munkalapra” vagy „Üzenet”.
+    // A címzett felül sávot kap („Odamegyek” / „Most nem”); elfogadáskor a lap a meghívó nézetével nyílik meg.
+    const projectKey = path.split("/")[0];
+    const invites = ref([]);      // nekem szóló, élő meghívók (a szerverről: LiveState.invites és WebSocket)
+    const peerMenu = ref(null);   // {person, right, bottom}
+    const inviteViewKey = "thinknodes:invite-view";
+    let inviteTimer = null;
+    function takeInvites(list) {
+      const now = Date.now(), seen = new Set();
+      invites.value = list.filter(invite => invite?.id && invite.expires > now && !seen.has(invite.id) && seen.add(invite.id))
+        .sort((a, b) => a.expires - b.expires);
+      clearTimeout(inviteTimer);
+      if (invites.value.length) inviteTimer = setTimeout(() => takeInvites(invites.value), Math.max(1000, invites.value[0].expires - now + 50));
+    }
+    function receiveInvite(frame) {
+      if (frame.invite) takeInvites([...invites.value, frame.invite]);
+      else if (frame.inviteClosed) takeInvites(invites.value.filter(invite => invite.id !== frame.inviteClosed));
+      else if (frame.inviteAnswer) {
+        const answer = frame.inviteAnswer, who = answer.display || answer.to;
+        tell(answer.accept ? who + " elfogadta a meghívást." : who + " most nem tud jönni.", 5000);
+      }
+    }
+    async function postJSON(url, body) {
+      const response = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf}, body: JSON.stringify(body)});
+      if (!response.ok) {
+        let reason = "";
+        try { reason = (await response.json()).reason ?? ""; } catch {}
+        throw new Error(reason || "A kérés nem sikerült (" + response.status + ").");
+      }
+      return response;
+    }
+    // A teljes látható vászonterület munkalap-koordinátában (x, y, szélesség, magasság): a meghívó nézete.
+    function visibleRect(transform = view.value) {
+      const b = pingBounds();
+      if (!b || !b.width || !b.height) return null;
+      const p0 = viewWorld(b.left, b.top, transform), p1 = viewWorld(b.left + b.width, b.top + b.height, transform);
+      if (!p0 || !p1) return null;
+      return [p0.x, p0.y, p1.x - p0.x, p1.y - p0.y].map(value => Math.round(value * 10) / 10);
+    }
+    async function inviteTo(person) {
+      peerMenu.value = null;
+      const who = person.display || person.name;
+      try {
+        await postJSON("/api/invite/" + projectKey, {to: person.name, sheet: path, view: visibleRect()});
+        tell("Meghívó elküldve: " + who + ".");
+      } catch (error) { warnNotice(error.message, 5000); }
+    }
+    async function answerInvite(invite, accept) {
+      takeInvites(invites.value.filter(item => item.id !== invite.id));
+      try { await postJSON("/api/invite-answer/" + projectKey, {id: invite.id, accept}); } catch {}
+      if (!accept) return;
+      const target = ownAddress(invite.sheet);
+      if (!target) return;
+      if (invite.path === path) { fitRect(invite.view); return; }
+      try { sessionStorage.setItem(inviteViewKey, JSON.stringify({sheet: invite.sheet, view: invite.view, at: Date.now()})); } catch {}
+      await followPresenter(target);
+    }
+    // Érkezés a meghívó lapjára: a nézet a meghívó nézete (egyszer, fél percen belül).
+    let inviteViewChecked = false;
+    function resumeInviteView() {
+      if (inviteViewChecked) return;
+      inviteViewChecked = true;
+      let saved = null;
+      try { saved = JSON.parse(sessionStorage.getItem(inviteViewKey) ?? "null"); sessionStorage.removeItem(inviteViewKey); } catch {}
+      if (!Array.isArray(saved?.view) || Date.now() - saved.at > 30000) return;
+      setTimeout(() => fitRect(saved.view), 150);
+    }
+    function openPeerMenu(person, anchor) {
+      if (!user) { chat?.open(person.name); return; }
+      const rect = anchor.getBoundingClientRect();
+      peerMenu.value = peerMenu.value?.person.name === person.name ? null
+        : {person, right: Math.max(8, innerWidth - rect.right), bottom: Math.max(8, innerHeight - rect.top + 6)};
+    }
+    // A menü bezárása: kattintás mellé, Esc.
+    watch(peerMenu, (menu, before, onCleanup) => {
+      if (!menu) return;
+      const close = event => { if (event.type === "keydown" ? event.key === "Escape" : !event.target.closest?.(".peer-menu")) peerMenu.value = null; };
+      setTimeout(() => { document.addEventListener("pointerdown", close, true); document.addEventListener("keydown", close, true); });
+      onCleanup(() => { document.removeEventListener("pointerdown", close, true); document.removeEventListener("keydown", close, true); });
+    });
+    function peerMenuView() {
+      const menu = peerMenu.value;
+      if (!menu) return null;
+      return h("div", {class: "peer-menu panel", role: "menu", "aria-label": menu.person.display || menu.person.name,
+        style: {right: menu.right + "px", bottom: menu.bottom + "px"}, onPointerdown: event => event.stopPropagation()}, [
+        button("Meghívás a munkalapra", () => inviteTo(menu.person), {symbol: "send", role: "menuitem"}),
+        chat ? button("Üzenet", () => { peerMenu.value = null; chat.open(menu.person.name); }, {symbol: "comment", role: "menuitem"}) : null,
+      ]);
+    }
+    function inviteBar() {
+      const invite = invites.value[0];
+      if (!invite) return null;
+      const who = invite.display || invite.from;
+      return h("div", {class: "presentation-bar handover-bar invite-bar", role: "alertdialog", "aria-label": "Meghívás a munkalapra",
+        onPointerdown: event => event.stopPropagation()}, [
+        peerAvatar({avatar: invite.avatar, color: invite.color, photo: invite.photo}),
+        h("span", null, who + " meghív" + (invite.agent ? " (MI-ügynökön keresztül)" : "") + " a(z) „" + invite.title + "” lapra."),
+        button("Odamegyek", () => answerInvite(invite, true), {symbol: "check"}),
+        button("Most nem", () => answerInvite(invite, false), {symbol: "close"}),
+      ]);
+    }
+
     function handoverBar() {
       const request = handover.value;
       if (!request || readOnly) return null;
@@ -3104,6 +3225,8 @@ createApp({
       takeParticipants(state);
       receivePresentation(state.presentation);
       resumePresentation(state);
+      resumeInviteView();
+      if (Array.isArray(state.invites)) takeInvites([...invites.value, ...state.invites]);
       // Szinkronellenőrzés: egyezés (`synced`) vagy eltérés (`drift`: csendes újratöltés) a küldött sorszámnál.
       if (state.drift != null) await healDrift(state.drift);
       else if (state.synced) { syncOk = state.synced; syncStrikes = 0; }
@@ -3145,7 +3268,7 @@ createApp({
       if (inspector.value?.kind === "node") inspectNothing();
       // A hálózati hiba (böngészőnként más nyers szöveg) egy közös üzenet; az ismétlődő újrapróbálás ugyanazt írja.
       problem.value = networkFailure.test(error.message ?? "") ? connectionLost : error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onTyping: receiveTyping, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, onHold: receiveHold, pollFields: syncFields, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onInvite: receiveInvite, onMotion: receiveMotion, onTyping: receiveTyping, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, onHold: receiveHold, pollFields: syncFields, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // Az éppen húzott vonal a többieknek (új vonal, vonalvég áthelyezése; bármely dobozok között): a két vég – doboz, a
     // dobozon belüli horgony (élő .web elem) és hely, vagy szabad pont –, a küldés ütemében (`rate`). Változatlan végeknél
@@ -12782,6 +12905,8 @@ createApp({
         ...(presentationOverlay() ?? []),
         presentationBar(),
         handoverBar(),
+        inviteBar(),
+        peerMenuView(),
         h("div", {class: "canvas-people"}, [
           // A jelenlévők és a csevegés gombja egy csoportban (a keretes témáknál egy keretben); a csevegés gombját a
           // chat.js teszi a `chat-slot` helyre.
@@ -12791,24 +12916,22 @@ createApp({
               // A jelenlévők gombok (a saját gomb nem látszik). A név és az avatar a felhasználó színével látszik; aki nem
               // nézi a lapot, annak a gombja szürke. Az egér fölötte: felugró ablak a helyével és a szürkeség okával (peer-popup.js).
               h("button", {key: (p.id ?? index) + ":" + (pingFlashes.value.get(p.id) ?? 0), type: "button",
-                class: ["button tool-button participant", pingFlashes.value.has(p.id) && "pinging"], "aria-label": (p.display ? p.display + " (" + p.name + ")" : p.name) + (p.away ? " · nem aktív" : ""),
+                class: ["button tool-button participant", pingFlashes.value.has(p.id) && "pinging"], "aria-label": (p.guest ? guestName(p.guest) : p.display ? p.display + " (" + p.name + ")" : p.name) + (p.away ? " · nem aktív" : ""),
                 "data-peer-info": peerInfo(p),
                 style: p.color ? {"--peer-color": p.color} : undefined,
                 "data-away": p.away ? "" : undefined, onPointerdown: event => event.stopPropagation(),
                 // Kattintás: a csevegés megnyílik (másik résztvevőnél a nevét megemlítve).
-                onClick: () => chat?.open(p.mine ? undefined : p.name)},
-                [p.avatar ? h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
-                  [h("use", {href: "/icons/avatar-" + p.avatar + ".svg#a"})]) : null,
-                  h("span", {class: "participant-name"}, p.display || p.name)])),
+                onClick: () => chat?.open(p.mine || p.guest ? undefined : p.name)},
+                [peerAvatar(p), h("span", {class: "participant-name"}, peerLabel(p))])),
               // A projekt többi jelenlévője (nincs ezen a lapon): mindig szürke; kattintásra a csevegés nyílik a nevével.
               ...(online.value ? elsewherePeople.value : []).map(p => h("button", {key: "elsewhere:" + p.name, type: "button",
                 class: "button tool-button participant elsewhere", "aria-label": p.name + " · nincs ezen a lapon",
                 "data-peer-info": JSON.stringify({places: p.places, away: "Szürke: nincs ezen a lapon" + (p.places.some(place => place.startsWith("Oldaltérkép")) ? " – az oldaltérképen van." : ".") +
                   (p.away ? " A fókusz sincs nála (másik ablak vagy böngészőfül van előtérben)." : "")}),
-                style: {"--peer-color": p.color}, "data-away": "", onPointerdown: event => event.stopPropagation(), onClick: () => chat?.open(p.name)},
-                [h("svg", {class: "peer-avatar", viewBox: "0 0 24 24", fill: p.color || "currentColor", "aria-hidden": "true"},
-                  [h("use", {href: "/icons/avatar-" + (p.avatar || 1) + ".svg#a"})]),
-                  h("span", {class: "participant-name"}, p.name)]))]),
+                // Kattintás: menü – meghívás erre a lapra, vagy üzenet a csevegésben.
+                style: {"--peer-color": p.color}, "data-away": "", "aria-haspopup": "menu", onPointerdown: event => event.stopPropagation(),
+                onClick: event => openPeerMenu(p, event.currentTarget)},
+                [peerAvatar({...p, avatar: p.avatar || 1}), h("span", {class: "participant-name"}, p.display || p.name)]))]),
             chat ? h("span", {key: "chat-slot", class: "chat-slot"}) : null,
           ]),
         ]),
@@ -13410,7 +13533,7 @@ createApp({
     // Parancsmód (commands.js): a kereső `/`-rel kezdve parancsot vár. A lista első sora mindig kijelölt (a nyilak
     // léptetik), az Enter a kijelölt sort futtatja; a kijelölt sor hiányzó vége szürkén látszik (→ a sor végén
     // elfogadja). A Tab a következő elágazásig egészít ki (a parancsszavak fájában), egyetlen lehetőségnél a teljes szóig.
-    const commandContext = computed(() => ({colors: activePalette.value?.colors ?? []}));
+    const commandContext = computed(() => ({colors: activePalette.value?.colors ?? [], people: user ? elsewherePeople.value : []}));
     const commandLine = computed(() => searchQuery.value?.startsWith("/") ? parseCommand(searchQuery.value, commandContext.value) : null);
     const commandIndex = ref(0);
     const commandRows = computed(() => listCommandRows(commandLine.value, commandContext.value));
@@ -13781,6 +13904,12 @@ createApp({
       case "fájlok":
         placeFolderFiles();
         return;
+      case "meghívás": {
+        const person = elsewherePeople.value.find(item => item.name === value);
+        if (!person) { tell(value ? value + " most nincs a projektben." : "Nincs kit meghívni: a projektben most senki sincs máshol."); return; }
+        inviteTo(person);
+        return;
+      }
       case "letöltés":
         exportPackage({path, csrf, protected: mount.dataset.protected === "true"});
         return;

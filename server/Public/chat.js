@@ -1,5 +1,5 @@
-import {avatarSymbol} from "./presence.js?v=2";
-import {playPingSound} from "./ping.js?v=5";
+import {avatarSymbol} from "./presence.js?v=3";
+import {playPingSound} from "./ping.js?v=6";
 import {chatLogDialog, element} from "./chat-log.js?v=1";
 
 // A projekt csevegése (csak bejelentkezve; a projekt minden lapján ugyanaz). Az előzmények a szerverről jönnek
@@ -68,7 +68,7 @@ export function sharedChat({path, csrf, me, account = "", admin = () => false}) 
     if (mentions(message)) item.dataset.mention = "";
     const head = document.createElement("div");
     head.className = "chat-head";
-    head.append(avatarSymbol(message.avatar || 1, message.color));
+    head.append(avatarSymbol(message.avatar || 1, message.color, "peer-avatar", message.photo));
     const name = document.createElement("strong");
     name.textContent = message.author;
     if (message.color) name.style.color = message.color;

@@ -109,6 +109,16 @@ package func avatarSymbol(_ number: Int, color: String, classes: String = "avata
     "<svg class=\"\(classes)\" viewBox=\"0 0 24 24\" fill=\"\(color)\" aria-hidden=\"true\"><use href=\"/icons/avatar-\(number).svg#a\"/></svg>"
 }
 
+/// Avatar a Google-profilképpel, ha van (`photo`: a szerver saját címe, UserPhotos.address), különben az ikon. A kép SVG-ben
+/// van (kör alakú vágás, a felhasználó színével keretezve): így a szín attribútum, nem stílus (az oldal CSP-je miatt).
+package func avatarMarkup(_ number: Int, color: String, photo: String?, classes: String = "avatar-symbol") -> String {
+    guard let photo else { return avatarSymbol(number, color: color, classes: classes) }
+    let clip = "ph" + String(UInt64.random(in: 0...UInt64.max), radix: 36)
+    return "<svg class=\"\(classes) avatar-photo-svg\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><clipPath id=\"\(clip)\"><circle cx=\"12\" cy=\"12\" r=\"10.5\"/></clipPath>"
+        + "<circle cx=\"12\" cy=\"12\" r=\"12\" fill=\"\(escaped(color))\"/><image href=\"\(escaped(photo))\" x=\"1.5\" y=\"1.5\" width=\"21\" height=\"21\" "
+        + "preserveAspectRatio=\"xMidYMid slice\" clip-path=\"url(#\(clip))\"/></svg>"
+}
+
 /// URL-lekérdezés értéke: minden nem alfanumerikus karakter százalékkódolva.
 package func encodeQuery(_ value: String) -> String {
     value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""

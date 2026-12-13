@@ -24,6 +24,9 @@ package struct UserPreferences: Content {
     /// Megjeleníthető név (Fiókom; a felhasználónév mellett látszik, pl. a jelenlévők között). Az azonosítás (említés,
     /// Log, jogok) a felhasználónévvel megy. `nil` = nincs.
     package var displayName: String?
+    /// A Google-profilkép az avatar (UserPhotos.swift): a kép letöltésének ideje (másodperc 1970 óta; a kép címében a
+    /// gyorsítótár-törő érték). `nil` = nincs fotó, az `avatar` ikon látszik.
+    package var photo: Double?
 
     // A memberwise inicializáló pontos mása (modulhatár).
     package init(snap: Bool = false, showGrid: Bool = true, avatar: Int? = nil, color: String? = nil, theme: String? = nil,
@@ -165,6 +168,8 @@ package struct AccessRequest: Codable, Sendable, Equatable {
     package var name: String
     /// A beadás ideje (másodperc 1970 óta).
     package var date: Double
+    /// A Google-profilkép címe (a belépéskor kapott, ellenőrzött cím): jóváhagyáskor a fiók avatarja lesz.
+    package var picture: String? = nil
 }
 
 package enum AccessRequestState: Sendable, Equatable {
@@ -193,10 +198,15 @@ package struct User: Codable, Sendable {
     /// A Google-fiók állandó azonosítója (az ID token `sub` mezője): az első Google-belépéskor rögzül. Ha a cím később
     /// más Google-fiókhoz kerül (pl. megszűnt munkahelyi cím újraosztása), az a fiókba nem léphet be.
     package var googleSubject: String?
+    /// A Google-profilkép címe (az ID token `picture` mezője, `*.googleusercontent.com`): minden Google-belépéskor
+    /// frissül. Önmagában nem jelenti, hogy a kép le van töltve (`photo`).
+    package var googlePicture: String?
+    /// A fotó letöltésének ideje (`UserPreferences.photo`); a beállításokból töltődik, nem tárolódik a fiókkal.
+    package var photo: Double?
     /// Adminnak szóló, elintézendő jelzések száma (`AdminMessage`); kérésenként számolódik, nem tárolódik.
     package var adminMessages = 0
 
-    private enum CodingKeys: String, CodingKey { case name, role, passwordHash, avatar, google, googleSubject = "googleSub" }
+    private enum CodingKeys: String, CodingKey { case name, role, passwordHash, avatar, google, googleSubject = "googleSub", googlePicture }
 
     // A memberwise inicializáló pontos mása (modulhatár).
     package init(name: String, role: Role, passwordHash: String, avatar: Int? = nil, google: String? = nil, googleSubject: String? = nil) {
@@ -914,8 +924,12 @@ package final class WorksheetStore: @unchecked Sendable {
             guard (1...avatarCount).contains(avatar), settings.users?.contains(where: { $0.name == name }) == true else { throw Abort(.badRequest) }
             var entries = settings.preferences ?? [:]
             entries[name, default: UserPreferences()].avatar = avatar
+            // Ikon választásával a fotó megszűnik (a fájl is törlődik); a következő belépés sem kapcsolja vissza.
+            let hadPhoto = entries[name]?.photo != nil
+            entries[name]?.photo = nil
             settings.preferences = entries
             try saveSiteSettings(settings)
+            if hadPhoto { removePhotoFile(name) }
         }
     }
 
@@ -1930,6 +1944,16 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Olvashatja-e a felhasználó a projektet (pl. az oldaltérkép jelenlétéhez).
+    /// A lapot olvashatja-e a felhasználó (meghívás a munkalapra): a projekt jelszavát nem nézi (a jelszavas projektben a
+    /// címzett a megnyitáskor adja meg, ha még nem tette).
+    package func sheetReadable(_ path: WorksheetPath, user: User?) -> Bool {
+        lock.withLock {
+            if (try? readSettings().requireLogin) != false && user == nil { return false }
+            guard let ctx = try? context(path) else { return false }
+            return accessLocked(ctx, user: user, unlocks: []).readable
+        }
+    }
+
     package func projectReadable(_ project: String, user: User?, unlocks: Set<String>) -> Bool {
         lock.withLock {
             if (try? readSettings().requireLogin) != false && user == nil { return false }
@@ -4295,6 +4319,7 @@ package final class WorksheetStore: @unchecked Sendable {
             if user == nil && ignoringCase { user = settings.users?.first { sameUserName($0.name, name) } }
             if let found = user?.name {
                 user?.avatar = settings.preferences?[found]?.avatar
+                user?.photo = settings.preferences?[found]?.photo
                 user?.displayName = settings.preferences?[found]?.displayName
                 user?.color = settings.color(for: found)
             }
@@ -4336,9 +4361,12 @@ package final class WorksheetStore: @unchecked Sendable {
             if users.contains(where: { $0.name != name && ($0.google == email || (subject != nil && $0.googleSubject == subject)) }) {
                 throw Abort(.conflict, reason: "A(z) \(email) Google-fiók már egy másik felhasználóhoz tartozik.")
             }
+            let changed = users[index].google != email
             users[index].google = email
             users[index].googleSubject = subject
+            if changed { users[index].googlePicture = nil }
             try writeUsers(users)
+            if changed { try clearPhotoLocked(name) }
             return users[index]
         }
     }
@@ -4355,7 +4383,9 @@ package final class WorksheetStore: @unchecked Sendable {
             guard let index = users.firstIndex(where: { $0.name == name }) else { throw Abort(.notFound) }
             users[index].google = nil
             users[index].googleSubject = nil
+            users[index].googlePicture = nil
             try writeUsers(users)
+            try clearPhotoLocked(name)
             return users[index]
         }
     }
@@ -4390,6 +4420,7 @@ package final class WorksheetStore: @unchecked Sendable {
             settings.users = users
             var user = users[index]
             user.avatar = settings.preferences?[user.name]?.avatar
+            user.photo = settings.preferences?[user.name]?.photo
             user.displayName = settings.preferences?[user.name]?.displayName
             user.color = settings.color(for: user.name)
             return user
@@ -4429,8 +4460,13 @@ package final class WorksheetStore: @unchecked Sendable {
             users.removeAll { $0.name == name }
             // Az azonosító csak változatlan címnél marad meg (új címnél az első belépés rögzíti).
             let subject = email != nil && email == existing?.google ? existing?.googleSubject : nil
-            users.append(User(name: name, role: role, passwordHash: hash, google: email, googleSubject: subject))
+            var updated = User(name: name, role: role, passwordHash: hash, google: email, googleSubject: subject)
+            let sameGoogle = email != nil && email == existing?.google
+            updated.googlePicture = sameGoogle ? existing?.googlePicture : nil
+            users.append(updated)
             try writeUsers(users)
+            // Leválasztott vagy másik Google-fiók: a régi fiók képe nem maradhat.
+            if existing?.google != nil, !sameGoogle { try clearPhotoLocked(name) }
         }
     }
 
@@ -4494,7 +4530,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// Kérelem beadása a Google által igazolt címmel; címenként egy kérelem él (az új a régit váltja).
-    package func requestAccess(email raw: String, name: String, now: Date = Date()) throws {
+    package func requestAccess(email raw: String, name: String, picture: String? = nil, now: Date = Date()) throws {
         guard let email = try normalizedGoogleEmail(raw) else { throw Abort(.badRequest) }
         try checkNewUserName(name)
         try lock.withLock {
@@ -4513,7 +4549,7 @@ package final class WorksheetStore: @unchecked Sendable {
             guard requests.count < Self.accessRequestLimit else {
                 throw Abort(.tooManyRequests, reason: "Most túl sok kérelem vár elbírálásra. Próbáld később, vagy szólj az adminisztrátornak.")
             }
-            requests.append(AccessRequest(email: email, name: name, date: now.timeIntervalSince1970))
+            requests.append(AccessRequest(email: email, name: name, date: now.timeIntervalSince1970, picture: picture))
             settings.accessRequests = requests
             try saveSiteSettings(settings)
         }
@@ -4521,14 +4557,16 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Jóváhagyás: új fiók jön létre a megadott névvel és szerepkörrel (jelszó nélkül, csak Google-belépéssel),
     /// vagy ha a név egy meglévő, Google-fiók nélküli felhasználóé, a cím hozzá kapcsolódik (a szerepköre marad).
-    package func approveAccess(email raw: String, name: String, role: Role, now: Date = Date()) throws {
+    /// Válasz: a kérelem Google-profilképének címe (ha volt), hogy a hívó letölthesse.
+    @discardableResult
+    package func approveAccess(email raw: String, name: String, role: Role, now: Date = Date()) throws -> String? {
         guard let email = try normalizedGoogleEmail(raw) else { throw Abort(.badRequest) }
         guard validUserName(name) else {
             throw Abort(.unprocessableEntity, reason: "A felhasználónév ékezet nélküli betűket, számokat és kötőjelet tartalmazhat.")
         }
-        try lock.withLock {
+        return try lock.withLock {
             var users = try readUsers()
-            guard liveRequests(try readSettings(), now: now).contains(where: { $0.email == email }) else {
+            guard let request = liveRequests(try readSettings(), now: now).first(where: { $0.email == email }) else {
                 throw Abort(.notFound, reason: "A kérelem már nem található.")
             }
             guard !users.contains(where: { $0.google == email }) else { throw Abort(.conflict, reason: "Ehhez a Google-fiókhoz már tartozik fiók.") }
@@ -4549,6 +4587,7 @@ package final class WorksheetStore: @unchecked Sendable {
                 users.append(User(name: name, role: role, passwordHash: hash, google: email))
             }
             try writeUsers(users)
+            return request.picture
         }
     }
 
@@ -4604,6 +4643,7 @@ package final class WorksheetStore: @unchecked Sendable {
             do {
                 try removeMemberships(in: root)
                 try writeUsers(remaining)
+                try? clearPhotoLocked(name)
             } catch {
                 for (file, previous) in changed.reversed() { try write(previous, to: file) }
                 throw error
@@ -4786,7 +4826,7 @@ package final class WorksheetStore: @unchecked Sendable {
         try readSettings().users ?? []
     }
 
-    private func writeUsers(_ users: [User]) throws {
+    func writeUsers(_ users: [User]) throws {
         guard users.contains(where: { $0.role == .admin }) else {
             throw Abort(.unprocessableEntity, reason: "Legalább egy adminisztrátori fióknak meg kell maradnia.")
         }
@@ -4799,7 +4839,7 @@ package final class WorksheetStore: @unchecked Sendable {
         try saveSiteSettings(settings)
     }
 
-    private func saveSiteSettings(_ settings: SiteSettings) throws {
+    func saveSiteSettings(_ settings: SiteSettings) throws {
         invalidate(settingsFile)
         defer { invalidate(settingsFile) }
         try encoder.encode(settings).write(to: settingsFile, options: .atomic)
