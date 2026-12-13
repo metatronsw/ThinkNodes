@@ -624,7 +624,7 @@ Tesztek: `gestures.mjs` 47 szakasz (a „Csoportzár” szakaszban: a szabad vé
 elengedés és mentés után a helyén áll; a tagok jelölése megjelenik és megszűnik); Swift `groupGrab*` 3 teszt rendben
 (új: `groupGrabCarriesItsWires` – csak a lapon lévő vonalak, ismétlés nélkül, csoport nélkül nincs lista).
 
-### Kisebb takarékosságok: a kijelölés válasza, szövegformázás (ez a commit)
+### Kisebb takarékosságok: a kijelölés válasza, szövegformázás (a765013)
 
 - A kijelölés kérése (`select`, `slim: true`) válaszában csak a kérő saját sora jön (`partial`), a projekt
   jelenlévői nélkül; a többiek foglalásait a kliens a `hold` keretekből ismeri, a foglalások sorszámát a szűkített
@@ -637,4 +637,11 @@ elengedés és mentés után a helyén áll; a tagok jelölése megjelenik és m
 Tesztek: Swift `slimSelectAnswersWithOwnRowOnly`; `gestures.mjs` 48 szakasz (új: „Szövegformázás: egyszerre egy
 kérés…” – visszatartott válasz alatt nem indul új kérés, utána a két közben változott szöveg egy kérésben megy);
 `./test.sh --js collab editor` rendben. A méretek a záró futás táblázatában.
+
+### 9. fázis: a szerkesztő régi útja megszűnt (ez a commit)
+
+A szerkesztőből kikerült a teljes lapmentés (`PUT`) és a `tnPerf.sync: "full"` kapcsoló minden ága; a mentés mindig
+különbség, más mentése mindig különbségként érkezik. A teljes letöltés (`refresh`) helyreállításra marad (410, kicserélt
+lap, szinkroneltérés, 409 / 423). A szerver `PUT` útvonala és a mérők `--full` kapcsolója (virtuális résztvevő)
+megmaradt az összevetésekhez. Tesztek: `gestures.mjs` 48 szakasz rendben; a teljes kör a záró futásnál.
 

@@ -2629,7 +2629,7 @@ createApp({
     // az eltérőnek jelzetté, a két kódoló nem egyezik: az ellenőrzés a munkamenetre kikapcsol (nincs ismétlődő letöltés).
     // A kódok objektumonként készülnek és megmaradnak; a hiányzók rövid szakaszokban, a háttérben számolódnak ki.
     // `tnPerf.syncCheck: false` kikapcsolja; `tnPerf.syncProbe: true`: mérőfelület a próbáknak (`window.__syncProbe`).
-    let syncOff = perfOptions.sync === "full" || perfOptions.syncCheck === false;
+    let syncOff = perfOptions.syncCheck === false;
     let syncOk = null;         // {revision, code}, amit a szerver egyezőnek talált: amíg a lap kódja ez, nem megy újra
     let syncHealed = null;     // a következő kéréssel jelentendő javítás
     let syncStrikes = 0;       // egymás utáni javítások egyezés nélkül: háromnál az ellenőrzés kikapcsol (nincs letöltési hurok)
@@ -2689,8 +2689,8 @@ createApp({
     };
     // Módosításalapú szinkron (docs/szinkron-modositasok-plan.md, 2. fázis): más mentése különbségként érkezik a
     // WebSocketen (`from` → `rev`), és hálózati letöltés nélkül épül a nyugtázott lapra. Csak a soron következő
-    // alkalmazható; kimaradt különbségnél pótlás a szobanaplóból (catchUp). `tnPerf.sync: "full"`: a régi út (minden
-    // változásnál a teljes lap letöltése).
+    // alkalmazható; kimaradt különbségnél pótlás a szobanaplóból (catchUp). A régi út (minden változásnál a teljes lap
+    // letöltése, mentéskor a teljes lap feltöltése) 2026-12-13-án megszűnt (9. fázis).
     function adoptPatch(patch) {
       if (patch.from !== baseline.revision) return false;
       const latest = applyPatch(baseline, decodePatch(patch));
@@ -2701,13 +2701,11 @@ createApp({
     }
     // Pótlás: a lemaradt lap a szobanaplóból (csak a különbségek); ha a napló nem ér vissza addig (410), a teljes lap.
     async function catchUp() {
-      if (perfOptions.sync !== "full") {
-        const response = await fetch("/api/worksheet-changes/" + path + "?since=" + baseline.revision, {cache: "no-store"});
-        if (response.ok) {
-          const {revision, patches} = await response.json();
-          for (const patch of patches) adoptPatch(patch);
-          if (baseline.revision >= revision) return;
-        }
+      const response = await fetch("/api/worksheet-changes/" + path + "?since=" + baseline.revision, {cache: "no-store"});
+      if (response.ok) {
+        const {revision, patches} = await response.json();
+        for (const patch of patches) adoptPatch(patch);
+        if (baseline.revision >= revision) return;
       }
       await refresh();
     }
@@ -2730,7 +2728,7 @@ createApp({
         // A különbség már megérkezhetett más úton (a saját mentés válaszában vagy pótlással): a mozgás ekkor is véget ért
         // (különben a doboz az új helyén az élő eltolással együtt, kétszeresen eltolva maradna).
         if (patch.rev > baseline.revision) {
-          if (perfOptions.sync === "full" || !adoptPatch(patch)) await catchUp();
+          if (!adoptPatch(patch)) await catchUp();
           settleWires();
         }
         pruneMotions(new Set((patch.nodes ?? []).map(node => node.id)));
@@ -3285,7 +3283,7 @@ createApp({
     // A függő (még nem mentett) módosítás élő keretként a többieknek. true: a módosítás csak a szerkesztett objektum
     // szövege volt, a keret elment (vagy nincs kinek) – mentés most nem kell. false: más is változott, vagy nem küldhető.
     function sendTyping() {
-      if (perfOptions.typingLive === false || perfOptions.sync === "full" || !baseline || pendingPatch) return false;
+      if (perfOptions.typingLive === false || !baseline || pendingPatch) return false;
       const patch = diffSheet(baseline, toRaw(board.value));
       // A gépelt szöveg visszaállt a mentettre: a többieknél is.
       if (emptyPatch(patch)) return typingReset();
@@ -7008,7 +7006,6 @@ createApp({
     // módosításokat küldi (`POST /api/worksheet-patch`), a szerver objektumonként dönt (az első nyer), és a válaszban a
     // `base` óta történt különbségeket adja vissza. A kérés időkorlátos; ha a válasz nem érkezik meg, ugyanaz a
     // különbség megy újra ugyanazzal az azonosítóval (`pendingPatch`), a szerver nem alkalmazza kétszer.
-    // `tnPerf.sync: "full"`: a régi út (a teljes lap megy fel, `PUT`).
     const patchEndpoint = "/api/worksheet-patch/" + path;
     const patchTimeout = 20000;
     let pendingPatch = null;
@@ -7058,27 +7055,19 @@ createApp({
               && !sameValue(sharedPart(toRaw(node)), sharedPart(stored.get(node.id)))));
           }
           alignForfeited(baseline);
-          let submitted, result, sent = null;
-          if (perfOptions.sync !== "full") {
-            sent = pendingPatch;
-            if (!sent) {
-              submitted = copy(board.value);
-              const patch = diffSheet(baseline, submitted);
-              if (emptyPatch(patch)) { typingReset(); savedGeneration.value = version; problem.value = ""; return; }
-              sent = pendingPatch = {submitted, version,
-                body: JSON.stringify(encodePatch({...patch, id: patchID(), base: baseline.revision}))};
-            }
-            submitted = sent.submitted;
-            result = await fetch(patchEndpoint, {method: "POST", headers: {"Content-Type": "application/json",
-              "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client}, body: sent.body, signal: AbortSignal.timeout(patchTimeout)});
-            // Válasz érkezett: a szerver vagy feldolgozta, vagy (hiba) nem fogja; a következő mentés új különbség.
-            pendingPatch = null;
-          } else {
-            submitted = copy(board.value);
-            result = await fetch(endpoint, {method: "PUT", headers: {"Content-Type": "application/json",
-              "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client, "If-Match": '"' + baseline.revision + '"'},
-              body: JSON.stringify(encodeWorksheet(submitted))});
+          let sent = pendingPatch;
+          if (!sent) {
+            const draft = copy(board.value);
+            const patch = diffSheet(baseline, draft);
+            if (emptyPatch(patch)) { typingReset(); savedGeneration.value = version; problem.value = ""; return; }
+            sent = pendingPatch = {submitted: draft, version,
+              body: JSON.stringify(encodePatch({...patch, id: patchID(), base: baseline.revision}))};
           }
+          const submitted = sent.submitted;
+          const result = await fetch(patchEndpoint, {method: "POST", headers: {"Content-Type": "application/json",
+            "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client}, body: sent.body, signal: AbortSignal.timeout(patchTimeout)});
+          // Válasz érkezett: a szerver vagy feldolgozta, vagy (hiba) nem fogja; a következő mentés új különbség.
+          pendingPatch = null;
           if (result.status === 412) { await catchUp(); continue; }
           if (result.status === 409 || result.status === 423) {
             const state = await live.snapshot();
@@ -7097,11 +7086,11 @@ createApp({
             throw new Error("A közben lefoglalt doboz visszaállt a közös munkalapon látható állapotára.");
           }
           const answer = await (await checked(result)).json();
-          const saved = sent ? await adoptOutcome(answer) : {sheet: decodeWorksheet(answer), touched: null};
+          const saved = await adoptOutcome(answer);
           // Mentés közben átvett doboz: a mentett (elküldött) állapotán marad, a helyi eltérés nem él tovább.
           // A saját mentés válasza: az elküldött és a mentett lap csak a mentés különbségének objektumaiban térhet el
           // (a szerver igazítása, elutasítás) – ha ezek meglévő objektumok, elég őket összefésülni.
-          if (sent && saved.touched && adoptScoped(submitted, saved.sheet, saved.touched.nodes, saved.touched.edges, true)) baseline = saved.sheet;
+          if (saved.touched && adoptScoped(submitted, saved.sheet, saved.touched.nodes, saved.touched.edges, true)) baseline = saved.sheet;
           else {
             alignForfeited(submitted);
             forfeited.clear();
@@ -7110,9 +7099,9 @@ createApp({
             if (saved.sheet !== baseline) setBaseline(saved.sheet);
           }
           typingSent = null;   // a mentés a többieknél az ideiglenes (gépelt) szöveget véglegesítette
-          savedGeneration.value = sent ? sent.version : version;
+          savedGeneration.value = sent.version;
           problem.value = "";
-          if (sent && answer.rejected) reportRejected(answer.rejected);
+          if (answer.rejected) reportRejected(answer.rejected);
           if (dirty.value) scheduleSave();
           return;
         }

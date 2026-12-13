@@ -122,7 +122,7 @@ Eltérések a tervtől a megvalósításban:
   - **Admin:** az eltérés és a javítás a „Rendszer” lista sorai (a sikertelen mentések mellett), a jelvény
     „szinkronjelzés”-ként nevezi meg.
   - Az eltérés észlelése a hosszú lekérdezés ütemében történik (legfeljebb kb. 12 mp); csak a **nyugtázott** lapot
-    nézi, a megjelenítést nem. A régi úton (`tnPerf.sync: "full"`) és `tnPerf.syncCheck: false` mellett nincs ellenőrzés.
+    nézi, a megjelenítést nem. `tnPerf.syncCheck: false` mellett nincs ellenőrzés.
   - Próbafelület: `tnPerf.syncProbe` (`window.__syncProbe`: állapot, mesterséges eltérés); a két kódoló egyezése a
     valódi lapokon: `Tests/Perf/sync-check-sheets.mjs`.
 - Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
@@ -198,8 +198,8 @@ A tervező saját döntései (nem kérdés, de felülbírálható):
   meglévő WebSocketen**. WebSocket nélkül a hosszú lekérdezés a tartalék (4.4).
 - A szerver az elfogadott állapotot továbbra is a meglévő teljes-lap ellenőrzésen viszi át (`store.update` szabályai:
   érvényesség, példányok, fájlnevek). A módosítás **szállítási forma**, nem új szabályrendszer.
-- A régi út (teljes `PUT`) megmarad a szerver belső hívóinak és tartaléknak; a szerkesztőben kapcsolóval váltható
-  (`tnPerf.sync`), amíg az új út be nem bizonyosodik.
+- A régi út (teljes `PUT`) megmarad a szerver belső hívóinak és a mérők összevetéseihez (`node-collab-load.mjs
+  --full`); a szerkesztőben a kapcsolója (`tnPerf.sync`) a 9. fázissal megszűnt (2026-12-13).
 
 ## 3. A módosítás (patch) formája
 
@@ -390,7 +390,7 @@ Minden fázis önállóan működik és mérhető; a régi út a 9. fázisig meg
 | 6 | Élő átméretezés | `rect` keret, simítás | a többieknél húzás közben látszik |
 | 7 | Gépelt szöveg sűrűbben | 0,5 mp-es korlát | a többieknél fél másodpercen belül látszik |
 | 8 | Szinkronellenőrzés | tartalom-ujjlenyomat két nyelven, öngyógyítás, Admin-napló | mesterségesen elrontott kliens magától helyreáll |
-| 9 | Takarítás | a szerkesztő régi útja (teljes `PUT`, `refresh` letöltés) megszűnik; `README.md`, `CHANGES.md`, `PERF.md` | a kapcsoló törölve |
+| 9 | Takarítás (kész, 2026-12-13) | a szerkesztő régi útja (teljes `PUT`, minden változásnál teljes letöltés) megszűnt, a `tnPerf.sync` kapcsoló törölve. A teljes letöltés (`refresh`) csak helyreállításra marad: a napló nem ér vissza (410), a lapot kicserélték, szinkroneltérés, 409 / 423. A szerver `PUT` útvonala marad (belső hívók, mérők). | a kapcsoló törölve |
 
 A 4. fázis hat leginkább a 2026-12-12-én jelentett beakadásra (BUGS.md); a 2. és 3. a forgalmat csökkenti.
 

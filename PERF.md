@@ -181,7 +181,6 @@ lenyomástól a következő kirajzolt képkockáig.
 | `webSuspended` | `24` | A felfüggesztett (memóriában tartott, megállított, rejtett) .web ablakok legnagyobb száma; `0`: a kijelölésből kikerült ablak azonnal kiürül (kép). |
 | `webBudget` | a gép memóriájából | A betöltött .web ablakok becsült memóriakerete MB-ban (alapból `navigator.deviceMemory` × 100, 200–800; Safariban 400). Ablakonként 25 MB + 20 MB / 1000 elem; efölött a legrégebben használt passzív lesz. |
 | `motionLerp` | `true` | `false`: más felhasználó dobozmozgatása simítás nélkül, üzenetenként ugrik (a 2026-12-03 előtti működés). |
-| `sync` | `"patch"` | `"full"`: a mentés a teljes lapot küldi (`PUT`), és más mentése után a teljes lap töltődik le (a 2026-12-13 előtti működés); alapból a mentés különbségként megy fel (`POST /api/worksheet-patch`), más mentése különbségként érkezik a WebSocketen, letöltés nélkül (`server/docs/szinkron-modositasok-plan.md`). |
 | `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
 | `syncCheck` | `true` | `false`: nincs szinkronellenőrzés (a lap tartalomkódja nem megy a hosszú lekérdezéssel, eltérésnél nincs csendes újratöltés). |
 | `syncProbe` | – | `true`: mérőfelület a szinkronellenőrzés próbáihoz (`window.__syncProbe`: `state()`, `corrupt(doboz, dx)` – mesterséges eltérés; `chrome-sync-peer.mjs`). |
