@@ -163,7 +163,7 @@ globalThis.WebSocket = window.WebSocket = class {
   constructor() { socket = this; }
 };
 let selectedNode, archiveNode, holdSelect = null, denySelect = false, denyGrab = false;
-const grabRequests = [];
+const grabRequests = [], grabWireRequests = [];
 let writes = 0;
 const attachmentUploads = [];
 let svgUpload;
@@ -205,6 +205,7 @@ globalThis.fetch = async (url, options) => {
     }
     // Csoportzár (5. fázis): a kérések rögzítve; megtagadható (`denyGrab`).
     if (action === "grab") {
+      grabWireRequests.push(JSON.parse(options.body).edges);
       grabRequests.push(JSON.parse(options.body).nodes);
       if (denyGrab) return Response.json({reason: "bela már fogja a kijelölés egy részét."}, {status: 423});
     }
@@ -885,8 +886,17 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
   const frame = async data => { socket.onmessage({data: JSON.stringify(data)}); await tick(); await tick(); };
   await poll(Response.json({version: "g1", revision: sheet.revision, holds: 20, participants: [me, bela]}));
-  await frame({hold: "p2", seq: 21, viewing: false, grab: ["auto", "outside"]});
+  // A vonal szabad végének megjelenített helye (a szár útjának utolsó pontja).
+  const wireEnd = () => find(n => n.props.class === "wire-line", oneWire()).props.d.split(/[ ML]+/).filter(Boolean).slice(-2).map(Number);
+  const restEnd = wireEnd();
+  await frame({hold: "p2", seq: 21, viewing: false, grab: ["auto", "outside"], wires: ["one"]});
+  // A húzott csoport tagjai a fogó színével jelöltek (foglaltak), a csoporton kívüli doboz nem.
+  assert.ok(classList(graphic("outside").props.class).includes("occupied") && classList(graphic("auto").props.class).includes("occupied"),
+    "a más által húzott csoport tagjai foglaltnak jelöltek");
+  assert.ok(!classList(graphic("outer").props.class).includes("occupied"));
   await frame({grab: "p2", revision: sheet.revision - 1, delta: {x: 30, y: 10}});
+  // A csoporttal húzott szabad végű vonal vége is a közös eltolással mozog (2026-12-13).
+  assert.deepEqual(wireEnd(), [restEnd[0] + 30, restEnd[1] + 10], "a csoport szabad végű vonala a csoporttal mozog");
   assert.equal(shownAt("outside"), at("outside", 30, 10), "a csoport tagja a közös eltolással látszik (régebbi sorszámú keretnél is)");
   assert.equal(shownAt("auto"), at("auto", 30, 10), "a csoport minden tagja mozog");
   assert.equal(shownAt("outer"), at("outer"), "a csoporton kívüli doboz nem");
@@ -905,9 +915,11 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   await frame({grab: "p2", revision: sheet.revision, delta: {x: 8, y: 8}});
   await frame({hold: "p2", seq: 22, viewing: false});
   assert.equal(shownAt("auto"), at("auto"), "elengedés után nincs eltolás");
+  assert.ok(!classList(graphic("outside").props.class).includes("occupied"), "elengedés után a jelölés megszűnik");
   model("outside").position.x -= 32; model("auto").position.x -= 32;
   sheet.revision++;
   await frame({patch: {from: sheet.revision - 1, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model("outside"), model("auto")]}).nodes}});
+  assert.deepEqual(wireEnd(), restEnd, "elengedés után a vonal vége a helyén");
 
   // Küldés: a többes kijelölés húzása lefoglalja a tagokat, közös eltolást küld, a mentés után elenged.
   const sent = [];

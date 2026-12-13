@@ -69,6 +69,8 @@ struct Participant: Content {
     var handover: HandoverRequest? = nil
     /// Csoportzár: a résztvevő által éppen húzott többes kijelölés dobozai (más nem jelölheti ki, nem módosíthatja).
     var grab: [String]? = nil
+    /// A húzott csoport szabad végű vonalai (csak tájékoztató, nem foglal): a többieknél a csoport eltolásával mozognak.
+    var wires: [String]? = nil
 }
 
 /// Kijelölés elkérése: az azonosító (a válaszhoz), a kérő felhasználó (az ő AI ügynöke kéri) és az érintett dobozok száma.
@@ -211,7 +213,9 @@ final class Collaboration: @unchecked Sendable {
         var group: [String] = []
         /// Csoportzár (5. fázis): a többes kijelölés húzásának idejére lefoglalt dobozok. Más nem jelölheti ki és nem
         /// módosíthatja őket; elengedéskor, kapcsolatbontáskor és `Room.grabHold` tétlenség után felszabadul.
-        var grab: Set<String> = []
+        var grab: Set<String> = [] { didSet { if grab.isEmpty { wires = [] } } }
+        /// A húzott csoport szabad végű vonalai (tájékoztató; a csoportzárral együtt szűnik meg).
+        var wires: [String] = []
         /// Válaszra váró kijelölés-elkérés (MCP `request_selection`).
         var handover: HandoverRequest?
         /// Rajzeszköz-üzenetek kerete (CODEX F1): a kliens 100 ms-onként küld, a keret ennek kétszerese (másodpercenként
@@ -288,9 +292,9 @@ final class Collaboration: @unchecked Sendable {
         }
 
         static func holdFrame(_ peer: Peer, seq: Int) -> String? {
-            struct Frame: Encodable { let hold: String; let seq: Int; let node: String?; let edge: String?; let viewing: Bool; let grab: [String]? }
+            struct Frame: Encodable { let hold: String; let seq: Int; let node: String?; let edge: String?; let viewing: Bool; let grab: [String]?; let wires: [String]? }
             let frame = Frame(hold: peer.cursorID, seq: seq, node: peer.node, edge: peer.edge, viewing: peer.viewing,
-                              grab: peer.grab.isEmpty ? nil : peer.grab.sorted())
+                              grab: peer.grab.isEmpty ? nil : peer.grab.sorted(), wires: peer.wires.isEmpty ? nil : peer.wires)
             return (try? JSONEncoder().encode(frame)).map { String(decoding: $0, as: UTF8.self) }
         }
 
@@ -602,7 +606,7 @@ final class Collaboration: @unchecked Sendable {
                   since: String?, loop: any EventLoop, editing: Bool = false,
                   revision: Int? = nil, checkpointRevision: Int? = nil, unlocks: Set<String> = [], point: Point? = nil,
                   away: Bool? = nil, mode: String? = nil, session: String? = nil, target: String? = nil,
-                  nodes: [String]? = nil, handover: String? = nil, answer: Bool? = nil,
+                  nodes: [String]? = nil, edges: [String]? = nil, handover: String? = nil, answer: Bool? = nil,
                   check: SyncCheck? = nil, healed: SyncHealed? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
         expireInactiveRooms()
         let project = String(path.url.split(separator: "/").first ?? "")
@@ -695,8 +699,13 @@ final class Collaboration: @unchecked Sendable {
                             throw Abort(.locked, reason: "\(owner.name ?? "Vendég") már fogja a kijelölés egy részét.")
                         }
                     }
-                    if room.peers[client]?.grab != wanted {
+                    // A csoporttal húzott szabad végű vonalak (legfeljebb 500, a lapon lévők): csak a látványhoz.
+                    let lines = Set(board.edges.map(\.id))
+                    var seen = Set<String>()
+                    let wires = wanted.isEmpty ? [] : (edges ?? []).prefix(500).filter { lines.contains($0) && seen.insert($0).inserted }
+                    if room.peers[client]?.grab != wanted || room.peers[client]?.wires != wires {
                         room.peers[client]?.grab = wanted
+                        room.peers[client]?.wires = wires
                         room.announceHold(client)
                     }
                 }
@@ -872,7 +881,8 @@ final class Collaboration: @unchecked Sendable {
                 Participant(id: $0.value.cursorID, name: $0.value.name ?? "Vendég", color: $0.value.color, node: $0.value.node, edge: $0.value.edge, avatar: $0.value.avatar ?? ($0.value.name == nil ? nil : 1), display: $0.value.display, mine: $0.key == client, viewing: $0.value.viewing, editing: $0.value.editing, away: $0.value.away,
                             idle: $0.value.idle, lost: $0.key == client ? $0.value.lost : nil,
                             wanted: $0.key == client ? $0.value.wanted : nil, handover: $0.key == client ? $0.value.handover : nil,
-                            grab: $0.value.grab.isEmpty ? nil : $0.value.grab.sorted())
+                            grab: $0.value.grab.isEmpty ? nil : $0.value.grab.sorted(),
+                            wires: $0.value.wires.isEmpty ? nil : $0.value.wires)
             })
             // Az átvételről (és az átvételi kísérletről) szóló értesítés egyszer megy ki.
             if room.peers[client]?.lost != nil { room.peers[client]?.lost = nil }

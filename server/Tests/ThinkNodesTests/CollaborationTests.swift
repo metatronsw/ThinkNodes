@@ -1261,12 +1261,26 @@ private extension PatchRoom {
 // Csoportzár a húzás idejére, 5. fázis (docs/szinkron-modositasok-plan.md).
 
 private extension PatchRoom {
-    func grab(_ client: String, _ nodes: [String]) throws -> LiveState {
-        try live.presence(path, user: user, client: client, action: "grab", node: nil, since: nil, loop: loop, editing: true, nodes: nodes).0
+    func grab(_ client: String, _ nodes: [String], wires: [String]? = nil) throws -> LiveState {
+        try live.presence(path, user: user, client: client, action: "grab", node: nil, since: nil, loop: loop, editing: true, nodes: nodes, edges: wires).0
     }
     func state(_ client: String) throws -> LiveState {
         try live.presence(path, user: user, client: client, action: "poll", node: nil, since: nil, loop: loop, editing: true).0
     }
+}
+
+/// A csoporttal húzott vonalak listája (a többiek látványához) a csoportzárral együtt él: csak a lapon lévő vonalak,
+/// ismétlés nélkül; nem foglal (más módosíthatja a vonalat); elengedéskor megszűnik.
+@Test func groupGrabCarriesItsWires() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    _ = try room.state("b")
+    let grabbed = try room.grab("a", ["egy"], wires: ["vonal", "nincs-ilyen", "vonal"])
+    #expect(grabbed.participants.first { $0.mine }?.wires == ["vonal"])
+    #expect(try room.state("b").participants.first { !$0.mine }?.wires == ["vonal"])
+    // Csoport nélkül nincs vonallista.
+    #expect(try room.grab("a", [], wires: ["vonal"]).participants.first { $0.mine }?.wires == nil)
+    #expect(try room.state("b").participants.first { !$0.mine }?.wires == nil)
 }
 
 /// A húzott csoport tagjai foglaltak: más nem jelölheti ki, nem foghatja meg és nem módosíthatja őket; az első nyer.

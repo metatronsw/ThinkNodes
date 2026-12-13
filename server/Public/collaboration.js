@@ -413,7 +413,8 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     group: nodes => request("group", {nodes}),
     // Csoportzár a húzás idejére (5. fázis): a többes kijelölés dobozainak lefoglalása; üres lista: elengedés. Ha
     // bármelyiket más fogja, a kérés 423-mal elutasítva.
-    grab: nodes => request("grab", {nodes}),
+    // `edges`: a csoporttal húzott szabad végű vonalak (nem foglal: a többieknél a csoport eltolásával mozognak).
+    grab: (nodes, edges) => request("grab", edges?.length ? {nodes, edges} : {nodes}),
     // Válasz a kijelölés elkérésére (MCP `request_selection`): true átadja, false elutasítja.
     answerHandover: (handover, answer) => request("handover", {handover, answer})};
 }

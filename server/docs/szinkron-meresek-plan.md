@@ -599,7 +599,7 @@ esetben (helyi mezőmódosítás, új és törölt helyi doboz, átnevezett lap 
 ugyanazt adja, a nem szűkíthető hét esetre nullát ad; `gestures.mjs` 47 szakasz rendben (a szűkített út alapból él);
 `./test.sh --js collab editor` rendben.
 
-### Élő gépelés a megjegyzésen és a doboz nevén (ez a commit)
+### Élő gépelés a megjegyzésen és a doboz nevén (732a60d)
 
 A megjegyzés helyben szerkesztője (`renderComment`), a vásznon álló megjegyzésmező és a doboznév szerkesztője
 (`renderBoxNameEdit`) is a gépelés ütemében írja a piszkozatot a lapba (`draftInline`): a többiek élő keretből látják,
@@ -611,4 +611,16 @@ Tesztek: `gestures.mjs` 47 szakasz (a „Fájlfeltöltés” szakaszban: a megje
 keret a mentett szövegtől való eltérést viszi, a végén egy mentés, Escape után üres eltérés megy és nincs mentés);
 `typingFrameValidation` (a `name` érvényes, a `boxName` nem); `live-frames-check.mjs` futó szerveren 21 ellenőrzés
 rendben (új: a doboz neve); `./test.sh --js collab editor` rendben.
+
+### Élő csoportos húzás: vonalak és foglalásjelölés (ez a commit)
+
+A csoportzár kérése (`grab`) a csoport szabad végű vonalait is viszi (`edges`, legfeljebb 500; nem foglal, csak a
+látványhoz): a szerver a foglalás-keretben és a jelenléti állapotban adja tovább (`wires`), a csoportzárral együtt
+szűnik meg. A fogadónál ezek a vonalak a csoport közös (simított) eltolásával mozognak (`grabWires`,
+`displayedEdge`); a más által húzott csoport tagjai a fogó színével jelöltek és foglaltnak látszanak (300 tagig).
+A mozgáskeretek mérete és üteme nem változott (a vonallista egyszer megy, a húzás indulásakor).
+
+Tesztek: `gestures.mjs` 47 szakasz (a „Csoportzár” szakaszban: a szabad végű vonal vége a közös eltolással mozog,
+elengedés és mentés után a helyén áll; a tagok jelölése megjelenik és megszűnik); Swift `groupGrab*` 3 teszt rendben
+(új: `groupGrabCarriesItsWires` – csak a lapon lévő vonalak, ismétlés nélkül, csoport nélkül nincs lista).
 

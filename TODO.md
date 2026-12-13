@@ -20,7 +20,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Safari-próba a kétszerkesztős forgatókönyvvel (a `chrome-sync-peer.mjs` csak Chrome-ban futott).
 - Élő gépelés: a csomópont felirata és a doboz neve a tulajdonságpanel mezőiből, a név jele (`nameNote`) és a súgószöveg (`hint`) még csak a szerkesztés végén látszik a többieknél; a fájldoboz neve (a fájl neve) és az élő adatkapcsolatú struktúra nevei szándékosan nem élők. A doboznév élő gépelésének nincs gesztustesztje (a megjegyzésé van).
 - A doboz szövegének formázását a szerver adja (`/api/text/canvas`): gépelésnél a többiek minden megérkező mentésnél (fél másodpercenként) kérnek egyet; a dobozon szerkesztett szövegnél (`commitCodeEdit`) a gépelő leütésenként. Sok gépelőnél mérendő, kell-e ritkítani.
-- Élő csoportos húzás: a csoporttal húzott szabad végű vonalak a többieknél csak a mentéskor mozdulnak; a más által húzott csoport tagjain nincs foglalás-jelölés (csak a mozgásuk látszik).
+- Élő csoportos húzás: a csak vonalakból álló kijelölés húzása nem élő (nincs lefoglalt doboz, a szerver csoportzár nélkül nem továbbít közös eltolást); 300 tagnál nagyobb húzott csoporton nincs foglalás-jelölés (a rajza drága), csak a mozgás látszik; a küldő oldal vonallistájának (`grab` … `edges`) nincs gesztustesztje.
 - 9. fázis: a régi út (teljes `PUT`, teljes letöltés) megszüntetése.
 - Szinkronellenőrzés: az eltérés csak a következő hosszú lekérdezésnél derül ki (legfeljebb kb. 12 mp); saját mentés vagy más különbségének átvétele után hamarabb is mehetne egy ellenőrzés.
 - Szinkronellenőrzés: a „régi egyezés nem nyomhatja el a megváltozott kód küldését” esetet csak a böngészős próba őrzi (`chrome-sync-peer.mjs`); a „három sikertelen javítás után kikapcsol” ágnak nincs tesztje – `gestures.mjs` szakasz kell hozzájuk.
