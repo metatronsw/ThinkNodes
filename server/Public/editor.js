@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=15";
+import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=16";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
@@ -2385,6 +2385,12 @@ createApp({
     // sorszám) foglalásai nem írják felül a már megkapott újabb kereteket.
     let holdSeq = 0;
     const takeParticipants = state => {
+      // Szűkített válasz (kijelölés): csak a saját sor jött, a többiek sora és a foglalások sorszáma marad.
+      if (state.partial) {
+        const own = state.participants.find(peer => peer.mine);
+        if (own && peers.value.some(peer => peer.mine)) peers.value = peers.value.map(peer => peer.mine ? own : peer);
+        return;
+      }
       let list = state.participants;
       if (state.holds < holdSeq) {
         const known = new Map(peers.value.map(peer => [peer.id, peer]));
@@ -3389,19 +3395,30 @@ createApp({
       canvasText.value = updated;
     }
 
-    watch(textSources, (sources, _, onCleanup) => {
-      // A dobozok szövegének blokkjait a szerver adja (CanvasMarkdown.swift canvasMarkdown, a GitHub motorja, cmark-gfm),
-      // kötegben; a böngészőben nincs külön markdown-elemző. Amíg az új blokkok nem érkeznek meg, a doboz az utolsó ismert
-      // szövegét mutatja (lastBlocksById).
-      const controller = new AbortController();
-      const timer = setTimeout(() => loadCanvasText(sources, controller.signal).catch(error => {
-        if (!controller.signal.aborted) problem.value = error.message;
-      }), 20);
-      onCleanup(() => {
-        clearTimeout(timer);
-        controller.abort();
-      });
-    });
+    // A dobozok szövegének blokkjait a szerver adja (CanvasMarkdown.swift canvasMarkdown, a GitHub motorja, cmark-gfm),
+    // kötegben; a böngészőben nincs külön markdown-elemző. Amíg az új blokkok nem érkeznek meg, a doboz az utolsó ismert
+    // szövegét mutatja (lastBlocksById). Egyszerre egy kérés fut: ami közben változik, a válasz után egy kötegben megy
+    // (2026-12-13). Korábban minden változás megszakította a futó kérést és újat indított: sok gépelőnél (résztvevőnként
+    // fél másodpercenként egy élő szöveg) lassú kapcsolaton egyik válasz sem ért célba, a kérések pedig a gépelők
+    // számával szaporodtak.
+    let textTimer = null, textLoading = false, textStale = false;
+    function refreshCanvasText() {
+      if (textLoading) { textStale = true; return; }
+      textTimer ??= setTimeout(async () => {
+        textTimer = null;
+        textLoading = true;
+        textStale = false;
+        const limit = new AbortController(), watchdog = setTimeout(() => limit.abort(), 10000);
+        try { await loadCanvasText(textSources.value, limit.signal); }
+        catch (error) { problem.value = limit.signal.aborted ? "A szöveg formázása nem érkezett meg." : error.message; }
+        finally {
+          clearTimeout(watchdog);
+          textLoading = false;
+          if (textStale) refreshCanvasText();
+        }
+      }, 20);
+    }
+    watch(textSources, refreshCanvasText);
 
     const undo = shallowRef([]), redo = shallowRef([]);
     let historyBase;

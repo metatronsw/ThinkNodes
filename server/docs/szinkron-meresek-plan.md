@@ -612,7 +612,7 @@ keret a mentett szövegtől való eltérést viszi, a végén egy mentés, Escap
 `typingFrameValidation` (a `name` érvényes, a `boxName` nem); `live-frames-check.mjs` futó szerveren 21 ellenőrzés
 rendben (új: a doboz neve); `./test.sh --js collab editor` rendben.
 
-### Élő csoportos húzás: vonalak és foglalásjelölés (ez a commit)
+### Élő csoportos húzás: vonalak és foglalásjelölés (68deb37)
 
 A csoportzár kérése (`grab`) a csoport szabad végű vonalait is viszi (`edges`, legfeljebb 500; nem foglal, csak a
 látványhoz): a szerver a foglalás-keretben és a jelenléti állapotban adja tovább (`wires`), a csoportzárral együtt
@@ -623,4 +623,18 @@ A mozgáskeretek mérete és üteme nem változott (a vonallista egyszer megy, a
 Tesztek: `gestures.mjs` 47 szakasz (a „Csoportzár” szakaszban: a szabad végű vonal vége a közös eltolással mozog,
 elengedés és mentés után a helyén áll; a tagok jelölése megjelenik és megszűnik); Swift `groupGrab*` 3 teszt rendben
 (új: `groupGrabCarriesItsWires` – csak a lapon lévő vonalak, ismétlés nélkül, csoport nélkül nincs lista).
+
+### Kisebb takarékosságok: a kijelölés válasza, szövegformázás (ez a commit)
+
+- A kijelölés kérése (`select`, `slim: true`) válaszában csak a kérő saját sora jön (`partial`), a projekt
+  jelenlévői nélkül; a többiek foglalásait a kliens a `hold` keretekből ismeri, a foglalások sorszámát a szűkített
+  válasz nem lépteti (az úton lévő keret ne vesszen el). A válasz mérete így nem nő a résztvevők számával.
+- A dobozszövegek formázása (`/api/text/canvas`): egyszerre egy kérés fut, a közben változott szövegek a válasz
+  után egy kötegben mennek. Korábban minden változás megszakította a futó kérést és újat indított: N gépelőnél a
+  fogadók másodpercenként 2 × (N − 1) kérést indítottak, és ha a válasz lassabb volt, mint a változások köze (lassú
+  kapcsolat, sok gépelő), egyik sem ért célba – a formázott szöveg csak a gépelés szünetében frissült.
+
+Tesztek: Swift `slimSelectAnswersWithOwnRowOnly`; `gestures.mjs` 48 szakasz (új: „Szövegformázás: egyszerre egy
+kérés…” – visszatartott válasz alatt nem indul új kérés, utána a két közben változott szöveg egy kérésben megy);
+`./test.sh --js collab editor` rendben. A méretek a záró futás táblázatában.
 

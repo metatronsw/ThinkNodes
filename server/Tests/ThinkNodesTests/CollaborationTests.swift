@@ -1269,6 +1269,25 @@ private extension PatchRoom {
     }
 }
 
+/// A kijelölés szűkített válasza (`slim`) csak a kérő saját sorát hozza; a foglalás ettől még megtörténik, a teljes
+/// állapot (lekérdezés) mindenkit mutat.
+@Test func slimSelectAnswersWithOwnRowOnly() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    _ = try room.state("a")
+    _ = try room.state("b")
+    let slim = try room.live.presence(room.path, user: room.user, client: "a", action: "select", node: "egy", since: nil, loop: room.loop,
+                                      editing: true, slim: true).0
+    #expect(slim.partial == true && slim.participants.count == 1 && slim.participants[0].mine && slim.participants[0].node == "egy")
+    #expect(slim.projectPeople == nil)
+    let full = try room.state("b")
+    #expect(full.partial == nil && full.participants.count == 2 && full.participants.first { !$0.mine }?.node == "egy")
+    // Más műveletnél a kapcsoló nem szűkít.
+    let poll = try room.live.presence(room.path, user: room.user, client: "a", action: "poll", node: nil, since: nil, loop: room.loop,
+                                      editing: true, slim: true).0
+    #expect(poll.partial == nil && poll.participants.count == 2)
+}
+
 /// A csoporttal húzott vonalak listája (a többiek látványához) a csoportzárral együtt él: csak a lapon lévő vonalak,
 /// ismétlés nélkül; nem foglal (más módosíthatja a vonalat); elengedéskor megszűnik.
 @Test func groupGrabCarriesItsWires() async throws {

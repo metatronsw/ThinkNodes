@@ -164,6 +164,9 @@ globalThis.WebSocket = window.WebSocket = class {
 };
 let selectedNode, archiveNode, holdSelect = null, denySelect = false, denyGrab = false;
 const grabRequests = [], grabWireRequests = [];
+// A szövegformázó kérések (forráslisták); `textGate`: amíg nem teljesül, a válasz várakozik (lassú szerver).
+const textRequests = [];
+let textGate = null;
 let writes = 0;
 const attachmentUploads = [];
 let svgUpload;
@@ -225,9 +228,12 @@ globalThis.fetch = async (url, options) => {
     return changesReply ? Response.json(changesReply) : new Response(null, {status: 410});
   }
   if (url.startsWith("/api/worksheet/") && !options?.method) sheetDownloads++;
-  if (url.includes("text/canvas")) return Response.json({
-    blocks: JSON.parse(options.body).sources.map(source => [{kind: "body", runs: [{text: source}]}]),
-  });
+  if (url.includes("text/canvas")) {
+    const sources = JSON.parse(options.body).sources;
+    textRequests.push(sources);
+    if (textGate) await textGate;
+    return Response.json({blocks: sources.map(source => [{kind: "body", runs: [{text: source}]}])});
+  }
   // Mentés különbségként (3. fázis): az ál-szerver a lapjára alkalmazza, és a különbséget adja vissza a lánc végeként.
   // `patchReply`: egyszeri, előre megadott válasz (ütközés, elutasítás próbájához); `patchBodies`: a kapott különbségek.
   if (url.startsWith("/api/worksheet-patch/") && options?.method === "POST") {
@@ -956,6 +962,34 @@ await step("Csoportzár és élő csoportos húzás (grab)", async () => {
   delete socket.readyState;
   await poll(Response.json({version: "g2", revision: sheet.revision, holds: 23, participants: [me]}));
   selectArea(-160,-130,160,130); await tick();
+});
+await step("Szövegformázás: egyszerre egy kérés, a közben változott szövegek egy kötegben", async () => {
+  // 2026-12-13: a futó kérést az új változás nem szakítja meg; ami közben változik, a válasz után egyetlen kérésben megy.
+  const wait = async ms => { await new Promise(resolve => setTimeout(resolve, ms)); await tick(); };
+  const texts = ["outer", "outside", "auto"].map(id => model(id).text);
+  let release;
+  textGate = new Promise(resolve => { release = resolve; });
+  textRequests.length = 0;
+  const remote = async (id, text) => {
+    const from = sheet.revision;
+    model(id).text = text;
+    sheet.revision++;
+    socket.onmessage({data: JSON.stringify({patch: {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model(id)]}).nodes}})});
+    await tick(); await tick();
+  };
+  await remote("outer", "Első lassú szöveg");
+  await wait(40);
+  assert.deepEqual(textRequests, [["Első lassú szöveg"]], "az első változás kérése elindult");
+  await remote("outside", "Második közben");
+  await remote("auto", "Harmadik közben");
+  await wait(60);
+  assert.equal(textRequests.length, 1, "amíg a kérés fut, nem indul új");
+  release(); textGate = null;
+  await wait(60);
+  assert.deepEqual(textRequests.slice(1).map(list => [...list].sort()), [["Harmadik közben", "Második közben"]],
+    "a közben változott szövegek a válasz után egy kötegben mennek");
+  for (const [index, id] of ["outer", "outside", "auto"].entries()) await remote(id, texts[index]);
+  await wait(60);
 });
 await step("Más átméretezése élőben látszik (rect)", async () => {
   // docs/szinkron-modositasok-plan.md, 6. fázis: a fogott doboz ideiglenes mérete a `rect` keretekből; nem helyi

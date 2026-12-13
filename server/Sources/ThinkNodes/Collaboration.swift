@@ -106,7 +106,10 @@ struct LiveState: Content {
     let revision: Int
     let checkpointRevision: Int?
     let checkpointChanged: Bool
-    let participants: [Participant]
+    var participants: [Participant]
+    /// Szűkített válasz (a kijelölés `slim` kérésére): a `participants` csak a kérő saját sorát hozza, a többiek
+    /// foglalásait a kliens a foglalás-keretekből (`hold`) ismeri.
+    var partial: Bool? = nil
     /// A projekt többi bejelentkezett jelenlévője is (bejelentkezett kérőnek): a szerkesztő a lapon kívülieket szürkén mutatja.
     var projectPeople: [ProjectPersonView]? = nil
     var presentation: PresentationState? = nil
@@ -607,7 +610,7 @@ final class Collaboration: @unchecked Sendable {
                   revision: Int? = nil, checkpointRevision: Int? = nil, unlocks: Set<String> = [], point: Point? = nil,
                   away: Bool? = nil, mode: String? = nil, session: String? = nil, target: String? = nil,
                   nodes: [String]? = nil, edges: [String]? = nil, handover: String? = nil, answer: Bool? = nil,
-                  check: SyncCheck? = nil, healed: SyncHealed? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
+                  check: SyncCheck? = nil, healed: SyncHealed? = nil, slim: Bool = false) throws -> (LiveState, EventLoopFuture<Void>?) {
         expireInactiveRooms()
         let project = String(path.url.split(separator: "/").first ?? "")
         let (closing, restarting) = lock.withLock { (self.closing, self.restarting) }
@@ -897,11 +900,16 @@ final class Collaboration: @unchecked Sendable {
             state.synced = room.peers[client]?.synced
             state.drift = drift
             if restarting { state.restarting = true }
+            // A kijelölés szűkített válasza: csak a saját sor (a jelenlét teljes állapota résztvevőnként ~300 bájt).
+            if slim, action == "select" {
+                state.participants = state.participants.filter(\.mine)
+                state.partial = true
+            }
             slot = room.peers.isEmpty ? nil : room
             return (state, wait)
         }
         // A projekt jelenlévői a szoba művelete után: a kivonat már ezt a belépést / kilépést is mutatja.
-        if user != nil { result.0.projectPeople = lock.withLock { peopleLocked(project).users.map(\.view) } }
+        if user != nil, result.0.partial != true { result.0.projectPeople = lock.withLock { peopleLocked(project).users.map(\.view) } }
         return result
     }
 

@@ -1051,6 +1051,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let nodes: [String]?
             /// `grab`: a csoporttal húzott szabad végű vonalak (a többiek látványához).
             let edges: [String]?
+            /// `select`: szűkített válasz (csak a saját sor).
+            let slim: Bool?
             let handover: String?
             let answer: Bool?
             /// Szinkronellenőrzés (8. fázis): a kliens nyugtázott lapjának sorszáma és tartalomkódja; `healed`: az előző
@@ -1080,7 +1082,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                                   away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string, target: form.target,
                                   nodes: form.nodes.map { Array($0.prefix(2_000)) }, edges: form.edges.map { Array($0.prefix(500)) },
                                   handover: form.handover, answer: form.answer,
-                                  check: action == "poll" ? form.check : nil, healed: action == "poll" ? form.healed : nil)
+                                  check: action == "poll" ? form.check : nil, healed: action == "poll" ? form.healed : nil,
+                                  slim: form.slim == true)
             }
         }
         var (snapshot, wait) = try await state(form.action, since: form.since)

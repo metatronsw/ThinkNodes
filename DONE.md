@@ -1,3 +1,4 @@
+- 2026-12-13 · A kijelölés válasza csak a saját sort hozza (nem a jelenlét teljes állapotát); a szövegformázó kérésből egyszerre egy fut, a közben változott szövegek egy kötegben mennek.
 - 2026-12-13 · Élő csoportos húzás: a csoporttal húzott szabad végű vonalak a többieknél is menet közben mozognak, a más által húzott csoport tagjai a fogó színével jelöltek.
 - 2026-12-13 · Élő gépelés a megjegyzésen (a helyén és a vásznon álló mezőben) és a doboz nevén: gépelés közben élő keret megy, a mező elhagyásakor egy mentés, Escape visszaállítja az eredetit.
 - 2026-12-13 · A fogadó szűkített összefésülése: a megérkező különbség és a saját mentés válasza csak az érintett dobozokat fésüli össze (ezer dobozon 21 ms helyett 0,13 ms különbségenként).

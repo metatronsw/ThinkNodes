@@ -408,7 +408,8 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     presentGoto: target => request("present-goto", {target}), motion, flushMotion, endMotion, endGroupMotion, typing, ping: target => request("ping", target), snapshot: () => request("poll", {editing, away}),
     checkpoint: (action, revision, checkpointRevision) => request(action, {revision, checkpointRevision}),
     viewSelect: node => request("view-select", {node}),
-    select: (node, edge) => request("select", {node, edge}),
+    // `slim`: a válasz csak a saját sort hozza (a többiek foglalásai a `hold` keretekből ismertek).
+    select: (node, edge) => request("select", {node, edge, slim: true}),
     // Többes kijelölés dobozai (csak tájékoztató: az MCP `selections` látja, nem foglal).
     group: nodes => request("group", {nodes}),
     // Csoportzár a húzás idejére (5. fázis): a többes kijelölés dobozainak lefoglalása; üres lista: elengedés. Ha
