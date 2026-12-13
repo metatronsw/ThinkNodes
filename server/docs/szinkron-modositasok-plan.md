@@ -1,6 +1,6 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül), az 5., a 6., a 7. és a 8. fázis megvalósítva, egységtesztekkel és virtuális
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a laponkénti zárral, amely utólag készült el), az 5., a 6., a 7. és a 8. fázis megvalósítva, egységtesztekkel és virtuális
 résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
 Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
@@ -39,16 +39,23 @@ Eltérések a tervtől a megvalósításban:
     egy gyakori művelet kimaradt a forró utak közül, az csak teljesítményt ront (több teljes írás), adatot nem.
   - A hibakereséshez `THINKNODES_LIVE_LOG=1`: az élő lap eseményei (rögzítés, teljes írás és az azt kiváltó
     tárolóművelet, eldobás, helyreállítás) a szerver hibakimenetén.
-  - Teljes írás: a szerkesztés **10 mp-es szünetében** (a felhasználó döntése a bezáráskori írás volt; a szünetbeli írás
-    ezt egészíti ki, így a fájl legfeljebb 10 mp-cel jár a szerkesztés mögött), folyamatos szerkesztésnél legkésőbb
-    **2 perc** után (a tervben 10 perc állt), 500 napló-sornál vagy 1 MB-nál, a szoba bezárásakor, leálláskor,
-    visszaállításnál. A kiírt lap a gyorsítótárban marad (nem kell újra beolvasni).
+  - Teljes írás csak szükség esetén (2026-12-13, a felhasználó kérésére ritkítva): a szoba bezárásakor, leálláskor,
+    visszaállításnál, a lap saját mezőinek (cím, háttér, téma) változásakor, 500 napló-sornál vagy 1 MB-nál, a
+    szerkesztés **5 perces szünetében** (eredetileg 10 mp volt) és folyamatos szerkesztésnél legkésőbb **10 perc** után
+    (eredetileg 2 perc). Laponként egy időzítő figyeli a szünetet. A kiírt lap a gyorsítótárban marad. A teljes írás
+    nehéz része (kódolás, a fájl megírása ideiglenes néven: `.<lap>.thnode.write-…`) a tároló zárján kívül fut
+    (`flushOutside`), a zár alatt csak a helyére kerül, ha közben az élő lap és a lapfájl nem változott.
   - Napló csak nyitott szobánál készül; szoba nélküli írás (MCP, fájlművelet) azonnal a fájlba megy.
   - Helyreállítás az első olvasáskor: ha a napló arra a fájlállapotra épül (méret, idő, sorszám), ami a lemezen van, a
     sorai a fájlra kerülnek; a csonka utolsó sor kimarad. Más fájlállapotnál a napló `.journal.stale` néven félrekerül,
     és az admin rendszerjelzést kap (a mentési hibák között).
-  - **A szobánkénti zár elmaradt:** a mentés a zár alatt már nem ír teljes fájlt, így a közös zár rövid ideig foglalt.
-    Akkor érdemes megcsinálni, ha a hiteles (release) mérés szerint a zár még mindig szűk keresztmetszet.
+  - **A laponkénti zár** a 4. fázisnál kimaradt (úgy tűnt, a napló után a közös zár már csak rövid ideig foglalt); a
+    mérés megcáfolta, 2026-12-13-án elkészült: minden szobának saját zárja van (`RoomBox`, `withRoom`), a szobák
+    jegyzékét és a jelenlévők kivonatát (`roster`) rövid levél-zár védi; zársorrend: szobazár → tárolózár, szobazár →
+    jegyzékzár, két szobazár egyszerre soha. A mentés nehéz része (példányok, ellenőrzés, összevetés) a tároló közös
+    zárja nélkül, a lap zárja alatt fut, különbség-mentésnél csak az érintett objektumokra (`validate(changedOnly:)`,
+    `between(_:_:among:)`); a napló sorának fájlírása szintén a közös záron kívül. Mérések:
+    `szinkron-meresek-plan.md`, „Laponkénti zár és olcsóbb mentés”.
 - 5. fázis, ahogy elkészült:
   - **Csoportzár:** a többes kijelölés húzásának indulásakor `grab` jelenléti kérés a tagokkal (legfeljebb 2000); a
     szerver a résztvevő `grab` halmazában tartja. Elutasítva (423), ha bármelyik tagot más fogja (kijelölte és nem

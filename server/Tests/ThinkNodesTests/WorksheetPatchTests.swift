@@ -83,3 +83,62 @@ private func patchCases() throws -> [PatchCase] {
     both.removedNodes = ["a"]
     #expect(both.applied(to: sheet).nodes.map(\.id) == ["b", "x", "a"])
 }
+
+/// A szűkített (csak az érintett objektumokra futó) összevetés és ellenőrzés a teljessel egyezik: a közös eseteken, és
+/// szándékosan elrontott lapokon is (a szűkített ellenőrzés pontosan akkor hibázik, amikor a teljes).
+@Test func scopedDiffAndValidationMatchFull() throws {
+    for item in try patchCases() {
+        let scope = item.patch.touched
+        #expect(WorksheetPatch.between(item.before, item.after, among: scope) == item.patch, "\(item.name): a szűkített különbség eltér")
+        #expect(throws: Never.self, "\(item.name): a szűkített ellenőrzés hibázott") { try item.after.validate(changedOnly: scope) }
+        // Visszafelé is.
+        let back = WorksheetPatch.between(item.after, item.before)
+        #expect(WorksheetPatch.between(item.after, item.before, among: back.touched) == back, "\(item.name): visszafelé")
+    }
+    var base = Worksheet(title: "Szűkített")
+    base.nodes = (0..<8).map { Idea(id: "n\($0)", text: "Doboz \($0)", position: Point(x: Double($0) * 200, y: 0)) }
+    base.nodes[1].parent = "n0"
+    base.nodes[2].parent = "n1"
+    base.edges = [Connection(id: "e0", source: "n3", target: ConnectionTarget(node: "n4")),
+                  Connection(id: "e1", source: "n4", target: ConnectionTarget(node: "n5"))]
+    try base.validate()
+    let broken: [(name: String, change: (inout Worksheet) -> Void)] = [
+        ("vonal végén törölt doboz", { $0.nodes.removeAll { $0.id == "n4" } }),
+        ("törölt szülő", { $0.nodes.removeAll { $0.id == "n0" } }),
+        ("ismeretlen szülő", { $0.nodes[6].parent = "nincs" }),
+        ("szülőkör", { $0.nodes[0].parent = "n2" }),
+        ("érvénytelen méret", { $0.nodes[7].width = -4 }),
+        ("ismétlődő azonosító", { $0.nodes.append($0.nodes[7]) }),
+        ("ismétlődő útvonal", { $0.edges.append(Connection(id: "e2", source: "n3", target: ConnectionTarget(node: "n4"))) }),
+        ("ismétlődő vonalazonosító", { $0.edges.append(Connection(id: "e1", source: "n6", target: ConnectionTarget(node: "n7"))) }),
+        ("önmagába kötött vonal", { $0.edges[1] = Connection(id: "e1", source: "n4", target: ConnectionTarget(node: "n4")) }),
+        ("érvénytelen vonalvastagság", { $0.edges[0].size = 9 }),
+        ("ismeretlen dobozra kötött vonal", { $0.edges[0] = Connection(id: "e0", source: "n3", target: ConnectionTarget(node: "nincs")) }),
+        ("üres cím", { $0.title = " " }),
+    ]
+    for item in broken {
+        var changed = base
+        item.change(&changed)
+        let scope = WorksheetPatch.between(base, changed).touched
+        #expect(throws: (any Error).self, "\(item.name): a teljes ellenőrzés elfogadta") { try changed.validate() }
+        #expect(throws: (any Error).self, "\(item.name): a szűkített ellenőrzés elfogadta") { try changed.validate(changedOnly: scope) }
+    }
+    // Érvényes változások: a szűkített különbség a teljessel egyezik (áthelyezés, törlés, új elem, sorrend).
+    let valid: [(inout Worksheet) -> Void] = [
+        { $0.nodes[5].position = Point(x: 1, y: 2) },
+        { $0.nodes.removeAll { $0.id == "n7" } },
+        { $0.nodes.append(Idea(id: "uj", position: Point(x: 0, y: 400))) },
+        { $0.nodes.swapAt(6, 7) },
+        { $0.edges.removeAll { $0.id == "e1" }; $0.nodes[6].text = "Más" },
+        { $0.edges.swapAt(0, 1) },
+        { $0.title = "Új cím" },
+    ]
+    for change in valid {
+        var changed = base
+        change(&changed)
+        let full = WorksheetPatch.between(base, changed)
+        #expect(WorksheetPatch.between(base, changed, among: full.touched) == full)
+        #expect(throws: Never.self) { try changed.validate(changedOnly: full.touched) }
+        #expect(full.applied(to: base) == changed)
+    }
+}

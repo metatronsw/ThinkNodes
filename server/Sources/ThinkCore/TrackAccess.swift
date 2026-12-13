@@ -25,7 +25,8 @@ package struct TaggedBox: Content, Sendable {
 extension WorksheetStore {
     /// Olvasási jog nélkül hibát dob (mint a munkalapok: 401 / 403 / 423). Írhat: a projekt szerkesztője (vendég nem).
     package func trackAccess(_ project: String, user: User?, unlocks: Set<String> = []) throws -> TrackAccess {
-        try lock.withLock {
+        // Csak beállításokat és jogokat olvas: az élő lapokat nem kell előtte kiírni.
+        try lock.keepingLive {
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
             let path = try WorksheetPath([project])
             let ctx = try context(path)

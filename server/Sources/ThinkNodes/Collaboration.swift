@@ -379,8 +379,99 @@ final class Collaboration: @unchecked Sendable {
     /// A bezárult WebSocket után ennyi idővel esik ki a résztvevő, ha nem csatlakozott újra és nem kérdezett le.
     var disconnectGrace: Duration = .seconds(10)
     private let store: WorksheetStore
+    // Zárak (docs/szinkron-modositasok-plan.md, 5. szakasz): **munkalaponként (szobánként) külön zár** védi a szoba
+    // állapotát (`RoomBox.lock`), így egy lap mentése vagy lassú tárolóművelete nem akasztja meg a többi lap mozgását,
+    // kurzorát, jelenlétét. A `lock` a **jegyzékzár**: rövid, levél-zár (alatta nincs tároló- és szobaművelet) – a
+    // szobák jegyzékét, a jelenlévők kivonatát (`roster`), az oldaltérkép-nézőket, az elkéréseket és a leállás jelzőit
+    // védi. Sorrend: szobazár → tárolózár, szobazár → jegyzékzár; két szoba zárja egyszerre soha (`withRoom` nem
+    // ágyazható egymásba).
     private let lock = NSLock()
-    private var rooms: [String: Room] = [:]
+    private final class RoomBox {
+        let lock = NSLock()
+        var room: Room?
+        /// A szoba megszűnt és kikerült a jegyzékből: aki még erre a dobozra várt, újra a jegyzékből keres.
+        var dead = false
+    }
+    private var boxes: [String: RoomBox] = [:]
+    /// A szobák jelenlévőinek kivonata a jegyzékzár alatt: a projekt jelenlévői (`peopleLocked`) és a „bent van-e valaki”
+    /// (`occupied`) ebből számol, más szoba zárja nélkül. A szoba művelete végén frissül (`settle`).
+    private struct RosterEntry: Equatable {
+        let id: String; let name: String?; let display: String?; let color: String; let avatar: Int?
+        let session: String?; let editing: Bool; let away: Bool
+    }
+    private var roster: [String: [RosterEntry]] = [:]
+
+    /// Egy szoba művelete a szoba saját zárja alatt. `room`: a szoba, vagy nil, ha nincs; a törzs létrehozhatja (csak
+    /// `create` mellett) és megszüntetheti (nil). A résztvevő nélküli szoba a művelet végén megszűnik (`roomClosed`).
+    /// `people`: a művelet változtathat a jelenlévőkön (belépés, kilépés, lejárat) – a kivonat frissül, és ha a projekt
+    /// jelenlévői változtak, a zár elengedése után megy az értesítés. Nem ágyazható egymásba.
+    private func withRoom<T>(_ key: String, create: Bool = false, people: Bool = false, _ body: (inout Room?) throws -> T) rethrows -> T {
+        var found: RoomBox?
+        while true {
+            found = lock.withLock {
+                if let box = boxes[key] { return box }
+                guard create else { return nil }
+                let box = RoomBox()
+                boxes[key] = box
+                return box
+            }
+            guard let candidate = found else { break }
+            candidate.lock.lock()
+            if !candidate.dead { break }
+            candidate.lock.unlock()
+        }
+        guard let box = found else {
+            var none: Room?
+            return try body(&none)
+        }
+        let existed = box.room != nil
+        roomHook?(key)
+        defer {
+            let after = settle(key, box, existed: existed, people: people)
+            box.lock.unlock()
+            if after.closed { roomClosed(key) }
+            if let project = after.project { announcePeople(project) }
+        }
+        return try body(&box.room)
+    }
+
+    /// Tesztekhez: a szoba zárja alatt hívódik, a szoba kulcsával (a zárak függetlenségének próbájához; a tesztek a
+    /// párhuzamos hívások előtt állítják be).
+    var roomHook: (@Sendable (String) -> Void)?
+
+    /// A művelet vége (a szoba zárja alatt): az üres szoba megszűnik, a jelenlévők kivonata frissül.
+    private func settle(_ key: String, _ box: RoomBox, existed: Bool, people: Bool) -> (closed: Bool, project: String?) {
+        if box.room?.peers.isEmpty == true { box.room = nil }
+        let gone = box.room == nil
+        guard gone || people else { return (false, nil) }
+        let entries = (box.room?.peers ?? [:]).map {
+            RosterEntry(id: $0.key, name: $0.value.name, display: $0.value.display, color: $0.value.color, avatar: $0.value.avatar,
+                        session: $0.value.session, editing: $0.value.editing, away: $0.value.away)
+        }.sorted { $0.id < $1.id }
+        let project = String(key.split(separator: "/").first ?? "")
+        let changed = lock.withLock { () -> Bool in
+            if gone {
+                box.dead = true
+                if boxes[key] === box { boxes.removeValue(forKey: key) }
+            }
+            guard (roster[key] ?? []) != entries else { return false }
+            let before = peopleKeyLocked(project)
+            roster[key] = entries.isEmpty ? nil : entries
+            return peopleKeyLocked(project) != before
+        }
+        return (gone && existed, changed ? project : nil)
+    }
+
+    /// A jegyzék szobáinak kulcsai (pillanatkép): a több szobát érintő műveletek ezeken mennek végig, szobánként zárva.
+    private func roomKeys(_ matching: (String) -> Bool = { _ in true }) -> [String] {
+        lock.withLock { boxes.keys.filter(matching) }
+    }
+
+    /// A projekt jelenlévői megváltoztak (szobazár nélkül hívandó): az oldaltérképek és a projekt szerkesztői frissülnek.
+    private func announcePeople(_ key: String) {
+        if let root = try? WorksheetPath([key.removingPercentEncoding ?? key]) { pages.publish(.chat, at: root) }
+        broadcastPeople(key)
+    }
     /// Kijelölés-elkérések (MCP `request_selection`): a várakozó hívás jelzője és a válasz (true: átadta).
     private var handoverSignals: [String: DispatchSemaphore] = [:]
     private var handoverAnswers: [String: Bool] = [:]
@@ -398,7 +489,7 @@ final class Collaboration: @unchecked Sendable {
     func visit(project: String, client: String, user: User?, color: String, avatar: Int, leaving: Bool, away: Bool = false, folder: String = "", view: String = "map",
                session: String? = nil) {
         let key = WorksheetPath.encodeSegment(project)
-        lock.withLock {
+        let changed = lock.withLock { () -> Bool in
             let before = peopleKeyLocked(key)
             expireVisitorsLocked()
             // A szkriptes jelentkezés kiváltja ugyanannak a munkamenetnek a lapletöltéskor felvett (szkript nélküli) helyét.
@@ -410,8 +501,9 @@ final class Collaboration: @unchecked Sendable {
                                                               session: session)
             }
             if visitors[key]?.isEmpty == true { visitors.removeValue(forKey: key) }
-            if peopleKeyLocked(key) != before, let root = try? WorksheetPath([project]) { pages.publish(.chat, at: root); broadcastPeopleLocked(key) }
+            return peopleKeyLocked(key) != before
         }
+        if changed { announcePeople(key) }
     }
 
     /// A lapletöltéskor (szkript nélkül is) felvett oldaltérkép-néző azonosítója a munkamenetéből.
@@ -426,15 +518,16 @@ final class Collaboration: @unchecked Sendable {
 
     private var lastSweep = ContinuousClock.now
 
+    /// Minden szoba lejárt résztvevőinek kiejtése, legfeljebb 45 mp-enként (szobazár nélkül hívandó).
     private func expireInactiveRooms() {
-        guard lastSweep.duration(to: .now) > .seconds(45) else { return }
-        lastSweep = .now
-        for key in Array(rooms.keys) {
-            rooms[key]?.expire(hold: idleHold, grace: disconnectGrace)
-            if rooms[key]?.peers.isEmpty == true {
-                rooms.removeValue(forKey: key)
-                roomClosed(key)
-            }
+        let due = lock.withLock { () -> Bool in
+            guard lastSweep.duration(to: .now) > .seconds(45) else { return false }
+            lastSweep = .now
+            return true
+        }
+        guard due else { return }
+        for key in roomKeys() {
+            withRoom(key, people: true) { $0?.expire(hold: idleHold, grace: disconnectGrace) }
         }
     }
 
@@ -450,10 +543,10 @@ final class Collaboration: @unchecked Sendable {
         var users: [String: ProjectPerson] = [:], guestKeys = Set<String>()
         // A szoba kulcsa a lap kódolt útvonala (`projekt/mappa/lap`): a helyhez a projekt utáni rész, olvashatóan.
         let readable = { (parts: [Substring]) in parts.map { String($0).removingPercentEncoding ?? String($0) }.joined(separator: "/") }
-        for (roomKey, room) in rooms where roomKey.split(separator: "/").first.map(String.init) == key {
+        for (roomKey, entries) in roster where roomKey.split(separator: "/").first.map(String.init) == key {
             let sheet = readable(Array(roomKey.split(separator: "/").dropFirst()))
-            for (id, peer) in room.peers {
-                guard let name = peer.name else { guestKeys.insert(peer.session.map { "s:" + $0 } ?? "p:" + id); continue }
+            for peer in entries {
+                guard let name = peer.name else { guestKeys.insert(peer.session.map { "s:" + $0 } ?? "p:" + peer.id); continue }
                 users[name, default: ProjectPerson(name: name, color: peer.color, avatar: peer.avatar ?? 1, display: peer.display)].places
                     .append(ProjectPlace(sheet: sheet, folder: nil, chat: false, editing: peer.editing, away: peer.away))
             }
@@ -469,13 +562,16 @@ final class Collaboration: @unchecked Sendable {
     }
 
     /// A projekt jelenlévőinek változásakor a projekt minden szobájának bejelentkezett résztvevője megkapja a teljes
-    /// listát (WebSocketen, zár alatt hívva): a szerkesztő a lapon kívülieket is mutatja.
-    private func broadcastPeopleLocked(_ key: String) {
+    /// listát (WebSocketen; szobazár nélkül hívandó): a szerkesztő a lapon kívülieket is mutatja.
+    private func broadcastPeople(_ key: String) {
         struct Frame: Encodable { let projectPeople: [ProjectPersonView] }
-        guard let data = try? JSONEncoder().encode(Frame(projectPeople: peopleLocked(key).users.map(\.view))) else { return }
+        let people = lock.withLock { peopleLocked(key).users.map(\.view) }
+        guard let data = try? JSONEncoder().encode(Frame(projectPeople: people)) else { return }
         let message = String(decoding: data, as: UTF8.self), prefix = key + "/"
-        for (roomKey, room) in rooms where roomKey.hasPrefix(prefix) || roomKey == key {
-            for peer in room.peers.values where peer.name != nil { peer.socket?.send(message) }
+        for roomKey in roomKeys({ $0.hasPrefix(prefix) || $0 == key }) {
+            withRoom(roomKey) { room in
+                for peer in (room?.peers ?? [:]).values where peer.name != nil { peer.socket?.send(message) }
+            }
         }
     }
 
@@ -485,7 +581,7 @@ final class Collaboration: @unchecked Sendable {
         return people.users.map { $0.name + ":" + $0.places.map(\.order).joined(separator: ",") }.joined(separator: "\n") + "|" + String(people.guests)
     }
 
-    /// Egy szoba kiürült (zár alatt hívva): az utolsó résztvevő is elhagyta a lapot – a lap várakozó bélyegképe most
+    /// Egy szoba kiürült: az utolsó résztvevő is elhagyta a lapot – a lap várakozó bélyegképe most
     /// készül el (WorksheetStore.flushThumbnail; amíg bent volt valaki, a kártyákon a régi kép maradt).
     private func roomClosed(_ key: String) {
         let store = self.store
@@ -495,7 +591,7 @@ final class Collaboration: @unchecked Sendable {
 
     /// Bent van-e valaki a lapon (a lap címe a kulcs): a bélyegkép addig nem készül újra (WorksheetStore.sheetOccupied).
     func occupied(_ key: String) -> Bool {
-        lock.withLock { rooms[key]?.peers.isEmpty == false }
+        lock.withLock { roster[key]?.isEmpty == false }
     }
 
     init(store: WorksheetStore) {
@@ -508,20 +604,15 @@ final class Collaboration: @unchecked Sendable {
                   away: Bool? = nil, mode: String? = nil, session: String? = nil, target: String? = nil,
                   nodes: [String]? = nil, handover: String? = nil, answer: Bool? = nil,
                   check: SyncCheck? = nil, healed: SyncHealed? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
-        try lock.withLock {
-            expireInactiveRooms()
-            // A projekt jelenlévőinek változásakor (belépés, kilépés) az oldaltérképek Felhasználók szekciója frissül.
-            let project = String(path.url.split(separator: "/").first ?? "")
-            let peopleBefore = peopleKeyLocked(project)
-            defer {
-                if peopleKeyLocked(project) != peopleBefore, let root = try? WorksheetPath([project.removingPercentEncoding ?? project]) {
-                    pages.publish(.chat, at: root)
-                    broadcastPeopleLocked(project)
-                }
-            }
+        expireInactiveRooms()
+        let project = String(path.url.split(separator: "/").first ?? "")
+        let (closing, restarting) = lock.withLock { (self.closing, self.restarting) }
+        // A szoba zárja alatt (a lap betöltése is: a lap áthelyezése / törlése így nem hagyhat maga után árva szobát).
+        // A projekt jelenlévőinek változásakor (belépés, kilépés) az oldaltérképek és a szerkesztők frissülnek (`settle`).
+        var result = try withRoom(path.url, create: true, people: true) { (slot: inout Room?) -> (LiveState, EventLoopFuture<Void>?) in
             var board = try store.load(path, user: user, unlocks: unlocks)
             let access = try store.access(path, sheet: board, user: user, unlocks: unlocks)
-            var room = rooms[path.url] ?? Room()
+            var room = slot ?? Room()
             room.path = path
             room.expire(hold: idleHold, grace: disconnectGrace)
             room.revision = board.revision
@@ -633,9 +724,11 @@ final class Collaboration: @unchecked Sendable {
                             room.peers[id]?.idle = false
                         }
                     }
-                    if handoverSignals[handover] != nil, handoverAnswers[handover] == nil {
-                        handoverAnswers[handover] = answer
-                        handoverSignals[handover]?.signal()
+                    lock.withLock {
+                        if handoverSignals[handover] != nil, handoverAnswers[handover] == nil {
+                            handoverAnswers[handover] = answer
+                            handoverSignals[handover]?.signal()
+                        }
                     }
                     room.changed()
                 }
@@ -722,7 +815,7 @@ final class Collaboration: @unchecked Sendable {
                     }
                 }
             }
-            if action == "ready", restarting { restartReady.insert(path.url + "\n" + client) }
+            if action == "ready", restarting { lock.withLock { _ = restartReady.insert(path.url + "\n" + client) } }
             // Szinkronellenőrzés (8. fázis): a kliens lapkódja az azonos sorszámú lap kódjával mérődik. Eltérésnél a
             // válasz azonnal megy (nincs várakozás), a kliens csendben újratölt, és a következő kérésben jelenti, mit talált.
             var drift: Int?
@@ -793,12 +886,13 @@ final class Collaboration: @unchecked Sendable {
             state.holds = room.holds
             state.synced = room.peers[client]?.synced
             state.drift = drift
-            if user != nil { state.projectPeople = peopleLocked(project).users.map(\.view) }
             if restarting { state.restarting = true }
-            rooms[path.url] = room.peers.isEmpty ? nil : room
-            if room.peers.isEmpty { roomClosed(path.url) }
+            slot = room.peers.isEmpty ? nil : room
             return (state, wait)
         }
+        // A projekt jelenlévői a szoba művelete után: a kivonat már ezt a belépést / kilépést is mutatja.
+        if user != nil { result.0.projectPeople = lock.withLock { peopleLocked(project).users.map(\.view) } }
+        return result
     }
 
     /// A kliens jelentése az eltérés utáni újratöltésről: az Admin „Rendszer” listájába kerül.
@@ -830,10 +924,8 @@ final class Collaboration: @unchecked Sendable {
         struct Frame: Encodable { let webUpdated: String; let scripts: String? }
         guard let data = try? JSONEncoder().encode(Frame(webUpdated: url, scripts: scripts)) else { return }
         let message = String(decoding: data, as: UTF8.self)
-        lock.withLock {
-            for (key, room) in rooms where key.split(separator: "/").first.map(String.init) == project {
-                for peer in room.peers.values { peer.socket?.send(message) }
-            }
+        for key in roomKeys({ $0.split(separator: "/").first.map(String.init) == project }) {
+            withRoom(key) { room in for peer in (room?.peers ?? [:]).values { peer.socket?.send(message) } }
         }
     }
 
@@ -850,43 +942,53 @@ final class Collaboration: @unchecked Sendable {
     /// felhasználó tevékeny kijelölésénél hibát kap, a gazda erről is értesül (`wanted`), és semmi nem mentődik.
     func update(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [], restoring: Bool = false,
                 ownSelections: Bool = false, agent: Bool = false) throws -> Worksheet {
-        try lock.withLock {
-            try updateLocked(path, sheet: sheet, user: user, client: client, unlocks: unlocks, restoring: restoring,
+        // `create`: a szoba nélküli mentés (MCP, fájlművelet) is a lap zárja alatt fut, így nem keresztezi egy éppen
+        // belépő résztvevő lapbetöltését (a szoba ettől nem jön létre).
+        try withRoom(path.url, create: true, people: true) { slot in
+            try updateLocked(path, in: &slot, sheet: sheet, user: user, client: client, unlocks: unlocks, restoring: restoring,
                              ownSelections: ownSelections, agent: agent)
         }
     }
 
-    /// A mentés a szobák zárja alatt (`update` és `patch` hívja).
-    private func updateLocked(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [],
-                              restoring: Bool = false, ownSelections: Bool = false, agent: Bool = false) throws -> Worksheet {
+    /// A mentés a lap szobájának zárja alatt (`update` és `patch` hívja); `slot`: a szoba, ha van.
+    /// `touched`: a beküldött lap a mostanihoz képest legfeljebb ezekben az objektumokban változott (különbségként
+    /// feltöltött mentés): a foglalások ellenőrzése, a lap ellenőrzése és az összevetés ezekre szűkül.
+    private func updateLocked(_ path: WorksheetPath, in slot: inout Room?, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [],
+                              restoring: Bool = false, ownSelections: Bool = false, agent: Bool = false,
+                              touched: ChangedObjects? = nil) throws -> Worksheet {
         do {
-            rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
+            slot?.expire(hold: idleHold, grace: disconnectGrace)
             var snapshotsBefore: [String: String] = [:]
             // Az AI ügynök által átvett kijelölések (résztvevő → doboz); csak sikeres mentés után szűnnek meg.
             var taken: [(peer: String, node: String)] = []
             var before: Worksheet?
             // Nyitott szobában a lap nem íródik ki mentésenként: az élő lap a memóriában érvényes, a különbség a naplóba
             // kerül (WorksheetStore „Élő lap és napló”, 4. fázis).
-            let journaled = !restoring && rooms[path.url] != nil
-            let saved = try store.update(path, worksheet: sheet, user: user, restoring: restoring, unlocks: unlocks, deferred: journaled) { current in
+            let journaled = !restoring && slot != nil
+            // A mentett lap különbsége: nyitott szobánál a tároló adja (a szűkített összevetésből), különben itt készül.
+            var change: WorksheetPatch?
+            let saved = try store.update(path, worksheet: sheet, user: user, restoring: restoring, unlocks: unlocks, deferred: journaled,
+                                         touched: journaled ? touched : nil, diff: { change = $0 }) { current in
                 before = current
                 snapshotsBefore = Self.webSnapshots(current)
                 // Visszaállításkor a más által kijelölt dobozok nem akadályoznak; a kijelölések alább megszűnnek.
                 if restoring { return }
                 if let client {
-                    guard let peer = rooms[path.url]?.peers[client], peer.name == user?.name else {
+                    guard let peer = slot?.peers[client], peer.name == user?.name else {
                         throw Abort(.conflict, reason: "Kapcsolódj újra a munkalaphoz.")
                     }
-                    rooms[path.url]?.peers[client]?.active = .now
+                    slot?.peers[client]?.active = .now
                 }
-                guard let room = rooms[path.url] else { return }
+                guard let room = slot else { return }
                 let holders = room.peers.filter { $0.key != client && !$0.value.viewing && $0.value.node != nil
                     && !(ownSelections && $0.value.name == user?.name) }
                 let grabbed = room.grabbed(except: client)
                 guard !holders.isEmpty || !grabbed.isEmpty else { return }
-                let submitted = Dictionary(sheet.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                // Különbségként feltöltött mentésnél csak az érintett dobozokat kell összevetni (a többi változatlan).
+                let candidates = touched?.nodes
+                let submitted = Dictionary(sheet.nodes.filter { candidates?.contains($0.id) ?? true }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 // Removing the last cable also removes its orphaned connection point.
-                let changed = Set(current.nodes.filter { submitted[$0.id] != $0 && !($0.isJunction && submitted[$0.id] == nil) }.map(\.id))
+                let changed = Set(current.nodes.filter { (candidates?.contains($0.id) ?? true) && submitted[$0.id] != $0 && !($0.isJunction && submitted[$0.id] == nil) }.map(\.id))
                 // Más éppen húzott csoportja (csoportzár): senki nem módosíthatja, az AI ügynök sem veheti át.
                 guard changed.isDisjoint(with: grabbed) else { throw Abort(.locked, reason: "A dobozt egy másik felhasználó éppen mozgatja.") }
                 let touched = holders.filter { changed.contains($0.value.node!) }
@@ -896,14 +998,14 @@ final class Collaboration: @unchecked Sendable {
                 let blocked = touched.filter { $0.value.name != user.name && !$0.value.isIdle(idleHold) }
                 if !blocked.isEmpty {
                     for (id, peer) in blocked {
-                        rooms[path.url]?.peers[id]?.wanted = LostHold(node: peer.node!, by: user.name, agent: true)
+                        slot?.peers[id]?.wanted = LostHold(node: peer.node!, by: user.name, agent: true)
                     }
-                    rooms[path.url]?.changed()
+                    slot?.changed()
                     throw Abort(.locked, reason: "A dobozt egy másik felhasználó jelölte ki.")
                 }
                 taken = touched.map { ($0.key, $0.value.node!) }
             }
-            if var room = rooms[path.url] {
+            if var room = slot {
                 room.revision = saved.revision
                 let ids = Set(saved.nodes.map(\.id))
                 let edges = Set(saved.edges.map(\.id))
@@ -931,7 +1033,7 @@ final class Collaboration: @unchecked Sendable {
                 // nagy különbségnél nincs keret: a napló megszakad, mindenki a teljes lapot tölti le (mint eddig).
                 var frame: String?
                 if !restoring, let before, before.revision + 1 == saved.revision {
-                    var patch = WorksheetPatch.between(before, saved)
+                    var patch = change ?? WorksheetPatch.between(before, saved)
                     patch.from = before.revision
                     patch.rev = saved.revision
                     frame = Self.patchFrame(patch)
@@ -955,7 +1057,7 @@ final class Collaboration: @unchecked Sendable {
                     room.log.removeAll()
                     room.changed()
                 }
-                rooms[path.url] = room
+                slot = room
             }
             pages.publish(.content, at: path)
             // A bélyegkép a szerkesztés szünetében készül (nem mentésenként); új vagy törölt .web pillanatkép után azonnal,
@@ -974,16 +1076,20 @@ final class Collaboration: @unchecked Sendable {
     /// kliens pótol, a saját összefésülésével újraépíti a módosítását, és újra küldi.
     func patch(_ path: WorksheetPath, patch: WorksheetPatch, user: User?, client: String, unlocks: Set<String> = []) throws -> PatchOutcome {
         guard let id = patch.id, !id.isEmpty, id.utf8.count <= 64, let base = patch.base else { throw Abort(.badRequest) }
-        return try lock.withLock {
-            rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
-            guard let room = rooms[path.url], let peer = room.peers[client], peer.name == user?.name else {
+        var trace = SaveTrace()
+        defer { trace.report("különbség " + path.url) }
+        return try withRoom(path.url, people: true) { slot in
+            trace.mark("várakozás a lap zárjára")
+            slot?.expire(hold: idleHold, grace: disconnectGrace)
+            guard let room = slot, let peer = room.peers[client], peer.name == user?.name else {
                 throw Abort(.conflict, reason: "Kapcsolódj újra a munkalaphoz.")
             }
             let current = try store.load(path, user: user, unlocks: unlocks)
+            trace.mark("betöltés")
             // A válasz: a `base` óta történt különbségek a naplóból, vagy ha az nem ér vissza addig, a teljes lap.
             func reply(_ sheet: Worksheet, _ rejected: PatchRejection) -> PatchOutcome {
                 if base == sheet.revision { return PatchOutcome(revision: sheet.revision, patches: [], sheet: nil, rejected: rejected) }
-                let log = rooms[path.url]?.log ?? []
+                let log = slot?.log ?? []
                 if log.last?.rev == sheet.revision, let first = log.firstIndex(where: { $0.from == base }) {
                     return PatchOutcome(revision: sheet.revision, patches: Array(log[first...]), sheet: nil, rejected: rejected)
                 }
@@ -1047,21 +1153,24 @@ final class Collaboration: @unchecked Sendable {
             if patch.nodeOrder != nil, nodeOrderChanged { accepted.nodeOrder = nil; rejected.nodeOrder = true }
             if patch.edgeOrder != nil, edgeOrderChanged { accepted.edgeOrder = nil; rejected.edgeOrder = true }
             guard !accepted.isEmpty else {
-                rooms[path.url]?.peers[client]?.active = .now
-                rooms[path.url]?.remember(id, client: client, rejected: rejected)
+                slot?.peers[client]?.active = .now
+                slot?.remember(id, client: client, rejected: rejected)
                 return reply(current, rejected)
             }
+            trace.mark("szűrés (első nyer)")
             var merged = accepted.applied(to: current)
             merged.revision = current.revision
+            trace.mark("alkalmazás")
             let saved: Worksheet
+            defer { trace.mark("mentés és szétküldés") }
             do {
-                saved = try updateLocked(path, sheet: merged, user: user, client: client, unlocks: unlocks)
+                saved = try updateLocked(path, in: &slot, sheet: merged, user: user, client: client, unlocks: unlocks, touched: accepted.touched)
             } catch let error as any AbortError where base != current.revision && error.status == .unprocessableEntity {
                 // A közben történt változásokkal együtt a lap érvénytelen lenne (pl. kétszer ugyanaz a vonal): a kliens
                 // összefésülése rendezi (rebaseWorksheet), és újra küldi.
                 throw Abort(.preconditionFailed, reason: "A munkalapot közben más módosította. A helyi változtatásaid megmaradtak.")
             }
-            rooms[path.url]?.remember(id, client: client, rejected: rejected)
+            slot?.remember(id, client: client, rejected: rejected)
             var outcome = reply(saved, rejected)
             outcome.saved = true
             return outcome
@@ -1083,8 +1192,8 @@ final class Collaboration: @unchecked Sendable {
     func changes(_ path: WorksheetPath, since: Int, user: User?, unlocks: Set<String> = []) throws -> (revision: Int, patches: [WorksheetPatch]) {
         // Jogosultság: mint a lap letöltésénél.
         let board = try store.load(path, user: user, unlocks: unlocks)
-        return try lock.withLock {
-            let log = rooms[path.url]?.log ?? []
+        return try withRoom(path.url) { room in
+            let log = room?.log ?? []
             if let last = log.last, let revision = last.rev {
                 if since == revision { return (revision, []) }
                 if let first = log.firstIndex(where: { $0.from == since }) { return (revision, Array(log[first...])) }
@@ -1096,20 +1205,20 @@ final class Collaboration: @unchecked Sendable {
     // The first socket frame carries the private capability established by the
     // authenticated presence request. Preview frames never enter the worksheet store.
     func attach(_ socket: WebSocket, path: WorksheetPath, client: String) {
-        let attached = lock.withLock {
-            guard let peer = rooms[path.url]?.peers[client], peer.seen.duration(to: .now) < .seconds(45) else { return false }
+        let attached = withRoom(path.url) { slot -> Bool in
+            guard let peer = slot?.peers[client], peer.seen.duration(to: .now) < .seconds(45) else { return false }
             peer.socket?.close(promise: nil)
-            rooms[path.url]?.peers[client]?.socket = socket
-            rooms[path.url]?.peers[client]?.disconnected = nil
-            let holds = rooms[path.url]?.holds ?? 0
-            for (id, other) in rooms[path.url]?.peers ?? [:] where id != client {
+            slot?.peers[client]?.socket = socket
+            slot?.peers[client]?.disconnected = nil
+            let holds = slot?.holds ?? 0
+            for (id, other) in slot?.peers ?? [:] where id != client {
                 // A többiek mostani foglalása (az újracsatlakozó a kapcsolat szünetében kimaradt változásokat így pótolja).
                 if let hold = Room.holdFrame(other, seq: holds) { socket.send(hold) }
                 if let cursor = other.cursor { socket.send(cursor.message) }
                 if let cells = other.cells, other.node == cells.node { socket.send(cells.message) }
                 for item in other.marker { socket.send(item.message) }
             }
-            if let room = rooms[path.url], let presentation = room.presentation, presentation.client != client,
+            if let room = slot, let presentation = room.presentation, presentation.client != client,
                let presenter = room.peers[presentation.client], let message = presentation.message(from: presenter) {
                 socket.send(message)
             }
@@ -1128,13 +1237,13 @@ final class Collaboration: @unchecked Sendable {
             struct Pointer: Decodable { let mouse: Bool; let point: Point? }
             if let pointer = try? JSONDecoder().decode(Pointer.self, from: Data(text.utf8)) {
                 guard pointer.mouse, pointer.point?.isValid != false else { return }
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let peer = room.peers[client], let name = peer.name,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let peer = room.peers[client], let name = peer.name,
                           peer.socket === socket, peer.seen.duration(to: .now) < .seconds(45),
                           !peer.away || pointer.point == nil else { return }
                     let cursor = Cursor(cursor: peer.cursorID, color: peer.color, name: name, avatar: peer.avatar ?? 1, point: pointer.point)
-                    self?.rooms[path.url]?.peers[client]?.cursor = pointer.point == nil ? nil : cursor
-                    if pointer.point != nil { self?.rooms[path.url]?.peers[client]?.active = .now }
+                    slot?.peers[client]?.cursor = pointer.point == nil ? nil : cursor
+                    if pointer.point != nil { slot?.peers[client]?.active = .now }
                     let message = cursor.message
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
@@ -1148,17 +1257,17 @@ final class Collaboration: @unchecked Sendable {
             if let frame = try? JSONDecoder().decode(Laser.self, from: Data(text.utf8)) {
                 guard frame.laser, frame.points.count <= 64, frame.points.count % 2 == 0, frame.kind == nil || frame.kind == "marker",
                       frame.points.allSatisfy({ $0.isFinite && abs($0) <= 100_000 }) else { return }
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.name != nil,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.name != nil,
                           sender.socket === socket, !sender.away, sender.seen.duration(to: .now) < .seconds(45),
-                          self?.rooms[path.url]?.peers[client]?.laser.take() == true else { return }
+                          slot?.peers[client]?.laser.take() == true else { return }
                     struct Relay: Encodable { let laser: String; let color: String; let stroke: Int; let points: [Double]; let end: Bool?
                                               let kind: String?; let clear: Bool? }
                     guard let data = try? JSONEncoder().encode(Relay(laser: sender.cursorID, color: sender.color, stroke: frame.stroke,
                                                                      points: frame.points, end: frame.end, kind: frame.kind,
                                                                      clear: frame.clear)) else { return }
                     let message = String(decoding: data, as: UTF8.self)
-                    self?.rooms[path.url]?.peers[client]?.active = .now
+                    slot?.peers[client]?.active = .now
                     if frame.kind == "marker" {
                         // Az Esc törlése (üres, egyben záró `clear`) csak üríti a rajzot.
                         var marker = frame.clear == true ? [] : sender.marker
@@ -1168,7 +1277,7 @@ final class Collaboration: @unchecked Sendable {
                         // A rajz pontkorlátja (laser.js 1500) fölött a legrégebbi üzenetek esnek ki; üzenetszám-korlát is.
                         var points = marker.reduce(0) { $0 + $1.points }
                         while points > 1500 || marker.count > 400, !marker.isEmpty { points -= marker.removeFirst().points }
-                        self?.rooms[path.url]?.peers[client]?.marker = marker
+                        slot?.peers[client]?.marker = marker
                     }
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
@@ -1178,11 +1287,11 @@ final class Collaboration: @unchecked Sendable {
             // ideiglenesen kirajzolják. `wire: false`: a húzás véget ért. Csak szerkesztőtől; átmeneti, nem tárolódik.
             if let frame = try? JSONDecoder().decode(WireFrame.self, from: Data(text.utf8)) {
                 guard frame.isValid, let message = frame.relay() else { return }
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           !sender.viewing, sender.seen.duration(to: .now) < .seconds(45) else { return }
                     let relayed = message(sender.cursorID, sender.color)
-                    if frame.wire { self?.rooms[path.url]?.peers[client]?.active = .now }
+                    if frame.wire { slot?.peers[client]?.active = .now }
                     for (id, other) in room.peers where id != client { other.socket?.send(relayed) }
                 }
                 return
@@ -1192,11 +1301,11 @@ final class Collaboration: @unchecked Sendable {
             if let frame = try? JSONDecoder().decode(Present.self, from: Data(text.utf8)) {
                 guard frame.present, frame.rect.count == 4, frame.rect.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }),
                       frame.rect[2] > 0, frame.rect[3] > 0 else { return }
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           room.presentation?.client == client, sender.seen.duration(to: .now) < .seconds(45) else { return }
-                    self?.rooms[path.url]?.presentation?.rect = frame.rect
-                    guard let message = self?.rooms[path.url]?.presentation?.message(from: sender) else { return }
+                    slot?.presentation?.rect = frame.rect
+                    guard let message = slot?.presentation?.message(from: sender) else { return }
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
                 return
@@ -1204,13 +1313,13 @@ final class Collaboration: @unchecked Sendable {
             struct Cells: Decodable { let cells: Bool; let node: String; let range: CellMark.Range? }
             if let frame = try? JSONDecoder().decode(Cells.self, from: Data(text.utf8)) {
                 guard frame.cells, frame.range?.isValid != false else { return }
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           !sender.viewing, frame.range == nil || sender.node == frame.node,
                           sender.seen.duration(to: .now) < .seconds(45) else { return }
                     let mark = CellMark(cells: sender.cursorID, node: frame.node, color: sender.color, range: frame.range)
-                    self?.rooms[path.url]?.peers[client]?.cells = frame.range == nil ? nil : mark
-                    self?.rooms[path.url]?.peers[client]?.active = .now
+                    slot?.peers[client]?.cells = frame.range == nil ? nil : mark
+                    slot?.peers[client]?.active = .now
                     let message = mark.message
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
@@ -1220,12 +1329,12 @@ final class Collaboration: @unchecked Sendable {
             // előadás nélkül is az aloldal / görgetés attól, aki a dobozt fogja (élő görgetés szinkron; újraszinkronizálás és
             // művelet nem). Átmeneti keret: ellenőrizve, nem tárolódik.
             if let frame = WebLiveFrame(text) {
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           sender.seen.duration(to: .now) < .seconds(45),
                           room.presentation?.client == client
                             || (frame.navigation && !frame.resync && !sender.viewing && sender.node == frame.node) else { return }
-                    self?.rooms[path.url]?.peers[client]?.active = .now
+                    slot?.peers[client]?.active = .now
                     for (id, other) in room.peers where id != client { other.socket?.send(frame.message) }
                 }
                 return
@@ -1236,8 +1345,8 @@ final class Collaboration: @unchecked Sendable {
             if let frame = try? JSONDecoder().decode(Rendering.self, from: Data(text.utf8)) {
                 guard validSlug(frame.webRendering), let data = try? JSONEncoder().encode(frame) else { return }
                 let message = String(decoding: data, as: UTF8.self)
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           !sender.viewing, sender.seen.duration(to: .now) < .seconds(45) else { return }
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
@@ -1250,10 +1359,10 @@ final class Collaboration: @unchecked Sendable {
                 guard validSlug(frame.video), ["play", "pause", "close"].contains(frame.state), frame.time.isFinite,
                       (0...1_000_000).contains(frame.time), let data = try? JSONEncoder().encode(frame) else { return }
                 let message = String(decoding: data, as: UTF8.self)
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           !sender.viewing, sender.seen.duration(to: .now) < .seconds(45) else { return }
-                    self?.rooms[path.url]?.peers[client]?.active = .now
+                    slot?.peers[client]?.active = .now
                     for (id, other) in room.peers where id != client { other.socket?.send(message) }
                 }
                 return
@@ -1263,10 +1372,10 @@ final class Collaboration: @unchecked Sendable {
             struct Scroll: Codable { let scroll: Bool; let node: String; let x: Double; let y: Double }
             if let frame = try? JSONDecoder().decode(Scroll.self, from: Data(text.utf8)) {
                 guard frame.scroll, frame.x.isFinite, frame.y.isFinite, (0...100_000).contains(frame.x), (0...100_000).contains(frame.y) else { return }
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           !sender.viewing, sender.node == frame.node, sender.seen.duration(to: .now) < .seconds(45) else { return }
-                    self?.rooms[path.url]?.peers[client]?.active = .now
+                    slot?.peers[client]?.active = .now
                     for (id, other) in room.peers where id != client { other.socket?.send(text) }
                 }
                 return
@@ -1283,14 +1392,14 @@ final class Collaboration: @unchecked Sendable {
             struct GroupMotion: Decodable { let grab: Bool; let revision: Int; let delta: Point? }
             if let frame = try? JSONDecoder().decode(GroupMotion.self, from: Data(text.utf8)) {
                 guard frame.grab, frame.delta.map({ abs($0.x) <= 200_000 && abs($0.y) <= 200_000 }) ?? true else { return }
-                self?.lock.withLock {
-                    guard let room = self?.rooms[path.url], let sender = room.peers[client], sender.socket === socket,
+                self?.withRoom(path.url) { slot in
+                    guard let room = slot, let sender = room.peers[client], sender.socket === socket,
                           !sender.viewing, !sender.grab.isEmpty || frame.delta == nil,
                           sender.seen.duration(to: .now) < .seconds(45) else { return }
                     struct Relay: Encodable { let grab: String; let revision: Int; let delta: Point? }
                     guard let data = try? JSONEncoder().encode(Relay(grab: sender.cursorID, revision: frame.revision, delta: frame.delta)) else { return }
                     let message = String(decoding: data, as: UTF8.self)
-                    self?.rooms[path.url]?.peers[client]?.active = .now
+                    slot?.peers[client]?.active = .now
                     for (id, peer) in room.peers where id != client && peer.seen.duration(to: .now) < .seconds(45) { peer.socket?.send(message) }
                 }
                 return
@@ -1299,14 +1408,14 @@ final class Collaboration: @unchecked Sendable {
                   frame.delta.map({ abs($0.x) <= 200_000 && abs($0.y) <= 200_000 }) ?? true,
                   frame.rect.map({ $0.count == 4 && $0.allSatisfy(\.isFinite) && abs($0[0]) <= 200_000 && abs($0[1]) <= 200_000
                       && $0[2] > 0 && $0[3] > 0 && $0[2] <= 20_000 && $0[3] <= 20_000 }) ?? true else { return }
-            self?.lock.withLock {
+            self?.withRoom(path.url) { slot in
                 // A keret nem a lapsorszámhoz kötött (5. fázis): a fogott dobozt csak a fogója mozgathatja, más közbeni
                 // mentése (új sorszám) nem akasztja meg a mozgás továbbítását.
-                guard let room = self?.rooms[path.url],
+                guard let room = slot,
                       let sender = room.peers[client], sender.socket === socket, !sender.viewing, sender.node == frame.node,
                       sender.seen.duration(to: .now) < .seconds(45) else { return }
                 guard let data = try? JSONEncoder().encode(frame) else { return }
-                self?.rooms[path.url]?.peers[client]?.active = .now
+                slot?.peers[client]?.active = .now
                 for (id, peer) in room.peers where id != client && peer.seen.duration(to: .now) < .seconds(45) {
                     peer.socket?.send(String(decoding: data, as: UTF8.self))
                 }
@@ -1318,27 +1427,27 @@ final class Collaboration: @unchecked Sendable {
             // a türelmi időt (a projekt elhagyásakor a bélyegkép így rögtön készül). Hálózati szakadásnál (1006) marad
             // a türelmi idő, mert újracsatlakozhat.
             let goingAway = socket?.closeCode == .goingAway
-            self?.lock.withLock {
-                if self?.rooms[path.url]?.peers[client]?.socket === socket {
-                    self?.rooms[path.url]?.hideCursor(self?.rooms[path.url]?.peers[client])
-                    self?.rooms[path.url]?.peers[client]?.cursor = nil
-                    if var cells = self?.rooms[path.url]?.peers[client]?.cells {
+            self?.withRoom(path.url, people: true) { slot in
+                if slot?.peers[client]?.socket === socket {
+                    slot?.hideCursor(slot?.peers[client])
+                    slot?.peers[client]?.cursor = nil
+                    if var cells = slot?.peers[client]?.cells {
                         cells.range = nil
                         let message = cells.message
-                        for peer in (self?.rooms[path.url]?.peers ?? [:]).values { peer.socket?.send(message) }
-                        self?.rooms[path.url]?.peers[client]?.cells = nil
+                        for peer in (slot?.peers ?? [:]).values { peer.socket?.send(message) }
+                        slot?.peers[client]?.cells = nil
                     }
-                    self?.rooms[path.url]?.peers[client]?.socket = nil
-                    self?.rooms[path.url]?.peers[client]?.disconnected = .now
-                    if self?.rooms[path.url]?.peers[client]?.grab.isEmpty == false {
-                        self?.rooms[path.url]?.peers[client]?.grab = []
-                        self?.rooms[path.url]?.announceHold(client)
+                    slot?.peers[client]?.socket = nil
+                    slot?.peers[client]?.disconnected = .now
+                    if slot?.peers[client]?.grab.isEmpty == false {
+                        slot?.peers[client]?.grab = []
+                        slot?.announceHold(client)
                     }
-                    if let room = self?.rooms[path.url], let node = room.peers[client]?.node {
+                    if let room = slot, let node = room.peers[client]?.node {
                         let clear = "{\"node\":\"\(node)\",\"revision\":\(room.revision)}"
                         for peer in room.peers.values { peer.socket?.send(clear) }
                     }
-                    if goingAway { self?.leaveLocked(path, client: client) }
+                    if goingAway { Self.leave(&slot, client: client) }
                 }
             }
             // Ha nem csatlakozik újra és nem is kérdez le, a türelmi idő után kiesik, és a foglalása felszabadul
@@ -1354,10 +1463,9 @@ final class Collaboration: @unchecked Sendable {
         let nanoseconds = Int64(delay.components.seconds) * 1_000_000_000 + Int64(delay.components.attoseconds / 1_000_000_000)
         loop.scheduleTask(in: .nanoseconds(max(1, nanoseconds))) { [weak self] in
             guard let self else { return }
-            let pending = self.lock.withLock { () -> Bool in
-                self.rooms[path.url]?.expire(hold: self.idleHold, grace: self.disconnectGrace)
-                if self.rooms[path.url]?.peers.isEmpty == true { self.rooms.removeValue(forKey: path.url); self.roomClosed(path.url) }
-                return self.rooms[path.url]?.peers.values.contains { $0.socket == nil && $0.disconnected != nil } == true
+            let pending = self.withRoom(path.url, people: true) { slot -> Bool in
+                slot?.expire(hold: self.idleHold, grace: self.disconnectGrace)
+                return slot?.peers.values.contains { $0.socket == nil && $0.disconnected != nil } == true
             }
             if pending { self.scheduleSweep(path, on: loop, after: self.disconnectGrace) }
         }
@@ -1365,47 +1473,41 @@ final class Collaboration: @unchecked Sendable {
 
     /// Tevékenység a WebSocketen (és a tesztekben közvetlenül): a résztvevő nem tétlen.
     func noteActivity(_ path: WorksheetPath, client: String, socket: WebSocket? = nil) {
-        lock.withLock {
-            guard let peer = rooms[path.url]?.peers[client], socket == nil || peer.socket === socket else { return }
-            rooms[path.url]?.peers[client]?.active = .now
+        withRoom(path.url) { slot in
+            guard let peer = slot?.peers[client], socket == nil || peer.socket === socket else { return }
+            slot?.peers[client]?.active = .now
             if peer.idle {
-                rooms[path.url]?.peers[client]?.idle = false
-                rooms[path.url]?.changed()
+                slot?.peers[client]?.idle = false
+                slot?.changed()
             }
         }
     }
 
-    /// A résztvevő távozása (zár alatt): mint a `leave` kérés; az üres szoba bezárul, a projekt jelenlévői frissülnek.
-    private func leaveLocked(_ path: WorksheetPath, client: String) {
-        // `room` másolat: a `before` még a távozó résztvevővel számol.
-        guard var room = rooms[path.url], let leaving = room.peers.removeValue(forKey: client) else { return }
-        let project = String(path.url.split(separator: "/").first ?? "")
-        let before = peopleKeyLocked(project)
+    /// A résztvevő távozása (a szoba zárja alatt): mint a `leave` kérés. Az üres szoba bezárul, a projekt jelenlévői
+    /// frissülnek (a `withRoom` vége intézi, `people` mellett).
+    private static func leave(_ slot: inout Room?, client: String) {
+        guard var room = slot, let leaving = room.peers.removeValue(forKey: client) else { return }
         room.hideCursor(leaving)
         leaving.waiter?.succeed(())
         if !room.peers.values.contains(where: \.editing) { room.checkpoint = nil }
         if room.presentation?.client == client { room.presentation = nil }
         room.changed()
-        if room.peers.isEmpty { rooms.removeValue(forKey: path.url); roomClosed(path.url) } else { rooms[path.url] = room }
-        if peopleKeyLocked(project) != before, let root = try? WorksheetPath([project.removingPercentEncoding ?? project]) {
-            pages.publish(.chat, at: root)
-            broadcastPeopleLocked(project)
-        }
+        slot = room.peers.isEmpty ? nil : room
     }
 
     /// A lap bezárása (1001-es WebSocket-zárás) a tesztekben.
     func markGoingAway(_ path: WorksheetPath, client: String) {
-        lock.withLock {
-            rooms[path.url]?.peers[client]?.socket = nil
-            leaveLocked(path, client: client)
+        withRoom(path.url, people: true) { slot in
+            slot?.peers[client]?.socket = nil
+            Self.leave(&slot, client: client)
         }
     }
 
     /// A WebSocket bezárulásának jelzése (a tesztekben közvetlenül; élesben az onClose).
     func markDisconnected(_ path: WorksheetPath, client: String) {
-        lock.withLock {
-            rooms[path.url]?.peers[client]?.socket = nil
-            rooms[path.url]?.peers[client]?.disconnected = .now
+        withRoom(path.url) { slot in
+            slot?.peers[client]?.socket = nil
+            slot?.peers[client]?.disconnected = .now
         }
     }
 
@@ -1413,10 +1515,8 @@ final class Collaboration: @unchecked Sendable {
     /// nem kapja). A szoba kulcsa a lap címe, ennek első szegmense a projekt.
     func broadcastChat(project: String, message: String) {
         let prefix = WorksheetPath.encodeSegment(project) + "/"
-        lock.withLock {
-            for (key, room) in rooms where key.hasPrefix(prefix) || key + "/" == prefix {
-                for peer in room.peers.values where peer.name != nil { peer.socket?.send(message) }
-            }
+        for key in roomKeys({ $0.hasPrefix(prefix) || $0 + "/" == prefix }) {
+            withRoom(key) { room in for peer in (room?.peers ?? [:]).values where peer.name != nil { peer.socket?.send(message) } }
         }
     }
 
@@ -1433,19 +1533,18 @@ final class Collaboration: @unchecked Sendable {
     /// hogy a szerver újraindul; a szerkesztők elküldik a még mentetlen változásaikat, és `ready`-vel jelzik, hogy végeztek.
     /// Igaz, ha van kire várni (szerkesztő résztvevő).
     func announceRestart() -> Bool {
-        let (waiters, editors) = lock.withLock { () -> ([EventLoopPromise<Void>], Bool) in
-            restarting = true
-            var pending: [EventLoopPromise<Void>] = []
-            var editors = false
-            for key in Array(rooms.keys) {
-                for id in Array(rooms[key]?.peers.keys ?? [:].keys) {
-                    guard let peer = rooms[key]?.peers[id] else { continue }
+        lock.withLock { restarting = true }
+        var waiters: [EventLoopPromise<Void>] = []
+        var editors = false
+        for key in roomKeys() {
+            withRoom(key) { room in
+                for id in Array((room?.peers ?? [:]).keys) {
+                    guard let peer = room?.peers[id] else { continue }
                     if peer.editing { editors = true }
-                    if let waiter = peer.waiter { pending.append(waiter) }
-                    rooms[key]?.peers[id]?.waiter = nil
+                    if let waiter = peer.waiter { waiters.append(waiter) }
+                    room?.peers[id]?.waiter = nil
                 }
             }
-            return (pending, editors)
         }
         for waiter in waiters { waiter.succeed(()) }
         return editors
@@ -1453,10 +1552,11 @@ final class Collaboration: @unchecked Sendable {
 
     /// Minden még élő szerkesztő jelezte, hogy a mentését befejezte (`announceRestart` után).
     func restartSettled() -> Bool {
-        lock.withLock {
-            rooms.allSatisfy { key, room in
-                room.peers.allSatisfy { id, peer in
-                    !peer.editing || peer.seen.duration(to: .now) > .seconds(45) || restartReady.contains(key + "\n" + id)
+        let ready = lock.withLock { restartReady }
+        return roomKeys().allSatisfy { key in
+            withRoom(key) { room in
+                (room?.peers ?? [:]).allSatisfy { id, peer in
+                    !peer.editing || peer.seen.duration(to: .now) > .seconds(45) || ready.contains(key + "\n" + id)
                 }
             }
         }
@@ -1465,17 +1565,16 @@ final class Collaboration: @unchecked Sendable {
     /// Leálláskor (a HTTP-szerver leállítása előtt): a várakozó hosszú lekérdezések azonnal válaszolnak, újabb nem vár,
     /// a WebSocketek bezárulnak, és az oldalfrissítés-figyelők is elengednek – a szerver így időben leáll.
     func shutdown() {
-        let waiters = lock.withLock { () -> [EventLoopPromise<Void>] in
-            closing = true
-            var pending: [EventLoopPromise<Void>] = []
-            for key in Array(rooms.keys) {
-                for id in Array(rooms[key]?.peers.keys ?? [:].keys) {
-                    if let waiter = rooms[key]?.peers[id]?.waiter { pending.append(waiter) }
-                    rooms[key]?.peers[id]?.waiter = nil
-                    rooms[key]?.peers[id]?.socket?.close(promise: nil)
+        lock.withLock { closing = true }
+        var waiters: [EventLoopPromise<Void>] = []
+        for key in roomKeys() {
+            withRoom(key) { room in
+                for id in Array((room?.peers ?? [:]).keys) {
+                    if let waiter = room?.peers[id]?.waiter { waiters.append(waiter) }
+                    room?.peers[id]?.waiter = nil
+                    room?.peers[id]?.socket?.close(promise: nil)
                 }
             }
-            return pending
         }
         for waiter in waiters { waiter.succeed(()) }
         pages.releaseAll()
@@ -1486,11 +1585,11 @@ final class Collaboration: @unchecked Sendable {
     /// és a többi élő üzenet sem jut el hozzájuk többé.
     func endSession(_ session: String?) {
         guard let session else { return }
-        lock.withLock {
-            for key in Array(rooms.keys) {
-                guard var room = rooms[key] else { continue }
+        for key in roomKeys() {
+            withRoom(key, people: true) { slot in
+                guard var room = slot else { return }
                 let leaving = room.peers.filter { $0.value.session == session }
-                guard !leaving.isEmpty else { continue }
+                guard !leaving.isEmpty else { return }
                 for (id, peer) in leaving {
                     room.hideCursor(peer)
                     peer.socket?.close(promise: nil)
@@ -1500,7 +1599,7 @@ final class Collaboration: @unchecked Sendable {
                 }
                 if !room.peers.values.contains(where: \.editing) { room.checkpoint = nil }
                 room.changed()
-                rooms[key] = room
+                slot = room
             }
         }
     }
@@ -1511,28 +1610,26 @@ final class Collaboration: @unchecked Sendable {
     var onProjectAccess: (@Sendable (String) -> Void)?
 
     func accountChanged() {
-        lock.withLock {
-            for key in Array(rooms.keys) { rooms[key]?.changed() }
-            pages.publishAccountChange()
-        }
+        for key in roomKeys() { withRoom(key) { $0?.changed() } }
+        pages.publishAccountChange()
         onAccessChange?()
     }
 
     func manage(_ path: WorksheetPath, operation: DocumentAction, user: User, unlocks: Set<String>) throws -> WorksheetPath? {
         // A jelszó hash-e a zárakon kívül készül, különben a bcrypt idejére minden kérés megállna.
         let passwordHash = try WorksheetStore.passwordHash(for: operation)
-        let moved = try lock.withLock {
-            let result = try store.manage(path, operation: operation, user: user, unlocks: unlocks, passwordHash: passwordHash)
-            // A másolás az eredeti lapot nem érinti: a nyitott szerkesztői maradnak. Áthelyezésnél (átnevezés, mozgatás) a
-            // nyitott szerkesztők a kapcsolat bontása előtt megkapják az új címet (`moved`), és átváltanak rá.
-            if operation.action != "copy" {
-                let movedTo = result.flatMap { $0.url != path.url && ["move", "rename"].contains(operation.action) ? $0.address : nil }
-                invalidate(path, movedTo: movedTo)
-            }
-            pages.publish(.structure, at: path)
-            if let result, result.url != path.url { pages.publish(.structure, at: result) }
-            return result
+        // Szobazár nélkül: a tároló a saját zárja alatt dolgozik (előtte kiírja az élő lapokat); az érintett szobák utána
+        // szűnnek meg. A közben érkező mentés a tároló zárján vár, és az áthelyezett lapon már hibát kap (a szerkesztő az
+        // új címre vált).
+        let moved = try store.manage(path, operation: operation, user: user, unlocks: unlocks, passwordHash: passwordHash)
+        // A másolás az eredeti lapot nem érinti: a nyitott szerkesztői maradnak. Áthelyezésnél (átnevezés, mozgatás) a
+        // nyitott szerkesztők a kapcsolat bontása előtt megkapják az új címet (`moved`), és átváltanak rá.
+        if operation.action != "copy" {
+            let movedTo = moved.flatMap { $0.url != path.url && ["move", "rename"].contains(operation.action) ? $0.address : nil }
+            invalidate(path, movedTo: movedTo)
         }
+        pages.publish(.structure, at: path)
+        if let moved, moved.url != path.url { pages.publish(.structure, at: moved) }
         onAccessChange?()
         if operation.action == "grant", let project = path.parts.first { onProjectAccess?(project) }
         return moved
@@ -1541,19 +1638,19 @@ final class Collaboration: @unchecked Sendable {
     /// Egyszeri névátállítás (WorksheetStore.migrateNamesToASCII): közben semmi nem menthet; utána minden nyitott
     /// szerkesztő kapcsolata lezárul (újratöltéskor az új címen nyílik), és minden oldal frissül.
     func migrateNames() throws -> [WorksheetStore.NameChange] {
-        let changes = try lock.withLock {
-            let changes = try store.migrateNamesToASCII()
-            if !changes.isEmpty {
-                for key in Array(rooms.keys) {
-                    rooms.removeValue(forKey: key)?.peers.values.forEach {
+        let changes = try store.migrateNamesToASCII()
+        if !changes.isEmpty {
+            for key in roomKeys() {
+                withRoom(key, people: true) { slot in
+                    slot?.peers.values.forEach {
                         $0.socket?.close(promise: nil)
                         $0.waiter?.succeed(())
                     }
+                    slot = nil
                 }
             }
-            return changes
+            pages.publishAccountChange()
         }
-        if !changes.isEmpty { pages.publishAccountChange() }
         return changes
     }
 
@@ -1561,21 +1658,22 @@ final class Collaboration: @unchecked Sendable {
         struct Moved: Encodable { let moved: String }
         // Csak magának a lapnak a szobája kapja az új címet (a mappa alatti lapoké más címre költözik: azok újratöltenek).
         let notice = movedTo.flatMap { try? JSONEncoder().encode(Moved(moved: $0)) }.map { String(decoding: $0, as: UTF8.self) }
-        for key in rooms.keys.filter({ $0 == path.url || $0.hasPrefix(path.url + "/") }) {
-            rooms.removeValue(forKey: key)?.peers.values.forEach {
-                if key == path.url, let notice { $0.socket?.send(notice) }
-                $0.socket?.close(promise: nil)
-                $0.waiter?.succeed(())
+        for key in roomKeys({ $0 == path.url || $0.hasPrefix(path.url + "/") }) {
+            withRoom(key, people: true) { slot in
+                slot?.peers.values.forEach {
+                    if key == path.url, let notice { $0.socket?.send(notice) }
+                    $0.socket?.close(promise: nil)
+                    $0.waiter?.succeed(())
+                }
+                slot = nil
             }
         }
     }
 
     func archive(_ path: WorksheetPath, expected: Int) throws {
-        try lock.withLock {
-            try store.archive(path, expected: expected)
-            invalidate(path)
-            pages.publish(.structure, at: path)
-        }
+        try store.archive(path, expected: expected)
+        invalidate(path)
+        pages.publish(.structure, at: path)
     }
 }
 
@@ -1708,28 +1806,27 @@ extension Collaboration: McpLive {
     }
 
     func selections(project: String, sheet: WorksheetPath?) -> [McpSelection] {
-        lock.withLock {
-            let keys = sheet.map { [$0.url] } ?? Array(rooms.keys)
-            var result: [McpSelection] = []
-            for key in keys {
-                rooms[key]?.expire(hold: idleHold, grace: disconnectGrace)
-                guard let room = rooms[key], let path = room.path, path.parts.first == project else { continue }
+        var result: [McpSelection] = []
+        for key in sheet.map({ [$0.url] }) ?? roomKeys() {
+            withRoom(key, people: true) { slot in
+                slot?.expire(hold: idleHold, grace: disconnectGrace)
+                guard let room = slot, let path = room.path, path.parts.first == project else { return }
                 for peer in room.peers.values.sorted(by: { $0.joined < $1.joined }) {
                     guard let name = peer.name else { continue }
                     result.append(McpSelection(path: path, user: name, display: peer.display, box: peer.node, line: peer.edge,
                                                boxes: peer.group, idle: peer.idle, away: peer.away, viewing: peer.viewing))
                 }
             }
-            return result
         }
+        return result
     }
 
     func requestSelection(_ path: WorksheetPath, from: String, by: User, wait: TimeInterval) -> McpHandover {
         let id = UUID().uuidString
         let signal = DispatchSemaphore(value: 0)
-        let asked: (result: McpHandover?, boxes: [String]) = lock.withLock {
-            rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
-            guard var room = rooms[path.url] else { return (.nothing, []) }
+        let asked: (result: McpHandover?, boxes: [String]) = withRoom(path.url, people: true) { slot in
+            slot?.expire(hold: idleHold, grace: disconnectGrace)
+            guard var room = slot else { return (.nothing, []) }
             let targets = room.peers.filter { $0.value.name == from && !$0.value.viewing && ($0.value.node != nil || !$0.value.group.isEmpty) }
             guard !targets.isEmpty else { return (.nothing, []) }
             var seen = Set<String>()
@@ -1746,32 +1843,35 @@ extension Collaboration: McpLive {
                     room.peers[key]?.idle = false
                 }
                 room.changed()
-                rooms[path.url] = room
+                slot = room
                 return (.granted(boxes: boxes, how: own ? "own" : "idle"), boxes)
             }
             let request = HandoverRequest(id: id, by: by.name, display: by.displayName, boxes: boxes.count)
             for key in targets.keys { room.peers[key]?.handover = request }
-            handoverSignals[id] = signal
+            lock.withLock { handoverSignals[id] = signal }
             room.changed()
-            rooms[path.url] = room
+            slot = room
             return (nil, boxes)
         }
         if let result = asked.result { return result }
         _ = signal.wait(timeout: .now() + max(1, wait))
-        return lock.withLock {
+        let answer = lock.withLock { () -> Bool? in
             handoverSignals.removeValue(forKey: id)
-            let answer = handoverAnswers.removeValue(forKey: id)
-            if answer == nil, var room = rooms[path.url] {
-                // Lejárt: a kérdés eltűnik a gazda szerkesztőjéből.
+            return handoverAnswers.removeValue(forKey: id)
+        }
+        if answer == nil {
+            // Lejárt: a kérdés eltűnik a gazda szerkesztőjéből.
+            withRoom(path.url) { slot in
+                guard var room = slot else { return }
                 for (key, peer) in room.peers where peer.handover?.id == id { room.peers[key]?.handover = nil }
                 room.changed()
-                rooms[path.url] = room
+                slot = room
             }
-            switch answer {
-            case true?: return .granted(boxes: asked.boxes, how: "given")
-            case false?: return .declined
-            case nil: return .timeout
-            }
+        }
+        switch answer {
+        case true?: return .granted(boxes: asked.boxes, how: "given")
+        case false?: return .declined
+        case nil: return .timeout
         }
     }
 }

@@ -92,7 +92,8 @@ extension WorksheetStore {
     /// A cím szegmenseiből: lap (almappa főlapja vagy a szülőmappa `<név>.thnode` lapja), lap nélküli mappa, vagy a
     /// szülőmappa egy fájlja. nil: nincs ilyen (vagy érvénytelen) cím.
     package func locate(_ raw: [String]) -> FolderLocation? {
-        lock.withLock {
+        // Csak a nevek és a fájlok megléte számít: az élő lapokat nem kell előtte kiírni.
+        lock.keepingLive {
             if let path = try? WorksheetPath(raw) {
                 let resolved = resolvedLocked(path)
                 if let url = try? worksheetURL(resolved), isSheetFile(url) { return .sheet(resolved) }
@@ -148,7 +149,8 @@ extension WorksheetStore {
 
     /// A mappa tartalma a mappalistához (aki a projektet olvashatja).
     package func folderListing(_ folder: WorksheetPath, user: User?, unlocks: Set<String>) throws -> FolderListing {
-        try lock.withLock { try scanning { try folderListingLocked(folder, user: user, unlocks: unlocks) } }
+        // A lapokat a `read` adja (az élő lapot a memóriából), a fájllista a lapfájlokat nem mutatja: nem kell előtte kiírni.
+        try lock.keepingLive { try scanning { try folderListingLocked(folder, user: user, unlocks: unlocks) } }
     }
 
     private func folderListingLocked(_ folder: WorksheetPath, user: User?, unlocks: Set<String>) throws -> FolderListing {
@@ -580,7 +582,7 @@ extension WorksheetStore {
     }
 
     private func sheetlessProjectsUncached(user: User?, unlocks: Set<String>) -> [(path: WorksheetPath, access: DocumentAccess)] {
-        lock.withLock {
+        lock.keepingLive {
             let entries = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
             return entries.compactMap { entry -> (WorksheetPath, DocumentAccess)? in
                 guard isPlainFolder(entry), let path = try? WorksheetPath([entry.lastPathComponent.precomposedStringWithCanonicalMapping]),

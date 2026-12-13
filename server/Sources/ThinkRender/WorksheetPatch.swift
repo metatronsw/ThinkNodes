@@ -57,6 +57,8 @@ package struct WorksheetPatch: Codable, Equatable, Sendable {
     }
 
     /// Az érintett dobozok / vonalak (módosított, új és törölt): az ütközés objektumonként dől el.
+    /// Az érintett objektumok (módosított, új, törölt): a mentés ellenőrzése és összevetése ezekre szűkíthető.
+    package var touched: ChangedObjects { ChangedObjects(nodes: touchedNodes, edges: touchedEdges) }
     package var touchedNodes: Set<String> { Set(nodes.map(\.id)).union(removedNodes) }
     package var touchedEdges: Set<String> { Set(edges.map(\.id)).union(removedEdges) }
 
@@ -96,11 +98,13 @@ package struct WorksheetPatch: Codable, Equatable, Sendable {
     }
 
     /// A `new` lap különbsége az `old`-hoz képest: `between(old, new).applied(to: old)` tartalma a `new`-val egyezik.
-    package static func between(_ old: Worksheet, _ new: Worksheet) -> WorksheetPatch {
+    /// `among`: a hívó tudja, hogy a két lap legfeljebb ezekben a (meglévő) objektumokban tér el – csak ezek
+    /// hasonlítódnak össze (az új és a törölt objektumok, a sorrend és a lap mezői ettől függetlenül mindig).
+    package static func between(_ old: Worksheet, _ new: Worksheet, among scope: ChangedObjects? = nil) -> WorksheetPatch {
         var patch = WorksheetPatch()
         if SheetHeader(old) != SheetHeader(new) { patch.sheet = SheetHeader(new) }
-        (patch.nodes, patch.removedNodes, patch.nodeOrder) = changes(old.nodes, new.nodes, id: \.id)
-        (patch.edges, patch.removedEdges, patch.edgeOrder) = changes(old.edges, new.edges, id: \.id)
+        (patch.nodes, patch.removedNodes, patch.nodeOrder) = changes(old.nodes, new.nodes, id: \.id, only: scope?.nodes)
+        (patch.edges, patch.removedEdges, patch.edgeOrder) = changes(old.edges, new.edges, id: \.id, only: scope?.edges)
         return patch
     }
 
@@ -121,15 +125,34 @@ package struct WorksheetPatch: Codable, Equatable, Sendable {
         return result
     }
 
-    private static func changes<Item: Equatable>(_ old: [Item], _ new: [Item], id: KeyPath<Item, String>)
+    private static func changes<Item: Equatable>(_ old: [Item], _ new: [Item], id: KeyPath<Item, String>, only: Set<String>? = nil)
         -> (changed: [Item], removed: [String], order: [String]?) {
-        let before = Dictionary(old.map { ($0[keyPath: id], $0) }, uniquingKeysWith: { first, _ in first })
+        // A leggyakoribb eset (mozgatás, átírás): ugyanazok az objektumok ugyanabban a sorrendben – csak a megadottak
+        // hasonlítódnak össze, szótár és halmaz nélkül.
+        if let only, old.count == new.count, zip(old, new).allSatisfy({ $0[keyPath: id] == $1[keyPath: id] }) {
+            guard !only.isEmpty else { return ([], [], nil) }
+            return (zip(old, new).filter { only.contains($1[keyPath: id]) && $0 != $1 }.map { $1 }, [], nil)
+        }
+        let oldIDs = old.map { $0[keyPath: id] }
         let order = new.map { $0[keyPath: id] }
         let kept = Set(order)
-        let changed = new.filter { before[$0[keyPath: id]] != $0 }
-        let removed = old.map { $0[keyPath: id] }.filter { !kept.contains($0) }
+        let known: Set<String>, changed: [Item]
+        if let only {
+            // Csak a megadott objektumok tartalma hasonlítódik össze (a többi a hívó szerint változatlan); az új mindig megy.
+            known = Set(oldIDs)
+            let before = Dictionary(old.filter { only.contains($0[keyPath: id]) }.map { ($0[keyPath: id], $0) }, uniquingKeysWith: { first, _ in first })
+            changed = new.filter { item in
+                let key = item[keyPath: id]
+                return only.contains(key) ? before[key] != item : !known.contains(key)
+            }
+        } else {
+            let before = Dictionary(old.map { ($0[keyPath: id], $0) }, uniquingKeysWith: { first, _ in first })
+            known = Set(oldIDs)
+            changed = new.filter { before[$0[keyPath: id]] != $0 }
+        }
+        let removed = oldIDs.filter { !kept.contains($0) }
         // A sorrend külön csak akkor megy, ha nem a magától adódó: a megmaradtak a régi sorrendben, utánuk az újak.
-        let implied = old.map { $0[keyPath: id] }.filter { kept.contains($0) } + order.filter { before[$0] == nil }
+        let implied = oldIDs.filter { kept.contains($0) } + order.filter { !known.contains($0) }
         return (changed, removed, implied == order ? nil : order)
     }
 
@@ -151,5 +174,16 @@ package struct WorksheetPatch: Codable, Equatable, Sendable {
         let rank = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
         let listed = result.filter { rank[$0[keyPath: id]] != nil }.sorted { rank[$0[keyPath: id]]! < rank[$1[keyPath: id]]! }
         return listed + result.filter { rank[$0[keyPath: id]] == nil }
+    }
+}
+
+/// Egy lap megváltozott (módosított, új vagy törölt) objektumainak azonosítói: amit a hívó nem sorol fel, az egy már
+/// érvényes, tárolt laphoz képest biztosan változatlan (`Worksheet.validate(changedOnly:)`, `WorksheetPatch.between(_:_:among:)`).
+package struct ChangedObjects: Sendable, Equatable {
+    package var nodes: Set<String>
+    package var edges: Set<String>
+    package init(nodes: Set<String> = [], edges: Set<String> = []) {
+        self.nodes = nodes
+        self.edges = edges
     }
 }

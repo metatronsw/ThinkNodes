@@ -42,6 +42,7 @@ Hogyan olvasd:
 | 7. fázis | – | – | – |
 | böngészős próba javításai | – | – | – |
 | 8. fázis | 13 | 15 | 54 |
+| laponkénti zár, olcsóbb mentés | 13 | 18 | 35 |
 
 ## Mérések
 
@@ -307,7 +308,7 @@ formázása) – ezért lett ütemezett.
 Egységtesztek: `gestures.mjs` 44 szakasz rendben, `./test.sh --js collab editor` rendben, `./test.sh --swift collab` 33
 teszt rendben (a szerver kódja nem változott, csak a szerkesztő változatszáma).
 
-### 8. fázis (ez a commit): szinkronellenőrzés
+### 8. fázis (abfbd4b): szinkronellenőrzés
 
 | | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
 |---|---|---|---|
@@ -371,3 +372,85 @@ Egységtesztek: `./test.sh --swift collab worksheet access mcp` 141 teszt rendbe
 `syncCheckComparesFingerprints`, `syncCheckSurvivesRestoreAndFullSaves`); `./test.sh --js collab editor` rendben (új:
 `sheet-print.mjs`); `gestures.mjs` 45 szakasz (új: „Szinkronellenőrzés: a lap kódja, eltérésnél csendes újratöltés”);
 `live-frames-check.mjs` rendben.
+
+### Laponkénti zár és olcsóbb mentés (ez a commit)
+
+A felhasználó kérése (2026-12-13): „munkalaponkénti zár kell … maximálisan optimalizálod a szerver terhelést, és csak
+szükséges esetben lesz egész oldal mentés”. A 4. fázisnál a laponkénti zár kimaradt, mert úgy tűnt, a napló után a közös
+zár már csak rövid ideig foglalt. A mérés megcáfolta: a mentés nehéz része (kétszeri teljes ellenőrzés, teljes
+összevetés) a tároló közös zárja alatt futott, így egy forgalmas nagy lap minden más lapot megakasztott.
+
+Ami változott:
+
+- **Laponkénti zár** (`Collaboration`: `RoomBox`, `withRoom`): minden lap szobájának saját zárja van; a szobák jegyzékét
+  és a jelenlévők kivonatát rövid, levél-zár védi. Két szobazár egyszerre soha nincs fogva.
+- **A mentés nehéz része a tároló közös zárján kívül** (`WorksheetStore.update`, `deferred`): a közös zár alatt előbb
+  csak a jog és a sorszám ellenőrzése, a végén a rögzítés fut; a példányok egyeztetése, a lap ellenőrzése és az
+  összevetés a lap saját zárja alatt, a közös zár nélkül.
+- **Szűkített ellenőrzés és összevetés:** különbségként feltöltött mentésnél az objektumonkénti ellenőrzés és az
+  összevetés csak az érintett dobozokra és vonalakra fut (`Worksheet.validate(changedOnly:)`,
+  `WorksheetPatch.between(_:_:among:)`); a lap egészét érintő szabályok (egyedi azonosítók, vonalvégek, konténerlánc,
+  példánycsoportok) mindig. A tesztekben minden mentésnél a teljes változat is lefut, és az eredmények egyeznek
+  (`auditScopedSaves`).
+- **A napló sorának fájlírása** és **a teljes lapírás nehéz része** (kódolás, fájl megírása) a közös záron kívül fut; a
+  zár alatt a teljes írásból csak az ideiglenes fájl helyére tétele (átnevezés) marad.
+- **Teljes lapírás csak szükség esetén:** a szoba bezárásakor, leálláskor, a lap saját mezőinek (cím, háttér)
+  változásakor, 500 napló-sornál / 1 MB-nál, 5 perc szünet (eddig 10 mp) vagy 10 perc folyamatos szerkesztés (eddig
+  2 perc) után, és a tároló fájlokkal dolgozó műveletei előtt. A lapnyitáskor futó olvasók (jogok, listák,
+  bélyegkép-bélyeg, mappalista) már nem váltják ki.
+
+Zár-függetlenség (debug szerver; a könnyű lap: 300 doboz, 3 résztvevő, 12 mp – egyedül, majd úgy, hogy mellette az 1000
+dobozos lapon 10 résztvevő gépel; átlag / 95% / max, ms):
+
+| | kijelölés körútja | mentés körútja | mentett mozdulat |
+|---|---|---|---|
+| előtte (csak a laponkénti zárral): egyedül | 17,9 / 55,2 / 98,8 | 62,9 / 93 / 141,9 | 45 |
+| előtte: a terhelt lap mellett | **278,1** / 580,7 / 754,3 | **442,6** / 1004,5 / 1152,1 | 21 |
+| előtte: a terhelt lap maga | – | 983,6 / 1396,9 / 2105,6 | 136 mentés |
+| utána: egyedül | 12,9 / 20 / 36 | 28,6 / 34,7 / 50,8 | 46 |
+| utána: a terhelt lap mellett | **17,3** / 28,7 / 99,7 | **32,9** / 40 / 63,7 | 49 |
+| utána: a terhelt lap maga | – | 71,9 / 151,1 / 362,6 | 345 mentés |
+
+A laponkénti zár önmagában nem volt elég (az „előtte” sorok már azzal készültek): a tároló közös zárja volt a szűk
+keresztmetszet. Megismételt futás terhelt gépen (közben elindult egy böngésző): egyedül 20,6 / 43,3 ms, a terhelt lap
+mellett 21,7 / 40,8 ms (kijelölés / mentés átlaga) – a két érték ott is együtt mozog.
+
+Egy mentés költsége az 1000 dobozos lapon (debug, `saveCostProbe`, 20 ismétlés átlaga; `THINKNODES_SAVE_LOG=1`):
+
+| | előtte | utána |
+|---|---|---|
+| egy különbség-mentés összesen | 137,8 ms | 35,0 ms |
+| ebből a tároló közös zárja alatt | kb. 130 ms | kb. 4,7 ms (1,6 jog és sorszám + 3,2 rögzítés) |
+| lap ellenőrzése | 36,7 ms, kétszer | 8,8 ms, egyszer (szűkítve) |
+| összevetés | 16,9 ms | 5,6 ms (szűkítve) |
+| ujjlenyomat frissítése | 5,0 ms | 0,2 ms (a sorrend kódja csak sorrendváltozásnál) |
+
+A rögzített méréskészlet (`sync-measure.mjs`, debug szerver):
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 95 | 55 | 165 |
+| összes forgalom / mozdulat (KB) | 12.7 | 17.5 | 35.2 |
+| összes forgalom fel / le (KB) | 57 / 1153 | 35 / 927 | 102 / 5701 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3358 |
+| mentés (db, KB fel + le) | 95 db, 55 | 55 db, 41 | 165 db, 121 |
+| különbség a WebSocketen (db, KB) | 380 db, 92 | 210 db, 50 | 1485 db, 363 |
+| foglalás a WebSocketen (db, KB) | 794 db, 62 | 465 db, 36 | 3087 db, 243 |
+| pótlás a naplóból (db, KB) | 0 db, 0 | 10 db, 4 | 6 db, 2 |
+| jelenléti kérés (db, KB) | 226 db, 375 | 158 db, 264 | 423 db, 1263 |
+| sorszám-ütközés (412) | 0 | 0 | 0 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 0 | 0 / 0 |
+| kijelölés körútja: átlag / 95% (ms) | 20.5 / 42.2 | 265.1 / 1444.9 | 52.7 / 129.1 |
+| mentés körútja: átlag / 95% (ms) | 39.8 / 67.4 | 591.4 / 2131.6 | 93.4 / 194.6 |
+| konvergencia | rendben | rendben | rendben |
+| szinkronellenőrzés (a szerver ítélete) | 5 / 5 egyezik | 5 / 5 egyezik | 10 / 10 egyezik |
+
+A C forgatókönyvben ugyanannyi idő alatt 91 helyett 165 mozdulat mentődött (a mentés körútja 482,9 / 1031,1 ms-ról
+93,4 / 194,6 ms-ra, a kijelölésé 253,4 / 719,2 ms-ról 52,7 / 129,1 ms-ra ment le), ezért az egy mozdulatra jutó
+forgalom kisebb (54 → 35 KB: a jelenléti kérések több mozdulatra oszlanak). A B forgatókönyv körútjai a proxy
+véletlen akadásaitól függnek (kevesebb mozdulat fért bele, 71 → 55).
+
+Egységtesztek: a teljes `./test.sh --swift` kör 367 teszt rendben (új: `RoomLockTests` 3 teszt – a lapok zárjai
+függetlenek, a jelenlévők kivonata, párhuzamos terhelés teljes írásokkal; `scopedDiffAndValidationMatchFull`; a
+naplótesztben a lapcím változása azonnali fájlírás); `./test.sh --js collab editor` rendben. Böngészős próba ennél a
+commitnál nem futott (a következő, gépelést átalakító fázis végén fut).

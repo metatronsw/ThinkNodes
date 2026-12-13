@@ -71,7 +71,7 @@ js_files[routing]="wires.mjs"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
 js_files[highlight]="highlight.mjs source-layout.mjs"
 swift_files[worksheet]="ThinkNodesTests/WorksheetTests.swift ThinkNodesTests/HomePinTests.swift ThinkNodesTests/StaticCompressionTests.swift"
-swift_files[collab]="ThinkNodesTests/CollaborationTests.swift ThinkNodesTests/WorksheetPatchTests.swift ThinkNodesTests/SheetFingerprintTests.swift"
+swift_files[collab]="ThinkNodesTests/CollaborationTests.swift ThinkNodesTests/WorksheetPatchTests.swift ThinkNodesTests/SheetFingerprintTests.swift ThinkNodesTests/RoomLockTests.swift"
 js_files[collab]="sheet-patch.mjs sheet-print.mjs"
 swift_files[access]="ThinkNodesTests/AccessTests.swift ThinkNodesTests/AuditFixTests.swift ThinkNodesTests/AccountTests.swift"
 swift_files[files]="ThinkNodesTests/AttachmentTests.swift ThinkNodesTests/SharedFilesTests.swift ThinkNodesTests/FolderFilesTests.swift"
@@ -121,7 +121,7 @@ topics_for() {
         # Módosításalapú szinkron: a lapok különbsége két nyelven, közös esetekkel (docs/szinkron-modositasok-plan.md).
         Sources/*/WorksheetPatch.swift|Public/sheet-patch.js|Tests/Editor/sheet-patch.mjs|Tests/Fixtures/sheet-patch.json|Tests/ThinkNodesTests/WorksheetPatchTests.swift) echo collab ;;
         Sources/*/SheetFingerprint.swift|Tests/Editor/sheet-print.mjs|Tests/Fixtures/sheet-print.json|Tests/ThinkNodesTests/SheetFingerprintTests.swift) echo collab ;;
-        Tests/ThinkNodesTests/CollaborationTests.swift) echo collab ;;
+        Tests/ThinkNodesTests/CollaborationTests.swift|Tests/ThinkNodesTests/RoomLockTests.swift) echo collab ;;
         Tests/ThinkNodesTests/AccessTests.swift) echo access ;;
         Sources/*/NodeTypes.swift) echo "files worksheet" ;;
         Tests/ThinkNodesTests/AttachmentTests.swift|Tests/ThinkNodesTests/SharedFilesTests.swift) echo files ;;

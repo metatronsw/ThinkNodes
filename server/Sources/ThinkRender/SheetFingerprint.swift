@@ -47,20 +47,22 @@ package struct SheetFingerprint: Sendable, Equatable {
     /// A mentés különbségének átvezetése: `sheet` a módosítás utáni lap (a sorrendhez és a sorszámhoz).
     package mutating func apply(_ patch: WorksheetPatch, result sheet: Worksheet) {
         let encoder = JSONEncoder()
-        for id in patch.removedNodes { if let old = nodes.removeValue(forKey: id) { objects &-= old } }
-        for id in patch.removedEdges { if let old = edges.removeValue(forKey: id) { objects &-= old } }
+        // A sorrend kódja csak akkor számolódik újra, ha a sorrend változhatott (törlés, új objektum, átrendezés).
+        var reordered = patch.nodeOrder != nil || patch.edgeOrder != nil
+        for id in patch.removedNodes { if let old = nodes.removeValue(forKey: id) { objects &-= old; reordered = true } }
+        for id in patch.removedEdges { if let old = edges.removeValue(forKey: id) { objects &-= old; reordered = true } }
         for node in patch.nodes {
             let code = Self.code("n", node, encoder)
-            if let old = nodes.updateValue(code, forKey: node.id) { objects &-= old }
+            if let old = nodes.updateValue(code, forKey: node.id) { objects &-= old } else { reordered = true }
             objects &+= code
         }
         for edge in patch.edges {
             let code = Self.code("e", edge, encoder)
-            if let old = edges.updateValue(code, forKey: edge.id) { objects &-= old }
+            if let old = edges.updateValue(code, forKey: edge.id) { objects &-= old } else { reordered = true }
             objects &+= code
         }
         if let changed = patch.sheet { header = Self.code("s", changed, encoder) }
-        order = Self.order(sheet)
+        if reordered { order = Self.order(sheet) }
         revision = sheet.revision
     }
 

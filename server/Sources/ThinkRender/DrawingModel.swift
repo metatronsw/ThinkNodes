@@ -851,8 +851,12 @@ package struct Worksheet: Codable, Sendable, Equatable {
         }
     }
 
-    package func validate() throws {
-        guard duplicateConnections.isEmpty else {
+    /// `changedOnly`: a lap egy már érvényes (tárolt) lapból készült, és legfeljebb ezek az objektumai változtak – az
+    /// objektumonkénti (csak magától az objektumtól függő) ellenőrzés csak rajtuk fut; a lap egészét érintő szabályok
+    /// (egyedi azonosítók, vonalvégek, ismétlődő útvonal, példánycsoportok, csomópontok, konténerlánc) mindig.
+    package func validate(changedOnly scope: ChangedObjects? = nil) throws {
+        // Változatlan vonalak között nincs új ismétlődő útvonal (a tárolt lap érvényes volt).
+        guard scope?.edges.isEmpty == true || duplicateConnections.isEmpty else {
             throw RenderError(.invalid, reason: "Ezen az útvonalon már van kábel.")
         }
         if let appearance {
@@ -866,15 +870,18 @@ package struct Worksheet: Codable, Sendable, Equatable {
               (text?.utf8.count ?? 0) <= 100_000, validColor(backgroundColor),
               (6...160).contains(gridSpacing ?? 32),
               nodes.count <= 2_000, edges.count <= 4_000,
-              nodeIDs.count == nodes.count, Set(edges.map(\.id)).count == edges.count,
-              nodes.allSatisfy(\.isValid), edges.allSatisfy({
-                  validSlug($0.id) && $0.origin.isValid(in: nodeIDs) && $0.target.isValid(in: nodeIDs)
-                      && ($0.source == nil || $0.source != $0.target.node)
-                      && validColor($0.strokeColor) && (1...3).contains($0.size ?? 1)
-                      && Connection.validLabel($0.label) && Connection.validVia($0.via) && Connection.validViaAt($0.viaAt)
-                      && ($0.viaAt == nil || $0.via != nil)
-                      && ($0.type.isRouted || ($0.via == nil && $0.route == nil && $0.hops == nil)) && ($0.route == nil || $0.route == "manual")
-                      && Connection.validVia($0.hops) && Connection.validCuts($0.cuts) && ($0.cuts == nil || $0.type == .circuit)
+              nodeIDs.count == nodes.count, scope?.edges.isEmpty == true || Set(edges.map(\.id)).count == edges.count,
+              nodes.allSatisfy({ node in (scope.map { !$0.nodes.contains(node.id) } ?? false) || node.isValid }), edges.allSatisfy({ edge in
+                  // A vonalvégek a dobozoktól függnek (törölt doboz): minden vonalon; a többi a vonal saját adata.
+                  guard edge.origin.isValid(in: nodeIDs) && edge.target.isValid(in: nodeIDs) else { return false }
+                  if let scope, !scope.edges.contains(edge.id) { return true }
+                  return validSlug(edge.id)
+                      && (edge.source == nil || edge.source != edge.target.node)
+                      && validColor(edge.strokeColor) && (1...3).contains(edge.size ?? 1)
+                      && Connection.validLabel(edge.label) && Connection.validVia(edge.via) && Connection.validViaAt(edge.viaAt)
+                      && (edge.viaAt == nil || edge.via != nil)
+                      && (edge.type.isRouted || (edge.via == nil && edge.route == nil && edge.hops == nil)) && (edge.route == nil || edge.route == "manual")
+                      && Connection.validVia(edge.hops) && Connection.validCuts(edge.cuts) && (edge.cuts == nil || edge.type == .circuit)
               })
         else {
             throw RenderError(.invalid, reason: "Érvénytelen munkalapadat.")

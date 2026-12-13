@@ -72,3 +72,32 @@ package final class SystemAlerts: @unchecked Sendable {
         return String(format: "%.1f GB", gb) + " (\(percent)%)"
     }
 }
+
+/// Hibakereséshez és méréshez (`THINKNODES_SAVE_LOG=1`): egy mentés szakaszainak ideje a szerver hibakimenetére
+/// (`save: <lap> összesen 12.3 ms | betöltés 0.4 | …`). Kikapcsolva nem mér és nem ír semmit.
+package struct SaveTrace {
+    package static let enabled = ProcessInfo.processInfo.environment["THINKNODES_SAVE_LOG"] != nil
+    private let start = ContinuousClock.now
+    private var last = ContinuousClock.now
+    private var parts: [String] = []
+
+    package init() {}
+
+    private static func milliseconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15
+    }
+
+    /// Az előző jel óta eltelt idő a megadott néven.
+    package mutating func mark(_ name: String) {
+        guard Self.enabled else { return }
+        let now = ContinuousClock.now
+        parts.append(name + " " + String(format: "%.2f", Self.milliseconds(last.duration(to: now))))
+        last = now
+    }
+
+    package func report(_ title: String) {
+        guard Self.enabled else { return }
+        let total = String(format: "%.2f", Self.milliseconds(start.duration(to: .now)))
+        FileHandle.standardError.write(Data(("save: " + title + " összesen " + total + " ms | " + parts.joined(separator: " | ") + "\n").utf8))
+    }
+}

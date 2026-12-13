@@ -329,9 +329,9 @@ import ThinkMcp
     let store = try WorksheetStore(root: root)
     let live = Collaboration(store: store)
     // Bő tartalékkal (teljes tesztfuttatásnál, terhelés alatt a várakozások elhúzódnak – 400 ms-os foglalásnál és 150 ms
-    // tartaléknál a teljes futásban ingadozott): a foglalási idő 1,5 mp; a tevékenység utáni ellenőrzés 0,6 mp-nél jön
-    // (0,9 mp tartalék), a tétlenség 1,8 mp-nél.
-    live.idleHold = .milliseconds(1500)
+    // tartaléknál, majd 1,5 mp-es foglalásnál és 0,9 mp tartaléknál is ingadozott a teljes futásban): a foglalási idő
+    // 3 mp; a tevékenység utáni ellenőrzés 1 mp-nél jön (2 mp tartalék), a tétlenség 3,6 mp-nél.
+    live.idleHold = .milliseconds(3000)
     live.disconnectGrace = .milliseconds(300)
     let path = try WorksheetPath(["main", "idle"])
     let a = User(name: "anna", role: .admin, passwordHash: "")
@@ -348,12 +348,12 @@ import ThinkMcp
     // Friss foglalás: nem vehető át.
     #expect(throws: Abort.self) { try act(b, "select", node: "box") }
     // Tevékenység közben (a foglalási időn túl is) nem vehető át.
-    try await Task.sleep(for: .milliseconds(1000))
+    try await Task.sleep(for: .milliseconds(2200))
     live.noteActivity(path, client: a.name)
-    try await Task.sleep(for: .milliseconds(600))
+    try await Task.sleep(for: .milliseconds(1000))
     #expect(throws: Abort.self) { try act(b, "select", node: "box") }
     // Tétlen: a többiek látják (idle), és átvehető.
-    try await Task.sleep(for: .milliseconds(1200))
+    try await Task.sleep(for: .milliseconds(2600))
     let seen = try act(b, "poll")
     #expect(seen.participants.first { $0.name == "anna" }?.idle == true)
     let taken = try act(b, "select", node: "box")
@@ -876,6 +876,7 @@ private struct PatchRoom {
     init() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-patchup-\(UUID())")
         store = try WorksheetStore(root: root)
+        store.auditScopedSaves = true
         live = Collaboration(store: store)
         path = try WorksheetPath(["feltoltes"])
         sheet = try store.open(path, user: user)
@@ -901,7 +902,11 @@ private struct PatchRoom {
     }
 
     func current() throws -> Worksheet { try store.load(path, user: user) }
-    func cleanUp() { try? FileManager.default.removeItem(at: root) }
+    /// A szűkített mentés (csak az érintett objektumok ellenőrzése és összevetése) minden mentésnél a teljessel egyezett.
+    func cleanUp() {
+        #expect(store.scopedMismatches.withLock { $0 } == 0, "a szűkített mentés eltért a teljestől")
+        try? FileManager.default.removeItem(at: root)
+    }
 }
 
 private func node(_ sheet: Worksheet, _ id: String) -> Idea? { sheet.nodes.first { $0.id == id } }
@@ -1122,8 +1127,14 @@ private extension PatchRoom {
     // A tároló más művelete (itt: mentett állapot készítése) előbb kiírja az élő lapot.
     _ = try room.store.saveVersion(room.path, user: room.user, unlocks: [])
     #expect(try room.diskRevision() == first + 3 && !room.journalExists)
+    // A lap saját mezőinek (cím, háttér) változása azonnal a fájlba kerül: a listák a fájl változásából veszik észre.
+    _ = try room.send("a", base: try room.current()) { $0.nodes[0].text = "Függő" }
+    #expect(room.store.livePending(room.path))
+    let titled = try room.send("a", base: try room.current()) { $0.title = "Új cím" }
+    #expect(try !room.store.livePending(room.path) && !room.journalExists && room.diskRevision() == titled.revision)
+    #expect(try Worksheet.decodeFile(Data(contentsOf: room.file)).title == "Új cím")
     // Visszaállítás: teljes írás, napló nélkül.
-    _ = try room.send("a", base: try room.current()) { $0.title = "Függő" }
+    _ = try room.send("a", base: try room.current()) { $0.nodes[0].text = "Függő megint" }
     var restored = room.sheet
     restored.revision = try room.current().revision
     let reset = try room.live.update(room.path, sheet: restored, user: room.user, client: nil, restoring: true)
@@ -1137,7 +1148,7 @@ private extension PatchRoom {
     room.store.liveIdle = 3600
     let first = room.sheet.revision
     _ = try room.send("a", base: room.sheet) { $0.nodes[0].text = "Megmarad" }
-    _ = try room.send("a", base: try room.current()) { $0.nodes[1].position = Point(x: 640, y: 320); $0.title = "Naplóból" }
+    _ = try room.send("a", base: try room.current()) { $0.nodes[1].position = Point(x: 640, y: 320); $0.nodes[2].text = "Naplóból" }
     let expected = try room.current()
     #expect(try room.diskRevision() == first)
     // Megszakadt írás: fél sor a napló végén.

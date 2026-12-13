@@ -394,7 +394,7 @@ package final class WorksheetStore: @unchecked Sendable {
     private var boxDrawingOrder: [String] = []
 
     package func nextTester() -> String {
-        lock.withLock { testerCount += 1; return "Tester" + String(testerCount) }
+        lock.keepingLive { testerCount += 1; return "Tester" + String(testerCount) }
     }
 
     let files = FileManager.default
@@ -416,6 +416,7 @@ package final class WorksheetStore: @unchecked Sendable {
         webDependencies = WebDependencies(root: self.root)
         alerts = SystemAlerts(root: self.root)
         lock.entering = { [unowned self] function in self.flushPending(for: function) }
+        lock.preparing = { [unowned self] in self.flushOutside() }
     }
 
     func folder(_ path: WorksheetPath) throws -> URL {
@@ -764,7 +765,8 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     private func childSheetCountUncached(_ parent: WorksheetPath, user: User?, unlocks: Set<String>) throws -> Int {
-        try lock.withLock { try scanning {
+        // Csak neveket és jogokat olvas: az élő lapokat nem kell előtte kiírni.
+        try lock.keepingLive { try scanning {
             var count = 0
             func add(_ folder: [String], _ names: [String]) {
                 for name in names {
@@ -801,7 +803,8 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     private func listUncached(user: User?, childrenOf parent: WorksheetPath?, rootsOnly: Bool, recursive: Bool, unlocks: Set<String>) throws -> [(path: WorksheetPath, worksheet: Worksheet)] {
-        try lock.withLock { try scanning {
+        // A lapokat a `read` adja (az élő lapot a memóriából): az élő lapokat nem kell előtte kiírni.
+        try lock.keepingLive { try scanning {
             var result: [(path: WorksheetPath, worksheet: Worksheet)] = []
             func add(_ folder: [String], _ names: [String]) {
                 for name in names {
@@ -1042,7 +1045,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// A mappák megjelenített neve az útvonal mentén (projekt, almappák): a beállításfájl `title` mezője, hiányában a
     /// fizikai név. A fejléc útvonala és az oldaltérkép ezt mutatja.
     package func folderTitles(_ parts: [String]) -> [String] {
-        lock.withLock {
+        lock.keepingLive {
             var directory = root
             return parts.map { part in
                 directory = directory.appendingPathComponent(part)
@@ -1329,9 +1332,10 @@ package final class WorksheetStore: @unchecked Sendable {
     private let pendingThumbs = Locked<[String: (path: WorksheetPath, due: Date, urgent: Bool)]>([:])
     private let thumbnailMadeHandler = Locked<(@Sendable (WorksheetPath) -> Void)?>(nil)
     /// Az élő lap teljes kiírásának feltételei: ennyi csend után (mp), folyamatos szerkesztésnél legkésőbb ennyi idő
-    /// múlva (mp), illetve ekkora naplónál (sor, bájt).
-    package var liveIdle: TimeInterval = 10
-    package var liveMaxAge: TimeInterval = 120
+    /// múlva (mp), illetve ekkora naplónál (sor, bájt). A teljes írás drága (a tároló közös zárja alatt fut), ezért ritka:
+    /// a módosítások a naplóban addig is lemezen vannak; a szoba bezárása és a leállás mindig kiírja a lapot.
+    package var liveIdle: TimeInterval = 300
+    package var liveMaxAge: TimeInterval = 600
     package var liveMaxLines = 500
     package var liveMaxBytes = 1 << 20
     private let sheetOccupiedHandler = Locked<(@Sendable (String) -> Bool)?>(nil)
@@ -1765,7 +1769,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     package func thumbnailStamp(_ path: WorksheetPath) -> Int {
-        lock.withLock { thumbnailStampLocked(path) }
+        lock.keepingLive { thumbnailStampLocked(path) }
     }
 
     /// Új bélyegkép elkészülte után (időzített készítés): a szerver ezzel ébreszti a lapot mutató oldalakat (PageUpdates),
@@ -1908,7 +1912,7 @@ package final class WorksheetStore: @unchecked Sendable {
     /// Belépés nélkül is olvasható-e a lap (publikus projekt, jelszó nélkül, nem kötelező a belépés): a közösségi előnézet
     /// (Open Graph címkék) csak ilyenkor kerül az oldalra.
     package func publiclyReadable(_ path: WorksheetPath) -> Bool {
-        lock.withLock {
+        lock.keepingLive {
             guard (try? readSettings().requireLogin) == false, let ctx = try? context(path) else { return false }
             return accessLocked(ctx, user: nil, unlocks: []).readable
         }
@@ -2489,26 +2493,27 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     /// `deferred`: a lap nem íródik ki azonnal (élő lap a memóriában; a hívó a különbséget a naplóba fűzi: `appendJournal`,
-    /// vagy teljes írást kér: `flushLive`). Csak a közös szerkesztés nyitott szobájából (Collaboration.updateLocked).
+    /// vagy teljes írást kér: `flushLive`). Csak a közös szerkesztés nyitott szobájából (Collaboration.updateLocked),
+    /// a lap saját (szoba-) zárja alatt hívva. Ilyenkor a mentés nehéz, tisztán számító része – a példányok egyeztetése és
+    /// a lap ellenőrzése – a tároló zárja NÉLKÜL fut: a közös zár alatt előtte csak a jog és a sorszám ellenőrzése, utána
+    /// a rögzítés történik, így egy nagy lap mentése nem tartja fel a többi lap kéréseit. Ha a két rész között a lap
+    /// megváltozott (a szobát megkerülő írás), a kérés 412-t kap.
+    /// `touched`: a hívó tudja, hogy a beküldött lap a mostanihoz képest legfeljebb ezekben az objektumokban változott
+    /// (különbségként feltöltött mentés) – az objektumonkénti ellenőrzés és az összevetés csak rajtuk (és a szerver által
+    /// kezelt dobozokon: példány, fájl, link) fut. `diff`: a mentett lap különbsége a mentés előttihez képest.
     package func update(_ path: WorksheetPath, worksheet: Worksheet, user: User?, restoring: Bool = false, unlocks: Set<String> = [],
-                deferred: Bool = false, checkSelection: (Worksheet) throws -> Void = { _ in }) throws -> Worksheet {
+                deferred: Bool = false, touched: ChangedObjects? = nil, diff: ((WorksheetPatch) -> Void)? = nil,
+                checkSelection: (Worksheet) throws -> Void = { _ in }) throws -> Worksheet {
         var released: [ReleasedSheet] = []
-        let result = try lock.run(keepingLive: deferred) { () throws -> Worksheet in
-            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
-            let ctx = try context(path)
-            var next = ctx
-            let current = try read(worksheetURL(path))
-            guard accessLocked(ctx, user: user, unlocks: unlocks).editable else { throw Abort(.forbidden) }
-            guard worksheet.revision == current.revision else {
-                throw Abort(.preconditionFailed, reason: "A munkalapot közben más módosította. A helyi változtatásaid megmaradtak.")
-            }
-            try checkSelection(current)
+        func checkLinks() throws {
             for node in worksheet.nodes {
                 if let link = node.link, !link.isValid || (link.worksheetLink != nil && link.worksheetLink?.destination(from: path) == nil) {
                     throw Abort(.unprocessableEntity, reason: "Érvénytelen link. Adj meg egy munkalapútvonalat, .web mappát vagy HTTP(S) webcímet.")
                 }
             }
-            released += restoreArchivedShared(worksheet, previous: current, at: path, user: user, unlocks: unlocks)
+        }
+        /// A beküldött lap mentésre kész alakja (tisztán számító; a tároló állapotához nem nyúl).
+        func normalized(_ current: Worksheet, scope: inout ChangedObjects?) throws -> Worksheet {
             var updated = worksheet
             if current.appearance != nil && updated.appearance == nil { throw Abort(.unprocessableEntity) }
             // A szerkesztő még a közben törölt témát küldheti: mentéskor is az alaptémára vált (Theme.swift repairAppearance).
@@ -2518,8 +2523,81 @@ package final class WorksheetStore: @unchecked Sendable {
             updated.resetRevision = restoring ? updated.revision : current.resetRevision
             // Példányok: a megváltozott tag közös mezői a csoport többi tagjára (docs/instance-plan.md).
             try updated.syncInstances(from: current)
-            try updated.validate()
+            // Amit a szerver kezel vagy betöltéskor kiegészít (példányok egyeztetése; fájl- és linkdobozok feloldott
+            // mezői: `resolvedFileNames`), az a felsoroltakon túl is eltérhet a tárolt laptól: ezek is ellenőrizendők.
+            if scope != nil {
+                for node in updated.nodes where node.instance != nil || node.file != nil || node.link != nil { scope?.nodes.insert(node.id) }
+            }
+            try updated.validate(changedOnly: scope)
             updated.schemaVersion = Worksheet.currentSchema
+            return updated
+        }
+        var prepared: (base: Worksheet, updated: Worksheet)?
+        var change: WorksheetPatch?
+        // Érint-e a mentés fájlt vagy .web képet (átnevezés, lomtárból visszahozott fájl, törlendő pillanatkép).
+        var fileWork = true
+        var trace = SaveTrace()
+        defer { if deferred { trace.report("tároló " + path.url) } }
+        if deferred && !restoring {
+            let current = try lock.keepingLive { () throws -> Worksheet in
+                if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+                let ctx = try context(path)
+                let current = try read(worksheetURL(path))
+                guard accessLocked(ctx, user: user, unlocks: unlocks).editable else { throw Abort(.forbidden) }
+                guard worksheet.revision == current.revision else {
+                    throw Abort(.preconditionFailed, reason: "A munkalapot közben más módosította. A helyi változtatásaid megmaradtak.")
+                }
+                return current
+            }
+            trace.mark("zár alatt: jog, sorszám")
+            // Innen a tároló zárja nélkül (a lap zárja a hívónál): foglalások, linkek, példányok, ellenőrzés, összevetés.
+            try checkSelection(current)
+            try checkLinks()
+            trace.mark("foglalások, linkek")
+            var scope = touched
+            let updated = try normalized(current, scope: &scope)
+            trace.mark("példányok, ellenőrzés")
+            if let scope {
+                change = WorksheetPatch.between(current, updated, among: scope)
+                trace.mark("összevetés")
+                if let change {
+                    func bound(_ node: Idea) -> Bool { node.file != nil || node.webSnapshot != nil || node.webManual != nil || node.webPlain != nil }
+                    let ids = change.touchedNodes
+                    fileWork = change.nodes.contains(where: bound) || (!ids.isEmpty && current.nodes.contains { ids.contains($0.id) && bound($0) })
+                }
+                if auditScopedSaves {
+                    let full = WorksheetPatch.between(current, updated)
+                    if full != change || (try? updated.validate()) == nil { scopedMismatches.withLock { $0 += 1 } }
+                }
+            }
+            prepared = (current, updated)
+        }
+        let result = try lock.run(keepingLive: deferred) { () throws -> Worksheet in
+            if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
+            let ctx = try context(path)
+            var next = ctx
+            let current = try read(worksheetURL(path))
+            guard accessLocked(ctx, user: user, unlocks: unlocks).editable else { throw Abort(.forbidden) }
+            guard worksheet.revision == current.revision else {
+                throw Abort(.preconditionFailed, reason: "A munkalapot közben más módosította. A helyi változtatásaid megmaradtak.")
+            }
+            var updated: Worksheet
+            if let prepared {
+                updated = prepared.updated
+                if !fileWork {
+                    // Fájlt és .web képet nem érintő mentés (a szokásos eset): a zár alatt csak a rögzítés marad.
+                    let url = try worksheetURL(path)
+                    if !holdLive(updated, at: url) { try write(updated, to: url) }
+                    return updated
+                }
+                released += restoreArchivedShared(worksheet, previous: current, at: path, user: user, unlocks: unlocks)
+            } else {
+                try checkSelection(current)
+                try checkLinks()
+                released += restoreArchivedShared(worksheet, previous: current, at: path, user: user, unlocks: unlocks)
+                var whole: ChangedObjects?
+                updated = try normalized(current, scope: &whole)
+            }
             let url = try worksheetURL(path)
             let directory = ctx.directory
             var metadata = ctx.local
@@ -2602,7 +2680,12 @@ package final class WorksheetStore: @unchecked Sendable {
                     metadata.archivedFiles = archived.isEmpty ? nil : archived
                     next.rules[directory] = metadata
                 }
-                try updated.validate()
+                if prepared == nil { try updated.validate() }
+                else if !renames.isEmpty {
+                    // Átnevezett fájl: a név a rá hivatkozó többi dobozban is megváltozott – teljes ellenőrzés és összevetés.
+                    try updated.validate()
+                    change = nil
+                }
                 try persist(next, previous: ctx)
                 if deferred && !restoring && holdLive(updated, at: url) {
                     // Az élő lap a memóriában érvényes; a lemezre a napló sora, majd a teljes írás viszi.
@@ -2630,9 +2713,16 @@ package final class WorksheetStore: @unchecked Sendable {
             for source in restoredFromTrash { released += takeReleasedNote(source) }
             return updated
         }
+        trace.mark("zár alatt: rögzítés")
         announceReleased(released, user: user, unlocks: unlocks)
+        if let diff, let prepared { diff(change ?? WorksheetPatch.between(prepared.base, result)) }
         return result
     }
+
+    /// Tesztekhez: a szűkített (csak az érintett objektumokra futó) mentésnél a teljes összevetés és ellenőrzés is lefut;
+    /// ha más eredményt adna, a számláló nő.
+    package var auditScopedSaves = false
+    package let scopedMismatches = Locked(0)
 
     /// A „password” művelet hash-ét a hívó a zárakon kívül számolja ki (`passwordHash(for:)`).
     package static func passwordHash(for operation: DocumentAction) throws -> String? {
@@ -4507,7 +4597,7 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     package func serverRaster(project: String) -> (site: Bool, project: Bool) {
-        lock.withLock {
+        lock.keepingLive {
             let site = (try? readSettings().serverRaster) == true
             guard !project.isEmpty, !project.hasPrefix("."), !project.contains("/"), !project.contains("\\"),
                   let url = try? settingsURL(root.appendingPathComponent(project, isDirectory: true)),
@@ -4518,7 +4608,7 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// A külső AI (MCP) elérheti-e a projektet (a projekt beállítása; alapból igen). Nem létező projektnél hamis.
     package func mcpEnabled(project: String) -> Bool {
-        lock.withLock {
+        lock.keepingLive {
             guard !project.isEmpty, !project.hasPrefix("."), !project.contains("/"), !project.contains("\\"),
                   let url = try? settingsURL(root.appendingPathComponent(project, isDirectory: true)),
                   files.fileExists(atPath: url.path), let rule = try? readPolicy(url) else { return false }
@@ -4657,10 +4747,11 @@ package final class WorksheetStore: @unchecked Sendable {
     // MARK: Élő lap és napló (docs/szinkron-modositasok-plan.md, 4. fázis)
     // Nyitott szobában a mentés nem írja ki a teljes lapot: az új lap a memóriában érvényes (`liveSheets`, a `read` ezt
     // adja), a különbsége pedig egy sorként a lap melletti naplóba kerül (`.<lap>.thnode.journal`). A teljes írás
-    // (`flushLive`) a szerkesztés szünetében (`liveIdle`), folyamatos szerkesztésnél legkésőbb `liveMaxAge` után, nagy
-    // naplónál, a szoba bezárásakor, leálláskor, és a tároló minden más művelete előtt (StoreLock.withLock) történik meg –
-    // így a fájlokkal dolgozó műveletek (másolás, áthelyezés, export, bélyegkép) mindig a mostani állapotot találják.
-    // Összeomlás után az első olvasás a naplót a fájlra játssza (`recoverJournal`). Minden a tároló zárja alatt fut.
+    // (`flushLive`) csak szükség esetén történik meg: a szoba bezárásakor, leálláskor, nagy naplónál, hosszú szünet
+    // (`liveIdle`) vagy hosszú folyamatos szerkesztés (`liveMaxAge`) után, és a tároló minden más (nem forró) művelete
+    // előtt (StoreLock.withLock) – így a fájlokkal dolgozó műveletek (másolás, áthelyezés, export, bélyegkép) mindig a
+    // mostani állapotot találják. Összeomlás után az első olvasás a naplót a fájlra játssza (`recoverJournal`).
+    // Az élő lapok nyilvántartása a tároló zárja alatt változik; a napló sorának fájlírása azon kívül (`appendJournal`).
     private struct LiveSheet {
         var value: Worksheet
         /// A lapfájl bélyege, amire az élő lap épül (a napló első sora is ezt rögzíti).
@@ -4669,6 +4760,8 @@ package final class WorksheetStore: @unchecked Sendable {
         var touched = Date()
         var lines = 0
         var bytes = 0
+        /// A szünetet figyelő időzítő esedékessége (laponként egy időzítő él; nil: nincs).
+        var watch: Date?
     }
 
     private func journalFile(_ url: URL) -> URL {
@@ -4700,48 +4793,130 @@ package final class WorksheetStore: @unchecked Sendable {
 
     /// Az élő lap utolsó mentésének különbsége a naplóba (a `deferred` mentés után a hívó hívja). Ha a napló nem írható,
     /// vagy túl nagyra nőtt, a teljes lap íródik ki.
+    ///
+    /// A sor kódolása és a fájlírás a tároló zárja NÉLKÜL történik (a hívó a lap saját zárját tartja, így egy lap sorai
+    /// nem keverednek): a közös zár alatt csak a nyilvántartás frissül. Ha közben egy másik művelet a teljes lapot kiírta
+    /// (és a naplót törölte), a sor fölösleges: a kiírt lap már tartalmazza.
     package func appendJournal(_ path: WorksheetPath, patch: WorksheetPatch) {
-        var idle: (key: String, wait: TimeInterval)?
-        lock.keepingLive {
-            guard let url = try? worksheetURL(path) else { return }
+        // A lap saját mezőinek változása (cím, háttér, téma: ritka) azonnal a fájlba kerül: a listák és az oldaltérkép a
+        // fájl (a mappa) változásából veszik észre.
+        guard let from = patch.from, patch.sheet == nil else { return flushLive(path) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        guard let line = try? encoder.encode(patch) + Data([10]) else { return flushLive(path) }
+        // 1. A zár alatt: a nyilvántartás; nagyra nőtt vagy régi naplónál a teljes írás (utána, a záron kívül).
+        var full = false
+        let step = lock.keepingLive { () -> (journal: URL, header: Data?)? in
+            guard let url = try? worksheetURL(path) else { return nil }
             let key = url.standardizedFileURL.path
-            guard var live = liveSheets[key] else { return }
-            guard live.value.revision == patch.rev, let from = patch.from else { flushLive(key, url: url); return }
-            do {
-                let journal = journalFile(url)
-                var data = Data()
-                if live.lines == 0 {
-                    data += try JSONEncoder().encode(JournalHeader(revision: from, size: live.base.size, modified: live.base.modified?.timeIntervalSince1970)) + Data([10])
-                    try Data().write(to: journal, options: .atomic)
-                }
-                let line = JSONEncoder()
-                line.outputFormatting = [.withoutEscapingSlashes]
-                data += try line.encode(patch) + Data([10])
-                let handle = try FileHandle(forWritingTo: journal)
-                defer { try? handle.close() }
-                try handle.seekToEnd()
-                try handle.write(contentsOf: data)
-                live.lines += 1
-                live.bytes += data.count
-                live.touched = Date()
-                liveSheets[key] = live
-                if live.lines >= liveMaxLines || live.bytes >= liveMaxBytes || Date().timeIntervalSince(live.since) >= liveMaxAge {
-                    flushLive(key, url: url)
-                } else { idle = (key, liveIdle) }
-            } catch {
-                flushLive(key, url: url)
+            guard var live = liveSheets[key] else { return nil }
+            guard live.value.revision == patch.rev else { full = true; return nil }
+            var header: Data?
+            if live.lines == 0 {
+                header = (try? JSONEncoder().encode(JournalHeader(revision: from, size: live.base.size, modified: live.base.modified?.timeIntervalSince1970))).map { $0 + Data([10]) }
+                guard header != nil else { full = true; return nil }
             }
+            live.lines += 1
+            live.bytes += line.count + (header?.count ?? 0)
+            live.touched = Date()
+            let due = live.touched.addingTimeInterval(liveIdle)
+            let watch = live.watch.map { due < $0 } ?? true
+            if watch { live.watch = due }
+            liveSheets[key] = live
+            if live.lines >= liveMaxLines || live.bytes >= liveMaxBytes || Date().timeIntervalSince(live.since) >= liveMaxAge {
+                full = true
+                return nil
+            }
+            if watch { watchIdle(key, due: due) }
+            return (journalFile(url), header)
         }
-        if let idle {
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + idle.wait + 0.05) { [weak self] in self?.flushIdle(idle.key) }
+        guard let step else { if full { flushLive(path) }; return }
+        // 2. A zár nélkül: a sor a naplófájl végére (az első sor előtt a fejléc, új fájlba).
+        do {
+            if let header = step.header { try header.write(to: step.journal, options: .atomic) }
+            let handle = try FileHandle(forWritingTo: step.journal)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: line)
+        } catch {
+            // Nem írható napló: a teljes lap íródik ki (ha közben már kiíródott, nincs teendő).
+            flushLive(path)
         }
     }
 
-    /// A szerkesztés szünetében (az utolsó mentés óta `liveIdle` telt el) a teljes lap kiíródik.
-    private func flushIdle(_ key: String) {
+    /// Egy lap teljes kiírása, ha van függő (csak a naplóban lévő) módosítása.
+    package func flushLive(_ path: WorksheetPath) {
+        guard let key = lock.keepingLive({ (try? worksheetURL(path))?.standardizedFileURL.path }) else { return }
+        flushOutside(only: key)
+        // Ami így nem sikerült (közben új mentés jött, vagy a fájl nem írható): a zár alatt, a hiba jelzésével.
+        lock.keepingLive { flushLive(key, url: URL(fileURLWithPath: key)) }
+    }
+
+    /// A függő élő lapok (`only`: egyetlen lap) teljes kiírása úgy, hogy a nehéz rész – a lap kódolása és a fájl megírása –
+    /// a tároló zárja NÉLKÜL fut: a lap egy ideiglenes fájlba készül, a zár alatt már csak a helyére kerül (átnevezés),
+    /// ha közben az élő lap és a lapfájl nem változott. Egyszerre egy ilyen kiírás fut (`flushGate`). Ami kimarad (közben
+    /// új mentés érkezett, hiba), az függőben marad: a hívó vagy a következő alkalom a zár alatt írja ki.
+    private func flushOutside(only: String? = nil) {
+        guard lock.keepingLive({ only.map { liveSheets[$0] != nil } ?? !liveSheets.isEmpty }) else { return }
+        flushGate.lock()
+        defer { flushGate.unlock() }
+        let pending = lock.keepingLive { liveSheets.filter { only == nil || $0.key == only }.map { (key: $0.key, value: $0.value.value, base: $0.value.base) } }
+        guard !pending.isEmpty else { return }
+        let writer = JSONEncoder()
+        writer.outputFormatting = encoder.outputFormatting
+        for item in pending {
+            let url = URL(fileURLWithPath: item.key)
+            let temp = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".write-" + UUID().uuidString)
+            guard let data = try? writer.encode(item.value) + Data([10]), (try? data.write(to: temp)) != nil else {
+                try? files.removeItem(at: temp)
+                continue
+            }
+            let placed = lock.keepingLive { () -> Bool in
+                guard let live = liveSheets[item.key], live.base == item.base, live.value.revision == item.value.revision,
+                      stamp(url) == live.base else { return false }
+                if scan != nil { scan = Scan() }
+                invalidate(url)
+                guard rename(temp.path, url.path) == 0 else { return false }
+                liveNote("write \(url.lastPathComponent) rev \(live.value.revision), \(live.lines) sor (záron kívül)")
+                liveSheets.removeValue(forKey: item.key)
+                try? files.removeItem(at: journalFile(url))
+                // A kiírt érték marad a gyorsítótárban (nem kell a fájlt újra beolvasni és ellenőrizni).
+                if let fresh = stamp(url) { sheetCache[item.key] = (fresh, live.value) }
+                return true
+            }
+            if !placed { try? files.removeItem(at: temp) }
+        }
+    }
+    private let flushGate = NSLock()
+
+    /// A szünetet figyelő időzítő: laponként egy él (nem mentésenként egy), a lejártakor nézi meg, eltelt-e a csend.
+    private func watchIdle(_ key: String, due: Date) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + max(0, due.timeIntervalSinceNow) + 0.05) { [weak self] in
+            self?.flushIdle(key, due: due)
+        }
+    }
+
+    /// A szerkesztés hosszú szünetében (az utolsó mentés óta `liveIdle` telt el) a teljes lap kiíródik; ha közben volt
+    /// mentés, az időzítő a hátralévő időre újraindul.
+    private func flushIdle(_ key: String, due: Date) {
+        var expired = false
         lock.keepingLive {
-            guard let live = liveSheets[key], Date().timeIntervalSince(live.touched) >= liveIdle else { return }
-            flushLive(key, url: URL(fileURLWithPath: key))
+            // Régi (közben lecserélt) időzítő, vagy a lap már kiíródott.
+            guard let live = liveSheets[key], live.watch == due else { return }
+            let rest = liveIdle - Date().timeIntervalSince(live.touched)
+            if rest > 0.01 {
+                let next = Date().addingTimeInterval(rest)
+                liveSheets[key]?.watch = next
+                watchIdle(key, due: next)
+            } else {
+                // Sikertelen írásnál a következő mentés indít új időzítőt.
+                liveSheets[key]?.watch = nil
+                expired = true
+            }
+        }
+        if expired {
+            flushOutside(only: key)
+            lock.keepingLive { flushLive(key, url: URL(fileURLWithPath: key)) }
         }
     }
 
@@ -5203,8 +5378,12 @@ extension WorksheetStore {
 final class StoreLock: @unchecked Sendable {
     private let inner = NSLock()
     var entering: ((String) -> Void)?
+    /// A zár megszerzése ELŐTT fut (zár nélkül): a függő élő lapok kiírásának nehéz része itt történik, hogy a közös
+    /// zárat ne tartsa (`WorksheetStore.flushOutside`). Ami utána mégis függőben marad, azt az `entering` írja ki.
+    var preparing: (() -> Void)?
 
     func withLock<T>(function: String = #function, _ body: () throws -> T) rethrows -> T {
+        preparing?()
         inner.lock()
         defer { inner.unlock() }
         entering?(function)
@@ -5218,6 +5397,7 @@ final class StoreLock: @unchecked Sendable {
     }
 
     func run<T>(keepingLive: Bool, function: String = #function, _ body: () throws -> T) rethrows -> T {
+        if !keepingLive { preparing?() }
         inner.lock()
         defer { inner.unlock() }
         if !keepingLive { entering?(function) }
