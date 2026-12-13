@@ -638,10 +638,31 @@ Tesztek: Swift `slimSelectAnswersWithOwnRowOnly`; `gestures.mjs` 48 szakasz (új
 kérés…” – visszatartott válasz alatt nem indul új kérés, utána a két közben változott szöveg egy kérésben megy);
 `./test.sh --js collab editor` rendben. A méretek a záró futás táblázatában.
 
-### 9. fázis: a szerkesztő régi útja megszűnt (ez a commit)
+### 9. fázis: a szerkesztő régi útja megszűnt (0ed497c)
 
 A szerkesztőből kikerült a teljes lapmentés (`PUT`) és a `tnPerf.sync: "full"` kapcsoló minden ága; a mentés mindig
 különbség, más mentése mindig különbségként érkezik. A teljes letöltés (`refresh`) helyreállításra marad (410, kicserélt
 lap, szinkroneltérés, 409 / 423). A szerver `PUT` útvonala és a mérők `--full` kapcsolója (virtuális résztvevő)
 megmaradt az összevetésekhez. Tesztek: `gestures.mjs` 48 szakasz rendben; a teljes kör a záró futásnál.
+
+### Záró futás a `server` ágon (2026-12-13, ez a commit)
+
+Teljes tesztkör (`./test.sh --all`): 371 Swift-teszt és minden JS-teszt rendben; `gestures.mjs` 48 szakasz.
+
+Helyi működési próba virtuális résztvevőkkel (debug szerver, tesztmód – nem hiteles sebességmérés, a konvergenciát és
+a forgalmat mutatja):
+
+| futás | mentés | kijelölés átlag / 95% / max | mentés átlag / 95% / max | szinkron | konvergencia |
+|---|---|---|---|---|---|
+| 5 résztvevő, 300 doboz, 15 mp | 94 | 20,1 / 41,9 / 64,3 ms | 37,5 / 61,2 / 72,5 ms | 5 / 5 | rendben |
+| 10 gépelő, 300 doboz, 15 mp | 30 (7,7 KB fel) | – | 60,1 / 151,7 / 184,7 ms | 10 / 10 | rendben |
+
+A kijelölés válaszának mérete (`node Tests/Perf/select-size-check.mjs`, tesztmód, a projekt jelenlévőivel):
+
+| résztvevők | teljes válasz | szűkített (`slim`) |
+|---|---|---|
+| 5 | 3379 bájt | 428 bájt |
+| 10 | 4845 bájt | 429 bájt |
+
+Nem készült: böngészős (Chrome / Safari) próba és hiteles (release) mérés ezen az ágon; a Fedorán az új kód nincs kint.
 

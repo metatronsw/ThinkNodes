@@ -9,6 +9,8 @@
 - **Megszakadt kapcsolatnál a mentés magától újra megy**, és nem alkalmazódik kétszer.
 - **A többes kijelölés húzása a többieknél élőben látszik**, és a húzás idejére a csoport minden doboza foglalt: más nem jelölheti ki és nem módosíthatja. Ha ketten egyszerre fognák meg, az első nyer; a másiknál a húzás megszakad, üzenettel.
 - **A gépelt szöveg gépelés közben, kb. fél másodpercenként megjelenik a többieknél** (doboz szövege, megjegyzése, neve, vonal felirata; eddig a szövegmezőnél csak a szerkesztés végén, a dobozon szerkesztett szövegnél 2 másodpercenként). **Gépelés közben a lap nem mentődik**: a többiek az éppen gépelt szöveget ideiglenesen látják, a mentés a szöveg befejezésekor megy (a mező elhagyása), biztonságból a gépelés 5 másodperces szünetében is.
+- **A megjegyzés és a doboz neve is gépelés közben látszik a többieknél** (a helyén szerkesztve is); Escape-nél náluk is az eredeti szöveg áll vissza. A fájldoboz neve (a fájl neve) csak a szerkesztés végén változik.
+- **A csoporttal húzott szabad végű vonalak a többieknél is menet közben mozognak**, és a más által húzott csoport dobozai a húzó színével jelöltek (300 dobozig).
 - **Más átméretezése is élőben látszik** (eddig csak az elengedés után).
 - **Más dobozmozgatása nem akad meg**, ha közben valaki más ment a lapon.
 - **A szerkesztő magától észreveszi és kijavítja, ha a lapja eltér a szerverétől**: a háttérben, külön kérés nélkül ellenőrzi a tartalmat; eltérésnél csendben újratölti a lapot (a mentetlen módosítások megmaradnak), és az Admin „Rendszer” listájába jelzés kerül arról, mi tért el.
