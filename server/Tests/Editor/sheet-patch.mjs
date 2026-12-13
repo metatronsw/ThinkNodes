@@ -5,6 +5,7 @@ import {assert, passed} from "./soft-assert.mjs";
 import {readFileSync} from "node:fs";
 import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch, sameContent, touchedEdges, touchedNodes} from "../../Public/sheet-patch.js";
 import {decodeWorksheet, encodeWorksheet} from "../../Public/worksheet-json.js";
+import {rebaseScoped, rebaseWorksheet, scopedChange} from "../../Public/collaboration.js";
 
 const cases = JSON.parse(readFileSync("Tests/Fixtures/sheet-patch.json", "utf8"));
 assert.ok(cases.length >= 16);
@@ -55,5 +56,62 @@ for (const item of cases) {
   // A lap mezőinek elhagyása: ami a módosítás `sheet` részében nincs, az megszűnik (a szerver kezelte mezők maradnak).
   assert.equal(applyPatch({title: "Lap", background: "#fff", revision: 1, nodes: [], edges: []}, {sheet: {title: "Lap"}}).background, undefined);
   assert.equal(diffSheet({title: "a", revision: 1, nodes: [], edges: []}, {title: "a", revision: 9, creator: "x", nodes: [], edges: []}).sheet, undefined);
+}
+// Szűkített összefésülés (collaboration.js scopedChange / rebaseScoped): ahol alkalmazható, ugyanazt adja, mint a teljes
+// lap összefésülése (rebaseWorksheet); ahol nem (új / törölt objektum, sorrend, szülő, vonalvég, lapmező), nullát ad.
+{
+  let seed = 7;
+  const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const pick = list => list[Math.floor(random() * list.length)];
+  const sorted = value => JSON.stringify(value, (key, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]])) : item);
+  const base = {title: "Lap", revision: 10, creator: "admin", schemaVersion: 3, gridSpacing: 20, nodes: [], edges: []};
+  for (let i = 0; i < 40; i++) {
+    base.nodes.push({id: "n" + i, type: i % 9 === 0 ? "box" : "text", text: "Doboz " + i, position: {x: i * 30, y: i * 12},
+      size: {width: 120, height: 60}, color: i % 5, ...(i % 9 === 3 ? {parent: "n" + (i - 3)} : {})});
+  }
+  for (let i = 0; i < 15; i++) base.edges.push({id: "e" + i, source: "n" + (i * 2 + 1), target: {node: "n" + (i * 2 + 2)}, type: "straight", label: "v" + i});
+  const edit = (node, kind) => {
+    if (kind === 0) node.position = {x: node.position.x + 15, y: node.position.y - 5};
+    else if (kind === 1) node.text = node.text + " *";
+    else if (kind === 2) node.color = (node.color + 1) % 6;
+    else node.size = {width: node.size.width + 10, height: node.size.height};
+  };
+  let scoped = 0;
+  for (let round = 0; round < 300; round++) {
+    // A szerver változata: 1–3 meglévő doboz és esetleg egy vonal mezői.
+    const remote = clone(base);
+    remote.revision = 11;
+    const nodes = new Set(), edges = new Set();
+    for (let k = 1 + Math.floor(random() * 3); k > 0; k--) { const node = pick(remote.nodes); edit(node, Math.floor(random() * 4)); nodes.add(node.id); }
+    if (random() < 0.4) { const edge = pick(remote.edges); edge.label = edge.label + "!"; edges.add(edge.id); }
+    // A helyi, még nem mentett változat: mezőmódosítások (akár ugyanazon a dobozon), egy új doboz, egy törölt levél.
+    const local = clone(base);
+    for (let k = Math.floor(random() * 4); k > 0; k--) edit(pick(local.nodes), Math.floor(random() * 4));
+    if (random() < 0.3) pick(local.edges).label = "helyi";
+    if (random() < 0.3) local.nodes.push({id: "uj" + round, type: "text", text: "Új", position: {x: 5, y: 5}, size: {width: 50, height: 30}, color: 1});
+    if (random() < 0.3) local.nodes = local.nodes.filter(node => node.id !== "n39");   // se szülő, se vonal nem hivatkozik rá
+    if (random() < 0.2) local.title = "Helyben átnevezve";
+    // Az átvétel a szerkesztőben: a `remote` a `base`-re alkalmazott különbség (a nem érintett objektumok közösek).
+    const patched = applyPatch(base, diffSheet(base, remote));
+    patched.revision = remote.revision;
+    const scope = scopedChange(base, patched, nodes, edges);
+    assert.ok(scope, "mezőmódosításnál a szűkítés alkalmazható (" + round + ")");
+    if (!scope) continue;
+    scoped++;
+    assert.equal(sorted(rebaseScoped(local, patched, scope)), sorted(rebaseWorksheet(base, local, patched)), "a szűkített és a teljes összefésülés egyezik (" + round + ")");
+  }
+  assert.equal(scoped, 300);
+  // Ahol a lap szerkezete változik, a teljes összefésülés kell.
+  const variant = change => { const next = clone(base); next.revision = 11; change(next); const patched = applyPatch(base, diffSheet(base, next)); patched.revision = 11; return patched; };
+  const all = new Set(base.nodes.map(node => node.id).concat(["uj"])), lines = new Set(base.edges.map(edge => edge.id));
+  assert.equal(scopedChange(base, variant(next => next.nodes.push({id: "uj", type: "text", text: "", position: {x: 0, y: 0}})), all, lines), null, "új doboz");
+  assert.equal(scopedChange(base, variant(next => { next.nodes = next.nodes.filter(node => node.id !== "n39"); }), all, lines), null, "törölt doboz");
+  assert.equal(scopedChange(base, variant(next => next.nodes.reverse()), all, lines), null, "sorrend");
+  assert.equal(scopedChange(base, variant(next => { next.nodes[5].parent = "n0"; }), all, lines), null, "szülő");
+  assert.equal(scopedChange(base, variant(next => { next.edges[0].target = {node: "n30"}; }), all, lines), null, "vonalvég");
+  assert.equal(scopedChange(base, variant(next => { next.title = "Más"; }), all, lines), null, "lapmező");
+  assert.equal(scopedChange(base, variant(next => { next.nodes[5].text = "x"; }), new Set(["n1"]), lines), null, "a megadottakon kívüli változás");
+  assert.deepEqual(scopedChange(base, variant(() => {}), all, lines), [], "változás nélkül üres");
 }
 passed("sheet-patch.mjs: ok (" + cases.length + " eset)");

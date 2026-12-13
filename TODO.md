@@ -7,7 +7,6 @@ Jelölés – minden tétel ezzel kezdődik:
 - Hiteles időmérés a rögzített készlettel (`Tests/Perf/sync-measure.mjs`, release build, előtte szólni); a forgalom fázisonként a `server/docs/szinkron-meresek-plan.md` naplóban van, az időadatok ott debug buildből valók.
 - A virtuális résztvevő (`virtual-client.mjs`) egy dobozt mozgat vagy gépel (`--type`): csoportos húzás (`grab`), átméretezés, törlés, új doboz, vonal és a lap mezői is kellenek a konvergencia-próbába és a mérésbe.
 - A közös szerkesztés régebbi Chrome-próbái az új úton: `chrome-latency.mjs`, `chrome-undo-peer.mjs` (a `chrome-sync-peer.mjs` és a `chrome-dragdelay.mjs` 2026-12-13-án lefutott, rendben).
-- A fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms): az érintett objektumokra szűkítendő a gépelt szöveg sűrűbb küldése előtt.
 + `tc netem` a másodlagos Fedora szerveren: a konténerben nem megy, a gazdagépen kell betölteni a `sch_netem` kernelmodult (a `tc` már telepítve van); utána megismételhető a próba csomagvesztéssel (a TCP újraküldéseit a Mac-oldali proxy nem hozza elő).
 + Közös munka valódi böngészőkkel, több emberrel a másodlagos Fedora szerveren (1.78): a 2026-12-12-i beakadás előjön-e még (BUGS.md).
 - A virtuális résztvevő (`virtual-client.mjs`) tűrje a megszakadt HTTP-kérést (újrapróbálás, mint a szerkesztő): ekkor a `node-collab-load.mjs --drop-any` távoli HTTPS-szerveren is futtatható (most „fetch failed”-del leáll).

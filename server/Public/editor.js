@@ -8,7 +8,7 @@ import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
-import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, warmPrints} from "./sheet-patch.js?v=2";
+import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, printHash, sameContent, sheetPrint, touchedEdges as patchEdges, touchedNodes as patchNodes, warmPrints} from "./sheet-patch.js?v=2";
 import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
@@ -16,13 +16,13 @@ import {csvFromReader, csvToReader, csvTopRow} from "./csv-scroll.js";
 import {clientRect, fontZoom} from "./font-zoom.js";
 import {textFromReader, textToReader} from "./text-scroll.js";
 import {sharedChat} from "./chat.js?v=7";
-import {worksheetChanges, replayChanges, mergeWorksheet, sameValue} from "./editor-history.js?v=5";
+import {worksheetChanges, replayChanges, mergeWorksheet, patchEntity, sameValue} from "./editor-history.js?v=5";
 import {flashNode, flashPoint, pingOffscreen, playPingSound, visibleBounds} from "./ping.js?v=5";
 import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "./sketch.js?v=3";
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=13";
+import {forfeitNodes, liveConnection, rebaseEntity, rebaseWorksheet, scopedChange} from "./collaboration.js?v=14";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
@@ -2472,6 +2472,34 @@ createApp({
       if (board.value) mergeWorksheet(board.value, next, toRaw);
       else board.value = next;
     }
+    // Szűkített átvétel (collaboration.js scopedChange): a `base` → `latest` változás csak a megadott, meglévő dobozok és
+    // vonalak mezőit érinti – a helyi lap és a visszavonás alapja objektumonként fésülődik össze, a lap többi részéhez
+    // nem nyúl (nincs teljes lapmásolat és ezer dobozos összevetés; a nem érintett dobozok nem rajzolódnak újra).
+    // Hamis, ha nem alkalmazható: ekkor a hívó a teljes összefésülést futtatja. Nem alkalmazható lemondott doboznál
+    // (alignForfeited) és élő adatkapcsolatú struktúra-konténer mellett sem (structureTexts), `tnPerf.scopedRebase:
+    // false` pedig kikapcsolja. A `latest` érintett objektumai a hívónál maradnak (a nyugtázott lap részei): a helyi
+    // lapba másolatuk kerül.
+    function adoptScoped(base, latest, nodes, edges, trusted) {
+      if (perfOptions.scopedRebase === false || forfeited.size || !board.value) return false;
+      const raw = toRaw(board.value);
+      if (raw.nodes.some(node => node.structure)) return false;
+      const scope = scopedChange(base, latest, nodes, edges, trusted);
+      if (!scope) return false;
+      const history = {nodes: null, edges: null};
+      for (const {list, before, after} of scope) {
+        const index = raw[list].findIndex(item => item.id === before.id);
+        // A helyben törölt objektum törölt marad.
+        if (index >= 0) patchEntity(board.value[list][index], rebaseEntity(list, before, toRaw(raw[list][index]), copy(after)), toRaw);
+        const past = historyBase[list].findIndex(item => item.id === before.id);
+        if (past >= 0) {
+          history[list] ??= historyBase[list].slice();
+          history[list][past] = rebaseEntity(list, before, history[list][past], copy(after));
+        }
+      }
+      historyBase = {...historyBase, revision: latest.revision, nodes: history.nodes ?? historyBase.nodes, edges: history.edges ?? historyBase.edges};
+      if (raw.revision !== latest.revision) board.value.revision = latest.revision;
+      return true;
+    }
     // Átvett (lemondott) dobozok: a saját AI ügynök vagy tétlenség után más vette át őket. A még el nem mentett helyi
     // módosításuk elvész, nem írja felül az átvevőét: a következő összefésülésig (frissítés, mentés) minden összefésülés
     // előtt a közös állapotukat kapják (forfeitNodes), utána a halmaz kiürül.
@@ -2541,15 +2569,19 @@ createApp({
       // lap jött – innen a szerver állapota érvényes, az eredeti méret már nem áll vissza.
       for (const id of touched ?? [...peerRects.keys()]) endRect(id, false);
       if (latest.resetRevision > baseline.revision) { discardDrafts(latest); return; }
-      alignForfeited(baseline);
-      forfeited.clear();
-      historyBase = rebaseWorksheet(baseline, historyBase, latest);
-      // A más által mentett forrásváltozat nem indít itt szinkront: azt a változtató kliense végzi (structureTexts). Itt,
-      // a lap cseréjével egy lépésben, mert a figyelő a következő mikrofeladatban már lefut.
-      const structureBefore = structureTexts();
-      adoptBoard(rebaseWorksheet(baseline, copy(board.value), latest));
-      for (const key of structureTexts()) if (!structureBefore.has(key)) remoteStructureTexts.add(key);
-      setBaseline(latest);
+      // Különbség (ismert érintett objektumokkal): ha csak meglévő objektumok mezői változtak, elég őket összefésülni.
+      if (touched && !rewound && adoptScoped(baseline, latest, touched, touchedEdges, false)) baseline = latest;
+      else {
+        alignForfeited(baseline);
+        forfeited.clear();
+        historyBase = rebaseWorksheet(baseline, historyBase, latest);
+        // A más által mentett forrásváltozat nem indít itt szinkront: azt a változtató kliense végzi (structureTexts). Itt,
+        // a lap cseréjével egy lépésben, mert a figyelő a következő mikrofeladatban már lefut.
+        const structureBefore = structureTexts();
+        adoptBoard(rebaseWorksheet(baseline, copy(board.value), latest));
+        for (const key of structureTexts()) if (!structureBefore.has(key)) remoteStructureTexts.add(key);
+        setBaseline(latest);
+      }
       if ((gesture.value?.nodeID && !nodeMap.value.has(gesture.value.nodeID)) ||
           (gesture.value?.edgeID && !edgeMap.value.has(gesture.value.edgeID))) {
         gesture.value = null;
@@ -6941,13 +6973,17 @@ createApp({
       for (const patch of chain) if (!adoptPatch(patch)) break;
       // Mások közben érkezett mentései: az érintett dobozok élő mozgása véget ért (a WebSocket-keretük később jön).
       if (chain.length) pruneMotions(new Set(chain.flatMap(patch => (patch.nodes ?? []).map(node => node.id))));
-      let saved = baseline;
+      // `touched`: a saját mentés különbségének objektumai (a szűkített átvételhez); null, ha a mentett lap nem a saját
+      // különbségből állt elő (teljes lap jött, vagy pótolni kellett).
+      let saved = baseline, touched = null;
       if (own?.from === baseline.revision) {
-        saved = applyPatch(baseline, decodePatch(own));
+        const change = decodePatch(own);
+        saved = applyPatch(baseline, change);
         saved.revision = own.rev;
+        if (!outcome.sheet) touched = {nodes: patchNodes(change), edges: patchEdges(change)};
       }
-      if (saved.revision < outcome.revision) { await refresh(); saved = baseline; }
-      return saved;
+      if (saved.revision < outcome.revision) { await refresh(); saved = baseline; touched = null; }
+      return {sheet: saved, touched};
     }
     function reportRejected(rejected) {
       const count = (rejected.nodes?.length ?? 0) + (rejected.edges?.length ?? 0) + (rejected.sheet ? 1 : 0)
@@ -7012,13 +7048,18 @@ createApp({
             throw new Error("A közben lefoglalt doboz visszaállt a közös munkalapon látható állapotára.");
           }
           const answer = await (await checked(result)).json();
-          const saved = sent ? await adoptOutcome(answer) : decodeWorksheet(answer);
+          const saved = sent ? await adoptOutcome(answer) : {sheet: decodeWorksheet(answer), touched: null};
           // Mentés közben átvett doboz: a mentett (elküldött) állapotán marad, a helyi eltérés nem él tovább.
-          alignForfeited(submitted);
-          forfeited.clear();
-          historyBase = rebaseWorksheet(submitted, historyBase, saved);
-          adoptBoard(rebaseWorksheet(submitted, copy(board.value), saved));
-          if (saved !== baseline) setBaseline(saved);
+          // A saját mentés válasza: az elküldött és a mentett lap csak a mentés különbségének objektumaiban térhet el
+          // (a szerver igazítása, elutasítás) – ha ezek meglévő objektumok, elég őket összefésülni.
+          if (sent && saved.touched && adoptScoped(submitted, saved.sheet, saved.touched.nodes, saved.touched.edges, true)) baseline = saved.sheet;
+          else {
+            alignForfeited(submitted);
+            forfeited.clear();
+            historyBase = rebaseWorksheet(submitted, historyBase, saved.sheet);
+            adoptBoard(rebaseWorksheet(submitted, copy(board.value), saved.sheet));
+            if (saved.sheet !== baseline) setBaseline(saved.sheet);
+          }
           typingSent = null;   // a mentés a többieknél az ideiglenes (gépelt) szöveget véglegesítette
           savedGeneration.value = sent ? sent.version : version;
           problem.value = "";

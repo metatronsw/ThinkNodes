@@ -1,3 +1,4 @@
+- 2026-12-13 · A fogadó szűkített összefésülése: a megérkező különbség és a saját mentés válasza csak az érintett dobozokat fésüli össze (ezer dobozon 21 ms helyett 0,13 ms különbségenként).
 - 2026-12-13 · A szerveren kicserélt lapfájl (visszaesett sorszám) után a nyitott szerkesztő nem ismétli a 412-es mentést: a teljes lap letöltése után átáll a szerver lapjára, a helyi változtatás megmarad.
 - 2026-12-13 · A Fedora-próba kiugró zárvárakozása: a lapok első beolvasása (újraindulás után) a közös zár alatt futott – a betöltés most a zár előtt olvas, indulás után a lapok a háttérben kerülnek a gyorsítótárba; új `THINKNODES_LOCK_LOG` zárnapló.
 - 2026-12-13 · Próba a másodlagos Fedora szerveren (1.78) valódi hálózaton, virtuális résztvevőkkel: 5 és 10 résztvevő húzással és gépeléssel, rontó proxyval is – minden futás konvergált, sorszám-ütközés és elutasított mentés nélkül.

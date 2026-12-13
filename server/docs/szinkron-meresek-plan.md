@@ -555,7 +555,7 @@ Megfigyelések:
   gépre oldódik fel. A WebSocket bontása (`--drop`) titkosított forgalomban nem célozható; a `--drop-any` bármelyik
   kapcsolatot bontja, de a virtuális résztvevő a megszakadt HTTP-kérést még nem tűri („fetch failed”) – TODO.md.
 
-### Zárnapló és a lapok előmelegítése (ez a commit)
+### Zárnapló és a lapok előmelegítése (0b15a39)
 
 A Fedora-próba kiugró mentésének (638 ms várakozás a tároló közös zárjára) kivizsgálása. Új kapcsoló:
 `THINKNODES_LOCK_LOG=<ms>` – a szerver hibakimenetére kerül, ki tartotta a közös zárat ennél tovább (és ki várt rá).
@@ -577,4 +577,25 @@ alatt csak a jog és az átadás marad; (2) indulás után egy háttérszál min
 (release buildben ennek töredéke; TODO.md). A Fedorán a zárnaplóval ellenőrizendő.
 
 Tesztek: a teljes `./test.sh --swift` kör 369 teszt rendben (új: `warmingSheetsKeepsLoadsCorrect`).
+
+### A fogadó szűkített összefésülése (ez a commit)
+
+Eddig minden megérkező különbségnél (és a saját mentés válaszánál) a teljes lap fésülődött össze: `rebaseWorksheet` a
+visszavonás alapjára és a helyi lap teljes másolatára, majd a nyugtázott lap teljes másolata. Most, ha a különbség csak
+meglévő dobozok / vonalak mezőit módosítja (nincs új, törölt, sorrend, lapmező; a doboz szülője és fajtája, a vonal
+végei változatlanok), csak az érintett objektumok fésülődnek össze (`collaboration.js scopedChange`, `editor.js
+adoptScoped`); minden más esetben a teljes út fut. `tnPerf.scopedRebase: false` kikapcsolja.
+
+Egy megérkező különbség (egy doboz elmozdul) átvétele böngésző nélkül (`node Tests/Perf/node-rebase-bench.mjs`, 200
+különbség; a szerkesztő lépései Vue nélkül – a valódi, reaktív lapon a teljes út ennél drágább):
+
+| | teljes út: átlag / 95% / max | szűkített út: átlag / 95% / max |
+|---|---|---|
+| 1000 doboz | 21,21 / 25,29 / 33,07 ms | 0,13 / 0,27 / 0,46 ms |
+| 300 doboz | 6,27 / 7,24 / 8,58 ms | 0,06 / 0,09 / 0,18 ms |
+
+A két út eredménye (helyi lap, nyugtázott lap) a mérő végén egyezik. Tesztek: `sheet-patch.mjs` – 300 véletlen
+esetben (helyi mezőmódosítás, új és törölt helyi doboz, átnevezett lap mellett) a szűkített és a teljes összefésülés
+ugyanazt adja, a nem szűkíthető hét esetre nullát ad; `gestures.mjs` 47 szakasz rendben (a szűkített út alapból él);
+`./test.sh --js collab editor` rendben.
 

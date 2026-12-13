@@ -13,24 +13,71 @@ function mergeFields(base, local, remote) {
   }
   return result;
 }
+function mergeEdge(before, edited, latest) {
+  const edge = {...mergeFields(before, edited, latest)};
+  if (before.source !== edited.source || !equal(before.sourcePoint, edited.sourcePoint)) {
+    edge.source = edited.source;
+    edge.sourcePoint = edited.sourcePoint;
+  }
+  // A forrásvég horgonya (élő .web doboz eleme) és szabad helye (SHIFT) a forrással együtt változik.
+  if (before.source !== edited.source || before.sourceAnchor !== edited.sourceAnchor || !equal(before.sourceAt, edited.sourceAt)) {
+    if (edited.sourceAnchor && edge.source) edge.sourceAnchor = edited.sourceAnchor; else delete edge.sourceAnchor;
+    if (edited.sourceAt && edge.source) edge.sourceAt = edited.sourceAt; else delete edge.sourceAt;
+  }
+  if (!equal(before.target, edited.target)) edge.target = edited.target;
+  return edge;
+}
+
+// --- Szűkített összefésülés (a fogadó oldal gyors útja; docs/szinkron-modositasok-plan.md) ---
+// A legtöbb megérkező különbség néhány MEGLÉVŐ doboz vagy vonal mezőit módosítja (mozgatás, méret, szöveg, szín). Ilyenkor
+// a teljes lap összefésülése (rebaseWorksheet: minden dobozra két JSON-összevetés, ezer dobozon 20–30 ms) fölösleges:
+// elég az érintett objektumokat összefésülni. `scopedChange` megmondja, szűkíthető-e a `base` → `remote` változás az
+// `nodes` / `edges` azonosítóira: a két lap dobozai és vonalai ugyanazok, ugyanabban a sorrendben; a lap saját mezői
+// egyeznek; az érintett doboz szülője és fajtája, az érintett vonal végei nem változtak (így a teljes összefésülés
+// lapszintű javításai – megszűnt végpont, ismétlődő útvonal, szülőlánc, árva csomópont – nem léphetnek működésbe).
+// Eredmény: az érintett objektumok listája ({list, before, after}), vagy null (a teljes összefésülés kell).
+// `trusted`: a hívó tudja, hogy a megadottakon kívül semmi nem változott (a saját mentés válasza: az elküldött lap és a
+// mentett lap a mentés különbségén kívül tartalomra egyezik) – ekkor a többi objektumnál csak az azonosító számít.
+export function scopedChange(base, remote, nodes, edges, trusted = false) {
+  const scope = [];
+  for (const [list, ids] of [["nodes", nodes], ["edges", edges]]) {
+    const before = base[list] ?? [], after = remote[list] ?? [];
+    if (before.length !== after.length) return null;
+    for (let i = 0; i < before.length; i++) {
+      const b = before[i], r = after[i];
+      if (b === r) continue;
+      if (b.id !== r.id) return null;
+      if (!ids?.has(b.id)) { if (trusted) continue; return null; }
+      if (list === "nodes") {
+        if (b.parent !== r.parent || b.type !== r.type) return null;
+      } else if (b.source !== r.source || !equal(b.target, r.target) || !equal(b.sourcePoint, r.sourcePoint)
+                 || b.sourceAnchor !== r.sourceAnchor || !equal(b.sourceAt, r.sourceAt)) return null;
+      scope.push({list, before: b, after: r});
+    }
+  }
+  for (const key of new Set([...Object.keys(base), ...Object.keys(remote)])) {
+    if (key !== "nodes" && key !== "edges" && key !== "revision" && !equal(base[key], remote[key])) return null;
+  }
+  return scope;
+}
+// Egy objektum összefésülése: a helyi (még nem mentett) mezőmódosítások a szerver új változatára épülnek.
+export const rebaseEntity = (list, before, edited, latest) => list === "edges" ? mergeEdge(before, edited, latest) : {...mergeFields(before, edited, latest)};
+// A szűkített összefésülés eredménye lapként (a helyi lap másolata, az érintett objektumok összefésülve; a helyben
+// törölt objektum törölt marad). A szerkesztő helyben, objektumonként alkalmazza (editor.js adoptLatest); ez a
+// változat a tesztek összevetéséhez való: ugyanazt adja, mint a rebaseWorksheet.
+export function rebaseScoped(local, remote, scope) {
+  const result = {...local, revision: remote.revision, nodes: local.nodes.slice(), edges: local.edges.slice()};
+  for (const {list, before, after} of scope) {
+    const index = result[list].findIndex(item => item.id === before.id);
+    if (index >= 0) result[list][index] = rebaseEntity(list, before, result[list][index], after);
+  }
+  return result;
+}
+
 export function rebaseWorksheet(base, local, remote) {
   const {nodes, edges, ...fields} = base;
   const {nodes: localNodes, edges: localEdges, ...localFields} = local;
   const result = mergeFields(fields, localFields, {...remote});
-  function mergeEdge(before, edited, latest) {
-    const edge = {...mergeFields(before, edited, latest)};
-    if (before.source !== edited.source || !equal(before.sourcePoint, edited.sourcePoint)) {
-      edge.source = edited.source;
-      edge.sourcePoint = edited.sourcePoint;
-    }
-    // A forrásvég horgonya (élő .web doboz eleme) és szabad helye (SHIFT) a forrással együtt változik.
-    if (before.source !== edited.source || before.sourceAnchor !== edited.sourceAnchor || !equal(before.sourceAt, edited.sourceAt)) {
-      if (edited.sourceAnchor && edge.source) edge.sourceAnchor = edited.sourceAnchor; else delete edge.sourceAnchor;
-      if (edited.sourceAt && edge.source) edge.sourceAt = edited.sourceAt; else delete edge.sourceAt;
-    }
-    if (!equal(before.target, edited.target)) edge.target = edited.target;
-    return edge;
-  }
   function entities(before, edited, latest, merge = mergeFields) {
     const old = new Map(before.map(item => [item.id, item]));
     const ours = new Map(edited.map(item => [item.id, item]));
