@@ -1426,7 +1426,15 @@ package final class WorksheetStore: @unchecked Sendable {
                              generate: Bool, content: Bool = true) throws -> (preview: String?, pending: [LinkThumb], webPending: [WebImage]) {
         var missing: (project: String, ids: [String])?
         defer { if let missing, !missing.ids.isEmpty { missingWebPictures?(path, missing.project, missing.ids) } }
-        return try lock.withLock {
+        // A rajzolás (boardSVG) a közös záron kívül fut: nagy lapnál több száz ms (Fedora, 1000 doboz: 268–502 ms,
+        // 2026-12-13), és a zár alatt közben minden kérés várt. A zár alatt csak a rajz bemenete gyűlik össze (`job`),
+        // majd a kész rajzba a képek beágyazása és a tárolt előnézet kiírása megy rövid zár alatt.
+        struct Job {
+            let sheet: Worksheet, url: URL, cache: URL, metadata: DocumentPolicy, links: [LinkThumb], webImages: [WebImage]
+            let texts: [String: String], anchors: WebAnchors, modified: Date?
+        }
+        var job: Job?
+        let ready: (preview: String?, pending: [LinkThumb], webPending: [WebImage])? = try lock.withLock {
             let settings = try readSettings()
             if let access, settings.requireLogin && access.user == nil { throw Abort(.unauthorized) }
             let url = try worksheetURL(path)
@@ -1460,12 +1468,26 @@ package final class WorksheetStore: @unchecked Sendable {
                 let webPending = webImages.filter(\.needsEmbed)
                 if !pending.isEmpty || !webPending.isEmpty { return (nil, pending, webPending) }
             }
-            let texts = textContents(sheet, url: url, metadata: ctx.local, project: path)
-            let anchors = webAnchorsLocked(sheet, at: path)
+            job = Job(sheet: sheet, url: url, cache: cache, metadata: ctx.local, links: links, webImages: webImages,
+                      texts: textContents(sheet, url: url, metadata: ctx.local, project: path),
+                      anchors: webAnchorsLocked(sheet, at: path), modified: date(url))
+            return nil
+        }
+        if let ready { return ready }
+        guard let job else { return (nil, [], []) }
+        let drawn = boardSVG(job.sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect,
+                             fileText: { $0.file.flatMap { job.texts[$0.textKey] } }, anchors: job.anchors, grid: false)
+        return try lock.keepingLive {
             // Az előnézet önálló kép (<img>, librsvg): a dobozok képei beágyazva, mert külső címet egyik sem tölt be.
-            let svg = embeddedImages(boardSVG(sheet, assetBase: "/" + path.url, linkBase: path.folderURL, mode: mode, aspect: PreviewRaster.aspect, fileText: { $0.file.flatMap { texts[$0.textKey] } }, anchors: anchors, grid: false),
-                                     sheet: sheet, url: url, metadata: ctx.local, path: path, thumbs: links, webImages: webImages)
-            try Data(svg.utf8).write(to: cache, options: .atomic)
+            let svg = embeddedImages(drawn, sheet: job.sheet, url: job.url, metadata: job.metadata, path: path, thumbs: job.links, webImages: job.webImages)
+            try rejectLink(job.cache)
+            try Data(svg.utf8).write(to: job.cache, options: .atomic)
+            // A lap a rajzolás alatt megváltozott: a kiírt előnézet már régi. Az ideje a kiolvasott lapé lesz (nem
+            // újabb a lapnál), így a következő kérés újrarajzolja – a kiírás pillanatával frissnek látszana.
+            let now = try? job.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if now != job.modified {
+                try? files.setAttributes([.modificationDate: job.modified ?? .distantPast], ofItemAtPath: job.cache.path)
+            }
             return (svg, [], [])
         }
     }

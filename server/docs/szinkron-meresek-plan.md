@@ -666,7 +666,7 @@ A kijelölés válaszának mérete (`node Tests/Perf/select-size-check.mjs`, tes
 
 Nem készült: böngészős (Chrome / Safari) próba és hiteles (release) mérés ezen az ágon; a Fedorán az új kód nincs kint.
 
-### Zárnapló a Fedorán az 1.80-zal (2026-12-13, ez a commit)
+### Zárnapló a Fedorán az 1.80-zal (2026-12-13, fe15aa1)
 
 Másodlagos Fedora szerver (thinknodes.nete.hu, release, valódi hálózat, a gép terhelése 5–6), a próba idejére tesztmód
 és `THINKNODES_LOCK_LOG=50`; utána az eredeti indítás visszaállítva (belépés nélkül a szerkesztő 303). 10 virtuális
@@ -693,4 +693,15 @@ két lökésben jöttek (19:30:55 és 19:31:23, 40–42 várakozó sor egy máso
 **előnézet-készítés** (`previewStep`) alatt: az a tároló közös zárját 268, illetve 502 ms-ig tartotta, közben minden
 kérés (`settings`, `sheetPath`) várt. A korábbi 638 ms-os kiugrásra adott magyarázat (a lapok első beolvasása) tehát
 csak az egyik ok volt; a másik, most mért ok az előnézet készítése a közös zár alatt. Javítása: TODO.
+
+### Az előnézet rajzolása a közös záron kívül (ez a commit)
+
+`WorksheetStore.previewStep`: a zár alatt csak a rajz bemenete gyűlik össze (lap, szövegek, horgonyok, bélyegképek
+listája), a rajzolás (`boardSVG`) zár nélkül fut, a képek beágyazása és a tárolt előnézet kiírása rövid zár alatt megy
+(az élő lapok kiírása nélkül). Ha a lap fájlja a rajzolás alatt megváltozott, a kiírt előnézet ideje a kiolvasott
+lapé lesz, így a következő kérés újrarajzolja.
+
+Helyben (debug, `THINKNODES_LOCK_LOG=30`, 1000 dobozos lap): az előnézet első kérése 1,21 mp (rajzolás), közben
+**egyetlen zárnapló-sor sincs** (előtte a teljes rajzolás a zár alatt futott); a második kérés a tárolt képből 22 ms.
+Teljes Swift-kör: 371 teszt rendben. A Fedorán még nincs kint; a rajzolás alatti lapváltozás ágára nincs külön teszt.
 
