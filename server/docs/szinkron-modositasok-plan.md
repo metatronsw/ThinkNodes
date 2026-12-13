@@ -97,7 +97,7 @@ Eltérések a tervtől a megvalósításban:
   mentett szöveg; az ideiglenes szöveg – mint az élő átméretezésnél – a helyi lapra, a nyugtázott lapra és a
   visszavonás alapjára egyszerre kerül, a mentés megérkezése véglegesít, mentés nélküli elengedésnél a mentett szöveg
   áll vissza. A mentés a szöveg befejezésekor megy (a mező elhagyása: `finishField`); biztonsági mentés a gépelés
-  5 mp-es szünetében (`tnPerf.typingIdle`) és a lap háttérbe kerülésekor. Kapcsolat nélkül, más mezőknél (szám, szín,
+  5 mp-es szünetében (`tnPerf.typingIdle`) és a lap háttérbe kerülésekor. (A szünetbeli mentés marad: a felhasználó döntése, 2026-12-13.) Kapcsolat nélkül, más mezőknél (szám, szín,
   választó, link) és példány doboznál marad a gépelés ütemű mentés; `tnPerf.typingLive: false`: mindig az.
 - Böngészős próba (2026-12-13, két Chrome, `Tests/Perf/chrome-sync-peer.mjs`; eredmény a mérési naplóban): a 2–7.
   fázis valódi böngészőben működik. Két hibát fogott, javítva: (1) a már átvett különbség WebSocket-kerete nem zárta
