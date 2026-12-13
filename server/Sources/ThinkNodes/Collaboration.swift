@@ -441,7 +441,8 @@ final class Collaboration: @unchecked Sendable {
     /// készül el (WorksheetStore.flushThumbnail; amíg bent volt valaki, a kártyákon a régi kép maradt).
     private func roomClosed(_ key: String) {
         let store = self.store
-        DispatchQueue.global(qos: .utility).async { store.flushThumbnail(key) }
+        // A szoba bezárásakor az élő lap teljes kiírása, utána a bélyegkép.
+        DispatchQueue.global(qos: .utility).async { store.flushLive(); store.flushThumbnail(key) }
     }
 
     /// Bent van-e valaki a lapon (a lap címe a kulcs): a bélyegkép addig nem készül újra (WorksheetStore.sheetOccupied).
@@ -741,7 +742,10 @@ final class Collaboration: @unchecked Sendable {
             // Az AI ügynök által átvett kijelölések (résztvevő → doboz); csak sikeres mentés után szűnnek meg.
             var taken: [(peer: String, node: String)] = []
             var before: Worksheet?
-            let saved = try store.update(path, worksheet: sheet, user: user, restoring: restoring, unlocks: unlocks) { current in
+            // Nyitott szobában a lap nem íródik ki mentésenként: az élő lap a memóriában érvényes, a különbség a naplóba
+            // kerül (WorksheetStore „Élő lap és napló”, 4. fázis).
+            let journaled = !restoring && rooms[path.url] != nil
+            let saved = try store.update(path, worksheet: sheet, user: user, restoring: restoring, unlocks: unlocks, deferred: journaled) { current in
                 before = current
                 snapshotsBefore = Self.webSnapshots(current)
                 // Visszaállításkor a más által kijelölt dobozok nem akadályoznak; a kijelölések alább megszűnnek.
@@ -801,8 +805,12 @@ final class Collaboration: @unchecked Sendable {
                     patch.from = before.revision
                     patch.rev = saved.revision
                     frame = Self.patchFrame(patch)
-                    if frame != nil { room.record(patch) }
+                    if frame != nil {
+                        room.record(patch)
+                        if journaled { store.appendJournal(path, patch: patch) }
+                    }
                 }
+                if frame == nil, journaled { store.flushLive() }
                 if let frame {
                     for (id, peer) in room.peers where id != client { peer.socket?.send(frame) }
                     if presenceChanged { room.changed() } else { room.wake { $0.socket == nil } }
@@ -1306,6 +1314,7 @@ final class Collaboration: @unchecked Sendable {
         }
         for waiter in waiters { waiter.succeed(()) }
         pages.releaseAll()
+        store.flushLive()
     }
 
     /// Kijelentkezés (CODEX B10): a munkamenet résztvevői minden szobából kiesnek, a WebSocketjük bezárul, így a csevegés

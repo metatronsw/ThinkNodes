@@ -77,7 +77,10 @@ export class VirtualClient {
     if (!response.ok || !editor) throw new Error("A szerkesztő nem nyílt meg (" + response.status + "): " + this.sheet);
     if (/data-readonly="true"/.test(editor)) throw new Error("A lap csak olvasható ennek a résztvevőnek: " + this.sheet);
     this.csrf = /data-csrf="([^"]+)"/.exec(editor)[1];
-    this.path = /data-path="([^"]+)"/.exec(editor)[1];
+    // A lap kifejezett címe a kérésből, nem az oldalból: a mappa címére átirányított megnyitás (főlap) más lapot adhat,
+    // ha közben a mappa főlapja megváltozott (rögzített létrehozási idő nélküli próbalapoknál a fájl ideje dönt).
+    this.path = this.sheet.split("/").map(encodeURIComponent).join("/");
+    if (/data-path="([^"]+)"/.exec(editor)?.[1] !== this.path) this.count("más lap nyílt meg (főlap-váltás)");
     await this.download();
     const state = await this.presence("poll", {editing: true, away: false});
     this.takeState(state.json);

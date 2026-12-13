@@ -1079,3 +1079,134 @@ private func node(_ sheet: Worksheet, _ id: String) -> Idea? { sheet.nodes.first
     _ = try room.send("a", base: room.sheet) { $0.nodes[2].text = "Változott" }
     #expect(try poll("a").0.checkpointChanged && poll("b").0.checkpointChanged)
 }
+
+// Élő lap és napló, 4. fázis (docs/szinkron-modositasok-plan.md): nyitott szobában a mentés a memóriában él, a
+// különbsége a lap melletti naplóba kerül; a teljes írás szünetben, küszöbnél, bezáráskor és más tárolóművelet előtt.
+
+private extension PatchRoom {
+    var file: URL { get throws { try store.worksheetURL(path) } }
+    var journal: URL { get throws { try file.deletingLastPathComponent().appendingPathComponent("." + file.lastPathComponent + ".journal") } }
+    /// A lemezen lévő lapfájl sorszáma (a tároló megkerülésével).
+    func diskRevision() throws -> Int { try Worksheet.decodeFile(Data(contentsOf: file)).revision }
+    func journalLines() throws -> Int { try String(contentsOf: journal, encoding: .utf8).split(separator: "\n").count }
+    var journalExists: Bool { (try? FileManager.default.fileExists(atPath: journal.path)) ?? false }
+}
+
+/// A mentés nem írja újra a lapfájlt: a napló nő, a betöltés a memóriából a mostani lapot adja; a teljes írás után a
+/// fájl naprakész, és a napló megszűnik.
+@Test func liveSheetIsJournaledAndFlushed() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    room.store.liveIdle = 3600
+    let first = room.sheet.revision
+    // A szoba megnyitása előtti mentés (PatchRoom.init) szoba nélkül ment: azonnal a fájlba került.
+    #expect(try room.diskRevision() == first && !room.store.livePending(room.path) && !room.journalExists)
+    _ = try room.send("a", base: room.sheet) { $0.nodes[0].text = "Első" }
+    #expect(try room.diskRevision() == first && room.store.livePending(room.path))
+    #expect(try room.journalLines() == 2 && room.current().revision == first + 1)
+    _ = try room.send("b", base: try room.current()) { $0.nodes[1].text = "Második" }
+    #expect(try room.journalLines() == 3 && room.diskRevision() == first)
+    let live = try room.current()
+    room.store.flushLive()
+    #expect(try room.diskRevision() == first + 2 && !room.store.livePending(room.path) && !room.journalExists)
+    #expect(try room.current() == live && Worksheet.decodeFile(Data(contentsOf: room.file)) == live)
+    // A kiírás után a következő mentés új naplót kezd.
+    _ = try room.send("a", base: live) { $0.nodes[2].text = "Harmadik" }
+    #expect(try room.journalLines() == 2 && room.diskRevision() == first + 2)
+    // A tároló más művelete (itt: mentett állapot készítése) előbb kiírja az élő lapot.
+    _ = try room.store.saveVersion(room.path, user: room.user, unlocks: [])
+    #expect(try room.diskRevision() == first + 3 && !room.journalExists)
+    // Visszaállítás: teljes írás, napló nélkül.
+    _ = try room.send("a", base: try room.current()) { $0.title = "Függő" }
+    var restored = room.sheet
+    restored.revision = try room.current().revision
+    let reset = try room.live.update(room.path, sheet: restored, user: room.user, client: nil, restoring: true)
+    #expect(try room.diskRevision() == reset.revision && !room.journalExists && !room.store.livePending(room.path))
+}
+
+/// Összeomlás után (új tároló ugyanazon a mappán) az első olvasás a naplót a fájlra játssza; a csonka utolsó sor kimarad.
+@Test func journalIsReplayedAfterCrash() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    room.store.liveIdle = 3600
+    let first = room.sheet.revision
+    _ = try room.send("a", base: room.sheet) { $0.nodes[0].text = "Megmarad" }
+    _ = try room.send("a", base: try room.current()) { $0.nodes[1].position = Point(x: 640, y: 320); $0.title = "Naplóból" }
+    let expected = try room.current()
+    #expect(try room.diskRevision() == first)
+    // Megszakadt írás: fél sor a napló végén.
+    let handle = try FileHandle(forWritingTo: room.journal)
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data(#"{"from":\#(first + 2),"rev":\#(first + 3),"nodes":[{"id":"cson"#.utf8))
+    try handle.close()
+    let restarted = try WorksheetStore(root: room.root)
+    let recovered = try restarted.load(room.path, user: room.user)
+    #expect(recovered == expected && recovered.revision == first + 2)
+    #expect(try room.diskRevision() == first + 2 && !room.journalExists && restarted.alerts.saveFailures.isEmpty)
+    // Másodszorra már nincs mit visszajátszani.
+    #expect(try WorksheetStore(root: room.root).load(room.path, user: room.user) == expected)
+    // A teljes írás megtörtént, de a napló törlése elmaradt (összeomlás a kettő között): a napló csendben megszűnik.
+    _ = try room.send("a", base: expected) { $0.nodes[2].text = "Kiírva" }
+    let kept = try Data(contentsOf: room.journal)
+    room.store.flushLive()
+    try kept.write(to: room.journal)
+    let again = try WorksheetStore(root: room.root)
+    #expect(try again.load(room.path, user: room.user).revision == first + 3)
+    #expect(!room.journalExists && again.alerts.saveFailures.isEmpty)
+}
+
+/// A lapfájl a függő napló alatt kívülről megváltozik: a külső változat nyer, a napló félrekerül, az admin jelzést kap.
+@Test func externalChangeWinsOverJournal() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    room.store.liveIdle = 3600
+    _ = try room.send("a", base: room.sheet) { $0.nodes[0].text = "Függő módosítás" }
+    #expect(room.store.livePending(room.path))
+    var outside = room.sheet
+    outside.title = "Kívülről írt változat, más mérettel"
+    try (JSONEncoder().encode(outside) + Data([10])).write(to: room.file, options: .atomic)
+    let stale = try room.journal.appendingPathExtension("stale")
+    // Ugyanaz a tároló: az olvasás észreveszi, hogy a fájl más.
+    #expect(try room.current().title == outside.title && !room.store.livePending(room.path))
+    #expect(FileManager.default.fileExists(atPath: stale.path) && !room.journalExists && room.store.alerts.saveFailures.count == 1)
+    // Újraindulás után talált, nem ehhez a fájlhoz tartozó napló: szintén félre.
+    try FileManager.default.moveItem(at: stale, to: room.journal)
+    let restarted = try WorksheetStore(root: room.root)
+    #expect(try restarted.load(room.path, user: room.user).title == outside.title)
+    #expect(FileManager.default.fileExists(atPath: stale.path) && !room.journalExists && restarted.alerts.saveFailures.count == 1)
+}
+
+/// A teljes írás küszöbei: napló mérete (sor), a szerkesztés szünete, a szoba bezárása; szoba nélkül nincs napló.
+@Test func liveSheetFlushTriggers() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    func settled() async throws -> Bool {
+        for _ in 0..<40 where room.store.livePending(room.path) { try await Task.sleep(for: .milliseconds(50)) }
+        return !room.store.livePending(room.path)
+    }
+    // Sorok száma.
+    room.store.liveIdle = 3600
+    room.store.liveMaxLines = 2
+    let first = room.sheet.revision
+    _ = try room.send("a", base: room.sheet) { $0.nodes[0].text = "1" }
+    #expect(room.store.livePending(room.path))
+    _ = try room.send("a", base: try room.current()) { $0.nodes[0].text = "2" }
+    #expect(try !room.store.livePending(room.path) && room.diskRevision() == first + 2)
+    // Szünet.
+    room.store.liveMaxLines = 500
+    room.store.liveIdle = 0.2
+    _ = try room.send("a", base: try room.current()) { $0.nodes[0].text = "3" }
+    #expect(room.store.livePending(room.path))
+    #expect(try await settled() && room.diskRevision() == first + 3)
+    // A szoba bezárása.
+    room.store.liveIdle = 3600
+    _ = try room.send("a", base: try room.current()) { $0.nodes[0].text = "4" }
+    #expect(room.store.livePending(room.path))
+    for client in ["a", "b"] { try room.select(client, nil, action: "leave") }
+    #expect(try await settled() && room.diskRevision() == first + 4 && !room.journalExists)
+    // Szoba nélkül (belső író): azonnal a fájlba.
+    var sheet = try room.current()
+    sheet.title = "Szoba nélkül"
+    let saved = try room.live.update(room.path, sheet: sheet, user: room.user, client: nil)
+    #expect(try !room.store.livePending(room.path) && room.diskRevision() == saved.revision)
+}

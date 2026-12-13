@@ -1,6 +1,6 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3. és a 3b fázis megvalósítva, egységtesztekkel és virtuális
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b és a 4. fázis (a szobánkénti zár nélkül) megvalósítva, egységtesztekkel és virtuális
 résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
 Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
@@ -30,7 +30,26 @@ Eltérések a tervtől a megvalósításban:
 - 3b fázis: a foglalás változása `{"hold": résztvevő, "seq": n, "node", "edge", "viewing"}` keret; a szoba változata nem
   lép. A jelenléti állapot a foglalások sorszámát is hozza (`holds`): a kliens a nála régebbi állapot foglalásait nem
   veszi át. Csatlakozáskor (és újracsatlakozáskor) a WebSocket megkapja mindenki mostani foglalását. Átvétel, tétlenség,
-  belépés és kilépés továbbra is a teljes állapottal megy (ritka).- Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
+  belépés és kilépés továbbra is a teljes állapottal megy (ritka).- 4. fázis, ahogy elkészült (a 6. szakasz tervéhez képest):
+  - Az élő lap és a napló a **tárolóban** van (`WorksheetStore` „Élő lap és napló”), nem a szobában: a tároló minden
+    olvasója (`read`) az élő lapot kapja, ezért a megjelenítés, az MCP és a többi belső író változatlan.
+  - **A tároló minden más művelete előtt teljes írás történik** (`StoreLock.withLock`): a fájlokkal dolgozó műveletek
+    (másolás, áthelyezés, export, mentett állapot, bélyegkép) mindig a mostani állapotot találják a lemezen. Csak a
+    közös szerkesztés forró útjai tartják meg az élő lapot (`keepingLive`: betöltés, jogosultság, mentés a naplóba). Ha
+    egy gyakori művelet kimaradt a forró utak közül, az csak teljesítményt ront (több teljes írás), adatot nem.
+  - A hibakereséshez `THINKNODES_LIVE_LOG=1`: az élő lap eseményei (rögzítés, teljes írás és az azt kiváltó
+    tárolóművelet, eldobás, helyreállítás) a szerver hibakimenetén.
+  - Teljes írás: a szerkesztés **10 mp-es szünetében** (a felhasználó döntése a bezáráskori írás volt; a szünetbeli írás
+    ezt egészíti ki, így a fájl legfeljebb 10 mp-cel jár a szerkesztés mögött), folyamatos szerkesztésnél legkésőbb
+    **2 perc** után (a tervben 10 perc állt), 500 napló-sornál vagy 1 MB-nál, a szoba bezárásakor, leálláskor,
+    visszaállításnál. A kiírt lap a gyorsítótárban marad (nem kell újra beolvasni).
+  - Napló csak nyitott szobánál készül; szoba nélküli írás (MCP, fájlművelet) azonnal a fájlba megy.
+  - Helyreállítás az első olvasáskor: ha a napló arra a fájlállapotra épül (méret, idő, sorszám), ami a lemezen van, a
+    sorai a fájlra kerülnek; a csonka utolsó sor kimarad. Más fájlállapotnál a napló `.journal.stale` néven félrekerül,
+    és az admin rendszerjelzést kap (a mentési hibák között).
+  - **A szobánkénti zár elmaradt:** a mentés a zár alatt már nem ír teljes fájlt, így a közös zár rövid ideig foglalt.
+    Akkor érdemes megcsinálni, ha a hiteles (release) mérés szerint a zár még mindig szűk keresztmetszet.
+- Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 
 ## 0. Első mérés (2026-12-13, tájékoztató)

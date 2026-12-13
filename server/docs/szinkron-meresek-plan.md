@@ -35,6 +35,7 @@ Hogyan olvasd:
 | 2. fázis | 367 | 462 | 3033 |
 | 3. fázis | 26 | 28 | 135 |
 | 3b fázis | 15 | 19 | 118 |
+| 4. fázis | 13 | 16 | 49 |
 
 ## Mérések
 
@@ -114,7 +115,7 @@ Egységtesztek: `./test.sh --swift collab worksheet access` 85 teszt rendben (ú
 `patchUploadSheetEdgesAndHolds`, `patchUploadFeedsLogAndStopsAtReset`, `worksheetPatchEndpoint`); `gestures.mjs` 39
 szakasz rendben (új: „A mentés különbségként megy fel”); `sheet-patch.mjs` 16 eset rendben.
 
-### 3b fázis (ez a commit): foglalások a WebSocketen
+### 3b fázis (0d40b6c): foglalások a WebSocketen
 
 | | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
 |---|---|---|---|
@@ -139,3 +140,38 @@ már a megnyitáskori laptöltés. A körútidők nem javultak: a kijelölés ug
 mentés a teljes lapot ellenőrzi és írja (4. fázis). Egységtesztek: `./test.sh --swift collab worksheet access` 86 teszt
 rendben (új: `selectionChangesAnnounceHoldsWithoutNewVersion`), `./test.sh --swift mcp` 44 teszt rendben; `gestures.mjs`
 40 szakasz rendben (új: „Más foglalása keretként érkezik”).
+
+### 4. fázis (ez a commit): élő lap a memóriában, napló
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 90 | 63 | 99 |
+| összes forgalom / mozdulat (KB) | 12.8 | 15.8 | 48.6 |
+| összes forgalom fel / le (KB) | 53 / 1100 | 39 / 956 | 64 / 4753 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3359 |
+| mentés (db, KB fel + le) | 90 db, 54 | 63 db, 48 | 99 db, 95 |
+| különbség a WebSocketen (db, KB) | 360 db, 86 | 242 db, 57 | 891 db, 217 |
+| foglalás a WebSocketen (db, KB) | 770 db, 60 | 541 db, 43 | 1917 db, 150 |
+| pótlás a naplóból (db, KB) | 0 db, 0 | 12 db, 4 | 15 db, 9 |
+| jelenléti kérés (db, KB) | 215 db, 346 | 170 db, 290 | 283 db, 817 |
+| sorszám-ütközés (412) | 0 | 0 | 0 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 0 | 0 / 0 |
+| kijelölés körútja: átlag / 95% (ms) | 22.4 / 59.1 | 296.3 / 1545.4 | 225.4 / 671.9 |
+| mentés körútja: átlag / 95% (ms) | 62.9 / 101.6 | 312.3 / 816.3 | 404.5 / 902.2 |
+| konvergencia | rendben | rendben | rendben |
+
+Megfigyelés: a mentés már nem írja ki a teljes lapot (a különbség egy sor a naplóban), ezért a közös zár rövid ideig
+foglalt: a C futásban a kijelölés körútja 1122 → 225 ms, a mentésé 1695 → 405 ms, és ugyanannyi idő alatt háromszor
+annyi mozdulat ment át (34 → 99); az A futásban a mentés 216 → 63 ms. A mozdulatonkénti forgalom a C-ben azért esett
+(118 → 49 KB), mert a megnyitáskori laptöltés több mozdulatra oszlik. A B futás idejét a proxy rontása adja. A teljes
+írásokat a futások alatt a `THINKNODES_LIVE_LOG=1` jegyzetei mutatták: egy 15 mp-es futásra 0–4 jutott (oldalmegnyitás
+`trackAccess`, a nyitva hagyott oldaltérkép frissülése `listUncached` / `thumbnailStamp`), a mentések nem váltották ki.
+
+A mérőeszköz hibája, amit ez a fázis hozott elő: a viszonyítási résztvevő a mappa címére átirányított megnyitásnál a
+**másik próbalapot** kapta (a `test/szinkron` két lapja közül a főlap a fájl létrehozási ideje szerint dől el, és a
+teljes írás ezt megváltoztatja) – a konvergencia hamisan „eltérést” mutatott. A `virtual-client.mjs` most mindig a kért
+lap címét használja. A korábbi fázisok mérését ez nem érintette (ott az első mentés már átírta a fájlt).
+
+Egységtesztek: `./test.sh --swift core` 355 teszt rendben (új: `liveSheetIsJournaledAndFlushed`,
+`journalIsReplayedAfterCrash`, `externalChangeWinsOverJournal`, `liveSheetFlushTriggers`); `./test.sh --js collab editor`
+rendben.

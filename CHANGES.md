@@ -6,6 +6,7 @@
 - **Ütközésnél objektumonként az első nyer**: ha ketten ugyanazt a dobozt, vonalat vagy a lap címét módosítják, az első mentés marad, a másik szerkesztőben az objektum a mentett állapotra áll, és üzenet jelzi („Más közben módosította: N változtatásod nem került mentésre”). Más-más objektum módosítása nem ütközik.
 - **A más által fogott doboz csak önmagát zárja**: ha a mentésed egy más által közben megfogott dobozt is érintene, csak az marad ki, a többi változtatásod mentődik (eddig az egész mentés elveszett).
 - **Megszakadt kapcsolatnál a mentés magától újra megy**, és nem alkalmazódik kétszer.
+- **Szerkesztés közben a lapfájl nem íródik újra minden mentésnél**: a módosítások a lap melletti rejtett naplóba kerülnek (`.<lap>.thnode.journal`), a teljes lap 10 mp szünet után, folyamatos munkánál legkésőbb 2 percenként, a lap elhagyásakor és a szerver leállásakor íródik ki. Összeomlás után a napló magától visszajátszódik; ha a lapfájlt közben kívülről módosították, a külső változat marad, a napló `.journal.stale` néven félrekerül, és az admin jelzést kap.
 
 ## 2026-12-12 – Összes kijelölése fajta szerint
 

@@ -9,13 +9,16 @@ Jelölés – minden tétel ezzel kezdődik:
 - Az 1–3. fázis böngészős próbája két szerkesztővel (Chrome): más mentése letöltés nélkül jelenik meg; `chrome-latency.mjs`, `chrome-undo-peer.mjs`, `chrome-dragdelay.mjs`. Csak egységteszt és a szerkesztő-teszt (`gestures.mjs`) ellenőrizte.
 - A fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms): az érintett objektumokra szűkítendő a gépelt szöveg sűrűbb küldése előtt.
 + Próba a Fedora szerveren valódi hálózaton (virtuális résztvevők a Macről, `tc netem` rontással); engedély kell hozzá.
-- A 3. fázis mérése szerint a szerver mentésenkénti költsége a lap méretével nő (teljes ellenőrzés, teljes fájlírás, teljes összevetés, egy közös zár alatt): 1000 dobozon, 10 résztvevővel a kijelölés és a mentés körútja megnőtt. A 4. fázis kezeli; előtte érdemes szakaszonként megmérni (release build).
+- A szerver mentésenkénti költsége a 4. fázis után is a lap méretével nő (teljes ellenőrzés és teljes összevetés a közös zár alatt; a fájlírás már nem): ha a hiteles mérés szerint kell, szobánkénti zár és célzott ellenőrzés.
+- Az élő lapot a tároló minden nem „forró” művelete kiírja (`StoreLock.withLock`): a gyakori olvasók (`trackAccess`, `listUncached`, `thumbnailStamp` – oldalmegnyitás, nyitva hagyott oldaltérkép) átvizsgálás után megtarthatnák (`keepingLive`). Belépett felhasználókkal (nem tesztmódban) `THINKNODES_LIVE_LOG=1` mellett megnézendő, mi váltja ki a teljes írást.
+- A mappa főlapja rögzített létrehozási idő nélküli lapoknál a fájl idejétől függ, amit a lap újraírása megváltoztat (a `test/szinkron` próbalapjainál a főlap futás közben váltott); a főlap kiválasztása ne függjön a fájl újraírásától.
 - A kijelölés válasza még a jelenlét teljes állapotát hozza (kb. 1,6 KB öt résztvevőnél): elég volna a saját sor és a foglalások sorszáma.
-- 4. fázis: memóriában élő lap, szobánkénti zár, hozzáfűzős napló teljes írással (szoba bezárása, leállás, nagy / régi napló, fájlműveletek előtt).
+- A 4. fázis böngészős próbája: szerkesztés közben a szerver leállítása / megölése, újraindulás után a lap az utolsó mentéssel nyílik (a napló visszajátszása).
 - 5–7. fázis: csoportzár a húzás idejére és élő csoportos húzás, élő átméretezés, gépelt szöveg fél másodpercenként.
 - 8–9. fázis: szinkronellenőrzés (tartalom-ujjlenyomat, öngyógyítás), majd a régi út (teljes `PUT`, teljes letöltés) megszüntetése.
-* Az éles szerver biztonsági mentése hogyan készül, viszi-e a rejtett naplófájlokat (`.<lap>.thnode.journal`)? A 4. fázis előtt kell tudni.
-* Kell-e a szerveres lassúság- és zárnapló a 4. fázis előtt (a beakadás okának bizonyítására), vagy elég a mérőszkript?
+* Az éles szerver biztonsági mentése hogyan készül, viszi-e a rejtett naplófájlokat (`.<lap>.thnode.journal`)? Szerkesztés közben a lapfájl legfeljebb 10 mp-cel (folyamatos munkánál 2 perccel) jár a mentések mögött; a különbség a naplóban van, a kettő együtt állítható vissza.
+* A teljes írás időzítése megfelel-e: 10 mp szünet után, folyamatos szerkesztésnél legkésőbb 2 percenként (a tervben 10 perc állt), 500 napló-sornál vagy 1 MB-nál?
+* Kell-e szerveres lassúság- és zárnapló (a beakadás okának bizonyítására), vagy elég a mérőszkript?
 
 # Rétegrend és vonalak (2026-12-12)
 * Konténer saját szövege: a konténer tartalmát összekötő vonal a konténer fölött (a tartalma alatt) fut, így a konténer saját szövegén (és a konténer fölötti nevén) átfuthat. Teljes megoldás a konténer szövegének külön, a vonalak fölötti rétege volna (több elem, minden konténeren) – kell-e?
