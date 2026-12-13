@@ -22,6 +22,7 @@ export class VirtualClient {
     this.stats = {sent: {}, received: {}, count: {}, times: {select: [], save: []}};
     this.queue = Promise.resolve();
     this.participants = [];
+    this.holdSeq = 0;
     this.closed = false;
   }
   count(name, amount = 1) { this.stats.count[name] = (this.stats.count[name] ?? 0) + amount; }
@@ -94,7 +95,10 @@ export class VirtualClient {
   takeState(state) {
     if (!state) return;
     this.version = state.version;
-    this.participants = state.participants ?? [];
+    // A WebSocketen már megkapott újabb foglalásokat (`hold` keret) a régebbi állapot nem írja felül (3b fázis).
+    const stale = state.holds < this.holdSeq, known = new Map(this.participants.map(p => [p.id, p]));
+    this.participants = (state.participants ?? []).map(p => stale && !p.mine && known.has(p.id) ? {...p, node: known.get(p.id).node} : p);
+    if (!stale && state.holds != null) this.holdSeq = state.holds;
     this.mine = this.participants.find(p => p.mine);
     if (state.revision > this.baseline.revision) this.enqueue(() => state.revision > this.baseline.revision ? this.catchUp() : null).catch(() => {});
   }
@@ -117,10 +121,14 @@ export class VirtualClient {
     socket.onopen = () => socket.send(this.client);
     socket.onmessage = event => {
       const frame = JSON.parse(event.data);
-      const kind = frame.patch ? "WebSocket: különbség" : frame.cursor ? "WebSocket: kurzor" : frame.delta || frame.node ? "WebSocket: mozgás" : "WebSocket: egyéb";
+      const kind = frame.patch ? "WebSocket: különbség" : frame.hold ? "WebSocket: foglalás" : frame.cursor ? "WebSocket: kurzor" : frame.delta || frame.node ? "WebSocket: mozgás" : "WebSocket: egyéb";
       this.bytes("received", kind, Buffer.byteLength(event.data));
       this.count(kind);
       if (frame.patch) this.receivePatch(frame.patch);
+      else if (frame.hold && frame.seq >= this.holdSeq) {
+        this.holdSeq = frame.seq;
+        this.participants = this.participants.map(p => p.id === frame.hold && !p.mine ? {...p, node: frame.node ?? null} : p);
+      }
     };
     socket.onclose = () => { if (this.socket === socket) { this.socket = null; this.count("WebSocket bezárult"); } };
     socket.onerror = () => {};

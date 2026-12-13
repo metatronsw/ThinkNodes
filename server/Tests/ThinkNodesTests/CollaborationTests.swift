@@ -1049,3 +1049,33 @@ private func node(_ sheet: Worksheet, _ id: String) -> Idea? { sheet.nodes.first
         verify(try store.load(try WorksheetPath(["zart"]), user: admin).revision == sheet.revision + 1)
     }
 }
+
+/// 3b fázis: a kijelölés változása nem lépteti a szoba változatát (a többiek kis keretet kapnak a WebSocketen); a
+/// WebSocket nélküli résztvevő hosszú lekérdezése visszatér, és az állapot a foglalások sorszámát is hozza.
+@Test func selectionChangesAnnounceHoldsWithoutNewVersion() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    func poll(_ client: String, since: String? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
+        try room.live.presence(room.path, user: room.user, client: client, action: "poll", node: nil, since: since, loop: room.loop, editing: true)
+    }
+    let joined = try poll("b").0
+    let waiting = try #require(try poll("b", since: joined.version).1)
+    try room.select("a", "egy")
+    try await waiting.get()
+    let held = try poll("b").0
+    #expect(held.version == joined.version && held.holds == joined.holds + 1)
+    #expect(held.participants.first { !$0.mine }?.node == "egy")
+    // Ugyanaz a kijelölés újra: nincs változás, nincs új sorszám.
+    try room.select("a", "egy")
+    #expect(try poll("b").0.holds == held.holds)
+    // Elengedés: újabb sorszám, a változat marad; a másik ezután megfoghatja.
+    try room.select("a", nil)
+    let released = try poll("b").0
+    #expect(released.version == joined.version && released.holds == held.holds + 1 && released.participants.allSatisfy { $0.node == nil })
+    try room.select("b", "egy")
+    #expect(throws: Abort.self) { try room.select("a", "egy") }
+    // A lap és a visszaállítási pont eltérése a gyorsítótárból is helyes marad mentés után.
+    #expect(try !poll("a").0.checkpointChanged)
+    _ = try room.send("a", base: room.sheet) { $0.nodes[2].text = "Változott" }
+    #expect(try poll("a").0.checkpointChanged && poll("b").0.checkpointChanged)
+}

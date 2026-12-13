@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=9";
+import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=10";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
@@ -2238,8 +2238,18 @@ createApp({
     // A projekt bejelentkezett jelenlévői (a szerver `projectPeople` listája: oldaltérkép, más lapok, Chat oldal): aki nincs
     // ezen a lapon, az is látszik a jelenlévők között, szürkén (a felugró ablak mondja meg, hol van).
     const projectPeople = ref([]);
+    // Foglalások a WebSocketen (docs/szinkron-modositasok-plan.md, 3b fázis): más kijelölése / elengedése kis keretként
+    // érkezik (`hold`, sorszámmal), nem a jelenlét teljes állapotaként. Az úton lévő, régebbi állapot (kisebb `holds`
+    // sorszám) foglalásai nem írják felül a már megkapott újabb kereteket.
+    let holdSeq = 0;
     const takeParticipants = state => {
-      peers.value = state.participants;
+      let list = state.participants;
+      if (state.holds < holdSeq) {
+        const known = new Map(peers.value.map(peer => [peer.id, peer]));
+        list = list.map(peer => peer.mine || !known.has(peer.id) ? peer
+          : {...peer, node: known.get(peer.id).node, edge: known.get(peer.id).edge, viewing: known.get(peer.id).viewing, idle: known.get(peer.id).idle});
+      } else if (state.holds != null) holdSeq = state.holds;
+      peers.value = list;
       if (Array.isArray(state.projectPeople)) projectPeople.value = state.projectPeople;
     };
     const elsewherePeople = computed(() => {
@@ -2411,6 +2421,19 @@ createApp({
         }
       }
       await refresh();
+    }
+    function receiveHold(frame) {
+      if (frame.seq < holdSeq) return;
+      holdSeq = frame.seq;
+      const index = peers.value.findIndex(peer => peer.id === frame.hold && !peer.mine);
+      if (index < 0) return;   // még ismeretlen résztvevő: a jelenlét következő állapota hozza
+      const peer = peers.value[index], node = frame.node ?? null, edge = frame.edge ?? null, viewing = !!frame.viewing;
+      if ((peer.node ?? null) === node && (peer.edge ?? null) === edge && !!peer.viewing === viewing && !peer.idle) return;
+      const next = peers.value.slice();
+      next[index] = {...peer, node, edge, viewing, idle: false};
+      peers.value = next;
+      motions.value = new Map([...motions.value].filter(([id, motion]) =>
+        motion.revision === board.value.revision && occupied(id)));
     }
     function receivePatch(patch) {
       enqueue(async () => {
@@ -2821,7 +2844,7 @@ createApp({
       if (inspector.value?.kind === "node") inspectNothing();
       // A hálózati hiba (böngészőnként más nyers szöveg) egy közös üzenet; az ismétlődő újrapróbálás ugyanazt írja.
       problem.value = networkFailure.test(error.message ?? "") ? connectionLost : error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, onHold: receiveHold, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // Az éppen húzott vonal a többieknek (új vonal, vonalvég áthelyezése; bármely dobozok között): a két vég – doboz, a
     // dobozon belüli horgony (élő .web elem) és hely, vagy szabad pont –, a küldés ütemében (`rate`). Változatlan végeknél

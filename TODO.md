@@ -5,13 +5,12 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Módosításalapú szinkron (`server/docs/szinkron-modositasok-plan.md`, 2026-12-13)
 - Hiteles időmérés a rögzített készlettel (`Tests/Perf/sync-measure.mjs`, release build, előtte szólni); a forgalom fázisonként a `server/docs/szinkron-meresek-plan.md` naplóban van, az időadatok ott debug buildből valók.
-- 3b fázis (a mérésből): a foglalás / elengedés a WebSocketen menjen a többieknek; ma minden kijelölés mindenki hosszú lekérdezését felébreszti (5 résztvevőnél 15 mp alatt 474 jelenléti kérés).
 - A virtuális résztvevő (`virtual-client.mjs`) csak dobozt mozgat: törlés, új doboz, vonal, szöveg és a lap mezői is kellenek a konvergencia-próbába (a 3. fázis ütközéseihez).
 - Az 1–3. fázis böngészős próbája két szerkesztővel (Chrome): más mentése letöltés nélkül jelenik meg; `chrome-latency.mjs`, `chrome-undo-peer.mjs`, `chrome-dragdelay.mjs`. Csak egységteszt és a szerkesztő-teszt (`gestures.mjs`) ellenőrizte.
 - A fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms): az érintett objektumokra szűkítendő a gépelt szöveg sűrűbb küldése előtt.
 + Próba a Fedora szerveren valódi hálózaton (virtuális résztvevők a Macről, `tc netem` rontással); engedély kell hozzá.
 - A 3. fázis mérése szerint a szerver mentésenkénti költsége a lap méretével nő (teljes ellenőrzés, teljes fájlírás, teljes összevetés, egy közös zár alatt): 1000 dobozon, 10 résztvevővel a kijelölés és a mentés körútja megnőtt. A 4. fázis kezeli; előtte érdemes szakaszonként megmérni (release build).
-- A kijelölés és a jelenlét kérései még időkorlát nélküliek (a mentés 20 mp-es korlátot és újraküldést kapott).
+- A kijelölés válasza még a jelenlét teljes állapotát hozza (kb. 1,6 KB öt résztvevőnél): elég volna a saját sor és a foglalások sorszáma.
 - 4. fázis: memóriában élő lap, szobánkénti zár, hozzáfűzős napló teljes írással (szoba bezárása, leállás, nagy / régi napló, fájlműveletek előtt).
 - 5–7. fázis: csoportzár a húzás idejére és élő csoportos húzás, élő átméretezés, gépelt szöveg fél másodpercenként.
 - 8–9. fázis: szinkronellenőrzés (tartalom-ujjlenyomat, öngyógyítás), majd a régi út (teljes `PUT`, teljes letöltés) megszüntetése.

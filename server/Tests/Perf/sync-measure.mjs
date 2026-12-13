@@ -34,6 +34,7 @@ const rows = [
   ["teljes lap letöltése (db, KB)", r => (r.count["lap letöltése"] ?? 0) + " db, " + kb(both(r, "lap letöltése"))],
   ["mentés (db, KB fel + le)", r => (r.count["mentés"] ?? 0) + " db, " + kb(both(r, "mentés"))],
   ["különbség a WebSocketen (db, KB)", r => (r.count["WebSocket: különbség"] ?? 0) + " db, " + kb(both(r, "WebSocket: különbség"))],
+  ["foglalás a WebSocketen (db, KB)", r => (r.count["WebSocket: foglalás"] ?? 0) + " db, " + kb(both(r, "WebSocket: foglalás"))],
   ["pótlás a naplóból (db, KB)", r => (r.count["pótlás"] ?? 0) + " db, " + kb(both(r, "pótlás"))],
   ["jelenléti kérés (db, KB)", r => (r.count["jelenlét"] ?? 0) + " db, " + kb(both(r, "jelenlét"))],
   ["sorszám-ütközés (412)", r => r.count["sorszám-ütközés (412)"] ?? 0],

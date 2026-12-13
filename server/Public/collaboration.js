@@ -95,7 +95,7 @@ export function forfeitNodes(list, base, ids) {
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, rate = 100} = {}) {
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, onHold, rate = 100} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -150,6 +150,7 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
       const frame = JSON.parse(event.data);
       if (frame.moved) onMoved?.(frame.moved);   // a lapot áthelyezték / átnevezték: az új címe
       else if (frame.patch) onPatch?.(frame.patch);   // más mentésének különbsége (sheet-patch.js)
+      else if (frame.hold) onHold?.(frame);   // más résztvevő foglalása változott (kijelölt, elengedett)
       else if (frame.cursor) onCursor?.(frame);
       else if (frame.laser) onLaser?.(frame);
       else if (frame.present) onPresent?.(frame);
@@ -245,14 +246,26 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     pending = null;
     if (socket?.readyState === 1 && audience) socket.send(JSON.stringify({node, revision}));
   }
+  // Minden kérés időkorlátos (docs/szinkron-modositasok-plan.md, 3b fázis): egy válasz nélkül maradt kérés ne állítsa
+  // meg a szerkesztő sorát (kijelölés, mentés). A hosszú lekérdezés a szerveren 12 mp-ig vár, a korlátja ezért 30 mp.
   async function request(action, fields, options = {}) {
-    const response = await fetch("/api/presence/" + path, {method: "POST", headers,
-      body: JSON.stringify({action, ...fields}), ...options});
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({}));
-      throw Object.assign(new Error(detail.reason || "A munkalap nem érhető el."), {status: response.status});
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(Object.assign(new Error("A szerver nem válaszol, újrapróbálkozás…"), {name: "TimeoutError"})),
+      action === "poll" ? 30000 : 10000);
+    const outer = options.signal, cancel = () => limit.abort(outer.reason);
+    outer?.addEventListener("abort", cancel, {once: true});
+    try {
+      const response = await fetch("/api/presence/" + path, {method: "POST", headers,
+        body: JSON.stringify({action, ...fields}), ...options, signal: limit.signal});
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw Object.assign(new Error(detail.reason || "A munkalap nem érhető el."), {status: response.status});
+      }
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+      outer?.removeEventListener("abort", cancel);
     }
-    return response.json();
   }
   // A leálló szerver azonosítója a frissítés alatt (amíg ez válaszol, a kapcsolat nem él újra).
   let restartFrom = null;

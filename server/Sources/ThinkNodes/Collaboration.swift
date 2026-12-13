@@ -110,6 +110,9 @@ struct LiveState: Content {
     var server: String = ""
     /// A szerver leállni készül (frissítés): a szerkesztő azonnal ment, jelzi (`ready`), és az újraindulásig nem szerkeszt.
     var restarting: Bool? = nil
+    /// A foglalások sorszáma (3b fázis): a kijelölés változása kis keretként megy a WebSocketen (`hold`, ugyanezzel a
+    /// sorszámmal); a kliens a nála régebbi állapot foglalásait nem veszi át (az úton lévő válasz ne írja felül az újabb keretet).
+    var holds: Int = 0
 }
 
 /// Selection, revision checks and writes share one critical section.
@@ -232,6 +235,26 @@ final class Collaboration: @unchecked Sendable {
         /// és a kliens ugyanazt küldi újra, a szerver nem alkalmazza még egyszer, csak a választ adja meg újra.
         var applied: [(id: String, client: String, rejected: PatchRejection)] = []
         static let appliedLimit = 128
+
+        /// A foglalások sorszáma (`LiveState.holds`).
+        var holds = 0
+        /// A lap eltér-e a visszaállítási ponttól: a teljes lap összevetése drága, ezért a két sorszámhoz egyszer készül.
+        var checkpointDiff: (revision: Int, checkpoint: Int, changed: Bool)?
+
+        /// A résztvevő foglalása megváltozott (3b fázis): a többiek kis keretet kapnak a WebSocketen, a hosszú lekérdezés
+        /// csak annál tér vissza, akinek nincs élő WebSocketje. A szoba változata marad.
+        mutating func announceHold(_ client: String) {
+            holds += 1
+            guard let peer = peers[client], let message = Room.holdFrame(peer, seq: holds) else { changed(); return }
+            for (id, other) in peers where id != client { other.socket?.send(message) }
+            wake { $0.socket == nil }
+        }
+
+        static func holdFrame(_ peer: Peer, seq: Int) -> String? {
+            struct Frame: Encodable { let hold: String; let seq: Int; let node: String?; let edge: String?; let viewing: Bool }
+            let frame = Frame(hold: peer.cursorID, seq: seq, node: peer.node, edge: peer.edge, viewing: peer.viewing)
+            return (try? JSONEncoder().encode(frame)).map { String(decoding: $0, as: UTF8.self) }
+        }
 
         mutating func remember(_ id: String, client: String, rejected: PatchRejection) {
             applied.append((id, client, rejected))
@@ -621,7 +644,7 @@ final class Collaboration: @unchecked Sendable {
                         room.peers[client]?.edge = edge
                         room.peers[client]?.node = node
                         room.peers[client]?.idle = false
-                        room.changed()
+                        room.announceHold(client)
                     }
                 }
             }
@@ -635,11 +658,20 @@ final class Collaboration: @unchecked Sendable {
                 promise.futureResult.whenComplete { _ in timeout.cancel() }
                 wait = promise.futureResult
             }
-            var comparable = board
-            comparable.revision = room.checkpoint?.revision ?? board.revision
-            comparable.resetRevision = room.checkpoint?.resetRevision
-            comparable.schemaVersion = room.checkpoint?.schemaVersion ?? board.schemaVersion
-            let changed = room.checkpoint.map { $0 != comparable } ?? false
+            // A lap és a visszaállítási pont összevetése a teljes lapot járja be: sorszámpáronként egyszer (nem kérésenként).
+            var changed = false
+            if let checkpoint = room.checkpoint {
+                if let known = room.checkpointDiff, known.revision == board.revision, known.checkpoint == checkpoint.revision {
+                    changed = known.changed
+                } else {
+                    var comparable = board
+                    comparable.revision = checkpoint.revision
+                    comparable.resetRevision = checkpoint.resetRevision
+                    comparable.schemaVersion = checkpoint.schemaVersion
+                    changed = checkpoint != comparable
+                    room.checkpointDiff = (board.revision, checkpoint.revision, changed)
+                }
+            }
             var state = LiveState(version: room.version, revision: board.revision, checkpointRevision: room.checkpoint?.revision, checkpointChanged: changed, participants: room.peers.sorted { a, b in
                 let adminA = a.value.role == .admin
                 let adminB = b.value.role == .admin
@@ -659,6 +691,7 @@ final class Collaboration: @unchecked Sendable {
                                                        rect: presentation.rect)
             }
             state.server = instance
+            state.holds = room.holds
             if user != nil { state.projectPeople = peopleLocked(project).users.map(\.view) }
             if restarting { state.restarting = true }
             rooms[path.url] = room.peers.isEmpty ? nil : room
@@ -922,7 +955,10 @@ final class Collaboration: @unchecked Sendable {
             peer.socket?.close(promise: nil)
             rooms[path.url]?.peers[client]?.socket = socket
             rooms[path.url]?.peers[client]?.disconnected = nil
+            let holds = rooms[path.url]?.holds ?? 0
             for (id, other) in rooms[path.url]?.peers ?? [:] where id != client {
+                // A többiek mostani foglalása (az újracsatlakozó a kapcsolat szünetében kimaradt változásokat így pótolja).
+                if let hold = Room.holdFrame(other, seq: holds) { socket.send(hold) }
                 if let cursor = other.cursor { socket.send(cursor.message) }
                 if let cells = other.cells, other.node == cells.node { socket.send(cells.message) }
                 for item in other.marker { socket.send(item.message) }

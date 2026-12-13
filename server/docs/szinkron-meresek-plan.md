@@ -34,6 +34,7 @@ Hogyan olvasd:
 | Kiindulás (main 1.77) | 845 | 875 | 6082 |
 | 2. fázis | 367 | 462 | 3033 |
 | 3. fázis | 26 | 28 | 135 |
+| 3b fázis | 15 | 19 | 118 |
 
 ## Mérések
 
@@ -85,7 +86,7 @@ Megfigyelés: a teljes letöltés megszűnt (csak megnyitáskor), a különbség
 sorszám-ütközések változatlanok (ezt a 3. fázis kezeli). Egységtesztek: `./test.sh --swift worksheet access collab`
 81 teszt rendben; `gestures.mjs` 38 szakasz rendben.
 
-### 3. fázis (ez a commit): a mentés különbségként megy fel
+### 3. fázis (615f124): a mentés különbségként megy fel
 
 | | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
 |---|---|---|---|
@@ -112,3 +113,29 @@ alatt, amely mögött a kijelölések is várnak. Debug buildben ez 1000 dobozon
 Egységtesztek: `./test.sh --swift collab worksheet access` 85 teszt rendben (új: `patchUploadFirstWinsPerObject`,
 `patchUploadSheetEdgesAndHolds`, `patchUploadFeedsLogAndStopsAtReset`, `worksheetPatchEndpoint`); `gestures.mjs` 39
 szakasz rendben (új: „A mentés különbségként megy fel”); `sheet-patch.mjs` 16 eset rendben.
+
+### 3b fázis (ez a commit): foglalások a WebSocketen
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 64 | 48 | 34 |
+| összes forgalom / mozdulat (KB) | 15.3 | 18.9 | 118.3 |
+| összes forgalom fel / le (KB) | 39 / 942 | 30 / 878 | 26 / 3995 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3359 |
+| mentés (db, KB fel + le) | 64 db, 46 | 48 db, 44 | 34 db, 39 |
+| különbség a WebSocketen (db, KB) | 256 db, 62 | 179 db, 42 | 306 db, 75 |
+| foglalás a WebSocketen (db, KB) | 554 db, 43 | 406 db, 32 | 675 db, 52 |
+| pótlás a naplóból (db, KB) | 0 db, 0 | 6 db, 2 | 9 db, 6 |
+| jelenléti kérés (db, KB) | 161 db, 257 | 140 db, 237 | 145 db, 397 |
+| sorszám-ütközés (412) | 0 | 0 | 0 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 0 | 0 / 0 |
+| kijelölés körútja: átlag / 95% (ms) | 133.9 / 400 | 474.9 / 1633 | 1122 / 3385.4 |
+| mentés körútja: átlag / 95% (ms) | 215.5 / 500.3 | 635.8 / 1923 | 1695 / 3555.5 |
+| konvergencia | rendben | rendben | rendben |
+
+Megfigyelés: a kijelölés és az elengedés kb. 80 bájtos keretként megy a többieknek, a jelenléti kérések száma a
+negyedére esett (ami maradt: a résztvevő saját kijelölés-kérései és a 12 mp-enkénti lekérdezés). A forgalom nagy része
+már a megnyitáskori laptöltés. A körútidők nem javultak: a kijelölés ugyanazon a közös záron vár, amely alatt a
+mentés a teljes lapot ellenőrzi és írja (4. fázis). Egységtesztek: `./test.sh --swift collab worksheet access` 86 teszt
+rendben (új: `selectionChangesAnnounceHoldsWithoutNewVersion`), `./test.sh --swift mcp` 44 teszt rendben; `gestures.mjs`
+40 szakasz rendben (új: „Más foglalása keretként érkezik”).

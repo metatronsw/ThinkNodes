@@ -435,6 +435,31 @@ await step("Más mentése különbségként érkezik (patch)", async () => {
   checkpoint = structuredClone(sheet);
 });
 
+await step("Más foglalása keretként érkezik (hold)", async () => {
+  // docs/szinkron-modositasok-plan.md, 3b fázis: más kijelölése / elengedése a WebSocketen jön, sorszámmal; a régebbi
+  // (úton lévő) jelenléti állapot nem írja felül az újabb keretet.
+  const state = (holds, node) => Response.json({version: "h" + holds, revision: sheet.revision, holds, participants: [
+    {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false},
+    {mine: false, id: "p2", name: "bela", color: "#d63636", node, viewing: false, away: false}]});
+  const poll = async reply => { finishPoll(reply); await tick(); await tick(); };
+  const hold = async (seq, node) => { socket.onmessage({data: JSON.stringify({hold: "p2", seq, ...(node ? {node} : {}), viewing: false})}); await tick(); };
+  const glow = id => !!prop("class", "selection-glow", graphic(id));
+  await poll(state(1, null));
+  assert.ok(!glow("outside"), "még senki nem fogja");
+  await hold(2, "outside");
+  assert.ok(glow("outside"), "más foglalása a keretből látszik");
+  await poll(state(1, null));
+  assert.ok(glow("outside"), "a régebbi állapot nem írja felül az újabb keretet");
+  await hold(3, null);
+  assert.ok(!glow("outside"), "az elengedés is keretként jön");
+  await hold(2, "outside");
+  assert.ok(!glow("outside"), "a régi keret kimarad");
+  await poll(state(4, "outside"));
+  assert.ok(glow("outside"), "az újabb állapot érvényes");
+  await poll(Response.json({participants: [{mine: true, id: "me", name: "admin", color: "#365bd6", node: null}], version: "h5", revision: sheet.revision, holds: 5}));
+  assert.ok(!glow("outside"));
+});
+
 const oneWire = () => find(n => n.tag === "g" && n.props["data-edge"] === "one");
 // A tulajdonságpanel megszűnt (2026-11-27): az objektum gombjai a gyors eszközökben vannak (jobb kattintás az objektumon),
 // a szöveg, a címke és a név a vásznon, helyben szerkeszthető (editor.js editOverlay, „inline-edit”).

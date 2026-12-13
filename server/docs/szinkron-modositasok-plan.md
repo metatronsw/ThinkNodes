@@ -1,6 +1,6 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1., a 2. és a 3. fázis megvalósítva, egységtesztekkel és virtuális
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3. és a 3b fázis megvalósítva, egységtesztekkel és virtuális
 résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
 Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
@@ -26,7 +26,11 @@ Eltérések a tervtől a megvalósításban:
   rendezi, és új különbséget küld. A szerver nem javít hivatkozásokat.
 - 3. fázis: ugyanarra az eredményre jutó változtatás (más már megtette) nem elutasítás. A más által fogott doboz
   módosítása csak azt az egy dobozt hagyja ki (a teljes mentés 423-mal mindent eldobott).
-- 3. fázis: időkorlát (20 mp) egyelőre csak a mentésen van; a kijelölés és a jelenlét kérései a 3b fázisban kapnak.- Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
+- 3. fázis: időkorlát (20 mp) a mentésen; a jelenlét kérései a 3b fázisban kaptak (10 mp, a hosszú lekérdezés 30 mp).
+- 3b fázis: a foglalás változása `{"hold": résztvevő, "seq": n, "node", "edge", "viewing"}` keret; a szoba változata nem
+  lép. A jelenléti állapot a foglalások sorszámát is hozza (`holds`): a kliens a nála régebbi állapot foglalásait nem
+  veszi át. Csatlakozáskor (és újracsatlakozáskor) a WebSocket megkapja mindenki mostani foglalását. Átvétel, tétlenség,
+  belépés és kilépés továbbra is a teljes állapottal megy (ritka).- Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 
 ## 0. Első mérés (2026-12-13, tájékoztató)
