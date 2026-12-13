@@ -69,3 +69,7 @@ function legacyLines(sheet) {
 export const decodeWorksheet = document => legacyLines(expandInstances(mapKeys(document, modelKeys)));
 export const encodeWorksheet = document => mapKeys(collapseInstances(document), shortKeys);
 export const decodeConnection = document => mapKeys(document, modelKeys);
+// A mezőnevek átírása bármely darabra (módosítás, egy doboz): a vezetéken a rövid, a szerkesztőben a teljes nevek élnek
+// (Public/sheet-patch.js). A példányok itt nem vonódnak össze: a módosításban minden doboz teljes.
+export const encodeKeys = document => mapKeys(document, shortKeys);
+export const decodeKeys = document => mapKeys(document, modelKeys);

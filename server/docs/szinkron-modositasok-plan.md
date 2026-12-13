@@ -1,0 +1,310 @@
+# Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
+
+Állapot (2026-12-13, `server` ág): a 0., az 1. és a 2. fázis megvalósítva, egységtesztekkel és virtuális résztvevős
+próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
+
+Eltérések a tervtől a megvalósításban:
+
+- A patch nem `null` értékű szótár, hanem lista: `nodes` / `edges` (új és módosított, teljes alakkal, az újak ebben a
+  sorrendben kerülnek a végére), `removedNodes` / `removedEdges` (azonosítók), `nodeOrder` / `edgeOrder` (csak ha a
+  sorrend nem a magától adódó). A lap saját mezői együtt egy egység: `sheet` (cím, szöveg, megjelenés, háttér, rács).
+- 2. fázis: a mentő kliens nem kapja meg a saját különbségét a WebSocketen (a mentés válaszából tudja). A mentés a
+  jelenlét változatát (`version`) nem lépteti, ha a foglalások nem változtak; a WebSocket nélküli résztvevő hosszú
+  lekérdezése ilyenkor is visszatér, és a naplóból pótol.
+- 1 MiB-nál nagyobb különbségnél nincs keret: a napló megszakad, mindenki a teljes lapot tölti le (a `reset` jelzés
+  helyett a meglévő út).
+- A kérések időkorlátja a 3. fázisba került (az ismétlésvédelemmel együtt van értelme).
+- Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
+  A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
+
+## 0. Első mérés (2026-12-13, tájékoztató)
+
+`node-collab-load.mjs`, helyi debug szerver, `test/szinkron/doboz-300` (301 doboz, 106 KB), 5 virtuális résztvevő,
+15 mp, kb. 45 mentett mozdulat. Az időadatok debug buildből valók (nem hitelesek), a forgalom és a darabszám igen.
+
+| | régi út (`--full`) | 2. fázis |
+|---|---|---|
+| teljes lap letöltése | 185 db, 18,5 MB | 5 db (csak megnyitáskor), 0,5 MB |
+| más mentése különbségként (WebSocket) | – | 176 db, 42 KB (kb. 240 bájt / db) |
+| pótlás a szobanaplóból | – | 62 db, 18 KB |
+| mentés (teljes lap fel + válasz) | 113 db, 15,8 MB | 105 db, 14,9 MB |
+| jelenléti kérés | 517 db, 0,8 MB | 474 db, 0,7 MB |
+| összes forgalom / mentett mozdulat | 783 KB | 370 KB |
+
+Rossz hálózaton (80 ± 40 ms késés, megakadás ~4 mp-enként ≤ 2 mp, 10 WebSocket-bontás 20 mp alatt) a végén minden
+résztvevő lapja egyezett a szerverével, teljes letöltés nélkül.
+
+Amit a mérés megmutatott:
+
+- A maradék forgalom szinte mind a **feltöltés** (a teljes lap fel és vissza): ezt a 3. fázis szünteti meg.
+- **A mentések kb. 60%-a sorszám-ütközésbe fut** (412: öt résztvevőnél 105 mentésből 61), és a teljes lappal újra megy.
+  A 3. fázis objektumonkénti sorszáma ezt megszünteti (más-más dobozt mozgatnak).
+- **Minden kijelölés mindenkit felébreszt:** 15 mp alatt 474 jelenléti kérés (kb. 1,6 KB válasz mindegyik). A
+  foglalások változását is a WebSocketen kellene szétküldeni (új tétel: 3b fázis).
+
+## 1. Cél és kiindulás
+
+**Cél:** a szerver sok felhasználóval és nagy lapokkal is megbízhatóan, kis terheléssel működjön. Egy tevékenység
+(kattintás, mozdítás, gépelés) csak a saját módosítását küldje a szervernek, és a szerver is csak ezt küldje tovább.
+A teljes lap csak megnyitáskor, újraszinkronizáláskor és visszaállításkor megy át.
+
+**Ami ma történik** (kódolvasás, 2026-12-12 / 13):
+
+- A szerkesztő minden befejezett módosításnál a **teljes lapot** küldi (`PUT /api/worksheet`, `editor.js commit`):
+  húzás és gombnyomás után 70 ms-mal, gépelés közben legfeljebb 2 mp-enként.
+- A szerver a teljes lapot ellenőrzi, újrakódolja és a `.thnode` fájlt atomi írással cseréli (`Model.swift write`), a
+  választ a teljes lappal adja.
+- Mentés után minden résztvevő hosszú lekérdezése felébred (`Room.changed`), mindegyik újra lekéri a jelenlétet
+  (`presence`: lapbetöltés, teljes lap összevetése a visszaállítási ponttal), majd a **teljes lapot** letölti
+  (`editor.js refresh`).
+- A `doboz-1000` próbalap 580 KB: öt résztvevőnél egy apró módosítás kb. 3,5 MB forgalom.
+- Egyetlen zár véd minden szobát (`Collaboration.lock`); alatta fut a lap beolvasása és írása (`store.lock`), és
+  ugyanezt a zárat a WebSocket-üzenetek a NIO eseményszálon veszik fel.
+- Ütközéskezelés: lapszintű sorszám (`revision`, `If-Match`); eltérésnél 412, a kliens letölti a lapot, mezőnként
+  összefésül (`collaboration.js rebaseWorksheet`), és újra ment. Azonos mezőnél ma az **utolsó** író nyer.
+- Foglalás: a megfogott (kijelölt) egy doboz zárolt, a szerver más módosítását rajta elutasítja (423). A többes
+  kijelölés nem foglal (`group`: csak tájékoztató).
+- Élő mozgás már van: a megfogott doboz eltolása a WebSocketen megy a `--rate` ütemében (alap 100 ms), a fogadó
+  lineárisan simítja (`glideMotion`). Ugyanígy megy az új vonal húzása (`wire`). Átméretezés és csoportos húzás nem megy.
+
+## 2. Döntések (2026-12-13)
+
+1. **Lemezírás: hozzáfűzős napló.** Minden elfogadott módosítás azonnal a naplóba kerül; a teljes lapfájl a szoba
+   bezárásakor és a szerver leállásakor íródik. Kiegészítés (a tervező javaslata, 6. szakasz): teljes írás készül akkor
+   is, ha a napló nagy vagy régi, és minden fájlszintű művelet előtt.
+2. **Ütközés nem foglalt objektumon: objektumonként az első nyer.** A később érkező módosítás azon az objektumon
+   elvész, a szerver visszaküldi az érvényes állapotot, a szerkesztő üzenetben jelzi. A nem ütköző objektumok
+   módosítása megmarad.
+3. **Csoportzár a húzás idejére.** Amíg valaki többes kijelölést húz vagy módosít, a csoport minden tagja foglalt;
+   elengedéskor felszabadul.
+4. **Élő látvány bővítése:** átméretezés, csoportos húzás, és a gépelt szöveg sűrűbben (kb. fél másodpercenként).
+5. **Frissítés eseményre:** kattintás / mozdulat vége azonnal megy; mozgás közben szakaszosan, a `--rate` ütemében
+   (alap 100 ms), a fogadónál interpolálva (ez megvan, marad).
+
+A tervező saját döntései (nem kérdés, de felülbírálható):
+
+- A módosítás **feltöltése HTTP-n** megy (megvan hozzá a munkamenet, a CSRF-védelem és a válasz), a **szétküldés a
+  meglévő WebSocketen**. WebSocket nélkül a hosszú lekérdezés a tartalék (4.4).
+- A szerver az elfogadott állapotot továbbra is a meglévő teljes-lap ellenőrzésen viszi át (`store.update` szabályai:
+  érvényesség, példányok, fájlnevek). A módosítás **szállítási forma**, nem új szabályrendszer.
+- A régi út (teljes `PUT`) megmarad a szerver belső hívóinak és tartaléknak; a szerkesztőben kapcsolóval váltható
+  (`tnPerf.sync`), amíg az új út be nem bizonyosodik.
+
+## 3. A módosítás (patch) formája
+
+Objektumszintű: egy megváltozott doboz vagy vonal a **teljes** új alakjával megy (egy doboz jellemzően 0,3–1 KB).
+Mezőszintű küldés csak később, ha a nagy szövegű dobozok gépelése indokolja (8. fázis).
+
+```json
+{
+  "id": "kliens által adott egyedi azonosító",
+  "base": 41,
+  "nodes": {"n12": {"id": "n12", "…": "a doboz teljes alakja"}, "n40": null},
+  "edges": {"e7": null},
+  "fields": {"title": "Új cím", "background": null},
+  "order": ["n3", "n12", "…"]
+}
+```
+
+- `null`: törlés (objektum), illetve a mező törlése (`fields`).
+- `base`: a lapsorszám, amelyre a küldő építette.
+- `order`: csak akkor, ha a dobozok vagy vonalak sorrendje megváltozott (a tömbsorrend a rajzolási sorrend). Új
+  objektum a végére kerül, ehhez nem kell.
+- `id`: az ismételt küldés felismeréséhez (időtúllépés utáni újraküldés nem alkalmazódhat kétszer).
+
+A szerver szétküldött kerete ugyanez, `from` → `rev` lánccal: `{"patch": {"from": 41, "rev": 42, "nodes": …}, "by": …}`.
+A szétküldött tartalom mindig a szerver saját különbsége (régi lap → elfogadott lap), nem a kliens kérése: így a
+szerver által igazított mezők (példányok, fájlnevek, téma javítása) is benne vannak.
+
+Közös mag két nyelven, közös tesztesetekkel (mint a vonalaknál és a táblázatnál):
+
+- Swift: `Sources/ThinkRender/WorksheetPatch.swift` – `diff(régi, új)`, `apply(lap, patch)`.
+- JS: `Public/sheet-patch.js` – `diffSheet(alap, mostani)`, `applyPatch(lap, patch)`.
+- `Tests/Fixtures/sheet-patch.json`: lap + patch → eredmény; lap A + lap B → patch.
+
+## 4. Működés
+
+### 4.1 Kliens → szerver
+
+- A szerkesztő mentéskor a `baseline` (utolsó nyugtázott lap) és a `board` (mostani) különbségét számolja. A
+  szerkesztő műveleteit nem kell egyenként átírni; a visszavonás és a helyi logika változatlan.
+- `POST /api/worksheet-patch/<lap>` a meglévő fejlécekkel (CSRF, `X-Worksheet-Client`).
+- A mentések továbbra is sorban mennek (`enqueue`), de minden kérés **időkorlátot** kap (10 mp), hogy egy elakadt kérés
+  ne állítsa meg a kijelölést és a helyi menüt. Időtúllépés után ugyanaz a patch megy újra, ugyanazzal az `id`-val.
+
+### 4.2 Szerver: elfogadás
+
+1. Jog és foglalás ellenőrzése (mint ma): más által fogott doboz módosítása → az az objektum elutasítva.
+2. **Objektumonkénti sorszám:** a szoba számon tartja, melyik objektum melyik lapsorszámnál változott utoljára
+   (`touched`, a szoba naplójának kezdetéig visszamenőleg). Ha a patch egy objektuma a `base` óta mástól változott:
+   elutasítva (az első nyer).
+3. **Hivatkozások:** ha egy vonal közben törölt dobozra mutatna, vagy egy doboz közben törölt konténerbe kerülne, az
+   az objektum elutasítva (a szerkesztő meglévő javítása – `rebaseWorksheet` – rendezi, és újra küldi).
+4. A maradék alkalmazva a mostani lapra → a meglévő teljes-lap szabályok (`store.update`) → új lap, `rev = előző + 1`.
+5. Napló (6. szakasz), szobanapló (az utolsó 500 patch a memóriában), szétküldés.
+6. Válasz: `{"rev": 42, "from": 41, "adjusted": {…}, "rejected": {"nodes": {"n9": {…érvényes állapot…}}, …}}`.
+   - `adjusted`: amit a szerver másképp mentett, mint ahogy a kliens küldte.
+   - `rejected`: az elutasított objektumok érvényes állapota; a szerkesztő ezeken visszaáll (a meglévő `forfeit` út),
+     és üzenetet ír.
+7. Ha a `base` régebbi, mint a szobanapló kezdete: 409, a kliens teljes lapot kér, a meglévő összefésüléssel
+   újraépíti a módosítását, és újra küldi (ez a mai 412-es út, ritka esetre).
+
+### 4.3 Szerver → kliensek
+
+- Az elfogadott különbség a szoba minden más résztvevőjének megy a WebSocketen (olvasóknak is).
+- A hosszú lekérdezést a mentés **nem** ébreszti fel annál, akinek él a WebSocketje (ma minden mentés N jelenléti kérést
+  és N laptöltést indít).
+- A kliens a keretet csak akkor alkalmazza, ha `from` egyezik a saját sorszámával. Előbb érkezett keretet várakoztat;
+  ha a hiányzó 1 mp-en belül nem jön meg, pótlást kér.
+- Alkalmazás: `latest = applyPatch(baseline, patch)`, utána a mai `refresh` útja (`rebaseWorksheet`), hálózati
+  letöltés nélkül.
+- Nagyon nagy különbség (a lap felénél több) helyett `reset` jelzés megy, és a kliens a teljes lapot tölti le.
+
+### 4.4 Pótlás és tartalék
+
+- `GET /api/worksheet-changes/<lap>?since=41` → a hiányzó patchek a szobanaplóból, vagy `410`, ha már nem ér vissza
+  (ekkor teljes lap).
+- WebSocket nélkül (tűzfal, proxy): a hosszú lekérdezés válasza hozza a lapsorszámot; ha nagyobb a sajátnál, a kliens a
+  fenti pótlást kéri. Ilyenkor a mentés a hosszú lekérdezést is felébreszti.
+- Visszaállítás (visszaállítási pont, mentett állapot): `reset`, teljes lap (ma is így megy, `resetRevision`).
+
+### 4.5 Belső írók
+
+A szerver húsznál több helyen ír teljes lapot (`live.update`: MCP, fájlműveletek, .web, áthelyezés). Ezek maradnak;
+a szerver a régi és az új lap különbségét számolja, és azt naplózza, illetve küldi szét.
+
+## 5. Zárak és szálak
+
+- **Szobánkénti zár** a mostani egyetlen `Collaboration.lock` helyett; a szobák jegyzékét külön, rövid zár védi.
+- **Élő lap a memóriában:** nyitott szobánál a lap mérvadó példánya a tárolóban él (a `sheetCache` „élő” bejegyzése);
+  minden olvasó a tárolón át ezt kapja. A jelenléti kérés nem tölt lapot és nem hasonlít teljes lapot (a
+  visszaállítási ponthoz mért „változott-e” eredmény lapsorszámonként egyszer számolódik).
+- **Az eseményszálon nincs lemezművelet:** a napló írása szobánkénti soros sorban megy, a szobazár csak memóriát véd.
+- A szálkészlet mérete (ma a Vapor alapértéke: magszám) a terheléses mérés alapján állítandó.
+
+## 6. Napló (journal)
+
+- Fájl: a lap mellett `.<lap>.thnode.journal` (rejtett). Soronként egy JSON:
+  - első sor: `{"sheet": {"rev": 41, "size": …, "modified": …}}` – a lapfájl állapota a napló indulásakor;
+  - utána patchenként: `{"rev": 42, "time": …, "user": …, "patch": {…}}`.
+- Írás: hozzáfűzés minden elfogadott patch után; lemezre kényszerítés (`fsync`) legfeljebb másodpercenként.
+- **Teljes írás** (a napló beolvad a `.thnode` fájlba, a napló törlődik):
+  - a szoba bezárásakor (az utolsó résztvevő távozott) és a szerver leállásakor (a felhasználó döntése);
+  - ha a napló 1 MB-nál vagy 500 sornál nagyobb, vagy 10 percnél régebbi (a háttérben; így hosszan nyitott lapnál sem
+    nő korlátlanul, és a lapfájl legfeljebb 10 percet késik);
+  - fájlszintű művelet előtt: átnevezés, áthelyezés, törlés, lomtár, mentett állapot készítése, csomag / ZIP, másolás.
+- **Induláskor / első olvasáskor:** ha van napló, visszajátszás (csak a soron következő `rev` alkalmazódik, a lapfájlnál
+  nem újabb sorok kimaradnak), majd teljes írás. A csonka utolsó sor (megszakadt írás) eldobódik.
+- **Kívülről módosított lapfájl** (az első sorban rögzített méret / idő nem egyezik): a külső változat érvényes, a
+  napló félrekerül (`.journal.stale`), és rendszerjelzés készül (`SystemAlerts`). Helyben ez a `make-demo.py`
+  újragenerálásánál fontos: régi napló nem éleszthet fel régi lapot.
+- Nyitott szoba nélküli írás (pl. MCP üres lapon): közvetlen teljes írás, napló nélkül (mint ma).
+
+## 7. Élő mozgás
+
+- Marad: a megfogott doboz eltolása és a vonalhúzás a `--rate` ütemében, simítva.
+- **A mozgáskeret ne a lapsorszámhoz kötődjön.** Ma a szerver és a fogadó is eldobja a keretet, ha a lapsorszám nem
+  egyezik; sűrűbb sorszámváltásnál (más gépel) a húzás akadozna. A fogott dobozt csak a fogója módosíthatja, ezért a
+  keret mozdulatsorszámot kap (`g`), és a doboz saját állapotához mérődik. A mozdulat vége után az eltolás a patch
+  megérkezéséig a helyén tartja a dobozt (nincs visszaugrás; ez ma is így működik).
+- **Átméretezés élőben:** `{"node": id, "g": n, "rect": [x, y, szélesség, magasság]}`, ugyanazzal az ütemmel és
+  simítással.
+- **Csoportos húzás:** a húzás indulásakor `grab` kérés a tagok listájával (legfeljebb 2000) → a szerver a húzás idejére
+  lefoglalja őket. A mozgás egyetlen közös eltolás (`delta`), nem dobozonkénti adat. A húzás **nem vár** a válaszra
+  (a megfogás késés nélkül indul, mint ma az egy doboznál); elutasításnál a húzás megszakad, üzenettel. Felszabadul:
+  elengedéskor (a patch-csel együtt), kapcsolatbontáskor, tétlenségnél.
+- **Gépelt szöveg sűrűbben:** a gépelés közbeni mentés felső korlátja 2 mp-ről 0,5 mp-re csökken (a patch csak a
+  szerkesztett dobozt viszi).
+
+## 8. Szinkronellenőrzés
+
+- A `from` → `rev` lánc a kimaradt módosítást magától észreveszi (4.3). Az ellenőrzőkód a **tartalmi** eltérést fogja
+  meg (hibás alkalmazás, hibás összefésülés).
+- **Tartalom-ujjlenyomat:** objektumonkénti kód kanonikus alakból (rendezett kulcsok; a számok ezredre kerekített
+  egészként, hogy a Swift és a JS számformázása ne térjen el), a lap kódja ezek összege. Mindkét oldalon csak a
+  megváltozott objektum kódja számolódik újra.
+- A kliens a kódját a hosszú lekérdezéssel küldi (kb. 12 mp-enként megy, külön kérés nem kell), a saját sorszámával.
+  A szerver az adott sorszám kódjával veti össze.
+- Eltérésnél: csendes teljes újratöltés, bejegyzés az Admin „Utolsó hibák” listájába. Ha újratöltés után ugyanannál a
+  sorszámnál megint eltér (a két kódoló nem egyezik), az ellenőrzés a munkamenetre kikapcsol, és ezt is naplózza:
+  hamis riasztás nem okozhat ismétlődő letöltést.
+- A két kódoló egyezését közös tesztesetek ellenőrzik.
+
+## 9. Buktatók
+
+1. **Rajzolási sorrend:** a tömbsorrend számít; a patch `order` mezője viszi, ha változik.
+2. **Hivatkozási ütközés:** vonal törölt dobozra, doboz törölt konténerbe, árva csomópont (`pruneJunctions`), példányok
+   közös mezői (egy tag módosítása a többit is változtatja, akár más által fogottat is) – 4.2 / 3. pont, tesztesetek.
+3. **A szerver által igazított mezők** (`adjusted`): példányok, fájlnév, téma.
+4. **Válasz és keretek sorrendje:** a saját mentés HTTP-válasza megelőzheti a korábbi sorszámú WebSocket-keretet; a
+   kliens csak a soron következőt alkalmazza (4.3).
+5. **Ismételt küldés:** időtúllépés után a patch kétszer érkezhet; az `id` alapján a szerver az előző választ adja.
+6. **Visszavonás** más által közben módosított vagy fogott objektumon: elutasítás üzenettel (ma is 423), nem felülírás.
+7. **Kapcsolat nélküli szerkesztés** utáni visszatérés: a `base` túl régi → teljes újraszinkron a meglévő
+   összefésüléssel. Itt (és csak itt) marad a mezőnkénti összefésülés; a szerver ettől még objektumonként dönt.
+8. **Szerver újraindulása:** napló visszajátszása; ha a kliens sorszáma mégis nagyobb a szerverénél, teljes újratöltés,
+   a helyi módosítások megtartásával.
+9. **Külső fájlmódosítás és a napló** (6. szakasz), a Test projekt újragenerálása.
+10. **Fájlidőtől függő gyorsítótárak:** a `ProjectMemo` (oldaltérkép: utolsó szerkesztés), a bélyegkép és az előnézet
+    frissessége a fájl / mappa idejét nézi; a napló hozzáfűzése ezt nem változtatja. Élő módosításnál kifejezett
+    érvénytelenítés kell.
+11. **Biztonsági mentés, kézi másolás:** a lapfájl nyitott szobánál legfeljebb 10 percet késik; a napló rejtett fájl,
+    a mentésnek vinnie kell. Az éles szerver mentési módját egyeztetni kell.
+12. **Több ablak ugyanazzal a felhasználóval** (`ownSelections`), külön ablakos szövegszerkesztő, fájldoboz `file.rev`:
+    a foglalási kivételek az új úton is érvényesek.
+13. **Nagy patch** (2000 doboz mozgatása, rendezés, beillesztés): mérete a teljes lapé lehet → `reset` (4.3).
+14. **Jogváltozás menet közben** (kijelentkezés, jelszó, befagyasztás): a kapcsolat bontása megvan (`endSession`); a
+    patch-végpont minden kérésnél újra ellenőriz.
+15. **Kliens és szerver alakja eltér** (`encodeWorksheet` / `decodeWorksheet`, alapértékek): a közös tesztesetek és a
+    8. szakasz ellenőrzése fogja meg.
+16. **Húzás indulási késése** (legfontosabb teljesítménymutató): a `grab` és a patch számítása nem kerülhet a megfogás
+    útjába; a különbség számítása nagy lapon mérendő (`chrome-dragdelay.mjs`).
+17. **Nagy szövegű doboz gépelése:** a teljes doboz megy fél másodpercenként; ha ez sok, mezőszintű küldés kell.
+18. **MCP és a szerkesztő egyszerre:** az MCP teljes lapot ír; a szerver különbséget képez, az objektumonkénti sorszám
+    az MCP írásaira is érvényes.
+
+## 10. Fázisok
+
+Minden fázis önállóan működik és mérhető; a régi út a 9. fázisig megmarad.
+
+| # | Fázis | Tartalom | Kész, ha |
+|---|-------|----------|----------|
+| 0 | Mérőszkript | `Tests/Perf/node-collab-load.mjs`: N virtuális résztvevő (böngésző nélkül): kurzor, kijelölés, mentés; forgalom és körútidő (átlag, 95%, legnagyobb), a késleltető proxyn át is | megvan a mai állapot száma `doboz-300` és `doboz-1000` lapon, 2 / 5 / 10 résztvevővel |
+| 1 | Közös patch-mag | `WorksheetPatch.swift`, `sheet-patch.js`, közös tesztesetek; viselkedés nem változik | Swift- és JS-tesztek zöldek ugyanazon az eseteken |
+| 2 | Kiküldés különbségként | szobanapló, `patch` keret a WebSocketen, pótlás-végpont, a kliens hálózat nélkül alkalmaz; a mentés nem ébreszt hosszú lekérdezést; kérések időkorlátja | a többieknél nincs teljes letöltés; konvergencia-teszt zöld |
+| 3 | Feltöltés különbségként | `POST /api/worksheet-patch`, objektumonkénti sorszám (az első nyer), `adjusted` / `rejected`, ismétlésvédelem | a mentés forgalma KB-os; ütközéstesztek zöldek |
+| 3b | Jelenlét a WebSocketen | a foglalás / elengedés kis keretként megy a többieknek; a kijelölés nem ébreszti fel mindenki hosszú lekérdezését | a jelenléti kérések száma nem nő a résztvevők számával |
+| 4 | Élő lap, szobazár, napló | memóriában élő lap, szobánkénti zár, napló és teljes írás, visszajátszás, külső módosítás kezelése | a jelenléti kérés nem olvas lemezt; összeomlás-teszt (megszakított szerver) adatvesztés nélkül |
+| 5 | Csoportzár és élő csoportos húzás | `grab`, közös eltolás, a mozgáskeret leválasztása a lapsorszámról | két kliensnél a csoport élőben mozog, más nem módosíthatja |
+| 6 | Élő átméretezés | `rect` keret, simítás | a többieknél húzás közben látszik |
+| 7 | Gépelt szöveg sűrűbben | 0,5 mp-es korlát | a többieknél fél másodpercen belül látszik |
+| 8 | Szinkronellenőrzés | tartalom-ujjlenyomat két nyelven, öngyógyítás, Admin-napló | mesterségesen elrontott kliens magától helyreáll |
+| 9 | Takarítás | a szerkesztő régi útja (teljes `PUT`, `refresh` letöltés) megszűnik; `README.md`, `CHANGES.md`, `PERF.md` | a kapcsoló törölve |
+
+A 4. fázis hat leginkább a 2026-12-12-én jelentett beakadásra (BUGS.md); a 2. és 3. a forgalmat csökkenti.
+
+## 11. Tesztek és mérés
+
+- **Egységtesztek (Swift):** `diff` / `apply` körút, ütközés (az első nyer), hivatkozási ütközés, példányok, ismételt
+  küldés, napló visszajátszása, csonka sor, külső módosítás, teljes írás a szoba bezárásakor.
+- **Egységtesztek (JS, `Tests/Editor`):** `diffSheet` / `applyPatch` a közös eseteken, sorrendváltozás, várakoztatott
+  keretek.
+- **Konvergencia-teszt (Node, böngésző nélkül):** több virtuális kliens véletlen műveletsort küld; a végén a szerver
+  lapja és minden kliens lapja megegyezik. Ez a legfontosabb biztosíték.
+- **Rossz hálózat helyben:** a `chrome-latency.mjs` késleltető proxyja önálló eszközzé bővül (0. fázis): késés és
+  szórás mellett véletlen 1–3 mp-es megakadás, sávszélesség-korlát, a WebSocket időnkénti bontása. A konvergencia-teszt
+  és a valódi böngészők is ezen át futtathatók.
+- **Valódi hálózat (Fedora szerver, csak engedéllyel):** ugyanaz a virtuális résztvevős szkript a Macről a távoli
+  szerver egy próbaprojektjén; második nézőpontnak mobilnetes megosztás. Mesterséges rontás a szerveren `tc netem`-mel
+  (késés, szórás, csomagvesztés a csatolón): ez a TCP újraküldéseit is előhozza, amit a helyi proxy nem tud.
+- **Böngészős próbák** (csak kérésre): `chrome-latency.mjs`, `chrome-undo-peer.mjs`, `chrome-draw-peer.mjs`, és minden
+  érintő változás után `chrome-dragdelay.mjs`.
+- **Mérőszámok fázisonként:** forgalom módosításonként (bájt), a kijelölés körútideje, a mentés körútideje, a szerver
+  processzorideje módosításonként, 2 / 5 / 10 résztvevőnél.
+
+## 12. Nyitott kérdések
+
+- Az éles szerver biztonsági mentése hogyan készül (fájlmásolás?), viszi-e a rejtett naplófájlokat.
+- A szobanapló hossza (500 patch) és a napló korlátai (1 MB, 10 perc) mérés után véglegesítendők.
+- Kell-e a szerveres lassúság- és zárnapló (a 2026-12-12-i javaslat) a 4. fázis előtt, hogy a beakadás oka
+  bizonyítva legyen, vagy elég a 0. fázis mérőszkriptje.

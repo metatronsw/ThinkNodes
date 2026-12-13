@@ -1,0 +1,2922 @@
+[
+ {
+  "name": "nincs változás",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "patch": {}
+ },
+ {
+  "name": "egy doboz elmozdult",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 352,
+      "y": 96
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "patch": {
+   "nodes": [
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 352,
+      "y": 96
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ]
+  }
+ },
+ {
+  "name": "doboz szövege és mérete változott",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "# Cím\n\nÚj **szöveg**",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 240,
+     "h": 120,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "patch": {
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "# Cím\n\nÚj **szöveg**",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 240,
+     "h": 120,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ]
+  }
+ },
+ {
+  "name": "doboz és vonala törölve",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    }
+   ]
+  },
+  "patch": {
+   "removedNodes": [
+    "c"
+   ],
+   "removedEdges": [
+    "e2"
+   ]
+  }
+ },
+ {
+  "name": "új doboz és új vonal a végére",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "d",
+     "type": "box",
+     "text": "Negyedik",
+     "pos": {
+      "x": 960,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    },
+    {
+     "id": "e3",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "c",
+     "target": {
+      "node": "d"
+     }
+    }
+   ]
+  },
+  "patch": {
+   "nodes": [
+    {
+     "id": "d",
+     "type": "box",
+     "text": "Negyedik",
+     "pos": {
+      "x": 960,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e3",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "c",
+     "target": {
+      "node": "d"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "a lap címe és háttere",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Új cím",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ],
+   "background": "#101820"
+  },
+  "patch": {
+   "sheet": {
+    "appearance": {
+     "palette": 1,
+     "theme": 1
+    },
+    "gridStep": 32,
+    "title": "Új cím",
+    "background": "#101820"
+   }
+  }
+ },
+ {
+  "name": "a lap szövege",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ],
+   "text": "A lap leírása.",
+   "textJustified": true
+  },
+  "patch": {
+   "sheet": {
+    "appearance": {
+     "palette": 1,
+     "theme": 1
+    },
+    "gridStep": 32,
+    "title": "Lap",
+    "text": "A lap leírása.",
+    "textJustified": true
+   }
+  }
+ },
+ {
+  "name": "megjelenés és rács",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 2,
+    "theme": 1
+   },
+   "gridStep": 16,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "patch": {
+   "sheet": {
+    "appearance": {
+     "palette": 2,
+     "theme": 1
+    },
+    "gridStep": 16,
+    "title": "Lap"
+   }
+  }
+ },
+ {
+  "name": "dobozok sorrendje változott",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "patch": {
+   "nodeOrder": [
+    "a",
+    "c",
+    "b"
+   ]
+  }
+ },
+ {
+  "name": "vonalak sorrendje változott",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    },
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    }
+   ]
+  },
+  "patch": {
+   "edgeOrder": [
+    "e2",
+    "e1"
+   ]
+  }
+ },
+ {
+  "name": "új doboz a sor közepére",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "d",
+     "type": "box",
+     "text": "Közé",
+     "pos": {
+      "x": 160,
+      "y": 160
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "patch": {
+   "nodes": [
+    {
+     "id": "d",
+     "type": "box",
+     "text": "Közé",
+     "pos": {
+      "x": 160,
+      "y": 160
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "nodeOrder": [
+    "a",
+    "d",
+    "b",
+    "c"
+   ]
+  }
+ },
+ {
+  "name": "vonal átkötve és átszínezve",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "c"
+     },
+     "color": 2,
+     "startArrow": true
+    }
+   ]
+  },
+  "patch": {
+   "edges": [
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "c"
+     },
+     "color": 2,
+     "startArrow": true
+    }
+   ]
+  }
+ },
+ {
+  "name": "vegyes: módosítás, törlés, új elem",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 16,
+      "y": 16
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "d",
+     "type": "box",
+     "text": "Új",
+     "pos": {
+      "x": 0,
+      "y": 320
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e4",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "d"
+     }
+    },
+    {
+     "id": "e5",
+     "type": "arc",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "d",
+     "target": {
+      "node": "c"
+     }
+    }
+   ]
+  },
+  "patch": {
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 16,
+      "y": 16
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "d",
+     "type": "box",
+     "text": "Új",
+     "pos": {
+      "x": 0,
+      "y": 320
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "removedNodes": [
+    "b"
+   ],
+   "edges": [
+    {
+     "id": "e4",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "d"
+     }
+    },
+    {
+     "id": "e5",
+     "type": "arc",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "d",
+     "target": {
+      "node": "c"
+     }
+    }
+   ],
+   "removedEdges": [
+    "e1",
+    "e2"
+   ]
+  }
+ },
+ {
+  "name": "minden törölve",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "b",
+     "type": "box",
+     "text": "Második",
+     "pos": {
+      "x": 320,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    },
+    {
+     "id": "c",
+     "type": "box",
+     "text": "Harmadik",
+     "pos": {
+      "x": 640,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "a",
+     "target": {
+      "node": "b"
+     },
+     "label": "felirat"
+    },
+    {
+     "id": "e2",
+     "type": "straight",
+     "appearance": "plain",
+     "endArrow": true,
+     "source": "b",
+     "target": {
+      "node": "c"
+     },
+     "color": 4
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [],
+   "edges": []
+  },
+  "patch": {
+   "removedNodes": [
+    "a",
+    "b",
+    "c"
+   ],
+   "removedEdges": [
+    "e1",
+    "e2"
+   ]
+  }
+ },
+ {
+  "name": "példányok közös szövege változott",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "type": "box",
+     "id": "p1",
+     "pos": {
+      "x": 0,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 1
+    },
+    {
+     "type": "box",
+     "id": "p2",
+     "pos": {
+      "x": 300,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 2
+    },
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [],
+   "instances": [
+    {
+     "type": "box",
+     "text": "Szerver",
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center",
+     "id": "g1",
+     "pos": {
+      "x": 0,
+      "y": 0
+     }
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "type": "box",
+     "id": "p1",
+     "pos": {
+      "x": 0,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 1
+    },
+    {
+     "type": "box",
+     "id": "p2",
+     "pos": {
+      "x": 300,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 2
+    },
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [],
+   "instances": [
+    {
+     "type": "box",
+     "text": "Kiszolgáló",
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center",
+     "id": "g1",
+     "pos": {
+      "x": 0,
+      "y": 0
+     }
+    }
+   ]
+  },
+  "patch": {
+   "nodes": [
+    {
+     "type": "box",
+     "text": "Kiszolgáló",
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center",
+     "id": "p1",
+     "pos": {
+      "x": 0,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 1
+    },
+    {
+     "type": "box",
+     "text": "Kiszolgáló",
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center",
+     "id": "p2",
+     "pos": {
+      "x": 300,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "egy példány elmozdult",
+  "before": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "type": "box",
+     "id": "p1",
+     "pos": {
+      "x": 0,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 1
+    },
+    {
+     "type": "box",
+     "id": "p2",
+     "pos": {
+      "x": 300,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 2
+    },
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [],
+   "instances": [
+    {
+     "type": "box",
+     "text": "Szerver",
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center",
+     "id": "g1",
+     "pos": {
+      "x": 0,
+      "y": 0
+     }
+    }
+   ]
+  },
+  "after": {
+   "appearance": {
+    "palette": 1,
+    "theme": 1
+   },
+   "gridStep": 32,
+   "revision": 7,
+   "schemaVersion": 3,
+   "title": "Lap",
+   "nodes": [
+    {
+     "type": "box",
+     "id": "p1",
+     "pos": {
+      "x": 0,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 1
+    },
+    {
+     "type": "box",
+     "id": "p2",
+     "pos": {
+      "x": 420,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 2
+    },
+    {
+     "id": "a",
+     "type": "box",
+     "text": "Első",
+     "pos": {
+      "x": 0,
+      "y": 0
+     },
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center"
+    }
+   ],
+   "edges": [],
+   "instances": [
+    {
+     "type": "box",
+     "text": "Szerver",
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center",
+     "id": "g1",
+     "pos": {
+      "x": 0,
+      "y": 0
+     }
+    }
+   ]
+  },
+  "patch": {
+   "nodes": [
+    {
+     "type": "box",
+     "text": "Szerver",
+     "w": 176,
+     "h": 80,
+     "shape": "rounded",
+     "fill": 4,
+     "textCol": 0,
+     "fontSz": 16,
+     "align": "center",
+     "id": "p2",
+     "pos": {
+      "x": 420,
+      "y": 200
+     },
+     "instance": "g1",
+     "no": 2
+    }
+   ]
+  }
+ }
+]
