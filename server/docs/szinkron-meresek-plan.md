@@ -694,7 +694,7 @@ két lökésben jöttek (19:30:55 és 19:31:23, 40–42 várakozó sor egy máso
 kérés (`settings`, `sheetPath`) várt. A korábbi 638 ms-os kiugrásra adott magyarázat (a lapok első beolvasása) tehát
 csak az egyik ok volt; a másik, most mért ok az előnézet készítése a közös zár alatt. Javítása: TODO.
 
-### Az előnézet rajzolása a közös záron kívül (ez a commit)
+### Az előnézet rajzolása a közös záron kívül (3b6f191)
 
 `WorksheetStore.previewStep`: a zár alatt csak a rajz bemenete gyűlik össze (lap, szövegek, horgonyok, bélyegképek
 listája), a rajzolás (`boardSVG`) zár nélkül fut, a képek beágyazása és a tárolt előnézet kiírása rövid zár alatt megy
@@ -704,4 +704,23 @@ lapé lesz, így a következő kérés újrarajzolja.
 Helyben (debug, `THINKNODES_LOCK_LOG=30`, 1000 dobozos lap): az előnézet első kérése 1,21 mp (rajzolás), közben
 **egyetlen zárnapló-sor sincs** (előtte a teljes rajzolás a zár alatt futott); a második kérés a tárolt képből 22 ms.
 Teljes Swift-kör: 371 teszt rendben. A Fedorán még nincs kint; a rajzolás alatti lapváltozás ágára nincs külön teszt.
+
+### Zárnapló a Fedorán az 1.81-gyel (2026-12-13, ez a commit)
+
+Ugyanaz a próba, mint az 1.80-nál (10 virtuális résztvevő, 1000 dobozos lap, 2 × 20 mp, `THINKNODES_LOCK_LOG=50`,
+a próba idejére tesztmód; utána visszaállítva, belépés nélkül a szerkesztő 303).
+
+| futás | mentés | kijelölés átlag / 95% / max | mentés átlag / 95% / max | szinkron | konvergencia |
+|---|---|---|---|---|---|
+| 1. (újraindítás után) | 203 | 84 / 182,6 / 323,2 ms | 112,5 / 188,9 / 277,8 ms | 10 / 10 | rendben |
+| 2. | 193 | 92,6 / 205,1 / 534,4 ms | 123,1 / 216,7 / 353,4 ms | 10 / 10 | rendben |
+
+Zárnapló: 88 sor (1.80: 112). `previewStep` **nincs többé a naplóban**; 20 ms-nál tovább senki nem tartotta a zárat
+(a leghosszabb naplózott tartás 12,7 ms, `sheetPath`). A leghosszabb várakozás 455 → 153 ms (`sheetPath` 152,9,
+`settings` 121,5, `adminMessages` 109,3, `load` 92,9 ms).
+
+Ami maradt: a várakozók most is két lökésben jelentkeznek (19:51:56 és 19:52:24, 36–38 sor egy másodpercen belül),
+mindkettő a futás végén, amikor a 10 résztvevő egyszerre lép ki. A naplóban nincs hozzá hosszan tartó zárbirtokos:
+vagy sok rövid tartás torlódik, vagy a zárat egy nem naplózott úton tartja valami (gyanú: az élő lap kiírása a szoba
+kiürülésekor). Nincs kivizsgálva.
 
