@@ -7,6 +7,7 @@
 - **A más által fogott doboz csak önmagát zárja**: ha a mentésed egy más által közben megfogott dobozt is érintene, csak az marad ki, a többi változtatásod mentődik (eddig az egész mentés elveszett).
 - **Megszakadt kapcsolatnál a mentés magától újra megy**, és nem alkalmazódik kétszer.
 - **A többes kijelölés húzása a többieknél élőben látszik**, és a húzás idejére a csoport minden doboza foglalt: más nem jelölheti ki és nem módosíthatja. Ha ketten egyszerre fognák meg, az első nyer; a másiknál a húzás megszakad, üzenettel.
+- **A gépelt szöveg fél másodpercen belül megjelenik a többieknél** (eddig folyamatos gépelésnél 2 másodpercenként).
 - **Más átméretezése is élőben látszik** (eddig csak az elengedés után).
 - **Más dobozmozgatása nem akad meg**, ha közben valaki más ment a lapon.
 - **Szerkesztés közben a lapfájl nem íródik újra minden mentésnél**: a módosítások a lap melletti rejtett naplóba kerülnek (`.<lap>.thnode.journal`), a teljes lap 10 mp szünet után, folyamatos munkánál legkésőbb 2 percenként, a lap elhagyásakor és a szerver leállásakor íródik ki. Összeomlás után a napló magától visszajátszódik; ha a lapfájlt közben kívülről módosították, a külső változat marad, a napló `.journal.stale` néven félrekerül, és az admin jelzést kap.

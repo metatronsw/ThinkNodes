@@ -1,6 +1,6 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül), az 5. és a 6. fázis megvalósítva, egységtesztekkel és virtuális
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül), az 5., a 6. és a 7. fázis megvalósítva, egységtesztekkel és virtuális
 résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
 Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
@@ -77,6 +77,10 @@ Eltérések a tervtől a megvalósításban:
     áll vissza. A 8. fázis szinkronellenőrzésének ezt figyelembe kell vennie (a nyugtázott lap az átméretezés alatt
     eltér a szerverétől azon az egy dobozon).
   - Kimaradt: a tartalom átrendeződése (konténer gyerekei, táblázat arányai) csak a mentéssel érkezik.
+- 7. fázis, ahogy elkészült: a gépelés közbeni mentés az első leütés után legfeljebb fél másodperccel megy (2 mp
+  helyett), a korlát `tnPerf.typingSave` kapcsolóval állítható (PERF.md). A fogadó célzott összefésülése nem készült el
+  előtte: minden különbségnél a teljes lap fésülődik össze (lásd lent), és a szerver mentésenkénti költsége is a lap
+  méretével nő – a mérés (szinkron-meresek-plan.md, D futás) szerint sok egyszerre gépelő résztvevőnél ez a korlát.
 - Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 

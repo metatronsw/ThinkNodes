@@ -3019,8 +3019,12 @@ createApp({
       setTimeout(reloadWhenSaved, 1000);
     });
 
-    // Mentés ütemezése. Mezőszerkesztés (gépelés) közben a mentés a szünetre vár (0,5 mp), de legfeljebb 2 mp-et,
-    // így nem megy ki minden leütés után a teljes munkalap; egyébként (húzás, gomb) 70 ms után ment.
+    // Mentés ütemezése. Mezőszerkesztés (gépelés) közben a mentés az első leütés után legfeljebb fél másodperccel megy
+    // (docs/szinkron-modositasok-plan.md, 7. fázis: a mentés csak a szerkesztett dobozt viszi, a többiek így fél
+    // másodpercen belül látják a gépelt szöveget; korábban, amíg a teljes lap ment, 2 mp volt a korlát). Folyamatos
+    // gépelésnél ez fél másodpercenként egy mentés. `tnPerf.typingSave`: a korlát ms-ban (próbához). Egyébként (húzás,
+    // gomb) 70 ms után ment.
+    const typingSave = Math.min(5000, Math.max(100, Number(perfOptions.typingSave) || 500));
     let saveDue = null;
     function fireSave() { saveTimer = null; saveDue = null; save(); }
     function scheduleSave() {
@@ -3033,7 +3037,7 @@ createApp({
         return;
       }
       const now = performance.now();
-      saveDue ??= now + 2000;
+      saveDue ??= now + typingSave;
       clearTimeout(saveTimer);
       saveTimer = setTimeout(fireSave, Math.max(0, Math.min(500, saveDue - now)));
     }

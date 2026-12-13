@@ -178,6 +178,7 @@ lenyomástól a következő kirajzolt képkockáig.
 | `motionLerp` | `true` | `false`: más felhasználó dobozmozgatása simítás nélkül, üzenetenként ugrik (a 2026-12-03 előtti működés). |
 | `sync` | `"patch"` | `"full"`: a mentés a teljes lapot küldi (`PUT`), és más mentése után a teljes lap töltődik le (a 2026-12-13 előtti működés); alapból a mentés különbségként megy fel (`POST /api/worksheet-patch`), más mentése különbségként érkezik a WebSocketen, letöltés nélkül (`server/docs/szinkron-modositasok-plan.md`). |
 | `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
+| `typingSave` | `500` | Gépelés közben a mentés felső korlátja ms-ban (az első leütéstől; 100–5000). `2000`: a 2026-12-13 előtti ütem. |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-states-probe.mjs`, `safari-web-states.py`). |
 
 A régi, egy vászon-SVG-s rajzoló és a hozzá tartozó kapcsolók 2026-12-01-én megszűntek (nem kapcsolhatók vissza).

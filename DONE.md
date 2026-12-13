@@ -1,3 +1,4 @@
+- 2026-12-13 · Módosításalapú szinkron, 7. fázis: gépelés közben a mentés legfeljebb fél másodpercenként megy (2 mp helyett; `tnPerf.typingSave`); a terheléses próba gépelni is tud (`--type=N`).
 - 2026-12-13 · Módosításalapú szinkron, 6. fázis: más átméretezése élőben látszik (`rect` keret, simítva; megszakításnál visszaáll, a mentés véglegesít).
 - 2026-12-13 · A csoportzár (`grab`) kérését a jelenlét-végpont elutasította (hiányzott az engedélyezett műveletek közül); az új `live-frames-check.mjs` futó szerveren ellenőrzi az élő kereteket.
 - 2026-12-13 · Módosításalapú szinkron, 5. fázis: csoportzár a többes kijelölés húzásának idejére (`grab`, az első nyer), élő csoportos húzás egyetlen közös eltolással; a mozgáskeret nem a lapsorszámhoz kötött.

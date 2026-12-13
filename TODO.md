@@ -5,18 +5,18 @@ Jelölés – minden tétel ezzel kezdődik:
 
 # Módosításalapú szinkron (`server/docs/szinkron-modositasok-plan.md`, 2026-12-13)
 - Hiteles időmérés a rögzített készlettel (`Tests/Perf/sync-measure.mjs`, release build, előtte szólni); a forgalom fázisonként a `server/docs/szinkron-meresek-plan.md` naplóban van, az időadatok ott debug buildből valók.
-- A virtuális résztvevő (`virtual-client.mjs`) csak egy dobozt mozgat: csoportos húzás (`grab`), törlés, új doboz, vonal, szöveg és a lap mezői is kellenek a konvergencia-próbába és a mérésbe.
+- A virtuális résztvevő (`virtual-client.mjs`) egy dobozt mozgat vagy gépel (`--type`): csoportos húzás (`grab`), átméretezés, törlés, új doboz, vonal és a lap mezői is kellenek a konvergencia-próbába és a mérésbe.
 - Az 1–3. fázis böngészős próbája két szerkesztővel (Chrome): más mentése letöltés nélkül jelenik meg; `chrome-latency.mjs`, `chrome-undo-peer.mjs`, `chrome-dragdelay.mjs`. Csak egységteszt és a szerkesztő-teszt (`gestures.mjs`) ellenőrizte.
 - A fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms): az érintett objektumokra szűkítendő a gépelt szöveg sűrűbb küldése előtt.
 + Próba a Fedora szerveren valódi hálózaton (virtuális résztvevők a Macről, `tc netem` rontással); engedély kell hozzá.
-- A szerver mentésenkénti költsége a 4. fázis után is a lap méretével nő (teljes ellenőrzés és teljes összevetés a közös zár alatt; a fájlírás már nem): ha a hiteles mérés szerint kell, szobánkénti zár és célzott ellenőrzés.
+- A szerver mentésenkénti költsége a lap méretével nő (teljes ellenőrzés és teljes összevetés a közös zár alatt; a fájlírás már nem): tíz egyszerre gépelő résztvevőnél az 1000 dobozos lapon a debug szerver telítődik (`node-collab-load.mjs --type=10`, kb. 130 ms / mentés). Hiteles (release) mérés után: célzott ellenőrzés (csak az érintett objektumok) és / vagy szobánkénti zár.
 - Az élő lapot a tároló minden nem „forró” művelete kiírja (`StoreLock.withLock`): a gyakori olvasók (`trackAccess`, `listUncached`, `thumbnailStamp` – oldalmegnyitás, nyitva hagyott oldaltérkép) átvizsgálás után megtarthatnák (`keepingLive`). Belépett felhasználókkal (nem tesztmódban) `THINKNODES_LIVE_LOG=1` mellett megnézendő, mi váltja ki a teljes írást.
 - A mappa főlapja rögzített létrehozási idő nélküli lapoknál a fájl idejétől függ, amit a lap újraírása megváltoztat (a `test/szinkron` próbalapjainál a főlap futás közben váltott); a főlap kiválasztása ne függjön a fájl újraírásától.
 - A kijelölés válasza még a jelenlét teljes állapotát hozza (kb. 1,6 KB öt résztvevőnél): elég volna a saját sor és a foglalások sorszáma.
 - A 4. fázis böngészős próbája: szerkesztés közben a szerver leállítása / megölése, újraindulás után a lap az utolsó mentéssel nyílik (a napló visszajátszása).
 - Az 5–6. fázis böngészős próbája két szerkesztővel: a többes kijelölés húzása és az átméretezés a másiknál élőben látszik, a csoport tagja közben nem jelölhető ki, megszakított (Esc) átméretezésnél a másiknál visszaáll; `chrome-dragdelay.mjs` (a húzás indulása nem lassult-e).
 - Élő csoportos húzás: a csoporttal húzott szabad végű vonalak a többieknél csak a mentéskor mozdulnak; a más által húzott csoport tagjain nincs foglalás-jelölés (csak a mozgásuk látszik).
-- 7. fázis: gépelt szöveg fél másodpercenként.
+- A 7. fázis böngészős próbája: a gépelt szöveg a másik szerkesztőben fél másodpercen belül látszik; a gépelés nem akad-e a `test/perf/doboz-1000` lapon a sűrűbb mentéstől (`tnPerf.typingSave: 2000` a régi ütem az összevetéshez).
 - 8–9. fázis: szinkronellenőrzés (tartalom-ujjlenyomat, öngyógyítás), majd a régi út (teljes `PUT`, teljes letöltés) megszüntetése.
 * Az éles szerver biztonsági mentése hogyan készül, viszi-e a rejtett naplófájlokat (`.<lap>.thnode.journal`)? Szerkesztés közben a lapfájl legfeljebb 10 mp-cel (folyamatos munkánál 2 perccel) jár a mentések mögött; a különbség a naplóban van, a kettő együtt állítható vissza.
 * A teljes írás időzítése megfelel-e: 10 mp szünet után, folyamatos szerkesztésnél legkésőbb 2 percenként (a tervben 10 perc állt), 500 napló-sornál vagy 1 MB-nál?

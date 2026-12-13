@@ -39,6 +39,7 @@ Hogyan olvasd:
 | 4. fázis | 13 | 16 | 49 |
 | 5. fázis | 13 | 16 | 51 |
 | 6. fázis | 13 | 16 | 51 |
+| 7. fázis | – | – | – |
 
 ## Mérések
 
@@ -204,7 +205,7 @@ benne, a fázis a meglévő utakat nem lassította. A csoportzárat és az élő
 `groupGrabFollowsTheSheet`); `gestures.mjs` 41 szakasz rendben (új: „Csoportzár és élő csoportos húzás”). A virtuális
 résztvevő csoportos húzása (és a mérése) még hiányzik.
 
-### 6. fázis (ez a commit): élő átméretezés
+### 6. fázis (97a81c6): élő átméretezés
 
 | | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
 |---|---|---|---|
@@ -235,3 +236,31 @@ jelenlét-végpont engedélyezett műveletei közül (400), így böngészőből
 `worksheetPatchEndpoint` teszt már a végponton át is ellenőrzi. Egységtesztek: `./test.sh --swift collab worksheet access
 mcp` 136 teszt rendben; `gestures.mjs` 42 szakasz rendben (új: „Más átméretezése élőben látszik”, és az „Átméretezés”
 szakasz a küldést is ellenőrzi).
+
+### 7. fázis (ez a commit): gépelt szöveg fél másodpercenként
+
+A fázis csak a szerkesztőt érinti (a gépelés közbeni mentés felső korlátja 2 mp → 0,5 mp, `tnPerf.typingSave`); a
+szerver kódja nem változott, a rögzített készlet (amely nem gépel) számai a 6. fáziséi – nem futott újra.
+
+Helyette a gépelés ára, új forgatókönyvvel (`node-collab-load.mjs --type=N`: a résztvevő megfog egy dobozt, és a
+szövegét fél másodpercenként menti). **D: 10 résztvevő mind gépel, 1000 doboz, 15 mp** (`test/szinkron/doboz-1000 10 15
+--seed=1 --type=10`, debug build):
+
+| | D: 10 gépelő, 1000 doboz |
+|---|---|
+| mentés (15 mp alatt) | 116 db (a kért ütem 300 volna) |
+| mentés forgalma (fel + le) | 28,5 + 180,9 KB (mentésenként kb. 0,25 KB fel, 1,6 KB le) |
+| különbség a WebSocketen | 1044 db, 245 KB (keretenként kb. 0,24 KB) |
+| összes forgalom / mentés | 35,3 KB (ebből a megnyitáskori laptöltés 29 KB) |
+| mentés körútja: átlag / 95% / legnagyobb | 802 / 1337 / 2423 ms |
+| kijelölés körútja: átlag | 204 ms |
+| konvergencia | rendben |
+
+Megfigyelés: a gépelt szöveg mentése a hálózaton olcsó (negyed KB fel, a többieknek negyed KB-os keret), de a
+**szerver telítődik**: tíz egyszerre gépelő résztvevő másodpercenként 20 mentést kérne, a debug szerver az 1000 dobozos
+lapon kb. 8-at bír (mentésenként kb. 130 ms a közös zár alatt: a teljes lap ellenőrzése és összevetése). Ez szélső eset
+és debug build, de megmutatja a következő szűk keresztmetszetet: a mentés szerveroldali költsége a lap méretével nő.
+Hiteles (release) méréssel kell eldönteni, kell-e célzott ellenőrzés vagy szobánkénti zár.
+
+Egységtesztek: `gestures.mjs` 42 szakasz rendben, `./test.sh --js collab editor` rendben (a szerver kódja nem változott:
+a 6. fázis Swift-eredménye érvényes).

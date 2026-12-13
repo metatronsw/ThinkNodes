@@ -11,6 +11,7 @@
 //     --stall=8000,2500   véletlen megakadás: átlagosan ennyi ms-onként, legfeljebb ennyi ms-ig
 //     --drop=10000        a WebSocket bontása átlagosan ennyi ms-onként
 //     --pause=400         szünet egy résztvevő két mozdulata között (ms, átlag)
+//     --type=3            az első ennyi résztvevő húzás helyett gépel: egy fogott doboz szövegét menti fél másodpercenként
 //     --seed=1            a véletlen választások (doboz, elmozdulás, szünet) magja: azonos maggal hasonló terhelés
 //     --json              a végén egy „JSON {…}” sor az összesítéssel (sync-measure.mjs olvassa)
 //   A cél: TN_BASE (alapból http://localhost:8888); távoli szerverhez pl. TN_BASE=https://példa.hu (ekkor proxy nincs).
@@ -24,6 +25,8 @@ const numbers = name => (flag(name)?.split("=")[1] ?? "").split(",").filter(Bool
 const [sheet = "test/szinkron/doboz-300", count = "5", seconds = "20"] = positional;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const pause = numbers("pause")[0] ?? 400;
+// --type=N: az első N résztvevő húzás helyett gépel (egy fogott doboz szövegét menti fél másodpercenként).
+const typists = numbers("type")[0] ?? 0;
 // Magozott véletlen (mulberry32): a terhelés futásról futásra hasonló (az időzítés miatt nem azonos).
 let seed = (numbers("seed")[0] ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
 const random = () => {
@@ -52,6 +55,27 @@ try {
   let moves = 0;
   await Promise.all(clients.map(async (client, index) => {
     await sleep(index * 50);
+    if (index < typists) {
+      // Gépelés (7. fázis): a résztvevő megfog egy dobozt, és a szövegét fél másodpercenként menti.
+      let node = null, typed = 0;
+      while (Date.now() < until) {
+        if (!node) {
+          const free = client.freeNodes(), pick = free[Math.floor(random() * free.length)];
+          if (pick && await client.select(pick.id)) node = pick.id;
+          else { await sleep(200); continue; }
+        }
+        typed++;
+        try {
+          if (await client.save(board => {
+            const target = board.nodes.find(item => item.id === node);
+            if (!target) return false;
+            target.text = "Gépelt szöveg " + "abcdefghij".repeat(3).slice(0, typed % 30);
+          })) moves++;
+        } catch (error) { client.count("hiba: " + (error.name ?? "ismeretlen")); }
+        await sleep(500);
+      }
+      return;
+    }
     while (Date.now() < until) {
       const free = client.freeNodes();
       if (free.length) {
