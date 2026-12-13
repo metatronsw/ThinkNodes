@@ -27,8 +27,7 @@ Jelölés – minden tétel ezzel kezdődik:
 - Szinkronellenőrzés: a „régi egyezés nem nyomhatja el a megváltozott kód küldését” esetet csak a böngészős próba őrzi (`chrome-sync-peer.mjs`); a „három sikertelen javítás után kikapcsol” ágnak nincs tesztje – `gestures.mjs` szakasz kell hozzájuk.
 - Szinkronellenőrzés: csak a nyugtázott lapot nézi; a helyi (megjelenített) lap és a nyugtázott lap közti hibás összefésülést nem fogja meg.
 + Az Admin „Rendszer” listájában a szinkronjelzés sora és a jelvény szövege szemmel (mesterséges eltéréssel: `?tnPerf={"syncProbe":true}`, majd a konzolban `__syncProbe.corrupt("<doboz>")`).
-* Az éles szerver biztonsági mentése hogyan készül, viszi-e a rejtett naplófájlokat (`.<lap>.thnode.journal`)? Szerkesztés közben a lapfájl legfeljebb 10 mp-cel (folyamatos munkánál 2 perccel) jár a mentések mögött; a különbség a naplóban van, a kettő együtt állítható vissza.
-* A teljes írás időzítése megfelel-e: 10 mp szünet után, folyamatos szerkesztésnél legkésőbb 2 percenként (a tervben 10 perc állt), 500 napló-sornál vagy 1 MB-nál?
+* Az éles szerver biztonsági mentése hogyan készül, viszi-e a rejtett naplófájlokat (`.<lap>.thnode.journal`)? Szerkesztés közben a lapfájl legfeljebb 5 perccel (folyamatos munkánál 10 perccel) jár a mentések mögött; a különbség a naplóban van, a kettő együtt állítható vissza.
 * Kell-e szerveres lassúság- és zárnapló (a beakadás okának bizonyítására), vagy elég a mérőszkript?
 
 # Rétegrend és vonalak (2026-12-12)
