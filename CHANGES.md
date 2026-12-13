@@ -1,5 +1,12 @@
 # Változások
 
+## 2026-12-13 – Közös szerkesztés: csak a módosítás megy a hálózaton
+
+- **A mentés és a többiek frissítése a módosítást viszi**, nem a teljes lapot: egy doboz mozgatása néhány száz bájt (eddig a teljes lap ment fel, és minden résztvevő újra letöltötte). Nagy lapon, több résztvevővel a munka nem lassul a lap méretével.
+- **Ütközésnél objektumonként az első nyer**: ha ketten ugyanazt a dobozt, vonalat vagy a lap címét módosítják, az első mentés marad, a másik szerkesztőben az objektum a mentett állapotra áll, és üzenet jelzi („Más közben módosította: N változtatásod nem került mentésre”). Más-más objektum módosítása nem ütközik.
+- **A más által fogott doboz csak önmagát zárja**: ha a mentésed egy más által közben megfogott dobozt is érintene, csak az marad ki, a többi változtatásod mentődik (eddig az egész mentés elveszett).
+- **Megszakadt kapcsolatnál a mentés magától újra megy**, és nem alkalmazódik kétszer.
+
 ## 2026-12-12 – Összes kijelölése fajta szerint
 
 - **`/összeskijelölése <fajta>`** a szerkesztő keresőjében: a lap összes vonala, sima doboza, csomópontja, konténere, táblázata, képe, .web oldala, kódfájlja, szövegfájlja, grafikonja, hangfájlja, dokumentuma, linkes doboza vagy Kiemelt doboza egyszerre kijelölve.

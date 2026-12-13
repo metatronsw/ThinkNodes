@@ -8,7 +8,7 @@ import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
-import {applyPatch, decodePatch} from "./sheet-patch.js?v=1";
+import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch} from "./sheet-patch.js?v=1";
 import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
@@ -6477,6 +6477,39 @@ createApp({
       return true;
     }
 
+    // Feltöltés különbségként (docs/szinkron-modositasok-plan.md, 3. fázis): a mentés a nyugtázott laphoz képesti
+    // módosításokat küldi (`POST /api/worksheet-patch`), a szerver objektumonként dönt (az első nyer), és a válaszban a
+    // `base` óta történt különbségeket adja vissza. A kérés időkorlátos; ha a válasz nem érkezik meg, ugyanaz a
+    // különbség megy újra ugyanazzal az azonosítóval (`pendingPatch`), a szerver nem alkalmazza kétszer.
+    // `tnPerf.sync: "full"`: a régi út (a teljes lap megy fel, `PUT`).
+    const patchEndpoint = "/api/worksheet-patch/" + path;
+    const patchTimeout = 20000;
+    let pendingPatch = null;
+    const patchID = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
+    // A válasz átvétele: a többiek különbségei a szokott úton (adoptPatch), a saját mentés különbsége a `saved` lapba
+    // (a hívó a mentett alakra építi a közben történt helyi változásokat). A visszaadott lap a szerver mostani lapja.
+    async function adoptOutcome(outcome) {
+      if (outcome.sheet) adoptLatest(decodeWorksheet(outcome.sheet));
+      const chain = (outcome.patches ?? []).filter(patch => patch.rev > baseline.revision);
+      const own = outcome.saved ? chain.pop() : null;
+      for (const patch of chain) if (!adoptPatch(patch)) break;
+      let saved = baseline;
+      if (own?.from === baseline.revision) {
+        saved = applyPatch(baseline, decodePatch(own));
+        saved.revision = own.rev;
+      }
+      if (saved.revision < outcome.revision) { await refresh(); saved = baseline; }
+      return saved;
+    }
+    function reportRejected(rejected) {
+      const count = (rejected.nodes?.length ?? 0) + (rejected.edges?.length ?? 0) + (rejected.sheet ? 1 : 0)
+        + (rejected.nodeOrder ? 1 : 0) + (rejected.edgeOrder ? 1 : 0);
+      if (!count) return;
+      const message = "Más közben módosította: " + count + " változtatásod nem került mentésre.";
+      problem.value = message;
+      setTimeout(() => { if (problem.value === message) problem.value = ""; }, 8000);
+    }
+
     async function commit() {
       if (readOnly || !dirty.value) return;
       saving.value = true;
@@ -6492,10 +6525,27 @@ createApp({
               && !sameValue(sharedPart(toRaw(node)), sharedPart(stored.get(node.id)))));
           }
           alignForfeited(baseline);
-          const submitted = copy(board.value);
-          const result = await fetch(endpoint, {method: "PUT", headers: {"Content-Type": "application/json",
-            "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client, "If-Match": '"' + baseline.revision + '"'},
-            body: JSON.stringify(encodeWorksheet(submitted))});
+          let submitted, result, sent = null;
+          if (perfOptions.sync !== "full") {
+            sent = pendingPatch;
+            if (!sent) {
+              submitted = copy(board.value);
+              const patch = diffSheet(baseline, submitted);
+              if (emptyPatch(patch)) { savedGeneration.value = version; problem.value = ""; return; }
+              sent = pendingPatch = {submitted, version,
+                body: JSON.stringify(encodePatch({...patch, id: patchID(), base: baseline.revision}))};
+            }
+            submitted = sent.submitted;
+            result = await fetch(patchEndpoint, {method: "POST", headers: {"Content-Type": "application/json",
+              "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client}, body: sent.body, signal: AbortSignal.timeout(patchTimeout)});
+            // Válasz érkezett: a szerver vagy feldolgozta, vagy (hiba) nem fogja; a következő mentés új különbség.
+            pendingPatch = null;
+          } else {
+            submitted = copy(board.value);
+            result = await fetch(endpoint, {method: "PUT", headers: {"Content-Type": "application/json",
+              "X-CSRF-Token": csrf, "X-Worksheet-Client": live.client, "If-Match": '"' + baseline.revision + '"'},
+              body: JSON.stringify(encodeWorksheet(submitted))});
+          }
           if (result.status === 412) { await catchUp(); continue; }
           if (result.status === 409 || result.status === 423) {
             const state = await live.snapshot();
@@ -6513,15 +6563,17 @@ createApp({
             scheduleSave();
             throw new Error("A közben lefoglalt doboz visszaállt a közös munkalapon látható állapotára.");
           }
-          const saved = decodeWorksheet(await (await checked(result)).json());
+          const answer = await (await checked(result)).json();
+          const saved = sent ? await adoptOutcome(answer) : decodeWorksheet(answer);
           // Mentés közben átvett doboz: a mentett (elküldött) állapotán marad, a helyi eltérés nem él tovább.
           alignForfeited(submitted);
           forfeited.clear();
           historyBase = rebaseWorksheet(submitted, historyBase, saved);
           adoptBoard(rebaseWorksheet(submitted, copy(board.value), saved));
-          baseline = copy(saved);
-          savedGeneration.value = version;
+          if (saved !== baseline) baseline = copy(saved);
+          savedGeneration.value = sent ? sent.version : version;
           problem.value = "";
+          if (sent && answer.rejected) reportRejected(answer.rejected);
           if (dirty.value) scheduleSave();
           return;
         }
@@ -6536,7 +6588,7 @@ createApp({
       try { await enqueue(commit); }
       catch (error) {
         if (held.value) live.endMotion(held.value, baseline.revision);
-        problem.value = error.message;
+        problem.value = error.name === "TimeoutError" ? "A mentés nem ért célba, újrapróbálkozás…" : error.message;
         if (!error.status || error.status >= 500) setTimeout(() => { if (dirty.value) save(); }, 1200);
       }
     }

@@ -3,7 +3,7 @@
 // ment – ugyanazzal a hálózati forgalommal, mint a szerkesztő, és ugyanazzal a különbség-kóddal (Public/sheet-patch.js).
 // Méri a forgalmat (bájt, fajtánként) és a körútidőket. Tesztmódban (`run.sh --test`) minden példány külön „TesterN”;
 // fiókkal: TN_USER és TN_PASSWORD környezeti változó (a jelszót a futtató adja meg, a szkript nem tárolja).
-import {applyPatch, decodePatch, sameContent} from "../../Public/sheet-patch.js";
+import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch, sameContent} from "../../Public/sheet-patch.js";
 import {decodeWorksheet, encodeWorksheet} from "../../Public/worksheet-json.js";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -11,9 +11,12 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const hex = bytes => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), b => b.toString(16).padStart(2, "0")).join("");
 
 export class VirtualClient {
-  // `sync`: "patch" (alap: más mentése különbségként érkezik) vagy "full" (a régi út: minden változásnál teljes letöltés).
-  constructor(base, sheet, {rate = 100, sync = "patch", timeout = 20000} = {}) {
-    Object.assign(this, {base, sheet, rate, sync, timeout});
+  // `sync`: "patch" (alap: a mentés különbségként megy fel, más mentése különbségként érkezik) vagy "full" (a régi út:
+  // a teljes lap megy fel, és minden változásnál teljes letöltés).
+  // `upload`: "patch" vagy "full" (alapból a `sync` szerint); "full" a `sync: "patch"` mellett a 2. fázis állapota
+  // (más mentése különbségként érkezik, a saját mentés teljes lapként megy fel).
+  constructor(base, sheet, {rate = 100, sync = "patch", upload = sync, timeout = 20000} = {}) {
+    Object.assign(this, {base, sheet, rate, sync, upload, timeout});
     this.cookies = new Map();
     this.client = hex(16);
     this.stats = {sent: {}, received: {}, count: {}, times: {select: [], save: []}};
@@ -165,17 +168,39 @@ export class VirtualClient {
     return false;
   }
   // Mentés: a `change(lap)` a nyugtázott lap másolatán dolgozik; sorszám-ütközésnél (412) pótlás után újra lefut.
-  // A feltöltés a mai úton megy (teljes lap, PUT); a 3. fázistól különbségként fog.
+  // Alapból különbségként megy fel (3. fázis); a szerver objektumonként dönt, az elutasított objektum a szerver
+  // állapotán marad (a visszatérési érték ekkor false). `sync: "full"`: a teljes lap megy (PUT).
   save(change) {
     return this.enqueue(async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const board = copy(this.baseline);
         if (change(board) === false) return false;
         const start = performance.now();
-        const {status, json} = await this.request("mentés", "PUT", "/api/worksheet/" + this.path, encodeWorksheet(board),
-          {"If-Match": '"' + this.baseline.revision + '"'});
-        this.stats.times.save.push(performance.now() - start);
-        if (status === 200) { this.baseline = decodeWorksheet(json); return true; }
+        let status, json;
+        if (this.upload !== "full") {
+          const patch = diffSheet(this.baseline, board);
+          if (emptyPatch(patch)) return false;
+          const body = encodePatch({...patch, id: hex(12), base: this.baseline.revision});
+          // Időtúllépés vagy megszakadt kapcsolat: ugyanaz a különbség megy újra, ugyanazzal az azonosítóval.
+          for (let resend = 0; ; resend++) {
+            try { ({status, json} = await this.request("mentés", "POST", "/api/worksheet-patch/" + this.path, body)); break; }
+            catch (error) { this.count("újraküldött mentés"); if (resend >= 4) throw error; await sleep(300); }
+          }
+          this.stats.times.save.push(performance.now() - start);
+          if (status === 200) {
+            if (json.sheet) this.baseline = decodeWorksheet(json.sheet);
+            for (const item of json.patches ?? []) if (item.rev > this.baseline.revision) this.adoptPatch(item);
+            if (this.baseline.revision < json.revision) await this.download();
+            const rejected = json.rejected ? (json.rejected.nodes?.length ?? 0) + (json.rejected.edges?.length ?? 0) : 0;
+            if (rejected) this.count("elutasított objektum", rejected);
+            return !rejected;
+          }
+        } else {
+          ({status, json} = await this.request("mentés", "PUT", "/api/worksheet/" + this.path, encodeWorksheet(board),
+            {"If-Match": '"' + this.baseline.revision + '"'}));
+          this.stats.times.save.push(performance.now() - start);
+          if (status === 200) { this.baseline = decodeWorksheet(json); return true; }
+        }
         if (status === 412) { this.count("sorszám-ütközés (412)"); await this.catchUp(); continue; }
         this.count(status === 423 ? "mentés foglalt dobozon (423)" : "mentési hiba " + status);
         if (status === 409) { await this.presence("poll", {editing: true, away: false}); continue; }

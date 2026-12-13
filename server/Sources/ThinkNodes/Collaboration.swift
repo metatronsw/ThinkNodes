@@ -228,6 +228,16 @@ final class Collaboration: @unchecked Sendable {
         /// A naplóban tartott dobozok és vonalak felső korlátja (egy nagy csoportos mozgatás sok objektumot visz).
         static let logWeight = 20_000
 
+        /// Ismétlésvédelem (3. fázis): az utoljára feldolgozott feltöltött különbségek azonosítói. Ha a válasz elveszett,
+        /// és a kliens ugyanazt küldi újra, a szerver nem alkalmazza még egyszer, csak a választ adja meg újra.
+        var applied: [(id: String, client: String, rejected: PatchRejection)] = []
+        static let appliedLimit = 128
+
+        mutating func remember(_ id: String, client: String, rejected: PatchRejection) {
+            applied.append((id, client, rejected))
+            if applied.count > Room.appliedLimit { applied.removeFirst(applied.count - Room.appliedLimit) }
+        }
+
         mutating func record(_ patch: WorksheetPatch) {
             if let last = log.last, last.rev != patch.from { log.removeAll() }
             log.append(patch)
@@ -684,6 +694,15 @@ final class Collaboration: @unchecked Sendable {
     func update(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [], restoring: Bool = false,
                 ownSelections: Bool = false, agent: Bool = false) throws -> Worksheet {
         try lock.withLock {
+            try updateLocked(path, sheet: sheet, user: user, client: client, unlocks: unlocks, restoring: restoring,
+                             ownSelections: ownSelections, agent: agent)
+        }
+    }
+
+    /// A mentés a szobák zárja alatt (`update` és `patch` hívja).
+    private func updateLocked(_ path: WorksheetPath, sheet: Worksheet, user: User?, client: String?, unlocks: Set<String> = [],
+                              restoring: Bool = false, ownSelections: Bool = false, agent: Bool = false) throws -> Worksheet {
+        do {
             rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
             var snapshotsBefore: [String: String] = [:]
             // Az AI ügynök által átvett kijelölések (résztvevő → doboz); csak sikeres mentés után szűnnek meg.
@@ -765,6 +784,108 @@ final class Collaboration: @unchecked Sendable {
             // akkor is, ha valaki bent van a lapon (az oldaltérkép .web dobozán a pillanatkép látszik).
             store.scheduleThumbnail(path, urgent: Self.webSnapshots(saved) != snapshotsBefore)
             return saved
+        }
+    }
+
+    /// Feltöltés különbségként (docs/szinkron-modositasok-plan.md, 3. fázis): a kliens a nyugtázott lapjához (`base`)
+    /// képesti módosításait küldi. A szerver a mostani lapra alkalmazza, **objektumonként az első nyer**: amit a `base`
+    /// óta más már módosított (a szobanapló szerint), vagy amit más éppen fog, az kimarad (`rejected`), a többi mentődik.
+    /// A válasz a `base` óta történt különbségek lánca (a sajátjával a végén), így a kliens letöltés nélkül a szerver
+    /// lapjára áll; ha a lánc nem adható (túl nagy különbség), a teljes lap megy.
+    /// 412: a `base` régebbi, mint a szobanapló (vagy a közben történt változásokkal együtt a lap érvénytelen lenne): a
+    /// kliens pótol, a saját összefésülésével újraépíti a módosítását, és újra küldi.
+    func patch(_ path: WorksheetPath, patch: WorksheetPatch, user: User?, client: String, unlocks: Set<String> = []) throws -> PatchOutcome {
+        guard let id = patch.id, !id.isEmpty, id.utf8.count <= 64, let base = patch.base else { throw Abort(.badRequest) }
+        return try lock.withLock {
+            rooms[path.url]?.expire(hold: idleHold, grace: disconnectGrace)
+            guard let room = rooms[path.url], let peer = room.peers[client], peer.name == user?.name else {
+                throw Abort(.conflict, reason: "Kapcsolódj újra a munkalaphoz.")
+            }
+            let current = try store.load(path, user: user, unlocks: unlocks)
+            // A válasz: a `base` óta történt különbségek a naplóból, vagy ha az nem ér vissza addig, a teljes lap.
+            func reply(_ sheet: Worksheet, _ rejected: PatchRejection) -> PatchOutcome {
+                if base == sheet.revision { return PatchOutcome(revision: sheet.revision, patches: [], sheet: nil, rejected: rejected) }
+                let log = rooms[path.url]?.log ?? []
+                if log.last?.rev == sheet.revision, let first = log.firstIndex(where: { $0.from == base }) {
+                    return PatchOutcome(revision: sheet.revision, patches: Array(log[first...]), sheet: nil, rejected: rejected)
+                }
+                return PatchOutcome(revision: sheet.revision, patches: nil, sheet: sheet, rejected: rejected)
+            }
+            // Ismételt küldés (az előző válasz elveszett): nem alkalmazzuk újra.
+            if let done = room.applied.last(where: { $0.id == id && $0.client == client }) { return reply(current, done.rejected) }
+            // Ami a `base` óta történt: csak hézagtalan naplóból tudható, mit módosított más.
+            var later: ArraySlice<WorksheetPatch> = []
+            if base != current.revision {
+                guard base < current.revision, room.log.last?.rev == current.revision,
+                      let first = room.log.firstIndex(where: { $0.from == base }) else {
+                    throw Abort(.preconditionFailed, reason: "A munkalapot közben más módosította. A helyi változtatásaid megmaradtak.")
+                }
+                later = room.log[first...]
+            }
+            var nodesTouched = Set<String>(), edgesTouched = Set<String>()
+            var sheetChanged = false, nodeOrderChanged = false, edgeOrderChanged = false
+            for entry in later {
+                nodesTouched.formUnion(entry.touchedNodes)
+                edgesTouched.formUnion(entry.touchedEdges)
+                if entry.sheet != nil { sheetChanged = true }
+                if entry.nodeOrder != nil { nodeOrderChanged = true }
+                if entry.edgeOrder != nil { edgeOrderChanged = true }
+            }
+            // Más által fogott doboz (mint a teljes mentésnél, de csak az az egy doboz marad ki).
+            let held = Set(room.peers.filter { $0.key != client && !$0.value.viewing }.values.compactMap(\.node))
+            let nodes = Dictionary(current.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let edges = Dictionary(current.edges.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var accepted = patch
+            var rejected = PatchRejection()
+            // Ugyanarra az eredményre jutó változtatás (más már megtette) nem elutasítás, csak nincs mit tenni.
+            accepted.nodes = patch.nodes.filter { node in
+                guard nodesTouched.contains(node.id) || held.contains(node.id) else { return true }
+                if nodes[node.id] != node { rejected.nodes.append(node.id) }
+                return false
+            }
+            accepted.removedNodes = patch.removedNodes.filter { id in
+                guard let existing = nodes[id] else { return false }
+                // Az utolsó vonalával együtt megszűnő csatlakozási pont törlése nem ütközik a foglalással.
+                guard nodesTouched.contains(id) || (held.contains(id) && !existing.isJunction) else { return true }
+                rejected.nodes.append(id)
+                return false
+            }
+            accepted.edges = patch.edges.filter { edge in
+                guard edgesTouched.contains(edge.id) else { return true }
+                if edges[edge.id] != edge { rejected.edges.append(edge.id) }
+                return false
+            }
+            accepted.removedEdges = patch.removedEdges.filter { id in
+                guard edges[id] != nil else { return false }
+                guard edgesTouched.contains(id) else { return true }
+                rejected.edges.append(id)
+                return false
+            }
+            if let header = patch.sheet, sheetChanged {
+                accepted.sheet = nil
+                if header != SheetHeader(current) { rejected.sheet = true }
+            }
+            if patch.nodeOrder != nil, nodeOrderChanged { accepted.nodeOrder = nil; rejected.nodeOrder = true }
+            if patch.edgeOrder != nil, edgeOrderChanged { accepted.edgeOrder = nil; rejected.edgeOrder = true }
+            guard !accepted.isEmpty else {
+                rooms[path.url]?.peers[client]?.active = .now
+                rooms[path.url]?.remember(id, client: client, rejected: rejected)
+                return reply(current, rejected)
+            }
+            var merged = accepted.applied(to: current)
+            merged.revision = current.revision
+            let saved: Worksheet
+            do {
+                saved = try updateLocked(path, sheet: merged, user: user, client: client, unlocks: unlocks)
+            } catch let error as any AbortError where base != current.revision && error.status == .unprocessableEntity {
+                // A közben történt változásokkal együtt a lap érvénytelen lenne (pl. kétszer ugyanaz a vonal): a kliens
+                // összefésülése rendezi (rebaseWorksheet), és újra küldi.
+                throw Abort(.preconditionFailed, reason: "A munkalapot közben más módosította. A helyi változtatásaid megmaradtak.")
+            }
+            rooms[path.url]?.remember(id, client: client, rejected: rejected)
+            var outcome = reply(saved, rejected)
+            outcome.saved = true
+            return outcome
         }
     }
 
@@ -1441,5 +1562,38 @@ extension Collaboration: McpLive {
             case nil: return .timeout
             }
         }
+    }
+}
+
+/// A feltöltött különbségből kimaradt részek (objektumonként az első nyer; más által fogott doboz).
+struct PatchRejection: Codable, Equatable, Sendable {
+    var nodes: [String] = []
+    var edges: [String] = []
+    var sheet = false
+    var nodeOrder = false
+    var edgeOrder = false
+
+    var isEmpty: Bool { nodes.isEmpty && edges.isEmpty && !sheet && !nodeOrder && !edgeOrder }
+}
+
+/// A feltöltött különbség eredménye: az új lapsorszám, a kliens `base` sorszámától idáig vezető különbségek (vagy a
+/// teljes lap), és ami kimaradt.
+struct PatchOutcome: Encodable, Sendable {
+    let revision: Int
+    /// Ez a kérés új lapsorszámot hozott létre: a lánc utolsó különbsége a kérésé (a kliens azt a saját mentéseként veszi át).
+    var saved = false
+    let patches: [WorksheetPatch]?
+    let sheet: Worksheet?
+    let rejected: PatchRejection
+
+    private enum CodingKeys: String, CodingKey { case revision, saved, patches, sheet, rejected }
+
+    func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(revision, forKey: .revision)
+        if saved { try fields.encode(true, forKey: .saved) }
+        try fields.encodeIfPresent(patches, forKey: .patches)
+        try fields.encodeIfPresent(sheet, forKey: .sheet)
+        if !rejected.isEmpty { try fields.encode(rejected, forKey: .rejected) }
     }
 }

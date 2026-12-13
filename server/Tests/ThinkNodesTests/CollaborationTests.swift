@@ -861,3 +861,191 @@ import ThinkMcp
         verify(anonymous.status != .ok && !anonymous.body.string.contains("\"egy\""), "\(anonymous.status)")
     }
 }
+
+/// Feltöltés különbségként, 3. fázis (docs/szinkron-modositasok-plan.md): közös előkészítés a próbákhoz – három doboz
+/// és egy vonal, két résztvevő („a” és „b”) a szobában.
+private struct PatchRoom {
+    let root: URL
+    let store: WorksheetStore
+    let live: Collaboration
+    let path: WorksheetPath
+    let user = User(name: "anna", role: .admin, passwordHash: "")
+    let loop = MultiThreadedEventLoopGroup.singleton.next()
+    var sheet: Worksheet
+
+    init() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-patchup-\(UUID())")
+        store = try WorksheetStore(root: root)
+        live = Collaboration(store: store)
+        path = try WorksheetPath(["feltoltes"])
+        sheet = try store.open(path, user: user)
+        sheet.nodes = [Idea(id: "egy", text: "Egy", position: Point(x: 0, y: 0)), Idea(id: "ketto", text: "Kettő", position: Point(x: 300, y: 0)),
+                       Idea(id: "harom", text: "Három", position: Point(x: 600, y: 0))]
+        sheet.edges = [try JSONDecoder().decode(Connection.self, from: Data(#"{"id":"vonal","source":"egy","target":{"node":"ketto"},"type":"straight"}"#.utf8))]
+        sheet = try live.update(path, sheet: sheet, user: user, client: nil)
+        for client in ["a", "b"] { try select(client, nil, action: "poll") }
+    }
+
+    func select(_ client: String, _ node: String?, action: String = "select") throws {
+        _ = try live.presence(path, user: user, client: client, action: action, node: node, since: nil, loop: loop, editing: true)
+    }
+
+    /// A `client` a `base` lapjához képest a `change` módosítást küldi.
+    func send(_ client: String, base: Worksheet, id: String = UUID().uuidString, _ change: (inout Worksheet) -> Void) throws -> PatchOutcome {
+        var edited = base
+        change(&edited)
+        var patch = WorksheetPatch.between(base, edited)
+        patch.id = id
+        patch.base = base.revision
+        return try live.patch(path, patch: patch, user: user, client: client)
+    }
+
+    func current() throws -> Worksheet { try store.load(path, user: user) }
+    func cleanUp() { try? FileManager.default.removeItem(at: root) }
+}
+
+private func node(_ sheet: Worksheet, _ id: String) -> Idea? { sheet.nodes.first { $0.id == id } }
+
+/// Objektumonként az első nyer: a lemaradt kliens különbségéből csak az marad ki, amit közben más módosított; a válasz
+/// a `base` óta történt különbségek lánca, a sajátjával a végén. Ugyanaz a különbség kétszer nem alkalmazódik.
+@Test func patchUploadFirstWinsPerObject() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    let start = room.sheet, first = start.revision
+    let a = try room.send("a", base: start) { $0.nodes[0].position = Point(x: 32, y: 64) }
+    #expect(a.revision == first + 1 && a.saved && a.rejected.isEmpty && a.sheet == nil)
+    #expect(a.patches?.map(\.rev) == [first + 1] && a.patches?.first?.nodes.map(\.id) == ["egy"])
+    // „b” még a régi lapon áll: ugyanazt a dobozt máshová vinné (kimarad), egy másikat is mozgat (mentődik).
+    let b = try room.send("b", base: start, id: "ismetelt") { $0.nodes[0].position = Point(x: 500, y: 500); $0.nodes[1].position = Point(x: 320, y: 96) }
+    #expect(b.revision == first + 2 && b.saved && b.rejected == PatchRejection(nodes: ["egy"]))
+    #expect(b.patches?.map(\.from) == [first, first + 1] && b.patches?.last?.nodes.map(\.id) == ["ketto"])
+    var saved = try room.current()
+    #expect(node(saved, "egy")?.position == Point(x: 32, y: 64) && node(saved, "ketto")?.position == Point(x: 320, y: 96))
+    // A válasz lánca a kliens régi lapjára alkalmazva a szerver lapját adja.
+    var rebuilt = (b.patches ?? []).reduce(start) { $1.applied(to: $0) }
+    rebuilt.revision = saved.revision
+    #expect(rebuilt == saved)
+    // Ismételt küldés (a válasz elveszett): nincs új sorszám, a válasz ugyanazt mondja.
+    let again = try room.send("b", base: start, id: "ismetelt") { $0.nodes[0].position = Point(x: 500, y: 500); $0.nodes[1].position = Point(x: 320, y: 96) }
+    #expect(again.revision == first + 2 && !again.saved && again.rejected == b.rejected && again.patches?.count == 2)
+    #expect(try room.current().revision == first + 2)
+    // Ugyanarra az eredményre jutó változtatás nem elutasítás, csak nincs mit menteni.
+    let same = try room.send("b", base: start) { $0.nodes[0].position = Point(x: 32, y: 64) }
+    #expect(same.revision == first + 2 && !same.saved && same.rejected.isEmpty)
+    // Törlés és módosítás ugyanazon a dobozon: az első (a törlés) nyer; a már törölt doboz törlése nem hiba.
+    saved = try room.current()
+    let removed = try room.send("a", base: saved) { $0.nodes.removeAll { $0.id == "harom" } }
+    #expect(removed.saved && removed.revision == first + 3)
+    let late = try room.send("b", base: saved) { $0.nodes[2].text = "Késő" }
+    #expect(!late.saved && late.rejected == PatchRejection(nodes: ["harom"]) && late.patches?.map(\.rev) == [first + 3])
+    let gone = try room.send("b", base: saved) { $0.nodes.removeAll { $0.id == "harom" } }
+    #expect(!gone.saved && gone.rejected.isEmpty && gone.revision == first + 3)
+    #expect(node(try room.current(), "harom") == nil)
+}
+
+/// A lap saját mezői, a vonalak és a foglalt doboz: mindegyik külön dől el; a túl régi `base` 412 (a kliens pótol).
+@Test func patchUploadSheetEdgesAndHolds() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    let start = room.sheet, first = start.revision
+    // Lapcím: az első nyer, a második kimarad (más mezője – a doboz – közben mentődik).
+    #expect(try room.send("a", base: start) { $0.title = "Első cím" }.saved)
+    let title = try room.send("b", base: start) { $0.title = "Második cím"; $0.nodes[2].text = "Harmadik" }
+    #expect(title.saved && title.rejected == PatchRejection(sheet: true))
+    var saved = try room.current()
+    #expect(saved.title == "Első cím" && node(saved, "harom")?.text == "Harmadik" && saved.revision == first + 2)
+    // Vonal: az egyik törli, a másik (régi lapról) átszínezné – kimarad.
+    #expect(try room.send("a", base: saved) { $0.edges.removeAll() }.saved)
+    let edge = try room.send("b", base: saved) { $0.edges[0].size = 3 }
+    #expect(!edge.saved && edge.rejected == PatchRejection(edges: ["vonal"]))
+    // Más által fogott doboz: csak az marad ki, a többi mentődik (a teljes mentés ilyenkor 423-mal mindent eldobott).
+    saved = try room.current()
+    try room.select("b", "ketto")
+    let held = try room.send("a", base: saved) { $0.nodes[0].text = "Szabad"; $0.nodes[1].text = "Foglalt" }
+    #expect(held.saved && held.rejected == PatchRejection(nodes: ["ketto"]))
+    saved = try room.current()
+    #expect(node(saved, "egy")?.text == "Szabad" && node(saved, "ketto")?.text == "Kettő")
+    // A saját fogott dobozát a gazdája menti.
+    #expect(try room.send("b", base: saved) { $0.nodes[1].text = "Enyém" }.rejected.isEmpty)
+    // Hibás kérések: azonosító nélkül, ismeretlen résztvevővel, a naplónál régebbi vagy jövőbeli sorszámmal.
+    var bare = WorksheetPatch.between(saved, saved)
+    bare.base = saved.revision
+    #expect(throws: Abort.self) { try room.live.patch(room.path, patch: bare, user: room.user, client: "a") }
+    #expect(throws: Abort.self) { try room.send("nincs", base: saved) { $0.title = "X" } }
+    var old = start
+    old.revision = first - 1
+    let before = try room.current().revision
+    #expect(throws: Abort.self) { try room.send("a", base: old) { $0.title = "Régi" } }
+    var future = saved
+    future.revision = before + 10
+    #expect(throws: Abort.self) { try room.send("a", base: future) { $0.title = "Jövő" } }
+    #expect(try room.current().revision == before)
+}
+
+/// A feltöltés a többieknek ugyanúgy megy szét és kerül a szobanaplóba, mint a teljes mentés; visszaállítás után a
+/// régi sorszámra épülő különbség 412-t kap.
+@Test func patchUploadFeedsLogAndStopsAtReset() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    let start = room.sheet, first = start.revision
+    _ = try room.send("a", base: start) { $0.nodes[0].text = "Naplózva" }
+    let logged = try room.live.changes(room.path, since: first, user: room.user)
+    #expect(logged.patches.map(\.rev) == [first + 1] && logged.patches[0].nodes.first?.text == "Naplózva")
+    // A közben érvénytelenné váló összevonás (ugyanaz a vonal kétszer) nem mentődik: a kliens pótol és újra küld.
+    let saved = try room.current()
+    let wire = #"{"id":"masik","source":"ketto","target":{"node":"harom"},"type":"straight"}"#
+    _ = try room.send("a", base: saved) { $0.edges.append(try! JSONDecoder().decode(Connection.self, from: Data(wire.utf8))) }
+    let duplicate = wire.replacingOccurrences(of: "masik", with: "ugyanaz")
+    #expect(throws: Abort.self) { try room.send("b", base: saved) { $0.edges.append(try! JSONDecoder().decode(Connection.self, from: Data(duplicate.utf8))) } }
+    #expect(try room.current().edges.map(\.id) == ["vonal", "masik"])
+    // Visszaállítás: a napló megszakad, a régi lapra épülő különbség nem alkalmazható.
+    var restored = start
+    restored.revision = try room.current().revision
+    let reset = try room.live.update(room.path, sheet: restored, user: room.user, client: nil, restoring: true)
+    #expect(throws: Abort.self) { try room.send("b", base: saved) { $0.nodes[0].text = "Elkésett" } }
+    #expect(try room.send("b", base: reset) { $0.nodes[0].text = "Új lánc" }.saved)
+}
+
+/// A feltöltés végpontja (`POST /api/worksheet-patch/…`): a szerkesztő alakjában (rövid mezőnevek) fogad, a válasz az
+/// új sorszám és a különbségek; résztvevő-azonosító nélkül 400, túl régi sorszámnál 412.
+@Test func worksheetPatchEndpoint() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("thinknodes-patchapi-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try WorksheetStore(root: root)
+    let password = UUID().uuidString
+    try store.setUser(name: "admin", role: .admin, passwordHash: try Bcrypt.hash(password, cost: 4))
+    let admin = try #require(try store.user(named: "admin"))
+    let sheet = try store.open(try WorksheetPath(["zart"]), user: admin)
+    try await withApp(configure: { app in configure(app, store: store) }) { app in
+        let browser = try app.testing()
+        let session = try await login(browser, name: "admin", password: password, path: "zart")
+        let client = String(repeating: "b", count: 32)
+        let headers: HTTPHeaders = ["Cookie": session.cookie, "X-CSRF-Token": session.csrf, "X-Worksheet-Client": client, "Content-Type": "application/json"]
+        struct Poll: Content { var action = "poll"; var editing = true }
+        let joined = try await browser.sendRequest(.POST, "/api/presence/\(sheetURL("zart"))", headers: headers) { try $0.content.encode(Poll()) }
+        verify(joined.status == .ok, "\(joined.status)")
+        func post(_ body: String, headers: HTTPHeaders) async throws -> TestingHTTPResponse {
+            try await browser.sendRequest(.POST, "/api/worksheet-patch/\(sheetURL("zart"))", headers: headers) { $0.body = ByteBuffer(string: body) }
+        }
+        let body = #"{"id":"elso","base":\#(sheet.revision),"nodes":[{"id":"egy","type":"box","text":"Egy","pos":{"x":64,"y":32},"w":160,"h":80}]}"#
+        let saved = try await post(body, headers: headers)
+        #expect(saved.status == .ok && saved.headers.first(name: .cacheControl) == "no-store", "\(saved.status) \(saved.body.string)")
+        struct Outcome: Decodable { let revision: Int; let saved: Bool?; let patches: [WorksheetPatch]?; let rejected: PatchRejection? }
+        let outcome = try JSONDecoder().decode(Outcome.self, from: Data(saved.body.string.utf8))
+        verify(outcome.revision == sheet.revision + 1 && outcome.saved == true && outcome.rejected == nil && outcome.patches?.map(\.rev) == [sheet.revision + 1])
+        let stored = try store.load(try WorksheetPath(["zart"]), user: admin)
+        verify(stored.nodes.map(\.id) == ["egy"] && stored.nodes.first?.position == Point(x: 64, y: 32))
+        // Ugyanaz újra: nem alkalmazódik kétszer.
+        verify(try JSONDecoder().decode(Outcome.self, from: Data(try await post(body, headers: headers).body.string.utf8)).revision == sheet.revision + 1)
+        // Hibák: résztvevő-azonosító nélkül, CSRF nélkül, túl régi sorszámmal.
+        var bare = headers
+        bare.remove(name: "X-Worksheet-Client")
+        verify(try await post(body.replacingOccurrences(of: "elso", with: "masodik"), headers: bare).status == .badRequest)
+        var forged = headers
+        forged.remove(name: "X-CSRF-Token")
+        verify(try await post(body.replacingOccurrences(of: "elso", with: "harmadik"), headers: forged).status != .ok)
+        let stale = #"{"id":"regi","base":\#(sheet.revision - 1),"sheet":{"title":"Régi"}}"#
+        verify(try await post(stale, headers: headers).status == .preconditionFailed)
+        verify(try store.load(try WorksheetPath(["zart"]), user: admin).revision == sheet.revision + 1)
+    }
+}

@@ -1006,6 +1006,26 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
         return result
     }
 
+    // Feltöltés különbségként (docs/szinkron-modositasok-plan.md 4.1–4.2): a szerkesztő a nyugtázott lapjához képesti
+    // módosításait küldi (`id`, `base`); a válasz az új sorszám, a `base` óta történt különbségek és ami kimaradt.
+    app.post("api", "worksheet-patch", "**") { req async throws -> Response in
+        let identity = try session(req, store: store)
+        let user = identity.user
+        guard user != nil || req.hasSession else { throw Abort(.unauthorized) }
+        try verify(req, token: req.headers.first(name: "X-CSRF-Token"))
+        let submitted = try req.content.decode(WorksheetPatch.self)
+        guard let client = req.headers.first(name: "X-Worksheet-Client") else { throw Abort(.badRequest) }
+        let path = try await store.exactSheetPath(req)
+        let outcome = try await req.application.threadPool.runIfActive {
+            try live.patch(path, patch: submitted, user: user, client: client, unlocks: identity.unlocks)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let result = response(String(decoding: try encoder.encode(outcome), as: UTF8.self), type: "application/json; charset=utf-8")
+        result.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return result
+    }
+
     application.webSocket("api", "motion", "**", maxFrameSize: 512) { req, socket in
         guard let path = try? store.sheetPath(req.parameters.getCatchall()) else { socket.close(promise: nil); return }
         socket.onText { socket, client in live.attach(socket, path: path, client: client) }

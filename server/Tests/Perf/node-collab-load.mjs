@@ -5,11 +5,14 @@
 // A szerver tesztmódban fusson (`run.sh --port:8888 --test`), vagy TN_USER / TN_PASSWORD fiókkal.
 //
 //   node Tests/Perf/node-collab-load.mjs [LAP=test/szinkron/doboz-300] [RÉSZTVEVŐK=5] [MÁSODPERC=20] [kapcsolók]
-//     --full              a régi út: minden változásnál teljes letöltés (összevetéshez)
+//     --full              a régi út: a teljes lap megy fel, és minden változásnál teljes letöltés (összevetéshez)
+//     --upload-full       csak a feltöltés megy a régi úton (a 2. fázis állapota)
 //     --lag=80,40         rossz hálózat proxyn át: késés ± szórás ms (net-proxy.mjs)
 //     --stall=8000,2500   véletlen megakadás: átlagosan ennyi ms-onként, legfeljebb ennyi ms-ig
 //     --drop=10000        a WebSocket bontása átlagosan ennyi ms-onként
 //     --pause=400         szünet egy résztvevő két mozdulata között (ms, átlag)
+//     --seed=1            a véletlen választások (doboz, elmozdulás, szünet) magja: azonos maggal hasonló terhelés
+//     --json              a végén egy „JSON {…}” sor az összesítéssel (sync-measure.mjs olvassa)
 //   A cél: TN_BASE (alapból http://localhost:8888); távoli szerverhez pl. TN_BASE=https://példa.hu (ekkor proxy nincs).
 // A lap dobozai elmozdulnak: csak próbalapon futtasd (test/szinkron alatt).
 import {startProxy} from "./net-proxy.mjs";
@@ -21,6 +24,14 @@ const numbers = name => (flag(name)?.split("=")[1] ?? "").split(",").filter(Bool
 const [sheet = "test/szinkron/doboz-300", count = "5", seconds = "20"] = positional;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const pause = numbers("pause")[0] ?? 400;
+// Magozott véletlen (mulberry32): a terhelés futásról futásra hasonló (az időzítés miatt nem azonos).
+let seed = (numbers("seed")[0] ?? Math.floor(Math.random() * 2 ** 31)) >>> 0;
+const random = () => {
+  let t = seed += 0x6D2B79F5;
+  t = Math.imul(t ^ t >>> 15, t | 1);
+  t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+  return ((t ^ t >>> 14) >>> 0) / 4294967296;
+};
 
 let base = process.env.TN_BASE ?? "http://localhost:8888", proxy = null;
 if (flag("lag") || flag("stall") || flag("drop")) {
@@ -33,7 +44,7 @@ if (flag("lag") || flag("stall") || flag("drop")) {
 const clients = [];
 let failed = false;
 try {
-  for (let i = 0; i < Number(count); i++) clients.push(await new VirtualClient(base, sheet, {sync: flag("full") ? "full" : "patch"}).open());
+  for (let i = 0; i < Number(count); i++) clients.push(await new VirtualClient(base, sheet, {sync: flag("full") ? "full" : "patch", ...(flag("upload-full") ? {upload: "full"} : {})}).open());
   const startRevision = clients[0].baseline.revision, size = Buffer.byteLength(JSON.stringify(clients[0].baseline));
   console.log(`${sheet}: ${clients[0].baseline.nodes.length} doboz, ${clients[0].baseline.edges.length} vonal, ${(size / 1024).toFixed(0)} KB; ` +
     `${clients.length} résztvevő, ${seconds} mp, ${flag("full") ? "teljes letöltés" : "különbségek"}` + (proxy ? ", rossz hálózat: " + (args.filter(a => a.startsWith("--")).join(" ")) : ""));
@@ -44,12 +55,12 @@ try {
     while (Date.now() < until) {
       const free = client.freeNodes();
       if (free.length) {
-        const node = free[Math.floor(Math.random() * free.length)];
+        const node = free[Math.floor(random() * free.length)];
         // Kis, visszatérő elmozdulás: a lap nem csúszik szét sok futás után sem.
-        const dx = (Math.round(Math.random() * 6) - 3) * 16, dy = (Math.round(Math.random() * 6) - 3) * 16;
+        const dx = (Math.round(random() * 6) - 3) * 16, dy = (Math.round(random() * 6) - 3) * 16;
         try { if (await client.drag(node.id, dx, dy, 3)) moves++; } catch (error) { client.count("hiba: " + (error.name ?? "ismeretlen")); }
       }
-      await sleep(pause * (0.5 + Math.random()));
+      await sleep(pause * (0.5 + random()));
     }
   }));
   // Konvergencia: a szerver lapja frissen letöltve, és minden résztvevő utoléri.
@@ -85,6 +96,9 @@ try {
   failed = equal.includes(false);
   console.log("\nKonvergencia: " + (failed ? "ELTÉRÉS – " + equal.map((ok, index) => ok ? null : `${index + 1}. résztvevő (sorszám ${clients[index].baseline.revision}, szerver ${server.revision})`).filter(Boolean).join(", ")
     : `rendben, mind a ${clients.length} résztvevő lapja egyezik a szerverével (sorszám ${server.revision})`));
+  if (flag("json")) console.log("JSON " + JSON.stringify({sheet, clients: clients.length, seconds: Number(seconds), moves, sent: total.sent, received: total.received,
+    count: total.count, select: timing(clients.flatMap(client => client.stats.times.select)), save: timing(clients.flatMap(client => client.stats.times.save)),
+    proxy: proxy?.stats ?? null, converged: !failed}));
 } catch (error) {
   failed = true;
   console.error("Hiba: " + (error.cause?.code === "ECONNREFUSED" ? "a szerver nem érhető el (" + base + ")" : error.message));

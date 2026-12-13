@@ -1,7 +1,8 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1. és a 2. fázis megvalósítva, egységtesztekkel és virtuális résztvevős
-próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2. és a 3. fázis megvalósítva, egységtesztekkel és virtuális
+résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
+Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
 Eltérések a tervtől a megvalósításban:
 
@@ -14,7 +15,18 @@ Eltérések a tervtől a megvalósításban:
 - 1 MiB-nál nagyobb különbségnél nincs keret: a napló megszakad, mindenki a teljes lapot tölti le (a `reset` jelzés
   helyett a meglévő út).
 - A kérések időkorlátja a 3. fázisba került (az ismétlésvédelemmel együtt van értelme).
-- Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
+- 3. fázis, a válasz formája: nincs külön `adjusted`, és a `rejected` nem viszi az objektumok állapotát. A válasz a
+  kliens `base` sorszámától a mostaniig vezető **különbségek lánca** (`patches`, a kérés saját különbségével a végén,
+  ha mentett: `saved: true`), vagy ha a lánc nem adható, a teljes lap (`sheet`); a `rejected` csak azonosítókat és
+  jelzőket visz (`nodes`, `edges`, `sheet`, `nodeOrder`, `edgeOrder`). A kliens a lánccal a szerver lapjára áll, és a
+  meglévő összefésüléssel (`rebaseWorksheet(elküldött, mostani, mentett)`) az elutasított objektum magától a szerver
+  állapotát kapja; a szerver igazításai (példányok, téma) is így érnek vissza.
+- 3. fázis, hibakódok: a naplónál régebbi `base`, illetve a közben történt változásokkal érvénytelenné váló összevonás
+  (pl. ugyanaz a vonal kétszer, törölt dobozra mutató vonal) **412** (nem 409): a kliens pótol, a saját összefésülése
+  rendezi, és új különbséget küld. A szerver nem javít hivatkozásokat.
+- 3. fázis: ugyanarra az eredményre jutó változtatás (más már megtette) nem elutasítás. A más által fogott doboz
+  módosítása csak azt az egy dobozt hagyja ki (a teljes mentés 423-mal mindent eldobott).
+- 3. fázis: időkorlát (20 mp) egyelőre csak a mentésen van; a kijelölés és a jelenlét kérései a 3b fázisban kapnak.- Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 
 ## 0. Első mérés (2026-12-13, tájékoztató)
@@ -272,7 +284,7 @@ Minden fázis önállóan működik és mérhető; a régi út a 9. fázisig meg
 | 0 | Mérőszkript | `Tests/Perf/node-collab-load.mjs`: N virtuális résztvevő (böngésző nélkül): kurzor, kijelölés, mentés; forgalom és körútidő (átlag, 95%, legnagyobb), a késleltető proxyn át is | megvan a mai állapot száma `doboz-300` és `doboz-1000` lapon, 2 / 5 / 10 résztvevővel |
 | 1 | Közös patch-mag | `WorksheetPatch.swift`, `sheet-patch.js`, közös tesztesetek; viselkedés nem változik | Swift- és JS-tesztek zöldek ugyanazon az eseteken |
 | 2 | Kiküldés különbségként | szobanapló, `patch` keret a WebSocketen, pótlás-végpont, a kliens hálózat nélkül alkalmaz; a mentés nem ébreszt hosszú lekérdezést; kérések időkorlátja | a többieknél nincs teljes letöltés; konvergencia-teszt zöld |
-| 3 | Feltöltés különbségként | `POST /api/worksheet-patch`, objektumonkénti sorszám (az első nyer), `adjusted` / `rejected`, ismétlésvédelem | a mentés forgalma KB-os; ütközéstesztek zöldek |
+| 3 | Feltöltés különbségként | `POST /api/worksheet-patch`, objektumonként az első nyer (a szobanapló szerint), válasz: különbséglánc + `rejected`, ismétlésvédelem (`id`), időkorlát és újraküldés | a mentés forgalma KB-os; ütközéstesztek zöldek |
 | 3b | Jelenlét a WebSocketen | a foglalás / elengedés kis keretként megy a többieknek; a kijelölés nem ébreszti fel mindenki hosszú lekérdezését | a jelenléti kérések száma nem nő a résztvevők számával |
 | 4 | Élő lap, szobazár, napló | memóriában élő lap, szobánkénti zár, napló és teljes írás, visszajátszás, külső módosítás kezelése | a jelenléti kérés nem olvas lemezt; összeomlás-teszt (megszakított szerver) adatvesztés nélkül |
 | 5 | Csoportzár és élő csoportos húzás | `grab`, közös eltolás, a mozgáskeret leválasztása a lapsorszámról | két kliensnél a csoport élőben mozog, más nem módosíthatja |

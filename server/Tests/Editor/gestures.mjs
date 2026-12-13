@@ -147,12 +147,14 @@ function node(id, x, y, width, height) {
     fill: "#bbbbbb", textColor: "#111111", alignment: "center", fontSize: 16};
 }
 const {decodeWorksheet, encodeWorksheet} = await import("../../Public/worksheet-json.js");
+const {applyPatch, decodePatch} = await import("../../Public/sheet-patch.js");
 let sheet = {schemaVersion: 3, appearance: {theme:1,palette:1}, creator: "admin", title: "Próba", revision: 1, nodes: [
   {...node("outer", 0, 0, 300, 240), text: "outer\n\nchild"}, node("inner", 10, 10, 160, 120), node("child", 10, 10, 64, 40),
   node("outside", 340, 0, 100, 80), {...node("auto", -420, 0, 120, 60), fitText: true},
 ], edges: [{id: "one", source: "outside", target: {point: {x: 400, y: 230}}, type: "straight", appearance: "plain"}]};
 let socket, finishPoll, fetchWorksheet;
-let changesReply = null, sheetDownloads = 0;
+let changesReply = null, sheetDownloads = 0, patchReply = null;
+const patchBodies = [];
 const changeRequests = [];
 globalThis.location = new URL("http://localhost/test");
 globalThis.WebSocket = window.WebSocket = class {
@@ -217,6 +219,25 @@ globalThis.fetch = async (url, options) => {
   if (url.includes("text/canvas")) return Response.json({
     blocks: JSON.parse(options.body).sources.map(source => [{kind: "body", runs: [{text: source}]}]),
   });
+  // Mentés különbségként (3. fázis): az ál-szerver a lapjára alkalmazza, és a különbséget adja vissza a lánc végeként.
+  // `patchReply`: egyszeri, előre megadott válasz (ütközés, elutasítás próbájához); `patchBodies`: a kapott különbségek.
+  if (url.startsWith("/api/worksheet-patch/") && options?.method === "POST") {
+    writes++;
+    const patch = JSON.parse(options.body);
+    assert.ok(patch.id && Number.isInteger(patch.base), "a különbség azonosítóval és alap-sorszámmal megy");
+    assert.ok((patch.nodes ?? []).every(node => node.pos && !node.position), "rövid mezőnevek a vezetéken");
+    patchBodies.push(patch);
+    if (patchReply) {
+      const reply = patchReply;
+      patchReply = null;
+      return typeof reply === "function" ? reply(patch) : reply;
+    }
+    const from = sheet.revision, {id, base, ...change} = patch;
+    sheet = applyPatch(sheet, decodePatch(change));
+    sheet.revision = from + 1;
+    if (fetchWorksheet) await fetchWorksheet;
+    return Response.json({revision: sheet.revision, saved: true, patches: [{...change, from, rev: sheet.revision}]});
+  }
   if (options?.method === "PUT") {
     writes++;
     const submitted = JSON.parse(options.body);
@@ -2350,5 +2371,93 @@ await step("Parancsok a keresőben", async () => {
   await command("/nincsilyen", ["Enter"]);
   assert.ok(input(), "ismeretlen parancsnál a kereső nyitva marad");
   toggle("Escape", true); await tick();
+});
+await step("A mentés különbségként megy fel (patch)", async () => {
+  // docs/szinkron-modositasok-plan.md, 3. fázis: a mentés csak a változott objektumokat küldi; a válasz a `base` óta
+  // történt különbségek lánca; az elutasított objektum a szerver állapotára áll vissza; az elveszett válasz után
+  // ugyanaz a különbség megy újra.
+  const input = () => prop("aria-label", "Keresés a munkalapon");
+  const command = async (line, keys = []) => {
+    toggle("Enter", true); await tick();
+    input().props.onInput({target: {value: line}}); await tick();
+    for (const key of keys) { listeners.keydown({key, preventDefault() {}}); await tick(); }
+  };
+  const rename = async (id, value) => { await properties(id); await command("/név " + value, ["Enter"]); await save(); };
+  const shown = id => text(box(id));
+  // Más módosítása az ál-szerveren: a lap következő sorszáma és a hozzá tartozó különbség.
+  const foreign = (id, value) => {
+    const from = sheet.revision;
+    model(id).text = value;
+    sheet.revision++;
+    return {from, rev: sheet.revision, nodes: encodeWorksheet({nodes: [model(id)]}).nodes};
+  };
+  const accept = patch => {
+    const from = sheet.revision, {id, base, ...change} = patch;
+    sheet = applyPatch(sheet, decodePatch(change));
+    sheet.revision = from + 1;
+    return {...change, from, rev: sheet.revision};
+  };
+  if (panel()) { toggle("Escape", true); await tick(); }
+  await command("/doboz Küldő", ["Enter"]); await save();
+  await command("/doboz Másik", ["Enter"]); await save();
+  const mine = sheet.nodes.find(n => n.text === "Küldő").id, other = sheet.nodes.find(n => n.text === "Másik").id;
+  const downloads = sheetDownloads;
+  // Csak a változott doboz megy, a nyugtázott sorszámmal.
+  await rename(mine, "Átnevezve");
+  let sent = patchBodies.at(-1);
+  assert.deepEqual(sent.nodes.map(n => n.id), [mine], "csak a változott doboz megy fel");
+  assert.ok(!sent.sheet && !sent.edges && !sent.removedNodes && !sent.nodeOrder, JSON.stringify(Object.keys(sent)));
+  assert.equal(sent.base, sheet.revision - 1);
+  assert.equal(model(mine).text, "Átnevezve");
+  // Elutasítás: más már módosította ugyanazt a dobozt. A szerver állapota érvényesül, üzenet jelzi, nincs újraküldés.
+  patchReply = () => Response.json({revision: sheet.revision + 1, patches: [foreign(mine, "Másé")], rejected: {nodes: [mine]}});
+  let written = writes;
+  await rename(mine, "Enyém");
+  assert.ok(shown(mine).includes("Másé") && !shown(mine).includes("Enyém"), "az elutasított doboz a szerver állapotán: " + shown(mine));
+  assert.ok(find(n => (n.text ?? "").includes("nem került mentésre")), "üzenet az elutasításról");
+  await save();
+  assert.equal(writes, written + 1, "az elutasított változtatás nem megy újra");
+  // Lánc: más közben mást módosított; a válasz az ő különbségét és a sajátot is hozza, letöltés nélkül.
+  patchReply = patch => {
+    const first = foreign(other, "Közben");
+    return Response.json({revision: sheet.revision + 1, saved: true, patches: [first, accept(patch)]});
+  };
+  await rename(mine, "Lánc");
+  assert.ok(shown(other).includes("Közben") && shown(mine).includes("Lánc"), shown(other) + " / " + shown(mine));
+  assert.equal(model(mine).text, "Lánc");
+  // 412 (a napló nem ér vissza a kliens sorszámáig): pótlás, majd új különbség az új sorszámra.
+  patchReply = () => {
+    changesReply = {revision: sheet.revision + 1, patches: [foreign(other, "Pótolt")]};
+    return new Response(null, {status: 412});
+  };
+  let count = patchBodies.length;
+  await rename(mine, "Újra");
+  changesReply = null;
+  assert.equal(patchBodies.length, count + 2, "412 után újra megy");
+  assert.equal(patchBodies.at(-1).base, patchBodies.at(-2).base + 1);
+  assert.notEqual(patchBodies.at(-1).id, patchBodies.at(-2).id, "új különbség, új azonosító");
+  assert.ok(model(mine).text === "Újra" && shown(other).includes("Pótolt"));
+  // Elveszett válasz: a szerver alkalmazta, de a válasz nem ért ide. Ugyanaz megy újra, ugyanazzal az azonosítóval.
+  patchReply = patch => {
+    const own = accept(patch);
+    patchReply = again => {
+      assert.equal(again.id, patch.id, "az ismétlés azonosítója ugyanaz");
+      return Response.json({revision: sheet.revision, patches: [own]});
+    };
+    throw new TypeError("fetch failed");
+  };
+  count = patchBodies.length;
+  await rename(mine, "Elveszett");
+  await new Promise(resolve => setTimeout(resolve, 1400)); await tick();
+  assert.equal(patchBodies.length, count + 2, "az elveszett válasz után egyszer megy újra");
+  assert.deepEqual(patchBodies.at(-1), patchBodies.at(-2), "ugyanaz a különbség");
+  assert.equal(model(mine).text, "Elveszett");
+  // Utána a mentés a szokott módon megy tovább, a szerver sorszámáról.
+  await rename(mine, "Utána");
+  sent = patchBodies.at(-1);
+  assert.ok(sent.base === sheet.revision - 1 && sent.nodes.length === 1 && model(mine).text === "Utána", JSON.stringify(sent));
+  assert.equal(sheetDownloads, downloads, "a teljes lap egyszer sem töltődött le");
+  toggle("Escape", true); await tick();
+  checkpoint = structuredClone(sheet);
 });
 passed("Passed editor gestures (" + stepCount() + " szakasz).");

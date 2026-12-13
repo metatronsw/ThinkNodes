@@ -1,0 +1,114 @@
+# Módosításalapú szinkron – mérési napló
+
+A `server/docs/szinkron-modositasok-plan.md` fázisainak mérései, fázisonként (commitonként) ugyanazzal a készlettel,
+hogy a későbbi optimalizálásnál legyen mihez viszonyítani. Új fázis: új szakasz a végére, a fázis commitjában.
+
+## A méréskészlet
+
+`node Tests/Perf/sync-measure.mjs "CÍMKE"` (a szerver tesztmódban a 8888-on: `run.sh --debug --http --port:8888 --test`).
+Három futás, böngésző nélkül, virtuális résztvevőkkel (`Tests/Perf/virtual-client.mjs`); a próbalapok futás előtt
+visszaállnak (`projects/test/perf` → `projects/test/szinkron`), a véletlen magja rögzített (`--seed=1`):
+
+- **A:** `doboz-300` (301 doboz, 330 vonal, 106 KB), 5 résztvevő, 15 mp.
+- **B:** ugyanaz „rossz hálózaton” (`net-proxy.mjs`): 80 ± 40 ms késés, megakadás átlag 4 mp-enként legfeljebb 2 mp-ig,
+  WebSocket-bontás átlag 3 mp-enként; 20 mp.
+- **C:** `doboz-1000` (kb. 1000 doboz, 360 KB), 10 résztvevő, 15 mp.
+
+Minden résztvevő véletlen szabad dobozt fog meg (kijelölés), három lépésben húzza (WebSocket), leteszi (mentés), majd
+elengedi; két mozdulat között átlag 400 ms szünet. A végén a szerver lapja frissen letöltve, és minden résztvevő
+lapjának egyeznie kell vele (konvergencia).
+
+Hogyan olvasd:
+
+- **A forgalom és a darabszám a mérvadó** (bájt, kérés, ütközés): ezek a buildtől függetlenek.
+- **Az időadatok tájékoztatók:** debug build, a résztvevők és a szerver ugyanazon a gépen. Hiteles időméréshez release
+  build és nyugodt gép kell (előtte szólni; TODO.md).
+- A „mentett mozdulat” futásonként más (a résztvevők annyit mozgatnak, amennyi az időbe belefér): az összevetéshez a
+  **mozdulatonkénti forgalom** való. Ha a szerver gyorsabban végez, több mozdulat fér bele.
+- A régi út futtatható az új szerveren is: `--full` (teljes lap fel és le), `--upload-full` (csak a feltöltés teljes).
+
+## Összefoglaló (összes forgalom egy mentett mozdulatra, KB)
+
+| | A | B | C |
+|---|---|---|---|
+| Kiindulás (main 1.77) | 845 | 875 | 6082 |
+| 2. fázis | 367 | 462 | 3033 |
+| 3. fázis | 26 | 28 | 135 |
+
+## Mérések
+
+### Kiindulás: main 1.77 (8152eea) (a kliens teljes letöltéssel)
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 30 | 34 | 17 |
+| összes forgalom / mozdulat (KB) | 845.4 | 874.9 | 6082.2 |
+| összes forgalom fel / le (KB) | 9216 / 16146 | 11811 / 17935 | 41248 / 62149 |
+| teljes lap letöltése (db, KB) | 124 db, 12395 | 137 db, 13694 | 162 db, 54420 |
+| mentés (db, KB fel + le) | 92 db, 12176 | 118 db, 15170 | 123 db, 46908 |
+| különbség a WebSocketen (db, KB) | 0 db, 0 | 0 db, 0 | 0 db, 0 |
+| pótlás a naplóból (db, KB) | 0 db, 0 | 0 db, 0 | 0 db, 0 |
+| jelenléti kérés (db, KB) | 456 db, 757 | 493 db, 854 | 643 db, 1966 |
+| sorszám-ütközés (412) | 62 | 84 | 106 |
+| elutasított / feladott mentés | 0 / 2 | 0 / 2 | 0 / 13 |
+| kijelölés körútja: átlag / 95% (ms) | 189 / 281.5 | 245 / 721.7 | 321 / 745.6 |
+| mentés körútja: átlag / 95% (ms) | 359.2 / 527.3 | 390.5 / 1217.1 | 781.6 / 1050.2 |
+| konvergencia | rendben | rendben | rendben |
+
+A kliens a régi úton (`--full`), a main ág szerverén (külön munkafában fordítva).
+
+Megfigyelés: a forgalom fele a teljes lap letöltése (minden mentés után mindenki), a másik fele a teljes lap
+feltöltése és a válasza. A mentések kétharmada sorszám-ütközés (412), ami után a teljes lap újra megy; a nagy lapon
+123 mentési kérésből 17 sikerült, 13 mozdulatot a résztvevő öt próba után feladott.
+
+### 2. fázis (43a43ae): más mentése különbségként érkezik
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 58 | 33 | 19 |
+| összes forgalom / mozdulat (KB) | 367.2 | 462.3 | 3033.3 |
+| összes forgalom fel / le (KB) | 13918 / 7382 | 10707 / 4548 | 45931 / 11701 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3359 |
+| mentés (db, KB fel + le) | 139 db, 19662 | 107 db, 13972 | 137 db, 52269 |
+| különbség a WebSocketen (db, KB) | 232 db, 54 | 125 db, 28 | 171 db, 39 |
+| pótlás a naplóból (db, KB) | 82 db, 21 | 76 db, 19 | 118 db, 31 |
+| jelenléti kérés (db, KB) | 602 db, 997 | 401 db, 694 | 586 db, 1794 |
+| sorszám-ütközés (412) | 81 | 74 | 118 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 2 | 0 / 16 |
+| kijelölés körútja: átlag / 95% (ms) | 67.7 / 127.8 | 274.1 / 953.6 | 289.7 / 586.5 |
+| mentés körútja: átlag / 95% (ms) | 187.3 / 243.9 | 390.5 / 640.5 | 750.2 / 993.6 |
+| konvergencia | rendben | rendben | rendben |
+
+A kliens: különbségek fogadása, teljes lap feltöltése (`--upload-full`).
+
+Megfigyelés: a teljes letöltés megszűnt (csak megnyitáskor), a különbség kb. 230 bájt. A feltöltés és a
+sorszám-ütközések változatlanok (ezt a 3. fázis kezeli). Egységtesztek: `./test.sh --swift worksheet access collab`
+81 teszt rendben; `gestures.mjs` 38 szakasz rendben.
+
+### 3. fázis (ez a commit): a mentés különbségként megy fel
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 64 | 42 | 34 |
+| összes forgalom / mozdulat (KB) | 26.0 | 28.3 | 134.7 |
+| összes forgalom fel / le (KB) | 78 / 1586 | 46 / 1141 | 43 / 4536 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3359 |
+| mentés (db, KB fel + le) | 64 db, 44 | 42 db, 33 | 34 db, 43 |
+| különbség a WebSocketen (db, KB) | 256 db, 62 | 157 db, 37 | 306 db, 75 |
+| pótlás a naplóból (db, KB) | 2 db, 1 | 4 db, 2 | 13 db, 14 |
+| jelenléti kérés (db, KB) | 601 db, 989 | 335 db, 572 | 332 db, 990 |
+| sorszám-ütközés (412) | 0 | 0 | 0 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 0 | 0 / 0 |
+| kijelölés körútja: átlag / 95% (ms) | 137.3 / 340 | 454.5 / 1801.6 | 1074.5 / 2184.9 |
+| mentés körútja: átlag / 95% (ms) | 202.4 / 391.2 | 818 / 2069 | 1805.6 / 3854.6 |
+| konvergencia | rendben | rendben | rendben |
+
+Megfigyelés: a mentés forgalma mozdulatonként 1 KB alá esett, a sorszám-ütközés és a feladott mentés megszűnt (minden
+mozdulat elsőre mentődik). A maradék forgalom: a megnyitáskori laptöltés és a jelenléti kérések (minden kijelölés
+mindenkit felébreszt: 3b fázis). A körútidők a C futásban nőttek: a szerver most több mentést végez el ugyanannyi idő
+alatt (34 a 19 helyett), és minden mentés a teljes lapot ellenőrzi, írja lemezre és veti össze, egyetlen közös zár
+alatt, amely mögött a kijelölések is várnak. Debug buildben ez 1000 dobozon mentésenként több száz ms; ezt a 4. fázis
+(élő lap a memóriában, szobánkénti zár, hozzáfűzős napló) kezeli, a hiteles számhoz release build kell.
+Egységtesztek: `./test.sh --swift collab worksheet access` 85 teszt rendben (új: `patchUploadFirstWinsPerObject`,
+`patchUploadSheetEdgesAndHolds`, `patchUploadFeedsLogAndStopsAtReset`, `worksheetPatchEndpoint`); `gestures.mjs` 39
+szakasz rendben (új: „A mentés különbségként megy fel”); `sheet-patch.mjs` 16 eset rendben.
