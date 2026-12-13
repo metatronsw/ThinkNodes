@@ -42,6 +42,8 @@ enum ThinkNodes {
             try addUser(name: name, role: role, store: store)
             return
         }
+        // A lapok előmelegítése a háttérben (WorksheetStore.warmSheets): az indulás nem vár rá.
+        Thread.detachNewThread { store.warmSheets() }
 
         let port = options.effectivePort
         let addresses = NetworkAddresses.list(bindHost: options.effectiveHost)

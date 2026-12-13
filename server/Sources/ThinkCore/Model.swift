@@ -2484,7 +2484,10 @@ package final class WorksheetStore: @unchecked Sendable {
     }
 
     package func load(_ path: WorksheetPath, user: User?, unlocks: Set<String> = []) throws -> Worksheet {
-        try lock.keepingLive {
+        // A fájl olvasása és értelmezése a közös zár előtt (ha még nincs a gyorsítótárban): a zár alatt csak a jog és
+        // a kész lap átadása marad.
+        if let url = lock.keepingLive({ try? worksheetURL(path) }) { warm(url) }
+        return try lock.keepingLive {
             if try readSettings().requireLogin && user == nil { throw Abort(.unauthorized) }
             let ctx = try context(path)
             try authorize(accessLocked(ctx, user: user, unlocks: unlocks), user: user)
@@ -4653,18 +4656,60 @@ package final class WorksheetStore: @unchecked Sendable {
 
     private func stamp(_ url: URL) -> FileStamp? {
         if let known = scan?.stamps[url.path] { return known.map { FileStamp(modified: $0.modified, size: $0.size) } }
-        // lstat: az attributesOfItem a kiterjesztett attribútumokat is beolvasná (listxattr / getxattr) – laponként fölösleges.
-        var info = stat()
-        let found: FileStamp? = lstat(url.path, &info) == 0 ? {
-            #if canImport(Darwin)
-            let time = info.st_mtimespec
-            #else
-            let time = info.st_mtim
-            #endif
-            return FileStamp(modified: Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_nsec) / 1e9), size: Int(info.st_size))
-        }() : nil
+        let found = Self.plainStamp(url)
         scan?.stamps[url.path] = .some(found.map { (modified: $0.modified, size: $0.size) })
         return found
+    }
+
+    /// A fájl bélyege a tároló állapota nélkül (zár nélkül is hívható).
+    private static func plainStamp(_ url: URL) -> FileStamp? {
+        // lstat: az attributesOfItem a kiterjesztett attribútumokat is beolvasná (listxattr / getxattr) – laponként fölösleges.
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        #if canImport(Darwin)
+        let time = info.st_mtimespec
+        #else
+        let time = info.st_mtim
+        #endif
+        return FileStamp(modified: Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_nsec) / 1e9), size: Int(info.st_size))
+    }
+
+    /// Lapfájl beolvasása a gyorsítótárba a közös zár NÉLKÜL: a fájl olvasása, a JSON értelmezése és a lap ellenőrzése
+    /// (nagy lapnál több tíz – terhelt gépen több száz – ms) így nem tartja fel a többi kérést; a zár csak a
+    /// gyorsítótár megnézésére és a beírásra kell. Ha a lap élő, már bent van, közben megváltozott, vagy napló áll
+    /// mellette (annak visszajátszása a zár alatti olvasás dolga: `recoverJournal`), nem történik semmi – a zár alatti
+    /// `read` ugyanazt adja, csak lassabban. Hívja: a lap betöltése (`load`) a zár előtt, és az indulás utáni
+    /// előmelegítés (`warmSheets`).
+    func warm(_ url: URL) {
+        let key = url.standardizedFileURL.path
+        let journal = journalFile(url)
+        guard let before = Self.plainStamp(url), !FileManager.default.fileExists(atPath: journal.path) else { return }
+        let missing = lock.keepingLive { liveSheets[key] == nil && sheetCache[key]?.stamp != before }
+        guard missing, let data = try? Data(contentsOf: url), let sheet = try? Worksheet.decodeFile(data),
+              sheet.schemaVersion == Worksheet.currentSchema, (try? sheet.validate()) != nil else { return }
+        lock.keepingLive {
+            guard liveSheets[key] == nil, sheetCache[key]?.stamp != before, Self.plainStamp(url) == before,
+                  !FileManager.default.fileExists(atPath: journal.path) else { return }
+            if sheetCache.count > 1_000 { sheetCache.removeAll() }
+            sheetCache[key] = (before, sheet)
+        }
+    }
+
+    /// Indulás után, háttérszálon: az adatmappa minden lapja a gyorsítótárba kerül (`warm`), hogy az újraindulás utáni
+    /// első oldalbetöltések – az oldaltérkép, a főoldal, a lapok megnyitása; újraindulás után minden nyitott lap magától
+    /// újratölt – ne a közös zár alatt olvassák és értelmezzék a lapokat (2026-12-13: a Fedora-próbán egy mentés
+    /// 638 ms-ot várt emiatt a közös zárra, 45 mp-cel az újraindulás után). Legfeljebb 1000 lap (a gyorsítótár kerete).
+    package func warmSheets() {
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return }
+        var count = 0
+        for case let url as URL in walker {
+            // A .web mappák (weboldal-csomagok) belsejében nincs lap: a bejárásuk fölösleges.
+            if url.pathExtension == "web" { walker.skipDescendants(); continue }
+            guard url.pathExtension == "thnode" else { continue }
+            warm(url)
+            count += 1
+            if count >= 1_000 { break }
+        }
     }
 
     private func cached<Value>(_ url: URL, in cache: inout [String: (stamp: FileStamp, value: Value)],
@@ -5382,25 +5427,48 @@ final class StoreLock: @unchecked Sendable {
     /// zárat ne tartsa (`WorksheetStore.flushOutside`). Ami utána mégis függőben marad, azt az `entering` írja ki.
     var preparing: (() -> Void)?
 
-    func withLock<T>(function: String = #function, _ body: () throws -> T) rethrows -> T {
-        preparing?()
+    /// Hibakereséshez és méréshez (`THINKNODES_LOCK_LOG=<ms>`, alap 50): ha valaki ennél tovább tartja a közös zárat
+    /// (vagy ennél tovább vár rá), egy sor megy a szerver hibakimenetére a hívó nevével – ebből látszik, mi akasztja
+    /// meg a többi kérést. Kapcsoló nélkül nincs mérés.
+    private static let slow: Double? = ProcessInfo.processInfo.environment["THINKNODES_LOCK_LOG"].map { Double($0) ?? 50 }
+
+    private func timed<T>(_ function: String, _ body: () throws -> T) rethrows -> T {
+        guard let slow = Self.slow else {
+            inner.lock()
+            defer { inner.unlock() }
+            return try body()
+        }
+        let asked = DispatchTime.now().uptimeNanoseconds
         inner.lock()
-        defer { inner.unlock() }
-        entering?(function)
+        let entered = DispatchTime.now().uptimeNanoseconds
+        defer {
+            let left = DispatchTime.now().uptimeNanoseconds
+            inner.unlock()
+            let waited = Double(entered - asked) / 1e6, held = Double(left - entered) / 1e6
+            if held >= slow || waited >= slow {
+                FileHandle.standardError.write(Data(String(format: "lock: %@ tartotta %.1f ms, várt rá %.1f ms\n", function, held, waited).utf8))
+            }
+        }
         return try body()
     }
 
-    func keepingLive<T>(_ body: () throws -> T) rethrows -> T {
-        inner.lock()
-        defer { inner.unlock() }
-        return try body()
+    func withLock<T>(function: String = #function, _ body: () throws -> T) rethrows -> T {
+        preparing?()
+        return try timed(function) {
+            entering?(function)
+            return try body()
+        }
+    }
+
+    func keepingLive<T>(function: String = #function, _ body: () throws -> T) rethrows -> T {
+        try timed(function, body)
     }
 
     func run<T>(keepingLive: Bool, function: String = #function, _ body: () throws -> T) rethrows -> T {
         if !keepingLive { preparing?() }
-        inner.lock()
-        defer { inner.unlock() }
-        if !keepingLive { entering?(function) }
-        return try body()
+        return try timed(function) {
+            if !keepingLive { entering?(function) }
+            return try body()
+        }
     }
 }

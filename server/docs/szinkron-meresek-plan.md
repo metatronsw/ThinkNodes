@@ -555,3 +555,26 @@ Megfigyelések:
   gépre oldódik fel. A WebSocket bontása (`--drop`) titkosított forgalomban nem célozható; a `--drop-any` bármelyik
   kapcsolatot bontja, de a virtuális résztvevő a megszakadt HTTP-kérést még nem tűri („fetch failed”) – TODO.md.
 
+### Zárnapló és a lapok előmelegítése (ez a commit)
+
+A Fedora-próba kiugró mentésének (638 ms várakozás a tároló közös zárjára) kivizsgálása. Új kapcsoló:
+`THINKNODES_LOCK_LOG=<ms>` – a szerver hibakimenetére kerül, ki tartotta a közös zárat ennél tovább (és ki várt rá).
+Helyi újrajátszás (debug szerver, hideg indulás, 10 résztvevő az 1000 dobozos lapon, közben egy böngésző kérései:
+mappaoldal, szerkesztő, lap letöltése, oldaltérkép, főoldal):
+
+| ki tartotta a közös zárat (debug) | előtte | előmelegítéssel |
+|---|---|---|
+| a lap betöltése (`load`: fájl olvasása, JSON, ellenőrzés a zár alatt) | 250 ms | 20 ms alatt (nem jelenik meg) |
+| oldaltérkép (`folderListing`) | 86–93 ms | 20 ms alatt |
+| lapok listája (`listUncached`) | 65 ms | 20 ms alatt |
+| a főoldal lapszámai (`childSheetCountUncached`: mappabejárás, lapolvasás nélkül) | 63–81 ms | 57–73 ms (változatlan) |
+
+Az ok tehát nem egy doboz mozgatása (az egy szokásos, 20–30 ms-os mentés), hanem a lapok első beolvasása a közös zár
+alatt: a szolgáltatás 45 mp-cel korábban indult újra (hideg gyorsítótár), és újraindulás után minden nyitott oldal
+magától újratölt. Javítás: (1) a lap betöltése a fájlt a zár ELŐTT olvassa és értelmezi (`WorksheetStore.warm`), a zár
+alatt csak a jog és az átadás marad; (2) indulás után egy háttérszál minden lapot a gyorsítótárba tesz
+(`warmSheets`, legfeljebb 1000 lap; függő naplójú laphoz nem nyúl). A főoldal mappabejárása a zár alatt maradt
+(release buildben ennek töredéke; TODO.md). A Fedorán a zárnaplóval ellenőrizendő.
+
+Tesztek: a teljes `./test.sh --swift` kör 369 teszt rendben (új: `warmingSheetsKeepsLoadsCorrect`).
+

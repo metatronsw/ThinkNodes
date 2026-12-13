@@ -1172,6 +1172,36 @@ private extension PatchRoom {
     #expect(!room.journalExists && again.alerts.saveFailures.isEmpty)
 }
 
+/// Indulás utáni előmelegítés (`warmSheets`): a lapok a közös zár nélkül kerülnek a gyorsítótárba, a betöltés ugyanazt
+/// adja; a függő naplójú laphoz nem nyúl (a napló visszajátszása megmarad), és a közben kívülről módosított fájlnál a
+/// friss változat jön.
+@Test func warmingSheetsKeepsLoadsCorrect() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    room.store.liveIdle = 3600
+    let first = room.sheet.revision
+    // Tiszta lap: előmelegítve is ugyanaz töltődik be.
+    let cold = try WorksheetStore(root: room.root)
+    cold.warmSheets()
+    #expect(try cold.load(room.path, user: room.user) == room.sheet)
+    // Kívülről módosított fájl az előmelegítés után: a friss változat nyer.
+    var outside = room.sheet
+    outside.title = "Kívülről írt változat az előmelegítés után"
+    try (JSONEncoder().encode(outside) + Data([10])).write(to: room.file, options: .atomic)
+    #expect(try cold.load(room.path, user: room.user).title == outside.title)
+    // Függő napló (összeomlás): az előmelegítés kihagyja a lapot, a betöltés visszajátssza a naplót.
+    let base = try room.store.load(room.path, user: room.user)
+    _ = try room.send("a", base: base) { $0.nodes[0].text = "Naplóból, előmelegítés után is" }
+    let expected = try room.current()
+    #expect(room.journalExists)
+    let restarted = try WorksheetStore(root: room.root)
+    restarted.warmSheets()
+    #expect(room.journalExists)
+    let recovered = try restarted.load(room.path, user: room.user)
+    #expect(recovered == expected && recovered.nodes[0].text == "Naplóból, előmelegítés után is" && recovered.revision > first)
+    #expect(!room.journalExists && restarted.alerts.saveFailures.isEmpty)
+}
+
 /// A lapfájl a függő napló alatt kívülről megváltozik: a külső változat nyer, a napló félrekerül, az admin jelzést kap.
 @Test func externalChangeWinsOverJournal() async throws {
     let room = try PatchRoom()
