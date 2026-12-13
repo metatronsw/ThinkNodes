@@ -645,7 +645,7 @@ különbség, más mentése mindig különbségként érkezik. A teljes letölt�
 lap, szinkroneltérés, 409 / 423). A szerver `PUT` útvonala és a mérők `--full` kapcsolója (virtuális résztvevő)
 megmaradt az összevetésekhez. Tesztek: `gestures.mjs` 48 szakasz rendben; a teljes kör a záró futásnál.
 
-### Záró futás a `server` ágon (2026-12-13, ez a commit)
+### Záró futás a `server` ágon (2026-12-13, 9194576)
 
 Teljes tesztkör (`./test.sh --all`): 371 Swift-teszt és minden JS-teszt rendben; `gestures.mjs` 48 szakasz.
 
@@ -665,4 +665,32 @@ A kijelölés válaszának mérete (`node Tests/Perf/select-size-check.mjs`, tes
 | 10 | 4845 bájt | 429 bájt |
 
 Nem készült: böngészős (Chrome / Safari) próba és hiteles (release) mérés ezen az ágon; a Fedorán az új kód nincs kint.
+
+### Zárnapló a Fedorán az 1.80-zal (2026-12-13, ez a commit)
+
+Másodlagos Fedora szerver (thinknodes.nete.hu, release, valódi hálózat, a gép terhelése 5–6), a próba idejére tesztmód
+és `THINKNODES_LOCK_LOG=50`; utána az eredeti indítás visszaállítva (belépés nélkül a szerkesztő 303). 10 virtuális
+résztvevő, 1000 dobozos lap, 20 mp, kétszer; az első futás 10 másodperccel az újraindítás után indult.
+
+| futás | mentés | kijelölés átlag / 95% / max | mentés átlag / 95% / max | szinkron | konvergencia |
+|---|---|---|---|---|---|
+| 1. (újraindítás után) | 196 | 94,4 / 178,1 / 483 ms | 122,9 / 258,8 / 385,7 ms | 10 / 10 | rendben |
+| 2. | 190 | 97,8 / 189,5 / 485,4 ms | 127,1 / 229,8 / 346,2 ms | 10 / 10 | rendben |
+
+A mentés legnagyobb ideje 998 ms-ról (1.78, első futás) 346–386 ms-ra csökkent. A zárnapló 112 sora (100 mp alatt):
+
+| függvény | sor | leghosszabb tartás | leghosszabb várakozás |
+|---|---|---|---|
+| `previewStep` | 2 | **501,9 ms** (a másik 267,6 ms) | 0 |
+| `settings()` | 45 | 1,0 ms | 454,6 ms |
+| `sheetPath(_:)` | 44 | 12,7 ms | 231,3 ms |
+| `adminMessages(now:)` | 15 | 0,9 ms | 167,6 ms |
+| `load(_:user:unlocks:)` | 2 | 1,8 ms | 62,2 ms |
+| `warm(_:)`, `flushOutside(only:)` | 4 | 0 ms | 66,7 ms |
+
+Megállapítás: a lapok beolvasása már nem tartja a zárat (`load` 1,8 ms; az előmelegítés működik). A megmaradt kiugrások
+két lökésben jöttek (19:30:55 és 19:31:23, 40–42 várakozó sor egy másodpercen belül), mindkettő egy-egy
+**előnézet-készítés** (`previewStep`) alatt: az a tároló közös zárját 268, illetve 502 ms-ig tartotta, közben minden
+kérés (`settings`, `sheetPath`) várt. A korábbi 638 ms-os kiugrásra adott magyarázat (a lapok első beolvasása) tehát
+csak az egyik ok volt; a másik, most mért ok az előnézet készítése a közös zár alatt. Javítása: TODO.
 
