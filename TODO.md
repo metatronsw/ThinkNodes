@@ -18,7 +18,11 @@ Jelölés – minden tétel ezzel kezdődik:
 - A megjegyzés helyben szerkesztője (`renderComment`) és a többi egysoros mező (név, csomópont felirata) csak a szerkesztés végén ír a lapba: gépelés közben nem látszik a többieknél. A doboz szövege és a vonal felirata már igen.
 - A doboz szövegének formázását a szerver adja (`/api/text/canvas`): gépelésnél a többiek minden megérkező mentésnél (fél másodpercenként) kérnek egyet; a dobozon szerkesztett szövegnél (`commitCodeEdit`) a gépelő leütésenként. Sok gépelőnél mérendő, kell-e ritkítani.
 - Élő csoportos húzás: a csoporttal húzott szabad végű vonalak a többieknél csak a mentéskor mozdulnak; a más által húzott csoport tagjain nincs foglalás-jelölés (csak a mozgásuk látszik).
-- 8–9. fázis: szinkronellenőrzés (tartalom-ujjlenyomat, öngyógyítás), majd a régi út (teljes `PUT`, teljes letöltés) megszüntetése.
+- 9. fázis: a régi út (teljes `PUT`, teljes letöltés) megszüntetése.
+- Szinkronellenőrzés: az eltérés csak a következő hosszú lekérdezésnél derül ki (legfeljebb kb. 12 mp); saját mentés vagy más különbségének átvétele után hamarabb is mehetne egy ellenőrzés.
+- Szinkronellenőrzés: a „régi egyezés nem nyomhatja el a megváltozott kód küldését” esetet csak a böngészős próba őrzi (`chrome-sync-peer.mjs`); a „három sikertelen javítás után kikapcsol” ágnak nincs tesztje – `gestures.mjs` szakasz kell hozzájuk.
+- Szinkronellenőrzés: csak a nyugtázott lapot nézi; a helyi (megjelenített) lap és a nyugtázott lap közti hibás összefésülést nem fogja meg.
++ Az Admin „Rendszer” listájában a szinkronjelzés sora és a jelvény szövege szemmel (mesterséges eltéréssel: `?tnPerf={"syncProbe":true}`, majd a konzolban `__syncProbe.corrupt("<doboz>")`).
 * Az éles szerver biztonsági mentése hogyan készül, viszi-e a rejtett naplófájlokat (`.<lap>.thnode.journal`)? Szerkesztés közben a lapfájl legfeljebb 10 mp-cel (folyamatos munkánál 2 perccel) jár a mentések mögött; a különbség a naplóban van, a kettő együtt állítható vissza.
 * A teljes írás időzítése megfelel-e: 10 mp szünet után, folyamatos szerkesztésnél legkésőbb 2 percenként (a tervben 10 perc állt), 500 napló-sornál vagy 1 MB-nál?
 * Kell-e szerveres lassúság- és zárnapló (a beakadás okának bizonyítására), vagy elég a mérőszkript?

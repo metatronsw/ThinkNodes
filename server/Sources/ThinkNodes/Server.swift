@@ -1048,6 +1048,10 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
             let nodes: [String]?
             let handover: String?
             let answer: Bool?
+            /// Szinkronellenőrzés (8. fázis): a kliens nyugtázott lapjának sorszáma és tartalomkódja; `healed`: az előző
+            /// eltérés utáni újratöltés eredménye (naplózásra).
+            let check: SyncCheck?
+            let healed: SyncHealed?
         }
         let path = try await store.sheetPath(req)
         let sessions = req.application.sessions
@@ -1069,7 +1073,8 @@ func configure(_ application: Application, store: WorksheetStore, secureCookies:
                                   node: form.node, edge: form.edge, since: since, loop: req.eventLoop, editing: form.editing == true,
                                   revision: form.revision, checkpointRevision: form.checkpointRevision, unlocks: documentUnlocks(data), point: form.point,
                                   away: action == "snapshot" ? nil : form.away, mode: form.mode, session: cookie.string, target: form.target,
-                                  nodes: form.nodes.map { Array($0.prefix(2_000)) }, handover: form.handover, answer: form.answer)
+                                  nodes: form.nodes.map { Array($0.prefix(2_000)) }, handover: form.handover, answer: form.answer,
+                                  check: action == "poll" ? form.check : nil, healed: action == "poll" ? form.healed : nil)
             }
         }
         var (snapshot, wait) = try await state(form.action, since: form.since)
@@ -4925,7 +4930,7 @@ private func adminPage(users: [User], settings: SiteSettings, requests: (pending
           <h2>Rendszer\(sectionBadge(.lowDisk, .saveFailures))</h2>
           \(lowDisk ? "<p class=\"error\" role=\"alert\">Kevés a szabad hely az adatmappa lemezén: \(SystemAlerts.describe(disk!)). Ha elfogy, a mentések sikertelenek lesznek.</p>" : "")
           \(saveFailures.isEmpty ? "" : """
-            <p>Sikertelen mentések (a legutóbbiak; a szerver újraindításáig vagy nyugtázásig látszanak):</p>
+            <p>Sikertelen mentések és szinkronjelzések (a legutóbbiak; a szerver újraindításáig vagy nyugtázásig látszanak):</p>
             <ul class="admin-failures">\(failureRows)</ul>
             <form method="post" action="/admin/save-failures/clear">\(csrfInput(csrf))<button class="button" type="submit">Nyugtázás</button></form>
             """)

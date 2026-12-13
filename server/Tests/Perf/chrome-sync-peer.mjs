@@ -2,7 +2,8 @@
 // A az egyik, B a másik szerkesztő. Ellenőrzi: a mentés különbségként megy (nem a teljes lap), más mentése után nincs
 // teljes letöltés; a húzás, a csoportos húzás és az átméretezés a másiknál menet közben látszik; a csoport tagja a
 // húzás alatt nem jelölhető ki; megszakított átméretezés a másiknál visszaáll; a gépelt szöveg a szerkesztés közben
-// megjelenik; egyszerre húzott két doboz mindkettője megmarad; újratöltve (szerver) ugyanaz az állapot; nincs JS-hiba.
+// megjelenik; egyszerre húzott két doboz mindkettője megmarad; a mesterségesen elrontott lap magától helyreáll
+// (szinkronellenőrzés); újratöltve (szerver) ugyanaz az állapot; nincs JS-hiba.
 // Használat: node Tests/Perf/chrome-sync-peer.mjs [LAP]
 // Lap nélkül a saját próbalapján fut (test/szinkron-chrome/doboz-300: a test/perf/doboz-300 friss másolata, a mappa
 // egyetlen lapja – így a mappa címe mindig ezt nyitja). A lap dobozai elmozdulnak: csak próbalapon futtasd. Tesztmódú
@@ -53,7 +54,9 @@ try {
   const ia = input(A), ib = input(B);
   for (const chrome of [A, B]) { await chrome.send("Network.enable"); await chrome.send("Runtime.enable"); }
   const wa = watch(A), wb = watch(B);
-  await openEditor(A, sheet, "", 3000); await openEditor(B, sheet, "", 3000);
+  // `syncProbe`: a szinkronellenőrzés mérőfelülete (window.__syncProbe: állapot, mesterséges eltérés).
+  const probe = 'tnPerf={"syncProbe":true}';
+  await openEditor(A, sheet, probe, 3000); await openEditor(B, sheet, probe, 3000);
   const at = (c, id) => c.js(`__perf.node(${JSON.stringify(id)})`);
   // A doboz szövege szóközök nélkül (a megjelenített szöveg soronként külön elem: a sorvégi szóköz nem látszik).
   const text = async (c, id) => (await c.js(`__perf.nodeText(${JSON.stringify(id)})`))?.replace(/\s+/g, "") ?? null;
@@ -224,8 +227,35 @@ try {
     }
   }
 
-  // 6. Újratöltve (a szerver állapota) ugyanaz, mint A-n.
-  console.log("6. A szerver állapota");
+  // 6. Szinkronellenőrzés: a lapkód egyezik; a mesterségesen elrontott lap magától helyreáll, mentés nélkül.
+  console.log("6. Szinkronellenőrzés");
+  {
+    const state = c => c.js("__syncProbe.state()");
+    // A kód a hosszú lekérdezéssel megy (legfeljebb 12 mp-enként): az egyezés megérkezéséig várunk.
+    const until = async (c, done, seconds = 40) => { for (let i = 0; i < seconds * 2; i++) { const now = await state(c); if (done(now)) return now; await sleep(500); } return state(c); };
+    const sa = await until(A, now => now.current), sb = await until(B, now => now.current);
+    check("mindkét szerkesztő lapkódját a szerver egyezőnek találta", sa.current && sb.current && !sa.off && !sb.off,
+      `A: ${sa.verified} / ${sa.revision}, B: ${sb.verified} / ${sb.revision}; javítás eddig: ${sa.healed} + ${sb.healed}`);
+    check("a két szerkesztő kódja azonos", sa.code === sb.code && sa.revision === sb.revision, `${sa.code} / ${sb.code}`);
+    check("a próba eddigi része alatt nem volt eltérés", sa.healed === 0 && sb.healed === 0);
+    // Mesterséges eltérés A-n: egy doboz elmozdul a nyugtázott lapon (mintha egy különbség hibásan lett volna alkalmazva).
+    const a0 = await at(A, g1), b0 = await at(B, g1), ma = wa.mark(), mb = wb.mark();
+    await A.js(`__syncProbe.corrupt(${JSON.stringify(g1)}, 48)`); await sleep(400);
+    const broken = await at(A, g1);
+    check("az elrontott doboz A-n máshol látszik", broken.x - a0.x === 48, `${broken.x - a0.x}`);
+    const started = Date.now();
+    const healed = await until(A, now => now.healed > sa.healed);
+    await sleep(600);
+    const a1 = await at(A, g1), b1 = await at(B, g1);
+    check("A magától helyreállt (csendes újratöltés)", healed.healed === sa.healed + 1 && a1.x === a0.x && a1.y === a0.y, `${((Date.now() - started) / 1000).toFixed(1)} mp alatt; eltolás: ${a1.x - a0.x}`);
+    check("a javítás egy teljes letöltés, mentés nélkül; B-t nem érinti", wa.count(ma, "GET /api/worksheet") === 1 && wa.count(ma, "POST /api/worksheet-patch") === 0
+      && b1.x === b0.x && wb.count(mb, "GET /api/worksheet") === 0, `A letöltés: ${wa.count(ma, "GET /api/worksheet")}, mentés: ${wa.count(ma, "POST /api/worksheet-patch")}`);
+    const after = await until(A, now => now.current);
+    check("javítás után a kód újra egyezik, az ellenőrzés bekapcsolva maradt", after.current && !after.off && after.code === sb.code);
+  }
+
+  // 7. Újratöltve (a szerver állapota) ugyanaz, mint A-n.
+  console.log("7. A szerver állapota");
   {
     const ids = [one, two, g1, g2, g3, typedBox].filter(Boolean);
     const before = await Promise.all(ids.map(async id => ({...(await at(B, id)), text: await text(B, id)})));

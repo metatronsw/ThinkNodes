@@ -115,6 +115,28 @@ struct LiveState: Content {
     /// A foglalások sorszáma (3b fázis): a kijelölés változása kis keretként megy a WebSocketen (`hold`, ugyanezzel a
     /// sorszámmal); a kliens a nála régebbi állapot foglalásait nem veszi át (az úton lévő válasz ne írja felül az újabb keretet).
     var holds: Int = 0
+    /// Szinkronellenőrzés (8. fázis): `synced` – a legutóbbi sorszám és kód, amelynél a kliens lapja egyezett a szerverével;
+    /// `drift` – ennél a sorszámnál a kód eltért: a kliens csendben újratölti a lapot.
+    var synced: SyncCheck? = nil
+    var drift: Int? = nil
+}
+
+/// A kliens nyugtázott lapjának sorszáma és tartalomkódja (SheetFingerprint).
+struct SyncCheck: Content, Equatable {
+    let revision: Int
+    let code: UInt32
+}
+
+/// Az eltérés utáni újratöltés eredménye: `drift` – a kliens lapja valóban eltért (az érintett objektumokkal);
+/// `codec` – a letöltött lap kódja a kliensen ugyanaz, mint az eltérőnek jelzetté: a két kódoló nem egyezik (a kliens
+/// a munkamenetre kikapcsolja az ellenőrzést); `moved` – a lap közben továbblépett, az eltérés helye nem állapítható meg.
+struct SyncHealed: Content {
+    let revision: Int
+    let kind: String
+    let nodes: [String]?
+    let edges: [String]?
+    let sheet: Bool?
+    let order: Bool?
 }
 
 /// Selection, revision checks and writes share one critical section.
@@ -179,6 +201,10 @@ final class Collaboration: @unchecked Sendable {
         var disconnected: ContinuousClock.Instant?
         /// A tétlenség jelzése (a változáskor a szoba verziója nő, a többiek azonnal látják).
         var idle = false
+        /// A legutóbbi sorszám, amelynél a résztvevő lapkódja egyezett (szinkronellenőrzés).
+        var synced: SyncCheck?
+        /// Az utolsó sorszám, amelynél eltérést jeleztünk: ugyanarról egyszer megy jelzés az admin listájába.
+        var drifted: Int?
         var lost: LostHold?
         var wanted: LostHold?
         /// Többes kijelölés (keretezés, Shift-kattintás) dobozai: csak tájékoztató (az MCP `selections` látja), nem foglal.
@@ -240,6 +266,12 @@ final class Collaboration: @unchecked Sendable {
         /// és a kliens ugyanazt küldi újra, a szerver nem alkalmazza még egyszer, csak a választ adja meg újra.
         var applied: [(id: String, client: String, rejected: PatchRejection)] = []
         static let appliedLimit = 128
+
+        /// Szinkronellenőrzés (8. fázis): a lap ujjlenyomata (az első ellenőrzéskor készül, utána mentésenként a
+        /// különbségből frissül) és az utolsó sorszámok lapkódjai – a kliens a saját sorszámának kódjával mérődik.
+        var prints: SheetFingerprint?
+        var codes: [(revision: Int, code: UInt32)] = []
+        static let codesLimit = 256
 
         /// A foglalások sorszáma (`LiveState.holds`).
         var holds = 0
@@ -474,7 +506,8 @@ final class Collaboration: @unchecked Sendable {
                   since: String?, loop: any EventLoop, editing: Bool = false,
                   revision: Int? = nil, checkpointRevision: Int? = nil, unlocks: Set<String> = [], point: Point? = nil,
                   away: Bool? = nil, mode: String? = nil, session: String? = nil, target: String? = nil,
-                  nodes: [String]? = nil, handover: String? = nil, answer: Bool? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
+                  nodes: [String]? = nil, handover: String? = nil, answer: Bool? = nil,
+                  check: SyncCheck? = nil, healed: SyncHealed? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
         try lock.withLock {
             expireInactiveRooms()
             // A projekt jelenlévőinek változásakor (belépés, kilépés) az oldaltérképek Felhasználók szekciója frissül.
@@ -690,8 +723,32 @@ final class Collaboration: @unchecked Sendable {
                 }
             }
             if action == "ready", restarting { restartReady.insert(path.url + "\n" + client) }
+            // Szinkronellenőrzés (8. fázis): a kliens lapkódja az azonos sorszámú lap kódjával mérődik. Eltérésnél a
+            // válasz azonnal megy (nincs várakozás), a kliens csendben újratölt, és a következő kérésben jelenti, mit talált.
+            var drift: Int?
+            if room.peers[client] != nil {
+                if let healed { noteHealed(healed, path: path, user: user) }
+                if let check {
+                    if room.prints?.revision != board.revision {
+                        // Az első ellenőrzés, vagy a lap a szobát megkerülve változott: a kód a mostani lapból készül.
+                        let prints = SheetFingerprint(board)
+                        room.prints = prints
+                        room.codes = [(board.revision, prints.code)]
+                    }
+                    if let known = room.codes.last(where: { $0.revision == check.revision }) {
+                        if known.code == check.code { room.peers[client]?.synced = check }
+                        else {
+                            drift = check.revision
+                            room.peers[client]?.synced = nil
+                            let repeated = room.peers[client]?.drifted == check.revision
+                            room.peers[client]?.drifted = check.revision
+                            if !repeated { store.alerts.recordNotice(path: path.url, reason: "Szinkroneltérés: \(user?.name ?? "vendég") lapja a \(check.revision). sorszámnál eltért a szerverétől (kód: \(check.code), a szerveren \(known.code)); a szerkesztő újratölti a lapot.") }
+                        }
+                    }
+                }
+            }
             var wait: EventLoopFuture<Void>?
-            if action == "poll", since == room.version, !closing, !restarting {
+            if action == "poll", since == room.version, drift == nil, !closing, !restarting {
                 let promise = loop.makePromise(of: Void.self)
                 room.peers[client]?.waiter?.succeed(())
                 room.peers[client]?.waiter = promise
@@ -734,12 +791,37 @@ final class Collaboration: @unchecked Sendable {
             }
             state.server = instance
             state.holds = room.holds
+            state.synced = room.peers[client]?.synced
+            state.drift = drift
             if user != nil { state.projectPeople = peopleLocked(project).users.map(\.view) }
             if restarting { state.restarting = true }
             rooms[path.url] = room.peers.isEmpty ? nil : room
             if room.peers.isEmpty { roomClosed(path.url) }
             return (state, wait)
         }
+    }
+
+    /// A kliens jelentése az eltérés utáni újratöltésről: az Admin „Rendszer” listájába kerül.
+    private func noteHealed(_ healed: SyncHealed, path: WorksheetPath, user: User?) {
+        let who = user?.name ?? "vendég"
+        let list = { (ids: [String]?, name: String) -> String? in
+            guard let ids, !ids.isEmpty else { return nil }
+            return "\(ids.count) \(name) (\(ids.prefix(5).map { String($0.prefix(40)) }.joined(separator: ", "))\(ids.count > 5 ? ", …" : ""))"
+        }
+        let reason: String
+        switch healed.kind {
+        case "drift":
+            let parts = [list(healed.nodes, "doboz"), list(healed.edges, "vonal"), healed.sheet == true ? "a lap mezői" : nil,
+                         healed.order == true ? "a rajzolási sorrend" : nil].compactMap { $0 }
+            reason = "Szinkroneltérés javítva (\(who), \(healed.revision). sorszám): eltért " + (parts.isEmpty ? "a lap" : parts.joined(separator: ", ")) + "."
+        case "repeat":
+            reason = "Szinkronellenőrzés kikapcsolva (\(who), \(healed.revision). sorszám): a lap három egymás utáni újratöltés után is eltért."
+        case "codec":
+            reason = "Szinkronellenőrzés kikapcsolva (\(who), \(healed.revision). sorszám): az újratöltött lap kódja a szerkesztőben változatlan, a két kódoló nem egyezik ezen a lapon."
+        default:
+            reason = "Szinkroneltérés után a lap újratöltve (\(who), \(healed.revision). sorszám); a lap közben változott, az eltérés helye nem állapítható meg."
+        }
+        store.alerts.recordNotice(path: path.url, reason: reason)
     }
 
     /// Egy .web tartalma megváltozott (Weboldal frissítése): a projekt minden nyitott szerkesztője jelzést kap a
@@ -856,8 +938,15 @@ final class Collaboration: @unchecked Sendable {
                     if frame != nil {
                         room.record(patch)
                         if journaled { store.appendJournal(path, patch: patch) }
+                        // Szinkronellenőrzés: az ujjlenyomat a különbségből frissül (csak a megváltozott objektumok).
+                        if room.prints?.revision == before.revision {
+                            room.prints?.apply(patch, result: saved)
+                            room.codes.append((saved.revision, room.prints?.code ?? 0))
+                            if room.codes.count > Room.codesLimit { room.codes.removeFirst(room.codes.count - Room.codesLimit) }
+                        } else if room.prints != nil { room.prints = nil; room.codes.removeAll() }
                     }
                 }
+                if frame == nil { room.prints = nil; room.codes.removeAll() }
                 if frame == nil, journaled { store.flushLive() }
                 if let frame {
                     for (id, peer) in room.peers where id != client { peer.socket?.send(frame) }

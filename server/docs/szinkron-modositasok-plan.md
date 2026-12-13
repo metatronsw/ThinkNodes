@@ -1,6 +1,6 @@
 # Módosításalapú szinkron a közös szerkesztésben – terv (2026-12-13)
 
-Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül), az 5., a 6. és a 7. fázis megvalósítva, egységtesztekkel és virtuális
+Állapot (2026-12-13, `server` ág): a 0., az 1., a 2., a 3., a 3b, a 4. (a szobánkénti zár nélkül), az 5., a 6., a 7. és a 8. fázis megvalósítva, egységtesztekkel és virtuális
 résztvevős próbával (helyben, rossz hálózat proxyn át is); böngészőben és valódi hálózaton még nincs kipróbálva.
 Minden fázis külön commit; a mérések fázisonként: `server/docs/szinkron-meresek-plan.md`. A döntéseket a felhasználó 2026-12-13-án hozta meg (2. szakasz).
 
@@ -86,6 +86,27 @@ Eltérések a tervtől a megvalósításban:
   le az élő mozgást (kétszeresen eltolt doboz); (2) a vásznon álló szövegmező csak a szerkesztés végén írt a lapba –
   most a piszkozat a gépelési ütemben (`typingSave`) kerül be és mentődik, a leütés maga nem nyúl a laphoz. Nem élő
   még: a megjegyzés és az egysoros mezők (TODO.md).
+- 8. fázis, ahogy elkészült (szinkronellenőrzés):
+  - **Ujjlenyomat** (`SheetFingerprint.swift`, `sheet-patch.js` `sheetPrint`): objektumonként a vezetéken utazó
+    JSON-alak kanonikus alakjának (rendezett kulcsok, hiányzó mező kihagyva, számok ezredre kerekített egészként,
+    feloldott szövegek) FNV-1a kódja, fajta-előtaggal (doboz, vonal, a lap mezői, rajzolási sorrend); a lap kódja ezek
+    32 bites összege. A sorszám és a szerver kezelte mezők nem részei.
+  - **Szerver:** szobánként a lap ujjlenyomata a mentések különbségeiből frissül (csak a megváltozott objektum kódja
+    számolódik), az utolsó 256 sorszám kódja megmarad (a lemaradt kliens a saját sorszámával mérődik). A szobát megkerülő
+    változásnál (visszaállítás, külső írás) a következő ellenőrzéskor újraépül.
+  - **Kliens:** a hosszú lekérdezés viszi a nyugtázott lap sorszámát és kódját (`check`), amíg a szerver nem igazolta
+    (`synced: {revision, code}`); más élő átméretezése alatt és amíg a kódok a háttérben készülnek, nem megy.
+    Eltérésnél (`drift`, a válasz nem vár) a szerkesztő csendben újratölti a lapot – a mentetlen helyi módosítások
+    megmaradnak –, és a következő kérésben jelenti, mi tért el (`healed`: dobozok, vonalak, lapmezők, sorrend).
+  - **Hamis riasztás ellen:** ha a letöltött lap kódja ugyanaz, mint az eltérőnek jelzetté (a két kódoló nem egyezik),
+    vagy három egymás utáni javítás után sincs egyezés, az ellenőrzés a munkamenetre kikapcsol; a szerver ugyanarról a
+    sorszámról egyszer jelez.
+  - **Admin:** az eltérés és a javítás a „Rendszer” lista sorai (a sikertelen mentések mellett), a jelvény
+    „szinkronjelzés”-ként nevezi meg.
+  - Az eltérés észlelése a hosszú lekérdezés ütemében történik (legfeljebb kb. 12 mp); csak a **nyugtázott** lapot
+    nézi, a megjelenítést nem. A régi úton (`tnPerf.sync: "full"`) és `tnPerf.syncCheck: false` mellett nincs ellenőrzés.
+  - Próbafelület: `tnPerf.syncProbe` (`window.__syncProbe`: állapot, mesterséges eltérés); a két kódoló egyezése a
+    valódi lapokon: `Tests/Perf/sync-check-sheets.mjs`.
 - Ismert ár: a fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms).
   A gépelt szöveg sűrűbb küldése (7. fázis) előtt ezt az érintett objektumokra kell szűkíteni.
 
@@ -297,7 +318,7 @@ a szerver a régi és az új lap különbségét számolja, és azt naplózza, i
   megváltozott objektum kódja számolódik újra.
 - A kliens a kódját a hosszú lekérdezéssel küldi (kb. 12 mp-enként megy, külön kérés nem kell), a saját sorszámával.
   A szerver az adott sorszám kódjával veti össze.
-- Eltérésnél: csendes teljes újratöltés, bejegyzés az Admin „Utolsó hibák” listájába. Ha újratöltés után ugyanannál a
+- Eltérésnél: csendes teljes újratöltés, bejegyzés az Admin „Rendszer” listájába. Ha újratöltés után ugyanannál a
   sorszámnál megint eltér (a két kódoló nem egyezik), az ellenőrzés a munkamenetre kikapcsol, és ezt is naplózza:
   hamis riasztás nem okozhat ismétlődő letöltést.
 - A két kódoló egyezését közös tesztesetek ellenőrzik.

@@ -1,3 +1,5 @@
+- 2026-12-13 · Módosításalapú szinkron, 8. fázis: szinkronellenőrzés – a lap tartalomkódja a hosszú lekérdezéssel megy, eltérésnél a szerkesztő csendben újratölt és jelenti, mi tért el (Admin „Rendszer” lista); a két kódoló közös eseteken és 115 valódi lapon egyezik.
+- 2026-12-13 · A terheléses próba a végén a szerver ítéletét is kéri a résztvevők lapkódjáról, és mesterséges eltérést is tud (`--corrupt`); új `sync-check-sheets.mjs` a két kódoló egyezésére a valódi lapokon.
 - 2026-12-13 · Kétszerkesztős böngészős próba a szinkronra (`Tests/Perf/chrome-sync-peer.mjs`, két Chrome): húzás, egyidejű húzás, csoportzár, átméretezés, gépelés, szerverállapot – rendben; a húzás indulása nem lassult (67 ms).
 - 2026-12-13 · Más mozgatott doboza kétszeresen eltolva maradt, ha a mentése előbb érkezett meg a saját mentés válaszában, mint a WebSocketen (egyszerre húzott két doboznál).
 - 2026-12-13 · A vásznon álló szövegmező (doboz szövege, vonal felirata) csak a szerkesztés végén írt a lapba; most gépelés közben, fél másodpercenként menti.

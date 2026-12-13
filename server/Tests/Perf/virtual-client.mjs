@@ -3,7 +3,7 @@
 // ment – ugyanazzal a hálózati forgalommal, mint a szerkesztő, és ugyanazzal a különbség-kóddal (Public/sheet-patch.js).
 // Méri a forgalmat (bájt, fajtánként) és a körútidőket. Tesztmódban (`run.sh --test`) minden példány külön „TesterN”;
 // fiókkal: TN_USER és TN_PASSWORD környezeti változó (a jelszót a futtató adja meg, a szkript nem tárolja).
-import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch, sameContent} from "../../Public/sheet-patch.js";
+import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch, printDifference, sameContent, sheetPrint} from "../../Public/sheet-patch.js";
 import {decodeWorksheet, encodeWorksheet} from "../../Public/worksheet-json.js";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -109,13 +109,65 @@ export class VirtualClient {
     while (!this.closed) {
       try {
         const {status, json} = await this.request("jelenlét", "POST", "/api/presence/" + this.path,
-          {action: "poll", since: this.version, editing: true, away: false});
+          {action: "poll", since: this.version, editing: true, away: false, ...this.syncFields()});
         if (this.closed) return;
-        if (status === 200) { this.takeState(json); this.openSocket(); }
+        if (status === 200) { this.takeState(json); await this.takeSync(json); this.openSocket(); }
         else { this.count("lekérdezési hiba"); await sleep(1000); this.version = undefined; }
       } catch { if (!this.closed) { this.count("lekérdezési hiba"); await sleep(1000); this.version = undefined; } }
     }
   }
+  // Szinkronellenőrzés (8. fázis), mint a szerkesztőben: a lekérdezés viszi a nyugtázott lap sorszámát és kódját;
+  // eltérésnél (`drift`) a teljes lap letöltődik, és a következő kérés jelenti, mi tért el.
+  syncFields() {
+    const fields = {};
+    if (this.healed) { fields.healed = this.healed; this.healed = null; }
+    if (this.checking !== false && this.sync !== "full") {
+      const code = sheetPrint(this.baseline).code;
+      // Amíg a lap kódja az, amit a szerver egyezőnek talált, nem megy újra.
+      if (this.syncOk?.revision !== this.baseline.revision || this.syncOk.code !== code) {
+        fields.check = {revision: this.baseline.revision, code};
+        this.count("szinkronellenőrzés: küldve");
+      }
+    }
+    return fields;
+  }
+  async takeSync(state) {
+    if (state?.drift != null) await this.heal(state.drift);
+    else if (state?.synced && (state.synced.revision !== this.syncOk?.revision || state.synced.code !== this.syncOk.code)) { this.syncOk = state.synced; this.strikes = 0; this.count("szinkronellenőrzés: egyezik"); }
+  }
+  heal(revision) {
+    return this.enqueue(async () => {
+      if (this.checking === false || this.baseline.revision !== revision) return;
+      const before = sheetPrint(this.baseline);
+      const {status, json} = await this.request("lap letöltése", "GET", "/api/worksheet/" + this.path);
+      if (status !== 200) return;
+      const latest = decodeWorksheet(json);
+      if (latest.revision < this.baseline.revision) return;
+      const fresh = sheetPrint(latest);
+      this.baseline = latest;
+      if (latest.revision !== revision) this.healed = {revision, kind: "moved"};
+      else if (fresh.code === before.code) { this.checking = false; this.healed = {revision, kind: "codec"}; }
+      else {
+        const {nodes, edges, sheet, order} = printDifference(before, fresh);
+        this.healed = {revision, kind: "drift", nodes: nodes.slice(0, 20), edges: edges.slice(0, 20), sheet: sheet || undefined, order: order || undefined};
+      }
+      this.strikes = (this.strikes ?? 0) + 1;
+      if (this.strikes >= 3 && this.checking !== false) { this.checking = false; this.healed = {revision, kind: "repeat"}; }
+      this.lastHealed = this.healed;
+      this.count("szinkroneltérés: " + (this.healed.kind === "drift" ? "javítva" : this.healed.kind === "codec" ? "a kódolók nem egyeznek" : this.healed.kind === "repeat" ? "ismétlődik, kikapcsolva" : "a lap közben változott"));
+    }).catch(() => this.count("javítási hiba"));
+  }
+  // Azonnali ellenőrzés (várakozás nélküli lekérdezés): "synced" | "drift" | "unknown". Eltérésnél javít is.
+  async verify() {
+    await this.queue;
+    const revision = this.baseline.revision;
+    const {status, json} = await this.presence("poll", {editing: true, away: false, ...this.syncFields()});
+    if (status !== 200) return "unknown";
+    this.takeState(json);
+    await this.takeSync(json);
+    return json.drift === revision ? "drift" : this.syncOk?.revision === revision && this.syncOk.code === sheetPrint(this.baseline).code ? "synced" : "unknown";
+  }
+
   openSocket() {
     if (this.socket || this.closed) return;
     const url = new URL("/api/motion/" + this.path, this.base);

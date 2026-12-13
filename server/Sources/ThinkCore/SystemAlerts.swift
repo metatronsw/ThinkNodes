@@ -8,6 +8,8 @@ package final class SystemAlerts: @unchecked Sendable {
         package var path: String
         package var reason: String
         package var date: Date
+        /// Nem mentési hiba, hanem egyéb rendszerjelzés (pl. szinkroneltérés): a jelvény szövege ettől függ.
+        package var notice = false
     }
     package struct Disk: Sendable, Equatable {
         package var free: Int64
@@ -30,6 +32,15 @@ package final class SystemAlerts: @unchecked Sendable {
     package func recordSaveFailure(_ url: URL, _ error: any Error) {
         let relative = url.path.hasPrefix(root.path) ? String(url.path.dropFirst(root.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/")) : url.lastPathComponent
         let failure = SaveFailure(path: relative, reason: (error as NSError).localizedDescription, date: Date())
+        lock.withLock {
+            failures.append(failure)
+            if failures.count > Self.failureLimit { failures.removeFirst(failures.count - Self.failureLimit) }
+        }
+    }
+
+    /// Egyéb rendszerjelzés ugyanebbe a listába (pl. szinkroneltérés): `path` a lap címe.
+    package func recordNotice(path: String, reason: String) {
+        let failure = SaveFailure(path: path, reason: reason, date: Date(), notice: true)
         lock.withLock {
             failures.append(failure)
             if failures.count > Self.failureLimit { failures.removeFirst(failures.count - Self.failureLimit) }

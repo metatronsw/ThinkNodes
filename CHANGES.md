@@ -10,6 +10,7 @@
 - **A gépelt szöveg gépelés közben, kb. fél másodpercenként megjelenik a többieknél** (doboz szövege, vonal felirata; eddig a szövegmezőnél csak a szerkesztés végén, a dobozon szerkesztett szövegnél 2 másodpercenként).
 - **Más átméretezése is élőben látszik** (eddig csak az elengedés után).
 - **Más dobozmozgatása nem akad meg**, ha közben valaki más ment a lapon.
+- **A szerkesztő magától észreveszi és kijavítja, ha a lapja eltér a szerverétől**: a háttérben, külön kérés nélkül ellenőrzi a tartalmat; eltérésnél csendben újratölti a lapot (a mentetlen módosítások megmaradnak), és az Admin „Rendszer” listájába jelzés kerül arról, mi tért el.
 - **Szerkesztés közben a lapfájl nem íródik újra minden mentésnél**: a módosítások a lap melletti rejtett naplóba kerülnek (`.<lap>.thnode.journal`), a teljes lap 10 mp szünet után, folyamatos munkánál legkésőbb 2 percenként, a lap elhagyásakor és a szerver leállásakor íródik ki. Összeomlás után a napló magától visszajátszódik; ha a lapfájlt közben kívülről módosították, a külső változat marad, a napló `.journal.stale` néven félrekerül, és az admin jelzést kap.
 
 ## 2026-12-12 – Összes kijelölése fajta szerint

@@ -96,3 +96,91 @@ export const touchedEdges = patch => new Set([...(patch.edges ?? []).map(edge =>
 // A vezetékre / a vezetékről: a mezőnevek átírása (a módosítás saját kulcsai egyik névtáblában sincsenek benne).
 export const encodePatch = patch => encodeKeys(patch);
 export const decodePatch = document => decodeKeys(document);
+
+// --- Szinkronellenőrzés (8. fázis): a lap tartalmának ujjlenyomata. A szerveroldali pár és a leírás:
+// Sources/ThinkRender/SheetFingerprint.swift; a közös esetek: Tests/Fixtures/sheet-print.json. ---
+
+// Kanonikus alak: rendezett kulcsok, a hiányzó (null / undefined) mezők kihagyva, a számok ezredre kerekítve egészként.
+export function canonical(value) {
+  if (value === null || value === undefined) return null;
+  switch (typeof value) {
+    case "string": return '"' + value + '"';
+    case "number": { const scaled = Math.floor(value * 1000 + 0.5); return Math.abs(scaled) < 9007199254740992 ? String(scaled) : "x"; }
+    case "boolean": return value ? "true" : "false";
+    case "object": {
+      if (Array.isArray(value)) return "[" + value.map(item => canonical(item) ?? "null").join(",") + "]";
+      const parts = [];
+      for (const key of Object.keys(value).sort()) {
+        const item = canonical(value[key]);
+        if (item !== null) parts.push('"' + key + '":' + item);
+      }
+      return "{" + parts.join(",") + "}";
+    }
+  }
+  return null;
+}
+
+const utf8 = new TextEncoder();
+// FNV-1a, 32 bit, a szöveg UTF-8 bájtjain.
+export function printHash(text) {
+  const bytes = utf8.encode(text);
+  let value = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) { value ^= bytes[i]; value = Math.imul(value, 0x01000193); }
+  return value >>> 0;
+}
+
+// Az objektumok kódja az objektumhoz kötve marad meg: a nyugtázott lap változatlan dobozai és vonalai ugyanazok az
+// objektumok maradnak (applyPatch), így mentés után csak a megváltozottak kódja számolódik újra. Aki egy már kódolt
+// objektumot helyben módosít, annak a kódját el kell dobnia (`forgetPrint`).
+const printed = new WeakMap();
+function objectPrint(kind, item) {
+  let code = printed.get(item);
+  if (code === undefined) { code = printHash(kind + canonical(encodeKeys(item))); printed.set(item, code); }
+  return code;
+}
+export const forgetPrint = item => { if (item) printed.delete(item); };
+// A lap mély másolatánál (`to` a `from` másolata, azonos sorrendben) a kész kódok átkerülnek a másolatokra.
+export function carryPrints(from, to) {
+  for (const list of ["nodes", "edges"]) {
+    const source = from?.[list] ?? [], target = to?.[list] ?? [];
+    for (let i = 0; i < source.length && i < target.length; i++) {
+      const code = printed.get(source[i]);
+      if (code !== undefined && source[i].id === target[i].id) printed.set(target[i], code);
+    }
+  }
+}
+// A hiányzó objektumkódok kiszámolása legfeljebb `budget` ms-ig; igaz, ha minden kód kész (a sheetPrint ezután olcsó).
+export function warmPrints(sheet, budget) {
+  const start = performance.now();
+  let count = 0;
+  for (const [kind, list] of [["n", sheet.nodes ?? []], ["e", sheet.edges ?? []]]) {
+    for (const item of list) {
+      if (printed.has(item)) continue;
+      if ((++count & 15) === 0 && performance.now() - start > budget) return false;
+      objectPrint(kind, item);
+    }
+  }
+  return true;
+}
+
+const headerKeys = ["appearance", "title", "text", "textJustified", "background", "gridSpacing"];
+// A lap ujjlenyomata a szerkesztő alakján (decodeWorksheet után): a lap kódja és a részei (az eltérés helyének
+// megkereséséhez: két ujjlenyomat összevetése megmondja, melyik doboz / vonal tér el).
+export function sheetPrint(sheet) {
+  const nodes = new Map(), edges = new Map();
+  let code = 0;
+  for (const node of sheet.nodes ?? []) if (!nodes.has(node.id)) { const own = objectPrint("n", node); nodes.set(node.id, own); code = (code + own) >>> 0; }
+  for (const edge of sheet.edges ?? []) if (!edges.has(edge.id)) { const own = objectPrint("e", edge); edges.set(edge.id, own); code = (code + own) >>> 0; }
+  const head = {};
+  for (const key of headerKeys) if (sheet[key] !== undefined) head[key] = sheet[key];
+  const header = printHash("s" + canonical(encodeKeys(head)));
+  const order = printHash("o" + (sheet.nodes ?? []).map(node => node.id).join(",") + "|" + (sheet.edges ?? []).map(edge => edge.id).join(","));
+  return {code: (code + header + order) >>> 0, nodes, edges, header, order};
+}
+
+// Két ujjlenyomat eltérései: a különböző (vagy csak az egyikben meglévő) dobozok és vonalak azonosítói.
+export function printDifference(a, b) {
+  const differing = (one, other) => [...new Set([...one.keys(), ...other.keys()])].filter(id => one.get(id) !== other.get(id));
+  return {nodes: differing(a.nodes, b.nodes), edges: differing(a.edges, b.edges), sheet: a.header !== b.header, order: a.order !== b.order};
+}
+

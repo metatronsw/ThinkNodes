@@ -147,13 +147,15 @@ function node(id, x, y, width, height) {
     fill: "#bbbbbb", textColor: "#111111", alignment: "center", fontSize: 16};
 }
 const {decodeWorksheet, encodeWorksheet} = await import("../../Public/worksheet-json.js");
-const {applyPatch, decodePatch} = await import("../../Public/sheet-patch.js");
+const {applyPatch, decodePatch, sheetPrint} = await import("../../Public/sheet-patch.js");
 let sheet = {schemaVersion: 3, appearance: {theme:1,palette:1}, creator: "admin", title: "Próba", revision: 1, nodes: [
   {...node("outer", 0, 0, 300, 240), text: "outer\n\nchild"}, node("inner", 10, 10, 160, 120), node("child", 10, 10, 64, 40),
   node("outside", 340, 0, 100, 80), {...node("auto", -420, 0, 120, 60), fitText: true},
 ], edges: [{id: "one", source: "outside", target: {point: {x: 400, y: 230}}, type: "straight", appearance: "plain"}]};
 let socket, finishPoll, fetchWorksheet;
 let changesReply = null, sheetDownloads = 0, patchReply = null;
+// A hosszú lekérdezések kérései (szinkronellenőrzés: a lap kódja és a javítás jelentése ezekben megy).
+const pollBodies = [];
 const patchBodies = [];
 const changeRequests = [];
 globalThis.location = new URL("http://localhost/test");
@@ -194,7 +196,7 @@ globalThis.fetch = async (url, options) => {
   if (url.startsWith("/api/release/")) return Response.json({failed: []});
   if (url.includes("/presence/")) {
     const {action, node, since} = JSON.parse(options.body);
-    if (since) return new Promise(resolve => { finishPoll = resolve; });
+    if (since) { pollBodies.push(JSON.parse(options.body)); return new Promise(resolve => { finishPoll = resolve; }); }
     if (action === "select") {
       // A foglalás válasza visszatartható (`holdSelect`) és megtagadható (`denySelect`): az azonnali húzás próbájához.
       if (holdSelect) await holdSelect;
@@ -2681,5 +2683,61 @@ await step("A mentés különbségként megy fel (patch)", async () => {
   assert.equal(sheetDownloads, downloads, "a teljes lap egyszer sem töltődött le");
   toggle("Escape", true); await tick();
   checkpoint = structuredClone(sheet);
+});
+await step("Szinkronellenőrzés: a lap kódja, eltérésnél csendes újratöltés", async () => {
+  // docs/szinkron-modositasok-plan.md, 8. fázis. (A szakasz a végén áll: a „két kódoló nem egyezik” eset az
+  // ellenőrzést a munkamenetre kikapcsolja.)
+  const me = {mine: true, id: "me", name: "admin", color: "#365bd6", node: null, viewing: false, away: false};
+  const state = extra => Response.json({version: "s" + Math.random(), revision: sheet.revision, holds: 60, participants: [me], ...extra});
+  const poll = async reply => { finishPoll(reply); for (let i = 0; i < 6; i++) await tick(); };
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // Az ál-szerver lapjának kódja friss másolatból (a teszt helyben módosítja a lapot: a megjegyzett kód elavulna).
+  const serverCode = () => sheetPrint(structuredClone(sheet)).code;
+  toggle("Escape", true); await tick(); await save();
+  // A kódok a háttérben, rövid szakaszokban készülnek el: az első lekérdezések még kód nélkül mehetnek.
+  for (let i = 0; i < 8 && (i === 0 || pollBodies.at(-1)?.check?.revision !== sheet.revision); i++) { await poll(state()); await pause(60); }
+  const first = pollBodies.at(-1).check;
+  assert.ok(first, "a hosszú lekérdezés viszi a lap kódját");
+  assert.deepEqual(first, {revision: sheet.revision, code: serverCode()}, "a nyugtázott lap sorszáma és kódja (a szerver lapjáéval egyezik)");
+  // Egyezés: amíg a lap nem változik, nem megy újra.
+  await poll(state({synced: {revision: sheet.revision, code: serverCode()}}));
+  assert.equal(pollBodies.at(-1).check, undefined, "egyezés után ugyanarra a sorszámra nem megy kód");
+  await poll(state({synced: {revision: sheet.revision, code: serverCode()}}));
+  assert.equal(pollBodies.at(-1).check, undefined);
+  // Eltérés: a szerver lapja ugyanannál a sorszámnál más (mintha itt egy különbség hibásan lett volna alkalmazva).
+  const shown = () => graphic("outside").props.transform, before = shown(), downloads = sheetDownloads, writes = patchBodies.length;
+  model("outside").position.x += 32;
+  await poll(state({drift: sheet.revision}));
+  await pause(30); await tick();
+  assert.equal(sheetDownloads, downloads + 1, "eltérésnél a teljes lap egyszer letöltődik");
+  assert.notEqual(shown(), before, "a doboz a szerver szerinti helyre került");
+  assert.ok(shown().startsWith("translate(" + model("outside").position.x + " "), shown());
+  const report = pollBodies.at(-1);
+  assert.deepEqual(report.healed, {revision: sheet.revision, kind: "drift", nodes: ["outside"], edges: []}, "a következő kérés jelenti, mi tért el");
+  assert.deepEqual(report.check, {revision: sheet.revision, code: serverCode()}, "és viszi az új kódot");
+  await save();
+  assert.equal(patchBodies.length, writes, "a javítás nem helyi módosítás: mentés nem indul");
+  // A jelentés egyszer megy; egyezés után csend.
+  await poll(state({synced: {revision: sheet.revision, code: serverCode()}}));
+  assert.ok(!pollBodies.at(-1).healed && !pollBodies.at(-1).check);
+  // Mentetlen helyi módosítás a javítás alatt megmarad: a doboz szövege helyben változik, közben eltérés jön egy másik dobozon.
+  // (A helyi módosítás mentése után a sorszám nő: újra megy kód.)
+  model("auto").position.y += 16;
+  await poll(state({drift: sheet.revision}));
+  await pause(30); await tick();
+  assert.equal(pollBodies.at(-1).healed?.kind, "drift");
+  assert.deepEqual(pollBodies.at(-1).healed.nodes, ["auto"]);
+  // A két kódoló nem egyezik: az eltérés jelzése után a letöltött lap kódja ugyanaz → az ellenőrzés kikapcsol.
+  await poll(state({synced: {revision: sheet.revision, code: serverCode()}}));
+  const again = sheetDownloads;
+  await poll(state({drift: sheet.revision}));
+  await pause(30); await tick();
+  assert.equal(sheetDownloads, again + 1);
+  assert.deepEqual(pollBodies.at(-1).healed, {revision: sheet.revision, kind: "codec"}, "a változatlan kódú letöltés: a kódolók térnek el");
+  assert.equal(pollBodies.at(-1).check, undefined, "az ellenőrzés a munkamenetre kikapcsolt");
+  await poll(state({drift: sheet.revision}));
+  await pause(30); await tick();
+  assert.equal(sheetDownloads, again + 1, "kikapcsolva nincs több letöltés");
+  assert.ok(!pollBodies.at(-1).check && !pollBodies.at(-1).healed);
 });
 passed("Passed editor gestures (" + stepCount() + " szakasz).");

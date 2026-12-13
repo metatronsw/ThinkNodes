@@ -41,6 +41,7 @@ Hogyan olvasd:
 | 6. fázis | 13 | 16 | 51 |
 | 7. fázis | – | – | – |
 | böngészős próba javításai | – | – | – |
+| 8. fázis | 13 | 15 | 54 |
 
 ## Mérések
 
@@ -266,7 +267,7 @@ Hiteles (release) méréssel kell eldönteni, kell-e célzott ellenőrzés vagy 
 Egységtesztek: `gestures.mjs` 42 szakasz rendben, `./test.sh --js collab editor` rendben (a szerver kódja nem változott:
 a 6. fázis Swift-eredménye érvényes).
 
-### Böngészős próba két Chrome-mal (ez a commit)
+### Böngészős próba két Chrome-mal (0c9f0b4)
 
 Az első próba valódi böngészőben (a 2–7. fázisra), új szkripttel: `node Tests/Perf/chrome-sync-peer.mjs` (két Chrome,
 tesztmódú debug szerver, saját próbalap: `test/szinkron-chrome/doboz-300`, 300 doboz, 100%-os nagyítás). Működési
@@ -305,3 +306,68 @@ formázása) – ezért lett ütemezett.
 
 Egységtesztek: `gestures.mjs` 44 szakasz rendben, `./test.sh --js collab editor` rendben, `./test.sh --swift collab` 33
 teszt rendben (a szerver kódja nem változott, csak a szerkesztő változatszáma).
+
+### 8. fázis (ez a commit): szinkronellenőrzés
+
+| | A: 5 résztvevő, 300 doboz | B: ugyanaz rossz hálózaton | C: 10 résztvevő, 1000 doboz |
+|---|---|---|---|
+| mentett mozdulat | 91 | 71 | 91 |
+| összes forgalom / mozdulat (KB) | 13.0 | 15.1 | 53.8 |
+| összes forgalom fel / le (KB) | 54 / 1131 | 44 / 1028 | 60 / 4832 |
+| teljes lap letöltése (db, KB) | 5 db, 500 | 5 db, 500 | 10 db, 3358 |
+| mentés (db, KB fel + le) | 91 db, 55 | 71 db, 56 | 91 db, 96 |
+| különbség a WebSocketen (db, KB) | 364 db, 87 | 272 db, 65 | 819 db, 199 |
+| foglalás a WebSocketen (db, KB) | 762 db, 60 | 591 db, 46 | 1701 db, 133 |
+| pótlás a naplóból (db, KB) | 0 db, 0 | 17 db, 8 | 20 db, 11 |
+| jelenléti kérés (db, KB) | 219 db, 364 | 186 db, 310 | 269 db, 811 |
+| sorszám-ütközés (412) | 0 | 0 | 0 |
+| elutasított / feladott mentés | 0 / 0 | 0 / 0 | 0 / 0 |
+| kijelölés körútja: átlag / 95% (ms) | 23.1 / 62.6 | 219.9 / 624.5 | 253.4 / 719.2 |
+| mentés körútja: átlag / 95% (ms) | 66.1 / 111.4 | 276.6 / 670.1 | 482.9 / 1031.1 |
+| konvergencia | rendben | rendben | rendben |
+| szinkronellenőrzés (a szerver ítélete) | 5 / 5 egyezik | 5 / 5 egyezik | 10 / 10 egyezik |
+
+Megfigyelés: a forgalom a 6. fáziséval egyezik (A 12,8 → 13,0; B 15,8 → 15,1; C 50,9 → 53,8 KB / mozdulat – a futások
+szórásán belül). Az ellenőrzés nem kér külön kérést: a kód a hosszú lekérdezéssel megy (kb. 45 bájt fel, sorszámonként
+egyszer), az egyezés a válaszban jön (kb. 45 bájt). Új sor: **a szerver ítélete** a futás végén minden résztvevő
+lapkódjáról – a konvergencia eddig csak a próbaszkript saját összevetése volt, most a szerver is megerősíti.
+
+A két kódoló (Swift a szerveren, JS a kliensen) egyezése:
+
+| Ellenőrzés | Eredmény |
+|---|---|
+| Közös esetek (`Tests/Fixtures/sheet-print.json`: 10 kanonikus alak, 4 FNV-kód, 32 lap) | Swift és JS egyezik (`SheetFingerprintTests`, `sheet-print.mjs`) |
+| A helyi adatmappa minden lapja futó szerveren (`sync-check-sheets.mjs`: `test`, `dark`, `thinkdemo`) | 115 lap, 13 176 doboz és vonal: mind egyezik (példányok, táblázat, .web, képek, csoportok is) |
+
+A kód költsége a kliensen (Node, a szerkesztő lapalakján, tájékoztató): teljes újraszámolás a 300 dobozos lapon 4–13 ms,
+az 1000 dobozoson 12–17 ms; a megjegyzett objektumkódokból 0,16 / 0,5 ms. Ezért a kódok objektumonként megmaradnak, a
+hiányzók rövid szakaszokban a háttérben készülnek, és a lekérdezés csak kész kódot visz.
+
+Mesterséges eltérés (az elfogadási feltétel: „mesterségesen elrontott kliens magától helyreáll”):
+
+| Próba | Eredmény |
+|---|---|
+| Virtuális résztvevő (`node-collab-load.mjs … --corrupt`, 4 résztvevő, 8 mp) | a szerver ítélete „drift”, a javítás jelentése `{"kind":"drift","nodes":["n00000"]}`; utána 4 / 4 egyezik |
+| Két Chrome (`chrome-sync-peer.mjs`, 6. forgatókönyv, `tnPerf.syncProbe`) | az 48 px-lel elrontott doboz 12,2 mp alatt a helyére került (a következő hosszú lekérdezésnél), 1 teljes letöltés, mentés nélkül; a másik szerkesztőt nem érinti; utána a kód újra egyezik |
+
+A böngészős próba teljes köre a végső kóddal: 44 ellenőrzés rendben (a korábbi 37 és a 7 új), nincs JS-hiba. **A próba
+hibát fogott a fázis első változatában:** az egyezés jelzése csak a sorszámot hozta, és a szerver minden állapotban
+visszaküldte – a régi „egyezik” így elnyomta az ugyanannál a sorszámnál megváltozott kód elküldését (az elrontott lap
+40 mp alatt sem állt helyre). Javítva: az egyezés a kóddal együtt jön (`synced: {revision, code}`), és a kliens addig
+nem küld újra, amíg a lapja kódja ez.
+
+Tájékoztató mérések az 1000 dobozos lapon (egy Chrome, debug szerver):
+
+| | böngészős próba (0c9f0b4) | 8. fázis |
+|---|---|---|
+| húzás indulása (`chrome-dragdelay.mjs`): lenyomás → mozduló doboz | 67 ms (max 74); 150 ms késéssel 57 ms (max 66) | 63 ms (max 72); 150 ms késéssel 58 ms (max 64) |
+| gépelés (`chrome-type.mjs`): leütés → képkocka, medián / max | 27,5 / 48,4 ms | 26 / 43 és 25,4 / 51,2 ms (két futás); kikapcsolt ellenőrzéssel 27,9 / 53,3 ms |
+| gépelés: fps | 60 | 60 |
+
+Az első gépelés-futás 76 ms-os legnagyobb késést adott, a két ismétlés 43 és 51 ms-ot, a kikapcsolt ellenőrzés 53 ms-ot:
+a szórás nagyobb, mint a kapcsoló hatása.
+
+Egységtesztek: `./test.sh --swift collab worksheet access mcp` 141 teszt rendben (új: `SheetFingerprintTests` 3 teszt,
+`syncCheckComparesFingerprints`, `syncCheckSurvivesRestoreAndFullSaves`); `./test.sh --js collab editor` rendben (új:
+`sheet-print.mjs`); `gestures.mjs` 45 szakasz (új: „Szinkronellenőrzés: a lap kódja, eltérésnél csendes újratöltés”);
+`live-frames-check.mjs` rendben.

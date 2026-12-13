@@ -4314,7 +4314,10 @@ package final class WorksheetStore: @unchecked Sendable {
         }
         let failures = alerts.saveFailures.count
         if failures > 0 {
-            messages.append(AdminMessage(kind: .saveFailures, count: failures, text: "\(failures) sikertelen mentés", link: "/admin#system"))
+            // A lista a szinkronjelzéseket is hordozza (SystemAlerts.recordNotice): a szöveg azt nevezi meg, ami benne van.
+            let notices = alerts.saveFailures.filter(\.notice).count
+            let text = notices == 0 ? "\(failures) sikertelen mentés" : notices == failures ? "\(failures) szinkronjelzés" : "\(failures) mentési hiba és szinkronjelzés"
+            messages.append(AdminMessage(kind: .saveFailures, count: failures, text: text, link: "/admin#system"))
         }
         return messages
     }

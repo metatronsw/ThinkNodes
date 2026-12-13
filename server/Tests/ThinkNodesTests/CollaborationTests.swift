@@ -1272,3 +1272,81 @@ private extension PatchRoom {
     _ = try room.live.update(room.path, sheet: restored, user: room.user, client: nil, restoring: true)
     #expect(try room.state("b").participants.first { !$0.mine }?.grab == nil)
 }
+
+/// Szinkronellenőrzés (8. fázis): a kliens lapkódja az azonos sorszámú lap kódjával mérődik. Egyezésnél `synced`,
+/// eltérésnél `drift` (várakozás nélkül), az Admin listájában jelzéssel; a kód a mentések különbségeiből frissül.
+@Test func syncCheckComparesFingerprints() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    func poll(_ client: String, check: SyncCheck? = nil, healed: SyncHealed? = nil, since: String? = nil) throws -> (LiveState, EventLoopFuture<Void>?) {
+        try room.live.presence(room.path, user: room.user, client: client, action: "poll", node: nil, since: since, loop: room.loop, editing: true,
+                               check: check, healed: healed)
+    }
+    let start = try room.current(), code = SheetFingerprint(start).code
+    // Kód nélkül nincs ítélet.
+    let plain = try poll("a").0
+    #expect(plain.synced == nil && plain.drift == nil)
+    // Egyező kód: `synced`, és a résztvevőnél megmarad (a várakozás utáni állapot is hozza).
+    let matched = try poll("a", check: SyncCheck(revision: start.revision, code: code)).0
+    #expect(matched.synced == SyncCheck(revision: start.revision, code: code) && matched.drift == nil)
+    #expect(try poll("a").0.synced?.revision == start.revision)
+    #expect(try poll("b").0.synced == nil, "résztvevőnként")
+    #expect(room.store.alerts.saveFailures.isEmpty)
+    // Eltérő kód: `drift`, a válasz nem vár (hosszú lekérdezésnél sem), jelzés az adminnak.
+    let (drifted, wait) = try poll("b", check: SyncCheck(revision: start.revision, code: code &+ 1), since: matched.version)
+    #expect(drifted.drift == start.revision && drifted.synced == nil && wait == nil)
+    #expect(try poll("b").0.synced == nil)
+    // Ugyanarról a sorszámról (ha a javítás nem sikerül, a kliens újra küldi) egyszer megy jelzés.
+    #expect(try poll("b", check: SyncCheck(revision: start.revision, code: code &+ 1)).0.drift == start.revision)
+    #expect(room.store.alerts.saveFailures.count == 1)
+    #expect(room.store.alerts.saveFailures.count == 1 && room.store.alerts.saveFailures.last?.reason.contains("Szinkroneltérés") == true)
+    #expect(room.store.alerts.saveFailures.last?.path == room.path.url && room.store.alerts.saveFailures.last?.notice == true)
+    #expect(try room.store.adminMessages().first { $0.kind == .saveFailures }?.text == "1 szinkronjelzés")
+    // Mentés után: az új sorszám kódja a különbségből frissül, a régi sorszámé is ismert marad (a lemaradt kliensnek).
+    let saved = try room.send("a", base: start) { $0.nodes[0].position = Point(x: 48, y: 16); $0.nodes.append(Idea(id: "uj", text: "Új", position: Point(x: 0, y: 200))) }
+    let now = try room.current(), fresh = SheetFingerprint(now).code
+    #expect(saved.revision == now.revision && fresh != code)
+    #expect(try poll("a", check: SyncCheck(revision: now.revision, code: fresh)).0.synced?.revision == now.revision)
+    #expect(try poll("b", check: SyncCheck(revision: start.revision, code: code)).0.synced?.revision == start.revision, "a régebbi sorszám a saját kódjával")
+    #expect(try poll("b", check: SyncCheck(revision: now.revision, code: code)).0.drift == now.revision, "az új sorszámhoz a régi kód eltér")
+    // Ismeretlen (túl régi vagy jövőbeli) sorszám: nincs ítélet.
+    let unknown = try poll("a", check: SyncCheck(revision: now.revision + 5, code: 1)).0
+    #expect(unknown.drift == nil && unknown.synced?.revision == now.revision)
+    // A javításról szóló jelentés az admin listájába kerül.
+    let before = room.store.alerts.saveFailures.count
+    _ = try poll("b", healed: SyncHealed(revision: now.revision, kind: "drift", nodes: ["egy"], edges: nil, sheet: nil, order: true))
+    _ = try poll("b", healed: SyncHealed(revision: now.revision, kind: "codec", nodes: nil, edges: nil, sheet: nil, order: nil))
+    let notes = room.store.alerts.saveFailures.suffix(2).map(\.reason)
+    #expect(room.store.alerts.saveFailures.count == before + 2)
+    #expect(notes.first?.contains("1 doboz (egy)") == true && notes.first?.contains("rajzolási sorrend") == true)
+    #expect(notes.last?.contains("kikapcsolva") == true)
+}
+
+/// A szobát megkerülő változásnál (visszaállítás, teljes mentés különbség nélkül) az ujjlenyomat újraépül: nincs hamis eltérés.
+@Test func syncCheckSurvivesRestoreAndFullSaves() async throws {
+    let room = try PatchRoom()
+    defer { room.cleanUp() }
+    func check(_ client: String, _ sheet: Worksheet) throws -> LiveState {
+        try room.live.presence(room.path, user: room.user, client: client, action: "poll", node: nil, since: nil, loop: room.loop, editing: true,
+                               check: SyncCheck(revision: sheet.revision, code: SheetFingerprint(sheet).code)).0
+    }
+    var sheet = try room.current()
+    #expect(try check("a", sheet).synced?.revision == sheet.revision)
+    // Teljes mentés (régi út, pl. MCP): a különbség a szerveren készül, a kód követi.
+    sheet.nodes[1].text = "Átírva"
+    sheet.nodes.removeLast()
+    sheet = try room.live.update(room.path, sheet: sheet, user: room.user, client: "a")
+    #expect(try check("a", sheet).synced?.revision == sheet.revision)
+    // Sok egymás utáni mentés: a kód minden sorszámnál egyezik a teljes újraszámolással.
+    for step in 0..<12 {
+        let outcome = try room.send("b", base: sheet) { $0.nodes[step % $0.nodes.count].position = Point(x: Double(step) * 16.5, y: Double(step)); $0.title = "Lap \(step / 4)" }
+        #expect(outcome.saved)
+        sheet = try room.current()
+        #expect(try check(step % 2 == 0 ? "a" : "b", sheet).synced?.revision == sheet.revision, "\(step). lépés")
+    }
+    // A tárolót közvetlenül író mentés (a szobát megkerülve): a következő ellenőrzés a mostani lapból számol.
+    sheet.nodes[0].text = "Kívülről"
+    sheet = try room.store.update(room.path, worksheet: sheet, user: room.user)
+    let after = try check("a", sheet)
+    #expect(after.synced?.revision == sheet.revision && after.drift == nil)
+}

@@ -12,6 +12,8 @@
 //     --drop=10000        a WebSocket bontása átlagosan ennyi ms-onként
 //     --pause=400         szünet egy résztvevő két mozdulata között (ms, átlag)
 //     --type=3            az első ennyi résztvevő húzás helyett gépel: egy fogott doboz szövegét menti fél másodpercenként
+//     --corrupt           a végén az első résztvevő nyugtázott lapja mesterségesen elromlik (egy doboz elmozdul): a
+//                         szinkronellenőrzésnek észre kell vennie, és a résztvevőnek magától helyre kell állnia
 //     --seed=1            a véletlen választások (doboz, elmozdulás, szünet) magja: azonos maggal hasonló terhelés
 //     --json              a végén egy „JSON {…}” sor az összesítéssel (sync-measure.mjs olvassa)
 //   A cél: TN_BASE (alapból http://localhost:8888); távoli szerverhez pl. TN_BASE=https://példa.hu (ekkor proxy nincs).
@@ -87,6 +89,17 @@ try {
       await sleep(pause * (0.5 + random()));
     }
   }));
+  // Mesterséges eltérés (--corrupt): az első résztvevő nyugtázott lapján egy doboz elmozdul, sorszámváltozás nélkül.
+  let corrupted = null;
+  if (flag("corrupt")) {
+    await sleep(500);
+    const client = clients[0];
+    await client.settle();
+    const target = client.baseline.nodes[0];
+    client.baseline = {...client.baseline, nodes: client.baseline.nodes.map(node => node === target ? {...node, position: {x: node.position.x + 48, y: node.position.y}} : node)};
+    const verdict = await client.verify();
+    corrupted = {verdict, healed: client.lastHealed ?? null, node: target.id};
+  }
   // Konvergencia: a szerver lapja frissen letöltve, és minden résztvevő utoléri.
   await sleep(500);
   const reference = new VirtualClient(base, sheet);
@@ -95,6 +108,8 @@ try {
   const settled = await Promise.all(clients.map(client => client.settle(reference.baseline.revision)));
   const server = reference.baseline;
   const equal = clients.map((client, index) => settled[index] && client.matches(server));
+  // Szinkronellenőrzés (8. fázis): a szerver ítélete minden résztvevő lapkódjáról, a konvergencia után.
+  const verdicts = flag("full") ? [] : await Promise.all(clients.map(client => client.verify()));
   await reference.close();
 
   const total = {sent: {}, received: {}, count: {}};
@@ -117,12 +132,16 @@ try {
   line("kijelölés", clients.flatMap(client => client.stats.times.select));
   line("mentés", clients.flatMap(client => client.stats.times.save));
   if (proxy) console.log("\nProxy:", JSON.stringify(proxy.stats));
-  failed = equal.includes(false);
+  failed = equal.includes(false) || verdicts.includes("drift") || (corrupted !== null && !(corrupted.verdict === "drift" && corrupted.healed?.kind === "drift"));
+  if (corrupted) console.log(`\nMesterséges eltérés (${corrupted.node}): a szerver ítélete „${corrupted.verdict}”, a javítás: ${JSON.stringify(corrupted.healed)}`);
+  if (verdicts.length) console.log("\nSzinkronellenőrzés (a szerver ítélete): " + verdicts.filter(v => v === "synced").length + " / " + verdicts.length + " egyezik"
+    + (verdicts.includes("drift") ? " – ELTÉRÉS: " + verdicts.map((v, i) => v === "drift" ? (i + 1) + ". résztvevő" : null).filter(Boolean).join(", ") : "")
+    + (verdicts.includes("unknown") ? " (" + verdicts.filter(v => v === "unknown").length + " ítélet nélkül)" : ""));
   console.log("\nKonvergencia: " + (failed ? "ELTÉRÉS – " + equal.map((ok, index) => ok ? null : `${index + 1}. résztvevő (sorszám ${clients[index].baseline.revision}, szerver ${server.revision})`).filter(Boolean).join(", ")
     : `rendben, mind a ${clients.length} résztvevő lapja egyezik a szerverével (sorszám ${server.revision})`));
   if (flag("json")) console.log("JSON " + JSON.stringify({sheet, clients: clients.length, seconds: Number(seconds), moves, sent: total.sent, received: total.received,
     count: total.count, select: timing(clients.flatMap(client => client.stats.times.select)), save: timing(clients.flatMap(client => client.stats.times.save)),
-    proxy: proxy?.stats ?? null, converged: !failed}));
+    proxy: proxy?.stats ?? null, converged: !equal.includes(false), verified: verdicts.filter(v => v === "synced").length, drifted: verdicts.filter(v => v === "drift").length}));
 } catch (error) {
   failed = true;
   console.error("Hiba: " + (error.cause?.code === "ECONNREFUSED" ? "a szerver nem érhető el (" + base + ")" : error.message));

@@ -59,6 +59,7 @@ Cél: a szerkesztő maximális teljesítménye. Olcsó témák maradjanak olcsó
 | `chrome-load.mjs` | betöltés hidegen és melegen: első kép, a dobozok megjelenése, kattintható állapot, átvitt adat, kérések; memória, DOM-elemszám | – |
 | `chrome-zoom.mjs` | görgős, lassú, gyors nagyítás és a nagyítás vége (az utolsó görgőesemény utáni leghosszabb képkocka) | a nagyítás nem görgő a vászon üres pontján |
 | `chrome-sync-peer.mjs [LAP]` | **két Chrome ugyanazon a lapon** (működési próba, nem mérés): a mentés különbség, más húzása / csoportos húzása / átméretezése / gépelése menet közben látszik, csoportzár, megszakítás, szerverállapot, JS-hibák; tesztmódú szerver kell | változik a közös szerkesztés (mentés, mozgáskeretek, foglalás) |
+| `sync-check-sheets.mjs [MAPPA]` | **a szinkronellenőrzés két kódolója** (Swift a szerveren, JS a kliensen) ugyanazt a lapkódot adja-e a helyi adatmappa minden lapjára (virtuális résztvevő, nem módosít); alap: `test`. A terheléses próba (`node-collab-load.mjs`) a végén a szerver ítéletét is kiírja, `--corrupt`: mesterséges eltérés és a javítás ellenőrzése. |
 | `chrome-dragdelay.mjs [LAP] [?query] [darab]` | **a húzás indulási késése**: lenyomás → az első képkocka, amelyen a doboz elmozdult, és → amelyen kijelöltnek látszik (medián, max); `TN_LAG=ms`: mesterséges hálózati késés a foglalás kérésére (`/api/presence`) | változik a foglalás címe vagy a doboz `own-selected` jelzője |
 | `chrome-dragstart.mjs [LAP] [?query] [darab] [ablak ms] [tartás ms]` | mi fut a lenyomás utáni első ~350 ms-ban: a főszál lépései időrendben (eseménykezelő, képkocka-visszahívás, stílus – elemszámmal –, elrendezés, festés, újrarétegezés), a JS vezető függvényei és a stílusváltozás kiváltói (`TN_MIN` µs: a kiírás küszöbe, `TN_TOP`: függvények száma) | a Chrome nyomkövetési eseménynevei változnak |
 | `chrome-drag.mjs` | egy doboz, téglalapos kijelölés, csoport, konténer húzása (indulás és elengedés késése külön); Alt / Ctrl lenyomása; vonalvég áthúzása; új vonal (Ctrl + húzás) | változnak a gesztusok (útmutató) vagy a `recorder.js` segédei |
@@ -179,6 +180,8 @@ lenyomástól a következő kirajzolt képkockáig.
 | `motionLerp` | `true` | `false`: más felhasználó dobozmozgatása simítás nélkül, üzenetenként ugrik (a 2026-12-03 előtti működés). |
 | `sync` | `"patch"` | `"full"`: a mentés a teljes lapot küldi (`PUT`), és más mentése után a teljes lap töltődik le (a 2026-12-13 előtti működés); alapból a mentés különbségként megy fel (`POST /api/worksheet-patch`), más mentése különbségként érkezik a WebSocketen, letöltés nélkül (`server/docs/szinkron-modositasok-plan.md`). |
 | `rate` | – | A mozgásüzenetek üteme ms-ban ezen a kliensen (próbához; alapból a szerver `--rate` értéke). |
+| `syncCheck` | `true` | `false`: nincs szinkronellenőrzés (a lap tartalomkódja nem megy a hosszú lekérdezéssel, eltérésnél nincs csendes újratöltés). |
+| `syncProbe` | – | `true`: mérőfelület a szinkronellenőrzés próbáihoz (`window.__syncProbe`: `state()`, `corrupt(doboz, dx)` – mesterséges eltérés; `chrome-sync-peer.mjs`). |
 | `typingSave` | `500` | Gépelés közben a mentés felső korlátja ms-ban (az első leütéstől; 100–5000). `2000`: a 2026-12-13 előtti ütem. |
 | `webProbe` | – | `true`: mérőfelület a próbaszkripteknek (`window.__webProbe`: állapotok, pillanatkép; `web-states-probe.mjs`, `safari-web-states.py`). |
 

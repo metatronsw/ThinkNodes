@@ -8,7 +8,7 @@ import {askName} from "./name-dialog.js";
 import {askTags} from "./tag-dialog.js";
 import {chooseZip, exportPackage, importPackage, isPackageZip} from "./package.js";
 import {decodeWorksheet, encodeWorksheet, sharedPart, instanceOwnKeys} from "./worksheet-json.js?v=4";
-import {applyPatch, decodePatch, diffSheet, emptyPatch, encodePatch} from "./sheet-patch.js?v=1";
+import {applyPatch, carryPrints, decodePatch, diffSheet, emptyPatch, encodePatch, forgetPrint, printDifference, sheetPrint, warmPrints} from "./sheet-patch.js?v=2";
 import {sharedMouse} from "./mouse.js?v=7";
 import {cursorSharing, useAccountCursorSharing} from "./presence.js?v=2";
 import {sharedLaser} from "./laser.js?v=6";
@@ -22,7 +22,7 @@ import {sketchSeed, sketchOutline, sketchPaths, sketchShift, stickyColor} from "
 import {showTooltip, hideTooltip} from "./tooltip.js";
 import "./peer-popup.js?v=3";
 import {justifyRows, justifyShifts} from "./justify.js?v=7";
-import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=11";
+import {forfeitNodes, liveConnection, rebaseWorksheet} from "./collaboration.js?v=12";
 import {worksheetLink, linkIcons, openExternalLink} from "./links.js";
 import {indentLines} from "./text-indent.js?v=1";
 import {centeringShift, commandGhost, commandRows as listCommandRows, completeCommand, duplicateGroups, isolatedBoxes, linesOf, objectKinds, objectsOfKind, parseCommand, shiftSheet, shortestPaths} from "./commands.js?v=6";
@@ -1442,6 +1442,7 @@ createApp({
     function applyRect(id, rect, original) {
       for (const target of [nodeMap.value.get(id), baseline?.nodes.find(node => node.id === id), historyBase?.nodes?.find(node => node.id === id)]) {
         if (!target) continue;
+        forgetPrint(target);   // helyben módosul: a szinkronellenőrzés kódja újraszámolódik (az ideiglenes méret alatt nincs ellenőrzés)
         target.position = original ? {...original.position} : {x: rect[0], y: rect[1]};
         for (const [key, value] of [["width", original ? original.width : rect[2]], ["height", original ? original.height : rect[3]]]) {
           if (value === undefined) delete target[key];
@@ -2372,7 +2373,13 @@ createApp({
       redo.value = [];
       historyBase = copy(latest);
       board.value = copy(latest);
+      setBaseline(latest);
+    }
+    // A nyugtázott lap cseréje a `latest` mély másolatára; a szinkronellenőrzés kész objektumkódjai a változatlan
+    // objektumokról a másolatukra kerülnek (a tartalmuk azonos), így mentés után csak a megváltozottak számolódnak újra.
+    function setBaseline(latest) {
       baseline = copy(latest);
+      carryPrints(latest, baseline);
     }
     let queued = Promise.resolve();
     let saveTimer;
@@ -2467,8 +2474,9 @@ createApp({
     }
 
     // A szerver lapjának (`latest`) átvétele: a helyi, még nem mentett módosítások ráépülnek (rebaseWorksheet).
-    function adoptLatest(latest, touched = null) {
-      if (latest.revision <= baseline.revision) return;
+    // `force`: azonos sorszámú lap is átvehető (szinkroneltérés javítása: a letöltött lap az érvényes).
+    function adoptLatest(latest, touched = null, force = false) {
+      if (latest.revision < baseline.revision || (latest.revision === baseline.revision && !force)) return;
       // Más élő átméretezésének ideiglenes mérete (peerRects): a doboz mentése megérkezett (`touched`), illetve a teljes
       // lap jött – innen a szerver állapota érvényes, az eredeti méret már nem áll vissza.
       for (const id of touched ?? [...peerRects.keys()]) endRect(id, false);
@@ -2481,7 +2489,7 @@ createApp({
       const structureBefore = structureTexts();
       adoptBoard(rebaseWorksheet(baseline, copy(board.value), latest));
       for (const key of structureTexts()) if (!structureBefore.has(key)) remoteStructureTexts.add(key);
-      baseline = copy(latest);
+      setBaseline(latest);
       if ((gesture.value?.nodeID && !nodeMap.value.has(gesture.value.nodeID)) ||
           (gesture.value?.edgeID && !edgeMap.value.has(gesture.value.edgeID))) {
         gesture.value = null;
@@ -2498,6 +2506,72 @@ createApp({
     async function refresh() {
       adoptLatest(decodeWorksheet(await (await checked(await fetch(endpoint))).json()));
     }
+    // --- Szinkronellenőrzés (docs/szinkron-modositasok-plan.md, 8. fázis) ---
+    // A hosszú lekérdezés viszi a nyugtázott lap sorszámát és tartalomkódját (sheet-patch.js sheetPrint; a szerveren
+    // SheetFingerprint.swift). A szerver az azonos sorszámú lap kódjával veti össze: egyezésnél `synced`, eltérésnél
+    // `drift` jön vissza. Eltérésnél a lap csendben újratöltődik (a mentetlen helyi módosítások megmaradnak), és a
+    // következő kérés jelenti, mi tért el (az Admin „Rendszer” listájába kerül). Ha a letöltött lap kódja ugyanaz, mint
+    // az eltérőnek jelzetté, a két kódoló nem egyezik: az ellenőrzés a munkamenetre kikapcsol (nincs ismétlődő letöltés).
+    // A kódok objektumonként készülnek és megmaradnak; a hiányzók rövid szakaszokban, a háttérben számolódnak ki.
+    // `tnPerf.syncCheck: false` kikapcsolja; `tnPerf.syncProbe: true`: mérőfelület a próbáknak (`window.__syncProbe`).
+    let syncOff = perfOptions.sync === "full" || perfOptions.syncCheck === false;
+    let syncOk = null;         // {revision, code}, amit a szerver egyezőnek talált: amíg a lap kódja ez, nem megy újra
+    let syncHealed = null;     // a következő kéréssel jelentendő javítás
+    let syncStrikes = 0;       // egymás utáni javítások egyezés nélkül: háromnál az ellenőrzés kikapcsol (nincs letöltési hurok)
+    let syncWarming = null;
+    const syncStats = {sent: 0, healed: 0};
+    function warmSync() {
+      syncWarming = null;
+      if (syncOff || !baseline || warmPrints(baseline, 2)) return;
+      syncWarming = setTimeout(warmSync, 40);
+    }
+    function syncFields() {
+      const fields = {};
+      if (syncHealed) { fields.healed = syncHealed; syncHealed = null; }
+      // Más élő átméretezése alatt a nyugtázott lap ideiglenesen eltér (peerRects): addig nincs ellenőrzés.
+      if (syncOff || !baseline || peerRects.size) return fields;
+      if (!warmPrints(baseline, 1)) { syncWarming ??= setTimeout(warmSync, 40); return fields; }
+      const code = sheetPrint(baseline).code;
+      if (syncOk?.revision === baseline.revision && syncOk.code === code) return fields;
+      fields.check = {revision: baseline.revision, code};
+      syncStats.sent++;
+      return fields;
+    }
+    function healDrift(revision) {
+      return enqueue(async () => {
+        // Közben továbblépett a lap: a következő ellenőrzés dönt (az eltérés az új sorszámnál is látszik).
+        if (syncOff || baseline.revision !== revision) return;
+        const before = sheetPrint(baseline);
+        const latest = decodeWorksheet(await (await checked(await fetch(endpoint, {cache: "no-store"}))).json());
+        if (latest.revision < baseline.revision) return;
+        const fresh = sheetPrint(latest);
+        adoptLatest(latest, null, true);
+        settleWires();
+        syncStats.healed++;
+        if (latest.revision !== revision) syncHealed = {revision, kind: "moved"};
+        else if (fresh.code === before.code) { syncOff = true; syncHealed = {revision, kind: "codec"}; }
+        else {
+          const {nodes, edges, sheet, order} = printDifference(before, fresh);
+          syncHealed = {revision, kind: "drift", nodes: nodes.slice(0, 20), edges: edges.slice(0, 20), sheet: sheet || undefined, order: order || undefined};
+        }
+        if (++syncStrikes >= 3 && !syncOff) { syncOff = true; syncHealed = {revision, kind: "repeat"}; }
+        console.warn("Szinkroneltérés a " + revision + ". sorszámnál: a lap újratöltve.", syncHealed);
+      }).catch(() => {});   // hálózati hiba: a következő ellenőrzés újra jelez
+    }
+    if (perfOptions.syncProbe) window.__syncProbe = {
+      state: () => ({revision: baseline?.revision, verified: syncOk?.revision ?? null, off: syncOff, ...syncStats, code: baseline ? sheetPrint(baseline).code : null,
+        current: !!baseline && syncOk?.revision === baseline.revision && syncOk.code === sheetPrint(baseline).code}),
+      // Mesterséges eltérés: a doboz a nyugtázott lapon, a helyi lapon és a visszavonás alapján is elmozdul (mintha egy
+      // különbség hibásan lett volna alkalmazva) – nem helyi módosítás, a mentés nem viszi.
+      corrupt(id, dx = 48) {
+        for (const target of [nodeMap.value.get(id), baseline?.nodes.find(node => node.id === id), historyBase?.nodes?.find(node => node.id === id)]) {
+          if (!target) continue;
+          forgetPrint(target);
+          target.position = {x: target.position.x + dx, y: target.position.y};
+        }
+        return !!nodeMap.value.get(id);
+      },
+    };
     // Módosításalapú szinkron (docs/szinkron-modositasok-plan.md, 2. fázis): más mentése különbségként érkezik a
     // WebSocketen (`from` → `rev`), és hálózati letöltés nélkül épül a nyugtázott lapra. Csak a soron következő
     // alkalmazható; kimaradt különbségnél pótlás a szobanaplóból (catchUp). `tnPerf.sync: "full"`: a régi út (minden
@@ -2916,6 +2990,9 @@ createApp({
       takeParticipants(state);
       receivePresentation(state.presentation);
       resumePresentation(state);
+      // Szinkronellenőrzés: egyezés (`synced`) vagy eltérés (`drift`: csendes újratöltés) a küldött sorszámnál.
+      if (state.drift != null) await healDrift(state.drift);
+      else if (state.synced) { syncOk = state.synced; syncStrikes = 0; }
       let caughtUp = false;
       if (state.revision > baseline.revision) await enqueue(async () => {
         if (state.revision > baseline.revision) { await catchUp(); settleWires(); caughtUp = true; }
@@ -2947,7 +3024,7 @@ createApp({
       if (inspector.value?.kind === "node") inspectNothing();
       // A hálózati hiba (böngészőnként más nyers szöveg) egy közös üzenet; az ismétlődő újrapróbálás ugyanazt írja.
       problem.value = networkFailure.test(error.message ?? "") ? connectionLost : error.message;
-    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, onHold: receiveHold, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
+    }, {editing: !readOnly, onCursor: mouse?.receive, onLaser: laser.receive, onPresent: receivePresentFrame, onChat: chat?.receive, onPeople: list => { projectPeople.value = list; }, onMotion: receiveMotion, onCells: receiveCells, onScroll: receiveScroll, onWire: receiveWire, onWeb: receiveWeb, onRestart: flushBeforeRestart, onMoved: sheetMoved, onPatch: receivePatch, onHold: receiveHold, pollFields: syncFields, rate: Number(perfOptions.rate) || Number(motionRate) || 100});
 
     // Az éppen húzott vonal a többieknek (új vonal, vonalvég áthelyezése; bármely dobozok között): a két vég – doboz, a
     // dobozon belüli horgony (élő .web elem) és hely, vagy szabad pont –, a küldés ütemében (`rate`). Változatlan végeknél
@@ -6778,7 +6855,7 @@ createApp({
           forfeited.clear();
           historyBase = rebaseWorksheet(submitted, historyBase, saved);
           adoptBoard(rebaseWorksheet(submitted, copy(board.value), saved));
-          if (saved !== baseline) baseline = copy(saved);
+          if (saved !== baseline) setBaseline(saved);
           savedGeneration.value = sent ? sent.version : version;
           problem.value = "";
           if (sent && answer.rejected) reportRejected(answer.rejected);

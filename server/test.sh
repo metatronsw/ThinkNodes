@@ -63,7 +63,7 @@ swift_files[table]="ThinkTableTests/*.swift"
 js_files[table]="table-engine.mjs table-fuzz.mjs"
 swift_files[markdown]="ThinkNodesTests/CanvasMarkdownTests.swift ThinkNodesTests/TextNoteTests.swift"
 js_files[markdown]="text-flow.mjs text-indent.mjs"
-js_files[editor]="commands.mjs gestures.mjs instances.mjs history.mjs sheet-patch.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs arrange-core.mjs circuit-core.mjs circuit-tail.mjs layout-labels.mjs"
+js_files[editor]="commands.mjs gestures.mjs instances.mjs history.mjs sheet-patch.mjs sheet-print.mjs laser.mjs text-flow.mjs text-indent.mjs wires.mjs sketch.mjs source-layout.mjs web-live.mjs guide.mjs arrange-core.mjs circuit-core.mjs circuit-tail.mjs layout-labels.mjs"
 js_files[render]="text-flow.mjs wires.mjs sketch.mjs box-names.mjs youtube.mjs source-layout.mjs"
 swift_files[render]="ThinkNodesTests/RenderingTests.swift ThinkNodesTests/ThemeTests.swift ThinkNodesTests/StaticBoxesTests.swift ThinkNodesTests/ExportTests.swift ThinkNodesTests/YouTubeTests.swift ThinkNodesTests/WebFontsTests.swift ThinkNodesTests/PreviewThumbnailTests.swift"
 swift_files[routing]="ThinkNodesTests/LineBundlesTests.swift"
@@ -71,8 +71,8 @@ js_files[routing]="wires.mjs"
 swift_files[highlight]="ThinkHighlightTests/*.swift"
 js_files[highlight]="highlight.mjs source-layout.mjs"
 swift_files[worksheet]="ThinkNodesTests/WorksheetTests.swift ThinkNodesTests/HomePinTests.swift ThinkNodesTests/StaticCompressionTests.swift"
-swift_files[collab]="ThinkNodesTests/CollaborationTests.swift ThinkNodesTests/WorksheetPatchTests.swift"
-js_files[collab]="sheet-patch.mjs"
+swift_files[collab]="ThinkNodesTests/CollaborationTests.swift ThinkNodesTests/WorksheetPatchTests.swift ThinkNodesTests/SheetFingerprintTests.swift"
+js_files[collab]="sheet-patch.mjs sheet-print.mjs"
 swift_files[access]="ThinkNodesTests/AccessTests.swift ThinkNodesTests/AuditFixTests.swift ThinkNodesTests/AccountTests.swift"
 swift_files[files]="ThinkNodesTests/AttachmentTests.swift ThinkNodesTests/SharedFilesTests.swift ThinkNodesTests/FolderFilesTests.swift"
 swift_files[web]="ThinkNodesTests/WebPresentationTests.swift ThinkNodesTests/ServerRasterTests.swift"
@@ -120,6 +120,7 @@ topics_for() {
         Sources/*/Collaboration.swift|Sources/*/PageUpdates.swift) echo "collab access" ;;
         # Módosításalapú szinkron: a lapok különbsége két nyelven, közös esetekkel (docs/szinkron-modositasok-plan.md).
         Sources/*/WorksheetPatch.swift|Public/sheet-patch.js|Tests/Editor/sheet-patch.mjs|Tests/Fixtures/sheet-patch.json|Tests/ThinkNodesTests/WorksheetPatchTests.swift) echo collab ;;
+        Sources/*/SheetFingerprint.swift|Tests/Editor/sheet-print.mjs|Tests/Fixtures/sheet-print.json|Tests/ThinkNodesTests/SheetFingerprintTests.swift) echo collab ;;
         Tests/ThinkNodesTests/CollaborationTests.swift) echo collab ;;
         Tests/ThinkNodesTests/AccessTests.swift) echo access ;;
         Sources/*/NodeTypes.swift) echo "files worksheet" ;;

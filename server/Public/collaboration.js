@@ -95,7 +95,7 @@ export function forfeitNodes(list, base, ids) {
 // `onRestart`: a szerver frissítés miatt leállni készül (a hosszú lekérdezés `restarting`-gal válaszol). A szerkesztő ilyenkor
 // azonnal elküldi a mentetlen változásait; utána a kapcsolat „ready”-t jelez (a szerver legfeljebb néhány mp-et vár erre),
 // és az `onError` a frissítésről szóló hibával hívódik, amíg az új szerver nem válaszol (más `server` azonosítóval).
-export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, onHold, rate = 100} = {}) {
+export function liveConnection(path, csrf, onState, onError, {editing = false, onMotion, onCursor, onCells, onScroll, onWire, onLaser, onPresent, onChat, onPeople, onWeb, onRestart, onMoved, onPatch, onHold, pollFields, rate = 100} = {}) {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Worksheet-Client": client};
   let controller;
@@ -290,7 +290,8 @@ export function liveConnection(path, csrf, onState, onError, {editing = false, o
     while (!active.signal.aborted) {
       try {
         watchAway();
-        const state = await request("poll", {since, editing, away}, {signal: active.signal});
+        // `pollFields`: a hívó kísérő mezői a hosszú lekérdezéshez (szinkronellenőrzés: a lap kódja, editor.js syncFields).
+        const state = await request("poll", {since, editing, away, ...(pollFields?.() ?? {})}, {signal: active.signal});
         if (active.signal.aborted) return;
         if (state.restarting || (restartFrom && state.server === restartFrom)) {
           if (!restartFrom) {

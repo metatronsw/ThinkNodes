@@ -42,6 +42,7 @@ const rows = [
   ["kijelölés körútja: átlag / 95% (ms)", r => r.select.count ? r.select.avg + " / " + r.select.p95 : "–"],
   ["mentés körútja: átlag / 95% (ms)", r => r.save.count ? r.save.avg + " / " + r.save.p95 : "–"],
   ["konvergencia", r => r.converged ? "rendben" : "ELTÉRÉS"],
+  ["szinkronellenőrzés (a szerver ítélete)", r => r.verified == null ? "–" : r.drifted ? "ELTÉRÉS: " + r.drifted : r.verified + " / " + r.clients + " egyezik"],
 ];
 const results = [];
 for (const scenario of scenarios) results.push(await run(scenario));
