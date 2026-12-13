@@ -2797,7 +2797,7 @@ createApp({
     }
     // A tömör mutatókeret megjelenítési adatai a jelenlét sorából, ha a teljes keret (még) nem jött meg.
     const cursorLook = id => peers.value.find(peer => !peer.mine && peer.id === id);
-    const mouse = sharedMouse((point, anchor) => live.cursor(point, anchor), {pace: motionPace, follow: cursorFollow, who: cursorLook});
+    const mouse = sharedMouse((point, anchor, marquee) => live.cursor(point, anchor, marquee), {pace: motionPace, follow: cursorFollow, who: cursorLook});
     watch([motionTick, motions, peerWires], () => mouse.refresh());
     // Saját húzás közben a mutató nem megy külön: a többiek a húzott objektummal együtt rajzolják. Csak amíg a húzás
     // valóban megy a többieknek (a doboz foglalása megjött, a csoport lefoglalva – 2000 tag fölött nincs élő
@@ -11205,12 +11205,17 @@ createApp({
         junction ? -14 : (layout.lines[0]?.y ?? (node.file ? node.height/2 - 20 : 0)) - 18,
         junction ? 180 : node.width, editKey.value === "text" && !junction ? Math.max(34, node.height/2) : 28);
     }
+    // A más kijelölésének izzása csak kis, nem konténer dobozon pulzál. A pulzálás (átlátszóság) minden képkockában
+    // újrafesti az izzás teljes területét a benne lévő tartalommal együtt: egy kódot tartalmazó konténeren (509 × 707,
+    // test/programozas „Projekt”) a többiek szerkesztője a kijelölés végéig akadozott (egér, pásztázás; 2026-12-14).
+    const calmGlowArea = 240 * 240;
+    const calmGlow = node => node.container || node.type === "web" || node.width * node.height > calmGlowArea ? "" : undefined;
     // Más felhasználó kijelölése (és az illesztés célja): a doboz körvonala az ő színével, glow-val.
     function peerFrameOf(node, ui) {
       if (!ui.peerColor && !ui.snap) return null;
       const [outline, dimensions] = selectionOutline(isJunction(node) ? graphics.value.junction ?? "ellipse" : node.shape, node.width, node.height);
       const color = ui.peerColor ?? selectionTint();
-      return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", color, filter: glow("peer", color, node), fill: "none",
+      return h(outline, {"data-editor-only": "", ...dimensions, class: "selection-glow", "data-calm": calmGlow(node), color, filter: glow("peer", color, node), fill: "none",
         stroke: color, "stroke-width": 3, "pointer-events": "none"});
     }
     // Átméretezés közben a képet tartalmazó dobozon (kép, előnézet) középen a méret, a kép 50%-kal sötétebb.
@@ -12489,7 +12494,7 @@ createApp({
       }
       if (!peerColor) return [];
       const [outline, dimensions] = selectionOutline(node.shape, node.width, node.height);
-      return [h(outline, {...dimensions, key: "sel-peer", "data-editor-only": "", class: "selection-glow", color: peerColor, filter: glow("peer", peerColor, node), fill: "none",
+      return [h(outline, {...dimensions, key: "sel-peer", "data-editor-only": "", class: "selection-glow", "data-calm": "", color: peerColor, filter: glow("peer", peerColor, node), fill: "none",
         stroke: peerColor, "stroke-width": 3, "pointer-events": "none"})];
     }
     const LiveFrame = {

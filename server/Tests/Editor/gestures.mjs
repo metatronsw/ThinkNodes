@@ -465,6 +465,9 @@ await step("Más foglalása keretként érkezik (hold)", async () => {
   assert.ok(!glow("outside"), "még senki nem fogja");
   await hold(2, "outside");
   assert.ok(glow("outside"), "más foglalása a keretből látszik");
+  // Kis dobozon az izzás pulzál; nagy dobozon / konténeren áll (a pulzálás a teljes területet újrafestené).
+  const glowOf = id => find(n => n.props?.class === "selection-glow", graphic(id));
+  assert.equal(glowOf("outside").props["data-calm"], undefined, "kis dobozon pulzál");
   await poll(state(1, null));
   assert.ok(glow("outside"), "a régebbi állapot nem írja felül az újabb keretet");
   await hold(3, null);
@@ -473,7 +476,10 @@ await step("Más foglalása keretként érkezik (hold)", async () => {
   assert.ok(!glow("outside"), "a régi keret kimarad");
   await poll(state(4, "outside"));
   assert.ok(glow("outside"), "az újabb állapot érvényes");
-  await poll(Response.json({participants: [{mine: true, id: "me", name: "admin", color: "#365bd6", node: null}], version: "h5", revision: sheet.revision, holds: 5}));
+  await hold(5, "outer");
+  assert.equal(glowOf("outer").props["data-calm"], "", "nagy dobozon az izzás áll");
+  await hold(6, "outside");
+  await poll(Response.json({participants: [{mine: true, id: "me", name: "admin", color: "#365bd6", node: null}], version: "h7", revision: sheet.revision, holds: 7}));
   assert.ok(!glow("outside"));
 });
 

@@ -6,6 +6,7 @@
 - **A csak vonalakból álló többes kijelölés húzása** is élőben látszik a többieknél (eddig csak egy vonalnál vagy dobozzal együtt).
 - **A foglalási üzenetek** („… már kijelölte ezt a dobozt”, „… átvette a dobozt”) kiírják, mennyi tétlenség után vehető át a kijelölés, és 3 mp után eltűnnek.
 - **A többiek egérmutatója nem csúszik el**, ha az egér áll, de a nézet változik (pásztázás, nagyítás, a kijelöléskor nyíló panel).
+- **Más kijelölésének izzása nagy dobozon, konténeren és élő weboldalon nem pulzál**, csak kis dobozon: így egy kódot tartalmazó doboz vagy konténer kijelölése nem lassítja a többiek szerkesztőjét.
 
 ## 2026-12-13 – Közös szerkesztés: foglaló kijelölések, sima egérmutató
 

@@ -1149,6 +1149,9 @@ img.avatar-photo { border-radius: 50%; object-fit: cover; box-sizing: border-box
   .search-row[data-candidate="true"] > :first-child { animation: search-button-pulse 2s ease-in-out infinite; }
   .selection-glow, .search-candidate { animation: selection-pulse 2s ease-in-out infinite; }
 }
+/* Nagy doboz, konténer, élő weboldal: a más kijelölésének izzása áll (editor.js calmGlow). A pulzálás minden képkockában
+   újrafestette az izzás alatti teljes területet (kódot tartalmazó konténeren a többiek szerkesztője akadozott). */
+.selection-glow[data-calm] { animation: none !important; }
 
 .worksheet-nav { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:4px 12px; }
 /* A gombok a két szélre igazítva: balra az útvonal, jobbra a műveletek, legszélén az Admin és a megjelenés – akkor is,

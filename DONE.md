@@ -1,3 +1,6 @@
+- 2026-12-14 · Böngészős próba két felhasználóval rendben: kijelölő téglalap, mutató nézetváltáskor, foglalási üzenetek, konténer kijelölése akadozás nélkül.
+- 2026-12-14 · A kijelölő téglalap ténylegesen eljut a többiekhez (a szerkesztő a mutató küldésekor elhagyta).
+- 2026-12-14 · Más kijelölésének izzása nagy dobozon, konténeren és élő weboldalon nem pulzál: kódot tartalmazó doboz / konténer kijelölésekor a többiek szerkesztője a kijelölés végéig akadozott.
 - 2026-12-14 · A foglalási üzenetek (más kijelölte / fogja, elvették tőlem) 3 mp után eltűnnek, és kiírják, mennyi tétlenség után vehető át a kijelölés.
 - 2026-12-14 · A megosztott mutató nem csúszik el, ha az egér áll, de a nézet változik (pásztázás, nagyítás, a kijelöléskor nyíló panel): a mutató munkalappontja ilyenkor is újra megy.
 - 2026-12-14 · A kijelölő téglalap a többieknél is látszik a felhasználó színével (a mutatómegosztással együtt, ugyanabban a keretben).
