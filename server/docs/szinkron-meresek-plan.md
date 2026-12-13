@@ -455,7 +455,7 @@ függetlenek, a jelenlévők kivonata, párhuzamos terhelés teljes írásokkal;
 naplótesztben a lapcím változása azonnali fájlírás); `./test.sh --js collab editor` rendben. Böngészős próba ennél a
 commitnál nem futott (a következő, gépelést átalakító fázis végén fut).
 
-### Gépelés élő kerettel, mentés a szöveg végén (ez a commit)
+### Gépelés élő kerettel, mentés a szöveg végén (c64e24d)
 
 A felhasználó kérése (2026-12-13): „mentés csak szöveg befejezésekor legyen, gépelés közben csak egy sima diff üzenet”.
 Gépelés közben a szerkesztő nem ment: fél másodpercenként egy kis `typing` keret megy a WebSocketen (a szövegmező
