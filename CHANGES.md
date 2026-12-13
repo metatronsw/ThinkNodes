@@ -3,6 +3,7 @@
 ## 2026-12-13 – Közös szerkesztés: csak a módosítás megy a hálózaton
 
 - **A mentés és a többiek frissítése a módosítást viszi**, nem a teljes lapot: egy doboz mozgatása néhány száz bájt (eddig a teljes lap ment fel, és minden résztvevő újra letöltötte). Nagy lapon, több résztvevővel a munka nem lassul a lap méretével.
+- **A szerveren kicserélt lap** (kézi fájlmásolás, visszaállítás mentésből, miközben valaki szerkeszti): a nyitott szerkesztő üzenettel átáll a szerver lapjára („A munkalapot a szerveren kicserélték; a lap újratöltődött.”), a mentetlen változtatás megmarad.
 - **Ütközésnél objektumonként az első nyer**: ha ketten ugyanazt a dobozt, vonalat vagy a lap címét módosítják, az első mentés marad, a másik szerkesztőben az objektum a mentett állapotra áll, és üzenet jelzi („Más közben módosította: N változtatásod nem került mentésre”). Más-más objektum módosítása nem ütközik.
 - **A más által fogott doboz csak önmagát zárja**: ha a mentésed egy más által közben megfogott dobozt is érintene, csak az marad ki, a többi változtatásod mentődik (eddig az egész mentés elveszett).
 - **Megszakadt kapcsolatnál a mentés magától újra megy**, és nem alkalmazódik kétszer.

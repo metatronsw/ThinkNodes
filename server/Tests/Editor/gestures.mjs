@@ -2787,6 +2787,20 @@ await step("A mentés különbségként megy fel (patch)", async () => {
   sent = patchBodies.at(-1);
   assert.ok(sent.base === sheet.revision - 1 && sent.nodes.length === 1 && model(mine).text === "Utána", JSON.stringify(sent));
   assert.equal(sheetDownloads, downloads, "a teljes lap egyszer sem töltődött le");
+  // A lapfájlt a szerveren kicserélték (a sorszám visszaesett): a mentés 412-t kap, a pótlás 410-et; a teljes lap
+  // letöltése után a szerkesztő átáll a szerver lapjára, és a helyi változtatás egyszer, az új sorszámra megy fel
+  // (2026-12-13: a Fedora-próbán egy nyitott szerkesztő 26-szor ismételte a 412-es mentést).
+  const replaced = structuredClone(sheet);
+  replaced.revision = 2;
+  replaced.nodes.find(n => n.id === other).text = "Kicserélt lap";
+  sheet = replaced;
+  patchReply = () => new Response(null, {status: 412});
+  count = patchBodies.length;
+  await rename(mine, "Csere után");
+  assert.equal(patchBodies.length, count + 2, "a csere után egy 412, majd egy sikeres mentés (nincs ismétlődő 412)");
+  assert.equal(patchBodies.at(-1).base, 2, "az új mentés a kicserélt lap sorszámára megy");
+  assert.equal(sheetDownloads, downloads + 1, "a teljes lap egyszer töltődött le");
+  assert.ok(shown(other).includes("Kicserélt lap") && model(mine).text === "Csere után" && sheet.revision === 3, shown(other));
   toggle("Escape", true); await tick();
   checkpoint = structuredClone(sheet);
 });
@@ -2797,6 +2811,22 @@ await step("Szinkronellenőrzés: a lap kódja, eltérésnél csendes újratölt
   const state = extra => Response.json({version: "s" + Math.random(), revision: sheet.revision, holds: 60, participants: [me], ...extra});
   const poll = async reply => { finishPoll(reply); for (let i = 0; i < 6; i++) await tick(); };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // Kicserélt lap mentés nélkül (csak nézi): a jelenlét válaszában a szerver sorszáma kisebb a nyugtázottnál. Egyszer
+  // még nem történik semmi (a válasz a saját mentés előtt is készülhetett), másodszorra a teljes lap letöltődik.
+  {
+    const target = sheet.nodes.find(n => n.kind !== "container" && n.text != null)?.id ?? sheet.nodes[0].id;
+    const swapped = structuredClone(sheet);
+    swapped.revision = 1;
+    swapped.nodes.find(n => n.id === target).text = "Figyelve";
+    sheet = swapped;
+    const before = sheetDownloads;
+    await poll(state());
+    assert.equal(sheetDownloads, before, "egyetlen kisebb sorszámú válasz még nem tölt le");
+    await poll(state());
+    assert.equal(sheetDownloads, before + 1, "a második után a teljes lap letöltődik");
+    assert.ok(text(box(target)).includes("Figyelve"), text(box(target)));
+    checkpoint = structuredClone(sheet);
+  }
   // Az ál-szerver lapjának kódja friss másolatból (a teszt helyben módosítja a lapot: a megjegyzett kód elavulna).
   const serverCode = () => sheetPrint(structuredClone(sheet)).code;
   toggle("Escape", true); await tick(); await save();

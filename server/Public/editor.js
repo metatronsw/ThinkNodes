@@ -2527,8 +2527,12 @@ createApp({
 
     // A szerver lapjának (`latest`) átvétele: a helyi, még nem mentett módosítások ráépülnek (rebaseWorksheet).
     // `force`: azonos sorszámú lap is átvehető (szinkroneltérés javítása: a letöltött lap az érvényes).
-    function adoptLatest(latest, touched = null, force = false, touchedEdges = null) {
-      if (latest.revision < baseline.revision || (latest.revision === baseline.revision && !force)) return;
+    // `rewound`: a szerver lapja RÉGEBBI sorszámú, mint amit ez a szerkesztő már nyugtázva látott – a lapfájlt a
+    // szerveren kicserélték (kézi másolás, visszaállítás mentésből). Ilyenkor a szerver lapja érvényes: a szerkesztő
+    // átáll rá (a mentetlen helyi változtatások ráépülnek), különben minden mentése 412-t kapna (2026-12-13).
+    function adoptLatest(latest, touched = null, force = false, touchedEdges = null, rewound = false) {
+      if (!rewound && (latest.revision < baseline.revision || (latest.revision === baseline.revision && !force))) return;
+      if (rewound) { syncOk = null; rewinds = 0; }
       // Más éppen gépelt (ideiglenes) szövege: az objektum mentése megérkezett, vagy a teljes lap jött.
       for (const entry of [...peerTexts.values()]) {
         if (!touched || (entry.kind === "edge" ? touchedEdges?.has(entry.id) : touched.has(entry.id))) endText(entry, false);
@@ -2559,8 +2563,19 @@ createApp({
       if (selected.value && !(selected.value.kind === "node" ? nodeMap : edgeMap).value.has(selected.value.id)) clearSelection();
     }
     // A teljes lap letöltése (megnyitás utáni újraszinkron, visszaállítás, és ha a különbségek nem érhetők el).
+    // A teljes lap letöltése. A letöltés a `known` sorszám ismerete UTÁN indul, a szerver sorszáma pedig egy lapon belül
+    // csak nő: ha a letöltött lap ennél régebbi, a lapot a szerveren kicserélték (`rewound`).
+    let rewinds = 0;   // egymás utáni jelenléti válaszok, amelyekben a szerver sorszáma kisebb a nyugtázottnál
     async function refresh() {
-      adoptLatest(decodeWorksheet(await (await checked(await fetch(endpoint))).json()));
+      const known = baseline.revision;
+      const latest = decodeWorksheet(await (await checked(await fetch(endpoint, {cache: "no-store"}))).json());
+      const rewound = latest.revision < known && latest.revision < baseline.revision;
+      adoptLatest(latest, null, false, null, rewound);
+      if (rewound) {
+        const message = "A munkalapot a szerveren kicserélték; a lap újratöltődött.";
+        notice.value = message;
+        setTimeout(() => { if (notice.value === message) notice.value = ""; }, 4000);
+      }
     }
     // --- Szinkronellenőrzés (docs/szinkron-modositasok-plan.md, 8. fázis) ---
     // A hosszú lekérdezés viszi a nyugtázott lap sorszámát és tartalomkódját (sheet-patch.js sheetPrint; a szerveren
@@ -3054,6 +3069,13 @@ createApp({
       if (state.revision > baseline.revision) await enqueue(async () => {
         if (state.revision > baseline.revision) { await catchUp(); settleWires(); caughtUp = true; }
       });
+      // A szerver sorszáma kisebb a nyugtázottnál: egyszer előfordulhat (a válasz a saját mentés előtt készült), de ha
+      // a következő válaszban is így van, a lapot a szerveren kicserélték – a teljes lap letöltése dönti el (refresh).
+      if (state.revision < baseline.revision) {
+        if (++rewinds >= 2) await enqueue(async () => {
+          if (state.revision < baseline.revision) { await refresh(); settleWires(); caughtUp = true; }
+        });
+      } else rewinds = 0;
       // Pótlás után (nem tudni, mely dobozokat érintette) a régebbi lapváltozathoz küldött mozgások megszűnnek.
       pruneMotions(null, caughtUp ? board.value.revision : null);
       if (initialNode) {

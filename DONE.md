@@ -1,3 +1,4 @@
+- 2026-12-13 · A szerveren kicserélt lapfájl (visszaesett sorszám) után a nyitott szerkesztő nem ismétli a 412-es mentést: a teljes lap letöltése után átáll a szerver lapjára, a helyi változtatás megmarad.
 - 2026-12-13 · A Fedora-próba kiugró zárvárakozása: a lapok első beolvasása (újraindulás után) a közös zár alatt futott – a betöltés most a zár előtt olvas, indulás után a lapok a háttérben kerülnek a gyorsítótárba; új `THINKNODES_LOCK_LOG` zárnapló.
 - 2026-12-13 · Próba a másodlagos Fedora szerveren (1.78) valódi hálózaton, virtuális résztvevőkkel: 5 és 10 résztvevő húzással és gépeléssel, rontó proxyval is – minden futás konvergált, sorszám-ütközés és elutasított mentés nélkül.
 - 2026-12-13 · Gépelés közben nincs mentés: fél másodpercenként csak a szöveg eltérése megy élő keretként a többieknek (a szerver továbbítja, nem tárolja), a mentés a szöveg befejezésekor megy (tíz gépelőnél 345 helyett 40 mentés 20 mp alatt).
