@@ -3,6 +3,20 @@ Jelölés – minden tétel ezzel kezdődik:
 - AI által megoldható vagy ellenőrizhető
 * mindenképpen megbeszélendő (döntés, igény, terv)
 
+# Módosításalapú szinkron (`server/docs/szinkron-modositasok-plan.md`, 2026-12-13)
+- Hiteles mérés a mérőszkripttel (`Tests/Perf/node-collab-load.mjs`, release build, előtte szólni): 2 / 5 / 10 résztvevő, `doboz-300` és `doboz-1000`; az első, tájékoztató számok a terv 0. szakaszában.
+- 3b fázis (a mérésből): a foglalás / elengedés a WebSocketen menjen a többieknek; ma minden kijelölés mindenki hosszú lekérdezését felébreszti (5 résztvevőnél 15 mp alatt 474 jelenléti kérés).
+- A virtuális résztvevő (`virtual-client.mjs`) csak dobozt mozgat: törlés, új doboz, vonal, szöveg és a lap mezői is kellenek a konvergencia-próbába (a 3. fázis ütközéseihez).
+- Az 1–2. fázis böngészős próbája két szerkesztővel (Chrome): más mentése letöltés nélkül jelenik meg; `chrome-latency.mjs`, `chrome-undo-peer.mjs`, `chrome-dragdelay.mjs`. Csak egységteszt és a szerkesztő-teszt (`gestures.mjs`) ellenőrizte.
+- A fogadó minden különbségnél a teljes lapot összefésüli (`rebaseWorksheet`, ezer dobozon kb. 20–30 ms): az érintett objektumokra szűkítendő a gépelt szöveg sűrűbb küldése előtt.
++ Próba a Fedora szerveren valódi hálózaton (virtuális résztvevők a Macről, `tc netem` rontással); engedély kell hozzá.
+- 3. fázis: feltöltés különbségként (`POST /api/worksheet-patch`, objektumonként az első nyer, `adjusted` / `rejected`, ismétlésvédelem, a kérések időkorlátja).
+- 4. fázis: memóriában élő lap, szobánkénti zár, hozzáfűzős napló teljes írással (szoba bezárása, leállás, nagy / régi napló, fájlműveletek előtt).
+- 5–7. fázis: csoportzár a húzás idejére és élő csoportos húzás, élő átméretezés, gépelt szöveg fél másodpercenként.
+- 8–9. fázis: szinkronellenőrzés (tartalom-ujjlenyomat, öngyógyítás), majd a régi út (teljes `PUT`, teljes letöltés) megszüntetése.
+* Az éles szerver biztonsági mentése hogyan készül, viszi-e a rejtett naplófájlokat (`.<lap>.thnode.journal`)? A 4. fázis előtt kell tudni.
+* Kell-e a szerveres lassúság- és zárnapló a 4. fázis előtt (a beakadás okának bizonyítására), vagy elég a mérőszkript?
+
 # Rétegrend és vonalak (2026-12-12)
 * Konténer saját szövege: a konténer tartalmát összekötő vonal a konténer fölött (a tartalma alatt) fut, így a konténer saját szövegén (és a konténer fölötti nevén) átfuthat. Teljes megoldás a konténer szövegének külön, a vonalak fölötti rétege volna (több elem, minden konténeren) – kell-e?
 * A csomópontok (pötty és címke) a kijelölt vonal fölött maradnak (a pötty takarja a befutó vonal végét); a kijelölt vonal nem kerül föléjük. Így maradjon?

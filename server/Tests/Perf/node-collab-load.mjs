@@ -1,0 +1,95 @@
+// Terheléses és konvergencia-próba a közös szerkesztéshez, böngésző nélkül (docs/szinkron-modositasok-plan.md, 0. fázis).
+// N virtuális résztvevő (virtual-client.mjs) nyitja meg ugyanazt a lapot, és a megadott ideig véletlen dobozokat fog
+// meg, húz és ment. Kimenet: forgalom fajtánként (bájt), a kijelölés és a mentés körútideje (átlag, 95%, legnagyobb),
+// ütközések, és a végén a KONVERGENCIA: a szerver lapja és minden résztvevő lapja megegyezik-e.
+// A szerver tesztmódban fusson (`run.sh --port:8888 --test`), vagy TN_USER / TN_PASSWORD fiókkal.
+//
+//   node Tests/Perf/node-collab-load.mjs [LAP=test/szinkron/doboz-300] [RÉSZTVEVŐK=5] [MÁSODPERC=20] [kapcsolók]
+//     --full              a régi út: minden változásnál teljes letöltés (összevetéshez)
+//     --lag=80,40         rossz hálózat proxyn át: késés ± szórás ms (net-proxy.mjs)
+//     --stall=8000,2500   véletlen megakadás: átlagosan ennyi ms-onként, legfeljebb ennyi ms-ig
+//     --drop=10000        a WebSocket bontása átlagosan ennyi ms-onként
+//     --pause=400         szünet egy résztvevő két mozdulata között (ms, átlag)
+//   A cél: TN_BASE (alapból http://localhost:8888); távoli szerverhez pl. TN_BASE=https://példa.hu (ekkor proxy nincs).
+// A lap dobozai elmozdulnak: csak próbalapon futtasd (test/szinkron alatt).
+import {startProxy} from "./net-proxy.mjs";
+import {VirtualClient, timing} from "./virtual-client.mjs";
+
+const args = process.argv.slice(2), positional = args.filter(arg => !arg.startsWith("--"));
+const flag = name => args.find(arg => arg === "--" + name || arg.startsWith("--" + name + "="));
+const numbers = name => (flag(name)?.split("=")[1] ?? "").split(",").filter(Boolean).map(Number);
+const [sheet = "test/szinkron/doboz-300", count = "5", seconds = "20"] = positional;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const pause = numbers("pause")[0] ?? 400;
+
+let base = process.env.TN_BASE ?? "http://localhost:8888", proxy = null;
+if (flag("lag") || flag("stall") || flag("drop")) {
+  const [delay = 0, jitter = 0] = numbers("lag"), [stallEvery = 0, stallMax = 2500] = numbers("stall"), [dropEvery = 0] = numbers("drop");
+  const target = new URL(base);
+  proxy = await startProxy({port: 8890 + (process.pid % 50), target: Number(target.port || 80), host: target.hostname, delay, jitter, stallEvery, stallMax, dropEvery});
+  base = proxy.base;
+}
+
+const clients = [];
+let failed = false;
+try {
+  for (let i = 0; i < Number(count); i++) clients.push(await new VirtualClient(base, sheet, {sync: flag("full") ? "full" : "patch"}).open());
+  const startRevision = clients[0].baseline.revision, size = Buffer.byteLength(JSON.stringify(clients[0].baseline));
+  console.log(`${sheet}: ${clients[0].baseline.nodes.length} doboz, ${clients[0].baseline.edges.length} vonal, ${(size / 1024).toFixed(0)} KB; ` +
+    `${clients.length} résztvevő, ${seconds} mp, ${flag("full") ? "teljes letöltés" : "különbségek"}` + (proxy ? ", rossz hálózat: " + (args.filter(a => a.startsWith("--")).join(" ")) : ""));
+  const until = Date.now() + Number(seconds) * 1000;
+  let moves = 0;
+  await Promise.all(clients.map(async (client, index) => {
+    await sleep(index * 50);
+    while (Date.now() < until) {
+      const free = client.freeNodes();
+      if (free.length) {
+        const node = free[Math.floor(Math.random() * free.length)];
+        // Kis, visszatérő elmozdulás: a lap nem csúszik szét sok futás után sem.
+        const dx = (Math.round(Math.random() * 6) - 3) * 16, dy = (Math.round(Math.random() * 6) - 3) * 16;
+        try { if (await client.drag(node.id, dx, dy, 3)) moves++; } catch (error) { client.count("hiba: " + (error.name ?? "ismeretlen")); }
+      }
+      await sleep(pause * (0.5 + Math.random()));
+    }
+  }));
+  // Konvergencia: a szerver lapja frissen letöltve, és minden résztvevő utoléri.
+  await sleep(500);
+  const reference = new VirtualClient(base, sheet);
+  await reference.open();
+  await reference.settle();
+  const settled = await Promise.all(clients.map(client => client.settle(reference.baseline.revision)));
+  const server = reference.baseline;
+  const equal = clients.map((client, index) => settled[index] && client.matches(server));
+  await reference.close();
+
+  const total = {sent: {}, received: {}, count: {}};
+  for (const client of clients) for (const part of ["sent", "received", "count"]) {
+    for (const [kind, value] of Object.entries(client.stats[part])) total[part][kind] = (total[part][kind] ?? 0) + value;
+  }
+  const kb = value => (value / 1024).toFixed(1).padStart(9) + " KB";
+  const sum = table => Object.values(table).reduce((a, b) => a + b, 0);
+  console.log(`\nMentett mozdulat: ${moves} (lapsorszám ${startRevision} → ${server.revision})`);
+  console.log("\nForgalom (minden résztvevő együtt):");
+  for (const kind of [...new Set([...Object.keys(total.sent), ...Object.keys(total.received)])].sort()) {
+    console.log(`  ${kind.padEnd(24)} fel ${kb(total.sent[kind] ?? 0)}   le ${kb(total.received[kind] ?? 0)}   ${String(total.count[kind] ?? "").padStart(6)} db`);
+  }
+  const all = sum(total.sent) + sum(total.received);
+  console.log(`  ${"összesen".padEnd(24)} fel ${kb(sum(total.sent))}   le ${kb(sum(total.received))}` + (moves ? `   → ${(all / 1024 / moves).toFixed(1)} KB / mentett mozdulat` : ""));
+  console.log("\nEsemények:");
+  for (const [kind, value] of Object.entries(total.count).sort()) if (!(kind in total.sent) && !(kind in total.received)) console.log(`  ${kind.padEnd(32)} ${value}`);
+  const line = (name, values) => { const t = timing(values); console.log(`  ${name.padEnd(12)} ${t.count} db` + (t.count ? `, átlag ${t.avg} ms, 95%: ${t.p95} ms, legnagyobb ${t.max} ms` : "")); };
+  console.log("\nKörútidők:");
+  line("kijelölés", clients.flatMap(client => client.stats.times.select));
+  line("mentés", clients.flatMap(client => client.stats.times.save));
+  if (proxy) console.log("\nProxy:", JSON.stringify(proxy.stats));
+  failed = equal.includes(false);
+  console.log("\nKonvergencia: " + (failed ? "ELTÉRÉS – " + equal.map((ok, index) => ok ? null : `${index + 1}. résztvevő (sorszám ${clients[index].baseline.revision}, szerver ${server.revision})`).filter(Boolean).join(", ")
+    : `rendben, mind a ${clients.length} résztvevő lapja egyezik a szerverével (sorszám ${server.revision})`));
+} catch (error) {
+  failed = true;
+  console.error("Hiba: " + (error.cause?.code === "ECONNREFUSED" ? "a szerver nem érhető el (" + base + ")" : error.message));
+} finally {
+  await Promise.all(clients.map(client => client.close()));
+  await proxy?.close();
+}
+process.exit(failed ? 1 : 0);

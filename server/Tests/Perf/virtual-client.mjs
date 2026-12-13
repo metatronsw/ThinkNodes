@@ -1,0 +1,234 @@
+// Virtuális résztvevő a közös szerkesztés terheléses és konvergencia-próbáihoz (docs/szinkron-modositasok-plan.md,
+// 0. fázis): böngésző nélkül megnyit egy lapot, jelen van (hosszú lekérdezés + WebSocket), kijelöl, dobozt mozgat és
+// ment – ugyanazzal a hálózati forgalommal, mint a szerkesztő, és ugyanazzal a különbség-kóddal (Public/sheet-patch.js).
+// Méri a forgalmat (bájt, fajtánként) és a körútidőket. Tesztmódban (`run.sh --test`) minden példány külön „TesterN”;
+// fiókkal: TN_USER és TN_PASSWORD környezeti változó (a jelszót a futtató adja meg, a szkript nem tárolja).
+import {applyPatch, decodePatch, sameContent} from "../../Public/sheet-patch.js";
+import {decodeWorksheet, encodeWorksheet} from "../../Public/worksheet-json.js";
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const copy = value => JSON.parse(JSON.stringify(value));
+const hex = bytes => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), b => b.toString(16).padStart(2, "0")).join("");
+
+export class VirtualClient {
+  // `sync`: "patch" (alap: más mentése különbségként érkezik) vagy "full" (a régi út: minden változásnál teljes letöltés).
+  constructor(base, sheet, {rate = 100, sync = "patch", timeout = 20000} = {}) {
+    Object.assign(this, {base, sheet, rate, sync, timeout});
+    this.cookies = new Map();
+    this.client = hex(16);
+    this.stats = {sent: {}, received: {}, count: {}, times: {select: [], save: []}};
+    this.queue = Promise.resolve();
+    this.participants = [];
+    this.closed = false;
+  }
+  count(name, amount = 1) { this.stats.count[name] = (this.stats.count[name] ?? 0) + amount; }
+  bytes(direction, kind, amount) { this.stats[direction][kind] = (this.stats[direction][kind] ?? 0) + amount; }
+  get cookie() { return [...this.cookies].map(([name, value]) => name + "=" + value).join("; "); }
+  takeCookies(response) {
+    for (const line of response.headers.getSetCookie?.() ?? []) {
+      const [pair] = line.split(";"), at = pair.indexOf("=");
+      this.cookies.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+    }
+  }
+  // Oldal letöltése az átirányítások követésével (a munkamenet sütije közben érkezik).
+  async page(address, options = {}) {
+    let url = new URL(address, this.base);
+    for (let hop = 0; hop < 8; hop++) {
+      const response = await fetch(url, {...options, redirect: "manual", headers: {...options.headers, Cookie: this.cookie}});
+      this.takeCookies(response);
+      const location = response.headers.get("location");
+      if (response.status >= 300 && response.status < 400 && location) { url = new URL(location, url); options = {}; continue; }
+      return {response, text: await response.text()};
+    }
+    throw new Error("Túl sok átirányítás: " + address);
+  }
+  async request(kind, method, address, body, headers = {}) {
+    const text = body == null ? null : JSON.stringify(body);
+    if (text) this.bytes("sent", kind, Buffer.byteLength(text));
+    const response = await fetch(new URL(address, this.base), {method, body: text, signal: AbortSignal.timeout(this.timeout),
+      headers: {...(text ? {"Content-Type": "application/json"} : {}), Cookie: this.cookie, "X-CSRF-Token": this.csrf,
+        "X-Worksheet-Client": this.client, ...headers}});
+    const answer = await response.text();
+    this.bytes("received", kind, Buffer.byteLength(answer));
+    this.count(kind);
+    let json = null;
+    try { json = answer ? JSON.parse(answer) : null; } catch {}
+    return {status: response.status, json};
+  }
+  enqueue(task) {
+    const next = this.queue.then(task);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  async open() {
+    if (process.env.TN_USER) {
+      const login = await this.page("/login");
+      const token = /name="csrf" value="([^"]+)"/.exec(login.text)?.[1];
+      await this.page("/login", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"},
+        body: new URLSearchParams({name: process.env.TN_USER, password: process.env.TN_PASSWORD ?? "", csrf: token ?? ""}).toString()});
+    }
+    const {response, text} = await this.page("/open?path=" + this.sheet.split("/").map(encodeURIComponent).join("/"));
+    const editor = /<main id="editor"[^>]*>/.exec(text)?.[0];
+    if (!response.ok || !editor) throw new Error("A szerkesztő nem nyílt meg (" + response.status + "): " + this.sheet);
+    if (/data-readonly="true"/.test(editor)) throw new Error("A lap csak olvasható ennek a résztvevőnek: " + this.sheet);
+    this.csrf = /data-csrf="([^"]+)"/.exec(editor)[1];
+    this.path = /data-path="([^"]+)"/.exec(editor)[1];
+    await this.download();
+    const state = await this.presence("poll", {editing: true, away: false});
+    this.takeState(state.json);
+    this.polling = this.pollLoop();
+    this.openSocket();
+    return this;
+  }
+  async download() {
+    const {status, json} = await this.request("lap letöltése", "GET", "/api/worksheet/" + this.path);
+    if (status !== 200) throw new Error("A lap nem tölthető le: " + status);
+    const latest = decodeWorksheet(json);
+    if (!this.baseline || latest.revision > this.baseline.revision) this.baseline = latest;
+  }
+  presence(action, fields = {}) { return this.request("jelenlét", "POST", "/api/presence/" + this.path, {action, ...fields}); }
+  takeState(state) {
+    if (!state) return;
+    this.version = state.version;
+    this.participants = state.participants ?? [];
+    this.mine = this.participants.find(p => p.mine);
+    if (state.revision > this.baseline.revision) this.enqueue(() => state.revision > this.baseline.revision ? this.catchUp() : null).catch(() => {});
+  }
+  async pollLoop() {
+    while (!this.closed) {
+      try {
+        const {status, json} = await this.request("jelenlét", "POST", "/api/presence/" + this.path,
+          {action: "poll", since: this.version, editing: true, away: false});
+        if (this.closed) return;
+        if (status === 200) { this.takeState(json); this.openSocket(); }
+        else { this.count("lekérdezési hiba"); await sleep(1000); this.version = undefined; }
+      } catch { if (!this.closed) { this.count("lekérdezési hiba"); await sleep(1000); this.version = undefined; } }
+    }
+  }
+  openSocket() {
+    if (this.socket || this.closed) return;
+    const url = new URL("/api/motion/" + this.path, this.base);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const socket = this.socket = new WebSocket(url);
+    socket.onopen = () => socket.send(this.client);
+    socket.onmessage = event => {
+      const frame = JSON.parse(event.data);
+      const kind = frame.patch ? "WebSocket: különbség" : frame.cursor ? "WebSocket: kurzor" : frame.delta || frame.node ? "WebSocket: mozgás" : "WebSocket: egyéb";
+      this.bytes("received", kind, Buffer.byteLength(event.data));
+      this.count(kind);
+      if (frame.patch) this.receivePatch(frame.patch);
+    };
+    socket.onclose = () => { if (this.socket === socket) { this.socket = null; this.count("WebSocket bezárult"); } };
+    socket.onerror = () => {};
+  }
+  send(kind, frame) {
+    if (this.socket?.readyState !== 1) return false;
+    const text = JSON.stringify(frame);
+    this.bytes("sent", kind, Buffer.byteLength(text));
+    this.socket.send(text);
+    return true;
+  }
+  adoptPatch(patch) {
+    if (patch.from !== this.baseline.revision) return false;
+    const latest = applyPatch(this.baseline, decodePatch(patch));
+    latest.revision = patch.rev;
+    this.baseline = latest;
+    this.count("alkalmazott különbség");
+    return true;
+  }
+  // Pótlás: a szobanaplóból (csak a különbségek), vagy ha az nem ér vissza addig, a teljes lap.
+  async catchUp() {
+    if (this.sync !== "full") {
+      const {status, json} = await this.request("pótlás", "GET", "/api/worksheet-changes/" + this.path + "?since=" + this.baseline.revision);
+      if (status === 200) {
+        for (const patch of json.patches) this.adoptPatch(patch);
+        if (this.baseline.revision >= json.revision) return;
+      }
+    }
+    await this.download();
+  }
+  receivePatch(patch) {
+    this.enqueue(async () => {
+      if (patch.rev <= this.baseline.revision) return;
+      if (this.sync === "full" || !this.adoptPatch(patch)) await this.catchUp();
+    }).catch(() => this.count("pótlási hiba"));
+  }
+
+  // Kijelölés (foglalás): true, ha megkaptuk. A körútidő a kattintás és a szerver válasza között.
+  async select(node) {
+    const start = performance.now();
+    const {status, json} = await this.presence("select", {node});
+    this.stats.times.select.push(performance.now() - start);
+    if (status === 200) { this.takeState(json); return true; }
+    this.count(status === 423 ? "foglalt doboz" : "kijelölési hiba");
+    return false;
+  }
+  // Mentés: a `change(lap)` a nyugtázott lap másolatán dolgozik; sorszám-ütközésnél (412) pótlás után újra lefut.
+  // A feltöltés a mai úton megy (teljes lap, PUT); a 3. fázistól különbségként fog.
+  save(change) {
+    return this.enqueue(async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const board = copy(this.baseline);
+        if (change(board) === false) return false;
+        const start = performance.now();
+        const {status, json} = await this.request("mentés", "PUT", "/api/worksheet/" + this.path, encodeWorksheet(board),
+          {"If-Match": '"' + this.baseline.revision + '"'});
+        this.stats.times.save.push(performance.now() - start);
+        if (status === 200) { this.baseline = decodeWorksheet(json); return true; }
+        if (status === 412) { this.count("sorszám-ütközés (412)"); await this.catchUp(); continue; }
+        this.count(status === 423 ? "mentés foglalt dobozon (423)" : "mentési hiba " + status);
+        if (status === 409) { await this.presence("poll", {editing: true, away: false}); continue; }
+        return false;
+      }
+      this.count("feladott mentés");
+      return false;
+    });
+  }
+  // Doboz megfogása, húzása `steps` lépésben (a küldés ütemében, a WebSocketen) és letétele (mentés), majd elengedés.
+  async drag(node, dx, dy, steps = 5) {
+    if (!await this.select(node)) return false;
+    for (let step = 1; step <= steps; step++) {
+      this.send("WebSocket: mozgás", {node, revision: this.baseline.revision, delta: {x: dx * step / steps, y: dy * step / steps}});
+      await sleep(this.rate);
+    }
+    const saved = await this.save(board => {
+      const target = board.nodes.find(item => item.id === node);
+      if (!target) return false;
+      target.position = {x: target.position.x + dx, y: target.position.y + dy};
+    });
+    this.send("WebSocket: mozgás", {node, revision: this.baseline.revision});
+    await this.select(null);
+    return saved;
+  }
+  // A mások által éppen nem fogott dobozok (a szabad mozgatáshoz).
+  freeNodes() {
+    const taken = new Set(this.participants.filter(p => !p.mine && p.node).map(p => p.node));
+    return this.baseline.nodes.filter(node => !taken.has(node.id) && node.type === "box" && !node.locked);
+  }
+  // Megvárja, hogy a sorban álló műveletek lefussanak, és a résztvevő utolérje a szervert (legfeljebb `limit` ms-ig).
+  async settle(revision, limit = 15000) {
+    const until = Date.now() + limit;
+    while (Date.now() < until) {
+      await this.queue;
+      if (revision == null || this.baseline.revision >= revision) return true;
+      await sleep(100);
+    }
+    return false;
+  }
+  // Egyezik-e a résztvevő nyugtázott lapja a megadott (a szerverről frissen letöltött) lappal.
+  matches(sheet) { return this.baseline.revision === sheet.revision && sameContent(encodeWorksheet(this.baseline), encodeWorksheet(sheet)); }
+  async close() {
+    this.closed = true;
+    try { await this.presence("leave"); } catch {}
+    this.socket?.close();
+  }
+}
+
+// Összesítés: átlag, 95%-os érték, legnagyobb (ms).
+export function timing(values) {
+  if (!values.length) return {count: 0};
+  const sorted = [...values].sort((a, b) => a - b), round = value => Math.round(value * 10) / 10;
+  return {count: sorted.length, avg: round(sorted.reduce((sum, value) => sum + value, 0) / sorted.length),
+    p95: round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]), max: round(sorted.at(-1))};
+}
